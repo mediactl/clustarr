@@ -103,6 +103,7 @@ var watchable = map[string]watched{
 	"indexer_definition": byName(mapping.IndexerDefinitions), "indexer_proxy": byName(mapping.IndexerProxies),
 	"download_client": byName(mapping.DownloadClients), "search": byName(mapping.Searches),
 	"plex_collection": byName(mapping.PlexCollections), "plex_hub_layout": byName(mapping.PlexHubLayouts),
+	"plex_user": byName(mapping.PlexUsers), "plex_invite": byName(mapping.PlexInvites), "plex_sharing": byName(mapping.PlexSharings),
 	"iptv_provider": byName(mapping.IptvProviders), "iptv_channel": byName(mapping.IptvChannels),
 }
 

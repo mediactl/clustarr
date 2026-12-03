@@ -115,6 +115,9 @@ rules:
   - overlayprofiles
   - plexcollections
   - plexhublayouts
+  - plexinvites
+  - plexsharings
+  - plexusers
   - qualityprofiles
   - rootfolders
   - searches

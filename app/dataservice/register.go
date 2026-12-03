@@ -47,7 +47,7 @@ import (
 // made, changed and removed. These are the writes the ui's own role
 // granted it while it wrote them itself.
 //
-// +kubebuilder:rbac:groups=catalog.clustarr.io,resources=movies;series;artists;authors;comics;searches;libraryscans;rootfolders;qualityprofiles;delayprofiles;overlayprofiles;metadataproviders;importlists;importexclusions;backlogsearches;plexcollections;plexhublayouts,verbs=get;list;watch;create;update;patch;delete
+// +kubebuilder:rbac:groups=catalog.clustarr.io,resources=movies;series;artists;authors;comics;searches;libraryscans;rootfolders;qualityprofiles;delayprofiles;overlayprofiles;metadataproviders;importlists;importexclusions;backlogsearches;plexcollections;plexhublayouts;plexusers;plexinvites;plexsharings,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups=index.clustarr.io,resources=indexers;indexerdefinitions;indexerproxies,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups=download.clustarr.io,resources=downloadclients,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups=transcode.clustarr.io,resources=transcodeprofiles,verbs=get;list;watch;create;update;patch;delete

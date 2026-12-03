@@ -285,6 +285,11 @@ func (k Kind[T, PT, M]) Check() (unexposed, problems []string) {
 	if fd := md.Fields().ByName(fieldState); fd != nil {
 		c.check(status.Type, fd.Message(), "status.", fieldState+".", k.ofState())
 	}
+	if status.Type == nil {
+		// A kind with no status (PlexInvite) lifts nothing.
+		sort.Strings(c.unexposed)
+		return c.unexposed, c.problems
+	}
 	// A lifted field is compared with the message's own field of its name.
 	byName := messageFields(md)
 	for _, f := range goFields(status.Type) {

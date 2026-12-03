@@ -22,6 +22,9 @@ resources:
 - bases/catalog.clustarr.io_backlogsearches.yaml
 - bases/catalog.clustarr.io_plexcollections.yaml
 - bases/catalog.clustarr.io_plexhublayouts.yaml
+- bases/catalog.clustarr.io_plexinvites.yaml
+- bases/catalog.clustarr.io_plexsharings.yaml
+- bases/catalog.clustarr.io_plexusers.yaml
 - bases/catalog.clustarr.io_authors.yaml
 - bases/catalog.clustarr.io_comics.yaml
 - bases/catalog.clustarr.io_delayprofiles.yaml

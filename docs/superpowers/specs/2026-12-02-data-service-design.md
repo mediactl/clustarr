@@ -540,6 +540,12 @@ file is left on the ratchet (after the projection, the Plex provider and the wir
   objects (`ui/fixtures_cluster_test.go`: the scheme and the child indexes the service
   selects by). **Owed:** the ui's database role -- `library.ui.role`, which the manager's
   migration still grants (`--library-ui-role`) -- is dropped in the deploy that removes it.
+- the Plex users (PlexUser, PlexInvite, PlexSharing; the 2026-12-02 plex users design),
+  built that day on the ui's own client in main's checkout and moved here before main
+  took the branch -- **built 2026-12-02**: three services in `plex.proto`, every field by
+  name (a kind with no status, PlexInvite, is held to its message too), the manager's
+  role carrying their writes; the Users page and `/join/{code}` read and write through
+  them, an invite's uses counted by the users' `spec.invite` (its label dropped).
 
 The tests of the ui still build their fixtures as custom resources (107 test files):
 those are the manager's objects, which the test serves through the real data service

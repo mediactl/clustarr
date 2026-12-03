@@ -1,0 +1,276 @@
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    controller-gen.kubebuilder.io/version: v0.22.0
+  name: plexinvites.catalog.clustarr.io
+spec:
+  group: catalog.clustarr.io
+  names:
+    categories:
+    - clustarr
+    - catalog
+    kind: PlexInvite
+    listKind: PlexInviteList
+    plural: plexinvites
+    shortNames:
+    - pinv
+    singular: plexinvite
+  scope: Namespaced
+  versions:
+  - additionalPrinterColumns:
+    - jsonPath: .spec.code
+      name: Code
+      type: string
+    - jsonPath: .spec.maxUses
+      name: Max uses
+      type: integer
+    - jsonPath: .spec.expires
+      name: Expires
+      type: date
+    - jsonPath: .metadata.creationTimestamp
+      name: Age
+      type: date
+    name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        description: |-
+          PlexInvite is an invitation link to the Plex server. It has no status
+          and no controller: its uses are the PlexUsers that name it
+          (PlexUserSpec.Invite).
+        properties:
+          apiVersion:
+            description: |-
+              APIVersion defines the versioned schema of this representation of an object.
+              Servers should convert recognized schemas to the latest internal value, and
+              may reject unrecognized values.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+            type: string
+          kind:
+            description: |-
+              Kind is a string value representing the REST resource this object represents.
+              Servers may infer this from the endpoint the client submits requests to.
+              Cannot be updated.
+              In CamelCase.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: |-
+              PlexInviteSpec is an invitation link: whoever opens /join/<code> and
+              names a Plex account gets a PlexUser with the share.
+            properties:
+              accessDuration:
+                description: |-
+                  AccessDuration is how long each joined user's share lasts: their
+                  PlexUser's spec.expires is the join time plus this. Absent: no end.
+                type: string
+              code:
+                description: Code is the last part of the link.
+                pattern: ^[A-Za-z0-9]{8,64}$
+                type: string
+                x-kubernetes-validations:
+                - message: code is immutable
+                  rule: self == oldSelf
+              expires:
+                description: 'Expires closes the link. Absent: never.'
+                format: date-time
+                type: string
+              maxUses:
+                description: |-
+                  MaxUses is how many people may join by the link; 0 or absent is
+                  unlimited.
+                format: int32
+                minimum: 0
+                type: integer
+              share:
+                description: Share is what a person who joins gets.
+                properties:
+                  allowCameraUpload:
+                    description: |-
+                      AllowCameraUpload lets the user upload photos from a phone: Plex's
+                      allowCameraUpload.
+                    type: boolean
+                  allowDownloads:
+                    description: |-
+                      AllowDownloads lets the user download items to their devices:
+                      Plex's allowSync.
+                    type: boolean
+                  allowLiveTV:
+                    description: 'AllowLiveTV lets the user watch Live TV: Plex''s
+                      allowChannels.'
+                    type: boolean
+                  libraries:
+                    description: |-
+                      Libraries are the Plex library sections shared, by title. Empty
+                      shares every library.
+                    items:
+                      maxLength: 253
+                      minLength: 1
+                      type: string
+                    maxItems: 64
+                    type: array
+                    x-kubernetes-list-type: set
+                  restrictions:
+                    description: Restrictions filter what the user sees in each library
+                      type.
+                    properties:
+                      movies:
+                        description: Movies is Plex's filterMovies.
+                        properties:
+                          allowLabels:
+                            description: |-
+                              AllowLabels shows only the items with one of these labels: Plex's
+                              label.
+                            items:
+                              maxLength: 128
+                              pattern: ^[^,|=]+$
+                              type: string
+                            maxItems: 64
+                            type: array
+                            x-kubernetes-list-type: set
+                          allowRatings:
+                            description: |-
+                              AllowRatings shows only the items with one of these content
+                              ratings ("G", "PG-13", "TV-14"): Plex's contentRating.
+                            items:
+                              maxLength: 64
+                              pattern: ^[^,|=]+$
+                              type: string
+                            maxItems: 64
+                            type: array
+                            x-kubernetes-list-type: set
+                          excludeLabels:
+                            description: |-
+                              ExcludeLabels hides the items with one of these labels: Plex's
+                              label!.
+                            items:
+                              maxLength: 128
+                              pattern: ^[^,|=]+$
+                              type: string
+                            maxItems: 64
+                            type: array
+                            x-kubernetes-list-type: set
+                          excludeRatings:
+                            description: |-
+                              ExcludeRatings hides the items with one of these content ratings:
+                              Plex's contentRating!.
+                            items:
+                              maxLength: 64
+                              pattern: ^[^,|=]+$
+                              type: string
+                            maxItems: 64
+                            type: array
+                            x-kubernetes-list-type: set
+                        type: object
+                      music:
+                        description: 'Music is Plex''s filterMusic: labels only.'
+                        properties:
+                          allowLabels:
+                            description: |-
+                              AllowLabels shows only the items with one of these labels: Plex's
+                              label.
+                            items:
+                              maxLength: 128
+                              pattern: ^[^,|=]+$
+                              type: string
+                            maxItems: 64
+                            type: array
+                            x-kubernetes-list-type: set
+                          allowRatings:
+                            description: |-
+                              AllowRatings shows only the items with one of these content
+                              ratings ("G", "PG-13", "TV-14"): Plex's contentRating.
+                            items:
+                              maxLength: 64
+                              pattern: ^[^,|=]+$
+                              type: string
+                            maxItems: 64
+                            type: array
+                            x-kubernetes-list-type: set
+                          excludeLabels:
+                            description: |-
+                              ExcludeLabels hides the items with one of these labels: Plex's
+                              label!.
+                            items:
+                              maxLength: 128
+                              pattern: ^[^,|=]+$
+                              type: string
+                            maxItems: 64
+                            type: array
+                            x-kubernetes-list-type: set
+                          excludeRatings:
+                            description: |-
+                              ExcludeRatings hides the items with one of these content ratings:
+                              Plex's contentRating!.
+                            items:
+                              maxLength: 64
+                              pattern: ^[^,|=]+$
+                              type: string
+                            maxItems: 64
+                            type: array
+                            x-kubernetes-list-type: set
+                        type: object
+                      television:
+                        description: Television is Plex's filterTelevision.
+                        properties:
+                          allowLabels:
+                            description: |-
+                              AllowLabels shows only the items with one of these labels: Plex's
+                              label.
+                            items:
+                              maxLength: 128
+                              pattern: ^[^,|=]+$
+                              type: string
+                            maxItems: 64
+                            type: array
+                            x-kubernetes-list-type: set
+                          allowRatings:
+                            description: |-
+                              AllowRatings shows only the items with one of these content
+                              ratings ("G", "PG-13", "TV-14"): Plex's contentRating.
+                            items:
+                              maxLength: 64
+                              pattern: ^[^,|=]+$
+                              type: string
+                            maxItems: 64
+                            type: array
+                            x-kubernetes-list-type: set
+                          excludeLabels:
+                            description: |-
+                              ExcludeLabels hides the items with one of these labels: Plex's
+                              label!.
+                            items:
+                              maxLength: 128
+                              pattern: ^[^,|=]+$
+                              type: string
+                            maxItems: 64
+                            type: array
+                            x-kubernetes-list-type: set
+                          excludeRatings:
+                            description: |-
+                              ExcludeRatings hides the items with one of these content ratings:
+                              Plex's contentRating!.
+                            items:
+                              maxLength: 64
+                              pattern: ^[^,|=]+$
+                              type: string
+                            maxItems: 64
+                            type: array
+                            x-kubernetes-list-type: set
+                        type: object
+                    type: object
+                    x-kubernetes-validations:
+                    - message: Plex filters music by labels only
+                      rule: '!has(self.music) || (!has(self.music.allowRatings) &&
+                        !has(self.music.excludeRatings))'
+                type: object
+            required:
+            - code
+            type: object
+        type: object
+    served: true
+    storage: true
+    subresources: {}

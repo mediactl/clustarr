@@ -143,7 +143,9 @@ func held[T any, PT Object[T], M proto.Message](t *testing.T, k Kind[T, PT, M]) 
 		obj := PT(new(T))
 		v := reflect.ValueOf(obj).Elem()
 		(&filler{skip: skip}).fill(v.FieldByName("Spec"), "spec")
-		(&filler{n: 500, skip: skip}).fill(v.FieldByName("Status"), "status")
+		if st := v.FieldByName("Status"); st.IsValid() {
+			(&filler{n: 500, skip: skip}).fill(st, "status")
+		}
 		obj.SetName("named")
 		obj.SetResourceVersion("7")
 		msg := k.Message(obj)
@@ -154,7 +156,9 @@ func held[T any, PT Object[T], M proto.Message](t *testing.T, k Kind[T, PT, M]) 
 		require.NoError(t, k.Apply(msg, back))
 		bv := reflect.ValueOf(back).Elem()
 		assert.JSONEq(t, asJSON(t, v.FieldByName("Spec").Interface()), asJSON(t, bv.FieldByName("Spec").Interface()), "the spec, there and back")
-		assert.True(t, bv.FieldByName("Status").IsZero(), "a message's state is not applied")
+		if st := bv.FieldByName("Status"); st.IsValid() {
+			assert.True(t, st.IsZero(), "a message's state is not applied")
+		}
 
 		if fd := msg.ProtoReflect().Descriptor().Fields().ByName(fieldState); fd != nil {
 			status := reflect.New(v.FieldByName("Status").Type()).Elem()
@@ -172,7 +176,9 @@ func held[T any, PT Object[T], M proto.Message](t *testing.T, k Kind[T, PT, M]) 
 		// The message of what came back is the message that went in.
 		back.SetName("named")
 		back.SetResourceVersion("7")
-		reflect.ValueOf(back).Elem().FieldByName("Status").Set(v.FieldByName("Status"))
+		if st := reflect.ValueOf(back).Elem().FieldByName("Status"); st.IsValid() {
+			st.Set(v.FieldByName("Status"))
+		}
 		assert.True(t, proto.Equal(msg, k.Message(back)), "the message, there and back")
 	})
 }
@@ -183,6 +189,9 @@ func TestEverySettingsKindIsItsMessage(t *testing.T) {
 	held(t, RootFolders)
 	held(t, PlexCollections)
 	held(t, PlexHubLayouts)
+	held(t, PlexUsers)
+	held(t, PlexInvites)
+	held(t, PlexSharings)
 	held(t, QualityProfiles)
 	held(t, DelayProfiles)
 	held(t, TranscodeProfiles)

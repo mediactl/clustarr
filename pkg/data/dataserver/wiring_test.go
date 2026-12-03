@@ -161,5 +161,5 @@ func TestEverySettingsServiceAnswersThroughTheStore(t *testing.T) {
 			assert.Equal(t, codes.NotFound, status.Code(err), "%v", err)
 		})
 	}
-	assert.Equal(t, 20, served, "the settings services the client holds")
+	assert.Equal(t, 23, served, "the settings services the client holds")
 }

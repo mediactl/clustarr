@@ -4658,6 +4658,33 @@ var schemaYAML = typed.YAMLObject(`types:
     - name: value
       type:
         scalar: string
+- name: com.github.mediactl.clustarr.api.catalog.v1alpha1.PlexContentFilter
+  map:
+    fields:
+    - name: allowLabels
+      type:
+        list:
+          elementType:
+            scalar: string
+          elementRelationship: associative
+    - name: allowRatings
+      type:
+        list:
+          elementType:
+            scalar: string
+          elementRelationship: associative
+    - name: excludeLabels
+      type:
+        list:
+          elementType:
+            scalar: string
+          elementRelationship: associative
+    - name: excludeRatings
+      type:
+        list:
+          elementType:
+            scalar: string
+          elementRelationship: associative
 - name: com.github.mediactl.clustarr.api.catalog.v1alpha1.PlexFilter
   map:
     fields:
@@ -4834,8 +4861,86 @@ var schemaYAML = typed.YAMLObject(`types:
     - name: url
       type:
         scalar: string
+- name: com.github.mediactl.clustarr.api.catalog.v1alpha1.PlexInvite
+  map:
+    fields:
+    - name: apiVersion
+      type:
+        scalar: string
+    - name: kind
+      type:
+        scalar: string
+    - name: metadata
+      type:
+        namedType: io.k8s.apimachinery.pkg.apis.meta.v1.ObjectMeta
+    - name: spec
+      type:
+        namedType: com.github.mediactl.clustarr.api.catalog.v1alpha1.PlexInviteSpec
+- name: com.github.mediactl.clustarr.api.catalog.v1alpha1.PlexInviteList
+  map:
+    fields:
+    - name: apiVersion
+      type:
+        scalar: string
+    - name: items
+      type:
+        list:
+          elementType:
+            namedType: com.github.mediactl.clustarr.api.catalog.v1alpha1.PlexInvite
+          elementRelationship: atomic
+    - name: kind
+      type:
+        scalar: string
+    - name: metadata
+      type:
+        namedType: io.k8s.apimachinery.pkg.apis.meta.v1.ListMeta
+- name: com.github.mediactl.clustarr.api.catalog.v1alpha1.PlexInviteSpec
+  map:
+    fields:
+    - name: accessDuration
+      type:
+        namedType: io.k8s.apimachinery.pkg.apis.meta.v1.Duration
+    - name: code
+      type:
+        scalar: string
+    - name: expires
+      type:
+        namedType: io.k8s.apimachinery.pkg.apis.meta.v1.Time
+    - name: maxUses
+      type:
+        scalar: numeric
+    - name: share
+      type:
+        namedType: com.github.mediactl.clustarr.api.catalog.v1alpha1.PlexShare
 - name: com.github.mediactl.clustarr.api.catalog.v1alpha1.PlexItemType
   scalar: string
+- name: com.github.mediactl.clustarr.api.catalog.v1alpha1.PlexLibrary
+  map:
+    fields:
+    - name: id
+      type:
+        scalar: numeric
+    - name: key
+      type:
+        scalar: string
+    - name: labels
+      type:
+        list:
+          elementType:
+            scalar: string
+          elementRelationship: atomic
+    - name: ratings
+      type:
+        list:
+          elementType:
+            scalar: string
+          elementRelationship: atomic
+    - name: title
+      type:
+        scalar: string
+    - name: type
+      type:
+        scalar: string
 - name: com.github.mediactl.clustarr.api.catalog.v1alpha1.PlexMatch
   scalar: string
 - name: com.github.mediactl.clustarr.api.catalog.v1alpha1.PlexMember
@@ -4858,6 +4963,18 @@ var schemaYAML = typed.YAMLObject(`types:
           elementRelationship: atomic
 - name: com.github.mediactl.clustarr.api.catalog.v1alpha1.PlexOperator
   scalar: string
+- name: com.github.mediactl.clustarr.api.catalog.v1alpha1.PlexRestrictions
+  map:
+    fields:
+    - name: movies
+      type:
+        namedType: com.github.mediactl.clustarr.api.catalog.v1alpha1.PlexContentFilter
+    - name: music
+      type:
+        namedType: com.github.mediactl.clustarr.api.catalog.v1alpha1.PlexContentFilter
+    - name: television
+      type:
+        namedType: com.github.mediactl.clustarr.api.catalog.v1alpha1.PlexContentFilter
 - name: com.github.mediactl.clustarr.api.catalog.v1alpha1.PlexSeasonRef
   map:
     fields:
@@ -4867,6 +4984,113 @@ var schemaYAML = typed.YAMLObject(`types:
     - name: number
       type:
         scalar: numeric
+- name: com.github.mediactl.clustarr.api.catalog.v1alpha1.PlexServerIdentity
+  map:
+    fields:
+    - name: machineIdentifier
+      type:
+        scalar: string
+    - name: name
+      type:
+        scalar: string
+- name: com.github.mediactl.clustarr.api.catalog.v1alpha1.PlexShare
+  map:
+    fields:
+    - name: allowCameraUpload
+      type:
+        scalar: boolean
+    - name: allowDownloads
+      type:
+        scalar: boolean
+    - name: allowLiveTV
+      type:
+        scalar: boolean
+    - name: libraries
+      type:
+        list:
+          elementType:
+            scalar: string
+          elementRelationship: associative
+    - name: restrictions
+      type:
+        namedType: com.github.mediactl.clustarr.api.catalog.v1alpha1.PlexRestrictions
+- name: com.github.mediactl.clustarr.api.catalog.v1alpha1.PlexSharing
+  map:
+    fields:
+    - name: apiVersion
+      type:
+        scalar: string
+    - name: kind
+      type:
+        scalar: string
+    - name: metadata
+      type:
+        namedType: io.k8s.apimachinery.pkg.apis.meta.v1.ObjectMeta
+    - name: spec
+      type:
+        namedType: com.github.mediactl.clustarr.api.catalog.v1alpha1.PlexSharingSpec
+    - name: status
+      type:
+        namedType: com.github.mediactl.clustarr.api.catalog.v1alpha1.PlexSharingStatus
+- name: com.github.mediactl.clustarr.api.catalog.v1alpha1.PlexSharingList
+  map:
+    fields:
+    - name: apiVersion
+      type:
+        scalar: string
+    - name: items
+      type:
+        list:
+          elementType:
+            namedType: com.github.mediactl.clustarr.api.catalog.v1alpha1.PlexSharing
+          elementRelationship: atomic
+    - name: kind
+      type:
+        scalar: string
+    - name: metadata
+      type:
+        namedType: io.k8s.apimachinery.pkg.apis.meta.v1.ListMeta
+- name: com.github.mediactl.clustarr.api.catalog.v1alpha1.PlexSharingSpec
+  map:
+    fields:
+    - name: defaults
+      type:
+        namedType: com.github.mediactl.clustarr.api.catalog.v1alpha1.PlexShare
+- name: com.github.mediactl.clustarr.api.catalog.v1alpha1.PlexSharingStatus
+  map:
+    fields:
+    - name: conditions
+      type:
+        list:
+          elementType:
+            namedType: io.k8s.apimachinery.pkg.apis.meta.v1.Condition
+          elementRelationship: associative
+          keys:
+          - type
+    - name: lastSyncedAt
+      type:
+        namedType: io.k8s.apimachinery.pkg.apis.meta.v1.Time
+    - name: libraries
+      type:
+        list:
+          elementType:
+            namedType: com.github.mediactl.clustarr.api.catalog.v1alpha1.PlexLibrary
+          elementRelationship: atomic
+    - name: observedGeneration
+      type:
+        scalar: numeric
+    - name: owner
+      type:
+        scalar: string
+    - name: server
+      type:
+        namedType: com.github.mediactl.clustarr.api.catalog.v1alpha1.PlexServerIdentity
+    - name: unmanaged
+      type:
+        list:
+          elementType:
+            namedType: com.github.mediactl.clustarr.api.catalog.v1alpha1.PlexUnmanagedUser
+          elementRelationship: atomic
 - name: com.github.mediactl.clustarr.api.catalog.v1alpha1.PlexSort
   map:
     fields:
@@ -4882,6 +5106,157 @@ var schemaYAML = typed.YAMLObject(`types:
     - name: id
       type:
         scalar: numeric
+- name: com.github.mediactl.clustarr.api.catalog.v1alpha1.PlexUnmanagedUser
+  map:
+    fields:
+    - name: email
+      type:
+        scalar: string
+    - name: home
+      type:
+        scalar: boolean
+    - name: id
+      type:
+        scalar: numeric
+    - name: share
+      type:
+        namedType: com.github.mediactl.clustarr.api.catalog.v1alpha1.PlexShare
+    - name: state
+      type:
+        namedType: com.github.mediactl.clustarr.api.catalog.v1alpha1.PlexUserState
+    - name: thumb
+      type:
+        scalar: string
+    - name: title
+      type:
+        scalar: string
+    - name: username
+      type:
+        scalar: string
+- name: com.github.mediactl.clustarr.api.catalog.v1alpha1.PlexUser
+  map:
+    fields:
+    - name: apiVersion
+      type:
+        scalar: string
+    - name: kind
+      type:
+        scalar: string
+    - name: metadata
+      type:
+        namedType: io.k8s.apimachinery.pkg.apis.meta.v1.ObjectMeta
+    - name: spec
+      type:
+        namedType: com.github.mediactl.clustarr.api.catalog.v1alpha1.PlexUserSpec
+    - name: status
+      type:
+        namedType: com.github.mediactl.clustarr.api.catalog.v1alpha1.PlexUserStatus
+- name: com.github.mediactl.clustarr.api.catalog.v1alpha1.PlexUserLibrary
+  map:
+    fields:
+    - name: ratings
+      type:
+        list:
+          elementType:
+            scalar: string
+          elementRelationship: atomic
+    - name: title
+      type:
+        scalar: string
+    - name: type
+      type:
+        scalar: string
+- name: com.github.mediactl.clustarr.api.catalog.v1alpha1.PlexUserList
+  map:
+    fields:
+    - name: apiVersion
+      type:
+        scalar: string
+    - name: items
+      type:
+        list:
+          elementType:
+            namedType: com.github.mediactl.clustarr.api.catalog.v1alpha1.PlexUser
+          elementRelationship: atomic
+    - name: kind
+      type:
+        scalar: string
+    - name: metadata
+      type:
+        namedType: io.k8s.apimachinery.pkg.apis.meta.v1.ListMeta
+- name: com.github.mediactl.clustarr.api.catalog.v1alpha1.PlexUserSpec
+  map:
+    fields:
+    - name: account
+      type:
+        scalar: string
+    - name: expires
+      type:
+        namedType: io.k8s.apimachinery.pkg.apis.meta.v1.Time
+    - name: invite
+      type:
+        scalar: string
+    - name: share
+      type:
+        namedType: com.github.mediactl.clustarr.api.catalog.v1alpha1.PlexShare
+- name: com.github.mediactl.clustarr.api.catalog.v1alpha1.PlexUserState
+  scalar: string
+- name: com.github.mediactl.clustarr.api.catalog.v1alpha1.PlexUserStatus
+  map:
+    fields:
+    - name: conditions
+      type:
+        list:
+          elementType:
+            namedType: io.k8s.apimachinery.pkg.apis.meta.v1.Condition
+          elementRelationship: associative
+          keys:
+          - type
+    - name: email
+      type:
+        scalar: string
+    - name: home
+      type:
+        scalar: boolean
+    - name: id
+      type:
+        scalar: numeric
+    - name: invitedAt
+      type:
+        namedType: io.k8s.apimachinery.pkg.apis.meta.v1.Time
+    - name: invitedGeneration
+      type:
+        scalar: numeric
+    - name: lastSeenAt
+      type:
+        namedType: io.k8s.apimachinery.pkg.apis.meta.v1.Time
+    - name: lastSyncedAt
+      type:
+        namedType: io.k8s.apimachinery.pkg.apis.meta.v1.Time
+    - name: libraries
+      type:
+        list:
+          elementType:
+            namedType: com.github.mediactl.clustarr.api.catalog.v1alpha1.PlexUserLibrary
+          elementRelationship: atomic
+    - name: observed
+      type:
+        namedType: com.github.mediactl.clustarr.api.catalog.v1alpha1.PlexShare
+    - name: observedGeneration
+      type:
+        scalar: numeric
+    - name: state
+      type:
+        namedType: com.github.mediactl.clustarr.api.catalog.v1alpha1.PlexUserState
+    - name: thumb
+      type:
+        scalar: string
+    - name: title
+      type:
+        scalar: string
+    - name: username
+      type:
+        scalar: string
 - name: com.github.mediactl.clustarr.api.catalog.v1alpha1.PlexVisibility
   map:
     fields:

@@ -73,6 +73,9 @@ const (
 	ResourceKind_RESOURCE_KIND_PLEX_HUB_LAYOUT    ResourceKind = 30
 	ResourceKind_RESOURCE_KIND_IPTV_PROVIDER      ResourceKind = 31
 	ResourceKind_RESOURCE_KIND_IPTV_CHANNEL       ResourceKind = 32
+	ResourceKind_RESOURCE_KIND_PLEX_USER          ResourceKind = 33
+	ResourceKind_RESOURCE_KIND_PLEX_INVITE        ResourceKind = 34
+	ResourceKind_RESOURCE_KIND_PLEX_SHARING       ResourceKind = 35
 )
 
 // Enum value maps for ResourceKind.
@@ -111,6 +114,9 @@ var (
 		30: "RESOURCE_KIND_PLEX_HUB_LAYOUT",
 		31: "RESOURCE_KIND_IPTV_PROVIDER",
 		32: "RESOURCE_KIND_IPTV_CHANNEL",
+		33: "RESOURCE_KIND_PLEX_USER",
+		34: "RESOURCE_KIND_PLEX_INVITE",
+		35: "RESOURCE_KIND_PLEX_SHARING",
 	}
 	ResourceKind_value = map[string]int32{
 		"RESOURCE_KIND_UNSPECIFIED":        0,
@@ -146,6 +152,9 @@ var (
 		"RESOURCE_KIND_PLEX_HUB_LAYOUT":    30,
 		"RESOURCE_KIND_IPTV_PROVIDER":      31,
 		"RESOURCE_KIND_IPTV_CHANNEL":       32,
+		"RESOURCE_KIND_PLEX_USER":          33,
+		"RESOURCE_KIND_PLEX_INVITE":        34,
+		"RESOURCE_KIND_PLEX_SHARING":       35,
 	}
 )
 
@@ -371,6 +380,9 @@ type Event struct {
 	//	*Event_PlexHubLayout
 	//	*Event_IptvProvider
 	//	*Event_IptvChannel
+	//	*Event_PlexUser
+	//	*Event_PlexInvite
+	//	*Event_PlexSharing
 	Object        isEvent_Object `protobuf_oneof:"object"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -729,6 +741,33 @@ func (x *Event) GetIptvChannel() *IptvChannel {
 	return nil
 }
 
+func (x *Event) GetPlexUser() *PlexUser {
+	if x != nil {
+		if x, ok := x.Object.(*Event_PlexUser); ok {
+			return x.PlexUser
+		}
+	}
+	return nil
+}
+
+func (x *Event) GetPlexInvite() *PlexInvite {
+	if x != nil {
+		if x, ok := x.Object.(*Event_PlexInvite); ok {
+			return x.PlexInvite
+		}
+	}
+	return nil
+}
+
+func (x *Event) GetPlexSharing() *PlexSharing {
+	if x != nil {
+		if x, ok := x.Object.(*Event_PlexSharing); ok {
+			return x.PlexSharing
+		}
+	}
+	return nil
+}
+
 type isEvent_Object interface {
 	isEvent_Object()
 }
@@ -861,6 +900,18 @@ type Event_IptvChannel struct {
 	IptvChannel *IptvChannel `protobuf:"bytes,41,opt,name=iptv_channel,json=iptvChannel,proto3,oneof"`
 }
 
+type Event_PlexUser struct {
+	PlexUser *PlexUser `protobuf:"bytes,42,opt,name=plex_user,json=plexUser,proto3,oneof"`
+}
+
+type Event_PlexInvite struct {
+	PlexInvite *PlexInvite `protobuf:"bytes,43,opt,name=plex_invite,json=plexInvite,proto3,oneof"`
+}
+
+type Event_PlexSharing struct {
+	PlexSharing *PlexSharing `protobuf:"bytes,44,opt,name=plex_sharing,json=plexSharing,proto3,oneof"`
+}
+
 func (*Event_Movie) isEvent_Object() {}
 
 func (*Event_Series) isEvent_Object() {}
@@ -925,6 +976,12 @@ func (*Event_IptvProvider) isEvent_Object() {}
 
 func (*Event_IptvChannel) isEvent_Object() {}
 
+func (*Event_PlexUser) isEvent_Object() {}
+
+func (*Event_PlexInvite) isEvent_Object() {}
+
+func (*Event_PlexSharing) isEvent_Object() {}
+
 var File_clustarr_v1_events_proto protoreflect.FileDescriptor
 
 const file_clustarr_v1_events_proto_rawDesc = "" +
@@ -934,7 +991,7 @@ const file_clustarr_v1_events_proto_rawDesc = "" +
 	"\x04kind\x18\x01 \x01(\x0e2\x19.clustarr.v1.ResourceKindR\x04kind\x12\x0e\n" +
 	"\x02id\x18\x02 \x01(\tR\x02id\"H\n" +
 	"\fWatchRequest\x128\n" +
-	"\tselectors\x18\x01 \x03(\v2\x1a.clustarr.v1.WatchSelectorR\tselectors\"\xad\x10\n" +
+	"\tselectors\x18\x01 \x03(\v2\x1a.clustarr.v1.WatchSelectorR\tselectors\"\xde\x11\n" +
 	"\x05Event\x12*\n" +
 	"\x04type\x18\x01 \x01(\x0e2\x16.clustarr.v1.EventTypeR\x04type\x12-\n" +
 	"\x04kind\x18\x02 \x01(\x0e2\x19.clustarr.v1.ResourceKindR\x04kind\x12\x0e\n" +
@@ -974,8 +1031,12 @@ const file_clustarr_v1_events_proto_rawDesc = "" +
 	"\x0fplex_collection\x18& \x01(\v2\x1b.clustarr.v1.PlexCollectionH\x00R\x0eplexCollection\x12D\n" +
 	"\x0fplex_hub_layout\x18' \x01(\v2\x1a.clustarr.v1.PlexHubLayoutH\x00R\rplexHubLayout\x12@\n" +
 	"\riptv_provider\x18( \x01(\v2\x19.clustarr.v1.IptvProviderH\x00R\fiptvProvider\x12=\n" +
-	"\fiptv_channel\x18) \x01(\v2\x18.clustarr.v1.IptvChannelH\x00R\viptvChannelB\b\n" +
-	"\x06object*\x8b\b\n" +
+	"\fiptv_channel\x18) \x01(\v2\x18.clustarr.v1.IptvChannelH\x00R\viptvChannel\x124\n" +
+	"\tplex_user\x18* \x01(\v2\x15.clustarr.v1.PlexUserH\x00R\bplexUser\x12:\n" +
+	"\vplex_invite\x18+ \x01(\v2\x17.clustarr.v1.PlexInviteH\x00R\n" +
+	"plexInvite\x12=\n" +
+	"\fplex_sharing\x18, \x01(\v2\x18.clustarr.v1.PlexSharingH\x00R\vplexSharingB\b\n" +
+	"\x06object*\xe7\b\n" +
 	"\fResourceKind\x12\x1d\n" +
 	"\x19RESOURCE_KIND_UNSPECIFIED\x10\x00\x12\x17\n" +
 	"\x13RESOURCE_KIND_MOVIE\x10\x01\x12\x18\n" +
@@ -1010,7 +1071,10 @@ const file_clustarr_v1_events_proto_rawDesc = "" +
 	"\x1dRESOURCE_KIND_PLEX_COLLECTION\x10\x1d\x12!\n" +
 	"\x1dRESOURCE_KIND_PLEX_HUB_LAYOUT\x10\x1e\x12\x1f\n" +
 	"\x1bRESOURCE_KIND_IPTV_PROVIDER\x10\x1f\x12\x1e\n" +
-	"\x1aRESOURCE_KIND_IPTV_CHANNEL\x10 *n\n" +
+	"\x1aRESOURCE_KIND_IPTV_CHANNEL\x10 \x12\x1b\n" +
+	"\x17RESOURCE_KIND_PLEX_USER\x10!\x12\x1d\n" +
+	"\x19RESOURCE_KIND_PLEX_INVITE\x10\"\x12\x1e\n" +
+	"\x1aRESOURCE_KIND_PLEX_SHARING\x10#*n\n" +
 	"\tEventType\x12\x1a\n" +
 	"\x16EVENT_TYPE_UNSPECIFIED\x10\x00\x12\x14\n" +
 	"\x10EVENT_TYPE_ADDED\x10\x01\x12\x17\n" +
@@ -1071,6 +1135,9 @@ var file_clustarr_v1_events_proto_goTypes = []any{
 	(*PlexHubLayout)(nil),     // 34: clustarr.v1.PlexHubLayout
 	(*IptvProvider)(nil),      // 35: clustarr.v1.IptvProvider
 	(*IptvChannel)(nil),       // 36: clustarr.v1.IptvChannel
+	(*PlexUser)(nil),          // 37: clustarr.v1.PlexUser
+	(*PlexInvite)(nil),        // 38: clustarr.v1.PlexInvite
+	(*PlexSharing)(nil),       // 39: clustarr.v1.PlexSharing
 }
 var file_clustarr_v1_events_proto_depIdxs = []int32{
 	0,  // 0: clustarr.v1.WatchSelector.kind:type_name -> clustarr.v1.ResourceKind
@@ -1109,13 +1176,16 @@ var file_clustarr_v1_events_proto_depIdxs = []int32{
 	34, // 33: clustarr.v1.Event.plex_hub_layout:type_name -> clustarr.v1.PlexHubLayout
 	35, // 34: clustarr.v1.Event.iptv_provider:type_name -> clustarr.v1.IptvProvider
 	36, // 35: clustarr.v1.Event.iptv_channel:type_name -> clustarr.v1.IptvChannel
-	3,  // 36: clustarr.v1.EventService.Watch:input_type -> clustarr.v1.WatchRequest
-	4,  // 37: clustarr.v1.EventService.Watch:output_type -> clustarr.v1.Event
-	37, // [37:38] is the sub-list for method output_type
-	36, // [36:37] is the sub-list for method input_type
-	36, // [36:36] is the sub-list for extension type_name
-	36, // [36:36] is the sub-list for extension extendee
-	0,  // [0:36] is the sub-list for field type_name
+	37, // 36: clustarr.v1.Event.plex_user:type_name -> clustarr.v1.PlexUser
+	38, // 37: clustarr.v1.Event.plex_invite:type_name -> clustarr.v1.PlexInvite
+	39, // 38: clustarr.v1.Event.plex_sharing:type_name -> clustarr.v1.PlexSharing
+	3,  // 39: clustarr.v1.EventService.Watch:input_type -> clustarr.v1.WatchRequest
+	4,  // 40: clustarr.v1.EventService.Watch:output_type -> clustarr.v1.Event
+	40, // [40:41] is the sub-list for method output_type
+	39, // [39:40] is the sub-list for method input_type
+	39, // [39:39] is the sub-list for extension type_name
+	39, // [39:39] is the sub-list for extension extendee
+	0,  // [0:39] is the sub-list for field type_name
 }
 
 func init() { file_clustarr_v1_events_proto_init() }
@@ -1171,6 +1241,9 @@ func file_clustarr_v1_events_proto_init() {
 		(*Event_PlexHubLayout)(nil),
 		(*Event_IptvProvider)(nil),
 		(*Event_IptvChannel)(nil),
+		(*Event_PlexUser)(nil),
+		(*Event_PlexInvite)(nil),
+		(*Event_PlexSharing)(nil),
 	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{

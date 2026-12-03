@@ -1,0 +1,153 @@
+/*
+Copyright 2026 The Clustarr Authors.
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License
+along with this program.  If not, see <https://www.gnu.org/licenses/>.
+*/
+
+package v1alpha1
+
+import (
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+)
+
+// PlexSharingConditionSynced is True once a pass read the server's
+// catalog and users.
+const PlexSharingConditionSynced = "Synced"
+
+// PlexSharingSpec is the sharing defaults.
+type PlexSharingSpec struct {
+	// Defaults are what a new user or invite starts with in the UI.
+	// +optional
+	Defaults PlexShare `json:"defaults,omitempty"`
+}
+
+// PlexServerIdentity is the Plex server shared.
+type PlexServerIdentity struct {
+	// +optional
+	Name string `json:"name,omitempty"`
+	// +optional
+	MachineIdentifier string `json:"machineIdentifier,omitempty"`
+}
+
+// PlexLibrary is one of the server's library sections, with the content
+// ratings and labels its items carry.
+type PlexLibrary struct {
+	// Key is the section's key on the server.
+	Key string `json:"key"`
+	// ID is the section's id on plex.tv, which a share names.
+	// +optional
+	ID    int64  `json:"id,omitempty"`
+	Title string `json:"title"`
+	// Type is Plex's: movie, show, artist or photo.
+	Type string `json:"type"`
+	// +optional
+	// +listType=atomic
+	// +kubebuilder:validation:MaxItems=64
+	Ratings []string `json:"ratings,omitempty"`
+	// +optional
+	// +listType=atomic
+	// +kubebuilder:validation:MaxItems=128
+	Labels []string `json:"labels,omitempty"`
+}
+
+// PlexUnmanagedUser is a share or pending invite of the server that no
+// PlexUser declares.
+type PlexUnmanagedUser struct {
+	// +optional
+	ID int64 `json:"id,omitempty"`
+	// +optional
+	Username string `json:"username,omitempty"`
+	// +optional
+	Title string `json:"title,omitempty"`
+	// +optional
+	Email string `json:"email,omitempty"`
+	// +optional
+	Thumb string `json:"thumb,omitempty"`
+	// +optional
+	Home bool `json:"home,omitempty"`
+	// State is Invited or Active.
+	State PlexUserState `json:"state"`
+	// Share is the share Plex holds for the user.
+	// +optional
+	Share PlexShare `json:"share,omitempty"`
+}
+
+// PlexSharingStatus is cluster-plex's, alone.
+type PlexSharingStatus struct {
+	// +optional
+	ObservedGeneration int64 `json:"observedGeneration,omitempty"`
+
+	// +optional
+	Server *PlexServerIdentity `json:"server,omitempty"`
+
+	// Owner is the plex.tv account that owns the server, by username.
+	// +optional
+	Owner string `json:"owner,omitempty"`
+
+	// Libraries are the server's library sections.
+	// +optional
+	// +listType=atomic
+	// +kubebuilder:validation:MaxItems=64
+	Libraries []PlexLibrary `json:"libraries,omitempty"`
+
+	// Unmanaged are the server's shares and pending invites no PlexUser
+	// declares.
+	// +optional
+	// +listType=atomic
+	// +kubebuilder:validation:MaxItems=200
+	Unmanaged []PlexUnmanagedUser `json:"unmanaged,omitempty"`
+
+	// +optional
+	LastSyncedAt *metav1.Time `json:"lastSyncedAt,omitempty"`
+
+	// +optional
+	// +listType=map
+	// +listMapKey=type
+	// +kubebuilder:validation:MaxItems=8
+	Conditions []metav1.Condition `json:"conditions,omitempty"`
+}
+
+// +kubebuilder:object:root=true
+// +kubebuilder:subresource:status
+// +kubebuilder:ac:generate=true
+// +kubebuilder:resource:scope=Namespaced,shortName=pshare,categories=clustarr;catalog
+// +kubebuilder:printcolumn:name="Server",type=string,JSONPath=`.status.server.name`
+// +kubebuilder:printcolumn:name="Synced",type=string,JSONPath=`.status.conditions[?(@.type=="Synced")].reason`
+// +kubebuilder:printcolumn:name="Age",type=date,JSONPath=`.metadata.creationTimestamp`
+
+// PlexSharing is the server's side of sharing: the defaults a new share
+// starts with, and in status the library catalog -- each library with the
+// content ratings in it -- and the Plex users no PlexUser declares.
+// cluster-plex writes its status.
+type PlexSharing struct {
+	metav1.TypeMeta   `json:",inline"`
+	metav1.ObjectMeta `json:"metadata,omitempty"`
+
+	Spec   PlexSharingSpec   `json:"spec,omitempty"`
+	Status PlexSharingStatus `json:"status,omitempty"`
+}
+
+// +kubebuilder:object:root=true
+// +kubebuilder:ac:generate=true
+
+// PlexSharingList contains a list of PlexSharing.
+type PlexSharingList struct {
+	metav1.TypeMeta `json:",inline"`
+	metav1.ListMeta `json:"metadata,omitempty"`
+	Items           []PlexSharing `json:"items"`
+}
+
+func init() {
+	SchemeBuilder.Register(&PlexSharing{}, &PlexSharingList{})
+}

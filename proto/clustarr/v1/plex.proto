@@ -17,6 +17,7 @@ syntax = "proto3";
 package clustarr.v1;
 
 import "clustarr/v1/common.proto";
+import "google/protobuf/duration.proto";
 import "google/protobuf/field_mask.proto";
 import "google/protobuf/timestamp.proto";
 
@@ -46,6 +47,42 @@ service PlexHubLayoutService {
   // ResetPlexHubLayout asks for the library's rows to be put back as Plex
   // ships them, and clears the layout's own list so it does not undo that.
   rpc ResetPlexHubLayout(ResetPlexHubLayoutRequest) returns (PlexHubLayout);
+}
+
+// PlexUserService is the people the Plex server is shared with
+// (docs/superpowers/specs/2026-12-02-plex-users-design.md): a user's
+// account and share are its settings; cluster-plex writes its state.
+service PlexUserService {
+  rpc GetPlexUser(GetPlexUserRequest) returns (PlexUser);
+  rpc ListPlexUsers(ListPlexUsersRequest) returns (ListPlexUsersResponse);
+  rpc CreatePlexUser(CreatePlexUserRequest) returns (PlexUser);
+  // UpdatePlexUser replaces the settings the mask names, held to the
+  // generation the message carries.
+  rpc UpdatePlexUser(UpdatePlexUserRequest) returns (PlexUser);
+  // DeletePlexUser removes the user; cluster-plex's finalizer takes the
+  // share away first.
+  rpc DeletePlexUser(DeletePlexUserRequest) returns (DeletePlexUserResponse);
+}
+
+// PlexInviteService is the invitation links. An invite has no state: its
+// uses are the users that name it.
+service PlexInviteService {
+  rpc GetPlexInvite(GetPlexInviteRequest) returns (PlexInvite);
+  rpc ListPlexInvites(ListPlexInvitesRequest) returns (ListPlexInvitesResponse);
+  rpc CreatePlexInvite(CreatePlexInviteRequest) returns (PlexInvite);
+  rpc UpdatePlexInvite(UpdatePlexInviteRequest) returns (PlexInvite);
+  rpc DeletePlexInvite(DeletePlexInviteRequest) returns (DeletePlexInviteResponse);
+}
+
+// PlexSharingService is the server's sharing: the defaults a new user is
+// offered, and what cluster-plex read of the server's libraries and of the
+// shares clustarr does not manage.
+service PlexSharingService {
+  rpc GetPlexSharing(GetPlexSharingRequest) returns (PlexSharing);
+  rpc ListPlexSharings(ListPlexSharingsRequest) returns (ListPlexSharingsResponse);
+  rpc CreatePlexSharing(CreatePlexSharingRequest) returns (PlexSharing);
+  rpc UpdatePlexSharing(UpdatePlexSharingRequest) returns (PlexSharing);
+  rpc DeletePlexSharing(DeletePlexSharingRequest) returns (DeletePlexSharingResponse);
 }
 
 enum PlexItemType {
@@ -332,3 +369,216 @@ message ResetPlexHubLayoutRequest {
   // layout yet gets one made for the reset to be asked of.
   string library = 2;
 }
+
+// PlexContentFilter is one library type's rule: which content ratings and
+// labels a user sees.
+message PlexContentFilter {
+  repeated string allow_ratings = 1;
+  repeated string exclude_ratings = 2;
+  repeated string allow_labels = 3;
+  repeated string exclude_labels = 4;
+}
+
+// PlexRestrictions are a share's filters, one per library type: Plex
+// filters a type, not a library.
+message PlexRestrictions {
+  PlexContentFilter movies = 1;
+  PlexContentFilter television = 2;
+  PlexContentFilter music = 3;
+}
+
+// PlexShare is what a user is given: libraries by title, the features
+// allowed and the filters.
+message PlexShare {
+  repeated string libraries = 1;
+  bool allow_downloads = 2;
+  bool allow_live_tv = 3;
+  bool allow_camera_upload = 4;
+  PlexRestrictions restrictions = 5;
+}
+
+// PlexUser is a person the server is shared with, by plex.tv account.
+message PlexUser {
+  string id = 1;
+  // account is the plex.tv username or email.
+  string account = 2;
+  PlexShare share = 3;
+  // expires is when the share ends; absent, never.
+  google.protobuf.Timestamp expires = 4;
+  // invite is the invite the user joined by, if any.
+  string invite = 5;
+
+  // state is output only: cluster-plex's.
+  PlexUserState state = 20;
+  google.protobuf.Timestamp created_at = 30;
+  string version = 31;
+  int64 generation = 32;
+}
+
+// PlexUserLibrary is a shared library as the user sees it: the content
+// ratings its filter leaves.
+message PlexUserLibrary {
+  string title = 1;
+  string type = 2;
+  repeated string ratings = 3;
+}
+
+message PlexUserState {
+  int64 observed_generation = 1;
+  // state is where the share stands on plex.tv: Invited, Active, Expired,
+  // Declined, Removed or Failed.
+  string state = 2;
+  int64 id = 3;
+  string username = 4;
+  string title = 5;
+  string email = 6;
+  string thumb = 7;
+  bool home = 8;
+  google.protobuf.Timestamp invited_at = 9;
+  int64 invited_generation = 10;
+  google.protobuf.Timestamp last_seen_at = 11;
+  repeated PlexUserLibrary libraries = 12;
+  // observed is the share Plex holds for the user.
+  PlexShare observed = 13;
+  google.protobuf.Timestamp last_synced_at = 14;
+  repeated Condition conditions = 15;
+}
+
+// PlexInvite is an invitation link to the server.
+message PlexInvite {
+  string id = 1;
+  // code is the link's secret part.
+  string code = 2;
+  // share is what a user who joins by it is given.
+  PlexShare share = 3;
+  // expires is when the link stops working; absent, never.
+  google.protobuf.Timestamp expires = 4;
+  // max_uses is how many may join by it; 0, any number.
+  int32 max_uses = 5;
+  // access_duration is how long a share made by it lasts; absent, for good.
+  google.protobuf.Duration access_duration = 6;
+
+  google.protobuf.Timestamp created_at = 30;
+  string version = 31;
+  int64 generation = 32;
+}
+
+// PlexSharing is the server's sharing.
+message PlexSharing {
+  string id = 1;
+  // defaults is the share a new user or invite is offered.
+  PlexShare defaults = 2;
+
+  // state is output only: cluster-plex's.
+  PlexSharingState state = 20;
+  google.protobuf.Timestamp created_at = 30;
+  string version = 31;
+  int64 generation = 32;
+}
+
+message PlexServerIdentity {
+  string name = 1;
+  string machine_identifier = 2;
+}
+
+// PlexLibrary is one of the server's libraries, with the content ratings
+// and labels its items carry.
+message PlexLibrary {
+  string key = 1;
+  int64 id = 2;
+  string title = 3;
+  string type = 4;
+  repeated string ratings = 5;
+  repeated string labels = 6;
+}
+
+// PlexUnmanagedUser is a share on the server that no PlexUser holds.
+message PlexUnmanagedUser {
+  int64 id = 1;
+  string username = 2;
+  string title = 3;
+  string email = 4;
+  string thumb = 5;
+  bool home = 6;
+  string state = 7;
+  PlexShare share = 8;
+}
+
+message PlexSharingState {
+  int64 observed_generation = 1;
+  PlexServerIdentity server = 2;
+  string owner = 3;
+  repeated PlexLibrary libraries = 4;
+  repeated PlexUnmanagedUser unmanaged = 5;
+  google.protobuf.Timestamp last_synced_at = 6;
+  repeated Condition conditions = 7;
+}
+
+message GetPlexUserRequest {
+  string id = 1;
+}
+message ListPlexUsersRequest {
+  int32 page_size = 1;
+  string page_token = 2;
+}
+message ListPlexUsersResponse {
+  repeated PlexUser plex_users = 1;
+  string next_page_token = 2;
+}
+message CreatePlexUserRequest {
+  PlexUser plex_user = 1;
+}
+message UpdatePlexUserRequest {
+  PlexUser plex_user = 1;
+  google.protobuf.FieldMask update_mask = 2;
+}
+message DeletePlexUserRequest {
+  string id = 1;
+}
+message DeletePlexUserResponse {}
+
+message GetPlexInviteRequest {
+  string id = 1;
+}
+message ListPlexInvitesRequest {
+  int32 page_size = 1;
+  string page_token = 2;
+}
+message ListPlexInvitesResponse {
+  repeated PlexInvite plex_invites = 1;
+  string next_page_token = 2;
+}
+message CreatePlexInviteRequest {
+  PlexInvite plex_invite = 1;
+}
+message UpdatePlexInviteRequest {
+  PlexInvite plex_invite = 1;
+  google.protobuf.FieldMask update_mask = 2;
+}
+message DeletePlexInviteRequest {
+  string id = 1;
+}
+message DeletePlexInviteResponse {}
+
+message GetPlexSharingRequest {
+  string id = 1;
+}
+message ListPlexSharingsRequest {
+  int32 page_size = 1;
+  string page_token = 2;
+}
+message ListPlexSharingsResponse {
+  repeated PlexSharing plex_sharings = 1;
+  string next_page_token = 2;
+}
+message CreatePlexSharingRequest {
+  PlexSharing plex_sharing = 1;
+}
+message UpdatePlexSharingRequest {
+  PlexSharing plex_sharing = 1;
+  google.protobuf.FieldMask update_mask = 2;
+}
+message DeletePlexSharingRequest {
+  string id = 1;
+}
+message DeletePlexSharingResponse {}
