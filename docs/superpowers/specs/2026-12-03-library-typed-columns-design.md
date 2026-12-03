@@ -1,7 +1,13 @@
 # Typed columns over the library's JSON: design
 
-**Status:** proposed, 2026-12-03. Phase 0 (the measurement) begun on branch
-`feat/library-typed-columns`.
+**Status:** phases 0-4 built on branch `feat/library-typed-columns` (2026-12-03); phases 1-3b
+are pushed to main, phase 4 (the five declared kinds, ADR-0030, Accepted) is on the branch;
+nothing is deployed. Owner, 2026-12-03: the bar is raised for MediaFile (the subtitles activity
+columns kept at about +120-140 µs under load) and accepted for the Movie and Series writes that
+move `download_phase` (+105 and +115 µs): about 25 µs of Postgres CPU a second at talos's write
+rate, against the roughly 6 s per 10 s of manager CPU the activity columns remove. Not yet
+measured: the manager's heap and first pass, and the apiserver's heap without the five CRDs (the
+rehearsal and the first rollout).
 
 ## Intent
 

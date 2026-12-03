@@ -8,10 +8,12 @@ A distributed, event-driven media stack for Kubernetes: controllers and CRDs tha
 manage a media collection end to end, from wanting something through finding,
 downloading, importing, transcoding and subtitling it.
 
-Custom resources are the interface. `kubectl get movies,series,mediafiles` is
-the UI -- an item's grabs are its `status.downloads[]` (`--field-selector
-status.downloadPhase!=` is the download queue), a file's transcode and subtitles
-its MediaFile's status -- and the web UI is a view over the same resources.
+Custom resources are the interface for every settings kind (`kubectl get
+qualityprofiles,rootfolders,...`). Items are rows in the library store (ADR-0024;
+ADR-0030 added Movie, Series, Artist, Author and Comic), read with the web UI or
+`psql` (`select ... from library.movie where download_phase is not null` is the
+download queue) -- an item's grabs are its `status.downloads[]`, a file's transcode
+and subtitles its MediaFile's status.
 
 ## Read before designing anything
 

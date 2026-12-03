@@ -1,9 +1,11 @@
 # ADR-0030: The five item kinds a person declares (Movie, Series, Artist, Author, Comic) are rows in the library store; settings stay custom resources
 
-**Status:** Proposed, 2026-12-03. The owner approved phase 4 of the typed-columns design
+**Status:** Accepted, 2026-12-03. The owner approved phase 4 of the typed-columns design
 ("Approve all phases", 2026-12-03; `docs/superpowers/specs/2026-12-03-library-typed-columns-design.md`),
-which named this ADR; the ADR itself is for the owner to read before it is Accepted. Nothing is
-built. Amends ADR-0024's last clause ("a kind a person declares stays a custom resource") for
+which named this ADR, and accepted the ADR with his answers to its open questions ("Approve,
+push to main", 2026-12-03; below). Built on branch `feat/library-typed-columns` (plan tasks 1-18, 21,
+22); phases 1-3b of the typed-columns design are pushed to main, **nothing is deployed**, and the
+talos cutover waits on cluster-plex's push cutover running there and on the owner's word. Amends ADR-0024's last clause ("a kind a person declares stays a custom resource") for
 these five kinds and reverses the part of ADR-0025 decision 7 that says "Movie and Series
 return to plain informers". Plan: `docs/superpowers/plans/2026-12-03-declared-kinds-into-postgres.md`.
 
@@ -132,6 +134,24 @@ a runbook carry the existing objects over.
    come back, derived status is rebuilt by the controllers, and what is lost is each item's
    `status.downloads` history and pending grab. No export tool is built and nothing in the
    release carries a migration (owner, 2026-10-07: cold turkey).
+
+## The owner's answers (2026-12-03, "Approve, push to main")
+
+- **Rollback:** a `kubectl get <five> -o yaml` dump kept off-cluster before the CRDs are
+  deleted is accepted; no export tool. Restore is `kubectl apply --server-side` after
+  re-installing the CRDs. Spec and labels come back; `status.downloads` and pending grabs are
+  lost. (The runbook dumps JSON, the same objects, so `jq` can strip the server's fields
+  before the restore.)
+- **Order:** the flip waits on cluster-plex's push cutover (ADR-0027) running on talos. The
+  fallback (two table sources in cluster-plex) stays in the plan.
+- **Terraform:** no Terraform or manifest creates the five (task 1 checked `~/src/tfc/cluster`
+  too).
+- **The write bar:** the owner kept the subtitles activity columns although they put a
+  MediaFile write over 100 µs. The bar is raised for MediaFile (about +120-140 µs measured
+  under load). Movie and Series writes that move `download_phase` measured +105 and +115 µs
+  (the outbox row): accepted on the same reasoning. Their cost is about 25 µs of Postgres CPU a
+  second at talos's write rate, against the roughly 6 s per 10 s of manager CPU the activity
+  columns remove.
 
 ## Alternatives considered
 

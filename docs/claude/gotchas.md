@@ -6,6 +6,14 @@ recorded here.
 
 ## Gotchas found the hard way
 
+- **Copying rows in by hand writes events (ADR-0030, 2026-12-03).** An `INSERT` into a
+  library table that gives an evented typed column a value counts as a move from NULL, so the
+  trigger writes a `library.event` row per copied object and the relay would publish each as
+  `clustarr.library.<kind>.<event>` the day the manager starts. `hack/librarycopy` removes
+  the rows its own inserts wrote (`Store.EventHead` before, `DropEventsAfter` after, per kind).
+  The copy also needs the old chart's RBAC (the new chart lets no identity list the five kinds)
+  and must run before it; and a dump to restore with `kubectl apply --server-side` needs
+  `uid`, `resourceVersion`, `managedFields` and `status` stripped first.
 - **The library store (ADR-0024, 2026-11-26): six kinds are rows in Postgres
   and the apiserver serves none of them.** MediaFile, Episode, Album, Book,
   Audiobook and Issue. What goes wrong, and why:
