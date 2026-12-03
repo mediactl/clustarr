@@ -181,6 +181,13 @@ var resolvers = map[string]resolver{
 	schema.ImportExecuteTask{}.Schema(): resolveImportExecute,
 	schema.Candidate{}.Schema():         resolveCandidate,
 	schema.ScanObservation{}.Schema():   resolveScanObservation,
+	// The library store's changes, relayed to CLUSTARR_LIBRARY
+	// (pkg/library/librelay): each names the row it changed.
+	schema.LibraryChange{}.Schema(): resolveLibraryChange,
+	// The trailers agent's tasks (app/trailers/agent): a look names its
+	// item; a removal is of a gone item's trailer and names nothing.
+	schema.TrailerLookTask{}.Schema():   resolveTrailerLookTask,
+	schema.TrailerForgetTask{}.Schema(): resolveTrailerForgetTask,
 }
 
 // Resolve establishes the CR a domain event or dead-lettered envelope
@@ -523,3 +530,40 @@ func resolveRecycleFilesTask(key string, data []byte) Target {
 	}
 	return refTarget(p.RootFolder, catalogv1alpha1.GroupVersion.String(), "RootFolder")
 }
+
+// libraryKindNames are the library kinds (ADR-0024) a relayed change may
+// name, each in catalog.clustarr.io. A table, as mediaKindNames is, and held
+// to the library store's own schemas by TestLibraryKindNamesAreTheStores: a
+// kind the store gains is not resolved until it is named here.
+var libraryKindNames = map[string]bool{
+	"MediaFile": true, "Episode": true, "Album": true, "Book": true, "Audiobook": true, "Issue": true,
+}
+
+// resolveLibraryChange resolves a relayed library change to the row it
+// changed. A relist marker names its kind and no row, and a kind the table
+// does not know is not guessed at: either resolves to the key's namespace,
+// which a relist marker leaves empty.
+func resolveLibraryChange(key string, data []byte) Target {
+	var p schema.LibraryChange
+	if err := schema.Decode(p.Schema(), data, &p); err != nil || p.Ref.Name == "" || !libraryKindNames[p.Kind] {
+		return Target{Namespace: namespaceOf(key)}
+	}
+	return refTarget(p.Ref, catalogv1alpha1.GroupVersion.String(), p.Kind)
+}
+
+// resolveTrailerLookTask resolves a trailer look to its Movie or Series.
+func resolveTrailerLookTask(key string, data []byte) Target {
+	var p schema.TrailerLookTask
+	if err := schema.Decode(p.Schema(), data, &p); err != nil {
+		return Target{Namespace: namespaceOf(key)}
+	}
+	if t := itemTarget(p.Item); t.KindKnown() {
+		return t
+	}
+	return Target{Namespace: cmp.Or(p.Item.Namespace, namespaceOf(key))}
+}
+
+// resolveTrailerForgetTask is the removal of a gone item's trailer: the
+// item no longer exists, so it names no object, and the record's key is not
+// a namespace.
+func resolveTrailerForgetTask(string, []byte) Target { return Target{} }

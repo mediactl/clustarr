@@ -23,3 +23,7 @@ func HasResolver(schemaName string) bool {
 	_, ok := resolvers[schemaName]
 	return ok
 }
+
+// LibraryKindNames is the library kinds' table, for
+// TestLibraryKindNamesAreTheStores.
+func LibraryKindNames() map[string]bool { return libraryKindNames }
