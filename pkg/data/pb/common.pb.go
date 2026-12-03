@@ -467,6 +467,72 @@ func (MonitorNewChildren) EnumDescriptor() ([]byte, []int) {
 	return file_clustarr_v1_common_proto_rawDescGZIP(), []int{6}
 }
 
+// ImportPhase is where a grab's import stands.
+type ImportPhase int32
+
+const (
+	ImportPhase_IMPORT_PHASE_UNSPECIFIED ImportPhase = 0
+	ImportPhase_IMPORT_PHASE_PENDING     ImportPhase = 1
+	ImportPhase_IMPORT_PHASE_INSPECTED   ImportPhase = 2
+	ImportPhase_IMPORT_PHASE_APPROVED    ImportPhase = 3
+	ImportPhase_IMPORT_PHASE_IMPORTED    ImportPhase = 4
+	ImportPhase_IMPORT_PHASE_BLOCKED     ImportPhase = 5
+	// A held import waits for a person.
+	ImportPhase_IMPORT_PHASE_HELD    ImportPhase = 6
+	ImportPhase_IMPORT_PHASE_EXPIRED ImportPhase = 7
+)
+
+// Enum value maps for ImportPhase.
+var (
+	ImportPhase_name = map[int32]string{
+		0: "IMPORT_PHASE_UNSPECIFIED",
+		1: "IMPORT_PHASE_PENDING",
+		2: "IMPORT_PHASE_INSPECTED",
+		3: "IMPORT_PHASE_APPROVED",
+		4: "IMPORT_PHASE_IMPORTED",
+		5: "IMPORT_PHASE_BLOCKED",
+		6: "IMPORT_PHASE_HELD",
+		7: "IMPORT_PHASE_EXPIRED",
+	}
+	ImportPhase_value = map[string]int32{
+		"IMPORT_PHASE_UNSPECIFIED": 0,
+		"IMPORT_PHASE_PENDING":     1,
+		"IMPORT_PHASE_INSPECTED":   2,
+		"IMPORT_PHASE_APPROVED":    3,
+		"IMPORT_PHASE_IMPORTED":    4,
+		"IMPORT_PHASE_BLOCKED":     5,
+		"IMPORT_PHASE_HELD":        6,
+		"IMPORT_PHASE_EXPIRED":     7,
+	}
+)
+
+func (x ImportPhase) Enum() *ImportPhase {
+	p := new(ImportPhase)
+	*p = x
+	return p
+}
+
+func (x ImportPhase) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (ImportPhase) Descriptor() protoreflect.EnumDescriptor {
+	return file_clustarr_v1_common_proto_enumTypes[7].Descriptor()
+}
+
+func (ImportPhase) Type() protoreflect.EnumType {
+	return &file_clustarr_v1_common_proto_enumTypes[7]
+}
+
+func (x ImportPhase) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use ImportPhase.Descriptor instead.
+func (ImportPhase) EnumDescriptor() ([]byte, []int) {
+	return file_clustarr_v1_common_proto_rawDescGZIP(), []int{7}
+}
+
 // Quality is what a release or a file is: its named quality and what the
 // name stands for.
 type Quality struct {
@@ -1483,8 +1549,12 @@ type Transcode struct {
 	NextAttemptAt *timestamppb.Timestamp `protobuf:"bytes,13,opt,name=next_attempt_at,json=nextAttemptAt,proto3" json:"next_attempt_at,omitempty"`
 	// plan is what the transcode will do, in a line; pool is the worker pool
 	// it runs on.
-	Plan          string `protobuf:"bytes,14,opt,name=plan,proto3" json:"plan,omitempty"`
-	Pool          string `protobuf:"bytes,15,opt,name=pool,proto3" json:"pool,omitempty"`
+	Plan string `protobuf:"bytes,14,opt,name=plan,proto3" json:"plan,omitempty"`
+	Pool string `protobuf:"bytes,15,opt,name=pool,proto3" json:"pool,omitempty"`
+	// profile_tag is the profile and its hash a swapped-in result was made
+	// by; a block from before phases were written with one reads as
+	// SUCCEEDED.
+	ProfileTag    string `protobuf:"bytes,16,opt,name=profile_tag,json=profileTag,proto3" json:"profile_tag,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1620,6 +1690,13 @@ func (x *Transcode) GetPlan() string {
 func (x *Transcode) GetPool() string {
 	if x != nil {
 		return x.Pool
+	}
+	return ""
+}
+
+func (x *Transcode) GetProfileTag() string {
+	if x != nil {
+		return x.ProfileTag
 	}
 	return ""
 }
@@ -2052,6 +2129,7 @@ type SubtitleItem struct {
 	ScoreOutOf    int32                  `protobuf:"varint,5,opt,name=score_out_of,json=scoreOutOf,proto3" json:"score_out_of,omitempty"`
 	LastError     string                 `protobuf:"bytes,6,opt,name=last_error,json=lastError,proto3" json:"last_error,omitempty"`
 	NextSearchAt  *timestamppb.Timestamp `protobuf:"bytes,7,opt,name=next_search_at,json=nextSearchAt,proto3" json:"next_search_at,omitempty"`
+	DownloadedAt  *timestamppb.Timestamp `protobuf:"bytes,8,opt,name=downloaded_at,json=downloadedAt,proto3" json:"downloaded_at,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2135,6 +2213,13 @@ func (x *SubtitleItem) GetNextSearchAt() *timestamppb.Timestamp {
 	return nil
 }
 
+func (x *SubtitleItem) GetDownloadedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.DownloadedAt
+	}
+	return nil
+}
+
 // Download is one grab of a release for an item, and where it stands.
 type Download struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -2155,12 +2240,21 @@ type Download struct {
 	FailureReason string `protobuf:"bytes,11,opt,name=failure_reason,json=failureReason,proto3" json:"failure_reason,omitempty"`
 	Message       string `protobuf:"bytes,12,opt,name=message,proto3" json:"message,omitempty"`
 	// grabbed_by is what chose it: "rss", "search", "interactive", ...
-	GrabbedBy     string                 `protobuf:"bytes,13,opt,name=grabbed_by,json=grabbedBy,proto3" json:"grabbed_by,omitempty"`
-	Manual        bool                   `protobuf:"varint,14,opt,name=manual,proto3" json:"manual,omitempty"`
-	GrabbedAt     *timestamppb.Timestamp `protobuf:"bytes,15,opt,name=grabbed_at,json=grabbedAt,proto3" json:"grabbed_at,omitempty"`
-	StartedAt     *timestamppb.Timestamp `protobuf:"bytes,16,opt,name=started_at,json=startedAt,proto3" json:"started_at,omitempty"`
-	CompletedAt   *timestamppb.Timestamp `protobuf:"bytes,17,opt,name=completed_at,json=completedAt,proto3" json:"completed_at,omitempty"`
-	OutputPath    string                 `protobuf:"bytes,18,opt,name=output_path,json=outputPath,proto3" json:"output_path,omitempty"`
+	GrabbedBy   string                 `protobuf:"bytes,13,opt,name=grabbed_by,json=grabbedBy,proto3" json:"grabbed_by,omitempty"`
+	Manual      bool                   `protobuf:"varint,14,opt,name=manual,proto3" json:"manual,omitempty"`
+	GrabbedAt   *timestamppb.Timestamp `protobuf:"bytes,15,opt,name=grabbed_at,json=grabbedAt,proto3" json:"grabbed_at,omitempty"`
+	StartedAt   *timestamppb.Timestamp `protobuf:"bytes,16,opt,name=started_at,json=startedAt,proto3" json:"started_at,omitempty"`
+	CompletedAt *timestamppb.Timestamp `protobuf:"bytes,17,opt,name=completed_at,json=completedAt,proto3" json:"completed_at,omitempty"`
+	OutputPath  string                 `protobuf:"bytes,18,opt,name=output_path,json=outputPath,proto3" json:"output_path,omitempty"`
+	// uid is the grab's lasting id: what its transfer's and its import's
+	// records are kept under.
+	Uid string `protobuf:"bytes,19,opt,name=uid,proto3" json:"uid,omitempty"`
+	// episodes are the episodes a series' grab covers, issues the issues a
+	// comic's does; none for a grab of the item alone.
+	Episodes []*EpisodeNumber `protobuf:"bytes,20,rep,name=episodes,proto3" json:"episodes,omitempty"`
+	Issues   []string         `protobuf:"bytes,21,rep,name=issues,proto3" json:"issues,omitempty"`
+	// import is where the grab's import stands, once it is asked.
+	Import        *DownloadImport `protobuf:"bytes,22,opt,name=import,proto3" json:"import,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2319,6 +2413,34 @@ func (x *Download) GetOutputPath() string {
 		return x.OutputPath
 	}
 	return ""
+}
+
+func (x *Download) GetUid() string {
+	if x != nil {
+		return x.Uid
+	}
+	return ""
+}
+
+func (x *Download) GetEpisodes() []*EpisodeNumber {
+	if x != nil {
+		return x.Episodes
+	}
+	return nil
+}
+
+func (x *Download) GetIssues() []string {
+	if x != nil {
+		return x.Issues
+	}
+	return nil
+}
+
+func (x *Download) GetImport() *DownloadImport {
+	if x != nil {
+		return x.Import
+	}
+	return nil
 }
 
 // Condition is one thing a controller says of an object: whether it is
@@ -3706,6 +3828,181 @@ func (x *AudioState) GetRejectedReleases() []string {
 	return nil
 }
 
+// EpisodeNumber is one episode by its season and number.
+type EpisodeNumber struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Season        int32                  `protobuf:"varint,1,opt,name=season,proto3" json:"season,omitempty"`
+	Number        int32                  `protobuf:"varint,2,opt,name=number,proto3" json:"number,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *EpisodeNumber) Reset() {
+	*x = EpisodeNumber{}
+	mi := &file_clustarr_v1_common_proto_msgTypes[37]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *EpisodeNumber) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*EpisodeNumber) ProtoMessage() {}
+
+func (x *EpisodeNumber) ProtoReflect() protoreflect.Message {
+	mi := &file_clustarr_v1_common_proto_msgTypes[37]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use EpisodeNumber.ProtoReflect.Descriptor instead.
+func (*EpisodeNumber) Descriptor() ([]byte, []int) {
+	return file_clustarr_v1_common_proto_rawDescGZIP(), []int{37}
+}
+
+func (x *EpisodeNumber) GetSeason() int32 {
+	if x != nil {
+		return x.Season
+	}
+	return 0
+}
+
+func (x *EpisodeNumber) GetNumber() int32 {
+	if x != nil {
+		return x.Number
+	}
+	return 0
+}
+
+// DownloadImport is a grab's import: its phase, why it stands there, and
+// when it moves next.
+type DownloadImport struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Phase ImportPhase            `protobuf:"varint,1,opt,name=phase,proto3,enum=clustarr.v1.ImportPhase" json:"phase,omitempty"`
+	// class is the kind of refusal a blocked or held import is ("release",
+	// "library", ...).
+	Class         string                 `protobuf:"bytes,2,opt,name=class,proto3" json:"class,omitempty"`
+	Message       string                 `protobuf:"bytes,3,opt,name=message,proto3" json:"message,omitempty"`
+	Attempts      int32                  `protobuf:"varint,4,opt,name=attempts,proto3" json:"attempts,omitempty"`
+	NextAttemptAt *timestamppb.Timestamp `protobuf:"bytes,5,opt,name=next_attempt_at,json=nextAttemptAt,proto3" json:"next_attempt_at,omitempty"`
+	HeldSince     *timestamppb.Timestamp `protobuf:"bytes,6,opt,name=held_since,json=heldSince,proto3" json:"held_since,omitempty"`
+	ImportedAt    *timestamppb.Timestamp `protobuf:"bytes,7,opt,name=imported_at,json=importedAt,proto3" json:"imported_at,omitempty"`
+	// files are how many files the import placed.
+	Files int32 `protobuf:"varint,8,opt,name=files,proto3" json:"files,omitempty"`
+	// target is the one item of a pack an import was retried into.
+	Target        string `protobuf:"bytes,9,opt,name=target,proto3" json:"target,omitempty"`
+	Override      bool   `protobuf:"varint,10,opt,name=override,proto3" json:"override,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DownloadImport) Reset() {
+	*x = DownloadImport{}
+	mi := &file_clustarr_v1_common_proto_msgTypes[38]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DownloadImport) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DownloadImport) ProtoMessage() {}
+
+func (x *DownloadImport) ProtoReflect() protoreflect.Message {
+	mi := &file_clustarr_v1_common_proto_msgTypes[38]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DownloadImport.ProtoReflect.Descriptor instead.
+func (*DownloadImport) Descriptor() ([]byte, []int) {
+	return file_clustarr_v1_common_proto_rawDescGZIP(), []int{38}
+}
+
+func (x *DownloadImport) GetPhase() ImportPhase {
+	if x != nil {
+		return x.Phase
+	}
+	return ImportPhase_IMPORT_PHASE_UNSPECIFIED
+}
+
+func (x *DownloadImport) GetClass() string {
+	if x != nil {
+		return x.Class
+	}
+	return ""
+}
+
+func (x *DownloadImport) GetMessage() string {
+	if x != nil {
+		return x.Message
+	}
+	return ""
+}
+
+func (x *DownloadImport) GetAttempts() int32 {
+	if x != nil {
+		return x.Attempts
+	}
+	return 0
+}
+
+func (x *DownloadImport) GetNextAttemptAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.NextAttemptAt
+	}
+	return nil
+}
+
+func (x *DownloadImport) GetHeldSince() *timestamppb.Timestamp {
+	if x != nil {
+		return x.HeldSince
+	}
+	return nil
+}
+
+func (x *DownloadImport) GetImportedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.ImportedAt
+	}
+	return nil
+}
+
+func (x *DownloadImport) GetFiles() int32 {
+	if x != nil {
+		return x.Files
+	}
+	return 0
+}
+
+func (x *DownloadImport) GetTarget() string {
+	if x != nil {
+		return x.Target
+	}
+	return ""
+}
+
+func (x *DownloadImport) GetOverride() bool {
+	if x != nil {
+		return x.Override
+	}
+	return false
+}
+
 var File_clustarr_v1_common_proto protoreflect.FileDescriptor
 
 const file_clustarr_v1_common_proto_rawDesc = "" +
@@ -3807,7 +4104,7 @@ const file_clustarr_v1_common_proto_rawDesc = "" +
 	"\x06result\x18\x01 \x01(\tR\x06result\x126\n" +
 	"\bsegments\x18\x02 \x03(\v2\x1a.clustarr.v1.MarkerSegmentR\bsegments\x12'\n" +
 	"\x0fanalysis_result\x18\x03 \x01(\tR\x0eanalysisResult\x12\x18\n" +
-	"\amessage\x18\x04 \x01(\tR\amessage\"\x98\x04\n" +
+	"\amessage\x18\x04 \x01(\tR\amessage\"\xb9\x04\n" +
 	"\tTranscode\x121\n" +
 	"\x05phase\x18\x01 \x01(\x0e2\x1b.clustarr.v1.TranscodePhaseR\x05phase\x12\x16\n" +
 	"\x06reason\x18\x02 \x01(\tR\x06reason\x12\x18\n" +
@@ -3826,7 +4123,9 @@ const file_clustarr_v1_common_proto_rawDesc = "" +
 	"\ablocked\x18\f \x01(\bR\ablocked\x12B\n" +
 	"\x0fnext_attempt_at\x18\r \x01(\v2\x1a.google.protobuf.TimestampR\rnextAttemptAt\x12\x12\n" +
 	"\x04plan\x18\x0e \x01(\tR\x04plan\x12\x12\n" +
-	"\x04pool\x18\x0f \x01(\tR\x04pool\"\xe0\a\n" +
+	"\x04pool\x18\x0f \x01(\tR\x04pool\x12\x1f\n" +
+	"\vprofile_tag\x18\x10 \x01(\tR\n" +
+	"profileTag\"\xe0\a\n" +
 	"\tMediaFile\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04path\x18\x02 \x01(\tR\x04path\x12\x1d\n" +
@@ -3873,7 +4172,7 @@ const file_clustarr_v1_common_proto_rawDesc = "" +
 	"\x06wanted\x18\x05 \x03(\tR\x06wanted\x12\x1d\n" +
 	"\n" +
 	"cutoff_met\x18\x06 \x01(\bR\tcutoffMet\x12/\n" +
-	"\x05items\x18\a \x03(\v2\x19.clustarr.v1.SubtitleItemR\x05items\"\xf4\x01\n" +
+	"\x05items\x18\a \x03(\v2\x19.clustarr.v1.SubtitleItemR\x05items\"\xb5\x02\n" +
 	"\fSubtitleItem\x12\x19\n" +
 	"\blang_key\x18\x01 \x01(\tR\alangKey\x12\x14\n" +
 	"\x05state\x18\x02 \x01(\tR\x05state\x12\x1a\n" +
@@ -3883,7 +4182,8 @@ const file_clustarr_v1_common_proto_rawDesc = "" +
 	"scoreOutOf\x12\x1d\n" +
 	"\n" +
 	"last_error\x18\x06 \x01(\tR\tlastError\x12@\n" +
-	"\x0enext_search_at\x18\a \x01(\v2\x1a.google.protobuf.TimestampR\fnextSearchAt\"\x88\x05\n" +
+	"\x0enext_search_at\x18\a \x01(\v2\x1a.google.protobuf.TimestampR\fnextSearchAt\x12?\n" +
+	"\rdownloaded_at\x18\b \x01(\v2\x1a.google.protobuf.TimestampR\fdownloadedAt\"\x9f\x06\n" +
 	"\bDownload\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12\x18\n" +
@@ -3908,7 +4208,11 @@ const file_clustarr_v1_common_proto_rawDesc = "" +
 	"started_at\x18\x10 \x01(\v2\x1a.google.protobuf.TimestampR\tstartedAt\x12=\n" +
 	"\fcompleted_at\x18\x11 \x01(\v2\x1a.google.protobuf.TimestampR\vcompletedAt\x12\x1f\n" +
 	"\voutput_path\x18\x12 \x01(\tR\n" +
-	"outputPath\"\x86\x02\n" +
+	"outputPath\x12\x10\n" +
+	"\x03uid\x18\x13 \x01(\tR\x03uid\x126\n" +
+	"\bepisodes\x18\x14 \x03(\v2\x1a.clustarr.v1.EpisodeNumberR\bepisodes\x12\x16\n" +
+	"\x06issues\x18\x15 \x03(\tR\x06issues\x123\n" +
+	"\x06import\x18\x16 \x01(\v2\x1b.clustarr.v1.DownloadImportR\x06import\"\x86\x02\n" +
 	"\tCondition\x12\x12\n" +
 	"\x04type\x18\x01 \x01(\tR\x04type\x124\n" +
 	"\x06status\x18\x02 \x01(\x0e2\x1c.clustarr.v1.ConditionStatusR\x06status\x12\x16\n" +
@@ -4029,7 +4333,24 @@ const file_clustarr_v1_common_proto_rawDesc = "" +
 	"\x05graft\x18\x04 \x01(\tR\x05graft\x12\x16\n" +
 	"\x06reason\x18\x05 \x01(\tR\x06reason\x12-\n" +
 	"\x05donor\x18\x06 \x01(\v2\x17.clustarr.v1.AudioDonorR\x05donor\x12+\n" +
-	"\x11rejected_releases\x18\a \x03(\tR\x10rejectedReleases*\x9a\x02\n" +
+	"\x11rejected_releases\x18\a \x03(\tR\x10rejectedReleases\"?\n" +
+	"\rEpisodeNumber\x12\x16\n" +
+	"\x06season\x18\x01 \x01(\x05R\x06season\x12\x16\n" +
+	"\x06number\x18\x02 \x01(\x05R\x06number\"\x92\x03\n" +
+	"\x0eDownloadImport\x12.\n" +
+	"\x05phase\x18\x01 \x01(\x0e2\x18.clustarr.v1.ImportPhaseR\x05phase\x12\x14\n" +
+	"\x05class\x18\x02 \x01(\tR\x05class\x12\x18\n" +
+	"\amessage\x18\x03 \x01(\tR\amessage\x12\x1a\n" +
+	"\battempts\x18\x04 \x01(\x05R\battempts\x12B\n" +
+	"\x0fnext_attempt_at\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampR\rnextAttemptAt\x129\n" +
+	"\n" +
+	"held_since\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\theldSince\x12;\n" +
+	"\vimported_at\x18\a \x01(\v2\x1a.google.protobuf.TimestampR\n" +
+	"importedAt\x12\x14\n" +
+	"\x05files\x18\b \x01(\x05R\x05files\x12\x16\n" +
+	"\x06target\x18\t \x01(\tR\x06target\x12\x1a\n" +
+	"\boverride\x18\n" +
+	" \x01(\bR\boverride*\x9a\x02\n" +
 	"\x0eTranscodePhase\x12\x1f\n" +
 	"\x1bTRANSCODE_PHASE_UNSPECIFIED\x10\x00\x12\x1b\n" +
 	"\x17TRANSCODE_PHASE_PENDING\x10\x01\x12\x1b\n" +
@@ -4084,7 +4405,16 @@ const file_clustarr_v1_common_proto_rawDesc = "" +
 	"\x12MonitorNewChildren\x12$\n" +
 	" MONITOR_NEW_CHILDREN_UNSPECIFIED\x10\x00\x12\x1c\n" +
 	"\x18MONITOR_NEW_CHILDREN_ALL\x10\x01\x12\x1d\n" +
-	"\x19MONITOR_NEW_CHILDREN_NONE\x10\x02B-Z+github.com/mediactl/clustarr/pkg/data/pb;pbb\x06proto3"
+	"\x19MONITOR_NEW_CHILDREN_NONE\x10\x02*\xe2\x01\n" +
+	"\vImportPhase\x12\x1c\n" +
+	"\x18IMPORT_PHASE_UNSPECIFIED\x10\x00\x12\x18\n" +
+	"\x14IMPORT_PHASE_PENDING\x10\x01\x12\x1a\n" +
+	"\x16IMPORT_PHASE_INSPECTED\x10\x02\x12\x19\n" +
+	"\x15IMPORT_PHASE_APPROVED\x10\x03\x12\x19\n" +
+	"\x15IMPORT_PHASE_IMPORTED\x10\x04\x12\x18\n" +
+	"\x14IMPORT_PHASE_BLOCKED\x10\x05\x12\x15\n" +
+	"\x11IMPORT_PHASE_HELD\x10\x06\x12\x18\n" +
+	"\x14IMPORT_PHASE_EXPIRED\x10\aB-Z+github.com/mediactl/clustarr/pkg/data/pb;pbb\x06proto3"
 
 var (
 	file_clustarr_v1_common_proto_rawDescOnce sync.Once
@@ -4098,8 +4428,8 @@ func file_clustarr_v1_common_proto_rawDescGZIP() []byte {
 	return file_clustarr_v1_common_proto_rawDescData
 }
 
-var file_clustarr_v1_common_proto_enumTypes = make([]protoimpl.EnumInfo, 7)
-var file_clustarr_v1_common_proto_msgTypes = make([]protoimpl.MessageInfo, 40)
+var file_clustarr_v1_common_proto_enumTypes = make([]protoimpl.EnumInfo, 8)
+var file_clustarr_v1_common_proto_msgTypes = make([]protoimpl.MessageInfo, 42)
 var file_clustarr_v1_common_proto_goTypes = []any{
 	(TranscodePhase)(0),              // 0: clustarr.v1.TranscodePhase
 	(DownloadPhase)(0),               // 1: clustarr.v1.DownloadPhase
@@ -4108,103 +4438,113 @@ var file_clustarr_v1_common_proto_goTypes = []any{
 	(MonitorNewItems)(0),             // 4: clustarr.v1.MonitorNewItems
 	(Protocol)(0),                    // 5: clustarr.v1.Protocol
 	(MonitorNewChildren)(0),          // 6: clustarr.v1.MonitorNewChildren
-	(*Quality)(nil),                  // 7: clustarr.v1.Quality
-	(*Image)(nil),                    // 8: clustarr.v1.Image
-	(*AudioStream)(nil),              // 9: clustarr.v1.AudioStream
-	(*SubtitleStream)(nil),           // 10: clustarr.v1.SubtitleStream
-	(*MediaInfo)(nil),                // 11: clustarr.v1.MediaInfo
-	(*Artwork)(nil),                  // 12: clustarr.v1.Artwork
-	(*SeasonSearchRequest)(nil),      // 13: clustarr.v1.SeasonSearchRequest
-	(*SeasonSearchProgress)(nil),     // 14: clustarr.v1.SeasonSearchProgress
-	(*SeasonSearchState)(nil),        // 15: clustarr.v1.SeasonSearchState
-	(*MarkerSegment)(nil),            // 16: clustarr.v1.MarkerSegment
-	(*FileMarkers)(nil),              // 17: clustarr.v1.FileMarkers
-	(*Transcode)(nil),                // 18: clustarr.v1.Transcode
-	(*MediaFile)(nil),                // 19: clustarr.v1.MediaFile
-	(*Sidecar)(nil),                  // 20: clustarr.v1.Sidecar
-	(*FileSubtitles)(nil),            // 21: clustarr.v1.FileSubtitles
-	(*SubtitleItem)(nil),             // 22: clustarr.v1.SubtitleItem
-	(*Download)(nil),                 // 23: clustarr.v1.Download
-	(*Condition)(nil),                // 24: clustarr.v1.Condition
-	(*LabelSelector)(nil),            // 25: clustarr.v1.LabelSelector
-	(*LabelSelectorRequirement)(nil), // 26: clustarr.v1.LabelSelectorRequirement
-	(*Toleration)(nil),               // 27: clustarr.v1.Toleration
-	(*Resources)(nil),                // 28: clustarr.v1.Resources
-	(*StringList)(nil),               // 29: clustarr.v1.StringList
-	(*SeedCriteria)(nil),             // 30: clustarr.v1.SeedCriteria
-	(*MediaRef)(nil),                 // 31: clustarr.v1.MediaRef
-	(*Rating)(nil),                   // 32: clustarr.v1.Rating
-	(*Link)(nil),                     // 33: clustarr.v1.Link
-	(*ArtworkOverride)(nil),          // 34: clustarr.v1.ArtworkOverride
-	(*AddSource)(nil),                // 35: clustarr.v1.AddSource
-	(*ReleaseDate)(nil),              // 36: clustarr.v1.ReleaseDate
-	(*Certification)(nil),            // 37: clustarr.v1.Certification
-	(*OverlayEntry)(nil),             // 38: clustarr.v1.OverlayEntry
-	(*SeasonArtworkOverride)(nil),    // 39: clustarr.v1.SeasonArtworkOverride
-	(*ImageSetSource)(nil),           // 40: clustarr.v1.ImageSetSource
-	(*ImageSetStatus)(nil),           // 41: clustarr.v1.ImageSetStatus
-	(*AudioDonor)(nil),               // 42: clustarr.v1.AudioDonor
-	(*AudioState)(nil),               // 43: clustarr.v1.AudioState
-	nil,                              // 44: clustarr.v1.LabelSelector.MatchLabelsEntry
-	nil,                              // 45: clustarr.v1.Resources.LimitsEntry
-	nil,                              // 46: clustarr.v1.Resources.RequestsEntry
-	(*timestamppb.Timestamp)(nil),    // 47: google.protobuf.Timestamp
-	(*durationpb.Duration)(nil),      // 48: google.protobuf.Duration
+	(ImportPhase)(0),                 // 7: clustarr.v1.ImportPhase
+	(*Quality)(nil),                  // 8: clustarr.v1.Quality
+	(*Image)(nil),                    // 9: clustarr.v1.Image
+	(*AudioStream)(nil),              // 10: clustarr.v1.AudioStream
+	(*SubtitleStream)(nil),           // 11: clustarr.v1.SubtitleStream
+	(*MediaInfo)(nil),                // 12: clustarr.v1.MediaInfo
+	(*Artwork)(nil),                  // 13: clustarr.v1.Artwork
+	(*SeasonSearchRequest)(nil),      // 14: clustarr.v1.SeasonSearchRequest
+	(*SeasonSearchProgress)(nil),     // 15: clustarr.v1.SeasonSearchProgress
+	(*SeasonSearchState)(nil),        // 16: clustarr.v1.SeasonSearchState
+	(*MarkerSegment)(nil),            // 17: clustarr.v1.MarkerSegment
+	(*FileMarkers)(nil),              // 18: clustarr.v1.FileMarkers
+	(*Transcode)(nil),                // 19: clustarr.v1.Transcode
+	(*MediaFile)(nil),                // 20: clustarr.v1.MediaFile
+	(*Sidecar)(nil),                  // 21: clustarr.v1.Sidecar
+	(*FileSubtitles)(nil),            // 22: clustarr.v1.FileSubtitles
+	(*SubtitleItem)(nil),             // 23: clustarr.v1.SubtitleItem
+	(*Download)(nil),                 // 24: clustarr.v1.Download
+	(*Condition)(nil),                // 25: clustarr.v1.Condition
+	(*LabelSelector)(nil),            // 26: clustarr.v1.LabelSelector
+	(*LabelSelectorRequirement)(nil), // 27: clustarr.v1.LabelSelectorRequirement
+	(*Toleration)(nil),               // 28: clustarr.v1.Toleration
+	(*Resources)(nil),                // 29: clustarr.v1.Resources
+	(*StringList)(nil),               // 30: clustarr.v1.StringList
+	(*SeedCriteria)(nil),             // 31: clustarr.v1.SeedCriteria
+	(*MediaRef)(nil),                 // 32: clustarr.v1.MediaRef
+	(*Rating)(nil),                   // 33: clustarr.v1.Rating
+	(*Link)(nil),                     // 34: clustarr.v1.Link
+	(*ArtworkOverride)(nil),          // 35: clustarr.v1.ArtworkOverride
+	(*AddSource)(nil),                // 36: clustarr.v1.AddSource
+	(*ReleaseDate)(nil),              // 37: clustarr.v1.ReleaseDate
+	(*Certification)(nil),            // 38: clustarr.v1.Certification
+	(*OverlayEntry)(nil),             // 39: clustarr.v1.OverlayEntry
+	(*SeasonArtworkOverride)(nil),    // 40: clustarr.v1.SeasonArtworkOverride
+	(*ImageSetSource)(nil),           // 41: clustarr.v1.ImageSetSource
+	(*ImageSetStatus)(nil),           // 42: clustarr.v1.ImageSetStatus
+	(*AudioDonor)(nil),               // 43: clustarr.v1.AudioDonor
+	(*AudioState)(nil),               // 44: clustarr.v1.AudioState
+	(*EpisodeNumber)(nil),            // 45: clustarr.v1.EpisodeNumber
+	(*DownloadImport)(nil),           // 46: clustarr.v1.DownloadImport
+	nil,                              // 47: clustarr.v1.LabelSelector.MatchLabelsEntry
+	nil,                              // 48: clustarr.v1.Resources.LimitsEntry
+	nil,                              // 49: clustarr.v1.Resources.RequestsEntry
+	(*timestamppb.Timestamp)(nil),    // 50: google.protobuf.Timestamp
+	(*durationpb.Duration)(nil),      // 51: google.protobuf.Duration
 }
 var file_clustarr_v1_common_proto_depIdxs = []int32{
-	9,  // 0: clustarr.v1.MediaInfo.audio:type_name -> clustarr.v1.AudioStream
-	10, // 1: clustarr.v1.MediaInfo.subtitles:type_name -> clustarr.v1.SubtitleStream
-	47, // 2: clustarr.v1.Artwork.updated_at:type_name -> google.protobuf.Timestamp
-	47, // 3: clustarr.v1.SeasonSearchProgress.answered_at:type_name -> google.protobuf.Timestamp
-	13, // 4: clustarr.v1.SeasonSearchState.request:type_name -> clustarr.v1.SeasonSearchRequest
-	47, // 5: clustarr.v1.SeasonSearchState.started_at:type_name -> google.protobuf.Timestamp
-	47, // 6: clustarr.v1.SeasonSearchState.finished_at:type_name -> google.protobuf.Timestamp
-	14, // 7: clustarr.v1.SeasonSearchState.seasons:type_name -> clustarr.v1.SeasonSearchProgress
-	16, // 8: clustarr.v1.FileMarkers.segments:type_name -> clustarr.v1.MarkerSegment
+	10, // 0: clustarr.v1.MediaInfo.audio:type_name -> clustarr.v1.AudioStream
+	11, // 1: clustarr.v1.MediaInfo.subtitles:type_name -> clustarr.v1.SubtitleStream
+	50, // 2: clustarr.v1.Artwork.updated_at:type_name -> google.protobuf.Timestamp
+	50, // 3: clustarr.v1.SeasonSearchProgress.answered_at:type_name -> google.protobuf.Timestamp
+	14, // 4: clustarr.v1.SeasonSearchState.request:type_name -> clustarr.v1.SeasonSearchRequest
+	50, // 5: clustarr.v1.SeasonSearchState.started_at:type_name -> google.protobuf.Timestamp
+	50, // 6: clustarr.v1.SeasonSearchState.finished_at:type_name -> google.protobuf.Timestamp
+	15, // 7: clustarr.v1.SeasonSearchState.seasons:type_name -> clustarr.v1.SeasonSearchProgress
+	17, // 8: clustarr.v1.FileMarkers.segments:type_name -> clustarr.v1.MarkerSegment
 	0,  // 9: clustarr.v1.Transcode.phase:type_name -> clustarr.v1.TranscodePhase
-	47, // 10: clustarr.v1.Transcode.started_at:type_name -> google.protobuf.Timestamp
-	47, // 11: clustarr.v1.Transcode.finished_at:type_name -> google.protobuf.Timestamp
-	47, // 12: clustarr.v1.Transcode.next_attempt_at:type_name -> google.protobuf.Timestamp
-	47, // 13: clustarr.v1.MediaFile.modified_at:type_name -> google.protobuf.Timestamp
-	7,  // 14: clustarr.v1.MediaFile.quality:type_name -> clustarr.v1.Quality
-	11, // 15: clustarr.v1.MediaFile.media_info:type_name -> clustarr.v1.MediaInfo
-	47, // 16: clustarr.v1.MediaFile.probed_at:type_name -> google.protobuf.Timestamp
-	18, // 17: clustarr.v1.MediaFile.transcode:type_name -> clustarr.v1.Transcode
-	31, // 18: clustarr.v1.MediaFile.media:type_name -> clustarr.v1.MediaRef
-	21, // 19: clustarr.v1.MediaFile.subtitles:type_name -> clustarr.v1.FileSubtitles
-	20, // 20: clustarr.v1.MediaFile.sidecars:type_name -> clustarr.v1.Sidecar
-	17, // 21: clustarr.v1.MediaFile.markers:type_name -> clustarr.v1.FileMarkers
-	22, // 22: clustarr.v1.FileSubtitles.items:type_name -> clustarr.v1.SubtitleItem
-	47, // 23: clustarr.v1.SubtitleItem.next_search_at:type_name -> google.protobuf.Timestamp
-	7,  // 24: clustarr.v1.Download.quality:type_name -> clustarr.v1.Quality
-	1,  // 25: clustarr.v1.Download.phase:type_name -> clustarr.v1.DownloadPhase
-	47, // 26: clustarr.v1.Download.grabbed_at:type_name -> google.protobuf.Timestamp
-	47, // 27: clustarr.v1.Download.started_at:type_name -> google.protobuf.Timestamp
-	47, // 28: clustarr.v1.Download.completed_at:type_name -> google.protobuf.Timestamp
-	2,  // 29: clustarr.v1.Condition.status:type_name -> clustarr.v1.ConditionStatus
-	47, // 30: clustarr.v1.Condition.last_transition_time:type_name -> google.protobuf.Timestamp
-	44, // 31: clustarr.v1.LabelSelector.match_labels:type_name -> clustarr.v1.LabelSelector.MatchLabelsEntry
-	26, // 32: clustarr.v1.LabelSelector.match_expressions:type_name -> clustarr.v1.LabelSelectorRequirement
-	45, // 33: clustarr.v1.Resources.limits:type_name -> clustarr.v1.Resources.LimitsEntry
-	46, // 34: clustarr.v1.Resources.requests:type_name -> clustarr.v1.Resources.RequestsEntry
-	48, // 35: clustarr.v1.SeedCriteria.seed_time:type_name -> google.protobuf.Duration
-	48, // 36: clustarr.v1.SeedCriteria.pack_seed_time:type_name -> google.protobuf.Duration
-	48, // 37: clustarr.v1.SeedCriteria.inactive_time:type_name -> google.protobuf.Duration
-	3,  // 38: clustarr.v1.MediaRef.kind:type_name -> clustarr.v1.MediaKind
-	47, // 39: clustarr.v1.ReleaseDate.date:type_name -> google.protobuf.Timestamp
-	47, // 40: clustarr.v1.OverlayEntry.updated_at:type_name -> google.protobuf.Timestamp
-	47, // 41: clustarr.v1.ImageSetStatus.updated_at:type_name -> google.protobuf.Timestamp
-	47, // 42: clustarr.v1.ImageSetStatus.checked_at:type_name -> google.protobuf.Timestamp
-	34, // 43: clustarr.v1.ImageSetStatus.artwork:type_name -> clustarr.v1.ArtworkOverride
-	39, // 44: clustarr.v1.ImageSetStatus.season_artwork:type_name -> clustarr.v1.SeasonArtworkOverride
-	40, // 45: clustarr.v1.ImageSetStatus.sets:type_name -> clustarr.v1.ImageSetSource
-	47, // 46: clustarr.v1.AudioDonor.imported_at:type_name -> google.protobuf.Timestamp
-	42, // 47: clustarr.v1.AudioState.donor:type_name -> clustarr.v1.AudioDonor
-	48, // [48:48] is the sub-list for method output_type
-	48, // [48:48] is the sub-list for method input_type
-	48, // [48:48] is the sub-list for extension type_name
-	48, // [48:48] is the sub-list for extension extendee
-	0,  // [0:48] is the sub-list for field type_name
+	50, // 10: clustarr.v1.Transcode.started_at:type_name -> google.protobuf.Timestamp
+	50, // 11: clustarr.v1.Transcode.finished_at:type_name -> google.protobuf.Timestamp
+	50, // 12: clustarr.v1.Transcode.next_attempt_at:type_name -> google.protobuf.Timestamp
+	50, // 13: clustarr.v1.MediaFile.modified_at:type_name -> google.protobuf.Timestamp
+	8,  // 14: clustarr.v1.MediaFile.quality:type_name -> clustarr.v1.Quality
+	12, // 15: clustarr.v1.MediaFile.media_info:type_name -> clustarr.v1.MediaInfo
+	50, // 16: clustarr.v1.MediaFile.probed_at:type_name -> google.protobuf.Timestamp
+	19, // 17: clustarr.v1.MediaFile.transcode:type_name -> clustarr.v1.Transcode
+	32, // 18: clustarr.v1.MediaFile.media:type_name -> clustarr.v1.MediaRef
+	22, // 19: clustarr.v1.MediaFile.subtitles:type_name -> clustarr.v1.FileSubtitles
+	21, // 20: clustarr.v1.MediaFile.sidecars:type_name -> clustarr.v1.Sidecar
+	18, // 21: clustarr.v1.MediaFile.markers:type_name -> clustarr.v1.FileMarkers
+	23, // 22: clustarr.v1.FileSubtitles.items:type_name -> clustarr.v1.SubtitleItem
+	50, // 23: clustarr.v1.SubtitleItem.next_search_at:type_name -> google.protobuf.Timestamp
+	50, // 24: clustarr.v1.SubtitleItem.downloaded_at:type_name -> google.protobuf.Timestamp
+	8,  // 25: clustarr.v1.Download.quality:type_name -> clustarr.v1.Quality
+	1,  // 26: clustarr.v1.Download.phase:type_name -> clustarr.v1.DownloadPhase
+	50, // 27: clustarr.v1.Download.grabbed_at:type_name -> google.protobuf.Timestamp
+	50, // 28: clustarr.v1.Download.started_at:type_name -> google.protobuf.Timestamp
+	50, // 29: clustarr.v1.Download.completed_at:type_name -> google.protobuf.Timestamp
+	45, // 30: clustarr.v1.Download.episodes:type_name -> clustarr.v1.EpisodeNumber
+	46, // 31: clustarr.v1.Download.import:type_name -> clustarr.v1.DownloadImport
+	2,  // 32: clustarr.v1.Condition.status:type_name -> clustarr.v1.ConditionStatus
+	50, // 33: clustarr.v1.Condition.last_transition_time:type_name -> google.protobuf.Timestamp
+	47, // 34: clustarr.v1.LabelSelector.match_labels:type_name -> clustarr.v1.LabelSelector.MatchLabelsEntry
+	27, // 35: clustarr.v1.LabelSelector.match_expressions:type_name -> clustarr.v1.LabelSelectorRequirement
+	48, // 36: clustarr.v1.Resources.limits:type_name -> clustarr.v1.Resources.LimitsEntry
+	49, // 37: clustarr.v1.Resources.requests:type_name -> clustarr.v1.Resources.RequestsEntry
+	51, // 38: clustarr.v1.SeedCriteria.seed_time:type_name -> google.protobuf.Duration
+	51, // 39: clustarr.v1.SeedCriteria.pack_seed_time:type_name -> google.protobuf.Duration
+	51, // 40: clustarr.v1.SeedCriteria.inactive_time:type_name -> google.protobuf.Duration
+	3,  // 41: clustarr.v1.MediaRef.kind:type_name -> clustarr.v1.MediaKind
+	50, // 42: clustarr.v1.ReleaseDate.date:type_name -> google.protobuf.Timestamp
+	50, // 43: clustarr.v1.OverlayEntry.updated_at:type_name -> google.protobuf.Timestamp
+	50, // 44: clustarr.v1.ImageSetStatus.updated_at:type_name -> google.protobuf.Timestamp
+	50, // 45: clustarr.v1.ImageSetStatus.checked_at:type_name -> google.protobuf.Timestamp
+	35, // 46: clustarr.v1.ImageSetStatus.artwork:type_name -> clustarr.v1.ArtworkOverride
+	40, // 47: clustarr.v1.ImageSetStatus.season_artwork:type_name -> clustarr.v1.SeasonArtworkOverride
+	41, // 48: clustarr.v1.ImageSetStatus.sets:type_name -> clustarr.v1.ImageSetSource
+	50, // 49: clustarr.v1.AudioDonor.imported_at:type_name -> google.protobuf.Timestamp
+	43, // 50: clustarr.v1.AudioState.donor:type_name -> clustarr.v1.AudioDonor
+	7,  // 51: clustarr.v1.DownloadImport.phase:type_name -> clustarr.v1.ImportPhase
+	50, // 52: clustarr.v1.DownloadImport.next_attempt_at:type_name -> google.protobuf.Timestamp
+	50, // 53: clustarr.v1.DownloadImport.held_since:type_name -> google.protobuf.Timestamp
+	50, // 54: clustarr.v1.DownloadImport.imported_at:type_name -> google.protobuf.Timestamp
+	55, // [55:55] is the sub-list for method output_type
+	55, // [55:55] is the sub-list for method input_type
+	55, // [55:55] is the sub-list for extension type_name
+	55, // [55:55] is the sub-list for extension extendee
+	0,  // [0:55] is the sub-list for field type_name
 }
 
 func init() { file_clustarr_v1_common_proto_init() }
@@ -4220,8 +4560,8 @@ func file_clustarr_v1_common_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_clustarr_v1_common_proto_rawDesc), len(file_clustarr_v1_common_proto_rawDesc)),
-			NumEnums:      7,
-			NumMessages:   40,
+			NumEnums:      8,
+			NumMessages:   42,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

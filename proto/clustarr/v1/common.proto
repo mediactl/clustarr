@@ -203,6 +203,10 @@ message Transcode {
   // it runs on.
   string plan = 14;
   string pool = 15;
+  // profile_tag is the profile and its hash a swapped-in result was made
+  // by; a block from before phases were written with one reads as
+  // SUCCEEDED.
+  string profile_tag = 16;
 }
 
 // MediaFile is one file on the media volume. It is read only: a file
@@ -281,6 +285,7 @@ message SubtitleItem {
   int32 score_out_of = 5;
   string last_error = 6;
   google.protobuf.Timestamp next_search_at = 7;
+  google.protobuf.Timestamp downloaded_at = 8;
 }
 
 enum DownloadPhase {
@@ -323,6 +328,15 @@ message Download {
   google.protobuf.Timestamp started_at = 16;
   google.protobuf.Timestamp completed_at = 17;
   string output_path = 18;
+  // uid is the grab's lasting id: what its transfer's and its import's
+  // records are kept under.
+  string uid = 19;
+  // episodes are the episodes a series' grab covers, issues the issues a
+  // comic's does; none for a grab of the item alone.
+  repeated EpisodeNumber episodes = 20;
+  repeated string issues = 21;
+  // import is where the grab's import stands, once it is asked.
+  DownloadImport import = 22;
 }
 
 enum ConditionStatus {
@@ -547,4 +561,42 @@ enum MonitorNewChildren {
   MONITOR_NEW_CHILDREN_UNSPECIFIED = 0;
   MONITOR_NEW_CHILDREN_ALL = 1;
   MONITOR_NEW_CHILDREN_NONE = 2;
+}
+
+// EpisodeNumber is one episode by its season and number.
+message EpisodeNumber {
+  int32 season = 1;
+  int32 number = 2;
+}
+
+// ImportPhase is where a grab's import stands.
+enum ImportPhase {
+  IMPORT_PHASE_UNSPECIFIED = 0;
+  IMPORT_PHASE_PENDING = 1;
+  IMPORT_PHASE_INSPECTED = 2;
+  IMPORT_PHASE_APPROVED = 3;
+  IMPORT_PHASE_IMPORTED = 4;
+  IMPORT_PHASE_BLOCKED = 5;
+  // A held import waits for a person.
+  IMPORT_PHASE_HELD = 6;
+  IMPORT_PHASE_EXPIRED = 7;
+}
+
+// DownloadImport is a grab's import: its phase, why it stands there, and
+// when it moves next.
+message DownloadImport {
+  ImportPhase phase = 1;
+  // class is the kind of refusal a blocked or held import is ("release",
+  // "library", ...).
+  string class = 2;
+  string message = 3;
+  int32 attempts = 4;
+  google.protobuf.Timestamp next_attempt_at = 5;
+  google.protobuf.Timestamp held_since = 6;
+  google.protobuf.Timestamp imported_at = 7;
+  // files are how many files the import placed.
+  int32 files = 8;
+  // target is the one item of a pack an import was retried into.
+  string target = 9;
+  bool override = 10;
 }
