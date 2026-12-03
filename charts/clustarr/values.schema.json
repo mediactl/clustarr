@@ -165,6 +165,7 @@
               }
             },
             "maxSlotWalKeepSize": { "type": "string", "description": "max_slot_wal_keep_size with more than one instance." },
+            "idleInTransactionSessionTimeout": { "type": "string", "description": "idle_in_transaction_session_timeout: a session idle inside an open transaction longer than this is ended; \"0\" turns it off." },
             "parameters": { "type": "object", "additionalProperties": { "type": "string" }, "description": "postgresql.parameters, verbatim." },
             "affinity": { "type": "object", "description": "CNPG Cluster.spec.affinity, verbatim, laid over the placement profile's." },
             "storage": {
@@ -375,6 +376,7 @@
         "goMemLimit": { "type": "string", "pattern": "^[0-9]+(B|KiB|MiB|GiB|TiB)?$", "description": "GOMEMLIMIT in Go's syntax, in place of 90% of resources.limits.memory (automemlimit's share)." },
         "automemlimit": { "type": "string", "pattern": "^(0\\.[0-9]+|1(\\.0+)?)$", "description": "AUTOMEMLIMIT: the share of resources.limits.memory the manager takes as its Go memory limit, in place of 0.9; goMemLimit wins over it." },
         "watchReleaseNamespace": { "type": "boolean", "description": "--watch-namespace=<release namespace>: cache only the release's namespace." },
+        "libraryRelay": { "type": "boolean", "description": "--library-relay: the leader relays the library store's change feed to the CLUSTARR_LIBRARY stream; false publishes nothing." },
         "slots": {
           "type": "string",
           "pattern": "^[a-z][a-z0-9]*=[0-9]+(,[a-z][a-z0-9]*=[0-9]+)*$",

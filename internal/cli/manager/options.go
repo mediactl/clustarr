@@ -175,6 +175,11 @@ type Options struct {
 	// durables' leaders over the NATS servers by measured load
 	// (natsbus.Bus.BalanceLeaders); single-node NATS has none to spread.
 	BalanceNATSLeaders bool
+	// LibraryRelay relays the library store's change feed to the bus
+	// (--library-relay, on by default; librelay): the leader publishes each
+	// library change to events.StreamLibrary for what runs outside the
+	// manager. Off, nothing is published and the stream stays empty.
+	LibraryRelay bool
 
 	Autoscale                  bool
 	ExternalMetricsBindAddress string
@@ -242,6 +247,7 @@ func DefaultOptions() Options {
 	o.RemediationIOWorkers = remediation.DefaultIOWorkers
 	o.SearchLivePerMinute = records.DefaultRates()[records.PaceSearch]
 	o.BalanceNATSLeaders = true
+	o.LibraryRelay = true
 	o.Autoscale = true
 	o.ExternalMetricsBindAddress, o.ExternalMetricsService, o.ExternalMetricsSecret = ":6443", "external-metrics", "external-metrics-tls"
 	o.LiveTVBindAddress, o.LiveTVService = ":5004", "livetv"

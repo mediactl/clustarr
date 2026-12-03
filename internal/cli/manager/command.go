@@ -189,6 +189,10 @@ func NewCommandWith(run RunFunc) *cobra.Command {
 			"(traffic, stored bytes and count), at the manager's start and once a NATS restart's leader elections "+
 			"settle. Ignored with --nats-single-node.")
 
+	fs.BoolVar(&d.LibraryRelay, "library-relay", d.LibraryRelay,
+		"Relay the library store's change feed to the bus: the leader publishes each library change to the "+
+			"CLUSTARR_LIBRARY stream (clustarr.library.<kind>) for consumers outside the manager. Off publishes nothing.")
+
 	fs.BoolVar(&d.Autoscale, "autoscale", d.Autoscale,
 		"Scale the autoscaled agent domains with HPAs the manager renders, fed by its own External Metrics API. "+
 			"Needs --external-metrics-bind-address. With --autoscale=false the manager deletes the HPAs it labelled.")

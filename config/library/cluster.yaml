@@ -35,6 +35,12 @@ spec:
       memory: 256Mi
     limits:
       memory: 2Gi
+  # The chart's postgres.cluster.idleInTransactionSessionTimeout: a session
+  # idle inside an open transaction holds back the cleanup of the library
+  # kinds' head rows, which every write updates.
+  postgresql:
+    parameters:
+      idle_in_transaction_session_timeout: "5min"
   storage:
     size: 5Gi
   bootstrap:

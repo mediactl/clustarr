@@ -538,6 +538,14 @@ postgres:
     # standby's slot may hold. local-path enforces no claim size, so
     # unbounded slot WAL would fill the node's filesystem.
     maxSlotWalKeepSize: 2GB
+    # idle_in_transaction_session_timeout: a session left idle inside an
+    # open transaction is ended after this. An open transaction anywhere
+    # holds back the cleanup of every row written since, and each library
+    # write updates its kind's one head row, so a forgotten session made
+    # those writes slower with every write (measured 2026-12-03: 338 to 832
+    # us over 15,000). Nothing of clustarr's idles in a transaction; "0"
+    # turns the bound off.
+    idleInTransactionSessionTimeout: 5min
     # postgresql.parameters, verbatim.
     parameters: {}
     # The Cluster's own affinity -- CNPG's spec.affinity, verbatim
@@ -980,6 +988,11 @@ manager:
   # automemlimit: "0.8"
   # goMemLimit: 1GiB
   watchReleaseNamespace: false
+  # libraryRelay relays the library store's change feed to the bus
+  # (--library-relay): the leader publishes each library change to the
+  # CLUSTARR_LIBRARY stream (clustarr.library.<kind>) for consumers outside
+  # the manager. false publishes nothing.
+  libraryRelay: true
   # Placement profile (placement.profiles), used only with placement.enabled.
   placement: controlPlane
   nodeSelector: {}

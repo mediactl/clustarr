@@ -853,7 +853,7 @@ func fieldErr(field, msg string) error {
 // task-events stream over every Dispatched durable.
 func Default() Topology {
 	return withAgentTopology(Topology{
-		Streams:      append(defaultStreams(), probeStream()),
+		Streams:      append(defaultStreams(), probeStream(), libraryStream()),
 		Consumers:    withDeadLetterWatchers(append(defaultConsumers(), probeConsumers()...)),
 		Buckets:      append(append(defaultBuckets(), probeBucket()), recordBuckets()...),
 		ObjectStores: defaultObjectStores(),
