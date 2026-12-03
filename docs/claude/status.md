@@ -932,3 +932,18 @@ real controllers, real NATS, real files under `/data`, in-cluster fixture
 services, no Internet) and keeps `hack/e2e.sh` green; Phase H audits that every
 scenario in the plan exists and passes. Unit, envtest and build-tagged
 integration suites do not substitute for it.
+
+**The stateless ui (2026-12-03, owner: the ui "should not modify the data it
+retrieves, and it should not be caching").** Built and pushed on main in five
+phases (`docs/superpowers/specs/2026-12-03-stateless-ui-design.md`, its "As built"
+sections): the library page on `LibraryService.QueryLibrary` (a Movie's file facts in
+its status), the dashboard and Activity on `ActivityService`, the item pages on
+`GetLibraryItems`/`FindLibrary`/`CountLibrary`/`InLibrary`, the Plex provider on
+`LookupService` (indexes in `pkg/data/lookup`, registered by `app/dataservice`),
+artwork from `s3.appkins.io` (`/art` a redirect or a per-request read), Live TV on
+rows the executor writes (`pkg/iptv/tables`, `LiveTVGuideService`). `ui/mirror`,
+`ui/projection`, the artwork index and cache and `liveTVStore` are deleted; guards in
+`test/guards/ui_data_test.go` and `ui_stateless_test.go`; an e2e memory budget (100
+MiB) written, not yet run on kind. Not deployed: the Movie CRD by hand, one manager
+start with `CLUSTARR_REMEDIATION_START=full`, `objectStorage.publicURL` and its route
+for s3.appkins.io, optionally `library.livetv.role`.
