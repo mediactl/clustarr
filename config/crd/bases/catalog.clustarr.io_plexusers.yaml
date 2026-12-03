@@ -38,7 +38,7 @@ spec:
         description: |-
           PlexUser is one person's share of the Plex server -- its libraries,
           features and content restrictions -- declared as a resource;
-          cluster-plex reconciles it into plex.tv.
+          the manager reconciles it into plex.tv, through cluster-plex.
         properties:
           apiVersion:
             description: |-
@@ -70,7 +70,7 @@ spec:
                   rule: self == oldSelf
               expires:
                 description: |-
-                  Expires ends the share: past it cluster-plex removes it and the user
+                  Expires ends the share: past it the manager removes it and the user
                   reads Expired. Absent: no end.
                 format: date-time
                 type: string
@@ -269,7 +269,7 @@ spec:
             - account
             type: object
           status:
-            description: PlexUserStatus is cluster-plex's, alone.
+            description: PlexUserStatus is the manager's, alone.
             properties:
               conditions:
                 items:
@@ -343,7 +343,7 @@ spec:
               invitedAt:
                 description: |-
                   InvitedAt and InvitedGeneration are when, and for which generation,
-                  cluster-plex last sent an invite: at most one per generation.
+                  the manager last sent an invite: at most one per generation.
                 format: date-time
                 type: string
               invitedGeneration:

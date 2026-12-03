@@ -944,6 +944,19 @@ manager:
     enabled: false
     url: ""
     tokenSecret: ""
+  # The Plex users (the plex users design, amended 2026-12-03): the manager
+  # reconciles PlexUsers and PlexSharings -- invites, shares, their features
+  # and rating filters, the server's library catalog -- reaching plex.tv only
+  # through cluster-plex's /api/v1/plextv relay (url, default the subchart's
+  # workers Service on 8080) and the server's libraries on Plex itself
+  # (serverURL, default the subchart's Plex Service on 32400), with the token
+  # in plexLibrary.tokenSecret (default cluster-plex.plex.clustarr.tokenSecret).
+  # On wherever the subchart runs or url is set; a cluster-plex without the
+  # relay leaves every PlexUser PlexUnavailable, changing nothing.
+  plexUsers:
+    enabled: true
+    url: ""
+    serverURL: ""
   # The memory limit a download engine pod gets when its DownloadClient's
   # spec.resources sets none (--engine-memory-limit-torrent/-usenet); the
   # engine's Go memory limit is 90% of it, and it requests 512Mi (or the limit,

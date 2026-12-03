@@ -26,7 +26,7 @@ import (
 
 // The Plex users, invites and sharing (the 2026-12-02 plex users design):
 // settings kinds whose settings a person writes and whose state, but for
-// an invite's, is cluster-plex's.
+// an invite's, is the manager's.
 var (
 	plexUsers    = settingsOf(mapping.PlexUsers)
 	plexInvites  = settingsOf(mapping.PlexInvites)

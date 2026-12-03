@@ -155,7 +155,15 @@ func NewCommandWith(run RunFunc) *cobra.Command {
 			"its tracks and the items it is on, items' ratings and refreshes, as the loop's passes over them end "+
 			"(ADR-0027). Empty posts nothing.")
 	fs.StringVar(&d.PlexTokenSecret, "plex-token-secret", d.PlexTokenSecret,
-		"Secret in --namespace whose \"token\" key is the Plex token --plex-library-url's receiver checks.")
+		"Secret in --namespace whose \"token\" key is the Plex server's token: what --plex-library-url's receiver, "+
+			"--plex-api-url's plex.tv relay and --plex-server-url check.")
+	fs.StringVar(&d.PlexAPIURL, "plex-api-url", d.PlexAPIURL,
+		"cluster-plex's API (its manager port, http://<name>-workers.<namespace>.svc:8080), whose plex.tv relay "+
+			"the PlexUser reconciler invites, shares and removes people through. With --plex-server-url; either "+
+			"empty reconciles no PlexUser or PlexSharing.")
+	fs.StringVar(&d.PlexServerURL, "plex-server-url", d.PlexServerURL,
+		"The Plex server (cluster-plex's Plex Service, http://<name>.<namespace>.svc:32400), asked for its "+
+			"identity and its libraries' content ratings and labels by the PlexUser reconciler.")
 	fs.StringVar(&d.TraktBaseURL, "trakt-base-url", cli.EnvOr(cli.EnvTraktBaseURL, d.TraktBaseURL),
 		"Trakt API the ImportList controller's device-code flow reaches; the import agent's syncs must name "+
 			"the same host. Empty is https://api.trakt.tv. Defaults to $"+cli.EnvTraktBaseURL+".")

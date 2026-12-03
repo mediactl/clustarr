@@ -83,7 +83,7 @@ type PlexUnmanagedUser struct {
 	Share PlexShare `json:"share,omitempty"`
 }
 
-// PlexSharingStatus is cluster-plex's, alone.
+// PlexSharingStatus is the manager's, alone.
 type PlexSharingStatus struct {
 	// +optional
 	ObservedGeneration int64 `json:"observedGeneration,omitempty"`
@@ -129,7 +129,7 @@ type PlexSharingStatus struct {
 // PlexSharing is the server's side of sharing: the defaults a new share
 // starts with, and in status the library catalog -- each library with the
 // content ratings in it -- and the Plex users no PlexUser declares.
-// cluster-plex writes its status.
+// The manager writes its status.
 type PlexSharing struct {
 	metav1.TypeMeta   `json:",inline"`
 	metav1.ObjectMeta `json:"metadata,omitempty"`

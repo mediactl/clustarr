@@ -2601,7 +2601,7 @@ type PlexUser struct {
 	Expires *timestamppb.Timestamp `protobuf:"bytes,4,opt,name=expires,proto3" json:"expires,omitempty"`
 	// invite is the invite the user joined by, if any.
 	Invite string `protobuf:"bytes,5,opt,name=invite,proto3" json:"invite,omitempty"`
-	// state is output only: cluster-plex's.
+	// state is output only: the manager's.
 	State         *PlexUserState         `protobuf:"bytes,20,opt,name=state,proto3" json:"state,omitempty"`
 	CreatedAt     *timestamppb.Timestamp `protobuf:"bytes,30,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
 	Version       string                 `protobuf:"bytes,31,opt,name=version,proto3" json:"version,omitempty"`
@@ -3044,7 +3044,7 @@ type PlexSharing struct {
 	Id    string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
 	// defaults is the share a new user or invite is offered.
 	Defaults *PlexShare `protobuf:"bytes,2,opt,name=defaults,proto3" json:"defaults,omitempty"`
-	// state is output only: cluster-plex's.
+	// state is output only: the manager's.
 	State         *PlexSharingState      `protobuf:"bytes,20,opt,name=state,proto3" json:"state,omitempty"`
 	CreatedAt     *timestamppb.Timestamp `protobuf:"bytes,30,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
 	Version       string                 `protobuf:"bytes,31,opt,name=version,proto3" json:"version,omitempty"`

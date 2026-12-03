@@ -36,7 +36,7 @@ import (
 
 // The Users page's writes (docs/superpowers/specs/2026-12-02-plex-users-design.md):
 // a PlexUser's and a PlexInvite's settings, and PlexSharing's defaults,
-// each a call of the data service. Their state is cluster-plex's alone.
+// each a call of the data service. Their state is the manager's alone.
 
 // PlexSharingName is the PlexSharing the Users page creates and reads.
 const PlexSharingName = "plex"
@@ -117,7 +117,7 @@ func (a *Actions) UpdatePlexUser(ctx context.Context, name string, generation in
 	return err
 }
 
-// DeletePlexUser deletes a PlexUser; cluster-plex's finalizer removes the
+// DeletePlexUser deletes a PlexUser; the manager's finalizer removes the
 // share first.
 func (a *Actions) DeletePlexUser(ctx context.Context, name string) error {
 	if err := validName(name); err != nil {

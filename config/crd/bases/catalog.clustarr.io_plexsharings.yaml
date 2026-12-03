@@ -36,7 +36,7 @@ spec:
           PlexSharing is the server's side of sharing: the defaults a new share
           starts with, and in status the library catalog -- each library with the
           content ratings in it -- and the Plex users no PlexUser declares.
-          cluster-plex writes its status.
+          The manager writes its status.
         properties:
           apiVersion:
             description: |-
@@ -243,7 +243,7 @@ spec:
                 type: object
             type: object
           status:
-            description: PlexSharingStatus is cluster-plex's, alone.
+            description: PlexSharingStatus is the manager's, alone.
             properties:
               conditions:
                 items:

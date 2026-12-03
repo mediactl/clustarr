@@ -1,0 +1,479 @@
+/*
+Copyright 2026 The Clustarr Authors.
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License
+along with this program.  If not, see <https://www.gnu.org/licenses/>.
+*/
+
+package users
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+
+	catalogv1alpha1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
+	"github.com/mediactl/clustarr/pkg/plex/sharing"
+)
+
+// The CRDs' list caps.
+const (
+	maxLibraries        = 64
+	maxRatings          = 64
+	maxLabels           = 128
+	maxUnmanaged        = 200
+	maxConditionMessage = 32768
+)
+
+// verdict is how a sync ended: the Synced condition's reason and message.
+type verdict struct {
+	Reason  string
+	Message string
+}
+
+// healthy is a reason that reads Synced=True.
+func healthy(reason string) bool {
+	switch reason {
+	case catalogv1alpha1.PlexUserReasonSynced, catalogv1alpha1.PlexUserReasonInvited, catalogv1alpha1.PlexUserReasonExpired:
+		return true
+	}
+	return false
+}
+
+func capped[T any](s []T, n int) []T {
+	if len(s) > n {
+		return slices.Clone(s[:n])
+	}
+	return s
+}
+
+func epoch(sec int64) *metav1.Time {
+	if sec <= 0 {
+		return nil
+	}
+	t := metav1.NewTime(time.Unix(sec, 0).UTC())
+	return &t
+}
+
+// unavailable is the status of a sync Plex or plex.tv did not answer: what
+// the last one recorded, kept, and the condition that says so. A field left
+// out of the apply would be released.
+func unavailable(prev catalogv1alpha1.PlexUserStatus, err error) (catalogv1alpha1.PlexUserStatus, verdict) {
+	return prev, verdict{Reason: catalogv1alpha1.PlexUserReasonPlexUnavailable, Message: err.Error()}
+}
+
+// filterOf is a PlexContentFilter as plex.tv's filter.
+func filterOf(f *catalogv1alpha1.PlexContentFilter) sharing.Filter {
+	if f == nil {
+		return sharing.Filter{}
+	}
+	return sharing.Filter{AllowRatings: f.AllowRatings, ExcludeRatings: f.ExcludeRatings, AllowLabels: f.AllowLabels, ExcludeLabels: f.ExcludeLabels}
+}
+
+// settingsOf are a share's features and filters as plex.tv keeps them.
+// Plex filters music by labels alone.
+func settingsOf(s catalogv1alpha1.PlexShare) sharing.Settings {
+	set := sharing.Settings{AllowSync: s.AllowDownloads, AllowCameraUpload: s.AllowCameraUpload, AllowChannels: s.AllowLiveTV}
+	if r := s.Restrictions; r != nil {
+		set.Movies, set.Television = filterOf(r.Movies), filterOf(r.Television)
+		music := filterOf(r.Music)
+		set.Music = sharing.Filter{AllowLabels: music.AllowLabels, ExcludeLabels: music.ExcludeLabels}
+	}
+	return set
+}
+
+// shareOf is the share Plex holds: the sections' titles and the settings.
+func shareOf(titles []string, s sharing.Settings) catalogv1alpha1.PlexShare {
+	sh := catalogv1alpha1.PlexShare{Libraries: titles, AllowDownloads: s.AllowSync, AllowLiveTV: s.AllowChannels, AllowCameraUpload: s.AllowCameraUpload}
+	r := &catalogv1alpha1.PlexRestrictions{}
+	for _, f := range []struct {
+		dst **catalogv1alpha1.PlexContentFilter
+		src sharing.Filter
+	}{{&r.Movies, s.Movies}, {&r.Television, s.Television}, {&r.Music, s.Music}} {
+		if !f.src.Empty() {
+			*f.dst = &catalogv1alpha1.PlexContentFilter{
+				AllowRatings: f.src.AllowRatings, ExcludeRatings: f.src.ExcludeRatings,
+				AllowLabels: f.src.AllowLabels, ExcludeLabels: f.src.ExcludeLabels,
+			}
+		}
+	}
+	if r.Movies != nil || r.Television != nil || r.Music != nil {
+		sh.Restrictions = r
+	}
+	return sh
+}
+
+// userLibraries are the sections a share holds as the status lists them:
+// each with the catalog's ratings that pass the user's filter for its type.
+func userLibraries(w *sharing.World, held []sharing.Section, r *catalogv1alpha1.PlexRestrictions) []catalogv1alpha1.PlexUserLibrary {
+	var out []catalogv1alpha1.PlexUserLibrary
+	for _, sec := range held {
+		ul := catalogv1alpha1.PlexUserLibrary{Title: sec.Title, Type: sec.Type}
+		if lib, ok := w.Library(sec); ok {
+			ul.Title, ul.Type = lib.Title, lib.Type
+			var f sharing.Filter
+			if r != nil {
+				switch lib.Type {
+				case "movie":
+					f = filterOf(r.Movies)
+				case "show":
+					f = filterOf(r.Television)
+				}
+			}
+			for _, rt := range lib.Ratings {
+				if f.Passes(rt) {
+					ul.Ratings = append(ul.Ratings, rt)
+				}
+			}
+			ul.Ratings = capped(ul.Ratings, maxRatings)
+		}
+		out = append(out, ul)
+	}
+	return capped(out, maxLibraries)
+}
+
+func (r *Reconciler) now() time.Time { return r.Now() }
+
+// syncUser brings one PlexUser's share to its spec and returns its new
+// status. At most one invite is sent per generation
+// (status.invitedGeneration); a share no PlexUser declares is never touched,
+// because this reads one user at a time.
+func (r *Reconciler) syncUser(ctx context.Context, w *sharing.World, u *catalogv1alpha1.PlexUser) (catalogv1alpha1.PlexUserStatus, verdict) {
+	prev := u.DeepCopy().Status
+	gen := u.Generation
+	spec := u.Spec
+	st := prev
+	st.ObservedGeneration = gen
+	if strings.TrimSpace(spec.Account) == "" {
+		st.State = catalogv1alpha1.PlexUserFailed
+		return st, verdict{Reason: catalogv1alpha1.PlexUserReasonRefused, Message: "spec.account is empty"}
+	}
+	tvu, inv := w.Match(spec.Account, prev.ID)
+	switch {
+	case tvu != nil:
+		st.ID, st.Username, st.Title, st.Email, st.Thumb, st.Home = tvu.ID, tvu.Username, tvu.Title, tvu.Email, tvu.Thumb, tvu.Home
+	case inv != nil:
+		st.Username, st.Title, st.Email, st.Thumb, st.Home = inv.Username, inv.Title, inv.Email, inv.Thumb, inv.Home
+	}
+	srv := w.ShareOn(tvu)
+	st.LastSeenAt = nil
+	if srv != nil {
+		st.LastSeenAt = epoch(srv.LastSeenAt)
+	}
+
+	// A Home member is not managed: its share is Plex Home's, not a friend's.
+	if (tvu != nil && tvu.Home) || (tvu == nil && inv != nil && inv.Home) {
+		st.State, st.Libraries, st.Observed = catalogv1alpha1.PlexUserFailed, nil, nil
+		return st, verdict{Reason: catalogv1alpha1.PlexUserReasonRefused, Message: "the account is a Plex Home user; Home users are not managed yet, and nothing about it is changed"}
+	}
+
+	if spec.Expires != nil && !spec.Expires.After(r.now()) {
+		if err := r.remove(ctx, w, srv, inv); err != nil {
+			return unavailable(prev, err)
+		}
+		st.State, st.Libraries, st.Observed, st.LastSeenAt = catalogv1alpha1.PlexUserExpired, nil, nil, nil
+		return st, verdict{Reason: catalogv1alpha1.PlexUserReasonExpired, Message: "the share expired " + spec.Expires.UTC().Format(time.RFC3339) + " and is removed"}
+	}
+
+	ids, missing := w.Resolve(spec.Share.Libraries)
+	if len(missing) > 0 {
+		have := make([]string, 0, len(w.Catalog))
+		for _, l := range w.Catalog {
+			have = append(have, fmt.Sprintf("%q", l.Title))
+		}
+		return st, verdict{Reason: catalogv1alpha1.PlexUserReasonLibraryNotFound, Message: fmt.Sprintf("the server has no library titled %s (it has %s); nothing was sent to plex.tv", quoted(missing), strings.Join(have, ", "))}
+	}
+	want := settingsOf(spec.Share)
+
+	switch {
+	case srv != nil && !srv.Pending:
+		return r.syncShare(ctx, w, st, prev, tvu, srv, ids, want)
+	case srv != nil || inv != nil:
+		// A pending invite is not edited: the share is brought to the spec
+		// once it is accepted.
+		st.State, st.Libraries, st.Observed = catalogv1alpha1.PlexUserInvited, nil, nil
+		if st.InvitedGeneration == 0 {
+			st.InvitedGeneration = gen
+			st.InvitedAt = invitedAt(inv, r.now())
+		}
+		return st, verdict{Reason: catalogv1alpha1.PlexUserReasonInvited, Message: "the invite is sent and not yet accepted"}
+	}
+
+	// No share and no invite.
+	st.State, st.Libraries, st.Observed = "", nil, nil
+	if st.InvitedGeneration == gen || prev.ObservedGeneration == gen && slices.Contains([]catalogv1alpha1.PlexUserState{
+		catalogv1alpha1.PlexUserActive, catalogv1alpha1.PlexUserRemoved, catalogv1alpha1.PlexUserDeclined,
+	}, prev.State) {
+		switch prev.State {
+		case catalogv1alpha1.PlexUserActive, catalogv1alpha1.PlexUserRemoved:
+			st.State = catalogv1alpha1.PlexUserRemoved
+			return st, verdict{Reason: catalogv1alpha1.PlexUserReasonRemoved, Message: "the share is gone from plex.tv (the user left, or it was removed in Plex Web); none is sent again until the spec changes"}
+		case catalogv1alpha1.PlexUserFailed:
+			st.State = catalogv1alpha1.PlexUserFailed
+			msg := "plex.tv refused the invite"
+			if c := syncedOf(prev.Conditions); c != nil && c.Message != "" {
+				msg = c.Message
+			}
+			return st, verdict{Reason: catalogv1alpha1.PlexUserReasonRefused, Message: msg}
+		}
+		st.State = catalogv1alpha1.PlexUserDeclined
+		return st, verdict{Reason: catalogv1alpha1.PlexUserReasonDeclined, Message: "the invite sent for this generation is gone without a share (declined, or cancelled in Plex Web); none is sent again until the spec changes"}
+	}
+	req := sharing.InviteRequest{SectionIDs: ids, Email: strings.TrimSpace(spec.Account), Settings: want}
+	if tvu != nil {
+		// A friend who has none of this server's: invited by id.
+		req.UserID, req.Email = tvu.ID, ""
+	}
+	// The generation is recorded for an invite plex.tv refused too: it is
+	// not asked again until the spec changes. A failure that says nothing
+	// of the request (plex.tv down, a 429) is asked again at the next pass.
+	err := r.TV.Invite(ctx, w.Server.MachineID, req)
+	switch {
+	case err == nil:
+		now := metav1.NewTime(r.now().UTC())
+		st.State, st.InvitedAt, st.InvitedGeneration = catalogv1alpha1.PlexUserInvited, &now, gen
+		return st, verdict{Reason: catalogv1alpha1.PlexUserReasonInvited, Message: "invited " + spec.Account + " to " + w.Server.Name}
+	case sharing.Refused(err):
+		st.State, st.InvitedGeneration = catalogv1alpha1.PlexUserFailed, gen
+		return st, verdict{Reason: catalogv1alpha1.PlexUserReasonRefused, Message: "plex.tv refused the invite: " + err.Error()}
+	}
+	return unavailable(prev, err)
+}
+
+// syncShare is an accepted share: its sections, then its settings, brought
+// to the spec.
+func (r *Reconciler) syncShare(ctx context.Context, w *sharing.World, st, prev catalogv1alpha1.PlexUserStatus,
+	tvu *sharing.User, srv *sharing.UserServer, ids []int64, want sharing.Settings,
+) (catalogv1alpha1.PlexUserStatus, verdict) {
+	held, err := w.Shared(ctx, srv.ID)
+	if err != nil {
+		return unavailable(prev, err)
+	}
+	var heldIDs []int64
+	for _, sec := range held {
+		if sec.Shared {
+			heldIDs = append(heldIDs, sec.ID)
+		}
+	}
+	var changed []string
+	if !sameIDs(heldIDs, ids) {
+		if err := r.TV.UpdateSections(ctx, w.Server.MachineID, srv.ID, ids); err != nil {
+			return unavailable(prev, err)
+		}
+		changed = append(changed, "libraries")
+		heldIDs = ids
+	}
+	cur := sharing.SettingsOf(*tvu)
+	if !cur.Equal(want) {
+		if err := r.TV.UpdateSettings(ctx, tvu.ID, want); err != nil {
+			return unavailable(prev, err)
+		}
+		changed = append(changed, "features and restrictions")
+		cur = want
+	}
+	var now []sharing.Section
+	for _, sec := range held {
+		if slices.Contains(heldIDs, sec.ID) {
+			now = append(now, sec)
+		}
+	}
+	// The sections an update added are not in held: take them from the
+	// server's.
+	for _, id := range heldIDs {
+		if !slices.ContainsFunc(now, func(x sharing.Section) bool { return x.ID == id }) {
+			if sec, ok := w.Section(id); ok {
+				now = append(now, sec)
+			}
+		}
+	}
+	titles := make([]string, 0, len(now))
+	for _, sec := range now {
+		titles = append(titles, sec.Title)
+	}
+	obs := shareOf(capped(titles, maxLibraries), cur)
+	st.State = catalogv1alpha1.PlexUserActive
+	st.Observed = &obs
+	st.Libraries = userLibraries(w, now, obs.Restrictions)
+	msg := "plex.tv holds the share the spec states"
+	if len(changed) > 0 {
+		msg = "brought plex.tv's " + strings.Join(changed, " and ") + " to the spec"
+	}
+	return st, verdict{Reason: catalogv1alpha1.PlexUserReasonSynced, Message: msg}
+}
+
+// remove ends a share or cancels an invite, whichever the account has; a
+// 404 is done.
+func (r *Reconciler) remove(ctx context.Context, w *sharing.World, srv *sharing.UserServer, inv *sharing.Invite) error {
+	if srv != nil {
+		if err := r.TV.RemoveShare(ctx, w.Server.MachineID, srv.ID); err != nil && !errors.Is(err, sharing.ErrNotFound) {
+			return err
+		}
+	}
+	if inv != nil {
+		if err := r.TV.CancelInvite(ctx, *inv); err != nil && !errors.Is(err, sharing.ErrNotFound) {
+			return err
+		}
+	}
+	return nil
+}
+
+// removeUser is a deleted PlexUser's share removed, or its invite
+// cancelled. Its error keeps the finalizer.
+func (r *Reconciler) removeUser(ctx context.Context, w *sharing.World, u *catalogv1alpha1.PlexUser) error {
+	tvu, inv := w.Match(u.Spec.Account, u.Status.ID)
+	if tvu != nil && tvu.Home {
+		return nil // never touched
+	}
+	return r.remove(ctx, w, w.ShareOn(tvu), inv)
+}
+
+// syncSharing is a PlexSharing's new status: the server, its owner, the
+// library catalog and the shares no PlexUser declares. claimed are the
+// plex.tv users and invites a PlexUser accounts for.
+func (r *Reconciler) syncSharing(ctx context.Context, w *sharing.World, ps *catalogv1alpha1.PlexSharing, claimed claims) (catalogv1alpha1.PlexSharingStatus, verdict) {
+	prev := ps.DeepCopy().Status
+	st := prev
+	st.ObservedGeneration = ps.Generation
+	owner, err := r.TV.Owner(ctx)
+	if err != nil {
+		// The owner's name is a label: it never fails the pass.
+		owner = prev.Owner
+	}
+	libs := make([]catalogv1alpha1.PlexLibrary, 0, len(w.Catalog))
+	for _, l := range w.Catalog {
+		libs = append(libs, catalogv1alpha1.PlexLibrary{
+			Key: l.Key, ID: l.ID, Title: l.Title, Type: l.Type,
+			Ratings: capped(l.Ratings, maxRatings), Labels: capped(l.Labels, maxLabels),
+		})
+	}
+	var unmanaged []catalogv1alpha1.PlexUnmanagedUser
+	for i := range w.Users {
+		u := &w.Users[i]
+		srv := w.ShareOn(u)
+		if srv == nil || claimed.users[u.ID] {
+			continue
+		}
+		row := catalogv1alpha1.PlexUnmanagedUser{ID: u.ID, Username: u.Username, Title: u.Title, Email: u.Email, Thumb: u.Thumb, Home: u.Home, State: catalogv1alpha1.PlexUserInvited}
+		var titles []string
+		if !srv.Pending {
+			row.State = catalogv1alpha1.PlexUserActive
+			held, err := w.Shared(ctx, srv.ID)
+			if err != nil && !errors.Is(err, sharing.ErrNotFound) {
+				return prev, verdict{Reason: catalogv1alpha1.PlexUserReasonPlexUnavailable, Message: err.Error()}
+			}
+			for _, sec := range held {
+				if sec.Shared {
+					titles = append(titles, sec.Title)
+				}
+			}
+		}
+		row.Share = shareOf(capped(titles, maxLibraries), sharing.SettingsOf(*u))
+		unmanaged = append(unmanaged, row)
+	}
+	for _, inv := range w.Invites {
+		if claimed.invites[inv.ID] {
+			continue
+		}
+		unmanaged = append(unmanaged, catalogv1alpha1.PlexUnmanagedUser{
+			ID: inv.ID, Username: inv.Username, Title: inv.Title, Email: inv.Email, Thumb: inv.Thumb, Home: inv.Home, State: catalogv1alpha1.PlexUserInvited,
+		})
+	}
+	slices.SortFunc(unmanaged, func(a, b catalogv1alpha1.PlexUnmanagedUser) int {
+		return cmp.Or(strings.Compare(strings.ToLower(cmp.Or(a.Username, a.Email)), strings.ToLower(cmp.Or(b.Username, b.Email))), cmp.Compare(a.ID, b.ID))
+	})
+	st.Server = &catalogv1alpha1.PlexServerIdentity{Name: w.Server.Name, MachineIdentifier: w.Server.MachineID}
+	st.Owner = owner
+	st.Libraries = capped(libs, maxLibraries)
+	st.Unmanaged = capped(unmanaged, maxUnmanaged)
+	msg := fmt.Sprintf("read %d libraries, %d users and %d pending invites of %q", len(libs), len(w.Users), len(w.Invites), w.Server.Name)
+	return st, verdict{Reason: catalogv1alpha1.PlexUserReasonSynced, Message: msg}
+}
+
+// claims are the plex.tv users and pending invites the PlexUsers account
+// for -- one being deleted too -- so that the rest are unmanaged.
+type claims struct {
+	users   map[int64]bool
+	invites map[int64]bool
+}
+
+func claimedBy(w *sharing.World, users []catalogv1alpha1.PlexUser) claims {
+	c := claims{users: map[int64]bool{}, invites: map[int64]bool{}}
+	for i := range users {
+		u, inv := w.Match(users[i].Spec.Account, users[i].Status.ID)
+		if u != nil {
+			c.users[u.ID] = true
+		}
+		if inv != nil {
+			c.invites[inv.ID] = true
+		}
+	}
+	return c
+}
+
+func invitedAt(inv *sharing.Invite, now time.Time) *metav1.Time {
+	if inv != nil {
+		if t := epoch(inv.CreatedAt); t != nil {
+			return t
+		}
+	}
+	t := metav1.NewTime(now.UTC())
+	return &t
+}
+
+func syncedOf(conds []metav1.Condition) *metav1.Condition {
+	for i := range conds {
+		if conds[i].Type == catalogv1alpha1.PlexUserConditionSynced {
+			return &conds[i]
+		}
+	}
+	return nil
+}
+
+// condition is the Synced condition, its transition time kept while its
+// status stays.
+func condition(prev *metav1.Condition, v verdict, gen int64, now time.Time) metav1.Condition {
+	status := metav1.ConditionFalse
+	if healthy(v.Reason) {
+		status = metav1.ConditionTrue
+	}
+	since := metav1.NewTime(now.UTC())
+	if prev != nil && prev.Status == status && !prev.LastTransitionTime.IsZero() {
+		since = prev.LastTransitionTime
+	}
+	msg := v.Message
+	if len(msg) > maxConditionMessage {
+		msg = msg[:maxConditionMessage]
+	}
+	return metav1.Condition{Type: catalogv1alpha1.PlexUserConditionSynced, Status: status, Reason: v.Reason, Message: msg, LastTransitionTime: since, ObservedGeneration: gen}
+}
+
+func sameIDs(a, b []int64) bool {
+	x, y := slices.Clone(a), slices.Clone(b)
+	slices.Sort(x)
+	slices.Sort(y)
+	return slices.Equal(slices.Compact(x), slices.Compact(y))
+}
+
+func quoted(ss []string) string {
+	q := make([]string, len(ss))
+	for i, s := range ss {
+		q[i] = fmt.Sprintf("%q", s)
+	}
+	return strings.Join(q, ", ")
+}

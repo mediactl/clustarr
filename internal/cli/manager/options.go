@@ -145,6 +145,14 @@ type Options struct {
 	// --namespace whose "token" key is the Plex token the receiver checks.
 	PlexLibraryURL  string
 	PlexTokenSecret string
+	// PlexAPIURL is --plex-api-url: cluster-plex's API, whose plex.tv relay
+	// the PlexUser reconciler shares the server through; PlexServerURL is
+	// --plex-server-url: the Plex server itself (cluster-plex's Plex
+	// Service), asked for its identity and libraries. Both with the token
+	// in PlexTokenSecret; without both, no PlexUser or PlexSharing is
+	// reconciled (the plex users design, amended 2026-12-03).
+	PlexAPIURL    string
+	PlexServerURL string
 
 	CardigannDefinitionsDir string
 	CardigannBundled        bool

@@ -58,7 +58,7 @@ type UserRow struct {
 	State           string
 	Reason          string
 	Message         string
-	// Libraries are the share's: status's once cluster-plex reported it,
+	// Libraries are the share's: status's once the manager reported it,
 	// each with the ratings the user sees; else the spec's titles.
 	Libraries    []UserLibrary
 	AllLibraries bool
@@ -70,7 +70,7 @@ type UserRow struct {
 }
 
 // UserLibrary is a library a user is shared, with the ratings the user can
-// see in it. RatingsKnown is false before cluster-plex reported them.
+// see in it. RatingsKnown is false before the manager reported them.
 type UserLibrary struct {
 	Title        string
 	Type         string

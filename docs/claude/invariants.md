@@ -106,9 +106,12 @@ Until the guard lands, review holds the invariant; drop the mark when it does.
   faithful to a plex server"): cluster-plex holds no reconciler, informer,
   finalizer or status write for a `catalog.clustarr.io` resource, and
   clustarr's manager owns each end to end, reaching Plex through cluster-plex's
-  API. `PlexUser`, `PlexInvite` and `PlexSharing` (the 2026-12-02 plex users
-  design) were to be cluster-plex's; that half was not shipped, so for now
-  nothing writes their status: their reconciler is owed in clustarr's manager.
+  API. `PlexUser` and `PlexSharing` (the 2026-12-02 plex users design, as
+  amended 2026-12-03) are the manager's: `app/catalog/controller/plex/users`
+  writes their status under `catalog` and PlexUser's finalizer
+  (`catalog.clustarr.io/plexuser`), reaching plex.tv only through
+  cluster-plex's `/api/v1/plextv` relay; a `PlexInvite` has no status and
+  no controller.
 - **One controller-writer per resource.** The sole exception is `MediaFile`, and
   the split is **spec versus status**, not status versus status, with both
   writers in the manager: `import-worker` creates the resource and owns

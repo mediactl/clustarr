@@ -51,7 +51,7 @@ service PlexHubLayoutService {
 
 // PlexUserService is the people the Plex server is shared with
 // (docs/superpowers/specs/2026-12-02-plex-users-design.md): a user's
-// account and share are its settings; cluster-plex writes its state.
+// account and share are its settings; the manager writes its state.
 service PlexUserService {
   rpc GetPlexUser(GetPlexUserRequest) returns (PlexUser);
   rpc ListPlexUsers(ListPlexUsersRequest) returns (ListPlexUsersResponse);
@@ -59,7 +59,7 @@ service PlexUserService {
   // UpdatePlexUser replaces the settings the mask names, held to the
   // generation the message carries.
   rpc UpdatePlexUser(UpdatePlexUserRequest) returns (PlexUser);
-  // DeletePlexUser removes the user; cluster-plex's finalizer takes the
+  // DeletePlexUser removes the user; the manager's finalizer takes the
   // share away first.
   rpc DeletePlexUser(DeletePlexUserRequest) returns (DeletePlexUserResponse);
 }
@@ -75,7 +75,7 @@ service PlexInviteService {
 }
 
 // PlexSharingService is the server's sharing: the defaults a new user is
-// offered, and what cluster-plex read of the server's libraries and of the
+// offered, and what the manager read of the server's libraries and of the
 // shares clustarr does not manage.
 service PlexSharingService {
   rpc GetPlexSharing(GetPlexSharingRequest) returns (PlexSharing);
@@ -408,7 +408,7 @@ message PlexUser {
   // invite is the invite the user joined by, if any.
   string invite = 5;
 
-  // state is output only: cluster-plex's.
+  // state is output only: the manager's.
   PlexUserState state = 20;
   google.protobuf.Timestamp created_at = 30;
   string version = 31;
@@ -469,7 +469,7 @@ message PlexSharing {
   // defaults is the share a new user or invite is offered.
   PlexShare defaults = 2;
 
-  // state is output only: cluster-plex's.
+  // state is output only: the manager's.
   PlexSharingState state = 20;
   google.protobuf.Timestamp created_at = 30;
   string version = 31;

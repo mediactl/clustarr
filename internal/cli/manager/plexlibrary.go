@@ -21,11 +21,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"strings"
 	"time"
 
-	corev1 "k8s.io/api/core/v1"
-	"k8s.io/apimachinery/pkg/types"
 	ctrl "sigs.k8s.io/controller-runtime"
 
 	"github.com/mediactl/clustarr/app/catalog/controller/plexlibrary"
@@ -54,22 +51,7 @@ func newPlexPoster(mgr ctrl.Manager, o Options) (*plexlibrary.Poster, error) {
 			return nil, fmt.Errorf("manager: the Plex poster's index %s: %w", fi.Name, err)
 		}
 	}
-	secrets := mgr.GetAPIReader()
-	key := types.NamespacedName{Namespace: o.Namespace, Name: o.PlexTokenSecret}
-	receiver := &plexpush.Client{
-		BaseURL: o.PlexLibraryURL,
-		Token: func(ctx context.Context) (string, error) {
-			var s corev1.Secret
-			if err := secrets.Get(ctx, key, &s); err != nil {
-				return "", fmt.Errorf("the Plex token Secret %s: %w", key, err)
-			}
-			token := strings.TrimSpace(string(s.Data[plexTokenKey]))
-			if token == "" {
-				return "", fmt.Errorf("the Plex token Secret %s has no %q", key, plexTokenKey)
-			}
-			return token, nil
-		},
-	}
+	receiver := &plexpush.Client{BaseURL: o.PlexLibraryURL, Token: plexToken(mgr, o)}
 	p := plexlibrary.NewPoster(mgr.GetClient(), receiver, o.Namespace, time.Now)
 	if err := mgr.Add(p); err != nil {
 		return nil, fmt.Errorf("manager: add the Plex poster: %w", err)

@@ -527,6 +527,10 @@ func register(ctx context.Context, mgr ctrl.Manager, bus events.Bus, o Options, 
 	if err != nil {
 		return nil, err
 	}
+	// The Plex users and the server's sharing, through cluster-plex.
+	if err := addPlexUsers(mgr, o); err != nil {
+		return nil, err
+	}
 	type step struct {
 		name string
 		add  func() error

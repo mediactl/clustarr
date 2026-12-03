@@ -248,7 +248,7 @@ func Users(p UsersPage) templ.Component {
 				return templ_7745c5c3_Err
 			}
 			if p.SharingMissing {
-				templ_7745c5c3_Err = emptyState("users", "Plex sharing is not set up", "Set up creates the PlexSharing cluster-plex reports the server's libraries and users into; invites and users follow.", templ.Attributes{"data-sharing-missing": true}).Render(ctx, templ_7745c5c3_Buffer)
+				templ_7745c5c3_Err = emptyState("users", "Plex sharing is not set up", "Set up creates the PlexSharing the server's libraries and users are reported into; invites and users follow.", templ.Attributes{"data-sharing-missing": true}).Render(ctx, templ_7745c5c3_Buffer)
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
@@ -302,7 +302,7 @@ func Users(p UsersPage) templ.Component {
 						return templ_7745c5c3_Err
 					}
 				} else {
-					templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 13, "Waiting for cluster-plex to read the server ")
+					templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 13, "Waiting for the server's libraries to be read ")
 					if templ_7745c5c3_Err != nil {
 						return templ_7745c5c3_Err
 					}
@@ -2642,7 +2642,7 @@ func ShareSection(e ShareEditor) templ.Component {
 						}()
 					}
 					ctx = templ.InitializeContext(ctx)
-					templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 127, "cluster-plex has not reported the server's libraries yet: separate titles with commas.")
+					templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 127, "The server's libraries are not read yet: separate titles with commas.")
 					if templ_7745c5c3_Err != nil {
 						return templ_7745c5c3_Err
 					}
