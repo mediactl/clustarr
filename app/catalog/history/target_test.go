@@ -334,7 +334,7 @@ func TestResolve_LibraryChange(t *testing.T) {
 	require.False(t, got.KindKnown())
 	require.False(t, got.HasNamespace())
 
-	unknown := schema.LibraryChange{Kind: "Movie", Ref: schema.Ref{Namespace: "films", Name: "heat"}, Op: schema.LibraryAdded}
+	unknown := schema.LibraryChange{Kind: "RootFolder", Ref: schema.Ref{Namespace: "films", Name: "heat"}, Op: schema.LibraryAdded}
 	require.Equal(t, history.Target{Namespace: "films"}, history.Resolve(envelopeFor(t, unknown.Ref.Key(), unknown)))
 }
 
