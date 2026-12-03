@@ -192,6 +192,12 @@ type Mirror struct {
 	watched atomic.Bool
 	// listed is set once every kind has been listed.
 	listed atomic.Bool
+	// following is set while Run keeps the mirror, unless the service
+	// refused its watch: the mirror lists, and a reader that would list
+	// too waits for it instead (one copy of the library decoded at a time,
+	// and one listing asked of the manager). refused is set while the
+	// service refuses the watch: a reader then lists for itself.
+	following, refused atomic.Bool
 
 	mu   sync.RWMutex
 	objs map[pb.ResourceKind]map[string]proto.Message
@@ -214,6 +220,23 @@ func (m *Mirror) Watched() bool { return m.watched.Load() }
 // Listed reports whether every kind has been listed once.
 func (m *Mirror) Listed() bool { return m.listed.Load() }
 
+// Following reports whether the mirror is kept by its watch -- being set
+// up, listing under it, followed, or opened again after it ended -- rather
+// than read by a reader's own Refresh: Run keeps it and the service has not
+// refused the watch.
+func (m *Mirror) Following() bool { return m.following.Load() && !m.refused.Load() }
+
+// Start marks the mirror followed and runs [Mirror.Run] until ctx ends, so a
+// reader asking [Mirror.Following] the moment Start returns is answered as
+// Run will.
+func (m *Mirror) Start(ctx context.Context) {
+	if m.c == nil {
+		return
+	}
+	m.following.Store(true)
+	go func() { _ = m.Run(ctx) }()
+}
+
 // Run keeps the mirror until ctx ends: it opens the watch, lists every
 // kind, then applies each change the watch sends; when the watch ends --
 // the service away, the watch fallen behind -- it starts again after a
@@ -224,10 +247,13 @@ func (m *Mirror) Run(ctx context.Context) error {
 		return nil
 	}
 	ctx = logging.Subsystem(ctx, "ui.mirror")
+	m.following.Store(true)
+	defer m.following.Store(false)
 	pause := time.Second
 	for {
 		err := m.follow(ctx)
 		m.watched.Store(false)
+		m.refused.Store(errors.Is(err, errNoHeader))
 		if ctx.Err() != nil {
 			return nil
 		}
@@ -263,7 +289,7 @@ func (m *Mirror) follow(ctx context.Context) error {
 	}
 	if md == nil {
 		if _, err := stream.Recv(); err != nil {
-			return err
+			return fmt.Errorf("%w: %w", errNoHeader, err)
 		}
 		return errNoHeader
 	}
@@ -290,6 +316,7 @@ func (m *Mirror) follow(ctx context.Context) error {
 	if err := m.Refresh(ctx); err != nil {
 		return err
 	}
+	m.refused.Store(false)
 	m.watched.Store(true)
 	for ev := range events {
 		m.apply(ev)

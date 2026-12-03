@@ -422,6 +422,13 @@ spec:
         - name: AUTOMEMLIMIT
           value: {{ . | quote }}
         {{- end }}
+        {{- /* ui.goGC: the collector's GOGC. The ui's live set is its mirror
+               of the library; at the default 100 the heap grows to twice it
+               between collections. Unset by default. */}}
+        {{- with .Values.ui.goGC }}
+        - name: GOGC
+          value: {{ . | quote }}
+        {{- end }}
         # Signs the /art/search URLs the Plex provider hands Plex, which
         # stores them: the key outlives the pod and is shared by every
         # replica (templates/ui-art-signing-key.yaml).
