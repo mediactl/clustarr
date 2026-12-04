@@ -585,6 +585,12 @@ Found and fixed, each with a test that fails without it:
   audiobook or comic list only another *arr or clustarr (`spec.arr`).
   Lidarr's MusicBrainz series, Spotify and Last.fm lists and Readarr's
   shelves were never scoped (owner's call: music is opt-in, 2026-11-28).
+- **Not built: writing audio tags.** Plex's music scanner groups tracks
+  and audiobook parts by their own tags, beside the NFO and the folder;
+  clustarr writes no tag into a file, which is Lidarr's and Readarr's
+  default too (their "write audio tags" setting is off until chosen). A
+  release tagged with another album title can split in Plex. Building it
+  needs a tag writer that starts no process (ffgo or a Go tag library).
 - **Music and audiobooks reach Plex as native sections** (cluster-plex
   b5e70cf, `native: true` on a `plex.libraries` entry). PMS refuses a custom
   provider for types 8/9/10 (ADR-0022), so cluster-plex creates a Plex Music
