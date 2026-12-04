@@ -85,3 +85,24 @@ func TestTheCopyRefusesWhileTheManagersLeaseIsHeld(t *testing.T) {
 		})
 	}
 }
+
+// TestWhichRunsMustFindTheLeaseLapsed: the reparent that writes and the
+// marker deletion are held to the manager's lease as the copy is; a dry run
+// of either only reads.
+func TestWhichRunsMustFindTheLeaseLapsed(t *testing.T) {
+	for _, tc := range []struct {
+		name                            string
+		dryRun, reparent, write, forget bool
+		want                            bool
+	}{
+		{"real copy", false, false, false, false, true},
+		{"copy dry run", true, false, false, false, false},
+		{"reparent dry run", false, true, false, false, false},
+		{"reparent write", false, true, true, false, true},
+		{"forget copy", false, false, false, true, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			require.Equal(t, tc.want, writesRows(tc.dryRun, tc.reparent, tc.write, tc.forget))
+		})
+	}
+}

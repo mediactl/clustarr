@@ -23,6 +23,8 @@ import (
 	"fmt"
 	"io"
 
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/dynamic"
 
 	"github.com/mediactl/clustarr/pkg/library"
@@ -35,7 +37,35 @@ type copyOptions struct {
 	// replace deletes a kind's rows before it is copied; without it a kind
 	// whose table holds rows is refused.
 	replace bool
-	out     io.Writer
+	// expectEmpty names the kinds that may legitimately read 0 objects
+	// (Comic on talos). A real copy of any other kind that reads 0 is
+	// refused, so a wrong --namespace cannot write a marker over an empty
+	// table.
+	expectEmpty map[string]bool
+	out         io.Writer
+}
+
+// preflight reads the source's first object before anything is deleted or
+// marked: the kind must be served (a deleted CRD answers NotFound) and, but
+// for a kind named in expectEmpty, must hold something in the namespace.
+func preflight(ctx context.Context, dyn dynamic.Interface, sch *library.Schema, o copyOptions) error {
+	ri := dyn.Resource(sch.GVK.GroupVersion().WithResource(sch.Resource)).Namespace(o.namespace)
+	list, err := ri.List(ctx, metav1.ListOptions{Limit: 1})
+	if apierrors.IsNotFound(err) {
+		return fmt.Errorf("the apiserver does not serve %s (its CRD is gone: restore it, or leave the kind out of --kind); nothing was deleted or copied: %w", sch.Resource, err)
+	}
+	if err != nil {
+		return fmt.Errorf("list %s before copying: %w", sch.Resource, err)
+	}
+	if len(list.Items) == 0 && !o.expectEmpty[sch.GVK.Kind] {
+		where := "any namespace"
+		if o.namespace != "" {
+			where = "namespace " + o.namespace
+		}
+		return fmt.Errorf("the apiserver lists no %s in %s: a copy of nothing would write a marker the manager's start guard trusts. "+
+			"Check --namespace; if the kind really is empty, name it in --expect-empty. Nothing was deleted or copied", sch.Resource, where)
+	}
+	return nil
 }
 
 // copyKinds copies each kind in turn and stops at the first that fails.
@@ -56,9 +86,15 @@ func copyOneKind(ctx context.Context, dyn dynamic.Interface, store *library.Stor
 	if o.dryRun {
 		read, _, err := copyKind(ctx, dyn, store, sch, o.namespace, o.page, true)
 		fmt.Fprintf(o.out, "%-10s read %6d  wrote %6d  already there %6d\n", kind, read, 0, read)
+		if err == nil && read == 0 && !o.expectEmpty[kind] {
+			fmt.Fprintf(o.out, "%-10s WARNING: read 0 objects; the real copy refuses this unless the kind is named in --expect-empty (check --namespace)\n", "")
+		}
 		return err
 	}
-	have, err := store.RowCount(ctx, sch)
+	if err := preflight(ctx, dyn, sch, o); err != nil {
+		return err
+	}
+	have, err := store.RowCount(ctx, sch, o.namespace)
 	if err != nil {
 		return err
 	}
@@ -78,7 +114,7 @@ func copyOneKind(ctx context.Context, dyn dynamic.Interface, store *library.Stor
 		fmt.Fprintf(o.out, "%-10s removed %d event rows the copy wrote\n", "", dropped)
 	}()
 	if have > 0 {
-		n, err := store.ReplaceRows(ctx, sch)
+		n, err := store.ReplaceRows(ctx, sch, o.namespace)
 		if err != nil {
 			return err
 		}

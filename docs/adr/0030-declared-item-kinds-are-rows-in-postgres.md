@@ -4,7 +4,8 @@
 ("Approve all phases", 2026-12-03; `docs/superpowers/specs/2026-12-03-library-typed-columns-design.md`),
 which named this ADR, and accepted the ADR with his answers to its open questions ("Approve,
 push to main", 2026-12-03; below). Built on branch `feat/library-typed-columns` (plan tasks 1-18, 21,
-22); phases 1-3b of the typed-columns design are pushed to main, **nothing is deployed**, and the
+22); phases 1-3b of the typed-columns design are pushed to main and **deployed** (talos rev 364,
+chart 0.6.30, 2026-12-03 19:41Z); the move of the five kinds themselves is not, and the
 talos cutover waits on cluster-plex's push cutover running there and on the owner's word. Amends ADR-0024's last clause ("a kind a person declares stays a custom resource") for
 these five kinds and reverses the part of ADR-0025 decision 7 that says "Movie and Series
 return to plain informers". Plan: `docs/superpowers/plans/2026-12-03-declared-kinds-into-postgres.md`.
@@ -137,6 +138,13 @@ a runbook carry the existing objects over.
    as owners gone: `hack/librarycopy --reparent` rewrites the children's owner references
    from the dump's uids to the restored ones first. Artwork, keyed by uid in the object store,
    is not remapped and is fetched again.
+   *Amended 2026-12-03 (the re-review).* A copy marker says the rows are the apiserver's
+   objects under their uids, and the manager cannot check that (the new chart grants it no
+   list of the five), so both ways back delete the markers: `--forget-copy` before the
+   deletion, and `--reparent --write` after it, which also takes the manager's lease check as
+   the copy does. Going forward again is a `--replace` copy. `--replace` first proves the
+   source is served and not empty, and deletes only the namespace it copies; a kind that
+   reads 0 objects is copied (and marked) only when named in `--expect-empty`.
 7. **Rollback differs from ADR-0024's, because these are declared intent.** A library kind's
    state can be re-derived by a rescan; a Movie's `monitored`, quality profile and root
    folder, a Series' monitor mode and its grab history cannot. Before the CRDs are deleted the
