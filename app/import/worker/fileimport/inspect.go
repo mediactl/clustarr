@@ -890,9 +890,14 @@ func (w *Worker) inspectNonVideo(
 		rel := relPath(root, path)
 		f := schema.InspectedFile{Path: path, SizeBytes: info.Size()}
 		var hbErr error
-		q, known, ap := FrozenFileQualityProbe(ctx, w.audioProbe(m, &hbErr), kind, path, task.Release.Title, rel)
+		q, known, ap, perr := frozenFileQualityProbe(ctx, w.audioProbe(m, &hbErr), kind, path, task.Release.Title, rel)
 		if hbErr != nil {
 			return hbErr
+		}
+		if bad := emptyOrUnplayable(info, perr); bad != nil {
+			f.Rejections = append(f.Rejections, notMediaRejection(rel, bad))
+			insp.Files = append(insp.Files, f)
+			return nil
 		}
 		original := true
 		f.Frozen = schema.FrozenFields{ReleaseType: ReleaseTypeFor(kind), Original: &original}

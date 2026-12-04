@@ -543,3 +543,10 @@ Found and fixed, each with a test that fails without it:
   crossover in the pack), no number or a number the comic lacks is held,
   never guessed. Each file is its issue's one file, judged as a single
   issue's is.
+- **An empty or unplayable non-video file is the release's fault**, as an
+  unplayable video file is (`notMediaRejection`): an album's or an
+  audiobook's file the audio probe finds no media or no audio stream in,
+  and any non-video file of no bytes (a book or comic is read by its
+  extension alone). A zero-byte "01 - Track.flac" imported as the album's
+  FLAC track before. A probe that fails otherwise (out of time) keeps the
+  extension's quality (`fileimport.emptyOrUnplayable`).

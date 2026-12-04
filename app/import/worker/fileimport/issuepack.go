@@ -89,6 +89,11 @@ func (w *Worker) inspectIssuePack(
 		}
 		rel := relPath(root, path)
 		f := schema.InspectedFile{Path: path, SizeBytes: info.Size()}
+		if bad := emptyOrUnplayable(info, nil); bad != nil {
+			f.Rejections = append(f.Rejections, notMediaRejection(rel, bad))
+			insp.Files = append(insp.Files, f)
+			return nil
+		}
 		series, number := packIssueOf(rel)
 		var names []string
 		if number != "" {

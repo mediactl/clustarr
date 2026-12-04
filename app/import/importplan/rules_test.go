@@ -18,6 +18,9 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 package importplan_test
 
 import (
+	"context"
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -36,6 +39,7 @@ import (
 	"github.com/mediactl/clustarr/app/import/importplan"
 	"github.com/mediactl/clustarr/pkg/events/schema"
 	"github.com/mediactl/clustarr/pkg/k8s"
+	"github.com/mediactl/clustarr/pkg/mediainfo"
 	"github.com/mediactl/clustarr/pkg/records"
 )
 
@@ -476,6 +480,31 @@ func TestImportplanCarriesEveryRuleOfFileimport(t *testing.T) {
 		assert.Equal(t, map[string]string{"saga-1": ".cbr", "saga-2": ".cbz"}, byIssue)
 		assert.Contains(t, dec.Summary.Message, `names series "Batman"`, "a crossover issue in the pack is not the comic's")
 		assert.Contains(t, dec.Summary.Message, "has no issue 099")
+	})
+
+	t.Run("P56 an empty or unplayable non-video file is the release's fault", func(t *testing.T) {
+		// An album's track the probe finds no media in: was imported as
+		// FLAC by its extension.
+		wd := newWorld(t)
+		wd.w.ProbeAudio = func(_ context.Context, path string) (mediainfo.AudioProbe, error) {
+			if strings.Contains(path, "Paranoid") {
+				return mediainfo.AudioProbe{}, fmt.Errorf("probe: %w: invalid data", mediainfo.ErrNotMedia)
+			}
+			return mediainfo.AudioProbe{}, errors.New("probe: out of time") // says nothing of the file
+		}
+		root := wd.payload(map[string]int64{"02 - Paranoid Android.flac": 30 << 20})
+		g := wd.grab(commonv1.MediaKindAlbum, "ok-computer", "Radiohead-OK.Computer-1997-FLAC", root)
+		concluded(t, g.inspected(), commonv1.ImportClassReleaseFault, lifecycle.ImportRetry, "not a playable media file")
+
+		whole := wd.payload(map[string]int64{"01 - Airbag.flac": 30 << 20})
+		h := wd.grab(commonv1.MediaKindAlbum, "ok-computer", "Radiohead-OK.Computer-1997-FLAC", whole)
+		h.inspected()
+		require.Len(t, h.plan().Plan.Moves, 1, "a probe that failed otherwise keeps the extension's quality")
+
+		// An empty comic: read by its extension alone, it was a CBZ.
+		empty := wd.payload(map[string]int64{"Saga 001 (2012) (Digital).cbz": 0})
+		k := wd.grab(commonv1.MediaKindComic, "saga", "Saga Vol. 01 (2012) (Digital)", empty)
+		concluded(t, k.inspected(), commonv1.ImportClassReleaseFault, lifecycle.ImportRetry, "the file is empty")
 	})
 
 	t.Run("P65 a manual import replaces a multi-file item all or nothing", func(t *testing.T) {
