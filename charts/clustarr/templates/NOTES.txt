@@ -112,6 +112,12 @@ Next: create a RootFolder and a QualityProfile, then your first Movie or
 Series. See config/samples/README.md.
 
 Movie, Series, Artist, Author and Comic are rows in the library store (ADR-0030), not
-custom resources, and this chart ships no CRD for them. After the copy into the store,
-delete their CRDs by hand: kubectl delete crd movies.catalog.clustarr.io series.catalog.clustarr.io \
-  artists.catalog.clustarr.io authors.catalog.clustarr.io comics.catalog.clustarr.io
+custom resources, and this chart ships no CRD for them and no RBAC for them. Copy what an
+existing install holds into the store first (hack/librarycopy, before this chart is
+installed: docs/runbooks/declared-kinds-into-postgres.md). Leave their CRDs and objects
+installed for the confidence period (one week): going back keeps every uid. Then, in the
+runbook's step 10, strip the finalizers of every object the apiserver lists, by kind, and
+delete the CRDs:
+  kubectl delete crd movies.catalog.clustarr.io series.catalog.clustarr.io \
+    artists.catalog.clustarr.io authors.catalog.clustarr.io comics.catalog.clustarr.io
+Deleting them before the strip hangs in Terminating on any object that kept its finalizer.

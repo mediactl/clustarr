@@ -50,7 +50,13 @@ const copyRunbook = "docs/runbooks/declared-kinds-into-postgres.md"
 // movies, series, artists, authors or comics in catalog.clustarr.io and
 // the store has no library.copied row for that kind (hack/librarycopy
 // writes it when a kind's copy finishes). A cluster whose CRDs are gone, or
-// a fresh install that never had them, starts. The check runs after the
+// a fresh install that never had them, starts. The marker is only as true as
+// the tool keeps it: it says the rows are the apiserver's objects under
+// their uids. The guard cannot check that against the objects themselves
+// (the new chart grants the manager no list of the five, and this runs
+// before it could be given one), so the way back deletes the markers
+// instead (librarycopy --forget-copy before step 10, and --reparent --write
+// after it), and only a new copy writes them again. The check runs after the
 // store is open and before any controller, collector or reaper is built.
 func checkDeclaredCopy(ctx context.Context, disc discovery.DiscoveryInterface, store *library.Store) error {
 	list, err := disc.ServerResourcesForGroupVersion("catalog.clustarr.io/v1alpha1")

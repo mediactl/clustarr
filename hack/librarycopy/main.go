@@ -100,7 +100,9 @@ func run(ctx context.Context) error {
 	replace := flag.Bool("replace", false, "copy over a kind whose table already holds rows: delete them first (a copy made again after a failure, or after going back); without it a kind with rows is refused")
 	reparentMode := flag.Bool("reparent", false, "the way back after the CRDs were deleted and restored under new uids: rewrite the owner references of the rows from the dump's uids to the restored objects' (dry run unless --write; needs --dump)")
 	dump := flag.String("dump", "", "reparent: the off-cluster dump (kubectl get ... -o json) taken before the CRDs were deleted")
-	write := flag.Bool("write", false, "reparent: write the new owner references (without it, count what would change)")
+	write := flag.Bool("write", false, "reparent: write the new owner references (without it, count what would change); a write also deletes the copy markers of the kinds, see --forget-copy")
+	expectEmpty := flag.String("expect-empty", "", "the kinds that really hold no objects (Comic on talos), comma separated: a real copy of any other kind that reads 0 is refused, so a wrong --namespace cannot mark an empty table copied")
+	forget := flag.Bool("forget-copy", false, "the way back: delete the library.copied markers of --kind, so the manager's start guard refuses while their CRDs are served until the kinds are copied again (--replace); use it whenever the custom resources become the truth again")
 	flag.Parse()
 
 	dsn := os.Getenv(library.EnvDSN)
@@ -108,7 +110,7 @@ func run(ctx context.Context) error {
 		return fmt.Errorf("set $%s to the library store's address (the manager's role)", library.EnvDSN)
 	}
 	// Migrate: the copy may run before any manager of the new build has.
-	store, err := library.Open(ctx, dsn, library.Options{Migrate: !*dryRun && !*verify && !*reparentMode})
+	store, err := library.Open(ctx, dsn, library.Options{Migrate: !*dryRun && !*verify && !*reparentMode && !*forget})
 	if err != nil {
 		return err
 	}
@@ -120,29 +122,19 @@ func run(ctx context.Context) error {
 	if *verify {
 		return verifyRows(ctx, store, *namespace, kinds)
 	}
-	if *reparentMode {
-		if *dump == "" {
-			return fmt.Errorf("--reparent needs --dump")
-		}
-		cfg, err := ctrl.GetConfig()
-		if err != nil {
-			return fmt.Errorf("kubeconfig: %w", err)
-		}
-		dyn, err := dynamic.NewForConfig(cfg)
-		if err != nil {
-			return err
-		}
-		return reparent(ctx, dyn, store, kinds, reparentOptions{dump: *dump, namespace: *namespace, page: *page, write: *write, out: os.Stdout})
+	if *forget && *dryRun {
+		return fmt.Errorf("--forget-copy has no dry run")
+	}
+	if *reparentMode && *dump == "" {
+		return fmt.Errorf("--reparent needs --dump")
 	}
 	cfg, err := ctrl.GetConfig()
 	if err != nil {
 		return fmt.Errorf("kubeconfig: %w", err)
 	}
-	dyn, err := dynamic.NewForConfig(cfg)
-	if err != nil {
-		return err
-	}
-	if !*dryRun && !*allowRunning {
+	if writesRows(*dryRun, *reparentMode, *write, *forget) && !*allowRunning {
+		// The copy, the way back's markers and the reparent all write rows
+		// the manager is still changing while it holds its lease.
 		kc, err := kubernetes.NewForConfig(cfg)
 		if err != nil {
 			return err
@@ -155,10 +147,57 @@ func run(ctx context.Context) error {
 			return fmt.Errorf("the manager holds its lease (%s): scale it to 0 and wait for the lease to lapse, or pass --allow-running-manager", holder)
 		}
 	}
+	if *forget {
+		names := make([]string, 0, len(kinds))
+		for _, sch := range kinds {
+			names = append(names, sch.GVK.Kind)
+		}
+		if err := store.ForgetCopied(ctx, names...); err != nil {
+			return err
+		}
+		fmt.Printf("forgot the copy markers of %s\n", strings.Join(names, ", "))
+		return nil
+	}
+	dyn, err := dynamic.NewForConfig(cfg)
+	if err != nil {
+		return err
+	}
+	if *reparentMode {
+		return reparent(ctx, dyn, store, kinds, reparentOptions{dump: *dump, namespace: *namespace, page: *page, write: *write, out: os.Stdout})
+	}
+	empty := map[string]bool{}
+	for _, k := range strings.Split(*expectEmpty, ",") {
+		if k = strings.TrimSpace(k); k != "" {
+			empty[k] = true
+		}
+	}
+	for k := range empty {
+		known := false
+		for _, sch := range kinds {
+			known = known || sch.GVK.Kind == k
+		}
+		if !known {
+			return fmt.Errorf("--expect-empty %q is not among the kinds being copied (case matters)", k)
+		}
+	}
 
 	return copyKinds(ctx, dyn, store, kinds, copyOptions{
-		namespace: *namespace, page: *page, dryRun: *dryRun, replace: *replace, out: os.Stdout,
+		namespace: *namespace, page: *page, dryRun: *dryRun, replace: *replace, expectEmpty: empty, out: os.Stdout,
 	})
+}
+
+// writesRows says whether a run changes rows the manager is still changing
+// while it holds its lease, and so must find the lease lapsed: the real
+// copy, the marker deletion and a reparent that writes (a reparent's dry
+// run only reads).
+func writesRows(dryRun, reparent, write, forget bool) bool {
+	switch {
+	case forget:
+		return true
+	case reparent:
+		return write
+	}
+	return !dryRun
 }
 
 // declaredKinds are the kinds this use of the tool copies by default.

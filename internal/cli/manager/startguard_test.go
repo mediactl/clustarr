@@ -73,6 +73,13 @@ func TestTheStartGuardRefusesWhileTheFiveAreCustomResourcesUncopied(t *testing.T
 
 	require.NoError(t, st.MarkCopied(ctx, "Series", 0))
 	require.NoError(t, checkDeclaredCopy(ctx, served{resources: []metav1.APIResource{movies, seriesRes}}, st))
+
+	// The way back (librarycopy --forget-copy, or --reparent --write) deletes
+	// the markers: rows copied before it are stale once the custom resources
+	// are the truth again, and the guard must refuse until a new copy.
+	require.NoError(t, st.ForgetCopied(ctx, "Movie", "Series"))
+	err = checkDeclaredCopy(ctx, served{resources: []metav1.APIResource{movies, seriesRes}}, st)
+	require.ErrorContains(t, err, "Movie, Series", "markers outlive nothing: a forgotten copy is no copy")
 }
 
 // TestTheManagerRefusesToStartOnUncopiedFiveAndStartsOnceCopied: a whole

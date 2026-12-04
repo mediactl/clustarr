@@ -101,29 +101,31 @@ func (s *Store) DropEventsAfter(ctx context.Context, seq int64, kind string) (in
 	return res.RowsAffected()
 }
 
-// RowCount is how many rows the kind's table holds, whatever their
-// namespace.
-func (s *Store) RowCount(ctx context.Context, sch *Schema) (int64, error) {
+// RowCount is how many rows the kind's table holds in the namespace (every
+// namespace when it is empty).
+func (s *Store) RowCount(ctx context.Context, sch *Schema, namespace string) (int64, error) {
 	var n int64
-	if err := s.db.QueryRowContext(ctx, `SELECT count(*) FROM library.`+sch.Table).Scan(&n); err != nil {
+	if err := s.db.QueryRowContext(ctx, `SELECT count(*) FROM library.`+sch.Table+` WHERE $1 = '' OR namespace = $1`, namespace).Scan(&n); err != nil {
 		return 0, fmt.Errorf("library: count the %s rows: %w", sch.GVK.Kind, err)
 	}
 	return n, nil
 }
 
-// ReplaceRows deletes every row of the kind's table, and the kind's copy
-// marker with them, in one transaction: the first step of a copy made again
-// over a copy that failed or that was gone back from (hack/librarycopy
-// --replace). Each deleted row is written to the change feed as any delete
-// is (the indexes follow the feed, so a stale index entry would otherwise
-// outlive its row). It answers how many rows went.
-func (s *Store) ReplaceRows(ctx context.Context, sch *Schema) (int64, error) {
+// ReplaceRows deletes the rows of the kind's table in the namespace (every
+// row when it is empty), and the kind's copy marker with them, in one
+// transaction: the first step of a copy made again over a copy that failed
+// or that was gone back from (hack/librarycopy --replace). A copy of one
+// namespace must not take another's rows with it. Each deleted row is
+// written to the change feed as any delete is (the indexes follow the feed,
+// so a stale index entry would otherwise outlive its row). It answers how
+// many rows went.
+func (s *Store) ReplaceRows(ctx context.Context, sch *Schema, namespace string) (int64, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return 0, fmt.Errorf("library: replace the %s rows: %w", sch.GVK.Kind, err)
 	}
 	defer func() { _ = tx.Rollback() }()
-	res, err := tx.ExecContext(ctx, `DELETE FROM library.`+sch.Table)
+	res, err := tx.ExecContext(ctx, `DELETE FROM library.`+sch.Table+` WHERE $1 = '' OR namespace = $1`, namespace)
 	if err != nil {
 		return 0, fmt.Errorf("library: replace the %s rows: %w", sch.GVK.Kind, err)
 	}
@@ -135,6 +137,18 @@ func (s *Store) ReplaceRows(ctx context.Context, sch *Schema) (int64, error) {
 		return 0, err
 	}
 	return n, tx.Commit()
+}
+
+// ForgetCopied deletes the kinds' copy markers: the cutover's way back
+// (hack/librarycopy --forget-copy, and --reparent --write). A marker says
+// the rows are the apiserver's objects under their uids; once the custom
+// resources are the truth again, or were restored under new uids, it is a
+// lie that would let the manager start over stale rows.
+func (s *Store) ForgetCopied(ctx context.Context, kinds ...string) error {
+	if _, err := s.db.ExecContext(ctx, `DELETE FROM library.copied WHERE kind = ANY($1::text[])`, kinds); err != nil {
+		return fmt.Errorf("library: forget the copy markers: %w", err)
+	}
+	return nil
 }
 
 // MarkCopied records that the cutover's copy of the kind finished, leaving

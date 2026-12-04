@@ -26,6 +26,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
@@ -213,10 +214,14 @@ func TestReparent(t *testing.T) {
 
 	t.Run("a dry run writes nothing", func(t *testing.T) {
 		s := h.scenario(t, "dry-run")
+		require.NoError(t, s.st.MarkCopied(t.Context(), "Series", 1))
 		out, err := s.reparent(t, false)
 		require.NoError(t, err)
 		assert.Contains(t, out, "would rewrite 1 Episode rows")
 		assert.Equal(t, s.oldUID, s.episodeOwnerUID(t))
+		copied, err := s.st.Copied(t.Context())
+		require.NoError(t, err)
+		assert.Contains(t, copied, "Series", "a dry run keeps the marker")
 		n, err := s.oldCollector.Sweep(t.Context())
 		require.NoError(t, err)
 		assert.Equal(t, 1, n, "nothing changed, so the collector still deletes")
@@ -224,8 +229,12 @@ func TestReparent(t *testing.T) {
 
 	t.Run("reparented, the old collector deletes nothing", func(t *testing.T) {
 		s := h.scenario(t, "reparented")
+		require.NoError(t, s.st.MarkCopied(t.Context(), "Series", 1))
 		out, err := s.reparent(t, true)
 		require.NoError(t, err)
+		copied, err := s.st.Copied(t.Context())
+		require.NoError(t, err)
+		assert.NotContains(t, copied, "Series", "the write forgets the marker: going forward again needs --replace")
 		assert.Contains(t, out, "rewrote 1 Episode rows")
 		assert.Equal(t, s.newUID, s.episodeOwnerUID(t))
 		assert.NotEqual(t, s.oldUID, s.newUID)
@@ -256,4 +265,101 @@ func dumpFor(t *testing.T, name, uid string) string {
 	path := filepath.Join(t.TempDir(), "dump.json")
 	require.NoError(t, os.WriteFile(path, raw, 0o600))
 	return path
+}
+
+func movieIn(name, namespace string) unstructured.Unstructured {
+	u := movieObject(name, nil)
+	u.SetNamespace(namespace)
+	return *u
+}
+
+// TestReplaceWithTheCRDGoneDeletesNothing: --replace used to delete every
+// row and the marker before it learned it could not list the source (the
+// CRD gone), and copied 0.
+func TestReplaceWithTheCRDGoneDeletesNothing(t *testing.T) {
+	h := newCopyHarness(t)
+	h.source = []unstructured.Unstructured{*movieObject("a", nil)}
+	_, err := h.run(t, copyOptions{})
+	require.NoError(t, err)
+
+	h.dyn.PrependReactor("list", h.sch.Resource, func(clienttesting.Action) (bool, runtime.Object, error) {
+		return true, nil, apierrors.NewNotFound(schema.GroupResource{Group: "catalog.clustarr.io", Resource: h.sch.Resource}, "")
+	})
+	_, err = h.run(t, copyOptions{replace: true})
+	require.ErrorContains(t, err, "does not serve")
+	assert.Equal(t, []string{"a"}, h.names(t), "the rows stay")
+	copied, err := h.st.Copied(t.Context())
+	require.NoError(t, err)
+	assert.Contains(t, copied, "Movie", "and so does the marker")
+}
+
+// TestReplaceOfAnEmptySourceIsRefusedUnlessExpected: a served kind that
+// lists nothing (a wrong --namespace) deletes nothing and marks nothing,
+// whether or not the table has rows; --expect-empty is the way to say that
+// 0 is right (Comic on talos).
+func TestReplaceOfAnEmptySourceIsRefusedUnlessExpected(t *testing.T) {
+	h := newCopyHarness(t)
+	h.source = []unstructured.Unstructured{*movieObject("a", nil)}
+	_, err := h.run(t, copyOptions{})
+	require.NoError(t, err)
+
+	h.source = nil
+	_, err = h.run(t, copyOptions{replace: true})
+	require.ErrorContains(t, err, "--expect-empty")
+	assert.Equal(t, []string{"a"}, h.names(t))
+
+	// A first copy that reads 0 marks nothing either.
+	h2 := newCopyHarness(t)
+	_, err = h2.run(t, copyOptions{})
+	require.ErrorContains(t, err, "--expect-empty")
+	copied, err := h2.st.Copied(t.Context())
+	require.NoError(t, err)
+	assert.NotContains(t, copied, "Movie", "a copy of nothing is not a copy")
+
+	out, err := h2.run(t, copyOptions{expectEmpty: map[string]bool{"Movie": true}})
+	require.NoError(t, err, out)
+	copied, err = h2.st.Copied(t.Context())
+	require.NoError(t, err)
+	assert.Contains(t, copied, "Movie")
+
+	// The dry run says so loudly and does not fail.
+	out, err = h.run(t, copyOptions{dryRun: true})
+	require.NoError(t, err)
+	assert.Contains(t, out, "WARNING")
+}
+
+// TestANamespaceScopedReplaceLeavesTheOtherNamespaces: --replace deleted
+// every namespace's rows while the copy read one.
+func TestANamespaceScopedReplaceLeavesTheOtherNamespaces(t *testing.T) {
+	h := newCopyHarness(t)
+	h.source = []unstructured.Unstructured{movieIn("a", "one"), movieIn("b", "two")}
+	_, err := h.run(t, copyOptions{})
+	require.NoError(t, err)
+
+	h.source = []unstructured.Unstructured{movieIn("a2", "one")}
+	// Without --replace the namespace's own rows are what is refused.
+	_, err = h.run(t, copyOptions{namespace: "one"})
+	require.ErrorContains(t, err, "--replace")
+	out, err := h.run(t, copyOptions{namespace: "one", replace: true})
+	require.NoError(t, err, out)
+	assert.Equal(t, []string{"a2", "b"}, h.names(t), "namespace one was replaced, two was not")
+	assert.Contains(t, out, "replaced: 1 rows deleted first")
+
+	// A copy of an empty namespace over rows of another is not refused for them.
+	h.source = []unstructured.Unstructured{movieIn("c", "three")}
+	_, err = h.run(t, copyOptions{namespace: "three"})
+	require.NoError(t, err)
+}
+
+// TestForgetCopiedDeletesOnlyTheNamedKinds covers the way back's marker
+// deletion (Store.ForgetCopied).
+func TestForgetCopiedDeletesOnlyTheNamedKinds(t *testing.T) {
+	h := newCopyHarness(t)
+	require.NoError(t, h.st.MarkCopied(t.Context(), "Movie", 1))
+	require.NoError(t, h.st.MarkCopied(t.Context(), "Series", 1))
+	require.NoError(t, h.st.ForgetCopied(t.Context(), "Movie"))
+	copied, err := h.st.Copied(t.Context())
+	require.NoError(t, err)
+	assert.NotContains(t, copied, "Movie")
+	assert.Contains(t, copied, "Series")
 }

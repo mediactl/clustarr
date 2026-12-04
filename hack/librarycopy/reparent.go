@@ -137,6 +137,14 @@ func reparent(ctx context.Context, dyn dynamic.Interface, store *library.Store, 
 			}
 		}
 		total += rewritten
+		if o.write {
+			// The restored objects are under new uids: the rows' marker said
+			// they were the apiserver's under their old ones. Going forward
+			// again needs --replace, which copies the restored objects.
+			if err := store.ForgetCopied(ctx, parent.GVK.Kind); err != nil {
+				return err
+			}
+		}
 		fmt.Fprintf(o.out, "%-10s restored under a new uid %6d  same uid %6d  in the dump, not restored %6d  child rows %s %6d\n",
 			parent.GVK.Kind, mapped, same, missing, verb, rewritten)
 	}
