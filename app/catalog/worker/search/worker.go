@@ -71,6 +71,7 @@ import (
 	"github.com/mediactl/clustarr/pkg/events/schema"
 	"github.com/mediactl/clustarr/pkg/k8s"
 	"github.com/mediactl/clustarr/pkg/metadata/scenemap"
+	"github.com/mediactl/clustarr/pkg/newznab"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
 	"github.com/mediactl/clustarr/pkg/obs/metrics"
 	"github.com/mediactl/clustarr/pkg/obs/tracing"
@@ -333,6 +334,7 @@ func (w *Worker) handleSearchTask(ctx context.Context, span trace.Span, m events
 	} else {
 		more := append(tvdbNumbered(req, snap.IDs, task), otherSeasons(req, snap.IDs, task)...)
 		more = append(more, seasonNamed(req, snap.IDs, task)...)
+		more = append(more, issueAsStored(req, snap.IDs, task)...)
 		resp, err = w.searchLive(ctx, m, task, req, more...)
 	}
 	if err != nil {
@@ -827,11 +829,22 @@ const indexQueryLimit = 100
 // of the indexers (SearchTask.IndexOnly): the same text a live text search
 // sends, narrowed to the request's categories and, when it names exactly
 // one, its protocol.
+//
+// The categories carry each sub-category's parent (newznab.WithParents),
+// as a live search falls back to it (index's queryCategories): a release
+// from a tracker that maps "Books" alone carries 7000 and nothing else, and
+// a book search's [7020, 8010] never matched it in the index. A parent the
+// request names reaches its sub-categories in the index itself.
 func (w *Worker) searchIndex(ctx context.Context, req schema.SearchRequest) (schema.SearchResponse, error) {
 	q := schema.QueryRequest{Text: req.Text, Limit: indexQueryLimit, Filters: map[string]string{}, Scope: req.Scope}
 	if len(req.Categories) > 0 {
-		cats := make([]string, 0, len(req.Categories))
-		for _, c := range req.Categories {
+		ids := make([]newznab.CategoryID, len(req.Categories))
+		for i, c := range req.Categories {
+			ids[i] = newznab.CategoryID(c)
+		}
+		ids = newznab.WithParents(ids)
+		cats := make([]string, 0, len(ids))
+		for _, c := range ids {
 			cats = append(cats, strconv.Itoa(int(c)))
 		}
 		q.Filters["category"] = strings.Join(cats, ",")

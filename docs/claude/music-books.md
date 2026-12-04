@@ -496,3 +496,20 @@ Found and fixed, each with a test that fails without it:
 - **At parity, not changed:** the ebook profile's MOBI cutoff and the
   audiobook profile's MP3 cutoff with Unknown Audio allowed are Readarr's
   own default eBook and Spoken profiles; the music ladder is Lidarr's.
+- **A tracker that files a leaf under its family is asked.** A book search
+  ([7020, 8010]), an audiobook search ([3030]) and a comic search ([7030])
+  skipped every indexer whose caps carry "Books" or "Audio" with no leaf
+  ("serves none of the request's categories"): index's `queryCategories`
+  now falls back to the leaf's parent when the indexer serves it, and an
+  index-only search asks for each leaf's family too (`newznab.WithParents`
+  in the search worker's `searchIndex`). The release index reads a parent
+  as Newznab does, with its sub-categories (`query.expandCategories`), so
+  an index-only film search for 2000 matches a tracker's 2040-only release.
+- **A non-video query is the words an indexer matches** (Lidarr's and
+  Readarr's GetQueryTitle): accents folded, apostrophes dropped, "&", "/",
+  "-" and every other mark a space, a leading "The" left off each name
+  (`search.queryTitle`). "Björk" found no "Bjork-...", "AC/DC" no "AC_DC".
+- **A comic issue is asked for as releases print it**, three digits before
+  any point ("Saga 001", "Spider-Man 001.1"); "Saga 1" matched no scene or
+  DCP release on a word-matching indexer or in the release index. A
+  person's search also asks for the number as stored (`issueAsStored`).

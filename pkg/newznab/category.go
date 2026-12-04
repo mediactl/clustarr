@@ -224,6 +224,29 @@ func Expand(ids []CategoryID) []CategoryID {
 	return out
 }
 
+// WithParents returns ids with the parent of every standard sub-category
+// in it added after the sub-category: [7020, 8010] becomes [7020, 7000,
+// 8010, 8000]. It is the fallback for an indexer that files a release
+// under the family alone -- a tracker whose definition maps "Books" but no
+// "Books/EBook" serves 7000 only, and a release from it carries 7000 only
+// -- which a search asking for the leaf would never reach. Parents and
+// custom ids pass through. Order is preserved, duplicates are dropped.
+func WithParents(ids []CategoryID) []CategoryID {
+	seen := make(map[CategoryID]bool, len(ids)*2)
+	out := make([]CategoryID, 0, len(ids)*2)
+	add := func(id CategoryID) {
+		if !seen[id] {
+			seen[id] = true
+			out = append(out, id)
+		}
+	}
+	for _, id := range ids {
+		add(id)
+		add(id.Parent())
+	}
+	return out
+}
+
 // Custom derives a stable indexer-specific category id from the tracker's
 // own (possibly non-numeric) category identifier: 100000 + the first two
 // bytes of sha1(trackerID) as a big-endian uint16.
