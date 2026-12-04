@@ -38,6 +38,12 @@ import (
 	"github.com/mediactl/clustarr/test/starttest"
 )
 
+// inNS is a lister of objects in the namespaces given, for every resource;
+// none lists no object (the guard then checks the manager's own).
+func inNS(ns ...string) namespacesOf {
+	return func(context.Context, string) ([]string, error) { return ns, nil }
+}
+
 // served is a discovery answering for the catalog group alone.
 type served struct {
 	discovery.DiscoveryInterface
@@ -60,26 +66,72 @@ func TestTheStartGuardRefusesWhileTheFiveAreCustomResourcesUncopied(t *testing.T
 	seriesRes := metav1.APIResource{Name: "series", Kind: "Series"}
 	other := metav1.APIResource{Name: "rootfolders", Kind: "RootFolder"}
 
-	require.NoError(t, checkDeclaredCopy(ctx, served{}, st), "a fresh install serves none of the group")
-	require.NoError(t, checkDeclaredCopy(ctx, served{resources: []metav1.APIResource{other}}, st), "the group without the five")
-	err := checkDeclaredCopy(ctx, served{resources: []metav1.APIResource{movies, seriesRes, other}}, st)
-	require.ErrorContains(t, err, "Movie, Series")
+	require.NoError(t, checkDeclaredCopy(ctx, served{}, st, inNS(), "own"), "a fresh install serves none of the group")
+	require.NoError(t, checkDeclaredCopy(ctx, served{resources: []metav1.APIResource{other}}, st, inNS(), "own"), "the group without the five")
+	err := checkDeclaredCopy(ctx, served{resources: []metav1.APIResource{movies, seriesRes, other}}, st, inNS(), "own")
+	require.ErrorContains(t, err, "Movie in own, Series in own")
 	require.ErrorContains(t, err, "declared-kinds-into-postgres.md")
 
-	require.NoError(t, st.MarkCopied(ctx, "Movie", 3))
-	err = checkDeclaredCopy(ctx, served{resources: []metav1.APIResource{movies, seriesRes}}, st)
+	require.NoError(t, st.MarkCopied(ctx, "Movie", "", 3))
+	err = checkDeclaredCopy(ctx, served{resources: []metav1.APIResource{movies, seriesRes}}, st, inNS(), "own")
 	require.ErrorContains(t, err, "Series", "a kind without its marker still refuses")
-	require.NotContains(t, err.Error(), "Movie,")
+	require.NotContains(t, err.Error(), "Movie in")
 
-	require.NoError(t, st.MarkCopied(ctx, "Series", 0))
-	require.NoError(t, checkDeclaredCopy(ctx, served{resources: []metav1.APIResource{movies, seriesRes}}, st))
+	require.NoError(t, st.MarkCopied(ctx, "Series", "", 0))
+	require.NoError(t, checkDeclaredCopy(ctx, served{resources: []metav1.APIResource{movies, seriesRes}}, st, inNS(), "own"))
 
 	// The way back (librarycopy --forget-copy, or --reparent --write) deletes
 	// the markers: rows copied before it are stale once the custom resources
 	// are the truth again, and the guard must refuse until a new copy.
-	require.NoError(t, st.ForgetCopied(ctx, "Movie", "Series"))
-	err = checkDeclaredCopy(ctx, served{resources: []metav1.APIResource{movies, seriesRes}}, st)
-	require.ErrorContains(t, err, "Movie, Series", "markers outlive nothing: a forgotten copy is no copy")
+	require.NoError(t, st.ForgetCopied(ctx, "", "Movie", "Series"))
+	err = checkDeclaredCopy(ctx, served{resources: []metav1.APIResource{movies, seriesRes}}, st, inNS(), "own")
+	require.ErrorContains(t, err, "Movie in own, Series in own", "markers outlive nothing: a forgotten copy is no copy")
+}
+
+// TestTheStartGuardChecksEachNamespaceTheKindHasObjectsIn: a copy of one
+// namespace (--namespace) marks that namespace, not the kind: objects in
+// another namespace are still uncopied. Falsify: look the marker up by kind
+// alone.
+func TestTheStartGuardChecksEachNamespaceTheKindHasObjectsIn(t *testing.T) {
+	st := librarytest.Start(t).Store(t, nil)
+	ctx := t.Context()
+	d := served{resources: []metav1.APIResource{{Name: "movies", Kind: "Movie"}}}
+
+	require.NoError(t, st.MarkCopied(ctx, "Movie", "clustarr-system", 3))
+	require.NoError(t, checkDeclaredCopy(ctx, d, st, inNS("clustarr-system"), "own"))
+	err := checkDeclaredCopy(ctx, d, st, inNS("clustarr-system", "other"), "own")
+	require.ErrorContains(t, err, "Movie in other")
+	require.NotContains(t, err.Error(), "Movie in clustarr-system")
+
+	// A copy of every namespace covers each of them.
+	require.NoError(t, st.MarkCopied(ctx, "Movie", "", 5))
+	require.NoError(t, checkDeclaredCopy(ctx, d, st, inNS("clustarr-system", "other"), "own"))
+
+	// Forgetting one namespace takes the every-namespace marker too, and
+	// leaves another namespace's own.
+	require.NoError(t, st.MarkCopied(ctx, "Movie", "kept", 1))
+	require.NoError(t, st.ForgetCopied(ctx, "clustarr-system", "Movie"))
+	copied, err := st.Copied(ctx)
+	require.NoError(t, err)
+	require.False(t, library.CopiedIn(copied, "Movie", "clustarr-system"))
+	require.True(t, library.CopiedIn(copied, "Movie", "kept"))
+}
+
+// TestTheStartGuardChecksTheManagersNamespaceWhenItCannotList: the new
+// chart grants the manager no list of the five; the guard then checks its
+// own namespace and the refusal says that is all it checked.
+func TestTheStartGuardChecksTheManagersNamespaceWhenItCannotList(t *testing.T) {
+	st := librarytest.Start(t).Store(t, nil)
+	ctx := t.Context()
+	d := served{resources: []metav1.APIResource{{Name: "movies", Kind: "Movie"}}}
+	forbidden := func(context.Context, string) ([]string, error) {
+		return nil, apierrors.NewForbidden(schema.GroupResource{Resource: "movies"}, "", nil)
+	}
+	err := checkDeclaredCopy(ctx, d, st, forbidden, "own")
+	require.ErrorContains(t, err, "Movie in own")
+	require.ErrorContains(t, err, "only its own namespace own was checked")
+	require.NoError(t, st.MarkCopied(ctx, "Movie", "own", 1))
+	require.NoError(t, checkDeclaredCopy(ctx, d, st, forbidden, "own"))
 }
 
 // TestTheManagerRefusesToStartOnUncopiedFiveAndStartsOnceCopied: a whole
@@ -122,7 +174,7 @@ func TestTheManagerRefusesToStartOnUncopiedFiveAndStartsOnceCopied(t *testing.T)
 	t.Run("marked: starts", func(t *testing.T) {
 		o, env := newOptions(t)
 		var st *library.Store = librarytest.For(t, env.Config)
-		require.NoError(t, st.MarkCopied(t.Context(), "Movie", 0))
+		require.NoError(t, st.MarkCopied(t.Context(), "Movie", "", 0))
 		starttest.Run(t, func(ctx context.Context) error { return Run(ctx, o) })
 		starttest.WaitForProbe(t, "http://"+o.HealthProbeBindAddress+"/readyz")
 	})

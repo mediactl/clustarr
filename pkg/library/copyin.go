@@ -112,7 +112,8 @@ func (s *Store) RowCount(ctx context.Context, sch *Schema, namespace string) (in
 }
 
 // ReplaceRows deletes the rows of the kind's table in the namespace (every
-// row when it is empty), and the kind's copy marker with them, in one
+// row when it is empty), and the kind's copy markers that covered them
+// (the namespace's, and the every-namespace one), in one
 // transaction: the first step of a copy made again over a copy that failed
 // or that was gone back from (hack/librarycopy --replace). A copy of one
 // namespace must not take another's rows with it. Each deleted row is
@@ -129,7 +130,7 @@ func (s *Store) ReplaceRows(ctx context.Context, sch *Schema, namespace string) 
 	if err != nil {
 		return 0, fmt.Errorf("library: replace the %s rows: %w", sch.GVK.Kind, err)
 	}
-	if _, err := tx.ExecContext(ctx, `DELETE FROM library.copied WHERE kind = $1`, sch.GVK.Kind); err != nil {
+	if _, err := tx.ExecContext(ctx, `DELETE FROM library.copied WHERE kind = $1 AND ($2 = '' OR namespace IN ($2, ''))`, sch.GVK.Kind, namespace); err != nil {
 		return 0, fmt.Errorf("library: replace the %s rows: %w", sch.GVK.Kind, err)
 	}
 	n, err := res.RowsAffected()
@@ -139,48 +140,62 @@ func (s *Store) ReplaceRows(ctx context.Context, sch *Schema, namespace string) 
 	return n, tx.Commit()
 }
 
-// ForgetCopied deletes the kinds' copy markers: the cutover's way back
-// (hack/librarycopy --forget-copy, and --reparent --write). A marker says
-// the rows are the apiserver's objects under their uids; once the custom
-// resources are the truth again, or were restored under new uids, it is a
-// lie that would let the manager start over stale rows.
-func (s *Store) ForgetCopied(ctx context.Context, kinds ...string) error {
-	if _, err := s.db.ExecContext(ctx, `DELETE FROM library.copied WHERE kind = ANY($1::text[])`, kinds); err != nil {
+// CopyMark is one copy marker: the kind and the namespace its copy covered
+// (” is every namespace).
+type CopyMark struct{ Kind, Namespace string }
+
+// ForgetCopied deletes the copy markers of the kinds in the namespace (” is
+// every namespace's): the cutover's way back (hack/librarycopy --forget-copy,
+// and --reparent --write). A marker says the rows are the apiserver's objects
+// under their uids; once the custom resources are the truth again, or were
+// restored under new uids, it is a lie that would let the manager start over
+// stale rows. A namespace's forget also takes the kind's marker for every
+// namespace, which covered it.
+func (s *Store) ForgetCopied(ctx context.Context, namespace string, kinds ...string) error {
+	if _, err := s.db.ExecContext(ctx, `DELETE FROM library.copied WHERE kind = ANY($1::text[]) AND ($2 = '' OR namespace IN ($2, ''))`, kinds, namespace); err != nil {
 		return fmt.Errorf("library: forget the copy markers: %w", err)
 	}
 	return nil
 }
 
-// MarkCopied records that the cutover's copy of the kind finished, leaving
-// rows rows.
-func (s *Store) MarkCopied(ctx context.Context, kind string, rows int64) error {
-	_, err := s.db.ExecContext(ctx, `INSERT INTO library.copied (kind, rows) VALUES ($1, $2)
-		ON CONFLICT (kind) DO UPDATE SET rows = EXCLUDED.rows, at = now()`, kind, rows)
+// MarkCopied records that the cutover's copy of the kind in the namespace
+// (” is every namespace) finished, leaving rows rows.
+func (s *Store) MarkCopied(ctx context.Context, kind, namespace string, rows int64) error {
+	_, err := s.db.ExecContext(ctx, `INSERT INTO library.copied (kind, namespace, rows) VALUES ($1, $2, $3)
+		ON CONFLICT (kind, namespace) DO UPDATE SET rows = EXCLUDED.rows, at = now()`, kind, namespace, rows)
 	if err != nil {
 		return fmt.Errorf("library: mark %s copied: %w", kind, err)
 	}
 	return nil
 }
 
-// Copied answers the kinds the cutover's copy finished, with when.
-func (s *Store) Copied(ctx context.Context) (map[string]time.Time, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT kind, at FROM library.copied`)
+// Copied answers the copy markers, with when.
+func (s *Store) Copied(ctx context.Context) (map[CopyMark]time.Time, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT kind, namespace, at FROM library.copied`)
 	if err != nil {
 		return nil, fmt.Errorf("library: read the copy markers: %w", err)
 	}
 	defer func() { _ = rows.Close() }()
-	out := map[string]time.Time{}
+	out := map[CopyMark]time.Time{}
 	for rows.Next() {
 		var (
-			k  string
+			m  CopyMark
 			at time.Time
 		)
-		if err := rows.Scan(&k, &at); err != nil {
+		if err := rows.Scan(&m.Kind, &m.Namespace, &at); err != nil {
 			return nil, fmt.Errorf("library: read the copy markers: %w", err)
 		}
-		out[k] = at
+		out[m] = at
 	}
 	return out, rows.Err()
+}
+
+// CopiedIn is whether the copy markers cover the kind in the namespace: a
+// marker of that namespace, or of every namespace.
+func CopiedIn(copied map[CopyMark]time.Time, kind, namespace string) bool {
+	_, ok := copied[CopyMark{kind, namespace}]
+	_, all := copied[CopyMark{Kind: kind}]
+	return ok || all
 }
 
 // OwnerRef names an owner as an owner reference does, with its namespace

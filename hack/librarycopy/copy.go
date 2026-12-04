@@ -128,5 +128,5 @@ func copyOneKind(ctx context.Context, dyn dynamic.Interface, store *library.Stor
 	if read != wrote {
 		return fmt.Errorf("%d of %d objects were already there on a copy that began with an empty table: something else is writing the table", read-wrote, read)
 	}
-	return store.MarkCopied(ctx, kind, int64(wrote))
+	return store.MarkCopied(ctx, kind, o.namespace, int64(wrote))
 }

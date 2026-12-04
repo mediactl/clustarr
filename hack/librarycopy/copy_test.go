@@ -137,7 +137,7 @@ func TestACopyOverRowsIsRefusedUnlessReplaced(t *testing.T) {
 	assert.Equal(t, []string{"a", "gone"}, h.names(t))
 	copied, err := h.st.Copied(t.Context())
 	require.NoError(t, err)
-	assert.Contains(t, copied, "Movie", "a finished copy leaves its marker")
+	assert.Contains(t, copied, library.CopyMark{Kind: "Movie"}, "a finished copy leaves its marker")
 	assert.Zero(t, h.events(t), "the copy's own events are removed")
 
 	h.source = []unstructured.Unstructured{*movieObject("a", nil)}
@@ -155,7 +155,7 @@ func TestACopyOverRowsIsRefusedUnlessReplaced(t *testing.T) {
 	assert.Zero(t, h.events(t))
 	copied, err = h.st.Copied(t.Context())
 	require.NoError(t, err)
-	assert.Contains(t, copied, "Movie")
+	assert.Contains(t, copied, library.CopyMark{Kind: "Movie"})
 }
 
 // TestTheFirstCopyMustFindNothingThere: a copy that began with an empty
@@ -168,7 +168,7 @@ func TestTheFirstCopyMustFindNothingThere(t *testing.T) {
 	require.ErrorContains(t, err, "already there")
 	copied, err := h.st.Copied(t.Context())
 	require.NoError(t, err)
-	assert.NotContains(t, copied, "Movie")
+	assert.NotContains(t, copied, library.CopyMark{Kind: "Movie"})
 }
 
 // TestAFailedCopyLeavesNoEventRows is review finding 5: the rows a copy
@@ -186,7 +186,7 @@ func TestAFailedCopyLeavesNoEventRows(t *testing.T) {
 	assert.Zero(t, h.events(t), "the failed copy's events are removed")
 	copied, err := h.st.Copied(t.Context())
 	require.NoError(t, err)
-	assert.NotContains(t, copied, "Movie", "a failed copy marks nothing")
+	assert.NotContains(t, copied, library.CopyMark{Kind: "Movie"}, "a failed copy marks nothing")
 }
 
 // TestReparent is the way back after step 9 (review finding 1). The five
@@ -214,14 +214,14 @@ func TestReparent(t *testing.T) {
 
 	t.Run("a dry run writes nothing", func(t *testing.T) {
 		s := h.scenario(t, "dry-run")
-		require.NoError(t, s.st.MarkCopied(t.Context(), "Series", 1))
+		require.NoError(t, s.st.MarkCopied(t.Context(), "Series", "", 1))
 		out, err := s.reparent(t, false)
 		require.NoError(t, err)
 		assert.Contains(t, out, "would rewrite 1 Episode rows")
 		assert.Equal(t, s.oldUID, s.episodeOwnerUID(t))
 		copied, err := s.st.Copied(t.Context())
 		require.NoError(t, err)
-		assert.Contains(t, copied, "Series", "a dry run keeps the marker")
+		assert.Contains(t, copied, library.CopyMark{Kind: "Series"}, "a dry run keeps the marker")
 		n, err := s.oldCollector.Sweep(t.Context())
 		require.NoError(t, err)
 		assert.Equal(t, 1, n, "nothing changed, so the collector still deletes")
@@ -229,12 +229,12 @@ func TestReparent(t *testing.T) {
 
 	t.Run("reparented, the old collector deletes nothing", func(t *testing.T) {
 		s := h.scenario(t, "reparented")
-		require.NoError(t, s.st.MarkCopied(t.Context(), "Series", 1))
+		require.NoError(t, s.st.MarkCopied(t.Context(), "Series", "", 1))
 		out, err := s.reparent(t, true)
 		require.NoError(t, err)
 		copied, err := s.st.Copied(t.Context())
 		require.NoError(t, err)
-		assert.NotContains(t, copied, "Series", "the write forgets the marker: going forward again needs --replace")
+		assert.NotContains(t, copied, library.CopyMark{Kind: "Series"}, "the write forgets the marker: going forward again needs --replace")
 		assert.Contains(t, out, "rewrote 1 Episode rows")
 		assert.Equal(t, s.newUID, s.episodeOwnerUID(t))
 		assert.NotEqual(t, s.oldUID, s.newUID)
@@ -290,7 +290,7 @@ func TestReplaceWithTheCRDGoneDeletesNothing(t *testing.T) {
 	assert.Equal(t, []string{"a"}, h.names(t), "the rows stay")
 	copied, err := h.st.Copied(t.Context())
 	require.NoError(t, err)
-	assert.Contains(t, copied, "Movie", "and so does the marker")
+	assert.Contains(t, copied, library.CopyMark{Kind: "Movie"}, "and so does the marker")
 }
 
 // TestReplaceOfAnEmptySourceIsRefusedUnlessExpected: a served kind that
@@ -314,13 +314,13 @@ func TestReplaceOfAnEmptySourceIsRefusedUnlessExpected(t *testing.T) {
 	require.ErrorContains(t, err, "--expect-empty")
 	copied, err := h2.st.Copied(t.Context())
 	require.NoError(t, err)
-	assert.NotContains(t, copied, "Movie", "a copy of nothing is not a copy")
+	assert.NotContains(t, copied, library.CopyMark{Kind: "Movie"}, "a copy of nothing is not a copy")
 
 	out, err := h2.run(t, copyOptions{expectEmpty: map[string]bool{"Movie": true}})
 	require.NoError(t, err, out)
 	copied, err = h2.st.Copied(t.Context())
 	require.NoError(t, err)
-	assert.Contains(t, copied, "Movie")
+	assert.Contains(t, copied, library.CopyMark{Kind: "Movie"})
 
 	// The dry run says so loudly and does not fail.
 	out, err = h.run(t, copyOptions{dryRun: true})
@@ -355,11 +355,61 @@ func TestANamespaceScopedReplaceLeavesTheOtherNamespaces(t *testing.T) {
 // deletion (Store.ForgetCopied).
 func TestForgetCopiedDeletesOnlyTheNamedKinds(t *testing.T) {
 	h := newCopyHarness(t)
-	require.NoError(t, h.st.MarkCopied(t.Context(), "Movie", 1))
-	require.NoError(t, h.st.MarkCopied(t.Context(), "Series", 1))
-	require.NoError(t, h.st.ForgetCopied(t.Context(), "Movie"))
+	require.NoError(t, h.st.MarkCopied(t.Context(), "Movie", "", 1))
+	require.NoError(t, h.st.MarkCopied(t.Context(), "Series", "", 1))
+	require.NoError(t, h.st.ForgetCopied(t.Context(), "", "Movie"))
 	copied, err := h.st.Copied(t.Context())
 	require.NoError(t, err)
-	assert.NotContains(t, copied, "Movie")
-	assert.Contains(t, copied, "Series")
+	assert.NotContains(t, copied, library.CopyMark{Kind: "Movie"})
+	assert.Contains(t, copied, library.CopyMark{Kind: "Series"})
+}
+
+// TestACopyOfOneNamespaceMarksThatNamespaceOnly: --namespace scopes the
+// copy, so its marker is the kind in that namespace; another namespace's
+// objects are still uncopied (the manager's start guard looks for each
+// namespace's marker), and the every-namespace marker is a separate row.
+func TestACopyOfOneNamespaceMarksThatNamespaceOnly(t *testing.T) {
+	h := newCopyHarness(t)
+	h.source = []unstructured.Unstructured{*movieObject("a", nil)}
+	_, err := h.run(t, copyOptions{namespace: "default"})
+	require.NoError(t, err)
+	copied, err := h.st.Copied(t.Context())
+	require.NoError(t, err)
+	assert.Contains(t, copied, library.CopyMark{Kind: "Movie", Namespace: "default"})
+	assert.NotContains(t, copied, library.CopyMark{Kind: "Movie"}, "no marker for every namespace")
+	assert.True(t, library.CopiedIn(copied, "Movie", "default"))
+	assert.False(t, library.CopiedIn(copied, "Movie", "other"))
+}
+
+// TestAReplaceOfOneNamespaceForgetsItsMarkerAndTheEveryNamespaceOne: the
+// other namespaces' markers stay.
+func TestAReplaceOfOneNamespaceForgetsItsMarkerAndTheEveryNamespaceOne(t *testing.T) {
+	h := newCopyHarness(t)
+	h.source = []unstructured.Unstructured{*movieObject("a", nil)}
+	ctx := t.Context()
+	require.NoError(t, h.st.MarkCopied(ctx, "Movie", "", 1))
+	require.NoError(t, h.st.MarkCopied(ctx, "Movie", "other", 1))
+	_, err := h.run(t, copyOptions{namespace: "default"})
+	require.NoError(t, err)
+	_, err = h.run(t, copyOptions{namespace: "default", replace: true})
+	require.NoError(t, err)
+	copied, err := h.st.Copied(ctx)
+	require.NoError(t, err)
+	assert.NotContains(t, copied, library.CopyMark{Kind: "Movie"}, "the replace made the every-namespace marker stale")
+	assert.Contains(t, copied, library.CopyMark{Kind: "Movie", Namespace: "other"})
+	assert.Contains(t, copied, library.CopyMark{Kind: "Movie", Namespace: "default"})
+}
+
+// TestForgetCopiedInANamespaceLeavesTheOthers covers --forget-copy
+// --namespace.
+func TestForgetCopiedInANamespaceLeavesTheOthers(t *testing.T) {
+	h := newCopyHarness(t)
+	ctx := t.Context()
+	require.NoError(t, h.st.MarkCopied(ctx, "Movie", "a", 1))
+	require.NoError(t, h.st.MarkCopied(ctx, "Movie", "b", 1))
+	require.NoError(t, h.st.ForgetCopied(ctx, "a", "Movie"))
+	copied, err := h.st.Copied(ctx)
+	require.NoError(t, err)
+	assert.NotContains(t, copied, library.CopyMark{Kind: "Movie", Namespace: "a"})
+	assert.Contains(t, copied, library.CopyMark{Kind: "Movie", Namespace: "b"})
 }

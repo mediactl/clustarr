@@ -27,6 +27,9 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
+
+	"github.com/mediactl/clustarr/pkg/library"
+	"github.com/mediactl/clustarr/test/librarytest"
 )
 
 // TestACopiedObjectLivesOnAsTheAPIServersDoes is the cutover's copy
@@ -200,4 +203,33 @@ func TestACopyKeepsALargeStatusAndWritesNoEvents(t *testing.T) {
 	after, err = s.st.EventHead(t.Context(), "Movie")
 	require.NoError(t, err)
 	require.Equal(t, head, after)
+}
+
+// TestTheCopyTableKeyedByKindIsMigratedToKindAndNamespace: a store whose
+// library.copied is the first build's (keyed by kind) opens, its markers
+// become every-namespace markers, and a second open changes nothing.
+func TestTheCopyTableKeyedByKindIsMigratedToKindAndNamespace(t *testing.T) {
+	ctx := t.Context()
+	dsn := librarytest.Start(t).DSN(t)
+	st, err := library.Open(ctx, dsn, library.Options{Migrate: true})
+	require.NoError(t, err)
+	defer func() { _ = st.Close() }()
+	for _, q := range []string{
+		`DROP TABLE library.copied`,
+		`CREATE TABLE library.copied (kind text PRIMARY KEY, at timestamptz NOT NULL DEFAULT now(), rows bigint NOT NULL)`,
+		`INSERT INTO library.copied (kind, rows) VALUES ('Movie', 3)`,
+	} {
+		_, err := st.DB().ExecContext(ctx, q)
+		require.NoError(t, err)
+	}
+	for range 2 {
+		again, err := library.Open(ctx, dsn, library.Options{Migrate: true})
+		require.NoError(t, err)
+		defer func() { _ = again.Close() }()
+		copied, err := again.Copied(ctx)
+		require.NoError(t, err)
+		require.Len(t, copied, 1)
+		require.Contains(t, copied, library.CopyMark{Kind: "Movie"})
+	}
+	require.NoError(t, st.MarkCopied(ctx, "Movie", "ns", 1), "the key now holds a namespace")
 }

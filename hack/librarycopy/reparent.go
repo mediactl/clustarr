@@ -141,7 +141,7 @@ func reparent(ctx context.Context, dyn dynamic.Interface, store *library.Store, 
 			// The restored objects are under new uids: the rows' marker said
 			// they were the apiserver's under their old ones. Going forward
 			// again needs --replace, which copies the restored objects.
-			if err := store.ForgetCopied(ctx, parent.GVK.Kind); err != nil {
+			if err := store.ForgetCopied(ctx, o.namespace, parent.GVK.Kind); err != nil {
 				return err
 			}
 		}

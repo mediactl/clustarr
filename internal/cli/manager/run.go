@@ -141,7 +141,7 @@ func Run(ctx context.Context, o Options) error {
 	defer func() { _ = store.Close() }()
 	// Before any controller, collector or reaper exists: the five declared
 	// kinds' tables must hold their copy while their CRDs are served.
-	if err := checkDeclaredCopyFor(ctx, cfg, store); err != nil {
+	if err := checkDeclaredCopyFor(ctx, cfg, store, o.Namespace); err != nil {
 		return fmt.Errorf("manager: %w", err)
 	}
 	// Live TV's playlists and guides as rows (the Live TV rows design,
