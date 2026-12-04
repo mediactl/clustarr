@@ -430,6 +430,39 @@ func TestImportplanCarriesEveryRuleOfFileimport(t *testing.T) {
 		assert.ElementsMatch(t, []string{"ok-computer-airbag", "ok-computer-paranoid"}, replaced, "each track's MP3 goes")
 	})
 
+	t.Run("D6 a track carried twice is the better file's", func(t *testing.T) {
+		wd := newWorld(t)
+		var alb catalogv1alpha1.Album
+		require.NoError(t, wd.c.Get(t.Context(), clientKey("ok-computer"), &alb))
+		alb.Spec.QualityProfileRef = new("any-music")
+		require.NoError(t, wd.c.Update(t.Context(), &alb))
+		wd.w.ProbeAudio = func(_ context.Context, path string) (mediainfo.AudioProbe, error) {
+			if strings.HasSuffix(path, ".mp3") {
+				return mediainfo.AudioProbe{Codec: "mp3", BitrateKbps: 320}, nil
+			}
+			return mediainfo.AudioProbe{Codec: "flac", SampleBits: 16}, nil
+		}
+		// The MP3 folder is walked first: the FLAC that follows takes the
+		// track from it.
+		root := wd.payload(map[string]int64{
+			"A MP3/01 - Airbag.mp3": 10 << 20, "A MP3/02 - Paranoid Android.mp3": 10 << 20,
+			"B FLAC/01 - Airbag.flac": 30 << 20, "B FLAC/02 - Paranoid Android.flac": 30 << 20,
+		})
+		g := wd.grab(commonv1.MediaKindAlbum, "ok-computer", "Radiohead-OK.Computer-1997-FLAC+MP3", root)
+		dec := g.inspected()
+		mv := g.plan().Plan.Moves
+		require.Len(t, mv, 2, dec.Summary.Message)
+		for _, m := range mv {
+			assert.Equal(t, ".flac", filepath.Ext(m.Source), m.Source)
+		}
+
+		// Two of one quality are still a person's to choose between.
+		twice := wd.payload(map[string]int64{"A/01 - Airbag.flac": 30 << 20, "B/01 - Airbag.flac": 30 << 20})
+		h := wd.grab(commonv1.MediaKindAlbum, "ok-computer", "Radiohead-OK.Computer-1997-FLAC", twice)
+		dec = h.inspected()
+		assert.Contains(t, dec.Summary.Message, "are both track airbag")
+	})
+
 	t.Run("P64 an audiobook is upgraded as a whole set or not at all", func(t *testing.T) {
 		part := func(wd *world, name, file, q string) *catalogv1alpha1.MediaFile {
 			return wd.mediaFile(name, commonv1.MediaKindAudiobook, "dune-audiobook",

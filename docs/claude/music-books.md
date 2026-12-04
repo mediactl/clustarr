@@ -550,3 +550,9 @@ Found and fixed, each with a test that fails without it:
   extension alone). A zero-byte "01 - Track.flac" imported as the album's
   FLAC track before. A probe that fails otherwise (out of time) keeps the
   extension's quality (`fileimport.emptyOrUnplayable`).
+- **A track carried twice is the better file's** (D6 as refined): a release
+  with every track in two formats ("[FLAC+MP3]", a folder of each) held
+  every track for a person; the file of the quality the profile ranks
+  higher is now the track's and the other is left behind
+  (`fileimport.betterTrackFile`). Two files of one quality still need a
+  person.
