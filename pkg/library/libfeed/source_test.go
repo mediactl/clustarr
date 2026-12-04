@@ -72,8 +72,14 @@ var projections = []libfeed.Projection{
 // run starts a source from from (nil: the head) until the answer is called.
 func (r *feedRig) run(from func(context.Context) (int64, bool, error), gone func(context.Context) ([]types.NamespacedName, error)) (stop func()) {
 	r.t.Helper()
+	return r.runWith(from, gone, nil)
+}
+
+// runWith is run with a hook after each row the seed reads.
+func (r *feedRig) runWith(from func(context.Context) (int64, bool, error), gone func(context.Context) ([]types.NamespacedName, error), afterSeedRow func()) (stop func()) {
+	r.t.Helper()
 	ctx, cancel := context.WithCancel(r.t.Context())
-	src := libfeed.Source(libfeed.SourceOptions[string]{
+	o := libfeed.SourceOptions[string]{
 		Store: r.st, Schema: r.sch, Consumer: "test", Poll: 20 * time.Millisecond,
 		New:         func() client.Object { return &catalogv1.Issue{} },
 		Projections: projections, From: from, Gone: gone,
@@ -82,8 +88,11 @@ func (r *feedRig) run(from func(context.Context) (int64, bool, error), gone func
 			defer r.mu.Unlock()
 			r.events = append(r.events, e)
 		},
-	})
-	require.NoError(r.t, src.Start(ctx, nil))
+	}
+	if afterSeedRow != nil {
+		libfeed.AfterSeedRow(&o, afterSeedRow)
+	}
+	require.NoError(r.t, libfeed.Source(o).Start(ctx, nil))
 	return cancel
 }
 
@@ -200,4 +209,71 @@ func gaugeValue(t *testing.T, g interface{ Write(*dto.Metric) error }) float64 {
 	var m dto.Metric
 	require.NoError(t, g.Write(&m))
 	return m.GetGauge().GetValue()
+}
+
+// TestTheFirstChangeAfterAStartIsADiffAgainstTheSeed: a source that starts at
+// the head seeds each existing row's projections, waking nothing, so the
+// first write to a row after the start is an ordinary Modified: only the
+// projections whose values moved are Changed, with the seeded value as
+// Previous. A label-only write changes the labels alone; a write that moves
+// no projection changes none; a row created after the start is Added.
+func TestTheFirstChangeAfterAStartIsADiffAgainstTheSeed(t *testing.T) {
+	r := newFeedRig(t)
+	r.write("saga-1", false, "")
+	r.write("saga-2", false, "")
+	r.write("saga-3", true, "gold")
+	defer r.run(nil, nil)()
+
+	r.write("saga-1", true, "")
+	e := r.take(1)[0]
+	assert.Equal(t, watch.Modified, e.Type, "the row is known from the seed")
+	assert.Equal(t, map[string]bool{"monitored": true}, e.Changed, "only what moved")
+	assert.Equal(t, map[string]string{"monitored": "false"}, e.Previous, "the seeded value")
+
+	r.write("saga-2", false, "gold")
+	e = r.take(1)[0]
+	assert.Equal(t, watch.Modified, e.Type)
+	assert.Equal(t, map[string]bool{"labels": true}, e.Changed, "a label-only first write moves no monitored")
+
+	_, err := r.st.Patch(t.Context(), r.sch, "default", "saga-3", []byte(`{"status":{"title":"Saga"}}`), "test", true)
+	require.NoError(t, err)
+	e = r.take(1)[0]
+	assert.Equal(t, watch.Modified, e.Type)
+	assert.Empty(t, e.Changed, "a write that moves no projection changes none")
+
+	r.write("saga-4", false, "")
+	e = r.take(1)[0]
+	assert.Equal(t, watch.Added, e.Type, "a create after the start is an addition")
+	assert.Equal(t, map[string]bool{"monitored": true, "labels": true}, e.Changed)
+}
+
+// TestAWriteDuringTheSeedIsDelivered: the seed reads in one snapshot and the
+// feed is followed from that snapshot's sequence number, so a write that
+// commits while the seed reads -- to a row it has read, to one it has not,
+// and a create -- is in the feed after it, and no change falls between the
+// two.
+func TestAWriteDuringTheSeedIsDelivered(t *testing.T) {
+	r := newFeedRig(t)
+	r.write("saga-1", false, "")
+	r.write("saga-2", false, "")
+	once := sync.Once{}
+	defer r.runWith(nil, nil, func() {
+		once.Do(func() {
+			r.write("saga-1", true, "")
+			r.write("saga-2", true, "")
+			r.write("saga-3", false, "")
+		})
+	})()
+
+	got := map[string]libfeed.Event{}
+	for _, e := range r.take(3) {
+		got[e.Key.Name] = e
+	}
+	require.Len(t, got, 3)
+	for _, name := range []string{"saga-1", "saga-2"} {
+		assert.Equal(t, watch.Modified, got[name].Type, name)
+		assert.Equal(t, map[string]bool{"monitored": true}, got[name].Changed, name+": a diff against the seeded value, not a first sight")
+		assert.Equal(t, map[string]string{"monitored": "false"}, got[name].Previous, name)
+	}
+	assert.Equal(t, watch.Added, got["saga-3"].Type, "a create committed during the seed")
 }
