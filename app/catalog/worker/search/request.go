@@ -20,11 +20,14 @@ package search
 import (
 	"fmt"
 	"strconv"
+	"strings"
 	"time"
+	"unicode"
 
 	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
 	"github.com/mediactl/clustarr/pkg/events/schema"
 	"github.com/mediactl/clustarr/pkg/newznab"
+	"github.com/mediactl/clustarr/pkg/release"
 )
 
 // SearchDeadline is the RPC deadline every federated search carries. Spec §5's
@@ -200,20 +203,89 @@ func resolvedText(kind commonv1.MediaKind, ids TargetIDs) string {
 		// non-video item has no id an indexer takes). The creator is left
 		// out rather than guessed when it is unknown; the identity check
 		// then fails such a release closed on its creator anyway.
+		title := queryTitle(ids.Title)
 		if ids.Creator == "" {
-			return ids.Title
+			return title
 		}
-		return ids.Creator + " " + ids.Title
+		return joinQuery(queryTitle(ids.Creator), title)
 	case commonv1.MediaKindIssue:
 		// "<series> <issue>": Mylar's query (mylar3 mylar/search.py builds
-		// comsearch as the comic name followed by the issue number).
+		// comsearch as the comic name followed by the issue number), the
+		// number as releases print it (paddedIssue).
 		if ids.Issue == "" {
-			return ids.Title
+			return queryTitle(ids.Title)
 		}
-		return ids.Title + " " + ids.Issue
+		return joinQuery(queryTitle(ids.Title), paddedIssue(ids.Issue))
 	default:
 		return ""
 	}
+}
+
+// queryTitle is one name of a non-video search's text as Lidarr and
+// Readarr put it on the wire (SearchCriteriaBase.GetQueryTitle): accents
+// folded, apostrophes dropped, "&" and every other mark a space, a leading
+// "The" left off. A non-video search has no id to fall back on, so its text
+// is all an indexer matches, and an indexer matches words: "Björk" found no
+// "Bjork-Homogenic-...", "AC/DC" (one token to most) no "AC_DC-Back_in_Black",
+// and "Simon & Garfunkel" no "Simon_and_Garfunkel" on an indexer that wants
+// every word (2026-12-03 parity audit). Case is kept; a name that is all
+// marks or all "The" is kept as it was.
+func queryTitle(s string) string {
+	n := strings.Map(func(r rune) rune {
+		switch {
+		case r == '\'' || r == '\u2019' || r == '\u2018' || r == '`':
+			return -1
+		case unicode.IsLetter(r) || unicode.IsDigit(r):
+			return r
+		default:
+			return ' '
+		}
+	}, release.Normalize(s))
+	words := strings.Fields(n)
+	if len(words) > 1 && strings.EqualFold(words[0], "the") {
+		words = words[1:]
+	}
+	if len(words) == 0 {
+		return s
+	}
+	return strings.Join(words, " ")
+}
+
+// joinQuery joins a creator and a title, either of which may be empty.
+func joinQuery(a, b string) string {
+	return strings.TrimSpace(a + " " + b)
+}
+
+// paddedIssue is an issue number as comic releases print it: three digits
+// before any point or suffix ("Saga 001 (2012) (Digital) (Zone-Empire)",
+// "Amazing Spider-Man 001.1"), which every scene and DCP release follows.
+// A word-matching indexer reads "1" and "001" as different words, so
+// "Saga 1" found none of them; Mylar asks for "001", "01" and "1" in turn
+// (search.py's cmloopit). A person's search asks for the number as stored
+// too (issueAsStored). Anything that does not start with a digit is left
+// as it is.
+func paddedIssue(issue string) string {
+	end := 0
+	for end < len(issue) && issue[end] >= '0' && issue[end] <= '9' {
+		end++
+	}
+	if end == 0 || end >= 3 {
+		return issue
+	}
+	return strings.Repeat("0", 3-end) + issue
+}
+
+// issueAsStored is the second request of a person's search for a comic
+// issue whose number pads (paddedIssue): the same search with the number as
+// stored ("Saga 1"), for a release named "Saga #1". Only a person's search
+// asks twice, as tvdbNumbered: every automatic search would otherwise spend
+// two of an indexer's queries.
+func issueAsStored(req schema.SearchRequest, ids TargetIDs, task schema.SearchTask) []schema.SearchRequest {
+	if !task.UserInvoked || task.IndexOnly || req.Kind != commonv1.MediaKindIssue || ids.Issue == "" || paddedIssue(ids.Issue) == ids.Issue {
+		return nil
+	}
+	req.Text = joinQuery(queryTitle(ids.Title), ids.Issue)
+	return []schema.SearchRequest{req}
 }
 
 // searchCategories is the Newznab categories an automatic search of kind

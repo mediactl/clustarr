@@ -76,10 +76,17 @@ func TestBuildQueryMapsEveryKnownFilter(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "torrent", q.Protocol)
 	require.Equal(t, []string{"nzbgeek", "tr"}, q.Indexers)
-	require.Equal(t, []int{2000, 2040}, q.Categories)
+	require.Equal(t, []int{2000, 2010, 2020, 2030, 2040, 2045, 2050, 2060, 2070, 2080, 2090}, q.Categories,
+		"a parent reaches its sub-categories, as Newznab reads one; a duplicate is dropped")
 	require.NotNil(t, q.Since)
 	require.Equal(t, since, q.Since.Format(time.RFC3339))
 	require.Equal(t, 25, q.Limit)
+}
+
+func TestBuildQueryLeavesASubCategoryAndACustomOneAsTheyAre(t *testing.T) {
+	q, err := buildQuery(schema.QueryRequest{Filters: map[string]string{"category": "7020,100045"}})
+	require.NoError(t, err)
+	require.Equal(t, []int{7020, 100045}, q.Categories)
 }
 
 func TestBuildQueryRejectsMalformedFilterValues(t *testing.T) {

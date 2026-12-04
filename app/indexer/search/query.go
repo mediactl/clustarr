@@ -74,6 +74,17 @@ func paramSupported(caps *indexv1alpha1.Caps, mode torznab.SearchMode, param str
 // fanning out to fifty leaves: the query string stays short and the indexer
 // expands the parent itself.
 //
+// A requested sub-category the indexer neither serves nor rolls up to
+// falls back to its parent when the indexer serves that: a tracker whose
+// definition maps "Books" (7000) and no "Books/EBook" files every ebook
+// under 7000, so a book search ([7020, 8010]) asked it nothing and skipped
+// it as serving none of the categories, and an audiobook search ([3030])
+// did the same on a tracker that maps "Audio" alone (2026-12-03 parity
+// audit). Lidarr and Readarr reach such a tracker through their default
+// lists, which carry the parent; the request here names the leaf so an
+// indexer that has the leaf is not asked for the whole family. What comes
+// back is judged by the search's identity, as every release is.
+//
 // An indexer with no advertised tree gets the request verbatim. Absence of
 // caps is not evidence of absence of support, and a caps probe that has not
 // run yet must not silently narrow every search to nothing.
@@ -92,17 +103,35 @@ func queryCategories(requested []int32, caps *indexv1alpha1.Caps) []newznab.Cate
 			served[s.ID] = struct{}{}
 		}
 	}
+	taken := make(map[newznab.CategoryID]struct{}, len(requested))
+	take := func(id newznab.CategoryID) {
+		if _, ok := taken[id]; !ok {
+			taken[id] = struct{}{}
+			out = append(out, id)
+		}
+	}
 	for _, id := range requested {
 		if _, ok := served[id]; ok {
-			out = append(out, newznab.CategoryID(id))
+			take(newznab.CategoryID(id))
 			continue
 		}
 		// The indexer may advertise only leaves. A requested parent survives
 		// when any served id rolls up to it.
+		rolled := false
 		for sub := range served {
 			if int32(newznab.CategoryID(sub).Parent()) == id {
-				out = append(out, newznab.CategoryID(id))
+				rolled = true
 				break
+			}
+		}
+		if rolled {
+			take(newznab.CategoryID(id))
+			continue
+		}
+		// A requested leaf the indexer files only under its family.
+		if p := newznab.CategoryID(id).Parent(); int32(p) != id {
+			if _, ok := served[int32(p)]; ok {
+				take(p)
 			}
 		}
 	}
