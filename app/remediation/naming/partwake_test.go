@@ -216,3 +216,25 @@ func eventUpdate(old, nw client.Object) event.TypedUpdateEvent[client.Object] {
 func eventDelete(o client.Object) event.TypedDeleteEvent[client.Object] {
 	return event.TypedDeleteEvent[client.Object]{Object: o}
 }
+
+// TestThePartFeedWakesOnAChangeAtFirstSight: a source that starts after a
+// part was written delivers its first change as Modified with every
+// projection changed and no Previous; the part's siblings wake, as they do
+// for an addition.
+func TestThePartFeedWakesOnAChangeAtFirstSight(t *testing.T) {
+	c := nonVideoFixture(t)
+	projs, feed := audiobookPartFeed(c)
+	third := &catalogv1alpha1.MediaFile{ObjectMeta: nvMeta("guards-audio-03"), Spec: catalogv1alpha1.MediaFileSpec{
+		MediaRef: commonv1.MediaRef{Kind: commonv1.MediaKindAudiobook, Name: "guards-audio"}, Path: "/data/guards-audio-03", PartIndex: 1003,
+	}}
+	e := libfeed.Event{Type: watch.Modified, Key: types.NamespacedName{Namespace: third.Namespace, Name: third.Name}, Object: third, Changed: map[string]bool{}}
+	for _, p := range projs {
+		e.Changed[p.Name] = true
+	}
+	fq, aq := newWakeQueue(), newWakeQueue()
+	feed(t.Context(), e, fq)
+	e.Type = watch.Added
+	feed(t.Context(), e, aq)
+	assert.NotEmpty(t, aq.added)
+	assert.Equal(t, aq.added, fq.added, "a change at first sight wakes what an addition does")
+}

@@ -56,8 +56,11 @@ type Projection struct {
 
 // Event is one change of an object as the source saw it.
 type Event struct {
-	// Type is Added at the object's first sight since the source started,
-	// Modified after, Deleted at its delete.
+	// Type is Added at the object's first sight, Modified after, Deleted at
+	// its delete. A source that follows from the head has seen every row
+	// that existed at its start (seed), so its first sight of a row is the
+	// row's creation; a source resumed from a recorded position has seen
+	// none, and a row it first meets is Added whatever its entry.
 	Type watch.EventType
 	Key  types.NamespacedName
 	// Object is the object as it stands (as it was, at a delete); nil for a
@@ -85,14 +88,19 @@ type SourceOptions[R comparable] struct {
 	// Handle turns an event into requests.
 	Handle func(ctx context.Context, e Event, q workqueue.TypedRateLimitingInterface[R])
 	// From is the consumer's recorded position and whether it has one; the
-	// source starts at the head when it has none, with no initial list
-	// (A1-1). nil starts at the head.
+	// source starts at the head when it has none (A1-1). nil starts at the
+	// head. A source that starts at the head first seeds what it compares
+	// from the rows that exist (seed), waking nothing; one that resumes from
+	// a position seeds nothing, and every row it first meets is new to it.
 	From func(ctx context.Context) (int64, bool, error)
 	// Gone is the consumer's own keys with no row: the deletes a catch-up
 	// past the trim finds (A1-2). nil finds none.
 	Gone func(ctx context.Context) ([]types.NamespacedName, error)
 	// Poll is the feed's fallback read; zero is the store's default.
 	Poll time.Duration
+
+	// afterSeedRow, in a test, runs after each row the seed reads.
+	afterSeedRow func()
 }
 
 // memo is what the source keeps of one object: a hash per projection, and
@@ -148,7 +156,14 @@ func (s *feedSource[R]) Start(ctx context.Context, q workqueue.TypedRateLimiting
 }
 
 // start is where the source begins: the consumer's recorded position, else
-// the head.
+// the head after a seed. A seed reads every row that exists whole (a mask of
+// the projected paths was measured and is slower: the database builds each
+// masked object, 1.9 s against 0.7 s for 35k MediaFiles of 4 KB), in one
+// snapshot, keeping each one's projections without waking anything, and the
+// feed is followed from the snapshot's own sequence number: a write that
+// committed after the snapshot is in the feed past it, one before is in the
+// seed, so the first change to a row after the start is a diff against its
+// seeded values and none is lost between the two.
 func (s *feedSource[R]) start(ctx context.Context) (int64, error) {
 	if s.o.From != nil {
 		pos, ok, err := s.o.From(ctx)
@@ -159,7 +174,47 @@ func (s *feedSource[R]) start(ctx context.Context) (int64, error) {
 			return pos, nil
 		}
 	}
-	return s.o.Store.Head(ctx, s.o.Schema)
+	return s.seed(ctx)
+}
+
+// seed keeps the projections of every row of the kind and answers the
+// sequence number its snapshot was taken at.
+func (s *feedSource[R]) seed(ctx context.Context) (int64, error) {
+	rc := library.NewReadClient(nil, s.o.Store, false)
+	meta, err := rc.ListBytes(ctx, s.o.Schema, library.RowQuery{}, func(raw library.Raw) error {
+		obj := s.o.New()
+		if err := json.Unmarshal(raw.Body, obj); err != nil {
+			return fmt.Errorf("decode %s %s/%s: %w", s.o.Schema.GVK.Kind, raw.Namespace, raw.Name, err)
+		}
+		s.mu.Lock()
+		s.seen[types.NamespacedName{Namespace: raw.Namespace, Name: raw.Name}] = s.memoOf(obj)
+		s.mu.Unlock()
+		if s.o.afterSeedRow != nil {
+			s.o.afterSeedRow()
+		}
+		return nil
+	})
+	if err != nil {
+		return 0, fmt.Errorf("libfeed: seed %s's %s: %w", s.o.Consumer, s.o.Schema.GVK.Kind, err)
+	}
+	s.gauge()
+	return meta.Version, nil
+}
+
+// memoOf is what the source keeps of obj.
+func (s *feedSource[R]) memoOf(obj client.Object) *memo {
+	m := &memo{hashes: make([]uint64, len(s.o.Projections))}
+	for i, p := range s.o.Projections {
+		v := p.Of(obj)
+		m.hashes[i] = hash(v)
+		if p.Keep {
+			if m.kept == nil {
+				m.kept = map[string]string{}
+			}
+			m.kept[p.Name] = v
+		}
+	}
+	return m
 }
 
 // deliver hands one change to the handler as an event.
@@ -185,21 +240,14 @@ func (s *feedSource[R]) deliver(ctx context.Context, c library.Change, q workque
 }
 
 // changed delivers an object written: Added at first sight, every
-// projection changed; Modified after, the projections whose values moved.
+// projection changed; Modified after, the projections whose values moved. A
+// row the seed read is not at first sight.
 func (s *feedSource[R]) changed(ctx context.Context, key types.NamespacedName, obj client.Object, seq int64, q workqueue.TypedRateLimitingInterface[R]) {
 	e := Event{Type: watch.Modified, Key: key, Object: obj, Seq: seq, Changed: map[string]bool{}}
-	next := &memo{hashes: make([]uint64, len(s.o.Projections))}
+	next := s.memoOf(obj)
 	s.mu.Lock()
 	old := s.seen[key]
 	for i, p := range s.o.Projections {
-		v := p.Of(obj)
-		next.hashes[i] = hash(v)
-		if p.Keep {
-			if next.kept == nil {
-				next.kept = map[string]string{}
-			}
-			next.kept[p.Name] = v
-		}
 		if old == nil || old.hashes[i] != next.hashes[i] {
 			e.Changed[p.Name] = true
 			if old != nil && p.Keep {

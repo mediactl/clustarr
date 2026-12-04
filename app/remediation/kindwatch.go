@@ -225,8 +225,10 @@ func (e *muxEvents) unreadable(what string, obj any) {
 }
 
 // startFeed watches a library kind through its change feed (E2): from the
-// head, with no initial list -- what changed while no manager ran is the
-// start's plan's -- every source answering from its projections. The kind
+// head, with no initial list of events -- what changed while no manager ran
+// is the start's plan's. The source seeds its projections from the rows that
+// exist, waking nothing, so a row's first change after the start is a diff
+// like any other. Every source answers from its projections. The kind
 // counts as listed, and the watch as synced, at once.
 func (k *kindWatch) startFeed(ctx context.Context, q workqueue.TypedRateLimitingInterface[Key]) error {
 	var projs []libfeed.Projection
