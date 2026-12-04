@@ -26,6 +26,7 @@ import (
 
 	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
 	"github.com/mediactl/clustarr/pkg/events/schema"
+	"github.com/mediactl/clustarr/pkg/naming"
 	"github.com/mediactl/clustarr/pkg/newznab"
 	"github.com/mediactl/clustarr/pkg/release"
 )
@@ -264,16 +265,7 @@ func joinQuery(a, b string) string {
 // (search.py's cmloopit). A person's search asks for the number as stored
 // too (issueAsStored). Anything that does not start with a digit is left
 // as it is.
-func paddedIssue(issue string) string {
-	end := 0
-	for end < len(issue) && issue[end] >= '0' && issue[end] <= '9' {
-		end++
-	}
-	if end == 0 || end >= 3 {
-		return issue
-	}
-	return strings.Repeat("0", 3-end) + issue
-}
+func paddedIssue(issue string) string { return naming.PadIssue(issue, 3) }
 
 // issueAsStored is the second request of a person's search for a comic
 // issue whose number pads (paddedIssue): the same search with the number as

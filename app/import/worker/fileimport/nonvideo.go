@@ -584,7 +584,7 @@ func wellFormedFolder(rel string) bool {
 }
 
 // resolveIssue: the comic's folder (Comic controller's rule) and the
-// issue-file preset's last segment, "{Comic Series Title} c{issue}". The
+// issue-file preset's last segment, "{Comic Series Title} c{issue:000}". The
 // canonical path is catalogctx.IssueFilePath's, which also names the
 // Comic's specialVersion ("Saga c001 TPB"), as the loop does; the fallback
 // is the preset's segment without it, the import's name before the design.

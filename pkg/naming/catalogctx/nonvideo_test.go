@@ -279,7 +279,7 @@ func TestAudiobookFilePath(t *testing.T) {
 	assert.False(t, ok, "no metadata")
 }
 
-// TestIssueFilePath is the issue table: "{Comic Series Title} c{issue}"
+// TestIssueFilePath is the issue table: "{Comic Series Title} c{issue:000}"
 // under the comic folder, the special version after the number for a
 // collected edition and nothing for a normal run or volumes-as-issues.
 func TestIssueFilePath(t *testing.T) {
@@ -387,4 +387,28 @@ func TestPartNumbers(t *testing.T) {
 	require.True(t, ok)
 	assert.Equal(t, 3, c.PartNumber, "the number is what the caller numbered, never a partIndex")
 	assert.Equal(t, 4, c.PartCount)
+}
+
+// An issue's file names its number padded to three digits, as Mylar and
+// Kapowarr name it, from the number the Comic fan-out stores ("1", "25.5"
+// as ComicVine numbers them): "c1", "c10", "c2" sorted out of reading order.
+func TestIssueFilePathPadsTheStoredNumber(t *testing.T) {
+	root := rootAt("/data/media/comics", catalogv1alpha1.RootFolderKindComic)
+	comic := &catalogv1alpha1.Comic{Status: catalogv1alpha1.ComicStatus{
+		Path:     "/data/media/comics/Saga (2012)",
+		Metadata: &catalogv1alpha1.ComicMetadata{Title: "Saga", Year: 2012},
+	}}
+	for number, want := range map[string]string{
+		"1":    "/data/media/comics/Saga (2012)/Saga c001.cbz",
+		"10":   "/data/media/comics/Saga (2012)/Saga c010.cbz",
+		"25.5": "/data/media/comics/Saga (2012)/Saga c025.5.cbz",
+		"100":  "/data/media/comics/Saga (2012)/Saga c100.cbz",
+		"1000": "/data/media/comics/Saga (2012)/Saga c1000.cbz",
+	} {
+		c, ok := catalogctx.Issue(comic, &catalogv1alpha1.Issue{Spec: catalogv1alpha1.IssueSpec{Number: number}})
+		require.True(t, ok)
+		got, err := catalogctx.IssueFilePath(root, comic, c, ".cbz")
+		require.NoError(t, err, number)
+		assert.Equal(t, want, got, number)
+	}
 }

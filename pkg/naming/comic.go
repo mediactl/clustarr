@@ -21,8 +21,10 @@ package naming
 // folder, matching the Kavita/Komga convention of one folder per series.
 // A collected edition's label -- "{ Special Version}", Kapowarr's
 // special_version -- follows the number and is dropped for a normal run
-// (2026-11-10 design D7, D10).
-const issueFileTemplate = "{Comic Series Title}/{Comic Series Title} c{issue}{ Special Version}"
+// (2026-11-10 design D7, D10). The number is padded to three digits, as
+// Mylar's and Kapowarr's default names pad it, so a volume's files sort in
+// reading order ("c001" ... "c010"; "c1", "c10", "c2" before).
+const issueFileTemplate = "{Comic Series Title}/{Comic Series Title} c{issue:000}{ Special Version}"
 
 // IssueFile renders the comic issue file path.
 func (e Engine) IssueFile(c Context) (string, error) {

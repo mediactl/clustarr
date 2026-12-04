@@ -268,7 +268,7 @@ var (
 	discDirRE        = regexp.MustCompile(`(?i)^(?:disc|disk|cd)\s*\d+$`)
 
 	// issueFileRE is pkg/naming's own issue-file preset,
-	// "{Comic Series Title} c{issue}", which pkg/release's comic parser
+	// "{Comic Series Title} c{issue:000}", which pkg/release's comic parser
 	// does not recognise.
 	issueFileRE = regexp.MustCompile(`^(.+?)\s+c(\d+(?:\.\d+)?)$`)
 )
