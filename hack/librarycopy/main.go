@@ -102,7 +102,7 @@ func run(ctx context.Context) error {
 	dump := flag.String("dump", "", "reparent: the off-cluster dump (kubectl get ... -o json) taken before the CRDs were deleted")
 	write := flag.Bool("write", false, "reparent: write the new owner references (without it, count what would change); a write also deletes the copy markers of the kinds, see --forget-copy")
 	expectEmpty := flag.String("expect-empty", "", "the kinds that really hold no objects (Comic on talos), comma separated: a real copy of any other kind that reads 0 is refused, so a wrong --namespace cannot mark an empty table copied")
-	forget := flag.Bool("forget-copy", false, "the way back: delete the library.copied markers of --kind, so the manager's start guard refuses while their CRDs are served until the kinds are copied again (--replace); use it whenever the custom resources become the truth again")
+	forget := flag.Bool("forget-copy", false, "the way back: delete the library.copied markers of --kind (in --namespace, else every namespace's), so the manager's start guard refuses while their CRDs are served until the kinds are copied again (--replace); use it whenever the custom resources become the truth again")
 	flag.Parse()
 
 	dsn := os.Getenv(library.EnvDSN)
@@ -152,7 +152,7 @@ func run(ctx context.Context) error {
 		for _, sch := range kinds {
 			names = append(names, sch.GVK.Kind)
 		}
-		if err := store.ForgetCopied(ctx, names...); err != nil {
+		if err := store.ForgetCopied(ctx, *namespace, names...); err != nil {
 			return err
 		}
 		fmt.Printf("forgot the copy markers of %s\n", strings.Join(names, ", "))

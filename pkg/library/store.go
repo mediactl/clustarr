@@ -194,17 +194,32 @@ CREATE TABLE IF NOT EXISTS library.head (
 	floor bigint NOT NULL DEFAULT 0
 );
 
--- copied: one row per kind the cutover's copy (hack/librarycopy, ADR-0030)
--- finished: the kind, when, and how many rows it left. The manager of the
--- build that holds Movie, Series, Artist, Author and Comic as rows refuses
--- to start while the apiserver still serves a custom resource of one of
--- them and no row is here for it (internal/cli/manager's start guard): an
--- empty table at that start would be swept as if its objects were gone.
+-- copied: one row per kind and namespace the cutover's copy
+-- (hack/librarycopy, ADR-0030) finished: the kind, the namespace ('' is
+-- every namespace: a copy made with no --namespace), when, and how many
+-- rows it left. The manager of the build that holds Movie, Series, Artist,
+-- Author and Comic as rows refuses to start while the apiserver still
+-- serves a custom resource of one of them in a namespace no row here covers
+-- (internal/cli/manager's start guard): an empty table at that start would
+-- be swept as if its objects were gone.
 CREATE TABLE IF NOT EXISTS library.copied (
-	kind text PRIMARY KEY,
-	at   timestamptz NOT NULL DEFAULT now(),
-	rows bigint NOT NULL
+	kind      text NOT NULL,
+	namespace text NOT NULL DEFAULT '',
+	at        timestamptz NOT NULL DEFAULT now(),
+	rows      bigint NOT NULL,
+	PRIMARY KEY (kind, namespace)
 );
+-- The first build of the table keyed it by kind alone: its rows are copies
+-- of every namespace, which is what '' says.
+ALTER TABLE library.copied ADD COLUMN IF NOT EXISTS namespace text NOT NULL DEFAULT '';
+DO $$
+BEGIN
+	IF (SELECT count(*) FROM pg_index i JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = ANY (i.indkey)
+		WHERE i.indrelid = 'library.copied'::regclass AND i.indisprimary) < 2 THEN
+		ALTER TABLE library.copied DROP CONSTRAINT copied_pkey;
+		ALTER TABLE library.copied ADD PRIMARY KEY (kind, namespace);
+	END IF;
+END $$;
 
 -- The manager's memory of its own status applies (ADR-0025, part 5): for
 -- an object and a field manager, the digest of the declaration last applied
