@@ -115,13 +115,20 @@ var bookKeys = identity.BookKeys
 // it has no container to look the author up in first.
 var audiobookKeys = identity.AudiobookKeys
 
-// comicTitleKeys indexes a Comic under its clean title.
+// comicTitleKeys indexes a Comic under its clean title and each of its
+// alternate titles, as a series is indexed under its alternate titles: a
+// manga is released under its romanized title as often as its English one
+// (MangaDex and AniList fill both).
 func comicTitleKeys(o client.Object) []string {
 	c, ok := o.(*catalogv1alpha1.Comic)
 	if !ok || c.Status.Metadata == nil {
 		return nil
 	}
-	return dedupeNonEmpty(release.CleanTitle(c.Status.Metadata.Title))
+	keys := []string{release.CleanTitle(c.Status.Metadata.Title)}
+	for _, alt := range c.Status.Metadata.AlternateTitles {
+		keys = append(keys, release.CleanTitle(alt))
+	}
+	return dedupeNonEmpty(keys...)
 }
 
 // issueKeys indexes an Issue under "<comicRef>#<issue number key>".

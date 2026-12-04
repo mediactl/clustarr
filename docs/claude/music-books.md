@@ -562,6 +562,16 @@ Found and fixed, each with a test that fails without it:
   wiki does (`musicBrainzArtistID`) by name alone (a PMS 1.43 section,
   2026-12-03). Both spellings are written, in artist.nfo and album.nfo's
   credits; every NFO's hash moves, so each is rewritten once.
+- **A comic is known by its alternate titles too**, as a series is: the
+  issue identity (`identity.Issue`), the RSS matcher's comic index
+  (`comicTitleKeys`) and a search's further requests (`issueAlternates`,
+  two at most, automatic or not, Latin-script titles only) all take the
+  comic's `alternateTitles`. A manga released under its romanized title
+  ("Shingeki no Kyojin 001" for Attack on Titan, both filled by MangaDex
+  and AniList) was refused as the wrong item, missed by RSS and never
+  found by a search. ComicVine's `aliases` are not read (Mylar searches
+  under its own alternate names, not ComicVine's): a western volume's
+  alternates stay empty.
 - **Music and audiobooks reach Plex as native sections** (cluster-plex
   b5e70cf, `native: true` on a `plex.libraries` entry). PMS refuses a custom
   provider for types 8/9/10 (ADR-0022), so cluster-plex creates a Plex Music

@@ -335,6 +335,7 @@ func (w *Worker) handleSearchTask(ctx context.Context, span trace.Span, m events
 		more := append(tvdbNumbered(req, snap.IDs, task), otherSeasons(req, snap.IDs, task)...)
 		more = append(more, seasonNamed(req, snap.IDs, task)...)
 		more = append(more, issueAsStored(req, snap.IDs, task)...)
+		more = append(more, issueAlternates(req, snap.IDs, snap.Target.Identity.Titles, task)...)
 		resp, err = w.searchLive(ctx, m, task, req, more...)
 	}
 	if err != nil {

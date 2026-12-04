@@ -102,6 +102,19 @@ func TestNonVideoReleasesThroughEvaluateWithTheBuiltinProfiles(t *testing.T) {
 				{"Saga 001 (1998) (Digital)", false, decision.ReasonWrongItem.Code},
 			},
 		},
+		{
+			// A manga's identity carries its alternate titles
+			// (search.IssueIdentity), and a release under any is its.
+			name: "manga issue under its romanized title", profile: "comic",
+			target: decision.Target{Kind: common.MediaKindIssue, Available: true, Identity: decision.Identity{
+				Titles: []string{"Attack on Titan", "Shingeki no Kyojin"}, Year: 2012, Issue: "1",
+			}},
+			rels: []rel{
+				{"Shingeki no Kyojin 001 (2012) (Digital)", true, ""},
+				{"Attack on Titan 001 (2012) (Digital)", true, ""},
+				{"Shingeki no Bahamut 001 (2012) (Digital)", false, decision.ReasonWrongItem.Code},
+			},
+		},
 	}
 	o := decision.Options{UserInvoked: true, ProtocolsEnabled: map[string]bool{"usenet": true, "torrent": true}}
 	for _, tt := range tests {
