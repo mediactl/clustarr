@@ -155,7 +155,18 @@ func newWorld(t *testing.T) *world {
 			},
 		},
 	}
+	// An audiobook whose folder is settled, and a profile that ranks lossy
+	// below lossless for it and for an album, so a release can upgrade one.
+	audiobook := &catalogv1alpha1.Audiobook{
+		Name: "dune-audiobook", Namespace: ns, UID: "dune-audiobook-uid",
+		Spec:   catalogv1alpha1.AudiobookSpec{QualityProfileRef: "spoken", RootFolderRef: "audiobooks"},
+		Status: catalogv1alpha1.AudiobookStatus{Path: filepath.Join(wd.lib("audiobooks"), "Frank Herbert", "Dune")},
+	}
 	objs := []client.Object{
+		profile("spoken", catalogv1alpha1.ProfileMediaKindAudiobook, "lossless", tier("lossless", "FLAC"), tier("lossy", "M4B", "MP3")),
+		profile("any-music", catalogv1alpha1.ProfileMediaKindMusic, "lossless", tier("lossless", "FLAC"), tier("lossy", "MP3-320")),
+		root("audiobooks", catalogv1alpha1.RootFolderKindAudiobook, wd.lib("audiobooks")),
+		audiobook,
 		profile("hd", catalogv1alpha1.ProfileMediaKindVideo, "hd", video...),
 		profile("uhd-only", catalogv1alpha1.ProfileMediaKindVideo, "uhd", tier("uhd", "Bluray-2160p")),
 		original,
@@ -216,8 +227,11 @@ func (wd *world) mediaFile(name string, kind commonv1.MediaKind, item, path, q s
 	require.NoError(wd.t, os.MkdirAll(filepath.Dir(path), 0o755))
 	require.NoError(wd.t, os.WriteFile(path, []byte(name), 0o644))
 	pk := "video"
-	if kind == commonv1.MediaKindAlbum {
+	switch kind {
+	case commonv1.MediaKindAlbum:
 		pk = "music"
+	case commonv1.MediaKindAudiobook:
+		pk = "audiobook"
 	}
 	def, ok := quality.Lookup(pk, q)
 	require.True(wd.t, ok, q)
@@ -268,6 +282,10 @@ func (wd *world) grab(kind commonv1.MediaKind, name, title, contentRoot string) 
 		var a catalogv1alpha1.Album
 		require.NoError(wd.t, wd.c.Get(ctx, client.ObjectKey{Namespace: ns, Name: name}, &a))
 		obj, profRef = &a, ptr.Deref(a.Spec.QualityProfileRef, "")
+	case commonv1.MediaKindAudiobook:
+		var ab catalogv1alpha1.Audiobook
+		require.NoError(wd.t, wd.c.Get(ctx, client.ObjectKey{Namespace: ns, Name: name}, &ab))
+		obj, profRef = &ab, ab.Spec.QualityProfileRef
 	default:
 		obj = &catalogv1alpha1.Artist{ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: name, UID: types.UID(name + "-uid")}}
 	}
