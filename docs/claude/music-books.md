@@ -459,3 +459,40 @@ with the plan's per-task "Done" notes naming every leftover). The shape:
   4 re-probes the library once through the low lane; the nfo stage writes
   into every music and audiobook root at the first pass.
 
+
+## Parity audit, 2026-12-03
+
+Owner, 2026-12-03: "Ensure the index searches, scoring, release selection,
+etc is on par with movies and tv", and that music and audiobooks reach Plex.
+Found and fixed, each with a test that fails without it:
+
+- **A VBR MP3 has a quality.** ffprobe reports no VBR, so every V0 or V2
+  album file froze as Unknown, which only a manual import accepts (1,183
+  album files on talos had no quality). `mediainfo.ReadMP3Rate` reads the
+  first frame's Xing or VBRI header and LAME's recorded -V level; the
+  native probe fills `AudioProbe.Rate` for an MP3, and
+  `release.AudioFileQuality` makes a VBR file MP3-VBR-V0 (Lidarr's
+  FindQuality: every MP3VBR file) or MP3-VBR-V2 when LAME recorded V2 or
+  below. A full scan settles the quality of a recorded file that has none
+  (`rescan.settleQuality`, the applier's fill in `scanapply.recordFile`); a
+  quality once frozen is never re-decided. talos needs a Full scan of the
+  music root for the 1,183.
+- **"[MP3 V0]" is V0** whether or not "VBR" is written, and "[V0]" alone too
+  (Lidarr reads both as Unknown); a LAME preset in a music title is no
+  release version ("[V0]" was revision 0, "[V2]" revision 2).
+- **An untagged comic release is "Unknown Comic"**, the comic ladder's
+  lowest tier, below PDF: usenet comic posts name no format and Mylar takes
+  any. Before, they read "Unknown", on no tier, and every one was refused.
+  The built-in `comic` profile lists it; talos's `comic` QualityProfile CR
+  does not until it is updated.
+- **The comic parser reads Mylar's other forms**: "#1", one digit, a point
+  issue and "(of N)". The year stays required -- it tells two volumes of one
+  title apart -- and a TPB's "Vol. 01" stays unparsed.
+- **An ebook format is no audiobook's**: FB2, DJVU and the other text
+  formats without a tier read "Unknown Text", never "Unknown Audio".
+- `pkg/decision`'s `TestNonVideoReleasesThroughEvaluateWithTheBuiltinProfiles`
+  runs real release names of every kind through parse, quality, the
+  built-in profile and the identity rule.
+- **At parity, not changed:** the ebook profile's MOBI cutoff and the
+  audiobook profile's MP3 cutoff with Unknown Audio allowed are Readarr's
+  own default eBook and Spoken profiles; the music ladder is Lidarr's.

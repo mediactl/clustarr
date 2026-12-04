@@ -154,9 +154,15 @@ func musicQuality(title string) commonv1.Quality {
 			q = qMP3VBRV2
 		}
 	case "MP3CBR":
+		// Lidarr reads MP3 as VBR only when "VBR" is written, so its
+		// "[MP3 V0]" -- the commonest way a V0 album is named -- is
+		// Unknown, which no profile holds, and every such release was
+		// refused (2026-12-03 audit). A V0 or V2 is a LAME VBR preset
+		// and nothing else, so the preset names the quality.
 		q = map[string]string{
 			"B096": "MP3-96", "B128": "MP3-128", "B160": "MP3-160",
 			"B192": "MP3-192", "B256": "MP3-256", "B320": "MP3-320",
+			"VBRV0": qMP3VBRV0, "VBRV2": qMP3VBRV2,
 		}[bitrate]
 	case "FLAC":
 		q = qFLAC
@@ -187,7 +193,10 @@ func musicQuality(title string) commonv1.Quality {
 			"B256": "OGG Vorbis Q8", "B320": "OGG Vorbis Q9", "B500": "OGG Vorbis Q10",
 		}[bitrate]
 	case "":
-		q = map[string]string{"B192": "MP3-192", "B256": "MP3-256", "B320": "MP3-320"}[bitrate]
+		// "[V0]" alone is a V0 MP3 album as surely as "[320]" alone is
+		// a 320 one; a bare V2 is not taken, since "V2" also names a
+		// second volume or version.
+		q = map[string]string{"B192": "MP3-192", "B256": "MP3-256", "B320": "MP3-320", "VBRV0": qMP3VBRV0}[bitrate]
 		if q == "" && matchesAny(name, lidarrWebRegex) {
 			q = "MP3-320"
 		}
@@ -200,17 +209,26 @@ func musicQuality(title string) commonv1.Quality {
 
 // AudioFileQuality ports Lidarr's QualityParser.FindQuality: the quality of
 // an audio FILE from what a probe reports -- ffprobe's codec_name, the
-// stream's bitrate in kbps and its bits per sample (0 when unknown). Like
-// Lidarr it matches the bitrate EXACTLY for MP3, AAC and Vorbis (a nominal
-// CBR rate such as 320), and bands it only for Opus; a VBR MP3's average
-// rate is not a Lidarr value, and ffprobe cannot say an MP3 is VBR, so such
-// a file is "Unknown" rather than a guessed tier. import freezes a music
-// MediaFile's quality through this so the file and the releases it is
-// compared with speak one vocabulary.
-func AudioFileQuality(codec string, bitrateKbps, sampleBits int) commonv1.Quality {
+// stream's bitrate in kbps, its bits per sample (0 when unknown) and, for an
+// MP3, whether its first frame declares it VBR and at which LAME -V level
+// (mediainfo.ReadMP3Rate; level -1 when the header records none). Like
+// Lidarr it matches the bitrate EXACTLY for a CBR MP3, AAC and Vorbis (a
+// nominal rate such as 320), and bands it only for Opus. A VBR MP3 is
+// MP3-VBR-V0, as Lidarr's FindQuality makes every MP3VBR file, unless LAME
+// recorded a level of V2 or below, which is MP3-VBR-V2. Until 2026-12-03
+// ffprobe's codec and average rate were all there was, so a VBR MP3 read
+// "Unknown", which only a manual import accepts: on talos 1,183 album files
+// had no quality. import freezes a music MediaFile's quality through this so
+// the file and the releases it is compared with speak one vocabulary.
+func AudioFileQuality(codec string, bitrateKbps, sampleBits int, vbr bool, vbrLevel int) commonv1.Quality {
 	c := strings.ToLower(codec)
 	q := qMusicUnknown
 	switch {
+	case c == "mp3" && vbr:
+		q = qMP3VBRV0
+		if vbrLevel >= 2 {
+			q = qMP3VBRV2
+		}
 	case c == "mp3":
 		q = map[int]string{
 			8: "MP3-8", 16: "MP3-16", 24: "MP3-24", 32: "MP3-32", 40: "MP3-40", 48: "MP3-48", 56: "MP3-56",
@@ -311,18 +329,35 @@ func bookQuality(title string) (commonv1.Quality, bool) {
 // unknownBookQuality is Readarr's unknown quality for kind: "Unknown Audio"
 // for an audiobook (Readarr reaches it from an audio category), "Unknown
 // Text" otherwise.
-func unknownBookQuality(kind commonv1.MediaKind) commonv1.Quality {
-	if kind == commonv1.MediaKindAudiobook {
+//
+// A release that names a text format the ebook ladder has no tier for
+// (FB2, DJVU, LIT, RTF, TXT, ...) is "Unknown Text" whatever the kind: an
+// audiobook search took "Author - Title (2021) [FB2]" for "Unknown Audio",
+// a tier of the built-in audiobook profile, and approved an ebook
+// (2026-12-03).
+func unknownBookQuality(kind commonv1.MediaKind, format string) commonv1.Quality {
+	if kind == commonv1.MediaKindAudiobook && !textBookFormats[strings.ToLower(format)] {
 		return commonv1.Quality{Name: qUnknownAudio}
 	}
 	return commonv1.Quality{Name: qUnknownText}
+}
+
+// textBookFormats are the formats of bookFormats that are text, not audio.
+var textBookFormats = map[string]bool{
+	"epub": true, "mobi": true, "azw": true, "azw3": true, "pdf": true, "fb2": true, "djvu": true,
+	"lit": true, "pdb": true, "rtf": true, "txt": true, "doc": true, "docx": true,
 }
 
 // comicFormatTokenRegex finds a comic format named in a release title that
 // carries no file extension ("... (Digital) [CBZ]").
 var comicFormatTokenRegex = mustCompile(`\b(?<fmt>CBZ|CBR|CB7|CBT|PDF)\b`, regexp2.IgnoreCase)
 
-// comicQuality is a comic release's quality: its format, or "Unknown".
+// qUnknownComic is a comic release that names no format: pkg/quality's
+// comic ladder holds it below PDF, as Readarr's Spoken profile holds
+// "Unknown Audio".
+const qUnknownComic = "Unknown Comic"
+
+// comicQuality is a comic release's quality: its format, or "Unknown Comic".
 // Only CBZ, CBR and PDF are on the comic ladder; CB7 and CBT are real
 // formats with no tier, so they are named rather than guessed into one.
 func comicQuality(format, title string) commonv1.Quality {
@@ -332,7 +367,7 @@ func comicQuality(format, title string) commonv1.Quality {
 		}
 	}
 	if format == "" {
-		format = "Unknown"
+		format = qUnknownComic
 	}
 	return commonv1.Quality{Name: format}
 }

@@ -20,6 +20,7 @@ package release
 import (
 	"errors"
 	"fmt"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -77,7 +78,7 @@ func parseMusic(title string) (*ParsedRelease, error) {
 		Title:       artist + " - " + album,
 		Year:        year,
 		Quality:     musicQuality(title),
-		Revision:    revisionOrDefault(title),
+		Revision:    musicRevision(title),
 		Music:       info,
 		ReleaseType: commonv1.ReleaseTypeAlbum,
 	}, nil
@@ -235,7 +236,7 @@ func parseMusicLidarr(title string) (*ParsedRelease, error) {
 			Title:       artist + " - " + album,
 			Year:        year,
 			Quality:     musicQuality(title),
-			Revision:    revisionOrDefault(title),
+			Revision:    musicRevision(title),
 			Music:       info,
 			ReleaseType: commonv1.ReleaseTypeAlbum,
 		}, nil
@@ -263,4 +264,17 @@ func lidarrYear(s string) int {
 		return 0
 	}
 	return year
+}
+
+// lamePresetRegex is a LAME VBR preset as a music title writes it: "V0",
+// "[V2]", "MP3-V0".
+var lamePresetRegex = regexp.MustCompile(`(?i)\bv[0-9]\b`)
+
+// musicRevision is a music release's revision, read with its LAME preset
+// left out: the *arr version rule takes "[V0]" for version 0 and "[V2]" for
+// a second version, an anime fansub's convention no music release follows,
+// so "Artist - Album (1977) [V0]" was revision 0, below every other copy of
+// the album (2026-12-03).
+func musicRevision(title string) commonv1.Revision {
+	return revisionOrDefault(lamePresetRegex.ReplaceAllString(title, " "))
 }

@@ -212,7 +212,7 @@ func FrozenFileQualityProbe(
 		if err == nil {
 			probed = &ap
 			if fileKind == commonv1.MediaKindAlbum {
-				name := release.AudioFileQuality(ap.Codec, ap.BitrateKbps, ap.SampleBits).Name
+				name := release.AudioFileQuality(ap.Codec, ap.BitrateKbps, ap.SampleBits, ap.Rate.VBR, ap.Rate.Level).Name
 				if def, ok := quality.Lookup(ProfileKindFor(fileKind), name); ok {
 					return def.Quality, true, probed
 				}

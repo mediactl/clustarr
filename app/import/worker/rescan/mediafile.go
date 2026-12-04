@@ -31,6 +31,7 @@ import (
 	catalogv1alpha1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
 	"github.com/mediactl/clustarr/app/import/mediafilespec"
+	"github.com/mediactl/clustarr/app/import/worker/fileimport"
 	"github.com/mediactl/clustarr/pkg/events"
 	"github.com/mediactl/clustarr/pkg/events/schema"
 	"github.com/mediactl/clustarr/pkg/names"
@@ -116,7 +117,7 @@ func (w *Worker) attributeMediaFile(ctx context.Context, st *scanState, path str
 		!st.incremental() && st.nonVideo != nil:
 		return w.reattributeTrack(ctx, st, path, rel, info, existing)
 	case existing != nil:
-		return w.proposeFile(ctx, st, path, info, existing, existing.Spec.MediaRef, nil, nil, "recorded")
+		return w.proposeFile(ctx, st, path, info, existing, existing.Spec.MediaRef, w.settleQuality(ctx, st, path, rel, existing), nil, "recorded")
 	case st.root.Spec.Kind == catalogv1alpha1.RootFolderKindSeries:
 		return w.handleEpisodeFile(ctx, st, path, rel, info)
 	case st.root.Spec.Kind != catalogv1alpha1.RootFolderKindMovie:
@@ -419,4 +420,27 @@ func (w *Worker) resolveIMDb(ctx context.Context) ResolveIMDb {
 		}
 		return id, nil
 	}
+}
+
+// settleQuality is the quality a full scan learns for a recorded non-video
+// file that has none, nil for any other file. A MediaFile's quality is
+// frozen at its first sighting and re-asserted verbatim after, but one that
+// froze as unknown was never decided: until 2026-12-03 every VBR MP3 froze
+// so (1,183 album files on talos), since ffprobe cannot say an MP3 is VBR.
+// The applier takes the quality only where the record has none
+// (scanapply.recordFile's fill). An incremental scan does not probe a
+// recorded file again.
+func (w *Worker) settleQuality(ctx context.Context, st *scanState, path, rel string, existing *catalogv1alpha1.MediaFile) *mediafilespec.Frozen {
+	if existing.Spec.Quality != (commonv1.Quality{}) || st.incremental() {
+		return nil
+	}
+	kind := existing.Spec.MediaRef.Kind
+	if fileimport.ReleaseTypeFor(kind) == "" {
+		return nil // video: its quality is the import's, from its release
+	}
+	fresh, _ := w.freshNonVideoSpec(ctx, kind, path, rel)
+	if fresh.Quality == nil {
+		return nil
+	}
+	return &mediafilespec.Frozen{Quality: fresh.Quality}
 }
