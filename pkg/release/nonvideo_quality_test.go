@@ -156,41 +156,53 @@ func TestAudioFileQualityMatchesLidarrFindQuality(t *testing.T) {
 		codec        string
 		kbps, sample int
 		want         string
+		vbr          bool
+		level        int
 	}{
-		{"mp3", 96, 0, "MP3-96"},
-		{"mp3", 128, 0, "MP3-128"},
-		{"mp3", 160, 0, "MP3-160"},
-		{"mp3", 192, 0, "MP3-192"},
-		{"mp3", 256, 0, "MP3-256"},
-		{"mp3", 320, 0, "MP3-320"},
-		{"mp3", 245, 0, "Unknown"}, // a VBR average is not a Lidarr value
-		{"flac", 1057, 0, "FLAC"},
-		{"flac", 5057, 24, "FLAC 24bit"},
-		{"alac", 0, 0, "ALAC"},
-		{"alac", 0, 24, "ALAC 24bit"},
-		{"wmav2", 218, 0, "WMA"},
-		{"pcm_s16le", 1411, 0, "WAV"},
-		{"ape", 0, 0, "APE"},
-		{"wavpack", 0, 0, "WavPack"},
-		{"aac", 320, 0, "AAC-320"},
-		{"aac", 321, 0, "AAC-VBR"},
-		{"vorbis", 500, 0, "OGG Vorbis Q10"},
-		{"opus", 501, 0, "OGG Vorbis Q10"},
-		{"vorbis", 320, 0, "OGG Vorbis Q9"},
-		{"opus", 321, 0, "OGG Vorbis Q9"},
-		{"vorbis", 256, 0, "OGG Vorbis Q8"},
-		{"opus", 257, 0, "OGG Vorbis Q8"},
-		{"vorbis", 224, 0, "OGG Vorbis Q7"},
-		{"opus", 225, 0, "OGG Vorbis Q7"},
-		{"vorbis", 192, 0, "OGG Vorbis Q6"},
-		{"opus", 193, 0, "OGG Vorbis Q6"},
-		{"vorbis", 160, 0, "OGG Vorbis Q5"},
-		{"opus", 161, 0, "OGG Vorbis Q5"},
-		{"opus", 96, 0, "Unknown"},
-		{"mp2", 192, 0, "Unknown"},
+		{"mp3", 96, 0, "MP3-96", false, -1},
+		{"mp3", 128, 0, "MP3-128", false, -1},
+		{"mp3", 160, 0, "MP3-160", false, -1},
+		{"mp3", 192, 0, "MP3-192", false, -1},
+		{"mp3", 256, 0, "MP3-256", false, -1},
+		{"mp3", 320, 0, "MP3-320", false, -1},
+		{"mp3", 245, 0, "Unknown", false, -1}, // a VBR average is not a CBR rate
+		// A VBR header makes the file Lidarr's MP3VBR (FindQuality:
+		// MP3_VBR whatever the rate), and LAME's recorded level V2 or
+		// below MP3-VBR-V2.
+		{"mp3", 245, 0, "MP3-VBR-V0", true, -1},
+		{"mp3", 108, 0, "MP3-VBR-V0", true, -1}, // a simple V0 averages low; the rate is no level
+		{"mp3", 245, 0, "MP3-VBR-V0", true, 0},
+		{"mp3", 225, 0, "MP3-VBR-V0", true, 1},
+		{"mp3", 190, 0, "MP3-VBR-V2", true, 2},
+		{"mp3", 130, 0, "MP3-VBR-V2", true, 5},
+		{"flac", 1057, 0, "FLAC", true, 0}, // the flag is an MP3's alone
+		{"flac", 1057, 0, "FLAC", false, -1},
+		{"flac", 5057, 24, "FLAC 24bit", false, -1},
+		{"alac", 0, 0, "ALAC", false, -1},
+		{"alac", 0, 24, "ALAC 24bit", false, -1},
+		{"wmav2", 218, 0, "WMA", false, -1},
+		{"pcm_s16le", 1411, 0, "WAV", false, -1},
+		{"ape", 0, 0, "APE", false, -1},
+		{"wavpack", 0, 0, "WavPack", false, -1},
+		{"aac", 320, 0, "AAC-320", false, -1},
+		{"aac", 321, 0, "AAC-VBR", false, -1},
+		{"vorbis", 500, 0, "OGG Vorbis Q10", false, -1},
+		{"opus", 501, 0, "OGG Vorbis Q10", false, -1},
+		{"vorbis", 320, 0, "OGG Vorbis Q9", false, -1},
+		{"opus", 321, 0, "OGG Vorbis Q9", false, -1},
+		{"vorbis", 256, 0, "OGG Vorbis Q8", false, -1},
+		{"opus", 257, 0, "OGG Vorbis Q8", false, -1},
+		{"vorbis", 224, 0, "OGG Vorbis Q7", false, -1},
+		{"opus", 225, 0, "OGG Vorbis Q7", false, -1},
+		{"vorbis", 192, 0, "OGG Vorbis Q6", false, -1},
+		{"opus", 193, 0, "OGG Vorbis Q6", false, -1},
+		{"vorbis", 160, 0, "OGG Vorbis Q5", false, -1},
+		{"opus", 161, 0, "OGG Vorbis Q5", false, -1},
+		{"opus", 96, 0, "Unknown", false, -1},
+		{"mp2", 192, 0, "Unknown", false, -1},
 	}
 	for _, tt := range tests {
-		assert.Equal(t, tt.want, AudioFileQuality(tt.codec, tt.kbps, tt.sample).Name, "%+v", tt)
+		assert.Equal(t, tt.want, AudioFileQuality(tt.codec, tt.kbps, tt.sample, tt.vbr, tt.level).Name, "%+v", tt)
 	}
 }
 
@@ -253,6 +265,13 @@ func TestParseGivesNonVideoReleasesAQuality(t *testing.T) {
 		{"Pink Floyd - The Dark Side of the Moon (1973) [FLAC] REPACK", commonv1.MediaKindAlbum, "FLAC", 2},
 		{"Pink Floyd - The Dark Side of the Moon (1973) [FLAC] REPACK2", commonv1.MediaKindAlbum, "FLAC", 3},
 		{"Pink Floyd - The Dark Side of the Moon (1973) [MP3 V2 VBR]", commonv1.MediaKindAlbum, "MP3-VBR-V2", 1},
+		// "V0" names the LAME preset with or without "VBR" (2026-12-03:
+		// "[MP3 V0]" read Unknown and every profile refused it).
+		{"Pink Floyd - Animals (1977) [MP3 V0]", commonv1.MediaKindAlbum, "MP3-VBR-V0", 1},
+		{"Pink Floyd - Animals (1977) MP3-V0-WEB", commonv1.MediaKindAlbum, "MP3-VBR-V0", 1},
+		{"Pink Floyd - Animals (1977) [MP3 V2]", commonv1.MediaKindAlbum, "MP3-VBR-V2", 1},
+		{"Pink Floyd - Animals (1977) [V0]", commonv1.MediaKindAlbum, "MP3-VBR-V0", 1},
+		{"Pink Floyd - Animals (1977) [V2]", commonv1.MediaKindAlbum, "Unknown", 1}, // a bare V2 may be a version
 		{"Andy Weir - Project Hail Mary (2021) [EPUB]", commonv1.MediaKindBook, "EPUB", 1},
 		{"Andy Weir - Project Hail Mary (2021) [AZW3]", commonv1.MediaKindBook, "AZW3", 1},
 		{"Andy Weir - Project Hail Mary (2021) [DJVU]", commonv1.MediaKindBook, "Unknown Text", 1},
@@ -260,11 +279,17 @@ func TestParseGivesNonVideoReleasesAQuality(t *testing.T) {
 		{"Andy Weir - Project Hail Mary (Unabridged) [MP3]", commonv1.MediaKindAudiobook, "MP3", 1},
 		{"Andy Weir - Project Hail Mary (Unabridged) [OPUS]", commonv1.MediaKindAudiobook, "MP3", 1}, // Readarr: every other audio codec is MP3
 		{"Andy Weir - Project Hail Mary (Unabridged) [AAX]", commonv1.MediaKindAudiobook, "Unknown Audio", 1},
+		// An ebook format is no audiobook's (2026-12-03: an FB2 read
+		// "Unknown Audio", the built-in profile's lowest tier).
+		{"Andy Weir - Project Hail Mary (2021) [FB2]", commonv1.MediaKindAudiobook, "Unknown Text", 1},
+		{"Andy Weir - Project Hail Mary (2021) [DJVU]", commonv1.MediaKindAudiobook, "Unknown Text", 1},
+		{"Andy Weir - Project Hail Mary (2021) [EPUB]", commonv1.MediaKindAudiobook, "EPUB", 1},
+		{"Andy Weir - Project Hail Mary (2021) Retail", commonv1.MediaKindAudiobook, "Unknown Audio", 1},
 		{"Project Hail Mary - Andy Weir {Ray Porter} [ASIN B08G9PRS1K] [M4B]", commonv1.MediaKindAudiobook, "M4B", 1},
 		{"Saga 001 (2012) (Digital) (Zone-Empire).cbz", commonv1.MediaKindIssue, "CBZ", 1},
 		{"Saga 001 (2012) (Digital) (Zone-Empire).cbr", commonv1.MediaKindIssue, "CBR", 1},
 		{"Saga 001 (2012) (Digital) [CBZ]", commonv1.MediaKindIssue, "CBZ", 1},
-		{"Saga 001 (2012) (Digital)", commonv1.MediaKindIssue, "Unknown", 1},
+		{"Saga 001 (2012) (Digital)", commonv1.MediaKindIssue, "Unknown Comic", 1},
 		{"One Piece v107 c1088 (2023) [PDF]", commonv1.MediaKindComic, "PDF", 1},
 	}
 	for _, tt := range tests {
@@ -293,8 +318,12 @@ func TestLidarrQualitiesIsTheWholeVocabulary(t *testing.T) {
 	for _, codec := range []string{"mp1", "mp2", "mp3", "aac", "alac", "flac", "vorbis", "opus", "wmav2", "wmapro", "pcm_s16le", "ape", "wavpack", "dts"} {
 		for kbps := 0; kbps <= 600; kbps++ {
 			for _, bits := range []int{0, 16, 24} {
-				got := AudioFileQuality(codec, kbps, bits).Name
-				require.True(t, known[got], "AudioFileQuality(%q, %d, %d) = %q, not a Lidarr quality", codec, kbps, bits, got)
+				for _, vbr := range []bool{false, true} {
+					for _, level := range []int{-1, 0, 2, 9} {
+						got := AudioFileQuality(codec, kbps, bits, vbr, level).Name
+						require.True(t, known[got], "AudioFileQuality(%q, %d, %d, %v, %d) = %q, not a Lidarr quality", codec, kbps, bits, vbr, level, got)
+					}
+				}
 			}
 		}
 	}

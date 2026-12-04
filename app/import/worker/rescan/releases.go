@@ -25,6 +25,7 @@ import (
 
 	catalogv1alpha1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
+	"github.com/mediactl/clustarr/app/import/mediafilespec"
 	"github.com/mediactl/clustarr/app/import/worker/fileimport"
 	"github.com/mediactl/clustarr/pkg/events"
 	"github.com/mediactl/clustarr/pkg/events/schema"
@@ -131,7 +132,11 @@ func (w *Worker) reattributeTrack(ctx context.Context, st *scanState, path, rel 
 	if err := st.beatNow(ctx, false); err != nil {
 		return err
 	}
-	_, ap := w.freshNonVideoSpec(ctx, commonv1.MediaKindAlbum, path, rel)
+	fresh, ap := w.freshNonVideoSpec(ctx, commonv1.MediaKindAlbum, path, rel)
+	var settled *mediafilespec.Frozen
+	if existing.Spec.Quality == (commonv1.Quality{}) && fresh.Quality != nil {
+		settled = &mediafilespec.Frozen{Quality: fresh.Quality} // settleQuality's fill, from the one probe
+	}
 	g := &gateway{w: w, st: st}
 	id, _ := fileimport.AttributeTrackIn(cand.Tracks, cand.Media, w.albumReleases(ctx, g, cand.ReleaseGroupID), ap, rel, len(cand.Tracks) == 1)
 	if g.err != nil {
@@ -148,7 +153,7 @@ func (w *Worker) reattributeTrack(ctx context.Context, st *scanState, path, rel 
 			"album", ref.Name, "path", rel, "from", ref.Track, "to", id)
 		ref.Track, evidence = id, "tags"
 	}
-	return w.proposeFile(ctx, st, path, info, existing, ref, nil, nil, evidence)
+	return w.proposeFile(ctx, st, path, info, existing, ref, settled, nil, evidence)
 }
 
 // album is the root's album candidate named name, nil when none is.

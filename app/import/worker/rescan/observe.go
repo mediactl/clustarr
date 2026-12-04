@@ -108,8 +108,9 @@ func attributionOf(ref commonv1.MediaRef, evidence string) *schema.ScanAttributi
 
 // proposeFile reports one attributed file: a present observation naming the
 // item ref (created first when create is set), the frozen import fields a
-// new MediaFile takes, and the MediaFile the walk read (existing, nil when
-// none records the path). A dry run counts what the applier would be asked
+// new MediaFile takes (or the quality a recorded one without any settles),
+// and the MediaFile the walk read (existing, nil when none records the
+// path). A dry run counts what the applier would be asked
 // and publishes nothing: created says the proposal creates the item.
 func (w *Worker) proposeFile(
 	ctx context.Context, st *scanState, path string, info os.FileInfo, existing *catalogv1alpha1.MediaFile,
@@ -126,7 +127,9 @@ func (w *Worker) proposeFile(
 		SizeBytes: info.Size(), ModTime: info.ModTime().UTC(),
 		Attribution: attr, Basis: basisOf(existing), Manual: st.manual != nil,
 	}
-	if existing == nil && frozen != nil {
+	if frozen != nil && (existing == nil || existing.Spec.Quality == (commonv1.Quality{})) {
+		// A new file's frozen fields, or the quality a recorded file
+		// without one settles (settleQuality).
 		obs.Frozen = mediafilespec.FrozenToSchema(*frozen)
 	}
 	return w.observe(ctx, st, obs)

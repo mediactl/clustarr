@@ -61,6 +61,11 @@ type AudioProbe struct {
 
 	// DurationMs is the container's duration, 0 when unknown.
 	DurationMs int64
+
+	// Rate is an MP3's VBR header (ReadMP3Rate), the zero value for any
+	// other codec: whether the stream is VBR, which ffprobe does not say,
+	// and at which LAME -V level.
+	Rate MP3Rate
 }
 
 // AudioProbeFromRaw reduces a probe to its first audio stream's AudioProbe:
