@@ -51,8 +51,8 @@ Do not start before every item is true. A cluster-plex still in watch mode lists
 2. The images and charts exist: clustarr's `clustarr`, `native` and `ui` images from the commit
    that carries ADR-0030, and the chart packaged from it (its RBAC carries no rule for the five;
    `charts/clustarr/templates/NOTES.txt` says so). Branch `feat/library-typed-columns`'s phases
-   1-3b (typed columns, queries, events, activity columns) are on main and not deployed: this
-   release deploys them with the move.
+   1-3b (typed columns, queries, events, activity columns) are on main and deployed (talos rev
+   364, chart 0.6.30, 2026-12-03 19:41Z); this release moves the five kinds themselves.
 3. The database has room: the five kinds are about 42 MB as objects (2,442 of them, measured
    2026-12-03), a few tens of MiB as rows with their typed columns and indexes.
    `$K exec clustarr-postgres-1 -c postgres -- psql -U postgres -d clustarr -c "select pg_size_pretty(pg_database_size('clustarr'))"`
@@ -98,21 +98,43 @@ Do not start before every item is true. A cluster-plex still in watch mode lists
    until the file is kept: it is the only way back to the spec, labels and annotations.
 5. **Copy: dry run, then real.** The copy runs in a pod in the cluster, not through a
    port-forward (which exits when a client closes a connection, as the 2026-11-26 run found),
-   from a static build, **before the new chart**: the new chart's RBAC no longer lets any
-   identity list the five kinds, and the copy lists them with the pod's ServiceAccount.
+   from a static build, on a ServiceAccount of its own: the new chart's RBAC no longer lets any
+   identity list the five kinds, so the copy pod carries the one rule it needs, which works
+   under the old chart and the new.
    ```sh
    CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o librarycopy ./hack/librarycopy
    ```
-   A pod on the manager's ServiceAccount (`clustarr-manager`, the old chart's RBAC still in
-   place) with the app role's address, on an amd64 node. The namespace enforces the
-   `restricted` Pod Security level (the rehearsal's first apply was refused without the
-   `securityContext` lines):
+   A pod on its own ServiceAccount (`librarycopy`, below: it lists the five and reads the lease,
+   nothing else, so it works under the new chart too) with the app role's address, on an
+   amd64 node. The namespace enforces the `restricted` Pod Security level (the rehearsal's
+   first apply was refused without the `securityContext` lines):
    ```yaml
+   apiVersion: v1
+   kind: ServiceAccount
+   metadata: {name: librarycopy, namespace: clustarr-system}
+   ---
+   apiVersion: rbac.authorization.k8s.io/v1
+   kind: Role
+   metadata: {name: librarycopy, namespace: clustarr-system}
+   rules:
+   - apiGroups: [catalog.clustarr.io]
+     resources: [movies, series, artists, authors, comics]
+     verbs: [get, list]
+   - apiGroups: [coordination.k8s.io]
+     resources: [leases]
+     verbs: [get]
+   ---
+   apiVersion: rbac.authorization.k8s.io/v1
+   kind: RoleBinding
+   metadata: {name: librarycopy, namespace: clustarr-system}
+   roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: librarycopy}
+   subjects: [{kind: ServiceAccount, name: librarycopy, namespace: clustarr-system}]
+   ---
    apiVersion: v1
    kind: Pod
    metadata: {name: librarycopy, namespace: clustarr-system}
    spec:
-     serviceAccountName: clustarr-manager
+     serviceAccountName: librarycopy
      restartPolicy: Never
      nodeSelector: {kubernetes.io/arch: amd64}
      securityContext:
@@ -134,8 +156,12 @@ Do not start before every item is true. A cluster-plex still in watch mode lists
    `$K exec librarycopy -- chmod +x /tmp/librarycopy`. Then:
    ```sh
    $K exec librarycopy -- /tmp/librarycopy --namespace clustarr-system --dry-run
-   $K exec librarycopy -- /tmp/librarycopy --namespace clustarr-system
+   $K exec librarycopy -- /tmp/librarycopy --namespace clustarr-system --expect-empty Comic
    ```
+   Comic is 0 on talos (step 3): `--expect-empty` names the kinds that really hold no objects,
+   and a real copy of any other kind that reads 0 is refused and not marked, so a wrong
+   `--namespace` cannot mark an empty table copied. Drop the flag if Comic is not 0 by then
+   (it must name only kinds step 3 counted as 0).
    `--kind` defaults to `Movie,Series,Artist,Author,Comic` (a comma list of any kind the store
    holds; a name it does not hold is an error). The dry run reads every object and writes
    nothing (it opens the store without migrating it: the five tables do not exist yet, which is
@@ -153,7 +179,9 @@ Do not start before every item is true. A cluster-plex still in watch mode lists
    deletes the kind's rows first and copies afresh (each deleted row is a delete in the change
    feed, as any delete is: do it with the manager at 0, before the new release's next start,
    or its artwork reaper will reap by uid the artwork of rows that come straight back, which
-   the gateway then fetches again). When a kind's copy finishes the tool writes a row for it to
+   the gateway then fetches again). `--replace` first lists the source (the kind must be
+   served and not empty, unless named in `--expect-empty`) and deletes only the rows of
+   `--namespace`; it deletes nothing if the CRD is gone. When a kind's copy finishes the tool writes a row for it to
    `library.copied`: **the new release's manager refuses to start while the apiserver still
    serves the CRD of one of the five and `library.copied` has no row for it** (an empty table
    at that start would have the collector delete every Episode, Album, Book, Audiobook and
@@ -221,7 +249,8 @@ Do not start before every item is true. A cluster-plex still in watch mode lists
      for movies and series in the ui; cluster-plex's sync applying 0 and deleting 0; a new grab
      imported end to end; `kubectl exec <manager pod> -- /usr/bin/manager library audit` after the start (the image has no `manager` on its PATH; the answer is "the leader's pacer starts it within a minute", and `clustarr_audit_ondemand_remaining` falling to 0 is its end)
      (the on-demand audit, ADR-0025);
-   - `$K delete pod librarycopy`.
+   - keep the `librarycopy` pod, its ServiceAccount, Role and RoleBinding through the
+     confidence period: both ways back use them.
 10. **After the confidence period: delete the five CRDs.** A separate, later window with no
     scaling; it needs the owner's word. Until it, going back keeps every uid. Strip the
     finalizers of **every object the apiserver lists**, by kind, not those in the store: a
@@ -237,7 +266,10 @@ Do not start before every item is true. A cluster-plex still in watch mode lists
     kubectl --context admin@talos get movies,series,artists,authors,comics -A --no-headers | grep -v '^clustarr-system ' || true
     kubectl --context admin@talos delete crd movies.catalog.clustarr.io series.catalog.clustarr.io \
       artists.catalog.clustarr.io authors.catalog.clustarr.io comics.catalog.clustarr.io
+    $K delete pod librarycopy; $K delete role,rolebinding,serviceaccount librarycopy
     ```
+    (Recreate the pod and its ServiceAccount, Role and RoleBinding from step 5's manifest if the
+    way back after step 10 is needed.)
     The `-A` line must print nothing (the copy and the strip took `clustarr-system` only; an
     object in another namespace needs the same strip with its `-n`). Its `grep` anchors on the
     line's start: with several kinds `kubectl get -A` puts the namespace first, so the pattern
@@ -273,6 +305,10 @@ want.
 ### Before step 10 (the five CRDs and their objects are installed): every uid kept
 
 1. Scale the new release to 0 (all of it, as in step 2).
+1a. **Clear the copy markers**, from the `librarycopy` pod (re-create it as in step 5 if it was
+   deleted): `$K exec librarycopy -- /tmp/librarycopy --forget-copy` (all five kinds; `--kind`
+   narrows it). It refuses while the manager's lease is held. Without it, going forward again
+   would pass the start guard over rows that are stale.
 2. Start the old release (old chart and images, its RBAC with them). Nothing was restored: the
    custom resources were never touched, so each Movie, Series, Artist, Author and Comic is
    under its old uid, and the old collector and artwork reaper find every owner and every
@@ -286,8 +322,10 @@ and status since. The custom resources are as step 2 left them. A children's row
 Album, Book, Audiobook, Issue, MediaFile) keeps what the new release did to it, which the old
 release reads.
 
-Going forward again after this: the five tables hold the first copy, `library.copied` has its
-rows, and the custom resources may have changed since. `librarycopy` refuses a kind with rows:
+Going forward again after this: the five tables hold the first copy, step 1a cleared
+`library.copied`, and the custom resources may have changed since. With the markers cleared,
+the new release's manager refuses to start until `librarycopy --replace` has copied again;
+that is the intended order. `librarycopy` refuses a kind with rows:
 run it with `--replace` (manager at 0), which deletes the kind's rows and copies afresh, and
 check as in step 6. A drop of the tables is not needed and not advised (the change feed and the
 indexes follow the rows).
@@ -302,12 +340,10 @@ artwork of every item whose uid it does not find. The old release must not start
 children are reparented.
 
 1. Scale the new release to 0, as in step 2.
-2. **Put the old chart's RBAC back first**: the copy pod's ServiceAccount (`clustarr-manager`) holds
-   the new chart's role, which has no rule for the five, and the reparent below lists the
-   restored objects with it (the second rehearsal's first dry run answered `forbidden`). Apply
-   the old chart's RBAC objects (its ClusterRoles and bindings; Helm or `kubectl apply` of the
-   old release's manifests, not the whole release yet), then re-install the five CRDs from the
-   commit's schema files:
+2. Re-install the five CRDs from the commit's schema files (the old chart's RBAC is not needed
+   yet: the reparent below runs on the `librarycopy` ServiceAccount of step 5, which has its own
+   rule for the five, where the new chart's `clustarr-manager` has none; the old release's own
+   RBAC comes back with the release in step 5):
    `kubectl --context admin@talos apply --server-side -f pkg/library/schemas/catalog.clustarr.io_movies.yaml -f pkg/library/schemas/catalog.clustarr.io_series.yaml -f pkg/library/schemas/catalog.clustarr.io_artists.yaml -f pkg/library/schemas/catalog.clustarr.io_authors.yaml -f pkg/library/schemas/catalog.clustarr.io_comics.yaml`
 3. Apply the dump with the server's fields taken out (a `uid`, `resourceVersion` or `status` in
    it would conflict with the new objects):
@@ -315,7 +351,9 @@ children are reparented.
    jq '{apiVersion:"v1",kind:"List",items:[.items[]|del(.status,.metadata.uid,.metadata.resourceVersion,.metadata.managedFields,.metadata.generation,.metadata.creationTimestamp)]}' declared-kinds-<date>.json \
      | $K apply --server-side --force-conflicts -f -
    ```
-4. **Reparent**, from the pod of step 5 (same ServiceAccount and DSN; it opens the store without
+4. **Reparent**, from the `librarycopy` pod (re-apply step 5's ServiceAccount, Role, RoleBinding
+   and Pod and copy the binary in again: the step 10 above deleted them, and the new chart's
+   `clustarr-manager` has no rule for the five; same DSN; it opens the store without
    migrating and writes nothing unless `--write`). It reads the dump (old uid by kind, namespace
    and name), lists the restored objects (new uid by name) and rewrites, in every table of the
    store, each owner reference naming one of them from the old uid to the new, and the ownership
@@ -327,11 +365,13 @@ children are reparented.
    ```
    The dry run prints, per kind, how many objects were `restored under a new uid`, how many have
    the `same uid`, how many are `in the dump, not restored`, and how many child rows it
-   `would rewrite`. The first column equals the dump's count for the kind, the third is 0, and a
+   `would rewrite`. `--write` checks the manager's lease (scale the new release to 0 first) and
+   deletes the copy markers of the kinds it reparented, so going forward again is a `--replace`
+   copy. The first column equals the dump's count for the kind, the third is 0, and a
    second `--write` rewrites 0. A name `not restored` is a child whose owner is gone: the old
    collector deletes it.
-5. `truncate library.applied` in `psql`, then start the old release (old chart and old images; its
-   RBAC is already back from step 2). The controllers rebuild each object's derived status from its spec and the library. The
+5. Only after step 4's `--write`: `truncate library.applied` in `psql`, then start the old release
+   (old chart and old images, its RBAC with them). The controllers rebuild each object's derived status from its spec and the library. The
    rehearsal ran the restore without the reparent step (scale to 0 2 s, CRDs 1 s, the 2,445
    objects applied in 17 s, the old release up in 13 s): counts equal the dump's, finalizers, labels
    and specs came back, every Movie's phase was rebuilt within a minute from its spec, and
