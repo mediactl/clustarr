@@ -454,6 +454,30 @@ func TestImportplanCarriesEveryRuleOfFileimport(t *testing.T) {
 		concluded(t, k.inspected(), commonv1.ImportClassNeedsPerson, lifecycle.ImportHeld, "kept the audiobook's 2 part(s)")
 	})
 
+	t.Run("P63 a comic's volume pack fills each issue its files number", func(t *testing.T) {
+		wd := newWorld(t)
+		root := wd.payload(map[string]int64{
+			"Saga Vol. 01/Saga 001 (2012) (Digital) (Zone-Empire).cbr": 40 << 20,
+			"Saga Vol. 01/Saga #2 (2012) (Digital).cbz":                40 << 20,
+			"Saga Vol. 01/Batman 050 (2018) (Digital).cbz":             40 << 20,
+			"Saga Vol. 01/Saga 099 (2020) (Digital).cbz":               40 << 20,
+		})
+		g := wd.grab(commonv1.MediaKindComic, "saga", "Saga Vol. 01 (2012) (Digital) (Zone-Empire)", root)
+		dec := g.inspected()
+		mv := g.plan().Plan.Moves
+		require.Len(t, mv, 2, dec.Summary.Message)
+		byIssue := map[string]string{}
+		for _, m := range mv {
+			assert.Equal(t, "Issue", m.Target.Kind)
+			assert.Equal(t, []string{m.Target.Name}, m.Keys)
+			byIssue[m.Target.Name] = filepath.Ext(m.Dest)
+			assert.True(t, strings.HasPrefix(m.Dest, filepath.Join(wd.lib("comics"), "Saga (2012)")+"/"), m.Dest)
+		}
+		assert.Equal(t, map[string]string{"saga-1": ".cbr", "saga-2": ".cbz"}, byIssue)
+		assert.Contains(t, dec.Summary.Message, `names series "Batman"`, "a crossover issue in the pack is not the comic's")
+		assert.Contains(t, dec.Summary.Message, "has no issue 099")
+	})
+
 	t.Run("P65 a manual import replaces a multi-file item all or nothing", func(t *testing.T) {
 		wd := newWorld(t)
 		folder := filepath.Join(wd.lib("music"), "Radiohead", "OK Computer (1997)")
