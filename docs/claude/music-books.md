@@ -572,6 +572,19 @@ Found and fixed, each with a test that fails without it:
   found by a search. ComicVine's `aliases` are not read (Mylar searches
   under its own alternate names, not ComicVine's): a western volume's
   alternates stay empty.
+- **An issue's file pads its number to three digits** (`c{issue:000}`,
+  `naming.PadIssue`, as Mylar and Kapowarr name it): the preset rendered
+  the number as the fan-out stores it, so a volume's files were "Saga c1",
+  "Saga c10", "Saga c2", out of reading order (the tests passed "001" in,
+  a fixture shaped like the answer; the new one builds the context through
+  `catalogctx.Issue`). `{issue}` without a width is the stored number, for
+  a template of the user's own. A comic file already named "c1" is a
+  rename once its root renames; talos has no comic.
+- **Not built: non-video import lists.** A movie or series list may follow
+  Trakt, Plex, TMDB, mdblist, StevenLu or an IMDb CSV; an album, book,
+  audiobook or comic list only another *arr or clustarr (`spec.arr`).
+  Lidarr's MusicBrainz series, Spotify and Last.fm lists and Readarr's
+  shelves were never scoped (owner's call: music is opt-in, 2026-11-28).
 - **Music and audiobooks reach Plex as native sections** (cluster-plex
   b5e70cf, `native: true` on a `plex.libraries` entry). PMS refuses a custom
   provider for types 8/9/10 (ADR-0022), so cluster-plex creates a Plex Music

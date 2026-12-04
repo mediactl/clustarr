@@ -36,7 +36,7 @@ import (
 )
 
 // packIssueFileRE is pkg/naming's own issue-file preset, "{Comic Series
-// Title} c{issue}", which pkg/release's comic parser does not read (the
+// Title} c{issue:000}", which pkg/release's comic parser does not read (the
 // rescan's issueFileRE).
 var packIssueFileRE = regexp.MustCompile(`^(.+?)\s+c(\d+(?:\.\d+)?)$`)
 
@@ -149,7 +149,7 @@ func (w *Worker) inspectIssuePack(
 }
 
 // packIssueOf is the series and issue number a pack file's name reads: the
-// comic parser's, else pkg/naming's own "{Comic Series Title} c{issue}".
+// comic parser's, else pkg/naming's own "{Comic Series Title} c{issue:000}".
 // Both are "" when neither reads it.
 func packIssueOf(rel string) (series, number string) {
 	base := filepath.Base(rel)
