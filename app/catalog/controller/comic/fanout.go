@@ -21,6 +21,7 @@ import (
 	"time"
 
 	catalogv1alpha1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
+	"github.com/mediactl/clustarr/pkg/k8s"
 	"github.com/mediactl/clustarr/pkg/metadata"
 	"github.com/mediactl/clustarr/pkg/metadata/clients/extid"
 )
@@ -167,8 +168,8 @@ func DesiredIssues(
 
 		d := DesiredIssue{
 			Name: name, Number: number, CalculatedNumberCentis: centis,
-			SourceID: iss.IDs[sourceKey], Title: iss.Title, Date: date, Monitored: monitored,
-			StoreDate: iss.StoreDate, Overview: iss.Description, Credits: iss.Credits,
+			SourceID: iss.IDs[sourceKey], Title: k8s.SanitizeText(iss.Title), Date: date, Monitored: monitored,
+			StoreDate: iss.StoreDate, Overview: k8s.SanitizeText(iss.Description), Credits: iss.Credits,
 			Volume: iss.Volume,
 		}
 		if iss.Image != nil {

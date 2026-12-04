@@ -32,6 +32,7 @@ import (
 	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
 	"github.com/mediactl/clustarr/pkg/events"
 	"github.com/mediactl/clustarr/pkg/events/schema"
+	"github.com/mediactl/clustarr/pkg/k8s"
 )
 
 // decider is one Decide's state.
@@ -346,7 +347,7 @@ func (d *decider) observe(e *catalogv1alpha1.DownloadEntry, rec *schema.Transfer
 	// a Blocklisted entry's "no importable files found" on every pass
 	// (talos, 2026-10-27).
 	if rec.Message != "" && live(e) {
-		e.Message = clampString(rec.Message, MaxEntryMessage)
+		e.Message = clampText(rec.Message, MaxEntryMessage)
 	}
 }
 
@@ -559,6 +560,11 @@ func (d *decider) owe(e *catalogv1alpha1.DownloadEntry) {
 		d.plan.Commands[len(d.plan.Commands)-1].Retry = true
 	}
 }
+
+// clampText is s as status text: what an apply refuses scrubbed to U+FFFD
+// (k8s.SanitizeText; an engine's message and a release's title are provider
+// text), then clampString. Never for a path: OutputPath uses clampString.
+func clampText(s string, n int) string { return clampString(k8s.SanitizeText(s), n) }
 
 // clampString cuts s to at most n bytes on a rune boundary.
 func clampString(s string, n int) string {

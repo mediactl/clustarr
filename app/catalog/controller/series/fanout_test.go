@@ -253,3 +253,19 @@ func TestAnAnimeNumberedOnFromAnEarlierSeriesCountsFromOne(t *testing.T) {
 	gapped[12].AbsoluteNumber = new(int32(120))
 	assert.EqualValues(t, 104, absolutes(anime("gapped"), gapped)[0])
 }
+
+// A provider's episode text reaches Episode.status, which the library store
+// refuses to apply with a C1 rune in it ("control characters are not
+// allowed"): the desired episode keeps U+FFFD instead.
+func TestDesiredEpisodesScrubsProviderText(t *testing.T) {
+	now := time.Date(2026, 9, 18, 0, 0, 0, 0, time.UTC)
+	s := &catalogv1alpha1.Series{Spec: catalogv1alpha1.SeriesSpec{
+		AddOptions: catalogv1alpha1.SeriesAddOptions{Monitor: catalogv1alpha1.SeriesMonitorAll},
+	}}
+	got := series.DesiredEpisodes(s, false, map[string]bool{}, []metadata.Episode{
+		{SeasonNumber: 1, EpisodeNumber: 1, Title: "Pi\u0086lot", Overview: "A\u009fb"},
+	}, now)
+	require.Len(t, got, 1)
+	require.Equal(t, "Pi�lot", got[0].Title)
+	require.Equal(t, "A�b", got[0].Overview)
+}

@@ -24,6 +24,7 @@ import (
 	"time"
 
 	catalogv1alpha1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
+	"github.com/mediactl/clustarr/pkg/k8s"
 	"github.com/mediactl/clustarr/pkg/metadata"
 )
 
@@ -255,7 +256,7 @@ func DesiredEpisodes(
 
 		out = append(out, DesiredEpisode{
 			Name: name, SeasonNumber: ep.SeasonNumber, EpisodeNumber: ep.EpisodeNumber,
-			AbsoluteNumber: ep.AbsoluteNumber, Title: ep.Title, Overview: ep.Overview,
+			AbsoluteNumber: ep.AbsoluteNumber, Title: k8s.SanitizeText(ep.Title), Overview: k8s.SanitizeText(ep.Overview),
 			AirDate: ep.AirDate, RuntimeMinutes: ep.Runtime, TvdbID: tvdbID, PlexID: ep.PlexID, PlexConsulted: ep.PlexConsulted, Monitored: monitored,
 			Still: still(ep.Image),
 		})

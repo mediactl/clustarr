@@ -68,7 +68,7 @@ func (d *decider) pending(e *catalogv1alpha1.DownloadEntry) bool {
 		c, ok = ChooseClient(d.v.Clients, e.Release.Protocol, d.v.IndexerClient[e.Release.IndexerRef])
 	}
 	if !ok {
-		e.Message = clampString(fmt.Sprintf("waiting for an enabled %s DownloadClient", e.Release.Protocol), MaxEntryMessage)
+		e.Message = clampText(fmt.Sprintf("waiting for an enabled %s DownloadClient", e.Release.Protocol), MaxEntryMessage)
 		d.waiting(e, catalogv1alpha1.DeliveryReasonNoCapableAgent, e.Message)
 		d.at(d.now.Add(time.Minute))
 		return true
@@ -83,9 +83,9 @@ func (d *decider) pending(e *catalogv1alpha1.DownloadEntry) bool {
 		ordinal, ok, ready = ChooseSlot(c, d.v.Engines, ahead, d.now)
 		if !ok {
 			e.Client = c.Name
-			e.Message = clampString(fmt.Sprintf("waiting for a free transfer slot on DownloadClient %s", c.Name), MaxEntryMessage)
+			e.Message = clampText(fmt.Sprintf("waiting for a free transfer slot on DownloadClient %s", c.Name), MaxEntryMessage)
 			if !ready {
-				e.Message = clampString(fmt.Sprintf("waiting for an engine of DownloadClient %s to be ready", c.Name), MaxEntryMessage)
+				e.Message = clampText(fmt.Sprintf("waiting for an engine of DownloadClient %s to be ready", c.Name), MaxEntryMessage)
 			}
 			d.waiting(e, catalogv1alpha1.DeliveryReasonNoSlot, e.Message)
 			// Its place in the queue is when its release was chosen, kept
@@ -103,7 +103,7 @@ func (d *decider) pending(e *catalogv1alpha1.DownloadEntry) bool {
 		eng.Pinned++
 		d.v.Engines[name] = eng
 	} else if ordinal, ok = ChooseOrdinal(c, d.v.Engines, e.Release.InfoHash, e.Release.GUID, d.now); !ok {
-		e.Message = clampString(fmt.Sprintf("waiting for an engine of DownloadClient %s to be ready", c.Name), MaxEntryMessage)
+		e.Message = clampText(fmt.Sprintf("waiting for an engine of DownloadClient %s to be ready", c.Name), MaxEntryMessage)
 		d.waiting(e, catalogv1alpha1.DeliveryReasonEngineNotReady, e.Message)
 		d.at(d.now.Add(RepublishEvery))
 		return true
@@ -135,7 +135,7 @@ func isDirect(src commonv1.DownloadSource) bool {
 // waiting renders a refused dispatch on e.
 func (d *decider) waiting(e *catalogv1alpha1.DownloadEntry, reason, msg string) {
 	e.Dispatch.Delivery = &catalogv1alpha1.DeliveryState{
-		State: catalogv1alpha1.DeliveryWaiting, Reason: reason, Message: clampString(msg, 256),
+		State: catalogv1alpha1.DeliveryWaiting, Reason: reason, Message: clampText(msg, 256),
 	}
 }
 
@@ -196,7 +196,7 @@ func (d *decider) live(e *catalogv1alpha1.DownloadEntry, rec *schema.TransferRec
 		return true
 	case rec.HealthPaused:
 		e.Phase = commonv1.DownloadPhasePaused
-		e.Message = clampString(healthMessage(rec), MaxEntryMessage)
+		e.Message = clampText(healthMessage(rec), MaxEntryMessage)
 	case d.v.Intents.Paused[e.ID]:
 		e.Phase = commonv1.DownloadPhasePaused
 	case done:
@@ -256,7 +256,7 @@ func (d *decider) failed(e *catalogv1alpha1.DownloadEntry, rec *schema.TransferR
 		reason = commonv1.DownloadFailureWriteError
 	}
 	if rec.Stage == "" && (e.Phase == commonv1.DownloadPhaseAssigned || e.Phase == commonv1.DownloadPhasePending) {
-		d.event(EventWarning, ReasonDownloadAddFailed, "the engine could not add "+e.ID+": "+clampString(rec.Message, 512))
+		d.event(EventWarning, ReasonDownloadAddFailed, "the engine could not add "+e.ID+": "+clampText(rec.Message, 512))
 	}
 	switch {
 	case reason == commonv1.DownloadFailurePayloadUnavailable && imported(e):
@@ -416,7 +416,7 @@ func (d *decider) importStep(e *catalogv1alpha1.DownloadEntry) bool {
 			return true
 		}
 	case ImportReleaseFault:
-		d.toBlocklisted(e, commonv1.DownloadFailureImportRejected, clampString(sum.Message, 512))
+		d.toBlocklisted(e, commonv1.DownloadFailureImportRejected, clampText(sum.Message, 512))
 		return true
 	case ImportExpired:
 		d.toFailed(e, commonv1.DownloadFailureImportExpired, "the held import expired after "+ImportHoldRetention.String())
@@ -489,7 +489,7 @@ func (d *decider) toRemoving(e *catalogv1alpha1.DownloadEntry, why string) {
 		return
 	}
 	e.Phase = commonv1.DownloadPhaseRemoving
-	e.Message = clampString("removing: "+why, MaxEntryMessage)
+	e.Message = clampText("removing: "+why, MaxEntryMessage)
 	d.issue(e)
 }
 
@@ -498,7 +498,7 @@ func (d *decider) toRemoving(e *catalogv1alpha1.DownloadEntry, why string) {
 func (d *decider) toFailed(e *catalogv1alpha1.DownloadEntry, reason commonv1.DownloadFailureReason, msg string) {
 	e.Phase = commonv1.DownloadPhaseFailed
 	e.FailureReason = reason
-	e.Message = clampString(msg, MaxEntryMessage)
+	e.Message = clampText(msg, MaxEntryMessage)
 	d.failedNow(e)
 	d.issue(e)
 	d.history(e, ActionFailed, string(reason))
@@ -523,7 +523,7 @@ func (d *decider) toBlocklisted(e *catalogv1alpha1.DownloadEntry, reason commonv
 	}
 	e.Phase = commonv1.DownloadPhaseBlocklisted
 	e.FailureReason = reason
-	e.Message = clampString(msg, MaxEntryMessage)
+	e.Message = clampText(msg, MaxEntryMessage)
 	d.failedNow(e)
 	e.Block = &catalogv1alpha1.EntryBlock{Scope: ScopeFor(reason), Reason: reason, Seq: nextSeq(0, prev, d.now)}
 	d.issue(e)
