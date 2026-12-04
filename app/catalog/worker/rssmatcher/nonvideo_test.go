@@ -69,6 +69,9 @@ func TestNonVideoIndexKeys(t *testing.T) {
 	assert.Equal(t, []string{"batman"}, comicTitleKeys(&catalogv1alpha1.Comic{Status: catalogv1alpha1.ComicStatus{
 		Metadata: &catalogv1alpha1.ComicMetadata{Title: "Batman"},
 	}}))
+	assert.Equal(t, []string{"attack on titan", "shingeki no kyojin"}, comicTitleKeys(&catalogv1alpha1.Comic{Status: catalogv1alpha1.ComicStatus{
+		Metadata: &catalogv1alpha1.ComicMetadata{Title: "Attack on Titan", AlternateTitles: []string{"Shingeki no Kyojin", "Attack on Titan"}},
+	}}), "a manga is found by its romanized title too")
 	assert.Equal(t, []string{"batman-2016#50"}, issueKeys(&catalogv1alpha1.Issue{
 		Spec: catalogv1alpha1.IssueSpec{ComicRef: "batman-2016", Number: "050"},
 	}))

@@ -280,4 +280,12 @@ func TestNonVideoIdentities(t *testing.T) {
 		undated := IssueIdentity(&catalogv1alpha1.Issue{Spec: catalogv1alpha1.IssueSpec{Number: "51"}}, comic)
 		require.Zero(t, undated.Year, "an undated issue is not bounded by the volume's start year")
 	})
+
+	t.Run("issue: a manga's romanized title is its too", func(t *testing.T) {
+		comic := &catalogv1alpha1.Comic{Status: catalogv1alpha1.ComicStatus{Metadata: &catalogv1alpha1.ComicMetadata{
+			Title: "Attack on Titan", AlternateTitles: []string{"Shingeki no Kyojin"},
+		}}}
+		got := IssueIdentity(&catalogv1alpha1.Issue{Spec: catalogv1alpha1.IssueSpec{Number: "1"}}, comic)
+		require.Equal(t, []string{"Attack on Titan", "Shingeki no Kyojin"}, got.Titles)
+	})
 }

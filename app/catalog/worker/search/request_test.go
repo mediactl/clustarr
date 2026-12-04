@@ -23,6 +23,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	catalogv1alpha1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
 	"github.com/mediactl/clustarr/pkg/events/schema"
 )
@@ -317,4 +318,29 @@ func TestIssueAsStoredIsAPersonsSecondRequestForAPaddedNumber(t *testing.T) {
 	require.Empty(t, issueAsStored(req, ids, schema.SearchTask{UserInvoked: true, IndexOnly: true}), "the index is asked once")
 	require.Empty(t, issueAsStored(req, TargetIDs{Title: "Saga", Issue: "100"}, person), "a number that does not pad")
 	require.Empty(t, issueAsStored(req, TargetIDs{Title: "Saga"}, person), "a volume's search names no issue")
+}
+
+func TestIssueAlternatesAskUnderEachOfTheComicsOtherTitles(t *testing.T) {
+	comic := &catalogv1alpha1.Comic{Status: catalogv1alpha1.ComicStatus{Metadata: &catalogv1alpha1.ComicMetadata{
+		Title:           "Attack on Titan",
+		AlternateTitles: []string{"Shingeki no Kyojin", "attack on titan", "Shingeki no Kyojin!", "進撃の巨人", "AoT"},
+	}}}
+	iss := &catalogv1alpha1.Issue{Spec: catalogv1alpha1.IssueSpec{Number: "1"}}
+	titles := IssueIdentity(iss, comic).Titles
+	ids := TargetIDs{Title: comic.Status.Metadata.Title, Issue: iss.Spec.Number}
+	req := BuildSearchRequest("ns", commonv1.MediaKindIssue, ids, 100, true, nil, nil)
+
+	more := issueAlternates(req, ids, titles, schema.SearchTask{})
+	var texts []string
+	for _, r := range more {
+		texts = append(texts, r.Text)
+		require.Equal(t, req.Categories, r.Categories)
+	}
+	// The title in another case, a title whose query is the same and one
+	// in another script are not asked; two at most.
+	require.Equal(t, []string{"Shingeki no Kyojin 001", "AoT 001"}, texts)
+
+	require.Empty(t, issueAlternates(req, ids, titles, schema.SearchTask{IndexOnly: true}), "the index is asked once")
+	require.Empty(t, issueAlternates(req, TargetIDs{Title: "Attack on Titan"}, titles, schema.SearchTask{}), "a volume's search names no issue")
+	require.Empty(t, issueAlternates(req, ids, []string{"Attack on Titan"}, schema.SearchTask{}), "a comic with no other title asks once")
 }

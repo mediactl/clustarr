@@ -288,6 +288,44 @@ func issueAsStored(req schema.SearchRequest, ids TargetIDs, task schema.SearchTa
 	return []schema.SearchRequest{req}
 }
 
+// maxIssueAlternates bounds issueAlternates: each further request is one
+// more query of every indexer searched.
+const maxIssueAlternates = 2
+
+// issueAlternates are further requests of a search for a comic issue, one
+// for each of its comic's alternate titles (titles, the issue's identity:
+// the comic's title then its alternates) whose query differs from the
+// title's, two at most: a manga is released under its romanized title as
+// often as its English one ("Shingeki no Kyojin 001" for Attack on Titan),
+// which the identity accepts and a query of the title alone never finds.
+// A title in another script ("進撃の巨人") is no release's name on these
+// indexers and is not asked.
+// An anime series' season search asks under each of its season names the
+// same way (seasonNamed), automatic or not.
+func issueAlternates(req schema.SearchRequest, ids TargetIDs, titles []string, task schema.SearchTask) []schema.SearchRequest {
+	if task.IndexOnly || req.Kind != commonv1.MediaKindIssue || ids.Issue == "" {
+		return nil
+	}
+	seen := map[string]bool{strings.ToLower(queryTitle(ids.Title)): true}
+	var out []schema.SearchRequest
+	for _, t := range titles {
+		q := queryTitle(t)
+		if !strings.ContainsFunc(q, isASCIILetter) || seen[strings.ToLower(q)] {
+			continue
+		}
+		seen[strings.ToLower(q)] = true
+		r := req
+		r.Text = joinQuery(q, paddedIssue(ids.Issue))
+		out = append(out, r)
+		if len(out) == maxIssueAlternates {
+			break
+		}
+	}
+	return out
+}
+
+func isASCIILetter(r rune) bool { return r < 0x80 && unicode.IsLetter(r) }
+
 // searchCategories is the Newznab categories an automatic search of kind
 // asks for when the caller named none (an interactive Search's
 // spec.categories overrides it). Video keeps newznab.ByKind's parent
