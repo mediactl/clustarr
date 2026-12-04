@@ -556,3 +556,9 @@ Found and fixed, each with a test that fails without it:
   higher is now the track's and the other is left behind
   (`fileimport.betterTrackFile`). Two files of one quality still need a
   person.
+- **artist.nfo carries the MusicBrainz artist id as Plex reads it.** Plex's
+  NFO agent (`tv.plex.agents.nfo.music`) read the lower-case
+  `<musicbrainzartistid>` and matched an artist.nfo spelling it as Kodi's
+  wiki does (`musicBrainzArtistID`) by name alone (a PMS 1.43 section,
+  2026-12-03). Both spellings are written, in artist.nfo and album.nfo's
+  credits; every NFO's hash moves, so each is rewritten once.

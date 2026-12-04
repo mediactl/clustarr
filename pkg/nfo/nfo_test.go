@@ -141,7 +141,8 @@ func TestDatesAreReadInUTC(t *testing.T) {
 func TestEmptyValuesWriteNoElement(t *testing.T) {
 	a := &catalogv1.Artist{Spec: catalogv1.ArtistSpec{MusicBrainzID: "mbid"}}
 	doc := string(nfo.Artist(a, nil, ""))
-	assert.Equal(t, nfo.Header+"<artist>\n  <musicBrainzArtistID>mbid</musicBrainzArtistID>\n</artist>\n", doc)
+	assert.Equal(t, nfo.Header+"<artist>\n  <musicBrainzArtistID>mbid</musicBrainzArtistID>\n  <musicbrainzartistid>mbid</musicbrainzartistid>\n</artist>\n", doc,
+		"Kodi's spelling and Plex's")
 	al := &catalogv1.Album{Spec: catalogv1.AlbumSpec{ReleaseGroupID: "rg"}}
 	doc = string(nfo.Album(al, nil, ""))
 	assert.NotContains(t, doc, "<artist>")
@@ -154,7 +155,8 @@ func TestEmptyValuesWriteNoElement(t *testing.T) {
 // Kodi's albumArtistCredits, and a title's markup is escaped.
 func TestAlbumCarriesTheArtistFallbacksAndEscapes(t *testing.T) {
 	doc := string(nfo.Album(album(), artist(), ""))
-	assert.Contains(t, doc, "<albumArtistCredits>\n    <artist>Muse</artist>\n    <musicBrainzArtistID>9c9f1380-2516-4fc9-a3e6-f9f61941d090</musicBrainzArtistID>\n  </albumArtistCredits>")
+	assert.Contains(t, doc, "<albumArtistCredits>\n    <artist>Muse</artist>\n    <musicBrainzArtistID>9c9f1380-2516-4fc9-a3e6-f9f61941d090</musicBrainzArtistID>\n"+
+		"    <musicbrainzartistid>9c9f1380-2516-4fc9-a3e6-f9f61941d090</musicbrainzartistid>\n  </albumArtistCredits>")
 	assert.Contains(t, doc, "<artist>Muse</artist>\n  <albumartist>Muse</albumartist>")
 	assert.Contains(t, doc, "Time Is Running Out &lt;live&gt;")
 	assert.Contains(t, doc, "<releasedate>2004-03-15</releasedate>")
