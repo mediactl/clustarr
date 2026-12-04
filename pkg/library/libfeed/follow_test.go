@@ -20,6 +20,7 @@ package libfeed_test
 import (
 	"context"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -96,6 +97,35 @@ func TestAnExpiredCursorIsCountedNotSkipped(t *testing.T) {
 	mu.Lock()
 	defer mu.Unlock()
 	assert.Equal(t, 1, caughtUp, "caught up once, then followed")
+}
+
+// TestACatchUpThatReachesNoFurtherWaitsForTheNextWake: a catch-up that
+// answers the cursor it was given (the head behind the cursor) is tried
+// again at the next poll, not in a loop with no wait.
+func TestACatchUpThatReachesNoFurtherWaitsForTheNextWake(t *testing.T) {
+	st := librarytest.Start(t).Store(t, nil)
+	sch := st.Schemas().For(catalogv1.GroupVersion.WithKind("Issue"))
+	require.NotNil(t, sch)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	for _, n := range []string{"a", "b"} {
+		_, err := st.Create(ctx, issue(n), "clustarr")
+		require.NoError(t, err)
+	}
+	require.NoError(t, st.Trim(ctx, 0))
+	var calls atomic.Int64
+	f := &libfeed.Follower{
+		Store: st, Schema: sch, Poll: 100 * time.Millisecond, Consumer: "test-spin",
+		Handle:  func(context.Context, []library.Change, int64) error { return nil },
+		Expired: func(context.Context) (int64, error) { calls.Add(1); return 0, nil },
+	}
+	done := make(chan struct{})
+	go func() { defer close(done); f.Run(ctx, 0) }()
+	time.Sleep(550 * time.Millisecond)
+	cancel()
+	<-done
+	assert.Positive(t, calls.Load())
+	assert.LessOrEqual(t, calls.Load(), int64(8), "about one try per poll")
 }
 
 func counterValue(t *testing.T, c prometheus.Counter) float64 {
