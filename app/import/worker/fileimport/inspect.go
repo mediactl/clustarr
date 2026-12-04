@@ -882,8 +882,12 @@ func (w *Worker) inspectNonVideo(
 		}
 	}
 	// Every track takes one file (2026-11-10 design D6): the second file
-	// attributed to a track is held for a person with the first's name.
+	// attributed to a track is held for a person with the first's name --
+	// unless the two are of different qualities the profile ranks, when
+	// the better is the track's and the other is left behind
+	// (betterTrackFile).
 	taken := map[string]string{}
+	takenAt := map[string]int{}
 	proposed := &schema.ItemRef{Kind: objectKind(kind), Ref: schema.Ref{Namespace: ns, Name: plan.ref.Name}}
 	first := len(insp.Files)
 	err = w.walk(ctx, m, kind, root, task.Manual || task.Override, insp, func(path string, info os.FileInfo) error {
@@ -911,9 +915,22 @@ func (w *Worker) inspectNonVideo(
 			case id == "":
 				f.Rejections = append(f.Rejections, needsPersonRejection("%s", reason))
 			case taken[id] != "":
-				f.Rejections = append(f.Rejections, needsPersonRejection("%s and %s are both track %s of the selected release", taken[id], rel, id))
+				old := &insp.Files[takenAt[id]]
+				switch betterTrackFile(plan.profile, old.Frozen.Quality, f.Frozen.Quality) {
+				case -1:
+					f.Rejections = append(f.Rejections, incidentalRejection(
+						"%s: %s, of a better quality, is track %s", rel, taken[id], id))
+				case 1:
+					old.Frozen.Track = ""
+					old.Rejections = append(old.Rejections, incidentalRejection(
+						"%s: %s, of a better quality, is track %s", taken[id], rel, id))
+					taken[id], takenAt[id] = rel, len(insp.Files)
+					f.Frozen.Track = id
+				default:
+					f.Rejections = append(f.Rejections, needsPersonRejection("%s and %s are both track %s of the selected release", taken[id], rel, id))
+				}
 			default:
-				taken[id] = rel
+				taken[id], takenAt[id] = rel, len(insp.Files)
 				f.Frozen.Track = id
 			}
 		case commonv1.MediaKindAudiobook:
@@ -937,6 +954,34 @@ func (w *Worker) inspectNonVideo(
 		plan.placeParts(ctx, insp.Files[first:], root, task.Release.Title)
 	}
 	return err
+}
+
+// betterTrackFile compares two files of one track by the profile: -1 when
+// the first (the file taken) is of a quality it ranks above the second's,
+// 1 for the reverse, 0 when it ranks neither above the other (the same
+// quality, or two it does not rank). A release that carries each track
+// twice -- "[FLAC+MP3]", a folder of each -- held every track for a person;
+// two copies of one track in two formats are no guess to choose between.
+func betterTrackFile(p quality.Profile, taken, next *commonv1.Quality) int {
+	switch {
+	case taken == nil && next == nil:
+		return 0
+	case next == nil:
+		if _, ok := p.Index(*taken); ok {
+			return -1
+		}
+		return 0
+	case taken == nil:
+		if _, ok := p.Index(*next); ok {
+			return 1
+		}
+		return 0
+	case p.Outranks(*taken, *next):
+		return -1
+	case p.Outranks(*next, *taken):
+		return 1
+	}
+	return 0
 }
 
 // inspectDonor reads an audio donor's payload: its largest media or
