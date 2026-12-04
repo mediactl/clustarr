@@ -25,6 +25,7 @@ import (
 	catalogac "github.com/mediactl/clustarr/api/applyconfiguration/catalog/v1alpha1"
 	catalogv1alpha1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 	"github.com/mediactl/clustarr/app/catalog/controller/artist"
+	"github.com/mediactl/clustarr/pkg/k8s"
 	pkgmetadata "github.com/mediactl/clustarr/pkg/metadata"
 )
 
@@ -274,7 +275,7 @@ func BuildTracks(rel *pkgmetadata.AlbumRelease, files map[string]string) (tracks
 				WithMedium(medium.Position).
 				WithNumber(tr.Position).
 				WithAbsoluteNumber(absolute).
-				WithTitle(tr.Title).
+				WithTitle(k8s.SanitizeText(tr.Title)).
 				WithDurationMs(int32(tr.Duration.Milliseconds()))
 			if f := files[recordingID]; f != "" {
 				tc = tc.WithFileRef(f)
@@ -301,7 +302,7 @@ func TracksFromStatus(existing []catalogv1alpha1.Track, files map[string]string)
 			WithMedium(tr.Medium).
 			WithNumber(tr.Number).
 			WithAbsoluteNumber(tr.AbsoluteNumber).
-			WithTitle(tr.Title).
+			WithTitle(k8s.SanitizeText(tr.Title)).
 			WithDurationMs(tr.DurationMs)
 		// explicit is claimed only when set: BuildTracks never sets it, and a
 		// kept listing that claimed false where a synced one claims nothing
