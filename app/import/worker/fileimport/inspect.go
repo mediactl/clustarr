@@ -223,11 +223,15 @@ func (w *Worker) inspect(ctx context.Context, m events.Message, task *schema.Imp
 		return insp, w.inspectNonVideo(ctx, m, task, root, target, insp)
 	case ref.Kind == commonv1.MediaKindSeries || ref.Kind == commonv1.MediaKindEpisode:
 		return insp, w.inspectEpisodes(ctx, m, task, root, target, insp)
+	case ref.Kind == commonv1.MediaKindComic:
+		// A comic's download that keys no one issue: a volume pack, each
+		// file attributed by the issue its name numbers.
+		return insp, w.inspectIssuePack(ctx, m, task, root, target, insp)
 	}
-	// An artist, author or comic without an issue key holds no files
-	// itself: choosing which child they belong to is a guess (P53).
+	// An artist or author holds no files itself: choosing which child
+	// they belong to is a guess (P53).
 	insp.Rejections = append(insp.Rejections, blockedRejection(
-		"target %s is a %s, which holds no files itself; import it naming the album, book or issue the files belong to",
+		"target %s is a %s, which holds no files itself; import it naming the album or book the files belong to",
 		target, ref.Kind))
 	return insp, nil
 }

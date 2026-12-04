@@ -534,3 +534,12 @@ Found and fixed, each with a test that fails without it:
   (`itemread.Current`, Lidarr's UpgradeDiskSpecification skip), so a
   release of the album's own quality can fill the track; one whose files
   are tied to no track keeps its quality.
+- **A comic's volume pack imports.** A download keyed to no one issue (the
+  volume search's grab, design D10) was refused at inspect as a comic
+  "which holds no files itself", so every volume grab waited for a person.
+  `fileimport.inspectIssuePack` attributes each file to the issue its name
+  numbers (the comic parser, else the "{Series} c{issue}" preset), among
+  the comic's issues (`spec.comicRef`); a file naming another series (a
+  crossover in the pack), no number or a number the comic lacks is held,
+  never guessed. Each file is its issue's one file, judged as a single
+  issue's is.

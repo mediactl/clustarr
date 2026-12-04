@@ -162,7 +162,25 @@ func newWorld(t *testing.T) *world {
 		Spec:   catalogv1alpha1.AudiobookSpec{QualityProfileRef: "spoken", RootFolderRef: "audiobooks"},
 		Status: catalogv1alpha1.AudiobookStatus{Path: filepath.Join(wd.lib("audiobooks"), "Frank Herbert", "Dune")},
 	}
+	// A comic of three issues, for a volume pack.
+	comic := &catalogv1alpha1.Comic{
+		Name: "saga", Namespace: ns, UID: "saga-uid",
+		Spec: catalogv1alpha1.ComicSpec{QualityProfileRef: "comic", RootFolderRef: "comics"},
+		Status: catalogv1alpha1.ComicStatus{
+			Path:     filepath.Join(wd.lib("comics"), "Saga (2012)"),
+			Metadata: &catalogv1alpha1.ComicMetadata{Title: "Saga"},
+		},
+	}
+	issue := func(n string) *catalogv1alpha1.Issue {
+		return &catalogv1alpha1.Issue{
+			Name: "saga-" + n, Namespace: ns, UID: types.UID("saga-" + n + "-uid"),
+			Spec: catalogv1alpha1.IssueSpec{ComicRef: "saga", Number: n},
+		}
+	}
 	objs := []client.Object{
+		profile("comic", catalogv1alpha1.ProfileMediaKindComic, "digital", tier("digital", "CBZ", "CBR")),
+		root("comics", catalogv1alpha1.RootFolderKindComic, wd.lib("comics")),
+		comic, issue("1"), issue("2"), issue("3"),
 		profile("spoken", catalogv1alpha1.ProfileMediaKindAudiobook, "lossless", tier("lossless", "FLAC"), tier("lossy", "M4B", "MP3")),
 		profile("any-music", catalogv1alpha1.ProfileMediaKindMusic, "lossless", tier("lossless", "FLAC"), tier("lossy", "MP3-320")),
 		root("audiobooks", catalogv1alpha1.RootFolderKindAudiobook, wd.lib("audiobooks")),
@@ -186,6 +204,9 @@ func newWorld(t *testing.T) *world {
 		// filters by in its query; the fake client answers it from an index.
 		WithIndex(&catalogv1alpha1.Episode{}, "spec.seriesRef", func(o client.Object) []string {
 			return []string{o.(*catalogv1alpha1.Episode).Spec.SeriesRef}
+		}).
+		WithIndex(&catalogv1alpha1.Issue{}, "spec.comicRef", func(o client.Object) []string {
+			return []string{o.(*catalogv1alpha1.Issue).Spec.ComicRef}
 		}).
 		Build()
 
@@ -286,6 +307,10 @@ func (wd *world) grab(kind commonv1.MediaKind, name, title, contentRoot string) 
 		var ab catalogv1alpha1.Audiobook
 		require.NoError(wd.t, wd.c.Get(ctx, client.ObjectKey{Namespace: ns, Name: name}, &ab))
 		obj, profRef = &ab, ab.Spec.QualityProfileRef
+	case commonv1.MediaKindComic:
+		var co catalogv1alpha1.Comic
+		require.NoError(wd.t, wd.c.Get(ctx, client.ObjectKey{Namespace: ns, Name: name}, &co))
+		obj, profRef = &co, co.Spec.QualityProfileRef
 	default:
 		obj = &catalogv1alpha1.Artist{ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: name, UID: types.UID(name + "-uid")}}
 	}
@@ -300,6 +325,15 @@ func (wd *world) grab(kind commonv1.MediaKind, name, title, contentRoot string) 
 		require.NoError(wd.t, wd.c.List(ctx, &eps, client.InNamespace(ns)))
 		for _, e := range eps.Items {
 			targets = append(targets, schema.ItemRef{Kind: "Episode", Ref: schema.Ref{Namespace: ns, Name: e.Name, UID: string(e.UID)}})
+		}
+	}
+	if kind == commonv1.MediaKindComic {
+		// A volume grab covers the comic's issues.
+		targets = nil
+		var iss catalogv1alpha1.IssueList
+		require.NoError(wd.t, wd.c.List(ctx, &iss, client.InNamespace(ns)))
+		for _, is := range iss.Items {
+			targets = append(targets, schema.ItemRef{Kind: "Issue", Namespace: ns, Name: is.Name, UID: string(is.UID)})
 		}
 	}
 	wd.seq++
