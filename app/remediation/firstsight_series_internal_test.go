@@ -100,9 +100,10 @@ func TestTheFirstUnrelatedSeriesWriteAfterAStartWakesNoEpisode(t *testing.T) {
 
 	_, err := st.Patch(t.Context(), sch, "default", "show", []byte(`{"metadata":{"labels":{"tier":"gold"}}}`), "clustarr-ui", false)
 	require.NoError(t, err)
+	require.Eventually(t, func() bool { return len(seen()) >= 1 }, 5*time.Second, 10*time.Millisecond, "the source took the label")
 	_, err = st.Patch(t.Context(), sch, "default", "show", []byte(`{"status":{"phase":"Ready"}}`), "catalog", true)
 	require.NoError(t, err)
-	require.Eventually(t, func() bool { return len(seen()) >= 2 }, 5*time.Second, 10*time.Millisecond, "the source took both writes")
+	require.Eventually(t, func() bool { return len(seen()) >= 2 }, 5*time.Second, 10*time.Millisecond, "the source took the status")
 	assert.Empty(t, q.woken(), "a write that moves no compared value wakes nothing")
 
 	_, err = st.Patch(t.Context(), sch, "default", "show", []byte(`{"spec":{"monitored":false}}`), "clustarr-ui", false)
