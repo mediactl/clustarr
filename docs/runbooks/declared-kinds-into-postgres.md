@@ -162,6 +162,10 @@ Do not start before every item is true. A cluster-plex still in watch mode lists
    and a real copy of any other kind that reads 0 is refused and not marked, so a wrong
    `--namespace` cannot mark an empty table copied. Drop the flag if Comic is not 0 by then
    (it must name only kinds step 3 counted as 0).
+   The refusal comes when the copy reaches that kind, in the tool's kind order (Artist, Author,
+   Comic, Movie, Series): the kinds before it are already copied and marked, so the run again,
+   with the flag, needs `--replace` (the third rehearsal's first run without `--expect-empty`
+   stopped at Comic with Artist and Author written and Comic unmarked).
    `--kind` defaults to `Movie,Series,Artist,Author,Comic` (a comma list of any kind the store
    holds; a name it does not hold is an error). The dry run reads every object and writes
    nothing (it opens the store without migrating it: the five tables do not exist yet, which is
@@ -493,3 +497,28 @@ What the rehearsal changed in the text: the `-A` check's `grep` (it printed ever
 the audit's path (`/usr/bin/manager`), the old chart's RBAC before the reparent (the pod's role
 had no rule for the five), the head sequence after a `--replace`, and a note that a refused
 start has migrated the store.
+
+### As rehearsed on kind, the re-review's changes (2026-12-04, third rehearsal)
+
+A kind cluster of its own (`typed-rehearsal3`), the old release from `dd59dc52b` and the new one
+from `88b0a6de2` (it carries `b0c8fca3a`, the copy tool of the re-review), on the `config/e2e` rig.
+Seeded: Movie 5, Series 3, Artist 2, Author 1, Comic 0, and 9 children (6 Episodes, an Album, two
+Books; the old manager made two more Episodes). The steps were run from the runbook's own manifest
+(`ServiceAccount`, `Role`, `RoleBinding`, `Pod` of step 5, extracted from the text).
+
+| Step | What | Result | Time |
+| --- | --- | --- | --- |
+| 5 | the manifest applied, pod ready, `cp` of the 50 MB binary, dry run on the `librarycopy` ServiceAccount | listed all five kinds with no rule on `clustarr-manager`; the dry run flagged Comic (`WARNING: read 0 objects ...`) | 48 s, under 1 s |
+| 5 | a real copy with no `--expect-empty` | Artist and Author copied and marked; stopped at Comic: `the apiserver lists no comics ... Nothing was deleted or copied`, exit 1; `library.copied` had no Comic row, Movie and Series untouched | under 1 s |
+| 5 | the same with `--expect-empty Comic` | refused (Artist and Author hold rows); with `--replace` too: all five copied, Comic `read 0 wrote 0`, `library.copied` 5 rows (Comic 0), `--verify` 0 and 0 | under 1 s |
+| 5 | `--replace --kind Movie` with `movies.catalog.clustarr.io` made `served: false` | `the apiserver does not serve movies ... nothing was deleted or copied`, exit 1; 5 rows, head and marker unchanged. `--namespace nonexistent`: `forbidden` (the Role is namespaced) | under 1 s |
+| 8 | the new release on those rows | manager ready, no start refusal; no `forbidden` | 50 s to ready |
+| way back before 10 | scale to 0, step 1a `--forget-copy`, `truncate library.applied`, the old manifests | markers 0; old manager ready; children identical to before, plus two Episodes it made; the five CRs under their old uids | 30 s to ready |
+| forward again | the new release's manager | refused at once (`the apiserver still serves Artist, Author, Comic, Movie, Series ... holds no copy`), crash loop; after `--replace --expect-empty Comic` (manager at 0) it started | refusal in the same second |
+| 10 | strip, the `-A` check (empty), the finalizer count 0, the five CRDs deleted, then the pod, Role, RoleBinding and ServiceAccount | rows and children unchanged | 34 s (11 objects) |
+| way back after 10 | new release to 0, the five CRDs, the dump applied, the pod and its manifest again, `--reparent` dry run on the `librarycopy` ServiceAccount (no old-chart RBAC), `--write`, `--write` again, `truncate library.applied`, the old release | dry run: `restored under a new uid` 2 / 1 / 0 / 5 / 3, `not restored` 0, 11 child rows would change; `--write` rewrote 11 and `library.copied` went from 5 rows to 0; a second `--write` rewrote 0; the old manager ran 2.5 minutes: all 11 children kept, every owner reference names a restored uid, no delete | scale 11 s, CRDs and dump 6 s, old manager ready 30 s |
+
+What the rehearsal changed in the text: a note that a copy refused at an unnamed empty kind has
+already written the kinds before it, so the run again needs `--replace`. Rig quirks, not the
+runbook's: the new manager's autoscaler puts the agents back after a scale to 0 (scale again
+once the manager is gone, or delete the HPAs).
