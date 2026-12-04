@@ -130,3 +130,36 @@ func TestTheFirstEpisodeChangeAfterAStartWakes(t *testing.T) {
 	require.NoError(t, err)
 	require.Eventually(t, func() bool { return len(q.woken()) >= 2 }, 5*time.Second, 10*time.Millisecond, "and so does the next")
 }
+
+// TestTheFirstUnrelatedEpisodeWriteAfterAStartWakesNothing: an Episode's first
+// write after a start that moves nothing its watch compares -- a label, a
+// status field -- is a diff against the seed that changes no projection, and
+// wakes nothing; the toggle after it does. (A source that delivered each
+// row's first write as every projection changed woke a pass for each of
+// the ~28k Episodes written once after a start.)
+func TestTheFirstUnrelatedEpisodeWriteAfterAStartWakesNothing(t *testing.T) {
+	st := librarytest.Start(t).Store(t, nil)
+	sch := createRow(t, st, "Episode", &catalogv1alpha1.Episode{ObjectMeta: metav1.ObjectMeta{Namespace: "default", Name: "show-s01e01"},
+		Spec: catalogv1alpha1.EpisodeSpec{SeriesRef: "show", SeasonNumber: 1, EpisodeNumber: 1, Monitored: ptr.To(true)}})
+	w := rollup.Watch{Object: &catalogv1alpha1.Episode{},
+		Map: func(_ context.Context, o client.Object) []reconcile.Request {
+			return []reconcile.Request{{NamespacedName: types.NamespacedName{Namespace: o.GetNamespace(), Name: o.GetName()}}}
+		},
+		Predicates: []predicate.Predicate{k8s.UpdateOf(func(o client.Object) bool { return ptr.Deref(o.(*catalogv1alpha1.Episode).Spec.Monitored, true) })}}
+	projs, feed, err := feedOf("Episode/monitored", watchHandler(KindEpisode, w), w.Predicates, nil, nil)
+	require.NoError(t, err)
+	q := &wakeLog{}
+	seen := followFrom(t, st, sch, func() client.Object { return &catalogv1alpha1.Episode{} }, projs, feed, q)
+
+	_, err = st.Patch(t.Context(), sch, "default", "show-s01e01", []byte(`{"metadata":{"labels":{"tier":"gold"}}}`), "clustarr-ui", false)
+	require.NoError(t, err)
+	require.Eventually(t, func() bool { return len(seen()) >= 1 }, 5*time.Second, 10*time.Millisecond, "the source took the label")
+	_, err = st.Patch(t.Context(), sch, "default", "show-s01e01", []byte(`{"status":{"observedGeneration":1}}`), "catalog", true)
+	require.NoError(t, err)
+	require.Eventually(t, func() bool { return len(seen()) >= 2 }, 5*time.Second, 10*time.Millisecond, "the source took the status")
+	assert.Empty(t, q.woken(), "a write that moves no compared value wakes nothing")
+
+	_, err = st.Patch(t.Context(), sch, "default", "show-s01e01", []byte(`{"spec":{"monitored":false}}`), "clustarr-ui", false)
+	require.NoError(t, err)
+	require.Eventually(t, func() bool { return len(q.woken()) == 1 }, 5*time.Second, 10*time.Millisecond, "the toggle wakes")
+}
