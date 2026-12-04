@@ -56,10 +56,8 @@ type Projection struct {
 
 // Event is one change of an object as the source saw it.
 type Event struct {
-	// Type is Added at the object's first sight since the source started
-	// when the feed entry is its insert, Modified at a first sight of any
-	// other entry (every projection Changed, no Previous) and after,
-	// Deleted at its delete.
+	// Type is Added at the object's first sight since the source started,
+	// Modified after, Deleted at its delete.
 	Type watch.EventType
 	Key  types.NamespacedName
 	// Object is the object as it stands (as it was, at a delete); nil for a
@@ -182,17 +180,13 @@ func (s *feedSource[R]) deliver(ctx context.Context, c library.Change, q workque
 	if obj == nil {
 		return nil // the row went within the window: its delete comes next
 	}
-	s.changed(ctx, key, obj, c.Version, c.Op, q)
+	s.changed(ctx, key, obj, c.Version, q)
 	return nil
 }
 
-// changed delivers an object written: at first sight every projection
-// changed -- Added when the feed entry is an insert ('A'), Modified, with
-// no Previous, when it is any other op: the source started after the row
-// was written, so the change it reads is the row's first sight and not its
-// creation, and a consumer that acts on updates only must still wake. After
-// first sight, Modified with the projections whose values moved.
-func (s *feedSource[R]) changed(ctx context.Context, key types.NamespacedName, obj client.Object, seq int64, op byte, q workqueue.TypedRateLimitingInterface[R]) {
+// changed delivers an object written: Added at first sight, every
+// projection changed; Modified after, the projections whose values moved.
+func (s *feedSource[R]) changed(ctx context.Context, key types.NamespacedName, obj client.Object, seq int64, q workqueue.TypedRateLimitingInterface[R]) {
 	e := Event{Type: watch.Modified, Key: key, Object: obj, Seq: seq, Changed: map[string]bool{}}
 	next := &memo{hashes: make([]uint64, len(s.o.Projections))}
 	s.mu.Lock()
@@ -216,7 +210,7 @@ func (s *feedSource[R]) changed(ctx context.Context, key types.NamespacedName, o
 			}
 		}
 	}
-	if old == nil && op == 'A' {
+	if old == nil {
 		e.Type = watch.Added
 	}
 	s.seen[key] = next
@@ -278,7 +272,7 @@ func (s *feedSource[R]) catchUp(ctx context.Context, q workqueue.TypedRateLimiti
 				return 0, fmt.Errorf("libfeed: decode %s %s/%s: %w", s.o.Schema.GVK.Kind, raw.Namespace, raw.Name, err)
 			}
 			obj.SetResourceVersion(strconv.FormatInt(raw.Version, 10))
-			s.changed(ctx, types.NamespacedName{Namespace: raw.Namespace, Name: raw.Name}, obj, raw.Version, 'M', q)
+			s.changed(ctx, types.NamespacedName{Namespace: raw.Namespace, Name: raw.Name}, obj, raw.Version, q)
 			since = raw.Version
 			rows++
 		}

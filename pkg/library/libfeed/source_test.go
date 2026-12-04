@@ -191,8 +191,8 @@ func TestAnExpiredSourceCatchesUpAndLosesNothing(t *testing.T) {
 	for _, e := range r.take(3) {
 		got[e.Key.Name] = e.Type
 	}
-	assert.Equal(t, map[string]watch.EventType{"new": watch.Modified, "old": watch.Modified, "gone": watch.Deleted}, got,
-		"every row written since the position (a change at first sight: whether the row is new is not known), and the delete")
+	assert.Equal(t, map[string]watch.EventType{"new": watch.Added, "old": watch.Added, "gone": watch.Deleted}, got,
+		"every row written since the position, and the delete")
 }
 
 func gaugeValue(t *testing.T, g interface{ Write(*dto.Metric) error }) float64 {
@@ -200,25 +200,4 @@ func gaugeValue(t *testing.T, g interface{ Write(*dto.Metric) error }) float64 {
 	var m dto.Metric
 	require.NoError(t, g.Write(&m))
 	return m.GetGauge().GetValue()
-}
-
-// TestAFirstSightOfAChangeIsAChange: a source that starts after a row was
-// written sees that row's next write as its first sight; the feed entry is a
-// change ('M'), so the event is Modified with every projection Changed and no
-// Previous, and a consumer that acts on updates only still wakes. A row
-// created after the start stays Added.
-func TestAFirstSightOfAChangeIsAChange(t *testing.T) {
-	r := newFeedRig(t)
-	r.write("saga-1", false, "")
-	defer r.run(nil, nil)()
-
-	r.write("saga-1", true, "")
-	e := r.take(1)[0]
-	assert.Equal(t, watch.Modified, e.Type, "a change at first sight is not an addition")
-	assert.Equal(t, map[string]bool{"monitored": true, "labels": true}, e.Changed, "every projection changed")
-	assert.Nil(t, e.Previous, "no previous value")
-
-	r.write("saga-2", false, "")
-	e = r.take(1)[0]
-	assert.Equal(t, watch.Added, e.Type, "a create after the start is an addition")
 }
