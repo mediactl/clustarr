@@ -76,7 +76,7 @@ Do not start before every item is true. A cluster-plex still in watch mode lists
    autoscalers: scaling to 0 turns each off until its Deployment scales up again (the ui's
    needs `kubectl scale deploy/clustarr-ui --replicas=1` after the Helm run). Wait for the pods
    to go. The transcode pools and the download engines write no Kubernetes object and may run.
-   Wait until the manager's lease has lapsed (about 15 s after its pod exits):
+   Wait until the manager's lease is free (a clean stop releases it at once; after a crash it lapses a lease duration, 60 s, after the last renewal):
    `$K get lease manager.clustarr.io -o jsonpath='{.spec.holderIdentity}'` prints nothing, or
    its renew time is more than a lease duration old. `librarycopy` checks this itself.
 3. **Count what is there.** One request, from the apiserver's metrics, not a list of each kind:
@@ -152,6 +152,13 @@ Do not start before every item is true. A cluster-plex still in watch mode lists
        - name: CLUSTARR_LIBRARY_DSN
          valueFrom: {secretKeyRef: {name: clustarr-postgres-app, key: uri}}
    ```
+   The pod's DSN is the `clustarr-postgres-app` Secret. Check it: talos sets no
+   `library.existingSecret` (checked 2026-12-04, and the Secret `clustarr-postgres-app` exists);
+   if a release sets one, name that Secret in the manifest instead.
+   The pod ends after an hour (`sleep 3600`, `restartPolicy: Never`), and `/tmp` does not
+   survive a restart: **every use after the first hour, including both ways back, starts by
+   deleting the pod and applying this manifest again, then copying the binary in** (below),
+   whatever step 9 says about keeping it.
    `$K apply -f librarycopy-pod.yaml`, wait for it to run, `$K cp librarycopy librarycopy:/tmp/librarycopy -c copy`,
    `$K exec librarycopy -- chmod +x /tmp/librarycopy`. Then:
    ```sh
@@ -253,8 +260,9 @@ Do not start before every item is true. A cluster-plex still in watch mode lists
      for movies and series in the ui; cluster-plex's sync applying 0 and deleting 0; a new grab
      imported end to end; `kubectl exec <manager pod> -- /usr/bin/manager library audit` after the start (the image has no `manager` on its PATH; the answer is "the leader's pacer starts it within a minute", and `clustarr_audit_ondemand_remaining` falling to 0 is its end)
      (the on-demand audit, ADR-0025);
-   - keep the `librarycopy` pod, its ServiceAccount, Role and RoleBinding through the
-     confidence period: both ways back use them.
+   - keep the `librarycopy` ServiceAccount, Role and RoleBinding through the confidence
+     period: both ways back use them. The pod itself is Completed after its hour: both ways
+     back delete it and re-create it from step 5's manifest, and copy the binary in again.
 10. **After the confidence period: delete the five CRDs.** A separate, later window with no
     scaling; it needs the owner's word. Until it, going back keeps every uid. Strip the
     finalizers of **every object the apiserver lists**, by kind, not those in the store: a
@@ -272,8 +280,8 @@ Do not start before every item is true. A cluster-plex still in watch mode lists
       artists.catalog.clustarr.io authors.catalog.clustarr.io comics.catalog.clustarr.io
     $K delete pod librarycopy; $K delete role,rolebinding,serviceaccount librarycopy
     ```
-    (Recreate the pod and its ServiceAccount, Role and RoleBinding from step 5's manifest if the
-    way back after step 10 is needed.)
+    (Re-create the librarycopy pod, its ServiceAccount, Role and RoleBinding from step 5's
+    manifest, and copy the binary in, if the way back after step 10 is needed.)
     The `-A` line must print nothing (the copy and the strip took `clustarr-system` only; an
     object in another namespace needs the same strip with its `-n`). Its `grep` anchors on the
     line's start: with several kinds `kubectl get -A` puts the namespace first, so the pattern
@@ -284,9 +292,12 @@ Do not start before every item is true. A cluster-plex still in watch mode lists
     prints 0. Plan the time: the strip took 128 s for 2,445 objects on the kind rig (one
     `patch` call per 100 names, four at a time), the deletion of the five CRDs 11 s. **After
     this step going back is the way back after step 10, below: new uids, the reparent tool,
-    and a known loss.** Capture the dump again first if rows changed since step 4 and the way
-    back should keep them: `kubectl get` is gone once the CRDs are, so the only record of
-    what the apiserver held is step 4's file.
+    and a known loss.** The dump of step 4 is the only record of what the apiserver held,
+    and `kubectl get` is gone once the CRDs are. It captures custom resources, not rows: an
+    item made after step 4 (a row only) is not in it, so the way back after step 10 does not
+    bring it back and the reparent cannot name it. Capture the dump again first only if a
+    custom resource changed since step 4; the way back stands on step 4's dump naming every
+    object that has children.
 
 ## The checks after (step 10)
 
@@ -309,9 +320,11 @@ want.
 ### Before step 10 (the five CRDs and their objects are installed): every uid kept
 
 1. Scale the new release to 0 (all of it, as in step 2).
-1a. **Clear the copy markers**, from the `librarycopy` pod (re-create it as in step 5 if it was
-   deleted): `$K exec librarycopy -- /tmp/librarycopy --forget-copy` (all five kinds; `--kind`
-   narrows it). It refuses while the manager's lease is held. Without it, going forward again
+1a. **Clear the copy markers**, from the `librarycopy` pod: re-create the librarycopy pod
+   (step 5's manifest: `$K delete pod librarycopy --ignore-not-found`, apply it, wait for it to
+   run) and copy the binary in (`$K cp librarycopy librarycopy:/tmp/librarycopy -c copy`,
+   `chmod +x`), then `$K exec librarycopy -- /tmp/librarycopy --namespace clustarr-system --forget-copy`
+   (all five kinds; `--kind` narrows it; the marker is per kind and namespace). It refuses while the manager's lease is held. Without it, going forward again
    would pass the start guard over rows that are stale.
 2. Start the old release (old chart and images, its RBAC with them). Nothing was restored: the
    custom resources were never touched, so each Movie, Series, Artist, Author and Comic is
@@ -327,7 +340,9 @@ Album, Book, Audiobook, Issue, MediaFile) keeps what the new release did to it, 
 release reads.
 
 Going forward again after this: the five tables hold the first copy, step 1a cleared
-`library.copied`, and the custom resources may have changed since. With the markers cleared,
+`library.copied`, and the old release changed the custom resources since. **Repeat step 3
+(the counts) and step 4 (the dump) first**, from the old release's state: the dump is what the
+way back after step 10 stands on, and it must name every object. With the markers cleared,
 the new release's manager refuses to start until `librarycopy --replace` has copied again;
 that is the intended order. `librarycopy` refuses a kind with rows:
 run it with `--replace` (manager at 0), which deletes the kind's rows and copies afresh, and
@@ -355,8 +370,8 @@ children are reparented.
    jq '{apiVersion:"v1",kind:"List",items:[.items[]|del(.status,.metadata.uid,.metadata.resourceVersion,.metadata.managedFields,.metadata.generation,.metadata.creationTimestamp)]}' declared-kinds-<date>.json \
      | $K apply --server-side --force-conflicts -f -
    ```
-4. **Reparent**, from the `librarycopy` pod (re-apply step 5's ServiceAccount, Role, RoleBinding
-   and Pod and copy the binary in again: the step 10 above deleted them, and the new chart's
+4. **Reparent**, from the `librarycopy` pod: re-create the librarycopy pod (step 5's manifest,
+   with its ServiceAccount, Role and RoleBinding) and copy the binary in (the step 10 above deleted them, and the new chart's
    `clustarr-manager` has no rule for the five; same DSN; it opens the store without
    migrating and writes nothing unless `--write`). It reads the dump (old uid by kind, namespace
    and name), lists the restored objects (new uid by name) and rewrites, in every table of the
@@ -392,7 +407,8 @@ the restored objects have new uids, and the tool has no handle on that store, so
 remapped: the old release's reaper deletes it after its 30-minute grace and the metadata gateway
 fetches it again. The five tables in the store are then unused.
 
-Going forward again after this one is the same as after the first: `--replace`. The old
+Going forward again after this one is the same as after the first: repeat steps 3 and 4 (the
+old release changed the custom resources), then `--replace`. The old
 release's artwork under the old uids stays in the object store until the old reaper's grace
 (30 minutes) ends; the restored objects fetch theirs again under their new uids from
 `spec.artwork`, or from their providers.
