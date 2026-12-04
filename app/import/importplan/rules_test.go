@@ -378,6 +378,82 @@ func TestImportplanCarriesEveryRuleOfFileimport(t *testing.T) {
 		concluded(t, g.inspected(), commonv1.ImportClassNeedsPerson, lifecycle.ImportHeld, "needs a manual import")
 	})
 
+	t.Run("P64 an album's tracks each fill or upgrade their own track", func(t *testing.T) {
+		wd := newWorld(t)
+		var alb catalogv1alpha1.Album
+		require.NoError(t, wd.c.Get(t.Context(), clientKey("ok-computer"), &alb))
+		alb.Spec.QualityProfileRef = new("any-music")
+		require.NoError(t, wd.c.Update(t.Context(), &alb))
+		tied := func(name, track, file, q string) *catalogv1alpha1.MediaFile {
+			folder := filepath.Join(wd.lib("music"), "Radiohead", "OK Computer (1997)")
+			mf := wd.mediaFile(name, commonv1.MediaKindAlbum, "ok-computer", filepath.Join(folder, file), q)
+			mf.Spec.MediaRef.Track = track
+			return mf
+		}
+
+		// Airbag has its FLAC; Paranoid Android is missing.
+		wd.add(tied("ok-computer-airbag", "airbag", "01 - Airbag.flac", "FLAC"))
+		root := wd.payload(map[string]int64{"01 - Airbag.flac": 30 << 20, "02 - Paranoid Android.flac": 30 << 20})
+		g := wd.grab(commonv1.MediaKindAlbum, "ok-computer", "Radiohead-OK.Computer-1997-FLAC", root)
+		dec := g.inspected()
+		mv := g.plan().Plan.Moves
+		require.Len(t, mv, 1, "the missing track is filled, the one it has is not an upgrade")
+		assert.Equal(t, "paranoid-android", mv[0].Frozen.Track)
+		assert.Empty(t, g.plan().Plan.Replaces)
+		assert.Contains(t, dec.Summary.Message, "01 - Airbag.flac")
+
+		// Both at MP3-320: a FLAC release upgrades each, replacing that
+		// track's file alone.
+		wd = newWorld(t)
+		require.NoError(t, wd.c.Get(t.Context(), clientKey("ok-computer"), &alb))
+		alb.Spec.QualityProfileRef = new("any-music")
+		require.NoError(t, wd.c.Update(t.Context(), &alb))
+		wd.add(tied("ok-computer-airbag", "airbag", "01 - Airbag.mp3", "MP3-320"),
+			tied("ok-computer-paranoid", "paranoid-android", "02 - Paranoid Android.mp3", "MP3-320"))
+		root = wd.payload(map[string]int64{"01 - Airbag.flac": 30 << 20, "02 - Paranoid Android.flac": 30 << 20})
+		h := wd.grab(commonv1.MediaKindAlbum, "ok-computer", "Radiohead-OK.Computer-1997-FLAC", root)
+		h.inspected()
+		require.Len(t, h.plan().Plan.Moves, 2)
+		byTrack := map[string]string{}
+		for _, m := range h.plan().Plan.Moves {
+			byTrack[m.Frozen.Track] = filepath.Base(m.Dest)
+		}
+		assert.Equal(t, map[string]string{"airbag": "01 - Airbag.flac", "paranoid-android": "02 - Paranoid Android.flac"}, byTrack)
+		var replaced []string
+		for _, r := range h.plan().Plan.Replaces {
+			replaced = append(replaced, r.Name)
+		}
+		assert.ElementsMatch(t, []string{"ok-computer-airbag", "ok-computer-paranoid"}, replaced, "each track's MP3 goes")
+	})
+
+	t.Run("P64 an audiobook is upgraded as a whole set or not at all", func(t *testing.T) {
+		part := func(wd *world, name, file, q string) *catalogv1alpha1.MediaFile {
+			return wd.mediaFile(name, commonv1.MediaKindAudiobook, "dune-audiobook",
+				filepath.Join(wd.lib("audiobooks"), "Frank Herbert", "Dune", file), q)
+		}
+		wd := newWorld(t)
+		wd.add(part(wd, "dune-1", "Dune - Part 1.mp3", "MP3"), part(wd, "dune-2", "Dune - Part 2.mp3", "MP3"))
+		root := wd.payload(map[string]int64{"Dune Part 1.flac": 300 << 20, "Dune Part 2.flac": 300 << 20})
+		g := wd.grab(commonv1.MediaKindAudiobook, "dune-audiobook", "Frank Herbert - Dune [FLAC]", root)
+		g.inspected()
+		assert.Len(t, g.plan().Plan.Moves, 2)
+		var replaced []string
+		for _, r := range g.plan().Plan.Replaces {
+			replaced = append(replaced, r.Name)
+		}
+		assert.ElementsMatch(t, []string{"dune-1", "dune-2"}, replaced, "every old part goes")
+
+		// No upgrade: refused, the parts kept.
+		same := wd.payload(map[string]int64{"Dune Part 1.mp3": 30 << 20, "Dune Part 2.mp3": 30 << 20})
+		h := wd.grab(commonv1.MediaKindAudiobook, "dune-audiobook", "Frank Herbert - Dune [MP3]", same)
+		concluded(t, h.inspected(), commonv1.ImportClassItemState, lifecycle.ImportHeld, "does not take these files")
+
+		// An upgrade in part: nothing placed beside the old parts.
+		mixed := wd.payload(map[string]int64{"Dune Part 1.flac": 300 << 20, "Dune Part 2.m4a": 30 << 20})
+		k := wd.grab(commonv1.MediaKindAudiobook, "dune-audiobook", "Frank Herbert - Dune [FLAC]", mixed)
+		concluded(t, k.inspected(), commonv1.ImportClassNeedsPerson, lifecycle.ImportHeld, "kept the audiobook's 2 part(s)")
+	})
+
 	t.Run("P65 a manual import replaces a multi-file item all or nothing", func(t *testing.T) {
 		wd := newWorld(t)
 		folder := filepath.Join(wd.lib("music"), "Radiohead", "OK Computer (1997)")

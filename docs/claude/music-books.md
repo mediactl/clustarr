@@ -513,3 +513,24 @@ Found and fixed, each with a test that fails without it:
   any point ("Saga 001", "Spider-Man 001.1"); "Saga 1" matched no scene or
   DCP release on a word-matching indexer or in the release index. A
   person's search also asks for the number as stored (`issueAsStored`).
+- **Not built: structured t=music / t=book queries.** Lidarr and Readarr ask
+  an indexer that lists artist/album or author/title under its music or
+  book mode by those fields first, then by text when that finds nothing.
+  No indexer on talos lists any of them (2026-12-03: one lists `audio: q`,
+  one `music: q` and `book: q`), and a Cardigann definition reads
+  `.Keywords` alone, so a structured query there searched nothing; the text
+  query reaches every indexer. Build it with a text tier behind it when an
+  indexer that lists the fields is in use.
+- **An album's grab fills and upgrades it without a person** (P64 as
+  revised): each track file is judged against that track's file alone --
+  none, and it fills the track; one, and it replaces it when an upgrade --
+  as Lidarr imports per track (`importplan.multiFileCompared`). An
+  audiobook's parts are judged against its lowest part and replace every
+  part as a set, or none: a release imported in part is held with the parts
+  kept. Every monitored album short of a track or below its cutoff was
+  grabbed and then held "needs a manual import". An album with a file tied
+  to no track (imported before D6, not rescanned) still needs a person.
+  The search decides an album with a track missing as having no file
+  (`itemread.Current`, Lidarr's UpgradeDiskSpecification skip), so a
+  release of the album's own quality can fill the track; one whose files
+  are tied to no track keeps its quality.

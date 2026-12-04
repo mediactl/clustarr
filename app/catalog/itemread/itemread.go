@@ -323,7 +323,21 @@ func Current(ctx context.Context, r client.Reader, item client.Object) (*decisio
 	case *catalogv1alpha1.Issue:
 		hasFile, ref = t.Status.HasFile, t.Status.FileRef
 	case *catalogv1alpha1.Album:
-		if t.Status.FileQuality != nil {
+		// An album with a track of its selected release missing is
+		// decided as having no file (Lidarr's UpgradeDiskSpecification
+		// skips the upgrade check while TracksWithoutFiles holds): it is
+		// below its cutoff for the track, not for its files' quality, and
+		// against its lowest file a release of the same quality was "not
+		// an upgrade", so the search the TracksMissing reason asks for
+		// could approve nothing that fills the track. The import still
+		// judges each track it would replace (importplan's per-track gate).
+		// An album whose files are tied to no track (imported before
+		// design D6, not rescanned since) keeps its files' quality: the
+		// import cannot tell which of its tracks such a file is, so it
+		// holds a release for a person, and searching again would only
+		// grab one more.
+		missing := t.Status.CutoffReason == commonv1.CutoffReasonTracksMissing && t.Status.TrackFileCount > 0
+		if t.Status.FileQuality != nil && !missing {
 			return &decision.Current{Quality: *t.Status.FileQuality, FormatScore: int(t.Status.FileFormatScore)}, nil
 		}
 		return nil, nil
