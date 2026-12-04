@@ -49,9 +49,24 @@ import (
 type Projection struct {
 	Name string
 	Of   func(client.Object) string
+	// Read, when set, is Of with a context, for a projection that reads
+	// other state (a map that asks the store): the source evaluates it with
+	// its own context, and the seed after its snapshot closes, never while
+	// the snapshot's connection is held, against the state then current; a
+	// later change diffs against that. Of must still answer the same, for a
+	// caller with no context.
+	Read func(context.Context, client.Object) string
 	// Keep stores the value itself, which an event's Previous carries
 	// when it changes and at a delete; otherwise only its hash is kept.
 	Keep bool
+}
+
+// Value is the projection's value of obj.
+func (p Projection) Value(ctx context.Context, obj client.Object) string {
+	if p.Read != nil {
+		return p.Read(ctx, obj)
+	}
+	return p.Of(obj)
 }
 
 // Event is one change of an object as the source saw it.
@@ -102,6 +117,10 @@ type SourceOptions[R comparable] struct {
 	// afterSeedRow, in a test, runs after each row the seed reads.
 	afterSeedRow func()
 }
+
+// seedSlots bounds the seeds running at once in a process, so a start never
+// takes more than a few of the store's connections for its snapshots.
+var seedSlots = make(chan struct{}, 2)
 
 // memo is what the source keeps of one object: a hash per projection, and
 // the kept projections' values.
@@ -180,6 +199,12 @@ func (s *feedSource[R]) start(ctx context.Context) (int64, error) {
 // seed keeps the projections of every row of the kind and answers the
 // sequence number its snapshot was taken at.
 func (s *feedSource[R]) seed(ctx context.Context) (int64, error) {
+	select {
+	case seedSlots <- struct{}{}:
+		defer func() { <-seedSlots }()
+	case <-ctx.Done():
+		return 0, ctx.Err()
+	}
 	rc := library.NewReadClient(nil, s.o.Store, false)
 	meta, err := rc.ListBytes(ctx, s.o.Schema, library.RowQuery{}, func(raw library.Raw) error {
 		obj := s.o.New()
@@ -187,7 +212,7 @@ func (s *feedSource[R]) seed(ctx context.Context) (int64, error) {
 			return fmt.Errorf("decode %s %s/%s: %w", s.o.Schema.GVK.Kind, raw.Namespace, raw.Name, err)
 		}
 		s.mu.Lock()
-		s.seen[types.NamespacedName{Namespace: raw.Namespace, Name: raw.Name}] = s.memoOf(obj)
+		s.seen[types.NamespacedName{Namespace: raw.Namespace, Name: raw.Name}] = s.memoOf(ctx, obj, true)
 		s.mu.Unlock()
 		if s.o.afterSeedRow != nil {
 			s.o.afterSeedRow()
@@ -197,15 +222,84 @@ func (s *feedSource[R]) seed(ctx context.Context) (int64, error) {
 	if err != nil {
 		return 0, fmt.Errorf("libfeed: seed %s's %s: %w", s.o.Consumer, s.o.Schema.GVK.Kind, err)
 	}
+	if err := s.seedReads(ctx); err != nil {
+		return 0, fmt.Errorf("libfeed: seed %s's %s: %w", s.o.Consumer, s.o.Schema.GVK.Kind, err)
+	}
 	s.gauge()
 	return meta.Version, nil
 }
 
-// memoOf is what the source keeps of obj.
-func (s *feedSource[R]) memoOf(obj client.Object) *memo {
+// seedReads fills the projections that read other state, for the rows the
+// snapshot kept, in pages with no connection held between them: the rows
+// as they stand now. A row written since the snapshot is in the feed past
+// the snapshot's number and diffs against these values; one that went has
+// no entry kept here and its delete is delivered from the feed.
+func (s *feedSource[R]) seedReads(ctx context.Context) error {
+	var reads []int
+	for i, p := range s.o.Projections {
+		if p.Read != nil {
+			reads = append(reads, i)
+		}
+	}
+	if len(reads) == 0 {
+		return nil
+	}
+	since := int64(0)
+	for {
+		page, err := s.o.Store.RowsSince(ctx, s.o.Schema, since, catchUpPage)
+		if err != nil {
+			return err
+		}
+		for _, raw := range page {
+			since = raw.Version
+			key := types.NamespacedName{Namespace: raw.Namespace, Name: raw.Name}
+			s.mu.Lock()
+			m := s.seen[key]
+			s.mu.Unlock()
+			if m == nil {
+				continue // made since the snapshot: the feed delivers it as new
+			}
+			obj := s.o.New()
+			if err := json.Unmarshal(raw.Body, obj); err != nil {
+				return fmt.Errorf("decode %s %s: %w", s.o.Schema.GVK.Kind, key, err)
+			}
+			hashes := make([]uint64, len(reads))
+			kept := make([]string, len(reads))
+			for j, i := range reads {
+				kept[j] = s.o.Projections[i].Read(ctx, obj)
+				hashes[j] = hash(kept[j])
+			}
+			s.mu.Lock()
+			for j, i := range reads {
+				m.hashes[i] = hashes[j]
+				if s.o.Projections[i].Keep {
+					if m.kept == nil {
+						m.kept = map[string]string{}
+					}
+					m.kept[s.o.Projections[i].Name] = kept[j]
+				}
+			}
+			s.mu.Unlock()
+		}
+		if len(page) < catchUpPage {
+			return nil
+		}
+	}
+}
+
+// memoOf is what the source keeps of obj. In the seed's snapshot a projection that reads other state is left for seedReads.
+func (s *feedSource[R]) memoOf(ctx context.Context, obj client.Object, snapshot bool) *memo {
 	m := &memo{hashes: make([]uint64, len(s.o.Projections))}
 	for i, p := range s.o.Projections {
-		v := p.Of(obj)
+		var v string
+		switch {
+		case p.Read == nil:
+			v = p.Of(obj)
+		case snapshot:
+			continue
+		default:
+			v = p.Read(ctx, obj)
+		}
 		m.hashes[i] = hash(v)
 		if p.Keep {
 			if m.kept == nil {
@@ -235,6 +329,14 @@ func (s *feedSource[R]) deliver(ctx context.Context, c library.Change, q workque
 	if obj == nil {
 		return nil // the row went within the window: its delete comes next
 	}
+	if c.Op == 'A' {
+		// A row made: whatever is kept of one by this name is of a row that
+		// went (deleted and made again within one window, or a delete a
+		// trimmed gap hid), so this is its first sight.
+		s.mu.Lock()
+		delete(s.seen, key)
+		s.mu.Unlock()
+	}
 	s.changed(ctx, key, obj, c.Version, q)
 	return nil
 }
@@ -244,7 +346,7 @@ func (s *feedSource[R]) deliver(ctx context.Context, c library.Change, q workque
 // row the seed read is not at first sight.
 func (s *feedSource[R]) changed(ctx context.Context, key types.NamespacedName, obj client.Object, seq int64, q workqueue.TypedRateLimitingInterface[R]) {
 	e := Event{Type: watch.Modified, Key: key, Object: obj, Seq: seq, Changed: map[string]bool{}}
-	next := s.memoOf(obj)
+	next := s.memoOf(ctx, obj, false)
 	s.mu.Lock()
 	old := s.seen[key]
 	for i, p := range s.o.Projections {
@@ -285,7 +387,7 @@ func (s *feedSource[R]) deleted(ctx context.Context, key types.NamespacedName, o
 		case old != nil:
 			e.Previous[p.Name] = old.kept[p.Name]
 		case obj != nil:
-			e.Previous[p.Name] = p.Of(obj)
+			e.Previous[p.Name] = p.Value(ctx, obj)
 		}
 	}
 	s.o.Handle(ctx, e, q)
