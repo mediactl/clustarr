@@ -562,3 +562,33 @@ Found and fixed, each with a test that fails without it:
   wiki does (`musicBrainzArtistID`) by name alone (a PMS 1.43 section,
   2026-12-03). Both spellings are written, in artist.nfo and album.nfo's
   credits; every NFO's hash moves, so each is rewritten once.
+- **Music and audiobooks reach Plex as native sections** (cluster-plex
+  b5e70cf, `native: true` on a `plex.libraries` entry). PMS refuses a custom
+  provider for types 8/9/10 (ADR-0022), so cluster-plex creates a Plex Music
+  section (type 8, scanner Plex Music) on one of Plex's own agents and owns
+  nothing in it: no projection, no seeding, no scan diversion, Plex's
+  analysis settings. The chart carries both entries commented out until the
+  cluster-plex dependency is raised (an older one refuses type artist).
+  Proven against a throwaway `plexinc/pms-docker:1.43.5.11079` with a tree
+  built from `pkg/nfo`'s goldens:
+  - the provisioner's create took the legacy form (`POST
+    /library/sections`, type=artist) and a second run wrote nothing;
+    `preferences` reached the section once (`respectTags`,
+    `enableTrackOffsets`: the audiobook entry's);
+  - **the built-in `tv.plex.agents.music` reads artist.nfo's MusicBrainz
+    artist id in either spelling**: an artist.nfo with only the camelCase
+    tag, or only the lower-case one, matched `mbid://<id>`; the same folder
+    with no NFO matched Plex's own `plex://artist/...`. Its text is Plex's,
+    not the NFO's;
+  - **an image's bytes need not match its name**: PNG bytes as artist.jpg
+    and folder.jpg were each the item's selected poster (provider local),
+    so the 609 album and 203 artist originals talos holds as PNG need no
+    rename;
+  - **the audiobook layout scans**: Author/Series/Book/part files made one
+    artist and one album by their tags, the cover from the book folder;
+  - the NFO agents (`tv.plex.agents.nfo.*`) are not listed on an unclaimed
+    PMS (talos lists them, groups 7-9), so clustarr's own text in Plex is
+    unproven here and waits on a section on talos (owner's word).
+  A native section is scanned by the nightly refresh CronJob only: nothing
+  asks Plex to scan an album folder when an import lands (Lidarr's Plex
+  connection does). Not built.
