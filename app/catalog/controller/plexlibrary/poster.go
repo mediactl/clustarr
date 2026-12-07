@@ -180,6 +180,10 @@ type Poster struct {
 	// Now is the clock that times the pauses; required.
 	Now func() time.Time
 
+	// Progress, when set, is told how many files List has built so far,
+	// after each; the cutover preview logs from it. The poster sets none.
+	Progress func(built int)
+
 	queue workqueue.TypedRateLimitingInterface[ref]
 
 	mu    sync.Mutex
@@ -968,6 +972,9 @@ func (p *Poster) List(ctx context.Context, keepGoing bool) (*Listing, error) {
 		}
 		out.Files = append(out.Files, f)
 		out.Refs[f.ID] = FileRef{mf.Namespace, mf.Name}
+		if p.Progress != nil {
+			p.Progress(len(out.Files))
+		}
 		return nil
 	}
 	var movies catalogv1.MovieList

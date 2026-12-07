@@ -23,10 +23,16 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
+	"os"
+	"sync"
 	"time"
 
 	"github.com/spf13/cobra"
 	ctrl "sigs.k8s.io/controller-runtime"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 
 	"github.com/mediactl/clustarr/app/catalog/controller/plexlibrary"
 	"github.com/mediactl/clustarr/app/catalog/controller/plexlibrary/preview"
@@ -37,6 +43,7 @@ import (
 	"github.com/mediactl/clustarr/pkg/k8s"
 	"github.com/mediactl/clustarr/pkg/library"
 	"github.com/mediactl/clustarr/pkg/library/ctrlwire"
+	"github.com/mediactl/clustarr/pkg/obs/logging"
 	"github.com/mediactl/clustarr/pkg/plexpush"
 )
 
@@ -93,6 +100,8 @@ func newPlexPreviewCommand() *cobra.Command {
 // (no lease, no controller, a client that refuses every write, the library
 // store opened with no migration) and runs the preview against it.
 func runPlexPreview(ctx context.Context, out io.Writer, o Options, concurrency int) error {
+	// Its own lines reach stderr: stdout is the report.
+	ctx = logging.NewContext(ctx, slog.New(slog.NewTextHandler(os.Stderr, nil)))
 	if o.PlexLibraryURL == "" {
 		return errors.New("plex preview: --plex-library-url is required")
 	}
@@ -140,6 +149,7 @@ func runPlexPreview(ctx context.Context, out io.Writer, o Options, concurrency i
 
 	ctx, stop := context.WithCancel(ctx)
 	defer stop()
+	log := logging.FromContext(ctx)
 	started := make(chan error, 1)
 	go func() { started <- mgr.Start(ctx) }()
 	defer func() { stop(); err := <-started; _ = err }()
@@ -148,7 +158,16 @@ func runPlexPreview(ctx context.Context, out io.Writer, o Options, concurrency i
 	}
 
 	receiver := &plexpush.Client{BaseURL: o.PlexLibraryURL, Token: plexToken(mgr, o), DryRun: true}
-	poster := plexlibrary.NewPoster(mgr.GetClient(), nil, o.Namespace, time.Now)
+	reader, err := newPreviewReader(mgr.GetClient(), o.Namespace, previewIndexBound)
+	if err != nil {
+		return err
+	}
+	poster := plexlibrary.NewPoster(reader, nil, o.Namespace, time.Now)
+	poster.Progress = func(built int) {
+		if built%1000 == 0 {
+			log.Info("plex preview: files built", "built", built)
+		}
+	}
 	rep, err := preview.Run(ctx, poster, receiver, preview.Options{Concurrency: concurrency})
 	if rep != nil {
 		enc := json.NewEncoder(out)
@@ -156,6 +175,101 @@ func runPlexPreview(ctx context.Context, out io.Writer, o Options, concurrency i
 		if encErr := enc.Encode(rep); encErr != nil {
 			return encErr
 		}
+	}
+	return err
+}
+
+// previewIndexBound bounds each read the preview makes, so a library-kind
+// index nothing has built (waitIndex waits for the leader's indexer, for as
+// long as it takes) fails the preview rather than hanging it.
+var previewIndexBound = 3 * time.Minute
+
+// previewReader is the poster's reader in the preview. The live manager
+// builds the Episode plexID index only when it posts to Plex
+// (--plex-library-url, newPlexPoster), so before the cutover nothing has,
+// and a read by it would wait for ever. The preview answers that read from
+// an in-memory index of the Episodes, made with the poster's own extractor
+// (plexlibrary.Indexes), and bounds every other read. The indexes the poster
+// reads besides -- the MediaFile item index and the Episode seriesRef
+// index -- are the remediation loop's, which the manager registers
+// unconditionally (app/remediation/manager, remediation.RegisterIndexes), so
+// the leader has always built them; a read of one that is not built fails at
+// the bound, naming it.
+type previewReader struct {
+	inner   client.Reader
+	ns      string
+	bound   time.Duration
+	extract client.IndexerFunc
+
+	once sync.Once
+	byID map[string][]catalogv1.Episode
+	err  error
+}
+
+func newPreviewReader(inner client.Reader, namespace string, bound time.Duration) (*previewReader, error) {
+	for _, fi := range plexlibrary.Indexes() {
+		if _, ok := fi.Object.(*catalogv1.Episode); ok && fi.Name == plexlibrary.PlexIDIndex {
+			return &previewReader{inner: inner, ns: namespace, bound: bound, extract: fi.Extract}, nil
+		}
+	}
+	return nil, errors.New("plex preview: the poster has no Episode plexID index")
+}
+
+func (r *previewReader) Get(ctx context.Context, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
+	ctx, cancel := context.WithTimeout(ctx, r.bound)
+	defer cancel()
+	return r.bounded(ctx, r.inner.Get(ctx, key, obj, opts...))
+}
+
+func (r *previewReader) List(ctx context.Context, list client.ObjectList, opts ...client.ListOption) error {
+	var lo client.ListOptions
+	lo.ApplyOptions(opts)
+	if el, ok := list.(*catalogv1.EpisodeList); ok && lo.FieldSelector != nil {
+		if reqs := lo.FieldSelector.Requirements(); len(reqs) == 1 && reqs[0].Field == plexlibrary.PlexIDIndex {
+			items, err := r.episodesRecording(ctx, reqs[0].Value)
+			if err != nil {
+				return err
+			}
+			if lo.Namespace != "" && lo.Namespace != r.ns {
+				items = nil
+			}
+			if lo.Limit > 0 && int64(len(items)) > lo.Limit {
+				items = items[:lo.Limit]
+			}
+			el.Items = append([]catalogv1.Episode(nil), items...)
+			return nil
+		}
+	}
+	ctx, cancel := context.WithTimeout(ctx, r.bound)
+	defer cancel()
+	return r.bounded(ctx, r.inner.List(ctx, list, opts...))
+}
+
+// episodesRecording lists the Episodes recording a Plex id, from an index
+// made once of every Episode in the namespace.
+func (r *previewReader) episodesRecording(ctx context.Context, id string) ([]catalogv1.Episode, error) {
+	r.once.Do(func() {
+		ctx, cancel := context.WithTimeout(ctx, r.bound)
+		defer cancel()
+		var all catalogv1.EpisodeList
+		if err := r.inner.List(ctx, &all, client.InNamespace(r.ns)); err != nil {
+			r.err = r.bounded(ctx, err)
+			return
+		}
+		r.byID = map[string][]catalogv1.Episode{}
+		for i := range all.Items {
+			for _, v := range r.extract(&all.Items[i]) {
+				r.byID[v] = append(r.byID[v], all.Items[i])
+			}
+		}
+	})
+	return r.byID[id], r.err
+}
+
+// bounded says a read that ran out of its bound waited on an index.
+func (r *previewReader) bounded(ctx context.Context, err error) error {
+	if err != nil && errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		return fmt.Errorf("plex preview: a read did not finish in %s; a library index nothing has built waits for the manager's indexer: %w", r.bound, err)
 	}
 	return err
 }

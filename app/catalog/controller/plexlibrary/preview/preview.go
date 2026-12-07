@@ -38,6 +38,7 @@ import (
 	"sync"
 
 	"github.com/mediactl/clustarr/app/catalog/controller/plexlibrary"
+	"github.com/mediactl/clustarr/pkg/obs/logging"
 	"github.com/mediactl/clustarr/pkg/plexpush"
 )
 
@@ -46,6 +47,9 @@ const DefaultConcurrency = 4
 
 // examplesPerPlan is how many ids a distinct plan keeps.
 const examplesPerPlan = 5
+
+// progressEvery is how many dry-run posts pass between progress lines.
+const progressEvery = 1000
 
 // Source is what the poster builds the library from.
 type Source interface {
@@ -201,7 +205,7 @@ func Run(ctx context.Context, src Source, recv *plexpush.Client, o Options) (*Re
 	}
 	rep.Items.Listed = len(items)
 
-	r := &run{rep: rep, cancel: cancel, verdicts: map[Verdict]*VerdictCount{}}
+	r := &run{rep: rep, ctx: ctx, cancel: cancel, verdicts: map[Verdict]*VerdictCount{}}
 
 	res, err := recv.Sync(ctx, listing.Files, false)
 	if err != nil {
@@ -239,6 +243,7 @@ func Run(ctx context.Context, src Source, recv *plexpush.Client, o Options) (*Re
 type run struct {
 	mu       sync.Mutex
 	rep      *Report
+	ctx      context.Context
 	cancel   context.CancelFunc
 	err      error
 	verdicts map[Verdict]*VerdictCount
@@ -372,6 +377,9 @@ func (r *run) recordFile(id string, raw json.RawMessage) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.rep.Files.Posted++
+	if r.rep.Files.Posted%progressEvery == 0 {
+		logging.FromContext(r.ctx).Info("plex preview: files dry-run posted", "posted", r.rep.Files.Posted)
+	}
 	t := &r.rep.Totals
 	t.WouldRemove += p.WouldRemove
 	for _, c := range p.Changes {
@@ -442,6 +450,9 @@ func (r *run) recordItem(id string, res plexpush.ItemsResult) {
 	defer r.mu.Unlock()
 	it := &r.rep.Items
 	it.Posted++
+	if it.Posted%progressEvery == 0 {
+		logging.FromContext(r.ctx).Info("plex preview: items dry-run posted", "posted", it.Posted)
+	}
 	it.RatingRows += int(res.RatingRows)
 	it.Refreshes += res.Refreshes
 	for _, c := range res.Changes {
