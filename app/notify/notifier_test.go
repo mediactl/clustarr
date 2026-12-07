@@ -94,13 +94,19 @@ func event(kind, ev, old, new string) schema.LibraryEvent {
 	}
 }
 
+// sentAt is every test envelope's time. It is now, not a fixed date: the
+// in-memory bus ages a message by its envelope's time against the stream's
+// MaxAge, so a fixed date past MaxAge is dropped before any consumer sees it
+// (2026-12-07: this test failed every run from four days after it was written).
+var sentAt = time.Now().UTC().Truncate(time.Second)
+
 func envelope(t *testing.T, e schema.LibraryEvent) *events.Envelope {
 	t.Helper()
 	name, data, err := schema.Encode(e)
 	require.NoError(t, err)
 	return &events.Envelope{
 		ID: events.MsgIDForLibraryEvent(e.Kind, 7), Type: "library.Event", Schema: name, Source: "manager@test",
-		Key: e.Ref.Key(), Time: time.Date(2026, 12, 3, 14, 30, 0, 0, time.UTC), Data: data,
+		Key: e.Ref.Key(), Time: sentAt, Data: data,
 	}
 }
 
@@ -156,7 +162,7 @@ func TestAMatchingEventIsPostedOnceAndANonMatchingOneNever(t *testing.T) {
 	require.NoError(t, json.Unmarshal(posts[0], &got))
 	assert.Equal(t, map[string]any{
 		"kind": "MediaFile", "namespace": "media", "name": "heat-2160p", "event": "transcode-phase",
-		"old": "Running", "new": "Failed", "version": float64(41), "at": "2026-12-03T14:30:00Z",
+		"old": "Running", "new": "Failed", "version": float64(41), "at": sentAt.Format(time.RFC3339),
 	}, got)
 	assert.InDelta(t, sent+1, value(metrics.NotifySent.WithLabelValues("MediaFile", "transcode-phase")), 0)
 }
