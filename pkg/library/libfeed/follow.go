@@ -92,6 +92,12 @@ func (f *Follower) Run(ctx context.Context, cursor int64) {
 					log.Error("the feed's catch-up failed; it is tried again", "kind", f.Schema.GVK.Kind, "consumer", f.Consumer, "err", err)
 					break
 				}
+				if caught == cursor {
+					// The catch-up reached no further (the head is behind the
+					// cursor, as after a failover that lost commits): read
+					// again at the next wake, not at once, or this loop spins.
+					break
+				}
 				cursor = caught
 				continue
 			}

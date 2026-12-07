@@ -277,3 +277,106 @@ func TestAWriteDuringTheSeedIsDelivered(t *testing.T) {
 	}
 	assert.Equal(t, watch.Added, got["saga-3"].Type, "a create committed during the seed")
 }
+
+// TestARowMadeAgainInOneWindowIsAddedAgain: a seeded row deleted and made
+// again under its name before the follower reads is, in the feed, one
+// change with op A. Whatever the source kept of the row that went is of
+// another row, so the new one is a first sight -- not a Modified with no
+// projection moved, which wakes nothing.
+func TestARowMadeAgainInOneWindowIsAddedAgain(t *testing.T) {
+	r := newFeedRig(t)
+	r.write("saga-1", true, "gold")
+	defer r.run(nil, nil)()
+
+	tx, err := r.st.DB().BeginTx(t.Context(), nil)
+	require.NoError(t, err)
+	var body []byte
+	require.NoError(t, tx.QueryRowContext(t.Context(), `SELECT body FROM library.`+r.sch.Table+` WHERE name='saga-1'`).Scan(&body))
+	_, err = tx.ExecContext(t.Context(), `DELETE FROM library.`+r.sch.Table+` WHERE name='saga-1'`)
+	require.NoError(t, err)
+	_, err = tx.ExecContext(t.Context(), `INSERT INTO library.`+r.sch.Table+` (namespace, name, body) VALUES ('default','saga-1', jsonb_set($1::jsonb, '{metadata,uid}', '"new-uid"'))`, string(body))
+	require.NoError(t, err)
+	require.NoError(t, tx.Commit())
+
+	e := r.take(1)[0]
+	assert.Equal(t, watch.Added, e.Type, "a row made is a first sight")
+	assert.Equal(t, map[string]bool{"monitored": true, "labels": true}, e.Changed, "every projection")
+}
+
+// TestAStartNeverWaitsForAConnectionItsSnapshotHolds: a projection that
+// reads the store (a map) is evaluated after the seed's snapshot closes, and
+// at most two seeds run at once, so six kinds starting together on a pool of
+// four connections cannot each hold one while waiting for another.
+func TestAStartNeverWaitsForAConnectionItsSnapshotHolds(t *testing.T) {
+	st := librarytest.Start(t).StoreWith(t, library.Options{MaxConns: 4})
+	schs := st.Schemas().Sorted()[:6]
+	var wg sync.WaitGroup
+	errs := make(chan error, len(schs))
+	for _, sch := range schs {
+		for i := range 5 {
+			_, err := st.DB().ExecContext(t.Context(), `INSERT INTO library.`+sch.Table+` (namespace, name, body)
+				VALUES ('default', 'r-'||$1::text, jsonb_build_object('apiVersion', $2::text, 'kind', $3::text, 'metadata', jsonb_build_object('name', 'r-'||$1::text, 'namespace', 'default')))`,
+				strconv.Itoa(i), sch.GVK.GroupVersion().String(), sch.GVK.Kind)
+			require.NoError(t, err)
+		}
+		read := func(ctx context.Context, o client.Object) string {
+			time.Sleep(100 * time.Millisecond) // a map's reads take time; the starts overlap
+			h, err := st.Head(ctx, sch)        // a second connection, as a map's reads are
+			if err != nil {
+				return err.Error()
+			}
+			return strconv.FormatInt(h, 10)
+		}
+		wg.Go(func() {
+			ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+			defer cancel()
+			o := libfeed.SourceOptions[string]{
+				Store: st, Schema: sch, Consumer: "pool", Poll: time.Hour,
+				New:         func() client.Object { return &unstructured.Unstructured{} },
+				Projections: []libfeed.Projection{{Name: "mapped", Keep: true, Read: read}},
+				Handle:      func(context.Context, libfeed.Event, workqueue.TypedRateLimitingInterface[string]) {},
+			}
+			errs <- libfeed.Source(o).Start(ctx, nil)
+		})
+	}
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		require.NoError(t, err, "a start must finish, not wait on the pool")
+	}
+}
+
+// TestASeededReadProjectionIsTheOldValueOfItsFirstChange: a projection that
+// reads other state is seeded after the snapshot, and the first change of
+// the row diffs against it.
+func TestASeededReadProjectionIsTheOldValueOfItsFirstChange(t *testing.T) {
+	r := newFeedRig(t)
+	r.write("saga-1", false, "")
+	var mu sync.Mutex
+	state := "before"
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	o := libfeed.SourceOptions[string]{
+		Store: r.st, Schema: r.sch, Consumer: "test", Poll: 20 * time.Millisecond,
+		New: func() client.Object { return &catalogv1.Issue{} },
+		Projections: []libfeed.Projection{{Name: "mapped", Keep: true, Read: func(context.Context, client.Object) string {
+			mu.Lock()
+			defer mu.Unlock()
+			return state
+		}}},
+		Handle: func(_ context.Context, e libfeed.Event, _ workqueue.TypedRateLimitingInterface[string]) {
+			r.mu.Lock()
+			defer r.mu.Unlock()
+			r.events = append(r.events, e)
+		},
+	}
+	require.NoError(t, libfeed.Source(o).Start(ctx, nil))
+	mu.Lock()
+	state = "after"
+	mu.Unlock()
+	r.write("saga-1", true, "")
+	e := r.take(1)[0]
+	assert.Equal(t, watch.Modified, e.Type)
+	assert.Equal(t, map[string]bool{"mapped": true}, e.Changed)
+	assert.Equal(t, map[string]string{"mapped": "before"}, e.Previous)
+}
