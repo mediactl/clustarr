@@ -68,22 +68,41 @@ policy.
 
 ## Read the report
 
-Ids only; no title, path or token.
+Ids and counts only; no title, path, guid, hash or token. cluster-plex's
+answers to the items post carry titles; the preview never decodes them.
 
 | Field | Meaning |
 | --- | --- |
 | `files.listed` | files the sync listed (every file of every Movie and Series' Episodes) |
 | `files.needed`, `files.current` | what cluster-plex says it needs posted, and holds as listed |
-| `files.wouldDelete`, `wouldDeleteIds` | rows it would remove (up to 50 ids) |
-| `files.unbuilt` | listed files with no document, by reason (`otherKind`, `movieMissing`, `episodeMissing`, `seriesMissing`, `error`) |
-| `files.neededUnbuilt` | needed files that had no document to send |
-| `files.posted`, `items.posted` | dry-run posts answered |
-| `plans.files`, `plans.items` | distinct plans the receiver answered, as canonical JSON (sorted keys), each with a count and up to 5 example ids |
+| `files.wouldDelete`, `wouldDeleteIds` | rows it would remove: stamps, `<fileId>` or `<fileId>#<key>` (up to 50) |
+| `files.unbuilt`, `files.neededUnbuilt` | listed files with no document, by reason, and how many of those the sync needs |
+| `verdicts` | a histogram of what would happen to each item a file is on (item state, the chain's states, media state and path changes, streams state and why, stamp changes, whether the item key or the probe hash moves, refresh, retires media, trashes, removes superseded, current, would remove), each with up to 5 example file ids |
+| `totals` | refreshItems, trashesItems, removesSuperseded, wouldRemove, and the count of each item, media and streams state |
+| `items` | `ratingRows` and `refreshes` summed, and how many ratings would be erased (value to null) or set |
+| `alarms` | changes that are not expected: `count`, `byReason`, and up to 20 example file ids |
 | `httpErrors` | failed requests by route (`sync`, `files`, `items`) and HTTP status; `transport` is no answer |
 | `halted` | set when the sync was not answered, so no later request was sent |
 
-Go ahead with the cutover when `wouldDelete` is the rows you expect gone (a 409
-on the sync means it would remove more than half or the list was empty), the
-plans are the ones you expect (a long tail of distinct plans names the files to
-look at by their example ids), and `httpErrors` is empty. `files.unbuilt` is
-rows Plex is told nothing of; the poster treats them the same way.
+An alarm is a change with any of: item state `moved`, streams `replaced`, a
+refresh, retired media, trashed items, removed superseded rows, a chain state of
+`rekeyed` or `revived`, a media state other than `same`, or a plan that would
+remove rows; and any item the receiver would refresh (the poster never refreshes
+an item at first sight).
+
+## Go or no go
+
+Go ahead with the cutover when all of these hold:
+
+- **`alarms.count` is 0.** If not, `alarms.byReason` says which and `examples`
+  names the files.
+- **`files.wouldDelete` is 0** (the sync's `deleted`): nothing Plex holds is
+  removed. A non-zero count lists stamps in `wouldDeleteIds`. A 409 on the sync
+  means it would remove more than half, or the list was empty.
+- **`files.needed` is about `files.listed`.** Every stamp changes: the pusher's
+  version replaces the watch mode's SeedKey, so each file is asked for once.
+  A `needed` far below `listed` is as odd as an alarm; look at `files.current`.
+- `httpErrors` is empty, and `items.ratingsErased` is a number you can explain.
+
+`files.unbuilt` is files Plex is told nothing of; the poster treats them the
+same way.

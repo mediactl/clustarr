@@ -243,10 +243,11 @@ type FileResult struct {
 	Removed int    `json:"removed"`
 	// SyncWanted is the receiver asking for a sync; every answer carries it.
 	SyncWanted bool `json:"syncWanted"`
-	// Plan is what a dry run says the receiver would do: an object whose
-	// fields are the receiver's to define, so it is kept as it came. Nil
-	// unless the client is a dry-run client.
-	Plan json.RawMessage `json:"plan,omitempty"`
+	// DryRun is true in the answer to a dry run, whose Plan is what the
+	// receiver would do: an object whose fields are the receiver's to
+	// define, so it is kept as it came.
+	DryRun bool            `json:"dryRun,omitempty"`
+	Plan   json.RawMessage `json:"plan,omitempty"`
 }
 
 // ItemsResult is the receiver's answer to posted items.
@@ -254,9 +255,33 @@ type ItemsResult struct {
 	RatingRows int64 `json:"ratingRows"`
 	Refreshes  int   `json:"refreshes"`
 	SyncWanted bool  `json:"syncWanted"`
-	// Plan is a dry run's, as FileResult's.
-	Plan json.RawMessage `json:"plan,omitempty"`
+	// DryRun is true in the answer to a dry run, which changed nothing.
+	DryRun bool `json:"dryRun,omitempty"`
+	// Changes are a dry run's rows (at most 50). Only the ratings are read:
+	// the receiver's rows carry titles, which are never decoded.
+	Changes []ItemChange `json:"changes,omitempty"`
 }
+
+// ItemChange is a dry run's row for one item: how its ratings would move.
+// A rating is a JSON number or null; "" is absent.
+type ItemChange struct {
+	Rating         RatingMove `json:"rating"`
+	AudienceRating RatingMove `json:"audienceRating"`
+}
+
+// RatingMove is a rating's from and to, each a JSON number or null.
+type RatingMove struct {
+	From json.RawMessage `json:"from"`
+	To   json.RawMessage `json:"to"`
+}
+
+// Erased is a rating that is a value now and null after.
+func (m RatingMove) Erased() bool { return isValue(m.From) && !isValue(m.To) }
+
+// Set is a rating that is null now and a value after.
+func (m RatingMove) Set() bool { return !isValue(m.From) && isValue(m.To) }
+
+func isValue(r json.RawMessage) bool { return len(r) > 0 && string(r) != "null" }
 
 // SyncResult is the receiver's answer to a sync.
 type SyncResult struct {
@@ -294,7 +319,7 @@ func (c *Client) PutFile(ctx context.Context, id string, f File) (FileResult, er
 	if err := c.do(ctx, "plexpush.PutFile", http.MethodPut, "files/"+url.PathEscape(id)+c.query(false), f, &out); err != nil {
 		return out, err
 	}
-	if c.DryRun && !hasPlan(out.Plan) {
+	if c.DryRun && !(out.DryRun && hasPlan(out.Plan)) {
 		return out, ErrNotDryRun
 	}
 	return out, nil
@@ -322,7 +347,7 @@ func (c *Client) PutItems(ctx context.Context, items []Item) (ItemsResult, error
 	if err := c.do(ctx, "plexpush.PutItems", http.MethodPut, "items"+c.query(false), map[string]any{"items": items}, &out); err != nil {
 		return out, err
 	}
-	if c.DryRun && !hasPlan(out.Plan) {
+	if c.DryRun && !out.DryRun {
 		return out, ErrNotDryRun
 	}
 	return out, nil
