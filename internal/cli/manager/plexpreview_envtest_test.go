@@ -560,3 +560,37 @@ func TestPreviewReaderAnswersAsTheIndexDoes(t *testing.T) {
 	require.NoError(t, r.List(t.Context(), &all, client.InNamespace(previewNS)))
 	assert.Len(t, all.Items, 2, "a read by no index passes through")
 }
+
+// --explain prints a named file's plan whole, as the receiver answered it,
+// beside the guids and numbers of the poster's document: no title, path or
+// overview.
+func TestPlexPreviewExplainsAFile(t *testing.T) {
+	rig := newPreviewRig(t)
+	px := newPlexStandIn(t, allNeeded)
+	rig.o.PlexLibraryURL = px.srv.URL
+	id := rig.ids["s01e02"]
+	var out bytes.Buffer
+	require.NoError(t, runPlexPreview(t.Context(), &out, rig.o, 2, id, "nobody"))
+
+	lines := strings.Split(out.String(), "\n")
+	var first, second struct {
+		Explain string
+		Plan    struct{ Changes []struct{ UID string } }
+		Items   []struct{ Chain []struct{ Type, GUID string } }
+		Error   string
+	}
+	require.NoError(t, json.Unmarshal([]byte(lines[0]), &first), lines[0])
+	require.NoError(t, json.Unmarshal([]byte(lines[1]), &second), lines[1])
+	assert.Equal(t, id, first.Explain)
+	require.Len(t, first.Plan.Changes, 1)
+	assert.Equal(t, id, first.Plan.Changes[0].UID)
+	require.Len(t, first.Items, 1)
+	require.Len(t, first.Items[0].Chain, 3)
+	assert.Equal(t, "episode", first.Items[0].Chain[2].Type)
+	assert.NotEmpty(t, first.Items[0].Chain[2].GUID)
+	assert.Equal(t, "nobody", second.Explain)
+	assert.NotEmpty(t, second.Error)
+	for _, secret := range []string{secretTitle, secretPath, previewToken} {
+		assert.NotContains(t, out.String(), secret)
+	}
+}

@@ -89,9 +89,13 @@ func newPlexPreviewCommand() *cobra.Command {
 	cmd.Flags().StringVar(&o.PlexTokenSecret, "plex-token-secret", o.PlexTokenSecret,
 		"The Secret in --namespace holding the Plex token under the key \"token\".")
 	cmd.Flags().IntVar(&concurrency, "concurrency", concurrency, "Dry-run posts in flight at once.")
+	var explain []string
+	cmd.Flags().StringSliceVar(&explain, "explain", nil,
+		"File ids (the report's alarm examples) whose full dry-run plan is printed, one JSON line each before the report, "+
+			"with the chain's types, numbers and guids from the poster's document: no title, overview or path.")
 	cmd.RunE = func(cmd *cobra.Command, _ []string) error {
 		o.Options = *common
-		return runPlexPreview(cmd.Context(), cmd.OutOrStdout(), o, concurrency)
+		return runPlexPreview(cmd.Context(), cmd.OutOrStdout(), o, concurrency, explain...)
 	}
 	return cmd
 }
@@ -99,7 +103,7 @@ func newPlexPreviewCommand() *cobra.Command {
 // runPlexPreview builds the poster's reader the way an agent builds its own
 // (no lease, no controller, a client that refuses every write, the library
 // store opened with no migration) and runs the preview against it.
-func runPlexPreview(ctx context.Context, out io.Writer, o Options, concurrency int) error {
+func runPlexPreview(ctx context.Context, out io.Writer, o Options, concurrency int, explain ...string) error {
 	// Its own lines reach stderr: stdout is the report.
 	ctx = logging.NewContext(ctx, slog.New(slog.NewTextHandler(os.Stderr, nil)))
 	if o.PlexLibraryURL == "" {
@@ -168,8 +172,18 @@ func runPlexPreview(ctx context.Context, out io.Writer, o Options, concurrency i
 			log.Info("plex preview: files built", "built", built)
 		}
 	}
-	rep, err := preview.Run(ctx, poster, receiver, preview.Options{Concurrency: concurrency})
+	rep, err := preview.Run(ctx, poster, receiver, preview.Options{Concurrency: concurrency, Explain: explain})
 	if rep != nil {
+		// One line each, before the report: guids and plans only.
+		for _, e := range rep.Explained {
+			line, mErr := json.Marshal(e)
+			if mErr != nil {
+				return mErr
+			}
+			if _, wErr := fmt.Fprintf(out, "%s\n", line); wErr != nil {
+				return wErr
+			}
+		}
 		enc := json.NewEncoder(out)
 		enc.SetIndent("", "  ")
 		if encErr := enc.Encode(rep); encErr != nil {
