@@ -86,6 +86,10 @@ const (
 	// MuseReleaseGroupCount is how many release groups the two Muse browse
 	// pages hold together ("release-group-count" on both).
 	MuseReleaseGroupCount = 175
+	// MuseDefaultProfileAlbumCount is how many of them an Artist's default
+	// metadata profile (album and ep, studio) makes Albums: 12 on the first
+	// page and 3 on the second, so all of them are only had by reading both.
+	MuseDefaultProfileAlbumCount = 15
 	// museBrowsePageSize is the offset the second Muse page starts at:
 	// musicbrainzws2's MaxLimit, which the client's Albums asks for.
 	museBrowsePageSize = "100"
