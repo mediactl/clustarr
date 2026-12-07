@@ -34,6 +34,8 @@ import (
 
 	catalogv1alpha1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 	"github.com/mediactl/clustarr/app/remediation"
+	"github.com/mediactl/clustarr/pkg/data/dataclient"
+	"github.com/mediactl/clustarr/pkg/data/pb"
 	"github.com/mediactl/clustarr/pkg/k8s"
 	"github.com/mediactl/clustarr/pkg/obs/metrics"
 	"github.com/mediactl/clustarr/test/librarytest"
@@ -72,14 +74,14 @@ func sum(t *testing.T, c prometheus.Collector, match map[string]string) float64 
 	return total
 }
 
-// seedEpisodes makes a Series' worth of Episodes in namespace media.
-func seedEpisodes(t *testing.T, admin client.Client, n int) {
+// seedEpisodes makes a Series' worth of Episodes in namespace.
+func seedEpisodes(t *testing.T, admin client.Client, namespace string, n int) {
 	t.Helper()
 	ctx := t.Context()
-	require.NoError(t, client.IgnoreAlreadyExists(admin.Create(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "media"}})))
+	require.NoError(t, client.IgnoreAlreadyExists(admin.Create(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: namespace}})))
 	for i := range n {
 		require.NoError(t, admin.Create(ctx, &catalogv1alpha1.Episode{
-			ObjectMeta: metav1.ObjectMeta{Namespace: "media", Name: fmt.Sprintf("show-s01e%02d", i+1)},
+			ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: fmt.Sprintf("show-s01e%02d", i+1)},
 			Spec:       catalogv1alpha1.EpisodeSpec{SeriesRef: "show", SeasonNumber: 1, EpisodeNumber: int32(i + 1), Monitored: ptr.To(true)},
 		}))
 	}
@@ -96,7 +98,7 @@ func TestTheManagerAsRunBuiltStartsNoLibraryInformer(t *testing.T) {
 	env := starttest.StartEnv(t)
 	admin, err := librarytest.NewClient(env.Config, client.Options{Scheme: k8s.MustNewScheme()})
 	require.NoError(t, err)
-	seedEpisodes(t, admin, 12)
+	seedEpisodes(t, admin, "media", 12)
 
 	o, probe, _ := managerCase(t, env.Config, starttest.EmbeddedNATS(t))
 	o.Autoscale = false
@@ -113,22 +115,50 @@ func TestTheManagerAsRunBuiltStartsNoLibraryInformer(t *testing.T) {
 // envtest 7; H2): with the manager running as Run builds it, a library
 // kind's feed that cannot be read stops being cached -- the byte cache's
 // follower falls behind, and past its bound the kind's entries are
-// purged -- and is cached again once the feed reads. Falsify by staying
-// armed (the cache keeps its bytes).
+// purged and a read caches nothing -- and is cached again once the feed
+// reads. Falsify by staying armed (the cache keeps its bytes).
+//
+// Every wait reads an Episode by key through the data service first: its
+// layer reads the manager's own client, through the byte cache. Waiting on
+// the start's passes to leave the cache filled was a race -- each pass
+// reads its Episode (a fill) and writes its status milliseconds later (an
+// invalidation), and `go test` failed it at 933e84f64 and passed it at its
+// parent, whose manager code is the same (2026-12-07).
 func TestAStuckInvalidatorFailsClosedInTheManager(t *testing.T) {
 	env := starttest.StartEnv(t)
 	admin, err := librarytest.NewClient(env.Config, client.Options{Scheme: k8s.MustNewScheme()})
 	require.NoError(t, err)
-	seedEpisodes(t, admin, 6)
 	store := librarytest.For(t, env.Config)
 
 	o, probe, _ := managerCase(t, env.Config, starttest.EmbeddedNATS(t))
 	o.Autoscale = false
 	o.LeaderElect = false
+	seedEpisodes(t, admin, o.Namespace, 6) // the data service reads the install's namespace
 	start(t, o)
 	starttest.WaitForProbe(t, "http://"+probe+"/readyz")
+
+	dc, err := dataclient.Dial(o.DataBindAddress, dataclient.Options{})
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = dc.Close() })
+	var lastErr string
+	read := func() {
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		defer cancel()
+		_, err := dc.Series.GetEpisode(ctx, &pb.GetEpisodeRequest{Id: "show-s01e01"})
+		if msg := fmt.Sprint(err); err != nil && msg != lastErr {
+			lastErr = msg
+			t.Logf("reading show-s01e01 through the data service: %v", err)
+		}
+	}
 	cached := func() float64 { return sum(t, metrics.LibraryCacheBytes, nil) }
-	starttest.WaitUntil(t, "the manager's passes to fill the byte cache", 2*time.Minute, time.Second, func() bool { return cached() > 0 })
+	lag := func() float64 {
+		return sum(t, metrics.LibraryFeedLag, map[string]string{"consumer": "bytecache", "kind": "Episode"})
+	}
+
+	starttest.WaitUntil(t, "a read by key to fill the byte cache", 2*time.Minute, time.Second, func() bool {
+		read()
+		return cached() > 0
+	})
 
 	_, err = store.DB().ExecContext(t.Context(), `ALTER TABLE library.change RENAME TO change_stuck`)
 	require.NoError(t, err)
@@ -136,14 +166,16 @@ func TestAStuckInvalidatorFailsClosedInTheManager(t *testing.T) {
 		_, _ = store.DB().ExecContext(context.Background(), `ALTER TABLE library.change_stuck RENAME TO change`)
 	}
 	defer restore()
-	starttest.WaitUntil(t, "the byte cache's follower to report its lag", 2*time.Minute, time.Second, func() bool {
-		return sum(t, metrics.LibraryFeedLag, map[string]string{"consumer": "bytecache", "kind": "Episode"}) > 30
+	starttest.WaitUntil(t, "the byte cache's follower to report its lag", 2*time.Minute, time.Second, func() bool { return lag() > 30 })
+	starttest.WaitUntil(t, "a kind its follower cannot read to be purged, and a read of it to cache nothing", time.Minute, time.Second, func() bool {
+		read()
+		return cached() == 0
 	})
-	starttest.WaitUntil(t, "a kind its follower cannot read to be purged from the cache", time.Minute, time.Second,
-		func() bool { return cached() == 0 })
 
 	restore()
-	starttest.WaitUntil(t, "the follower to read to the head again", time.Minute, time.Second, func() bool {
-		return sum(t, metrics.LibraryFeedLag, map[string]string{"consumer": "bytecache", "kind": "Episode"}) == 0
+	starttest.WaitUntil(t, "the follower to read to the head again", time.Minute, time.Second, func() bool { return lag() == 0 })
+	starttest.WaitUntil(t, "a read to fill the cache again once the feed reads", time.Minute, time.Second, func() bool {
+		read()
+		return cached() > 0
 	})
 }

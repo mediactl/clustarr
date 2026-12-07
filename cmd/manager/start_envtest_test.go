@@ -59,9 +59,10 @@ import (
 )
 
 // managerCase is the manager's options for one start case: the identity's
-// kubeconfig, the embedded NATS, free probe and External Metrics ports, and
-// non-default engine settings, so only a value that reached the rendered
-// engine can match them.
+// kubeconfig, the embedded NATS, free probe, External Metrics and data
+// service ports (the data service's default :9090 kept two runs from
+// sharing a machine), and non-default engine settings, so only a value that
+// reached the rendered engine can match them.
 func managerCase(t *testing.T, cfg *rest.Config, natsURL string) (o manager.Options, probe, extmetricsAddr string) {
 	t.Helper()
 	o = manager.DefaultOptions()
@@ -71,6 +72,7 @@ func managerCase(t *testing.T, cfg *rest.Config, natsURL string) (o manager.Opti
 	o.MetricsBindAddress = k8s.DisabledBindAddress
 	o.HealthProbeBindAddress = starttest.FreeAddress(t)
 	o.ExternalMetricsBindAddress = starttest.FreeAddress(t)
+	o.DataBindAddress = starttest.FreeAddress(t)
 	o.NativeImage = "ghcr.io/mediactl/clustarr/native:dev"
 	o.DataClaim = "media-clustarr-data"
 	o.EngineServiceAccount = "media-clustarr-grab-engine"
