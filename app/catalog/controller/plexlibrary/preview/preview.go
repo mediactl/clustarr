@@ -63,6 +63,36 @@ type Options struct {
 	// Concurrency bounds the dry-run posts in flight; zero is
 	// DefaultConcurrency.
 	Concurrency int
+	// Explain names files whose full dry-run plan is returned in
+	// Report.Explained, beside the poster's document for each, cut down to
+	// guids and numbers. Each is one more dry-run PutFile, outside the
+	// histogram.
+	Explain []string
+}
+
+// Explained is one file's plan as the receiver answered it, and what the
+// poster's document says of its chain: type, number and guids, never a
+// title, overview or path.
+type Explained struct {
+	File  string          `json:"explain"`
+	Plan  json.RawMessage `json:"plan,omitempty"`
+	Items []ExplainedItem `json:"items,omitempty"`
+	// Error says why there is no plan: the file has no document, or the
+	// request failed (a status, never the receiver's words).
+	Error string `json:"error,omitempty"`
+}
+
+// ExplainedItem is one item a file is on.
+type ExplainedItem struct {
+	Chain []ExplainedNode `json:"chain"`
+}
+
+// ExplainedNode is one row of a chain.
+type ExplainedNode struct {
+	Type      string `json:"type"`
+	Index     int32  `json:"index,omitempty"`
+	GUID      string `json:"guid"`
+	PriorGUID string `json:"priorGuid,omitempty"`
 }
 
 // Report is the summary printed as JSON.
@@ -80,6 +110,9 @@ type Report struct {
 	Alarms Alarms `json:"alarms"`
 	Errors Errors `json:"httpErrors"`
 	Halted string `json:"halted,omitempty"`
+	// Explained is Options.Explain's answers; the command prints each as a
+	// line of its own, not in the report.
+	Explained []Explained `json:"-"`
 }
 
 // FileCounts are the sync's.
@@ -234,6 +267,9 @@ func Run(ctx context.Context, src Source, recv *plexpush.Client, o Options) (*Re
 	pool(ctx, n, jobs)
 	if r.err != nil {
 		return rep, r.err
+	}
+	for _, id := range o.Explain {
+		rep.Explained = append(rep.Explained, explain(ctx, src, recv, listing, id))
 	}
 	rep.Verdicts = histogram(r.verdicts)
 	return rep, nil
@@ -499,5 +535,41 @@ func histogram(h map[Verdict]*VerdictCount) []VerdictCount {
 		b, _ := json.Marshal(out[j].Verdict)
 		return string(a) < string(b)
 	})
+	return out
+}
+
+// explain sends one file's dry-run PutFile again and keeps its plan whole.
+func explain(ctx context.Context, src Source, recv *plexpush.Client, listing *plexlibrary.Listing, id string) Explained {
+	out := Explained{File: id}
+	ref, ok := listing.Refs[id]
+	if !ok {
+		out.Error = "not a file of the library"
+		return out
+	}
+	doc, why, err := src.File(ctx, ref)
+	switch {
+	case err != nil:
+		out.Error = "the document could not be built"
+		return out
+	case why != "":
+		out.Error = "no document: " + string(why)
+		return out
+	}
+	for _, it := range doc.Items {
+		var ei ExplainedItem
+		for _, n := range it.Chain {
+			ei.Chain = append(ei.Chain, ExplainedNode{Type: n.Type, Index: n.Index, GUID: n.GUID, PriorGUID: n.PriorGUID})
+		}
+		out.Items = append(out.Items, ei)
+	}
+	res, err := recv.PutFile(ctx, id, doc)
+	if err != nil {
+		out.Error = "the request failed"
+		if se, ok := errors.AsType[*plexpush.StatusError](err); ok {
+			out.Error += ": " + strconv.Itoa(se.Status)
+		}
+		return out
+	}
+	out.Plan = res.Plan
 	return out
 }
