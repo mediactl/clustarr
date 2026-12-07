@@ -824,6 +824,10 @@ Next, in order: a clustarr chart cut whose cluster-plex dependency carries
 releases), the poster in `test/e2e` with a stand-in receiver, the cutover
 on talos, then the deletion of cluster-plex's watch, `CLUSTARR_LIBRARY_DSN`
 and its read-only role.
+`manager plex preview` (2026-12-07) is the cutover's dry run: it sends the
+sync, each needed file and each item with `?dryRun=true`, built by the poster's
+own `List`, `File` and `FirstItems`, and prints a JSON summary of ids and plans
+(`docs/runbooks/plex-push-preview.md`); built, not yet run on talos.
 
 **The Live TV executor (ADR-0025 part 8, E1; 2026-12-02): live on talos
 since 20:21:45Z (Helm rev 345, chart 0.6.24, images `sha-3b15561`), proven
