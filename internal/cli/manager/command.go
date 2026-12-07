@@ -272,6 +272,6 @@ func NewCommandWith(run RunFunc) *cobra.Command {
 		}
 		return run(cmd.Context(), o)
 	}
-	root.AddCommand(newLibraryCommand())
+	root.AddCommand(newLibraryCommand(), newPlexCommand())
 	return root
 }
