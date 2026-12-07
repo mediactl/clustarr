@@ -93,7 +93,29 @@ var (
 	// ErrUnavailable is a receiver that did not answer, or could not do the
 	// work now (5xx): the same request may succeed later.
 	ErrUnavailable = errors.New("plexpush: the receiver is unavailable")
+	// ErrNotDryRun is an answer to a dry-run request that does not say it
+	// was one: a receiver that does not know the flag may have applied the
+	// request. The caller stops.
+	ErrNotDryRun = errors.New("plexpush: the receiver's answer to a dry run does not say it was one")
+	// ErrToken is a Plex token that could not be had; it is also
+	// ErrUnavailable.
+	ErrToken = errors.New("plexpush: the Plex token could not be read")
+	// ErrDryRunDelete is a delete asked of a dry-run client: a delete has
+	// no dry run, so none is sent.
+	ErrDryRunDelete = errors.New("plexpush: a dry-run client sends no delete")
 )
+
+// StatusError is the error of a request the receiver answered with a status
+// other than 200. It wraps the sentinel the status maps to, so errors.Is
+// still tells the kind; errors.As tells the status.
+type StatusError struct {
+	// Status is the HTTP status code.
+	Status int
+	err    error
+}
+
+func (e *StatusError) Error() string { return e.err.Error() }
+func (e *StatusError) Unwrap() error { return e.err }
 
 // File is one media file's document.
 type File struct {
@@ -221,6 +243,10 @@ type FileResult struct {
 	Removed int    `json:"removed"`
 	// SyncWanted is the receiver asking for a sync; every answer carries it.
 	SyncWanted bool `json:"syncWanted"`
+	// Plan is what a dry run says the receiver would do: an object whose
+	// fields are the receiver's to define, so it is kept as it came. Nil
+	// unless the client is a dry-run client.
+	Plan json.RawMessage `json:"plan,omitempty"`
 }
 
 // ItemsResult is the receiver's answer to posted items.
@@ -228,6 +254,8 @@ type ItemsResult struct {
 	RatingRows int64 `json:"ratingRows"`
 	Refreshes  int   `json:"refreshes"`
 	SyncWanted bool  `json:"syncWanted"`
+	// Plan is a dry run's, as FileResult's.
+	Plan json.RawMessage `json:"plan,omitempty"`
 }
 
 // SyncResult is the receiver's answer to a sync.
@@ -238,6 +266,11 @@ type SyncResult struct {
 	Current int      `json:"current"`
 	// SyncWanted is false after a sync that worked.
 	SyncWanted bool `json:"syncWanted"`
+	// DryRun is true in the answer to a dry run, which removed nothing:
+	// Deleted is the count it would remove, and WouldDelete the first ids
+	// of them (up to 50).
+	DryRun      bool     `json:"dryRun,omitempty"`
+	WouldDelete []string `json:"wouldDelete,omitempty"`
 }
 
 // Client posts to one receiver.
@@ -249,16 +282,29 @@ type Client struct {
 	Token func(ctx context.Context) (string, error)
 	// HTTP is the client; nil is one with DefaultTimeout.
 	HTTP *http.Client
+	// DryRun makes every request a dry run (?dryRun=true): the receiver
+	// answers what it would do and does none of it. An answer that does not
+	// say it was one is ErrNotDryRun, and DeleteFile is refused.
+	DryRun bool
 }
 
 // PutFile posts a file's document under its id.
 func (c *Client) PutFile(ctx context.Context, id string, f File) (FileResult, error) {
 	var out FileResult
-	return out, c.do(ctx, "plexpush.PutFile", http.MethodPut, "files/"+url.PathEscape(id), f, &out)
+	if err := c.do(ctx, "plexpush.PutFile", http.MethodPut, "files/"+url.PathEscape(id)+c.query(false), f, &out); err != nil {
+		return out, err
+	}
+	if c.DryRun && !hasPlan(out.Plan) {
+		return out, ErrNotDryRun
+	}
+	return out, nil
 }
 
 // DeleteFile says the file is gone.
 func (c *Client) DeleteFile(ctx context.Context, id string) (removed int, syncWanted bool, err error) {
+	if c.DryRun {
+		return 0, false, ErrDryRunDelete
+	}
 	var out struct {
 		Removed    int  `json:"removed"`
 		SyncWanted bool `json:"syncWanted"`
@@ -273,7 +319,13 @@ func (c *Client) PutItems(ctx context.Context, items []Item) (ItemsResult, error
 	if items == nil {
 		items = []Item{}
 	}
-	return out, c.do(ctx, "plexpush.PutItems", http.MethodPut, "items", map[string]any{"items": items}, &out)
+	if err := c.do(ctx, "plexpush.PutItems", http.MethodPut, "items"+c.query(false), map[string]any{"items": items}, &out); err != nil {
+		return out, err
+	}
+	if c.DryRun && !hasPlan(out.Plan) {
+		return out, ErrNotDryRun
+	}
+	return out, nil
 }
 
 // Sync posts the whole library by id and version, and answers what the
@@ -284,11 +336,33 @@ func (c *Client) Sync(ctx context.Context, files []SyncFile, force bool) (SyncRe
 	if files == nil {
 		files = []SyncFile{}
 	}
-	p := "sync"
-	if force {
-		p += "?force=true"
+	if err := c.do(ctx, "plexpush.Sync", http.MethodPost, "sync"+c.query(force), map[string]any{"files": files}, &out); err != nil {
+		return out, err
 	}
-	return out, c.do(ctx, "plexpush.Sync", http.MethodPost, p, map[string]any{"files": files}, &out)
+	if c.DryRun && !out.DryRun {
+		return out, ErrNotDryRun
+	}
+	return out, nil
+}
+
+// query is the route's query string: force, and dryRun on a dry-run client.
+func (c *Client) query(force bool) string {
+	var q []string
+	if force {
+		q = append(q, "force=true")
+	}
+	if c.DryRun {
+		q = append(q, "dryRun=true")
+	}
+	if len(q) == 0 {
+		return ""
+	}
+	return "?" + strings.Join(q, "&")
+}
+
+// hasPlan reports a dry run's plan that is a JSON object.
+func hasPlan(plan json.RawMessage) bool {
+	return len(plan) > 0 && plan[0] == '{'
 }
 
 func (c *Client) do(ctx context.Context, span, method, p string, in, out any) error {
@@ -304,7 +378,7 @@ func (c *Client) do(ctx context.Context, span, method, p string, in, out any) er
 	}
 	token, err := c.Token(ctx)
 	if err != nil {
-		return fmt.Errorf("%w: the Plex token: %w", ErrUnavailable, err)
+		return fmt.Errorf("%w: %w: %w", ErrUnavailable, ErrToken, err)
 	}
 	req, err := http.NewRequestWithContext(ctx, method, strings.TrimRight(c.BaseURL, "/")+Prefix+p, body)
 	if err != nil {
@@ -337,13 +411,13 @@ func (c *Client) do(ctx context.Context, span, method, p string, in, out any) er
 	switch resp.StatusCode {
 	case http.StatusOK:
 	case http.StatusUnauthorized, http.StatusForbidden:
-		return ErrUnauthorized
+		return &StatusError{resp.StatusCode, ErrUnauthorized}
 	case http.StatusBadRequest, http.StatusRequestEntityTooLarge, http.StatusUnprocessableEntity:
-		return fmt.Errorf("%w: %s", ErrRejected, said)
+		return &StatusError{resp.StatusCode, fmt.Errorf("%w: %s", ErrRejected, said)}
 	case http.StatusConflict:
-		return fmt.Errorf("%w: %s", ErrNotTaken, said)
+		return &StatusError{resp.StatusCode, fmt.Errorf("%w: %s", ErrNotTaken, said)}
 	default:
-		return fmt.Errorf("%w: %s: %s", ErrUnavailable, resp.Status, said)
+		return &StatusError{resp.StatusCode, fmt.Errorf("%w: %s: %s", ErrUnavailable, resp.Status, said)}
 	}
 	if err := json.Unmarshal(answer, out); err != nil {
 		return fmt.Errorf("%w: the answer is not the route's: %w", ErrUnavailable, err)
