@@ -41,6 +41,7 @@ import (
 	catalogac "github.com/mediactl/clustarr/api/applyconfiguration/catalog/v1alpha1"
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
+	"github.com/mediactl/clustarr/app/catalog/controller/plexlibrary"
 	seriesctl "github.com/mediactl/clustarr/app/catalog/controller/series"
 	"github.com/mediactl/clustarr/app/remediation/mfindex"
 	"github.com/mediactl/clustarr/pkg/k8s"
@@ -55,6 +56,8 @@ const (
 	// Names and paths the report must never carry.
 	secretTitle = "Zorblax Prime"
 	secretPath  = "/data/media/zorblax"
+	// A Plex id, in the form the poster accepts.
+	sharedPlexID = "0123456789abcdef01234567"
 )
 
 // previewRig is a control plane holding a small library, made through the
@@ -86,7 +89,7 @@ func newPreviewRig(t *testing.T) *previewRig {
 	}
 	require.NoError(t, c.Create(ctx, movie))
 	_, err = k8s.PatchStatus(ctx, c, k8s.ManagerCatalogMetadata, catalogac.Movie(movie.Name, movie.Namespace).WithStatus(
-		catalogac.MovieStatus().WithMetadata(catalogac.MovieMetadata().WithTitle(secretTitle).WithYear(1999).WithRefreshedAt(metav1.Now()))))
+		catalogac.MovieStatus().WithMetadata(catalogac.MovieMetadata().WithTitle(secretTitle).WithYear(1999).WithExternalIDs(map[string]string{"plex": sharedPlexID}).WithRefreshedAt(metav1.Now()))))
 	require.NoError(t, err)
 	show := &catalogv1.Series{
 		ObjectMeta: metav1.ObjectMeta{Namespace: previewNS, Name: "serial"},
@@ -118,6 +121,12 @@ func newPreviewRig(t *testing.T) *previewRig {
 			Spec:       catalogv1.EpisodeSpec{SeriesRef: "serial", SeasonNumber: 1, EpisodeNumber: int32(i + 1)},
 		}
 		require.NoError(t, c.Create(ctx, e))
+		if i == 0 {
+			// An Episode recording the Movie's Plex id: the poster asks how
+			// many things record it, and reads the Episodes by the id.
+			_, err = k8s.PatchStatus(ctx, c, k8s.ManagerCatalog, catalogac.Episode(n, previewNS).WithStatus(catalogac.EpisodeStatus().WithPlexID(sharedPlexID)))
+			require.NoError(t, err)
+		}
 		files[n] = &catalogv1.MediaFile{
 			ObjectMeta: metav1.ObjectMeta{Namespace: previewNS, Name: n + "-file"},
 			Spec:       catalogv1.MediaFileSpec{Path: secretPath + "/" + n + ".mkv", MediaRef: commonv1.MediaRef{Kind: commonv1.MediaKindEpisode, Name: n}},
@@ -494,4 +503,60 @@ func TestPlexPreviewReportHoldsNoTitle(t *testing.T) {
 	assert.NotContains(t, raw, secretTitle)
 	assert.NotContains(t, raw, `"title"`)
 	assert.Contains(t, px.items, secretTitle, "the answer did carry one")
+}
+
+// previewBounded runs the preview with a bound on the whole run and a short
+// one on each read, so a read that waits for an index nothing builds fails
+// the test within it.
+func previewBounded(t *testing.T, rig *previewRig, px *plexStandIn) (string, error) {
+	t.Helper()
+	was := previewIndexBound
+	previewIndexBound = 15 * time.Second
+	t.Cleanup(func() { previewIndexBound = was })
+	rig.o.PlexLibraryURL = px.srv.URL
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	defer cancel()
+	var out bytes.Buffer
+	err := runPlexPreview(ctx, &out, rig.o, 2)
+	return out.String(), err
+}
+
+// Talos has no manager registering the Episode plexID index (the manager
+// registers it only with --plex-library-url), so nothing has built it, and
+// a read by it waits for the leader's indexer for ever. The preview answers
+// it itself and finishes. Falsify: hand the poster mgr.GetClient() and this
+// fails at its bound.
+func TestPlexPreviewNeedsNoPlexIDIndexBuilt(t *testing.T) {
+	rig := newPreviewRig(t)
+	px := newPlexStandIn(t, allNeeded)
+	out, err := previewBounded(t, rig, px)
+	require.NoError(t, err)
+	assert.Contains(t, out, `"posted"`)
+	assert.NotEmpty(t, px.requests(), "it got as far as the receiver")
+}
+
+// The preview's answer to the read is the indexed path's: the Episodes
+// recording an id, the namespace and the limit honoured, every other read
+// passed through.
+func TestPreviewReaderAnswersAsTheIndexDoes(t *testing.T) {
+	rig := newPreviewRig(t)
+	cfg := rig.o.RESTConfig
+	scheme := k8s.MustNewScheme()
+	c, err := librarytest.NewClient(cfg, client.Options{Scheme: scheme})
+	require.NoError(t, err)
+	r, err := newPreviewReader(c, previewNS, 5*time.Second)
+	require.NoError(t, err)
+	var got catalogv1.EpisodeList
+	require.NoError(t, r.List(t.Context(), &got, client.InNamespace(previewNS), client.MatchingFields{plexlibrary.PlexIDIndex: sharedPlexID}))
+	require.Len(t, got.Items, 1)
+	assert.Equal(t, "s01e01", got.Items[0].Name)
+	var none catalogv1.EpisodeList
+	require.NoError(t, r.List(t.Context(), &none, client.InNamespace(previewNS), client.MatchingFields{plexlibrary.PlexIDIndex: "ffffffffffffffffffffffff"}))
+	assert.Empty(t, none.Items)
+	var limited catalogv1.EpisodeList
+	require.NoError(t, r.List(t.Context(), &limited, client.InNamespace(previewNS), client.MatchingFields{plexlibrary.PlexIDIndex: sharedPlexID}, client.Limit(0)))
+	assert.Len(t, limited.Items, 1)
+	var all catalogv1.EpisodeList
+	require.NoError(t, r.List(t.Context(), &all, client.InNamespace(previewNS)))
+	assert.Len(t, all.Items, 2, "a read by no index passes through")
 }
