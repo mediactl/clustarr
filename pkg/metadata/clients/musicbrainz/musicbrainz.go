@@ -425,9 +425,11 @@ func mapArtist(raw mb.Artist) *metadata.Artist {
 	}
 	if t, ok := partialDateToTime(raw.LifeSpan.Begin); ok {
 		a.Begin = &t
+		a.BeginDate = partialDateString(raw.LifeSpan.Begin)
 	}
 	if t, ok := partialDateToTime(raw.LifeSpan.End); ok {
 		a.End = &t
+		a.EndDate = partialDateString(raw.LifeSpan.End)
 	}
 	for _, g := range raw.Genres {
 		a.Genres = append(a.Genres, g.Name)
@@ -599,6 +601,16 @@ func partialDateToTime(d mbtypes.PartialDate) (time.Time, bool) {
 		day = 1
 	}
 	return time.Date(d.Year, time.Month(month), day, 0, 0, 0, 0, time.UTC), true
+}
+
+// partialDateString is d as MusicBrainz spells it, "YYYY[-MM[-DD]]", to
+// the precision it was recorded at: "1991", never "1991-01-01". A date with
+// no year is "", as PartialDate.String would fill the year with "????".
+func partialDateString(d mbtypes.PartialDate) string {
+	if d.Year == 0 {
+		return ""
+	}
+	return d.String()
 }
 
 // callOutcome records what the transport under musicbrainzws2 actually did

@@ -621,3 +621,25 @@ Found and fixed, each with a test that fails without it:
   A native section is scanned by the nightly refresh CronJob only: nothing
   asks Plex to scan an album folder when an import lands (Lidarr's Plex
   connection does). Not built.
+- **Scenario 11 on kind, 2026-12-07** (`hack/e2e.sh`, `-run TestNonVideo`,
+  a cluster of its own): all five legs pass. The two music legs had never
+  passed since they were written (2026-11-10). (1) An artist's life-span
+  read "1991-01-01" for MusicBrainz's "1991": the client parses a partial
+  date to a time and the builder wrote its day. `pkg/metadata.Artist`
+  now keeps the provider's spelling (`BeginDate`, `EndDate`), and the
+  builder writes it; a document cached before it falls back to the day
+  until its 7-day refresh (no early refetch, so MusicBrainz is not asked
+  again for every artist). Album release dates are `metav1.Time`s and
+  member dates never reach status, so this was the only copy. (2) The Muse
+  leg expected all 175 release groups from an Artist on the default profile
+  (album and ep, studio), which admits 15; it now asserts those 15, 3 of
+  them on the second browse page. A profile admitting all 175 was tried
+  first and showed (3) below.
+- **Open: metadata lookups of every kind share one queue.**
+  `catalog-metadata` is one consumer (32 slots a pod), and a MusicBrainz
+  lookup holds its slot while `metadata.Wait` waits on MusicBrainz's one
+  request a second. A queue of N album lookups delays every Movie, Series,
+  Book or Comic lookup behind it by about N seconds: on kind, 160 album
+  lookups held the next leg's Author lookup past its two-minute timeout.
+  The 12-03 artist batches and 30-day listings cut how many album lookups
+  there are; nothing keeps them from holding the other providers' turn.

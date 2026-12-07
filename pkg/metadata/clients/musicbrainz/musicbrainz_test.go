@@ -473,6 +473,8 @@ func TestArtistMapsAliasesAndAnnotation(t *testing.T) {
 	require.Empty(t, a.Overview, "Muse's annotation is empty; the gateway asks wikipedia")
 	require.Empty(t, a.BiographySource)
 	require.Equal(t, "GB", a.Country)
+	require.Equal(t, "1994", a.BeginDate, "the life-span keeps the precision MusicBrainz records it at")
+	require.Empty(t, a.EndDate, "Muse has not ended")
 }
 
 // artistReleasesServer answers /release?artist= with pages of total releases,

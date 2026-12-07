@@ -304,6 +304,22 @@ func TestBuildArtistMetadataACMapsFieldsAndFiltersImageTypes(t *testing.T) {
 	require.Equal(t, catalogv1alpha1.ImageTypeBanner, *ac.Images[1].Type)
 }
 
+// The life-span is written as the provider spells it: a year alone is the
+// year, not January the 1st. A document cached before the spelling was
+// kept falls back to the parsed date's day.
+func TestBuildArtistMetadataACKeepsTheLifeSpansPrecision(t *testing.T) {
+	jan1 := time.Date(1991, 1, 1, 0, 0, 0, 0, time.UTC)
+	end := time.Date(2003, 6, 1, 0, 0, 0, 0, time.UTC)
+
+	ac := buildArtistMetadataAC(&pkgmetadata.Artist{Name: "Radiohead", Begin: &jan1, BeginDate: "1991", End: &end, EndDate: "2003-06"}, nil, "", time.Now())
+	require.Equal(t, "1991", *ac.Begin)
+	require.Equal(t, "2003-06", *ac.End)
+
+	cached := buildArtistMetadataAC(&pkgmetadata.Artist{Name: "Radiohead", Begin: &jan1}, nil, "", time.Now())
+	require.Equal(t, "1991-01-01", *cached.Begin, "a document cached before beginDate reads its parsed date")
+	require.Nil(t, cached.End)
+}
+
 func TestBuildArtistMetadataACOmitsStatusWhenEmpty(t *testing.T) {
 	ac := buildArtistMetadataAC(&pkgmetadata.Artist{Name: "No Status"}, nil, "", time.Now())
 	require.Nil(t, ac.Status, "ArtistRunStatus has no empty enum member; \"\" must stay unset, not sent as a zero value")
