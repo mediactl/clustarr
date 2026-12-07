@@ -99,8 +99,9 @@ func mapFeed(source string, m keyMapper, pr k8s.Projector) ([]libfeed.Projection
 			}
 		}
 	}
-	projs = append(projs, libfeed.Projection{Name: mapped, Keep: true, Of: func(o client.Object) string {
-		return keysString(m.MapKeys(context.Background(), o))
+	read := func(ctx context.Context, o client.Object) string { return keysString(m.MapKeys(ctx, o)) }
+	projs = append(projs, libfeed.Projection{Name: mapped, Keep: true, Read: read, Of: func(o client.Object) string {
+		return read(context.Background(), o)
 	}})
 	return projs, func(ctx context.Context, e libfeed.Event, q workqueue.TypedRateLimitingInterface[Key]) {
 		var keys []Key
