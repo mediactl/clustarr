@@ -24,6 +24,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -167,6 +168,11 @@ type plexStandIn struct {
 	got []request
 	// sync answers the dry-run sync given the ids listed.
 	sync func(ids []string) (int, string)
+	// file answers a dry-run PutFile given the id and the item chains' types;
+	// nil is a file whose rows are all as they should be. items answers a
+	// dry-run PutItems; "" is one whose rows carry a title.
+	file  func(id string, item int, chain []string) string
+	items string
 }
 
 func newPlexStandIn(t *testing.T, sync func(ids []string) (int, string)) *plexStandIn {
@@ -203,16 +209,52 @@ func newPlexStandIn(t *testing.T, sync func(ids []string) (int, string)) *plexSt
 				Items []struct{ Chain []struct{ Type string } }
 			}
 			_ = json.Unmarshal(body, &in)
-			// Two plans, told apart by what the file is on.
-			_, _ = io.WriteString(w, `{"plan":{"z":1,"item":"`+in.Items[0].Chain[0].Type+`","a":{"y":2,"x":1}}}`)
+			id := strings.TrimPrefix(r.URL.Path, "/api/v1/library/files/")
+			var changes []string
+			for i, it := range in.Items {
+				var types []string
+				for _, n := range it.Chain {
+					types = append(types, n.Type)
+				}
+				answer := p.file
+				if answer == nil {
+					answer = quietChange
+				}
+				changes = append(changes, answer(id, i, types))
+			}
+			_, _ = io.WriteString(w, `{"dryRun":true,"syncWanted":false,"plan":{"section":"1","wouldRemove":0,"changes":[`+strings.Join(changes, ",")+`]}}`)
 		case r.URL.Path == "/api/v1/library/items":
-			_, _ = io.WriteString(w, `{"plan":{"rating":true}}`)
+			answer := p.items
+			if answer == "" {
+				answer = itemsAnswer(`"rating":{"from":null,"to":7.5},"audienceRating":{"from":8.0,"to":null}`, 0)
+			}
+			_, _ = io.WriteString(w, answer)
 		default:
 			http.NotFound(w, r)
 		}
 	}))
 	t.Cleanup(p.srv.Close)
 	return p
+}
+
+// quietChange is cluster-plex's change for a file whose rows are as they
+// should be, but for the stamp that every file's gets: ids and hashes
+// that differ per file.
+func quietChange(id string, _ int, chain []string) string {
+	var nodes []string
+	for _, ty := range chain {
+		nodes = append(nodes, `{"type":"`+ty+`","state":"matched","id":7,"guid":"plex://`+ty+`/`+id+`"}`)
+	}
+	return `{"uid":"` + id + `","current":false,"item":{"state":"matched","id":5,"chain":[` + strings.Join(nodes, ",") + `]},` +
+		`"media":{"state":"same","id":6},"streams":{"state":"kept"},` +
+		`"stamp":{"changes":true,"seedKeyFrom":"seed-` + id + `","seedKeyTo":"","itemKeyFrom":"k","itemKeyTo":"k","probeHashFrom":"p","probeHashTo":"p"}}`
+}
+
+// itemsAnswer is cluster-plex's dry-run answer to PutItems: one row, which
+// carries its title.
+func itemsAnswer(moves string, refreshes int) string {
+	return `{"dryRun":true,"syncWanted":false,"ratingRows":1,"refreshes":` + strconv.Itoa(refreshes) +
+		`,"changes":[{"section":1,"id":9,"guid":"g","title":"` + secretTitle + `",` + moves + `}]}`
 }
 
 func (p *plexStandIn) requests() []request {
@@ -267,13 +309,18 @@ func TestPlexPreviewSendsOnlyDryRunsAndSummarizes(t *testing.T) {
 			WouldDeleteIDs                                              []string       `json:"wouldDeleteIds"`
 			Unbuilt                                                     map[string]int `json:"unbuilt"`
 		}
-		Items struct{ Listed, Posted int }
-		Plans struct {
-			Files, Items []struct {
-				Plan     json.RawMessage
-				Count    int
-				Examples []string
-			}
+		Items    struct{ Listed, Posted, RatingRows, Refreshes, RatingsErased, RatingsSet int }
+		Verdicts []struct {
+			Verdict  map[string]any
+			Count    int
+			Examples []string
+		}
+		Totals struct {
+			ItemStates, MediaStates, StreamsStates map[string]int
+		}
+		Alarms struct {
+			Count    int
+			Examples []string
 		}
 		HTTPErrors map[string]map[string]int `json:"httpErrors"`
 	}
@@ -290,19 +337,25 @@ func TestPlexPreviewSendsOnlyDryRunsAndSummarizes(t *testing.T) {
 	assert.Equal(t, 2, files, "every needed file that has a document was posted, once")
 	assert.Equal(t, 2, rep.Items.Listed)
 	assert.Equal(t, 2, rep.Items.Posted)
-	require.Len(t, rep.Plans.Items, 1)
-	assert.JSONEq(t, `{"rating":true}`, string(rep.Plans.Items[0].Plan))
-	assert.Equal(t, 2, rep.Plans.Items[0].Count)
+	assert.Equal(t, 2, rep.Items.RatingRows)
+	assert.Zero(t, rep.Items.Refreshes)
+	assert.Equal(t, 2, rep.Items.RatingsErased, "audience ratings go from a value to null")
+	assert.Equal(t, 2, rep.Items.RatingsSet)
+	assert.Zero(t, rep.Alarms.Count, "a library as it should be raises no alarm")
 	assert.Empty(t, rep.HTTPErrors)
-	// The plans are told by canonical JSON, sorted keys at every depth.
-	for _, p := range rep.Plans.Files {
-		var compact bytes.Buffer
-		require.NoError(t, json.Compact(&compact, p.Plan))
-		assert.Contains(t, compact.String(), `{"a":{"x":1,"y":2},"item":`)
-		assert.LessOrEqual(t, len(p.Examples), 5)
-		for _, id := range p.Examples {
-			assert.Contains(t, []string{rig.ids["movie"], rig.ids["s01e01"], rig.ids["s01e02"]}, id)
-		}
+	// One verdict for every change, whatever its ids and hashes: the
+	// stamps all differ per file and are not in it.
+	require.Len(t, rep.Verdicts, 1, "%+v", rep.Verdicts)
+	assert.Equal(t, 2, rep.Verdicts[0].Count)
+	assert.Equal(t, "matched", rep.Verdicts[0].Verdict["itemState"])
+	assert.Equal(t, "matched", rep.Verdicts[0].Verdict["chainStates"])
+	assert.Equal(t, true, rep.Verdicts[0].Verdict["stampChanges"])
+	assert.Equal(t, false, rep.Verdicts[0].Verdict["itemKeyMoves"])
+	assert.LessOrEqual(t, len(rep.Verdicts[0].Examples), 5)
+	assert.Equal(t, map[string]int{"same": 2}, rep.Totals.MediaStates)
+	assert.Equal(t, map[string]int{"kept": 2}, rep.Totals.StreamsStates)
+	for _, id := range rep.Verdicts[0].Examples {
+		assert.Contains(t, []string{rig.ids["movie"], rig.ids["s01e01"], rig.ids["s01e02"]}, id)
 	}
 
 	for _, secret := range []string{secretTitle, secretPath, previewToken} {
@@ -363,4 +416,82 @@ func (l *coordinationLeases) list(ctx context.Context, c client.Client) error {
 		l.names = append(l.names, x.Name)
 	}
 	return nil
+}
+
+// previewReport runs the preview against px and decodes what it printed.
+func previewReport(t *testing.T, rig *previewRig, px *plexStandIn) (raw string, rep struct {
+	Alarms struct {
+		Count    int
+		ByReason map[string]int
+		Examples []string
+	}
+	Items    struct{ Refreshes int }
+	Verdicts []struct {
+		Verdict  map[string]any
+		Count    int
+		Examples []string
+	}
+	Totals struct{ TrashesItems, RefreshItems int }
+},
+) {
+	t.Helper()
+	rig.o.PlexLibraryURL = px.srv.URL
+	var out bytes.Buffer
+	require.NoError(t, runPlexPreview(t.Context(), &out, rig.o, 2))
+	require.NoError(t, json.Unmarshal(out.Bytes(), &rep), out.String())
+	return out.String(), rep
+}
+
+func allNeeded(ids []string) (int, string) {
+	needed, _ := json.Marshal(ids)
+	return 200, `{"dryRun":true,"syncWanted":false,"needed":` + string(needed) + `,"deleted":0,"current":0}`
+}
+
+// A change the cutover does not expect is an alarm, counted once per
+// change however many reasons it has, with the ids of its files; an item
+// the receiver would refresh is one too.
+func TestPlexPreviewCountsAnAlarm(t *testing.T) {
+	rig := newPreviewRig(t)
+	px := newPlexStandIn(t, allNeeded)
+	px.file = func(id string, i int, chain []string) string {
+		if id != rig.ids["movie"] {
+			return quietChange(id, i, chain)
+		}
+		return `{"uid":"` + id + `","current":false,"item":{"state":"moved","id":5,"from":4,"chain":[{"type":"movie","state":"rekeyed","id":7,"guid":"g"}]},` +
+			`"media":{"state":"adopted","id":6,"pathChanges":true},"streams":{"state":"replaced","why":"probe hash differs"},` +
+			`"stamp":{"changes":true,"itemKeyFrom":"a","itemKeyTo":"b","probeHashFrom":"p","probeHashTo":"q"},"refresh":true,"refreshItems":3,"retiresMedia":true,"trashesItems":1}`
+	}
+	px.items = itemsAnswer(`"rating":{"from":7.0,"to":7.0},"audienceRating":{"from":7.0,"to":7.0}`, 1)
+	_, rep := previewReport(t, rig, px)
+
+	// The movie file's one change, and the two items' refreshes.
+	assert.Equal(t, 1+2, rep.Alarms.Count)
+	assert.Equal(t, 1, rep.Alarms.ByReason["itemMoved"])
+	assert.Equal(t, 1, rep.Alarms.ByReason["chainRekeyed"])
+	assert.Equal(t, 1, rep.Alarms.ByReason["streamsReplaced"])
+	assert.Equal(t, 1, rep.Alarms.ByReason["mediaNotSame"])
+	assert.Equal(t, 2, rep.Alarms.ByReason["itemRefreshes"])
+	assert.Contains(t, rep.Alarms.Examples, rig.ids["movie"])
+	assert.NotContains(t, rep.Alarms.Examples, rig.ids["s01e01"])
+	assert.Equal(t, 2, rep.Items.Refreshes)
+	assert.Equal(t, 1, rep.Totals.TrashesItems)
+	assert.Equal(t, 3, rep.Totals.RefreshItems)
+	var moved bool
+	for _, v := range rep.Verdicts {
+		if v.Verdict["streamsWhy"] == "probe hash differs" && v.Verdict["probeHashMoves"] == true && v.Verdict["itemKeyMoves"] == true {
+			moved = true
+		}
+	}
+	assert.True(t, moved, "the verdict names why streams are replaced and which hashes moved")
+}
+
+// The items answer's rows carry titles; the report holds none.
+func TestPlexPreviewReportHoldsNoTitle(t *testing.T) {
+	rig := newPreviewRig(t)
+	px := newPlexStandIn(t, allNeeded)
+	px.items = itemsAnswer(`"rating":{"from":7.0,"to":null},"audienceRating":{"from":null,"to":6.0}`, 0)
+	raw, _ := previewReport(t, rig, px)
+	assert.NotContains(t, raw, secretTitle)
+	assert.NotContains(t, raw, `"title"`)
+	assert.Contains(t, px.items, secretTitle, "the answer did carry one")
 }

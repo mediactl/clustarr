@@ -158,9 +158,9 @@ func TestADryRunClientAsksEveryRouteForADryRun(t *testing.T) {
 	c, calls := receiver(t, func(c call) (int, string) {
 		switch c.method + " " + c.uri {
 		case "PUT /api/v1/library/files/uid-f1?dryRun=true":
-			return 200, `{"section":"1","plan":{"b":1,"a":"x"}}`
+			return 200, `{"dryRun":true,"section":"1","plan":{"b":1,"a":"x"}}`
 		case "PUT /api/v1/library/items?dryRun=true":
-			return 200, `{"plan":{"refresh":true}}`
+			return 200, `{"dryRun":true,"ratingRows":1,"refreshes":0,"changes":[{"title":"T","rating":{"from":8.1,"to":null},"audienceRating":{"from":null,"to":7.0}}]}`
 		case "POST /api/v1/library/sync?force=true&dryRun=true", "POST /api/v1/library/sync?dryRun=true":
 			return 200, `{"needed":["uid-f2"],"deleted":2,"current":10,"dryRun":true,"wouldDelete":["gone-1","gone-2"]}`
 		}
@@ -174,7 +174,10 @@ func TestADryRunClientAsksEveryRouteForADryRun(t *testing.T) {
 	require.JSONEq(t, `{"a":"x","b":1}`, string(file.Plan))
 	items, err := c.PutItems(ctx, []plexpush.Item{{Type: plexpush.TypeMovie, GUIDs: []string{"g"}}})
 	require.NoError(t, err)
-	require.JSONEq(t, `{"refresh":true}`, string(items.Plan))
+	require.True(t, items.DryRun)
+	require.Len(t, items.Changes, 1)
+	require.True(t, items.Changes[0].Rating.Erased())
+	require.True(t, items.Changes[0].AudienceRating.Set())
 	sync, err := c.Sync(ctx, []plexpush.SyncFile{{ID: "uid-f1", Version: "v"}}, false)
 	require.NoError(t, err)
 	require.Equal(t, plexpush.SyncResult{Needed: []string{"uid-f2"}, Deleted: 2, Current: 10, DryRun: true, WouldDelete: []string{"gone-1", "gone-2"}}, sync)

@@ -27,13 +27,14 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 package preview
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strconv"
+	"strings"
 	"sync"
 
 	"github.com/mediactl/clustarr/app/catalog/controller/plexlibrary"
@@ -65,9 +66,16 @@ type Report struct {
 	DryRun bool       `json:"dryRun"`
 	Files  FileCounts `json:"files"`
 	Items  ItemCounts `json:"items"`
-	Plans  Plans      `json:"plans"`
-	Errors Errors     `json:"httpErrors"`
-	Halted string     `json:"halted,omitempty"`
+	// Verdicts is the histogram of what the receiver would do to each
+	// item a file is on.
+	Verdicts []VerdictCount `json:"verdicts"`
+	// Totals sum the file plans.
+	Totals Totals `json:"totals"`
+	// Alarms are the changes (and item refreshes) that are not what the
+	// cutover expects: zero is the expected outcome.
+	Alarms Alarms `json:"alarms"`
+	Errors Errors `json:"httpErrors"`
+	Halted string `json:"halted,omitempty"`
 }
 
 // FileCounts are the sync's.
@@ -95,21 +103,66 @@ type FileCounts struct {
 type ItemCounts struct {
 	Listed int `json:"listed"`
 	Posted int `json:"posted"`
+	// RatingRows and Refreshes are summed over the answers; Refreshes is
+	// 0 when the poster is answered as it should be, since it never
+	// refreshes an item at first sight.
+	RatingRows int `json:"ratingRows"`
+	Refreshes  int `json:"refreshes"`
+	// RatingsErased counts changes that take a rating from a value to
+	// null, RatingsSet from null to a value.
+	RatingsErased int `json:"ratingsErased"`
+	RatingsSet    int `json:"ratingsSet"`
 }
 
-// Plans are the histograms of the plans the receiver answered.
-type Plans struct {
-	Files []PlanCount `json:"files"`
-	Items []PlanCount `json:"items"`
+// Verdict is what the receiver would do to one item a file is on, cut down
+// to the facts the cutover cares about: no id, hash or guid.
+type Verdict struct {
+	ItemState string `json:"itemState"`
+	// ChainStates is the sorted set of the chain's states, comma-joined.
+	ChainStates    string `json:"chainStates"`
+	MediaState     string `json:"mediaState"`
+	PathChanges    bool   `json:"pathChanges"`
+	StreamsState   string `json:"streamsState"`
+	StreamsWhy     string `json:"streamsWhy,omitempty"`
+	StampChanges   bool   `json:"stampChanges"`
+	ItemKeyMoves   bool   `json:"itemKeyMoves"`
+	ProbeHashMoves bool   `json:"probeHashMoves"`
+	Refresh        bool   `json:"refresh"`
+	RetiresMedia   bool   `json:"retiresMedia"`
+	Trashes        bool   `json:"trashesItems"`
+	RemovesSuper   bool   `json:"removesSuperseded"`
+	Current        bool   `json:"current"`
+	// WouldRemove is the file's plan's wouldRemove > 0.
+	WouldRemove bool `json:"wouldRemove"`
 }
 
-// PlanCount is one distinct plan, as canonical JSON, and how many posts
-// were answered with it, with up to five ids of them.
-type PlanCount struct {
-	Plan     json.RawMessage `json:"plan"`
-	Count    int             `json:"count"`
-	Examples []string        `json:"examples"`
+// VerdictCount is one distinct verdict, how many changes had it, and up to
+// five ids of the files.
+type VerdictCount struct {
+	Verdict  Verdict  `json:"verdict"`
+	Count    int      `json:"count"`
+	Examples []string `json:"examples"`
 }
+
+// Totals sum the file plans.
+type Totals struct {
+	RefreshItems      int            `json:"refreshItems"`
+	TrashesItems      int            `json:"trashesItems"`
+	RemovesSuperseded int            `json:"removesSuperseded"`
+	WouldRemove       int            `json:"wouldRemove"`
+	ItemStates        map[string]int `json:"itemStates"`
+	MediaStates       map[string]int `json:"mediaStates"`
+	StreamsStates     map[string]int `json:"streamsStates"`
+}
+
+// Alarms count what is not expected, and name up to 20 file ids.
+type Alarms struct {
+	Count    int            `json:"count"`
+	ByReason map[string]int `json:"byReason"`
+	Examples []string       `json:"examples"`
+}
+
+const alarmExamples = 20
 
 // Errors counts the requests that failed, by route and then by HTTP status;
 // "transport" is a request that got no answer.
@@ -119,7 +172,11 @@ type Errors map[string]map[string]int
 // client. It returns the report even when it halts, with the error that
 // halted it when that is not the receiver's refusal.
 func Run(ctx context.Context, src Source, recv *plexpush.Client, o Options) (*Report, error) {
-	rep := &Report{DryRun: true, Files: FileCounts{Unbuilt: map[string]int{}}, Plans: Plans{Files: []PlanCount{}, Items: []PlanCount{}}, Errors: Errors{}}
+	rep := &Report{
+		DryRun: true, Files: FileCounts{Unbuilt: map[string]int{}}, Verdicts: []VerdictCount{}, Errors: Errors{},
+		Totals: Totals{ItemStates: map[string]int{}, MediaStates: map[string]int{}, StreamsStates: map[string]int{}},
+		Alarms: Alarms{ByReason: map[string]int{}, Examples: []string{}},
+	}
 	if !recv.DryRun {
 		return rep, errors.New("preview: the client is not a dry-run client")
 	}
@@ -144,7 +201,7 @@ func Run(ctx context.Context, src Source, recv *plexpush.Client, o Options) (*Re
 	}
 	rep.Items.Listed = len(items)
 
-	r := &run{rep: rep, cancel: cancel, plans: map[string]*PlanCount{}, itemPlans: map[string]*PlanCount{}}
+	r := &run{rep: rep, cancel: cancel, verdicts: map[Verdict]*VerdictCount{}}
 
 	res, err := recv.Sync(ctx, listing.Files, false)
 	if err != nil {
@@ -174,18 +231,17 @@ func Run(ctx context.Context, src Source, recv *plexpush.Client, o Options) (*Re
 	if r.err != nil {
 		return rep, r.err
 	}
-	rep.Plans.Files, rep.Plans.Items = histogram(r.plans), histogram(r.itemPlans)
+	rep.Verdicts = histogram(r.verdicts)
 	return rep, nil
 }
 
 // run is the shared state of the posts in flight.
 type run struct {
-	mu        sync.Mutex
-	rep       *Report
-	cancel    context.CancelFunc
-	err       error
-	plans     map[string]*PlanCount
-	itemPlans map[string]*PlanCount
+	mu       sync.Mutex
+	rep      *Report
+	cancel   context.CancelFunc
+	err      error
+	verdicts map[Verdict]*VerdictCount
 }
 
 // pool runs jobs on n workers, none after ctx ends.
@@ -255,7 +311,7 @@ func (r *run) file(ctx context.Context, src Source, recv *plexpush.Client, id st
 		}
 		return
 	}
-	r.record(r.plans, id, res.Plan, &r.rep.Files.Posted)
+	r.recordFile(id, res.Plan)
 }
 
 func (r *run) item(ctx context.Context, recv *plexpush.Client, it plexlibrary.FirstItem) {
@@ -266,56 +322,171 @@ func (r *run) item(ctx context.Context, recv *plexpush.Client, it plexlibrary.Fi
 		}
 		return
 	}
-	r.record(r.itemPlans, it.ID, res.Plan, &r.rep.Items.Posted)
+	r.recordItem(it.ID, res)
 }
 
-// record adds one answered post to a histogram, keyed by its plan's
-// canonical JSON (sorted keys), keeping the smallest five ids of each.
-func (r *run) record(h map[string]*PlanCount, id string, plan json.RawMessage, posted *int) {
-	key := canonical(plan)
+// plan is the part of a file's plan the verdicts are read from.
+type plan struct {
+	WouldRemove int `json:"wouldRemove"`
+	Changes     []struct {
+		Current bool `json:"current"`
+		Item    struct {
+			State string `json:"state"`
+			Chain []struct {
+				State string `json:"state"`
+			} `json:"chain"`
+		} `json:"item"`
+		Media struct {
+			State       string `json:"state"`
+			PathChanges bool   `json:"pathChanges"`
+		} `json:"media"`
+		Streams struct {
+			State string `json:"state"`
+			Why   string `json:"why"`
+		} `json:"streams"`
+		Stamp struct {
+			Changes       bool            `json:"changes"`
+			ItemKeyFrom   json.RawMessage `json:"itemKeyFrom"`
+			ItemKeyTo     json.RawMessage `json:"itemKeyTo"`
+			ProbeHashFrom json.RawMessage `json:"probeHashFrom"`
+			ProbeHashTo   json.RawMessage `json:"probeHashTo"`
+		} `json:"stamp"`
+		Refresh           bool `json:"refresh"`
+		RefreshItems      int  `json:"refreshItems"`
+		RetiresMedia      bool `json:"retiresMedia"`
+		TrashesItems      int  `json:"trashesItems"`
+		RemovesSuperseded int  `json:"removesSuperseded"`
+	} `json:"changes"`
+}
+
+func present(r json.RawMessage) bool { return len(r) > 0 && string(r) != "null" && string(r) != `""` }
+
+// recordFile reads one answered file plan into the verdict histogram, the
+// totals and the alarms.
+func (r *run) recordFile(id string, raw json.RawMessage) {
+	var p plan
+	if err := json.Unmarshal(raw, &p); err != nil {
+		r.count("files", errors.New("plan"))
+		return
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	*posted++
-	pc := h[key]
-	if pc == nil {
-		pc = &PlanCount{Plan: json.RawMessage(key)}
-		h[key] = pc
+	r.rep.Files.Posted++
+	t := &r.rep.Totals
+	t.WouldRemove += p.WouldRemove
+	for _, c := range p.Changes {
+		var chain []string
+		for _, n := range c.Item.Chain {
+			if !slices.Contains(chain, n.State) {
+				chain = append(chain, n.State)
+			}
+		}
+		slices.Sort(chain)
+		v := Verdict{
+			ItemState: c.Item.State, ChainStates: strings.Join(chain, ","),
+			MediaState: c.Media.State, PathChanges: c.Media.PathChanges,
+			StreamsState: c.Streams.State, StampChanges: c.Stamp.Changes,
+			ItemKeyMoves:   string(c.Stamp.ItemKeyFrom) != string(c.Stamp.ItemKeyTo),
+			ProbeHashMoves: present(c.Stamp.ProbeHashFrom) && present(c.Stamp.ProbeHashTo) && string(c.Stamp.ProbeHashFrom) != string(c.Stamp.ProbeHashTo),
+			Refresh:        c.Refresh, RetiresMedia: c.RetiresMedia, Trashes: c.TrashesItems > 0,
+			RemovesSuper: c.RemovesSuperseded > 0, Current: c.Current, WouldRemove: p.WouldRemove > 0,
+		}
+		if c.Streams.State == "replaced" {
+			v.StreamsWhy = c.Streams.Why
+		}
+		t.RefreshItems += c.RefreshItems
+		t.TrashesItems += c.TrashesItems
+		t.RemovesSuperseded += c.RemovesSuperseded
+		t.ItemStates[c.Item.State]++
+		t.MediaStates[c.Media.State]++
+		t.StreamsStates[c.Streams.State]++
+		vc := r.verdicts[v]
+		if vc == nil {
+			vc = &VerdictCount{Verdict: v}
+			r.verdicts[v] = vc
+		}
+		vc.Count++
+		vc.Examples = addExample(vc.Examples, id, examplesPerPlan)
+		r.alarm(id, map[string]bool{
+			"itemMoved": v.ItemState == "moved", "streamsReplaced": v.StreamsState == "replaced", "refresh": v.Refresh,
+			"retiresMedia": v.RetiresMedia, "trashesItems": v.Trashes, "removesSuperseded": v.RemovesSuper,
+			"chainRekeyed": slices.Contains(chain, "rekeyed"), "chainRevived": slices.Contains(chain, "revived"),
+			"mediaNotSame": v.MediaState != "same", "wouldRemove": p.WouldRemove > 0,
+		})
 	}
-	pc.Count++
-	pc.Examples = append(pc.Examples, id)
-	sort.Strings(pc.Examples)
-	if len(pc.Examples) > examplesPerPlan {
-		pc.Examples = pc.Examples[:examplesPerPlan]
+	if len(p.Changes) == 0 {
+		r.alarm(id, map[string]bool{"wouldRemove": p.WouldRemove > 0})
 	}
 }
 
-// canonical is a JSON value written with its object keys sorted at every
-// depth and its numbers as they came.
-func canonical(raw json.RawMessage) string {
-	dec := json.NewDecoder(bytes.NewReader(raw))
-	dec.UseNumber()
-	var v any
-	if err := dec.Decode(&v); err != nil {
-		return string(raw)
+// alarm counts one change once if any reason holds, and each reason that
+// does. The caller holds r.mu.
+func (r *run) alarm(id string, reasons map[string]bool) {
+	any := false
+	for reason, hit := range reasons {
+		if hit {
+			any = true
+			r.rep.Alarms.ByReason[reason]++
+		}
 	}
-	b, err := json.Marshal(v)
-	if err != nil {
-		return string(raw)
+	if any {
+		r.rep.Alarms.Count++
+		r.rep.Alarms.Examples = addExample(r.rep.Alarms.Examples, id, alarmExamples)
 	}
-	return string(b)
 }
 
-// histogram lists the distinct plans, the most common first.
-func histogram(h map[string]*PlanCount) []PlanCount {
-	out := make([]PlanCount, 0, len(h))
-	for _, pc := range h {
-		out = append(out, *pc)
+// recordItem reads one answered items post. Its rows carry titles, which
+// were never decoded.
+func (r *run) recordItem(id string, res plexpush.ItemsResult) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	it := &r.rep.Items
+	it.Posted++
+	it.RatingRows += int(res.RatingRows)
+	it.Refreshes += res.Refreshes
+	for _, c := range res.Changes {
+		for _, m := range []plexpush.RatingMove{c.Rating, c.AudienceRating} {
+			if m.Erased() {
+				it.RatingsErased++
+			}
+			if m.Set() {
+				it.RatingsSet++
+			}
+		}
+	}
+	if res.Refreshes > 0 {
+		r.rep.Alarms.Count += res.Refreshes
+		r.rep.Alarms.ByReason["itemRefreshes"] += res.Refreshes
+		r.rep.Alarms.Examples = addExample(r.rep.Alarms.Examples, id, alarmExamples)
+	}
+}
+
+// addExample keeps the n smallest distinct ids.
+func addExample(ex []string, id string, n int) []string {
+	if slices.Contains(ex, id) {
+		return ex
+	}
+	ex = append(ex, id)
+	slices.Sort(ex)
+	if len(ex) > n {
+		ex = ex[:n]
+	}
+	return ex
+}
+
+// histogram lists the distinct verdicts, the most common first.
+func histogram(h map[Verdict]*VerdictCount) []VerdictCount {
+	out := make([]VerdictCount, 0, len(h))
+	for _, vc := range h {
+		out = append(out, *vc)
 	}
 	sort.Slice(out, func(i, j int) bool {
 		if out[i].Count != out[j].Count {
 			return out[i].Count > out[j].Count
 		}
-		return string(out[i].Plan) < string(out[j].Plan)
+		a, _ := json.Marshal(out[i].Verdict)
+		b, _ := json.Marshal(out[j].Verdict)
+		return string(a) < string(b)
 	})
 	return out
 }
