@@ -37,6 +37,7 @@ import (
 	clustarrv1 "github.com/mediactl/clustarr/api/clustarr/v1alpha1"
 	"github.com/mediactl/clustarr/pkg/data/datatest"
 	"github.com/mediactl/clustarr/ui"
+	"github.com/mediactl/clustarr/ui/views"
 )
 
 // tvNow is the Live TV pages' clock in these tests.
@@ -245,7 +246,7 @@ func TestTheLiveTVSubMenuSwapsThePageBody(t *testing.T) {
 	} {
 		entry := requireTag(t, sidebarHTML, `href="`+e.href+`"`, `data-slot="sidebar-menu-button"`,
 			`hx-get="`+e.href+`"`, `hx-push-url="true"`, `hx-select="#page-body"`,
-			`hx-select-oob="#app-nav,#app-tabbar,#header-find"`, `hx-target="#page-body"`, `hx-swap="outerHTML"`)
+			`hx-select-oob="`+views.ShellOOB+`"`, `hx-target="#page-body"`, `hx-swap="outerHTML"`)
 		// A Live TV page takes seconds to render and weighs megabytes: its
 		// row is not fetched on hover.
 		assert.NotContains(t, entry, `preload=`)

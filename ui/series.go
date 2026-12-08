@@ -41,9 +41,14 @@ import (
 // toggle the component must show the value just written, not the one the
 // last tick saw. Nothing here writes.
 
-// isHTMX reports whether htmx made the request, in which case a route that
-// also serves a full page serves the component alone.
-func isHTMX(r *http.Request) bool { return r.Header.Get("HX-Request") == "true" }
+// isHTMX reports whether htmx made the request for a part of a page, in
+// which case a route that also serves a full page serves the component
+// alone. A boosted link's request (hx-boost on the shell's <body>,
+// 2026-12-08, ui/static/boost.js) is a navigation: it gets the page a
+// browser's own would, and swaps its body in.
+func isHTMX(r *http.Request) bool {
+	return r.Header.Get("HX-Request") == "true" && r.Header.Get("HX-Boosted") != "true"
+}
 
 // renderSeriesPage renders a Series' page for handleLibraryItem: the
 // library card's header and one season component per season. With no

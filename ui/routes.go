@@ -808,13 +808,14 @@ func monitoredTitle(monitored bool) string {
 // fetches their pages and answers the click from that fetch (2026-12-02). The browser answers that
 // click from its cache only when the response allows it, so the page is
 // cacheable for a few seconds, private to the reader, and varied on
-// HX-Request, since the same URL answers htmx a fragment and a navigation
-// the whole page. The reader can see a page a few seconds stale -- a card
+// HX-Request and HX-Boosted, since the same URL answers htmx a fragment and
+// a navigation -- a boosted link's included -- the whole page. The reader can see a page a few seconds stale -- a card
 // hovered, its Monitor pressed, then opened -- which the item's own page
 // corrects at its next load; a reload revalidates.
 func preloadable(w http.ResponseWriter) {
 	w.Header().Set("Cache-Control", "private, max-age=10")
 	w.Header().Add("Vary", "HX-Request")
+	w.Header().Add("Vary", "HX-Boosted")
 	// The shell is rendered from two cookies (the sidebar's state): a page
 	// preloaded before a toggle must not be reused after it.
 	w.Header().Add("Vary", "Cookie")

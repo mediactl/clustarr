@@ -167,6 +167,17 @@ func TestAHubsSheetCarriesItsSwitches(t *testing.T) {
 	require.Equal(t, http.StatusSeeOther, rec.Code, "a navigation goes to the page, which opens the sheet")
 	assert.Equal(t, "/library/hubs#modal="+path, rec.Header().Get("Location"))
 
+	// A boosted link's request would follow the 303 and lose the fragment
+	// that opens the sheet: htmx is told to navigate there instead.
+	rec = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodGet, path, nil)
+	req.Header.Set("HX-Request", "true")
+	req.Header.Set("HX-Boosted", "true")
+	srv.Handler().ServeHTTP(rec, req)
+	require.Equal(t, http.StatusOK, rec.Code)
+	assert.Equal(t, "/library/hubs#modal="+path, rec.Header().Get("HX-Redirect"))
+	assert.Empty(t, rec.Header().Get("Location"))
+
 	rec = httptest.NewRecorder()
 	req = httptest.NewRequest(http.MethodGet, path, nil)
 	req.Header.Set("HX-Request", "true")

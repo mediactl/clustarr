@@ -344,7 +344,7 @@ func hubRowByKey(l views.HubLibrary, key string) *views.HubRow {
 // redesign): where it shows, which a phone's row opens. A navigation to it
 // goes to the Hubs page, which opens it from the hash.
 func (s *Server) handleHubSheet(w http.ResponseWriter, r *http.Request) {
-	if r.Header.Get("HX-Request") != "true" {
+	if !isHTMX(r) {
 		redirectToModal(w, r, "/library/hubs")
 		return
 	}

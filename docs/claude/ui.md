@@ -371,6 +371,30 @@ after the 10 s HTTP cache or before the preload answered (a touch), and
 fetched every row a pointer crossed for 100 ms. The Library tabs and
 Activity pages, opened only from the sidebar, send no Cache-Control any
 more.
+**Every link swaps in place** (owner, 2026-12-08: "turn on hx-boost once
+for the whole UI, with the same swap settings the section rows use"; until
+then only the section rows did, and a card, Dashboard, Settings, Users,
+Unmatched, Import Lists and the phone's tab bar reloaded the document).
+`<body hx-boost="true">`, and `ui/static/boost.js` (the first deferred
+script) readies each boosted link at `htmx:beforeProcessNode`: the rows'
+target, select, `views.ShellOOB` and swap on the link itself -- never on
+`<body>`, where every other htmx element would inherit them -- and the
+trigger `clustarr:navigate`, which it raises from a `window` click listener
+only for a click nobody prevented. htmx's own boosted listener ignores
+`defaultPrevented`, so with it a card tapped while selecting, a
+`data-modal-open` link, the A-Z bar and a dashboard pager would all have
+navigated as well. A modified click, a `download` and a same-page fragment
+are the browser's. Forms are not boosted (boost.js marks them
+`hx-boost="false"`): an action posts as it did. A boosted answer without
+`#page-body`, an error status or no answer loads the URL whole. The server
+answers a boosted request the page (`isHTMX` is false for `HX-Boosted`),
+varies the preloaded and modal answers on `HX-Boosted`, and a dialog's own
+URL answers it `HX-Redirect` (a 303 followed inside the XMLHttpRequest
+would lose `#modal=`). `#app-nav-foot` (Settings at the sidebar's foot)
+rides every swap with the rows. Proved in a browser against talos's data:
+each row, a card, a season page (a URL that answers htmx a fragment), Back,
+the phone's tab bar and sheet, select mode, a dialog link, a pager, the
+A-Z bar, a 404, and a hovered card's click served from its preload.
 The look is Plex's native one (2026-10-22, after the iOS, tvOS and web
 apps): one dark canvas, every surface a translucent white over it so the
 artwork behind a page shows through the glass, Plex Gold the one accent,
