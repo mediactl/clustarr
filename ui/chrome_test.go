@@ -28,7 +28,6 @@ import (
 
 	"github.com/mediactl/clustarr/pkg/data/cards"
 	"github.com/mediactl/clustarr/ui"
-	"github.com/mediactl/clustarr/ui/views"
 )
 
 // The page chrome follows Radarr's (design 2026-09-24): a sidebar with
@@ -76,11 +75,12 @@ func TestLayoutHasASidebarAndTheComponentScripts(t *testing.T) {
 	require.NotRegexp(t, activeAttr, tagWith(t, sidebarHTML, `href="/activity/downloads"`))
 	require.NotContains(t, body, `href="/pipeline"`, "the pipeline page is gone (owner, 2026-11-10)")
 	for _, tab := range cards.Tabs() {
-		// A section page's row swaps the page body and carries the shell's
-		// live parts out of band, so the lit row follows the swap.
-		entry := requireTag(t, sidebarHTML, `href="/library/`+string(tab)+`"`, `data-slot="sidebar-menu-button"`,
-			`hx-get="/library/`+string(tab)+`"`, `hx-push-url="true"`, `hx-select="#page-body"`, `hx-select-oob="`+views.ShellOOB+`"`,
-			`hx-target="#page-body"`, `hx-swap="outerHTML"`)
+		// A section page's row is a plain link: boosted like every other
+		// (boost.js swaps the page body and the shell's live parts), its lens
+		// gliding to it (lens.js). It sends no request of its own.
+		entry := requireTag(t, sidebarHTML, `href="/library/`+string(tab)+`"`, `data-slot="sidebar-menu-button"`, `data-nav-link`, `data-nav-preload`)
+		require.NotContains(t, entry, `hx-get=`, "a row is a boosted link: %s", entry)
+		require.NotContains(t, entry, `hx-target=`, "a row is a boosted link: %s", entry)
 		require.NotRegexp(t, activeAttr, entry, "no library row is active on the Unmatched page")
 	}
 
@@ -159,8 +159,8 @@ func TestLibraryPageHasSidebarRowsASectionStripAndAJumpBar(t *testing.T) {
 	strip := body[strings.Index(body, `data-section-strip`):]
 	strip = strip[:strings.Index(strip, "</nav>")]
 	for _, tab := range cards.Tabs() {
-		requireTag(t, strip, `href="/library/`+string(tab)+`"`, `data-slot="tabs-trigger"`, `hx-get="/library/`+string(tab)+`"`,
-			`hx-select-oob="`+views.ShellOOB+`"`, `hx-target="#page-body"`)
+		segment := requireTag(t, strip, `href="/library/`+string(tab)+`"`, `data-slot="tabs-trigger"`, `data-nav-link`)
+		require.NotContains(t, segment, `hx-get=`, "a segment is a boosted link: %s", segment)
 	}
 	require.Regexp(t, activeAttr, tagWith(t, strip, `href="/library/tv"`))
 	require.NotRegexp(t, activeAttr, tagWith(t, strip, `href="/library/movies"`))
@@ -248,8 +248,8 @@ func TestTheItemsTabIsActiveOnItsPage(t *testing.T) {
 	srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/library/default/series/"+items[1].GetName(), nil))
 	require.Equal(t, http.StatusOK, rec.Code)
 	body := rec.Body.String()
-	require.Regexp(t, regexp.MustCompile(`\sdata-active(\s|>)`), tagWith(t, body, `hx-get="/library/tv"`))
-	require.NotRegexp(t, regexp.MustCompile(`\sdata-active(\s|>)`), tagWith(t, body, `hx-get="/library/movies"`))
+	require.Regexp(t, `\sdata-active(\s|>)`, requireTag(t, body, `href="/library/tv"`, `data-nav-link`))
+	require.NotRegexp(t, `\sdata-active(\s|>)`, requireTag(t, body, `href="/library/movies"`, `data-nav-link`))
 	// A child page's toolbar has a back button naming its parent.
 	requireTag(t, body, `data-back`, `href="/library/tv"`, `aria-label="Back to TV"`)
 	require.NotContains(t, body, `data-section-strip`, "an item's page carries no section strip")

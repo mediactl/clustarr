@@ -118,15 +118,34 @@ func TestLibraryLinksPreload(t *testing.T) {
 	require.Contains(t, bodyTag, `hx-boost="true"`)
 	require.NotContains(t, bodyTag, `hx-target`)
 	require.Less(t, strings.Index(body, `/static/boost.js`), strings.Index(body, `/static/jump.js`), "boost.js loads first")
+	// lens.js takes a lens in flight out of the page before library.js
+	// keeps the page, both at htmx:beforeSwap: it loads before.
+	require.Less(t, strings.Index(body, `/static/lens.js`), strings.Index(body, `/static/library.js`), "lens.js loads before library.js")
+	require.Positive(t, strings.Index(body, `/static/lens.js`))
+	// Each navigation group is rendered with its lens in flight, hidden:
+	// lens.js never adds an element (adding one restyles the whole page).
+	for _, g := range []struct{ name, from, to string }{
+		{"the sidebar's rows", `data-slot="sidebar-content"`, `data-slot="sidebar-footer"`},
+		{"the section strip", `data-section-strip`, `</nav>`},
+		{"the tablet's sections capsule", `data-toptabs`, `</nav>`},
+		{"the phone's tab bar", `id="app-tabbar"`, `</nav>`},
+	} {
+		_, group, ok := strings.Cut(body, g.from)
+		require.True(t, ok, g.name)
+		group, _, ok = strings.Cut(group, g.to)
+		require.True(t, ok, g.name)
+		require.Equal(t, 1, strings.Count(group, `data-lens-glide`), "%s has one lens span", g.name)
+		requireTag(t, group, `data-lens-glide`, `aria-hidden="true"`, ` hidden`)
+	}
 	settingsRow := requireTag(t, body[strings.Index(body, `id="app-nav"`):], `href="/settings"`, `data-nav-link`)
 	require.Contains(t, settingsRow, `data-templ-dialog-close`, "a boosted row closes the phone's sheet too")
 	at := strings.Index(body, `data-ref="default/arrival"`)
 	require.Contains(t, requireTag(t, body[at:], `data-card-link`), `preload="mouseover"`)
 	subnav := body[strings.Index(body, `id="app-nav"`):]
-	entry := requireTag(t, subnav, `hx-get="/library/movies"`)
+	entry := requireTag(t, subnav, `href="/library/movies"`, `data-nav-link`)
 	require.Contains(t, entry, `data-nav-preload`, "the sidebar's library rows are fetched ahead by navcache.js: %s", entry)
 	require.NotContains(t, entry, `preload="mouseover"`, "and not by the preload extension, whose click asked again")
-	live := requireTag(t, subnav, `hx-get="/livetv/guide"`)
+	live := requireTag(t, subnav, `href="/livetv/guide"`, `data-nav-link`)
 	require.NotContains(t, live, `data-nav-preload`, "the Live TV rows are fetched only when pressed")
 
 	require.Empty(t, rec.Header().Get("Cache-Control"), "a library tab is kept by the page, not the HTTP cache")

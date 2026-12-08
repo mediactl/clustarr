@@ -62,8 +62,10 @@ func staticURL(ctx context.Context, name string) string {
 // headScripts are the pages' own scripts the Shell's head loads, deferred,
 // in this order, after htmx and its extensions. boost.js is first: it readies
 // the links at htmx's first processing of <body>, at DOMContentLoaded.
+// lens.js is before library.js: it takes a lens in flight out of the page
+// before library.js keeps the page (both at htmx:beforeSwap).
 var headScripts = []string{
-	"boost.js", "jump.js", "find.js", "settings.js", "library.js", "navcache.js", "art.js", "portals.js",
+	"boost.js", "lens.js", "jump.js", "find.js", "settings.js", "library.js", "navcache.js", "art.js", "portals.js",
 	"livetv.js", "listselect.js", "guide.js", "dashboard.js", "confirm.js", "shell.js",
 	"feedback.js", "rowselect.js", "rowmenu.js", "hubs.js", "parallax.js", "glass.js",
 	"modal.js", "pwa.js",
