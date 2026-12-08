@@ -28,4 +28,10 @@ var (
 	// the files and items that changed mean a document that is not stable.
 	PlexLibraryPostsTotal = newCounterVec("clustarr_plex_library_posts_total",
 		"Posts to Plex's library routes, by scope and outcome.", "scope", "outcome")
+
+	// PlexLibraryQueueDepth is the refs waiting for the Plex poster's worker
+	// (it replaces workqueue_depth{controller="plexlibrary"}: the poster's
+	// queue is unnamed so client-go keeps no per-ref timing maps).
+	PlexLibraryQueueDepth = newGaugeVec("clustarr_plex_library_queue_depth",
+		"Refs waiting for the Plex poster.")
 )
