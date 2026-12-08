@@ -20,6 +20,7 @@ package plexlibrary_test
 import (
 	"context"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -138,6 +139,12 @@ func (c *clock) Add(d time.Duration) {
 // reads them: through the indexes the loop and the poster register.
 func running(t *testing.T, px *plex, objs ...client.Object) (*plexlibrary.Poster, client.Client, *clock) {
 	t.Helper()
+	return runningOver(t, px, func(c client.Client) client.Client { return c }, objs...)
+}
+
+// runningOver is running with the poster reading through wrap(client).
+func runningOver(t *testing.T, px *plex, wrap func(client.Client) client.Client, objs ...client.Object) (*plexlibrary.Poster, client.Client, *clock) {
+	t.Helper()
 	scheme := runtime.NewScheme()
 	require.NoError(t, k8s.AddToScheme(scheme))
 	// No status subresource: a test's update writes spec and status at once.
@@ -151,7 +158,7 @@ func running(t *testing.T, px *plex, objs ...client.Object) (*plexlibrary.Poster
 	}
 	c := b.Build()
 	ck := &clock{now: time.Date(2026, 12, 2, 12, 0, 0, 0, time.UTC)}
-	p := plexlibrary.NewPoster(c, px, "media", ck.Now)
+	p := plexlibrary.NewPoster(wrap(c), px, "media", ck.Now)
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() { defer close(done); _ = p.Start(ctx) }()
@@ -395,4 +402,56 @@ func TestASyncComparesTheWholeLibraryAndPostsWhatIsNeeded(t *testing.T) {
 	ck.Add(11 * time.Minute)
 	p.Passed(plexlibrary.KindMediaFile, "media", "never-seen-either")
 	eventually(t, func() bool { return len(px.Syncs()) == 2 }, "a second sync, once they are apart")
+}
+
+// getCounter counts the reads of one MediaFile, to tell a pass that was
+// queued (the worker reads the file again) from one that was not.
+type getCounter struct {
+	client.Client
+	name string
+	n    atomic.Int64
+}
+
+func (g *getCounter) Get(ctx context.Context, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
+	if _, ok := obj.(*catalogv1.MediaFile); ok && key.Name == g.name {
+		g.n.Add(1)
+	}
+	return g.Client.Get(ctx, key, obj, opts...)
+}
+
+// A pass that moved nothing is not queued -- after a start the loop passes
+// every key -- but one that follows a change of the file, or of anything
+// its document reads, is: a Movie's title, an Episode a file names that
+// did not exist yet.
+func TestAPassThatChangedNothingIsNotQueued(t *testing.T) {
+	px := &plex{}
+	mf, movie := movieFile(), heat(moviePlexID)
+	var g *getCounter
+	p, c, _ := runningOver(t, px, func(c client.Client) client.Client {
+		g = &getCounter{Client: c, name: "f1"}
+		return g
+	}, mf, movie)
+
+	p.Passed(plexlibrary.KindMediaFile, "media", "f1")
+	eventually(t, func() bool { return len(px.Files()) == 1 }, "the first pass is worked")
+	settled()
+
+	before := g.n.Load()
+	for range 20 {
+		p.Passed(plexlibrary.KindMediaFile, "media", "f1")
+	}
+	settled()
+	// One read each, the pass's own check; a worked pass reads it twice more.
+	assert.Equal(t, before+20, g.n.Load(), "no pass was queued")
+
+	update(t, c, movie, func() { movie.Status.Metadata.Title = "Heat (Director's Cut)" })
+	before = g.n.Load()
+	p.Passed(plexlibrary.KindMediaFile, "media", "f1")
+	eventually(t, func() bool { return len(px.Files()) == 2 }, "a changed Movie is posted through the file's pass")
+	assert.Greater(t, g.n.Load(), before+1)
+	assert.Equal(t, "Heat (Director's Cut)", px.Files()[1].doc.Items[0].Chain[0].Title)
+
+	update(t, c, mf, func() { mf.Status.ProbeHash = "ph-after" })
+	p.Passed(plexlibrary.KindMediaFile, "media", "f1")
+	eventually(t, func() bool { return len(px.Files()) == 3 }, "a changed file is posted")
 }

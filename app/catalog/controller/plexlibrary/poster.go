@@ -24,6 +24,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"hash/fnv"
 	"slices"
 	"sync"
 	"time"
@@ -188,6 +189,10 @@ type Poster struct {
 	mu    sync.Mutex
 	files map[ref]fileMemo
 	items map[ref]itemMemo
+	// inputs is, for each ref a worker finished without error, the
+	// fingerprint of what that work read (see fingerprint): 8 bytes a ref
+	// beside its key. A pass whose fingerprint is the same is not queued.
+	inputs map[ref]uint64
 	// pausedUntil holds every post off after the receiver did not take
 	// one; pause is the wait the next failure takes.
 	pausedUntil time.Time
@@ -200,20 +205,131 @@ func NewPoster(reader client.Reader, receiver Receiver, namespace string, now fu
 	return &Poster{
 		Reader: reader, Receiver: receiver, Namespace: namespace, Now: now,
 		queue: workqueue.NewTypedRateLimitingQueueWithConfig(workqueue.DefaultTypedControllerRateLimiter[ref](),
-			workqueue.TypedRateLimitingQueueConfig[ref]{Name: "plexlibrary"}),
-		files: map[ref]fileMemo{}, items: map[ref]itemMemo{},
+			// Unnamed: a named queue keeps a map of the time each ref was
+			// added and one of when each began, which grow with the deepest
+			// backlog and are never given back (66,102 refs, 2026-12-08).
+			// The depth is the poster's own gauge instead (setDepth).
+			workqueue.TypedRateLimitingQueueConfig[ref]{}),
+		files: map[ref]fileMemo{}, items: map[ref]itemMemo{}, inputs: map[ref]uint64{},
 	}
 }
 
+// setDepth exports the queue's length: clustarr_plex_library_queue_depth.
+func (p *Poster) setDepth() {
+	metrics.PlexLibraryQueueDepth.WithLabelValues().Set(float64(p.queue.Len()))
+}
+
+// fingerprint hashes the versions of everything a ref's work reads by name:
+// the object itself and, for a MediaFile, its Movie, or its Episodes and
+// the Series of the first (an Episode a file names that is not there counts
+// as such, so its arrival changes the hash); for an Episode, its Series. The
+// lists a document's sharing reads are not in it: a change there reaches the
+// poster through queueSharers, which queues files and not passes. ok is false
+// for an object that is gone or a read that failed: such a ref is always
+// queued.
+func (p *Poster) fingerprint(ctx context.Context, r ref) (sum uint64, ok bool) {
+	h := fnv.New64a()
+	add := func(kind string, name string, obj client.Object, mustExist bool) bool {
+		err := p.Reader.Get(ctx, types.NamespacedName{Namespace: r.Namespace, Name: name}, obj)
+		rv := "-"
+		switch {
+		case err == nil:
+			rv = obj.GetResourceVersion()
+			if rv == "" {
+				return false
+			}
+		case apierrors.IsNotFound(err) && !mustExist:
+		default:
+			return false
+		}
+		_, _ = fmt.Fprintf(h, "%s/%s=%s\n", kind, name, rv)
+		return true
+	}
+	switch r.Kind {
+	case KindMovie:
+		if !add(r.Kind, r.Name, &catalogv1.Movie{}, true) {
+			return 0, false
+		}
+	case KindSeries:
+		if !add(r.Kind, r.Name, &catalogv1.Series{}, true) {
+			return 0, false
+		}
+	case KindEpisode:
+		var e catalogv1.Episode
+		if !add(r.Kind, r.Name, &e, true) || !add(KindSeries, e.Spec.SeriesRef, &catalogv1.Series{}, false) {
+			return 0, false
+		}
+	case KindMediaFile:
+		var mf catalogv1.MediaFile
+		if !add(r.Kind, r.Name, &mf, true) {
+			return 0, false
+		}
+		switch mf.Spec.MediaRef.Kind {
+		case commonv1.MediaKindMovie:
+			if !add(KindMovie, mf.Spec.MediaRef.Name, &catalogv1.Movie{}, false) {
+				return 0, false
+			}
+		case commonv1.MediaKindEpisode:
+			names := []string{mf.Spec.MediaRef.Name}
+			for _, k := range mf.Spec.MediaRef.Keys {
+				if k != "" && !slices.Contains(names, k) {
+					names = append(names, k)
+				}
+			}
+			series := ""
+			for i, name := range names {
+				var e catalogv1.Episode
+				if !add(KindEpisode, name, &e, false) {
+					return 0, false
+				}
+				if i == 0 {
+					series = e.Spec.SeriesRef
+				}
+			}
+			if series != "" && !add(KindSeries, series, &catalogv1.Series{}, false) {
+				return 0, false
+			}
+		}
+	default:
+		return 0, false
+	}
+	return h.Sum64(), true
+}
+
+// current reports whether a pass of r read the same things as the last work
+// of r that ended without error did, so that work would find nothing new.
+func (p *Poster) current(r ref) bool {
+	p.mu.Lock()
+	was, known := p.inputs[r]
+	p.mu.Unlock()
+	if !known {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	now, ok := p.fingerprint(ctx, r)
+	return ok && now == was
+}
+
 // Passed tells the poster that a pass over kind namespace/name ended well.
-// It only queues: the loop is never held by Plex.
+// It only queues: the loop is never held by Plex. A pass that found every
+// object the ref's work reads at the version that work last read, and that
+// work ended without error, is not queued: after a start the loop passes
+// every key, and nearly none of those passes moved anything Plex shows.
+// Every other way a post is owed (queueFiles, queueSharers, a sync, a retry)
+// queues directly, and the work itself always runs in full.
 func (p *Poster) Passed(kind, namespace, name string) {
 	if namespace != p.Namespace {
 		return
 	}
 	switch kind {
 	case KindMediaFile, KindMovie, KindSeries, KindEpisode:
-		p.queue.Add(ref{kind, namespace, name})
+		r := ref{kind, namespace, name}
+		if p.current(r) {
+			return
+		}
+		p.queue.Add(r)
+		p.setDepth()
 	}
 }
 
@@ -233,7 +349,9 @@ func (p *Poster) Start(ctx context.Context) error {
 		if shutdown {
 			return nil
 		}
+		p.setDepth()
 		p.work(ctx, r)
+		p.setDepth()
 	}
 }
 
@@ -246,7 +364,17 @@ func (p *Poster) work(ctx context.Context, r ref) {
 	}
 	ctx, span := tracing.Start(ctx, "plexlibrary.Post")
 	defer span.End()
+	// Read before the work, so an object that moves while it runs differs at
+	// the next pass.
+	fp, fpOK := p.fingerprint(ctx, r)
 	err := p.process(ctx, r)
+	p.mu.Lock()
+	if err == nil && fpOK {
+		p.inputs[r] = fp
+	} else {
+		delete(p.inputs, r)
+	}
+	p.mu.Unlock()
 	switch {
 	case err == nil:
 		p.queue.Forget(r)
