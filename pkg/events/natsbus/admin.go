@@ -35,6 +35,8 @@ var _ events.StreamAdmin = (*Bus)(nil)
 // every StreamAdmin caller can errors.Is against the package sentinel
 // instead of the jetstream one.
 func (b *Bus) lookupStream(ctx context.Context, stream string) (jetstream.Stream, error) {
+	ctx, cancel := b.bounded(ctx)
+	defer cancel()
 	st, err := b.js.Stream(ctx, stream)
 	if err != nil {
 		if errors.Is(err, jetstream.ErrStreamNotFound) {
@@ -64,7 +66,9 @@ func (b *Bus) StreamFill(ctx context.Context, stream string) (events.StreamFill,
 // DeleteSubscription implements events.StreamAdmin.
 func (b *Bus) DeleteSubscription(ctx context.Context, stream, durable string) error {
 	for _, c := range [][2]string{{stream, durable}, {events.StreamAdvisories, events.DeadLetterWatcherName(stream, durable)}} {
-		err := b.js.DeleteConsumer(ctx, c[0], c[1])
+		dctx, cancel := b.bounded(ctx)
+		err := b.js.DeleteConsumer(dctx, c[0], c[1])
+		cancel()
 		if err != nil && !errors.Is(err, jetstream.ErrConsumerNotFound) && !errors.Is(err, jetstream.ErrStreamNotFound) {
 			return fmt.Errorf("natsbus: delete consumer %s/%s: %w", c[0], c[1], err)
 		}
@@ -106,6 +110,8 @@ func (b *Bus) Subscriptions(ctx context.Context, stream string) ([]string, error
 // (nats.go jetstream/consumer.go fetchConsumerInfo), read from the handle's
 // cached info.
 func (b *Bus) ConsumerState(ctx context.Context, stream, durable string) (events.ConsumerState, error) {
+	ctx, cancel := b.bounded(ctx)
+	defer cancel()
 	c, err := b.js.Consumer(ctx, stream, durable)
 	if err != nil {
 		return events.ConsumerState{}, lookupError(stream, durable, err)
@@ -199,14 +205,16 @@ func (b *Bus) Missing(ctx context.Context, t events.Topology) ([]string, error) 
 	var out []string
 	for _, o := range t.Objects() {
 		var err error
+		lctx, cancel := b.bounded(ctx)
 		switch o.Kind {
 		case events.TopologyStream:
-			_, err = b.js.Stream(ctx, o.Name)
+			_, err = b.js.Stream(lctx, o.Name)
 		case events.TopologyConsumer:
-			_, err = b.js.Consumer(ctx, o.Stream, o.Name)
+			_, err = b.js.Consumer(lctx, o.Stream, o.Name)
 		case events.TopologyBucket:
-			_, err = b.js.KeyValue(ctx, o.Name)
+			_, err = b.js.KeyValue(lctx, o.Name)
 		}
+		cancel()
 		switch {
 		case err == nil:
 		case errors.Is(err, jetstream.ErrStreamNotFound),

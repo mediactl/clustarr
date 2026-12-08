@@ -21,7 +21,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"time"
 
 	"github.com/nats-io/nats.go/jetstream"
 
@@ -38,28 +37,6 @@ type kvHandle struct {
 	name string
 }
 
-// DefaultKVCallTimeout bounds one single-key key/value call. JetStream
-// answers one in milliseconds, but a request sent as the connection drops
-// can be lost, and nats.go puts its own default deadline on a call only
-// when the caller's context carries none: a reconcile's carries five
-// minutes, so on talos (2026-12-08, the roll to sha-7dad128) the manager's
-// DownloadClient reconcile waited all five on one engine-record read after
-// its connection dropped at start, holding the usenet engines' roll.
-// Bounded, the call fails in seconds and its caller retries on the
-// reconnected bus. Listing, Entries and Watch take as long as the bucket
-// does, and are not bounded.
-const DefaultKVCallTimeout = 10 * time.Second
-
-// bounded is ctx with at most the bus's KV call timeout left, the
-// earlier of the two deadlines.
-func (k *kvHandle) bounded(ctx context.Context) (context.Context, context.CancelFunc) {
-	d := k.bus.opts.kvCallTimeout
-	if d <= 0 {
-		d = DefaultKVCallTimeout
-	}
-	return context.WithTimeout(ctx, d)
-}
-
 var _ events.KV = (*kvHandle)(nil)
 
 func (k *kvHandle) resolve(ctx context.Context) (jetstream.KeyValue, error) {
@@ -74,7 +51,9 @@ func (k *kvHandle) resolve(ctx context.Context) (jetstream.KeyValue, error) {
 	}
 	k.bus.mu.Unlock()
 
-	kv, err := k.bus.js.KeyValue(ctx, k.name)
+	bctx, cancel := k.bus.bounded(ctx)
+	defer cancel()
+	kv, err := k.bus.js.KeyValue(bctx, k.name)
 	if err != nil {
 		if errors.Is(err, jetstream.ErrBucketNotFound) {
 			return nil, fmt.Errorf("natsbus: bucket %q: %w", k.name, events.ErrBucketNotFound)
@@ -132,7 +111,7 @@ func entryOf(bucket string, e jetstream.KeyValueEntry) events.Entry {
 
 // Get returns the current revision of key.
 func (k *kvHandle) Get(ctx context.Context, key string) (events.Entry, error) {
-	ctx, cancel := k.bounded(ctx)
+	ctx, cancel := k.bus.bounded(ctx)
 	defer cancel()
 	kv, err := k.resolve(ctx)
 	if err != nil {
@@ -150,7 +129,7 @@ func (k *kvHandle) Get(ctx context.Context, key string) (events.Entry, error) {
 func (k *kvHandle) Create(ctx context.Context, key string, val []byte,
 	opts ...events.KVOption,
 ) (uint64, error) {
-	ctx, cancel := k.bounded(ctx)
+	ctx, cancel := k.bus.bounded(ctx)
 	defer cancel()
 	kv, err := k.resolve(ctx)
 	if err != nil {
@@ -172,7 +151,7 @@ func (k *kvHandle) Create(ctx context.Context, key string, val []byte,
 func (k *kvHandle) Update(ctx context.Context, key string, val []byte,
 	rev uint64,
 ) (uint64, error) {
-	ctx, cancel := k.bounded(ctx)
+	ctx, cancel := k.bus.bounded(ctx)
 	defer cancel()
 	kv, err := k.resolve(ctx)
 	if err != nil {
@@ -187,7 +166,7 @@ func (k *kvHandle) Update(ctx context.Context, key string, val []byte,
 
 // Put writes key unconditionally.
 func (k *kvHandle) Put(ctx context.Context, key string, val []byte) (uint64, error) {
-	ctx, cancel := k.bounded(ctx)
+	ctx, cancel := k.bus.bounded(ctx)
 	defer cancel()
 	kv, err := k.resolve(ctx)
 	if err != nil {
@@ -202,7 +181,7 @@ func (k *kvHandle) Put(ctx context.Context, key string, val []byte) (uint64, err
 
 // Delete places a delete marker on key.
 func (k *kvHandle) Delete(ctx context.Context, key string) error {
-	ctx, cancel := k.bounded(ctx)
+	ctx, cancel := k.bus.bounded(ctx)
 	defer cancel()
 	kv, err := k.resolve(ctx)
 	if err != nil {
@@ -227,7 +206,7 @@ func (k *kvHandle) DeleteRevision(ctx context.Context, key string, rev uint64) e
 		return fmt.Errorf("natsbus: delete %s/%s at revision 0: %w",
 			k.name, key, events.ErrRevisionMismatch)
 	}
-	ctx, cancel := k.bounded(ctx)
+	ctx, cancel := k.bus.bounded(ctx)
 	defer cancel()
 	kv, err := k.resolve(ctx)
 	if err != nil {

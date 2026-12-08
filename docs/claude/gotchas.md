@@ -405,28 +405,45 @@ recorded here.
   nats.go's gate is the character set **plus** no leading `.`, no trailing
   `.` and no `..`, and the first version implemented only the regex.
 - **nats.go's jetstream applies its own request timeout only to a context
-  with no deadline, so a KV call made under a reconcile waits out the
-  reconcile's five minutes if the request is lost.** On talos on
-  2026-12-08 (the sha-7dad128 roll), the manager's connection dropped
-  (EOF) 3 s after it took the lease. The first DownloadClient reconcile's
-  `clustarr-engines` record `Get` was buffered for the reconnect and never
-  answered. It held the one worker for the whole `ReconciliationTimeout`,
-  so the usenet engines rolled to the new image only 5 minutes later.
-  Every single-key call now carries its own bound below the caller's
-  deadline, at two layers:
+  with no deadline, so a JetStream call made under a reconcile waits out
+  the reconcile's five minutes if the request is lost.** On talos on
+  2026-12-08 the manager's connection dropped a few seconds after each
+  start: nats-server cut it as a slow consumer ("Slow Consumer Detected:
+  MaxPending of 67108864 Exceeded", nats-1 at 21:55:11Z, 5 s after the
+  lease), the start's flood filling the 64 MiB the server buffers for one
+  client, and the client reconnected within a second.
+  - At the sha-7dad128 roll, the first DownloadClient reconcile's
+    `clustarr-engines` record `Get` was buffered for the reconnect and
+    never answered. It held the controller's one worker for the whole
+    `ReconciliationTimeout`, so the usenet engines rolled 5 minutes late.
+  - At the sha-a169676 roll, the key/value calls were bounded and failed
+    at 10 s, but the torrent reconcile then waited on `EnsureConsumer`, a
+    `CreateOrUpdateConsumer` request. A goroutine dump of the manager
+    (pprof on 6060) showed it, and the usenet engine rolled at exactly the
+    5-minute mark.
+
+  Every single JetStream call now carries its own bound below the
+  caller's deadline, at two layers:
   - `pkg/records`: `Spec.CallTimeout`, default `DefaultCallTimeout` 10 s, on
     each `Get`, `Create` and `Update`;
-  - natsbus's KV handle: `WithKVCallTimeout`, default
-    `DefaultKVCallTimeout` 10 s, on `Get`, `Create`, `Update`, `Put`,
-    `Delete` and `DeleteRevision`.
+  - natsbus: `WithCallTimeout`, default `DefaultCallTimeout` 10 s
+    (`Bus.bounded`). It covers the KV handle's `Get`, `Create`, `Update`,
+    `Put`, `Delete`, `DeleteRevision` and its bind; `EnsureConsumer`;
+    `Pull`'s consumer creates; `bindConsumer`'s lookup, each try;
+    `ConsumerState`; `StreamFill`; `DeleteSubscription`; `Missing`, each
+    lookup; and `Publish`'s acknowledgement. `leaders.go` has had its own
+    `leaderCallTimeout` all along.
 
   A lost call now fails in seconds, and controller-runtime retries with
-  backoff. `Keys`, `Entries`, `Watch` and `Status` are not bounded: a full
-  listing of a large bucket can honestly take longer.
+  backoff. `Keys`, `Entries`, `Watch`, `Status` and `Ensure` are not
+  bounded: a full listing of a large bucket, or the whole topology, can
+  honestly take longer.
   Tests: `pkg/records/calltimeout_test.go` and
-  `pkg/events/natsbus/kvbound_test.go` (a real server shut down under a
-  bound handle). Both were falsified: with the bound removed from Get or
-  from Update, each test waits the caller's deadline.
+  `pkg/events/natsbus/callbound_test.go` (a real server shut down under a
+  bound bus, thirteen calls). Both were falsified: with the bound removed
+  from Get, Update, EnsureConsumer or Publish, the test waits the caller's
+  deadline. The slow-consumer drop at start is not fixed; the bound only
+  makes it cost seconds instead of minutes.
 - **JetStream raises a pull consumer's MAX_DELIVERIES advisory only on its
   next delivery attempt, and that needs a waiting pull request.** nats-server's
   `deliveryCount` returns redeliveries, so the ack-timer path (`checkPending`)

@@ -54,12 +54,17 @@ func (b *Bus) Pull(ctx context.Context, s events.Subscription) (events.Puller, e
 		return nil, err
 	}
 	spec := events.SubscriptionSpec(s)
-	cons, err := b.js.CreateOrUpdateConsumer(ctx, s.Stream, events.ConsumerConfig(spec))
+	cctx, cancel := b.bounded(ctx)
+	cons, err := b.js.CreateOrUpdateConsumer(cctx, s.Stream, events.ConsumerConfig(spec))
+	cancel()
 	if err != nil {
 		return nil, fmt.Errorf("natsbus: pull %s/%s: %w", s.Stream, s.Durable, err)
 	}
 	watcher := events.DeadLetterWatcherSpec(spec)
-	if _, err := b.js.CreateOrUpdateConsumer(ctx, events.StreamAdvisories, events.ConsumerConfig(watcher)); err != nil {
+	cctx, cancel = b.bounded(ctx)
+	_, err = b.js.CreateOrUpdateConsumer(cctx, events.StreamAdvisories, events.ConsumerConfig(watcher))
+	cancel()
+	if err != nil {
 		return nil, fmt.Errorf("natsbus: pull %s/%s: watcher: %w", s.Stream, s.Durable, err)
 	}
 	wctx, cancel := context.WithCancel(context.WithoutCancel(ctx))
