@@ -1755,19 +1755,36 @@ html[data-nav-done] #nav-progress {
     transform 180ms ease-out,
     opacity 240ms ease-in 180ms;
 }
-/* The page a navigation brings fades in (feedback.js). */
+/* The page a navigation brings fades in (feedback.js): its content only.
+   The chrome a page body carries -- the tablet's sections capsule, the
+   toolbar, the section strip -- holds still, its lens gliding (lens.js). */
 @keyframes page-enter {
   from {
     opacity: 0;
   }
 }
-#page-body[data-entering] {
-  animation: page-enter 160ms ease-out;
+#page-body[data-entering] > [data-shell-page] {
+  animation: page-enter var(--dur-2) var(--ease-out);
 }
 @media (prefers-reduced-motion: reduce) {
-  #page-body[data-entering] {
+  #page-body[data-entering] > [data-shell-page] {
     animation: none;
   }
+}
+/* The lens in flight between two items of the navigation (lens.js): a
+   span of the group's own (views.lensGlide), under the group's items and
+   over its glass; lens.js paints it as the lit item's lens and moves it. */
+:is(#app-sidebar [data-slot="sidebar-content"], [data-section-strip] > [data-slot="tabs-list"]:not([data-collapsed]), [data-toptabs], [data-tabbar] > nav) {
+  position: relative;
+  isolation: isolate;
+}
+[data-lens-glide] {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: -1;
+  transform-origin: 0 0;
+  pointer-events: none;
 }
 /* A document that replaces another (the Dashboard, Settings, a reload
    after a roll) cross-fades where the browser can; a browser that cannot
@@ -1823,8 +1840,9 @@ html[data-kept] #kept-banner[data-nudge] {
     animation: none;
   }
 }
-/* The row pressed is lit at the press, before its page arrives. */
-[data-nav-link].htmx-request {
+/* A switch pressed (Add New's kind switch) is lit at the press, before its
+   page arrives; a row's lens moves there at the press (lens.js). */
+[data-nav-link].htmx-request:not(a) {
   background-color: var(--sidebar-accent);
 }
 /* An action in flight: its button dims and cannot be pressed twice. */

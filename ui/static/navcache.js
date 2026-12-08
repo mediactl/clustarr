@@ -5,12 +5,12 @@
  * for a page. I don't think we need both ... should dynamically load the
  * preloaded htmx when the navigation is clicked").
  *
- * A row that swaps the page body ([data-nav-preload], views.navAttrs) is
- * fetched when the pointer rests on it for HOVER_MS, or at once when it is
- * pressed, and the answer is kept here, in the page, for TTL_MS. The
- * click's own request is then never sent: at htmx:beforeSend its
- * XMLHttpRequest is answered from that fetch -- still in flight or done --
- * so htmx swaps, pushes the URL and raises its events exactly as for an
+ * A section page's row ([data-nav-preload], views.navAttrs; a boosted
+ * link, boost.js) is fetched when the pointer rests on it for HOVER_MS, or
+ * at once when it is pressed, and the answer is kept here, in the page, for
+ * TTL_MS. The click's own request is then never sent: at htmx:beforeSend
+ * its XMLHttpRequest is answered from that fetch -- still in flight or done
+ * -- so htmx swaps, pushes the URL and raises its events exactly as for an
  * answer off the network. An answer serves one click; a fetch that failed
  * lets the click's request go after all.
  *
@@ -48,9 +48,16 @@
     var entry = { at: performance.now(), promise: null };
     entry.promise = fetch(path, {
       credentials: "same-origin",
-      // As htmx asks for a row's page, target and all: the service worker
-      // keeps a page body by that (ui/sw.js).
-      headers: { "HX-Request": "true", "HX-Target": "page-body", "HX-Preloaded": "true", "HX-Current-URL": window.location.href },
+      // As htmx asks for a boosted row's page, target and all: the server
+      // answers a boosted request the whole page (ui/series.go's isHTMX),
+      // and the service worker keeps a page body by the target (ui/sw.js).
+      headers: {
+        "HX-Request": "true",
+        "HX-Boosted": "true",
+        "HX-Target": "page-body",
+        "HX-Preloaded": "true",
+        "HX-Current-URL": window.location.href,
+      },
     }).then(function (r) {
       if (!r.ok) throw new Error("navcache: " + r.status);
       return r.text().then(function (text) {
@@ -70,7 +77,7 @@
   // wanted is the path a row would fetch, or null when nothing should be.
   function wanted(target) {
     var row = target && target.closest ? target.closest("[data-nav-preload]") : null;
-    var url = row && row.getAttribute("hx-get");
+    var url = row && row.getAttribute("href");
     if (!url) return null;
     var path = pathOf(url);
     if (path === window.location.pathname + window.location.search) return null;
@@ -110,41 +117,64 @@
       Object.defineProperty(o, k, { value: props[k], configurable: true });
     });
   }
+  // afterAFrame runs fn once the browser has drawn a frame (or after
+  // FRAME_WAIT_MS, where it draws none: a hidden tab).
+  var FRAME_WAIT_MS = 100;
+  function afterAFrame(fn) {
+    var done = false;
+    function go() {
+      if (done) return;
+      done = true;
+      fn();
+    }
+    requestAnimationFrame(function () {
+      setTimeout(go, 0);
+    });
+    setTimeout(go, FRAME_WAIT_MS);
+  }
   // answerFrom makes xhr's send answer from promise, or send it after all.
+  // A kept answer is given after the next frame, not in the press's own
+  // task: the press shows -- the lens leaving for the row (lens.js) --
+  // before the swap holds the main thread, which the lens glides through.
   function answerFrom(xhr, promise) {
     var send = xhr.send;
     xhr.send = function (body) {
       var x = this;
       promise.then(
         function (res) {
-          define(x, {
-            readyState: 4,
-            status: res.status,
-            statusText: "OK",
-            response: res.text,
-            responseText: res.text,
-            responseURL: res.url,
+          afterAFrame(function () {
+            deliver(res);
           });
-          x.getResponseHeader = function (name) {
-            var n = String(name).toLowerCase();
-            for (var i = 0; i < res.headers.length; i++) {
-              if (res.headers[i][0] === n) return res.headers[i][1];
-            }
-            return null;
-          };
-          x.getAllResponseHeaders = function () {
-            return res.headers
-              .map(function (h) {
-                return h[0] + ": " + h[1];
-              })
-              .join("\r\n");
-          };
-          if (typeof x.onload === "function") x.onload(new ProgressEvent("load"));
         },
         function () {
           send.call(x, body);
         },
       );
+      function deliver(res) {
+        define(x, {
+          readyState: 4,
+          status: res.status,
+          statusText: "OK",
+          response: res.text,
+          responseText: res.text,
+          responseURL: res.url,
+        });
+        x.getResponseHeader = function (name) {
+          var n = String(name).toLowerCase();
+          for (var i = 0; i < res.headers.length; i++) {
+            if (res.headers[i][0] === n) return res.headers[i][1];
+          }
+          return null;
+        };
+        x.getAllResponseHeaders = function () {
+          return res.headers
+            .map(function (h) {
+              return h[0] + ": " + h[1];
+            })
+            .join("\r\n");
+        };
+        if (typeof x.onload === "function") x.onload(new ProgressEvent("load"));
+      }
     };
   }
   document.addEventListener("htmx:beforeSend", function (e) {

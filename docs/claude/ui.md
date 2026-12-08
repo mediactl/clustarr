@@ -395,6 +395,44 @@ rides every swap with the rows. Proved in a browser against talos's data:
 each row, a card, a season page (a URL that answers htmx a fragment), Back,
 the phone's tab bar and sheet, select mode, a dialog link, a pager, the
 A-Z bar, a 404, and a hovered card's click served from its preload.
+
+**The navigation's lens glides** (owner, 2026-12-08: "make the navigation
+buttons use proper liquid glass transitions for every media type. The
+navigation buttons should also be loaded as hx-boost"). The section rows
+and the strip's segments are plain boosted links now (`views.navAttrs`; no
+`hx-get` of their own), still fetched ahead by navcache.js, keyed by
+`href`, which asks with `HX-Boosted`. Add New's kind switch keeps its
+`hx-get` (`subNavAttrs`): a toggle group's item is a `<button>`.
+`ui/static/lens.js` moves the lens of the sidebar's rows, the section strip,
+the tablet's sections capsule and the phone's tab bar: at a press it leaves
+the lit item and glides to the pressed one in a segment change (`--dur-3`
+on `--ease-spring`, a slight stretch along the path), waits there for the
+page and glides on across the swap; a group the press was not in glides
+when the page lights another of its items. Under reduced motion it moves
+without the glide. Only the page's content fades in (`[data-shell-page]`);
+the chrome inside `#page-body` (the capsule, the toolbar, the strip) holds
+still. Three things it rests on, each found in the browser:
+- The lens in flight is a span each group is rendered with
+  (`views.lensGlide`, hidden), never one lens.js adds: on Movies, adding
+  any element anywhere restyles the whole page (about 95 ms), because of
+  Tailwind `group-has-*` utilities in the vendored components
+  (`:is(.group/card:has(:focus-visible) *)`, `.group/field:has(:disabled)`,
+  a select trigger's `:has(select[aria-hidden]:last-child)`, one menu rule),
+  which Chrome cannot invalidate narrowly. Every swap, toast and menu pays it
+  too: a fix of its own, not made yet.
+- The glide is a `transform` alone (the span sized to its destination), so
+  the compositor runs it while the swap and the new page's settling hold
+  the main thread (190 to 360 ms each on Movies to TV); its clock starts at
+  the first frame that shows it.
+- navcache.js gives a kept answer one frame after the press, not in the
+  press's own task: otherwise the whole swap ran before any frame and the
+  lens (as the old press-lit row before it) was never seen leaving.
+lens.js loads before library.js: it hides the lens and lets the held item go
+before library.js keeps a tab's page (both at `htmx:beforeSwap`), and at
+`htmx:beforeHistorySave`, so no kept page or snapshot holds one in flight.
+Proved in a browser against talos's data at 1600, 900 and 500 px: the
+sidebar, the strip (a kept tab put back included), the capsule, the tab bar,
+Back, reduced motion.
 The look is Plex's native one (2026-10-22, after the iOS, tvOS and web
 apps): one dark canvas, every surface a translucent white over it so the
 artwork behind a page shows through the glass, Plex Gold the one accent,

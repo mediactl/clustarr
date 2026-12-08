@@ -92,8 +92,9 @@
       done();
     }
   });
-  // The page a navigation brings fades in (#page-body[data-entering]); a
-  // redraw of the same page after an action (#page-refresh) does not.
+  // The page a navigation brings fades in (#page-body[data-entering], its
+  // content); a redraw of the same page after an action (#page-refresh)
+  // does not.
   document.addEventListener("htmx:afterSwap", function (e) {
     if (!isNav(e)) return;
     var elt = e.detail.requestConfig && e.detail.requestConfig.elt;
@@ -101,13 +102,12 @@
     var body = document.getElementById("page-body");
     if (!body) return;
     body.setAttribute("data-entering", "");
-    body.addEventListener(
-      "animationend",
-      function () {
-        body.removeAttribute("data-entering");
-      },
-      { once: true },
-    );
+    // The content's fade (input.css): not another animation in the page.
+    body.addEventListener("animationend", function entered(ev) {
+      if (ev.animationName !== "page-enter") return;
+      body.removeEventListener("animationend", entered);
+      body.removeAttribute("data-entering");
+    });
   });
   document.addEventListener("htmx:afterSettle", function (e) {
     if (!isNav(e)) return;

@@ -24,6 +24,7 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 package views
 
 import (
+	"github.com/mediactl/clustarr/pkg/data/cards"
 	"github.com/mediactl/clustarr/ui/components"
 	"github.com/mediactl/clustarr/ui/components/alertdialog"
 	"github.com/mediactl/clustarr/ui/components/button"
@@ -33,7 +34,6 @@ import (
 	"github.com/mediactl/clustarr/ui/components/sidebar"
 	"github.com/mediactl/clustarr/ui/components/toast"
 	"github.com/mediactl/clustarr/ui/components/utils"
-	"github.com/mediactl/clustarr/pkg/data/cards"
 )
 
 // Chrome is what a page tells the Shell: its title, its trail (whose
@@ -112,11 +112,10 @@ type navEntry struct {
 	// (ui/static/navcache.js): the Live TV pages take seconds to render and
 	// weigh megabytes.
 	NoPreload bool
-	// Swap marks a row that swaps the page body through its own htmx
-	// request, fetched ahead by navcache.js (the section pages, which share
-	// the sidebar's state); the others are boosted links (hx-boost on
-	// <body>, ui/static/boost.js) that swap the page body the same way,
-	// fetched at the press.
+	// Swap marks a section page's row (a library, Live TV or Activity
+	// page): fetched ahead by navcache.js unless NoPreload, and never the
+	// lit row of a page that names itself (activeFor). Every row swaps the
+	// page body as a boosted link (navAttrs).
 	Swap bool
 }
 
@@ -314,28 +313,18 @@ func (c Chrome) strip() []navEntry {
 // and library.js (KEPT_SHELL) name the same parts.
 const ShellOOB = "#app-nav,#app-nav-foot,#app-tabbar,#header-find"
 
-// navAttrs are a row's attributes: a section page's swap the page body
-// through htmx, push their URL and carry the shell's live parts out of band
-// (the sidebar's rows, the phone's tab bar and the search), so the lit row
-// follows a swap; pressed in the phone's sheet they also close the sheet.
-// Every row is marked so the shell can light it at the press and send the
-// reader to the top of the page it loads.
+// navAttrs are a row's attributes. A row is a plain link, boosted like
+// every other (hx-boost on <body>, ui/static/boost.js): it swaps the page
+// body, pushes its URL and carries the shell's live parts out of band, so
+// the lit row follows the swap, and its lens glides there from the row lit
+// before it (ui/static/lens.js). A section page's row is fetched ahead by
+// navcache.js unless NoPreload; pressed in the phone's sheet a row also
+// closes the sheet. Every row is marked so the shell can send the reader to
+// the top of the page it loads.
 func navAttrs(e navEntry, current bool) templ.Attributes {
-	// Every row closes the phone's sheet: a boosted row swaps in place too.
 	a := templ.Attributes{"data-nav-link": true, "data-templ-dialog-close": sidebarID + "-mobile"}
-	if e.Swap {
-		a["hx-get"] = e.Href
-		a["hx-push-url"] = "true"
-		a["hx-target"] = "#page-body"
-		a["hx-select"] = "#page-body"
-		a["hx-select-oob"] = ShellOOB
-		a["hx-swap"] = "outerHTML"
-		// navcache.js fetches the row's page on a hover or a press and
-		// answers its click from that one fetch (not the htmx preload
-		// extension, whose click asked again past the HTTP cache).
-		if !e.NoPreload {
-			a["data-nav-preload"] = true
-		}
+	if e.Swap && !e.NoPreload {
+		a["data-nav-preload"] = true
 	}
 	if current {
 		a["aria-current"] = "page"
@@ -343,10 +332,19 @@ func navAttrs(e navEntry, current bool) templ.Attributes {
 	return a
 }
 
-// subNavAttrs are navAttrs of a swapping link to href, for a view's own
-// links between section pages (Add New's kind switch).
+// subNavAttrs swap the page body to href from a control that is no link (a
+// toggle group's button: Add New's kind switch), as a boosted link swaps it
+// (ui/static/boost.js).
 func subNavAttrs(href string) templ.Attributes {
-	return navAttrs(navEntry{Href: href, Swap: true}, false)
+	return templ.Attributes{
+		"data-nav-link": true,
+		"hx-get":        href,
+		"hx-push-url":   "true",
+		"hx-target":     "#page-body",
+		"hx-select":     "#page-body",
+		"hx-select-oob": ShellOOB,
+		"hx-swap":       "outerHTML",
+	}
 }
 
 // slotless drops a trigger's own data-slot so the part it is spread onto
@@ -498,6 +496,7 @@ templ Shell(c Chrome) {
 								}
 							}
 						</nav>
+						@lensGlide()
 					}
 					@sidebar.Footer(sidebar.FooterProps{Class: "px-2 pt-1 pb-2"}) {
 						// #app-nav-foot rides every swap out of band with
@@ -567,6 +566,7 @@ templ pageToolbar(c Chrome) {
 					}
 				>{ e.Label }</a>
 			}
+			@lensGlide()
 		</nav>
 		@button.Button(button.Props{
 			Variant:    button.VariantSecondary,
@@ -669,8 +669,16 @@ templ sectionStrip(c Chrome) {
 					{ navAttrs(e, e.Href == c.current())... }
 				>{ e.Label }</a>
 			}
+			@lensGlide()
 		</div>
 	</nav>
+}
+
+// lensGlide is a navigation group's lens in flight (ui/static/lens.js),
+// hidden until a press: rendered with the group, because adding an element
+// to a page restyles all of it.
+templ lensGlide() {
+	<span data-lens-glide aria-hidden="true" hidden></span>
 }
 
 // tabBar is the phone's floating tab bar (below 768px): the four sections
@@ -694,6 +702,7 @@ templ tabBar(c Chrome) {
 					<span>{ e.Label }</span>
 				</a>
 			}
+			@lensGlide()
 		</nav>
 		@button.Button(button.Props{
 			Variant:    button.VariantGhost,

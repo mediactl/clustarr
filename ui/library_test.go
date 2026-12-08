@@ -474,8 +474,10 @@ func TestLibraryTabRendersItsOwnCardsWithArtYearAndProfile(t *testing.T) {
 	require.Greater(t, inset, 0)
 	require.NotContains(t, body[inset:], `<img`, "no poster means no image tag in the page body (the sidebar's brand mark is outside it)")
 	require.Contains(t, body, `sse-connect="/events/library/tv"`, "the stream carries the page's view, here the default")
+	_, strip, ok := strings.Cut(body, `data-section-strip`)
+	require.True(t, ok, "the library tab carries the section strip")
 	for _, tab := range cards.Tabs() {
-		require.Contains(t, body, fmt.Sprintf(`hx-get="/library/%s"`, tab), "every tab is reachable from the strip")
+		requireTag(t, strip, fmt.Sprintf(`href="/library/%s"`, tab), `data-slot="tabs-trigger"`)
 	}
 
 	rec = httptest.NewRecorder()
