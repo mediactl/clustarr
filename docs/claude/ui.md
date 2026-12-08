@@ -418,11 +418,12 @@ still. Three things it rests on, each found in the browser:
   Tailwind `group-has-*` utilities in the vendored components
   (`:is(.group/card:has(:focus-visible) *)`, `.group/field:has(:disabled)`,
   a select trigger's `:has(select[aria-hidden]:last-child)`, one menu rule),
-  which Chrome cannot invalidate narrowly. Every swap, toast and menu pays it
-  too: a fix of its own, not made yet.
+  which Chrome cannot invalidate narrowly. Every swap, toast and menu paid
+  it too, until **Cheap :has** below; the lens keeps its rendered span.
 - The glide is a `transform` alone (the span sized to its destination), so
   the compositor runs it while the swap and the new page's settling hold
-  the main thread (190 to 360 ms each on Movies to TV); its clock starts at
+  the main thread (190 to 360 ms each on Movies to TV, 90 to 180 ms since
+  Cheap :has); its clock starts at
   the first frame that shows it.
 - navcache.js gives a kept answer one frame after the press, not in the
   press's own task: otherwise the whole swap ran before any frame and the
@@ -433,6 +434,58 @@ before library.js keeps a tab's page (both at `htmx:beforeSwap`), and at
 Proved in a browser against talos's data at 1600, 900 and 500 px: the
 sidebar, the strip (a kept tab put back included), the capsule, the tab bar,
 Back, reduced motion.
+
+**Cheap :has** (owner, 2026-12-08: "fix the performance problem"). On a
+library tab of 1,295 cards every element added anywhere -- a toast, a menu,
+a swap, the card action bar -- cost about 95 ms of style, and an insertion
+inside the grid another 16 ms: Chrome restyles far more than the rule
+styles for three kinds of `:has()`, measured one rule at a time. Since then
+an insertion in `<body>` costs 0.1 ms, in a poster 1 ms, Movies to TV runs
+88/176/102 ms of long tasks (was 190/360/130). The rules, for every
+`:has()` in `ui/static/*.css`, the vendored components' utilities included:
+- Never a `:has()` inside `:is()` or `:where()`: Tailwind's `group-has-*`
+  compiles to `.x:is(:where(.group/g):has(A) *)`, and the whole document is
+  restyled. A vendored one is dropped with `@source not inline(...)` in
+  `input.css` and written flat after it (`:where(.group/g):has(A) .x`,
+  same specificity and order), or a view's class is replaced by a rule.
+- Never a `:has()` on `html`, `body`, `#page-body` or `[data-shell-page]`:
+  the page is re-read at every insertion. What a rule wants to know about
+  the page is a fact on `<html>`, `html[data-with-*]`, set by
+  `views.pageFacts` (an inline script right after `#page-body`, before the
+  first paint; again after a swap that brings a page body, a kept tab,
+  history, an open or closed dialog or add hit, select mode, and livetv.js
+  moving the page bar): `hero`, `back`, `empty-nav-row`, `library`,
+  `strip`, `head-actions`, `bottom-bar`, `page-bar`, `search-home`,
+  `dialog`, `add-sheet`. Each fact is the selector its `:has()` held.
+- A `:has()` on an ancestor of the styled element (`A:has(x) B`) restyles
+  every element in the document that B's last part could match, wherever
+  A is: B must be rare (a class, an id, a specific attribute), never a
+  `[data-slot]`, a `*`, a `:not()` alone or a common tag. Better forms: a
+  sibling (`[data-card-link]:focus-visible ~ [data-card-art] ...`), or a
+  `:has()` on the styled element itself setting a custom property its
+  descendants read (`[data-card-art]:has(:focus-visible) {
+  --_avail-mark-opacity: 0 }`, the menus' `--menu-lead`).
+- A `:has()` on the styled element itself whose argument reaches every
+  descendant reads all of that element at each insertion inside it: never
+  on an element holding a page or a grid. The item group's gap for small
+  items and the sidebar wrapper's inset background are written for the
+  children alone (`:has(> [data-size=sm])`).
+- An argument naming a pseudo-class (`:focus-visible`, `:checked`,
+  `:hover`, `:placeholder-shown`), a `:not()` or any attribute is re-checked
+  at every insertion; a class or an id only when one comes or goes.
+Guards: `TestAppCSSHasIsCheap` (the first three, on the built `app.css`)
+and `TestNoElementHoldingTheGridLooksThroughIt` (the fourth, on a rendered
+library tab); both falsified on the stylesheet before. Appending a last
+child to `#page-body` or `[data-shell-page]` still restyles the old last
+child's subtree (Chrome's `:last-child` bookkeeping, ~58 ms on Movies); no
+code does it but a swap, which restyles the page anyway. The tablet's
+`html:has(#page-body:not(:has(...)) ...)` edge rule (2026-12-01) nested one
+`:has()` in another, which no browser accepts, so the collapsed navigation
+row's edge stayed two rows deep, blurring an empty band, until the fact made
+it apply. Proved in a browser against talos's data at 1600, 900 and 500 px:
+every fact against its old selector on 16 pages, boosted, Back and full
+loads; card focus and hover, the action bar and the availability glyph,
+menus, a dialog, select mode, the add sheet, the hero glass.
 The look is Plex's native one (2026-10-22, after the iOS, tvOS and web
 apps): one dark canvas, every surface a translucent white over it so the
 artwork behind a page shows through the glass, Plex Gold the one accent,

@@ -19,8 +19,9 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 /* Modal forms (2026-11-17). The dialog guard (gutter, max-height, own scroll, min-width: 0 on children)
    and the toast viewport's z-index are input.css's. */
-/* A confirm over an open dialog: one scrim is enough, and what it asks about stays readable. */
-body:has([data-slot="dialog-content"][data-open]) [data-slot="alert-dialog-overlay"] {
+/* A confirm over an open dialog: one scrim is enough, and what it asks about stays readable.
+   html[data-with-dialog] is views.pageFacts' (input.css's head, "Cheap :has"). */
+html[data-with-dialog] [data-slot="alert-dialog-overlay"] {
   background-color: rgba(0, 0, 0, 0.3);
   backdrop-filter: none;
 }
@@ -178,7 +179,8 @@ body:has([data-slot="dialog-content"][data-open]) [data-slot="alert-dialog-overl
   [data-settings-form] [data-field]:has(> :is([data-slot="input"][readonly], [data-slot="select"], [data-slot="select-trigger"], input[type="number"])) {
     display: grid; grid-template-columns: minmax(8rem, 38%) minmax(0, 1fr); column-gap: 1rem; align-items: center;
   }
-  [data-settings-form] [data-field]:has(> :is([data-slot="input"][readonly], [data-slot="select"], [data-slot="select-trigger"], input[type="number"])) > [data-slot="field-description"] {
+  /* The help follows its control (views.fieldHelp): a sibling, not a :has(). */
+  [data-settings-form] [data-field] > :is([data-slot="input"][readonly], [data-slot="select"], [data-slot="select-trigger"], input[type="number"]) ~ [data-slot="field-description"] {
     grid-column: 2;
   }
 }

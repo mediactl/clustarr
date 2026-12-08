@@ -88,6 +88,86 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 @source "../components/**/*.templ";
 @source "../components/**/*.go";
 
+/* No :has() inside :is() (2026-12-08). The vendored components' group-has-*
+   utilities compile to one (".x:is(:where(.group\/field):has(:disabled) *)"),
+   and Chrome answers any such rule by restyling the whole document whenever
+   an element is added or removed anywhere: one of them made every toast,
+   menu, tooltip and page swap on a library tab of 1,300 cards cost ~95 ms of
+   style. They are not generated; the block after this one writes each flat
+   (":where(.group\/field):has(:disabled) .x"), which Chrome invalidates
+   narrowly, with the specificity and order the generated rule had. The two
+   field-content mt-px utilities on [data-slot=checkbox|radio] repeat their
+   [role=checkbox|radio] twins (the checkbox carries both; there is no
+   radio), and the button group's select corner has no select to round.
+   Nor a :has() looking through all of a large element at every insertion
+   in it: the item group's gap for small items (each one its child, as the
+   item group's own markup has it) asked the library grid's 1,295 cards and
+   the sidebar wrapper's inset sidebar the whole page, ~6 ms each; they are
+   written for the children alone. The rules for every :has() in this file:
+   "Cheap :has" in docs/claude/ui.md. */
+@source not inline("group-has-disabled/field:opacity-50 group-has-data-[sidebar=menu-action]/menu-item:pr-8 group-has-data-[slot=item-description]/item:translate-y-0.5 group-has-data-[slot=item-description]/item:self-start group-has-data-horizontal/field:text-balance group-has-[:focus-visible]/field-label:border-transparent group-has-[:focus-visible]/field-label:ring-0 group-has-[:focus-visible]/field-label:not-data-checked:border-input group-has-[:focus-visible]/field-label:data-checked:border-primary group-has-[>input]/input-group:pt-2 group-has-[>input]/input-group:pb-2 group-has-[>svg]/alert:col-start-2 sm:group-data-[size=default]/alert-dialog-content:group-has-data-[slot=alert-dialog-media]/alert-dialog-content:col-start-2 has-[>[data-slot=field-content]]:[&>[data-slot=checkbox],[data-slot=radio]]:mt-px @md/field-group:has-[>[data-slot=field-content]]:[&>[data-slot=checkbox],[data-slot=radio]]:mt-px has-[select[aria-hidden=true]:last-child]:[&>[data-slot=select-trigger]:last-of-type]:rounded-r-md has-data-[size=sm]:gap-2.5 has-data-[size=xs]:gap-2 has-data-[variant=inset]:bg-sidebar");
+
+/* The utilities above, flat or for the children alone. A field label's focus ring rules
+   came before focus-visible:* and aria-invalid:* in the generated order, and
+   lost to them on the same control; written here, after every generated
+   utility, they take one class less (:where) so they still do, except
+   data-checked:border-primary, which came after them. */
+@layer utilities {
+  :where(.group\/field):has(:disabled) .group-has-disabled\/field\:opacity-50 {
+    opacity: 0.5;
+  }
+  :where(.group\/menu-item):has([data-sidebar="menu-action"]) .group-has-data-\[sidebar\=menu-action\]\/menu-item\:pr-8 {
+    padding-right: calc(var(--spacing) * 8);
+  }
+  :where(.group\/item):has([data-slot="item-description"]) .group-has-data-\[slot\=item-description\]\/item\:translate-y-0\.5 {
+    --tw-translate-y: calc(var(--spacing) * 0.5);
+    translate: var(--tw-translate-x) var(--tw-translate-y);
+  }
+  :where(.group\/item):has([data-slot="item-description"]) .group-has-data-\[slot\=item-description\]\/item\:self-start {
+    align-self: flex-start;
+  }
+  :where(.group\/field):has(:where([data-orientation="horizontal"])) .group-has-data-horizontal\/field\:text-balance {
+    text-wrap: balance;
+  }
+  :where(.group\/field-label):has(:focus-visible) :where(.group-has-\[\:focus-visible\]\/field-label\:border-transparent) {
+    border-color: #0000;
+  }
+  :where(.group\/field-label):has(:focus-visible) :where(.group-has-\[\:focus-visible\]\/field-label\:ring-0) {
+    --tw-ring-shadow: var(--tw-ring-inset,) 0 0 0 calc(0px + var(--tw-ring-offset-width)) var(--tw-ring-color, currentcolor);
+    box-shadow: var(--tw-inset-shadow), var(--tw-inset-ring-shadow), var(--tw-ring-offset-shadow), var(--tw-ring-shadow), var(--tw-shadow);
+  }
+  :where(.group\/field-label):has(:focus-visible) :where(.group-has-\[\:focus-visible\]\/field-label\:not-data-checked\:border-input):not(:where([data-state="checked"]), :where([data-checked]:not([data-checked="false"]))) {
+    border-color: var(--input);
+  }
+  :where(.group\/field-label):has(:focus-visible) .group-has-\[\:focus-visible\]\/field-label\:data-checked\:border-primary:where([data-state="checked"]),
+  :where(.group\/field-label):has(:focus-visible) .group-has-\[\:focus-visible\]\/field-label\:data-checked\:border-primary:where([data-checked]:not([data-checked="false"])) {
+    border-color: var(--primary);
+  }
+  :where(.group\/input-group):has(> input) .group-has-\[\>input\]\/input-group\:pt-2 {
+    padding-top: calc(var(--spacing) * 2);
+  }
+  :where(.group\/input-group):has(> input) .group-has-\[\>input\]\/input-group\:pb-2 {
+    padding-bottom: calc(var(--spacing) * 2);
+  }
+  :where(.group\/alert):has(> svg) .group-has-\[\>svg\]\/alert\:col-start-2 {
+    grid-column-start: 2;
+  }
+  .has-data-\[size\=sm\]\:gap-2\.5:has(> [data-size="sm"]) {
+    gap: calc(var(--spacing) * 2.5);
+  }
+  .has-data-\[size\=xs\]\:gap-2:has(> [data-size="xs"]) {
+    gap: calc(var(--spacing) * 2);
+  }
+  .has-data-\[variant\=inset\]\:bg-sidebar:has(> [data-variant="inset"]) {
+    background-color: var(--sidebar);
+  }
+  @media (width >= 40rem) {
+    :where(.group\/alert-dialog-content)[data-size="default"]:has([data-slot="alert-dialog-media"]) .sm\:group-data-\[size\=default\]\/alert-dialog-content\:group-has-data-\[slot\=alert-dialog-media\]\/alert-dialog-content\:col-start-2 {
+      grid-column-start: 2;
+    }
+  }
+}
+
 /* --- Theme mapping --------------------------------------------------------- */
 /* Tailwind's own steps are remapped onto Apple's text styles and system
    colours, so the vendored components and every view adopt the scale and the
@@ -990,12 +1070,26 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 /* One leading column (the designer's component round, 2026-11-28): every
    select's items, and every item and label of a menu where any item has a
    check or a glyph, keep 20px at the leading edge; the checks and glyphs
-   stand in it, so every title starts at one x. */
+   stand in it, so every title starts at one x. The menu holds the column's
+   width (--menu-lead) and its rows read it: a :has() that styled the rows
+   themselves restyled every element with a data-slot at each insertion
+   (input.css's head, "Cheap :has"). A label has no padding of ours and
+   falls back to the vendored px-2. */
 [data-slot="select-item"],
-:is([data-slot="dropdown-menu-content"], [data-slot="dropdown-menu-sub-content"], [data-slot="menubar-content"], [data-slot="menubar-sub-content"], [data-slot="context-menu-content"], [data-slot="context-menu-sub-content"]):has(:is([data-slot$="-item"], [data-slot$="-sub-trigger"]) > svg:first-child, [data-slot$="-item-indicator"], [data-slot="menubar-checkbox-item"], [data-slot="menubar-radio-item"])
-  :is([data-slot$="-item"], [data-slot$="-sub-trigger"], [data-slot$="-label"]) {
+:is([data-slot="dropdown-menu-content"], [data-slot="dropdown-menu-sub-content"], [data-slot="menubar-content"], [data-slot="menubar-sub-content"], [data-slot="context-menu-content"], [data-slot="context-menu-sub-content"]):has(:is([data-slot$="-item"], [data-slot$="-sub-trigger"]) > svg:first-child, [data-slot$="-item-indicator"], [data-slot="menubar-checkbox-item"], [data-slot="menubar-radio-item"]) {
+  --menu-lead: calc(1.25rem + 0.375rem);
+  --menu-label-start: calc(var(--menu-item-px) + 1.25rem + 0.375rem);
+}
+:is([data-slot="dropdown-menu-content"], [data-slot="dropdown-menu-sub-content"], [data-slot="menubar-content"], [data-slot="menubar-sub-content"], [data-slot="context-menu-content"], [data-slot="context-menu-sub-content"])
+  :is([data-slot$="-item"], [data-slot$="-sub-trigger"]),
+[data-slot="select-item"] {
   position: relative;
-  padding-inline-start: calc(var(--menu-item-px) + 1.25rem + 0.375rem);
+  padding-inline-start: calc(var(--menu-item-px) + var(--menu-lead, 0px));
+}
+:is([data-slot="dropdown-menu-content"], [data-slot="dropdown-menu-sub-content"], [data-slot="menubar-content"], [data-slot="menubar-sub-content"], [data-slot="context-menu-content"], [data-slot="context-menu-sub-content"])
+  [data-slot$="-label"] {
+  position: relative;
+  padding-inline-start: var(--menu-label-start, calc(var(--spacing) * 2));
 }
 :is(
     [data-slot="select-item"] > span[data-selected],
@@ -1485,11 +1579,11 @@ div:has(
 [data-tablet-bar] [data-toptabs] {
   --_chrome-tint: var(--lg-tint-bar);
 }
-:is(html[data-scrolled], html:has(#page-body :is([data-hero-art], [data-hero-banner]))) :is([data-topbar], [data-tablet-bar], #library-page > [data-toolbar], [data-page-head-actions]) :is(.glass, .glass-pill, .glass-bar, [data-glass]:not([data-glass="clear"]), :is([data-slot="button"], .group\/button):is(.bg-secondary, .shadow-xs):not(.bg-primary)),
-:is(html[data-scrolled], html:has(#page-body :is([data-hero-art], [data-hero-banner]))) [data-sidebar-show] {
+:is(html[data-scrolled], html[data-with-hero]) :is([data-topbar], [data-tablet-bar], #library-page > [data-toolbar], [data-page-head-actions]) :is(.glass, .glass-pill, .glass-bar, [data-glass]:not([data-glass="clear"]), :is([data-slot="button"], .group\/button):is(.bg-secondary, .shadow-xs):not(.bg-primary)),
+:is(html[data-scrolled], html[data-with-hero]) [data-sidebar-show] {
   --_chrome-tint: var(--lg-tint-control-dim);
 }
-:is(html[data-scrolled], html:has(#page-body :is([data-hero-art], [data-hero-banner]))) [data-tablet-bar] [data-toptabs] {
+:is(html[data-scrolled], html[data-with-hero]) [data-tablet-bar] [data-toptabs] {
   --_chrome-tint: var(--lg-tint-bar-dim);
 }
 /* A season row on a phone: its bar under the one-line subtitle, the
@@ -1548,7 +1642,7 @@ html[data-title-collapsed] [data-inline-title] {
   --chrome-top: calc(var(--topbar-h) + var(--sat));
   --nav-row-top: var(--sat);
 }
-#page-body:has([data-hero-art], [data-hero-banner]) > [data-topbar] {
+html[data-with-hero] #page-body > [data-topbar] {
   margin-bottom: calc(-1 * var(--topbar-h));
 }
 [data-hero-art] {
@@ -1617,13 +1711,14 @@ html[data-title-collapsed] [data-inline-title] {
     --nav-row-top: calc(3.75rem + var(--sat));
   }
   /* With the navigation row collapsed, the edge is the first row's. */
-  html:has(#page-body:not(:has(#library-page)) > [data-topbar]:not(:has([data-back]:not([data-root-back]), [data-page-actions] > *))) {
+  html[data-with-empty-nav-row] {
     --edge-h: calc(var(--sat) + 3.75rem);
     --edge-mid: calc(var(--sat) + 1.875rem);
   }
-  /* A navigation row with nothing in it collapses; the page starts under
+  /* A navigation row with nothing in it (views.pageFacts: off the library,
+     no back but the phone's, no action) collapses; the page starts under
      the first row. */
-  #page-body:not(:has(#library-page)) > [data-topbar]:not(:has([data-back]:not([data-root-back]), [data-page-actions] > *)) {
+  html[data-with-empty-nav-row] #page-body > [data-topbar] {
     height: 0;
     overflow: hidden;
   }
@@ -2481,7 +2576,7 @@ select[data-segment-select]:focus-visible {
 [data-slot="table-body"] [data-slot="table-row"]:has(> [data-num-cell]) {
   background-image: none;
 }
-[data-slot="table-body"] [data-slot="table-row"]:has(> [data-num-cell]):not(:last-child) > [data-num-cell] ~ td {
+[data-slot="table-body"] [data-slot="table-row"]:not(:last-child) > [data-num-cell] ~ td {
   box-shadow: inset 0 calc(-1 * var(--hairline)) 0 var(--separator);
 }
 [data-slot="table-body"] [data-slot="table-row"]:hover {
@@ -2834,12 +2929,37 @@ select[data-segment-select]:focus-visible {
   transition: opacity var(--dur-2) var(--ease-out);
 }
 @media (hover: hover) and (pointer: fine) {
-  .group\/card:is(:hover, :has(:focus-visible)) [data-avail-mark] {
+  .group\/card:hover [data-avail-mark],
+  [data-card-link]:focus-visible ~ [data-card-art] [data-avail-mark] {
     opacity: 0;
+  }
+  /* The bar's buttons hold the focus inside the art, the glyph's parent. */
+  [data-card-art]:has(:focus-visible) {
+    --_avail-mark-opacity: 0;
+  }
+  [data-avail-mark] {
+    opacity: var(--_avail-mark-opacity, 1);
   }
 }
 [data-card-actions] {
   bottom: var(--status-bar-h);
+}
+/* The cards' one action bar (views.cardActionBar) shows, and its buttons
+   take the pointer, while its card is hovered or holds the keyboard's focus
+   -- on the card's link, or on a button of the bar; never otherwise, or a
+   tap on a poster's foot fired an action on touch (2026-11-17). */
+[data-card-link]:focus-visible ~ [data-card-art] [data-card-actions],
+[data-card-actions]:has(:focus-visible) {
+  opacity: 1;
+  --_card-actions-pointer: auto;
+}
+@media (hover: hover) {
+  .group\/card:hover [data-card-actions] {
+    --_card-actions-pointer: auto;
+  }
+}
+[data-card-actions] :is([data-slot="button"], .group\/button) {
+  pointer-events: var(--_card-actions-pointer, none);
 }
 [data-avail-bar] {
   position: absolute;
@@ -3472,7 +3592,7 @@ section[data-section] + section[data-section] {
   }
   /* They hold the corner: a child page's search circle, which stood there,
      steps aside (the sidebar's search is the wide shell's). */
-  body:has([data-page-head-actions]) [data-search-circle] {
+  html[data-with-head-actions] [data-search-circle] {
     display: none;
   }
 }
@@ -3560,16 +3680,20 @@ html[data-selecting-rows] [data-toolbar-group] {
 [data-selecting] :is([data-row-open], [data-card-link], [data-row-link]) {
   pointer-events: none;
 }
-[data-selecting] :is([data-slot="card"], [data-slot="item"]):has([data-select-mark]) :is([data-slot="switch"], [data-collection-hub]) {
+/* A row's mark is its first child (listselect.templ), so what follows it is
+   reached as its sibling's; a card's comes last, under a :has() whose
+   subject is rare (a switch's role, not its data-slot: "Cheap :has"). */
+[data-selecting] [data-slot="card"]:has([data-select-mark]) :is([role="switch"], [data-collection-hub]),
+[data-selecting] [data-slot="item"] > [data-select-mark] ~ * :is([role="switch"], [data-collection-hub]) {
   visibility: hidden;
 }
-[data-selecting] [data-slot="item"]:has([data-select-mark]) [data-slot="item-title"] a::after {
+[data-selecting] [data-slot="item"] > [data-select-mark] ~ * [data-slot="item-title"] a::after {
   pointer-events: none;
 }
-[data-selecting] [data-slot="item"]:has([data-select-mark]) > [data-slot="item-actions"] > svg:last-child {
+[data-selecting] [data-slot="item"] > [data-select-mark] ~ [data-slot="item-actions"] > svg:last-child {
   display: none;
 }
-[data-selecting] [data-slot="item"]:has([data-select-mark]) [data-select-mark] {
+[data-selecting] [data-slot="item"] [data-select-mark] {
   order: -1;
 }
 /* A Settings category's row: the mark leads, the row's text moves over;
@@ -3601,7 +3725,7 @@ html[data-selecting-rows] [data-toolbar-group] {
 }
 /* An open sheet covers the foot bar: its gold Edit no longer glows
    through the sheet (the designer's round 9). */
-body:has([data-slot="dialog-content"][data-open]) [data-bottom-bar] {
+html[data-with-dialog] [data-bottom-bar] {
   visibility: hidden;
 }
 [data-selecting] [data-bottom-bar][data-selection-only] {
@@ -3733,16 +3857,16 @@ body:has([data-slot="dialog-content"][data-open]) [data-bottom-bar] {
 /* The page's bar is its search: the tab bar's own search circle steps
    aside; the list clears the bar and the tab bar. */
 @media (width < 48rem) {
-  body:has([data-bottom-bar]:not([data-selection-only]), [data-selecting] [data-bottom-bar]) [data-tabbar] [data-find-open-button] {
+  html[data-with-bottom-bar] [data-tabbar] [data-find-open-button] {
     display: none;
   }
   /* The scroll edge covers the bar and the tab bar together (§4.5.2). */
-  body:has([data-bottom-bar]:not([data-selection-only]), [data-selecting] [data-bottom-bar]) [data-tabbar]::before {
+  html[data-with-bottom-bar] [data-tabbar]::before {
     height: calc(env(safe-area-inset-bottom) + var(--tabbar-h) + var(--bottom-bar-h) + 4rem);
     background: linear-gradient(to top, rgba(5, 5, 7, 0.88) 55%, rgba(5, 5, 7, 0));
     mask: linear-gradient(to top, #000 70%, transparent 100%);
   }
-  [data-shell-page]:has([data-bottom-bar]:not([data-selection-only]), [data-selecting] [data-bottom-bar]) {
+  html[data-with-page-bar] [data-shell-page] {
     padding-bottom: calc(var(--bottom-bar-h) + var(--bottom-bar-gap) + var(--tabbar-h) + 2.5rem);
   }
 }
@@ -3753,7 +3877,7 @@ body:has([data-slot="dialog-content"][data-open]) [data-bottom-bar] {
     margin-inline: auto;
     bottom: max(1rem, env(safe-area-inset-bottom, 0px));
   }
-  [data-shell-page]:has([data-bottom-bar]:not([data-selection-only]), [data-selecting] [data-bottom-bar]) {
+  html[data-with-page-bar] [data-shell-page] {
     padding-bottom: calc(var(--bottom-bar-h) + 2.5rem);
   }
 }
@@ -3761,7 +3885,7 @@ body:has([data-slot="dialog-content"][data-open]) [data-bottom-bar] {
    into the toolbar's slot), at the toolbar's height, in place of the
    global search capsule; select mode dims it. */
 @media (width >= 64rem) {
-  html:has([data-search-slot] > form[data-page-search]) [data-search-slot] > #header-find {
+  [data-search-slot]:has(> form[data-page-search]) > #header-find {
     display: none;
   }
   [data-search-slot] > form[data-page-search] {
@@ -3791,7 +3915,7 @@ body:has([data-slot="dialog-content"][data-open]) [data-bottom-bar] {
   [data-search-slot] [data-bottom-bar] :is([data-bottom-filter], [data-bottom-search]) {
     display: flex;
   }
-  [data-shell-page]:has([data-page-search-home]) {
+  html[data-with-search-home]:not([data-with-page-bar]) [data-shell-page] {
     padding-bottom: var(--page-gutter);
   }
 }
@@ -3924,7 +4048,7 @@ html[data-filter-open] body::after {
   stroke-width: var(--symbol-semibold);
   visibility: hidden;
 }
-[data-check-row]:has(input:checked) svg {
+[data-check-row] input:checked ~ svg {
   visibility: visible;
 }
 [data-check-row]:has(input:focus-visible) {
@@ -4420,7 +4544,8 @@ html[data-filter-open] body::after {
 [data-edit-scope]:not([data-editing]) :is(th, td)[data-edit-only]:first-child + :is(th, td) {
   padding-inline-start: var(--card-spacing, var(--platter-pad));
 }
-[data-edit-scope]:not([data-editing]) :is(th, td):is(:has(+ [data-edit-only]:last-child), :has(+ [data-edit-hide] + [data-edit-only]:last-child)) {
+[data-edit-scope]:not([data-editing]) :is(th, td):has(+ [data-edit-only]:last-child),
+[data-edit-scope]:not([data-editing]) :is(th, td):has(+ [data-edit-hide] + [data-edit-only]:last-child) {
   padding-inline-end: var(--card-spacing, var(--platter-pad));
 }
 :is([data-edit-toggle], [data-select-toggle])[aria-pressed="true"] {
@@ -4570,7 +4695,7 @@ tr[data-dragging] {
 [data-add-hit]:has(> [data-add-collapsible][data-open]) > [data-add-poster] {
   grid-row: 1 / span 8;
 }
-[data-add-hit]:has(> [data-add-collapsible][data-open]) > :not([data-add-poster]) {
+[data-add-hit]:has(> [data-add-collapsible][data-open]) > :is([data-add-title], [data-add-meta], [data-add-in-library], [data-add-collapsible]) {
   grid-column: 2;
 }
 [data-add-hit]:has(> [data-add-collapsible][data-open]) [data-add-title] {
@@ -4603,7 +4728,7 @@ tr[data-dragging] {
     background: var(--platter-solid);
     box-shadow: 0 -12px 48px rgba(0, 0, 0, 0.55);
   }
-  [data-add-hit]:has(> [data-add-collapsible][data-open]) > * {
+  [data-add-hit]:has(> [data-add-collapsible][data-open]) > :is([data-add-poster], [data-add-title], [data-add-meta], [data-add-in-library], [data-add-collapsible]) {
     flex-shrink: 0;
   }
   [data-add-hit]:has(> [data-add-collapsible][data-open]) > [data-add-poster] {
@@ -4618,7 +4743,7 @@ tr[data-dragging] {
   [data-add-hit]:has(> [data-add-collapsible][data-open]) > [data-add-collapsible] {
     align-self: stretch;
   }
-  body:has([data-add-hit] > [data-add-collapsible][data-open])::before {
+  html[data-with-add-sheet] body::before {
     content: "";
     position: fixed;
     inset: 0;
@@ -4651,11 +4776,11 @@ tr[data-dragging] {
    is a pointer to hover with (a touch screen keeps them); a search under
    way keeps its word. */
 @media (hover: hover) and (pointer: fine) {
-  .season-header :is([data-slot="item-actions"] form, form:has([data-action="set-season-monitored"]) :is([data-slot="button"], .group\/button)) {
+  .season-header :is([data-slot="item-actions"] form, form [data-action="set-season-monitored"]:is([data-slot="button"], .group\/button)) {
     opacity: 0;
     transition: opacity var(--dur-2) var(--ease-out);
   }
-  .season-header:is(:hover, :focus-within) :is([data-slot="item-actions"] form, form:has([data-action="set-season-monitored"]) :is([data-slot="button"], .group\/button)) {
+  .season-header:is(:hover, :focus-within) :is([data-slot="item-actions"] form, form [data-action="set-season-monitored"]:is([data-slot="button"], .group\/button)) {
     opacity: 1;
   }
 }
@@ -4954,7 +5079,14 @@ a:not([data-slot]):focus-visible {
   --_lift: var(--parallax-lift);
   z-index: 5;
 }
-[data-parallax]:has(:focus-visible) [data-card-art]::before {
+/* Focus inside a card: its link (the art its later sibling), a button of
+   the action bar (inside the art), an opened add hit's field. Each is a
+   sibling or the :has() of the art itself: a :has() on the card that styled
+   the art restyled the 1,300 arts of a library tab at every element added
+   anywhere ("Cheap :has"). */
+[data-card-link]:focus-visible ~ [data-card-art]::before,
+[data-parallax] [data-card-art]:has(:focus-visible)::before,
+[data-add-hit]:has(:focus-visible) > [data-add-poster]:not([aria-hidden])::before {
   opacity: 1;
 }
 @media (hover: none) {
@@ -4980,8 +5112,10 @@ a:not([data-slot]):focus-visible {
 [data-library-grid] [data-slot="item"]:has([data-card-link]:focus-visible) {
   z-index: 5;
 }
-[data-library-grid] [data-slot="item"]:has([data-card-link]:focus-visible) [data-card-art],
-[data-parallax]:has(:focus-visible) [data-card-art] {
+[data-library-grid] [data-slot="item"] > [data-card-link]:focus-visible ~ [data-card-art],
+[data-card-link]:focus-visible ~ [data-card-art],
+[data-parallax] [data-card-art]:has(:focus-visible),
+[data-add-hit]:has(:focus-visible) > [data-add-poster]:not([aria-hidden]) {
   outline: 2px solid var(--tint);
   outline-offset: 2px;
   box-shadow: var(--parallax-shadow);
@@ -5112,7 +5246,7 @@ html[data-library-details="shown"] [data-card-details] {
   justify-content: center;
 }
 @media (width < 64rem) {
-  #page-body:has([data-section-strip]) #library-page > [data-toolbar] {
+  html[data-with-strip] #library-page > [data-toolbar] {
     margin-top: calc(-1 * (var(--topbar-h) + 3rem + 0.5rem));
     margin-bottom: 3.5rem;
   }
@@ -5122,7 +5256,7 @@ html[data-library-details="shown"] [data-card-details] {
   [data-bulk-bar] {
     bottom: calc(3.625rem + 1.5rem + env(safe-area-inset-bottom));
   }
-  #page-body:has(#library-page) [data-inline-title] {
+  html[data-with-library] [data-inline-title] {
     visibility: hidden;
   }
 }
@@ -5191,7 +5325,8 @@ html[data-library-details="shown"] [data-card-details] {
   [data-search-slot] [data-search-field] [data-find-input]::placeholder {
     color: var(--vibrant-label-3);
   }
-  [data-search-slot] #header-find:is(:focus-within, :has([data-find-input]:not(:placeholder-shown))) [data-search-scope] {
+  [data-search-slot] #header-find:focus-within [data-search-scope],
+  [data-search-slot] #header-find [data-search-field]:has([data-find-input]:not(:placeholder-shown)) ~ [data-search-scope] {
     display: inline-flex;
   }
   [data-search-scope] {
@@ -5264,14 +5399,14 @@ html[data-library-details="shown"] [data-card-details] {
     width: calc(var(--toolbar-ctl-h) - 8px);
   }
   /* A destination leaves the capsule its place and shows no inline title. */
-  #page-body [data-topbar]:not(:has([data-back]:not([data-root-back]))) [data-bar-lead] {
+  html:not([data-with-back]) #page-body [data-topbar] [data-bar-lead] {
     padding-inline-start: calc(var(--search-w) + var(--toolbar-gap));
   }
-  #page-body [data-topbar]:not(:has([data-back]:not([data-root-back]))) [data-inline-title] {
+  html:not([data-with-back]) #page-body [data-topbar] [data-inline-title] {
     display: none;
   }
   /* A child page: the capsule only while opened, over the title. */
-  html:not([data-find-expanded]):has(#page-body [data-topbar] [data-back]:not([data-root-back])) [data-search-slot] > #header-find {
+  html[data-with-back]:not([data-find-expanded]) [data-search-slot] > #header-find {
     display: none;
   }
   html[data-find-expanded] #page-body [data-topbar] [data-bar-lead] {
