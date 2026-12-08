@@ -595,7 +595,12 @@ track carries an ISO 639 descriptor -- an undetermined one (`und`, `mis`,
 one is added when the packet has room (stuffing after the section, else
 taken from the adaptation field), a DVB subtitling or teletext descriptor's
 own codes are rewritten too, and an IPTVChannel's `spec.language` is forced
-over whatever the stream says; the section's CRC is recomputed. **The
+over whatever the stream says; the section's CRC is recomputed. The video
+track gets the same language (owner, 2026-12-08: Plex listed the captions
+as "Unknown (Closed Captions)"): Plex makes a CEA-608 stream of the captions
+in the pictures' A53 data and gives it the *video's* language, as a local
+PMS 1.43.5 showed on one clip with and without the descriptor; a PMT short
+of room spends it on audio and subtitles first. **The
 guide is enriched for Plex's parser** (`xmltv.Enricher`,
 `pkg/iptv/xmltv/enrich.go`; the provider's programmes carry a title and a
 description and nothing else, 0 icons, categories or languages in 323,339):
