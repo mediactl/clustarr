@@ -23,6 +23,7 @@ import (
 	"fmt"
 	"net/http"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -266,6 +267,17 @@ func TestTheChartsQueryEveryPanelOverTheRange(t *testing.T) {
 	require.Positive(t, cardAt)
 	assert.Regexp(t, `aria-selected="true"[^>]*data-templ-value="backlog"`, body[cardAt:])
 	assert.Contains(t, body, `data-chart="chart-dash-transcode-workers"`)
+	// A chart is drawn at its container's size and not at all at height 0:
+	// every container carries w-full and its height as classes of their own
+	// (34fb3832d glued them into "w-fullh-[220px]" and every chart on the
+	// dashboard vanished, 2026-11-28 to 2026-12-08).
+	containers := regexp.MustCompile(`data-chart="chart-dash-[^"]+" class="([^"]+)"`).FindAllStringSubmatch(body, -1)
+	require.NotEmpty(t, containers)
+	for _, c := range containers {
+		classes := strings.Fields(c[1])
+		assert.Contains(t, classes, "w-full", c[0])
+		assert.True(t, slices.ContainsFunc(classes, func(s string) bool { return regexp.MustCompile(`^h-\[\d+px\]$`).MatchString(s) }), "a height class of its own: %s", c[0])
+	}
 	assert.Contains(t, body, "--color-s-intel", "one series per tier, keyed for its color")
 	assert.Contains(t, body, "prom: 502 Bad Gateway", "a failing panel says why")
 	assert.Contains(t, body, "No data in this range.")
