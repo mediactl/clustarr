@@ -168,7 +168,10 @@ func TestTheGrabListsReadEveryItemsGrabs(t *testing.T) {
 	r := newRig(t, true, "", "")
 	ctx := t.Context()
 	grab := func(id string, phase commonv1.DownloadPhase, minute int, episodes ...catalogv1.EpisodeNumber) catalogv1.DownloadEntry {
-		return catalogv1.DownloadEntry{ID: id, UID: id + "-uid", Phase: phase, GrabbedAt: *at(minute), Episodes: episodes}
+		// A row holds the schema's rules: the package's valid entry, moved to the minute.
+		g := grab(id, id, phase)
+		g.UID, g.GrabbedAt, g.Episodes = id+"-uid", *at(minute), episodes
+		return g
 	}
 	movie := &catalogv1.Movie{
 		ObjectMeta: metav1.ObjectMeta{Name: "heat", Namespace: ns},

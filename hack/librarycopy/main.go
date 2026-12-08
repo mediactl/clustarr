@@ -34,7 +34,32 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 // the manager must be stopped first: an object written after its page was
 // read would be copied stale.
 //
-//	CLUSTARR_LIBRARY_DSN=... go run ./hack/librarycopy --namespace clustarr-system [--kind MediaFile] [--dry-run]
+// Movie, Series, Artist, Author and Comic are the second use of it (ADR-0030,
+// docs/runbooks/declared-kinds-into-postgres.md): --kind takes a list and
+// defaults to those five, the kinds whose custom resources still exist. The
+// real copy refuses to run while the manager holds its lease (it would
+// copy objects it is still changing), and removes the library.event rows
+// the copy's own inserts wrote: an INSERT that gives an evented column a
+// value counts as a move from NULL, and the relay would publish a
+// "download-phase" event for every copied row the day the manager starts.
+//
+// A kind whose table already holds rows is refused unless --replace, which
+// deletes them first: a copy made again must not keep a row the apiserver
+// no longer has. The copy finishes a kind by writing a row to library.copied;
+// the manager of the build that holds the five as rows refuses to start
+// while their CRDs are served and a kind has none. The event rows are
+// removed even when a kind's copy fails.
+//
+// --reparent is the way back after the CRDs were deleted (step 9) and
+// restored from the dump: they come back under new uids, and the old
+// release's collector deletes every child whose owner it finds under
+// another uid. Given the dump (old uid by kind and name) and the restored
+// objects (new uid by name), it rewrites each row's owner references, in
+// every table, from the old uid to the new one, before the old release
+// starts. It is a dry run unless --write.
+//
+//	CLUSTARR_LIBRARY_DSN=... go run ./hack/librarycopy --namespace clustarr-system [--kind Movie,Series] [--dry-run] [--replace]
+//	CLUSTARR_LIBRARY_DSN=... go run ./hack/librarycopy --reparent --dump declared-kinds.json [--write]
 package main
 
 import (
@@ -44,10 +69,13 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"time"
 
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/client-go/dynamic"
+	"k8s.io/client-go/kubernetes"
 	ctrl "sigs.k8s.io/controller-runtime"
 
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
@@ -63,10 +91,18 @@ func main() {
 
 func run(ctx context.Context) error {
 	namespace := flag.String("namespace", "", "the namespace to copy; empty copies every namespace")
-	only := flag.String("kind", "", "copy this kind alone (MediaFile, Episode, Album, Book, Audiobook, Issue); empty copies all")
+	only := flag.String("kind", strings.Join(declaredKinds, ","), "the kinds to copy, comma separated (any kind the store holds; verify takes the same list)")
 	page := flag.Int64("page", 500, "objects per list page")
 	dryRun := flag.Bool("dry-run", false, "read and count; write nothing")
 	verify := flag.Bool("verify", false, "read the store alone: decode every row as the manager will and report what a write of it would be refused for")
+	leaseNamespace := flag.String("lease-namespace", "clustarr-system", "the namespace of the manager's lease")
+	allowRunning := flag.Bool("allow-running-manager", false, "copy although the manager's lease is held (for a rehearsal on a cluster nobody uses)")
+	replace := flag.Bool("replace", false, "copy over a kind whose table already holds rows: delete them first (a copy made again after a failure, or after going back); without it a kind with rows is refused")
+	reparentMode := flag.Bool("reparent", false, "the way back after the CRDs were deleted and restored under new uids: rewrite the owner references of the rows from the dump's uids to the restored objects' (dry run unless --write; needs --dump)")
+	dump := flag.String("dump", "", "reparent: the off-cluster dump (kubectl get ... -o json) taken before the CRDs were deleted")
+	write := flag.Bool("write", false, "reparent: write the new owner references (without it, count what would change); a write also deletes the copy markers of the kinds, see --forget-copy")
+	expectEmpty := flag.String("expect-empty", "", "the kinds that really hold no objects (Comic on talos), comma separated: a real copy of any other kind that reads 0 is refused, so a wrong --namespace cannot mark an empty table copied")
+	forget := flag.Bool("forget-copy", false, "the way back: delete the library.copied markers of --kind (in --namespace, else every namespace's), so the manager's start guard refuses while their CRDs are served until the kinds are copied again (--replace); use it whenever the custom resources become the truth again")
 	flag.Parse()
 
 	dsn := os.Getenv(library.EnvDSN)
@@ -74,34 +110,144 @@ func run(ctx context.Context) error {
 		return fmt.Errorf("set $%s to the library store's address (the manager's role)", library.EnvDSN)
 	}
 	// Migrate: the copy may run before any manager of the new build has.
-	store, err := library.Open(ctx, dsn, library.Options{Migrate: !*dryRun && !*verify})
+	store, err := library.Open(ctx, dsn, library.Options{Migrate: !*dryRun && !*verify && !*reparentMode && !*forget})
 	if err != nil {
 		return err
 	}
 	defer func() { _ = store.Close() }()
+	kinds, err := parseKinds(*only, store.Schemas())
+	if err != nil {
+		return err
+	}
 	if *verify {
-		return verifyRows(ctx, store, *namespace, *only)
+		return verifyRows(ctx, store, *namespace, kinds)
+	}
+	if *forget && *dryRun {
+		return fmt.Errorf("--forget-copy has no dry run")
+	}
+	if *reparentMode && *dump == "" {
+		return fmt.Errorf("--reparent needs --dump")
 	}
 	cfg, err := ctrl.GetConfig()
 	if err != nil {
 		return fmt.Errorf("kubeconfig: %w", err)
 	}
+	if writesRows(*dryRun, *reparentMode, *write, *forget) && !*allowRunning {
+		// The copy, the way back's markers and the reparent all write rows
+		// the manager is still changing while it holds its lease.
+		kc, err := kubernetes.NewForConfig(cfg)
+		if err != nil {
+			return err
+		}
+		holder, held, err := managerRunning(ctx, kc, *leaseNamespace, "manager.clustarr.io", time.Now())
+		if err != nil {
+			return err
+		}
+		if held {
+			return fmt.Errorf("the manager holds its lease (%s): scale it to 0 and wait for the lease to lapse, or pass --allow-running-manager", holder)
+		}
+	}
+	if *forget {
+		names := make([]string, 0, len(kinds))
+		for _, sch := range kinds {
+			names = append(names, sch.GVK.Kind)
+		}
+		if err := store.ForgetCopied(ctx, *namespace, names...); err != nil {
+			return err
+		}
+		fmt.Printf("forgot the copy markers of %s\n", strings.Join(names, ", "))
+		return nil
+	}
 	dyn, err := dynamic.NewForConfig(cfg)
 	if err != nil {
 		return err
 	}
-
-	for _, sch := range store.Schemas().Sorted() {
-		if *only != "" && !strings.EqualFold(*only, sch.GVK.Kind) {
-			continue
-		}
-		read, wrote, err := copyKind(ctx, dyn, store, sch, *namespace, *page, *dryRun)
-		fmt.Printf("%-10s read %6d  wrote %6d  already there %6d\n", sch.GVK.Kind, read, wrote, read-wrote)
-		if err != nil {
-			return fmt.Errorf("%s: %w", sch.GVK.Kind, err)
+	if *reparentMode {
+		return reparent(ctx, dyn, store, kinds, reparentOptions{dump: *dump, namespace: *namespace, page: *page, write: *write, out: os.Stdout})
+	}
+	empty := map[string]bool{}
+	for _, k := range strings.Split(*expectEmpty, ",") {
+		if k = strings.TrimSpace(k); k != "" {
+			empty[k] = true
 		}
 	}
-	return nil
+	for k := range empty {
+		known := false
+		for _, sch := range kinds {
+			known = known || sch.GVK.Kind == k
+		}
+		if !known {
+			return fmt.Errorf("--expect-empty %q is not among the kinds being copied (case matters)", k)
+		}
+	}
+
+	return copyKinds(ctx, dyn, store, kinds, copyOptions{
+		namespace: *namespace, page: *page, dryRun: *dryRun, replace: *replace, expectEmpty: empty, out: os.Stdout,
+	})
+}
+
+// writesRows says whether a run changes rows the manager is still changing
+// while it holds its lease, and so must find the lease lapsed: the real
+// copy, the marker deletion and a reparent that writes (a reparent's dry
+// run only reads).
+func writesRows(dryRun, reparent, write, forget bool) bool {
+	switch {
+	case forget:
+		return true
+	case reparent:
+		return write
+	}
+	return !dryRun
+}
+
+// declaredKinds are the kinds this use of the tool copies by default.
+var declaredKinds = []string{"Movie", "Series", "Artist", "Author", "Comic"}
+
+// parseKinds resolves a comma-separated list of kind names against the
+// store's schemas, in the store's order; a name no schema has is an error
+// (a typo must not copy nothing).
+func parseKinds(list string, all library.Schemas) ([]*library.Schema, error) {
+	want := map[string]bool{}
+	for _, k := range strings.Split(list, ",") {
+		if k = strings.TrimSpace(k); k != "" {
+			want[strings.ToLower(k)] = true
+		}
+	}
+	var out []*library.Schema
+	for _, sch := range all.Sorted() {
+		if want[strings.ToLower(sch.GVK.Kind)] {
+			out = append(out, sch)
+			delete(want, strings.ToLower(sch.GVK.Kind))
+		}
+	}
+	for k := range want {
+		return nil, fmt.Errorf("--kind %q: the store holds no such kind", k)
+	}
+	if len(out) == 0 {
+		return nil, fmt.Errorf("--kind names no kind")
+	}
+	return out, nil
+}
+
+// managerRunning reports whether the lease is held and not yet lapsed: a
+// holder named and its last renewal within the lease's duration. A manager
+// that stopped cleanly released it; one that died holds it until it lapses.
+func managerRunning(ctx context.Context, kc kubernetes.Interface, namespace, name string, now time.Time) (holder string, held bool, err error) {
+	l, err := kc.CoordinationV1().Leases(namespace).Get(ctx, name, metav1.GetOptions{})
+	if apierrors.IsNotFound(err) {
+		return "", false, nil
+	}
+	if err != nil {
+		return "", false, fmt.Errorf("read the manager's lease: %w", err)
+	}
+	if l.Spec.HolderIdentity == nil || *l.Spec.HolderIdentity == "" || l.Spec.RenewTime == nil {
+		return "", false, nil
+	}
+	d := 15 * time.Second
+	if l.Spec.LeaseDurationSeconds != nil {
+		d = time.Duration(*l.Spec.LeaseDurationSeconds) * time.Second
+	}
+	return *l.Spec.HolderIdentity, l.Spec.RenewTime.Add(d).After(now), nil
 }
 
 func copyKind(ctx context.Context, dyn dynamic.Interface, store *library.Store, sch *library.Schema, namespace string, page int64, dryRun bool) (read, wrote int, err error) {
@@ -109,6 +255,9 @@ func copyKind(ctx context.Context, dyn dynamic.Interface, store *library.Store, 
 	opts := metav1.ListOptions{Limit: page}
 	for {
 		list, err := ri.List(ctx, opts)
+		if apierrors.IsNotFound(err) {
+			return read, wrote, fmt.Errorf("the apiserver does not serve %s (its CRD is gone: restore it, or leave the kind out of --kind): %w", sch.Resource, err)
+		}
 		if err != nil {
 			return read, wrote, fmt.Errorf("list: %w", err)
 		}
@@ -136,16 +285,13 @@ func copyKind(ctx context.Context, dyn dynamic.Interface, store *library.Store, 
 // many decode into the kind's Go type, as the manager's informers decode
 // them (one that does not fails the whole list), and how many a write would
 // be refused for, with the first few of each.
-func verifyRows(ctx context.Context, store *library.Store, namespace, only string) error {
+func verifyRows(ctx context.Context, store *library.Store, namespace string, kinds []*library.Schema) error {
 	scheme := runtime.NewScheme()
 	if err := catalogv1.AddToScheme(scheme); err != nil {
 		return err
 	}
 	bad := 0
-	for _, sch := range store.Schemas().Sorted() {
-		if only != "" && !strings.EqualFold(only, sch.GVK.Kind) {
-			continue
-		}
+	for _, sch := range kinds {
 		rows, version, err := store.ListRaw(ctx, sch, namespace)
 		if err != nil {
 			return fmt.Errorf("%s: %w", sch.GVK.Kind, err)

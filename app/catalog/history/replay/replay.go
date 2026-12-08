@@ -55,7 +55,7 @@ import (
 // projector (app/catalog/worker/history) holds the patch verb too; this
 // package states its own, and the watch needs get, list and watch.
 //
-// +kubebuilder:rbac:groups=catalog.clustarr.io,resources=movies;series;artists;authors;comics;importlists;libraryscans,verbs=get;list;watch;patch
+// +kubebuilder:rbac:groups=catalog.clustarr.io,resources=importlists;libraryscans,verbs=get;list;watch;patch
 // +kubebuilder:rbac:groups=index.clustarr.io,resources=indexers,verbs=get;list;watch;patch
 
 // ReplayKinds is every kind a dead letter can be replayed from: exactly the
@@ -185,7 +185,8 @@ const ReplayIndex = "history.replay.requested"
 
 // replayLibraryKinds are the ReplayKinds that are library kinds.
 var replayLibraryKinds = []client.Object{
-	&catalogv1alpha1.Episode{}, &catalogv1alpha1.Album{}, &catalogv1alpha1.Book{}, &catalogv1alpha1.Audiobook{}, &catalogv1alpha1.Issue{},
+	&catalogv1alpha1.Movie{}, &catalogv1alpha1.Series{}, &catalogv1alpha1.Episode{}, &catalogv1alpha1.Artist{}, &catalogv1alpha1.Album{},
+	&catalogv1alpha1.Author{}, &catalogv1alpha1.Book{}, &catalogv1alpha1.Audiobook{}, &catalogv1alpha1.Comic{}, &catalogv1alpha1.Issue{},
 }
 
 // RegisterIndexes registers ReplayIndex on the library kinds.

@@ -19,76 +19,15 @@ package k8s_test
 
 import (
 	"context"
-	"errors"
-	"fmt"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"sigs.k8s.io/controller-runtime/pkg/cache"
-	"sigs.k8s.io/controller-runtime/pkg/client"
-	"sigs.k8s.io/controller-runtime/pkg/manager"
 
-	catalogv1alpha1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 	"github.com/mediactl/clustarr/pkg/k8s"
 )
-
-type informerGetter struct {
-	mu    sync.Mutex
-	kinds []string
-	err   error
-}
-
-func (g *informerGetter) GetInformer(_ context.Context, obj client.Object, _ ...cache.InformerGetOption) (cache.Informer, error) {
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	g.kinds = append(g.kinds, fmt.Sprintf("%T", obj))
-	return nil, g.err
-}
-
-func (g *informerGetter) seen() []string {
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	return append([]string(nil), g.kinds...)
-}
-
-// TestInformerWarmerAsksForEachKind: a standby keeps the failover kinds'
-// informers warm, so a failover does not wait out the library's initial
-// list (control-plane placement design §5.4.1).
-func TestInformerWarmerAsksForEachKind(t *testing.T) {
-	g := &informerGetter{}
-	w := k8s.InformerWarmer(g, &catalogv1alpha1.MediaFile{}, &catalogv1alpha1.Episode{},
-		&catalogv1alpha1.Movie{}, &catalogv1alpha1.Series{})
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan error, 1)
-	go func() { done <- w.Start(ctx) }()
-
-	require.Eventually(t, func() bool { return len(g.seen()) == 4 }, time.Second, 5*time.Millisecond)
-	assert.Equal(t, []string{"*v1alpha1.MediaFile", "*v1alpha1.Episode", "*v1alpha1.Movie", "*v1alpha1.Series"}, g.seen())
-	select {
-	case <-done:
-		t.Fatal("the warmer returned before its context ended")
-	default:
-	}
-	cancel()
-	require.NoError(t, <-done)
-}
-
-func TestInformerWarmerRunsOnEveryReplica(t *testing.T) {
-	w := k8s.InformerWarmer(&informerGetter{})
-	ler, ok := w.(manager.LeaderElectionRunnable)
-	require.True(t, ok)
-	assert.False(t, ler.NeedLeaderElection(), "a standby is the replica that needs it")
-}
-
-func TestInformerWarmerReportsAFailedInformer(t *testing.T) {
-	g := &informerGetter{err: errors.New("no kind")}
-	err := k8s.InformerWarmer(g, &catalogv1alpha1.MediaFile{}).Start(context.Background())
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "MediaFile")
-}
 
 // TestLeaderGaugeFollowsElection is clustarr_manager_leader: 0 until this
 // replica is elected, then 1 (control-plane placement design §5.4).

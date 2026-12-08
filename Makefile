@@ -53,7 +53,9 @@ CRD_DIR := config/crd/bases
 # the wave that moves it.
 LIBRARY_SCHEMA_DIR := pkg/library/schemas
 LIBRARY_RESOURCES := catalog.clustarr.io_albums catalog.clustarr.io_audiobooks catalog.clustarr.io_books \
-	catalog.clustarr.io_episodes catalog.clustarr.io_issues catalog.clustarr.io_mediafiles
+	catalog.clustarr.io_episodes catalog.clustarr.io_issues catalog.clustarr.io_mediafiles \
+	catalog.clustarr.io_movies catalog.clustarr.io_series catalog.clustarr.io_artists \
+	catalog.clustarr.io_authors catalog.clustarr.io_comics
 
 # The RBAC ClusterRoles `make manifests` generates, one per identity that runs
 # under its own ServiceAccount (spec 2026-10-06 §4.6, §10.2.4): the manager,

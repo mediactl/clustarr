@@ -64,9 +64,11 @@ func TestABacklogCycleDecodesOnlyItsPicks(t *testing.T) {
 	ctx := t.Context()
 	st := librarytest.Start(t).Store(t, nil)
 	scheme := k8s.MustNewScheme()
-	inner := fake.NewClientBuilder().WithScheme(scheme).WithObjects(series("show", true)).
+	inner := fake.NewClientBuilder().WithScheme(scheme).
 		WithIndex(&catalogv1alpha1.Movie{}, itemread.BacklogIndex, itemread.BacklogValues).Build()
 	writer := readwrite.NewClient(inner, st, false, string(k8s.DefaultFieldOwner))
+	// The Series is a row beside its Episodes (ADR-0030).
+	require.NoError(t, writer.Create(ctx, series("show", true)))
 	for i := range wanted {
 		name := fmt.Sprintf("show-%03d", i)
 		require.NoError(t, writer.Create(ctx, &catalogv1alpha1.Episode{

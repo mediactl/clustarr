@@ -641,7 +641,10 @@ func TestKindsSaysWhereEachKindIsKept(t *testing.T) {
 	assert.Contains(t, kept["Issue"].SelectableFields, "spec.comicRef")
 	assert.Equal(t, []string{"shelf"}, kept["Issue"].Indexes)
 	require.Contains(t, kept, "Movie")
-	assert.Equal(t, data.BackendKube, kept["Movie"].Backend)
+	assert.Equal(t, data.BackendStore, kept["Movie"].Backend, "the declared kinds are rows too (ADR-0030)")
+	assert.Equal(t, "movies", kept["Movie"].Resource)
+	require.Contains(t, kept, "RootFolder")
+	assert.Equal(t, data.BackendKube, kept["RootFolder"].Backend)
 	assert.NotContains(t, kept, "MovieList")
 	// A kind whose name ends in List is a kind; its list is not.
 	require.Contains(t, kept, "ImportList")

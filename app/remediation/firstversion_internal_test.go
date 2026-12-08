@@ -87,13 +87,13 @@ func TestAStartComparesAResourceAtTheVersionItsInitialListCarried(t *testing.T) 
 	stored := func() *recordedStart {
 		return &recordedStart{
 			cursors: map[string]StoredCursor{resourcesSource: {Floor: 1}},
-			handled: map[string]map[types.NamespacedName]string{"Movie": {nn("heat"): "7", nn("quiet"): "4"}},
-			passed:  map[string]map[types.NamespacedName]struct{}{"Movie": {nn("heat"): {}, nn("quiet"): {}}},
+			handled: map[string]map[types.NamespacedName]string{"QualityProfile": {nn("heat"): "7", nn("quiet"): "4"}},
+			passed:  map[string]map[types.NamespacedName]struct{}{"QualityProfile": {nn("heat"): {}, nn("quiet"): {}}},
 			refs:    map[string][]Key{},
 		}
 	}
-	movie := func(name, rv string) *catalogv1alpha1.Movie {
-		return &catalogv1alpha1.Movie{ObjectMeta: at("media", name, rv)}
+	movie := func(name, rv string) *catalogv1alpha1.QualityProfile {
+		return &catalogv1alpha1.QualityProfile{ObjectMeta: at("media", name, rv)}
 	}
 	queue := func(t *testing.T) workqueue.TypedRateLimitingInterface[Key] {
 		q := workqueue.NewTypedRateLimitingQueue(workqueue.DefaultTypedControllerRateLimiter[Key]())
@@ -108,7 +108,7 @@ func TestAStartComparesAResourceAtTheVersionItsInitialListCarried(t *testing.T) 
 
 	t.Run("a resource the manager itself wrote before the reckoning has not changed", func(t *testing.T) {
 		w, ws, p, cached, list, listed := firstVersionHarness(t, stored())
-		mux, q := ws.by[reflect.TypeOf(&catalogv1alpha1.Movie{})], queue(t)
+		mux, q := ws.by[reflect.TypeOf(&catalogv1alpha1.QualityProfile{})], queue(t)
 		done := make(chan error, 1)
 		go func() { done <- w.reckon(ctx, ws, nil, list) }()
 		select {
@@ -124,7 +124,7 @@ func TestAStartComparesAResourceAtTheVersionItsInitialListCarried(t *testing.T) 
 		mux.Update(ctx, event.TypedUpdateEvent[client.Object]{ObjectOld: movie("quiet", "4"), ObjectNew: movie("quiet", "5")}, q)
 		assert.Empty(t, handledOf(p.take()), "a live event before the reckoning wrote its handled version: the reckoning reads it as the stored one")
 		// The cache holds the new version by the time the reckoning lists.
-		cached["Movie"] = []client.Object{movie("heat", "7"), movie("quiet", "5")}
+		cached["QualityProfile"] = []client.Object{movie("heat", "7"), movie("quiet", "5")}
 		listed.dealt.Store(true)
 		select {
 		case err := <-done:
@@ -137,11 +137,11 @@ func TestAStartComparesAResourceAtTheVersionItsInitialListCarried(t *testing.T) 
 		assert.True(t, sh.armed)
 		assert.Empty(t, sh.blind)
 		assert.Empty(t, sh.wake, "a resource written after its initial list was replayed as changed while no manager ran")
-		assert.Equal(t, []string{"handled Movie/quiet 5"}, handledOf(p.take()), "the handled version held for the reckoning was not written once it had read the store")
+		assert.Equal(t, []string{"handled QualityProfile/quiet 5"}, handledOf(p.take()), "the handled version held for the reckoning was not written once it had read the store")
 
 		// From here a live event writes its own.
 		mux.Update(ctx, event.TypedUpdateEvent[client.Object]{ObjectOld: movie("quiet", "5"), ObjectNew: movie("quiet", "6")}, q)
-		assert.Equal(t, []string{"handled Movie/quiet 6"}, handledOf(p.take()))
+		assert.Equal(t, []string{"handled QualityProfile/quiet 6"}, handledOf(p.take()))
 		// And the settled start does not put the version it found back.
 		w.settledResources()
 		assert.Empty(t, handledOf(p.take()), "the settled start wrote an older handled version over a live event's")
@@ -149,42 +149,42 @@ func TestAStartComparesAResourceAtTheVersionItsInitialListCarried(t *testing.T) 
 
 	t.Run("one that changed while no manager ran is still replayed, at the version its initial list carried", func(t *testing.T) {
 		w, ws, p, cached, list, listed := firstVersionHarness(t, stored())
-		mux, q := ws.by[reflect.TypeOf(&catalogv1alpha1.Movie{})], queue(t)
+		mux, q := ws.by[reflect.TypeOf(&catalogv1alpha1.QualityProfile{})], queue(t)
 		initial(mux, q, movie("heat", "8"), movie("quiet", "4")) // heat was edited while no manager ran
-		cached["Movie"] = []client.Object{movie("heat", "8"), movie("quiet", "4")}
+		cached["QualityProfile"] = []client.Object{movie("heat", "8"), movie("quiet", "4")}
 		listed.dealt.Store(true)
 		require.NoError(t, w.reckon(ctx, ws, nil, list))
 		assert.Equal(t, map[Key]bool{media(KindMovie, "heat"): false}, w.shadow.wake)
 		p.take()
 		w.settledResources()
-		assert.Contains(t, handledOf(p.take()), "handled Movie/heat 8", "the settled start did not record the version it found")
+		assert.Contains(t, handledOf(p.take()), "handled QualityProfile/heat 8", "the settled start did not record the version it found")
 	})
 
 	t.Run("one that appeared after the initial list is its live event's, not the reckoning's", func(t *testing.T) {
 		w, ws, p, cached, list, listed := firstVersionHarness(t, stored())
-		mux, q := ws.by[reflect.TypeOf(&catalogv1alpha1.Movie{})], queue(t)
+		mux, q := ws.by[reflect.TypeOf(&catalogv1alpha1.QualityProfile{})], queue(t)
 		initial(mux, q, movie("heat", "7"), movie("quiet", "4"))
 		mux.Create(ctx, event.TypedCreateEvent[client.Object]{Object: movie("added", "2")}, q)
-		cached["Movie"] = []client.Object{movie("heat", "7"), movie("quiet", "4"), movie("added", "2")}
+		cached["QualityProfile"] = []client.Object{movie("heat", "7"), movie("quiet", "4"), movie("added", "2")}
 		p.take()
 		listed.dealt.Store(true)
 		require.NoError(t, w.reckon(ctx, ws, nil, list))
 		assert.Empty(t, w.shadow.wake)
-		assert.Equal(t, []string{"handled Movie/added 2"}, handledOf(p.take()))
+		assert.Equal(t, []string{"handled QualityProfile/added 2"}, handledOf(p.take()))
 	})
 
 	t.Run("a kind whose initial list is not dealt with in time leaves the resources uncompared", func(t *testing.T) {
 		w, ws, p, cached, list, _ := firstVersionHarness(t, stored())
-		mux, q := ws.by[reflect.TypeOf(&catalogv1alpha1.Movie{})], queue(t)
+		mux, q := ws.by[reflect.TypeOf(&catalogv1alpha1.QualityProfile{})], queue(t)
 		w.shadow.listed = 50 * time.Millisecond
 		initial(mux, q, movie("heat", "7"))
 		mux.Update(ctx, event.TypedUpdateEvent[client.Object]{ObjectOld: movie("heat", "7"), ObjectNew: movie("heat", "9")}, q)
-		cached["Movie"] = []client.Object{movie("heat", "9"), movie("quiet", "5")}
+		cached["QualityProfile"] = []client.Object{movie("heat", "9"), movie("quiet", "5")}
 		p.take()
 		require.NoError(t, w.reckon(ctx, ws, nil, list))
 		assert.Equal(t, []string{resourcesSource}, w.shadow.blind, "a start that could not wait for the initial lists compared the resources all the same")
 		assert.Empty(t, w.shadow.wake, "the version listed at the reckoning was compared")
-		assert.Equal(t, []string{"handled Movie/heat 9"}, handledOf(p.take()), "what was held is written whatever became of the comparison")
+		assert.Equal(t, []string{"handled QualityProfile/heat 9"}, handledOf(p.take()), "what was held is written whatever became of the comparison")
 	})
 }
 

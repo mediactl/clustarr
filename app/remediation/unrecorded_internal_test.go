@@ -68,11 +68,12 @@ func TestAStartPlansTheKeysNoPassWasEverRecordedFor(t *testing.T) {
 }
 
 // TestAResumedStartQueuesTheKeysItsReckoningFound: a resumed start queues
-// a library row no pass was recorded for (unrecorded), a custom resource
-// no pass was recorded for (unrecorded), and what a custom resource edited
-// while no manager ran wakes (resource) -- which the reckoning named for
-// the judge alone, so under resume nothing passed it. Falsify by sending
-// the plan's names alone.
+// a library row no pass was recorded for (unrecorded), and what a custom
+// resource edited while no manager ran wakes (resource) -- which the
+// reckoning named for the judge alone, so under resume nothing passed it.
+// (A custom resource no pass was recorded for was unrecorded too while an
+// item kind could be one; every item kind is a row since ADR-0030, and a
+// QualityProfile here is no item.) Falsify by sending the plan's names alone.
 func TestAResumedStartQueuesTheKeysItsReckoningFound(t *testing.T) {
 	ctx := context.Background()
 	nn := func(name string) types.NamespacedName { return types.NamespacedName{Namespace: "media", Name: name} }
@@ -93,24 +94,24 @@ func TestAResumedStartQueuesTheKeysItsReckoningFound(t *testing.T) {
 	t.Run("custom resources", func(t *testing.T) {
 		start := &recordedStart{
 			cursors: map[string]StoredCursor{resourcesSource: {Floor: 1}},
-			handled: map[string]map[types.NamespacedName]string{"Movie": {nn("heat"): "7", nn("quiet"): "4"}},
-			passed:  map[string]map[types.NamespacedName]struct{}{"Movie": {nn("heat"): {}}},
+			handled: map[string]map[types.NamespacedName]string{"QualityProfile": {nn("heat"): "7", nn("quiet"): "4"}},
+			passed:  map[string]map[types.NamespacedName]struct{}{"QualityProfile": {nn("heat"): {}}},
 			refs:    map[string][]Key{},
 		}
 		w, ws, _, cached, list, listed := firstVersionHarness(t, start)
 		w.mode = StartResume
-		mux := ws.by[reflect.TypeOf(&catalogv1alpha1.Movie{})]
+		mux := ws.by[reflect.TypeOf(&catalogv1alpha1.QualityProfile{})]
 		q := workqueue.NewTypedRateLimitingQueue(workqueue.DefaultTypedControllerRateLimiter[Key]())
 		t.Cleanup(q.ShutDown)
 		for _, o := range []client.Object{
-			&catalogv1alpha1.Movie{ObjectMeta: at("media", "heat", "8")}, // edited while no manager ran
-			&catalogv1alpha1.Movie{ObjectMeta: at("media", "quiet", "4")},
+			&catalogv1alpha1.QualityProfile{ObjectMeta: at("media", "heat", "8")}, // edited while no manager ran
+			&catalogv1alpha1.QualityProfile{ObjectMeta: at("media", "quiet", "4")},
 		} {
 			mux.Create(ctx, event.TypedCreateEvent[client.Object]{Object: o, IsInInitialList: true}, q)
-			cached["Movie"] = append(cached["Movie"], o)
+			cached["QualityProfile"] = append(cached["QualityProfile"], o)
 		}
 		listed.dealt.Store(true)
 		require.NoError(t, w.reckon(ctx, ws, nil, list))
-		assert.Equal(t, map[Key]string{media(KindMovie, "heat"): reasonResource, media(KindMovie, "quiet"): reasonUnrecorded}, <-w.planned)
+		assert.Equal(t, map[Key]string{media(KindMovie, "heat"): reasonResource}, <-w.planned)
 	})
 }

@@ -96,7 +96,6 @@ type RefreshDeps struct {
 // The refresher's RBAC: the annotated kinds' metadata, and the patch that
 // consumes the annotation. Nothing here touches a status subresource.
 //
-// +kubebuilder:rbac:groups=catalog.clustarr.io,resources=movies;series;artists;authors;comics,verbs=get;list;watch;patch
 
 // Refresher is the clustarr.io/refresh-metadata handler: a metadata-only
 // controller per kind in refreshKinds, woken by the annotation, that
@@ -162,9 +161,13 @@ func (r refreshers) Reconcile(ctx context.Context, req k8s.KindRequest) (ctrl.Re
 const RefreshIndex = "metadata.refresh.requested"
 
 // RegisterIndexes registers RefreshIndex on the library kinds with metadata
-// of their own.
+// of their own: every refresh kind (the five declared ones, ADR-0030, with
+// Album, Book and Audiobook).
 func RegisterIndexes(ctx context.Context, idx client.FieldIndexer) error {
-	for _, obj := range []client.Object{&catalogv1alpha1.Album{}, &catalogv1alpha1.Book{}, &catalogv1alpha1.Audiobook{}} {
+	for _, obj := range []client.Object{
+		&catalogv1alpha1.Movie{}, &catalogv1alpha1.Series{}, &catalogv1alpha1.Artist{}, &catalogv1alpha1.Album{},
+		&catalogv1alpha1.Author{}, &catalogv1alpha1.Book{}, &catalogv1alpha1.Audiobook{}, &catalogv1alpha1.Comic{},
+	} {
 		if err := idx.IndexField(ctx, obj, RefreshIndex, func(o client.Object) []string {
 			if _, ok := o.GetAnnotations()[AnnotationRefresh]; ok {
 				return []string{"true"}

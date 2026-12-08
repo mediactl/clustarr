@@ -35,7 +35,6 @@ import (
 	"github.com/prometheus/client_golang/prometheus/collectors"
 	ctrlmetrics "sigs.k8s.io/controller-runtime/pkg/metrics"
 
-	catalogv1alpha1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 	"github.com/mediactl/clustarr/app/autoscale"
 	"github.com/mediactl/clustarr/app/autoscale/extmetrics"
 	subtitleprofile "github.com/mediactl/clustarr/app/caption/controller/subtitleprofile"
@@ -140,6 +139,11 @@ func Run(ctx context.Context, o Options) error {
 		return fmt.Errorf("manager: %w", err)
 	}
 	defer func() { _ = store.Close() }()
+	// Before any controller, collector or reaper exists: the five declared
+	// kinds' tables must hold their copy while their CRDs are served.
+	if err := checkDeclaredCopyFor(ctx, cfg, store, o.Namespace); err != nil {
+		return fmt.Errorf("manager: %w", err)
+	}
 	// Live TV's playlists and guides as rows (the Live TV rows design,
 	// 2026-12-03): the executor writes them, the data service pages them,
 	// and the manager makes their schema, as it makes the library's.
@@ -181,7 +185,7 @@ func Run(ctx context.Context, o Options) error {
 	// collector cannot follow into the store: the leader collects in its
 	// place (design §3.4), from the owners' delete events and the cache the
 	// manager already holds (ADR-0025, part 4).
-	collector := newCollector(mgr, store, built.GetAPIReader())
+	collector := newCollector(mgr, store, built.GetAPIReader(), &readwrite.Progress{DB: store.DB()})
 	if err := mgr.Add(k8s.LeaderOnly(collector.Run)); err != nil {
 		return fmt.Errorf("manager: add the library's collector: %w", err)
 	}
@@ -294,12 +298,9 @@ func Run(ctx context.Context, o Options) error {
 	})); err != nil {
 		return fmt.Errorf("manager: add the MAL-Dubs refresher: %w", err)
 	}
-	// A standby keeps the failover kinds warm, and every replica reports
-	// whether it leads (control-plane placement design §5.4, §5.4.1); the
-	// library kinds have no informer to warm (the ADR-0025 batch, E5).
-	if err := k8s.WarmInformers(mgr, &catalogv1alpha1.Movie{}, &catalogv1alpha1.Series{}); err != nil {
-		return fmt.Errorf("manager: %w", err)
-	}
+	// Every replica reports whether it leads (control-plane placement design
+	// §5.4). No kind is warmed on a standby: every item kind is a row of the
+	// library store, with no informer to warm (ADR-0025 E5, ADR-0030).
 	if err := mgr.Add(k8s.LeaderGauge(mgr.Elected(), metrics.ManagerLeader.WithLabelValues().Set)); err != nil {
 		return fmt.Errorf("manager: add the leader gauge: %w", err)
 	}

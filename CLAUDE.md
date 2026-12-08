@@ -4,11 +4,12 @@ A distributed, event-driven media stack for Kubernetes: controllers and CRDs tha
 manage a media collection end to end, from wanting something through finding,
 downloading, importing, transcoding and subtitling it.
 
-Custom resources are the interface for what a person declares: `kubectl get
-movies,series,artists` and every settings kind. What a controller creates --
-MediaFile, Episode, Album, Book, Audiobook, Issue -- is a row in Postgres, the
-**library store** (ADR-0024, `pkg/library`), with the same Go types, spec and
-status; `kubectl` does not reach those. An item's grabs are its
+Custom resources are the interface for what a person declares: every settings
+kind (`kubectl get qualityprofiles,rootfolders,importlists,...`). Every item is a
+row in Postgres, the **library store** (ADR-0024, ADR-0030, `pkg/library`), with the
+same Go types, spec and status: what a controller creates (MediaFile, Episode,
+Album, Book, Audiobook, Issue) and what the ui, an import list or the scanner
+creates (Movie, Series, Artist, Author, Comic); `kubectl` does not reach those. An item's grabs are its
 `status.downloads[]`, a file's transcode and subtitles its MediaFile's status,
 and the web UI is a view over both stores.
 
@@ -103,7 +104,7 @@ Full text and guard tests: `docs/claude/invariants.md`.
   resource is** (ADR-0024): the manager's cache and client and
   `pkg/k8s.PatchStatus`, wired to the store (`pkg/library/ctrlwire`,
   `readwrite`). Never a hand `INSERT`/`UPDATE`, never a client-go or dynamic
-  client for one, never a new CRD for a kind a controller creates. Its schema
+  client for one, never a new CRD for an item kind. Its schema
   is its CRD file under `pkg/library/schemas/` (`make manifests` puts it there);
   a validation rule on one is also written in `pkg/library/validate.go`. No
   agent links `pkg/library/readwrite`. The tables are a contract with cluster-plex.
@@ -188,7 +189,7 @@ with the fix, else a `mediactl/` fork rebased on the upstream tag with the PR op
   `ctrl.NewManager` / `client.New`: those cannot see a library kind.
 - **Episodes and MediaFiles are read with SQL**: talos was cut over on
   2026-11-26 (`docs/runbooks/library-store-cutover.md`) and `kubectl` no
-  longer knows the six library kinds. `kubectl -n clustarr-system exec
+  longer knows the eleven library kinds. `kubectl -n clustarr-system exec
   clustarr-postgres-2 -c postgres -- psql -U postgres -d clustarr`, then
   `select name, body->'spec', status from library.mediafile where ...`. Never
   a hand `UPDATE`: a repair is a spec patch through the ui or the manager's client.

@@ -1,0 +1,55 @@
+apiVersion: catalog.clustarr.io/v1alpha1
+kind: Movie
+metadata:
+  name: akira-rich
+  namespace: media
+  annotations:
+    clustarr.io/replay: "2026-12-02T12:00:00Z"
+    clustarr.io/refresh-metadata: "2026-12-02T12:00:00Z"
+    catalog.clustarr.io/delete: records
+spec:
+  tmdbID: 149
+  qualityProfileRef: hd
+  rootFolderRef: movies
+status:
+  phase: Wanted
+  classification: {anime: true, appliedAt: "2026-03-01T10:00:00Z"}
+  metadata:
+    title: Akira
+    collection: {tmdbID: 2344, name: Akira Collection, plexID: 5d776825880197001ec96800}
+    externalIDs: {mal: "47", imdb: tt0094625, plex: 5d776825880197001ec967c8}
+  metadataDispatch:
+    seq: 1
+    dispatchedAt: "2026-03-01T10:00:00Z"
+    inputs: abc123
+  searchDispatch:
+    seq: 2
+    answeredSeq: 1
+    dispatchedAt: "2026-03-01T10:00:00Z"
+  lastSearchedAt: "2026-02-01T10:00:00Z"
+  lastLiveSearchAt: "2026-02-01T10:00:00Z"
+  searchAttempts:
+    count: 3
+    initial: "2026-01-01T10:00:00Z"
+    latest: "2026-02-01T10:00:00Z"
+  downloads:
+    - id: dl-1
+      uid: 22222222-2222-4222-8222-222222222222
+      client: usenet
+      engine: usenet-0
+      phase: Downloading
+      grabbedBy: search
+      grabbedAt: "2026-03-01T10:00:00Z"
+      release: {title: Some.Release.1080p, protocol: usenet}
+      source: {nzbURL: "https://indexer.example/get/1"}
+      dispatch: {seq: 1, dispatchedAt: "2026-03-01T10:00:00Z"}
+---
+apiVersion: catalog.clustarr.io/v1alpha1
+kind: Movie
+metadata:
+  name: heat-bare
+  namespace: media
+spec:
+  tmdbID: 949
+  qualityProfileRef: hd
+  rootFolderRef: movies

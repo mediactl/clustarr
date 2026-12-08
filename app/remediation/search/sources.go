@@ -21,6 +21,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -90,7 +91,8 @@ func (s *Stage) Sources(ctrl.Manager) ([]remediation.Source, error) {
 		// wakes its Issues at low priority.
 		// It answers an update by the volume search's move: a replay names
 		// every Issue.
-		{Name: "S33/Comic", Object: &catalogv1alpha1.Comic{}, Handler: volumeWakes(s.o.Reader), Replay: comicIssues(s.o.Reader)},
+		{Name: "S33/Comic", Object: &catalogv1alpha1.Comic{}, Handler: volumeWakes(s.o.Reader), Replay: comicIssues(s.o.Reader),
+			Projections: volumeProjections(), Feed: volumeFeed(s.o.Reader)},
 	}
 	// S32: a searchable item's own status write that moves what this stage
 	// reads of it wakes it (wantedWakes).
@@ -269,6 +271,43 @@ func volumeWakes(r client.Reader) handler.TypedEventHandler[client.Object, remed
 				q.Add(k)
 			}
 		},
+	}
+}
+
+// volumeProjection is what S33 compares of a Comic on its feed.
+const volumeProjection = "S33/Comic/volumeSearch"
+
+// volumeProjections is S33's projection: the volume search's signature.
+func volumeProjections() []libfeed.Projection {
+	return []libfeed.Projection{{Name: volumeProjection, Of: func(o client.Object) string {
+		if c, ok := o.(*catalogv1alpha1.Comic); ok {
+			return strconv.FormatUint(rollup.SeasonSearchSignature(c.Status.VolumeSearch), 10)
+		}
+		return ""
+	}}}
+}
+
+// volumeFeed is volumeWakes on the Comic's feed: a change of the volume
+// search's signature wakes every Issue of the Comic at low priority.
+func volumeFeed(r client.Reader) remediation.FeedFunc {
+	return func(ctx context.Context, e libfeed.Event, q workqueue.TypedRateLimitingInterface[remediation.Key]) {
+		n, ok := e.Object.(*catalogv1alpha1.Comic)
+		if !ok || e.Type != watch.Modified || !e.Changed[volumeProjection] || r == nil {
+			return
+		}
+		var list catalogv1alpha1.IssueList
+		if err := r.List(ctx, &list, client.InNamespace(n.Namespace), client.MatchingFields{comic.IssueByComicRefIndex: n.Name}); err != nil {
+			logging.FromContext(ctx).Warn("search: S33 could not list a comic's issues", "comic", n.Name, "err", err)
+			return
+		}
+		for i := range list.Items {
+			k := remediation.Key{Kind: remediation.KindIssue, Namespace: list.Items[i].Namespace, Name: list.Items[i].Name}
+			if pq, ok := q.(priorityqueue.PriorityQueue[remediation.Key]); ok {
+				pq.AddWithOpts(priorityqueue.AddOpts{Priority: new(handler.LowPriority)}, k)
+				continue
+			}
+			q.Add(k)
+		}
 	}
 }
 

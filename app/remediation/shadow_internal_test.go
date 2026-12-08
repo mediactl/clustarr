@@ -290,7 +290,7 @@ func TestTheStartUpPassIsHeldAgainstTheReckoning(t *testing.T) {
 	w, ws, _, get := shadowHarness(t, start)
 	ctx := context.Background()
 	require.NoError(t, w.reckon(ctx, ws, get, nil))
-	atStart, live := []string{"own/Movie" + StartSuffix, TriggerTimer}, []string{"own/Movie" + StartSuffix, "S27/clustarr-transfers"}
+	atStart, live := []string{"own/QualityProfile" + StartSuffix, TriggerTimer}, []string{"own/QualityProfile" + StartSuffix, "S27/clustarr-transfers"}
 	wrote := &passInfo{wrote: true, by: "status"}
 	missed := func() float64 { return counted(t, metrics.StartShadowMissedTotal, "Movie", "status") }
 	over := func() float64 { return counted(t, metrics.StartShadowOverwokenTotal, "Movie") }
@@ -569,7 +569,7 @@ func resourceHarness(t *testing.T, start *recordedStart) (*wakeTable, *watches, 
 		}
 		return keys
 	})))
-	ws.add("own/Movie", &catalogv1alpha1.Movie{}, Pure(wakesFor(func(o client.Object) []Key {
+	ws.add("own/QualityProfile", &catalogv1alpha1.QualityProfile{}, Pure(wakesFor(func(o client.Object) []Key {
 		return []Key{media(KindMovie, o.GetName())}
 	})))
 	w.shadow = &shadowStart{done: make(chan struct{}), reader: start, missed: map[string]int{}}
@@ -599,14 +599,14 @@ func TestAStartComparesTheCustomResources(t *testing.T) {
 		return &recordedStart{
 			cursors: map[string]StoredCursor{resourcesSource: {Floor: 1}},
 			handled: map[string]map[types.NamespacedName]string{
-				"Movie":            {nn("heat"): "7", nn("quiet"): "4"},
+				"QualityProfile":   {nn("heat"): "7", nn("quiet"): "4"},
 				"Search":           {nn("season-two"): "5"},
 				"SubtitleProvider": {nn("embedded"): "3"},
 				"SubtitleProfile":  {nn("english"): "9"},
 			},
-			passed: map[string]map[types.NamespacedName]struct{}{"Movie": {nn("heat"): {}, nn("quiet"): {}}},
+			passed: map[string]map[types.NamespacedName]struct{}{"QualityProfile": {nn("heat"): {}, nn("quiet"): {}}},
 			refs: map[string][]Key{
-				"Movie/heat":                {media(KindMediaFile, "heat-old-file")},
+				"QualityProfile/heat":       {media(KindMediaFile, "heat-old-file")},
 				"Search/season-two":         {media(KindSeries, "show")},
 				"SubtitleProvider/embedded": {media(KindMediaFile, "subbed-1"), media(KindMediaFile, "subbed-2")},
 				"SubtitleProfile/english":   {{Kind: fanOutRef}},
@@ -615,15 +615,15 @@ func TestAStartComparesTheCustomResources(t *testing.T) {
 	}
 	movies := func() []client.Object {
 		return []client.Object{
-			&catalogv1alpha1.Movie{ObjectMeta: at("media", "heat", "8")},  // changed
-			&catalogv1alpha1.Movie{ObjectMeta: at("media", "quiet", "4")}, // as it was
-			&catalogv1alpha1.Movie{ObjectMeta: at("media", "new", "2")},   // appeared
+			&catalogv1alpha1.QualityProfile{ObjectMeta: at("media", "heat", "8")},  // changed
+			&catalogv1alpha1.QualityProfile{ObjectMeta: at("media", "quiet", "4")}, // as it was
+			&catalogv1alpha1.QualityProfile{ObjectMeta: at("media", "new", "2")},   // appeared
 		}
 	}
 
 	t.Run("compared", func(t *testing.T) {
 		w, ws, p, cached, list := resourceHarness(t, stored())
-		cached["Movie"] = movies()
+		cached["QualityProfile"] = movies()
 		require.NoError(t, w.reckon(ctx, ws, nil, list))
 		sh := w.shadow
 		assert.True(t, sh.armed)
@@ -642,19 +642,19 @@ func TestAStartComparesTheCustomResources(t *testing.T) {
 
 		// The movie that changed is written again while the start runs:
 		// that event's version is its handled one.
-		mux := ws.by[reflect.TypeOf(&catalogv1alpha1.Movie{})]
+		mux := ws.by[reflect.TypeOf(&catalogv1alpha1.QualityProfile{})]
 		q := workqueue.NewTypedRateLimitingQueue(workqueue.DefaultTypedControllerRateLimiter[Key]())
 		t.Cleanup(q.ShutDown)
 		p.take()
 		mux.Update(ctx, event.TypedUpdateEvent[client.Object]{
-			ObjectOld: &catalogv1alpha1.Movie{ObjectMeta: at("media", "heat", "8")},
-			ObjectNew: &catalogv1alpha1.Movie{ObjectMeta: at("media", "heat", "11")},
+			ObjectOld: &catalogv1alpha1.QualityProfile{ObjectMeta: at("media", "heat", "8")},
+			ObjectNew: &catalogv1alpha1.QualityProfile{ObjectMeta: at("media", "heat", "11")},
 		}, q)
-		assert.Equal(t, []string{"owe own/Movie heat", "named Movie/heat [heat]", "handled Movie/heat 11"}, p.take())
+		assert.Equal(t, []string{"owe own/QualityProfile heat", "named QualityProfile/heat [heat]", "handled QualityProfile/heat 11"}, p.take())
 		w.settledResources()
 		got := p.take()
 		assert.ElementsMatch(t, []string{
-			"handled Movie/new 2", // found, and never recorded
+			"handled QualityProfile/new 2", // found, and never recorded
 			"forget Search/season-two", "forget SubtitleProvider/embedded", "forget SubtitleProfile/english",
 			"floor " + resourcesSource + " 1",
 		}, got, "the settled start did not record what it found (heat's is its live event's; quiet's stands)")
@@ -664,7 +664,7 @@ func TestAStartComparesTheCustomResources(t *testing.T) {
 		r := stored()
 		r.cursors = map[string]StoredCursor{}
 		w, ws, p, cached, list := resourceHarness(t, r)
-		cached["Movie"] = movies()
+		cached["QualityProfile"] = movies()
 		require.NoError(t, w.reckon(ctx, ws, nil, list))
 		assert.Equal(t, []string{resourcesSource}, w.shadow.blind, "a start that cannot answer for the resources does not say so")
 		assert.True(t, w.shadow.armed, "the rows and buckets are compared all the same")
@@ -676,7 +676,7 @@ func TestAStartComparesTheCustomResources(t *testing.T) {
 
 	t.Run("a start that did not pass every key records no version at its settle, and forgets the gone", func(t *testing.T) {
 		w, ws, p, cached, list := resourceHarness(t, stored())
-		cached["Movie"] = movies()
+		cached["QualityProfile"] = movies()
 		require.NoError(t, w.reckon(ctx, ws, nil, list))
 		w.passesAll = false
 		p.take()

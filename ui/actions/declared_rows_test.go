@@ -18,8 +18,6 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 package actions_test
 
 import (
-	"os"
-	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -32,7 +30,6 @@ import (
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 	"github.com/mediactl/clustarr/pkg/data"
 	"github.com/mediactl/clustarr/pkg/data/datatest"
-	libstore "github.com/mediactl/clustarr/pkg/library"
 	"github.com/mediactl/clustarr/pkg/library/readwrite"
 	"github.com/mediactl/clustarr/pkg/mediakind"
 	"github.com/mediactl/clustarr/test/librarytest"
@@ -53,16 +50,7 @@ func TestTheUIWritesTheDeclaredKindsAsRows(t *testing.T) {
 	scheme := runtime.NewScheme()
 	require.NoError(t, catalogv1.AddToScheme(scheme))
 	kube := fake.NewClientBuilder().WithScheme(scheme).Build()
-	schemas, err := libstore.Embedded()
-	require.NoError(t, err)
-	for _, plural := range []string{"movies", "series", "artists", "authors", "comics"} {
-		raw, err := os.ReadFile(filepath.Join("..", "..", "config", "crd", "bases", "catalog.clustarr.io_"+plural+".yaml"))
-		require.NoError(t, err)
-		sch, err := libstore.NewSchema(raw)
-		require.NoError(t, err, plural)
-		schemas[sch.GVK.GroupKind()] = sch
-	}
-	st := librarytest.Start(t).Store(t, schemas)
+	st := librarytest.Start(t).Store(t, nil)
 	c := readwrite.NewClient(kube, st, false, "clustarr")
 	dc := datatest.Serve(t, c, datatest.Options{Namespace: ns, Origin: actions.OriginUI, Layer: func(o *data.Options) { o.Store = st }})
 	a := (*actions.Actions)(nil).WithData(actions.DataOf(dc))
