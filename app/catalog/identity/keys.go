@@ -53,6 +53,30 @@ const (
 	IndexAudiobookAuthorTitle = "rssmatcher.clustarr.io/audiobook-author-title"
 	// IndexIssueComicNumber indexes Issue by "<comicRef>#<issue number key>".
 	IndexIssueComicNumber = "rssmatcher.clustarr.io/issue-comic-number"
+
+	// The declared kinds' (ADR-0030: Movie, Series, Artist, Author, Comic)
+	// are rows too, so the manager keeps their index rows the same way.
+
+	// IndexMovieTmdbID indexes Movie by spec.tmdbID, as a decimal string.
+	IndexMovieTmdbID = "rssmatcher.clustarr.io/movie-tmdbid"
+	// IndexSeriesTvdbID indexes Series by spec.tvdbID, as a decimal string.
+	IndexSeriesTvdbID = "rssmatcher.clustarr.io/series-tvdbid"
+	// IndexMovieTitleYear indexes Movie by "<cleanTitle>|<year>", one entry
+	// per known title.
+	IndexMovieTitleYear = "rssmatcher.clustarr.io/movie-title-year"
+	// IndexMovieTitle indexes Movie by release.CleanTitle of every title,
+	// yearless: the search worker's namesake lookup.
+	IndexMovieTitle = "rssmatcher.clustarr.io/movie-title"
+	// IndexSeriesTitleYear indexes Series by SeriesTitleKey: its clean title
+	// alone, and with its first-aired year -- for its title and every
+	// alternate title.
+	IndexSeriesTitleYear = "rssmatcher.clustarr.io/series-title-year"
+	// IndexArtistName indexes Artist by NameKeys of its name and sort name.
+	IndexArtistName = "rssmatcher.clustarr.io/artist-name"
+	// IndexAuthorName indexes Author by NameKeys of its name and sort name.
+	IndexAuthorName = "rssmatcher.clustarr.io/author-name"
+	// IndexComicTitle indexes Comic by its clean title.
+	IndexComicTitle = "rssmatcher.clustarr.io/comic-title"
 )
 
 // RowIndexes are the indexes above with their extractors: the agents
@@ -66,7 +90,144 @@ func RowIndexes() []k8s.FieldIndex {
 		{Object: &catalogv1alpha1.Book{}, Name: IndexBookAuthorTitle, Extract: BookKeys},
 		{Object: &catalogv1alpha1.Audiobook{}, Name: IndexAudiobookAuthorTitle, Extract: AudiobookKeys},
 		{Object: &catalogv1alpha1.Issue{}, Name: IndexIssueComicNumber, Extract: IssueKeys},
+		{Object: &catalogv1alpha1.Movie{}, Name: IndexMovieTmdbID, Extract: MovieTmdbIDKeys},
+		{Object: &catalogv1alpha1.Series{}, Name: IndexSeriesTvdbID, Extract: SeriesTvdbIDKeys},
+		{Object: &catalogv1alpha1.Movie{}, Name: IndexMovieTitleYear, Extract: MovieTitleYearKeys},
+		{Object: &catalogv1alpha1.Movie{}, Name: IndexMovieTitle, Extract: MovieTitleKeys},
+		{Object: &catalogv1alpha1.Series{}, Name: IndexSeriesTitleYear, Extract: SeriesTitleYearKeys},
+		{Object: &catalogv1alpha1.Artist{}, Name: IndexArtistName, Extract: ArtistNameKeys},
+		{Object: &catalogv1alpha1.Author{}, Name: IndexAuthorName, Extract: AuthorNameKeys},
+		{Object: &catalogv1alpha1.Comic{}, Name: IndexComicTitle, Extract: ComicTitleKeys},
 	}
+}
+
+// MovieTmdbIDKeys is IndexMovieTmdbID's value function: spec.tmdbID as a
+// decimal string, and nothing for a Movie without one.
+func MovieTmdbIDKeys(o client.Object) []string {
+	m, ok := o.(*catalogv1alpha1.Movie)
+	if !ok || m.Spec.TmdbID == 0 {
+		return nil
+	}
+	return []string{strconv.FormatInt(m.Spec.TmdbID, 10)}
+}
+
+// SeriesTvdbIDKeys is IndexSeriesTvdbID's value function.
+func SeriesTvdbIDKeys(o client.Object) []string {
+	s, ok := o.(*catalogv1alpha1.Series)
+	if !ok || s.Spec.TvdbID == 0 {
+		return nil
+	}
+	return []string{strconv.FormatInt(s.Spec.TvdbID, 10)}
+}
+
+// TitleYearKey is the IndexMovieTitleYear value for one title and year: the
+// title half is release.CleanTitle, which lower-cases, strips articles and
+// punctuation, so "The Matrix", "THE MATRIX!" and "Matrix, The" collapse to
+// one key (release.Normalize is for display, not for equality).
+func TitleYearKey(title string, year int32) string {
+	clean := release.CleanTitle(title)
+	if clean == "" {
+		return ""
+	}
+	return clean + "|" + strconv.Itoa(int(year))
+}
+
+// MovieTitleYearKeys indexes a Movie under every title a release might use:
+// its title, original title and every alternate title, each with the
+// movie's year. A movie whose metadata has not arrived is still
+// id-matchable (spec.tmdbID), not title-matchable.
+func MovieTitleYearKeys(o client.Object) []string {
+	m, ok := o.(*catalogv1alpha1.Movie)
+	if !ok || m.Status.Metadata == nil {
+		return nil
+	}
+	md := m.Status.Metadata
+	keys := []string{TitleYearKey(md.Title, md.Year), TitleYearKey(md.OriginalTitle, md.Year)}
+	for _, alt := range md.AlternateTitles {
+		keys = append(keys, TitleYearKey(alt, md.Year))
+	}
+	return DedupeNonEmpty(keys...)
+}
+
+// MovieTitleKey is the IndexMovieTitle value of one title.
+func MovieTitleKey(title string) string { return release.CleanTitle(title) }
+
+// MovieTitleKeys is IndexMovieTitle's value function: MovieTitleKey of the
+// movie's title, original title and every alternate title, deduplicated. A
+// movie whose metadata has not landed is not indexed.
+func MovieTitleKeys(o client.Object) []string {
+	m, ok := o.(*catalogv1alpha1.Movie)
+	if !ok || m.Status.Metadata == nil {
+		return nil
+	}
+	md := m.Status.Metadata
+	keys := []string{MovieTitleKey(md.Title), MovieTitleKey(md.OriginalTitle)}
+	for _, alt := range md.AlternateTitles {
+		keys = append(keys, MovieTitleKey(alt))
+	}
+	return DedupeNonEmpty(keys...)
+}
+
+// SeriesTitleKey is the IndexSeriesTitleYear value a series title is looked
+// up by: release.CleanTitle of the title, with the year appended when it is
+// non-zero. A TV release rarely carries a year, and when it does the parser
+// leaves it inside the series title, so a series is indexed under both its
+// yearless and its year-suffixed key.
+func SeriesTitleKey(title string, year int32) string {
+	if year > 0 {
+		title += " " + strconv.Itoa(int(year))
+	}
+	return release.CleanTitle(title)
+}
+
+// SeriesTitleYearKeys is IndexSeriesTitleYear's value function: the
+// SeriesTitleKey of its title and every alternate title, yearless and with
+// its first-aired year.
+func SeriesTitleYearKeys(o client.Object) []string {
+	s, ok := o.(*catalogv1alpha1.Series)
+	if !ok || s.Status.Metadata == nil {
+		return nil
+	}
+	md := s.Status.Metadata
+	keys := []string{SeriesTitleKey(md.Title, 0), SeriesTitleKey(md.Title, md.Year)}
+	for _, alt := range md.AlternateTitles {
+		keys = append(keys, SeriesTitleKey(alt.Title, 0), SeriesTitleKey(alt.Title, md.Year))
+	}
+	return DedupeNonEmpty(keys...)
+}
+
+// ArtistNameKeys indexes an Artist under its name and sort name.
+func ArtistNameKeys(o client.Object) []string {
+	a, ok := o.(*catalogv1alpha1.Artist)
+	if !ok || a.Status.Metadata == nil {
+		return nil
+	}
+	return DedupeNonEmpty(append(NameKeys(a.Status.Metadata.Name), NameKeys(a.Status.Metadata.SortName)...)...)
+}
+
+// AuthorNameKeys indexes an Author under its name and sort name.
+func AuthorNameKeys(o client.Object) []string {
+	a, ok := o.(*catalogv1alpha1.Author)
+	if !ok || a.Status.Metadata == nil {
+		return nil
+	}
+	return DedupeNonEmpty(append(NameKeys(a.Status.Metadata.Name), NameKeys(a.Status.Metadata.SortName)...)...)
+}
+
+// ComicTitleKeys indexes a Comic under its clean title and each of its
+// alternate titles, as a series is indexed under its alternate titles: a
+// manga is released under its romanized title as often as its English one
+// (MangaDex and AniList fill both).
+func ComicTitleKeys(o client.Object) []string {
+	c, ok := o.(*catalogv1alpha1.Comic)
+	if !ok || c.Status.Metadata == nil {
+		return nil
+	}
+	keys := []string{release.CleanTitle(c.Status.Metadata.Title)}
+	for _, alt := range c.Status.Metadata.AlternateTitles {
+		keys = append(keys, release.CleanTitle(alt))
+	}
+	return DedupeNonEmpty(keys...)
 }
 
 // SeasonKey is IndexEpisodeSeriesSeason's value for a series' season.

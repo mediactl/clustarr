@@ -58,11 +58,10 @@ func (c *countingRows) listed(kind string) int {
 // change is carded as it arrives -- a read shows every write made before it
 // and reads none of the kind's rows. A change that takes an object out of
 // what the kind's read picks (a book that gains an author) takes its card
-// with it. Movie, Series, Artist, Author and Comic are rows here as they
-// will be (ADR-0030).
+// with it. Movie, Series, Artist, Author and Comic are rows (ADR-0030).
 func TestTheLibraryCardsFollowTheirKindsFeed(t *testing.T) {
 	rows := &countingRows{lists: map[string]int{}}
-	r := newRigOf(t, true, schemasWithTheDeclared(t), func(c *readwrite.Client) client.Client {
+	r := newRigOf(t, true, nil, func(c *readwrite.Client) client.Client {
 		rows.Client = c
 		return rows
 	}, "", "")

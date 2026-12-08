@@ -677,7 +677,6 @@ func queueAC(q *catalogv1alpha1.BacklogQueueStatus) *catalogac.BacklogQueueStatu
 
 // +kubebuilder:rbac:groups=catalog.clustarr.io,resources=backlogsearches,verbs=get;list;watch
 // +kubebuilder:rbac:groups=catalog.clustarr.io,resources=backlogsearches/status,verbs=get;update;patch
-// +kubebuilder:rbac:groups=catalog.clustarr.io,resources=movies;series;comics;artists;authors,verbs=get;list;watch
 // +kubebuilder:rbac:groups=index.clustarr.io,resources=indexers,verbs=get;list;watch
 
 // SetupWithManager registers the controller. A status write changes no

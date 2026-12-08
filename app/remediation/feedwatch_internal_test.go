@@ -24,7 +24,6 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/watch"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/event"
@@ -36,29 +35,6 @@ import (
 	"github.com/mediactl/clustarr/pkg/k8s"
 	"github.com/mediactl/clustarr/pkg/library/libfeed"
 )
-
-// feedEventOf is the event a feed source delivers for old becoming nw:
-// each projection changed when its value moved (every one at a create and
-// a delete), and a kept one's old value in Previous -- libfeed's rule.
-func feedEventOf(projs []libfeed.Projection, typ watch.EventType, old, nw client.Object) libfeed.Event {
-	obj := nw
-	if typ == watch.Deleted {
-		obj = old
-	}
-	e := libfeed.Event{Type: typ, Key: types.NamespacedName{Namespace: obj.GetNamespace(), Name: obj.GetName()}, Object: obj, Changed: map[string]bool{}}
-	for _, p := range projs {
-		if typ != watch.Modified || p.Of(old) != p.Of(nw) {
-			e.Changed[p.Name] = true
-			if p.Keep && typ != watch.Added {
-				if e.Previous == nil {
-					e.Previous = map[string]string{}
-				}
-				e.Previous[p.Name] = p.Of(old)
-			}
-		}
-	}
-	return e
-}
 
 // woken runs one transition through h and through feed and answers what
 // each added.

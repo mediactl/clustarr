@@ -92,11 +92,14 @@ func TestTheMusicLibraryIsArtistsAlbumsAndTracksWithTheirFiles(t *testing.T) {
 	assert.Equal(t, catalogv1.ArtistSpec{
 		MusicBrainzID: "561d854a-6a28-4aa7-8c99-323e6ce46c2a", Monitored: ptr.To(true), QualityProfileRef: "lossless", RootFolderRef: "music",
 		AddOptions: catalogv1.ArtistAddOptions{Monitor: catalogv1.ArtistMonitorLatest, SearchForMissing: ptr.To(true)},
+		// The row's schema defaults what the create left out (ADR-0030).
+		MonitorNewItems: "all",
+		MetadataProfile: catalogv1.MusicMetadataProfile{PrimaryTypes: []string{"album", "ep"}, SecondaryTypes: []string{"studio"}, ReleaseStatuses: []string{"official"}},
 	}, artist.Spec)
 	assert.Equal(t, catalogv1.ArtistStatus{}, artist.Status, "the metadata and the state of a create are not written")
 	_, err = r.c.Artists.CreateArtist(ctx, &pb.CreateArtistRequest{Artist: &pb.Artist{MusicBrainzId: "x"}})
 	assert.Equal(t, codes.InvalidArgument, status.Code(err), "nothing to name it by: %v", err)
-	_, err = r.c.Artists.CreateArtist(ctx, &pb.CreateArtistRequest{Artist: &pb.Artist{Id: "coltrane", MusicBrainzId: "b625448e", QualityProfile: "lossless", RootFolder: "music"}})
+	_, err = r.c.Artists.CreateArtist(ctx, &pb.CreateArtistRequest{Artist: &pb.Artist{Id: "coltrane", MusicBrainzId: "b625448e", Monitored: ptr.To(false), QualityProfile: "lossless", RootFolder: "music"}})
 	require.NoError(t, err)
 
 	r.status(&artist, func() {

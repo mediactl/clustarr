@@ -12,9 +12,13 @@ to write: the unify branch's waves were built implementation-first (owner,
 Until the guard lands, review holds the invariant; drop the mark when it does.
 
 - **A library kind is a row in Postgres, held to what the apiserver held it to**
-  (ADR-0024; design `docs/superpowers/specs/2026-11-26-library-store-design.md`,
-  §9 for what was built). MediaFile, Episode, Album, Book, Audiobook and Issue
-  are no custom resources: the apiserver serves none of them. Everything below
+  (ADR-0024, ADR-0030; design `docs/superpowers/specs/2026-11-26-library-store-design.md`,
+  §9 for what was built). MediaFile, Episode, Album, Book, Audiobook, Issue and,
+  since ADR-0030, Movie, Series, Artist, Author and Comic are no custom
+  resources: the apiserver serves none of them (on talos the five of ADR-0030
+  stay custom resources until the cutover runbook runs; no code reads them).
+  A settings, Live TV, Plex, Search or BacklogSearch kind stays one: the line is
+  who writes the kind and how many there are (ADR-0030 decision 2). Everything below
   that says "CR", "status" or "resource" holds for them in the library store.
   - **Read and write one through the seams a custom resource uses**: the
     manager's cache (`mgr.GetCache()`, fed by `library.ListerWatcher`), its
@@ -23,6 +27,14 @@ Until the guard lands, review holds the invariant; drop the mark when it does.
     (`pkg/library/ctrlwire`, `test/librarytest` in a test), and a statement of
     the caller's own cannot see one, or write one without its rules.
     `TestAManagerServesAKindThatHasNoCRD`.
+  - **A typed column is generated, never written** (typed-columns design,
+    `pkg/library/typed.go`): `GENERATED ALWAYS AS (...) STORED` from the body, so it
+    cannot drift; a column is kept only where a page, a join or an event reads it.
+    A column that names an Event writes a `library.event` row in the write's own
+    transaction (`typed_events.go`); the manager's leader relays them
+    (`pkg/library/librelay`). A tool that inserts rows by hand (the copy) removes the
+    event rows its inserts wrote (`Store.DropEventsAfter`).
+    `TestACopyKeepsALargeStatusAndWritesNoEvents`.
   - **Each field manager writes only its share** (`pkg/library/ownership`,
     2026-12-01): the table declares, per kind,
     which `(manager, subresource)` writes which paths. The test suites hold

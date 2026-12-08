@@ -18,13 +18,18 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 package library_test
 
 import (
+	"fmt"
 	"maps"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
+
+	"github.com/mediactl/clustarr/pkg/library"
+	"github.com/mediactl/clustarr/test/librarytest"
 )
 
 // TestACopiedObjectLivesOnAsTheAPIServersDoes is the cutover's copy
@@ -89,6 +94,7 @@ func TestACopiedObjectLivesOnAsTheAPIServersDoes(t *testing.T) {
 			require.Equal(t, source.GetCreationTimestamp(), copied.GetCreationTimestamp())
 			require.Equal(t, source.GetGeneration(), copied.GetGeneration())
 			require.NotEmpty(t, copied.GetManagedFields())
+			requireTypedColumnsFilled(t, s, source)
 
 			// The second half, on both.
 			step := func(what string, f func(side) (*unstructured.Unstructured, error)) {
@@ -126,4 +132,104 @@ func TestACopiedObjectLivesOnAsTheAPIServersDoes(t *testing.T) {
 			require.True(t, apierrors.IsNotFound(err), "gone from the store: %v", err)
 		})
 	}
+}
+
+// requireTypedColumnsFilled holds the copy to the typed columns (ADR-0030):
+// nobody writes one, Postgres computes it from the body the copy wrote, so
+// every column whose path the apiserver's object has a value at must be set
+// on the copied row.
+func requireTypedColumnsFilled(t *testing.T, s storeSide, source *unstructured.Unstructured) {
+	t.Helper()
+	checked := 0
+	for _, c := range s.sch.TypedColumns() {
+		if _, found, _ := unstructured.NestedFieldNoCopy(source.Object, strings.Split(c.Path, ".")...); !found {
+			continue
+		}
+		var set bool
+		require.NoError(t, s.st.DB().QueryRowContext(t.Context(),
+			fmt.Sprintf(`SELECT %q IS NOT NULL FROM library.%s WHERE namespace = $1 AND name = $2`, c.Name, s.sch.Table),
+			source.GetNamespace(), source.GetName()).Scan(&set))
+		require.Truef(t, set, "typed column %s (%s) is NULL on the copied row", c.Name, c.Path)
+		checked++
+	}
+	require.NotZero(t, checked, "the kind has no typed column the object fills: the check proves nothing")
+}
+
+// TestACopyKeepsALargeStatusAndWritesNoEvents is the five kinds' copy at the
+// size a talos Series has: a status of many entries moves whole, and the
+// outbox rows the copy's own INSERT wrote -- the download phase "moving"
+// from NULL -- are dropped, or the relay would publish one per copied row
+// the day the manager starts.
+func TestACopyKeepsALargeStatusAndWritesNoEvents(t *testing.T) {
+	a, s := startDifferential(t, "schemas/catalog.clustarr.io_movies.yaml")
+	const name = "subject"
+	conds := make([]any, 0, 12)
+	for i := range 12 {
+		conds = append(conds, cond(fmt.Sprintf("Condition%02d", i), "True"))
+	}
+	object := func(extra map[string]any) map[string]any {
+		o := map[string]any{
+			"apiVersion": "catalog.clustarr.io/v1alpha1", "kind": "Movie",
+			"metadata": map[string]any{"name": name, "namespace": diffNamespace},
+		}
+		maps.Copy(o, runtime.DeepCopyJSON(extra))
+		return o
+	}
+	_, err := a.create(object(map[string]any{"spec": map[string]any{"tmdbID": int64(603), "qualityProfileRef": "hd", "rootFolderRef": "movies"}}), "clustarr")
+	require.NoError(t, err)
+	_, err = a.apply(object(map[string]any{"status": map[string]any{"phase": "Wanted", "downloadPhase": "Queued", "conditions": conds}}), "catalog", true)
+	require.NoError(t, err)
+	source, err := a.get(name)
+	require.NoError(t, err)
+
+	head, err := s.st.EventHead(t.Context(), "Movie")
+	require.NoError(t, err)
+	wrote, err := s.st.CopyIn(t.Context(), s.sch, source)
+	require.NoError(t, err)
+	require.True(t, wrote)
+	copied, err := s.get(name)
+	require.NoError(t, err)
+	require.Equal(t, comparable(t, source), comparable(t, copied))
+	got, _, _ := unstructured.NestedSlice(copied.Object, "status", "conditions")
+	require.Len(t, got, 12)
+	requireTypedColumnsFilled(t, s, source)
+
+	after, err := s.st.EventHead(t.Context(), "Movie")
+	require.NoError(t, err)
+	require.Greater(t, after, head, "the copy's INSERT wrote an event row: the premise of dropping it")
+	dropped, err := s.st.DropEventsAfter(t.Context(), head, "Movie")
+	require.NoError(t, err)
+	require.EqualValues(t, after-head, dropped)
+	after, err = s.st.EventHead(t.Context(), "Movie")
+	require.NoError(t, err)
+	require.Equal(t, head, after)
+}
+
+// TestTheCopyTableKeyedByKindIsMigratedToKindAndNamespace: a store whose
+// library.copied is the first build's (keyed by kind) opens, its markers
+// become every-namespace markers, and a second open changes nothing.
+func TestTheCopyTableKeyedByKindIsMigratedToKindAndNamespace(t *testing.T) {
+	ctx := t.Context()
+	dsn := librarytest.Start(t).DSN(t)
+	st, err := library.Open(ctx, dsn, library.Options{Migrate: true})
+	require.NoError(t, err)
+	defer func() { _ = st.Close() }()
+	for _, q := range []string{
+		`DROP TABLE library.copied`,
+		`CREATE TABLE library.copied (kind text PRIMARY KEY, at timestamptz NOT NULL DEFAULT now(), rows bigint NOT NULL)`,
+		`INSERT INTO library.copied (kind, rows) VALUES ('Movie', 3)`,
+	} {
+		_, err := st.DB().ExecContext(ctx, q)
+		require.NoError(t, err)
+	}
+	for range 2 {
+		again, err := library.Open(ctx, dsn, library.Options{Migrate: true})
+		require.NoError(t, err)
+		defer func() { _ = again.Close() }()
+		copied, err := again.Copied(ctx)
+		require.NoError(t, err)
+		require.Len(t, copied, 1)
+		require.Contains(t, copied, library.CopyMark{Kind: "Movie"})
+	}
+	require.NoError(t, st.MarkCopied(ctx, "Movie", "ns", 1), "the key now holds a namespace")
 }

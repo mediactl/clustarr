@@ -67,7 +67,6 @@ const (
 // of the cache: the graft planner wakes a profile's files through it.
 const SeriesByQualityProfileIndex = seriesByQualityProfileIndexKey
 
-// +kubebuilder:rbac:groups=catalog.clustarr.io,resources=series,verbs=get
 // +kubebuilder:rbac:groups=catalog.clustarr.io,resources=qualityprofiles,verbs=get;list;watch
 // The Recorder is a k8s.io/client-go/tools/events.EventRecorder, handed in by
 // mgr.GetEventRecorder, and it writes events.k8s.io/v1 -- so events.k8s.io is

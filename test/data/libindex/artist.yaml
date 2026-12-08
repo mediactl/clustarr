@@ -1,0 +1,30 @@
+apiVersion: catalog.clustarr.io/v1alpha1
+kind: Artist
+metadata:
+  name: radiohead-rich
+  namespace: media
+  annotations:
+    clustarr.io/replay: "2026-12-02T12:00:00Z"
+    clustarr.io/refresh-metadata: "2026-12-02T12:00:00Z"
+    catalog.clustarr.io/delete: records
+spec:
+  musicBrainzID: a74b1b7f-71a5-4011-9441-d0b5e4122711
+  qualityProfileRef: lossless
+  rootFolderRef: music
+status:
+  phase: Ready
+  metadata: {name: Radiohead, sortName: Radiohead}
+  metadataDispatch:
+    seq: 1
+    dispatchedAt: "2026-03-01T10:00:00Z"
+    inputs: abc123
+---
+apiVersion: catalog.clustarr.io/v1alpha1
+kind: Artist
+metadata:
+  name: boc-bare
+  namespace: media
+spec:
+  musicBrainzID: 69158f97-4c07-4c4e-baf8-4e4ab1ed666e
+  qualityProfileRef: lossless
+  rootFolderRef: music

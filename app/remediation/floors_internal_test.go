@@ -309,14 +309,14 @@ func TestAKeyHoldsEverySourceThatAskedForIt(t *testing.T) {
 func TestAResourcesWakesAreOwedBeforeTheyAreAdded(t *testing.T) {
 	w, ws, p, q := floorHarness(t)
 	episode := func(name string) Key { return Key{Kind: "Episode", Namespace: "media", Name: name} }
-	ws.add("own/Series", &catalogv1alpha1.Series{}, wakesFor(func(o client.Object) []Key {
+	ws.add("own/RootFolder", &catalogv1alpha1.RootFolder{}, wakesFor(func(o client.Object) []Key {
 		return []Key{episode(o.GetName() + "-s01e01"), episode(o.GetName() + "-s01e02")}
 	}))
-	ws.add("S24/Series", &catalogv1alpha1.Series{}, wakesFor(func(client.Object) []Key { return nil }))
+	ws.add("S24/RootFolder", &catalogv1alpha1.RootFolder{}, wakesFor(func(client.Object) []Key { return nil }))
 	mux := ws.by[ws.order[0]]
 	require.False(t, mux.row)
 	show := func(rv string) client.Object {
-		return &catalogv1alpha1.Series{ObjectMeta: metav1.ObjectMeta{Namespace: "media", Name: "show", ResourceVersion: rv}}
+		return &catalogv1alpha1.RootFolder{ObjectMeta: metav1.ObjectMeta{Namespace: "media", Name: "show", ResourceVersion: rv}}
 	}
 	ctx := context.Background()
 
@@ -325,12 +325,12 @@ func TestAResourcesWakesAreOwedBeforeTheyAreAdded(t *testing.T) {
 
 	mux.Update(ctx, event.TypedUpdateEvent[client.Object]{ObjectOld: show("40"), ObjectNew: show("41")}, q)
 	assert.Equal(t, []string{
-		"owe own/Series show-s01e01", "add show-s01e01",
-		"owe own/Series show-s01e02", "add show-s01e02",
+		"owe own/RootFolder show-s01e01", "add show-s01e01",
+		"owe own/RootFolder show-s01e02", "add show-s01e02",
 		// What the event woke, which a start has of the series if it is
 		// deleted while no manager runs, and then the version handled.
-		"named Series/show [show-s01e01 show-s01e02]",
-		"handled Series/show 41",
+		"named RootFolder/show [show-s01e01 show-s01e02]",
+		"handled RootFolder/show 41",
 	}, p.take())
 	// The pass the add causes settles the owe.
 	pass(w, p, episode("show-s01e01"), reconcileResult{}, nil, false)
@@ -338,8 +338,8 @@ func TestAResourcesWakesAreOwedBeforeTheyAreAdded(t *testing.T) {
 
 	mux.Delete(ctx, event.TypedDeleteEvent[client.Object]{Object: show("42")}, q)
 	got := p.take()
-	assert.Equal(t, "forget Series/show", got[len(got)-1])
-	assert.Contains(t, got, "owe own/Series show-s01e01")
+	assert.Equal(t, "forget RootFolder/show", got[len(got)-1])
+	assert.Contains(t, got, "owe own/RootFolder show-s01e01")
 
 	// The books.
 	for name, owed := range map[string]bool{"backlog": true, "dubs": true, "slots/wake": false, "S30": false, "delivery": false, "ledger": false} {

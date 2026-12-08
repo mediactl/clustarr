@@ -1,9 +1,12 @@
 # ADR-0030: The five item kinds a person declares (Movie, Series, Artist, Author, Comic) are rows in the library store; settings stay custom resources
 
-**Status:** Proposed, 2026-12-03. The owner approved phase 4 of the typed-columns design
+**Status:** Accepted, 2026-12-03. The owner approved phase 4 of the typed-columns design
 ("Approve all phases", 2026-12-03; `docs/superpowers/specs/2026-12-03-library-typed-columns-design.md`),
-which named this ADR; the ADR itself is for the owner to read before it is Accepted. Nothing is
-built. Amends ADR-0024's last clause ("a kind a person declares stays a custom resource") for
+which named this ADR, and accepted the ADR with his answers to its open questions ("Approve,
+push to main", 2026-12-03; below). Built on branch `feat/library-typed-columns` (plan tasks 1-18, 21,
+22); phases 1-3b of the typed-columns design are pushed to main and **deployed** (talos rev 364,
+chart 0.6.30, 2026-12-03 19:41Z); the move of the five kinds themselves is not, and the
+talos cutover waits on cluster-plex's push cutover running there and on the owner's word. Amends ADR-0024's last clause ("a kind a person declares stays a custom resource") for
 these five kinds and reverses the part of ADR-0025 decision 7 that says "Movie and Series
 return to plain informers". Plan: `docs/superpowers/plans/2026-12-03-declared-kinds-into-postgres.md`.
 
@@ -123,6 +126,25 @@ a runbook carry the existing objects over.
    release starts; and only after it has run and been checked are the five CRDs'
    finalizers stripped and the CRDs deleted. Until that last step the old release can start
    again with nothing lost.
+   *Amended 2026-12-03 (the final review).* The deletion is a separate, later step after a
+   confidence period (one week, the owner's call), so the old release can start for that long
+   with every uid kept. The copy refuses a kind whose table holds rows unless `--replace`,
+   removes its outbox rows even when it fails, and writes a row per finished kind to
+   `library.copied`; the manager refuses to start while the apiserver serves one of the five
+   CRDs and the store has no such row for it (an empty table at that start would have the
+   collector and the artwork reaper delete every child and its artwork). The finalizers are
+   stripped from every object the apiserver lists, not the store's names. After the CRDs are
+   deleted, the way back restores objects under new uids, which the old collector would read
+   as owners gone: `hack/librarycopy --reparent` rewrites the children's owner references
+   from the dump's uids to the restored ones first. Artwork, keyed by uid in the object store,
+   is not remapped and is fetched again.
+   *Amended 2026-12-03 (the re-review).* A copy marker says the rows are the apiserver's
+   objects under their uids, and the manager cannot check that (the new chart grants it no
+   list of the five), so both ways back delete the markers: `--forget-copy` before the
+   deletion, and `--reparent --write` after it, which also takes the manager's lease check as
+   the copy does. Going forward again is a `--replace` copy. `--replace` first proves the
+   source is served and not empty, and deletes only the namespace it copies; a kind that
+   reads 0 objects is copied (and marked) only when named in `--expect-empty`.
 7. **Rollback differs from ADR-0024's, because these are declared intent.** A library kind's
    state can be re-derived by a rescan; a Movie's `monitored`, quality profile and root
    folder, a Series' monitor mode and its grab history cannot. Before the CRDs are deleted the
@@ -132,6 +154,24 @@ a runbook carry the existing objects over.
    come back, derived status is rebuilt by the controllers, and what is lost is each item's
    `status.downloads` history and pending grab. No export tool is built and nothing in the
    release carries a migration (owner, 2026-10-07: cold turkey).
+
+## The owner's answers (2026-12-03, "Approve, push to main")
+
+- **Rollback:** a `kubectl get <five> -o yaml` dump kept off-cluster before the CRDs are
+  deleted is accepted; no export tool. Restore is `kubectl apply --server-side` after
+  re-installing the CRDs. Spec and labels come back; `status.downloads` and pending grabs are
+  lost. (The runbook dumps JSON, the same objects, so `jq` can strip the server's fields
+  before the restore.)
+- **Order:** the flip waits on cluster-plex's push cutover (ADR-0027) running on talos. The
+  fallback (two table sources in cluster-plex) stays in the plan.
+- **Terraform:** no Terraform or manifest creates the five (task 1 checked `~/src/tfc/cluster`
+  too).
+- **The write bar:** the owner kept the subtitles activity columns although they put a
+  MediaFile write over 100 µs. The bar is raised for MediaFile (about +120-140 µs measured
+  under load). Movie and Series writes that move `download_phase` measured +105 and +115 µs
+  (the outbox row): accepted on the same reasoning. Their cost is about 25 µs of Postgres CPU a
+  second at talos's write rate, against the roughly 6 s per 10 s of manager CPU the activity
+  columns remove.
 
 ## Alternatives considered
 
@@ -160,8 +200,8 @@ a runbook carry the existing objects over.
     changed".
   - No informer of Movie or Series in the manager (its start no longer warms them,
     `internal/cli/manager/run.go`), none in the ui, and no apiserver heap for the five. The
-    plan measures the manager's heap and the apiserver's before and after; none is claimed
-    here.
+    plan measures the manager's heap and the apiserver's before and after (the rehearsal and
+    the rollout; none is claimed here).
   - One store for every item: one backup, one feed, one set of tests (the envtest suites that
     plant a Movie already run an embedded Postgres beside envtest).
   - The ui's library page is queried (SQL order and page) and not cached.
@@ -195,10 +235,33 @@ a runbook carry the existing objects over.
   - **Kubernetes Events** recorded against a Movie or Series (`recorder("series")` and the
     like) still reach the apiserver, whose `kubectl describe` can no longer find the object,
     as already holds for MediaFile.
-  - **A bigger first start.** The store lists five more kinds; the plan measures the manager's
-    first pass at 500m, with resume mode.
-  - **A wider migration.** Five new tables and about 50 new typed columns; the tables are small
-    (a few thousand rows), so the migration is quick; the plan times it.
+  - **A bigger first start.** The store lists five more kinds. Measured on the kind rehearsal
+    (2026-12-03, plan task 19: 2,445 objects of the five, a new manager on the branch build,
+    no CPU limit): the store is migrated 0.03 s after the process starts, the lease is taken
+    0.3 s later, the start's reckoning (2,444 keys due) is made 1.0 s after that, and the
+    shadow start is over 5 s later (19 s on a second start while the agents came up). The
+    five kinds are listed from the store once each (`clustarr_library_list_rows_total`: 7,070
+    Artist rows, 4,309 Movie, 2,532 Series after three minutes: the loop's lists, not an
+    informer), and the apiserver sees no list of them after the flip. Not measured: the pass
+    at 500m (kind gave the manager the whole node).
+  - **A wider migration.** Five new tables and 44 typed columns (Movie 10, Series 11, Artist 7,
+    Author 7, Comic 9, plus their composite indexes). Measured 2026-12-03 on Postgres 18 with
+    synthetic rows of the talos sizes (1,295 Movies of 5.6 KB, 758 Series of 22 KB): the
+    migration of the populated tables took 0.5 to 0.6 s, a second start 0.13 s.
+  - **A dearer write.** A status write into a Movie or Series costs 82 and 84 µs more backend
+    CPU with the columns than without (under the 100 µs bar), and a write that moves the
+    download phase 105 and 115 µs, which misses it: about 8 µs per generated column, with the
+    outbox row and the index entry on top. In exchange a page of 50 ordered by title reads in
+    14 to 15 µs on its composite index, where the JSON expression took 11 to 17 ms; a Get is
+    unchanged (9 to 11 µs). Numbers and method: the typed-columns design, "Phase 4". The
+    manager's memory and the apiserver's were read on the kind rehearsal (2,445 objects of the
+    five, Movie 1,296, Series 759, Artist 387, Author 2, Comic 1; synthetic, so the sizes are
+    the rig's, the ratios are what carries): the manager held 80 MB of Go heap and 212 MB
+    resident as a custom-resource manager and holds 36 MB and 159 MB (99 MiB working set at
+    its peak in the first 100 s) with no informer of the five; the kube-apiserver's
+    `go_memstats_heap_alloc_bytes` fell from 0.71-0.77 GB to 0.44-0.52 GB when the five CRDs
+    were deleted (its resident size stays at 1.1 GB: Go keeps it). talos's own numbers are the
+    first rollout's to read.
 - **Operations.** A second one-time cutover on talos: a window with the manager and ui down
   (its length is measured on a kind rig first, not guessed), cluster-plex already in push
   mode, the five CRDs applied by hand removed afterwards, `chart` RBAC and cluster-plex's

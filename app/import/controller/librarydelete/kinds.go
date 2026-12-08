@@ -67,8 +67,10 @@ func RegisterIndexes(ctx context.Context, idx client.FieldIndexer) error {
 			return err
 		}
 	}
-	for _, obj := range []client.Object{&catalogv1alpha1.Album{}, &catalogv1alpha1.Book{}, &catalogv1alpha1.Audiobook{}} {
-		if err := idx.IndexField(ctx, obj, RequestedIndex, requestedValues); err != nil {
+	// Every deletable kind, the five declared ones (ADR-0030) with the rest:
+	// each is a row, and a start reads its requests from the index.
+	for _, k := range kinds() {
+		if err := idx.IndexField(ctx, k.newObject(), RequestedIndex, requestedValues); err != nil {
 			return err
 		}
 	}

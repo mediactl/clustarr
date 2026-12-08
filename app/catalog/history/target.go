@@ -538,6 +538,7 @@ func resolveRecycleFilesTask(key string, data []byte) Target {
 // kind the store gains is not resolved until it is named here.
 var libraryKindNames = map[string]bool{
 	"MediaFile": true, "Episode": true, "Album": true, "Book": true, "Audiobook": true, "Issue": true,
+	"Movie": true, "Series": true, "Artist": true, "Author": true, "Comic": true,
 }
 
 // resolveLibraryChange resolves a relayed library change to the row it

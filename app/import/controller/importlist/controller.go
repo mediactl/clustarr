@@ -522,7 +522,6 @@ func (r *Reconciler) applyStatusFull(
 //
 // +kubebuilder:rbac:groups=catalog.clustarr.io,resources=importlists,verbs=get;list;watch
 // +kubebuilder:rbac:groups=catalog.clustarr.io,resources=importlists/status,verbs=get;update;patch
-// +kubebuilder:rbac:groups=catalog.clustarr.io,resources=movies;series,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups=catalog.clustarr.io,resources=rootfolders,verbs=get;list;watch
 // +kubebuilder:rbac:groups="",resources=secrets,verbs=get;create;update;patch
 

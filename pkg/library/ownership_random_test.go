@@ -59,6 +59,9 @@ func TestStaticOwnershipEqualsServerSideApply(t *testing.T) {
 	tab := ownership.Default()
 	for _, sch := range schemas.Sorted() {
 		kind := sch.GVK.Kind
+		if len(tab.Rules(kind)) == 0 {
+			continue // the five declared kinds (ADR-0030) have no table: static ownership is not built for them
+		}
 		t.Run(kind, func(t *testing.T) {
 			rng := rand.New(rand.NewPCG(*ownershipSeed, uint64(len(kind))))
 			g := &writeGen{tab: tab, kind: kind, rng: rng, root: sch.StructuralForTest()}

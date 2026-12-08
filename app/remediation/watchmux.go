@@ -88,6 +88,7 @@ type watchMux struct {
 // by name; TestTheLoopKnowsTheLibraryKinds holds it to the store's schemas.
 var libraryKinds = map[string]bool{
 	"MediaFile": true, "Episode": true, "Album": true, "Book": true, "Audiobook": true, "Issue": true,
+	"Movie": true, "Series": true, "Artist": true, "Author": true, "Comic": true,
 }
 
 // LibraryKinds is the kinds the loop treats as rows, sorted.

@@ -18,16 +18,11 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 package rssmatcher
 
 import (
-	"strconv"
-
 	"github.com/mediactl/clustarr/app/catalog/identity"
-
-	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	catalogv1alpha1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 	"github.com/mediactl/clustarr/app/catalog/worker/titleindex"
 	"github.com/mediactl/clustarr/pkg/k8s"
-	"github.com/mediactl/clustarr/pkg/release"
 )
 
 // The field index names this package declares. They carry a package-specific
@@ -36,15 +31,15 @@ import (
 // would collide the moment another controller wanted the same lookup.
 const (
 	// IndexMovieTmdbID indexes Movie by spec.tmdbID, as a decimal string.
-	IndexMovieTmdbID = "rssmatcher.clustarr.io/movie-tmdbid"
+	IndexMovieTmdbID = identity.IndexMovieTmdbID
 
 	// IndexSeriesTvdbID indexes Series by spec.tvdbID, as a decimal string.
-	IndexSeriesTvdbID = "rssmatcher.clustarr.io/series-tvdbid"
+	IndexSeriesTvdbID = identity.IndexSeriesTvdbID
 
 	// IndexMovieTitleYear indexes Movie by "<cleanTitle>|<year>", one entry
 	// per known title (title, originalTitle and every alternate title can
 	// differ, and an indexer may use any of them).
-	IndexMovieTitleYear = "rssmatcher.clustarr.io/movie-title-year"
+	IndexMovieTitleYear = identity.IndexMovieTitleYear
 
 	// IndexMovieTitle indexes Movie by release.CleanTitle of every title,
 	// yearless (Wave S): the search worker's namesake lookup. It lives in
@@ -68,13 +63,13 @@ const (
 	IndexEpisodeSeriesAbsolute = identity.IndexEpisodeSeriesAbsolute
 
 	// IndexArtistName indexes Artist by nameKeys of its name and sort name.
-	IndexArtistName = "rssmatcher.clustarr.io/artist-name"
+	IndexArtistName = identity.IndexArtistName
 
 	// IndexAlbumArtistTitle indexes Album by "<artistRef>|<clean title>".
 	IndexAlbumArtistTitle = identity.IndexAlbumArtistTitle
 
 	// IndexAuthorName indexes Author by nameKeys of its name and sort name.
-	IndexAuthorName = "rssmatcher.clustarr.io/author-name"
+	IndexAuthorName = identity.IndexAuthorName
 
 	// IndexBookAuthorTitle indexes Book by "<authorRef>|<clean title>", one
 	// entry per title the book is known by.
@@ -85,7 +80,7 @@ const (
 	IndexAudiobookAuthorTitle = identity.IndexAudiobookAuthorTitle
 
 	// IndexComicTitle indexes Comic by its clean title.
-	IndexComicTitle = "rssmatcher.clustarr.io/comic-title"
+	IndexComicTitle = identity.IndexComicTitle
 
 	// IndexIssueComicNumber indexes Issue by "<comicRef>#<issue number key>".
 	IndexIssueComicNumber = identity.IndexIssueComicNumber
@@ -119,25 +114,12 @@ func FieldIndexes() []k8s.FieldIndex {
 // IndexEpisodeSeriesSeason (titleindex.SearchIndexes).
 func SearchIndexes() []k8s.FieldIndex { return titleindex.SearchIndexes() }
 
-// movieTmdbIDKeys is IndexMovieTmdbID's value function: spec.tmdbID as a
-// decimal string, and nothing for a Movie without one.
-func movieTmdbIDKeys(o client.Object) []string {
-	m, ok := o.(*catalogv1alpha1.Movie)
-	if !ok || m.Spec.TmdbID == 0 {
-		return nil
-	}
-	return []string{strconv.FormatInt(m.Spec.TmdbID, 10)}
-}
-
-// seriesTvdbIDKeys is IndexSeriesTvdbID's value function: spec.tvdbID as a
-// decimal string, and nothing for a Series without one.
-func seriesTvdbIDKeys(o client.Object) []string {
-	s, ok := o.(*catalogv1alpha1.Series)
-	if !ok || s.Spec.TvdbID == 0 {
-		return nil
-	}
-	return []string{strconv.FormatInt(s.Spec.TvdbID, 10)}
-}
+// movieTmdbIDKeys and seriesTvdbIDKeys are the indexes' value functions
+// (identity: the manager registers the same).
+var (
+	movieTmdbIDKeys  = identity.MovieTmdbIDKeys
+	seriesTvdbIDKeys = identity.SeriesTvdbIDKeys
+)
 
 // episodeAbsoluteKeys is IndexEpisodeSeriesAbsolute's value function: only
 // an Episode whose absolute number is known is indexed.
@@ -152,13 +134,7 @@ var episodeAbsoluteKeys = identity.EpisodeAbsoluteKeys
 // compared. CleanTitle lower-cases, strips articles and strips punctuation, so
 // "The Matrix", "THE MATRIX!" and "Matrix, The" all collapse to one key --
 // which is precisely what a scene release title has to survive.
-func TitleYearKey(title string, year int32) string {
-	clean := release.CleanTitle(title)
-	if clean == "" {
-		return ""
-	}
-	return clean + "|" + strconv.Itoa(int(year))
-}
+func TitleYearKey(title string, year int32) string { return identity.TitleYearKey(title, year) }
 
 // movieTitleYearKeys indexes a Movie under every title a release might use:
 // its title, its original title and every alternate title metadata lists,
@@ -167,18 +143,7 @@ func TitleYearKey(title string, year int32) string {
 // develop). The metadata gateway fills status.metadata, so a movie whose
 // metadata has not arrived yet is simply not title-matchable -- it is still
 // id-matchable, because spec.tmdbID is set at creation.
-func movieTitleYearKeys(o client.Object) []string {
-	m, ok := o.(*catalogv1alpha1.Movie)
-	if !ok || m.Status.Metadata == nil {
-		return nil
-	}
-	md := m.Status.Metadata
-	keys := []string{TitleYearKey(md.Title, md.Year), TitleYearKey(md.OriginalTitle, md.Year)}
-	for _, alt := range md.AlternateTitles {
-		keys = append(keys, TitleYearKey(alt, md.Year))
-	}
-	return dedupeNonEmpty(keys...)
-}
+var movieTitleYearKeys = identity.MovieTitleYearKeys
 
 // SeriesTitleKey is the IndexSeriesTitleYear value a series title is
 // looked up by: release.CleanTitle of the title, with year appended when it
