@@ -351,6 +351,12 @@ metadata:
 {{- $_ := set $affinity "podAntiAffinity" $paa }}
 {{- $_ := set $uiValues "affinity" $affinity }}
 {{- end }}
+{{- /* The ui runs image.ui when its tag is set (the ui deployed ahead of the
+       manager), else the manager's image. Its pod template's version label
+       is the tag it runs, so moving image.clustarr.tag does not roll a ui
+       on a tag of its own. */}}
+{{- $uiWhich := ternary "ui" "clustarr" (not (empty $.Values.image.ui.tag)) }}
+{{- $uiTag := (index $.Values.image $uiWhich).tag | default $.Chart.AppVersion }}
 spec:
   {{- if not .Values.ui.autoscaling.enabled }}
   replicas: {{ include "clustarr.placementReplicas" (dict "root" $ "values" .Values.ui "component" "ui" "default" 1) }}
@@ -374,7 +380,7 @@ spec:
   template:
     metadata:
       labels:
-        {{- include "clustarr.labels" $ | nindent 8 }}
+        {{- include "clustarr.labels" $ | fromYaml | merge (dict "app.kubernetes.io/version" $uiTag) | toYaml | nindent 8 }}
         app.kubernetes.io/component: ui
     spec:
       serviceAccountName: {{ $name }}
@@ -387,7 +393,7 @@ spec:
         {{- omit $.Values.podSecurityContext "fsGroup" "fsGroupChangePolicy" | toYaml | nindent 8 }}
       containers:
       - name: ui
-        image: {{ include "clustarr.image" (dict "root" $ "which" "clustarr") }}
+        image: {{ include "clustarr.image" (dict "root" $ "which" $uiWhich) }}
         imagePullPolicy: {{ $.Values.image.pullPolicy }}
         command:
         - /usr/bin/ui

@@ -96,6 +96,14 @@ image:
   livetv:
     repository: mediactl/clustarr
     tag: ""
+  # The ui's: the clustarr image under a tag of its own, to deploy the ui
+  # ahead of the manager through the values (a kubectl set image is undone
+  # by the next Helm run); moving it rolls the ui alone. Empty, the ui runs
+  # image.clustarr's tag. Clear it once image.clustarr.tag has caught up, or
+  # a later deploy of the manager leaves the ui behind on this build.
+  ui:
+    repository: mediactl/clustarr
+    tag: ""
 imagePullSecrets: []
 
 # --------------------------------------------------------------------------
