@@ -142,6 +142,12 @@ func TestLibraryToolbarHasRescanSortAndFilter(t *testing.T) {
 	// Select All.
 	requireTag(t, bar, `data-action="select-toggle"`, `data-slot="toggle"`, `aria-pressed="false"`)
 	require.Regexp(t, regexp.MustCompile(`(?s)data-action="select-toggle"[^>]*>.*?>Select</span>.*?>Done</span>`), bar)
+	// Its glyph is list-checks, and list-x while selecting (owner,
+	// 2026-12-08): a deselect glyph on the same glass, not a tinted fill.
+	toggleBody := bar[strings.Index(bar, `data-action="select-toggle"`):]
+	toggleBody = toggleBody[:strings.Index(toggleBody, "</button>")]
+	require.Contains(t, toggleBody, `class="lucide lucide-list-checks group-data-selecting/library:hidden"`)
+	require.Contains(t, toggleBody, `class="lucide lucide-list-x hidden group-data-selecting/library:block"`)
 	require.NotContains(t, toolbarOf(t, body), `data-action="select-all"`, "Select All is the selection bar's")
 	requireTag(t, bar, `data-action="select-all"`, `data-slot="button"`)
 
