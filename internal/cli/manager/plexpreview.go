@@ -23,12 +23,14 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log/slog"
 	"os"
+	"reflect"
 	"sync"
 	"time"
 
 	"github.com/spf13/cobra"
+	"k8s.io/apimachinery/pkg/api/meta"
+	"k8s.io/apimachinery/pkg/runtime"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
@@ -105,7 +107,7 @@ func newPlexPreviewCommand() *cobra.Command {
 // store opened with no migration) and runs the preview against it.
 func runPlexPreview(ctx context.Context, out io.Writer, o Options, concurrency int, explain ...string) error {
 	// Its own lines reach stderr: stdout is the report.
-	ctx = logging.NewContext(ctx, slog.New(slog.NewTextHandler(os.Stderr, nil)))
+	ctx = logging.NewContext(ctx, logging.New(logging.Options{Output: os.Stderr, Format: "text"}))
 	if o.PlexLibraryURL == "" {
 		return errors.New("plex preview: --plex-library-url is required")
 	}
@@ -198,35 +200,61 @@ func runPlexPreview(ctx context.Context, out io.Writer, o Options, concurrency i
 // long as it takes) fails the preview rather than hanging it.
 var previewIndexBound = 3 * time.Minute
 
-// previewReader is the poster's reader in the preview. The live manager
-// builds the Episode plexID index only when it posts to Plex
-// (--plex-library-url, newPlexPoster), so before the cutover nothing has,
-// and a read by it would wait for ever. The preview answers that read from
-// an in-memory index of the Episodes, made with the poster's own extractor
-// (plexlibrary.Indexes), and bounds every other read. The indexes the poster
-// reads besides -- the MediaFile item index and the Episode seriesRef
-// index -- are the remediation loop's, which the manager registers
-// unconditionally (app/remediation/manager, remediation.RegisterIndexes), so
-// the leader has always built them; a read of one that is not built fails at
-// the bound, naming it.
+// previewReader is the poster's reader in the preview. The plexID indexes
+// the poster reads (plexlibrary.Indexes: Movie, Series and Episode, all
+// library kinds since ADR-0030) are built by the leader's indexer, and the
+// leader builds them only while it posts to Plex (--plex-library-url,
+// newPlexPoster): before the cutover, or with no leader, a read by one
+// would wait for ever. The preview answers those reads from an in-memory
+// index of each kind, made once with the poster's own extractors, and
+// bounds every other read. The indexes the poster reads besides -- the
+// MediaFile item index and the Episode seriesRef index -- are the
+// remediation loop's, which the manager registers unconditionally
+// (app/remediation/manager, remediation.RegisterIndexes), so the leader has
+// always built them; a read of one that is not built fails at the bound,
+// naming it.
 type previewReader struct {
-	inner   client.Reader
-	ns      string
-	bound   time.Duration
+	inner client.Reader
+	ns    string
+	bound time.Duration
+	// byList is each indexed kind's in-memory plexID index, by its list's
+	// Go type.
+	byList map[reflect.Type]*plexIDIndex
+}
+
+// plexIDIndex is one kind's objects by the Plex ids they record.
+type plexIDIndex struct {
+	newList func() client.ObjectList
 	extract client.IndexerFunc
 
 	once sync.Once
-	byID map[string][]catalogv1.Episode
+	byID map[string][]runtime.Object
 	err  error
 }
 
 func newPreviewReader(inner client.Reader, namespace string, bound time.Duration) (*previewReader, error) {
+	r := &previewReader{inner: inner, ns: namespace, bound: bound, byList: map[reflect.Type]*plexIDIndex{}}
 	for _, fi := range plexlibrary.Indexes() {
-		if _, ok := fi.Object.(*catalogv1.Episode); ok && fi.Name == plexlibrary.PlexIDIndex {
-			return &previewReader{inner: inner, ns: namespace, bound: bound, extract: fi.Extract}, nil
+		if fi.Name != plexlibrary.PlexIDIndex {
+			continue
 		}
+		var newList func() client.ObjectList
+		switch fi.Object.(type) {
+		case *catalogv1.Movie:
+			newList = func() client.ObjectList { return &catalogv1.MovieList{} }
+		case *catalogv1.Series:
+			newList = func() client.ObjectList { return &catalogv1.SeriesList{} }
+		case *catalogv1.Episode:
+			newList = func() client.ObjectList { return &catalogv1.EpisodeList{} }
+		default:
+			return nil, fmt.Errorf("plex preview: the poster indexes %T by Plex id, which the preview does not know", fi.Object)
+		}
+		r.byList[reflect.TypeOf(newList())] = &plexIDIndex{newList: newList, extract: fi.Extract}
 	}
-	return nil, errors.New("plex preview: the poster has no Episode plexID index")
+	if r.byList[reflect.TypeFor[*catalogv1.EpisodeList]()] == nil {
+		return nil, errors.New("plex preview: the poster has no Episode plexID index")
+	}
+	return r, nil
 }
 
 func (r *previewReader) Get(ctx context.Context, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
@@ -238,9 +266,9 @@ func (r *previewReader) Get(ctx context.Context, key client.ObjectKey, obj clien
 func (r *previewReader) List(ctx context.Context, list client.ObjectList, opts ...client.ListOption) error {
 	var lo client.ListOptions
 	lo.ApplyOptions(opts)
-	if el, ok := list.(*catalogv1.EpisodeList); ok && lo.FieldSelector != nil {
+	if idx := r.byList[reflect.TypeOf(list)]; idx != nil && lo.FieldSelector != nil {
 		if reqs := lo.FieldSelector.Requirements(); len(reqs) == 1 && reqs[0].Field == plexlibrary.PlexIDIndex {
-			items, err := r.episodesRecording(ctx, reqs[0].Value)
+			items, err := r.recording(ctx, idx, reqs[0].Value)
 			if err != nil {
 				return err
 			}
@@ -250,8 +278,11 @@ func (r *previewReader) List(ctx context.Context, list client.ObjectList, opts .
 			if lo.Limit > 0 && int64(len(items)) > lo.Limit {
 				items = items[:lo.Limit]
 			}
-			el.Items = append([]catalogv1.Episode(nil), items...)
-			return nil
+			out := make([]runtime.Object, len(items))
+			for i, o := range items {
+				out[i] = o.DeepCopyObject()
+			}
+			return meta.SetList(list, out)
 		}
 	}
 	ctx, cancel := context.WithTimeout(ctx, r.bound)
@@ -259,25 +290,34 @@ func (r *previewReader) List(ctx context.Context, list client.ObjectList, opts .
 	return r.bounded(ctx, r.inner.List(ctx, list, opts...))
 }
 
-// episodesRecording lists the Episodes recording a Plex id, from an index
-// made once of every Episode in the namespace.
-func (r *previewReader) episodesRecording(ctx context.Context, id string) ([]catalogv1.Episode, error) {
-	r.once.Do(func() {
+// recording lists the objects of idx's kind recording a Plex id, from an
+// index made once of every object of the kind in the namespace.
+func (r *previewReader) recording(ctx context.Context, idx *plexIDIndex, id string) ([]runtime.Object, error) {
+	idx.once.Do(func() {
 		ctx, cancel := context.WithTimeout(ctx, r.bound)
 		defer cancel()
-		var all catalogv1.EpisodeList
-		if err := r.inner.List(ctx, &all, client.InNamespace(r.ns)); err != nil {
-			r.err = r.bounded(ctx, err)
+		all := idx.newList()
+		if err := r.inner.List(ctx, all, client.InNamespace(r.ns)); err != nil {
+			idx.err = r.bounded(ctx, err)
 			return
 		}
-		r.byID = map[string][]catalogv1.Episode{}
-		for i := range all.Items {
-			for _, v := range r.extract(&all.Items[i]) {
-				r.byID[v] = append(r.byID[v], all.Items[i])
+		objs, err := meta.ExtractList(all)
+		if err != nil {
+			idx.err = err
+			return
+		}
+		idx.byID = map[string][]runtime.Object{}
+		for _, o := range objs {
+			co, ok := o.(client.Object)
+			if !ok {
+				continue
+			}
+			for _, v := range idx.extract(co) {
+				idx.byID[v] = append(idx.byID[v], o)
 			}
 		}
 	})
-	return r.byID[id], r.err
+	return idx.byID[id], idx.err
 }
 
 // bounded says a read that ran out of its bound waited on an index.
