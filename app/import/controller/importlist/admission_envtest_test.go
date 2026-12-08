@@ -103,3 +103,38 @@ func TestAdmissionMatchesYieldableKinds(t *testing.T) {
 	require.Positive(t, admitted, "no provider/kind pair was admitted; the fixture specs are invalid")
 	require.Positive(t, refused, "no provider/kind pair was refused; the R-10 rules are not installed")
 }
+
+// An Anime library names a quality profile only with its root folder:
+// without one the anime is added as TV Shows' and its root folder's anime
+// defaults replace the profile, so the list's would never hold.
+func TestAdmissionRefusesAnAnimeProfileWithoutItsRootFolder(t *testing.T) {
+	c := requireEnvtest(t)
+	ctx := context.Background()
+	for name, tc := range map[string]struct {
+		anime catalogv1alpha1.ListLibrary
+		ok    bool
+	}{
+		"profile alone":         {catalogv1alpha1.ListLibrary{QualityProfileRef: "anime-dual"}, false},
+		"profile and root":      {catalogv1alpha1.ListLibrary{QualityProfileRef: "anime-dual", RootFolderRef: "anime"}, true},
+		"root alone":            {catalogv1alpha1.ListLibrary{RootFolderRef: "anime"}, true},
+		"switched off, no refs": {catalogv1alpha1.ListLibrary{Enabled: new(false)}, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			il := &catalogv1alpha1.ImportList{
+				ObjectMeta: metav1.ObjectMeta{Name: "libraries-probe", Namespace: "default"},
+				Spec: catalogv1alpha1.ImportListSpec{
+					Kinds: []string{"series"}, Plex: &catalogv1alpha1.PlexWatchlist{},
+					Defaults:  catalogv1alpha1.ListDefaults{QualityProfileRef: "q", RootFolderRef: "r"},
+					Libraries: &catalogv1alpha1.ListLibraries{Anime: &tc.anime},
+				},
+			}
+			err := c.Create(ctx, il, client.DryRunAll)
+			if tc.ok {
+				require.NoError(t, err)
+				return
+			}
+			require.Error(t, err)
+			require.Contains(t, err.Error(), "libraries.anime names a quality profile only with its root folder")
+		})
+	}
+}

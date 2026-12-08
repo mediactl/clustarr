@@ -233,6 +233,10 @@ func ForKind(kind schema.GroupVersionKind) interface{} {
 		return &catalogv1alpha1.ListDefaultsApplyConfiguration{}
 	case v1alpha1.SchemeGroupVersion.WithKind("ListedMetadata"):
 		return &catalogv1alpha1.ListedMetadataApplyConfiguration{}
+	case v1alpha1.SchemeGroupVersion.WithKind("ListLibraries"):
+		return &catalogv1alpha1.ListLibrariesApplyConfiguration{}
+	case v1alpha1.SchemeGroupVersion.WithKind("ListLibrary"):
+		return &catalogv1alpha1.ListLibraryApplyConfiguration{}
 	case v1alpha1.SchemeGroupVersion.WithKind("MarkerSegment"):
 		return &catalogv1alpha1.MarkerSegmentApplyConfiguration{}
 	case v1alpha1.SchemeGroupVersion.WithKind("MdbList"):

@@ -17,10 +17,19 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 // Package sharing is the Plex side of sharing a server with people
 // (docs/superpowers/specs/2026-12-02-plex-users-design.md, as amended
-// 2026-12-03): plex.tv's sharing API, reached through cluster-plex's plex.tv
-// relay, which signs each call with the server's own token; the server's
+// 2026-12-03 and 2026-12-08): plex.tv's sharing API, called directly with
+// the owner's account token -- the plex-token Secret the Plex watchlist
+// import lists and the plex MetadataProvider read too; the server's
 // libraries with their content ratings and labels, read from Plex; and the
 // snapshot of both a pass judges every PlexUser against (World).
+//
+// A share is read and changed through plex.tv's v2 API (GET and POST
+// /api/v2/shared_servers/{id}), as Plex Web does: plex.tv answers 404 to
+// the PUT /api/v2/sharings/{userID} python-plexapi 4.18 still sends
+// (owner's talos, 2026-12-03 to 2026-12-08), and the v1 PUT of a share's
+// sections is the call that one replaced. The friends, invites, the server's
+// sections, an invite and a removal stay on the v1 calls, which plex.tv
+// still answers.
 //
 // It holds no Kubernetes type and writes nothing but what a caller asks of
 // plex.tv.
@@ -34,6 +43,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -43,16 +53,19 @@ import (
 	"github.com/mediactl/clustarr/pkg/obs/tracing"
 )
 
-// RelayPath is where cluster-plex relays plex.tv's sharing API: a TV
-// client's BaseURL is cluster-plex's API address and this path.
-const RelayPath = "/api/v1/plextv"
+// DefaultURL is plex.tv, a TV's BaseURL when it names none.
+const DefaultURL = "https://plex.tv"
+
+// DefaultClientID is the X-Plex-Client-Identifier a TV sends when it names
+// none: plex.tv's v2 calls want one.
+const DefaultClientID = "clustarr-manager"
 
 // maxBody caps every answer: a friend list carries a row per user.
 const maxBody = 8 << 20
 
 var defaultHTTP = &http.Client{Timeout: 30 * time.Second}
 
-// Sentinels of plex.tv's (and the relay's) answers.
+// Sentinels of plex.tv's answers.
 var (
 	ErrUnauthorized = errors.New("plex.tv: unauthorized")
 	ErrNotFound     = errors.New("plex.tv: not found")
@@ -97,13 +110,15 @@ func Refused(err error) bool {
 	return se.Status >= 400 && se.Status < 500
 }
 
-// TV is the server owner's plex.tv sharing API, through cluster-plex's relay.
+// TV is the server owner's plex.tv sharing API.
 type TV struct {
-	// BaseURL is cluster-plex's API address followed by RelayPath; required.
+	// BaseURL is plex.tv's address; empty is DefaultURL.
 	BaseURL string
-	// Token is what the relay checks: the server's token, read per call.
-	// The relay sends plex.tv its own.
+	// Token is the owner's plex.tv token, read per call.
 	Token func(ctx context.Context) (string, error)
+	// ClientID is the X-Plex-Client-Identifier sent; empty is
+	// DefaultClientID.
+	ClientID string
 	// HTTP is nil for a client with a 30 s timeout.
 	HTTP *http.Client
 }
@@ -113,7 +128,7 @@ type User struct {
 	ID                                          int64
 	Title, Username, Email, Thumb               string
 	Home                                        bool
-	AllowSync, AllowCameraUpload, AllowChannels bool
+	AllowSync, AllowCameraUpload, AllowTuners   bool
 	FilterMovies, FilterTelevision, FilterMusic string
 	Servers                                     []UserServer
 }
@@ -154,24 +169,75 @@ type Section struct {
 	Shared bool
 }
 
-// Settings are a share's features and filters, which plex.tv keeps per user.
+// Settings are a share's features and filters, which plex.tv keeps per
+// share. AllowTuners is Live TV and DVR: plex.tv's allowTuners, not the
+// allowChannels of Plex's retired channel plugins.
 type Settings struct {
-	AllowSync, AllowCameraUpload, AllowChannels bool
-	Movies, Television, Music                   Filter
+	AllowSync, AllowCameraUpload, AllowTuners bool
+	Movies, Television, Music                 Filter
 }
 
 // Equal reports whether two settings hold the same features and filters.
 func (s Settings) Equal(o Settings) bool {
-	return s.AllowSync == o.AllowSync && s.AllowCameraUpload == o.AllowCameraUpload && s.AllowChannels == o.AllowChannels &&
+	return s.AllowSync == o.AllowSync && s.AllowCameraUpload == o.AllowCameraUpload && s.AllowTuners == o.AllowTuners &&
 		s.Movies.Equal(&o.Movies) && s.Television.Equal(&o.Television) && s.Music.Equal(&o.Music)
+}
+
+// Differences names the features and filters in which s is not o, as a
+// person reads them.
+func (s Settings) Differences(o Settings) []string {
+	var out []string
+	for _, d := range []struct {
+		name string
+		same bool
+	}{
+		{"downloads", s.AllowSync == o.AllowSync},
+		{"camera upload", s.AllowCameraUpload == o.AllowCameraUpload},
+		{"Live TV", s.AllowTuners == o.AllowTuners},
+		{"the movie restrictions", s.Movies.Equal(&o.Movies)},
+		{"the TV restrictions", s.Television.Equal(&o.Television)},
+		{"the music restrictions", s.Music.Equal(&o.Music)},
+	} {
+		if !d.same {
+			out = append(out, d.name)
+		}
+	}
+	return out
 }
 
 // SettingsOf are the settings a plex.tv user holds.
 func SettingsOf(u User) Settings {
 	return Settings{
-		AllowSync: u.AllowSync, AllowCameraUpload: u.AllowCameraUpload, AllowChannels: u.AllowChannels,
+		AllowSync: u.AllowSync, AllowCameraUpload: u.AllowCameraUpload, AllowTuners: u.AllowTuners,
 		Movies: ParseFilter(u.FilterMovies), Television: ParseFilter(u.FilterTelevision), Music: ParseFilter(u.FilterMusic),
 	}
+}
+
+// Share is a share of the server as plex.tv's v2 API holds it: GET
+// /api/v2/shared_servers/{id}.
+type Share struct {
+	ID int64
+	// AllLibraries shares every library of the server, those added later
+	// too.
+	AllLibraries bool
+	// Sections are the sections it holds, by plex.tv's ids, each Shared.
+	Sections []Section
+	// Home is whether the person is a member of the owner's Plex Home.
+	Home     bool
+	Settings Settings
+	// raw is sharingSettings as plex.tv answered it, every key, so that an
+	// update keeps those Settings does not hold (allowSubtitleAdmin,
+	// filterPhotos, ...).
+	raw map[string]any
+}
+
+// SectionIDs are the plex.tv ids of the sections the share holds.
+func (s *Share) SectionIDs() []int64 {
+	ids := make([]int64, 0, len(s.Sections))
+	for _, sec := range s.Sections {
+		ids = append(ids, sec.ID)
+	}
+	return ids
 }
 
 // InviteRequest is an invite to send: the sections to share, the account
@@ -260,7 +326,7 @@ func (c *TV) ListUsers(ctx context.Context) ([]User, error) {
 		u := User{
 			ID: e.int("id"), Title: e.attr("title"), Username: e.attr("username"), Email: e.attr("email"),
 			Thumb: e.attr("thumb"), Home: e.flag("home"),
-			AllowSync: e.flag("allowSync"), AllowCameraUpload: e.flag("allowCameraUpload"), AllowChannels: e.flag("allowChannels"),
+			AllowSync: e.flag("allowSync"), AllowCameraUpload: e.flag("allowCameraUpload"), AllowTuners: e.int("allowTuners") > 0,
 			FilterMovies: e.attr("filterMovies"), FilterTelevision: e.attr("filterTelevision"), FilterMusic: e.attr("filterMusic"),
 		}
 		for _, s := range e.find("Server") {
@@ -314,16 +380,6 @@ func (c *TV) ServerSections(ctx context.Context, machineID string) ([]Section, e
 	return sectionsIn(body)
 }
 
-// SharedServer is GET /api/servers/{machineId}/shared_servers/{shareID}:
-// the server's sections, those the share holds marked Shared.
-func (c *TV) SharedServer(ctx context.Context, machineID string, shareID int64) ([]Section, error) {
-	body, err := c.do(ctx, http.MethodGet, sharePath(machineID, shareID), nil, nil, "application/xml")
-	if err != nil {
-		return nil, err
-	}
-	return sectionsIn(body)
-}
-
 func sectionsIn(body []byte) ([]Section, error) {
 	root, err := parseXML(body)
 	if err != nil {
@@ -348,7 +404,7 @@ func flagStr(b bool) string {
 }
 
 // Invite is POST /api/servers/{machineId}/shared_servers, as python-plexapi's
-// inviteFriend sends it.
+// inviteFriend sends it (QFlix still invited by it, 2026-10).
 func (c *TV) Invite(ctx context.Context, machineID string, req InviteRequest) error {
 	shared := map[string]any{"library_section_ids": nonNil(req.SectionIDs)}
 	if req.UserID != 0 {
@@ -362,25 +418,123 @@ func (c *TV) Invite(ctx context.Context, machineID string, req InviteRequest) er
 		"sharing_settings": map[string]any{
 			"allowSync":         flagStr(req.Settings.AllowSync),
 			"allowCameraUpload": flagStr(req.Settings.AllowCameraUpload),
-			"allowChannels":     flagStr(req.Settings.AllowChannels),
-			"filterMovies":      req.Settings.Movies.Encode(),
-			"filterTelevision":  req.Settings.Television.Encode(),
-			"filterMusic":       req.Settings.Music.Encode(),
+			// The retired channel plugins'. Live TV (allowTuners) is not
+			// one of the v1 invite's settings: the first pass over the
+			// accepted share sets it.
+			"allowChannels":    "0",
+			"filterMovies":     req.Settings.Movies.Encode(),
+			"filterTelevision": req.Settings.Television.Encode(),
+			"filterMusic":      req.Settings.Music.Encode(),
 		},
 	}
-	_, err := c.doJSON(ctx, http.MethodPost, "/api/servers/"+url.PathEscape(machineID)+"/shared_servers", body)
+	_, err := c.doJSON(ctx, http.MethodPost, "/api/servers/"+url.PathEscape(machineID)+"/shared_servers", body, "application/xml")
 	return err
 }
 
-// UpdateSections is PUT .../shared_servers/{shareID}: the sections the
-// share holds.
-func (c *TV) UpdateSections(ctx context.Context, machineID string, shareID int64, sectionIDs []int64) error {
-	body := map[string]any{
-		"server_id":     machineID,
-		"shared_server": map[string]any{"library_section_ids": nonNil(sectionIDs)},
+// shareJSON is a share in plex.tv's v2 JSON.
+type shareJSON struct {
+	ID           int64 `json:"id"`
+	AllLibraries bool  `json:"allLibraries"`
+	Invited      struct {
+		Home bool `json:"home"`
+	} `json:"invited"`
+	SharingSettings map[string]any `json:"sharingSettings"`
+	Libraries       []struct {
+		ID    int64           `json:"id"`
+		Key   json.RawMessage `json:"key"`
+		Title string          `json:"title"`
+		Type  string          `json:"type"`
+	} `json:"libraries"`
+}
+
+// truthy is a sharingSettings value as a flag: plex.tv sends booleans, and
+// allowTuners as a number.
+func truthy(v any) bool {
+	switch x := v.(type) {
+	case bool:
+		return x
+	case float64:
+		return x != 0
+	case string:
+		return x == "1" || strings.EqualFold(x, "true")
 	}
-	_, err := c.doJSON(ctx, http.MethodPut, sharePath(machineID, shareID), body)
+	return false
+}
+
+func text(v any) string {
+	if s, ok := v.(string); ok {
+		return s
+	}
+	return ""
+}
+
+// Share is GET /api/v2/shared_servers/{shareID}: the share's sections and
+// settings.
+func (c *TV) Share(ctx context.Context, shareID int64) (*Share, error) {
+	body, err := c.do(ctx, http.MethodGet, sharePathV2(shareID), nil, nil, "application/json")
+	if err != nil {
+		return nil, err
+	}
+	var in shareJSON
+	if err := json.Unmarshal(body, &in); err != nil {
+		return nil, fmt.Errorf("plex.tv: decode share %d: %w", shareID, err)
+	}
+	set := in.SharingSettings
+	if set == nil {
+		set = map[string]any{}
+	}
+	sh := &Share{
+		ID: cmpID(in.ID, shareID), AllLibraries: in.AllLibraries, Home: in.Invited.Home, raw: set,
+		Settings: Settings{
+			AllowSync: truthy(set["allowSync"]), AllowCameraUpload: truthy(set["allowCameraUpload"]), AllowTuners: truthy(set["allowTuners"]),
+			Movies: ParseFilter(text(set["filterMovies"])), Television: ParseFilter(text(set["filterTelevision"])), Music: ParseFilter(text(set["filterMusic"])),
+		},
+	}
+	for _, l := range in.Libraries {
+		t := l.Type
+		if t == "tvshow" {
+			t = "show"
+		}
+		sh.Sections = append(sh.Sections, Section{ID: l.ID, Key: strings.Trim(string(l.Key), `"`), Title: l.Title, Type: t, Shared: true})
+	}
+	return sh, nil
+}
+
+func cmpID(a, b int64) int64 {
+	if a != 0 {
+		return a
+	}
+	return b
+}
+
+// UpdateShare is POST /api/v2/shared_servers/{shareID}: the sections the
+// share holds -- every library, those added later too, when all -- and its
+// settings. The settings plex.tv sent for the share are sent back with
+// Settings' laid over them, so a key Settings does not hold is kept.
+func (c *TV) UpdateShare(ctx context.Context, sh *Share, sectionIDs []int64, all bool, s Settings) error {
+	set := make(map[string]any, len(sh.raw)+6)
+	maps.Copy(set, sh.raw)
+	tuners := 0
+	if s.AllowTuners {
+		tuners = 1
+	}
+	set["allowSync"] = s.AllowSync
+	set["allowCameraUpload"] = s.AllowCameraUpload
+	set["allowTuners"] = tuners
+	set["filterMovies"] = s.Movies.Encode()
+	set["filterTelevision"] = s.Television.Encode()
+	set["filterMusic"] = s.Music.Encode()
+	body := map[string]any{
+		"allLibraries":      all,
+		"librarySectionIds": nonNil(sectionIDs),
+		"settings":          set,
+	}
+	_, err := c.doJSON(ctx, http.MethodPost, sharePathV2(sh.ID), body, "application/json")
 	return err
+}
+
+func sharePathV2(shareID int64) string {
+	return "/api/v2/shared_servers/" + strconv.FormatInt(shareID, 10)
 }
 
 func nonNil(ids []int64) []int64 {
@@ -388,21 +542,6 @@ func nonNil(ids []int64) []int64 {
 		return []int64{}
 	}
 	return ids
-}
-
-// UpdateSettings is PUT /api/v2/sharings/{userID}: the user's features and
-// filters, all six sent.
-func (c *TV) UpdateSettings(ctx context.Context, userID int64, s Settings) error {
-	q := url.Values{
-		"allowSync":         {flagStr(s.AllowSync)},
-		"allowCameraUpload": {flagStr(s.AllowCameraUpload)},
-		"allowChannels":     {flagStr(s.AllowChannels)},
-		"filterMovies":      {s.Movies.Encode()},
-		"filterTelevision":  {s.Television.Encode()},
-		"filterMusic":       {s.Music.Encode()},
-	}
-	_, err := c.do(ctx, http.MethodPut, "/api/v2/sharings/"+strconv.FormatInt(userID, 10), q, nil, "application/json")
-	return err
 }
 
 // RemoveShare is DELETE .../shared_servers/{shareID}.
@@ -436,16 +575,15 @@ func (c *TV) Owner(ctx context.Context) (string, error) {
 	return out.Username, nil
 }
 
-func (c *TV) doJSON(ctx context.Context, method, path string, body any) ([]byte, error) {
+func (c *TV) doJSON(ctx context.Context, method, path string, body any, accept string) ([]byte, error) {
 	b, err := json.Marshal(body)
 	if err != nil {
 		return nil, err
 	}
-	return c.do(ctx, method, path, nil, bytes.NewReader(b), "application/xml")
+	return c.do(ctx, method, path, nil, bytes.NewReader(b), accept)
 }
 
-// do makes one request through the relay and returns the body of a 2xx
-// answer.
+// do makes one request of plex.tv and returns the body of a 2xx answer.
 func (c *TV) do(ctx context.Context, method, path string, q url.Values, body io.Reader, accept string) (_ []byte, err error) {
 	ctx, span := tracing.Start(ctx, "plextv."+method)
 	defer func() {
@@ -454,10 +592,11 @@ func (c *TV) do(ctx context.Context, method, path string, q url.Values, body io.
 		}
 		span.End()
 	}()
-	if c.BaseURL == "" {
-		return nil, errors.New("plex.tv: no relay address")
+	base := c.BaseURL
+	if base == "" {
+		base = DefaultURL
 	}
-	u := strings.TrimRight(c.BaseURL, "/") + path
+	u := strings.TrimRight(base, "/") + path
 	if len(q) > 0 {
 		u += "?" + q.Encode()
 	}
@@ -467,6 +606,11 @@ func (c *TV) do(ctx context.Context, method, path string, q url.Values, body io.
 	}
 	req.Header.Set("Accept", accept)
 	req.Header.Set("X-Plex-Product", "clustarr")
+	clientID := c.ClientID
+	if clientID == "" {
+		clientID = DefaultClientID
+	}
+	req.Header.Set("X-Plex-Client-Identifier", clientID)
 	if c.Token != nil {
 		t, err := c.Token(ctx)
 		if err != nil {

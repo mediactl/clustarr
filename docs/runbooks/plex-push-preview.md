@@ -30,7 +30,7 @@ Always name the context; never switch the shared current-context.
 
 ```sh
 CTX=admin@talos NS=clustarr-system
-# cluster-plex's workers Service on 8080, as plexUsers reaches it (the chart's
+# cluster-plex's workers Service on 8080, as the library post reaches it (the chart's
 # default: <plex name>-workers.<namespace>.svc:8080). Check the name:
 kubectl --context $CTX -n $NS get svc | grep workers
 PLEX_URL=http://<release>-workers.$NS.svc:8080

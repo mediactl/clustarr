@@ -484,8 +484,13 @@ func TestReferenceChoicesCarryTheirClassesInTheSettingsWords(t *testing.T) {
 	rec := get(t, srv, "/settings/new/importlists")
 	require.Equal(t, http.StatusOK, rec.Code)
 	body := rec.Body.String()
-	requireTag(t, body, `data-slot="select-item" data-templ-value="hd"`, `data-option-when="kinds=movie|series"`)
-	requireTag(t, body, `data-slot="select-item" data-templ-value="music"`, `data-option-when="kinds=album"`)
+	// The Defaults' choices follow the list's kinds.
+	requireTag(t, from(t, body, `id="f-defaults-qualityProfileRef-trigger"`), `data-slot="select-item" data-templ-value="hd"`, `data-option-when="kinds=movie|series"`)
+	requireTag(t, from(t, body, `id="f-defaults-rootFolderRef-trigger"`), `data-slot="select-item" data-templ-value="music"`, `data-option-when="kinds=album"`)
+	// A library's choices are its own kind's: a video profile always, a
+	// music root folder never.
+	require.NotContains(t, requireTag(t, from(t, body, `id="f-libraries-movies-qualityProfileRef-trigger"`), `data-slot="select-item" data-templ-value="hd"`), "data-option-when")
+	requireTag(t, from(t, body, `id="f-libraries-movies-rootFolderRef-trigger"`), `data-slot="select-item" data-templ-value="music"`, `data-option-when="__choice.provider!=`)
 }
 
 // A definition is offered by its own id and name, not its object's, and

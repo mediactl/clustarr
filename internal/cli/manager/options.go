@@ -64,6 +64,7 @@ import (
 	"github.com/mediactl/clustarr/pkg/obs/logging"
 	"github.com/mediactl/clustarr/pkg/obs/tracing"
 	"github.com/mediactl/clustarr/pkg/placement"
+	"github.com/mediactl/clustarr/pkg/plex/sharing"
 	"github.com/mediactl/clustarr/pkg/records"
 )
 
@@ -150,14 +151,19 @@ type Options struct {
 	// --namespace whose "token" key is the Plex token the receiver checks.
 	PlexLibraryURL  string
 	PlexTokenSecret string
-	// PlexAPIURL is --plex-api-url: cluster-plex's API, whose plex.tv relay
-	// the PlexUser reconciler shares the server through; PlexServerURL is
-	// --plex-server-url: the Plex server itself (cluster-plex's Plex
-	// Service), asked for its identity and libraries. Both with the token
-	// in PlexTokenSecret; without both, no PlexUser or PlexSharing is
-	// reconciled (the plex users design, amended 2026-12-03).
-	PlexAPIURL    string
+	// PlexServerURL is --plex-server-url: the Plex server itself
+	// (cluster-plex's Plex Service), asked for its identity and libraries;
+	// PlexTVURL is --plex-tv-url: plex.tv, whose sharing API the PlexUser
+	// reconciler calls itself. Both with the owner's token in
+	// PlexTokenSecret, the Secret the Plex watchlist import lists and the
+	// plex MetadataProvider name too; without PlexServerURL no PlexUser or
+	// PlexSharing is reconciled (the plex users design, amended 2026-12-03
+	// and 2026-12-08). PlexAPIURL is --plex-api-url, cluster-plex's relay of
+	// plex.tv the reconciler called before 2026-12-08: deprecated and
+	// unread.
 	PlexServerURL string
+	PlexTVURL     string
+	PlexAPIURL    string
 
 	// NotifySecret is --notify-secret: the Secret in --namespace whose
 	// NotifySecretKey (--notify-secret-key) holds the webhook's address the
@@ -270,6 +276,7 @@ func DefaultOptions() Options {
 	o.CardigannBundled = true
 	o.FacadeAPIKeySecret = DefaultFacadeAPIKeySecret
 	o.PlexTokenSecret = DefaultPlexTokenSecret
+	o.PlexTVURL = sharing.DefaultURL
 	o.NotifySecretKey = DefaultNotifySecretKey
 	o.RemediationConcurrency = remediation.DefaultConcurrency
 	o.RemediationBulkWritesPerSecond = remediation.DefaultBulkWritesPerSecond

@@ -121,9 +121,9 @@ Until the guard lands, review holds the invariant; drop the mark when it does.
   API. `PlexUser` and `PlexSharing` (the 2026-12-02 plex users design, as
   amended 2026-12-03) are the manager's: `app/catalog/controller/plex/users`
   writes their status under `catalog` and PlexUser's finalizer
-  (`catalog.clustarr.io/plexuser`), reaching plex.tv only through
-  cluster-plex's `/api/v1/plextv` relay; a `PlexInvite` has no status and
-  no controller.
+  (`catalog.clustarr.io/plexuser`), calling plex.tv directly on the owner's
+  token in the plex-token Secret (ADR-0027's 2026-12-08 amendment); a
+  `PlexInvite` has no status and no controller.
 - **One controller-writer per resource.** The sole exception is `MediaFile`, and
   the split is **spec versus status**, not status versus status, with both
   writers in the manager: `import-worker` creates the resource and owns

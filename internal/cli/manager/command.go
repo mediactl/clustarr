@@ -158,15 +158,18 @@ func NewCommandWith(run RunFunc) *cobra.Command {
 			"its tracks and the items it is on, items' ratings and refreshes, as the loop's passes over them end "+
 			"(ADR-0027). Empty posts nothing.")
 	fs.StringVar(&d.PlexTokenSecret, "plex-token-secret", d.PlexTokenSecret,
-		"Secret in --namespace whose \"token\" key is the Plex server's token: what --plex-library-url's receiver, "+
-			"--plex-api-url's plex.tv relay and --plex-server-url check.")
-	fs.StringVar(&d.PlexAPIURL, "plex-api-url", d.PlexAPIURL,
-		"cluster-plex's API (its manager port, http://<name>-workers.<namespace>.svc:8080), whose plex.tv relay "+
-			"the PlexUser reconciler invites, shares and removes people through. With --plex-server-url; either "+
-			"empty reconciles no PlexUser or PlexSharing.")
+		"Secret in --namespace whose \"token\" key is the owner's Plex token: what --plex-library-url's receiver "+
+			"and --plex-server-url check, and what the PlexUser reconciler calls plex.tv with (the Secret the Plex "+
+			"watchlist import lists and the plex MetadataProvider name too).")
+	fs.StringVar(&d.PlexAPIURL, "plex-api-url", d.PlexAPIURL, "Unread: plex.tv is called directly (--plex-tv-url).")
+	_ = fs.MarkDeprecated("plex-api-url", "the PlexUser reconciler calls plex.tv itself (--plex-tv-url) since 2026-12-08; the flag does nothing")
 	fs.StringVar(&d.PlexServerURL, "plex-server-url", d.PlexServerURL,
 		"The Plex server (cluster-plex's Plex Service, http://<name>.<namespace>.svc:32400), asked for its "+
-			"identity and its libraries' content ratings and labels by the PlexUser reconciler.")
+			"identity and its libraries' content ratings and labels by the PlexUser reconciler. Empty reconciles "+
+			"no PlexUser or PlexSharing.")
+	fs.StringVar(&d.PlexTVURL, "plex-tv-url", d.PlexTVURL,
+		"plex.tv, whose sharing API the PlexUser reconciler invites, shares and removes people through, with "+
+			"--plex-token-secret's token.")
 	fs.StringVar(&d.NotifySecret, "notify-secret", d.NotifySecret,
 		"Secret in --namespace whose --notify-secret-key holds the webhook address the notifier posts library "+
 			"events to (a JSON body {kind, namespace, name, event, old, new, version, at}). Empty posts nothing.")

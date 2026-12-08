@@ -73,6 +73,12 @@ type StoredItem struct {
 	// only when the list's marks moved from what it carries, and takes
 	// them off an item that falls out of the remembered set.
 	Listed string `json:"listed,omitempty"`
+
+	// Library is the spec.libraries library the list added ObjectName for
+	// ("movies", "tv" or "anime"), or "" for one added with spec.defaults'
+	// root folder and profile: a later apply of the item (a sync-level
+	// unmonitor) declares the profile it was added with.
+	Library Library `json:"library,omitempty"`
 }
 
 // itemsSnapshot is the KV value ItemsKey stores: one list's remembered

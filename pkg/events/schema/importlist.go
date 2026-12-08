@@ -54,6 +54,11 @@ type ListedItem struct {
 	Year       int32             `json:"year,omitempty"`
 	ResolvedID int64             `json:"resolvedID,omitempty"`
 	Unresolved bool              `json:"unresolved,omitempty"`
+	// Anime is a series' sorting for a list whose spec.libraries sort its
+	// series (importliststate.SortsSeries): whether its metadata names it
+	// anime (metadata.SeriesIsAnime). Nil when the list does not sort, or
+	// the gateway did not answer, so the series is not added this sync.
+	Anime *bool `json:"anime,omitempty"`
 }
 
 // RecycleFilesTask asks the import domain to move named files into a

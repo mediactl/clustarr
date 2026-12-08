@@ -95,7 +95,22 @@ func rootForList(class string) *When {
 	return when("kinds", class)
 }
 
+// ofClass offers a reference field only the live objects of classes (a
+// list library's root folders of its own kind, profiles of its kind or
+// video).
+func ofClass(classes ...string) func(string) *When {
+	return func(class string) *When {
+		if class == "" || slices.Contains(classes, class) {
+			return nil
+		}
+		return never
+	}
+}
+
 var (
+	// never is a condition no import list form holds once its provider,
+	// which it requires, is chosen: the provider is none of them.
+	never       = &When{Path: "__choice.provider", Values: importListProviders, Not: true}
 	whenTorrent = &When{Path: "protocol", Values: []string{"torrent"}}
 	whenUsenet  = &When{Path: "protocol", Values: []string{"usenet"}}
 	// importListProviders are ImportListSpec's provider sub-objects, exactly
@@ -264,6 +279,11 @@ var kinds = []Kind{
 			Shape:          shapeImportListProvider,
 		},
 		Groups: []Group{
+			{Title: "Libraries", Help: "Which libraries the list adds to, and where: each library's root folder and quality profile, over the defaults below. With TV Shows or Anime switched off, or Anime given its own root folder, a series is looked up first and sorted by its genres (TheTVDB's Anime); otherwise an anime is added as TV Shows' and moved by that root folder's anime defaults. Anime films stay in Movies.", When: when("kinds", "movie", "series"), Paths: []string{
+				"libraries.movies.enabled", "libraries.movies.rootFolderRef", "libraries.movies.qualityProfileRef",
+				"libraries.tv.enabled", "libraries.tv.rootFolderRef", "libraries.tv.qualityProfileRef",
+				"libraries.anime.enabled", "libraries.anime.rootFolderRef", "libraries.anime.qualityProfileRef",
+			}},
 			{Title: "List", Paths: []string{"kinds", "enabled", "refreshInterval", "syncLevel", "automaticAdd"}},
 			{Title: "Trakt", When: whenProvider("trakt"), Paths: []string{"trakt.listType", "trakt.username", "trakt.listSlug", "trakt.limit"}},
 			{Title: "TMDB", When: whenProvider("tmdb"), Paths: []string{"tmdb.listID", "tmdb.discover"}},
@@ -272,7 +292,7 @@ var kinds = []Kind{
 			{Title: "Custom", When: whenProvider("custom"), Paths: []string{"custom.url", "custom.format"}},
 			{Title: "Arr", When: whenProvider("arr"), Paths: []string{"arr.baseURL", "arr.kind"}},
 			{Title: "Credentials", When: whenProvider("trakt", "plex", "mdblist"), Paths: []string{"secretRef"}},
-			{Title: "Defaults", Help: "What an added item gets.", Paths: []string{
+			{Title: "Defaults", Help: "What an added item gets; a library above sets its own root folder and quality profile.", Paths: []string{
 				"defaults.qualityProfileRef", "defaults.rootFolderRef", "defaults.delayProfileRef", "defaults.monitored", "defaults.monitorNewItems",
 				"defaults.minimumAvailability", "defaults.seriesType", "defaults.seasonFolder", "defaults.searchOnAdd", "defaults.tags",
 			}},
@@ -298,16 +318,33 @@ var kinds = []Kind{
 			"defaults.seriesType":          when("kinds", "series"),
 			"defaults.seasonFolder":        when("kinds", "series"),
 			"defaults.monitorNewItems":     when("kinds", "series", "album", "book", "comic"),
+			"libraries.movies":             when("kinds", "movie"),
+			"libraries.tv":                 when("kinds", "series"),
+			"libraries.anime":              when("kinds", "series"),
 		},
 		RefOptions: map[string]func(string) *When{
-			"defaults.qualityProfileRef": profileForList,
-			"defaults.rootFolderRef":     rootForList,
+			"defaults.qualityProfileRef":         profileForList,
+			"defaults.rootFolderRef":             rootForList,
+			"libraries.movies.rootFolderRef":     ofClass("movie"),
+			"libraries.movies.qualityProfileRef": ofClass("movie", "video"),
+			"libraries.tv.rootFolderRef":         ofClass("series"),
+			"libraries.tv.qualityProfileRef":     ofClass("series", "video"),
+			"libraries.anime.rootFolderRef":      ofClass("series"),
+			"libraries.anime.qualityProfileRef":  ofClass("series", "video"),
 		},
 		Labels: map[string]string{
 			"kinds": "Kinds", "imdbCSV.configMapRef.name": "ConfigMap name",
 			"tmdb.listID": "List ID", "tmdb.discover": "Discover parameters", "mdblist.url": "List URL", "custom.url": "List URL", "arr.baseURL": "Base URL",
+			"libraries.movies.enabled": "Add movies", "libraries.movies.rootFolderRef": "Movies root folder", "libraries.movies.qualityProfileRef": "Movies quality profile",
+			"libraries.tv.enabled": "Add TV shows", "libraries.tv.rootFolderRef": "TV Shows root folder", "libraries.tv.qualityProfileRef": "TV Shows quality profile",
+			"libraries.anime.enabled": "Add anime", "libraries.anime.rootFolderRef": "Anime root folder", "libraries.anime.qualityProfileRef": "Anime quality profile",
 		},
-		Refs: map[string]Ref{"defaults.qualityProfileRef": RefQualityProfiles, "defaults.rootFolderRef": RefRootFolders, "defaults.delayProfileRef": RefDelayProfiles},
+		Refs: map[string]Ref{
+			"defaults.qualityProfileRef": RefQualityProfiles, "defaults.rootFolderRef": RefRootFolders, "defaults.delayProfileRef": RefDelayProfiles,
+			"libraries.movies.rootFolderRef": RefRootFolders, "libraries.movies.qualityProfileRef": RefQualityProfiles,
+			"libraries.tv.rootFolderRef": RefRootFolders, "libraries.tv.qualityProfileRef": RefQualityProfiles,
+			"libraries.anime.rootFolderRef": RefRootFolders, "libraries.anime.qualityProfileRef": RefQualityProfiles,
+		},
 		Secrets: []Secret{{Path: "secretRef", Keys: []Key{
 			{Key: "clientID", Label: "Client ID", When: whenProvider("trakt", "plex")},
 			{Key: "clientSecret", Label: "Client secret", When: whenProvider("trakt")},

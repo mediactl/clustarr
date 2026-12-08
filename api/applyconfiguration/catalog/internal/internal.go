@@ -3047,6 +3047,9 @@ var schemaYAML = typed.YAMLObject(`types:
           elementType:
             scalar: string
           elementRelationship: atomic
+    - name: libraries
+      type:
+        namedType: com.github.mediactl.clustarr.api.catalog.v1alpha1.ListLibraries
     - name: listed
       type:
         namedType: com.github.mediactl.clustarr.api.catalog.v1alpha1.ListedMetadata
@@ -3463,6 +3466,31 @@ var schemaYAML = typed.YAMLObject(`types:
           elementType:
             scalar: string
           elementRelationship: atomic
+- name: com.github.mediactl.clustarr.api.catalog.v1alpha1.ListLibraries
+  map:
+    fields:
+    - name: anime
+      type:
+        namedType: com.github.mediactl.clustarr.api.catalog.v1alpha1.ListLibrary
+    - name: movies
+      type:
+        namedType: com.github.mediactl.clustarr.api.catalog.v1alpha1.ListLibrary
+    - name: tv
+      type:
+        namedType: com.github.mediactl.clustarr.api.catalog.v1alpha1.ListLibrary
+- name: com.github.mediactl.clustarr.api.catalog.v1alpha1.ListLibrary
+  map:
+    fields:
+    - name: enabled
+      type:
+        scalar: boolean
+      default: true
+    - name: qualityProfileRef
+      type:
+        scalar: string
+    - name: rootFolderRef
+      type:
+        scalar: string
 - name: com.github.mediactl.clustarr.api.catalog.v1alpha1.ListedMetadata
   map:
     fields:

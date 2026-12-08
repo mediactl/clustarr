@@ -19,14 +19,10 @@ package series
 
 import (
 	"errors"
-	"strings"
 
 	catalogv1alpha1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
+	"github.com/mediactl/clustarr/pkg/metadata"
 )
-
-// animeGenre is TheTVDB's genre for anime (19 of 150 series on the owner's
-// library, 2026-10-06).
-const animeGenre = "Anime"
 
 // Classify is the one-time anime detection
 // (docs/superpowers/specs/2026-10-06-anime-dual-audio-design.md §4). It
@@ -55,14 +51,7 @@ func Classify(s *catalogv1alpha1.Series, rf *catalogv1alpha1.RootFolder) (*catal
 	if rf.Spec.Defaults.Anime == nil {
 		return nil, false
 	}
-	anime := false
-	for _, g := range s.Status.Metadata.Genres {
-		if strings.EqualFold(g, animeGenre) {
-			anime = true
-			break
-		}
-	}
-	if !anime {
+	if !metadata.SeriesIsAnime(s.Status.Metadata.Genres) {
 		return &catalogv1alpha1.SeriesClassification{Anime: false}, false
 	}
 	d := rf.Spec.Defaults.Anime

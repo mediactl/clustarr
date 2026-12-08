@@ -97,6 +97,7 @@ type listedItem struct {
 	item       pkgimportlist.Item
 	resolvedID int64
 	unresolved bool
+	anime      *bool
 }
 
 // diffKind applies one kind of a snapshot: refuse a kind the list cannot
@@ -141,7 +142,7 @@ func (r *Reconciler) diffKind(
 		}
 		listed = append(listed, item)
 		if _, seen := byListedKey[item.Key()]; !seen {
-			byListedKey[item.Key()] = listedItem{item: item, resolvedID: li.ResolvedID, unresolved: li.Unresolved}
+			byListedKey[item.Key()] = listedItem{item: item, resolvedID: li.ResolvedID, unresolved: li.Unresolved, anime: li.Anime}
 		}
 	}
 
@@ -206,6 +207,31 @@ func (r *Reconciler) diffKind(
 	}
 	library := lib.byID
 	var added int32
+	// The list's libraries (spec.libraries): where each entry goes, each
+	// library's root folder read once a diff, and one that is not its
+	// library's adds nothing (defaultsFor).
+	places := newPlacements(r, il)
+	var placeErrs []error
+	// listedOnly remembers an entry the list names and does not add --
+	// automaticAdd off, or its library switched off -- under the name it
+	// would have, so listedElsewhere sees it; an item this list added
+	// before stays its own.
+	listedOnly := func(item pkgimportlist.Item, id int64) {
+		prev, wasKnown := byKey[item.Key()]
+		entry := importliststate.StoredItem{
+			Item: item, ObjectKind: string(kind), ObjectName: catalogName(kind, item.Title, id),
+			ResolvedID: id, ListedOnly: true,
+		}
+		if held, ok := library[id]; ok {
+			// The item is in the library under the name it was added
+			// with, which is the one the list's marks go on.
+			entry.ObjectName = held.name
+		}
+		if wasKnown && !prev.ListedOnly {
+			entry = prev
+		}
+		remembered = append(remembered, entry)
+	}
 	for _, item := range included {
 		lr := byListedKey[item.Key()]
 		if lr.unresolved || lr.resolvedID <= 0 {
@@ -222,26 +248,10 @@ func (r *Reconciler) diffKind(
 			// when the list's EnableAuto is off, but the list is still
 			// fetched and its movies still recorded (SyncMoviesForList), so
 			// they count as listed when CleanLibrary looks for movies no
-			// list has. The remembered item is that record: the entry is
-			// remembered as listed only, under the name it would have, so
-			// listedElsewhere sees it; and an item this list added before
-			// automaticAdd was turned off stays its own.
-			entry := importliststate.StoredItem{
-				Item: item, ObjectKind: string(kind), ObjectName: catalogName(kind, item.Title, id),
-				ResolvedID: id, ListedOnly: true,
-			}
-			if held, ok := library[id]; ok {
-				// The item is in the library under the name it was added
-				// with, which is the one the list's marks go on.
-				entry.ObjectName = held.name
-			}
-			if wasKnown && !prev.ListedOnly {
-				entry = prev
-			}
-			remembered = append(remembered, entry)
+			// list has. The remembered item is that record.
+			listedOnly(item, id)
 			continue
 		}
-
 		objectName := catalogName(kind, item.Title, id)
 		if held, ok := library[id]; ok {
 			if held.listRef != il.Name {
@@ -259,11 +269,32 @@ func (r *Reconciler) diffKind(
 			}
 			objectName = held.name
 		}
+		lib, known := importliststate.LibraryOf(il.Spec, kind, lr.anime)
+		if !known {
+			log.InfoContext(ctx, "importlist: the gateway has not sorted this series into the list's libraries; it waits for the next sync",
+				"title", item.Title)
+			keepKnown(item)
+			continue
+		}
+		if !lib.Adds(il.Spec) {
+			log.DebugContext(ctx, "importlist: the entry's library is switched off; recorded as listed",
+				"title", item.Title, "library", lib)
+			listedOnly(item, id)
+			continue
+		}
+		defaults, first, perr := places.of(ctx, lib)
+		if perr != nil {
+			if first {
+				placeErrs = append(placeErrs, perr)
+			}
+			keepKnown(item)
+			continue
+		}
 		switch kind {
 		case commonv1.MediaKindMovie:
-			_, err = applyMovie(ctx, r.Client, r.apiReader(), il.Namespace, il.Name, objectName, item, il.Spec.Defaults, id)
+			_, err = applyMovie(ctx, r.Client, r.apiReader(), il.Namespace, il.Name, objectName, item, defaults, id)
 		case commonv1.MediaKindSeries:
-			_, err = applySeries(ctx, r.Client, r.apiReader(), il.Namespace, il.Name, objectName, item, il.Spec.Defaults, id)
+			_, err = applySeries(ctx, r.Client, r.apiReader(), il.Namespace, il.Name, objectName, item, defaults, id)
 		}
 		if err != nil {
 			log.Warn("importlist: could not apply catalog item; skipping entry",
@@ -275,7 +306,7 @@ func (r *Reconciler) diffKind(
 			added++
 		}
 		remembered = append(remembered,
-			importliststate.StoredItem{Item: item, ObjectKind: string(kind), ObjectName: objectName, ResolvedID: id})
+			importliststate.StoredItem{Item: item, ObjectKind: string(kind), ObjectName: objectName, ResolvedID: id, Library: lib})
 	}
 	if !autoAdd {
 		log.Info("importlist: spec.automaticAdd is false; entries recorded as listed, nothing added",
@@ -367,8 +398,15 @@ func (r *Reconciler) diffKind(
 	r.publishSynced(ctx, il, kind, int(fetched), int(added), int(removed), len(deduped)-len(included))
 
 	res := kindResult{fetched: fetched, added: added, excluded: excludedCount, removed: removed}
+	var errs []error
+	if len(placeErrs) > 0 {
+		errs = append(errs, errors.Join(placeErrs...))
+	}
 	if len(actionErrs) > 0 {
-		res.err = fmt.Errorf("sync level %s: %w", il.Spec.SyncLevel, errors.Join(actionErrs...))
+		errs = append(errs, fmt.Errorf("sync level %s: %w", il.Spec.SyncLevel, errors.Join(actionErrs...)))
+	}
+	if len(errs) > 0 {
+		res.err = errors.Join(errs...)
 	}
 	return res
 }

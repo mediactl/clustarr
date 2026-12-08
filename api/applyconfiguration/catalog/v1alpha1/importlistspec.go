@@ -66,6 +66,10 @@ type ImportListSpecApplyConfiguration struct {
 	Arr *ArrListApplyConfiguration `json:"arr,omitempty"`
 	// Defaults are applied to every catalog item this list adds.
 	Defaults *ListDefaultsApplyConfiguration `json:"defaults,omitempty"`
+	// Libraries sort the films and series the list adds into Movies, TV
+	// Shows and Anime, each with a switch, a root folder and a quality
+	// profile over Defaults'. Absent adds every entry with Defaults'.
+	Libraries *ListLibrariesApplyConfiguration `json:"libraries,omitempty"`
 	// Listed is put on every item the list names, whoever added it, and
 	// taken off when the list no longer names it.
 	Listed *ListedMetadataApplyConfiguration `json:"listed,omitempty"`
@@ -190,6 +194,14 @@ func (b *ImportListSpecApplyConfiguration) WithArr(value *ArrListApplyConfigurat
 // If called multiple times, the Defaults field is set to the value of the last call.
 func (b *ImportListSpecApplyConfiguration) WithDefaults(value *ListDefaultsApplyConfiguration) *ImportListSpecApplyConfiguration {
 	b.Defaults = value
+	return b
+}
+
+// WithLibraries sets the Libraries field in the declarative configuration to the given value
+// and returns the receiver, so that objects can be built by chaining "With" function invocations.
+// If called multiple times, the Libraries field is set to the value of the last call.
+func (b *ImportListSpecApplyConfiguration) WithLibraries(value *ListLibrariesApplyConfiguration) *ImportListSpecApplyConfiguration {
+	b.Libraries = value
 	return b
 }
 

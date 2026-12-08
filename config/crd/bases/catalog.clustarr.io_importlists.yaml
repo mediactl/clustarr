@@ -230,6 +230,89 @@ spec:
                 maxItems: 6
                 minItems: 1
                 type: array
+              libraries:
+                description: |-
+                  Libraries sort the films and series the list adds into Movies, TV
+                  Shows and Anime, each with a switch, a root folder and a quality
+                  profile over Defaults'. Absent adds every entry with Defaults'.
+                properties:
+                  anime:
+                    description: |-
+                      Anime is where a series the list adds goes when its metadata is anime.
+                      Its root folder is an anime root (a series root folder whose default
+                      series type is anime); the series takes the anime series type. With
+                      no root folder an anime goes where TV's would, its root folder's anime
+                      defaults then moving it as they move any anime.
+                    properties:
+                      enabled:
+                        default: true
+                        description: |-
+                          Enabled adds what belongs in this library. Off, the list adds none of
+                          it and only records it as listed, so another list still sees it
+                          wanted.
+                        type: boolean
+                      qualityProfileRef:
+                        description: |-
+                          QualityProfileRef is the quality profile this library's items are
+                          added with. Empty: the list's default (for Anime, its root folder's).
+                        type: string
+                      rootFolderRef:
+                        description: |-
+                          RootFolderRef is the root folder this library's items are added
+                          under. Empty: the list's default (for Anime, TV Shows').
+                        type: string
+                    type: object
+                  movies:
+                    description: Movies is where a film the list adds goes.
+                    properties:
+                      enabled:
+                        default: true
+                        description: |-
+                          Enabled adds what belongs in this library. Off, the list adds none of
+                          it and only records it as listed, so another list still sees it
+                          wanted.
+                        type: boolean
+                      qualityProfileRef:
+                        description: |-
+                          QualityProfileRef is the quality profile this library's items are
+                          added with. Empty: the list's default (for Anime, its root folder's).
+                        type: string
+                      rootFolderRef:
+                        description: |-
+                          RootFolderRef is the root folder this library's items are added
+                          under. Empty: the list's default (for Anime, TV Shows').
+                        type: string
+                    type: object
+                  tv:
+                    description: |-
+                      TV is where a series the list adds goes when its metadata is not anime.
+                      Its root folder is a series root folder that is not an anime root.
+                    properties:
+                      enabled:
+                        default: true
+                        description: |-
+                          Enabled adds what belongs in this library. Off, the list adds none of
+                          it and only records it as listed, so another list still sees it
+                          wanted.
+                        type: boolean
+                      qualityProfileRef:
+                        description: |-
+                          QualityProfileRef is the quality profile this library's items are
+                          added with. Empty: the list's default (for Anime, its root folder's).
+                        type: string
+                      rootFolderRef:
+                        description: |-
+                          RootFolderRef is the root folder this library's items are added
+                          under. Empty: the list's default (for Anime, TV Shows').
+                        type: string
+                    type: object
+                type: object
+                x-kubernetes-validations:
+                - message: 'libraries.anime names a quality profile only with its
+                    root folder: without one an anime takes its root folder''s anime
+                    defaults'
+                  rule: '!has(self.anime) || !has(self.anime.qualityProfileRef) ||
+                    has(self.anime.rootFolderRef)'
               listed:
                 description: |-
                   Listed is put on every item the list names, whoever added it, and

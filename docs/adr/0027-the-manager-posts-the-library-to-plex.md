@@ -149,3 +149,16 @@ reads and writes plex.tv's sharing through cluster-plex's `/api/v1/plextv`
 relay, which signs each call with the server's token. The library's data is
 still posted and never read back; what is read is Plex's sharing, which no
 clustarr object holds. Design: `docs/superpowers/specs/2026-12-02-plex-users-design.md`.
+
+## Amendment, 2026-12-08: plex.tv is called directly
+
+The owner ruled (2026-12-08) that the manager calls plex.tv itself with the
+owner's Plex token, the plex-token Secret the Plex watchlist import lists and
+the plex MetadataProvider already name, rather than through cluster-plex's
+relay. The relay's write for a friend's features (`PUT
+/api/v2/sharings/{user}`) is gone from plex.tv (404), so every PlexUser whose
+settings differed read PlexUnavailable; a share is now read and written as
+plex.tv's own web client does (`GET`/`POST /api/v2/shared_servers/{share}`).
+The manager still reads the server's identity and libraries from Plex's own
+API on the Plex Service; cluster-plex's `/api/v1/plextv` routes are unused by
+clustarr. The library post is unchanged.
