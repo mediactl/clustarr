@@ -20,9 +20,12 @@ package relay
 import "encoding/binary"
 
 // Language is the language a stream's program map is made to declare for
-// its audio and subtitle tracks (owner, 2026-10-27: Plex shows a track whose
-// ISO 639 descriptor is missing or "und" as Unknown; tvload.win's ESPN said
-// und, its Weather Channel eng; the same language names the subtitles).
+// its audio, subtitle and video tracks (owner, 2026-10-27: Plex shows a
+// track whose ISO 639 descriptor is missing or "und" as Unknown; tvload.win's
+// ESPN said und, its Weather Channel eng; the same language names the
+// subtitles). The video's names the closed captions its pictures carry:
+// Plex gives the CEA-608 stream it makes of them the video's language, and
+// showed argon-tv's as "Unknown (Closed Captions)" (owner, 2026-12-08).
 type Language struct {
 	// Code is the ISO 639-2 three-letter code; empty rewrites nothing.
 	Code string
@@ -35,8 +38,8 @@ type Language struct {
 // none or an undetermined one.
 func Fill(code string) Language { return Language{Code: code} }
 
-// tsRewriter rewrites a connection's PMT packets so every audio and
-// subtitle stream carries a language, on the packets' way into the ring.
+// tsRewriter rewrites a connection's PMT packets so every audio, subtitle
+// and video stream carries a language, on the packets' way into the ring.
 // It reassembles packets across writes, holding a partial one back until
 // the next write completes it, and passes everything through untouched once
 // sync is lost (as tsIndex stops indexing).
@@ -104,13 +107,15 @@ func (w *tsRewriter) packet(p []byte) {
 		if short == 0 || p[3]&0x20 == 0 {
 			return
 		}
-		if stuffing := adaptationStuffing(p); stuffing >= short {
-			copy(p[off-short:], payload) // the payload moves up; its tail is now stuffing
-			for i := packetSize - short; i < packetSize; i++ {
+		// As much as the stuffing gives, a descriptor's six bytes at a time:
+		// the audio's before the video's, as rewritePMT spends it.
+		if take := min(short, adaptationStuffing(p)/6*6); take > 0 {
+			copy(p[off-take:], payload) // the payload moves up; its tail is now stuffing
+			for i := packetSize - take; i < packetSize; i++ {
 				p[i] = 0xff
 			}
-			p[4] -= byte(short)
-			rewritePMT(p[off-short:], w.lang)
+			p[4] -= byte(take)
+			rewritePMT(p[off-take:], w.lang)
 		}
 	}
 }
@@ -153,17 +158,19 @@ const (
 	trackNone trackKind = iota
 	trackAudio
 	trackSubtitle
+	trackVideo
 )
 
-// rewritePMT makes every audio and subtitle elementary stream of the PMT
-// section starting in payload declare lang: an ISO 639 descriptor (tag
+// rewritePMT makes every audio, subtitle and video elementary stream of the
+// PMT section starting in payload declare lang: an ISO 639 descriptor (tag
 // 0x0a), and the language codes inside a DVB subtitling (0x59) or teletext
 // (0x56) descriptor, naming an undetermined language are overwritten; a
 // stream with no ISO 639 descriptor gets one when the payload's stuffing
-// has room for its six bytes; and with Force a declared language is replaced
-// too. A section that spans packets is left alone. It reports whether it
-// changed anything (the CRC is recomputed when it did) and how many bytes
-// of room it lacked for the descriptors it could not add.
+// has room for its six bytes, audio and subtitles before video, whose
+// language only labels its captions; and with Force a declared language is
+// replaced too. A section that spans packets is left alone. It reports
+// whether it changed anything (the CRC is recomputed when it did) and how
+// many bytes of room it lacked for the descriptors it could not add.
 func rewritePMT(payload []byte, lang Language) (changed bool, short int) {
 	if len(lang.Code) != 3 || len(payload) < 1 || 1+int(payload[0]) >= len(payload) {
 		return false, 0
@@ -184,55 +191,57 @@ func rewritePMT(payload []byte, lang Language) (changed bool, short int) {
 			changed = true
 		}
 	}
-	i := 12 + (int(s[10]&0x0f)<<8 | int(s[11]))
-	for i+5 <= end-4 {
-		streamType := s[i]
-		esLen := int(s[i+3]&0x0f)<<8 | int(s[i+4])
-		descStart, descEnd := i+5, i+5+esLen
-		if descEnd > end-4 {
-			break
-		}
-		if kind := streamTrack(streamType, s[descStart:descEnd]); kind != trackNone {
-			found := false
-			for j := descStart; j+2 <= descEnd; {
-				tag, l := s[j], int(s[j+1])
-				body := j + 2
-				if body+l > descEnd {
-					break
+	for _, video := range []bool{false, true} {
+		i := 12 + (int(s[10]&0x0f)<<8 | int(s[11]))
+		for i+5 <= end-4 {
+			streamType := s[i]
+			esLen := int(s[i+3]&0x0f)<<8 | int(s[i+4])
+			descStart, descEnd := i+5, i+5+esLen
+			if descEnd > end-4 {
+				break
+			}
+			if kind := streamTrack(streamType, s[descStart:descEnd]); kind != trackNone && (kind == trackVideo) == video {
+				found := false
+				for j := descStart; j+2 <= descEnd; {
+					tag, l := s[j], int(s[j+1])
+					body := j + 2
+					if body+l > descEnd {
+						break
+					}
+					switch {
+					case tag == 0x0a:
+						found = true
+						for k := body; k+4 <= body+l; k += 4 {
+							set(s[k : k+3])
+						}
+					case tag == 0x59 && kind == trackSubtitle: // DVB subtitling: 8 bytes per language
+						for k := body; k+8 <= body+l; k += 8 {
+							set(s[k : k+3])
+						}
+					case tag == 0x56 && kind == trackSubtitle: // teletext: 5 bytes per language
+						for k := body; k+5 <= body+l; k += 5 {
+							set(s[k : k+3])
+						}
+					}
+					j = body + l
 				}
 				switch {
-				case tag == 0x0a:
-					found = true
-					for k := body; k+4 <= body+l; k += 4 {
-						set(s[k : k+3])
-					}
-				case tag == 0x59 && kind == trackSubtitle: // DVB subtitling: 8 bytes per language
-					for k := body; k+8 <= body+l; k += 8 {
-						set(s[k : k+3])
-					}
-				case tag == 0x56 && kind == trackSubtitle: // teletext: 5 bytes per language
-					for k := body; k+5 <= body+l; k += 5 {
-						set(s[k : k+3])
-					}
+				case found:
+				case room >= 6:
+					copy(s[descEnd+6:end+6], s[descEnd:end]) // the rest of the section, CRC included, moves up
+					copy(s[descEnd:descEnd+6], []byte{0x0a, 0x04, lang.Code[0], lang.Code[1], lang.Code[2], 0x00})
+					esLen += 6
+					s[i+3], s[i+4] = s[i+3]&0xf0|byte(esLen>>8), byte(esLen)
+					secLen += 6
+					s[1], s[2] = s[1]&0xf0|byte(secLen>>8), byte(secLen)
+					end, room, descEnd = end+6, room-6, descEnd+6
+					changed = true
+				default:
+					short += 6
 				}
-				j = body + l
 			}
-			switch {
-			case found:
-			case room >= 6:
-				copy(s[descEnd+6:end+6], s[descEnd:end]) // the rest of the section, CRC included, moves up
-				copy(s[descEnd:descEnd+6], []byte{0x0a, 0x04, lang.Code[0], lang.Code[1], lang.Code[2], 0x00})
-				esLen += 6
-				s[i+3], s[i+4] = s[i+3]&0xf0|byte(esLen>>8), byte(esLen)
-				secLen += 6
-				s[1], s[2] = s[1]&0xf0|byte(secLen>>8), byte(secLen)
-				end, room, descEnd = end+6, room-6, descEnd+6
-				changed = true
-			default:
-				short += 6
-			}
+			i = descEnd
 		}
-		i = descEnd
 	}
 	if changed {
 		binary.BigEndian.PutUint32(s[end-4:end], mpegCRC32(s[:end-4]))
@@ -240,14 +249,16 @@ func rewritePMT(payload []byte, lang Language) (changed bool, short int) {
 	return changed, short
 }
 
-// streamTrack classifies a PMT elementary stream: audio by its stream type,
-// or for a private PES by an AC-3, E-AC-3, DTS or AAC descriptor or a
-// registration naming one; a subtitle by a DVB subtitling or teletext
-// descriptor; anything else carries no language.
+// streamTrack classifies a PMT elementary stream: audio and video by its
+// stream type, or for a private PES audio by an AC-3, E-AC-3, DTS or AAC
+// descriptor or a registration naming one; a subtitle by a DVB subtitling
+// or teletext descriptor; anything else carries no language.
 func streamTrack(streamType byte, descriptors []byte) trackKind {
 	switch streamType {
 	case 0x03, 0x04, 0x0f, 0x11, 0x1c, 0x81, 0x82, 0x83, 0x84, 0x85, 0x86, 0x87:
 		return trackAudio
+	case 0x01, 0x02, 0x10, 0x1b, 0x24, 0x33, 0x42, 0xd1, 0xea: // MPEG-1, MPEG-2, MPEG-4, H.264, HEVC, VVC, CAVS, Dirac, VC-1
+		return trackVideo
 	case 0x06:
 	default:
 		return trackNone

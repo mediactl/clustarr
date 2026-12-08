@@ -92,10 +92,50 @@ func TestAMissingLanguageDescriptorIsAdded(t *testing.T) {
 	w := newTSRewriter(Fill("eng"))
 	before := pmtWith(nil)
 	out := w.write(cat(patPacket(), before))
+	require.Len(t, out, 2*packetSize)
 	s := pmtSection(t, out[packetSize:])
 	assert.Equal(t, iso639("eng"), descriptorsOf(s, testAudioPID))
-	assert.Len(t, s, len(pmtSection(t, before))+6)
-	assert.Empty(t, descriptorsOf(s, testVideoPID), "the video stream gets none")
+	assert.Equal(t, iso639("eng"), descriptorsOf(s, testVideoPID))
+	assert.Len(t, s, len(pmtSection(t, before))+12)
+	crcHolds(t, s)
+}
+
+// The video's language names the closed captions in its pictures: Plex
+// makes a CEA-608 stream of them with the video's language, and showed
+// argon-tv's as "Unknown (Closed Captions)" (owner, 2026-12-08). It is
+// filled and forced as the audio's is.
+func TestTheVideoNamesItsCaptionsLanguage(t *testing.T) {
+	video := func(lang Language, descriptors []byte) []byte {
+		body := []byte{0xe0 | testVideoPID>>8, testVideoPID & 0xff, 0xf0, 0x00}
+		body = append(body, 0x1b, 0xe0|testVideoPID>>8, testVideoPID&0xff, 0xf0, byte(len(descriptors)))
+		body = append(body, descriptors...)
+		pkt := tsPacket(testPMTPID, true, false, section(0x02, body))
+		out := newTSRewriter(lang).write(cat(patPacket(), pkt))
+		s := pmtSection(t, out[packetSize:])
+		if !bytes.Equal(pkt, out[packetSize:]) {
+			crcHolds(t, s) // a rewritten section's; the builder's own is left zero
+		}
+		return descriptorsOf(s, testVideoPID)
+	}
+	assert.Equal(t, iso639("eng"), video(Fill("eng"), nil), "a missing one is added")
+	assert.Equal(t, iso639("eng"), video(Fill("eng"), iso639("und")), "an undetermined one is filled")
+	assert.Equal(t, iso639("fra"), video(Fill("eng"), iso639("fra")), "a declared one is kept")
+	assert.Equal(t, iso639("spa"), video(Language{Code: "spa", Force: true}, iso639("eng")), "a channel's own is forced")
+}
+
+// A PMT with room for one more descriptor spends it on the audio, whose
+// language a listener picks by; the video's only labels its captions.
+func TestRoomForOneDescriptorGoesToTheAudio(t *testing.T) {
+	const dataPID = 0x103
+	filler := bytes.Repeat([]byte{0x05, 0x04, 'X', 'X', 'X', 'X'}, 24) // registration descriptors on a data stream
+	data := append([]byte{0x05, 0xe0 | dataPID>>8, dataPID & 0xff, 0xf0, byte(len(filler))}, filler...)
+	pkt := pmtWith(nil, data)
+	require.Equal(t, 6, adaptationStuffing(pkt), "the packet's stuffing holds one descriptor")
+	out := newTSRewriter(Fill("eng")).write(cat(patPacket(), pkt))
+	require.Len(t, out, 2*packetSize)
+	s := pmtSection(t, out[packetSize:])
+	assert.Equal(t, iso639("eng"), descriptorsOf(s, testAudioPID))
+	assert.Empty(t, descriptorsOf(s, testVideoPID))
 	crcHolds(t, s)
 }
 
