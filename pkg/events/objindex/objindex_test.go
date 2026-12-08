@@ -269,3 +269,107 @@ func TestAnEntryCostsUnderAKiB(t *testing.T) {
 	runtime.KeepAlive(encoded)
 	runtime.KeepAlive(old)
 }
+
+// realisticEvent is object i as the artwork writers leave it: sizes.Write's
+// blob key under the object's own name, a 64-hex digest as objects.Put
+// computes it, and a width rendition naming its original by digest.
+func realisticEvent(i int) events.ObjectInfo {
+	e := event(i)
+	d := fmt.Sprintf("%064x", uint64(i)*0x9e3779b97f4a7c15+uint64(i))
+	e.Digest = string([]byte(d))
+	e.Blob = string([]byte(e.Name + "/2000x3000-" + d[:16] + ".jpg"))
+	if i%2 == 1 {
+		e.Name += "-w300"
+		e.Blob = string([]byte(e.Name + "/300x450-" + d[:16] + ".webp"))
+		e.Metadata[events.ArtworkMetaKeyRenditionOf] = string([]byte(fmt.Sprintf("%064x", i-1)))
+	}
+	return e
+}
+
+// TestEveryShapeOfDigestAndBlobRoundTrips: an entry hands back the exact
+// digest and blob it was given, whether they are in the compact form or
+// held as the strings they are.
+func TestEveryShapeOfDigestAndBlobRoundTrips(t *testing.T) {
+	d := strings.Repeat("ab", 32)
+	name := "Movie/u-1/poster/original"
+	for _, tc := range []struct {
+		desc, name, digest, blob string
+		compact                  bool
+	}{
+		{"sizes.BlobName", name, d, name + "/2000x3000-" + d[:16] + ".jpg", true},
+		{"webp", name, d, name + "/300x450-" + d[:16] + ".webp", true},
+		{"img", name, d, name + "/1x1-" + d[:16] + ".img", true},
+		{"random blob key (no BlobName)", name, d, "Movie.u-1.poster.original@abcdefghijklmnopqrstuvwxyz", false},
+		{"another extension", name, d, name + "/2000x3000-" + d[:16] + ".avif", false},
+		{"leading zero in a size", name, d, name + "/02000x3000-" + d[:16] + ".jpg", false},
+		{"size beyond uint32", name, d, name + "/99999999999x3000-" + d[:16] + ".jpg", false},
+		{"signed size", name, d, name + "/+2000x3000-" + d[:16] + ".jpg", false},
+		{"another digest's prefix", name, d, name + "/2000x3000-" + strings.Repeat("0", 16) + ".jpg", false},
+		{"capital hex digest", name, strings.ToUpper(d), name + "/2000x3000-" + strings.ToUpper(d[:16]) + ".jpg", false},
+		{"prefixed digest", name, "SHA-256=" + d, name + "/2000x3000-" + d[:16] + ".jpg", false},
+		{"short digest", name, d[:40], name + "/2000x3000-" + d[:16] + ".jpg", false},
+		{"empty digest and blob", name, "", "", false},
+		{"blob of an escaped name", "A.B/c", d, "A=2EB/c/2000x3000-" + d[:16] + ".jpg", false},
+		{"extra tail", name, d, name + "/2000x3000-" + d[:16] + ".jpg.bak", false},
+		{"digest tail kept", name, d, name + "/2000x3000-" + d[:20] + ".jpg", false},
+	} {
+		t.Run(tc.desc, func(t *testing.T) {
+			info := events.ObjectInfo{
+				Name: tc.name, Digest: tc.digest, Blob: tc.blob, Size: 5,
+				Headers: map[string]string{events.HeaderContentType: "image/jpeg"},
+			}
+			s := storedOf(info)
+			assert.Equal(t, tc.compact, s.flags&fBlobParts != 0, "compact blob")
+			assert.Equal(t, tc.digest, s.digestString())
+			assert.Equal(t, tc.blob, s.blobString(tc.name))
+			e := s.entry(tc.name)
+			assert.Equal(t, tc.digest, e.Digest)
+			assert.Equal(t, tc.blob, e.Blob)
+			assert.Equal(t, "image/jpeg", e.ContentType)
+			assert.True(t, s.sameDigest(&s))
+			other := storedOf(events.ObjectInfo{Name: tc.name, Digest: tc.digest + "x", Blob: tc.blob})
+			assert.False(t, s.sameDigest(&other))
+		})
+	}
+	var zero stored
+	assert.Empty(t, zero.digestString())
+	assert.Empty(t, zero.blobString("n"))
+}
+
+func TestMetadataDigestsAreKeptAsBytesAndRoundTrip(t *testing.T) {
+	h := fmt.Sprintf("%064x", 12345)
+	for _, m := range []map[string]string{
+		{"a": h},
+		{"a": strings.ToUpper(h), "b": h[:63], "c": h + "0", "d": ""},
+		{"a": strings.Repeat("g", 64)},
+	} {
+		assert.Equal(t, m, decodeMeta(encodeMeta(m)))
+	}
+	assert.Less(t, len(encodeMeta(map[string]string{"a": h})), len(encodeMeta(map[string]string{"a": h[:63] + "Z"})), "a digest costs 32 bytes, not 64")
+}
+
+// TestRealisticEntryCost reports what an entry retains, built through the
+// package's decode path (storedOf over events with their own allocations).
+func TestRealisticEntryCost(t *testing.T) {
+	const n = 50000
+	encodeMeta(realisticEvent(0).Metadata)
+	base := heapAfter()
+	m := make(map[string]stored, n)
+	for i := range n {
+		e := realisticEvent(i)
+		s := storedOf(e)
+		require.Equal(t, e.Digest, s.digestString())
+		m[strings.Clone(e.Name)] = s
+	}
+	per := float64(heapAfter()-base) / n
+	t.Logf("retained per entry: %.0f B", per)
+	for _, i := range []int{0, 1, 2, 3, 49999} {
+		e := realisticEvent(i)
+		st := m[e.Name]
+		got := st.entry(e.Name)
+		assert.Equal(t, e.Blob, got.Blob)
+		assert.Equal(t, e.Digest, got.Digest)
+		assert.Equal(t, e.Metadata, got.Metadata)
+	}
+	runtime.KeepAlive(m)
+}

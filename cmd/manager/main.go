@@ -19,10 +19,36 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 package main
 
 import (
+	"os"
+	"runtime"
+	"strings"
+
 	_ "github.com/KimMachineGun/automemlimit"
 
 	"github.com/mediactl/clustarr/internal/cli"
 	"github.com/mediactl/clustarr/internal/cli/manager"
 )
+
+// heapSampleRate is the manager's heap-profile sampling rate: one sample
+// per 4 MiB allocated, where Go's default is one per 512 KiB. The runtime
+// keeps a record for every distinct call stack it has sampled, for the life
+// of the process: 32 MiB of them in the talos manager after seven hours
+// (2026-12-08), more than any one of its caches. A profile at this rate
+// still shows every holder of more than a few MB.
+const heapSampleRate = 4 << 20
+
+func init() { runtime.MemProfileRate = profileRate(os.Getenv("GODEBUG"), runtime.MemProfileRate) }
+
+// profileRate is the sampling rate to run with: heapSampleRate, unless
+// GODEBUG names one (memprofilerate=N), which the runtime has already set
+// as current.
+func profileRate(godebug string, current int) int {
+	for _, setting := range strings.Split(godebug, ",") {
+		if strings.HasPrefix(strings.TrimSpace(setting), "memprofilerate=") {
+			return current
+		}
+	}
+	return heapSampleRate
+}
 
 func main() { cli.Main(manager.NewCommand) }

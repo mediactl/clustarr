@@ -124,9 +124,14 @@ var seedSlots = make(chan struct{}, 2)
 
 // memo is what the source keeps of one object: a hash per projection, and
 // the kept projections' values.
+//
+// kept holds one string per Keep projection, in the order those projections
+// appear in Projections (a slot, not a map: a map of two entries cost more
+// than the values did, per row). Of a row's kept values the ones that are
+// equal share one string (see memoOf).
 type memo struct {
 	hashes []uint64
-	kept   map[string]string
+	kept   []string
 }
 
 type feedSource[R comparable] struct {
@@ -134,11 +139,46 @@ type feedSource[R comparable] struct {
 	mu     sync.Mutex
 	seen   map[types.NamespacedName]*memo
 	cursor int64
+	// slot is each projection's place in a memo's kept, -1 for one that
+	// keeps no value; keeps is how many have one.
+	slot  []int
+	keeps int
 }
 
 // Source is a feed source of o's kind.
 func Source[R comparable](o SourceOptions[R]) source.TypedSource[R] {
-	return &feedSource[R]{o: o, seen: map[types.NamespacedName]*memo{}}
+	s := &feedSource[R]{o: o, seen: map[types.NamespacedName]*memo{}, slot: make([]int, len(o.Projections))}
+	for i, p := range o.Projections {
+		s.slot[i] = -1
+		if p.Keep {
+			s.slot[i] = s.keeps
+			s.keeps++
+		}
+	}
+	return s
+}
+
+// keptOf is the kept value of projection i in m: "" when m has none.
+func (m *memo) keptOf(slot int) string {
+	if slot < 0 || slot >= len(m.kept) {
+		return ""
+	}
+	return m.kept[slot]
+}
+
+// keep stores v in slot, sharing the string of an earlier slot of the row
+// that holds the same bytes (the items' keys and a map's keys are built by
+// the same function and are mostly equal).
+func (m *memo) keep(slot int, v string) {
+	if v != "" {
+		for _, e := range m.kept[:slot] {
+			if e == v {
+				v = e
+				break
+			}
+		}
+	}
+	m.kept[slot] = v
 }
 
 func (s *feedSource[R]) String() string {
@@ -272,11 +312,8 @@ func (s *feedSource[R]) seedReads(ctx context.Context) error {
 			s.mu.Lock()
 			for j, i := range reads {
 				m.hashes[i] = hashes[j]
-				if s.o.Projections[i].Keep {
-					if m.kept == nil {
-						m.kept = map[string]string{}
-					}
-					m.kept[s.o.Projections[i].Name] = kept[j]
+				if sl := s.slot[i]; sl >= 0 {
+					m.keep(sl, kept[j])
 				}
 			}
 			s.mu.Unlock()
@@ -290,6 +327,9 @@ func (s *feedSource[R]) seedReads(ctx context.Context) error {
 // memoOf is what the source keeps of obj. In the seed's snapshot a projection that reads other state is left for seedReads.
 func (s *feedSource[R]) memoOf(ctx context.Context, obj client.Object, snapshot bool) *memo {
 	m := &memo{hashes: make([]uint64, len(s.o.Projections))}
+	if s.keeps > 0 {
+		m.kept = make([]string, s.keeps)
+	}
 	for i, p := range s.o.Projections {
 		var v string
 		switch {
@@ -301,11 +341,8 @@ func (s *feedSource[R]) memoOf(ctx context.Context, obj client.Object, snapshot 
 			v = p.Read(ctx, obj)
 		}
 		m.hashes[i] = hash(v)
-		if p.Keep {
-			if m.kept == nil {
-				m.kept = map[string]string{}
-			}
-			m.kept[p.Name] = v
+		if sl := s.slot[i]; sl >= 0 {
+			m.keep(sl, v)
 		}
 	}
 	return m
@@ -356,7 +393,7 @@ func (s *feedSource[R]) changed(ctx context.Context, key types.NamespacedName, o
 				if e.Previous == nil {
 					e.Previous = map[string]string{}
 				}
-				e.Previous[p.Name] = old.kept[p.Name]
+				e.Previous[p.Name] = old.keptOf(s.slot[i])
 			}
 		}
 	}
@@ -375,7 +412,7 @@ func (s *feedSource[R]) deleted(ctx context.Context, key types.NamespacedName, o
 	old := s.seen[key]
 	delete(s.seen, key)
 	s.mu.Unlock()
-	for _, p := range s.o.Projections {
+	for i, p := range s.o.Projections {
 		e.Changed[p.Name] = true
 		if !p.Keep {
 			continue
@@ -385,7 +422,7 @@ func (s *feedSource[R]) deleted(ctx context.Context, key types.NamespacedName, o
 		}
 		switch {
 		case old != nil:
-			e.Previous[p.Name] = old.kept[p.Name]
+			e.Previous[p.Name] = old.keptOf(s.slot[i])
 		case obj != nil:
 			e.Previous[p.Name] = p.Value(ctx, obj)
 		}

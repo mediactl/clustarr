@@ -41,7 +41,7 @@ func Parse(title string, o Options) (*ParsedRelease, error) {
 	k := parseKey{title: title, o: o}
 	if a, ok := parseCache.Get(k); ok {
 		metrics.ReleaseParsesTotal.WithLabelValues(parseCached).Inc()
-		return a.p.clone(), a.err
+		return a.release(), a.err
 	}
 	p, err := parseAttempt(title, o)
 	result := parseParsed
@@ -52,7 +52,7 @@ func Parse(title string, o Options) (*ParsedRelease, error) {
 	if isRegexTimeout(err) {
 		result = parseTimeout
 	} else {
-		parseCache.Add(k, parseAnswer{p: p.clone(), err: err})
+		parseCache.Add(k, keep(p, err))
 	}
 	metrics.ReleaseParsesTotal.WithLabelValues(result).Inc()
 	return p, err

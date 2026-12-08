@@ -156,6 +156,11 @@ func TestThePartFeedWakesWhatTheWatchDid(t *testing.T) {
 		}}
 	}
 	third := part("guards-audio", "/data/guards-audio-03", 1003)
+	movieFile := func(path string) *catalogv1alpha1.MediaFile {
+		return &catalogv1alpha1.MediaFile{ObjectMeta: nvMeta("guards-audio-03"), Spec: catalogv1alpha1.MediaFileSpec{
+			MediaRef: commonv1.MediaRef{Kind: commonv1.MediaKindMovie, Name: "a-movie"}, Path: path,
+		}}
+	}
 	event := func(typ watch.EventType, old, nw client.Object) libfeed.Event {
 		obj := nw
 		if obj == nil {
@@ -183,6 +188,11 @@ func TestThePartFeedWakesWhatTheWatchDid(t *testing.T) {
 		{"its path moved", watch.Modified, third, part("guards-audio", "/data/guards-audio-03b", 1003)},
 		{"status only", watch.Modified, third, func() *catalogv1alpha1.MediaFile { m := third.DeepCopy(); m.Status.ProbeHash = "p"; return m }()},
 		{"gone", watch.Deleted, third, nil},
+		// The kept value is empty for a file that is no part: these three
+		// cross or stay off that line and must wake as the watch did.
+		{"a part became no part", watch.Modified, third, movieFile("/data/guards-audio-03")},
+		{"a file became a part", watch.Modified, movieFile("/data/guards-audio-03"), third},
+		{"no part to no part", watch.Modified, movieFile("/data/a"), movieFile("/data/b")},
 	} {
 		iq, fq := newWakeQueue(), newWakeQueue()
 		switch tc.typ {
@@ -202,7 +212,25 @@ func TestThePartFeedWakesWhatTheWatchDid(t *testing.T) {
 			assert.Equal(t, iq.added, aq.added, "gone, found by the anti-join")
 		}
 		assert.Equal(t, iq.added, fq.added, tc.name)
+		switch tc.name {
+		case "a part became no part", "a file became a part":
+			assert.NotEmpty(t, fq.added, tc.name+" wakes the audiobook's siblings")
+		case "no part to no part":
+			assert.Empty(t, fq.added, tc.name)
+		}
 	}
+}
+
+// TestThePartFeedKeepsNothingForAFileThatIsNoPart: the kept value (held for
+// every MediaFile of the library) is empty unless the file is an audiobook part.
+func TestThePartFeedKeepsNothingForAFileThatIsNoPart(t *testing.T) {
+	projs, _ := audiobookPartFeed(nonVideoFixture(t))
+	mf := &catalogv1alpha1.MediaFile{ObjectMeta: nvMeta("f"), Spec: catalogv1alpha1.MediaFileSpec{
+		MediaRef: commonv1.MediaRef{Kind: commonv1.MediaKindMovie, Name: "m"}, Path: "/data/f",
+	}}
+	assert.Empty(t, projs[0].Of(mf))
+	mf.Spec.MediaRef = commonv1.MediaRef{Kind: commonv1.MediaKindAudiobook, Name: "b"}
+	assert.NotEmpty(t, projs[0].Of(mf))
 }
 
 func eventCreate(o client.Object) event.TypedCreateEvent[client.Object] {
