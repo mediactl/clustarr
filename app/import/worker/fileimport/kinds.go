@@ -19,7 +19,9 @@ package fileimport
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -204,23 +206,57 @@ func FrozenFileQuality(
 func FrozenFileQualityProbe(
 	ctx context.Context, probe AudioProber, fileKind commonv1.MediaKind, path string, declared ...string,
 ) (commonv1.Quality, bool, *mediainfo.AudioProbe) {
-	var probed *mediainfo.AudioProbe
+	q, known, probed, _ := frozenFileQualityProbe(ctx, probe, fileKind, path, declared...)
+	return q, known, probed
+}
+
+// frozenFileQualityProbe is FrozenFileQualityProbe with the audio probe's
+// error, nil when the kind is not probed: the import refuses a file the
+// probe found no audio in (unplayableAudio).
+func frozenFileQualityProbe(
+	ctx context.Context, probe AudioProber, fileKind commonv1.MediaKind, path string, declared ...string,
+) (commonv1.Quality, bool, *mediainfo.AudioProbe, error) {
+	var (
+		probed *mediainfo.AudioProbe
+		perr   error
+	)
 	if (fileKind == commonv1.MediaKindAlbum || fileKind == commonv1.MediaKindAudiobook) && probe != nil {
 		pctx, cancel := context.WithTimeout(ctx, AudioProbeTimeout)
 		ap, err := probe(pctx, path)
 		cancel()
+		perr = err
 		if err == nil {
 			probed = &ap
 			if fileKind == commonv1.MediaKindAlbum {
-				name := release.AudioFileQuality(ap.Codec, ap.BitrateKbps, ap.SampleBits).Name
+				name := release.AudioFileQuality(ap.Codec, ap.BitrateKbps, ap.SampleBits, ap.Rate.VBR, ap.Rate.Level).Name
 				if def, ok := quality.Lookup(ProfileKindFor(fileKind), name); ok {
-					return def.Quality, true, probed
+					return def.Quality, true, probed, nil
 				}
 			}
 		}
 	}
 	q, known := FrozenQuality(fileKind, path, declared...)
-	return q, known, probed
+	return q, known, probed, perr
+}
+
+// unplayableAudio is the error that makes an album's or an audiobook's
+// file no media to import, nil for one that is: an empty file, bytes no
+// demuxer accepts or damaged (mediainfo.ErrNotMedia, ErrDamaged), or a
+// container with no audio stream (mediainfo.ErrNoAudioStream). Each was
+// imported under its extension's quality before (2026-12-03 parity
+// audit) -- a zero-byte "01 - Track.flac" became the album's FLAC track --
+// where a video file the probe refuses is the release's fault
+// (notMediaRejection), and an unplayable file is worse than a missing one.
+// A probe that failed otherwise (out of time, abandoned) says nothing of
+// the file, which keeps its extension's quality.
+func unplayableAudio(err error) error {
+	switch {
+	case err == nil:
+		return nil
+	case errors.Is(err, mediainfo.ErrNotMedia), errors.Is(err, mediainfo.ErrDamaged), errors.Is(err, mediainfo.ErrNoAudioStream):
+		return err
+	}
+	return nil
 }
 
 // ReleaseYear is the calendar year of a provider release date, read in UTC,
@@ -251,4 +287,18 @@ func ReleaseTypeFor(fileKind commonv1.MediaKind) commonv1.ReleaseType {
 	default:
 		return ""
 	}
+}
+
+// errEmptyFile is a non-video file of no bytes.
+var errEmptyFile = fmt.Errorf("%w: the file is empty", mediainfo.ErrNotMedia)
+
+// emptyOrUnplayable is why a non-video file is no media to import, nil for
+// one that is: no bytes (a book or a comic is read by its extension alone,
+// so an empty one imported as an EPUB or a CBZ), or what unplayableAudio
+// makes of its audio probe's error.
+func emptyOrUnplayable(info os.FileInfo, probeErr error) error {
+	if info != nil && info.Size() == 0 {
+		return errEmptyFile
+	}
+	return unplayableAudio(probeErr)
 }

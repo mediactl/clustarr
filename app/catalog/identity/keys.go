@@ -214,13 +214,20 @@ func AuthorNameKeys(o client.Object) []string {
 	return DedupeNonEmpty(append(NameKeys(a.Status.Metadata.Name), NameKeys(a.Status.Metadata.SortName)...)...)
 }
 
-// ComicTitleKeys indexes a Comic under its clean title.
+// ComicTitleKeys indexes a Comic under its clean title and each of its
+// alternate titles, as a series is indexed under its alternate titles: a
+// manga is released under its romanized title as often as its English one
+// (MangaDex and AniList fill both).
 func ComicTitleKeys(o client.Object) []string {
 	c, ok := o.(*catalogv1alpha1.Comic)
 	if !ok || c.Status.Metadata == nil {
 		return nil
 	}
-	return DedupeNonEmpty(release.CleanTitle(c.Status.Metadata.Title))
+	keys := []string{release.CleanTitle(c.Status.Metadata.Title)}
+	for _, alt := range c.Status.Metadata.AlternateTitles {
+		keys = append(keys, release.CleanTitle(alt))
+	}
+	return DedupeNonEmpty(keys...)
 }
 
 // SeasonKey is IndexEpisodeSeriesSeason's value for a series' season.

@@ -810,7 +810,7 @@ func (r *Reconciler) ensureIssue(ctx context.Context, c *catalogv1alpha1.Comic, 
 		if i == 32 || cr.Name == "" {
 			break
 		}
-		statusAC = statusAC.WithCredits(catalogac.Credit().WithName(cr.Name).WithRole(cr.Role))
+		statusAC = statusAC.WithCredits(catalogac.Credit().WithName(k8s.SanitizeText(cr.Name)).WithRole(k8s.SanitizeText(cr.Role)))
 	}
 	if len(d.SourceIDs) > 0 {
 		statusAC = statusAC.WithSourceIDs(d.SourceIDs)

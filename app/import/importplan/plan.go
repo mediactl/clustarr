@@ -898,6 +898,12 @@ func (p *planner) planFrom(insp *schema.ImportInspection) planResult {
 		switch {
 		case multiFileKind(c.kind):
 			existing = appendUnique(existing, have)
+			if !manual && c.kind == commonv1.MediaKindAlbum {
+				// An album's track replaces that track's file alone
+				// (multiFileCompared); an audiobook's parts are replaced
+				// as a set below.
+				olds = sameTrack(compared, c.f.Frozen.Track)
+			}
 		case nonVideoKind(c.kind):
 			if len(compared) > 0 {
 				olds = compared[:1]
@@ -950,15 +956,26 @@ func (p *planner) planFrom(insp *schema.ImportInspection) planResult {
 		}
 		return refused(rs, none)
 	}
+	// An automatic upgrade of an audiobook replaces its parts all or
+	// nothing: its parts have no identity a part of another release could
+	// replace one by, so a release placed beside the old parts in part
+	// only would interleave two editions' chapters.
+	if !manual && kind == commonv1.MediaKindAudiobook {
+		if old := unrewritten(existing, dests); len(old) > 0 {
+			if len(rs) > 0 {
+				return planResult{class: commonv1.ImportClassNeedsPerson, message: detail(fmt.Sprintf(
+					"kept the audiobook's %d part(s): %d file(s) of this release are not imported, so it does not "+
+						"wholly replace them (%s)", len(old), len(rs), overrideHint), rs)}
+			}
+			for i := range old {
+				replaces = append(replaces, basisOf(&old[i]))
+			}
+		}
+	}
 	// A manual import of a multi-file item replaces the item's files all
 	// or nothing (P65).
 	if manual && multiFileKind(kind) {
-		var old []catalogv1alpha1.MediaFile
-		for _, mf := range existing {
-			if _, rewritten := dests[mf.Spec.Path]; !rewritten {
-				old = append(old, mf)
-			}
-		}
+		old := unrewritten(existing, dests)
 		if len(old) > 0 && len(rs) > 0 {
 			rs = append(rs, incidentalRejection("kept the item's %d earlier file(s), because %d file(s) of this release "+
 				"are not imported, so it does not wholly replace them", len(old), len(rs)))
@@ -1071,11 +1088,17 @@ func (p *planner) gate(rel string, c candidate, compared []catalogv1alpha1.Media
 	if manual {
 		return Rejection{}, false
 	}
-	if multiFileKind(c.kind) {
-		if len(compared) > 0 {
-			return needsPersonRejection("%s: %s %s already has %d file(s); adding to or replacing a multi-file item "+
-				"needs a manual import (%s)", rel, c.kind, c.keys[0], len(compared), overrideHint), true
+	if multiFileKind(c.kind) && len(compared) > 0 {
+		against, ok := multiFileCompared(prof, c, compared)
+		if !ok {
+			return needsPersonRejection("%s: %s %s already has %d file(s) the import cannot match to this one's track; "+
+				"adding to or replacing them needs a manual import (%s)", rel, c.kind, c.keys[0], len(compared), overrideHint), true
 		}
+		if len(against) == 0 {
+			return Rejection{}, false // fills a track the album lacks
+		}
+		compared = against
+	} else if multiFileKind(c.kind) {
 		return Rejection{}, false
 	}
 	cand := quality.Candidate{Quality: q}
@@ -1114,6 +1137,62 @@ func (p *planner) gate(rel string, c candidate, compared []catalogv1alpha1.Media
 		return verdictRejection(prof, e, q, text), true
 	}
 	return Rejection{}, false
+}
+
+// multiFileCompared is what an automatic import of one file of an album
+// or an audiobook that already has files is judged against (P64, as
+// revised 2026-12-03): an album's track against that track's file alone,
+// none when the album lacks the track, which the file then fills (Lidarr's
+// per-track import); an audiobook's part against the lowest of its parts,
+// the planner replacing every part when the release is an upgrade. ok is
+// false for an album with a file tied to no track (imported before design
+// D6 and not rescanned since): which track such a file is cannot be told,
+// so a person decides, as every multi-file import with files did before.
+func multiFileCompared(prof quality.Profile, c candidate, compared []catalogv1alpha1.MediaFile) ([]catalogv1alpha1.MediaFile, bool) {
+	switch c.kind {
+	case commonv1.MediaKindAlbum:
+		if c.f.Frozen.Track == "" {
+			return nil, false
+		}
+		for i := range compared {
+			if compared[i].Spec.MediaRef.Track == "" {
+				return nil, false
+			}
+		}
+		return sameTrack(compared, c.f.Frozen.Track), true
+	case commonv1.MediaKindAudiobook:
+		lowest := 0
+		for i := 1; i < len(compared); i++ {
+			if prof.Outranks(compared[lowest].Spec.Quality, compared[i].Spec.Quality) {
+				lowest = i
+			}
+		}
+		return compared[lowest : lowest+1], true
+	}
+	return nil, false
+}
+
+// sameTrack is the files of compared that hold track, "" matching none.
+func sameTrack(compared []catalogv1alpha1.MediaFile, track string) []catalogv1alpha1.MediaFile {
+	var out []catalogv1alpha1.MediaFile
+	for i := range compared {
+		if track != "" && compared[i].Spec.MediaRef.Track == track {
+			out = append(out, compared[i])
+		}
+	}
+	return out
+}
+
+// unrewritten is the files of existing whose paths this import does not
+// place a file at.
+func unrewritten(existing []catalogv1alpha1.MediaFile, dests map[string]string) []catalogv1alpha1.MediaFile {
+	var out []catalogv1alpha1.MediaFile
+	for _, mf := range existing {
+		if _, rewritten := dests[mf.Spec.Path]; !rewritten {
+			out = append(out, mf)
+		}
+	}
+	return out
 }
 
 // existingFor is every MediaFile backing any of c's items, each once.

@@ -168,10 +168,10 @@ func onlySeason(s *catalogv1alpha1.Series, season int32) bool {
 // decision Target: kind comic, monitored, available, and the identity of
 // the volume in season-search mode (the comic's titles, no issue and no
 // year, since a volume runs for years and takes any issue of the series).
-// pkg/decision has no identity rule for a comic volume yet, so until it
-// learns one every release is refused as UnknownItem -- the query still
-// feeds the release index the Issues' own index-only searches read. Its
-// owner is the Comic. It reads no Issue: the manager asks for a volume only
+// pkg/decision judges a release by its series alone (volumeRejection), and
+// the grab planner attributes each approved release to the Issues its
+// numbers name; the query also feeds the release index the Issues' own
+// index-only searches read. Its owner is the Comic. It reads no Issue: the manager asks for a volume only
 // when two or more of its monitored, released issues are missing.
 func (w *Worker) snapshotVolume(ctx context.Context, ns string, ref commonv1.MediaRef) (itemSnapshot, error) {
 	snap := itemSnapshot{

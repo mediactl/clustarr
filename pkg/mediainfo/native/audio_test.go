@@ -47,6 +47,15 @@ func TestProbeAudioReadsTheFixtures(t *testing.T) {
 
 	_, err = p.ProbeAudio(ctx, "../../../test/data/mediainfo/does-not-exist.mp3")
 	require.Error(t, err)
+
+	// A VBR MP3 says so in its first frame, which ffprobe does not report
+	// (2026-12-03: every V0 album file froze as Unknown).
+	v0, err := p.ProbeAudio(ctx, "../../../test/data/mediainfo/audio_mp3_lame_v0.mp3")
+	require.NoError(t, err)
+	assert.Equal(t, mediainfo.MP3Rate{VBR: true, Level: 0}, v0.Rate)
+	v2, err := p.ProbeAudio(ctx, "../../../test/data/mediainfo/audio_mp3_lame_v2.mp3")
+	require.NoError(t, err)
+	assert.Equal(t, mediainfo.MP3Rate{VBR: true, Level: 2}, v2.Rate)
 }
 
 // The Picard-tagged fixtures (2026-11-10 design D9, §6): a FLAC whose Vorbis

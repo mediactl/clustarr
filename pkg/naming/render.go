@@ -317,11 +317,12 @@ var tokenFuncs = map[string]tokenEntry{
 	// "{ (PartNumber:00)}" drops its brackets for a one-file audiobook.
 	"partnumber": {fn: func(c Context, pad, _ int) string { return padNonZero(c.PartNumber, pad) }},
 	"partcount":  {fn: func(c Context, pad, _ int) string { return padNonZero(c.PartCount, pad) }},
-	// "issue" reads the pre-formatted string field directly, not through
-	// padInt: Kavita issue numbers are strings like "001" or the decimal
-	// chapter form "025.5", already formatted upstream.
+	// "issue" is the issue number as stored ("1", "25.5", "1A"), a string
+	// rather than padInt's int; {issue:000} pads its leading digits to the
+	// width (PadIssue), as Mylar's and Kapowarr's default names do, so the
+	// files of a volume sort in order ("c001" ... "c010").
 	"comic series title": {fn: func(c Context, _, _ int) string { return c.ComicSeriesTitle }},
-	"issue":              {fn: func(c Context, _, _ int) string { return c.IssueNumber }},
+	"issue":              {fn: func(c Context, pad, _ int) string { return PadIssue(c.IssueNumber, pad) }},
 	// {Special Version} is Kapowarr's special_version: the Comic's
 	// spec.specialVersion as a label, empty for a normal run (design D10).
 	"special version": {fn: func(c Context, _, _ int) string { return c.SpecialVersion }},
@@ -354,6 +355,21 @@ func (e Engine) overrideOr(key, fallback string) string {
 		return v
 	}
 	return fallback
+}
+
+// PadIssue pads an issue number's leading run of digits with zeros to
+// width digits: "1" is "001" and "1.5" "001.5" at 3. A number whose digits
+// already fill width, or that does not start with a digit ("½", "A1"), is
+// as it was; so is any number at width 0.
+func PadIssue(issue string, width int) string {
+	end := 0
+	for end < len(issue) && issue[end] >= '0' && issue[end] <= '9' {
+		end++
+	}
+	if end == 0 || end >= width {
+		return issue
+	}
+	return strings.Repeat("0", width-end) + issue
 }
 
 func padInt(n, width int) string {

@@ -630,8 +630,24 @@ at 31 of 41 scenarios on the owner's word (13 passed; commit b7625e55 lists
 the failures and which of them were read); no scenario has run since with
 the fixes, so the suite is still owed.
 
-**The usenet engine fleet (2026-11-28), built, not deployed, not proven on
-kind.** Design and as-built record:
+**On talos as one engine since 2026-12-03 20:19Z (owner: "Move talos now, one
+engine"; the kind proof is still owed).** Talos's usenet engine was the
+pre-fleet Deployment on sha-06e0792, stranded because charts 0.6.24-0.6.30
+kept a manager role without `delete` on Deployments. A pod of that image
+waits for the NATS object stores ADR-0029 removed, so when clustarr-18's
+filer-store window scaled it 1->0->1 (14:40-15:02Z) it crash-looped, and usenet
+grabs were down 15:02-19:48Z. Stopgap at 19:48Z: the Deployment's image set
+to native sha-16c607a by hand (the binary still takes its arguments). Then a
+one-time `delete` on Deployments added to ClusterRole clustarr-manager by
+kubectl, and the Deployment nudged by an annotation: the controller retired
+it (foreground) and applied the StatefulSet `usenet-engine` of one
+(`usenet-engine-0`, identity usenet-0, claim usenet-scratch, talos-88) in
+about 10 s, which re-attached its transfers. The hand grant goes at the next
+Helm run, which is harmless now. **The next chart cut ships main's own
+deployments rule**; 0.6.24's rule is no longer needed.
+
+**The usenet engine fleet (2026-11-28), built, deployed on talos as one engine
+(above), not proven on kind.** Design and as-built record:
 `docs/superpowers/specs/2026-11-27-usenet-engine-fleet-design.md` (§13 is what
 was built and what was not). Connection pools across an account's hosts with
 quotas counted in the ledger, the usenet engine as a StatefulSet, per-node
@@ -808,6 +824,10 @@ Next, in order: a clustarr chart cut whose cluster-plex dependency carries
 releases), the poster in `test/e2e` with a stand-in receiver, the cutover
 on talos, then the deletion of cluster-plex's watch, `CLUSTARR_LIBRARY_DSN`
 and its read-only role.
+`manager plex preview` (2026-12-07) is the cutover's dry run: it sends the
+sync, each needed file and each item with `?dryRun=true`, built by the poster's
+own `List`, `File` and `FirstItems`, and prints a JSON summary of ids and plans
+(`docs/runbooks/plex-push-preview.md`); built, not yet run on talos.
 
 **The Live TV executor (ADR-0025 part 8, E1; 2026-12-02): live on talos
 since 20:21:45Z (Helm rev 345, chart 0.6.24, images `sha-3b15561`), proven
@@ -944,9 +964,10 @@ artwork from `s3.appkins.io` (`/art` a redirect or a per-request read), Live TV 
 rows the executor writes (`pkg/iptv/tables`, `LiveTVGuideService`). `ui/mirror`,
 `ui/projection`, the artwork index and cache and `liveTVStore` are deleted; guards in
 `test/guards/ui_data_test.go` and `ui_stateless_test.go`; an e2e memory budget (100
-MiB) written, not yet run on kind. Not deployed: the Movie CRD by hand, one manager
-start with `CLUSTARR_REMEDIATION_START=full`, `objectStorage.publicURL` and its route
-for s3.appkins.io, optionally `library.livetv.role`.
+MiB) written, not yet run on kind. Deployed on talos: revs 359-362 (chart 0.6.29),
+the dashboard's SQL activity lists at rev 364 (chart 0.6.30), and artwork from
+s3.appkins.io at revs 365-366, after the owner deleted the host's Cloudflare R2
+mapping (the stateless ui design, phase 5's rulings).
 
 **The declared kinds into Postgres (2026-12-03, ADR-0030 Accepted, owner: "Approve, push to
 main").** Movie, Series, Artist, Author and Comic are library kinds in the code, on branch
@@ -955,11 +976,12 @@ tasks 1-18, 21, 22 done): no informer of them in the manager, the ui or the agen
 tables with typed columns (44) and event triggers, the chart carrying no RBAC for them, a copy
 tool taking the five (`hack/librarycopy`: `--kind` list, refuses while the manager's lease is
 held, drops the events its inserts wrote) and the cutover runbook
-(`docs/runbooks/declared-kinds-into-postgres.md`, written, not rehearsed). The typed-columns
-phases 1-3b (columns, queries, events with the notifier, the activity columns) are pushed to
-main; **nothing is deployed**. The write bar is raised for MediaFile (about +120-140 µs under
-load, the subtitles activity columns kept) and the Movie/Series download-phase writes
-(+105 and +115 µs) are accepted, both by the owner. **Next:** cluster-plex's push cutover
-running on talos (the gate; cluster-plex tasks 23-25, or the fallback of two table sources),
-the kind rehearsal and e2e (tasks 19, 20), the one full run and the review (26, 27), then the
-talos cutover on the owner's word (28).
+(`docs/runbooks/declared-kinds-into-postgres.md`, rehearsed three times on kind,
+2026-12-03/04). The typed-columns phases 1-3b (columns, queries, events with the notifier,
+the activity columns) are deployed on talos (rev 364, chart 0.6.30). The write bar is raised
+for MediaFile (about +120-140 µs under load, the subtitles activity columns kept) and the
+Movie/Series download-phase writes (+105 and +115 µs) are accepted, both by the owner. The
+gate is met: cluster-plex runs in push mode on talos since rev 369 (2026-12-07 22:21Z, chart
+0.6.31; its first sync posted 18,456 files and removed none) and 3b85c99 at rev 370 (a file's
+own row is its fallback only while no other item's file hangs off it). The branch was merged
+to main on 2026-12-07 (owner: "Move on to step 3"); the talos cutover is the runbook's window.

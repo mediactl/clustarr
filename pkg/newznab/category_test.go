@@ -109,3 +109,13 @@ func TestByKind(t *testing.T) {
 		})
 	}
 }
+
+func TestWithParentsAddsEachLeafsFamilyOnce(t *testing.T) {
+	got := newznab.WithParents([]newznab.CategoryID{
+		newznab.CatBooksEBook, newznab.CatOtherMisc, newznab.CatBooksComics, newznab.CatMovies, newznab.CustomCategoryOffset + 7,
+	})
+	assert.Equal(t, []newznab.CategoryID{
+		newznab.CatBooksEBook, newznab.CatBooks, newznab.CatOtherMisc, newznab.CatOther,
+		newznab.CatBooksComics, newznab.CatMovies, newznab.CustomCategoryOffset + 7,
+	}, got)
+}

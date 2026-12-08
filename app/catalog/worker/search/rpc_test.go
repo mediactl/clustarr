@@ -151,3 +151,16 @@ func TestFakeSearchRPCRecordsRequestsAndReturnsCannedResponse(t *testing.T) {
 	require.EqualError(t, err, "boom")
 	require.Len(t, fake.Requests(), 2, "a failing call is still recorded")
 }
+
+func TestSearchIndexAsksForEachSubCategorysFamilyToo(t *testing.T) {
+	idx := &FakeIndexQuery{}
+	w := &Worker{Index: idx}
+	_, err := w.searchIndex(context.Background(), schema.SearchRequest{
+		Kind: commonv1.MediaKindBook, Text: "Frank Herbert Dune", Categories: []int32{7020, 8010},
+	})
+	require.NoError(t, err)
+	reqs := idx.Requests()
+	require.Len(t, reqs, 1)
+	require.Equal(t, "7020,7000,8010,8000", reqs[0].Filters["category"],
+		"a release a tracker filed under Books alone carries 7000 only")
+}

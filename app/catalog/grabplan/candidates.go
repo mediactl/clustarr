@@ -30,6 +30,7 @@ import (
 	"github.com/mediactl/clustarr/app/catalog/grabsource"
 	"github.com/mediactl/clustarr/app/intake"
 	"github.com/mediactl/clustarr/pkg/events/schema"
+	"github.com/mediactl/clustarr/pkg/k8s"
 )
 
 // Caps of an entry's release (ADR-0019 §6.3): a title is clamped on a rune
@@ -188,19 +189,19 @@ func DownloadRelease(rel commonv1.ReleaseInfo, score int32) catalogv1alpha1.Down
 		score = rel.FormatScore
 	}
 	out := catalogv1alpha1.DownloadRelease{
-		Title:        clamp(rel.Title, maxTitle),
+		Title:        clampText(rel.Title, maxTitle),
 		GUID:         rel.GUID,
 		IndexerRef:   clamp(rel.IndexerRef, maxRef),
-		IndexerName:  clamp(rel.IndexerName, maxRef),
+		IndexerName:  clampText(rel.IndexerName, maxRef),
 		InfoHash:     normalizeInfoHash(rel.InfoHash),
 		Protocol:     rel.Protocol,
 		SizeBytes:    rel.SizeBytes,
 		Quality:      rel.Quality,
 		Revision:     rel.Revision,
 		FormatScore:  score,
-		ReleaseGroup: clamp(rel.ReleaseGroup, maxText),
+		ReleaseGroup: clampText(rel.ReleaseGroup, maxText),
 	}
-	out.Edition = clamp(rel.Edition, maxText)
+	out.Edition = clampText(rel.Edition, maxText)
 	for _, l := range rel.Languages {
 		if len(out.Languages) == maxLangs {
 			break
@@ -245,6 +246,11 @@ func normalizeInfoHash(h string) string {
 func sourceEmpty(s commonv1.DownloadSource) bool {
 	return s.MagnetURL == nil && s.TorrentURL == nil && s.NZBURL == nil && s.IndexerDownload == nil
 }
+
+// clampText is s as status text, scrubbed of what an apply refuses
+// (k8s.SanitizeText: an indexer's title, group and edition are provider
+// text), then clamped. The ids and refs are keys and stay clamp.
+func clampText(s string, n int) string { return clamp(k8s.SanitizeText(s), n) }
 
 // clamp cuts s to at most n bytes on a rune boundary.
 func clamp(s string, n int) string {

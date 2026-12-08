@@ -622,3 +622,52 @@ func TestAFileNumberedPastASinglesTracksProposesTheAlbumOfItsTitle(t *testing.T)
 	}
 	assert.Equal(t, []string{"nachos-tape"}, proposed, "%v", got.Unmatched)
 }
+
+// A full scan settles the quality of a recorded file that froze with none
+// -- every VBR MP3 did until 2026-12-03, since ffprobe cannot say an MP3 is
+// VBR, and 1,183 album files on talos had no quality -- whether the walk
+// reads the file for its track (reattributeTrack) or only reports it, and
+// leaves a recorded quality to the record: the observation carries no
+// frozen fields for it.
+func TestAFullScanSettlesARecordedFilesMissingQuality(t *testing.T) {
+	const ns = "library"
+	animals := albumObj("animals", "pink-floyd", "animals-group", "Animals", "dogs", "pigs", "sheep")
+	f := newWalkFixture(t, catalogv1alpha1.RootFolderKindMusic, catalogv1alpha1.RootDefaults{QualityProfileRef: "lossless"},
+		artistObj("pink-floyd", "pf-mbid", "Pink Floyd"), animals)
+	dogs := filepath.Join("Pink Floyd", "Animals", "01 dogs.mp3")
+	pigs := filepath.Join("Pink Floyd", "Animals", "02 pigs.mp3")
+	sheep := filepath.Join("Pink Floyd", "Animals", "03 sheep.mp3")
+	f.plant(t, dogs, pigs, sheep)
+	f.w.ProbeAudio = func(_ context.Context, path string) (mediainfo.AudioProbe, error) {
+		rel, _ := filepath.Rel(f.root, path)
+		n := map[string]int{dogs: 1, pigs: 2, sheep: 3}[rel]
+		return mediainfo.AudioProbe{
+			Codec: "mp3", BitrateKbps: 245, Rate: mediainfo.MP3Rate{VBR: true, Level: 0},
+			Tags: &commonv1.MediaTags{Album: "Animals", Title: []string{"dogs", "pigs", "sheep"}[n-1], TrackNumber: int32(n)}, //nolint:gosec // three tracks
+		}, nil
+	}
+	record := func(rel, track string, q commonv1.Quality) client.Object {
+		return &catalogv1alpha1.MediaFile{
+			ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: "rec-" + filepath.Base(rel)[3:7]},
+			Spec: catalogv1alpha1.MediaFileSpec{
+				MediaRef: commonv1.MediaRef{Kind: commonv1.MediaKindAlbum, Name: "animals", Track: track},
+				Path:     filepath.Join(f.root, rel), Quality: q,
+			},
+		}
+	}
+	require.NoError(t, f.w.Client.Create(context.Background(), record(dogs, "dogs", commonv1.Quality{})))
+	require.NoError(t, f.w.Client.Create(context.Background(), record(pigs, "", commonv1.Quality{})))
+	require.NoError(t, f.w.Client.Create(context.Background(), record(sheep, "sheep", commonv1.Quality{Name: "Poor"})))
+
+	f.handle(t, false)
+	obs := f.bus.observed(t, f.root)
+	high := commonv1.Quality{Name: "High"}
+	require.Contains(t, obs, dogs)
+	require.NotNil(t, obs[dogs].Frozen, "a recorded file the walk reads for its track settles its quality")
+	assert.Equal(t, &high, obs[dogs].Frozen.Quality, "a V0 MP3 is High")
+	require.Contains(t, obs, pigs)
+	require.NotNil(t, obs[pigs].Frozen, "and so does one it only reports")
+	assert.Equal(t, &high, obs[pigs].Frozen.Quality)
+	require.Contains(t, obs, sheep)
+	assert.Nil(t, obs[sheep].Frozen, "a recorded quality is the record's")
+}

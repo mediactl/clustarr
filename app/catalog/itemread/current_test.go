@@ -100,11 +100,16 @@ func TestAMultiTrackAlbumWithFilesHasACurrentFile(t *testing.T) {
 	for name, tc := range map[string]struct {
 		trackFiles int32
 		quality    *commonv1.Quality
+		missing    bool
 		want       *decision.Current
 	}{
 		"ten tracks, files imported, none tied to a track": {trackFiles: 0, quality: &flac, want: &decision.Current{Quality: flac, FormatScore: 7}},
 		"ten tracks, every one tied":                       {trackFiles: 10, quality: &flac, want: &decision.Current{Quality: flac, FormatScore: 7}},
 		"no file":                                          {trackFiles: 0, quality: nil, want: nil},
+		// Lidarr's UpgradeDiskSpecification: a track missing skips the
+		// upgrade check, so a release of the same quality fills it.
+		"seven of ten tracks tied, three missing": {trackFiles: 7, quality: &flac, missing: true, want: nil},
+		"ten tracks, none tied, read as missing":  {trackFiles: 0, quality: &flac, missing: true, want: &decision.Current{Quality: flac, FormatScore: 7}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			album := &catalogv1alpha1.Album{ObjectMeta: metav1.ObjectMeta{Name: "kid-a", Namespace: "default"}}
@@ -112,6 +117,9 @@ func TestAMultiTrackAlbumWithFilesHasACurrentFile(t *testing.T) {
 			album.Status.TrackFileCount = tc.trackFiles
 			album.Status.FileQuality = tc.quality
 			album.Status.FileFormatScore = 7
+			if tc.missing {
+				album.Status.CutoffReason = commonv1.CutoffReasonTracksMissing
+			}
 			for i := range 10 {
 				album.Status.Tracks = append(album.Status.Tracks, catalogv1alpha1.Track{RecordingID: string(rune('a' + i)), Number: int32(i + 1)})
 			}
