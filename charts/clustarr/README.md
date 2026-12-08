@@ -619,6 +619,7 @@ template.
 | `image.registry` | Registry prefix for both images. | `ghcr.io` |
 | `image.pullPolicy` | `Always` \| `IfNotPresent` \| `Never`. | `IfNotPresent` |
 | `image.clustarr.repository`/`.tag` | The static image: `manager` and `ui`. An empty tag falls back to `.Chart.AppVersion`. | `mediactl/clustarr`, `""` |
+| `image.ui.repository`/`.tag` | The ui's: the clustarr image under a tag of its own, to deploy the ui ahead of the manager through the values (a `kubectl set image` is undone by the next Helm run). Moving it rolls the ui alone, its pod template's version label being its tag. Empty, the ui runs `image.clustarr`'s tag; clear it once that has caught up. | `mediactl/clustarr`, `""` |
 | `image.native.repository`/`.tag` | The FROM-scratch image: `agent`, `markers` and `transcode` on FFmpeg 9 and ONNX Runtime. Every agent, markers, the download engines and the transcode pools (NVIDIA pools included: the NVIDIA container runtime injects the driver, [ADR 0015](../../docs/adr/0015-no-cuda-image.md)) run it. | `mediactl/clustarr/native`, `""` |
 | `imagePullSecrets` | `[{name: ...}, ...]`. | `[]` |
 | `natsUrl` | External NATS URL; leave empty to use the bundled `nats` subchart. | `""` |
