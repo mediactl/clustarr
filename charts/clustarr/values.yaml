@@ -1071,19 +1071,20 @@ manager:
     enabled: false
     url: ""
     tokenSecret: ""
-  # The Plex users (the plex users design, amended 2026-12-03): the manager
-  # reconciles PlexUsers and PlexSharings -- invites, shares, their features
-  # and rating filters, the server's library catalog -- reaching plex.tv only
-  # through cluster-plex's /api/v1/plextv relay (url, default the subchart's
-  # workers Service on 8080) and the server's libraries on Plex itself
-  # (serverURL, default the subchart's Plex Service on 32400), with the token
-  # in plexLibrary.tokenSecret (default cluster-plex.plex.clustarr.tokenSecret).
-  # On wherever the subchart runs or url is set; a cluster-plex without the
-  # relay leaves every PlexUser PlexUnavailable, changing nothing.
+  # The Plex users (the plex users design, amended 2026-12-03 and
+  # 2026-12-08): the manager reconciles PlexUsers and PlexSharings --
+  # invites, shares, their features and rating filters, the server's library
+  # catalog -- calling plex.tv itself (tvURL, default https://plex.tv) and
+  # reading the server's libraries on Plex (serverURL, default the subchart's
+  # Plex Service on 32400), with the owner's token in plexLibrary.tokenSecret
+  # (default cluster-plex.plex.clustarr.tokenSecret), the Secret the Plex
+  # watchlist import lists and the plex MetadataProvider name too. On
+  # wherever the subchart runs or serverURL is set; without that Secret every
+  # PlexUser reads PlexUnavailable, changing nothing.
   plexUsers:
     enabled: true
-    url: ""
     serverURL: ""
+    tvURL: ""
   # Notifications (the typed-columns design 2026-12-03, phase 2): the manager's
   # leader posts the library events that match a rule -- a typed column of a
   # library object that moved, relayed on clustarr.library.<kind>.<event> --

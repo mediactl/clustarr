@@ -32,8 +32,8 @@ import (
 	"github.com/mediactl/clustarr/pkg/plex/sharing"
 )
 
-// plexToken reads the Plex server's token from --plex-token-secret at each
-// call, uncached, so a token cluster-plex rotates is the next call's.
+// plexToken reads the owner's Plex token from --plex-token-secret at each
+// call, uncached, so a rotated token is the next call's.
 func plexToken(mgr ctrl.Manager, o Options) func(context.Context) (string, error) {
 	secrets := mgr.GetAPIReader()
 	key := types.NamespacedName{Namespace: o.Namespace, Name: o.PlexTokenSecret}
@@ -51,11 +51,13 @@ func plexToken(mgr ctrl.Manager, o Options) func(context.Context) (string, error
 }
 
 // addPlexUsers registers the PlexUser and PlexSharing reconciler (the plex
-// users design, amended 2026-12-03): plex.tv through cluster-plex's relay at
-// --plex-api-url, the server's libraries from --plex-server-url. Without
-// both nothing is registered, and every PlexUser reads Pending.
+// users design, amended 2026-12-03 and 2026-12-08): plex.tv called directly
+// at --plex-tv-url with the owner's token, the one --plex-token-secret holds
+// for the Plex watchlist import lists and the plex MetadataProvider too; the
+// server's libraries from --plex-server-url. Without the server nothing is
+// registered, and every PlexUser reads Pending.
 func addPlexUsers(mgr ctrl.Manager, o Options) error {
-	if o.PlexAPIURL == "" || o.PlexServerURL == "" {
+	if o.PlexServerURL == "" {
 		return nil
 	}
 	if o.PlexTokenSecret == "" {
@@ -66,7 +68,7 @@ func addPlexUsers(mgr ctrl.Manager, o Options) error {
 		Client:   mgr.GetClient(),
 		Reader:   mgr.GetAPIReader(),
 		Server:   &sharing.Server{BaseURL: o.PlexServerURL, Token: token},
-		TV:       &sharing.TV{BaseURL: strings.TrimRight(o.PlexAPIURL, "/") + sharing.RelayPath, Token: token},
+		TV:       &sharing.TV{BaseURL: strings.TrimRight(o.PlexTVURL, "/"), Token: token},
 		Recorder: mgr.GetEventRecorder("plexusers"),
 		Now:      time.Now,
 	}

@@ -233,6 +233,63 @@ type ListDefaults struct {
 	Tags []string `json:"tags,omitempty"`
 }
 
+// ListLibraries sort what a list adds into the library it belongs in --
+// Movies, TV Shows or Anime -- each with a switch, a root folder and a
+// quality profile over spec.defaults' (owner, 2026-12-08: "allow
+// categorizing the media to import and selecting the correct root folder and
+// quality profile per library"). When TV or Anime is switched off, or
+// Anime names its own root folder, a series is sorted before it is added,
+// by its metadata and the rule the catalog's anime classification uses
+// (TheTVDB's genre "Anime"): an anime is then created under the Anime
+// library's root folder with its profile, and the anime defaults of the
+// root folder it would otherwise be created under do not apply to it; a
+// series whose metadata the gateway cannot answer is not added until it
+// can. Otherwise an anime is created as TV's, and moved by that root
+// folder's anime defaults as any anime is. A film is not sorted: an anime
+// film stays in Movies, as a root folder's anime defaults keep it
+// (RootFolder defaults.anime.rootFolderRef).
+//
+// +kubebuilder:validation:XValidation:rule="!has(self.anime) || !has(self.anime.qualityProfileRef) || has(self.anime.rootFolderRef)",message="libraries.anime names a quality profile only with its root folder: without one an anime takes its root folder's anime defaults"
+type ListLibraries struct {
+	// Movies is where a film the list adds goes.
+	// +optional
+	Movies *ListLibrary `json:"movies,omitempty"`
+
+	// TV is where a series the list adds goes when its metadata is not anime.
+	// Its root folder is a series root folder that is not an anime root.
+	// +optional
+	TV *ListLibrary `json:"tv,omitempty"`
+
+	// Anime is where a series the list adds goes when its metadata is anime.
+	// Its root folder is an anime root (a series root folder whose default
+	// series type is anime); the series takes the anime series type. With
+	// no root folder an anime goes where TV's would, its root folder's anime
+	// defaults then moving it as they move any anime.
+	// +optional
+	Anime *ListLibrary `json:"anime,omitempty"`
+}
+
+// ListLibrary is one library's share of a list: whether the list adds what
+// belongs in it, and where.
+type ListLibrary struct {
+	// Enabled adds what belongs in this library. Off, the list adds none of
+	// it and only records it as listed, so another list still sees it
+	// wanted.
+	// +optional
+	// +kubebuilder:default=true
+	Enabled *bool `json:"enabled,omitempty"`
+
+	// RootFolderRef is the root folder this library's items are added
+	// under. Empty: the list's default (for Anime, TV Shows').
+	// +optional
+	RootFolderRef string `json:"rootFolderRef,omitempty"`
+
+	// QualityProfileRef is the quality profile this library's items are
+	// added with. Empty: the list's default (for Anime, its root folder's).
+	// +optional
+	QualityProfileRef string `json:"qualityProfileRef,omitempty"`
+}
+
 // ListedMetadata is what a list puts on every catalog item it names --
 // one it added and one that was in the library already, by hand, by a scan
 // or by another list -- so the list's items can be told apart afterwards:
@@ -379,6 +436,12 @@ type ImportListSpec struct {
 	// Defaults are applied to every catalog item this list adds.
 	// +required
 	Defaults ListDefaults `json:"defaults"`
+
+	// Libraries sort the films and series the list adds into Movies, TV
+	// Shows and Anime, each with a switch, a root folder and a quality
+	// profile over Defaults'. Absent adds every entry with Defaults'.
+	// +optional
+	Libraries *ListLibraries `json:"libraries,omitempty"`
 
 	// Listed is put on every item the list names, whoever added it, and
 	// taken off when the list no longer names it.

@@ -33,7 +33,7 @@ import (
 //
 // PlexUser is one person's share of the Plex server -- its libraries,
 // features and content restrictions -- declared as a resource;
-// the manager reconciles it into plex.tv, through cluster-plex.
+// the manager reconciles it into plex.tv.
 type PlexUserApplyConfiguration struct {
 	v1.TypeMetaApplyConfiguration    `json:""`
 	*v1.ObjectMetaApplyConfiguration `json:"metadata,omitempty"`

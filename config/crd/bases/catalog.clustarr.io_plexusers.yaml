@@ -38,7 +38,7 @@ spec:
         description: |-
           PlexUser is one person's share of the Plex server -- its libraries,
           features and content restrictions -- declared as a resource;
-          the manager reconciles it into plex.tv, through cluster-plex.
+          the manager reconciles it into plex.tv.
         properties:
           apiVersion:
             description: |-
@@ -97,8 +97,10 @@ spec:
                       Plex's allowSync.
                     type: boolean
                   allowLiveTV:
-                    description: 'AllowLiveTV lets the user watch Live TV: Plex''s
-                      allowChannels.'
+                    description: |-
+                      AllowLiveTV lets the user watch Live TV and the DVR: plex.tv's
+                      allowTuners. plex.tv gives it to members of the owner's Plex Home
+                      alone: a friend's stays off, and the Synced condition says so.
                     type: boolean
                   libraries:
                     description: |-
@@ -399,8 +401,10 @@ spec:
                       Plex's allowSync.
                     type: boolean
                   allowLiveTV:
-                    description: 'AllowLiveTV lets the user watch Live TV: Plex''s
-                      allowChannels.'
+                    description: |-
+                      AllowLiveTV lets the user watch Live TV and the DVR: plex.tv's
+                      allowTuners. plex.tv gives it to members of the owner's Plex Home
+                      alone: a friend's stays off, and the Synced condition says so.
                     type: boolean
                   libraries:
                     description: |-

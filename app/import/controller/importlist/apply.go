@@ -395,11 +395,15 @@ func classifierOwnsProfile(managed []metav1.ManagedFieldsEntry) bool {
 func (r *Reconciler) unmonitor(ctx context.Context, il *catalogv1alpha1.ImportList, si importliststate.StoredItem) error {
 	item := si.Item
 	item.Monitored = new(false)
-	var err error
+	// The profile the item was added with: its library's (spec.libraries).
+	defaults, err := r.defaultsFor(ctx, il, si.Library)
+	if err != nil {
+		return fmt.Errorf("importlist: unmonitor %s %s: %w", si.ObjectKind, si.ObjectName, err)
+	}
 	if si.ObjectKind == string(commonv1.MediaKindSeries) {
-		_, err = applySeries(ctx, r.Client, r.apiReader(), il.Namespace, il.Name, si.ObjectName, item, il.Spec.Defaults, si.ResolvedID)
+		_, err = applySeries(ctx, r.Client, r.apiReader(), il.Namespace, il.Name, si.ObjectName, item, defaults, si.ResolvedID)
 	} else {
-		_, err = applyMovie(ctx, r.Client, r.apiReader(), il.Namespace, il.Name, si.ObjectName, item, il.Spec.Defaults, si.ResolvedID)
+		_, err = applyMovie(ctx, r.Client, r.apiReader(), il.Namespace, il.Name, si.ObjectName, item, defaults, si.ResolvedID)
 	}
 	if err != nil {
 		return fmt.Errorf("importlist: unmonitor %s %s: %w", si.ObjectKind, si.ObjectName, err)

@@ -85,7 +85,7 @@ func TestThePassOwnsStatusAndTheFinalizer(t *testing.T) {
 	require.NoError(t, c.Create(ctx, &catalogv1alpha1.PlexSharing{ObjectMeta: metav1.ObjectMeta{Name: "plex", Namespace: ns}}))
 
 	assert.Equal(t, 5*time.Minute, pass().RequeueAfter)
-	assert.Equal(t, 1, f.Count(http.MethodPut, "/api/servers/"+sharingtest.Machine+"/shared_servers/77"))
+	assert.Equal(t, 1, f.Count(http.MethodPost, "/api/v2/shared_servers/77"), "the share brought to the spec in one update")
 
 	var got catalogv1alpha1.PlexUser
 	require.NoError(t, c.Get(ctx, client.ObjectKeyFromObject(u), &got))

@@ -66,14 +66,18 @@ creates those at runtime, owned by the object that asked for them.
 {{- if $postsLibrary }}
 {{- $managerArgs = append $managerArgs (printf "--plex-library-url=%s" (default (printf "http://%s-workers.%s.svc:8080" $plexName .Release.Namespace) $plexLibrary.url)) }}
 {{- end }}
-{{- /* The Plex users (the plex users design, amended 2026-12-03): the
-       manager reconciles PlexUsers and PlexSharings, reaching plex.tv only
-       through cluster-plex's relay and the libraries on Plex itself. */}}
+{{- /* The Plex users (the plex users design, amended 2026-12-03 and
+       2026-12-08): the manager reconciles PlexUsers and PlexSharings,
+       calling plex.tv itself with the owner's token (the plex-token Secret
+       the Plex watchlist import lists and the plex MetadataProvider name)
+       and reading the libraries on Plex itself. */}}
 {{- $plexUsers := .Values.manager.plexUsers }}
-{{- $reconcilesUsers := and $plexUsers.enabled (or $plexUsers.url $plex.enabled) }}
+{{- $reconcilesUsers := and $plexUsers.enabled (or $plexUsers.serverURL $plex.enabled) }}
 {{- if $reconcilesUsers }}
-{{- $managerArgs = append $managerArgs (printf "--plex-api-url=%s" (default (printf "http://%s-workers.%s.svc:8080" $plexName .Release.Namespace) $plexUsers.url)) }}
 {{- $managerArgs = append $managerArgs (printf "--plex-server-url=%s" (default (printf "http://%s.%s.svc:32400" $plexName .Release.Namespace) $plexUsers.serverURL)) }}
+{{- with $plexUsers.tvURL }}
+{{- $managerArgs = append $managerArgs (printf "--plex-tv-url=%s" .) }}
+{{- end }}
 {{- end }}
 {{- /* Notifications (the typed-columns design, phase 2): off unless enabled
        with a Secret named. */}}

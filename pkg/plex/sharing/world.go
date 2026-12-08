@@ -41,13 +41,13 @@ type World struct {
 
 	tv     *TV
 	mu     sync.Mutex
-	shares map[int64][]Section
+	shares map[int64]*Share
 }
 
 // Load reads Plex and plex.tv for a pass: the identity, the catalog and
 // plex.tv's ids for its sections, the users and the pending invites.
 func Load(ctx context.Context, server *Server, tv *TV) (*World, error) {
-	w := &World{tv: tv, shares: map[int64][]Section{}}
+	w := &World{tv: tv, shares: map[int64]*Share{}}
 	var err error
 	if w.Server, err = server.Identity(ctx); err != nil {
 		return nil, fmt.Errorf("read Plex's identity: %w", err)
@@ -144,20 +144,28 @@ func (w *World) Match(account string, id int64) (*User, *Invite) {
 	return user, nil
 }
 
-// Shared is a share's sections, those it holds marked Shared; read once a
-// pass.
-func (w *World) Shared(ctx context.Context, shareID int64) ([]Section, error) {
+// Share is a share as plex.tv holds it -- its sections and settings -- read
+// once a pass, or again after Forget.
+func (w *World) Share(ctx context.Context, shareID int64) (*Share, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if s, ok := w.shares[shareID]; ok {
 		return s, nil
 	}
-	s, err := w.tv.SharedServer(ctx, w.Server.MachineID, shareID)
+	s, err := w.tv.Share(ctx, shareID)
 	if err != nil {
 		return nil, err
 	}
 	w.shares[shareID] = s
 	return s, nil
+}
+
+// Forget drops a share read, so that the next Share asks plex.tv: after an
+// update, what plex.tv kept of it.
+func (w *World) Forget(shareID int64) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	delete(w.shares, shareID)
 }
 
 // Resolve is the plex.tv section ids a share names, by title: every library

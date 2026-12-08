@@ -23,10 +23,11 @@ import (
 
 // Plex users, shares and invites
 // (docs/superpowers/specs/2026-12-02-plex-users-design.md, as amended
-// 2026-12-03): a PlexUser is one person's share of the Plex server, a
-// PlexInvite a link that makes PlexUsers, a PlexSharing the server's library
-// catalog. The manager reconciles PlexUser and PlexSharing into plex.tv
-// (app/catalog/controller/plex/users), through cluster-plex's API, and is
+// 2026-12-03 and 2026-12-08): a PlexUser is one person's share of the Plex
+// server, a PlexInvite a link that makes PlexUsers, a PlexSharing the
+// server's library catalog. The manager reconciles PlexUser and PlexSharing
+// into plex.tv (app/catalog/controller/plex/users), calling plex.tv with the
+// plex-token Secret's account token, and is
 // the only writer of their status and of PlexUser's finalizer; their spec
 // is the UI's, kubectl's or Terraform's.
 
@@ -73,6 +74,11 @@ const (
 	PlexUserReasonLibraryNotFound = "LibraryNotFound"
 	PlexUserReasonRefused         = "Refused"
 	PlexUserReasonPlexUnavailable = "PlexUnavailable"
+	// PlexUserReasonNotKept: plex.tv took the update of an accepted share
+	// and kept something other than the spec states (Live TV for a friend
+	// outside the owner's Plex Home stays off). The update is not sent
+	// again until the spec, or the share, changes.
+	PlexUserReasonNotKept = "NotKept"
 )
 
 // PlexContentFilter is Plex's filter of one library type for a share:
@@ -150,7 +156,9 @@ type PlexShare struct {
 	// +optional
 	AllowDownloads bool `json:"allowDownloads,omitempty"`
 
-	// AllowLiveTV lets the user watch Live TV: Plex's allowChannels.
+	// AllowLiveTV lets the user watch Live TV and the DVR: plex.tv's
+	// allowTuners. plex.tv gives it to members of the owner's Plex Home
+	// alone: a friend's stays off, and the Synced condition says so.
 	// +optional
 	AllowLiveTV bool `json:"allowLiveTV,omitempty"`
 
@@ -272,7 +280,7 @@ type PlexUserStatus struct {
 
 // PlexUser is one person's share of the Plex server -- its libraries,
 // features and content restrictions -- declared as a resource;
-// the manager reconciles it into plex.tv, through cluster-plex.
+// the manager reconciles it into plex.tv.
 type PlexUser struct {
 	metav1.TypeMeta   `json:",inline"`
 	metav1.ObjectMeta `json:"metadata,omitempty"`

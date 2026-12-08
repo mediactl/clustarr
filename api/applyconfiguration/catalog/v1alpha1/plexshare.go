@@ -31,7 +31,9 @@ type PlexShareApplyConfiguration struct {
 	// AllowDownloads lets the user download items to their devices:
 	// Plex's allowSync.
 	AllowDownloads *bool `json:"allowDownloads,omitempty"`
-	// AllowLiveTV lets the user watch Live TV: Plex's allowChannels.
+	// AllowLiveTV lets the user watch Live TV and the DVR: plex.tv's
+	// allowTuners. plex.tv gives it to members of the owner's Plex Home
+	// alone: a friend's stays off, and the Synced condition says so.
 	AllowLiveTV *bool `json:"allowLiveTV,omitempty"`
 	// AllowCameraUpload lets the user upload photos from a phone: Plex's
 	// allowCameraUpload.

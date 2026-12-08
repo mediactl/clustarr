@@ -17,14 +17,14 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 // Package users reconciles PlexUsers and PlexSharings into plex.tv and Plex
 // (docs/superpowers/specs/2026-12-02-plex-users-design.md, as amended
-// 2026-12-03): a PlexUser is one person's share of the server -- invited,
-// brought to its libraries, features and filters, removed when it expires
-// or is deleted -- and a PlexSharing's status carries the server's library
-// catalog and the shares no PlexUser declares. The manager owns both kinds
-// end to end: their status and PlexUser's finalizer are written here, and
-// Plex is reached only through cluster-plex -- the server's own API for its
-// libraries, and cluster-plex's plex.tv relay for the sharing calls
-// (ADR-0027's amendment of 2026-12-03).
+// 2026-12-03 and 2026-12-08): a PlexUser is one person's share of the
+// server -- invited, brought to its libraries, features and filters, removed
+// when it expires or is deleted -- and a PlexSharing's status carries the
+// server's library catalog and the shares no PlexUser declares. The manager
+// owns both kinds end to end: their status and PlexUser's finalizer are
+// written here; the server's libraries are read from Plex's own API, and
+// plex.tv is called directly on the owner's token (ADR-0027's amendments of
+// 2026-12-03 and 2026-12-08).
 package users
 
 import (

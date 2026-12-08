@@ -969,7 +969,35 @@ again in the controller): those are read as instructions, and
 `catalog.clustarr.io/delete` on a list's 755 films would remove them.
 cluster-plex writes an item's `spec.tags` as Plex labels beside its
 keywords, so a smart PlexCollection filtering `label is <tag>` gathers a
-list: talos's Criterion Collection is the `great-films` list's tag. catalog seeds a MetadataProvider for every
+list: talos's Criterion Collection is the `great-films` list's tag.
+
+**An import list's libraries (owner, 2026-12-08: "the plex import list
+should allow categorizing the media to import and selecting the correct
+root folder and quality profile per library"; any list type, the owner
+chose).** `spec.libraries.{movies,tv,anime}` each carry `enabled` (default
+on), `rootFolderRef` and `qualityProfileRef` over `spec.defaults`'; the
+settings form draws them first, after Provider, each library's dropdowns
+offering only its own kind (`ofClass`). A list sorts a series before adding
+it only when that decides something (`importliststate.SortsSeries`: TV or
+Anime switched off, or Anime naming its own root folder): the import agent
+asks the gateway's lookup verb for the series and applies
+`metadata.SeriesIsAnime`, the catalog classifier's own rule (TheTVDB genre
+"Anime"), and the list creates an anime under the Anime root folder with
+its profile (none: that root folder's default) and the anime series type,
+so a root folder's anime defaults never move it; a series the gateway
+cannot answer waits for the next sync, and a switched-off library's entries
+are recorded as listed only. A library's root folder must be its own
+(`defaultsFor`: a movie root, a non-anime series root, an anime root),
+else that library adds nothing and the list's lastError says why. Films
+are not sorted: an anime film stays in Movies, as root folders already
+keep it. An Anime profile without its root folder is refused (CEL): the
+root folder's anime defaults would replace it. A remembered item records
+its library (`StoredItem.Library`), so an unmonitor re-declares the profile
+it was added with. Tests: `app/import/worker/importlist/libraries_envtest_test.go`
+end to end through the worker and the controller (each falsified), the
+admission rule, `importliststate`'s table.
+
+catalog seeds a MetadataProvider for every
 type that needs no key (`metadataprovider.SeedDefaults`: MusicBrainz,
 Cover Art Archive, Open Library, Audnexus, MangaDex, AniList, Kitsu,
 Anime-Lists) in its own namespace at start, create-only, skipping a type

@@ -26,6 +26,7 @@ import (
 	"strings"
 	"time"
 
+	"k8s.io/apimachinery/pkg/api/equality"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	catalogv1alpha1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
@@ -78,6 +79,20 @@ func unavailable(prev catalogv1alpha1.PlexUserStatus, err error) (catalogv1alpha
 	return prev, verdict{Reason: catalogv1alpha1.PlexUserReasonPlexUnavailable, Message: err.Error()}
 }
 
+// shareFailed is the status of a sync whose read of the share, or update of
+// it, plex.tv did not answer: the account and its last use as this pass
+// read them, the share and the generation as the last sync recorded them.
+// (The whole of prev kept the account's last use at the day the share's
+// update first failed: "seen 2026-12-03" for a user seen that day.)
+func shareFailed(st, prev catalogv1alpha1.PlexUserStatus, err error) (catalogv1alpha1.PlexUserStatus, verdict) {
+	st.ObservedGeneration, st.State, st.Libraries, st.Observed = prev.ObservedGeneration, prev.State, prev.Libraries, prev.Observed
+	reason := catalogv1alpha1.PlexUserReasonPlexUnavailable
+	if sharing.Refused(err) {
+		reason = catalogv1alpha1.PlexUserReasonRefused
+	}
+	return st, verdict{Reason: reason, Message: err.Error()}
+}
+
 // filterOf is a PlexContentFilter as plex.tv's filter.
 func filterOf(f *catalogv1alpha1.PlexContentFilter) sharing.Filter {
 	if f == nil {
@@ -89,7 +104,7 @@ func filterOf(f *catalogv1alpha1.PlexContentFilter) sharing.Filter {
 // settingsOf are a share's features and filters as plex.tv keeps them.
 // Plex filters music by labels alone.
 func settingsOf(s catalogv1alpha1.PlexShare) sharing.Settings {
-	set := sharing.Settings{AllowSync: s.AllowDownloads, AllowCameraUpload: s.AllowCameraUpload, AllowChannels: s.AllowLiveTV}
+	set := sharing.Settings{AllowSync: s.AllowDownloads, AllowCameraUpload: s.AllowCameraUpload, AllowTuners: s.AllowLiveTV}
 	if r := s.Restrictions; r != nil {
 		set.Movies, set.Television = filterOf(r.Movies), filterOf(r.Television)
 		music := filterOf(r.Music)
@@ -100,7 +115,7 @@ func settingsOf(s catalogv1alpha1.PlexShare) sharing.Settings {
 
 // shareOf is the share Plex holds: the sections' titles and the settings.
 func shareOf(titles []string, s sharing.Settings) catalogv1alpha1.PlexShare {
-	sh := catalogv1alpha1.PlexShare{Libraries: titles, AllowDownloads: s.AllowSync, AllowLiveTV: s.AllowChannels, AllowCameraUpload: s.AllowCameraUpload}
+	sh := catalogv1alpha1.PlexShare{Libraries: titles, AllowDownloads: s.AllowSync, AllowLiveTV: s.AllowTuners, AllowCameraUpload: s.AllowCameraUpload}
 	r := &catalogv1alpha1.PlexRestrictions{}
 	for _, f := range []struct {
 		dst **catalogv1alpha1.PlexContentFilter
@@ -203,7 +218,7 @@ func (r *Reconciler) syncUser(ctx context.Context, w *sharing.World, u *catalogv
 
 	switch {
 	case srv != nil && !srv.Pending:
-		return r.syncShare(ctx, w, st, prev, tvu, srv, ids, want)
+		return r.syncShare(ctx, w, st, prev, gen, srv, ids, len(spec.Share.Libraries) == 0, want)
 	case srv != nil || inv != nil:
 		// A pending invite is not edited: the share is brought to the spec
 		// once it is accepted.
@@ -256,65 +271,88 @@ func (r *Reconciler) syncUser(ctx context.Context, w *sharing.World, u *catalogv
 	return unavailable(prev, err)
 }
 
-// syncShare is an accepted share: its sections, then its settings, brought
-// to the spec.
-func (r *Reconciler) syncShare(ctx context.Context, w *sharing.World, st, prev catalogv1alpha1.PlexUserStatus,
-	tvu *sharing.User, srv *sharing.UserServer, ids []int64, want sharing.Settings,
+// syncShare is an accepted share brought to the spec: its sections and its
+// settings in one update of plex.tv's share (all: every library, those
+// added later too), then the share read again, since plex.tv can keep less
+// than it is asked -- Live TV for a friend outside the owner's Plex Home
+// stays off. A share plex.tv kept other than the spec is not updated again
+// while the spec's generation and the share stay as they were after the
+// update: no update is sent every pass for a setting plex.tv will not keep.
+func (r *Reconciler) syncShare(ctx context.Context, w *sharing.World, st, prev catalogv1alpha1.PlexUserStatus, gen int64,
+	srv *sharing.UserServer, ids []int64, all bool, want sharing.Settings,
 ) (catalogv1alpha1.PlexUserStatus, verdict) {
-	held, err := w.Shared(ctx, srv.ID)
+	sh, err := w.Share(ctx, srv.ID)
 	if err != nil {
-		return unavailable(prev, err)
+		return shareFailed(st, prev, err)
 	}
-	var heldIDs []int64
-	for _, sec := range held {
-		if sec.Shared {
-			heldIDs = append(heldIDs, sec.ID)
-		}
-	}
-	var changed []string
-	if !sameIDs(heldIDs, ids) {
-		if err := r.TV.UpdateSections(ctx, w.Server.MachineID, srv.ID, ids); err != nil {
-			return unavailable(prev, err)
-		}
-		changed = append(changed, "libraries")
-		heldIDs = ids
-	}
-	cur := sharing.SettingsOf(*tvu)
-	if !cur.Equal(want) {
-		if err := r.TV.UpdateSettings(ctx, tvu.ID, want); err != nil {
-			return unavailable(prev, err)
-		}
-		changed = append(changed, "features and restrictions")
-		cur = want
-	}
-	var now []sharing.Section
-	for _, sec := range held {
-		if slices.Contains(heldIDs, sec.ID) {
-			now = append(now, sec)
-		}
-	}
-	// The sections an update added are not in held: take them from the
-	// server's.
-	for _, id := range heldIDs {
-		if !slices.ContainsFunc(now, func(x sharing.Section) bool { return x.ID == id }) {
-			if sec, ok := w.Section(id); ok {
-				now = append(now, sec)
+	updated := false
+	if !sameLibraries(sh, ids, all) || !sh.Settings.Equal(want) {
+		if obs := observedShare(sh); !askedBefore(prev, gen, obs) {
+			if err := r.TV.UpdateShare(ctx, sh, ids, all, want); err != nil {
+				return shareFailed(st, prev, err)
+			}
+			updated = true
+			w.Forget(srv.ID)
+			if sh, err = w.Share(ctx, srv.ID); err != nil {
+				return shareFailed(st, prev, fmt.Errorf("read the share after updating it: %w", err))
 			}
 		}
 	}
-	titles := make([]string, 0, len(now))
-	for _, sec := range now {
-		titles = append(titles, sec.Title)
-	}
-	obs := shareOf(capped(titles, maxLibraries), cur)
+	obs := observedShare(sh)
 	st.State = catalogv1alpha1.PlexUserActive
 	st.Observed = &obs
-	st.Libraries = userLibraries(w, now, obs.Restrictions)
-	msg := "plex.tv holds the share the spec states"
-	if len(changed) > 0 {
-		msg = "brought plex.tv's " + strings.Join(changed, " and ") + " to the spec"
+	st.Libraries = userLibraries(w, sh.Sections, obs.Restrictions)
+
+	var kept []string
+	if !sameLibraries(sh, ids, all) {
+		kept = append(kept, "the libraries")
 	}
-	return st, verdict{Reason: catalogv1alpha1.PlexUserReasonSynced, Message: msg}
+	kept = append(kept, sh.Settings.Differences(want)...)
+	if len(kept) > 0 {
+		msg := "plex.tv keeps " + strings.Join(kept, ", ") + " other than the spec states"
+		if want.AllowTuners && !sh.Settings.AllowTuners && !sh.Home {
+			msg += "; plex.tv gives Live TV to members of the owner's Plex Home alone"
+		}
+		msg += "; the share is not updated again until the spec or the share changes"
+		return st, verdict{Reason: catalogv1alpha1.PlexUserReasonNotKept, Message: msg}
+	}
+	if updated {
+		return st, verdict{Reason: catalogv1alpha1.PlexUserReasonSynced, Message: "brought plex.tv's share to the spec"}
+	}
+	return st, verdict{Reason: catalogv1alpha1.PlexUserReasonSynced, Message: "plex.tv holds the share the spec states"}
+}
+
+// observedShare is a share as the status lists it: its sections' titles and
+// its settings.
+func observedShare(sh *sharing.Share) catalogv1alpha1.PlexShare {
+	titles := make([]string, 0, len(sh.Sections))
+	for _, sec := range sh.Sections {
+		titles = append(titles, sec.Title)
+	}
+	return shareOf(capped(titles, maxLibraries), sh.Settings)
+}
+
+// askedBefore is whether this generation's update was sent already and
+// plex.tv kept the share as it holds it now: the last sync of the same
+// generation ended NotKept (or Refused) over the same observed share.
+func askedBefore(prev catalogv1alpha1.PlexUserStatus, gen int64, obs catalogv1alpha1.PlexShare) bool {
+	c := syncedOf(prev.Conditions)
+	if c == nil || c.ObservedGeneration != gen || prev.Observed == nil {
+		return false
+	}
+	if c.Reason != catalogv1alpha1.PlexUserReasonNotKept && c.Reason != catalogv1alpha1.PlexUserReasonRefused {
+		return false
+	}
+	return equality.Semantic.DeepEqual(*prev.Observed, obs)
+}
+
+// sameLibraries is whether a share holds the sections the spec names:
+// every library (all) or exactly ids.
+func sameLibraries(sh *sharing.Share, ids []int64, all bool) bool {
+	if all {
+		return sh.AllLibraries
+	}
+	return !sh.AllLibraries && sameIDs(sh.SectionIDs(), ids)
 }
 
 // remove ends a share or cancels an invite, whichever the account has; a
@@ -373,14 +411,14 @@ func (r *Reconciler) syncSharing(ctx context.Context, w *sharing.World, ps *cata
 		var titles []string
 		if !srv.Pending {
 			row.State = catalogv1alpha1.PlexUserActive
-			held, err := w.Shared(ctx, srv.ID)
+			sh, err := w.Share(ctx, srv.ID)
 			if err != nil && !errors.Is(err, sharing.ErrNotFound) {
 				return prev, verdict{Reason: catalogv1alpha1.PlexUserReasonPlexUnavailable, Message: err.Error()}
 			}
-			for _, sec := range held {
-				if sec.Shared {
-					titles = append(titles, sec.Title)
-				}
+			if sh != nil {
+				row.Share = observedShare(sh)
+				unmanaged = append(unmanaged, row)
+				continue
 			}
 		}
 		row.Share = shareOf(capped(titles, maxLibraries), sharing.SettingsOf(*u))

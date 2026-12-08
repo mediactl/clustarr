@@ -946,6 +946,32 @@ plex.tv. **Next:** a cluster-plex image with the relay and a clustarr image
 with the reconciler, rolled together; the first pass only reads unless a
 PlexUser exists (design, "Reconciling (the manager)").
 
+**plex.tv called directly (2026-12-08, owner: "Direct, shared plex-token").**
+On talos the first PlexUser read `PlexUnavailable: plex.tv PUT
+/api/v2/sharings/{id}: 404`: plex.tv no longer has that write, the fake
+answered any PUT 200, Live TV was sent as the retired `allowChannels`, and a
+failed write kept the whole previous status, so "seen" stayed at the last
+success. Now `pkg/plex/sharing` calls plex.tv itself (`--plex-tv-url`,
+default https://plex.tv; `--plex-api-url` deprecated and unread) and reads and
+writes a share as plex.tv's web client does (`GET`/`POST
+/api/v2/shared_servers/{share}`: libraries, downloads, camera upload, Live TV
+as `allowTuners`, the three filters, one write for all of them); a write
+plex.tv does not keep (Live TV for a friend outside the owner's Plex Home)
+reads `NotKept` and is not resent until the spec or the share changes; a
+failed write keeps the share as last read and a fresh `lastSeenAt`. Chart
+`manager.plexUsers` needs only `serverURL` (or the subchart); `url` is gone,
+`tvURL` added. The fake answers as plex.tv does (the sharings PUT 404s, a
+non-Home friend's tuners are clamped). Design: "as built 2026-12-08".
+
+**Import list libraries (2026-12-08, owner: per-library root folder and
+quality profile, any list type).** `ImportList spec.libraries` (Movies, TV
+Shows, Anime: a switch, a root folder, a profile) sorts what a list adds;
+an anime series is sorted by its metadata before it is added when that
+decides something, and created straight under the Anime root folder. The
+settings form shows the group first. Record: `docs/claude/ui.md`, "An
+import list's libraries". Not rolled; talos's lists use none of it until
+edited (its paired movie/series lists can become one each).
+
 **Nothing is finished until it is proven end to end on a kind cluster.** Every
 phase from C onward lands its milestone's scenarios in `test/e2e` (real CRs,
 real controllers, real NATS, real files under `/data`, in-cluster fixture

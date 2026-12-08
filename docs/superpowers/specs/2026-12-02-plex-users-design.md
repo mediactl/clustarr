@@ -14,7 +14,45 @@ was reverted in 24857e1). "Reconciling (the manager), as built 2026-12-03"
 replaces it. The kinds, the data service's three services and the Users page
 are live on talos since 2026-12-03 (rev 352).
 
+## Reconciling (the manager), as built 2026-12-08
+
+The owner (2026-12-08) chose the other way to plex.tv: "Direct, shared
+plex-token". The manager calls plex.tv itself with the owner's token in the
+plex-token Secret, the one the Plex watchlist import lists and the plex
+MetadataProvider name; the relay below is no longer used by clustarr.
+
+- **Why:** plex.tv answers `PUT /api/v2/sharings/{user}` (the relay's write
+  for a friend's features and filters) with 404, so every PlexUser whose
+  settings differed from the share read `PlexUnavailable`, its status frozen
+  at the last success.
+- **plex.tv** (`pkg/plex/sharing.TV`, `--plex-tv-url`, default
+  `https://plex.tv`, with an `X-Plex-Client-Identifier`): the friends, the
+  pending invites, the server's sections, an invite and a removal stay on
+  plex.tv's v1 paths; a share is read with `GET
+  /api/v2/shared_servers/{share}` and written with one `POST` to the same path
+  (`allLibraries`, `librarySectionIds`, `settings`), as plex.tv's web client
+  does. The write starts from the settings it read, so a setting clustarr
+  does not hold (subtitle admin, the retired channels flag) is kept.
+- **Live TV** is plex.tv's `allowTuners`. plex.tv keeps it for members of the
+  owner's Plex Home alone; for anyone else it stays off.
+- **A write plex.tv does not keep:** the share is re-read after a write; if
+  it still differs, `Synced` is False with reason `NotKept`, naming what
+  differs, and the write is not sent again until the spec (a new generation)
+  or the share changes.
+- **A failed call** keeps the share as last read (`state`, `libraries`,
+  `observed`, `observedGeneration`) with the condition's reason and message;
+  `lastSeenAt` is the friend list's, read before the write.
+- **Wiring:** `--plex-server-url` and `--plex-token-secret`; chart
+  `manager.plexUsers.serverURL` (or the subchart) and `tvURL`.
+- **Tests:** the fake (`pkg/plex/sharing/sharingtest`) answers as plex.tv
+  does: the sharings `PUT` 404s, no other `PUT` is accepted, a non-Home
+  friend's tuners are clamped; one write for all differences, one ask per
+  generation for a setting plex.tv refuses, the unheld settings kept, a failed
+  write keeping the share (each falsified).
+
 ## Reconciling (the manager), as built 2026-12-03
+
+**Superseded for plex.tv by "as built 2026-12-08" above.**
 
 Of the two ways to reach plex.tv the owner chose "1": through cluster-plex,
 with the token it holds, rather than from the manager directly.

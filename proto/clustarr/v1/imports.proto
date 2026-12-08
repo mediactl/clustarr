@@ -157,6 +157,24 @@ message ImportListDefaults {
   repeated string tags = 10;
 }
 
+// ImportListLibrary is one library's share of a list: whether the list
+// adds what belongs in it, and the root folder and quality profile it is
+// added with (each empty: the list's defaults').
+message ImportListLibrary {
+  optional bool enabled = 1;
+  string root_folder = 2;
+  string quality_profile = 3;
+}
+
+// ImportListLibraries sort what a list adds into Movies, TV Shows and
+// Anime: a series by its metadata (TheTVDB's genre Anime) when TV Shows or
+// Anime is switched off, or Anime names its own root folder.
+message ImportListLibraries {
+  ImportListLibrary movies = 1;
+  ImportListLibrary tv = 2;
+  ImportListLibrary anime = 3;
+}
+
 // ListedMetadata is what every item on the list carries while it is on
 // it: tags, and the labels and annotations collections are made of.
 message ListedMetadata {
@@ -197,6 +215,8 @@ message ImportList {
   ImportListDefaults defaults = 15;
   ListedMetadata listed = 16;
   SyncLevel sync_level = 17;
+  // libraries route what the list adds per library, over defaults.
+  ImportListLibraries libraries = 18;
 
   // state is output only.
   ImportListState state = 40;

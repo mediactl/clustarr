@@ -457,11 +457,11 @@
         "plexUsers": {
           "type": "object",
           "additionalProperties": false,
-          "description": "The manager reconciles PlexUsers and PlexSharings through cluster-plex: plex.tv by its /api/v1/plextv relay, the libraries from Plex (--plex-api-url, --plex-server-url, with plexLibrary's token Secret).",
+          "description": "The manager reconciles PlexUsers and PlexSharings: plex.tv called directly, the libraries from Plex (--plex-tv-url, --plex-server-url, with plexLibrary's token Secret, the owner's Plex token).",
           "properties": {
-            "enabled": { "type": "boolean", "description": "Reconcile PlexUsers and PlexSharings wherever the cluster-plex subchart runs or url is set." },
-            "url": { "type": "string", "pattern": "^$|^https?://", "description": "cluster-plex's API. Empty is the subchart's workers Service on 8080." },
-            "serverURL": { "type": "string", "pattern": "^$|^https?://", "description": "The Plex server. Empty is the subchart's Plex Service on 32400." }
+            "enabled": { "type": "boolean", "description": "Reconcile PlexUsers and PlexSharings wherever the cluster-plex subchart runs or serverURL is set." },
+            "serverURL": { "type": "string", "pattern": "^$|^https?://", "description": "The Plex server. Empty is the subchart's Plex Service on 32400." },
+            "tvURL": { "type": "string", "pattern": "^$|^https?://", "description": "plex.tv. Empty is https://plex.tv." }
           }
         },
         "notifications": {

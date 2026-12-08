@@ -19,6 +19,7 @@ package importlist
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strconv"
@@ -30,6 +31,7 @@ import (
 	"github.com/mediactl/clustarr/pkg/events"
 	"github.com/mediactl/clustarr/pkg/events/schema"
 	pkgimportlist "github.com/mediactl/clustarr/pkg/importlist"
+	"github.com/mediactl/clustarr/pkg/metadata"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
 	"github.com/mediactl/clustarr/pkg/obs/tracing"
 )
@@ -107,6 +109,13 @@ func (w *Worker) snapshotKind(
 		err error
 	}
 	resolved := map[string]resolution{}
+	// A list whose libraries sort its series asks the gateway whether each
+	// is anime, the classification's own rule on the document the catalog
+	// will read; once per series a sync, and not at all while the list
+	// only records what it lists.
+	sorts := kind == commonv1.MediaKindSeries && importliststate.SortsSeries(il.Spec) &&
+		(il.Spec.AutomaticAdd == nil || *il.Spec.AutomaticAdd)
+	sorted := map[int64]*bool{}
 	for _, item := range fetched {
 		li := schema.ListedItem{
 			IDs: map[string]string(importliststate.ToMetadataExternalIDs(item.ExternalIDs)), Title: item.Title, Year: item.Year,
@@ -129,6 +138,20 @@ func (w *Worker) snapshotKind(
 			} else {
 				li.ResolvedID = r.id
 			}
+		}
+		if sorts && li.ResolvedID > 0 {
+			anime, ok := sorted[li.ResolvedID]
+			if !ok {
+				a, err := w.seriesIsAnime(ctx, li.ResolvedID)
+				if err != nil {
+					log.WarnContext(ctx, "importlist: could not sort a series into the list's libraries; it waits for the next sync",
+						"title", item.Title, "err", err)
+				} else {
+					anime = &a
+				}
+				sorted[li.ResolvedID] = anime
+			}
+			li.Anime = anime
 		}
 		ks.Items = append(ks.Items, li)
 	}
@@ -178,6 +201,37 @@ func (w *Worker) resolveRequiredID(
 		return 0, fmt.Errorf("gateway returned no usable %s id (got %q)", key, raw)
 	}
 	return id, nil
+}
+
+// seriesIsAnime asks the metadata gateway's lookup verb for the series
+// tvdbID names and reports whether its genres name it anime
+// (metadata.SeriesIsAnime), the rule the catalog's classification applies
+// to the same document once the series exists.
+func (w *Worker) seriesIsAnime(ctx context.Context, tvdbID int64) (bool, error) {
+	if w.Bus == nil {
+		return false, errors.New("no bus to look the series up with")
+	}
+	timeout := w.MetadataTimeout
+	if timeout <= 0 {
+		timeout = defaultMetadataTimeout
+	}
+	rpcCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	req := schema.MetadataRequest{Kind: commonv1.MediaKindSeries, IDs: map[string]string{"tvdb": strconv.FormatInt(tvdbID, 10)}}
+	var resp schema.MetadataResponse
+	if err := w.Bus.Request(rpcCtx, events.RPCMetadataLookup, req, &resp); err != nil {
+		return false, fmt.Errorf("look up series %d: %w", tvdbID, events.DescribeRequestError(events.RPCMetadataLookup, err))
+	}
+	if resp.Error != "" {
+		return false, fmt.Errorf("look up series %d: %s", tvdbID, resp.Error)
+	}
+	var doc struct {
+		Genres []string `json:"genres"`
+	}
+	if err := json.Unmarshal(resp.Result, &doc); err != nil {
+		return false, fmt.Errorf("decode series %d: %w", tvdbID, err)
+	}
+	return metadata.SeriesIsAnime(doc.Genres), nil
 }
 
 func metadataKeyFor(kind commonv1.MediaKind) string {

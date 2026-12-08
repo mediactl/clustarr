@@ -37,6 +37,8 @@ var testNow = time.Date(2026, 12, 2, 12, 0, 0, 0, time.UTC)
 const (
 	invitePath = "/api/servers/" + sharingtest.Machine + "/shared_servers"
 	sharePath  = invitePath + "/77"
+	// shareV2 is where plex.tv reads and updates share 77.
+	shareV2 = "/api/v2/shared_servers/77"
 )
 
 type rig struct {
@@ -72,8 +74,10 @@ func plexUser(account string, share catalogv1alpha1.PlexShare) *catalogv1alpha1.
 // alice is a friend of the owner's with share 77 of this server holding
 // Movies.
 func alice(f *sharingtest.Fake, pending bool) {
-	f.Users = []sharingtest.User{{ID: 5, Username: "alice", Email: "alice@example.com", Title: "Alice",
-		Shares: []sharingtest.Share{{ID: 77, Machine: sharingtest.Machine, Pending: pending, LastSeen: 1764600000}}}}
+	f.Users = []sharingtest.User{{
+		ID: 5, Username: "alice", Email: "alice@example.com", Title: "Alice",
+		Shares: []sharingtest.Share{{ID: 77, Machine: sharingtest.Machine, Pending: pending, LastSeen: 1764600000}},
+	}}
 	f.Held[77] = []int{10}
 }
 
@@ -123,8 +127,10 @@ func TestAPendingInviteIsInvitedAndNotEdited(t *testing.T) {
 
 func TestAFriendWithoutThisServersShareIsInvitedByID(t *testing.T) {
 	g := newRig(t)
-	g.f.Users = []sharingtest.User{{ID: 5, Username: "alice", Email: "alice@example.com",
-		Shares: []sharingtest.Share{{ID: 90, Machine: "another-server"}}}}
+	g.f.Users = []sharingtest.User{{
+		ID: 5, Username: "alice", Email: "alice@example.com",
+		Shares: []sharingtest.Share{{ID: 90, Machine: "another-server"}},
+	}}
 	u := plexUser("alice", catalogv1alpha1.PlexShare{Libraries: []string{"Movies"}})
 	g.pass(t, u)
 	require.Len(t, g.f.Writes(), 1)
@@ -147,14 +153,24 @@ func TestAnActiveShareIsBroughtToTheSpec(t *testing.T) {
 
 	c := g.pass(t, u)
 	assert.Equal(t, catalogv1alpha1.PlexUserReasonSynced, c.Reason)
-	assert.Equal(t, "brought plex.tv's libraries and features and restrictions to the spec", c.Message)
+	assert.Equal(t, "brought plex.tv's share to the spec", c.Message)
 	assert.Equal(t, catalogv1alpha1.PlexUserActive, u.Status.State)
-	assert.Equal(t, 1, g.f.Count(http.MethodPut, sharePath))
-	settings := g.f.Writes()[1]
-	assert.Equal(t, "/api/v2/sharings/5", settings.Path)
-	assert.Equal(t, "1", settings.Query.Get("allowSync"))
-	assert.Equal(t, "0", settings.Query.Get("allowChannels"))
-	assert.Equal(t, "contentRating=G%2CPG", settings.Query.Get("filterMovies"))
+	w := g.f.Writes()
+	require.Len(t, w, 1, "one update of the share: its libraries and settings together")
+	assert.Equal(t, http.MethodPost+" "+shareV2, w[0].Method+" "+w[0].Path)
+	var sent struct {
+		All      bool           `json:"allLibraries"`
+		IDs      []int64        `json:"librarySectionIds"`
+		Settings map[string]any `json:"settings"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(w[0].Body), &sent))
+	assert.False(t, sent.All)
+	assert.ElementsMatch(t, []int64{10, 11}, sent.IDs)
+	assert.Equal(t, true, sent.Settings["allowSync"])
+	assert.EqualValues(t, 0, sent.Settings["allowTuners"])
+	assert.Equal(t, false, sent.Settings["allowChannels"], "the retired channels flag is sent back as plex.tv holds it")
+	assert.Equal(t, "contentRating=G%2CPG", sent.Settings["filterMovies"])
+	assert.Zero(t, g.f.Count(http.MethodPut, "/api/v2/sharings/5"), "plex.tv answers python-plexapi's update 404")
 	assert.Equal(t, []catalogv1alpha1.PlexUserLibrary{
 		{Title: "Movies", Type: "movie", Ratings: []string{"G", "PG"}},
 		{Title: "TV", Type: "show", Ratings: []string{"TV-14", "TV-MA", "TV-Y"}},
@@ -166,12 +182,106 @@ func TestAnActiveShareIsBroughtToTheSpec(t *testing.T) {
 	assert.Equal(t, time.Unix(1764600000, 0).UTC(), u.Status.LastSeenAt.Time)
 
 	// plex.tv now holds it: nothing is written.
-	g.f.Held[77] = []int{10, 11}
-	g.f.Users[0].Sync, g.f.Users[0].Movies = true, "contentRating=G%2CPG"
 	g.f.Reset()
 	c = g.pass(t, u)
 	assert.Equal(t, "plex.tv holds the share the spec states", c.Message)
 	assert.Empty(t, g.f.Writes())
+}
+
+func TestNoLibrariesNamedSharesEveryLibraryThoseAddedLaterToo(t *testing.T) {
+	g := newRig(t)
+	alice(g.f, false)
+	u := plexUser("alice", catalogv1alpha1.PlexShare{})
+	c := g.pass(t, u)
+	assert.Equal(t, "brought plex.tv's share to the spec", c.Message)
+	var sent struct {
+		All bool    `json:"allLibraries"`
+		IDs []int64 `json:"librarySectionIds"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(g.f.Writes()[0].Body), &sent))
+	assert.True(t, sent.All)
+	assert.Equal(t, []int64{10, 11, 12}, sent.IDs)
+	assert.Equal(t, []string{"Movies", "TV", "Music"}, u.Status.Observed.Libraries)
+}
+
+// Live TV for a friend outside the owner's Plex Home: plex.tv takes the
+// update and keeps allowTuners at 0 (iptvtunerr's notes; a friend's Live TV
+// is off on talos). The update is sent once a generation, not every pass.
+func TestLiveTVPlexTVKeepsOffIsAskedOnceAGeneration(t *testing.T) {
+	g := newRig(t)
+	alice(g.f, false)
+	g.f.Users[0].Shares[0].All = true
+	u := plexUser("alice", catalogv1alpha1.PlexShare{AllowDownloads: true, AllowLiveTV: true})
+
+	c := g.pass(t, u)
+	assert.Equal(t, catalogv1alpha1.PlexUserReasonNotKept, c.Reason)
+	assert.Equal(t, metav1.ConditionFalse, c.Status)
+	assert.Contains(t, c.Message, "Live TV")
+	assert.Contains(t, c.Message, "Plex Home")
+	assert.Equal(t, 1, g.f.Count(http.MethodPost, shareV2))
+	assert.True(t, u.Status.Observed.AllowDownloads, "what plex.tv kept of the update")
+	assert.False(t, u.Status.Observed.AllowLiveTV)
+
+	c = g.pass(t, u)
+	assert.Equal(t, catalogv1alpha1.PlexUserReasonNotKept, c.Reason)
+	assert.Equal(t, 1, g.f.Count(http.MethodPost, shareV2), "not asked again while the spec and the share stay")
+
+	// The share changed in Plex Web: asked once more.
+	g.f.Users[0].Sync = false
+	g.pass(t, u)
+	assert.Equal(t, 2, g.f.Count(http.MethodPost, shareV2))
+
+	// A new generation is asked again too.
+	u.Generation = 2
+	g.pass(t, u)
+	assert.Equal(t, 3, g.f.Count(http.MethodPost, shareV2))
+
+	// Live TV off in the spec: in sync, nothing sent.
+	u.Spec.Share.AllowLiveTV = false
+	u.Generation = 3
+	c = g.pass(t, u)
+	assert.Equal(t, catalogv1alpha1.PlexUserReasonSynced, c.Reason)
+	assert.Equal(t, 3, g.f.Count(http.MethodPost, shareV2))
+}
+
+func TestAnUpdateKeepsTheSettingsClustarrDoesNotHold(t *testing.T) {
+	g := newRig(t)
+	alice(g.f, false)
+	g.f.Users[0].SubtitleAdmin = true
+	u := plexUser("alice", catalogv1alpha1.PlexShare{Libraries: []string{"Movies"}, AllowDownloads: true})
+	g.pass(t, u)
+	var sent struct {
+		Settings map[string]any `json:"settings"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(g.f.Writes()[0].Body), &sent))
+	assert.Equal(t, true, sent.Settings["allowSubtitleAdmin"])
+	assert.True(t, g.f.Users[0].SubtitleAdmin)
+}
+
+// An update plex.tv does not answer keeps the share the last sync recorded
+// but not the account's last use: that is this pass's read.
+func TestAFailedUpdateKeepsTheShareAndReadsTheLastUse(t *testing.T) {
+	g := newRig(t)
+	alice(g.f, false)
+	u := plexUser("alice", catalogv1alpha1.PlexShare{Libraries: []string{"Movies"}})
+	g.pass(t, u)
+	require.Equal(t, catalogv1alpha1.PlexUserActive, u.Status.State)
+	was := u.Status.DeepCopy()
+
+	u.Spec.Share.AllowDownloads = true
+	u.Generation = 2
+	g.f.Users[0].Shares[0].LastSeen = 1764700000
+	g.f.Fail[http.MethodPost+" "+shareV2] = http.StatusBadGateway
+	c := g.pass(t, u)
+	assert.Equal(t, catalogv1alpha1.PlexUserReasonPlexUnavailable, c.Reason)
+	assert.Equal(t, was.Observed, u.Status.Observed)
+	assert.Equal(t, was.ObservedGeneration, u.Status.ObservedGeneration)
+	assert.Equal(t, time.Unix(1764700000, 0).UTC(), u.Status.LastSeenAt.Time)
+
+	delete(g.f.Fail, http.MethodPost+" "+shareV2)
+	c = g.pass(t, u)
+	assert.Equal(t, catalogv1alpha1.PlexUserReasonSynced, c.Reason)
+	assert.True(t, u.Status.Observed.AllowDownloads)
 }
 
 func TestAnExpiredUserLosesTheShareOrTheInvite(t *testing.T) {
@@ -203,7 +313,7 @@ func TestAnExpiredUserLosesTheShareOrTheInvite(t *testing.T) {
 func TestAFutureExpiryChangesNothing(t *testing.T) {
 	g := newRig(t)
 	alice(g.f, false)
-	g.f.Held[77] = []int{10, 11, 12}
+	g.f.Users[0].Shares[0].All = true
 	future := metav1.NewTime(testNow.Add(time.Hour))
 	u := plexUser("alice", catalogv1alpha1.PlexShare{})
 	u.Spec.Expires = &future
@@ -265,7 +375,7 @@ func TestARateLimitedInviteIsAskedAgain(t *testing.T) {
 func TestPlexTVBeingDownKeepsWhatTheLastSyncRecorded(t *testing.T) {
 	g := newRig(t)
 	alice(g.f, false)
-	g.f.Held[77] = []int{10, 11, 12}
+	g.f.Users[0].Shares[0].All = true
 	u := plexUser("alice", catalogv1alpha1.PlexShare{})
 	g.pass(t, u)
 	require.Equal(t, catalogv1alpha1.PlexUserActive, u.Status.State)
@@ -308,8 +418,10 @@ func TestSharingListsTheCatalogAndWhatNoPlexUserDeclares(t *testing.T) {
 	g := newRig(t)
 	alice(g.f, false)
 	g.f.Users = append(g.f.Users,
-		sharingtest.User{ID: 6, Username: "carol", Email: "carol@example.com", Channels: true, Television: "contentRating!=TV-MA",
-			Shares: []sharingtest.Share{{ID: 78, Machine: sharingtest.Machine}}},
+		sharingtest.User{
+			ID: 6, Username: "carol", Email: "carol@example.com", Tuners: true, Television: "contentRating!=TV-MA",
+			Shares: []sharingtest.Share{{ID: 78, Machine: sharingtest.Machine}},
+		},
 		sharingtest.User{ID: 7, Username: "zed", Shares: []sharingtest.Share{{ID: 79, Machine: "another-server"}}},
 	)
 	g.f.Held[78] = []int{11}
