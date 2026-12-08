@@ -42,7 +42,7 @@ type keyState struct {
 	memoUID               types.UID
 	memo                  *catalogv1alpha1.MediaFileStatus // normalised
 	memoAt                time.Time
-	effectFailures        map[PlannerName]outcome
+	effectFailures        map[PlannerName]outcome // lazy: nil until a first failure, nil again when emptied
 }
 
 type keyStates struct {
@@ -58,7 +58,7 @@ func (k *keyStates) get(nn types.NamespacedName) *keyState {
 	}
 	s, ok := k.m[nn]
 	if !ok {
-		s = &keyState{effectFailures: map[PlannerName]outcome{}}
+		s = &keyState{}
 		k.m[nn] = s
 	}
 	return s
@@ -103,3 +103,19 @@ func (s *keyState) conflictBackoff() time.Duration {
 }
 
 func (s *keyState) clean() { s.transientN, s.conflictN = 0, 0 }
+
+// setEffectFailure remembers o for planner, or forgets it when o did not
+// fail; the map exists only while a failure is remembered.
+func (s *keyState) setEffectFailure(planner PlannerName, o outcome) {
+	if o.failed() {
+		if s.effectFailures == nil {
+			s.effectFailures = map[PlannerName]outcome{}
+		}
+		s.effectFailures[planner] = o
+		return
+	}
+	delete(s.effectFailures, planner)
+	if len(s.effectFailures) == 0 {
+		s.effectFailures = nil
+	}
+}

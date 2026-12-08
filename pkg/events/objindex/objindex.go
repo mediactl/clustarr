@@ -44,7 +44,11 @@ package objindex
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
+	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -152,7 +156,7 @@ func (x *Index) Lookup(name string) (Entry, bool) {
 	if !ok {
 		return Entry{}, false
 	}
-	return s.entry(), true
+	return s.entry(name), true
 }
 
 // Synced reports whether the index has finished a replay and its watch is
@@ -255,7 +259,9 @@ func (x *Index) session(ctx context.Context) (replayed, recreated bool, err erro
 				if e.Deleted {
 					delete(fresh, e.Info.Name)
 				} else {
-					fresh[strings.Clone(e.Info.Name)] = storedOf(e.Info)
+					n := storedOf(e.Info)
+					x.reuseMeta(e.Info.Name, &n)
+					fresh[strings.Clone(e.Info.Name)] = n
 				}
 				continue
 			}
@@ -268,34 +274,163 @@ func (x *Index) session(ctx context.Context) (replayed, recreated bool, err erro
 var errWatchClosed = errors.New("objindex: the watch channel closed")
 
 // stored is an entry as the index holds it: the metadata encoded, the
-// content type shared with every entry of the same type. Nothing in it
-// points into the watch event it came from, so the event's decoded strings
-// are not kept alive by the index.
+// content type shared with every entry of the same type, the digest as its
+// 32 bytes and the blob key as its parts. Nothing in it points into the
+// watch event it came from, so the event's decoded strings are not kept
+// alive by the index.
+//
+// The zero stored reads as an entry with an empty digest and blob. A digest
+// that is not 64 lower-case hex characters, and a blob key that is not
+// exactly "<name>/<W>x<H>-<first 16 of the digest>.<ext>" (what
+// app/catalog/artwork/sizes.BlobName writes under the object's own path),
+// are kept as the strings they are in lit, so every accessor returns the
+// bytes it was given.
 type stored struct {
-	digest      string
+	digest      [sha256.Size]byte // set when fHexDigest
 	size        int64
-	contentType string
+	contentType unique.Handle[string]
 	modTime     time.Time
 	meta        string
-	blob        string
+	w, h        uint32 // the blob's size, when fBlobParts
+	ext         uint8  // index into blobExts, when fBlobParts
+	flags       uint8
+	lit         *literal // the digest and blob as given, when they are not in parts
 }
 
+const (
+	fHexDigest uint8 = 1 << iota // digest holds the digest's 64 hex characters
+	fBlobParts                   // the blob is w, h, ext, the digest and the name
+)
+
+// literal is the strings of an entry whose digest or blob has no compact form.
+type literal struct{ digest, blob string }
+
+// blobExts are the extensions sizes.BlobName writes.
+var blobExts = [...]string{"jpg", "png", "gif", "webp", "img"}
+
 func storedOf(info events.ObjectInfo) stored {
-	return stored{
-		digest:      strings.Clone(info.Digest),
+	s := stored{
 		size:        info.Size,
-		contentType: unique.Make(info.Headers[events.HeaderContentType]).Value(),
+		contentType: unique.Make(info.Headers[events.HeaderContentType]),
 		modTime:     info.ModTime,
 		meta:        encodeMeta(info.Metadata),
-		blob:        strings.Clone(info.Blob),
+	}
+	if n, err := hex.Decode(s.digest[:], []byte(info.Digest)); err == nil && n == sha256.Size && lowerHex(info.Digest) {
+		s.flags |= fHexDigest
+	}
+	if s.flags&fHexDigest != 0 && s.setBlobParts(info.Name, info.Blob) {
+		s.flags |= fBlobParts
+	}
+	if s.flags != fHexDigest|fBlobParts {
+		l := literal{}
+		if s.flags&fHexDigest == 0 {
+			l.digest = strings.Clone(info.Digest)
+		}
+		if s.flags&fBlobParts == 0 {
+			l.blob = strings.Clone(info.Blob)
+		}
+		if l != (literal{}) {
+			s.lit = &l
+		}
+	}
+	return s
+}
+
+// lowerHex reports that d is only 0-9a-f (hex.Decode also takes capitals,
+// which would not round-trip).
+func lowerHex(d string) bool {
+	for i := range len(d) {
+		if c := d[i]; (c < '0' || c > '9') && (c < 'a' || c > 'f') {
+			return false
+		}
+	}
+	return true
+}
+
+// setBlobParts fills w, h and ext from blob when blob is exactly what
+// blobKey rebuilds from them, name and the digest; it reports whether it is.
+func (s *stored) setBlobParts(name, blob string) bool {
+	rest, ok := strings.CutPrefix(blob, name+"/")
+	if !ok {
+		return false
+	}
+	stem, extName, ok := strings.CutLast(rest, ".")
+	if !ok {
+		return false
+	}
+	ext := slices.Index(blobExts[:], extName)
+	wh, _, ok := strings.Cut(stem, "-")
+	ws, hs, ok2 := strings.Cut(wh, "x")
+	if ext < 0 || !ok || !ok2 {
+		return false
+	}
+	w, err := strconv.ParseUint(ws, 10, 32)
+	if err != nil {
+		return false
+	}
+	h, err := strconv.ParseUint(hs, 10, 32)
+	if err != nil {
+		return false
+	}
+	s.w, s.h, s.ext = uint32(w), uint32(h), uint8(ext)
+	return s.blobKey(name) == blob // anything the parse let through that is not canonical
+}
+
+// blobKey is the blob key held in parts.
+func (s *stored) blobKey(name string) string {
+	var d [sha256.Size * 2]byte
+	hex.Encode(d[:], s.digest[:])
+	return name + "/" + strconv.FormatUint(uint64(s.w), 10) + "x" + strconv.FormatUint(uint64(s.h), 10) +
+		"-" + string(d[:16]) + "." + blobExts[s.ext]
+}
+
+// digestString is the digest as it was given.
+func (s *stored) digestString() string {
+	if s.flags&fHexDigest != 0 {
+		return hex.EncodeToString(s.digest[:])
+	}
+	if s.lit != nil {
+		return s.lit.digest
+	}
+	return ""
+}
+
+// sameDigest reports that s and o hold the same digest string.
+func (s *stored) sameDigest(o *stored) bool {
+	if s.flags&fHexDigest != 0 || o.flags&fHexDigest != 0 {
+		return s.flags&fHexDigest == o.flags&fHexDigest && s.digest == o.digest
+	}
+	return s.digestString() == o.digestString()
+}
+
+// blobString is the blob key as it was given.
+func (s *stored) blobString(name string) string {
+	if s.flags&fBlobParts != 0 {
+		return s.blobKey(name)
+	}
+	if s.lit != nil {
+		return s.lit.blob
+	}
+	return ""
+}
+
+// entry is s as the Entry of name, its metadata map built for the caller.
+func (s *stored) entry(name string) Entry {
+	return Entry{
+		Digest: s.digestString(), Size: s.size, ContentType: s.contentType.Value(), ModTime: s.modTime,
+		Metadata: decodeMeta(s.meta), Blob: s.blobString(name),
 	}
 }
 
-// entry is s as a caller's Entry, its metadata map built for the caller.
-func (s stored) entry() Entry {
-	return Entry{
-		Digest: s.digest, Size: s.size, ContentType: s.contentType, ModTime: s.modTime,
-		Metadata: decodeMeta(s.meta), Blob: s.blob,
+// reuseMeta points n's metadata at the one the live map already holds for
+// name when they are equal, so a replay of an unchanged bucket does not keep
+// a second copy of every entry's metadata until the swap.
+func (x *Index) reuseMeta(name string, n *stored) {
+	x.mu.RLock()
+	o, ok := x.entries[name]
+	x.mu.RUnlock()
+	if ok && o.meta == n.meta {
+		n.meta = o.meta
 	}
 }
 
@@ -309,13 +444,13 @@ func (x *Index) swap(fresh map[string]stored) {
 	x.mu.Unlock()
 	var changes []Change
 	for name, e := range fresh {
-		if o, ok := old[name]; !ok || o.digest != e.digest || (x.metaChanges && o.meta != e.meta) {
-			changes = append(changes, Change{Name: name, OldDigest: o.digest, NewDigest: e.digest, Metadata: decodeMeta(e.meta)})
+		if o, ok := old[name]; !ok || !o.sameDigest(&e) || (x.metaChanges && o.meta != e.meta) {
+			changes = append(changes, Change{Name: name, OldDigest: o.digestString(), NewDigest: e.digestString(), Metadata: decodeMeta(e.meta)})
 		}
 	}
 	for name, o := range old {
 		if _, ok := fresh[name]; !ok {
-			changes = append(changes, Change{Name: name, OldDigest: o.digest, Metadata: decodeMeta(o.meta)})
+			changes = append(changes, Change{Name: name, OldDigest: o.digestString(), Metadata: decodeMeta(o.meta)})
 		}
 	}
 	for _, c := range changes {
@@ -337,15 +472,15 @@ func (x *Index) apply(e events.ObjectEvent) {
 		delete(x.entries, name)
 		x.mu.Unlock()
 		if had {
-			x.emit(Change{Name: name, OldDigest: old.digest, Metadata: decodeMeta(old.meta)})
+			x.emit(Change{Name: name, OldDigest: old.digestString(), Metadata: decodeMeta(old.meta)})
 		}
 		return
 	}
 	n := storedOf(e.Info)
 	x.entries[strings.Clone(name)] = n
 	x.mu.Unlock()
-	if !had || old.digest != n.digest || (x.metaChanges && old.meta != n.meta) {
-		x.emit(Change{Name: name, OldDigest: old.digest, NewDigest: n.digest, Metadata: decodeMeta(n.meta)})
+	if !had || !old.sameDigest(&n) || (x.metaChanges && old.meta != n.meta) {
+		x.emit(Change{Name: name, OldDigest: old.digestString(), NewDigest: n.digestString(), Metadata: decodeMeta(n.meta)})
 	}
 }
 

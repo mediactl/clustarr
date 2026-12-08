@@ -19,6 +19,7 @@ package remediation
 
 import (
 	"context"
+	"slices"
 	"sync"
 	"time"
 
@@ -43,7 +44,8 @@ type FanOut struct {
 	w *wakeTable
 
 	mu      sync.Mutex
-	pending []fanned
+	pending []fanned // pending[head:] waits; the front is dropped by moving head
+	head    int
 	held    map[Key]struct{}
 	q       workqueue.TypedRateLimitingInterface[Key]
 }
@@ -86,7 +88,7 @@ func (f *FanOut) Pending() int {
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return len(f.pending)
+	return len(f.pending) - f.head
 }
 
 // Start implements source.TypedSource: it releases until ctx ends.
@@ -121,11 +123,20 @@ func (f *FanOut) release(n int) {
 		f.mu.Unlock()
 		return
 	}
-	n = min(n, len(f.pending))
-	out := f.pending[:n]
-	f.pending = append([]fanned(nil), f.pending[n:]...)
+	n = min(n, len(f.pending)-f.head)
+	out := slices.Clone(f.pending[f.head : f.head+n])
+	clear(f.pending[f.head : f.head+n]) // drop the released keys' references
+	f.head += n
 	for _, k := range out {
 		delete(f.held, k.key)
+	}
+	switch {
+	case f.head == len(f.pending):
+		// Drained: free the slice and the set's buckets.
+		f.pending, f.head, f.held = nil, 0, nil
+	case f.head >= len(f.pending)/2:
+		// Compact once the dead front is half the slice: amortised O(1).
+		f.pending, f.head = slices.Clone(f.pending[f.head:]), 0
 	}
 	f.mu.Unlock()
 	for _, k := range out {

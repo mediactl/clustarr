@@ -237,6 +237,15 @@ func (p *Pacer) tick(ctx context.Context, q workqueue.TypedRateLimitingInterface
 	now := p.clock()
 	if p.statsAt.IsZero() || now.Sub(p.statsAt) >= pacerStatsEvery {
 		p.stats(ctx, now)
+		// An entry older than half a period counts as none (stuckAudit
+		// starts its count again), so keep only the ones that still count.
+		// Once a minute: the map holds every key an audit released, and
+		// the manager walking it each second is CPU it does not have.
+		for k, a := range p.audits {
+			if _, stuck := p.stuck[k]; !stuck && now.Sub(a.last) >= p.period/2 {
+				delete(p.audits, k)
+			}
+		}
 	}
 	for k, at := range p.recent {
 		if now.Sub(at) >= pacerRecent {
@@ -310,6 +319,9 @@ func (p *Pacer) nextVersion(ctx context.Context) (Key, bool) {
 	}
 	k := p.versionBuf[0]
 	p.versionBuf = p.versionBuf[1:]
+	if len(p.versionBuf) == 0 {
+		p.versionBuf = nil // free the drained page's backing array
+	}
 	return k, true
 }
 
@@ -335,6 +347,9 @@ func (p *Pacer) nextAudit(ctx context.Context) (Key, bool) {
 	}
 	k := p.auditBuf[0]
 	p.auditBuf = p.auditBuf[1:]
+	if len(p.auditBuf) == 0 {
+		p.auditBuf = nil
+	}
 	return k, true
 }
 
@@ -408,6 +423,9 @@ func (p *Pacer) onDemandTick(ctx context.Context, q workqueue.TypedRateLimitingI
 			containers++
 		}
 		p.od.buf = p.od.buf[1:]
+		if len(p.od.buf) == 0 {
+			p.od.buf = nil
+		}
 		p.release(q, k, laneOnDemand, now)
 		p.od.released++
 		n++

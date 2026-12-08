@@ -81,7 +81,10 @@ func audiobookPartFeed(c client.Reader) ([]libfeed.Projection, remediation.FeedF
 	const part = "S12/MediaFile/part"
 	projs := []libfeed.Projection{{Name: part, Keep: true, Of: func(o client.Object) string {
 		mf := partOf(o)
-		if mf == nil {
+		if !isAudiobookPart(mf) {
+			// Kept for a part only: a file that is no part moves nothing
+			// (partOrderMoved), and an empty value reads back as no previous
+			// part, which wakes only when the new state is a part.
 			return ""
 		}
 		return strings.Join([]string{mf.Namespace, string(mf.Spec.MediaRef.Kind), mf.Spec.MediaRef.Name, strconv.Itoa(int(mf.Spec.PartIndex)), mf.Spec.Path}, "\x00")

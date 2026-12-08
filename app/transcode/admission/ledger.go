@@ -18,8 +18,10 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 package admission
 
 import (
+	"strings"
 	"sync"
 	"time"
+	"unique"
 
 	"github.com/jonboulle/clockwork"
 	"k8s.io/apimachinery/pkg/types"
@@ -69,6 +71,39 @@ type entry struct {
 	observedAt time.Time
 	// key is view.Key.String(), built once: the backlog sorts by it.
 	key string
+}
+
+// compact returns v with its strings made cheap to keep for the life of the
+// ledger (20,000 files held about 19 MB on talos, 2026-12-08). key is
+// v.Key.String(), built once for the backlog's order: the view's name is a
+// slice of it, so a file's name is stored once. The strings an observation
+// may have sliced out of a large decoded document are cloned, so none keeps
+// that document alive; the low-cardinality ones are interned, so a pool or
+// a profile is stored once for every file that names it.
+func compact(v FileView, key string) FileView {
+	ns := len(v.Key.Namespace)
+	v.Key = types.NamespacedName{Namespace: intern(v.Key.Namespace), Name: key[ns+1:]}
+	v.UID = types.UID(strings.Clone(string(v.UID)))
+	v.Pool = intern(v.Pool)
+	v.Profile = intern(v.Profile)
+	v.ProfileUID = types.UID(intern(string(v.ProfileUID)))
+	v.Encoder = intern(v.Encoder)
+	v.GraftReason = intern(v.GraftReason)
+	v.GraftJobName = strings.Clone(v.GraftJobName)
+	v.Class = transcodev1alpha1.Hardware(intern(string(v.Class)))
+	v.Hardware = transcodev1alpha1.Hardware(intern(string(v.Hardware)))
+	v.Phase = catalogv1alpha1.TranscodePhase(intern(string(v.Phase)))
+	v.GraftPhase = catalogv1alpha1.GraftPhase(intern(string(v.GraftPhase)))
+	return v
+}
+
+// intern is the one copy of s shared by every string equal to it; it also
+// detaches s from whatever larger string it was sliced from.
+func intern(s string) string {
+	if s == "" {
+		return ""
+	}
+	return unique.Make(s).Value()
 }
 
 type grant struct {
@@ -207,7 +242,9 @@ func (l *Ledger) storeLocked(v FileView, cur *entry, now time.Time) {
 	if v.ProfileUID == "" {
 		v.ProfileUID = l.profileUIDs[v.Profile]
 	}
-	l.files[v.UID] = &entry{view: v, observedAt: now, key: v.Key.String()}
+	key := v.Key.String()
+	v = compact(v, key)
+	l.files[v.UID] = &entry{view: v, observedAt: now, key: key}
 	l.byKey[v.Key] = v.UID
 	if g := l.grants[v.UID]; g != nil && !g.inUse {
 		switch {

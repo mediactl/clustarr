@@ -18,14 +18,17 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 package objindex
 
 import (
+	"crypto/sha256"
 	"encoding/binary"
+	"encoding/hex"
 	"slices"
 	"sync"
 )
 
 // An entry's metadata is one string: a count, then each pair in key order
 // as the key's number in the shared key table (or 0 and the key itself,
-// once the table is full) and the value's length and bytes. Key order makes
+// once the table is full) and the value's length and bytes. The length is doubled, its low bit set for 64
+// lower-case hex characters kept as the 32 bytes they spell. Key order makes
 // the encoding canonical, so two maps are equal exactly when their
 // encodings are, which is how a metadata-only change is noticed.
 
@@ -92,14 +95,23 @@ func encodeMeta(m map[string]string) string {
 			b = append(b, k...)
 		}
 		v := m[k]
-		b = binary.AppendUvarint(b, uint64(len(v)))
+		if len(v) == 2*sha256.Size && lowerHex(v) {
+			// A digest (a rendition's reference to its original, an overlay's
+			// source) is kept as its 32 bytes.
+			var raw [sha256.Size]byte
+			_, _ = hex.Decode(raw[:], []byte(v))
+			b = binary.AppendUvarint(b, sha256.Size<<1|1)
+			b = append(b, raw[:]...)
+			continue
+		}
+		b = binary.AppendUvarint(b, uint64(len(v))<<1)
 		b = append(b, v...)
 	}
 	return string(b)
 }
 
 // decodeMeta is the map s encodes, nil for "". Its values are substrings of
-// s, so a decode allocates the map and nothing else.
+// s, so a decode allocates the map and the digests it holds as bytes.
 func decodeMeta(s string) map[string]string {
 	if s == "" {
 		return nil
@@ -118,7 +130,13 @@ func decodeMeta(s string) map[string]string {
 			k = names[id-1]
 		}
 		l, i = uvarint(s, i)
-		m[k] = s[i : i+int(l)]
+		isHex := l&1 == 1
+		l >>= 1
+		if isHex {
+			m[k] = hex.EncodeToString([]byte(s[i : i+int(l)]))
+		} else {
+			m[k] = s[i : i+int(l)]
+		}
 		i += int(l)
 	}
 	return m

@@ -570,11 +570,7 @@ func (r *Reconciler) reconcileFile(ctx context.Context, nn types.NamespacedName)
 		casMissed = casMissed || eo.casMiss
 		transient = transient || eo.transient
 		withdrew = withdrew || eo.withdrew
-		if eo.failed.failed() {
-			ks.effectFailures[p.Name()] = eo.failed
-		} else {
-			delete(ks.effectFailures, p.Name())
-		}
+		ks.setEffectFailure(p.Name(), eo.failed)
 	}
 	notePacedStatus(ctx, paced, unpaced)
 	r.emitEvents(&mf, appliedStatus, results)

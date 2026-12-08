@@ -47,9 +47,36 @@ type parseKey struct {
 	o     Options
 }
 
+// parseAnswer is a kept answer: packed, or whole (a clone) when it holds a
+// pointer or a map; neither when the answer has no release (an error).
 type parseAnswer struct {
-	p   *ParsedRelease
-	err error
+	packed string
+	whole  *ParsedRelease
+	has    bool
+	err    error
+}
+
+func keep(p *ParsedRelease, err error) parseAnswer {
+	switch {
+	case p == nil:
+		return parseAnswer{err: err}
+	case packable(p):
+		return parseAnswer{packed: pack(p), has: true, err: err}
+	default:
+		return parseAnswer{whole: p.clone(), has: true, err: err}
+	}
+}
+
+// release is the caller's own copy of the kept answer.
+func (a parseAnswer) release() *ParsedRelease {
+	switch {
+	case !a.has:
+		return nil
+	case a.whole != nil:
+		return a.whole.clone()
+	default:
+		return unpack(a.packed)
+	}
 }
 
 var parseCache = mustParseCache()
