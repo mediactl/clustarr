@@ -66,7 +66,7 @@ func newLibraryCommand() *cobra.Command {
 // requestAudit writes the on-demand audit request and says when it was
 // made.
 func requestAudit(ctx context.Context, out io.Writer, o k8s.Options) error {
-	store, err := librarycli.Open(ctx, o, library.Options{})
+	store, err := librarycli.Open(ctx, o, library.Options{Name: "clustarr-libraryaudit"})
 	if err != nil {
 		return fmt.Errorf("library audit: %w", err)
 	}

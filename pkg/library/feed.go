@@ -278,7 +278,7 @@ func (s *Store) listen() {
 }
 
 func (s *Store) listenOnce(ctx context.Context, connected func()) error {
-	conn, err := pgx.Connect(ctx, s.dsn)
+	conn, err := pgx.ConnectConfig(ctx, s.listenCfg.Copy())
 	if err != nil {
 		return err
 	}

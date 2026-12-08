@@ -608,8 +608,38 @@ postgres:
     # us over 15,000). Nothing of clustarr's idles in a transaction; "0"
     # turns the bound off.
     idleInTransactionSessionTimeout: 5min
-    # postgresql.parameters, verbatim.
-    parameters: {}
+    # postgresql.parameters, verbatim. A key set here replaces the default's;
+    # null removes it. The defaults are for resources.limits.memory below
+    # (2Gi) and measured on talos (2026-12-08), where a 1.3 GB library
+    # database ran on Postgres's own defaults:
+    parameters:
+      # A quarter of the memory limit. A scan of a table larger than a
+      # quarter of shared_buffers goes through a 256 kB ring and is never
+      # cached: at the default 128MB that was every table over 32 MB --
+      # mediafile, mediafile_ix, episode, episode_ix, progress -- whose
+      # pages were found in the cache 47 to 62% of the time.
+      shared_buffers: "512MB"
+      # What the planner takes to be cached, shared_buffers and the page
+      # cache together: the default 4GB is twice the memory limit.
+      effective_cache_size: "1536MB"
+      # A sort or hash past work_mem spills to a temporary file: at the
+      # default 4MB, 7,959 of them, 71 GB, in 34 days.
+      work_mem: "16MB"
+      # Random reads cost about what sequential ones do on an SSD (the
+      # default 4 is a spinning disk's); set "4" back on one.
+      random_page_cost: "1.1"
+      # Compiling a query past jit_above_cost costs more than running it
+      # for the store's short statements, on an arm64 node most of all
+      # (plexDatabase, below, has it off for the same reason).
+      jit: "off"
+      # Time spent reading, per statement and table: a clock read cost
+      # 43 ns on talos's arm64 nodes (pg_test_timing), under the 100 ns at
+      # which Postgres calls it cheap.
+      track_io_timing: "on"
+      # Any pg_stat_statements.* setting makes CNPG load the extension and
+      # create it in every database: calls, time, cache hits and spills per
+      # statement, which nothing recorded before.
+      pg_stat_statements.max: "5000"
     # The Cluster's own affinity -- CNPG's spec.affinity, verbatim
     # (nodeAffinity, tolerations, enablePodAntiAffinity, podAntiAffinityType,
     # topologyKey, ...) -- laid over the profile's, so the Cluster is placed
@@ -634,11 +664,13 @@ postgres:
     # also run kube-apiserver, Talos's OOM controller killed the Plex
     # database's primary that way (plexDatabase.resources, 2026-11-03). The
     # limit leaves room for the page cache, which the kernel reclaims inside
-    # it; no CPU limit, which would only throttle.
+    # it; no CPU limit, which would only throttle. The memory request covers
+    # shared_buffers (parameters, above) and the backends: a pod over its
+    # request is the first evicted when its node runs short.
     resources:
       requests:
         cpu: 50m
-        memory: 256Mi
+        memory: 768Mi
       limits:
         memory: 2Gi
     storage:

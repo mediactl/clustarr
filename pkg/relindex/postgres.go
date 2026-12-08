@@ -26,7 +26,7 @@ import (
 	"strings"
 	"time"
 
-	_ "github.com/jackc/pgx/v5/stdlib" // registers the "pgx" database/sql driver (spec §A.1)
+	"github.com/mediactl/clustarr/pkg/postgres"
 )
 
 // pgStore is the Postgres release index -- the scale-out twin of
@@ -61,7 +61,10 @@ type pgStore struct {
 // this package does not rely on that alone -- it simply never has occasion
 // to write dsn into a string.
 func OpenPostgres(ctx context.Context, dsn string) (Store, io.Closer, error) {
-	db, err := sql.Open("pgx", dsn)
+	// Bounded like the SQLite store's pool, and kept open (pkg/postgres):
+	// database/sql's own pool was unbounded and closed all but two of its
+	// connections the moment they were put back.
+	db, err := postgres.Open(dsn, postgres.Options{Name: "clustarr-relindex", MaxConns: 8})
 	if err != nil {
 		return nil, nil, fmt.Errorf("relindex: postgres: open: %w", err)
 	}
