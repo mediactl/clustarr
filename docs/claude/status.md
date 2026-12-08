@@ -984,4 +984,15 @@ Movie/Series download-phase writes (+105 and +115 µs) are accepted, both by the
 gate is met: cluster-plex runs in push mode on talos since rev 369 (2026-12-07 22:21Z, chart
 0.6.31; its first sync posted 18,456 files and removed none) and 3b85c99 at rev 370 (a file's
 own row is its fallback only while no other item's file hangs off it). The branch was merged
-to main on 2026-12-07 (owner: "Move on to step 3"); the talos cutover is the runbook's window.
+to main on 2026-12-07 (owner: "Move on to step 3"). **Cut over on talos on 2026-12-08**
+(the runbook's "As run on talos"): the five copied at 01:06Z (2,447 objects, every row equal
+to the dump in uid, finalizers, spec, labels and annotations), chart 0.6.32 with images
+sha-d995044 at Helm rev 371 (01:08:55Z, cluster-bootstrap 301cc44), and the five CRDs
+deleted at 01:43Z the same night (owner: "Tonight, end of window", then "Run step 10 now"),
+not after the week's confidence period: the way back is now the reparent one. Open from the
+night: the manager sat at its 500m CPU limit through the start's whole passes (Album, and
+Episode by `reckon_late`), so the Plex poster's queue reached thousands at seconds a post
+and the on-demand audit could not begin (it waits for a queue under 250); cluster-plex's
+collections resolver (`pkg/plex/collections/resolver.go`) still reads Movie and Series
+custom resources and takes the now-unserved resource's NotFound as an absent member (no
+talos collection names members yet: 59 smart, 1 TMDB).
