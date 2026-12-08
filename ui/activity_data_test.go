@@ -78,10 +78,22 @@ func actTranscode(ns, name string, phase catalogv1.TranscodePhase, min int, mess
 }
 
 // actGrab is a grab entry id in phase, grabbed at minute min.
+// actMagnet is the grabs' source.
+var actMagnet = "magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567"
+
 func actGrab(id string, phase commonv1.DownloadPhase, min int) catalogv1.DownloadEntry {
 	return catalogv1.DownloadEntry{
 		ID: id, UID: "uid-" + id, Phase: phase, GrabbedAt: *actAt(min),
 		Release: catalogv1.DownloadRelease{Title: "Monster.S01E" + id, Protocol: commonv1.ProtocolTorrent},
+		// What every grab carries (itemtest.Entry's shape): the store
+		// validates a Series' status as the CRD did (Series is a row,
+		// ADR-0030), so an entry short of these is refused.
+		Source:             commonv1.DownloadSource{MagnetURL: &actMagnet},
+		Client:             "torrent",
+		GrabbedBy:          commonv1.GrabSourceSearch,
+		RemoveOnImport:     true,
+		RemoveDataOnDelete: true,
+		Dispatch:           catalogv1.Dispatch{Seq: 1, DispatchedAt: *actAt(min)},
 	}
 }
 
