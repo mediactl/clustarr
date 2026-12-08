@@ -477,7 +477,9 @@ of the data service** (the stateless ui design, phase 2, 2026-12-03):
 state of the transcodes, downloads, subtitles or markers -- with its total
 and the page the URL names (offset and limit), ordered by
 `pkg/data/activity`'s rules (what runs or waits the longest-waiting first,
-what ended the newest first); `GetDownload` is one grab (an entry's import
+what ended the newest first) -- a file list is a page of SQL over MediaFile's
+activity columns, so a ui test of these pages serves its files from a real
+store (`storeOpts`, `ui/data_test.go`); `GetDownload` is one grab (an entry's import
 page); `ListUnmatched` the scans' unattributable files, newest first, held
 folders left out; Import Lists read `ImportListService`. The ui maps each
 message to its row (`ui/views/activity_rows.go`, `lists_rows.go`) and reads

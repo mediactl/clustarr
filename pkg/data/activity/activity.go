@@ -55,10 +55,6 @@ const (
 	markersError = "Error"
 )
 
-// SubtitlePhases are the subtitle phases a list holds a file in: what a
-// query of the files' subtitles picks.
-var SubtitlePhases = []string{subsSearching, subsWanted, subsBlocked, subsSatisfied}
-
 // NewestFirst reports whether list is ordered the newest first: what has
 // ended. What runs or waits is the longest-waiting first.
 func NewestFirst(list pb.ActivityList) bool {

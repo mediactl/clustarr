@@ -149,6 +149,21 @@ duration_seconds` per method.
   since the last. When clustarr-12's typed columns land (`2026-12-03-library-typed-
   columns-design.md`, branch `feat/library-typed-columns`), the row kinds' orders and
   filters can move into the query.
+  **Later (owner, 2026-12-03: "Feed-kept card memo")**, ahead of ADR-0030 making
+  Movie, Series, Artist, Author and Comic rows: a library kind's cards are kept by its
+  change feed (`cardFeed`, `pkg/data/dataserver/cardfeed.go`). The kind is read whole
+  at the first read of a tab, through `Layer.Subscribe` taken before the read, and each
+  change after it is carded again, or dropped, by the object's version. A read first
+  reads the kind's head (`Layer.Head`, one row) and waits up to 2 s for the cards to
+  reach it, so it shows every write made before it. A feed that fell behind, was
+  trimmed past or ended is read whole again at the next read. The card build declines
+  what the kind's match leaves out (an author's book), so a change needs no match.
+  Custom-resource kinds keep the per-read memo over the cache. `ListPosters` reads a
+  row kind cut to its poster (`posterMask`), in uid order, no further than the page.
+  Tests: `TestTheLibraryCardsFollowTheirKindsFeed`, with the five as rows and the
+  store's lists counted: one whole read per kind, and every change shown by the read
+  right after it. Falsified: always reading whole, never applying a change, and
+  reading without waiting for the head (that one fails every time).
 - **Card facts in status**: a Movie's `status.fileSizeBytes`, `fileVideoCodec`,
   `fileHdr`, `fileAudioLanguages` (the movie controller, from the file it names;
   `remediation.FileSignature` gains the codec and HDR so a re-probe alone wakes it). A
@@ -183,6 +198,17 @@ duration_seconds` per method.
   manager. The succeeded transcodes are a count in SQL. The markers' and the satisfied
   subtitles' lists read every such file per ask: when the typed columns
   (`feat/library-typed-columns`) land, their order and counts move into the query.
+  **As of 2026-12-03 (later), they have**: a transcode, subtitles or markers list is a
+  page of SQL over MediaFile's activity columns (`derived.transcodeSince`,
+  `derived.subtitlesList`/`subtitlesSince`, `derived.markersState`/`markersSince`,
+  the typed-columns design's phase 3b): the list's files picked and ordered by the
+  column, `Limit` offset+limit (the store pages by its own token, so a page at an
+  offset passes the rows before it by), the page alone decoded and mapped by
+  `pkg/data/activity`'s rule, the total a count. No list reads a file its page does
+  not show. Measured on talos before this: ~6 s of manager CPU a dashboard poll
+  (the markers ~3.9 s, the subtitles ~1.4 s). Test:
+  `TestAnActivityPageIsWhatTheRulesMakeOfEveryFile` (80 files in every state through
+  the store; each list whole and at four windows against the rules over every file).
 - **Grabs** are read from every grab-holding item (the custom resources from the
   cache, the rows cut to their grabs); a series' or comic's grab names the episodes or
   issues it covers, read for the page's rows only.
@@ -258,7 +284,14 @@ match by name, audiobooks with no author). The work:
 - **The public artwork host is `s3.appkins.io`** (`objectStorage.publicURL`): pages
   and Plex link a stored image's rendition there; `/art` stays only as a redirect to
   it (and, where an image has no rendition yet, a read of the blob per request, kept
-  nowhere).
+  nowhere). **Live on talos since rev 365 (2026-12-03, 21:21Z).** At rev 359 the
+  host was a Cloudflare R2 custom domain, and its renditions answered 403, so rev
+  360 unset it. The owner then deleted the R2 mapping. The chart's
+  `clustarr-artwork` HTTPRoute (public Gateway, GET and HEAD under
+  `/clustarr-artwork/` only) was applied by hand with Helm adoption metadata and
+  proven with a poster before any URL went into status. Rev 365 set `publicURL`
+  with one full start (49 min); rev 366 set resume again. After it, every card on
+  the first page of each tab links `s3.appkins.io`, and `/art` answers 302 to it.
 - **Live TV playlists and guides are batched into native PostgreSQL by the Live TV
   executor** (owner: "batch it and possibly store it in native postgresql. This would
   allow us to have greater flexibility and not need to pull every entry every time.

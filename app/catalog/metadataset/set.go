@@ -26,6 +26,8 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 package metadataset
 
 import (
+	"bytes"
+	"encoding/json"
 	"slices"
 	"time"
 
@@ -87,7 +89,7 @@ func Build(in Input) (itempass.Set, bool) {
 
 	fields := map[string]any{"metadata": nil, "artwork": nil}
 	if in.Record != nil {
-		fields["metadata"] = in.Record.Metadata
+		fields["metadata"] = Scrub(in.Record.Metadata)
 	} else {
 		md, ok := storedMetadata(in.Item)
 		if !ok {
@@ -95,7 +97,7 @@ func Build(in Input) (itempass.Set, bool) {
 			return itempass.Set{}, false
 		}
 		if md != nil {
-			fields["metadata"] = md
+			fields["metadata"] = scrubMap(md)
 		}
 	}
 	entries := stored
@@ -124,6 +126,26 @@ func storedMetadata(obj client.Object) (map[string]any, bool) {
 		delete(md, leaf)
 	}
 	return md, true
+}
+
+// scrubMap is a stored document scrubbed like a record's. The store can hold
+// one a provider's rune reached before the scrub (talos, 2026-12-03: two
+// Tolkien Books' status.metadata.editions[].title held U+008F and U+0097
+// from 2026-11-17), and re-declaring it is what failed on every retry.
+func scrubMap(md map[string]any) map[string]any {
+	raw, err := json.Marshal(md)
+	if err != nil {
+		return md
+	}
+	clean := Scrub(raw)
+	if bytes.Equal(clean, raw) {
+		return md
+	}
+	out := map[string]any{}
+	if err := json.Unmarshal(clean, &out); err != nil {
+		return md
+	}
+	return out
 }
 
 // SameEntries reports whether a and b record the same artwork, by type,

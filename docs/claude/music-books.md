@@ -459,3 +459,187 @@ with the plan's per-task "Done" notes naming every leftover). The shape:
   4 re-probes the library once through the low lane; the nfo stage writes
   into every music and audiobook root at the first pass.
 
+
+## Parity audit, 2026-12-03
+
+Owner, 2026-12-03: "Ensure the index searches, scoring, release selection,
+etc is on par with movies and tv", and that music and audiobooks reach Plex.
+Found and fixed, each with a test that fails without it:
+
+- **A VBR MP3 has a quality.** ffprobe reports no VBR, so every V0 or V2
+  album file froze as Unknown, which only a manual import accepts (1,183
+  album files on talos had no quality). `mediainfo.ReadMP3Rate` reads the
+  first frame's Xing or VBRI header and LAME's recorded -V level; the
+  native probe fills `AudioProbe.Rate` for an MP3, and
+  `release.AudioFileQuality` makes a VBR file MP3-VBR-V0 (Lidarr's
+  FindQuality: every MP3VBR file) or MP3-VBR-V2 when LAME recorded V2 or
+  below. A full scan settles the quality of a recorded file that has none
+  (`rescan.settleQuality`, the applier's fill in `scanapply.recordFile`); a
+  quality once frozen is never re-decided. talos needs a Full scan of the
+  music root for the 1,183.
+- **"[MP3 V0]" is V0** whether or not "VBR" is written, and "[V0]" alone too
+  (Lidarr reads both as Unknown); a LAME preset in a music title is no
+  release version ("[V0]" was revision 0, "[V2]" revision 2).
+- **An untagged comic release is "Unknown Comic"**, the comic ladder's
+  lowest tier, below PDF: usenet comic posts name no format and Mylar takes
+  any. Before, they read "Unknown", on no tier, and every one was refused.
+  The built-in `comic` profile lists it; talos's `comic` QualityProfile CR
+  does not until it is updated.
+- **The comic parser reads Mylar's other forms**: "#1", one digit, a point
+  issue and "(of N)". The year stays required -- it tells two volumes of one
+  title apart -- and a TPB's "Vol. 01" stays unparsed.
+- **An ebook format is no audiobook's**: FB2, DJVU and the other text
+  formats without a tier read "Unknown Text", never "Unknown Audio".
+- `pkg/decision`'s `TestNonVideoReleasesThroughEvaluateWithTheBuiltinProfiles`
+  runs real release names of every kind through parse, quality, the
+  built-in profile and the identity rule.
+- **At parity, not changed:** the ebook profile's MOBI cutoff and the
+  audiobook profile's MP3 cutoff with Unknown Audio allowed are Readarr's
+  own default eBook and Spoken profiles; the music ladder is Lidarr's.
+- **A tracker that files a leaf under its family is asked.** A book search
+  ([7020, 8010]), an audiobook search ([3030]) and a comic search ([7030])
+  skipped every indexer whose caps carry "Books" or "Audio" with no leaf
+  ("serves none of the request's categories"): index's `queryCategories`
+  now falls back to the leaf's parent when the indexer serves it, and an
+  index-only search asks for each leaf's family too (`newznab.WithParents`
+  in the search worker's `searchIndex`). The release index reads a parent
+  as Newznab does, with its sub-categories (`query.expandCategories`), so
+  an index-only film search for 2000 matches a tracker's 2040-only release.
+- **A non-video query is the words an indexer matches** (Lidarr's and
+  Readarr's GetQueryTitle): accents folded, apostrophes dropped, "&", "/",
+  "-" and every other mark a space, a leading "The" left off each name
+  (`search.queryTitle`). "Björk" found no "Bjork-...", "AC/DC" no "AC_DC".
+- **A comic issue is asked for as releases print it**, three digits before
+  any point ("Saga 001", "Spider-Man 001.1"); "Saga 1" matched no scene or
+  DCP release on a word-matching indexer or in the release index. A
+  person's search also asks for the number as stored (`issueAsStored`).
+- **Not built: structured t=music / t=book queries.** Lidarr and Readarr ask
+  an indexer that lists artist/album or author/title under its music or
+  book mode by those fields first, then by text when that finds nothing.
+  No indexer on talos lists any of them (2026-12-03: one lists `audio: q`,
+  one `music: q` and `book: q`), and a Cardigann definition reads
+  `.Keywords` alone, so a structured query there searched nothing; the text
+  query reaches every indexer. Build it with a text tier behind it when an
+  indexer that lists the fields is in use.
+- **An album's grab fills and upgrades it without a person** (P64 as
+  revised): each track file is judged against that track's file alone --
+  none, and it fills the track; one, and it replaces it when an upgrade --
+  as Lidarr imports per track (`importplan.multiFileCompared`). An
+  audiobook's parts are judged against its lowest part and replace every
+  part as a set, or none: a release imported in part is held with the parts
+  kept. Every monitored album short of a track or below its cutoff was
+  grabbed and then held "needs a manual import". An album with a file tied
+  to no track (imported before D6, not rescanned) still needs a person.
+  The search decides an album with a track missing as having no file
+  (`itemread.Current`, Lidarr's UpgradeDiskSpecification skip), so a
+  release of the album's own quality can fill the track; one whose files
+  are tied to no track keeps its quality.
+- **A comic's volume pack imports.** A download keyed to no one issue (the
+  volume search's grab, design D10) was refused at inspect as a comic
+  "which holds no files itself", so every volume grab waited for a person.
+  `fileimport.inspectIssuePack` attributes each file to the issue its name
+  numbers (the comic parser, else the "{Series} c{issue}" preset), among
+  the comic's issues (`spec.comicRef`); a file naming another series (a
+  crossover in the pack), no number or a number the comic lacks is held,
+  never guessed. Each file is its issue's one file, judged as a single
+  issue's is.
+- **An empty or unplayable non-video file is the release's fault**, as an
+  unplayable video file is (`notMediaRejection`): an album's or an
+  audiobook's file the audio probe finds no media or no audio stream in,
+  and any non-video file of no bytes (a book or comic is read by its
+  extension alone). A zero-byte "01 - Track.flac" imported as the album's
+  FLAC track before. A probe that fails otherwise (out of time) keeps the
+  extension's quality (`fileimport.emptyOrUnplayable`).
+- **A track carried twice is the better file's** (D6 as refined): a release
+  with every track in two formats ("[FLAC+MP3]", a folder of each) held
+  every track for a person; the file of the quality the profile ranks
+  higher is now the track's and the other is left behind
+  (`fileimport.betterTrackFile`). Two files of one quality still need a
+  person.
+- **artist.nfo carries the MusicBrainz artist id as Plex reads it.** Plex's
+  NFO agent (`tv.plex.agents.nfo.music`) read the lower-case
+  `<musicbrainzartistid>` and matched an artist.nfo spelling it as Kodi's
+  wiki does (`musicBrainzArtistID`) by name alone (a PMS 1.43 section,
+  2026-12-03). Both spellings are written, in artist.nfo and album.nfo's
+  credits; every NFO's hash moves, so each is rewritten once.
+- **A comic is known by its alternate titles too**, as a series is: the
+  issue identity (`identity.Issue`), the RSS matcher's comic index
+  (`comicTitleKeys`) and a search's further requests (`issueAlternates`,
+  two at most, automatic or not, Latin-script titles only) all take the
+  comic's `alternateTitles`. A manga released under its romanized title
+  ("Shingeki no Kyojin 001" for Attack on Titan, both filled by MangaDex
+  and AniList) was refused as the wrong item, missed by RSS and never
+  found by a search. ComicVine's `aliases` are not read (Mylar searches
+  under its own alternate names, not ComicVine's): a western volume's
+  alternates stay empty.
+- **An issue's file pads its number to three digits** (`c{issue:000}`,
+  `naming.PadIssue`, as Mylar and Kapowarr name it): the preset rendered
+  the number as the fan-out stores it, so a volume's files were "Saga c1",
+  "Saga c10", "Saga c2", out of reading order (the tests passed "001" in,
+  a fixture shaped like the answer; the new one builds the context through
+  `catalogctx.Issue`). `{issue}` without a width is the stored number, for
+  a template of the user's own. A comic file already named "c1" is a
+  rename once its root renames; talos has no comic.
+- **Not built: non-video import lists.** A movie or series list may follow
+  Trakt, Plex, TMDB, mdblist, StevenLu or an IMDb CSV; an album, book,
+  audiobook or comic list only another *arr or clustarr (`spec.arr`).
+  Lidarr's MusicBrainz series, Spotify and Last.fm lists and Readarr's
+  shelves were never scoped (owner's call: music is opt-in, 2026-11-28).
+- **Not built: writing audio tags.** Plex's music scanner groups tracks
+  and audiobook parts by their own tags, beside the NFO and the folder;
+  clustarr writes no tag into a file, which is Lidarr's and Readarr's
+  default too (their "write audio tags" setting is off until chosen). A
+  release tagged with another album title can split in Plex. Building it
+  needs a tag writer that starts no process (ffgo or a Go tag library).
+- **Music and audiobooks reach Plex as native sections** (cluster-plex
+  b5e70cf, `native: true` on a `plex.libraries` entry). PMS refuses a custom
+  provider for types 8/9/10 (ADR-0022), so cluster-plex creates a Plex Music
+  section (type 8, scanner Plex Music) on one of Plex's own agents and owns
+  nothing in it: no projection, no seeding, no scan diversion, Plex's
+  analysis settings. The chart carries both entries commented out until the
+  cluster-plex dependency is raised (an older one refuses type artist).
+  Proven against a throwaway `plexinc/pms-docker:1.43.5.11079` with a tree
+  built from `pkg/nfo`'s goldens:
+  - the provisioner's create took the legacy form (`POST
+    /library/sections`, type=artist) and a second run wrote nothing;
+    `preferences` reached the section once (`respectTags`,
+    `enableTrackOffsets`: the audiobook entry's);
+  - **the built-in `tv.plex.agents.music` reads artist.nfo's MusicBrainz
+    artist id in either spelling**: an artist.nfo with only the camelCase
+    tag, or only the lower-case one, matched `mbid://<id>`; the same folder
+    with no NFO matched Plex's own `plex://artist/...`. Its text is Plex's,
+    not the NFO's;
+  - **an image's bytes need not match its name**: PNG bytes as artist.jpg
+    and folder.jpg were each the item's selected poster (provider local),
+    so the 609 album and 203 artist originals talos holds as PNG need no
+    rename;
+  - **the audiobook layout scans**: Author/Series/Book/part files made one
+    artist and one album by their tags, the cover from the book folder;
+  - the NFO agents (`tv.plex.agents.nfo.*`) are not listed on an unclaimed
+    PMS (talos lists them, groups 7-9), so clustarr's own text in Plex is
+    unproven here and waits on a section on talos (owner's word).
+  A native section is scanned by the nightly refresh CronJob only: nothing
+  asks Plex to scan an album folder when an import lands (Lidarr's Plex
+  connection does). Not built.
+- **Scenario 11 on kind, 2026-12-07** (`hack/e2e.sh`, `-run TestNonVideo`,
+  a cluster of its own): all five legs pass. The two music legs had never
+  passed since they were written (2026-11-10). (1) An artist's life-span
+  read "1991-01-01" for MusicBrainz's "1991": the client parses a partial
+  date to a time and the builder wrote its day. `pkg/metadata.Artist`
+  now keeps the provider's spelling (`BeginDate`, `EndDate`), and the
+  builder writes it; a document cached before it falls back to the day
+  until its 7-day refresh (no early refetch, so MusicBrainz is not asked
+  again for every artist). Album release dates are `metav1.Time`s and
+  member dates never reach status, so this was the only copy. (2) The Muse
+  leg expected all 175 release groups from an Artist on the default profile
+  (album and ep, studio), which admits 15; it now asserts those 15, 3 of
+  them on the second browse page. A profile admitting all 175 was tried
+  first and showed (3) below.
+- **Open: metadata lookups of every kind share one queue.**
+  `catalog-metadata` is one consumer (32 slots a pod), and a MusicBrainz
+  lookup holds its slot while `metadata.Wait` waits on MusicBrainz's one
+  request a second. A queue of N album lookups delays every Movie, Series,
+  Book or Comic lookup behind it by about N seconds: on kind, 160 album
+  lookups held the next leg's Author lookup past its two-minute timeout.
+  The 12-03 artist batches and 30-day listings cut how many album lookups
+  there are; nothing keeps them from holding the other providers' turn.

@@ -769,6 +769,38 @@ cluster-plex:
         provider: tv.plex.agents.custom.clustarr.tv
         language: en-US
         locations: [/media/tv]
+      # Music and audiobooks reach Plex as native libraries (2026-12-03
+      # parity audit): PMS refuses a custom provider for music (above), so
+      # each is a Plex Music section on one of Plex's own agents, reading
+      # the artist.nfo, album.nfo, artist.jpg and folder.jpg clustarr's nfo
+      # stage writes (an Author and an Audiobook are written as an artist
+      # and an album). tv.plex.agents.nfo.music shows clustarr's own text;
+      # tv.plex.agents.music, on every PMS, shows Plex's but takes the
+      # artist by the MusicBrainz id in artist.nfo and the art from the
+      # folder (both proven on PMS 1.43.5.11079; the NFO agent is not
+      # listed on an unclaimed server). cluster-plex creates the section
+      # and projects nothing into it: Plex scans it itself, at the nightly
+      # refresh CronJob. An audiobook library keeps each part's progress
+      # (enableTrackOffsets) and takes its titles from the tags
+      # (respectTags). native needs a cluster-plex build that reads it
+      # (b5e70cf onward): an older one refuses type artist and its manager
+      # does not start. Uncomment with that dependency, one entry per music
+      # or audiobook RootFolder, at its path as Plex mounts it.
+      # - name: Music
+      #   type: artist
+      #   provider: tv.plex.agents.nfo.music
+      #   language: en-US
+      #   locations: [/media/music]
+      #   native: true
+      # - name: Audiobooks
+      #   type: artist
+      #   provider: tv.plex.agents.nfo.music
+      #   language: en-US
+      #   locations: [/media/audio]
+      #   native: true
+      #   preferences:
+      #     - {name: enableTrackOffsets, value: "1"}
+      #     - {name: respectTags, value: "1"}
     clustarr:
       enabled: true
       namespace: '{{ .Release.Namespace }}'

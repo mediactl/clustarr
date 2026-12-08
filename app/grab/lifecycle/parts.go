@@ -125,7 +125,7 @@ func (d *decider) setImport(e *catalogv1alpha1.DownloadEntry) bool {
 		return false
 	}
 	if done, of := setDone(d.all, e, d.recordOf); done < of {
-		e.Message = clampString(fmt.Sprintf(setWaiting+": %d of %d downloaded", done, of), MaxEntryMessage)
+		e.Message = clampText(fmt.Sprintf(setWaiting+": %d of %d downloaded", done, of), MaxEntryMessage)
 		return false
 	}
 	if strings.HasPrefix(e.Message, setWaiting) {

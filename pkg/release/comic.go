@@ -27,8 +27,18 @@ import (
 	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
 )
 
-// comicIssueRegex matches a Western-style comic release, "Series 001 (Year)".
-var comicIssueRegex = mustCompile(`(?<series>.+?)\s(?<issue>\d{2,4})\s\((?<year>\d{4})\)`, regexp2.IgnoreCase)
+// comicIssueRegex matches a Western-style comic release, "Series 001
+// (Year)", in the forms Mylar reads too: a "#" before the number ("Batman
+// #1 (2016)"), one digit or a point issue ("Saga 1 (2012)", "Batman 0.5
+// (2020)") and a limited series' "(of N)" ("Hellboy 01 (of 05) (2013)").
+// Until 2026-12-03 only two to four digits right before the year parsed,
+// and every other release was UnableToParse. The year stays required: it
+// is what tells two volumes of one title apart, a release without it is
+// any of them, and a TPB's "Vol. 01" collects issues it does not name.
+var comicIssueRegex = mustCompile(
+	`(?<series>.+?)(?<!\b(?:vol\.?|volume|tpb|book))\s#?(?<issue>\d{1,4}(?:\.\d{1,2})?)(?:\s\(of\s\d{1,4}\))?\s\((?<year>\d{4})\)`,
+	regexp2.IgnoreCase,
+)
 
 // mangaVolChapterRegex matches a manga volume+chapter release,
 // "Series v107 c1088 (Year)". Tried before comicIssueRegex since its "v\d+"
@@ -66,7 +76,7 @@ func splitComicExtension(title string) (base, format string) {
 func parseComic(title string) (*ParsedRelease, error) {
 	base, format := splitComicExtension(title)
 	quality := comicQuality(format, base)
-	if format == "" && quality.Name != "Unknown" {
+	if format == "" && quality.Name != qUnknownComic {
 		format = quality.Name
 	}
 	rev := revisionOrDefault(base)

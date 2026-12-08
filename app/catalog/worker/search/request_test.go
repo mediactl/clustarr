@@ -18,10 +18,12 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 package search
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 
+	catalogv1alpha1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
 	"github.com/mediactl/clustarr/pkg/events/schema"
 )
@@ -200,8 +202,39 @@ func TestBuildSearchRequest(t *testing.T) {
 			ids:   TargetIDs{Title: "Saga", Issue: "50"},
 			limit: 100,
 			assert: func(t *testing.T, got schema.SearchRequest) {
-				require.Equal(t, "Saga 50", got.Text)
+				require.Equal(t, "Saga 050", got.Text, "the number as releases print it")
 				require.Equal(t, []int32{7030}, got.Categories)
+			},
+		},
+		{
+			// Lidarr's GetQueryTitle: the words an indexer matches.
+			name:  "a non-video query folds accents, drops apostrophes and splits on marks",
+			kind:  commonv1.MediaKindAlbum,
+			ids:   TargetIDs{Title: "Hitchhiker’s Guide: Live & Loud", Creator: "AC/DC & Björk"},
+			limit: 100,
+			assert: func(t *testing.T, got schema.SearchRequest) {
+				t.Helper()
+				require.Equal(t, "AC DC Bjork Hitchhikers Guide Live Loud", got.Text)
+			},
+		},
+		{
+			name:  "a non-video query leaves a leading The off each name",
+			kind:  commonv1.MediaKindBook,
+			ids:   TargetIDs{Title: "The Hobbit", Creator: "The Tolkien Estate"},
+			limit: 100,
+			assert: func(t *testing.T, got schema.SearchRequest) {
+				t.Helper()
+				require.Equal(t, "Tolkien Estate Hobbit", got.Text)
+			},
+		},
+		{
+			name:  "a comic's series title is cleaned and a decimal issue padded before the point",
+			kind:  commonv1.MediaKindIssue,
+			ids:   TargetIDs{Title: "Batman: The Dark Knight", Issue: "1.5"},
+			limit: 100,
+			assert: func(t *testing.T, got schema.SearchRequest) {
+				t.Helper()
+				require.Equal(t, "Batman The Dark Knight 001.5", got.Text)
 			},
 		},
 		{
@@ -234,4 +267,80 @@ func TestBuildSearchRequest(t *testing.T) {
 			tc.assert(t, got)
 		})
 	}
+}
+
+func TestQueryTitle(t *testing.T) {
+	for _, tc := range []struct{ in, want string }{
+		{"Radiohead", "Radiohead"},
+		{"Sigur Rós", "Sigur Ros"},
+		{"Guns N' Roses", "Guns N Roses"},
+		{"R.E.M.", "R E M"},
+		{"Jay-Z", "Jay Z"},
+		{strings.Repeat("The ", 2), "The"}, // a band named so keeps one
+		{"The", "The"},
+		{"!!!", "!!!"},
+		{"東京事変", "東京事変"},
+	} {
+		require.Equal(t, tc.want, queryTitle(tc.in), tc.in)
+	}
+}
+
+func TestPaddedIssue(t *testing.T) {
+	for _, tc := range []struct{ in, want string }{
+		{"1", "001"},
+		{"50", "050"},
+		{"100", "100"},
+		{"1000", "1000"},
+		{"0", "000"},
+		{"1.5", "001.5"},
+		{"1.MU", "001.MU"},
+		{"12AU", "012AU"},
+		{"Annual 1", "Annual 1"},
+		{"-1", "-1"},
+		{"½", "½"},
+	} {
+		require.Equal(t, tc.want, paddedIssue(tc.in), tc.in)
+	}
+}
+
+func TestIssueAsStoredIsAPersonsSecondRequestForAPaddedNumber(t *testing.T) {
+	ids := TargetIDs{Title: "Saga", Issue: "1"}
+	req := BuildSearchRequest("ns", commonv1.MediaKindIssue, ids, 100, true, nil, nil)
+	require.Equal(t, "Saga 001", req.Text)
+
+	person := schema.SearchTask{UserInvoked: true}
+	more := issueAsStored(req, ids, person)
+	require.Len(t, more, 1)
+	require.Equal(t, "Saga 1", more[0].Text, "for a release named \"Saga #1\"")
+	require.Equal(t, req.Categories, more[0].Categories)
+
+	require.Empty(t, issueAsStored(req, ids, schema.SearchTask{}), "an automatic search asks once")
+	require.Empty(t, issueAsStored(req, ids, schema.SearchTask{UserInvoked: true, IndexOnly: true}), "the index is asked once")
+	require.Empty(t, issueAsStored(req, TargetIDs{Title: "Saga", Issue: "100"}, person), "a number that does not pad")
+	require.Empty(t, issueAsStored(req, TargetIDs{Title: "Saga"}, person), "a volume's search names no issue")
+}
+
+func TestIssueAlternatesAskUnderEachOfTheComicsOtherTitles(t *testing.T) {
+	comic := &catalogv1alpha1.Comic{Status: catalogv1alpha1.ComicStatus{Metadata: &catalogv1alpha1.ComicMetadata{
+		Title:           "Attack on Titan",
+		AlternateTitles: []string{"Shingeki no Kyojin", "attack on titan", "Shingeki no Kyojin!", "進撃の巨人", "AoT"},
+	}}}
+	iss := &catalogv1alpha1.Issue{Spec: catalogv1alpha1.IssueSpec{Number: "1"}}
+	titles := IssueIdentity(iss, comic).Titles
+	ids := TargetIDs{Title: comic.Status.Metadata.Title, Issue: iss.Spec.Number}
+	req := BuildSearchRequest("ns", commonv1.MediaKindIssue, ids, 100, true, nil, nil)
+
+	more := issueAlternates(req, ids, titles, schema.SearchTask{})
+	var texts []string
+	for _, r := range more {
+		texts = append(texts, r.Text)
+		require.Equal(t, req.Categories, r.Categories)
+	}
+	// The title in another case, a title whose query is the same and one
+	// in another script are not asked; two at most.
+	require.Equal(t, []string{"Shingeki no Kyojin 001", "AoT 001"}, texts)
+
+	require.Empty(t, issueAlternates(req, ids, titles, schema.SearchTask{IndexOnly: true}), "the index is asked once")
+	require.Empty(t, issueAlternates(req, TargetIDs{Title: "Attack on Titan"}, titles, schema.SearchTask{}), "a volume's search names no issue")
+	require.Empty(t, issueAlternates(req, ids, []string{"Attack on Titan"}, schema.SearchTask{}), "a comic with no other title asks once")
 }

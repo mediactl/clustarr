@@ -440,14 +440,18 @@ func TestNonVideoArtistAlbumScanImport(t *testing.T) {
 
 // TestNonVideoArtistBrowsePagesEveryReleaseGroup: an artist with more
 // release groups than one MusicBrainz browse page holds (Muse: 175, two
-// pages of 100 recorded as browse_releasegroups_muse_p1/p2.json) fans out
-// every one of them -- pkg/metadata/clients/musicbrainz's Albums pages by
-// offset and the stub serves each page by its offset -- and the Artist's
-// metadata carries the full recording's aliases, links and life-span (§4.2,
-// §5.4). The artist is unmonitored so its 175 albums are not searched: the
-// leg is about the browse and the rollup, and the Album lookups themselves
-// 404 (the stub holds Kid A's release group alone), which leaves each
-// Album Pending without failing anything here.
+// pages of 100 recorded as browse_releasegroups_muse_p1/p2.json) is read to
+// the end -- pkg/metadata/clients/musicbrainz's Albums pages by offset and
+// the stub serves each page by its offset -- and its default metadata
+// profile (album and ep, studio) makes an Album of each of the 15 it
+// admits, 3 of them on the second page; the Artist's metadata carries the
+// full recording's aliases, links and life-span (§4.2, §5.4). The artist is
+// unmonitored so its albums are not searched: the leg is about the browse
+// and the rollup, and the Album lookups themselves 404 (the stub holds Kid
+// A's release group alone), which leaves each Album Pending without failing
+// anything here. (A profile admitting all 175 made 160 more such lookups,
+// one a second behind MusicBrainz's limiter, holding every metadata slot
+// past the next leg's Author timeout: kind, 2026-12-07.)
 func TestNonVideoArtistBrowsePagesEveryReleaseGroup(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), scenarioTimeout)
 	defer cancel()
@@ -466,13 +470,13 @@ func TestNonVideoArtistBrowsePagesEveryReleaseGroup(t *testing.T) {
 	}
 	require.NoError(t, k8sClient.Create(ctx, artist))
 	// The Albums are controller-owned by the Artist (artist/reconciler.go's
-	// SetControllerReference), so deleting it collects all 175.
+	// SetControllerReference), so deleting it collects them all.
 	cleanupUnlessFailed(t, func() { _ = k8sClient.Delete(context.Background(), artist) })
 
-	waitForLive(ctx, t, nonVideoFanOutTimeout, "Artist "+artist.Name+" fanned out every release group", artist, func(a *catalogv1alpha1.Artist) bool {
+	waitForLive(ctx, t, nonVideoFanOutTimeout, "Artist "+artist.Name+" fanned out every release group its profile admits", artist, func(a *catalogv1alpha1.Artist) bool {
 		return isConditionTrue(a.Status.Conditions, catalogv1alpha1.ArtistConditionMetadataReady) &&
 			isConditionTrue(a.Status.Conditions, catalogv1alpha1.ArtistConditionAlbumsSynced) &&
-			a.Status.Path != "" && a.Status.AlbumCount == nonvideostub.MuseReleaseGroupCount
+			a.Status.Path != "" && a.Status.AlbumCount == nonvideostub.MuseDefaultProfileAlbumCount
 	})
 	require.Equal(t, catalogv1alpha1.ContainerPhaseUnmonitored, artist.Status.Phase, "an unmonitored container reads Unmonitored (§4.1)")
 	require.NotNil(t, artist.Status.Metadata)
@@ -492,7 +496,7 @@ func TestNonVideoArtistBrowsePagesEveryReleaseGroup(t *testing.T) {
 		require.False(t, seen[albums.Items[i].Spec.ReleaseGroupID], "release group %s fanned out twice", albums.Items[i].Spec.ReleaseGroupID)
 		seen[albums.Items[i].Spec.ReleaseGroupID] = true
 	}
-	require.Len(t, seen, nonvideostub.MuseReleaseGroupCount, "one Album per release group of both browse pages, none twice")
+	require.Len(t, seen, nonvideostub.MuseDefaultProfileAlbumCount, "one Album per admitted release group of both browse pages, none twice")
 
 	// artist.nfo links every album (§8.1's <album> list), whatever the
 	// albums' own lookups did.
@@ -506,7 +510,7 @@ func TestNonVideoArtistBrowsePagesEveryReleaseGroup(t *testing.T) {
 			return false, nil
 		}
 		b, err := os.ReadFile(hostPath(filepath.Join(live.Status.Path, nfo.FileArtist)))
-		return err == nil && strings.Count(string(b), "<musicbrainzreleasegroupid>") == nonvideostub.MuseReleaseGroupCount, nil
+		return err == nil && strings.Count(string(b), "<musicbrainzreleasegroupid>") == nonvideostub.MuseDefaultProfileAlbumCount, nil
 	})
 }
 

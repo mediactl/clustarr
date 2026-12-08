@@ -82,6 +82,15 @@ func TestQueryCategories(t *testing.T) {
 	leavesOnly := &indexv1alpha1.Caps{Categories: []indexv1alpha1.Category{
 		{ID: 2040, Name: "Movies/HD"},
 	}}
+	// A tracker whose definition maps "Books" and "Audio" and no leaf of
+	// either, and one that maps Books/EBook and Audio/Audiobook.
+	familiesOnly := &indexv1alpha1.Caps{Categories: []indexv1alpha1.Category{
+		{ID: 3000, Name: "Audio"}, {ID: 7000, Name: "Books"},
+	}}
+	bookLeaves := &indexv1alpha1.Caps{Categories: []indexv1alpha1.Category{
+		{ID: 3000, Name: "Audio", Sub: []indexv1alpha1.SubCategory{{ID: 3030, Name: "Audio/Audiobook"}}},
+		{ID: 7000, Name: "Books", Sub: []indexv1alpha1.SubCategory{{ID: 7020, Name: "Books/EBook"}}},
+	}}
 
 	tests := []struct {
 		name      string
@@ -103,6 +112,18 @@ func TestQueryCategories(t *testing.T) {
 			name: "a served leaf keeps its parent", requested: []int32{2000}, caps: leavesOnly,
 			want: []newznab.CategoryID{2000},
 		},
+		{
+			// A book search asked such a tracker nothing, and the selection
+			// skipped it as serving none of the request's categories.
+			name: "a leaf filed only under its family falls back to the family", requested: []int32{7020, 8010}, caps: familiesOnly,
+			want: []newznab.CategoryID{7000},
+		},
+		{"an audiobook leaf falls back to Audio", []int32{3030}, familiesOnly, []newznab.CategoryID{3000}},
+		{
+			name: "a served leaf is asked for itself, not its family", requested: []int32{7020, 8010}, caps: bookLeaves,
+			want: []newznab.CategoryID{7020},
+		},
+		{"two leaves of one family fall back to it once", []int32{3010, 3040}, familiesOnly, []newznab.CategoryID{3000}},
 		{"unprobed tree passes through", []int32{2000, 5000}, nil, []newznab.CategoryID{2000, 5000}},
 		{
 			name: "empty tree passes through", requested: []int32{2000},

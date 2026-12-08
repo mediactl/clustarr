@@ -450,6 +450,13 @@ type Artist struct {
 
 	Begin *time.Time `json:"begin,omitempty"`
 	End   *time.Time `json:"end,omitempty"`
+	// BeginDate and EndDate are the life-span as the provider spells it,
+	// "YYYY[-MM[-DD]]": a group MusicBrainz dates to its year alone formed
+	// in "1991", where Begin reads January the 1st. A document cached
+	// before they were kept (2026-12-07) has neither, and is read by Begin
+	// and End until its refresh.
+	BeginDate string `json:"beginDate,omitempty"`
+	EndDate   string `json:"endDate,omitempty"`
 
 	Genres  []string `json:"genres,omitempty"`
 	Tags    []string `json:"tags,omitempty"`

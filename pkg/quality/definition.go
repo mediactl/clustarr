@@ -144,7 +144,14 @@ var nonVideoDefinitions = map[string][]Definition{
 		{Name: "M4B", Weight: 3, Quality: common.Quality{Name: "M4B"}},
 		{Name: "FLAC", Weight: 4, Quality: common.Quality{Name: "FLAC"}},
 	},
+	// "Unknown Comic" is a release that names no format: most usenet comic
+	// posts write none ("Saga 001 (2012) (Digital) (Zone-Empire)"), and
+	// Mylar, which keeps no quality ladder, takes any of them. Until
+	// 2026-12-03 such a release read "Unknown", on no tier, and was
+	// refused as QualityNotWanted. The file it brings is frozen by its
+	// extension at import, so it upgrades like any other.
 	"comic": {
+		{Name: "Unknown Comic", Weight: 0, Quality: common.Quality{Name: "Unknown Comic"}},
 		{Name: "PDF", Weight: 1, Quality: common.Quality{Name: "PDF"}},
 		{Name: "CBR", Weight: 2, Quality: common.Quality{Name: "CBR"}},
 		{Name: "CBZ", Weight: 3, Quality: common.Quality{Name: "CBZ"}},

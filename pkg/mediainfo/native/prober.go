@@ -21,6 +21,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 
 	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
 	"github.com/mediactl/clustarr/pkg/ffruntime"
@@ -73,6 +74,9 @@ func (p *Prober) ProbeAudio(ctx context.Context, path string) (mediainfo.AudioPr
 		}
 		return err
 	})
+	if err == nil && ap.Codec == "mp3" {
+		ap.Rate, err = mp3Rate(path)
+	}
 	if err != nil {
 		err = probeErr(path, err)
 		tracing.RecordError(span, err)
@@ -86,4 +90,18 @@ func probeErr(path string, err error) error {
 		return fmt.Errorf("mediainfo: probe %s: %w: %w", path, mediainfo.ErrProbeAbandoned, err)
 	}
 	return fmt.Errorf("mediainfo: probe %s: %w", path, err)
+}
+
+// mp3Rate reads the VBR header of the MP3 at path.
+func mp3Rate(path string) (mediainfo.MP3Rate, error) {
+	f, err := os.Open(path) //nolint:gosec // a library file the probe was asked to read
+	if err != nil {
+		return mediainfo.MP3Rate{}, err
+	}
+	defer func() { _ = f.Close() }()
+	st, err := f.Stat()
+	if err != nil {
+		return mediainfo.MP3Rate{}, err
+	}
+	return mediainfo.ReadMP3Rate(f, st.Size())
 }

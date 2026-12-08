@@ -242,7 +242,7 @@ func (d *decider) recreate(rec schema.TransferRecord, claim schema.TransferClaim
 	e := catalogv1alpha1.DownloadEntry{
 		ID: claim.Entry.ID, UID: claim.Entry.UID, Purpose: claim.Purpose,
 		Release: catalogv1alpha1.DownloadRelease{
-			Title: clampString(claim.Title, 512), GUID: claim.GUID, IndexerRef: claim.Indexer,
+			Title: clampText(claim.Title, 512), GUID: claim.GUID, IndexerRef: claim.Indexer,
 			InfoHash: strings.ToLower(claim.InfoHash), Protocol: c.Protocol,
 		},
 		Source:             src,

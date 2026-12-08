@@ -151,3 +151,67 @@ func TestStampIsStable(t *testing.T) {
 	f.SizeBytes = 1
 	require.NotEqual(t, a.Version, f.Stamp().Version)
 }
+
+// A dry-run client asks every route with dryRun=true, reads the answers'
+// plans, and sends no delete.
+func TestADryRunClientAsksEveryRouteForADryRun(t *testing.T) {
+	c, calls := receiver(t, func(c call) (int, string) {
+		switch c.method + " " + c.uri {
+		case "PUT /api/v1/library/files/uid-f1?dryRun=true":
+			return 200, `{"dryRun":true,"section":"1","plan":{"b":1,"a":"x"}}`
+		case "PUT /api/v1/library/items?dryRun=true":
+			return 200, `{"dryRun":true,"ratingRows":1,"refreshes":0,"changes":[{"title":"T","rating":{"from":8.1,"to":null},"audienceRating":{"from":null,"to":7.0}}]}`
+		case "POST /api/v1/library/sync?force=true&dryRun=true", "POST /api/v1/library/sync?dryRun=true":
+			return 200, `{"needed":["uid-f2"],"deleted":2,"current":10,"dryRun":true,"wouldDelete":["gone-1","gone-2"]}`
+		}
+		return 404, "404 page not found"
+	})
+	c.DryRun = true
+	ctx := context.Background()
+
+	file, err := c.PutFile(ctx, "uid-f1", plexpush.File{Path: "/p"})
+	require.NoError(t, err)
+	require.JSONEq(t, `{"a":"x","b":1}`, string(file.Plan))
+	items, err := c.PutItems(ctx, []plexpush.Item{{Type: plexpush.TypeMovie, GUIDs: []string{"g"}}})
+	require.NoError(t, err)
+	require.True(t, items.DryRun)
+	require.Len(t, items.Changes, 1)
+	require.True(t, items.Changes[0].Rating.Erased())
+	require.True(t, items.Changes[0].AudienceRating.Set())
+	sync, err := c.Sync(ctx, []plexpush.SyncFile{{ID: "uid-f1", Version: "v"}}, false)
+	require.NoError(t, err)
+	require.Equal(t, plexpush.SyncResult{Needed: []string{"uid-f2"}, Deleted: 2, Current: 10, DryRun: true, WouldDelete: []string{"gone-1", "gone-2"}}, sync)
+	_, err = c.Sync(ctx, nil, true)
+	require.NoError(t, err)
+	require.Len(t, *calls, 4)
+
+	_, _, err = c.DeleteFile(ctx, "uid-f1")
+	require.ErrorIs(t, err, plexpush.ErrDryRunDelete)
+	require.Len(t, *calls, 4, "a delete is never sent")
+}
+
+// A receiver that does not know the flag answers as a real request: the
+// dry-run client says so rather than report it as a plan.
+func TestADryRunAnsweredAsARealRequestIsAnError(t *testing.T) {
+	c, _ := receiver(t, func(c call) (int, string) {
+		return 200, `{"needed":[],"deleted":0,"current":0,"applied":1,"ratingRows":1}`
+	})
+	c.DryRun = true
+	ctx := context.Background()
+	_, err := c.PutFile(ctx, "f", plexpush.File{})
+	require.ErrorIs(t, err, plexpush.ErrNotDryRun)
+	_, err = c.PutItems(ctx, nil)
+	require.ErrorIs(t, err, plexpush.ErrNotDryRun)
+	_, err = c.Sync(ctx, nil, false)
+	require.ErrorIs(t, err, plexpush.ErrNotDryRun)
+}
+
+// A refusal carries its status, and still reads as its kind.
+func TestAnErrorCarriesTheStatus(t *testing.T) {
+	c, _ := receiver(t, func(call) (int, string) { return 409, "removes more than half" })
+	_, err := c.Sync(context.Background(), nil, false)
+	var se *plexpush.StatusError
+	require.ErrorAs(t, err, &se)
+	require.Equal(t, 409, se.Status)
+	require.ErrorIs(t, err, plexpush.ErrNotTaken)
+}

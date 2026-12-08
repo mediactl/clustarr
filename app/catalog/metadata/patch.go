@@ -355,11 +355,11 @@ func buildArtistMetadataAC(a *pkgmetadata.Artist, ratings []catalogv1alpha1.Rati
 	// The 2026-11-10 design's fields (§4.2): the life-span, country,
 	// aliases, links, the biography's source and the ratings.
 	ac.WithSchemaVersion(pkgmetadata.SchemaVersion(commonv1.MediaKindArtist))
-	if a.Begin != nil {
-		ac.WithBegin(a.Begin.UTC().Format("2006-01-02"))
+	if v := lifeSpanDate(a.BeginDate, a.Begin); v != "" {
+		ac.WithBegin(v)
 	}
-	if a.End != nil {
-		ac.WithEnd(a.End.UTC().Format("2006-01-02"))
+	if v := lifeSpanDate(a.EndDate, a.End); v != "" {
+		ac.WithEnd(v)
 	}
 	if a.Country != "" {
 		ac.WithCountry(a.Country)
@@ -382,6 +382,20 @@ func buildArtistMetadataAC(a *pkgmetadata.Artist, ratings []catalogv1alpha1.Rati
 		}
 	}
 	return ac
+}
+
+// lifeSpanDate is an artist's life-span date as the provider spells it
+// (ArtistMetadata.Begin's "1965-10-09", "1990"), else the parsed date's day:
+// a document cached before the spelling was kept (2026-12-07) reads
+// "1991-01-01" until its refresh.
+func lifeSpanDate(spelled string, t *time.Time) string {
+	if spelled != "" {
+		return spelled
+	}
+	if t != nil {
+		return t.UTC().Format(time.DateOnly)
+	}
+	return ""
 }
 
 // buildAlbumMetadataAC maps a fetched provider Album onto

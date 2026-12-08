@@ -95,7 +95,11 @@ func parseOnce(title string, o Options) (*ParsedRelease, error) {
 	case commonv1.MediaKindBook, commonv1.MediaKindAudiobook, commonv1.MediaKindAuthor:
 		p, err = parseBook(stripped)
 		if err == nil && p.Quality.Name == "" {
-			p.Quality = unknownBookQuality(kind)
+			format := ""
+			if p.Book != nil {
+				format = p.Book.Format
+			}
+			p.Quality = unknownBookQuality(kind, format)
 		}
 	case commonv1.MediaKindComic, commonv1.MediaKindIssue:
 		p, err = parseComic(stripped)

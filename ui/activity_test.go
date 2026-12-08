@@ -47,7 +47,7 @@ func activityObjects() []client.Object {
 	objs := []client.Object{
 		episode("a", func(mf *catalogv1.MediaFile) {
 			mf.Status.Subtitles = &catalogv1.SubtitlesStatus{Phase: catalogv1.SubtitlesPhaseSearching, Items: []catalogv1.SubtitleItemStatus{
-				{LangKey: "en", State: catalogv1.SubtitleStateSearching, Dispatch: &catalogv1.Dispatch{DispatchedAt: ago}},
+				{LangKey: "en", State: catalogv1.SubtitleStateSearching, Dispatch: &catalogv1.Dispatch{Seq: 1, DispatchedAt: ago}},
 			}}
 		}),
 		episode("b", func(mf *catalogv1.MediaFile) {

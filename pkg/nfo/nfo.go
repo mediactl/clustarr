@@ -67,21 +67,27 @@ type Part struct {
 }
 
 type artistDoc struct {
-	XMLName        xml.Name    `xml:"artist"`
-	Name           string      `xml:"name,omitempty"`
-	MusicBrainzID  string      `xml:"musicBrainzArtistID,omitempty"`
-	SortName       string      `xml:"sortname,omitempty"`
-	Type           string      `xml:"type,omitempty"`
-	Disambiguation string      `xml:"disambiguation,omitempty"`
-	Genres         []string    `xml:"genre,omitempty"`
-	YearsActive    string      `xml:"yearsactive,omitempty"`
-	Born           string      `xml:"born,omitempty"`
-	Formed         string      `xml:"formed,omitempty"`
-	Biography      string      `xml:"biography,omitempty"`
-	Died           string      `xml:"died,omitempty"`
-	Disbanded      string      `xml:"disbanded,omitempty"`
-	Thumb          *thumb      `xml:"thumb,omitempty"`
-	Albums         []albumLink `xml:"album,omitempty"`
+	XMLName       xml.Name `xml:"artist"`
+	Name          string   `xml:"name,omitempty"`
+	MusicBrainzID string   `xml:"musicBrainzArtistID,omitempty"`
+	// PlexMusicBrainzID is the id again under the lower-case tag Plex's
+	// NFO agent reads (tv.plex.agents.nfo.music): it matched an artist.nfo
+	// whose id was spelled as Kodi's wiki spells it by name alone, where
+	// the lower-case spelling's was read (a PMS 1.43 section, 2026-12-03).
+	// Kodi and Jellyfin keep their spelling above.
+	PlexMusicBrainzID string      `xml:"musicbrainzartistid,omitempty"`
+	SortName          string      `xml:"sortname,omitempty"`
+	Type              string      `xml:"type,omitempty"`
+	Disambiguation    string      `xml:"disambiguation,omitempty"`
+	Genres            []string    `xml:"genre,omitempty"`
+	YearsActive       string      `xml:"yearsactive,omitempty"`
+	Born              string      `xml:"born,omitempty"`
+	Formed            string      `xml:"formed,omitempty"`
+	Biography         string      `xml:"biography,omitempty"`
+	Died              string      `xml:"died,omitempty"`
+	Disbanded         string      `xml:"disbanded,omitempty"`
+	Thumb             *thumb      `xml:"thumb,omitempty"`
+	Albums            []albumLink `xml:"album,omitempty"`
 }
 
 type thumb struct {
@@ -127,6 +133,8 @@ type rating struct {
 type artistCredit struct {
 	Artist        string `xml:"artist,omitempty"`
 	MusicBrainzID string `xml:"musicBrainzArtistID,omitempty"`
+	// PlexMusicBrainzID is artistDoc.PlexMusicBrainzID's twin.
+	PlexMusicBrainzID string `xml:"musicbrainzartistid,omitempty"`
 }
 
 type track struct {
@@ -141,7 +149,7 @@ type track struct {
 // discography is). thumbURL is the artist image's source URL, the
 // provider's, or "" when none is known.
 func Artist(a *catalogv1.Artist, albums []catalogv1.Album, thumbURL string) []byte {
-	d := artistDoc{MusicBrainzID: a.Spec.MusicBrainzID}
+	d := artistDoc{MusicBrainzID: a.Spec.MusicBrainzID, PlexMusicBrainzID: a.Spec.MusicBrainzID}
 	if m := a.Status.Metadata; m != nil {
 		d.Name, d.SortName, d.Type, d.Disambiguation = m.Name, m.SortName, m.Type, m.Disambiguation
 		d.Genres = append(d.Genres, m.Genres...)
@@ -214,7 +222,7 @@ func Album(al *catalogv1.Album, artist *catalogv1.Artist, thumbURL string) []byt
 	}
 	if artistName != "" || artistID != "" {
 		d.ArtistDesc = artistName
-		d.AlbumArtistCredits = []artistCredit{{Artist: artistName, MusicBrainzID: artistID}}
+		d.AlbumArtistCredits = []artistCredit{{Artist: artistName, MusicBrainzID: artistID, PlexMusicBrainzID: artistID}}
 		d.Artist, d.AlbumArtist = artistName, artistName
 	}
 	for _, t := range al.Status.Tracks {

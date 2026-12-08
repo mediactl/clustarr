@@ -91,7 +91,10 @@ func Audiobook(ab *catalogv1alpha1.Audiobook) decision.Identity {
 }
 
 // Issue is the decision.Identity of an Issue of comic: the COMIC's
-// (volume's) title, because that is what a release names, the issue's own
+// (volume's) title and its alternate titles, because that is what a
+// release names -- a manga's romanized title as often as its English one,
+// as a series' alternate titles are its (2026-12-03 parity audit) -- the
+// issue's own
 // number, and the year of the issue's cover date. There is deliberately no
 // fallback to the volume's start year when the issue has no date: a volume
 // runs for years, and bounding issue 50 by the year issue 1 came out would
@@ -100,6 +103,7 @@ func Issue(iss *catalogv1alpha1.Issue, comic *catalogv1alpha1.Comic) decision.Id
 	id := decision.Identity{Issue: iss.Spec.Number, Year: UTCYear(iss.Status.Date)}
 	if comic != nil && comic.Status.Metadata != nil {
 		id.Titles = AppendTitles(id.Titles, comic.Status.Metadata.Title)
+		id.Titles = AppendTitles(id.Titles, comic.Status.Metadata.AlternateTitles...)
 	}
 	return id
 }

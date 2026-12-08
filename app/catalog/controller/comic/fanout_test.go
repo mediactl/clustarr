@@ -202,3 +202,14 @@ func TestSourceKey(t *testing.T) {
 	assert.Equal(t, "comicvine", comic.SourceKey(catalogv1alpha1.ComicSourceComicVine))
 	assert.Equal(t, "mangadex", comic.SourceKey(catalogv1alpha1.ComicSourceMangaDex))
 }
+
+// A provider's issue text reaches Issue.status; see series' twin test.
+func TestDesiredIssuesScrubsProviderText(t *testing.T) {
+	c := newComic("batman", boolPtr(false), "1")
+	got := comic.DesiredIssues(c, false, map[string]bool{}, []metadata.ComicIssue{
+		{IDs: metadata.ExternalIDs{metadata.KeyComicVine: "1"}, Number: "1", Title: "One\u0086", Description: "d\u009fx"},
+	}, now)
+	require.Len(t, got, 1)
+	require.Equal(t, "One�", got[0].Title)
+	require.Equal(t, "d�x", got[0].Overview)
+}

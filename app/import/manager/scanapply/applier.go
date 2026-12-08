@@ -319,7 +319,12 @@ func (a *Applier) recordFile(
 	// edition), the Album it backs never (P41, the CRD's rule).
 	corrects := existing != nil && existing.Spec.MediaRef.Kind == commonv1.MediaKindAlbum &&
 		ref.Track != "" && ref.Track != existing.Spec.MediaRef.Track
-	if existing != nil && applied(existing, obs) && !corrects {
+	// A recorded file that froze with no quality takes the one a full
+	// scan settles (rescan.settleQuality): an unknown quality was never
+	// decided, so learning it is no change to what was frozen.
+	fills := existing != nil && existing.Spec.Quality == (commonv1.Quality{}) &&
+		obs.Frozen != nil && obs.Frozen.Quality != nil && *obs.Frozen.Quality != (commonv1.Quality{})
+	if existing != nil && applied(existing, obs) && !corrects && !fills {
 		// A full scan's unchanged file, or a redelivery after the write
 		// landed: re-asserting the same set would change nothing.
 		t.FilesMatched++
@@ -338,6 +343,12 @@ func (a *Applier) recordFile(
 				"mediaFile", existing.Name, "album", ref.Name, "from", existing.Spec.MediaRef.Track, "to", track)
 		}
 		frozen = mediafilespec.ReassertFrozen(&existing.Spec)
+		if fills {
+			q := *obs.Frozen.Quality
+			frozen.Quality = &q
+			logging.FromContext(ctx).InfoContext(ctx, "scanapply: a recorded file's quality settled",
+				"mediaFile", existing.Name, "quality", q.Name)
+		}
 	} else {
 		frozen = mediafilespec.FrozenFromScan(obs.Frozen, obs.Manual, a.now())
 		if frozen.Track != "" {

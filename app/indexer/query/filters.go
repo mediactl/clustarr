@@ -28,6 +28,7 @@ import (
 
 	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
 	"github.com/mediactl/clustarr/pkg/events/schema"
+	"github.com/mediactl/clustarr/pkg/newznab"
 	"github.com/mediactl/clustarr/pkg/release"
 	"github.com/mediactl/clustarr/pkg/relindex"
 )
@@ -200,6 +201,7 @@ func buildQuery(req schema.QueryRequest) (relindex.Query, error) {
 				// reason as the indexer list above.
 				return relindex.Query{}, errUnmatchable
 			}
+			q.Categories = expandCategories(q.Categories)
 		case "since":
 			ts, err := time.Parse(time.RFC3339, v)
 			if err != nil {
@@ -221,4 +223,23 @@ func truncate(s string, maxLen int) string {
 		return s[:maxLen]
 	}
 	return s[:maxLen-3] + "..."
+}
+
+// expandCategories gives a parent category its sub-categories, as Newznab
+// reads one ("cat=2000" asks for every film): a release carries what its
+// indexer filed it under, and a tracker's definition maps the leaf alone
+// ("Movies/HD", 2040), so the index never matched a film from one to a
+// search for 2000 (2026-12-03 parity audit). Order is kept, duplicates
+// dropped.
+func expandCategories(cats []int) []int {
+	ids := make([]newznab.CategoryID, len(cats))
+	for i, c := range cats {
+		ids[i] = newznab.CategoryID(c)
+	}
+	ids = newznab.Expand(ids)
+	out := make([]int, len(ids))
+	for i, c := range ids {
+		out[i] = int(c)
+	}
+	return out
 }

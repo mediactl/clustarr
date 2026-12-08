@@ -179,6 +179,10 @@ type Poster struct {
 	// Now is the clock that times the pauses; required.
 	Now func() time.Time
 
+	// Progress, when set, is told how many files List has built so far,
+	// after each; the cutover preview logs from it. The poster sets none.
+	Progress func(built int)
+
 	queue workqueue.TypedRateLimitingInterface[ref]
 
 	mu    sync.Mutex
@@ -416,16 +420,47 @@ func (p *Poster) claims(ctx context.Context, id string) (int, error) {
 	return n + len(episodes.Items), nil
 }
 
+// Unbuilt is why a MediaFile has no document: Plex is told nothing of it.
+// "" is a file that has one.
+type Unbuilt string
+
+// The reasons a file has no document. None names a title or a path.
+const (
+	// UnbuiltOtherKind is a file of another kind's item.
+	UnbuiltOtherKind Unbuilt = "otherKind"
+	// UnbuiltNoMovie is a movie file whose Movie is not there.
+	UnbuiltNoMovie Unbuilt = "movieMissing"
+	// UnbuiltNoEpisode is an episode file whose first Episode is not there.
+	UnbuiltNoEpisode Unbuilt = "episodeMissing"
+	// UnbuiltNoSeries is an episode file whose Series is not there.
+	UnbuiltNoSeries Unbuilt = "seriesMissing"
+	// UnbuiltError is a file whose document could not be built for a read
+	// that failed: only a listing that keeps going reports it.
+	UnbuiltError Unbuilt = "error"
+	// UnbuiltGone is a file that is not there.
+	UnbuiltGone Unbuilt = "fileMissing"
+)
+
 // document builds a MediaFile's document; ok is false for a file Plex is
 // told nothing of: one of another kind's item, or whose item is not there.
 func (p *Poster) document(ctx context.Context, mf *catalogv1.MediaFile) (doc plexpush.File, ok bool, err error) {
+	doc, why, err := p.buildFile(ctx, mf)
+	return doc, why == "", err
+}
+
+// buildFile builds a MediaFile's document, and says why there is none for a
+// file Plex is told nothing of.
+func (p *Poster) buildFile(ctx context.Context, mf *catalogv1.MediaFile) (doc plexpush.File, why Unbuilt, err error) {
 	sh := p.sharing(ctx)
 	ns := mf.Namespace
 	switch mf.Spec.MediaRef.Kind {
 	case commonv1.MediaKindMovie:
 		var m catalogv1.Movie
 		if err := p.Reader.Get(ctx, types.NamespacedName{Namespace: ns, Name: mf.Spec.MediaRef.Name}, &m); err != nil {
-			return doc, false, client.IgnoreNotFound(err)
+			if apierrors.IsNotFound(err) {
+				return doc, UnbuiltNoMovie, nil
+			}
+			return doc, "", err
 		}
 		doc = MovieFile(mf, &m, sh.shared)
 	case commonv1.MediaKindEpisode:
@@ -440,10 +475,10 @@ func (p *Poster) document(ctx context.Context, mf *catalogv1.MediaFile) (doc ple
 			e := &catalogv1.Episode{}
 			if err := p.Reader.Get(ctx, types.NamespacedName{Namespace: ns, Name: name}, e); err != nil {
 				if !apierrors.IsNotFound(err) {
-					return doc, false, err
+					return doc, "", err
 				}
 				if i == 0 {
-					return doc, false, nil
+					return doc, UnbuiltNoEpisode, nil
 				}
 				// An Episode a file lists and clustarr has not made yet: the
 				// file is on the ones there are, and is posted again, at
@@ -458,13 +493,16 @@ func (p *Poster) document(ctx context.Context, mf *catalogv1.MediaFile) (doc ple
 		}
 		var s catalogv1.Series
 		if err := p.Reader.Get(ctx, types.NamespacedName{Namespace: ns, Name: covered[0].Episode.Spec.SeriesRef}, &s); err != nil {
-			return doc, false, client.IgnoreNotFound(err)
+			if apierrors.IsNotFound(err) {
+				return doc, UnbuiltNoSeries, nil
+			}
+			return doc, "", err
 		}
 		doc = EpisodeFile(mf, &s, covered, sh.shared)
 	default:
-		return doc, false, nil
+		return doc, UnbuiltOtherKind, nil
 	}
-	return doc, true, sh.err
+	return doc, "", sh.err
 }
 
 func (p *Poster) postFile(ctx context.Context, r ref, key types.NamespacedName) error {
@@ -595,7 +633,7 @@ func (p *Poster) postItem(ctx context.Context, r ref, now itemMemo, item plexpus
 	p.mu.Unlock()
 	send := false
 	if rated && (!seen || was.critic != now.critic || was.audience != now.audience) {
-		item.Rating, item.AudienceRating = &now.critic, &now.audience
+		item = rate(item, now)
 		send = true
 	}
 	if seen && was.shown != now.shown {
@@ -620,6 +658,13 @@ func (p *Poster) postItem(ctx context.Context, r ref, now itemMemo, item plexpus
 	return seen && was.chain != now.chain, was, nil
 }
 
+// rate gives item the two sortable ratings now holds: what an item's first
+// post, and each change of a rating, carries.
+func rate(item plexpush.Item, now itemMemo) plexpush.Item {
+	item.Rating, item.AudienceRating = &now.critic, &now.audience
+	return item
+}
+
 func guidList(guid, prior string) []string {
 	if prior == "" {
 		return []string{guid}
@@ -627,7 +672,9 @@ func guidList(guid, prior string) []string {
 	return []string{guid, prior}
 }
 
-func (p *Poster) postMovie(ctx context.Context, r ref, m *catalogv1.Movie) error {
+// movieItem is what the poster remembers of a Movie and the item it posts
+// for it.
+func (p *Poster) movieItem(ctx context.Context, m *catalogv1.Movie) (itemMemo, plexpush.Item, error) {
 	var id string
 	var md *catalogv1.MovieMetadata
 	if md = m.Status.Metadata; md != nil {
@@ -638,14 +685,22 @@ func (p *Poster) postMovie(ctx context.Context, r ref, m *catalogv1.Movie) error
 	sh := p.sharing(ctx)
 	guid, prior := guids(plexpush.MoviesIdentifier, plexpush.TypeMovie, string(m.UID), id, sh.shared)
 	if sh.err != nil {
-		return sh.err
+		return itemMemo{}, plexpush.Item{}, sh.err
 	}
 	now := itemMemo{
 		chain: digest([]any{guid, prior, md.Title, md.Year, md.OriginalLanguage, labels(md.Keywords, m.Spec.Tags)}),
 		shown: shown(m.Status.Metadata, m.Status.Overlay), ids: valid(id),
 	}
 	now.critic, now.audience = sortable(md.Ratings)
-	moved, was, err := p.postItem(ctx, r, now, plexpush.Item{Type: plexpush.TypeMovie, GUIDs: guidList(guid, prior)}, true)
+	return now, plexpush.Item{Type: plexpush.TypeMovie, GUIDs: guidList(guid, prior)}, nil
+}
+
+func (p *Poster) postMovie(ctx context.Context, r ref, m *catalogv1.Movie) error {
+	now, item, err := p.movieItem(ctx, m)
+	if err != nil {
+		return err
+	}
+	moved, was, err := p.postItem(ctx, r, now, item, true)
 	if err != nil || !moved {
 		return err
 	}
@@ -655,7 +710,8 @@ func (p *Poster) postMovie(ctx context.Context, r ref, m *catalogv1.Movie) error
 	return p.queueSharers(ctx, r, was.ids, now.ids)
 }
 
-func (p *Poster) postSeries(ctx context.Context, r ref, s *catalogv1.Series) error {
+// seriesItem is movieItem for a Series.
+func (p *Poster) seriesItem(ctx context.Context, s *catalogv1.Series) (itemMemo, plexpush.Item, error) {
 	var id string
 	var md *catalogv1.SeriesMetadata
 	if md = s.Status.Metadata; md != nil {
@@ -674,14 +730,22 @@ func (p *Poster) postSeries(ctx context.Context, r ref, s *catalogv1.Series) err
 		}
 	}
 	if sh.err != nil {
-		return sh.err
+		return itemMemo{}, plexpush.Item{}, sh.err
 	}
 	now := itemMemo{
 		chain: digest([]any{guid, prior, md.Title, md.Year, md.OriginalLanguage, labels(md.Keywords, s.Spec.Tags), seasons}),
 		shown: shown(s.Status.Metadata, s.Status.Overlay), ids: ids,
 	}
 	now.critic, now.audience = sortable(md.Ratings)
-	moved, was, err := p.postItem(ctx, r, now, plexpush.Item{Type: plexpush.TypeShow, GUIDs: guidList(guid, prior)}, true)
+	return now, plexpush.Item{Type: plexpush.TypeShow, GUIDs: guidList(guid, prior)}, nil
+}
+
+func (p *Poster) postSeries(ctx context.Context, r ref, s *catalogv1.Series) error {
+	now, item, err := p.seriesItem(ctx, s)
+	if err != nil {
+		return err
+	}
+	moved, was, err := p.postItem(ctx, r, now, item, true)
 	if err != nil || !moved {
 		return err
 	}
@@ -689,6 +753,45 @@ func (p *Poster) postSeries(ctx context.Context, r ref, s *catalogv1.Series) err
 		return err
 	}
 	return p.queueSharers(ctx, r, was.ids, now.ids)
+}
+
+// FirstItem is the item the poster posts of a Movie or a Series the first
+// time it sees it, which a start is for every one: its guids and its two
+// sortable ratings, and no refresh.
+type FirstItem struct {
+	// ID is the Movie's or the Series' uid.
+	ID   string
+	Item plexpush.Item
+}
+
+// FirstItems builds the item of every Movie and Series as a start posts
+// them (postItem's first sight), with the same builders the poster's own
+// posts use. An item whose build fails is an error.
+func (p *Poster) FirstItems(ctx context.Context) ([]FirstItem, error) {
+	var out []FirstItem
+	var movies catalogv1.MovieList
+	if err := p.Reader.List(ctx, &movies, client.InNamespace(p.Namespace)); err != nil {
+		return nil, fmt.Errorf("plexlibrary: list the movies: %w", err)
+	}
+	for i := range movies.Items {
+		now, item, err := p.movieItem(ctx, &movies.Items[i])
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, FirstItem{ID: string(movies.Items[i].UID), Item: rate(item, now)})
+	}
+	var series catalogv1.SeriesList
+	if err := p.Reader.List(ctx, &series, client.InNamespace(p.Namespace)); err != nil {
+		return nil, fmt.Errorf("plexlibrary: list the series: %w", err)
+	}
+	for i := range series.Items {
+		now, item, err := p.seriesItem(ctx, &series.Items[i])
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, FirstItem{ID: string(series.Items[i].UID), Item: rate(item, now)})
+	}
+	return out, nil
 }
 
 func (p *Poster) postEpisode(ctx context.Context, r ref, e *catalogv1.Episode) error {
@@ -795,62 +898,14 @@ func (p *Poster) sync(ctx context.Context) error {
 		return nil
 	}
 	log := logging.FromContext(ctx)
-	var list []plexpush.SyncFile
+	listed, err := p.List(ctx, false)
+	if err != nil {
+		return err
+	}
+	list := listed.Files
 	byID := map[string]ref{}
-	seen := map[types.UID]bool{}
-	add := func(mf *catalogv1.MediaFile) error {
-		if seen[mf.UID] {
-			return nil
-		}
-		seen[mf.UID] = true
-		doc, ok, err := p.document(ctx, mf)
-		if err != nil {
-			return err
-		}
-		f := plexpush.SyncFile{ID: string(mf.UID)}
-		if ok {
-			f.Version, f.Keys = doc.Version, doc.Keys()
-		}
-		list = append(list, f)
-		byID[f.ID] = ref{KindMediaFile, mf.Namespace, mf.Name}
-		return nil
-	}
-	var movies catalogv1.MovieList
-	if err := p.Reader.List(ctx, &movies, client.InNamespace(p.Namespace)); err != nil {
-		return fmt.Errorf("plexlibrary: list the movies: %w", err)
-	}
-	for i := range movies.Items {
-		files, err := mfindex.FilesOf(ctx, p.Reader, p.Namespace, commonv1.MediaKindMovie, movies.Items[i].Name)
-		if err != nil {
-			return err
-		}
-		for j := range files {
-			if err := add(&files[j]); err != nil {
-				return err
-			}
-		}
-	}
-	var series catalogv1.SeriesList
-	if err := p.Reader.List(ctx, &series, client.InNamespace(p.Namespace)); err != nil {
-		return fmt.Errorf("plexlibrary: list the series: %w", err)
-	}
-	for i := range series.Items {
-		var episodes catalogv1.EpisodeList
-		if err := p.Reader.List(ctx, &episodes, client.InNamespace(p.Namespace),
-			client.MatchingFields{seriesctl.EpisodeBySeriesRefIndex: series.Items[i].Name}); err != nil {
-			return fmt.Errorf("plexlibrary: episodes of %s: %w", series.Items[i].Name, err)
-		}
-		for e := range episodes.Items {
-			files, err := mfindex.FilesOf(ctx, p.Reader, p.Namespace, commonv1.MediaKindEpisode, episodes.Items[e].Name)
-			if err != nil {
-				return err
-			}
-			for j := range files {
-				if err := add(&files[j]); err != nil {
-					return err
-				}
-			}
-		}
+	for id, f := range listed.Refs {
+		byID[id] = ref{KindMediaFile, f.Namespace, f.Name}
 	}
 	res, err := p.Receiver.Sync(ctx, list, false)
 	if err != nil {
@@ -872,4 +927,105 @@ func (p *Poster) sync(ctx context.Context) error {
 	}
 	log.Info("the library was compared with Plex's", "files", len(list), "toPost", len(res.Needed), "current", res.Current, "rowsRemoved", res.Deleted)
 	return nil
+}
+
+// FileRef names a MediaFile.
+type FileRef struct{ Namespace, Name string }
+
+// Listing is the library as a sync lists it.
+type Listing struct {
+	// Files are the sync's files, by MediaFile uid.
+	Files []plexpush.SyncFile
+	// Refs name each file by its id.
+	Refs map[string]FileRef
+	// Unbuilt is why each file listed without a version has none.
+	Unbuilt map[string]Unbuilt
+}
+
+// List lists every file of every Movie and of every Series' Episodes, by id
+// and version, as a sync sends them: the one listing the poster's sync and
+// the cutover preview both make. A file whose document cannot be built is
+// an error, unless keepGoing, which lists it without a version and says why
+// in Unbuilt. It reads the library an item at a time through the indexes,
+// and keeps an id, a version and the keys for each file, never the document.
+func (p *Poster) List(ctx context.Context, keepGoing bool) (*Listing, error) {
+	out := &Listing{Refs: map[string]FileRef{}, Unbuilt: map[string]Unbuilt{}}
+	seen := map[types.UID]bool{}
+	add := func(mf *catalogv1.MediaFile) error {
+		if seen[mf.UID] {
+			return nil
+		}
+		seen[mf.UID] = true
+		doc, why, err := p.buildFile(ctx, mf)
+		if err != nil {
+			if !keepGoing || ctx.Err() != nil {
+				return err
+			}
+			why = UnbuiltError
+		}
+		f := plexpush.SyncFile{ID: string(mf.UID)}
+		if why == "" {
+			f.Version, f.Keys = doc.Version, doc.Keys()
+		} else {
+			out.Unbuilt[f.ID] = why
+		}
+		out.Files = append(out.Files, f)
+		out.Refs[f.ID] = FileRef{mf.Namespace, mf.Name}
+		if p.Progress != nil {
+			p.Progress(len(out.Files))
+		}
+		return nil
+	}
+	var movies catalogv1.MovieList
+	if err := p.Reader.List(ctx, &movies, client.InNamespace(p.Namespace)); err != nil {
+		return nil, fmt.Errorf("plexlibrary: list the movies: %w", err)
+	}
+	for i := range movies.Items {
+		files, err := mfindex.FilesOf(ctx, p.Reader, p.Namespace, commonv1.MediaKindMovie, movies.Items[i].Name)
+		if err != nil {
+			return nil, err
+		}
+		for j := range files {
+			if err := add(&files[j]); err != nil {
+				return nil, err
+			}
+		}
+	}
+	var series catalogv1.SeriesList
+	if err := p.Reader.List(ctx, &series, client.InNamespace(p.Namespace)); err != nil {
+		return nil, fmt.Errorf("plexlibrary: list the series: %w", err)
+	}
+	for i := range series.Items {
+		var episodes catalogv1.EpisodeList
+		if err := p.Reader.List(ctx, &episodes, client.InNamespace(p.Namespace),
+			client.MatchingFields{seriesctl.EpisodeBySeriesRefIndex: series.Items[i].Name}); err != nil {
+			return nil, fmt.Errorf("plexlibrary: episodes of %s: %w", series.Items[i].Name, err)
+		}
+		for e := range episodes.Items {
+			files, err := mfindex.FilesOf(ctx, p.Reader, p.Namespace, commonv1.MediaKindEpisode, episodes.Items[e].Name)
+			if err != nil {
+				return nil, err
+			}
+			for j := range files {
+				if err := add(&files[j]); err != nil {
+					return nil, err
+				}
+			}
+		}
+	}
+	return out, nil
+}
+
+// File builds the document of the MediaFile ref names, as the poster posts
+// it. why is "" for a document, and UnbuiltGone for a file that is not
+// there.
+func (p *Poster) File(ctx context.Context, ref FileRef) (doc plexpush.File, why Unbuilt, err error) {
+	var mf catalogv1.MediaFile
+	if err := p.Reader.Get(ctx, types.NamespacedName{Namespace: ref.Namespace, Name: ref.Name}, &mf); err != nil {
+		if apierrors.IsNotFound(err) {
+			return doc, UnbuiltGone, nil
+		}
+		return doc, "", err
+	}
+	return p.buildFile(ctx, &mf)
 }

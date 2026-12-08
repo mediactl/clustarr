@@ -50,3 +50,31 @@ func TestIssueFileNamesTheSpecialVersion(t *testing.T) {
 		require.Equal(t, tc.want, got, tc.version)
 	}
 }
+
+func TestPadIssue(t *testing.T) {
+	for _, tc := range []struct {
+		in    string
+		width int
+		want  string
+	}{
+		{"1", 3, "001"},
+		{"25.5", 3, "025.5"},
+		{"1A", 3, "001A"},
+		{"100", 3, "100"},
+		{"1000", 3, "1000"},
+		{"½", 3, "½"},
+		{"", 3, ""},
+		{"1", 0, "1"},
+		{"7", 2, "07"},
+	} {
+		require.Equal(t, tc.want, naming.PadIssue(tc.in, tc.width), "%q at %d", tc.in, tc.width)
+	}
+}
+
+// A user's own template without a width keeps the number as stored.
+func TestIssueTokenWithoutAWidthIsTheStoredNumber(t *testing.T) {
+	e := naming.NewEngine(naming.Config{Overrides: map[string]string{naming.TokenIssueFile: "{Comic Series Title} #{issue}"}})
+	got, err := e.IssueFile(naming.Context{ComicSeriesTitle: "Saga", IssueNumber: "1"})
+	require.NoError(t, err)
+	require.Equal(t, "Saga #1", got)
+}

@@ -42,7 +42,7 @@ import (
 // audiobooks no author holds, the grabs and the scans' unmatched entries.
 
 func TestTheDeclaredKindsReadAlikeAsRows(t *testing.T) {
-	r := newRigOf(t, true, nil, "", "")
+	r := newRigOf(t, true, nil, nil, "", "")
 	ctx := t.Context()
 	r.declaredLibrary()
 

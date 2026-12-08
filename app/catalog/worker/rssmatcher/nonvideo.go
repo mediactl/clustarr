@@ -103,7 +103,8 @@ var bookKeys = identity.BookKeys
 // it has no container to look the author up in first.
 var audiobookKeys = identity.AudiobookKeys
 
-// comicTitleKeys indexes a Comic under its clean title.
+// comicTitleKeys indexes a Comic under its clean title and each of its
+// alternate titles (identity.ComicTitleKeys).
 var comicTitleKeys = identity.ComicTitleKeys
 
 // issueKeys indexes an Issue under "<comicRef>#<issue number key>".
