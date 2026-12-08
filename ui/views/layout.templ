@@ -520,6 +520,7 @@ templ Shell(c Chrome) {
 							{ children... }
 						</div>
 					</div>
+					@pageFacts()
 				}
 			}
 			@tabBar(c)
@@ -785,6 +786,112 @@ templ shellBoot() {
   c.appendChild(f); document.body.appendChild(c);
   if (f.getBoundingClientRect().left === 0) d.setAttribute("data-cq", "");
   c.remove();
+})();
+	</script>
+}
+
+// pageFacts marks <html> with what the shown page holds -- a hero, a back
+// button, a bar at its foot, an open dialog or add sheet -- for the rules
+// that style one part of the shell by another (input.css, html[data-with-*];
+// "Cheap :has" in docs/claude/ui.md). A :has() on <html>, <body> or the page
+// body re-read the whole page at every element added anywhere, and the
+// rules it fed restyled most of it: ~95 ms a toast, a menu or a swap on a
+// library tab (2026-12-08). It runs where it stands, once the page body is
+// parsed and before the first paint; then whenever a navigation, a kept tab
+// (library.js) or the history puts a page body in, a dialog or an add hit
+// opens or closes, select mode starts or ends, or the Live TV page's bar
+// moves into the top row and back (livetv.js). Each selector is the one the
+// :has() it replaced held.
+templ pageFacts() {
+	<script>
+(function () {
+  if (window.clustarrPageFacts) { window.clustarrPageFacts(); return; }
+  var d = document.documentElement;
+  var slot = null, slotWatch = null, seen = null;
+  function set(name, on) { if (d.hasAttribute(name) !== on) d.toggleAttribute(name, on); }
+  function pageBody() { return document.getElementById("page-body"); }
+  function inPage(body, el) { return !!(body && body.contains(el) && el.closest("[data-shell-page]")); }
+  // A foot bar shows unless it is select mode's and the page is not selecting.
+  function bars() {
+    var body = pageBody(), all = document.body.querySelectorAll("[data-bottom-bar]"), any = false, page = false;
+    for (var i = 0; i < all.length; i++) {
+      if (all[i].hasAttribute("data-selection-only") && !all[i].closest("[data-selecting]")) continue;
+      any = true;
+      if (inPage(body, all[i])) page = true;
+    }
+    set("data-with-bottom-bar", any);
+    set("data-with-page-bar", page);
+  }
+  function dialog() { set("data-with-dialog", !!document.body.querySelector('[data-slot="dialog-content"][data-open]')); }
+  function addSheet() {
+    var r = document.getElementById("add-results");
+    set("data-with-add-sheet", !!(r && r.querySelector("[data-add-hit] > [data-add-collapsible][data-open]")));
+  }
+  function watchSlot() {
+    var s = document.querySelector("[data-search-slot]");
+    if (s === slot) return;
+    if (slotWatch) slotWatch.disconnect();
+    slot = s;
+    slotWatch = s ? new MutationObserver(bars) : null;
+    if (s) slotWatch.observe(s, { childList: true });
+  }
+  function page() {
+    var body = pageBody();
+    var top = body && body.querySelector(":scope > [data-topbar]");
+    var lib = !!(body && body.querySelector("#library-page"));
+    var hero = false, head = false, home = false;
+    var found = document.body.querySelectorAll("[data-hero-art], [data-hero-banner], [data-page-head-actions], [data-page-search-home]");
+    for (var i = 0; i < found.length; i++) {
+      var el = found[i];
+      if (el.hasAttribute("data-page-head-actions")) head = true;
+      else if (el.hasAttribute("data-page-search-home")) home = home || inPage(body, el);
+      else hero = hero || !!(body && body.contains(el));
+    }
+    set("data-with-hero", hero);
+    set("data-with-head-actions", head);
+    set("data-with-search-home", home);
+    set("data-with-library", lib);
+    set("data-with-strip", !!(body && body.querySelector(":scope > [data-section-strip]")));
+    set("data-with-back", !!(top && top.querySelector("[data-back]:not([data-root-back])")));
+    set("data-with-empty-nav-row", !!top && !lib && !top.querySelector("[data-back]:not([data-root-back]), [data-page-actions] > *"));
+    bars();
+    dialog();
+    addSheet();
+    watchSlot();
+  }
+  // A swap that put a page body in (a new element, or the kept tab's
+  // children in the old one: library.js's afterSettle targets it) re-reads
+  // the page; any other only what a swap can open or close.
+  function swapped(e) {
+    var body = pageBody(), t = e && e.detail && e.detail.target;
+    if (body !== seen || t === body) {
+      seen = body;
+      page();
+      return;
+    }
+    dialog();
+    addSheet();
+  }
+  window.clustarrPageFacts = function () {
+    seen = null;
+    swapped(null);
+  };
+  window.clustarrPageFacts();
+  document.addEventListener("htmx:afterSwap", swapped);
+  document.addEventListener("htmx:afterSettle", swapped);
+  document.addEventListener("htmx:historyRestore", window.clustarrPageFacts);
+  new MutationObserver(function (records) {
+    var dlg = false, add = false, sel = false;
+    for (var i = 0; i < records.length; i++) {
+      var r = records[i];
+      if (r.attributeName === "data-selecting") sel = true;
+      else if (r.target.matches('[data-slot="dialog-content"]')) dlg = true;
+      else if (r.target.matches("[data-add-collapsible]")) add = true;
+    }
+    if (dlg) dialog();
+    if (add) addSheet();
+    if (sel) bars();
+  }).observe(document.body, { subtree: true, attributes: true, attributeFilter: ["data-open", "data-selecting"] });
 })();
 	</script>
 }

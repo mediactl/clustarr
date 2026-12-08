@@ -359,7 +359,7 @@ templ cardActionBar() {
 	<div data-card-actions-home hidden>
 		<div
 			data-card-actions
-			class="pointer-events-none absolute right-0 bottom-0 left-0 z-20 flex justify-center gap-1 bg-gradient-to-t from-black/80 to-transparent px-1 pt-6 pb-1.5 opacity-0 transition-opacity group-hover/card:opacity-100 group-has-[:focus-visible]/card:opacity-100 group-data-selecting/library:hidden"
+			class="pointer-events-none absolute right-0 bottom-0 left-0 z-20 flex justify-center gap-1 bg-gradient-to-t from-black/80 to-transparent px-1 pt-6 pb-1.5 opacity-0 transition-opacity group-hover/card:opacity-100 group-data-selecting/library:hidden"
 		>
 			@cardAction("refresh", "refresh-cw", "Refresh & Scan", `{"scan":"true"}`, "")
 			@cardAction("search", "search", "Search", "", "")
@@ -384,8 +384,11 @@ templ cardActionBar() {
 // while the card is hovered or holds keyboard focus (2026-11-17): on touch
 // a tap on a poster's foot did not open the item and the next tap fired
 // Monitor, Search, Refresh or Delete, and on a desktop the lower quarter of
-// a hovered poster outside the four buttons was dead.
-const cardActionClass = "pointer-events-none size-8 rounded-full text-white/90 group-hover/card:pointer-events-auto group-has-[:focus-visible]/card:pointer-events-auto hover:bg-white/20 hover:text-white focus-visible:bg-white/20"
+// a hovered poster outside the four buttons was dead. Both that and the
+// bar showing at a keyboard's focus are input.css's ([data-card-actions]):
+// a group-has-[:focus-visible] utility restyled the whole page at every
+// element added to it (2026-12-08, "Cheap :has" in docs/claude/ui.md).
+const cardActionClass = "size-8 rounded-full text-white/90 hover:bg-white/20 hover:text-white focus-visible:bg-white/20"
 
 // cardActionPath is the placeholder a card action posts to until
 // ui/static/library.js names the card's own route.

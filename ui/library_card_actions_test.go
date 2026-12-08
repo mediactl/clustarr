@@ -61,7 +61,11 @@ func TestTheCardsShareOneActionBar(t *testing.T) {
 	homeAt := strings.Index(body, `data-card-actions-home`)
 	home := body[strings.LastIndex(body[:homeAt], "<"):]
 	requireTag(t, home, `data-card-actions-home`, `hidden`)
-	requireTag(t, home, `data-card-actions class=`, "opacity-0", "group-hover/card:opacity-100", "group-has-[:focus-visible]/card:opacity-100", "pointer-events-none", "group-data-selecting/library:hidden")
+	// A group-has utility restyled the whole page at every insertion: the
+	// bar shows, and its buttons take the pointer, at a keyboard's focus by
+	// input.css ([data-card-actions]).
+	bar := requireTag(t, home, `data-card-actions class=`, "opacity-0", "group-hover/card:opacity-100", "pointer-events-none", "group-data-selecting/library:hidden")
+	require.NotContains(t, bar, "group-has-")
 	for _, attrs := range [][]string{
 		{`data-card-action="refresh"`, `hx-vals="{&#34;scan&#34;:&#34;true&#34;}"`, `aria-label="Refresh &amp; Scan"`},
 		{`data-card-action="search"`, `aria-label="Search"`},
@@ -70,7 +74,9 @@ func TestTheCardsShareOneActionBar(t *testing.T) {
 		{`data-card-action="monitor"`, `hx-vals="{&#34;monitored&#34;:&#34;true&#34;}"`, `aria-label="Monitor"`, `group-data-[monitored=true]/card:hidden`},
 	} {
 		// The anchor is the one attribute only this button carries.
-		requireTag(t, home, attrs[len(attrs)-1], append([]string{`data-slot="button"`, `type="button"`, `hx-post="/library/card-action"`, `hx-target="#action-status"`, `hx-swap="innerHTML"`}, attrs...)...)
+		action := requireTag(t, home, attrs[len(attrs)-1], append([]string{`data-slot="button"`, `type="button"`, `hx-post="/library/card-action"`, `hx-target="#action-status"`, `hx-swap="innerHTML"`}, attrs...)...)
+		require.NotContains(t, action, "group-has-")
+		require.NotContains(t, action, "/card:pointer-events-", "input.css gives a card action the pointer")
 	}
 	// Delete asks first in the page's delete dialog, for the card alone.
 	requireTag(t, home, `data-card-action="delete"`, `data-card-delete`, `data-templ-controls="library-bulk-delete"`, `aria-label="Delete"`)

@@ -252,7 +252,8 @@ func TestTheItemsTabIsActiveOnItsPage(t *testing.T) {
 	require.NotRegexp(t, `\sdata-active(\s|>)`, requireTag(t, body, `href="/library/movies"`, `data-nav-link`))
 	// A child page's toolbar has a back button naming its parent.
 	requireTag(t, body, `data-back`, `href="/library/tv"`, `aria-label="Back to TV"`)
-	require.NotContains(t, body, `data-section-strip`, "an item's page carries no section strip")
+	// An attribute, not the page-facts script's selector naming it.
+	require.NotRegexp(t, `\sdata-section-strip[\s>=]`, body, "an item's page carries no section strip")
 }
 
 // TestTheLibraryIsOnePage: a tab holds every card its view keeps (owner,
