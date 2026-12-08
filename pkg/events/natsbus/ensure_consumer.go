@@ -37,7 +37,10 @@ func (b *Bus) EnsureConsumer(ctx context.Context, c events.ConsumerSpec) error {
 		return fmt.Errorf("natsbus: ensure consumer %q on %q: a name, a stream and a filter are required", c.Name, c.Stream)
 	}
 	for _, spec := range []events.ConsumerSpec{c, events.DeadLetterWatcherSpec(c)} {
-		if _, err := b.js.CreateOrUpdateConsumer(ctx, spec.Stream, events.ConsumerConfig(spec)); err != nil {
+		cctx, cancel := b.bounded(ctx)
+		_, err := b.js.CreateOrUpdateConsumer(cctx, spec.Stream, events.ConsumerConfig(spec))
+		cancel()
+		if err != nil {
 			if errors.Is(err, jetstream.ErrStreamNotFound) {
 				return fmt.Errorf("natsbus: ensure consumer %s on %s: %w", spec.Name, spec.Stream, events.ErrStreamNotFound)
 			}

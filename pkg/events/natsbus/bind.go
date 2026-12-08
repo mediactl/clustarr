@@ -44,7 +44,9 @@ const (
 func (b *Bus) bindConsumer(ctx context.Context, stream, durable string) (jetstream.Consumer, events.Timing, error) {
 	var warned time.Time
 	for {
-		c, err := b.js.Consumer(ctx, stream, durable)
+		lctx, cancel := b.bounded(ctx)
+		c, err := b.js.Consumer(lctx, stream, durable)
+		cancel()
 		if err == nil {
 			cfg := c.CachedInfo().Config
 			return c, events.Timing{AckWait: cfg.AckWait, Backoff: cfg.BackOff, MaxDeliver: cfg.MaxDeliver}, nil

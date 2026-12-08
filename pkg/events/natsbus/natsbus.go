@@ -53,6 +53,23 @@ import (
 // deadline of its own.
 const DefaultRequestTimeout = 45 * time.Second
 
+// DefaultCallTimeout bounds one JetStream API call the bus makes for its
+// caller: a key/value Get, Create, Update, Put or Delete, a bucket's bind, a
+// stream or consumer lookup, a consumer's create, update or delete, a
+// publish's acknowledgement. JetStream answers one in milliseconds, but a
+// request sent as the connection drops can be lost, and nats.go puts its
+// own default deadline on a call only when the caller's context carries
+// none: a reconcile's carries five minutes. On talos on 2026-12-08 the
+// manager's connection dropped seconds after each start (nats-server cut
+// it as a slow consumer): at the roll to sha-7dad128 a DownloadClient
+// reconcile waited all five minutes on one engine-record read, and at the
+// roll to sha-a169676 the next one waited on EnsureConsumer, each holding
+// the usenet engines' roll. Bounded, the call fails in seconds and its
+// caller retries on the reconnected bus. A key/value listing, Entries and
+// Watch take as long as the bucket does, and Ensure as long as the
+// topology does: those are not bounded.
+const DefaultCallTimeout = 10 * time.Second
+
 // jsStoreFailed is the JetStream API error code the server returns when a
 // DiscardNew stream refuses a publish because it is at its limit.
 const jsStoreFailed jetstream.ErrorCode = 10077
@@ -66,7 +83,7 @@ type options struct {
 	domain         string
 	apiPrefix      string
 	requestTimeout time.Duration
-	kvCallTimeout  time.Duration
+	callTimeout    time.Duration
 	hooks          events.Hooks
 	serveLimits    events.ServeLimits
 	log            *slog.Logger
@@ -97,11 +114,21 @@ func WithRequestTimeout(d time.Duration) Option {
 	return func(o *options) { o.requestTimeout = d }
 }
 
-// WithKVCallTimeout bounds each single-key key/value call (Get, Create,
-// Update, Put, Delete) below whatever deadline its context carries; zero or
-// less is DefaultKVCallTimeout.
-func WithKVCallTimeout(d time.Duration) Option {
-	return func(o *options) { o.kvCallTimeout = d }
+// WithCallTimeout bounds each JetStream API call the bus makes for its
+// caller (DefaultCallTimeout lists them) below whatever deadline its
+// context carries; zero or less is DefaultCallTimeout.
+func WithCallTimeout(d time.Duration) Option {
+	return func(o *options) { o.callTimeout = d }
+}
+
+// bounded is ctx with at most the bus's call timeout left, the earlier of
+// the two deadlines.
+func (b *Bus) bounded(ctx context.Context) (context.Context, context.CancelFunc) {
+	d := b.opts.callTimeout
+	if d <= 0 {
+		d = DefaultCallTimeout
+	}
+	return context.WithTimeout(ctx, d)
 }
 
 // WithServeLimits bounds each Serve call's handlers: how many run at once
@@ -165,7 +192,7 @@ func New(nc *nats.Conn, opts ...Option) (*Bus, error) {
 	if nc == nil {
 		return nil, errors.New("natsbus: nil connection")
 	}
-	o := options{requestTimeout: DefaultRequestTimeout, kvCallTimeout: DefaultKVCallTimeout}
+	o := options{requestTimeout: DefaultRequestTimeout, callTimeout: DefaultCallTimeout}
 	for _, fn := range opts {
 		fn(&o)
 	}
@@ -344,7 +371,9 @@ func (b *Bus) Publish(ctx context.Context, subject string, e *events.Envelope,
 			jetstream.WithScheduleAt(o.ScheduleAt))
 	}
 
-	ack, err := b.js.PublishMsg(ctx, msg, popts...)
+	pctx, cancel := b.bounded(ctx)
+	defer cancel()
+	ack, err := b.js.PublishMsg(pctx, msg, popts...)
 	if err != nil {
 		return events.Receipt{}, publishError(top, subject, err)
 	}
