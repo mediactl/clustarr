@@ -132,6 +132,9 @@ type Spec[R Record] struct {
 	Errors func(op string)
 	// Now is the clock; nil is time.Now.
 	Now func() time.Time
+	// CallTimeout bounds each single-key read and write (a Get, a Create,
+	// an Update); zero is DefaultCallTimeout.
+	CallTimeout time.Duration
 	// KeyOf names the key tokens a record must carry, for buckets keyed by
 	// something other than the MediaFile UID (ADR-0019's agent-written
 	// buckets: entry, task, item, indexer and client UIDs); nil is
@@ -153,6 +156,16 @@ func IncorporatedThrough(seq int64) Option {
 	return func(o *writeOptions) { o.incorporated = seq }
 }
 
+// DefaultCallTimeout bounds one record read or write. A JetStream key
+// read answers in milliseconds, but a request sent while the connection
+// drops can be lost, and nats.go puts its own 5 s default on a call only
+// when the caller's context has no deadline: a reconcile's has five
+// minutes, so on talos (2026-12-08, the roll to sha-7dad128) a
+// DownloadClient's read of its engine record waited all five, holding the
+// usenet engines' roll to the new image. Bounded, the read fails in
+// seconds and the reconcile is retried on the reconnected bus.
+const DefaultCallTimeout = 10 * time.Second
+
 type store[R Record] struct {
 	spec Spec[R]
 	kv   events.KV
@@ -167,6 +180,9 @@ func newStore[R Record](kv events.KV, spec Spec[R]) store[R] {
 	}
 	if spec.Now == nil {
 		spec.Now = time.Now
+	}
+	if spec.CallTimeout <= 0 {
+		spec.CallTimeout = DefaultCallTimeout
 	}
 	return store[R]{spec: spec, kv: kv}
 }
@@ -193,6 +209,8 @@ func (s store[R]) count(op string) {
 // absent at its revision, so a write replaces it there.
 func (s store[R]) get(ctx context.Context, key string) (R, uint64, bool, error) {
 	var zero R
+	ctx, cancel := context.WithTimeout(ctx, s.spec.CallTimeout)
+	defer cancel()
 	e, err := s.kv.Get(ctx, key)
 	if errors.Is(err, events.ErrKeyNotFound) {
 		return zero, 0, false, nil
@@ -257,10 +275,12 @@ func (s store[R]) write(ctx context.Context, key string, rev uint64, rec R, op s
 		return 0, fmt.Errorf("records: %s/%s is %d bytes, over %d: %w", s.spec.Bucket, key, len(b), s.spec.MaxValue, ErrTooLarge)
 	}
 	var next uint64
+	cctx, cancel := context.WithTimeout(ctx, s.spec.CallTimeout)
+	defer cancel()
 	if rev == 0 {
-		next, err = s.kv.Create(ctx, key, b)
+		next, err = s.kv.Create(cctx, key, b)
 	} else {
-		next, err = s.kv.Update(ctx, key, b, rev)
+		next, err = s.kv.Update(cctx, key, b, rev)
 	}
 	switch {
 	case errors.Is(err, events.ErrKeyExists), errors.Is(err, events.ErrRevisionMismatch), errors.Is(err, events.ErrKeyNotFound):

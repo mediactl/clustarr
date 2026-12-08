@@ -66,6 +66,7 @@ type options struct {
 	domain         string
 	apiPrefix      string
 	requestTimeout time.Duration
+	kvCallTimeout  time.Duration
 	hooks          events.Hooks
 	serveLimits    events.ServeLimits
 	log            *slog.Logger
@@ -94,6 +95,13 @@ func WithAPIPrefix(p string) Option {
 // context carries none.
 func WithRequestTimeout(d time.Duration) Option {
 	return func(o *options) { o.requestTimeout = d }
+}
+
+// WithKVCallTimeout bounds each single-key key/value call (Get, Create,
+// Update, Put, Delete) below whatever deadline its context carries; zero or
+// less is DefaultKVCallTimeout.
+func WithKVCallTimeout(d time.Duration) Option {
+	return func(o *options) { o.kvCallTimeout = d }
 }
 
 // WithServeLimits bounds each Serve call's handlers: how many run at once
@@ -157,7 +165,7 @@ func New(nc *nats.Conn, opts ...Option) (*Bus, error) {
 	if nc == nil {
 		return nil, errors.New("natsbus: nil connection")
 	}
-	o := options{requestTimeout: DefaultRequestTimeout}
+	o := options{requestTimeout: DefaultRequestTimeout, kvCallTimeout: DefaultKVCallTimeout}
 	for _, fn := range opts {
 		fn(&o)
 	}
