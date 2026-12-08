@@ -92,3 +92,15 @@ recorded here.
   unmapped when the copy ends (2026-11-03: four 64 MiB Go buffers per copy,
   a sidecar's too, were most of a transcode pool worker's ~290 MiB heap).
 
+- **Every Postgres pool is opened through `pkg/postgres`** (`postgres.Open`,
+  or `postgres.Config` for a single connection such as the feed's
+  listener), never `sql.Open("pgx", ...)` with settings of its own. It keeps
+  every connection it opened until it idles 5 minutes, closes it after
+  30 minutes, caches 128 statements per connection and names it
+  (`application_name`). Measured on talos 2026-12-08: the library store's
+  pool kept 4 of its manager's 24 connections idle and closed 85,399 in 2.6
+  hours; the database had opened 1.6 million sessions in 34 days, 14 s
+  each, so no prepared statement or plan outlived its burst. The statement
+  cap and the lifetime bound what a kept backend holds: the Plex
+  database's primary was OOM-killed by backends with 512 cached plans each
+  (2026-11-18).

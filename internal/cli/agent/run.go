@@ -97,7 +97,7 @@ func Run(ctx context.Context, o Options) error {
 	// (ADR-0024), with a role that may only read.
 	var store *library.Store
 	if readsLibrary(o.Domain) {
-		if store, err = librarycli.Open(ctx, o.Options, library.Options{}); err != nil {
+		if store, err = librarycli.Open(ctx, o.Options, library.Options{Name: "clustarr-agent-" + o.Domain}); err != nil {
 			return fmt.Errorf("agent: %w", err)
 		}
 		defer func() { _ = store.Close() }()

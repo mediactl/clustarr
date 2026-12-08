@@ -126,7 +126,7 @@ func runPlexPreview(ctx context.Context, out io.Writer, o Options, concurrency i
 			return fmt.Errorf("plex preview: kubeconfig: %w", err)
 		}
 	}
-	store, err := librarycli.Open(ctx, o.Options, library.Options{})
+	store, err := librarycli.Open(ctx, o.Options, library.Options{Name: "clustarr-plexpreview"})
 	if err != nil {
 		return fmt.Errorf("plex preview: %w", err)
 	}

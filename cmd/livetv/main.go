@@ -28,7 +28,6 @@ package main
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"fmt"
 	"net/http"
@@ -63,6 +62,7 @@ import (
 	"github.com/mediactl/clustarr/pkg/obs/metrics"
 	"github.com/mediactl/clustarr/pkg/obs/obsflags"
 	"github.com/mediactl/clustarr/pkg/obs/tracing"
+	"github.com/mediactl/clustarr/pkg/postgres"
 	"github.com/mediactl/clustarr/pkg/records"
 	"github.com/mediactl/clustarr/pkg/version"
 )
@@ -197,12 +197,11 @@ func run(args []string, getenv func(string) string) int {
 	// the objects, read by the data service a page at a time.
 	var rows *tables.Writer
 	if dsn := getenv(tables.EnvDSN); dsn != "" {
-		db, err := sql.Open("pgx", dsn)
+		db, err := postgres.Open(dsn, postgres.Options{Name: "clustarr-livetv", MaxConns: 4})
 		if err != nil {
 			log.ErrorContext(ctx, "the Live TV database", "err", err)
 			return exitMisconfigured
 		}
-		db.SetMaxOpenConns(4)
 		defer func() { _ = db.Close() }()
 		rows = tables.NewWriter(db)
 	}

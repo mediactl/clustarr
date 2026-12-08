@@ -23,6 +23,8 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
@@ -30,7 +32,6 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
-	_ "github.com/jackc/pgx/v5/stdlib" // registers the "pgx" database/sql driver
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/fields"
 	"k8s.io/apimachinery/pkg/labels"
@@ -41,15 +42,18 @@ import (
 
 	"github.com/mediactl/clustarr/pkg/obs/logging"
 	"github.com/mediactl/clustarr/pkg/obs/metrics"
+	"github.com/mediactl/clustarr/pkg/postgres"
 )
 
 // Store is the library database.
 type Store struct {
-	db       *sql.DB
-	dsn      string
-	schemas  Schemas
-	now      func() time.Time
-	observer Observer
+	db *sql.DB
+	// listenCfg is the feed's listener's connection settings, outside the
+	// pool.
+	listenCfg *pgx.ConnConfig
+	schemas   Schemas
+	now       func() time.Time
+	observer  Observer
 
 	// closing ends with the store: the feed's listener runs under it.
 	closing context.Context
@@ -116,6 +120,18 @@ type Options struct {
 	// (TestUINeverWrites). Empty grants nothing: every process then
 	// connects as the manager's role, which is how a small install runs.
 	UIRole, ReadRole string
+	// Name is what pg_stat_activity shows the store's connections as
+	// (application_name), the feed's listener with "-feed" after it; empty
+	// is the binary's name.
+	Name string
+}
+
+// feedName is the feed's listener's application_name.
+func feedName(name string) string {
+	if name == "" {
+		name = filepath.Base(os.Args[0])
+	}
+	return name + "-feed"
 }
 
 // Open connects to the library database.
@@ -130,18 +146,22 @@ func Open(ctx context.Context, dsn string, o Options) (*Store, error) {
 			return nil, err
 		}
 	}
-	db, err := sql.Open("pgx", dsn)
-	if err != nil {
-		return nil, fmt.Errorf("library: open: %w", err)
-	}
 	maxConns := o.MaxConns
 	if maxConns <= 0 {
 		maxConns = DefaultMaxConns
 	}
-	db.SetMaxOpenConns(maxConns)
-	db.SetMaxIdleConns(min(maxConns, 4))
-	db.SetConnMaxIdleTime(5 * time.Minute)
-	s := &Store{db: db, dsn: dsn, schemas: schemas, now: time.Now, observer: o.Observer}
+	// The pool keeps every connection it opened until it idles (pkg/postgres):
+	// a statement is prepared and planned once per connection.
+	db, err := postgres.Open(dsn, postgres.Options{Name: o.Name, MaxConns: maxConns})
+	if err != nil {
+		return nil, fmt.Errorf("library: open: %w", err)
+	}
+	listen, err := postgres.Config(dsn, feedName(o.Name))
+	if err != nil {
+		_ = db.Close()
+		return nil, fmt.Errorf("library: open: %w", err)
+	}
+	s := &Store{db: db, listenCfg: listen, schemas: schemas, now: time.Now, observer: o.Observer}
 	// The store outlives the context it was opened under; Close ends it.
 	s.closing, s.close = context.WithCancel(context.WithoutCancel(ctx))
 	if o.Lazy {
