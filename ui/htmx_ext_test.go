@@ -109,6 +109,17 @@ func TestLibraryLinksPreload(t *testing.T) {
 	rec := get("/library/movies")
 	body := rec.Body.String()
 	require.Contains(t, tagWith(t, body, `<body `), `hx-ext="preload, morph"`)
+	// Every link swaps the page body in place (owner, 2026-12-08): <body>
+	// boosts them, and boost.js -- the first deferred script, so it readies
+	// the links before htmx first processes <body> -- points each at
+	// #page-body. <body> carries no target of its own, which every other
+	// htmx element would inherit.
+	bodyTag := tagWith(t, body, `<body `)
+	require.Contains(t, bodyTag, `hx-boost="true"`)
+	require.NotContains(t, bodyTag, `hx-target`)
+	require.Less(t, strings.Index(body, `/static/boost.js`), strings.Index(body, `/static/jump.js`), "boost.js loads first")
+	settingsRow := requireTag(t, body[strings.Index(body, `id="app-nav"`):], `href="/settings"`, `data-nav-link`)
+	require.Contains(t, settingsRow, `data-templ-dialog-close`, "a boosted row closes the phone's sheet too")
 	at := strings.Index(body, `data-ref="default/arrival"`)
 	require.Contains(t, requireTag(t, body[at:], `data-card-link`), `preload="mouseover"`)
 	subnav := body[strings.Index(body, `id="app-nav"`):]
@@ -122,6 +133,7 @@ func TestLibraryLinksPreload(t *testing.T) {
 	item := get("/library/default/movie/arrival")
 	require.Equal(t, "private, max-age=10", item.Header().Get("Cache-Control"), "an item page is cacheable for the preload")
 	require.Contains(t, item.Header().Values("Vary"), "HX-Request")
+	require.Contains(t, item.Header().Values("Vary"), "HX-Boosted", "a boosted link gets the page where htmx gets a fragment")
 	activity := get("/activity/transcodes")
 	require.Empty(t, activity.Header().Get("Cache-Control"), "an Activity page is kept by the page, not the HTTP cache")
 	require.Empty(t, get("/unmatched").Header().Get("Cache-Control"), "a page nothing preloads is not cached")

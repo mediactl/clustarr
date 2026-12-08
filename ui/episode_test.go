@@ -149,6 +149,28 @@ func getPath(t *testing.T, srv *ui.Server, path string, htmx bool) *httptest.Res
 	return rec
 }
 
+// TestABoostedLinkGetsThePage (owner, 2026-12-08: hx-boost for the whole
+// ui): a URL that answers htmx a fragment and a navigation the page answers
+// a boosted link the page, whose #page-body ui/static/boost.js swaps in --
+// the fragment alone would leave the page body empty.
+func TestABoostedLinkGetsThePage(t *testing.T) {
+	srv, _ := episodeFixture(t)
+	const path = "/library/default/series/andor/seasons/1"
+
+	fragment := getPath(t, srv, path, true)
+	require.Equal(t, http.StatusOK, fragment.Code)
+	require.NotContains(t, fragment.Body.String(), `id="page-body"`, "htmx's own request gets the rows")
+
+	req := httptest.NewRequest(http.MethodGet, path, nil)
+	req.Header.Set("HX-Request", "true")
+	req.Header.Set("HX-Boosted", "true")
+	rec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, req)
+	require.Equal(t, http.StatusOK, rec.Code)
+	require.Contains(t, rec.Body.String(), `id="page-body"`, "a boosted link gets the page")
+	require.Contains(t, rec.Body.String(), `data-episode="1"`)
+}
+
 // Each row is Sonarr's: the status cell says, in Sonarr's order, what the
 // episode is waiting on, and every row has the automatic and interactive
 // searches and a title that opens the episode's page.

@@ -28,6 +28,7 @@ import (
 
 	"github.com/mediactl/clustarr/pkg/data/cards"
 	"github.com/mediactl/clustarr/ui"
+	"github.com/mediactl/clustarr/ui/views"
 )
 
 // The page chrome follows Radarr's (design 2026-09-24): a sidebar with
@@ -78,7 +79,7 @@ func TestLayoutHasASidebarAndTheComponentScripts(t *testing.T) {
 		// A section page's row swaps the page body and carries the shell's
 		// live parts out of band, so the lit row follows the swap.
 		entry := requireTag(t, sidebarHTML, `href="/library/`+string(tab)+`"`, `data-slot="sidebar-menu-button"`,
-			`hx-get="/library/`+string(tab)+`"`, `hx-push-url="true"`, `hx-select="#page-body"`, `hx-select-oob="#app-nav,#app-tabbar,#header-find"`,
+			`hx-get="/library/`+string(tab)+`"`, `hx-push-url="true"`, `hx-select="#page-body"`, `hx-select-oob="`+views.ShellOOB+`"`,
 			`hx-target="#page-body"`, `hx-swap="outerHTML"`)
 		require.NotRegexp(t, activeAttr, entry, "no library row is active on the Unmatched page")
 	}
@@ -159,7 +160,7 @@ func TestLibraryPageHasSidebarRowsASectionStripAndAJumpBar(t *testing.T) {
 	strip = strip[:strings.Index(strip, "</nav>")]
 	for _, tab := range cards.Tabs() {
 		requireTag(t, strip, `href="/library/`+string(tab)+`"`, `data-slot="tabs-trigger"`, `hx-get="/library/`+string(tab)+`"`,
-			`hx-select-oob="#app-nav,#app-tabbar,#header-find"`, `hx-target="#page-body"`)
+			`hx-select-oob="`+views.ShellOOB+`"`, `hx-target="#page-body"`)
 	}
 	require.Regexp(t, activeAttr, tagWith(t, strip, `href="/library/tv"`))
 	require.NotRegexp(t, activeAttr, tagWith(t, strip, `href="/library/movies"`))

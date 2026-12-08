@@ -112,9 +112,11 @@ type navEntry struct {
 	// (ui/static/navcache.js): the Live TV pages take seconds to render and
 	// weigh megabytes.
 	NoPreload bool
-	// Swap marks a row that swaps the page body through htmx (the
-	// section pages, which share the sidebar's state); the others load
-	// their page whole.
+	// Swap marks a row that swaps the page body through its own htmx
+	// request, fetched ahead by navcache.js (the section pages, which share
+	// the sidebar's state); the others are boosted links (hx-boost on
+	// <body>, ui/static/boost.js) that swap the page body the same way,
+	// fetched at the press.
 	Swap bool
 }
 
@@ -306,6 +308,12 @@ func (c Chrome) strip() []navEntry {
 	return nil
 }
 
+// ShellOOB are the shell's live parts a page swap carries out of band, so
+// the lit row, the tab bar and the search follow it: the sidebar's rows and
+// its foot (Settings), the phone's tab bar and the search. ui/static/boost.js
+// and library.js (KEPT_SHELL) name the same parts.
+const ShellOOB = "#app-nav,#app-nav-foot,#app-tabbar,#header-find"
+
 // navAttrs are a row's attributes: a section page's swap the page body
 // through htmx, push their URL and carry the shell's live parts out of band
 // (the sidebar's rows, the phone's tab bar and the search), so the lit row
@@ -313,15 +321,15 @@ func (c Chrome) strip() []navEntry {
 // Every row is marked so the shell can light it at the press and send the
 // reader to the top of the page it loads.
 func navAttrs(e navEntry, current bool) templ.Attributes {
-	a := templ.Attributes{"data-nav-link": true}
+	// Every row closes the phone's sheet: a boosted row swaps in place too.
+	a := templ.Attributes{"data-nav-link": true, "data-templ-dialog-close": sidebarID + "-mobile"}
 	if e.Swap {
 		a["hx-get"] = e.Href
 		a["hx-push-url"] = "true"
 		a["hx-target"] = "#page-body"
 		a["hx-select"] = "#page-body"
-		a["hx-select-oob"] = "#app-nav,#app-tabbar,#header-find"
+		a["hx-select-oob"] = ShellOOB
 		a["hx-swap"] = "outerHTML"
-		a["data-templ-dialog-close"] = sidebarID + "-mobile"
 		// navcache.js fetches the row's page on a hover or a press and
 		// answers its click from that one fetch (not the htmx preload
 		// extension, whose click asked again past the HTTP cache).
@@ -431,7 +439,7 @@ templ Shell(c Chrome) {
 			}
 			@components.Scripts()
 		</head>
-		<body class="min-h-svh bg-transparent font-sans text-foreground" hx-ext="preload, morph">
+		<body class="min-h-svh bg-transparent font-sans text-foreground" hx-ext="preload, morph" hx-boost="true">
 			<a href="#page-body" class="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-full focus:bg-popover focus:px-3 focus:py-2 focus:text-sm focus:text-popover-foreground">Skip to content</a>
 			<div id="nav-progress" aria-hidden="true"></div>
 			@keptBanner()
@@ -492,9 +500,13 @@ templ Shell(c Chrome) {
 						</nav>
 					}
 					@sidebar.Footer(sidebar.FooterProps{Class: "px-2 pt-1 pb-2"}) {
-						@sidebar.Menu() {
-							@navRow(settingsEntry, settingsEntry.Href == c.current())
-						}
+						// #app-nav-foot rides every swap out of band with
+						// #app-nav, so Settings lights when it is loaded in place.
+						<div id="app-nav-foot">
+							@sidebar.Menu() {
+								@navRow(settingsEntry, settingsEntry.Href == c.current())
+							}
+						</div>
 					}
 				}
 				@shellBoot()

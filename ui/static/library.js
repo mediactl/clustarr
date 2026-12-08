@@ -508,7 +508,7 @@
    * history cache is not written while a library page is in the document:
    * #library-page carries hx-history="false", its snapshot was 4 MB).
    */
-  var KEPT_SHELL = ["app-nav", "app-tabbar", "header-find"];
+  var KEPT_SHELL = ["app-nav", "app-nav-foot", "app-tabbar", "header-find"]; // views.ShellOOB
   var kept = null;
   function keepBox() {
     var box = document.getElementById("page-keep");

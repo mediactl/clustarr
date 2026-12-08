@@ -31,7 +31,16 @@ import (
 // local path. The header is set by hand so the fragment reaches the
 // browser as written (http.Redirect cleans a relative target).
 func redirectToModal(w http.ResponseWriter, r *http.Request, host string) {
-	w.Header().Set("Location", host+"#modal="+r.URL.RequestURI())
+	to := host + "#modal=" + r.URL.RequestURI()
+	// A boosted link's request would follow a 303 inside its
+	// XMLHttpRequest and lose the fragment that opens the dialog: htmx is
+	// told to navigate instead, as the browser would have.
+	if r.Header.Get("HX-Boosted") == "true" {
+		w.Header().Set("HX-Redirect", to)
+		w.WriteHeader(http.StatusOK)
+		return
+	}
+	w.Header().Set("Location", to)
 	w.WriteHeader(http.StatusSeeOther)
 }
 
@@ -41,6 +50,7 @@ func (s *Server) renderModal(w http.ResponseWriter, r *http.Request, c templ.Com
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Add("Vary", "HX-Request")
+	w.Header().Add("Vary", "HX-Boosted")
 	if err := c.Render(r.Context(), w); err != nil {
 		logging.FromContext(r.Context()).Error("render dialog", "err", err)
 	}
