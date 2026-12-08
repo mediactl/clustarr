@@ -489,8 +489,6 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
     rgba(255, 255, 255, 0.1) 70%,
     rgba(255, 255, 255, 0.35) 100%
   );
-  --lg-glare: radial-gradient(120% 90% at var(--glare-x, 50%) 0%, rgba(255, 255, 255, 0.22), rgba(255, 255, 255, 0) 60%);
-  --lg-glare-press: radial-gradient(120% 120% at var(--glare-x, 50%) 0%, rgba(255, 255, 255, 0.34), rgba(255, 255, 255, 0) 75%);
   --lg-clear-filter: blur(3px) saturate(1.6) brightness(1.05);
   --lg-clear-tint: rgba(255, 255, 255, 0.06);
   --lg-clear-dim: rgba(0, 0, 0, 0.35);
@@ -569,6 +567,10 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
   --dur-3: 280ms;
   --dur-4: 420ms;
   --dur-fast: var(--dur-1);
+  /* How far interactive glass flexes out under a press (§12.1); 0 under
+     reduced motion through --motion. */
+  --press-flex: 0.06;
+  --motion: 1;
   --dur-base: var(--dur-2);
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
   --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
@@ -933,21 +935,8 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 [data-glass="clear"] :is(svg, span) {
   filter: drop-shadow(var(--lg-clear-shadow-text));
 }
-/* Glare (§9.4): interactive glass catches the light under the pointer
-   (ui/static/glass.js sets --glare-x) and brighter under a press. */
-@media (hover: hover) and (pointer: fine) {
-  :is([data-toolbar], [data-page-actions], [data-tabbar], [data-selection-bar]) :is([data-slot="button"], .group\/button):is(.bg-secondary, .shadow-xs):hover {
-    background: var(--lg-glare), var(--glass-bg);
-  }
-  :is([data-tabbar], [data-toptabs]) a:hover:not([data-active]) {
-    background: var(--lg-glare);
-  }
-}
-@media (hover: hover) and (pointer: fine) {
-  :is([data-toolbar], [data-page-actions], [data-tabbar], [data-selection-bar]) :is([data-slot="button"], .group\/button):is(.bg-secondary, .shadow-xs):active {
-    background: var(--lg-glare-press), var(--glass-bg);
-  }
-}
+/* Glare (§9.4): interactive glass lights under the pointer and under a
+   press -- "Interactive Liquid Glass" with the buttons below. */
 /* Content materials (§9.2): a surface real content scrolls under takes the
    full material, blur included; a platter is the regular one unblurred. */
 [data-material="ultrathin"] {
@@ -1573,7 +1562,7 @@ div:has(
   background-image: var(--lg-sheen);
   background-color: var(--_chrome-tint);
 }
-:is([data-topbar], [data-tablet-bar], #library-page > [data-toolbar], [data-page-head-actions]) :is(.glass, .glass-pill, .glass-bar, [data-glass]):not([data-slot="button"], .group\/button) {
+:is([data-topbar], [data-tablet-bar], #library-page > [data-toolbar], [data-page-head-actions]) :is(.glass, .glass-pill, .glass-bar, [data-glass]):not([data-slot="button"], .group\/button, [data-back]) {
   transition: background-color var(--dur-3) var(--ease-out);
 }
 [data-tablet-bar] [data-toptabs] {
@@ -2226,6 +2215,138 @@ html[data-cq] [data-shell-page] {
   border-radius: 0 9999px 9999px 0;
 }
 
+/* Interactive Liquid Glass (style guide §12.1; owner, 2026-12-08: "Each
+   button and component should properly implement Apple design system's
+   animations"). A control in the navigation layer -- the chrome's circles,
+   capsules and groups, the back capsule, prev and next, the tab bars, the
+   bottom bars, the hero's clear glass, a poster's action bar and the one
+   prominent action -- answers a press as Apple's interactive glass does:
+   "the material illuminates from within ... starting right under your
+   fingertips, the glow spreads throughout the element" (WWDC25 219) and it
+   reacts "by scaling, bouncing, and shimmering" (WWDC25 323). It flexes out
+   by --press-flex on the spring and springs back with the bounce; the light
+   starts where the press landed (ui/static/glass.js sets --lx and --ly) and
+   spreads through the control. Under a fine pointer, hovering lights its
+   top edge below the pointer. The light is the control's ::after under its
+   label (z-index -1 in its own stacking context), or a background layer on
+   a control whose ::after is its edge light. A content-layer button keeps
+   the press-in above. Reduced motion keeps the light and drops the flex.
+   The list is glass.js's GLASS too; prev and next are div[data-neighbours]
+   because a book's hero section carries data-neighbours (its order). */
+@property --light-a {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 0;
+}
+@property --light-r {
+  syntax: "<percentage>";
+  inherits: true;
+  initial-value: 20%;
+}
+:is(
+  [data-toolbar] :is([data-slot="button"], .group\/button, [data-slot$="-trigger"], [data-slot="toggle"]),
+  :is([data-topbar], [data-tablet-bar], [data-page-actions], [data-page-head-actions]) :is([data-slot="button"], .group\/button, [data-slot$="-trigger"], [data-slot="toggle"]),
+  [data-back],
+  div[data-neighbours] [data-slot="button"],
+  [data-tabbar] :is(a, [data-slot="button"], .group\/button),
+  [data-toptabs] a,
+  :is([data-selection-bar], [data-bottom-bar], [data-bulk-bar]) :is([data-slot="button"], .group\/button),
+  [data-hero] :is([data-slot="button"], .group\/button, [data-slot$="-trigger"]),
+  [data-card-actions] :is([data-slot="button"], .group\/button),
+  :is([data-slot="button"], .group\/button).bg-primary
+) {
+  --_light: radial-gradient(circle at var(--lx, 50%) var(--ly, 0%), rgb(255 255 255 / calc(var(--light-a) * 0.3)), rgb(255 255 255 / 0) var(--light-r));
+  position: relative;
+  isolation: isolate;
+  transition:
+    background-color var(--dur-2) var(--ease-out),
+    box-shadow var(--dur-2) var(--ease-out),
+    filter var(--dur-2) var(--ease-out),
+    opacity var(--dur-2),
+    color var(--dur-2),
+    scale var(--dur-3) var(--ease-spring),
+    --light-a var(--dur-3) var(--ease-out),
+    --light-r var(--dur-3) var(--ease-out);
+}
+:is(
+  [data-toolbar] :is([data-slot="button"], .group\/button, [data-slot$="-trigger"], [data-slot="toggle"]),
+  :is([data-topbar], [data-tablet-bar], [data-page-actions], [data-page-head-actions]) :is([data-slot="button"], .group\/button, [data-slot$="-trigger"], [data-slot="toggle"]),
+  [data-back],
+  div[data-neighbours] [data-slot="button"],
+  [data-tabbar] :is(a, [data-slot="button"], .group\/button),
+  [data-toptabs] a,
+  :is([data-selection-bar], [data-bottom-bar], [data-bulk-bar]) :is([data-slot="button"], .group\/button),
+  [data-hero] :is([data-slot="button"], .group\/button, [data-slot$="-trigger"]),
+  [data-card-actions] :is([data-slot="button"], .group\/button),
+  :is([data-slot="button"], .group\/button).bg-primary
+):not([data-edge-light])::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  pointer-events: none;
+  background: var(--_light);
+}
+/* The tab bar's search circle draws its edge light in ::after. */
+[data-tabbar] [data-edge-light]:is([data-slot="button"], .group\/button) {
+  background: var(--_light), var(--glass-bg);
+}
+@media (hover: hover) and (pointer: fine) {
+  :is(
+    [data-toolbar] :is([data-slot="button"], .group\/button, [data-slot$="-trigger"], [data-slot="toggle"]),
+    :is([data-topbar], [data-tablet-bar], [data-page-actions], [data-page-head-actions]) :is([data-slot="button"], .group\/button, [data-slot$="-trigger"], [data-slot="toggle"]),
+    [data-back],
+    div[data-neighbours] [data-slot="button"],
+    [data-tabbar] :is(a, [data-slot="button"], .group\/button),
+    [data-toptabs] a,
+    :is([data-selection-bar], [data-bottom-bar], [data-bulk-bar]) :is([data-slot="button"], .group\/button),
+    [data-hero] :is([data-slot="button"], .group\/button, [data-slot$="-trigger"]),
+    [data-card-actions] :is([data-slot="button"], .group\/button),
+    :is([data-slot="button"], .group\/button).bg-primary
+  ):hover:not(:disabled, [aria-disabled="true"], [data-disabled]) {
+    --light-a: 0.5;
+    --light-r: 95%;
+  }
+}
+:is(
+  [data-toolbar] :is([data-slot="button"], .group\/button, [data-slot$="-trigger"], [data-slot="toggle"]),
+  :is([data-topbar], [data-tablet-bar], [data-page-actions], [data-page-head-actions]) :is([data-slot="button"], .group\/button, [data-slot$="-trigger"], [data-slot="toggle"]),
+  [data-back],
+  div[data-neighbours] [data-slot="button"],
+  [data-tabbar] :is(a, [data-slot="button"], .group\/button),
+  [data-toptabs] a,
+  :is([data-selection-bar], [data-bottom-bar], [data-bulk-bar]) :is([data-slot="button"], .group\/button),
+  [data-hero] :is([data-slot="button"], .group\/button, [data-slot$="-trigger"]),
+  [data-card-actions] :is([data-slot="button"], .group\/button),
+  :is([data-slot="button"], .group\/button).bg-primary
+):active:not(:disabled, [aria-disabled="true"], [data-disabled]) {
+  --light-a: 1;
+  --light-r: 150%;
+  scale: calc(1 + var(--press-flex, 0.06) * var(--motion, 1));
+  translate: none;
+  filter: none;
+  transition:
+    background-color var(--dur-2) var(--ease-out),
+    box-shadow var(--dur-2) var(--ease-out),
+    filter var(--dur-2) var(--ease-out),
+    opacity var(--dur-2),
+    color var(--dur-2),
+    scale var(--dur-2) var(--ease-spring),
+    --light-a var(--dur-1) var(--ease-out),
+    --light-r var(--dur-3) var(--ease-out);
+}
+/* A tab bar's item is wide and sits in the bar's own glass: it flexes less. */
+:is([data-tabbar], [data-toptabs]) a {
+  --press-flex: 0.04;
+}
+/* A segment joined to others in one capsule (a pill's items, prev and next)
+   lights but does not flex: the capsule is the glass, and a segment growing
+   past its edge breaks it. */
+:is(.glass-pill, div[data-neighbours]) :is([data-slot="button"], .group\/button, [data-slot$="-trigger"]) {
+  --press-flex: 0;
+}
+
 /* Segmented control: tabs and toggle groups. A gray capsule track, the
    selected segment the lens; too many segments scroll, never clip. */
 [data-slot="tabs-list"],
@@ -2266,7 +2387,8 @@ html[data-cq] [data-shell-page] {
   transition:
     background-color var(--dur-3) var(--ease-out),
     box-shadow var(--dur-3) var(--ease-out),
-    color var(--dur-2);
+    color var(--dur-2),
+    scale var(--dur-3) var(--ease-spring);
 }
 [data-slot="tabs-trigger"]:not([data-active]),
 [data-slot="toggle-group-item"]:not([data-state="on"], [aria-pressed="true"], [data-pressed]) {
@@ -2277,12 +2399,27 @@ html[data-cq] [data-shell-page] {
   background: var(--hover);
   color: var(--label-1);
 }
+/* Pressed, a segment darkens one step (a content control's press, §12);
+   so does a plain button that opens a menu, which the vendored button keeps
+   from pressing in. Interactive glass answers its own press (above). */
+[data-slot="tabs-trigger"]:active:not([data-active]),
+[data-slot="toggle-group-item"]:active:not([data-state="on"], [aria-pressed="true"], [data-pressed]),
+:is([data-slot="button"], .group\/button)[aria-haspopup]:not(.bg-primary, .bg-secondary, .shadow-xs, :disabled, :is([data-toolbar], [data-topbar], [data-tablet-bar], [data-page-actions], [data-page-head-actions], [data-hero], [data-tabbar], [data-selection-bar], [data-bottom-bar], [data-bulk-bar], [data-card-actions]) *):active {
+  background: var(--fill-2);
+}
 [data-slot="tabs-trigger"][data-active],
 [data-slot="toggle-group-item"]:is([data-state="on"], [aria-pressed="true"], [data-pressed]) {
   background: var(--lens-bg);
   color: var(--label-1);
   box-shadow: var(--lens-edge);
   border-color: transparent;
+}
+/* Pressed, the lens flexes out on the spring and springs back, as the
+   segmented control's thumb does in iOS 26; under reduced motion it holds. */
+[data-slot="tabs-trigger"][data-active]:active,
+[data-slot="toggle-group-item"]:is([data-state="on"], [aria-pressed="true"], [data-pressed]):active {
+  scale: calc(1 + 0.04 * var(--motion, 1));
+  transition-duration: var(--dur-3), var(--dur-3), var(--dur-2), var(--dur-2);
 }
 [data-slot="tabs-trigger"]::after {
   display: none;
@@ -2396,6 +2533,16 @@ select[data-segment-select]:focus-visible {
 }
 :is([data-slot="input"], [data-slot="textarea"], [data-slot="select-trigger"]):disabled {
   opacity: 0.45;
+}
+/* A select trigger is a gray pop-up button: a step stronger under the
+   pointer, two pressed (as a gray button, §12). */
+@media (hover: hover) and (pointer: fine) {
+  [data-slot="select-trigger"]:hover:not(:disabled, [aria-expanded="true"]) {
+    background: var(--fill-2);
+  }
+}
+[data-slot="select-trigger"]:active:not(:disabled) {
+  background: var(--fill-1);
 }
 
 /* Checkbox: an 18px rounded square, gold when on. */
@@ -4871,9 +5018,21 @@ tr[data-dragging] {
   z-index: 1;
   border-radius: inherit;
 }
+/* A text control -- a link in a line of text, a tinted text button such as
+   a disclosure -- dims while pressed, as a borderless button's label does
+   on iOS, and comes back at release. Glass and the tab bars answer their
+   own press (Interactive Liquid Glass). */
+:is(a, button):not([data-slot="button"], .group\/button, .glass, [data-back], [data-tabbar] *, [data-toptabs] *):is(.text-tint, .hover\:underline, .hover\:opacity-80):active {
+  opacity: 0.5;
+}
 a:not([data-slot]):focus-visible {
   outline: 2px solid var(--tint);
   outline-offset: 2px;
+}
+/* A text link's ring takes small corners; a link drawn as a control (the
+   back capsule, a tab bar's item) keeps its own shape: until 2026-12-08 the
+   back capsule turned into a rounded rectangle under the keyboard. */
+a:not([data-slot], .glass, [class*="rounded"], [data-tabbar] a, [data-toptabs] a):focus-visible {
   border-radius: var(--radius-xs);
 }
 [data-card-link]:focus-visible {
@@ -5428,6 +5587,9 @@ html[data-library-details="shown"] [data-card-details] {
   [data-sidebar-search]:hover {
     background: var(--vibrant-fill-2);
   }
+  [data-sidebar-search]:active {
+    background: var(--vibrant-fill-1);
+  }
   [data-sidebar-search] svg {
     width: 1.125rem;
     height: 1.125rem;
@@ -5494,6 +5656,10 @@ html[data-library-details="shown"] [data-card-details] {
   .scroll-fade-x {
     animation: none !important;
     mask-image: none !important;
+  }
+  /* Interactive glass keeps its light and does not flex. */
+  :root {
+    --motion: 0;
   }
   :is([data-slot="button"], .group\/button):active,
   [data-library-grid] [data-slot="item"],

@@ -435,6 +435,33 @@ Proved in a browser against talos's data at 1600, 900 and 500 px: the
 sidebar, the strip (a kept tab put back included), the capsule, the tab bar,
 Back, reduced motion.
 
+**Every control answers hover and press as Apple's** (owner, 2026-12-08:
+"Each button and component should properly implement Apple design system's
+animations - hover state, click state"). The rules are style guide §12.1;
+what was found before them, on 37 pages at desktop and phone: no glass
+control answered a press as interactive glass (the back capsule, the tab
+bars, the toolbar's toggle and menu triggers gave nothing; the prominent
+"+" dimmed), touch got no light, a select trigger, a disclosure and a text
+link gave no press, and the back capsule took a rounded-rectangle focus
+ring. Interactive glass now flexes on the spring and lights from the press
+point (`glass.js` sets `--lx`/`--ly`; `--light-a`/`--light-r` are
+registered so they transition, its light the control's `::after`
+under the label); content controls press in, darken, or dim. Three things
+found in the browser:
+- The chrome's dim transition (`:is([data-topbar], ..., #library-page >
+  [data-toolbar], ...) :is(.glass, ...)`) carries an id, so it beat the
+  glass rule's `transition` on the back capsule: it is excluded there.
+- A book's hero section carries `data-neighbours` (its order), so prev and
+  next are `div[data-neighbours]`; the bare attribute made the author link
+  a glass control.
+- A segment of a joined capsule (`.glass-pill`, prev and next) that flexed
+  grew past the capsule's edge: `--press-flex: 0` there, light only.
+`TestGlassJSMatchesTheCSS` holds glass.js's list to input.css's four copies
+(falsified both ways). Insertion cost on Movies is unchanged (0.1 ms in
+`<body>`, ~2.3 ms in a card). Probe and crops: a CDP `forcePseudoState`
+census of every control per page (scratchpad `pwkit/states.js`), and a
+real mouse press sampled for the spring and the light's place.
+
 **Cheap :has** (owner, 2026-12-08: "fix the performance problem"). On a
 library tab of 1,295 cards every element added anywhere -- a toast, a menu,
 a swap, the card action bar -- cost about 95 ms of style, and an insertion

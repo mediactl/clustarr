@@ -918,8 +918,7 @@ Apple's regular glass is **size-adaptive**: it "appears more opaque in larger el
   --lg-light-angle: 135deg;                       /* the light comes from the top leading corner */
   --lg-rim: linear-gradient(var(--lg-light-angle), rgba(255,255,255,0.55) 0%, rgba(255,255,255,0.10) 30%,
             rgba(255,255,255,0) 50%, rgba(255,255,255,0.10) 70%, rgba(255,255,255,0.35) 100%);
-  --lg-glare: radial-gradient(120% 90% at var(--glare-x, 50%) 0%, rgba(255,255,255,0.22), rgba(255,255,255,0) 60%);
-  --lg-glare-press: radial-gradient(120% 120% at var(--glare-x, 50%) 0%, rgba(255,255,255,0.34), rgba(255,255,255,0) 75%);
+  /* The light of interactive glass (hover and press) is §12.1's, not a token here. */
 
   /* Clear Liquid Glass */
   --lg-clear-filter: blur(3px) saturate(1.6) brightness(1.05);
@@ -992,7 +991,7 @@ Every functional surface uses one rule set. The size step comes from a hook or t
     [data-slot="popover-content"], [data-slot="tooltip-content"], [data-slot="toast"], [id="library-find-results"],
     [data-slot="dialog-content"], [data-slot="alert-dialog-content"], [data-slot="sheet-content"]) {
   --_tint: var(--lg-tint-control); --_filter: var(--lg-filter-control); --_shadow: var(--shadow-2);
-  background: var(--_glare, linear-gradient(transparent, transparent)), var(--lg-sheen), var(--_tint);
+  background: var(--lg-sheen), var(--_tint);
   backdrop-filter: var(--_filter);
   box-shadow: var(--lg-edge), var(--_shadow);
   border: 0;
@@ -1024,11 +1023,7 @@ Every functional surface uses one rule set. The size step comes from a hook or t
 }
 @layer components { :where([data-glass], [data-tabbar]) { position: relative; isolation: isolate; } }
 
-/* Glare: hover and press on interactive glass, as a background layer, so no pseudo-element is used */
-@media (hover: hover) {
-  :is([data-glass], [data-toolbar] .group\/button, [data-tabbar] a):is(a, button, [role="button"]):hover { --_glare: var(--lg-glare); }
-}
-:is([data-glass], [data-toolbar] .group\/button, [data-tabbar] a):is(a, button, [role="button"]):active { --_glare: var(--lg-glare-press); filter: brightness(1.08); }
+/* Hover and press on interactive glass: §12.1 (input.css, "Interactive Liquid Glass") */
 
 /* Lens */
 :is([data-slot="tabs-trigger"][data-active], [data-slot="toggle-group-item"][data-state="on"], [aria-pressed="true"], [data-tabbar] [aria-current="page"]) {
@@ -1047,7 +1042,7 @@ Every functional surface uses one rule set. The size step comes from a hook or t
   - the base list stays inside `:where()`, and no list uses an ID selector. `:is()` takes its most specific argument, so one `#id` in it would outrank every size step;
   - a functional surface takes its look only from these rules;
   - a view marks a custom functional element with `data-glass="control|bar|panel|sheet|clear"`, and a custom content surface with `data-material="ultrathin|thin|regular|thick"`.
-- **Glare.** A small script `glass.js` **(new)** sets `--glare-x` on `pointermove` over a hovered glass element (a percentage of its width; delegated, rAF-throttled, about 15 lines). Without the script, the glare sits at the top centre.
+- **Glare.** Interactive glass lights under the pointer and under a press (§12.1). `ui/static/glass.js` sets `--lx` and `--ly` on the control: on a `pointerdown` of any kind, where the press landed; under a mouse, `--lx` follows the pointer (rAF-throttled) and `--ly` is `0%`, the top edge. Without the script, the light starts at the top centre.
 - **SHOULD NOT** drive `--lg-light-angle` from the pointer. On macOS the light on Liquid Glass does not chase the pointer; the angle stays fixed at the top leading corner.
 
 ### 9.5 Vibrancy: labels, fills and separators on materials
@@ -1100,7 +1095,7 @@ I read [rdev/liquid-glass-react](https://github.com/rdev/liquid-glass-react) (MI
 | --- | --- | --- |
 | Specular rim (masked gradient border) | **Adopt, all browsers** | Pure CSS (`mask-composite: exclude`), works in Safari, Firefox and Chromium. It reads as Liquid Glass's lit edge. One `::after` per surface, with a fixed angle (§9.4). The pointer-driven angle is rejected (§9.4). |
 | Inset edge highlights (0.5px white rim, 1–3px inner glow) | **Adopt, all browsers** | `--lg-edge` |
-| Hover and press glare (radial highlight) | **Adopt, all browsers** | Drawn as a background layer through `--_glare`, so it needs no blend mode and no pseudo-element (the `::before` is the hit region, §5.10). The script sets `--glare-x`. |
+| Hover and press light (radial highlight) | **Adopt, all browsers** | The control's `::after` under its label (`z-index: -1` in its own stacking context), or a background layer on a control whose `::after` is its edge light; no blend mode. The `::before` stays the hit region (§5.10). Its strength and reach are the registered properties `--light-a` and `--light-r`, so they transition (§12.1). |
 | Text shadow under content on glass | **Adopt, clear glass only** | Legibility over art, as `drop-shadow(var(--lg-clear-shadow-text))` |
 | "Over light" dark layer | **Adopt, as HIG's 35% dim** | `[data-dim]` on clear glass over posters and the top of the phone hero |
 | Displacement refraction (`feDisplacementMap`) | **Adopt as a Chromium-only progressive enhancement, on small functional glass only**: the tab bars, toolbar groups and circles, back capsule, prev/next, selection bar | Safari and Firefox do not apply it, and they keep the full static recipe. The owner's desktop is Chromium on Linux, so the enhancement is seen. On small elements the per-frame cost while the page scrolls underneath is acceptable. Never on the sidebar, menus, sheets or anything carrying paragraphs: Apple keeps those legible, and their area makes the filter expensive. |
@@ -1403,14 +1398,14 @@ Today's tokens hold the iOS 18 values (`--red: #ff453a`, `--blue: #0a84ff`, `--i
 
 | Token | Value | Use |
 | --- | --- | --- |
-| `--dur-1` | 100ms | Press (scale 0.96) |
-| `--dur-2` | 180ms | Hover, colour, fill |
+| `--dur-1` | 100ms | Content press (scale 0.96); the press light coming on |
+| `--dur-2` | 180ms | Hover, colour, fill; interactive glass flexing out (§12.1) |
 | `--dur-3` | 280ms | Menu open, segment change, title collapse, switch knob |
 | `--dur-4` | 420ms | Sheet, sidebar overlay |
 | `--ease-out` | `cubic-bezier(0.22, 1, 0.36, 1)` | Default |
 | `--ease-in-out` | `cubic-bezier(0.65, 0, 0.35, 1)` | Scroll-to (Guide "Now") |
 | `--ease-sheet` | `cubic-bezier(0.32, 0.72, 0, 1)` | Sheets |
-| `--ease-spring` | the `linear(…)` spring | Switch knob, segment lens, toast |
+| `--ease-spring` | the `linear(…)` spring | Switch knob, segment lens, toast, interactive glass's flex and release |
 
 - **MUST:** CSS transitions and animations use only these tokens. A literal `ms` appears only in the reduced-motion guard's `1ms`.
 - **MUST:** under `prefers-reduced-motion: reduce`:
@@ -1418,6 +1413,26 @@ Today's tokens hold the iOS 18 values (`--red: #ff453a`, `--blue: #0a84ff`, `--i
   - sheets fade;
   - the title collapse is instant;
   - the scroll-driven fades are off.
+
+### 12.1 Interactive glass
+
+Apple: Liquid Glass "reacts to interaction by scaling, bouncing, and shimmering" *(WWDC25 323, Build a SwiftUI app with the new design)*; when you press it, "the material illuminates from within ... starting right under your fingertips, the glow spreads throughout the element" *(WWDC25 219, Meet Liquid Glass)*. A control in the content layer is not glass and keeps the content press.
+
+- **Interactive glass** is every control in the navigation layer: the chrome's circles, capsules and groups (toolbar, top bar, tablet bar, page and head actions, including the Select toggle and menu triggers), the back capsule, prev and next, the tab bars, the selection and bulk bars, the hero's clear glass, a poster's action bar and the one prominent action. The selector list is in `input.css` ("Interactive Liquid Glass") and, the same, in `glass.js`'s `GLASS` (`TestGlassJSMatchesTheCSS`).
+- **Rest.** No light (`--light-a: 0`).
+- **Hover** (fine pointer only): light at half strength (`--light-a: 0.5`, reach `--light-r: 95%`) along the top edge under the pointer.
+- **Press:**
+  - the light at full strength (`--light-a: 1`), spreading from where the press landed (`--light-r: 150%`); it comes on at `--dur-1` and spreads at `--dur-3`;
+  - the control flexes out by `--press-flex` (0.06; the tab bars' items 0.04) at `--dur-2` on `--ease-spring`, and springs back with the bounce at `--dur-3` on release;
+  - no translate, no dimming, no brightness change: the prominent action keeps its fill.
+- **A segment joined to others in one capsule** (a `.glass-pill`'s items, prev and next) lights but does not flex: `--press-flex: 0`, so it never grows past the capsule's edge.
+- **The selected segment of a segmented control** (the lens) flexes 0.04 on the spring under a press, as iOS 26's segmented thumb does; an unselected one darkens to `--fill-2`.
+- **Content controls:**
+  - a gray or plain button presses in (scale 0.96 at `--dur-1`);
+  - a plain button that opens a menu darkens to `--fill-2`;
+  - a select trigger is a gray pop-up button: `--fill-2` under the pointer, `--fill-1` pressed;
+  - a text control (a link in a line of text, a tinted disclosure) dims to half opacity while pressed.
+- **Reduced motion** sets `--motion: 0`: the light still answers, nothing flexes.
 
 ---
 
@@ -1489,7 +1504,7 @@ The theme is `ui/static/input.css`, `primitives.css` and `modal.css`.
 | C9 | One tier query | `@media[^{]*pointer:\s*coarse` must not contain `height`, `width`, `font-size`, `padding` or `min-` declarations | ban once §1 is done |
 | C10 | No blur on content | A rule whose selector includes `[data-slot="card"]`, `.panel`, `[data-platter]`, `[data-grouped]` or `[data-slot="item"]` must not set `backdrop-filter` (other than `none`) | ban |
 | C11 | Materials only from the scale | Outside token blocks, `backdrop-filter:` is `none`, `var\(--(_filter\|lg-[a-z-]*filter\|mat-[a-z]+-filter)\)` or, inside `html[data-lens]`, `var\(--lg-lens\) var\(--_filter\)` | ban |
-| C12 | Glass and material fills from tokens | In a rule whose selector names `[data-glass`, `[data-material`, or a slot in §9.3's functional list, `background(-color)?:` references only `var(--_glare`, `var(--_tint`, `var(--lg-` or `var(--mat-`, or is `none` | ban |
+| C12 | Glass and material fills from tokens | In a rule whose selector names `[data-glass`, `[data-material`, or a slot in §9.3's functional list, `background(-color)?:` references only `var(--_light`, `var(--_tint`, `var(--lg-` or `var(--mat-`, or is `none` | ban |
 | C13 | System colours defined once | The hex values in §10.3 appear only inside the `:root` token block and its `prefers-contrast` override | ban |
 | C14 | Parallax only through its tokens | `rotateX\|rotateY\|perspective` appear only in the §9a rule set | ban |
 
