@@ -5099,14 +5099,6 @@ html[data-library-details="shown"] [data-card-details] {
     margin-bottom: 3.5rem;
   }
 }
-/* Select becomes Done, prominent, while the page is selecting. */
-[data-action="select-toggle"][aria-pressed="true"] {
-  background: linear-gradient(180deg, var(--tint-hi), var(--tint));
-  color: var(--on-tint);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.38),
-    0 6px 16px -6px rgba(229, 160, 13, 0.45);
-}
 /* The selection bar floats at the foot of the window (above the phone's tab bar). */
 @media (width < 48rem) {
   [data-bulk-bar] {

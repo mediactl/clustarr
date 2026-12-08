@@ -368,6 +368,7 @@ Music puts its page actions in **one glass capsule of icon-only buttons**. Mail 
   | Action | Glyph | Label for `aria-label` and tooltip |
   | --- | --- | --- |
   | Select | `list-checks` | "Select" |
+  | Select, pressed (a library page selecting) | `list-x`, on the same glass: no tinted fill, no dark glyph (owner, 2026-12-08) | "Select" |
   | Done (select mode) | `check` | "Done" |
   | Links | `link` | "Links" |
   | Add or create | `plus` | "Add Channels" / "Add Movie" / … |
