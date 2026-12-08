@@ -427,14 +427,32 @@ release's artwork under the old uids stays in the object store until the old rea
 
 ## As run on talos
 
-Not run on talos. Fill in on the day: the owner's word, the commit and the chart version, the
-five counts (step 3) and their rows (step 6), each step's time, the window's length, the
-manager's first pass, the apiservers' heap before and after, and what the run changed in this
-text.
+Run on 2026-12-08 (UTC), main d99504410, chart 0.6.32, images `clustarr` and `native`
+sha-d995044. The owner's word: "Move on to step 3" (2026-12-07) for steps 1-9; for step 10,
+"Tonight, end of window" (asked at 01:00Z), then "Run step 10 now" (01:39Z), once the Plex leg
+and the audit of step 9 could not finish that night (below). The window ran 01:03-01:44Z; the
+ui and agents were down 01:04:50-01:09Z.
 
 | When | What |
 | --- | --- |
-| | |
+| 01:03 | Step 1: `pg_dump -n library` on clustarr-postgres-2 (53 MB, also copied off-cluster); `talosctl etcd snapshot` (733 MB, revision 105035126). |
+| 01:04:50 | Step 2: manager, ui and agents catalog, events, metadata, import (2), index, caption (already 0), trailers to 0. The livetv executor and cluster-plex (push mode, which reads none of the five) stayed up. Lease free at 01:05:05. |
+| 01:05 | Step 3: Movie 1,295, Series 763, Artist 387, Author 2, Comic 0 (2,447). Step 4: the dump, 77 MB without managedFields, 2,447 items, kept off-cluster. |
+| 01:05:52 | Step 5: dry run read the five counts. Real run 01:06:02-01:06:27 (25 s, `--expect-empty Comic`): wrote every object, `already there 0`; removed 1,295 Movie and 1 Series event rows. |
+| 01:07 | Step 6: SQL counts and `library.head` at the counts, 0 events, five `library.copied` markers, `--verify` 0 undecodable / 0 refused. In place of a sample, every row against the dump: uid, finalizers, spec, labels and annotations equal for all 2,447. Step 7: nothing owned by the five, in the namespace or cluster-wide. |
+| 01:07:52 | Step 8: `kubectl diff` of `config/crd/bases` against talos empty (applied anyway); HelmChartProxy patched to 0.6.32 with the two image tags. Helm rev 371 deployed 01:08:55 (cluster-bootstrap 301cc44). The manager started 01:08:06: store migrated in 0.1 s, start guard passed, lease at once; `resume` start mode. Indexes rebuilt: Movie 14.0 s, Series 17.4 s, Artist 6.8 s. |
+| 01:08:10 | The manager's NATS connection was closed as a slow consumer (nats-0: MaxPending 64 MB exceeded): the five new kinds' artwork delete followers, which had no position, each listed the whole artwork index at once. Three first sweeps failed, retried at 01:09:14 and passed; reconnected 01:10:07. Only on a follower's first start. |
+| 01:09-01:30 | Step 9: ui pages (dashboard, activity, movies, tv, music, books, a movie, a series) render from the rows; passes: Movie 174 noop and 2 applied in the first minutes, 0 errors throughout; grabs made just before the window imported under the new release (9 MediaFiles 01:14-01:15), and its own grabs went search to import (01:18 and 01:26); four and six grabs blocklisted as damaged media, as before the window. The poster's item posts built from the rows changed no row in Plex. |
+| 01:11:27 | `manager library audit` requested. It never began: the on-demand walk releases only while the queue is under `onDemandQueueMax` (250), and the start's whole passes (`no_cursor` for four of the five, `reckon_late` for one more, Album and Episode among them) held it above that at the manager's 500m CPU limit. The Plex poster, one worker under the same limit, went from 0.04-0.12 s a post (old release) to 1.5 s and then about 7 s, its queue to 5,127 at 01:37: files imported after the roll were not in Plex by step 10. |
+| 01:39:48 | Step 10: nothing changed since the dump (uid and resourceVersion of all 2,447), none outside `clustarr-system`; finalizers stripped 01:40:20-01:43:03; the five CRDs deleted 01:43:03-01:43:35; the librarycopy pod, Role, RoleBinding and ServiceAccount deleted. |
+| 01:44 | Checks after: no CRD, `get movies` NotFound; rows unchanged, none marked for deletion; children unchanged (28,231 Episodes, 6,902 Albums, 35,915 MediaFiles); no restart; no manager error. Apiservers (3Gi limit) `next_gc` 2,338/2,239/2,305 MB before, 2,170/1,992/1,936 MB at 01:44; heap in use 2,250/2,296/2,291 MB before; resident 2.94-2.98 GB before and at 01:44. |
+
+What the run changed in this text: nothing in the steps. Found for later: cluster-plex's
+collections resolver (`pkg/plex/collections/resolver.go`, `DynamicMembers`) reads Movie and
+Series custom resources by name and treats NotFound, which an unserved resource also answers,
+as an absent member; no talos collection names members (59 smart, 1 TMDB), so it touched
+nothing, but it must read the pushed items before a normal collection is made (with plan task
+25).
 
 ### As rehearsed on kind (2026-12-03, plan task 19)
 
