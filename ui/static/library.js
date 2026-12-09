@@ -13,8 +13,9 @@
  *   or a view change that replaces #library-page, clears it.
  * - A [data-bulk-form] submits the selection as repeated "item" fields,
  *   namespace/kind/name, read from each card's data-ref and data-kind;
- *   [data-bulk-action] buttons are disabled while nothing is selected, and
- *   every [data-selected-count] shows how many are.
+ *   [data-bulk-action] buttons and "…" rows are disabled while nothing is
+ *   selected (the "…" itself, [data-bulk-more], never: Select All is in it),
+ *   and every [data-selected-count] shows how many are.
  * - A card's own Delete ([data-card-delete], 2026-10-06) opens the same
  *   delete dialog for that item alone: the dialog then names it, and its
  *   form posts it instead of the selection; the bulk bar's Delete goes back
@@ -93,9 +94,19 @@
       el.textContent = selected.size === 1 ? "item" : "items";
     });
     if (!single) deleteSubject(null);
+    // Every bulk action waits for a selection: a button by its disabled, a
+    // phone "…" row as the menu component draws a disabled item
+    // (aria-disabled="true"). The "…" itself (data-bulk-more) is no bulk
+    // action: Select All is in it (2026-12-09).
+    var none = selected.size === 0;
     document.querySelectorAll("[data-bulk-action]").forEach(function (el) {
-      el.disabled = selected.size === 0;
-      el.toggleAttribute("data-disabled", selected.size === 0);
+      if (el.getAttribute("role") === "menuitem") {
+        if (none) el.setAttribute("aria-disabled", "true");
+        else el.removeAttribute("aria-disabled");
+      } else {
+        el.disabled = none;
+      }
+      el.toggleAttribute("data-disabled", none);
     });
   }
 
@@ -458,11 +469,20 @@
   // page's own manifest started, not a live update's few cards).
   var filling = null;
   var fillProgress = false;
+  // A fill belongs to the page it started on (2026-12-09, the hotfix after
+  // round 2): pendingPage is the #library-page pendingManifest was given
+  // for, fillingPage the one filling fills. A manifest whose page is not
+  // the one shown (kept, or swapped away) is never applied to the page
+  // shown: TV's stream frame, waiting on TV's answer, was applied to the
+  // Movies put back by Back, and orderCards dropped every Movies card.
+  var pendingPage = null;
+  var fillingPage = null;
   function setFilling(data, have, total) {
     var p = page();
     var prog = window.clustarrProgress;
     var was = filling;
     filling = data;
+    fillingPage = data === null ? null : p;
     if (data === null) {
       if (p) p.removeAttribute("data-filling");
       removePending(grid());
@@ -686,7 +706,7 @@
         have += fresh.length;
         renderCards(fresh);
         setCount(m);
-        if (filling !== null) setFilling(filling, have, m.entries.length);
+        if (filling !== null && fillingPage === page()) setFilling(filling, have, m.entries.length);
         if (!g.style.getPropertyValue("--card-block")) measureCard(g);
         placed(g, false);
         return step();
@@ -751,15 +771,23 @@
   }
   function applyManifest() {
     if (fetchingCards) return;
+    var p = page();
+    // Only the page shown's own: another's was kept with its page
+    // (keepPage) or went with it.
+    if (pendingPage !== p) pendingManifest = null;
+    if (fillingPage !== p) {
+      filling = null;
+      fillingPage = null;
+    }
     // A newer manifest replaces the one being filled.
     var live = pendingManifest !== null && pendingLive;
     var data = pendingManifest !== null ? pendingManifest : filling;
     pendingManifest = null;
     pendingLive = false;
+    pendingPage = null;
     if (data === null) return;
     var m = parseManifest(data);
     var g = grid();
-    var p = page();
     if (!g || !p) {
       setFilling(null);
       return;
@@ -805,7 +833,8 @@
       })
       .then(function () {
         fetchingCards = false;
-        if (failed) setFilling(null);
+        // A failure stops its own page's fill, never the page shown since.
+        if (failed && grid() === g) setFilling(null);
         applyManifest();
       });
   }
@@ -817,8 +846,11 @@
       return;
     }
     if (held && held.contains(e.target)) return;
+    var owner = e.target && e.target.closest ? e.target.closest("#library-page") : null;
+    if (!owner || owner !== page()) return;
     pendingManifest = e.detail.data;
     pendingLive = true;
+    pendingPage = owner;
     applyManifest();
   });
   // The page's own manifest, at a swap and at a load: a stream's that came
@@ -829,7 +861,9 @@
     // The pending rows' spacer is sized before the first frame after the
     // manifest, not one frame later: the page is as tall as it will be.
     if (g && pendingEl(g)) measureCard(g);
-    var el = document.getElementById("library-manifest");
+    // The page shown's own: a kept tab left before it settled holds its
+    // manifest for its return.
+    var el = document.querySelector("#page-body #library-manifest");
     if (!el) return;
     el.remove();
     var data;
@@ -838,7 +872,12 @@
     } catch (err) {
       return;
     }
-    if (pendingManifest === null) pendingManifest = data;
+    var p = page();
+    if (pendingManifest === null || pendingPage !== p) {
+      pendingManifest = data;
+      pendingLive = false;
+      pendingPage = p;
+    }
     fillProgress = true;
     applyManifest();
   }
@@ -1046,16 +1085,26 @@
       p.removeAttribute("data-filling");
       p.setAttribute("data-fill-paused", "");
     }
+    // Its newest manifest goes with it: a stream frame (or its own) still
+    // waiting on an answer in flight, else the one it was filling. Neither
+    // stays behind for the page that comes next (2026-12-09).
+    var manifest = pendingManifest !== null && pendingPage === p ? pendingManifest : fillingPage === p ? filling : null;
     kept = {
       url: shownURL || here(),
       title: document.title,
       scrollY: window.scrollY,
       shell: shellNow(),
-      manifest: filling,
+      manifest: manifest,
     };
     // The fill is the kept tab's now; the page that comes next starts its
-    // own, and its navigation owns the progress line.
+    // own, and its navigation owns the progress line. An answer in flight
+    // for it is dropped (its grid is not the one shown) and asked again
+    // when the tab comes back.
     filling = null;
+    fillingPage = null;
+    pendingManifest = null;
+    pendingLive = false;
+    pendingPage = null;
     fillProgress = false;
     var nodes = Array.prototype.slice.call(body.childNodes);
     nodes.forEach(function (n) {
@@ -1219,6 +1268,7 @@
     if (back.manifest !== null) {
       pendingManifest = back.manifest;
       pendingLive = true;
+      pendingPage = shown;
       fillProgress = true;
       applyManifest();
     }

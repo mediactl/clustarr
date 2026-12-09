@@ -922,21 +922,29 @@ templ optionsMenu(rescan bool) {
 // data-submit-form, Move… opening the Move sheet), "N Selected" centred,
 // and Delete trailing. From 30rem the "…" goes and the icon row
 // (data-bulk-wide) shows beside Delete.
+//
+// The "…" is always enabled (2026-12-09, after Photos, which keeps Select
+// All a tap away with nothing selected): it carries data-bulk-more, not
+// data-bulk-action, so library.js never disables it. Inside it the rows
+// that act on a selection carry a bare data-bulk-action and render
+// disabled as the menu component draws a disabled item (aria-disabled,
+// data-disabled), which library.js toggles with the selection; Select All
+// carries neither and stays live.
 templ bulkBar(tab cards.Tab, moves []AddOption) {
 	<div data-bulk-bar class="fixed bottom-6 left-1/2 z-40 hidden h-[3.25rem] max-w-[calc(100%-2rem)] -translate-x-1/2 items-center gap-1 rounded-full pr-1 pl-5 group-data-selecting/library:flex">
 		<div data-bulk-compact class="contents">
 			@dropdownmenu.DropdownMenu(dropdownmenu.Props{ID: "library-bulk-menu"}) {
-				@button.Button(button.Props{Variant: button.VariantGhost, Size: button.SizeIconSm, Disabled: true, Attributes: utils.MergeAttributes(dropdownmenu.Trigger(ctx), templ.Attributes{"data-bulk-action": "more", "aria-label": "More", "title": "More"})}) {
+				@button.Button(button.Props{Variant: button.VariantGhost, Size: button.SizeIconSm, Attributes: utils.MergeAttributes(dropdownmenu.Trigger(ctx), templ.Attributes{"data-bulk-more": true, "aria-label": "More", "title": "More"})}) {
 					@icon.Icon("ellipsis")()
 				}
 				@dropdownmenu.Content(dropdownmenu.ContentProps{Side: dropdownmenu.SideTop, Align: dropdownmenu.AlignStart, Class: "w-64", Attributes: templ.Attributes{"data-bulk-menu": true}}) {
-					@bulkMenuItem("check-check", "Select All", templ.Attributes{"data-action": "select-all"})
-					@bulkMenuItem("bookmark-check", "Monitor", templ.Attributes{"data-submit-form": "library-bulk-monitor"})
-					@bulkMenuItem("bookmark-x", "Unmonitor", templ.Attributes{"data-submit-form": "library-bulk-unmonitor"})
-					@bulkMenuItem("search", "Search", templ.Attributes{"data-submit-form": "library-bulk-search"})
-					@bulkMenuItem("refresh-cw", "Refresh & Scan", templ.Attributes{"data-submit-form": "library-bulk-refresh"})
+					@bulkMenuItem("check-check", "Select All", false, templ.Attributes{"data-action": "select-all"})
+					@bulkMenuItem("bookmark-check", "Monitor", true, templ.Attributes{"data-submit-form": "library-bulk-monitor"})
+					@bulkMenuItem("bookmark-x", "Unmonitor", true, templ.Attributes{"data-submit-form": "library-bulk-unmonitor"})
+					@bulkMenuItem("search", "Search", true, templ.Attributes{"data-submit-form": "library-bulk-search"})
+					@bulkMenuItem("refresh-cw", "Refresh & Scan", true, templ.Attributes{"data-submit-form": "library-bulk-refresh"})
 					if len(moves) > 0 {
-						@bulkMenuItem("folder-input", "Move…", templ.Attributes{"data-open-dialog": "library-bulk-move"})
+						@bulkMenuItem("folder-input", "Move…", true, templ.Attributes{"data-open-dialog": "library-bulk-move"})
 					}
 				}
 			}
@@ -1043,9 +1051,14 @@ templ bulkButton(action, iconName, label string) {
 
 // bulkMenuItem is a row of the phone's "…" menu in the bulk bar: its glyph
 // in the menu's leading column, its words, and what it does (select every
-// card, submit its own hidden form, or open the Move sheet).
-templ bulkMenuItem(iconName, label string, attrs templ.Attributes) {
-	@dropdownmenu.Item(dropdownmenu.ItemProps{Attributes: attrs}) {
+// card, submit its own hidden form, or open the Move sheet). A row that
+// acts on the selection (needsSelection) is a bulk action: drawn disabled
+// until something is selected, the menu component's own disabled item.
+templ bulkMenuItem(iconName, label string, needsSelection bool, attrs templ.Attributes) {
+	if needsSelection {
+		{{ attrs["data-bulk-action"] = true }}
+	}
+	@dropdownmenu.Item(dropdownmenu.ItemProps{Disabled: needsSelection, Attributes: attrs}) {
 		@icon.Icon(iconName)()
 		<span class="flex-1">{ label }</span>
 	}

@@ -742,6 +742,45 @@ renders an empty Comics tab and a filtered Movies tab through the handler
 before the fill, on phone-app in both builds: one shift of `#library-page`
 (y 62 to 14, CLS 0.05) at the first frames.
 
+**A fill belongs to the page it started on; the phone's "…" is always
+enabled** (the hotfix after round 2, R2-hotfix-H1, 2026-12-09; style guide
+§4.5.3). Two P1 regressions of round 2's second commit. (1) Back onto a kept
+tab while another was mid-fill showed an empty grid: Movies kept, TV opened
+and filling, TV's stream frame arrived while TV's `/cards` answer was in
+flight and waited in `pendingManifest`; `keepPage` paused TV's `filling` but
+left that frame in the closure, Back put Movies back, TV's answer was dropped
+(its grid not shown) and `applyManifest` then applied TV's frame to Movies as
+a live one -- `orderCards` removed all 1,295 Movies cards, the count read
+"249", and Movies asked `/library/movies/cards` for series ids in a loop
+(traced with a `remove` hook: 3 of 3 phone-app runs on the round-2 build,
+cards held 700 ms). Now every waiting manifest names its page
+(`pendingPage`, set by the stream handler from the frame's own
+`#library-page`, by `takePageManifest` and by `restoreKept`) and so does the
+fill (`fillingPage`, by `setFilling`); `applyManifest` drops either when its
+page is not the one shown; `keepPage` takes the page's newest manifest (the
+waiting one, else its fill) into `kept.manifest` and clears both;
+`takePageManifest` reads `#page-body #library-manifest`, never a kept tab's;
+a failed answer stops only its own page's fill. Proved with cards held 700
+ms, phone-app and desktop: Movies then TV then Back 5 of 5 each (own count,
+own cards, 1,295 of 1,295, no `[data-fill-paused]` live); TV then Movies,
+Music then Anime, Forward after Back, Back twice 150 ms apart (to Music),
+the first tab left 150 ms after its load (before its first slice) and 1.2 s
+in (mid-fill), 3 of 3 each; with no delay, Back still restores the kept
+scroll with no GET. (2) Under 30rem Select All is a row of the bulk bar's
+"…", and the "…" carried `data-bulk-action="more"`, so `render()` disabled it
+with nothing ticked. It is `data-bulk-more` now, never disabled; the rows that
+act on a selection carry a bare `data-bulk-action` and render as the menu
+component's disabled item (`aria-disabled="true"`, `data-disabled`, 50%),
+which `render()` toggles (a `role=menuitem` gets `aria-disabled`, a button
+`disabled`); Select All carries neither. Proved on phone-app and phone-small,
+Movies and TV: "…" enabled at 0, Select All ticks 1,295 (249), the rows come
+alive, Done then Select returns to 0, bar geometry unchanged, invariants []
+at 0 and all; tablet and desktop unchanged. Tests:
+`TestThePhoneBulkMenuReachesSelectAllWithNothingSelected` (markup and
+`render`) and `TestALibraryFillBelongsToItsPage` (library.js's ownership
+checks), each failing on the round-2 sources; that Back shows Movies' own
+cards and that Select All ticks every card only the browser proves.
+
 **Under 64rem a library's index is a fast-scroll handle** (owner,
 2026-12-08, with a screenshot of the Plex app on an iPhone: "Ensure the Plex
 mobile scroll component exists on our libraries in mobile view. ... When

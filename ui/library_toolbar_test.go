@@ -525,3 +525,116 @@ func TestAnEmptyTabDisablesSelectFilterAndSortAndOffersAdd(t *testing.T) {
 		}
 	})
 }
+
+// staticScript is one of the ui's scripts as the server serves it.
+func staticScript(t *testing.T, h http.Handler, name string) string {
+	t.Helper()
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/static/"+name, nil))
+	require.Equal(t, http.StatusOK, rec.Code)
+	return rec.Body.String()
+}
+
+// jsFunction is the body of a top-level function of library.js's closure
+// (two-space indent): from its declaration to the next one's.
+func jsFunction(t *testing.T, script, name string) string {
+	t.Helper()
+	at := strings.Index(script, "\n  function "+name+"(")
+	require.GreaterOrEqual(t, at, 0, "library.js has no function %s", name)
+	body := script[at+1:]
+	if end := strings.Index(body, "\n  }\n"); end >= 0 {
+		body = body[:end]
+	}
+	return body
+}
+
+// Select All is a tap away with nothing selected on a phone (the hotfix
+// after round 2, 2026-12-09; style guide §4.5.3, Photos on iOS 26). Under
+// 30rem Select All is a row of the bulk bar's "…", and the "…" carried
+// data-bulk-action="more", so library.js disabled it with every bulk
+// action while nothing was selected: no way to Select All without ticking
+// a poster first. The "…" is no bulk action now (data-bulk-more, never
+// disabled); inside it the rows that act on a selection are, drawn
+// disabled as the menu component draws a disabled item, and Select All
+// carries no selection-only hook. That a tap on it ticks every card, and
+// that the rows come alive then, only the browser proves.
+func TestThePhoneBulkMenuReachesSelectAllWithNothingSelected(t *testing.T) {
+	for _, tab := range []string{"movies", "tv"} {
+		t.Run(tab, func(t *testing.T) {
+			h, _ := bulkServer(t, bulkMovie("arrival", false), bulkMovie("heat", false))
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/library/"+tab, nil))
+			require.Equal(t, http.StatusOK, rec.Code)
+			body := rec.Body.String()
+
+			more := requireTag(t, body, `aria-label="More"`, `data-slot="dropdown-menu-trigger"`, `data-bulk-more`)
+			require.NotContains(t, more, `data-bulk-action`, "the \"…\" is not in the set library.js disables")
+			require.NotRegexp(t, regexp.MustCompile(`\s(disabled|data-disabled)(\s|>|=)`), more)
+			require.NotContains(t, more, `aria-disabled`)
+
+			menu := body[strings.Index(body, `data-bulk-menu`):]
+			menu = menu[:strings.Index(menu, `data-bulk-label`)]
+			all := requireTag(t, menu, `data-action="select-all"`, `role="menuitem"`)
+			require.NotContains(t, all, `data-bulk-action`, "Select All carries no selection-only hook")
+			require.NotContains(t, all, `aria-disabled`)
+			require.NotRegexp(t, regexp.MustCompile(`\sdata-disabled(\s|>|=)`), all)
+			for _, row := range []string{"monitor", "unmonitor", "search", "refresh"} {
+				tag := requireTag(t, menu, `data-submit-form="library-bulk-`+row+`"`, `role="menuitem"`, `aria-disabled="true"`, `data-disabled`)
+				require.Regexp(t, regexp.MustCompile(`\sdata-bulk-action(\s|>)`), tag, "%s acts on the selection", row)
+			}
+
+			js := staticScript(t, h, "library.js")
+			render := jsFunction(t, js, "render")
+			require.Contains(t, render, `querySelectorAll("[data-bulk-action]")`, "the set library.js disables")
+			require.NotContains(t, render, `[data-bulk-more]`, "the \"…\" is never disabled")
+			require.Contains(t, render, `el.setAttribute("aria-disabled", "true")`, "a row is disabled as the menu draws one")
+			require.Contains(t, render, `el.removeAttribute("aria-disabled")`)
+		})
+	}
+}
+
+// A fill belongs to the page it started on (the hotfix after round 2,
+// 2026-12-09). Round 2 paused a kept tab's fill but left the fill's
+// waiting manifest in library.js's closure: with Movies kept and TV
+// mid-fill, TV's stream frame waited on TV's answer, Back put Movies back,
+// TV's answer was dropped and TV's frame was then applied to Movies --
+// orderCards removed every Movies card, the count read "249 movies", and
+// Movies' grid asked /library/movies/cards for series ids in a loop. The
+// rule here is what library.js keeps: every waiting manifest names its
+// page, a page that is not the one shown never gives the page shown its
+// manifest, and leaving a tab takes its manifest with it. That Back then
+// shows Movies' own cards and count, and that its fill ends at its own
+// total, only the browser proves (the hotfix's evidence, twice4.js and its
+// variants).
+func TestALibraryFillBelongsToItsPage(t *testing.T) {
+	h, _ := bulkServer(t, bulkMovie("arrival", false))
+	js := staticScript(t, h, "library.js")
+
+	apply := jsFunction(t, js, "applyManifest")
+	require.Contains(t, apply, "if (pendingPage !== p) pendingManifest = null;", "another page's manifest is never this page's")
+	require.Contains(t, apply, "if (fillingPage !== p) {", "nor another page's fill")
+	require.Less(t, strings.Index(apply, "pendingPage !== p"), strings.Index(apply, "var data ="), "checked before the manifest is read")
+
+	keep := jsFunction(t, js, "keepPage")
+	require.Contains(t, keep, "pendingPage === p ? pendingManifest", "a kept tab takes its waiting manifest with it")
+	for _, cleared := range []string{"filling = null;", "fillingPage = null;", "pendingManifest = null;", "pendingPage = null;"} {
+		require.Contains(t, keep, cleared, "nothing of the kept tab's fill stays for the next page")
+	}
+
+	set := jsFunction(t, js, "setFilling")
+	require.Contains(t, set, "fillingPage = data === null ? null : p;")
+
+	take := jsFunction(t, js, "takePageManifest")
+	require.Contains(t, take, `document.querySelector("#page-body #library-manifest")`, "the page shown's own manifest, never a kept tab's")
+	require.Contains(t, take, "pendingPage = p;")
+
+	restore := jsFunction(t, js, "restoreKept")
+	require.Contains(t, restore, "pendingPage = shown;")
+
+	stream := js[strings.Index(js, `e.detail.type !== "library-manifest"`):]
+	stream = stream[:strings.Index(stream, "\n  });\n")]
+	require.Contains(t, stream, `if (!owner || owner !== page()) return;`, "a frame is its own page's")
+	require.Contains(t, stream, "pendingPage = owner;")
+
+	require.Contains(t, apply, "if (failed && grid() === g) setFilling(null);", "a failure stops its own page's fill, not the page shown")
+}
