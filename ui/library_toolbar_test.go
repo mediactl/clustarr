@@ -638,3 +638,30 @@ func TestALibraryFillBelongsToItsPage(t *testing.T) {
 
 	require.Contains(t, apply, "if (failed && grid() === g) setFilling(null);", "a failure stops its own page's fill, not the page shown")
 }
+
+// A fill looks its cards up in the grid shown, never in the document (round
+// 3's probe, 2026-12-09). The kept tab's box (#page-keep) stays in the
+// document, and it holds the same card ids when it is another view of the
+// tab shown: Sort > Year then Back keeps the Year view in turn, and Sort >
+// Year, another page, then the tab's link keeps it too. applyManifest asked
+// document.getElementById for every card it lacked, found the kept copy and
+// asked /cards for nothing, so the grid stayed at the server's first 60 of
+// 1,295 under a count of 1,295, with no stand-in rows; placeSlice would
+// have morphed the kept copy in place of appending the card. cardIn answers
+// only a child of the grid it is given. That Back and the link then fill
+// the grid to its count only the browser proves (rounds/r3/p0/flows.js).
+func TestALibraryFillLooksItsCardsUpInItsOwnGrid(t *testing.T) {
+	h, _ := bulkServer(t, bulkMovie("arrival", false))
+	js := staticScript(t, h, "library.js")
+
+	in := jsFunction(t, js, "cardIn")
+	require.Contains(t, in, "if (!el || el.parentNode === g) return el;", "the document's first with the id, when it is the grid's own")
+	require.Contains(t, in, `g.querySelector("#" + CSS.escape(id))`, "else the grid's own, past another page's copy")
+	require.Contains(t, in, "return el && el.parentNode === g ? el : null;", "never a card of another page")
+
+	for _, name := range []string{"applyManifest", "placeSlice", "orderCards"} {
+		fn := jsFunction(t, js, name)
+		require.NotContains(t, fn, "document.getElementById(", "%s looks a card up in the document, where the kept tab's copy answers", name)
+		require.Contains(t, fn, "cardIn(g, ", "%s looks its cards up in its own grid", name)
+	}
+}
