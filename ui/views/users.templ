@@ -484,37 +484,37 @@ templ ShareSection(e ShareEditor) {
 			} else if !e.All {
 				// The list was shown: no box ticked means none, not "not chosen yet".
 				<input type="hidden" name="share.listed" value="1"/>
-				<ul class="space-y-2" data-share-libraries>
+				<ul class="divide-y divide-border" data-share-libraries>
 					for _, l := range e.Catalog {
-						<li class="flex items-start gap-3" data-share-library={ l.Title }>
-							@checkbox.Checkbox(checkbox.Props{ID: "share-lib-" + slug(l.Title), Name: "share.libraries", Value: l.Title, DefaultChecked: shareLibraryChosen(e, l.Title)})
-							<label for={ "share-lib-" + slug(l.Title) } class="space-y-0.5">
-								<span class="text-label-1">{ l.Title }</span>
-								<span class="text-sm text-label-3">{ libraryTypeLabel(l.Type) }</span>
-								@libraryRatingsLine(e, l)
+						<li data-share-library={ l.Title }>
+							<label for={ "share-lib-" + slug(l.Title) } class="flex min-h-11 items-center gap-3">
+								@checkbox.Checkbox(checkbox.Props{ID: "share-lib-" + slug(l.Title), Name: "share.libraries", Value: l.Title, DefaultChecked: shareLibraryChosen(e, l.Title)})
+								<span class="min-w-0 flex-1 truncate text-body text-label-1">{ l.Title }</span>
+								@libraryType(l)
 							</label>
 						</li>
 					}
 					for _, t := range unknownLibraries(e) {
-						<li class="flex items-start gap-3" data-share-library-unknown={ t }>
-							@checkbox.Checkbox(checkbox.Props{ID: "share-lib-x-" + slug(t), Name: "share.libraries", Value: t, DefaultChecked: true})
-							<label for={ "share-lib-x-" + slug(t) }>
-								<span class="text-label-1">{ t }</span>
-								<span class="text-sm text-status-warn">not on the server</span>
+						<li data-share-library-unknown={ t }>
+							<label for={ "share-lib-x-" + slug(t) } class="flex min-h-11 items-center gap-3">
+								@checkbox.Checkbox(checkbox.Props{ID: "share-lib-x-" + slug(t), Name: "share.libraries", Value: t, DefaultChecked: true})
+								<span class="min-w-0 flex-1 truncate text-body text-label-1">{ t }</span>
+								<span class="shrink-0 text-body text-status-warn">not on the server</span>
 							</label>
 						</li>
 					}
 				</ul>
+				@libraryRatingsFooter(e)
 			} else {
-				<ul class="space-y-1 text-sm" data-share-libraries>
+				<ul class="divide-y divide-border" data-share-libraries>
 					for _, l := range e.Catalog {
-						<li data-share-library={ l.Title }>
-							<span class="text-label-1">{ l.Title }</span>
-							<span class="text-label-3">{ libraryTypeLabel(l.Type) }</span>
-							@libraryRatingsLine(e, l)
+						<li data-share-library={ l.Title } class="flex min-h-11 items-center gap-3">
+							<span class="min-w-0 flex-1 truncate text-body text-label-1">{ l.Title }</span>
+							@libraryType(l)
 						</li>
 					}
 				</ul>
+				@libraryRatingsFooter(e)
 			}
 		</section>
 		<section class="panel space-y-3 p-4" data-editor-section="features">
@@ -526,7 +526,7 @@ templ ShareSection(e ShareEditor) {
 		<section class="panel space-y-6 p-4" data-editor-section="restrictions">
 			<div>
 				<h2 class="text-headline">Restrictions</h2>
-				<p class="text-sm text-muted-foreground">Plex applies a rule to every library of its type that is shared.</p>
+				<p class="text-footnote text-label-2" data-restrictions-help>Plex applies a rule to every library of its type that is shared.</p>
 			</div>
 			for _, t := range shareTypes {
 				@shareTypeRules(e, t.Prefix, t.Label, t.Type, t.Ratings)
@@ -535,12 +535,34 @@ templ ShareSection(e ShareEditor) {
 	</div>
 }
 
-// libraryRatingsLine is a movie or show library's ratings: the ones the
-// type's rule leaves, and the ones it hides struck through.
+// libraryType is a library's type, the row's trailing secondary label, only
+// when it says something its name does not: "Movies" of type Movies shows
+// none (R1-collections-users-9).
+templ libraryType(l CatalogLibrary) {
+	if t := libraryTypeLabel(l.Type); t != "" && !strings.EqualFold(t, l.Title) {
+		<span class="shrink-0 text-body text-label-2" data-library-type>{ t }</span>
+	}
+}
+
+// libraryRatingsFooter is the ratings reference under the libraries: a
+// footnote in the secondary label (style guide 7.3), each movie or show
+// library's ratings, the ones its type's rule leaves and the ones it hides
+// struck through.
+templ libraryRatingsFooter(e ShareEditor) {
+	<div class="mt-2 space-y-1 text-footnote text-label-2" data-libraries-footer>
+		for _, l := range e.Catalog {
+			@libraryRatingsLine(e, l)
+		}
+	</div>
+}
+
+// libraryRatingsLine is a movie or show library's ratings, as a footnote
+// line naming the library.
 templ libraryRatingsLine(e ShareEditor, l CatalogLibrary) {
 	if (l.Type == "movie" || l.Type == "show") && len(l.Ratings) > 0 {
 		{{ visible := VisibleRatings(l.Ratings, FilterFor(e.Share, l.Type)) }}
-		<span class="block text-sm" data-library-ratings>
+		<p class="text-footnote text-label-2" data-library-ratings>
+			<span>{ l.Title }: </span>
 			for i, r := range l.Ratings {
 				if i > 0 {
 					<span class="text-label-3">, </span>
@@ -551,7 +573,7 @@ templ libraryRatingsLine(e ShareEditor, l CatalogLibrary) {
 					<s class="text-label-3" data-rating-hidden={ r }>{ r }</s>
 				}
 			}
-		</span>
+		</p>
 	}
 }
 

@@ -7,13 +7,15 @@
 //
 // And for every sheet and alert, the region's or not (style guide §4.5.4, 2026-12-08): Back closes
 // the topmost (each presented layer has a history entry of its own, the URL unchanged), it opens with
-// the focus on itself, and its close gives the focus back to the control that opened it.
+// the focus on itself, and its close gives the focus back to the control that opened it. A fetched
+// sheet answers in the tap's frame: its opener dims at once and, past 150 ms, its pending frame
+// presents (Presenting, below); an open asked for while a sheet leaves runs once it is gone.
 (function () {
   "use strict";
   var HASH = "#modal=";
   // Dialog URLs that may be opened from the address: nothing else is fetched on a hash's word.
   var ROUTES = [/^\/settings\/(new|edit|bulk)\/[a-z]+(\/|\?|$)/, /^\/library\/collections\/bulk\/edit(\?|$)/, /^\/library\/hubs\/[^\/?#]+\/[^\/?#]+\/hub\?/, /^\/livetv\/channels\/[^\/?#]+\/[^\/?#]+\/edit$/];
-  var st = { opener: null, url: "", pending: "", host: "", pushed: false, closing: false, opening: false, base: null };
+  var st = { opener: null, url: "", pending: "", host: "", pushed: false, closing: false, opening: false, base: null, seq: 0, queued: null };
 
   function region() { return document.getElementById("modal"); }
   function popup() { return document.getElementById("modal-dialog"); }
@@ -277,20 +279,156 @@
     window.templ.dialog.close(p);
   }
 
+  // ----- Presenting: the tap answers in its frame ------------------------------------------------
+  // (style guide §4.5.4, Presenting; the designer's ruling R2-overlay-B1, 2026-12-08.) A fetch for a
+  // sheet -- open() below, or an [hx-get] whose target is a sheet's region -- dims its opener in the
+  // tap's own task. When no answer has come 150 ms later, the sheet's frame presents (views.SheetPending,
+  // the layout's <template id="sheet-pending">) with Cancel and a spinner; the answer takes its place
+  // with no second slide (handOver). Cancel and Escape abort the request. A press while one is on its
+  // way replaces it: the last press wins and nothing is dropped.
+  var REGIONS = ["modal", "epg-picker"];
+  var PENDING_MS = 150;
+  var pend = null;    // { opener, abort, timer, frame }
+  var hand = null;    // a frame whose answer has landed, waiting for the sheet to open in its place
+  function sheetRegion(el) { return !!el && REGIONS.indexOf(el.id) >= 0; }
+  function busy(el, on) { if (!el) return; if (on) el.setAttribute("aria-busy", "true"); else el.removeAttribute("aria-busy"); }
+  function anyOpen() { return !!document.querySelector('[data-slot="dialog-content"][data-open], [data-slot="alert-dialog-content"][data-open]'); }
+  function reduced() { return matchMedia("(prefers-reduced-motion: reduce)").matches; }
+  function frameOut(f) {
+    if (!f) return;
+    f.remove();
+    if (!document.querySelector("[data-sheet-pending]")) document.documentElement.removeAttribute("data-with-pending-sheet");
+  }
+  function pending(opener, abort) {
+    var frame = null, old = pend;
+    pend = null;
+    if (old) { clearTimeout(old.timer); busy(old.opener, false); frame = old.frame; old.frame = null; old.abort(); }
+    var p = { opener: opener, abort: abort, timer: 0, frame: frame };
+    pend = p;
+    busy(opener, true);
+    if (frame) titleFrame(frame, opener);
+    else p.timer = setTimeout(function () { if (pend === p) present(p); }, PENDING_MS);
+    return p;
+  }
+  function titleFrame(f, opener) {
+    var t = f.querySelector("[data-sheet-pending-title]");
+    if (t) t.textContent = (opener && opener.getAttribute("data-sheet-title")) || "";
+  }
+  function present(p) {
+    var tpl = document.getElementById("sheet-pending");
+    var f = tpl && tpl.content.firstElementChild && tpl.content.firstElementChild.cloneNode(true);
+    if (!f) return;
+    titleFrame(f, p.opener);
+    // In <body>, beside the region, never in it: the answer's swap of the region would take the frame
+    // away before the sheet opens in its place. Over an open sheet the focus stays on the opener there.
+    var over = anyOpen();
+    document.body.appendChild(f);
+    p.frame = f;
+    document.documentElement.setAttribute("data-with-pending-sheet", "");
+    if (!over) f.focus({ preventScroll: true, focusVisible: false });
+  }
+  // The fetch ended. Deferred a task: a sheet that landed opens in the dialog runtime's microtasks and
+  // takes the frame first. Anything else (an error's toast, a page, an abort) leaves the frame to go
+  // here, the focus back on the opener if the frame held it.
+  function unpend(p) {
+    setTimeout(function () {
+      if (pend === p) { pend = null; clearTimeout(p.timer); busy(p.opener, false); }
+      else busy(p.opener, false);
+      var f = p.frame;
+      p.frame = null;
+      if (hand && hand.frame === f) hand = null;
+      if (!f || !f.isConnected) return;
+      var had = f.contains(document.activeElement);
+      frameOut(f);
+      var o = had && focusable(p.opener);
+      if (o) o.focus({ preventScroll: true, focusVisible: false });
+    }, 0);
+  }
+  function cancelPending() {
+    var p = pend;
+    if (!p) return;
+    pend = null;
+    clearTimeout(p.timer);
+    busy(p.opener, false);
+    var f = p.frame;
+    p.frame = null;
+    p.abort();
+    frameOut(f);
+    var o = focusable(p.opener);
+    if (o) o.focus({ preventScroll: true, focusVisible: false });
+  }
+  // The answer swapped into its region: a sheet in it is the frame's, marked before its first frame so
+  // it neither slides nor zooms in again, its scrim already there.
+  document.addEventListener("htmx:afterSwap", function (e) {
+    var t = e.detail && e.detail.target;
+    if (!pend || !pend.frame || !sheetRegion(t)) return;
+    var dlg = t.querySelectorAll('[data-slot="dialog-content"], [data-slot="dialog-overlay"]');
+    if (!dlg.length) return;
+    dlg.forEach(function (d) { d.setAttribute("data-instant", ""); });
+    hand = { frame: pend.frame };
+  });
+  // The sheet opens where the frame stood: when it stands at another height, its bar starts at the
+  // frame's bar and glides to its own (sheet-detent, modal.css); then the frame goes.
+  function handOver(el) {
+    var h = hand;
+    if (!h || !el.hasAttribute("data-instant")) return;
+    hand = null;
+    var f = h.frame;
+    if (f && f.isConnected && !reduced()) {
+      var a = f.querySelector("[data-sheet-bar]"), b = el.querySelector("[data-sheet-bar]");
+      var dy = a && b ? a.getBoundingClientRect().top - b.getBoundingClientRect().top : 0;
+      if (Math.abs(dy) >= 1) { el.style.setProperty("--sheet-detent-from", Math.round(dy) + "px"); el.setAttribute("data-detent", ""); }
+    }
+    if (pend && pend.frame === f) pend.frame = null;
+    frameOut(f);
+  }
+  // Only an open sheet's own leaving clears the marks: a sheet opened again by its trigger slides in.
+  function unmark(el) {
+    el.removeAttribute("data-instant");
+    el.removeAttribute("data-detent");
+    el.style.removeProperty("--sheet-detent-from");
+    var ov = el.parentElement && el.parentElement.querySelector(':scope > [data-slot="dialog-overlay"]');
+    if (ov) ov.removeAttribute("data-instant");
+  }
+  document.addEventListener("htmx:beforeRequest", function (e) {
+    var d = e.detail, elt = d && d.elt;
+    if (!elt || elt === region() || !sheetRegion(d.target)) return;
+    if (d.requestConfig && d.requestConfig.verb && d.requestConfig.verb !== "get") return;
+    pending(elt, function () { htmx.trigger(elt, "htmx:abort"); });
+  });
+  document.addEventListener("htmx:afterRequest", function (e) {
+    var elt = e.detail && e.detail.elt;
+    if (pend && elt && elt !== region() && pend.opener === elt) unpend(pend);
+  });
+  document.addEventListener("click", function (e) {
+    if (e.target.closest && e.target.closest("[data-sheet-pending-cancel]")) { e.preventDefault(); cancelPending(); }
+  });
+  window.addEventListener("keydown", function (e) {
+    if (e.key !== "Escape" || !pend || !pend.frame) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    cancelPending();
+  }, true);
+
   function open(url, opener) {
     if (st.closing && !popup()) st.closing = false;
-    if (st.opening || st.closing) return;
+    // A sheet still leaving: this open runs once it has unmounted (dialog-close), the last one asked.
+    if (st.closing) { st.queued = { url: url, opener: opener }; return; }
     if (dirty()) { ask(function () { st.base = null; open(url, opener); }); return; }
     var before = popup();
+    var pressed = opener;
     if (before && opener && before.contains(opener)) opener = st.opener;   // opened from inside the dialog
+    var token = ++st.seq;
     st.opening = true;
     st.pending = url;
-    if (opener) opener.setAttribute("aria-busy", "true");
-    var done = function () { st.opening = false; if (opener) opener.removeAttribute("aria-busy"); };
+    // One open on its way at a time: a second press aborts the first (pending), never waits behind it.
+    var pd = pending(pressed, function () { htmx.trigger(region(), "htmx:abort"); });
+    var done = function () { if (st.seq === token) st.opening = false; unpend(pd); };
     // The region is its own source: the request inherits nobody's hx-select, hx-include or hx-push-url,
     // and waits in nobody else's per-element queue (a request without a source is <body>'s).
     htmx.ajax("GET", url, { source: "#modal", target: "#modal", swap: "innerHTML" }).then(function () {
       done();
+      if (st.seq !== token) return;
       var p = popup();
       if (!p || p === before) { st.pending = ""; if (!before) dropHash(); return; }   // an error toast, not a dialog
       st.opener = opener || null;
@@ -303,7 +441,7 @@
           track();
         });
       }
-    }, function () { st.pending = ""; done(); });
+    }, function () { if (st.seq === token) st.pending = ""; done(); });
   }
 
   // Presented and dismissed, for every sheet and alert. A sheet or an alert opens with the focus on
@@ -322,6 +460,8 @@
       shown.add(el);
       presented(el);
       var alert = el.matches('[data-slot="alert-dialog-content"]');
+      if (alert) overSheet(el);
+      else handOver(el);
       requestAnimationFrame(function () {
         requestAnimationFrame(function () {
           if (!el.hasAttribute("data-open")) return;
@@ -404,6 +544,7 @@
   document.addEventListener("dialog-close", function (e) {
     var el = e.target;
     if (!el.matches || !el.matches(LAYER)) return;
+    unmark(el);
     // A dialog replaced by a new load fires this too (lifecycle destroy); only a real close cleans up.
     if (el.id === "modal-dialog") {
       if (!st.closing) return;
@@ -412,7 +553,20 @@
       dropHash();
     }
     comeHome(el);
+    // An open asked for while this sheet left (open, st.queued) runs now that it is gone.
+    if (el.id !== "modal-dialog" || !st.queued) return;
+    var q = st.queued;
+    st.queued = null;
+    open(q.url, q.opener);
   });
+
+  // An alert over a sheet takes a lighter scrim of its own (modal.css, [data-over-sheet]): a mark on
+  // its scrim, never a rule on <html> reaching every [data-slot] of the page.
+  function overSheet(el) {
+    var ov = el.previousElementSibling;
+    if (!ov || !ov.matches('[data-slot="alert-dialog-overlay"]')) return;
+    ov.toggleAttribute("data-over-sheet", !!document.querySelector('[data-slot="dialog-content"][data-open]'));
+  }
 
   // History. htmx restores the page on a popstate whose state is {htmx:true}; its handler is
   // window.onpopstate, set at its own start, and it runs before any listener added later, capture or

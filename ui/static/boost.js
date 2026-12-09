@@ -225,7 +225,32 @@
   document.addEventListener("htmx:beforeSend", function (e) {
     var d = e.detail;
     if (d && d.xhr && numbers.get(d.xhr) === latest) wire = { xhr: d.xhr, nav: navigation(d.elt, d.requestConfig && d.requestConfig.boosted) };
+    if (d && d.xhr) quietAbort(d.xhr);
   });
+  // An abort this script (or hx-sync) meant to make is no product error.
+  // htmx writes "htmx:sendAbort" to console.error from the request's
+  // onabort, before it raises the event (so no listener can stop it): the
+  // onabort of a request another navigation has replaced runs with the log
+  // of htmx's own messages held back. An abort nobody meant still logs.
+  var quiet = 0;
+  var consoleError = console.error;
+  console.error = function () {
+    if (quiet > 0 && typeof arguments[0] === "string" && arguments[0].indexOf("htmx:") === 0) return;
+    return consoleError.apply(this, arguments);
+  };
+  function quietAbort(xhr) {
+    var onabort = xhr.onabort;
+    if (typeof onabort !== "function") return;
+    xhr.onabort = function () {
+      var held = superseded({ xhr: xhr });
+      if (held) quiet++;
+      try {
+        return onabort.apply(this, arguments);
+      } finally {
+        if (held) quiet--;
+      }
+    };
+  }
   document.addEventListener("htmx:afterRequest", function (e) {
     var d = e.detail;
     if (wire && d && wire.xhr === d.xhr) wire = null;

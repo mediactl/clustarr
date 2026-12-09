@@ -24,6 +24,7 @@ import (
 
 	"github.com/mediactl/clustarr/ui/components/button"
 	"github.com/mediactl/clustarr/ui/components/dialog"
+	"github.com/mediactl/clustarr/ui/components/spinner"
 	"github.com/mediactl/clustarr/ui/components/utils"
 )
 
@@ -197,6 +198,34 @@ templ Sheet(p SheetProps) {
 			</div>
 		}
 	}
+}
+
+// SheetPending is the frame a fetched sheet presents while its answer is on
+// the way (style guide §4.5.4, Presenting; the designer's ruling
+// R2-overlay-B1, 2026-12-08): the opener dims in the tap's frame, and when
+// no answer has come 150 ms after it, ui/static/modal.js clones this from
+// the layout's <template id="sheet-pending"> -- the sheet's frame at the
+// width, the scrim, the bar with Cancel and the opener's data-sheet-title,
+// and the vendored spinner -- and the answer takes its place with no second
+// slide. Cancel and Escape abort the request.
+templ SheetPending() {
+	<div data-sheet-pending role="dialog" aria-modal="true" aria-busy="true" aria-label="Loading" tabindex="-1">
+		<div data-sheet-pending-scrim class="animate-in fade-in-0 duration-100"></div>
+		<div data-sheet-pending-frame data-form-dialog="sm" class="animate-in fade-in-0 zoom-in-95 duration-100">
+			@dialog.Header() {
+				<div data-sheet-bar class="grid grid-cols-[1fr_auto_1fr] items-center gap-2">
+					@button.Button(button.Props{Variant: button.VariantGhost, Class: "justify-self-start px-2 text-tint hover:bg-transparent hover:opacity-80", Attributes: templ.Attributes{"data-sheet-pending-cancel": true}}) {
+						Cancel
+					}
+					@dialog.Title(dialog.TitleProps{Class: "min-w-0 truncate text-center", Attributes: templ.Attributes{"data-sheet-pending-title": true}})
+					<span></span>
+				</div>
+			}
+			<div data-sheet-pending-body>
+				@spinner.Spinner()
+			</div>
+		</div>
+	</div>
 }
 
 // sheetLine joins a sheet's context into its subtitle: "Severance ·

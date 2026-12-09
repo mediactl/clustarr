@@ -99,6 +99,148 @@
     if (e.shiftKey && e.target.closest && e.target.closest("[data-select-row]")) e.preventDefault();
   });
 
+  // toggle flips a row, or with Shift the range from the last row toggled.
+  function toggle(row, shift) {
+    var on = !selected.has(refOf(row));
+    var scope = scopeOf(row);
+    var from = anchor && shift ? scope.querySelector('[data-row-ref="' + CSS.escape(anchor) + '"]') : null;
+    if (from) {
+      var rows = rowsIn(scope);
+      var a = rows.indexOf(from);
+      var b = rows.indexOf(row);
+      for (var i = Math.min(a, b); i <= Math.max(a, b); i++) set(rows[i], on);
+    } else {
+      set(row, on);
+    }
+    anchor = refOf(row);
+    render();
+  }
+
+  // Photos-style selection (style guide §4.5.7; R2-content-B3, 2026-12-08):
+  // while a table selects, a press anywhere on a row toggles it, not only
+  // its mark. The row's links are inert meanwhile (input.css, the scope's
+  // --select-pass). The pressed fill is the row's data-pressed, set at
+  // pointerdown and cleared at pointerup, pointercancel, when the pointer
+  // leaves the row or a scroll starts: :hover stuck on a tapped row before.
+  // A press that becomes a scroll toggles nothing; the click that follows
+  // a press is swallowed, so no control in the row acts on it.
+  var press = null;
+  var swallow = { row: null, until: 0 };
+  function selectingRow(el) {
+    if (!el || !el.closest) return null;
+    var row = el.closest("[data-row-ref]");
+    if (!row) return null;
+    var scope = row.closest("[data-select-scope]");
+    return scope && scope.hasAttribute("data-selecting") ? row : null;
+  }
+  // rowFor is the selecting row under a pointer event: its target's, or,
+  // where the target is the table itself (a cell resting while selecting,
+  // the chevron's, is visibility: hidden and so no target), the row whose
+  // band holds the pointer.
+  function rowFor(e) {
+    var row = selectingRow(e.target);
+    if (row || !e.target || !e.target.closest) return row;
+    var table = e.target.closest("table");
+    var scope = table && table.closest("[data-select-scope]");
+    if (!scope || !scope.hasAttribute("data-selecting")) return null;
+    var rows = table.querySelectorAll("[data-row-ref]");
+    for (var i = 0; i < rows.length; i++) {
+      var b = rows[i].getBoundingClientRect();
+      if (e.clientY >= b.top && e.clientY < b.bottom) return rows[i];
+    }
+    return null;
+  }
+  function own(el) {
+    return !!el.closest("[data-select-row], [data-select-all], [data-selection-bar]");
+  }
+  function endPress(cancelled) {
+    if (!press) return;
+    setAttr(press.row, "data-pressed", null);
+    if (cancelled) swallow = { row: press.row, until: performance.now() + 600 };
+    press = null;
+  }
+  document.addEventListener(
+    "pointerdown",
+    function (e) {
+      endPress(true);
+      if (e.button !== 0) return;
+      var row = rowFor(e);
+      if (!row || own(e.target)) return;
+      press = { row: row, id: e.pointerId, x: e.clientX, y: e.clientY };
+      setAttr(row, "data-pressed", "");
+    },
+    true,
+  );
+  document.addEventListener(
+    "pointermove",
+    function (e) {
+      if (press && e.pointerId === press.id && Math.abs(e.clientX - press.x) + Math.abs(e.clientY - press.y) > 10) endPress(true);
+    },
+    true,
+  );
+  document.addEventListener(
+    "pointerout",
+    function (e) {
+      if (press && e.pointerId === press.id && !(e.relatedTarget && press.row.contains(e.relatedTarget))) endPress(true);
+    },
+    true,
+  );
+  document.addEventListener(
+    "pointercancel",
+    function () {
+      endPress(true);
+    },
+    true,
+  );
+  document.addEventListener(
+    "scroll",
+    function () {
+      endPress(true);
+    },
+    { capture: true, passive: true },
+  );
+  document.addEventListener(
+    "pointerup",
+    function (e) {
+      if (!press || e.pointerId !== press.id) return;
+      var row = press.row;
+      endPress(false);
+      if (rowFor(e) !== row) return;
+      swallow = { row: row, until: performance.now() + 600 };
+      toggle(row, e.shiftKey);
+    },
+    true,
+  );
+  // The press's click, or one with no press before it (a script's, the
+  // keyboard's on a control in the row): nothing in the row acts on it;
+  // the latter toggles the row.
+  document.addEventListener(
+    "click",
+    function (e) {
+      var row = selectingRow(e.target);
+      if (!row || own(e.target)) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      var pressed = swallow.row === row && performance.now() < swallow.until;
+      swallow = { row: null, until: 0 };
+      if (!pressed) toggle(row, e.shiftKey);
+    },
+    true,
+  );
+  // Space and Enter on whatever has focus in a selecting row toggle it.
+  document.addEventListener(
+    "keydown",
+    function (e) {
+      if (e.key !== " " && e.key !== "Enter") return;
+      var row = selectingRow(e.target);
+      if (!row || own(e.target) || e.target.closest("input, textarea, select, [contenteditable]")) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      toggle(row, e.shiftKey);
+    },
+    true,
+  );
+
   document.addEventListener("click", function (e) {
     var t = e.target.closest ? e.target : null;
     if (!t) return;
@@ -106,19 +248,7 @@
     if (mark) {
       var row = rowOf(mark);
       if (!row) return;
-      var on = !selected.has(refOf(row));
-      var scope = scopeOf(row);
-      var from = anchor && e.shiftKey ? scope.querySelector('[data-row-ref="' + CSS.escape(anchor) + '"]') : null;
-      if (from) {
-        var rows = rowsIn(scope);
-        var a = rows.indexOf(from);
-        var b = rows.indexOf(row);
-        for (var i = Math.min(a, b); i <= Math.max(a, b); i++) set(rows[i], on);
-      } else {
-        set(row, on);
-      }
-      anchor = refOf(row);
-      render();
+      toggle(row, e.shiftKey);
       return;
     }
     var all = t.closest("[data-select-all]");

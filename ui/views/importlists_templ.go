@@ -117,7 +117,7 @@ func ImportLists(entries []ImportListEntry) templ.Component {
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = listSelectActions("Import list actions", listAddButton("/settings/new/importlists?return="+importListsReturnPath, "Add an import list", ModalOpen(templ.Attributes{"id": "add-importlists"}))).Render(ctx, templ_7745c5c3_Buffer)
+			templ_7745c5c3_Err = listSelectActions("Import list actions", listAddButton("/settings/new/importlists?return="+importListsReturnPath, "Add "+configNoun("importlists"), ModalOpen(templ.Attributes{"id": "add-importlists", "data-sheet-title": "New " + configNoun("importlists")}))).Render(ctx, templ_7745c5c3_Buffer)
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
@@ -650,6 +650,7 @@ func importListSwitch(e ImportListEntry) templ.Component {
 		ctx = templ.InitializeContext(ctx)
 		ctx = templ.ClearChildren(ctx)
 		templ_7745c5c3_Err = switchcomp.Switch(switchcomp.Props{
+			ID:      "import-list-enabled-" + importListNS(e) + "-" + e.Ref.Name,
 			Checked: &e.Enabled,
 			Attributes: templ.Attributes{
 				"aria-label":        "Enabled",
@@ -702,7 +703,7 @@ func importListDetails(e ImportListEntry) templ.Component {
 		var templ_7745c5c3_Var25 string
 		templ_7745c5c3_Var25, templ_7745c5c3_Err = templ.JoinStringErrs(importListMeta(e))
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/importlists.templ`, Line: 201, Col: 41}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/importlists.templ`, Line: 205, Col: 41}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var25))
 		if templ_7745c5c3_Err != nil {

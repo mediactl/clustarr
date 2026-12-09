@@ -141,7 +141,7 @@
       href = "/livetv/channels/bulk/edit?" + on.map(function (b) {
         // The checkbox is a span; its value rides the hidden input it
         // toggles through.
-        var input = b.parentElement && b.parentElement.querySelector("input[name='item']");
+        var input = b.nextElementSibling;
         return "item=" + encodeURIComponent(input ? input.value : "");
       }).join("&");
     }
@@ -157,21 +157,56 @@
       if (dw) dw.hidden = !all;
     });
   }
+  // nearRows are the rows between top and bottom (by default those on
+  // screen, under the top bar), found by halving: the rows are in document
+  // order, top to bottom. Only the rows are measured, never what is in
+  // them: a phone's rows off screen are skipped (content-visibility), and
+  // measuring inside one lays it out.
+  function nearRows(top, bottom) {
+    var rows = document.querySelectorAll("#channels-table tr[data-channel-row]");
+    var n = rows.length;
+    if (!n) return [];
+    if (top === undefined) {
+      var bar = document.querySelector("[data-topbar]");
+      top = bar ? Math.max(0, bar.getBoundingClientRect().bottom) : 0;
+      bottom = innerHeight;
+    }
+    var lo = 0, hi = n;
+    while (lo < hi) {
+      var mid = (lo + hi) >> 1;
+      if (rows[mid].getBoundingClientRect().bottom <= top) lo = mid + 1;
+      else hi = mid;
+    }
+    var out = [];
+    for (var i = lo; i < n; i++) {
+      var r = rows[i].getBoundingClientRect();
+      if (r.top >= bottom) break;
+      if (r.height) out.push(rows[i]);
+    }
+    return out;
+  }
+  // Select and Done change no row's geometry (input.css, Channels): the
+  // circle and the switch cross-fade in the Active cell, and a phone's
+  // logo and words slide over by transform. Only the rows on screen take
+  // the transition (data-select-near); the rest change at once, unseen.
+  var near = [];
   function setSelecting(on) {
     var s = scope();
     if (!s) return;
     if (s.hasAttribute("data-selecting") === on) return;
+    var rows = nearRows();
+    near.forEach(function (r) {
+      if (rows.indexOf(r) < 0) r.removeAttribute("data-select-near");
+    });
+    rows.forEach(function (r) {
+      r.setAttribute("data-select-near", "");
+    });
+    // They keep the mark until the next toggle: a transition only runs
+    // when what it eases changes, and taking the mark off costs a restyle.
+    near = rows;
     s.toggleAttribute("data-selecting", on);
     document.documentElement.toggleAttribute("data-selecting-rows", on);
-    // The rows slide back as the column closes (input.css, Channels).
-    var grid = document.querySelector("[data-channels-grid]");
-    if (grid) {
-      grid.toggleAttribute("data-select-leaving", !on);
-      clearTimeout(grid._leaving);
-      if (!on) grid._leaving = setTimeout(function () {
-        grid.removeAttribute("data-select-leaving");
-      }, 600);
-    }
+    restMarks();
     document.querySelectorAll("[data-channels-select-toggle]").forEach(function (t) {
       t.setAttribute("aria-pressed", on ? "true" : "false");
     });
@@ -207,17 +242,21 @@
       indicator.toggleAttribute("data-unchecked", !on);
     }
   }
+  // A frame's chunk is 60 circles (R2-content-B3: 120 made tasks of 60 to
+  // 211 ms on a busy machine). Setting the attributes is cheap; what costs
+  // is the style they ask for, two elements a circle, paid in the frame.
   function paintMarks() {
-    var batch = unpainted.splice(0, 120);
-    batch.forEach(paint);
+    unpainted.splice(0, 60).forEach(paint);
     if (unpainted.length) requestAnimationFrame(paintMarks);
   }
   function clickAll(boxes) {
     bulk = true;
     try {
       var near = [], far = [];
-      var top = -innerHeight, bottom = 2 * innerHeight;
-      // Measure first: a rect read after an input changes restyles again.
+      // Measure first, and only the rows: a rect read after an input
+      // changes restyles again, and one inside a phone's skipped row lays
+      // it out (Select All took 1.5 s there).
+      var close = nearRows(-innerHeight, 2 * innerHeight);
       boxes = boxes.filter(function (box) {
         var input = box.nextElementSibling;
         if (input && input.type === "checkbox") return true;
@@ -225,8 +264,8 @@
         return false;
       });
       boxes.forEach(function (box) {
-        var r = box.getBoundingClientRect();
-        (r.bottom > top && r.top < bottom ? near : far).push(box);
+        var row = box.closest("[data-channel-row]");
+        (row && close.indexOf(row) >= 0 ? near : far).push(box);
       });
       boxes.forEach(function (box) {
         var input = box.nextElementSibling;
@@ -272,7 +311,7 @@
       return;
     }
     var head = t.closest("[data-channel-select-all]");
-    if (head) {
+    if (head && selecting()) {
       var all = channelBoxes();
       selectAll(!all.every(isOn));
       return;
@@ -284,7 +323,7 @@
       // Not a control's own click: the switch, a picker, the checkbox or the
       // hidden input it toggles through.
       // In select mode the faded switch is the row's too (input.css).
-      var own = t.matches("input") || t.closest("[data-picker-link], [data-channel-select], [data-select-cell]") || (!selecting() && t.closest("[data-slot='switch']"));
+      var own = t.matches("input") || t.closest("[data-picker-link], [data-channel-select]") || (!selecting() && t.closest("[data-slot='switch']"));
       if (box && (selecting() || ev.metaKey || ev.ctrlKey || ev.shiftKey) && !own) {
         ev.preventDefault();
         ev.stopImmediatePropagation();
@@ -308,14 +347,17 @@
     }
   });
   document.addEventListener("htmx:afterSettle", tallyChannels);
-  // A row's circle is out of the tab order: its column is none wide until
-  // Select and it is faded, not hidden (input.css, Channels: hiding 750 of
-  // them cost a frame's worth of style), and its row's link selects it
-  // while selecting, from the keyboard as from a press.
+  // A row's circle is out of the tab order: it is faded and inert at rest,
+  // not hidden (input.css, Channels: hiding 750 of them cost a frame's
+  // worth of style), and its row's link selects it while selecting, from
+  // the keyboard as from a press.
+  // The head's mark is in the tab order only while selecting.
   var restMarks = function () {
     document.querySelectorAll('#channels-table [data-channel-select][tabindex="0"]').forEach(function (b) {
       b.setAttribute("tabindex", "-1");
     });
+    var head = document.querySelector("#channels-table [data-channel-select-all]");
+    if (head) head.setAttribute("tabindex", selecting() ? "0" : "-1");
   };
   document.addEventListener("DOMContentLoaded", restMarks);
   document.addEventListener("htmx:afterSettle", restMarks);
@@ -408,7 +450,40 @@
 
   // The playlist inspector: + shows it (a trailing panel on a desktop, a
   // sheet on touch); at 1800px it stands beside the table unless hidden,
-  // remembered in a cookie as the sidebar's state is.
+  // remembered in a cookie as the sidebar's state is. Where it is a sheet
+  // (under 48rem) it rises with sheet-up and its close mirrors it: the
+  // close sets data-inspector-closing, which plays sheet-down (input.css),
+  // and the sheet goes when the slide ends (R2-content-B3, 2026-12-08:
+  // style guide §12, a sheet's exit mirrors its entrance).
+  function inspectorEl() {
+    return document.querySelector("[data-channels-inspector]");
+  }
+  function finishInspector() {
+    var root = document.documentElement;
+    if (!root.hasAttribute("data-inspector-closing")) return;
+    root.removeAttribute("data-inspector-closing");
+    root.removeAttribute("data-inspector-open");
+  }
+  function closeInspector() {
+    var root = document.documentElement;
+    root.setAttribute("data-inspector-closing", "");
+    var el = inspectorEl();
+    var slides = !!el && !!el.getAnimations && el.getAnimations().some(function (a) {
+      return a.animationName === "sheet-down" || a.animationName === "sheet-fade-out";
+    });
+    if (!slides) {
+      finishInspector();
+      return;
+    }
+    var closing = (root._inspectorClosing = {});
+    setTimeout(function () {
+      if (root._inspectorClosing === closing) finishInspector();
+    }, 600);
+  }
+  document.addEventListener("animationend", function (ev) {
+    var el = inspectorEl();
+    if (el && ev.target === el && (ev.animationName === "sheet-down" || ev.animationName === "sheet-fade-out")) finishInspector();
+  });
   document.addEventListener("click", function (ev) {
     var t = ev.target.closest && ev.target.closest("[data-inspector-toggle], [data-inspector-close]");
     if (!t) return;
@@ -420,8 +495,12 @@
       root.toggleAttribute("data-inspector-hidden", !open);
       document.cookie = "channels_inspector=" + (open ? "shown" : "hidden") + "; path=/; max-age=31536000; samesite=lax";
     } else {
-      open = t.closest("[data-inspector-toggle]") && !root.hasAttribute("data-inspector-open");
-      root.toggleAttribute("data-inspector-open", !!open);
+      var shown = root.hasAttribute("data-inspector-open") && !root.hasAttribute("data-inspector-closing");
+      open = !!t.closest("[data-inspector-toggle]") && !shown;
+      if (open) {
+        root.removeAttribute("data-inspector-closing");
+        root.setAttribute("data-inspector-open", "");
+      } else if (shown) closeInspector();
     }
     document.querySelectorAll("[data-inspector-toggle]").forEach(function (b) {
       b.setAttribute("aria-pressed", open ? "true" : "false");

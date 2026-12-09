@@ -26,6 +26,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
@@ -823,4 +825,58 @@ func TestSelectThenOneEditOpensTheBulkSheetAndAppliesItsChanges(t *testing.T) {
 
 	rec = postTo(t, srv, "/livetv/channels/bulk", "action-status", url.Values{"op": {"edit"}, "item": {"media/argon-tv-hbo@1"}})
 	requireTag(t, rec.Body.String(), `data-action-error="invalid"`)
+}
+
+// Select moves nothing (R2-content-B3, 2026-12-08): no select column, so
+// Select and Done change no row's geometry. Each row's Active cell holds
+// the switch and the selection circle, each in a plain wrapper of its own
+// that select mode restyles alone; the circle's checkbox keeps its form
+// field. The theme keys select mode on those wrappers, never on a
+// component's root, an inherited property or a geometry.
+func TestChannelsSelectMovesNothing(t *testing.T) {
+	srv, _ := channelsFixture(t)
+	body := get(t, srv, "/livetv/channels").Body.String()
+	table := body[strings.Index(body, `id="channels-table"`):]
+	assert.NotContains(t, table, "<colgroup", "no select column")
+	assert.NotContains(t, table, "data-select-cell", "no select cell")
+	espn := body[strings.Index(body, `id="channel-argon-tv-espn"`):strings.Index(body, `id="channel-argon-tv-cnn"`)]
+	active := espn[strings.Index(espn, `data-active-cell`):]
+	active = active[:strings.Index(active, "</td>")]
+	for _, hook := range []string{"data-active-switch", `data-slot="switch"`, "data-select-circle", "data-channel-select", `name="item"`} {
+		assert.Contains(t, active, hook, "the Active cell holds %s", hook)
+	}
+	assert.Less(t, strings.Index(active, "data-active-switch"), strings.Index(active, "data-select-circle"), "the circle after the switch, under it")
+	head := table[strings.Index(table, "<thead"):strings.Index(table, "</thead>")]
+	for _, hook := range []string{"data-active-label", "data-select-all-circle", "data-channel-select-all"} {
+		assert.Contains(t, head, hook, "the Active head holds %s", hook)
+	}
+	// A phone's logo and words slide; the row link stays out of what
+	// slides, so it still covers the row.
+	name := espn[strings.Index(espn, `data-cell="name"`):]
+	name = name[:strings.Index(name, "</td>")]
+	slide := name[strings.Index(name, "data-select-slide"):]
+	assert.Less(t, strings.Index(slide, "data-channel-name"), strings.Index(slide, "data-row-link"))
+	requireTag(t, espn, `data-cell="logo"`, "data-select-slide")
+
+	css, err := os.ReadFile(filepath.Join("static", "input.css"))
+	require.NoError(t, err)
+	src := string(css)
+	start := strings.Index(src, "/* --- Channels (design spec §6.19")
+	require.GreaterOrEqual(t, start, 0)
+	end := strings.Index(src[start:], "/* A page's trailing actions")
+	require.Greater(t, end, 0)
+	section := src[start : start+end]
+	for _, rule := range regexp.MustCompile(`(?s)\[data-selecting\][^{]*\{[^}]*\}`).FindAllString(section, -1) {
+		sel := rule[:strings.Index(rule, "{")]
+		assert.NotRegexp(t, `(\*|\bt[hd]|:has\(|\[data-slot)\s*$`, strings.TrimSpace(sel), "a select rule ends on a hook of its own: %s", sel)
+		decl := rule[strings.Index(rule, "{"):]
+		if strings.Contains(sel, "data-select-all-circle") {
+			continue // the head's one mark: an inherited property costs one subtree
+		}
+		for _, banned := range []string{"pointer-events", "visibility", "width", "margin", "padding", "display", "inset", "top:", "left:"} {
+			assert.NotContains(t, decl, banned, "a select rule changes no geometry nor inherited property: %s", sel)
+		}
+	}
+	assert.NotContains(t, section, "col[data-col")
+	assert.NotContains(t, section, "channels-select-in")
 }

@@ -311,7 +311,7 @@ templ seasonHead(d Detail, season SeasonRow) {
 			@poster(d.Item.Poster, d.Item.Title, d.Item.ArtKey)
 		</div>
 		<div class="min-w-0">
-			<a href={ templ.URL(libraryDetailPath(d.Item)) } class="text-title-3 font-semibold text-tint hover:opacity-80">{ d.Item.Title }</a>
+			<a href={ templ.URL(libraryDetailPath(d.Item)) } data-parent-link class="text-title-3 font-semibold text-tint hover:opacity-80">{ d.Item.Title }</a>
 			<h1>{ season.Label() }</h1>
 			<p class="text-subheadline text-label-2">
 				{ season.CountWords() }
@@ -492,9 +492,12 @@ templ EpisodeRowView(ep EpisodeRow) {
 		// Touch rows end in the chevron alone; a pointer's show their
 		// actions on hover or focus only (the designer's round 8).
 		@table.Cell(table.CellProps{Class: "w-px py-1", Attributes: templ.Attributes{"data-row-chevron": true}}) {
-			<a href={ templ.URL(ep.URL()) } class="flex text-label-3" aria-label={ "Open episode " + fmt.Sprint(ep.Number) }>
+			// A drawing, not a link: on touch the title's link covers the whole
+			// row (input.css, "An episode row is one target on touch"), as an iOS
+			// cell with a disclosure chevron opens on a press anywhere in it.
+			<span aria-hidden="true" class="flex text-label-3">
 				@icon.Icon("chevron-right")(icon.Props{Class: "size-4"})
-			</a>
+			</span>
 		}
 		@table.Cell(table.CellProps{Class: "w-px py-1", Attributes: templ.Attributes{"data-hover-actions": true}}) {
 			<span class="flex items-center justify-end gap-0.5">

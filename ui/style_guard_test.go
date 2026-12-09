@@ -207,3 +207,68 @@ func readStyleAllowList(t *testing.T) map[string]int {
 	}
 	return out
 }
+
+// TestStyleHitRegionsAndTouchRules pins round 2's content-B1 (style guide
+// §5.10): one hit-region list per kind, with the selectors the designer named
+// on a line of their own, the glass pill's trailing corners that beat the
+// button group's !important, the episode row's one touch target, the
+// checkbox on the motion tokens and the sidebar that holds no room for the
+// field before find.js moves it.
+func TestStyleHitRegionsAndTouchRules(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("static", "input.css"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	css := string(raw)
+	block := func(start string) string {
+		i := strings.Index(css, start)
+		if i < 0 {
+			t.Fatalf("input.css has no %q", start)
+		}
+		j := strings.Index(css[i:], "{")
+		return css[i : i+j]
+	}
+	standalone := block(":is(\n  .group\\/button,\n  [data-slot=\"button\"],")
+	for _, sel := range []string{
+		`[data-slot="button"]`, `[data-slot="toggle"]`, `[data-select-toggle]`, `[data-action]`, `[data-inspector-toggle]`,
+		`[data-slot="dialog-trigger"]`, `[data-slot="popover-trigger"]`, `[data-slot="dropdown-menu-trigger"]`,
+		`[data-clamp-more]`, `[data-see-all]`, `[data-hero-marks] > [data-provider-link]`,
+	} {
+		if !strings.Contains(standalone, "\n  "+sel) {
+			t.Errorf("the standalone hit-region list (both axes) lacks %s on a line of its own", sel)
+		}
+	}
+	sideBySide := block(":is(\n  [data-slot=\"tabs-trigger\"],")
+	for _, sel := range []string{
+		`[data-slot="tabs-trigger"]`, `[data-slot="toggle-group-item"]`, `[data-toptabs] a`, `[data-slot="menubar-trigger"]`,
+		`details > summary`, `[data-series-link]`, `[data-artist-link]`, `[data-parent-link]`,
+	} {
+		if !strings.Contains(sideBySide, sel) {
+			t.Errorf("the side-by-side hit-region list (vertical only) lacks %s", sel)
+		}
+	}
+	for _, want := range []string{
+		":not(.absolute, .fixed, .sticky, [data-card-link]) {\n  position: relative;",
+		// the pill's last segment is a button, never :last-child (the popup follows it)
+		".glass-pill > button:is([data-slot$=\"-trigger\"], [data-slot=\"toggle\"]):last-of-type {\n    border-start-end-radius: 9999px !important;",
+		"tr[data-episode] [data-episode-title]::after {\n    content: \"\";\n    position: absolute;\n    inset: 0;",
+		"[data-selecting] tr[data-episode] [data-episode-title]::after {\n    pointer-events: none;",
+		"[data-header-find-home] > #header-find {\n    display: none;",
+		"transition: box-shadow var(--dur-2) var(--ease-out);",
+		"--tabbar-inset: 16px;",
+	} {
+		if !strings.Contains(css, want) {
+			t.Errorf("input.css lacks %q", want)
+		}
+	}
+	if strings.Contains(css, "left: 1rem;\n    right: 1rem;\n    bottom: max(var(--tabbar-bottom)") {
+		t.Error("the search row's insets must read --tabbar-inset, as the tab bar's do")
+	}
+	views, err := os.ReadFile(filepath.Join("views", "series.templ"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(views), `"Open episode `) {
+		t.Error("an episode row's chevron is a drawing; the title's link opens the episode")
+	}
+}

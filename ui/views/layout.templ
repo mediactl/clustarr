@@ -529,6 +529,7 @@ templ Shell(c Chrome) {
 			<div id="page-refresh" hidden hx-get="" hx-trigger="page-changed from:body delay:350ms" hx-target="#page-body" hx-select="#page-body" hx-swap="outerHTML"></div>
 			@toast.Toaster()
 			<div id="modal"></div>
+			<template id="sheet-pending">@SheetPending()</template>
 			@confirmDialog()
 		</body>
 	</html>

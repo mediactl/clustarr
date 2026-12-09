@@ -155,7 +155,7 @@ func TestBuildRendersTheDownloadClientForm(t *testing.T) {
 	require.Equal(t, "usenet", protocol.Value)
 	require.True(t, protocol.Required)
 	require.True(t, protocol.ReadOnly, "protocol is immutable: read-only on edit")
-	require.Equal(t, []forms.Option{{Value: "torrent", Label: "torrent"}, {Value: "usenet", Label: "usenet"}}, protocol.Options)
+	require.Equal(t, []forms.Option{{Value: "torrent", Label: "Torrent"}, {Value: "usenet", Label: "Usenet"}}, protocol.Options)
 	enabled := control(t, client, "enabled")
 	require.Equal(t, forms.ControlCheckbox, enabled.Type)
 	require.False(t, enabled.Checked)
@@ -228,16 +228,16 @@ func TestBuildNewFormAndTheOtherSection(t *testing.T) {
 	require.False(t, control(t, section(t, f, "Client"), "protocol").ReadOnly)
 	require.Empty(t, control(t, section(t, f, "Usenet"), "usenet.providers").Rows)
 
-	// A kind with a deliberately sparse overlay puts the rest under Other.
+	// A kind with a deliberately sparse overlay puts the rest under More settings.
 	sparse := k
 	sparse.Groups = []forms.Group{{Title: "Client", Paths: []string{"protocol"}}}
 	sparse.Hidden = nil
 	f = forms.Build(sparse, root, nil, nil, forms.ModeNew)
-	other := section(t, f, "Other")
+	other := section(t, f, "More settings")
 	require.NotEmpty(t, control(t, other, "enabled").Name)
 	require.NotEmpty(t, control(t, other, "torrent.listenPort").Name, "an object's children are expanded")
-	require.Equal(t, "Other", f.Sections[len(f.Sections)-1].Title)
-	_, has := lookupControl(f, "protocol", "Other")
+	require.Equal(t, "More settings", f.Sections[len(f.Sections)-1].Title)
+	_, has := lookupControl(f, "protocol", "More settings")
 	require.False(t, has, "a placed field is not repeated")
 }
 
@@ -390,7 +390,7 @@ func TestBuildRendersTheTorrentProxy(t *testing.T) {
 	require.Equal(t, "1080", control(t, proxy, "torrent.proxy.port").Value)
 	require.Equal(t, "Perform hostname lookup via proxy", control(t, proxy, "torrent.proxy.hostnameLookup").Label)
 	require.Equal(t, "Use proxy for peer connections", control(t, proxy, "torrent.proxy.peerConnections").Label)
-	require.Equal(t, "Proxy UDP (DHT, uTP, UDP trackers)", control(t, proxy, "torrent.proxy.udp").Label)
+	require.Equal(t, "Proxy UDP traffic", control(t, proxy, "torrent.proxy.udp").Label)
 	user := control(t, proxy, "__secret.torrent.proxy.secretRef.username")
 	require.False(t, user.Required, "a proxy may take no authentication")
 	require.Equal(t, forms.ControlPassword, control(t, proxy, "__secret.torrent.proxy.secretRef.password").Type)
