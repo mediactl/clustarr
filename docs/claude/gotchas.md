@@ -442,8 +442,44 @@ recorded here.
   `pkg/events/natsbus/callbound_test.go` (a real server shut down under a
   bound bus, thirteen calls). Both were falsified: with the bound removed
   from Get, Update, EnsureConsumer or Publish, the test waits the caller's
-  deadline. The slow-consumer drop at start is not fixed; the bound only
-  makes it cost seconds instead of minutes.
+  deadline. The bound only makes a lost call cost seconds instead of
+  minutes; the next entry is what cut the connection.
+- **Two whole reads of a bucket in flight to one client cut it as a slow
+  consumer** (the cause of the drops above, found 2026-12-08). A whole read
+  (a KV watch replaying a wildcard's keys, `Entries`, `Keys`; under them an
+  object store's `List` of everything, `Status`, orphan purge and `Watch`)
+  is an ordered push consumer with flow control, and nats-server lets each
+  run 32 MiB ahead of the client (`JsFlowControlMaxPending`) while it
+  buffers at most 64 MiB for one client (`MAX_PENDING_SIZE`). The artwork
+  index is about 52 MiB on talos. At each manager start `objindex` read it
+  twice (a `Status`, which sums every record since ADR-0029, then its
+  replay) while the fill check read every store's `Status` at once, to a
+  process too busy starting to drain them: cut 3-6 s after the lease at all
+  three 2026-12-08 starts (01:10, 10:30, 21:55Z;
+  `nats_varz_slow_consumer_stats_clients`). The same `Status` ran on
+  `objindex`'s 60 s re-creation check, so the manager read 52 MiB a minute
+  for good, about 1 MB/s (43.7 GB in the 11.5 h the sha-7dad128 pod lived).
+  Two minutes into a start it also opens whole watches of five record
+  buckets in one second (item-metadata, segments, nfo, markers,
+  image-sets: about 50 MB of stream). Found with `connz?subs=detail` on
+  port 8222 (the manager's `out_bytes`), `nats_connz_out_bytes` per minute
+  in VictoriaMetrics, and `nats sub '$JS.EVENT.ADVISORY.API'` (which client
+  creates each consumer). Fixed:
+  - `ObjectStore.Created` reads only the index bucket's state, and
+    `objindex` checks with it (never `Status`);
+  - natsbus makes one whole read at a time per connection
+    (`pkg/events/natsbus/wholeread.go`): a replaying wildcard watch,
+    `Entries` and `Keys` wait at the bus's gate, a watch holding it until
+    its end-of-initial-values marker reaches the pump (which drains nats.go
+    whatever the reader's pace, so an unread replay holds no one up) and
+    at most `wholeReadHold` (1 min). A `Get`, a watch of one key and an
+    updates-only watch do not wait.
+
+  Tests: objindex's `TestTheRecreationCheckReadsNoRecord`, natsbus's
+  `TestABusMakesOneWholeReadAtATime`,
+  `TestAnUnreadReplayLetsTheNextReadThroughOnceOffTheWire` and
+  `TestAWholeReadHoldsTheGateOnlyForItsBound`, each falsified (the
+  `Status` check; no gate on `Watch`; no release at the marker; no hold).
 - **JetStream raises a pull consumer's MAX_DELIVERIES advisory only on its
   next delivery attempt, and that needs a waiting pull request.** nats-server's
   `deliveryCount` returns redeliveries, so the ack-timer path (`checkPending`)
@@ -2261,7 +2297,8 @@ recorded here.
   refuses a link over any name a regular object ever held -- hence no links
   (ADR-0021). `ObjectStore.Watch` ignores `ResumeFromRevision` and `MetaOnly`
   (the bus refuses `WatchFromRevision`), and a bucket re-created under a
-  running watch is skipped silently, so `objindex` compares `Status().Created`.
+  running watch is skipped silently, so `objindex` compares `Created` (never
+  `Status`, a whole read of the index: see the slow-consumer entry).
 - **A whole-bucket watch or list of an object store costs the NATS server
   the bucket's size in memory, so the artwork bucket is watched through a
   metadata index stream** (owner, 2026-11-17: nats-0 and nats-1 at 1.5 and

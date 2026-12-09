@@ -354,4 +354,11 @@ func testObjectStoreStatus(t *testing.T, newBus func() events.Bus) {
 	if b.Bytes == 0 {
 		t.Errorf("Status after a Put reports %d bytes, want the stored size", b.Bytes)
 	}
+	created, err := store.Created(ctx)
+	if err != nil {
+		t.Fatalf("Created: %v", err)
+	}
+	if !created.Equal(a.Created) {
+		t.Errorf("Created %v, want Status's %v", created, a.Created)
+	}
 }
