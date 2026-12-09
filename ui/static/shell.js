@@ -9,8 +9,9 @@
  *    rewritten here for a year whenever it exists or the reader toggles.
  *  - nav_closed lists the sidebar groups the reader closed, "."-separated.
  *
- * And a sub-entry's page starts at its top with the keyboard's focus on the
- * page body, where a full navigation would have left both.
+ * And a pushed page starts at its top with the keyboard's focus on the page
+ * body, where a full navigation would have left both; and the sidebar takes
+ * the state a fresh load gets whenever the window's width crosses a shell's.
  */
 (function () {
   var YEAR = 60 * 60 * 24 * 365;
@@ -49,12 +50,28 @@
     setCookie("nav_closed", closed.join("."));
   });
 
-  document.addEventListener("htmx:afterSettle", function (e) {
+  // A push starts at the top (the designer, R1-content-B1, 2026-12-08: a
+  // card, a Back capsule or a tab opened its page at the old page's scroll,
+  // clamped; a cold load opens at 0). A #page-body swap that pushed a URL
+  // (htmx pushes before it swaps) is at scrollY 0 before its first frame,
+  // with the keyboard's focus on the page body. A swap that pushes nothing
+  // (a filter, a pager, a poll, #page-refresh) keeps its scroll; a history
+  // restore and library.js's kept tab keep their own and raise no swap. The
+  // browser restores no scroll of its own over these.
+  if ("scrollRestoration" in history) history.scrollRestoration = "manual";
+  var pushed = false;
+  document.addEventListener("htmx:pushedIntoHistory", function () {
+    pushed = true;
+    // The swap follows the push in the same task.
+    queueMicrotask(function () {
+      pushed = false;
+    });
+  });
+  document.addEventListener("htmx:afterSwap", function (e) {
     var d = e.detail;
-    if (!d || !d.target || d.target.id !== "page-body") return;
-    var elt = d.requestConfig && d.requestConfig.elt;
-    if (!elt || !elt.hasAttribute || !elt.hasAttribute("data-nav-link")) return;
-    window.scrollTo(0, 0);
+    if (!pushed || !d || !d.target || d.target.id !== "page-body") return;
+    pushed = false;
+    window.scrollTo({ top: 0, left: 0, behavior: "instant" });
     var body = document.getElementById("page-body");
     if (body) body.focus({ preventScroll: true });
   });
@@ -198,19 +215,203 @@
     if (e.detail && e.detail.target && e.detail.target.id === "page-body") hideOverlay();
   });
 
-  // The phone's search sheet ends with its sheet (find.js opens it).
-  function syncSearchMode() {
-    if (!root.hasAttribute("data-search-mode")) return;
-    var sheet = document.querySelector('[data-mobile="true"][data-slot="sheet-content"]');
-    if (!sheet || sheet.offsetParent === null || getComputedStyle(sheet).visibility === "hidden") root.removeAttribute("data-search-mode");
+  // The tablet's drawer takes a press outside it on a clear scrim
+  // (input.css, the 48-64rem block: the sidebar wrapper's ::before, so the
+  // press lands on the wrapper itself). The click above has hidden it; the
+  // press goes no further, and focus comes back to the toolbar's "Show the
+  // sidebar". Escape closes it too, unless a popup or dialog of its own is
+  // open, which Escape closes first.
+  function showButton() {
+    return document.querySelector("[data-sidebar-show]");
   }
-  document.addEventListener("click", function () {
-    setTimeout(syncSearchMode, 450);
-  });
+  document.addEventListener(
+    "click",
+    function (e) {
+      if (!matchMedia(TABLET).matches || !e.target.matches || !e.target.matches("[data-templ-sidebar-id]")) return;
+      e.preventDefault();
+      e.stopPropagation();
+      var b = showButton();
+      if (b) b.focus({ preventScroll: true });
+    },
+    true,
+  );
   document.addEventListener("keydown", function (e) {
-    if (e.key === "Escape") setTimeout(syncSearchMode, 450);
+    if (e.key !== "Escape" || e.defaultPrevented || !matchMedia(TABLET).matches) return;
+    var sb = sidebarEl();
+    if (!sb || sb.getAttribute("data-state") !== "expanded") return;
+    if (document.querySelector('[data-slot$="-content"][data-open]')) return;
+    hideOverlay();
+    var b = showButton();
+    if (b) b.focus({ preventScroll: true });
   });
-  document.addEventListener("htmx:afterSettle", syncSearchMode);
+
+  // The sidebar follows the width (the designer, R1-content-B1, 2026-12-08:
+  // a rotated iPad, a phone turned to landscape or a desktop window narrowed
+  // below 64rem kept the docked sidebar over the page). When the width
+  // crosses a shell's boundary the sidebar takes exactly the state a fresh
+  // load gets there: at 1024 and over, the reader's sidebar_state (expanded
+  // unless "false"); from 768 to 1023 hidden, as shellBoot starts it; under
+  // 768 hidden with the phone's sheet closed. At once, with no slide, as
+  // iPadOS changes it with the rotation; the cookie is never written. A
+  // drawer's scrim goes with its state, and a sheet's inert with the sheet.
+  var WIDE = matchMedia("(min-width: 1024px)");
+  var MID = matchMedia(TABLET);
+  function shellNow() {
+    return WIDE.matches ? "wide" : MID.matches ? "tablet" : "phone";
+  }
+  var shell = shellNow();
+  function followWidth() {
+    var next = shellNow();
+    if (next === shell) return;
+    var was = shell;
+    shell = next;
+    var sb = sidebarEl();
+    if (!sb) return;
+    var open = next === "wide" && cookie("sidebar_state") !== "false";
+    var mode = sb.getAttribute("data-templ-collapsible") || "offcanvas";
+    var parts = sb.querySelectorAll('[data-slot="sidebar-gap"], [data-slot="sidebar-container"]');
+    parts.forEach(function (p) {
+      p.style.setProperty("transition", "none", "important");
+    });
+    sb.setAttribute("data-state", open ? "expanded" : "collapsed");
+    sb.setAttribute("data-collapsible", open ? "" : mode);
+    if (was === "phone") {
+      if (window.clustarr && window.clustarr.endSearch) window.clustarr.endSearch();
+      sb._templOpenMobile = false;
+    }
+    if (next === "phone" && window.templ && window.templ.sidebar) window.templ.sidebar.setOpenMobile(false, "app-sidebar");
+    if (parts.length) parts[0].getBoundingClientRect();
+    requestAnimationFrame(function () {
+      requestAnimationFrame(function () {
+        parts.forEach(function (p) {
+          p.style.removeProperty("transition");
+          if (!p.getAttribute("style")) p.removeAttribute("style");
+        });
+      });
+    });
+  }
+  [WIDE, MID].forEach(function (q) {
+    if (q.addEventListener) q.addEventListener("change", followWidth);
+    else q.addListener(followWidth);
+  });
+
+  // One layer, and a navigation ends it (the designer, 2026-12-08). A
+  // popup -- a menu, a select, a popover -- is closed by its component's
+  // own API where it has one, else by the Escape its dismissal listens
+  // for, innermost first, until none is open. #modal's dialog is modal.js's
+  // and is never closed here.
+  //  - closePopups(keep): every open popup outside keep (window.clustarr,
+  //    for find.js, which closes them before the phone's search opens);
+  //  - while the phone's search is open (html[data-search-mode]), a popup
+  //    that opens outside its sheet is closed at once, and a dialog that
+  //    opens ends the search (watchLayer);
+  //  - a navigation's request (boosted, into #page-body or pushing a URL)
+  //    and Back or Forward end the search and close every popup but the
+  //    one the request came from (a menu's entry, a popover's control),
+  //    which closes itself when its job is done;
+  //  - after #page-body is swapped, a popup whose trigger left with the old
+  //    page is closed (a press that opened it while the page was loading):
+  //    gone, or kept out of sight with a library tab (#page-keep).
+  var SLOTS = [
+    "menubar-content", "menubar-sub-content", "dropdown-menu-content", "dropdown-menu-sub-content",
+    "context-menu-content", "context-menu-sub-content", "select-content", "popover-content", "combobox-content",
+  ];
+  var POPUP = SLOTS.map(function (s) {
+    return '[data-slot="' + s + '"]';
+  }).join(", ");
+  var POPUPS = SLOTS.map(function (s) {
+    return '[data-slot="' + s + '"][data-open]';
+  }).join(", ");
+  function closePopup(p) {
+    var api = window.templ && window.templ.popover;
+    if (api && p.matches('[data-slot="popover-content"]')) {
+      api.close(p);
+      if (!p.hasAttribute("data-open")) return;
+    }
+    p.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", code: "Escape", bubbles: true, cancelable: true }));
+  }
+  function closePopups(keep, only) {
+    for (var n = 0; n < 6; n++) {
+      var open = Array.prototype.filter.call(document.querySelectorAll(POPUPS), function (p) {
+        return !(keep && keep.contains(p)) && (!only || only(p));
+      });
+      if (!open.length) return;
+      open.reverse().forEach(closePopup);
+    }
+  }
+  window.clustarr = window.clustarr || {};
+  window.clustarr.closePopups = closePopups;
+  function endSearch() {
+    if (window.clustarr.endSearch) window.clustarr.endSearch(true);
+  }
+
+  var layerWatch = null;
+  function watchLayer() {
+    var on = root.hasAttribute("data-search-mode");
+    if (on && !layerWatch) {
+      layerWatch = new MutationObserver(function (records) {
+        var sheet = document.getElementById("app-sidebar-mobile");
+        records.forEach(function (r) {
+          var el = r.target;
+          if (!el.hasAttribute("data-open") || (sheet && sheet.contains(el))) return;
+          var slot = el.getAttribute("data-slot") || "";
+          if (/^(dialog|alert-dialog)-content$/.test(slot)) endSearch();
+          else if (el.matches(POPUPS)) closePopup(el);
+        });
+      });
+      layerWatch.observe(document.body, { subtree: true, attributes: true, attributeFilter: ["data-open"] });
+    } else if (!on && layerWatch) {
+      layerWatch.disconnect();
+      layerWatch = null;
+    }
+  }
+  new MutationObserver(watchLayer).observe(root, { attributes: true, attributeFilter: ["data-search-mode"] });
+  // A popup closed under the search hands focus back to its trigger, on
+  // the page behind: the search's field takes it back. A dialog that is
+  // opening keeps it (it ends the search).
+  document.addEventListener("focusin", function (e) {
+    if (!root.hasAttribute("data-search-mode")) return;
+    var sheet = document.getElementById("app-sidebar-mobile");
+    var t = e.target;
+    var dialog = window.templ && window.templ.dialog;
+    if (!sheet || !dialog || !dialog.isOpen(sheet)) return;
+    if (!t || !t.closest || sheet.contains(t) || t.closest('[role="dialog"], [role="alertdialog"]')) return;
+    var field = sheet.querySelector("[data-find-input]");
+    if (field) field.focus({ preventScroll: true });
+  });
+
+  function isNavigation(d) {
+    if (!d) return false;
+    // A hover's preload (htmx's preload extension) is no navigation.
+    var h = d.requestConfig && d.requestConfig.headers;
+    if (h && h["HX-Preloaded"] === "true") return false;
+    if (d.boosted || (d.target && d.target.id === "page-body")) return true;
+    var elt = d.elt && d.elt.closest ? d.elt.closest("[hx-push-url]") : null;
+    return !!elt && elt.getAttribute("hx-push-url") !== "false";
+  }
+  document.addEventListener("htmx:beforeRequest", function (e) {
+    var d = e.detail;
+    if (!isNavigation(d)) return;
+    endSearch();
+    closePopups(d.elt && d.elt.closest ? d.elt.closest(POPUP) : null);
+  });
+  window.addEventListener("popstate", function () {
+    endSearch();
+    closePopups();
+  });
+  function triggerOf(p) {
+    var id = p.id;
+    var by = id ? document.querySelector('[data-templ-controls="' + id + '"], [aria-controls="' + id + '"]') : null;
+    var label = p.getAttribute("aria-labelledby");
+    return by || (label ? document.getElementById(label) : null);
+  }
+  document.addEventListener("htmx:afterSwap", function (e) {
+    if (!e.detail || !e.detail.target || e.detail.target.id !== "page-body") return;
+    closePopups(null, function (p) {
+      var t = triggerOf(p);
+      return !t || !t.isConnected || !t.getClientRects().length;
+    });
+  });
 
   // A section strip shows its lit page: scrolled into view on load.
   function revealStrip() {

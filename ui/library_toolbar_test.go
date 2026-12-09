@@ -165,7 +165,7 @@ func TestLibraryToolbarHasRescanSortAndFilter(t *testing.T) {
 	require.NotContains(t, tagWith(t, body, `data-toolbar`), "glass-bar")
 	// The page's large title and its count, under the row.
 	require.Regexp(t, regexp.MustCompile(`<h1[^>]*>Movies</h1>`), bar)
-	require.Regexp(t, regexp.MustCompile(`data-filter-count[^>]*title="120 titles"[^>]*>120<`), bar)
+	require.Regexp(t, regexp.MustCompile(`data-filter-count[^>]*title="120 movies"[^>]*>120<`), bar)
 	require.NotContains(t, bar, `data-filter-actions`)
 
 	for _, s := range cards.LibrarySorts(cards.TabMovies) {

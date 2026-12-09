@@ -98,10 +98,12 @@ templ toolbarSeparator() {
 // toolbarMenu is one of the row's menus -- Options, Sort, Filter -- as a
 // menubar menu: a trigger carrying data-toolbar-menu with its label, and
 // its content, aligned to the trigger's end since the menus sit at the
-// row's right.
-templ toolbarMenu(iconName, label string) {
+// row's right. disabled leaves the trigger aria-disabled, so the menu
+// never opens (an empty library tab's Filter and Sort), and marks it
+// data-empty-disabled for ui/static/library.js.
+templ toolbarMenu(iconName, label string, disabled bool) {
 	@menubar.Menu() {
-		@menubar.Trigger(menubar.TriggerProps{Class: toolbarButtonClass + " justify-center rounded-md py-0 focus-visible:ring-[3px] focus-visible:ring-ring/50", Attributes: templ.Attributes{"data-toolbar-menu": label}}) {
+		@menubar.Trigger(menubar.TriggerProps{Disabled: disabled, Class: toolbarButtonClass + " justify-center rounded-md py-0 focus-visible:ring-[3px] focus-visible:ring-ring/50", Attributes: toolbarMenuAttrs(label, disabled)}) {
 			@icon.Icon(iconName)()
 			<span>{ label }</span>
 		}
@@ -224,6 +226,15 @@ func actionAttrs(dataAction string, extra templ.Attributes) templ.Attributes {
 	attrs := templ.Attributes{"data-action": dataAction, "data-toolbar-button": true}
 	for k, v := range extra {
 		attrs[k] = v
+	}
+	return attrs
+}
+
+// toolbarMenuAttrs are a toolbar menu trigger's attributes.
+func toolbarMenuAttrs(label string, disabled bool) templ.Attributes {
+	attrs := templ.Attributes{"data-toolbar-menu": label}
+	if disabled {
+		attrs["data-empty-disabled"] = true
 	}
 	return attrs
 }

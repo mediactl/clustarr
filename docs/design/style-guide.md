@@ -89,7 +89,7 @@ Tracking is Inter's, from its dynamic-metrics curve. Under SF (`@supports (font:
 | Caption 2 | 11 / 13 | 11 / 13 | 500 | +0.005em | `--fs/lh-caption-2`, `--ls-caption-2` **(new)** = `0.005em` | `text-caption-2` |
 | **Control** | 17 / 22 | 14 / 20 | 600 in buttons, 400 in fields | −0.013 / −0.006em | `--fs/lh-control` **(new)**, renames `--fs-sm`/`--lh-sm`; `--ls-control` **(new)** | `text-sm` |
 | **Control small** | 15 / 20 | 13 / 18 | as above | −0.009 / −0.003em | `--fs/lh/ls-control-sm` **(new)** | none; used by the theme only |
-| Tab bar label | 10 / 12 | not used | 600 | 0em | `--fs-tabbar` **(new)** = `0.625rem` | `text-tabbar` **(new)** |
+| Tab bar label | 10 / 12 | not used | 600 | 0em | `--fs-tabbar` **(new)** = `10px` (fixed: it does not scale with the root size, as iOS's tab bar) | `text-tabbar` **(new)** |
 
 Notes on the table:
 
@@ -244,7 +244,7 @@ Each UI role uses one style. A view **MUST** use this mapping; the theme rules o
 | Content top row, wide shell (§4.4) | top 8; controls `--toolbar-ctl-h` (36 / 34) | `--toolbar-top`, `--toolbar-ctl-h` **(new)** |
 | Narrow-shell rows | row 1 at 44 (fixed, top 8), row 2 at 44; `--chrome-top` 112, or 60 when row 2 is empty | `--chrome-top` |
 | Compact navigation row | 44 + safe-area top | `--chrome-top` |
-| Compact tab bar | capsule 58; items 50; glyph 24; label 10/12 600; search circle 58 | `--tabbar-h` **(new)** = 58px |
+| Compact tab bar | capsule 58; items 50; glyph 24; label 10/12 600; search circle 58; left and right 16, gap 10, all in px: the root font size never changes the bar or its items (iOS) | `--tabbar-h` **(new)** = 58px |
 | Sidebar | 260 wide, inset 8, radius 20, padding 10; rows 44 / 32 | `--sidebar-width`, `--nav-row-h` **(new)** |
 | Section strip | a full-width segmented control (§5.6) | `[data-section-strip]` |
 
@@ -267,6 +267,7 @@ Each UI role uses one style. A view **MUST** use this mapping; the theme rules o
 **Art extends under the chrome** *(HIG Layout: "For full-screen background content, be sure to extend it underneath sidebars, toolbars, and tab bars")*.
 
 - **MUST:** the item hero art runs under the floating sidebar (wide shell), the narrow-shell rows and the compact status bar.
+  - The phone's banner (`[data-hero-banner]`, under 40rem) runs to the window's top edge: `margin-top: calc(-.5rem - var(--sat))`, `padding-top: var(--sat)` on a `content-box` 5:4, the art and its fade filling the padded box (`position: absolute; inset: 0`). It is `--sat` taller, so the logo, the title and the action row stay where they were; the status bar's scrim still draws over it. In a Safari tab `--sat` is 0 and nothing moves.
 - **SHOULD:** where the sidebar would cover the art's subject, draw Apple's **background extension effect** *(HIG: "flip and blur the image, mirroring it beneath adjacent components")*:
   - a second copy of the hero art, `[data-hero-extension]` **(new)**, sits under the sidebar's footprint;
   - its CSS is `transform: scaleX(-1); filter: blur(24px) saturate(1.2); opacity: 0.8`;
@@ -279,6 +280,25 @@ Each UI role uses one style. A view **MUST** use this mapping; the theme rules o
   - When the segments' words do not fit (the narrow-shell Library strip, with nine), the strip scrolls from its leading edge, with `.scroll-fade-x` on the cut edge and the selected segment scrolled into view.
   - The large title stays leading-aligned below it.
 - **MUST:** on the wide shell the strip does not appear. The sidebar carries the sections (§4.4 b).
+
+**The phone's search** (the designer, 2026-12-08, after iOS 26's Search tab on iPhone; `html[data-search-mode]`, under 48rem). The tab bar's search circle does not open a sheet: the search field takes the tab bar's place, and the content behind stays where it was.
+
+- **The row:** the sidebar's sheet becomes a transparent fixed row in exactly the tab bar's box: `left` and `right` 1rem, `bottom: max(var(--tabbar-bottom), calc(var(--kb, 0px) + .5rem))` (22 in the installed app, 12 in a Safari tab, 8 above the keyboard), `height: var(--tabbar-h)` (58). No glass slab of its own.
+  - In it, gap `--bottom-bar-gap` (8): the field, an LG regular **control** capsule in the tab bar's dim (`--lg-tint-bar-dim`), `flex: 1`, full row height, radius 9999, the `search` glyph (20) at inset 14, placeholder "Search Movies" on a kind and "Search Library" elsewhere (§4.4 e); then the close circle, 58, the `x` glyph (24), labelled "Close Search".
+  - The brand row, the sections and the sidebar's foot are not shown. The tab bar is `visibility: hidden`: the field has taken its place. The scrim (`rgba(0,0,0,.45)`) dims the rest.
+  - `--kb` is the keyboard's cover of the layout viewport, `max(0, innerHeight − visualViewport.height − visualViewport.offsetTop)`, set by find.js on the sheet (its one reader) and 0 without a keyboard or a `visualViewport`.
+- **The scope** (`Library | Add New`, §4.4) is a full-width segmented strip 8 above the row, `--toolbar-ctl-h` tall, a glass track with the lens on the chosen segment, while the field is focused or holds text.
+- **The results** stand above the row (or the scope, when it shows), in menu glass with `--menu-r`: from 8 above it up to `sat + 8`, as wide as the row, rows top-down with the best match first. The empty state's line sits in the same place. Enter with nothing highlighted opens the first match. Every other width keeps the dropdown under the field.
+- **Nothing transforms the sheet:** a `translate` or an animation on it would make it the containing block of the fixed results. It fades in over `--dur-2 --ease-out` while the capsule and the circle grow from `scale: .96`; it fades out over `--dur-1`. Reduced motion: opacity only.
+- **One layer:** opening the search closes any open menu, select or popover first, and an open dialog refuses it. While it is open a popup that opens outside it is closed at once, and a dialog that opens ends it.
+- **It ends with its job:** Escape, the close circle, a press on the scrim, or a navigation (a result, a boosted link, Back). Focus comes home to the tab bar's search circle; the page has not moved.
+- **The rules key on the sheet's own mark** (`#app-sidebar-mobile[data-search-row]`); `html[data-search-mode]` styles only the tab bar. A rule keyed on `<html>` whose subject is a `div` or an `svg` restyles every div and svg of a library grid.
+
+**The tablet's drawer** (48 to 64rem): while the overlay sidebar is open, a clear fixed scrim under it (`z-index` 49, the container's 50) takes a press outside it. That press closes the drawer and goes no further. Escape closes it too, and focus returns to "Show the sidebar".
+
+**The sidebar follows the width** (the designer, 2026-12-08). A rotation, Split View or a resized window that crosses 48rem or 64rem leaves the shell exactly as a fresh load at the new width: at 64rem and over, the reader's `sidebar_state` (expanded unless `false`); from 48 to 64rem hidden, the drawer closed; under 48rem hidden, the phone's sheet closed. The change is instant, with the rotation (no slide), and it never writes `sidebar_state`. `ui/static/shell.js` watches the two media queries' `change`, not `resize`.
+
+**Navigation** (the designer, 2026-12-08). The last press wins: a press while a page is loading replaces it, and the title, URL, page, lit tab and lens always describe the same page (`ui/static/boost.js` numbers navigations). A pushed page (a link, a tab, a row) opens at its top, as a cold load does, with focus on the page body; a swap that pushes nothing (a filter, a sort, a pager) keeps its scroll, and Back and a kept library tab keep their own.
 
 ### 4.4 The wide shell's content top row (width ≥ 64rem: landscape iPad and desktop)
 
@@ -347,7 +367,7 @@ How we adapt it, with a ruling on each question:
 - Add `[data-search-scope]` (a toggle group, Library or Add New) after it, and a `[data-search-circle]` button on child pages.
 - `find.js` sets `data-open` on the scope while the field has focus or text, and expands the circle on child pages.
 
-**Compact and the narrow shell are unchanged:** the tab bar or top tab bar, a search circle opening the search sheet, and section strips per the rule above. In the search sheet, the same `Library | Add New` scope sits under the field, as a full-width strip.
+**Compact and the narrow shell are unchanged:** the tab bar or top tab bar, a search circle opening the phone's search (§4.3, "The phone's search"), and section strips per the rule above. There the same `Library | Add New` scope is a full-width strip right above the field, under the results.
 
 ### 4.5 The bottom search-and-filter bar, grouped icon controls, and "select, then one Edit"
 
@@ -375,6 +395,8 @@ Music puts its page actions in **one glass capsule of icon-only buttons**. Mail 
   | Filter | `list-filter` (filled state: `list-filter` on the lens with the tint glyph) | "Filter" |
   | Edit | `square-pen` | "Edit" |
   | More | `ellipsis` | "More" |
+
+- **An empty library tab** (its total is 0, not a filter's nothing; the designer, 2026-12-08, *HIG Empty states*): Select, Filter and Sort have nothing to act on and are disabled: `aria-disabled="true"`, the glyph in `--label-4`, no hover fill, no press light, no menu. Options stays enabled (Rescan's own state is the data's). The empty state ends with one gray capsule at `--ctl-h-lg`, "Add Comics" (the tab's plural noun), linking to the tab's Add page; it names no control the reader would have to find. The tab's first item, from its stream, enables them again.
 
 #### 4.5.2 The bottom bar (compact and narrow-shell widths)
 
@@ -436,9 +458,9 @@ Mail's bottom bar is three separate glass pieces at one height:
   - on the pointer tier, Cmd- or Ctrl-click or Shift-click on a row (macOS multiple selection).
 - **In select mode:**
   - the page carries `[data-selecting]`;
-  - selection circles slide in at each row's leading edge (§5.5), over `--dur-3 --ease-out`;
-  - row accessories (switches, chevrons) hide;
-  - tapping a row toggles it.
+  - selection circles slide in at each row's leading edge (§5.5), over `--dur-3 --ease-out`; on a table the circles' `<col>` opens and the table slides once from `-var(--select-slide)` (one composited animation, never a per-cell transition), and slides back out on Done; under reduced motion they appear at once;
+  - row accessories (switches, chevrons) hide by `visibility` on the cell or opacity, never by a `[data-selecting]` rule ending in `*`, a bare `th`/`td`, or a `:has()` (2026-12-08: those restyled all 39k nodes of Channels for 2 s); a scope-level custom property (`--select-pass`, `--select-rest`) carries the state to descendants instead;
+  - tapping a row toggles it; leaving Select unchecks only the checked circles, and Select All sets the circles without an event per circle, the ones on screen in the same frame.
 - **The top group becomes** `[Select All]` (a glass text capsule, Control 600, toggling to "Deselect All") and `[✓ Done]` (a glass circle, `check`, `aria-label="Done"`). Done, or Esc, leaves select mode and clears the selection.
 - **The bottom bar becomes** `[N Selected]` (a non-interactive glass label capsule, Headline, centred, `aria-live="polite"`) and `[Edit]`. The filter circle and search capsule morph away over `--dur-3`. The selection must not change under a live filter.
 - **Wide shell:** the top row's filter and search dim to 45% and become inert. The trailing group becomes `[Select All] [Edit] [✓ Done]`.
@@ -461,6 +483,11 @@ Mail's bottom bar is three separate glass pieces at one height:
 The designer's component round (2026-11-28) found two sheet systems: the settings forms' iOS bar, and 21 stock dialogs with a left-aligned title, a footer and an X. Every sheet is now **`views.Sheet`** (`ui/views/modal.templ`); `FormDialog` is a Sheet in the modal region. **MUST:** no view draws a sheet with `dialog.Header`, `dialog.Footer` or the stock X.
 
 - **Frame:** sheet glass, radius 28, the phone's bottom sheet at 34. The hook is `data-form-dialog={size}` (sm 32rem, md 42.5rem, lg 52rem, xl 72rem for a sheet holding a results table) plus `data-sheet={kind}`.
+  - **The phone's sheet** (under 40rem, every `dialog-content`, form or not; 2026-12-08, the owner: "selects that come from below ... properly frame the bottom of the screen"): top corners 34, foot corners concentric with the display (`--sheet-foot-r`: 47 in the installed app on a Face ID iPhone, 34 in a Safari tab and on a home-button phone), 8 from every edge (`left/right/bottom: .5rem`, never `.5rem + safe-area-inset-bottom`), covering the tab bar. The home indicator draws over its glass; only its content clears it, by padding: the body's when it is last `max(1rem, --sab)`, the footer's `max(.75rem, --sab)`, a plain dialog's own `max(1rem, --sab)`.
+  - **Height:** as tall as its content, at every size, up to the large detent: `max-height: calc(100dvh - --sheet-top - .5rem)`, `--sheet-top` = `--sat + .875rem` (76 in the app, 14 in a tab). A long form scrolls inside its body. Never forced to the full height.
+  - **The foot hides under it:** while `html[data-with-dialog]` the tab bar, the bottom bar and the selection bar are `visibility: hidden`; the scrim dims the rest.
+  - **A short landscape phone** (`max-height: 32rem` and `min-width: 640px`): a centred floating card, never a full-height slab: 8 off the foot, no higher than 8 off the top, as wide as its size allows inside the side insets (`100% - sal - sar - 1rem`), radius 28 all round, its bar's padding .5rem and subtitle one line, its last row padded `max(.75rem, --sab)`.
+  - **Other bottom surfaces take the same frame:** the Live TV filter panel and the channels inspector under 48rem, an Add hit's sheet under 40rem.
 - **Bar** (`[data-sheet-bar]`): a `1fr auto 1fr` grid.
   - The title is Headline 600, centred, one line, and the **short name** ("Edit Movie", "Interactive Search", "Kassa"). **MUST NOT** chain context with " - ".
   - The context goes in the subtitle under it, centred, Footnote `--label-2`, at most 2 lines ("Andor · 1x01 · Aired Feb 18, 2022"); `sheetLine` joins its parts with " · ".
@@ -473,8 +500,9 @@ The designer's component round (2026-11-28) found two sheet systems: the setting
 | Picker (`SheetPicker`) | Cancel | empty | the app's search capsule when there are more than about 10 choices, then one group of rows; a tap chooses and closes; the current one has a tint check |
 
 - **Body:** groups (`[data-sheet-group-header]` then `[data-sheet-group]`): a Footnote 600 header inset by `--platter-pad`, a platter of hairline rows; a switch row's label leads and its switch trails; a pop-up stands beside its label from 30rem of sheet. A table in a sheet is a filled platter, never an outlined box. No button in the body commits the sheet.
-- **Closing:** no X, no footer. Escape, Back and the bar's word close it, asking first when the form changed.
-- **Focus on open:** the sheet itself; a sheet whose purpose is one text entry (Save Filter's name, a picker's search) autofocuses that field.
+- **Closing:** no X, no footer. Escape, Back and the bar's word close it, asking first when the form changed. **MUST (2026-12-08):** every presented sheet and alert has a history entry of its own (`{modal: "sheet"}`, the URL unchanged; an addressable `#modal=` route keeps its hash entry), so Back closes the topmost layer and stays on the page; a kept form puts its entry back, and the next Back asks again. A close by any other route (Escape, Cancel, Done, a save, an alert's action) takes its entry with it first, so no Back lands on a sheet that is gone; a page that a sheet's answer navigates to is pushed only after. Forward onto a sheet's entry reopens nothing. Menus take no entry.
+- **Focus on open:** the sheet itself, and an alert its container every time (tabindex -1, no ring; Tab then reaches its first control, Cancel in a plain alert). A sheet whose purpose is one text entry (Save Filter's name, a picker's search) autofocuses that field on a pointer screen; a settings form sheet its first field there.
+- **Focus on close (2026-12-08):** back to the control that opened the layer: the "…" trigger for a menu's item (the item is gone with its menu), the row a context menu was opened on, the row's own control again after a poll redrew it. An alert over a sheet goes back to what opened it inside the sheet, else the sheet. A ring only when the opening press was a key.
 
 **Edit sheets, in particular:**
 
@@ -505,8 +533,18 @@ The designer's component round (2026-11-28) found two sheet systems: the setting
 [data-selecting] :is([data-bottom-edit], [data-selection-count]) { display: flex; }
 /* As shipped (round 10): a selection-only foot bar hides the tab bar's search only while selecting. */
 body:has([data-bottom-bar]:not([data-selection-only]), [data-selecting] [data-bottom-bar]) [data-tabbar] [data-find-open-button] { display: none; }
-/* An open sheet hides the foot bar, so it cannot glow through. */
-body:has([data-slot="dialog-content"][data-open]) [data-bottom-bar] { visibility: hidden; }
+/* An open sheet hides the phone's foot, so nothing glows through its glass or under its rim
+   (2026-12-08; a fact on <html>, never a :has() on <body>: docs/claude/ui.md, "Cheap :has"). */
+html[data-with-dialog] :is([data-tabbar], [data-bottom-bar], [data-bulk-bar]) { visibility: hidden; }
+/* The phone's sheet (§4.5.4, Frame). */
+:root { --sheet-foot-r: max(var(--radius-3xl), min(47px, calc(var(--sab) * 100))); --sheet-top: calc(var(--sat) + 0.875rem); }
+@media (width < 40rem) {
+  [data-slot="dialog-content"] { left: .5rem; right: .5rem; bottom: .5rem; top: auto; height: auto;
+    max-height: calc(100dvh - var(--sheet-top) - .5rem);
+    border-radius: var(--radius-3xl) var(--radius-3xl) var(--sheet-foot-r) var(--sheet-foot-r);
+    animation: sheet-up var(--dur-4) var(--ease-sheet); }
+  [data-slot="dialog-content"][data-closed] { animation: sheet-down var(--dur-3) var(--ease-sheet) forwards; }
+}
 ```
 
 #### 4.5.6 Where these patterns go
@@ -547,7 +585,7 @@ Safari's Add to Home Screen opens the ui standalone. It reads `/manifest.webmani
   - the wide shell's row, its fixed trailing actions, the header search, and the sidebar panel (`.5rem + sat` top, `max(.5rem, sab)` foot);
   - `--chrome-top`, the edge's `--edge-h` and `--edge-mid`, and sheets' max-height.
   - Acceptance: the library's actions stand level with the back control, at rest and stuck, on every device.
-- **The tab bar rides into the home indicator's safe area:** `--tabbar-bottom: max(.75rem, sab − .75rem)`, which is 22 on a Face ID iPhone.
+- **The tab bar rides into the home indicator's safe area:** `--tabbar-bottom: max(12px, sab − 12px)`, which is 22 on a Face ID iPhone.
   - Everything stacked on it derives from it: the bottom bar, the selection bar, toasts, the page's foot padding.
   - Nothing is drawn for the home indicator, which adapts its own colour.
 - **Landscape iPhone** lands in the tablet shell; the page gutters add `env(safe-area-inset-left/right)`. Art, the backdrop and the edges stay full-bleed.
@@ -661,6 +699,7 @@ Every interactive control belongs to one family per size. The family sets height
 
 - **MUST:** a segment's line-height is the style's. Today section-strip links compute 22.5 while tabs compute 20 (§15, item 17).
 - Counts inside a segment are plain text: `--label-2`, tabular, 6px after the label, no capsule.
+- A range picker's out-of-band swap is `hx-swap-oob="morph"`, so the segment pressed keeps the focus (2026-12-08).
 - When a filter control overflows its container, it becomes a pop-up button at `--seg-h` (design spec §3.3). A section strip scrolls instead.
 
 ### 5.7 Filter chip (a toggle button, `[data-chip]` **(new hook)**, today `label[data-slot]` in Channels)
@@ -703,7 +742,8 @@ Every interactive control belongs to one family per size. The family sets height
 | separator | hairline `--separator-strong`, margin 6 4 | same |
 
 - **MUST:** a destructive item is last, after a separator, in `--red-text`, glyph included.
-- **MUST:** the menu is at least 200 wide.
+- **MUST:** the menu is at least 200 wide, at most 280; a select's list 200 (or its trigger's width) to 320. A label is one line and ends in an ellipsis (a select's item text; a menu label in a `span.flex-1`).
+- **MUST (the safe frame, 2026-12-08):** every anchored popup (select, menu, context menu, popover, tooltip) is placed inside a collision frame: top `sat + 8`; left and right `max(8, sal / sar)`; bottom `8 + max(sab, the height of whichever tab bar, bottom bar or bulk bar shows)`. It flips to the roomier side, is capped to the frame (`--available-height`) and scrolls inside itself with overscroll contained (a popover only when capped). It never sits under the status bar, over the tab bar or in the home-indicator band. The frame is measured again after every position, so a rotation refits an open popup; a popup whose anchor has left the screen closes. `ui/static/portals.js` gives the frame by wrapping the vendored `useAnchorPositioning`; the components stay vendored.
 
 ### 5.10 Hit regions
 
@@ -873,7 +913,8 @@ The owner: "some kind of indicator we can cleanly add to show complete, missing,
 | (new) `--radius-menu-touch` | 18 | Menus and selects on touch |
 | `--radius-xl` = `--r-panel` | 20 | Every page-level platter and card, grouped lists, the sidebar panel |
 | `--radius-2xl` = `--r-sheet` | 28 | Sheets, dialogs |
-| `--radius-3xl` | 34 | Phone floating sheet |
+| `--radius-3xl` | 34 | Phone floating sheet (its top corners, and its foot in a tab) |
+| `--sheet-foot-r` | 47 in the installed app, else 34 | The phone sheet's foot corners, concentric with the display (its ~55 less the 8 inset; §4.5.4) |
 | capsule | 9999px | Every button, chip, badge, segment, search field, toolbar group, tab bar, pager, switch |
 | circle | 50% | Icon-only buttons, avatars, artist and author photos, the selection mark |
 | tile | 0.25 × side | Glyph tiles |
@@ -882,7 +923,7 @@ The owner: "some kind of indicator we can cleanly add to show complete, missing,
 - **MUST:** views use only the named steps (`rounded-xs` … `rounded-3xl`, `rounded-full`, `rounded-none`).
   - Bare `rounded` (Tailwind's 4px) and `rounded-[…]` are banned.
   - A partial-corner class (`rounded-t-*`) needs an allow-list entry.
-- **MUST:** a raw `border-radius` in CSS is `9999px`, `50%`, `inherit`, or a `var(--radius-*|--r-*)`. Today `8px`, `12px`, `7px`, `22px` and `18px` appear as literals.
+- **MUST:** a raw `border-radius` in CSS is `9999px`, `50%`, `inherit`, or a `var(--radius-*|--r-*|--sheet-foot-r)`. Today `8px`, `12px`, `7px`, `22px` and `18px` appear as literals.
 
 ---
 
@@ -973,8 +1014,9 @@ Apple's regular glass is **size-adaptive**: it "appears more opaque in larger el
 | Switch knob while pressed | content control, transient | LG **clear**, knob widens to 52×36 on touch, 37×26 on pointer *(measured)* | `[data-slot="switch"]:active [data-slot="switch-thumb"]` |
 | Cards, grouped lists, file rows, stat tiles, guide programme cells | content | standard **regular**, pre-blurred | `[data-slot="card"]`, `[data-grouped]`, `[data-platter]` |
 | Nested platter (a card in a card or sheet) | content | `--fill-4`, no edge | `[data-slot="card"] [data-slot="card"]` |
-| Live TV guide time header (sticky; programmes scroll under it) | content | standard **regular**, with filter | `[data-guide-hours]` **(new hook)** |
+| Live TV guide hours strip (sticky under the chrome at `--chrome-top`, its corner over the channel column; programmes scroll under it; 2026-12-08) | content | standard **thick**, with filter | `[data-guide-hours-bar]`, `[data-guide-corner]`, `[data-guide-hours]` |
 | Live TV guide channel column (sticky; dense logos and numbers) | content | standard **thick**, with filter | `[data-guide-channels]` **(new hook)** |
+| Live TV guide tile not yet loaded (2026-12-08: the guide is never blank) | content | `--fill-4` placeholder cells, 8 radius, 2 inset, at the 90-px row and 225-px half-hour pitch | `[data-guide-tile]:not([data-loaded])` |
 | Sticky table headers | content | standard **regular**, with filter | `[data-slot="table-header"][data-sticky]` |
 | Hero over art: title, metadata, overview | content | **no material**: text on the art's scrim gradient | `[data-hero]` |
 | Scroll edges under the bars | n/a | Apple's scroll-edge effect, not a material: **blur only, never a tint**. The top bar has a 20px strong layer and a 6px tail; the tab bar 12px (§4.4, "Bars have no fill") | `[data-topbar]`, `[data-tablet-bar]`, `[data-tabbar]` `::before`/`::after` |
@@ -1408,9 +1450,11 @@ Today's tokens hold the iOS 18 values (`--red: #ff453a`, `--blue: #0a84ff`, `--i
 | `--ease-spring` | the `linear(…)` spring | Switch knob, segment lens, toast, interactive glass's flex and release |
 
 - **MUST:** CSS transitions and animations use only these tokens. A literal `ms` appears only in the reduced-motion guard's `1ms`.
+- **MUST:** a sheet's exit mirrors its entrance (2026-12-08). A bottom sheet rises with `sheet-up` from `translate(0, calc(100% + .5rem))` over `--dur-4` and leaves with `sheet-down` over `--dur-3`, both on `--ease-sheet`, its scrim fading over the same `--dur-3`; the dialog runtime keeps the popup until the slide ends. The Live TV filter panel does the same (`data-closing`, hidden at `animationend`).
+- **MUST:** every menu-family popup (dropdown, menubar and context menus and their submenus, select, popover) enters with `menu-in` over `--dur-3` `--ease-out` and leaves with an opacity fade over `--dur-1`; none keeps the vendored 100 ms zoom.
 - **MUST:** under `prefers-reduced-motion: reduce`:
   - no scale, lift or slide;
-  - sheets fade;
+  - sheets fade, in and out, over `--dur-2` (the one duration that outranks the `1ms` guard);
   - the title collapse is instant;
   - the scroll-driven fades are off.
 
@@ -1441,7 +1485,7 @@ Apple: Liquid Glass "reacts to interaction by scaling, bouncing, and shimmering"
 Each line is a MUST.
 
 1. Targets meet §5.10 (44 on touch, 28 on pointer).
-2. Focus: `outline: 2px solid var(--tint); outline-offset: 2px` on every focusable element; fields use the 3px `--tint-ring` halo; posters a 3px ring on the art.
+2. Focus: `outline: 2px solid var(--tint); outline-offset: 2px` on every focusable element (the base layer's `:where(button, input, select, textarea, [role=...]):focus-visible` default means no control falls back to the UA's auto ring); fields use the 3px `--tint-ring` halo; posters a 3px ring on the art. A segment of a joined capsule (`.glass-pill`) rings inside, `outline-offset: -2px`, at the segment's own corners (the leading segment's leading corners round, the trailing one's trailing), so the ring never crosses the capsule's edge.
 3. Contrast meets §10. `--label-3` is never content.
 4. Reduced motion, reduced transparency and increased contrast each have a capture in every review round (`shots/rN/a11y/`).
 5. Type is in `rem`, so browser zoom and the minimum font-size setting scale it. This is the web's stand-in for Dynamic Type.

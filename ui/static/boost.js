@@ -25,6 +25,17 @@
  * a navigation gets (isHTMX is false for it, ui/series.go).
  *
  * Forms are not boosted: an action posts as it did. A link inside a form is.
+ *
+ * One navigation at a time: the last press wins (the designer, R1-content-B1,
+ * 2026-12-08: two taps 0 to 200 ms apart ended on the first page about half
+ * the time, or with the URL and title of one page over the body of the
+ * other). Every #page-body navigation takes a number -- a boosted link, a
+ * section row, a subNavAttrs button (views), library.js's kept tab put back
+ * (clustarr:navigation) -- and the one on the wire is aborted. A link and a
+ * subNavAttrs button sync on #page-body (hx-sync replace), so htmx aborts
+ * the older request itself; navcache.js's answered requests honour the
+ * abort; and an answer that is not the latest navigation's is never swapped
+ * (no body, title, URL or out-of-band part), whatever let it through.
  */
 (function () {
   "use strict";
@@ -34,6 +45,7 @@
     "hx-select": "#page-body",
     "hx-select-oob": "#app-nav,#app-nav-foot,#app-tabbar,#header-find", // views.ShellOOB
     "hx-swap": "outerHTML",
+    "hx-sync": "#page-body:replace", // views.subNavAttrs
   };
   var VERBS = ["hx-get", "hx-post", "hx-put", "hx-patch", "hx-delete"];
   // FORM_MARK is this script's own hx-boost="false" on a form, which a link
@@ -121,6 +133,123 @@
     return !!(c && c.boosted && c.verb === "get");
   }
 
+  // The navigations' numbers. latest is the last navigation's; numbers
+  // holds each #page-body request's (an XMLHttpRequest to its number);
+  // wire is the #page-body request in flight, { xhr, nav }; pending is a
+  // navigation numbered at htmx:confirm, which its htmx:beforeRequest takes.
+  // A navigation is numbered at htmx:confirm, before hx-sync aborts the one
+  // it replaces, so the aborted one's htmx:afterRequest already reads as
+  // superseded (lens.js keeps the glide to the new press).
+  var latest = 0;
+  var numbers = new WeakMap();
+  var wire = null;
+  var pending = null;
+  function preloaded(headers) {
+    return !!headers && headers["HX-Preloaded"] === "true";
+  }
+  // navigation is whether a #page-body GET from elt is a navigation: boosted,
+  // a section row, or one that pushes its URL. #page-refresh redraws the
+  // page shown in place (feedback.js) and is not.
+  function navigation(elt, boosted) {
+    if (boosted) return true;
+    if (!elt || !elt.closest) return false;
+    if (elt.hasAttribute("data-nav-link") || elt.getAttribute("hx-trigger") === EVENT) return true;
+    var push = elt.closest("[hx-push-url]");
+    return !!push && push.getAttribute("hx-push-url") !== "false";
+  }
+  function pageGet(target, verb) {
+    return !!target && target.id === "page-body" && String(verb).toLowerCase() === "get";
+  }
+  function abortWire() {
+    var w = wire;
+    wire = null;
+    if (w && w.xhr.readyState !== 4) w.xhr.abort();
+  }
+  // superseded is whether an htmx event's request is a #page-body request
+  // another navigation has replaced (window.clustarr.navSuperseded).
+  function superseded(d) {
+    return !!(d && d.xhr && numbers.has(d.xhr) && numbers.get(d.xhr) !== latest);
+  }
+  window.clustarr = window.clustarr || {};
+  window.clustarr.navSuperseded = superseded;
+
+  // A preload (htmx's preload extension, on a card's hover or touch) asks
+  // through the link, whose hx-sync would abort the navigation on the wire:
+  // that abort is stopped before htmx's own listener on <body> acts on it.
+  var preloading = false;
+  document.addEventListener(
+    "htmx:abort",
+    function (e) {
+      if (preloading) e.stopImmediatePropagation();
+    },
+    true,
+  );
+  document.addEventListener("htmx:confirm", function (e) {
+    var d = e.detail;
+    if (!d || !pageGet(d.target, d.verb)) return;
+    if (preloaded(d.etc && d.etc.headers)) {
+      preloading = true;
+      queueMicrotask(function () {
+        preloading = false;
+      });
+      return;
+    }
+    if (!navigation(d.elt, false)) return;
+    latest++;
+    pending = { elt: d.elt, n: latest };
+  });
+  document.addEventListener("htmx:beforeRequest", function (e) {
+    var d = e.detail;
+    var rc = d && d.requestConfig;
+    if (!rc || !d.xhr) return;
+    if (preloaded(rc.headers)) {
+      preloading = false;
+      return;
+    }
+    if (!pageGet(d.target, rc.verb)) return;
+    if (navigation(d.elt, rc.boosted)) {
+      var n = pending && pending.elt === d.elt ? pending.n : ++latest;
+      pending = null;
+      numbers.set(d.xhr, n);
+      if (wire && wire.xhr !== d.xhr) abortWire();
+      return;
+    }
+    // A redraw while a navigation is on the wire would bring the page
+    // being left: the navigation brings a fresh one.
+    if (wire && wire.nav) {
+      e.preventDefault();
+      return;
+    }
+    numbers.set(d.xhr, latest);
+  });
+  document.addEventListener("htmx:beforeSend", function (e) {
+    var d = e.detail;
+    if (d && d.xhr && numbers.get(d.xhr) === latest) wire = { xhr: d.xhr, nav: navigation(d.elt, d.requestConfig && d.requestConfig.boosted) };
+  });
+  document.addEventListener("htmx:afterRequest", function (e) {
+    var d = e.detail;
+    if (wire && d && wire.xhr === d.xhr) wire = null;
+  });
+  // library.js puts a kept library tab back without a request.
+  document.addEventListener("clustarr:navigation", function () {
+    latest++;
+    pending = null;
+    abortWire();
+  });
+  // Only the latest navigation's answer is swapped, before any other
+  // listener sees it (lens.js, library.js): no body, no title, no history
+  // entry, no out-of-band part.
+  document.addEventListener(
+    "htmx:beforeSwap",
+    function (e) {
+      if (!superseded(e.detail)) return;
+      e.detail.shouldSwap = false;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+    },
+    true,
+  );
+
   // A boosted answer that is not one of the shell's pages, or an error, is
   // loaded whole: the browser shows it as a navigation would.
   document.addEventListener("htmx:beforeSwap", function (e) {
@@ -131,9 +260,10 @@
     d.shouldSwap = false;
     window.location.assign(xhr.responseURL || d.requestConfig.path);
   });
+  // So is one that never answered, unless another navigation replaced it.
   ["htmx:sendError", "htmx:timeout"].forEach(function (name) {
     document.addEventListener(name, function (e) {
-      if (ours(e.detail)) window.location.assign(e.detail.requestConfig.path);
+      if (ours(e.detail) && !superseded(e.detail)) window.location.assign(e.detail.requestConfig.path);
     });
   });
 })();

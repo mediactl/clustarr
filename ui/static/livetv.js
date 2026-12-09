@@ -61,6 +61,8 @@
   // image may fail before this script runs (it is deferred), so the
   // ones already broken are swept at load and after every swap too.
   var toTile = function (img) {
+    // data-logo-failed: the guide's column (guide.js) never asks again.
+    img.setAttribute("data-logo-failed", "");
     img.hidden = true;
     var tile = img.nextElementSibling;
     if (tile && tile.hasAttribute("data-logo-tile")) {
@@ -103,7 +105,11 @@
   function channelBoxes() {
     return Array.prototype.slice.call(document.querySelectorAll("#channels-table [data-channel-select]"));
   }
+  // A circle's state is its hidden input's: a bulk toggle sets every input
+  // at once and paints the circles after (paintMarks).
   function isOn(box) {
+    var input = box.nextElementSibling;
+    if (input && input.type === "checkbox") return input.checked;
     return box.getAttribute("aria-checked") === "true";
   }
   function scope() {
@@ -154,22 +160,91 @@
   function setSelecting(on) {
     var s = scope();
     if (!s) return;
+    if (s.hasAttribute("data-selecting") === on) return;
     s.toggleAttribute("data-selecting", on);
     document.documentElement.toggleAttribute("data-selecting-rows", on);
+    // The rows slide back as the column closes (input.css, Channels).
+    var grid = document.querySelector("[data-channels-grid]");
+    if (grid) {
+      grid.toggleAttribute("data-select-leaving", !on);
+      clearTimeout(grid._leaving);
+      if (!on) grid._leaving = setTimeout(function () {
+        grid.removeAttribute("data-select-leaving");
+      }, 600);
+    }
     document.querySelectorAll("[data-channels-select-toggle]").forEach(function (t) {
       t.setAttribute("aria-pressed", on ? "true" : "false");
     });
     if (!on) {
-      channelBoxes().forEach(function (box) {
-        if (isOn(box)) box.click();
-      });
+      clickAll(channelBoxes().filter(isOn));
     }
     setTimeout(tallyChannels, 0);
   }
+  // clickAll toggles many circles at once and counts once. A circle's own
+  // click is four events through every document listener on the page (the
+  // checkbox's click, its input's click and change, each running listselect,
+  // find and settings), about 11 ms a circle: Select All over 750 rows held
+  // the page for eight seconds. So a bulk toggle sets the hidden inputs,
+  // paints the circles on screen at once as the checkbox's sync does
+  // (components/checkbox) with no event, and the rest 120 a frame: restyling
+  // all 750 circles in one go is a 300 ms task. tallyChannels counts once,
+  // from the inputs.
+  var bulk = false;
+  var unpainted = [];
+  function paint(box) {
+    var input = box.nextElementSibling;
+    var on = input.checked;
+    if ((box.getAttribute("aria-checked") === "true") === on) return;
+    box.setAttribute("aria-checked", String(on));
+    box.removeAttribute("data-indeterminate");
+    box.toggleAttribute("data-checked", on);
+    box.toggleAttribute("data-unchecked", !on);
+    var indicator = box.querySelector('[data-slot="checkbox-indicator"]');
+    if (indicator) {
+      indicator.hidden = !on;
+      indicator.removeAttribute("data-indeterminate");
+      indicator.toggleAttribute("data-checked", on);
+      indicator.toggleAttribute("data-unchecked", !on);
+    }
+  }
+  function paintMarks() {
+    var batch = unpainted.splice(0, 120);
+    batch.forEach(paint);
+    if (unpainted.length) requestAnimationFrame(paintMarks);
+  }
+  function clickAll(boxes) {
+    bulk = true;
+    try {
+      var near = [], far = [];
+      var top = -innerHeight, bottom = 2 * innerHeight;
+      // Measure first: a rect read after an input changes restyles again.
+      boxes = boxes.filter(function (box) {
+        var input = box.nextElementSibling;
+        if (input && input.type === "checkbox") return true;
+        box.click();
+        return false;
+      });
+      boxes.forEach(function (box) {
+        var r = box.getBoundingClientRect();
+        (r.bottom > top && r.top < bottom ? near : far).push(box);
+      });
+      boxes.forEach(function (box) {
+        var input = box.nextElementSibling;
+        input.checked = !input.checked;
+        input.indeterminate = false;
+      });
+      near.forEach(paint);
+      var waiting = !!unpainted.length;
+      unpainted = unpainted.concat(far);
+      if (unpainted.length && !waiting) requestAnimationFrame(paintMarks);
+    } finally {
+      bulk = false;
+    }
+  }
   function selectAll(turnOn) {
-    channelBoxes().forEach(function (box) {
-      if (isOn(box) !== turnOn) box.click();
-    });
+    clickAll(channelBoxes().filter(function (box) {
+      return isOn(box) !== turnOn;
+    }));
     setTimeout(tallyChannels, 0);
   }
   // An Edit with nothing selected does nothing (modal.js opens a link).
@@ -208,7 +283,8 @@
       var box = row.querySelector("[data-channel-select]");
       // Not a control's own click: the switch, a picker, the checkbox or the
       // hidden input it toggles through.
-      var own = t.matches("input") || t.closest("[data-slot='switch'], [data-picker-link], [data-channel-select], td:has(> [data-channel-select])");
+      // In select mode the faded switch is the row's too (input.css).
+      var own = t.matches("input") || t.closest("[data-picker-link], [data-channel-select], [data-select-cell]") || (!selecting() && t.closest("[data-slot='switch']"));
       if (box && (selecting() || ev.metaKey || ev.ctrlKey || ev.shiftKey) && !own) {
         ev.preventDefault();
         ev.stopImmediatePropagation();
@@ -216,7 +292,7 @@
         box.click();
       }
     }
-    if (t.closest("#channels-table")) setTimeout(tallyChannels, 0);
+    if (!bulk && t.closest("#channels-table")) setTimeout(tallyChannels, 0);
   }, true);
   document.addEventListener("keyup", function (ev) {
     if (ev.target.closest && ev.target.closest("#channels-table")) setTimeout(tallyChannels, 0);
@@ -232,38 +308,94 @@
     }
   });
   document.addEventListener("htmx:afterSettle", tallyChannels);
+  // A row's circle is out of the tab order: its column is none wide until
+  // Select and it is faded, not hidden (input.css, Channels: hiding 750 of
+  // them cost a frame's worth of style), and its row's link selects it
+  // while selecting, from the keyboard as from a press.
+  var restMarks = function () {
+    document.querySelectorAll('#channels-table [data-channel-select][tabindex="0"]').forEach(function (b) {
+      b.setAttribute("tabindex", "-1");
+    });
+  };
+  document.addEventListener("DOMContentLoaded", restMarks);
+  document.addEventListener("htmx:afterSettle", restMarks);
 
   // The filter panel: the circle opens it, Done, Esc or a click outside
-  // closes it; its fields post with the search as they change.
+  // closes it; its fields post with the search as they change. Where it is
+  // a sheet (input.css, under 64rem) it slides up and back down as a
+  // dialog's sheet does: a close sets data-closing and hides the panel
+  // when the slide ends. It takes focus as it opens, and Done or Esc gives
+  // it back to the circle that opened it (style guide §4.5.4).
+  var panelOpener = null;
   function panel() {
     return document.getElementById("channels-filter-panel");
   }
-  function showPanel(on) {
+  function isOpen(p) {
+    return !!p && !p.hidden && !p.hasAttribute("data-closing");
+  }
+  function finishClose(p) {
+    if (!p.hasAttribute("data-closing")) return;
+    p.removeAttribute("data-closing");
+    p.hidden = true;
+  }
+  function showPanel(on, opener, refocus) {
     var p = panel();
-    if (!p) return;
-    p.hidden = !on;
+    if (!p || isOpen(p) === on) return;
     document.querySelectorAll("[data-bottom-filter]").forEach(function (b) {
       b.setAttribute("aria-expanded", on ? "true" : "false");
     });
     document.documentElement.toggleAttribute("data-filter-open", on);
+    if (on) {
+      p.removeAttribute("data-closing");
+      p.hidden = false;
+      panelOpener = opener || null;
+      if (!p.hasAttribute("tabindex")) p.setAttribute("tabindex", "-1");
+      p.focus({ preventScroll: true });
+      return;
+    }
+    p.setAttribute("data-closing", "");
+    // No slide where it is a popover (64rem and up): hide it at once.
+    var slides = p.getAnimations ? p.getAnimations().some(function (a) {
+      return a.animationName === "sheet-down" || a.animationName === "sheet-fade-out";
+    }) : false;
+    // animationend hides it; the timer only if that event never comes.
+    var closing = (p._closing = {});
+    if (slides) {
+      setTimeout(function () {
+        if (p._closing === closing) finishClose(p);
+      }, 600);
+    } else finishClose(p);
+    if (refocus) {
+      var to = panelOpener && panelOpener.isConnected && panelOpener.getClientRects().length ? panelOpener : null;
+      if (!to) {
+        to = Array.prototype.find.call(document.querySelectorAll("[data-bottom-filter]"), function (b) {
+          return b.getClientRects().length > 0;
+        });
+      }
+      if (to) to.focus({ preventScroll: true });
+    }
+    panelOpener = null;
   }
+  document.addEventListener("animationend", function (ev) {
+    var p = panel();
+    if (p && ev.target === p && (ev.animationName === "sheet-down" || ev.animationName === "sheet-fade-out")) finishClose(p);
+  });
   document.addEventListener("click", function (ev) {
     if (!ev.target.closest) return;
-    if (ev.target.closest("[data-bottom-filter]")) {
-      var p = panel();
-      showPanel(!!p && p.hidden);
+    var opener = ev.target.closest("[data-bottom-filter]");
+    if (opener) {
+      showPanel(!isOpen(panel()), opener, true);
       return;
     }
     if (ev.target.closest("[data-filter-done]")) {
-      showPanel(false);
+      showPanel(false, null, true);
       return;
     }
-    var p2 = panel();
     // A select's list is portaled to <body>: a click in it is the panel's.
-    if (p2 && !p2.hidden && !ev.target.closest("#channels-filter-panel, [data-slot='select-content'], [data-base-ui-portal]")) showPanel(false);
+    if (isOpen(panel()) && !ev.target.closest("#channels-filter-panel, [data-slot='select-content'], [data-base-ui-portal]")) showPanel(false);
   });
   document.addEventListener("keydown", function (ev) {
-    if (ev.key === "Escape" && panel() && !panel().hidden) showPanel(false);
+    if (ev.key === "Escape" && isOpen(panel())) showPanel(false, null, true);
   });
   // The filter's answer replaces the table; the circle's state follows its
   // count.
@@ -315,6 +447,10 @@
       document.querySelectorAll("[data-search-slot] > form[data-page-search]").forEach(function (f) {
         f.remove();
       });
+      // The filter panel leaves with its page: its fact must not hide the
+      // next page's tab bar.
+      document.documentElement.removeAttribute("data-filter-open");
+      panelOpener = null;
     }
   });
   document.addEventListener("DOMContentLoaded", placePageSearch);

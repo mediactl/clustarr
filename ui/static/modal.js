@@ -2,14 +2,18 @@
 //
 // One app-wide modal region, #modal in Shell holds at most one dialog, #modal-dialog (views.FormDialog
 // or any dialog a handler renders with that id). This script opens it (a[data-modal-open][href], the
-// address #modal=<url>, clustarr.modal.open), gives it a history entry, guards unsaved changes, returns
-// focus, and fills a form's __baseline.
+// address #modal=<url>, clustarr.modal.open), gives it a history entry, guards unsaved changes, and
+// fills a form's __baseline.
+//
+// And for every sheet and alert, the region's or not (style guide §4.5.4, 2026-12-08): Back closes
+// the topmost (each presented layer has a history entry of its own, the URL unchanged), it opens with
+// the focus on itself, and its close gives the focus back to the control that opened it.
 (function () {
   "use strict";
   var HASH = "#modal=";
   // Dialog URLs that may be opened from the address: nothing else is fetched on a hash's word.
   var ROUTES = [/^\/settings\/(new|edit|bulk)\/[a-z]+(\/|\?|$)/, /^\/library\/collections\/bulk\/edit(\?|$)/, /^\/library\/hubs\/[^\/?#]+\/[^\/?#]+\/hub\?/, /^\/livetv\/channels\/[^\/?#]+\/[^\/?#]+\/edit$/];
-  var st = { opener: null, openerId: "", url: "", host: "", pushed: false, expectPop: false, closing: false, opening: false, base: null };
+  var st = { opener: null, url: "", pending: "", host: "", pushed: false, closing: false, opening: false, base: null };
 
   function region() { return document.getElementById("modal"); }
   function popup() { return document.getElementById("modal-dialog"); }
@@ -27,31 +31,241 @@
     var u = location.hash.slice(HASH.length);
     return u.charAt(0) === "/" && u.charAt(1) !== "/" && addressable(u) ? u : null;
   }
+
+  // ----- History: our own moves, one at a time ---------------------------------------------------
+  // history.go answers later, by a popstate; a second move before it lands would be misread, and a
+  // page's push while a pop of ours is in flight would have the pop take the new page's entry. So
+  // every move of ours waits for the one before it, and so does anybody's push (the wrapper below).
+  var push0 = history.pushState, replace0 = history.replaceState;
+  var hist = { pending: 0, queue: [], timer: 0 };
+  var cur = { sheet: false, href: location.href };   // the entry we stand on
+  function isSheet(s) { return !!(s && s.modal === "sheet"); }
+  function track() { cur = { sheet: isSheet(history.state), href: location.href }; }
+  function settled() {
+    clearTimeout(hist.timer);
+    while (!hist.pending && hist.queue.length) hist.queue.shift()();
+  }
+  function whenSettled(fn) { if (hist.pending) hist.queue.push(fn); else fn(); }
+  function go(n) {
+    whenSettled(function () {
+      hist.pending++;
+      history.go(n);
+      // A move with nowhere to go raises no popstate: the queue does not wait for it for ever.
+      clearTimeout(hist.timer);
+      hist.timer = setTimeout(function () { hist.pending = 0; settled(); }, 2000);
+    });
+  }
+  // Anybody's push (htmx's, a kept tab's) waits for our pop in flight; one made from a sheet's entry
+  // (a link followed inside a sheet) takes that entry's place, so Back from the new page lands on
+  // the page, never on a sheet that is gone.
+  history.pushState = function () {
+    var args = arguments;
+    if (hist.pending) { hist.queue.push(function () { history.pushState.apply(history, args); }); return; }
+    if (isSheet(history.state)) {
+      layers.forEach(function (l) { l.pushed = false; });
+      replace0.apply(history, args);
+    } else push0.apply(history, args);
+    track();
+  };
+  history.replaceState = function () { replace0.apply(history, arguments); track(); };
+
   function dropHash() {
     if (location.hash.indexOf(HASH) === 0) {
-      if (st.pushed) { st.expectPop = true; history.back(); }
-      else history.replaceState(null, "", here());
+      if (st.pushed) go(-1);
+      else { replace0.call(history, null, "", here()); track(); }
     }
     st.pushed = false;
   }
+
+  // ----- Layers: every sheet and alert presented, bottom first ------------------------------------
+  var LAYER = '[data-slot="dialog-content"], [data-slot="alert-dialog-content"]';
+  var layers = [];            // { el, pushed, gone }
+  var homes = new WeakMap();  // layer element -> its opener, { ref, kbd }
+  var shown = new WeakSet();  // layer elements seen with data-open
+  function layerOf(el) { for (var i = 0; i < layers.length; i++) if (layers[i].el === el) return layers[i]; return null; }
+  function pushedCount() { return layers.filter(function (l) { return l.pushed; }).length; }
+  function topPushed() { for (var i = layers.length - 1; i >= 0; i--) if (layers[i].pushed) return layers[i]; return null; }
+  function pushEntry(L) {
+    L.pushed = true;
+    push0.call(history, { modal: "sheet", depth: pushedCount() }, "", location.href);
+    track();
+  }
+  // An addressable #modal route keeps its #modal= entry (open, onPop); every other layer pushes one.
+  function hashed(el) { return el.id === "modal-dialog" && addressable(st.pending || st.url || ""); }
+
+  function presented(el) {
+    wrapPop();
+    if (layerOf(el)) return;
+    if (el.id === "modal-dialog") {
+      // A dialog that replaced the region's last one (opened from inside it) takes its place, its entry
+      // and its opener with it.
+      for (var i = 0; i < layers.length; i++) {
+        var old = layers[i];
+        if (old.el.id === "modal-dialog" && old.el !== el) {
+          homes.set(el, homes.get(old.el));
+          old.el = el;
+          return;
+        }
+      }
+    }
+    homes.set(el, openerFor(el));
+    var L = { el: el, pushed: false, gone: false };
+    layers.push(L);
+    if (hashed(el)) return;
+    whenSettled(function () { if (!L.gone && !L.pushed && el.hasAttribute("data-open")) pushEntry(L); });
+  }
+  function dismissed(el) {
+    var L = layerOf(el);
+    if (!L) return;
+    if (el.id === "modal-dialog" && !st.closing) {
+      // Replaced by a new load (it takes this layer over), or swapped away with no dialog after it.
+      setTimeout(function () { if (L.el === el && !(el.isConnected && el.hasAttribute("data-open"))) closed(L); }, 150);
+      return;
+    }
+    closed(L);
+  }
+  // A close by any route but Back (Escape, Cancel, Done, a save's modal-close, an alert's action)
+  // takes its entry with it, first.
+  function closed(L) {
+    var i = layers.indexOf(L);
+    if (i < 0) return;
+    layers.splice(i, 1);
+    L.gone = true;
+    if (L.pushed) { L.pushed = false; go(-1); }
+  }
+  function repush(L) {
+    whenSettled(function () { if (!L.gone && !L.pushed && L.el.hasAttribute("data-open")) pushEntry(L); });
+  }
+  // Back left the top layer's entry: close it, asking first when its form changed; kept, it has its
+  // entry again, so a further Back asks again.
+  function closeByBack(L) {
+    L.pushed = false;
+    var el = L.el;
+    if (el === popup()) {
+      if (dirty()) ask(force, function () { repush(L); });
+      else force();
+      return;
+    }
+    var ok = el.dispatchEvent(new CustomEvent("dialog-open-change", { bubbles: true, cancelable: true, detail: { open: false } }));
+    if (ok && window.templ && window.templ.dialog) window.templ.dialog.close(el);
+    else repush(L);
+  }
+
+  // ----- Focus comes home -------------------------------------------------------------------------
+  // The control last pressed (pointer, Enter or Space; capture phase, before anything closes), as the
+  // opener a layer presented next records. A press inside a menu stands for the menu's trigger: the
+  // item unmounts with its menu. Any other key forgets it (typing, Escape, Tab): a sheet's Escape then
+  // opens its discard alert with no press inside it, and the alert goes back to the sheet.
+  var INTERACTIVE = 'a[href], button, input, select, textarea, summary, [role="button"], [role^="menuitem"], [role="option"], [role="tab"], [role="switch"], [role="checkbox"], [role="radio"], [tabindex]:not([tabindex="-1"])';
+  var MENU = '[data-slot="dropdown-menu-content"], [data-slot="dropdown-menu-sub-content"], [data-slot="menubar-content"], [data-slot="menubar-sub-content"], [data-slot="context-menu-content"], [data-slot="context-menu-sub-content"]';
+  var FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]';
+  var act = null;
+  function triggerOfMenu(m) {
+    if (!m.id) return null;
+    var q = CSS.escape(m.id);
+    // a dropdown's or menubar's trigger (aria-controls while open, data-templ-controls always), or
+    // the row rowmenu.js marked for a context menu
+    return document.querySelector('[aria-controls="' + q + '"]:not(' + MENU + '), [data-templ-controls="' + q + '"], [data-templ-context-menu-trigger="' + q + '"]');
+  }
+  function home(t) {
+    for (var n = 0; n < 4; n++) {
+      var m = t.closest(MENU), trig = m && triggerOfMenu(m);
+      if (!trig) return t;
+      t = trig;
+    }
+    return t;
+  }
+  // A reference that survives a morph or a poll's redraw: the element, its id, or its nearest
+  // ancestor's id and the path from there (and its label, should the path move).
+  function refTo(el) {
+    var r = { el: el, id: el.id || "", anchor: "", path: "", tag: el.tagName.toLowerCase(), label: el.getAttribute("aria-label") || "" };
+    if (r.id) return r;
+    var a = el.parentElement && el.parentElement.closest("[id]");
+    if (!a) return r;
+    var parts = [];
+    for (var n = el; n && n !== a; n = n.parentElement) {
+      var i = 1;
+      for (var s = n.previousElementSibling; s; s = s.previousElementSibling) if (s.tagName === n.tagName) i++;
+      parts.unshift(n.tagName.toLowerCase() + ":nth-of-type(" + i + ")");
+    }
+    r.anchor = a.id;
+    r.path = ":scope > " + parts.join(" > ");
+    return r;
+  }
+  function resolve(r) {
+    if (!r) return null;
+    if (r.el && r.el.isConnected) return r.el;
+    if (r.id) return document.getElementById(r.id);
+    var a = r.anchor && document.getElementById(r.anchor);
+    if (!a) return null;
+    var hit = a.querySelector(r.path);
+    if (hit && (!r.label || hit.getAttribute("aria-label") === r.label)) return hit;
+    return r.label ? a.querySelector(r.tag + '[aria-label="' + CSS.escape(r.label) + '"]') : hit;
+  }
+  function press(e, kbd) {
+    if (!e.isTrusted) return;
+    var t = e.target && e.target.closest ? e.target.closest(INTERACTIVE) : null;
+    act = t ? { ref: refTo(home(t)), kbd: kbd } : null;
+  }
+  document.addEventListener("pointerdown", function (e) { press(e, false); }, true);
+  // A click a key raised (detail 0) keeps the key's ring.
+  document.addEventListener("click", function (e) { press(e, e.detail === 0 && !!act && act.kbd); }, true);
+  document.addEventListener("keydown", function (e) {
+    if (!e.isTrusted) return;
+    if (e.key === "Enter" || e.key === " ") press(e, true);
+    else if (!/^(Shift|Control|Alt|Meta)$/.test(e.key)) act = null;
+  }, true);
+
+  // The layer's opener: the control pressed for it; over another layer, one inside that layer, else
+  // that layer itself (an alert over a sheet goes back into the sheet).
+  function openerFor(el) {
+    var below = null;
+    for (var i = layers.length - 1; i >= 0; i--) if (layers[i].el !== el && layers[i].el.isConnected) { below = layers[i].el; break; }
+    var a = act && resolve(act.ref);
+    if (a && !el.contains(a) && (!below || below.contains(a))) return { ref: act.ref, kbd: act.kbd };
+    return below ? { ref: refTo(below), kbd: false } : null;
+  }
+  function focusable(el) {
+    if (!el || !el.isConnected) return null;
+    var hidden = el.closest("[hidden], [inert]");
+    if (hidden) return null;
+    if (el.matches(FOCUSABLE)) return el;
+    return el.querySelector('a[href], button:not([disabled]), [tabindex]:not([tabindex="-1"])');
+  }
+  function layerAround(el) { return el && el.closest ? el.closest(LAYER) : null; }
+  // After the layer closed (dialog-close, its exit animation done and the focus manager through):
+  // a focus that fell to the page, or stayed in the closed layer, or that a sheet's own focus manager
+  // put elsewhere in the sheet the opener sits in, goes to the opener. A ring only after a key.
+  function comeHome(el) {
+    var o = homes.get(el);
+    homes.delete(el);
+    setTimeout(function () {
+      var to = o ? focusable(resolve(o.ref)) : null;
+      if (!to && el.id === "modal-dialog") to = document.getElementById("page-body");
+      if (!to) return;
+      var a = document.activeElement;
+      var placed = a && a !== document.body && !el.contains(a);
+      if (placed && !(layerAround(a) && layerAround(a) === layerAround(to))) return;
+      if (a === to) return;
+      to.focus({ preventScroll: true, focusVisible: !!(o && o.kbd) });
+    }, 0);
+  }
+
   // ask puts the discard question through the layout's confirm (foundation.md 4.8: clustarr.confirm(opts,
   // onOK), which says nothing of a Cancel). The confirm's own dialog-close tells the rest: onCancel runs
-  // when the action was not pressed, and focus goes back where it was (the confirm's trigger is hidden, so
-  // its focus manager returns focus nowhere).
+  // when the action was not pressed. The focus goes where every alert's goes (comeHome): to what opened
+  // it inside the sheet, else the sheet.
   function ask(onOK, onCancel) {
     var c = window.clustarr && window.clustarr.confirm;
     if (!c) { onOK(); return; }
-    var ok = false, prev = document.activeElement;
+    var box = document.getElementById("confirm");
+    if (box && box.hasAttribute("data-open")) return;   // asking already: its trigger would toggle it shut
+    var ok = false;
     c({ title: "Discard changes?", text: "Your edits are not saved.", action: "Discard" }, function () { ok = true; onOK(); });
     document.addEventListener("dialog-close", function closed(e) {
       if (e.target.id !== "confirm") return;
       document.removeEventListener("dialog-close", closed);
-      if (ok) return;
-      if (onCancel) onCancel();
-      setTimeout(function () {
-        var a = document.activeElement, box = document.getElementById("confirm");
-        if (prev && prev.isConnected && (!a || a === document.body || (box && box.contains(a)))) prev.focus({ preventScroll: true });
-      }, 0);
+      if (!ok && onCancel) onCancel();
     });
   }
   // force closes without asking: the public close skips the cancelable dialog-open-change.
@@ -70,6 +284,7 @@
     var before = popup();
     if (before && opener && before.contains(opener)) opener = st.opener;   // opened from inside the dialog
     st.opening = true;
+    st.pending = url;
     if (opener) opener.setAttribute("aria-busy", "true");
     var done = function () { st.opening = false; if (opener) opener.removeAttribute("aria-busy"); };
     // The region is its own source: the request inherits nobody's hx-select, hx-include or hx-push-url,
@@ -77,33 +292,47 @@
     htmx.ajax("GET", url, { source: "#modal", target: "#modal", swap: "innerHTML" }).then(function () {
       done();
       var p = popup();
-      if (!p || p === before) { if (!before) dropHash(); return; }   // an error toast, not a dialog
+      if (!p || p === before) { st.pending = ""; if (!before) dropHash(); return; }   // an error toast, not a dialog
       st.opener = opener || null;
-      st.openerId = (opener && opener.id) || "";
       st.url = url; st.base = null; st.closing = false; st.host = here();
       wrapPop();
       if (addressable(url) && hashURL() !== url) {
-        if (location.hash.indexOf(HASH) === 0) history.replaceState({ modal: true }, "", HASH + url);
-        else { history.pushState({ modal: true }, "", HASH + url); st.pushed = true; }
+        whenSettled(function () {
+          if (location.hash.indexOf(HASH) === 0) replace0.call(history, { modal: true }, "", HASH + url);
+          else { push0.call(history, { modal: true }, "", HASH + url); st.pushed = true; }
+          track();
+        });
       }
-    }, done);
+    }, function () { st.pending = ""; done(); });
   }
 
-  // A sheet or an alert opens with the focus on itself (style guide
-  // §4.5.4, the designer's component round): no button wears a ring it was
-  // not given, the focus ring a menu item had passing to the sheet's first
-  // button; a sheet whose purpose is one text entry focuses that field.
+  // Presented and dismissed, for every sheet and alert. A sheet or an alert opens with the focus on
+  // itself (style guide §4.5.4, the designer's component round, and one rule since 2026-12-08): no
+  // button wears a ring it was not given, and none takes the focus (a sheet's had landed on the bar's
+  // Cancel, an alert's on its checkbox's span or on Cancel); Tab then reaches the first control. A
+  // sheet whose purpose is one text entry focuses that field on a pointer screen, and a form sheet in
+  // the region its first field there (the focusin rule below).
   new MutationObserver(function (records) {
     records.forEach(function (r) {
       var el = r.target;
-      if (!el.hasAttribute("data-open") || !el.matches('[data-slot="dialog-content"], [data-slot="alert-dialog-content"]')) return;
+      if (!el.matches(LAYER)) return;
+      var open = el.hasAttribute("data-open");
+      if (open === shown.has(el)) return;
+      if (!open) { shown.delete(el); dismissed(el); return; }
+      shown.add(el);
+      presented(el);
+      var alert = el.matches('[data-slot="alert-dialog-content"]');
       requestAnimationFrame(function () {
         requestAnimationFrame(function () {
+          if (!el.hasAttribute("data-open")) return;
           // A phone's keyboard would cover a picker's list: a touch screen
           // keeps the focus on the sheet, its field a tap away.
-          var field = el.querySelector("[autofocus]");
+          var field = alert ? null : el.querySelector("[autofocus]");
           if (field && window.matchMedia("(pointer: fine)").matches) { field.focus(); return; }
-          if (!field && el.contains(document.activeElement) && document.activeElement !== el && !document.activeElement.matches(":focus-visible")) return;
+          // A form sheet's first field (the region's fresh-dialog rule below) keeps it; a button of
+          // the bar (the focus manager's first tabbable, Cancel) does not.
+          var a = document.activeElement;
+          if (!alert && !field && el.contains(a) && a !== el && a.matches('input, textarea, select, [data-slot="select-trigger"]')) return;
           if (!el.hasAttribute("tabindex")) el.setAttribute("tabindex", "-1");
           el.focus({ preventScroll: true, focusVisible: false });
         });
@@ -118,6 +347,20 @@
     if (!d || d.target !== region() || !/^\s*<!doctype/i.test(d.serverResponse || "")) return;
     d.shouldSwap = false;
     location.assign((d.pathInfo && d.pathInfo.requestPath) || st.url || "/");
+  });
+  // An answer that navigates (HX-Redirect: a save or a delete whose page is gone) while layers hold
+  // entries: their entries go first, then the page, so Back from it lands on the page, not a sheet.
+  document.addEventListener("htmx:beforeOnLoad", function (e) {
+    var xhr = e.detail && e.detail.xhr;
+    var to = xhr && xhr.getResponseHeader && xhr.getResponseHeader("HX-Redirect");
+    if (!to) return;
+    var n = pushedCount();
+    if (!n && !hist.pending) return;
+    e.preventDefault();
+    st.base = null;   // saved: nothing to ask on leaving
+    layers.forEach(function (l) { l.pushed = false; });
+    if (n) go(-n);
+    whenSettled(function () { location.href = to; });
   });
 
   document.addEventListener("click", function (e) {
@@ -159,39 +402,56 @@
   });
   document.addEventListener("modal-close", force);   // the server's HX-Trigger
   document.addEventListener("dialog-close", function (e) {
+    var el = e.target;
+    if (!el.matches || !el.matches(LAYER)) return;
     // A dialog replaced by a new load fires this too (lifecycle destroy); only a real close cleans up.
-    if (e.target.id !== "modal-dialog" || !st.closing) return;
-    var opener = st.opener, id = st.openerId;
-    region().replaceChildren();
-    st.opener = null; st.openerId = ""; st.url = ""; st.base = null; st.closing = false;
-    dropHash();
-    setTimeout(function () {
-      var a = document.activeElement;
-      if (a && a !== document.body) return;   // the focus manager returned it already
-      var to = opener && opener.isConnected ? opener : (id && document.getElementById(id)) || document.getElementById("page-body");
-      if (to) to.focus({ preventScroll: true });
-    }, 0);
+    if (el.id === "modal-dialog") {
+      if (!st.closing) return;
+      region().replaceChildren();
+      st.opener = null; st.url = ""; st.pending = ""; st.base = null; st.closing = false;
+      dropHash();
+    }
+    comeHome(el);
   });
 
   // History. htmx restores the page on a popstate whose state is {htmx:true}; its handler is
   // window.onpopstate, set at its own start, and it runs before any listener added later, capture or
-  // not (measured, Chromium 152). So that handler is wrapped.
-  function onPop() {
-    if (st.expectPop) { st.expectPop = false; return true; }
+  // not (measured, Chromium 152). So that handler is wrapped. A pop that is ours (our own move, Back
+  // leaving a layer's entry, or a step between a page's entry and a sheet entry of the same URL) is
+  // not a navigation: htmx is not told, and clustarr.modal.ownsPop(e) says so to other listeners.
+  var lastPop = null;
+  function onPop(e) {
+    var left = cur;
+    track();
+    var mine = handlePop(left);
+    lastPop = { e: e, mine: mine };
+    return mine;
+  }
+  function handlePop(left) {
+    if (hist.pending) { hist.pending--; settled(); return true; }
+    // Back left the top layer's entry (an alert over the region's sheet has one over the sheet's).
+    var same = left.href === location.href, top = topPushed();
+    if (top && left.sheet && same) { closeByBack(top); return true; }
     var p = popup(), h = hashURL();
-    if (p && !st.closing && !h && here() === st.host) {   // Back left the dialog's entry
+    if (p && !st.closing && !h && addressable(st.url) && here() === st.host) {   // Back left the dialog's #modal= entry
       st.pushed = false;
-      if (dirty()) ask(force, function () { history.pushState({ modal: true }, "", HASH + st.url); st.pushed = true; });
+      if (dirty()) ask(force, function () { whenSettled(function () { push0.call(history, { modal: true }, "", HASH + st.url); st.pushed = true; track(); }); });
       else force();
       return true;
     }
     if (!p && h) { st.pushed = true; open(h, null); return true; }   // Forward onto it
+    // Forward onto a sheet's entry, or Back off one whose sheet is gone: the page stays as it is.
+    if (same && (left.sheet || cur.sheet)) return true;
     return false;
+  }
+  function ownsPop(e) {
+    if (lastPop && lastPop.e === e) return lastPop.mine;
+    return hist.pending > 0 || isSheet(e && e.state) || (cur.sheet && cur.href === location.href);
   }
   function wrapPop() {
     var prev = window.onpopstate;
     if (prev && prev.__modal) return;
-    var w = function (e) { if (!onPop() && prev) prev.call(window, e); };
+    var w = function (e) { if (!onPop(e) && prev) prev.call(window, e); };
     w.__modal = true;
     window.onpopstate = w;
   }
@@ -246,7 +506,7 @@
   });
 
   window.clustarr = window.clustarr || {};
-  window.clustarr.modal = { open: open, close: force };
-  function start() { wrapPop(); if (hashURL()) open(hashURL(), null); }
+  window.clustarr.modal = { open: open, close: force, ownsPop: ownsPop };
+  function start() { wrapPop(); track(); if (hashURL()) open(hashURL(), null); }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start); else start();
 })();

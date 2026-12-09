@@ -15,3 +15,143 @@ document.addEventListener("htmx:load", (e) => {
     if (e.target.contains(portal.treeParent(node))) htmx.process(node);
   });
 });
+
+// The safe frame (style guide §5.9, 2026-12-08). Every anchored popup --
+// select, menu, context menu, popover, tooltip -- is placed by the vendored
+// useAnchorPositioning, whose collision padding defaults to 5 px on every
+// edge: a pop-up went under the status bar, over the tab bar and into the
+// home indicator. The components stay vendored; this wraps the function they
+// call. A caller that names no collisionPadding (none does) gets the frame:
+// top sat + 8, left and right max(8, sal / sar), bottom 8 + the larger of sab
+// and the height of whichever bar (tab bar, bottom bar, bulk bar) is showing.
+// It is measured at each call and again after every position: when it moved
+// (a rotation, a sheet hiding the bars) the positioning starts over with the
+// new frame. The caller's fallbackAxisSide stands, so a popup flips to the
+// roomier side and the size middleware caps --available-height to the frame.
+// And a popup whose anchor has left the screen (the page scrolled it away)
+// closes by an Escape, never left open off screen.
+(() => {
+  const EDGE = 8;
+  let probe = null;
+  function insets() {
+    if (!probe || !probe.isConnected) {
+      probe = document.createElement("div");
+      probe.setAttribute("aria-hidden", "true");
+      probe.style.cssText =
+        "position:fixed;top:0;left:0;width:0;height:0;visibility:hidden;pointer-events:none;" +
+        "padding:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px)";
+      document.body.appendChild(probe);
+    }
+    const cs = getComputedStyle(probe);
+    return {
+      top: parseFloat(cs.paddingTop) || 0,
+      right: parseFloat(cs.paddingRight) || 0,
+      bottom: parseFloat(cs.paddingBottom) || 0,
+      left: parseFloat(cs.paddingLeft) || 0,
+    };
+  }
+  function shows(bar) {
+    if (bar.checkVisibility) return bar.checkVisibility({ visibilityProperty: true, opacityProperty: true });
+    const cs = getComputedStyle(bar);
+    return cs.display !== "none" && cs.visibility !== "hidden";
+  }
+  function frame() {
+    const i = insets();
+    const h = document.documentElement.clientHeight;
+    let top = h;
+    document.querySelectorAll("[data-tabbar], [data-bottom-bar], [data-bulk-bar]").forEach((bar) => {
+      const r = bar.getBoundingClientRect();
+      if (r.width === 0 || r.height === 0 || r.top >= h || r.bottom <= 0 || !shows(bar)) return;
+      top = Math.min(top, r.top);
+    });
+    return {
+      top: i.top + EDGE,
+      right: Math.max(EDGE, i.right),
+      bottom: EDGE + Math.max(i.bottom, h - top),
+      left: Math.max(EDGE, i.left),
+    };
+  }
+  const same = (a, b) => ["top", "right", "bottom", "left"].every((k) => Math.abs(a[k] - b[k]) < 0.5);
+
+  // A popover capped by the frame scrolls inside itself and keeps its
+  // scroll (overscroll contain, input.css). One that fits marks nothing: a
+  // scroll container with contain swallows the wheel even with nothing to
+  // scroll, and the page under a small popover would not move at all.
+  function overflows(positioner) {
+    const pop = positioner.querySelector(':scope > [data-slot="popover-content"]');
+    if (pop) pop.toggleAttribute("data-overflows", pop.scrollHeight > pop.clientHeight + 1);
+  }
+
+  function stranded(anchor) {
+    const r = anchor?.getBoundingClientRect?.();
+    if (!r || (r.width === 0 && r.height === 0 && r.x === 0 && r.y === 0)) return false;
+    return r.bottom < 0 || r.top > document.documentElement.clientHeight;
+  }
+
+  function wrap() {
+    const ap = window.templ?.anchorPositioning;
+    if (!ap || ap.useAnchorPositioning.__safeFrame) return !!ap;
+    const inner = ap.useAnchorPositioning;
+    const safe = (options) => {
+      if (options.collisionPadding != null) return inner(options);
+      let anchor = options.anchor;
+      let used = frame();
+      let current = null;
+      let restart = 0;
+      let stopped = false;
+      let dismissed = false;
+      const start = () =>
+        inner({
+          ...options,
+          anchor,
+          collisionPadding: used,
+          onPosition(result, side) {
+            options.onPosition?.(result, side);
+            if (stopped) return;
+            overflows(options.positioner);
+            if (!dismissed && stranded(anchor)) {
+              dismissed = true;
+              const target = options.positioner.querySelector("[data-base-ui-focusable]") || options.positioner;
+              target.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+              return;
+            }
+            const next = frame();
+            if (same(next, used) || restart) return;
+            restart = requestAnimationFrame(() => {
+              restart = 0;
+              if (stopped) return;
+              used = frame();
+              current.cleanup();
+              current = start();
+            });
+          },
+        });
+      current = start();
+      return {
+        positioned: current.positioned,
+        update: () => current.update(),
+        setAnchor(next) {
+          anchor = next;
+          current.setAnchor(next);
+        },
+        cleanup() {
+          stopped = true;
+          cancelAnimationFrame(restart);
+          current.cleanup();
+        },
+      };
+    };
+    safe.__safeFrame = true;
+    ap.useAnchorPositioning = safe;
+    return true;
+  }
+
+  // The component bundle loads after this script (deferred, in order): wrap
+  // once it has, and at the first press in case anything came later.
+  function lazily() {
+    if (wrap()) ["pointerdown", "keydown", "contextmenu"].forEach((t) => document.removeEventListener(t, lazily, true));
+  }
+  ["pointerdown", "keydown", "contextmenu"].forEach((t) => document.addEventListener(t, lazily, true));
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", lazily);
+  else lazily();
+})();

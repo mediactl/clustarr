@@ -20,6 +20,7 @@ package views
 import (
 	"fmt"
 
+	"github.com/mediactl/clustarr/pkg/data/cards"
 	"github.com/mediactl/clustarr/ui/components/badge"
 	"github.com/mediactl/clustarr/ui/components/button"
 	"github.com/mediactl/clustarr/ui/components/buttongroup"
@@ -137,13 +138,14 @@ templ viewBar(tb LibraryToolbar) {
 // white on the glass as the toolbar's are.
 const filterActionClass = "border-0 px-3 shadow-none hover:bg-white/10 dark:hover:bg-white/10"
 
-// countTitle is the count's tooltip: the whole tab's size beside it while
-// a filter holds titles back.
-func countTitle(tb LibraryToolbar) string {
+// countTitle is the count's tooltip: the tab's size in the noun its grid
+// shows ("1,295 movies", "2 authors"), or the whole tab's size beside it
+// while a filter holds some back.
+func countTitle(tab cards.Tab, tb LibraryToolbar) string {
 	if tb.Shown == tb.Total {
-		return fmt.Sprintf("%d titles", tb.Total)
+		return thousands(tb.Total) + " " + countNoun(tab, tb.Total)
 	}
-	return fmt.Sprintf("%d of %d", tb.Shown, tb.Total)
+	return fmt.Sprintf("%s of %s", thousands(tb.Shown), thousands(tb.Total))
 }
 
 // viewSwap are the attributes a link to another view of the page takes:

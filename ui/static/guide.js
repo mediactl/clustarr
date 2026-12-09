@@ -63,18 +63,21 @@
     var g = guide();
     var el = document.getElementById("guide-now");
     if (!g || !el) return;
-    el.style.left = pxAt(g, Date.now()) + "px";
-    var tag = el.querySelector("[data-now-label]");
+    var x = pxAt(g, Date.now());
+    el.style.left = x + "px";
+    // The capsule is in the hours' strip, centred on the 2 px line.
+    var tag = document.getElementById("guide-now-label");
     if (tag) {
+      tag.style.left = x + 1 + "px";
       var text = timeFmt.format(new Date());
       if (tag.textContent !== text) tag.textContent = text;
     }
   };
-  var cells = function () {
+  var cells = function (root) {
     var g = guide();
     if (!g) return;
     var now = Date.now();
-    g.querySelectorAll("[data-programme]").forEach(function (b) {
+    (root || g).querySelectorAll("[data-programme]").forEach(function (b) {
       var start = Date.parse(b.getAttribute("data-start"));
       var stop = Date.parse(b.getAttribute("data-stop"));
       if (stop <= now) {
@@ -117,19 +120,25 @@
   // left edge is padded by what is scrolled past, so its title starts at the
   // edge and truncates against what is visible. Found by a point probe per
   // row, not a walk of every cell, so it can run on every scroll frame.
+  // The rows start at the scroller's top: the hours are a strip of their
+  // own above it (livetv_guide.templ guideHours), sticky under the chrome,
+  // so a row's probe is kept below the strip's foot. edge() pads, never
+  // widens: a cell is border-box at its inline width.
   var ROW_PX = 90;
-  var HEADER_PX = 40;
   var edged = [];
   var edge = function () {
     var scroller = document.getElementById("guide-scroll");
     if (!scroller) return;
     var r = scroller.getBoundingClientRect();
+    var bar = document.querySelector("[data-guide-hours-bar]");
+    var floor = bar ? bar.getBoundingClientRect().bottom + 1 : 0;
     var next = [];
-    var first = r.top + HEADER_PX;
-    var from = Math.max(0, Math.floor((0 - first) / ROW_PX));
+    var first = r.top;
+    var from = Math.max(0, Math.floor((floor - first) / ROW_PX));
     for (var i = from; ; i++) {
-      var y = first + i * ROW_PX + ROW_PX / 2;
-      if (y > Math.min(r.bottom, window.innerHeight)) break;
+      var top = first + i * ROW_PX;
+      if (top >= Math.min(r.bottom, window.innerHeight)) break;
+      var y = Math.min(Math.max(top + ROW_PX / 2, floor), top + ROW_PX - 2);
       var hit = document.elementFromPoint(r.left + 1, y);
       var cell = hit && hit.closest && hit.closest("[data-programme]");
       if (!cell || !scroller.contains(cell)) continue;
@@ -152,20 +161,112 @@
   // phone). Which tiles is arithmetic on the two scrolls (the guide's own
   // sideways, the page's down): an IntersectionObserver sees one of them,
   // since the guide's scroller clips what its margins would reach.
+  //
+  // A tile not drawn shows the guide's placeholder (input.css), so a fast
+  // scroll is never blank; the tiles on screen are fetched first, then the
+  // ring around them, at most MAX_LOADS at once, and a tile that leaves
+  // the ring while it loads is abandoned (2026-12-08: every tile near the
+  // view was asked for at once, and the ones on screen waited behind the
+  // rest for up to 6.8 s). Nothing is asked for while the guide is flung:
+  // a tile on screen once both scrolls have rested IDLE_MS or it has been
+  // on screen DWELL_MS, one near it once they have rested and it has been
+  // near DWELL_MS, and none near it while one on screen is still to come,
+  // so the server renders the screen's tiles alone (an abandoned request
+  // is still rendered by the server, and the tiles where a fling stopped
+  // waited 2 s behind them). A tile's programmes and data-loaded arrive in one
+  // task, and unload drops data-loaded first: no frame without either.
   var WINDOW_PX = 6 * 60 * PX_PER_MINUTE;
   var BAND_PX = 20 * ROW_PX;
-  var load = function (t) {
-    if (t.hasAttribute("data-loaded") || t.hasAttribute("data-loading") || !window.htmx) return;
+  var MAX_LOADS = 4;
+  var IDLE_MS = 100;
+  var DWELL_MS = 300;
+  var lastScroll = 0;
+  var loads = [];
+  var queue = [];
+  var wanted = {};
+  var seen = {};
+  var pumpTimer = 0;
+  var grid = { canvas: null, at: {} };
+  var tileAt = function (canvas, k, b) {
+    if (grid.canvas !== canvas) {
+      loads.slice().forEach(abandon);
+      grid = { canvas: canvas, at: {} };
+      canvas.querySelectorAll("[data-guide-tile]").forEach(function (t) {
+        grid.at[t.getAttribute("data-k") + "," + t.getAttribute("data-b")] = t;
+      });
+    }
+    return grid.at[k + "," + b] || null;
+  };
+  // An abandoned load keeps its slot until its request has ended, so no
+  // more than MAX_LOADS are ever in flight.
+  var abandon = function (job) {
+    if (job.gone) return;
+    job.gone = true;
+    if (job.ctl) job.ctl.abort();
+    job.t.removeAttribute("data-loading");
+  };
+  var start = function (item) {
+    var t = item.t;
+    var job = { t: t, view: item.view, ctl: window.AbortController ? new AbortController() : null, gone: false };
+    loads.push(job);
     t.setAttribute("data-loading", "");
-    htmx.ajax("GET", t.getAttribute("data-src"), { source: t, target: t, swap: "innerHTML" }).then(
-      function () {
-        t.removeAttribute("data-loading");
+    fetch(t.getAttribute("data-src"), { credentials: "same-origin", headers: { "HX-Request": "true" }, signal: job.ctl ? job.ctl.signal : undefined })
+      .then(function (r) {
+        if (!r.ok) throw new Error("tile " + r.status);
+        return r.text();
+      })
+      .then(function (html) {
+        if (job.gone || !t.isConnected) return;
+        t.innerHTML = html;
         t.setAttribute("data-loaded", "");
-      },
-      function () {
-        t.removeAttribute("data-loading");
-      },
-    );
+        if (window.htmx) htmx.process(t);
+        label(t);
+        cells(t);
+        queueEdge();
+      })
+      .catch(function () {})
+      .then(function () {
+        var i = loads.indexOf(job);
+        if (i >= 0) loads.splice(i, 1);
+        if (!job.gone) t.removeAttribute("data-loading");
+        job.gone = true;
+        pump();
+      });
+  };
+  var pump = function () {
+    var now = performance.now();
+    var rest = IDLE_MS - (now - lastScroll);
+    var onScreen = loads.some(function (j) {
+      return j.view && !j.gone;
+    }) || queue.some(function (q) {
+      return q.view;
+    });
+    var due = function (q) {
+      if (q.view) return Math.min(rest, DWELL_MS - (now - q.viewSince));
+      return onScreen ? Infinity : Math.max(rest, DWELL_MS - (now - q.since));
+    };
+    var ready = queue.filter(function (q) {
+      return due(q) <= 0 && !q.t.hasAttribute("data-loading") && !q.t.hasAttribute("data-loaded");
+    });
+    // A tile on screen never waits behind one off it.
+    if (ready.length && ready[0].view && loads.length >= MAX_LOADS) {
+      var off = loads.filter(function (j) {
+        return !j.view && !j.gone;
+      })[0];
+      if (off) abandon(off);
+    }
+    while (loads.length < MAX_LOADS && ready.length) {
+      var q = ready.shift();
+      queue.splice(queue.indexOf(q), 1);
+      start(q);
+    }
+    // The rest of the queue is asked for again once it has dwelt.
+    clearTimeout(pumpTimer);
+    var wait = Infinity;
+    queue.forEach(function (q) {
+      wait = Math.min(wait, due(q));
+    });
+    if (wait < Infinity) pumpTimer = setTimeout(pump, Math.max(16, wait));
   };
   var unload = function (t) {
     if (!t.hasAttribute("data-loaded")) return;
@@ -175,66 +276,257 @@
   var span = function (a0, a1, size, pad) {
     return [Math.floor((a0 - pad) / size), Math.floor((a1 + pad) / size)];
   };
-  var tiles = function () {
+  var within = function (v, r) {
+    return v >= r[0] && v <= r[1];
+  };
+  var away = function (v, r) {
+    return v < r[0] ? r[0] - v : v > r[1] ? v - r[1] : 0;
+  };
+  var logoBands = "";
+  var tiles = function (force) {
     var scroller = document.getElementById("guide-scroll");
     var canvas = document.getElementById("guide-canvas");
     if (!scroller || !canvas) return;
-    var top = canvas.getBoundingClientRect().top + HEADER_PX;
+    var top = canvas.getBoundingClientRect().top;
     var x0 = scroller.scrollLeft;
     var x1 = x0 + scroller.clientWidth;
     var y0 = -top;
     var y1 = window.innerHeight - top;
+    var viewK = span(x0, x1, WINDOW_PX, 0);
+    var viewB = span(y0, y1, BAND_PX, 0);
     var nearK = span(x0, x1, WINDOW_PX, WINDOW_PX / 3);
+    nearK[0] -= 1;
     var nearB = span(y0, y1, BAND_PX, BAND_PX / 2);
     var farK = span(x0, x1, WINDOW_PX, WINDOW_PX * 1.5);
+    farK[0] -= 1;
     var farB = span(y0, y1, BAND_PX, BAND_PX * 1.5);
-    canvas.querySelectorAll("[data-guide-tile]").forEach(function (t) {
-      var k = +t.getAttribute("data-k");
-      var b = +t.getAttribute("data-b");
-      if (k >= nearK[0] - 1 && k <= nearK[1] && b >= nearB[0] && b <= nearB[1]) load(t);
-      else if (k < farK[0] - 1 || k > farK[1] || b < farB[0] || b > farB[1]) unload(t);
+    tileAt(canvas, 0, 0);
+    canvas.querySelectorAll("[data-guide-tile][data-loaded]").forEach(function (t) {
+      if (!within(+t.getAttribute("data-k"), farK) || !within(+t.getAttribute("data-b"), farB)) unload(t);
     });
+    loads.slice().forEach(function (j) {
+      var k = +j.t.getAttribute("data-k");
+      var b = +j.t.getAttribute("data-b");
+      if (!within(k, nearK) || !within(b, nearB)) abandon(j);
+      else j.view = within(k, viewK) && within(b, viewB);
+    });
+    var now = performance.now();
+    var still = {};
+    var shown = {};
+    var next = [];
+    for (var b = Math.max(0, nearB[0]); b <= nearB[1]; b++) {
+      for (var k = Math.max(0, nearK[0]); k <= nearK[1]; k++) {
+        var t = tileAt(canvas, k, b);
+        if (!t || t.hasAttribute("data-loaded") || t.hasAttribute("data-loading")) continue;
+        var view = within(k, viewK) && within(b, viewB);
+        var key = k + "," + b;
+        still[key] = wanted[key] || now;
+        if (view) shown[key] = seen[key] || now;
+        next.push({ t: t, view: view, since: still[key], viewSince: shown[key] || now, d: away(k, viewK) + away(b, viewB) + (view ? 0 : 1) });
+      }
+    }
+    wanted = still;
+    seen = shown;
+    next.sort(function (a, c) {
+      return a.d - c.d;
+    });
+    queue = next;
+    pump();
     // The channel column's logos by band, as the tiles: a far band's
-    // logos drop their source, and the decoded image with it.
+    // logos drop their source, and the decoded image with it; its tile
+    // stands in until a near band's image is decoded again.
+    var bands = nearB.join() + "/" + farB.join();
+    if (bands === logoBands && !force) return;
+    logoBands = bands;
     document.querySelectorAll("[data-guide-channels] img[data-logo-src]").forEach(function (img) {
+      if (img.hasAttribute("data-logo-failed")) return;
       var b = +img.getAttribute("data-b");
-      if (b >= nearB[0] && b <= nearB[1]) {
-        if (!img.hasAttribute("src")) img.setAttribute("src", img.getAttribute("data-logo-src"));
-      } else if ((b < farB[0] || b > farB[1]) && img.hasAttribute("src") && !img.hidden) {
+      if (within(b, nearB)) reveal(img);
+      else if (!within(b, farB) && img.hasAttribute("src")) {
+        var tile = img.nextElementSibling;
+        if (tile && tile.hasAttribute("data-logo-tile")) tile.hidden = false;
+        img.hidden = true;
         img.removeAttribute("src");
       }
     });
   };
+  // reveal gives a logo its source and shows it, in its tile's place, once
+  // it is decoded: an image shown before then drew nothing.
+  var reveal = function (img) {
+    if (!img.hasAttribute("src")) img.setAttribute("src", img.getAttribute("data-logo-src"));
+    if (!img.hidden || img.hasAttribute("data-decoding")) return;
+    var src = img.getAttribute("src");
+    var shown = function () {
+      img.removeAttribute("data-decoding");
+      if (img.getAttribute("src") !== src || img.hasAttribute("data-logo-failed")) return;
+      if (!img.complete || img.naturalWidth === 0) return;
+      img.hidden = false;
+      var tile = img.nextElementSibling;
+      if (tile && tile.hasAttribute("data-logo-tile")) tile.hidden = true;
+    };
+    img.setAttribute("data-decoding", "");
+    if (img.decode) img.decode().then(shown, function () {
+      img.removeAttribute("data-decoding");
+    });
+    else img.addEventListener("load", shown, { once: true });
+  };
 
   var edgeQueued = false;
-  var queueEdge = function () {
+  var logosDue = false;
+  var queueEdge = function (force) {
+    if (force === true) logosDue = true;
     if (edgeQueued) return;
     edgeQueued = true;
     requestAnimationFrame(function () {
       edgeQueued = false;
+      var f = logosDue;
+      logosDue = false;
       edge();
-      tiles();
+      tiles(f);
     });
   };
+
+  // The hours' strip follows the guide sideways in the scroll's own task:
+  // its clip is scrolled (overflow hidden), so no layout and every hour's
+  // label still sticks to the leading edge.
+  var syncHours = function () {
+    var scroller = document.getElementById("guide-scroll");
+    var clip = document.querySelector("[data-guide-hours-clip]");
+    if (scroller && clip && clip.scrollLeft !== scroller.scrollLeft) clip.scrollLeft = scroller.scrollLeft;
+  };
+
+  // A programme's tap leaves the guide still (2026-12-08: opening one moved
+  // the guide sideways by up to 483 px and the page by 72, the focus given
+  // to the sheet and back to the cell scrolling it into view). The two
+  // scrolls are noted at the press and put back if opening or closing the
+  // sheet moved them; the hold ends 250 ms after the sheet closes (its
+  // focus back on the cell), or at the reader's own next scroll.
+  var hold = null;
+  var note = function () {
+    var scroller = document.getElementById("guide-scroll");
+    if (!scroller) return null;
+    return { left: scroller.scrollLeft, y: window.scrollY, until: 0, armed: false };
+  };
+  var arm = function (h) {
+    if (!h) return;
+    h.armed = true;
+    h.until = performance.now() + 1500;
+    hold = h;
+    keep();
+  };
+  var dialogOpen = function () {
+    return document.documentElement.hasAttribute("data-with-dialog");
+  };
+  var keep = function () {
+    if (!hold || !hold.armed) return;
+    if (!dialogOpen() && performance.now() > hold.until) {
+      hold = null;
+      return;
+    }
+    var scroller = document.getElementById("guide-scroll");
+    if (scroller && Math.abs(scroller.scrollLeft - hold.left) >= 1) scroller.scrollLeft = hold.left;
+    if (Math.abs(window.scrollY - hold.y) >= 1) window.scrollTo(window.scrollX, hold.y);
+  };
+  var pressed = null;
+  document.addEventListener(
+    "pointerdown",
+    function (e) {
+      var cell = e.target.closest && e.target.closest("#guide-scroll [data-programme]");
+      pressed = cell ? note() : null;
+      if (!cell && hold && !dialogOpen()) hold = null;
+    },
+    true,
+  );
+  // A drag that became a scroll is the reader's: no click follows it.
+  document.addEventListener(
+    "pointercancel",
+    function () {
+      pressed = null;
+    },
+    true,
+  );
+  document.addEventListener(
+    "click",
+    function (e) {
+      if (!(e.target.closest && e.target.closest("#guide-scroll [data-programme]"))) return;
+      arm(pressed || note());
+      pressed = null;
+    },
+    true,
+  );
+  document.addEventListener(
+    "keydown",
+    function (e) {
+      if ((e.key === "Enter" || e.key === " ") && e.target.closest && e.target.closest("#guide-scroll [data-programme]")) arm(note());
+      else if (hold && !dialogOpen() && /^(Arrow|Page|Home|End| )/.test(e.key)) hold = null;
+    },
+    true,
+  );
+  document.addEventListener(
+    "wheel",
+    function () {
+      if (hold && !dialogOpen()) hold = null;
+    },
+    { passive: true, capture: true },
+  );
+  // The sheet's close gives focus back to the cell: hold on a little past
+  // it. The flag is the layout's (views/layout.templ, data-with-dialog).
+  new MutationObserver(function () {
+    if (!hold) return;
+    if (dialogOpen()) hold.until = Infinity;
+    else {
+      hold.until = performance.now() + 250;
+      keep();
+      requestAnimationFrame(keep);
+    }
+  }).observe(document.documentElement, { attributes: true, attributeFilter: ["data-with-dialog"] });
+  document.addEventListener(
+    "focusin",
+    function (e) {
+      if (hold && e.target.closest && e.target.closest("#guide-scroll [data-programme]")) {
+        Promise.resolve().then(keep);
+        requestAnimationFrame(keep);
+      }
+    },
+    true,
+  );
+
   // Capture: #guide-scroll's own scroll does not bubble to the document.
-  document.addEventListener("scroll", queueEdge, { passive: true, capture: true });
-  window.addEventListener("resize", queueEdge);
+  document.addEventListener(
+    "scroll",
+    function (e) {
+      if (hold) keep();
+      lastScroll = performance.now();
+      if (e.target && e.target.id === "guide-scroll") syncHours();
+      queueEdge();
+    },
+    { passive: true, capture: true },
+  );
+  window.addEventListener("resize", function () {
+    syncHours();
+    queueEdge();
+  });
 
   document.addEventListener("DOMContentLoaded", function () {
     label(document);
     place(false);
+    syncHours();
     tick();
-    queueEdge();
+    queueEdge(true);
   });
   // The whole document: a programme's dialog is moved to <body> before
   // htmx settles it (ui/static/portals.js).
   document.addEventListener("htmx:afterSettle", function (e) {
     label(document);
     place(false);
+    syncHours();
     var t = e.target;
     if (t && t.closest && t.closest("[data-guide]")) tick();
-    queueEdge();
+    if (hold) keep();
+    queueEdge(!!(t && t.querySelector && t.querySelector("[data-guide-channels]")));
   });
   setInterval(line, 15000);
-  setInterval(cells, 60000);
+  setInterval(function () {
+    cells();
+  }, 60000);
 })();

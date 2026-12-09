@@ -594,49 +594,55 @@ templ ChannelsTable(rows []ChannelRow, f ChannelFilter, c ChannelCounts) {
 		hx-trigger="channels-changed from:body"
 		hx-swap="outerHTML"
 	>
-		@table.Table() {
+		@table.Table(table.Props{Attributes: templ.Attributes{"data-channels-grid": true}}) {
+			// The select column's width is its <col>'s (input.css, Channels):
+			// none until Select, so entering it lays the fixed table out
+			// again and slides it over without restyling 750 rows
+			// (2026-12-08). The head's widths are the fixed layout's; Name
+			// takes what is left.
+			<colgroup><col data-col="select"/></colgroup>
 			@table.Header() {
 				@table.Row() {
 					// The page's rows at once (2026-11-17): the shared
 					// tables' mark, which ui/static/livetv.js drives.
-					@table.Head(table.HeadProps{Class: "w-8"}) {
+					@table.Head(table.HeadProps{Attributes: templ.Attributes{"data-select-cell": true}}) {
 						@selectMark("data-channel-select-all", "Select every channel on this page")
 					}
-					@table.Head(table.HeadProps{Class: "w-12"}) {
+					@table.Head(table.HeadProps{Class: "w-20", Attributes: templ.Attributes{"data-cell": "active"}}) {
 						Active 
 					}
-					@table.Head(table.HeadProps{Class: "hidden w-24 @md/table:table-cell"}) {
+					@table.Head(table.HeadProps{Class: "hidden w-20 @md/table:table-cell"}) {
 						Number 
 					}
-					@table.Head(table.HeadProps{Class: "w-12"}) {
+					@table.Head(table.HeadProps{Class: "w-14"}) {
 						<span class="sr-only">Logo</span>
 					}
 					@table.Head() {
 						Name 
 					}
-					@table.Head(table.HeadProps{Class: "hidden @6xl/table:table-cell"}) {
+					@table.Head(table.HeadProps{Class: "hidden w-44 @6xl/table:table-cell"}) {
 						Group 
 					}
 					if lineupColumns(rows) {
-						@table.Head(table.HeadProps{Class: "hidden @3xl/table:table-cell", Attributes: templ.Attributes{"data-column": "category"}}) {
+						@table.Head(table.HeadProps{Class: "hidden w-52 @3xl/table:table-cell", Attributes: templ.Attributes{"data-column": "category"}}) {
 							Category 
 						}
 					}
 					// The columns drop as the table narrows (the designer's round
 					// 5): Provider under 64rem, EPG under 56rem and Category under
 					// 48rem, the last two into the name's line.
-					@table.Head(table.HeadProps{Class: "hidden @5xl/table:table-cell"}) {
+					@table.Head(table.HeadProps{Class: "hidden w-24 @5xl/table:table-cell"}) {
 						Provider 
 					}
-					@table.Head(table.HeadProps{Class: "hidden @4xl/table:table-cell"}) {
+					@table.Head(table.HeadProps{Class: "hidden w-48 @4xl/table:table-cell"}) {
 						EPG 
 					}
 					if lineupColumns(rows) {
-						@table.Head(table.HeadProps{Class: "hidden @6xl/table:table-cell", Attributes: templ.Attributes{"data-column": "source"}}) {
+						@table.Head(table.HeadProps{Class: "hidden w-20 @6xl/table:table-cell", Attributes: templ.Attributes{"data-column": "source"}}) {
 							Source 
 						}
 					}
-					@table.Head(table.HeadProps{Class: "hidden @6xl/table:table-cell"}) {
+					@table.Head(table.HeadProps{Class: "hidden w-36 @6xl/table:table-cell"}) {
 						Plex 
 					}
 				}
@@ -713,10 +719,12 @@ templ ChannelRowView(r ChannelRow) {
 		"data-delete-href": "/livetv/channels/" + r.Namespace + "/" + r.Name + "/delete",
 		"data-label":       "channel " + r.Number + " (" + r.DisplayName + ")",
 	}}) {
-		@table.Cell() {
+		@table.Cell(table.CellProps{Attributes: templ.Attributes{"data-select-cell": true}}) {
 			@checkbox.Checkbox(checkbox.Props{Name: "item", Value: bulkValue(r), Form: "channels-bulk", Attributes: templ.Attributes{"aria-label": "Select " + r.DisplayName, "data-channel-select": true}})
 		}
-		@table.Cell(table.CellProps{Attributes: templ.Attributes{"data-cell": "active"}}) {
+		// data-active-cell is select mode's hook (input.css): a name of its
+		// own, so the toggle restyles these cells alone.
+		@table.Cell(table.CellProps{Attributes: templ.Attributes{"data-cell": "active", "data-active-cell": true}}) {
 			{{ attrs := channelPost(r, activeVals(r)) }}
 			{{ attrs["hx-trigger"] = "click" }}
 			{{ attrs["aria-label"] = "Active" }}

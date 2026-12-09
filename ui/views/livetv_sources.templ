@@ -103,7 +103,10 @@ templ sourcesBlocks(rows []SourceRow) {
 		@collapsible.Collapsible(collapsible.Props{Attributes: templ.Attributes{"data-sources-blocks": true}}) {
 			<button type="button" data-disclosure class="flex items-center gap-1 text-subheadline font-medium text-tint" { collapsible.Trigger(ctx)... }>
 				Blocks and Categories
-				@icon.Icon("chevron-down")(icon.Props{Class: "size-4"})
+				// chevron-right, as every disclosure's: [data-disclosure]
+				// turns it 90° to point down when open (a chevron-down
+				// turned pointed left, 2026-12-08).
+				@icon.Icon("chevron-right")(icon.Props{Class: "size-4"})
 			</button>
 			@collapsible.Content(collapsible.ContentProps{Class: "mt-3 space-y-4"}) {
 				<p class="text-footnote text-label-2">Each block is one HDHomeRun device and one Plex DVR, given to Plex at its URL.</p>

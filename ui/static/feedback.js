@@ -66,8 +66,12 @@
     set: function (fraction) {
       show();
       var f = Math.min(Math.max(fraction, 0), 1);
-      root.style.setProperty("--nav-progress", String(0.1 + 0.85 * f));
-      root.setAttribute("data-progress", "");
+      // On the line itself, never <html>: an inherited custom property
+      // changed there restyles the whole document (about 115 ms on Movies'
+      // 20,000 nodes), and a fill moves it at every slice (2026-12-08).
+      var line = document.getElementById("nav-progress");
+      (line || root).style.setProperty("--nav-progress", String(0.1 + 0.85 * f));
+      if (!root.hasAttribute("data-progress")) root.setAttribute("data-progress", "");
     },
     // fillDone ends a fill's line unless a navigation has started since.
     fillDone: function () {

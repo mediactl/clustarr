@@ -57,32 +57,46 @@ html[data-with-dialog] [data-slot="alert-dialog-overlay"] {
   box-shadow: inset 0 var(--hairline) 0 var(--separator);
 }
 [data-form-dialog] [data-modal-extra] { display: flex; gap: 0.5rem; margin-right: auto; }
-/* A phone: a page sheet from the bottom. sm is as tall as its content; md and lg fill the sheet, so a
-   section a choice shows or hides does not move its top edge. */
+/* A phone: the floating sheet of input.css ("Sheets and dialogs": 8 from three edges, foot corners
+   --sheet-foot-r, the slide), every size as tall as its content up to the large detent (2026-12-08;
+   md, lg and xl were forced to the full height, 300 px of empty glass under a short form). The last
+   thing in the sheet clears the home indicator: the footer, or the body when there is none. */
 @media (max-width: 639.98px) {
   [data-slot="dialog-content"][data-form-dialog] {
-    top: auto; right: 0.5rem; bottom: calc(0.5rem + env(safe-area-inset-bottom)); left: 0.5rem; translate: none;
-    width: auto; max-width: none; max-height: calc(100dvh - 3.5rem - env(safe-area-inset-top));
-    border-radius: var(--radius-3xl);
-    --tw-enter-scale: 1; --tw-exit-scale: 1; --tw-enter-translate-y: 100%; --tw-exit-translate-y: 100%;
+    top: auto; right: 0.5rem; bottom: 0.5rem; left: 0.5rem; translate: none;
+    width: auto; max-width: none; height: auto; max-height: calc(100dvh - var(--sheet-top) - 0.5rem);
+    border-radius: var(--radius-3xl) var(--radius-3xl) var(--sheet-foot-r) var(--sheet-foot-r);
   }
-  [data-slot="dialog-content"][data-form-dialog="md"],
-  [data-slot="dialog-content"][data-form-dialog="lg"],
-  [data-slot="dialog-content"][data-form-dialog="xl"] { height: calc(100dvh - 3.5rem - env(safe-area-inset-top)); }
   [data-form-dialog] > [data-slot="dialog-header"] { padding: 1.25rem 0.75rem 0.75rem; }
-  [data-form-dialog] > [data-modal-body] { padding: 1rem; }
-  [data-form-dialog] > [data-slot="dialog-footer"] { padding: 0.75rem 1rem max(0.75rem, env(safe-area-inset-bottom)); }
+  [data-form-dialog] > [data-modal-body] { padding: 1rem 1rem max(1rem, var(--sab)); }
+  [data-form-dialog] > [data-modal-body]:not(:last-child) { padding-bottom: 1rem; }
+  [data-form-dialog] > [data-slot="dialog-footer"] { padding: 0.75rem 1rem max(0.75rem, var(--sab)); }
 }
-/* A short landscape screen (883x412): full height, the dialog's own width, tighter bars. */
+/* A short landscape screen (874x402): a centred floating card, never a slab -- 8 off the foot and
+   the top, its width inside the sensor and corner insets, radius 28 all round; it slides as the
+   portrait sheet does (centred by margins, so the slide's translate is its own). */
 @media (max-height: 32rem) and (min-width: 640px) {
   [data-slot="dialog-content"][data-form-dialog] {
-    top: 0; translate: -50% 0; height: 100dvh; max-height: 100dvh; border-radius: 0;
+    top: auto; bottom: 0.5rem; left: 0; right: 0; margin-inline: auto; translate: none;
+    height: auto; max-height: calc(100dvh - 1rem);
+    width: calc(100% - env(safe-area-inset-left) - env(safe-area-inset-right) - 1rem); /* capped by the size's max-width */
+    border-radius: var(--radius-2xl);
+    --tw-enter-opacity: 1; --tw-enter-scale: 1; --tw-exit-opacity: 1; --tw-exit-scale: 1;
+    animation: sheet-up var(--dur-4) var(--ease-sheet);
   }
-  [data-form-dialog] > [data-slot="dialog-header"] { padding-block: 0.625rem; }
-  [data-form-dialog] > [data-slot="dialog-footer"] { padding-block: 0.5rem; }
+  [data-slot="dialog-content"][data-form-dialog][data-closed] { animation: sheet-down var(--dur-3) var(--ease-sheet) forwards; }
+  [data-slot="dialog-overlay"][data-closed] { animation-duration: var(--dur-3); }
+  [data-form-dialog] > [data-slot="dialog-header"] { padding-block: 0.5rem; }
+  [data-form-dialog] > [data-slot="dialog-header"] [data-slot="dialog-description"] { -webkit-line-clamp: 1; }
+  [data-form-dialog] > [data-modal-body] { padding-bottom: max(0.75rem, var(--sab)); }
+  [data-form-dialog] > [data-modal-body]:not(:last-child) { padding-bottom: 1.25rem; }
+  [data-form-dialog] > [data-slot="dialog-footer"] { padding-block: 0.5rem max(0.75rem, var(--sab)); }
 }
-@media (prefers-reduced-motion: reduce) {
-  [data-slot="dialog-content"][data-form-dialog] { --tw-enter-translate-y: 0; --tw-exit-translate-y: 0; }
+/* Under reduced motion it fades instead (§12; the portrait sheet's is input.css's). */
+@media (max-height: 32rem) and (min-width: 640px) and (prefers-reduced-motion: reduce) {
+  [data-slot="dialog-content"][data-form-dialog] { animation-name: sheet-fade-in; animation-duration: var(--dur-2) !important; }
+  [data-slot="dialog-content"][data-form-dialog][data-closed] { animation-name: sheet-fade-out; }
+  [data-slot="dialog-overlay"][data-closed] { animation-duration: var(--dur-2) !important; }
 }
 
 /* The sheet's last row: Delete, centred, in red, a platter of its own. */

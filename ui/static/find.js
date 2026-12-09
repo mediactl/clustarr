@@ -59,6 +59,12 @@
   // and no taller than the room under it (2026-11-17: it ran off a phone's
   // right edge and widened the page, and a landscape phone's foot cut it).
   function place(p) {
+    var row = p.input.closest("#app-sidebar-mobile");
+    if (row && searching()) {
+      placeAbove(p, row);
+      return;
+    }
+    p.results.style.bottom = "";
     var r = (p.group || p.input).getBoundingClientRect();
     var vw = document.documentElement.clientWidth;
     var w = Math.min(Math.max(r.width, 320), vw - 16);
@@ -73,6 +79,51 @@
     p.results.style.left = left + "px";
     p.results.style.width = w + "px";
     p.results.style.setProperty("--find-max-h", Math.max(160, vh - top - 12) + "px");
+  }
+
+  // The phone's search (the designer, 2026-12-08, after iOS 26's Search
+  // tab): the field takes the tab bar's place at the screen's foot, so its
+  // results stand above it -- above the scope strip when that shows -- as
+  // wide as the row, from 8 above it up to 8 under the status bar, the best
+  // match on top. Until then the list opened under the field, off the
+  // screen.
+  var safeTop = 0;
+  function measureSafeTop() {
+    var probe = document.createElement("div");
+    probe.style.cssText = "position:fixed;top:0;padding-top:env(safe-area-inset-top);visibility:hidden;pointer-events:none";
+    document.body.appendChild(probe);
+    safeTop = probe.getBoundingClientRect().height;
+    probe.remove();
+  }
+  function placeAbove(p, row) {
+    var de = document.documentElement;
+    var r = row.getBoundingClientRect();
+    var top = r.top;
+    var sc = p.root.querySelector("[data-search-scope]");
+    var s = sc ? sc.getBoundingClientRect() : null;
+    if (s && s.height) top = Math.min(top, s.top);
+    var vv = window.visualViewport;
+    var ceiling = (vv ? vv.offsetTop : 0) + safeTop + 8;
+    p.results.style.top = "auto";
+    p.results.style.bottom = de.clientHeight - top + 8 + "px";
+    p.results.style.left = r.left + "px";
+    p.results.style.width = r.width + "px";
+    p.results.style.setProperty("--find-max-h", Math.max(0, top - 8 - ceiling) + "px");
+  }
+
+  // --kb is how much of the layout viewport the keyboard covers: the row
+  // rides 8 above it. It is set on the sheet, its one reader, so a change
+  // restyles the sheet alone; 0 (no keyboard, or no visualViewport) is no
+  // property at all.
+  var kb = 0;
+  function measureKeyboard() {
+    var sheet = document.getElementById("app-sidebar-mobile");
+    var vv = window.visualViewport;
+    var next = vv && searching() ? Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop)) : 0;
+    if (!sheet || next === kb) return;
+    kb = next;
+    if (kb) sheet.style.setProperty("--kb", kb + "px");
+    else sheet.style.removeProperty("--kb");
   }
 
   function close(p) {
@@ -157,7 +208,7 @@
     });
     var p = parts(b);
     if (!p) return;
-    p.input.focus();
+    p.input.focus({ preventScroll: true });
     if (b.getAttribute("data-scope") === "add") addRow(p);
     else if (p.input.value.trim()) htmx.trigger(p.input, "search");
   });
@@ -179,17 +230,14 @@
       i.focus();
       return i;
     }
-    // A phone's search circle opens the sheet as a search sheet: the box
-    // and its results, not the navigation (input.css, data-search-mode).
-    if (window.matchMedia("(max-width: 767.98px)").matches) document.documentElement.setAttribute("data-search-mode", "");
+    if (phone.matches) return openSearch(i);
+    // A tablet's overlay sidebar carries the search: open it and focus the
+    // box in the same gesture.
     if (i.offsetParent === null || i.getBoundingClientRect().right <= 0) {
       var t = document.querySelector('[data-templ-sidebar-trigger="app-sidebar"]');
       if (t) t.click();
     }
-    i.focus();
-    setTimeout(function () {
-      i.focus();
-    }, 260);
+    i.focus({ preventScroll: true });
     return i;
   }
   function closePhone() {
@@ -197,6 +245,109 @@
     var p = i ? parts(i) : null;
     if (p) close(p);
   }
+
+  // A phone's search circle opens the sidebar's sheet as the search alone
+  // (input.css: html[data-search-mode] hides the tab bar, the sheet's own
+  // data-search-row makes it the row, so the switch restyles only the
+  // sheet): one layer, so a menu that is open
+  // closes first and an open dialog refuses it; the field takes focus in
+  // the press's own task, so iOS raises the keyboard, and the page behind
+  // does not move. It ends with its sheet (dialog-close below): Escape, the
+  // close circle, a press on the scrim, or a navigation (shell.js).
+  var phone = window.matchMedia("(max-width: 767.98px)");
+  var opened = null; // { y }: where the page stood when the search opened
+  var leaving = false; // the search ends with a navigation: focus stays put
+  function searching() {
+    return document.documentElement.hasAttribute("data-search-mode");
+  }
+  function sheetEl() {
+    return document.getElementById("app-sidebar-mobile");
+  }
+  function closeCircle(sheet) {
+    return sheet ? sheet.querySelector('[data-sidebar="header"] [data-templ-dialog-close]') : null;
+  }
+  function openSearch(i) {
+    var dialog = window.templ && window.templ.dialog;
+    var sheet = sheetEl();
+    if (searching() && sheet && dialog && dialog.isOpen(sheet)) {
+      i.focus({ preventScroll: true });
+      return i;
+    }
+    if (document.querySelector('[data-slot="dialog-content"][data-open], [data-slot="alert-dialog-content"][data-open]')) return null;
+    var shell = window.clustarr || {};
+    if (shell.closePopups) shell.closePopups();
+    opened = { y: window.scrollY };
+    leaving = false;
+    measureSafeTop();
+    document.documentElement.setAttribute("data-search-mode", "");
+    if (sheet) sheet.setAttribute("data-search-row", "");
+    measureKeyboard();
+    var x = closeCircle(sheet);
+    if (x) x.setAttribute("aria-label", "Close Search");
+    if (window.templ && window.templ.sidebar) window.templ.sidebar.setOpenMobile(true, "app-sidebar");
+    i.focus({ preventScroll: true });
+    // The sheet's focus manager queues its first tabbable (the close
+    // circle) for the next frame; queued after it, this cancels it.
+    queueMicrotask(function () {
+      var fm = window.templ && window.templ.focusManager;
+      if (fm && fm.enqueueFocus && searching()) fm.enqueueFocus(i, { preventScroll: true, sync: true });
+    });
+    if (window.scrollY !== opened.y) window.scrollTo(0, opened.y);
+    return i;
+  }
+  // endSearch closes the search's sheet; the search itself ends once the
+  // sheet has gone (finishSearch). nav: a navigation ends it, so focus is
+  // the new page's, not the search circle's.
+  function endSearch(nav) {
+    if (!searching()) return;
+    if (nav) leaving = true;
+    var dialog = window.templ && window.templ.dialog;
+    var sheet = sheetEl();
+    if (sheet && dialog && dialog.isOpen(sheet)) {
+      if (window.templ.sidebar) window.templ.sidebar.setOpenMobile(false, "app-sidebar");
+      else dialog.close(sheet);
+    } else {
+      finishSearch();
+    }
+  }
+  function finishSearch() {
+    if (!searching()) return;
+    document.documentElement.removeAttribute("data-search-mode");
+    measureKeyboard();
+    var sheet = sheetEl();
+    if (sheet) sheet.removeAttribute("data-search-row");
+    var x = closeCircle(sheet);
+    if (x) x.setAttribute("aria-label", "Close");
+    var i = input();
+    var p = i ? parts(i) : null;
+    if (p) {
+      close(p);
+      p.input.value = "";
+      if (p.count) p.count.textContent = "";
+      p.results.style.bottom = "";
+    }
+    var was = opened;
+    opened = null;
+    if (leaving) {
+      leaving = false;
+      return;
+    }
+    // After the focus manager's own return (a microtask): focus comes home
+    // to the tab bar's search circle, and the page is where it was. A jump
+    // of half a screen or more is put back; a smaller move is the browser's
+    // scroll anchoring keeping the view still while a grid still filling
+    // grew above it, and putting that back would move the view.
+    setTimeout(function () {
+      var circle = document.querySelector("[data-tabbar] [data-find-open-button]");
+      if (circle) circle.focus({ preventScroll: true });
+      if (was && Math.abs(window.scrollY - was.y) >= window.innerHeight / 2) window.scrollTo(0, was.y);
+    }, 0);
+  }
+  document.addEventListener("dialog-close", function (e) {
+    if (e.target && e.target.id === "app-sidebar-mobile") finishSearch();
+  });
+  window.clustarr = window.clustarr || {};
+  window.clustarr.endSearch = endSearch;
 
   // An emptied box answers nothing (the handler sends no count), so the
   // count is cleared here.
@@ -226,9 +377,15 @@
       case "Enter":
         if (!opts.length) return;
         e.preventDefault();
-        window.location.assign(opts[Math.max(i, 0)].getAttribute("href"));
+        // A click, so htmx's boost takes it as a tap on the row would be:
+        // a navigation in place, which ends the phone's search (shell.js).
+        opts[Math.max(i, 0)].click();
         break;
       case "Escape":
+        if (searching()) {
+          endSearch();
+          break;
+        }
         if (e.target.value === "") {
           closePhone();
           collapse();
@@ -256,7 +413,16 @@
   window.addEventListener("resize", placeAll);
   window.addEventListener("scroll", placeAll, true);
 
-  if (window.visualViewport) window.visualViewport.addEventListener("resize", placeAll);
+  // The keyboard moves the visual viewport: the phone's row rides it, and
+  // its results follow.
+  function followViewport() {
+    if (searching()) measureKeyboard();
+    placeAll();
+  }
+  if (window.visualViewport) {
+    window.visualViewport.addEventListener("resize", followViewport);
+    window.visualViewport.addEventListener("scroll", followViewport);
+  }
 
   document.addEventListener("click", function (e) {
     var t = e.target && e.target.closest ? e.target : null;
@@ -278,6 +444,7 @@
     if (e.detail && e.detail.target && e.detail.target.id === "page-body") {
       closePhone();
       collapse();
+      endSearch(true);
     }
     home();
   });
@@ -288,7 +455,9 @@
     if (e.key !== "/" || e.ctrlKey || e.metaKey || e.altKey) return;
     var a = document.activeElement;
     if (a && (a.matches("input, textarea, select") || a.isContentEditable)) return;
-    if (document.querySelector('[role="dialog"]:not([hidden]), [role="alertdialog"]:not([hidden])')) return;
+    // An open dialog, not a mounted one: the phone's sheet is a dialog
+    // whose portal hides it, and it matched ":not([hidden])" always.
+    if (document.querySelector('[role="dialog"][data-open], [role="alertdialog"][data-open]')) return;
     var box = input();
     if (!box) return;
     e.preventDefault();
