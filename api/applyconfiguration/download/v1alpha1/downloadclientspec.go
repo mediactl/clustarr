@@ -28,7 +28,7 @@ import (
 // with apply.
 //
 // DownloadClientSpec defines the desired state of DownloadClient. Exactly one
-// of torrent or usenet is set, selected by protocol.
+// of torrent, usenet or direct is set, selected by protocol.
 type DownloadClientSpecApplyConfiguration struct {
 	// Protocol selects which engine this client runs. It is immutable: change
 	// the protocol by creating a new DownloadClient.
@@ -51,12 +51,14 @@ type DownloadClientSpecApplyConfiguration struct {
 	Torrent *TorrentSpecApplyConfiguration `json:"torrent,omitempty"`
 	// Usenet configures the NNTP engine. Required when protocol is usenet.
 	Usenet *UsenetSpecApplyConfiguration `json:"usenet,omitempty"`
+	// Direct configures the direct engine. Required when protocol is direct.
+	Direct *DirectSpecApplyConfiguration `json:"direct,omitempty"`
 	// Resources is the resource requirements of each engine replica. When
 	// it sets no memory limit the engine still gets one, its protocol's
 	// default (the manager's --engine-memory-limit-usenet, 8Gi, or
-	// --engine-memory-limit-torrent, 2Gi; or the memory request when that is
-	// higher), with a 512Mi memory request when it sets none. Its Go memory
-	// limit is 90% of the memory limit either way.
+	// --engine-memory-limit-torrent, 2Gi; 512Mi for a direct engine; or the
+	// memory request when that is higher), with a 512Mi memory request when
+	// it sets none. Its Go memory limit is 90% of the memory limit either way.
 	Resources *v1.ResourceRequirements `json:"resources,omitempty"`
 	// NodeSelector constrains the engine replicas to matching nodes.
 	NodeSelector map[string]string `json:"nodeSelector,omitempty"`
@@ -129,6 +131,14 @@ func (b *DownloadClientSpecApplyConfiguration) WithTorrent(value *TorrentSpecApp
 // If called multiple times, the Usenet field is set to the value of the last call.
 func (b *DownloadClientSpecApplyConfiguration) WithUsenet(value *UsenetSpecApplyConfiguration) *DownloadClientSpecApplyConfiguration {
 	b.Usenet = value
+	return b
+}
+
+// WithDirect sets the Direct field in the declarative configuration to the given value
+// and returns the receiver, so that objects can be built by chaining "With" function invocations.
+// If called multiple times, the Direct field is set to the value of the last call.
+func (b *DownloadClientSpecApplyConfiguration) WithDirect(value *DirectSpecApplyConfiguration) *DownloadClientSpecApplyConfiguration {
+	b.Direct = value
 	return b
 }
 

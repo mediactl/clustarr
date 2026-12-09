@@ -249,6 +249,54 @@ func (x *GenericIndexer) GetApiPath() string {
 	return ""
 }
 
+// LibgenIndexer is Library Genesis as an indexer: a search of the library's
+// catalogue, whose releases are direct downloads (ADR-0031).
+type LibgenIndexer struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// mirrors are the other domains asked after base_url, each
+	// "https://host"; none means every mirror known.
+	Mirrors       []string `protobuf:"bytes,1,rep,name=mirrors,proto3" json:"mirrors,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *LibgenIndexer) Reset() {
+	*x = LibgenIndexer{}
+	mi := &file_clustarr_v1_indexers_proto_msgTypes[1]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *LibgenIndexer) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*LibgenIndexer) ProtoMessage() {}
+
+func (x *LibgenIndexer) ProtoReflect() protoreflect.Message {
+	mi := &file_clustarr_v1_indexers_proto_msgTypes[1]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use LibgenIndexer.ProtoReflect.Descriptor instead.
+func (*LibgenIndexer) Descriptor() ([]byte, []int) {
+	return file_clustarr_v1_indexers_proto_rawDescGZIP(), []int{1}
+}
+
+func (x *LibgenIndexer) GetMirrors() []string {
+	if x != nil {
+		return x.Mirrors
+	}
+	return nil
+}
+
 // IndexerLimits are the queries and grabs an indexer allows in a unit of
 // time.
 type IndexerLimits struct {
@@ -262,7 +310,7 @@ type IndexerLimits struct {
 
 func (x *IndexerLimits) Reset() {
 	*x = IndexerLimits{}
-	mi := &file_clustarr_v1_indexers_proto_msgTypes[1]
+	mi := &file_clustarr_v1_indexers_proto_msgTypes[2]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -274,7 +322,7 @@ func (x *IndexerLimits) String() string {
 func (*IndexerLimits) ProtoMessage() {}
 
 func (x *IndexerLimits) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_indexers_proto_msgTypes[1]
+	mi := &file_clustarr_v1_indexers_proto_msgTypes[2]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -287,7 +335,7 @@ func (x *IndexerLimits) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use IndexerLimits.ProtoReflect.Descriptor instead.
 func (*IndexerLimits) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_indexers_proto_rawDescGZIP(), []int{1}
+	return file_clustarr_v1_indexers_proto_rawDescGZIP(), []int{2}
 }
 
 func (x *IndexerLimits) GetQueryLimit() int32 {
@@ -313,7 +361,7 @@ func (x *IndexerLimits) GetUnit() LimitUnit {
 
 // Indexer is one site releases are searched on. It is one of a bundled
 // definition (definition), an IndexerDefinition object (definition_ref),
-// or a generic indexer.
+// a generic indexer, or Library Genesis (libgen).
 type Indexer struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
@@ -344,8 +392,9 @@ type Indexer struct {
 	SeedCriteria              *SeedCriteria `protobuf:"bytes,23,opt,name=seed_criteria,json=seedCriteria,proto3" json:"seed_criteria,omitempty"`
 	// download_client is the id of the client its grabs go to; unset for
 	// the protocol's own.
-	DownloadClient *string  `protobuf:"bytes,24,opt,name=download_client,json=downloadClient,proto3,oneof" json:"download_client,omitempty"`
-	Tags           []string `protobuf:"bytes,25,rep,name=tags,proto3" json:"tags,omitempty"`
+	DownloadClient *string        `protobuf:"bytes,24,opt,name=download_client,json=downloadClient,proto3,oneof" json:"download_client,omitempty"`
+	Tags           []string       `protobuf:"bytes,25,rep,name=tags,proto3" json:"tags,omitempty"`
+	Libgen         *LibgenIndexer `protobuf:"bytes,26,opt,name=libgen,proto3" json:"libgen,omitempty"`
 	// state is output only.
 	State         *IndexerState          `protobuf:"bytes,40,opt,name=state,proto3" json:"state,omitempty"`
 	CreatedAt     *timestamppb.Timestamp `protobuf:"bytes,50,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
@@ -356,7 +405,7 @@ type Indexer struct {
 
 func (x *Indexer) Reset() {
 	*x = Indexer{}
-	mi := &file_clustarr_v1_indexers_proto_msgTypes[2]
+	mi := &file_clustarr_v1_indexers_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -368,7 +417,7 @@ func (x *Indexer) String() string {
 func (*Indexer) ProtoMessage() {}
 
 func (x *Indexer) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_indexers_proto_msgTypes[2]
+	mi := &file_clustarr_v1_indexers_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -381,7 +430,7 @@ func (x *Indexer) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Indexer.ProtoReflect.Descriptor instead.
 func (*Indexer) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_indexers_proto_rawDescGZIP(), []int{2}
+	return file_clustarr_v1_indexers_proto_rawDescGZIP(), []int{3}
 }
 
 func (x *Indexer) GetId() string {
@@ -559,6 +608,13 @@ func (x *Indexer) GetTags() []string {
 	return nil
 }
 
+func (x *Indexer) GetLibgen() *LibgenIndexer {
+	if x != nil {
+		return x.Libgen
+	}
+	return nil
+}
+
 func (x *Indexer) GetState() *IndexerState {
 	if x != nil {
 		return x.State
@@ -590,7 +646,7 @@ type IndexerSubCategory struct {
 
 func (x *IndexerSubCategory) Reset() {
 	*x = IndexerSubCategory{}
-	mi := &file_clustarr_v1_indexers_proto_msgTypes[3]
+	mi := &file_clustarr_v1_indexers_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -602,7 +658,7 @@ func (x *IndexerSubCategory) String() string {
 func (*IndexerSubCategory) ProtoMessage() {}
 
 func (x *IndexerSubCategory) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_indexers_proto_msgTypes[3]
+	mi := &file_clustarr_v1_indexers_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -615,7 +671,7 @@ func (x *IndexerSubCategory) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use IndexerSubCategory.ProtoReflect.Descriptor instead.
 func (*IndexerSubCategory) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_indexers_proto_rawDescGZIP(), []int{3}
+	return file_clustarr_v1_indexers_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *IndexerSubCategory) GetId() int32 {
@@ -643,7 +699,7 @@ type IndexerCategory struct {
 
 func (x *IndexerCategory) Reset() {
 	*x = IndexerCategory{}
-	mi := &file_clustarr_v1_indexers_proto_msgTypes[4]
+	mi := &file_clustarr_v1_indexers_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -655,7 +711,7 @@ func (x *IndexerCategory) String() string {
 func (*IndexerCategory) ProtoMessage() {}
 
 func (x *IndexerCategory) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_indexers_proto_msgTypes[4]
+	mi := &file_clustarr_v1_indexers_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -668,7 +724,7 @@ func (x *IndexerCategory) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use IndexerCategory.ProtoReflect.Descriptor instead.
 func (*IndexerCategory) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_indexers_proto_rawDescGZIP(), []int{4}
+	return file_clustarr_v1_indexers_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *IndexerCategory) GetId() int32 {
@@ -708,7 +764,7 @@ type IndexerCaps struct {
 
 func (x *IndexerCaps) Reset() {
 	*x = IndexerCaps{}
-	mi := &file_clustarr_v1_indexers_proto_msgTypes[5]
+	mi := &file_clustarr_v1_indexers_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -720,7 +776,7 @@ func (x *IndexerCaps) String() string {
 func (*IndexerCaps) ProtoMessage() {}
 
 func (x *IndexerCaps) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_indexers_proto_msgTypes[5]
+	mi := &file_clustarr_v1_indexers_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -733,7 +789,7 @@ func (x *IndexerCaps) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use IndexerCaps.ProtoReflect.Descriptor instead.
 func (*IndexerCaps) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_indexers_proto_rawDescGZIP(), []int{5}
+	return file_clustarr_v1_indexers_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *IndexerCaps) GetModes() map[string]*StringList {
@@ -796,7 +852,7 @@ type IndexerState struct {
 
 func (x *IndexerState) Reset() {
 	*x = IndexerState{}
-	mi := &file_clustarr_v1_indexers_proto_msgTypes[6]
+	mi := &file_clustarr_v1_indexers_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -808,7 +864,7 @@ func (x *IndexerState) String() string {
 func (*IndexerState) ProtoMessage() {}
 
 func (x *IndexerState) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_indexers_proto_msgTypes[6]
+	mi := &file_clustarr_v1_indexers_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -821,7 +877,7 @@ func (x *IndexerState) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use IndexerState.ProtoReflect.Descriptor instead.
 func (*IndexerState) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_indexers_proto_rawDescGZIP(), []int{6}
+	return file_clustarr_v1_indexers_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *IndexerState) GetConditions() []*Condition {
@@ -948,7 +1004,7 @@ type IndexerDefinition struct {
 
 func (x *IndexerDefinition) Reset() {
 	*x = IndexerDefinition{}
-	mi := &file_clustarr_v1_indexers_proto_msgTypes[7]
+	mi := &file_clustarr_v1_indexers_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -960,7 +1016,7 @@ func (x *IndexerDefinition) String() string {
 func (*IndexerDefinition) ProtoMessage() {}
 
 func (x *IndexerDefinition) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_indexers_proto_msgTypes[7]
+	mi := &file_clustarr_v1_indexers_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -973,7 +1029,7 @@ func (x *IndexerDefinition) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use IndexerDefinition.ProtoReflect.Descriptor instead.
 func (*IndexerDefinition) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_indexers_proto_rawDescGZIP(), []int{7}
+	return file_clustarr_v1_indexers_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *IndexerDefinition) GetId() string {
@@ -1028,7 +1084,7 @@ type IndexerCapsSummary struct {
 
 func (x *IndexerCapsSummary) Reset() {
 	*x = IndexerCapsSummary{}
-	mi := &file_clustarr_v1_indexers_proto_msgTypes[8]
+	mi := &file_clustarr_v1_indexers_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1040,7 +1096,7 @@ func (x *IndexerCapsSummary) String() string {
 func (*IndexerCapsSummary) ProtoMessage() {}
 
 func (x *IndexerCapsSummary) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_indexers_proto_msgTypes[8]
+	mi := &file_clustarr_v1_indexers_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1053,7 +1109,7 @@ func (x *IndexerCapsSummary) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use IndexerCapsSummary.ProtoReflect.Descriptor instead.
 func (*IndexerCapsSummary) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_indexers_proto_rawDescGZIP(), []int{8}
+	return file_clustarr_v1_indexers_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *IndexerCapsSummary) GetModes() map[string]*StringList {
@@ -1087,7 +1143,7 @@ type IndexerDefinitionState struct {
 
 func (x *IndexerDefinitionState) Reset() {
 	*x = IndexerDefinitionState{}
-	mi := &file_clustarr_v1_indexers_proto_msgTypes[9]
+	mi := &file_clustarr_v1_indexers_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1099,7 +1155,7 @@ func (x *IndexerDefinitionState) String() string {
 func (*IndexerDefinitionState) ProtoMessage() {}
 
 func (x *IndexerDefinitionState) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_indexers_proto_msgTypes[9]
+	mi := &file_clustarr_v1_indexers_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1112,7 +1168,7 @@ func (x *IndexerDefinitionState) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use IndexerDefinitionState.ProtoReflect.Descriptor instead.
 func (*IndexerDefinitionState) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_indexers_proto_rawDescGZIP(), []int{9}
+	return file_clustarr_v1_indexers_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *IndexerDefinitionState) GetConditions() []*Condition {
@@ -1200,7 +1256,7 @@ type IndexerProxy struct {
 
 func (x *IndexerProxy) Reset() {
 	*x = IndexerProxy{}
-	mi := &file_clustarr_v1_indexers_proto_msgTypes[10]
+	mi := &file_clustarr_v1_indexers_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1212,7 +1268,7 @@ func (x *IndexerProxy) String() string {
 func (*IndexerProxy) ProtoMessage() {}
 
 func (x *IndexerProxy) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_indexers_proto_msgTypes[10]
+	mi := &file_clustarr_v1_indexers_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1225,7 +1281,7 @@ func (x *IndexerProxy) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use IndexerProxy.ProtoReflect.Descriptor instead.
 func (*IndexerProxy) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_indexers_proto_rawDescGZIP(), []int{10}
+	return file_clustarr_v1_indexers_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *IndexerProxy) GetId() string {
@@ -1309,7 +1365,7 @@ type IndexerProxyState struct {
 
 func (x *IndexerProxyState) Reset() {
 	*x = IndexerProxyState{}
-	mi := &file_clustarr_v1_indexers_proto_msgTypes[11]
+	mi := &file_clustarr_v1_indexers_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1321,7 +1377,7 @@ func (x *IndexerProxyState) String() string {
 func (*IndexerProxyState) ProtoMessage() {}
 
 func (x *IndexerProxyState) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_indexers_proto_msgTypes[11]
+	mi := &file_clustarr_v1_indexers_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1334,7 +1390,7 @@ func (x *IndexerProxyState) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use IndexerProxyState.ProtoReflect.Descriptor instead.
 func (*IndexerProxyState) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_indexers_proto_rawDescGZIP(), []int{11}
+	return file_clustarr_v1_indexers_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *IndexerProxyState) GetConditions() []*Condition {
@@ -1367,7 +1423,7 @@ type GetIndexerRequest struct {
 
 func (x *GetIndexerRequest) Reset() {
 	*x = GetIndexerRequest{}
-	mi := &file_clustarr_v1_indexers_proto_msgTypes[12]
+	mi := &file_clustarr_v1_indexers_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1379,7 +1435,7 @@ func (x *GetIndexerRequest) String() string {
 func (*GetIndexerRequest) ProtoMessage() {}
 
 func (x *GetIndexerRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_indexers_proto_msgTypes[12]
+	mi := &file_clustarr_v1_indexers_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1392,7 +1448,7 @@ func (x *GetIndexerRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetIndexerRequest.ProtoReflect.Descriptor instead.
 func (*GetIndexerRequest) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_indexers_proto_rawDescGZIP(), []int{12}
+	return file_clustarr_v1_indexers_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *GetIndexerRequest) GetId() string {
@@ -1412,7 +1468,7 @@ type ListIndexersRequest struct {
 
 func (x *ListIndexersRequest) Reset() {
 	*x = ListIndexersRequest{}
-	mi := &file_clustarr_v1_indexers_proto_msgTypes[13]
+	mi := &file_clustarr_v1_indexers_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1424,7 +1480,7 @@ func (x *ListIndexersRequest) String() string {
 func (*ListIndexersRequest) ProtoMessage() {}
 
 func (x *ListIndexersRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_indexers_proto_msgTypes[13]
+	mi := &file_clustarr_v1_indexers_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1437,7 +1493,7 @@ func (x *ListIndexersRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListIndexersRequest.ProtoReflect.Descriptor instead.
 func (*ListIndexersRequest) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_indexers_proto_rawDescGZIP(), []int{13}
+	return file_clustarr_v1_indexers_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *ListIndexersRequest) GetPageSize() int32 {
@@ -1464,7 +1520,7 @@ type ListIndexersResponse struct {
 
 func (x *ListIndexersResponse) Reset() {
 	*x = ListIndexersResponse{}
-	mi := &file_clustarr_v1_indexers_proto_msgTypes[14]
+	mi := &file_clustarr_v1_indexers_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1476,7 +1532,7 @@ func (x *ListIndexersResponse) String() string {
 func (*ListIndexersResponse) ProtoMessage() {}
 
 func (x *ListIndexersResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_indexers_proto_msgTypes[14]
+	mi := &file_clustarr_v1_indexers_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1489,7 +1545,7 @@ func (x *ListIndexersResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListIndexersResponse.ProtoReflect.Descriptor instead.
 func (*ListIndexersResponse) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_indexers_proto_rawDescGZIP(), []int{14}
+	return file_clustarr_v1_indexers_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *ListIndexersResponse) GetIndexers() []*Indexer {
@@ -1519,7 +1575,7 @@ type CreateIndexerRequest struct {
 
 func (x *CreateIndexerRequest) Reset() {
 	*x = CreateIndexerRequest{}
-	mi := &file_clustarr_v1_indexers_proto_msgTypes[15]
+	mi := &file_clustarr_v1_indexers_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1531,7 +1587,7 @@ func (x *CreateIndexerRequest) String() string {
 func (*CreateIndexerRequest) ProtoMessage() {}
 
 func (x *CreateIndexerRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_indexers_proto_msgTypes[15]
+	mi := &file_clustarr_v1_indexers_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1544,7 +1600,7 @@ func (x *CreateIndexerRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateIndexerRequest.ProtoReflect.Descriptor instead.
 func (*CreateIndexerRequest) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_indexers_proto_rawDescGZIP(), []int{15}
+	return file_clustarr_v1_indexers_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *CreateIndexerRequest) GetIndexer() *Indexer {
@@ -1580,7 +1636,7 @@ type UpdateIndexerRequest struct {
 
 func (x *UpdateIndexerRequest) Reset() {
 	*x = UpdateIndexerRequest{}
-	mi := &file_clustarr_v1_indexers_proto_msgTypes[16]
+	mi := &file_clustarr_v1_indexers_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1592,7 +1648,7 @@ func (x *UpdateIndexerRequest) String() string {
 func (*UpdateIndexerRequest) ProtoMessage() {}
 
 func (x *UpdateIndexerRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_indexers_proto_msgTypes[16]
+	mi := &file_clustarr_v1_indexers_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1605,7 +1661,7 @@ func (x *UpdateIndexerRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateIndexerRequest.ProtoReflect.Descriptor instead.
 func (*UpdateIndexerRequest) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_indexers_proto_rawDescGZIP(), []int{16}
+	return file_clustarr_v1_indexers_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *UpdateIndexerRequest) GetIndexer() *Indexer {
@@ -1638,7 +1694,7 @@ type DeleteIndexerRequest struct {
 
 func (x *DeleteIndexerRequest) Reset() {
 	*x = DeleteIndexerRequest{}
-	mi := &file_clustarr_v1_indexers_proto_msgTypes[17]
+	mi := &file_clustarr_v1_indexers_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1650,7 +1706,7 @@ func (x *DeleteIndexerRequest) String() string {
 func (*DeleteIndexerRequest) ProtoMessage() {}
 
 func (x *DeleteIndexerRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_indexers_proto_msgTypes[17]
+	mi := &file_clustarr_v1_indexers_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1663,7 +1719,7 @@ func (x *DeleteIndexerRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteIndexerRequest.ProtoReflect.Descriptor instead.
 func (*DeleteIndexerRequest) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_indexers_proto_rawDescGZIP(), []int{17}
+	return file_clustarr_v1_indexers_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *DeleteIndexerRequest) GetId() string {
@@ -1681,7 +1737,7 @@ type DeleteIndexerResponse struct {
 
 func (x *DeleteIndexerResponse) Reset() {
 	*x = DeleteIndexerResponse{}
-	mi := &file_clustarr_v1_indexers_proto_msgTypes[18]
+	mi := &file_clustarr_v1_indexers_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1693,7 +1749,7 @@ func (x *DeleteIndexerResponse) String() string {
 func (*DeleteIndexerResponse) ProtoMessage() {}
 
 func (x *DeleteIndexerResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_indexers_proto_msgTypes[18]
+	mi := &file_clustarr_v1_indexers_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1706,7 +1762,7 @@ func (x *DeleteIndexerResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteIndexerResponse.ProtoReflect.Descriptor instead.
 func (*DeleteIndexerResponse) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_indexers_proto_rawDescGZIP(), []int{18}
+	return file_clustarr_v1_indexers_proto_rawDescGZIP(), []int{19}
 }
 
 type GetIndexerDefinitionRequest struct {
@@ -1718,7 +1774,7 @@ type GetIndexerDefinitionRequest struct {
 
 func (x *GetIndexerDefinitionRequest) Reset() {
 	*x = GetIndexerDefinitionRequest{}
-	mi := &file_clustarr_v1_indexers_proto_msgTypes[19]
+	mi := &file_clustarr_v1_indexers_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1730,7 +1786,7 @@ func (x *GetIndexerDefinitionRequest) String() string {
 func (*GetIndexerDefinitionRequest) ProtoMessage() {}
 
 func (x *GetIndexerDefinitionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_indexers_proto_msgTypes[19]
+	mi := &file_clustarr_v1_indexers_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1743,7 +1799,7 @@ func (x *GetIndexerDefinitionRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetIndexerDefinitionRequest.ProtoReflect.Descriptor instead.
 func (*GetIndexerDefinitionRequest) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_indexers_proto_rawDescGZIP(), []int{19}
+	return file_clustarr_v1_indexers_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *GetIndexerDefinitionRequest) GetId() string {
@@ -1763,7 +1819,7 @@ type ListIndexerDefinitionsRequest struct {
 
 func (x *ListIndexerDefinitionsRequest) Reset() {
 	*x = ListIndexerDefinitionsRequest{}
-	mi := &file_clustarr_v1_indexers_proto_msgTypes[20]
+	mi := &file_clustarr_v1_indexers_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1775,7 +1831,7 @@ func (x *ListIndexerDefinitionsRequest) String() string {
 func (*ListIndexerDefinitionsRequest) ProtoMessage() {}
 
 func (x *ListIndexerDefinitionsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_indexers_proto_msgTypes[20]
+	mi := &file_clustarr_v1_indexers_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1788,7 +1844,7 @@ func (x *ListIndexerDefinitionsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListIndexerDefinitionsRequest.ProtoReflect.Descriptor instead.
 func (*ListIndexerDefinitionsRequest) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_indexers_proto_rawDescGZIP(), []int{20}
+	return file_clustarr_v1_indexers_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *ListIndexerDefinitionsRequest) GetPageSize() int32 {
@@ -1815,7 +1871,7 @@ type ListIndexerDefinitionsResponse struct {
 
 func (x *ListIndexerDefinitionsResponse) Reset() {
 	*x = ListIndexerDefinitionsResponse{}
-	mi := &file_clustarr_v1_indexers_proto_msgTypes[21]
+	mi := &file_clustarr_v1_indexers_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1827,7 +1883,7 @@ func (x *ListIndexerDefinitionsResponse) String() string {
 func (*ListIndexerDefinitionsResponse) ProtoMessage() {}
 
 func (x *ListIndexerDefinitionsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_indexers_proto_msgTypes[21]
+	mi := &file_clustarr_v1_indexers_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1840,7 +1896,7 @@ func (x *ListIndexerDefinitionsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListIndexerDefinitionsResponse.ProtoReflect.Descriptor instead.
 func (*ListIndexerDefinitionsResponse) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_indexers_proto_rawDescGZIP(), []int{21}
+	return file_clustarr_v1_indexers_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *ListIndexerDefinitionsResponse) GetIndexerDefinitions() []*IndexerDefinition {
@@ -1867,7 +1923,7 @@ type CreateIndexerDefinitionRequest struct {
 
 func (x *CreateIndexerDefinitionRequest) Reset() {
 	*x = CreateIndexerDefinitionRequest{}
-	mi := &file_clustarr_v1_indexers_proto_msgTypes[22]
+	mi := &file_clustarr_v1_indexers_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1879,7 +1935,7 @@ func (x *CreateIndexerDefinitionRequest) String() string {
 func (*CreateIndexerDefinitionRequest) ProtoMessage() {}
 
 func (x *CreateIndexerDefinitionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_indexers_proto_msgTypes[22]
+	mi := &file_clustarr_v1_indexers_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1892,7 +1948,7 @@ func (x *CreateIndexerDefinitionRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateIndexerDefinitionRequest.ProtoReflect.Descriptor instead.
 func (*CreateIndexerDefinitionRequest) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_indexers_proto_rawDescGZIP(), []int{22}
+	return file_clustarr_v1_indexers_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *CreateIndexerDefinitionRequest) GetIndexerDefinition() *IndexerDefinition {
@@ -1918,7 +1974,7 @@ type UpdateIndexerDefinitionRequest struct {
 
 func (x *UpdateIndexerDefinitionRequest) Reset() {
 	*x = UpdateIndexerDefinitionRequest{}
-	mi := &file_clustarr_v1_indexers_proto_msgTypes[23]
+	mi := &file_clustarr_v1_indexers_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1930,7 +1986,7 @@ func (x *UpdateIndexerDefinitionRequest) String() string {
 func (*UpdateIndexerDefinitionRequest) ProtoMessage() {}
 
 func (x *UpdateIndexerDefinitionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_indexers_proto_msgTypes[23]
+	mi := &file_clustarr_v1_indexers_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1943,7 +1999,7 @@ func (x *UpdateIndexerDefinitionRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateIndexerDefinitionRequest.ProtoReflect.Descriptor instead.
 func (*UpdateIndexerDefinitionRequest) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_indexers_proto_rawDescGZIP(), []int{23}
+	return file_clustarr_v1_indexers_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *UpdateIndexerDefinitionRequest) GetIndexerDefinition() *IndexerDefinition {
@@ -1969,7 +2025,7 @@ type DeleteIndexerDefinitionRequest struct {
 
 func (x *DeleteIndexerDefinitionRequest) Reset() {
 	*x = DeleteIndexerDefinitionRequest{}
-	mi := &file_clustarr_v1_indexers_proto_msgTypes[24]
+	mi := &file_clustarr_v1_indexers_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1981,7 +2037,7 @@ func (x *DeleteIndexerDefinitionRequest) String() string {
 func (*DeleteIndexerDefinitionRequest) ProtoMessage() {}
 
 func (x *DeleteIndexerDefinitionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_indexers_proto_msgTypes[24]
+	mi := &file_clustarr_v1_indexers_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1994,7 +2050,7 @@ func (x *DeleteIndexerDefinitionRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteIndexerDefinitionRequest.ProtoReflect.Descriptor instead.
 func (*DeleteIndexerDefinitionRequest) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_indexers_proto_rawDescGZIP(), []int{24}
+	return file_clustarr_v1_indexers_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *DeleteIndexerDefinitionRequest) GetId() string {
@@ -2012,7 +2068,7 @@ type DeleteIndexerDefinitionResponse struct {
 
 func (x *DeleteIndexerDefinitionResponse) Reset() {
 	*x = DeleteIndexerDefinitionResponse{}
-	mi := &file_clustarr_v1_indexers_proto_msgTypes[25]
+	mi := &file_clustarr_v1_indexers_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2024,7 +2080,7 @@ func (x *DeleteIndexerDefinitionResponse) String() string {
 func (*DeleteIndexerDefinitionResponse) ProtoMessage() {}
 
 func (x *DeleteIndexerDefinitionResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_indexers_proto_msgTypes[25]
+	mi := &file_clustarr_v1_indexers_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2037,7 +2093,7 @@ func (x *DeleteIndexerDefinitionResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteIndexerDefinitionResponse.ProtoReflect.Descriptor instead.
 func (*DeleteIndexerDefinitionResponse) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_indexers_proto_rawDescGZIP(), []int{25}
+	return file_clustarr_v1_indexers_proto_rawDescGZIP(), []int{26}
 }
 
 type GetIndexerProxyRequest struct {
@@ -2049,7 +2105,7 @@ type GetIndexerProxyRequest struct {
 
 func (x *GetIndexerProxyRequest) Reset() {
 	*x = GetIndexerProxyRequest{}
-	mi := &file_clustarr_v1_indexers_proto_msgTypes[26]
+	mi := &file_clustarr_v1_indexers_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2061,7 +2117,7 @@ func (x *GetIndexerProxyRequest) String() string {
 func (*GetIndexerProxyRequest) ProtoMessage() {}
 
 func (x *GetIndexerProxyRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_indexers_proto_msgTypes[26]
+	mi := &file_clustarr_v1_indexers_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2074,7 +2130,7 @@ func (x *GetIndexerProxyRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetIndexerProxyRequest.ProtoReflect.Descriptor instead.
 func (*GetIndexerProxyRequest) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_indexers_proto_rawDescGZIP(), []int{26}
+	return file_clustarr_v1_indexers_proto_rawDescGZIP(), []int{27}
 }
 
 func (x *GetIndexerProxyRequest) GetId() string {
@@ -2094,7 +2150,7 @@ type ListIndexerProxiesRequest struct {
 
 func (x *ListIndexerProxiesRequest) Reset() {
 	*x = ListIndexerProxiesRequest{}
-	mi := &file_clustarr_v1_indexers_proto_msgTypes[27]
+	mi := &file_clustarr_v1_indexers_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2106,7 +2162,7 @@ func (x *ListIndexerProxiesRequest) String() string {
 func (*ListIndexerProxiesRequest) ProtoMessage() {}
 
 func (x *ListIndexerProxiesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_indexers_proto_msgTypes[27]
+	mi := &file_clustarr_v1_indexers_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2119,7 +2175,7 @@ func (x *ListIndexerProxiesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListIndexerProxiesRequest.ProtoReflect.Descriptor instead.
 func (*ListIndexerProxiesRequest) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_indexers_proto_rawDescGZIP(), []int{27}
+	return file_clustarr_v1_indexers_proto_rawDescGZIP(), []int{28}
 }
 
 func (x *ListIndexerProxiesRequest) GetPageSize() int32 {
@@ -2146,7 +2202,7 @@ type ListIndexerProxiesResponse struct {
 
 func (x *ListIndexerProxiesResponse) Reset() {
 	*x = ListIndexerProxiesResponse{}
-	mi := &file_clustarr_v1_indexers_proto_msgTypes[28]
+	mi := &file_clustarr_v1_indexers_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2158,7 +2214,7 @@ func (x *ListIndexerProxiesResponse) String() string {
 func (*ListIndexerProxiesResponse) ProtoMessage() {}
 
 func (x *ListIndexerProxiesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_indexers_proto_msgTypes[28]
+	mi := &file_clustarr_v1_indexers_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2171,7 +2227,7 @@ func (x *ListIndexerProxiesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListIndexerProxiesResponse.ProtoReflect.Descriptor instead.
 func (*ListIndexerProxiesResponse) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_indexers_proto_rawDescGZIP(), []int{28}
+	return file_clustarr_v1_indexers_proto_rawDescGZIP(), []int{29}
 }
 
 func (x *ListIndexerProxiesResponse) GetIndexerProxies() []*IndexerProxy {
@@ -2201,7 +2257,7 @@ type CreateIndexerProxyRequest struct {
 
 func (x *CreateIndexerProxyRequest) Reset() {
 	*x = CreateIndexerProxyRequest{}
-	mi := &file_clustarr_v1_indexers_proto_msgTypes[29]
+	mi := &file_clustarr_v1_indexers_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2213,7 +2269,7 @@ func (x *CreateIndexerProxyRequest) String() string {
 func (*CreateIndexerProxyRequest) ProtoMessage() {}
 
 func (x *CreateIndexerProxyRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_indexers_proto_msgTypes[29]
+	mi := &file_clustarr_v1_indexers_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2226,7 +2282,7 @@ func (x *CreateIndexerProxyRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateIndexerProxyRequest.ProtoReflect.Descriptor instead.
 func (*CreateIndexerProxyRequest) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_indexers_proto_rawDescGZIP(), []int{29}
+	return file_clustarr_v1_indexers_proto_rawDescGZIP(), []int{30}
 }
 
 func (x *CreateIndexerProxyRequest) GetIndexerProxy() *IndexerProxy {
@@ -2262,7 +2318,7 @@ type UpdateIndexerProxyRequest struct {
 
 func (x *UpdateIndexerProxyRequest) Reset() {
 	*x = UpdateIndexerProxyRequest{}
-	mi := &file_clustarr_v1_indexers_proto_msgTypes[30]
+	mi := &file_clustarr_v1_indexers_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2274,7 +2330,7 @@ func (x *UpdateIndexerProxyRequest) String() string {
 func (*UpdateIndexerProxyRequest) ProtoMessage() {}
 
 func (x *UpdateIndexerProxyRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_indexers_proto_msgTypes[30]
+	mi := &file_clustarr_v1_indexers_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2287,7 +2343,7 @@ func (x *UpdateIndexerProxyRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateIndexerProxyRequest.ProtoReflect.Descriptor instead.
 func (*UpdateIndexerProxyRequest) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_indexers_proto_rawDescGZIP(), []int{30}
+	return file_clustarr_v1_indexers_proto_rawDescGZIP(), []int{31}
 }
 
 func (x *UpdateIndexerProxyRequest) GetIndexerProxy() *IndexerProxy {
@@ -2320,7 +2376,7 @@ type DeleteIndexerProxyRequest struct {
 
 func (x *DeleteIndexerProxyRequest) Reset() {
 	*x = DeleteIndexerProxyRequest{}
-	mi := &file_clustarr_v1_indexers_proto_msgTypes[31]
+	mi := &file_clustarr_v1_indexers_proto_msgTypes[32]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2332,7 +2388,7 @@ func (x *DeleteIndexerProxyRequest) String() string {
 func (*DeleteIndexerProxyRequest) ProtoMessage() {}
 
 func (x *DeleteIndexerProxyRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_indexers_proto_msgTypes[31]
+	mi := &file_clustarr_v1_indexers_proto_msgTypes[32]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2345,7 +2401,7 @@ func (x *DeleteIndexerProxyRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteIndexerProxyRequest.ProtoReflect.Descriptor instead.
 func (*DeleteIndexerProxyRequest) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_indexers_proto_rawDescGZIP(), []int{31}
+	return file_clustarr_v1_indexers_proto_rawDescGZIP(), []int{32}
 }
 
 func (x *DeleteIndexerProxyRequest) GetId() string {
@@ -2363,7 +2419,7 @@ type DeleteIndexerProxyResponse struct {
 
 func (x *DeleteIndexerProxyResponse) Reset() {
 	*x = DeleteIndexerProxyResponse{}
-	mi := &file_clustarr_v1_indexers_proto_msgTypes[32]
+	mi := &file_clustarr_v1_indexers_proto_msgTypes[33]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2375,7 +2431,7 @@ func (x *DeleteIndexerProxyResponse) String() string {
 func (*DeleteIndexerProxyResponse) ProtoMessage() {}
 
 func (x *DeleteIndexerProxyResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_indexers_proto_msgTypes[32]
+	mi := &file_clustarr_v1_indexers_proto_msgTypes[33]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2388,7 +2444,7 @@ func (x *DeleteIndexerProxyResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteIndexerProxyResponse.ProtoReflect.Descriptor instead.
 func (*DeleteIndexerProxyResponse) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_indexers_proto_rawDescGZIP(), []int{32}
+	return file_clustarr_v1_indexers_proto_rawDescGZIP(), []int{33}
 }
 
 var File_clustarr_v1_indexers_proto protoreflect.FileDescriptor
@@ -2398,7 +2454,9 @@ const file_clustarr_v1_indexers_proto_rawDesc = "" +
 	"\x1aclustarr/v1/indexers.proto\x12\vclustarr.v1\x1a\x18clustarr/v1/common.proto\x1a\x1egoogle/protobuf/duration.proto\x1a google/protobuf/field_mask.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"^\n" +
 	"\x0eGenericIndexer\x121\n" +
 	"\bprotocol\x18\x01 \x01(\x0e2\x15.clustarr.v1.ProtocolR\bprotocol\x12\x19\n" +
-	"\bapi_path\x18\x02 \x01(\tR\aapiPath\"\xa4\x01\n" +
+	"\bapi_path\x18\x02 \x01(\tR\aapiPath\")\n" +
+	"\rLibgenIndexer\x12\x18\n" +
+	"\amirrors\x18\x01 \x03(\tR\amirrors\"\xa4\x01\n" +
 	"\rIndexerLimits\x12$\n" +
 	"\vquery_limit\x18\x01 \x01(\x05H\x00R\n" +
 	"queryLimit\x88\x01\x01\x12\"\n" +
@@ -2406,7 +2464,7 @@ const file_clustarr_v1_indexers_proto_rawDesc = "" +
 	"grab_limit\x18\x02 \x01(\x05H\x01R\tgrabLimit\x88\x01\x01\x12*\n" +
 	"\x04unit\x18\x03 \x01(\x0e2\x16.clustarr.v1.LimitUnitR\x04unitB\x0e\n" +
 	"\f_query_limitB\r\n" +
-	"\v_grab_limit\"\xba\v\n" +
+	"\v_grab_limit\"\xee\v\n" +
 	"\aIndexer\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12#\n" +
 	"\n" +
@@ -2439,7 +2497,8 @@ const file_clustarr_v1_indexers_proto_rawDesc = "" +
 	"\x0fminimum_seeders\x18\x16 \x01(\x05H\aR\x0eminimumSeeders\x88\x01\x01\x12>\n" +
 	"\rseed_criteria\x18\x17 \x01(\v2\x19.clustarr.v1.SeedCriteriaR\fseedCriteria\x12,\n" +
 	"\x0fdownload_client\x18\x18 \x01(\tH\bR\x0edownloadClient\x88\x01\x01\x12\x12\n" +
-	"\x04tags\x18\x19 \x03(\tR\x04tags\x12/\n" +
+	"\x04tags\x18\x19 \x03(\tR\x04tags\x122\n" +
+	"\x06libgen\x18\x1a \x01(\v2\x1a.clustarr.v1.LibgenIndexerR\x06libgen\x12/\n" +
 	"\x05state\x18( \x01(\v2\x19.clustarr.v1.IndexerStateR\x05state\x129\n" +
 	"\n" +
 	"created_at\x182 \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\x12\x18\n" +
@@ -2650,141 +2709,143 @@ func file_clustarr_v1_indexers_proto_rawDescGZIP() []byte {
 }
 
 var file_clustarr_v1_indexers_proto_enumTypes = make([]protoimpl.EnumInfo, 3)
-var file_clustarr_v1_indexers_proto_msgTypes = make([]protoimpl.MessageInfo, 36)
+var file_clustarr_v1_indexers_proto_msgTypes = make([]protoimpl.MessageInfo, 37)
 var file_clustarr_v1_indexers_proto_goTypes = []any{
 	(LimitUnit)(0),                          // 0: clustarr.v1.LimitUnit
 	(DefinitionType)(0),                     // 1: clustarr.v1.DefinitionType
 	(IndexerProxyType)(0),                   // 2: clustarr.v1.IndexerProxyType
 	(*GenericIndexer)(nil),                  // 3: clustarr.v1.GenericIndexer
-	(*IndexerLimits)(nil),                   // 4: clustarr.v1.IndexerLimits
-	(*Indexer)(nil),                         // 5: clustarr.v1.Indexer
-	(*IndexerSubCategory)(nil),              // 6: clustarr.v1.IndexerSubCategory
-	(*IndexerCategory)(nil),                 // 7: clustarr.v1.IndexerCategory
-	(*IndexerCaps)(nil),                     // 8: clustarr.v1.IndexerCaps
-	(*IndexerState)(nil),                    // 9: clustarr.v1.IndexerState
-	(*IndexerDefinition)(nil),               // 10: clustarr.v1.IndexerDefinition
-	(*IndexerCapsSummary)(nil),              // 11: clustarr.v1.IndexerCapsSummary
-	(*IndexerDefinitionState)(nil),          // 12: clustarr.v1.IndexerDefinitionState
-	(*IndexerProxy)(nil),                    // 13: clustarr.v1.IndexerProxy
-	(*IndexerProxyState)(nil),               // 14: clustarr.v1.IndexerProxyState
-	(*GetIndexerRequest)(nil),               // 15: clustarr.v1.GetIndexerRequest
-	(*ListIndexersRequest)(nil),             // 16: clustarr.v1.ListIndexersRequest
-	(*ListIndexersResponse)(nil),            // 17: clustarr.v1.ListIndexersResponse
-	(*CreateIndexerRequest)(nil),            // 18: clustarr.v1.CreateIndexerRequest
-	(*UpdateIndexerRequest)(nil),            // 19: clustarr.v1.UpdateIndexerRequest
-	(*DeleteIndexerRequest)(nil),            // 20: clustarr.v1.DeleteIndexerRequest
-	(*DeleteIndexerResponse)(nil),           // 21: clustarr.v1.DeleteIndexerResponse
-	(*GetIndexerDefinitionRequest)(nil),     // 22: clustarr.v1.GetIndexerDefinitionRequest
-	(*ListIndexerDefinitionsRequest)(nil),   // 23: clustarr.v1.ListIndexerDefinitionsRequest
-	(*ListIndexerDefinitionsResponse)(nil),  // 24: clustarr.v1.ListIndexerDefinitionsResponse
-	(*CreateIndexerDefinitionRequest)(nil),  // 25: clustarr.v1.CreateIndexerDefinitionRequest
-	(*UpdateIndexerDefinitionRequest)(nil),  // 26: clustarr.v1.UpdateIndexerDefinitionRequest
-	(*DeleteIndexerDefinitionRequest)(nil),  // 27: clustarr.v1.DeleteIndexerDefinitionRequest
-	(*DeleteIndexerDefinitionResponse)(nil), // 28: clustarr.v1.DeleteIndexerDefinitionResponse
-	(*GetIndexerProxyRequest)(nil),          // 29: clustarr.v1.GetIndexerProxyRequest
-	(*ListIndexerProxiesRequest)(nil),       // 30: clustarr.v1.ListIndexerProxiesRequest
-	(*ListIndexerProxiesResponse)(nil),      // 31: clustarr.v1.ListIndexerProxiesResponse
-	(*CreateIndexerProxyRequest)(nil),       // 32: clustarr.v1.CreateIndexerProxyRequest
-	(*UpdateIndexerProxyRequest)(nil),       // 33: clustarr.v1.UpdateIndexerProxyRequest
-	(*DeleteIndexerProxyRequest)(nil),       // 34: clustarr.v1.DeleteIndexerProxyRequest
-	(*DeleteIndexerProxyResponse)(nil),      // 35: clustarr.v1.DeleteIndexerProxyResponse
-	nil,                                     // 36: clustarr.v1.Indexer.SettingsEntry
-	nil,                                     // 37: clustarr.v1.IndexerCaps.ModesEntry
-	nil,                                     // 38: clustarr.v1.IndexerCapsSummary.ModesEntry
-	(Protocol)(0),                           // 39: clustarr.v1.Protocol
-	(*durationpb.Duration)(nil),             // 40: google.protobuf.Duration
-	(*SeedCriteria)(nil),                    // 41: clustarr.v1.SeedCriteria
-	(*timestamppb.Timestamp)(nil),           // 42: google.protobuf.Timestamp
-	(*Condition)(nil),                       // 43: clustarr.v1.Condition
-	(*LabelSelector)(nil),                   // 44: clustarr.v1.LabelSelector
-	(*fieldmaskpb.FieldMask)(nil),           // 45: google.protobuf.FieldMask
-	(*StringList)(nil),                      // 46: clustarr.v1.StringList
+	(*LibgenIndexer)(nil),                   // 4: clustarr.v1.LibgenIndexer
+	(*IndexerLimits)(nil),                   // 5: clustarr.v1.IndexerLimits
+	(*Indexer)(nil),                         // 6: clustarr.v1.Indexer
+	(*IndexerSubCategory)(nil),              // 7: clustarr.v1.IndexerSubCategory
+	(*IndexerCategory)(nil),                 // 8: clustarr.v1.IndexerCategory
+	(*IndexerCaps)(nil),                     // 9: clustarr.v1.IndexerCaps
+	(*IndexerState)(nil),                    // 10: clustarr.v1.IndexerState
+	(*IndexerDefinition)(nil),               // 11: clustarr.v1.IndexerDefinition
+	(*IndexerCapsSummary)(nil),              // 12: clustarr.v1.IndexerCapsSummary
+	(*IndexerDefinitionState)(nil),          // 13: clustarr.v1.IndexerDefinitionState
+	(*IndexerProxy)(nil),                    // 14: clustarr.v1.IndexerProxy
+	(*IndexerProxyState)(nil),               // 15: clustarr.v1.IndexerProxyState
+	(*GetIndexerRequest)(nil),               // 16: clustarr.v1.GetIndexerRequest
+	(*ListIndexersRequest)(nil),             // 17: clustarr.v1.ListIndexersRequest
+	(*ListIndexersResponse)(nil),            // 18: clustarr.v1.ListIndexersResponse
+	(*CreateIndexerRequest)(nil),            // 19: clustarr.v1.CreateIndexerRequest
+	(*UpdateIndexerRequest)(nil),            // 20: clustarr.v1.UpdateIndexerRequest
+	(*DeleteIndexerRequest)(nil),            // 21: clustarr.v1.DeleteIndexerRequest
+	(*DeleteIndexerResponse)(nil),           // 22: clustarr.v1.DeleteIndexerResponse
+	(*GetIndexerDefinitionRequest)(nil),     // 23: clustarr.v1.GetIndexerDefinitionRequest
+	(*ListIndexerDefinitionsRequest)(nil),   // 24: clustarr.v1.ListIndexerDefinitionsRequest
+	(*ListIndexerDefinitionsResponse)(nil),  // 25: clustarr.v1.ListIndexerDefinitionsResponse
+	(*CreateIndexerDefinitionRequest)(nil),  // 26: clustarr.v1.CreateIndexerDefinitionRequest
+	(*UpdateIndexerDefinitionRequest)(nil),  // 27: clustarr.v1.UpdateIndexerDefinitionRequest
+	(*DeleteIndexerDefinitionRequest)(nil),  // 28: clustarr.v1.DeleteIndexerDefinitionRequest
+	(*DeleteIndexerDefinitionResponse)(nil), // 29: clustarr.v1.DeleteIndexerDefinitionResponse
+	(*GetIndexerProxyRequest)(nil),          // 30: clustarr.v1.GetIndexerProxyRequest
+	(*ListIndexerProxiesRequest)(nil),       // 31: clustarr.v1.ListIndexerProxiesRequest
+	(*ListIndexerProxiesResponse)(nil),      // 32: clustarr.v1.ListIndexerProxiesResponse
+	(*CreateIndexerProxyRequest)(nil),       // 33: clustarr.v1.CreateIndexerProxyRequest
+	(*UpdateIndexerProxyRequest)(nil),       // 34: clustarr.v1.UpdateIndexerProxyRequest
+	(*DeleteIndexerProxyRequest)(nil),       // 35: clustarr.v1.DeleteIndexerProxyRequest
+	(*DeleteIndexerProxyResponse)(nil),      // 36: clustarr.v1.DeleteIndexerProxyResponse
+	nil,                                     // 37: clustarr.v1.Indexer.SettingsEntry
+	nil,                                     // 38: clustarr.v1.IndexerCaps.ModesEntry
+	nil,                                     // 39: clustarr.v1.IndexerCapsSummary.ModesEntry
+	(Protocol)(0),                           // 40: clustarr.v1.Protocol
+	(*durationpb.Duration)(nil),             // 41: google.protobuf.Duration
+	(*SeedCriteria)(nil),                    // 42: clustarr.v1.SeedCriteria
+	(*timestamppb.Timestamp)(nil),           // 43: google.protobuf.Timestamp
+	(*Condition)(nil),                       // 44: clustarr.v1.Condition
+	(*LabelSelector)(nil),                   // 45: clustarr.v1.LabelSelector
+	(*fieldmaskpb.FieldMask)(nil),           // 46: google.protobuf.FieldMask
+	(*StringList)(nil),                      // 47: clustarr.v1.StringList
 }
 var file_clustarr_v1_indexers_proto_depIdxs = []int32{
-	39, // 0: clustarr.v1.GenericIndexer.protocol:type_name -> clustarr.v1.Protocol
+	40, // 0: clustarr.v1.GenericIndexer.protocol:type_name -> clustarr.v1.Protocol
 	0,  // 1: clustarr.v1.IndexerLimits.unit:type_name -> clustarr.v1.LimitUnit
 	3,  // 2: clustarr.v1.Indexer.generic:type_name -> clustarr.v1.GenericIndexer
-	36, // 3: clustarr.v1.Indexer.settings:type_name -> clustarr.v1.Indexer.SettingsEntry
-	40, // 4: clustarr.v1.Indexer.rss_interval:type_name -> google.protobuf.Duration
-	4,  // 5: clustarr.v1.Indexer.limits:type_name -> clustarr.v1.IndexerLimits
-	40, // 6: clustarr.v1.Indexer.request_delay:type_name -> google.protobuf.Duration
-	40, // 7: clustarr.v1.Indexer.timeout:type_name -> google.protobuf.Duration
-	41, // 8: clustarr.v1.Indexer.seed_criteria:type_name -> clustarr.v1.SeedCriteria
-	9,  // 9: clustarr.v1.Indexer.state:type_name -> clustarr.v1.IndexerState
-	42, // 10: clustarr.v1.Indexer.created_at:type_name -> google.protobuf.Timestamp
-	6,  // 11: clustarr.v1.IndexerCategory.sub:type_name -> clustarr.v1.IndexerSubCategory
-	37, // 12: clustarr.v1.IndexerCaps.modes:type_name -> clustarr.v1.IndexerCaps.ModesEntry
-	7,  // 13: clustarr.v1.IndexerCaps.categories:type_name -> clustarr.v1.IndexerCategory
-	43, // 14: clustarr.v1.IndexerState.conditions:type_name -> clustarr.v1.Condition
-	39, // 15: clustarr.v1.IndexerState.protocol:type_name -> clustarr.v1.Protocol
-	8,  // 16: clustarr.v1.IndexerState.caps:type_name -> clustarr.v1.IndexerCaps
-	42, // 17: clustarr.v1.IndexerState.disabled_until:type_name -> google.protobuf.Timestamp
-	42, // 18: clustarr.v1.IndexerState.initial_failure_at:type_name -> google.protobuf.Timestamp
-	42, // 19: clustarr.v1.IndexerState.last_failure_at:type_name -> google.protobuf.Timestamp
-	42, // 20: clustarr.v1.IndexerState.last_rss_at:type_name -> google.protobuf.Timestamp
-	12, // 21: clustarr.v1.IndexerDefinition.state:type_name -> clustarr.v1.IndexerDefinitionState
-	42, // 22: clustarr.v1.IndexerDefinition.created_at:type_name -> google.protobuf.Timestamp
-	38, // 23: clustarr.v1.IndexerCapsSummary.modes:type_name -> clustarr.v1.IndexerCapsSummary.ModesEntry
-	43, // 24: clustarr.v1.IndexerDefinitionState.conditions:type_name -> clustarr.v1.Condition
-	1,  // 25: clustarr.v1.IndexerDefinitionState.type:type_name -> clustarr.v1.DefinitionType
-	39, // 26: clustarr.v1.IndexerDefinitionState.protocol:type_name -> clustarr.v1.Protocol
-	11, // 27: clustarr.v1.IndexerDefinitionState.caps:type_name -> clustarr.v1.IndexerCapsSummary
-	2,  // 28: clustarr.v1.IndexerProxy.type:type_name -> clustarr.v1.IndexerProxyType
-	40, // 29: clustarr.v1.IndexerProxy.request_timeout:type_name -> google.protobuf.Duration
-	44, // 30: clustarr.v1.IndexerProxy.selector:type_name -> clustarr.v1.LabelSelector
-	14, // 31: clustarr.v1.IndexerProxy.state:type_name -> clustarr.v1.IndexerProxyState
-	42, // 32: clustarr.v1.IndexerProxy.created_at:type_name -> google.protobuf.Timestamp
-	43, // 33: clustarr.v1.IndexerProxyState.conditions:type_name -> clustarr.v1.Condition
-	42, // 34: clustarr.v1.IndexerProxyState.last_checked_at:type_name -> google.protobuf.Timestamp
-	5,  // 35: clustarr.v1.ListIndexersResponse.indexers:type_name -> clustarr.v1.Indexer
-	5,  // 36: clustarr.v1.CreateIndexerRequest.indexer:type_name -> clustarr.v1.Indexer
-	5,  // 37: clustarr.v1.UpdateIndexerRequest.indexer:type_name -> clustarr.v1.Indexer
-	45, // 38: clustarr.v1.UpdateIndexerRequest.update_mask:type_name -> google.protobuf.FieldMask
-	10, // 39: clustarr.v1.ListIndexerDefinitionsResponse.indexer_definitions:type_name -> clustarr.v1.IndexerDefinition
-	10, // 40: clustarr.v1.CreateIndexerDefinitionRequest.indexer_definition:type_name -> clustarr.v1.IndexerDefinition
-	10, // 41: clustarr.v1.UpdateIndexerDefinitionRequest.indexer_definition:type_name -> clustarr.v1.IndexerDefinition
-	45, // 42: clustarr.v1.UpdateIndexerDefinitionRequest.update_mask:type_name -> google.protobuf.FieldMask
-	13, // 43: clustarr.v1.ListIndexerProxiesResponse.indexer_proxies:type_name -> clustarr.v1.IndexerProxy
-	13, // 44: clustarr.v1.CreateIndexerProxyRequest.indexer_proxy:type_name -> clustarr.v1.IndexerProxy
-	13, // 45: clustarr.v1.UpdateIndexerProxyRequest.indexer_proxy:type_name -> clustarr.v1.IndexerProxy
-	45, // 46: clustarr.v1.UpdateIndexerProxyRequest.update_mask:type_name -> google.protobuf.FieldMask
-	46, // 47: clustarr.v1.IndexerCaps.ModesEntry.value:type_name -> clustarr.v1.StringList
-	46, // 48: clustarr.v1.IndexerCapsSummary.ModesEntry.value:type_name -> clustarr.v1.StringList
-	15, // 49: clustarr.v1.IndexerService.GetIndexer:input_type -> clustarr.v1.GetIndexerRequest
-	16, // 50: clustarr.v1.IndexerService.ListIndexers:input_type -> clustarr.v1.ListIndexersRequest
-	18, // 51: clustarr.v1.IndexerService.CreateIndexer:input_type -> clustarr.v1.CreateIndexerRequest
-	19, // 52: clustarr.v1.IndexerService.UpdateIndexer:input_type -> clustarr.v1.UpdateIndexerRequest
-	20, // 53: clustarr.v1.IndexerService.DeleteIndexer:input_type -> clustarr.v1.DeleteIndexerRequest
-	22, // 54: clustarr.v1.IndexerDefinitionService.GetIndexerDefinition:input_type -> clustarr.v1.GetIndexerDefinitionRequest
-	23, // 55: clustarr.v1.IndexerDefinitionService.ListIndexerDefinitions:input_type -> clustarr.v1.ListIndexerDefinitionsRequest
-	25, // 56: clustarr.v1.IndexerDefinitionService.CreateIndexerDefinition:input_type -> clustarr.v1.CreateIndexerDefinitionRequest
-	26, // 57: clustarr.v1.IndexerDefinitionService.UpdateIndexerDefinition:input_type -> clustarr.v1.UpdateIndexerDefinitionRequest
-	27, // 58: clustarr.v1.IndexerDefinitionService.DeleteIndexerDefinition:input_type -> clustarr.v1.DeleteIndexerDefinitionRequest
-	29, // 59: clustarr.v1.IndexerProxyService.GetIndexerProxy:input_type -> clustarr.v1.GetIndexerProxyRequest
-	30, // 60: clustarr.v1.IndexerProxyService.ListIndexerProxies:input_type -> clustarr.v1.ListIndexerProxiesRequest
-	32, // 61: clustarr.v1.IndexerProxyService.CreateIndexerProxy:input_type -> clustarr.v1.CreateIndexerProxyRequest
-	33, // 62: clustarr.v1.IndexerProxyService.UpdateIndexerProxy:input_type -> clustarr.v1.UpdateIndexerProxyRequest
-	34, // 63: clustarr.v1.IndexerProxyService.DeleteIndexerProxy:input_type -> clustarr.v1.DeleteIndexerProxyRequest
-	5,  // 64: clustarr.v1.IndexerService.GetIndexer:output_type -> clustarr.v1.Indexer
-	17, // 65: clustarr.v1.IndexerService.ListIndexers:output_type -> clustarr.v1.ListIndexersResponse
-	5,  // 66: clustarr.v1.IndexerService.CreateIndexer:output_type -> clustarr.v1.Indexer
-	5,  // 67: clustarr.v1.IndexerService.UpdateIndexer:output_type -> clustarr.v1.Indexer
-	21, // 68: clustarr.v1.IndexerService.DeleteIndexer:output_type -> clustarr.v1.DeleteIndexerResponse
-	10, // 69: clustarr.v1.IndexerDefinitionService.GetIndexerDefinition:output_type -> clustarr.v1.IndexerDefinition
-	24, // 70: clustarr.v1.IndexerDefinitionService.ListIndexerDefinitions:output_type -> clustarr.v1.ListIndexerDefinitionsResponse
-	10, // 71: clustarr.v1.IndexerDefinitionService.CreateIndexerDefinition:output_type -> clustarr.v1.IndexerDefinition
-	10, // 72: clustarr.v1.IndexerDefinitionService.UpdateIndexerDefinition:output_type -> clustarr.v1.IndexerDefinition
-	28, // 73: clustarr.v1.IndexerDefinitionService.DeleteIndexerDefinition:output_type -> clustarr.v1.DeleteIndexerDefinitionResponse
-	13, // 74: clustarr.v1.IndexerProxyService.GetIndexerProxy:output_type -> clustarr.v1.IndexerProxy
-	31, // 75: clustarr.v1.IndexerProxyService.ListIndexerProxies:output_type -> clustarr.v1.ListIndexerProxiesResponse
-	13, // 76: clustarr.v1.IndexerProxyService.CreateIndexerProxy:output_type -> clustarr.v1.IndexerProxy
-	13, // 77: clustarr.v1.IndexerProxyService.UpdateIndexerProxy:output_type -> clustarr.v1.IndexerProxy
-	35, // 78: clustarr.v1.IndexerProxyService.DeleteIndexerProxy:output_type -> clustarr.v1.DeleteIndexerProxyResponse
-	64, // [64:79] is the sub-list for method output_type
-	49, // [49:64] is the sub-list for method input_type
-	49, // [49:49] is the sub-list for extension type_name
-	49, // [49:49] is the sub-list for extension extendee
-	0,  // [0:49] is the sub-list for field type_name
+	37, // 3: clustarr.v1.Indexer.settings:type_name -> clustarr.v1.Indexer.SettingsEntry
+	41, // 4: clustarr.v1.Indexer.rss_interval:type_name -> google.protobuf.Duration
+	5,  // 5: clustarr.v1.Indexer.limits:type_name -> clustarr.v1.IndexerLimits
+	41, // 6: clustarr.v1.Indexer.request_delay:type_name -> google.protobuf.Duration
+	41, // 7: clustarr.v1.Indexer.timeout:type_name -> google.protobuf.Duration
+	42, // 8: clustarr.v1.Indexer.seed_criteria:type_name -> clustarr.v1.SeedCriteria
+	4,  // 9: clustarr.v1.Indexer.libgen:type_name -> clustarr.v1.LibgenIndexer
+	10, // 10: clustarr.v1.Indexer.state:type_name -> clustarr.v1.IndexerState
+	43, // 11: clustarr.v1.Indexer.created_at:type_name -> google.protobuf.Timestamp
+	7,  // 12: clustarr.v1.IndexerCategory.sub:type_name -> clustarr.v1.IndexerSubCategory
+	38, // 13: clustarr.v1.IndexerCaps.modes:type_name -> clustarr.v1.IndexerCaps.ModesEntry
+	8,  // 14: clustarr.v1.IndexerCaps.categories:type_name -> clustarr.v1.IndexerCategory
+	44, // 15: clustarr.v1.IndexerState.conditions:type_name -> clustarr.v1.Condition
+	40, // 16: clustarr.v1.IndexerState.protocol:type_name -> clustarr.v1.Protocol
+	9,  // 17: clustarr.v1.IndexerState.caps:type_name -> clustarr.v1.IndexerCaps
+	43, // 18: clustarr.v1.IndexerState.disabled_until:type_name -> google.protobuf.Timestamp
+	43, // 19: clustarr.v1.IndexerState.initial_failure_at:type_name -> google.protobuf.Timestamp
+	43, // 20: clustarr.v1.IndexerState.last_failure_at:type_name -> google.protobuf.Timestamp
+	43, // 21: clustarr.v1.IndexerState.last_rss_at:type_name -> google.protobuf.Timestamp
+	13, // 22: clustarr.v1.IndexerDefinition.state:type_name -> clustarr.v1.IndexerDefinitionState
+	43, // 23: clustarr.v1.IndexerDefinition.created_at:type_name -> google.protobuf.Timestamp
+	39, // 24: clustarr.v1.IndexerCapsSummary.modes:type_name -> clustarr.v1.IndexerCapsSummary.ModesEntry
+	44, // 25: clustarr.v1.IndexerDefinitionState.conditions:type_name -> clustarr.v1.Condition
+	1,  // 26: clustarr.v1.IndexerDefinitionState.type:type_name -> clustarr.v1.DefinitionType
+	40, // 27: clustarr.v1.IndexerDefinitionState.protocol:type_name -> clustarr.v1.Protocol
+	12, // 28: clustarr.v1.IndexerDefinitionState.caps:type_name -> clustarr.v1.IndexerCapsSummary
+	2,  // 29: clustarr.v1.IndexerProxy.type:type_name -> clustarr.v1.IndexerProxyType
+	41, // 30: clustarr.v1.IndexerProxy.request_timeout:type_name -> google.protobuf.Duration
+	45, // 31: clustarr.v1.IndexerProxy.selector:type_name -> clustarr.v1.LabelSelector
+	15, // 32: clustarr.v1.IndexerProxy.state:type_name -> clustarr.v1.IndexerProxyState
+	43, // 33: clustarr.v1.IndexerProxy.created_at:type_name -> google.protobuf.Timestamp
+	44, // 34: clustarr.v1.IndexerProxyState.conditions:type_name -> clustarr.v1.Condition
+	43, // 35: clustarr.v1.IndexerProxyState.last_checked_at:type_name -> google.protobuf.Timestamp
+	6,  // 36: clustarr.v1.ListIndexersResponse.indexers:type_name -> clustarr.v1.Indexer
+	6,  // 37: clustarr.v1.CreateIndexerRequest.indexer:type_name -> clustarr.v1.Indexer
+	6,  // 38: clustarr.v1.UpdateIndexerRequest.indexer:type_name -> clustarr.v1.Indexer
+	46, // 39: clustarr.v1.UpdateIndexerRequest.update_mask:type_name -> google.protobuf.FieldMask
+	11, // 40: clustarr.v1.ListIndexerDefinitionsResponse.indexer_definitions:type_name -> clustarr.v1.IndexerDefinition
+	11, // 41: clustarr.v1.CreateIndexerDefinitionRequest.indexer_definition:type_name -> clustarr.v1.IndexerDefinition
+	11, // 42: clustarr.v1.UpdateIndexerDefinitionRequest.indexer_definition:type_name -> clustarr.v1.IndexerDefinition
+	46, // 43: clustarr.v1.UpdateIndexerDefinitionRequest.update_mask:type_name -> google.protobuf.FieldMask
+	14, // 44: clustarr.v1.ListIndexerProxiesResponse.indexer_proxies:type_name -> clustarr.v1.IndexerProxy
+	14, // 45: clustarr.v1.CreateIndexerProxyRequest.indexer_proxy:type_name -> clustarr.v1.IndexerProxy
+	14, // 46: clustarr.v1.UpdateIndexerProxyRequest.indexer_proxy:type_name -> clustarr.v1.IndexerProxy
+	46, // 47: clustarr.v1.UpdateIndexerProxyRequest.update_mask:type_name -> google.protobuf.FieldMask
+	47, // 48: clustarr.v1.IndexerCaps.ModesEntry.value:type_name -> clustarr.v1.StringList
+	47, // 49: clustarr.v1.IndexerCapsSummary.ModesEntry.value:type_name -> clustarr.v1.StringList
+	16, // 50: clustarr.v1.IndexerService.GetIndexer:input_type -> clustarr.v1.GetIndexerRequest
+	17, // 51: clustarr.v1.IndexerService.ListIndexers:input_type -> clustarr.v1.ListIndexersRequest
+	19, // 52: clustarr.v1.IndexerService.CreateIndexer:input_type -> clustarr.v1.CreateIndexerRequest
+	20, // 53: clustarr.v1.IndexerService.UpdateIndexer:input_type -> clustarr.v1.UpdateIndexerRequest
+	21, // 54: clustarr.v1.IndexerService.DeleteIndexer:input_type -> clustarr.v1.DeleteIndexerRequest
+	23, // 55: clustarr.v1.IndexerDefinitionService.GetIndexerDefinition:input_type -> clustarr.v1.GetIndexerDefinitionRequest
+	24, // 56: clustarr.v1.IndexerDefinitionService.ListIndexerDefinitions:input_type -> clustarr.v1.ListIndexerDefinitionsRequest
+	26, // 57: clustarr.v1.IndexerDefinitionService.CreateIndexerDefinition:input_type -> clustarr.v1.CreateIndexerDefinitionRequest
+	27, // 58: clustarr.v1.IndexerDefinitionService.UpdateIndexerDefinition:input_type -> clustarr.v1.UpdateIndexerDefinitionRequest
+	28, // 59: clustarr.v1.IndexerDefinitionService.DeleteIndexerDefinition:input_type -> clustarr.v1.DeleteIndexerDefinitionRequest
+	30, // 60: clustarr.v1.IndexerProxyService.GetIndexerProxy:input_type -> clustarr.v1.GetIndexerProxyRequest
+	31, // 61: clustarr.v1.IndexerProxyService.ListIndexerProxies:input_type -> clustarr.v1.ListIndexerProxiesRequest
+	33, // 62: clustarr.v1.IndexerProxyService.CreateIndexerProxy:input_type -> clustarr.v1.CreateIndexerProxyRequest
+	34, // 63: clustarr.v1.IndexerProxyService.UpdateIndexerProxy:input_type -> clustarr.v1.UpdateIndexerProxyRequest
+	35, // 64: clustarr.v1.IndexerProxyService.DeleteIndexerProxy:input_type -> clustarr.v1.DeleteIndexerProxyRequest
+	6,  // 65: clustarr.v1.IndexerService.GetIndexer:output_type -> clustarr.v1.Indexer
+	18, // 66: clustarr.v1.IndexerService.ListIndexers:output_type -> clustarr.v1.ListIndexersResponse
+	6,  // 67: clustarr.v1.IndexerService.CreateIndexer:output_type -> clustarr.v1.Indexer
+	6,  // 68: clustarr.v1.IndexerService.UpdateIndexer:output_type -> clustarr.v1.Indexer
+	22, // 69: clustarr.v1.IndexerService.DeleteIndexer:output_type -> clustarr.v1.DeleteIndexerResponse
+	11, // 70: clustarr.v1.IndexerDefinitionService.GetIndexerDefinition:output_type -> clustarr.v1.IndexerDefinition
+	25, // 71: clustarr.v1.IndexerDefinitionService.ListIndexerDefinitions:output_type -> clustarr.v1.ListIndexerDefinitionsResponse
+	11, // 72: clustarr.v1.IndexerDefinitionService.CreateIndexerDefinition:output_type -> clustarr.v1.IndexerDefinition
+	11, // 73: clustarr.v1.IndexerDefinitionService.UpdateIndexerDefinition:output_type -> clustarr.v1.IndexerDefinition
+	29, // 74: clustarr.v1.IndexerDefinitionService.DeleteIndexerDefinition:output_type -> clustarr.v1.DeleteIndexerDefinitionResponse
+	14, // 75: clustarr.v1.IndexerProxyService.GetIndexerProxy:output_type -> clustarr.v1.IndexerProxy
+	32, // 76: clustarr.v1.IndexerProxyService.ListIndexerProxies:output_type -> clustarr.v1.ListIndexerProxiesResponse
+	14, // 77: clustarr.v1.IndexerProxyService.CreateIndexerProxy:output_type -> clustarr.v1.IndexerProxy
+	14, // 78: clustarr.v1.IndexerProxyService.UpdateIndexerProxy:output_type -> clustarr.v1.IndexerProxy
+	36, // 79: clustarr.v1.IndexerProxyService.DeleteIndexerProxy:output_type -> clustarr.v1.DeleteIndexerProxyResponse
+	65, // [65:80] is the sub-list for method output_type
+	50, // [50:65] is the sub-list for method input_type
+	50, // [50:50] is the sub-list for extension type_name
+	50, // [50:50] is the sub-list for extension extendee
+	0,  // [0:50] is the sub-list for field type_name
 }
 
 func init() { file_clustarr_v1_indexers_proto_init() }
@@ -2793,16 +2854,16 @@ func file_clustarr_v1_indexers_proto_init() {
 		return
 	}
 	file_clustarr_v1_common_proto_init()
-	file_clustarr_v1_indexers_proto_msgTypes[1].OneofWrappers = []any{}
 	file_clustarr_v1_indexers_proto_msgTypes[2].OneofWrappers = []any{}
-	file_clustarr_v1_indexers_proto_msgTypes[7].OneofWrappers = []any{}
+	file_clustarr_v1_indexers_proto_msgTypes[3].OneofWrappers = []any{}
+	file_clustarr_v1_indexers_proto_msgTypes[8].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_clustarr_v1_indexers_proto_rawDesc), len(file_clustarr_v1_indexers_proto_rawDesc)),
 			NumEnums:      3,
-			NumMessages:   36,
+			NumMessages:   37,
 			NumExtensions: 0,
 			NumServices:   3,
 		},

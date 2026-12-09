@@ -74,6 +74,14 @@ message GenericIndexer {
   string api_path = 2;
 }
 
+// LibgenIndexer is Library Genesis as an indexer: a search of the library's
+// catalogue, whose releases are direct downloads (ADR-0031).
+message LibgenIndexer {
+  // mirrors are the other domains asked after base_url, each
+  // "https://host"; none means every mirror known.
+  repeated string mirrors = 1;
+}
+
 // IndexerLimits are the queries and grabs an indexer allows in a unit of
 // time.
 message IndexerLimits {
@@ -84,7 +92,7 @@ message IndexerLimits {
 
 // Indexer is one site releases are searched on. It is one of a bundled
 // definition (definition), an IndexerDefinition object (definition_ref),
-// or a generic indexer.
+// a generic indexer, or Library Genesis (libgen).
 message Indexer {
   string id = 1;
   optional string definition = 2;
@@ -116,6 +124,7 @@ message Indexer {
   // the protocol's own.
   optional string download_client = 24;
   repeated string tags = 25;
+  LibgenIndexer libgen = 26;
 
   // state is output only.
   IndexerState state = 40;

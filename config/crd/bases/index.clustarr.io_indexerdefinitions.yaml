@@ -188,6 +188,7 @@ spec:
                 enum:
                 - torrent
                 - usenet
+                - direct
                 type: string
               replaces:
                 description: |-

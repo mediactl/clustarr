@@ -125,13 +125,19 @@ func DelayFor(spec catalogv1alpha1.DelayProfileSpec, protocol commonv1.Protocol)
 }
 
 // ProtocolEnabled reports whether the profile allows this protocol at all.
-// Both flags default to true on the CRD, so the nil case is "allowed".
+// Both flags default to true on the CRD, so the nil case is "allowed"; a
+// direct release is always allowed, and DelayFor delays it nothing.
 func ProtocolEnabled(spec catalogv1alpha1.DelayProfileSpec, protocol commonv1.Protocol) bool {
 	switch protocol {
 	case commonv1.ProtocolUsenet:
 		return ptr.Deref(spec.EnableUsenet, true)
 	case commonv1.ProtocolTorrent:
 		return ptr.Deref(spec.EnableTorrent, true)
+	case commonv1.ProtocolDirect:
+		// A profile has no switch for direct: it orders usenet against
+		// torrent, and a direct file is neither (ADR-0031). Disabling the
+		// direct DownloadClient, or the indexer, turns it off.
+		return true
 	default:
 		return false
 	}

@@ -412,7 +412,7 @@ func TestASpecWithNoSourceIsRejectedByCEL(t *testing.T) {
 		Spec:       indexv1alpha1.IndexerSpec{BaseURL: "https://x.invalid"},
 	})
 	require.Error(t, err)
-	require.Contains(t, err.Error(), "exactly one of definition, definitionRef or generic must be set")
+	require.Contains(t, err.Error(), "exactly one of definition, definitionRef, generic or libgen must be set")
 }
 
 // An unusable spec.baseURL is terminal too: no amount of retrying fixes it,

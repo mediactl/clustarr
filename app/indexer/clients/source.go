@@ -38,14 +38,17 @@ import (
 	"github.com/mediactl/clustarr/pkg/torznab"
 )
 
-// SourceKind is which of spec.generic, spec.definition and spec.definitionRef
-// an Indexer is driven by.
+// SourceKind is which of spec.generic, spec.definition, spec.definitionRef
+// and spec.libgen an Indexer is driven by.
 type SourceKind int
 
 const (
 	SourceGeneric SourceKind = iota
 	SourceDefinition
 	SourceDefinitionRef
+	// SourceLibgen is spec.libgen: Library Genesis, searched through
+	// pkg/libgen (libgen.go).
+	SourceLibgen
 )
 
 // ResolveSource re-checks the spec's type-level CEL rule in Go. An invalid
@@ -68,8 +71,11 @@ func ResolveSource(spec indexv1alpha1.IndexerSpec) (SourceKind, error) {
 	if spec.DefinitionRef != nil {
 		set, kind = set+1, SourceDefinitionRef
 	}
+	if spec.Libgen != nil {
+		set, kind = set+1, SourceLibgen
+	}
 	if set != 1 {
-		return kind, fmt.Errorf("indexer: exactly one of spec.definition, spec.definitionRef or spec.generic must be set, found %d", set)
+		return kind, fmt.Errorf("indexer: exactly one of spec.definition, spec.definitionRef, spec.generic or spec.libgen must be set, found %d", set)
 	}
 	return kind, nil
 }
@@ -85,14 +91,15 @@ const (
 	PrivacyPrivate     = "private"
 )
 
-// ProtocolFor resolves status.protocol for a spec.generic Indexer. It returns
-// "" for a definition-backed one, whose protocol the reconciler takes from
-// the definition instead (DefinitionProtocol). The caller MUST omit
-// status.protocol when it is "": the CRD schema is enum: [torrent, usenet]
-// and an explicit "" is rejected.
+// ProtocolFor resolves status.protocol for a spec.generic Indexer, and for a
+// spec.libgen one, whose releases are all direct. It returns "" for a
+// definition-backed one, whose protocol the reconciler takes from the
+// definition instead (DefinitionProtocol). The caller MUST omit
+// status.protocol when it is "": the CRD schema is an enum and an explicit
+// "" is rejected.
 func ProtocolFor(kind SourceKind, spec indexv1alpha1.IndexerSpec) commonv1alpha1.Protocol {
-	if kind == SourceGeneric && spec.Generic != nil {
-		return spec.Generic.Protocol
+	if kind == SourceGeneric || kind == SourceLibgen {
+		return spec.DeclaredProtocol()
 	}
 	return ""
 }
@@ -104,6 +111,9 @@ func ProtocolFor(kind SourceKind, spec indexv1alpha1.IndexerSpec) commonv1alpha1
 // nearly always an API-keyed private tracker or a Prowlarr/Jackett proxy in
 // front of one; an uncredentialled one is a public index.
 func PrivacyFor(kind SourceKind, secret map[string][]byte) string {
+	if kind == SourceLibgen {
+		return PrivacyPublic // the library asks for no account
+	}
 	if kind != SourceGeneric {
 		return "" // DefinitionPrivacy reads it off the definition
 	}
@@ -280,7 +290,18 @@ func ApplyRateLimit(
 	if floor > delay.Duration {
 		delay = metav1.Duration{Duration: floor}
 	}
-	lim.SetConfig(rateKey(spec, def), ratelimit.Config{RPS: rpsFor(delay), Burst: 1})
+	cfg := ratelimit.Config{RPS: rpsFor(delay), Burst: 1}
+	if spec.Libgen != nil {
+		// Every mirror is a host of its own, paced alike: the client asks
+		// the next one when the first does not answer.
+		if mirrors, err := LibgenMirrors(spec); err == nil {
+			for _, m := range mirrors {
+				lim.SetConfig(ratelimit.HostKey(m), cfg)
+			}
+			return
+		}
+	}
+	lim.SetConfig(rateKey(spec, def), cfg)
 }
 
 // rateKey is the one spelling of an Indexer's limiter bucket, shared by the

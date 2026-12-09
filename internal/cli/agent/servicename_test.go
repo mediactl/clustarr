@@ -24,7 +24,7 @@ import (
 )
 
 // The process's service.name, shared by its records and its spans (design
-// §3): agent-<domain>, and engine-<DownloadClient> for the two engine
+// §3): agent-<domain>, and engine-<DownloadClient> for the three engine
 // domains.
 func TestAgentServiceNames(t *testing.T) {
 	for _, tc := range []struct{ domain, engine, want string }{
@@ -34,6 +34,7 @@ func TestAgentServiceNames(t *testing.T) {
 		{"torrent-engine", "qbt-2", "engine-qbt"},
 		{"usenet-engine", "nzb-0", "engine-nzb"},
 		{"usenet-engine", "my-client-0", "engine-my-client"},
+		{"direct-engine", "http-0", "engine-http"},
 	} {
 		require.Equal(t, tc.want, agentServiceName(tc.domain, tc.engine), "%s/%s", tc.domain, tc.engine)
 	}

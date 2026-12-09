@@ -45,9 +45,11 @@ func enginePods(t *testing.T) map[string]corev1.PodSpec {
 	}
 	sts := buildStatefulSet(torrentClient("qbit", 1), "qbit-engine", "img", "/data", "/scratch", "clustarr-data", EngineRuntime{}, nil, fakeOwnerRef())
 	dep := buildUsenetStatefulSet(usenetClient("nzb"), "nzb-engine", "img", "/data", "/scratch", "clustarr-data", EngineRuntime{}, nil, fakeOwnerRef())
+	direct := buildDirectStatefulSet(directClient("http"), EngineRuntime{})
 	return map[string]corev1.PodSpec{
 		"torrent": native(sts.Spec.Template.Spec),
 		"usenet":  native(dep.Spec.Template.Spec),
+		"direct":  native(direct.Spec.Template.Spec),
 	}
 }
 
@@ -60,6 +62,7 @@ func TestEnginePodSecurity(t *testing.T) {
 	writes := map[string][]string{
 		"torrent": {"/data", "/tmp"},
 		"usenet":  {"/data", "/scratch", "/tmp"},
+		"direct":  {"/data", "/scratch", "/tmp"},
 	}
 	for kind, pod := range enginePods(t) {
 		t.Run(kind, func(t *testing.T) {

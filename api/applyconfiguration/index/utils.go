@@ -59,6 +59,8 @@ func ForKind(kind schema.GroupVersionKind) interface{} {
 		return &indexv1alpha1.IndexerSpecApplyConfiguration{}
 	case v1alpha1.SchemeGroupVersion.WithKind("IndexerStatus"):
 		return &indexv1alpha1.IndexerStatusApplyConfiguration{}
+	case v1alpha1.SchemeGroupVersion.WithKind("LibgenSpec"):
+		return &indexv1alpha1.LibgenSpecApplyConfiguration{}
 	case v1alpha1.SchemeGroupVersion.WithKind("Limits"):
 		return &indexv1alpha1.LimitsApplyConfiguration{}
 	case v1alpha1.SchemeGroupVersion.WithKind("SubCategory"):

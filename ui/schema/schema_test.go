@@ -52,7 +52,7 @@ func TestFromFormReadsTheDownloadClientForm(t *testing.T) {
 	require.NotNil(t, protocol)
 	require.Equal(t, schema.TypeString, protocol.Type)
 	require.True(t, protocol.Required, "protocol is in spec.required")
-	require.Equal(t, []string{"torrent", "usenet"}, protocol.Enum)
+	require.Equal(t, []string{"torrent", "usenet", "direct"}, protocol.Enum)
 	require.Equal(t, "protocol", protocol.Name)
 
 	port := r.Lookup("torrent.listenPort")
@@ -99,7 +99,7 @@ func TestFromFormReadsTheDownloadClientForm(t *testing.T) {
 	for _, f := range r.Fields {
 		names = append(names, f.Name)
 	}
-	require.Equal(t, []string{"categories", "enabled", "nodeSelector", "priority", "protocol", "replicas", "resources", "tolerations", "torrent", "usenet"}, names)
+	require.Equal(t, []string{"categories", "direct", "enabled", "nodeSelector", "priority", "protocol", "replicas", "resources", "tolerations", "torrent", "usenet"}, names)
 }
 
 // Decode types every posted input by its field: integers parsed, booleans

@@ -548,7 +548,10 @@ func buildRankKey(p quality.Profile, o Options, t Target, parsed *release.Parsed
 	if preferredProtocol == "" {
 		preferredProtocol = p.PreferredProtocol
 	}
-	protocolMatch := preferredProtocol == "any" || string(rel.Protocol) == preferredProtocol
+	// The preference orders usenet against torrent; a direct file is neither
+	// and loses nothing to it (ADR-0031).
+	protocolMatch := preferredProtocol == "any" || string(rel.Protocol) == preferredProtocol ||
+		rel.Protocol == common.ProtocolDirect
 
 	episodeCount := 1
 	switch {

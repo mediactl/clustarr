@@ -187,7 +187,7 @@ func TestASourcelessSpecIsTerminalAndStillWritesStatus(t *testing.T) {
 	require.Error(t, err)
 	require.True(t, errors.Is(err, reconcile.TerminalError(nil)),
 		"a spec no edit-free retry can fix must not requeue forever")
-	require.ErrorContains(t, err, "exactly one of spec.definition, spec.definitionRef or spec.generic")
+	require.ErrorContains(t, err, "exactly one of spec.definition, spec.definitionRef, spec.generic or spec.libgen")
 }
 
 // A ring key names its Indexer by UID; the watch maps it back to exactly that

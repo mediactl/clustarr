@@ -48,7 +48,7 @@ func NewCommandWith(run RunFunc) *cobra.Command {
 		"agent runs exactly one worker domain: "+strings.Join(domainNames, ", ")+".\n\n"+
 			"It never takes a lease and never creates the JetStream topology: it waits for the\n"+
 			"manager to create it. The download engines are agents too, rendered by the manager's\n"+
-			"DownloadClient controller with --domain torrent-engine or usenet-engine.")
+			"DownloadClient controller with --domain torrent-engine, usenet-engine or direct-engine.")
 	root.Args = cobra.NoArgs
 	root.PersistentPreRunE = func(cmd *cobra.Command, args []string) error {
 		if err := cli.ApplyUmask(cmd, args); err != nil {
@@ -82,7 +82,7 @@ func NewCommandWith(run RunFunc) *cobra.Command {
 			"requestDelay, so this is about what the slowest indexer answers within a search's budget. "+
 			"0 is no cap. Domain catalog.")
 	fs.StringVar(&d.DataDir, "data-dir", d.DataDir,
-		"RWX media volume. Domains import, caption, torrent-engine and usenet-engine.")
+		"RWX media volume. Domains import, caption, trailers and the three engines.")
 	fs.Int64Var(&d.SampleMaxBytes, "sample-max-bytes", d.SampleMaxBytes,
 		"Video size floor, in bytes: a video file smaller than this whose name does not mark it a "+
 			"sample is a suspected sample, listed as unmatched by a rescan and rejected by a "+
@@ -108,15 +108,17 @@ func NewCommandWith(run RunFunc) *cobra.Command {
 			"Defaults to $"+cli.EnvFacadeAPIKeySecret+". Domain index.")
 	fs.StringVar(&d.DownloadClient, "download-client", d.DownloadClient,
 		"The DownloadClient this engine replica serves; its \"<client>-<ordinal>\" identity comes "+
-			"from $POD_NAME (else the hostname), which must be \"<client>-engine-<N>\". Domains torrent-engine and usenet-engine.")
+			"from $POD_NAME (else the hostname), which must be \"<client>-engine-<N>\". Domains torrent-engine, usenet-engine and direct-engine.")
 	fs.StringVar(&d.Engine, "engine", d.Engine,
-		"This engine's identity, \"<client>-<ordinal>\". Domains torrent-engine (or --download-client) and usenet-engine.")
+		"This engine's identity, \"<client>-<ordinal>\". Domains torrent-engine, usenet-engine and direct-engine (or --download-client).")
 	fs.StringVar(&d.ScratchDir, "scratch-dir", d.ScratchDir,
-		"Engine working area: the usenet engine's yEnc assembly, PAR2 repair and extraction, or a torrent "+
-			"engine's downloads before publish. Domains torrent-engine and usenet-engine.")
+		"Engine working area: the usenet engine's yEnc assembly, PAR2 repair and extraction, a torrent "+
+			"engine's downloads before publish, or a direct engine's partial files. "+
+			"Domains torrent-engine, usenet-engine and direct-engine.")
 	fs.StringVar(&d.PublishDir, "publish-dir", d.PublishDir,
-		"Where the usenet engine publishes finished content, as <dir>/<category>/<name>; "+
-			"empty means --data-dir. Under --data-dir, on the same filesystem as --scratch-dir. Domain usenet-engine.")
+		"Where the usenet or direct engine publishes finished content, as <dir>/<category>/<name>; "+
+			"empty means --data-dir. Under --data-dir, on the same filesystem as --scratch-dir. "+
+			"Domains usenet-engine and direct-engine.")
 
 	root.RunE = func(cmd *cobra.Command, _ []string) error {
 		if selfCheck {
@@ -135,7 +137,7 @@ func NewCommandWith(run RunFunc) *cobra.Command {
 				return fmt.Errorf("--%s is only meaningful with --domain %s", f, orList(domainFlags[f]))
 			}
 		}
-		if o.Domain == "torrent-engine" || o.Domain == "usenet-engine" {
+		if o.Domain == "torrent-engine" || o.Domain == "usenet-engine" || o.Domain == "direct-engine" {
 			if (o.Engine == "") == (o.DownloadClient == "") {
 				return fmt.Errorf("--domain %s needs exactly one of --engine or --download-client", o.Domain)
 			}

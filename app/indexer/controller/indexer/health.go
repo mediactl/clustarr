@@ -24,7 +24,6 @@ import (
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
-	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
@@ -344,7 +343,7 @@ func (r *Reconciler) markHealth(uid types.UID, seen healthSeen) {
 // It returns when this controller should look again for the third and
 // fourth cases, zero when a record or the tick will do.
 func (r *Reconciler) scheduleRSS(ctx context.Context, idx *indexv1alpha1.Indexer, queryRetry, now time.Time) (time.Time, error) {
-	if !ptr.Deref(idx.Spec.Enabled, true) || !ptr.Deref(idx.Spec.EnableRss, true) {
+	if !idx.Spec.PollsFeed() {
 		r.forgetSlot(idx.UID)
 		return time.Time{}, nil
 	}

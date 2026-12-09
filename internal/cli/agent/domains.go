@@ -30,6 +30,7 @@ import (
 	catalogdomain "github.com/mediactl/clustarr/app/catalog/agent/catalog"
 	eventsdomain "github.com/mediactl/clustarr/app/catalog/agent/events"
 	metadatadomain "github.com/mediactl/clustarr/app/catalog/agent/metadata"
+	directagent "github.com/mediactl/clustarr/app/grab/agent/direct"
 	torrentagent "github.com/mediactl/clustarr/app/grab/agent/torrent"
 	usenetagent "github.com/mediactl/clustarr/app/grab/agent/usenet"
 	importagent "github.com/mediactl/clustarr/app/import/agent"
@@ -41,7 +42,7 @@ import (
 // registerFunc is one domain's registration (§4.2.1).
 type registerFunc func(ctx context.Context, mgr ctrl.Manager, bus events.Bus, o Options) (catalogagent.Registration, error)
 
-var domainNames = []string{"catalog", "events", "metadata", "import", "index", "caption", "torrent-engine", "usenet-engine", "trailers"}
+var domainNames = []string{"catalog", "events", "metadata", "import", "index", "caption", "torrent-engine", "usenet-engine", "direct-engine", "trailers"}
 
 // Domains is every --domain value, in §3.5.1's order.
 func Domains() []string { return slices.Clone(domainNames) }
@@ -95,12 +96,22 @@ var domains = map[string]registerFunc{
 			DataDir: o.DataDir, ScratchDir: o.ScratchDir, PublishDir: o.PublishDir,
 		})
 	},
+	"direct-engine": func(ctx context.Context, mgr ctrl.Manager, bus events.Bus, o Options) (catalogagent.Registration, error) {
+		client, err := engineClient(o.Engine)
+		if err != nil {
+			return catalogagent.Registration{}, err
+		}
+		return directagent.Register(ctx, mgr, bus, directagent.Options{
+			Options: o.Options, Client: client, Engine: o.Engine,
+			DataDir: o.DataDir, ScratchDir: o.ScratchDir, PublishDir: o.PublishDir,
+		})
+	},
 }
 
 // domainFlags names the domains each domain flag belongs to (§3.5.1).
 var domainFlags = map[string][]string{
 	"live-searches":         {"catalog"},
-	"data-dir":              {"import", "caption", "torrent-engine", "usenet-engine", "trailers"},
+	"data-dir":              {"import", "caption", "torrent-engine", "usenet-engine", "direct-engine", "trailers"},
 	"sample-max-bytes":      {"import"},
 	"trakt-base-url":        {"import"},
 	"plex-base-url":         {"import"},
@@ -108,10 +119,10 @@ var domainFlags = map[string][]string{
 	"index-dsn":             {"index"},
 	"facade-bind-address":   {"index"},
 	"facade-api-key-secret": {"index"},
-	"download-client":       {"torrent-engine", "usenet-engine"},
-	"engine":                {"torrent-engine", "usenet-engine"},
-	"scratch-dir":           {"torrent-engine", "usenet-engine"},
-	"publish-dir":           {"usenet-engine"},
+	"download-client":       {"torrent-engine", "usenet-engine", "direct-engine"},
+	"engine":                {"torrent-engine", "usenet-engine", "direct-engine"},
+	"scratch-dir":           {"torrent-engine", "usenet-engine", "direct-engine"},
+	"publish-dir":           {"usenet-engine", "direct-engine"},
 }
 
 // libraryDomains are the domains that read a library kind (ADR-0024): the

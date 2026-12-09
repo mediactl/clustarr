@@ -73,7 +73,7 @@ spec:
           spec:
             description: |-
               DownloadClientSpec defines the desired state of DownloadClient. Exactly one
-              of torrent or usenet is set, selected by protocol.
+              of torrent, usenet or direct is set, selected by protocol.
             properties:
               categories:
                 additionalProperties:
@@ -81,6 +81,133 @@ spec:
                 description: |-
                   Categories maps a media kind to the subdirectory downloads of that kind
                   are written to. A kind with no entry uses the kind's own name.
+                type: object
+              direct:
+                description: Direct configures the direct engine. Required when protocol
+                  is direct.
+                properties:
+                  downloadTimeout:
+                    description: |-
+                      DownloadTimeout is how long a direct download may take, from when it
+                      was first added, before the manager fails it with reason timeout,
+                      which blocklists the release. Unset or "0s" means no deadline.
+                    type: string
+                  maxActive:
+                    description: |-
+                      MaxActive is how many downloads transfer at once; the rest wait
+                      their turn, the best priority class first, then the oldest. Unset
+                      means 2: a library site's mirrors are slow and refuse a client that
+                      asks them for many files at once.
+                    format: int32
+                    maximum: 16
+                    minimum: 1
+                    type: integer
+                  maxFileSize:
+                    anyOf:
+                    - type: integer
+                    - type: string
+                    description: |-
+                      MaxFileSize is the largest file the engine fetches; a larger one
+                      fails as payloadUnavailable, which blocklists the release. Unset
+                      means 8Gi, above every book and all but the longest audiobook.
+                    pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
+                    x-kubernetes-int-or-string: true
+                  publishDir:
+                    description: |-
+                      PublishDir is where finished content is published, as
+                      <publishDir>/<category>/<name>; unset means the root of the engine's
+                      data mount. It must be an absolute path under the data mount (the
+                      controller refuses one that is not), for example
+                      "/data/direct/complete", so the importer, which mounts the same
+                      volume, can read and hard-link it.
+                    maxLength: 4096
+                    pattern: ^/
+                    type: string
+                  scratch:
+                    description: |-
+                      Scratch places the working area the engine fetches into before it
+                      publishes. Unset means an emptyDir.
+                    properties:
+                      accessModes:
+                        description: |-
+                          AccessModes of the claim the controller creates. Empty means
+                          ReadWriteOnce.
+                        items:
+                          type: string
+                        maxItems: 3
+                        type: array
+                      existingClaim:
+                        description: |-
+                          ExistingClaim mounts this PersistentVolumeClaim, in the same
+                          namespace, as the scratch volume as it is. The controller creates
+                          nothing and sizeLimit does not apply.
+                        maxLength: 253
+                        type: string
+                      path:
+                        description: |-
+                          Path uses this directory on the engine's shared data volume as the
+                          working area instead of mounting a scratch volume at all, for example
+                          "/data/usenet/incomplete". It must be an absolute path under the data
+                          mount (the controller refuses one that is not), and it must be on the
+                          same filesystem as publishDir so publishing is one atomic rename.
+                          Transfers, their manifests and checkpoints then survive a pod restart
+                          and resume, at the cost of doing assembly and repair over that volume.
+                        maxLength: 4096
+                        pattern: ^/
+                        type: string
+                      sizeLimit:
+                        anyOf:
+                        - type: integer
+                        - type: string
+                        default: 50Gi
+                        description: |-
+                          SizeLimit is the capacity of the scratch volume. A Go client always
+                          sends a Quantity, so the DownloadClient controller floors a zero one to
+                          this default: a zero-byte scratch volume has no coherent meaning. A
+                          usenet engine starts a transfer only while every started job's peak --
+                          twice its size, for the articles and their unpacked copy, plus 1 GiB --
+                          fits within it; the rest wait Queued. With path or existingClaim it is
+                          not a budget.
+                        pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
+                        x-kubernetes-int-or-string: true
+                      storageClassName:
+                        description: |-
+                          StorageClassName selects the StorageClass of the claim the controller
+                          creates for the scratch volume. Unset, with no other placement, means
+                          an emptyDir backed by node storage is used instead of a PVC.
+                        type: string
+                      volumeName:
+                        description: |-
+                          VolumeName binds the claim the controller creates to this existing
+                          PersistentVolume (static binding), for example an NFS volume already
+                          provisioned by hand. Set accessModes to ReadWriteMany for such a
+                          volume. Without storageClassName the claim asks for no class, so no
+                          dynamic provisioner competes for it.
+                        maxLength: 253
+                        type: string
+                    type: object
+                    x-kubernetes-validations:
+                    - message: scratch.path excludes existingClaim, storageClassName
+                        and volumeName
+                      rule: '!has(self.path) || (!has(self.existingClaim) && !has(self.storageClassName)
+                        && !has(self.volumeName))'
+                    - message: scratch.existingClaim excludes storageClassName and
+                        volumeName
+                      rule: '!has(self.existingClaim) || (!has(self.storageClassName)
+                        && !has(self.volumeName))'
+                  sourceTimeout:
+                    description: |-
+                      SourceTimeout is how long one source may send nothing -- no response
+                      headers, or no further byte of the body -- before the engine leaves
+                      it for the next. Unset means 60s.
+                    type: string
+                  stallTimeout:
+                    description: |-
+                      StallTimeout is how long a transferring direct download may go
+                      without a byte before the manager fails it with reason stalled,
+                      which blocklists the release. Time spent waiting for a transfer
+                      slot does not count. Unset means 30m; "0s" means never.
+                    type: string
                 type: object
               enabled:
                 default: true
@@ -110,6 +237,7 @@ spec:
                 enum:
                 - torrent
                 - usenet
+                - direct
                 type: string
                 x-kubernetes-validations:
                 - message: protocol is immutable
@@ -130,9 +258,9 @@ spec:
                   Resources is the resource requirements of each engine replica. When
                   it sets no memory limit the engine still gets one, its protocol's
                   default (the manager's --engine-memory-limit-usenet, 8Gi, or
-                  --engine-memory-limit-torrent, 2Gi; or the memory request when that is
-                  higher), with a 512Mi memory request when it sets none. Its Go memory
-                  limit is 90% of the memory limit either way.
+                  --engine-memory-limit-torrent, 2Gi; 512Mi for a direct engine; or the
+                  memory request when that is higher), with a 512Mi memory request when
+                  it sets none. Its Go memory limit is 90% of the memory limit either way.
                 properties:
                   claims:
                     description: |-
@@ -956,10 +1084,14 @@ spec:
             - protocol
             type: object
             x-kubernetes-validations:
-            - message: torrent must be set for protocol torrent and usenet for protocol
-                usenet, never both
-              rule: 'self.protocol == ''torrent'' ? (has(self.torrent) && !has(self.usenet))
-                : (has(self.usenet) && !has(self.torrent))'
+            - message: 'exactly the member named by protocol must be set: torrent
+                for torrent, usenet for usenet, direct for direct'
+              rule: (self.protocol == 'torrent') == has(self.torrent) && (self.protocol
+                == 'usenet') == has(self.usenet) && (self.protocol == 'direct') ==
+                has(self.direct)
+            - message: 'a direct client runs one engine: replicas must be 1'
+              rule: '!has(self.direct) || !has(self.replicas) || self.replicas ==
+                1'
             - message: usenet.scratch.volumeName and existingClaim are one claim,
                 so they need replicas == 1 and no autoscale
               rule: '!has(self.usenet) || !has(self.usenet.scratch) || !(has(self.usenet.scratch.volumeName)

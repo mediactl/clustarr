@@ -54,6 +54,7 @@ const (
 	Caption       = "caption"
 	TorrentEngine = "torrent-engine"
 	UsenetEngine  = "usenet-engine"
+	DirectEngine  = "direct-engine"
 	Trailers      = "trailers"
 	Markers       = "markers"
 )
@@ -155,6 +156,7 @@ func Domains() []Domain {
 		// Rendered per DownloadClient by the manager; no durables.
 		{Name: TorrentEngine},
 		{Name: UsenetEngine},
+		{Name: DirectEngine},
 		// One replica, optional (ADR-0023): its one handler is the
 		// clustarr-trailers bucket's only writer.
 		{Name: Trailers, Consumers: []string{events.ConsumerTrailers}},

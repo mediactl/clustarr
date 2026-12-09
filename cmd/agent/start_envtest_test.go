@@ -176,6 +176,19 @@ func prepareUsenetClient(t *testing.T, c client.Client) {
 	}))
 }
 
+// prepareDirectClient creates the DownloadClient "http" the direct engine
+// serves as "http-0". Nothing adds a download, so it fetches nothing.
+func prepareDirectClient(t *testing.T, c client.Client) {
+	t.Helper()
+	require.NoError(t, c.Create(context.Background(), &downloadv1alpha1.DownloadClient{
+		ObjectMeta: metav1.ObjectMeta{Name: "http", Namespace: "default"},
+		Spec: downloadv1alpha1.DownloadClientSpec{
+			Protocol: commonv1alpha1.ProtocolDirect,
+			Direct:   &downloadv1alpha1.DirectSpec{},
+		},
+	}))
+}
+
 // httpGet is GET url's status and body, 0 when nothing answers.
 func httpGet(t *testing.T, url string) (int, string) {
 	t.Helper()
@@ -229,7 +242,8 @@ func TestEveryDomainStartsServesProbesAndStopsOnSignal(t *testing.T) {
 	identity := map[string]string{
 		"catalog": "agent-catalog", "events": "agent-events", "metadata": "agent-metadata",
 		"import": "agent-import", "index": "agent-index", "caption": "agent-caption",
-		"torrent-engine": "grab-engine", "usenet-engine": "grab-engine", "trailers": "agent-trailers",
+		"torrent-engine": "grab-engine", "usenet-engine": "grab-engine", "direct-engine": "grab-engine",
+		"trailers": "agent-trailers",
 	}
 	var identities []string
 	for _, id := range identity {
@@ -274,6 +288,10 @@ func TestEveryDomainStartsServesProbesAndStopsOnSignal(t *testing.T) {
 		{domain: "usenet-engine", engine: &engine{"sabnzbd", 0}, prepare: func(t *testing.T, o *agent.Options) {
 			prepareUsenetClient(t, admin)
 			o.Engine, o.DataDir, o.ScratchDir = "sabnzbd-0", t.TempDir(), t.TempDir()
+		}},
+		{domain: "direct-engine", engine: &engine{"http", 0}, prepare: func(t *testing.T, o *agent.Options) {
+			prepareDirectClient(t, admin)
+			o.Engine, o.DataDir, o.ScratchDir = "http-0", t.TempDir(), t.TempDir()
 		}},
 		{domain: "trailers", prepare: func(t *testing.T, o *agent.Options) {
 			o.DataDir = t.TempDir()

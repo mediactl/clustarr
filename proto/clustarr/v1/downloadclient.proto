@@ -155,8 +155,21 @@ message UsenetSettings {
   google.protobuf.Duration stall_timeout = 15;
 }
 
-// DownloadClient is one download engine: the torrent engine or the usenet
-// engine, with its settings and where it runs.
+// DirectSettings are the direct engine's: files fetched over HTTP from the
+// sources an indexer names for them (ADR-0031).
+message DirectSettings {
+  optional int32 max_active = 1;
+  // max_file_size is a quantity: "8Gi".
+  optional string max_file_size = 2;
+  google.protobuf.Duration source_timeout = 3;
+  Scratch scratch = 4;
+  string publish_dir = 5;
+  google.protobuf.Duration download_timeout = 6;
+  google.protobuf.Duration stall_timeout = 7;
+}
+
+// DownloadClient is one download engine: the torrent engine, the usenet
+// engine or the direct engine, with its settings and where it runs.
 message DownloadClient {
   string id = 1;
   Protocol protocol = 2;
@@ -171,6 +184,7 @@ message DownloadClient {
   Resources resources = 9;
   map<string, string> node_selector = 10;
   repeated Toleration tolerations = 11;
+  DirectSettings direct = 12;
 
   // state is output only.
   DownloadClientState state = 40;

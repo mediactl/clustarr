@@ -972,6 +972,18 @@ settings form shows the group first. Record: `docs/claude/ui.md`, "An
 import list's libraries". Not rolled; talos's lists use none of it until
 edited (its paired movie/series lists can become one each).
 
+**Direct downloads and Library Genesis (2026-12-08, ADR-0031, owner: "Add
+complete support for library genesis - using a client that includes all
+known mirrors and domains").** A third protocol `direct`, an agent domain
+`direct-engine`, `DownloadClient.spec.direct`, `Indexer.spec.libgen`, the
+Settings forms for both. Unit and envtest suites pass and the forms were
+checked in a browser. **Not on kind, not rolled**: owed are the kind proof
+(search, grab, download, import of one book against a stub mirror), the
+CRDs (`indexers`, `downloadclients`, `searches`, `indexerdefinitions`, and
+the library schemas' protocol enum) applied on talos, the shared image
+roll, and the two objects. It widens e-books and comics; it does nothing
+for audiobooks. Record: `docs/claude/music-books.md`, "Library Genesis".
+
 **Nothing is finished until it is proven end to end on a kind cluster.** Every
 phase from C onward lands its milestone's scenarios in `test/e2e` (real CRs,
 real controllers, real NATS, real files under `/data`, in-cluster fixture

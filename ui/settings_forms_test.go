@@ -332,7 +332,7 @@ func TestIndexerFormOffersDefinitionsClientsAndProxies(t *testing.T) {
 	require.Contains(t, body, "1337x (public)", "definitions come from the cluster's IndexerDefinitions")
 	requireTag(t, body, `data-slot="select-item" data-templ-value="qbit"`, `role="option"`)
 	requireTag(t, body, `data-slot="select-item" data-templ-value="flare"`, `role="option"`)
-	requireTag(t, body, `data-section="Generic Newznab/Torznab"`, `data-show-when="definition="`)
+	requireTag(t, body, `data-section="Generic Newznab/Torznab"`, `data-show-when="definition=&amp;__choice.source!=libgen"`)
 	requireTag(t, body, `name="__secret.secretRef.apikey"`, `type="password"`)
 }
 

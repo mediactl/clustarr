@@ -67,7 +67,7 @@ One Go module, six binaries (ADR-0018; ADR-0025 part 8 added `cmd/livetv`):
 | Binary | Image | Runs |
 | --- | --- | --- |
 | `cmd/manager` | `clustarr` (static, distroless) | the control plane (ADR-0019): every reconciler under one lease and one cache (`app/<svc>/manager`), the MediaFile remediation loop (`app/remediation`, ADR-0016), task admission and routing (`app/dispatch`), intake (`app/intake`), the NATS topology and the object stores' S3 buckets, the agents' HPAs (`app/autoscale`), object-store maintenance, the Live TV controllers (it holds no tuner) |
-| `cmd/agent --domain <d>` | `native` (cgo) | one domain per process, never leader-elected, read-only to Kubernetes: `catalog`, `events`, `metadata`, `import`, `index`, `caption`, `torrent-engine`, `usenet-engine`, and the optional `trailers` (ADR-0023, ADR-0026) (`app/<svc>/agent`) |
+| `cmd/agent --domain <d>` | `native` (cgo) | one domain per process, never leader-elected, read-only to Kubernetes: `catalog`, `events`, `metadata`, `import`, `index`, `caption`, `torrent-engine`, `usenet-engine`, `direct-engine` (ADR-0031), and the optional `trailers` (ADR-0023, ADR-0026) (`app/<svc>/agent`) |
 | `cmd/ui` | `clustarr` | the web UI and the Plex provider |
 | `cmd/markers` | `native` | segment detection on ffgo and ONNX Runtime |
 | `cmd/livetv` | `clustarr` | the Live TV executor: the tuner, relay and renders (`app/livetv/{tuner,relay,executor}`); one replica, no lease; it follows the manager's plan records, gets the Secrets a plan names and publishes status records, and reads no custom resource |

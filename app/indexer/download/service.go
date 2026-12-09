@@ -102,6 +102,14 @@ type Service struct {
 	// details page, so the fallback would hand grab an HTML page.
 	Definitions FetcherFor
 
+	// Manifests builds the direct engine's payload for a release of an
+	// Indexer whose releases are direct downloads (spec.libgen, ADR-0031):
+	// production supplies clients.LibgenManifest, encoded. Nothing is
+	// fetched for one -- the engine asks the sources itself -- so neither
+	// Fetch nor Definitions is consulted. A nil Manifests refuses such a
+	// grab.
+	Manifests ManifestFor
+
 	// Payloads keeps each fetched .nzb (events.BucketPayloads), and answers
 	// a release asked for again without the indexer (kept.go). nil keeps
 	// nothing.
@@ -215,6 +223,11 @@ func (s *Service) fetchAndCount(
 	log := logging.FromContext(ctx).With(
 		"indexer", idx.Name, "namespace", idx.Namespace,
 		"guid", truncate(redactRawURL(req.GUID), maxGUIDLogChars))
+
+	if directSource(&idx) {
+		resp, result := s.manifest(ctx, &idx, req, log)
+		return resp, result, label
+	}
 
 	// A release fetched before is answered from what that fetch left: the
 	// indexer is not asked, so nothing below -- its pauses, its limit, its

@@ -120,8 +120,10 @@ const (
 // TorrentMemoryLimit and UsenetMemoryLimit are the memory limit an engine
 // pod of each protocol gets when its DownloadClient's spec.resources sets
 // none (--engine-memory-limit-torrent, --engine-memory-limit-usenet); zero is
-// [DefaultTorrentMemoryLimit] or [DefaultUsenetMemoryLimit]. See
-// [engineResources].
+// [DefaultTorrentMemoryLimit] or [DefaultUsenetMemoryLimit]. A direct
+// engine's is DirectMemoryLimit, which no flag sets: zero is
+// [DefaultDirectMemoryLimit], and a DownloadClient that needs another names
+// it in spec.resources. See [engineResources].
 type EngineRuntime struct {
 	ServiceAccountName string
 	NATSURL            string
@@ -133,6 +135,7 @@ type EngineRuntime struct {
 
 	TorrentMemoryLimit resource.Quantity
 	UsenetMemoryLimit  resource.Quantity
+	DirectMemoryLimit  resource.Quantity
 
 	// WorkerPlacement is the workers placement profile every engine pod
 	// carries as a required node affinity, beside the DownloadClient's own
@@ -207,9 +210,14 @@ func podLabels(selector map[string]string, image string) map[string]string {
 //     MaxUnverifiedBytes (64 MiB) of unhashed chunks; piece data goes to
 //     files under /data, not the heap. It holds memory after Drop
 //     (anacrolix/torrent#930), which is what a GOMEMLIMIT reclaims.
+//   - direct, 512Mi: a handful of HTTP bodies streamed to disk through one
+//     copy buffer each, an MD5 over the file as it is read back, and a
+//     download page of at most a few hundred KiB; nothing grows with a
+//     file's size.
 const (
 	DefaultTorrentMemoryLimit = "2Gi"
 	DefaultUsenetMemoryLimit  = "8Gi"
+	DefaultDirectMemoryLimit  = "512Mi"
 )
 
 // defaultEngineMemoryRequest is the memory request an engine given a
@@ -334,6 +342,11 @@ func torrentReplicas(dc *downloadv1alpha1.DownloadClient) int32 {
 	}
 	return dc.Spec.Replicas
 }
+
+// directReplicas is a direct client's engine count: one. Its transfers are
+// a few small files at a time, and the sites it fetches from count requests
+// by address, so a second engine would only halve what each may ask.
+const directReplicas int32 = 1
 
 // usenetFleet reports a usenet client that may run more than one engine:
 // spec.replicas above one, or usenet.autoscale. Its engines each need a
@@ -514,6 +527,8 @@ func engineConfigHash(dc *downloadv1alpha1.DownloadClient, secrets map[string]st
 //     post-processing, pre-check, the health floor and action,
 //     propagationDelay, downloadTimeout), less bandwidth and autoscale, and
 //     spec.categories, which the usenet engine resolves once at construction.
+//   - direct: spec.direct (maxActive, maxFileSize, sourceTimeout, the
+//     working area and publishDir), less stallTimeout and downloadTimeout.
 //
 // The usenet providers' Secrets, and the torrent proxy's, are read at start too, so their data is in
 // the hash as well, one digest per Secret: a rotated password restarts the
@@ -546,6 +561,16 @@ func engineStartConfig(dc *downloadv1alpha1.DownloadClient, secrets map[string]s
 			Categories map[string]string            `json:"categories,omitempty"`
 			Secrets    map[string]string            `json:"secrets,omitempty"`
 		}{u, dc.Spec.Categories, secrets}
+	case dc.Spec.Direct != nil:
+		// The stall and download timeouts are the manager's judgement on
+		// the transfer record: the engine reads neither, so changing one
+		// restarts nothing.
+		d := dc.Spec.Direct.DeepCopy()
+		d.StallTimeout = nil
+		d.DownloadTimeout = nil
+		return struct {
+			Direct *downloadv1alpha1.DirectSpec `json:"direct"`
+		}{d}
 	default:
 		return struct{}{}
 	}
@@ -556,7 +581,8 @@ func engineStartConfig(dc *downloadv1alpha1.DownloadClient, secrets map[string]s
 // and derives its "<client>-<ordinal>" from $POD_NAME in Go
 // (torrent.EngineIdentity), because a StatefulSet pod's ordinal is knowable
 // only at the pod's own runtime; a usenet fleet's engines do the same, and
-// a usenet client's one engine is named ordinal 0 outright.
+// a usenet client's one engine, and a direct client's, is named ordinal 0
+// outright.
 // Neither image has an ENTRYPOINT, so the container names its binary.
 // cmd/agent's engine_argv_test parses exactly this output; the containers
 // add EngineRuntime's metrics flag.
@@ -574,6 +600,14 @@ func EngineCommand(dc *downloadv1alpha1.DownloadClient, dataDir, scratchDir stri
 		return command, args
 	}
 	scratch, publish := engineDirs(dc, scratchDir)
+	if dc.Spec.Direct != nil {
+		// One engine, ordinal 0 (the CRD holds spec.replicas to one).
+		args = []string{"--domain=direct-engine", "--engine=" + dc.Name + "-0", "--data-dir=" + dataDir, "--scratch-dir=" + scratch}
+		if publish != "" {
+			args = append(args, "--publish-dir="+publish)
+		}
+		return command, args
+	}
 	// One engine is ordinal 0 and is told so, as it always was: an engine
 	// image a release behind the manager still starts. A fleet's engines
 	// read their ordinal from $POD_NAME.
@@ -685,9 +719,40 @@ func usenetContainer(dc *downloadv1alpha1.DownloadClient, image, dataDir, scratc
 		WithVolumeMounts(mounts...)
 }
 
-// engineDirs resolves the usenet engine's working and publish directories:
-// spec.usenet.scratch.path when set, else the scratch mount the controller
-// was started with; and spec.usenet.publishDir, "" meaning the data mount.
+// directContainer builds the direct engine's container. Its argv is
+// [EngineCommand]'s. It opens no port but metrics: every connection it
+// makes is outbound.
+func directContainer(dc *downloadv1alpha1.DownloadClient, image, dataDir, scratchDir string, rt EngineRuntime) *corev1ac.ContainerApplyConfiguration {
+	scratch, _ := engineDirs(dc, scratchDir)
+	cmd, args := EngineCommand(dc, dataDir, scratchDir)
+	mounts := []*corev1ac.VolumeMountApplyConfiguration{
+		corev1ac.VolumeMount().WithName(dataVolumeName).WithMountPath(dataDir),
+	}
+	if scratchVolume(dc) != nil {
+		mounts = append(mounts, corev1ac.VolumeMount().WithName(scratchVolumeName).WithMountPath(scratch))
+	}
+	mounts = append(mounts, corev1ac.VolumeMount().WithName(tmpVolumeName).WithMountPath(tmpDir))
+	if m := rt.loggingMount(); m != nil {
+		mounts = append(mounts, m)
+	}
+	args, metricsPort := rt.metrics(args)
+	rr := engineResources(dc, memoryLimitOr(rt.DirectMemoryLimit, DefaultDirectMemoryLimit))
+	return corev1ac.Container().
+		WithName(engineContainerName).
+		WithImage(image).
+		WithCommand(cmd...).
+		WithArgs(args...).
+		WithPorts(metricsPort).
+		WithEnv(append(engineEnv(rt), corev1ac.EnvVar().WithName("NODE_NAME").WithValueFrom(corev1ac.EnvVarSource().
+			WithFieldRef(corev1ac.ObjectFieldSelector().WithFieldPath("spec.nodeName"))))...).
+		WithResources(resourceRequirementsAC(rr)).
+		WithSecurityContext(containerSecurityContextAC()).
+		WithVolumeMounts(mounts...)
+}
+
+// engineDirs resolves the usenet or direct engine's working and publish
+// directories: its scratch.path when set, else the scratch mount the
+// controller was started with; and its publishDir, "" meaning the data mount.
 func engineDirs(dc *downloadv1alpha1.DownloadClient, scratchDir string) (scratch, publish string) {
 	scratch = scratchDir
 	if dc.Spec.Usenet != nil {
@@ -701,6 +766,12 @@ func engineDirs(dc *downloadv1alpha1.DownloadClient, scratchDir string) (scratch
 			}
 		}
 		publish = dc.Spec.Usenet.PublishDir
+	}
+	if d := dc.Spec.Direct; d != nil {
+		if d.Scratch != nil && d.Scratch.Path != "" {
+			scratch = d.Scratch.Path
+		}
+		publish = d.PublishDir
 	}
 	return scratch, publish
 }
@@ -727,6 +798,14 @@ func validateEngineDirs(dc *downloadv1alpha1.DownloadClient, dataDir string) err
 			}
 		}
 		return check("spec.torrent.publishDir", t.PublishDir)
+	}
+	if d := dc.Spec.Direct; d != nil {
+		if d.Scratch != nil {
+			if err := check("spec.direct.scratch.path", d.Scratch.Path); err != nil {
+				return err
+			}
+		}
+		return check("spec.direct.publishDir", d.PublishDir)
 	}
 	if dc.Spec.Usenet == nil {
 		return nil
@@ -756,16 +835,18 @@ func scratchSize(dc *downloadv1alpha1.DownloadClient) resource.Quantity {
 	return resource.MustParse(defaultScratchSize)
 }
 
-// scratchSpec is the client's working-area placement: spec.usenet.scratch or
-// spec.torrent.scratch. For a torrent client nil means no working area at
-// all (a torrent downloads in publishDir); for usenet nil still means an
-// emptyDir ([scratchVolume]).
+// scratchSpec is the client's working-area placement: spec.usenet.scratch,
+// spec.torrent.scratch or spec.direct.scratch. For a torrent client nil
+// means no working area at all (a torrent downloads in publishDir); for
+// usenet and direct nil still means an emptyDir ([scratchVolume]).
 func scratchSpec(dc *downloadv1alpha1.DownloadClient) *downloadv1alpha1.ScratchSpec {
 	switch {
 	case dc.Spec.Usenet != nil:
 		return dc.Spec.Usenet.Scratch
 	case dc.Spec.Torrent != nil:
 		return dc.Spec.Torrent.Scratch
+	case dc.Spec.Direct != nil:
+		return dc.Spec.Direct.Scratch
 	}
 	return nil
 }
@@ -867,7 +948,10 @@ func buildStatefulSet(dc *downloadv1alpha1.DownloadClient, name, image, dataDir,
 	return buildEngineStatefulSet(dc, torrentReplicas(dc), name, image, dataDir, scratchDir, dataClaimName, rt, secrets, owner)
 }
 
-// buildEngineStatefulSet renders either protocol's StatefulSet at replicas.
+// buildEngineStatefulSet renders any protocol's StatefulSet at replicas.
+//
+// A direct engine is a StatefulSet of one for the same identity: its
+// durable and its working area are ordinal 0's.
 //
 // A usenet engine is a StatefulSet for what a torrent engine is one (spec
 // 2026-11-27 §6.1): the ordinal is the engine's identity, its durable's and
@@ -880,9 +964,12 @@ func buildStatefulSet(dc *downloadv1alpha1.DownloadClient, name, image, dataDir,
 func buildEngineStatefulSet(dc *downloadv1alpha1.DownloadClient, replicas int32, name, image, dataDir, scratchDir, dataClaimName string, rt EngineRuntime, secrets map[string]string, owner *metav1ac.OwnerReferenceApplyConfiguration) *appsv1ac.StatefulSetApplyConfiguration {
 	labels := selectorLabels(dc)
 	var container *corev1ac.ContainerApplyConfiguration
-	if dc.Spec.Usenet != nil {
+	switch {
+	case dc.Spec.Usenet != nil:
 		container = usenetContainer(dc, image, dataDir, scratchDir, rt)
-	} else {
+	case dc.Spec.Direct != nil:
+		container = directContainer(dc, image, dataDir, scratchDir, rt)
+	default:
 		container = torrentContainer(dc, image, dataDir, scratchDir, rt)
 	}
 	pod := podSpecAC(dc, container, dataClaimName, rt, scratchVolume(dc))

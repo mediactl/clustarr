@@ -381,6 +381,9 @@ var schemaYAML = typed.YAMLObject(`types:
     - name: generic
       type:
         namedType: com.github.mediactl.clustarr.api.index.v1alpha1.GenericNewznab
+    - name: libgen
+      type:
+        namedType: com.github.mediactl.clustarr.api.index.v1alpha1.LibgenSpec
     - name: limits
       type:
         namedType: com.github.mediactl.clustarr.api.index.v1alpha1.Limits
@@ -480,6 +483,15 @@ var schemaYAML = typed.YAMLObject(`types:
     - name: sessionSecretRef
       type:
         scalar: string
+- name: com.github.mediactl.clustarr.api.index.v1alpha1.LibgenSpec
+  map:
+    fields:
+    - name: mirrors
+      type:
+        list:
+          elementType:
+            scalar: string
+          elementRelationship: associative
 - name: com.github.mediactl.clustarr.api.index.v1alpha1.LimitUnit
   scalar: string
 - name: com.github.mediactl.clustarr.api.index.v1alpha1.Limits

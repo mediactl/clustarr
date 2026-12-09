@@ -99,4 +99,32 @@ func TestEngineArgvParses(t *testing.T) {
 	require.NoError(t, err, "agent %v", args)
 	assert.Equal(t, "my-nzb-3", o.Engine)
 	assert.Equal(t, "/data/usenet/incomplete/$(POD_NAME)", o.ScratchDir)
+
+	// A direct engine is one pod, named for ordinal 0 (ADR-0031).
+	direct := &downloadv1alpha1.DownloadClient{
+		ObjectMeta: metav1.ObjectMeta{Name: "http"},
+		Spec:       downloadv1alpha1.DownloadClientSpec{Direct: &downloadv1alpha1.DirectSpec{PublishDir: "/data/direct/complete"}},
+	}
+	cmd, args = downloadclient.EngineCommand(direct, "/data", "/scratch")
+	require.Equal(t, []string{binpath.Agent}, cmd)
+	o, err = parse(t, args...)
+	require.NoError(t, err, "agent %v", args)
+	assert.Equal(t, "direct-engine", o.Domain)
+	assert.Equal(t, "http-0", o.Engine)
+	assert.Equal(t, "/data", o.DataDir)
+	assert.Equal(t, "/scratch", o.ScratchDir)
+	assert.Equal(t, "/data/direct/complete", o.PublishDir)
+
+	scratchDirect := &downloadv1alpha1.DownloadClient{
+		ObjectMeta: metav1.ObjectMeta{Name: "my-http"},
+		Spec: downloadv1alpha1.DownloadClientSpec{Direct: &downloadv1alpha1.DirectSpec{
+			Scratch: &downloadv1alpha1.ScratchSpec{Path: "/data/direct/incomplete"},
+		}},
+	}
+	_, args = downloadclient.EngineCommand(scratchDirect, "/data", "/scratch")
+	o, err = parse(t, args...)
+	require.NoError(t, err, "agent %v", args)
+	assert.Equal(t, "my-http-0", o.Engine)
+	assert.Equal(t, "/data/direct/incomplete", o.ScratchDir)
+	assert.Empty(t, o.PublishDir, "empty publishes under --data-dir")
 }

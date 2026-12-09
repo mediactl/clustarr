@@ -83,11 +83,19 @@ var depsStorage = depsRules("the release index is the index agent's (R6, R8)",
 	"modernc.org/sqlite", "modernc.org/libc", "github.com/go-llsqlite",
 	"zombiezen.com/go/sqlite", mod+"pkg/relindex")
 
-// depsEngines is the download engines: the torrent and usenet agents' alone (R6).
-var depsEngines = depsRules("the download engines are the engine agents' (R6)",
+// depsEngines is the download engines: the torrent, usenet and direct
+// agents' alone (R6). A direct download's manifest is not the engine: the
+// index agent writes one and the manager's Indexer controller links the
+// package that does (app/indexer/clients), so it alone is let through
+// (ADR-0031).
+var depsEngines = append(depsRules("the download engines are the engine agents' (R6)",
 	"github.com/anacrolix", "github.com/pion", "github.com/Tensai75/nntp", "github.com/javi11",
 	"github.com/nwaples/rardecode", "github.com/bodgit/sevenzip", mod+"pkg/download/torrent",
-	mod+"pkg/download/usenet", mod+"pkg/socks5")
+	mod+"pkg/download/usenet", mod+"pkg/socks5"),
+	depguard.Rule{
+		Path: mod + "pkg/download/direct", Why: "the download engines are the engine agents' (R6)",
+		Except: []string{mod + "pkg/download/direct/manifest"},
+	})
 
 // depsServers is servers only tests run; the manager's external metrics API
 // is hand-rolled (R5).
@@ -301,7 +309,8 @@ func TestAgentLinksNoManagerRegistration(t *testing.T) {
 // agent binary can run, so a scan of its closure covers each of them.
 var depsAgentRoots = []string{
 	"app/catalog/agent/catalog", "app/catalog/agent/events", "app/catalog/agent/metadata", "app/import/agent",
-	"app/indexer/agent", "app/grab/agent/torrent", "app/grab/agent/usenet", "app/caption/agent",
+	"app/indexer/agent", "app/grab/agent/torrent", "app/grab/agent/usenet", "app/grab/agent/direct",
+	"app/caption/agent",
 }
 
 // Agents never plan: they answer tasks and report over NATS, and the

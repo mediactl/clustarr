@@ -86,6 +86,30 @@ var schemaYAML = typed.YAMLObject(`types:
     - name: name
       type:
         scalar: string
+- name: com.github.mediactl.clustarr.api.download.v1alpha1.DirectSpec
+  map:
+    fields:
+    - name: downloadTimeout
+      type:
+        namedType: io.k8s.apimachinery.pkg.apis.meta.v1.Duration
+    - name: maxActive
+      type:
+        scalar: numeric
+    - name: maxFileSize
+      type:
+        namedType: io.k8s.apimachinery.pkg.api.resource.Quantity
+    - name: publishDir
+      type:
+        scalar: string
+    - name: scratch
+      type:
+        namedType: com.github.mediactl.clustarr.api.download.v1alpha1.ScratchSpec
+    - name: sourceTimeout
+      type:
+        namedType: io.k8s.apimachinery.pkg.apis.meta.v1.Duration
+    - name: stallTimeout
+      type:
+        namedType: io.k8s.apimachinery.pkg.apis.meta.v1.Duration
 - name: com.github.mediactl.clustarr.api.download.v1alpha1.DownloadClient
   map:
     fields:
@@ -130,6 +154,9 @@ var schemaYAML = typed.YAMLObject(`types:
         map:
           elementType:
             scalar: string
+    - name: direct
+      type:
+        namedType: com.github.mediactl.clustarr.api.download.v1alpha1.DirectSpec
     - name: enabled
       type:
         scalar: boolean

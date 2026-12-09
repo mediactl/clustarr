@@ -37,6 +37,8 @@ func ForKind(kind schema.GroupVersionKind) interface{} {
 		return &downloadv1alpha1.BandwidthSpecApplyConfiguration{}
 	case v1alpha1.SchemeGroupVersion.WithKind("ConnectionPool"):
 		return &downloadv1alpha1.ConnectionPoolApplyConfiguration{}
+	case v1alpha1.SchemeGroupVersion.WithKind("DirectSpec"):
+		return &downloadv1alpha1.DirectSpecApplyConfiguration{}
 	case v1alpha1.SchemeGroupVersion.WithKind("DownloadClient"):
 		return &downloadv1alpha1.DownloadClientApplyConfiguration{}
 	case v1alpha1.SchemeGroupVersion.WithKind("DownloadClientSpec"):

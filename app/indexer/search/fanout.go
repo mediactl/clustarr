@@ -450,11 +450,11 @@ func (s *Service) failOutcome(
 // the two disagreed on a field neither could change afterwards.
 func (s *Service) project(idx *indexv1alpha1.Indexer, raw []torznab.Release) []schema.Release {
 	protocol := idx.Status.Protocol
-	if protocol == "" && idx.Spec.Generic != nil {
-		// A generic upstream declares its protocol in the spec, so a search
-		// that beats the first reconcile still ships a routable release
-		// rather than one with an empty protocol.
-		protocol = idx.Spec.Generic.Protocol
+	if protocol == "" {
+		// A generic upstream, and Library Genesis, declare their protocol
+		// in the spec, so a search that beats the first reconcile still
+		// ships a routable release rather than one with an empty protocol.
+		protocol = idx.Spec.DeclaredProtocol()
 	}
 	now := s.now()
 	out := make([]schema.Release, 0, len(raw))

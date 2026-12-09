@@ -124,7 +124,7 @@ var configFixtures = map[string]configFixture{
 		nullable: configField{"tags", []any{"anime"}},
 		change:   configField{"priority", int64(10)},
 		invalid:  map[string]any{"baseURL": "https://example.org"},
-		rejects:  "the CEL rule 'exactly one of definition, definitionRef or generic must be set'",
+		rejects:  "the CEL rule 'exactly one of definition, definitionRef, generic or libgen must be set'",
 	},
 	"indexerproxies": {
 		minimal:  map[string]any{"type": "http", "host": "proxy.example.org", "port": int64(8080)},
@@ -138,7 +138,7 @@ var configFixtures = map[string]configFixture{
 		nullable: configField{"categories", map[string]any{"movie": "films"}},
 		change:   configField{"priority", int64(5)},
 		invalid:  map[string]any{"protocol": "usenet"},
-		rejects:  "the CEL rule 'torrent must be set for protocol torrent and usenet for protocol usenet'",
+		rejects:  "the CEL rule 'exactly the member named by protocol must be set'",
 	},
 	"subtitleproviders": {
 		minimal:  map[string]any{"type": "gestdown"},

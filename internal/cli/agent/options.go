@@ -107,7 +107,7 @@ func (o Options) Validate() error {
 		errs = append(errs, errors.New("--nats-url is required"))
 	}
 	switch o.Domain {
-	case "import", "caption", "torrent-engine", "usenet-engine", "trailers":
+	case "import", "caption", "torrent-engine", "usenet-engine", "direct-engine", "trailers":
 		if o.DataDir == "" {
 			errs = append(errs, fmt.Errorf("--domain %s needs --data-dir", o.Domain))
 		}
@@ -128,12 +128,12 @@ func (o Options) Validate() error {
 		if o.Engine == "" {
 			errs = append(errs, errors.New("--domain torrent-engine needs exactly one of --engine or --download-client"))
 		}
-	case "usenet-engine":
+	case "usenet-engine", "direct-engine":
 		if o.Engine == "" {
-			errs = append(errs, errors.New("--domain usenet-engine needs exactly one of --engine or --download-client"))
+			errs = append(errs, fmt.Errorf("--domain %s needs exactly one of --engine or --download-client", o.Domain))
 		}
 		if o.ScratchDir == "" {
-			errs = append(errs, errors.New("--domain usenet-engine needs --scratch-dir"))
+			errs = append(errs, fmt.Errorf("--domain %s needs --scratch-dir", o.Domain))
 		}
 	case "index":
 		if o.FacadeBindAddress != k8s.DisabledBindAddress && (o.FacadeAPIKeySecret == "" || o.Namespace == "") {

@@ -263,6 +263,9 @@ func (r *Reconciler) Reconcile(ctx context.Context, req reconcile.Request) (ctrl
 	// rendered now. For a torrent client it is spec.replicas and nothing
 	// else.
 	fs := fleetState{replicas: torrentReplicas(&dc)}
+	if dc.Spec.Direct != nil {
+		fs.replicas = directReplicas
+	}
 	if dc.Spec.Usenet != nil {
 		before, err := r.engineRecords(ctx, &dc, currentReplicas(&dc))
 		if err != nil {
@@ -482,9 +485,31 @@ func (r *Reconciler) reconcileWorkload(
 		}
 		return want, live.Status.Replicas, live.Status.ReadyReplicas, nil
 
+	case commonv1alpha1.ProtocolDirect:
+		// One engine (the CRD holds spec.replicas to one), which reads no
+		// Secret: nothing but the spec is in its config hash.
+		if needsScratchClaim(dc) {
+			pvc := buildScratchPVC(dc, ownerRef)
+			if _, err := k8s.Apply(ctx, r.Client, k8s.ManagerGrab, pvc); err != nil {
+				return 0, 0, 0, fmt.Errorf("downloadclient: apply scratch PVC for %s: %w", dc.Name, err)
+			}
+		}
+		sts := buildEngineStatefulSet(dc, directReplicas, workloadName, r.EngineImage, r.DataDir, r.ScratchDir, r.DataClaimName, r.Engine, nil, ownerRef)
+		if _, err := k8s.Apply(ctx, r.Client, k8s.ManagerGrab, sts); err != nil {
+			return 0, 0, 0, fmt.Errorf("downloadclient: apply StatefulSet %s: %w", workloadName, err)
+		}
+		var live appsv1.StatefulSet
+		if err := r.Client.Get(ctx, types.NamespacedName{Namespace: dc.Namespace, Name: workloadName}, &live); err != nil {
+			if apierrors.IsNotFound(err) {
+				return directReplicas, 0, 0, nil
+			}
+			return 0, 0, 0, fmt.Errorf("downloadclient: get StatefulSet %s: %w", workloadName, err)
+		}
+		return directReplicas, live.Status.Replicas, live.Status.ReadyReplicas, nil
+
 	default:
-		// DownloadClientSpec's own CEL rule requires exactly one of torrent or
-		// usenet, keyed off spec.protocol's enum, so this is unreachable
+		// DownloadClientSpec's own CEL rule requires exactly one of torrent,
+		// usenet or direct, keyed off spec.protocol's enum, so this is unreachable
 		// through the apiserver. It is left unhandled -- no workload applied,
 		// no status touched -- rather than sending a partial status
 		// declaration for a case that cannot legitimately arise: an apply

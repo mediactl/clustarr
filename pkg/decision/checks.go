@@ -29,10 +29,11 @@ import (
 )
 
 // protocolRejection is ProtocolSpecification: a protocol absent from
-// o.ProtocolsEnabled is treated as disabled. The caller populates both
+// o.ProtocolsEnabled is treated as disabled. The caller populates
 // "torrent" and "usenet" from the resolved DelayProfile's
-// EnableUsenet/EnableTorrent (default true on the CRD), so an absent key in
-// practice means "no DelayProfile resolved yet," which should fail closed.
+// EnableUsenet/EnableTorrent (default true on the CRD) and "direct", which a
+// delay profile has no switch for (ADR-0031), so an absent key in practice
+// means "no DelayProfile resolved yet," which should fail closed.
 func protocolRejection(rel common.ReleaseInfo, o Options) *common.Rejection {
 	if o.ProtocolsEnabled[string(rel.Protocol)] {
 		return nil

@@ -592,6 +592,7 @@ spec:
                       enum:
                       - torrent
                       - usenet
+                      - direct
                       type: string
                     publishedAt:
                       description: |-

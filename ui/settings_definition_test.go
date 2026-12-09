@@ -117,10 +117,10 @@ func TestTheIndexerFormDrawsItsDefinitionsSettings(t *testing.T) {
 	requireTag(t, body, `name="settings.__v.0"`, `value="kept"`)
 
 	// a torrent definition is not offered the usenet client
-	requireTag(t, body, `data-slot="select-item" data-templ-value="eweka"`, `data-option-when="generic.protocol!=torrent&amp;__meta.protocol!=torrent"`)
-	requireTag(t, body, `data-slot="select-item" data-templ-value="qbit"`, `data-option-when="generic.protocol!=usenet&amp;__meta.protocol!=usenet"`)
+	requireTag(t, body, `data-slot="select-item" data-templ-value="eweka"`, `data-option-when="generic.protocol!=torrent&amp;__meta.protocol!=torrent&amp;__choice.source!=libgen"`)
+	requireTag(t, body, `data-slot="select-item" data-templ-value="qbit"`, `data-option-when="generic.protocol!=usenet&amp;__meta.protocol!=usenet&amp;__choice.source!=libgen"`)
 	// and the generic upstream's parts are behind the definition choice
-	requireTag(t, body, `data-section="Generic Newznab/Torznab"`, `data-show-when="definition="`)
+	requireTag(t, body, `data-section="Generic Newznab/Torznab"`, `data-show-when="definition=&amp;__choice.source!=libgen"`)
 }
 
 func TestTheDefinitionSectionIsFetchedForTheChosenDefinition(t *testing.T) {

@@ -864,6 +864,7 @@ spec:
                           enum:
                           - torrent
                           - usenet
+                          - direct
                           type: string
                         quality:
                           description: |-
@@ -1638,6 +1639,7 @@ spec:
                             enum:
                             - torrent
                             - usenet
+                            - direct
                             type: string
                           quality:
                             description: |-
@@ -1850,6 +1852,7 @@ spec:
                     enum:
                     - torrent
                     - usenet
+                    - direct
                     type: string
                   releaseTitle:
                     description: |-
