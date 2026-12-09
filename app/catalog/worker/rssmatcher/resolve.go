@@ -179,13 +179,14 @@ func resolve(ctx context.Context, c client.Client, ns string, ref commonv1.Media
 }
 
 // releaseOptions are the release rules' options for a firehose release:
-// both protocols, since which are enabled -- and the indexer's priority --
+// every protocol, since which are enabled -- and the indexer's priority --
 // are the owner's grab planner's now (P22).
 func releaseOptions() decision.Options {
 	return decision.Options{
 		ProtocolsEnabled: map[string]bool{
 			string(commonv1.ProtocolTorrent): true,
 			string(commonv1.ProtocolUsenet):  true,
+			string(commonv1.ProtocolDirect):  true,
 		},
 	}
 }

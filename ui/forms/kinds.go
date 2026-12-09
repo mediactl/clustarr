@@ -19,6 +19,7 @@ package forms
 
 import (
 	"slices"
+	"strings"
 
 	"github.com/mediactl/clustarr/ui/actions"
 )
@@ -113,6 +114,11 @@ var (
 	never       = &When{Path: "__choice.provider", Values: importListProviders, Not: true}
 	whenTorrent = &When{Path: "protocol", Values: []string{"torrent"}}
 	whenUsenet  = &When{Path: "protocol", Values: []string{"usenet"}}
+	whenDirect  = &When{Path: "protocol", Values: []string{"direct"}}
+	// An Indexer's source (its Choice): Library Genesis, or a tracker or
+	// Newznab/Torznab server, which is every field the form had before.
+	whenLibgen = &When{Path: "__choice.source", Values: []string{indexerSourceLibgen}}
+	notLibgen  = &When{Path: "__choice.source", Values: []string{indexerSourceLibgen}, Not: true}
 	// importListProviders are ImportListSpec's provider sub-objects, exactly
 	// one of which the CRD requires; the form's Choice offers them in this
 	// order, and only these credentials are read: import's provider.go
@@ -355,27 +361,49 @@ var kinds = []Kind{
 	{
 		ConfigKind: configKind("indexers"),
 		Title:      "Indexers", Singular: "indexer",
-		Help: "A tracker or Newznab/Torznab server. Pick a bundled Cardigann definition, or leave it blank for a generic Newznab/Torznab upstream.",
+		Help: "A tracker or Newznab/Torznab server, or Library Genesis. For a tracker pick a bundled Cardigann definition, or leave it blank for a generic Newznab/Torznab upstream. The source cannot change once created.",
+		Choice: &Choice{
+			Name: "source", Label: "Source", Help: "What the indexer searches.",
+			Options: []Option{
+				{Value: indexerSourceTracker, Label: "Tracker or Newznab/Torznab server"},
+				{Value: indexerSourceLibgen, Label: "Library Genesis (books and comics)"},
+			},
+			ReadOnlyOnEdit: true,
+			Current:        indexerSource,
+			Shape:          shapeIndexerSource,
+		},
 		Groups: []Group{
 			{Title: "Indexer", Paths: []string{"definition", "baseURL", "enabled", "priority", "downloadClientRef", "proxyRef", "tags"}},
-			{Title: "Generic Newznab/Torznab", Help: "For an upstream with no definition.", Paths: []string{"generic.protocol", "generic.apiPath"}, When: when("definition", "")},
-			{Title: "Credentials", Help: "The Secret the indexer's credentials are kept in: a generic upstream's API key here, a definition's own under Definition.", Paths: []string{"secretRef"}},
+			{Title: "Library Genesis", When: whenLibgen, Help: "The library is one catalogue served under several domains that come and go. Set the base URL above to the mirror to ask first, https://libgen.li; the others are asked in turn when it does not answer. Its releases are files fetched over HTTP, so a grab needs a download client of protocol direct.", Paths: []string{"libgen.mirrors"}},
+			{Title: "Generic Newznab/Torznab", Help: "For an upstream with no definition.", Paths: []string{"generic.protocol", "generic.apiPath"}, When: and(when("definition", ""), notLibgen)},
+			{Title: "Credentials", Help: "The Secret the indexer's credentials are kept in: a generic upstream's API key here, a definition's own under Definition.", When: notLibgen, Paths: []string{"secretRef"}},
 			{Title: "Search", Paths: []string{"enableRss", "enableAutomaticSearch", "enableInteractiveSearch", "rssInterval", "categories", "animeCategories", "animeOnly", "animeStandardFormatSearch", "minimumSeeders"}},
 			{Title: "Limits", Paths: []string{"limits.queryLimit", "limits.grabLimit", "limits.unit", "requestDelay", "timeout"}, Advanced: true},
-			{Title: "Seeding", When: indexerNot("usenet"), Paths: []string{"seedCriteria"}, Advanced: true},
-			{Title: "Definition object", Help: "An IndexerDefinition by its object name, in place of a definition's id.", When: when("definition", ""), Paths: []string{"definitionRef"}, Advanced: true},
+			{Title: "Seeding", When: and(indexerNot("usenet"), notLibgen), Paths: []string{"seedCriteria"}, Advanced: true},
+			{Title: "Definition object", Help: "An IndexerDefinition by its object name, in place of a definition's id.", When: and(when("definition", ""), notLibgen), Paths: []string{"definitionRef"}, Advanced: true},
 		},
 		// The settings are the definition's: the section it fills draws them.
 		External: []string{"settings"},
 		// Seeders are a torrent's, and a grab goes to a client of the
-		// indexer's own protocol.
-		Only: map[string]*When{"minimumSeeders": indexerNot("usenet")},
+		// indexer's own protocol. Library Genesis has no definition, no
+		// feed to poll and nothing that is anime's.
+		Only: map[string]*When{
+			"minimumSeeders": and(indexerNot("usenet"), notLibgen),
+			"definition":     notLibgen,
+			"enableRss":      notLibgen, "rssInterval": notLibgen, "categories": notLibgen,
+			"animeCategories": notLibgen, "animeOnly": notLibgen, "animeStandardFormatSearch": notLibgen,
+		},
+		// A generic upstream is a Torznab or a Newznab server: the direct
+		// protocol is Library Genesis's, whose form shows no generic section.
+		OptionsWhen: map[string]map[string]*When{"generic.protocol": {"direct": whenLibgen}},
 		RefOptions: map[string]func(string) *When{"downloadClientRef": func(protocol string) *When {
 			switch protocol {
 			case "torrent":
-				return indexerNot("usenet")
+				return and(indexerNot("usenet"), notLibgen)
 			case "usenet":
-				return indexerNot("torrent")
+				return and(indexerNot("torrent"), notLibgen)
+			case "direct":
+				return whenLibgen
 			}
 			return nil
 		}},
@@ -384,6 +412,7 @@ var kinds = []Kind{
 			"enableAutomaticSearch": "Enable automatic search", "enableInteractiveSearch": "Enable interactive search",
 			"rssInterval": "RSS interval", "categories": "Categories (Newznab ids)", "animeCategories": "Anime categories (Newznab ids)",
 			"settings": "Definition settings", "limits.unit": "Limit window",
+			"libgen.mirrors": "Other mirrors (blank: every known mirror)",
 		},
 		Refs: map[string]Ref{"definition": RefIndexerDefinitions, "downloadClientRef": RefDownloadClients, "proxyRef": RefIndexerProxies},
 		// A definition's credentials are its own settings, drawn with them.
@@ -391,6 +420,9 @@ var kinds = []Kind{
 			{Key: "apikey", Label: "API key", When: when("definition", "")},
 		}}},
 		Ensure: func(spec map[string]any) {
+			if _, ok := spec["libgen"]; ok {
+				return // shapeIndexerSource has made it the only source
+			}
 			if d, _ := spec["definition"].(string); d != "" {
 				delete(spec, "generic")
 				delete(spec, "definitionRef")
@@ -416,7 +448,7 @@ var kinds = []Kind{
 	{
 		ConfigKind: configKind("downloadclients"),
 		Title:      "Download clients", Singular: "download client",
-		Help: "An embedded torrent or usenet engine the grab controller runs for you. The protocol cannot change once created.",
+		Help: "An embedded torrent, usenet or direct (HTTP) engine the grab controller runs for you. The protocol cannot change once created.",
 		Groups: []Group{
 			{Title: "Client", Paths: []string{"protocol", "enabled", "priority", "categories"}},
 			{Title: "Torrent", When: whenTorrent, Paths: []string{
@@ -435,10 +467,13 @@ var kinds = []Kind{
 				"usenet.healthAction", "usenet.downloadTimeout", "usenet.stallTimeout", "usenet.publishDir", "usenet.scratch",
 				"usenet.maxActive", "usenet.maxPostProcess",
 			}},
+			{Title: "Direct", When: whenDirect, Help: "Files fetched over HTTP from the sources an indexer names for them: Library Genesis and its mirrors. One engine; a file no source serves a byte of within the stall timeout is given up and another release searched.", Paths: []string{
+				"direct.maxActive", "direct.maxFileSize", "direct.sourceTimeout", "direct.stallTimeout", "direct.downloadTimeout", "direct.publishDir", "direct.scratch",
+			}},
 			{Title: "Bandwidth", When: whenUsenet, Advanced: true, Help: "Budget what the engines download by their nodes' links, in bits per second (250M, 4G). A node states its link in the annotation download.clustarr.io/link-speed. With a budget, a download is given to an engine only when it has a transfer slot for it.", Paths: []string{
 				"usenet.bandwidth",
 			}},
-			{Title: "Engines", Advanced: true, Help: "How many engine pods run. Usenet engines run one a node, each with its own working area; with autoscale the count follows the downloads waiting for a slot.", Paths: []string{"replicas", "usenet.autoscale"}},
+			{Title: "Engines", Advanced: true, When: unless("protocol", "direct"), Help: "How many engine pods run. Usenet engines run one a node, each with its own working area; with autoscale the count follows the downloads waiting for a slot.", Paths: []string{"replicas", "usenet.autoscale"}},
 		},
 		Hidden: []string{"resources", "nodeSelector", "tolerations"},
 		Labels: map[string]string{
@@ -460,6 +495,10 @@ var kinds = []Kind{
 			"usenet.stallTimeout": "Stall timeout (no article completed)",
 			"usenet.maxActive":    "Downloads at once", "usenet.maxPostProcess": "Repairs and unpacks at once",
 			"torrent.maxSeeding": "Seeding at once (0 for no limit)",
+			"direct.maxActive":   "Downloads at once (2)", "direct.maxFileSize": "Largest file (8Gi)",
+			"direct.sourceTimeout": "Source timeout (60s with no byte received)", "direct.stallTimeout": "Stall timeout (30m with no byte from any source)",
+			"direct.publishDir": "Publish directory", "direct.scratch.path": "Scratch path (on the data volume)",
+			"direct.scratch.sizeLimit": "Scratch size", "direct.scratch.existingClaim": "Existing claim", "direct.scratch.volumeName": "Persistent volume",
 			"torrent.proxy.type": "Type", "torrent.proxy.host": "Host", "torrent.proxy.port": "Port",
 			"torrent.proxy.secretRef":       "Authentication",
 			"torrent.proxy.hostnameLookup":  "Perform hostname lookup via proxy",
@@ -479,6 +518,7 @@ var kinds = []Kind{
 			switch spec["protocol"] {
 			case "torrent":
 				delete(spec, "usenet")
+				delete(spec, "direct")
 				if _, ok := spec["torrent"]; !ok {
 					spec["torrent"] = map[string]any{}
 				}
@@ -492,8 +532,17 @@ var kinds = []Kind{
 				}
 			case "usenet":
 				delete(spec, "torrent")
+				delete(spec, "direct")
 				if _, ok := spec["usenet"]; !ok {
 					spec["usenet"] = map[string]any{}
+				}
+			case "direct":
+				delete(spec, "torrent")
+				delete(spec, "usenet")
+				// One engine: the CRD refuses another count.
+				delete(spec, "replicas")
+				if _, ok := spec["direct"]; !ok {
+					spec["direct"] = map[string]any{}
 				}
 			}
 		},
@@ -675,6 +724,45 @@ var kinds = []Kind{
 // whenProvider is a condition on the ImportList form's provider choice.
 func whenProvider(values ...string) *When {
 	return &When{Path: "__choice.provider", Values: values}
+}
+
+// An Indexer's sources, as its Choice offers them.
+const (
+	indexerSourceTracker = "tracker"
+	indexerSourceLibgen  = "libgen"
+	// libgenBaseURL is the mirror a new Library Genesis indexer asks first.
+	libgenBaseURL = "https://libgen.li"
+)
+
+// indexerSource is the source a stored Indexer spec carries: Library
+// Genesis when it has the libgen sub-object, else a tracker or
+// Newznab/Torznab server -- which is also what a new form opens on.
+func indexerSource(spec map[string]any) string {
+	if _, ok := spec["libgen"]; ok {
+		return indexerSourceLibgen
+	}
+	return indexerSourceTracker
+}
+
+// shapeIndexerSource shapes a decoded spec to the chosen source. Library
+// Genesis is the libgen sub-object and nothing of a tracker's: no
+// definition, no generic upstream, no credentials, no seeding; with no base
+// URL given it is the mirror asked first. A tracker has no libgen.
+func shapeIndexerSource(spec map[string]any, value string) {
+	switch value {
+	case indexerSourceLibgen:
+		for _, k := range []string{"definition", "definitionRef", "generic", "settings", "secretRef", "seedCriteria", "minimumSeeders", "animeCategories"} {
+			delete(spec, k)
+		}
+		if _, ok := spec["libgen"].(map[string]any); !ok {
+			spec["libgen"] = map[string]any{}
+		}
+		if u, _ := spec["baseURL"].(string); strings.TrimSpace(u) == "" {
+			spec["baseURL"] = libgenBaseURL
+		}
+	case indexerSourceTracker:
+		delete(spec, "libgen")
+	}
 }
 
 // importListProvider is the provider a stored ImportList spec carries:

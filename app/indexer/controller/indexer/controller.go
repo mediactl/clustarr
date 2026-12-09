@@ -312,6 +312,9 @@ func (r *Reconciler) Reconcile(ctx context.Context, req reconcile.Request) (res 
 		return r.patch(ctx, &idx, conditions, ctrl.Result{})
 	}
 
+	if kind == idxclients.SourceLibgen {
+		return r.reconcileLibgen(ctx, &idx, conditions, windows, now)
+	}
 	if kind != idxclients.SourceGeneric {
 		return r.reconcileDefinition(ctx, &idx, conditions, windows, now)
 	}

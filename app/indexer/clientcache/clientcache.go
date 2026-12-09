@@ -296,6 +296,21 @@ func buildWireClientFor(
 	if kind == idxclients.SourceGeneric && pace != nil {
 		pace(nil, 0) // before the Secret read, so a failing build still paces its host
 	}
+	if kind == idxclients.SourceLibgen {
+		// No Secret and no session: the library asks for no account.
+		if pace != nil {
+			pace(nil, 0)
+		}
+		transport, err := proxy.Build(ctx, c, sel)
+		if err != nil {
+			return nil, err
+		}
+		lc, err := idxclients.BuildLibgen(idx.Spec, lim, transport)
+		if err != nil {
+			return nil, err // not `return lc, err`: see the generic branch
+		}
+		return lc, nil
+	}
 	secret, err := idxclients.ReadSecret(ctx, c, idx.Namespace, idx.Spec.SecretRef)
 	if err != nil {
 		return nil, err

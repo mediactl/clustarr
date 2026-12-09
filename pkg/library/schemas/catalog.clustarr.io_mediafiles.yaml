@@ -146,6 +146,7 @@ spec:
                     enum:
                     - torrent
                     - usenet
+                    - direct
                     type: string
                   releaseTitle:
                     description: ReleaseTitle is the raw title of the release the

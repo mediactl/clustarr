@@ -939,7 +939,8 @@ func (d *decider) rankScore(v verdict) int64 {
 // preferredProtocol reports whether protocol is the profile's preferred one
 // (decision.buildRankKey's rule): any protocol is, under "any" or none set.
 func preferredProtocol(p *quality.Profile, protocol commonv1.Protocol) bool {
-	return p == nil || p.PreferredProtocol == "" || p.PreferredProtocol == "any" || string(protocol) == p.PreferredProtocol
+	return p == nil || p.PreferredProtocol == "" || p.PreferredProtocol == "any" || string(protocol) == p.PreferredProtocol ||
+		protocol == commonv1.ProtocolDirect
 }
 
 func tier(p *quality.Profile, q commonv1.Quality) int {

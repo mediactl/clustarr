@@ -327,7 +327,7 @@ type Identity struct {
 // buildRankKey).
 type Options struct {
 	UserInvoked       bool
-	ProtocolsEnabled  map[string]bool // missing key = disabled (fail closed); caller populates both "torrent" and "usenet"
+	ProtocolsEnabled  map[string]bool // missing key = disabled (fail closed); the caller populates "torrent", "usenet" and "direct" (ADR-0031: direct has no delay-profile switch)
 	IndexerPriority   map[string]int  // missing key defaults to 25, docs/research/indexers.md's documented default
 	PreferredProtocol string
 }

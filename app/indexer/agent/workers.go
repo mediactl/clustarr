@@ -28,6 +28,7 @@ import (
 	indexv1alpha1 "github.com/mediactl/clustarr/api/index/v1alpha1"
 	"github.com/mediactl/clustarr/app/indexer/blocklist"
 	"github.com/mediactl/clustarr/app/indexer/clientcache"
+	idxclients "github.com/mediactl/clustarr/app/indexer/clients"
 	"github.com/mediactl/clustarr/app/indexer/download"
 	"github.com/mediactl/clustarr/app/indexer/facade"
 	"github.com/mediactl/clustarr/app/indexer/health"
@@ -79,6 +80,7 @@ func registerWorkers(
 		Bus:         bus,
 		Fetch:       genericFetcherFor(c, cc),
 		Definitions: cc.DefinitionFetcherFor,
+		Manifests:   idxclients.EncodedLibgenManifest,
 		// A fetched .nzb is kept, so a release asked for again -- a lost
 		// reply, a restarted engine -- is not fetched from its indexer twice.
 		Payloads: bus.ObjectStore(events.BucketPayloads),

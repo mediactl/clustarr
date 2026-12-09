@@ -51,7 +51,7 @@ func parse(t *testing.T, args ...string) (agent.Options, error) {
 }
 
 // oneDomain is the refusal of anything but exactly one known --domain.
-const oneDomain = "--domain takes exactly one of catalog, events, metadata, import, index, caption, torrent-engine, usenet-engine, trailers"
+const oneDomain = "--domain takes exactly one of catalog, events, metadata, import, index, caption, torrent-engine, usenet-engine, direct-engine, trailers"
 
 // TestUnknownDomainIsRejected: one process runs exactly one domain (§3.5.1);
 // there is no "all" and no list.
@@ -68,6 +68,7 @@ func TestEveryDomainIsAccepted(t *testing.T) {
 	extra := map[string][]string{
 		"torrent-engine": {"--engine=sab-0"},
 		"usenet-engine":  {"--engine=nzb-0", "--scratch-dir=/scratch"},
+		"direct-engine":  {"--engine=http-0", "--scratch-dir=/scratch"},
 	}
 	for _, d := range agent.Domains() {
 		o, err := parse(t, append([]string{"--domain=" + d}, extra[d]...)...)
@@ -85,12 +86,12 @@ func TestDomainFlagsNeedTheirDomain(t *testing.T) {
 		args []string
 		want string
 	}{
-		{[]string{"--domain=catalog", "--engine=x-0"}, "--engine is only meaningful with --domain torrent-engine or usenet-engine"},
+		{[]string{"--domain=catalog", "--engine=x-0"}, "--engine is only meaningful with --domain torrent-engine, usenet-engine or direct-engine"},
 		{[]string{"--domain=import", "--index-path=/x"}, "--index-path is only meaningful with --domain index"},
-		{[]string{"--domain=catalog", "--data-dir=/data"}, "--data-dir is only meaningful with --domain import, caption, torrent-engine, usenet-engine or trailers"},
-		{[]string{"--domain=torrent-engine", "--engine=sab-0", "--publish-dir=/data/x"}, "--publish-dir is only meaningful with --domain usenet-engine"},
+		{[]string{"--domain=catalog", "--data-dir=/data"}, "--data-dir is only meaningful with --domain import, caption, torrent-engine, usenet-engine, direct-engine or trailers"},
+		{[]string{"--domain=torrent-engine", "--engine=sab-0", "--publish-dir=/data/x"}, "--publish-dir is only meaningful with --domain usenet-engine or direct-engine"},
 		{[]string{"--domain=caption", "--sample-max-bytes=0"}, "--sample-max-bytes is only meaningful with --domain import"},
-		{[]string{"--domain=index", "--download-client=sab"}, "--download-client is only meaningful with --domain torrent-engine or usenet-engine"},
+		{[]string{"--domain=index", "--download-client=sab"}, "--download-client is only meaningful with --domain torrent-engine, usenet-engine or direct-engine"},
 	} {
 		_, err := parse(t, tc.args...)
 		assert.EqualError(t, err, tc.want, "%v", tc.args)
@@ -129,6 +130,16 @@ func TestEngineDomainsNeedAnIdentity(t *testing.T) {
 	_, err = parse(t, "--domain=usenet-engine", "--download-client=nzb", "--scratch-dir=/scratch")
 	require.ErrorContains(t, err, "is not a replica", "a Deployment's pod name is no identity")
 	_, err = parse(t, "--domain=usenet-engine", "--engine=nzb-0", "--scratch-dir=")
+	require.ErrorContains(t, err, "--scratch-dir")
+
+	// A direct engine is one too, and names itself in what it refuses.
+	_, err = parse(t, "--domain=direct-engine", "--scratch-dir=/scratch")
+	require.ErrorContains(t, err, "--domain direct-engine needs exactly one of --engine or --download-client")
+	t.Setenv("POD_NAME", "http-engine-0")
+	o, err = parse(t, "--domain=direct-engine", "--download-client=http", "--scratch-dir=/scratch")
+	require.NoError(t, err)
+	assert.Equal(t, "http-0", o.Engine)
+	_, err = parse(t, "--domain=direct-engine", "--engine=http-0", "--scratch-dir=")
 	require.ErrorContains(t, err, "--scratch-dir")
 }
 

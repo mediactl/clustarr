@@ -300,7 +300,7 @@ func phaseOfStage(stage commonv1.DownloadStage, cur commonv1.DownloadPhase) comm
 }
 
 // afterImport is an imported entry's phase: Seeding while a torrent seeds,
-// Imported for usenet.
+// Imported for usenet and direct.
 func afterImport(e *catalogv1alpha1.DownloadEntry) commonv1.DownloadPhase {
 	if e.Release.Protocol == commonv1.ProtocolTorrent {
 		return commonv1.DownloadPhaseSeeding

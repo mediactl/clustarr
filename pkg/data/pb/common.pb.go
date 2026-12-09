@@ -374,6 +374,9 @@ const (
 	Protocol_PROTOCOL_UNSPECIFIED Protocol = 0
 	Protocol_PROTOCOL_TORRENT     Protocol = 1
 	Protocol_PROTOCOL_USENET      Protocol = 2
+	// PROTOCOL_DIRECT is a file fetched over HTTP from one of several
+	// addresses that serve the same bytes (ADR-0031).
+	Protocol_PROTOCOL_DIRECT Protocol = 3
 )
 
 // Enum value maps for Protocol.
@@ -382,11 +385,13 @@ var (
 		0: "PROTOCOL_UNSPECIFIED",
 		1: "PROTOCOL_TORRENT",
 		2: "PROTOCOL_USENET",
+		3: "PROTOCOL_DIRECT",
 	}
 	Protocol_value = map[string]int32{
 		"PROTOCOL_UNSPECIFIED": 0,
 		"PROTOCOL_TORRENT":     1,
 		"PROTOCOL_USENET":      2,
+		"PROTOCOL_DIRECT":      3,
 	}
 )
 
@@ -4605,11 +4610,12 @@ const file_clustarr_v1_common_proto_rawDesc = "" +
 	"\x1dMONITOR_NEW_ITEMS_UNSPECIFIED\x10\x00\x12\x19\n" +
 	"\x15MONITOR_NEW_ITEMS_ALL\x10\x01\x12\x1a\n" +
 	"\x16MONITOR_NEW_ITEMS_NONE\x10\x02\x12\x19\n" +
-	"\x15MONITOR_NEW_ITEMS_NEW\x10\x03*O\n" +
+	"\x15MONITOR_NEW_ITEMS_NEW\x10\x03*d\n" +
 	"\bProtocol\x12\x18\n" +
 	"\x14PROTOCOL_UNSPECIFIED\x10\x00\x12\x14\n" +
 	"\x10PROTOCOL_TORRENT\x10\x01\x12\x13\n" +
-	"\x0fPROTOCOL_USENET\x10\x02*w\n" +
+	"\x0fPROTOCOL_USENET\x10\x02\x12\x13\n" +
+	"\x0fPROTOCOL_DIRECT\x10\x03*w\n" +
 	"\x12MonitorNewChildren\x12$\n" +
 	" MONITOR_NEW_CHILDREN_UNSPECIFIED\x10\x00\x12\x1c\n" +
 	"\x18MONITOR_NEW_CHILDREN_ALL\x10\x01\x12\x1d\n" +

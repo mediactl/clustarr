@@ -547,7 +547,7 @@ func (b *builder) emitField(f *schema.Field, name string) []Control {
 				c.Options = append(c.Options, Option{Value: "", Label: "—"})
 			}
 			for _, e := range f.Enum {
-				c.Options = append(c.Options, Option{Value: e, Label: e})
+				c.Options = append(c.Options, Option{Value: e, Label: e, When: b.kind.OptionsWhen[f.Path][e]})
 			}
 		}
 		return []Control{c}

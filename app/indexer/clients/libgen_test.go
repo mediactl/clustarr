@@ -1,0 +1,407 @@
+/*
+Copyright 2026 The Clustarr Authors.
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License
+along with this program.  If not, see <https://www.gnu.org/licenses/>.
+*/
+
+package clients_test
+
+import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync/atomic"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+
+	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
+	indexv1alpha1 "github.com/mediactl/clustarr/api/index/v1alpha1"
+	idxclients "github.com/mediactl/clustarr/app/indexer/clients"
+	idxstatus "github.com/mediactl/clustarr/app/indexer/status"
+	"github.com/mediactl/clustarr/app/indexer/worker/rss"
+	"github.com/mediactl/clustarr/pkg/decision"
+	"github.com/mediactl/clustarr/pkg/download/direct/manifest"
+	"github.com/mediactl/clustarr/pkg/libgen"
+	"github.com/mediactl/clustarr/pkg/newznab"
+	"github.com/mediactl/clustarr/pkg/quality"
+	"github.com/mediactl/clustarr/pkg/quality/catalogue"
+	"github.com/mediactl/clustarr/pkg/ratelimit"
+	"github.com/mediactl/clustarr/pkg/torznab"
+)
+
+// libgenPage is a page saved from the live site (libgen.li, 2026-12-08),
+// its scripts and styles cut.
+func libgenPage(t *testing.T, name string) []byte {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join("..", "..", "..", "test", "data", "libgen", name))
+	require.NoError(t, err)
+	return b
+}
+
+// libgenSite serves one saved search page for every search, and no file
+// details, as a mirror whose JSON interface is down does. hits counts the
+// searches.
+func libgenSite(t *testing.T, page string, hits *atomic.Int32) *httptest.Server {
+	t.Helper()
+	body := libgenPage(t, page)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/index.php":
+			if hits != nil {
+				hits.Add(1)
+			}
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			_, _ = w.Write(body)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+func libgenSpec(mirrors ...string) indexv1alpha1.IndexerSpec {
+	return indexv1alpha1.IndexerSpec{
+		BaseURL: mirrors[0],
+		Libgen:  &indexv1alpha1.LibgenSpec{Mirrors: mirrors},
+	}
+}
+
+func libgenSearch(t *testing.T, page string, q torznab.Query) []torznab.Release {
+	t.Helper()
+	srv := libgenSite(t, page, nil)
+	c, err := idxclients.BuildLibgen(libgenSpec(srv.URL), nil, nil)
+	require.NoError(t, err)
+	rels, err := c.Search(context.Background(), q)
+	require.NoError(t, err)
+	return rels
+}
+
+var bookCategories = []newznab.CategoryID{newznab.CatBooksEBook, newznab.CatOtherMisc}
+
+func TestLibgenOffersACataloguedBookAsAReleaseAFile(t *testing.T) {
+	rels := libgenSearch(t, "search-weir.html", torznab.Query{
+		Type: torznab.ModeSearch, Q: "Andy Weir Project Hail Mary", Categories: bookCategories,
+	})
+	// The page lists 25 files: 14 EPUB, 7 MOBI, 3 PDF and a LIT, which no
+	// importer reads and is not offered.
+	require.Len(t, rels, 24)
+	byFormat := map[string]int{}
+	guids := map[string]bool{}
+	for _, r := range rels {
+		assert.Regexp(t, `^md5:[0-9a-f]{32}$`, r.GUID)
+		assert.False(t, guids[r.GUID], "a file is one release")
+		guids[r.GUID] = true
+		assert.Equal(t, []newznab.CategoryID{newznab.CatBooksEBook}, r.Categories)
+		assert.Equal(t, []string{"English"}, r.Attrs["language"])
+		assert.NotZero(t, r.Size)
+		assert.False(t, r.PubDate.IsZero())
+		assert.Empty(t, r.Enclosures, "the link is the payload")
+		assert.Regexp(t, `/file\.php\?id=\d+$`, r.CommentURL)
+		byFormat[r.Title[strings.LastIndex(r.Title, "["):]]++
+	}
+	assert.Equal(t, map[string]int{"[EPUB]": 14, "[MOBI]": 7, "[PDF]": 3}, byFormat)
+
+	first := rels[0]
+	assert.Equal(t, "Andy Weir - Project Hail Mary (2021) [EPUB]", first.Title)
+	assert.Equal(t, "Andy Weir", first.Author)
+	u, err := url.Parse(first.Link)
+	require.NoError(t, err)
+	assert.Equal(t, "/ads.php", u.Path)
+	assert.Equal(t, strings.TrimPrefix(first.GUID, "md5:"), u.Query().Get("md5"))
+	frag, err := url.ParseQuery(u.Fragment)
+	require.NoError(t, err)
+	assert.Equal(t, "Andy Weir - Project Hail Mary (2021).epub", frag.Get("name"))
+	assert.Empty(t, frag.Get("size"), "the page's \"9 MB\" is no size to hold a download to")
+}
+
+// builtinProfile is a built-in quality profile and the catalogue it reads.
+func builtinProfile(t *testing.T, name string) (quality.Profile, *catalogue.Catalogue) {
+	t.Helper()
+	cat := catalogue.LoadedCatalogue()
+	profiles, errs := quality.BuiltinProfiles(cat)
+	require.Empty(t, errs)
+	p, ok := profiles[name]
+	require.True(t, ok, "built-in %s", name)
+	return p, cat
+}
+
+// decide runs a search's answer through the projection every release takes
+// (rss.ProjectRelease) and the decision a search makes of it.
+func decide(t *testing.T, rels []torznab.Release, profile string, target decision.Target) []decision.Decision {
+	t.Helper()
+	p, cat := builtinProfile(t, profile)
+	infos := releaseInfos(rels)
+	// The profile's preference is between usenet and torrent, set here to
+	// the one a library of usenet indexers has: a direct release loses
+	// nothing to it (ADR-0031).
+	p.PreferredProtocol = "usenet"
+	o := decision.Options{ProtocolsEnabled: map[string]bool{string(commonv1.ProtocolDirect): true}}
+	return decision.Evaluate(context.Background(), target, p, cat, infos, o)
+}
+
+// releaseInfos are rels as the projection every release takes hands them on.
+func releaseInfos(rels []torznab.Release) []commonv1.ReleaseInfo {
+	infos := make([]commonv1.ReleaseInfo, 0, len(rels))
+	for _, r := range rels {
+		infos = append(infos, rss.ProjectRelease(r, "libgen", string(commonv1.ProtocolDirect)).Info)
+	}
+	return infos
+}
+
+func approved(ds []decision.Decision) []decision.Decision {
+	var out []decision.Decision
+	for _, d := range ds {
+		if d.Approved {
+			out = append(out, d)
+		}
+	}
+	return out
+}
+
+func TestLibgenBookReleasesAreDecidedAsAnyRelease(t *testing.T) {
+	rels := libgenSearch(t, "search-weir.html", torznab.Query{
+		Type: torznab.ModeSearch, Q: "Andy Weir Project Hail Mary", Categories: bookCategories,
+	})
+	for _, r := range rels {
+		rel := rss.ProjectRelease(r, "libgen", string(commonv1.ProtocolDirect))
+		assert.Equal(t, commonv1.MediaKindBook, rel.Kind, r.Title)
+		assert.Equal(t, "Andy Weir", rel.Author, r.Title)
+		assert.Equal(t, "Project Hail Mary", rel.ParsedTitle, r.Title)
+		assert.Equal(t, commonv1.ProtocolDirect, rel.Info.Protocol)
+		assert.Equal(t, []string{"English"}, rel.Info.IndexerLanguages)
+		assert.Equal(t, r.Link, rel.Info.DownloadURL)
+		assert.Empty(t, rel.Info.MagnetURL)
+	}
+
+	book := decision.Target{Kind: commonv1.MediaKindBook, Monitored: true, Available: true, Identity: decision.Identity{
+		Titles: []string{"Project Hail Mary"}, Creators: []string{"Andy Weir"}, Year: 2021,
+	}}
+	ds := decide(t, rels, "ebook", book)
+	require.Len(t, ds, len(rels))
+	for _, d := range ds {
+		assert.True(t, d.Approved, "%s: %v", d.Release.Title, d.Rejections)
+		assert.True(t, d.Rank.PreferredProtocolMatch, "a direct release is not ranked below the preferred protocol")
+	}
+
+	// With no direct DownloadClient the protocol is not enabled, and every
+	// release is refused for it: nothing is grabbed that nothing can fetch.
+	p, cat := builtinProfile(t, "ebook")
+	for _, d := range decision.Evaluate(context.Background(), book, p, cat, releaseInfos(rels),
+		decision.Options{ProtocolsEnabled: map[string]bool{"usenet": true, "torrent": true}}) {
+		assert.False(t, d.Approved, d.Release.Title)
+	}
+
+	other := book
+	other.Identity = decision.Identity{Titles: []string{"The Martian"}, Creators: []string{"Andy Weir"}, Year: 2011}
+	assert.Empty(t, approved(decide(t, rels, "ebook", other)), "another book by the author is not this one")
+}
+
+// The catalogue's rows are its contributors': an author cell holding the
+// title, a title cell holding a whole series. The identity check every
+// release meets is what keeps such a row from being taken for the book.
+func TestLibgenRowsACataloguerFilledWronglyAreNotTakenForTheBook(t *testing.T) {
+	rels := libgenSearch(t, "search-books.html", torznab.Query{
+		Type: torznab.ModeSearch, Q: "J. K. Rowling Harry Potter and the Chamber of Secrets", Categories: bookCategories,
+	})
+	require.NotEmpty(t, rels)
+	ds := decide(t, rels, "ebook", decision.Target{Kind: commonv1.MediaKindBook, Monitored: true, Available: true, Identity: decision.Identity{
+		Titles: []string{"Harry Potter and the Chamber of Secrets"}, Creators: []string{"J. K. Rowling", "J.K. Rowling"},
+	}})
+	for _, d := range approved(ds) {
+		assert.Contains(t, d.Release.Title, "Chamber of Secrets", "approved: %s", d.Release.Title)
+		assert.NotContains(t, d.Release.Title, "Series Book 1-7")
+		assert.NotContains(t, d.Release.Title, "Complete Harry Potter")
+	}
+	rejected := 0
+	for _, d := range ds {
+		if !d.Approved {
+			rejected++
+		}
+	}
+	assert.Positive(t, rejected, "the page's box sets and mis-filed rows")
+}
+
+func TestLibgenNamesAComicAsTheComicParserReadsIt(t *testing.T) {
+	rels := libgenSearch(t, "search-comics.html", torznab.Query{
+		Type: torznab.ModeSearch, Q: "saga", Categories: []newznab.CategoryID{newznab.CatBooksComics},
+	})
+	var titles []string
+	for _, r := range rels {
+		titles = append(titles, r.Title)
+		assert.Equal(t, []newznab.CategoryID{newznab.CatBooksComics}, r.Categories)
+		rel := rss.ProjectRelease(r, "libgen", string(commonv1.ProtocolDirect))
+		assert.Equal(t, commonv1.MediaKindComic, rel.Kind, r.Title)
+		assert.NotEmpty(t, rel.Issue, r.Title)
+	}
+	assert.Equal(t, []string{
+		"Marvel Saga: Official History of Marvel Universe 001 (1985).cbz",
+		"Marvel Saga: Official History of Marvel Universe 001 (1985).cbr",
+		"Saga 025 (1978).pdf",
+		"Saga d'Iron-Jaw (La) os 001 (1976).cbz",
+	}, titles)
+
+	// The French "Saga" of 1978 is the comic a search for it wants, and
+	// Marvel's of 1985 is not.
+	ds := decide(t, rels, "comic", decision.Target{Kind: commonv1.MediaKindIssue, Monitored: true, Available: true, Identity: decision.Identity{
+		Titles: []string{"Saga"}, Year: 1978, Issue: "25",
+	}})
+	got := approved(ds)
+	require.Len(t, got, 1)
+	assert.Equal(t, "Saga 025 (1978).pdf", got[0].Release.Title)
+}
+
+func TestLibgenOffersNothingTheImporterCouldNotRead(t *testing.T) {
+	// The library's audiobooks are archives of MP3s.
+	var hits atomic.Int32
+	srv := libgenSite(t, "search-audiobook.html", &hits)
+	c, err := idxclients.BuildLibgen(libgenSpec(srv.URL), nil, nil)
+	require.NoError(t, err)
+
+	rels, err := c.Search(context.Background(), torznab.Query{Type: torznab.ModeSearch, Q: "harry potter audiobook"})
+	require.NoError(t, err)
+	assert.Empty(t, rels, "a zip is no book")
+	assert.EqualValues(t, 1, hits.Load())
+
+	// A search for audio alone is for neither shelf, and asks nothing.
+	rels, err = c.Search(context.Background(), torznab.Query{
+		Type: torznab.ModeSearch, Q: "harry potter", Categories: []newznab.CategoryID{newznab.CatAudioAudiobook},
+	})
+	require.NoError(t, err)
+	assert.Empty(t, rels)
+	// Nor does a query with no text: the feed poll's, were one ever sent.
+	rels, err = c.Search(context.Background(), torznab.Query{Type: torznab.ModeSearch, Categories: bookCategories})
+	require.NoError(t, err)
+	assert.Empty(t, rels)
+	assert.EqualValues(t, 1, hits.Load(), "neither search reached the site")
+}
+
+func TestLibgenCapsPassTheSearchGates(t *testing.T) {
+	caps := idxclients.LibgenCaps()
+	assert.True(t, idxstatus.SupportsMode(caps, string(torznab.ModeSearch)))
+	served := map[int32]bool{}
+	for _, c := range caps.Categories {
+		served[c.ID] = true
+		for _, s := range c.Sub {
+			served[s.ID] = true
+		}
+	}
+	assert.True(t, served[int32(newznab.CatBooksEBook)], "the book search's category")
+	assert.True(t, served[int32(newznab.CatBooksComics)], "the issue search's category")
+	assert.False(t, served[int32(newznab.CatAudioAudiobook)], "an audiobook search does not ask the library")
+}
+
+func TestLibgenMirrors(t *testing.T) {
+	t.Run("every known mirror follows the base URL", func(t *testing.T) {
+		got, err := idxclients.LibgenMirrors(indexv1alpha1.IndexerSpec{BaseURL: "https://libgen.bz/", Libgen: &indexv1alpha1.LibgenSpec{}})
+		require.NoError(t, err)
+		require.Len(t, got, len(libgen.DefaultMirrors), "the base URL is one of them, asked once")
+		assert.Equal(t, "https://libgen.bz", got[0])
+		assert.ElementsMatch(t, libgen.DefaultMirrors, got)
+	})
+	t.Run("spec.libgen.mirrors replaces the list", func(t *testing.T) {
+		got, err := idxclients.LibgenMirrors(indexv1alpha1.IndexerSpec{
+			BaseURL: "https://libgen.li",
+			Libgen:  &indexv1alpha1.LibgenSpec{Mirrors: []string{"https://mirror.example/", "https://libgen.li"}},
+		})
+		require.NoError(t, err)
+		assert.Equal(t, []string{"https://libgen.li", "https://mirror.example"}, got)
+	})
+	t.Run("a base URL that is no address", func(t *testing.T) {
+		_, err := idxclients.LibgenMirrors(indexv1alpha1.IndexerSpec{BaseURL: "ftp://libgen.li", Libgen: &indexv1alpha1.LibgenSpec{}})
+		require.Error(t, err)
+	})
+}
+
+func TestLibgenManifestNamesTheFileAndEveryMirror(t *testing.T) {
+	rels := libgenSearch(t, "search-weir.html", torznab.Query{
+		Type: torznab.ModeSearch, Q: "Andy Weir Project Hail Mary", Categories: bookCategories,
+	})
+	rel := rss.ProjectRelease(rels[0], "libgen", string(commonv1.ProtocolDirect)).Info
+	md5 := strings.TrimPrefix(rel.GUID, "md5:")
+	spec := libgenSpec("https://libgen.li", "https://libgen.bz")
+
+	m, err := idxclients.LibgenManifest(spec, rel.GUID, rel.DownloadURL)
+	require.NoError(t, err)
+	require.NoError(t, m.Validate())
+	assert.Equal(t, "Andy Weir - Project Hail Mary (2021).epub", m.Name)
+	assert.Equal(t, md5, m.MD5)
+	assert.Zero(t, m.SizeBytes)
+	assert.Equal(t, []manifest.Source{
+		{URL: "https://libgen.li/ads.php?md5=" + md5, Link: libgen.DownloadLinkPattern(md5)},
+		{URL: "https://libgen.bz/ads.php?md5=" + md5, Link: libgen.DownloadLinkPattern(md5)},
+	}, m.Sources)
+
+	b, err := idxclients.EncodedLibgenManifest(&indexv1alpha1.Indexer{Spec: spec}, rel.GUID, rel.DownloadURL)
+	require.NoError(t, err)
+	back, err := manifest.Decode(b)
+	require.NoError(t, err)
+	assert.Equal(t, m, back)
+
+	t.Run("an exact size rides in the link", func(t *testing.T) {
+		link := idxclients.LibgenLink("https://libgen.li", md5, "a book.epub", 1234567)
+		m, err := idxclients.LibgenManifest(spec, rel.GUID, link)
+		require.NoError(t, err)
+		assert.EqualValues(t, 1234567, m.SizeBytes)
+		assert.Equal(t, "a book.epub", m.Name)
+	})
+	t.Run("a release of another indexer", func(t *testing.T) {
+		for _, c := range []struct{ guid, link string }{
+			{"https://indexer.example/details/42", "https://indexer.example/get/42.nzb"},
+			{rel.GUID, "https://libgen.li/ads.php?md5=" + md5},                       // names no file
+			{rel.GUID, "https://libgen.li/ads.php?md5=" + md5 + "#name=..%2Fescape"}, // no path element
+		} {
+			_, err := idxclients.LibgenManifest(spec, c.guid, c.link)
+			require.ErrorIs(t, err, idxclients.ErrNotLibgenRelease, c.link)
+		}
+	})
+}
+
+func TestLibgenSourceResolution(t *testing.T) {
+	spec := libgenSpec("https://libgen.li")
+	kind, err := idxclients.ResolveSource(spec)
+	require.NoError(t, err)
+	assert.Equal(t, idxclients.SourceLibgen, kind)
+	assert.Equal(t, commonv1.ProtocolDirect, idxclients.ProtocolFor(kind, spec))
+	assert.Equal(t, idxclients.PrivacyPublic, idxclients.PrivacyFor(kind, nil))
+	assert.False(t, spec.PollsFeed(), "the library has no feed")
+
+	both := spec
+	both.Generic = &indexv1alpha1.GenericNewznab{Protocol: commonv1.ProtocolUsenet}
+	_, err = idxclients.ResolveSource(both)
+	require.Error(t, err)
+}
+
+// Every mirror is paced, not only the base URL's host: a mirror with no
+// pace of its own would be asked at the limiter's default instead.
+func TestApplyRateLimitPacesEveryLibgenMirror(t *testing.T) {
+	lim := ratelimit.New(idxclients.DefaultLimiterConfig())
+	spec := libgenSpec("https://libgen.li", "https://libgen.bz")
+	spec.RequestDelay = &metav1.Duration{} // 0s: do not pace
+	idxclients.ApplyRateLimit(spec, nil, lim, 0)
+	for _, host := range []string{"libgen.li", "libgen.bz"} {
+		for i := range 3 {
+			assert.True(t, lim.Allow(host), "%s, request %d", host, i)
+		}
+	}
+	assert.True(t, lim.Allow("another.example"))
+	assert.False(t, lim.Allow("another.example"), "a host with no pace of its own reads the default")
+}

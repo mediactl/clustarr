@@ -1017,8 +1017,103 @@ func (x *UsenetSettings) GetStallTimeout() *durationpb.Duration {
 	return nil
 }
 
-// DownloadClient is one download engine: the torrent engine or the usenet
-// engine, with its settings and where it runs.
+// DirectSettings are the direct engine's: files fetched over HTTP from the
+// sources an indexer names for them (ADR-0031).
+type DirectSettings struct {
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	MaxActive *int32                 `protobuf:"varint,1,opt,name=max_active,json=maxActive,proto3,oneof" json:"max_active,omitempty"`
+	// max_file_size is a quantity: "8Gi".
+	MaxFileSize     *string              `protobuf:"bytes,2,opt,name=max_file_size,json=maxFileSize,proto3,oneof" json:"max_file_size,omitempty"`
+	SourceTimeout   *durationpb.Duration `protobuf:"bytes,3,opt,name=source_timeout,json=sourceTimeout,proto3" json:"source_timeout,omitempty"`
+	Scratch         *Scratch             `protobuf:"bytes,4,opt,name=scratch,proto3" json:"scratch,omitempty"`
+	PublishDir      string               `protobuf:"bytes,5,opt,name=publish_dir,json=publishDir,proto3" json:"publish_dir,omitempty"`
+	DownloadTimeout *durationpb.Duration `protobuf:"bytes,6,opt,name=download_timeout,json=downloadTimeout,proto3" json:"download_timeout,omitempty"`
+	StallTimeout    *durationpb.Duration `protobuf:"bytes,7,opt,name=stall_timeout,json=stallTimeout,proto3" json:"stall_timeout,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
+}
+
+func (x *DirectSettings) Reset() {
+	*x = DirectSettings{}
+	mi := &file_clustarr_v1_downloadclient_proto_msgTypes[9]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DirectSettings) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DirectSettings) ProtoMessage() {}
+
+func (x *DirectSettings) ProtoReflect() protoreflect.Message {
+	mi := &file_clustarr_v1_downloadclient_proto_msgTypes[9]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DirectSettings.ProtoReflect.Descriptor instead.
+func (*DirectSettings) Descriptor() ([]byte, []int) {
+	return file_clustarr_v1_downloadclient_proto_rawDescGZIP(), []int{9}
+}
+
+func (x *DirectSettings) GetMaxActive() int32 {
+	if x != nil && x.MaxActive != nil {
+		return *x.MaxActive
+	}
+	return 0
+}
+
+func (x *DirectSettings) GetMaxFileSize() string {
+	if x != nil && x.MaxFileSize != nil {
+		return *x.MaxFileSize
+	}
+	return ""
+}
+
+func (x *DirectSettings) GetSourceTimeout() *durationpb.Duration {
+	if x != nil {
+		return x.SourceTimeout
+	}
+	return nil
+}
+
+func (x *DirectSettings) GetScratch() *Scratch {
+	if x != nil {
+		return x.Scratch
+	}
+	return nil
+}
+
+func (x *DirectSettings) GetPublishDir() string {
+	if x != nil {
+		return x.PublishDir
+	}
+	return ""
+}
+
+func (x *DirectSettings) GetDownloadTimeout() *durationpb.Duration {
+	if x != nil {
+		return x.DownloadTimeout
+	}
+	return nil
+}
+
+func (x *DirectSettings) GetStallTimeout() *durationpb.Duration {
+	if x != nil {
+		return x.StallTimeout
+	}
+	return nil
+}
+
+// DownloadClient is one download engine: the torrent engine, the usenet
+// engine or the direct engine, with its settings and where it runs.
 type DownloadClient struct {
 	state    protoimpl.MessageState `protogen:"open.v1"`
 	Id       string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
@@ -1034,6 +1129,7 @@ type DownloadClient struct {
 	Resources    *Resources        `protobuf:"bytes,9,opt,name=resources,proto3" json:"resources,omitempty"`
 	NodeSelector map[string]string `protobuf:"bytes,10,rep,name=node_selector,json=nodeSelector,proto3" json:"node_selector,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
 	Tolerations  []*Toleration     `protobuf:"bytes,11,rep,name=tolerations,proto3" json:"tolerations,omitempty"`
+	Direct       *DirectSettings   `protobuf:"bytes,12,opt,name=direct,proto3" json:"direct,omitempty"`
 	// state is output only.
 	State         *DownloadClientState   `protobuf:"bytes,40,opt,name=state,proto3" json:"state,omitempty"`
 	CreatedAt     *timestamppb.Timestamp `protobuf:"bytes,50,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
@@ -1044,7 +1140,7 @@ type DownloadClient struct {
 
 func (x *DownloadClient) Reset() {
 	*x = DownloadClient{}
-	mi := &file_clustarr_v1_downloadclient_proto_msgTypes[9]
+	mi := &file_clustarr_v1_downloadclient_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1056,7 +1152,7 @@ func (x *DownloadClient) String() string {
 func (*DownloadClient) ProtoMessage() {}
 
 func (x *DownloadClient) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_downloadclient_proto_msgTypes[9]
+	mi := &file_clustarr_v1_downloadclient_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1069,7 +1165,7 @@ func (x *DownloadClient) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DownloadClient.ProtoReflect.Descriptor instead.
 func (*DownloadClient) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_downloadclient_proto_rawDescGZIP(), []int{9}
+	return file_clustarr_v1_downloadclient_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *DownloadClient) GetId() string {
@@ -1149,6 +1245,13 @@ func (x *DownloadClient) GetTolerations() []*Toleration {
 	return nil
 }
 
+func (x *DownloadClient) GetDirect() *DirectSettings {
+	if x != nil {
+		return x.Direct
+	}
+	return nil
+}
+
 func (x *DownloadClient) GetState() *DownloadClientState {
 	if x != nil {
 		return x.State
@@ -1184,7 +1287,7 @@ type EngineState struct {
 
 func (x *EngineState) Reset() {
 	*x = EngineState{}
-	mi := &file_clustarr_v1_downloadclient_proto_msgTypes[10]
+	mi := &file_clustarr_v1_downloadclient_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1196,7 +1299,7 @@ func (x *EngineState) String() string {
 func (*EngineState) ProtoMessage() {}
 
 func (x *EngineState) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_downloadclient_proto_msgTypes[10]
+	mi := &file_clustarr_v1_downloadclient_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1209,7 +1312,7 @@ func (x *EngineState) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EngineState.ProtoReflect.Descriptor instead.
 func (*EngineState) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_downloadclient_proto_rawDescGZIP(), []int{10}
+	return file_clustarr_v1_downloadclient_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *EngineState) GetWorkload() string {
@@ -1266,7 +1369,7 @@ type ProviderQuotaState struct {
 
 func (x *ProviderQuotaState) Reset() {
 	*x = ProviderQuotaState{}
-	mi := &file_clustarr_v1_downloadclient_proto_msgTypes[11]
+	mi := &file_clustarr_v1_downloadclient_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1278,7 +1381,7 @@ func (x *ProviderQuotaState) String() string {
 func (*ProviderQuotaState) ProtoMessage() {}
 
 func (x *ProviderQuotaState) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_downloadclient_proto_msgTypes[11]
+	mi := &file_clustarr_v1_downloadclient_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1291,7 +1394,7 @@ func (x *ProviderQuotaState) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ProviderQuotaState.ProtoReflect.Descriptor instead.
 func (*ProviderQuotaState) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_downloadclient_proto_rawDescGZIP(), []int{11}
+	return file_clustarr_v1_downloadclient_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *ProviderQuotaState) GetName() string {
@@ -1335,7 +1438,7 @@ type EngineBudgetState struct {
 
 func (x *EngineBudgetState) Reset() {
 	*x = EngineBudgetState{}
-	mi := &file_clustarr_v1_downloadclient_proto_msgTypes[12]
+	mi := &file_clustarr_v1_downloadclient_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1347,7 +1450,7 @@ func (x *EngineBudgetState) String() string {
 func (*EngineBudgetState) ProtoMessage() {}
 
 func (x *EngineBudgetState) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_downloadclient_proto_msgTypes[12]
+	mi := &file_clustarr_v1_downloadclient_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1360,7 +1463,7 @@ func (x *EngineBudgetState) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EngineBudgetState.ProtoReflect.Descriptor instead.
 func (*EngineBudgetState) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_downloadclient_proto_rawDescGZIP(), []int{12}
+	return file_clustarr_v1_downloadclient_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *EngineBudgetState) GetEngine() string {
@@ -1417,7 +1520,7 @@ type DownloadClientState struct {
 
 func (x *DownloadClientState) Reset() {
 	*x = DownloadClientState{}
-	mi := &file_clustarr_v1_downloadclient_proto_msgTypes[13]
+	mi := &file_clustarr_v1_downloadclient_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1429,7 +1532,7 @@ func (x *DownloadClientState) String() string {
 func (*DownloadClientState) ProtoMessage() {}
 
 func (x *DownloadClientState) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_downloadclient_proto_msgTypes[13]
+	mi := &file_clustarr_v1_downloadclient_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1442,7 +1545,7 @@ func (x *DownloadClientState) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DownloadClientState.ProtoReflect.Descriptor instead.
 func (*DownloadClientState) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_downloadclient_proto_rawDescGZIP(), []int{13}
+	return file_clustarr_v1_downloadclient_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *DownloadClientState) GetEngine() *EngineState {
@@ -1531,7 +1634,7 @@ type GetDownloadClientRequest struct {
 
 func (x *GetDownloadClientRequest) Reset() {
 	*x = GetDownloadClientRequest{}
-	mi := &file_clustarr_v1_downloadclient_proto_msgTypes[14]
+	mi := &file_clustarr_v1_downloadclient_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1543,7 +1646,7 @@ func (x *GetDownloadClientRequest) String() string {
 func (*GetDownloadClientRequest) ProtoMessage() {}
 
 func (x *GetDownloadClientRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_downloadclient_proto_msgTypes[14]
+	mi := &file_clustarr_v1_downloadclient_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1556,7 +1659,7 @@ func (x *GetDownloadClientRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetDownloadClientRequest.ProtoReflect.Descriptor instead.
 func (*GetDownloadClientRequest) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_downloadclient_proto_rawDescGZIP(), []int{14}
+	return file_clustarr_v1_downloadclient_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *GetDownloadClientRequest) GetId() string {
@@ -1576,7 +1679,7 @@ type ListDownloadClientsRequest struct {
 
 func (x *ListDownloadClientsRequest) Reset() {
 	*x = ListDownloadClientsRequest{}
-	mi := &file_clustarr_v1_downloadclient_proto_msgTypes[15]
+	mi := &file_clustarr_v1_downloadclient_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1588,7 +1691,7 @@ func (x *ListDownloadClientsRequest) String() string {
 func (*ListDownloadClientsRequest) ProtoMessage() {}
 
 func (x *ListDownloadClientsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_downloadclient_proto_msgTypes[15]
+	mi := &file_clustarr_v1_downloadclient_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1601,7 +1704,7 @@ func (x *ListDownloadClientsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListDownloadClientsRequest.ProtoReflect.Descriptor instead.
 func (*ListDownloadClientsRequest) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_downloadclient_proto_rawDescGZIP(), []int{15}
+	return file_clustarr_v1_downloadclient_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *ListDownloadClientsRequest) GetPageSize() int32 {
@@ -1628,7 +1731,7 @@ type ListDownloadClientsResponse struct {
 
 func (x *ListDownloadClientsResponse) Reset() {
 	*x = ListDownloadClientsResponse{}
-	mi := &file_clustarr_v1_downloadclient_proto_msgTypes[16]
+	mi := &file_clustarr_v1_downloadclient_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1640,7 +1743,7 @@ func (x *ListDownloadClientsResponse) String() string {
 func (*ListDownloadClientsResponse) ProtoMessage() {}
 
 func (x *ListDownloadClientsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_downloadclient_proto_msgTypes[16]
+	mi := &file_clustarr_v1_downloadclient_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1653,7 +1756,7 @@ func (x *ListDownloadClientsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListDownloadClientsResponse.ProtoReflect.Descriptor instead.
 func (*ListDownloadClientsResponse) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_downloadclient_proto_rawDescGZIP(), []int{16}
+	return file_clustarr_v1_downloadclient_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *ListDownloadClientsResponse) GetDownloadClients() []*DownloadClient {
@@ -1683,7 +1786,7 @@ type CreateDownloadClientRequest struct {
 
 func (x *CreateDownloadClientRequest) Reset() {
 	*x = CreateDownloadClientRequest{}
-	mi := &file_clustarr_v1_downloadclient_proto_msgTypes[17]
+	mi := &file_clustarr_v1_downloadclient_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1695,7 +1798,7 @@ func (x *CreateDownloadClientRequest) String() string {
 func (*CreateDownloadClientRequest) ProtoMessage() {}
 
 func (x *CreateDownloadClientRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_downloadclient_proto_msgTypes[17]
+	mi := &file_clustarr_v1_downloadclient_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1708,7 +1811,7 @@ func (x *CreateDownloadClientRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateDownloadClientRequest.ProtoReflect.Descriptor instead.
 func (*CreateDownloadClientRequest) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_downloadclient_proto_rawDescGZIP(), []int{17}
+	return file_clustarr_v1_downloadclient_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *CreateDownloadClientRequest) GetDownloadClient() *DownloadClient {
@@ -1744,7 +1847,7 @@ type UpdateDownloadClientRequest struct {
 
 func (x *UpdateDownloadClientRequest) Reset() {
 	*x = UpdateDownloadClientRequest{}
-	mi := &file_clustarr_v1_downloadclient_proto_msgTypes[18]
+	mi := &file_clustarr_v1_downloadclient_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1756,7 +1859,7 @@ func (x *UpdateDownloadClientRequest) String() string {
 func (*UpdateDownloadClientRequest) ProtoMessage() {}
 
 func (x *UpdateDownloadClientRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_downloadclient_proto_msgTypes[18]
+	mi := &file_clustarr_v1_downloadclient_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1769,7 +1872,7 @@ func (x *UpdateDownloadClientRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateDownloadClientRequest.ProtoReflect.Descriptor instead.
 func (*UpdateDownloadClientRequest) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_downloadclient_proto_rawDescGZIP(), []int{18}
+	return file_clustarr_v1_downloadclient_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *UpdateDownloadClientRequest) GetDownloadClient() *DownloadClient {
@@ -1802,7 +1905,7 @@ type DeleteDownloadClientRequest struct {
 
 func (x *DeleteDownloadClientRequest) Reset() {
 	*x = DeleteDownloadClientRequest{}
-	mi := &file_clustarr_v1_downloadclient_proto_msgTypes[19]
+	mi := &file_clustarr_v1_downloadclient_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1814,7 +1917,7 @@ func (x *DeleteDownloadClientRequest) String() string {
 func (*DeleteDownloadClientRequest) ProtoMessage() {}
 
 func (x *DeleteDownloadClientRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_downloadclient_proto_msgTypes[19]
+	mi := &file_clustarr_v1_downloadclient_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1827,7 +1930,7 @@ func (x *DeleteDownloadClientRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteDownloadClientRequest.ProtoReflect.Descriptor instead.
 func (*DeleteDownloadClientRequest) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_downloadclient_proto_rawDescGZIP(), []int{19}
+	return file_clustarr_v1_downloadclient_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *DeleteDownloadClientRequest) GetId() string {
@@ -1845,7 +1948,7 @@ type DeleteDownloadClientResponse struct {
 
 func (x *DeleteDownloadClientResponse) Reset() {
 	*x = DeleteDownloadClientResponse{}
-	mi := &file_clustarr_v1_downloadclient_proto_msgTypes[20]
+	mi := &file_clustarr_v1_downloadclient_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1857,7 +1960,7 @@ func (x *DeleteDownloadClientResponse) String() string {
 func (*DeleteDownloadClientResponse) ProtoMessage() {}
 
 func (x *DeleteDownloadClientResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_downloadclient_proto_msgTypes[20]
+	mi := &file_clustarr_v1_downloadclient_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1870,7 +1973,7 @@ func (x *DeleteDownloadClientResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteDownloadClientResponse.ProtoReflect.Descriptor instead.
 func (*DeleteDownloadClientResponse) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_downloadclient_proto_rawDescGZIP(), []int{20}
+	return file_clustarr_v1_downloadclient_proto_rawDescGZIP(), []int{21}
 }
 
 var File_clustarr_v1_downloadclient_proto protoreflect.FileDescriptor
@@ -1989,7 +2092,19 @@ const file_clustarr_v1_downloadclient_proto_rawDesc = "" +
 	"\x10download_timeout\x18\x0e \x01(\v2\x19.google.protobuf.DurationR\x0fdownloadTimeout\x12>\n" +
 	"\rstall_timeout\x18\x0f \x01(\v2\x19.google.protobuf.DurationR\fstallTimeoutB\r\n" +
 	"\v_max_activeB\x13\n" +
-	"\x11_max_post_process\"\xc2\x06\n" +
+	"\x11_max_post_process\"\x97\x03\n" +
+	"\x0eDirectSettings\x12\"\n" +
+	"\n" +
+	"max_active\x18\x01 \x01(\x05H\x00R\tmaxActive\x88\x01\x01\x12'\n" +
+	"\rmax_file_size\x18\x02 \x01(\tH\x01R\vmaxFileSize\x88\x01\x01\x12@\n" +
+	"\x0esource_timeout\x18\x03 \x01(\v2\x19.google.protobuf.DurationR\rsourceTimeout\x12.\n" +
+	"\ascratch\x18\x04 \x01(\v2\x14.clustarr.v1.ScratchR\ascratch\x12\x1f\n" +
+	"\vpublish_dir\x18\x05 \x01(\tR\n" +
+	"publishDir\x12D\n" +
+	"\x10download_timeout\x18\x06 \x01(\v2\x19.google.protobuf.DurationR\x0fdownloadTimeout\x12>\n" +
+	"\rstall_timeout\x18\a \x01(\v2\x19.google.protobuf.DurationR\fstallTimeoutB\r\n" +
+	"\v_max_activeB\x10\n" +
+	"\x0e_max_file_size\"\xf7\x06\n" +
 	"\x0eDownloadClient\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x121\n" +
 	"\bprotocol\x18\x02 \x01(\x0e2\x15.clustarr.v1.ProtocolR\bprotocol\x12\x1d\n" +
@@ -2004,7 +2119,8 @@ const file_clustarr_v1_downloadclient_proto_rawDesc = "" +
 	"\tresources\x18\t \x01(\v2\x16.clustarr.v1.ResourcesR\tresources\x12R\n" +
 	"\rnode_selector\x18\n" +
 	" \x03(\v2-.clustarr.v1.DownloadClient.NodeSelectorEntryR\fnodeSelector\x129\n" +
-	"\vtolerations\x18\v \x03(\v2\x17.clustarr.v1.TolerationR\vtolerations\x126\n" +
+	"\vtolerations\x18\v \x03(\v2\x17.clustarr.v1.TolerationR\vtolerations\x123\n" +
+	"\x06direct\x18\f \x01(\v2\x1b.clustarr.v1.DirectSettingsR\x06direct\x126\n" +
 	"\x05state\x18( \x01(\v2 .clustarr.v1.DownloadClientStateR\x05state\x129\n" +
 	"\n" +
 	"created_at\x182 \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\x12\x18\n" +
@@ -2104,7 +2220,7 @@ func file_clustarr_v1_downloadclient_proto_rawDescGZIP() []byte {
 }
 
 var file_clustarr_v1_downloadclient_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
-var file_clustarr_v1_downloadclient_proto_msgTypes = make([]protoimpl.MessageInfo, 23)
+var file_clustarr_v1_downloadclient_proto_msgTypes = make([]protoimpl.MessageInfo, 24)
 var file_clustarr_v1_downloadclient_proto_goTypes = []any{
 	(HealthAction)(0),                    // 0: clustarr.v1.HealthAction
 	(QuotaPeriod)(0),                     // 1: clustarr.v1.QuotaPeriod
@@ -2117,32 +2233,33 @@ var file_clustarr_v1_downloadclient_proto_goTypes = []any{
 	(*EngineAutoscale)(nil),              // 8: clustarr.v1.EngineAutoscale
 	(*PostProcess)(nil),                  // 9: clustarr.v1.PostProcess
 	(*UsenetSettings)(nil),               // 10: clustarr.v1.UsenetSettings
-	(*DownloadClient)(nil),               // 11: clustarr.v1.DownloadClient
-	(*EngineState)(nil),                  // 12: clustarr.v1.EngineState
-	(*ProviderQuotaState)(nil),           // 13: clustarr.v1.ProviderQuotaState
-	(*EngineBudgetState)(nil),            // 14: clustarr.v1.EngineBudgetState
-	(*DownloadClientState)(nil),          // 15: clustarr.v1.DownloadClientState
-	(*GetDownloadClientRequest)(nil),     // 16: clustarr.v1.GetDownloadClientRequest
-	(*ListDownloadClientsRequest)(nil),   // 17: clustarr.v1.ListDownloadClientsRequest
-	(*ListDownloadClientsResponse)(nil),  // 18: clustarr.v1.ListDownloadClientsResponse
-	(*CreateDownloadClientRequest)(nil),  // 19: clustarr.v1.CreateDownloadClientRequest
-	(*UpdateDownloadClientRequest)(nil),  // 20: clustarr.v1.UpdateDownloadClientRequest
-	(*DeleteDownloadClientRequest)(nil),  // 21: clustarr.v1.DeleteDownloadClientRequest
-	(*DeleteDownloadClientResponse)(nil), // 22: clustarr.v1.DeleteDownloadClientResponse
-	nil,                                  // 23: clustarr.v1.DownloadClient.CategoriesEntry
-	nil,                                  // 24: clustarr.v1.DownloadClient.NodeSelectorEntry
-	(*SeedCriteria)(nil),                 // 25: clustarr.v1.SeedCriteria
-	(*durationpb.Duration)(nil),          // 26: google.protobuf.Duration
-	(Protocol)(0),                        // 27: clustarr.v1.Protocol
-	(*Resources)(nil),                    // 28: clustarr.v1.Resources
-	(*Toleration)(nil),                   // 29: clustarr.v1.Toleration
-	(*timestamppb.Timestamp)(nil),        // 30: google.protobuf.Timestamp
-	(*Condition)(nil),                    // 31: clustarr.v1.Condition
-	(*fieldmaskpb.FieldMask)(nil),        // 32: google.protobuf.FieldMask
+	(*DirectSettings)(nil),               // 11: clustarr.v1.DirectSettings
+	(*DownloadClient)(nil),               // 12: clustarr.v1.DownloadClient
+	(*EngineState)(nil),                  // 13: clustarr.v1.EngineState
+	(*ProviderQuotaState)(nil),           // 14: clustarr.v1.ProviderQuotaState
+	(*EngineBudgetState)(nil),            // 15: clustarr.v1.EngineBudgetState
+	(*DownloadClientState)(nil),          // 16: clustarr.v1.DownloadClientState
+	(*GetDownloadClientRequest)(nil),     // 17: clustarr.v1.GetDownloadClientRequest
+	(*ListDownloadClientsRequest)(nil),   // 18: clustarr.v1.ListDownloadClientsRequest
+	(*ListDownloadClientsResponse)(nil),  // 19: clustarr.v1.ListDownloadClientsResponse
+	(*CreateDownloadClientRequest)(nil),  // 20: clustarr.v1.CreateDownloadClientRequest
+	(*UpdateDownloadClientRequest)(nil),  // 21: clustarr.v1.UpdateDownloadClientRequest
+	(*DeleteDownloadClientRequest)(nil),  // 22: clustarr.v1.DeleteDownloadClientRequest
+	(*DeleteDownloadClientResponse)(nil), // 23: clustarr.v1.DeleteDownloadClientResponse
+	nil,                                  // 24: clustarr.v1.DownloadClient.CategoriesEntry
+	nil,                                  // 25: clustarr.v1.DownloadClient.NodeSelectorEntry
+	(*SeedCriteria)(nil),                 // 26: clustarr.v1.SeedCriteria
+	(*durationpb.Duration)(nil),          // 27: google.protobuf.Duration
+	(Protocol)(0),                        // 28: clustarr.v1.Protocol
+	(*Resources)(nil),                    // 29: clustarr.v1.Resources
+	(*Toleration)(nil),                   // 30: clustarr.v1.Toleration
+	(*timestamppb.Timestamp)(nil),        // 31: google.protobuf.Timestamp
+	(*Condition)(nil),                    // 32: clustarr.v1.Condition
+	(*fieldmaskpb.FieldMask)(nil),        // 33: google.protobuf.FieldMask
 }
 var file_clustarr_v1_downloadclient_proto_depIdxs = []int32{
-	25, // 0: clustarr.v1.TorrentSettings.seed:type_name -> clustarr.v1.SeedCriteria
-	26, // 1: clustarr.v1.TorrentSettings.stall_timeout:type_name -> google.protobuf.Duration
+	26, // 0: clustarr.v1.TorrentSettings.seed:type_name -> clustarr.v1.SeedCriteria
+	27, // 1: clustarr.v1.TorrentSettings.stall_timeout:type_name -> google.protobuf.Duration
 	3,  // 2: clustarr.v1.TorrentSettings.proxy:type_name -> clustarr.v1.TorrentProxy
 	2,  // 3: clustarr.v1.TorrentSettings.scratch:type_name -> clustarr.v1.Scratch
 	1,  // 4: clustarr.v1.UsenetProvider.quota_period:type_name -> clustarr.v1.QuotaPeriod
@@ -2151,44 +2268,49 @@ var file_clustarr_v1_downloadclient_proto_depIdxs = []int32{
 	8,  // 7: clustarr.v1.UsenetSettings.autoscale:type_name -> clustarr.v1.EngineAutoscale
 	5,  // 8: clustarr.v1.UsenetSettings.providers:type_name -> clustarr.v1.UsenetProvider
 	9,  // 9: clustarr.v1.UsenetSettings.post_process:type_name -> clustarr.v1.PostProcess
-	26, // 10: clustarr.v1.UsenetSettings.propagation_delay:type_name -> google.protobuf.Duration
+	27, // 10: clustarr.v1.UsenetSettings.propagation_delay:type_name -> google.protobuf.Duration
 	0,  // 11: clustarr.v1.UsenetSettings.health_action:type_name -> clustarr.v1.HealthAction
 	2,  // 12: clustarr.v1.UsenetSettings.scratch:type_name -> clustarr.v1.Scratch
-	26, // 13: clustarr.v1.UsenetSettings.download_timeout:type_name -> google.protobuf.Duration
-	26, // 14: clustarr.v1.UsenetSettings.stall_timeout:type_name -> google.protobuf.Duration
-	27, // 15: clustarr.v1.DownloadClient.protocol:type_name -> clustarr.v1.Protocol
-	23, // 16: clustarr.v1.DownloadClient.categories:type_name -> clustarr.v1.DownloadClient.CategoriesEntry
-	4,  // 17: clustarr.v1.DownloadClient.torrent:type_name -> clustarr.v1.TorrentSettings
-	10, // 18: clustarr.v1.DownloadClient.usenet:type_name -> clustarr.v1.UsenetSettings
-	28, // 19: clustarr.v1.DownloadClient.resources:type_name -> clustarr.v1.Resources
-	24, // 20: clustarr.v1.DownloadClient.node_selector:type_name -> clustarr.v1.DownloadClient.NodeSelectorEntry
-	29, // 21: clustarr.v1.DownloadClient.tolerations:type_name -> clustarr.v1.Toleration
-	15, // 22: clustarr.v1.DownloadClient.state:type_name -> clustarr.v1.DownloadClientState
-	30, // 23: clustarr.v1.DownloadClient.created_at:type_name -> google.protobuf.Timestamp
-	30, // 24: clustarr.v1.ProviderQuotaState.period_start:type_name -> google.protobuf.Timestamp
-	12, // 25: clustarr.v1.DownloadClientState.engine:type_name -> clustarr.v1.EngineState
-	13, // 26: clustarr.v1.DownloadClientState.quotas:type_name -> clustarr.v1.ProviderQuotaState
-	14, // 27: clustarr.v1.DownloadClientState.budgets:type_name -> clustarr.v1.EngineBudgetState
-	31, // 28: clustarr.v1.DownloadClientState.conditions:type_name -> clustarr.v1.Condition
-	11, // 29: clustarr.v1.ListDownloadClientsResponse.download_clients:type_name -> clustarr.v1.DownloadClient
-	11, // 30: clustarr.v1.CreateDownloadClientRequest.download_client:type_name -> clustarr.v1.DownloadClient
-	11, // 31: clustarr.v1.UpdateDownloadClientRequest.download_client:type_name -> clustarr.v1.DownloadClient
-	32, // 32: clustarr.v1.UpdateDownloadClientRequest.update_mask:type_name -> google.protobuf.FieldMask
-	16, // 33: clustarr.v1.DownloadClientService.GetDownloadClient:input_type -> clustarr.v1.GetDownloadClientRequest
-	17, // 34: clustarr.v1.DownloadClientService.ListDownloadClients:input_type -> clustarr.v1.ListDownloadClientsRequest
-	19, // 35: clustarr.v1.DownloadClientService.CreateDownloadClient:input_type -> clustarr.v1.CreateDownloadClientRequest
-	20, // 36: clustarr.v1.DownloadClientService.UpdateDownloadClient:input_type -> clustarr.v1.UpdateDownloadClientRequest
-	21, // 37: clustarr.v1.DownloadClientService.DeleteDownloadClient:input_type -> clustarr.v1.DeleteDownloadClientRequest
-	11, // 38: clustarr.v1.DownloadClientService.GetDownloadClient:output_type -> clustarr.v1.DownloadClient
-	18, // 39: clustarr.v1.DownloadClientService.ListDownloadClients:output_type -> clustarr.v1.ListDownloadClientsResponse
-	11, // 40: clustarr.v1.DownloadClientService.CreateDownloadClient:output_type -> clustarr.v1.DownloadClient
-	11, // 41: clustarr.v1.DownloadClientService.UpdateDownloadClient:output_type -> clustarr.v1.DownloadClient
-	22, // 42: clustarr.v1.DownloadClientService.DeleteDownloadClient:output_type -> clustarr.v1.DeleteDownloadClientResponse
-	38, // [38:43] is the sub-list for method output_type
-	33, // [33:38] is the sub-list for method input_type
-	33, // [33:33] is the sub-list for extension type_name
-	33, // [33:33] is the sub-list for extension extendee
-	0,  // [0:33] is the sub-list for field type_name
+	27, // 13: clustarr.v1.UsenetSettings.download_timeout:type_name -> google.protobuf.Duration
+	27, // 14: clustarr.v1.UsenetSettings.stall_timeout:type_name -> google.protobuf.Duration
+	27, // 15: clustarr.v1.DirectSettings.source_timeout:type_name -> google.protobuf.Duration
+	2,  // 16: clustarr.v1.DirectSettings.scratch:type_name -> clustarr.v1.Scratch
+	27, // 17: clustarr.v1.DirectSettings.download_timeout:type_name -> google.protobuf.Duration
+	27, // 18: clustarr.v1.DirectSettings.stall_timeout:type_name -> google.protobuf.Duration
+	28, // 19: clustarr.v1.DownloadClient.protocol:type_name -> clustarr.v1.Protocol
+	24, // 20: clustarr.v1.DownloadClient.categories:type_name -> clustarr.v1.DownloadClient.CategoriesEntry
+	4,  // 21: clustarr.v1.DownloadClient.torrent:type_name -> clustarr.v1.TorrentSettings
+	10, // 22: clustarr.v1.DownloadClient.usenet:type_name -> clustarr.v1.UsenetSettings
+	29, // 23: clustarr.v1.DownloadClient.resources:type_name -> clustarr.v1.Resources
+	25, // 24: clustarr.v1.DownloadClient.node_selector:type_name -> clustarr.v1.DownloadClient.NodeSelectorEntry
+	30, // 25: clustarr.v1.DownloadClient.tolerations:type_name -> clustarr.v1.Toleration
+	11, // 26: clustarr.v1.DownloadClient.direct:type_name -> clustarr.v1.DirectSettings
+	16, // 27: clustarr.v1.DownloadClient.state:type_name -> clustarr.v1.DownloadClientState
+	31, // 28: clustarr.v1.DownloadClient.created_at:type_name -> google.protobuf.Timestamp
+	31, // 29: clustarr.v1.ProviderQuotaState.period_start:type_name -> google.protobuf.Timestamp
+	13, // 30: clustarr.v1.DownloadClientState.engine:type_name -> clustarr.v1.EngineState
+	14, // 31: clustarr.v1.DownloadClientState.quotas:type_name -> clustarr.v1.ProviderQuotaState
+	15, // 32: clustarr.v1.DownloadClientState.budgets:type_name -> clustarr.v1.EngineBudgetState
+	32, // 33: clustarr.v1.DownloadClientState.conditions:type_name -> clustarr.v1.Condition
+	12, // 34: clustarr.v1.ListDownloadClientsResponse.download_clients:type_name -> clustarr.v1.DownloadClient
+	12, // 35: clustarr.v1.CreateDownloadClientRequest.download_client:type_name -> clustarr.v1.DownloadClient
+	12, // 36: clustarr.v1.UpdateDownloadClientRequest.download_client:type_name -> clustarr.v1.DownloadClient
+	33, // 37: clustarr.v1.UpdateDownloadClientRequest.update_mask:type_name -> google.protobuf.FieldMask
+	17, // 38: clustarr.v1.DownloadClientService.GetDownloadClient:input_type -> clustarr.v1.GetDownloadClientRequest
+	18, // 39: clustarr.v1.DownloadClientService.ListDownloadClients:input_type -> clustarr.v1.ListDownloadClientsRequest
+	20, // 40: clustarr.v1.DownloadClientService.CreateDownloadClient:input_type -> clustarr.v1.CreateDownloadClientRequest
+	21, // 41: clustarr.v1.DownloadClientService.UpdateDownloadClient:input_type -> clustarr.v1.UpdateDownloadClientRequest
+	22, // 42: clustarr.v1.DownloadClientService.DeleteDownloadClient:input_type -> clustarr.v1.DeleteDownloadClientRequest
+	12, // 43: clustarr.v1.DownloadClientService.GetDownloadClient:output_type -> clustarr.v1.DownloadClient
+	19, // 44: clustarr.v1.DownloadClientService.ListDownloadClients:output_type -> clustarr.v1.ListDownloadClientsResponse
+	12, // 45: clustarr.v1.DownloadClientService.CreateDownloadClient:output_type -> clustarr.v1.DownloadClient
+	12, // 46: clustarr.v1.DownloadClientService.UpdateDownloadClient:output_type -> clustarr.v1.DownloadClient
+	23, // 47: clustarr.v1.DownloadClientService.DeleteDownloadClient:output_type -> clustarr.v1.DeleteDownloadClientResponse
+	43, // [43:48] is the sub-list for method output_type
+	38, // [38:43] is the sub-list for method input_type
+	38, // [38:38] is the sub-list for extension type_name
+	38, // [38:38] is the sub-list for extension extendee
+	0,  // [0:38] is the sub-list for field type_name
 }
 
 func init() { file_clustarr_v1_downloadclient_proto_init() }
@@ -2207,13 +2329,14 @@ func file_clustarr_v1_downloadclient_proto_init() {
 	file_clustarr_v1_downloadclient_proto_msgTypes[8].OneofWrappers = []any{}
 	file_clustarr_v1_downloadclient_proto_msgTypes[9].OneofWrappers = []any{}
 	file_clustarr_v1_downloadclient_proto_msgTypes[10].OneofWrappers = []any{}
+	file_clustarr_v1_downloadclient_proto_msgTypes[11].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_clustarr_v1_downloadclient_proto_rawDesc), len(file_clustarr_v1_downloadclient_proto_rawDesc)),
 			NumEnums:      2,
-			NumMessages:   23,
+			NumMessages:   24,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

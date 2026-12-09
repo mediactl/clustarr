@@ -155,7 +155,7 @@ func TestBuildRendersTheDownloadClientForm(t *testing.T) {
 	require.Equal(t, "usenet", protocol.Value)
 	require.True(t, protocol.Required)
 	require.True(t, protocol.ReadOnly, "protocol is immutable: read-only on edit")
-	require.Equal(t, []forms.Option{{Value: "torrent", Label: "torrent"}, {Value: "usenet", Label: "usenet"}}, protocol.Options)
+	require.Equal(t, []forms.Option{{Value: "torrent", Label: "torrent"}, {Value: "usenet", Label: "usenet"}, {Value: "direct", Label: "direct"}}, protocol.Options)
 	enabled := control(t, client, "enabled")
 	require.Equal(t, forms.ControlCheckbox, enabled.Type)
 	require.False(t, enabled.Checked)
@@ -302,6 +302,60 @@ func TestEnsureCompletesADownloadClientSpec(t *testing.T) {
 	spec = map[string]any{"protocol": "usenet", "torrent": map[string]any{"listenPort": int64(1)}}
 	k.Ensure(spec)
 	require.Equal(t, map[string]any{"protocol": "usenet", "usenet": map[string]any{}}, spec)
+	// A direct client is its own sub-object and one engine: a count typed
+	// before the protocol was changed does not reach the CRD's rule.
+	spec = map[string]any{"protocol": "direct", "replicas": int64(2), "usenet": map[string]any{"preCheck": true}, "torrent": map[string]any{}}
+	k.Ensure(spec)
+	require.Equal(t, map[string]any{"protocol": "direct", "direct": map[string]any{}}, spec)
+	spec = map[string]any{"protocol": "torrent", "direct": map[string]any{"maxActive": int64(2)}}
+	k.Ensure(spec)
+	require.Equal(t, map[string]any{"protocol": "torrent", "torrent": map[string]any{}}, spec)
+}
+
+// TestBuildRendersTheDirectSection: a direct client's fields are one
+// section the protocol shows, and it has no engine count to set.
+func TestBuildRendersTheDirectSection(t *testing.T) {
+	k := kind(t, "downloadclients")
+	f := forms.Build(k, rootOf(t, k), map[string]any{"protocol": "direct", "direct": map[string]any{"maxActive": int64(3)}}, nil, forms.ModeEdit)
+	direct := section(t, f, "Direct")
+	require.Equal(t, &forms.When{Path: "protocol", Values: []string{"direct"}}, direct.When)
+	require.Equal(t, "3", control(t, direct, "direct.maxActive").Value)
+	require.Equal(t, "Largest file (8Gi)", control(t, direct, "direct.maxFileSize").Label)
+	require.Equal(t, forms.ControlText, control(t, direct, "direct.stallTimeout").Type)
+	engines := section(t, f, "Engines")
+	require.Equal(t, &forms.When{Path: "protocol", Values: []string{"direct"}, Not: true}, engines.When)
+	for _, s := range f.Sections {
+		require.NotEqual(t, "Other", s.Title, "every DownloadClient field is placed")
+	}
+}
+
+// TestAnIndexersSourceShapesItsSpec: Library Genesis is the libgen
+// sub-object and nothing of a tracker's, and a tracker carries no libgen;
+// the CRD admits exactly one source.
+func TestAnIndexersSourceShapesItsSpec(t *testing.T) {
+	k := kind(t, "indexers")
+	require.NotNil(t, k.Choice)
+	require.Equal(t, "tracker", k.Choice.Current(map[string]any{}), "a new form opens on a tracker")
+	require.Equal(t, "libgen", k.Choice.Current(map[string]any{"libgen": map[string]any{}}))
+
+	spec := map[string]any{
+		"definition": "1337x", "generic": map[string]any{"protocol": "usenet"}, "secretRef": map[string]any{"name": "x"},
+		"settings": map[string]any{"sort": "created"}, "minimumSeeders": int64(2), "priority": int64(30), "downloadClientRef": "direct",
+	}
+	k.Choice.Shape(spec, "libgen")
+	k.Ensure(spec)
+	require.Equal(t, map[string]any{
+		"libgen": map[string]any{}, "baseURL": "https://libgen.li", "priority": int64(30), "downloadClientRef": "direct",
+	}, spec)
+
+	spec = map[string]any{"libgen": map[string]any{"mirrors": []any{"https://libgen.bz"}}, "baseURL": "https://libgen.la"}
+	k.Choice.Shape(spec, "libgen")
+	require.Equal(t, map[string]any{"libgen": map[string]any{"mirrors": []any{"https://libgen.bz"}}, "baseURL": "https://libgen.la"}, spec, "a mirror given is kept")
+
+	spec = map[string]any{"definition": "1337x", "libgen": map[string]any{}, "generic": map[string]any{"protocol": "torrent"}}
+	k.Choice.Shape(spec, "tracker")
+	k.Ensure(spec)
+	require.Equal(t, map[string]any{"definition": "1337x"}, spec, "a tracker carries no libgen, and a definition no generic upstream")
 }
 
 // Humanize turns a JSON field name into a label.

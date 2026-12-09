@@ -44,12 +44,14 @@ import (
 const (
 	torrentClient = "torrents"
 	usenetClient  = "sabnzbd"
+	directClient  = "http"
 )
 
-// createEngineClients creates the DownloadClients the two engine domains
+// createEngineClients creates the DownloadClients the three engine domains
 // serve: a torrent client on an ephemeral port with no DHT (no egress here),
-// and a usenet client whose one provider is never dialled (the provider pool
-// is built lazily, and nothing adds a job).
+// a usenet client whose one provider is never dialled (the provider pool
+// is built lazily, and nothing adds a job), and a direct client, which
+// fetches nothing until a download is added.
 func createEngineClients(t *testing.T, cfg *rest.Config) {
 	t.Helper()
 	ctx := context.Background()
@@ -86,6 +88,13 @@ func createEngineClients(t *testing.T, cfg *rest.Config) {
 			},
 		},
 	}))
+	require.NoError(t, c.Create(ctx, &downloadv1alpha1.DownloadClient{
+		ObjectMeta: metav1.ObjectMeta{Name: directClient, Namespace: "default"},
+		Spec: downloadv1alpha1.DownloadClientSpec{
+			Protocol: commonv1alpha1.ProtocolDirect,
+			Direct:   &downloadv1alpha1.DirectSpec{},
+		},
+	}))
 }
 
 // domainOptions is DefaultOptions for domain d against namespace default,
@@ -105,6 +114,8 @@ func domainOptions(t *testing.T, d string) Options {
 		o.Engine = torrentClient + "-0"
 	case "usenet-engine":
 		o.Engine = usenetClient + "-0"
+	case "direct-engine":
+		o.Engine = directClient + "-0"
 	}
 	return o
 }

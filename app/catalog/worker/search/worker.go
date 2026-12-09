@@ -579,7 +579,7 @@ func queryMode(outs []schema.SearchOutcome) schema.SearchQueryMode {
 }
 
 // decisionOptions are pkg/decision's options from the task: the protocols
-// the manager found an enabled DownloadClient for (P7) -- both, for a
+// the manager found an enabled DownloadClient for (P7) -- all, for a
 // user-invoked search in a namespace with none, so the person sees what is
 // out there -- and the indexer priorities (P9's finding: every indexer
 // ranked at 25 before).
@@ -591,6 +591,7 @@ func decisionOptions(task schema.SearchTask) decision.Options {
 	if len(task.Protocols) == 0 && task.UserInvoked {
 		o.ProtocolsEnabled[string(commonv1.ProtocolTorrent)] = true
 		o.ProtocolsEnabled[string(commonv1.ProtocolUsenet)] = true
+		o.ProtocolsEnabled[string(commonv1.ProtocolDirect)] = true
 	}
 	for name, p := range task.IndexerPriorities {
 		o.IndexerPriority[name] = int(p)

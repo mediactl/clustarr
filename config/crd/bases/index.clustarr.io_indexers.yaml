@@ -81,7 +81,9 @@ spec:
                   SxxEyy numbering.
                 type: boolean
               baseURL:
-                description: BaseURL is the indexer's base URL.
+                description: |-
+                  BaseURL is the indexer's base URL. For spec.libgen it is the mirror
+                  asked first, "https://libgen.li".
                 type: string
               categories:
                 description: Categories are the Newznab category ids to search.
@@ -129,13 +131,37 @@ spec:
                       to baseURL.
                     type: string
                   protocol:
-                    description: Protocol is the transfer protocol the upstream serves.
+                    description: |-
+                      Protocol is the transfer protocol the upstream serves: a Torznab
+                      server's torrents or a Newznab server's NZBs. No such server serves
+                      direct files; that protocol is spec.libgen's.
                     enum:
                     - torrent
                     - usenet
+                    - direct
                     type: string
                 required:
                 - protocol
+                type: object
+                x-kubernetes-validations:
+                - message: a generic upstream's protocol is torrent or usenet
+                  rule: self.protocol != 'direct'
+              libgen:
+                description: Libgen makes the indexer a search of Library Genesis.
+                properties:
+                  mirrors:
+                    description: |-
+                      Mirrors are the other domains the catalogue is served under, asked in
+                      order after spec.baseURL, each "https://host". Unset means every
+                      mirror Clustarr knows to be alive (pkg/libgen.DefaultMirrors), a list
+                      a release may change; set, it replaces that list.
+                    items:
+                      maxLength: 253
+                      pattern: ^https?://[^/\s?#]+/?$
+                      type: string
+                    maxItems: 16
+                    type: array
+                    x-kubernetes-list-type: set
                 type: object
               limits:
                 description: Limits caps queries and grabs per window.
@@ -266,10 +292,11 @@ spec:
             - baseURL
             type: object
             x-kubernetes-validations:
-            - message: exactly one of definition, definitionRef or generic must be
-                set
+            - message: exactly one of definition, definitionRef, generic or libgen
+                must be set
               rule: '(has(self.definition) ? 1 : 0) + (has(self.definitionRef) ? 1
-                : 0) + (has(self.generic) ? 1 : 0) == 1'
+                : 0) + (has(self.generic) ? 1 : 0) + (has(self.libgen) ? 1 : 0) ==
+                1'
           status:
             description: IndexerStatus defines the observed state of Indexer.
             properties:
@@ -462,6 +489,7 @@ spec:
                 enum:
                 - torrent
                 - usenet
+                - direct
                 type: string
               queriesInWindow:
                 description: QueriesInWindow is the number of queries issued in the

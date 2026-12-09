@@ -1,0 +1,612 @@
+﻿<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<html xmlns="http://www.w3.org/1999/xhtml">
+<head>
+	<meta http-equiv="Content-Type" content="text/html; charset=utf-8" />
+	<META HTTP-EQUIV="CACHE-CONTROL" CONTENT="max-age=604800, must-revalidate">
+	<meta name="rating" content="general">
+	<!--<link href="/rss/index.php" rel="alternate" type="application/rss+xml" title="News" />-->
+	<link rel="shortcut icon" href="/img/favicon.ico" type="image/x-icon">
+	<title>Library Genesis</title>
+		
+	<!--[if IE 6]>
+	
+	<![endif]-->
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@4.5.3/dist/css/bootstrap.min.css">	
+	
+<link href="/css/font.min.css" rel="stylesheet">	
+
+
+	<link rel="stylesheet" href="/css/dark-mode.css">
+	
+<link rel="stylesheet" type="text/css" href="../css/paginator3000.css" />
+
+
+
+
+
+</head>
+<body>    
+<nav class="navbar navbar-expand-md navbar-dark bg-secondary  mb-1">
+  
+   <a class="navbar-brand" href="/index.php">
+    <img src="/img/logo.png"  height="30" alt="">
+  </a>
+  <button class="navbar-toggler" type="button" data-toggle="collapse" data-target="#navbarCollapse" aria-controls="navbarCollapse" aria-expanded="false" aria-label="Toggle navigation">
+    <span class="navbar-toggler-icon"></span>
+  </button>
+  <div class="collapse navbar-collapse" id="navbarCollapse">
+    <ul class="navbar-nav mr-auto">
+      <li class="nav-item active">
+        <a class="nav-link" href="/community/app.php/article/news">NEWS <span class="sr-only">(current)</span></a>
+      </li>
+      <li class="nav-item active">
+        <a class="nav-link" href="/community/">FORUM <span class="sr-only">(current)</span></a>
+      </li>
+	
+      <li class="nav-item dropdown">
+<a class="btn btn-secondary dropdown-toggle" href="/community/ucp.php?mode=login" role="button" id="dropdownMenuLink"  aria-haspopup="true" aria-expanded="false">
+          LOGIN
+        </a>
+        <div class="dropdown-menu" aria-labelledby="dropdown01">    
+          <a class="dropdown-item" href="/community/ucp.php?mode=register">Register</a>
+        </div>
+      </li>
+      <li class="nav-item dropdown">
+        <a class="btn btn-secondary dropdown-toggle" href="#" role="button" id="dropdownMenuLink"  aria-haspopup="true" aria-expanded="false">
+          DOWNLOAD
+        </a>
+        <div class="dropdown-menu" aria-labelledby="dropdown01">      
+
+          <a class="dropdown-item" href="/mirrors.php">Mirrors</a>
+          <a class="dropdown-item" href="http://libgenfrialc7tguyjywa36vtrdcplwpxaw43h6o63dmmwhvavo5rqqd.onion/">TOR</a>
+
+	<div class="dropdown-divider"></div>
+         <h6 class="dropdown-header">P2P</h6>
+          <a class="dropdown-item" href="/torrents/">Torrents</a>
+          <a class="dropdown-item" href="https://ipdl.cat/data/torrents.html">Torrents status</a>
+          <a class="dropdown-item" href="/nzb/">Usenet (*.nzb)</a>
+          <a class="dropdown-item" href="/soft/">Soft</a>
+	<!--https://phillm.net/libgen-stats-table.php-->
+
+
+
+
+	<div class="dropdown-divider"></div>
+         <h6 class="dropdown-header">DB Dumps</h6>
+          <a class="dropdown-item" href="/dirlist.php?dir=dbdumps">Libgen</a>
+          <a class="dropdown-item" href="http://libgen.rs/dbdumps/">libgen.rs (gen.lib.rus.ec)</a>
+
+	<!--<div class="dropdown-divider"></div>
+ 	 <a class="dropdown-item" href="/magz0/">Unsorted magz</a>
+ 	 <a class="dropdown-item" href="/fict0/">Unsorted fiction</a>
+
+	 <a class="dropdown-item" href="/comics4/">Unsorted comics</a>
+        </div>-->
+
+      </li>
+
+      <li class="nav-item dropdown">
+        <a class="btn btn-secondary dropdown-toggle" href="librarian.php" role="button" id="dropdownMenuLink"  aria-haspopup="true" aria-expanded="false">
+          UPLOAD
+        </a>
+        <div class="dropdown-menu" aria-labelledby="dropdown01">  
+          <a class="dropdown-item" href="ftp://ftp.libgen.bz/upload/">FTP</a> 
+        </div>
+      </li>
+
+      <li class="nav-item dropdown">
+        <a class="btn btn-secondary dropdown-toggle" href="/index.php?req=fmode:last&topics1=all" role="button" id="dropdownMenuLink"  aria-haspopup="true" aria-expanded="false">
+          LAST
+        </a>
+
+        <div class="dropdown-menu" aria-labelledby="dropdown01">
+	<a class="dropdown-item" href="/index.php?req=fmode:last&topics1=all"><b>Files</b></a>
+
+          <a class="dropdown-item" href="/index.php?req=fmode:last&topics%5B%5D=l">Libgen</a>
+          <a class="dropdown-item" href="/index.php?req=fmode:last&topics%5B%5D=a">Scientific Articles</a> 
+          <a class="dropdown-item" href="/index.php?req=fmode:last&topics%5B%5D=f">Fiction</a> 
+          <a class="dropdown-item" href="/index.php?req=fmode:last&topics%5B%5D=c">Comics</a> 
+          <a class="dropdown-item" href="/index.php?req=fmode:last&topics%5B%5D=m">Magazines</a> 
+          <a class="dropdown-item" href="/index.php?req=fmode:last&topics%5B%5D=s">Standards</a> 
+          <a class="dropdown-item" href="/index.php?req=fmode:last&topics%5B%5D=r">Fiction RUS</a>
+	<div class="dropdown-divider"></div>
+          <a class="dropdown-item" href="/index.php?req=mode:last&curtab=e">Editions</a> 
+          <a class="dropdown-item" href="/index.php?req=mode:last&curtab=s">Series</a>
+          <a class="dropdown-item" href="/index.php?req=mode:last&curtab=p">Publishers</a> 
+        <!--  <a class="dropdown-item" href="/index.php?req=mode:last&curtab=f">Files</a> -->
+          <a class="dropdown-item" href="/index.php?req=mode:last&curtab=a">Authors</a> 
+          <a class="dropdown-item" href="/index.php?req=mode:last&curtab=w">Works</a>
+
+
+  
+        </div>
+
+
+      </li>
+
+      <li class="nav-item dropdown">
+        <a class="btn btn-secondary dropdown-toggle" href="#" role="button" id="dropdownMenuLink"  aria-haspopup="true" aria-expanded="false">
+          OTHERS
+        </a>
+
+        <div class="dropdown-menu" aria-labelledby="dropdown01">  
+          <a class="dropdown-item" href="json.php">API</a> 
+          <a class="dropdown-item" href="rss.php">RSS</a> 
+          <a class="dropdown-item" href="top.php">Top 100 users</a> 
+          <a class="dropdown-item" href="stat.php">Stats</a>
+
+	<a class="dropdown-item" href="topics.php">Topics</a>
+
+          <a class="dropdown-item" href="batchsearchindex.php">Batch search</a>  
+          <a class="dropdown-item" href="biblioservice.php">Bibliographic services</a>
+          <a class="dropdown-item" href="https://wiki.mhut.org/software:libgen_desktop">Libgen librarian for desktop</a>
+
+
+          <a class="dropdown-item" href="/code/">Source (PHP)</a>
+          <a class="dropdown-item" href="/soft/">LG soft</a>
+          <!--<a class="dropdown-item" href="/import/">Import local files in LG format</a>-->
+          <a class="dropdown-item" href="https://z-library.se/fulltext/">Full text search</a>
+
+
+
+        </div>
+      </li>
+
+
+
+     <!-- <li class="nav-item dropdown">
+        <a class="btn btn-secondary dropdown-toggle" href="topics.php" role="button" id="dropdownMenuLink"  aria-haspopup="true" aria-expanded="false">
+          Topics
+        </a>
+      </li>
+-->
+
+      <li class="nav-item dropdown">
+        <a class="btn btn-secondary dropdown-toggle" href="#" role="button" id="dropdownMenuLink"  aria-haspopup="true" aria-expanded="false">
+          LINKS
+        </a>
+
+        <div class="dropdown-menu" aria-labelledby="dropdown01">  
+
+
+          
+          <a class="dropdown-item" href="http://sci-hub.ru">Sci-hub</a> 
+          <a class="dropdown-item" href="http://magzdb.org">Magzdb.org</a>
+
+          <a class="dropdown-item" href="http://nlr.ru/rlin/Periodika_rus.php">РНБ</a>
+          <a class="dropdown-item" href="http://rsl.ru/">РГБ</a>
+          <a class="dropdown-item" href="http://loc.gov/">LOC</a>
+          <a class="dropdown-item" href="https://comicvine.gamespot.com/">ComicVine</a>
+          <a class="dropdown-item" href="http://cyberleninka.ru/">Cyberleninka</a>
+          <a class="dropdown-item" href="http://lib.rus.ec/">Lib.rus.ec</a>
+          <a class="dropdown-item" href="http://flibusta.is/">Flibusta.is</a>
+          <a class="dropdown-item" href="http://goodreads.com/">Goodreads.com</a>
+          <a class="dropdown-item" href="http://worldcat.org/">Worldcat.org</a>
+          <a class="dropdown-item" href="https://wiki.archiveteam.org/">Archive team</a>
+          <a class="dropdown-item" href="https://www.reddit.com/r/libgen/">Reddit</a>
+          <a class="dropdown-item" href="http://annas-archive.org/">Anna's Archive</a>
+          <a class="dropdown-item" href="https://welib.org/">Welib</a>
+          <a class="dropdown-item" href="https://open-slum.org/">The Shadow Library Uptime Monitor</a>
+
+        </div>
+
+      </li>
+
+
+      <li class="nav-item dropdown">
+        <a class="btn btn-secondary" href="index.php?req=mode:req&curtab=e" role="button" id="dropdownMenuLink"  aria-haspopup="true" aria-expanded="false">
+          WANTED
+        </a>
+      </li>
+
+    </ul>
+  </div>
+
+  <div class="nav-link">
+
+    <div class="custom-control custom-switch">
+      <input type="checkbox" class="custom-control-input" id="darkSwitch">
+      <label class="custom-control-label" for="darkSwitch">🌓</label>
+    </div>
+    
+  </div>
+   <a class="navbar-brand" href="setlang.php?req=Saga&columns[]=t&objects[]=f&topics[]=c&res=25&filesuns=all&lang=ru">RU</a>
+</nav>
+<form class="card p-2 needs-validation" novalidate id="formlibgen" action="index.php" enctype="multipart/form-data" METHOD="GET">
+<div class="input-group mb-3" >
+	<input autofocus type="text" class="form-control" placeholder="Input value" name="req" aria-label="input text" aria-describedby="button-addon2" value="Saga" required>
+	<div class="input-group-append">
+	<button class="btn btn-outline-secondary"  id="button-addon2" type="submit">&nbsp;&nbsp;&nbsp;&nbsp;&#128269;&nbsp;&nbsp;&nbsp;&nbsp;</button>
+	</div>
+
+	<div class="invalid-feedback">Input value</div>
+</div>
+
+<div class="container-fluid">
+	<div class="row">
+		<div class="col-8">	
+			<div class="d-block" id="topic">
+				<strong>Search in fields:</strong>
+				<input type="checkbox" checked class="column-input" id="colt" name="columns[]" value="t">
+				<label class="column-label" for="coltitle">Title</label>
+				<input type="checkbox"  class="column-input" id="cola" name="columns[]" value="a">
+				<label class="column-label" for="colauthor">Author(s)</label>
+				<input type="checkbox"  class="column-input" id="cols" name="columns[]" value="s">
+				<label class="column-label" for="colseries">Series</label>
+				<input type="checkbox"  class="column-input" id="coly" name="columns[]" value="y">
+				<label class="column-label" for="colyear">Year</label>
+				<input type="checkbox"  class="column-input" id="colp" name="columns[]" value="p">
+				<label class="column-label" for="colpublisher">Publisher</label>
+				<input type="checkbox"  class="column-input" id="coli" name="columns[]" value="i">
+				<label class="column-label" for="colisbn">ISBN</label>
+	  		</div>
+	
+	  		<div class="d-block" id="object">
+				<strong>Search in objects:</strong>
+				<input type="checkbox" checked class="column-input" id="objf" name="objects[]" value="f">
+				<label class="column-label" for="objf">Files</label>
+				<input type="checkbox"  class="column-input" id="obje" name="objects[]" value="e">
+				<label class="column-label" for="obje">Editions</label>
+				<input type="checkbox"  class="column-input" id="objs" name="objects[]" value="s">
+				<label class="column-label" for="objs">Series</label>
+				<input type="checkbox"  class="column-input" id="obja" name="objects[]" value="a">
+				<label class="column-label" for="obja">Authors</label>
+				<input type="checkbox"  class="column-input" id="objp" name="objects[]" value="p">
+				<label class="column-label" for="objp">Publishers</label>
+				<input type="checkbox"  class="column-input" id="objw" name="objects[]" value="w">
+				<label class="column-label" for="objw">Works</label>
+			</div>
+			<div class="d-block" id="column">
+				<strong>Search in topics :</strong>
+				<input type="checkbox"  class="column-input" id="topl" name="topics[]" value="l" >
+				<label class="column-label" for="topl">Libgen</label>
+				<input type="checkbox" checked class="column-input" id="topc" name="topics[]" value="c" >
+				<label class="column-label" for="topc">Comics</label>
+				<input type="checkbox"  class="column-input" id="topf" name="topics[]" value="f" >
+				<label class="column-label" for="topf">Fiction</label>
+				<input type="checkbox"  class="column-input" id="topa" name="topics[]" value="a" >
+				<label class="column-label" for="topa">Scientific Articles</label>
+				<input type="checkbox"  class="column-input" id="topm" name="topics[]" value="m" >
+				<label class="column-label" for="topm">Magazines</label>
+				<input type="checkbox"  class="column-input" id="topr" name="topics[]" value="r" >
+				<label class="column-label" for="topr">Fiction RUS</label>
+				<input type="checkbox"  class="column-input" id="tops" name="topics[]" value="s" >
+				<label class="column-label" for="tops">Standards</label>
+			</div>
+ 		</div>
+		<div class="col-4">
+
+			<!--<div >
+				<strong>Results per page:</strong>
+
+				<div class="custom-control custom-radio custom-control-inline">
+				<input type="radio" id="res25" name="res" class="custom-control-input" value="25" checked>
+				<label class="custom-control-label" for="res25">25</label>
+				</div>
+				<div class="custom-control custom-radio custom-control-inline">
+				<input type="radio" id="res50" name="res" class="custom-control-input" value="50" >
+				<label class="custom-control-label" for="res50">50</label>
+				</div>
+				<div class="custom-control custom-radio custom-control-inline">
+				<input type="radio" id="res100" name="res" class="custom-control-input" value="100" >
+				<label class="custom-control-label" for="res100">100</label>
+
+				</div>
+ 			</div>
+			-->
+			<div class="d-block">
+				<table><tr><td>
+					<div class="custom-control custom-switch">
+						<input type="checkbox" class="custom-control-input" id="covers" name="covers" >
+						<label class="custom-control-label" for="covers"><strong>Show Covers</strong></label>
+						
+					</div>
+					</td><td> 
+					<div class="custom-control custom-switch">
+						<input type="checkbox" class="custom-control-input" id="showch" name="showch" >
+						<label class="custom-control-label" for="showch"><strong>Show chapters</strong></label>
+						
+					</div>
+				</td></tr></table>
+
+ 			</div>
+
+			<div class="d-block">
+
+				<div class="custom-control custom-switch">
+					<input type="checkbox" class="custom-control-input" id="gmode" name="gmode" >
+					<label class="custom-control-label" for="gmode" ><strong>Google mode <a href="#" data-toggle="modal" data-target="#googlemodemodal">?</a></strong></label>
+					
+					
+				</div>
+ 			</div>
+
+			<div >
+
+
+				<strong>Seach in files:</strong>
+
+				<div class="custom-control custom-radio custom-control-inline">
+				<input type="radio" id="all" name="filesuns" class="custom-control-input" value="all" checked>
+				<label class="custom-control-label" for="all">All</label>
+				</div>
+				<div class="custom-control custom-radio custom-control-inline">
+				<input type="radio" id="sort" name="filesuns" class="custom-control-input" value="sort" >
+				<label class="custom-control-label" for="sort">Only sorted</label>
+				</div>
+				<div class="custom-control custom-radio custom-control-inline">
+				<input type="radio" id="unsort" name="filesuns" class="custom-control-input" value="unsort" >
+				<label class="custom-control-label" for="unsort">Only uns.</label>
+				</div>
+
+
+
+ 			</div>
+
+ 		</div>
+	</div>
+</div>
+</form><ul class="nav nav-tabs "><li class="nav-item">
+ <a class="nav-link active " href="/index.php?req=Saga&columns[]=t&objects[]=f&topics[]=c&res=25&filesuns=all&curtab=f">Files <span class="badge badge-primary">6929</span> <i>Showing the first  2000</i></a>
+</li><li class="nav-item">
+ <a class="nav-link  " href="/index.php?req=Saga&columns[]=t&objects[]=f&topics[]=c&res=25&filesuns=all&curtab=e">Editions</a>
+</li><li class="nav-item">
+ <a class="nav-link  " href="/index.php?req=Saga&columns[]=t&objects[]=f&topics[]=c&res=25&filesuns=all&curtab=s">Series</a>
+</li><li class="nav-item">
+ <a class="nav-link  " href="/index.php?req=Saga&columns[]=t&objects[]=f&topics[]=c&res=25&filesuns=all&curtab=a">Authors</a>
+</li><li class="nav-item">
+ <a class="nav-link  " href="/index.php?req=Saga&columns[]=t&objects[]=f&topics[]=c&res=25&filesuns=all&curtab=p">Publishers</a>
+</li><li class="nav-item">
+ <a class="nav-link  " href="/index.php?req=Saga&columns[]=t&objects[]=f&topics[]=c&res=25&filesuns=all&curtab=w">Works</a>
+</li><li class="navbar-right" style="float: right !important;"><a class="nav-link" href="/json.php?object=f&ids=1478182,1478183,2128858,81902,506055,506056,551918,551919,560010,588646,1478185,1478186,1692002,1813661,1813662,1813663,1813664,1813665,1813669,1813670,1813671,1813672,1813673,1813674,1813675,1813676,1813677,1813678,1813679,1813680,1813681,1813682,1813683,1813684,1813685,1813686,1813687,1813688,1813689,1813690,1813691,1813692,1813693,1813694,1822084,1822085,1822086,2048469,2048470,2048471,2092542,2118912,2123269,2129026,2140177,9956,13855,48312,60603,61519,61520,63853,63854,67640,73533,75347,76339,76396,81407,81408,81836,83847,85447,95966,108690,109359,119028,304725,311632,322178,325092,330354,335441,336938,529209,552221,554914,622105,716158,724590,730892,731843,731876,769651,769913,772552,781139,781140,948162,984388,994444,1126643,1128979,1133131,1263365,1302669,1312174,1313900,1313905,1313906,1313910,1328085,1328088,1328092,1328096,1347745,1347746,1347853,1347862,1347871,1348685,1348690,1352450,1352454,1381084,1416990,1465242,1468285,1468291,1468297,1468304,1498099,1498183,1498187,1498191,1525468,1525474,1525481,1525486,1525496,1525500,1525504,1525509,1525517,1528044,1528047,1528049,1545801,1545820,1545830,1546836,1620201,1620202,1620203,1685433,1685434,1685437,1685438,1685441,1685442,1685770,1685773,1688207,1732061,1732062,1732781,1744759,1744774,1744780,1744782,1746592,1747345,1756537,1760921,1781905,1811310,1811311,1811317,1811318,1813373,1813375,1813376,1813388,1813390,1827226,1845733,1845734,1845735,1903277,1976026,1980791,1991444,1991448,1993514,1994134,1994138,1994723,1994726,1994731,1997765,1997768,1997771,1998000,1998001,1998366,2007482,2007901,2007902,2007903,2032618,2038995,2039109,2039113,2039115,2039119,2039122,2039125,2039127,2050743,2054189,2055921,2058347,2058769,2069771,2071372,2072674,2080584,2084643,2086833,2090900,2094812,2095875,2096730,2097667,2114362,2116188,2123435,2125314,2128291,2129932,2130212,2130268,2136152,91044665,116662580,116663337,116663346,116664931,622248,665772,665773,665774,665775,716243,716244,731982,731983,771115,771116,771118,771120,771121,771122,771123,771124,771125,771126,771127,846796,846797,846798,912068,954690,980820,980821,980822,1146219,2005294,2005295,2005296,2005297,2005305,2005306,2005307,2005308,2005309,2005310,2005311,2005313,2005314,2005315,105449904,105449905,105449906,107287364,6214,9245,9666,9667,9668,9669,9670,9671,11729,18747,21299,21300,21301,21302,21303,26564,26565,26566,26567,26568,26569,29029,29030,32562,35840,35841,35842,35843,35844,35845,35846,35847,35848,35849,35850,35851,35852,35853,35854,35855,35856,35857,35858,35859,35860,35861,35862,35863,38120,38659,39981,39982,39983,39984,39986,39987,43311,43321,44787,63397,63398,63399,63400,63402,63403,63404,65043,65044,65045,65046,65047,65048,70806,71248,71249,75111,75423,75424,75425,75426,75427,75428,75429,75430,75431,75432,75433,75650,75932,75933,75934,76856,77820,77821,77822,77823,77824,77826,77827,77829,77830,77831,77832,77833,78510,79679,79680,79681,79682,80297,80393,80394,82534,83353,83731,84928,84929,84930,84931,84932,85121,85122,85123,85124,85125,85126,85128,85129,85130,85131,85132,85133,85134,85136,85138,85143,85145,85149,85245,85248,85250,86845,87023,87024,87025,87029,87030,87031,87173,87174,87175,87176,87177,87265,87266,87267,87268,87269,87270,87306,87307,87308,87309,87310,87311,87504,87505,87506,87507,87508,87509,87530,87594,87595,87596,87597,87598,87599,91078,93775,94098,94099,94100,94101,94102,94103,94104,94105,94106,94107,94108,94109,94110,94111,94112,94113,94114,94115,94116,94117,94118,95596,143838,143954,147755,154410,158233,160279,165887,165888,165889,165890,168435,168436,168437,168438,168439,168440,173872,173873,173874,175520,175521,175522,175524,175525,175526,175527,175528,179834,180025,180026,180027,180028,180501,184259,184260,189003,192899,192900,193090,193648,194223,194224,194225,194226,194303,194304,194305,194306,194307,194308,194309,194310,194311,194312,194313,194314,194315,194316,194318,194319,194320,197698,199743,199749,199849,199854,199860,200000,200027,200228,200230,201380,201740,202252,203688,207381,207480,207481,209312,213945,232129,233977,234379,254755,254756,257346,258704,259842,259843,259844,259845,268428,268429,268430,268431,269104,269106,269107,269108,269109,269110,269111,269278,269279,269280,269281,269282,269283,269284,269285,269286,269287,269288,269289,270991,270992,270993,270994,270995,270996,276375,276376,279749,279751,279752,279753,282492,282493,282494,282495,283456,283930,284096,285575,285576,285577,293511,300293,301277,301304,301932,302418,303868,303869,306122,306561,306562,308812,308813,309796,309829,309830,310367,310821,316001,316002,316004,316005,316006,316007,322091,324878,324879,324880,326019,326020,329331,329332,338507,338508,340147,362152,362153,362799,367294,382684,382685,382686,382687,382688,382689,382690,382691,382692,382693,382694,382695,382696,382697,382698,382699,382700,382701,393219,399017,399517,399518,399519,399520,399521,411524,420661,428287,429311,429312,429321,429323,431368,431369,431370,431371,435328,435329,444124,444125,444126,444127,444144,444145,444146,444147,444148,444149,444150,444151,444152,444153,444154,444155,444156,444157,444158,444159,444160,444161,444162,444163,448970,448971,472802,473480,474255,474730,477903,483867,492870,492871,492931,492932,498758,499747,501607,503122,505319,505773,520891,521867,524141,525528,525529,525530,525531,525532,525533,525534,525535,525537,525538,525539,525540,525542,525543,525544,525545,525546,525547,525548,525549,525550,525551,525552,525553,525554,525555,525556,525557,540704,540705,542964,543666,549196,549197,549198,549202,549205,549206,549207,551917,556338,560009,572755,580825,580826,582757,585039,585040,585041,585042,585043,585044,585045,585046,585047,585048,585049,585050,588685,589563,590276,594380,594381,594382,594383,594384,594385,594386,596676,596677,596678,607699,607700,607701,607702,607703,607704,607705,607706,607707,618244,618245,618246,618247,618248,618249,618250,618251,620832,620833,622249,647359,647360,647361,647362,647363,647364,647365,647366,647367,647368,647369,647370,647371,647372,647373,647374,647375,647376,647377,647378,647379,647380,647381,647382,647383,647384,647385,647386,647387,647388,647389,647390,647391,647392,647393,647394,647395,647396,647397,647398,647399,647400,647401,647402,647403,647404,647405,647406,647407,647408,647409,647410,647411,647412,647413,647414,647415,647416,647417,647418,647419,647420,647421,647422,647423,647424,647425,647426,647427,647428,647429,647430,647431,647432,647433,647434,647435,647436,647437,647438,647439,647440,647441,647442,647443,647444,647445,647446,647447,647448,647449,647450,653912,653913,653914,653915,654921,654922,654923,656106,657484,658052,660602,662608,665727,665728,682801,682802,682803,682804,685234,685235,685236,685237,686052,688487,688488,688489,688490,691249,691738,692030,692031,694144,694145,694617,696413,698129,701813,704800,704831,707220,707221,707222,707223,713895,714205,718244,718655,718656,718657,720160,720161,722101,722102,722131,722132,722133,723660,723998,726973,772222,777786,777787,778035,779953,779954,779955,779956,785802,787246,787852,787853,787854,787855,787856,787857,787858,787859,787860,787861,789046,789047,793704,794024,794025,794026,794027,794028,794029,794030,794031,794032,794033,794034,797402,802513,807561,807562,807563,807564,807565,807930,808504,834128,834129,834130,834131,834132,838083,838084,845962,845963,846229,846230,846231,846442,846700,850108,865864,873460,881784,882131,887628,887629,887630,898795,898796,900847,901829,901830,904331,905522,905523,905524,905727,906768,906769,907463,911108,911109,911223,911224,911225,911226,911995,911996,913999,926151,926152,926153,931391,937837,937838,938763,941828,941897,942327,942370,942429,947548,947549,948220,950466,950467,950963,952521,953165,953166,955586,955598,956276,959922,960079,960663,963888,964564,965408,969073,971785,973454,984511,987360,988006,988007,988008,988009,988010,988011,988012,988013,988014,991168,991169,991170,1056830,1056831,1057932,1060602,1060916,1062685,1063003,1063004,1063005,1067275,1069208,1113056,1120034,1128104,1128952,1129741,1141416,1141417,1145164,1147197,1161031,1161185,1161389,1161390,1161392,1161393,1161394,1161395,1161396,1161397,1161398,1161399,1161400,1161401,1161402,1161403,1161404,1161405,1161406,1161407,1161408,1161409,1167021,1167022,1167023,1167024,1167025,1167027,1215504,1220300,1220301,1220302,1220303,1220574,1220575,1220576,1220577,1221455,1221456,1221457,1221458,1221459,1221460,1221461,1223384,1227231,1227232,1227479,1227480,1242884,1244762,1252199,1252200,1252201,1252202,1252203,1252204,1252205,1252206,1252207,1252208,1252209,1259419,1259420,1259421,1259422,1259423,1259424,1259425,1259426,1259427,1259428,1259429,1259430,1259431,1259432,1259433,1259434,1259435,1259436,1259437,1259438,1259439,1259440,1259441,1259442,1259443,1259444,1259445,1259446,1259447,1259448,1259449,1259450,1259451,1259452,1259453,1259454,1259455,1259456,1259457,1259458,1259459,1259460,1259461,1259462,1259463,1259464,1259465,1259466,1259467,1259468,1259469,1259470,1259471,1259472,1259473,1259474,1259475,1259476,1259477,1259478,1259479,1259480,1259481,1259482,1259483,1259484,1259485,1259486,1259487,1259488,1259489,1259490,1259491,1259492,1259493,1259494,1259495,1259496,1259497,1259498,1259499,1259500,1259501,1259502,1259503,1259504,1259505,1259506,1259507,1259508,1259509,1259510,1259511,1259512,1259513,1259514,1259515,1259516,1259517,1259518,1259519,1260987,1260988,1260989,1262075,1262076,1262077,1262078,1262079,1262080,1262081,1262082,1262083,1262084,1262085,1262086,1262087,1262089,1262090,1262092,1262093,1262094,1262095,1262096,1268732,1268733,1296115,1352653,1352654,1352655,1367551,1367553,1367555,1367557,1367558,1367559,1367560,1367561,1367562,1367563,1367564,1367565,1367566,1367567,1404629,1410254,1410299,1410833,1410834,1411880,1411881,1418373,1418374,1418375,1418376,1420596,1420597,1420598,1420909,1420910,1420911,1426992,1426993,1426994,1426995,1431806,1431807,1431808,1431809,1431810,1431811,1431812,1431813,1431814,1431815,1431816,1431817,1431818,1431819,1431820,1431821,1431822,1431823,1431824,1431825,1431826,1431827,1431828,1431829,1431830,1431831,1431832,1431833,1431834,1431835,1431836,1431837,1431838,1431839,1431840,1431841,1431842,1431843,1431844,1431845,1431846,1431847,1431848,1431849,1431850,1431851,1431852,1431853,1431854,1431855,1431856,1431857,1431858,1431859,1431860,1431861,1431862,1431863,1431864,1431865,1431866,1431867,1431868,1431869,1431870,1431871,1431872,1431873,1431874,1431875,1431876,1431877,1431878,1431879,1431880,1431881,1431882,1431883,1431884,1431885,1431886,1431887,1431888,1431889,1431890,1431891,1431892,1431893,1431894,1431895,1431896,1431897,1431898,1431899,1431900,1431901,1431902,1431903,1431904,1431905,1431906,1431907,1431908,1431909,1431910,1431911,1431912,1431913,1431914,1431915,1431916,1431917,1431918,1431919,1431920,1431921,1431922,1431923,1431924,1431925,1431926,1431927,1431928,1431929,1431930,1431931,1431932,1431933,1431934,1431935,1431936,1431937,1431938,1431939,1431940,1431941,1431942,1436209,1436210,1436211,1436231,1436232,1436233,1439754,1439755,1443597,1443598,1443599,1443600,1443601,1443602,1443603,1443604,1443605,1443606,1443607,1443608,1443609,1444070,1444071,1444433,1444434,1446031,1452497,1452498,1455559,1455560,1459456,1459457,1466066,1469719,1471910,1471911,1471912,1471913,1471914,1471915,1471916,1471917,1473234,1473235,1473236,1474562,1474678,1478187,1478188,1478190,1478191,1478192,1478193,1478194,1478195,1478196,1478197,1478198,1478200,1478201,1478202,1478205,1478206,1478207,1478209,1478211,1478212,1478214,1478215,1478216,1478217,1478219,1478220,1478221,1478222,1478225,1478226,1478227,1478228,1478230,1478231,1478234,1478235,1478236,1478238,1478239,1478240,1478241,1478242,1478244,1478245,1478248,1478249,1478251,1478253,1478254,1478255,1478257,1478258,1478259,1478262,1478263,1478264,1478265,1478268,1478269,1478270,1478272,1478274,1478275,1478277,1478279,1478280,1478281,1478284,1478285,1478286,1478289,1478290,1478291,1478293,1478294,1478296,1478297,1478299,1478301,1478302,1478303,1478304,1481376,1482175,1482176,1482177,1484260,1485312,1485313,1485314,1485315,1489634,1489635,1489636,1489653,1495034,1496105,1497822,1498016,1498017,1501148,1501460,1501461,1501462,1501463,1501464,1501465,1501466,1501467,1501468,1501469,1501470,1501471,1501472,1501473,1501474,1501475,1501476,1501477,1501478,1501479,1501480,1501481,1501482,1501483,1501484,1501485,1501486,1501487,1501488,1501489,1501491,1501492,1501494,1501496,1501497,1501498,1501500,1501502,1501503,1501504,1501506,1501507,1501508,1501509,1501510,1501512,1501513,1501515,1501516,1501518,1501519,1501521,1501523,1501525,1501527,1501528,1501529,1501530,1501533,1501534,1501535,1501538,1501539,1501540,1501543,1501544,1501547,1501548,1501551,1501552,1501553,1501556,1501557,1501558,1501561,1501562,1501565,1501566,1501567,1501570,1501571,1501572,1501574,1501575,1501578,1501579,1503745,1503746,1503747,1503748,1503749,1509927,1509928,1509929,1509930,1509931,1509932,1509933,1509935,1509936,1509937,1510489,1510490,1510491,1510492,1510493,1510494,1510495,1510496,1510497,1510498,1510499,1510500,1510501,1510502,1510503,1510504,1510505,1510506,1510507,1510508,1510510,1510511,1510512,1510513,1510514,1510515,1510516,1510517,1510518,1510519,1510520,1510521,1510522,1510523,1510524,1510525,1510529,1510530,1510531,1510532,1510533,1510534,1510535,1510536,1510537,1510538,1510539,1510540,1510723,1511101,1511689,1512086,1513332,1513347,1513535,1513536,1514755,1514756,1514757,1514758,1514759,1514760,1514761,1520211,1520212,1520213,1520214,1520215,1520216,1520217,1520218,1520219,1520220,1520221,1520222,1520223,1520224,1525816,1527586,1527587,1532470,1532471,1532472,1532473,1532533,1534113,1540315,1540316,1540318,1540319,1540321,1540322,1540324,1540325,1540327,1540329,1540330,1543964,1543965,1543966,1545242,1545243,1550374,1550375,1550402,1550403,1613907,1613908,1616522,1621874,1621875,1621876,1621877,1621878,1630892,1642750,1650725,1650726,1650727,1650728,1650729,1650730,1650731,1650732,1654403,1654404,1654405,1654408,1657619,1663167,1664061,1664062,1664063,1664064,1664065,1688237,1692004,1692006,1692011,1692018,1692033,1693842,1693843,1693844,1693845,1693846,1693847,1693848,1693849,1693850,1693851,1693852,1697827,1706607,1706608,1706609,1706610,1706611,1706612,1706613,1706614,1706615,1706616,1706617,1706618,1706619,1706620,1706621,1706622,1706623,1706624,1706625,1706626,1706627,1706628,1706629,1706630,1706631,1706632,1706633,1706634,1706635,1706636,1706638,1706639,1706641,1706642,1706643,1706644,1706645,1706646,1706647,1706656,1706658,1706660,1706661,1706662,1706663,1706664,1706668,1706669,1706671,1706672,1706673,1706674,1706677,1706678,1706679,1706680,1706683,1706685,1706688,1706689,1706690,1706693,1706694,1706695,1706698,1706699,1706700,1706701,1706704,1706705,1706706,1706709,1706710,1706711,1706712,1706713,1706715,1712696,1712697,1712700,1712702,1712704,1712705"><font color="black">JSON</font></a></li> </ul><div style="text-align: center;" class="paginator" id="paginator_example_top"></div><table class="table  table-striped" id="tablelibgen"><thead><tr>
+
+<th scope="col" class="first_col"><nobr>
+ID <a href="/index.php?req=Saga&columns[]=t&objects[]=f&topics[]=c&res=25&filesuns=all&curtab=f&order=f_id&ordermode=asc">&#8597</a> 
+Time add. <a href="/index.php?req=Saga&columns[]=t&objects[]=f&topics[]=c&res=25&filesuns=all&curtab=f&order=time_added&ordermode=asc">&#8597</a> 
+Title <a href="/index.php?req=Saga&columns[]=t&objects[]=f&topics[]=c&res=25&filesuns=all&curtab=f&order=title&ordermode=asc">&#8597</a> 
+Series <a href="/index.php?req=Saga&columns[]=t&objects[]=f&topics[]=c&res=25&filesuns=all&curtab=f&order=series&ordermode=asc">&#8597</a></nobr></th>
+<th scope="col"><nobr>Author(s) <a href="/index.php?req=Saga&columns[]=t&objects[]=f&topics[]=c&res=25&filesuns=all&curtab=f&order=author&ordermode=asc">&#8597</a></nobr></th>
+<th scope="col"><nobr>Publisher <a href="/index.php?req=Saga&columns[]=t&objects[]=f&topics[]=c&res=25&filesuns=all&curtab=f&order=publisher&ordermode=asc">&#8597</a></nobr></th>
+<th scope="col"><nobr>Year <a href="/index.php?req=Saga&columns[]=t&objects[]=f&topics[]=c&res=25&filesuns=all&curtab=f&order=year&ordermode=asc">&#8597</a></nobr></th>
+<th scope="col">Language</th>
+<th scope="col">Pages</th>
+<th scope="col"><nobr>Size  <a href="/index.php?req=Saga&columns[]=t&objects[]=f&topics[]=c&res=25&filesuns=all&curtab=f&order=filesize&ordermode=asc">&#8597</a></nobr></th>
+<th scope="col"><nobr>Ext. <a href="/index.php?req=Saga&columns[]=t&objects[]=f&topics[]=c&res=25&filesuns=all&curtab=f&order=extension&ordermode=asc">&#8597</a></nobr></th>
+<th scope="col">Mirrors</th>
+</tr></thead><tbody><tr>
+
+<td><b><a href="series.php?id=113489">Marvel Saga: Official History of Marvel Universe  1 </a><a data-toggle="tooltip" data-placement="right" data-html="true" title="Add/Edit : 2015-07-09/2021-06-18; ID: 1478182<br>The Marvel Saga The Official History of the Marvel Universe 001 (1985) - the saga begins - december" href="edition.php?id=91584"><i> #1 1985-dec</i></a></b><br><a data-toggle="tooltip" data-placement="right" data-html="true" title="Add/Edit : 2015-07-09/2021-06-18; ID: 1478182<br>The Marvel Saga The Official History of the Marvel Universe 001 (1985) - the saga begins - december" href="edition.php?id=91584">Saga begins <i></i></a> 
+<nobr><span class="badge badge-primary"><a data-toggle="tooltip" data-placement="bottom" data-html="true" title="Comics issue">c</a></span> 
+<span class="badge badge-secondary"">c 264534</span></nobr>
+<font size=1 color="gray"><br>The Marvel Saga The Official History of the Marvel Universe 001 (1985) - the saga begins - december <br><b>916x1372px 150dpi</b></font>
+</td>
+<td></td>
+<td><a href="publisher.php?id=17868">Marvel</a></td>
+<td><nobr>1985 December</nobr></td>
+<td>English</td>
+<td>38</td>
+<td><nobr><a href="/file.php?id=1478182">13 MB</a></nobr></td>
+<td>cbz</td>
+<td><a data-toggle="tooltip" data-placement="bottom" data-html="true" title="libgen" href="/get.php?md5=754888d5e1954d9921c2004cecb8eff0"><span class="badge badge-primary">Libgen</span></a> <a data-toggle="tooltip" data-placement="bottom" data-html="true" title="anna's archive" href="https://en.annas-archive.gl/md5/754888d5e1954d9921c2004cecb8eff0?r=Ax2w6jC"><span class="badge badge-primary">Anna's arch</span></a> </td>
+</tr><tr>
+
+<td><b><a href="series.php?id=113489">Marvel Saga: Official History of Marvel Universe  1 </a><a data-toggle="tooltip" data-placement="right" data-html="true" title="Add/Edit : 2015-07-09/2021-06-18; ID: 1478183<br>The Marvel Saga 01 - Book I - The Saga Begins" href="edition.php?id=91584"><i> #1 1985-dec</i></a></b><br><a data-toggle="tooltip" data-placement="right" data-html="true" title="Add/Edit : 2015-07-09/2021-06-18; ID: 1478183<br>The Marvel Saga 01 - Book I - The Saga Begins" href="edition.php?id=91584">Saga begins <i></i></a> 
+<nobr><span class="badge badge-primary"><a data-toggle="tooltip" data-placement="bottom" data-html="true" title="Comics issue">c</a></span> 
+<span class="badge badge-secondary"">c 264535</span></nobr>
+<font size=1 color="gray"><br>The Marvel Saga 01 - Book I - The Saga Begins <br><b>911x1365px 150dpi</b></font>
+</td>
+<td></td>
+<td><a href="publisher.php?id=17868">Marvel</a></td>
+<td><nobr>1985 December</nobr></td>
+<td>English</td>
+<td>35</td>
+<td><nobr><a href="/file.php?id=1478183">12 MB</a></nobr></td>
+<td>cbr</td>
+<td><a data-toggle="tooltip" data-placement="bottom" data-html="true" title="libgen" href="/get.php?md5=61b9b001876a5e6744f6764c751d937f"><span class="badge badge-primary">Libgen</span></a> <a data-toggle="tooltip" data-placement="bottom" data-html="true" title="anna's archive" href="https://en.annas-archive.gl/md5/61b9b001876a5e6744f6764c751d937f?r=Ax2w6jC"><span class="badge badge-primary">Anna's arch</span></a> </td>
+</tr><tr>
+
+<td><b><a href="series.php?id=161301">Saga   </a><a data-toggle="tooltip" data-placement="right" data-html="true" title="Add/Edit : 2016-08-05/2021-06-18; ID: 2128858<br>Saga N°25 - Le Mariage De Saga" href="edition.php?id=313520"><i> #25 1978-aug</i></a></b><br><a data-toggle="tooltip" data-placement="right" data-html="true" title="Add/Edit : 2016-08-05/2021-06-18; ID: 2128858<br>Saga N°25 - Le Mariage De Saga" href="edition.php?id=313520">Le Mariage de Saga <i></i></a> 
+<nobr><span class="badge badge-primary"><a data-toggle="tooltip" data-placement="bottom" data-html="true" title="Comics issue">c</a></span> 
+<span class="badge badge-secondary"">c 915210</span></nobr>
+<font size=1 color="gray"><br>Saga N°25 - Le Mariage De Saga <br><b> </b></font>
+</td>
+<td>Ghelardini, Paolo (sc.);Angiolini, Sandro (des.);{N&B} (col.);</td>
+<td><a href="publisher.php?id=41277">Elvifrance</a></td>
+<td><nobr>1978 Août</nobr></td>
+<td>French</td>
+<td>0</td>
+<td><nobr><a href="/file.php?id=2128858">13 MB</a></nobr></td>
+<td>pdf</td>
+<td><a data-toggle="tooltip" data-placement="bottom" data-html="true" title="libgen" href="/get.php?md5=d3b660b0afaf544e7d2c4edcc9f22cc1"><span class="badge badge-primary">Libgen</span></a> <a data-toggle="tooltip" data-placement="bottom" data-html="true" title="anna's archive" href="https://en.annas-archive.gl/md5/d3b660b0afaf544e7d2c4edcc9f22cc1?r=Ax2w6jC"><span class="badge badge-primary">Anna's arch</span></a> </td>
+</tr><tr>
+
+<td><b><a href="series.php?id=325090">Saga d'Iron-Jaw (La) os  </a><a data-toggle="tooltip" data-placement="right" data-html="true" title="Add/Edit : 2015-07-23/2022-10-29; ID: 81902<br>Comics.FR.-.La.saga.d&#039;Iron-Jaw.-.(LUG-SUPER.HEROS)" href="edition.php?id=141981473"><i> #1 1976-apr</i></a><br>Super Héros</b><br><a data-toggle="tooltip" data-placement="right" data-html="true" title="Add/Edit : 2015-07-23/2022-10-29; ID: 81902<br>Comics.FR.-.La.saga.d&#039;Iron-Jaw.-.(LUG-SUPER.HEROS)" href="edition.php?id=141981473">La saga d'Iron-Jaw <i></i></a> 
+<nobr><span class="badge badge-primary"><a data-toggle="tooltip" data-placement="bottom" data-html="true" title="Comics issue">c</a></span> 
+<span class="badge badge-secondary"">c 1234700</span></nobr>
+<font size=1 color="gray"><br>Comics.FR.-.La.saga.d&#039;Iron-Jaw.-.(LUG-SUPER.HEROS) <br><b> </b></font>
+</td>
+<td>{Collectif}(Designer); Fleisher, Michael(Screenplay)</td>
+<td><a href="publisher.php?id=45250">LUG</a></td>
+<td><nobr>1976 Avril</nobr></td>
+<td>French</td>
+<td>0</td>
+<td><nobr><a href="/file.php?id=81902">17 MB</a></nobr></td>
+<td>cbz</td>
+<td><a data-toggle="tooltip" data-placement="bottom" data-html="true" title="libgen" href="/get.php?md5=161cc8d370fda67b322298c403f79bd7"><span class="badge badge-primary">Libgen</span></a> <a data-toggle="tooltip" data-placement="bottom" data-html="true" title="anna's archive" href="https://en.annas-archive.gl/md5/161cc8d370fda67b322298c403f79bd7?r=Ax2w6jC"><span class="badge badge-primary">Anna's arch</span></a> </td>
+</tr></tbody></table><table>
+  <tr>
+    <td>
+
+
+</td>
+    <td>
+
+
+</td>
+  </tr> 
+</table><div style="text-align: center;" class="paginator" id="paginator_example_bottom"></div><script type="text/javascript">paginator_example_bottom = new Paginator("paginator_example_bottom", 80, 25, 1, "/index.php?req=Saga&columns[]=t&objects[]=f&topics[]=c&res=25&filesuns=all&curtab=f&order=&ordermode=desc&filesuns=all&page=" );</script><div class="modal fade text-dark" id="googlemodemodal" tabindex="-1" aria-labelledby="googlemodemodalLabel" aria-hidden="true">
+  <div class="modal-dialog modal-lg">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title" id="googlemodemodalLabel">Google mode</h5>
+        <button type="button" class="close" data-dismiss="modal" aria-label="Close">
+          <span aria-hidden="true">&times;</span>
+        </button>
+      </div>
+      <div class="modal-body">
+        
+By default, the search searches for a set of marked fields containing all the words specified in the query in no particular order<br>
+Advanced search mode (Google mode), allows you to set more precise search terms:<br>
+- Quotes: "" - search exactly for the phrase as it is written in the database<br>
+- Mask: * (min 3 chars)- search by part of a word<br>
+- Excluding words: - (minus) - does not display records containing this word, also, these conditions can be combined.<br>
+Example:<br>
+"Physics and Chemistry" Basi * -technology<br>
+means the title of the book contains the exact phrase "Physics and Chemistry", contains the word starting with Basi and does not contain the word technology.<br>
+You can also search for a specific field or view mode that is not displayed for selection in the interface, syntax: field_name:value<br>
+List of add. fields:<br>
+For the Files tab:<br>
+<i>md5</i><br>
+<i>tth</i><br>
+<i>sha1</i><br>
+<i>sha256</i><br>
+<i>crc32</i><br>
+<i>edonkey</i><br>
+<i>doi</i><br>
+
+View modes:<br>
+<i>mode:last</i> - last added entries (for a given object - series, authors, editions, etc.)<br>
+<br>
+<i>fmode:last</i> - last added files (for the given repository)<br>
+<br>
+Add. fields for object "editions" and "files":<br>
+<i>issuevolume</i> - periodical volume<br>
+<i>issuesid</i> - serial ID of the periodical<br>
+<i>issuenumber</i> - the number (within the volume) of the periodical<br>
+<i>issuetnumber</i> is the gross number of the periodical<br>
+<i>issueynumber</i> - intra-annual issue of the periodical<br>
+<i>year</i> - year<br>
+<i>publisherid</i> - Publisher ID<br>
+<i>authorid</i> - Author's ID<br>
+<i>lang</i> - three-letter language code (ISO 639)<br>
+<i>fsize</i> - filesize (MBytes), for example: fsize&gt;10, fsize&lt;20, fsize=15<br>
+<i>ext</i> - File extenstion <br>
+<i>booktopicid</i> - ID of the classifier for books<br>
+<i>tags</i> - Теги (издание, работы, серия)<br>
+<br>
+Add. fields for object "series"<br>
+<i>comtopicid</i> - ID of the classifier for comics<br>
+<i>smtopicid</i> - ID of the classifier for scientific journals<br>
+<i>magtopicid</i> - ID of the classifier for magazines<br>
+<i>issn</i> - ISSN
+
+      </div>
+    </div>
+  </div>
+</div><nav class="navbar sticky-bottom navbar-expand-sm navbar-dark bg-secondary">
+  <div class="collapse navbar-collapse" id="navbarCollapse">
+    <ul class="navbar-nav mr-auto">
+      <li class="nav-item">
+	    <a class="nav-link" href="#" data-toggle="modal" data-target="#dmcamodal">DMCA</a>
+      </li>
+      <li class="nav-item">
+	    <a class="nav-link" href="#" data-toggle="modal" data-target="#aboutmodal">ABOUT</a>
+      </li>
+      <li class="nav-item">
+	    <a class="nav-link" href="#" data-toggle="modal" data-target="#donatemodal" >DONATE</a>
+      </li>
+	
+    </ul>
+	<span class="navbar-text">Users online 6021</span>
+  </div>
+</nav>
+
+<!-- Modal Donate -->
+<div class="modal fade text-dark" id="donatemodal" tabindex="-1" aria-labelledby="donatemodalLabel" aria-hidden="true">
+  <div class="modal-dialog">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title" id="donatemodalLabel">Donate</h5>
+        <button type="button" class="close" data-dismiss="modal" aria-label="Close">
+          <span aria-hidden="true">&times;</span>
+        </button>
+      </div>
+      <div class="modal-body">
+        <a href="bitcoin://bc1qlv9lwa5vncm2jjrxyhddfcvu0z3u5vn0s9672r">Bitcoin</a>
+	<br>
+        <a href="monero:48WhyKv4D9x53SyDFNYuMsHsDzuHXEcht4mWoFtXtE3k4KZ3A7goi3CQWBQQZ3A8PSK7CpwnAFKLnfGiZTAbEpcaCQCghvN">Monero</a>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Modal About -->
+<div class="modal fade text-dark" id="aboutmodal" tabindex="-1" aria-labelledby="aboutmodalLabel" aria-hidden="true">
+  <div class="modal-dialog modal-lg">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title" id="aboutmodalLabel">About</h5>
+        <button type="button" class="close" data-dismiss="modal" aria-label="Close">
+          <span aria-hidden="true">&times;</span>
+        </button>
+      </div>
+      <div class="modal-body">
+
+
+<div id="about">
+The Library Genesis aggregator is a community aiming at collecting and cataloging items descriptions for the most part of scientific, 
+scientific and technical directions, as well as file metadata. In addition to the descriptions, 
+the aggregator contains only links to third-party resources hosted by users. 
+All information posted on the website is collected from publicly available public Internet resources and is intended solely for informational purposes.  
+</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Modal DMCA -->
+<div class="modal fade text-dark" id="dmcamodal" tabindex="-1" aria-labelledby="dmcamodalLabel" aria-hidden="true">
+  <div class="modal-dialog modal-lg">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title" id="dmcamodalLabel">About</h5>
+        <button type="button" class="close" data-dismiss="modal" aria-label="Close">
+          <span aria-hidden="true">&times;</span>
+        </button>
+      </div>
+      <div class="modal-body">
+
+<div id="dmca">
+Library Genesis - aggregator items is a website that collects and organizes online items from users. 
+Item aggregation is done for fact-finding purposes, and website Library Genesis respects the rights of copyright holders and respect dcma.
+
+     Removing Content From Library Genesis / DMCA Policy
+     Library Genesis respects the intellectual property of others.
+</div>
+
+    <div class="dmca">
+     If you believe that your copyrighted work has been copied in a way that constitutes copyright infringement and is accessible on this site, you may notify our copyright agent, as set forth in the Digital Millennium Copyright Act of 1998 (DMCA). For your complaint to be valid under the DMCA, you must provide the following information when providing notice of the claimed copyright infringement:
+</div>
+    <div class="dmca">
+     * A physical or electronic signature of a person authorized to act on behalf of the copyright owner Identification of the copyrighted work claimed to have been infringed <br />
+     * Identification of the material that is claimed to be infringing or to be the subject of the infringing activity and that is to be removed <br />
+     * Information reasonably sufficient to permit the service provider to contact the complaining party, such as an address, telephone number, and, if available, an electronic mail address <br />
+     * A statement that the complaining party "in good faith believes that use of the material in the manner complained of is not authorized by the copyright owner, its agent, or law" <br />
+     * A statement that the "information in the notification is accurate", and "under penalty of perjury, the complaining party is authorized to act on behalf of the owner of an exclusive right that is allegedly infringed" <br />
+     The above information must be submitted as a written, faxed or emailed notification to the following Designated Agent: ianzlib@protonmail.com. Appeals will be reviewed within 72 hours.</div>
+
+
+      </div>
+    </div>
+  </div>
+</div>
+
+
+	
+	
+	
+	
+	
+
+</body>
+</html>

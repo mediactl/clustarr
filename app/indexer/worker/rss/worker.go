@@ -222,9 +222,9 @@ func (w *Worker) Handle(ctx context.Context, m events.Message) error {
 	// The operator's switches. Acknowledge without polling and WITHOUT a
 	// record: nothing observed, nothing to report. Re-enabling bumps the
 	// generation, and the Indexer controller schedules a fresh poll.
-	if !ptr.Deref(idx.Spec.Enabled, true) || !ptr.Deref(idx.Spec.EnableRss, true) {
+	if !idx.Spec.PollsFeed() {
 		log.Debug("rss: indexer does not poll", "enabled", ptr.Deref(idx.Spec.Enabled, true),
-			"enableRss", ptr.Deref(idx.Spec.EnableRss, true))
+			"enableRss", ptr.Deref(idx.Spec.EnableRss, true), "libgen", idx.Spec.Libgen != nil)
 		return nil
 	}
 
@@ -484,11 +484,11 @@ func (w *Worker) indexAndPublish(
 ) (inserted, published, dropped int, err error) {
 	log := logging.FromContext(ctx)
 	protocol := idx.Status.Protocol
-	if protocol == "" && idx.Spec.Generic != nil {
+	if protocol == "" {
 		// A generic upstream declares its protocol in the spec, so a poll
 		// that beats the first reconcile still ships a usable release rather
 		// than one the consumer cannot route.
-		protocol = idx.Spec.Generic.Protocol
+		protocol = idx.Spec.DeclaredProtocol()
 	}
 
 	rows := make([]relindex.Release, 0, len(fetched))

@@ -24,12 +24,35 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	catalogv1alpha1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
+	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
 )
 
 func profile(name string, order int32, tags ...string) catalogv1alpha1.DelayProfile {
 	return catalogv1alpha1.DelayProfile{
 		ObjectMeta: metav1.ObjectMeta{Name: name},
 		Spec:       catalogv1alpha1.DelayProfileSpec{Order: order, Tags: tags},
+	}
+}
+
+// A delay profile orders usenet against torrent and has a switch for each.
+// A direct file is neither: no profile turns it off or holds it back
+// (ADR-0031); its DownloadClient or its indexer does.
+func TestADirectReleaseHasNoSwitchAndNoDelay(t *testing.T) {
+	off := false
+	spec := catalogv1alpha1.DelayProfileSpec{
+		EnableUsenet: &off, EnableTorrent: &off, UsenetDelayMinutes: 60, TorrentDelayMinutes: 120,
+	}
+	if !ProtocolEnabled(spec, commonv1.ProtocolDirect) {
+		t.Fatal("a profile with both switches off refuses a direct release")
+	}
+	if ProtocolEnabled(spec, commonv1.ProtocolUsenet) || ProtocolEnabled(spec, commonv1.ProtocolTorrent) {
+		t.Fatal("the switches no longer turn their own protocol off")
+	}
+	if d := DelayFor(spec, commonv1.ProtocolDirect); d != 0 {
+		t.Fatalf("a direct release is delayed %s", d)
+	}
+	if ProtocolEnabled(spec, "carrier-pigeon") {
+		t.Fatal("an unknown protocol is enabled")
 	}
 }
 

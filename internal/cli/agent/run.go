@@ -264,7 +264,7 @@ func capabilities(o Options) map[string]string {
 		}
 	}
 	switch o.Domain {
-	case agentdomain.Import, agentdomain.Caption, agentdomain.TorrentEngine, agentdomain.UsenetEngine, agentdomain.Trailers:
+	case agentdomain.Import, agentdomain.Caption, agentdomain.TorrentEngine, agentdomain.UsenetEngine, agentdomain.DirectEngine, agentdomain.Trailers:
 		if fi, err := os.Stat(o.DataDir); err == nil && fi.IsDir() {
 			out["data"] = "mounted"
 		}

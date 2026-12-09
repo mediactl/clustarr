@@ -3218,3 +3218,25 @@ recorded here.
   search approves a multi-episode release ("- 01-06"), whose import rejects
   a several-episode target and otherwise keeps only its largest file
   (`fileimport.donorFile`).
+- **A field's `+kubebuilder:validation:Enum` does not narrow its type's
+  enum (2026-12-08).** `Protocol` carries `Enum=torrent;usenet;direct` on
+  the type; the same marker with two values on `GenericNewznab.Protocol`
+  changed nothing in the generated schema. A field that takes fewer values
+  than its type says so in a CEL rule on the struct (`self.protocol !=
+  'direct'`), and a form that must not offer the value says so in
+  `forms.Kind.OptionsWhen`, which applies to a scalar select as well as a
+  checkbox list.
+- **`golangci-lint fmt ./pkg/...` rewrites files you did not touch
+  (2026-12-08).** Over the packages of the direct-download change it
+  reformatted four test files nobody had edited (gofumpt has moved on
+  since they were written). `git diff --stat` after a format, and
+  `git checkout HEAD -- <path>` for a file that is not yours and was clean:
+  a pathspec commit would otherwise carry another change's noise, and in a
+  shared checkout the file may be a peer's.
+- **A client that follows what a page tells it needs a dial guard
+  (2026-12-08, ADR-0031).** The direct engine fetches the address a
+  mirror's download page names. `pkg/download/direct` refuses any address
+  that is not public at the dial (`net.Dialer.Control`, after DNS, so a
+  name that resolves inward is refused too); a test against `httptest`
+  sets `Config.AllowPrivate`. With `HTTPS_PROXY` set the dial is to the
+  proxy and the guard stands aside.

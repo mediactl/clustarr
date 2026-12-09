@@ -671,3 +671,48 @@ Found and fixed, each with a test that fails without it:
   lookups held the next leg's Author lookup past its two-minute timeout.
   The 12-03 artist batches and 30-day listings cut how many album lookups
   there are; nothing keeps them from holding the other providers' turn.
+- **Library Genesis, over a third protocol `direct` (2026-12-08, ADR-0031;
+  owner: "greatly expand the search horizon for books and audio books ...
+  Add complete support for library genesis - using a client that includes
+  all known mirrors and domains"). Built, not deployed, kind proof owed.**
+  - **What it widens: e-books and comics. Not audiobooks.** Library Genesis
+    holds no audiobook collection: a few hundred zip and rar archives of
+    MP3s, which the importer does not unpack. The adapter advertises
+    Books (7000), E-books (7020) and Comics (7030) and no audio category,
+    so an Audiobook search skips it at the category gate. Audiobooks still
+    need another source.
+  - **The pieces.** `pkg/libgen` (the site's client: search page, JSON
+    interface, mirror fail-over), `app/indexer/clients/libgen.go` (the
+    adapter: releases, caps, the manifest), `Indexer.spec.libgen` (the
+    fourth source, `controller_libgen.go`), `pkg/download/direct` and its
+    `manifest` (the transfer), `app/grab/{engine,agent}/direct` (agent
+    domain `direct-engine`), `DownloadClient.spec.direct`.
+  - **Mirrors.** `spec.baseURL` is asked first; `spec.libgen.mirrors`
+    replaces the rest, unset is `libgen.DefaultMirrors` (libgen.li, .bz,
+    .la, .gl, .vg, .ac: each answered on 2026-12-08). The dead and seized
+    domains are `libgen.RetiredDomains`: known, never asked. A mirror that
+    times out, refuses, challenges or serves another site's page is passed
+    over; the one that answered last is asked first.
+  - **A release** is one file: GUID `md5:<md5>`, link the first mirror's
+    `ads.php?md5=` page with `#name=...&size=...` (a fragment, so no site
+    sees it). The engine asks the index agent for the payload
+    (`rpc.index.download`) and gets a manifest with one source a mirror:
+    its download page and the pattern of the keyed `get.php` link on it.
+    A page with no link, or a body of another size or MD5, is that mirror
+    not having the file; every mirror without it is `payloadUnavailable`.
+  - **Titles are projected for the parser**, not trusted: a book is
+    `Author - Title (Year) [EXT]`, a comic `Series 001 (Year).ext`
+    (`libgenRelease`, `comicStem`), and the identity check judges
+    them as it does any release. The catalogue's cells are its
+    contributors': an author cell holding the title is common.
+  - **Only the importer's formats** (`fsops.MediaExtensions`): epub, mobi,
+    azw, azw3, pdf, fb2, djvu; cbz, cbr, cb7, cbt, pdf for a comic.
+  - **To use it**: an Indexer of source "Library Genesis" (base URL
+    `https://libgen.li`) whose download client is a DownloadClient of
+    protocol `direct`; both from Settings. Without an enabled direct client
+    an automatic search rejects its releases as "protocol disabled".
+  - **Tests:** `pkg/libgen` (fixtures under `test/data/libgen/`, saved from
+    the live site), `app/indexer/clients/libgen_test.go` (search through
+    the real decision), `app/grab/engine/direct/libgen_test.go` (search to
+    a published file across stub mirrors), `pkg/download/direct`,
+    `controller_libgen_envtest_test.go`, `ui/settings_libgen_test.go`.

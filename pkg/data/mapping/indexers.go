@@ -24,7 +24,7 @@ import (
 	"github.com/mediactl/clustarr/pkg/data/pb"
 )
 
-var _ = enum[commonv1.Protocol, pb.Protocol](commonv1.ProtocolTorrent, commonv1.ProtocolUsenet)
+var _ = enum[commonv1.Protocol, pb.Protocol](commonv1.ProtocolTorrent, commonv1.ProtocolUsenet, commonv1.ProtocolDirect)
 
 // Indexer, IndexerDefinition and IndexerProxy.
 var (

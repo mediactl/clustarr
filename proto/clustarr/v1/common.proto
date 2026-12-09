@@ -462,6 +462,9 @@ enum Protocol {
   PROTOCOL_UNSPECIFIED = 0;
   PROTOCOL_TORRENT = 1;
   PROTOCOL_USENET = 2;
+  // PROTOCOL_DIRECT is a file fetched over HTTP from one of several
+  // addresses that serve the same bytes (ADR-0031).
+  PROTOCOL_DIRECT = 3;
 }
 
 // SeedCriteria are how long a torrent is seeded after it completes.

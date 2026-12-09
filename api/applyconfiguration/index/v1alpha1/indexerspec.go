@@ -36,7 +36,10 @@ type IndexerSpecApplyConfiguration struct {
 	DefinitionRef *string `json:"definitionRef,omitempty"`
 	// Generic configures a plain Newznab/Torznab upstream.
 	Generic *GenericNewznabApplyConfiguration `json:"generic,omitempty"`
-	// BaseURL is the indexer's base URL.
+	// Libgen makes the indexer a search of Library Genesis.
+	Libgen *LibgenSpecApplyConfiguration `json:"libgen,omitempty"`
+	// BaseURL is the indexer's base URL. For spec.libgen it is the mirror
+	// asked first, "https://libgen.li".
 	BaseURL *string `json:"baseURL,omitempty"`
 	// Enabled turns the indexer on or off without deleting it.
 	Enabled *bool `json:"enabled,omitempty"`
@@ -123,6 +126,14 @@ func (b *IndexerSpecApplyConfiguration) WithDefinitionRef(value string) *Indexer
 // If called multiple times, the Generic field is set to the value of the last call.
 func (b *IndexerSpecApplyConfiguration) WithGeneric(value *GenericNewznabApplyConfiguration) *IndexerSpecApplyConfiguration {
 	b.Generic = value
+	return b
+}
+
+// WithLibgen sets the Libgen field in the declarative configuration to the given value
+// and returns the receiver, so that objects can be built by chaining "With" function invocations.
+// If called multiple times, the Libgen field is set to the value of the last call.
+func (b *IndexerSpecApplyConfiguration) WithLibgen(value *LibgenSpecApplyConfiguration) *IndexerSpecApplyConfiguration {
+	b.Libgen = value
 	return b
 }
 

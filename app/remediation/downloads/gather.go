@@ -232,7 +232,7 @@ func (s *Stage) commandsHeld(ctx context.Context, ow owner, v *lifecycle.View) e
 
 // clients is the namespace's DownloadClients as lifecycle reads them, with
 // today's defaults: removeCompleted true, a torrent stall of 24 h, a usenet
-// stall only when set.
+// stall only when set, a direct stall of 30 min.
 func (s *Stage) clients(ctx context.Context, ns string) ([]lifecycle.Client, error) {
 	var list downloadv1alpha1.DownloadClientList
 	if err := s.o.Reader.List(ctx, &list, client.InNamespace(ns)); err != nil {
@@ -272,6 +272,19 @@ func (s *Stage) clients(ctx context.Context, ns string) ([]lifecycle.Client, err
 			}
 			if u.DownloadTimeout != nil {
 				c.DownloadTimeout = u.DownloadTimeout.Duration
+			}
+		}
+		if d := dc.Spec.Direct; d != nil {
+			// One engine, bound at once: its own queue holds a transfer
+			// for its turn (maxActive is the engine's). A file no source
+			// has served a byte of in the stall timeout is given up.
+			c.Replicas = 1
+			c.StallTimeout = downloadv1alpha1.DefaultDirectStallTimeout
+			if d.StallTimeout != nil {
+				c.StallTimeout = d.StallTimeout.Duration
+			}
+			if d.DownloadTimeout != nil {
+				c.DownloadTimeout = d.DownloadTimeout.Duration
 			}
 		}
 		out = append(out, c)

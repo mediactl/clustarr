@@ -62,9 +62,9 @@ counters end in `_total`.
 
 | Metric | Type | Labels | Recorded by | What it signals | Example query |
 |---|---|---|---|---|---|
-| `clustarr_download_bytes_total` | counter | `protocol`, `client` | usenet engine (with each engine record) | Rate collapsing toward zero while transfers stay active means they stalled without failing. | `sum by (protocol) (rate(clustarr_download_bytes_total[5m]))` |
-| `clustarr_download_speed_bytes_per_second` | gauge | `protocol`, `client` | usenet engine (with each engine record) | A sustained drop below a client's usual speed points at throttling or a saturated engine pod. | `avg by (client) (clustarr_download_speed_bytes_per_second)` |
-| `clustarr_downloads_active` | gauge | `protocol`, `client` | both engines (with each engine record) | Approaching ~500 torrents per pod means the torrent engine needs another replica. | `sum by (protocol) (clustarr_downloads_active)` |
+| `clustarr_download_bytes_total` | counter | `protocol`, `client` | usenet and direct engines (with each engine record) | Rate collapsing toward zero while transfers stay active means they stalled without failing. | `sum by (protocol) (rate(clustarr_download_bytes_total[5m]))` |
+| `clustarr_download_speed_bytes_per_second` | gauge | `protocol`, `client` | usenet and direct engines (with each engine record) | A sustained drop below a client's usual speed points at throttling or a saturated engine pod. | `avg by (client) (clustarr_download_speed_bytes_per_second)` |
+| `clustarr_downloads_active` | gauge | `protocol`, `client` | every engine (with each engine record) | Approaching ~500 torrents per pod means the torrent engine needs another replica. | `sum by (protocol) (clustarr_downloads_active)` |
 | `clustarr_download_duration_seconds` | histogram | `protocol`, `outcome` | registered, not recorded yet | A rising p95 usually means grabs are stuck, not slow. | `histogram_quantile(0.95, sum by (le, protocol) (rate(clustarr_download_duration_seconds_bucket[15m])))` |
 | `clustarr_downloads_completed_total` | counter | `protocol`, `outcome` | registered, not recorded yet | A rising `failed` share signals a bad indexer, a blocked client or a release that never had seeders. | `sum(rate(clustarr_downloads_completed_total{outcome="failed"}[15m])) / sum(rate(clustarr_downloads_completed_total[15m]))` |
 | `clustarr_usenet_connections_held` | gauge | `client`, `engine` | usenet engine (with each engine record) | The provider connections an engine's transfers hold in the shared ledger. Their sum across a pool's engines staying under the pool's `connections` while downloads wait means the engines are bound by bandwidth or disk, not by the provider. | `sum by (client) (clustarr_usenet_connections_held)` |
@@ -457,7 +457,7 @@ one `traceparent` end to end, across the manager and four agent domains.
 3. **Decide and grab.** The record wakes the item key; its grab stage runs the decision engine,
    the delay profile and the keep-best pending grab, and writes a grab entry. The downloads stage
    publishes an engine command to `CLUSTARR_WORK_ENGINE`.
-4. **Download.** The engine (`agent --domain torrent-engine|usenet-engine`) executes the command
+4. **Download.** The engine (`agent --domain torrent-engine|usenet-engine|direct-engine`) executes the command
    and reports in `clustarr-transfers`; the multi-day transfer itself is not one long span.
 5. **Import.** The downloads stage dispatches an inspect and then an execute task to the `import`
    agent (`clustarr.work.import.fileimport.*`); the manager creates the MediaFile.
@@ -486,6 +486,7 @@ needs; liveness adds only what a restart cures.
 | agent `index` | plus `index.releaseindex`: the release index open | |
 | agent `torrent-engine` | plus `torrent-engine.reattach`: every persisted transfer re-attached | |
 | agent `usenet-engine` | plus `usenet-engine.reattach` | |
+| agent `direct-engine` | plus `direct-engine.reattach` | |
 | markers | green once NATS is connected and its subscription bound | fails only on a bus wedged by handlers that ignore their context |
 | ui | cache sync and the first completed projection round | always |
 | transcode pods | none (Jobs) | none |

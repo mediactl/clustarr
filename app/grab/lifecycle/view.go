@@ -39,9 +39,11 @@ type Client struct {
 	// RemoveCompleted is torrent spec.torrent.removeCompleted (default true);
 	// usenet clients read true.
 	RemoveCompleted bool
-	// StallTimeout is torrent's (default 24 h) or usenet's (0: never).
+	// StallTimeout is torrent's (default 24 h), usenet's (0: never) or
+	// direct's (default 30 min; 0: never).
 	StallTimeout time.Duration
-	// DownloadTimeout is usenet's opt-in total time (R21); 0 is none.
+	// DownloadTimeout is usenet's or direct's opt-in total time (R21); 0 is
+	// none.
 	DownloadTimeout time.Duration
 	HealthAction    downloadv1alpha1.HealthAction
 	// Seed is the client's default seed criteria.

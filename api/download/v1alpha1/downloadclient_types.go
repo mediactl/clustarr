@@ -674,10 +674,70 @@ type UsenetSpec struct {
 	StallTimeout *metav1.Duration `json:"stallTimeout,omitempty"`
 }
 
+// DirectSpec configures the direct engine (ADR-0031): files fetched over
+// HTTP(S), each from the first of its sources that serves it whole. It
+// applies only when spec.protocol is direct.
+type DirectSpec struct {
+	// MaxActive is how many downloads transfer at once; the rest wait
+	// their turn, the best priority class first, then the oldest. Unset
+	// means 2: a library site's mirrors are slow and refuse a client that
+	// asks them for many files at once.
+	// +optional
+	// +kubebuilder:validation:Minimum=1
+	// +kubebuilder:validation:Maximum=16
+	MaxActive *int32 `json:"maxActive,omitempty"`
+
+	// MaxFileSize is the largest file the engine fetches; a larger one
+	// fails as payloadUnavailable, which blocklists the release. Unset
+	// means 8Gi, above every book and all but the longest audiobook.
+	// +optional
+	MaxFileSize *resource.Quantity `json:"maxFileSize,omitempty"`
+
+	// SourceTimeout is how long one source may send nothing -- no response
+	// headers, or no further byte of the body -- before the engine leaves
+	// it for the next. Unset means 60s.
+	// +optional
+	SourceTimeout *metav1.Duration `json:"sourceTimeout,omitempty"`
+
+	// Scratch places the working area the engine fetches into before it
+	// publishes. Unset means an emptyDir.
+	// +optional
+	Scratch *ScratchSpec `json:"scratch,omitempty"`
+
+	// PublishDir is where finished content is published, as
+	// <publishDir>/<category>/<name>; unset means the root of the engine's
+	// data mount. It must be an absolute path under the data mount (the
+	// controller refuses one that is not), for example
+	// "/data/direct/complete", so the importer, which mounts the same
+	// volume, can read and hard-link it.
+	// +optional
+	// +kubebuilder:validation:MaxLength=4096
+	// +kubebuilder:validation:Pattern=`^/`
+	PublishDir string `json:"publishDir,omitempty"`
+
+	// DownloadTimeout is how long a direct download may take, from when it
+	// was first added, before the manager fails it with reason timeout,
+	// which blocklists the release. Unset or "0s" means no deadline.
+	// +optional
+	DownloadTimeout *metav1.Duration `json:"downloadTimeout,omitempty"`
+
+	// StallTimeout is how long a transferring direct download may go
+	// without a byte before the manager fails it with reason stalled,
+	// which blocklists the release. Time spent waiting for a transfer
+	// slot does not count. Unset means 30m; "0s" means never.
+	// +optional
+	StallTimeout *metav1.Duration `json:"stallTimeout,omitempty"`
+}
+
+// DefaultDirectStallTimeout is DirectSpec.StallTimeout's default, restated
+// in Go because the field is a pointer whose "0s" means never.
+const DefaultDirectStallTimeout = 30 * time.Minute
+
 // DownloadClientSpec defines the desired state of DownloadClient. Exactly one
-// of torrent or usenet is set, selected by protocol.
+// of torrent, usenet or direct is set, selected by protocol.
 //
-// +kubebuilder:validation:XValidation:rule="self.protocol == 'torrent' ? (has(self.torrent) && !has(self.usenet)) : (has(self.usenet) && !has(self.torrent))",message="torrent must be set for protocol torrent and usenet for protocol usenet, never both"
+// +kubebuilder:validation:XValidation:rule="(self.protocol == 'torrent') == has(self.torrent) && (self.protocol == 'usenet') == has(self.usenet) && (self.protocol == 'direct') == has(self.direct)",message="exactly the member named by protocol must be set: torrent for torrent, usenet for usenet, direct for direct"
+// +kubebuilder:validation:XValidation:rule="!has(self.direct) || !has(self.replicas) || self.replicas == 1",message="a direct client runs one engine: replicas must be 1"
 // +kubebuilder:validation:XValidation:rule="!has(self.usenet) || !has(self.usenet.scratch) || !(has(self.usenet.scratch.volumeName) || has(self.usenet.scratch.existingClaim)) || ((!has(self.replicas) || self.replicas == 1) && !has(self.usenet.autoscale))",message="usenet.scratch.volumeName and existingClaim are one claim, so they need replicas == 1 and no autoscale"
 // +kubebuilder:validation:XValidation:rule="!has(self.torrent) || !has(self.torrent.scratch) || !has(self.torrent.scratch.volumeName) || !has(self.replicas) || self.replicas == 1",message="torrent.scratch.volumeName binds one claim to one volume, so it needs replicas == 1"
 type DownloadClientSpec struct {
@@ -724,12 +784,16 @@ type DownloadClientSpec struct {
 	// +optional
 	Usenet *UsenetSpec `json:"usenet,omitempty"`
 
+	// Direct configures the direct engine. Required when protocol is direct.
+	// +optional
+	Direct *DirectSpec `json:"direct,omitempty"`
+
 	// Resources is the resource requirements of each engine replica. When
 	// it sets no memory limit the engine still gets one, its protocol's
 	// default (the manager's --engine-memory-limit-usenet, 8Gi, or
-	// --engine-memory-limit-torrent, 2Gi; or the memory request when that is
-	// higher), with a 512Mi memory request when it sets none. Its Go memory
-	// limit is 90% of the memory limit either way.
+	// --engine-memory-limit-torrent, 2Gi; 512Mi for a direct engine; or the
+	// memory request when that is higher), with a 512Mi memory request when
+	// it sets none. Its Go memory limit is 90% of the memory limit either way.
 	// +optional
 	Resources corev1.ResourceRequirements `json:"resources,omitempty"`
 

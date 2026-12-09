@@ -38,13 +38,18 @@ const (
 
 // Protocol is the transfer protocol of an indexer, download client or release.
 //
-// +kubebuilder:validation:Enum=torrent;usenet
+// +kubebuilder:validation:Enum=torrent;usenet;direct
 type Protocol string
 
 // Transfer protocols.
 const (
 	ProtocolTorrent Protocol = "torrent"
 	ProtocolUsenet  Protocol = "usenet"
+	// ProtocolDirect is a file fetched over HTTP(S) from one of several
+	// addresses that serve the same bytes (ADR-0031): a library site's
+	// mirrors. It has no swarm and no articles, so it is ranked by neither
+	// seeders nor age, never seeds, and is imported like a usenet download.
+	ProtocolDirect Protocol = "direct"
 )
 
 // Indexer flag values carried in ReleaseInfo.IndexerFlags.

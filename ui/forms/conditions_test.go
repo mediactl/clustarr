@@ -75,7 +75,7 @@ func conditionsOf(k forms.Kind) map[string]*forms.When {
 var refClasses = map[forms.Ref][]string{
 	forms.RefQualityProfiles: {"video", "music", "book", "audiobook", "comic"},
 	forms.RefRootFolders:     {"movie", "series", "music", "book", "audiobook", "comic"},
-	forms.RefDownloadClients: {"torrent", "usenet"},
+	forms.RefDownloadClients: {"torrent", "usenet", "direct"},
 }
 
 // watched are the values a watched field can take, nil when it is free
@@ -345,6 +345,50 @@ func TestAnIndexersTorrentFieldsAndClientsFollowItsProtocol(t *testing.T) {
 		case "torrent":
 			require.True(t, o.When.Holds(protocol("", "torrent")))
 			require.False(t, o.When.Holds(protocol("usenet", "")))
+		}
+	}
+	// Library Genesis: no definition, no feed, no seeders, no credentials,
+	// and a grab goes to a direct client alone.
+	libgen := func(p string) []string {
+		if p == "__choice.source" {
+			return []string{"libgen"}
+		}
+		return nil
+	}
+	choicesDirect := forms.Choices{forms.RefDownloadClients: {
+		{Value: "torrent", Label: "torrent (torrent)", Class: "torrent"},
+		{Value: "usenet", Label: "usenet (usenet)", Class: "usenet"},
+		{Value: "http", Label: "http (direct)", Class: "direct"},
+	}}
+	lf := forms.Build(k, rootOf(t, k), nil, choicesDirect, forms.ModeNew)
+	for _, name := range []string{"definition", "enableRss", "rssInterval", "categories", "minimumSeeders", "animeOnly"} {
+		c := anyControl(t, lf, name)
+		require.Falsef(t, c.When.Holds(libgen), "%s is not Library Genesis's", name)
+		require.Truef(t, c.When.Holds(protocol("", "torrent")), "%s is a torrent definition's", name)
+	}
+	for _, title := range []string{"Credentials", "Seeding", "Generic Newznab/Torznab", "Definition object"} {
+		require.Falsef(t, section(t, lf, title).When.Holds(libgen), "the %s section is not Library Genesis's", title)
+	}
+	// A generic upstream is offered torrent and usenet, never direct: that
+	// option shows only where its whole section is hidden.
+	for _, o := range anyControl(t, lf, "generic.protocol").Options {
+		if o.Value == "direct" {
+			require.False(t, o.When.Holds(protocol("", "")), "a tracker's generic upstream is not offered direct")
+			require.False(t, section(t, lf, "Generic Newznab/Torznab").When.Holds(libgen))
+		} else {
+			require.Nil(t, o.When, o.Value)
+		}
+	}
+	mirrors := section(t, lf, "Library Genesis")
+	require.True(t, mirrors.When.Holds(libgen))
+	require.False(t, mirrors.When.Holds(protocol("", "torrent")))
+	for _, o := range anyControl(t, lf, "downloadClientRef").Options {
+		switch o.Value {
+		case "http":
+			require.True(t, o.When.Holds(libgen), "Library Genesis is offered the direct client")
+			require.False(t, o.When.Holds(protocol("", "torrent")), "a tracker is not")
+		case "torrent", "usenet":
+			require.Falsef(t, o.When.Holds(libgen), "Library Genesis is not offered the %s client", o.Value)
 		}
 	}
 	// the settings are the definition section's to draw, never Other's

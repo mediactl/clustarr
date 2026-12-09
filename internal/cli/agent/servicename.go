@@ -24,7 +24,7 @@ package agent
 // "<client>-<ordinal>" being service.instance.id's to tell apart.
 func agentServiceName(domain, engine string) string {
 	switch domain {
-	case "torrent-engine", "usenet-engine":
+	case "torrent-engine", "usenet-engine", "direct-engine":
 		if engine != "" {
 			if client, err := engineClient(engine); err == nil {
 				return "engine-" + client

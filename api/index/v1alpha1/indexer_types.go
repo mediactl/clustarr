@@ -49,8 +49,12 @@ const (
 
 // GenericNewznab configures a plain Newznab/Torznab upstream, including
 // Prowlarr and Jackett, instead of a Cardigann definition.
+//
+// +kubebuilder:validation:XValidation:rule="self.protocol != 'direct'",message="a generic upstream's protocol is torrent or usenet"
 type GenericNewznab struct {
-	// Protocol is the transfer protocol the upstream serves.
+	// Protocol is the transfer protocol the upstream serves: a Torznab
+	// server's torrents or a Newznab server's NZBs. No such server serves
+	// direct files; that protocol is spec.libgen's.
 	// +required
 	Protocol commonv1alpha1.Protocol `json:"protocol"`
 
@@ -58,6 +62,25 @@ type GenericNewznab struct {
 	// +optional
 	// +kubebuilder:default="/api"
 	APIPath string `json:"apiPath,omitempty"`
+}
+
+// LibgenSpec makes the indexer a search of Library Genesis, the shadow
+// library of books and comics (ADR-0031). Its catalogue is one database
+// served under several domains that come and go: spec.baseURL is the one
+// asked first, and the others are asked in turn when it does not answer. Its
+// releases are single files fetched over HTTP, protocol direct, so a grab
+// from it needs a DownloadClient of that protocol.
+type LibgenSpec struct {
+	// Mirrors are the other domains the catalogue is served under, asked in
+	// order after spec.baseURL, each "https://host". Unset means every
+	// mirror Clustarr knows to be alive (pkg/libgen.DefaultMirrors), a list
+	// a release may change; set, it replaces that list.
+	// +optional
+	// +listType=set
+	// +kubebuilder:validation:MaxItems=16
+	// +kubebuilder:validation:items:MaxLength=253
+	// +kubebuilder:validation:items:Pattern=`^https?://[^/\s?#]+/?$`
+	Mirrors []string `json:"mirrors,omitempty"`
 }
 
 // Limits caps how many queries and grabs may be issued per window.
@@ -78,7 +101,7 @@ type Limits struct {
 
 // IndexerSpec defines the desired state of Indexer.
 //
-// +kubebuilder:validation:XValidation:rule="(has(self.definition) ? 1 : 0) + (has(self.definitionRef) ? 1 : 0) + (has(self.generic) ? 1 : 0) == 1",message="exactly one of definition, definitionRef or generic must be set"
+// +kubebuilder:validation:XValidation:rule="(has(self.definition) ? 1 : 0) + (has(self.definitionRef) ? 1 : 0) + (has(self.generic) ? 1 : 0) + (has(self.libgen) ? 1 : 0) == 1",message="exactly one of definition, definitionRef, generic or libgen must be set"
 type IndexerSpec struct {
 	// Definition is the id of a bundled Cardigann definition, e.g. "1337x".
 	// +optional
@@ -92,7 +115,12 @@ type IndexerSpec struct {
 	// +optional
 	Generic *GenericNewznab `json:"generic,omitempty"`
 
-	// BaseURL is the indexer's base URL.
+	// Libgen makes the indexer a search of Library Genesis.
+	// +optional
+	Libgen *LibgenSpec `json:"libgen,omitempty"`
+
+	// BaseURL is the indexer's base URL. For spec.libgen it is the mirror
+	// asked first, "https://libgen.li".
 	// +required
 	BaseURL string `json:"baseURL"`
 

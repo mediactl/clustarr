@@ -162,9 +162,10 @@ func buildQuery(req schema.QueryRequest) (relindex.Query, error) {
 		}
 		switch k {
 		case "protocol":
-			if v != string(commonv1.ProtocolTorrent) && v != string(commonv1.ProtocolUsenet) {
+			if v != string(commonv1.ProtocolTorrent) && v != string(commonv1.ProtocolUsenet) &&
+				v != string(commonv1.ProtocolDirect) {
 				return relindex.Query{}, errors.New(
-					"query: filter protocol must be torrent or usenet")
+					"query: filter protocol must be torrent, usenet or direct")
 			}
 			q.Protocol = v
 		case "indexer":
