@@ -72,7 +72,7 @@ import (
 // headerFind is the top bar's search (2026-10-01 as the library tab's
 // typeahead, after Sonarr's and Radarr's header search; 2026-10-06 centred
 // in the top bar as shadcn's input group): a search box whose dropdown,
-// #library-find-results, the find handler fills with the monitored items
+// #library-find-results, the find handler fills with the items
 // matching what was typed -- the tab's on a library page
 // (/library/{tab}/find), the whole library's anywhere else
 // (/library/find) -- and whose end addon, #library-find-count, the
@@ -373,14 +373,14 @@ func LibraryFindResults(tab cards.Tab, q string, items []cards.LibraryItem) temp
 			return templ_7745c5c3_Err
 		}
 		if len(items) == 0 {
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 9, "<div class=\"py-1\" data-find-empty><p class=\"px-3 py-2 text-xs text-muted-foreground\">No monitored ")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 9, "<div class=\"py-1\" data-find-empty><p class=\"px-3 py-2 text-xs text-muted-foreground\">No ")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
 			var templ_7745c5c3_Var10 string
 			templ_7745c5c3_Var10, templ_7745c5c3_Err = templ.JoinStringErrs(findNoun(tab))
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/library_find.templ`, Line: 188, Col: 82}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/library_find.templ`, Line: 188, Col: 72}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var10))
 			if templ_7745c5c3_Err != nil {
@@ -393,7 +393,7 @@ func LibraryFindResults(tab cards.Tab, q string, items []cards.LibraryItem) temp
 			var templ_7745c5c3_Var11 string
 			templ_7745c5c3_Var11, templ_7745c5c3_Err = templ.JoinStringErrs(q)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/library_find.templ`, Line: 188, Col: 97}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/library_find.templ`, Line: 188, Col: 87}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var11))
 			if templ_7745c5c3_Err != nil {
@@ -596,7 +596,7 @@ func LibraryFindResults(tab cards.Tab, q string, items []cards.LibraryItem) temp
 						Href:       libraryDetailPath(li),
 						Size:       item.SizeXs,
 						Class:      "rounded-none px-3 py-1.5 hover:bg-accent hover:text-accent-foreground data-[find-active]:bg-accent data-[find-active]:text-accent-foreground",
-						Attributes: templ.Attributes{"role": "option", "data-find-ref": li.Ref.String()},
+						Attributes: findRowAttrs(li),
 					}).Render(templ.WithChildren(ctx, templ_7745c5c3_Var13), templ_7745c5c3_Buffer)
 					if templ_7745c5c3_Err != nil {
 						return templ_7745c5c3_Err
@@ -738,6 +738,17 @@ func findAddLinks(tab cards.Tab, q string) templ.Component {
 	})
 }
 
+// findRowAttrs are a result row's: the listbox option, the item's ref and,
+// when the item is not monitored, data-unmonitored (the theme greys its
+// art as the grid's does).
+func findRowAttrs(li cards.LibraryItem) templ.Attributes {
+	a := templ.Attributes{"role": "option", "data-find-ref": li.Ref.String()}
+	if !li.Monitored {
+		a["data-unmonitored"] = true
+	}
+	return a
+}
+
 // findAddAttrs mark an empty-state Add New row for the tests and scripts.
 func findAddAttrs(t addTarget) templ.Attributes {
 	a := templ.Attributes{"data-action": "find-add-new"}
@@ -748,7 +759,7 @@ func findAddAttrs(t addTarget) templ.Attributes {
 }
 
 // findNoun is what the tab's items are called in the dropdown's empty
-// state: "No monitored series match …".
+// state: "No series match …".
 func findNoun(tab cards.Tab) string {
 	switch tab {
 	case cards.TabTV, cards.TabAnime:

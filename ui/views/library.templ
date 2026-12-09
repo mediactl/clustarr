@@ -30,11 +30,13 @@ import (
 	"github.com/mediactl/clustarr/ui/components/button"
 	"github.com/mediactl/clustarr/ui/components/checkbox"
 	"github.com/mediactl/clustarr/ui/components/dialog"
+	"github.com/mediactl/clustarr/ui/components/dropdownmenu"
 	"github.com/mediactl/clustarr/ui/components/empty"
 	"github.com/mediactl/clustarr/ui/components/field"
 	"github.com/mediactl/clustarr/ui/components/icon"
 	"github.com/mediactl/clustarr/ui/components/item"
 	"github.com/mediactl/clustarr/ui/components/menubar"
+	"github.com/mediactl/clustarr/ui/components/skeleton"
 	"github.com/mediactl/clustarr/ui/components/toast"
 	"github.com/mediactl/clustarr/ui/components/toggle"
 	"github.com/mediactl/clustarr/ui/components/tooltip"
@@ -236,11 +238,24 @@ templ LibraryRows(tab cards.Tab, page LibraryPage, filtered bool) {
 	// (--library-poster-width, set on <html> by ui/static/library.js).
 	@item.Group(item.GroupProps{Class: "grid grid-cols-3 gap-x-3 gap-y-5 sm:grid-cols-[repeat(auto-fill,minmax(var(--library-poster-width,160px),1fr))] sm:gap-x-4 sm:gap-y-6", Attributes: templ.Attributes{"data-library-grid": true, "data-row-menu": "posters-menu"}}) {
 		@LibraryCards(page.Cards)
+		if page.Kept > len(page.Cards) {
+			@gridPending()
+		}
 	}
 	if page.Kept > len(page.Cards) {
 		@templ.JSONScript("library-manifest", page.Manifest)
 	}
 	@posterRowMenu()
+}
+
+// gridPending stands in for the rows the fill has not delivered yet (the
+// placeholder designer's ruling, 2026-12-08; style guide §4.5.1): one
+// Skeleton after the last card, across every column, which
+// ui/static/library.js sizes to the rows still to come and paints with one
+// tile of poster, title and year, repeated (no node per card), and removes
+// when the fill ends. It has no data-ref, so nothing counts it as a card.
+templ gridPending() {
+	@skeleton.Skeleton(skeleton.Props{Attributes: templ.Attributes{"data-grid-pending": true, "aria-hidden": "true"}})
 }
 
 // libraryEmpty is an empty tab's state (HIG Empty states; the designer,
@@ -889,45 +904,76 @@ templ optionsMenu(rescan bool) {
 // the other library (moves; the first is the default), in a dialog of its
 // own form as Delete's is: the root folder decides the library, and the
 // files follow one at a time (anime library design, 2026-11-25, §5).
+//
+// The bar never scrolls and every control in it is 44x44 (style guide
+// §4.5.3, Photos on iOS 26). Under 30rem it holds three things: a "…"
+// circle leading (data-bulk-compact, a menu of every action but Delete,
+// Select All first, each row submitting a hidden form of its own through
+// data-submit-form, Move… opening the Move sheet), "N Selected" centred,
+// and Delete trailing. From 30rem the "…" goes and the icon row
+// (data-bulk-wide) shows beside Delete.
 templ bulkBar(tab cards.Tab, moves []AddOption) {
-	<div data-bulk-bar class="fixed bottom-6 left-1/2 z-40 hidden h-[3.25rem] max-w-[calc(100%-2rem)] -translate-x-1/2 items-center gap-1 rounded-full pr-2 pl-5 group-data-selecting/library:flex">
-		<span class="min-w-0 pr-2 text-headline whitespace-nowrap text-label-1">
-			<span data-selected-count>0</span> <span class="max-sm:hidden" data-selected-noun>items</span> Selected
-		</span>
-		<div class="flex min-w-0 items-center gap-0.5 overflow-x-auto [scrollbar-width:none]">
-			<form id="library-bulk" method="post" action={ templ.URL(bulkPath(tab)) } hx-post={ bulkPath(tab) } hx-target="#action-status" hx-swap="innerHTML" data-bulk-form class="contents">
-				<input type="hidden" name="return" value={ "/library/" + string(tab) }/>
-				@bulkButton("monitor", "bookmark-check", "Monitor")
-				@bulkButton("unmonitor", "bookmark-x", "Unmonitor")
-				@bulkButton("search", "search", "Search")
-				@bulkButton("refresh", "refresh-cw", "Refresh & Scan")
-			</form>
-			@button.Button(button.Props{Variant: button.VariantGhost, Size: button.SizeSm, Attributes: templ.Attributes{"data-action": "select-all", "title": "Select all", "aria-label": "Select all"}}) {
-				@icon.Icon("check-check")()
-				<span class="max-lg:sr-only">Select All</span>
-			}
-			if len(moves) > 0 {
-				// An edit sheet, "Cancel | Move N Series | Move" (the
-				// designer's component round, 2026-11-28).
-				@Sheet(SheetProps{ID: "library-bulk-move", Kind: SheetEdit, Title: "Move " + nounTitle(tab, 2), Size: FormDialogSm,
-					Subtitle: "The root folder a title is stored under decides its library. Its files follow, one at a time, keeping their names.",
-					FormID: "library-bulk-move-form", Submit: "Move", SubmitAttrs: templ.Attributes{"data-action": "bulk-move-confirm"}, Trigger: bulkMoveButton()}) {
-					<form id="library-bulk-move-form" method="post" action={ templ.URL(bulkPath(tab)) } hx-post={ bulkPath(tab) } hx-target="#action-status" hx-swap="innerHTML" data-bulk-form>
-						<input type="hidden" name="return" value={ "/library/" + string(tab) }/>
-						<input type="hidden" name="action" value="move"/>
-						<div data-sheet-group>
-							@addSelect("rootFolder", "bulk-move", "Move to", moves, moves[0].Value)
-						</div>
-					</form>
+	<div data-bulk-bar class="fixed bottom-6 left-1/2 z-40 hidden h-[3.25rem] max-w-[calc(100%-2rem)] -translate-x-1/2 items-center gap-1 rounded-full pr-1 pl-5 group-data-selecting/library:flex">
+		<div data-bulk-compact class="contents">
+			@dropdownmenu.DropdownMenu(dropdownmenu.Props{ID: "library-bulk-menu"}) {
+				@button.Button(button.Props{Variant: button.VariantGhost, Size: button.SizeIconSm, Disabled: true, Attributes: utils.MergeAttributes(dropdownmenu.Trigger(ctx), templ.Attributes{"data-bulk-action": "more", "aria-label": "More", "title": "More"})}) {
+					@icon.Icon("ellipsis")()
+				}
+				@dropdownmenu.Content(dropdownmenu.ContentProps{Side: dropdownmenu.SideTop, Align: dropdownmenu.AlignStart, Class: "w-64", Attributes: templ.Attributes{"data-bulk-menu": true}}) {
+					@bulkMenuItem("check-check", "Select All", templ.Attributes{"data-action": "select-all"})
+					@bulkMenuItem("bookmark-check", "Monitor", templ.Attributes{"data-submit-form": "library-bulk-monitor"})
+					@bulkMenuItem("bookmark-x", "Unmonitor", templ.Attributes{"data-submit-form": "library-bulk-unmonitor"})
+					@bulkMenuItem("search", "Search", templ.Attributes{"data-submit-form": "library-bulk-search"})
+					@bulkMenuItem("refresh-cw", "Refresh & Scan", templ.Attributes{"data-submit-form": "library-bulk-refresh"})
+					if len(moves) > 0 {
+						@bulkMenuItem("folder-input", "Move…", templ.Attributes{"data-open-dialog": "library-bulk-move"})
+					}
 				}
 			}
+			@bulkActionForm(tab, "monitor")
+			@bulkActionForm(tab, "unmonitor")
+			@bulkActionForm(tab, "search")
+			@bulkActionForm(tab, "refresh")
+		</div>
+		<span data-bulk-label aria-live="polite" class="min-w-0 pr-2 text-headline whitespace-nowrap text-label-1">
+			<span data-selected-count>0</span> <span class="max-sm:hidden" data-selected-noun>items</span> Selected
+		</span>
+		<div data-bulk-actions class="flex min-w-0 items-center">
+			<div data-bulk-wide class="contents">
+				<form id="library-bulk" method="post" action={ templ.URL(bulkPath(tab)) } hx-post={ bulkPath(tab) } hx-target="#action-status" hx-swap="innerHTML" data-bulk-form class="contents">
+					<input type="hidden" name="return" value={ "/library/" + string(tab) }/>
+					@bulkButton("monitor", "bookmark-check", "Monitor")
+					@bulkButton("unmonitor", "bookmark-x", "Unmonitor")
+					@bulkButton("search", "search", "Search")
+					@bulkButton("refresh", "refresh-cw", "Refresh & Scan")
+				</form>
+				@button.Button(button.Props{Variant: button.VariantGhost, Size: button.SizeSm, Attributes: templ.Attributes{"data-action": "select-all", "title": "Select all", "aria-label": "Select all"}}) {
+					@icon.Icon("check-check")()
+					<span class="max-lg:hidden">Select All</span>
+				}
+				if len(moves) > 0 {
+					// An edit sheet, "Cancel | Move N Series | Move" (the
+					// designer's component round, 2026-11-28).
+					@Sheet(SheetProps{ID: "library-bulk-move", Kind: SheetEdit, Title: "Move " + nounTitle(tab, 2), Size: FormDialogSm,
+						Subtitle: "The root folder a title is stored under decides its library. Its files follow, one at a time, keeping their names.",
+						FormID: "library-bulk-move-form", Submit: "Move", SubmitAttrs: templ.Attributes{"data-action": "bulk-move-confirm"}, Trigger: bulkMoveButton()}) {
+						<form id="library-bulk-move-form" method="post" action={ templ.URL(bulkPath(tab)) } hx-post={ bulkPath(tab) } hx-target="#action-status" hx-swap="innerHTML" data-bulk-form>
+							<input type="hidden" name="return" value={ "/library/" + string(tab) }/>
+							<input type="hidden" name="action" value="move"/>
+							<div data-sheet-group>
+								@addSelect("rootFolder", "bulk-move", "Move to", moves, moves[0].Value)
+							</div>
+						</form>
+					}
+				}
+			</div>
 			// The destructive confirm (style guide §4.5.4): the question
 			// names what it deletes -- the selection's count, or a card's
 			// title (ui/static/library.js) -- and the button repeats it.
 			@alertdialog.AlertDialog(alertdialog.Props{ID: "library-bulk-delete"}) {
 				@button.Button(button.Props{Variant: button.VariantGhost, Size: button.SizeSm, Class: "text-destructive", Disabled: true, Attributes: bulkDeleteTrigger(ctx)}) {
 					@icon.Icon("trash-2")()
-					<span class="max-lg:sr-only">Delete</span>
+					<span class="max-lg:hidden">Delete</span>
 				}
 				@alertdialog.Content() {
 					@alertdialog.Header() {
@@ -981,8 +1027,28 @@ templ bulkBar(tab cards.Tab, moves []AddOption) {
 templ bulkButton(action, iconName, label string) {
 	@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantGhost, Size: button.SizeSm, Disabled: true, Attributes: templ.Attributes{"name": "action", "value": action, "data-bulk-action": action, "title": label, "aria-label": label}}) {
 		@icon.Icon(iconName)()
-		<span class="max-lg:sr-only">{ label }</span>
+		<span class="max-lg:hidden">{ label }</span>
 	}
+}
+
+// bulkMenuItem is a row of the phone's "…" menu in the bulk bar: its glyph
+// in the menu's leading column, its words, and what it does (select every
+// card, submit its own hidden form, or open the Move sheet).
+templ bulkMenuItem(iconName, label string, attrs templ.Attributes) {
+	@dropdownmenu.Item(dropdownmenu.ItemProps{Attributes: attrs}) {
+		@icon.Icon(iconName)()
+		<span class="flex-1">{ label }</span>
+	}
+}
+
+// bulkActionForm is one bulk action's own form, for the "…" menu's row of
+// the same action (data-submit-form): the action in a hidden field, the
+// selection added by library.js as every [data-bulk-form]'s is.
+templ bulkActionForm(tab cards.Tab, action string) {
+	<form id={ "library-bulk-" + action } method="post" action={ templ.URL(bulkPath(tab)) } hx-post={ bulkPath(tab) } hx-target="#action-status" hx-swap="innerHTML" data-bulk-form hidden>
+		<input type="hidden" name="action" value={ action }/>
+		<input type="hidden" name="return" value={ "/library/" + string(tab) }/>
+	</form>
 }
 
 // bulkDeleteTrigger is the bulk Delete's dialog trigger, a bulk action
@@ -990,6 +1056,8 @@ templ bulkButton(action, iconName, label string) {
 func bulkDeleteTrigger(ctx context.Context) templ.Attributes {
 	attrs := alertdialog.Trigger(ctx)
 	attrs["data-bulk-action"] = "delete"
+	attrs["aria-label"] = "Delete"
+	attrs["title"] = "Delete"
 	return attrs
 }
 
@@ -997,7 +1065,7 @@ func bulkDeleteTrigger(ctx context.Context) templ.Attributes {
 templ bulkMoveButton() {
 	@button.Button(button.Props{Variant: button.VariantGhost, Size: button.SizeSm, Disabled: true, Attributes: bulkMoveTrigger(ctx)}) {
 		@icon.Icon("folder-input")()
-		<span class="max-lg:sr-only">Move</span>
+		<span class="max-lg:hidden">Move</span>
 	}
 }
 
@@ -1029,6 +1097,7 @@ func bulkMoveTrigger(ctx context.Context) templ.Attributes {
 	attrs := dialog.Trigger(ctx)
 	attrs["data-bulk-action"] = "move"
 	attrs["title"] = "Move to another library"
+	attrs["aria-label"] = "Move"
 	return attrs
 }
 

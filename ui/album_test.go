@@ -208,7 +208,7 @@ func TestArtistPageGroupsAlbumsByTypeWithStatusCellsAndSearches(t *testing.T) {
 	// Search is the bar's face and names the whole action; Refresh is the
 	// "…" menu's row, which reads the whole action and submits its form.
 	require.Regexp(t, `data-action="search-now"[^>]*title="Search Monitored Albums"`, bar)
-	require.Regexp(t, `data-action="refresh-metadata"[^>]*data-submit-form="refresh-pink-floyd"[^>]*>(?s:.*?)Refresh &amp; Scan</div>`, bar)
+	require.Regexp(t, `data-action="refresh-metadata"[^>]*data-submit-form="refresh-pink-floyd"[^>]*>(?s:.*?)Refresh &amp; Scan</span></div>`, bar)
 
 	albums := section(t, body, `data-section="albums"`)
 	require.Contains(t, albums, `data-albums="7"`)
@@ -318,9 +318,12 @@ func TestAlbumPageShowsTracksFilesAndFacts(t *testing.T) {
 	bar := section(t, body, `data-toolbar`)
 	bar = beforeFacts(t, bar)
 	requireTag(t, bar, `id="refresh-dsotm"`, `action="/library/default/album/dsotm/refresh"`)
-	// The item itself's refresh reads one word in the "…" menu, as the
-	// context menus say it; its button keeps the whole action.
-	require.Regexp(t, `data-action="refresh-metadata"[^>]*>(?s:.*?)Refresh</div>`, bar)
+	// Below its cutoff the album has its files: Refresh leads, the album's
+	// alone (views.searchFirst, 2026-12-08, round 2), and the item itself's
+	// search reads one word in the "…" menu, as the context menus say it.
+	require.Regexp(t, `data-act="primary"[^>]*>\s*<form id="refresh-dsotm"`, bar)
+	require.Regexp(t, `data-action="refresh-metadata"[^>]*title="Refresh Album"`, bar)
+	require.Regexp(t, `data-action="search-now"[^>]*>(?s:.*?)Search</span></div>`, bar)
 	requireTag(t, bar, `id="search-dsotm"`, `action="/library/default/album/dsotm/search"`)
 	requireTag(t, bar, `id="interactive-search-dsotm"`, `hx-post="/library/default/album/dsotm/search/interactive"`, `hx-target="#album-modal"`)
 	require.Contains(t, bar, `data-action="album-interactive-search"`)

@@ -182,8 +182,13 @@
     true
   );
 
+  // Escape leaves select mode (style guide §4.5.3) unless a dialog or a
+  // sheet is open, which Escape closes first. An open one carries
+  // data-open; the sidebar's sheet is always in the document, so a test for
+  // any [role=dialog] that is not hidden never let Escape through.
+  var OPEN_DIALOG = '[data-slot$="dialog-content"][data-open], [data-slot="sheet-content"][data-open]';
   document.addEventListener("keydown", function (e) {
-    if (e.key === "Escape" && selecting() && !document.querySelector('[role="dialog"]:not([hidden])')) setSelecting(false);
+    if (e.key === "Escape" && selecting() && !document.querySelector(OPEN_DIALOG)) setSelecting(false);
   });
 
   document.addEventListener("submit", function (e) {
@@ -275,14 +280,18 @@
   var barTimer = null;
   var scrolledAt = -1e9;
   var movedAt = -1e9;
-  window.addEventListener(
-    "scroll",
-    function () {
-      if (movedAt >= scrolledAt) dropTooltip();
-      scrolledAt = performance.now();
-    },
-    { passive: true }
-  );
+  // The wheel comes first: on a loaded machine its scroll event followed a
+  // frame or more later, and the tooltip went on positioning meanwhile.
+  ["wheel", "scroll"].forEach(function (name) {
+    window.addEventListener(
+      name,
+      function () {
+        if (movedAt >= scrolledAt) dropTooltip();
+        scrolledAt = performance.now();
+      },
+      { passive: true }
+    );
+  });
   document.addEventListener(
     "pointermove",
     function (e) {
@@ -302,11 +311,17 @@
     }
     hoverCard(e);
   });
+  // The bar and the title tooltip are a hovering pointer's: a touch
+  // long-press opens the context menu alone (style guide §4.5.7; a touch
+  // fires pointerover too, and the bar drawn in a 115 px poster was cut at
+  // its edges, a help tag beside the menu).
+  var canHover = window.matchMedia ? window.matchMedia("(hover: hover)") : null;
   function hoverCard(e) {
     var card = cardOf(e.target);
     clearTimeout(barTimer);
     if (!card) return;
     var pointerType = e.pointerType || "mouse";
+    if ((pointerType !== "mouse" && pointerType !== "pen") || (canHover && !canHover.matches)) return;
     var rest = function () {
       if ((pointerType === "mouse" && movedAt < scrolledAt) || !card.matches(":hover")) return;
       placeBar(card);
@@ -320,8 +335,30 @@
     };
     barTimer = setTimeout(rest, 60);
   }
+  // lastInput is the last way of pointing, "touch" until a key is pressed:
+  // the context menu a long-press opened gives focus back to the card's
+  // link as it closes, :focus-visible, and that drew the bar and the help
+  // tag after the menu.
+  var lastInput = "";
+  document.addEventListener(
+    "pointerdown",
+    function (e) {
+      lastInput = e.pointerType || "mouse";
+    },
+    { capture: true, passive: true }
+  );
+  document.addEventListener(
+    "keydown",
+    function () {
+      lastInput = "key";
+    },
+    true
+  );
   document.addEventListener("focusin", function (e) {
     var card = cardOf(e.target);
+    // The keyboard's focus only: a press focuses the card's link too, and a
+    // touch long-press then drew the bar and the help tag beside its menu.
+    if (!card || lastInput === "touch" || !e.target.matches || !e.target.matches(":focus-visible")) return;
     placeBar(card);
     attachTooltip(card, function (link) {
       // focusin on the link alone: the tooltip's focus interaction listens
@@ -361,21 +398,23 @@
       opened(link);
     }, 0);
   }
-  // dropTooltip takes the last card's tooltip away while it shows (or is
-  // still fading), so nothing keeps positioning it against a scrolling
-  // page: the components' lifecycle stops its hover and its positioning as
-  // it leaves the document. The next rest clones it again.
+  // dropTooltip takes the last card's tooltip away, shown, fading or only
+  // attached, so nothing keeps positioning it against a scrolling page: the
+  // components' lifecycle stops its hover and its positioning as it leaves
+  // the document. The next rest clones it again. An attached clone not yet
+  // shown (its positioner hidden) was left, and floating-ui's autoUpdate
+  // then ran computePosition at every scroll, each a style flush (about 300
+  // over four wheel steps on Movies, 2026-12-08).
   function dropTooltip() {
     var link = tipLink;
     if (!link) return;
+    tipLink = null;
     var id = link.getAttribute("data-templ-tooltip-trigger");
     var content = id ? document.getElementById(id) : null;
     var positioner = content && content.parentElement;
-    if (!positioner || positioner.hidden) return;
-    tipLink = null;
-    var portalNode = positioner.parentElement;
+    var portalNode = positioner && positioner.parentElement;
     var home = link.parentNode && link.parentNode.querySelector(":scope > [data-templ-portal]");
-    if (portalNode) portalNode.remove();
+    if (portalNode && portalNode !== document.body) portalNode.remove();
     if (home) home.remove();
     link.removeAttribute("data-templ-tooltip-trigger");
     link.removeAttribute("data-base-ui-tooltip-trigger");
@@ -426,13 +465,121 @@
     filling = data;
     if (data === null) {
       if (p) p.removeAttribute("data-filling");
+      removePending(grid());
       if (fillProgress && prog) prog.fillDone();
       fillProgress = false;
       if (was !== null) placed(grid(), true);
       return;
     }
     if (p && !p.hasAttribute("data-filling")) p.setAttribute("data-filling", "");
+    var sp = pendingEl(grid());
+    // The total rides on the spacer itself (an expando, no DOM write): a
+    // kept tab's, put back, is its own, not the last page's.
+    if (sp) sp.__total = total;
+    sizePending(grid());
     if (fillProgress && prog && total) prog.set(have / total);
+  }
+
+  /*
+   * The rows the fill has not delivered yet (views.gridPending, the
+   * placeholder designer's ruling, 2026-12-08): one Skeleton after the last
+   * card, as tall as the rows still to come, (ceil(total / cols) -
+   * ceil(delivered / cols)) * rowPitch less the one row gap it adds, so the
+   * page is as tall as it will be from the first paint and each slice's
+   * rows take its place exactly. cols and rowPitch are measured with the
+   * card (measureCard), and so is its paint: one SVG tile of the Skeleton
+   * Card example -- the poster at its place, size and corner on --art-fill,
+   * the title and year lines on --fill-4 -- (track + column gap) wide and
+   * rowPitch tall, repeated, no node per card. Its height is set once a
+   * slice, in the slice's task; it goes when the fill ends or no row is
+   * pending (the last partial row's empty cells stay empty).
+   */
+  var pend = { cols: 0, pitch: 0, gap: 0, tile: "", size: "" };
+  function pendingEl(g) {
+    var last = g && g.lastElementChild;
+    return last && last.hasAttribute("data-grid-pending") ? last : null;
+  }
+  function removePending(g) {
+    var sp = pendingEl(g);
+    if (sp) sp.remove();
+  }
+  function sizePending(g) {
+    var sp = pendingEl(g);
+    var total = sp ? sp.__total : 0;
+    if (!sp || !(pend.cols > 0 && pend.pitch > 0 && total > 0)) return;
+    var delivered = g.childElementCount - 1;
+    var rows = Math.ceil(total / pend.cols) - Math.ceil(delivered / pend.cols);
+    if (rows <= 0) {
+      sp.remove();
+      return;
+    }
+    var h = Math.round((rows * pend.pitch - pend.gap) * 100) / 100 + "px";
+    if (sp.style.getPropertyValue("--pending-h") !== h) sp.style.setProperty("--pending-h", h);
+    if (pend.tile && sp.style.getPropertyValue("--pending-tile-size") !== pend.size) {
+      sp.style.setProperty("--pending-tile", pend.tile);
+      sp.style.setProperty("--pending-tile-size", pend.size);
+    }
+  }
+  function px(v) {
+    var n = parseFloat(v);
+    return isFinite(n) ? n : 0;
+  }
+  function r2(n) {
+    return Math.round(n * 100) / 100;
+  }
+  // measurePending reads the grid's columns, row pitch and tile from card,
+  // a rendered card (its art and title line given), in the layout
+  // measureCard has just read.
+  function measurePending(g, card, art, title, block) {
+    var first = g.firstElementChild;
+    if (!first || !first.hasAttribute("data-ref")) return;
+    var gs = window.getComputedStyle(g);
+    var top = first.getBoundingClientRect().top;
+    var cols = 1;
+    var next = null;
+    for (var el = first.nextElementSibling; el && el.hasAttribute("data-ref") && cols < 64; el = el.nextElementSibling) {
+      if (Math.abs(el.getBoundingClientRect().top - top) > 1) {
+        next = el;
+        break;
+      }
+      cols++;
+    }
+    var gap = px(gs.rowGap);
+    var pitch = next ? next.getBoundingClientRect().top - top : block + gap;
+    if (!(pitch > 0)) return;
+    pend.cols = cols;
+    pend.pitch = r2(pitch);
+    pend.gap = r2(gap);
+    // The tile, in the card's own geometry: the cell's origin is the card's
+    // box less its ring room (the card's padding, given back by its margin).
+    var cr = card.getBoundingClientRect();
+    var ring = px(window.getComputedStyle(card).paddingLeft);
+    var x0 = cr.left + ring;
+    var y0 = cr.top + ring;
+    var track = cr.width - 2 * ring;
+    var ar = art.getBoundingClientRect();
+    var aw = art.offsetWidth || ar.width;
+    var ah = art.offsetHeight || ar.height;
+    var root = window.getComputedStyle(document.documentElement);
+    var artFill = root.getPropertyValue("--art-fill").trim() || root.getPropertyValue("--platter-solid-2").trim() || "#2c2c2e";
+    var line = root.getPropertyValue("--fill-4").trim() || "rgba(118,118,128,0.18)";
+    var rx = px(window.getComputedStyle(art).borderTopLeftRadius);
+    var tileW = r2(track + px(gs.columnGap));
+    var shapes = ['<rect x="' + r2(ar.left - x0) + '" y="' + r2(ar.top - y0) + '" width="' + r2(aw) + '" height="' + r2(ah) + '" rx="' + r2(rx) + '" fill="' + artFill + '"/>'];
+    var bar = function (el, frac, h) {
+      if (!el) return;
+      var r = el.getBoundingClientRect();
+      shapes.push('<rect x="' + r2(ar.left - x0) + '" y="' + r2(r.top - y0 + (r.height - h) / 2) + '" width="' + r2(track * frac) + '" height="' + h + '" rx="4" fill="' + line + '"/>');
+    };
+    bar(title, 0.62, 12);
+    bar(card.querySelector("[data-card-year]"), 0.34, 10);
+    var svg = '<svg xmlns="http://www.w3.org/2000/svg" width="' + tileW + '" height="' + pend.pitch + '">' + shapes.join("") + "</svg>";
+    pend.tile = 'url("data:image/svg+xml,' + encodeURIComponent(svg) + '")';
+    pend.size = tileW + "px " + pend.pitch + "px";
+    // A new tile for the spacer even when its height holds.
+    var sp = pendingEl(g);
+    if (sp) sp.style.removeProperty("--pending-tile-size");
+    sizePending(g);
   }
   function parseManifest(data) {
     var lines = String(data || "").split("\n");
@@ -511,7 +658,8 @@
         fresh.push(card);
       }
     });
-    if (fresh.length) g.appendChild(frag);
+    // Before the pending rows' spacer, which stays the grid's last child.
+    if (fresh.length) g.insertBefore(frag, pendingEl(g));
     // A card's only htmx is its link's (boosted, preloaded): htmx reads that
     // alone, not the whole card.
     if (window.htmx) {
@@ -678,6 +826,9 @@
   function takePageManifest() {
     var g = grid();
     if (g) measureSoon();
+    // The pending rows' spacer is sized before the first frame after the
+    // manifest, not one frame later: the page is as tall as it will be.
+    if (g && pendingEl(g)) measureCard(g);
     var el = document.getElementById("library-manifest");
     if (!el) return;
     el.remove();
@@ -691,6 +842,26 @@
     fillProgress = true;
     applyManifest();
   }
+  // A view change (a Sort, a Filter: #library-page swapped whole) keeps the
+  // scroll where it is. htmx inserts the new page before it removes the
+  // old, and Chrome's scroll anchoring then kept the card in view by the
+  // new page's height, and the removal clamped it to the short new page's
+  // foot (QA, 2026-12-08: Sort at 800 landed at 5,741 in half the runs on a
+  // phone). No anchoring for the swap; it is back once the page settled.
+  var unanchored = false;
+  document.addEventListener("htmx:beforeSwap", function (e) {
+    var t = e.detail && e.detail.target;
+    if (!t || t.id !== "library-page" || !e.detail.shouldSwap) return;
+    unanchored = true;
+    document.documentElement.style.overflowAnchor = "none";
+  });
+  document.addEventListener("htmx:afterSettle", function () {
+    if (!unanchored) return;
+    unanchored = false;
+    window.requestAnimationFrame(function () {
+      if (!unanchored) document.documentElement.style.removeProperty("overflow-anchor");
+    });
+  });
   document.addEventListener("htmx:afterSettle", takePageManifest);
   document.addEventListener("htmx:historyRestore", takePageManifest);
   // A deferred script runs before DOMContentLoaded, and before feedback.js
@@ -742,6 +913,8 @@
     // The content height: a skipped card's box is the estimate and its
     // padding (the ring room, top and bottom).
     var h = title.parentElement.getBoundingClientRect().bottom - top - pad;
+    // The pending rows' columns, pitch and tile, from the same layout.
+    if (h > 0 && pendingEl(g)) measurePending(g, card, art, title, h);
     if (!onScreen) card.style.contentVisibility = cv;
     if (!(h > 0)) return;
     var v = Math.round(h * 100) / 100 + "px";
@@ -831,17 +1004,48 @@
     a.href = url;
     return a.pathname + a.search;
   }
+  // shellNow snapshots the shell as it stands, without htmx's in-flight
+  // marks: it is taken while the link that leaves the tab is still being
+  // requested, and a restored link kept .htmx-request, a request indicator
+  // that never cleared (2026-12-08, the chaos kit's Back).
+  function inFlightClasses() {
+    var c = (window.htmx && window.htmx.config) || {};
+    return [c.requestClass || "htmx-request", c.settlingClass || "htmx-settling", c.swappingClass || "htmx-swapping", c.addedClass || "htmx-added"];
+  }
   function shellNow() {
+    var marks = inFlightClasses();
+    var sel = marks
+      .map(function (c) {
+        return "." + c;
+      })
+      .join(",");
     return KEPT_SHELL.map(function (id) {
       var el = document.getElementById(id);
-      return [id, el ? el.outerHTML : null];
+      if (!el) return [id, null];
+      var copy = el.cloneNode(true);
+      [copy].concat(Array.prototype.slice.call(copy.querySelectorAll(sel))).forEach(function (n) {
+        marks.forEach(function (c) {
+          n.classList.remove(c);
+        });
+        if (n.getAttribute("class") === "") n.removeAttribute("class");
+      });
+      return [id, copy.outerHTML];
     });
   }
   // keepPage moves the page body's nodes into the box: the kept tab's. A
-  // fill under way goes on when the tab comes back.
+  // fill under way pauses (2026-12-08: the kept Movies kept data-filling
+  // while TV showed, so any document-wide reader of it read true):
+  // data-filling becomes data-fill-paused, no slice runs (a slice checks
+  // that its grid is the one shown) and the pending rows' spacer stays as
+  // it is; restoreKept resumes it from the next undelivered card.
   function keepPage(body) {
     var box = keepBox();
     box.replaceChildren();
+    var p = page();
+    if (p && p.hasAttribute("data-filling")) {
+      p.removeAttribute("data-filling");
+      p.setAttribute("data-fill-paused", "");
+    }
     kept = {
       url: shownURL || here(),
       title: document.title,
@@ -849,6 +1053,10 @@
       shell: shellNow(),
       manifest: filling,
     };
+    // The fill is the kept tab's now; the page that comes next starts its
+    // own, and its navigation owns the progress line.
+    filling = null;
+    fillProgress = false;
     var nodes = Array.prototype.slice.call(body.childNodes);
     nodes.forEach(function (n) {
       box.appendChild(n);
@@ -995,6 +1203,14 @@
     if (!pop) history.pushState({ htmx: true }, "", back.url);
     shownURL = back.url;
     pendingScroll = null;
+    // A paused fill resumes: data-filling is back before the page's scripts
+    // and the scroll, and the pending rows' spacer holds the height for it.
+    var shown = page();
+    if (shown && shown.hasAttribute("data-fill-paused")) {
+      shown.removeAttribute("data-fill-paused");
+      if (back.manifest !== null) shown.setAttribute("data-filling", "");
+      else removePending(grid());
+    }
     // The page's scripts follow a settled navigation (the title bar, the
     // A-Z bar, the selection, the options); then the scroll it was left
     // at, in this task, before the first frame.
@@ -1114,16 +1330,9 @@
       }, 0);
       return;
     }
-    // A menu row that submits a form beside the menu (an item's "…").
-    var submitter = e.target.closest("[data-submit-form]");
-    if (submitter) {
-      e.preventDefault();
-      var form = document.getElementById(submitter.getAttribute("data-submit-form"));
-      setTimeout(function () {
-        if (form && form.requestSubmit) form.requestSubmit();
-      }, 0);
-      return;
-    }
+    // A menu row that submits a form is the Options listener's, below: one
+    // press, one request (2026-12-08: a second listener here posted every
+    // "…" row and Rescan Library twice).
     var remove = e.target.closest("[data-filter-remove]");
     if (remove) {
       e.preventDefault();
@@ -1285,10 +1494,12 @@
     applyDetails(e.detail.checked);
   });
 
-  // A menu item that submits a form (the Options menu's Rescan Library).
+  // A menu row that submits a form beside the menu (the Options menu's
+  // Rescan Library, an item's "…" rows): the only listener for them.
   document.addEventListener("click", function (e) {
     var item = e.target.closest && e.target.closest("[data-submit-form]");
     if (!item || item.hasAttribute("data-disabled") || item.getAttribute("aria-disabled") === "true") return;
+    e.preventDefault();
     var form = document.getElementById(item.getAttribute("data-submit-form"));
     if (form && form.requestSubmit) form.requestSubmit();
   });

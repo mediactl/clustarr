@@ -13,7 +13,6 @@ V16 views/detail.templ 2  # ratchet: ad-hoc shadow or blur; migrate to elevation
 V16 views/episode_page.templ 4  # ratchet: ad-hoc shadow or blur; migrate to elevation and materials (guide 11, 9)
 V16 views/issue_page.templ 4  # ratchet: ad-hoc shadow or blur; migrate to elevation and materials (guide 11, 9)
 V16 views/toolbar.templ 2  # ratchet: ad-hoc shadow or blur; migrate to elevation and materials (guide 11, 9)
-V5 views/artist.templ 1  # ratchet: content type through a Tailwind step; move to the named styles (guide 2.2)
 V5 views/audiobook.templ 1  # ratchet: content type through a Tailwind step; move to the named styles (guide 2.2)
 V5 views/book_page.templ 1  # ratchet: content type through a Tailwind step; move to the named styles (guide 2.2)
 V5 views/dashboard.templ 1  # ratchet: content type through a Tailwind step; move to the named styles (guide 2.2)

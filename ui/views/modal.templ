@@ -103,6 +103,11 @@ type SheetProps struct {
 	FormID      string
 	Submit      string
 	SubmitAttrs templ.Attributes
+	// SubmitBusy is the verb while its form's request is on its way
+	// ("Adding…"): ui/static/modal.js marks the verb aria-busy from the
+	// form's htmx:beforeRequest to its afterRequest, and modal.css shows
+	// this word in place of Submit's.
+	SubmitBusy string
 	// DefaultOpen opens a sheet as it lands (a swap into a page's region).
 	DefaultOpen bool
 	// DisablePointerDismissal keeps a half-filled form from a stray press
@@ -167,7 +172,12 @@ templ Sheet(p SheetProps) {
 					switch p.kind() {
 						case SheetEdit:
 							@button.Button(button.Props{Type: button.TypeSubmit, Form: p.FormID, Class: "justify-self-end", Attributes: p.SubmitAttrs}) {
-								{ p.submit() }
+								if p.SubmitBusy != "" {
+									<span data-verb-idle>{ p.submit() }</span>
+									<span data-verb-busy>{ p.SubmitBusy }</span>
+								} else {
+									{ p.submit() }
+								}
 							}
 						case SheetDetails:
 							@button.Button(button.Props{Variant: button.VariantGhost, Class: "justify-self-end px-2 font-semibold text-tint hover:bg-transparent hover:opacity-80", Attributes: utils.MergeAttributes(dialog.Close(ctx), templ.Attributes{"data-sheet-done": true})}) {

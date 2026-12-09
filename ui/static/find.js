@@ -257,6 +257,8 @@
   var phone = window.matchMedia("(max-width: 767.98px)");
   var opened = null; // { y }: where the page stood when the search opened
   var leaving = false; // the search ends with a navigation: focus stays put
+  var carry = null; // the query a rotation keeps (carryQuery), or null
+  var ended = null; // { q, at }: the query the phone's search ended with, and when
   function searching() {
     return document.documentElement.hasAttribute("data-search-mode");
   }
@@ -321,8 +323,12 @@
     var i = input();
     var p = i ? parts(i) : null;
     if (p) {
+      ended = { q: p.input.value, at: performance.now() };
       close(p);
-      p.input.value = "";
+      // A rotation to a width that shows another search field keeps the
+      // typed query in it (carryQuery); any other end empties the box.
+      p.input.value = carry === null ? "" : carry;
+      carry = null;
       if (p.count) p.count.textContent = "";
       p.results.style.bottom = "";
     }
@@ -342,6 +348,31 @@
       if (circle) circle.focus({ preventScroll: true });
       if (was && Math.abs(window.scrollY - was.y) >= window.innerHeight / 2) window.scrollTo(0, was.y);
     }, 0);
+  }
+  // Rotating to a width the phone's search does not serve (the media query
+  // stops matching) ends the search; the query typed so far goes into the
+  // field the new width shows -- the tablet shell's, else the sidebar's, one
+  // element that stands in the sheet only on a phone -- not focused, with no
+  // results open. Rotating back does not reopen the phone's search.
+  function carryQuery() {
+    var i = input();
+    if (!i) return;
+    // An answer still on its way would open the results under the new field.
+    if (window.htmx) window.htmx.trigger(i, "htmx:abort");
+    if (searching()) {
+      // finishSearch puts the query back when the sheet has gone.
+      carry = i.value;
+      endSearch();
+    } else if (ended && performance.now() - ended.at < 500) {
+      // The sheet closed with the width before the query was seen.
+      i.value = ended.q;
+    }
+    ended = null;
+  }
+  if (phone.addEventListener) {
+    phone.addEventListener("change", function (e) {
+      if (!e.matches) carryQuery();
+    });
   }
   document.addEventListener("dialog-close", function (e) {
     if (e.target && e.target.id === "app-sidebar-mobile") finishSearch();

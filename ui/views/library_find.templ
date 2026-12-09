@@ -33,7 +33,7 @@ import (
 // headerFind is the top bar's search (2026-10-01 as the library tab's
 // typeahead, after Sonarr's and Radarr's header search; 2026-10-06 centred
 // in the top bar as shadcn's input group): a search box whose dropdown,
-// #library-find-results, the find handler fills with the monitored items
+// #library-find-results, the find handler fills with the items
 // matching what was typed -- the tab's on a library page
 // (/library/{tab}/find), the whole library's anywhere else
 // (/library/find) -- and whose end addon, #library-find-count, the
@@ -185,7 +185,7 @@ templ LibraryFindResults(tab cards.Tab, q string, items []cards.LibraryItem) {
 	@findCount(len(items))
 	if len(items) == 0 {
 		<div class="py-1" data-find-empty>
-			<p class="px-3 py-2 text-xs text-muted-foreground">No monitored { findNoun(tab) } match “{ q }”.</p>
+			<p class="px-3 py-2 text-xs text-muted-foreground">No { findNoun(tab) } match “{ q }”.</p>
 			if tab == "" {
 				for _, t := range cards.Tabs() {
 					@findAddLinks(t, q)
@@ -207,7 +207,7 @@ templ LibraryFindResults(tab cards.Tab, q string, items []cards.LibraryItem) {
 							Href:       libraryDetailPath(li),
 							Size:       item.SizeXs,
 							Class:      "rounded-none px-3 py-1.5 hover:bg-accent hover:text-accent-foreground data-[find-active]:bg-accent data-[find-active]:text-accent-foreground",
-							Attributes: templ.Attributes{"role": "option", "data-find-ref": li.Ref.String()},
+							Attributes: findRowAttrs(li),
 						}) {
 							@item.Media(item.MediaProps{Variant: item.MediaVariantImage, Class: artThumbClass(li.Kind)}) {
 								if li.Poster != "" {
@@ -256,6 +256,17 @@ templ findAddLinks(tab cards.Tab, q string) {
 	}
 }
 
+// findRowAttrs are a result row's: the listbox option, the item's ref and,
+// when the item is not monitored, data-unmonitored (the theme greys its
+// art as the grid's does).
+func findRowAttrs(li cards.LibraryItem) templ.Attributes {
+	a := templ.Attributes{"role": "option", "data-find-ref": li.Ref.String()}
+	if !li.Monitored {
+		a["data-unmonitored"] = true
+	}
+	return a
+}
+
 // findAddAttrs mark an empty-state Add New row for the tests and scripts.
 func findAddAttrs(t addTarget) templ.Attributes {
 	a := templ.Attributes{"data-action": "find-add-new"}
@@ -266,7 +277,7 @@ func findAddAttrs(t addTarget) templ.Attributes {
 }
 
 // findNoun is what the tab's items are called in the dropdown's empty
-// state: "No monitored series match …".
+// state: "No series match …".
 func findNoun(tab cards.Tab) string {
 	switch tab {
 	case cards.TabTV, cards.TabAnime:

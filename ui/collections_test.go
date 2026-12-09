@@ -22,6 +22,7 @@ import (
 	"net/http"
 	"net/url"
 	"reflect"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -667,4 +668,55 @@ func TestTheEditorRoundTripsEverySpecField(t *testing.T) {
 			assert.Equal(t, spec, got.Spec)
 		})
 	}
+}
+
+// An answer to an editor op holds no value list (the page's own, outside
+// #collection-editor: 558 KB of options for three conditions), and marks
+// the control the focus goes to with autofocus, which htmx focuses on swap
+// (2026-12-08): the new row's field after an add, the group's Add a
+// condition button after a remove, the control that asked after a redraw.
+func TestAnEditorAnswerHoldsNoValueListAndFocusesWhereTheOpWas(t *testing.T) {
+	srv, _ := collectionsServerWith(t, nil, withArtBase,
+		libMovie(pcolNS, "m", "M", 0, func(m *catalogv1.Movie) { m.Status.Metadata.Genres = []string{"Documentary"} }))
+	page := get(t, srv, "/library/collections/new?itemType=movie").Body.String()
+	require.Contains(t, page, `<datalist id="suggest-genre"`, "the page carries the lists, once")
+	require.Contains(t, page, `<datalist id="collection-libraries"`)
+	form := editorValues(t, page)
+
+	answer := func(op, at string, v url.Values) string {
+		return bodyOf(t, postHTMXTo(t, srv, "/library/collections/editor?op="+op+"&at="+url.QueryEscape(at), v))
+	}
+	focused := func(body string) string {
+		return strings.Join(regexp.MustCompile(`<[^>]*autofocus[^>]*>`).FindAllString(body, -1), "\n")
+	}
+
+	added := answer("add-rule", "", form)
+	assert.NotContains(t, added, "<datalist")
+	assert.NotContains(t, added, "<option")
+	assert.Contains(t, focused(added), `data-templ-controls="filter-rule.1.field"`, "the new row's first field control")
+	assert.Equal(t, 1, strings.Count(added, "autofocus"))
+
+	group := answer("add-group", "", editorValues(t, added))
+	assert.Contains(t, focused(group), `data-templ-controls="filter-rule.2.0.field"`)
+	inGroup := answer("add-rule", "2", editorValues(t, group))
+	assert.Contains(t, focused(inGroup), `data-templ-controls="filter-rule.2.1.field"`)
+
+	removed := answer("remove", "0", editorValues(t, inGroup))
+	assert.Contains(t, focused(removed), `data-editor-op="add-rule"`, "a top-level condition's removal focuses the filter's Add a condition")
+	assert.NotContains(t, focused(removed), `/library/collections/editor?op=add-rule&amp;at=1`)
+	removedNested := answer("remove", "1.1", editorValues(t, removed))
+	assert.Contains(t, focused(removedNested), `at=1"`, "a group's own Add a condition button")
+
+	refreshed := editorValues(t, added)
+	refreshed.Set("focus", "rule.0.field")
+	assert.Contains(t, focused(answer("refresh", "", refreshed)), `data-templ-controls="filter-rule.0.field"`)
+
+	// A change of item type is the one answer that carries value lists:
+	// the new type's, swapped over the page's out of band.
+	refreshed.Set("focus", "itemType")
+	refreshed.Set("itemType", "show")
+	typed := answer("refresh", "", refreshed)
+	assert.Contains(t, typed, `hx-swap-oob="true"`)
+	assert.Contains(t, typed, `<datalist id="suggest-`)
+	assert.Contains(t, focused(typed), `data-templ-controls="collection-itemType"`)
 }

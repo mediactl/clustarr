@@ -141,7 +141,7 @@ func TestItemActionsComposeByName(t *testing.T) {
 		"the primary action first (Search, the audiobook has no file), the interactive search's and Monitor's circles, then the rest in the order asked "+
 			"(the \"…\" menu's rows, then what they drive beside it: Delete's alert, its confirm); "+
 			"no Images for an audiobook (the dialog knows movies and series), Delete (its row and its alert's confirm) for a deletable kind")
-	require.Contains(t, html, `> Refresh &amp; Scan</div>`, "a menu row reads the whole action")
+	require.Contains(t, html, `<span class="flex-1">Refresh &amp; Scan</span>`, "a menu row reads the whole action")
 	require.Contains(t, html, `title="Search Audiobook"`)
 	require.Contains(t, html, `action="/library/media/audiobook/dune/search/interactive"`)
 	require.Contains(t, html, `hx-target="#audiobook-modal"`)

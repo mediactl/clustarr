@@ -482,7 +482,9 @@ func (s *Server) handleSetMonitored(w http.ResponseWriter, r *http.Request) {
 	// service does of the one request.
 	err := s.opts.Actions.SetMonitored(r.Context(), string(kind), r.PathValue("name"), monitored)
 	if cardAction(r) {
-		s.finishActionWith(w, r, err, monitoredTitle(monitored))
+		// A hero's bookmark names its page (return) and has it redrawn; a
+		// library card's names none and flips itself.
+		s.finish(w, r, err, monitoredTitle(monitored), r.FormValue("return") != "")
 		return
 	}
 	// A row's toggle on a series', an artist's, an author's or a comic's

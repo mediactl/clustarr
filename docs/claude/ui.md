@@ -519,7 +519,8 @@ an insertion in `<body>` costs 0.1 ms, in a poster 1 ms, Movies to TV runs
   history, an open or closed dialog or add hit, select mode, and livetv.js
   moving the page bar): `hero`, `back`, `empty-nav-row`, `library`,
   `strip`, `head-actions`, `bottom-bar`, `page-bar`, `search-home`,
-  `dialog`, `add-sheet`. Each fact is the selector its `:has()` held.
+  `dialog` (`add-sheet` went with the add hit's collapsible, 2026-12-08).
+  Each fact is the selector its `:has()` held.
 - A `:has()` on an ancestor of the styled element (`A:has(x) B`) restyles
   every element in the document that B's last part could match, wherever
   A is: B must be rare (a class, an id, a specific attribute), never a
@@ -589,6 +590,67 @@ phone max 73-86 ms from 106-150; scroll script 34-40 ms from 302-447; 52 of 54
 letters within 2 px (Z, at the document's end, cannot reach the top); Back's
 first frame at the kept scroll with no GET. Left to other owners: `shell.js`
 `closePopups` and `onScroll` and `find.js` `placeAll` on scroll.
+
+**A hover restyles only what is hovered, unfilled rows have a stand-in, a
+kept tab rests, an empty tab is proved** (the designer's ruling R2-content-B2,
+2026-12-08; style guide §4.5.1 "Rows still to come", §4.5.8). Four 900 px
+wheel steps with the pointer resting on the filled Movies grid restyled
+14,661-15,473 elements (2,940 in one pass). Three causes, each a selector
+Chrome invalidates by feature, not by what it styles: the vendored sidebar's
+`peer-hover/menu-button:*` compiles to `:is(:where(.peer/menu-button):hover
+~ *)`, keyed on `:hover` with a universal sibling and the whole subtree, so
+each card scrolled under a still pointer restyled every later card -- it is
+an `@source not inline` entry now, drawn as `[data-sidebar="menu-button"]:hover
+~ :is([data-sidebar="menu-action"], [data-sidebar="menu-badge"])` (no row
+renders either today; a badge injected beside a nav row still takes the
+accent on hover, identically before and after); the chrome dim rule keyed on
+`html[data-scrolled]`/`html[data-with-hero]` ended in the glass list, which
+the 1,295 card arts match by feature, so crossing scrollY 4 restyled them all
+-- the html-keyed rule now sets `--chrome-glass-bg`/`--chrome-glass-bar-bg` on
+the bars alone and the glass reads them with the at-rest tints as fallbacks;
+and `dropTooltip` skipped a card's title tooltip that was attached but not
+shown, whose trigger then opened and positioned it as cards scrolled under
+the pointer -- a scroll (and now the wheel, which comes a frame or more
+earlier) removes any attached clone. After: 2,781-2,837 elements, at most
+474 a pass, no `peer-hover` invalidation, no `data-scrolled`/`data-with-hero`
+invalidation inside the grid (the first step from scrollY 0, and a card press
+onto a movie page), 0 `computePosition` calls during the steps (desktop,
+private sessions, three runs each; `content-visibility: auto` stays). Rows
+not delivered yet are one Skeleton after the last card (`views.gridPending`,
+`[data-grid-pending]`): `library.js` measures the columns, row pitch and one
+SVG tile of the Skeleton Card (poster on `--art-fill`, falling back to
+`--platter-solid-2` until the artwork placeholders land, title and year lines
+on `--fill-4`) with the card it already measures, sizes it before the first
+frame after the manifest and once a slice, inserts each slice before it, and
+removes it when the fill ends; the total rides on the element (a kept tab's,
+put back, is its own). Phone-app, cards held 2.5 s: the page is 103,551 px
+from the first frame after the manifest (final 103,530), no shift from the
+fill, the tiles show at the foot, one pulse animation (none under Reduce
+Motion), no spacer after. `jump.js` counts the held rows once (its range was
+the placed rows plus the rows still to come, which the spacer now holds: at
+the foot the handle read 51%) and a row not placed yet scrolls into its place
+among them. A kept tab pauses its fill (`data-fill-paused`, `filling` cleared,
+no slice runs) and `restoreKept` resumes it from the next undelivered card;
+TV pressed mid-fill shows no `[data-filling]` outside `#page-body`, and Back
+ends at 1,295 of 1,295 (desktop and phone-app). Also in `library.js`: one
+listener for `[data-submit-form]` (Rescan Library and an item's "…" rows
+posted twice); Escape leaves select mode unless a `dialog-content` or
+`sheet-content` is `[data-open]` (the sidebar's sheet is always in the
+document); the action bar and title tooltip arm for a hovering mouse or pen
+only, and on focus only from the keyboard (a long-press's menu gave focus
+back to the link, `:focus-visible`, and drew both); the kept shell's snapshot
+drops htmx's in-flight classes (a restored sidebar link kept
+`.htmx-request`); a Sort or Filter swap of `#library-page` turns scroll
+anchoring off until it settles (htmx inserts the new page before removing the
+old, and anchoring moved the scroll by the new page's height, then the
+removal clamped it: 800 landed at 5,741 in 2 of 5 runs; 0 of 8 after).
+Not a bug: `shell.js` `onScroll` calls no `getAnimations` (0 calls in four
+steps, both builds); the review's 287 ms was the QA kit's own settle
+(`document.getAnimations()`). The empty tab: `TestAnEmptyTabDisablesSelectFilterAndSortAndOffersAdd`
+renders an empty Comics tab and a filtered Movies tab through the handler
+(falsified: `tb.Total == 0` made `false`, and made `tb.Shown == 0`). Still
+before the fill, on phone-app in both builds: one shift of `#library-page`
+(y 62 to 14, CLS 0.05) at the first frames.
 
 **Under 64rem a library's index is a fast-scroll handle** (owner,
 2026-12-08, with a screenshot of the Plex app on an iPhone: "Ensure the Plex
@@ -1090,6 +1152,53 @@ bubble; groups measured before/after in six sheets on phone-app and
 desktop. Left: short pop-ups (10 items) stay menus; Edit Channel's form
 lacks `novalidate` and its groups are `[data-filter-rows]`, not sheet
 groups (content-B3's).
+
+**Add New: a hit's Add opens a real sheet; the hit never moves** (the
+designer's ruling R2-overlay-B3, 2026-12-08: R1-add-flow-1, -2, -3, -5,
+-6, -7, -8, -10, R2-review-add-hit-slide; style guide §4.5.4 Add New,
+§4.5.6). One cause for five findings: an opened hit was a collapsible
+spanning its grid row (desktop: the 10th hit jumped from (450,527) to
+(288,848), 680 wide, its form below the fold) and `position: fixed` under
+40rem, with no scrim, Escape, Back entry, focus, pinned bar or exit. Now
+`addForm` is a `views.Sheet` per hit (`add-<id>`, `SheetEdit`,
+`FormDialogSm`, `DisablePointerDismissal`), its trigger the hit's Add; every
+`[data-add-hit]:has(> [data-add-collapsible][data-open])` rule, the
+`[data-add-bar]` rules and the `html[data-with-add-sheet]` fact are gone.
+The form posts with `hx-post` into `#add-error-<id>`: `ui/add.go` answers
+htmx with `HX-Redirect` (seeOther) or a 200 `FormError` alone; the plain
+form's 303 and re-rendered page stand, the refused hit's sheet opening with
+the reason in its slot. New hooks, generic: `SheetProps.SubmitBusy` (two
+spans, `data-verb-idle`/`data-verb-busy`, modal.css) with modal.js marking
+the bar's `[form=<id>]` submit `aria-busy` from `htmx:beforeRequest` to
+`afterRequest`; modal.js's afterSwap focuses a `[data-form-error]` in any
+open sheet, not only `#modal-dialog`; feedback.js clones a target's
+`data-failed-template` into it on `responseError`/`sendError`/`timeout`
+instead of the toast (Add New's "Search Failed" and the sheet's "It was not
+added"); `input[data-history-value]` writes its value attribute before
+htmx's history snapshot. Found in the browser: `form.id` on the add form is
+its `<input name="id">` (DOM clobbering), so the verb's lookup reads
+`getAttribute("id")`. The search answers an empty query with `addStart` and
+one character with the hint, neither asking a provider, and sets
+`HX-Replace-Url` to the page's `?q=` (folder and root kept). modal.css's
+pop-up-beside-label query is `width >= 27rem` of the body's content box,
+which is the guide's "30rem of sheet" (at 30rem of body no sm sheet ever
+qualified). Guards: `TestAddHitsAddOpensASheet` (no collapsible, each form's
+hx-post and hx-target, the sheet's attributes, two groups, switches, title
+case), `TestAddSearchAsksNoProviderForAnEmptyOrShortQuery` (a provider fake
+that fails the test), `TestAddFromTheSheetAnswersHtmx`. Proved on a private
+build against talos's data (scratchpad `rounds/r2/fix-R2-overlay-B3`):
+desktop 'alien', the 10th hit's rect identical before, during and after,
+no span, scrollY 185 throughout, one dialog at 544..1056 x 269..731 of
+1600x1000, elementFromPoint at hit 1's Add is the overlay, Escape and Back
+each close it with focus on that Add and 20 hits still there; phone-app TV:
+gaps 8/8/8, radii 34/34/47/47, top 76, the bar at 96 before and after
+scrolling to the end, Cancel and Add hit-testable, the last row 42 above the
+foot, tab bar hidden, one backdrop and the body locked; the proxy's 403 left
+the sheet open with the error focused in its body, every value, the URL and
+history.length unchanged, no toast; in flight (a stubbed 1.5 s answer) the
+verb read "Adding…" with aria-busy. Books: cleared gives "Find an Author",
+'c' the hint; a stubbed 500 gives Search Failed and Try Again re-asks with
+the box's query; Back from Books restored 'camus' with its 20 hits.
 
 **Lists in edit mode: Channels' Select moves nothing, a row selects on a
 press, a hub drag lifts** (round 2 batch content-B3, 2026-12-08:
@@ -3039,3 +3148,9 @@ hidden input took a random id: the switch now has an id from the list
 (`import-list-enabled-<ns>-<name>`), and `TestAStreamSendsNothingWhenNothingChanged`
 holds that two rechecks over the same data send one frame. The "next in 14m"
 relative time still re-sends the grid once a minute; left as it is.
+
+**Item actions never navigate, honest menus, Find finds what the page shows (2026-12-08, round 2, overlay-B5).** actionFormAttrs(id, ...) adds `hx-sync="#action-status:drop"` and `hx-disabled-elt="[form='<id>']"`; the four hero bookmark forms (monitorBookmark, albumBookmark, episodeBookmark, issueBookmark) take `bookmarkFormAttrs` (hx-post, target #action-status, hx-sync drop, hx-disabled-elt `find button`), so a tap on Monitor while Refresh & Scan runs is dropped and never a native post that replaced the page; handleSetMonitored redraws the page (page-changed) when the htmx post names a `return`, a library card (which names none) keeps flipping itself. Test: TestNoHeroFormPostsNatively. actionSet and ItemActions pass their overflow through `lone`: what renders nothing is dropped, one action left becomes a circle in the group (the book's Search beside Interactive Search), none draws no "…". actionMenuItem wraps its label in `span.flex-1` (the ellipsis rule of §5.9); the album's rows read "Preview Rename…" and "Rename Artist's Files". findLibrary sends Unmonitored: true; a result of an unmonitored item has data-unmonitored and `#library-find-results [data-unmonitored] img` greys it as the grid does; empty copy is "No {noun} match “{q}”.". find.js carries the phone search's query into the field the new width shows when the phone media query stops matching. The collection editor's value lists (libraries, and the suggestions of its item type) are rendered once by CollectionEditorPage outside #collection-editor, so an editor answer holds no `<option>` (557,984 bytes became 196,679 for the first add; what is left is the selects' own items, 59 KB a condition); only the answer to a change of item type carries the new type's lists, `hx-swap-oob`; valueAttrs finds a field's list by suggestsField, not by the answer's own data. An answer marks the control at the same place with `autofocus` (CollectionEditor.FocusName, carried by context to ruleSelect, editorSelect, the url inputs and the Add a condition buttons): add-rule and add-group the new row's first field, remove the group's Add a condition button, refresh the control whose change asked (hx-vals reads window.event.target.name). Tests: collections_test.go's editor focus and datalist tests.
+
+**Item pages: one prominent action, Manage rows that fit a phone, Links that read the same, a bar that never clips (2026-12-08, round 2, content-B4).** primaryAction leads with Search only when `searchFirst` holds (`cards.LeafWanted(monitored, phase)` and `cards.LibraryStatus` is missing; a container with a monitored child missing counts); otherwise Refresh & Scan is the gray capsule and Search a row of the "…". ItemActions takes `own ...OwnAction` (an Action with the page's own component), so the album (its own Refresh and the artist's Rename pair) and the comic (Search Volume, Interactive Volume Search…) use the one bar; albumToolbar and comicActions are Go funcs now. actionLayout ranks the circles (rankLone 1, rankInteractive 2, rankMonitor 3): each sits in `div[data-overflow-rank].contents` and has a hidden twin in the "…" rendered under overflowTwinKey (`data-overflow-twin`, no data-action, data-submit-form or data-open-dialog, no danger separator); a bar with nothing else to overflow keeps a hidden `[data-act-overflow]` "…" (aria-label "More", so B5's lone-circle test holds). `ui/static/actionbar.js` (after rowmenu.js in headScripts) observes the bar and the capsule, hides the lowest rank while `scrollWidth > clientWidth` (`data-overflowed`), unhides its twin, restores from the highest rank when room returns, and a twin's click presses the circle on the next tick. monitorBookmark's glyph is no longer wrapped in a span (the circle's tooltip rule drew it as a second ring); the hero's marks row holds only the provider links, and the title-row bookmarks of artist, album, author and book are gone (audiobook, comic, episode and issue keep theirs under the CSS hide rule). In actionMenu mode monitorBookmark is a menu row (bookmark-x / bookmark-check). linksFact shows three links inline then `linksMore` ("More", `data-links-more`, VariantLink with chevron-down, the vendored dropdown); linksMenu and its "Links" pill are gone. A discography heading is `g.Label` alone, `data-album-group-files` moved to the group div. Manage: `manageDisclosure(label)` is a full-width `[data-manage]` row at `--row-min`; AlbumRowView and BookRowView carry `data-rm-title`, `td[data-row-main]`, `[data-row-sub]` (rowSub: "status · year") and `rowMore` (`[data-rm-more]`, ghost icon-sm); the panel's `data-row-menu` names a `leafRowMenu(id, kind)` (Open in New Tab, Search, Interactive Search…, Monitor/Unmonitor, Select). rowmenu.js turns a `[data-rm-more]` click into the list's contextmenu at the button's bottom edge, kept 16px inside the viewport. Below 48rem input.css makes `tr[data-row-ref]` a two-column grid (select cell, main), hides the head and other cells, ellipsizes the title and shows the subtitle and "…"; wider, the "…" and subtitle hide. `[data-tile] > span:first-child` takes `min-width: 0; overflow-wrap: anywhere; hyphens: auto` so a dashboard tile label wraps inside its padding at 150%. Tests: itemactions_test.go (search rule, falsified against the old rule; twins; one bookmark; three then More; label-only heading; ≤40-element list rows); album_test.go and audiobook_test.go follow the new rule; the style ratchet drops the artist's V5 line.
+
+**Nothing clips a hit region, and the phone's selection bar holds every action (2026-12-08, round 2, overlay-B4).** Style guide §5.10, §4.5.1, §4.5.3. Cause of most of round 1's touch findings after content-B1's lists landed: the regions existed but an ancestor's overflow clipped them. A segmented list scrolls (`overflow-x: auto`, so its block axis clips too): `[data-slot=tabs-list]`/`toggle-group` now pad on the block axis by `--seg-hit-pad` (`max(0px, (--hit-min - --seg-h) / 2)`, 4 on touch, 0 on the pointer tier) and paint the content box (`background-clip: content-box`; segments keep their 2 px by `margin-block` and first/last `margin-inline`, `:nth-child(1 of …)`); the negative `margin-block` that gives the room back is in `@layer components`, so a view's margin utility wins (add.templ's `mb-6`: the field below moves 4 px). A tab panel after a list, and what follows a list that ends its header (the Dashboard's cards), stand the pad further away. A grouped list (`[data-grouped]`) is `overflow: visible`, its first and last rows taking its corners; a settings sheet's section card (`[data-settings-form] > card`, no background) is `overflow: visible`; a user row's title clips inline only. A link with an ellipsis clips its own `::before`, so `a[data-row-title]` and the Dashboard's row titles carry their region as padding with an equal negative margin and `position: relative` (§5.10 d); `[data-picker-link]` instead moves its ellipsis to its inner span and joins list (a); `select[data-segment-select]` takes a transparent border. Added to list (a): `collapsible-trigger`, `[data-picker-link]`, `[data-add-in-library]`, `[data-user] [data-slot=item-title] > a`. A row's two action circles dropped the joined group's borders (the "…" lost its left border, so its region sat half a pixel left and overlapped Pause's); a season row's Monitor is `z-index: 1` over the season link's stretched `::after`, which had taken every tap on it (a tap on Monitor opened the season), and its searches stand 8 apart on touch. `[data-remove-row]` is the small family (36) on touch. The selection bar (views.bulkBar): no scroller; 44 circles at gap 0 (`border-width: 0`, so a region never overflows its button); under 30rem `[data-bulk-compact]` (the vendored dropdown: "…" `data-bulk-action="more"`, menu `[data-bulk-menu]` 250 wide above it, rows Select All, Monitor, Unmonitor, Search, Refresh & Scan, Move… on TV/Anime) plus `bulkActionForm` hidden forms `#library-bulk-<action>` that library.js already fills and submits, "N Selected" centred (`aria-live`), Delete; from 30rem `[data-bulk-wide]` (the icon row) and no "…". Labels are `max-lg:hidden` with `aria-label`s (an sr-only label overflowed its 1 px box). Proved on phone-app, tablet and desktop in private sessions on 8353: the touch census of the twelve pages went from 34 (phone-app) and 95 (tablet) flagged controls to 10 and 1, each partly under the tab bar or Channels' search bar or behind the open Add sheet (each passes scrolled clear); Monitor from the "…" sent one POST with two items; Move… opened the Move sheet and Done left More disabled. Tests: TestStyleNothingClipsAHitRegion (falsified), TestLibraryPageHasTheMassEditor and TestTheBulkBarOffersMoveBetweenTVAndAnime (the menu, its order, its forms).

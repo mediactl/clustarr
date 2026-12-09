@@ -430,6 +430,12 @@
     var rowsAll = Math.ceil(total / n);
     var sy = window.scrollY;
     var maxDoc = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
+    // While the grid fills, library.js holds the rows still to come in one
+    // Skeleton after the last card (data-grid-pending): the page is the
+    // whole tab's height already, and those rows are not added again.
+    var last = all[placed - 1];
+    var spacer = last && last.nextElementSibling;
+    var reserved = !!(spacer && spacer.hasAttribute('data-grid-pending'));
     var g = {
       n: n,
       placed: placed,
@@ -440,7 +446,8 @@
       travel: Math.max(0, box.height - (h.size || (h.size = h.handle.offsetHeight))),
       gridTop: r0.top + sy,
       maxDoc: maxDoc,
-      yEnd: maxDoc + Math.max(0, rowsAll - placedRows) * pitch,
+      yEnd: reserved ? maxDoc : maxDoc + Math.max(0, rowsAll - placedRows) * pitch,
+      reserved: reserved,
     };
     g.y0 = Math.max(0, g.gridTop - g.trackTop - OFFSET);
     // A grid shorter than three screens is a swipe or two: no handle.
@@ -598,8 +605,9 @@
     drag.waiting = scrollToRow(h, row, f).waiting;
   }
   // scrollToRow puts row under the navigation row, or the page's foot when
-  // the row is past it; a row not placed yet scrolls as far as the grid
-  // goes and waits for it. It returns the row's first card's index.
+  // the row is past it; a row not placed yet scrolls to its place in the
+  // held rows (or, with none held, as far as the grid goes) and waits for
+  // it. It returns the row's first card's index.
   function scrollToRow(h, row, f) {
     var all = cards();
     var rowsAll = Math.ceil(hg.total / hg.n);
@@ -609,7 +617,9 @@
     var first = row;
     var clamped = false;
     if (waiting) {
-      scrollInstant(hg.maxDoc);
+      // Into the held rows, where the row will land, when the Skeleton
+      // holds them; else as far as the grid goes.
+      scrollInstant(hg.reserved ? hg.gridTop + row * hg.pitch - hg.trackTop - OFFSET : hg.maxDoc);
       h.handle.setAttribute('data-pending', '');
     } else {
       // One rect, the row's own: an arithmetic place drifts a few pixels

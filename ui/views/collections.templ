@@ -18,6 +18,7 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 package views
 
 import (
+	"context"
 	"fmt"
 	"net/url"
 	"slices"
@@ -88,6 +89,13 @@ type CollectionEditor struct {
 	Libraries []string
 	// Suggestions are values for a field's value box, by field key.
 	Suggestions map[string][]string
+	// NewType is set on the answer to a change of item type: it carries
+	// the new type's value lists, out of band.
+	NewType bool
+	// FocusName is the control the answer to an editor op puts the focus
+	// on (autofocus, which htmx focuses on swap): a control's name, or
+	// "add-rule@<at>" for a group's Add a condition button; "" for none.
+	FocusName string
 	// Error is why the last save was refused.
 	Error string
 	// Members are a normal collection's members, titled from the library.
@@ -168,10 +176,26 @@ func takesValue(op pb.PlexOperator) bool {
 
 func valueAttrs(e CollectionEditor, field string) templ.Attributes {
 	a := templ.Attributes{"aria-label": "Value"}
-	if len(e.Suggestions[field]) > 0 {
+	if suggestsField(e.Spec.GetItemType(), field) {
 		a["list"] = SuggestionListID(field)
 	}
 	return a
+}
+
+// suggestsField is whether the editor's page holds a value list for the
+// field of an item type: where Plex's own values come from clustarr's
+// metadata (genre, studio, network, label) and the language fields. The
+// page renders those lists once (CollectionEditorPage); an answer holds
+// none, so it asks the data service for nothing.
+func suggestsField(t pb.PlexItemType, key string) bool {
+	switch key {
+	case "genre", "studio", "label":
+		return t == pb.PlexItemType_PLEX_ITEM_TYPE_MOVIE
+	case "show.genre", "show.network", "show.studio", "show.label":
+		return t != pb.PlexItemType_PLEX_ITEM_TYPE_MOVIE
+	}
+	f, ok := plexfilter.Lookup(t, key)
+	return ok && (f.Type == plexfilter.TypeAudioLanguage || f.Type == plexfilter.TypeSubtitleLanguage)
 }
 
 func sortedSuggestionKeys(m map[string][]string) []string {
@@ -272,6 +296,26 @@ func labelledTrigger(readOnly bool, label string) templ.Attributes {
 		a[k] = v
 	}
 	return a
+}
+
+type editorFocusKey struct{}
+
+// withEditorFocus carries the editor's FocusName to the controls under it.
+func withEditorFocus(ctx context.Context, name string) context.Context {
+	return context.WithValue(ctx, editorFocusKey{}, name)
+}
+
+// focusing is attrs with autofocus when name is the control the editor's
+// answer puts the focus on (CollectionEditor.FocusName).
+func focusing(ctx context.Context, name string, attrs templ.Attributes) templ.Attributes {
+	if f, _ := ctx.Value(editorFocusKey{}).(string); f == "" || f != name {
+		return attrs
+	}
+	out := templ.Attributes{"autofocus": true}
+	for k, v := range attrs {
+		out[k] = v
+	}
+	return out
 }
 
 // editorOpAttrs make a button post the form back for one editor op.
@@ -498,6 +542,34 @@ templ CollectionEditorPage(e CollectionEditor) {
 	@collectionsShell(editorTitle(e)) {
 		<h1 class="mb-6">{ editorTitle(e) }</h1>
 		@CollectionEditorForm(e)
+		// The value lists are the page's, outside #collection-editor: every
+		// editor answer used to carry them again (9,259 options for a
+		// 3-condition filter). A field's list is found by id, wherever the
+		// redraw puts the box.
+		<datalist id="collection-libraries">
+			for _, l := range e.Libraries {
+				<option value={ l }></option>
+			}
+		</datalist>
+		@suggestionLists(e, false)
+	}
+}
+
+// suggestionLists are the value lists of the editor's item type. Only the
+// answer to a change of item type carries them (oob: swapped over the
+// page's, whose values are the old type's); every other answer holds none.
+templ suggestionLists(e CollectionEditor, oob bool) {
+	for _, k := range sortedSuggestionKeys(e.Suggestions) {
+		<datalist
+			id={ SuggestionListID(k) }
+			if oob {
+				hx-swap-oob="true"
+			}
+		>
+			for _, v := range e.Suggestions[k] {
+				<option value={ v }></option>
+			}
+		</datalist>
 	}
 }
 
@@ -505,6 +577,7 @@ templ CollectionEditorPage(e CollectionEditor) {
 // condition's field redraws it (op=refresh), so each row offers the
 // operators its field takes.
 templ CollectionEditorForm(e CollectionEditor) {
+	{{ ctx = withEditorFocus(ctx, e.FocusName) }}
 	<form
 		id="collection-editor"
 		method="post"
@@ -520,6 +593,7 @@ templ CollectionEditorForm(e CollectionEditor) {
 			class="space-y-8"
 			hx-post="/library/collections/editor?op=refresh"
 			hx-trigger="change[target.name==='itemType'||target.name==='kind'||target.name==='visibility.managed'||target.name.endsWith('.field')||target.name.endsWith('.url')]"
+			hx-vals="js:{focus: window.event && window.event.target ? window.event.target.name : ''}"
 			hx-target="#collection-editor"
 			hx-swap="outerHTML"
 		>
@@ -548,18 +622,6 @@ templ CollectionEditorForm(e CollectionEditor) {
 			}
 			@editorImages(e)
 			@editorSettings(e)
-			<datalist id="collection-libraries">
-				for _, l := range e.Libraries {
-					<option value={ l }></option>
-				}
-			</datalist>
-			for _, k := range sortedSuggestionKeys(e.Suggestions) {
-				<datalist id={ SuggestionListID(k) }>
-					for _, v := range e.Suggestions[k] {
-						<option value={ v }></option>
-					}
-				</datalist>
-			}
 			<div class="flex gap-2">
 				@button.Button(button.Props{Type: button.TypeSubmit, Attributes: templ.Attributes{"data-action": "save-collection"}}) {
 					Save
@@ -586,6 +648,9 @@ templ CollectionEditorForm(e CollectionEditor) {
 			</div>
 		</div>
 	</form>
+	if e.NewType {
+		@suggestionLists(e, true)
+	}
 }
 
 templ editorGeneral(e CollectionEditor) {
@@ -649,7 +714,7 @@ templ editorGeneral(e CollectionEditor) {
 // (its library, item type and kind never change).
 templ editorSelect(id, name, label string, choices []Choice, value string, readOnly bool) {
 	@selectcomp.Select(selectcomp.Props{ID: id, Name: name, DefaultValue: value, Items: choiceItems(choices), ReadOnly: readOnly}) {
-		@selectcomp.Trigger(selectcomp.TriggerProps{Class: "w-full", Attributes: labelledTrigger(readOnly, label)}) {
+		@selectcomp.Trigger(selectcomp.TriggerProps{Class: "w-full", Attributes: focusing(ctx, name, labelledTrigger(readOnly, label))}) {
 			@selectcomp.Value()
 		}
 		@selectcomp.Content() {
@@ -670,7 +735,7 @@ templ editorFilter(e CollectionEditor) {
 			<div class="w-72">
 				@editorSelect("collection-match", "match", "Match", matchChoices, filterMatch(e), false)
 			</div>
-			@button.Button(button.Props{Type: button.TypeButton, Variant: button.VariantOutline, Size: button.SizeSm, Attributes: editorOpAttrs("add-rule", "", "Add a condition")}) {
+			@button.Button(button.Props{Type: button.TypeButton, Variant: button.VariantOutline, Size: button.SizeSm, Attributes: focusing(ctx, "add-rule@", editorOpAttrs("add-rule", "", "Add a condition"))}) {
 				@icon.Icon("plus")()
 				Condition
 			}
@@ -717,7 +782,7 @@ templ editorGroup(e CollectionEditor, i int, r *pb.PlexFilterRule) {
 			<div class="w-72">
 				@editorSelect(fmt.Sprintf("collection-rule-%d-match", i), fmt.Sprintf("rule.%d.match", i), "Group match", matchChoices, plexfilter.Word(r.GetMatch()), false)
 			</div>
-			@button.Button(button.Props{Type: button.TypeButton, Variant: button.VariantOutline, Size: button.SizeSm, Attributes: editorOpAttrs("add-rule", strconv.Itoa(i), "Add a condition to the group")}) {
+			@button.Button(button.Props{Type: button.TypeButton, Variant: button.VariantOutline, Size: button.SizeSm, Attributes: focusing(ctx, "add-rule@"+strconv.Itoa(i), editorOpAttrs("add-rule", strconv.Itoa(i), "Add a condition to the group"))}) {
 				@icon.Icon("plus")()
 				Condition
 			}
@@ -736,8 +801,8 @@ templ editorCondition(e CollectionEditor, prefix string, c *pb.PlexCondition, at
 	// remove), one row from it: on one row at every width the value box
 	// was 40px wide on a portrait tablet.
 	<div class="grid grid-cols-2 items-start gap-2 xl:grid-cols-[13rem_11rem_minmax(10rem,1fr)_auto]" data-editor-condition={ at }>
-		@conditionSelect(prefix+"field", "Field", fieldChoices(e.Spec.GetItemType()), c.GetField())
-		@conditionSelect(prefix+"operator", "Operator", operatorChoices(e.Spec.GetItemType(), c.GetField()), plexfilter.Word(c.GetOperator()))
+		@ruleSelect(prefix+"field", "Field", fieldChoices(e.Spec.GetItemType()), c.GetField())
+		@ruleSelect(prefix+"operator", "Operator", operatorChoices(e.Spec.GetItemType(), c.GetField()), plexfilter.Word(c.GetOperator()))
 		<div class="col-span-2 flex items-start gap-2 xl:contents">
 			if takesValue(c.GetOperator()) {
 				@input.Input(input.Props{Name: prefix + "value", Value: c.GetValue(), Class: "min-w-0 flex-1", Attributes: valueAttrs(e, c.GetField())})
@@ -749,6 +814,26 @@ templ editorCondition(e CollectionEditor, prefix string, c *pb.PlexCondition, at
 			}
 		</div>
 	</div>
+}
+
+// ruleSelect is a condition's select (conditionSelect's own, which the
+// library filter's rows use), the control an editor answer may put the
+// focus on.
+templ ruleSelect(name, label string, choices []Choice, value string) {
+	@selectcomp.Select(selectcomp.Props{ID: "filter-" + name, Name: name, DefaultValue: value, Items: choiceItems(choices)}) {
+		@selectcomp.Trigger(selectcomp.TriggerProps{Class: "w-full", Attributes: focusing(ctx, name, templ.Attributes{"aria-label": label})}) {
+			@selectcomp.Value(selectcomp.ValueProps{Placeholder: label})
+		}
+		@selectcomp.Content() {
+			@selectcomp.Group() {
+				for _, c := range choices {
+					@selectcomp.Item(selectcomp.ItemProps{Value: c.Key}) {
+						{ c.Label }
+					}
+				}
+			}
+		}
+	}
 }
 
 // editorTMDB is a TMDB collection's one field: its id. Read-only once the
@@ -862,7 +947,7 @@ templ editorImage(name, label, value, preview, size string) {
 			{ label }
 		}
 		<div class="flex gap-2">
-			@input.Input(input.Props{ID: "collection-" + name, Name: name + ".url", Type: "url", Value: value, Placeholder: "https://"})
+			@input.Input(input.Props{ID: "collection-" + name, Name: name + ".url", Type: "url", Value: value, Placeholder: "https://", Attributes: focusing(ctx, name+".url", nil)})
 			if value != "" {
 				@button.Button(button.Props{Type: button.TypeButton, Variant: button.VariantGhost, Size: button.SizeIcon, Attributes: editorOpAttrs("clear-image", name, "Clear the "+name)}) {
 					@icon.Icon("x")()

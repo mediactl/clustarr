@@ -67,7 +67,7 @@ func staticURL(ctx context.Context, name string) string {
 var headScripts = []string{
 	"boost.js", "lens.js", "jump.js", "find.js", "settings.js", "library.js", "navcache.js", "art.js", "portals.js",
 	"livetv.js", "listselect.js", "guide.js", "dashboard.js", "confirm.js", "shell.js",
-	"feedback.js", "rowselect.js", "rowmenu.js", "hubs.js", "parallax.js", "glass.js",
+	"feedback.js", "rowselect.js", "rowmenu.js", "actionbar.js", "hubs.js", "parallax.js", "glass.js",
 	"modal.js", "pwa.js",
 }
 

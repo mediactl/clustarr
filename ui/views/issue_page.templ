@@ -215,7 +215,7 @@ templ issueHero(v IssueView) {
 // issueBookmark is the movie page's bookmark for the issue: filled when
 // monitored, and the form that flips it, returning here.
 templ issueBookmark(iss IssueRow) {
-	<form method="post" action={ templ.URL(iss.MonitorURL()) } class="contents">
+	<form method="post" action={ templ.URL(iss.MonitorURL()) } class="contents" { bookmarkFormAttrs(iss.MonitorURL())... }>
 		<input type="hidden" name="return" value={ iss.URL() }/>
 		<input type="hidden" name="monitored" value={ fmt.Sprintf("%t", !iss.Monitored) }/>
 		@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantGhost, Size: button.SizeIconLg, Attributes: templ.Attributes{"data-action": "set-monitored", "aria-label": bookmarkLabel(iss.Monitored), "title": bookmarkLabel(iss.Monitored)}}) {

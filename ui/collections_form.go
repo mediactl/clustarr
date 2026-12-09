@@ -283,6 +283,51 @@ func editorOp(spec *pb.PlexCollection, op, at string) error {
 	return nil
 }
 
+// editorFocusBefore is, before the op is applied, the control an answer to
+// a remove puts the focus on: the Add a condition button of the group the
+// condition was in ("add-rule@<group>"), or of the filter ("add-rule@")
+// when it was a top-level one, a group, or the last of its group (which
+// goes with it).
+func editorFocusBefore(spec *pb.PlexCollection, op, at string) string {
+	if op != "remove" {
+		return ""
+	}
+	outer, inner, nested := strings.Cut(at, ".")
+	i, err := ruleIndex(spec, outer)
+	if err != nil || !nested {
+		return "add-rule@"
+	}
+	if _, err := strconv.Atoi(inner); err != nil || len(spec.Filter.Rules[i].Rules) <= 1 {
+		return "add-rule@"
+	}
+	return "add-rule@" + outer
+}
+
+// editorFocusAfter is the control the answer to op puts the focus on,
+// once the op is applied (CollectionEditor.FocusName): the first field of
+// the condition an add made, what editorFocusBefore said for a remove, and
+// for a redraw the control whose change asked for it (named, by the form,
+// in asked).
+func editorFocusAfter(spec *pb.PlexCollection, op, at, before, asked string) string {
+	rules := spec.GetFilter().GetRules()
+	switch op {
+	case "add-rule":
+		if at == "" {
+			return fmt.Sprintf("rule.%d.field", len(rules)-1)
+		}
+		if i, err := ruleIndex(spec, at); err == nil {
+			return fmt.Sprintf("rule.%d.%d.field", i, len(rules[i].Rules)-1)
+		}
+	case "add-group":
+		return fmt.Sprintf("rule.%d.0.field", len(rules)-1)
+	case "remove":
+		return before
+	case "refresh":
+		return asked
+	}
+	return ""
+}
+
 // removeAt is s without its element i. (Not slices.Delete: TestUINeverWrites
 // refuses any call named Delete outside ui/actions.)
 func removeAt[T any](s []T, i int) []T {
