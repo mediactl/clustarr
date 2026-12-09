@@ -17,7 +17,11 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 package views
 
-import "github.com/mediactl/clustarr/pkg/mediakind"
+import (
+	"strings"
+
+	"github.com/mediactl/clustarr/pkg/mediakind"
+)
 
 // squareArt reports whether kind's main image is square: an artist's
 // fanart.tv thumb, an album's cover and an audiobook's cover are 1:1, which
@@ -47,4 +51,17 @@ func artThumbClass(kind mediakind.Kind) string {
 		return "h-12 w-12 rounded-sm bg-muted"
 	}
 	return "h-12 w-8 rounded-sm bg-muted"
+}
+
+// artSlotKind is the kind an image key names ("movie/<uid>/poster" is a
+// movie's: cards.ArtKeyOf), the data-art-slot of the slot its image lands
+// in, which picks the glyph the slot's stand-in draws (style guide §7.5;
+// input.css, "Artwork placeholders"). A key naming no kind gives "", the
+// tile alone.
+func artSlotKind(artKey string) string {
+	kind, _, ok := strings.Cut(artKey, "/")
+	if !ok {
+		return ""
+	}
+	return kind
 }

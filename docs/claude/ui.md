@@ -498,6 +498,96 @@ found in the browser:
 census of every control per page (scratchpad `pwkit/states.js`), and a
 real mouse press sampled for the spring and the light's place.
 
+**An item's art stands on a placeholder until it lands** (owner,
+2026-12-08: "We also need placeholders for library items like movies,
+series, etc until the image loads"; then, while a first build was under
+way: "Consider using the following for the placeholder content as a start:
+https://shadcn-templ.com/docs/components/skeleton"; style guide §7.5).
+Every slot where a library item shows art -- a library card's poster of
+every kind, an item's hero banner and wide art, its poster, portrait, cover
+and still, an artist's album tiles and an author's book tiles, Add New's
+results, Find's thumbnails, a collection's rows, members and image preview
+-- has two looks. Loading: shadcn-templ's Skeleton itself
+(`views.artSkeleton`, the vendored `@skeleton.Skeleton`) before the image,
+filling the slot under it in the slot's shape, themed in a slot to the
+art's opaque `--art-fill` (`--platter-solid-2`; the app's `--fill-4`
+skeleton line is the near-black wall it replaced) and pulsing as the
+component does, no glyph on it. Final -- no art (`data-art-empty`, a card's
+`data-poster="none"`) or a failed load (`data-art-failed`): the tile and
+the kind's glyph in `--art-ink`, static, a 2:3 poster with no art adding
+its title. An image that is its own slot (the hero's art, which
+`detail.templ` draws and another batch owned this round; a collection's
+thumbnails) pulses its own box with the same animation over its tile.
+**What changed between the two builds, and why.** The first build (before
+the owner's second message) ruled one static stand-in for all three states,
+the tile and the glyph from pseudo-elements, "no shimmer, no pulse", after
+the Live TV guide's static tiles. The owner then pointed at the Skeleton as
+the starting point, and his standing preference is to compose from
+shadcn-templ's own components and theme them. The second build keeps what
+was sound -- the hooked slots, the capture listener, no broken glyph or alt
+text, the final tile and glyph, the title on a 2:3 poster with no art,
+transparent art never showing a stand-in, the guard -- and makes loading the
+component: a pulse says "coming", the still glyph says "there is none",
+which the first build could not tell apart. The pulse must end, so the
+marks had to become dependable: `art.js` now also sweeps a slot whose
+image is complete but unmarked after every `htmx:afterSettle` and
+`htmx:historyRestore`, and a `MutationObserver` on the two marks puts back
+one idiomorph strips (proved by morphing a loaded card with a mark-less
+copy: the mark is back before the next frame); the Skeleton is
+`display: none` once marked, pulses only while `art.js` runs
+(`html[data-art-watch]`), and stops after 15 runs (30 s), the backstop for
+any mark still missed. Off-screen cards under `content-visibility: auto`
+have no style, so no animation: Movies with images held runs 27 pulses on
+a phone, 56 on a desktop, and none once the images in view have landed,
+after a boosted navigation and Back, after the kept tab is put back, after
+a reload (7 linger in the band Chrome renders beyond the lazy-load
+margin, for at most 30 s). Note that a script measuring every card's rect
+(the QA kit's frame sampler) styles every skipped card and starts every
+pulse; the bound ends them. Reduce Motion: no pulse. Cost against the
+first build, medians of seven runs in a private browser on a loaded shared
+machine: elements on a filled Movies 20,564 to 21,859 (one per card); the
+fill's style 922 to 1,057 ms, task 3,506 to 3,705; a 12-step scroll
+unchanged (style 2,099/2,073, task 7,447/7,704); inside the first build's
+own spread, and a pseudo-element variant of the Skeleton for grid cards
+measured the same, so the component stays everywhere. CLS 0 on arrival.
+Guard: `TestEveryItemImageStandsInASlot` (a wrapping slot whose image can
+load holds one Skeleton before it; a slot with no art holds none and says
+so), falsified by dropping the Skeleton from `views.poster` and from a
+library card, by dropping `data-art-empty`, and by hiding rather than
+removing the ended Skeleton.
+**QA of the second build, and the repair** (2026-12-08). QA found the grid
+slower than without placeholders (desktop Movies, medians of six: fill
+style +54%, scroll style +90%, scroll task +27%), a tablet keeping 16
+loaded slots unmarked for some seconds after a big scroll, and a failed
+title logo drawing the broken-image glyph and its alt text over the hero.
+Measured one cause at a time (CDP trace thread time, which a loaded host
+inflates less than wall time): the pulse from the first paint started one
+composited animation on every card a scroll renders (1,099 in a 12-step
+scroll; a still Skeleton cost what the base did; running pulses cost no
+main-thread frame), a mark per landing cost a style pass each (102 to 62),
+and the Skeleton leaving the layout on each mark cost +41% layout; the
+stacking context and the `:is()` selectors were not measurable. Repair:
+the Skeleton is still until `art.js` marks its slot `data-art-wait` -- on
+screen (`checkVisibility` passes over a skipped card unread) and not
+landed a second after the page last settled or scrolled -- and only then
+runs the component's pulse (so a quick image never pulses and a scroll
+starts none; the ones still loading pulse a second after it rests); a
+failure is marked at once, landings together when idle (at most 500 ms);
+the ended Skeleton is `visibility: hidden; animation: none`, not
+`display: none`; `html[data-art-watch]` is gone (the wait needs the
+script anyway); every rule ends in a hook of its own, the Skeleton
+carrying `data-art-skeleton`. The wait check also sweeps complete
+unmarked images, the late marks QA saw (rerun: none, tablet and desktop).
+A failed title logo is `display: none` and the heading it kept for a
+screen reader comes back in the hero's Display style (CSS on the marks;
+`detail.templ` untouched). Against the base after the repair: no pulse
+started by the fill or the scroll; trace fill style +6%, scroll style -3%,
+scroll layout 0%, scroll task +2%; QA's counters fill style 0%, fill task
++1%, scroll style +6%, scroll task +1%. Guard additions: the still and
+waiting Skeleton rules, the hidden end, the logo fallback, no `:is()` list
+in the block; falsified by a pulse from the first paint, an `:is()` list
+put back, the logo fallback's sibling combinator narrowed, and the
+Skeleton without its hook.
 **Cheap :has** (owner, 2026-12-08: "fix the performance problem"). On a
 library tab of 1,295 cards every element added anywhere -- a toast, a menu,
 a swap, the card action bar -- cost about 95 ms of style, and an insertion

@@ -209,8 +209,9 @@ templ LibraryFindResults(tab cards.Tab, q string, items []cards.LibraryItem) {
 							Class:      "rounded-none px-3 py-1.5 hover:bg-accent hover:text-accent-foreground data-[find-active]:bg-accent data-[find-active]:text-accent-foreground",
 							Attributes: findRowAttrs(li),
 						}) {
-							@item.Media(item.MediaProps{Variant: item.MediaVariantImage, Class: artThumbClass(li.Kind)}) {
+							@item.Media(item.MediaProps{Variant: item.MediaVariantImage, Class: artThumbClass(li.Kind), Attributes: templ.Attributes{"data-art-slot": "", "data-art-empty": li.Poster == ""}}) {
 								if li.Poster != "" {
+									@artSkeleton()
 									<img src={ templ.URL(li.Poster) } data-art={ li.ArtKey } alt="" loading="lazy" class="size-full object-cover"/>
 								}
 							}

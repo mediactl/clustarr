@@ -6389,6 +6389,254 @@ a:not([data-slot], .glass, [class*="rounded"], [data-tabbar] a, [data-toptabs] a
   text-align: center;
 }
 
+/* --- Artwork placeholders (style guide §7.5) ------------------------------ */
+/* The owner, 2026-12-08: "We also need placeholders for library items like
+   movies, series, etc until the image loads", then "Consider using the
+   following for the placeholder content as a start:
+   https://shadcn-templ.com/docs/components/skeleton". A slot has two looks.
+   Loading -- an image is on its way: shadcn-templ's Skeleton
+   (views.artSkeleton) fills the slot under the image, in the slot's shape,
+   still at first and pulsing as the component does once the wait is one
+   someone sees (art.js's data-art-wait: on screen and not landed a second
+   after the page last settled or scrolled). Final -- no art (data-art-empty, a card's
+   data-poster="none") or a failed load (data-art-failed): an opaque tile
+   (--art-fill) with the kind's glyph centred in a quiet ink (--art-ink), a
+   2:3 poster with no art adding its title under the glyph; static. Nothing
+   waits on a script to show the art: the Skeleton is under the image, so an
+   image whose load nobody saw still shows. art.js marks the slot once its
+   image has loaded (the Skeleton is hidden and still, so no pulse
+   runs under the art and a transparent image shows the page through) or
+   failed (the image is hidden, so neither the broken-image glyph nor its
+   alt text is drawn; the alt stays for VoiceOver), and sweeps a slot whose
+   image is complete but unmarked. A slot is [data-art-slot] (its value the
+   item's kind, which picks the glyph; "" for the tile alone, a thumbnail
+   beside its name) or a library card's [data-card-poster] (its card's
+   data-kind picks the glyph). An image that is its own slot -- the hero's
+   art (detail.templ draws it), a collection's thumbnails and image preview
+   -- has the tile as its own background, under its own mask, and pulses
+   its own box on the same wait. The glyph is the slot's ::after (the art's
+   ::before is the parallax sheen). A page's blurred backdrop has none: its
+   stand-in is the canvas it fades into. */
+:root {
+  --art-fill: var(--platter-solid-2);
+  --art-ink: var(--label-4);
+  --art-glyph-size: min(30%, 2.75rem);
+  /* The Skeleton's pulse is the component's (Tailwind's pulse, 2 s), run
+     at most this many times: a slot whose mark was missed, or whose image
+     never answers, stops in 30 s. */
+  --art-pulse-runs: 15;
+  --art-glyph-film: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect width='18' height='18' x='3' y='3' rx='2'/%3E%3Cpath d='M7 3v18'/%3E%3Cpath d='M3 7.5h4'/%3E%3Cpath d='M3 12h18'/%3E%3Cpath d='M3 16.5h4'/%3E%3Cpath d='M17 3v18'/%3E%3Cpath d='M17 7.5h4'/%3E%3Cpath d='M17 16.5h4'/%3E%3C/svg%3E");
+  --art-glyph-tv: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m17 2-5 5-5-5'/%3E%3Crect width='20' height='15' x='2' y='7' rx='2'/%3E%3C/svg%3E");
+  --art-glyph-person: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='8' r='5'/%3E%3Cpath d='M20 21a8 8 0 0 0-16 0'/%3E%3C/svg%3E");
+  --art-glyph-music: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 18V5l12-2v13'/%3E%3Ccircle cx='6' cy='18' r='3'/%3E%3Ccircle cx='18' cy='16' r='3'/%3E%3C/svg%3E");
+  --art-glyph-book: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H19a1 1 0 0 1 1 1v18a1 1 0 0 1-1 1H6.5a1 1 0 0 1 0-5H20'/%3E%3C/svg%3E");
+  --art-glyph-comic: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m20 13.7-2.1-2.1a2 2 0 0 0-2.8 0L9.7 17'/%3E%3Cpath d='M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H19a1 1 0 0 1 1 1v18a1 1 0 0 1-1 1H6.5a1 1 0 0 1 0-5H20'/%3E%3Ccircle cx='10' cy='8' r='2'/%3E%3C/svg%3E");
+  --art-glyph-audiobook: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 14h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a9 9 0 0 1 18 0v7a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3'/%3E%3C/svg%3E");
+  --art-glyph-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect width='18' height='18' x='3' y='3' rx='2' ry='2'/%3E%3Ccircle cx='9' cy='9' r='2'/%3E%3Cpath d='m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21'/%3E%3C/svg%3E");
+}
+/* Each kind's glyph, the one its tab and Add New draw (Lucide's, at the
+   empty-state weight, §6.1), named by the slot or by the card's kind. */
+[data-kind="movie"] [data-card-poster],
+[data-art-slot="movie"] {
+  --art-glyph: var(--art-glyph-film);
+}
+:is([data-kind="series"], [data-kind="episode"]) [data-card-poster],
+:is([data-art-slot="series"], [data-art-slot="episode"]) {
+  --art-glyph: var(--art-glyph-tv);
+}
+:is([data-kind="artist"], [data-kind="author"]) [data-card-poster],
+:is([data-art-slot="artist"], [data-art-slot="author"]) {
+  --art-glyph: var(--art-glyph-person);
+}
+[data-kind="album"] [data-card-poster],
+[data-art-slot="album"] {
+  --art-glyph: var(--art-glyph-music);
+}
+[data-kind="book"] [data-card-poster],
+[data-art-slot="book"] {
+  --art-glyph: var(--art-glyph-book);
+}
+:is([data-kind="comic"], [data-kind="issue"]) [data-card-poster],
+:is([data-art-slot="comic"], [data-art-slot="issue"]) {
+  --art-glyph: var(--art-glyph-comic);
+}
+[data-kind="audiobook"] [data-card-poster],
+[data-art-slot="audiobook"] {
+  --art-glyph: var(--art-glyph-audiobook);
+}
+/* The slot is a stacking context of its own, so its Skeleton and its glyph
+   sit above its tile and below the image. In a layer under the utilities,
+   so a slot a view positions keeps its own position. Every selector here
+   ends in a hook of its own ([data-art-skeleton], [data-art-slot],
+   [data-card-poster], img), never an :is() list: a grid styles 1,295 cards,
+   and a rule the browser cannot file under one attribute is tried on every
+   element it styles. */
+@layer components {
+  [data-art-slot]:not(img),
+  [data-card-poster] {
+    position: relative;
+    isolation: isolate;
+  }
+}
+/* Loading: the slot is clear and the Skeleton fills it, in its shape (the
+   slot's corners; a portrait's circle clips it), under the image. Themed
+   here, in a slot, as the art's own opaque tile, not the app's --fill-4
+   line, which on the canvas is the near-black wall it replaced: at the
+   pulse's trough (opacity .5) the canvas or the glass behind the slot
+   shows through. */
+[data-art-slot]:not(img),
+[data-card-poster] {
+  background-color: transparent;
+}
+[data-art-skeleton] {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background: var(--art-fill);
+  animation: none;
+}
+/* It pulses for a wait someone sees, not for every image on its way: an
+   image that lands within a second never pulses, and a scroll through a
+   library tab starts no pulse on the band of cards each step renders
+   (each would start a composited animation). art.js marks a slot
+   data-art-wait when it is on screen and its image has not landed a second
+   after the page last settled or scrolled. Then the Skeleton runs the
+   component's own pulse, at most 15 times. */
+[data-art-wait] > [data-art-skeleton] {
+  animation: var(--animate-pulse);
+  animation-iteration-count: var(--art-pulse-runs);
+}
+/* Landed or failed (art.js): the Skeleton is hidden and still, so no
+   animation runs under the art and art with an alpha channel shows the page
+   through. Hidden, not removed: a box taken out of the layout cost a scroll
+   through Movies a layout per landing (+41% layout, QA, 2026-12-08). */
+[data-art-loaded] > [data-art-skeleton],
+[data-art-failed] > [data-art-skeleton] {
+  visibility: hidden;
+  animation: none;
+}
+/* Final: no art, or a failed load. The tile and the kind's glyph, static. */
+[data-art-slot][data-art-empty]:not(img),
+[data-art-slot][data-art-failed]:not(img),
+[data-card-poster][data-art-failed],
+[data-poster="none"] [data-card-poster] {
+  background-color: var(--art-fill);
+}
+[data-art-slot][data-art-empty]:not(img, [data-art-slot=""])::after,
+[data-art-slot][data-art-failed]:not(img, [data-art-slot=""])::after,
+[data-card-poster][data-art-failed]::after,
+[data-poster="none"] [data-card-poster]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background-color: var(--art-ink);
+  mask: var(--art-glyph, var(--art-glyph-image)) center / var(--art-glyph-size) no-repeat;
+}
+/* An image that is its own slot: the tile alone, under the image's mask
+   (the hero's art fades into the page, and so does its stand-in), pulsing
+   its own box with the Skeleton's animation on the same wait. */
+img[data-art-slot],
+[data-hero-banner] > img,
+[data-hero-art] > img {
+  background-color: var(--art-fill);
+}
+img[data-art-wait]:not([data-art-loaded], [data-art-failed]) {
+  animation: var(--animate-pulse);
+  animation-iteration-count: var(--art-pulse-runs);
+}
+/* An image's alt text is never drawn into its slot (the alt stays for
+   VoiceOver). */
+[data-art-slot] > img,
+[data-card-poster] > img,
+[data-hero-banner] > img,
+[data-hero-art] > img,
+img[data-art-slot],
+img[data-hero-logo] {
+  color: transparent;
+}
+/* Landed: art with an alpha channel shows the page through itself, never
+   the tile. Failed: the slot is what is left; an image that is its own
+   slot keeps its tile and its mask, its broken-image glyph replaced by
+   nothing. */
+img[data-art-loaded] {
+  background-color: transparent;
+}
+[data-art-slot][data-art-failed] > img,
+[data-card-poster][data-art-failed] > img {
+  visibility: hidden;
+}
+img[data-art-failed] {
+  content: linear-gradient(transparent, transparent);
+}
+/* A title logo that fails is not drawn at all, and the title it stood for
+   comes back in type: the page's heading, which the logo kept for a screen
+   reader alone (detail.templ draws it after the logo), takes its place, as
+   on a page whose item has no logo. A phone's banner logo is the same
+   image, so its twin beside the heading fails with it. */
+img[data-hero-logo][data-art-failed] {
+  display: none;
+}
+img[data-hero-logo][data-art-failed] ~ h1[data-display] {
+  position: static;
+  width: auto;
+  height: auto;
+  margin: 0;
+  padding: 0 0 0.25rem;
+  overflow: visible;
+  clip: auto;
+  clip-path: none;
+  white-space: normal;
+  /* The Display style a title in type takes in the hero (its own rule
+     passes over the .sr-only heading). */
+  font-size: var(--text-display);
+  line-height: var(--lh-display);
+  --tracking: var(--ls-display);
+  font-weight: 700;
+}
+/* No art: a poster names its item under the glyph (the TV app's title
+   card); square art (an artist, an album, an audiobook) draws the glyph
+   alone, as the Music app does, its name under it on the page. */
+[data-art-none] {
+  position: absolute;
+  inset-inline: 0;
+  top: 62%;
+}
+[data-kind="artist"] [data-art-none],
+[data-kind="album"] [data-art-none],
+[data-kind="audiobook"] [data-art-none] {
+  display: none;
+}
+/* A portrait is a circle whatever its art's shape: the slot fills it, so
+   the glyph is at its centre. */
+[data-portrait] > [data-art-slot] {
+  height: 100%;
+  aspect-ratio: auto;
+}
+/* Monitoring is the art's dim (§7.4), the stand-in's too: a grid card's
+   poster is dimmed whole; an album or a book tile dims its children (its
+   Skeleton among them), so its slot dims its own tile and glyph. */
+:is([data-album-tile], [data-book-tile])[data-monitored="false"] [data-art-slot]:is([data-art-empty], [data-art-failed]) {
+  background-color: color-mix(in srgb, var(--art-fill) 65%, var(--canvas));
+}
+:is([data-album-tile], [data-book-tile])[data-monitored="false"] [data-art-slot]::after {
+  opacity: 0.65;
+}
+@media (prefers-contrast: more) {
+  :root {
+    --art-ink: var(--label-3);
+  }
+}
+/* Reduce Motion: the Skeleton holds still, at full strength. */
+@media (prefers-reduced-motion: reduce) {
+  [data-art-wait] > [data-art-skeleton],
+  img[data-art-wait]:not([data-art-loaded], [data-art-failed]) {
+    animation: none;
+  }
+}
+
 /* --- Item pages ------------------------------------------------------------ */
 /* The page backdrop (an item's fanart, ui/views/detail.templ's hero): the
    art fills the viewport behind everything, fixed so the page scrolls over
