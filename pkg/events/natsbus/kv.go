@@ -239,14 +239,24 @@ func (k *kvHandle) Watch(ctx context.Context, pattern string, opts ...events.Wat
 	case o.FromRevision > 0:
 		wopts = append(wopts, jetstream.ResumeFromRevision(o.FromRevision))
 	}
+	// A replay of a wildcard's keys is a whole read: one at a time on the
+	// connection, until its initial values are off the wire (wholeread.go).
+	release := func() {}
+	if replaysMany(pattern, o.UpdatesOnly) {
+		if release, err = k.bus.reads.enter(ctx, "watch "+k.name+"/"+pattern); err != nil {
+			return nil, fmt.Errorf("natsbus: watch %s/%s: wait for the bus's whole read: %w", k.name, pattern, err)
+		}
+	}
 	w, err := kv.Watch(ctx, pattern, wopts...)
 	if err != nil {
+		release()
 		return nil, kvError("watch", k.name, pattern, err)
 	}
 	out := make(chan events.Entry)
 	q := evqueue.New[events.Entry]()
 	go func() {
 		defer q.Close()
+		defer release()
 		defer func() { _ = w.Stop() }()
 		for {
 			select {
@@ -258,7 +268,8 @@ func (k *kvHandle) Watch(ctx context.Context, pattern string, opts ...events.Wat
 				}
 				if e == nil {
 					// The watcher's own mark that the initial values are
-					// delivered.
+					// delivered: the whole read is off the wire.
+					release()
 					if o.MarkSynced {
 						q.Push(events.Entry{Bucket: k.name, Operation: events.KVSynced})
 					}
@@ -278,7 +289,12 @@ func (k *kvHandle) Keys(ctx context.Context) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
+	release, err := k.bus.reads.enter(ctx, "keys "+k.name)
+	if err != nil {
+		return nil, fmt.Errorf("natsbus: keys %s: wait for the bus's whole read: %w", k.name, err)
+	}
 	keys, err := kv.Keys(ctx)
+	release()
 	if errors.Is(err, jetstream.ErrNoKeysFound) {
 		return nil, nil
 	}
@@ -296,6 +312,11 @@ func (k *kvHandle) Entries(ctx context.Context) ([]events.Entry, error) {
 	if err != nil {
 		return nil, err
 	}
+	release, err := k.bus.reads.enter(ctx, "entries "+k.name)
+	if err != nil {
+		return nil, fmt.Errorf("natsbus: entries %s: wait for the bus's whole read: %w", k.name, err)
+	}
+	defer release()
 	w, err := kv.WatchAll(ctx, jetstream.IgnoreDeletes())
 	if err != nil {
 		return nil, kvError("entries", k.name, ">", err)

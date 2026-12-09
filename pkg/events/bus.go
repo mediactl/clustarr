@@ -547,6 +547,15 @@ type KV interface {
 	// WatchUpdatesOnly skips the current values; WatchFromRevision starts at
 	// a revision. The channel is closed when ctx is cancelled or the bus
 	// closes.
+	//
+	// A watch that replays the values of a wildcard's keys is a whole read
+	// of the bucket, as Keys and Entries are, and natsbus makes one at a
+	// time on its connection: another waits, until the first's initial
+	// values are off the wire, or for ctx. nats-server sends a whole read
+	// up to its flow-control window ahead of the client (32 MiB) and cuts
+	// a client past 64 MiB as a slow consumer, so two at once to a busy
+	// process lose its connection: the manager at each start on talos
+	// until 2026-12-08.
 	Watch(ctx context.Context, pattern string, opts ...WatchOption) (<-chan Entry, error)
 
 	// Keys lists every live key, sorted. An empty bucket is no keys and no
@@ -681,7 +690,8 @@ type ObjectStore interface {
 	Info(ctx context.Context, name string) (ObjectInfo, error)
 
 	// List returns the info of every object whose name starts with prefix,
-	// sorted by name.
+	// sorted by name. A prefix of whole segments ("movie/<uid>/") reads
+	// only its records; any other is a whole read of the index (KV.Entries).
 	List(ctx context.Context, prefix string) ([]ObjectInfo, error)
 
 	// Watch replays the latest info of every object (a replay may include
@@ -692,11 +702,20 @@ type ObjectStore interface {
 	// WatchFromRevision is ErrWatchOptionUnsupported. The channel closes on
 	// ctx, Close, or a watch the broker cannot resume -- not on a plain
 	// reconnect. An index re-created under a running watch is skipped
-	// silently: compare Status().Created (research E9).
+	// silently: compare Created (research E9). The replay is a whole read
+	// of the index (KV.Watch).
 	Watch(ctx context.Context, opts ...WatchOption) (<-chan ObjectEvent, error)
 
+	// Created is when the store's index was created: one read of the index
+	// bucket's state, none of its records. A watcher compares it to notice
+	// an index created again under its watch.
+	Created(ctx context.Context) (time.Time, error)
+
 	// Status reports the store's index creation time, the bytes its live
-	// objects hold and its budget.
+	// objects hold and its budget. The bytes are a sum over every record,
+	// so Status is a whole read of the index (KV.Entries): on talos the
+	// artwork store's is about 52 MiB. A caller that needs only the
+	// creation time calls Created.
 	Status(ctx context.Context) (ObjectStoreStatus, error)
 }
 

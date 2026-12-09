@@ -610,7 +610,21 @@ func (s *Store) event(ctx context.Context, e events.Entry) (events.ObjectEvent, 
 	return events.ObjectEvent{Info: infoOf(name, rec)}, true
 }
 
-// Status is the index's creation time and the sum of its records' sizes.
+// Created is when the index was created: its bucket's state, none of its
+// records.
+func (s *Store) Created(ctx context.Context) (time.Time, error) {
+	if err := s.usable(); err != nil {
+		return time.Time{}, err
+	}
+	st, err := s.index.Status(ctx)
+	if err != nil {
+		return time.Time{}, fmt.Errorf("objects: creation time of %s: %w", s.name, err)
+	}
+	return st.Created, nil
+}
+
+// Status is the index's creation time and the sum of its records' sizes: a
+// whole read of the index.
 func (s *Store) Status(ctx context.Context) (events.ObjectStoreStatus, error) {
 	if err := s.usable(); err != nil {
 		return events.ObjectStoreStatus{}, err

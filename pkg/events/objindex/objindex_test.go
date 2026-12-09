@@ -26,6 +26,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -122,6 +123,56 @@ func runIndex(t *testing.T, store events.ObjectStore, opts ...Option) *Index {
 	go func() { _ = x.Run(ctx) }()
 	require.Eventually(t, x.Synced, 5*time.Second, 10*time.Millisecond)
 	return x
+}
+
+// countingStore counts the reads an index makes of its store. Once shift
+// is set, Created answers an hour later: the index created again.
+type countingStore struct {
+	events.ObjectStore
+	status, created, watches atomic.Int32
+	shift                    atomic.Bool
+}
+
+func (s *countingStore) Status(ctx context.Context) (events.ObjectStoreStatus, error) {
+	s.status.Add(1)
+	return s.ObjectStore.Status(ctx) //nolint:wrapcheck // a test's pass-through
+}
+
+func (s *countingStore) Created(ctx context.Context) (time.Time, error) {
+	s.created.Add(1)
+	at, err := s.ObjectStore.Created(ctx)
+	if s.shift.Load() {
+		at = at.Add(time.Hour)
+	}
+	return at, err //nolint:wrapcheck // a test's pass-through
+}
+
+func (s *countingStore) Watch(ctx context.Context, opts ...events.WatchOption) (<-chan events.ObjectEvent, error) {
+	s.watches.Add(1)
+	return s.ObjectStore.Watch(ctx, opts...) //nolint:wrapcheck // a test's pass-through
+}
+
+// TestTheRecreationCheckReadsNoRecord: the index notices its bucket created
+// again by the bucket's creation time (Created, the bucket's state), read at
+// each session's start and on every check, and reopens; it never calls
+// Status, which sums every record, a whole read of the index. On talos the
+// check read the artwork index's 52 MiB through Status once a minute and
+// once more at every start, beside the replay, and the start's two whole
+// reads in flight cut the manager as a slow consumer (2026-12-08).
+func TestTheRecreationCheckReadsNoRecord(t *testing.T) {
+	store := &countingStore{ObjectStore: storeOf(t)}
+	_, err := store.Put(t.Context(), "a", bytes.NewReader([]byte("a")), events.ObjectMeta{})
+	require.NoError(t, err)
+	x := runIndex(t, store, WithCheckEvery(5*time.Millisecond))
+	require.Eventually(t, func() bool { return store.created.Load() >= 5 }, 5*time.Second, time.Millisecond)
+	assert.Equal(t, int32(1), store.watches.Load(), "an unchanged creation time keeps the watch")
+
+	store.shift.Store(true)
+	require.Eventually(t, func() bool { return store.watches.Load() == 2 && x.Synced() }, 5*time.Second, time.Millisecond,
+		"a new creation time reopens the watch")
+	_, ok := x.Lookup("a")
+	assert.True(t, ok, "the new replay answers")
+	assert.Zero(t, store.status.Load(), "Status reads every record of the index")
 }
 
 // TestALookupAnswersWhatWasPut: the replay and a live Put both answer with

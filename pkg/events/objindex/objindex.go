@@ -93,7 +93,8 @@ func WithMetadataChanges() Option {
 }
 
 // WithCheckEvery sets how often the index compares the bucket's creation
-// time; 60 s by default.
+// time (ObjectStore.Created, one read of the index bucket's state); 60 s by
+// default.
 func WithCheckEvery(d time.Duration) Option {
 	return func(x *Index) {
 		if d > 0 {
@@ -219,7 +220,10 @@ func (x *Index) Run(ctx context.Context) error {
 // changes until the channel closes, the bucket's creation time changes, or
 // ctx ends. replayed reports that the replay reached its end marker.
 func (x *Index) session(ctx context.Context) (replayed, recreated bool, err error) {
-	st, err := x.store.Status(ctx)
+	// Created, never Status: Status sums every record, a whole read of the
+	// index, and on talos this check read the artwork index's 52 MiB once a
+	// minute and once more at every start, beside the replay (2026-12-08).
+	created, err := x.store.Created(ctx)
 	if err != nil {
 		return false, false, err
 	}
@@ -238,11 +242,11 @@ func (x *Index) session(ctx context.Context) (replayed, recreated bool, err erro
 		case <-ctx.Done():
 			return replayed, false, ctx.Err()
 		case <-check.C:
-			now, err := x.store.Status(ctx)
+			now, err := x.store.Created(ctx)
 			if err != nil {
 				continue // a blip: the open watch still serves
 			}
-			if !now.Created.Equal(st.Created) {
+			if !now.Equal(created) {
 				return replayed, true, nil
 			}
 		case e, ok := <-ch:

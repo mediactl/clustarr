@@ -165,9 +165,12 @@ type Bus struct {
 	closed bool
 	// draining is set by Drain: new subscriptions and responders are
 	// refused, while publishes, requests and KV writes still work.
-	draining   bool
-	topology   events.Topology
-	buckets    map[string]jetstream.KeyValue
+	draining bool
+	topology events.Topology
+	buckets  map[string]jetstream.KeyValue
+	// reads lets one whole read of a bucket through at a time on the
+	// connection (wholeread.go).
+	reads      *readGate
 	responders []*responder
 	subs       []*subscription
 	cores      []*coreSub
@@ -237,6 +240,7 @@ func New(nc *nats.Conn, opts ...Option) (*Bus, error) {
 		js:          js,
 		opts:        o,
 		buckets:     map[string]jetstream.KeyValue{},
+		reads:       newReadGate(),
 		retired:     map[string]events.RetiredReport{},
 	}
 	// Every core subscription's dropped count, sampled until Drain or
