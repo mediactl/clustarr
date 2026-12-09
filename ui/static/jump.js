@@ -32,6 +32,27 @@
  * and the first row on screen is arithmetic over the first card's rect and
  * the row pitch, at most three rect reads a frame and no computed style.
  *
+ * Under 64rem, where the bar is hidden, the same index is a handle on the
+ * trailing edge (views.jumpHandle; owner, 2026-12-08, after the Plex app on
+ * an iPhone; style guide §4.5.8). It rests where the page's scroll puts it,
+ * shows while the page scrolls (data-shown) and fades after IDLE ms; held,
+ * it drags like the thumb: it follows the finger from where it was
+ * grabbed, and its place over its travel, times the rows the grid can
+ * scroll through, is the row put under the navigation row -- the thumb's
+ * mapping, counted in rows of cards (the tab's whole count, data-total,
+ * so a drag while the grid fills never runs back: a row not placed yet
+ * scrolls to the last one there and waits, as a letter does, marked
+ * data-pending on the handle). The scroll is applied once a frame. While
+ * held, the letter circle beside it shows the letter of the first title in
+ * view (the bar's letters' indices, read once a page), and the handle's
+ * aria-valuetext says it. The geometry (the track, the first card, the
+ * last placed row for the pitch) is read in the same post-frame task as
+ * the thumb's, three rects, and not again while the handle is held; a
+ * drag frame reads one, its row's first card. Under 64rem a landing
+ * measures from the track's top (under()), as a letter's does from the
+ * bar's. The handle is a Tab stop and a slider only on a grid long enough
+ * to show it (reachable()).
+ *
  * It binds to the window and the document once, so htmx swaps (a filter,
  * another tab) need nothing more.
  */
@@ -90,6 +111,12 @@
     return (cols = n);
   }
 
+  // wide is the bar's width; under it the handle is the index.
+  var WIDE = window.matchMedia ? window.matchMedia('(min-width: 64rem)') : null;
+  function wide() {
+    return !WIDE || WIDE.matches;
+  }
+
   // drag is the thumb's grab while it is held: the pointer that holds it
   // and how far below the thumb's top it took hold.
   var drag = null;
@@ -103,6 +130,10 @@
       lastScrollbar = want;
       if (want) document.documentElement.setAttribute('data-scrollbar', want);
       else document.documentElement.removeAttribute('data-scrollbar');
+    }
+    if (!wide()) {
+      updateHandle();
+      return;
     }
     if (!b) return;
     var thumb = b.querySelector('[data-jump-thumb]');
@@ -164,8 +195,15 @@
   }
 
   // offset is how far under the strip's top a landed card's top sits.
+  // Under 64rem the bar is display:none (its rect is 0) and the strip is
+  // the handle's track (2026-12-08: landed against the bar, a release put
+  // the row under the navigation row, a navigation row's height on).
   var OFFSET = 4;
   function under() {
+    if (!wide()) {
+      var h = handleParts();
+      return h ? h.scrub.getBoundingClientRect().top : 0;
+    }
     var b = bar();
     return b ? b.getBoundingClientRect().top : 0;
   }
@@ -313,10 +351,10 @@
     }
   });
   document.addEventListener('pointermove', function (e) {
-    if (drag && e.pointerId === drag.id) dragTo(e.clientY);
+    if (drag && !drag.handle && e.pointerId === drag.id) dragTo(e.clientY);
   });
   function release(e) {
-    if (!drag || e.pointerId !== drag.id) return;
+    if (!drag || drag.handle || e.pointerId !== drag.id) return;
     drag = null;
     var thumb = document.querySelector('[data-jump-thumb]');
     if (thumb) thumb.removeAttribute('data-dragging');
@@ -326,11 +364,390 @@
   document.addEventListener('pointerup', release);
   document.addEventListener('pointercancel', release);
 
+  // --- The handle (under 64rem) ---------------------------------------
+  // hp are the handle's parts on the page shown; hl the letters, each
+  // {l: letter, i: its first card's index}, in order; hg the geometry the
+  // last post-frame task measured.
+  var IDLE = 1500;
+  var hp = null;
+  var hl = [];
+  var hg = null;
+  function handleParts() {
+    if (hp && hp.scrub.isConnected) return hp;
+    hp = null;
+    hg = null;
+    var sc = document.querySelector('#page-body [data-jump-scrub]');
+    if (!sc) return null;
+    hp = {
+      scrub: sc,
+      knob: sc.querySelector('[data-jump-knob]'),
+      handle: sc.querySelector('[data-jump-handle]'),
+      circle: sc.querySelector('[data-jump-circle]'),
+      top: -1,
+      letter: null,
+      now: -1,
+      text: null,
+      size: 0,
+    };
+    hl = [];
+    var b = bar();
+    var links = b ? b.querySelectorAll('[data-jump][data-index]') : [];
+    for (var i = 0; i < links.length; i++) {
+      hl.push({ l: links[i].getAttribute('data-jump'), i: parseInt(links[i].getAttribute('data-index') || '0', 10) });
+    }
+    return hp;
+  }
+  // letterAt is the letter the card at index files under: the last letter
+  // whose first card is at or before it.
+  function letterAt(index) {
+    var out = hl.length ? hl[0].l : '';
+    for (var i = 0; i < hl.length && hl[i].i <= index; i++) out = hl[i].l;
+    return out;
+  }
+  function totalCards(placed) {
+    var r = rows();
+    var t = r ? parseInt(r.getAttribute('data-total') || '0', 10) : 0;
+    return Math.max(t || 0, placed);
+  }
+  // measure reads the track, the first card and the last placed row's first
+  // card: where the cards land (the track's top + OFFSET), the row pitch
+  // over the whole placed grid (a skipped card's estimate differs from a
+  // drawn one's by a hundredth of a pixel, 18 px over 400 rows), and the
+  // scroll range of the whole tab, the rows still to come included.
+  function measure(h, all) {
+    var n = countCols(all);
+    var placed = all.length;
+    var box = h.scrub.getBoundingClientRect();
+    var r0 = all[0].getBoundingClientRect();
+    var placedRows = Math.ceil(placed / n);
+    var pitch = r0.height;
+    if (placedRows > 1) {
+      pitch = (all[(placedRows - 1) * n].getBoundingClientRect().top - r0.top) / (placedRows - 1);
+    }
+    if (!(pitch > 0)) return null;
+    if (ring < 0) ring = parseFloat(getComputedStyle(all[0]).paddingBottom) || 0;
+    var total = totalCards(placed);
+    var rowsAll = Math.ceil(total / n);
+    var sy = window.scrollY;
+    var maxDoc = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
+    var g = {
+      n: n,
+      placed: placed,
+      total: total,
+      pitch: pitch,
+      cardBottom: r0.height - ring,
+      trackTop: box.top,
+      travel: Math.max(0, box.height - (h.size || (h.size = h.handle.offsetHeight))),
+      gridTop: r0.top + sy,
+      maxDoc: maxDoc,
+      yEnd: maxDoc + Math.max(0, rowsAll - placedRows) * pitch,
+    };
+    g.y0 = Math.max(0, g.gridTop - g.trackTop - OFFSET);
+    // A grid shorter than three screens is a swipe or two: no handle.
+    g.long = rowsAll * pitch > 3 * window.innerHeight && g.yEnd > g.y0 && g.travel > 0;
+    return g;
+  }
+  var ring = -1;
+  // firstRowAt is the first row in view at scroll y: the first whose
+  // content (the card less its focus ring's room) ends below the track's
+  // top.
+  function firstRowAt(y) {
+    return Math.max(0, Math.floor((y + hg.trackTop - hg.gridTop - hg.cardBottom) / hg.pitch) + 1);
+  }
+  function placeKnob(h, top) {
+    top = Math.round(top);
+    if (top === h.top) return;
+    h.top = top;
+    h.knob.style.transform = 'translate3d(0,' + top + 'px,0)';
+  }
+  // say writes the handle's value and the circle's letter, only on change.
+  function say(h, f, index) {
+    var now = Math.round(f * 100);
+    var letter = hl.length ? letterAt(index) : '';
+    if (now !== h.now) {
+      h.now = now;
+      h.handle.setAttribute('aria-valuenow', String(now));
+    }
+    var text = letter || now + '%';
+    if (text !== h.text) {
+      h.text = text;
+      h.handle.setAttribute('aria-valuetext', text);
+    }
+    if (h.circle && letter !== h.letter) {
+      h.letter = letter;
+      h.circle.textContent = letter;
+    }
+  }
+  function updateHandle() {
+    var h = handleParts();
+    if (!h || !h.knob || !h.handle) return;
+    // A held handle has its geometry from the grab; it is read again only
+    // while its row waits for the fill (the grid grows under it).
+    if (drag && drag.handle && !drag.waiting) return;
+    var all = cards();
+    hg = all.length ? measure(h, all) : null;
+    reachable(h, !!(hg && hg.long));
+    if (!hg || !hg.long) {
+      hide(h, true);
+      return;
+    }
+    if (drag) {
+      // Cards arrived under a held handle that waits for its row: go on.
+      if (drag.handle && drag.waiting) handleTo(handleY);
+      return;
+    }
+    var sy = window.scrollY;
+    var f = Math.min(1, Math.max(0, (sy - hg.y0) / (hg.yEnd - hg.y0)));
+    placeKnob(h, f * hg.travel);
+    say(h, f, firstRowAt(sy) * hg.n);
+  }
+
+  // reachable makes the handle a Tab stop and a slider in the accessibility
+  // tree only on a grid long enough to have one: views.jumpHandle renders
+  // it tabindex=-1 and aria-hidden (without the script, or on a short grid,
+  // it is never shown, so it must not be found either; QA, 2026-12-08:
+  // Books' invisible slider took a Tab).
+  function reachable(h, on) {
+    if (h.reachable === on) return;
+    h.reachable = on;
+    h.handle.setAttribute('tabindex', on ? '0' : '-1');
+    if (on) {
+      h.handle.removeAttribute('aria-hidden');
+    } else {
+      if (document.activeElement === h.handle) h.handle.blur();
+      h.handle.setAttribute('aria-hidden', 'true');
+    }
+  }
+
+  // Shown while the page scrolls, held or focused from the keyboard; it
+  // fades IDLE ms after the last of them. While it fades
+  // (data-fading, --dur-3) it still takes a grab: what can be seen can be
+  // held, and a grab shows it again.
+  var lastActive = 0;
+  var idleTimer = 0;
+  var fadeTimer = 0;
+  function show(h) {
+    lastActive = Date.now();
+    if (fadeTimer) {
+      window.clearTimeout(fadeTimer);
+      fadeTimer = 0;
+      h.scrub.removeAttribute('data-fading');
+    }
+    if (!h.scrub.hasAttribute('data-shown')) h.scrub.setAttribute('data-shown', '');
+    if (!idleTimer) idleTimer = window.setTimeout(idle, IDLE);
+  }
+  function idle() {
+    idleTimer = 0;
+    var h = hp;
+    if (!h || !h.scrub.isConnected) return;
+    if (drag || document.activeElement === h.handle) return;
+    var left = IDLE - (Date.now() - lastActive);
+    if (left > 0) {
+      idleTimer = window.setTimeout(idle, left);
+      return;
+    }
+    hide(h, false);
+  }
+  function hide(h, now) {
+    if (drag && !now) return;
+    if (fadeTimer) {
+      window.clearTimeout(fadeTimer);
+      fadeTimer = 0;
+    }
+    if (now || !h.scrub.hasAttribute('data-shown')) {
+      h.scrub.removeAttribute('data-fading');
+      h.scrub.removeAttribute('data-shown');
+      return;
+    }
+    // The fade ends at the knob's opacity transitionend (at 0, not a frame
+    // before it), or, where no transition runs, at its length (--dur-3,
+    // read once a fade, never a frame) and a little more.
+    var ms = (parseFloat(getComputedStyle(h.knob).transitionDuration) || 0) * 1000;
+    h.scrub.setAttribute('data-fading', '');
+    h.scrub.removeAttribute('data-shown');
+    fadeTimer = window.setTimeout(faded, ms + 150);
+  }
+  function faded() {
+    if (fadeTimer) window.clearTimeout(fadeTimer);
+    fadeTimer = 0;
+    if (hp) hp.scrub.removeAttribute('data-fading');
+  }
+  document.addEventListener('transitionend', function (e) {
+    if (fadeTimer && hp && e.target === hp.knob && e.propertyName === 'opacity' && !hp.scrub.hasAttribute('data-shown')) faded();
+  });
+  window.addEventListener('scroll', function () {
+    if (wide()) return;
+    var h = handleParts();
+    if (h && hg && hg.long) show(h);
+  }, { passive: true });
+
+  // The handle's drag: the finger's last y, applied once a frame.
+  var handleY = 0;
+  var handleQueued = false;
+  function handleFrame() {
+    handleQueued = false;
+    if (drag && drag.handle) handleTo(handleY);
+  }
+  function handleTo(clientY) {
+    var h = hp;
+    if (!h || !hg) return;
+    var top = Math.min(Math.max(0, clientY - hg.trackTop - drag.grab), hg.travel);
+    placeKnob(h, top);
+    var f = hg.travel ? top / hg.travel : 0;
+    var row = Math.round(f * (hg.yEnd - hg.y0) / hg.pitch);
+    drag.waiting = scrollToRow(h, row, f).waiting;
+  }
+  // scrollToRow puts row under the navigation row, or the page's foot when
+  // the row is past it; a row not placed yet scrolls as far as the grid
+  // goes and waits for it. It returns the row's first card's index.
+  function scrollToRow(h, row, f) {
+    var all = cards();
+    var rowsAll = Math.ceil(hg.total / hg.n);
+    row = Math.min(Math.max(0, row), rowsAll - 1);
+    var index = row * hg.n;
+    var waiting = index >= all.length;
+    var first = row;
+    var clamped = false;
+    if (waiting) {
+      scrollInstant(hg.maxDoc);
+      h.handle.setAttribute('data-pending', '');
+    } else {
+      // One rect, the row's own: an arithmetic place drifts a few pixels
+      // over a few hundred rows (a drawn card and a skipped one's estimate
+      // differ in the third decimal).
+      var sy = window.scrollY;
+      var top = all[index].getBoundingClientRect().top;
+      var want = top + sy - hg.trackTop - OFFSET;
+      scrollInstant(want);
+      var now = window.scrollY;
+      clamped = now < want - 1;
+      if (clamped) {
+        // At the page's foot: the first row whose content ends below the
+        // track's top, counted up from this one where it now stands.
+        var at = top - (now - sy);
+        first = Math.max(0, row - (Math.ceil((at + hg.cardBottom - hg.trackTop) / hg.pitch) - 1));
+      }
+      h.handle.removeAttribute('data-pending');
+    }
+    say(h, f, first * hg.n);
+    return { index: index, waiting: waiting, clamped: clamped };
+  }
+  document.addEventListener('pointerdown', function (e) {
+    var el = e.target && e.target.closest ? e.target.closest('[data-jump-scrub] [data-jump-handle]') : null;
+    if (!el || wide() || (e.button && e.button !== 0)) return;
+    var h = handleParts();
+    if (!h || h.handle !== el || !hg || !hg.long) return;
+    e.preventDefault();
+    cancelAll();
+    drag = { id: e.pointerId, handle: true, grab: e.clientY - h.knob.getBoundingClientRect().top, waiting: false };
+    handleY = e.clientY;
+    h.scrub.setAttribute('data-dragging', '');
+    show(h);
+    try {
+      el.setPointerCapture(e.pointerId);
+    } catch (err) {
+      // As the thumb's: a synthetic pointer has nothing to capture.
+    }
+  });
+  document.addEventListener('pointermove', function (e) {
+    if (!drag || !drag.handle || e.pointerId !== drag.id) return;
+    handleY = e.clientY;
+    drag.moved = true;
+    if (!handleQueued) {
+      handleQueued = true;
+      window.requestAnimationFrame(handleFrame);
+    }
+  });
+  function releaseHandle(e) {
+    if (!drag || !drag.handle || e.pointerId !== drag.id) return;
+    var h = hp;
+    var moved = drag.moved;
+    drag = null;
+    handleQueued = false;
+    if (!h || !h.scrub.isConnected) return;
+    h.scrub.removeAttribute('data-dragging');
+    show(h);
+    // A press that never moved leaves the page where it was.
+    if (!hg || !moved) return;
+    // Settle where the finger left it: a placed row is landed (corrected
+    // after paint); one still to come waits for the fill, as a letter does.
+    var top = Math.max(0, h.top);
+    var f = hg.travel ? top / hg.travel : 0;
+    var at = scrollToRow(h, Math.round(f * (hg.yEnd - hg.y0) / hg.pitch), f);
+    if (at.waiting) {
+      pending = { a: h.handle, id: '', index: at.index };
+    } else if (!at.clamped) {
+      land(cards()[at.index]);
+    }
+    schedule();
+  }
+  document.addEventListener('pointerup', releaseHandle);
+  document.addEventListener('pointercancel', releaseHandle);
+
+  // The keyboard, where there is one: the arrows step a letter (a screen
+  // without letters), Page Up and Down a screen, Home and End the ends.
+  // A key held on the handle goes no further: the page's own key scrolling
+  // and the letters' cancel stay out of it.
+  document.addEventListener('keydown', function (e) {
+    var h = hp;
+    if (!h || e.target !== h.handle || !hg || !hg.long || drag) return;
+    var cur = firstRowAt(window.scrollY);
+    var screen = Math.max(1, Math.floor((window.innerHeight - hg.trackTop) / hg.pitch) - 1);
+    var lastRow = Math.ceil((hg.yEnd - hg.y0) / hg.pitch);
+    var row = null;
+    var i;
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      if (hl.length) {
+        // A letter's row is the first that starts at or after its first
+        // card: there the first title in view is that letter's.
+        if (e.key === 'ArrowDown') {
+          for (i = 0; i < hl.length && row === null; i++) if (Math.ceil(hl[i].i / hg.n) > cur) row = Math.ceil(hl[i].i / hg.n);
+          if (row === null) row = lastRow;
+        } else {
+          for (i = hl.length - 1; i >= 0 && row === null; i--) if (Math.ceil(hl[i].i / hg.n) < cur) row = Math.ceil(hl[i].i / hg.n);
+          if (row === null) row = 0;
+        }
+      } else {
+        row = cur + (e.key === 'ArrowDown' ? screen : -screen);
+      }
+    } else if (e.key === 'PageDown') row = cur + screen;
+    else if (e.key === 'PageUp') row = cur - screen;
+    else if (e.key === 'Home') row = 0;
+    else if (e.key === 'End') row = lastRow;
+    if (row === null) return;
+    e.preventDefault();
+    e.stopPropagation();
+    cancelAll();
+    row = Math.min(Math.max(0, row), lastRow);
+    var f = lastRow ? row / lastRow : 0;
+    var res = scrollToRow(h, row, f);
+    if (res.waiting) pending = { a: h.handle, id: '', index: res.index };
+    else if (!res.clamped) land(cards()[res.index]);
+    show(h);
+  }, true);
+  document.addEventListener('focusin', function (e) {
+    var h = hp;
+    if (!h || e.target !== h.handle || !hg || !hg.long) return;
+    var visible = false;
+    try {
+      visible = h.handle.matches(':focus-visible');
+    } catch (err) {
+      visible = true;
+    }
+    if (visible) show(h);
+  });
+  document.addEventListener('focusout', function (e) {
+    var h = hp;
+    if (h && e.target === h.handle) show(h);
+  });
+
   // A new page, a resize or a stream frame: read the cards and the row
   // again, then place the thumb.
   function refresh() {
     dirty = true;
     lastThumb = '';
+    ring = -1;
+    if (hp) hp.size = 0;
     schedule();
   }
   window.addEventListener('scroll', schedule, { passive: true });

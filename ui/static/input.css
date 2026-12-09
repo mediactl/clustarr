@@ -2866,6 +2866,7 @@ button[data-slot="toggle"][data-action="select-toggle"]:focus-visible,
   :is([data-selection-bar], [data-bottom-bar], [data-bulk-bar]) :is([data-slot="button"], .group\/button),
   [data-hero] :is([data-slot="button"], .group\/button, [data-slot$="-trigger"]),
   [data-card-actions] :is([data-slot="button"], .group\/button),
+  [data-jump-handle],
   :is([data-slot="button"], .group\/button).bg-primary
 ) {
   --_light: radial-gradient(circle at var(--lx, 50%) var(--ly, 0%), rgb(255 255 255 / calc(var(--light-a) * 0.3)), rgb(255 255 255 / 0) var(--light-r));
@@ -2891,6 +2892,7 @@ button[data-slot="toggle"][data-action="select-toggle"]:focus-visible,
   :is([data-selection-bar], [data-bottom-bar], [data-bulk-bar]) :is([data-slot="button"], .group\/button),
   [data-hero] :is([data-slot="button"], .group\/button, [data-slot$="-trigger"]),
   [data-card-actions] :is([data-slot="button"], .group\/button),
+  [data-jump-handle],
   :is([data-slot="button"], .group\/button).bg-primary
 ):not([data-edge-light])::after {
   content: "";
@@ -2916,6 +2918,7 @@ button[data-slot="toggle"][data-action="select-toggle"]:focus-visible,
     :is([data-selection-bar], [data-bottom-bar], [data-bulk-bar]) :is([data-slot="button"], .group\/button),
     [data-hero] :is([data-slot="button"], .group\/button, [data-slot$="-trigger"]),
     [data-card-actions] :is([data-slot="button"], .group\/button),
+    [data-jump-handle],
     :is([data-slot="button"], .group\/button).bg-primary
   ):hover:not(:disabled, [aria-disabled="true"], [data-disabled]) {
     --light-a: 0.5;
@@ -2932,6 +2935,7 @@ button[data-slot="toggle"][data-action="select-toggle"]:focus-visible,
   :is([data-selection-bar], [data-bottom-bar], [data-bulk-bar]) :is([data-slot="button"], .group\/button),
   [data-hero] :is([data-slot="button"], .group\/button, [data-slot$="-trigger"]),
   [data-card-actions] :is([data-slot="button"], .group\/button),
+  [data-jump-handle],
   :is([data-slot="button"], .group\/button).bg-primary
 ):active:not(:disabled, [aria-disabled="true"], [data-disabled]) {
   --light-a: 1;
@@ -6380,6 +6384,150 @@ a:not([data-slot], .glass, [class*="rounded"], [data-tabbar] a, [data-toptabs] a
 [data-jump-bar] [data-jump][data-pending] {
   color: var(--label-1);
   opacity: 0.5;
+}
+
+/* --- The fast-scroll handle (under 64rem) -----------------------------------
+   Where the A-Z bar is hidden, the library's index is a handle on the
+   trailing edge, after the Plex app on an iPhone (owner, 2026-12-08;
+   style guide §4.5.8; views.jumpHandle, ui/static/jump.js). The track
+   (data-jump-scrub) is fixed between the navigation row and the tab bar
+   (or the bulk bar while selecting), inside the trailing safe area; it is
+   0 wide and takes no touch, so it never widens the page or covers a
+   poster. Its knob is placed by jump.js (a transform, the compositor's)
+   where the page's scroll puts it and carries the handle and, while
+   dragged, the letter circle. The knob shows while the page scrolls
+   (data-shown) and fades when idle; only while shown or fading
+   (data-fading) does the handle take a touch, and only the handle: touch-action none, the page's own panning
+   everywhere else. The handle is interactive glass (§12.1, the lists
+   below and glass.js): it lights and flexes while held (data-dragging
+   holds the press through a pointer capture, which :active alone does not
+   on every engine). The circle is a readout, not a control: panel glass,
+   no pointer events, aria-hidden. Gone while a sheet or the phone's
+   search is up. The handle is a flex item of the knob, never positioned
+   itself: the interactive glass rules make it position: relative. */
+[data-jump-scrub] {
+  position: fixed;
+  z-index: 20;
+  top: calc(var(--chrome-top) + 0.5rem);
+  bottom: calc(var(--tabbar-bottom) + var(--tabbar-h) + 0.5rem);
+  right: env(safe-area-inset-right, 0px);
+  width: 0;
+  pointer-events: none;
+}
+/* While selecting, the bulk bar (bottom: 3.625rem + 1.5rem + the home
+   indicator, 3.25rem tall) is the foot. */
+#library-page[data-selecting] [data-jump-scrub] {
+  bottom: calc(var(--tabbar-h) + 1.5rem + var(--sab) + var(--topbar-h) + 0.5rem);
+}
+/* The tablet shell (and a phone in landscape) has no tab bar at the foot. */
+@media (width >= 48rem) {
+  [data-jump-scrub] {
+    bottom: calc(max(var(--tabbar-bottom), var(--sab)) + 0.5rem);
+  }
+  #library-page[data-selecting] [data-jump-scrub] {
+    bottom: calc(1.5rem + var(--topbar-h) + 0.5rem);
+  }
+}
+@media (width >= 64rem) {
+  [data-jump-scrub] {
+    display: none;
+  }
+}
+html:is([data-with-dialog], [data-search-mode]) [data-jump-scrub] {
+  visibility: hidden;
+}
+[data-jump-knob] {
+  position: absolute;
+  top: 0;
+  right: 0;
+  display: flex;
+  justify-content: flex-end;
+  width: var(--hit-min);
+  height: var(--hit-min);
+  padding-right: 0.375rem;
+  opacity: 0;
+  translate: 0.25rem 0;
+  transition:
+    opacity var(--dur-3) var(--ease-out),
+    translate var(--dur-3) var(--ease-out);
+}
+[data-jump-scrub][data-shown] [data-jump-knob] {
+  opacity: 1;
+  translate: 0 0;
+  transition-duration: var(--dur-2);
+}
+[data-jump-handle] {
+  --glass-bg: var(--lg-sheen), var(--lg-tint-control-dim);
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 2rem;
+  height: var(--hit-min);
+  border-radius: 9999px;
+  color: var(--label-1);
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  cursor: grab;
+}
+/* The hit: 44 by 44, the capsule's 32 widened by 6 each side: to the
+   screen's (or the safe area's) edge and towards the grid. */
+[data-jump-handle]::before {
+  content: "";
+  position: absolute;
+  inset: 0 -0.375rem;
+}
+/* Shown, or still fading (data-fading, --dur-3): what can be seen can be
+   held. Once faded it takes no touch. */
+[data-jump-scrub]:is([data-shown], [data-fading]) [data-jump-handle] {
+  pointer-events: auto;
+}
+[data-jump-scrub][data-dragging] [data-jump-handle] {
+  --light-a: 1;
+  --light-r: 150%;
+  scale: calc(1 + var(--press-flex, 0.06) * var(--motion, 1));
+  cursor: grabbing;
+}
+/* The letter circle: a large button's size, 12 to the handle's leading
+   side, centred on it; it comes in with the grab and goes with the
+   release. */
+[data-jump-circle] {
+  position: absolute;
+  top: calc((var(--hit-min) - var(--ctl-h-lg)) / 2);
+  right: calc(2.375rem + var(--toolbar-gap));
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--ctl-h-lg);
+  height: var(--ctl-h-lg);
+  border-radius: 9999px;
+  color: var(--label-1);
+  font-size: var(--fs-title-2);
+  font-weight: 700;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+  opacity: 0;
+  scale: 0.85;
+  transition:
+    opacity var(--dur-2) var(--ease-out),
+    scale var(--dur-3) var(--ease-spring);
+}
+[data-jump-scrub][data-dragging] [data-jump-circle]:not(:empty) {
+  opacity: 1;
+  scale: 1;
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-jump-knob],
+  [data-jump-scrub][data-shown] [data-jump-knob] {
+    translate: none;
+  }
+  [data-jump-circle],
+  [data-jump-scrub][data-dragging] [data-jump-circle]:not(:empty) {
+    scale: none;
+  }
 }
 
 /* An empty tab (#library-page[data-empty-tab], views.Library): Select,

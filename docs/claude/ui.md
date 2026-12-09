@@ -590,6 +590,58 @@ letters within 2 px (Z, at the document's end, cannot reach the top); Back's
 first frame at the kept scroll with no GET. Left to other owners: `shell.js`
 `closePopups` and `onScroll` and `find.js` `placeAll` on scroll.
 
+**Under 64rem a library's index is a fast-scroll handle** (owner,
+2026-12-08, with a screenshot of the Plex app on an iPhone: "Ensure the Plex
+mobile scroll component exists on our libraries in mobile view. ... When
+moved, it allows quickly navigating through the alphabet similar to the
+scroll mechanic in desktop - with the current letter displayed on the left as
+a circle component (similar to button) with the letter in the middle"; the
+designer's ruling, style guide §4.5.8). The A-Z bar is `hidden lg:block`, so
+a phone, a phone in landscape and a tablet in portrait had no index and no
+fast scroll (Movies is ~430 rows on a phone). `views.jumpHandle` renders
+ahead of the grid (the keyboard reaches it before 1,295 cards) on every tab
+that keeps a card, letters or not, and names the bar's letters; `jump.js` drives
+both, one card list and one mapping: the handle's place over its travel,
+times the rows the tab can scroll through (the tab's whole count,
+`data-total`), is the row put 4 px under the track's top -- the thumb's
+card-counting mapping in rows. What was found building it:
+- An arithmetic scroll target drifted 5-8 px over 300 rows and named the
+  wrong letter at the foot: a drawn card is 235.016 px and a skipped one's
+  `--card-block` estimate 234.97. A drag frame reads its row's first card
+  (one rect; the post-frame geometry read is skipped while held), and the
+  foot's letter is counted from that row where it ends up.
+- The press look holds through the drag on `[data-dragging]`, not only
+  `:active`, which a captured pointer does not keep on every engine.
+- The kit's `s.scroll` (CDP `synthesizeScrollGesture`) did not scroll this
+  page in either build; swipes were driven with `Input.dispatchTouchEvent`.
+- The handle is a flex item of the knob, never positioned itself: the
+  interactive glass rules give it `position: relative` at (0,2,1).
+- QA, 2026-12-08: a release, and every key, scrolled a further
+  navigation row's height (+122 on phone-app), leaving the first row under
+  the navigation row. `land()` corrected against `under()`, the A-Z bar's
+  top, and the bar is `display: none` under 64rem (a rect of 0). Under
+  64rem `under()` is the track's top; a release now leaves the grid where
+  the drag left it (33043 held, 33043 released) and Home lands the first
+  row 4 px under the track.
+- QA, 2026-12-08: Books' (and Comics', Audiobooks') handle, never shown,
+  was still a Tab stop and a slider with no value. It is rendered
+  `tabindex="-1"` and `aria-hidden`; `jump.js` makes it a Tab stop and a
+  slider only once it measures a grid long enough to show it.
+- QA, 2026-12-08: mid-fade the handle was visible and took no touch (the
+  kit's invariants flagged it 32x44, narrow hit). It now takes a grab until
+  its fade ends (`[data-fading]`, cleared on the knob's opacity
+  `transitionend`); a grab shows it again. Faded, it takes none.
+Proved against talos's data on phone-app: nine stops of a top-to-bottom
+drag on Movies, TV, Music and Anime each, the circle's letter equal to the
+first title in view every time (36/36); a drag mid-fill (CPU ×4) only ever
+moves forward and a release past the fill lands on arrival; a year sort
+fast-scrolls with no circle (`aria-valuetext` "50%"); a poster under the
+idle handle and 30 px beside the shown one opens; a swipe 30 px left of it
+scrolls the page and never grabs; Sort's menu (z 90) covers it, a sheet and
+the phone's search hide it; desktop 1600 and 1180 identical to the branch
+(bar, thumb, letter M, thumb drag); reduced motion: no scale or translate.
+Books (11 cards) has no handle: under three screens it never shows.
+
 **The phone's search is a field in the tab bar's place, and overlays end
 with their page** (the designer's ruling R1-overlay-B1, 2026-12-08, after
 iOS 26's Search tab; style guide §4.3, "The phone's search"). QA found the

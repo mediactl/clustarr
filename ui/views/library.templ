@@ -88,6 +88,11 @@ templ Library(tab cards.Tab, page LibraryPage, tb LibraryToolbar, rootFolders []
 			// toolbar's place (Plex Web's selection screen).
 			@bulkBar(tab, moves)
 			@viewBar(tb)
+			// The fast-scroll handle under 64rem, ahead of the grid so the
+			// keyboard reaches it before a thousand cards.
+			if page.Kept > 0 {
+				@jumpHandle(tab, len(jumpsFor) > 0)
+			}
 			<div
 				id="library-rows"
 				data-tab={ string(tab) }
@@ -151,6 +156,7 @@ const jumpLetterClass = "flex min-h-0 w-full flex-1 items-center justify-center 
 // left edge drawing Plex's slim rounded-xs bar (6px), pointer events on, the
 // browser's touch panning off so a touch drag moves the thumb and not the
 // page. Each letter carries data-jump for the tests and the script.
+// Under 64rem, where the bar is hidden, the index is jumpHandle.
 templ jumpBar(jumpsFor []Jump) {
 	if len(jumpsFor) > 0 {
 		<nav data-jump-bar aria-label="Jump to a letter" class="fixed top-[7.5rem] right-0 bottom-0 z-10 hidden w-11 lg:block">
@@ -168,6 +174,49 @@ templ jumpBar(jumpsFor []Jump) {
 			</div>
 		</nav>
 	}
+}
+
+// jumpHandle is the library's fast-scroll handle under 64rem, where the
+// A-Z bar is hidden (owner, 2026-12-08, after the Plex app on an iPhone:
+// "When moved, it allows quickly navigating through the alphabet similar
+// to the scroll mechanic in desktop - with the current letter displayed on
+// the left as a circle component (similar to button) with the letter in
+// the middle"; style guide §4.5.8). A fixed track (data-jump-scrub) runs
+// down the trailing edge between the navigation row and the tab bar; its
+// knob (data-jump-knob), placed by ui/static/jump.js where the page's
+// scroll puts it, carries the handle and the letter circle, so the circle
+// follows the finger. The handle is a 32x44 glass capsule (its hit 44x44)
+// with the up-and-down chevrons; it shows while the page scrolls or it is
+// held, and fades when idle. The circle is a readout: aria-hidden (the
+// handle's aria-valuetext says the letter), no pointer events, and it is
+// drawn only where the sort gives letters (lettered). Library renders it
+// for every tab that keeps a card, ahead of the grid (the keyboard reaches
+// it before the cards); the letters it names are the bar's. The handle is
+// rendered out of reach (tabindex -1, aria-hidden): jump.js makes it a Tab
+// stop and a slider only once it measures a grid long enough to show it,
+// so a short grid (or no script) has no invisible control.
+templ jumpHandle(tab cards.Tab, lettered bool) {
+	<div data-jump-scrub data-lettered?={ lettered }>
+		<div data-jump-knob>
+			if lettered {
+				<div data-jump-circle class="glass" data-glass="panel" aria-hidden="true"></div>
+			}
+			<div
+				data-jump-handle
+				class="glass"
+				role="slider"
+				tabindex="-1"
+				aria-hidden="true"
+				aria-label={ "Scroll " + tabLabel(tab) }
+				aria-orientation="vertical"
+				aria-valuemin="0"
+				aria-valuemax="100"
+				aria-valuenow="0"
+			>
+				@icon.Icon("chevrons-up-down")(icon.Props{Class: "size-(--ctl-icon)", Attributes: templ.Attributes{"aria-hidden": "true"}})
+			</div>
+		</div>
+	</div>
 }
 
 // LibraryRows renders #library-rows' contents: the placeholder, shown
