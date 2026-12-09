@@ -79,7 +79,7 @@ func TestParseBookAsIndexersNameIt(t *testing.T) {
 		title, author, bookTitle string
 		titles                   []string
 		year                     int
-		format, group            string
+		format, group, narrator  string
 		unabridged               bool
 	}{
 		{title: "Albert.Camus.-.The.Stranger.2012.Retail.EPUB.eBook-BitBook", author: "Albert Camus", bookTitle: "The Stranger", year: 2012, format: "EPUB", group: "BitBook"},
@@ -89,7 +89,7 @@ func TestParseBookAsIndexersNameIt(t *testing.T) {
 		{title: "The stranger - Albert Camus", author: "The stranger", bookTitle: "Albert Camus"},
 		{
 			title: "Albert Camus - The Stranger (The Outsider) (retail) (epub)", author: "Albert Camus", bookTitle: "The Stranger",
-			titles: []string{"The Stranger", "The Outsider"}, format: "EPUB",
+			titles: []string{"The Stranger", "The Outsider", "The Stranger (The Outsider)"}, format: "EPUB",
 		},
 		{title: "Albert Camus - The Fall (retail) (epub)", author: "Albert Camus", bookTitle: "The Fall", format: "EPUB"},
 		{title: "Andy Weir - Project Hail Mary (2021) [EPUB]", author: "Andy Weir", bookTitle: "Project Hail Mary", year: 2021, format: "EPUB"},
@@ -102,6 +102,22 @@ func TestParseBookAsIndexersNameIt(t *testing.T) {
 			titles: []string{"Mistborn 01 - The Final Empire", "Mistborn 01", "The Final Empire"}, format: "EPUB",
 		},
 		{title: "Albert Camus - The Stranger.epub", author: "Albert Camus", bookTitle: "The Stranger", format: "EPUB"},
+		// "Title by Author" (talos, 2026-12-08: refused as unparsable).
+		{
+			title:  "Harry.Potter.and.the.Chamber.of.Secrets.(Full-Cast.Edition).by.J.K..Rowling.2025.Audiobook.[M4b]-xpost",
+			author: "J K Rowling", bookTitle: "Harry Potter and the Chamber of Secrets",
+			titles: []string{
+				"Harry Potter and the Chamber of Secrets", "Full-Cast Edition",
+				"Harry Potter and the Chamber of Secrets (Full-Cast Edition)",
+			},
+			year: 2025, format: "M4B",
+		},
+		{
+			title: "Dune by Frank Herbert, read by Scott Brick (Unabridged) [MP3]", author: "Frank Herbert", bookTitle: "Dune",
+			narrator: "Scott Brick", format: "MP3", unabridged: true,
+		},
+		{title: "Stand by Me by Stephen King 2020 EPUB", author: "Stephen King", bookTitle: "Stand by Me", year: 2020, format: "EPUB"},
+		{title: "Stephen.King.-.Stand.by.Me.2020.EPUB-GRP", author: "Stephen King", bookTitle: "Stand by Me", year: 2020, format: "EPUB", group: "GRP"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.title, func(t *testing.T) {
@@ -119,10 +135,12 @@ func TestParseBookAsIndexersNameIt(t *testing.T) {
 			assert.Equal(t, tt.format, p.Book.Format)
 			assert.Equal(t, tt.group, p.Group)
 			assert.Equal(t, tt.unabridged, p.Book.Unabridged)
+			assert.Equal(t, tt.narrator, p.Book.Narrator)
 		})
 	}
 
-	// No " - " leaves nothing to tell the author from the title by.
+	// Neither " - " nor " by " leaves nothing to tell the author from the
+	// title by.
 	_, err := ParseKind("Albert Camus The Stranger", commonv1.MediaKindBook)
 	assert.Error(t, err)
 }

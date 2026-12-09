@@ -51,6 +51,16 @@ var audiobookNarratorRegex = mustCompile(
 // author, and the identity check and the RSS matcher, which know the
 // author, also try the pair the other way round (Readarr parses a book
 // release against the author it searched for, for the same reason).
+//
+// The other way a release names the pair is "Title by Author", which
+// audiobook reposts use (talos, 2026-12-08, a search for the Full-Cast
+// Edition of Harry Potter and the Chamber of Secrets):
+//
+//	Harry.Potter.and.the.Chamber.of.Secrets.(Full-Cast.Edition).by.J.K..Rowling.2025.Audiobook.[M4b]-xpost
+//	Dune by Frank Herbert, read by Scott Brick (Unabridged) [MP3]
+//
+// It is read only when no " - " joins the pair, at the last " by " that is
+// no narration's ("read by", "narrated by", "performed by": the narrator).
 var (
 	// bookFileExtRegex is a book or audiobook file's extension, which a
 	// release named for its file carries.
@@ -58,6 +68,11 @@ var (
 	// bookSeparatorRegex is the " - " between the two names: a hyphen or a
 	// dash with space on both sides.
 	bookSeparatorRegex = regexp.MustCompile(`\s+[-–—]\s+`)
+	// bookByRegex is the " by " of "Title by Author".
+	bookByRegex = regexp.MustCompile(`(?i)\s+by\s+`)
+	// bookReadByRegex is a narration after the author: ", read by
+	// Narrator".
+	bookReadByRegex = regexp.MustCompile(`(?i)[\s,;]+(?:read|narrated|performed)\s+by\s+`)
 	// bookGroupRegex is one bracketed group: (...), [...] or {...}.
 	bookGroupRegex = regexp.MustCompile(`\(([^()]*)\)|\[([^\[\]]*)\]|\{([^{}]*)\}`)
 	// sceneBookGroupRegex is a scene name's "-GROUP" at its end.
@@ -186,13 +201,57 @@ func parseBook(title string) (*ParsedRelease, error) {
 	}, nil
 }
 
-// bookShape reads "Author - Title" and its tags from a release title (the
-// shapes above): the first half as the author, the second up to its tags as
-// the title, and the year, the format, the abridgement, a narrator and an
-// ASIN from the tags. titles is the title and each other name the release
-// gives it: a bracketed group that is no tag ("(The Outsider)"), and each
-// part of a title that is itself joined by " - " ("Mistborn 01 - The Final
-// Empire"). group is a scene name's group.
+// readBookGroups reads the bracketed groups of s: a narrator in braces, an
+// ASIN, tags (the year, the format, the abridgement). It returns every other
+// group's text: the book's other names.
+func readBookGroups(s string, info *BookInfo) (others []string) {
+	for _, m := range bookGroupRegex.FindAllStringSubmatch(s, -1) {
+		inner := strings.TrimSpace(m[1] + m[2])
+		if brace := strings.TrimSpace(m[3]); brace != "" {
+			if info.Narrator == "" && !strings.ContainsAny(brace, "0123456789") {
+				info.Narrator = brace
+			}
+			continue
+		}
+		switch words := strings.Fields(inner); {
+		case len(words) == 0:
+		case bookASINRegex.MatchString(inner):
+			info.ASIN = strings.ToUpper(bookASINRegex.FindStringSubmatch(inner)[1])
+		case allBookTags(words):
+			readBookTags(words, info)
+		default:
+			others = append(others, strings.Join(words, " "))
+		}
+	}
+	return others
+}
+
+// untaggedWords is s up to where nothing but tags follows, which it reads
+// into info: "The Stranger 2012 Retail EPUB eBook" is "The Stranger". Its
+// first word is never a tag ("1984" stays a title).
+func untaggedWords(s string, info *BookInfo) string {
+	words := strings.Fields(s)
+	cut := len(words)
+	for i := 1; i < len(words); i++ {
+		if allBookTags(words[i:]) {
+			cut = i
+			break
+		}
+	}
+	readBookTags(words[cut:], info)
+	return strings.Join(words[:cut], " ")
+}
+
+// bookShape reads "Author - Title" or "Title by Author" and its tags from a
+// release title (the shapes above): with " - ", the first half as the
+// author and the second up to its tags as the title; with " by ", the half
+// before it as the title and the half after it up to its tags as the
+// author; and the year, the format, the abridgement, a narrator and an ASIN
+// from the tags. titles is the title and each other name the release gives
+// it: a bracketed group that is no tag ("(The Outsider)"), the title with
+// that group ("The Stranger (The Outsider)"), and each part of a title that
+// is itself joined by " - " ("Mistborn 01 - The Final Empire"). group is a
+// scene name's group.
 func bookShape(title string) (info *BookInfo, titles []string, group string, err error) {
 	t := strings.TrimSpace(title)
 	var extFormat string
@@ -208,62 +267,62 @@ func bookShape(title string) (info *BookInfo, titles []string, group string, err
 		t = strings.NewReplacer(".", " ", "_", " ").Replace(t)
 	}
 
-	sep := bookSeparatorRegex.FindStringIndex(t)
-	if sep == nil {
-		return nil, nil, "", fmt.Errorf("release: %q does not match any book title pattern", title)
+	info = &BookInfo{}
+	var titlePart, authorPart, narration string
+	if sep := bookSeparatorRegex.FindStringIndex(t); sep != nil {
+		authorPart, titlePart = t[:sep[0]], t[sep[1]:]
+	} else {
+		if loc := bookReadByRegex.FindStringIndex(t); loc != nil {
+			t, narration = t[:loc[0]], t[loc[1]:]
+		}
+		bys := bookByRegex.FindAllStringIndex(t, -1)
+		if len(bys) == 0 {
+			return nil, nil, "", fmt.Errorf("release: %q does not match any book title pattern", title)
+		}
+		by := bys[len(bys)-1]
+		titlePart, authorPart = t[:by[0]], t[by[1]:]
+		// What follows the author is tags: the year, the format, the
+		// abridgement, an ASIN, a narrator in braces.
+		readBookGroups(authorPart, info)
+		authorPart = untaggedWords(bookGroupRegex.ReplaceAllString(authorPart, " "), info)
 	}
-	author := strings.Join(strings.Fields(bookGroupRegex.ReplaceAllString(t[:sep[0]], " ")), " ")
-	rest := t[sep[1]:]
-	info = &BookInfo{Author: author}
+	info.Author = strings.Join(strings.Fields(bookGroupRegex.ReplaceAllString(authorPart, " ")), " ")
+	if narration != "" {
+		readBookGroups(narration, info)
+		if n := untaggedWords(bookGroupRegex.ReplaceAllString(narration, " "), info); n != "" && info.Narrator == "" {
+			info.Narrator = n
+		}
+	}
 
-	head := rest
-	if i := strings.IndexAny(rest, "([{"); i >= 0 {
-		head = rest[:i]
+	head := titlePart
+	if i := strings.IndexAny(titlePart, "([{"); i >= 0 {
+		head = titlePart[:i]
 	}
-	var alts []string
-	for _, m := range bookGroupRegex.FindAllStringSubmatch(rest, -1) {
-		inner := strings.TrimSpace(m[1] + m[2])
-		if brace := strings.TrimSpace(m[3]); brace != "" {
-			if info.Narrator == "" && !strings.ContainsAny(brace, "0123456789") {
-				info.Narrator = brace
-			}
-			continue
-		}
-		switch words := strings.Fields(inner); {
-		case len(words) == 0:
-		case bookASINRegex.MatchString(inner):
-			info.ASIN = strings.ToUpper(bookASINRegex.FindStringSubmatch(inner)[1])
-		case allBookTags(words):
-			readBookTags(words, info)
-		default:
-			alts = append(alts, strings.Join(words, " "))
-		}
-	}
+	alts := readBookGroups(titlePart, info)
 
 	// The title ends where nothing but tags follows: "The Stranger 2012
 	// Retail EPUB eBook" is "The Stranger", while "1984" stays a title and
 	// "The Retail Revolution" keeps its "Retail".
-	words := strings.Fields(head)
-	cut := len(words)
-	for i := 1; i < len(words); i++ {
-		if allBookTags(words[i:]) {
-			cut = i
-			break
-		}
-	}
-	readBookTags(words[cut:], info)
+	info.Title = strings.Trim(untaggedWords(head, info), " -–—")
 	if info.Format == "" {
 		info.Format = extFormat
 	}
-	info.Title = strings.Trim(strings.Join(words[:cut], " "), " -–—")
 	if info.Author == "" || info.Title == "" {
 		return nil, nil, "", fmt.Errorf("release: %q does not match any book title pattern", title)
 	}
 
 	titles = []string{info.Title}
+	// A bracketed name is the book's other title ("The Stranger (The
+	// Outsider)") or part of its title ("Harry Potter and the Chamber of
+	// Secrets (Full-Cast Edition)", an audiobook's own title): both readings.
+	withGroups := make([]string, 0, len(alts))
+	for _, a := range alts {
+		withGroups = append(withGroups, info.Title+" ("+a+")")
+	}
 	if parts := bookSeparatorRegex.Split(info.Title, -1); len(parts) > 1 {
 		alts = append(parts, alts...)
 	}
+	alts = append(alts, withGroups...)
 	for _, a := range alts {
 		if a = strings.TrimSpace(a); a != "" && !slicesContainsFold(titles, a) {
 			titles = append(titles, a)

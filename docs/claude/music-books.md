@@ -460,6 +460,34 @@ with the plan's per-task "Done" notes naming every leftover). The shape:
   into every music and audiobook root at the first pass.
 
 
+- **A book release is "Author - Title" or "Title by Author"**
+  (`pkg/release/book.go`, `bookShape`). Owner, 2026-12-08: "Determine why a
+  search for audiobook \"Harry Potter and the Chamber of Secrets (Full-Cast
+  Edition)\" doesn't approve the release
+  \"Harry.Potter.and.the.Chamber.of.Secrets.(Full-Cast.Edition).by.J.K..Rowling.2025.Audiobook.[M4b]-xpost\"".
+  The parser knew only " - " (and the `{Narrator} [ASIN]` form), so the
+  search verdict and the item-state stage both refused it `UnableToParse`
+  ("does not match any book title pattern"), and the owner grabbed it by
+  hand.
+  - **The " by " reading.** Without " - ", the pair splits at the last
+    " by ". A narration after the author ("read by", "narrated by",
+    "performed by") is the narrator; what follows the author is tags.
+  - **A bracketed name is also part of the title.** An audiobook's title
+    often carries its edition: its Audible title is "Harry Potter and the
+    Chamber of Secrets (Full-Cast Edition)". So a release's non-tag group is
+    offered both alone (an alternate title, as before) and appended to the
+    title. A release without the edition stays another production
+    (`WrongItem`).
+  - **The scanner.** `rescan.MatchBook`'s `<author>/<file>` layout matches
+    the file name as written or as the release parse reads it, because
+    "Stand by Me" now parses as "Title by Author". A candidate must equal a
+    reading exactly; two readings naming two books are ambiguous.
+  - **Tests:** `TestParseBookAsIndexersNameIt`,
+    `TestIdentityAudiobookTitleByAuthor` (the whole decision under the
+    built-in audiobook profile approves it at M4B), `TestMatchBook`. Each
+    was falsified: the old parser, no title-with-group reading, the
+    scanner's single reading.
+
 ## Parity audit, 2026-12-03
 
 Owner, 2026-12-03: "Ensure the index searches, scoring, release selection,

@@ -503,35 +503,56 @@ func MatchBook(rel string, cands []BookCandidate) ItemMatch {
 	segs := strings.Split(filepath.ToSlash(rel), "/")
 	base := strings.TrimSuffix(segs[len(segs)-1], filepath.Ext(segs[len(segs)-1]))
 
-	var author, title string
-	var year int
+	// readings are the titles the file is read as, each with its year: one,
+	// but for a file in its author's folder, both the name as written and
+	// as a release reads it ("Frank Herbert - Dune (1965) [EPUB]" is
+	// "Dune"), since a release reading can also take a title apart
+	// ("Stand by Me" reads as "Title by Author"). A candidate equals one
+	// reading exactly; two readings naming two books are ambiguous.
+	type reading struct {
+		title string
+		year  int
+	}
+	var author string
+	var readings []reading
 	switch {
 	case len(segs) >= 3:
 		// pkg/naming's "Author/Book Title/<file>"; the book folder is the
 		// file's own directory, the author folder the top one.
 		author = segs[0]
-		title, year = splitTitleYear(segs[len(segs)-2])
+		title, year := splitTitleYear(segs[len(segs)-2])
+		readings = []reading{{title, year}}
 	case len(segs) == 2:
 		author = segs[0]
-		title, year = splitTitleYear(base)
+		title, year := splitTitleYear(base)
+		readings = []reading{{title, year}}
 		if p, err := release.ParseKind(base, commonv1.MediaKindBook); err == nil && p.Book != nil {
-			title, year = p.Book.Title, p.Book.Year
+			readings = append(readings, reading{p.Book.Title, p.Book.Year})
 		}
 	default:
 		p, err := release.ParseKind(base, commonv1.MediaKindBook)
 		if err != nil || p.Book == nil {
 			return unmatchedLayout("a book file must sit at <author>/<title>/<file> or <author>/<title>.<ext> " +
-				"under the root folder, or be named \"Author - Title\" (tags such as \"(2021) [EPUB]\" may follow)")
+				"under the root folder, or be named \"Author - Title\" or \"Title by Author\" " +
+				"(tags such as \"(2021) [EPUB]\" may follow)")
 		}
-		author, title, year = p.Book.Author, p.Book.Title, p.Book.Year
+		author = p.Book.Author
+		readings = []reading{{p.Book.Title, p.Book.Year}}
 	}
 
 	var hits []string
 	for _, c := range cands {
-		if cleanEq(c.Title, title) && (c.Standalone || anyCleanEq(c.AuthorNames, author)) && yearOK(c.Year, year) {
-			hits = append(hits, c.Name)
+		if !c.Standalone && !anyCleanEq(c.AuthorNames, author) {
+			continue
+		}
+		for _, r := range readings {
+			if cleanEq(c.Title, r.title) && yearOK(c.Year, r.year) {
+				hits = append(hits, c.Name)
+				break
+			}
 		}
 	}
+	title := readings[len(readings)-1].title
 	return decide(commonv1.MediaKindBook, hits, fmt.Sprintf(
 		"no existing book titled %q by an author named %q among %d books under this root folder",
 		title, author, len(cands)))

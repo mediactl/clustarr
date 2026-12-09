@@ -370,7 +370,8 @@ func TestMatchBook(t *testing.T) {
 	dune := rescan.BookCandidate{Name: "dune", Title: "Dune", Year: 1965, AuthorNames: []string{"Frank Herbert"}}
 	messiah := rescan.BookCandidate{Name: "dune-messiah", Title: "Dune Messiah", AuthorNames: []string{"Frank Herbert"}}
 	solo := rescan.BookCandidate{Name: "solo", Title: "Flatland", Standalone: true}
-	cands := []rescan.BookCandidate{dune, messiah, solo}
+	stand := rescan.BookCandidate{Name: "stand-by-me", Title: "Stand by Me", AuthorNames: []string{"Stephen King"}}
+	cands := []rescan.BookCandidate{dune, messiah, solo, stand}
 
 	for _, tc := range []struct {
 		desc string
@@ -381,6 +382,9 @@ func TestMatchBook(t *testing.T) {
 		{"book folder with year", "Frank Herbert/Dune (1965)/Frank Herbert.epub", verdict{name: "dune"}},
 		{"author/title file", "Frank Herbert/Dune Messiah.mobi", verdict{name: "dune-messiah"}},
 		{"release-shaped name at the root", "Frank Herbert - Dune (1965) [EPUB].epub", verdict{name: "dune"}},
+		{"release-shaped name in its author's folder", "Frank Herbert/Frank Herbert - Dune (1965) [EPUB].epub", verdict{name: "dune"}},
+		{"\"Title by Author\" at the root", "Dune by Frank Herbert (1965) [EPUB].epub", verdict{name: "dune"}},
+		{"a title with \"by\" in it, in its author's folder", "Stephen King/Stand by Me.epub", verdict{name: "stand-by-me"}},
 		{"standalone book: the author folder cannot contradict an unknown author", "Edwin Abbott/Flatland/x.pdf", verdict{name: "solo"}},
 
 		{"wrong author", "Brian Herbert/Dune/x.epub", verdict{code: rescan.CodeNoMatch}},
