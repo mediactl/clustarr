@@ -142,7 +142,7 @@ templ SettingsBulkSheet(b BulkSheet) {
 		Extra:      bulkDelete(b),
 		Attributes: templ.Attributes{"data-bulk-sheet": fmt.Sprint(n)},
 	}) {
-		<form id="bulk-edit" data-modal-form hx-post={ b.Action } hx-target="#action-status" hx-swap="innerHTML" data-settings-form>
+		<form id="bulk-edit" data-modal-form hx-post={ b.Action } hx-target="#action-status" hx-swap="innerHTML" data-settings-form novalidate>
 			<input type="hidden" name="op" value="edit"/>
 			<input type="hidden" name="return" value={ b.Return }/>
 			for _, it := range b.Items {

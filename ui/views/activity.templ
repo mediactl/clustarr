@@ -191,7 +191,7 @@ func activityTabs(v ActivityView) []statTab {
 // the pages.
 templ activityDownloads(section, tab string, rows []DownloadView, pg ListPage, none string) {
 	if len(rows) == 0 {
-		@emptyNote(none, "py-6", templ.Attributes{"data-dashboard-page-list": section + "-" + tab, "data-dashboard-page": "1"})
+		@emptyNote(none, "py-6", templ.Attributes{"data-dashboard-page-list": section + "-" + tab, "data-dashboard-page": "1", "data-fingerprint": pg.Fingerprint})
 	} else {
 		{{ ctx = withListTab(ctx, tab) }}
 		<div data-row-menu="downloads-menu">
@@ -208,7 +208,7 @@ templ activityDownloads(section, tab string, rows []DownloadView, pg ListPage, n
 // activityTranscodes is a transcodes tab: a file's transcode a row.
 templ activityTranscodes(section, tab string, rows []TranscodeRow, pg ListPage, none string) {
 	if len(rows) == 0 {
-		@emptyNote(none, "py-6", templ.Attributes{"data-dashboard-page-list": section + "-" + tab, "data-dashboard-page": "1"})
+		@emptyNote(none, "py-6", templ.Attributes{"data-dashboard-page-list": section + "-" + tab, "data-dashboard-page": "1", "data-fingerprint": pg.Fingerprint})
 	} else {
 		{{ ctx = withListTab(ctx, tab) }}
 		@activityList(section+"-"+tab, pg, "File", lineHead(tab), false) {
@@ -223,7 +223,7 @@ templ activityTranscodes(section, tab string, rows []TranscodeRow, pg ListPage, 
 // activityFiles is a subtitles or markers tab: a file a row.
 templ activityFiles(section, tab string, rows []ActivityFileRow, pg ListPage, none string) {
 	if len(rows) == 0 {
-		@emptyNote(none, "py-6", templ.Attributes{"data-dashboard-page-list": section + "-" + tab, "data-dashboard-page": "1"})
+		@emptyNote(none, "py-6", templ.Attributes{"data-dashboard-page-list": section + "-" + tab, "data-dashboard-page": "1", "data-fingerprint": pg.Fingerprint})
 	} else {
 		{{ ctx = withListTab(ctx, tab) }}
 		@activityList(section+"-"+tab, pg, "File", "Detail", false) {
@@ -278,7 +278,7 @@ const (
 // by what each column is; actions is whether its rows have any.
 templ activityList(list string, pg ListPage, name, line string, actions bool) {
 	@card.Card(card.Props{Class: "@container/activity gap-0 overflow-hidden py-0"}) {
-		<div class={ templ.KV(activityGridActions, actions), templ.KV(activityGrid, !actions) } data-dashboard-page-list={ list } data-dashboard-page={ strconv.Itoa(pg.Page) }>
+		<div class={ templ.KV(activityGridActions, actions), templ.KV(activityGrid, !actions) } data-dashboard-page-list={ list } data-dashboard-page={ strconv.Itoa(pg.Page) } data-fingerprint={ pg.Fingerprint }>
 			<div class={ activityHeadClass } aria-hidden="true">
 				<span>{ name }</span>
 				<span>{ line }</span>

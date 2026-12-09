@@ -50,7 +50,7 @@ templ ImportLists(entries []ImportListEntry) {
 		<div data-page-header class="mb-(--lead-gap) flex items-end justify-between gap-4">
 			<h1>Import Lists</h1>
 			<div data-page-head-actions>
-				@listSelectActions("Import list actions", listAddButton("/settings/new/importlists?return="+importListsReturnPath, "Add an import list", ModalOpen(templ.Attributes{"id": "add-importlists"})))
+				@listSelectActions("Import list actions", listAddButton("/settings/new/importlists?return="+importListsReturnPath, "Add "+configNoun("importlists"), ModalOpen(templ.Attributes{"id": "add-importlists", "data-sheet-title": "New " + configNoun("importlists")})))
 			</div>
 		</div>
 		<div { ListSelect{Plural: "Import Lists", BulkURL: "/settings/bulk/importlists/edit?return=" + importListsReturnPath}.scopeAttrs()... } data-row-menu="menu-importlists">
@@ -173,7 +173,11 @@ templ importListRow(e ImportListEntry) {
 
 // importListSwitch is a list's Enabled switch, in its card's header.
 templ importListSwitch(e ImportListEntry) {
+	// An ID from the list, not the component's random one: the grid is a
+	// streamed fragment, sent only when it differs from the last, and a new
+	// id at every render made every recheck a change (R2-orch).
 	@switchcomp.Switch(switchcomp.Props{
+		ID:      "import-list-enabled-" + importListNS(e) + "-" + e.Ref.Name,
 		Checked: &e.Enabled,
 		Attributes: templ.Attributes{
 			"aria-label":        "Enabled",

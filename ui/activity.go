@@ -88,6 +88,10 @@ func (s *Server) handleActivityList(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "The activity could not be read; try again shortly.", http.StatusServiceUnavailable)
 		return
 	}
+	if unchanged(r.URL.Query(), v.Pages, "") {
+		notModified(w)
+		return
+	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	if err := views.ActivityList(v).Render(r.Context(), w); err != nil {
 		logging.FromContext(r.Context()).Error("render activity list", "section", v.Section, "err", err)
@@ -141,6 +145,10 @@ func (s *Server) activityView(ctx context.Context, r *http.Request) (views.Activ
 		d.Downloads.Completed = s.downloadRowsOf(got.page(pb.ActivityList_ACTIVITY_LIST_DOWNLOADS_COMPLETED))
 		d.Downloads.Failed = s.downloadRowsOf(got.page(pb.ActivityList_ACTIVITY_LIST_DOWNLOADS_FAILED))
 		v.Active = s.downloadViews(ctx, d.Downloads.Active.Rows)
+		stamp(v.Pages, "downloads-running", v.Active, d.Downloads.Active.Total)
+		stamp(v.Pages, "downloads-queued", d.Downloads.Pending.Rows, d.Downloads.Pending.Total)
+		stamp(v.Pages, "downloads-completed", d.Downloads.Completed.Rows, d.Downloads.Completed.Total)
+		stamp(v.Pages, "downloads-failed", d.Downloads.Failed.Rows, d.Downloads.Failed.Total)
 	case "transcodes":
 		got, err := s.askActivity(ctx, page, []activityAsk{
 			ask(pb.ActivityList_ACTIVITY_LIST_TRANSCODES_RUNNING, "transcodes-running"),
@@ -157,6 +165,10 @@ func (s *Server) activityView(ctx context.Context, r *http.Request) (views.Activ
 		d.Transcodes.Failed = views.TranscodeListOf(ns, got.page(pb.ActivityList_ACTIVITY_LIST_TRANSCODES_FAILED))
 		d.Transcodes.Skipped = views.TranscodeListOf(ns, got.page(pb.ActivityList_ACTIVITY_LIST_TRANSCODES_SKIPPED))
 		s.withTranscodeProgress(ctx, d.Transcodes.Running.Rows)
+		stamp(v.Pages, "transcodes-running", d.Transcodes.Running.Rows, d.Transcodes.Running.Total)
+		stamp(v.Pages, "transcodes-pending", d.Transcodes.Pending.Rows, d.Transcodes.Pending.Total)
+		stamp(v.Pages, "transcodes-failed", d.Transcodes.Failed.Rows, d.Transcodes.Failed.Total)
+		stamp(v.Pages, "transcodes-skipped", d.Transcodes.Skipped.Rows, d.Transcodes.Skipped.Total)
 	case "subtitles":
 		got, err := s.askActivity(ctx, page, []activityAsk{
 			ask(pb.ActivityList_ACTIVITY_LIST_SUBTITLES_SEARCHING, "subtitles-searching"),
@@ -172,6 +184,10 @@ func (s *Server) activityView(ctx context.Context, r *http.Request) (views.Activ
 		d.Subtitles.Wanted = views.ActivityFileListOf(ns, got.page(pb.ActivityList_ACTIVITY_LIST_SUBTITLES_WANTED))
 		d.Subtitles.Failed = views.ActivityFileListOf(ns, got.page(pb.ActivityList_ACTIVITY_LIST_SUBTITLES_FAILED))
 		d.Subtitles.Satisfied = views.ActivityFileListOf(ns, got.page(pb.ActivityList_ACTIVITY_LIST_SUBTITLES_SATISFIED))
+		stamp(v.Pages, "subtitles-searching", d.Subtitles.Searching.Rows, d.Subtitles.Searching.Total)
+		stamp(v.Pages, "subtitles-wanted", d.Subtitles.Wanted.Rows, d.Subtitles.Wanted.Total)
+		stamp(v.Pages, "subtitles-failed", d.Subtitles.Failed.Rows, d.Subtitles.Failed.Total)
+		stamp(v.Pages, "subtitles-done", d.Subtitles.Satisfied.Rows, d.Subtitles.Satisfied.Total)
 	case "markers":
 		got, err := s.askActivity(ctx, page, []activityAsk{
 			ask(pb.ActivityList_ACTIVITY_LIST_MARKERS_PENDING, "markers-pending"),
@@ -187,6 +203,10 @@ func (s *Server) activityView(ctx context.Context, r *http.Request) (views.Activ
 		d.Markers.Found = views.ActivityFileListOf(ns, got.page(pb.ActivityList_ACTIVITY_LIST_MARKERS_FOUND))
 		d.Markers.NotFound = views.ActivityFileListOf(ns, got.page(pb.ActivityList_ACTIVITY_LIST_MARKERS_NOT_FOUND))
 		d.Markers.Error = views.ActivityFileListOf(ns, got.page(pb.ActivityList_ACTIVITY_LIST_MARKERS_ERROR))
+		stamp(v.Pages, "markers-pending", d.Markers.Pending.Rows, d.Markers.Pending.Total)
+		stamp(v.Pages, "markers-found", d.Markers.Found.Rows, d.Markers.Found.Total)
+		stamp(v.Pages, "markers-none", d.Markers.NotFound.Rows, d.Markers.NotFound.Total)
+		stamp(v.Pages, "markers-error", d.Markers.Error.Rows, d.Markers.Error.Total)
 	}
 	return v, true, nil
 }

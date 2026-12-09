@@ -20,13 +20,33 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 /* Modal forms (2026-11-17). The dialog guard (gutter, max-height, own scroll, min-width: 0 on children)
    and the toast viewport's z-index are input.css's. */
 /* A confirm over an open dialog: one scrim is enough, and what it asks about stays readable.
-   html[data-with-dialog] is views.pageFacts' (input.css's head, "Cheap :has"). */
-html[data-with-dialog] [data-slot="alert-dialog-overlay"] {
+   modal.js marks the alert's own scrim (data-over-sheet) as it presents over a sheet. It was
+   `html[data-with-dialog] [data-slot=alert-dialog-overlay]`: Chrome keys an invalidation by the
+   attribute's name, not its value, so every open and close of a sheet restyled every [data-slot]
+   element of the page (20,470 of Channels, 0.7-0.9 s; 2026-12-08, R2-overlay-B1). */
+[data-slot="alert-dialog-overlay"][data-over-sheet] {
   background-color: rgba(0, 0, 0, 0.3);
   backdrop-filter: none;
 }
-/* A link whose dialog is on its way. */
-[data-modal-open][aria-busy="true"] { opacity: 0.6; pointer-events: none; }
+/* A sheet's opener while its answer is on the way (style guide §4.5.4, Presenting): dimmed in the
+   tap's own frame and deaf until it lands. Important: the glass control's press rule names
+   `#library-page > [data-toolbar]` in its :is(), so its :active transition (opacity over --dur-2)
+   outranks any selector without an id, and the '+' eased to .45 over 150 ms. */
+[aria-busy="true"]:is([data-modal-open], [data-picker-link], [data-sheet-picker], [hx-target="#epg-picker"]) {
+  opacity: 0.45 !important; pointer-events: none; transition: none !important;
+}
+/* The sheet that lands in its pending frame (views.SheetPending) takes the frame's place: no second
+   slide or zoom, its scrim already there. When it stands at another height than the frame, it glides
+   from the frame's bar to its own (modal.js sets --sheet-detent-from). Its close is its own. */
+[data-slot="dialog-content"][data-instant]:not([data-closed]),
+[data-slot="dialog-overlay"][data-instant]:not([data-closed]) { animation: none; }
+[data-slot="dialog-content"][data-instant][data-detent]:not([data-closed]) { animation: sheet-detent var(--dur-3) var(--ease-sheet); }
+@keyframes sheet-detent {
+  from { transform: translateY(var(--sheet-detent-from, 0px)); }
+}
+/* The pending frame's body: the vendored spinner, centred, 24 px, --label-2. */
+[data-sheet-pending-body] { display: grid; place-items: center; height: 10rem; color: var(--label-2); }
+[data-sheet-pending-body] [data-slot="spinner"] { width: 1.5rem; height: 1.5rem; }
 
 /* A form dialog: pinned header, scrolling body, pinned footer. */
 [data-slot="dialog-content"][data-form-dialog] {
@@ -108,6 +128,15 @@ html[data-with-dialog] [data-slot="alert-dialog-overlay"] {
 }
 [data-modal-danger] :is([data-slot="button"], .group\/button):hover { background: var(--platter-hover); }
 [data-modal-danger] :is([data-slot="button"], .group\/button) svg { display: none; }
+/* A sheet's command row: one action alone in its platter, centred, plain
+   tint, Body 400, the Delete row's height (Edit N Channels' Copy N Stream
+   URLs; R1-livetv-4). */
+[data-sheet-group] > [data-sheet-action]:is([data-slot="button"], .group\/button) {
+  width: calc(100% + 2rem); height: 2.75rem; margin-inline: -1rem; padding: 0 1rem; justify-content: center;
+  border-radius: var(--radius-lg); background: transparent; box-shadow: none;
+  color: var(--tint); font-weight: 400; font-size: var(--fs-body); --tracking: var(--ls-body);
+}
+[data-sheet-group] > [data-sheet-action]:is([data-slot="button"], .group\/button):hover { background: var(--platter-hover); }
 /* The navigation bar's Save is a compact prominent capsule. */
 [data-sheet-bar] [type="submit"] { height: var(--ctl-h); padding-inline: var(--ctl-px-sm); }
 
@@ -202,7 +231,54 @@ html[data-with-dialog] [data-slot="alert-dialog-overlay"] {
   [data-settings-form] [data-field] > :is([data-slot="input"][readonly], [data-slot="select"], [data-slot="select-trigger"], input[type="number"]) ~ [data-slot="field-description"] {
     grid-column: 2;
   }
+  /* So does a refusal's message (settings.js; style guide §5.3). */
+  [data-settings-form] [data-field] > p[data-invalid-message] { grid-column: 2; }
 }
+/* A refused field's message (style guide §5.3, R1-settings-6): Footnote in
+   --red-text under the field; the ring is the theme's one invalid style
+   (input.css, "Fields"). */
+[data-settings-form] p[data-invalid-message] { margin: 0; line-height: var(--lh-footnote); }
+
+/* A row list's head (data-rows, data-map; R1-settings-12, 2026-12-08):
+   under 30rem of sheet the label has a line of its own and wraps, never
+   clipped, and Add trails on the line under it; from 30rem they share a
+   line, the label ellipsized and Add whole. */
+[data-settings-form] [data-rows-head] {
+  display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: flex-end; gap: 0.5rem 1rem;
+}
+[data-settings-form] [data-rows-head] > [data-slot="field-content"] { flex: 1 0 100%; min-width: 0; }
+[data-settings-form] [data-rows-head] > [data-slot="field-content"] > [data-slot="field-label"] {
+  display: block; width: auto; max-width: 100%; white-space: normal; overflow-wrap: anywhere;
+}
+[data-settings-form] [data-rows-head] > [data-add-row] { flex: none; }
+@container modal (width >= 30rem) {
+  [data-settings-form] [data-rows-head] { flex-wrap: nowrap; justify-content: space-between; }
+  [data-settings-form] [data-rows-head] > [data-slot="field-content"] { flex: 1 1 auto; }
+  [data-settings-form] [data-rows-head] > [data-slot="field-content"] > [data-slot="field-label"] {
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+}
+
+/* A long choice's pop-up row (style guide §4.5.4 Picker, R1-settings-2):
+   the label leading, the chosen option trailing in --label-2 ("Choose…" in
+   --label-3), a chevron; a press opens the field's Picker sheet. It
+   overhangs its text so a press, and a refusal's ring, have room. */
+[data-settings-form] [data-picker-field] {
+  display: flex; align-items: center; gap: var(--row-gap);
+  width: calc(100% + 1.5rem); min-height: var(--row-min); padding: 0 0.75rem;
+  margin: calc((var(--lh-body) - var(--row-min)) / 2) -0.75rem;
+  border: 0; border-radius: var(--field-r); background: transparent;
+  text-align: start; color: var(--label-1); cursor: pointer;
+}
+[data-settings-form] [data-picker-field] [data-picker-value] { color: var(--label-2); }
+[data-settings-form] [data-picker-field] [data-picker-value][data-empty] { color: var(--label-3); }
+[data-settings-form] [data-picker-field]:active:not(:disabled) { background: var(--pressed); }
+@media (hover: hover) and (pointer: fine) {
+  [data-settings-form] [data-picker-field]:hover:not(:disabled) { background: var(--hover); }
+}
+[data-settings-form] [data-picker-field]:disabled { cursor: default; }
+/* Its sheet on the way, as a sheet's opener is ([data-modal-open][aria-busy]). */
+[data-settings-form] [data-picker-field].htmx-request { opacity: 0.6; pointer-events: none; }
 
 /* A read-only sheet's Done is plain tint text, weight 600 (Sheet's
    details kind). */

@@ -714,6 +714,8 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
   --search-w: clamp(18rem, 45%, 36rem);
   /* px: the tab bar keeps its geometry at any root font size, as iOS's. */
   --tabbar-h: 58px;
+  /* The tab bar's and the search row's side inset: one px token, read by both. */
+  --tabbar-inset: 16px;
   /* In iOS 26 the tab bar rides into the home indicator's safe area,
      clearing the indicator by about 8 (22 on a Face ID iPhone). */
   --tabbar-bottom: max(12px, calc(env(safe-area-inset-bottom, 0px) - 12px));
@@ -1515,6 +1517,87 @@ div:has(
 html[data-with-dialog] :is([data-tabbar], [data-bottom-bar], [data-bulk-bar]) {
   visibility: hidden;
 }
+/* A sheet on its way (style guide §4.5.4, Presenting; views.SheetPending,
+   presented by modal.js when the answer takes over 150 ms): the sheet's
+   frame at this width over the scrim -- the phone's floating sheet, the
+   landscape card, the centred card at the sm size -- entering as a sheet
+   does there. It is no dialog of the runtime's, so the foot's bars hide on
+   a fact of its own. */
+[data-sheet-pending] {
+  position: fixed;
+  inset: 0;
+  z-index: 82;
+}
+[data-sheet-pending]:focus-visible {
+  outline: none;
+}
+[data-sheet-pending-scrim] {
+  position: absolute;
+  inset: 0;
+  background-color: rgba(0, 0, 0, 0.45);
+}
+[data-sheet-pending-frame] {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  display: flex;
+  flex-direction: column;
+  width: calc(100% - 2rem);
+  max-width: 32rem;
+  height: fit-content;
+  overflow: hidden;
+  color: var(--label-1);
+  background: var(--glass-thick-bg);
+  backdrop-filter: var(--glass-thick-filter);
+  border-radius: var(--radius-2xl);
+  box-shadow: var(--glass-edge-thick), var(--shadow-4);
+}
+html[data-with-pending-sheet] :is([data-tabbar], [data-bottom-bar], [data-bulk-bar]) {
+  visibility: hidden;
+}
+@media (width < 40rem) {
+  [data-sheet-pending-frame] {
+    inset: auto 0.5rem 0.5rem 0.5rem;
+    margin: 0;
+    width: auto;
+    max-width: none;
+    border-radius: var(--radius-3xl) var(--radius-3xl) var(--sheet-foot-r) var(--sheet-foot-r);
+    animation: sheet-up var(--dur-4) var(--ease-sheet);
+  }
+  [data-sheet-pending-frame]::before {
+    content: "";
+    position: absolute;
+    top: 6px;
+    left: 50%;
+    translate: -50% 0;
+    width: 36px;
+    height: 5px;
+    border-radius: 9999px;
+    background: rgba(255, 255, 255, 0.28);
+  }
+  [data-sheet-pending-body] {
+    box-sizing: content-box;
+    padding-bottom: var(--sab);
+  }
+}
+@media (max-height: 32rem) and (min-width: 640px) {
+  [data-sheet-pending-frame] {
+    inset: auto 0 0.5rem 0;
+    margin: 0 auto;
+    width: calc(100% - env(safe-area-inset-left) - env(safe-area-inset-right) - 1rem);
+    animation: sheet-up var(--dur-4) var(--ease-sheet);
+  }
+  [data-sheet-pending-body] {
+    box-sizing: content-box;
+    padding-bottom: max(0.75rem, var(--sab));
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-sheet-pending-frame] {
+    animation-name: sheet-fade-in;
+    animation-duration: var(--dur-2) !important;
+  }
+}
 @keyframes sheet-up {
   from {
     translate: 0 calc(100% + 0.5rem);
@@ -1950,8 +2033,8 @@ html[data-with-hero] #page-body > [data-topbar] {
 @media (width < 48rem) {
   #app-sidebar-mobile[data-search-row] {
     top: auto;
-    left: 1rem;
-    right: 1rem;
+    left: var(--tabbar-inset);
+    right: var(--tabbar-inset);
     bottom: max(var(--tabbar-bottom), calc(var(--kb, 0px) + 0.5rem));
     width: auto;
     max-width: none;
@@ -2105,8 +2188,8 @@ html[data-search-mode] [data-tabbar] {
      label's --fs-tabbar / --lh-tabbar are px too. */
   [data-tabbar] {
     position: fixed;
-    left: 16px;
-    right: 16px;
+    left: var(--tabbar-inset);
+    right: var(--tabbar-inset);
     bottom: var(--tabbar-bottom);
     z-index: 40;
     display: flex;
@@ -2194,15 +2277,15 @@ html[data-navigating] #nav-progress {
 html[data-navigating][data-progress] #nav-progress {
   transform: scaleX(var(--nav-progress, 0.1));
   transition:
-    transform 240ms ease-out,
+    transform var(--dur-3) var(--ease-out),
     opacity var(--dur-1);
 }
 html[data-nav-done] #nav-progress {
   opacity: 0;
   transform: scaleX(1);
   transition:
-    transform 180ms ease-out,
-    opacity 240ms ease-in 180ms;
+    transform var(--dur-2) var(--ease-out),
+    opacity var(--dur-3) var(--ease-in-out) var(--dur-2);
 }
 /* The page a navigation brings fades in (feedback.js): its content only.
    The chrome a page body carries -- the tablet's sections capsule, the
@@ -2282,7 +2365,7 @@ html[data-kept] #kept-banner {
   }
 }
 html[data-kept] #kept-banner[data-nudge] {
-  animation: kept-nudge 260ms ease-out;
+  animation: kept-nudge var(--dur-3) var(--ease-out);
 }
 @media (prefers-reduced-motion: reduce) {
   html[data-kept] #kept-banner[data-nudge] {
@@ -2402,7 +2485,7 @@ html[data-cq] [data-shell-page] {
     box-shadow var(--dur-2) var(--ease-out),
     scale var(--dur-1) var(--ease-out),
     filter var(--dur-2) var(--ease-out),
-    opacity var(--dur-2);
+    opacity var(--dur-2) var(--ease-out);
 }
 /* Capsules are for controls; a content cell drawn as a button (the
    guide's programmes, h-auto) keeps a rounded rectangle. */
@@ -2450,6 +2533,26 @@ button[data-slot="toggle"][data-action="select-toggle"]:focus-visible,
   outline: 2px solid var(--tint);
   outline-offset: -2px;
   --tw-ring-shadow: 0 0 #0000;
+}
+/* The pill's last segment is not its last child: the menus' popups follow
+   each trigger as empty siblings, so the rule above never found Options and
+   the button group's own `[&>[data-slot]:not(:has(~[data-slot]))]:rounded-r-md!`
+   gave its trailing corners 10px (R1-lens-input-12). That utility is
+   !important and in a layer, which an unlayered !important cannot beat; the
+   same declaration in the utilities layer, one class more specific, does. */
+@layer utilities {
+  .glass-pill > button:is([data-slot$="-trigger"], [data-slot="toggle"]):last-of-type {
+    border-start-end-radius: 9999px !important;
+    border-end-end-radius: 9999px !important;
+  }
+}
+/* On touch the pill's icon segments are 44 wide, as iOS 26's grouped toolbar
+   items are (style guide §5.10): the lens stays --toolbar-ctl-h tall, the
+   hit region (above) covers the pill's padding. */
+@media not ((hover: hover) and (pointer: fine)) {
+  .glass-pill :is([data-slot="button"], .group\/button, [data-slot$="-trigger"], [data-slot="toggle"]) {
+    min-width: var(--hit-min);
+  }
 }
 :is([data-slot="button"], .group\/button).bg-primary {
   background: linear-gradient(180deg, var(--tint-hi), var(--tint));
@@ -2556,12 +2659,73 @@ button[data-slot="toggle"][data-action="select-toggle"]:focus-visible,
   height: var(--ctl-glyph, var(--ctl-icon));
   stroke-width: var(--symbol-semibold);
 }
-/* The hit region (§5.10): a control drawn under the tier's minimum takes
-   the minimum invisibly. */
-:is(.group\/button, [data-slot="switch"], [data-select-box], [data-chip], [data-slot="checkbox"], [data-channel-select]):not(.h-auto) {
+/* The hit region (§5.10, §0 rule 3, HIG 44x44 pt): a control drawn under the
+   tier's minimum (--hit-min: 44 on touch, 28 on the pointer tier) answers on
+   the minimum through an invisible pseudo-element; the drawn control never
+   grows (the one exception, the glass pill's icon segments, is below).
+   Three kinds, each one list with one selector per line, so a later change
+   adds a line:
+   (a) a standalone control extends on both axes, centred;
+   (b) controls side by side (segments, tabs, links in a line) extend
+       vertically only, so neighbours never overlap;
+   (c) position: relative only through :where and :not(.absolute, .fixed,
+       .sticky, [data-card-link]): a control already positioned keeps its
+       position. Where a control's ::before draws something (the " · "
+       separators of [data-hero-meta] > *, [data-episode-meta] > * + *,
+       [data-add-meta] > * + *, [data-track-file] > * + *), its hit region is
+       ::after. One element never carries two. From each control's centre,
+       elementFromPoint at 21px each way must land on the control itself. */
+:where(
+  .group\/button,
+  [data-slot="button"],
+  [data-slot="toggle"],
+  [data-slot="switch"],
+  [data-slot="checkbox"],
+  [data-slot="dialog-trigger"],
+  [data-slot="popover-trigger"],
+  [data-slot="dropdown-menu-trigger"],
+  [data-select-box],
+  [data-select-toggle],
+  [data-chip],
+  [data-channel-select],
+  [data-action],
+  [data-inspector-toggle],
+  [data-clamp-more],
+  [data-see-all],
+  [data-hero-marks] > [data-provider-link],
+  [data-slot="tabs-trigger"],
+  [data-slot="toggle-group-item"],
+  [data-toptabs] a,
+  [data-slot="menubar-trigger"],
+  details > summary,
+  [data-series-link],
+  [data-artist-link],
+  [data-parent-link],
+  [data-hero-meta] > [data-provider-link],
+  .glass-pill :is([data-slot="button"], .group\/button, [data-slot$="-trigger"], [data-slot="toggle"])
+):not(.absolute, .fixed, .sticky, [data-card-link]) {
   position: relative;
 }
-:is(.group\/button, [data-slot="switch"], [data-select-box], [data-chip], [data-slot="checkbox"], [data-channel-select]):not(.h-auto)::before {
+/* (a) standalone: both axes. */
+:is(
+  .group\/button,
+  [data-slot="button"],
+  [data-slot="toggle"],
+  [data-slot="switch"],
+  [data-slot="checkbox"],
+  [data-slot="dialog-trigger"],
+  [data-slot="popover-trigger"],
+  [data-slot="dropdown-menu-trigger"],
+  [data-select-box],
+  [data-select-toggle],
+  [data-chip],
+  [data-channel-select],
+  [data-action],
+  [data-inspector-toggle],
+  [data-clamp-more],
+  [data-see-all],
+  [data-hero-marks] > [data-provider-link]
+):not(.h-auto)::before {
   content: "";
   position: absolute;
   left: 50%;
@@ -2569,6 +2733,46 @@ button[data-slot="toggle"][data-action="select-toggle"]:focus-visible,
   width: max(100%, var(--hit-min));
   height: max(100%, var(--hit-min));
   translate: -50% -50%;
+}
+/* (b) side by side: the vertical axis only. The glass pill's segments are
+   one: its 4px padding is what the extension covers. */
+:is(
+  [data-slot="tabs-trigger"],
+  [data-slot="toggle-group-item"],
+  [data-toptabs] a,
+  [data-slot="menubar-trigger"],
+  details > summary,
+  [data-series-link],
+  [data-artist-link],
+  [data-parent-link]
+)::before,
+.glass-pill :is([data-slot="button"], .group\/button, [data-slot$="-trigger"], [data-slot="toggle"]):not(.h-auto)::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 100%;
+  height: max(100%, var(--hit-min));
+  translate: -50% -50%;
+}
+/* The hero's provider marks: their ::before is the " · " separator. */
+[data-hero-meta] > [data-provider-link]::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: max(100%, var(--hit-min));
+  height: max(100%, var(--hit-min));
+  translate: -50% -50%;
+}
+/* The Information grid's Links cell wraps: on touch each mark stands on a
+   44 line, drawing no fill, so nothing visibly grows. */
+@media not ((hover: hover) and (pointer: fine)) {
+  :is([data-fact="links"], [data-series-links], [data-comic-links]) [data-provider-link] {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--hit-min);
+  }
 }
 /* In the navigation layer a gray button is glass; over artwork, clear glass. */
 :is([data-toolbar], [data-page-actions], [data-tabbar], [data-selection-bar]) :is([data-slot="button"], .group\/button):is(.bg-secondary, .shadow-xs) {
@@ -2671,8 +2875,8 @@ button[data-slot="toggle"][data-action="select-toggle"]:focus-visible,
     background-color var(--dur-2) var(--ease-out),
     box-shadow var(--dur-2) var(--ease-out),
     filter var(--dur-2) var(--ease-out),
-    opacity var(--dur-2),
-    color var(--dur-2),
+    opacity var(--dur-2) var(--ease-out),
+    color var(--dur-2) var(--ease-out),
     scale var(--dur-3) var(--ease-spring),
     --light-a var(--dur-3) var(--ease-out),
     --light-r var(--dur-3) var(--ease-out);
@@ -2739,8 +2943,8 @@ button[data-slot="toggle"][data-action="select-toggle"]:focus-visible,
     background-color var(--dur-2) var(--ease-out),
     box-shadow var(--dur-2) var(--ease-out),
     filter var(--dur-2) var(--ease-out),
-    opacity var(--dur-2),
-    color var(--dur-2),
+    opacity var(--dur-2) var(--ease-out),
+    color var(--dur-2) var(--ease-out),
     scale var(--dur-2) var(--ease-spring),
     --light-a var(--dur-1) var(--ease-out),
     --light-r var(--dur-3) var(--ease-out);
@@ -2870,6 +3074,15 @@ select[data-segment-select]:focus-visible {
   outline: 2px solid var(--tint);
   outline-offset: -2px;
 }
+/* A tab panel takes focus (a scrollable list inside it must be reachable
+   by keyboard), and the vendored panel's outline-none drew nothing: the
+   gold ring of style guide §15, offset 2px, on the panel's own corners
+   (R1-lens-input-4). */
+[data-slot="tabs-content"]:focus-visible {
+  outline: 2px solid var(--tint);
+  outline-offset: 2px;
+  border-radius: var(--radius-lg);
+}
 [data-slot="tabs-list"] [data-slot="tabs-trigger"] [data-slot="badge"] {
   background: none;
   padding: 0 0 0 0.25rem;
@@ -2927,9 +3140,13 @@ select[data-segment-select]:focus-visible {
   box-shadow: none;
   outline: none;
 }
-:is([data-slot="input"], [data-slot="textarea"], [data-slot="select-trigger"])[aria-invalid="true"] {
-  border-color: var(--red);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--red) 28%, transparent);
+/* One invalid style (style guide §5.3, R1-settings-6): a 2px red ring
+   inside the control's own shape -- a field at --field-r, a pop-up, a
+   switch's capsule, a pop-up row -- and nothing else red but its message.
+   ui/static/settings.js sets aria-invalid at a refused submit. */
+:is([data-slot="input"], [data-slot="textarea"], [data-slot="select-trigger"], [data-slot="switch"], [data-picker-field])[aria-invalid="true"] {
+  border-color: transparent;
+  box-shadow: inset 0 0 0 2px var(--red);
 }
 [data-slot="textarea"] {
   min-height: 5.5rem;
@@ -2959,6 +3176,8 @@ select[data-segment-select]:focus-visible {
   border-radius: var(--radius-xs);
   border-color: var(--separator-strong);
   background: var(--fill-3);
+  /* The vendored `transition-shadow` is 150ms on its own curve (§12). */
+  transition: box-shadow var(--dur-2) var(--ease-out);
 }
 [data-slot="checkbox"]:is([data-checked], [aria-checked="true"], [data-state="checked"]) {
   background: var(--tint);
@@ -3135,11 +3354,20 @@ select[data-segment-select]:focus-visible {
 [data-slot="table-body"] [data-slot="table-row"]:not(:last-child) > [data-num-cell] ~ td {
   box-shadow: inset 0 calc(-1 * var(--hairline)) 0 var(--separator);
 }
-[data-slot="table-body"] [data-slot="table-row"]:hover {
-  background-color: var(--hover);
+/* Hover is the pointer's: on touch a tapped row kept :hover, a gray fill
+   that stuck after the finger lifted (R1-item-video-5). */
+@media (hover: hover) and (pointer: fine) {
+  [data-slot="table-body"] [data-slot="table-row"]:hover {
+    background-color: var(--hover);
+  }
 }
 [data-slot="table-row"][data-state="selected"] {
   background-color: var(--tint-fill);
+}
+/* A selecting row's press (rowselect.js sets data-pressed from pointerdown
+   to pointerup, pointercancel, leaving the row or a scroll). */
+[data-slot="table-row"][data-row-ref][data-pressed] {
+  background-color: var(--pressed);
 }
 [data-slot="table-footer"] {
   background: none;
@@ -3994,6 +4222,31 @@ section[data-section] + section[data-section] {
   }
 }
 
+/* An episode row is one target on touch (2026-12-08, the designer, round 2:
+   "a press anywhere on the row opens the episode", like an iOS cell with a
+   disclosure chevron; round 1 assumed it and it never did). The title's
+   link stretches over the row; the chevron is a drawing. What is
+   interactive in the row (the select mark) stands above it. While selecting
+   the stretched link is inert, so the press reaches rowselect.js. The
+   pointer tier keeps the title alone. */
+@media not ((hover: hover) and (pointer: fine)) {
+  tr[data-episode] {
+    position: relative;
+  }
+  tr[data-episode] [data-episode-title]::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+  }
+  tr[data-episode] :is(button, a:not([data-episode-title]), [data-slot="popover-trigger"]):not(.absolute, .fixed) {
+    position: relative;
+    z-index: 1;
+  }
+  [data-selecting] tr[data-episode] [data-episode-title]::after {
+    pointer-events: none;
+  }
+}
+
 /* A row's actions are two circles: its first action's glyph and "…". */
 [data-row-actions][data-slot="button-group"] {
   gap: 0.5rem;
@@ -4069,88 +4322,112 @@ section[data-section] + section[data-section] {
   --tracking: var(--ls-body);
 }
 /* --- Channels (design spec §6.19; style guide §4.5) ----------------------- */
-/* A row leads with its Active switch, the selection circles showing only
-   after Select; the row opens its sheet (its link under the controls).
-   Select answers in a frame on 750 rows (2026-12-08; it was a 1.5 to 2.8 s
-   style recalc). No rule keyed on [data-selecting] ends in *, a bare th or
-   td, or holds a :has(); and since Chrome restyles every element whose
-   attribute a [data-selecting] rule names (by name: keyed on data-cell,
-   the toggle restyled every logo and name cell too), and each costs
-   ~50 us here, the toggle touches as few as it can: the select column's
-   <col> (always in the layout, none wide until Select: a fixed table, so
-   the width is the col's, not its circles'), the one table, which slides
-   the rows over to let the circles in from the leading edge as iOS's
-   edit mode does, the head's mark, and the switches, which rest. A
-   circle per row, faded in as it was, restyled 750 cells for ~80 ms. */
-#channels-table [data-select-cell] {
-  overflow: hidden;
-  padding-inline: 0;
-}
-#channels-table [data-select-cell] > * {
-  margin-inline-start: var(--card-spacing, var(--platter-pad));
-}
-/* The head's mark, a button, is the one the keyboard could reach in its
-   none-wide column; a row's circle is out of the tab order and reached
-   through its row (livetv.js). */
-#channels-table [data-channel-select-all] {
-  visibility: hidden;
-}
-[data-selecting] #channels-table [data-channel-select-all] {
-  visibility: visible;
-}
+/* A row leads with its Active switch; Select shows the selection circles;
+   the row opens its sheet (its link under the controls).
+   Select moves nothing (R2-content-B3, 2026-12-08). Round 1 took away a
+   1.5 to 2.8 s style recalc; what remained was layout, a select column
+   opening over 750 rows (4,560 layout objects dirtied per toggle). Now no
+   rule the toggle reaches changes a box's geometry: wide, the circle
+   stands in the Active cell over the switch and the two cross-fade; on a
+   phone the circle comes in at the leading edge and the logo and words
+   slide over by transform, into the room the faded switch leaves.
+   No rule keyed on [data-selecting] ends in *, a bare th or td, or holds
+   a :has(); and since Chrome restyles every element whose attribute a
+   [data-selecting] rule names (by its name, not its value), each names a
+   hook of its own: data-active-switch, data-select-circle,
+   data-active-label, data-select-all-circle, data-select-slide. Each is
+   a plain box that sets no custom property, so restyling it restyles it
+   alone (a component's root restyled its subtree with it), and none
+   changes an inherited property (pointer-events restyled 11,000 elements
+   a toggle). Only the rows on screen take the transition
+   (data-select-near, livetv.js): a transition restyles its element every
+   frame, which over 750 rows cost more than the change itself. */
 #channels-table [data-cell="active"] {
   padding-inline-start: var(--card-spacing, var(--platter-pad));
+}
+/* The circle, absolutely placed, so showing it lays nothing out; out of
+   the tab order (livetv.js). It stands under the switch and the row's
+   link (z-index 0, before the link): a press there is theirs at rest, and
+   while selecting livetv.js takes any press on the row. Wide, the switch
+   fading out over it is the cross-fade (below). */
+#channels-table [data-select-circle] {
+  position: absolute;
+  z-index: 0;
+  top: 50%;
+  inset-inline-start: var(--card-spacing, var(--platter-pad));
+  translate: 0 -50%;
+  opacity: 0;
+}
+[data-selecting] #channels-table [data-select-circle] {
+  opacity: 1;
+}
+/* The switch rests (UIKit hides a row's accessory in editing): faded, not
+   hidden, as visibility would restyle its subtree too. A press on it, as
+   anywhere on a row, selects the row (livetv.js takes it first). */
+/* A stacking context at rest too (z-index): one coming with the fade laid
+   out every switch (2,260 objects a toggle, measured). */
+#channels-table [data-active-switch] {
+  position: relative;
+  z-index: 1;
+}
+[data-selecting] #channels-table [data-active-switch] {
+  opacity: 0;
+}
+/* The head's mark stands over its label the same way, centred on the
+   rows' circles; out of the tab order (livetv.js) and inert at rest (one
+   element: its inherited pointer-events cost little here). */
+#channels-table [data-select-all-circle] {
+  position: absolute;
+  z-index: 0;
+  top: 50%;
+  inset-inline-start: calc(var(--card-spacing, var(--platter-pad)) + var(--select-box) / 2);
+  translate: -50% -50%;
+  opacity: 0;
+  pointer-events: none;
+}
+[data-selecting] #channels-table [data-select-all-circle] {
+  z-index: 2;
+  opacity: 1;
+  pointer-events: auto;
+}
+[data-selecting] #channels-table [data-active-label] {
+  opacity: 0;
+}
+/* Wide, the circle under the switch shows at once and the switch fades
+   off it over --dur-2, which reads as the cross-fade; on Done the switch
+   fades back over it and the circle goes when it has. A transition
+   restyles its element every frame, so only the switch eases: two eased
+   elements a row put Done at 2,100 restyles (the budget is 2,000). */
+@media (prefers-reduced-motion: no-preference) {
+  #channels-table tr[data-select-near] [data-active-switch] {
+    transition: opacity var(--dur-2) var(--ease-out);
+  }
+  #channels-table tr[data-select-near] [data-select-circle] {
+    transition: opacity 0s linear var(--dur-2);
+  }
+  [data-selecting] #channels-table tr[data-select-near] [data-select-circle] {
+    transition-delay: 0s;
+  }
+  #channels-table th[data-active-cell] :is([data-select-all-circle], [data-active-label]) {
+    transition: opacity var(--dur-2) var(--ease-out);
+  }
 }
 @media (width >= 48rem) {
   [data-channels-grid] {
     table-layout: fixed;
   }
-  #channels-table col[data-col="select"] {
-    width: 0;
-  }
-  [data-selecting] #channels-table col[data-col="select"] {
-    width: var(--select-slide);
-  }
-}
-/* The rows slide in by the column's width, and back out by it (livetv.js
-   sets data-select-leaving for the slide back); a phone's by its circle
-   and gap. */
-[data-channels-grid] {
-  --select-slide: 2.75rem;
-}
-@media (width < 48rem) {
-  [data-channels-grid] {
-    --select-slide: calc(var(--select-box) + var(--row-gap));
-  }
-}
-[data-selecting] [data-channels-grid] {
-  animation: channels-select-in var(--dur-3) var(--ease-out);
-}
-[data-channels-grid][data-select-leaving] {
-  animation: channels-select-out var(--dur-3) var(--ease-out);
-}
-@keyframes channels-select-in {
-  from {
-    translate: calc(-1 * var(--select-slide)) 0;
-  }
-}
-@keyframes channels-select-out {
-  from {
-    translate: var(--select-slide) 0;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  [data-selecting] [data-channels-grid],
-  [data-channels-grid][data-select-leaving] {
-    animation: none;
+  #channels-table [data-active-cell] {
+    position: relative;
   }
 }
 [data-channel-row] {
   position: relative;
   cursor: pointer;
 }
-[data-channel-row]:hover {
-  background: var(--hover);
+@media (hover: hover) and (pointer: fine) {
+  [data-channel-row]:hover {
+    background: var(--hover);
+  }
 }
 [data-channel-row] [data-row-link] {
   z-index: 0;
@@ -4159,48 +4436,57 @@ section[data-section] + section[data-section] {
   position: relative;
   z-index: 1;
 }
-/* While selecting, a press on a row (its link, its faded switch) is taken
-   before the link sees it (livetv.js), so the 750 links keep their style.
-   The switch rests (UIKit hides a row's accessory in editing): faded, not
-   hidden, as visibility would restyle its subtree too. */
-[data-selecting] #channels-table [data-active-cell] {
-  opacity: 0;
-}
 /* A phone's row is a list row: the logo, the number and name over the gray
-   line, the switch trailing (style guide §7.1). */
+   line, the switch trailing (style guide §7.1). Select brings the circle in
+   at the leading edge, as iOS's edit mode does: it slides in from behind
+   the edge as the logo and words slide over by its width and the row gap;
+   the name keeps its ellipsis in its own box, so nothing reflows. */
 @media (width < 48rem) {
+  [data-channels-grid] {
+    --select-slide: calc(var(--select-box) + var(--row-gap));
+  }
+  /* A row off screen is skipped (content-visibility; the design review of
+     round 1: "contain the rows"): Select restyles the rows on screen, the
+     rest when they come into view. 60 px is a one-line row's height; a
+     row drawn once keeps its own (auto). */
   #channels-table tr[data-channel-row] {
     display: grid;
-    grid-template-columns: auto auto minmax(0, 1fr) auto;
+    grid-template-columns: auto minmax(0, 1fr) auto;
     align-items: center;
     column-gap: var(--row-gap);
     padding: var(--row-py) var(--platter-pad);
+    content-visibility: auto;
+    contain-intrinsic-size: auto 60px;
   }
   #channels-table tr[data-channel-row] > td {
     display: none;
     padding: 0;
     height: auto;
   }
-  #channels-table tr[data-channel-row] > td:is([data-select-cell], [data-cell="logo"], [data-cell="name"], [data-cell="active"]) {
+  #channels-table tr[data-channel-row] > td:is([data-cell="logo"], [data-cell="name"], [data-cell="active"]) {
     display: block;
-  }
-  /* The select cell is always a grid item: none wide (its gap taken back)
-     until Select gives it the circle's width; the switch rests in place. */
-  #channels-table tr[data-channel-row] > td[data-select-cell] {
-    order: -1;
-    width: 0;
-    margin-inline-end: calc(-1 * var(--row-gap));
-  }
-  #channels-table tr[data-channel-row] > td[data-select-cell] > * {
-    margin-inline-start: 0;
-  }
-  [data-selecting] #channels-table tr[data-channel-row] > td[data-select-cell] {
-    width: var(--select-box);
-    margin-inline-end: 0;
   }
   #channels-table tr[data-channel-row] > td[data-cell="active"] {
     order: 9;
     padding-inline-start: 0;
+  }
+  #channels-table [data-select-circle] {
+    inset-inline-start: var(--platter-pad);
+    translate: calc(-1 * var(--select-slide)) -50%;
+  }
+  /* A transform at rest too, a zero one: a transform coming or going
+     makes the element a containing block or not, which lays it out. */
+  #channels-table [data-select-slide] {
+    translate: 0 0;
+  }
+  /* Over the row's link while selecting: the circle is a target of its
+     own, its hit region the tier's. */
+  [data-selecting] #channels-table [data-select-circle] {
+    z-index: 2;
+    translate: 0 -50%;
+  }
+  [data-selecting] #channels-table [data-select-slide] {
+    translate: var(--select-slide) 0;
   }
   #channels-table tr[data-channel-row] > td[data-cell="logo"] img[data-logo],
   #channels-table tr[data-channel-row] > td[data-cell="logo"] [data-logo-tile] {
@@ -4209,7 +4495,17 @@ section[data-section] + section[data-section] {
     border-radius: var(--radius-sm);
   }
 }
-
+/* A phone's circle comes in from the edge, fading and sliding. */
+@media (width < 48rem) and (prefers-reduced-motion: no-preference) {
+  #channels-table tr[data-select-near] [data-select-slide] {
+    transition: translate var(--dur-3) var(--ease-out);
+  }
+  #channels-table tr[data-select-near] [data-select-circle] {
+    transition:
+      opacity var(--dur-2) var(--ease-out),
+      translate var(--dur-3) var(--ease-out);
+  }
+}
 /* A page's trailing actions stand in the wide shell's top row, at the
    page margin (a browser viewport has no rounded corner to be concentric
    with; the designer's spacing round, 2026-11-28). */
@@ -4349,6 +4645,14 @@ html[data-selecting-rows] [data-toolbar-group] {
   pointer-events: none;
 }
 [data-select-scope] :is([data-row-open], [data-card-link], [data-row-link]) {
+  pointer-events: var(--select-pass);
+}
+/* A selecting table's row is one target (R2-content-B3, style guide
+   §4.5.7): its links, and the episode title's stretched ::after with them,
+   are inert, so a press reaches rowselect.js and never leaves the page.
+   Through --select-pass, not a [data-selecting] rule whose subject is an
+   <a> (above). */
+[data-select-scope] [data-row-ref] a {
   pointer-events: var(--select-pass);
 }
 /* A row's mark is its first child (listselect.templ), so what follows it is
@@ -4650,6 +4954,55 @@ html[data-filter-open] body::after {
     visibility: hidden;
   }
 }
+/* From 48 to 64rem it is a sheet as well, never the flush slab (style
+   guide §4.5.2, §4.5.4 Frame; R2-overlay-B1): in a tall window (a portrait
+   iPad) the centred form-sheet card, fading in and out; on a short
+   landscape screen (a phone on its side) the dialog's landscape card, 8 off
+   the foot inside the side insets, sliding. The bars hide under it.
+   livetv.js hides it at the exit's animationend, so each frame has one. */
+@media (width >= 48rem) and (width < 64rem) {
+  [data-filter-panel] {
+    inset: 0;
+    margin: auto;
+    width: min(32rem, calc(100% - 2rem));
+    height: fit-content;
+    max-height: min(80dvh, calc(100dvh - 2rem - var(--sat)));
+    padding-bottom: 1.25rem;
+    border-radius: var(--radius-2xl);
+  }
+  [data-filter-panel]:not([hidden]) {
+    animation: sheet-fade-in var(--dur-2) var(--ease-out);
+  }
+  [data-filter-panel][data-closing] {
+    animation: sheet-fade-out var(--dur-2) var(--ease-out) forwards;
+  }
+  html[data-filter-open] :is([data-tabbar], [data-bottom-bar]) {
+    visibility: hidden;
+  }
+}
+@media (width >= 48rem) and (width < 64rem) and (max-height: 32rem) {
+  [data-filter-panel] {
+    inset: auto 0 0.5rem 0;
+    margin: 0 auto;
+    width: min(32rem, calc(100% - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px) - 1rem));
+    max-height: calc(100dvh - 1rem);
+    padding-bottom: max(0.75rem, var(--sab));
+  }
+  [data-filter-panel]:not([hidden]) {
+    animation: sheet-up var(--dur-4) var(--ease-sheet);
+  }
+  [data-filter-panel][data-closing] {
+    animation: sheet-down var(--dur-3) var(--ease-sheet) forwards;
+  }
+}
+@media (width >= 48rem) and (width < 64rem) and (max-height: 32rem) and (prefers-reduced-motion: reduce) {
+  [data-filter-panel]:not([hidden]) {
+    animation-name: sheet-fade-in;
+  }
+  [data-filter-panel][data-closing] {
+    animation-name: sheet-fade-out;
+  }
+}
 @media (width >= 64rem) {
   [data-filter-panel] {
     position: absolute;
@@ -4798,12 +5151,14 @@ html[data-filter-open] body::after {
   }
 }
 @media (max-width: 1799.98px) {
+  /* Inside the safe frame (R2-overlay-B1): on a landscape phone its close
+     control clears the 62 px sensor inset. */
   html[data-inspector-open] [data-channels-inspector] {
     position: fixed;
     z-index: 50;
-    top: var(--toolbar-top);
-    right: var(--toolbar-top);
-    bottom: var(--toolbar-top);
+    top: calc(var(--sat) + 0.5rem);
+    right: max(0.5rem, env(safe-area-inset-right, 0px));
+    bottom: max(0.5rem, var(--sab));
     display: block;
     width: min(22.5rem, 100% - 2 * var(--toolbar-top));
     overflow-y: auto;
@@ -4833,9 +5188,25 @@ html[data-filter-open] body::after {
     padding-bottom: max(0.75rem, var(--sab));
     border-radius: var(--radius-3xl) var(--radius-3xl) var(--sheet-foot-r) var(--sheet-foot-r);
     background: var(--lg-sheen), var(--lg-tint-sheet);
+    animation: sheet-up var(--dur-4) var(--ease-sheet);
+  }
+  /* Its exit mirrors its entrance (R2-content-B3, 2026-12-08): livetv.js
+     sets data-inspector-closing and takes the sheet away when the slide
+     ends. */
+  html[data-inspector-closing] [data-channels-inspector] {
+    animation: sheet-down var(--dur-3) var(--ease-sheet) forwards;
   }
   html[data-inspector-open] :is([data-tabbar], [data-bottom-bar]) {
     visibility: hidden;
+  }
+}
+@media (width < 48rem) and (prefers-reduced-motion: reduce) {
+  html[data-inspector-open] [data-channels-inspector] {
+    animation-name: sheet-fade-in;
+    animation-duration: var(--dur-2) !important;
+  }
+  html[data-inspector-closing] [data-channels-inspector] {
+    animation-name: sheet-fade-out;
   }
 }
 
@@ -4856,6 +5227,12 @@ html[data-filter-open] body::after {
 [data-bulk-sheet] [data-group-header] {
   margin-top: 0.5rem;
 }
+/* A bulk sheet's field row: its label leading, the field trailing
+   (Edit N Channels' Group and Start At; R1-livetv-4). A row its condition
+   hides stays hidden. */
+[data-bulk-field]:not([hidden]) {
+  display: flex;
+}
 /* While selecting, a Collections library's switch heads go with the
    switches. */
 /* A headed table's Select stands on its header's centre line; the header
@@ -4867,16 +5244,50 @@ html[data-filter-open] body::after {
   visibility: hidden;
 }
 
-/* Edit Channel's groups: a platter of fields, headers a group apart. */
+/* Edit Channel's headers stand a group apart. Its groups are every sheet's
+   (modal.css, style guide §4.5.4: rows padded 0.75rem, a hairline between,
+   no gap); an unscoped grid gap and block padding here gave every sheet's
+   group 24 px over a hairline and 12 under it (R2-owner-sheet-group-gap,
+   2026-12-08). */
 [data-channel-sheet] [data-group-header] {
   margin-top: var(--group-gap);
 }
-[data-sheet-group] {
-  display: grid;
-  gap: 0.75rem;
-  padding: 0.75rem 1rem;
-  border-radius: var(--radius-lg);
-  background: var(--vibrant-fill-3);
+/* Picker rows (style guide §4.5.4 Picker; R1-settings-2): a settings
+   field's Picker sheet holds every choice (an Indexer's Definition, about
+   750), one line each -- the name, its hint trailing, the check -- 44 tall
+   on touch and 32 on the pointer, and only the rows in view are laid out.
+   The rows are modal.css's picker rows otherwise. */
+[data-settings-picker] [data-sheet-group][data-picker-list] > [data-picker-row] {
+  min-height: 2.75rem;
+  padding-block: 0;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 2.75rem;
+}
+@media (pointer: fine) and (width >= 64rem) {
+  [data-settings-picker] [data-sheet-group][data-picker-list] > [data-picker-row] {
+    min-height: 2rem;
+    contain-intrinsic-size: auto 2rem;
+  }
+}
+/* The hint is the row's own ::after (Footnote, --label-2) and the check the
+   current row's alone; the others keep the check's room, so hints align. */
+[data-settings-picker] [data-picker-row][data-hint]::after {
+  content: attr(data-hint);
+  flex: none;
+  font-size: var(--fs-footnote);
+  line-height: var(--lh-footnote);
+  --tracking: var(--ls-footnote);
+  color: var(--label-2);
+}
+[data-settings-picker] [data-picker-row] > svg {
+  order: 1;
+}
+[data-settings-picker] [data-sheet-group][data-picker-list] > [data-picker-row][aria-pressed="false"] {
+  padding-inline-end: calc(2.125rem + var(--row-gap));
+}
+/* A field's clear button shows only while the field holds something. */
+[data-slot="input-group-control"]:placeholder-shown ~ [data-slot="input-group-addon"] [data-clear-field] {
+  visibility: hidden;
 }
 /* Edit Channel's guide rows: a picker's name, its value, a chevron. */
 [data-sheet-picker] {
@@ -5307,11 +5718,25 @@ html[data-filter-open] body::after {
 [data-hub-handle]:active {
   cursor: grabbing;
 }
+/* A reorder drag (hubs.js; R2-content-B3, 2026-12-08, after Reminders'
+   and Music's): the row lifts under the finger -- hubs.js moves it by
+   transform and scales it 1.02 -- over the platter's own fill, above its
+   siblings, which make room by its height on the spring. The handle takes
+   no scroll (touch-none). Reduced motion: no scale (hubs.js), no slide. */
+[data-reordering] > tr {
+  transition: transform var(--dur-3) var(--ease-spring);
+}
 tr[data-dragging] {
   position: relative;
   z-index: 2;
-  background: var(--fill-3);
-  box-shadow: var(--shadow-2);
+  background: var(--card);
+  box-shadow: var(--shadow-3);
+  transition: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-reordering] > tr {
+    transition: none;
+  }
 }
 [data-hub-open]:focus-visible {
   outline: 2px solid var(--tint);
@@ -6205,6 +6630,13 @@ html[data-library-details="shown"] [data-card-details] {
   }
   html[data-find-expanded] #page-body [data-topbar] [data-bar-lead] {
     visibility: hidden;
+  }
+  /* The sidebar is final at first paint (R1-activity-dashboard-10; the 0.0027
+     shift on every desktop page): the field is still in the sidebar's home
+     until find.js moves it into the slot, and it took 34px the Search row
+     then keeps. It takes none while it is there; the row is already a flex. */
+  [data-header-find-home] > #header-find {
+    display: none;
   }
   /* The sidebar's Search row stands where the field was. */
   [data-sidebar-search] {

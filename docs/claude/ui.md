@@ -435,6 +435,42 @@ Proved in a browser against talos's data at 1600, 900 and 500 px: the
 sidebar, the strip (a kept tab put back included), the capsule, the tab bar,
 Back, reduced motion.
 
+**Hit regions on every control, the pill's ring, an episode row, the sidebar at
+first paint** (the designer, round 2, 2026-12-08; style guide §5.10, §15
+rule 2). A control drawn under `--hit-min` answers on it through an invisible
+pseudo-element, in three lists in `input.css` (one selector per line, after
+"The hit region (§5.10)"): standalone controls on both axes (`[data-slot=button]`,
+`toggle`, the dialog, popover and dropdown triggers, `[data-action]`,
+`[data-select-toggle]`, `[data-inspector-toggle]`, `[data-clamp-more]`,
+`[data-see-all]`, the hero's marks), controls side by side on the vertical axis
+only (tabs and toggle-group triggers, `[data-toptabs] a`, menubar triggers, the
+`.glass-pill` segments, `details > summary`, `[data-series-link]`,
+`[data-artist-link]`, `[data-parent-link]`), and `position: relative` only
+through a `:where` list with `:not(.absolute, .fixed, .sticky, [data-card-link])`.
+A scrolling segmented list clips its triggers' extension to its own box: the
+list's own height or padding (batch D) finishes those. On touch a pill's icon
+segments are `min-width: var(--hit-min)` (Filter, Sort, Options: 44x36 each, the
+pill 150 wide at 375 with its two separators, the toolbar still fits). The
+Options ring's 10px trailing corners were not the pill's last child's: a
+menu's popup follows each trigger as an empty sibling, so `:last-child` never
+matched Options and the button group's `[&>[data-slot]:not(:has(~[data-slot]))]:rounded-r-md!`
+won; an unlayered `!important` loses to a layered one, so the 9999px corners
+are written `!important` inside `@layer utilities`, one class more specific, on
+`.glass-pill > button:last-of-type`. An episode row is one target on touch (the
+round-1 ruling assumed it and it never was): the title link's `::after` is
+`inset: 0` over the `tr`, the chevron is `<span aria-hidden>`, the select mark
+stands at `z-index: 1`, the link is inert under `[data-selecting]`; the pointer
+tier is unchanged. The checkbox and the glass family's opacity and colour run on
+`--dur-2` and `--ease-out`; the nav progress line and the kept banner's nudge
+too. The sidebar's field is `display: none` while still in `[data-header-find-home]`
+on a wide shell (find.js moves it into the top row after first paint; the 34 px
+it took moved the sidebar's content on every desktop page: CLS 0.0027, now 0 in
+three cold loads of /dashboard and /library/tv). The search row and the tab bar
+read one `--tabbar-inset: 16px`. boost.js holds the `htmx:` console errors of an
+abort it meant (a superseded navigation) back, from the request's `onabort`: five
+presses 120 ms apart on Movies, TV and Anime logged 8 errors, now 0, and the last
+press still wins. Guard: `TestStyleHitRegionsAndTouchRules`.
+
 **Every control answers hover and press as Apple's** (owner, 2026-12-08:
 "Each button and component should properly implement Apple design system's
 animations - hover state, click state"). The rules are style guide §12.1;
@@ -902,6 +938,152 @@ unscoped `[data-sheet-group]` rule, written for Edit Channel, gives every
 sheet's group a 0.75rem gap and block padding that `modal.css`'s group does
 not ask for, so a hairline between rows stands 24 px under one row and 12 px
 over the next.
+
+**A sheet presents in the frame of the tap, and opening one restyles
+nothing behind it** (the designer's ruling R2-overlay-B1, 2026-12-08; style
+guide §4.5.4 Presenting and Frame, §4.5.2). QA found a sheet 0.2 to 1 s
+after its tap with nothing in between, a Channels picker costing 611 to
+733 ms of style, an Add pressed while a sheet slid away dropped, the Live
+TV filter panel a flush slab at phone-land, and the guide's cells losing
+their padding behind a programme sheet (CLS 0.10). Causes and changes:
+- The restyle: `html[data-with-dialog] [data-slot=alert-dialog-overlay]`
+  (modal.css, an alert's lighter scrim over a sheet). Chrome keys a
+  descendant rule's invalidation by the attribute's name, not its value, so
+  each open and close of any sheet restyled every `[data-slot]` element:
+  one pass of 20,470 elements on Channels, 0.7 to 0.9 s (CDP tracing with
+  invalidation tracking named the rule; deleting it alone took the open to
+  20 ms). modal.js marks the alert's own scrim `data-over-sheet` as it
+  presents over a sheet. A category picker's open is now 32 to 37 ms of
+  style, its largest pass 95 elements. `TestASheetsFactRestylesOnlyRareElements`
+  holds every rule keyed on a sheet's fact to a rarer subject (falsified
+  with the old rule). Left to its own batch (content-B2): the chrome-glass rule keyed on
+  `html[data-scrolled]`/`[data-with-hero]` has `[data-slot=button]` in its
+  subject's `:is()`, the same shape.
+- Presenting: an opener (`a[data-modal-open]`, an `[hx-get]` into `#modal`
+  or `#epg-picker`) is `aria-busy` in the tap's task; modal.css dims it to
+  .45 with `!important`, because the glass press rule's `:is()` names
+  `#library-page > [data-toolbar]` and its `:active` transition eased the
+  '+' over 150 ms. At 150 ms modal.js clones `views.SheetPending` from the
+  layout's `<template id="sheet-pending">` into `<body>` (never into
+  `#modal`: the answer's swap of the region took the frame before the sheet
+  opened in its place), with `html[data-with-pending-sheet]` hiding the
+  bars. The answer's dialog is marked `data-instant` at `htmx:afterSwap`
+  (no slide, no zoom, its scrim at once); when the dialog runtime opens it,
+  a different height glides from the frame's bar (`sheet-detent`). The
+  frame's end is a task later, so the runtime's microtasks open the sheet
+  first. Cancel and Escape (window capture, so a sheet under the frame stays
+  open) abort with `htmx:abort`.
+- Never dropped: `open()` while a sheet leaves stores the last open and runs
+  it at that sheet's `dialog-close`; a press while one is on its way aborts
+  it (htmx 2 would have queued it behind the first).
+- The filter panel has a frame from 48 to 64rem (a centred card tall, the
+  landscape card short), each with an exit animation for livetv.js's
+  `animationend`; the inspector stands inside the side and foot insets.
+- guide.js `edge()` does nothing while `html[data-with-dialog]`, finds a
+  row's cell with `elementsFromPoint` (a fading scrim no longer hides it),
+  and a close queues one pass.
+Proved on a private build against talos's data (scratchpad
+`rounds/r2/fix-R2-overlay-B1`): Indexers Add at 600 ms latency 3/3 (busy
+in 7 to 15 ms at .45, the frame at 160 to 169 ms, the bar landing at the
+frame's 616 then gliding to 96), Cancel at 300 ms 3/3 (no dialog, focus on
+the '+', no invariant), Root Folders reopened 60/150/250 ms into the exit,
+the filter panel at phone-land, tablet and phone-app, the inspector at
+phone-land, the programme sheet's CLS 0 to 0.0018 in 3 private runs (0.10
+before), a picker over Edit Channel on phone-app and desktop.
+
+**Forms in sheets: the long-choice Picker, one invalid style, row-list
+heads, the bulk channel sheet, one sheet group** (2026-12-08, round 2
+batch B2: R1-settings-2, -6, -12, R1-livetv-4, R2-owner-sheet-group-gap).
+Causes: the Indexer's Definition was a select of about 750 items rendered
+into the form at every open (988 KB; 329 to 775 ms of style per open on
+talos's data, no search); the invalid style lived only on a select trigger
+while the browser's bubble showed for the rest, and a click-capture listener
+opened every `:invalid` section; a row-list's head was one nowrap flex line
+(the label clipped beside Add on a phone); Edit N Channels was loose rows with
+no groups; and input.css's unscoped (Edit Channel's) `[data-sheet-group]` (gap .75rem,
+padding .75rem 1rem) spread every sheet group in the app. Fixes:
+- A settings select of more than `views.PickerOver` (30) real options is a
+  pop-up row (`[data-picker-field]`, `ui/views/settings_picker.go`,
+  `pickerControl`) whose press loads `GET /settings/choices/{kind}/{field}`
+  (`handleSettingsChoices`; not `/settings/{kind}/choices/...`, which the mux
+  refuses beside `/settings/bulk/{kind}/edit`) into `#settings-picker`: a
+  `SheetPicker` sheet over the form, one-line rows (name, the hint as a
+  `::after` from `data-hint`, the check on the current row only),
+  `content-visibility: auto`, 44/32 tall; settings.js filters on
+  `data-choice-text` and a tap fills the hidden input, fires its `change` and
+  closes. The handler lists only that field's ref, once. A definition's label
+  is its name; its language and privacy are the hint ("en-US · Semi-Private").
+- Settings forms are `novalidate` (markup, and a settings.js guard for forms
+  not yet marked); settings.js checks at submit in capture, marks the
+  person-facing control `aria-invalid` (one rule in input.css: `inset 0 0 0
+  2px var(--red)`), adds a `<p data-invalid-message>` Footnote in `--red-text`
+  wired by `aria-describedby`, opens the first refused section, centres and
+  focuses it. It reads `el.validity`, never `checkValidity()` (whose `invalid`
+  events modal.js handles); a picker's hidden input is checked by hand.
+- `[data-rows-head]` (rowsControl, mapControl) wraps under 30rem of sheet.
+- ChannelsBulkSheet: General (State, Group: a text field with a clear button)
+  and Numbering (Renumber, Start At only while it is on) groups, Copy as a
+  centred tint row (`[data-sheet-action]`) alone in its platter, Delete last.
+- The unscoped `[data-sheet-group]` rule is gone from input.css;
+  modal.css's is the only definition.
+Guards: `ui/settings_picker_test.go` (a long choice is a pop-up row, the
+choices route answers a Picker sheet, an Indexer's row reads its
+definition's name, 30 options stay a pop-up) and `settings_forms_test.go`'s
+definition tests. Proved on a private build against talos's data (scratchpad
+`rounds/r2/fix-R2-overlay-B2`): the form 138 KB, the picker 206 KB and no
+long task over 100 ms in 3 runs; "1337" leaves one row, a tap closes only the
+picker and the Definition section refetches; Back on phone-app closes only
+the picker; New Root Folder refused shows three rings and messages, no
+bubble; groups measured before/after in six sheets on phone-app and
+desktop. Left: short pop-ups (10 items) stay menus; Edit Channel's form
+lacks `novalidate` and its groups are `[data-filter-rows]`, not sheet
+groups (content-B3's).
+
+**Lists in edit mode: Channels' Select moves nothing, a row selects on a
+press, a hub drag lifts** (round 2 batch content-B3, 2026-12-08:
+R1-livetv-2, R1-item-video-5, R1-collections-users-5 and -6,
+R2-review-inspector-slide, R2-review-guide-hours-doc; style guide §4.5.3,
+§4.5.4, §9, §15 item 28). Causes: Channels' Select opened a `<col>` and a
+select cell in each of 750 rows (4,560 to 5,320 layout objects a toggle,
+tasks to 297 ms); a fading wrapper that is no stacking context at rest, or a
+`translate` from `none`, lays its row out again; `pointer-events` or
+`visibility` set on a row, or a rule on a component root (which sets
+Tailwind custom properties), restyles the whole subtree.
+- Channels: no select column. The circle (`[data-select-circle]`) stands in
+  the Active cell beside the switch (`[data-active-switch]`, `position:
+  relative; z-index: 1` at rest), the head's in `[data-select-all-circle]`.
+  Wide: the switch fades over `--dur-2`, the circle is under it. Under 48rem
+  the circle slides in at the leading edge and the logo and the name's words
+  (`[data-select-slide]`, `translate: 0 0` at rest) slide by
+  `--select-slide`; rows are `content-visibility: auto; contain-intrinsic-size:
+  auto 60px`. Only the rows on screen (`tr[data-select-near]`, set by
+  livetv.js's binary search over row rects, never a box's rect, which lays
+  out a skipped row) take transitions. Select All measures rows only.
+- Every selecting table (rowselect.js): a press anywhere on a row toggles it
+  at pointerup (a scroll, a move over 10px or leaving the row cancels;
+  `[data-pressed]` is the pressed fill); a blank cell's tap that lands on the
+  table finds its row by y; the row's links are inert by `--select-pass`;
+  Space and Enter toggle. A table row's `:hover` fill is the pointer tier's
+  only (it stuck after a tap on touch).
+- Hubs: the drag lifts (`tr[data-dragging]`, `--shadow-3`, scale 1.02), the
+  passed rows slide (`[data-reordering] > tr`), the page scrolls within 64px
+  of the chrome, the drop reorders once and settles (FLIP); a refusal slides
+  the row back and says why in one toast. The handle is
+  `data-feedback="none"`, a hook feedback.js now honours for its
+  request-error toast.
+- The channels inspector under 48rem leaves by `sheet-down`
+  (`html[data-inspector-closing]`) as it enters by `sheet-up`.
+Guards: `ui/livetv_channels_test.go` `TestChannelsSelectMovesNothing` (the
+markup, and no `[data-selecting]` rule in the Channels section ends in `*`,
+`th`, `td`, `:has(` or a slot, or sets an inherited or geometric property).
+Proved on a private build against talos's data (scratchpad
+`rounds/r2/fix-R2-content-B3`): Select and Done lay out 49 to 67 objects on
+phone and desktop (was 4,560 to 5,320), restyle about 600 elements on phone
+and under 2,000 on desktop, tasks under 125 ms; Select All 749 rows in 61 to
+125 ms; three taps on a season select three rows with no navigation; a hub
+drag refused by the proxy's 403 is back in its slot in 250 ms with one
+toast. Left: a nav link kept `.htmx-request` after Back (library.js's
+`shellNow` snapshots it; content-B2's).
 
 **An item's pages read their item from the data service** (the stateless
 ui design, phase 3, 2026-12-03; `ui/library_item.go`): `GetLibraryItems`
@@ -2755,3 +2937,53 @@ must expose `/join/` and `/static/` without its authentication. No Plex
 sign-in yet: the invitee names an account and accepts Plex's invitation in
 Plex. Built 2026-12-02 with cluster-plex's `pkg/plex/users`; not deployed,
 not run against plex.tv.
+
+**Dashboard and Activity change only what changed; settings and Plex users
+forms speak to a person** (round 2, batch B5, 2026-12-08, the principal's
+rulings on R1-activity-dashboard-5, -7, -9, R1-lens-input-4, R1-settings-8,
+-11, -13, R1-collections-users-9 and R2-orch-import-lists-stream-resends).
+(1) A range pick morphs: `chartsGroup`'s oob is `hx-swap-oob="morph"`, and
+`ui/static/dashboard.js` sets an idiomorph default callback
+(`beforeNodeMorphed`) that leaves a `.recharts-wrapper` alone (the renderer's
+svg, tooltip and sizes), takes its new model script text and, after the
+swap, calls the component's own `window.templ.chart.update(panel, model)`;
+a panel out of view is told when it comes into view (an IntersectionObserver),
+since the renderer redraws every frame. Measured on the private build, 7d
+from 24h: 6.3k layouts before the viewport rule, about 1.6k to 2.2k after
+(was 7.6k to 15.7k); the vendored renderer's per-frame cost is the floor.
+(2) A chart is a picture: `chartView` gives `[data-slot=chart]` `role=img` and
+an aria-label of the card and range; dashboard.js keeps each
+`svg.recharts-surface` at `tabindex=-1` and `aria-hidden` (the renderer
+writes tabindex 0 back at every frame, so a MutationObserver per chart
+container); a focused tab panel draws the gold ring (input.css,
+`[data-slot=tabs-content]:focus-visible`). (3) A poll whose answer would
+change nothing is a 204: `ListPage.Fingerprint` (a hash of a list's rows as
+data, total and page, `ui/fingerprint.go`) is on the list's element as
+`data-fingerprint`; dashboard.js sends `fp-<list>` (and `fp-counts`, the
+tiles' totals) on the summary and Activity list polls; the handlers answer
+204 when every one matches. The charts' poll is unchanged. A relative time
+("5m ago") is rendered from the data, so it stands until the data changes.
+(4) A touch readout is transient: a scroll of anything (capture) or a press
+outside a chart sends the renderer's own leave events to the panel, after
+blurring the focused chart (a tap focuses it, which puts the renderer in
+keyboard mode, where a leave keeps the readout), and a finger that has begun
+to scroll is not told of its `touchmove` over a chart. (5) Settings words:
+an enumerated value shows `Kind.EnumLabels` or `forms.HumanizeValue` (the
+value is still what is posted); a field's help is `Kind.FieldHelp`
+(`ui/forms/help.go`), else the CRD's first sentence only when `plainHelp`
+accepts it (no Go identifier, CRD, section sign, ADR, design, date or
+*arr brand); `TestNoFormTextIsJargon` and `TestAnOptionIsNotItsIdentifier`
+hold it over every kind's New and Edit form. The last section is "More
+settings", and an add form's Namespace sits in it. (6) A sheet's subtitle is
+one sentence of context; a rule is the first group's `Footer`
+(`[data-section-footer]`). (7) A settings row whose subtitle equals its title
+has none (`detailsFor`); every Add is `Add <Kind>` (`configNoun`) and its
+opener carries `data-sheet-title`; a switch row's help is a full-width
+footnote under the row. (8) Plex users: each library is one row (name, and
+the type trailing only when it differs), the ratings reference a footnote
+under the group, the Restrictions helper a footnote. (9) The Import Lists
+stream sent its whole grid at every recheck because each `Enabled` switch's
+hidden input took a random id: the switch now has an id from the list
+(`import-list-enabled-<ns>-<name>`), and `TestAStreamSendsNothingWhenNothingChanged`
+holds that two rechecks over the same data send one frame. The "next in 14m"
+relative time still re-sends the grid once a minute; left as it is.

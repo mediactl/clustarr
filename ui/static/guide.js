@@ -124,9 +124,24 @@
   // own above it (livetv_guide.templ guideHours), sticky under the chrome,
   // so a row's probe is kept below the strip's foot. edge() pads, never
   // widens: a cell is border-box at its inline width.
+  // Behind a sheet the guide stays still (R2-overlay-B1, 2026-12-08): the
+  // probe hit the scrim, so every cell lost its padding (x 102 to 93, CLS
+  // 0.10) and kept it lost after the close. edge() does nothing while a
+  // dialog is open, and the probe looks through whatever lies over the
+  // guide (a scrim fading out) for the first programme in the scroller; the
+  // close queues one pass.
   var ROW_PX = 90;
   var edged = [];
+  var cellAt = function (scroller, x, y) {
+    var hits = document.elementsFromPoint(x, y);
+    for (var k = 0; k < hits.length; k++) {
+      var c = hits[k].closest && hits[k].closest("[data-programme]");
+      if (c && scroller.contains(c)) return c;
+    }
+    return null;
+  };
   var edge = function () {
+    if (dialogOpen()) return;
     var scroller = document.getElementById("guide-scroll");
     if (!scroller) return;
     var r = scroller.getBoundingClientRect();
@@ -139,9 +154,8 @@
       var top = first + i * ROW_PX;
       if (top >= Math.min(r.bottom, window.innerHeight)) break;
       var y = Math.min(Math.max(top + ROW_PX / 2, floor), top + ROW_PX - 2);
-      var hit = document.elementFromPoint(r.left + 1, y);
-      var cell = hit && hit.closest && hit.closest("[data-programme]");
-      if (!cell || !scroller.contains(cell)) continue;
+      var cell = cellAt(scroller, r.left + 1, y);
+      if (!cell) continue;
       var shift = r.left - cell.getBoundingClientRect().left;
       if (shift <= 0) continue;
       cell.style.paddingInlineStart = "calc(0.5rem + " + Math.round(shift) + "px)";
@@ -471,7 +485,9 @@
   );
   // The sheet's close gives focus back to the cell: hold on a little past
   // it. The flag is the layout's (views/layout.templ, data-with-dialog).
+  // A close also pads the cells again: edge() stood still while it was open.
   new MutationObserver(function () {
+    if (!dialogOpen()) queueEdge();
     if (!hold) return;
     if (dialogOpen()) hold.until = Infinity;
     else {

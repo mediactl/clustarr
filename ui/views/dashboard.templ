@@ -56,11 +56,20 @@ type DashboardSummaryView struct {
 	// rows Active and Summary's Transcodes.Running carry.
 	Tabs  map[string]string
 	Pages map[string]ListPage
+	// Counts is a hash of every list's total, the tiles' and the status
+	// sentence's whole input, carried by the tiles as data-fingerprint
+	// (ui/fingerprint.go).
+	Counts string
 }
 
 // ListPage is the page a paged list shows, from 1, of Pages.
 type ListPage struct {
 	Page, Pages int
+	// Fingerprint is a hash of the list's rows as data and its page
+	// (ui/fingerprint.go); the list's element carries it as
+	// data-fingerprint, and a poll names it back (fp-<list>) so an answer
+	// that would change nothing is a 204.
+	Fingerprint string
 }
 
 // DashboardChartsView is the dashboard's charts over one range, re-fetched
@@ -433,6 +442,8 @@ templ dashboardTiles(v DashboardSummaryView, oob bool) {
 	<div
 		id="dashboard-tiles"
 		data-dashboard-tiles
+		data-fingerprint-for="counts"
+		data-fingerprint={ v.Counts }
 		class="mb-(--section-gap) grid grid-cols-2 gap-3 @4xl/page:grid-cols-4"
 		if oob {
 			hx-swap-oob="morph"
@@ -467,9 +478,9 @@ templ dashboardTiles(v DashboardSummaryView, oob bool) {
 // of them (pg), and the pages beneath; none says an empty list.
 templ downloadRows(list string, rows []DownloadView, pg ListPage, none string) {
 	if len(rows) == 0 {
-		@emptyNote(none, "py-6", templ.Attributes{"data-dashboard-page-list": list, "data-dashboard-page": "1"})
+		@emptyNote(none, "py-6", templ.Attributes{"data-dashboard-page-list": list, "data-dashboard-page": "1", "data-fingerprint": pg.Fingerprint})
 	} else {
-		<div class="grid gap-3" data-dashboard-page-list={ list } data-dashboard-page={ strconv.Itoa(pg.Page) }>
+		<div class="grid gap-3" data-dashboard-page-list={ list } data-dashboard-page={ strconv.Itoa(pg.Page) } data-fingerprint={ pg.Fingerprint }>
 			for i, d := range rows {
 				if i > 0 {
 					@separator.Separator()
@@ -484,9 +495,9 @@ templ downloadRows(list string, rows []DownloadView, pg ListPage, none string) {
 // transcodeRows is a transcode tab's content, as downloadRows.
 templ transcodeRows(list string, rows []TranscodeRow, pg ListPage, none string) {
 	if len(rows) == 0 {
-		@emptyNote(none, "py-6", templ.Attributes{"data-dashboard-page-list": list, "data-dashboard-page": "1"})
+		@emptyNote(none, "py-6", templ.Attributes{"data-dashboard-page-list": list, "data-dashboard-page": "1", "data-fingerprint": pg.Fingerprint})
 	} else {
-		<div class="grid gap-3" data-dashboard-page-list={ list } data-dashboard-page={ strconv.Itoa(pg.Page) }>
+		<div class="grid gap-3" data-dashboard-page-list={ list } data-dashboard-page={ strconv.Itoa(pg.Page) } data-fingerprint={ pg.Fingerprint }>
 			for i, r := range rows {
 				if i > 0 {
 					@separator.Separator()
@@ -868,7 +879,7 @@ templ chartsGroup(key string, v DashboardChartsView, oob bool) {
 		id={ "dashboard-charts-" + key }
 		class="contents"
 		if oob {
-			hx-swap-oob="true"
+			hx-swap-oob="morph"
 		}
 	>
 		if len(v.Tabs[key]) > 0 {
@@ -876,7 +887,7 @@ templ chartsGroup(key string, v DashboardChartsView, oob bool) {
 		} else {
 			for _, p := range v.Panels {
 				if p.Section == key {
-					@chartPanel(p)
+					@chartPanel(p, v.Range)
 				}
 			}
 		}
@@ -886,7 +897,7 @@ templ chartsGroup(key string, v DashboardChartsView, oob bool) {
 // chartCard is a section's second card (owner, 2026-11-04): its charts
 // behind tabs, each tab a chart's or a series' figure over the range.
 templ chartCard(key string, v DashboardChartsView) {
-	{{ list := chartStatTabs(v.Tabs[key]) }}
+	{{ list := chartStatTabs(v.Tabs[key], chartCardTitles[key]+", "+rangeLabel(v.Range)) }}
 	@sectionCard(key+"-charts", chartCardTitles[key], "Over "+rangeLabel(v.Range), "", list, selectedTab(list, v.Selected[key]))
 }
 
@@ -909,16 +920,16 @@ func rangeLabel(r string) string {
 }
 
 // chartStatTabs are a chart card's tabs as sectionCard draws them.
-func chartStatTabs(list []ChartTab) []statTab {
+func chartStatTabs(list []ChartTab, label string) []statTab {
 	out := make([]statTab, 0, len(list))
 	for _, t := range list {
-		out = append(out, statTab{Value: t.Value, Label: t.Label, Figure: t.Figure, Swatch: t.Swatch, Body: chartView(t.Panel, "h-[250px]")})
+		out = append(out, statTab{Value: t.Value, Label: t.Label, Figure: t.Figure, Swatch: t.Swatch, Body: chartView(t.Panel, "h-[250px]", label)})
 	}
 	return out
 }
 
 // chartPanel is one chart, a quarter of a wide screen as a list card is.
-templ chartPanel(p ChartPanel) {
+templ chartPanel(p ChartPanel, rng string) {
 	@card.Card(card.Props{Class: "col-span-2", Attributes: templ.Attributes{"data-panel": p.ID}}) {
 		@card.Header() {
 			@card.Title() {
@@ -929,19 +940,19 @@ templ chartPanel(p ChartPanel) {
 			}
 		}
 		@card.Content() {
-			@chartView(p, "h-[220px]")
+			@chartView(p, "h-[220px]", p.Title+", "+rangeLabel(rng))
 		}
 	}
 }
 
 // chartView is a panel's chart, height tall, or why it has none.
-templ chartView(p ChartPanel, height string) {
+templ chartView(p ChartPanel, height, label string) {
 	if p.Err != "" {
 		<p class="text-sm text-destructive">{ p.Err }</p>
 	} else if len(p.Data) == 0 {
 		<p class="text-sm text-muted-foreground">No data in this range.</p>
 	} else {
-		@chart.Container(chart.ContainerProps{ID: "dash-" + p.ID, Config: p.Config, Class: "aspect-auto w-full " + height}) {
+		@chart.Container(chart.ContainerProps{ID: "dash-" + p.ID, Config: p.Config, Class: "aspect-auto w-full " + height, Attributes: templ.Attributes{"role": "img", "aria-label": label}}) {
 			switch p.Kind {
 				case "bar":
 					@chart.BarChart(chart.BarChartProps{Data: p.Data, AccessibilityLayer: true}) {

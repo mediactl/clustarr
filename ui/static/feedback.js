@@ -121,12 +121,18 @@
     done();
   });
 
+  // quiet is a request whose element says its own failure
+  // (data-feedback="none", the Hubs reorder handle: R2-content-B3).
+  function quiet(e) {
+    var elt = e.detail && e.detail.elt;
+    return !!(elt && elt.closest && elt.closest('[data-feedback="none"]'));
+  }
   function fail(title, description) {
     if (!window.templ || !window.templ.toast) return;
     window.templ.toast.add({ id: "request-error", type: "error", timeout: 12000, title: title, description: description || "" });
   }
   document.addEventListener("htmx:responseError", function (e) {
-    if (preloaded(e)) return;
+    if (preloaded(e) || quiet(e)) return;
     var xhr = e.detail && e.detail.xhr;
     var status = xhr ? xhr.status : 0;
     var title = "Clustarr answered " + status;
@@ -138,7 +144,7 @@
     fail(title, text);
   });
   document.addEventListener("htmx:sendError", function (e) {
-    if (preloaded(e)) return;
+    if (preloaded(e) || quiet(e)) return;
     fail("Could not reach Clustarr", "");
   });
 

@@ -145,6 +145,48 @@ func TestImportListsEventsStreamReflectsAChangeBetweenTicks(t *testing.T) {
 		"the second frame must reflect the change, not repeat the first frame's list")
 }
 
+// TestAStreamSendsNothingWhenNothingChanged: a stream writes a frame only
+// when what the page shows changed, and a vendored component with no id of
+// its own takes a new random one at every render, so every recheck sent all
+// of the fragment again and the page swapped it
+// (R2-orch-import-lists-stream-resends: the import lists' switches). Two
+// rechecks over the same data send one frame, for each streamed fragment.
+func TestAStreamSendsNothingWhenNothingChanged(t *testing.T) {
+	for event, objs := range map[string][]client.Object{
+		"import-lists": {importList("default", "list-a", nil), importList("default", "list-b", nil)},
+		"unmatched": {unmatchedScan("default", "scan-a", "movies",
+			catalogv1.UnmatchedFile{Path: "a.mkv", Reason: "no embedded id"}, catalogv1.UnmatchedFile{Path: "b.mkv", Reason: "no embedded id"})},
+	} {
+		t.Run(event, func(t *testing.T) {
+			c := libraryClient(t, objs...)
+			srv := ui.NewServer(t.Context(), withData(t, ui.Options{Namespace: "default", LibraryRecheck: 40 * time.Millisecond}, c, "default"))
+			httpSrv := httptest.NewServer(srv.Handler())
+			defer httpSrv.Close()
+
+			ctx, cancel := context.WithTimeout(context.Background(), 700*time.Millisecond)
+			defer cancel()
+			req, err := http.NewRequestWithContext(ctx, http.MethodGet, httpSrv.URL+"/events/"+event, nil)
+			require.NoError(t, err)
+			resp, err := httpSrv.Client().Do(req)
+			require.NoError(t, err)
+			defer func() { _ = resp.Body.Close() }()
+
+			frames := 0
+			reader := bufio.NewReader(resp.Body)
+			for {
+				line, err := reader.ReadString('\n')
+				if strings.HasPrefix(line, "event: "+event) {
+					frames++
+				}
+				if err != nil {
+					break
+				}
+			}
+			require.Equal(t, 1, frames, "the same data rechecked must not be sent again")
+		})
+	}
+}
+
 // TestImportListsNoAuthRendersNoAuthState proves an entry with no pending
 // device-code flow carries no data-auth-state value and shows no user code
 // or verification URL -- the page must not fabricate an authorization box

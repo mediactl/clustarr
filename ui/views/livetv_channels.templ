@@ -595,21 +595,21 @@ templ ChannelsTable(rows []ChannelRow, f ChannelFilter, c ChannelCounts) {
 		hx-swap="outerHTML"
 	>
 		@table.Table(table.Props{Attributes: templ.Attributes{"data-channels-grid": true}}) {
-			// The select column's width is its <col>'s (input.css, Channels):
-			// none until Select, so entering it lays the fixed table out
-			// again and slides it over without restyling 750 rows
-			// (2026-12-08). The head's widths are the fixed layout's; Name
-			// takes what is left.
-			<colgroup><col data-col="select"/></colgroup>
+			// Select moves nothing (R2-content-B3, 2026-12-08): no select
+			// column. The selection circle stands in the Active cell, over
+			// the switch it replaces while selecting (input.css, Channels),
+			// so Select and Done change no row's geometry. The head's widths
+			// are the fixed layout's; Name takes what is left.
 			@table.Header() {
 				@table.Row() {
 					// The page's rows at once (2026-11-17): the shared
-					// tables' mark, which ui/static/livetv.js drives.
-					@table.Head(table.HeadProps{Attributes: templ.Attributes{"data-select-cell": true}}) {
-						@selectMark("data-channel-select-all", "Select every channel on this page")
-					}
-					@table.Head(table.HeadProps{Class: "w-20", Attributes: templ.Attributes{"data-cell": "active"}}) {
-						Active 
+					// tables' mark, which ui/static/livetv.js drives, in the
+					// Active head over its label.
+					@table.Head(table.HeadProps{Class: "w-20", Attributes: templ.Attributes{"data-cell": "active", "data-active-cell": true}}) {
+						<span data-active-label>Active</span>
+						<span data-select-all-circle>
+							@selectMark("data-channel-select-all", "Select every channel on this page")
+						</span>
 					}
 					@table.Head(table.HeadProps{Class: "hidden w-20 @md/table:table-cell"}) {
 						Number 
@@ -719,11 +719,13 @@ templ ChannelRowView(r ChannelRow) {
 		"data-delete-href": "/livetv/channels/" + r.Namespace + "/" + r.Name + "/delete",
 		"data-label":       "channel " + r.Number + " (" + r.DisplayName + ")",
 	}}) {
-		@table.Cell(table.CellProps{Attributes: templ.Attributes{"data-select-cell": true}}) {
-			@checkbox.Checkbox(checkbox.Props{Name: "item", Value: bulkValue(r), Form: "channels-bulk", Attributes: templ.Attributes{"aria-label": "Select " + r.DisplayName, "data-channel-select": true}})
-		}
-		// data-active-cell is select mode's hook (input.css): a name of its
-		// own, so the toggle restyles these cells alone.
+		// The Active cell holds the switch and the selection circle; while
+		// selecting they cross-fade (input.css, Channels). Each stands in a
+		// plain wrapper of its own (data-active-switch, data-select-circle),
+		// which is what the toggle restyles: a component's root sets the
+		// theme's custom properties, so restyling it restyled its whole
+		// subtree too (four elements a circle). The circle is out of the
+		// tab order (livetv.js), reached through its row.
 		@table.Cell(table.CellProps{Attributes: templ.Attributes{"data-cell": "active", "data-active-cell": true}}) {
 			{{ attrs := channelPost(r, activeVals(r)) }}
 			{{ attrs["hx-trigger"] = "click" }}
@@ -731,29 +733,39 @@ templ ChannelRowView(r ChannelRow) {
 			if r.LineupOn {
 				{{ attrs["title"] = "Off every DVR, or back to the lineup's rules" }}
 			}
-			@switchcomp.Switch(switchcomp.Props{Checked: &r.Active, Attributes: attrs})
+			<span data-active-switch class="flex">
+				@switchcomp.Switch(switchcomp.Props{Checked: &r.Active, Attributes: attrs})
+			</span>
+			<span data-select-circle>
+				@checkbox.Checkbox(checkbox.Props{Name: "item", Value: bulkValue(r), Form: "channels-bulk", Attributes: templ.Attributes{"aria-label": "Select " + r.DisplayName, "data-channel-select": true}})
+			</span>
 		}
 		@table.Cell(table.CellProps{Class: "hidden @md/table:table-cell"}) {
 			<span data-channel-number class="text-label-2 tabular-nums">{ r.Number }</span>
 		}
-		@table.Cell(table.CellProps{Attributes: templ.Attributes{"data-cell": "logo"}}) {
+		// A phone's row slides its logo and its words over to let the
+		// circle in (data-select-slide); the row link stays the row's, so
+		// the name cell's words slide, not the cell that holds the link.
+		@table.Cell(table.CellProps{Attributes: templ.Attributes{"data-cell": "logo", "data-select-slide": true}}) {
 			@channelLogo(r.LogoPath, r.Number)
 		}
 		@table.Cell(table.CellProps{Class: "min-w-40", Attributes: templ.Attributes{"data-cell": "name"}}) {
-			<div class="flex min-w-0 items-baseline gap-2">
-				<span class="shrink-0 text-label-2 tabular-nums @md/table:hidden">{ r.Number }</span>
-				<span data-channel-name class="min-w-0 truncate text-label-1">{ r.DisplayName }</span>
-			</div>
-			<div data-channel-line class="flex flex-wrap items-center gap-x-1.5 text-footnote text-label-2">
-				if !r.Ready && r.Reason != "Inactive" {
-					@badge.Badge(badge.Props{Variant: channelReasonVariant(r.Reason)}) {
-						{ r.Reason }
+			<div data-select-slide class="min-w-0">
+				<div class="flex min-w-0 items-baseline gap-2">
+					<span class="shrink-0 text-label-2 tabular-nums @md/table:hidden">{ r.Number }</span>
+					<span data-channel-name class="min-w-0 truncate text-label-1">{ r.DisplayName }</span>
+				</div>
+				<div data-channel-line class="flex flex-wrap items-center gap-x-1.5 text-footnote text-label-2">
+					if !r.Ready && r.Reason != "Inactive" {
+						@badge.Badge(badge.Props{Variant: channelReasonVariant(r.Reason)}) {
+							{ r.Reason }
+						}
 					}
-				}
-				if r.LineupColumns && r.InLineup() {
-					<span data-line-part class="max-w-40 truncate @3xl/table:hidden">{ categoryWord(r) }</span>
-				}
-				<span data-line-part class="max-w-48 truncate font-mono @4xl/table:hidden">{ epgLabel(r.EPG) }</span>
+					if r.LineupColumns && r.InLineup() {
+						<span data-line-part class="max-w-40 truncate @3xl/table:hidden">{ categoryWord(r) }</span>
+					}
+					<span data-line-part class="max-w-48 truncate font-mono @4xl/table:hidden">{ epgLabel(r.EPG) }</span>
+				</div>
 			</div>
 			// The row opens Edit Channel; the switch and the pickers stay
 			// above this link.
@@ -796,9 +808,16 @@ templ ChannelRowView(r ChannelRow) {
 	}
 }
 
-// ChannelsBulkSheet is "Edit N Channels" (design spec §6.19): every field
-// starts at Leave As Is, so Save sends only what changed; the stream URLs
-// to copy; Delete, asked first. It posts to the bulk handler (op=edit).
+// ChannelsBulkSheet is "Edit N Channels" (design spec §6.19), built as
+// Edit Channel is (style guide §4.5.4 Bulk; R1-livetv-4, 2026-12-08): each
+// header a data-sheet-group-header over one data-sheet-group platter of
+// hairline rows. General: State (Leave As Is | Active | Inactive) and
+// Group (a text field, a group may be a new name, Leave As Is as its
+// placeholder, a clear button). Numbering: Renumber, and Start At beside
+// its label only while Renumber is on (settings.js's data-show-when), the
+// order said under the group. Copy N Stream URLs a centred tint row of its
+// own, Delete N Channels the last. Every field starts at Leave As Is, so
+// Save sends only what changed; it posts to the bulk handler (op=edit).
 templ ChannelsBulkSheet(rows []ChannelRow) {
 	{{ n := len(rows) }}
 	@FormDialog(FormDialogProps{
@@ -808,46 +827,64 @@ templ ChannelsBulkSheet(rows []ChannelRow) {
 		Extra:      channelsBulkDelete(rows),
 		Attributes: templ.Attributes{"data-channels-bulk-sheet": fmt.Sprint(n)},
 	}) {
-		<form id="channels-bulk-edit" data-modal-form hx-post="/livetv/channels/bulk" hx-target="#action-status" hx-swap="innerHTML" data-settings-form>
+		<form id="channels-bulk-edit" data-modal-form hx-post="/livetv/channels/bulk" hx-target="#action-status" hx-swap="innerHTML" data-settings-form novalidate>
 			<input type="hidden" name="op" value="edit"/>
 			<input type="hidden" name="sheet" value="1"/>
 			for _, r := range rows {
 				<input type="hidden" name="item" value={ bulkValue(r) }/>
 			}
-			<h3 data-group-header>State</h3>
-			<div data-filter-segments role="radiogroup" aria-label="State">
-				@namedSegment("state", "", "Leave As Is", true)
-				@namedSegment("state", "active", "Active", false)
-				@namedSegment("state", "inactive", "Inactive", false)
+			<h3 data-sheet-group-header>General</h3>
+			<div data-sheet-group>
+				<div data-bulk-row class="flex items-center justify-between gap-x-4 gap-y-2">
+					<span class="text-body text-label-1">State</span>
+					<div data-filter-segments role="radiogroup" aria-label="State">
+						@namedSegment("state", "", "Leave As Is", true)
+						@namedSegment("state", "active", "Active", false)
+						@namedSegment("state", "inactive", "Inactive", false)
+					</div>
+				</div>
+				<div data-bulk-field class="flex items-center justify-between gap-4">
+					<label for="bulk-group" class="shrink-0 text-body text-label-1">Group</label>
+					@inputgroup.InputGroup(inputgroup.Props{Class: "max-w-64 min-w-0 flex-1"}) {
+						@inputgroup.Input(inputgroup.InputProps{ID: "bulk-group", Name: "group", Placeholder: "Leave As Is", Attributes: templ.Attributes{"autocomplete": "off"}})
+						@inputgroup.Addon(inputgroup.AddonProps{Align: inputgroup.AlignInlineEnd}) {
+							@inputgroup.Button(inputgroup.ButtonProps{Size: inputgroup.ButtonSizeIconXs, Attributes: templ.Attributes{"data-clear-field": true, "aria-label": "Clear Group"}}) {
+								@icon.Icon("circle-x")()
+							}
+						}
+					}
+				</div>
 			</div>
-			<h3 data-group-header>Group</h3>
-			@field.Field() {
-				@input.Input(input.Props{Name: "group", Placeholder: "Leave As Is", Attributes: templ.Attributes{"aria-label": "Group"}})
-			}
-			<h3 data-group-header>Numbering</h3>
-			@field.Field(field.Props{Orientation: field.OrientationHorizontal, Class: "items-center", Attributes: templ.Attributes{"data-switch-row": true}}) {
-				@field.Content() {
-					@field.Label(field.LabelProps{For: "bulk-renumber"}) {
-						Renumber
+			<h3 data-sheet-group-header>Numbering</h3>
+			<div data-sheet-group>
+				// The switch first: a sheet group's switch row is row-reverse
+				// (modal.css), so its label leads and the switch trails.
+				@field.Field(field.Props{Orientation: field.OrientationHorizontal, Class: "items-center", Attributes: templ.Attributes{"data-switch-row": true}}) {
+					@switchcomp.Switch(switchcomp.Props{ID: "bulk-renumber", Name: "renumber", Value: "1"})
+					@field.Content() {
+						@field.Label(field.LabelProps{For: "bulk-renumber"}) {
+							Renumber
+						}
 					}
 				}
-				@switchcomp.Switch(switchcomp.Props{ID: "bulk-renumber", Name: "renumber", Value: "1"})
-			}
-			@field.Field() {
-				@field.Label(field.LabelProps{For: "bulk-start"}) {
-					Start At
+				// Shown only while Renumber is on; hidden from the first paint.
+				<div data-bulk-field data-show-when="renumber=1" data-cond-hidden hidden class="items-center justify-between gap-4">
+					<label for="bulk-start" class="text-body text-label-1">Start At</label>
+					@input.Input(input.Props{ID: "bulk-start", Name: "start", Placeholder: "1001", Class: "w-28 shrink-0 text-end tabular-nums", Attributes: templ.Attributes{"inputmode": "numeric", "autocomplete": "off"}})
+				</div>
+			</div>
+			<p data-sheet-note>In the channels' current order.</p>
+			<div data-sheet-group>
+				@button.Button(button.Props{Type: button.TypeButton, Variant: button.VariantGhost, Attributes: templ.Attributes{"data-copy": streamURLs(rows), "data-sheet-action": true}}) {
+					{ fmt.Sprintf("Copy %d Stream URLs", n) }
 				}
-				@input.Input(input.Props{ID: "bulk-start", Name: "start", Placeholder: "1001", Attributes: templ.Attributes{"inputmode": "numeric"}})
-				@field.Description() {
-					In the channels' current order.
-				}
-			}
-			<h3 data-group-header>Stream</h3>
-			<button type="button" data-copy={ streamURLs(rows) } class="text-tint">{ fmt.Sprintf("Copy %d Stream URLs", n) }</button>
+			</div>
 		</form>
 	}
 }
 
+// channelsBulkDelete is the sheet's last group: "Delete N Channels",
+// centred and red in a platter of its own ([data-modal-danger]).
 templ channelsBulkDelete(rows []ChannelRow) {
 	@button.Button(button.Props{Type: button.TypeButton, Variant: button.VariantGhost, Class: "text-destructive", Attributes: channelsBulkDeleteAttrs(rows)}) {
 		{ fmt.Sprintf("Delete %d Channels", len(rows)) }

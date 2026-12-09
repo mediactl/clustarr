@@ -126,9 +126,9 @@ var kinds = []Kind{
 	{
 		ConfigKind: configKind("rootfolders"),
 		Title:      "Root folders", Singular: "root folder",
-		Help: "A directory under /data/media that holds one kind of media. It must already exist and be writable; the path and kind cannot change once created.",
+		Help: "A directory under /data/media that holds one kind of media.",
 		Groups: []Group{
-			{Title: "Folder", Paths: []string{"path", "kind", "scanSchedule", "minFreeBytes"}},
+			{Title: "Folder", Footer: "It must already exist and be writable. The path and kind cannot change once created.", Paths: []string{"path", "kind", "scanSchedule", "minFreeBytes"}},
 			{Title: "Defaults for new items", Paths: []string{
 				"defaults.qualityProfileRef", "defaults.transcodeProfileRef", "defaults.subtitleProfileRef", "defaults.delayProfileRef",
 				"defaults.monitored", "defaults.monitorNewItems", "defaults.searchOnAdd", "defaults.minimumAvailability",
@@ -194,9 +194,9 @@ var kinds = []Kind{
 	{
 		ConfigKind: configKind("qualityprofiles"),
 		Title:      "Quality profiles", Singular: "quality profile",
-		Help: "Tiers of qualities, best first, and the cutoff tier that stops upgrades. Built-in TRaSH profiles cannot be edited; copy one to change it. Custom-format scoring is TRaSH's and not editable here.",
+		Help: "Tiers of qualities, best first, and the cutoff tier that stops upgrades.",
 		Groups: []Group{
-			{Title: "Profile", Paths: []string{"mediaKind", "cutoff", "upgradeAllowed", "language", "preferredProtocol", "preferSmallest", "properPolicy", "sizeTable", "scoreSet"}},
+			{Title: "Profile", Footer: "Built-in profiles cannot be edited; copy one to change it. Custom format scoring comes from TRaSH and is not editable here.", Paths: []string{"mediaKind", "cutoff", "upgradeAllowed", "language", "preferredProtocol", "preferSmallest", "properPolicy", "sizeTable", "scoreSet"}},
 			{Title: "Tiers", Help: "Best first. Each tier lists the quality names it accepts, one per line. A last-resort tier, below the cutoff, is taken only when a search finds no release of a better tier; a file of it is replaced by one, even after a transcode.", Paths: []string{"tiers"}},
 			{Title: "Custom formats", Paths: []string{"minFormatScore", "cutoffFormatScore", "minUpgradeFormatScore", "enabledFormatGroups"}, Advanced: true},
 			{Title: "Size and bitrate limits", Paths: []string{"sizeLimits", "bitrateLimits"}, Advanced: true},
@@ -230,9 +230,9 @@ var kinds = []Kind{
 	{
 		ConfigKind: configKind("metadataproviders"),
 		Title:      "Metadata providers", Singular: "metadata provider",
-		Help: "A source of titles, artwork and ratings. The type cannot change once created. The metadata gateway reads providers at start, so a new or changed provider is used after the metadata agent restarts.",
+		Help: "A source of titles, artwork and ratings.",
 		Groups: []Group{
-			{Title: "Provider", Paths: []string{"type", "enabled", "priority", "baseURL", "language", "region", "contactUserAgent"}},
+			{Title: "Provider", Footer: "The type cannot change once created. A new or changed provider is used once the metadata agent restarts.", Paths: []string{"type", "enabled", "priority", "baseURL", "language", "region", "contactUserAgent"}},
 			{Title: "Credentials", When: when("type", "tmdb", "tvdb", "comicvine", "fanart", "mdblist", "omdb", "theintrodb", "hardcover", "metron", "plex", "mediux"), Paths: []string{"secretRef"}},
 			{Title: "MediUX", Help: "How an item's image sets are chosen.", When: when("type", "mediux"), Paths: []string{"mediux.preferredCreators", "mediux.languages", "mediux.quality", "mediux.refresh"}},
 			{Title: "Rate limit", Paths: []string{"rateLimit.requestsPerSecond", "rateLimit.burst", "rateLimit.perDay"}, Advanced: true},
@@ -261,7 +261,7 @@ var kinds = []Kind{
 	{
 		ConfigKind: configKind("importlists"),
 		Title:      "Import lists", Singular: "import list",
-		Help: "A list whose titles are added to the library on every refresh: a Trakt or Plex watchlist, a TMDB, MDBList, StevenLu, IMDb CSV, custom or *arr list. The provider cannot change once created. A Trakt list needs authorizing after it is created: the Import Lists page shows the device code while that is pending.",
+		Help: "A list whose titles are added to the library on every refresh.",
 		Choice: &Choice{
 			Name: "provider", Label: "Provider", Help: "Where the list comes from.",
 			Options: []Option{
@@ -270,9 +270,9 @@ var kinds = []Kind{
 				{Value: "tmdb", Label: "TMDB list or discover"},
 				{Value: "mdblist", Label: "MDBList"},
 				{Value: "stevenLu", Label: "StevenLu popular movies"},
-				{Value: "imdbCSV", Label: "IMDb CSV (from a ConfigMap)"},
+				{Value: "imdbCSV", Label: "IMDb CSV (from a config map)"},
 				{Value: "custom", Label: "Custom URL"},
-				{Value: "arr", Label: "Radarr, Sonarr or another Clustarr"},
+				{Value: "arr", Label: "Another Clustarr or compatible instance"},
 			},
 			ReadOnlyOnEdit: true,
 			Current:        importListProvider,
@@ -290,7 +290,7 @@ var kinds = []Kind{
 			{Title: "MDBList", When: whenProvider("mdblist"), Paths: []string{"mdblist.url"}},
 			{Title: "IMDb CSV", When: whenProvider("imdbCSV"), Paths: []string{"imdbCSV.configMapRef.name"}},
 			{Title: "Custom", When: whenProvider("custom"), Paths: []string{"custom.url", "custom.format"}},
-			{Title: "Arr", When: whenProvider("arr"), Paths: []string{"arr.baseURL", "arr.kind"}},
+			{Title: "Other instance", When: whenProvider("arr"), Paths: []string{"arr.baseURL", "arr.kind"}},
 			{Title: "Credentials", When: whenProvider("trakt", "plex", "mdblist"), Paths: []string{"secretRef"}},
 			{Title: "Defaults", Help: "What an added item gets; a library above sets its own root folder and quality profile.", Paths: []string{
 				"defaults.qualityProfileRef", "defaults.rootFolderRef", "defaults.delayProfileRef", "defaults.monitored", "defaults.monitorNewItems",
@@ -333,7 +333,7 @@ var kinds = []Kind{
 			"libraries.anime.qualityProfileRef":  ofClass("series", "video"),
 		},
 		Labels: map[string]string{
-			"kinds": "Kinds", "imdbCSV.configMapRef.name": "ConfigMap name",
+			"kinds": "Kinds", "imdbCSV.configMapRef.name": "Config map name",
 			"tmdb.listID": "List ID", "tmdb.discover": "Discover parameters", "mdblist.url": "List URL", "custom.url": "List URL", "arr.baseURL": "Base URL",
 			"libraries.movies.enabled": "Add movies", "libraries.movies.rootFolderRef": "Movies root folder", "libraries.movies.qualityProfileRef": "Movies quality profile",
 			"libraries.tv.enabled": "Add TV shows", "libraries.tv.rootFolderRef": "TV Shows root folder", "libraries.tv.qualityProfileRef": "TV Shows quality profile",
@@ -355,15 +355,15 @@ var kinds = []Kind{
 	{
 		ConfigKind: configKind("indexers"),
 		Title:      "Indexers", Singular: "indexer",
-		Help: "A tracker or Newznab/Torznab server. Pick a bundled Cardigann definition, or leave it blank for a generic Newznab/Torznab upstream.",
+		Help: "A tracker or Newznab/Torznab server.",
 		Groups: []Group{
-			{Title: "Indexer", Paths: []string{"definition", "baseURL", "enabled", "priority", "downloadClientRef", "proxyRef", "tags"}},
+			{Title: "Indexer", Footer: "Pick a bundled Cardigann definition, or leave it blank for a generic Newznab or Torznab upstream.", Paths: []string{"definition", "baseURL", "enabled", "priority", "downloadClientRef", "proxyRef", "tags"}},
 			{Title: "Generic Newznab/Torznab", Help: "For an upstream with no definition.", Paths: []string{"generic.protocol", "generic.apiPath"}, When: when("definition", "")},
 			{Title: "Credentials", Help: "The Secret the indexer's credentials are kept in: a generic upstream's API key here, a definition's own under Definition.", Paths: []string{"secretRef"}},
 			{Title: "Search", Paths: []string{"enableRss", "enableAutomaticSearch", "enableInteractiveSearch", "rssInterval", "categories", "animeCategories", "animeOnly", "animeStandardFormatSearch", "minimumSeeders"}},
 			{Title: "Limits", Paths: []string{"limits.queryLimit", "limits.grabLimit", "limits.unit", "requestDelay", "timeout"}, Advanced: true},
 			{Title: "Seeding", When: indexerNot("usenet"), Paths: []string{"seedCriteria"}, Advanced: true},
-			{Title: "Definition object", Help: "An IndexerDefinition by its object name, in place of a definition's id.", When: when("definition", ""), Paths: []string{"definitionRef"}, Advanced: true},
+			{Title: "Definition object", Help: "A definition kept as a cluster object, by its name, in place of a bundled one.", When: when("definition", ""), Paths: []string{"definitionRef"}, Advanced: true},
 		},
 		// The settings are the definition's: the section it fills draws them.
 		External: []string{"settings"},
@@ -380,7 +380,7 @@ var kinds = []Kind{
 			return nil
 		}},
 		Labels: map[string]string{
-			"definition": "Cardigann definition", "definitionRef": "IndexerDefinition object", "enableRss": "Enable RSS",
+			"definition": "Cardigann definition", "definitionRef": "Definition object", "enableRss": "Enable RSS",
 			"enableAutomaticSearch": "Enable automatic search", "enableInteractiveSearch": "Enable interactive search",
 			"rssInterval": "RSS interval", "categories": "Categories (Newznab ids)", "animeCategories": "Anime categories (Newznab ids)",
 			"settings": "Definition settings", "limits.unit": "Limit window",
@@ -400,9 +400,9 @@ var kinds = []Kind{
 	{
 		ConfigKind: configKind("indexerproxies"),
 		Title:      "Indexer proxies", Singular: "indexer proxy",
-		Help: "An HTTP, SOCKS or FlareSolverr proxy indexer traffic goes through. Attach it by choosing it as an indexer's Proxy.",
+		Help: "An HTTP, SOCKS or FlareSolverr proxy indexer traffic goes through.",
 		Groups: []Group{
-			{Title: "Proxy", Paths: []string{"type", "host", "port", "requestTimeout", "secretRef"}},
+			{Title: "Proxy", Footer: "Attach it by choosing it as an indexer's Proxy.", Paths: []string{"type", "host", "port", "requestTimeout", "secretRef"}},
 		},
 		Hidden: []string{"selector"},
 		Labels: map[string]string{"requestTimeout": "Request timeout", "secretRef": "Authentication"},
@@ -416,9 +416,9 @@ var kinds = []Kind{
 	{
 		ConfigKind: configKind("downloadclients"),
 		Title:      "Download clients", Singular: "download client",
-		Help: "An embedded torrent or usenet engine the grab controller runs for you. The protocol cannot change once created.",
+		Help: "An embedded torrent or usenet engine the grab controller runs for you.",
 		Groups: []Group{
-			{Title: "Client", Paths: []string{"protocol", "enabled", "priority", "categories"}},
+			{Title: "Client", Footer: "The protocol cannot change once created.", Paths: []string{"protocol", "enabled", "priority", "categories"}},
 			{Title: "Torrent", When: whenTorrent, Paths: []string{
 				"torrent.listenPort", "torrent.publicIP", "torrent.maxActive", "torrent.maxSeeding", "torrent.downloadLimitBps", "torrent.uploadLimitBps",
 				"torrent.enableDHT", "torrent.enablePEX", "torrent.removeCompleted", "torrent.stallTimeout", "torrent.maxUnverifiedBytes", "torrent.seed",
@@ -465,7 +465,7 @@ var kinds = []Kind{
 			"torrent.proxy.hostnameLookup":  "Perform hostname lookup via proxy",
 			"torrent.proxy.dnsServer":       "DNS server (queried through the proxy)",
 			"torrent.proxy.peerConnections": "Use proxy for peer connections",
-			"torrent.proxy.udp":             "Proxy UDP (DHT, uTP, UDP trackers)",
+			"torrent.proxy.udp":             "Proxy UDP traffic",
 		},
 		Secrets: []Secret{{Path: "usenet.providers[].secretRef", Keys: []Key{
 			{Key: "username", Label: "Username", Required: true},
@@ -501,11 +501,11 @@ var kinds = []Kind{
 	{
 		ConfigKind: configKind("subtitleproviders"),
 		Title:      "Subtitle providers", Singular: "subtitle provider",
-		Help: "A subtitle source the caption service searches. The type cannot change once created.",
+		Help: "A subtitle source the caption service searches.",
 		Groups: []Group{
-			{Title: "Provider", Paths: []string{"type", "enabled", "priority", "endpoint", "languages", "requestsPerSecondMilli"}},
+			{Title: "Provider", Footer: "The type cannot change once created.", Paths: []string{"type", "enabled", "priority", "endpoint", "languages", "requestsPerSecondMilli"}},
 			{Title: "Credentials", When: when("type", "opensubtitlescom", "subdl", "subsource"), Paths: []string{"secretRef"}},
-			{Title: "Options", Help: "aiTranslated (exclude or include), trustedSources (true).", When: unless("type", "embedded", "ocr"), Paths: []string{"options"}, Advanced: true},
+			{Title: "Options", When: unless("type", "embedded", "ocr"), Paths: []string{"options"}, Advanced: true},
 		},
 		// A file's own tracks have no address and are never paced.
 		Only: map[string]*When{
@@ -523,9 +523,9 @@ var kinds = []Kind{
 	{
 		ConfigKind: configKind("subtitleprofiles"),
 		Title:      "Subtitle profiles", Singular: "subtitle profile",
-		Help: "Which languages to want and how hard to look. Only one profile may be the default.",
+		Help: "Which languages to want and how hard to look.",
 		Groups: []Group{
-			{Title: "Profile", Paths: []string{"default", "cutoff", "hiExtension", "originalFormat", "providers", "selector.matchLabels"}},
+			{Title: "Profile", Footer: "Only one profile may be the default.", Paths: []string{"default", "cutoff", "hiExtension", "originalFormat", "providers", "selector.matchLabels"}},
 			{Title: "Languages", Paths: []string{"languages", "languageEquals"}},
 			{Title: "Matching", Paths: []string{"minScorePercent", "mustContain", "mustNotContain", "mods"}, Advanced: true},
 			{Title: "Embedded tracks", Paths: []string{"embedded"}, Advanced: true},
@@ -537,9 +537,9 @@ var kinds = []Kind{
 	{
 		ConfigKind: configKind("transcodeprofiles"),
 		Title:      "Transcode profiles", Singular: "transcode profile",
-		Help: "Which files the transcode controller transcodes to its fixed HEVC standard, and where. Changing the quality, container, audio languages or never-transcode modifiers plans files not yet transcoded under the new settings; a transcoded file is never encoded again.",
+		Help: "Which files the transcode controller transcodes to its fixed HEVC standard, and where.",
 		Groups: []Group{
-			{Title: "Profile", Paths: []string{"default", "priority", "maxConcurrent", "hardware", "container", "quality", "selector.matchLabels"}},
+			{Title: "Profile", Footer: "Changing the quality, audio languages or never-transcode modifiers plans files not yet transcoded under the new settings; a transcoded file is never encoded again.", Paths: []string{"default", "priority", "maxConcurrent", "hardware", "container", "quality", "selector.matchLabels"}},
 			{Title: "Audio and subtitles", Paths: []string{"audio.languages", "subtitles.languages"}},
 			{Title: "Policy", Paths: []string{"policy"}, Advanced: true},
 			{Title: "Resources", Paths: []string{"resources.limits", "resources.requests", "scratch", "activeDeadline", "gpu.count", "gpu.runtimeClassName"}, Advanced: true},
@@ -553,9 +553,9 @@ var kinds = []Kind{
 	{
 		ConfigKind: configKind("iptvproviders"),
 		Title:      "IPTV providers", Singular: "IPTV provider",
-		Help: "An IPTV source whose live channels become Plex Live TV: an Xtream Codes account, or a plain M3U playlist URL. An Xtream guide is the panel's xmltv.php unless Guide URL names another XMLTV; an M3U provider has only its Guide URL, or dummy guides. {username} and {password} in a URL take the account's.",
+		Help: "An IPTV source whose live channels become Plex Live TV: an Xtream Codes account, or a plain M3U playlist URL.",
 		Groups: []Group{
-			{Title: "Provider", Paths: []string{"type", "enabled", "credentialsRef", "tuners", "refresh", "userAgent"}},
+			{Title: "Provider", Footer: "An Xtream guide is the panel's own unless Guide URL names another XMLTV; an M3U provider has only its Guide URL, or dummy guides. {username} and {password} in a URL take the account's.", Paths: []string{"type", "enabled", "credentialsRef", "tuners", "refresh", "userAgent"}},
 			{Title: "Xtream", When: &When{Path: "type", Values: []string{"Xtream"}}, Paths: []string{"server"}},
 			{Title: "M3U", When: &When{Path: "type", Values: []string{"M3U"}}, Paths: []string{"playlistURL"}},
 			{Title: "Guide", Paths: []string{"guideURL"}},
@@ -613,15 +613,15 @@ var kinds = []Kind{
 	{
 		ConfigKind: configKind("iptvchannels"),
 		Title:      "IPTV channels", Singular: "channel",
-		Help: "One playlist entry in the lineup. The provider and key cannot change once created.",
+		Help: "One playlist entry in the lineup.",
 		Groups: []Group{
-			{Title: "Channel", Paths: []string{"providerRef", "key", "active", "number", "name", "group", "logo", "language"}},
+			{Title: "Channel", Footer: "The provider and key cannot change once created.", Paths: []string{"providerRef", "key", "active", "number", "name", "group", "logo", "language"}},
 			{Title: "Guide", Help: "A guide channel id, or a dummy guide; neither maps it by its tvg-id.", Paths: []string{"epg.channelID", "epg.dummy", "epg.dummyMinutes", "timeshiftMinutes"}},
 			{Title: "Plex station", Help: "Overrides the automatic pairing with the provider's Plex lineup: a station, or off Plex.", Paths: []string{"epg.plex.station", "epg.plex.off"}, Advanced: true},
 		},
 		Labels: map[string]string{
 			"providerRef": "Provider", "key": "Playlist key", "epg.channelID": "Guide channel id", "epg.dummy": "Dummy guide", "epg.dummyMinutes": "Dummy block minutes",
-			"epg.plex.station": "Station (gridKey)", "epg.plex.off": "Keep off Plex",
+			"epg.plex.station": "Station", "epg.plex.off": "Keep off Plex",
 		},
 		// A dummy guide has a block length and no channel id; a channel
 		// kept off Plex has no station.

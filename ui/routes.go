@@ -154,6 +154,8 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("GET /settings", s.handleSettings)
 	mux.HandleFunc("GET /settings/{kind}", s.handleSettingsKind)
 	mux.HandleFunc("GET /settings/indexer-definition", s.handleSettingsDefinition)
+	// A long choice's Picker sheet (views.ChoicesPath, R1-settings-2).
+	mux.HandleFunc("GET /settings/choices/{kind}/{field}", s.handleSettingsChoices)
 	// Select, then one Edit's bulk sheets (style guide §4.5.3).
 	mux.HandleFunc("GET /settings/bulk/{kind}/edit", s.handleSettingsBulkEdit)
 	mux.HandleFunc("POST /settings/bulk/{kind}", s.handleSettingsBulk)
