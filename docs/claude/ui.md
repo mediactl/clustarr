@@ -882,6 +882,27 @@ htmx does (falsified without the attribute). Proved at phone-app,
 phone-land, phone-small, tablet, tablet-land and desktop against talos's
 data (scratchpad `rounds/r1/fix-R1-overlay-B3`).
 
+**A Custom Filter with no condition draws no rule over Add Condition**
+(owner, 2026-12-08: "After removing all filters in the library view, there
+should be no horizontal separator above the "+ Add Condition""). A sheet
+group rules every row after its first (`modal.css`, `[data-sheet-group] >
+… ~ …`), and the conditions' wrapper, `[data-filter-rows]`, is `display:
+contents` and stays when its last row is removed: it was that first row, so
+Add Condition kept its hairline over nothing. One rule beside the group's
+own: `[data-filter-group] > [data-filter-rows]:not(:has(> [data-filter-row]))
+~ [data-filter-add] { box-shadow: none; }`, a `:has()` of the cheap kind (a
+child argument on one attribute, the styled element another).
+`TestAnEmptyCustomFilterDrawsNoRuleOverAddCondition` holds the page to the
+shape the rule reads (the group is the wrapper, then the button; the
+wrapper holds conditions only) and the built stylesheet to the rule
+(falsified without it). Checked in a browser on the phone and the desktop:
+none at no condition, one at one and at two, none again once both are
+removed. Not changed here, and the designer's to rule: `input.css`'s
+unscoped `[data-sheet-group]` rule, written for Edit Channel, gives every
+sheet's group a 0.75rem gap and block padding that `modal.css`'s group does
+not ask for, so a hairline between rows stands 24 px under one row and 12 px
+over the next.
+
 **An item's pages read their item from the data service** (the stateless
 ui design, phase 3, 2026-12-03; `ui/library_item.go`): `GetLibraryItems`
 (with its neighbours for prev/next), `FindLibrary` for the find boxes,
