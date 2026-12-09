@@ -781,6 +781,33 @@ at 0 and all; tablet and desktop unchanged. Tests:
 checks), each failing on the round-2 sources; that Back shows Movies' own
 cards and that Select All ticks every card only the browser proves.
 
+**A fill looks its cards up in the grid shown, never the document** (round
+3's probe, 2026-12-09, its one P0). After a Sort or a Filter change, Back
+left the grid at the server's first 60 cards under a count of 1,295 (60 of
+249 on TV, 60 of 515 on Anime), with no stand-in rows and no fill, until a
+reload; so did Sort > Year, any other page, then the tab's own link. The
+kept tab's box (`#page-keep`) stays in the document, and when it holds
+another view of the tab shown it holds the same card ids: a pop keeps the
+view being left in turn (`onPop`), and a link to `/library/tv` is not the
+kept `/library/tv?sort=year`, so htmx fetches it beside the box.
+`applyManifest`, `placeSlice` and `orderCards` asked
+`document.getElementById` for a card, which answered with the kept copy for
+every card the page shown did not have yet: nothing was needed, the fill
+ended at once. The link's path predates the batch (the build of cca9c99d8
+shows 60 of 249 by it; the three lookups and the kept tab are main's); Back's
+is the batch's own, since round 1 made a pop keep the view it leaves.
+`cardIn(g, id)` is the lookup now: the document's
+first element with the id when it is a child of the grid given (the box is
+the body's last child, so that is nearly every call), else
+`g.querySelector("#" + CSS.escape(id))`, else nothing. Proved on a private
+build, desktop TV and phone-app Movies, each failing on the build before:
+Sort > Year, Back (249 of 249, no duplicate id), Forward (the kept Year view,
+its own order), Back again; Sort > Year, Downloads, the tab's link; a filter
+chip removed, Back; and round 2's Movies, TV mid-fill, Back, Forward still
+holds. Test: `TestALibraryFillLooksItsCardsUpInItsOwnGrid` (the three callers
+hold no document lookup), failing on the sources before; the fill itself only
+the browser proves.
+
 **Under 64rem a library's index is a fast-scroll handle** (owner,
 2026-12-08, with a screenshot of the Plex app on an iPhone: "Ensure the Plex
 mobile scroll component exists on our libraries in mobile view. ... When

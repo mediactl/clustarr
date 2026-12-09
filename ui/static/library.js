@@ -618,6 +618,24 @@
     var rows = document.querySelector("#page-body #library-rows");
     return rows ? rows.querySelector("[data-library-grid]") : null;
   }
+  // cardIn is the grid's own card with this id, never another page's. The
+  // kept tab's box (#page-keep) is in the document too, and it holds the
+  // same ids when it is another view of the tab shown: Sort > Year and Back
+  // keeps the Year view in turn, and so does a link to the tab from another
+  // page. A document-wide lookup found the kept copy for every card the
+  // page shown did not have yet, so the fill asked for nothing and the grid
+  // stayed at the server's first 60 of 1,295 under a count of 1,295 (round
+  // 3's probe, 2026-12-09). The document's first element with an id is the
+  // page shown's when it has one (the box is the body's last child), so the
+  // id map answers nearly every call; the query is for an id only the box
+  // holds, and both engines answer it from the id map as well.
+  function cardIn(g, id) {
+    if (!g || !id) return null;
+    var el = document.getElementById(id);
+    if (!el || el.parentNode === g) return el;
+    el = g.querySelector("#" + CSS.escape(id));
+    return el && el.parentNode === g ? el : null;
+  }
   // nextTask resolves in a task of its own. Within FRAME_BUDGET of the
   // frame it started in, that is scheduler.yield's (input first); past it,
   // a task posted right after the next frame, so the page paints between
@@ -668,7 +686,7 @@
     var fresh = [];
     var bar = actionBar();
     nodes.forEach(function (card) {
-      var old = card.id ? document.getElementById(card.id) : null;
+      var old = cardIn(g, card.id);
       if (old) {
         if (bar && old.contains(bar)) parkBar();
         if (window.Idiomorph) window.Idiomorph.morph(old, card);
@@ -761,8 +779,8 @@
     });
     var cur = g.firstElementChild;
     m.entries.forEach(function (en) {
-      var el = document.getElementById(en.id);
-      if (!el || el.parentNode !== g) return;
+      var el = cardIn(g, en.id);
+      if (!el) return;
       if (el === cur) cur = cur.nextElementSibling;
       else g.insertBefore(el, cur);
     });
@@ -793,7 +811,7 @@
       return;
     }
     var need = m.entries.filter(function (en) {
-      var el = document.getElementById(en.id);
+      var el = cardIn(g, en.id);
       return !el || el.getAttribute("data-fp") !== en.fp;
     });
     if (!need.length) {
