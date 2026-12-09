@@ -513,6 +513,243 @@ it apply. Proved in a browser against talos's data at 1600, 900 and 500 px:
 every fact against its old selector on 16 pages, boosted, Back and full
 loads; card focus and hover, the action bar and the availability glyph,
 menus, a dialog, select mode, the add sheet, the hero glass.
+
+**A library grid fills in frame-sized slices, its A-Z index lands, and Back
+returns to the same place** (the designer's ruling R1-content-B2, 2026-12-08;
+style guide §4.5.1, "An empty library tab"). QA measured 110-267 ms tasks and
+200 ms frame gaps while a tab filled, 300-450 ms of script per scroll, letters
+that landed a row off or not at all mid-fill, and Back that re-fetched the tab
+and lost the scroll. Causes and changes, in `library.js` and `jump.js`: the
+progress line wrote `--nav-progress` on `<html>`, an inherited property, so
+every slice restyled the whole document (~115 ms on Movies); `feedback.js`
+now writes it on `#nav-progress`. The fill places 24 cards a task
+(`SLICE`, one fragment append, `htmx.process` on each new card's link only),
+yields with `scheduler.yield` inside an 8 ms `FRAME_BUDGET` and past it waits
+for a frame (a yield continuation runs ahead of rendering: one 776 ms frame
+measured), orders cards only once the manifest is complete, and fires
+`clustarr:cards-placed` after each slice. Hover after a scroll waits for a
+real pointer move (Chrome sends boundary events, no move, after a scroll) and
+a scroll drops an open title tooltip. `jump.js` caches the card list and
+column count (a MutationObserver marks them stale), reads at most three rects
+in a task posted after the frame, and corrects a landing after paint until two
+checks agree within 1 px; a letter past the placed cards scrolls to the last
+one, shows `[data-jump][data-pending]`, and lands when its card arrives; a
+wheel, touch, scroll key or navigation cancels it. A skipped card's
+`contain-intrinsic-block-size` is `--card-block`, the measured content height
+of a rendered card (padding excluded; `content-visibility: auto` implies
+`auto`, and no calc follows a `1fr` column), so the estimate matches at every
+size and details setting. Back to a kept tab wraps htmx's `window.onpopstate`
+(it runs before any capture listener), holds the tab's box across the visit,
+aborts htmx's cache-miss request (`missXhr`) and restores the box at its
+scroll in the first frame with no request; an htmx entry records
+`libraryScroll` so a cold Back scrolls once the fill reaches it. A pop that
+leaves or lands on a `{modal:"sheet"}` entry is not a navigation. An empty tab
+(`data-empty-tab`) disables Select, Filter and Sort (`data-empty-disabled`,
+`--label-4`) and shows the Empty component with an "Add <Noun>" capsule; the
+stream re-enables them. Books count "authors". Proved against talos's data at
+1600, 900 and 500 px, three private runs each: desktop long tasks 6-12 (max
+97-170 ms) from 15-18 (126-267 ms), gaps over 150 ms 1-2 frames from 5-6;
+phone max 73-86 ms from 106-150; scroll script 34-40 ms from 302-447; 52 of 54
+letters within 2 px (Z, at the document's end, cannot reach the top); Back's
+first frame at the kept scroll with no GET. Left to other owners: `shell.js`
+`closePopups` and `onScroll` and `find.js` `placeAll` on scroll.
+
+**The phone's search is a field in the tab bar's place, and overlays end
+with their page** (the designer's ruling R1-overlay-B1, 2026-12-08, after
+iOS 26's Search tab; style guide §4.3, "The phone's search"). QA found the
+search circle's sheet put its results under the screen's foot, scrolled
+Movies to its last card (scrollY 0 to 141,283), widened the page to
+410 px, cost 0.5 to 10 s of layout on the 1,295-card grid, and outlived
+the link tapped in it; a Sort menu opened while a navigation loaded stayed
+over the next page; two overlays opened by presses 40 ms apart both stayed;
+the tablet's drawer let an outside press through to the card under it.
+One cause for the first four: the shell's glass rule gave the phone's
+sheet `position: relative` (meant for the sidebar's panel), so the sheet
+sat in the document's flow at its foot. Now only `sidebar-inner` is put in
+position; the sheet keeps the component's `position: fixed`. Under 48rem
+the search opens as a transparent row in the tab bar's box (the field and
+a close circle; the tab bar hidden) with its results above it, placed by
+find.js; `--kb` rides it above the keyboard (needs a device: the keyboard
+cannot be emulated). Found in the browser:
+- The sheet's focus manager focuses its first tabbable (the close circle)
+  a frame after it opens; find.js focuses the field in the tap's own task
+  (so iOS raises the keyboard) and, in a microtask after the manager's,
+  takes the field back through `templ.focusManager.enqueueFocus`, which
+  cancels the queued one. The 260 ms re-focus is gone.
+- `html[data-search-mode]` with rules whose subjects were `div` or `svg`
+  restyled every div and svg of Movies (73 ms): Chrome keys invalidation
+  by the attribute's name, wherever it is. The sheet's rules key on a mark
+  of its own, `#app-sidebar-mobile[data-search-row]` (3 ms); the `<html>`
+  mark styles only `[data-tabbar]`.
+- Opening on Movies now runs 3 to 15 ms of layout (was 0.2 to 2.5 s); the
+  giant first task of a fresh tab is the harness's first frame, and is
+  there for a tap on nothing.
+- A popup is closed by its API (popover) or by an Escape keydown on it,
+  which its dismissal stops there, so the sheet behind does not close.
+- A Sort menu opened while a library tab loaded away keeps its trigger
+  connected: the tab is kept in `#page-keep`. After a `#page-body` swap a
+  popup whose trigger has no box is closed as well as one whose trigger is
+  gone.
+- Restoring scrollY at close by number moved the view when scroll
+  anchoring had shifted it while the grid filled above: only a jump of
+  half a screen is put back.
+- The "/" key never opened the search: its guard matched the phone's
+  mounted, hidden sheet (`[role=dialog]:not([hidden])`); it asks for an
+  open dialog now.
+shell.js holds the one-layer rules (`window.clustarr.closePopups`, the
+search-mode watcher, the navigation and `popstate` listeners, the
+after-swap orphan check) and the tablet drawer's scrim and Escape; find.js
+the search's life (`window.clustarr.endSearch`). Proved on the preview at
+phone-app, phone, phone-small, tablet and desktop: the acceptance list of
+the ruling, lens-chaos `two.js` (12 pairs, at most one overlay) and
+grids-other `race2.js` (TV and Movies, gaps 0, 120, 300 ms; Comics is an
+empty tab whose Sort is disabled now).
+
+**Navigation: the last press wins, a push lands at the top, and the shell
+follows the width** (the designer's ruling R1-content-B1, 2026-12-08; style
+guide §4.3 "Navigation", "The sidebar follows the width", "Art extends
+under the chrome", §4.6). QA found two tab presses 0 to 100 ms apart ended
+on the first about half the time, two card taps left the URL and title on
+the second artist over the first's body, Library then Activity left
+/library under the title "Downloads"; a card, a tab or a Back capsule
+opened at the old page's scroll (837 of a movie page); a rotated phone,
+iPad or narrowed desktop kept the docked sidebar over the page; the
+phone's hero art stopped under the status bar; at a root font of 150% the
+tab bar's labels ran together. Causes and changes:
+- No request was ever cancelled: htmx syncs a request on its own element
+  by default, so each link's answer swapped in arrival order and the
+  title, URL and body could come from different answers. `boost.js` now
+  numbers every `#page-body` navigation (a boosted link, a row,
+  `subNavAttrs`, library.js's kept tab via `clustarr:navigation`) at
+  `htmx:confirm` -- before hx-sync aborts the older, so its
+  `htmx:afterRequest` already reads as superseded and lens.js keeps the
+  glide to the last press (`window.clustarr.navSuperseded`) -- aborts the
+  one on the wire with `xhr.abort()` (`htmx.trigger(elt, 'htmx:abort')`
+  reaches only the element's own request, and a synced one is kept on
+  `#page-body`), and drops in a capture `htmx:beforeSwap` any answer that
+  is not the latest's. Links and `subNavAttrs` carry `hx-sync:
+  #page-body:replace`. Found: htmx's preload extension asks through the
+  link, so its hx-sync would abort the navigation on the wire at every
+  card hover; boost.js stops that `htmx:abort` (marked at the preload's
+  `htmx:confirm`) before htmx's own listener on `<body>`. navcache.js's
+  answered request was never sent, so a real `abort()` raised nothing and
+  htmx kept `#page-body` busy (the next press would have queued): its
+  patched `abort` drops the answer and raises `onabort` itself. A
+  `#page-refresh` redraw while a navigation is on the wire is dropped.
+  shell.js's navigation listener ignores preloads (a hover closed popups).
+- `shell.js` sent only `data-nav-link` rows to the top, at afterSettle (a
+  frame late). Now any `#page-body` swap that pushed a URL (htmx pushes in
+  the swap's task, `htmx:pushedIntoHistory`) is at 0 at `htmx:afterSwap`,
+  focus on `#page-body`; `history.scrollRestoration = "manual"`.
+- The sidebar's state was set once, by the server's cookie and shellBoot.
+  shell.js now listens to the 64rem and tablet queries' `change` and puts
+  the fresh-load state (cookie at 64rem and over, collapsed below, the
+  phone's sheet closed and `_templOpenMobile` false), with the gap's and
+  container's transition off for two frames, never writing the cookie.
+- The banner's `margin-top: -.5rem` stopped at sat; it is `-.5rem - sat`
+  with `padding-top: sat` on a `content-box` 5:4, the img absolute.
+- The tab bar's sizes were rem. `--tabbar-h` 58px, `--tabbar-bottom`
+  `max(12px, sab - 12px)`, `--fs-tabbar` 10px / `--lh-tabbar` 12px (the
+  style guard wants a token, so the tokens are px), the bar's inset, gap,
+  padding, item gap and glyph in px.
+Proved on a private build against talos's data (scripts and logs in the
+round's `fix-R1-content-B1`), with 100 to 400 ms of emulated latency where
+a race needs the first answer still on the wire: the five tab sequences
+20/20 each (phone-app), Channels then Downloads 20/20 (desktop), two artist
+cards 19/19 (one run's first page had already replaced the second card),
+Library then Activity 10/10 on phone-app and tablet (was 3/5 on tablet,
+the title on one page and the body on another), the kept tab against a
+tab press both ways; the lens never heads back (sampled every frame); 10/10
+per link kind at scrollY 0 in the first frame after the swap on phone-app
+and desktop (was 0/2 each); a sort keeps 800; rotations equal a reload's
+state from the first frame; the banner's img at 0 with the title and
+actions unmoved; the tab bar identical at 100, 125, 150 and 200%.
+
+**The guide is never blank, Select answers at once, and focus rings
+everywhere** (the designer's ruling R1-content-B3, 2026-12-08; style guide
+§4.5.3, §5.6, §9.3, §13 item 2). QA found a flung guide blank for seconds
+(16 tile GETs in flight, the hours row scrolled away, logos empty), Select
+on Channels holding the page 1.5 to 2.8 s, a programme tap shifting the
+grid, and controls with the UA's auto ring or none. Causes and changes:
+- guide.js's loader holds at most 4 tile requests (an abandoned one keeps
+  its slot until it settles: the server renders it anyway), asks nothing
+  while scrolling (100 ms rest, 300 ms dwell), serves on-screen tiles first
+  and drops what left the ring. An unloaded `[data-guide-tile]` draws
+  `--fill-4` placeholder cells by mask. The hours are a sticky strip above
+  the scroller (`guideHours`, `[data-guide-hours-bar]` at `--chrome-top`,
+  `[data-guide]` is `overflow: clip`), kept in step by `scrollLeft`, not a
+  transform, so its labels stay sticky. A logo's tile shows until its img
+  decodes.
+- A programme press records `#guide-scroll`'s and the window's scroll and
+  puts them back while its sheet opens and for 250 ms after it closes; a
+  press elsewhere, a wheel or a navigation key ends the hold. The kit's
+  `s.tap` scrolls a cell into view before it taps, which was most of the
+  reported shift (a real tap at the same point moved nothing).
+- Select's cost was style: `[data-selecting] ... > *`, `th`/`td`
+  `:has()` rules in primitives.css and Tailwind's
+  `group-data-selecting/library:*` variants each invalidated the whole
+  39k-node table. Now `data-select-cell`/`data-active-cell` hooks, scope
+  custom properties (`--select-pass`, `--select-rest`, ...) read by
+  descendants, `@source not inline(...)` for those variants with plain
+  rules in their place, a fixed table with a `<col>` that opens and one
+  translate animation on the table. A circle's own click was four events
+  through every document listener (11 ms each, Select All 8.4 s):
+  livetv.js's bulk path sets the inputs and paints on-screen circles in
+  the same task, the rest 120 a frame.
+- Focus: a base-layer `:where(button, input, ..., [role=...]):focus-visible`
+  default ring; the Select toggle, search scope segments and sidebar Search
+  ring gold; `.glass-pill` segments ring inside at -2px with their own
+  corners. The range picker's out-of-band swap is `morph`; the Sources
+  disclosure is `chevron-right`, rotated 90° open.
+Proved on the preview against talos's data (scripts in the round's
+`fix-R1-content-B3`): a fling then stop on desktop and phone-app had no blank
+tile or logo frame, the hours strip in every frame, at most 4 in flight, all
+in view in 0.75 to 1.4 s; Select and Done first frame 135 to 230 ms with a
+first task of 140 to 250 ms (layout, prepaint and paint of the 750-row table
+are the floor; the 100 ms target is not met), Select All 12 ms of script, its
+on-screen circles in the first frame; programme taps 8/8 still on phone-app.
+
+**One bottom frame for every sheet** (owner, 2026-12-08: "Ensure as well
+that the existing items like selects that come from below in iOS media
+properly frame the bottom of the screen as intended"; style guide §4.5.4
+Frame, §4.5.5, §8, §12). Under 40rem every `dialog-content`, form or not,
+stands 8 from the left, right and foot in the app and in a tab alike (it
+was `.5rem + safe-area-inset-bottom`: 42 off the foot in the app, the tab
+bar's dimmed labels and search circle showing under its rim), its top
+corners 34 and its foot `--sheet-foot-r` (47 in the app, concentric with
+the display; 34 in a tab), as tall as its content up to `--sheet-top`
+(`--sat + .875rem`; md, lg and xl were forced to the full 756 px, 300 px of
+empty glass under Custom Filter, a bulk Edit, a programme). The home
+indicator draws over the glass; the content clears it by padding, the
+body's or footer's `max(..., --sab)`. While `html[data-with-dialog]` the
+tab bar, bottom bar and selection bar are `visibility: hidden` (the fact,
+never a `:has()` on `<body>`). A short landscape phone gets a centred
+28-radius card 8 off the foot, inside the 62 px side insets (it was a
+full-height square slab from `x 21`, its last row in the home indicator),
+centred by `margin-inline: auto`, because `translate: -50%` is what the
+slide's keyframes animate. Sheets leave as they came: `sheet-down` over
+`--dur-3` on `--ease-sheet`, the scrim fading as long; Base UI's dialog
+runtime (`use_transition_status.js`) waits for the popup's animations
+before it unmounts, and the phone rule's one `animation` never changed at
+close, so there was none to wait for (gone in a frame). Under reduced motion
+both fade over `--dur-2`, which outranks the `1ms` guard by specificity.
+The menu family (menubar and context menus and every submenu, which kept
+the vendored 100 ms zoom) all enter with `menu-in` and leave with a
+`--dur-1` fade. The Live TV filter panel and the channels inspector under
+48rem and an Add hit's sheet under 40rem take the same frame; the filter
+panel slides both ways (livetv.js sets `data-closing`, hides it at
+`animationend`), takes focus as it opens and gives it back to the circle on
+Done or Escape. A programme sheet's poster is a 4rem 2:3 slot from the first
+paint (`[data-programme-poster]`). Its remaining layout shift is the guide
+behind it: guide.js's `edge()` finds each row's straddling cell with
+`elementFromPoint`, which hits the scrim once a sheet is open, so it drops
+every cell's padding (x 102 to 93) and the cells stay unpadded after the
+close until a scroll. `--sheet-foot-r` joined the radius scale in
+`TestTheUIKeepsToItsStyleGuide`. Proved in a browser against talos's data on
+phone-app, phone, phone-small and phone-land: Root Folders and Indexers Add,
+a movie Edit, Custom Filter, a bulk Edit, a programme, the filter panel, the
+inspector and an Add hit, the exit sampled per frame.
+
 The look is Plex's native one (2026-10-22, after the iOS, tvOS and web
 apps): one dark canvas, every surface a translucent white over it so the
 artwork behind a page shows through the glass, Plex Gold the one accent,
@@ -607,6 +844,43 @@ lineup are read from the `clustarr-livetv` store per request, kept nowhere
 (`ui/livetvstore.go` is deleted). The ui serves logos
 at `/livetv/logo/...` from the tuner's stored copies. There is no playback
 in the browser and no DVR page (design §5.8, §5.9).
+
+**Overlays keep to the safe frame, give focus back and close on Back**
+(2026-12-08, UI batch round 1, overlay batch 3; style guide §5.9 and
+§4.5.4 Closing, Focus). Four causes, found in the browser: (1) the vendored
+`useAnchorPositioning` pads collisions by 5 px, so a select or menu went to
+y=6 under the status bar, over the tab bar and into the home indicator;
+`ui/static/portals.js` wraps it (the components stay vendored) and gives a
+caller that names no `collisionPadding` (none does) the safe frame, read
+from a hidden `env(safe-area-inset-*)` probe and the showing tab, bottom or
+bulk bar, measured again after every position (a changed frame restarts the
+positioning, so a rotation refits), and closes a popup by an Escape once
+its anchor has left the screen (a popover scrolled off the top had stayed
+open, holding the Activity poll). The select's list is now its scroller
+(`[role=listbox]`, as select.js's arrows and aligned mode expect) and a
+popover is capped to `--available-height`; its overscroll is contained only
+when it is capped (`data-overflows`): Chrome's contain on a scroll container
+with nothing to scroll swallowed the wheel and the page under it never
+moved. (2) A sheet opened from a menu item lost its opener with the menu:
+`modal.js` records the control pressed (capture phase; a menu's item stands
+for its trigger, a context menu's for the row), resolves it again by id or
+an ancestor's id and path after a poll's redraw, and puts the focus there
+at `dialog-close` when it fell to `<body>`; `ask()` no longer restores focus
+itself. (3) Only addressable `#modal=` routes had a history entry: every
+other sheet and alert now pushes `{modal: "sheet"}` (URL unchanged), Back
+closes the top layer (asking when guarded, re-pushing on Cancel), any other
+close pops its entry first. Our `history.go`s are queued one at a time, and
+`history.pushState` is wrapped: a push waits for our pop in flight, and one
+made from a sheet's entry replaces it; an `HX-Redirect` answer while layers
+hold entries pops them first. Other popstate listeners ask
+`clustarr.modal.ownsPop(e)`: a pop between a page's entry and a sheet entry
+of the same URL is not a navigation. (4) The indexer's Definition section
+had no `hx-target` and inherited the form's `#config-form`: choosing 1337x
+replaced the whole form. `hx-target="this"`;
+`TestTheDefinitionSectionSwapsOnlyItself` reads the target and includes as
+htmx does (falsified without the attribute). Proved at phone-app,
+phone-land, phone-small, tablet, tablet-land and desktop against talos's
+data (scratchpad `rounds/r1/fix-R1-overlay-B3`).
 
 **An item's pages read their item from the data service** (the stateless
 ui design, phase 3, 2026-12-03; `ui/library_item.go`): `GetLibraryItems`

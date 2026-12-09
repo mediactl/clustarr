@@ -116,7 +116,7 @@ func TestGuidePageDrawsTheTilesAroundNow(t *testing.T) {
 		assert.NotContains(t, tile, "data-programme", k)
 		assert.Contains(t, tile, fmt.Sprintf(`data-src="/livetv/guide/tile?k=%d&amp;b=0&amp;provider=`, k), k)
 	}
-	assert.Contains(t, t3, "left:8100px;top:40px;width:2700px;height:180px", "window 3 at 6 h a window, under the header, two rows tall")
+	assert.Contains(t, t3, "left:8100px;top:0px;width:2700px;height:180px", "window 3 at 6 h a window, two rows tall (the hours are a strip of their own)")
 	nfl := block(t, t3, "NFL Football")
 	assert.Contains(t, nfl, "left:450px", "19:00 is 60 minutes into 18:00-24:00, at 7.5 px a minute")
 	assert.Contains(t, nfl, "width:448px")
@@ -133,6 +133,14 @@ func TestGuidePageDrawsTheTilesAroundNow(t *testing.T) {
 	assert.Equal(t, []string{"1001", "1002"}, []string{rows[0][1], rows[1][1]})
 	requireTag(t, body, `src="`+views.LogoPath(views.ProviderKey(tvKey), "https://epg.example/espn.png")+`"`)
 	requireTag(t, body, `id="guide-now"`)
+	// The hours are a strip of their own above the guide's scroller, so
+	// they can stay under the chrome as the page scrolls down (2026-12-08),
+	// and every logo slot draws its tile until guide.js has the image.
+	hoursAt, scrollAt := strings.Index(body, `data-guide-hours-bar`), strings.Index(body, `id="guide-scroll"`)
+	require.GreaterOrEqual(t, hoursAt, 0)
+	assert.Less(t, hoursAt, scrollAt, "the hours stand outside the guide's scroller")
+	assert.Less(t, strings.Index(body, `id="guide-now-label"`), scrollAt, "the now capsule moves with the hours")
+	assert.NotContains(t, body, `data-logo-tile hidden`, "a logo's tile stands in until its image is decoded")
 
 	// The filter redraws the guide alone, never its own form (2026-11-17):
 	// what was typed while a request was out is kept. Another provider has
@@ -203,7 +211,7 @@ func TestGuideBandsAreTwentyChannelsTall(t *testing.T) {
 	srv, _ := tvServerWith(t, store, append([]client.Object{tvProvider()}, crs...)...)
 	body := get(t, srv, "/livetv/guide").Body.String()
 	assert.Equal(t, 56, strings.Count(body, `data-guide-tile `), "28 windows, two bands")
-	assert.Contains(t, tileOf(t, body, 3, 1), "left:8100px;top:1840px;width:2700px;height:450px", "under the first band's 20 rows, five rows tall")
+	assert.Contains(t, tileOf(t, body, 3, 1), "left:8100px;top:1800px;width:2700px;height:450px", "under the first band's 20 rows, five rows tall")
 	first := tileOf(t, body, 3, 0)
 	assert.Contains(t, first, ">Show 1020<", "the twentieth channel, the first band")
 	assert.NotContains(t, first, ">Show 1021<")

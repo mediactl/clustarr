@@ -136,12 +136,20 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 }
 
 /* --- Select mode: the marks show only while a list is selecting ---------- */
-[data-select-scope]:not([data-selecting]) :is(th, td):has(> [data-select-all], > [data-select-row]) {
-  display: none;
-}
-/* With the select column hidden, the next cell leads the row. */
-[data-select-scope]:not([data-selecting]) :is(th, td):first-child:has(> [data-select-all], > [data-select-row]) + :is(th, td) {
+/* Keyed on the select cells' own attribute (rowselect.templ, data-select-cell), never every
+   th and td behind a :has(): a [data-selecting] toggle on any page
+   restyled every cell of every table under it (0.2 s on Channels'
+   750 rows, 2026-12-08). Out of select mode the column stays, empty: its
+   leading inset less the next cell's own 0.5rem, so that cell still leads
+   the row at the platter's inset. */
+[data-select-scope] [data-select-cell] {
   padding-inline-start: var(--card-spacing, var(--platter-pad));
+}
+[data-select-scope]:not([data-selecting]) [data-select-cell] {
+  padding-inline-start: calc(var(--card-spacing, var(--platter-pad)) - 0.5rem);
+}
+[data-select-scope]:not([data-selecting]) [data-select-cell] > :is([data-select-all], [data-select-row]) {
+  display: none;
 }
 [data-select-scope]:not(:has([data-select-row])) > [data-select-bar] {
   display: none;

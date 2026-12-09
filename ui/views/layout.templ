@@ -334,7 +334,8 @@ func navAttrs(e navEntry, current bool) templ.Attributes {
 
 // subNavAttrs swap the page body to href from a control that is no link (a
 // toggle group's button: Add New's kind switch), as a boosted link swaps it
-// (ui/static/boost.js).
+// (ui/static/boost.js), replacing any navigation still on the wire: the
+// last press wins.
 func subNavAttrs(href string) templ.Attributes {
 	return templ.Attributes{
 		"data-nav-link": true,
@@ -344,6 +345,7 @@ func subNavAttrs(href string) templ.Attributes {
 		"hx-select":     "#page-body",
 		"hx-select-oob": ShellOOB,
 		"hx-swap":       "outerHTML",
+		"hx-sync":       "#page-body:replace",
 	}
 }
 

@@ -70,8 +70,9 @@ import (
 // Shell renders <div id="modal">; a link marked ModalOpen has
 // ui/static/modal.js load its href into the region instead of following
 // it, where the handler answers a FormDialog: the stock dialog with a
-// pinned header, a scrolling body and a pinned footer (modal.css: a bottom
-// sheet on a phone, full height on a short landscape screen). The dialog
+// pinned header, a scrolling body and a pinned footer (modal.css: a
+// floating bottom sheet on a phone, a centred card on a short landscape
+// screen; style guide §4.5.4, Frame). The dialog
 // has an address, the host page's #modal=<url>, so Back closes it and a
 // reload reopens it; a changed form asks before it closes.
 const (
@@ -294,7 +295,7 @@ func Sheet(p SheetProps) templ.Component {
 						var templ_7745c5c3_Var7 string
 						templ_7745c5c3_Var7, templ_7745c5c3_Err = templ.JoinStringErrs(p.Title)
 						if templ_7745c5c3_Err != nil {
-							return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/modal.templ`, Line: 163, Col: 15}
+							return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/modal.templ`, Line: 164, Col: 15}
 						}
 						_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var7))
 						if templ_7745c5c3_Err != nil {
@@ -323,7 +324,7 @@ func Sheet(p SheetProps) templ.Component {
 							var templ_7745c5c3_Var9 string
 							templ_7745c5c3_Var9, templ_7745c5c3_Err = templ.JoinStringErrs(p.submit())
 							if templ_7745c5c3_Err != nil {
-								return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/modal.templ`, Line: 168, Col: 20}
+								return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/modal.templ`, Line: 169, Col: 20}
 							}
 							_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var9))
 							if templ_7745c5c3_Err != nil {
@@ -407,7 +408,7 @@ func Sheet(p SheetProps) templ.Component {
 							var templ_7745c5c3_Var13 string
 							templ_7745c5c3_Var13, templ_7745c5c3_Err = templ.JoinStringErrs(p.Subtitle)
 							if templ_7745c5c3_Err != nil {
-								return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/modal.templ`, Line: 184, Col: 18}
+								return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/modal.templ`, Line: 185, Col: 18}
 							}
 							_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var13))
 							if templ_7745c5c3_Err != nil {

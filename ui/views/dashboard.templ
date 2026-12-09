@@ -829,7 +829,11 @@ templ chartsPoller(v DashboardChartsView, oob bool) {
 // rangePicker is the charts' range, beside the page's title since it
 // ranges every section's charts: shadcn-templ's toggle group (since
 // 2026-11-04), the current range pressed; a press asks the charts poller
-// for that range and the answer re-renders the picker out of band.
+// for that range and the answer re-renders the picker out of band,
+// morphed (2026-12-08): an outerHTML swap replaced the pressed item, so
+// Enter, Space or a click left focus on <body> and the next Tab began at
+// Skip to content; a morph keeps the item and changes only its
+// aria-pressed and data-state.
 templ rangePicker(v DashboardChartsView, oob bool) {
 	@togglegroup.ToggleGroup(togglegroup.Props{
 		ID:         "dashboard-range",
@@ -847,12 +851,12 @@ templ rangePicker(v DashboardChartsView, oob bool) {
 	}
 }
 
-// rangePickerAttrs label the range picker and, when oob, have it swap
-// itself in place.
+// rangePickerAttrs label the range picker and, when oob, have it morph
+// itself in place, as the live cards do.
 func rangePickerAttrs(oob bool) templ.Attributes {
 	attrs := templ.Attributes{"aria-label": "Range"}
 	if oob {
-		attrs["hx-swap-oob"] = "true"
+		attrs["hx-swap-oob"] = "morph"
 	}
 	return attrs
 }

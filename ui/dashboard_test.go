@@ -232,6 +232,9 @@ func TestTheChartsQueryEveryPanelOverTheRange(t *testing.T) {
 	body := rec.Body.String()
 	assert.Contains(t, body, `data-range="6h"`)
 	assert.Contains(t, body, `hx-get="/dashboard/charts?range=6h"`, "the charts refresh over the range picked")
+	// The range picker morphs out of band, so the item pressed keeps focus
+	// (an outerHTML swap left it on <body>, 2026-12-08).
+	assert.Regexp(t, `id="dashboard-range"[^>]*hx-swap-oob="morph"`, body, "the range picker, out of band and morphed")
 	// Downloads' and Transcodes' charts are a card each behind tabs (owner,
 	// 2026-11-04), a tab per chart or series carrying its figure over the
 	// range: the workers' peak is 2 intel and 1 nvidia at once, and a chart

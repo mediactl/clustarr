@@ -38,16 +38,18 @@ import (
 // afford (measured on Live TV: 27-62 ms a mutation for 1,500 roots).
 
 // selectHead is the table's first head cell: select every row of the
-// table (its [data-select-scope]).
+// table (its [data-select-scope]). The cells carry data-select-cell, so
+// select mode restyles them by their own attribute (primitives.css), never
+// every th and td behind a :has() (2026-12-08).
 templ selectHead(label string) {
-	@table.Head() {
+	@table.Head(table.HeadProps{Attributes: templ.Attributes{"data-select-cell": true}}) {
 		@selectMark("data-select-all", label)
 	}
 }
 
 // selectCell is a row's first cell: select the row.
 templ selectCell(label string) {
-	@table.Cell() {
+	@table.Cell(table.CellProps{Attributes: templ.Attributes{"data-select-cell": true}}) {
 		@selectMark("data-select-row", label)
 	}
 }

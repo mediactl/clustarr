@@ -239,7 +239,10 @@ func whenAttr(w *forms.When) string {
 
 // dynamicAttrs make a Dynamic section's content fetch itself again while
 // the field it watches changes: an htmx GET of the section's URL with the
-// fields it includes, swapped in for the content.
+// fields it includes, swapped in for the content. Its target is itself:
+// without one it inherited the form's hx-target="#config-form", and the
+// definition's fields replaced the whole form, Name, the Definition
+// pop-up and every other section with it (R1-settings-1, 2026-12-08).
 func dynamicAttrs(d *forms.Dynamic) templ.Attributes {
 	if d == nil {
 		return nil
@@ -253,6 +256,7 @@ func dynamicAttrs(d *forms.Dynamic) templ.Attributes {
 		"hx-get":       d.URL,
 		"hx-trigger":   "change from:[name='" + d.Watch + "']",
 		"hx-include":   strings.Join(include, ","),
+		"hx-target":    "this",
 		"hx-swap":      "innerHTML",
 	}
 }

@@ -30,6 +30,7 @@ import (
 	"github.com/mediactl/clustarr/ui/components/button"
 	"github.com/mediactl/clustarr/ui/components/checkbox"
 	"github.com/mediactl/clustarr/ui/components/dialog"
+	"github.com/mediactl/clustarr/ui/components/empty"
 	"github.com/mediactl/clustarr/ui/components/field"
 	"github.com/mediactl/clustarr/ui/components/icon"
 	"github.com/mediactl/clustarr/ui/components/item"
@@ -73,13 +74,15 @@ templ Library(tab cards.Tab, page LibraryPage, tb LibraryToolbar, rootFolders []
 		// hx-history="false": htmx writes no history snapshot while a library
 		// page is in the document (Movies' was 4 MB, about 450 ms at every
 		// navigation away); Back asks the server (2026-12-02).
-		<div id="library-page" class="group/library lg:pr-12" data-tab={ string(tab) } data-query={ tb.Query } hx-history="false">
+		// data-empty-tab: the tab holds nothing at all (not a filter's
+		// nothing), so Select, Filter and Sort have nothing to act on.
+		<div id="library-page" class="group/library lg:pr-12" data-tab={ string(tab) } data-query={ tb.Query } hx-history="false" data-empty-tab?={ tb.Total == 0 }>
 			@libraryToolbar(tab, tb, rootFolders)
 			// The large title and the count under it (2026-11-28, the
 			// Liquid Glass redesign: "1,294 movies", the noun the tab's).
 			<header data-page-header class="mb-(--lead-gap)">
 				<h1>{ tabLabel(tab) }</h1>
-				<p data-page-subtitle class="text-subheadline text-label-2"><span data-filter-count class="tabular-nums" title={ countTitle(tb) } data-noun={ countNoun(tab, 2) }>{ thousands(tb.Shown) }</span> { countNoun(tab, tb.Shown) }</p>
+				<p data-page-subtitle class="text-subheadline text-label-2"><span data-filter-count class="tabular-nums" title={ countTitle(tab, tb) } data-noun={ countNoun(tab, 2) } data-noun-one={ countNoun(tab, 1) }>{ thousands(tb.Shown) }</span> { countNoun(tab, tb.Shown) }</p>
 			</header>
 			// While the page is selecting, the selection bar takes the
 			// toolbar's place (Plex Web's selection screen).
@@ -94,7 +97,7 @@ templ Library(tab cards.Tab, page LibraryPage, tb LibraryToolbar, rootFolders []
 				hx-trigger="sse:art, sse:library-manifest"
 				class="space-y-4"
 			>
-				@LibraryRows(page, tb.Filtered)
+				@LibraryRows(tab, page, tb.Filtered)
 			</div>
 			@jumpBar(jumpsFor)
 			@cardActionBar()
@@ -174,11 +177,11 @@ templ jumpBar(jumpsFor []Jump) {
 // view keeps more, the manifest of every card (#library-manifest), from
 // which library.js fetches the rest once the page has painted. total is the
 // tab's item count, the manifest's first line.
-templ LibraryRows(page LibraryPage, filtered bool) {
+templ LibraryRows(tab cards.Tab, page LibraryPage, filtered bool) {
 	if filtered {
 		@emptyState("funnel", "Nothing matches this filter.", "Change the filter, or clear it to see the whole tab.", emptyAttrs(page.Kept))
 	} else {
-		@emptyState("library", "Nothing in the library yet.", "Add a title from Add New, or scan a root folder in Settings.", emptyAttrs(page.Kept))
+		@libraryEmpty(tab, page.Kept)
 	}
 	// The column width is the Options menu's poster size
 	// (--library-poster-width, set on <html> by ui/static/library.js).
@@ -189,6 +192,33 @@ templ LibraryRows(page LibraryPage, filtered bool) {
 		@templ.JSONScript("library-manifest", page.Manifest)
 	}
 	@posterRowMenu()
+}
+
+// libraryEmpty is an empty tab's state (HIG Empty states; the designer,
+// 2026-12-08): what the tab holds, and its one way forward, an "Add
+// Comics" gray capsule to the tab's Add page -- the empty state names no
+// control the reader would have to find (Add New was a search scope on a
+// desktop and a gold + on a phone).
+templ libraryEmpty(tab cards.Tab, kept int) {
+	@empty.Empty(empty.Props{Class: "py-16", Attributes: utils.MergeAttributes(templ.Attributes{"data-unavailable": true}, emptyAttrs(kept))}) {
+		@empty.Header() {
+			@empty.Media(empty.MediaProps{Variant: empty.MediaVariantIcon}) {
+				@icon.Icon("library")()
+			}
+			@empty.Title() {
+				Nothing in the library yet.
+			}
+			@empty.Description() {
+				{ nounTitle(tab, 2) } you add, and those a root folder scan finds, show here.
+			}
+		}
+		@empty.Content() {
+			@button.Button(button.Props{Href: "/library/" + string(tab) + "/add", Variant: button.VariantSecondary, Size: button.SizeLg, Attributes: templ.Attributes{"data-action": "add-empty"}}) {
+				@icon.Icon("plus")()
+				Add { nounTitle(tab, 2) }
+			}
+		}
+	}
 }
 
 // LibraryCards are the cards alone, what POST /library/{tab}/cards
@@ -589,11 +619,11 @@ type LibraryToolbar struct {
 templ libraryToolbar(tab cards.Tab, tb LibraryToolbar, rootFolders []*pb.RootFolder) {
 	@toolbar(templ.Attributes{"data-current-sort": tb.Sort, "data-current-dir": tb.Dir, "data-current-filter": tb.Filter}) {
 		@rescanForm(tab, len(rootFolders) > 0)
-		@selectToggle()
+		@selectToggle(tb.Total == 0)
 		@toolbarGroup("View") {
 			@filterMenu(tb)
 			@toolbarSeparator()
-			@viewMenu("Sort", "arrow-up-down", "Sort by", "data-sort", tb.Sorts)
+			@viewMenu("Sort", "arrow-up-down", "Sort by", "data-sort", tb.Sorts, tb.Total == 0)
 			@toolbarSeparator()
 			@optionsMenu(len(rootFolders) > 0)
 		}
@@ -664,9 +694,10 @@ func rescanTitle(tab cards.Tab, enabled bool) string {
 
 // viewMenu is one toolbar menu: a menubar trigger and a menu of links,
 // the current entry checked and, for a sort, marked with its direction.
-// attr names the data attribute each entry carries its key in.
-templ viewMenu(label, iconName, heading, attr string, choices []Choice) {
-	@toolbarMenu(iconName, label) {
+// attr names the data attribute each entry carries its key in; disabled
+// (an empty tab) leaves the trigger aria-disabled, opening nothing.
+templ viewMenu(label, iconName, heading, attr string, choices []Choice, disabled bool) {
+	@toolbarMenu(iconName, label, disabled) {
 		@menubar.Label() {
 			{ heading }
 		}
@@ -694,7 +725,7 @@ templ viewMenu(label, iconName, heading, attr string, choices []Choice) {
 // (data-saved-filters, which ui/static/library.js fills from the
 // template), the builder, and saving the current view among them.
 templ filterMenu(tb LibraryToolbar) {
-	@toolbarMenu("funnel", "Filter") {
+	@toolbarMenu("funnel", "Filter", tb.Total == 0) {
 		@menubar.Label() {
 			Filter
 		}
@@ -736,12 +767,13 @@ templ filterMenu(tb LibraryToolbar) {
 // selectToggle turns the mass editor on: ui/static/library.js sets
 // data-selecting on #library-page, which hides the toolbar and shows the
 // cards' marks and the selection bar, whose Done turns it off again and
-// whose Select All selects every card.
-templ selectToggle() {
+// whose Select All selects every card. On an empty tab it is disabled
+// (aria-disabled, and library.js never turns selecting on there).
+templ selectToggle(disabled bool) {
 	// Select is an icon (style guide §4.5.1, after Music): list-checks,
 	// and list-x while selecting -- the same glass, never a tinted fill
 	// with a dark glyph (owner, 2026-12-08).
-	@toggle.Toggle(toggle.Props{Pressed: utils.Ptr(false), Class: "glass size-9 rounded-full p-0 text-label-1", Attributes: templ.Attributes{"data-action": "select-toggle", "data-toolbar-button": true, "aria-label": "Select", "title": "Select"}}) {
+	@toggle.Toggle(toggle.Props{Pressed: utils.Ptr(false), Disabled: disabled, Class: "glass size-9 rounded-full p-0 text-label-1", Attributes: emptyDisabled(templ.Attributes{"data-action": "select-toggle", "data-toolbar-button": true, "aria-label": "Select", "title": "Select"}, disabled)}) {
 		@icon.Icon("list-checks")(icon.Props{Class: "group-data-selecting/library:hidden"})
 		@icon.Icon("list-x")(icon.Props{Class: "hidden group-data-selecting/library:block"})
 		<span class="sr-only group-data-selecting/library:hidden">Select</span>
@@ -770,7 +802,7 @@ var PosterSizes = []PosterSize{
 // applies them to every library page from localStorage, setting
 // --library-poster-width and data-library-details on <html>.
 templ optionsMenu(rescan bool) {
-	@toolbarMenu("ellipsis", "Options") {
+	@toolbarMenu("ellipsis", "Options", false) {
 		@menubar.Item(menubar.ItemProps{Disabled: !rescan, Attributes: templ.Attributes{"data-submit-form": "library-rescan", "data-menu-action": "rescan"}}) {
 			@icon.Icon("refresh-cw")()
 			Rescan Library
@@ -1256,6 +1288,18 @@ func unitNoun(kind mediakind.Kind, n int32) string {
 	return many
 }
 
+// emptyDisabled marks a toolbar control an empty tab disables
+// (data-empty-disabled), so library.js can enable it again when the tab's
+// stream brings its first item, and says so to assistive technology: a
+// toggle outside a group renders no aria-disabled of its own.
+func emptyDisabled(attrs templ.Attributes, disabled bool) templ.Attributes {
+	if disabled {
+		attrs["data-empty-disabled"] = true
+		attrs["aria-disabled"] = "true"
+	}
+	return attrs
+}
+
 // countNoun is the tab's noun for a count of n.
 func countNoun(tab cards.Tab, n int) string {
 	one, many := "item", "items"
@@ -1267,7 +1311,8 @@ func countNoun(tab cards.Tab, n int) string {
 	case cards.TabMusic:
 		one, many = "artist", "artists"
 	case cards.TabBooks:
-		one, many = "title", "titles"
+		// The Books grid's cards are its authors, as its bulk bar says.
+		one, many = "author", "authors"
 	case cards.TabComics:
 		one, many = "comic", "comics"
 	case cards.TabAudiobooks:

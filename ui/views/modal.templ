@@ -32,8 +32,9 @@ import (
 // Shell renders <div id="modal">; a link marked ModalOpen has
 // ui/static/modal.js load its href into the region instead of following
 // it, where the handler answers a FormDialog: the stock dialog with a
-// pinned header, a scrolling body and a pinned footer (modal.css: a bottom
-// sheet on a phone, full height on a short landscape screen). The dialog
+// pinned header, a scrolling body and a pinned footer (modal.css: a
+// floating bottom sheet on a phone, a centred card on a short landscape
+// screen; style guide §4.5.4, Frame). The dialog
 // has an address, the host page's #modal=<url>, so Back closes it and a
 // reload reopens it; a changed form asks before it closes.
 const (

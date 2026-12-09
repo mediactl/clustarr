@@ -136,21 +136,41 @@
   // A kept answer is given after the next frame, not in the press's own
   // task: the press shows -- the lens leaving for the row (lens.js) --
   // before the swap holds the main thread, which the lens glides through.
+  //
+  // An abort (a later navigation, boost.js; htmx's hx-sync) drops the
+  // answer: onload is never called for it. The request was never sent, so
+  // the browser raises no abort of its own; it is raised here, at once, as
+  // the browser does, so htmx ends the request (htmx:afterRequest,
+  // htmx:sendAbort) and frees #page-body for the next one.
   function answerFrom(xhr, promise) {
     var send = xhr.send;
+    var abort = xhr.abort;
+    var aborted = false;
+    var sent = false; // the real request, after the fetch failed
+    var done = false;
+    xhr.abort = function () {
+      if (aborted || done) return;
+      aborted = true;
+      if (sent) return abort.call(this);
+      abort.call(this);
+      if (typeof this.onabort === "function") this.onabort(new ProgressEvent("abort"));
+    };
     xhr.send = function (body) {
       var x = this;
       promise.then(
         function (res) {
           afterAFrame(function () {
-            deliver(res);
+            if (!aborted) deliver(res);
           });
         },
         function () {
+          if (aborted) return;
+          sent = true;
           send.call(x, body);
         },
       );
       function deliver(res) {
+        done = true;
         define(x, {
           readyState: 4,
           status: res.status,
