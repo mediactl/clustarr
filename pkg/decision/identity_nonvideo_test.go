@@ -18,10 +18,15 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 package decision_test
 
 import (
+	"context"
 	"testing"
+
+	"github.com/stretchr/testify/require"
 
 	common "github.com/mediactl/clustarr/api/common/v1alpha1"
 	"github.com/mediactl/clustarr/pkg/decision"
+	"github.com/mediactl/clustarr/pkg/quality"
+	"github.com/mediactl/clustarr/pkg/quality/catalogue"
 )
 
 // nonVideoCase is one row of a non-video identity table. Only the identity
@@ -130,6 +135,54 @@ func TestIdentityBookAsIndexersNameIt(t *testing.T) {
 	}
 	t.Run("book", func(t *testing.T) { runNonVideo(t, common.MediaKindBook, stranger, cases) })
 	t.Run("audiobook", func(t *testing.T) { runNonVideo(t, common.MediaKindAudiobook, stranger, cases) })
+}
+
+// TestIdentityAudiobookTitleByAuthor: a release that names the book
+// "Title by Author" (talos, 2026-12-08: the search for the Full-Cast Edition
+// of Harry Potter and the Chamber of Secrets refused this release as
+// unparsable, twice), against the audiobook's identity as
+// identity.Audiobook builds it from talos's metadata: its title, with the
+// edition in it, and its author. The edition in brackets is part of the
+// title, so a release without it is another production of the book.
+func TestIdentityAudiobookTitleByAuthor(t *testing.T) {
+	fullCast := decision.Identity{
+		Titles:   []string{"Harry Potter and the Chamber of Secrets (Full-Cast Edition)"},
+		Creators: []string{"J.K. Rowling"},
+	}
+	runNonVideo(t, common.MediaKindAudiobook, fullCast, []nonVideoCase{
+		{name: "the release talos refused", title: "Harry.Potter.and.the.Chamber.of.Secrets.(Full-Cast.Edition).by.J.K..Rowling.2025.Audiobook.[M4b]-xpost"},
+		{name: "spaced, read by its cast", title: "Harry Potter and the Chamber of Secrets (Full-Cast Edition) by J.K. Rowling, narrated by Hugh Laurie [M4B]"},
+		{
+			name: "the single-narrator production", title: "Harry.Potter.and.the.Chamber.of.Secrets.by.J.K..Rowling.2015.Audiobook.[M4b]-xpost",
+			want: "WrongItem", detail: `release title "Harry Potter and the Chamber of Secrets" matches none of the item's 1 known titles`,
+		},
+		{
+			name: "the next book", title: "Harry.Potter.and.the.Prisoner.of.Azkaban.(Full-Cast.Edition).by.J.K..Rowling.2025.Audiobook.[M4b]-xpost",
+			want: "WrongItem", detail: `release title "Harry Potter and the Prisoner of Azkaban" matches none`,
+		},
+		{
+			name: "another author", title: "Harry.Potter.and.the.Chamber.of.Secrets.(Full-Cast.Edition).by.Some.One.2025.Audiobook.[M4b]",
+			want: "WrongItem", detail: `release author "Some One" matches none of the item's 1 known authors`,
+		},
+	})
+
+	// The whole decision, as the automatic search made it on talos: the
+	// built-in audiobook profile, the release as nzb-life listed it.
+	cat := catalogue.LoadedCatalogue()
+	profiles, errs := quality.BuiltinProfiles(cat)
+	require.Empty(t, errs)
+	profile, ok := profiles["audiobook"]
+	require.True(t, ok)
+	rel := common.ReleaseInfo{
+		GUID: "nzb-life:chamber", IndexerRef: "nzb-life", Protocol: common.ProtocolUsenet, SizeBytes: 568189937,
+		Title: "Harry.Potter.and.the.Chamber.of.Secrets.(Full-Cast.Edition).by.J.K..Rowling.2025.Audiobook.[M4b]-xpost",
+	}
+	tg := decision.Target{Kind: common.MediaKindAudiobook, Available: true, Identity: fullCast}
+	ds := decision.Evaluate(context.Background(), tg, profile, cat, []common.ReleaseInfo{rel},
+		decision.Options{ProtocolsEnabled: map[string]bool{"usenet": true}})
+	require.Len(t, ds, 1)
+	require.True(t, ds[0].Approved, "rejected: %v", ds[0].Rejections)
+	require.Equal(t, "M4B", ds[0].Parsed.Quality.Name)
 }
 
 // TestIdentityIssue is Mylar's rule: the series is the issue's comic, the
