@@ -92,11 +92,15 @@ templ AuthorXPage(v AuthorXView) {
 // bookTile is one book of an author's cover grid.
 templ bookTile(b BookRow) {
 	<a href={ templ.URL(b.URL()) } preload="mouseover" data-book-tile={ b.Name } data-monitored={ fmt.Sprintf("%t", cards.LeafWanted(b.Monitored, b.Phase)) } data-parallax class="group/tile min-w-0">
-		<div data-card-art class="relative aspect-[2/3] overflow-hidden rounded-sm bg-fill-4 shadow-[var(--shadow-1)]">
+		// The art is its slot (style guide §7.5): the Skeleton under the
+		// cover while it loads; without one, the tile and the title under
+		// the glyph; once it fails, the tile and the glyph.
+		<div data-card-art data-art-slot="book" data-art-empty?={ b.Cover == "" } class="relative aspect-[2/3] overflow-hidden rounded-sm shadow-[var(--shadow-1)]">
 			if b.Cover != "" {
+				@artSkeleton()
 				<img src={ templ.URL(b.Cover) } alt="" loading="lazy" class="size-full object-cover"/>
 			} else {
-				<div class="flex size-full items-center justify-center p-2 text-center text-footnote text-label-2">{ b.DisplayTitle() }</div>
+				<div data-art-none class="line-clamp-3 px-2 text-center text-footnote text-label-2">{ b.DisplayTitle() }</div>
 			}
 			@tileStatus(cards.LeafAvail(b.HasFile, b.Monitored, b.Phase), tileWords(b.HasFile, cards.LeafWanted(b.Monitored, b.Phase)))
 		</div>

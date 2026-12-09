@@ -600,14 +600,16 @@ templ AddResults(d AddResultsData) {
 
 templ addHitCard(d AddResultsData, h AddHit) {
 	<div data-add-hit={ h.ID } data-add-source={ h.Source } data-square?={ squareArt(d.Kind.Kind) } data-parallax class="min-w-0">
+		// The poster is its slot (style guide §7.5): the Skeleton under the
+		// provider's art while it loads; without it, or once it fails, the
+		// tile and the kind's glyph.
 		if h.Poster != "" {
-			<div data-card-art data-add-poster>
+			<div data-card-art data-add-poster data-art-slot={ string(d.Kind.Kind) }>
+				@artSkeleton()
 				<img src={ h.Poster } alt="" loading="lazy" class="size-full object-cover"/>
 			</div>
 		} else {
-			<div data-add-poster aria-hidden="true">
-				@icon.Icon(tabIcon(d.Kind.Tab))()
-			</div>
+			<div data-add-poster data-art-slot={ string(d.Kind.Kind) } data-art-empty aria-hidden="true"></div>
 		}
 		<p data-add-title>{ h.Title }</p>
 		if hitMeta(h) {

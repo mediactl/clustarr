@@ -550,12 +550,18 @@ templ ActionErrorToast(code, message string) {
 
 // posterFill is the poster filling a 2:3 aspect-ratio box: the art at its
 // cards.ArtPath (lazily, as poster's own doc says -- ui/art.go serves
-// it, same-origin, so there is no referrer to withhold, ADR-0011), or a
-// placeholder that names the film when there is none, as Radarr's does.
-// data-art is its image key, which the SSE art event (ui/static/art.js)
-// swaps to a new digest.
+// it, same-origin, so there is no referrer to withhold, ADR-0011), or, when
+// there is none, the item's title under the slot's glyph, as the TV app's
+// title card names a film it has no art for. The box is the artwork slot
+// (style guide §7.5, "Artwork placeholders"): while the art loads, the
+// Skeleton under it (artSkeleton); with none, or once it fails, its
+// [data-card-poster] draws the tile and the glyph its card's data-kind
+// picks (the card's data-poster="none" says there is none). data-art is
+// its image key, which the SSE art event (ui/static/art.js) swaps to a new
+// digest.
 templ posterFill(url, title, artKey string) {
 	if url != "" {
+		@artSkeleton()
 		<img
 			src={ templ.URL(url) }
 			data-art={ artKey }
@@ -564,7 +570,7 @@ templ posterFill(url, title, artKey string) {
 			class="absolute inset-0 h-full w-full object-cover"
 		/>
 	} else {
-		<div class="absolute inset-0 flex items-center justify-center p-3 text-center text-sm font-medium text-muted-foreground">{ title }</div>
+		<div data-art-none class="line-clamp-3 px-3 text-center text-footnote font-medium text-label-2">{ title }</div>
 	}
 }
 
@@ -587,36 +593,40 @@ templ monitoredBadge(monitored bool) {
 // spec 2026-09-23-library-page-design decision 1): lazily, so a long grid
 // does not fetch every image at once. It fills its container at poster
 // ratio (2:3 -- a square crop takes the faces off), so the caller sizes the
-// box. No art yet renders a placeholder of the same shape, never a broken
-// image. data-art is its image key, for the SSE art event.
+// box. The box is the artwork slot (style guide §7.5): the Skeleton under
+// the art while it loads; with no art (data-art-empty), or once it fails,
+// the tile and the glyph of the kind artKey names, never a broken image.
+// data-art is its image key, for the SSE art event.
 templ poster(url, title, artKey string) {
-	if url != "" {
-		<img
-			src={ templ.URL(url) }
-			data-art={ artKey }
-			alt={ title }
-			loading="lazy"
-			class="aspect-[2/3] w-full rounded-sm bg-muted object-cover"
-		/>
-	} else {
-		<div class="flex aspect-[2/3] w-full items-center justify-center rounded-sm bg-muted text-xs text-muted-foreground">no art</div>
-	}
+	<div data-art-slot={ artSlotKind(artKey) } data-art-empty?={ url == "" } class="relative aspect-[2/3] w-full overflow-hidden rounded-sm">
+		if url != "" {
+			@artSkeleton()
+			<img
+				src={ templ.URL(url) }
+				data-art={ artKey }
+				alt={ title }
+				loading="lazy"
+				class="absolute inset-0 size-full object-cover"
+			/>
+		}
+	</div>
 }
 
 // squarePoster is poster for an image that is square (squareArt): an
 // artist's, an album's or an audiobook's, framed 1:1 so nothing is cropped.
 templ squarePoster(url, title, artKey string) {
-	if url != "" {
-		<img
-			src={ templ.URL(url) }
-			data-art={ artKey }
-			alt={ title }
-			loading="lazy"
-			class="aspect-square w-full rounded-sm bg-muted object-cover"
-		/>
-	} else {
-		<div class="flex aspect-square w-full items-center justify-center rounded-sm bg-muted text-xs text-muted-foreground">no art</div>
-	}
+	<div data-art-slot={ artSlotKind(artKey) } data-art-empty?={ url == "" } class="relative aspect-square w-full overflow-hidden rounded-sm">
+		if url != "" {
+			@artSkeleton()
+			<img
+				src={ templ.URL(url) }
+				data-art={ artKey }
+				alt={ title }
+				loading="lazy"
+				class="absolute inset-0 size-full object-cover"
+			/>
+		}
+	</div>
 }
 
 // itemCrumbs is an item's trail: Library, its tab, itself.

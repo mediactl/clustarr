@@ -460,7 +460,7 @@ templ collectionRow(r CollectionRow) {
 		@listPageMark(r.Namespace+"/"+r.Name, collectionEditPath(r.Namespace, r.Name), r.Title)
 		if r.Poster != "" {
 			@item.Media(item.MediaProps{Variant: item.MediaVariantImage}) {
-				<img src={ templ.URL(r.Poster) } alt="" loading="lazy" class="aspect-[2/3] w-8 rounded-xs object-cover"/>
+				<img src={ templ.URL(r.Poster) } data-art-slot alt="" loading="lazy" class="aspect-[2/3] w-8 rounded-xs object-cover"/>
 			}
 		} else {
 			@item.Media() {
@@ -909,9 +909,9 @@ templ editorMembers(e CollectionEditor) {
 
 templ memberPoster(m CollectionMember) {
 	if m.Poster != "" {
-		<img src={ templ.URL(m.Poster) } alt="" loading="lazy" class="aspect-[2/3] w-8 shrink-0 rounded-xs bg-muted object-cover"/>
+		<img src={ templ.URL(m.Poster) } data-art-slot alt="" loading="lazy" class="aspect-[2/3] w-8 shrink-0 rounded-xs object-cover"/>
 	} else {
-		<div class="aspect-[2/3] w-8 shrink-0 rounded-xs bg-muted"></div>
+		<div data-art-slot data-art-empty class="aspect-[2/3] w-8 shrink-0 rounded-xs"></div>
 	}
 }
 
@@ -960,7 +960,7 @@ templ editorImage(name, label, value, preview, size string) {
 		if preview != "" {
 			// In a div: the field stretches its own children (*:w-full).
 			<div>
-				<img src={ templ.URL(preview) } alt="" loading="lazy" class={ "rounded-xs bg-muted object-cover " + size } data-image-preview={ name }/>
+				<img src={ templ.URL(preview) } data-art-slot alt="" loading="lazy" class={ "rounded-xs object-cover " + size } data-image-preview={ name }/>
 			</div>
 		}
 	}

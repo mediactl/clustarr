@@ -240,13 +240,13 @@ templ manageDisclosure(label string) {
 // albumTile is one album of an artist's discography grid.
 templ albumTile(a AlbumRow) {
 	<a href={ templ.URL(a.URL()) } preload="mouseover" data-album-tile={ a.Name } data-monitored={ fmt.Sprintf("%t", cards.LeafWanted(a.Monitored, a.Phase)) } data-parallax class="group/tile min-w-0">
-		<div data-card-art class="relative aspect-square overflow-hidden rounded-sm bg-fill-4 shadow-[var(--shadow-1)]">
+		// The art is its slot (style guide §7.5): the Skeleton under the
+		// cover while it loads; without one, or once it fails, the tile and
+		// its note.
+		<div data-card-art data-art-slot="album" data-art-empty?={ a.Cover == "" } class="relative aspect-square overflow-hidden rounded-sm shadow-[var(--shadow-1)]">
 			if a.Cover != "" {
+				@artSkeleton()
 				<img src={ templ.URL(a.Cover) } alt="" loading="lazy" class="size-full object-cover"/>
-			} else {
-				<div class="flex size-full items-center justify-center text-label-3">
-					@icon.Icon("music")(icon.Props{Class: "size-10"})
-				</div>
 			}
 			@tileStatus(cards.LeafAvail(a.HasFile, a.Monitored, a.Phase), tileWords(a.HasFile, cards.LeafWanted(a.Monitored, a.Phase)))
 		</div>
