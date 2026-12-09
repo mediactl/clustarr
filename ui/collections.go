@@ -149,25 +149,10 @@ func (s *Server) handleCollectionsList(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// editorModel is the editor for spec: the libraries the existing
-// collections name and the value suggestions for its item type.
+// editorModel is the editor for spec. Its page adds the value lists
+// (editorPageLists); an answer to an editor op carries none.
 func (s *Server) editorModel(ctx context.Context, namespace, name string, generation int64, spec *pb.PlexCollection, why string) views.CollectionEditor {
 	e := views.CollectionEditor{Namespace: namespace, Name: name, Generation: generation, Spec: spec, Error: why}
-	libs := map[string]bool{}
-	if spec.GetLibrary() != "" {
-		libs[spec.GetLibrary()] = true
-	}
-	items, _ := s.plexCollections(ctx)
-	for _, pc := range items {
-		// Another collection's library by its title in Plex now; this one's
-		// own stays as it is named, since a collection's library is fixed.
-		libs[s.libraryTitle(pc.GetLibrary())] = true
-	}
-	for l := range libs {
-		e.Libraries = append(e.Libraries, l)
-	}
-	slices.Sort(e.Libraries)
-	e.Suggestions = s.valueSuggestions(ctx, spec.GetItemType())
 	if spec.GetMembers() != nil {
 		// The members' cards, in one ask: the title, year and poster each
 		// shows; a member the library no longer holds keeps its name.
@@ -197,6 +182,28 @@ func (s *Server) editorModel(ctx context.Context, namespace, name string, genera
 		e.BackgroundPreview = s.searchArt.URL(u)
 	}
 	return e
+}
+
+// editorPageLists puts the editor page's value lists on e: the libraries
+// the existing collections name and the values clustarr's metadata offers
+// a value box of its item type (a redraw does not send them again, save
+// the one that changes the type).
+func (s *Server) editorPageLists(ctx context.Context, e *views.CollectionEditor) {
+	libs := map[string]bool{}
+	if e.Spec.GetLibrary() != "" {
+		libs[e.Spec.GetLibrary()] = true
+	}
+	items, _ := s.plexCollections(ctx)
+	for _, pc := range items {
+		// Another collection's library by its title in Plex now; this one's
+		// own stays as it is named, since a collection's library is fixed.
+		libs[s.libraryTitle(pc.GetLibrary())] = true
+	}
+	for l := range libs {
+		e.Libraries = append(e.Libraries, l)
+	}
+	slices.Sort(e.Libraries)
+	e.Suggestions = s.valueSuggestions(ctx, e.Spec.GetItemType())
 }
 
 // memberKind is the PlexMember kind of a library item's media kind, or ""
@@ -278,6 +285,7 @@ func (s *Server) valueSuggestions(ctx context.Context, t pb.PlexItemType) map[st
 }
 
 func (s *Server) renderEditorPage(w http.ResponseWriter, r *http.Request, status int, e views.CollectionEditor) {
+	s.editorPageLists(r.Context(), &e)
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(status)
 	if err := views.CollectionEditorPage(e).Render(r.Context(), w); err != nil {
@@ -323,7 +331,9 @@ func (s *Server) handleCollectionEditor(w http.ResponseWriter, r *http.Request) 
 	}
 	spec, perr := parseCollectionForm(r.PostForm)
 	op := r.URL.Query().Get("op")
-	if err := editorOp(spec, op, r.URL.Query().Get("at")); err != nil {
+	at := r.URL.Query().Get("at")
+	focus := editorFocusBefore(spec, op, at)
+	if err := editorOp(spec, op, at); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
@@ -336,6 +346,11 @@ func (s *Server) handleCollectionEditor(w http.ResponseWriter, r *http.Request) 
 		why = perr.Error()
 	}
 	e := s.editorModel(r.Context(), r.PostForm.Get("namespace"), r.PostForm.Get("name"), formGeneration(r.PostForm), spec, why)
+	e.FocusName = editorFocusAfter(spec, op, at, focus, r.PostForm.Get("focus"))
+	if op == "refresh" && e.FocusName == "itemType" {
+		e.NewType = true
+		e.Suggestions = s.valueSuggestions(r.Context(), spec.GetItemType())
+	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	if err := views.CollectionEditorForm(e).Render(r.Context(), w); err != nil {
 		logging.FromContext(r.Context()).Error("render the collection editor", "err", err)

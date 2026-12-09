@@ -18,7 +18,8 @@
 //   select             start the list's select mode with the row ticked
 // and when it shows: data-rm-when="attr=value" against the row, a proxy
 // only when its target is there. While a list is selecting there is no
-// menu: a press toggles the row.
+// menu: a press toggles the row. A row's "…" circle (data-rm-more) opens
+// the same menu for its row.
 (function () {
   "use strict";
 
@@ -269,6 +270,23 @@
     var row = menuRow;
     setTimeout(function () { run(item, live(row)); }, 0);
   }, true);
+
+  // A row's "…" circle (data-rm-more: the Manage lists on a phone, where
+  // the row's own controls fold away) opens the list's one menu for its
+  // row, under the circle and kept 16px inside the window as a long-press's
+  // is: no row carries a menu of its own.
+  document.addEventListener("click", function (e) {
+    var more = e.target.closest && e.target.closest("[data-rm-more]");
+    if (!more) return;
+    var scope = scopeOf(more);
+    var row = scope && rowOf(more, scope);
+    if (!row) return;
+    e.preventDefault();
+    var r = more.getBoundingClientRect();
+    row._rmTouch = e.pointerType === "touch" || matchMedia("(pointer: coarse)").matches;
+    more.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true,
+      clientX: Math.max(16, Math.min(r.right, window.innerWidth - 16 - 250)), clientY: r.bottom }));
+  });
 
   // A long-press on touch (500 ms, cancelled by 10px of movement) is a
   // right-click: iOS fires no contextmenu event of its own.

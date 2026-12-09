@@ -149,7 +149,8 @@ func TestLibraryToolbarHasRescanSortAndFilter(t *testing.T) {
 	require.Contains(t, toggleBody, `class="lucide lucide-list-checks group-data-selecting/library:hidden"`)
 	require.Contains(t, toggleBody, `class="lucide lucide-list-x hidden group-data-selecting/library:block"`)
 	require.NotContains(t, toolbarOf(t, body), `data-action="select-all"`, "Select All is the selection bar's")
-	requireTag(t, bar, `data-action="select-all"`, `data-slot="button"`)
+	// (The wide icon row's button; the phone's "…" menu has a row of its own.)
+	requireTag(t, bar, `title="Select all"`, `data-action="select-all"`, `data-slot="button"`)
 
 	// The row is one trailing set (2026-11-28, the Liquid Glass redesign):
 	// Select, then the view menus in one glass group with a separator
@@ -471,4 +472,56 @@ func beforeFacts(t *testing.T, bar string) string {
 		return bar
 	}
 	return bar[:facts]
+}
+
+// An empty tab (R1-grids-other-8, the designer, 2026-12-08; style guide
+// §4.5.1, "An empty library tab"): a tab that holds nothing at all gives
+// Select, Filter and Sort nothing to act on, so they render aria-disabled
+// (and data-empty-disabled, for library.js to enable when the stream
+// brings a first item), and the Empty state ends in its one way forward, an
+// "Add <Noun>" capsule to the tab's Add page. A tab that holds items but
+// whose filter matches none keeps all three: the filter is how out. Both
+// render through the real handler over the data service.
+func TestAnEmptyTabDisablesSelectFilterAndSortAndOffersAdd(t *testing.T) {
+	controls := []string{`data-action="select-toggle"`, `data-toolbar-menu="Filter"`, `data-toolbar-menu="Sort"`}
+	get := func(srv *ui.Server, path string) string {
+		rec := httptest.NewRecorder()
+		srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+		require.Equal(t, http.StatusOK, rec.Code)
+		return rec.Body.String()
+	}
+
+	t.Run("the tab holds nothing", func(t *testing.T) {
+		body := get(ui.NewServer(t.Context(), libraryOpts(t, "default")), "/library/comics")
+		requireTag(t, body, `id="library-page"`, `data-empty-tab`)
+		bar := toolbarOf(t, body)
+		for _, c := range controls {
+			requireTag(t, bar, c, `aria-disabled="true"`, `data-empty-disabled`)
+		}
+		require.NotContains(t, tagWith(t, bar, `data-toolbar-menu="Options"`), `aria-disabled="true"`, "Options holds the reader's own settings")
+
+		empty := tagWith(t, body, `data-empty="library"`)
+		require.NotRegexp(t, regexp.MustCompile(`\shidden(\s|>|=)`), empty, "the empty state shows")
+		at := strings.Index(body, `data-empty="library"`)
+		block := body[at:]
+		block = block[:strings.Index(block, `data-library-grid`)]
+		require.Contains(t, block, "Nothing in the library yet.")
+		add := requireTag(t, block, `data-action="add-empty"`, `href="/library/comics/add"`, `data-slot="button"`)
+		require.NotContains(t, add, "bg-primary", "a gray capsule, not the prominent +")
+		capsule := block[strings.Index(block, `data-action="add-empty"`):]
+		require.Contains(t, capsule[:strings.Index(capsule, "</a>")], "Add Comics")
+		require.NotContains(t, capsule[strings.Index(capsule, "</a>"):], "<a ", "the capsule is the empty state's last control")
+	})
+
+	t.Run("a filter matches nothing on a tab that holds items", func(t *testing.T) {
+		body := get(ui.NewServer(t.Context(), libraryOpts(t, "default", letteredMovies("default", 5)...)), "/library/movies?filter=missing")
+		require.NotContains(t, tagWith(t, body, `id="library-page"`), `data-empty-tab`)
+		require.Contains(t, body, "Nothing matches this filter.")
+		bar := toolbarOf(t, body)
+		for _, c := range controls {
+			tag := tagWith(t, bar, c)
+			require.NotContains(t, tag, `aria-disabled="true"`, "%s stays live: the filter is the way out", c)
+			require.NotContains(t, tag, `data-empty-disabled`, c)
+		}
+	})
 }

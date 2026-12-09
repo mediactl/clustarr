@@ -187,9 +187,32 @@ func TestLibraryPageHasTheMassEditor(t *testing.T) {
 	require.Regexp(t, regexp.MustCompile(`\sdisabled(\s|>)`), del)
 	// Delete asks first, in its own form: the dialog moves to <body>.
 	require.Regexp(t, regexp.MustCompile(`<input type="hidden" name="action" value="delete">`), body)
-	require.Equal(t, 2, strings.Count(body, `data-bulk-form`), "the bar's form and the delete dialog's")
+	require.Equal(t, 6, strings.Count(body, `data-bulk-form`), "the bar's form, the delete dialog's and the phone menu's four")
 	requireTag(t, body, `id="bulk-delete-files"`, `name="files"`)
 	require.Contains(t, body, `data-selected-count`)
+	requireTag(t, body, `data-bulk-label`, `aria-live="polite"`)
+
+	// Under 30rem the bar is "…", "N Selected" and Delete (style guide
+	// §4.5.3, Photos on iOS 26): the "…" waits for a selection as the
+	// other actions do, and its menu lists every action but Delete, Select
+	// All first, each row posting a hidden form of its own.
+	more := requireTag(t, body, `data-bulk-action="more"`, `aria-label="More"`, `data-slot="dropdown-menu-trigger"`)
+	require.Regexp(t, regexp.MustCompile(`\sdisabled(\s|>)`), more, "More waits for a selection")
+	menu := body[strings.Index(body, `data-bulk-menu`):]
+	menu = menu[:strings.Index(menu, `data-bulk-label`)]
+	at := -1
+	for _, row := range []string{`data-action="select-all"`, `data-submit-form="library-bulk-monitor"`, `data-submit-form="library-bulk-unmonitor"`, `data-submit-form="library-bulk-search"`, `data-submit-form="library-bulk-refresh"`} {
+		i := strings.Index(menu, row)
+		require.Greater(t, i, at, "%s, in the menu's order", row)
+		at = i
+	}
+	require.NotContains(t, menu, `data-open-dialog="library-bulk-move"`, "a film has one library")
+	for _, action := range []string{"monitor", "unmonitor", "search", "refresh"} {
+		form := requireTag(t, body, `id="library-bulk-`+action+`"`, `data-bulk-form`, `hx-post="/library/movies/bulk"`, `hx-target="#action-status"`)
+		require.NotEmpty(t, form)
+		require.Contains(t, body, `<input type="hidden" name="action" value="`+action+`">`)
+	}
+	require.NotContains(t, tagWith(t, body, `data-bulk-bar`), "overflow-x-auto", "the bar never scrolls")
 
 	// Each card has its selection mark, shown only while selecting.
 	card := requireTag(t, body, `data-ref="media/arrival"`, "group/card")
@@ -330,6 +353,11 @@ func TestTheBulkBarOffersMoveBetweenTVAndAnime(t *testing.T) {
 	require.Contains(t, tv, `name="action" value="move"`)
 	require.Contains(t, tv, `data-templ-value="media/anime"`)
 	require.Contains(t, tv, "Anime · anime (/data/media/anime)")
+	// The phone's "…" ends with Move…, which opens the same sheet.
+	menu := tv[strings.Index(tv, `data-bulk-menu`):]
+	menu = menu[:strings.Index(menu, `data-bulk-label`)]
+	require.Contains(t, menu, `data-open-dialog="library-bulk-move"`)
+	require.Greater(t, strings.Index(menu, `data-open-dialog="library-bulk-move"`), strings.Index(menu, `data-submit-form="library-bulk-refresh"`), "Move… is last")
 	require.NotContains(t, tv, `data-templ-value="media/tv"`, "TV's own root folder is no move")
 
 	anime := page("anime")

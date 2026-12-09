@@ -83,6 +83,9 @@ templ BookRows(books []BookRow) {
 // bookmark, the title (the book's page, preloaded on hover as an episode's
 // is) with its reading order, the release date, the status cell, and the
 // automatic and interactive searches. An unmonitored book reads dimmed.
+// Below 48rem the theme draws it as a list row, as an album's
+// (AlbumRowView): the title over its subtitle (data-row-sub), the row's "…"
+// circle (rowMore) for the page's row menu (leafRowMenu).
 templ BookRowView(b BookRow) {
 	@table.Row(table.RowProps{
 		Class: rowTone(b.Monitored),
@@ -93,6 +96,7 @@ templ BookRowView(b BookRow) {
 			"data-quality":   b.Format,
 			"data-phase":     b.Phase,
 			"data-status":    b.Status.Kind,
+			"data-rm-title":  b.DisplayTitle(),
 		}),
 	}) {
 		@selectCell("Select " + b.Title)
@@ -103,22 +107,19 @@ templ BookRowView(b BookRow) {
 				@bookmarkToggle(b.Monitored, "set-monitored", false)
 			</form>
 		}
-		@table.Cell(table.CellProps{Class: "whitespace-normal"}) {
-			<span class="flex flex-wrap items-center gap-2">
-				<a
-					href={ templ.URL(b.URL()) }
-					preload="mouseover"
-					class="font-medium hover:underline"
-					data-book-title
-				>
-					{ b.DisplayTitle() }
-				</a>
-				if b.Series != "" {
+		@table.Cell(table.CellProps{Class: "whitespace-normal", Attributes: templ.Attributes{"data-row-main": true}}) {
+			if b.Series != "" {
+				<span data-row-title class="flex flex-wrap items-center gap-2">
+					@bookTitleLink(b)
 					@badge.Badge(badge.Props{Variant: badge.VariantOutline, Class: "border-sky-500/40 text-sky-300", Attributes: templ.Attributes{"data-book-series": b.Series}}) {
 						{ b.Series }
 					}
-				}
-			</span>
+				</span>
+			} else {
+				@bookTitleLink(b)
+			}
+			<span data-row-sub>{ rowSub(b.Status.Label, b.ReleaseDate) }</span>
+			@rowMore(b.DisplayTitle())
 			@actionFailure(b.Error)
 		}
 		@table.Cell(table.CellProps{Class: "hidden text-muted-foreground sm:table-cell"}) {
@@ -129,12 +130,22 @@ templ BookRowView(b BookRow) {
 		@table.Cell() {
 			@statusCell(b.Status)
 		}
-		@table.Cell(table.CellProps{Class: "py-1"}) {
-			<span class="flex justify-end">
-				@searchButtons("book", b.SearchURL(), b.InteractiveSearchURL(), b.ReturnURL())
-			</span>
+		@table.Cell(table.CellProps{Class: "py-1 text-right"}) {
+			@searchButtons("book", b.SearchURL(), b.InteractiveSearchURL(), b.ReturnURL())
 		}
 	}
+}
+
+// bookTitleLink is a book row's title: the book's page, preloaded.
+templ bookTitleLink(b BookRow) {
+	<a
+		href={ templ.URL(b.URL()) }
+		preload="mouseover"
+		class="font-medium hover:underline"
+		data-book-title
+	>
+		{ b.DisplayTitle() }
+	</a>
 }
 
 // BookModal is a book's details modal, opened from its title or its

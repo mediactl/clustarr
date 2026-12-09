@@ -489,7 +489,7 @@ func actionForm(id, action string, fields []Field, iconName, label, title, dataA
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
-				templ_7745c5c3_Err = templruntime.RenderAttributes(ctx, templ_7745c5c3_Buffer, templ_7745c5c3_ElementWriter, "form", actionFormAttrs(action, formAttrs))
+				templ_7745c5c3_Err = templruntime.RenderAttributes(ctx, templ_7745c5c3_Buffer, templ_7745c5c3_ElementWriter, "form", actionFormAttrs(id, action, formAttrs))
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
@@ -604,12 +604,25 @@ func actionForm(id, action string, fields []Field, iconName, label, title, dataA
 // reloaded the page without a word on success and, on failure, replaced
 // the app with a bare document. A caller's own hx-* (an interactive
 // search's modal target) wins; method and action stay for no script.
-func actionFormAttrs(action string, formAttrs templ.Attributes) templ.Attributes {
-	out := templ.Attributes{"hx-post": action, "hx-target": "#action-status", "hx-swap": "innerHTML"}
+//
+// A tap while any item action is in flight is ignored (hx-sync drop on
+// #action-status, the one queue every action shares) and the pressed
+// button, which names the form, is disabled while its own request runs
+// (2026-12-08): no tap falls through to a native post that would replace
+// the page.
+func actionFormAttrs(id, action string, formAttrs templ.Attributes) templ.Attributes {
+	out := templ.Attributes{"hx-post": action, "hx-target": "#action-status", "hx-swap": "innerHTML", "hx-sync": "#action-status:drop", "hx-disabled-elt": "[form='" + id + "']"}
 	for k, v := range formAttrs {
 		out[k] = v
 	}
 	return out
+}
+
+// bookmarkFormAttrs are the hero bookmark forms' htmx attributes: the
+// action's own form attributes (actionFormAttrs), the pressed button found
+// inside the form.
+func bookmarkFormAttrs(action string) templ.Attributes {
+	return templ.Attributes{"hx-post": action, "hx-target": "#action-status", "hx-swap": "innerHTML", "hx-sync": "#action-status:drop", "hx-disabled-elt": "find button"}
 }
 
 // actionAttrs is a group button's data-action and data-toolbar-button,

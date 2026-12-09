@@ -23,6 +23,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"slices"
 	"strings"
@@ -128,7 +129,7 @@ func TestAddSearchErrors(t *testing.T) {
 		}, "Metadata search is not responding"},
 		"no provider":      {answer(schema.MetadataResponse{Error: "metadata: no movie metadata provider is configured to search"}), `href="/settings"`},
 		"provider failure": {answer(schema.MetadataResponse{Error: "metadata: every movie search provider failed: tmdb: rate limited"}), "rate limited"},
-		"no hits":          {hits(mediakind.Movie), "No matches"},
+		"no hits":          {hits(mediakind.Movie), "No Results for"},
 		"unavailable":      {nil, "Metadata search is not available"},
 	} {
 		srv, _ := addServer(t, tc.search, moviesRoot, hdProfile)
@@ -140,7 +141,7 @@ func TestAddSearchErrors(t *testing.T) {
 		}
 	}
 	srv, _ := addServer(t, hits(mediakind.Movie), moviesRoot, hdProfile)
-	require.NotContains(t, get(t, srv, "/library/movies/add/search?q=h").Body.String(), "No matches", "one character is not searched")
+	require.NotContains(t, get(t, srv, "/library/movies/add/search?q=h").Body.String(), "No Results", "one character is not searched")
 }
 
 // addNS is the namespace the Add tests' ui serves, and its data service:
@@ -202,7 +203,8 @@ func TestAddRejectionRerendersTheForm(t *testing.T) {
 	requireTag(t, body, `data-action-error=`, `data-slot="alert"`)
 	requireTag(t, pageBody(t, body), `name="q"`, `value="fight"`)
 	requireTag(t, body, `data-add-hit="550"`)
-	require.Regexp(t, `data-slot="collapsible"[^>]*\bdata-open\b`, body, "the rejected hit's form is open")
+	requireTag(t, body, `data-add-sheet="550"`, `data-slot="dialog-content"`, `data-templ-default-open`)
+	require.Regexp(t, `(?s)id="add-error-550"[^>]*>\s*<div data-form-error`, body, "the reason is the sheet's first row, not behind its scrim")
 	requireTag(t, body, `name="monitor"`, `value="none"`)
 	requireTag(t, body, `name="minimumAvailability"`, `value="inCinemas"`)
 	require.NotRegexp(t, `id="add-monitored-550"[^>]*\bchecked\b`, body, "an unticked box stays unticked")
@@ -352,7 +354,7 @@ func TestAddComicsReadsEachHitsSourceAndCreatesTheComic(t *testing.T) {
 	requireTag(t, body, `data-add-hit="801513ba"`, `data-add-source="mangadex"`)
 	require.Contains(t, body, `href="/library/media/comic/berserk-x"`, "the manga in the library links to it, by its source-prefixed id")
 	require.NotContains(t, body, "No source we add", "a hit with neither id is dropped")
-	for _, want := range []string{`name="comicKind"`, `data-templ-value="manga"`, `name="monitor"`, `data-templ-value="missing"`, "Monitor new issues", `data-templ-value="media/comics"`, `data-templ-value="cbz"`, "Start search for missing issues"} {
+	for _, want := range []string{`name="comicKind"`, `data-templ-value="manga"`, `name="monitor"`, `data-templ-value="missing"`, "Monitor New Issues", `data-templ-value="media/comics"`, `data-templ-value="cbz"`, "Start Search for Missing Issues"} {
 		require.Contains(t, body, want)
 	}
 	require.NotContains(t, body, "media/movies", "a movie root is not offered for a comic")
@@ -672,7 +674,7 @@ func TestAddComicsAsksEachSourceAndShowsTheVolumesFields(t *testing.T) {
 		srv, _ := addServerWith(t, search, nil, comicsRoot, cbzProfile)
 		body := get(t, srv, "/library/comics/add/search?q=saga").Body.String()
 		require.Contains(t, body, `href="/settings"`)
-		require.NotContains(t, body, "No matches")
+		require.NotContains(t, body, "No Results")
 	})
 
 	t.Run("every source failed is the error", func(t *testing.T) {
@@ -885,11 +887,11 @@ func TestTVAndAnimeAddASeriesToTheirOwnFolders(t *testing.T) {
 	require.Contains(t, anime, "Frieren", "the same search as TV's: a series by its TVDB id")
 	require.Contains(t, anime, `data-templ-value="media/anime"`)
 	require.NotContains(t, anime, `data-templ-value="media/tv"`, "the TV root is not Anime's to add to")
-	require.NotContains(t, anime, "Series type", "under an anime root a series is anime: nothing to choose")
+	require.NotContains(t, anime, "Series Type", "under an anime root a series is anime: nothing to choose")
 	tv := get(t, srv, "/library/tv/add/search?q=frieren").Body.String()
 	require.Contains(t, tv, `data-templ-value="media/tv"`)
 	require.NotContains(t, tv, `data-templ-value="media/anime"`)
-	require.Contains(t, tv, "Series type")
+	require.Contains(t, tv, "Series Type")
 	require.Contains(t, tv, `data-templ-value="daily"`)
 	require.NotContains(t, tv, `data-templ-value="anime"`, "TV offers standard and daily")
 
@@ -933,4 +935,124 @@ func TestTVAndAnimeAddASeriesToTheirOwnFolders(t *testing.T) {
 	s = get()
 	require.Equal(t, "tv", s.Spec.RootFolderRef)
 	require.Equal(t, catalogv1.SeriesTypeStandard, s.Spec.SeriesType)
+}
+
+// htmxGet and htmxPost are what the page's htmx sends: a search typed in
+// the box, an Add pressed in a hit's sheet.
+func htmxGet(t *testing.T, srv *ui.Server, path string) *httptest.ResponseRecorder {
+	t.Helper()
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, path, nil)
+	req.Header.Set("Hx-Request", "true")
+	srv.Handler().ServeHTTP(rec, req)
+	return rec
+}
+
+func htmxPost(t *testing.T, srv *ui.Server, path string, form url.Values) *httptest.ResponseRecorder {
+	t.Helper()
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(form.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("Hx-Request", "true")
+	srv.Handler().ServeHTTP(rec, req)
+	return rec
+}
+
+// TestAddHitsAddOpensASheet: a hit's Add opens an edit sheet of its own,
+// never a collapsible that reflows the grid (the designer's ruling
+// R2-overlay-B3, 2026-12-08): "Cancel | Add Movie | Add" over the hit's
+// title and year, its form posting with htmx into its own error slot, the
+// pop-ups in one group and the booleans as switch rows in another.
+func TestAddHitsAddOpensASheet(t *testing.T) {
+	srv, _ := addServer(t, hits(mediakind.Movie,
+		`{"ids":{"tmdb":"1"},"title":"Alien Autopsy","year":2006}`,
+		`{"ids":{"tmdb":"2"},"title":"Alien","year":1979}`,
+	), moviesRoot, hdProfile)
+	body := get(t, srv, "/library/movies/add/search?q=alien").Body.String()
+	require.NotContains(t, body, `data-slot="collapsible"`, "an opened hit is a sheet, not a collapsible")
+	require.NotContains(t, body, `data-add-bar`)
+	for _, id := range []string{"1", "2"} {
+		form := requireTag(t, body, `id="add-form-`+id+`"`, `method="post"`, `hx-post="/library/movies/add"`,
+			`hx-target="#add-error-`+id+`"`, `hx-swap="innerHTML"`, `hx-disabled-elt="[form=&#39;add-form-`+id+`&#39;]"`, `novalidate`, `data-settings-form`)
+		require.NotEmpty(t, form)
+		requireTag(t, body, `id="add-`+id+`"`, `data-slot="dialog-content"`, `data-sheet="edit"`, `data-form-dialog="sm"`, `data-templ-disable-pointer-dismissal="true"`)
+		requireTag(t, body, `data-templ-controls="add-`+id+`"`, `data-add-open`, `data-slot="dialog-trigger"`)
+		requireTag(t, body, `form="add-form-`+id+`"`, `type="submit"`, `data-action="add"`)
+		// The error slot is the body's first row, empty until a refusal.
+		require.Regexp(t, `<form[^>]*id="add-form-`+id+`"[^>]*>\s*<div id="add-error-`+id+`"[^>]*data-failed-template="add-failed"[^>]*>\s*</div>`, body)
+	}
+	require.Contains(t, body, "Add Movie")
+	require.Contains(t, body, "Alien Autopsy · 2006", "the subtitle is the hit and its year")
+	require.Contains(t, body, `<span data-verb-busy>Adding…</span>`)
+	require.NotContains(t, body, `data-slot="checkbox"`, "a boolean is a switch row (§5.5)")
+	at := strings.Index(body, `id="add-monitored-1"`)
+	require.Positive(t, at)
+	require.Contains(t, body[max(0, at-2000):at], `data-slot="switch"`, "Monitored is a switch")
+	for _, label := range []string{"Root Folder", "Quality Profile", "Minimum Availability", "Start Search for Missing"} {
+		require.Contains(t, body, label, "labels are title case, as the other sheets'")
+	}
+	require.Equal(t, 2*2, strings.Count(body, "data-sheet-group>"), "two groups in each sheet: the pop-ups, then the switches")
+}
+
+// TestAddSearchAsksNoProviderForAnEmptyOrShortQuery: an emptied field is
+// the page's own start again, one character the hint (R1-add-flow-7);
+// neither asks a provider. The query rides the page's URL (R1-add-flow-6).
+func TestAddSearchAsksNoProviderForAnEmptyOrShortQuery(t *testing.T) {
+	never := func(context.Context, schema.MetadataRequest) (schema.MetadataResponse, error) {
+		t.Error("a provider was asked for a query under two characters")
+		return schema.MetadataResponse{}, nil
+	}
+	srv, _ := addServer(t, never, moviesRoot, hdProfile)
+	for _, q := range []string{"", "%20%20"} {
+		rec := htmxGet(t, srv, "/library/movies/add/search?q="+q)
+		require.Equal(t, http.StatusOK, rec.Code)
+		require.Contains(t, rec.Body.String(), "data-add-start", "an empty query is the page's empty state")
+		require.Contains(t, rec.Body.String(), "Find a Movie")
+		require.NotContains(t, rec.Body.String(), "Type at least two characters.")
+		require.Equal(t, "/library/movies/add", rec.Header().Get("Hx-Replace-Url"))
+	}
+	rec := htmxGet(t, srv, "/library/movies/add/search?q=c")
+	require.Contains(t, rec.Body.String(), "Type at least two characters.")
+	require.NotContains(t, rec.Body.String(), "data-add-start")
+	require.Equal(t, "/library/movies/add?q=c", rec.Header().Get("Hx-Replace-Url"))
+
+	srv, _ = addServer(t, hits(mediakind.Movie), moviesRoot, hdProfile)
+	require.Equal(t, "/library/music/add?q=nirvana&folder=Nirvana&root=media%2Fmusic",
+		htmxGet(t, srv, "/library/music/add/search?q=nirvana&folder=Nirvana&root=media%2Fmusic").Header().Get("Hx-Replace-Url"),
+		"an Unmatched folder's search keeps its folder in the URL")
+	require.Empty(t, get(t, srv, "/library/movies/add/search?q=heat").Header().Get("Hx-Replace-Url"), "only htmx's search moves the URL")
+}
+
+// TestAddFromTheSheetAnswersHtmx: the sheet's post is told where to go
+// (HX-Redirect, the page the plain form's 303 names), or why it was
+// refused: the FormError alone, 200, which lands in the sheet's slot with
+// the sheet and its choices kept. Without script the 303 and the
+// re-rendered page stand as they were.
+func TestAddFromTheSheetAnswersHtmx(t *testing.T) {
+	srv, _ := addServer(t, hits(mediakind.Movie), moviesRoot, hdProfile)
+	form := url.Values{
+		"title": {"Fight Club"}, "id": {"550"}, "rootFolder": {"media/movies"}, "qualityProfile": {"hd"},
+		"monitored": {"false", "true"}, "monitor": {"movieOnly"}, "minimumAvailability": {"released"}, "searchOnAdd": {"false"},
+	}
+	rec := htmxPost(t, srv, "/library/movies/add", form)
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	require.Equal(t, "/library/media/movie/"+names.Movie("Fight Club", 550), rec.Header().Get("Hx-Redirect"))
+
+	again := htmxPost(t, srv, "/library/movies/add", form)
+	require.Equal(t, rec.Header().Get("Hx-Redirect"), again.Header().Get("Hx-Redirect"), "adding it again goes to it")
+
+	form.Set("id", "551")
+	form.Set("title", "Fight Club 2")
+	form.Set("qualityProfile", "")
+	refused := htmxPost(t, srv, "/library/movies/add", form)
+	require.Equal(t, http.StatusOK, refused.Code, "htmx swaps no error status")
+	require.Empty(t, refused.Header().Get("Hx-Redirect"))
+	body := strings.TrimSpace(refused.Body.String())
+	require.True(t, strings.HasPrefix(body, `<div data-form-error`), "the reason alone: %.120s", body)
+	require.NotContains(t, body, "<html")
+	requireTag(t, body, `data-action-error=`, `data-slot="alert"`)
+
+	plain := post(t, srv, "/library/movies/add", form)
+	require.NotEqual(t, http.StatusSeeOther, plain.Code, "the plain form's refusal is the page again")
+	require.Contains(t, plain.Body.String(), "<html")
 }

@@ -801,8 +801,8 @@ templ shellBoot() {
 // rules it fed restyled most of it: ~95 ms a toast, a menu or a swap on a
 // library tab (2026-12-08). It runs where it stands, once the page body is
 // parsed and before the first paint; then whenever a navigation, a kept tab
-// (library.js) or the history puts a page body in, a dialog or an add hit
-// opens or closes, select mode starts or ends, or the Live TV page's bar
+// (library.js) or the history puts a page body in, a dialog opens or
+// closes (an Add New hit's sheet is one since 2026-12-08), select mode starts or ends, or the Live TV page's bar
 // moves into the top row and back (livetv.js). Each selector is the one the
 // :has() it replaced held.
 templ pageFacts() {
@@ -826,10 +826,6 @@ templ pageFacts() {
     set("data-with-page-bar", page);
   }
   function dialog() { set("data-with-dialog", !!document.body.querySelector('[data-slot="dialog-content"][data-open]')); }
-  function addSheet() {
-    var r = document.getElementById("add-results");
-    set("data-with-add-sheet", !!(r && r.querySelector("[data-add-hit] > [data-add-collapsible][data-open]")));
-  }
   function watchSlot() {
     var s = document.querySelector("[data-search-slot]");
     if (s === slot) return;
@@ -859,7 +855,6 @@ templ pageFacts() {
     set("data-with-empty-nav-row", !!top && !lib && !top.querySelector("[data-back]:not([data-root-back]), [data-page-actions] > *"));
     bars();
     dialog();
-    addSheet();
     watchSlot();
   }
   // A swap that put a page body in (a new element, or the kept tab's
@@ -873,7 +868,6 @@ templ pageFacts() {
       return;
     }
     dialog();
-    addSheet();
   }
   window.clustarrPageFacts = function () {
     seen = null;
@@ -884,15 +878,13 @@ templ pageFacts() {
   document.addEventListener("htmx:afterSettle", swapped);
   document.addEventListener("htmx:historyRestore", window.clustarrPageFacts);
   new MutationObserver(function (records) {
-    var dlg = false, add = false, sel = false;
+    var dlg = false, sel = false;
     for (var i = 0; i < records.length; i++) {
       var r = records[i];
       if (r.attributeName === "data-selecting") sel = true;
       else if (r.target.matches('[data-slot="dialog-content"]')) dlg = true;
-      else if (r.target.matches("[data-add-collapsible]")) add = true;
     }
     if (dlg) dialog();
-    if (add) addSheet();
     if (sel) bars();
   }).observe(document.body, { subtree: true, attributes: true, attributeFilter: ["data-open", "data-selecting"] });
 })();

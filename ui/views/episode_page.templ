@@ -261,7 +261,7 @@ templ episodeHero(v EpisodeView) {
 // episodeBookmark is the movie page's bookmark for the episode: filled
 // when monitored, and the form that flips it, returning here.
 templ episodeBookmark(ep EpisodeRow) {
-	<form method="post" action={ templ.URL(ep.MonitorURL()) } class="contents">
+	<form method="post" action={ templ.URL(ep.MonitorURL()) } class="contents" { bookmarkFormAttrs(ep.MonitorURL())... }>
 		<input type="hidden" name="return" value={ ep.URL() }/>
 		<input type="hidden" name="monitored" value={ fmt.Sprintf("%t", !ep.Monitored) }/>
 		@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantGhost, Size: button.SizeIconLg, Attributes: templ.Attributes{"data-action": "set-monitored", "aria-label": bookmarkLabel(ep.Monitored), "title": bookmarkLabel(ep.Monitored)}}) {

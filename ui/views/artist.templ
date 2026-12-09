@@ -22,7 +22,6 @@ import (
 	"strings"
 
 	"github.com/mediactl/clustarr/ui/components/badge"
-	"github.com/mediactl/clustarr/ui/components/button"
 	"github.com/mediactl/clustarr/ui/components/collapsible"
 	"github.com/mediactl/clustarr/ui/components/icon"
 	"github.com/mediactl/clustarr/ui/components/table"
@@ -49,6 +48,7 @@ templ ArtistPage(v ArtistView) {
 		@selectionBar(SelectionBar{Action: libraryActionURL(v.Item, "rows/bulk"), Verbs: RowVerbs()})
 		@artistHero(v)
 		@albumGroupsSection(v)
+		@leafRowMenu("albums-menu", "album")
 		@albumRegions()
 	}
 }
@@ -97,7 +97,6 @@ templ artistHero(v ArtistView) {
 				<div class="min-w-0 flex-1">
 					<div class="flex items-start justify-between gap-4">
 						<div class="flex min-w-0 items-center gap-3">
-							@monitorBookmark(li)
 							<h1 class="line-clamp-3 min-w-0 pb-1 text-balance wrap-anywhere">{ li.Title }</h1>
 						</div>
 					</div>
@@ -184,11 +183,11 @@ func artistStatusLabel(v ArtistView) string {
 }
 
 // albumGroupsSection is the Albums section: one collapsible per type in
-// Lidarr's order, open as the page lands, its heading the group's label and
-// its files-of-albums badge, its panel the group's table.
+// Lidarr's order, its heading the group's label alone, its panel the
+// group's table.
 templ albumGroupsSection(v ArtistView) {
 	<section data-section="albums" data-albums={ fmt.Sprint(v.AlbumCount()) } class="mb-8 space-y-8">
-		// Each type's heading is a section's ("Albums 3/7", "Singles"), so no
+		// Each type's heading is a section's ("Albums", "Singles"), so no
 		// "Albums" stands over the first (2026-11-28, the designer's round 5).
 		if len(v.Groups) == 0 {
 			@sectionTitle("Albums")
@@ -200,15 +199,15 @@ templ albumGroupsSection(v ArtistView) {
 	</section>
 }
 
-// albumGroupComponent is one type's albums: the season block's shape, a
-// collapsible open by default whose trigger is the heading row (the label,
-// the files-of-albums badge) and whose panel is the table.
+// albumGroupComponent is one type's albums: the heading, its label alone
+// as the Music app's discography headings are (2026-12-08, round 2,
+// R1-item-other-9: a files-of-albums count beside it read as a riddle;
+// each tile's availability mark says it), the grid of covers, and the
+// Manage disclosure over the group's list. data-album-group-files keeps the
+// count for the tests, drawn nowhere.
 templ albumGroupComponent(g AlbumGroup) {
-	<div id={ "albums-" + g.Key } data-album-group={ g.Key } data-album-group-count={ fmt.Sprint(len(g.Rows)) } class="space-y-3">
-		<h2 data-section-header class="flex items-baseline gap-2">
-			{ g.Label }
-			<span class="text-subheadline font-normal text-label-2 tabular-nums" data-album-group-files={ g.Count() }>{ g.Count() }</span>
-		</h2>
+	<div id={ "albums-" + g.Key } data-album-group={ g.Key } data-album-group-count={ fmt.Sprint(len(g.Rows)) } data-album-group-files={ g.Count() } class="space-y-3">
+		<h2 data-section-header>{ g.Label }</h2>
 		// The Music app's discography (2026-11-28): a grid of square covers,
 		// a missing album dimmed with its glyph, its title and year under it.
 		<div data-album-grid class="grid grid-cols-2 gap-x-4 gap-y-5 @2xl/page:grid-cols-4 @5xl/page:grid-cols-6">
@@ -219,15 +218,23 @@ templ albumGroupComponent(g AlbumGroup) {
 		// The list behind the grid: Select mode, the searches and the
 		// monitor toggles, closed until asked for.
 		@collapsible.Collapsible() {
-			<button type="button" data-disclosure class="flex items-center gap-1 text-subheadline font-medium text-tint" { collapsible.Trigger(ctx)... }>
-				Manage { g.Label }
-				@icon.Icon("chevron-right")(icon.Props{Class: "size-4 transition-transform"})
-			</button>
-			@collapsible.Content(collapsible.ContentProps{Class: "mt-2 overflow-hidden panel"}) {
+			@manageDisclosure("Manage " + g.Label)
+			@collapsible.Content(collapsible.ContentProps{Class: "mt-2 overflow-hidden panel", Attributes: templ.Attributes{"data-row-menu": "albums-menu"}}) {
 				@AlbumRows(g.Rows)
 			}
 		}
 	</div>
+}
+
+// manageDisclosure is a Manage list's trigger (2026-12-08, round 2, style
+// guide §7.1): a full-width disclosure row of the row family's height, its
+// words in the tint and the chevron the theme turns as it opens
+// ([data-disclosure]).
+templ manageDisclosure(label string) {
+	<button type="button" data-disclosure data-manage class="flex w-full items-center gap-1 text-left text-subheadline font-medium text-tint" { collapsible.Trigger(ctx)... }>
+		{ label }
+		@icon.Icon("chevron-right")(icon.Props{Class: "size-4"})
+	</button>
 }
 
 // albumTile is one album of an artist's discography grid.
@@ -248,26 +255,6 @@ templ albumTile(a AlbumRow) {
 			<div class="truncate text-footnote text-label-2">{ a.ReleaseDate[:4] }</div>
 		}
 	</a>
-}
-
-// albumGroupTrigger is the group's heading row and the collapsible's
-// trigger: the label, the count badge and a chevron that turns.
-templ albumGroupTrigger(g AlbumGroup) {
-	@button.Button(button.Props{
-		Variant:    button.VariantGhost,
-		Class:      "group/trigger h-auto w-full justify-between rounded-none px-4 py-3 text-base font-medium",
-		Attributes: collapsible.Trigger(ctx),
-	}) {
-		<span class="flex items-center gap-3">
-			<span class="text-lg font-semibold">{ g.Label }</span>
-			@badge.Badge(badge.Props{Variant: badge.VariantSecondary, Attributes: templ.Attributes{"data-album-group-files": g.Count()}}) {
-				{ g.Count() }
-			}
-		</span>
-		<span class="transition-transform group-data-[panel-open]/trigger:rotate-180 [&_svg]:size-4">
-			@icon.Icon("chevron-down")()
-		</span>
-	}
 }
 
 // AlbumRows is an album group's table: the monitor bookmark, title, release
@@ -317,6 +304,13 @@ templ AlbumRows(albums []AlbumRow) {
 // disambiguation and secondary types, the release date, the type badge, the
 // status cell, and the automatic and interactive searches. An unmonitored
 // album reads dimmed.
+//
+// Below 48rem the theme draws it as a list row (2026-12-08, round 2,
+// R1-item-other-6; style guide §7.1, §7.2): the select circle while
+// selecting, the title on one line over its subtitle (data-row-sub: status
+// · year), and the row's "…" circle (rowMore), which opens the page's one
+// row menu (leafRowMenu) on the row's own controls; the other cells fold
+// away. A row stays within 40 elements.
 templ AlbumRowView(a AlbumRow) {
 	@table.Row(table.RowProps{
 		Class: rowTone(a.Monitored),
@@ -328,6 +322,7 @@ templ AlbumRowView(a AlbumRow) {
 			"data-quality":   a.Quality,
 			"data-phase":     a.Phase,
 			"data-status":    a.Status.Kind,
+			"data-rm-title":  a.DisplayTitle(),
 		}),
 	}) {
 		@selectCell("Select " + a.DisplayTitle())
@@ -338,25 +333,24 @@ templ AlbumRowView(a AlbumRow) {
 				@bookmarkToggle(a.Monitored, "set-monitored", false)
 			</form>
 		}
-		@table.Cell(table.CellProps{Class: "whitespace-normal"}) {
-			<span class="flex flex-wrap items-center gap-2">
-				<a
-					href={ templ.URL(a.URL()) }
-					preload="mouseover"
-					class="font-medium hover:underline"
-					data-album-title
-				>
-					{ a.DisplayTitle() }
-				</a>
-				if a.Disambiguation != "" {
-					<span class="text-sm text-muted-foreground" data-album-disambiguation>{ a.Disambiguation }</span>
-				}
-				for _, st := range a.SecondaryTypes {
-					@badge.Badge(badge.Props{Variant: badge.VariantOutline, Class: "border-sky-500/40 text-sky-300", Attributes: templ.Attributes{"data-secondary-type": st}}) {
-						{ st }
+		@table.Cell(table.CellProps{Class: "whitespace-normal", Attributes: templ.Attributes{"data-row-main": true}}) {
+			if a.Disambiguation != "" || len(a.SecondaryTypes) > 0 {
+				<span data-row-title class="flex flex-wrap items-center gap-2">
+					@albumTitleLink(a)
+					if a.Disambiguation != "" {
+						<span class="text-sm text-muted-foreground" data-album-disambiguation>{ a.Disambiguation }</span>
 					}
-				}
-			</span>
+					for _, st := range a.SecondaryTypes {
+						@badge.Badge(badge.Props{Variant: badge.VariantOutline, Class: "border-sky-500/40 text-sky-300", Attributes: templ.Attributes{"data-secondary-type": st}}) {
+							{ st }
+						}
+					}
+				</span>
+			} else {
+				@albumTitleLink(a)
+			}
+			<span data-row-sub>{ rowSub(a.Status.Label, a.ReleaseDate) }</span>
+			@rowMore(a.DisplayTitle())
 			@actionFailure(a.Error)
 		}
 		@table.Cell(table.CellProps{Class: "hidden text-muted-foreground sm:table-cell"}) {
@@ -374,10 +368,20 @@ templ AlbumRowView(a AlbumRow) {
 		@table.Cell() {
 			@statusCell(a.Status)
 		}
-		@table.Cell(table.CellProps{Class: "py-1"}) {
-			<span class="flex justify-end">
-				@searchButtons("album", a.SearchURL(), a.InteractiveSearchURL(), a.ReturnURL())
-			</span>
+		@table.Cell(table.CellProps{Class: "py-1 text-right"}) {
+			@searchButtons("album", a.SearchURL(), a.InteractiveSearchURL(), a.ReturnURL())
 		}
 	}
+}
+
+// albumTitleLink is an album row's title: the album's page, preloaded.
+templ albumTitleLink(a AlbumRow) {
+	<a
+		href={ templ.URL(a.URL()) }
+		preload="mouseover"
+		class="font-medium hover:underline"
+		data-album-title
+	>
+		{ a.DisplayTitle() }
+	</a>
 }

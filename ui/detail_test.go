@@ -247,7 +247,7 @@ func TestMoviePageToolbarHasRadarrsActions(t *testing.T) {
 	// submits the same hidden form and reads the whole action.
 	requireTag(t, bar, `data-action="search-now"`, `data-slot="dropdown-menu-item"`, `data-submit-form="search-nerve"`)
 	requireTag(t, bar, `id="search-nerve"`, `action="/library/default/movie/nerve/search"`, `hidden`)
-	require.Regexp(t, `data-submit-form="search-nerve"[^>]*>(?s:.*?)Search</div>`, bar, "the item's own search reads one word in a menu")
+	require.Regexp(t, `data-submit-form="search-nerve"[^>]*>(?s:.*?)Search</span></div>`, bar, "the item's own search reads one word in a menu")
 	require.NotContains(t, bar, `data-action="rescan"`, "the RootFolder rescan is the library page's, not the movie's")
 	requireTag(t, bar, `data-action="set-monitored"`, `type="submit"`)
 	require.Less(t, strings.Index(bar, `data-action="set-monitored"`), strings.Index(bar, `data-act-menu`), "monitoring is a circle of the action row (2026-11-28)")

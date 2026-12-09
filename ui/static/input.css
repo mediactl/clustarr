@@ -115,6 +115,15 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
    on the library's own hooks. */
 @source not inline("group-data-selecting/library:flex group-data-selecting/library:hidden group-data-selecting/library:block group-data-selecting/library:inline");
 
+/* Nor the vendored sidebar's peer-hover/menu-button:* variant: Tailwind
+   writes it ":is(:where(.peer\/menu-button):hover ~ *)", which Chrome keys
+   on :hover alone, with a universal sibling and the whole subtree, so each
+   card a wheel step brought under a still pointer restyled every card after
+   it (14,661 elements over four steps on Movies, 2026-12-08). The rule after
+   the next block draws it on the sidebar's own hooks. The peer-data-* and
+   peer-disabled variants stay: their states change rarely. */
+@source not inline("peer-hover/menu-button:text-sidebar-accent-foreground");
+
 /* The utilities above, flat or for the children alone. A field label's focus ring rules
    came before focus-visible:* and aria-invalid:* in the generated order, and
    lost to them on the same control; written here, after every generated
@@ -173,6 +182,12 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
     :where(.group\/alert-dialog-content)[data-size="default"]:has([data-slot="alert-dialog-media"]) .sm\:group-data-\[size\=default\]\/alert-dialog-content\:group-has-data-\[slot\=alert-dialog-media\]\/alert-dialog-content\:col-start-2 {
       grid-column-start: 2;
     }
+  }
+  /* peer-hover/menu-button:text-sidebar-accent-foreground, on the sidebar's
+     own hooks: a hover then invalidates only the later siblings that carry
+     data-sidebar, never a card's subtree. */
+  [data-sidebar="menu-button"]:hover ~ :is([data-sidebar="menu-action"], [data-sidebar="menu-badge"]) {
+    color: var(--sidebar-accent-foreground);
   }
 }
 
@@ -1839,9 +1854,15 @@ html[data-with-pending-sheet] :is([data-tabbar], [data-bottom-bar], [data-bulk-b
   --lg-tint-control-dim: rgba(24, 24, 28, 0.55);
   --lg-tint-bar-dim: rgba(25, 25, 29, 0.64);
 }
+/* The dim is keyed on <html> at the bars themselves, which only set
+   --chrome-glass-bg (and the tablet tabs' --chrome-glass-bar-bg); the glass
+   inside reads them, the at-rest tints their fallbacks (2026-12-08). A rule
+   keyed on <html> whose last part is the glass list matched the 1,295 card
+   arts of a library tab by feature, so crossing scrollY 4, or a hero page
+   opening over a kept tab, restyled every one. */
 :is([data-topbar], [data-tablet-bar], #library-page > [data-toolbar], [data-page-head-actions]) :is(.glass, .glass-pill, .glass-bar, [data-glass]:not([data-glass="clear"]), :is([data-slot="button"], .group\/button):is(.bg-secondary, .shadow-xs):not(.bg-primary)),
 [data-sidebar-show] {
-  --_chrome-tint: var(--lg-tint-control);
+  --_chrome-tint: var(--chrome-glass-bg, var(--lg-tint-control));
   background-image: var(--lg-sheen);
   background-color: var(--_chrome-tint);
 }
@@ -1849,14 +1870,14 @@ html[data-with-pending-sheet] :is([data-tabbar], [data-bottom-bar], [data-bulk-b
   transition: background-color var(--dur-3) var(--ease-out);
 }
 [data-tablet-bar] [data-toptabs] {
-  --_chrome-tint: var(--lg-tint-bar);
+  --_chrome-tint: var(--chrome-glass-bar-bg, var(--lg-tint-bar));
 }
-:is(html[data-scrolled], html[data-with-hero]) :is([data-topbar], [data-tablet-bar], #library-page > [data-toolbar], [data-page-head-actions]) :is(.glass, .glass-pill, .glass-bar, [data-glass]:not([data-glass="clear"]), :is([data-slot="button"], .group\/button):is(.bg-secondary, .shadow-xs):not(.bg-primary)),
+:is(html[data-scrolled], html[data-with-hero]) :is([data-topbar], [data-tablet-bar], #library-page > [data-toolbar], [data-page-head-actions]) {
+  --chrome-glass-bg: var(--lg-tint-control-dim);
+  --chrome-glass-bar-bg: var(--lg-tint-bar-dim);
+}
 :is(html[data-scrolled], html[data-with-hero]) [data-sidebar-show] {
-  --_chrome-tint: var(--lg-tint-control-dim);
-}
-:is(html[data-scrolled], html[data-with-hero]) [data-tablet-bar] [data-toptabs] {
-  --_chrome-tint: var(--lg-tint-bar-dim);
+  --chrome-glass-bg: var(--lg-tint-control-dim);
 }
 /* A season row on a phone: its bar under the one-line subtitle, the
    subtitle's parts spaced as the wider row's gap spaces them. */
@@ -2693,6 +2714,10 @@ button[data-slot="toggle"][data-action="select-toggle"]:focus-visible,
   [data-clamp-more],
   [data-see-all],
   [data-hero-marks] > [data-provider-link],
+  [data-slot="collapsible-trigger"],
+  [data-picker-link],
+  [data-add-in-library],
+  [data-user] [data-slot="item-title"] > a,
   [data-slot="tabs-trigger"],
   [data-slot="toggle-group-item"],
   [data-toptabs] a,
@@ -2724,7 +2749,11 @@ button[data-slot="toggle"][data-action="select-toggle"]:focus-visible,
   [data-inspector-toggle],
   [data-clamp-more],
   [data-see-all],
-  [data-hero-marks] > [data-provider-link]
+  [data-hero-marks] > [data-provider-link],
+  [data-slot="collapsible-trigger"],
+  [data-picker-link],
+  [data-add-in-library],
+  [data-user] [data-slot="item-title"] > a
 ):not(.h-auto)::before {
   content: "";
   position: absolute;
@@ -2764,6 +2793,65 @@ button[data-slot="toggle"][data-action="select-toggle"]:focus-visible,
   width: max(100%, var(--hit-min));
   height: max(100%, var(--hit-min));
   translate: -50% -50%;
+}
+/* (d) A link that clips its own text (an ellipsis is overflow: hidden)
+   would clip a pseudo-element region too: its padding is its region, to
+   the tier's minimum on the block axis, given back by an equal negative
+   margin, and position: relative lifts it over the line under it. The row
+   titles of Activity and of the Dashboard's lists. */
+:is(
+  a[data-row-title],
+  :is([data-download], [data-transcode]) > div > span > a
+) {
+  --hit-pad: max(0px, (var(--hit-min) - 1lh) / 2);
+  position: relative;
+  padding-block: var(--hit-pad);
+  margin-block: calc(-1 * var(--hit-pad));
+}
+/* A picker link's words keep their ellipsis in their own box, so the link
+   clips nothing and carries rule (a)'s region. */
+[data-picker-link] {
+  overflow: visible;
+}
+[data-picker-link] > span {
+  display: block;
+}
+/* Nothing clips a hit region (§5.10): an ancestor whose overflow only
+   rounds its own background lets it show (a grouped list's: Grouped lists,
+   below). A settings sheet's section draws no background at all
+   (modal.css), and its header's chevron sits on its top edge. A user's
+   name keeps its one line by clipping inline only. */
+[data-settings-form] > [data-slot="card"] {
+  overflow: visible;
+}
+[data-user] [data-slot="item-title"] {
+  overflow-x: clip;
+  overflow-y: visible;
+}
+/* No mini control stands alone on touch (§5.2): a row's Remove is drawn in
+   the small family there (36), as its Add is, never 28. */
+@media not ((pointer: fine) and (width >= 64rem)) {
+  [data-remove-row]:is([data-slot="button"], .group\/button) {
+    height: var(--ctl-h-sm);
+    padding-inline: var(--ctl-px-sm);
+    gap: var(--ctl-gap-sm);
+    font-size: var(--fs-control-sm);
+    line-height: var(--lh-control-sm);
+    --tracking: var(--ls-control-sm);
+    --ctl-glyph: var(--ctl-icon-sm);
+  }
+}
+/* A season row's Monitor stands over the row's stretched link, as its
+   searches do by coming after it: the link's ::after (inset 0) came later
+   and took every press on the circle, so a tap on Monitor opened the
+   season. On touch the two search circles stand a region apart (36 + 8). */
+.season-header [data-action="set-season-monitored"] {
+  z-index: 1;
+}
+@media not ((pointer: fine) and (width >= 64rem)) {
+  .season-header > [data-slot="item-actions"] {
+    column-gap: calc(var(--hit-min) - var(--ctl-h-sm));
+  }
 }
 /* The Information grid's Links cell wraps: on touch each mark stands on a
    44 line, drawing no fill, so nothing visibly grows. */
@@ -2985,6 +3073,49 @@ button[data-slot="toggle"][data-action="select-toggle"]:focus-visible,
 [data-slot="toggle-group"]::-webkit-scrollbar {
   display: none;
 }
+/* Nothing clips a hit region (§5.10): the list scrolls, so it clips its
+   segments' vertical extension (rule b) to its own box. It is padded to the
+   tier's minimum and gives the room back by an equal negative margin, and
+   its track is its content box (background-clip), so nothing drawn moves
+   or grows; the segments keep their 2px inset by their own margins. On the
+   pointer tier the pad is 0. The margin is a component layer's, so a
+   view's own margin utility (add.templ's mb-6) still wins; a tab panel
+   stands a pad further from its list, so a row title's region (rule d)
+   under it never meets the segments'. */
+[data-slot="tabs-list"],
+[data-slot="toggle-group"] {
+  --seg-hit-pad: max(0px, (var(--hit-min) - var(--seg-h)) / 2);
+  height: calc(var(--seg-h) + 2 * var(--seg-hit-pad));
+  padding: var(--seg-hit-pad) 0;
+  background-clip: content-box;
+}
+@layer components {
+  [data-slot="tabs-list"],
+  [data-slot="toggle-group"] {
+    margin-block: calc(-1 * var(--seg-hit-pad));
+  }
+  [data-slot="tabs-list"] ~ [data-slot="tabs-content"] {
+    margin-top: max(0px, (var(--hit-min) - var(--seg-h)) / 2);
+  }
+  /* A list that ends its header (the Dashboard's cards) keeps its pad
+     below, for the list under the header. */
+  [data-slot="tabs-list"]:last-child:not([data-section-strip] > *) {
+    margin-bottom: 0;
+  }
+}
+[data-slot="tabs-list"] > [data-slot="tabs-trigger"],
+[data-slot="toggle-group"] > [data-slot="toggle-group-item"] {
+  height: calc(100% - 4px);
+  margin-block: 2px;
+}
+[data-slot="tabs-list"] > [data-slot="tabs-trigger"]:nth-child(1 of [data-slot="tabs-trigger"]),
+[data-slot="toggle-group"] > [data-slot="toggle-group-item"]:nth-child(1 of [data-slot="toggle-group-item"]) {
+  margin-inline-start: 2px;
+}
+[data-slot="tabs-list"] > [data-slot="tabs-trigger"]:nth-last-child(1 of [data-slot="tabs-trigger"]),
+[data-slot="toggle-group"] > [data-slot="toggle-group-item"]:nth-last-child(1 of [data-slot="toggle-group-item"]) {
+  margin-inline-end: 2px;
+}
 [data-slot="tabs-trigger"],
 [data-slot="toggle-group-item"] {
   height: 100%;
@@ -3072,6 +3203,20 @@ select[data-segment-select] {
 select[data-segment-select]:focus-visible {
   outline: 2px solid var(--tint);
   outline-offset: 2px;
+}
+/* A native select takes no pseudo-element: its hit region is a transparent
+   border to the tier's minimum, given back by a negative margin; the capsule
+   is its padding box, so it draws as before (§5.10). */
+select[data-segment-select] {
+  --seg-hit-pad: max(0px, (var(--hit-min) - var(--seg-h)) / 2);
+  height: calc(var(--seg-h) + 2 * var(--seg-hit-pad));
+  border: var(--seg-hit-pad) solid transparent;
+  margin: calc(-1 * var(--seg-hit-pad));
+  background-clip: padding-box;
+  background-origin: padding-box;
+}
+select[data-segment-select]:focus-visible {
+  outline-offset: calc(2px - var(--seg-hit-pad));
 }
 [data-slot="tabs-trigger"]:focus-visible,
 [data-slot="toggle-group-item"]:focus-visible {
@@ -3458,6 +3603,34 @@ select[data-segment-select]:focus-visible {
 :is([data-fact="links"], [data-series-links], [data-comic-links]) img {
   filter: brightness(0) invert(0.85);
 }
+/* The Links cell's "More" (R2-content-B4): a text pull-down in the tint,
+   the line's own size, the chevron after the word; it dims while pressed
+   (§12.1, a text control). */
+[data-links-more] {
+  height: auto;
+  min-height: 0;
+  gap: 0.25rem;
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+  color: var(--tint);
+  font: inherit;
+  font-weight: 400;
+  text-decoration: none;
+  transition: opacity var(--dur-1) var(--ease-out);
+}
+[data-links-more]:hover {
+  text-decoration: none;
+  opacity: 0.8;
+}
+[data-links-more]:active {
+  opacity: 0.5;
+}
+[data-links-more] svg {
+  width: 0.875rem;
+  height: 0.875rem;
+}
 /* A row's secondary line is Subheadline (style guide §2.5). */
 [data-slot="item-description"] {
   color: var(--label-2);
@@ -3616,6 +3789,86 @@ select[data-segment-select]:focus-visible {
 [data-disclosure][data-panel-open] > svg {
   rotate: 90deg;
 }
+/* A Manage list's trigger (R2-content-B4, §7.1): a full-width disclosure
+   row of the row family's height, the whole row its target. */
+[data-manage] {
+  min-height: var(--row-min);
+}
+/* The Manage lists (an artist's albums, an author's books): a wide shell
+   keeps the table; below 48rem each row is a list row (§7.1, §7.2): the
+   select circle while selecting, the title on one line over its footnote
+   subtitle (status · year), the row's "…" circle for the list's one row
+   menu (rowmenu.js). The other cells fold away, and the heads with them. */
+:is([data-album-table], [data-book-table]) :is([data-row-sub], [data-rm-more]) {
+  display: none;
+}
+@media (width < 48rem) {
+  :is([data-album-table], [data-book-table]) > [data-slot="table-header"] {
+    display: none;
+  }
+  :is([data-album-table], [data-book-table]) tr[data-row-ref] {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+    min-height: var(--row-min);
+    padding: var(--row-py) var(--platter-pad);
+  }
+  :is([data-album-table], [data-book-table]) tr[data-row-ref] > td {
+    display: none;
+    height: auto;
+    padding: 0;
+  }
+  [data-select-scope][data-selecting] :is([data-album-table], [data-book-table]) tr[data-row-ref] > td[data-select-cell] {
+    display: block;
+    grid-column: 1;
+    width: auto;
+    margin-inline-end: var(--row-gap);
+  }
+  :is([data-album-table], [data-book-table]) tr[data-row-ref] > td[data-row-main] {
+    display: grid;
+    grid-column: 2;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    column-gap: var(--row-gap);
+    white-space: nowrap;
+  }
+  [data-row-main] > :is([data-album-title], [data-book-title], [data-row-title]) {
+    grid-column: 1;
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-size: var(--fs-body);
+    line-height: var(--lh-body);
+    --tracking: var(--ls-body);
+    color: var(--label-1);
+  }
+  [data-row-main] > [data-row-title] > :not(a) {
+    display: none;
+  }
+  :is([data-album-table], [data-book-table]) [data-row-main] > [data-row-sub] {
+    grid-column: 1;
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-size: var(--fs-footnote);
+    line-height: var(--lh-footnote);
+    --tracking: var(--ls-footnote);
+    color: var(--label-2);
+  }
+  :is([data-album-table], [data-book-table]) [data-row-main] > [data-rm-more] {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+    display: inline-flex;
+    width: var(--ctl-h-sm);
+    height: var(--ctl-h-sm);
+    border-radius: 9999px;
+    color: var(--label-2);
+  }
+  [data-row-main] > [data-action-error] {
+    grid-column: 1 / -1;
+    white-space: normal;
+  }
+}
 
 /* --- An item's action row (detail.templ ItemActions) ---------------------- */
 /* One line that never wraps: the primary action a labelled prominent
@@ -3690,6 +3943,23 @@ select[data-segment-select]:focus-visible {
   border-radius: var(--radius-sm);
   color: var(--label-1);
   font-weight: 500;
+}
+/* The bookmark is the one clear-glass circle (§12.1): a glyph wrapped in a
+   span (a page's own bookmark) is the glyph, not a second ring. */
+[data-action-bar] [data-act="circle"] [data-action="set-monitored"] > span {
+  display: contents;
+}
+/* Large text never clips the row (R2-content-B4; HIG: a toolbar's items
+   that do not fit move into its More menu): nothing in it shrinks or wraps,
+   so the row's overflow is measurable, and actionbar.js moves the circles
+   that do not fit, lowest data-overflow-rank first, into the "…" as their
+   twins. The capsule and the "…" never leave it. */
+[data-action-bar] :is([data-slot="button"], .group\/button) {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+[data-action-bar] [data-overflow-rank][data-overflowed] {
+  display: none;
 }
 /* --- The availability mark (style guide §7.4, library.templ cardStatus) ----- */
 /* The stripe is quiet (owner, 2026-11-28: "a bit less vibrant and more
@@ -3830,6 +4100,16 @@ select[data-segment-select]:focus-visible {
    full strength above it; a deleting one fades whole. */
 :is([data-ref][data-wanted="false"] [data-card-poster], :is([data-album-tile], [data-book-tile])[data-monitored="false"] [data-card-art] > :not([data-avail])) {
   filter: saturate(0) brightness(0.65);
+}
+/* The find's results show every item, as the page does: an unmonitored one
+   has the grid's grey art (2026-12-08). */
+#library-find-results [data-unmonitored] img {
+  filter: saturate(0) brightness(0.65);
+}
+@media (prefers-contrast: more) {
+  #library-find-results [data-unmonitored] img {
+    filter: saturate(0) brightness(0.75);
+  }
 }
 /* A list row's bar (a season's): 64 wide, a trailing accessory, no glyph. */
 [data-avail-bar][data-avail-row] {
@@ -4059,8 +4339,8 @@ section[data-section] + section[data-section] {
   filter: grayscale(1) brightness(1.8);
   opacity: 0.7;
   transition:
-    filter var(--dur-2),
-    opacity var(--dur-2);
+    filter var(--dur-2) var(--ease-out),
+    opacity var(--dur-2) var(--ease-out);
 }
 [data-provider-link]:hover img,
 [data-provider-link]:focus-visible img {
@@ -4263,6 +4543,14 @@ section[data-section] + section[data-section] {
   width: var(--ctl-h-sm);
   height: var(--ctl-h-sm);
   border-radius: 9999px;
+}
+/* Their pitch is the hit minimum (36 + 8), so the two regions meet at the
+   gap's middle: the group's joined borders (a later circle's left border
+   dropped) are dropped on both, so each region centres on its circle and
+   neither overlaps the other by the border's pixel. The border is
+   transparent in the theme, so nothing drawn changes. */
+[data-slot="button-group"][data-row-actions] :is([data-slot="button"], .group\/button, [data-slot$="-trigger"], [data-row-actions-more]) {
+  border-width: 0;
 }
 
 /* An in-place input reads as plain text until the pointer or the focus
@@ -5544,10 +5832,20 @@ html[data-filter-open] body::after {
    leading edge past the row's glyph tile; a row lifts under the pointer. */
 [data-slot="item-group"][data-grouped] {
   gap: 0;
-  overflow: hidden;
+  overflow: visible;
   border-radius: var(--radius-xl);
   background: var(--platter);
   box-shadow: inset 0 0 0 var(--hairline) rgba(255, 255, 255, 0.07);
+}
+/* The list does not clip (a row's hit regions reach past its edge, §5.10):
+   its first and last rows take its corners for their hover fill. */
+[data-grouped] > [data-slot="item"]:first-child {
+  border-start-start-radius: inherit;
+  border-start-end-radius: inherit;
+}
+[data-grouped] > [data-slot="item"]:last-child {
+  border-end-start-radius: inherit;
+  border-end-end-radius: inherit;
 }
 [data-grouped] > [data-slot="item"] {
   position: relative;
@@ -5794,7 +6092,8 @@ tr[data-dragging] {
 }
 /* Add New's hits (add.templ): a poster grid, the poster's corners and
    shadow the library's, its title two lines, its facts a gray line each.
-   A hit whose Add is open spans the row, its form beside its poster. */
+   A hit's Add opens its edit sheet (views.Sheet, the designer's ruling
+   R2-overlay-B3, 2026-12-08): the hit itself never changes. */
 [data-add-poster] {
   display: flex;
   width: 100%;
@@ -5852,100 +6151,11 @@ tr[data-dragging] {
   height: 0.875rem;
   color: var(--green);
 }
-[data-add-hit]:has(> [data-add-collapsible][data-open]) {
-  display: grid;
-  grid-column: 1 / -1;
-  grid-template-columns: 9rem minmax(0, 30rem);
-  column-gap: 1.25rem;
-  align-content: start;
-  padding: 1rem;
-  border-radius: var(--radius-xl);
-  background: var(--platter);
-}
-[data-add-hit]:has(> [data-add-collapsible][data-open]) > [data-add-poster] {
-  grid-row: 1 / span 8;
-}
-[data-add-hit]:has(> [data-add-collapsible][data-open]) > :is([data-add-title], [data-add-meta], [data-add-in-library], [data-add-collapsible]) {
-  grid-column: 2;
-}
-[data-add-hit]:has(> [data-add-collapsible][data-open]) [data-add-title] {
-  margin-top: 0;
-  font-size: var(--fs-title-3);
-  --tracking: var(--ls-title-3);
-  line-height: var(--lh-title-3);
-  font-weight: 600;
-  -webkit-line-clamp: 3;
-}
-[data-add-collapsible][data-open] [data-add-open] {
-  display: none;
-}
-/* Under 40rem an opened hit is a bottom sheet (the designer's round 5):
-   its poster 120px centred over its title and year, the fields full width,
-   the page dimmed behind it; Cancel closes it. */
-@media (width < 40rem) {
-  [data-add-hit]:has(> [data-add-collapsible][data-open]) {
-    position: fixed;
-    /* The sheet frame (style guide §4.5.4, 2026-12-08): 8 from three
-       edges, the foot corners concentric with the display. */
-    inset: auto 0.5rem 0.5rem 0.5rem;
-    z-index: 70;
-    display: flex;
-    max-height: min(92dvh, calc(100dvh - var(--sheet-top) - 0.5rem));
-    flex-direction: column;
-    align-items: center;
-    overflow-y: auto;
-    overscroll-behavior: contain;
-    padding: 1.5rem 1rem max(1.25rem, var(--sab));
-    border-radius: var(--radius-3xl) var(--radius-3xl) var(--sheet-foot-r) var(--sheet-foot-r);
-    background: var(--platter-solid);
-    box-shadow: 0 -12px 48px rgba(0, 0, 0, 0.55);
+/* On touch "In Library" is as tall as its sibling hits' Add (44, §5.10). */
+@media (pointer: coarse) {
+  [data-add-in-library] {
+    min-height: 2.75rem;
   }
-  [data-add-hit]:has(> [data-add-collapsible][data-open]) > :is([data-add-poster], [data-add-title], [data-add-meta], [data-add-in-library], [data-add-collapsible]) {
-    flex-shrink: 0;
-  }
-  [data-add-hit]:has(> [data-add-collapsible][data-open]) > [data-add-poster] {
-    width: 120px;
-  }
-  [data-add-hit]:has(> [data-add-collapsible][data-open]) :is([data-add-title], [data-add-meta]) {
-    text-align: center;
-  }
-  [data-add-hit]:has(> [data-add-collapsible][data-open]) [data-add-title] {
-    margin-top: 0.75rem;
-  }
-  [data-add-hit]:has(> [data-add-collapsible][data-open]) > [data-add-collapsible] {
-    align-self: stretch;
-  }
-  html[data-with-add-sheet] body::before {
-    content: "";
-    position: fixed;
-    inset: 0;
-    z-index: 65;
-    background: rgba(0, 0, 0, 0.5);
-  }
-  html[data-with-add-sheet] :is([data-tabbar], [data-bottom-bar]) {
-    visibility: hidden;
-  }
-}
-/* An opened hit's navigation bar (Cancel, "Add Movie", Add) stands across
-   its top, as every sheet's does (the designer's round 8). */
-@media (width >= 40rem) {
-  /* The opened hit is a form sheet in the grid: the sheet's width, its bar
-     spanning the poster and the fields. */
-  [data-add-hit]:has(> [data-add-collapsible][data-open]) {
-    position: relative;
-    max-width: 42.5rem;
-  }
-}
-[data-add-hit]:has(> [data-add-collapsible][data-open]) {
-  padding-top: calc(var(--ctl-h) + 1.5rem);
-}
-[data-add-bar] {
-  position: absolute;
-  top: 0.75rem;
-  inset-inline: 0.75rem;
-}
-[data-add-collapsible]:not([data-open]) [data-add-bar] {
-  display: none;
 }
 /* A season row's searches show under the pointer or the focus where there
    is a pointer to hover with (a touch screen keeps them); a search under
@@ -6120,6 +6330,18 @@ a:not([data-slot], .glass, [class*="rounded"], [data-tabbar] a, [data-toptabs] a
   width: 0.75rem;
   height: 0.75rem;
 }
+/* A dashboard tile's label wraps inside the tile's padding at a large text
+   size (R2-content-B4, R1-lens-input-11), never past its edge: the line
+   and its words may break anywhere, at a hyphen where the language has
+   one; its glyph keeps its size. */
+[data-tile] > span:first-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  hyphens: auto;
+}
+[data-tile] > span:first-child > [data-icon-tile] {
+  flex-shrink: 0;
+}
 [data-icon-tile="blue"] {
   background: var(--blue);
 }
@@ -6267,7 +6489,7 @@ a:not([data-slot], .glass, [class*="rounded"], [data-tabbar] a, [data-toptabs] a
   z-index: 5;
 }
 /* Focus inside a card: its link (the art its later sibling), a button of
-   the action bar (inside the art), an opened add hit's field. Each is a
+   the action bar (inside the art), an add hit's Add. Each is a
    sibling or the :has() of the art itself: a :has() on the card that styled
    the art restyled the 1,300 arts of a library tab at every element added
    anywhere ("Cheap :has"). */
@@ -6363,6 +6585,37 @@ a:not([data-slot], .glass, [class*="rounded"], [data-tabbar] a, [data-toptabs] a
 }
 [data-library-grid] > [data-ref] > [data-card-link] {
   inset: var(--ring-room);
+}
+/* The rows the fill has not delivered yet (2026-12-08, the placeholder
+   designer's ruling; style guide §4.5.1): one Skeleton after the last card
+   (views.LibraryRows, data-grid-pending; no data-ref, so jump.js and the
+   scroll handle never count it), across every column, as tall as the rows
+   still to come, so the scroll extent, the scrollbar and the index are the
+   whole tab's from the first paint and each chunk lands in space already
+   held. library.js sets its height (--pending-h, on the spacer alone) once a
+   slice, and its paint: one tile of the Skeleton's Card example (the poster
+   on --art-fill, the title and year lines on --fill-4), built as an SVG
+   data URI whenever the column width or the poster size changes
+   (--pending-tile, --pending-tile-size), repeated -- no node per card. It
+   pulses as an art slot's Skeleton does, at most 15 runs, and holds still
+   under Reduce Motion. */
+[data-library-grid] > [data-grid-pending] {
+  grid-column: 1 / -1;
+  height: var(--pending-h, 0px);
+  border-radius: 0;
+  background-color: transparent;
+  background-image: var(--pending-tile, none);
+  background-size: var(--pending-tile-size, auto);
+  background-repeat: repeat;
+  background-position: 0 0;
+  content-visibility: auto;
+  contain-intrinsic-block-size: var(--pending-h, 0px);
+  animation-iteration-count: var(--art-pulse-runs, 15);
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-library-grid] > [data-grid-pending] {
+    animation: none;
+  }
 }
 /* The art carries the card's focus; its link draws none of its own. */
 [data-library-grid] > [data-ref] > [data-card-link]:focus-visible {
@@ -6620,6 +6873,55 @@ html[data-library-details="shown"] [data-card-details] {
   html[data-with-library] [data-inline-title] {
     visibility: hidden;
   }
+}
+/* The selection bar holds every action (style guide §4.5.3, R1-grids-video-2;
+   Photos on iOS 26): 52 tall and never a scroller. Each control is a 44
+   circle (a capsule with its word from 64rem), 4 inside the bar so its
+   corners are concentric with the bar's, the row joined (gap 0), so each
+   control's region is its own drawn 44. Under 30rem the bar spans the row
+   and holds three things: the "…" menu leading (every action but Delete),
+   "N Selected" centred and Delete trailing; from 30rem the icon row takes
+   the "…"'s place. */
+[data-bulk-bar] :is([data-slot="button"], .group\/button) {
+  height: calc(3.25rem - 8px);
+  min-width: calc(3.25rem - 8px);
+  padding-inline: 0;
+  border-width: 0;
+  border-radius: 9999px;
+  --ctl-glyph: var(--ctl-icon);
+}
+[data-bulk-bar] [data-bulk-action="delete"] {
+  color: var(--red-text);
+}
+@media (width >= 64rem) {
+  [data-bulk-bar] :is([data-slot="button"], .group\/button).h-8 {
+    padding-inline: var(--ctl-px-sm);
+  }
+}
+@media (width < 30rem) {
+  [data-bulk-bar] {
+    width: calc(100% - 2rem);
+    padding-inline: 4px;
+    gap: 0;
+  }
+  [data-bulk-bar] [data-bulk-wide] {
+    display: none;
+  }
+  [data-bulk-bar] [data-bulk-label] {
+    flex: 1 1 auto;
+    padding-inline: 0.5rem;
+    overflow: hidden;
+    text-align: center;
+    text-overflow: ellipsis;
+  }
+}
+@media (width >= 30rem) {
+  [data-bulk-bar] [data-bulk-compact] {
+    display: none;
+  }
+}
+[data-bulk-menu] {
+  min-width: 250px;
 }
 
 /* --- Focus and selection --------------------------------------------------- */

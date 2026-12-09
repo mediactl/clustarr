@@ -272,3 +272,70 @@ func TestStyleHitRegionsAndTouchRules(t *testing.T) {
 		t.Error("an episode row's chevron is a drawing; the title's link opens the episode")
 	}
 }
+
+// TestStyleNothingClipsAHitRegion pins round 2's overlay-B4 (style guide §5.10,
+// §5.2, §4.5.3): the controls the touch census found under 44 join the
+// standalone list; a scrolling segmented list, a grouped list and a settings
+// section no longer clip their controls' regions; a link that clips its own
+// text carries its region as padding; a row's Remove is never 28 on touch;
+// and the selection bar is 44 circles with no scroller, the phone's "…" in
+// place of the icon row under 30rem.
+func TestStyleNothingClipsAHitRegion(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("static", "input.css"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	css := string(raw)
+	i := strings.Index(css, ":is(\n  .group\\/button,\n  [data-slot=\"button\"],")
+	if i < 0 {
+		t.Fatal("input.css has no standalone hit-region list")
+	}
+	standalone := css[i : i+strings.Index(css[i:], "{")]
+	for _, sel := range []string{
+		`[data-slot="collapsible-trigger"]`, `[data-picker-link]`, `[data-add-in-library]`, `[data-user] [data-slot="item-title"] > a`,
+	} {
+		if !strings.Contains(standalone, "\n  "+sel) {
+			t.Errorf("the standalone hit-region list (both axes) lacks %s on a line of its own", sel)
+		}
+	}
+	for _, want := range []string{
+		// a segmented list pads to the minimum and paints its content box
+		"--seg-hit-pad: max(0px, (var(--hit-min) - var(--seg-h)) / 2);\n  height: calc(var(--seg-h) + 2 * var(--seg-hit-pad));\n  padding: var(--seg-hit-pad) 0;\n  background-clip: content-box;",
+		"margin-block: calc(-1 * var(--seg-hit-pad));",
+		// a native select's region is a transparent border
+		"border: var(--seg-hit-pad) solid transparent;",
+		// a link with an ellipsis carries its region as padding
+		"--hit-pad: max(0px, (var(--hit-min) - 1lh) / 2);\n  position: relative;\n  padding-block: var(--hit-pad);",
+		"[data-picker-link] {\n  overflow: visible;",
+		"[data-settings-form] > [data-slot=\"card\"] {\n  overflow: visible;",
+		"[data-user] [data-slot=\"item-title\"] {\n  overflow-x: clip;\n  overflow-y: visible;",
+		"[data-slot=\"item-group\"][data-grouped] {\n  gap: 0;\n  overflow: visible;",
+		// no mini control stands alone on touch
+		"@media not ((pointer: fine) and (width >= 64rem)) {\n  [data-remove-row]:is([data-slot=\"button\"], .group\\/button) {\n    height: var(--ctl-h-sm);",
+		// the selection bar: 44 circles, the "…" under 30rem, the icon row from it
+		"[data-bulk-bar] :is([data-slot=\"button\"], .group\\/button) {\n  height: calc(3.25rem - 8px);\n  min-width: calc(3.25rem - 8px);",
+		"@media (width < 30rem) {\n  [data-bulk-bar] {\n    width: calc(100% - 2rem);",
+		"[data-bulk-bar] [data-bulk-wide] {\n    display: none;",
+		"@media (width >= 30rem) {\n  [data-bulk-bar] [data-bulk-compact] {\n    display: none;",
+	} {
+		if !strings.Contains(css, want) {
+			t.Errorf("input.css lacks %q", want)
+		}
+	}
+	views, err := os.ReadFile(filepath.Join("views", "library.templ"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	v := string(views)
+	at := strings.Index(v, "templ bulkBar(")
+	if at < 0 {
+		t.Fatal("library.templ has no bulkBar")
+	}
+	bar := v[at : at+strings.Index(v[at:], "\n}\n")]
+	if strings.Contains(bar, "overflow-x-auto") {
+		t.Error("the selection bar never scrolls (R1-grids-video-2)")
+	}
+	if !strings.Contains(bar, "@dropdownmenu.DropdownMenu(") {
+		t.Error("the phone's selection bar menu is the vendored dropdown menu")
+	}
+}

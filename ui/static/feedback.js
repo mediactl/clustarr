@@ -131,7 +131,36 @@
     if (!window.templ || !window.templ.toast) return;
     window.templ.toast.add({ id: "request-error", type: "error", timeout: 12000, title: title, description: description || "" });
   }
+  // A region that says its own failure: a target marked data-failed-template="<a template's id>"
+  // takes that <template>'s content when its request fails with no answer to swap (an error
+  // status, no connection, a timeout), in place of the toast. Add New's results show "Search
+  // Failed" with Try Again; an Add New hit's sheet its error at the top of its body, focused
+  // (2026-12-08, R1-add-flow-8 and the designer's ruling R2-overlay-B3).
+  function ownFailure(e) {
+    var t = e.detail && e.detail.target;
+    var id = t && t.getAttribute && t.getAttribute("data-failed-template");
+    if (preloaded(e) || !id) return false;
+    var tpl = document.getElementById(id);
+    if (!tpl || tpl.tagName !== "TEMPLATE") return false;
+    t.replaceChildren(tpl.content.cloneNode(true));
+    if (window.htmx) window.htmx.process(t);
+    var err = t.querySelector("[data-form-error]");
+    if (err) {
+      var b = err.closest("[data-modal-body]");
+      if (b) b.scrollTop = 0;
+      err.focus({ preventScroll: true });
+    }
+    return true;
+  }
+  document.addEventListener("htmx:timeout", ownFailure);
+  // A field whose results are in the page (Add New's search, data-history-value) writes what was
+  // typed into its value attribute before htmx snapshots the page, so Back shows the query beside
+  // the results it found, never an empty box over them (R1-add-flow-6).
+  document.addEventListener("htmx:beforeHistorySave", function () {
+    document.querySelectorAll("input[data-history-value]").forEach(function (i) { i.setAttribute("value", i.value); });
+  });
   document.addEventListener("htmx:responseError", function (e) {
+    if (ownFailure(e)) return;
     if (preloaded(e) || quiet(e)) return;
     var xhr = e.detail && e.detail.xhr;
     var status = xhr ? xhr.status : 0;
@@ -144,6 +173,7 @@
     fail(title, text);
   });
   document.addEventListener("htmx:sendError", function (e) {
+    if (ownFailure(e)) return;
     if (preloaded(e) || quiet(e)) return;
     fail("Could not reach Clustarr", "");
   });

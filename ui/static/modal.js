@@ -523,10 +523,24 @@
       if (b && b.value === "") b.value = st.base;   // also the form a rejected save re-rendered
     }, 0);
   });
-  // A rejected save: show and focus the error.
+  // A sheet's verb says its form is on its way (views.SheetProps.SubmitBusy, "Adding…"): aria-busy
+  // on the bar's submit from the form's request to its answer, an abort or a failure included.
+  function verbBusy(e, on) {
+    var f = e.detail && e.detail.elt;
+    // The attribute, never f.id: a form holding an input named "id" (Add New's) answers that input.
+    var id = f && f.tagName === "FORM" && f.getAttribute("id");
+    if (!id) return;
+    document.querySelectorAll('[data-sheet-bar] [type="submit"][form="' + CSS.escape(id) + '"]').forEach(function (b) { busy(b, on); });
+  }
+  document.addEventListener("htmx:beforeRequest", function (e) { if (!e.defaultPrevented) verbBusy(e, true); });
+  document.addEventListener("htmx:afterRequest", function (e) { verbBusy(e, false); });
+
+  // A rejected save: show and focus the error. The region's sheet, or any open sheet the answer
+  // landed in (an Add New hit's, whose form answers into its own error slot).
   document.addEventListener("htmx:afterSwap", function (e) {
     var p = popup();
-    if (!p || !p.contains(e.target)) return;
+    if (!p || !p.contains(e.target)) p = layerAround(e.target);
+    if (!p || !p.hasAttribute("data-open")) return;
     var err = p.querySelector("[data-form-error]");
     if (!err) return;
     var b = p.querySelector("[data-modal-body]");

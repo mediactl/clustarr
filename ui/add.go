@@ -82,7 +82,7 @@ var addKinds = map[cards.Tab]views.AddKind{
 			{Value: "movieAndCollection", Label: "Movie and collection"},
 			{Value: "none", Label: "None"},
 		},
-		SearchOnAdd: "Start search for missing",
+		SearchOnAdd: "Start Search for Missing",
 	},
 	// TV and Anime both add a Series, to the folders that are theirs
 	// (views.OnTab). TV offers the two types a TV series has;
@@ -105,7 +105,7 @@ var addKinds = map[cards.Tab]views.AddKind{
 			{Value: "none", Label: "None"},
 		},
 		MonitorNew:  []views.AddOption{{Value: "all", Label: "All"}, {Value: "none", Label: "None"}, {Value: "new", Label: "New"}},
-		SearchOnAdd: "Start search for missing",
+		SearchOnAdd: "Start Search for Missing",
 	},
 	cards.TabBooks: {
 		Tab: cards.TabBooks, Kind: mediakind.Author, Label: "Author", RootKind: pb.RootFolderKind_ROOT_FOLDER_KIND_BOOK, IDKey: metadata.KeyOpenLibraryAuthor,
@@ -118,7 +118,7 @@ var addKinds = map[cards.Tab]views.AddKind{
 			{Value: "none", Label: "None"},
 		},
 		MonitorNew:  monitorNewAllOrNone,
-		SearchOnAdd: "Start search for missing",
+		SearchOnAdd: "Start Search for Missing",
 	},
 	// A comic's hits come from whichever comic provider answers (the
 	// metadata gateway asks its ComicProviders in priority order; a
@@ -144,12 +144,12 @@ var addKinds = map[cards.Tab]views.AddKind{
 			{Value: "none", Label: "None"},
 		},
 		MonitorNew:  monitorNewAllOrNone,
-		SearchOnAdd: "Start search for missing issues",
+		SearchOnAdd: "Start Search for Missing Issues",
 	},
 	cards.TabAudiobooks: {
 		Tab: cards.TabAudiobooks, Kind: mediakind.Audiobook, Label: "Audiobook", RootKind: pb.RootFolderKind_ROOT_FOLDER_KIND_AUDIOBOOK,
 		IDKey: metadata.KeyASIN, ProfileKind: pb.ProfileMediaKind_PROFILE_MEDIA_KIND_AUDIOBOOK,
-		SearchOnAdd: "Start search",
+		SearchOnAdd: "Start Search",
 	},
 }
 
@@ -246,7 +246,7 @@ func seriesAddKind(tab cards.Tab, label string, types ...views.AddOption) views.
 		},
 		MonitorNew:  monitorNewAllOrNone,
 		SeriesTypes: types,
-		SearchOnAdd: "Start search for missing",
+		SearchOnAdd: "Start Search for Missing",
 	}
 }
 
@@ -369,7 +369,25 @@ func (s *Server) handleAddSearch(w http.ResponseWriter, r *http.Request) {
 		Kind: k, Query: q, Region: s.addRegion(r.Context(), k),
 		Folder: strings.TrimSpace(query.Get("folder")), Root: query.Get("root"),
 	}
+	// The query rides the page's own URL (HX-Replace-Url), so the field
+	// and the results agree after Back, Forward or a reload: the Add page
+	// with ?q= searches as it loads (R1-add-flow-6).
+	if isHTMX(r) {
+		page := views.AddPageURL(k, q)
+		if fq := views.AddFolderQuery(res.Folder, res.Root); fq != "" {
+			if strings.Contains(page, "?") {
+				page += "&" + fq
+			} else {
+				page += "?" + fq
+			}
+		}
+		w.Header().Set("Hx-Replace-Url", page)
+	}
+	// An emptied field is the page's own start again, and one character
+	// its hint; neither asks a provider (R1-add-flow-7).
 	switch {
+	case q == "":
+		res.Start = true
 	case utf8.RuneCountInString(q) < 2:
 		res.Prompt = true
 	case s.opts.MetadataSearch == nil:
@@ -562,6 +580,10 @@ func clampMessage(s string) string {
 
 func (s *Server) handleAddCreate(w http.ResponseWriter, r *http.Request) {
 	if err := r.ParseForm(); err != nil {
+		if isHTMX(r) {
+			addFormError(w, r, "invalid", "The form could not be read.")
+			return
+		}
 		if k, ok := addKinds[cards.Tab(r.PathValue("tab"))]; ok {
 			s.renderAddPage(w, r, k, http.StatusBadRequest, views.AddPageData{ErrorCode: "invalid", Error: "The form could not be read."})
 			return
@@ -580,7 +602,7 @@ func (s *Server) handleAddCreate(w http.ResponseWriter, r *http.Request) {
 	// provider id first; the name only guards a concurrent add.
 	key := providerKey(k, source, id)
 	if path, ok := s.inLibrary(r.Context(), k, []string{key})[key]; ok && id != "" {
-		http.Redirect(w, r, path, http.StatusSeeOther)
+		seeOther(w, r, path)
 		return
 	}
 	// The posted root folder names the item's namespace, so it must be one
@@ -639,7 +661,9 @@ func (s *Server) handleAddCreate(w http.ResponseWriter, r *http.Request) {
 		s.rejectAdd(w, r, k, err)
 		return
 	}
-	http.Redirect(w, r, "/library/"+ns+"/"+string(k.Kind)+"/"+name, http.StatusSeeOther)
+	// A plain form follows the 303; the sheet's htmx post an HX-Redirect to
+	// the same page (seeOther).
+	seeOther(w, r, "/library/"+ns+"/"+string(k.Kind)+"/"+name)
 }
 
 // seriesTypeChoice reads a tab's series types as a choice: "standard or
@@ -1041,6 +1065,13 @@ func (s *Server) renderAddPending(w http.ResponseWriter, r *http.Request, name s
 func (s *Server) rejectAdd(w http.ResponseWriter, r *http.Request, k views.AddKind, err error) {
 	code, status := actionErrorCode(err)
 	logging.FromContext(r.Context()).Error("add rejected", "kind", k.Kind, "err", err, "code", code)
+	if isHTMX(r) {
+		// The hit's sheet posted: its error slot takes the reason, the sheet
+		// and every choice in it as the person left them (the designer's
+		// ruling R2-overlay-B3). 200, or htmx swaps nothing.
+		addFormError(w, r, code, err.Error())
+		return
+	}
 	id, q := r.PostFormValue("id"), r.PostFormValue("q")
 	hit := views.AddHit{ID: id, Source: r.PostFormValue("source"), Title: r.PostFormValue("title")}
 	if name, asin := r.PostFormValue("authorName"), r.PostFormValue("authorASIN"); name != "" || asin != "" {
@@ -1052,10 +1083,21 @@ func (s *Server) rejectAdd(w http.ResponseWriter, r *http.Request, k views.AddKi
 	// so a second post, or another search, still pins it.
 	folder, root := strings.TrimSpace(r.PostFormValue("folder")), r.PostFormValue("rootFolder")
 	res := &views.AddResultsData{
-		Kind: k, Query: q, OpenID: id, Posted: r.PostForm, Region: s.addRegion(r.Context(), k),
+		Kind: k, Query: q, OpenID: id, Posted: r.PostForm, OpenErrorCode: code, OpenError: err.Error(), Region: s.addRegion(r.Context(), k),
 		Hits: []views.AddHit{hit}, Folder: folder, Root: root,
 	}
 	res.RootFolders, res.Profiles, res.RootDefaults = s.addChoices(r.Context(), k)
 	s.folderFormDefaults(r.Context(), k, res)
 	s.renderAddPage(w, r, k, status, views.AddPageData{ErrorCode: code, Error: err.Error(), Query: q, Results: res, Folder: folder, Root: root})
+}
+
+// addFormError answers a hit sheet's htmx post with the reason alone, which
+// lands in the sheet's error slot (#add-error-<id>) and is focused there
+// (ui/static/modal.js).
+func addFormError(w http.ResponseWriter, r *http.Request, code, msg string) {
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.WriteHeader(http.StatusOK)
+	if err := views.FormError(code, msg).Render(r.Context(), w); err != nil {
+		logging.FromContext(r.Context()).Error("render add error", "err", err)
+	}
 }

@@ -139,6 +139,10 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 [data-sheet-group] > [data-sheet-action]:is([data-slot="button"], .group\/button):hover { background: var(--platter-hover); }
 /* The navigation bar's Save is a compact prominent capsule. */
 [data-sheet-bar] [type="submit"] { height: var(--ctl-h); padding-inline: var(--ctl-px-sm); }
+/* Its word while its form is on its way ("Adding…", views.SheetProps.SubmitBusy; modal.js sets
+   aria-busy on the verb from the form's request to its answer). */
+[data-sheet-bar] [type="submit"]:not([aria-busy="true"]) > [data-verb-busy],
+[data-sheet-bar] [type="submit"][aria-busy="true"] > [data-verb-idle] { display: none; }
 
 /* The form body (2026-11-28): a section is a grouped platter, its fields one
    column, a hairline between; a read-only value reads as text; a switch row
@@ -177,7 +181,10 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
    there, so the group's "every row after the first" rule cannot tell. */
 [data-filter-group] > [data-filter-rows]:not(:has(> [data-filter-row])) ~ [data-filter-add] { box-shadow: none; }
 [data-sheet-note] { margin: var(--group-header-gap) var(--platter-pad) 0; font-size: var(--fs-footnote); line-height: var(--lh-footnote); color: var(--label-2); }
-@container modal (width >= 30rem) {
+/* "From 30rem of sheet": the container is the body's content box, the sheet less its 1.5rem
+   padding each side, so 27rem of it -- an sm sheet (32rem) puts its pop-ups beside their labels
+   too, as the guide says (2026-12-08, R2-overlay-B3; at 30rem of body only md and wider did). */
+@container modal (width >= 27rem) {
   [data-sheet-group] [data-slot="field"]:not([data-orientation="horizontal"]):has(> [data-slot="select"], > [data-slot="select-trigger"], > input[type="number"]) {
     display: grid; grid-template-columns: minmax(8rem, 38%) minmax(0, 1fr); column-gap: 1rem; align-items: center;
   }
