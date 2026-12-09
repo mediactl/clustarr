@@ -193,11 +193,12 @@ func TestLibraryPageHasTheMassEditor(t *testing.T) {
 	requireTag(t, body, `data-bulk-label`, `aria-live="polite"`)
 
 	// Under 30rem the bar is "…", "N Selected" and Delete (style guide
-	// §4.5.3, Photos on iOS 26): the "…" waits for a selection as the
-	// other actions do, and its menu lists every action but Delete, Select
-	// All first, each row posting a hidden form of its own.
-	more := requireTag(t, body, `data-bulk-action="more"`, `aria-label="More"`, `data-slot="dropdown-menu-trigger"`)
-	require.Regexp(t, regexp.MustCompile(`\sdisabled(\s|>)`), more, "More waits for a selection")
+	// §4.5.3, Photos on iOS 26): the "…" is always enabled, Select All is in
+	// it (2026-12-09, TestThePhoneBulkMenuReachesSelectAllWithNothingSelected),
+	// and its menu lists every action but Delete, Select All first, each row
+	// posting a hidden form of its own.
+	more := requireTag(t, body, `data-bulk-more`, `aria-label="More"`, `data-slot="dropdown-menu-trigger"`)
+	require.NotRegexp(t, regexp.MustCompile(`\sdisabled(\s|>)`), more, "More holds Select All: never disabled")
 	menu := body[strings.Index(body, `data-bulk-menu`):]
 	menu = menu[:strings.Index(menu, `data-bulk-label`)]
 	at := -1
