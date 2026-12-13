@@ -104,7 +104,9 @@ type DownloadRow struct {
 	Entry     *pb.Download
 	Covered   []string
 	// OwnerTitle is the item's title as the library names it, empty when
-	// it names none.
+	// it names none. The data service does not send it yet (an owner_title
+	// on DownloadActivity is a manager change, not this ui batch's), so a
+	// row reads its title from the release until it does.
 	OwnerTitle string
 }
 
@@ -199,8 +201,6 @@ func DownloadRowOf(ns string, m *pb.DownloadActivity) DownloadRow {
 		OwnerKind: kind,
 		Entry:     m.GetDownload(),
 		Covered:   m.GetCovered(),
-
-		OwnerTitle: m.GetOwnerTitle(),
 	}
 }
 
