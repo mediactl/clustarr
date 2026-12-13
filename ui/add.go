@@ -410,9 +410,15 @@ type sourceAnswer struct {
 //
 // A source no provider is configured for is skipped as long as another
 // answered; every source unconfigured is the "no provider" prompt. A source
-// that failed or did not answer is logged and skipped while another
-// answered -- a reader sees ComicVine's hits when MangaDex is down -- and
-// says so, as the one search did, only when none did.
+// that failed or did not answer is logged and skipped while another found
+// something -- a reader sees ComicVine's hits when MangaDex is down.
+//
+// An empty answer never hides a source that was not heard (talos,
+// 2026-12-13: with no ComicVine provider, and then with ComicVine's limiter
+// turning each search away, MangaDex, which holds manga, answered "nothing"
+// for a western title and the page said "No matches"): when no source found
+// anything, a failed source is the error shown, with the retry, and an
+// unconfigured one is named under "No matches" (AddResultsData.Unsearched).
 func (s *Server) addSearch(ctx context.Context, k views.AddKind, q string, res *views.AddResultsData) {
 	// The searches run under the one deadline; the hits' library check and
 	// the form's choices read under the request's own, so a source that
@@ -437,9 +443,10 @@ func (s *Server) addSearch(ctx context.Context, k views.AddKind, q string, res *
 	wg.Wait()
 
 	var (
-		hits      []views.AddHit
-		answered  bool
-		firstFail *sourceAnswer
+		hits       []views.AddHit
+		answered   bool
+		firstFail  *sourceAnswer
+		unsearched []string
 	)
 	for i := range answers {
 		a := &answers[i]
@@ -450,6 +457,9 @@ func (s *Server) addSearch(ctx context.Context, k views.AddKind, q string, res *
 		case a.err == nil && noProviderConfigured(a.resp.Error):
 			// An unconfigured source is skipped; the "no provider" prompt
 			// follows below from no source having answered or failed.
+			if a.source.Label != "" {
+				unsearched = append(unsearched, a.source.Label)
+			}
 		default:
 			if firstFail == nil {
 				firstFail = a
@@ -458,11 +468,20 @@ func (s *Server) addSearch(ctx context.Context, k views.AddKind, q string, res *
 		}
 	}
 	switch {
-	case answered:
-		res.Hits = hits
+	case answered && (len(hits) > 0 || firstFail == nil):
+		res.Hits, res.Unsearched = hits, unsearched
 		res.RootFolders, res.Profiles, res.RootDefaults = s.addChoices(ctx, k)
 	case firstFail == nil:
 		res.NoProvider = true
+	case firstFail.err == nil && strings.Contains(firstFail.resp.Error, metadata.ErrLimiterRefused.Error()):
+		// The provider's own pace, not an outage: its turn did not come
+		// inside the search's deadline.
+		who := firstFail.source.Label
+		if who == "" {
+			who = "The metadata provider"
+		}
+		res.Error = who + " is at its request limit and could not answer in time. Try again in a moment."
+		res.RetryURL = views.AddSearchURL(k, q)
 	case firstFail.err != nil && (errors.Is(firstFail.err, context.DeadlineExceeded) || errors.Is(firstFail.err, events.ErrNoResponders) || searchCtx.Err() != nil):
 		// Slow, or down: NATS answers "no responders" at once when
 		// nothing serves the subject.

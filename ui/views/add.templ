@@ -135,6 +135,9 @@ type AddResultsData struct {
 	RootFolders, Profiles []AddOption
 	Prompt, NoProvider    bool
 	Error                 string
+	// Unsearched names the sources no provider is configured for while
+	// another answered; an empty answer says they were not asked.
+	Unsearched []string
 	// RetryURL, set when the search did not answer, re-runs it.
 	RetryURL string
 	// OpenID and Posted, after a rejected add, open that hit's form with
@@ -529,6 +532,11 @@ templ AddResults(d AddResultsData) {
 			@empty.Header() {
 				@empty.Title() {
 					No matches for “{ d.Query }”
+				}
+				if len(d.Unsearched) > 0 {
+					@empty.Description(empty.DescriptionProps{Attributes: templ.Attributes{"data-unsearched": strings.Join(d.Unsearched, ",")}}) {
+						{ strings.Join(d.Unsearched, ", ") } was not searched: it has no metadata provider. Add one under <a href="/settings">Settings</a>.
+					}
 				}
 			}
 		}
