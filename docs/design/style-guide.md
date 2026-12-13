@@ -539,8 +539,9 @@ A right-click on a pointer, or a 500ms long-press on touch (cancelled by 10px of
 
 Safari's Add to Home Screen opens the ui standalone. It reads `/manifest.webmanifest` (`ui/manifest.go`) and Apple's web-app tags in every page's head (`ui/views/layout.templ`). There is no service worker: the ui is live data, and a cache would only serve it stale.
 
-- **Status bar:** `black-translucent`. The page draws under it, as art extends under the chrome; `default` and `black` reserve an opaque strip.
-  - Behind it is the one tint anywhere (§9.3), always on, so it never "changes".
+- **Status bar:** `default` (2026-12-13). The page starts below a strip in its own colour (the root's `--canvas`).
+  - Never `black-translucent`: iOS 26 then lays its own scroll-edge blur over the page's top ~105pt, the navigation row's controls included, and a page cannot draw over it.
+  - iOS keeps the style an app was added with. An app installed earlier still runs under its status bar: there the `--sat` values below and the one tint (§9.3) still apply, and it takes the strip once it is deleted and added again.
 - **Every top-anchored value is its browser value + `--sat`** (`env(safe-area-inset-top)`, 0 in a tab). That covers:
   - the phone's navigation row and the library's actions (sticky at `--nav-row-top`);
   - the tablet's first row (`.5rem + sat`) and its navigation row (`3.75rem + sat`);
