@@ -24,9 +24,11 @@ import (
 	"net/http/httptest"
 	"os"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"golang.org/x/time/rate"
 
@@ -569,4 +571,51 @@ func TestIssuesPagesTheVolumeAndMapsCreditsAndTheVolumeImage(t *testing.T) {
 	v, err := c.Volume(context.Background(), metadata.ExternalIDs{metadata.KeyComicVine: "4050-18257"})
 	require.NoError(t, err)
 	require.Empty(t, v.Images, "the recorded volume fixture carries no image; one is mapped as the poster when present")
+}
+
+// TestAResourceOutOfTurnsHoldsNoOther is talos on 2026-12-13: six volumes
+// added at once fetched their issue pages, and for minutes every Add New
+// search was refused by the limiter inside its ten seconds, because the
+// client held one bucket for all of ComicVine. ComicVine counts each
+// resource on its own and so does the client: with the issues bucket empty
+// a further page is refused, and a search is answered -- one velocityGap
+// after the request before it, since any two requests are spaced.
+func TestAResourceOutOfTurnsHoldsNoOther(t *testing.T) {
+	issues, err := os.ReadFile("../../../../test/data/metadata/comicvine/issues_volume_18257.json")
+	require.NoError(t, err)
+	var (
+		mu sync.Mutex
+		at []time.Time
+	)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		at = append(at, time.Now())
+		mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Path == "/search/" {
+			_, _ = w.Write([]byte(`{"error":"OK","status_code":1,"results":[{"id":4008,"name":"Hellblazer","start_year":"1988"}]}`))
+			return
+		}
+		_, _ = w.Write(issues)
+	}))
+	defer srv.Close()
+	// One turn a resource, and no other within the test.
+	c := comicvine.New("test-key", srv.Client(), srv.URL, metadata.NewLimiter(rate.Every(time.Hour), 1))
+	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+	defer cancel()
+
+	_, err = c.Issues(ctx, "18257")
+	require.NoError(t, err)
+	_, err = c.Issues(ctx, "18257")
+	require.ErrorIs(t, err, metadata.ErrLimiterRefused, "the issues resource has no turn left")
+
+	hits, err := c.SearchVolumes(ctx, "hellblazer")
+	require.NoError(t, err, "a search waits on its own bucket, not on the issues")
+	require.Len(t, hits, 1)
+	assert.Equal(t, "Hellblazer", hits[0].Title)
+
+	mu.Lock()
+	defer mu.Unlock()
+	require.Len(t, at, 2, "the refused page was never sent")
+	assert.GreaterOrEqual(t, at[1].Sub(at[0]), 900*time.Millisecond, "two requests of different resources are spaced")
 }

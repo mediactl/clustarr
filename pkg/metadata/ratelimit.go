@@ -39,8 +39,9 @@ type Limits struct {
 // TMDB 30/40 (documented envelope ~40rps, planned conservatively), TVDB
 // 10/20 (undocumented -- be polite), MusicBrainz 1/1 (documented hard
 // per-IP limit), OpenLibrary 3/3 (documented, with a contact User-Agent),
-// ComicVine 200-per-resource-per-hour/3, Audnexus (self-hosted, no
-// published limit) 100/minute/5.
+// ComicVine 200-per-resource-per-hour/3 (the pace of one resource: its
+// client keeps a bucket for each), Audnexus (self-hosted, no published
+// limit) 100/minute/5.
 func DefaultLimits() Limits {
 	return Limits{
 		TMDB:      30,

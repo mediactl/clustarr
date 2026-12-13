@@ -688,6 +688,51 @@ func TestAddComicsAsksEachSourceAndShowsTheVolumesFields(t *testing.T) {
 		body = get(t, srv, "/library/comics/add/search?q=saga").Body.String()
 		require.Contains(t, body, "Metadata search failed: comicvine: 503")
 	})
+
+	// talos, 2026-12-13, a search for "hellblazer": first with no ComicVine
+	// provider, then with ComicVine's limiter turning the search away, the
+	// one source that answered was MangaDex, with nothing, and the page said
+	// "No matches". An empty answer never hides a source that was not heard.
+	none := schema.MetadataResponse{Kind: commonv1.MediaKindComic, Provider: "mangadex"}
+
+	t.Run("an empty answer names the source that was not searched", func(t *testing.T) {
+		search, _ := recordingSearch(map[string]schema.MetadataResponse{"comicvine": noComicVine, "mangadex": none}, nil)
+		srv, _ := addServerWith(t, search, nil, comicsRoot, cbzProfile)
+		body := get(t, srv, "/library/comics/add/search?q=hellblazer").Body.String()
+		require.Contains(t, body, "No matches for “hellblazer”")
+		requireTag(t, body, `data-unsearched="ComicVine"`)
+		require.Regexp(t, `ComicVine was not searched[^<]*<a href="/settings"`, body)
+		require.NotContains(t, body, `role="alert"`)
+		requireThemedComponents(t, "/library/comics/add/search", `<div id="page-body">`+body)
+	})
+
+	t.Run("an empty answer shows the source that was turned away", func(t *testing.T) {
+		// The gateway's answer as talos's ui logged it.
+		refused := schema.MetadataResponse{Kind: commonv1.MediaKindComic, Error: "metadata: every comic search provider failed: comicvine: " +
+			"metadata: the rate limiter cannot admit the call before the deadline: rate: Wait(n=1) would exceed context deadline"}
+		require.Contains(t, refused.Error, metadata.ErrLimiterRefused.Error(), "the sentinel's text is what the page reads")
+		search, _ := recordingSearch(map[string]schema.MetadataResponse{"comicvine": refused, "mangadex": none}, nil)
+		srv, _ := addServerWith(t, search, nil, comicsRoot, cbzProfile)
+		body := get(t, srv, "/library/comics/add/search?q=hellblazer").Body.String()
+		require.Contains(t, body, "ComicVine is at its request limit")
+		requireTag(t, body, `data-action="retry-search"`, `hx-get="/library/comics/add/search?q=hellblazer"`)
+		require.NotContains(t, body, "No matches")
+
+		// With hits from the other source the refused one is still skipped.
+		search, _ = recordingSearch(map[string]schema.MetadataResponse{"comicvine": refused, "mangadex": mangaDex}, nil)
+		srv, _ = addServerWith(t, search, nil, comicsRoot, cbzProfile)
+		body = get(t, srv, "/library/comics/add/search?q=berserk").Body.String()
+		requireTag(t, body, `data-add-hit="801513ba"`)
+		require.NotContains(t, body, "request limit")
+	})
+
+	t.Run("an empty answer shows the source that failed", func(t *testing.T) {
+		search, _ := recordingSearch(map[string]schema.MetadataResponse{"mangadex": none}, map[string]error{"comicvine": errors.New("comicvine: 503")})
+		srv, _ := addServerWith(t, search, nil, comicsRoot, cbzProfile)
+		body := get(t, srv, "/library/comics/add/search?q=hellblazer").Body.String()
+		require.Contains(t, body, "Metadata search failed: comicvine: 503")
+		require.NotContains(t, body, "No matches")
+	})
 }
 
 // anAuthor is an Author of ns the gateway has named.

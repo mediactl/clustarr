@@ -28,6 +28,14 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 // The API key travels in the query string, so no error this client returns
 // carries a request URL: net/http's *url.Error is unwrapped to its cause,
 // and paths are logged without their query.
+//
+// ComicVine counts its allowance per resource ("200 requests per resource,
+// per hour") and blocks a key that asks too many requests a second, so the
+// client keeps a bucket for each resource it asks and spaces every request
+// (New, Client.wait). With one bucket for all of them, the issue pages of
+// six volumes added at once took every turn for minutes and each Add New
+// search was refused by the limiter inside its ten seconds (talos,
+// 2026-12-13).
 package comicvine
 
 import (
@@ -148,17 +156,42 @@ const (
 	volumeStatusEnded      = "ended"
 )
 
+// The ComicVine resources this client asks, each the first segment of its
+// requests' path. ComicVine counts its hourly allowance for each on its own.
+const (
+	resourceSearch = "search"
+	resourceVolume = "volume"
+	resourceIssue  = "issue"
+	resourceIssues = "issues"
+)
+
+// velocityGap is the least time between two requests of any resource, while
+// the resources' own pace is slower than that. Four full buckets would
+// otherwise send a dozen requests at once, and ComicVine blocks a key for
+// "too many requests per second" (its API page; Mylar waits 2 s, ComicTagger
+// 1 s).
+const velocityGap = time.Second
+
 // Client is a metadata.ComicProvider backed by ComicVine.
 type Client struct {
 	http    *http.Client
 	baseURL string
 	apiKey  string
-	limiter *rate.Limiter
+	// pace is one bucket for each resource; velocity, when not nil, spaces
+	// every request. See New and wait.
+	pace     map[string]*rate.Limiter
+	velocity *rate.Limiter
 }
 
 // New builds a Client. httpClient may be nil, in which case
 // http.DefaultClient is used. baseURL overrides the default ComicVine host
 // -- tests pass an httptest.Server URL; production callers pass "".
+//
+// limiter is the pace of ONE ComicVine resource. The client holds a bucket
+// of its rate and burst for each resource it asks, so a volume's issue
+// pages do not take the turn of a search; limiter itself is only read. A
+// pace slower than one request every velocityGap is also spaced by it; a
+// caller that asks for a faster one has chosen its own spacing.
 func New(apiKey string, httpClient *http.Client, baseURL string, limiter *rate.Limiter) *Client {
 	hc := httpClient
 	if hc == nil {
@@ -167,7 +200,34 @@ func New(apiKey string, httpClient *http.Client, baseURL string, limiter *rate.L
 	if baseURL == "" {
 		baseURL = defaultBaseURL
 	}
-	return &Client{http: hc, baseURL: baseURL, apiKey: apiKey, limiter: limiter}
+	c := &Client{http: hc, baseURL: baseURL, apiKey: apiKey, pace: map[string]*rate.Limiter{}}
+	for _, r := range []string{resourceSearch, resourceVolume, resourceIssue, resourceIssues} {
+		c.pace[r] = rate.NewLimiter(limiter.Limit(), limiter.Burst())
+	}
+	if limiter.Limit() < rate.Every(velocityGap) {
+		c.velocity = rate.NewLimiter(rate.Every(velocityGap), 1)
+	}
+	return c
+}
+
+// wait takes the turn of the request for path ("/volume/4050-1/"): its
+// resource's own bucket, then the spacing every request shares. The bucket
+// comes first so a request waiting on its resource holds up no other; a
+// request the spacing then turns away has spent its resource's token and
+// was not sent, which only makes the client slower.
+func (c *Client) wait(ctx context.Context, path string) error {
+	name, _, _ := strings.Cut(strings.TrimPrefix(path, "/"), "/")
+	l, ok := c.pace[name]
+	if !ok {
+		return fmt.Errorf("comicvine: %q is not a resource this client paces", name)
+	}
+	if err := metadata.Wait(ctx, l); err != nil {
+		return err
+	}
+	if c.velocity == nil {
+		return nil
+	}
+	return metadata.Wait(ctx, c.velocity)
 }
 
 // Name identifies this provider for logging and metrics.
@@ -475,7 +535,7 @@ type envelope struct {
 // envelope: an HTTP 401 carries status_code 100, and a 200 can carry any
 // non-1 code. See mapStatusCode.
 func (c *Client) doGet(ctx context.Context, resource string, query url.Values, out any) error {
-	if err := metadata.Wait(ctx, c.limiter); err != nil {
+	if err := c.wait(ctx, resource); err != nil {
 		return err
 	}
 	q := url.Values{}

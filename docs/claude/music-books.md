@@ -671,6 +671,38 @@ Found and fixed, each with a test that fails without it:
   lookups held the next leg's Author lookup past its two-minute timeout.
   The 12-03 artist batches and 30-day listings cut how many album lookups
   there are; nothing keeps them from holding the other providers' turn.
+- **"No matches" for a western comic was two things (2026-12-13, owner:
+  "Our comics search doesn't return any results for hellblazer").**
+  - **talos had no ComicVine provider**, only the seeded MangaDex, which
+    holds manga. Add New's Comics tab asks both sources at once and skipped
+    the unconfigured one without a word, so MangaDex's empty answer was the
+    page. The owner gave a key; the Secret `comicvine` (key `apiKey`, plain,
+    made by kubectl) and the MetadataProvider `comicvine` are live
+    (cluster-bootstrap, "MetadataProvider comicvine").
+  - **ComicVine was paced as one bucket for everything**: 200 an hour,
+    burst 3, across search, volume, issue and issues. Six volumes added at
+    once queued their lookups and issue pages, and for minutes every search
+    was refused by the limiter inside its ten seconds ("the rate limiter
+    cannot admit the call before the deadline"), which the page again
+    showed as "No matches". ComicVine counts 200 an hour **per resource**
+    (the research note said so; the client did not do it). Now
+    `comicvine.New` keeps a bucket of the caller's rate and burst for each
+    resource and spaces any two requests `velocityGap` (1 s) apart while
+    that rate is slower than one a second. `spec.rateLimit` on the provider
+    is therefore one resource's pace.
+  - **An empty answer never hides a source that was not heard**
+    (`ui/add.go` `addSearch`): when no source found anything, a failed
+    source is the error shown, with Retry (a limiter refusal reads "ComicVine
+    is at its request limit ..."), and an unconfigured one is named under
+    "No matches" with the link to Settings. With hits from another source
+    both are skipped as before.
+  - **Tests:** `TestAResourceOutOfTurnsHoldsNoOther` (falsified with one
+    shared bucket: talos's error, word for word), three "an empty answer
+    ..." cases in `TestAddComicsAsksEachSourceAndShowsTheVolumesFields`
+    (falsified against the old switch). Checked in a browser. **Not rolled**:
+    until the metadata agent and the ui carry it, a search made while comics
+    are being added on talos still reads "No matches"; wait a minute and
+    search again.
 - **Library Genesis, over a third protocol `direct` (2026-12-08, ADR-0031;
   owner: "greatly expand the search horizon for books and audio books ...
   Add complete support for library genesis - using a client that includes
