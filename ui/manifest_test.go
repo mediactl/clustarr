@@ -95,13 +95,16 @@ func TestTheUIInstallsAsAnApp(t *testing.T) {
 		`<link rel="manifest" href="/manifest.webmanifest"`,
 		`<meta name="apple-mobile-web-app-capable" content="yes"`,
 		`<meta name="apple-mobile-web-app-title" content="Clustarr"`,
-		`<meta name="apple-mobile-web-app-status-bar-style"`,
+		// The default status bar, never black-translucent: under that one
+		// iOS 26 blurs the page's top ~105pt over its own controls.
+		`<meta name="apple-mobile-web-app-status-bar-style" content="default"`,
 		`<link rel="apple-touch-icon" sizes="180x180" href="/static/apple-touch-icon.png"`,
 		`viewport-fit=cover`,
 		`localStorage.getItem("clustarr:resume")`, // an installed app reopens where it was
 	} {
 		assert.Contains(t, page, tag)
 	}
+	assert.NotContains(t, page, "black-translucent")
 
 	// A launch image for every listed screen, both orientations, each the
 	// size its link names and the canvas alone (the designer, 2026-12-01:
