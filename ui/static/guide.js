@@ -54,6 +54,15 @@
       var d = new Date(t.getAttribute("datetime"));
       if (!isNaN(d)) t.textContent = timeFmt.format(d);
     });
+    // A programme's times are its own data-start and data-stop: two <time>
+    // elements a programme were a fifth of its markup (R3-content-B2).
+    root.querySelectorAll("[data-programme-time]:not([data-done])").forEach(function (el) {
+      el.setAttribute("data-done", "");
+      var p = el.parentNode;
+      var a = new Date(p.getAttribute("data-start"));
+      var z = new Date(p.getAttribute("data-stop"));
+      if (!isNaN(a) && !isNaN(z)) el.textContent = timeFmt.format(a) + " \u2013 " + timeFmt.format(z);
+    });
   };
 
   // line moves the now line; cells dims the programmes that are over and
@@ -85,9 +94,16 @@
       } else if (b.hasAttribute("data-past")) {
         b.removeAttribute("data-past");
       }
-      var bar = b.querySelector("[data-progress]");
-      if (!bar) return;
-      var width = start <= now && now < stop ? ((now - start) / (stop - start)) * 100 + "%" : "0";
+      // The bar is made here for the programme airing, not sent with each.
+      var live = start <= now && now < stop;
+      var bar = b.querySelector(":scope > [data-progress]");
+      if (!bar) {
+        if (!live) return;
+        bar = document.createElement("div");
+        bar.setAttribute("data-progress", "");
+        b.appendChild(bar);
+      }
+      var width = live ? ((now - start) / (stop - start)) * 100 + "%" : "0";
       if (bar.style.width !== width) bar.style.width = width;
     });
   };
@@ -200,16 +216,84 @@
   var wanted = {};
   var seen = {};
   var pumpTimer = 0;
-  var grid = { canvas: null, at: {} };
+  var grid = { canvas: null, at: {}, open: {} };
   var tileAt = function (canvas, k, b) {
     if (grid.canvas !== canvas) {
       loads.slice().forEach(abandon);
-      grid = { canvas: canvas, at: {} };
+      grid = { canvas: canvas, at: {}, open: {} };
       canvas.querySelectorAll("[data-guide-tile]").forEach(function (t) {
         grid.at[t.getAttribute("data-k") + "," + t.getAttribute("data-b")] = t;
+        grid.open[t.getAttribute("data-b")] = true;
       });
     }
     return grid.at[k + "," + b] || null;
+  };
+  // The page carries its first bands' tiles; a band below is a strip, one
+  // placeholder across the band (livetv_guide.templ, R3-content-B2). A band
+  // near the view is given its tiles, each a placeholder as the server
+  // draws one, in the strip's place and task, so no frame is without
+  // either; a far band none of whose tiles is loaded or loading is folded
+  // back to its strip, so the canvas holds the tiles of a few bands.
+  var WINDOWS = 28;
+  var bandLen = function (canvas, b) {
+    return Math.min(20, +canvas.getAttribute("data-rows") - b * 20);
+  };
+  var expand = function (canvas, strip) {
+    var b = +strip.getAttribute("data-b");
+    var q = canvas.getAttribute("data-tile-query") || "";
+    var n = +canvas.getAttribute("data-windows") || WINDOWS;
+    var frag = document.createDocumentFragment();
+    for (var k = 0; k < n; k++) {
+      var t = document.createElement("div");
+      t.setAttribute("data-guide-tile", "");
+      t.setAttribute("data-k", k);
+      t.setAttribute("data-b", b);
+      t.setAttribute("data-src", "/livetv/guide/tile?k=" + k + "&b=" + b + (q ? "&" + q : ""));
+      t.className = "absolute";
+      t.style.cssText = "left:" + k * WINDOW_PX + "px;top:" + b * BAND_PX + "px;width:" + WINDOW_PX + "px;height:" + bandLen(canvas, b) * ROW_PX + "px";
+      grid.at[k + "," + b] = t;
+      frag.appendChild(t);
+    }
+    grid.open[b] = true;
+    strip.replaceWith(frag);
+  };
+  var fold = function (canvas, b) {
+    var n = +canvas.getAttribute("data-windows") || WINDOWS;
+    var first = grid.at["0," + b];
+    if (!first) return;
+    for (var k = 0; k < n; k++) {
+      var t = grid.at[k + "," + b];
+      if (t && (t.hasAttribute("data-loaded") || t.hasAttribute("data-loading"))) return;
+    }
+    var strip = document.createElement("div");
+    strip.setAttribute("data-guide-strip", "");
+    strip.setAttribute("data-b", b);
+    strip.className = "absolute";
+    strip.style.cssText = "left:0;top:" + b * BAND_PX + "px;width:100%;height:" + bandLen(canvas, b) * ROW_PX + "px";
+    first.before(strip);
+    for (var j = 0; j < n; j++) {
+      var u = grid.at[j + "," + b];
+      if (u) u.remove();
+      delete grid.at[j + "," + b];
+    }
+    delete grid.open[b];
+  };
+  // A band's slot in the channel column (data-guide-band): its heads come
+  // with the first of its tiles asked for (heads=1, in a <template> ahead
+  // of the programmes), and go when the band is far, as its tiles do.
+  var slotOf = function (b) {
+    return document.querySelector('[data-guide-channels] > [data-guide-band="' + b + '"]');
+  };
+  var takeHeads = function (t) {
+    var tpl = t.querySelector(":scope > template[data-guide-heads]");
+    if (!tpl) return;
+    var slot = slotOf(tpl.getAttribute("data-b"));
+    if (slot && !slot.hasAttribute("data-loaded")) {
+      slot.replaceChildren(tpl.content);
+      slot.setAttribute("data-loaded", "");
+      logoBands = "";
+    }
+    tpl.remove();
   };
   // An abandoned load keeps its slot until its request has ended, so no
   // more than MAX_LOADS are ever in flight.
@@ -218,13 +302,21 @@
     job.gone = true;
     if (job.ctl) job.ctl.abort();
     job.t.removeAttribute("data-loading");
+    if (job.slot) job.slot.removeAttribute("data-heads-loading");
   };
   var start = function (item) {
     var t = item.t;
-    var job = { t: t, view: item.view, ctl: window.AbortController ? new AbortController() : null, gone: false };
+    var job = { t: t, view: item.view, ctl: window.AbortController ? new AbortController() : null, gone: false, slot: null };
+    var src = t.getAttribute("data-src");
+    var slot = slotOf(t.getAttribute("data-b"));
+    if (slot && !slot.hasAttribute("data-loaded") && !slot.hasAttribute("data-heads-loading")) {
+      job.slot = slot;
+      slot.setAttribute("data-heads-loading", "");
+      src += "&heads=1";
+    }
     loads.push(job);
     t.setAttribute("data-loading", "");
-    fetch(t.getAttribute("data-src"), { credentials: "same-origin", headers: { "HX-Request": "true" }, signal: job.ctl ? job.ctl.signal : undefined })
+    fetch(src, { credentials: "same-origin", headers: { "HX-Request": "true" }, signal: job.ctl ? job.ctl.signal : undefined })
       .then(function (r) {
         if (!r.ok) throw new Error("tile " + r.status);
         return r.text();
@@ -233,16 +325,23 @@
         if (job.gone || !t.isConnected) return;
         t.innerHTML = html;
         t.setAttribute("data-loaded", "");
+        takeHeads(t);
+        // The tile after it drew what airs on from this one (the page's
+        // carry): this tile holds the same programmes whole.
+        var next = grid.at[+t.getAttribute("data-k") + 1 + "," + t.getAttribute("data-b")];
+        var carry = next && next.querySelector(":scope > [data-guide-carry]");
+        if (carry) carry.remove();
         if (window.htmx) htmx.process(t);
         label(t);
         cells(t);
-        queueEdge();
+        queueEdge(!!job.slot);
       })
       .catch(function () {})
       .then(function () {
         var i = loads.indexOf(job);
         if (i >= 0) loads.splice(i, 1);
         if (!job.gone) t.removeAttribute("data-loading");
+        if (job.slot) job.slot.removeAttribute("data-heads-loading");
         job.gone = true;
         pump();
       });
@@ -315,6 +414,9 @@
     farK[0] -= 1;
     var farB = span(y0, y1, BAND_PX, BAND_PX * 1.5);
     tileAt(canvas, 0, 0);
+    canvas.querySelectorAll(":scope > [data-guide-strip]").forEach(function (s) {
+      if (within(+s.getAttribute("data-b"), farB)) expand(canvas, s);
+    });
     canvas.querySelectorAll("[data-guide-tile][data-loaded]").forEach(function (t) {
       if (!within(+t.getAttribute("data-k"), farK) || !within(+t.getAttribute("data-b"), farB)) unload(t);
     });
@@ -323,6 +425,14 @@
       var b = +j.t.getAttribute("data-b");
       if (!within(k, nearK) || !within(b, nearB)) abandon(j);
       else j.view = within(k, viewK) && within(b, viewB);
+    });
+    Object.keys(grid.open).forEach(function (b) {
+      if (!within(+b, farB)) fold(canvas, +b);
+    });
+    document.querySelectorAll("[data-guide-channels] > [data-guide-band][data-loaded]").forEach(function (slot) {
+      if (within(+slot.getAttribute("data-guide-band"), farB)) return;
+      slot.removeAttribute("data-loaded");
+      slot.textContent = "";
     });
     var now = performance.now();
     var still = {};
@@ -530,9 +640,25 @@
     tick();
     queueEdge(true);
   });
+  // A swap that brought the guide in places it in its own task, before the
+  // first paint (R3-content-B2): at the settle, 20 ms on, a frame had shown
+  // the cells at the leading edge unpadded, and padding them then was a
+  // layout shift (0.013 coming from Channels).
+  document.addEventListener("htmx:afterSwap", function () {
+    if (!guide() || guide().hasAttribute("data-placed-swap")) return;
+    guide().setAttribute("data-placed-swap", "");
+    label(document);
+    place(false);
+    syncHours();
+    tick();
+    edge();
+  });
   // The whole document: a programme's dialog is moved to <body> before
   // htmx settles it (ui/static/portals.js).
   document.addEventListener("htmx:afterSettle", function (e) {
+    // Not the guide's page: nothing here to label, and every settle of a
+    // long page (a page of Channels rows) walked it for nothing.
+    if (!guide()) return;
     label(document);
     place(false);
     syncHours();

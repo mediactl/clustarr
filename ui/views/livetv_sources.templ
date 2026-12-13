@@ -208,7 +208,11 @@ templ playlistRow(r SourceRow) {
 			}
 		}
 		@item.Actions() {
+			// An ID from the provider, not the component's random one
+			// (R3-content-B2, the import lists' R2-orch fix): the row renders
+			// the same twice.
 			@switchcomp.Switch(switchcomp.Props{
+				ID:      "provider-enabled-" + r.Namespace + "-" + r.Name,
 				Checked: &r.Enabled,
 				Attributes: templ.Attributes{
 					"aria-label": "Enabled",
@@ -407,7 +411,9 @@ templ blocksCard(r SourceRow) {
 			@emptyNote("No blocks yet: the provider has no active channel, or has not been reconciled.", "border-t border-border py-3", nil)
 		} else {
 			@card.Content(card.ContentProps{Class: "overflow-x-auto border-t border-border p-0"}) {
-				@table.Table() {
+				// A phone's block is a row (input.css, [data-source-rows]): the
+				// numbers, the device URL's copy trailing, and a footnote.
+				@table.Table(table.Props{Attributes: templ.Attributes{"data-source-rows": true}}) {
 					@table.Header() {
 						@table.Row() {
 							@table.Head() {
@@ -442,8 +448,9 @@ templ blocksCard(r SourceRow) {
 								@table.Cell(table.CellProps{Class: "tabular-nums"}) {
 									{ b.Start }
 								}
-								@table.Cell(table.CellProps{Class: "tabular-nums"}) {
-									{ b.First + "–" + b.Last }
+								@table.Cell(table.CellProps{Class: "tabular-nums", Attributes: templ.Attributes{"data-source-main": true}}) {
+									<span data-source-title>{ b.First + "–" + b.Last }</span>
+									<span data-source-sub>{ blockLine(b) }</span>
 								}
 								@table.Cell(table.CellProps{Class: "tabular-nums"}) {
 									{ fmt.Sprint(b.Channels) }
@@ -454,7 +461,7 @@ templ blocksCard(r SourceRow) {
 								@table.Cell(table.CellProps{Class: "font-mono text-xs"}) {
 									{ b.DeviceID }
 								}
-								@table.Cell() {
+								@table.Cell(table.CellProps{Attributes: templ.Attributes{"data-source-trail": true}}) {
 									<div class="flex items-center gap-1">
 										@midTruncate(b.URI, 14, "max-w-80 font-mono text-xs")
 										@copyButton(b.URI, "Copy the device URL")
@@ -479,6 +486,39 @@ templ blocksCard(r SourceRow) {
 	}
 }
 
+// categoryLine is a category's footnote on a phone: "Base 1000 · 42
+// channels · BBBB0001", the device left out when it has none.
+func categoryLine(c *pb.CategoryState) string {
+	parts := []string{fmt.Sprintf("Base %d", c.GetBase()), channelCount(c.GetChannels())}
+	if c.GetDeviceId() != "" {
+		parts = append(parts, c.GetDeviceId())
+	}
+	return strings.Join(parts, " · ")
+}
+
+// channelCount is "1 channel" or "42 channels".
+func channelCount(n int32) string {
+	if n == 1 {
+		return "1 channel"
+	}
+	return fmt.Sprintf("%d channels", n)
+}
+
+// blockLine is a block's footnote on a phone: its channels, device and
+// Plex owner.
+func blockLine(b BlockRow) string {
+	parts := []string{channelCount(b.Channels)}
+	if b.DeviceID != "" {
+		parts = append(parts, b.DeviceID)
+	}
+	if b.Owner != "" {
+		parts = append(parts, b.Owner)
+	} else {
+		parts = append(parts, "not registered")
+	}
+	return strings.Join(parts, " · ")
+}
+
 // categoriesCard is a provider's lineup categories (status.categories, the
 // custom-guides design §5.1): each one's first number, active channels and
 // HDHomeRun device, and a category over a DVR's limit.
@@ -490,7 +530,10 @@ templ categoriesCard(r SourceRow) {
 			}
 		}
 		@card.Content(card.ContentProps{Class: "overflow-x-auto border-t border-border p-0"}) {
-			@table.Table() {
+			// A phone's category is a row (R3-content-B2, 2026-12-13; input.css,
+			// [data-source-rows]): the name with its status trailing, over a
+			// footnote of its base, channels and device.
+			@table.Table(table.Props{Attributes: templ.Attributes{"data-source-rows": true}}) {
 				@table.Header() {
 					@table.Row() {
 						@table.Head() {
@@ -513,8 +556,9 @@ templ categoriesCard(r SourceRow) {
 				@table.Body() {
 					for _, c := range r.Categories {
 						@table.Row(table.RowProps{Attributes: templ.Attributes{"data-category": c.Name}}) {
-							@table.Cell(table.CellProps{Class: "font-medium"}) {
-								{ c.Name }
+							@table.Cell(table.CellProps{Class: "font-medium", Attributes: templ.Attributes{"data-source-main": true}}) {
+								<span data-source-title>{ c.Name }</span>
+								<span data-source-sub>{ categoryLine(c) }</span>
 							}
 							@table.Cell(table.CellProps{Class: "tabular-nums"}) {
 								{ fmt.Sprint(c.Base) }
@@ -525,7 +569,7 @@ templ categoriesCard(r SourceRow) {
 							@table.Cell(table.CellProps{Class: "font-mono text-xs"}) {
 								{ c.DeviceId }
 							}
-							@table.Cell() {
+							@table.Cell(table.CellProps{Attributes: templ.Attributes{"data-source-trail": true}}) {
 								if c.Reason == ReasonTooMany {
 									@badge.Badge(badge.Props{Variant: badge.VariantDestructive, Attributes: templ.Attributes{"title": "Over a DVR's limit: refused, its channels left as they were and its published block kept"}}) {
 										Too many 

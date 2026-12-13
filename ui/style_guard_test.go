@@ -293,9 +293,21 @@ func TestStyleNothingClipsAHitRegion(t *testing.T) {
 	standalone := css[i : i+strings.Index(css[i:], "{")]
 	for _, sel := range []string{
 		`[data-slot="collapsible-trigger"]`, `[data-picker-link]`, `[data-add-in-library]`, `[data-user] [data-slot="item-title"] > a`,
+		`[data-links-more]`, `[data-select-all]`, `[data-select-row]`, `a[data-imageset-source]`,
 	} {
 		if !strings.Contains(standalone, "\n  "+sel) {
 			t.Errorf("the standalone hit-region list (both axes) lacks %s on a line of its own", sel)
+		}
+	}
+	// the vertical-only list (b) carries the links in a line of text.
+	if j := strings.Index(css, ":is(\n  [data-slot=\"tabs-trigger\"],"); j < 0 {
+		t.Fatal("input.css has no side-by-side hit-region list")
+	} else {
+		sideBySide := css[j : j+strings.Index(css[j:], ")::before")]
+		for _, sel := range []string{`a[data-season-link]`, `a[data-author-link]`, `a[data-comic-link]`, `a[data-brand]`} {
+			if !strings.Contains(sideBySide, "\n  "+sel) {
+				t.Errorf("the side-by-side hit-region list (vertical only) lacks %s on a line of its own", sel)
+			}
 		}
 	}
 	for _, want := range []string{
@@ -313,7 +325,7 @@ func TestStyleNothingClipsAHitRegion(t *testing.T) {
 		// no mini control stands alone on touch
 		"@media not ((pointer: fine) and (width >= 64rem)) {\n  [data-remove-row]:is([data-slot=\"button\"], .group\\/button) {\n    height: var(--ctl-h-sm);",
 		// the selection bar: 44 circles, the "…" under 30rem, the icon row from it
-		"[data-bulk-bar] :is([data-slot=\"button\"], .group\\/button) {\n  height: calc(3.25rem - 8px);\n  min-width: calc(3.25rem - 8px);",
+		"[data-bulk-bar] :is([data-slot=\"button\"], .group\\/button) {\n  height: var(--hit-touch);\n  min-width: var(--hit-touch);",
 		"@media (width < 30rem) {\n  [data-bulk-bar] {\n    width: calc(100% - 2rem);",
 		"[data-bulk-bar] [data-bulk-wide] {\n    display: none;",
 		"@media (width >= 30rem) {\n  [data-bulk-bar] [data-bulk-compact] {\n    display: none;",
@@ -337,5 +349,63 @@ func TestStyleNothingClipsAHitRegion(t *testing.T) {
 	}
 	if !strings.Contains(bar, "@dropdownmenu.DropdownMenu(") {
 		t.Error("the phone's selection bar menu is the vendored dropdown menu")
+	}
+}
+
+// A duration is a token (style guide §12; R3-lens-motion-2): no literal ms
+// or s in a transition or an animation outside the reduced-motion guard
+// (which pins 1ms with !important), a spinner's own turn and the navigation
+// bar's 8 s creep (a progress guess, not a transition between states).
+func TestStyleMotionUsesTheDurationTokens(t *testing.T) {
+	decl := regexp.MustCompile(`(?s)(?:^|[\s;{])(transition|transition-duration|transition-delay|animation|animation-duration|animation-delay)\s*:\s*([^;{}]+);`)
+	lit := regexp.MustCompile(`(?:^|[\s,(])(?:\d+\.?\d*|\.\d+)m?s\b`)
+	for _, path := range []string{"static/input.css", "static/primitives.css", "static/modal.css"} {
+		src, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, m := range decl.FindAllStringSubmatch(string(src), -1) {
+			v := strings.TrimSpace(m[2])
+			if strings.HasSuffix(v, "!important") {
+				continue
+			}
+			// var(--x, 1s) fallbacks and the zero delay are not literals.
+			flat := regexp.MustCompile(`var\([^)]*\)`).ReplaceAllString(v, "")
+			for _, l := range lit.FindAllString(flat, -1) {
+				if strings.TrimSpace(l) == "0s" || strings.Contains(flat, "avail-spin") || strings.Contains(flat, "cubic-bezier(0.1, 0.7, 0.1, 1)") {
+					continue
+				}
+				t.Errorf("%s: %s: %s -- a literal duration; use var(--dur-1..4) (style guide §12)", path, m[1], strings.Join(strings.Fields(v), " "))
+				break
+			}
+		}
+	}
+}
+
+// Escape leaves Select mode with library.js's test for an open overlay (the
+// open dialog or sheet, a menu, a listbox), never a bare [role=dialog]:not([hidden]),
+// which the always-present sidebar sheet matches (R3-item-video-10,
+// R3-settings-9); and a sidebar slid off-canvas leaves the focus order
+// (R3-lens-input-1; style guide §13).
+func TestStyleEscapeAndTheHiddenSidebar(t *testing.T) {
+	for _, f := range []string{"rowselect.js", "listselect.js"} {
+		src, err := os.ReadFile(filepath.Join("static", f))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(string(src), `[role="dialog"]:not([hidden])`) {
+			t.Errorf("%s tests for an open overlay with a bare [role=dialog], which the sidebar sheet always matches", f)
+		}
+		if !strings.Contains(string(src), `[data-slot$="dialog-content"][data-open]`) {
+			t.Errorf("%s: Escape's overlay test is not library.js's", f)
+		}
+	}
+	css, err := os.ReadFile(filepath.Join("static", "input.css"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(css), `[data-slot="sidebar"][data-collapsible="offcanvas"] > [data-slot="sidebar-container"] {
+  visibility: hidden;`) {
+		t.Error("a collapsed sidebar is visibility: hidden once it has slid out (style guide §13)")
 	}
 }

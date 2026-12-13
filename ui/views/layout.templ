@@ -65,6 +65,13 @@ type Chrome struct {
 	// thing on the right edge, as in Sonarr. ui/static/jump.js keeps the
 	// attribute in step when htmx swaps the page body.
 	HideScrollbar bool
+	// Library is a library tab's page (#library-page). With the section
+	// strip (sectionPage), it is one of the page's facts pageFacts keeps on
+	// <html> (data-with-library, data-with-strip), rendered here too so a
+	// cold load's first frame already has them: written by the script after
+	// the page body, they moved a phone's library page from y 62 to 14 in
+	// its first frames (CLS 0.05; 2026-12-09, the designer's round 3).
+	Library bool
 }
 
 // section is the lit top-level sidebar entry's href.
@@ -397,6 +404,12 @@ templ Shell(c Chrome) {
 		class="dark"
 		if c.HideScrollbar {
 			data-scrollbar="hidden"
+		}
+		if c.Library {
+			data-with-library
+		}
+		if c.sectionPage() {
+			data-with-strip
 		}
 		if build(ctx).ID != "" {
 			data-build={ build(ctx).ID }

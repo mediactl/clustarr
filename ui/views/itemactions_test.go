@@ -80,6 +80,60 @@ func TestDetailBarSearchLeadsOnlyWhenMonitoredAndMissing(t *testing.T) {
 	require.Equal(t, "refresh-metadata", primaryOf(t, render(t, views.ItemActions(artist, views.ArtistActions))))
 }
 
+// One rule for every hero (R3-carried-review-05e-3): an episode's and an
+// issue's bar lead with Search on the same rule as every other kind --
+// monitored, phase not Unmonitored, status missing -- never on a missing
+// file alone or a file below its cutoff; their bookmark is the bar's one
+// unwrapped circle, ranked with a twin, and the title row draws none.
+func TestEpisodeAndIssueBarsFollowTheOneRule(t *testing.T) {
+	missing := views.RowStatus{Kind: "missing", Label: "Missing"}
+	warn := views.RowStatus{Kind: "file", Label: "WEBDL-1080p", Warn: true}
+	pending := views.RowStatus{Kind: "pending", Label: "Pending"}
+	series := views.Detail{Item: cards.LibraryItem{Ref: cards.Ref{Namespace: "media", Name: "show"}, Kind: mediakind.Series, Tab: cards.TabTV, Title: "Show"}}
+	comic := views.Detail{Item: cards.LibraryItem{Ref: cards.Ref{Namespace: "media", Name: "saga"}, Kind: mediakind.Comic, Tab: cards.TabComics, Title: "Saga"}}
+	for _, tc := range []struct {
+		name      string
+		monitored bool
+		hasFile   bool
+		phase     string
+		status    views.RowStatus
+		search    bool
+	}{
+		{"monitored and missing", true, false, "Wanted", missing, true},
+		{"unmonitored and missing", false, false, "Unmonitored", missing, false},
+		{"monitored, phase unmonitored", true, false, "Unmonitored", missing, false},
+		{"below its cutoff", true, true, "CutoffUnmet", warn, false},
+		{"a grab in flight", true, false, "Downloading", pending, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			pages := map[string]string{
+				"episode": render(t, views.EpisodePage(views.EpisodeView{Detail: series, Row: views.EpisodeRow{
+					Namespace: "media", Name: "show-s01e01", Series: "show", Season: 1, Number: 1,
+					Monitored: tc.monitored, HasFile: tc.hasFile, Phase: tc.phase, Status: tc.status,
+				}})),
+				"issue": render(t, views.IssuePage(views.IssueView{Detail: comic, Row: views.IssueRow{
+					Namespace: "media", Name: "saga-001", Number: "1",
+					Monitored: tc.monitored, HasFile: tc.hasFile, Phase: tc.phase, Status: tc.status,
+				}})),
+			}
+			for kind, html := range pages {
+				want := "refresh-metadata"
+				if tc.search {
+					want = "search-now"
+				}
+				require.Equal(t, want, primaryOf(t, html), kind)
+				require.Equal(t, tc.search, strings.Contains(html, "data-act-search"), "%s: tinted exactly when it is Search", kind)
+				require.Equal(t, 1, strings.Count(html, `data-action="set-monitored"`), "%s: the bar's circle is the hero's one bookmark", kind)
+				require.Regexp(t, `data-action="set-monitored"[^>]*><svg`, html, "%s: its glyph is not wrapped", kind)
+				require.Regexp(t, `data-overflow-rank="3"[^>]*>\s*<form[^>]*>(?s:.*?)data-action="set-monitored"`, html, "%s: the bookmark is ranked", kind)
+				require.Regexp(t, `data-overflow-twin="3"`, html, "%s: and has a twin in the \"…\"", kind)
+				bar := strings.Index(html, "data-action-bar")
+				require.Less(t, bar, strings.Index(html, `data-action="set-monitored"`), "%s: no bookmark before the bar (the title row)", kind)
+			}
+		})
+	}
+}
+
 // Large text never clips the row (R1-lens-input-11): each circle that can
 // leave the row is ranked, and has a twin row in the "…" that is hidden,
 // drives nothing itself (actionbar.js presses the circle) and carries no

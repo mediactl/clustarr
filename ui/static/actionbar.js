@@ -15,10 +15,21 @@
 // capsule and the "…" never leave the row. A row whose overflow is one
 // action or none has its "…" hidden (data-act-overflow) while it holds no
 // twin. A twin presses its circle, after the menu has closed.
+//
+// The last step (R3-item-other-5, 2026-12-09): a row that still overflows
+// with every ranked circle in the "…" (a long capsule at 175% or 200%)
+// takes data-stacked: the capsule spans the row on its own line, its label
+// whole, and what is left of the circles, the "…" last, trails on the line
+// below (input.css). It unstacks only when the single row, its circles
+// still out, fits again; from there they come back as before. The "…" is
+// never hidden. A stack changes the row's height, so the observer lets go
+// of the row while the attribute flips and takes it up again on the next
+// frame: a size change inside its own callback would be a loop error.
 (function () {
   "use strict";
 
   var OVERFLOWED = "data-overflowed";
+  var STACKED = "data-stacked";
 
   function rank(el) {
     return +el.getAttribute("data-overflow-rank") || 0;
@@ -52,9 +63,22 @@
   function over(bar) {
     return bar.scrollWidth > bar.clientWidth + 1;
   }
+  // The capsule: the primary slot's button (its hidden form comes first).
+  function face(bar) {
+    return bar.querySelector('[data-act="primary"] > :is(button, a, [data-slot="button"])');
+  }
   function fit(bar) {
     if (!bar.isConnected) return;
     var list = circles(bar);
+    var stacked = bar.hasAttribute(STACKED);
+    if (stacked) {
+      // Unstack only when the single row fits with every circle still out.
+      bar.removeAttribute(STACKED);
+      if (over(bar)) {
+        bar.setAttribute(STACKED, "");
+        return;
+      }
+    }
     // Room back: the highest-ranked circle out of the row first.
     for (var i = list.length - 1; i >= 0; i--) {
       if (!list[i].hasAttribute(OVERFLOWED)) continue;
@@ -68,6 +92,24 @@
     for (var j = 0; j < list.length && over(bar); j++) {
       if (!list[j].hasAttribute(OVERFLOWED)) set(bar, list[j], true);
     }
+    // Still too little with every ranked circle out: the capsule takes a
+    // line of its own.
+    var stack = over(bar);
+    if (stack) bar.setAttribute(STACKED, "");
+    if (stack !== stacked) rewatch(bar);
+  }
+  // The row's height changed under the observer's callback: let go of the
+  // row and its capsule, and observe them again on the next frame.
+  function rewatch(bar) {
+    var f = face(bar);
+    ro.unobserve(bar);
+    if (f) ro.unobserve(f);
+    requestAnimationFrame(function () {
+      if (!bar.isConnected) return;
+      ro.observe(bar);
+      var g = face(bar);
+      if (g) ro.observe(g);
+    });
   }
 
   var ro = new ResizeObserver(function (entries) {
@@ -87,8 +129,8 @@
       if (watched.has(bar) || !bar.querySelector("[data-overflow-rank]")) return;
       watched.add(bar);
       ro.observe(bar);
-      var face = bar.querySelector('[data-act="primary"] > *');
-      if (face) ro.observe(face);
+      var f = face(bar);
+      if (f) ro.observe(f);
     });
   }
 

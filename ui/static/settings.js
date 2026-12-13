@@ -36,6 +36,17 @@
     return Math.max(n, list.querySelectorAll(':scope > [data-row]').length);
   }
 
+  // A row-list's new row (R3-settings-13): its first field takes the focus
+  // and the row comes into view inside the sheet's body, the nearest edge
+  // (smooth, at once under reduced motion), so the person types at once.
+  function focusRow(row) {
+    if (!row || !row.isConnected) return;
+    var first = row.querySelector('input:not([type="hidden"]):not([disabled]), textarea:not([disabled]), [data-slot="select-trigger"]:not([disabled]), [data-slot="switch"]');
+    var smooth = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth';
+    if (first) first.focus({ preventScroll: true });
+    row.scrollIntoView({ block: 'nearest', behavior: smooth });
+  }
+
   document.addEventListener('click', function (e) {
     var add = e.target.closest ? e.target.closest('[data-add-row]') : null;
     if (add) {
@@ -45,6 +56,7 @@
       if (!tpl || !list) return;
       var i = String(nextIndex(list));
       var frag = tpl.content.cloneNode(true);
+      var added = frag.firstElementChild;
       // aria-controls too: a select component finds its popup by it, so a
       // clone that kept the template's would open the template's list.
       frag.querySelectorAll('[name], [id], [for], [aria-controls]').forEach(function (el) {
@@ -55,6 +67,7 @@
       });
       list.appendChild(frag);
       applyConditions();
+      focusRow(added);
       return;
     }
     var remove = e.target.closest ? e.target.closest('[data-remove-row]') : null;
@@ -417,28 +430,47 @@
   // The search hides the rows it misses (as livetv.js's data-picker-filter
   // does, by a lower-cased data-choice-text read once per row); a row its
   // condition hides stays hidden.
+  // A search that leaves no row shows the sheet's empty state in the rows'
+  // place, "No Results for “q”" (R3-settings-3); the sheet's frame is
+  // fixed (modal.css, [data-sheet-search]), so nothing moves as it filters.
   document.addEventListener('input', function (e) {
     var q = e.target && e.target.closest ? e.target.closest('[data-choices-filter]') : null;
     var list = q && document.getElementById(q.getAttribute('data-choices-filter'));
     if (!list) return;
-    var needle = q.value.trim().toLowerCase();
+    var raw = q.value.trim(), needle = raw.toLowerCase(), shown = 0;
     list.querySelectorAll('[data-choice]').forEach(function (row) {
-      row.hidden = row.hasAttribute('data-cond-hidden') || (needle !== '' && (row.getAttribute('data-choice-text') || '').indexOf(needle) < 0);
+      var hide = row.hasAttribute('data-cond-hidden') || (needle !== '' && (row.getAttribute('data-choice-text') || '').indexOf(needle) < 0);
+      if (row.hidden !== hide) row.hidden = hide;
+      if (!hide) shown++;
     });
+    var none = shown === 0;
+    if (list.hidden !== none) list.hidden = none;
+    var empty = list.parentElement && list.parentElement.querySelector('[data-picker-empty]');
+    if (!empty) return;
+    var title = empty.querySelector('[data-picker-empty-title]');
+    if (title) title.textContent = raw ? 'No Results for \u201c' + raw + '\u201d' : 'No Results';
+    if (empty.hidden !== !none) empty.hidden = !none;
   });
   // A tap chooses: the field's input takes the value, the row its name, and
   // a change bubbles from the input, which [data-dynamic] (the Definition
   // section, hx-target this) refetches itself on. The sheet closes, and
   // modal.js gives the focus back to the pop-up row.
-  document.addEventListener('click', function (e) {
-    var choice = e.target.closest ? e.target.closest('[data-settings-picker] [data-choice]') : null;
-    if (!choice) return;
-    var sheet = choice.closest('[data-settings-picker]');
-    var name = sheet.getAttribute('data-settings-picker');
+  function pickerRow(name) {
     var row = null;
     document.querySelectorAll('[data-picker-field]').forEach(function (r) {
       if (!row && r.getAttribute('data-picker-field') === name) row = r;
     });
+    return row;
+  }
+  document.addEventListener('click', function (e) {
+    var choice = e.target.closest ? e.target.closest('[data-settings-picker] [data-choice]') : null;
+    if (!choice) return;
+    var sheet = choice.closest('[data-settings-picker]');
+    // A second activation while the first close runs (a double-click, a
+    // second Enter) is ignored.
+    if (sheet.hasAttribute('data-picker-closing')) return;
+    var name = sheet.getAttribute('data-settings-picker');
+    var row = pickerRow(name);
     var input = row && row.nextElementSibling;
     if (input && input.matches(PICKER_INPUT)) {
       var value = choice.getAttribute('data-choice') || '';
@@ -447,22 +479,73 @@
         var shown = row.querySelector('[data-picker-value]');
         var label = choice.querySelector('[data-choice-name]');
         if (shown) {
-          shown.textContent = value === '' ? 'Choose…' : (label ? label.textContent : value);
-          shown.toggleAttribute('data-empty', value === '');
+          // One unset presentation (R3-settings-14): only an optional
+          // field offers the unset row, and it reads None.
+          shown.textContent = value === '' ? 'None' : (label ? label.textContent : value);
+          shown.toggleAttribute('data-empty', false);
         }
         input.dispatchEvent(new Event('change', { bubbles: true }));
       }
     }
+    pickerClosing(sheet, e.detail === 0);
     if (window.templ && window.templ.dialog) window.templ.dialog.close('settings-picker-sheet');
   });
-  // A closed picker leaves nothing behind: its hundreds of rows go with it
-  // (after modal.js has given the focus back).
+
+  // ----- The picker's close is one path (R3-carried-overlay-B2-regression-1, -2) --
+  // A row (tap, double-click, Enter), Escape, Back, the scrim and Cancel all
+  // end here: the sheet is marked closing (a second activation is ignored,
+  // and a press on it moves no focus), and once its exit animation is done
+  // (dialog-close; at once under reduced motion, whose fade is the only
+  // wait) #settings-picker is emptied -- its hundreds of rows go -- and the
+  // focus goes to the pop-up row that opened it. The vendored focus manager
+  // gives the focus to the form sheet itself on a stacked close, and an
+  // Escape or Back close never reached the old 50 ms emptying in some runs:
+  // a fallback ends it even when no dialog-close comes.
+  var PICKER_EXIT_MS = 450;
+  function pickerClosing(sheet, byKey) {
+    if (!sheet || sheet.hasAttribute('data-picker-closing')) return;
+    sheet.setAttribute('data-picker-closing', '');
+    sheet._pickerKey = !!byKey;
+    sheet._pickerTimer = setTimeout(function () { pickerDone(sheet); }, PICKER_EXIT_MS);
+  }
+  function pickerDone(sheet) {
+    if (!sheet || sheet._pickerDone) return;
+    sheet._pickerDone = true;
+    clearTimeout(sheet._pickerTimer);
+    var name = sheet.getAttribute('data-settings-picker');
+    var box = document.getElementById('settings-picker');
+    if (box && !document.querySelector('[data-settings-picker][data-open]:not([data-picker-closing])')) box.replaceChildren();
+    var trigger = pickerRow(name);
+    if (!trigger || trigger.disabled || !trigger.isConnected) return;
+    // Unless the focus went to a layer opened since (an alert).
+    var a = document.activeElement;
+    if (a && a !== document.body && a.closest && a.closest('[data-slot="alert-dialog-content"]')) return;
+    if (a !== trigger) trigger.focus({ preventScroll: true, focusVisible: !!sheet._pickerKey });
+  }
+  document.addEventListener('dialog-open-change', function (e) {
+    var sheet = e.target;
+    if (!sheet.matches || !sheet.matches('[data-settings-picker]') || !e.detail || e.detail.open !== false) return;
+    // after every listener has had its say (none keeps a picker today)
+    setTimeout(function () { if (!e.defaultPrevented) pickerClosing(sheet, keyClose); }, 0);
+  });
+  var keyClose = false;
+  document.addEventListener('keydown', function (e) { keyClose = e.key === 'Escape' || e.key === 'Enter' || e.key === ' '; }, true);
+  document.addEventListener('pointerdown', function () { keyClose = false; }, true);
+  // A press on a picker that is leaving does nothing, and moves no focus.
+  ['pointerdown', 'mousedown', 'dblclick'].forEach(function (type) {
+    window.addEventListener(type, function (e) {
+      var sheet = e.target && e.target.closest ? e.target.closest('[data-settings-picker][data-picker-closing]') : null;
+      if (!sheet) return;
+      e.preventDefault();
+      e.stopPropagation();
+    }, true);
+  });
   document.addEventListener('dialog-close', function (e) {
-    if (!e.target.matches || !e.target.matches('[data-settings-picker]')) return;
-    setTimeout(function () {
-      var box = document.getElementById('settings-picker');
-      if (box && !box.querySelector('[data-open]') && !document.querySelector('[data-settings-picker][data-open]')) box.replaceChildren();
-    }, 50);
+    var sheet = e.target;
+    if (!sheet.matches || !sheet.matches('[data-settings-picker]')) return;
+    pickerClosing(sheet, keyClose);
+    // after modal.js's own focus pass (a task)
+    setTimeout(function () { pickerDone(sheet); }, 0);
   });
 
   // A field's clear button (an input group's [data-clear-field]) empties it

@@ -355,41 +355,28 @@ func namesSummary(names []string) string {
 	return fmt.Sprintf("%s and %d more", strings.Join(names[:show], ", "), len(names)-show)
 }
 
-// sectionTitleTrigger is an accordion area's title as its collapsible's
-// trigger: the caller's heading as a plain button, so a click on the title
-// opens the section as the chevron does. Used by the Settings page's
-// sections and the settings forms'.
+// sectionTitleTrigger is an accordion area's header as its collapsible's
+// one trigger (R3-settings-10, 2026-12-08): a single button spanning the
+// header, the caller's title leading and the chevron trailing inside it, a
+// drawing (aria-hidden) that turns while the section is open. It carries
+// aria-expanded and, while open, aria-controls (the collapsible's own);
+// one tab stop a section, where a separate "Show or hide" chevron button
+// made two. Used by the settings forms' sections.
 templ sectionTitleTrigger() {
 	@button.Button(button.Props{
 		Variant:    button.VariantGhost,
 		// A full-width disclosure row at the row family's height (style
-		// guide §5.10), not a 24px line.
-		Class:      "w-full justify-between gap-2 px-0 text-left font-semibold whitespace-normal hover:bg-transparent aria-expanded:bg-transparent dark:hover:bg-transparent",
+		// guide §5.10: 44 on touch), not a 24px line.
+		Class:      "group/trigger w-full justify-between gap-2 px-0 text-left font-semibold whitespace-normal hover:bg-transparent aria-expanded:bg-transparent dark:hover:bg-transparent",
 		Attributes: utils.MergeAttributes(collapsible.Trigger(ctx), templ.Attributes{"data-disclosure-row": true}),
 	}) {
-		{ children... }
-	}
-}
-
-// sectionChevron is the section's other trigger, for the header's action
-// slot: a ghost icon button whose chevron turns while the section is open.
-templ sectionChevron(title string) {
-	@button.Button(button.Props{
-		Variant:    button.VariantGhost,
-		Size:       button.SizeIconSm,
-		Class:      "group/trigger aria-expanded:bg-transparent",
-		Attributes: withLabel(collapsible.Trigger(ctx), "Show or hide "+title),
-	}) {
-		<span class="transition-transform group-data-[panel-open]/trigger:rotate-180 [&_svg]:size-4">
+		<span class="min-w-0">
+			{ children... }
+		</span>
+		<span aria-hidden="true" data-section-chevron class="shrink-0 transition-transform group-data-[panel-open]/trigger:rotate-180 [&_svg]:size-4">
 			@icon.Icon("chevron-down")()
 		</span>
 	}
-}
-
-// withLabel names an icon-only control for a screen reader.
-func withLabel(attrs templ.Attributes, label string) templ.Attributes {
-	attrs["aria-label"] = label
-	return attrs
 }
 
 // settingsEmpty is a section with nothing in it: the empty component
@@ -527,26 +514,35 @@ templ rootFolderCard(ns string, rf *pb.RootFolder) {
 
 // qualityProfileCard renders one QualityProfile with an edit form for
 // spec.upgradeAllowed. A built-in profile's own CEL rule rejects any patch
-// to it; the form still renders (this page never special-cases builtIn by
-// hiding the form), and a rejection surfaces through routes.go's
-// finishAction -> views.ActionError, per this task's "handle the rejection
-// visibly" instruction.
+// to it, so a built-in is read-only wherever it is shown (R3-settings-5,
+// 2026-12-08): its sheet is SheetDetails with every field disabled and no
+// Delete (FormPage.ReadOnly), its card carries data-built-in, which
+// listselect.js reads to keep it out of a selection, and its quick form is
+// not drawn.
 templ qualityProfileCard(qp *pb.QualityProfile) {
 	@settingsCard(qp.GetId(), templ.Attributes{"data-quality-profile": qp.GetId(), "data-built-in": fmt.Sprintf("%t", qp.GetBuiltIn()), "data-upgrade-allowed": fmt.Sprintf("%t", enabledOrDefault(qp.UpgradeAllowed))}, builtInBadge(qp.GetBuiltIn()), detailsFor(qp.GetId(), settingWord(qp.GetMediaKind())+" · cutoff "+qp.GetCutoff())) {
-		@card.Content() {
-			<form method="post" action={ templ.URL(fmt.Sprintf("/settings/qualityprofiles/%s", qp.GetId())) }>
-				<input type="hidden" name="return" value={ settingsReturnPath }/>
-				@button.Button(button.Props{Type: "submit", Size: button.SizeSm, Variant: button.VariantSecondary, Attributes: templ.Attributes{"name": "upgradeAllowed", "value": fmt.Sprintf("%t", !enabledOrDefault(qp.UpgradeAllowed)), "data-action": "set-upgrade-allowed"}}) {
-					if enabledOrDefault(qp.UpgradeAllowed) {
-						Disable upgrades
-					} else {
-						Enable upgrades
-					}
-				}
-			</form>
+		if !qp.GetBuiltIn() {
+			@card.Content() {
+				@upgradeForm(qp)
+			}
 		}
 		@configActions("qualityprofiles", "", qp.GetId())
 	}
+}
+
+// upgradeForm is a custom profile's card's quick toggle of
+// spec.upgradeAllowed.
+templ upgradeForm(qp *pb.QualityProfile) {
+	<form method="post" action={ templ.URL(fmt.Sprintf("/settings/qualityprofiles/%s", qp.GetId())) }>
+		<input type="hidden" name="return" value={ settingsReturnPath }/>
+		@button.Button(button.Props{Type: "submit", Size: button.SizeSm, Variant: button.VariantSecondary, Attributes: templ.Attributes{"name": "upgradeAllowed", "value": fmt.Sprintf("%t", !enabledOrDefault(qp.UpgradeAllowed)), "data-action": "set-upgrade-allowed"}}) {
+			if enabledOrDefault(qp.UpgradeAllowed) {
+				Disable upgrades
+			} else {
+				Enable upgrades
+			}
+		}
+	</form>
 }
 
 templ builtInBadge(builtIn bool) {
@@ -634,7 +630,7 @@ templ subtitleProviderCard(ns string, sp *pb.SubtitleProvider) {
 // subtitleProfileCard renders one SubtitleProfile (cluster-scoped) with an
 // edit form for spec.default.
 templ subtitleProfileCard(sp *pb.SubtitleProfile) {
-	@settingsCard(sp.GetId(), templ.Attributes{"data-subtitle-profile": sp.GetId(), "data-default": fmt.Sprintf("%t", sp.GetDefault())}, defaultBadge(sp.GetDefault()), detailsFor(sp.GetId(), fmt.Sprintf("%d languages", len(sp.GetLanguages())))) {
+	@settingsCard(sp.GetId(), templ.Attributes{"data-subtitle-profile": sp.GetId(), "data-default": fmt.Sprintf("%t", sp.GetDefault())}, defaultBadge(sp.GetDefault()), detailsFor(sp.GetId(), countOf(len(sp.GetLanguages()), "language", "languages"))) {
 		@card.Content() {
 			<form method="post" action={ templ.URL(fmt.Sprintf("/settings/subtitleprofiles/%s", sp.GetId())) }>
 				<input type="hidden" name="return" value={ settingsReturnPath }/>

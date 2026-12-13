@@ -657,7 +657,8 @@ func TestAddComicsAsksEachSourceAndShowsTheVolumesFields(t *testing.T) {
 		body := get(t, srv, "/library/comics/add/search?q=saga").Body.String()
 		requireTag(t, body, `data-add-hit="56907"`)
 		require.NotContains(t, body, `href="/settings"`)
-		require.NotContains(t, body, `role="alert"`)
+		// Each hit's sheet carries its failure <template> (an alert); the search's own failure is data-add-failed.
+		require.NotContains(t, body, `data-add-failed`)
 	})
 
 	t.Run("a source that is down is skipped", func(t *testing.T) {

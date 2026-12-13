@@ -153,6 +153,9 @@ func (s *Server) handleCollectionsList(w http.ResponseWriter, r *http.Request) {
 // (editorPageLists); an answer to an editor op carries none.
 func (s *Server) editorModel(ctx context.Context, namespace, name string, generation int64, spec *pb.PlexCollection, why string) views.CollectionEditor {
 	e := views.CollectionEditor{Namespace: namespace, Name: name, Generation: generation, Spec: spec, Error: why}
+	if name == "" {
+		e.Libraries = s.editorLibraries(ctx, spec.GetItemType())
+	}
 	if spec.GetMembers() != nil {
 		// The members' cards, in one ask: the title, year and poster each
 		// shows; a member the library no longer holds keeps its name.
@@ -184,26 +187,44 @@ func (s *Server) editorModel(ctx context.Context, namespace, name string, genera
 	return e
 }
 
-// editorPageLists puts the editor page's value lists on e: the libraries
-// the existing collections name and the values clustarr's metadata offers
-// a value box of its item type (a redraw does not send them again, save
-// the one that changes the type).
+// editorPageLists puts the editor page's value lists on e: the values
+// clustarr's metadata offers a value box of its item type (a redraw does
+// not send them again, save the one that changes the type).
 func (s *Server) editorPageLists(ctx context.Context, e *views.CollectionEditor) {
-	libs := map[string]bool{}
-	if e.Spec.GetLibrary() != "" {
-		libs[e.Spec.GetLibrary()] = true
-	}
-	items, _ := s.plexCollections(ctx)
-	for _, pc := range items {
-		// Another collection's library by its title in Plex now; this one's
-		// own stays as it is named, since a collection's library is fixed.
-		libs[s.libraryTitle(pc.GetLibrary())] = true
-	}
-	for l := range libs {
-		e.Libraries = append(e.Libraries, l)
-	}
-	slices.Sort(e.Libraries)
 	e.Suggestions = s.valueSuggestions(ctx, e.Spec.GetItemType())
+}
+
+// editorLibraries are the Plex libraries a new collection of an item type
+// may be made in (R3-overlay-B3: Library is a select of them, beside Holds):
+// the sharing's catalogue of the server's libraries of that type -- movie
+// libraries for movies, show libraries for shows, seasons and episodes --
+// sorted by title. A server whose catalogue is not known yet falls back to
+// the libraries the existing collections name, as the box's list did.
+func (s *Server) editorLibraries(ctx context.Context, t pb.PlexItemType) []string {
+	want := "show"
+	if t == pb.PlexItemType_PLEX_ITEM_TYPE_MOVIE {
+		want = "movie"
+	}
+	libs := map[string]bool{}
+	if ps, err := s.plexSharing(ctx); err == nil {
+		for _, l := range ps.GetState().GetLibraries() {
+			if l.GetType() == want && l.GetTitle() != "" {
+				libs[l.GetTitle()] = true
+			}
+		}
+	}
+	if len(libs) == 0 {
+		items, _ := s.plexCollections(ctx)
+		for _, pc := range items {
+			libs[s.libraryTitle(pc.GetLibrary())] = true
+		}
+	}
+	out := make([]string, 0, len(libs))
+	for l := range libs {
+		out = append(out, l)
+	}
+	slices.Sort(out)
+	return out
 }
 
 // memberKind is the PlexMember kind of a library item's media kind, or ""
@@ -235,7 +256,7 @@ func (s *Server) handleCollectionMembers(w http.ResponseWriter, r *http.Request)
 		hits = append(hits, views.CollectionMember{Kind: want, Name: it.Ref.Name, Title: it.Title, Year: it.Year, Poster: it.Poster})
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	if err := views.CollectionMemberHits(hits).Render(r.Context(), w); err != nil {
+	if err := views.CollectionMemberHits(r.URL.Query().Get("q"), hits).Render(r.Context(), w); err != nil {
 		logging.FromContext(r.Context()).Error("render the member search", "err", err)
 	}
 }

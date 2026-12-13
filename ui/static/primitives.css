@@ -58,8 +58,8 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
   border-radius: 9999px;
   background-color: transparent;
   transition:
-    background-color var(--dur-2),
-    border-color var(--dur-2);
+    background-color var(--dur-2) var(--ease-out),
+    border-color var(--dur-2) var(--ease-out);
 }
 [data-select-box]::after {
   content: "";

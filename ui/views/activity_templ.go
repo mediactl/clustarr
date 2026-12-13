@@ -385,7 +385,7 @@ func activityCard(v ActivityView, oob bool) templ.Component {
 						}
 						return nil
 					})
-					templ_7745c5c3_Err = tabs.Trigger(tabs.TriggerProps{Value: t.Value, Class: "flex-none", Attributes: templ.Attributes{"data-stat": t.Label, "data-count": t.figure()}}).Render(templ.WithChildren(ctx, templ_7745c5c3_Var11), templ_7745c5c3_Buffer)
+					templ_7745c5c3_Err = tabs.Trigger(tabs.TriggerProps{Value: t.Value, Class: "flex-none", Attributes: tabAttrs("activity-tabs-"+v.Section, t, selectedTab(tabList, v.Tab))}).Render(templ.WithChildren(ctx, templ_7745c5c3_Var11), templ_7745c5c3_Buffer)
 					if templ_7745c5c3_Err != nil {
 						return templ_7745c5c3_Err
 					}
@@ -1591,7 +1591,7 @@ func downloadRow(d DownloadView) templ.Component {
 		ctx = templ.InitializeContext(ctx)
 		ctx = templ.ClearChildren(ctx)
 		id := rowID(string(d.Row.OwnerKind), d.Row.Owner.Name, d.Row.Entry.GetId())
-		head, sub := headline(downloadTitle(d.Row), d.Row.OwnerKind)
+		head, sub := downloadHeadline(d.Row)
 		templ_7745c5c3_Err = activityRow(activityRowView{
 			Attrs: templ.Attributes{
 				"data-download": d.Row.Entry.GetId(),
@@ -1822,9 +1822,9 @@ func downloadInfo(id string, d DownloadView) templ.Component {
 					return templ_7745c5c3_Err
 				}
 				var templ_7745c5c3_Var69 string
-				templ_7745c5c3_Var69, templ_7745c5c3_Err = templ.JoinStringErrs(string(d.Row.OwnerKind) + " " + d.Row.Owner.Name)
+				templ_7745c5c3_Var69, templ_7745c5c3_Err = templ.JoinStringErrs(ownerLabel(d.Row))
 				if templ_7745c5c3_Err != nil {
-					return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/activity.templ`, Line: 575, Col: 134}
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/activity.templ`, Line: 575, Col: 103}
 				}
 				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var69))
 				if templ_7745c5c3_Err != nil {
@@ -1963,9 +1963,18 @@ func expectedFiles(r DownloadRow) []string {
 		out = append(out, "#"+n)
 	}
 	if len(out) == 0 {
-		out = append(out, r.Owner.Name)
+		out = append(out, ownerLabel(r))
 	}
 	return out
+}
+
+// ownerLabel is the item a grab is for as a person names it: its title in
+// the library, else its name (never "series <key>").
+func ownerLabel(r DownloadRow) string {
+	if r.OwnerTitle != "" {
+		return r.OwnerTitle
+	}
+	return r.Owner.Name
 }
 
 // expectedLabel heads a grab's expected files: how many, when a pack.
@@ -2107,7 +2116,7 @@ func downloadActions(id string, r DownloadRow) templ.Component {
 						var templ_7745c5c3_Var76 string
 						templ_7745c5c3_Var76, templ_7745c5c3_Err = templ.JoinStringErrs(acts[0].Label)
 						if templ_7745c5c3_Err != nil {
-							return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/activity.templ`, Line: 706, Col: 42}
+							return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/activity.templ`, Line: 715, Col: 42}
 						}
 						_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var76))
 						if templ_7745c5c3_Err != nil {
@@ -2186,7 +2195,7 @@ func downloadActions(id string, r DownloadRow) templ.Component {
 								var templ_7745c5c3_Var80 string
 								templ_7745c5c3_Var80, templ_7745c5c3_Err = templ.JoinStringErrs(a.Label)
 								if templ_7745c5c3_Err != nil {
-									return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/activity.templ`, Line: 722, Col: 16}
+									return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/activity.templ`, Line: 731, Col: 16}
 								}
 								_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var80))
 								if templ_7745c5c3_Err != nil {
@@ -2521,7 +2530,7 @@ func fileInfo(id string, r ActivityFileRow) templ.Component {
 					var templ_7745c5c3_Var91 string
 					templ_7745c5c3_Var91, templ_7745c5c3_Err = templ.JoinStringErrs(r.Message)
 					if templ_7745c5c3_Err != nil {
-						return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/activity.templ`, Line: 821, Col: 66}
+						return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/activity.templ`, Line: 830, Col: 66}
 					}
 					_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var91))
 					if templ_7745c5c3_Err != nil {

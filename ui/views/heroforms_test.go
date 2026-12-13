@@ -46,7 +46,15 @@ func requireNoNativePost(t *testing.T, page, html string) {
 		bar++
 		require.Contains(t, f, `hx-post=`, "%s: %s", page, f)
 		require.Contains(t, f, `hx-sync="#action-status:drop"`, "%s: %s", page, f)
-		require.Contains(t, f, `hx-disabled-elt=`, "%s: %s", page, f)
+		// A button of the form's own (form="<id>") is what hx-disabled-elt disables; a form that
+		// stands beside the "…" menu (a menu row submits it) has none, and claims no disable, or
+		// htmx logs "hx-disabled-elt ... returned no matches" at every use (R3-overlay-B3).
+		id := regexp.MustCompile(`\bid="([^"]+)"`).FindStringSubmatch(f)
+		if id != nil && strings.Contains(html, ` form="`+id[1]+`"`) {
+			require.Contains(t, f, `hx-disabled-elt=`, "%s: %s", page, f)
+		} else if id != nil {
+			require.NotContains(t, f, `hx-disabled-elt=`, "%s: a host form claims no disable: %s", page, f)
+		}
 		require.Contains(t, f, `hx-target="#action-status"`, "%s: %s", page, f)
 	}
 	require.Positive(t, bar, "%s: no action form found", page)

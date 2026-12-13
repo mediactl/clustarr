@@ -48,7 +48,7 @@ templ DownloadImport(r DownloadRow, inspect, execute *schema.ImportRecord) {
 	@Layout("Import") {
 		<h1 class="mb-2 wrap-anywhere">{ downloadTitle(r) }</h1>
 		<p class="mb-4 text-sm text-muted-foreground">
-			<a class="underline" href={ templ.SafeURL(ownerURL(r)) }>{ string(r.OwnerKind) + " " + r.Owner.Name }</a>
+			<a class="underline" href={ templ.SafeURL(ownerURL(r)) }>{ ownerLabel(r) }</a>
 			if imp := r.Entry.GetImport(); imp != nil {
 				{ " · import: " + downloadImportDetail(imp) }
 			}

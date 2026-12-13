@@ -23,6 +23,9 @@ import (
 	"database/sql"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"regexp"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -125,4 +128,79 @@ func TestLogoRouteServesTheStoredCopyAndRefusesABadHash(t *testing.T) {
 	rec = httptest.NewRecorder()
 	ui.NewServer(t.Context(), ui.Options{}).Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, views.LogoPath(views.ProviderKey(key), src), nil))
 	assert.Equal(t, http.StatusNotFound, rec.Code, "no store, no logo")
+}
+
+// Live TV's bottom surfaces are sheets by construction (the designer's
+// ruling R3-overlay-B5, 2026-12-08; style guide §4.5.4, "Other bottom
+// surfaces"): under their sheet widths the filter and the inspector are
+// views.Sheet dialogs, which livetv.js fills with the page's one set of
+// filter fields or its one playlist pane; no hand-made frame is left in
+// input.css. Edit Channel is built as its bulk sibling, and every Live TV
+// opener names the sheet its pending frame stands for.
+func TestLiveTVBottomSurfacesAreSheets(t *testing.T) {
+	srv, _ := channelsFixture(t)
+	body := get(t, srv, "/livetv/channels").Body.String()
+
+	requireTag(t, body, `id="channels-filter-sheet"`, `data-filter-sheet`, `data-form-dialog="sm"`, `data-sheet="details"`)
+	requireTag(t, body, `id="channels-inspector-sheet"`, `data-inspector-sheet`, `data-form-dialog="md"`, `data-sheet="details"`)
+	filter := upTo(t, from(t, body, `id="channels-filter-sheet"`), `data-modal-body`)
+	assert.Contains(t, filter, ">Filter<")
+	assert.Contains(t, filter, "data-sheet-done")
+	inspector := upTo(t, from(t, body, `id="channels-inspector-sheet"`), `data-modal-body`)
+	assert.Contains(t, inspector, ">Add Channels<")
+	// One set of fields, one pane: livetv.js moves them, never copies.
+	assert.Equal(t, 1, strings.Count(body, "data-filter-fields"))
+	assert.Equal(t, 1, strings.Count(body, `id="playlist-pane"`))
+	assert.NotContains(t, body, "data-filter-done", "the popover has no Done; the sheet's bar has it")
+	for _, m := range regexp.MustCompile(`<input type="(?:radio|checkbox)" name="(?:state|noguide|nologo|offplex)"[^>]*>`).FindAllString(body, -1) {
+		assert.Contains(t, m, `form="channels-filter"`, "a field outside the form still posts with it: %s", m)
+	}
+	requireTag(t, body, `id="channels-filter"`, `hx-select-oob="#channels-summary,#channels-filter-count,#channels-filter-reset"`)
+	assert.Contains(t, body, `id="channels-filter-reset"`)
+
+	// The openers' pending frames read their sheets' titles.
+	requireTag(t, body, `id="open-iptvchannels-media-argon-tv-espn"`, `data-sheet-title="Edit Channel"`)
+	requireTag(t, body, `hx-get="/livetv/channels/media/argon-tv-espn/epg"`, `data-sheet-title="Guide Channel"`)
+
+	// Edit Channel: every group is a sheet group header over one sheet
+	// group, the Active switch before its label (row-reverse draws the
+	// label leading), and the form novalidate.
+	req := httptest.NewRequest(http.MethodGet, "/livetv/channels/media/argon-tv-espn/edit", nil)
+	req.Header.Set("Hx-Request", "true")
+	rec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, req)
+	require.Equal(t, http.StatusOK, rec.Code)
+	sheet := rec.Body.String()
+	requireTag(t, sheet, `id="channel-sheet"`, "novalidate")
+	assert.NotContains(t, sheet, "data-filter-rows")
+	assert.NotContains(t, sheet, "data-group-header")
+	heads := regexp.MustCompile(`<h3 data-sheet-group-header>([^<]*)</h3>\s*<div data-sheet-group[ >]`).FindAllStringSubmatch(sheet, -1)
+	var names []string
+	for _, h := range heads {
+		names = append(names, h[1])
+	}
+	assert.Equal(t, []string{"General", "Guide", "Stream", "Advanced"}, names, "every group a header over one sheet group")
+	assert.Equal(t, len(heads), strings.Count(sheet, "data-sheet-group>")+strings.Count(sheet, "data-sheet-group "), "no group without its header")
+	assert.Less(t, strings.Index(sheet, `id="channel-active"`), strings.Index(sheet, `for="channel-active"`), "the switch precedes its label")
+	requireTag(t, sheet, `hx-get="/livetv/channels/media/argon-tv-espn/epg"`, `data-sheet-title="Guide Channel"`)
+	requireTag(t, sheet, `data-channel-all-settings`, `data-sheet-title="Edit Channel"`)
+	for _, route := range []string{"category", "plex"} {
+		if i := strings.Index(sheet, `/argon-tv-espn/`+route+`"`); i >= 0 {
+			want := map[string]string{"category": "Category", "plex": "Plex Lineup"}[route]
+			requireTag(t, sheet, `/argon-tv-espn/`+route+`"`, `data-sheet-title="`+want+`"`)
+		}
+	}
+
+	js := get(t, srv, "/static/livetv.js").Body.String()
+	// The sheet's changes push no history while it is up (an htmx push
+	// there loses modal.js's sheet entry), one entry is pushed at close,
+	// and Reset clears the fields in place.
+	for _, hook := range []string{`"channels-filter-sheet"`, `"channels-inspector-sheet"`, "window.templ.dialog.open(el, opener)", "htmx.trigger(f, \"change\")", "clearInspector();", "holdHistory(true);", `f.setAttribute("hx-history", "false");`, `closest("[data-filter-reset]")`} {
+		assert.Contains(t, js, hook)
+	}
+	css, err := os.ReadFile("static/input.css")
+	require.NoError(t, err)
+	for _, gone := range []string{"[data-filter-panel][data-closing]", "html[data-inspector-closing] [data-channels-inspector]", "[data-filter-panel-bar] [data-filter-done]", "[data-channel-sheet] [data-group-header]"} {
+		assert.NotContains(t, string(css), gone, "the Sheet supplies this frame now")
+	}
 }

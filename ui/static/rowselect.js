@@ -266,12 +266,33 @@
     if (t.closest("[data-rows-clear]")) clear();
   });
 
-  document.addEventListener("keydown", function (e) {
-    if (e.key !== "Escape" || e.defaultPrevented || selected.size === 0) return;
-    if (e.target.closest && e.target.closest("input, textarea, select, [contenteditable]")) return;
-    if (document.querySelector('[role="dialog"]:not([hidden]), [role="alertdialog"]:not([hidden]), [role="menu"]:not([hidden]), [role="listbox"]:not([hidden])')) return;
-    clear();
-  });
+  // Escape does what Done does (R3-item-video-10, 2026-12-13): it clears the
+  // ticks and leaves Select mode, with something ticked or not, and focus
+  // returns to the Select toggle. Not while an overlay is open (it closes
+  // first: a dialog or sheet, a menu, a listbox; library.js's test, never a
+  // bare [role=dialog], which the always-present sidebar sheet matches), nor
+  // in a field. Captured, so the test sees the overlay before it closes.
+  var OPEN_OVERLAY =
+    '[data-slot$="dialog-content"][data-open], [data-slot="sheet-content"][data-open], [data-slot$="menu-content"][data-open], [data-slot="select-content"][data-open], [role="menu"][data-open], [role="listbox"][data-open]';
+  document.addEventListener(
+    "keydown",
+    function (e) {
+      if (e.key !== "Escape" || e.defaultPrevented) return;
+      var scopes = document.querySelectorAll("[data-select-scope][data-selecting]");
+      if (scopes.length === 0 && selected.size === 0) return;
+      if (e.target.closest && e.target.closest("input, textarea, select, [contenteditable]")) return;
+      if (document.querySelector(OPEN_OVERLAY)) return;
+      var toggle = null;
+      scopes.forEach(function (scope) {
+        var t = scope.querySelector("[data-select-toggle]");
+        if (t) setSelecting(scope, t, false);
+        toggle = toggle || t;
+      });
+      clear();
+      if (toggle && toggle.offsetParent !== null) toggle.focus();
+    },
+    true,
+  );
 
   // The bar's verbs, and a dialog's form marked data-rows-form, post the
   // selection.
@@ -302,17 +323,22 @@
 
   // Select mode: a list's Select shows its rows' marks and reads Done;
   // Done hides them and clears what they selected.
+  function setSelecting(scope, t, on) {
+    scope.toggleAttribute("data-selecting", on);
+    t.setAttribute("aria-pressed", on ? "true" : "false");
+    var sw = t.querySelector("[data-select-word]"), dw = t.querySelector("[data-done-word]");
+    if (sw) sw.hidden = on;
+    if (dw) dw.hidden = !on;
+  }
   document.addEventListener("click", function (e) {
     var t = e.target.closest && e.target.closest("[data-select-toggle]");
     if (!t) return;
     var scope = t.closest("[data-select-scope]");
     if (!scope) return;
     var on = !scope.hasAttribute("data-selecting");
-    scope.toggleAttribute("data-selecting", on);
-    t.setAttribute("aria-pressed", on ? "true" : "false");
-    var sw = t.querySelector("[data-select-word]"), dw = t.querySelector("[data-done-word]");
-    if (sw) sw.hidden = on;
-    if (dw) dw.hidden = !on;
+    setSelecting(scope, t, on);
     if (!on) clear();
+    // Select keeps the focus on the toggle, which now reads Done.
+    if (document.activeElement !== t) t.focus();
   });
 })();

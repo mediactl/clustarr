@@ -23,6 +23,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -151,38 +152,84 @@ func TestImportListsEventsStreamReflectsAChangeBetweenTicks(t *testing.T) {
 // of the fragment again and the page swapped it
 // (R2-orch-import-lists-stream-resends: the import lists' switches). Two
 // rechecks over the same data send one frame, for each streamed fragment.
+//
+// Nor does the time (R3-content-B2, 2026-12-13): a relative time the server
+// wrote ("next in 14m") re-sent the import lists' grid at every minute. The
+// lists' last and next syncs are set to cross a minute's words while the
+// stream is open ("just now" to "1m ago", "in 1m" to "any moment"), and the
+// server's clock moves 61 s at every read; still one frame, its times the
+// instants for livetv.js to word.
+//
+// The streams it covers are every one that sends a page's content: the two
+// fragments (streamFragment) and a library tab's manifest
+// (handleLibraryEvents). GET /events/art sends an image's key when its
+// bytes change, nothing the clock or a render could vary.
 func TestAStreamSendsNothingWhenNothingChanged(t *testing.T) {
-	for event, objs := range map[string][]client.Object{
-		"import-lists": {importList("default", "list-a", nil), importList("default", "list-b", nil)},
-		"unmatched": {unmatchedScan("default", "scan-a", "movies",
-			catalogv1.UnmatchedFile{Path: "a.mkv", Reason: "no embedded id"}, catalogv1.UnmatchedFile{Path: "b.mkv", Reason: "no embedded id"})},
+	for event, tc := range map[string]struct {
+		path string
+		objs []client.Object
+	}{
+		"import-lists": {"/events/import-lists", []client.Object{importList("default", "list-a", nil), importList("default", "list-b", nil)}},
+		"unmatched": {"/events/unmatched", []client.Object{unmatchedScan("default", "scan-a", "movies",
+			catalogv1.UnmatchedFile{Path: "a.mkv", Reason: "no embedded id"}, catalogv1.UnmatchedFile{Path: "b.mkv", Reason: "no embedded id"})}},
+		"library-manifest": {"/events/library/movies", mixedMovies("default")},
 	} {
 		t.Run(event, func(t *testing.T) {
-			c := libraryClient(t, objs...)
+			c := libraryClient(t, tc.objs...)
 			srv := ui.NewServer(t.Context(), withData(t, ui.Options{Namespace: "default", LibraryRecheck: 40 * time.Millisecond}, c, "default"))
+			var reads atomic.Int64
+			ui.SetNowForTest(srv, func() time.Time {
+				return time.Now().Add(time.Duration(reads.Add(1)) * 61 * time.Second)
+			})
 			httpSrv := httptest.NewServer(srv.Handler())
 			defer httpSrv.Close()
 
-			ctx, cancel := context.WithTimeout(context.Background(), 700*time.Millisecond)
+			window := 700 * time.Millisecond
+			if event == "import-lists" {
+				// A status keeps whole seconds: the last sync 58 s before this
+				// second and the next one 62 s after it cross their minute
+				// one to two seconds from now, while the stream is open.
+				window = 2500 * time.Millisecond
+				sec := time.Now().Truncate(time.Second)
+				for _, name := range []string{"list-a", "list-b"} {
+					var l catalogv1.ImportList
+					require.NoError(t, c.Get(t.Context(), client.ObjectKey{Namespace: "default", Name: name}, &l))
+					l.Status.LastSyncAt = &metav1.Time{Time: sec.Add(-58 * time.Second)}
+					l.Status.NextSyncAt = &metav1.Time{Time: sec.Add(62 * time.Second)}
+					require.NoError(t, c.Update(t.Context(), &l))
+				}
+			}
+
+			ctx, cancel := context.WithTimeout(context.Background(), window)
 			defer cancel()
-			req, err := http.NewRequestWithContext(ctx, http.MethodGet, httpSrv.URL+"/events/"+event, nil)
+			req, err := http.NewRequestWithContext(ctx, http.MethodGet, httpSrv.URL+tc.path, nil)
 			require.NoError(t, err)
 			resp, err := httpSrv.Client().Do(req)
 			require.NoError(t, err)
 			defer func() { _ = resp.Body.Close() }()
 
 			frames := 0
+			var data strings.Builder
 			reader := bufio.NewReader(resp.Body)
 			for {
 				line, err := reader.ReadString('\n')
 				if strings.HasPrefix(line, "event: "+event) {
 					frames++
 				}
+				data.WriteString(line)
 				if err != nil {
 					break
 				}
 			}
 			require.Equal(t, 1, frames, "the same data rechecked must not be sent again")
+			if event == "import-lists" {
+				sent := data.String()
+				require.Contains(t, sent, `Synced <time data-local="relative" datetime="`, "the instant, for livetv.js to word, a word apart")
+				require.Contains(t, sent, `next <time data-local="relative" data-relative-next`)
+				for _, words := range []string{"just now", " ago", "any moment", "next in "} {
+					require.NotContains(t, sent, words, "no relative time the server wrote")
+				}
+			}
 		})
 	}
 }

@@ -254,6 +254,7 @@ func (s *Server) formPage(r *http.Request, k forms.Kind, root *schema.Field, mod
 		page.Action = "/settings/new/" + k.Slug
 	} else {
 		page.Action, page.DeleteAction = formAction(k, sub.namespace, sub.name)
+		page.ReadOnly = builtIn(sub.spec)
 	}
 	status := http.StatusOK
 	if err != nil {
@@ -262,6 +263,14 @@ func (s *Server) formPage(r *http.Request, k forms.Kind, root *schema.Field, mod
 		logging.FromContext(r.Context()).Error("settings form rejected", "kind", k.Kind, "err", err, "code", page.ErrorCode)
 	}
 	return page, status
+}
+
+// builtIn reports whether a stored spec is a built-in one (a quality
+// profile the chart ships): its CEL rule refuses every change, so its sheet
+// is read-only (R3-settings-5).
+func builtIn(spec map[string]any) bool {
+	b, _ := spec["builtIn"].(bool)
+	return b
 }
 
 // renderForm answers a settings form (owner, 2026-11-17: adding or
@@ -534,9 +543,15 @@ func (s *Server) handleSettingsChoices(w http.ResponseWriter, r *http.Request) {
 	}
 	p := views.SettingsPicker{Name: name, Label: c.Label, Current: r.URL.Query().Get("current")}
 	for _, o := range c.Options {
+		// One unset presentation (R3-settings-14): an optional field's
+		// unset choice is its first row, "None"; a required field has no
+		// such row and its pop-up row reads "Choose…" until chosen.
+		if o.Value == "" && c.Required {
+			continue
+		}
 		name := cmp.Or(o.Label, o.Value)
-		if o.Value == "" && (name == "" || name == "—") {
-			name = "None" // an optional field's unset choice, a menu's "—"
+		if o.Value == "" {
+			name = forms.NoneLabel
 		}
 		p.Choices = append(p.Choices, views.PickerChoice{Value: o.Value, Name: name, Hint: hints[o.Value], When: o.When})
 	}

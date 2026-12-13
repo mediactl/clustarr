@@ -160,7 +160,7 @@ templ linksInline(links []Link) {
 templ linkInline(l Link) {
 	<a href={ templ.URL(l.Href) } target="_blank" rel="noreferrer" class="inline-flex items-center gap-1.5 text-tint hover:opacity-80" data-provider-link={ l.Provider } title={ l.Label }>
 		if brandMark(l.Provider) {
-			<img src={ "/static/providers/" + l.Provider + ".svg" } alt={ l.Label } class="h-3.5 w-auto"/>
+			<img src={ "/static/providers/" + l.Provider + ".svg" } alt={ l.Label } class="h-3.5 w-auto" { markSize(l.Provider)... }/>
 			<span aria-hidden="true">{ l.Label }</span>
 		} else {
 			<span>{ l.Label }</span>
@@ -180,10 +180,36 @@ func brandMark(provider string) bool {
 	return false
 }
 
+// ProviderMarkSize is a provider mark's shape, its file's viewBox (scaled
+// to whole numbers): the width and height attributes a mark's img carries,
+// so a mark drawn at a fixed height with an auto width holds its width
+// before its file lands (R3-item-video-1, 2026-12-09: an IMDb mark at 0
+// wide moved the hero's facts and links sideways when it landed).
+// TestEveryProviderMarkHoldsItsShape reads each file against it.
+func ProviderMarkSize(provider string) (w, h int) {
+	switch provider {
+	case ProviderIMDb:
+		return 2118, 966
+	case ProviderTMDB:
+		return 240, 173
+	case ProviderTVDB:
+		return 100, 54
+	}
+	return 24, 24
+}
+
+// markSize is ProviderMarkSize as an img's attributes.
+func markSize(provider string) templ.Attributes {
+	w, h := ProviderMarkSize(provider)
+	return templ.Attributes{"width": fmt.Sprint(w), "height": fmt.Sprint(h)}
+}
+
 // linksMore is the rest of an item's links behind one "More" text
 // pull-down (2026-12-08, round 2; a "Links" pill under the "Links" label
 // until then): the word in the tint with a chevron, shadcn-templ's
-// dropdown menu, each row its provider's mark and name.
+// dropdown menu, each row its provider's mark and name; the marks stand in
+// one leading column 16 wide (h-4 w-4, object-contain), so every title
+// starts at one x (R3-overlay-B3).
 templ linksMore(links []Link) {
 	@dropdownmenu.DropdownMenu(dropdownmenu.Props{ID: "provider-links"}) {
 		@button.Button(button.Props{
@@ -198,7 +224,7 @@ templ linksMore(links []Link) {
 			for _, l := range links {
 				@dropdownmenu.Item(dropdownmenu.ItemProps{Href: l.Href, Attributes: templ.Attributes{"target": "_blank", "rel": "noreferrer", "data-provider-link": l.Provider, "title": l.Label}}) {
 					if l.Provider != "" {
-						<img src={ "/static/providers/" + l.Provider + ".svg" } alt="" class="h-4 w-6 object-contain"/>
+						<img src={ "/static/providers/" + l.Provider + ".svg" } alt="" width="16" height="16" class="h-4 w-4 shrink-0 object-contain"/>
 					} else {
 						@icon.Icon("external-link")()
 					}
@@ -214,7 +240,7 @@ templ providerMarks(links []Link) {
 	for _, l := range links {
 		<a href={ templ.URL(l.Href) } target="_blank" rel="noreferrer" title={ l.Label } data-provider-link={ l.Provider } class="inline-flex items-center opacity-90 transition-opacity hover:text-foreground hover:opacity-100 [&_svg]:size-5">
 			if l.Provider != "" {
-				<img src={ "/static/providers/" + l.Provider + ".svg" } alt={ l.Label } class="h-5 w-auto"/>
+				<img src={ "/static/providers/" + l.Provider + ".svg" } alt={ l.Label } class="h-5 w-auto" { markSize(l.Provider)... }/>
 			} else {
 				@icon.Icon("external-link")()
 				<span class="sr-only">{ l.Label }</span>
@@ -313,20 +339,34 @@ templ heroArt(backdrop string) {
 // (a phone; a tablet's hero is wider) and is not drawn from there up, where
 // the poster, the title and the facts sit side by side. No fanart, no
 // banner: the hero keeps its poster and title.
+//
+// With a logo the title in type is drawn too, after it, in the logo's box
+// and hidden (R3-item-video-6, 2026-12-09): it shows while the logo waits
+// (art.js's data-art-wait, a second after the page settled) or once it
+// failed, so the page never reads as untitled; a logo that lands within the
+// second never shows it. The heading carries the name for a screen reader.
+// The logo's box is 6rem by 72% from the first frame, its art contained at
+// its foot, and a failed logo keeps it, so neither its landing nor its
+// failure moves anything.
 templ heroBanner(backdrop, logo, title string) {
 	if backdrop != "" {
 		<div data-hero-banner class="relative aspect-[5/4] overflow-hidden max-sm:-mt-16 @2xl/hero:hidden">
 			<img src={ templ.URL(backdrop) } alt="" class="size-full [mask-image:linear-gradient(to_bottom,black_45%,transparent_98%)] object-cover object-[center_20%]"/>
 			<div class="absolute inset-x-0 bottom-0 flex justify-center px-8 pb-3">
 				if logo != "" {
-					<img data-hero-logo src={ templ.URL(logo) } alt={ title } class="max-h-24 max-w-[72%] object-contain drop-shadow-[0_2px_14px_rgba(0,0,0,0.75)]"/>
+					<img data-hero-logo src={ templ.URL(logo) } alt={ title } class="h-24 w-[72%] object-contain object-bottom drop-shadow-[0_2px_14px_rgba(0,0,0,0.75)]"/>
+					<span data-hero-banner-title aria-hidden="true" class={ "absolute inset-x-8 bottom-3 " + heroBannerTitleClass }>{ title }</span>
 				} else {
-					<span data-hero-banner-title class="line-clamp-2 text-center text-3xl font-bold text-balance drop-shadow-[0_2px_14px_rgba(0,0,0,0.75)]">{ title }</span>
+					<span data-hero-banner-title class={ heroBannerTitleClass }>{ title }</span>
 				}
 			</div>
 		</div>
 	}
 }
+
+// heroBannerTitleClass is the banner's title in type: an item's with no
+// logo, and the stand-in drawn while its logo waits or once it failed.
+const heroBannerTitleClass = "line-clamp-2 text-center text-3xl font-bold text-balance drop-shadow-[0_2px_14px_rgba(0,0,0,0.75)]"
 
 // Detail is everything an item's page shows beyond its library card.
 type Detail struct {
@@ -593,9 +633,9 @@ func lone(ctx context.Context, more []templ.Component) (rest []templ.Component, 
 }
 
 // actionSet lays a page's own bar out as ItemActions does (episode,
-// issue): search the primary action while the item is wanted, else
-// refresh; the interactive search a circle; the other of the two and the
-// rest in the "…" popover.
+// issue): search the primary action while the item is wanted (rowSearchFirst,
+// the one rule searchFirst is), else refresh; the interactive search a
+// circle; the other of the two and the rest in the "…" popover.
 func actionSet(name string, wanted bool, monitor, refresh, search, interactive templ.Component, rest ...templ.Component) templ.Component {
 	face, other := refresh, search
 	if wanted {
@@ -632,6 +672,14 @@ func primaryAction(d Detail, actions []Action) Action {
 // cutoff is not lacking one, nor is a grab in flight.
 func searchFirst(li cards.LibraryItem) bool {
 	return cards.LeafWanted(li.Monitored, li.Phase) && cards.LibraryStatus(li) == "missing"
+}
+
+// rowSearchFirst is searchFirst for a page whose item is a row of its
+// container's (an episode, an issue: R3-carried-review-05e-3): monitored,
+// its phase not Unmonitored, and its status "missing". A file below its
+// cutoff is not lacking one, nor is a grab in flight.
+func rowSearchFirst(monitored bool, phase string, status RowStatus) bool {
+	return cards.LeafWanted(monitored, phase) && status.Kind == "missing"
 }
 
 // actionRow lays the bar's parts out: the primary capsule (gold when it is
@@ -923,14 +971,18 @@ templ hero(d Detail) {
 				</div>
 				<div class={ "min-w-0 flex-1", templ.KV("@2xl/hero:max-w-[64%]", d.Backdrop != "") }>
 					<div class="flex items-start justify-between gap-4">
-						<div class="flex min-w-0 items-center gap-3">
+						<div class="relative flex min-w-0 items-center gap-3">
 							// The title: its logo where the hero has no poster (a
 							// tablet, as the Plex apps), the title in type beside
 							// the poster on the web (as Plex Web) and for an item
 							// with no logo; a phone's is in its banner. The heading
-							// stays for a screen reader throughout.
+							// stays for a screen reader throughout, and is drawn in
+							// the logo's place while the logo waits or once it
+							// failed (input.css). The logo's box is 9rem tall from
+							// the first frame and a failed logo keeps it, so neither
+							// its landing, its failure nor the type moves anything.
 							if d.Logo != "" {
-								<img data-hero-logo src={ templ.URL(d.Logo) } alt={ li.Title } class="hidden max-h-36 max-w-[min(26rem,80%)] object-contain object-left drop-shadow-[0_2px_14px_rgba(0,0,0,0.7)] @2xl/hero:block"/>
+								<img data-hero-logo src={ templ.URL(d.Logo) } alt={ li.Title } class="hidden h-36 max-w-[min(26rem,80%)] object-contain object-left-bottom drop-shadow-[0_2px_14px_rgba(0,0,0,0.7)] @2xl/hero:block"/>
 							}
 							<h1 data-display class={ "line-clamp-3 min-w-0 pb-1 text-balance wrap-anywhere ", templ.KV("@max-2xl/hero:sr-only", d.Backdrop != "" && d.Logo == ""), templ.KV("sr-only", d.Logo != "") }>{ li.Title }</h1>
 						</div>
@@ -1070,14 +1122,21 @@ templ fact(key, label string) {
 // not, and the form that flips it. In the "…" (actionMenu: its overflow
 // twin, overflowTwin) it is a row saying what pressing it does.
 templ monitorBookmark(li cards.LibraryItem) {
+	@bookmarkCircle(libraryActionURL(li, "monitor"), libraryDetailPath(li), li.Monitored)
+}
+
+// bookmarkCircle is every hero's bookmark (monitorBookmark, and an
+// episode's and an issue's, R3-carried-review-05e-3): the form posting to
+// action and returning to back, its glyph unwrapped, or in the "…" its row.
+templ bookmarkCircle(action, back string, monitored bool) {
 	if actionMode(ctx) == actionMenu {
-		@actionMenuItem(bookmarkGlyph(li.Monitored), bookmarkLabel(li.Monitored), nil, false)
+		@actionMenuItem(bookmarkGlyph(monitored), bookmarkLabel(monitored), nil, false)
 	} else {
-		<form method="post" action={ templ.URL(libraryActionURL(li, "monitor")) } class="contents" { bookmarkFormAttrs(libraryActionURL(li, "monitor"))... }>
-			<input type="hidden" name="return" value={ libraryDetailPath(li) }/>
-			<input type="hidden" name="monitored" value={ fmt.Sprintf("%t", !li.Monitored) }/>
-			@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantGhost, Size: button.SizeIconSm, Attributes: templ.Attributes{"data-action": "set-monitored", "aria-label": bookmarkLabel(li.Monitored), "title": bookmarkLabel(li.Monitored)}}) {
-				if li.Monitored {
+		<form method="post" action={ templ.URL(action) } class="contents" { bookmarkFormAttrs(action)... }>
+			<input type="hidden" name="return" value={ back }/>
+			<input type="hidden" name="monitored" value={ fmt.Sprintf("%t", !monitored) }/>
+			@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantGhost, Size: button.SizeIconSm, Attributes: templ.Attributes{"data-action": "set-monitored", "aria-label": bookmarkLabel(monitored), "title": bookmarkLabel(monitored)}}) {
+				if monitored {
 					@icon.Icon("bookmark")(icon.Props{Class: "fill-current"})
 				} else {
 					@icon.Icon("bookmark")()

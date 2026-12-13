@@ -197,24 +197,51 @@
     p.input.setAttribute("aria-expanded", "true");
     place(p);
   }
-  document.addEventListener("click", function (e) {
-    var b = e.target.closest && e.target.closest("[data-search-scope] [data-scope]");
-    if (!b) return;
+  // choose makes b the scope: checked, the group's one tab stop (a roving
+  // tabindex), and the find follows it. A press takes the focus back to
+  // the field (the phone's keyboard stays up); a key (Space, Enter, an
+  // arrow) leaves it on the radio, as a radio group does (2026-12-13,
+  // R3-lens-input-5: Space sent the focus to the field).
+  function choose(b, keep) {
+    carried = false;
     var sc = b.closest("[data-search-scope]");
     sc.querySelectorAll("[data-scope]").forEach(function (x) {
       var on = x === b;
       x.toggleAttribute("data-active", on);
       x.setAttribute("aria-checked", on ? "true" : "false");
+      x.setAttribute("tabindex", on ? "0" : "-1");
     });
+    if (keep) b.focus({ preventScroll: true });
     var p = parts(b);
     if (!p) return;
-    p.input.focus({ preventScroll: true });
+    if (!keep) p.input.focus({ preventScroll: true });
     if (b.getAttribute("data-scope") === "add") addRow(p);
     else if (p.input.value.trim()) htmx.trigger(p.input, "search");
+  }
+  document.addEventListener("click", function (e) {
+    var b = e.target.closest && e.target.closest("[data-search-scope] [data-scope]");
+    if (!b) return;
+    // detail 0: the button's own Space or Enter.
+    choose(b, e.detail === 0);
+  });
+  document.addEventListener("keydown", function (e) {
+    var b = e.target.closest && e.target.closest("[data-search-scope] [data-scope]");
+    if (!b || e.altKey || e.ctrlKey || e.metaKey) return;
+    var step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
+    if (!step) return;
+    e.preventDefault();
+    var all = Array.prototype.slice.call(b.closest("[data-search-scope]").querySelectorAll("[data-scope]"));
+    var next = all[(all.indexOf(b) + step + all.length) % all.length];
+    if (next) choose(next, true);
   });
   document.addEventListener("htmx:beforeRequest", function (e) {
     var el = e.detail && e.detail.elt;
     if (!el || !el.matches || !el.matches("[data-find-input]")) return;
+    // A query a rotation carried in waits for the reader (carryQuery).
+    if (carried) {
+      e.preventDefault();
+      return;
+    }
     if (scopeOf(el).mode !== "add") return;
     e.preventDefault();
     var p = parts(el);
@@ -354,11 +381,24 @@
   // field the new width shows -- the tablet shell's, else the sidebar's, one
   // element that stands in the sheet only on a phone -- not focused, with no
   // results open. Rotating back does not reopen the phone's search.
+  //
+  // The carry sets the value only (2026-12-13, R3-carried-overlay-B5-regression-1):
+  // a find the typing had queued (hx-trigger's delay) still fired after the
+  // rotation, and its answer opened the results under a field the new
+  // width had moved off screen, where Escape (which the field alone heard)
+  // could not close them. carried holds every find of the field until the
+  // reader types in it again, and the results of the field left close.
+  var carried = false;
   function carryQuery() {
     var i = input();
     if (!i) return;
+    carried = true;
     // An answer still on its way would open the results under the new field.
     if (window.htmx) window.htmx.trigger(i, "htmx:abort");
+    document.querySelectorAll("[data-find]").forEach(function (root) {
+      var p = parts(root);
+      if (p && p.results) close(p);
+    });
     if (searching()) {
       // finishSearch puts the query back when the sheet has gone.
       carry = i.value;
@@ -384,12 +424,27 @@
   // count is cleared here.
   document.addEventListener("input", function (e) {
     if (!e.target.matches || !e.target.matches("[data-find-input]")) return;
+    // The reader typed: the field finds again.
+    if (e.isTrusted) carried = false;
     var p = parts(e.target);
     if (p && p.count && e.target.value.trim() === "") p.count.textContent = "";
   });
 
+  // Escape closes an open results list wherever the focus stands (2026-12-13,
+  // R3-carried-overlay-B5-regression-1): a list a rotation left open had
+  // nothing that heard the key. The field's own Escape is below.
+  document.addEventListener("keydown", function (e) {
+    if (e.key !== "Escape" || (e.target.matches && e.target.matches("[data-find-input]"))) return;
+    document.querySelectorAll("[data-find]").forEach(function (root) {
+      var p = parts(root);
+      if (p && p.results && p.results.children.length) close(p);
+    });
+  });
+
   document.addEventListener("keydown", function (e) {
     if (!e.target.matches || !e.target.matches("[data-find-input]")) return;
+    // A key in the field is the reader's: a carried query finds again.
+    if (e.isTrusted && e.key !== "Escape" && e.key !== "Tab") carried = false;
     var p = parts(e.target);
     if (!p) return;
     var opts = options(p);

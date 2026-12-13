@@ -96,8 +96,10 @@ templ listPageMark(ref, edit, label string) {
 	@selectionMark(ref, edit, label, true)
 }
 
+// A mark listselect.js disables (a built-in row, R3-settings-4) is drawn
+// at 30%: aria-disabled, never a :has() on its row.
 templ selectionMark(ref, edit, label string, page bool) {
-	<span data-select-mark role="checkbox" aria-checked="false" tabindex="-1" aria-label={ "Select " + label } data-ref={ ref } data-edit-href={ edit } data-edit-page?={ page }>
+	<span data-select-mark role="checkbox" aria-checked="false" tabindex="-1" class="aria-disabled:opacity-30" aria-label={ "Select " + label } data-ref={ ref } data-edit-href={ edit } data-edit-page?={ page }>
 		@icon.Icon("check")()
 	</span>
 }
@@ -106,10 +108,11 @@ templ selectionMark(ref, edit, label string, page bool) {
 // every field starts at Leave As Is and Save sends only what changed;
 // Delete N is the last group, asked first.
 type BulkSheet struct {
-	// Plural names what is edited ("Indexers"); Action is where Save and
-	// Delete post; Items are the selected rows' namespace/name; Return is
-	// the page the sheet goes back to.
-	Plural, Action, Return string
+	// Plural names what is edited ("Indexers"), Singular one of them
+	// ("Indexer"); Action is where Save and Delete post; Items are the
+	// selected rows' namespace/name; Return is the page the sheet goes back
+	// to.
+	Plural, Singular, Action, Return string
 	Items                  []string
 	// Toggles are the three-way fields: Enabled, or a collection's
 	// visibility, under Group ("General" when empty). None leaves Delete
@@ -148,9 +151,6 @@ templ SettingsBulkSheet(b BulkSheet) {
 			for _, it := range b.Items {
 				<input type="hidden" name="item" value={ it }/>
 			}
-			if len(b.Toggles) == 0 {
-				<p class="px-4 text-footnote text-label-2">{ "Choose one to change its settings. " + b.Plural + " are deleted together here." }</p>
-			}
 			if len(b.Toggles) > 0 {
 				// One platter, a row per field: its name, then Leave As Is,
 				// On and Off (beside it on a sheet's width, under it on a
@@ -174,12 +174,25 @@ templ SettingsBulkSheet(b BulkSheet) {
 }
 
 // bulkDelete is the sheet's last group: "Delete 3 Indexers", asked with
-// the count again.
+// the count again. A kind with no field to edit together (style guide
+// §4.5.6: Delete N alone) says under it where its settings are changed
+// (R3-settings-4).
 templ bulkDelete(b BulkSheet) {
 	{{ what := fmt.Sprintf("Delete %d %s", len(b.Items), b.Plural) }}
 	@button.Button(button.Props{Type: button.TypeButton, Variant: button.VariantGhost, Class: "text-destructive", Attributes: bulkDeleteAttrs(b, what)}) {
 		{ what }
 	}
+	if len(b.Toggles) == 0 {
+		<p data-sheet-note data-bulk-footer>{ "To change settings, edit one " + b.singular() + " at a time." }</p>
+	}
+}
+
+// singular is one of what is edited, for the delete-only footer.
+func (b BulkSheet) singular() string {
+	if b.Singular != "" {
+		return b.Singular
+	}
+	return strings.TrimSuffix(b.Plural, "s")
 }
 
 func bulkDeleteAttrs(b BulkSheet, what string) templ.Attributes {

@@ -115,13 +115,25 @@
   window.addEventListener("scroll", onScroll, { passive: true });
   onScroll();
   var titleObserver = null;
+  // watchTitle reads the page's large title where it stands now, in this
+  // task, and then follows it. A page put back by Back (htmx's history, a
+  // kept library tab) kept the last page's state until the observer's first
+  // report, and an observer left on the last page's title, out of the
+  // document, reported it scrolled away: Add restored at 0 showed its name
+  // twice (R3-add-flow-1, 2026-12-09).
   function watchTitle() {
     if (titleObserver) titleObserver.disconnect();
-    root.removeAttribute("data-title-collapsed");
-    var h = document.querySelector("[data-shell-page] h1");
-    if (!h || !("IntersectionObserver" in window)) return;
-    var bar = document.querySelector("[data-topbar]");
+    titleObserver = null;
+    var h = document.querySelector("#page-body [data-shell-page] h1");
+    if (!h || !("IntersectionObserver" in window)) {
+      root.removeAttribute("data-title-collapsed");
+      return;
+    }
+    var bar = document.querySelector("#page-body [data-topbar]") || document.querySelector("[data-topbar]");
     var top = bar ? bar.getBoundingClientRect().height : 52;
+    // As the observer below reads it: out of the band under the bar, and
+    // above it.
+    root.toggleAttribute("data-title-collapsed", h.getBoundingClientRect().bottom < top);
     titleObserver = new IntersectionObserver(
       function (entries) {
         var e = entries[0];
@@ -131,7 +143,6 @@
     );
     titleObserver.observe(h);
   }
-  watchTitle();
 
   // A hero's actions give way as their row slides under the chrome (the
   // designer, 2026-12-01: its gold capsule and circles glowed through the
@@ -149,7 +160,7 @@
   }
   function watchHeroActions() {
     if (heroObserver) heroObserver.disconnect();
-    var row = document.querySelector("[data-hero] [data-action-bar]");
+    var row = document.querySelector("#page-body [data-hero] [data-action-bar]");
     if (!row || !("IntersectionObserver" in window)) return;
     var top = chromeTop();
     heroObserver = new IntersectionObserver(
@@ -161,7 +172,6 @@
     );
     heroObserver.observe(row);
   }
-  watchHeroActions();
   var resizeQueued = false;
   window.addEventListener("resize", function () {
     if (resizeQueued) return;
@@ -170,12 +180,6 @@
       resizeQueued = false;
       watchHeroActions();
     });
-  });
-  document.addEventListener("htmx:afterSettle", function (e) {
-    if (e.detail && e.detail.target && e.detail.target.id === "page-body") {
-      watchTitle();
-      watchHeroActions();
-    }
   });
 
   // From 768 to 1023px the sidebar is an overlay: a press outside it or a
@@ -415,13 +419,9 @@
 
   // A section strip shows its lit page: scrolled into view on load.
   function revealStrip() {
-    var lit = document.querySelector("[data-section-strip] [data-active]");
+    var lit = document.querySelector("#page-body [data-section-strip] [data-active]");
     if (lit && lit.scrollIntoView) lit.scrollIntoView({ block: "nearest", inline: "center" });
   }
-  revealStrip();
-  document.addEventListener("htmx:afterSettle", function (e) {
-    if (e.detail && e.detail.target && e.detail.target.id === "page-body") revealStrip();
-  });
 
   // An overview clamped to three lines offers "More" only when it is cut.
   function markClamps() {
@@ -430,9 +430,48 @@
       if (p) c.toggleAttribute("data-clamped", p.scrollHeight > p.clientHeight + 2);
     });
   }
-  markClamps();
   window.addEventListener("resize", markClamps);
-  document.addEventListener("htmx:afterSettle", markClamps);
+  // Any other swap (a section's fragment) may bring an overview too.
+  document.addEventListener("htmx:afterSettle", function (e) {
+    if (!(e.detail && e.detail.target && e.detail.target.id === "page-body")) markClamps();
+  });
+
+  // A page's arrival (2026-12-09, the designer's round 3): the same work for
+  // every way a page comes -- a navigation's swap of #page-body (and a kept
+  // library tab put back, which raises its settle), and a page htmx's
+  // history puts back, from its cache or (after the cache miss's swap) from
+  // the server: both raise htmx:historyRestore. The scroll edge, the large
+  // title's state, the hero's actions, the clamped overviews and the strip's
+  // lit page are read from the page as it now stands. The compact title
+  // takes its state at once, never fading from the last page's: its
+  // transition is off (html[data-title-instant]) until the arrival's own
+  // scroll is applied -- htmx restores a cached page's in a timeout,
+  // library.js a kept tab's in this task -- and read again a frame after it.
+  var instant = 0;
+  function arrive() {
+    root.setAttribute("data-title-instant", "");
+    onScroll();
+    watchTitle();
+    watchHeroActions();
+    markClamps();
+    revealStrip();
+    var token = ++instant;
+    setTimeout(function () {
+      requestAnimationFrame(function () {
+        if (token !== instant) return;
+        onScroll();
+        watchTitle();
+        requestAnimationFrame(function () {
+          if (token === instant) root.removeAttribute("data-title-instant");
+        });
+      });
+    }, 0);
+  }
+  arrive();
+  document.addEventListener("htmx:afterSettle", function (e) {
+    if (e.detail && e.detail.target && e.detail.target.id === "page-body") arrive();
+  });
+  document.addEventListener("htmx:historyRestore", arrive);
   document.addEventListener("click", function (e) {
     var more = e.target.closest && e.target.closest("[data-clamp-more]");
     if (more) more.closest("[data-clamp]").setAttribute("data-expanded", "");

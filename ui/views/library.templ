@@ -72,7 +72,7 @@ import (
 // moves are the root folders the bulk bar's Move offers: the other
 // library's, on TV and Anime; none draws no Move.
 templ Library(tab cards.Tab, page LibraryPage, tb LibraryToolbar, rootFolders []*pb.RootFolder, jumpsFor []Jump, moves []AddOption) {
-	@Shell(Chrome{Title: "Library", Crumbs: []Crumb{{Label: "Library", Href: "/library"}, {Label: tabLabel(tab)}}, Tab: tab, HideScrollbar: true}) {
+	@Shell(Chrome{Title: "Library", Crumbs: []Crumb{{Label: "Library", Href: "/library"}, {Label: tabLabel(tab)}}, Tab: tab, HideScrollbar: true, Library: true}) {
 		// hx-history="false": htmx writes no history snapshot while a library
 		// page is in the document (Movies' was 4 MB, about 450 ms at every
 		// navigation away); Back asks the server (2026-12-02).
@@ -235,8 +235,10 @@ templ LibraryRows(tab cards.Tab, page LibraryPage, filtered bool) {
 		@libraryEmpty(tab, page.Kept)
 	}
 	// The column width is the Options menu's poster size
-	// (--library-poster-width, set on <html> by ui/static/library.js).
-	@item.Group(item.GroupProps{Class: "grid grid-cols-3 gap-x-3 gap-y-5 sm:grid-cols-[repeat(auto-fill,minmax(var(--library-poster-width,160px),1fr))] sm:gap-x-4 sm:gap-y-6", Attributes: templ.Attributes{"data-library-grid": true, "data-row-menu": "posters-menu"}}) {
+	// (--library-poster-width, set on <html> by ui/static/library.js); under
+	// 40rem the size is a column count (--library-cols, input.css's phone
+	// rule for [data-library-grid]).
+	@item.Group(item.GroupProps{Class: "grid gap-x-3 gap-y-5 sm:grid-cols-[repeat(auto-fill,minmax(var(--library-poster-width,160px),1fr))] sm:gap-x-4 sm:gap-y-6", Attributes: templ.Attributes{"data-library-grid": true, "data-row-menu": "posters-menu"}}) {
 		@LibraryCards(page.Cards)
 		if page.Kept > len(page.Cards) {
 			@gridPending()
@@ -350,7 +352,7 @@ templ libraryCard(li Card) {
 			data-card-name={ cardLabel(li) }
 			class="absolute inset-0 z-[1] rounded-[inherit] outline-none"
 		></a>
-		<span data-select-mark aria-hidden="true" class="absolute top-2 right-2 z-10 hidden size-6 items-center justify-center rounded-full border-2 border-white/80 bg-black/40 text-primary-foreground shadow group-data-selecting/library:flex group-data-selected/card:border-primary group-data-selected/card:bg-primary">
+		<span data-select-mark aria-hidden="true" class="absolute top-2 right-2 z-10 flex size-6 items-center justify-center rounded-full border-2 border-white/80 bg-black/40 text-primary-foreground shadow group-data-selected/card:border-primary group-data-selected/card:bg-primary">
 			@icon.Icon("check")(icon.Props{Class: "hidden size-4 group-data-selected/card:block"})
 		</span>
 		// The art is the card (owner, 2026-11-17, after the Plex apps'
@@ -543,8 +545,14 @@ templ ActionStatus(message string) {
 // ActionErrorToast is ActionError as a toast, for an action answered into
 // #action-status, the code on the wrapper as ActionError carries it.
 templ ActionErrorToast(code, message string) {
+	@ActionErrorToastTitled("Action failed", code, message)
+}
+
+// ActionErrorToastTitled is ActionErrorToast with the action's own title
+// ("Not Deleted": the Delete alert's failure, R3-overlay-B3).
+templ ActionErrorToastTitled(title, code, message string) {
 	<div data-action-error={ code } role="alert" class="contents">
-		@toast.Toast(toast.Props{Title: "Action failed", Description: message, Type: toast.TypeError, Timeout: 8000})
+		@toast.Toast(toast.Props{Title: title, Description: message, Type: toast.TypeError, Timeout: 8000})
 	</div>
 }
 
@@ -766,31 +774,49 @@ func rescanTitle(tab cards.Tab, enabled bool) string {
 	return "Rescan every " + tabLabel(tab) + " root folder"
 }
 
-// viewMenu is one toolbar menu: a menubar trigger and a menu of links,
-// the current entry checked and, for a sort, marked with its direction.
-// attr names the data attribute each entry carries its key in; disabled
-// (an empty tab) leaves the trigger aria-disabled, opening nothing.
+// viewMenu is one toolbar menu: a menubar trigger and its choices, the
+// current one checked and, for a sort, marked with its direction. attr
+// names the data attribute each entry carries its key in; disabled (an
+// empty tab) leaves the trigger aria-disabled, opening nothing.
+//
+// A view menu's entries are one exclusive choice (2026-12-13, the
+// designer's round 3, R3-lens-input-8; HIG Menus): the vendored menubar's
+// radio group (viewChoices), so assistive technology reads which is
+// current (menuitemradio, aria-checked), as the poster sizes already were.
 templ viewMenu(label, iconName, heading, attr string, choices []Choice, disabled bool) {
 	@toolbarMenu(iconName, label, disabled) {
 		@menubar.Label() {
 			{ heading }
 		}
-		for _, c := range choices {
-			@menubar.Item(menubar.ItemProps{Href: c.Href, Attributes: choiceAttributes(attr, c)}) {
-				if c.Active {
-					@icon.Icon("check")()
-				} else {
-					<span class="size-4"></span>
-				}
-				<span class="flex-1">{ c.Label }</span>
-				switch c.Dir {
-					case "asc":
-						@icon.Icon("arrow-up")()
-					case "desc":
-						@icon.Icon("arrow-down")()
+		@viewChoices(attr, choices) {
+			for _, c := range choices {
+				@menubar.RadioItem(menubar.RadioItemProps{Value: c.Key, Attributes: choiceAttributes(attr, c)}) {
+					<span class="flex-1">{ c.Label }</span>
+					switch c.Dir {
+						case "asc":
+							@icon.Icon("arrow-up")()
+						case "desc":
+							@icon.Icon("arrow-down")()
+					}
 				}
 			}
 		}
+	}
+}
+
+// viewChoices is a view menu's radio group, its value the current choice
+// (none checked when no choice is: a custom filter). It is controlled: the
+// check moves with the page the choice brings, never ahead of it, and
+// ui/static/library.js closes the menu at a choice (data-view-choices).
+templ viewChoices(attr string, choices []Choice) {
+	{{ current := "" }}
+	for _, c := range choices {
+		if c.Active {
+			{{ current = c.Key }}
+		}
+	}
+	@menubar.RadioGroup(menubar.RadioGroupProps{Value: &current, Attributes: templ.Attributes{"data-view-choices": attr}}) {
+		{ children... }
 	}
 }
 
@@ -803,14 +829,11 @@ templ filterMenu(tb LibraryToolbar) {
 		@menubar.Label() {
 			Filter
 		}
-		for _, c := range tb.Filters {
-			@menubar.Item(menubar.ItemProps{Href: c.Href, Attributes: choiceAttributes("data-filter", c)}) {
-				if c.Active {
-					@icon.Icon("check")()
-				} else {
-					<span class="size-4"></span>
+		@viewChoices("data-filter", tb.Filters) {
+			for _, c := range tb.Filters {
+				@menubar.RadioItem(menubar.RadioItemProps{Value: c.Key, Attributes: choiceAttributes("data-filter", c)}) {
+					<span class="flex-1">{ c.Label }</span>
 				}
-				<span class="flex-1">{ c.Label }</span>
 			}
 		}
 		@menubar.Separator()
@@ -856,25 +879,30 @@ templ selectToggle(disabled bool) {
 }
 
 // PosterSize is one of the Options menu's poster sizes: the grid's
-// minimum column width.
+// minimum column width from 40rem, and its column count under 40rem (a
+// phone), where the widths all clamped to the same three columns
+// (2026-12-13, the designer's round 3, R3-grids-other-2: Photos on iPhone
+// sizes its grid by columns).
 type PosterSize struct {
 	Key   string
 	Label string
 	Width string
+	Cols  int
 }
 
 // PosterSizes are Sonarr's three, medium the default.
 var PosterSizes = []PosterSize{
-	{"small", "Small", "120px"},
-	{"medium", "Medium", "160px"},
-	{"large", "Large", "220px"},
+	{"small", "Small", "120px", 4},
+	{"medium", "Medium", "160px", 3},
+	{"large", "Large", "220px", 2},
 }
 
 // optionsMenu is Sonarr's Options: the poster size and whether each card
 // shows its details (monitored and quality profile) under the poster.
 // Both are the reader's own and stay in the browser: ui/static/library.js
 // applies them to every library page from localStorage, setting
-// --library-poster-width and data-library-details on <html>.
+// --library-poster-width, --library-cols and data-library-details on
+// <html>.
 templ optionsMenu(rescan bool) {
 	@toolbarMenu("ellipsis", "Options", false) {
 		@menubar.Item(menubar.ItemProps{Disabled: !rescan, Attributes: templ.Attributes{"data-submit-form": "library-rescan", "data-menu-action": "rescan"}}) {
@@ -887,7 +915,7 @@ templ optionsMenu(rescan bool) {
 		}
 		@menubar.RadioGroup(menubar.RadioGroupProps{DefaultValue: "medium", Attributes: templ.Attributes{"data-poster-sizes": true}}) {
 			for _, sz := range PosterSizes {
-				@menubar.RadioItem(menubar.RadioItemProps{Value: sz.Key, Attributes: templ.Attributes{"data-poster-size": sz.Key, "data-width": sz.Width}}) {
+				@menubar.RadioItem(menubar.RadioItemProps{Value: sz.Key, Attributes: templ.Attributes{"data-poster-size": sz.Key, "data-width": sz.Width, "data-cols": fmt.Sprint(sz.Cols)}}) {
 					{ sz.Label }
 				}
 			}
@@ -971,11 +999,15 @@ templ bulkBar(tab cards.Tab, moves []AddOption) {
 				}
 				if len(moves) > 0 {
 					// An edit sheet, "Cancel | Move N Series | Move" (the
-					// designer's component round, 2026-11-28).
+					// designer's component round, 2026-11-28). Its verb reads
+					// "Moving…" while the post is on its way, and a second
+					// press is dropped (2026-12-13, R3-carried-overlay-B3-copies:
+					// hx-disabled-elt on the verb, hx-sync this:drop), as Add's
+					// and Edit's are.
 					@Sheet(SheetProps{ID: "library-bulk-move", Kind: SheetEdit, Title: "Move " + nounTitle(tab, 2), Size: FormDialogSm,
 						Subtitle: "The root folder a title is stored under decides its library. Its files follow, one at a time, keeping their names.",
-						FormID: "library-bulk-move-form", Submit: "Move", SubmitAttrs: templ.Attributes{"data-action": "bulk-move-confirm"}, Trigger: bulkMoveButton()}) {
-						<form id="library-bulk-move-form" method="post" action={ templ.URL(bulkPath(tab)) } hx-post={ bulkPath(tab) } hx-target="#action-status" hx-swap="innerHTML" data-bulk-form>
+						FormID: "library-bulk-move-form", Submit: "Move", SubmitBusy: "Moving…", SubmitAttrs: templ.Attributes{"data-action": "bulk-move-confirm"}, Trigger: bulkMoveButton()}) {
+						<form id="library-bulk-move-form" method="post" action={ templ.URL(bulkPath(tab)) } hx-post={ bulkPath(tab) } hx-target="#action-status" hx-swap="innerHTML" hx-sync="this:drop" hx-disabled-elt="[type='submit'][form='library-bulk-move-form']" data-bulk-form>
 							<input type="hidden" name="return" value={ "/library/" + string(tab) }/>
 							<input type="hidden" name="action" value="move"/>
 							<div data-sheet-group>
@@ -1132,10 +1164,13 @@ func bulkPath(tab cards.Tab) string { return "/library/" + string(tab) + "/bulk"
 
 // choiceAttributes are a menu entry's attributes: its key under attr, the
 // htmx swap of #library-page the tabs use (so the URL follows and the
-// stream reconnects in the new view) and data-active on the current one.
+// stream reconnects in the new view), sent at the press of the radio item
+// that carries them, its URL again as data-href, and data-active on the
+// current one.
 func choiceAttributes(attr string, c Choice) templ.Attributes {
 	attrs := templ.Attributes{
 		attr:          c.Key,
+		"data-href":   c.Href,
 		"hx-get":      c.Href,
 		"hx-push-url": "true",
 		"hx-target":   "#library-page",

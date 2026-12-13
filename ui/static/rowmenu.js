@@ -17,9 +17,11 @@
 //   copy               copy the row's value (data-rm-value names the attribute)
 //   select             start the list's select mode with the row ticked
 // and when it shows: data-rm-when="attr=value" against the row, a proxy
-// only when its target is there. While a list is selecting there is no
-// menu: a press toggles the row. A row's "…" circle (data-rm-more) opens
-// the same menu for its row.
+// only when its target is there (a poster's are the grid's one action bar,
+// which library.js places in the card for the menu: window.clustarr.cardBar).
+// While a list is selecting there is no menu: a press toggles the row. A
+// row's "…" circle (data-rm-more) opens the same menu for its row. A
+// long-press's lift is consumed, so the menu it opened stays (below).
 (function () {
   "use strict";
 
@@ -78,13 +80,21 @@
   function target(row, item) {
     var sel = item.getAttribute("data-rm-target");
     if (!sel) return null;
-    // A poster's actions are its card's bar, which library.js moves into
-    // the card holding focus.
-    if (row.querySelector("[data-card-link]") && !row.querySelector("[data-card-actions]")) {
-      var link = row.querySelector("[data-card-link]");
-      link.dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
+    // A poster's actions are the grid's one bar (views.cardActionBar), which
+    // library.js places in a card (2026-12-13, the designer's round 3,
+    // R3-grids-other-1): placed silently, with no tooltip, and drawn only by
+    // a hovering pointer or the keyboard's focus (input.css), so on touch
+    // the menu finds Search, Monitor, Refresh & Scan and Delete in the card
+    // and nothing shows beside it. A synthetic focusin placed it only for
+    // the keyboard, so a touch's menu held Select alone.
+    if (posterOf(row) && !row.querySelector("[data-card-actions]")) {
+      var bar = window.clustarr && window.clustarr.cardBar;
+      if (bar) bar.place(row);
     }
     return row.querySelector(sel);
+  }
+  function posterOf(row) {
+    return row && row.querySelector("[data-card-link]") ? row : null;
   }
   function shows(row, item) {
     var when = item.getAttribute("data-rm-when");
@@ -187,7 +197,8 @@
       case "select": {
         var scope = scopeOf(row);
         var toggle = item.getAttribute("data-rm-toggle");
-        var t2 = toggle && (scope.querySelector(toggle) || document.querySelector(toggle));
+        // The page shown's toggle, never a kept tab's (#page-keep).
+        var t2 = toggle && (scope.querySelector(toggle) || (scope.closest("#page-body") || document).querySelector(toggle));
         if (t2 && !selecting(scope, row)) t2.click();
         var mark = item.getAttribute("data-rm-mark");
         setTimeout(function () {
@@ -215,6 +226,23 @@
     }
     var menu = menuFor(scope);
     if (!menu) return;
+    // The browser's own long-press (Chromium's or Android's, at the hold or
+    // at the lift) for the touch whose menu is already open: neither moved
+    // nor toggled.
+    if (e.isTrusted && held && held.row === row && current === row) {
+      e.preventDefault();
+      e.stopPropagation();
+      return;
+    }
+    // It came first (Android's long-press is 400 ms): it opens the menu,
+    // and the touch is the timer's as if it had fired.
+    if (e.isTrusted && press && press.row === row) {
+      clearTimeout(press.timer);
+      held = { row: row, lifted: false };
+      press = null;
+      row._rmTouch = true;
+      swallow = Date.now() + 800;
+    }
     paint(menu, row);
     var id = scope.getAttribute("data-row-menu");
     document.querySelectorAll("[" + TRIGGER + '="' + id + '"]').forEach(function (r) {
@@ -237,7 +265,8 @@
     var ref = refOf(row);
     if (!ref) return row;
     var q = CSS.escape(ref);
-    var hit = document.querySelector('[data-ref="' + q + '"], [data-row-ref="' + q + '"], [data-channel="' + q + '"], [data-hub="' + q + '"]');
+    // The page shown's row, never a kept tab's copy (#page-keep).
+    var hit = (document.getElementById("page-body") || document).querySelector('[data-ref="' + q + '"], [data-row-ref="' + q + '"], [data-channel="' + q + '"], [data-hub="' + q + '"]');
     var scope = hit && scopeOf(hit);
     return (scope && rowOf(hit, scope)) || row;
   }
@@ -254,10 +283,32 @@
     if (!current.hasAttribute("data-context-open")) current.setAttribute("data-context-open", "");
   });
 
+  // A menu opening closes every other context menu first (the vendored
+  // openAt), and each close is announced on its trigger even when that menu
+  // was never open: a kept tab's copy of this menu (#page-keep) names the
+  // same trigger, so its close reached the row being opened and dropped it
+  // (2026-12-13, R3-grids-video-3: after Back and Forward a held poster's
+  // menu closed at the lift). Closes announced inside an open are not this
+  // menu's.
+  var opening = false;
   document.addEventListener("contextmenu-open-change", function (e) {
-    if (e.detail && e.detail.open === false && current) {
+    if (!e.detail || e.detail.open !== true || opening) return;
+    opening = true;
+    queueMicrotask(function () {
+      opening = false;
+    });
+  });
+  document.addEventListener("contextmenu-open-change", function (e) {
+    if (e.detail && e.detail.open === false && current && !opening) {
       keep.disconnect();
       current.removeAttribute("data-context-open");
+      // A touch's menu leaves no bar in the poster: focus comes back to the
+      // card's link as the menu closes, and the bar showed at its focus. An
+      // item chosen places it again before it runs.
+      var scope = scopeOf(current);
+      var menu = scope && menuFor(scope);
+      var bar = window.clustarr && window.clustarr.cardBar;
+      if (menu && menu.hasAttribute("data-rm-touch") && bar && posterOf(current)) bar.park();
       current = null;
     }
   });
@@ -290,39 +341,82 @@
 
   // A long-press on touch (500 ms, cancelled by 10px of movement) is a
   // right-click: iOS fires no contextmenu event of its own.
+  //
+  // The touch that opens a menu is consumed (2026-12-13, the designer's
+  // round 3, R3-grids-video-3): the menu opens under the finger, and at the
+  // lift Chromium sent its compatibility mousedown onto the menu's own
+  // backdrop, which the vendored dismissal took for a press outside and
+  // closed the menu 0 ms after the lift (iOS's mouse events and click come
+  // the same way). held is that touch: its touchend is preventDefault'd, so
+  // no mousedown, mouseup or click follows, and the menu stays until a row
+  // is chosen, a tap lands outside it, or Escape. swallow is the fallback
+  // for a browser whose touchend cannot be cancelled: the click it still
+  // sends within 800 ms is dropped.
   var press = null;
+  var held = null; // { row, lifted }: the touch that opened the menu, until the next press
   var swallow = 0;
   document.addEventListener("pointerdown", function (e) {
+    held = null;
     if (e.pointerType !== "touch") return;
     var scope = scopeOf(e.target);
     if (!scope || !rowOf(e.target, scope)) return;
+    cancel();
     // The menu opens at the press, kept 16px inside the window (it is at
-    // least 250 wide on touch): shifted, never shrunk.
+    // least 250 wide on touch): shifted, never shrunk. The finger's own
+    // point is what movement is measured from (the shifted one cancelled
+    // every press right of 136 px on a phone at the first jitter).
     var x = Math.max(16, Math.min(e.clientX, window.innerWidth - 16 - 250)), y = e.clientY, el = e.target;
     var pressed = rowOf(el, scope);
-    press = { x: x, y: y, timer: setTimeout(function () {
+    press = { x0: e.clientX, y0: e.clientY, row: pressed, timer: setTimeout(function () {
       press = null;
       // A live list may have redrawn the row under the finger.
       var row = el.isConnected ? rowOf(el, scope) : live(pressed);
       if (!row || !row.isConnected) return;
       if (!el.isConnected) el = row;
       row._rmTouch = true;
+      held = { row: row, lifted: false };
       swallow = Date.now() + 800;
       el.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: x, clientY: y }));
+      // No menu opened (a list selecting): the lift is the tap's own.
+      if (current !== row) held = null;
     }, 500) };
   });
   function cancel() {
     if (press) { clearTimeout(press.timer); press = null; }
   }
   document.addEventListener("pointermove", function (e) {
-    if (press && Math.hypot(e.clientX - press.x, e.clientY - press.y) > 10) cancel();
+    if (press && Math.hypot(e.clientX - press.x0, e.clientY - press.y0) > 10) cancel();
   });
   document.addEventListener("pointerup", cancel);
   document.addEventListener("pointercancel", cancel);
   document.addEventListener("scroll", cancel, true);
+  // The lift of the touch that opened a menu: nothing follows it.
+  window.addEventListener("touchend", function (e) {
+    if (!held || held.lifted || e.touches.length) return;
+    held.lifted = true;
+    if (!e.cancelable) return; // swallow stands in
+    e.preventDefault();
+    swallow = 0;
+  }, { capture: true, passive: false });
+  // A press outside an open menu closes it and does nothing else (as iOS
+  // and macOS dismiss a context menu): its click never reaches what lies
+  // under it once the menu's backdrop has gone.
+  var dismissed = -1e9;
+  document.addEventListener("pointerdown", function (e) {
+    var open = !!current && !!document.querySelector("[data-rm-menu][data-open]");
+    dismissed = open && e.button === 0 && !(e.target.closest && e.target.closest("[data-rm-menu]")) ? performance.now() : -1e9;
+  }, true);
+  ["pointercancel", "contextmenu"].forEach(function (name) {
+    document.addEventListener(name, function () {
+      dismissed = -1e9;
+    }, true);
+  });
   // The tap a long-press ends in does not also open the row.
   document.addEventListener("click", function (e) {
-    if (Date.now() < swallow && !(e.target.closest && e.target.closest("[data-rm-menu]"))) {
+    if (!e.isTrusted || (e.target.closest && e.target.closest("[data-rm-menu]"))) return;
+    var late = performance.now() - dismissed < 1500;
+    dismissed = -1e9;
+    if (Date.now() < swallow || late) {
       swallow = 0;
       e.preventDefault();
       e.stopPropagation();

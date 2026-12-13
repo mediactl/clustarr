@@ -376,6 +376,10 @@ func Lookup(slug string) (Kind, bool) {
 // MoreSettings titles the section of the fields no group places.
 const MoreSettings = "More settings"
 
+// NoneLabel is an optional choice's unset option, its first: the pop-up
+// reads it while nothing is chosen (style guide §5.3, R3-settings-14).
+const NoneLabel = "None"
+
 // builder carries what every emit needs.
 type builder struct {
 	kind    Kind
@@ -554,7 +558,13 @@ func (b *builder) emitField(f *schema.Field, name string) []Control {
 		if ref, ok := b.kind.Refs[f.Path]; ok {
 			if opts := b.choices[ref]; len(opts) > 0 {
 				c.Type = ControlSelect
-				c.Options = []Option{{Value: "", Label: "—"}}
+				// One unset presentation (R3-settings-14): an optional
+				// choice's first option is "None"; a required one has none
+				// and reads "Choose…" until chosen.
+				c.Options = nil
+				if !f.Required {
+					c.Options = []Option{{Value: "", Label: NoneLabel}}
+				}
 				rule := b.kind.RefOptions[f.Path]
 				for _, o := range opts {
 					if rule != nil {
@@ -566,7 +576,7 @@ func (b *builder) emitField(f *schema.Field, name string) []Control {
 		} else if len(f.Enum) > 0 {
 			c.Type = ControlSelect
 			if !f.Required {
-				c.Options = append(c.Options, Option{Value: "", Label: "—"})
+				c.Options = append(c.Options, Option{Value: "", Label: NoneLabel})
 			}
 			for _, e := range f.Enum {
 				c.Options = append(c.Options, Option{Value: e, Label: b.enumLabel(f.Path, e)})
