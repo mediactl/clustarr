@@ -2356,28 +2356,45 @@ differ. What it left as rules:
   `Emulation.setSafeAreaInsetsOverride` over CDP (iPhone 59/34, iPad 24/20):
   `display-mode` emulation does not take, and nothing keys on it.
   Style guide §4.4 ("Bars have no fill"), §4.6, §9.3.
-- **The installed app's status bar is the default one, not
-  `black-translucent` (owner, 2026-12-13: "In the UI on iOS (iphone 15),
+- **The installed iPhone app's chrome clears iOS's top blur; the status
+  bar stays transparent (owner, 2026-12-13: "In the UI on iOS (iphone 15),
   the top navigation buttons are blurred at the top where they should not
-  be blurred - fix this").** iOS 26 lays its own Liquid Glass scroll-edge
-  blur over the top of a Home Screen web app that runs under its status
-  bar, about 105pt deep, so it softened the top of the navigation row's
-  controls (59 + 4 to 48pt on a Face ID iPhone). The page cannot draw over
-  it. WebKit hides it only with the default status bar: there the page
-  starts below a strip in the page's own colour (the root's `--canvas`;
-  WebKit never reads `theme-color`). Our own edge (the bars' `::before` and
-  `::after`) was not the cause: WebKitGTK 2.54 at iPhone 15 size with
-  `--sat` 59 paints it behind sharp controls. The `--sat` plumbing stays:
-  iOS reads the tag when the icon is added, so an app installed before
-  keeps `black-translucent` (and the blur) until it is deleted and added
-  again, and the inset is 0 for one added after. Art no longer runs under
-  the status bar in the installed app, as in a Safari tab. On a device,
-  still to see: the strip's colour and glyphs, and the vendored sidebar's
-  `h-svh` on an iPad (WebKit bug 316008: without `black-translucent` a
-  viewport unit may include the status bar). Test:
-  `TestTheUIInstallsAsAnApp` (`content="default"`, no `black-translucent`;
-  fails on the template before). Sources: github.com/rexdotsh/ios-pwa-top-blur
-  (WebKit's rules from its source), WebKit bug 317153. Style guide §4.6.
+  be blurred - fix this"; then, of the default status bar: "looks worse. We
+  should find a cleaner method to make the top nav buttons more clear", and
+  of three mockups, "Transparent, row lowered").** iOS 26 lays its own
+  Liquid Glass scroll-edge blur (WebKit's "top scroll pocket") over the top
+  of a Home Screen web app, above the page: the status bar and about 40pt
+  below it, at rest and scrolled, so it softened the navigation row's
+  controls (59 + 4 to 48pt on a Face ID iPhone). Nothing a page does under
+  `black-translucent` hides it: `WKWebView _shouldHideTopScrollPocket`
+  hides it for a hide reason (fullscreen, a site quirk, and scrolled to top,
+  which is macOS's) or a visible top colour extension, and that needs a
+  covered top inset, which `black-translucent` has not. The default status
+  bar was tried first (4a03cec91) and was wrong twice over: an opaque strip,
+  and the blur still runs about 40pt below it unless a full-width fixed
+  element of 11px or more with a background colour stands at the top edge
+  (planestro #562/#574, rexdotsh/ios-pwa-top-blur). So `black-translucent`
+  is back, and in the installed iPhone app (`@supports (-webkit-touch-callout:
+  none)`, `display-mode: standalone`, under 48rem) `--sat` is the inset plus
+  `--pocket-clear` (40px): every top-anchored value (the navigation row, the
+  library's actions, the edges, `--chrome-top`, the phone's form sheets'
+  top in modal.css, now `var(--sat)`) clears the band, while art still runs
+  to the window's top under it. `--sat-bar` is the status bar alone, for
+  its tint (`body::before`). The phone's banner now runs up under the status
+  bar on main too (the batch's rule of round 1, ported as is); without it
+  the clearance left a 99pt canvas band over a hero. Safari tabs, iPadOS and
+  other browsers keep `--sat` as the inset. Chromium matches neither
+  `-webkit-touch-callout` nor `display-mode`, so it is checked by injecting
+  the rule's two values over a 59pt inset with iOS's blur simulated (a 10px
+  backdrop blur, full to 59pt, gone by 105pt): back control 103 to 147, the
+  tint 59, a phone md sheet 697 tall (top at 113); in a tab nothing moves.
+  Our own edge (the bars' `::before` and `::after`) was never the cause:
+  WebKitGTK 2.54 at iPhone 15 size paints it behind sharp controls. iOS
+  reads the status-bar tag when the icon is added: the owner deletes and
+  re-adds the Home Screen app after each change of it. Still to see on the
+  device: whether 40px clears the band (it is one token to tune). Test:
+  `TestTheUIInstallsAsAnApp` (the tag, the served rule, the tint's height;
+  fails on the stylesheet before). Style guide §4.6.
 - **The service worker (owner, 2026-12-02; the 2026-12-01 "no service
   worker ... a cache would only serve stale" is reversed on these terms).**
   `/sw.js` (`ui/sw.go` serves `ui/sw.js` under its build and install list)
