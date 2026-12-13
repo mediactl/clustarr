@@ -58,17 +58,18 @@ html[data-with-dialog] [data-slot="alert-dialog-overlay"] {
 }
 [data-form-dialog] [data-modal-extra] { display: flex; gap: 0.5rem; margin-right: auto; }
 /* A phone: a page sheet from the bottom. sm is as tall as its content; md and lg fill the sheet, so a
-   section a choice shows or hides does not move its top edge. */
+   section a choice shows or hides does not move its top edge. Its top clears --sat: the status bar, and
+   in the installed iPhone app the blur iOS lays below it (input.css, --pocket-clear). */
 @media (max-width: 639.98px) {
   [data-slot="dialog-content"][data-form-dialog] {
     top: auto; right: 0.5rem; bottom: calc(0.5rem + env(safe-area-inset-bottom)); left: 0.5rem; translate: none;
-    width: auto; max-width: none; max-height: calc(100dvh - 3.5rem - env(safe-area-inset-top));
+    width: auto; max-width: none; max-height: calc(100dvh - 3.5rem - var(--sat));
     border-radius: var(--radius-3xl);
     --tw-enter-scale: 1; --tw-exit-scale: 1; --tw-enter-translate-y: 100%; --tw-exit-translate-y: 100%;
   }
   [data-slot="dialog-content"][data-form-dialog="md"],
   [data-slot="dialog-content"][data-form-dialog="lg"],
-  [data-slot="dialog-content"][data-form-dialog="xl"] { height: calc(100dvh - 3.5rem - env(safe-area-inset-top)); }
+  [data-slot="dialog-content"][data-form-dialog="xl"] { height: calc(100dvh - 3.5rem - var(--sat)); }
   [data-form-dialog] > [data-slot="dialog-header"] { padding: 1.25rem 0.75rem 0.75rem; }
   [data-form-dialog] > [data-modal-body] { padding: 1rem; }
   [data-form-dialog] > [data-slot="dialog-footer"] { padding: 0.75rem 1rem max(0.75rem, env(safe-area-inset-bottom)); }

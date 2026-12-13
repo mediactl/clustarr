@@ -413,17 +413,16 @@ templ Shell(c Chrome) {
 			<link rel="icon" type="image/png" sizes="32x32" href="/static/favicon-32.png"/>
 			<link rel="apple-touch-icon" sizes="180x180" href="/static/apple-touch-icon.png"/>
 			// Installable (owner, 2026-12-01): the manifest (ui/manifest.go)
-			// and Safari's web-app tags. The status bar is the default one, a
-			// strip in the page's own colour that the page starts below: with
-			// black-translucent, iOS 26 lays its own scroll-edge blur over the
-			// page's top ~105pt, the bar's controls included (2026-12-13). An
-			// app installed before keeps the style it was added with, and
-			// still keeps clear of the status bar by env(safe-area-inset-top).
+			// and Safari's web-app tags. The status bar is drawn over the page,
+			// which keeps clear of it by env(safe-area-inset-top), and on an
+			// iPhone clear of the scroll-edge blur iOS 26 lays below it too
+			// (input.css, --pocket-clear; the owner chose this over the default
+			// status bar's opaque strip, 2026-12-13).
 			<link rel="manifest" href="/manifest.webmanifest"/>
 			<meta name="mobile-web-app-capable" content="yes"/>
 			<meta name="apple-mobile-web-app-capable" content="yes"/>
 			<meta name="apple-mobile-web-app-title" content="Clustarr"/>
-			<meta name="apple-mobile-web-app-status-bar-style" content="default"/>
+			<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"/>
 			for _, l := range LaunchScreens {
 				<link rel="apple-touch-startup-image" media={ l.Media(false) } href={ l.Href(false) }/>
 				<link rel="apple-touch-startup-image" media={ l.Media(true) } href={ l.Href(true) }/>

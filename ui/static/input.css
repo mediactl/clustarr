@@ -1499,6 +1499,26 @@ div:has(
   --edge-h: calc(var(--sat) + var(--topbar-h));
   --edge-mid: calc(var(--sat) + var(--topbar-h) / 2);
   --bar-title-shadow: 0 0 2px rgba(0, 0, 0, 0.35), 0 1px 12px rgba(0, 0, 0, 0.55);
+  --sat-bar: env(safe-area-inset-top, 0px);
+  --pocket-clear: 0px;
+}
+/* The installed iPhone app (iOS 26 and later) lays its own scroll-edge blur
+   over the window's top, above the page: the status bar and about 40pt
+   below it, at rest and scrolled, whatever the page does (WebKit hides it
+   only for fullscreen or a covered top inset, which black-translucent has
+   not). The chrome stands below it: there --sat is the status bar plus
+   --pocket-clear, so every top-anchored value clears the band, and
+   --sat-bar is the status bar alone (the owner, 2026-12-13: a transparent
+   status bar with the row lowered, over an opaque one). Under 48rem only:
+   an iPhone in landscape has no status bar. Safari tabs, iPadOS and every
+   other browser keep --sat as the inset. */
+@supports (-webkit-touch-callout: none) {
+  @media (display-mode: standalone) and (width < 48rem) {
+    :root {
+      --pocket-clear: 40px;
+      --sat: calc(env(safe-area-inset-top, 0px) + var(--pocket-clear));
+    }
+  }
 }
 [data-topbar] {
   background: transparent;
@@ -1594,12 +1614,13 @@ div:has(
   pointer-events: none;
 }
 /* The installed app's status bar draws white glyphs that cannot adapt: the
-   one tint anywhere, always on, the height of the status bar (0 in a tab). */
+   one tint anywhere, always on, the height of the status bar (0 in a tab),
+   never the band below it that the chrome clears (--pocket-clear). */
 body::before {
   content: "";
   position: fixed;
   inset: 0 0 auto 0;
-  height: var(--sat);
+  height: var(--sat-bar);
   z-index: 29;
   pointer-events: none;
   background: linear-gradient(to bottom, rgba(5, 5, 7, 0.5) 0 50%, rgba(5, 5, 7, 0) 100%);
@@ -1637,9 +1658,20 @@ html[data-with-hero] #page-body > [data-topbar] {
 [data-hero-art] {
   top: calc(-1 * (var(--chrome-top) - var(--topbar-h) + 0.5rem));
 }
+/* The phone's banner runs to the window's top edge, under the status bar
+   (style guide §4.3 "Art extends under the chrome", §4.6): it starts --sat
+   higher and is --sat taller (the 5:4 is its content box), the art and its
+   fade filling the padded box, so the logo, the title and the actions stay
+   where they were. In a Safari tab --sat is 0 and nothing moves. */
 @media (width < 40rem) {
   [data-hero-banner] {
-    margin-top: -0.5rem;
+    box-sizing: content-box;
+    margin-top: calc(-0.5rem - var(--sat));
+    padding-top: var(--sat);
+  }
+  [data-hero-banner] > img {
+    position: absolute;
+    inset: 0;
   }
 }
 /* The sidebar's own toggle is in its header; the toolbar's shows on a

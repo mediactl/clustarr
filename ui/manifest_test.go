@@ -95,16 +95,27 @@ func TestTheUIInstallsAsAnApp(t *testing.T) {
 		`<link rel="manifest" href="/manifest.webmanifest"`,
 		`<meta name="apple-mobile-web-app-capable" content="yes"`,
 		`<meta name="apple-mobile-web-app-title" content="Clustarr"`,
-		// The default status bar, never black-translucent: under that one
-		// iOS 26 blurs the page's top ~105pt over its own controls.
-		`<meta name="apple-mobile-web-app-status-bar-style" content="default"`,
+		// Transparent: the page draws under the status bar (the owner chose
+		// it over the default status bar's opaque strip, 2026-12-13).
+		`<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"`,
 		`<link rel="apple-touch-icon" sizes="180x180" href="/static/apple-touch-icon.png"`,
 		`viewport-fit=cover`,
 		`localStorage.getItem("clustarr:resume")`, // an installed app reopens where it was
 	} {
 		assert.Contains(t, page, tag)
 	}
-	assert.NotContains(t, page, "black-translucent")
+
+	// Under it, iOS 26 lays its own blur over the window's top, past the
+	// status bar and above the page: in the installed iPhone app the chrome
+	// stands below that band, and the status bar's tint stays its own height.
+	sheetURL := regexp.MustCompile(`<link rel="stylesheet" href="([^"]+)"`).FindStringSubmatch(page)
+	require.Len(t, sheetURL, 2, "the page links its stylesheet")
+	sheet := serve(sheetURL[1])
+	require.Equal(t, http.StatusOK, sheet.Code)
+	css := sheet.Body.String()
+	assert.Contains(t, css, `@supports (-webkit-touch-callout:none){@media (display-mode:standalone) and (not (min-width:48rem)){:root{--pocket-clear:40px;--sat:calc(env(safe-area-inset-top,0px) + var(--pocket-clear))}}}`,
+		"the installed iPhone app's chrome clears iOS's top blur")
+	assert.Regexp(t, `body:before\{[^}]*height:var\(--sat-bar\)`, css, "the status bar's tint is the status bar's height, not the band's")
 
 	// A launch image for every listed screen, both orientations, each the
 	// size its link names and the canvas alone (the designer, 2026-12-01:
