@@ -119,7 +119,7 @@ templ Users(p UsersPage) {
 				if len(p.Unmanaged) > 0 {
 					<section data-users-section="unmanaged" class="space-y-3">
 						<h2 data-group-header>Other Plex users</h2>
-						<p class="text-sm text-muted-foreground">Shared in Plex, not here. Manage brings one here with the share it has.</p>
+						<p class="mx-(--platter-pad) text-footnote text-label-2" data-section-copy>Shared in Plex, not here. Manage brings one here with the share it has.</p>
 						@item.Group(item.GroupProps{Attributes: templ.Attributes{"data-grouped": true}}) {
 							for _, u := range p.Unmanaged {
 								@unmanagedRow(u)
@@ -138,6 +138,19 @@ templ userInitial(name string) {
 	}
 }
 
+// subLine is a row's secondary line: its parts, each after the first
+// behind a middle dot, none of them empty (R3-content-B5, users-7: a user
+// with no account name began with a dot).
+templ subLine(parts []subPart) {
+	for i, p := range parts {
+		if i == 0 {
+			<span { p.Attrs... }>{ p.Text }</span>
+		} else {
+			<span { p.Attrs... }>{ " · " + p.Text }</span>
+		}
+	}
+}
+
 templ userRow(u UserRow) {
 	@item.Item(item.Props{Class: "flex-wrap sm:flex-nowrap items-start", Attributes: templ.Attributes{"data-user": u.Namespace + "/" + u.Name}}) {
 		@userInitial(u.Display)
@@ -149,16 +162,7 @@ templ userRow(u UserRow) {
 				}
 			}
 			@item.Description() {
-				{ u.Account }
-				if u.Email != "" && u.Email != u.Account {
-					<span>· { u.Email }</span>
-				}
-				if u.Expires != "" {
-					<span data-user-expires>· until { u.Expires }</span>
-				}
-				if u.LastSeen != "" {
-					<span>· seen { u.LastSeen }</span>
-				}
+				@subLine(userSub(u))
 			}
 			if u.Message != "" && u.State != "Active" {
 				<p class="text-sm text-status-warn" data-user-message>{ u.Reason }: { u.Message }</p>
@@ -185,7 +189,7 @@ templ userRow(u UserRow) {
 					for _, l := range u.Libraries {
 						<li data-user-library={ l.Title }>
 							<span class="text-label-1">{ l.Title }</span>
-							if l.Type != "" {
+							if l.Type != "" && !titleSaysType(l.Title, l.Type) {
 								<span class="text-label-3">{ libraryTypeLabel(l.Type) }</span>
 							}
 							if l.RatingsKnown {
@@ -202,7 +206,7 @@ templ userRow(u UserRow) {
 				</ul>
 			</details>
 		}
-		@item.Actions(item.ActionsProps{Class: "ml-auto shrink-0 gap-1"}) {
+		@item.Actions(item.ActionsProps{Class: "ml-auto shrink-0 gap-1", Attributes: templ.Attributes{"data-user-actions": true}}) {
 			@button.Button(button.Props{Href: UsersPath + "/" + u.Namespace + "/" + u.Name + "/edit", Variant: button.VariantGhost, Size: button.SizeSm}) {
 				Edit
 			}
@@ -294,13 +298,7 @@ templ unmanagedRow(u UnmanagedRow) {
 				}
 			}
 			@item.Description() {
-				{ u.Account }
-				if len(u.Libraries) > 0 {
-					<span>· { strings.Join(u.Libraries, ", ") }</span>
-				}
-				for _, f := range u.Features {
-					<span>· { f }</span>
-				}
+				@subLine(unmanagedSub(u))
 			}
 		}
 		@item.Actions(item.ActionsProps{Class: "ml-auto shrink-0"}) {
@@ -347,12 +345,17 @@ templ UserEditorPage(e UserEditor) {
 			@editorError("The user", e.Error)
 			<section class="panel space-y-4 p-4" data-editor-section="account">
 				@field.Group() {
-					@field.Field() {
-						@field.Label(field.LabelProps{For: "user-account"}) {
-							Plex username or email
-						}
-						@input.Input(input.Props{ID: "user-account", Name: "account", Value: e.Account, Required: true, ReadOnly: e.Name != "", Attributes: templ.Attributes{"autocomplete": "off", "spellcheck": "false"}})
-						if e.Name == "" {
+					if e.Name != "" {
+						// An existing user's account never changes: a value, not a box
+						// (R3-overlay-B3). The hidden input keeps it in the post.
+						<input type="hidden" name="account" value={ e.Account }/>
+						@readOnlyRow("Plex username or email", e.Account)
+					} else {
+						@field.Field() {
+							@field.Label(field.LabelProps{For: "user-account"}) {
+								Plex username or email
+							}
+							@input.Input(input.Props{ID: "user-account", Name: "account", Value: e.Account, Required: true, Attributes: templ.Attributes{"autocomplete": "off", "spellcheck": "false"}})
 							@field.Description() {
 								Plex sends them an invitation; they show as Invited until they accept it.
 							}
@@ -539,7 +542,7 @@ templ ShareSection(e ShareEditor) {
 // when it says something its name does not: "Movies" of type Movies shows
 // none (R1-collections-users-9).
 templ libraryType(l CatalogLibrary) {
-	if t := libraryTypeLabel(l.Type); t != "" && !strings.EqualFold(t, l.Title) {
+	if t := libraryTypeLabel(l.Type); t != "" && !titleSaysType(l.Title, l.Type) {
 		<span class="shrink-0 text-body text-label-2" data-library-type>{ t }</span>
 	}
 }

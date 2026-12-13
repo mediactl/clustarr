@@ -22,6 +22,8 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -64,6 +66,32 @@ func TestEveryProviderHasItsLogo(t *testing.T) {
 	for _, want := range []string{"musicbrainz", "discogs", "wikipedia", "openlibrary", "hardcover", "comicvine", "metron", "mangadex", "anilist", "myanimelist", "audible", "audnexus", "goodreads"} {
 		require.Contains(t, providers, want, "design §9.6 names %s", want)
 	}
+}
+
+// TestEveryProviderMarkHoldsItsShape: a mark's img carries its file's shape
+// as width and height (views.ProviderMarkSize), so a mark drawn at a fixed
+// height with an auto width is as wide before its file lands as after: an
+// IMDb mark at 0 wide moved the hero's facts and links sideways when it
+// landed (R3-item-video-1, 2026-12-09). Each ratio is the file's viewBox's.
+func TestEveryProviderMarkHoldsItsShape(t *testing.T) {
+	viewBox := regexp.MustCompile(`<svg[^>]*viewBox="[-\d.]+ [-\d.]+ ([\d.]+) ([\d.]+)"`)
+	for _, p := range views.Providers() {
+		b, err := os.ReadFile(filepath.Join("..", "static", "providers", p+".svg"))
+		require.NoError(t, err, p)
+		m := viewBox.FindStringSubmatch(string(b))
+		require.NotNil(t, m, "%s: its root's viewBox", p)
+		vw, err := strconv.ParseFloat(m[1], 64)
+		require.NoError(t, err)
+		vh, err := strconv.ParseFloat(m[2], 64)
+		require.NoError(t, err)
+		w, h := views.ProviderMarkSize(p)
+		require.InDelta(t, vw/vh, float64(w)/float64(h), 0.0005, "%s: the img's width and height keep the file's shape", p)
+	}
+	d := views.Detail{Item: cards.LibraryItem{Ref: cards.Ref{Namespace: "media", Name: "m"}, Kind: mediakind.Movie, Tab: cards.TabMovies, Title: "M"}}
+	d.Links = []views.Link{{Label: "IMDb", Href: "https://www.imdb.com/title/tt0090557/", Provider: views.ProviderIMDb}}
+	var buf bytes.Buffer
+	require.NoError(t, views.LibraryDetail(d).Render(context.Background(), &buf))
+	require.Regexp(t, `<img src="/static/providers/imdb.svg" alt="IMDb" class="h-5 w-auto" height="966" width="2118">`, buf.String(), "the hero's mark carries its shape")
 }
 
 // TestProviderLinksRenderTheNewLogos: a link naming a non-video provider

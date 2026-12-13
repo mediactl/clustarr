@@ -75,10 +75,13 @@ templ headerFind(tab cards.Tab) {
 		// The search's scope (style guide §4.4, Apple Music's "Apple Music |
 		// Library"): Library finds what you have; Add New searches the
 		// kind's provider on its Add page. It shows on a wide shell while
-		// the field is focused or holds text (ui/static/find.js).
+		// the field is focused or holds text (ui/static/find.js). It is one
+		// tab stop, the checked radio's (a roving tabindex, 2026-12-13,
+		// R3-lens-input-5): the arrow keys move the focus and the choice
+		// with it, wrapping, as a radio group does.
 		<div data-search-scope data-add-href={ findAddPath(tab) } role="radiogroup" aria-label="Search in">
-			<button type="button" role="radio" aria-checked="true" data-scope="library" data-active>Library</button>
-			<button type="button" role="radio" aria-checked="false" data-scope="add">Add New</button>
+			<button type="button" role="radio" aria-checked="true" tabindex="0" data-scope="library" data-active>Library</button>
+			<button type="button" role="radio" aria-checked="false" tabindex="-1" data-scope="add">Add New</button>
 		</div>
 		// The theme gives the list its glass (#library-find-results in
 		// input.css): the sidebar's blur is a pseudo-element's, so this

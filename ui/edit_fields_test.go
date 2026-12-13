@@ -196,8 +196,12 @@ func TestEditFieldsRouteServesEachKindsBlock(t *testing.T) {
 	requireTag(t, artist, `name="monitorNewItems"`, `value="all"`)
 	require.Contains(t, artist, `data-templ-value="new"`, "an artist's monitor-new has Lidarr's third mode")
 	for _, group := range []string{"primaryTypes", "secondaryTypes", "releaseStatuses"} {
-		requireTag(t, artist, `data-edit-group="`+group+`"`, `data-slot="field-set"`)
+		// Each list is a group of its own under a header (R3-overlay-B3), its rows
+		// labels that span them.
+		requireTag(t, artist, `data-edit-group="`+group+`"`, `data-sheet-group`, `role="group"`)
+		require.Contains(t, artist, `<h3 id="edit-`+group+`-h-radiohead" data-sheet-group-header>`)
 	}
+	require.Contains(t, artist, `<label for="edit-primaryTypes-album-radiohead" data-sheet-check-row`)
 	require.True(t, editChecked(t, artist, "edit-primaryTypes-album-radiohead"), "a type the profile lists is ticked")
 	require.True(t, editChecked(t, artist, "edit-primaryTypes-single-radiohead"))
 	require.False(t, editChecked(t, artist, "edit-primaryTypes-ep-radiohead"), "one it does not is not")

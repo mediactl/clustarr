@@ -529,7 +529,7 @@ func (s *Server) handleEditItem(w http.ResponseWriter, r *http.Request) {
 	kind := mediakind.Kind(r.PathValue("kind"))
 	req, err := editRequest(r, kind)
 	if err != nil {
-		s.finishAction(w, r, err)
+		s.finishSheet(w, r, err)
 		return
 	}
 	if kind == mediakind.Series && req.SeriesType != "" {
@@ -544,11 +544,11 @@ func (s *Server) handleEditItem(w http.ResponseWriter, r *http.Request) {
 		case item.Tab == cards.TabAnime:
 			req.SeriesType = ""
 		case req.SeriesType == anime && item.SeriesType != anime:
-			s.finishAction(w, r, fmt.Errorf("%w: a series becomes anime by moving it to the Anime library", actions.ErrInvalid))
+			s.finishSheet(w, r, fmt.Errorf("%w: a series becomes anime by moving it to the Anime library", actions.ErrInvalid))
 			return
 		}
 	}
-	s.finishAction(w, r, s.opts.Actions.EditItem(r.Context(), kind, r.PathValue("name"), req))
+	s.finishSheet(w, r, s.opts.Actions.EditItem(r.Context(), kind, r.PathValue("name"), req))
 }
 
 // handleRequestDelete is the Delete dialog (docs/superpowers/specs/
@@ -563,7 +563,7 @@ func (s *Server) handleRequestDelete(w http.ResponseWriter, r *http.Request) {
 	}
 	err := s.opts.Actions.RequestDelete(r.Context(), r.PathValue("kind"), r.PathValue("name"),
 		r.FormValue("files") == "true", r.FormValue("exclude") == "true")
-	s.finishAction(w, r, err)
+	s.finishDelete(w, r, err)
 }
 
 // handleCancelDelete withdraws a pending or refused delete: POST

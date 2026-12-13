@@ -265,7 +265,7 @@ func TestBuildFillsReferenceChoices(t *testing.T) {
 	qp := control(t, section(t, f, "Defaults for new items"), "defaults.qualityProfileRef")
 	require.Equal(t, forms.ControlSelect, qp.Type)
 	require.Equal(t, "web-1080p", qp.Value)
-	require.Equal(t, []forms.Option{{Value: "", Label: "—"}, {Value: "hd-bluray-web", Label: "hd-bluray-web"}, {Value: "web-1080p", Label: "web-1080p"}}, qp.Options)
+	require.Equal(t, []forms.Option{{Value: "", Label: forms.NoneLabel}, {Value: "hd-bluray-web", Label: "hd-bluray-web"}, {Value: "web-1080p", Label: "web-1080p"}}, qp.Options)
 	f = forms.Build(k, root, nil, nil, forms.ModeNew)
 	require.Equal(t, forms.ControlText, control(t, section(t, f, "Defaults for new items"), "defaults.qualityProfileRef").Type)
 

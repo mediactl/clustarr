@@ -359,7 +359,7 @@ templ sectionCard(key, title, description, href string, tabList []statTab, selec
 				</div>
 				@tabs.List(tabs.ListProps{Class: "scroll-fade-x self-start"}) {
 					for _, t := range tabList {
-						@tabs.Trigger(tabs.TriggerProps{Value: t.Value, Class: "gap-1.5", Attributes: templ.Attributes{"data-stat": t.Label, "data-count": t.figure()}}) {
+						@tabs.Trigger(tabs.TriggerProps{Value: t.Value, Class: "gap-1.5", Attributes: tabAttrs("dashboard-tabs-"+key, t, selected)}) {
 							<span>{ t.Label }</span>
 							<span data-count-text class={ "font-medium tabular-nums " + tabCountTone(t) }>{ t.figure() }</span>
 						}
@@ -373,6 +373,20 @@ templ sectionCard(key, title, description, href string, tabList []statTab, selec
 			}
 		}
 	}
+}
+
+// tabAttrs are a stat tab's attributes: its name and figure for the
+// tests and the pollers and, on a tab that is not open, the panel it
+// controls. The vendored Trigger writes aria-controls on the open tab only
+// (Base UI mounts the open panel alone); this page keeps every panel in
+// the document, so every tab names its own (R3-content-B5, lens-input-11;
+// dashboard.js keeps it after a tab is chosen).
+func tabAttrs(tabsID string, t statTab, selected string) templ.Attributes {
+	a := templ.Attributes{"data-stat": t.Label, "data-count": t.figure()}
+	if t.Value != selected {
+		a["aria-controls"] = tabsID + "-panel-" + t.Value
+	}
+	return a
 }
 
 // tabCountTone colours a tab's count: a failure count above zero red, any
@@ -444,7 +458,7 @@ templ dashboardTiles(v DashboardSummaryView, oob bool) {
 		data-dashboard-tiles
 		data-fingerprint-for="counts"
 		data-fingerprint={ v.Counts }
-		class="mb-(--section-gap) grid grid-cols-2 gap-3 @4xl/page:grid-cols-4"
+		class="mb-(--section-gap) grid grid-cols-2 gap-3 @max-[calc(19rem+0.75rem)]/page:grid-cols-1 @4xl/page:grid-cols-4"
 		if oob {
 			hx-swap-oob="morph"
 		}
@@ -594,7 +608,7 @@ func rowViews(rows []DownloadRow) []DownloadView {
 templ dashboardDownload(d DownloadView) {
 	<div class="min-w-0 space-y-1" data-download={ d.Row.Entry.GetId() } data-phase={ downloadPhaseWord(d.Row.Entry.GetPhase()) }>
 		<div class="flex items-start justify-between gap-2">
-			{{ head, sub := headline(downloadTitle(d.Row), d.Row.OwnerKind) }}
+			{{ head, sub := downloadHeadline(d.Row) }}
 			<span class="flex min-w-0 flex-col">
 				<a class="min-w-0 truncate text-body font-medium text-label-1 hover:opacity-80" href={ templ.SafeURL(ownerURL(d.Row)) } title={ downloadTitle(d.Row) }>{ head }</a>
 				if sub != "" {

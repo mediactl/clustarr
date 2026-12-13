@@ -21,6 +21,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
 	"regexp"
 	"strings"
 	"testing"
@@ -360,6 +361,13 @@ func TestTheBulkBarOffersMoveBetweenTVAndAnime(t *testing.T) {
 	require.Contains(t, menu, `data-open-dialog="library-bulk-move"`)
 	require.Greater(t, strings.Index(menu, `data-open-dialog="library-bulk-move"`), strings.Index(menu, `data-submit-form="library-bulk-refresh"`), "Move… is last")
 	require.NotContains(t, tv, `data-templ-value="media/tv"`, "TV's own root folder is no move")
+	// Move answers once (2026-12-13, the designer's round 3,
+	// R3-carried-overlay-B3-copies): its verb reads Moving… and stands
+	// disabled while the request is on its way, and a second submit is
+	// dropped, so a double tap posts one move. Edit's sheet does the same.
+	move := requireTag(t, tv, `id="library-bulk-move-form"`, `hx-post="/library/tv/bulk"`, `hx-sync="this:drop"`, `hx-disabled-elt="`)
+	require.Contains(t, move, `hx-disabled-elt="[type='submit'][form='library-bulk-move-form']"`, "the verb the form disables is the sheet's own")
+	require.Regexp(t, regexp.MustCompile(`form="library-bulk-move-form"[^>]*>(?s:.*?)<span data-verb-busy>Moving…</span>`), tv, "the verb says it is moving")
 
 	anime := page("anime")
 	require.Contains(t, anime, `data-bulk-action="move"`)
@@ -367,6 +375,77 @@ func TestTheBulkBarOffersMoveBetweenTVAndAnime(t *testing.T) {
 	require.Contains(t, anime, "TV · tv (/data/media/tv)")
 
 	require.NotContains(t, page("movies"), `data-bulk-action="move"`)
+}
+
+// The library's touch, selection and layout hooks (2026-12-13, the
+// designer's round 3, R3-overlay-B1). That a held poster's menu stays open
+// after the lift, that a phone's sizes are 4, 3 and 2 columns, that a toast
+// stands over the selection bar and that a rotation sends no find, only a
+// browser proves (rounds/r3/fix-R3-overlay-B1); this holds the hooks those
+// proofs rest on.
+func TestTheLibraryKeepsItsTouchSelectionAndLayoutHooks(t *testing.T) {
+	h, _ := bulkServer(t, bulkMovie("arrival", false))
+
+	// The touch that opens a menu is consumed (R3-grids-video-3): at the
+	// lift Chromium sent its compatibility mousedown onto the menu's own
+	// backdrop, which closed it 0 ms after the lift.
+	rm := staticScript(t, h, "rowmenu.js")
+	lift := from(t, rm, `window.addEventListener("touchend", function (e) {`)
+	lift = lift[:strings.Index(lift, "});")+3]
+	require.Contains(t, lift, "e.preventDefault();", "the held touch's lift is cancelled")
+	require.Contains(t, rm, `}, { capture: true, passive: false });`, "a touchend listener that cancels is not passive")
+	require.Contains(t, rm, "x0: e.clientX, y0: e.clientY", "movement is measured from the finger, not the shifted menu point")
+	// A poster's row is proxied through the grid's own bar, placed in the
+	// card (R3-grids-other-1); a synthetic focus drew the hover bar and its
+	// tooltip under the finger, and on touch left the menu Select alone.
+	require.NotContains(t, rm, "FocusEvent", "no synthetic focus")
+	require.Contains(t, rm, "bar.place(row)", "a poster's menu places the grid's bar in the card")
+	require.Contains(t, rm, "bar.park()", "and a touch's menu parks it again")
+	// A kept tab's copy of the menu announces its close on the same row as
+	// the menu opens: that close is not this menu's (after Back and Forward
+	// the held menu closed at the lift).
+	require.Contains(t, rm, "if (e.detail && e.detail.open === false && current && !opening) {", "a close announced inside an open is not this menu's")
+
+	lib := staticScript(t, h, "library.js")
+	require.Contains(t, lib, "window.clustarr.cardBar = {", "the grid lends its bar to the row menu")
+	// A selecting grid is a set of checkboxes (R3-lens-input-4), and Space
+	// toggles one without scrolling.
+	check := jsFunction(t, lib, "checkLink")
+	require.Contains(t, check, `link.setAttribute("role", "checkbox")`)
+	require.Contains(t, check, `link.removeAttribute("role")`, "and plain links again when it stops")
+	require.Contains(t, lib, `if (e.key !== " " ||`, "Space toggles a selecting card")
+	// A phone's poster size is a column count, and jump.js recounts.
+	require.Contains(t, jsFunction(t, lib, "applySize"), `"--library-cols"`)
+	require.Contains(t, lib, `"clustarr:grid-layout"`, "a size or details change tells jump.js")
+	require.Contains(t, staticScript(t, h, "jump.js"), `document.addEventListener('clustarr:grid-layout', refresh);`, "jump.js recounts its columns")
+	// Sort and Filter close at a choice (R3-lens-input-8).
+	require.Contains(t, lib, `closest("[data-view-choices]")`, "a Sort or Filter choice closes its menu")
+	// The selection bar is an html fact the toasts read (no :has()).
+	require.Contains(t, jsFunction(t, lib, "bulkFact"), `"data-with-bulk-bar"`)
+
+	// The scope is one tab stop, the arrows move it (R3-lens-input-5); a
+	// rotation's carried query finds nothing until the reader types, and
+	// Escape closes the results wherever the focus is
+	// (R3-carried-overlay-B5-regression-1).
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/library/movies", nil))
+	require.Equal(t, http.StatusOK, rec.Code)
+	requireTag(t, rec.Body.String(), `data-scope="library"`, `role="radio"`, `aria-checked="true"`, `tabindex="0"`)
+	requireTag(t, rec.Body.String(), `data-scope="add"`, `role="radio"`, `aria-checked="false"`, `tabindex="-1"`)
+	find := staticScript(t, h, "find.js")
+	require.Contains(t, find, `x.setAttribute("tabindex", on ? "0" : "-1");`, "the scope's tab stop roves with its choice")
+	require.Contains(t, find, "ArrowRight: 1", "the arrows move the scope")
+	require.Contains(t, find, "if (carried) {", "a carried query sends no find")
+	require.Contains(t, find, `if (e.key !== "Escape" || (e.target.matches && e.target.matches("[data-find-input]"))) return;`, "Escape closes the results wherever the focus is")
+
+	css, err := os.ReadFile("static/input.css")
+	require.NoError(t, err)
+	theme := string(css)
+	require.Contains(t, from(t, theme, "@media (width < 40rem) {\n  [data-library-grid] {")[:200], "grid-template-columns: repeat(var(--library-cols, 3), minmax(0, 1fr));", "a phone's columns are the size's count")
+	require.Contains(t, theme, "\n[data-filter-chip] {\n  overflow: visible;\n}", "a chip's x keeps its 44 (the badge clipped it)")
+	require.Contains(t, from(t, theme, "html[data-with-bulk-bar] [data-slot=\"toast-viewport\"] {")[:200], "3.625rem + 1.5rem + env(safe-area-inset-bottom) + 3.25rem + 0.75rem", "a toast stands 12 over the selection bar")
+	require.Contains(t, from(t, theme, "  [data-bulk-bar] {\n    bottom: ")[:120], "bottom: calc(3.625rem + 1.5rem + env(safe-area-inset-bottom));", "the bar the toast stands over is where the toast thinks")
+	require.Contains(t, theme, "html[data-with-bottom-bar] [data-slot=\"toast-viewport\"] {", "a toast stands over the bottom bar")
 }
 
 // The Edit dialog cannot make a series anime, nor an anime something else

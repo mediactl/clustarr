@@ -119,11 +119,27 @@ templ importListRow(e ImportListEntry) {
 				@clientStat("Excluded", thousands(int(e.ExcludedCount)))
 				@clientStat("Removed", thousands(int(e.RemovedCount)))
 			</dl>
+			// Relative times are the client's (R3-content-B2, 2026-12-13): the
+			// grid is a streamed fragment, sent only when it differs from the
+			// last, and "next in 14m" written here changed it every minute, a
+			// frame each time with nothing changed. The server writes the
+			// instant (UTC, the words before livetv.js runs); livetv.js writes
+			// "5m ago" and "in 14m" in its place and keeps them current.
 			<p data-list-sync class="text-footnote text-label-2">
-				<span title={ importListTimeLabel(e.LastSyncAt) }>{ syncedLabel(e.LastSyncAt) }</span>
+				if e.LastSyncAt == nil {
+					<span>Never synced</span>
+				} else {
+					<span title={ importListTimeLabel(e.LastSyncAt) }>
+						{ "Synced " }
+						@relativeTime(*e.LastSyncAt, false)
+					</span>
+				}
 				if e.NextSyncAt != nil {
 					<span aria-hidden="true"> · </span>
-					<span title={ importListTimeLabel(e.NextSyncAt) }>{ nextSyncLabel(e.NextSyncAt) }</span>
+					<span title={ importListTimeLabel(e.NextSyncAt) }>
+						{ "next " }
+						@relativeTime(*e.NextSyncAt, true)
+					</span>
 				}
 			</p>
 			if e.Auth != nil && e.Auth.State == "pending" {
@@ -216,27 +232,13 @@ func importListMeta(e ImportListEntry) string {
 	return strings.Join(parts, " · ")
 }
 
-// syncedLabel is when a list last synced, in words relative to now.
-func syncedLabel(t *time.Time) string {
-	if t == nil {
-		return "Never synced"
-	}
-	return "Synced " + sinceLabel(time.Since(*t))
-}
-
-// nextSyncLabel is when a list syncs next, in words relative to now.
-func nextSyncLabel(t *time.Time) string {
-	d := time.Until(*t)
-	switch {
-	case d <= time.Minute:
-		return "next any moment"
-	case d < time.Hour:
-		return fmt.Sprintf("next in %dm", int(d/time.Minute))
-	case d < 48*time.Hour:
-		return fmt.Sprintf("next in %dh", int(d/time.Hour))
-	default:
-		return fmt.Sprintf("next in %dd", int(d/(24*time.Hour)))
-	}
+// relativeTime is an instant the browser words relative to now
+// (livetv.js, data-local="relative"): "just now", "5m ago", "3h ago",
+// "2d ago" for one past; with next, "any moment" (also once it is past),
+// "in 14m", "in 3h", "in 2d". The server's words are the instant in UTC,
+// the same at every render.
+templ relativeTime(t time.Time, next bool) {
+	<time data-local="relative" data-relative-next?={ next } datetime={ t.UTC().Format(time.RFC3339) }>{ t.UTC().Format("Jan 2 15:04 UTC") }</time>
 }
 
 // importListRef renders an ImportListEntry's namespace/name for its

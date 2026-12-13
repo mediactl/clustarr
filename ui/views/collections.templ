@@ -23,6 +23,7 @@ import (
 	"net/url"
 	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/mediactl/clustarr/pkg/data/pb"
 	"github.com/mediactl/clustarr/pkg/plexfilter"
@@ -85,7 +86,8 @@ type CollectionEditor struct {
 	// must still find.
 	Generation int64
 	Spec       *pb.PlexCollection
-	// Libraries are the library titles the existing collections name.
+	// Libraries are the Plex libraries a new collection of its item type may
+	// be made in (Server.editorLibraries).
 	Libraries []string
 	// Suggestions are values for a field's value box, by field key.
 	Suggestions map[string][]string
@@ -146,6 +148,15 @@ func SuggestionListID(field string) string {
 	return string(out)
 }
 
+// libraryItems are libraries as a select's items.
+func libraryItems(libs []string) []selectcomp.ItemData {
+	items := make([]selectcomp.ItemData, 0, len(libs))
+	for _, l := range libs {
+		items = append(items, selectcomp.ItemData{Value: l, Label: l})
+	}
+	return items
+}
+
 func fieldChoices(t pb.PlexItemType) []Choice {
 	var out []Choice
 	for _, f := range plexfilter.Fields(t) {
@@ -198,9 +209,30 @@ func suggestsField(t pb.PlexItemType, key string) bool {
 	return ok && (f.Type == plexfilter.TypeAudioLanguage || f.Type == plexfilter.TypeSubtitleLanguage)
 }
 
-func sortedSuggestionKeys(m map[string][]string) []string {
-	keys := make([]string, 0, len(m))
-	for k := range m {
+// SuggestionKeys are the fields of an item type whose value box has a list:
+// every field suggestsField accepts for it.
+func SuggestionKeys(t pb.PlexItemType) []string {
+	var keys []string
+	for _, f := range plexfilter.Fields(t) {
+		if suggestsField(t, f.Key) {
+			keys = append(keys, f.Key)
+		}
+	}
+	return keys
+}
+
+// suggestionKeys are the fields whose value box has a list in the editor's
+// page: SuggestionKeys of its item type, and any other the suggestions name.
+func suggestionKeys(e CollectionEditor) []string {
+	set := map[string]bool{}
+	for k := range e.Suggestions {
+		set[k] = true
+	}
+	for _, k := range SuggestionKeys(e.Spec.GetItemType()) {
+		set[k] = true
+	}
+	keys := make([]string, 0, len(set))
+	for k := range set {
 		keys = append(keys, k)
 	}
 	slices.Sort(keys)
@@ -546,31 +578,34 @@ templ CollectionEditorPage(e CollectionEditor) {
 		// editor answer used to carry them again (9,259 options for a
 		// 3-condition filter). A field's list is found by id, wherever the
 		// redraw puts the box.
-		<datalist id="collection-libraries">
-			for _, l := range e.Libraries {
-				<option value={ l }></option>
-			}
-		</datalist>
 		@suggestionLists(e, false)
 	}
 }
 
-// suggestionLists are the value lists of the editor's item type. Only the
-// answer to a change of item type carries them (oob: swapped over the
-// page's, whose values are the old type's); every other answer holds none.
+// suggestionLists are the value lists of the editor's item type, every one
+// in one wrapper, #collection-suggest-lists (R3-carried-review-05e-2): a list
+// for each field the type offers values for (suggestsField), empty when the
+// library holds none. Only the answer to a change of item type carries them
+// (oob: the wrapper replaces the page's, whose lists are the old type's);
+// every other answer holds none. Swapped one list at a time they were not:
+// the new type's keys are not the old type's, so a list the page lacked had
+// no target (htmx:oobErrorNoTarget) and the old type's stayed.
 templ suggestionLists(e CollectionEditor, oob bool) {
-	for _, k := range sortedSuggestionKeys(e.Suggestions) {
-		<datalist
-			id={ SuggestionListID(k) }
-			if oob {
-				hx-swap-oob="true"
-			}
-		>
-			for _, v := range e.Suggestions[k] {
-				<option value={ v }></option>
-			}
-		</datalist>
-	}
+	<div
+		id="collection-suggest-lists"
+		hidden
+		if oob {
+			hx-swap-oob="true"
+		}
+	>
+		for _, k := range suggestionKeys(e) {
+			<datalist id={ SuggestionListID(k) }>
+				for _, v := range e.Suggestions[k] {
+					<option value={ v }></option>
+				}
+			</datalist>
+		}
+	</div>
 }
 
 // CollectionEditorForm is the editor: a change of item type, kind or a
@@ -653,6 +688,17 @@ templ CollectionEditorForm(e CollectionEditor) {
 	}
 }
 
+// readOnlyRow is a value that cannot change, as a row of text: the label
+// leading, the value trailing in --label-2, no input and no focus stop (the
+// designer's ruling R3-overlay-B3: a 32 px focusable read-only input did
+// nothing but look editable).
+templ readOnlyRow(label, value string) {
+	<div data-readonly-row class="flex min-h-11 items-center justify-between gap-4 text-body">
+		<span>{ label }</span>
+		<span class="min-w-0 break-words text-right text-label-2">{ value }</span>
+	</div>
+}
+
 templ editorGeneral(e CollectionEditor) {
 	<section class="panel space-y-4 p-4" data-editor-section="general">
 		@field.Group() {
@@ -667,12 +713,35 @@ templ editorGeneral(e CollectionEditor) {
 					}
 				}
 			}
-			<div class="grid gap-4 sm:grid-cols-3">
-				@field.Field() {
-					@field.Label(field.LabelProps{For: "collection-library"}) {
-						Library
+			if e.Name != "" {
+				// A collection's library never changes: a value row, its hidden
+				// input keeping it in the post.
+				<input type="hidden" name="library" value={ e.Spec.Library }/>
+				@readOnlyRow("Library", e.Spec.Library)
+			}
+			<div class={ "grid gap-4", templ.KV("sm:grid-cols-3", e.Name == ""), templ.KV("sm:grid-cols-2", e.Name != "") }>
+				if e.Name == "" {
+					// Holds picks which libraries are offered: the Plex libraries of
+					// its type, from the sharing's catalogue (R3-overlay-B3).
+					@field.Field() {
+						@field.Label(field.LabelProps{For: "collection-library-trigger"}) {
+							Library
+						}
+						@selectcomp.Select(selectcomp.Props{ID: "collection-library", Name: "library", DefaultValue: e.Spec.Library, Required: true, Items: libraryItems(e.Libraries)}) {
+							@selectcomp.Trigger(selectcomp.TriggerProps{Class: "w-full", Attributes: focusing(ctx, "library", templ.Attributes{"aria-label": "Library"})}) {
+								@selectcomp.Value(selectcomp.ValueProps{Placeholder: "Choose…", Class: "data-placeholder:text-label-3"})
+							}
+							@selectcomp.Content() {
+								@selectcomp.Group() {
+									for _, l := range e.Libraries {
+										@selectcomp.Item(selectcomp.ItemProps{Value: l}) {
+											{ l }
+										}
+									}
+								}
+							}
+						}
 					}
-					@input.Input(input.Props{ID: "collection-library", Name: "library", Value: e.Spec.Library, Required: true, ReadOnly: e.Name != "", Attributes: templ.Attributes{"list": "collection-libraries"}})
 				}
 				@field.Field() {
 					@field.Label() {
@@ -844,14 +913,18 @@ templ editorTMDB(e CollectionEditor) {
 			@field.Label(field.LabelProps{For: "collection-tmdb-id"}) {
 				TMDB collection
 			}
-			@input.Input(input.Props{
-				ID:          "collection-tmdb-id",
-				Name:        "tmdb.id",
-				Value:       tmdbCollectionID(e),
-				Required:    true,
-				ReadOnly:    e.Name != "",
-				Placeholder: "95051 or https://www.themoviedb.org/collection/95051-the-up-collection",
-			})
+			if e.Name != "" {
+				<input type="hidden" name="tmdb.id" value={ tmdbCollectionID(e) }/>
+				@readOnlyRow("TMDB collection", tmdbCollectionID(e))
+			} else {
+				@input.Input(input.Props{
+					ID:          "collection-tmdb-id",
+					Name:        "tmdb.id",
+					Value:       tmdbCollectionID(e),
+					Required:    true,
+					Placeholder: "95051 or https://www.themoviedb.org/collection/95051-the-up-collection",
+				})
+			}
 			@field.Description() {
 				Its members are the library's movies that TMDB lists in the collection, kept in step as movies are added and removed. The poster and background left empty below are TMDB's. In Plex it is a normal collection, so "Hide items in this collection" hides its movies, which a smart collection's never are.
 			}
@@ -889,7 +962,9 @@ templ editorMembers(e CollectionEditor) {
 		}
 		<div id="collection-member-hits"></div>
 		if len(e.Members) == 0 {
-			<p class="text-sm text-muted-foreground">No titles yet.</p>
+			// Not drawn while the search has an answer under it (a sibling after
+			// #collection-member-hits, which is empty while the field is).
+			<p data-members-empty class="text-sm text-muted-foreground [#collection-member-hits:not(:empty)~&]:hidden">No titles yet.</p>
 		}
 		<ul class="space-y-2" data-editor-members>
 			for i, m := range e.Members {
@@ -917,7 +992,13 @@ templ memberPoster(m CollectionMember) {
 
 // CollectionMemberHits is the member search's answer: each hit adds itself
 // to the editor's form.
-templ CollectionMemberHits(hits []CollectionMember) {
+//
+// A query with no hit answers "No Matches for “q”" (R3-collections-users-4);
+// an empty query answers nothing, and the list's "No titles yet." shows again.
+templ CollectionMemberHits(q string, hits []CollectionMember) {
+	if len(hits) == 0 && strings.TrimSpace(q) != "" {
+		<p class="text-footnote text-label-2" data-member-none>No Matches for “{ strings.TrimSpace(q) }”</p>
+	}
 	if len(hits) > 0 {
 		<ul class="divide-y divide-border rounded-lg border border-border" data-member-hits>
 			for _, h := range hits {

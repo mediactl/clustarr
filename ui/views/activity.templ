@@ -118,7 +118,7 @@ templ activityCard(v ActivityView, oob bool) {
 		@tabs.Tabs(tabs.Props{ID: "activity-tabs-" + v.Section, DefaultValue: selectedTab(tabList, v.Tab), Class: "gap-4", Attributes: templ.Attributes{"data-activity-tabs": v.Section}}) {
 			@tabs.List(tabs.ListProps{Class: "max-w-full justify-start overflow-x-auto overflow-y-hidden [scrollbar-width:none]"}) {
 				for _, t := range tabList {
-					@tabs.Trigger(tabs.TriggerProps{Value: t.Value, Class: "flex-none", Attributes: templ.Attributes{"data-stat": t.Label, "data-count": t.figure()}}) {
+					@tabs.Trigger(tabs.TriggerProps{Value: t.Value, Class: "flex-none", Attributes: tabAttrs("activity-tabs-"+v.Section, t, selectedTab(tabList, v.Tab))}) {
 						{ t.Label }
 						@badge.Badge(badge.Props{Variant: badge.VariantSecondary, Class: "h-5 min-w-5 px-1.5 tabular-nums"}) {
 							{ t.figure() }
@@ -473,7 +473,7 @@ templ infoFact(label, value string) {
 // tests assert on those attributes, not on visible copy.
 templ downloadRow(d DownloadView) {
 	{{ id := rowID(string(d.Row.OwnerKind), d.Row.Owner.Name, d.Row.Entry.GetId()) }}
-	{{ head, sub := headline(downloadTitle(d.Row), d.Row.OwnerKind) }}
+	{{ head, sub := downloadHeadline(d.Row) }}
 	@activityRow(activityRowView{
 		Attrs: templ.Attributes{
 			"data-download": d.Row.Entry.GetId(),
@@ -572,7 +572,7 @@ templ downloadInfo(id string, d DownloadView) {
 		@infoFacts() {
 			<dt class="text-muted-foreground">Item</dt>
 			<dd class="min-w-0 wrap-anywhere">
-				<a class="underline underline-offset-4" href={ templ.SafeURL(ownerURL(d.Row)) }>{ string(d.Row.OwnerKind) + " " + d.Row.Owner.Name }</a>
+				<a class="underline underline-offset-4" href={ templ.SafeURL(ownerURL(d.Row)) }>{ ownerLabel(d.Row) }</a>
 			</dd>
 			if e.GetSizeBytes() > 0 {
 				@infoFact("Size", formatBytes(e.GetSizeBytes()))
@@ -620,9 +620,18 @@ func expectedFiles(r DownloadRow) []string {
 		out = append(out, "#"+n)
 	}
 	if len(out) == 0 {
-		out = append(out, r.Owner.Name)
+		out = append(out, ownerLabel(r))
 	}
 	return out
+}
+
+// ownerLabel is the item a grab is for as a person names it: its title in
+// the library, else its name (never "series <key>").
+func ownerLabel(r DownloadRow) string {
+	if r.OwnerTitle != "" {
+		return r.OwnerTitle
+	}
+	return r.Owner.Name
 }
 
 // expectedLabel heads a grab's expected files: how many, when a pack.

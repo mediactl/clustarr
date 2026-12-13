@@ -132,6 +132,65 @@ func samePage(to, current string) bool {
 	return !strings.Contains(to, "?") && to == path
 }
 
+// finishSheet is the tail of an edit sheet's form (the item Edit and Images
+// sheets; the designer's ruling R3-overlay-B3, 2026-12-13): the form posts
+// through htmx as Add's does, so
+//
+//   - a success is HX-Redirect to the form's return, where the plain form's
+//     303 went;
+//   - a refusal with a reason the person can correct (actions.ErrInvalid) is
+//     views.FormError, answered 200 into the sheet's own [data-sheet-error]
+//     slot (htmx swaps no error status): the sheet and every value stay;
+//   - any other failure keeps its status, with the reason as plain text, which
+//     ui/static/feedback.js (sheetFailure) writes into the same slot;
+//   - a plain form post (no script) is finishAction's, as before.
+func (s *Server) finishSheet(w http.ResponseWriter, r *http.Request, err error) {
+	if !isHTMX(r) {
+		s.finishAction(w, r, err)
+		return
+	}
+	if err == nil {
+		to := returnPath(r)
+		if to == "" {
+			to = currentPath(r)
+		}
+		if to == "" {
+			to = "/library"
+		}
+		seeOther(w, r, to)
+		return
+	}
+	code, status := actionErrorCode(err)
+	logging.FromContext(r.Context()).Error("ui sheet form failed", "err", err, "code", code)
+	if code == "invalid" {
+		w.Header().Set("HX-Retarget", "previous [data-sheet-error]")
+		w.Header().Set("HX-Reswap", "innerHTML")
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		if renderErr := views.FormError(code, err.Error()).Render(r.Context(), w); renderErr != nil {
+			logging.FromContext(r.Context()).Error("render sheet error", "err", renderErr)
+		}
+		return
+	}
+	http.Error(w, err.Error(), status)
+}
+
+// finishDelete is the item page's Delete alert (R3-overlay-B3): the alert
+// posts through htmx into #action-status and closes at the tap. A success
+// follows HX-Redirect to the library; a failure is the toast "Not Deleted"
+// with the reason (finish says "Action failed" of every action).
+func (s *Server) finishDelete(w http.ResponseWriter, r *http.Request, err error) {
+	if err != nil && cardAction(r) {
+		code, _ := actionErrorCode(err)
+		logging.FromContext(r.Context()).Error("ui delete failed", "err", err, "code", code)
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		if renderErr := views.ActionErrorToastTitled("Not Deleted", code, err.Error()).Render(r.Context(), w); renderErr != nil {
+			logging.FromContext(r.Context()).Error("render action status", "err", renderErr)
+		}
+		return
+	}
+	s.finishAction(w, r, err)
+}
+
 // finish is the one tail of every write action (2026-11-17: one feedback
 // path). An htmx action is always answered 200, since htmx swaps nothing
 // else:

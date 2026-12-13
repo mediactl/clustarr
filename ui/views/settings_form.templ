@@ -10,6 +10,7 @@ import (
 	"github.com/mediactl/clustarr/ui/components/card"
 	"github.com/mediactl/clustarr/ui/components/checkbox"
 	"github.com/mediactl/clustarr/ui/components/collapsible"
+	"github.com/mediactl/clustarr/ui/components/empty"
 	"github.com/mediactl/clustarr/ui/components/field"
 	"github.com/mediactl/clustarr/ui/components/icon"
 	"github.com/mediactl/clustarr/ui/components/input"
@@ -38,6 +39,10 @@ type FormPage struct {
 	// form was opened from (the Import Lists page sets it), or the
 	// Settings page.
 	ReturnTo string
+	// ReadOnly is a record the server refuses every change to (a built-in
+	// quality profile, R3-settings-5): its sheet is SheetDetails ("Done",
+	// no Save), every field disabled, and no Delete row.
+	ReadOnly bool
 }
 
 // returnTo is ReturnTo with its default applied.
@@ -106,9 +111,10 @@ templ SettingsDialog(p FormPage) {
 		Description: p.Form.Kind.Help,
 		Size:        FormDialogLg,
 		FormID:      "config-form",
-		Guard:       true,
+		Guard:       !p.ReadOnly,
+		HideSubmit:  p.ReadOnly,
 		SubmitAttrs: templ.Attributes{"data-action": "save"},
-		Extra:       configExtra(p),
+		Extra:       p.extra(),
 		Attributes:  templ.Attributes{"data-config-dialog": p.Form.Kind.Slug},
 	}) {
 		@SettingsDialogForm(p)
@@ -140,17 +146,52 @@ templ SettingsDialogForm(p FormPage) {
 		if p.Error != "" {
 			@FormError(p.ErrorCode, p.Error)
 		}
-		@card.Card(card.Props{Attributes: templ.Attributes{"data-section": "Object"}}) {
-			@card.Header() {
-				@card.Title() {
-					General
-				}
+		@generalSection(p)
+		@formKindScope(p.Form.Kind.Slug, formSections(p.Form.Sections, p.Namespace, p.ReadOnly))
+	</form>
+}
+
+// readOnlyFields disables every control inside it on a read-only record's
+// sheet (FormPage.ReadOnly): a <fieldset disabled>, drawn as nothing
+// (display: contents). One around each group's fields, never one around
+// the whole body: a fieldset disables every button in it, and a section's
+// disclosure header must still open and close.
+templ readOnlyFields(on bool) {
+	if on {
+		<fieldset disabled data-read-only class="contents">
+			{ children... }
+		</fieldset>
+	} else {
+		{ children... }
+	}
+}
+
+// requiredMark is the one marker every editable required field's label
+// carries (style guide §5.3, R3-settings-6): Name and Namespace as Protocol,
+// Path, Kind and Host. A read-only field carries none, nor does any field of
+// a read-only record (inside readOnlyFields).
+templ requiredMark() {
+	<span data-required-mark class="text-destructive in-[[data-read-only]]:hidden" aria-hidden="true">*</span>
+}
+
+// generalSection is the form's first group: the object's name, and on an
+// edit its namespace, read-only.
+templ generalSection(p FormPage) {
+	@card.Card(card.Props{Attributes: templ.Attributes{"data-section": "Object"}}) {
+		@card.Header() {
+			@card.Title() {
+				General
 			}
-			@card.Content() {
+		}
+		@card.Content() {
+			@readOnlyFields(p.ReadOnly) {
 				@field.Group(field.GroupProps{Class: "grid gap-4 @xl/modal:grid-cols-2"}) {
 					@field.Field(field.Props{Attributes: templ.Attributes{"data-field": true}}) {
 						@field.Label(field.LabelProps{For: "__name"}) {
 							Name
+							if p.Form.Mode == forms.ModeNew {
+								@requiredMark()
+							}
 						}
 						@input.Input(input.Props{ID: "__name", Name: "__name", Value: p.Name, Required: true, ReadOnly: p.Form.Mode == forms.ModeEdit, Placeholder: "a-dns-1123-name"})
 						@field.Description() {
@@ -165,15 +206,14 @@ templ SettingsDialogForm(p FormPage) {
 				}
 			}
 		}
-		@formKindScope(p.Form.Kind.Slug, formSections(p.Form.Sections, p.Namespace))
-	</form>
+	}
 }
 
 // formSections are the form's sections, rendered where the form's kind is
 // known (formKindScope), so a long choice can name its Picker's route.
-templ formSections(sections []forms.Section, namespace string) {
+templ formSections(sections []forms.Section, namespace string, readOnly bool) {
 	for _, s := range sections {
-		@formSection(s, namespace)
+		@formSection(s, namespace, readOnly)
 	}
 }
 
@@ -182,6 +222,9 @@ templ namespaceField(namespace string, readOnly bool) {
 	@field.Field(field.Props{Attributes: templ.Attributes{"data-field": true}}) {
 		@field.Label(field.LabelProps{For: "__namespace"}) {
 			Namespace
+			if !readOnly {
+				@requiredMark()
+			}
 		}
 		@input.Input(input.Props{ID: "__namespace", Name: "__namespace", Value: namespace, Required: true, ReadOnly: readOnly})
 	}
@@ -206,6 +249,15 @@ templ SettingsFormPage(p FormPage) {
 			</div>
 		</div>
 	}
+}
+
+// extra is the sheet's last row: Delete on an edit, none on an add or on
+// a read-only record (nil, so the sheet draws no empty danger row).
+func (p FormPage) extra() templ.Component {
+	if p.DeleteAction == "" || p.ReadOnly {
+		return nil
+	}
+	return configExtra(p)
 }
 
 // configExtra is the dialog footer's leading action on an edit: Delete,
@@ -296,10 +348,11 @@ func sectionAttrs(s forms.Section) templ.Attributes {
 }
 
 // formSection is one accordion area: a Card that is a collapsible, its
-// header shadcn's own (the title, the help as its description, the chevron
-// in the action slot) and its content the panel. The title and the chevron
-// both toggle it.
-templ formSection(s forms.Section, namespace string) {
+// header shadcn's own (the title, the help as its description) and its
+// content the panel. The header's one button is the disclosure, the title
+// and the chevron drawn inside it (R3-settings-10: one tab stop a section,
+// where a separate "Show or hide" chevron button made two).
+templ formSection(s forms.Section, namespace string, readOnly bool) {
 	@card.Card(card.Props{Attributes: sectionAttrs(s)}) {
 		@collapsible.Collapsible(collapsible.Props{DefaultOpen: !s.Advanced, Class: "flex flex-col gap-(--card-spacing)"}) {
 			@card.Header() {
@@ -313,17 +366,16 @@ templ formSection(s forms.Section, namespace string) {
 						{ s.Help }
 					}
 				}
-				@card.Action() {
-					@sectionChevron(s.Title)
-				}
 			}
 			@collapsible.Content() {
 				@card.Content() {
-					@field.Group(field.GroupProps{Class: "grid gap-4 @xl/modal:grid-cols-2", Attributes: dynamicAttrs(s.Dynamic)}) {
-						if s.Namespace {
-							@namespaceField(namespace, false)
+					@readOnlyFields(readOnly) {
+						@field.Group(field.GroupProps{Class: "grid gap-4 @xl/modal:grid-cols-2", Attributes: dynamicAttrs(s.Dynamic)}) {
+							if s.Namespace {
+								@namespaceField(namespace, false)
+							}
+							@FormControls(s.Controls)
 						}
-						@FormControls(s.Controls)
 					}
 					// A rule the form states (what cannot change once created,
 					// what a copy is for) is the group's footnote, never clamped
@@ -499,7 +551,7 @@ templ formControl(c forms.Control) {
 templ selectControl(c forms.Control) {
 	@selectcomp.Select(selectcomp.Props{ID: controlID(c.Name), Name: c.Name, Items: optionItems(c.Options), DefaultValue: c.Value, Required: c.Required && !c.ReadOnly, ReadOnly: c.ReadOnly}) {
 		@selectcomp.Trigger(selectcomp.TriggerProps{Class: "w-full", Attributes: readOnlyTrigger(c.ReadOnly)}) {
-			@selectcomp.Value(selectcomp.ValueProps{Placeholder: "—"})
+			@selectcomp.Value(unsetValue(c))
 		}
 		@selectcomp.Content() {
 			@selectcomp.Group() {
@@ -512,6 +564,20 @@ templ selectControl(c forms.Control) {
 		}
 	}
 }
+
+// unsetValue is a pop-up's value while nothing is chosen (one unset
+// presentation, style guide §5.3, R3-settings-14): an optional one reads
+// "None", its first option, as a value reads; a required one "Choose…" in
+// --label-3.
+func unsetValue(c forms.Control) selectcomp.ValueProps {
+	if c.Required && !c.ReadOnly {
+		return selectcomp.ValueProps{Placeholder: chooseLabel, Class: "data-placeholder:text-label-3"}
+	}
+	return selectcomp.ValueProps{Placeholder: forms.NoneLabel}
+}
+
+// chooseLabel is what a required choice reads until one is made.
+const chooseLabel = "Choose…"
 
 // optionItems are the options as the select component's items: the labels
 // its trigger shows for a value, where it would otherwise show the value
@@ -543,7 +609,8 @@ const chooseMessage = "Choose one."
 
 // pickerControl is a choice of more than PickerOver options (R1-settings-2,
 // 2026-12-08; style guide §4.5.4 Picker): a pop-up row -- the label
-// leading, the chosen option's label (or "Choose…") trailing, a chevron --
+// leading, the chosen option's label trailing (unset: "None" when optional,
+// "Choose…" when required, as a pop-up reads; R3-settings-14), a chevron --
 // whose press loads the field's Picker sheet into #settings-picker over
 // the form, and the hidden input that posts the value. settings.js fills
 // the input from the picker and dispatches its change, which the
@@ -569,11 +636,13 @@ templ pickerControl(c forms.Control) {
 			<span class="min-w-0 shrink-0 text-body text-label-1">
 				{ c.Label }
 				if c.Required && !c.ReadOnly {
-					<span class="text-destructive" aria-hidden="true">*</span>
+					@requiredMark()
 				}
 			</span>
-			if value == "" {
-				<span data-picker-value data-empty class="ml-auto min-w-0 truncate text-body">Choose…</span>
+			if value == "" && c.Required && !c.ReadOnly {
+				<span data-picker-value data-empty class="ml-auto min-w-0 truncate text-body">{ chooseLabel }</span>
+			} else if value == "" {
+				<span data-picker-value class="ml-auto min-w-0 truncate text-body">{ forms.NoneLabel }</span>
 			} else {
 				<span data-picker-value class="ml-auto min-w-0 truncate text-body">{ value }</span>
 			}
@@ -593,8 +662,10 @@ templ pickerControl(c forms.Control) {
 // as they scroll into view (content-visibility); a tap fills the field and
 // closes the sheet, and modal.js gives the focus back to the pop-up row.
 templ SettingsPickerSheet(p SettingsPicker) {
+	// data-sheet-search: a Picker with a search field holds one frame while
+	// it filters (modal.css; R3-settings-3).
 	@Sheet(SheetProps{ID: "settings-picker-sheet", Kind: SheetPicker, Title: p.title(), Size: FormDialogSm, DefaultOpen: true,
-		Attributes: templ.Attributes{"data-settings-picker": p.Name}}) {
+		Attributes: templ.Attributes{"data-settings-picker": p.Name, "data-sheet-search": true}}) {
 		@pickerSearch(p.searchPlaceholder(), templ.Attributes{"data-choices-filter": "settings-picker-list"})
 		<div id="settings-picker-list" data-sheet-group data-picker-list>
 			for _, c := range p.Choices {
@@ -618,6 +689,19 @@ templ SettingsPickerSheet(p SettingsPicker) {
 				</button>
 			}
 		</div>
+		// A search that leaves no row says so in the rows' place, in Add
+		// New's words (R3-settings-3); settings.js puts the query in the
+		// title and shows it.
+		@empty.Empty(empty.Props{Attributes: templ.Attributes{"data-picker-empty": true, "hidden": true}}) {
+			@empty.Header() {
+				@empty.Title(empty.TitleProps{Attributes: templ.Attributes{"data-picker-empty-title": true}}) {
+					No Results
+				}
+				@empty.Description() {
+					Check the spelling or try a new search.
+				}
+			}
+		}
 	}
 }
 
@@ -630,8 +714,8 @@ templ checksControl(c forms.Control) {
 		@field.Content() {
 			@field.Title() {
 				{ c.Label }
-				if c.Required {
-					<span class="text-destructive" aria-hidden="true">*</span>
+				if c.Required && !c.ReadOnly {
+					@requiredMark()
 				}
 			}
 			@fieldHelp(c)
@@ -653,8 +737,8 @@ templ checksControl(c forms.Control) {
 templ fieldLabel(c forms.Control, target string) {
 	@field.Label(field.LabelProps{For: target}) {
 		{ c.Label }
-		if c.Required {
-			<span class="text-destructive" aria-hidden="true">*</span>
+		if c.Required && !c.ReadOnly {
+			@requiredMark()
 		}
 	}
 }
@@ -770,10 +854,14 @@ templ mapControl(c forms.Control) {
 	}
 }
 
+// mapRow is one key/value pair (R3-carried-overlay-B2-copies): under 27rem
+// of sheet body the key takes a line with Remove trailing it and the value
+// the line under it; from 27rem the key takes 40% and the value 60%
+// (modal.css, [data-map-row]). A key never clips at its default ("album").
 templ mapRow(name, index string, pair forms.Pair) {
-	<div data-row class="flex items-center gap-2">
-		@input.Input(input.Props{Name: name + ".__k." + index, Value: pair.Key, Placeholder: "key", Class: "w-1/3", Attributes: templ.Attributes{"aria-label": "Key"}})
-		@input.Input(input.Props{Name: name + ".__v." + index, Value: pair.Value, Placeholder: "value", Attributes: templ.Attributes{"aria-label": "Value"}})
+	<div data-row data-map-row>
+		@input.Input(input.Props{Name: name + ".__k." + index, Value: pair.Key, Placeholder: "key", Attributes: templ.Attributes{"aria-label": "Key", "data-map-key": true}})
+		@input.Input(input.Props{Name: name + ".__v." + index, Value: pair.Value, Placeholder: "value", Attributes: templ.Attributes{"aria-label": "Value", "data-map-value": true}})
 		@button.Button(button.Props{Type: "button", Size: button.SizeXs, Variant: button.VariantGhost, Attributes: templ.Attributes{"data-remove-row": true}}) {
 			Remove
 		}

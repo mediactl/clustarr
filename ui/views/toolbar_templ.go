@@ -410,9 +410,15 @@ func actionButtonProps(attrs templ.Attributes) button.Props {
 // a search or refresh of the item itself is the one word ("Search Movie"
 // reads "Search", as the context menus say it; "Search Monitored Albums"
 // stays).
+//
+// A row that opens a sheet or asks first ends in "…" (style guide §5.9):
+// Interactive Search opens its sheet, so its row reads "Interactive Search…".
 func menuLabel(label, title string) string {
 	if title == "" {
 		return label
+	}
+	if title == "Interactive Search" {
+		return title + "…"
 	}
 	if w := strings.Fields(title); len(w) == 2 && (w[0] == "Search" || w[0] == "Refresh") {
 		return w[0]
@@ -466,7 +472,7 @@ func actionForm(id, action string, fields []Field, iconName, label, title, dataA
 				var templ_7745c5c3_Var13 string
 				templ_7745c5c3_Var13, templ_7745c5c3_Err = templruntime.NewAttributeExpression(id).Resolve(ctx)
 				if templ_7745c5c3_Err != nil {
-					return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/toolbar.templ`, Line: 189, Col: 15}
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/toolbar.templ`, Line: 195, Col: 15}
 				}
 				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var13)
 				if templ_7745c5c3_Err != nil {
@@ -479,7 +485,7 @@ func actionForm(id, action string, fields []Field, iconName, label, title, dataA
 				var templ_7745c5c3_Var14 string
 				templ_7745c5c3_Var14, templ_7745c5c3_Err = templruntime.NewAttributeExpression(templ.URL(action)).ResolveURL(ctx)
 				if templ_7745c5c3_Err != nil {
-					return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/toolbar.templ`, Line: 189, Col: 58}
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/toolbar.templ`, Line: 195, Col: 58}
 				}
 				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var14)
 				if templ_7745c5c3_Err != nil {
@@ -489,7 +495,7 @@ func actionForm(id, action string, fields []Field, iconName, label, title, dataA
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
-				templ_7745c5c3_Err = templruntime.RenderAttributes(ctx, templ_7745c5c3_Buffer, templ_7745c5c3_ElementWriter, "form", actionFormAttrs(id, action, formAttrs))
+				templ_7745c5c3_Err = templruntime.RenderAttributes(ctx, templ_7745c5c3_Buffer, templ_7745c5c3_ElementWriter, "form", actionFormAttrs(id, action, formAttrs, actionMode(ctx) == actionHost))
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
@@ -515,7 +521,7 @@ func actionForm(id, action string, fields []Field, iconName, label, title, dataA
 				var templ_7745c5c3_Var15 string
 				templ_7745c5c3_Var15, templ_7745c5c3_Err = templruntime.NewAttributeExpression(f.Name).Resolve(ctx)
 				if templ_7745c5c3_Err != nil {
-					return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/toolbar.templ`, Line: 191, Col: 38}
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/toolbar.templ`, Line: 197, Col: 38}
 				}
 				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var15)
 				if templ_7745c5c3_Err != nil {
@@ -528,7 +534,7 @@ func actionForm(id, action string, fields []Field, iconName, label, title, dataA
 				var templ_7745c5c3_Var16 string
 				templ_7745c5c3_Var16, templ_7745c5c3_Err = templruntime.NewAttributeExpression(f.Value).Resolve(ctx)
 				if templ_7745c5c3_Err != nil {
-					return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/toolbar.templ`, Line: 191, Col: 56}
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/toolbar.templ`, Line: 197, Col: 56}
 				}
 				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var16)
 				if templ_7745c5c3_Err != nil {
@@ -577,7 +583,7 @@ func actionForm(id, action string, fields []Field, iconName, label, title, dataA
 				var templ_7745c5c3_Var18 string
 				templ_7745c5c3_Var18, templ_7745c5c3_Err = templ.JoinStringErrs(label)
 				if templ_7745c5c3_Err != nil {
-					return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/toolbar.templ`, Line: 204, Col: 17}
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/toolbar.templ`, Line: 210, Col: 17}
 				}
 				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var18))
 				if templ_7745c5c3_Err != nil {
@@ -610,8 +616,17 @@ func actionForm(id, action string, fields []Field, iconName, label, title, dataA
 // button, which names the form, is disabled while its own request runs
 // (2026-12-08): no tap falls through to a native post that would replace
 // the page.
-func actionFormAttrs(id, action string, formAttrs templ.Attributes) templ.Attributes {
-	out := templ.Attributes{"hx-post": action, "hx-target": "#action-status", "hx-swap": "innerHTML", "hx-sync": "#action-status:drop", "hx-disabled-elt": "[form='" + id + "']"}
+//
+// A form that stands beside the "…" menu for its row (host: the menu's row
+// is not a button of this form, so nothing matches [form=id]) claims no
+// in-flight disable: htmx logged "hx-disabled-elt … returned no matches" at
+// every use (R3-overlay-B3, R3-item-video-9); its hx-sync alone drops a
+// second tap.
+func actionFormAttrs(id, action string, formAttrs templ.Attributes, host bool) templ.Attributes {
+	out := templ.Attributes{"hx-post": action, "hx-target": "#action-status", "hx-swap": "innerHTML", "hx-sync": "#action-status:drop"}
+	if !host {
+		out["hx-disabled-elt"] = "[form='" + id + "']"
+	}
 	for k, v := range formAttrs {
 		out[k] = v
 	}

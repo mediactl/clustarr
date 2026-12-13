@@ -13,7 +13,8 @@
  *    (window.clustarrProgress, data-progress) and ends it when the grid is
  *    whole. The line runs to the end and fades (data-nav-done). A poll or
  *    an action never targets #page-body, so nothing flashes for them.
- *  - A request that failed says so in a toast: htmx swaps no error status,
+ *  - A request that failed says so in a toast (a sheet's save in the sheet,
+ *    sheetFailure): htmx swaps no error status,
  *    so a failed poll or fragment was silent everywhere. One toast, updated
  *    in place, however many requests fail.
  *  - #page-refresh, which redraws the page body after an action changed
@@ -152,7 +153,61 @@
     }
     return true;
   }
-  document.addEventListener("htmx:timeout", ownFailure);
+  // A failed save lands in its sheet (the designer's ruling R3-overlay-B2, 2026-12-08; style guide
+  // §4.5.4, Closing): a form, or the form's verb, inside an open sheet whose request failed with no
+  // answer to swap, and whose target has no template of its own (Add New's keeps its own), fills
+  // the sheet's error slot (views.sheetError, [data-sheet-error]) from the slot's <template>, says
+  // why, scrolls the body to the top and focuses the slot. No toast covers the fields being
+  // corrected; the sheet and every value stay.
+  var LAYER = '[data-slot="dialog-content"][data-open]';
+  function why(e) {
+    var xhr = e.detail && e.detail.xhr;
+    var status = xhr ? xhr.status : 0;
+    if (e.type === "htmx:timeout") return "Clustarr did not answer in time.";
+    if (e.type === "htmx:sendError" || !status) return "Could not reach Clustarr.";
+    var title = "Clustarr answered " + status + ".";
+    if (status === 403) title = "Not allowed.";
+    else if (status === 404) title = "Not found.";
+    else if (status === 409) title = "It changed in the meantime.";
+    var text = "";
+    if (/^text\/plain/.test(xhr.getResponseHeader("Content-Type") || "") && xhr.responseText.length < 300) text = xhr.responseText.trim();
+    return text ? title + " " + text : title;
+  }
+  function sheetFailure(e) {
+    var elt = e.detail && e.detail.elt;
+    if (preloaded(e) || !elt || !elt.closest) return false;
+    var t = e.detail.target;
+    if (t && t.getAttribute && t.getAttribute("data-failed-template")) return false;
+    if (!(elt.tagName === "FORM" || elt.matches('[type="submit"]'))) return false;
+    var sheet = elt.closest(LAYER);
+    if (!sheet && elt.form) sheet = elt.form.closest(LAYER);
+    var slot = sheet && sheet.querySelector("[data-sheet-error][data-failed-template]");
+    if (!slot) return false;
+    // The slot's own template, its sibling in the sheet: never a document-wide lookup by id.
+    var id = slot.getAttribute("data-failed-template");
+    var tpl = null;
+    for (var n = slot.nextElementSibling; n; n = n.nextElementSibling) if (n.tagName === "TEMPLATE" && n.id === id) { tpl = n; break; }
+    if (!tpl) return false;
+    slot.replaceChildren(tpl.content.cloneNode(true));
+    var d = slot.querySelector('[data-slot="alert-description"]');
+    if (d) d.textContent = "It was not saved. " + why(e);
+    var b = slot.closest("[data-modal-body]");
+    if (b) b.scrollTop = 0;
+    slot.focus({ preventScroll: true });
+    return true;
+  }
+  // The slot speaks of the last try only: a new request from its sheet empties it.
+  document.addEventListener("htmx:beforeRequest", function (e) {
+    var elt = e.detail && e.detail.elt;
+    if (e.defaultPrevented || preloaded(e) || !elt || !elt.closest || !(elt.tagName === "FORM" || elt.matches('[type="submit"]'))) return;
+    var sheet = elt.closest(LAYER) || (elt.form && elt.form.closest(LAYER));
+    var slot = sheet && sheet.querySelector("[data-sheet-error]");
+    if (slot && slot.firstChild) slot.replaceChildren();
+  });
+  document.addEventListener("htmx:timeout", function (e) {
+    if (ownFailure(e)) return;
+    if (!quiet(e)) sheetFailure(e);
+  });
   // A field whose results are in the page (Add New's search, data-history-value) writes what was
   // typed into its value attribute before htmx snapshots the page, so Back shows the query beside
   // the results it found, never an empty box over them (R1-add-flow-6).
@@ -162,6 +217,7 @@
   document.addEventListener("htmx:responseError", function (e) {
     if (ownFailure(e)) return;
     if (preloaded(e) || quiet(e)) return;
+    if (sheetFailure(e)) return;
     var xhr = e.detail && e.detail.xhr;
     var status = xhr ? xhr.status : 0;
     var title = "Clustarr answered " + status;
@@ -175,6 +231,7 @@
   document.addEventListener("htmx:sendError", function (e) {
     if (ownFailure(e)) return;
     if (preloaded(e) || quiet(e)) return;
+    if (sheetFailure(e)) return;
     fail("Could not reach Clustarr", "");
   });
 

@@ -110,8 +110,10 @@ type SheetProps struct {
 	SubmitBusy string
 	// DefaultOpen opens a sheet as it lands (a swap into a page's region).
 	DefaultOpen bool
-	// DisablePointerDismissal keeps a half-filled form from a stray press
-	// on the backdrop.
+	// DisablePointerDismissal is every sheet's now (the designer's ruling
+	// R3-overlay-B2, 2026-12-08): the vendored dismissal never closes a
+	// sheet; ui/static/modal.js owns a press on the scrim for every layer
+	// (style guide §4.5.4, Closing). The field stays for its callers.
 	DisablePointerDismissal bool
 	// Trigger renders inside the dialog's root, before the content.
 	Trigger templ.Component
@@ -144,15 +146,32 @@ func (p SheetProps) submit() string {
 
 func (p SheetProps) contentAttrs() templ.Attributes {
 	out := templ.Attributes{"data-form-dialog": p.size(), "data-sheet": string(p.kind())}
+	// The guard is the sheet's own (R3-overlay-B2): an edit with a form
+	// asks before a changed form is thrown away, by Escape, Cancel, Back
+	// or the scrim (ui/static/modal.js, dirty).
+	if p.guarded() {
+		out["data-modal-guard"] = true
+	}
 	maps.Copy(out, p.Attributes)
 	return out
+}
+
+// guarded is an edit sheet with a form: its changes are work to lose.
+func (p SheetProps) guarded() bool {
+	return p.kind() == SheetEdit && p.FormID != ""
+}
+
+// failedTemplate is the id of the <template> a sheet's error slot takes
+// when its form's request fails with no answer (ui/static/feedback.js).
+func (p SheetProps) failedTemplate() string {
+	return "sheet-failed-" + p.ID
 }
 
 // Sheet is the one frame of a sheet: its bar (the kind's), the subtitle
 // under the title, a scrolling body and the danger row last; no X and no
 // footer -- Escape, Back and the bar's leading or trailing word close it.
 templ Sheet(p SheetProps) {
-	@dialog.Dialog(dialog.Props{ID: p.ID, DefaultOpen: p.DefaultOpen, DisablePointerDismissal: p.DisablePointerDismissal}) {
+	@dialog.Dialog(dialog.Props{ID: p.ID, DefaultOpen: p.DefaultOpen, DisablePointerDismissal: true}) {
 		if p.Trigger != nil {
 			@p.Trigger
 		}
@@ -166,7 +185,7 @@ templ Sheet(p SheetProps) {
 							Cancel
 						}
 					}
-					@dialog.Title(dialog.TitleProps{Class: "min-w-0 truncate text-center"}) {
+					@dialog.Title(dialog.TitleProps{Class: "min-w-0 text-center"}) {
 						{ p.Title }
 					}
 					switch p.kind() {
@@ -198,6 +217,9 @@ templ Sheet(p SheetProps) {
 				}
 			}
 			<div data-modal-body>
+				if p.kind() == SheetEdit {
+					@sheetError(p)
+				}
 				{ children... }
 				// Delete is the sheet's last row, on its own, in red.
 				if p.Extra != nil {
@@ -208,6 +230,20 @@ templ Sheet(p SheetProps) {
 			</div>
 		}
 	}
+}
+
+// sheetError is an edit sheet's error slot, first in its body (the
+// designer's ruling R3-overlay-B2, 2026-12-08): empty, and not drawn while
+// empty, until its form's request fails with no answer to swap (an error
+// status, no connection, a timeout). Then ui/static/feedback.js fills it
+// from its <template> -- "It was not saved" and why -- scrolls to it and
+// focuses it, in place of a toast over the fields; the sheet and every
+// value stay. A close without the verb empties it (modal.js).
+templ sheetError(p SheetProps) {
+	<div data-sheet-error data-failed-template={ p.failedTemplate() } tabindex="-1" class="outline-none"></div>
+	<template id={ p.failedTemplate() }>
+		@FormError("failed", "It was not saved.")
+	</template>
 }
 
 // SheetPending is the frame a fetched sheet presents while its answer is on
@@ -227,7 +263,7 @@ templ SheetPending() {
 					@button.Button(button.Props{Variant: button.VariantGhost, Class: "justify-self-start px-2 text-tint hover:bg-transparent hover:opacity-80", Attributes: templ.Attributes{"data-sheet-pending-cancel": true}}) {
 						Cancel
 					}
-					@dialog.Title(dialog.TitleProps{Class: "min-w-0 truncate text-center", Attributes: templ.Attributes{"data-sheet-pending-title": true}})
+					@dialog.Title(dialog.TitleProps{Class: "min-w-0 text-center", Attributes: templ.Attributes{"data-sheet-pending-title": true}})
 					<span></span>
 				</div>
 			}
@@ -266,7 +302,9 @@ type FormDialogProps struct {
 	SubmitAttrs templ.Attributes
 	// HideSubmit is a read-only view: the bar's one word is Done.
 	HideSubmit bool
-	// Guard has a changed form ask before the dialog closes.
+	// Guard has a changed form ask before the dialog closes. Every edit
+	// sheet with a form is guarded now (Sheet, R3-overlay-B2), so it is
+	// always true in effect; it stays for its callers.
 	Guard bool
 	// Extra is the body's last row (Delete); nil for none.
 	Extra templ.Component
@@ -276,9 +314,6 @@ type FormDialogProps struct {
 
 func (p FormDialogProps) sheet() SheetProps {
 	attrs := templ.Attributes{"data-modal-fresh": true}
-	if p.Guard {
-		attrs["data-modal-guard"] = true
-	}
 	maps.Copy(attrs, p.Attributes)
 	kind := SheetEdit
 	if p.HideSubmit {
@@ -293,9 +328,9 @@ func (p FormDialogProps) sheet() SheetProps {
 
 // FormDialog is the one shell for a form in the modal region: a Sheet, its
 // children the body, which holds exactly one <form id=FormID
-// data-modal-form>. It is open as it lands. A press outside never closes
-// it (a half-filled form is not lost to a stray click); Escape and Cancel
-// do, after asking when Guard is set and the form changed.
+// data-modal-form>. It is open as it lands. A press on the scrim,
+// Escape, Back and Cancel close it, each asking first when the form changed
+// (style guide §4.5.4, Closing).
 templ FormDialog(p FormDialogProps) {
 	@Sheet(p.sheet()) {
 		{ children... }

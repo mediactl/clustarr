@@ -35,7 +35,9 @@ document.addEventListener("htmx:sseMessage", (e) => {
 // The pulse is for a wait someone sees: a second after the page last
 // settled or scrolled, a slot on screen whose image has still not landed is
 // marked data-art-wait, and only then does its Skeleton pulse (input.css),
-// for at most 30 s. An image that lands within the second never pulses, and
+// for at most 30 s. A title logo is marked on the same wait, and while it
+// waits the title in type stands in its box (R3-item-video-6, 2026-12-09;
+// input.css). An image that lands within the second never pulses, and
 // a scroll through a library tab starts no pulse on the band of cards each
 // step renders (QA, 2026-12-08: a pulse on every rendered card started
 // 1,099 in a 12-step scroll of Movies and cost the scroll 57% more style).
@@ -76,10 +78,12 @@ document.addEventListener("htmx:sseMessage", (e) => {
   const later = window.requestIdleCallback
     ? (f) => window.requestIdleCallback(f, { timeout: 500 })
     : (f) => setTimeout(f, 200);
+  // A title logo is marked at once too: while it waits the title in type
+  // stands in its place, and goes as soon as it lands (one image a page).
   const mark = (img, ok) => {
     const slot = slotOf(img);
     if (!slot) return;
-    if (!ok) return set(slot, false);
+    if (!ok || img.matches("[data-hero-logo]")) return set(slot, ok);
     landed.add(img);
     if (!flushing) flushing = later(flush);
   };
@@ -95,12 +99,15 @@ document.addEventListener("htmx:sseMessage", (e) => {
     return r.width > 0 && r.bottom > 0 && r.top < innerHeight && r.right > 0 && r.left < innerWidth;
   };
   let timer = 0;
+  // A title logo's box is its size from the first frame (detail.templ), so
+  // it is on screen as any slot is; the one a width does not draw (the
+  // banner's on a wide hero, the wide one on a phone) is display: none.
   const check = () => {
     timer = 0;
     document.querySelectorAll(UNMARKED).forEach((img) => {
       if (img.complete && img.getAttribute("src")) return settled(img);
       const slot = slotOf(img);
-      if (slot && !slot.hasAttribute("data-art-wait") && !img.matches("[data-hero-logo]") && onScreen(slot)) {
+      if (slot && !slot.hasAttribute("data-art-wait") && onScreen(slot)) {
         slot.setAttribute("data-art-wait", "");
       }
     });

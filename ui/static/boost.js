@@ -144,6 +144,48 @@
   var numbers = new WeakMap();
   var wire = null;
   var pending = null;
+  // numbered holds each element a navigation was numbered for, with its
+  // number: once another navigation takes a number, a superseded one's
+  // request class goes (R3-lens-chaos-3, the designer, 2026-12-09), though
+  // htmx's own count for it ends only with its abort.
+  var numbered = [];
+  function requestClass() {
+    return (window.htmx && window.htmx.config && window.htmx.config.requestClass) || "htmx-request";
+  }
+  function track(elt, n) {
+    if (!elt || !elt.classList) return;
+    for (var i = 0; i < numbered.length; i++) {
+      if (numbered[i].elt === elt) {
+        numbered[i].n = n;
+        return;
+      }
+    }
+    numbered.push({ elt: elt, n: n });
+  }
+  // clearSuperseded takes the request class off every element numbered for
+  // a navigation that is not the latest; the latest's keeps it, and an
+  // element of a request that is no navigation was never numbered.
+  function clearSuperseded() {
+    var cls = requestClass();
+    var keep = [];
+    numbered.forEach(function (t) {
+      if (t.n === latest) {
+        keep.push(t);
+        return;
+      }
+      if (t.elt.classList.contains(cls)) t.elt.classList.remove(cls);
+    });
+    numbered = keep;
+  }
+  // number numbers a navigation that sends no request of its own (a Back,
+  // a Forward, a kept tab put back): the one on the wire is aborted, and
+  // nothing pressed before it shows as pending.
+  function number() {
+    latest++;
+    pending = null;
+    abortWire();
+    clearSuperseded();
+  }
   function preloaded(headers) {
     return !!headers && headers["HX-Preloaded"] === "true";
   }
@@ -197,6 +239,8 @@
     if (!navigation(d.elt, false)) return;
     latest++;
     pending = { elt: d.elt, n: latest };
+    track(d.elt, latest);
+    clearSuperseded();
   });
   document.addEventListener("htmx:beforeRequest", function (e) {
     var d = e.detail;
@@ -212,6 +256,8 @@
       pending = null;
       numbers.set(d.xhr, n);
       if (wire && wire.xhr !== d.xhr) abortWire();
+      track(d.elt, n);
+      clearSuperseded();
       return;
     }
     // A redraw while a navigation is on the wire would bring the page
@@ -256,18 +302,70 @@
     if (wire && d && wire.xhr === d.xhr) wire = null;
   });
   // library.js puts a kept library tab back without a request.
-  document.addEventListener("clustarr:navigation", function () {
-    latest++;
-    pending = null;
-    abortWire();
+  document.addEventListener("clustarr:navigation", function (e) {
+    number();
+    if (e.detail && e.detail.url) shown = e.detail.url;
   });
+  // A pop is a navigation too (R3-shell-nav-1, the designer, 2026-12-09):
+  // Back pressed while a pressed page is still on the wire took the page
+  // back from htmx's history, and the pressed page's answer, still the
+  // latest, then gave the document its title. A pop that moves to another
+  // page takes a number like a press, whichever runs first of this and
+  // htmx's window.onpopstate; a sheet's entry (modal.js) and a pop that
+  // stays on the page shown (a sheet closing, a #modal= entry) do not.
+  // shown is the page shown's path, which a pop has already moved past. A
+  // history restore does not move it: htmx restores a cached page inside
+  // its own onpopstate, which may run before this listener, and the pop
+  // would then read as one that stays on the page shown.
+  function here() {
+    return window.location.pathname + window.location.search;
+  }
+  var shown = here();
+  ["htmx:pushedIntoHistory", "htmx:replacedInHistory"].forEach(function (name) {
+    document.addEventListener(name, function () {
+      shown = here();
+    });
+  });
+  window.addEventListener("popstate", function (e) {
+    var st = e.state;
+    if (st && st.modal) return;
+    var m = window.clustarr && window.clustarr.modal;
+    if (m && typeof m.ownsPop === "function" && m.ownsPop(e)) return;
+    var to = here();
+    if (to === shown) return;
+    shown = to;
+    number();
+  });
+  // A Back or Forward htmx must ask the server for replaces the whole body,
+  // so it is asked as the browser's own navigation is, without HX-Request:
+  // a route answers HX-Request with a part of its page (ui/series.go's
+  // isHTMX). A season's page answered htmx's history restore with its
+  // episode list alone, and htmx put that in place of the body: no page
+  // body, no tab bar, the last page's title (2026-12-09, the designer's
+  // round 3, chaos phone-app seed 7 on TV). htmx raises the miss before it
+  // opens the request, so the header is dropped as htmx sets it.
+  document.addEventListener("htmx:historyCacheMiss", function (e) {
+    var xhr = e.detail && e.detail.xhr;
+    if (!xhr) return;
+    var set = xhr.setRequestHeader;
+    xhr.setRequestHeader = function (name, value) {
+      if (String(name).toLowerCase() === "hx-request") return;
+      return set.call(this, name, value);
+    };
+  });
+  // detached is whether an answer's #page-body target has left the
+  // document: a history restore redrew the body under it.
+  function detached(d) {
+    return !!(d && d.target && d.target.id === "page-body" && d.target.isConnected === false);
+  }
   // Only the latest navigation's answer is swapped, before any other
   // listener sees it (lens.js, library.js): no body, no title, no history
-  // entry, no out-of-band part.
+  // entry, no out-of-band part. Nor is an answer whose #page-body is no
+  // longer in the document, whatever its number.
   document.addEventListener(
     "htmx:beforeSwap",
     function (e) {
-      if (!superseded(e.detail)) return;
+      if (!superseded(e.detail) && !detached(e.detail)) return;
       e.detail.shouldSwap = false;
       e.preventDefault();
       e.stopImmediatePropagation();

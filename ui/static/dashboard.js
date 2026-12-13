@@ -241,17 +241,133 @@
     if (!watching || !window.MutationObserver) return;
     document.querySelectorAll('[data-slot="chart"]').forEach(function (box) {
       quiet(box);
+      place(box);
       if (watching.has(box)) return;
       watching.add(box);
       new MutationObserver(function () {
         quiet(box);
-      }).observe(box, { childList: true, subtree: true, attributes: true, attributeFilter: ["tabindex"] });
+        place(box);
+      }).observe(box, { childList: true, subtree: true, attributes: true, attributeFilter: ["tabindex", "data-chart-placed"] });
     });
+  }
+
+  // A chart's legend waits for the renderer: the panel is marked
+  // data-chart-placed once its svg has been drawn, and until then the
+  // stylesheet hides the legend wrapper, which is absolutely positioned in
+  // a box the renderer sizes at its first pass (R3-content-B5): shown
+  // earlier it stood at the top and jumped to the foot. A morph of the
+  // card takes the mark away (the server does not send it); the watcher
+  // puts it back before the next frame.
+  function place(box) {
+    if (box.hasAttribute("data-chart-placed")) return;
+    if (box.querySelector("svg.recharts-surface")) box.setAttribute("data-chart-placed", "");
   }
   ["DOMContentLoaded", "htmx:load", "htmx:afterSettle", "htmx:oobAfterSwap"].forEach(function (name) {
     document.addEventListener(name, watchCharts);
   });
   watchCharts();
+
+  // ---- Tabs that name their panels, and the Range group ---------------
+  //
+  // The vendored tabs write aria-controls on the open tab and take it from
+  // the others (Base UI mounts only the open panel); every panel here is in
+  // the document, so each tab names its own again after a change.
+  function nameTabs(root) {
+    root.querySelectorAll('[role="tab"]').forEach(function (tab) {
+      var value = tab.getAttribute("data-templ-value");
+      var panel = null;
+      root.querySelectorAll('[role="tabpanel"]').forEach(function (p) {
+        if (p.getAttribute("data-templ-value") === value) panel = p;
+      });
+      if (panel && tab.getAttribute("aria-controls") !== panel.id) tab.setAttribute("aria-controls", panel.id);
+    });
+  }
+
+  var tabRoots = typeof WeakSet === "function" ? new WeakSet() : null;
+
+  function watchTabs() {
+    document.querySelectorAll("[data-dashboard-tabs], [data-activity-tabs]").forEach(function (root) {
+      nameTabs(root);
+      if (!tabRoots || !window.MutationObserver || tabRoots.has(root)) return;
+      tabRoots.add(root);
+      new MutationObserver(function () {
+        nameTabs(root);
+      }).observe(root, { subtree: true, attributes: true, attributeFilter: ["aria-controls"] });
+    });
+  }
+
+  // The Range group (6h, 24h, 7d) is a radio group of one tab stop: the
+  // chosen item has tabindex 0 and the others -1, an arrow moves and
+  // chooses. The vendored toggle writes aria-pressed and the server's morph
+  // writes it back, so the roles are re-applied whenever the group changes.
+  var RANGE = "#dashboard-range";
+
+  function rangeItems(group) {
+    return Array.prototype.slice.call(group.querySelectorAll('[data-slot="toggle-group-item"]'));
+  }
+
+  function setAttr(el, name, value) {
+    if (el.getAttribute(name) !== value) el.setAttribute(name, value);
+  }
+
+  function rangeRoles(group) {
+    setAttr(group, "role", "radiogroup");
+    var items = rangeItems(group);
+    var chosen = items.filter(function (it) {
+      return it.hasAttribute("data-pressed");
+    })[0];
+    items.forEach(function (it) {
+      setAttr(it, "role", "radio");
+      if (it.hasAttribute("aria-pressed")) it.removeAttribute("aria-pressed");
+      setAttr(it, "aria-checked", it === chosen ? "true" : "false");
+      setAttr(it, "tabindex", it === chosen || (!chosen && it === items[0]) ? "0" : "-1");
+    });
+  }
+
+  var rangeWatched = typeof WeakSet === "function" ? new WeakSet() : null;
+
+  function watchRange() {
+    var group = document.querySelector(RANGE);
+    if (!group) return;
+    rangeRoles(group);
+    if (!rangeWatched || !window.MutationObserver || rangeWatched.has(group)) return;
+    rangeWatched.add(group);
+    new MutationObserver(function () {
+      rangeRoles(group);
+    }).observe(group, { subtree: true, attributes: true, attributeFilter: ["aria-pressed", "data-pressed", "tabindex", "role"] });
+  }
+
+  document.addEventListener(
+    "keydown",
+    function (e) {
+      var item = e.target && e.target.closest ? e.target.closest(RANGE + ' [data-slot="toggle-group-item"]') : null;
+      if (!item || e.altKey || e.ctrlKey || e.metaKey) return;
+      var items = rangeItems(item.parentElement.closest(RANGE) || item.parentElement);
+      var at = items.indexOf(item);
+      var to = -1;
+      if (e.key === "ArrowRight" || e.key === "ArrowDown") to = (at + 1) % items.length;
+      else if (e.key === "ArrowLeft" || e.key === "ArrowUp") to = (at - 1 + items.length) % items.length;
+      else if (e.key === "Home") to = 0;
+      else if (e.key === "End") to = items.length - 1;
+      if (to < 0) return;
+      // The group's own arrows would move focus a second time.
+      e.preventDefault();
+      e.stopPropagation();
+      var next = items[to];
+      next.focus();
+      if (next !== item && next.getAttribute("aria-checked") !== "true") next.click();
+    },
+    true,
+  );
+
+  ["DOMContentLoaded", "htmx:load", "htmx:afterSettle", "htmx:oobAfterSwap"].forEach(function (name) {
+    document.addEventListener(name, function () {
+      watchTabs();
+      watchRange();
+    });
+  });
+  watchTabs();
+  watchRange();
 
   // A chart's readout is transient: a touch tap shows it and it would stay
   // up under a scroll or a press elsewhere. The renderer hides it on the

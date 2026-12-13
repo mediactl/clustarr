@@ -14,8 +14,11 @@
   "use strict";
   var chosen = new Set();
 
+  // The list's scope, only on a page that has this script's Select toggle:
+  // an inner table's scope (a season's episodes, rowselect.js) is its own,
+  // and its Escape and Done are not this script's (R3-item-video-10).
   function scope() {
-    return document.querySelector("[data-select-scope]");
+    return document.querySelector("[data-pick-toggle]") ? document.querySelector("[data-select-scope]") : null;
   }
   function selecting() {
     var s = scope();
@@ -31,6 +34,16 @@
   function markOf(row) {
     return row && row.querySelector("[data-select-mark]");
   }
+  // A built-in row cannot be selected (R3-settings-4): its mark is
+  // aria-disabled, drawn at 30%, a press or Space on the row does nothing,
+  // and Select All passes it by, so Edit N never counts one.
+  function locked(mark) {
+    var row = rowOf(mark);
+    return !!row && row.getAttribute("data-built-in") === "true";
+  }
+  function selectable() {
+    return marks().filter(function (m) { return !locked(m); });
+  }
   function withItems(url, refs) {
     var q = refs.map(function (r) { return "item=" + encodeURIComponent(r); }).join("&");
     return url + (url.indexOf("?") < 0 ? "?" : "&") + q;
@@ -45,6 +58,10 @@
     var present = new Set(all.map(function (m) { return m.getAttribute("data-ref"); }));
     chosen.forEach(function (r) { if (!present.has(r)) chosen.delete(r); });
     all.forEach(function (m) {
+      if (locked(m)) {
+        chosen.delete(m.getAttribute("data-ref"));
+        if (m.getAttribute("aria-disabled") !== "true") m.setAttribute("aria-disabled", "true");
+      }
       var on = chosen.has(m.getAttribute("data-ref"));
       m.setAttribute("aria-checked", on ? "true" : "false");
       var row = rowOf(m);
@@ -71,7 +88,7 @@
       el.setAttribute("aria-disabled", n === 0 ? "true" : "false");
       el.textContent = n > 1 ? "Edit " + n + " " + plural : "Edit";
     });
-    var every = n > 0 && n === all.length;
+    var every = n > 0 && n === all.filter(function (m) { return !locked(m); }).length;
     document.querySelectorAll("[data-pick-all]").forEach(function (b) {
       var sw = b.querySelector("[data-select-all-word]"), dw = b.querySelector("[data-deselect-all-word]");
       if (sw) sw.hidden = every;
@@ -79,7 +96,17 @@
     });
   }
 
-  function setSelecting(on) {
+  // focusFor puts the focus back where the press came from (R3-settings-9,
+  // 2026-12-13): entering select mode, on the control that stands where the
+  // Select toggle was (Done; the toggle itself while it still shows);
+  // leaving, on the Select toggle, never BODY.
+  function focusFor(on) {
+    var toggle = document.querySelector("[data-pick-toggle]");
+    var done = document.querySelector("[data-pick-done]");
+    var to = on ? (toggle && toggle.offsetParent !== null ? toggle : done) : toggle;
+    if (to && to.offsetParent !== null && document.activeElement !== to) to.focus();
+  }
+  function setSelecting(on, keepFocus) {
     var s = scope();
     if (!s) return;
     s.toggleAttribute("data-selecting", on);
@@ -89,15 +116,17 @@
     });
     if (!on) chosen.clear();
     paint();
+    if (!keepFocus) focusFor(on);
   }
   function toggle(mark) {
+    if (locked(mark)) return;
     var r = mark.getAttribute("data-ref");
     if (chosen.has(r)) chosen.delete(r);
     else chosen.add(r);
     paint();
   }
   function selectAll(turnOn) {
-    marks().forEach(function (m) {
+    selectable().forEach(function (m) {
       var r = m.getAttribute("data-ref");
       if (turnOn) chosen.add(r);
       else chosen.delete(r);
@@ -125,7 +154,7 @@
       return;
     }
     if (t.closest("[data-pick-all]")) {
-      var all = marks();
+      var all = selectable();
       selectAll(!(all.length && all.every(function (m) { return chosen.has(m.getAttribute("data-ref")); })));
       return;
     }
@@ -139,9 +168,14 @@
     if (!selecting()) setSelecting(true);
     toggle(mark);
   }, true);
+  var OPEN_OVERLAY =
+    '[data-slot$="dialog-content"][data-open], [data-slot="sheet-content"][data-open], [data-slot$="menu-content"][data-open], [data-slot="select-content"][data-open], [role="menu"][data-open], [role="listbox"][data-open]';
   document.addEventListener("keydown", function (ev) {
     if (!scope()) return;
-    if (ev.key === "Escape" && selecting() && !document.querySelector('[role="dialog"]:not([hidden]), dialog[open]')) {
+    // Escape is Done (R3-settings-9): not while an overlay is open, which it
+    // closes first (library.js's test; never a bare [role=dialog], which the
+    // always-present sidebar sheet matches).
+    if (ev.key === "Escape" && selecting() && !ev.defaultPrevented && !document.querySelector(OPEN_OVERLAY)) {
       setSelecting(false);
       return;
     }
@@ -151,13 +185,13 @@
       ev.preventDefault();
       selectAll(true);
     }
-  });
+  }, true);
   // A redraw keeps the selection; a saved bulk sheet ends select mode.
   document.addEventListener("htmx:afterSettle", paint);
   document.addEventListener("htmx:sseMessage", function () { setTimeout(paint, 0); });
   ["config-saved", "collections-changed", "list-saved"].forEach(function (name) {
     document.body.addEventListener(name, function () {
-      if (selecting()) setSelecting(false);
+      if (selecting()) setSelecting(false, true);
     });
   });
 })();

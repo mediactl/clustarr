@@ -1,0 +1,58 @@
+/*
+Copyright 2026 The Clustarr Authors.
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License
+along with this program.  If not, see <https://www.gnu.org/licenses/>.
+*/
+
+package ui_test
+
+import (
+	"os"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/require"
+)
+
+// The dashboard's rules that live in the stylesheet and the script (R3-content-B5):
+// no browser harness runs here, so the text they depend on is guarded.
+func TestDashboardRulesStandInTheSources(t *testing.T) {
+	read := func(p string) string {
+		b, err := os.ReadFile(p)
+		require.NoError(t, err)
+		return string(b)
+	}
+	css := read("static/input.css")
+	js := read("static/dashboard.js")
+	tmpl := read("views/dashboard.templ")
+
+	// The legend waits for the renderer; the script marks the panel placed.
+	require.Contains(t, css, `[data-slot="chart"]:not([data-chart-placed]) .recharts-legend-wrapper {`)
+	require.Contains(t, js, `"data-chart-placed"`)
+
+	// Tiles keep whole words: fewer columns, never a word broken.
+	require.Contains(t, tmpl, "@max-[calc(19rem+0.75rem)]/page:grid-cols-1")
+	i := strings.Index(css, `[data-tile] > span:first-child {`)
+	require.GreaterOrEqual(t, i, 0)
+	rule := css[i : i+strings.Index(css[i:], "}")]
+	require.NotContains(t, rule, "overflow-wrap")
+	require.NotContains(t, rule, "hyphens")
+
+	// A reorder drag slides over the table's own row transition.
+	require.Contains(t, css, `[data-slot="table-body"][data-reordering] > [data-slot="table-row"]`)
+
+	// Every tab names its panel, and the Range group is one tab stop.
+	require.Contains(t, js, "nameTabs")
+	require.Contains(t, js, `"radiogroup"`)
+}

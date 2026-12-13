@@ -164,7 +164,7 @@ func TestTheLastSectionIsMoreSettings(t *testing.T) {
 // group's footer (R1-settings-11, style guide 4.5.4).
 func TestARuleSentenceIsTheFirstGroupsFooter(t *testing.T) {
 	for slug, rule := range map[string]string{
-		"qualityprofiles": "Built-in profiles cannot be edited; copy one to change it.",
+		"qualityprofiles": "Built-in profiles cannot be edited.",
 		"rootfolders":     "The path and kind cannot change once created.",
 	} {
 		k := kind(t, slug)

@@ -22,6 +22,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode"
 
 	"github.com/a-h/templ"
 
@@ -371,6 +372,79 @@ func filterLabels(f *pb.PlexContentFilter, allow bool) string {
 	return labelsValue(f.GetExcludeLabels())
 }
 
+// subPart is one part of a row's secondary line and the attributes of the
+// span that holds it.
+type subPart struct {
+	Text  string
+	Attrs templ.Attributes
+}
+
+// userSub is a user's secondary line: the account, the email when it is
+// another, until when, and when last seen, those that exist.
+func userSub(u UserRow) []subPart {
+	var out []subPart
+	add := func(text string, attrs templ.Attributes) {
+		if text != "" {
+			out = append(out, subPart{Text: text, Attrs: attrs})
+		}
+	}
+	add(u.Account, nil)
+	if u.Email != u.Account {
+		add(u.Email, nil)
+	}
+	if u.Expires != "" {
+		add("until "+u.Expires, templ.Attributes{"data-user-expires": true})
+	}
+	if u.LastSeen != "" {
+		add("seen "+u.LastSeen, nil)
+	}
+	return out
+}
+
+// unmanagedSub is a Plex user's secondary line: the account, the libraries
+// shared, the features, those that exist.
+func unmanagedSub(u UnmanagedRow) []subPart {
+	var out []subPart
+	if u.Account != "" {
+		out = append(out, subPart{Text: u.Account})
+	}
+	if len(u.Libraries) > 0 {
+		out = append(out, subPart{Text: strings.Join(u.Libraries, ", ")})
+	}
+	for _, f := range u.Features {
+		if f != "" {
+			out = append(out, subPart{Text: f})
+		}
+	}
+	return out
+}
+
+// typeWords are the words a library's type goes by: its label's and its
+// own name, in the singular.
+var typeWords = map[string][]string{
+	"movie":  {"movie", "film"},
+	"show":   {"tv", "show", "series"},
+	"artist": {"music", "artist"},
+	"photo":  {"photo"},
+}
+
+// titleSaysType reports whether a library's title already contains a word
+// of its type: "TV Shows" of type show, "Movies" of type movie, "Anime TV"
+// of type show. A word, whole, in either case, in the singular or the
+// plural; "Movies" of type show says nothing of it.
+func titleSaysType(title, libType string) bool {
+	words := typeWords[libType]
+	for _, tok := range strings.FieldsFunc(strings.ToLower(title), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) }) {
+		tok = strings.TrimSuffix(tok, "s")
+		for _, w := range words {
+			if tok == w {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 func libraryTypeLabel(t string) string {
 	switch t {
 	case "movie":
@@ -491,11 +565,15 @@ func ratingsWord(r []string) string {
 	return strings.Join(r, ", ")
 }
 
-func libraryCount(n int) string {
+func libraryCount(n int) string { return countOf(n, "library", "libraries") }
+
+// countOf is a count and its noun in the right number: "1 language", "2
+// languages" (R3-content-B5, settings-7).
+func countOf(n int, one, many string) string {
 	if n == 1 {
-		return "1 library"
+		return "1 " + one
 	}
-	return strconv.Itoa(n) + " libraries"
+	return strconv.Itoa(n) + " " + many
 }
 
 // initial is a name's first letter, upper-cased, for an avatar tile.

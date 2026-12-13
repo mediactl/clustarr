@@ -78,17 +78,18 @@ func TestALongChoiceIsAPopUpRowNotAMenu(t *testing.T) {
 	// no menu of every definition in the form
 	require.Zero(t, doc.Find(`[data-slot="select-item"][data-templ-value^="def-"]`).Length(), "the definitions are not a select's items")
 
-	// the pop-up row: its label, "Choose…", the field's choices route
+	// the pop-up row: its label, "None", the field's choices route
 	row := form.Find(`button[data-picker-field="definition"]`)
 	require.Equal(t, 1, row.Length())
-	attr := func(s *goquery.Selection, name string) string { v, _ := s.Attr(name); return v }
 	require.Equal(t, "/settings/choices/indexers/definition", attr(row, "hx-get"))
 	require.Equal(t, "#settings-picker", attr(row, "hx-target"))
 	require.Equal(t, "innerHTML", attr(row, "hx-swap"))
 	require.Equal(t, "Cardigann definition", attr(row, "data-sheet-title"), "the field's label")
-	require.Equal(t, "Choose…", strings.TrimSpace(row.Find("[data-picker-value]").Text()))
+	// One unset presentation (R3-settings-14): the Definition is optional,
+	// so unset it reads None, its picker's first row, as a value reads.
+	require.Equal(t, "None", strings.TrimSpace(row.Find("[data-picker-value]").Text()))
 	_, empty := row.Find("[data-picker-value]").Attr("data-empty")
-	require.True(t, empty, "an unset choice reads Choose… in --label-3")
+	require.False(t, empty, "an optional unset choice reads None, not Choose… in --label-3")
 
 	// the value posts from the hidden input beside it, which the
 	// Definition section watches and which sits outside what it swaps

@@ -168,9 +168,18 @@ func TestEveryItemImageStandsInASlot(t *testing.T) {
 		// style +54% to +90%).
 		"[data-art-skeleton] {\n  position: absolute;\n  inset: 0;\n  z-index: -1;\n  border-radius: inherit;\n  background: var(--art-fill);\n  animation: none;",
 		"[data-art-wait] > [data-art-skeleton] {\n  animation: var(--animate-pulse);",
-		// A title logo that fails gives way to the title in type.
-		"img[data-hero-logo][data-art-failed] {\n  display: none;",
-		"img[data-hero-logo][data-art-failed] ~ h1[data-display] {\n  position: static;",
+		// A title logo that fails gives way to the title in type: the
+		// wide hero's heading, the phone banner's own title.
+		// It keeps its box, so its failure moves nothing.
+		"img[data-hero-logo][data-art-failed] {\n  visibility: hidden;",
+		// One that waits (R3-item-video-6) is not drawn, and the title in
+		// type stands in its box until it lands.
+		"img[data-hero-logo][data-art-wait]:not([data-art-loaded]) {\n  opacity: 0;",
+		"img[data-hero-logo][data-art-wait]:not([data-art-loaded]) ~ [data-hero-banner-title],\nimg[data-hero-logo][data-art-failed] ~ [data-hero-banner-title] {\n  visibility: visible;",
+		// The wide heading is laid out in the logo's box from the first
+		// frame, only its paint changing, so its coming moves nothing.
+		"img[data-hero-logo] ~ h1[data-display] {\n    position: absolute;",
+		"img[data-hero-logo][data-art-wait]:not([data-art-loaded]) ~ h1[data-display],\n  img[data-hero-logo][data-art-failed] ~ h1[data-display] {\n    opacity: 1;",
 	} {
 		require.Contains(t, stylesheet, rule, "input.css's \"Artwork placeholders\" draws the stand-in")
 	}

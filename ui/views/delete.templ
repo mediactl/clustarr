@@ -152,6 +152,26 @@ templ deleteDialog(d Detail) {
 	}
 }
 
+// deletePostAttrs post the Delete alert's form through htmx, never natively
+// (R3-overlay-B3, R3-item-video-2): into #action-status, as every item
+// action does, so the alert closes at the tap (its verb carries the
+// dialog's close), a second tap is dropped, the page's "…" dims while the
+// request is on its way (aria-busy, input.css), a failure puts the focus
+// back on it, a success follows HX-Redirect to the
+// library and a failure is the toast "Not Deleted" (ui/respond.go
+// finishDelete). The form's method and action stay for no script.
+func deletePostAttrs(d Detail) templ.Attributes {
+	return templ.Attributes{
+		"hx-post":      libraryActionURL(d.Item, "delete"),
+		"hx-target":    "#action-status",
+		"hx-swap":      "innerHTML",
+		"hx-sync":      "#action-status:drop",
+		"hx-on::before-request": templ.JSUnsafeFuncCall("document.querySelectorAll('[data-act-more]').forEach(function(b){b.setAttribute('aria-busy','true')})"),
+		"hx-on::after-request": templ.JSUnsafeFuncCall("var f;document.querySelectorAll('[data-act-more]').forEach(function(b){b.removeAttribute('aria-busy');if(!f&&b.offsetParent)f=b});if(f&&(!event.detail.successful||(event.detail.xhr&&event.detail.xhr.responseText.indexOf('data-action-error')>=0)))f.focus()"),
+		"data-delete-form": true,
+	}
+}
+
 templ deleteAlert(d Detail, trigger bool) {
 	@alertdialog.AlertDialog(alertdialog.Props{ID: "delete-" + d.Item.Ref.Name}) {
 		if trigger {
@@ -174,7 +194,7 @@ templ deleteAlert(d Detail, trigger bool) {
 					}
 				}
 			}
-			<form method="post" action={ templ.URL(libraryActionURL(d.Item, "delete")) } class="space-y-3">
+			<form method="post" action={ templ.URL(libraryActionURL(d.Item, "delete")) } class="space-y-3" { deletePostAttrs(d)... }>
 				<input type="hidden" name="return" value={ "/library/" + string(d.Item.Tab) }/>
 				@field.Field(field.Props{Orientation: field.OrientationHorizontal}) {
 					@checkbox.Checkbox(checkbox.Props{ID: "delete-files-" + d.Item.Ref.Name, Name: "files", Value: "true"})
@@ -203,7 +223,7 @@ templ deleteAlert(d Detail, trigger bool) {
 					@alertdialog.Cancel() {
 						Cancel 
 					}
-					@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantDestructive, Attributes: templ.Attributes{"data-action": "delete-confirm"}}) {
+					@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantDestructive, Attributes: templ.Attributes{"data-action": "delete-confirm", "data-templ-dialog-close": "delete-" + d.Item.Ref.Name}}) {
 						{ "Delete " + kindLabel(d.Item.Kind) }
 					}
 				}

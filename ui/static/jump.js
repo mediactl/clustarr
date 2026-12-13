@@ -171,8 +171,14 @@
     if (key === lastThumb) return;
     lastThumb = key;
     thumb.style.display = '';
-    thumb.style.top = top + 'px';
+    placeThumb(thumb, top);
     thumb.style.height = len + 'px';
+  }
+  // placeThumb moves the thumb by a transform, never its top (2026-12-09,
+  // the designer's round 3): a top that moves at every scroll is a layout
+  // shift each time; a transform moves its paint alone.
+  function placeThumb(thumb, top) {
+    thumb.style.transform = 'translateY(' + Math.round(top * 100) / 100 + 'px)';
   }
 
   // The thumb is placed in a task posted right after a frame, when the
@@ -272,8 +278,13 @@
     landing = null;
   }
   function targetOf(id, index) {
+    // The page shown's card, never the kept tab's copy (#page-keep).
     var el = id ? document.getElementById(id) : null;
-    if (el && el.closest('#page-body')) return el;
+    if (el && !el.closest('#page-body')) {
+      var r = rows();
+      el = r ? r.querySelector('#' + CSS.escape(id)) : null;
+    }
+    if (el) return el;
     var all = cards();
     return index >= 0 && index < all.length ? all[index] : null;
   }
@@ -331,7 +342,7 @@
     var box = b.getBoundingClientRect();
     var len = thumb.getBoundingClientRect().height;
     var top = Math.min(Math.max(0, y - box.top - drag.grab), Math.max(0, box.height - len));
-    thumb.style.top = top + 'px';
+    placeThumb(thumb, top);
     var all = cards();
     if (!all.length || !box.height) return;
     scrollToCard(all[Math.min(all.length - 1, Math.max(0, Math.round(top / box.height * all.length)))]);
@@ -356,7 +367,7 @@
   function release(e) {
     if (!drag || drag.handle || e.pointerId !== drag.id) return;
     drag = null;
-    var thumb = document.querySelector('[data-jump-thumb]');
+    var thumb = document.querySelector('#page-body [data-jump-thumb]');
     if (thumb) thumb.removeAttribute('data-dragging');
     lastThumb = '';
     schedule();
@@ -762,6 +773,11 @@
   }
   window.addEventListener('scroll', schedule, { passive: true });
   window.addEventListener('resize', refresh);
+  // A poster size or Show Details changes the grid's columns and rows with
+  // no card added and no resize (library.js raises it on the grid): the
+  // handle maps rows of the live column count, never the last one
+  // (2026-12-13, R3-grids-other-2: a phone's sizes are 4, 3 and 2 columns).
+  document.addEventListener('clustarr:grid-layout', refresh);
   document.addEventListener('htmx:afterSettle', function () {
     // A letter waits only on the page it was pressed on.
     if (pending && !pending.a.closest('#page-body')) cancelAll();

@@ -36,8 +36,10 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
+	"github.com/mediactl/clustarr/pkg/data/pb"
 	"github.com/mediactl/clustarr/ui"
 	"github.com/mediactl/clustarr/ui/actions"
+	"github.com/mediactl/clustarr/ui/views"
 )
 
 const pcolNS = "clustarr-system"
@@ -680,7 +682,7 @@ func TestAnEditorAnswerHoldsNoValueListAndFocusesWhereTheOpWas(t *testing.T) {
 		libMovie(pcolNS, "m", "M", 0, func(m *catalogv1.Movie) { m.Status.Metadata.Genres = []string{"Documentary"} }))
 	page := get(t, srv, "/library/collections/new?itemType=movie").Body.String()
 	require.Contains(t, page, `<datalist id="suggest-genre"`, "the page carries the lists, once")
-	require.Contains(t, page, `<datalist id="collection-libraries"`)
+	require.Contains(t, page, `id="collection-suggest-lists"`, "every list stands in one wrapper")
 	form := editorValues(t, page)
 
 	answer := func(op, at string, v url.Values) string {
@@ -719,4 +721,65 @@ func TestAnEditorAnswerHoldsNoValueListAndFocusesWhereTheOpWas(t *testing.T) {
 	assert.Contains(t, typed, `hx-swap-oob="true"`)
 	assert.Contains(t, typed, `<datalist id="suggest-`)
 	assert.Contains(t, focused(typed), `data-templ-controls="collection-itemType"`)
+}
+
+// A change of item type answers every value list of the new type in one wrapper, out of band
+// (R3-carried-review-05e-2): the lists were swapped one by one, so a key the old type's page lacked
+// had no target (htmx:oobErrorNoTarget) and the suggestions of the new type were lost.
+func TestATypeChangeAnswersEveryListOfTheNewTypeInOneWrapper(t *testing.T) {
+	srv, _ := collectionsServerWith(t, nil, withArtBase,
+		libMovie(pcolNS, "m", "M", 0, func(m *catalogv1.Movie) { m.Status.Metadata.Genres = []string{"Documentary"} }),
+		libSeries(pcolNS, "a", "A", 0, func(s *catalogv1.Series) { s.Status.Metadata.Genres = []string{"Drama"} }))
+	page := get(t, srv, "/library/collections/new?itemType=movie").Body.String()
+	require.Contains(t, page, `id="collection-suggest-lists"`)
+
+	form := editorValues(t, page)
+	form.Set("focus", "itemType")
+	form.Set("itemType", "show")
+	typed := bodyOf(t, postHTMXTo(t, srv, "/library/collections/editor?op=refresh", form))
+
+	start := strings.Index(typed, `<div id="collection-suggest-lists"`)
+	require.GreaterOrEqual(t, start, 0, "the answer carries the wrapper")
+	wrapper := typed[start:]
+	require.Contains(t, wrapper[:strings.Index(wrapper, ">")], `hx-swap-oob="true"`)
+	// One wrapper, so one oob swap: no datalist of the answer is oob on its own.
+	require.Equal(t, 1, strings.Count(typed, `hx-swap-oob`))
+
+	keys := views.SuggestionKeys(pb.PlexItemType_PLEX_ITEM_TYPE_SHOW)
+	require.NotEmpty(t, keys)
+	for _, k := range keys {
+		require.Contains(t, wrapper, `<datalist id="`+views.SuggestionListID(k)+`"`, "a list for %s", k)
+	}
+	require.Contains(t, wrapper, `<option value="Drama">`)
+	require.NotContains(t, wrapper, `<datalist id="suggest-genre"`, "the old type's lists go with it")
+}
+
+// A new collection's Library is a select of the Plex libraries of what it holds, required; an
+// existing collection's is a row of text with no input to focus (R3-collections-users-2, -9).
+func TestCollectionLibraryIsASelectNewAndTextWhenItExists(t *testing.T) {
+	srv, _ := collectionsServerWith(t, nil, withArtBase, plexCollection("ghibli", refGhibli()))
+	fresh := get(t, srv, "/library/collections/new?itemType=movie").Body.String()
+	require.Contains(t, fresh, `name="library"`)
+	require.NotContains(t, fresh, `<input id="collection-library"`, "no free-text box")
+	require.Contains(t, fresh, `Choose…`)
+
+	edit := get(t, srv, "/library/collections/"+pcolNS+"/ghibli/edit").Body.String()
+	require.NotContains(t, edit, `id="collection-library"`)
+	require.Contains(t, edit, `data-readonly-row`)
+	require.Regexp(t, `<input type="hidden" name="library" value="Clustarr Movies"`, edit)
+	require.NotRegexp(t, `<input[^>]*\breadonly\b[^>]*name="library"`, edit, "no read-only input is left")
+	require.NotRegexp(t, `<input[^>]*name="library"[^>]*\breadonly\b`, edit)
+}
+
+// A member search with no hit says so, and the empty list's line steps aside while the field has a
+// query (R3-collections-users-4).
+func TestMemberSearchWithNoHitSaysNoMatches(t *testing.T) {
+	srv, _ := collectionsServerWith(t, nil, withArtBase)
+	none := get(t, srv, "/library/collections/members?itemType=movie&q=alien").Body.String()
+	require.Contains(t, none, `No Matches for “alien”`)
+	require.Empty(t, strings.TrimSpace(get(t, srv, "/library/collections/members?itemType=movie&q=").Body.String()), "an empty query answers nothing")
+	form := editorValues(t, get(t, srv, "/library/collections/new?itemType=movie").Body.String())
+	form.Set("kind", "normal")
+	page := bodyOf(t, postHTMXTo(t, srv, "/library/collections/editor?op=refresh", form))
+	requireTag(t, page, `data-members-empty`, `[#collection-member-hits:not(:empty)~&]:hidden`)
 }
