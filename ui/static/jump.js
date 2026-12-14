@@ -154,17 +154,19 @@
     var thumb = b.querySelector('[data-jump-thumb]');
     if (!thumb || drag) return;
     var all = cards();
-    var total = all.length;
-    if (!total) {
+    if (!all.length) {
       thumb.style.display = 'none';
       lastThumb = '';
       setShort(b, true);
       return;
     }
+    // The thumb maps the whole tab, the rows still to come included (the
+    // page is that tall from the first paint), so a slice moves it not.
+    var total = totalCards(all.length);
     var n = countCols(all);
     // Three reads: the strip, the first card, the second row's first card.
     var r0 = all[0].getBoundingClientRect();
-    var pitch = total > n ? all[n].getBoundingClientRect().top - r0.top : 0;
+    var pitch = all.length > n ? all[n].getBoundingClientRect().top - r0.top : 0;
     var viewBottom = window.innerHeight;
     setShort(b, !(pitch > 0 && Math.ceil(totalCards(total) / n) * pitch > 3 * viewBottom));
     if (b.hasAttribute('data-short')) return;
@@ -401,9 +403,13 @@
   });
 
   // library.js raises this on the grid after each slice of cards it puts
-  // in place, and with detail.done when the grid is whole.
+  // in place, and with detail.done when the grid is whole. A slice only
+  // marks the cards stale and looks for a waiting letter's card: the bar is
+  // placed again when the grid is whole, or when the page scrolls (a slice
+  // read and wrote the thumb each time, R6-grids-video-2).
   document.addEventListener('clustarr:cards-placed', function (e) {
     dirty = true;
+    var done = !!(e.detail && e.detail.done);
     if (pending && !pending.a.closest('#page-body')) cancelPending();
     if (pending) {
       var el = targetOf(pending.id, pending.index);
@@ -412,11 +418,11 @@
         cancelPending();
         land(el);
         if (byKey) focusCard(el);
-      } else if (e.detail && e.detail.done) {
+      } else if (done) {
         cancelPending();
       }
     }
-    schedule();
+    if (done) schedule();
   });
 
   // The reader's own scrolling cancels a letter that waits or still lands.

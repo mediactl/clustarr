@@ -1,6 +1,7 @@
 package views
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"strings"
@@ -432,26 +433,59 @@ func sectionAttrs(s forms.Section) templ.Attributes {
 // and the chevron drawn inside it (R3-settings-10: one tab stop a section,
 // where a separate "Show or hide" chevron button made two).
 templ formSection(s forms.Section, namespace string, readOnly bool) {
+	{{ controls := s.Controls }}
+	if readOnly {
+		{{ controls = readOnlyControls(s.Controls) }}
+	}
+	{{ sole, split := soleRows(s), splitSection(s) }}
+	{{ titled := titledRows(s) }}
 	@card.Card(card.Props{Attributes: sectionAttrs(s)}) {
 		@collapsible.Collapsible(collapsible.Props{DefaultOpen: !s.Advanced, Class: "flex flex-col gap-(--card-spacing)"}) {
-			@card.Header() {
+			@card.Header(card.HeaderProps{Attributes: rowsHeaderAttrs(sole && !readOnly)}) {
 				@card.Title() {
 					@sectionTitleTrigger() {
 						{ s.Title }
 					}
 				}
+				// A section that is one list titled as it is: the list's Add
+				// trails the section's own header line (R6-owner-tiers).
+				if sole && !readOnly {
+					@card.Action(card.ActionProps{Class: "self-center", Attributes: templ.Attributes{"data-rows-add": true}}) {
+						@addRowButton(*titled)
+					}
+				}
 			}
 			@collapsible.Content() {
-				@card.Content() {
-					@readOnlyFields(readOnly) {
-						@field.Group(field.GroupProps{Class: "grid gap-4 @xl/modal:grid-cols-2", Attributes: dynamicAttrs(s.Dynamic)}) {
+				if split {
+					// A section holding a list of objects (R6-owner-tiers): its
+					// other fields are groups, each item of the list a group of
+					// its own beside them, never a group inside a group.
+					@card.Content(card.ContentProps{Attributes: templ.Attributes{"data-split-groups": true}}) {
+						@readOnlyFields(readOnly) {
 							if s.Namespace {
-								@namespaceField(namespace, false)
+								@field.Group(field.GroupProps{Attributes: templ.Attributes{"data-split-group": true}}) {
+									@namespaceField(namespace, false)
+								}
 							}
-							if readOnly {
-								@FormControls(readOnlyControls(s.Controls))
-							} else {
-								@FormControls(s.Controls)
+							for _, seg := range sectionSegments(controls) {
+								if seg.rows != nil {
+									@rowsControl(*seg.rows, sole && seg.rows.Name == titled.Name)
+								} else {
+									@field.Group(field.GroupProps{Attributes: templ.Attributes{"data-split-group": true}}) {
+										@FormControls(seg.controls)
+									}
+								}
+							}
+						}
+					}
+				} else {
+					@card.Content() {
+						@readOnlyFields(readOnly) {
+							@field.Group(field.GroupProps{Class: "grid gap-4 @xl/modal:grid-cols-2", Attributes: dynamicAttrs(s.Dynamic)}) {
+								if s.Namespace {
+									@namespaceField(namespace, false)
+								}
+								@FormControls(controls)
 							}
 						}
 					}
@@ -543,7 +577,7 @@ func numberAttrs(c forms.Control) templ.Attributes {
 templ formControl(c forms.Control) {
 	switch c.Type {
 		case forms.ControlRows:
-			@rowsControl(c)
+			@rowsControl(c, false)
 		case forms.ControlMap:
 			@mapControl(c)
 		case forms.ControlHidden:
@@ -853,32 +887,60 @@ func cleanHelp(label, help string) string {
 	return help
 }
 
-// rowsControl renders an array of objects: a row per element, each with
-// the item's controls and a Remove button, and a template for Add.
-templ rowsControl(c forms.Control) {
-	@field.Set(field.SetProps{Class: "gap-3 @xl/modal:col-span-2", Attributes: rowsAttrs("data-rows", c)}) {
-		// The label wraps on a line of its own under 30rem of sheet, Add
-		// trailing under it; from 30rem they share a line (modal.css,
-		// data-rows-head; R1-settings-12).
-		<div data-rows-head>
-			@field.Content() {
-				@field.Title() {
-					{ c.Label }
+// rowsControl renders an array of objects (R6-owner-tiers, owner
+// 2026-12-14; HIG, grouped inset lists): a head -- the list's label in the
+// group-header style, its help, Add trailing on the same line at every
+// width -- then each item ONE group of its own at the sheet's inset and
+// radius, and a template for Add. headless is a section that is this list
+// alone, titled as it is: the section's header names it and holds Add
+// (formSection), so the head keeps only the help. A record to read draws
+// no Add and no Remove.
+templ rowsControl(c forms.Control, headless bool) {
+	@field.Set(field.SetProps{Class: "gap-0", Attributes: utils.MergeAttributes(rowsAttrs("data-rows", c), templ.Attributes{"data-row-noun": c.Noun})}) {
+		{{ help := cleanHelp(c.Label, c.Help) }}
+		// A record to read hides field help (modal.css); in its place the
+		// list says why it has no Add and no Remove and what to do instead,
+		// where Add would stand (2026-12-14, remove ruling).
+		if !headless || help != "" || c.ReadOnly {
+			<div data-rows-head>
+				@field.Content() {
+					if !headless {
+						@field.Title() {
+							{ c.Label }
+						}
+					}
+					@fieldHelp(c)
+					if c.ReadOnly {
+						<p data-rows-locked class="text-footnote text-label-2">{ lockedNote(ctx, c) }</p>
+					}
 				}
-				@fieldHelp(c)
-			}
-			@button.Button(button.Props{Type: "button", Size: button.SizeSm, Variant: button.VariantOutline, Attributes: templ.Attributes{"data-add-row": true}}) {
-				Add
+				if !headless && !c.ReadOnly {
+					@addRowButton(c)
+				}
+			</div>
+		}
+		<div data-rows-list>
+			for i, row := range c.Rows {
+				@formRow(c, row.Controls, fmt.Sprint(i+1), rowTitle(c, row))
 			}
 		</div>
-		<div data-rows-list class="space-y-3">
-			for _, row := range c.Rows {
-				@formRow(row.Controls)
-			}
-		</div>
-		<template data-row-template>
-			@formRow(c.Template)
-		</template>
+		if c.ReadOnly && len(c.Rows) == 0 {
+			<div data-rows-none class="text-body text-label-2">{ forms.NoneLabel }</div>
+		}
+		if !c.ReadOnly {
+			<template data-row-template>
+				@formRow(c, c.Template, "", "")
+			</template>
+		}
+	}
+}
+
+// addRowButton is a list's Add: the small outline button, naming its list
+// (settings.js finds the list by it when Add stands in the section's
+// header, outside the list).
+templ addRowButton(c forms.Control) {
+	@button.Button(button.Props{Type: "button", Size: button.SizeSm, Variant: button.VariantOutline, Attributes: templ.Attributes{"data-add-row": c.Name, "aria-label": "Add " + c.Noun}}) {
+		Add
 	}
 }
 
@@ -892,21 +954,182 @@ func rowsAttrs(hook string, c forms.Control) templ.Attributes {
 	return a
 }
 
-templ formRow(controls []forms.Control) {
-	@card.Card(card.Props{Size: card.SizeSm, Class: "bg-muted/30", Attributes: templ.Attributes{"data-row": true}}) {
-		@card.Content() {
-			@field.Group(field.GroupProps{Class: "grid gap-3 @xl/modal:grid-cols-3"}) {
-				for _, rc := range controls {
-					@formControl(rc)
+// formRow is one item of a list of objects (R6-owner-tiers): one inset
+// group, no card and no footer. Its first row names it -- its position,
+// then its title field's value, or "New tier" while that is empty
+// (settings.js keeps both live) -- with its Remove trailing on that same
+// line (2026-12-14, remove ruling: the action stands beside the name it
+// removes, however tall the item), then its fields as the group's rows.
+// None on a record to read. number is "" in the template; settings.js
+// numbers a new row. The heading is the title alone, so VoiceOver reads
+// "2 · WEB 1080p, heading" and then "Remove tier 2, WEB 1080p, button".
+templ formRow(c forms.Control, controls []forms.Control, number, title string) {
+	<div data-row data-row-group data-row-title-field={ c.TitleField }>
+		<div data-row-head>
+			<span data-row-title role="heading" aria-level="4">
+				<span data-row-number>{ number }</span>
+				<span aria-hidden="true" data-row-dot>·</span>
+				if title == "" {
+					<span data-row-name data-empty>{ "New " + c.Noun }</span>
+				} else {
+					<span data-row-name>{ title }</span>
+				}
+			</span>
+			if !c.ReadOnly {
+				@button.Button(button.Props{Type: "button", Variant: button.VariantGhost, Attributes: removeRowAttrs(c, number, title)}) {
+					Remove
 				}
 			}
-		}
-		@card.Footer(card.FooterProps{Class: "justify-end"}) {
-			@button.Button(button.Props{Type: "button", Size: button.SizeXs, Variant: button.VariantGhost, Attributes: templ.Attributes{"data-remove-row": true}}) {
-				Remove
+		</div>
+		@field.Group(field.GroupProps{Class: "grid"}) {
+			for _, rc := range controls {
+				@formControl(rc)
 			}
 		}
+	</div>
+}
+
+// removeRowAttrs are an item's Remove hooks and its name out of context,
+// "Remove tier 2, WEB 1080p" (settings.js renews it as items come and go;
+// a template's has no number yet, so settings.js names it on Add).
+func removeRowAttrs(c forms.Control, number, title string) templ.Attributes {
+	a := templ.Attributes{"data-remove-row": true, "data-row-remove": true}
+	if number != "" {
+		label := "Remove " + c.Noun + " " + number
+		if title != "" {
+			label += ", " + title
+		}
+		a["aria-label"] = label
 	}
+	return a
+}
+
+// lockedNote is a read-only list's sentence, where its Add would stand:
+// why it has no Add and no Remove, and what to do instead ("The tiers of a
+// built-in quality profile cannot be changed. To use other tiers, add a
+// quality profile of your own."). The server refuses every change to a
+// built-in record; the ui has no copy of one to offer.
+func lockedNote(ctx context.Context, c forms.Control) string {
+	what := listWords(c.Label)
+	kind := "record"
+	if slug, _ := ctx.Value(formKindKey{}).(string); slug != "" {
+		if k, ok := forms.Lookup(slug); ok && k.Singular != "" {
+			kind = strings.ToLower(k.Singular)
+		}
+	}
+	return "The " + what + " of a built-in " + kind + " cannot be changed. To use other " + what + ", add " + article(kind) + " " + kind + " of your own."
+}
+
+// listWords is a list's label as words in a sentence: "Size limits" reads
+// "size limits", "Bitrate limits (bytes/s)" "bitrate limits"; an acronym
+// keeps its case.
+func listWords(label string) string {
+	if i := strings.Index(label, " ("); i > 0 {
+		label = label[:i]
+	}
+	label = strings.TrimSpace(label)
+	if len(label) > 1 && label[1] >= 'a' && label[1] <= 'z' {
+		label = strings.ToLower(label[:1]) + label[1:]
+	}
+	if label == "" {
+		return "items"
+	}
+	return label
+}
+
+// article is "a" or "an" before a lowercase noun.
+func article(noun string) string {
+	if noun != "" && strings.ContainsRune("aeiou", rune(noun[0])) {
+		return "an"
+	}
+	return "a"
+}
+
+// rowTitle is what names a row on the server: its title field's value.
+func rowTitle(c forms.Control, row forms.Row) string {
+	if c.TitleField == "" {
+		return ""
+	}
+	want := fmt.Sprintf("%s.%d.%s", c.Name, row.Index, c.TitleField)
+	for _, rc := range row.Controls {
+		if rc.Name == want {
+			return strings.TrimSpace(rc.Value)
+		}
+	}
+	return ""
+}
+
+// rowsHeaderAttrs mark a section header holding its list's Add, which
+// stands taller than the header's line (modal.css).
+func rowsHeaderAttrs(on bool) templ.Attributes {
+	if !on {
+		return nil
+	}
+	return templ.Attributes{"data-rows-header": true}
+}
+
+// soleRows is a section holding a list of objects titled as the section is
+// (a quality profile's Tiers, a subtitle profile's Languages): the list
+// draws no title of its own, whether or not other fields stand beside it,
+// and its Add trails the section's header (R6-closeout-tiers-1).
+func soleRows(s forms.Section) bool {
+	return titledRows(s) != nil
+}
+
+// titledRows is the section's one list of objects whose label is the
+// section's title, nil without one (or with two, which no kind has).
+func titledRows(s forms.Section) *forms.Control {
+	var found *forms.Control
+	for i := range s.Controls {
+		c := &s.Controls[i]
+		if c.Type != forms.ControlRows || !strings.EqualFold(strings.TrimSpace(c.Label), strings.TrimSpace(s.Title)) {
+			continue
+		}
+		if found != nil {
+			return nil
+		}
+		found = c
+	}
+	return found
+}
+
+// splitSection is a section holding a list of objects: its content is a
+// run of groups (sectionSegments), not one platter. A Dynamic section's
+// content is one group its URL refills, and holds no list today.
+func splitSection(s forms.Section) bool {
+	if s.Dynamic != nil {
+		return false
+	}
+	for _, c := range s.Controls {
+		if c.Type == forms.ControlRows {
+			return true
+		}
+	}
+	return false
+}
+
+// segment is a run of a split section: a list of objects, or the fields
+// between lists, which are one group.
+type segment struct {
+	rows     *forms.Control
+	controls []forms.Control
+}
+
+// sectionSegments cuts a section's controls at each list of objects, in
+// their order.
+func sectionSegments(controls []forms.Control) []segment {
+	var out []segment
+	for i := range controls {
+		if controls[i].Type == forms.ControlRows {
+			out = append(out, segment{rows: &controls[i]})
+			continue
+		}
+		if len(out) == 0 || out[len(out)-1].rows != nil {
+			out = append(out, segment{})
+		}
+		out[len(out)-1].controls = append(out[len(out)-1].controls, controls[i])
+	}
+	return out
 }
 
 // mapControl renders a string map as key/value rows.

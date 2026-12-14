@@ -125,7 +125,7 @@ func TestIssuePageShowsWhatTheEpisodePageShows(t *testing.T) {
 	require.Contains(t, unreleased, ">In shops from ")
 
 	untitled := getPath(t, srv, "/library/default/issue/saga-007.0", false).Body.String()
-	require.Regexp(t, `<h1[^>]*>#7</h1>`, untitled)
+	require.Regexp(t, `<h1[^>]*>Saga #7</h1>`, untitled)
 	require.Contains(t, untitled, "<title>Saga - #7 ·")
 
 	require.Equal(t, http.StatusNotFound, getPath(t, srv, "/library/default/issue/nope", false).Code)

@@ -97,7 +97,7 @@ func TestTheCardsShareOneActionBar(t *testing.T) {
 		// first item focused.
 		`e.key === "ContextMenu" || (e.key === "F10" && e.shiftKey)`, `key: "ArrowDown"`,
 		// A column change keeps the reader's card (R5-grids-video-1).
-		"function readerPlace()", "holdPlace(p);",
+		"function readerPlace()", "holdPlace(p, changed);",
 	} {
 		require.Contains(t, rec.Body.String(), hook)
 	}

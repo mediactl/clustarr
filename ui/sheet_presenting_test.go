@@ -30,7 +30,7 @@ import (
 
 // sheetFacts are the facts on <html> that opening or closing a sheet, or
 // its pending frame, sets or clears.
-var sheetFacts = regexp.MustCompile(`html\[data-(?:with-dialog|with-pending-sheet|filter-open|inspector-open)\]([^{},]*)`)
+var sheetFacts = regexp.MustCompile(`html(?:\[data-(?:with-dialog|with-pending-sheet|with-leaving-sheet|filter-open|inspector-open)\]|:is\(\[data-with-[a-z-]+\](?:,\s*\[data-with-[a-z-]+\])*\))([^{},]*)`)
 
 // slotSubjects lists the rules keyed on a sheet's fact whose styled element
 // is known by a [data-slot] alone. Chrome keys the invalidation of a
@@ -112,6 +112,15 @@ func TestTheLayoutHoldsThePendingSheetFrame(t *testing.T) {
 // home is the opener whose request landed (R5-livetv-6); an opener drawn
 // transparent at opacity 1 names its row as its face (R5-carried-review-00e-8);
 // the pending frame enters by its @starting-style transition alone.
+//
+// Round 6 (R6-overlay-B2): an outside press with a pop-up open peels that
+// pop-up only, and no alert stands beside one (R6-add-flow-1); a double
+// press keeps its opener (R6-item-video-3); the pending frame locks the
+// page's scroll from its first frame (R6-livetv-1); the foot's bars stay
+// hidden until a leaving sheet's dialog-close (R6-lens-bottom-1); a refused
+// save scrolls smoothly (R6-carried-review-f4f-2); a reference survives a
+// redraw by its request (R6-lens-input-2); menubar arrows land on a row
+// (R6-lens-input-4).
 func TestModalJSLayerStateIsOneMachine(t *testing.T) {
 	b, err := os.ReadFile("static/modal.js")
 	require.NoError(t, err)
@@ -129,10 +138,51 @@ func TestModalJSLayerStateIsOneMachine(t *testing.T) {
 		"if (st.base === null || !st.touched) st.base = ser(f);",
 		"var o = pend && el.matches('[data-slot=\"dialog-content\"]') && pend.opener",
 		`el.getAttribute("data-opening-face") === "row"`,
-		"if (e.detail > 1) { e.preventDefault(); return; }",
+		"if (e.detail > 1 && !again) { e.preventDefault(); return; }",
+		// R6: the outside press peels, the alert never stands beside a pop-up.
+		"escapeOut(pops[pops.length - 1]);",
+		"if (peeling) { peeling = false; e.preventDefault(); return; }",
+		"openPopups().reverse().forEach(escapeOut);",
+		// R6: the previous press, and a press on nothing replacing nothing.
+		"var prevAct = null, DOUBLE_MS = 500;",
+		"if (act && now - act.at < DOUBLE_MS) return;",
+		"[act, prevAct].some(function (c) {",
+		`["pointerdown", "mousedown", "click"].forEach(function (t) { window.addEventListener(t, secondPress, true); });`,
+		// R6: the pending frame's own scroll lock, released with it.
+		"if (sl) f.__unlock = sl.acquire(f);",
+		`if (typeof unlock === "function") unlock();`,
+		// R6: the leaving fact, cleared at dialog-close or by its fallback.
+		`document.documentElement.setAttribute("data-with-leaving-sheet", "");`,
+		"left(el);   // a sheet replaced by a new load too",
+		"var LEAVING_MS = 600;",
+		// R6: smooth to the error; the key reference.
+		`b.scrollTo({ top: 0, behavior: reduced() ? "auto" : "smooth" })`,
+		"r.key = keyOf(el);",
+		`return shownOf(document.querySelectorAll('[hx-get="' + k + '"], [hx-post="' + k + '"], a[href="' + k + '"]')) || hit;`,
 	} {
 		require.Contains(t, js, want)
 	}
+	require.NotContains(t, js, "b.scrollTop = 0", "a refused save scrolls to its error smoothly, never at once (R6-carried-review-f4f-2)")
+
+	css, err := os.ReadFile("static/input.css")
+	require.NoError(t, err)
+	for _, want := range []string{
+		"html:is([data-with-dialog], [data-with-leaving-sheet]) :is([data-tabbar], [data-bottom-bar], [data-bulk-bar], [data-selection-bar]) {",
+		"html:is([data-with-dialog], [data-with-leaving-sheet]) [data-bottom-bar] {",
+	} {
+		require.Contains(t, string(css), want, "the foot comes back after the sheet has gone (R6-lens-bottom-1)")
+	}
+	// The leaving fact hides the bars and nothing else: it is no layer fact.
+	for _, f := range []string{"static/feedback.js", "static/guide.js"} {
+		src, err := os.ReadFile(f)
+		require.NoError(t, err)
+		require.NotContains(t, string(src), "data-with-leaving-sheet", f)
+	}
+
+	portals, err := os.ReadFile("static/portals.js")
+	require.NoError(t, err)
+	require.Contains(t, string(portals), `menu.querySelector(MENUBAR_ROW)?.focus({ focusVisible: true });`,
+		"a menubar arrow lands on the next menu's first row (R6-lens-input-4)")
 
 	tpl, err := os.ReadFile("views/modal.templ")
 	require.NoError(t, err)

@@ -346,14 +346,31 @@ templ IssueRowView(iss IssueRow) {
 			{ iss.Label() }
 		}
 		@table.Cell(table.CellProps{Class: "whitespace-normal"}) {
-			<a
-				href={ templ.URL(iss.URL()) }
-				preload="mouseover"
-				class="font-medium hover:underline"
-				data-issue-title
-			>
-				{ iss.DisplayTitle() }
-			</a>
+			// An untitled issue's number stands in the # column already: its
+			// title cell reads a muted "Untitled", never the number twice
+			// (R6-closeout-review-8, as the hero's one identifier,
+			// R6-item-other-7); its name for a screen reader keeps the number.
+			if iss.Title == "" {
+				<a
+					href={ templ.URL(iss.URL()) }
+					preload="mouseover"
+					class="font-medium text-label-2 hover:underline"
+					aria-label={ "Untitled, issue " + iss.Label() }
+					data-issue-title
+					data-untitled
+				>
+					Untitled
+				</a>
+			} else {
+				<a
+					href={ templ.URL(iss.URL()) }
+					preload="mouseover"
+					class="font-medium hover:underline"
+					data-issue-title
+				>
+					{ iss.Title }
+				</a>
+			}
 			@actionFailure(iss.Error)
 		}
 		@table.Cell(table.CellProps{Class: "hidden text-muted-foreground sm:table-cell"}) {
@@ -370,7 +387,7 @@ templ IssueRowView(iss IssueRow) {
 			@statusCell(iss.Status)
 		}
 		@table.Cell(table.CellProps{Class: "py-1"}) {
-			<span class="flex justify-end">
+			<span class="flex justify-end" data-issue-actions>
 				@searchButtons("issue", iss.SearchURL(), iss.InteractiveSearchURL(), iss.ReturnURL())
 			</span>
 		}

@@ -919,8 +919,8 @@ templ editorCondition(e CollectionEditor, prefix string, c *pb.PlexCondition, at
 	// remove), one row from it: on one row at every width the value box
 	// was 40px wide on a portrait tablet.
 	<div class="grid grid-cols-2 items-start gap-2 xl:grid-cols-[13rem_11rem_minmax(10rem,1fr)_auto]" data-editor-condition={ at }>
-		@ruleSelect(prefix+"field", "Field", fieldChoices(e.Spec.GetItemType()), c.GetField())
-		@ruleSelect(prefix+"operator", "Operator", operatorChoices(e.Spec.GetItemType(), c.GetField()), plexfilter.Word(c.GetOperator()))
+		@ruleSelect(prefix+"field", "Field", fieldChoices(e.Spec.GetItemType()), c.GetField(), true)
+		@ruleSelect(prefix+"operator", "Operator", operatorChoices(e.Spec.GetItemType(), c.GetField()), plexfilter.Word(c.GetOperator()), false)
 		<div class="col-span-2 flex items-start gap-2 xl:contents">
 			if takesValue(c.GetOperator()) {
 				@input.Input(input.Props{Name: prefix + "value", Value: c.GetValue(), Class: "min-w-0 flex-1", Attributes: valueAttrs(e, c.GetField())})
@@ -936,13 +936,15 @@ templ editorCondition(e CollectionEditor, prefix string, c *pb.PlexCondition, at
 
 // ruleSelect is a condition's select (conditionSelect's own, which the
 // library filter's rows use), the control an editor answer may put the
-// focus on.
-templ ruleSelect(name, label string, choices []Choice, value string) {
+// focus on. The Field select's list is long: it opens anchored below its
+// trigger or above it, inside the safe frame (anchored), not laid over the
+// selected item, which moved the page under a phone's scroll (R6-collections-users-3).
+templ ruleSelect(name, label string, choices []Choice, value string, anchored bool) {
 	@selectcomp.Select(selectcomp.Props{ID: "filter-" + name, Name: name, DefaultValue: value, Items: choiceItems(choices)}) {
 		@selectcomp.Trigger(selectcomp.TriggerProps{Class: "w-full", Attributes: focusing(ctx, name, templ.Attributes{"aria-label": label})}) {
 			@selectcomp.Value(selectcomp.ValueProps{Placeholder: label})
 		}
-		@selectcomp.Content() {
+		@selectcomp.Content(selectcomp.ContentProps{AlignItemWithTrigger: ruleAlign(anchored)}) {
 			@selectcomp.Group() {
 				for _, c := range choices {
 					@selectcomp.Item(selectcomp.ItemProps{Value: c.Key}) {
@@ -952,6 +954,16 @@ templ ruleSelect(name, label string, choices []Choice, value string) {
 			}
 		}
 	}
+}
+
+// ruleAlign is a rule select's AlignItemWithTrigger: false for the anchored
+// one, nil (the component's default) for the rest.
+func ruleAlign(anchored bool) *bool {
+	if !anchored {
+		return nil
+	}
+	anchoredPopup := false
+	return &anchoredPopup
 }
 
 // editorTMDB is a TMDB collection's one field: its id. Read-only once the

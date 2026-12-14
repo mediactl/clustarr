@@ -64,11 +64,13 @@ func staticURL(ctx context.Context, name string) string {
 // the links at htmx's first processing of <body>, at DOMContentLoaded.
 // lens.js is before library.js: it takes a lens in flight out of the page
 // before library.js keeps the page (both at htmx:beforeSwap).
+// sheetdrag.js is right after modal.js (R6-overlay-B3): a phone sheet's drag
+// closes it by the word modal.js answers for every dismissal.
 var headScripts = []string{
 	"boost.js", "lens.js", "jump.js", "find.js", "settings.js", "library.js", "navcache.js", "art.js", "portals.js",
 	"livetv.js", "listselect.js", "dashboard.js", "confirm.js", "shell.js",
 	"feedback.js", "rowselect.js", "rowmenu.js", "actionbar.js", "hubs.js", "parallax.js", "glass.js",
-	"modal.js", "pwa.js",
+	"modal.js", "sheetdrag.js", "pwa.js",
 }
 
 // headLibraries are htmx and its extensions, loaded before the page is

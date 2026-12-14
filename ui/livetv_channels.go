@@ -1000,20 +1000,29 @@ func (s *Server) guideChoices(ctx context.Context, provider, q string) []views.E
 // provider plans no lineup.
 func (s *Server) handleChannelCategory(w http.ResponseWriter, r *http.Request) {
 	ns, name := r.PathValue("namespace"), r.PathValue("name")
-	for _, row := range s.channelRows(r.Context(), s.liveTVInputs(r.Context())) {
-		if row.Namespace != ns || row.Name != name {
-			continue
-		}
-		if !row.InLineup() {
-			break
-		}
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		if err := views.CategoryPickerDialog(views.NewCategoryPicker(row)).Render(r.Context(), w); err != nil {
-			logging.FromContext(r.Context()).Error("render the category picker", "err", err)
-		}
+	ch, ok := s.getIPTVChannel(r.Context(), name)
+	if !ok || ns != s.opts.Namespace {
+		notFound(w, r)
 		return
 	}
-	notFound(w, r)
+	// Only this channel's row, over its own provider: the picker reads the
+	// lineup's fields alone, which the playlist, the guide's logos and the
+	// other channels add nothing to (R6-livetv-2).
+	in := views.LiveTVInputs{Namespace: ns, Channels: []*pb.IptvChannel{ch}}
+	for _, p := range s.listIPTVProviders(r.Context()) {
+		if p.GetId() == ch.GetProvider() {
+			in.Providers = append(in.Providers, p)
+		}
+	}
+	rows := s.channelRows(r.Context(), in)
+	if len(rows) != 1 || !rows[0].InLineup() {
+		notFound(w, r)
+		return
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	if err := views.CategoryPickerDialog(views.NewCategoryPicker(rows[0])).Render(r.Context(), w); err != nil {
+		logging.FromContext(r.Context()).Error("render the category picker", "err", err)
+	}
 }
 
 // handleChannelPlex answers a channel's Plex station picker: automatic,

@@ -6,6 +6,13 @@
  *   next free index in place of "__i__", and appends it to
  *   [data-rows-list]; [data-remove-row] removes its [data-row]. Rows the
  *   object already has render on the server, so a form works without this.
+ *   Each Remove names its row ("Remove row 2 of Category folders"),
+ *   renumbered after every Add and Remove (R6-settings-6). A list of
+ *   objects' item is a group whose header reads its position and its
+ *   title field's value ("2 · WEB 1080p", "New tier" while empty), kept
+ *   live as rows come and go and as the field is typed, its Remove
+ *   trailing that header; its Add may stand in the section's header,
+ *   naming its list (R6-owner-tiers; remove ruling, 2026-12-14).
  * - [data-show-when="path=v1|v2"] hides an element until the input named
  *   path has one of the values ("" for unset); "path!=v1|v2" until it has
  *   none of them; clauses joined by "&" must all hold. [data-option-when]
@@ -41,7 +48,8 @@
   // (smooth, at once under reduced motion), so the person types at once.
   function focusRow(row) {
     if (!row || !row.isConnected) return;
-    var first = row.querySelector('input:not([type="hidden"]):not([disabled]), textarea:not([disabled]), [data-slot="select-trigger"]:not([disabled]), [data-slot="switch"]');
+    // An item's title field first (its Name), so its header follows the typing.
+    var first = titleInput(row) || row.querySelector('input:not([type="hidden"]):not([disabled]), textarea:not([disabled]), [data-slot="select-trigger"]:not([disabled]), [data-slot="switch"]');
     var smooth = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth';
     // The row comes into view first, then its key takes the focus without
     // scrolling the sheet again, so both fields are above the foot (R5-settings-5).
@@ -53,6 +61,14 @@
     var add = e.target.closest ? e.target.closest('[data-add-row]') : null;
     if (add) {
       var box = add.closest('[data-rows], [data-map]');
+      if (!box) { // Add in the section's header names its list
+        var name = add.getAttribute('data-add-row');
+        var scope = add.closest('[data-slot="card"]') || add.closest('form');
+        if (scope && name) {
+          box = Array.prototype.find.call(scope.querySelectorAll('[data-rows]'), function (b) { return b.getAttribute('data-rows') === name; }) || null;
+        }
+        openSectionOf(add);
+      }
       var tpl = box && box.querySelector('template[data-row-template]');
       var list = box && box.querySelector('[data-rows-list]');
       if (!tpl || !list) return;
@@ -68,6 +84,7 @@
         });
       });
       list.appendChild(frag);
+      nameRemoves(list);
       applyConditions();
       focusRow(added);
       return;
@@ -75,9 +92,102 @@
     var remove = e.target.closest ? e.target.closest('[data-remove-row]') : null;
     if (remove) {
       var row = remove.closest('[data-row]');
+      var from = row && row.parentElement;
+      // An item's Remove trails its header (2026-12-14, remove ruling): the
+      // focus goes to the item that takes its place -- the next one's title,
+      // else the one before, else the list's Add -- never to the page, and
+      // never to another Remove a second Enter would press.
+      var after = null;
+      if (row && row.matches('[data-row-group]') && remove === document.activeElement) {
+        var next = row.nextElementSibling || row.previousElementSibling;
+        after = next && next.querySelector(':scope > [data-row-head] > [data-row-title]');
+        if (!after) {
+          var box = row.closest('[data-rows]');
+          var name = box && box.getAttribute('data-rows');
+          var scope = box && (box.closest('[data-slot="card"]') || box.closest('form'));
+          after = scope && name ? scope.querySelector('[data-add-row="' + name + '"]') : null;
+        }
+      }
       if (row) row.remove();
+      if (from) nameRemoves(from);
+      if (after) {
+        if (after.matches('[data-row-title]')) after.setAttribute('tabindex', '-1');
+        after.focus({ preventScroll: true });
+      }
     }
   });
+
+  // A row's Remove names its row, out of context as VoiceOver lists it
+  // (HIG Accessibility): "Remove row {n} of {field label}", n counted from
+  // 1 in its [data-rows-list]; the visible word stays "Remove". An item
+  // of a list of objects is "Remove tier {n}, {its name}" and its header's
+  // number is renewed with it (R6-owner-tiers). A row list
+  // (and a map's pairs, a quality profile's tiers) is renumbered whenever
+  // a row comes or goes.
+  function nameRemoves(list) {
+    var box = list.closest('[data-rows], [data-map]');
+    var title = box && box.querySelector('[data-rows-head] [data-slot="field-label"]');
+    var label = title ? title.textContent.replace(/\s+/g, ' ').trim() : '';
+    var noun = box ? box.getAttribute('data-row-noun') : '';
+    var n = 0;
+    Array.prototype.forEach.call(list.children, function (row) {
+      if (!row.matches('[data-row]')) return;
+      n++;
+      var head = row.querySelector(':scope > [data-row-head]');
+      var number = head && head.querySelector('[data-row-number]');
+      if (number) number.textContent = String(n);
+      row.querySelectorAll('[data-remove-row]').forEach(function (button) {
+        if (button.closest('[data-row]') !== row) return; // a nested list's own
+        if (noun) {
+          var named = head ? head.querySelector('[data-row-name]') : null;
+          var what = named && !named.hasAttribute('data-empty') ? ', ' + named.textContent.trim() : '';
+          button.setAttribute('aria-label', 'Remove ' + noun + ' ' + n + what);
+        } else {
+          button.setAttribute('aria-label', 'Remove row ' + n + (label ? ' of ' + label : ''));
+        }
+      });
+    });
+  }
+
+  // An item's title field: the input of its own fields whose name ends in
+  // the item's data-row-title-field ("tiers.2.name").
+  function titleInput(row) {
+    var leaf = row && row.getAttribute('data-row-title-field');
+    if (!leaf) return null;
+    var found = null;
+    row.querySelectorAll('input[name], textarea[name]').forEach(function (el) {
+      if (found || el.type === 'hidden' || el.closest('[data-row]') !== row) return;
+      var name = el.getAttribute('name');
+      if (name.slice(-(leaf.length + 1)) === '.' + leaf) found = el;
+    });
+    return found;
+  }
+  // The item's header follows its title field as it is typed.
+  document.addEventListener('input', function (e) {
+    var el = e.target;
+    var row = el && el.closest ? el.closest('[data-row-group]') : null;
+    if (!row || titleInput(row) !== el) return;
+    var named = row.querySelector(':scope > [data-row-head] [data-row-name]');
+    if (!named) return;
+    var value = el.value.trim();
+    var box = row.closest('[data-rows]');
+    var noun = box ? box.getAttribute('data-row-noun') : '';
+    if (value) {
+      named.textContent = value;
+      named.removeAttribute('data-empty');
+    } else {
+      named.textContent = 'New ' + (noun || 'item');
+      named.setAttribute('data-empty', '');
+    }
+    if (row.parentElement) nameRemoves(row.parentElement);
+  });
+  // every settings form's lists: a form lands in the modal region by a
+  // swap whose loaded element need not hold it yet (the dialog is portalled)
+  function nameAllRemoves() {
+    document.querySelectorAll('form[data-settings-form]').forEach(function (form) {
+      form.querySelectorAll('[data-rows-list]').forEach(nameRemoves);
+    });
+  }
 
   // The current values of the field named name: a select's value, every
   // checked box of a checkbox group, each line of a list, a text input's
@@ -227,7 +337,10 @@
     if (sw && sw.matches('[data-slot="switch"]')) return sw;
     return el;
   }
-  // refusal is what the control is refused for, "" when it is not.
+  // refusal is what the control is refused for, "" when it is not: its
+  // own data-invalid-message, else the app's sentence for the refusal, in
+  // one voice whatever the browser's locale (R6-settings-5); never the
+  // browser's validationMessage.
   function refusal(el) {
     if (el.disabled || el.closest('[data-cond-hidden]')) return '';
     var mark = markOf(el);
@@ -237,7 +350,27 @@
       return mark && mark.getAttribute('aria-required') === 'true' && el.value === '' ? own || 'Choose one.' : '';
     }
     if (!el.willValidate || el.validity.valid) return '';
-    return own || el.validationMessage;
+    return own || sentenceFor(el);
+  }
+  // sentenceFor words a refusal the control states no message for.
+  function sentenceFor(el) {
+    var v = el.validity;
+    var min = el.getAttribute('min') || '', max = el.getAttribute('max') || '';
+    if (v.valueMissing) return isChoice(el) ? 'Choose one.' : 'Enter a value.';
+    if (v.badInput && el.type === 'number') return 'Use a number.';
+    if (v.rangeUnderflow || v.rangeOverflow) {
+      if (min !== '' && max !== '') return 'Use a number from ' + min + ' to ' + max + '.';
+      return v.rangeUnderflow ? 'Use a number of at least ' + min + '.' : 'Use a number no more than ' + max + '.';
+    }
+    if (v.stepMismatch) return el.getAttribute('step') === '1' ? 'Use a whole number.' : 'Use a number.';
+    if (v.typeMismatch && el.type === 'url') return 'Use a full address, like https://example.com.';
+    return 'Check the format.';
+  }
+  // isChoice: the control is a choice (a select, or a select component's
+  // hidden input, whose mark is its trigger).
+  function isChoice(el) {
+    var mark = markOf(el);
+    return el.tagName === 'SELECT' || (mark && mark !== el && mark.matches('[data-slot="select-trigger"]'));
   }
   var invalidSeq = 0;
   function markInvalid(mark, text) {
@@ -277,15 +410,30 @@
     if (mark && mark.hasAttribute('data-invalid-id')) clearInvalid(mark);
   }
   // reveal opens the section holding el, brings it to the middle of the
-  // sheet's body (at once under reduced motion) and focuses it.
+  // sheet's body (at once under reduced motion) and focuses it. A section
+  // that was closed lays its content out only after its trigger has run, so
+  // the scroll waits, frame by frame (at most 20), until el has a box: one
+  // measured before that put the field out of view (R6-settings-1).
+  var REVEAL_FRAMES = 20;
   function reveal(el) {
     openSectionOf(el);
-    requestAnimationFrame(function () {
+    var frames = 0;
+    requestAnimationFrame(function place() {
+      if (el.getBoundingClientRect().height <= 0 && ++frames < REVEAL_FRAMES) {
+        requestAnimationFrame(place);
+        return;
+      }
       var smooth = !window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'smooth' : 'auto';
       var body = el.closest('[data-modal-body]');
       if (body) {
         var r = el.getBoundingClientRect(), b = body.getBoundingClientRect();
-        body.scrollTo({ top: Math.max(0, body.scrollTop + (r.top - b.top) - (b.height - r.height) / 2), behavior: smooth });
+        var top = Math.max(0, body.scrollTop + (r.top - b.top) - (b.height - r.height) / 2);
+        // A field many screens away (a long form's last section) is reached
+        // at once to within one body height, and the rest glides, so it is
+        // in view within the glide's time whatever the distance.
+        var far = top - body.scrollTop;
+        if (smooth === 'smooth' && Math.abs(far) > b.height) body.scrollTop = top - Math.sign(far) * b.height;
+        body.scrollTo({ top: top, behavior: smooth });
       } else {
         el.scrollIntoView({ block: 'center', behavior: smooth });
       }
@@ -314,7 +462,10 @@
     if (root.matches && root.matches('form[data-settings-form]')) root.noValidate = true;
     root.querySelectorAll('form[data-settings-form]').forEach(function (f) { f.noValidate = true; });
   }
-  document.addEventListener('htmx:load', function (e) { noValidate(e.target); });
+  document.addEventListener('htmx:load', function (e) {
+    noValidate(e.target);
+    nameAllRemoves();
+  });
 
   // The form's sections and the Settings page's are collapsibles. A
   // closed one hides its inputs, and a browser cannot point at a required
@@ -579,12 +730,14 @@
     var whole = !!(t && t.closest && (t.closest('#modal') || (t.matches && t.matches('[data-settings-form]'))) && !(t.hasAttribute && t.hasAttribute('data-dynamic')));
     applyConditions(whole);
     if (whole) applyFills(true);
+    nameAllRemoves();
   });
   // This script is deferred and runs ahead of the components' own: a
   // section is reopened by its trigger, which only works once theirs has
   // run, so the restore waits for the document to be done.
   function start() {
     noValidate(document);
+    nameAllRemoves();
     applyConditions(true);
     applyFills(true);
     if (window.templ && window.templ.collapsible) {

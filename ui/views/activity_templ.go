@@ -1513,7 +1513,7 @@ func rowInfo(id, title string) templ.Component {
 				Variant:    button.VariantGhost,
 				Size:       button.SizeIconSm,
 				Class:      "flex-none text-muted-foreground",
-				Attributes: utils.MergeAttributes(popover.Trigger(ctx), templ.Attributes{"aria-label": "Details", "data-row-info": true}),
+				Attributes: utils.MergeAttributes(popover.Trigger(ctx), templ.Attributes{"aria-label": "Details", "title": "Details", "data-row-info": true}),
 			}).Render(templ.WithChildren(ctx, templ_7745c5c3_Var54), templ_7745c5c3_Buffer)
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
@@ -2284,7 +2284,7 @@ func downloadActions(id string, r DownloadRow) templ.Component {
 						templ_7745c5c3_Err = button.Button(button.Props{
 							Variant:    button.VariantOutline,
 							Size:       button.SizeIconSm,
-							Attributes: utils.MergeAttributes(dropdownmenu.Trigger(ctx), templ.Attributes{"aria-label": "More actions", "data-row-actions-more": true}),
+							Attributes: utils.MergeAttributes(dropdownmenu.Trigger(ctx), templ.Attributes{"aria-label": "More actions", "title": "More actions", "data-row-actions-more": true}),
 						}).Render(templ.WithChildren(ctx, templ_7745c5c3_Var80), templ_7745c5c3_Buffer)
 						if templ_7745c5c3_Err != nil {
 							return templ_7745c5c3_Err

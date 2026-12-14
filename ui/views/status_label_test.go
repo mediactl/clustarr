@@ -65,8 +65,19 @@ func TestTheCountNamesTheKindsItsGridShows(t *testing.T) {
 	require.Equal(t, []string{"author", "author", "authors"}, strings.Fields(nouns[0]))
 	require.Equal(t, []string{"book", "book", "books"}, strings.Fields(nouns[1]))
 	require.Empty(t, gridNounsAttr(cards.TabMovies))
-	require.Equal(t, "Add an Author or Book", addTitle(cards.TabBooks))
-	require.Equal(t, "Add a new movie", addTitle(cards.TabMovies))
+	// HIG title case, a verb and a noun, no article and no "new"
+	// (R6-carried-review-f4f-8).
+	for tab, want := range map[cards.Tab]string{
+		cards.TabMovies:     "Add Movie",
+		cards.TabTV:         "Add Series",
+		cards.TabAnime:      "Add Anime",
+		cards.TabMusic:      "Add Artist",
+		cards.TabBooks:      "Add Author or Book",
+		cards.TabComics:     "Add Comic",
+		cards.TabAudiobooks: "Add Audiobook",
+	} {
+		require.Equal(t, want, addTitle(tab), tab)
+	}
 }
 
 // TestCardLabelAndTabWordsForTheSixTabs: a card without a year is its title

@@ -88,6 +88,9 @@ type HubFlags struct {
 	// Namespace and Layout name the library's PlexHubLayout, Library its
 	// title, Collection the PlexCollection.
 	Namespace, Layout, Library, Collection string
+	// Title is the collection's title as its row shows it: each switch
+	// names its row ("Home: Recently Added"), as the Hubs page's do.
+	Title string
 	LibraryRecommended, Home, FriendsHome  bool
 }
 
@@ -129,6 +132,9 @@ func hubFlagSwitch(l HubLibrary, r HubRow, flag, label string, on bool) templ.At
 }
 
 func collectionFlagSwitch(f HubFlags, flag, label string, on bool) templ.Attributes {
+	if f.Title != "" {
+		label += ": " + f.Title
+	}
 	a := hubPost(f.Namespace, f.Layout, label,
 		"library", f.Library, "op", "flag", "hub", "col:"+f.Collection, "flag", flag, "on", strconv.FormatBool(!on), "view", "collection")
 	a["hx-trigger"] = "click"
@@ -274,7 +280,7 @@ templ HubLibrarySection(l HubLibrary) {
 						}
 					}
 					@dropdownmenu.DropdownMenu(dropdownmenu.Props{ID: "hub-menu-" + l.Namespace + "-" + l.Name}) {
-						@button.Button(button.Props{Variant: button.VariantGhost, Size: button.SizeIconSm, Attributes: utils.MergeAttributes(dropdownmenu.Trigger(ctx), templ.Attributes{"aria-label": "More for " + l.Title})}) {
+						@button.Button(button.Props{Variant: button.VariantGhost, Size: button.SizeIconSm, Attributes: utils.MergeAttributes(dropdownmenu.Trigger(ctx), templ.Attributes{"aria-label": "More for " + l.Title, "title": "More for " + l.Title})}) {
 							@icon.Icon("ellipsis")()
 						}
 						@dropdownmenu.Content(dropdownmenu.ContentProps{Align: dropdownmenu.AlignEnd, Class: "w-56"}) {

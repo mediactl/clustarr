@@ -1205,16 +1205,25 @@ func downloadImportDetail(imp *pb.DownloadImport) string {
 	return state
 }
 
-// downloadFailureDetail explains a Failed or Blocklisted entry: its
-// message, else its failure reason, else a fixed line.
+// downloadFailureDetail explains a Failed or Blocklisted entry in words:
+// its message, unless that is empty or only the engine's echo of the reason
+// ("the engine reported missingArticles"), when the reason's words stand
+// for it; else a fixed line.
 func downloadFailureDetail(e *pb.Download) string {
-	if e.GetMessage() != "" {
-		return e.GetMessage()
+	reason := e.GetFailureReason()
+	msg := e.GetMessage()
+	if msg == "" || msg == "the engine reported "+reason {
+		if w := failureWords(reason); w != "" {
+			return w
+		}
+		if msg == "" {
+			if reason != "" && reason != "none" {
+				return activityWord(reason)
+			}
+			return "No reason given"
+		}
 	}
-	if e.GetFailureReason() != "" {
-		return e.GetFailureReason()
-	}
-	return "no failure detail reported"
+	return msg
 }
 
 // ratioString renders a ratio in thousandths (ratioMilli, per CLAUDE.md's

@@ -117,10 +117,23 @@
     return !!a.hash && a.pathname === window.location.pathname && a.search === window.location.search;
   }
 
+  // A link is a boosted navigation from the moment it is in the document,
+  // not from its settle (R6-shell-nav-1, the designer, 2026-12-14): htmx
+  // processes the nodes a swap brings -- in #page-body or out of band in
+  // #app-tabbar, #app-nav, #header-find -- only at settle, 90 to 150 ms
+  // after the swap on a heavy page, and a press in between was followed by
+  // the browser as a document load. A link not yet readied is readied and
+  // processed here, before its press; htmx's own process of it at settle
+  // then finds the same attributes (its initHash) and binds nothing again.
   window.addEventListener("click", function (e) {
     if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
     var a = e.target && e.target.closest ? e.target.closest("a[href]") : null;
-    if (!a || a.getAttribute("hx-trigger") !== EVENT) return;
+    if (!a) return;
+    if (a.getAttribute("hx-trigger") !== EVENT) {
+      if (!boostable(a)) return;
+      prepareLink(a);
+      window.htmx.process(a);
+    }
     if (a.hasAttribute("download") || samePage(a)) return;
     e.preventDefault();
     aim(a); // again: a morph keeps only the server's attributes
@@ -282,8 +295,19 @@
   var consoleError = console.error;
   console.error = function () {
     if (quiet > 0 && typeof arguments[0] === "string" && arguments[0].indexOf("htmx:") === 0) return;
+    if (streamDrop(arguments)) return;
     return consoleError.apply(this, arguments);
   };
+  // streamDrop is the one shape a stream's drop logs (R6-guide-console-event,
+  // the designer, 2026-12-14): htmx-ext-sse's source.onerror raises
+  // htmx:sseError, which htmx logs as the bare Event, when a page's
+  // EventSource (the library's, an item's art, Import Lists') drops as the
+  // page is left by a document load. htmx:sseError still fires; anything
+  // else still logs.
+  function streamDrop(args) {
+    var ev = args.length === 1 ? args[0] : null;
+    return typeof Event === "function" && typeof EventSource === "function" && ev instanceof Event && ev.target instanceof EventSource;
+  }
   function quietAbort(xhr) {
     var onabort = xhr.onabort;
     if (typeof onabort !== "function") return;

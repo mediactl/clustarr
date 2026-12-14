@@ -1237,13 +1237,13 @@ func detailLines(lines ...string) templ.Component {
 	})
 }
 
-// credentialsLine names a secretRef's Secret -- only its name, never a
-// value read from it.
+// credentialsLine says a secretRef is set, in the person's terms: never
+// the Secret's name or kind, and never a value read from it.
 func credentialsLine(name string) string {
 	if name == "" {
 		return ""
 	}
-	return "credentials: Secret/" + name
+	return "Credentials set"
 }
 
 // kindBadge is a neutral badge naming what an object is (a kind, a type).

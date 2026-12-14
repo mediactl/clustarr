@@ -49,8 +49,13 @@ type Kind struct {
 	Groups []Group
 	// Hidden paths (and everything under them) never render.
 	Hidden []string
-	// Labels overrides the label derived from a field's name.
+	// Labels overrides the label derived from a field's name. A label is a
+	// name, optionally followed by a unit in brackets: (%), (bytes),
+	// (bytes/s), (cron); a default is a placeholder, an explanation help.
 	Labels map[string]string
+	// Placeholders gives a field's placeholder where its CRD states no
+	// default (the engine's own, written for a person: "8Gi").
+	Placeholders map[string]string
 	// MapLabels names a map field's two columns (key, then value) where
 	// "Key" and "Value" say too little: a download client's category
 	// folders are "Kind" and "Folder".
@@ -338,7 +343,15 @@ type Control struct {
 	// Template is a row's controls with "__i__" for the index, for the
 	// Add button.
 	Template []Control
-	When     *When
+	// Noun, on a ControlRows, is one of its rows in the singular, lower
+	// case ("tier", "size limit"; "item" where the label is no plural):
+	// a row's header reads "New tier" and its last row "Remove tier".
+	Noun string
+	// TitleField, on a ControlRows, is the last part of the name of the
+	// row field whose value names a row ("name"), empty when none does:
+	// the row's header reads it, live (R6-owner-tiers).
+	TitleField string
+	When       *When
 	// Checked values of a ControlChecks.
 	Values []string
 	// Wide spans the control across the section's columns.
@@ -397,6 +410,11 @@ type builder struct {
 	choices Choices
 	mode    Mode
 	placed  []string
+	// optional is set while the emit is under an object the CRD does not
+	// require (its block may be left out), and cleared under a row, which
+	// exists only because the person added it: a field there is required
+	// only where its block applies (R6-settings-1).
+	optional bool
 }
 
 // Build renders kind's form for spec (nil for a new object).
@@ -419,7 +437,9 @@ func Build(kind Kind, root *schema.Field, spec map[string]any, choices Choices, 
 				continue
 			}
 			b.placed = append(b.placed, p)
+			b.optional = optionalAbove(root, p)
 			s.Controls = append(s.Controls, b.emit(field, p)...)
+			b.optional = false
 		}
 		if len(s.Controls) > 0 {
 			f.Sections = append(f.Sections, s)
@@ -441,7 +461,10 @@ func (b *builder) rest(f *schema.Field) []Control {
 			continue
 		}
 		if c.Type == schema.TypeObject && b.partlyPlaced(c.Path) {
+			saved := b.optional
+			b.optional = saved || !c.Required
 			out = append(out, b.rest(c)...)
+			b.optional = saved
 			continue
 		}
 		out = append(out, b.emit(c, c.Path)...)
@@ -507,10 +530,13 @@ func (b *builder) emitField(f *schema.Field, name string) []Control {
 		if s := b.secretFor(f.Path); s != nil {
 			return b.secret(f, name, s)
 		}
+		saved := b.optional
+		b.optional = saved || !f.Required
 		var out []Control
 		for _, c := range f.Fields {
 			out = append(out, b.emit(c, name+"."+c.Name)...)
 		}
+		b.optional = saved
 		return out
 	case schema.TypeArray:
 		if f.Items.Type == schema.TypeObject {
@@ -576,7 +602,7 @@ func (b *builder) emitField(f *schema.Field, name string) []Control {
 				// choice's first option is "None"; a required one has none
 				// and reads "Choose…" until chosen.
 				c.Options = nil
-				if !f.Required {
+				if !c.Required {
 					c.Options = []Option{{Value: "", Label: NoneLabel}}
 				}
 				rule := b.kind.RefOptions[f.Path]
@@ -589,7 +615,7 @@ func (b *builder) emitField(f *schema.Field, name string) []Control {
 			}
 		} else if len(f.Enum) > 0 {
 			c.Type = ControlSelect
-			if !f.Required {
+			if !c.Required {
 				c.Options = append(c.Options, Option{Value: "", Label: NoneLabel})
 			}
 			for _, e := range f.Enum {
@@ -601,10 +627,12 @@ func (b *builder) emitField(f *schema.Field, name string) []Control {
 }
 
 func (b *builder) control(f *schema.Field, name string, t ControlType) Control {
-	c := Control{Type: t, Name: name, Label: b.label(f), Help: b.help(f), Required: f.Required}
+	c := Control{Type: t, Name: name, Label: b.label(f), Help: b.help(f), Required: b.required(f)}
 	c.Entry = b.entry(f, t)
 	if f.Default != nil && t != ControlCheckbox {
 		c.Placeholder = format(f.Default)
+	} else if p, ok := b.kind.Placeholders[f.Path]; ok && t != ControlCheckbox {
+		c.Placeholder = p
 	}
 	if b.mode == ModeEdit {
 		for _, p := range b.kind.ReadOnlyOnEdit {
@@ -614,6 +642,46 @@ func (b *builder) control(f *schema.Field, name string, t ControlType) Control {
 		}
 	}
 	return c
+}
+
+// required is whether a control is required (the required attribute, the
+// red asterisk, aria-required): its field is required and its block applies,
+// that is no object between it and the spec root (or its row) is optional.
+// A field the kind draws only while a condition holds (Kind.Only) keeps its
+// own: it is drawn, and so required, only while its block applies, and a
+// hidden input is disabled (R6-settings-1, -2).
+func (b *builder) required(f *schema.Field) bool {
+	if !f.Required {
+		return false
+	}
+	if !b.optional {
+		return true
+	}
+	_, only := b.kind.Only[f.Path]
+	return only
+}
+
+// optionalAbove is whether an object the CRD does not require lies between
+// the spec root (or the nearest row) and the field at path.
+func optionalAbove(root *schema.Field, path string) bool {
+	segs := strings.Split(path, ".")
+	optional := false
+	cur := root
+	for _, seg := range segs[:len(segs)-1] {
+		if cur = cur.Lookup(seg); cur == nil {
+			return false
+		}
+		switch {
+		case cur.Type == schema.TypeArray:
+			optional = false
+			if cur = cur.Items; cur == nil {
+				return false
+			}
+		case !cur.Required:
+			optional = true
+		}
+	}
+	return optional
 }
 
 func (b *builder) label(f *schema.Field) string {
@@ -657,9 +725,13 @@ func (b *builder) secret(f *schema.Field, name string, s *Secret) []Control {
 	return out
 }
 
-// rows renders an array of objects: a row per element and a template.
+// rows renders an array of objects: a row per element and a template. A
+// row counts as the root: it exists only because the person added it.
 func (b *builder) rows(f *schema.Field, name string) Control {
 	c := b.control(f, name, ControlRows)
+	optional := b.optional
+	b.optional = false
+	defer func() { b.optional = optional }()
 	for i := range asSlice(b.value(name)) {
 		row := Row{Index: i}
 		for _, child := range f.Items.Fields {
@@ -673,7 +745,65 @@ func (b *builder) rows(f *schema.Field, name string) Control {
 		c.Template = append(c.Template, b.emit(child, name+".__i__."+child.Name)...)
 	}
 	b.spec = saved
+	c.Noun = RowNoun(c.Label)
+	c.TitleField = rowTitleField(name+".__i__.", c.Noun, c.Template)
 	return c
+}
+
+// RowNoun is one row of a list labelled label, in the singular and lower
+// case: "Tiers" is "tier", "Bitrate limits (bytes/s)" "bitrate limit",
+// "Categories" "category"; a label that is no plural is "item".
+func RowNoun(label string) string {
+	if i := strings.Index(label, " ("); i > 0 {
+		label = label[:i]
+	}
+	label = strings.TrimSpace(label)
+	var noun string
+	switch {
+	case strings.HasSuffix(label, "ies") && len(label) > 3:
+		noun = label[:len(label)-3] + "y"
+	case strings.HasSuffix(label, "s") && !strings.HasSuffix(label, "ss") && len(label) > 1:
+		noun = label[:len(label)-1]
+	default:
+		return "item"
+	}
+	words := strings.Fields(noun)
+	for i, w := range words {
+		if strings.ToUpper(w) != w { // an acronym keeps its capitals
+			words[i] = strings.ToLower(w)
+		}
+	}
+	return strings.Join(words, " ")
+}
+
+// rowTitleField is the row field that names a row: its "name", else the
+// field named as the row is (a language's "language"), else its first
+// required text or number; "" when none is.
+func rowTitleField(prefix, noun string, template []Control) string {
+	leaf := func(c Control) string {
+		if !strings.HasPrefix(c.Name, prefix) {
+			return ""
+		}
+		l := strings.TrimPrefix(c.Name, prefix)
+		if strings.Contains(l, ".") {
+			return "" // a nested object's field
+		}
+		return l
+	}
+	camel := strings.ReplaceAll(noun, " ", "")
+	for _, want := range []string{"name", camel} {
+		for _, c := range template {
+			if l := leaf(c); l != "" && strings.EqualFold(l, want) && (c.Type == ControlText || c.Type == ControlNumber) {
+				return l
+			}
+		}
+	}
+	for _, c := range template {
+		if l := leaf(c); l != "" && c.Required && (c.Type == ControlText || c.Type == ControlNumber) {
+			return l
+		}
+	}
+	return ""
 }
 
 // value reads the spec at a dotted name, indexing arrays by number.

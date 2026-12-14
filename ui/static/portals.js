@@ -248,6 +248,29 @@ document.addEventListener("htmx:load", (e) => {
     new MutationObserver(popoverLocksCheck).observe(document.body, { childList: true });
   }
 
+  // Menubar arrows land on a row (the designer's ruling R6-lens-input-4,
+  // 2026-12-14; WAI-ARIA's menubar, which HIG Keyboard follows): ArrowRight
+  // or ArrowLeft from an open menu opens the next one with the focus on its
+  // container, so no row showed focused. Two frames after such a key, a
+  // menubar menu holding the focus itself gives it to its first enabled row,
+  // with a ring. A menu opened by a pointer is never touched.
+  const MENUBAR_ROW = '[role^="menuitem"]:not([data-disabled]):not([aria-disabled="true"])';
+  window.addEventListener(
+    "keydown",
+    (e) => {
+      if (!e.isTrusted || e.defaultPrevented || (e.key !== "ArrowRight" && e.key !== "ArrowLeft")) return;
+      if (!e.target?.closest?.('[data-slot="menubar-content"]')) return;
+      requestAnimationFrame(() =>
+        requestAnimationFrame(() => {
+          const menu = document.activeElement;
+          if (!menu?.matches?.('[data-slot="menubar-content"]')) return;
+          menu.querySelector(MENUBAR_ROW)?.focus({ focusVisible: true });
+        }),
+      );
+    },
+    true,
+  );
+
   // The component bundle loads after this script (deferred, in order): wrap
   // once it has, and at the first press in case anything came later.
   function lazily() {

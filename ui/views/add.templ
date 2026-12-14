@@ -417,7 +417,15 @@ templ AddPage(d AddPageData) {
 				Attributes:  searchAttrs(d),
 			})
 		</div>
-		<p id="add-searching" class="htmx-indicator mt-2 flex items-center gap-2 text-sm text-muted-foreground">
+		// The answer is said once, to a screen reader: the status line below is
+		// the page's one role=status for Add New, filled out of band by every
+		// search answer (addStatus); "Searching…" is visual only (R6-add-flow-3).
+		<p id="add-status" role="status" aria-live="polite" class="sr-only">
+			if d.Results != nil {
+				{ addStatusText(*d.Results) }
+			}
+		</p>
+		<p id="add-searching" aria-hidden="true" class="htmx-indicator mt-2 flex items-center gap-2 text-sm text-muted-foreground">
 			@spinner.Spinner()
 			Searching…
 		</p>
@@ -477,6 +485,11 @@ func searchRetryAttrs(d AddPageData) templ.Attributes {
 func searchAttrs(d AddPageData) templ.Attributes {
 	attrs := templ.Attributes{
 		"aria-label":   "Search",
+		// A title, never a sentence or a name: no capital, no correction.
+		"autocapitalize": "none",
+		"autocorrect":    "off",
+		"spellcheck":     "false",
+		"enterkeyhint":   "search",
 		"hx-get":       "/library/" + string(d.Kind.Tab) + "/add/search",
 		"hx-trigger":   addSearchTrigger(d.Query),
 		"hx-target":    "#add-results",
@@ -601,6 +614,35 @@ templ addFailed(why string, retry templ.Attributes) {
 			}
 		}
 	}
+}
+
+// addStatus is a search answer's words for a screen reader, out of band into
+// the page's status line (#add-status, outside #add-results).
+templ addStatus(text string) {
+	<p id="add-status" role="status" aria-live="polite" class="sr-only" hx-swap-oob="true">{ text }</p>
+}
+
+// addStatusText is what a search answer says: the count, no match, or the failure.
+func addStatusText(d AddResultsData) string {
+	switch {
+	case d.Start || d.Prompt:
+		return ""
+	case d.NoProvider:
+		return "No metadata provider"
+	case d.Error != "":
+		return "Search Failed"
+	case len(d.Hits) == 0:
+		return "No Results for “" + d.Query + "”"
+	case len(d.Hits) == 1:
+		return "1 Result"
+	}
+	return fmt.Sprintf("%d Results", len(d.Hits))
+}
+
+// AddAnswer is a search's answer: the results, and out of band the status line.
+templ AddAnswer(d AddResultsData) {
+	@AddResults(d)
+	@addStatus(addStatusText(d))
 }
 
 templ AddResults(d AddResultsData) {
@@ -736,6 +778,7 @@ templ addForm(d AddResultsData, h AddHit, key string) {
 			data-settings-form
 			data-feedback="none"
 			data-add-form={ h.ID }
+			data-fail-title="Not Added"
 		>
 			<div id={ "add-error-" + key } data-add-error data-failed-template="add-failed">
 				if d.OpenID != "" && d.OpenID == h.ID && d.OpenError != "" {
