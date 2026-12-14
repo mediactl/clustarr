@@ -98,14 +98,45 @@ func (p FormPage) kindTitle() string {
 	return strings.Join(words, " ")
 }
 
-// sheetSubtitle is the bar's second line: a record to read says what it is
-// ("Built-in Quality Profile"), every other sheet its kind's help.
+// sheetSubtitle is the bar's second line, as every item's Edit sheet reads
+// (R5-settings-6): an edit names its record ("amenzb"), a record to read
+// says what it is ("Built-in Quality Profile"), an add sheet its kind's
+// help.
 func (p FormPage) sheetSubtitle() string {
-	if p.ReadOnly {
+	switch {
+	case p.ReadOnly:
 		return "Built-in " + p.kindTitle()
+	case p.Form.Mode == forms.ModeEdit && p.Name != "":
+		return p.Name
 	}
 	return p.Form.Kind.Help
 }
+
+// entryAttrs are a control's keyboard and check at submit (R5-settings-3,
+// R5-settings-7): no capitals, correction or underline for what is
+// technical, the keyboard of its data, and the pattern and the words a
+// refusal says (settings.js reads data-invalid-message).
+func entryAttrs(e forms.Entry) templ.Attributes {
+	a := templ.Attributes{}
+	if e.Technical {
+		a["autocapitalize"] = "none"
+		a["autocorrect"] = "off"
+		a["spellcheck"] = "false"
+	}
+	if e.InputMode != "" {
+		a["inputmode"] = e.InputMode
+	}
+	if e.Pattern != "" {
+		a["pattern"] = e.Pattern
+	}
+	if e.Message != "" {
+		a["data-invalid-message"] = e.Message
+	}
+	return a
+}
+
+// nameEntry is an object's name as it is entered on an add form.
+var nameEntry = forms.Entry{Technical: true, Pattern: forms.NamePattern, Message: forms.NameMessage}
 
 // readOnlyControls is controls with every one (and every row's and row
 // template's) ReadOnly, so a switch renders disabled and a row built from
@@ -235,7 +266,7 @@ templ generalSection(p FormPage) {
 						} else {
 							// The person's words, as iOS's account forms: "Required",
 							// the format rule the field's help (R4-collections-users-7).
-							@input.Input(input.Props{ID: "__name", Name: "__name", Value: p.Name, Required: true, Placeholder: "Required"})
+							@input.Input(input.Props{ID: "__name", Name: "__name", Value: p.Name, Required: true, Placeholder: "Required", Attributes: entryAttrs(nameEntry)})
 							@field.Description(field.DescriptionProps{Class: "text-footnote text-label-2"}) {
 								Lowercase letters, numbers and hyphens. It cannot change later.
 							}
@@ -248,11 +279,11 @@ templ generalSection(p FormPage) {
 					}
 				}
 			}
-			// The rule a record to read states is its first group's footer
-			// (style guide 4.5.4).
-			if p.ReadOnly {
-				<p data-section-footer class="mt-3 text-footnote text-label-2">Built-in profiles cannot be edited.</p>
-			}
+		}
+		// The rule a record to read states is its first group's footer,
+		// under the platter (style guide 4.5.4).
+		if p.ReadOnly {
+			<p data-section-footer class="text-footnote text-label-2">Built-in profiles cannot be edited.</p>
 		}
 	}
 }
@@ -274,7 +305,7 @@ templ namespaceField(namespace string, readOnly bool) {
 				@requiredMark()
 			}
 		}
-		@input.Input(input.Props{ID: "__namespace", Name: "__namespace", Value: namespace, Required: true, ReadOnly: readOnly})
+		@input.Input(input.Props{ID: "__namespace", Name: "__namespace", Value: namespace, Required: true, ReadOnly: readOnly, Attributes: entryAttrs(forms.Entry{Technical: true})})
 	}
 }
 
@@ -409,11 +440,6 @@ templ formSection(s forms.Section, namespace string, readOnly bool) {
 						{ s.Title }
 					}
 				}
-				if s.Help != "" {
-					@card.Description() {
-						{ s.Help }
-					}
-				}
 			}
 			@collapsible.Content() {
 				@card.Content() {
@@ -429,12 +455,17 @@ templ formSection(s forms.Section, namespace string, readOnly bool) {
 							}
 						}
 					}
-					// A rule the form states (what cannot change once created,
-					// what a copy is for) is the group's footnote, never clamped
-					// in the sheet's subtitle (style guide 4.5.4, 7.3).
-					if s.Footer != "" {
-						<p data-section-footer class="mt-3 text-footnote text-label-2">{ s.Footer }</p>
-					}
+				}
+				// A sentence about the group (its Help) and a rule the form
+				// states (what cannot change once created, what a copy is
+				// for) are footnotes under the platter, the Help first and
+				// both hidden with the section; never clamped in the sheet's
+				// subtitle (style guide 4.5.4, 7.3; R5-settings-4).
+				if s.Help != "" {
+					<p data-section-footer class="text-footnote text-label-2">{ s.Help }</p>
+				}
+				if s.Footer != "" {
+					<p data-section-footer class="text-footnote text-label-2">{ s.Footer }</p>
 				}
 			}
 		}
@@ -531,7 +562,7 @@ templ formControl(c forms.Control) {
 		case forms.ControlLines:
 			@field.Field(field.Props{Class: "@xl/modal:col-span-2", Attributes: fieldAttrs(c.When)}) {
 				@fieldLabel(c, controlID(c.Name))
-				@textarea.Textarea(textarea.Props{ID: controlID(c.Name), Name: c.Name, Value: strings.Join(c.Lines, "\n"), Rows: 3, Placeholder: "one per line"})
+				@textarea.Textarea(textarea.Props{ID: controlID(c.Name), Name: c.Name, Value: strings.Join(c.Lines, "\n"), Rows: 3, Placeholder: "one per line", Attributes: entryAttrs(c.Entry)})
 				@fieldHelp(c)
 			}
 		case forms.ControlCheckbox:
@@ -579,13 +610,13 @@ templ formControl(c forms.Control) {
 		case forms.ControlNumber:
 			@field.Field(field.Props{Attributes: fieldAttrs(c.When)}) {
 				@fieldLabel(c, controlID(c.Name))
-				@input.Input(input.Props{ID: controlID(c.Name), Name: c.Name, Type: "number", Value: c.Value, Placeholder: c.Placeholder, Required: c.Required, ReadOnly: c.ReadOnly, Attributes: numberAttrs(c)})
+				@input.Input(input.Props{ID: controlID(c.Name), Name: c.Name, Type: "number", Value: c.Value, Placeholder: c.Placeholder, Required: c.Required, ReadOnly: c.ReadOnly, Attributes: utils.MergeAttributes(numberAttrs(c), entryAttrs(c.Entry))})
 				@fieldHelp(c)
 			}
 		default:
 			@field.Field(field.Props{Class: wide(c), Attributes: fieldAttrs(c.When)}) {
 				@fieldLabel(c, controlID(c.Name))
-				@input.Input(input.Props{ID: controlID(c.Name), Name: c.Name, Value: c.Value, Placeholder: c.Placeholder, Required: c.Required, ReadOnly: c.ReadOnly})
+				@input.Input(input.Props{ID: controlID(c.Name), Name: c.Name, Type: c.Entry.Type, Value: c.Value, Placeholder: c.Placeholder, Required: c.Required, ReadOnly: c.ReadOnly, Attributes: entryAttrs(c.Entry)})
 				@fieldHelp(c)
 			}
 	}
@@ -895,13 +926,13 @@ templ mapControl(c forms.Control) {
 				Add
 			}
 		</div>
-		<div data-rows-list class="space-y-2">
+		<div data-rows-list>
 			for i, pair := range c.Pairs {
-				@mapRow(c.Name, fmt.Sprint(i), pair)
+				@mapRow(c, fmt.Sprint(i), pair)
 			}
 		</div>
 		<template data-row-template>
-			@mapRow(c.Name, "__i__", forms.Pair{})
+			@mapRow(c, "__i__", forms.Pair{})
 		</template>
 	}
 }
@@ -910,10 +941,10 @@ templ mapControl(c forms.Control) {
 // of sheet body the key takes a line with Remove trailing it and the value
 // the line under it; from 27rem the key takes 40% and the value 60%
 // (modal.css, [data-map-row]). A key never clips at its default ("album").
-templ mapRow(name, index string, pair forms.Pair) {
+templ mapRow(c forms.Control, index string, pair forms.Pair) {
 	<div data-row data-map-row>
-		@input.Input(input.Props{Name: name + ".__k." + index, Value: pair.Key, Placeholder: "key", Attributes: templ.Attributes{"aria-label": "Key", "data-map-key": true}})
-		@input.Input(input.Props{Name: name + ".__v." + index, Value: pair.Value, Placeholder: "value", Attributes: templ.Attributes{"aria-label": "Value", "data-map-value": true}})
+		@input.Input(input.Props{Name: c.Name + ".__k." + index, Value: pair.Key, Placeholder: c.KeyLabel, Attributes: utils.MergeAttributes(entryAttrs(c.Entry), templ.Attributes{"aria-label": c.KeyLabel, "data-map-key": true})})
+		@input.Input(input.Props{Name: c.Name + ".__v." + index, Value: pair.Value, Placeholder: c.ValueLabel, Attributes: utils.MergeAttributes(entryAttrs(c.Entry), templ.Attributes{"aria-label": c.ValueLabel, "data-map-value": true})})
 		@button.Button(button.Props{Type: "button", Size: button.SizeXs, Variant: button.VariantGhost, Attributes: templ.Attributes{"data-remove-row": true}}) {
 			Remove
 		}

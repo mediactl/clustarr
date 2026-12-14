@@ -165,8 +165,14 @@ func (s *Server) handleRowsBulk(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	now := time.Now()
+	// An episode's row names the container that keeps it unmonitored, read
+	// from its series once (episodeRowIn; R5-carried-content-B3-copies).
+	var series *pb.Series
+	if childKind == mediakind.Episode {
+		series, _ = s.getSeries(ctx, container)
+	}
 	for _, row := range rows {
-		if view := s.rowView(ctx, ns, row.obj, now); view != nil {
+		if view := s.rowView(ns, row.obj, series, now); view != nil {
 			if err := views.OOBRow(view).Render(ctx, w); err != nil {
 				logging.FromContext(ctx).Error("render bulk row", "err", err)
 				return
@@ -324,10 +330,15 @@ func (s *Server) bulkSearch(ctx context.Context, ns string, containerKind mediak
 	return "Search queued for " + countNoun(len(rows), kind), errs
 }
 
-// rowView is a child's row as its container's page draws it.
-func (s *Server) rowView(ctx context.Context, ns string, obj any, now time.Time) templ.Component {
+// rowView is a child's row as its container's page draws it; an
+// episode's reads its series (nil when it could not be read) for the
+// container that keeps it unmonitored.
+func (s *Server) rowView(ns string, obj any, series *pb.Series, now time.Time) templ.Component {
 	switch o := obj.(type) {
 	case *pb.Episode:
+		if series != nil {
+			return views.EpisodeRowView(episodeRowIn(ns, o, episodeContainer(series, o.GetSeasonNumber()), now))
+		}
 		return views.EpisodeRowView(episodeRow(ns, o, now))
 	case *pb.Album:
 		return views.AlbumRowView(albumTableRow(ns, o, now))

@@ -324,6 +324,14 @@ templ guideBody(p GuidePage) {
 				</div>
 			</div>
 		</div>
+		// The guide is placed where it is parsed (R5-content-B5): its times in
+		// the viewer's zone and clock, the now line, the timeline on now or on
+		// the place Back returns to, before the first paint, on a cold load, a
+		// boosted arrival, a filter's swap and a history restore alike
+		// (guide.js clustarr.guide.place, a head script that blocks the parse;
+		// htmx runs a swapped script as it inserts it). Until it has run, the
+		// theme draws the guide's hours and programmes hidden (input.css).
+		<script>window.clustarr&&clustarr.guide&&clustarr.guide.place(document.currentScript.previousElementSibling)</script>
 	}
 }
 

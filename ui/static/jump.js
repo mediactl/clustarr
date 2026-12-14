@@ -123,14 +123,29 @@
   var lastScrollbar = null;
   var lastThumb = '';
 
-  function update() {
-    var b = bar();
-    var want = b ? 'hidden' : null;
+  // The document's native scrollbar hides while the bar is drawn, and is
+  // back where a short grid has none.
+  function syncScrollbar(b) {
+    var want = b && !b.hasAttribute('data-short') ? 'hidden' : null;
     if (want !== lastScrollbar) {
       lastScrollbar = want;
       if (want) document.documentElement.setAttribute('data-scrollbar', want);
       else document.documentElement.removeAttribute('data-scrollbar');
     }
+  }
+  // A grid under three screens tall has no bar (2026-12-14,
+  // R5-grids-other-6; style guide §4.5.8), the handle's own rule (measure's
+  // g.long), counted in the tab's rows (data-total), so a grid still filling
+  // keeps it: data-short hides it (input.css), out of the Tab order with it.
+  function setShort(b, on) {
+    if (b.hasAttribute('data-short') === on) return;
+    if (on && b.contains(document.activeElement)) document.activeElement.blur();
+    b.toggleAttribute('data-short', on);
+    syncScrollbar(b);
+  }
+  function update() {
+    var b = bar();
+    syncScrollbar(b);
     if (!wide()) {
       updateHandle();
       return;
@@ -143,14 +158,17 @@
     if (!total) {
       thumb.style.display = 'none';
       lastThumb = '';
+      setShort(b, true);
       return;
     }
     var n = countCols(all);
     // Three reads: the strip, the first card, the second row's first card.
-    var box = b.getBoundingClientRect();
     var r0 = all[0].getBoundingClientRect();
     var pitch = total > n ? all[n].getBoundingClientRect().top - r0.top : 0;
     var viewBottom = window.innerHeight;
+    setShort(b, !(pitch > 0 && Math.ceil(totalCards(total) / n) * pitch > 3 * viewBottom));
+    if (b.hasAttribute('data-short')) return;
+    var box = b.getBoundingClientRect();
     var first = 0, last = total - 1;
     if (pitch > 0) {
       var rowsAll = Math.ceil(total / n);

@@ -200,10 +200,10 @@ templ playlistRow(r SourceRow) {
 							{ " · " + r.Message }
 						}
 					}
-					{ " · " + thousands(int(r.Active)) } of { thousands(int(r.Candidates)) } channels active
+					{ " · " + thousands(int(r.Active)) + " of " + countOf(int(r.Candidates), "channel", "channels") + " active" }
 					// A phone's row keeps to three lines: the entries and tuners are
 					// the sheet's and a wider screen's.
-					<span class="max-sm:hidden">{ " · " + thousands(int(r.Entries)) } entries{ fmt.Sprintf(" · %d / ", r.TunersInUse) + countOf(int(r.TunersTotal), "tuner", "tuners") }</span>
+					<span class="max-sm:hidden">{ " · " + countOf(int(r.Entries), "entry", "entries") + fmt.Sprintf(" · %d / ", r.TunersInUse) + countOf(int(r.TunersTotal), "tuner", "tuners") }</span>
 				</span>
 			}
 		}
@@ -293,7 +293,7 @@ templ plexGuideRow(r SourceRow, many bool) {
 // plexGuideCounts are a Plex lineup's pairing counts, the exceptions only:
 // a zero says nothing.
 func plexGuideCounts(g *pb.PlexGuideState) string {
-	parts := []string{thousands(int(g.Paired)) + " paired", thousands(int(g.Stations)) + " stations"}
+	parts := []string{thousands(int(g.Paired)) + " paired", countOf(int(g.Stations), "station", "stations")}
 	for _, c := range []struct {
 		n    int32
 		word string
@@ -387,7 +387,7 @@ templ guideRow(r SourceRow, many bool) {
 							@liveTVTime(r.GuideUpdated)
 							{ " · " }
 						}
-						{ thousands(int(r.GuideChannels)) } channels · { thousands(int(r.GuideProgrammes)) } programmes
+						{ countOf(int(r.GuideChannels), "channel", "channels") + " · " + countOf(int(r.GuideProgrammes), "programme", "programmes") }
 					</span>
 				}
 			}

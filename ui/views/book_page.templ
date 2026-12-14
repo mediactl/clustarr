@@ -21,6 +21,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/mediactl/clustarr/pkg/data/cards"
 	"github.com/mediactl/clustarr/ui/components/badge"
 	"github.com/mediactl/clustarr/ui/components/collapsible"
 	"github.com/mediactl/clustarr/ui/components/table"
@@ -50,6 +51,9 @@ type BookXView struct {
 	// standalone book.
 	AuthorTitle string
 	AuthorURL   string
+	// Author is the author's card, whose folder an author's book's files
+	// live in (its Rename pair's, bookXToolbar); zero for a standalone book.
+	Author cards.LibraryItem
 	// CutoffReason is status.cutoffReason, said beside a file below the
 	// cutoff.
 	CutoffReason string
@@ -95,11 +99,32 @@ func (e BookXEdition) URL() string { return "https://openlibrary.org/books/" + e
 
 // BookXActions are the book page's action bar: Refresh, Search,
 // Interactive, Rename, Edit and Delete, each rendered where the book takes
-// it (ItemActions): Rename, Edit and Delete only on a standalone book,
-// which has a folder of its own (design §9.3), and Delete not while one is
-// pending, when the status fact carries Retry and Cancel instead.
+// it (ItemActions): Rename on a standalone book once its folder is on
+// disk, Edit on every book (an author's book's sheet edits its monitoring
+// and says its profile and root are its author's), Delete only on a
+// standalone book, which has a folder of its own (design §9.3; import
+// refuses an author's book, which goes with its author), and not while one
+// is pending, when the status fact carries Retry and Cancel instead.
 func BookXActions() []Action {
 	return []Action{ActionRefresh, ActionSearch, ActionInteractive, ActionRename, ActionEdit, ActionDelete}
+}
+
+// bookXToolbar is the book page's bar, ItemActions over BookXActions with,
+// for an author's book, its author's Rename pair -- the book's files live
+// in its author's folder, which the rename restricts itself to -- as an
+// album takes its artist's (2026-12-14, R5-item-other-1: the book's "…"
+// held one action and so was drawn as a lone circle, and no book could be
+// edited from its page).
+func bookXToolbar(v BookXView) templ.Component {
+	if v.Standalone || v.Author.Ref.Name == "" {
+		return ItemActions(v.Detail, BookXActions())
+	}
+	name, here := v.Item.Ref.Name, libraryDetailPath(v.Item)
+	rename := joined([]templ.Component{
+		actionForm("rename-dry-run-"+name, libraryActionURL(v.Author, "rename"), []Field{{"return", here}, {"rename", "dryRun"}}, "eye", "Preview", "Preview Rename…", "rename-dry-run", nil),
+		actionForm("rename-"+name, libraryActionURL(v.Author, "rename"), []Field{{"return", here}, {"rename", "apply"}}, "file-symlink", "Rename", "Rename Author's Files", "rename-apply", nil),
+	})
+	return ItemActions(v.Detail, BookXActions(), OwnAction{ActionRename, rename})
 }
 
 // BookXPage is a book's page.
@@ -221,7 +246,7 @@ templ bookXHero(v BookXView) {
 					// The item's actions, under the title's lines, then what it is
 					// about, then its facts (the Plex apps' order).
 					<div class="mt-5">
-						@ItemActions(v.Detail, BookXActions())
+						@bookXToolbar(v)
 					</div>
 					if v.Overview != "" {
 						<div class="mt-5 max-w-[68ch]" data-clamp>
@@ -238,15 +263,10 @@ templ bookXHero(v BookXView) {
 						}
 						@fact("status", "Status") {
 							<span class="flex items-center gap-2">
-								<span data-status={ episodeStripe(b.Status) } class={ "inline-block size-2 shrink-0 rounded-full " + stripeColour(episodeStripe(b.Status)) }></span>
+								<span data-status={ episodeStripe(b.Status) } class={ "inline-block size-2 shrink-0 rounded-full " + statusDot(episodeStripe(b.Status), v.Item) }></span>
 								{ bookXStatusLabel(v) }
 							</span>
-							if v.Item.DeleteError != "" {
-								@deleteRetry(v.Detail)
-							}
-							if v.Item.DeleteMode != "" {
-								@deleteCancel(v.Detail)
-							}
+							@deleteState(v.Detail)
 						}
 						if v.Quality != "" {
 							@fact("quality", "Quality") {

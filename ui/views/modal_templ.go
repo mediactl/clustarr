@@ -624,7 +624,7 @@ func SheetPending() templ.Component {
 		}
 		ctx = templ.InitializeContext(ctx)
 		ctx = templ.ClearChildren(ctx)
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 19, "<div data-sheet-pending role=\"dialog\" aria-modal=\"true\" aria-busy=\"true\" aria-label=\"Loading\" tabindex=\"-1\"><div data-sheet-pending-scrim class=\"animate-in fade-in-0 duration-100\"></div><div data-sheet-pending-frame data-form-dialog=\"sm\" class=\"animate-in fade-in-0 zoom-in-95 duration-100\">")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 19, "<div data-sheet-pending role=\"dialog\" aria-modal=\"true\" aria-busy=\"true\" aria-label=\"Loading\" tabindex=\"-1\"><div data-sheet-pending-scrim></div><div data-sheet-pending-frame data-form-dialog=\"sm\">")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}

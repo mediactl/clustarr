@@ -127,6 +127,30 @@
     // left by a Back): the same end.
     release: fillGone,
   };
+  // The line is tied to its navigation's request (the designer, R5-shell-nav-4, 2026-12-14).
+  // navXhr is the #page-body request on the wire. Whatever ends it -- an abort (a later press, a
+  // Back), a send abort, a timeout, an error -- ends the line at that xhr's loadend, which the xhr
+  // raises however it ends: htmx raises its own events on the request's element, and a Back that
+  // redrew the body under a request had taken that element (and the page body its settle names)
+  // out of the document, where nothing here heard them, so the line stood for good. An answer that
+  // came keeps the line until its page settles. navEnd is the line's end for a navigation that
+  // brought no page: a pop's or a fill's line goes on, else it ends.
+  var navXhr = null;
+  function navEnd() {
+    navInFlight = false;
+    if (popPending) indeterminate();
+    else if (fillHeld && document.querySelector("#page-body [data-filling]")) {
+      clearTimeout(timer);
+      timer = null;
+    } else done();
+  }
+  function onNavLoadend(e) {
+    var xhr = e.target;
+    if (xhr !== navXhr) return;
+    navXhr = null;
+    if (xhr.status >= 200 && xhr.status < 400) return;
+    navEnd();
+  }
   document.addEventListener("htmx:beforeRequest", function (e) {
     // A navigation library.js answers from its kept tab is never sent.
     if (e.defaultPrevented || preloaded(e) || !isNav(e)) return;
@@ -134,16 +158,34 @@
     clearTimeout(timer);
     timer = setTimeout(show, 150);
   });
+  // Sent: a request another listener stopped at htmx:beforeRequest never is, and holds nothing.
+  document.addEventListener("htmx:beforeSend", function (e) {
+    var xhr = e.detail && e.detail.xhr;
+    if (preloaded(e) || !isNav(e) || !navInFlight || !xhr || !xhr.addEventListener) return;
+    navXhr = xhr;
+    xhr.addEventListener("loadend", onNavLoadend);
+  });
   // The answer is in: building the page is the rest of the wait.
   document.addEventListener("htmx:beforeSwap", function (e) {
     if (isNav(e) && navInFlight && timer !== null) show();
   });
   document.addEventListener("htmx:afterRequest", function (e) {
-    // A failed or empty answer swaps nothing: the navigation ends here.
-    if (isNav(e) && !(e.detail && e.detail.successful)) {
-      navInFlight = false;
-      done();
+    // A failed or empty answer swaps nothing: the navigation ends here (when it is the one the
+    // line is for: a press that replaced it has the line now).
+    var xhr = e.detail && e.detail.xhr;
+    if (isNav(e) && !(e.detail && e.detail.successful) && (!navXhr || xhr === navXhr)) {
+      navXhr = null;
+      navEnd();
     }
+  });
+  // A Back or Forward with no #page-body request on the wire ends the line a navigation held:
+  // its page's settle, if it was still to come, went with the page the pop replaced. A sheet's
+  // own entry (modal.js) is no navigation.
+  window.addEventListener("popstate", function (e) {
+    if (e.state && e.state.modal) return;
+    if (navXhr && navXhr.readyState !== 4) return;
+    navXhr = null;
+    if (navInFlight) navEnd();
   });
   // The page a navigation brings fades in (#page-body[data-entering], its
   // content); a redraw of the same page after an action (#page-refresh)
@@ -175,7 +217,11 @@
   // has taken its manifest and set the line).
   document.addEventListener("htmx:historyRestore", function () {
     popPending = false;
-    if (navInFlight) return;
+    // Only a request still on the wire holds the line past a restore; a navigation whose answer
+    // was swapped into the page the restore replaced settles nowhere.
+    if (navXhr && navXhr.readyState !== 4) return;
+    navXhr = null;
+    navInFlight = false;
     if (fillHeld && document.querySelector("#page-body [data-filling]")) return;
     done();
   });
@@ -201,15 +247,53 @@
     if (preloaded(e) || !id) return false;
     var tpl = document.getElementById(id);
     if (!tpl || tpl.tagName !== "TEMPLATE") return false;
+    holdFrame(t);
     t.replaceChildren(tpl.content.cloneNode(true));
     if (window.htmx) window.htmx.process(t);
     var err = t.querySelector("[data-form-error]");
     if (err) {
-      var b = err.closest("[data-modal-body]");
-      if (b) b.scrollTop = 0;
+      toTop(err.closest("[data-modal-body]"));
       err.focus({ preventScroll: true });
     }
     return true;
+  }
+  // A presented sheet's frame holds when its error slot fills (the designer's ruling R5-add-flow-1,
+  // 2026-12-14; style guide §4.5.4, "A failure lands in the sheet"). A sheet is as tall as its
+  // content, so an error put above the form grew it upward: the bar, Cancel and the verb rose 106 px
+  // under the finger that had pressed Add. Just before anything fills a [data-sheet-error] or
+  // [data-add-error] slot in an open sheet (the server's FormError retargeted into it, or a no-answer
+  // fill here), the sheet takes its present height in px (data-frame-held), so the body scrolls
+  // under a bar that stays where it is. Its close and its next open let the frame go.
+  var SLOT = "[data-sheet-error], [data-add-error]";
+  function holdFrame(el) {
+    var slot = el && el.closest && el.closest(SLOT);
+    var sheet = slot && slot.closest('[data-slot="dialog-content"][data-open]');
+    if (!sheet) return;
+    // The laid-out height, not a transform's: a sheet still scaling in reads smaller on screen.
+    var r = sheet.getBoundingClientRect().height;
+    var h = Math.abs(r - sheet.offsetHeight) < 1 ? r : sheet.offsetHeight;
+    if (!h) return;
+    sheet.style.height = h + "px";
+    sheet.setAttribute("data-frame-held", "");
+  }
+  function releaseFrame(sheet) {
+    if (!sheet || !sheet.hasAttribute || !sheet.hasAttribute("data-frame-held")) return;
+    sheet.style.removeProperty("height");
+    sheet.removeAttribute("data-frame-held");
+  }
+  document.addEventListener("htmx:beforeSwap", function (e) {
+    if (e.detail && e.detail.shouldSwap) holdFrame(e.detail.target);
+  });
+  document.addEventListener("dialog-close", function (e) { releaseFrame(e.target); });
+  document.addEventListener("dialog-open-change", function (e) {
+    if (e.detail && e.detail.open) releaseFrame(e.target);
+  });
+  // The error is read from the body's top: scrolled there smoothly, at once under reduced motion.
+  function toTop(b) {
+    if (!b) return;
+    var still = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (b.scrollTo) b.scrollTo({ top: 0, behavior: still ? "auto" : "smooth" });
+    else b.scrollTop = 0;
   }
   // A failed save lands in its sheet (the designer's ruling R3-overlay-B2, 2026-12-08; style guide
   // §4.5.4, Closing): a form, or the form's verb, inside an open sheet whose request failed with no
@@ -246,11 +330,11 @@
     var tpl = null;
     for (var n = slot.nextElementSibling; n; n = n.nextElementSibling) if (n.tagName === "TEMPLATE" && n.id === id) { tpl = n; break; }
     if (!tpl) return false;
+    holdFrame(slot);
     slot.replaceChildren(tpl.content.cloneNode(true));
     var d = slot.querySelector('[data-slot="alert-description"]');
     if (d) d.textContent = "It was not saved. " + why(e);
-    var b = slot.closest("[data-modal-body]");
-    if (b) b.scrollTop = 0;
+    toTop(slot.closest("[data-modal-body]"));
     slot.focus({ preventScroll: true });
     return true;
   }
@@ -351,17 +435,76 @@
   // sheet is html[data-with-dialog] (the page facts) and a pending frame
   // html[data-with-pending-sheet] (modal.js) going on; an alert is the dialog runtime's open. A
   // toast raised while a layer is up shows as usual.
+  // A toast closed by a layer fades where it stands (the designer's ruling
+  // R5-carried-overlay-B2-regression-1, 2026-12-14): its own exit is a slide
+  // down at full opacity, and at z 85 it crossed the rising sheet's fields for
+  // half a second. Each open toast is marked data-layer-dismissed, with the
+  // transform it has now (--toast-held-transform), before the vendored close;
+  // input.css fades it over --dur-1 in place. A toast closed by its timeout,
+  // its swipe or its own close keeps the component's exit.
+  //
+  // Where it stands includes the viewport's foot: on a phone the layer's fact moves --foot-clear from
+  // the tab bar to the home indicator (input.css), which would drop the fading toast 46 px. The fact
+  // is already on when its observer runs, so the viewport's foot is noted while a toast shows and no
+  // layer is up (at the toast's arrival, a foot bar's fact, a resize) and held, inline, until the
+  // dismissed toasts have left; a toast raised over the layer stands at the layer's foot after that.
+  var stand = "";
+  function viewport() { return document.querySelector('[data-slot="toast-viewport"]'); }
+  function layerUp() { return LAYER_FACTS.some(function (a) { return root.hasAttribute(a); }); }
+  function noteStand() {
+    var v = viewport();
+    if (!v || v.hasAttribute("data-foot-held") || layerUp()) return;
+    stand = v.querySelector('[data-slot="toast"]') ? getComputedStyle(v).bottom : "";
+  }
+  function holdStand(v) {
+    if (!v || !stand || v.hasAttribute("data-foot-held")) return;
+    v.style.bottom = stand;
+    v.setAttribute("data-foot-held", "");
+    var gone = new MutationObserver(function () {
+      if (v.querySelector("[data-layer-dismissed]")) return;
+      gone.disconnect();
+      v.style.removeProperty("bottom");
+      v.removeAttribute("data-foot-held");
+    });
+    gone.observe(v, { childList: true });
+  }
   function closeToasts() {
-    if (window.templ && window.templ.toast) window.templ.toast.close();
+    if (!window.templ || !window.templ.toast) return;
+    var open = document.querySelectorAll('[data-slot="toast"]:not([data-ending-style])');
+    open.forEach(function (t) {
+      var m = getComputedStyle(t).transform;
+      t.style.setProperty("--toast-held-transform", m && m !== "none" ? m : "none");
+      t.setAttribute("data-layer-dismissed", "");
+    });
+    if (open.length) holdStand(viewport());
+    window.templ.toast.close();
   }
   var LAYER_FACTS = ["data-with-dialog", "data-with-pending-sheet"];
+  var FOOT_FACTS = ["data-with-bottom-bar", "data-with-bulk-bar", "data-with-selection-bar"];
   var factsOn = LAYER_FACTS.map(function (a) { return root.hasAttribute(a); });
   new MutationObserver(function () {
     var now = LAYER_FACTS.map(function (a) { return root.hasAttribute(a); });
     var rose = now.some(function (on, i) { return on && !factsOn[i]; });
     factsOn = now;
     if (rose) closeToasts();
-  }).observe(root, { attributes: true, attributeFilter: LAYER_FACTS });
+    else noteStand();
+  }).observe(root, { attributes: true, attributeFilter: LAYER_FACTS.concat(FOOT_FACTS) });
+  window.addEventListener("resize", noteStand, { passive: true });
+  // A toast's arrival: the component's add, wrapped once it has loaded (it loads after this file).
+  function wrapToast() {
+    var api = window.templ && window.templ.toast;
+    if (!api || !api.add || api.add.__noted) return;
+    var add = api.add;
+    api.add = function () {
+      var id = add.apply(this, arguments);
+      requestAnimationFrame(noteStand);
+      return id;
+    };
+    api.add.__noted = true;
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", wrapToast);
+  else wrapToast();
+  window.addEventListener("load", wrapToast);
   document.addEventListener("dialog-open-change", function (e) {
     var t = e.target;
     if (e.defaultPrevented || !(e.detail && e.detail.open) || !t || !t.matches || !t.matches('[role="alertdialog"]')) return;

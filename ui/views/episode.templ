@@ -288,8 +288,11 @@ templ SearchPanelView(p SearchPanel) {
 			@emptyNote("No results found.", "rounded-md border border-border", templ.Attributes{"data-search-empty": true})
 		}
 		if others := p.OtherRows(); len(others) > 0 {
-			@collapsible.Collapsible(collapsible.Props{Class: "rounded-md border border-border", Attributes: templ.Attributes{"data-other-titles": fmt.Sprint(len(others))}}) {
-				@button.Button(button.Props{Variant: button.VariantGhost, Class: "h-auto w-full justify-start rounded-md px-4 py-2 text-sm font-normal text-muted-foreground hover:bg-muted/50", Attributes: collapsible.Trigger(ctx)}) {
+			// A stable id and disclosureTrigger, so the closed trigger names
+			// its panel; data-disclosure puts it in boost.js's write-back after
+			// a close (R5-carried-review-00e-7).
+			@collapsible.Collapsible(collapsible.Props{ID: domID("other-titles-" + p.Name), Class: "rounded-md border border-border", Attributes: templ.Attributes{"data-other-titles": fmt.Sprint(len(others))}}) {
+				@button.Button(button.Props{Variant: button.VariantGhost, Class: "h-auto w-full justify-start rounded-md px-4 py-2 text-sm font-normal text-muted-foreground hover:bg-muted/50", Attributes: utils.MergeAttributes(disclosureTrigger(ctx), templ.Attributes{"data-disclosure": true})}) {
 					{ otherTitlesLabel(len(others)) }
 				}
 				@collapsible.Content() {

@@ -111,7 +111,7 @@ func fillComic(v *views.ComicView, co *pb.Comic) {
 	if md == nil {
 		return
 	}
-	v.Overview, v.Genres, v.Language, v.AltTitles = md.GetOverview(), md.GetGenres(), languageName(md.GetOriginalLanguage()), md.GetAlternateTitles()
+	v.Overview, v.Genres, v.Language, v.AltTitles = providerText(md.GetOverview()), md.GetGenres(), languageName(md.GetOriginalLanguage()), md.GetAlternateTitles()
 	v.Publisher, v.StartYear, v.EndYear = md.GetPublisher(), md.GetYear(), md.GetEndYear()
 	v.VolumeNumber, v.IssueCount = md.GetVolumeNumber(), md.GetIssueCount()
 	v.Manga, v.RunStatus, v.AgeRating = camel(md.GetManga()), md.GetStatus(), md.GetAgeRating()
@@ -257,7 +257,7 @@ func comicVolumeBadge(st *pb.SeasonSearchState, now time.Time) views.SeasonSearc
 		case seasonSearchSearching:
 			return views.SeasonSearchBadge{Phase: se.GetPhase(), Label: "Searching", Title: "The volume is being searched for a pack" + in}
 		case seasonSearchAnswered:
-			b := views.SeasonSearchBadge{Phase: se.GetPhase(), Label: fmt.Sprintf("Searched: %d approved", se.GetApproved())}
+			b := views.SeasonSearchBadge{Phase: se.GetPhase(), Label: views.SearchedLabel(se.GetApproved()), Approved: se.GetApproved()}
 			if answered, ok := at(se.GetAnsweredAt()); ok {
 				b.Title = fmt.Sprintf("%d releases, %d approved, %s ago%s", se.GetCandidates(), se.GetApproved(), ageLabel(now.Sub(answered)), in)
 			}

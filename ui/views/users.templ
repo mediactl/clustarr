@@ -409,18 +409,18 @@ templ InviteEditorPage(e InviteEditor) {
 						@field.Label(field.LabelProps{For: "invite-maxUses"}) {
 							Uses
 						}
-						@input.Input(input.Props{ID: "invite-maxUses", Name: "maxUses", Type: "number", Value: maxUsesValue(e.MaxUses), Attributes: templ.Attributes{"min": "0", "inputmode": "numeric"}})
+						@input.Input(input.Props{ID: "invite-maxUses", Name: "maxUses", Type: "number", Value: maxUsesValue(e.MaxUses), Placeholder: "Any number", Attributes: templ.Attributes{"min": "0", "inputmode": "numeric"}})
 						@field.Description() {
-							How many people may join. Empty: any number.
+							How many people may join.
 						}
 					}
 					@field.Field() {
 						@field.Label(field.LabelProps{For: "invite-accessDays"}) {
 							Access for (days)
 						}
-						@input.Input(input.Props{ID: "invite-accessDays", Name: "accessDays", Type: "number", Value: accessDaysValue(e.AccessDays), Attributes: templ.Attributes{"min": "0", "inputmode": "numeric"}})
+						@input.Input(input.Props{ID: "invite-accessDays", Name: "accessDays", Type: "number", Value: accessDaysValue(e.AccessDays), Placeholder: "No end", Attributes: templ.Attributes{"min": "0", "inputmode": "numeric"}})
 						@field.Description() {
-							From joining. Empty: no end.
+							From joining.
 						}
 					}
 				</div>

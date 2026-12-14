@@ -247,17 +247,49 @@ func (c Chrome) current() string {
 	return c.section()
 }
 
+// libraryChildren are the Library's pages beside the libraries themselves
+// (R5-collections-users-2, the designer, 2026-12-14): the pages a phone
+// reaches from the Library root and whose tab bar lights Library, though
+// the sidebar files them under Plex and Library Health. sectionPage,
+// libraryChild and tabSection read this one list, so they cannot drift:
+// Import Lists and Unmatched lit no tab while Collections, Hubs and Users
+// lit Library.
+func libraryChildren() []navEntry {
+	return []navEntry{
+		{Label: "Collections", Href: "/library/" + string(CollectionsTab)},
+		{Label: "Hubs", Href: "/library/" + string(HubsTab)},
+		{Label: "Import Lists", Href: "/import-lists"},
+		{Label: "Unmatched", Href: "/unmatched"},
+		{Label: "Users", Href: UsersPath},
+	}
+}
+
+// libraryChildOf is the Library child the page is or is beneath (its lit
+// sidebar row is the child's), false for none.
+func (c Chrome) libraryChildOf() (navEntry, bool) {
+	at := c.current()
+	for _, e := range libraryChildren() {
+		if e.Href == at {
+			return e, true
+		}
+	}
+	return navEntry{}, false
+}
+
 // sectionPage reports whether the page is one of a section's own pages
 // (a library, Collections, Hubs, a Live TV or an Activity page) rather
 // than something beneath one: those carry the section strip on a phone
-// and a tablet and no back button.
+// and a tablet and no back button. A Library child that is a library tab
+// (Collections, Hubs) is its section page when the page is the child
+// itself, not a collection or a hub beneath it.
 func (c Chrome) sectionPage() bool {
 	switch {
 	case c.Activity != "", c.LiveTV != "":
 		return true
-	case c.Tab == CollectionsTab || c.Tab == HubsTab:
-		return c.Title == "Collections" || c.Title == "Hubs"
 	case c.Tab != "":
+		if e, ok := c.libraryChildOf(); ok {
+			return c.Title == e.Label
+		}
 		return c.Title == "Library"
 	}
 	return false
@@ -273,12 +305,18 @@ func (c Chrome) back() (Crumb, bool) {
 }
 
 // libraryChild reports whether a phone reaches the page from the Library
-// root: a library, Collections, Hubs, Import Lists, Unmatched.
+// root and goes back to it by the root's own back circle: a library, and
+// a Library child with no back of its own (Users' trail already returns
+// to Library).
 func (c Chrome) libraryChild() bool {
 	if c.Tab != "" && c.sectionPage() {
 		return true
 	}
-	return c.Title == "Import Lists" || c.Title == "Unmatched"
+	if _, ok := c.back(); ok {
+		return false
+	}
+	_, ok := c.libraryChildOf()
+	return ok
 }
 
 // pageName is the page's own name, which the toolbar shows once the large
@@ -482,7 +520,7 @@ templ shellPage(c Chrome, f shellFacts) {
 			@components.Scripts()
 		</head>
 		<body class="min-h-svh bg-transparent font-sans text-foreground" hx-ext="preload, morph" hx-boost="true">
-			<a href="#page-body" class="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-full focus:bg-popover focus:px-3 focus:py-2 focus:text-sm focus:text-popover-foreground">Skip to content</a>
+			<a href="#page-body" data-skip-link class="sr-only focus:not-sr-only focus:rounded-full focus:bg-popover focus:px-3 focus:py-2 focus:text-sm focus:text-popover-foreground">Skip to content</a>
 			<div id="nav-progress" aria-hidden="true"></div>
 			@keptBanner()
 			@actionStatusRegion()
@@ -634,7 +672,7 @@ templ pageToolbar(c Chrome) {
 			}
 			if b, ok := c.back(); ok {
 				<a href={ templ.SafeURL(b.Href) } data-back class="glass inline-flex h-(--toolbar-ctl-h) max-w-[20ch] min-w-0 shrink-0 items-center gap-1 rounded-full pr-3.5 pl-2 text-subheadline font-semibold text-label-1 max-md:size-(--toolbar-ctl-h) max-md:justify-center max-md:p-0" aria-label={ "Back to " + b.Label }>
-					@icon.Icon("chevron-left")(icon.Props{Class: "size-4.5 shrink-0 max-md:size-(--bar-icon)"})
+					@icon.Icon("chevron-left")(icon.Props{Class: "size-(--toolbar-glyph) shrink-0 max-md:size-(--bar-icon)"})
 					<span class="truncate max-md:sr-only">{ b.Label }</span>
 				</a>
 			}

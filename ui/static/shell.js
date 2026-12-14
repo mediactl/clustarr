@@ -76,6 +76,123 @@
     if (body) body.focus({ preventScroll: true });
   });
 
+  // One owner of Back's scroll (the designer, R5-content-B1, 2026-12-14). A
+  // history entry's scroll is the entry's own, not its URL's: htmx kept it
+  // by URL, so an Activity tab whose ?tab= came by replaceState came back at
+  // 0, and it read it at its snapshot, after the press had moved the page,
+  // and applied it a timeout after the restored page's first frame (painted
+  // at 0). It is written into history.state (pageScroll, merged as
+  // library.js's noteScroll does) at the press that leaves the page -- a
+  // pointerdown, click or Enter on a link or a form in #page-body, else the
+  // request that will push -- and htmx's own {htmx: true} over the entry
+  // keeps it (replaceState below). On a Back or Forward htmx restores, from
+  // its cache or the server's answer, it is applied before the first frame
+  // that shows the page, then again on each frame while the page is too
+  // short to hold it, until it holds, 1,500 ms pass or the reader scrolls.
+  // A library tab put back is library.js's (libraryScroll), never this.
+  function entryState() {
+    var s = history.state;
+    return s && typeof s === "object" ? s : null;
+  }
+  function samePage(url) {
+    if (url == null) return true;
+    try {
+      var u = new URL(url, location.href);
+      return u.pathname === location.pathname && u.search === location.search;
+    } catch (e) {
+      return false;
+    }
+  }
+  var replaceState0 = history.replaceState;
+  history.replaceState = function (state, title, url) {
+    var st = entryState();
+    if (state && typeof state === "object" && state.htmx === true && !("pageScroll" in state) && st && typeof st.pageScroll === "number" && samePage(url)) {
+      state = Object.assign({}, state, { pageScroll: st.pageScroll });
+    }
+    return replaceState0.call(history, state, title, url);
+  };
+  function notePageScroll() {
+    var st = entryState();
+    // A sheet's entry (modal.js) is not the page's.
+    if (st && st.modal) return;
+    var y = Math.round(window.scrollY);
+    if (st && st.pageScroll === y) return;
+    var next = {};
+    for (var k in st) next[k] = st[k];
+    next.pageScroll = y;
+    try {
+      history.replaceState(next, "");
+    } catch (e) {
+      /* a state the browser will not clone: the scroll is not kept */
+    }
+  }
+  var pressAt = 0;
+  function pressLeaves(e) {
+    var t = e.target && e.target.closest ? e.target : null;
+    var body = t && document.getElementById("page-body");
+    if (!body || !body.contains(t) || !t.closest("a[href], form")) return false;
+    pressAt = performance.now();
+    notePageScroll();
+    return true;
+  }
+  document.addEventListener("pointerdown", pressLeaves, true);
+  // A press that became a scroll (a finger moving off a link) wrote early:
+  // the next press, or the request, writes again.
+  document.addEventListener("pointercancel", function () {
+    pressAt = 0;
+  }, true);
+  document.addEventListener("click", function (e) {
+    if (performance.now() - pressAt > 1000) pressLeaves(e);
+  }, true);
+  document.addEventListener("keydown", function (e) {
+    if (e.key === "Enter") pressLeaves(e);
+  }, true);
+  document.addEventListener("htmx:beforeRequest", function (e) {
+    if (e.defaultPrevented || !isNavigation(e.detail) || performance.now() - pressAt < 1000) return;
+    notePageScroll();
+  });
+  var scrollHold = null;
+  function holdScroll(y) {
+    var h = (scrollHold = { y: y, at: performance.now(), late: false });
+    function put() {
+      if (Math.abs(window.scrollY - y) >= 1) window.scrollTo({ top: y, left: 0, behavior: "instant" });
+    }
+    put();
+    // htmx scrolls a page from its cache to the place its URL was saved at,
+    // in a timeout set before this; this one runs after it.
+    setTimeout(function () {
+      if (scrollHold !== h) return;
+      h.late = true;
+      put();
+    }, 0);
+    requestAnimationFrame(function frame() {
+      if (scrollHold !== h) return;
+      put();
+      var tall = document.scrollingElement.scrollHeight >= y + window.innerHeight;
+      if ((h.late && tall && Math.abs(window.scrollY - y) < 1) || performance.now() - h.at > 1500) {
+        scrollHold = null;
+        return;
+      }
+      requestAnimationFrame(frame);
+    });
+  }
+  function dropHold() {
+    scrollHold = null;
+  }
+  ["wheel", "touchstart", "keydown"].forEach(function (name) {
+    window.addEventListener(name, dropHold, { passive: true, capture: true });
+  });
+  // A press on the window's scrollbar lands on <html>.
+  window.addEventListener("pointerdown", function (e) {
+    if (e.target === document.documentElement) dropHold();
+  }, { passive: true, capture: true });
+  document.addEventListener("htmx:historyRestore", function () {
+    var st = entryState();
+    if (!st || typeof st.pageScroll !== "number") return;
+    if (typeof st.libraryScroll === "number" && document.querySelector("#page-body #library-page")) return;
+    holdScroll(st.pageScroll);
+  });
+
   // The installed app's resume point (layout.templ's appResume): this page
   // and its scroll, saved when it is left or has lived 10 s; and the scroll
   // a resume brought it back to.
@@ -283,8 +400,29 @@
     return document.getElementById("app-sidebar");
   }
   function drawerTrigger() {
-    return document.querySelector("[data-drawer-trigger]");
+    return document.querySelector("#page-body [data-drawer-trigger]") || document.querySelector("[data-drawer-trigger]");
   }
+  // The tablet top bar's Search circle opens the drawer with the caret in
+  // its search field, and the drawer gives the focus back to that circle
+  // when it closes (the designer, R5-shell-nav-3, 2026-12-14; find.js asks
+  // through clustarr.openDrawer). "Show the sidebar" keeps round 4's: the
+  // current page's row, and the trigger again on close.
+  var openFocus = null, opener = null, heldOpener = null;
+  function openDrawer(focus, from) {
+    var sb = sidebarEl();
+    var t = document.querySelector('[data-templ-sidebar-trigger="app-sidebar"]');
+    if (!sb || !t || !matchMedia(TABLET).matches) return false;
+    if (sb.getAttribute("data-state") !== "expanded") {
+      openFocus = focus || null;
+      opener = from || null;
+      t.click();
+    } else if (focus) {
+      focus.focus({ preventScroll: true });
+    }
+    return true;
+  }
+  window.clustarr = window.clustarr || {};
+  window.clustarr.openDrawer = openDrawer;
   function shown(list) {
     for (var i = 0; i < list.length; i++) if (list[i].getClientRects().length) return list[i];
     return null;
@@ -302,9 +440,10 @@
   var held = null;
   function syncSidebar() {
     var sb = sidebarEl(), panel = sidebarPanel();
-    var why = toggled, byNav = navClose;
+    var why = toggled, byNav = navClose, want = openFocus, from = opener;
     toggled = null;
     navClose = false;
+    openFocus = opener = null;
     if (!sb || !panel) return;
     var open = sb.getAttribute("data-state") === "expanded";
     var drawer = open && matchMedia(TABLET).matches;
@@ -318,12 +457,16 @@
       panel.setAttribute("aria-modal", "true");
       panel.setAttribute("aria-label", "Sidebar");
       if (modal && modal.hold) modal.hold(panel);
-      focusRow(panel);
+      heldOpener = from;
+      if (want && panel.contains(want)) want.focus({ preventScroll: true });
+      else focusRow(panel);
       return;
     }
     if (!drawer && held) {
-      var was = held, a = document.activeElement;
+      var was = held, a = document.activeElement, back = heldOpener;
       held = null;
+      heldOpener = null;
+      if (back && back.isConnected && back.getClientRects().length) dt = back;
       ["role", "aria-modal", "aria-label"].forEach(function (n) {
         was.removeAttribute(n);
       });
@@ -364,14 +507,78 @@
     hideOverlay(true);
     syncSidebar();
   });
+  // A library tab is kept at the #page-body swap that leaves it, not at a
+  // snapshot (library.js's keepPage, with a copy of the shell: the tab bar,
+  // the sidebar's rows, the search), so the drawer closes there too, at
+  // once, before keepPage copies anything (capture, on the document): no
+  // kept page holds an inert tab bar or a trigger saying aria-expanded=true
+  // (R5-lens-input-3, the designer, 2026-12-14).
+  function leavesPage(d) {
+    if (!d || !d.target || d.target.id !== "page-body" || !d.shouldSwap) return false;
+    var elt = d.requestConfig && d.requestConfig.elt;
+    if (elt && elt.id === "page-refresh") return false;
+    var sup = window.clustarr && window.clustarr.navSuperseded;
+    return !(sup && sup(d));
+  }
+  document.addEventListener(
+    "htmx:beforeSwap",
+    function (e) {
+      if (!held || !leavesPage(e.detail)) return;
+      hideOverlay(true);
+      syncSidebar();
+    },
+    true,
+  );
+  // A page put back (htmx's history, a kept library tab) with no drawer
+  // held and no layer open has nothing inert in the shell and a closed
+  // trigger: an inert an old snapshot or kept copy carried is taken off
+  // the tab bar, the sidebar's rows and the search (modal.js never removes
+  // an inert it did not set itself).
+  function layerOpen() {
+    return !!document.querySelector('[data-slot="dialog-content"][data-open], [data-slot="alert-dialog-content"][data-open], [data-sheet-pending]');
+  }
+  function shedHold() {
+    if (held) return;
+    var panel = sidebarPanel(), dt = drawerTrigger();
+    if (panel && panel.getAttribute("aria-modal") === "true") {
+      ["role", "aria-modal", "aria-label"].forEach(function (n) {
+        panel.removeAttribute(n);
+      });
+    }
+    if (dt) dt.setAttribute("aria-expanded", "false");
+    if (layerOpen()) return;
+    ["app-tabbar", "app-nav", "header-find"].forEach(function (id) {
+      var el = document.getElementById(id);
+      if (el && el.hasAttribute("inert")) el.removeAttribute("inert");
+    });
+  }
+  // A page that takes no snapshot (hx-history="false": the Guide, Channels,
+  // a library tab) raises no beforeHistorySave, so a Back from it with the
+  // drawer open restored the page over a hold nothing released: the old
+  // panel left the document still holding the page's scroll lock
+  // (R5-carried-content-B5-regression-1, chaos seed 11). The restore lets
+  // it go.
+  function dropStaleHold() {
+    if (!held) return;
+    var sb = sidebarEl();
+    if (held.isConnected && sb && sb.getAttribute("data-state") === "expanded") return;
+    var was = held;
+    held = null;
+    heldOpener = null;
+    ["role", "aria-modal", "aria-label"].forEach(function (n) {
+      was.removeAttribute(n);
+    });
+    var modal = window.clustarr && window.clustarr.modal;
+    if (modal && modal.release) modal.release(was);
+  }
   document.addEventListener("htmx:historyRestore", function () {
     watchSidebar();
-    var panel = sidebarPanel(), dt = drawerTrigger();
-    if (held || !panel || panel.getAttribute("aria-modal") !== "true") return;
-    ["role", "aria-modal", "aria-label"].forEach(function (n) {
-      panel.removeAttribute(n);
-    });
-    if (dt) dt.setAttribute("aria-expanded", "false");
+    dropStaleHold();
+    shedHold();
+  });
+  // library.js raises it before it puts the kept tab's page and shell back.
+  document.addEventListener("clustarr:navigation", function (e) {
+    if (e.detail && e.detail.kept) queueMicrotask(shedHold);
   });
 
   // The sidebar follows the width (the designer, R1-content-B1, 2026-12-08:

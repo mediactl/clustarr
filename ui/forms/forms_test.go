@@ -547,3 +547,49 @@ func TestEnsureDropsAPlexGuideWithNoLineup(t *testing.T) {
 	k.Ensure(spec)
 	require.Equal(t, map[string]any{"plexGuide": g}, spec, "a lineup is a Plex guide")
 }
+
+// TestEntryPatternsFollowTheSchema (R5-settings-7): a text field whose schema
+// has a Pattern renders it as the pattern attribute, the browser matching
+// the whole value, so a pattern closed at both ends is the schema's with its
+// anchors stripped, and one open at an end gains ".*" there.
+func TestEntryPatternsFollowTheSchema(t *testing.T) {
+	seen := 0
+	for _, k := range forms.Kinds() {
+		root := rootOf(t, k)
+		f := forms.Build(k, root, nil, nil, forms.ModeNew)
+		var walk func(cs []forms.Control)
+		walk = func(cs []forms.Control) {
+			for _, c := range cs {
+				walk(c.Template)
+				fl := root.Lookup(strings.ReplaceAll(c.Name, ".__i__", "[]"))
+				if c.Type != forms.ControlText || fl == nil || fl.Pattern == "" {
+					continue
+				}
+				seen++
+				require.Equal(t, forms.HTMLPattern(fl.Pattern), c.Entry.Pattern, "%s %s", k.Slug, c.Name)
+				if strings.HasPrefix(fl.Pattern, "^") && strings.HasSuffix(fl.Pattern, "$") && !strings.ContainsAny(fl.Pattern, "[]") {
+					require.Equal(t, strings.TrimSuffix(strings.TrimPrefix(fl.Pattern, "^"), "$"), c.Entry.Pattern, "%s %s", k.Slug, c.Name)
+				}
+				require.NotEmpty(t, c.Entry.Message, "%s %s", k.Slug, c.Name)
+			}
+		}
+		for _, s := range f.Sections {
+			walk(s.Controls)
+		}
+	}
+	require.Positive(t, seen, "some field carries a schema pattern")
+}
+
+func TestHTMLPattern(t *testing.T) {
+	for _, tc := range []struct{ in, want string }{
+		{`^0[0-7]{3}$`, `0[0-7]{3}`},
+		{`^/`, `/.*`},
+		{`^https?://`, `https?://.*`},
+		{`^[^,|=]+$`, `[^,\|=]+`},
+		{`^([a-z0-9]([-a-z0-9]*[a-z0-9])?)$`, `([a-z0-9]([\-a-z0-9]*[a-z0-9])?)`},
+		{`^[A-Za-z0-9_.]+$`, `[A-Za-z0-9_.]+`},
+		{`abc`, `.*abc.*`},
+	} {
+		require.Equal(t, tc.want, forms.HTMLPattern(tc.in), tc.in)
+	}
+}

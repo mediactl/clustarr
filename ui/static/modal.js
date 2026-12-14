@@ -25,7 +25,8 @@
   // pushed: the dialog's #modal= entry is one this script pushed (its close pops it); held: the
   // dialog owns a #modal= entry (pushed, or the one a document load opened it on); depth: that
   // entry's depth; addr: an address the dialog's content pushed while it was up (follow).
-  var st = { opener: null, url: "", pending: "", pushed: false, held: false, depth: 0, addr: null, closing: false, opening: false, base: null, seq: 0, queued: null };
+  // touched: the person's first input in the dialog's form ends its baseline's retaking.
+  var st = { opener: null, url: "", pending: "", pushed: false, held: false, depth: 0, addr: null, closing: false, opening: false, base: null, touched: false, seq: 0, queued: null };
 
   function region() { return document.getElementById("modal"); }
   function popup() { return document.getElementById("modal-dialog"); }
@@ -61,8 +62,9 @@
     if (!f || el === popup()) return;
     guards.set(el, { base: ser(f), touched: false });
   }
-  // The person's first input ends the rebasing: a trusted input or change, or one a control raises
-  // inside a trusted press or key (a switch's forwarded click, a select's commit).
+  // The person's first input ends the rebasing: a trusted input, change or key in a field, or an
+  // input a control raises inside a trusted press or key (a switch's forwarded click, a select's
+  // commit). A swap of the server's markup is none of these: it runs in no person's task.
   var gesture = false, gestureTimer = 0;
   function gestured(e) {
     if (!e.isTrusted) return;
@@ -75,9 +77,14 @@
     var t = e.target, el = t && t.closest ? (t.closest(LAYER) || (t.form && t.form.closest(LAYER))) : null;
     var g = el && guards.get(el);
     if (g) g.touched = true;
+    if (el && el === popup()) st.touched = true;
   }
   document.addEventListener("input", touched, true);
   document.addEventListener("change", touched, true);
+  document.addEventListener("keydown", function (e) {
+    if (!e.isTrusted || /^(Tab|Escape|Shift|Control|Alt|Meta)$/.test(e.key)) return;
+    if (e.target && e.target.matches && e.target.matches("input, textarea, select, [role=switch], [role=checkbox], [role=combobox], [data-slot=select-trigger]")) touched(e);
+  }, true);
   function hashURL() {
     if (location.hash.indexOf(HASH) !== 0) return null;
     var u = location.hash.slice(HASH.length);
@@ -412,6 +419,15 @@
     var below = null;
     for (var i = layers.length - 1; i >= 0; i--) if (!layers[i].frame && layers[i].el !== el && layers[i].el.isConnected) { below = layers[i].el; break; }
     var a = act && resolve(act.ref);
+    // A fetched sheet's home is the opener whose request landed (R5-livetv-6): a press that replaced
+    // a pending open (tile A, then tile B) made B the record's opener, so B is the home, whatever
+    // was pressed last or however it was pressed (a script's click is no trusted press). Its ring
+    // only when the press on it was a key.
+    var o = pend && el.matches('[data-slot="dialog-content"]') && pend.opener && pend.opener.isConnected && pend.opener.tagName !== "FORM" ? pend.opener : null;
+    if (o && !el.contains(o) && (!below || below.contains(o))) {
+      var h = home(o);
+      return { ref: refTo(h), kbd: !!(a && act.kbd && (a === h || a === o)) };
+    }
     if (a && !el.contains(a) && (!below || below.contains(a))) return { ref: act.ref, kbd: act.kbd };
     return below ? { ref: refTo(below), kbd: false } : null;
   }
@@ -494,6 +510,18 @@
   function opening(els, on) {
     (els || []).forEach(function (el) { busy(el, on); if (on) el.setAttribute("data-opening", ""); else el.removeAttribute("data-opening"); });
   }
+  // A busy opener swallows a press; it never passes it through (R5-livetv-5). [data-opening] takes
+  // pointer events (modal.css), and a press on it ends here, first of all (window, capture): neither
+  // htmx, nor the stretched row link drawn beneath it (a Channels row's Edit Channel took the second
+  // click of a double-click on its Category), nor a vendored dismissal hears it. Also the Delete
+  // alert's busy "…" (feedback.js marks it the same way).
+  function swallow(e) {
+    var t = e.target;
+    if (!t || !t.closest || !t.closest("[data-opening]")) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+  }
+  ["pointerdown", "mousedown", "click"].forEach(function (t) { window.addEventListener(t, swallow, true); });
   // A row's stretched hit anchor (a settings row's full-size "Edit", a Manage row's link) is drawn
   // at opacity 0: dimmed to .45 it would show its hidden label over the row (R4-lens-bottom-2). Its
   // face is its closest visible row; so is a row's own control not drawn at this width (a season
@@ -502,7 +530,9 @@
   var ROW = '[data-slot="item"], [data-slot="card"], tr, [data-row-ref]';
   function invisible(el) { return !!el && el.nodeType === 1 && getComputedStyle(el).opacity === "0"; }
   function rowOf(el) { var r = el.parentElement && el.parentElement.closest(ROW); return r && !invisible(r) ? r : null; }
-  function face(el) { return invisible(el) || !el.getClientRects().length ? rowOf(el) : el; }
+  // An opener transparent by its own design but drawn at opacity 1, so its focus ring shows (Live TV
+  // Channels' stretched Edit Channel link, R5-carried-review-00e-8), says so: data-opening-face="row".
+  function face(el) { return el.getAttribute("data-opening-face") === "row" || invisible(el) || !el.getClientRects().length ? rowOf(el) : el; }
   // A request's faces: the element itself, or a form's verbs (its submit buttons and the buttons
   // elsewhere that name it, an item action's circle), never a kept tab's copy, and each visible.
   function facesOf(elt) {
@@ -740,6 +770,9 @@
   }
   document.addEventListener("click", function (e) {
     if (!e.isTrusted || e.button !== 0 || !onScrim(e)) return;
+    // The second press of a double-click or a double tap is the first press again (R5-livetv-5):
+    // the scrim that rose under it since is no dismissal attempt.
+    if (e.detail > 1) { e.preventDefault(); return; }
     if (pend && pend.frame) { e.preventDefault(); cancelPending(); return; }
     var L = topLayer();
     if (!L || L.frame) return;
@@ -761,15 +794,24 @@
       if (!(leaving && opener && leaving.contains(opener))) st.queued = { url: url, opener: opener };
       return;
     }
-    if (dirty()) { ask(function () { st.base = null; open(url, opener); }); return; }
     var before = popup();
+    // One press, one open, one entry (R5-lens-chaos-2): the same address asked again while it is on
+    // its way, or while its sheet is up, is the first open, unless it is asked from inside that
+    // sheet (a sheet that reloads itself). A second request had landed a second form after the
+    // first's baseline, and its push a second entry.
+    if (url === st.pending && (st.opening || (before && before.hasAttribute("data-open"))) && !(before && opener && before.contains(opener))) return;
+    if (dirty()) { ask(function () { st.base = null; open(url, opener); }); return; }
     var pressed = opener;
     if (before && opener && before.contains(opener)) opener = st.opener;   // opened from inside the dialog
     var token = ++st.seq;
     st.opening = true;
     st.pending = url;
     // One open on its way at a time: a second press aborts the first (pending), never waits behind it.
-    var pd = pending(pressed, function () { htmx.trigger(region(), "htmx:abort"); });
+    // Cancelled (the frame's Cancel, Escape, Back): the next press is a new open, never folded.
+    var pd = pending(pressed, function () {
+      htmx.trigger(region(), "htmx:abort");
+      if (st.seq === token) { st.opening = false; st.pending = ""; }
+    });
     var done = function () { if (st.seq === token) st.opening = false; unpend(pd); };
     // The region is its own source: the request inherits nobody's hx-select, hx-include or hx-push-url,
     // and waits in nobody else's per-element queue (a request without a source is <body>'s).
@@ -779,7 +821,7 @@
       var p = popup();
       if (!p || p === before) { st.pending = ""; if (!before) dropHash(); return; }   // an error toast, not a dialog
       st.opener = opener || null;
-      st.url = url; st.base = null; st.closing = false;
+      st.url = url; st.base = null; st.touched = false; st.closing = false;
       wrapPop();
       // The pending frame's entry, when it had one: the #modal= entry takes its place, no second push.
       var F = st.fromFrame || (pd.layer && pd.layer.frame && layers.indexOf(pd.layer) >= 0 ? pd.layer : null);
@@ -812,7 +854,10 @@
     var changed = false;
     records.forEach(function (r) {
       var el = r.target;
-      if (!el.matches(LAYER)) return;
+      if (!el.matches(LAYER)) {
+        if (!el.hasAttribute("data-open") && el.matches(POPUP_SLOT)) noteShut(el);
+        return;
+      }
       var open = el.hasAttribute("data-open");
       if (open === shown.has(el)) return;
       changed = true;
@@ -822,8 +867,12 @@
       var alert = el.matches('[data-slot="alert-dialog-content"]');
       if (alert) overSheet(el);
       else handOver(el);
+      // The open's own focus moves come first (its focus manager's, and this one two frames on):
+      // the <body> guard waits for them, and a field's first focusin stays the person's.
+      opens++;
       requestAnimationFrame(function () {
         requestAnimationFrame(function () {
+          opens--;
           if (!el.hasAttribute("data-open")) return;
           // A phone's keyboard would cover a picker's list: a touch screen
           // keeps the focus on the sheet, its field a tap away.
@@ -889,10 +938,12 @@
     var sheet = layerAround(e.target), g = sheet && sheet !== p && guards.get(sheet);
     if (g && !g.touched) setTimeout(function () { if (!g.touched && sheet.hasAttribute("data-open")) guardFrom(sheet); }, 0);
     if (!p || !r || !(r.contains(e.target) || p.contains(e.target))) return;
+    // The region's form follows the same rule (R5-lens-chaos-2): retaken after every settle until
+    // the person's first input, so a form the server swapped in after the first is no change.
     setTimeout(function () {
       var f = form();
       if (!f) return;
-      if (st.base === null) st.base = ser(f);
+      if (st.base === null || !st.touched) st.base = ser(f);
       var b = f.querySelector('input[name="__baseline"]');
       if (b && b.value === "") b.value = st.base;   // also the form a rejected save re-rendered
     }, 0);
@@ -975,7 +1026,7 @@
     if (el.id === "modal-dialog") {
       if (!st.closing) return;
       region().replaceChildren();
-      st.opener = null; st.url = ""; st.pending = ""; st.base = null; st.closing = false;
+      st.opener = null; st.url = ""; st.pending = ""; st.base = null; st.touched = false; st.closing = false;
       dropHash();
     } else if (el.matches('[data-slot="dialog-content"]')) clean(el);
     applyModality();
@@ -1010,6 +1061,8 @@
   var holds = [];     // { el, unlock }
   var DIALOG_PORTAL = '[data-slot="dialog-portal"], [data-slot="alert-dialog-portal"], [data-slot="sheet-portal"]';
   var POPUP_CONTENT = '[data-slot="select-content"], [data-slot="popover-content"], [data-slot="tooltip-content"], [data-slot="navigation-menu-content"], ' + MENU;
+  // An open select, menu or context menu (Back peels it first, onPopCapture).
+  var POPUP_OPEN = ('[data-slot="select-content"], ' + MENU).split(", ").map(function (s) { return s + "[data-open]"; }).join(", ");
   function surface() {
     var L = topLayer();
     if (L) return L.el;
@@ -1030,6 +1083,21 @@
   // rise, its exit): never a dropped frame in it. Keys are held meanwhile by the Tab rule below, and
   // the scrim already takes every press. A close that gives the focus back applies it first.
   var modGen = 0;
+  // A layer never opens inert (R5-lens-input-2, R5-settings-1): the inert this script set on the
+  // topmost layer's root or on any ancestor of it -- the layout's #confirm alert, inert under the
+  // sheet presented before it; a picker opening in a form sheet's portal while the pending frame
+  // held the top -- is taken back at once, in the open's own microtask, before its focus manager
+  // moves the focus in (a rAF later). Only the rest waits for the motion. The second open of a
+  // sheet's Delete alert landed on <body> this way: its focus manager found it inert, and the
+  // deferred pass then inerted the sheet under the focused Delete.
+  function unblock(top) {
+    for (var n = rootOf(top); n && n !== document.body; n = n.parentElement) {
+      var i = inerted.indexOf(n);
+      if (i < 0) continue;
+      n.removeAttribute("inert");
+      inerted.splice(i, 1);
+    }
+  }
   function moving(a) {
     var t = a.effect && a.effect.target, end = a.effect && a.effect.getComputedTiming ? a.effect.getComputedTiming().endTime : 0;
     if (!t || !t.closest || a.playState !== "running" || !isFinite(end)) return false;
@@ -1037,6 +1105,9 @@
   }
   function modality() {
     var g = ++modGen;
+    var top0 = surface();
+    if (top0) unblock(top0);
+    guardSoon();
     var anims = document.getAnimations ? document.getAnimations().filter(moving) : [];
     if (!anims.length) { applyModality(); return; }
     Promise.all(anims.map(function (a) { return a.finished.catch(function () {}); })).then(function () {
@@ -1066,6 +1137,7 @@
       el.setAttribute("inert", "");
       inerted.push(el);
     });
+    if (top) guardSoon();
   }
   new MutationObserver(function () { if (inerted.length || surface()) modality(); }).observe(document.body || document.documentElement, { childList: true });
   function hold(el) {
@@ -1104,6 +1176,51 @@
     to.focus({ focusVisible: true });
   }, true);
 
+  // ----- The focus never rests on <body> while a layer is open (R5-lens-input-2, R5-settings-1) ---
+  // (style guide §4.5.4, Focus on open.) The backstop, not the fix (unblock is): when the focus
+  // falls to <body> under an open sheet, alert, pending frame or stacked picker (the focused node
+  // was swapped away, made inert, or a focus move landed on nothing), the next frame gives it to
+  // the topmost layer: a pointer screen's search field of a Picker ([data-sheet-search], or any
+  // [autofocus] in a sheet), else the layer itself (tabindex -1). Never a ring: it was no key.
+  var guardRaf = 0, opens = 0;
+  function guardSoon() { if (!guardRaf) guardRaf = requestAnimationFrame(guardFocus); }
+  function guardFocus() {
+    guardRaf = 0;
+    if (opens > 0) { guardSoon(); return; }
+    var a = document.activeElement;
+    if (a && a !== document.body && a !== document.documentElement) return;
+    var L = topLayer();
+    if (!L) return;
+    var el = L.el;
+    unblock(el);
+    var alert = !L.frame && el.matches('[data-slot="alert-dialog-content"]');
+    var field = L.frame || alert ? null : el.querySelector("[data-sheet-search] [autofocus], [autofocus]");
+    if (field && window.matchMedia("(pointer: fine)").matches && focusable(field)) { field.focus({ preventScroll: true }); return; }
+    if (!el.hasAttribute("tabindex")) el.setAttribute("tabindex", "-1");
+    el.focus({ preventScroll: true, focusVisible: false });
+  }
+  // A focus that left for nothing, and a swap or a settle that may have taken the focused node.
+  document.addEventListener("focusout", function (e) { if (!e.relatedTarget && layers.length) guardSoon(); }, true);
+  ["htmx:afterSwap", "htmx:afterSettle"].forEach(function (t) { document.addEventListener(t, function () { if (layers.length) guardSoon(); }); });
+
+  // ----- Escape closes the topmost layer only, wherever the focus is (R5-lens-input-2) -----------
+  // A focus inside the topmost layer, or in a popup opened from it, keeps the vendored dismissal's
+  // own Escape (the top dialog's, or the popup's). A focus anywhere else (<body>, a lower layer's
+  // control) would reach every open dialog's document listener in turn, and the one under the alert
+  // closed with it: the key is the topmost layer's alone, through its own close request, so a
+  // changed guarded form still asks.
+  window.addEventListener("keydown", function (e) {
+    if (e.key !== "Escape" || !e.isTrusted || e.defaultPrevented || e.isComposing) return;
+    var L = topLayer();
+    if (!L || L.frame) return;
+    var a = document.activeElement, el = L.el;
+    if (a && a !== document.body && (el.contains(a) || (a.closest && a.closest(POPUP_CONTENT)))) return;
+    if (document.querySelector(POPUP_OPEN)) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    if (window.templ && window.templ.dialog) window.templ.dialog.toggle(el);
+  }, true);
+
   // History. htmx restores the page on a popstate whose state is {htmx:true}; its handler is
   // window.onpopstate, set at its own start, and it runs before any listener added later, capture or
   // not (measured, Chromium 152). So that handler is wrapped. A pop that is ours (our own move, Back
@@ -1127,6 +1244,15 @@
       return mine;
     }
     var H = holders(), d = cur.depth;
+    // Back with a select, a menu or a context menu open over the topmost layer (R5-lens-chaos-1):
+    // the pop-up closes by its own dismissal (Escape's path: the focus goes back to its trigger)
+    // and the layer's entry is put back, its mark and depth; the layer is not touched and nothing
+    // is asked. The next Back is the layer's. A pop-up with no layer under it takes no entry.
+    var top = H.length ? H[H.length - 1] : null, pops = popupsAtPop();
+    if (left.modal && top && top.depth === left.depth && left.depth === d + 1 && pops.length) {
+      peel(top, pops);
+      return true;
+    }
     // Back off held entries: every layer above where it landed closes, the top first, whatever URL
     // its entry carries now (an alert over the dialog has an entry over the dialog's #modal=).
     if (left.modal && left.depth > d && H.length && H[H.length - 1].depth > d) {
@@ -1160,15 +1286,46 @@
     st.held = false;
     var p = popup();
     if (!p || st.closing) return;
-    if (dirty()) ask(force, function () {
-      whenSettled(function () {
-        var dd = (cur.modal ? cur.depth : 0) + 1;
-        push0.call(history, { modal: true, depth: dd }, "", HASH + st.url);
-        st.pushed = true; st.held = true; st.depth = dd;
-        track();
-      });
-    });
+    if (dirty()) ask(force, rehash);
     else force();
+  }
+  // The region's #modal= entry, put back (a kept form, a peeled pop-up).
+  function rehash() {
+    whenSettled(function () {
+      var p = popup();
+      if (!p || st.closing || st.held) return;
+      var dd = (cur.modal ? cur.depth : 0) + 1;
+      push0.call(history, { modal: true, depth: dd }, "", HASH + st.url);
+      st.pushed = true; st.held = true; st.depth = dd;
+      track();
+    });
+  }
+  // The pop-ups open as Back began: those still open, and those an earlier popstate listener of
+  // this same dispatch closed (shell.js closes every pop-up on Back by its Escape, and it runs
+  // before htmx's handler, which this one wraps: a capture listener on window does not run first).
+  // A pop-up's close is noted for the rest of its task only (popShut, the layer observer below).
+  var POPUP_SLOT = '[data-slot="select-content"], ' + MENU;
+  var popShut = [], popShutTimer = 0;
+  function noteShut(el) {
+    popShut.push(el);
+    if (!popShutTimer) popShutTimer = setTimeout(function () { popShut = []; popShutTimer = 0; }, 0);
+  }
+  function popupsAtPop() {
+    if (!layers.length) return [];
+    var open = Array.prototype.slice.call(document.querySelectorAll(POPUP_OPEN));
+    popShut.forEach(function (p) { if (open.indexOf(p) < 0) open.push(p); });
+    return open;
+  }
+  function peel(x, popups) {
+    popups.slice().reverse().forEach(function (p) {
+      // Closed already (shell.js's popstate closes them too): a second Escape would reach the
+      // sheet's own dismissal.
+      if (!p.isConnected || !p.hasAttribute("data-open")) return;
+      var t = p.querySelector("[data-base-ui-focusable]") || p;
+      t.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", code: "Escape", bubbles: true, cancelable: true }));
+    });
+    if (x.L) { x.L.pushed = false; repush(x.L); }
+    else { st.pushed = false; st.held = false; rehash(); }
   }
   // For a listener that runs before the wrapped handler (registered before htmx's start): the same
   // answer from the entry being left (cur) and the event's state.

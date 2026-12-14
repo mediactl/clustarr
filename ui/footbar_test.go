@@ -43,7 +43,11 @@ func TestFocusIsNeverUnderAFootBar(t *testing.T) {
 	require.Contains(t, css, "html:is([data-with-bulk-bar], [data-with-selection-bar]) {\n  --foot-clear: calc(var(--bulk-bar-bottom) + var(--bulk-bar-h));\n}")
 	require.Contains(t, css, "[data-selection-bar] {\n  bottom: var(--bulk-bar-bottom);\n}", "rowselect's bar stands on the bulk bar's tokens")
 	require.Contains(t, css, "[data-selection-bar] > div {\n  height: var(--bulk-bar-h);\n}")
-	require.Equal(t, 1, strings.Count(css, `[data-slot="toast-viewport"] {`+"\n    bottom:"), "one toast lift, never one per bar")
+	// One lift per tier, never one per bar: under 48rem over --foot-clear, and from 48rem the
+	// same lift inside the home indicator's safe area (R5-lens-bottom-4).
+	require.Equal(t, 2, strings.Count(css, `[data-slot="toast-viewport"] {`+"\n    bottom:"), "one toast lift a tier, never one per bar")
+	require.Equal(t, 1, strings.Count(css, "bottom: calc(var(--foot-clear) + 12px);\n  }\n}\n/* From 48rem"), "under 48rem")
+	require.Equal(t, 1, strings.Count(css, "bottom: max(1rem, calc(var(--sab) + 0.5rem), calc(var(--foot-clear) + 12px));"), "from 48rem")
 	require.NotContains(t, css, "3.625rem + 1.5rem", "no copy of a bar's arithmetic")
 
 	srv, _ := episodeFixture(t)
@@ -87,7 +91,11 @@ func TestAListRowNeverNavigatesWhileSelecting(t *testing.T) {
 	srv, _ := collectionsServer(t, nil, plexCollection("up", refUP()))
 	rec := get(t, srv, "/library/collections")
 	require.Equal(t, http.StatusOK, rec.Code)
-	require.Regexp(t, `<a href="/library/collections/clustarr-system/up/edit"[^>]* data-row-link`, rec.Body.String(), "the title link is the row's link")
+	require.Regexp(t, `<a href="/library/collections/clustarr-system/up/edit"[^>]* data-row-open`, rec.Body.String(), "the title link is the row's link")
+	// Never data-row-link, the empty link stretched by its own box
+	// (position: absolute; inset: 0), which lifted the title out of the row
+	// over the icon (R5-collections-users-1).
+	require.NotRegexp(t, `<a href="/library/collections/clustarr-system/up/edit"[^>]* data-row-link`, rec.Body.String())
 
 	raw, err := os.ReadFile("static/input.css")
 	require.NoError(t, err)

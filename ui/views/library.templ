@@ -84,7 +84,11 @@ templ Library(tab cards.Tab, page LibraryPage, tb LibraryToolbar, rootFolders []
 			// Liquid Glass redesign: "1,294 movies", the noun the tab's).
 			<header data-page-header class="mb-(--lead-gap)">
 				<h1>{ tabLabel(tab) }</h1>
-				<p data-page-subtitle class="text-subheadline text-label-2"><span data-filter-count class="tabular-nums" title={ countTitle(tab, tb) } data-noun={ countNoun(tab, 2) } data-noun-one={ countNoun(tab, 1) }>{ thousands(tb.Shown) }</span> { countNoun(tab, tb.Shown) }</p>
+				// The count names the kinds of tile the grid shows (2026-12-14,
+				// R5-grids-other-1): Books' "2 authors, 9 books". library.js
+				// writes the same phrase from each stream frame's manifest
+				// (data-nouns, kind one many, a kind a "|").
+				<p data-page-subtitle class="text-subheadline text-label-2"><span data-filter-count class="tabular-nums" title={ countTitle(tab, tb) } data-noun={ countNoun(tab, 2) } data-noun-one={ countNoun(tab, 1) } data-nouns={ gridNounsAttr(tab) }>{ countPhrase(tab, tb.Shown, tb.Kinds) }</span></p>
 			</header>
 			// While the page is selecting, the selection bar takes the
 			// toolbar's place (Plex Web's selection screen).
@@ -476,6 +480,12 @@ templ cardTooltip() {
 // #action-status (ActionStatus); the live stream then redraws the card.
 // Delete opens the page's delete dialog for that card alone (library.js
 // reads the card), with the same two checkboxes as the item page's.
+//
+// One Tab stop a card (2026-12-14, R5-carried-content-B1-copies): the
+// bar's buttons are tabindex -1, so Tab from a focused card goes to the
+// next card, not through four buttons first; the pointer reaches them as
+// before, and the keyboard reaches the same actions in the card's context
+// menu (Shift+F10 or the ContextMenu key, library.js).
 templ cardActionBar() {
 	<div data-card-actions-home hidden>
 		<div
@@ -535,6 +545,7 @@ func cardActionAttrs(action, label, vals string) templ.Attributes {
 		"data-card-action": action,
 		"aria-label":       label,
 		"title":            label,
+		"tabindex":         "-1",
 		"hx-post":          cardActionPath,
 		"hx-target":        "#action-status",
 		"hx-swap":          "innerHTML",
@@ -551,6 +562,7 @@ func cardDeleteAttrs() templ.Attributes {
 	attrs := alertdialog.TriggerFor("library-bulk-delete")
 	attrs["data-card-action"] = "delete"
 	attrs["data-card-delete"] = true
+	attrs["tabindex"] = "-1"
 	attrs["aria-label"] = "Delete"
 	attrs["title"] = "Delete"
 	return attrs
@@ -712,6 +724,9 @@ type LibraryToolbar struct {
 	Chips     []FilterChip
 	ClearHref string
 	Builder   FilterBuilder
+	// Kinds are how many tiles of each kind the view keeps (the count's
+	// nouns on a tab of two kinds, countPhrase).
+	Kinds map[mediakind.Kind]int
 }
 
 // libraryToolbar is the library's page actions (the Liquid Glass redesign,
@@ -748,12 +763,22 @@ templ addNewButton(tab cards.Tab) {
 		Attributes: templ.Attributes{
 			"data-action":         "add-new",
 			"data-toolbar-button": true,
-			"title":               "Add a new " + addLabel(tab),
-			"aria-label":          "Add a new " + addLabel(tab),
+			"title":               addTitle(tab),
+			"aria-label":          addTitle(tab),
 		},
 	}) {
 		@icon.Icon("plus")(icon.Props{Class: "size-5"})
 	}
+}
+
+// addTitle is the toolbar's Add New's name: what it adds, both of Books'
+// kinds on the Books tab, as its grid shows both (2026-12-14,
+// R5-grids-other-1).
+func addTitle(tab cards.Tab) string {
+	if tab == cards.TabBooks {
+		return "Add an Author or Book"
+	}
+	return "Add a new " + addLabel(tab)
 }
 
 // addLabel is what the tab's Add New adds (2026-11-10 design D1: each tab
@@ -984,7 +1009,7 @@ templ optionsMenu(rescan bool) {
 // data-disabled), which library.js toggles with the selection; Select All
 // carries neither and stays live.
 templ bulkBar(tab cards.Tab, moves []AddOption) {
-	<div data-bulk-bar class="fixed bottom-6 left-1/2 z-40 hidden h-[3.25rem] max-w-[calc(100%-2rem)] -translate-x-1/2 items-center gap-1 rounded-full pr-1 pl-5 group-data-selecting/library:flex">
+	<div data-bulk-bar class="fixed left-1/2 z-40 hidden max-w-[calc(100%-2rem)] -translate-x-1/2 items-center gap-1 rounded-full pr-1 pl-5 group-data-selecting/library:flex">
 		<div data-bulk-compact class="contents">
 			@dropdownmenu.DropdownMenu(dropdownmenu.Props{ID: "library-bulk-menu"}) {
 				@button.Button(button.Props{Variant: button.VariantGhost, Size: button.SizeIconSm, Attributes: utils.MergeAttributes(dropdownmenu.Trigger(ctx), templ.Attributes{"data-bulk-more": true, "aria-label": "More", "title": "More"})}) {
@@ -1007,7 +1032,7 @@ templ bulkBar(tab cards.Tab, moves []AddOption) {
 			@bulkActionForm(tab, "refresh")
 		</div>
 		<span data-bulk-label aria-live="polite" class="min-w-0 pr-2 text-headline whitespace-nowrap text-label-1">
-			<span data-selected-count>0</span> <span class="max-sm:hidden" data-selected-noun>items</span> Selected
+			<span data-selected-count>0</span> Selected
 		</span>
 		<div data-bulk-actions class="flex min-w-0 items-center">
 			<div data-bulk-wide class="contents">
@@ -1535,6 +1560,65 @@ func countNoun(tab cards.Tab, n int) string {
 		return one
 	}
 	return many
+}
+
+// gridNoun is one kind of tile a tab's grid shows, with its nouns.
+type gridNoun struct {
+	kind      mediakind.Kind
+	one, many string
+}
+
+// gridNouns are the kinds a tab's count names, in its order, when its grid
+// shows more than one kind of tile: Books' authors and standalone books,
+// Audiobooks' authors and the audiobooks no carded author holds. A tab of
+// one kind has none, and its count is countNoun's.
+func gridNouns(tab cards.Tab) []gridNoun {
+	switch tab {
+	case cards.TabBooks:
+		return []gridNoun{{mediakind.Author, "author", "authors"}, {mediakind.Book, "book", "books"}}
+	case cards.TabAudiobooks:
+		return []gridNoun{{mediakind.Author, "author", "authors"}, {mediakind.Audiobook, "audiobook", "audiobooks"}}
+	}
+	return nil
+}
+
+// gridNounsAttr is gridNouns for library.js: "author author authors|book
+// book books", empty on a tab of one kind.
+func gridNounsAttr(tab cards.Tab) string {
+	var parts []string
+	for _, g := range gridNouns(tab) {
+		parts = append(parts, string(g.kind)+" "+g.one+" "+g.many)
+	}
+	return strings.Join(parts, "|")
+}
+
+// countPhrase is the grid's count under the title: "1,295 movies"; on a
+// tab of two kinds each kind it shows through countOf, joined with a
+// comma, a kind at 0 left out ("2 authors, 9 books", "2 authors").
+func countPhrase(tab cards.Tab, shown int, kinds map[mediakind.Kind]int) string {
+	nouns := gridNouns(tab)
+	if len(nouns) == 0 || kinds == nil {
+		return thousands(shown) + " " + countNoun(tab, shown)
+	}
+	var parts []string
+	for _, g := range nouns {
+		if n := kinds[g.kind]; n > 0 {
+			parts = append(parts, countOf(n, g.one, g.many))
+		}
+	}
+	if len(parts) == 0 {
+		return countOf(0, nouns[0].one, nouns[0].many)
+	}
+	return strings.Join(parts, ", ")
+}
+
+// KindsOf counts the kinds of a view's cards.
+func KindsOf(kinds []mediakind.Kind) map[mediakind.Kind]int {
+	out := map[mediakind.Kind]int{}
+	for _, k := range kinds {
+		out[k]++
+	}
+	return out
 }
 
 // thousands writes n with thousands separators, as Apple's apps do.

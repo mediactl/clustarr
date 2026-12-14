@@ -18,6 +18,21 @@
   // the list on its old page before the queued request reads it.
   var asked = {};
 
+  // The page's own lookups are made under #page-body, never the document
+  // (the designer's ruling "the kept tab costs nothing", 2026-12-14): a
+  // kept library tab (#page-keep, 22,000 nodes for Movies) is in the
+  // document too, and every document-wide query walked it -- at every
+  // htmx:load and settle of every page, and at every scroll. #page-body is
+  // never kept, only its children. onPage is whether this is a Dashboard or
+  // an Activity page at all, by the pollers' ids, which no other page and
+  // no kept tab holds: anywhere else the lifecycle handlers return at once.
+  function pageBody() {
+    return document.getElementById("page-body") || document;
+  }
+  function onPage() {
+    return !!(document.getElementById("activity-poller") || document.getElementById("dashboard-summary-poller") || document.getElementById("dashboard-charts-poller"));
+  }
+
   document.addEventListener("htmx:configRequest", function (e) {
     var path = (e.detail && e.detail.path) || "";
     // Only the pollers' own requests: a sidebar entry's GET of an Activity
@@ -33,14 +48,15 @@
         /* no Intl: the server's zone */
       }
     }
-    document.querySelectorAll("[data-dashboard-tabs], [data-activity-tabs]").forEach(function (root) {
+    var body = pageBody();
+    body.querySelectorAll("[data-dashboard-tabs], [data-activity-tabs]").forEach(function (root) {
       var tab = root.querySelector('[role="tab"][aria-selected="true"]');
       if (tab) {
         var key = root.getAttribute("data-dashboard-tabs") || root.getAttribute("data-activity-tabs");
         e.detail.parameters["tab-" + key] = tab.getAttribute("data-templ-value");
       }
     });
-    document.querySelectorAll("[data-dashboard-page-list]").forEach(function (list) {
+    body.querySelectorAll("[data-dashboard-page-list]").forEach(function (list) {
       e.detail.parameters["page-" + list.getAttribute("data-dashboard-page-list")] = list.getAttribute("data-dashboard-page");
     });
     if (path.indexOf("/dashboard/summary") === 0 || /^\/activity\/[^/]+\/list/.test(path)) {
@@ -51,10 +67,21 @@
       // What each list shows now, so an answer that would change none of
       // them is a 204 and swaps nothing (ui/fingerprint.go). The charts'
       // poll is not asked this.
-      document.querySelectorAll("[data-fingerprint]").forEach(function (el) {
+      body.querySelectorAll("[data-fingerprint]").forEach(function (el) {
         var key = el.getAttribute("data-dashboard-page-list") || el.getAttribute("data-fingerprint-for");
         var fp = el.getAttribute("data-fingerprint");
         if (key && fp) e.detail.parameters["fp-" + key] = fp;
+      });
+      // An Activity list whose panel is not shown names the fingerprint the
+      // last answer counted it at (its count's data-list-fp), not the one
+      // it was drawn at: the answer redraws only the shown panel, so a list
+      // that changed out of sight is answered once, marked stale, and the
+      // polls after it are 204s again until it changes once more.
+      body.querySelectorAll("[data-count-for][data-list-fp]").forEach(function (count) {
+        var key = count.getAttribute("data-count-for");
+        var panel = panelOf(key);
+        var fp = count.getAttribute("data-list-fp");
+        if (panel && !shownPanel(panel) && fp) e.detail.parameters["fp-" + key] = fp;
       });
     }
   });
@@ -63,8 +90,9 @@
     var link = e.target && e.target.closest ? e.target.closest("[data-dashboard-goto]") : null;
     if (!link) return;
     var key = link.getAttribute("data-dashboard-list");
-    var list = document.querySelector('[data-dashboard-page-list="' + key + '"]');
-    var poller = document.querySelector("[data-list-poller]");
+    var body = pageBody();
+    var list = body.querySelector('[data-dashboard-page-list="' + key + '"]');
+    var poller = body.querySelector("[data-list-poller]");
     if (!list || !poller || !window.htmx) return;
     e.preventDefault();
     asked[key] = link.getAttribute("data-dashboard-goto");
@@ -80,11 +108,12 @@
   var paged = false;
 
   function activityURL() {
-    var root = document.querySelector("[data-activity-tabs]");
+    var card = document.getElementById("activity-card");
+    var root = card && card.querySelector("[data-activity-tabs]");
     var tab = root && root.querySelector('[role="tab"][aria-selected="true"]');
     if (!tab) return;
     var value = tab.getAttribute("data-templ-value");
-    var list = document.querySelector('[data-dashboard-page-list="' + root.getAttribute("data-activity-tabs") + "-" + value + '"]');
+    var list = card.querySelector('[data-dashboard-page-list="' + root.getAttribute("data-activity-tabs") + "-" + value + '"]');
     var page = list ? list.getAttribute("data-dashboard-page") : "1";
     var url = new URL(window.location.href);
     url.searchParams.set("tab", value);
@@ -96,8 +125,47 @@
   // The tabs component announces a change before it makes it.
   document.addEventListener("tabs-value-change", function (e) {
     if (!e.target || !e.target.closest || !e.target.closest("[data-activity-tabs]")) return;
-    window.setTimeout(activityURL, 0);
+    window.setTimeout(function () {
+      activityURL();
+      askIfStale();
+    }, 0);
   });
+
+  // ---- An Activity poll answers the shown panel ----------------------
+  //
+  // A list poll's answer is the shown tab's panel and every tab's count,
+  // each out of band (views.ActivityList; the designer's ruling
+  // R5-activity-dashboard-3, 2026-12-14): the four panels' morph was a
+  // 110-145 ms task. A count carries its list's newest fingerprint
+  // (data-list-fp); a panel not shown that was drawn at another is stale
+  // (data-stale), and showing it asks the poller for it once.
+  function panelOf(key) {
+    var card = document.getElementById("activity-card");
+    return card ? card.querySelector('[role="tabpanel"][data-list="' + key + '"]') : null;
+  }
+  function shownPanel(panel) {
+    return !panel.hasAttribute("data-hidden");
+  }
+  function drawnFP(panel) {
+    var el = panel.querySelector("[data-fingerprint]");
+    return el ? el.getAttribute("data-fingerprint") : "";
+  }
+  function markStale(count) {
+    var panel = panelOf(count.getAttribute("data-count-for"));
+    if (!panel || shownPanel(panel)) return;
+    var stale = drawnFP(panel) !== count.getAttribute("data-list-fp");
+    if (stale !== panel.hasAttribute("data-stale")) panel.toggleAttribute("data-stale", stale);
+  }
+  function askIfStale() {
+    var card = document.getElementById("activity-card");
+    var panel = card && card.querySelector('[role="tabpanel"]:not([data-hidden])[data-stale]');
+    var poller = document.getElementById("activity-poller");
+    if (!panel || !poller || !window.htmx) return;
+    // Once: the answer's panel is drawn without the mark; one dropped
+    // under an open float is caught up after it closes (below).
+    panel.removeAttribute("data-stale");
+    window.htmx.trigger(poller, "dashboard:page");
+  }
 
   // htmx raises an out-of-band swap's events with the swapped element as
   // the detail's target; the event's own target is the requester afterwards.
@@ -105,9 +173,18 @@
     return (e.detail && e.detail.target) || e.target;
   }
 
+  function activityPanel(el) {
+    return !!(el && el.getAttribute && el.getAttribute("role") === "tabpanel" && el.closest && el.closest("#activity-card"));
+  }
+
   document.addEventListener("htmx:oobAfterSwap", function (e) {
-    var card = swapped(e);
-    if (!paged || !card || card.id !== "activity-card") return;
+    var el = swapped(e);
+    if (!el || !el.getAttribute) return;
+    if (el.hasAttribute("data-count-for")) {
+      markStale(el);
+      return;
+    }
+    if (!paged || !activityPanel(el)) return;
     paged = false;
     activityURL();
   });
@@ -120,16 +197,70 @@
   var FLOAT = '[data-slot="dropdown-menu-content"][data-open], [data-slot="popover-content"][data-open], [data-slot="context-menu-content"][data-open]';
 
   window.activityFloatOpen = function () {
-    return !!document.querySelector("[data-activity]") && !!document.querySelector(FLOAT);
+    return !!document.getElementById("activity-card") && !!document.querySelector(FLOAT);
   };
 
+  // A poll answer never closes what the person opened (the designer's ruling
+  // R5-activity-dashboard-2, 2026-12-14). The trigger's guard stops a poll
+  // from starting while a row's menu or popover is open, but one already on
+  // the wire when it opened answered under it, and the redraw below took the
+  // open float away (data-open 1 to 0, the focus back on the trigger). An
+  // answer to a list poller (Activity's #activity-poller, the Dashboard's
+  // summary poller: any trigger, the tick, shell:visible, dashboard:page)
+  // that lands while a float is open is dropped whole -- no out-of-band swap
+  // and no portal removal run -- and one poll follows within a second of the
+  // last float's close, so the rows are current again.
+  var held = null;
+  function floatOpen() {
+    return !!document.querySelector(FLOAT);
+  }
+  function catchUp() {
+    var poller = held;
+    held = null;
+    if (poller && poller.isConnected && window.htmx) window.htmx.trigger(poller, "dashboard:page");
+  }
+  function awaitClose() {
+    if (awaitClose.watch) return;
+    var watch = [new MutationObserver(check), new MutationObserver(check)];
+    function check() {
+      if (floatOpen()) return;
+      watch.forEach(function (w) { w.disconnect(); });
+      awaitClose.watch = null;
+      // The close's own transition and focus return first.
+      setTimeout(catchUp, 150);
+    }
+    awaitClose.watch = watch;
+    // data-open on the floats' popups (portaled to <body>), and <body>'s own
+    // children for a portal removed with its float open: two observers, since
+    // a second observe() of one target by one observer replaces the first's
+    // options.
+    watch[0].observe(document.body, { subtree: true, attributes: true, attributeFilter: ["data-open"] });
+    watch[1].observe(document.body, { childList: true });
+  }
+  document.addEventListener("htmx:beforeSwap", function (e) {
+    var elt = (e.detail && e.detail.requestConfig && e.detail.requestConfig.elt) || e.target;
+    if (!elt || !elt.matches || !elt.matches("[data-list-poller]")) return;
+    if (!e.detail.shouldSwap || !floatOpen()) return;
+    e.detail.shouldSwap = false;
+    held = elt;
+    if (window.MutationObserver) awaitClose();
+  });
+
   document.addEventListener("htmx:oobBeforeSwap", function (e) {
-    var card = swapped(e);
-    if (!card || card.id !== "activity-card") return;
+    var panel = swapped(e);
+    if (!activityPanel(panel)) return;
+    // A panel answered for the tab that was shown when the poll was sent,
+    // and another is shown now: it is not drawn over the open tab, and is
+    // asked for again when it is shown.
+    if (!shownPanel(panel)) {
+      e.detail.shouldSwap = false;
+      panel.setAttribute("data-stale", "");
+      return;
+    }
     var portal = window.templ && window.templ.portal;
     document.querySelectorAll("body > [data-base-ui-portal]").forEach(function (node) {
       var owner = node._templPortalOwner;
-      if (!owner || !card.contains(owner)) return;
+      if (!owner || !panel.contains(owner)) return;
       if (portal && portal.remove) portal.remove(node);
       else node.remove();
     });
@@ -238,8 +369,8 @@
   }
 
   function watchCharts() {
-    if (!watching || !window.MutationObserver) return;
-    document.querySelectorAll('[data-slot="chart"]').forEach(function (box) {
+    if (!watching || !window.MutationObserver || !onPage()) return;
+    pageBody().querySelectorAll('[data-slot="chart"]').forEach(function (box) {
       quiet(box);
       place(box);
       if (watching.has(box)) return;
@@ -286,7 +417,8 @@
   var tabRoots = typeof WeakSet === "function" ? new WeakSet() : null;
 
   function watchTabs() {
-    document.querySelectorAll("[data-dashboard-tabs], [data-activity-tabs]").forEach(function (root) {
+    if (!onPage()) return;
+    pageBody().querySelectorAll("[data-dashboard-tabs], [data-activity-tabs]").forEach(function (root) {
       nameTabs(root);
       if (!tabRoots || !window.MutationObserver || tabRoots.has(root)) return;
       tabRoots.add(root);
@@ -327,7 +459,7 @@
   var rangeWatched = typeof WeakSet === "function" ? new WeakSet() : null;
 
   function watchRange() {
-    var group = document.querySelector(RANGE);
+    var group = document.getElementById(RANGE.slice(1));
     if (!group) return;
     rangeRoles(group);
     if (!rangeWatched || !window.MutationObserver || rangeWatched.has(group)) return;
@@ -373,7 +505,8 @@
   // up under a scroll or a press elsewhere. The renderer hides it on the
   // panel's own leave, so that is what is sent.
   function hideReadouts() {
-    document.querySelectorAll(".recharts-tooltip-wrapper").forEach(function (tip) {
+    if (!onPage()) return;
+    pageBody().querySelectorAll(".recharts-tooltip-wrapper").forEach(function (tip) {
       if (tip.style.visibility !== "visible") return;
       var panel = tip.parentElement;
       if (!panel) return;

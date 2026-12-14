@@ -19,6 +19,7 @@ package views
 
 import (
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
 	"time"
@@ -97,6 +98,9 @@ type ChartPanel struct {
 	Description string
 	Kind        string // "area", "bar" or "line"
 	Stacked     bool
+	// Count is a panel of counts (sessions, plays, files): its y axis is
+	// ticked in whole numbers from 0 (countAxis).
+	Count       bool
 	Config      chart.Config
 	Keys        []string
 	Data        []chart.Datum
@@ -972,7 +976,7 @@ templ chartView(p ChartPanel, height, label string) {
 					@chart.BarChart(chart.BarChartProps{Data: p.Data, AccessibilityLayer: true}) {
 						@chart.CartesianGrid(chart.CartesianGridProps{Vertical: chart.Bool(false)})
 						@chart.XAxis(chart.XAxisProps{DataKey: "t", TickLine: false, AxisLine: false, TickMargin: 8, MinTickGap: 32})
-						@chart.YAxis(chart.YAxisProps{TickLine: false, AxisLine: false, Width: 40})
+						@chart.YAxis(yAxis(p))
 						@chart.Tooltip(chart.TooltipProps{Content: chart.TooltipContentProps{Indicator: "dot"}})
 						for _, k := range p.Keys {
 							@chart.Bar(chart.BarProps{DataKey: k, Fill: "var(--color-" + k + ")", StackID: stackID(p), Radius: 2})
@@ -983,7 +987,7 @@ templ chartView(p ChartPanel, height, label string) {
 					@chart.LineChart(chart.LineChartProps{Data: p.Data, AccessibilityLayer: true}) {
 						@chart.CartesianGrid(chart.CartesianGridProps{Vertical: chart.Bool(false)})
 						@chart.XAxis(chart.XAxisProps{DataKey: "t", TickLine: false, AxisLine: false, TickMargin: 8, MinTickGap: 32})
-						@chart.YAxis(chart.YAxisProps{TickLine: false, AxisLine: false, Width: 40})
+						@chart.YAxis(yAxis(p))
 						@chart.Tooltip(chart.TooltipProps{Content: chart.TooltipContentProps{Indicator: "line"}})
 						for _, k := range p.Keys {
 							@chart.Line(chart.LineProps{DataKey: k, Type: chart.CurveMonotone, Stroke: "var(--color-" + k + ")", StrokeWidth: 2})
@@ -994,7 +998,7 @@ templ chartView(p ChartPanel, height, label string) {
 					@chart.AreaChart(chart.AreaChartProps{Data: p.Data, AccessibilityLayer: true}) {
 						@chart.CartesianGrid(chart.CartesianGridProps{Vertical: chart.Bool(false)})
 						@chart.XAxis(chart.XAxisProps{DataKey: "t", TickLine: false, AxisLine: false, TickMargin: 8, MinTickGap: 32})
-						@chart.YAxis(chart.YAxisProps{TickLine: false, AxisLine: false, Width: 40})
+						@chart.YAxis(yAxis(p))
 						@chart.Tooltip(chart.TooltipProps{Content: chart.TooltipContentProps{Indicator: "dot"}})
 						for _, k := range p.Keys {
 							@chart.Area(chart.AreaProps{DataKey: k, Type: chart.CurveMonotone, Fill: "var(--color-" + k + ")", Stroke: "var(--color-" + k + ")", FillOpacity: 0.3, StackID: stackID(p)})
@@ -1004,6 +1008,55 @@ templ chartView(p ChartPanel, height, label string) {
 			}
 		}
 	}
+}
+
+// yAxis is a panel's y axis: a count panel's ticked by countAxis, any
+// other's as the renderer picks.
+func yAxis(p ChartPanel) chart.YAxisProps {
+	ax := chart.YAxisProps{TickLine: false, AxisLine: false, Width: 40}
+	if p.Count {
+		ax.Ticks, ax.Domain = countAxis(p)
+	}
+	return ax
+}
+
+// countAxis is a count panel's y ticks and domain (the designer's ruling
+// R5-activity-dashboard-7, 2026-12-14: a count is never half a session):
+// whole numbers from 0, a step of 1 while the top is 4 or less, else the
+// least of 2, 5, 10, 20, 50, ... that reaches the top in four steps; the
+// domain [0, the top tick], at least [0, 1]. The top is the highest datum
+// the panel draws -- a stacked panel's sum of its series.
+func countAxis(p ChartPanel) ([]float64, []any) {
+	top := 0.0
+	for _, d := range p.Data {
+		at := 0.0
+		for _, k := range p.Keys {
+			v, _ := d[k].(float64)
+			if p.Stacked {
+				at += v
+			} else {
+				at = math.Max(at, v)
+			}
+		}
+		top = math.Max(top, at)
+	}
+	step := 1.0
+	for top > 4*step {
+		switch m := step / math.Pow(10, math.Floor(math.Log10(step))); {
+		case m < 2:
+			step *= 2
+		case m < 5:
+			step = step / 2 * 5
+		default:
+			step *= 2
+		}
+	}
+	last := math.Max(step*math.Ceil(top/step), 1)
+	var ticks []float64
+	for v := 0.0; v <= last; v += step {
+		ticks = append(ticks, v)
+	}
+	return ticks, []any{0.0, last}
 }
 
 // stackID stacks a stacked panel's series, and no other.

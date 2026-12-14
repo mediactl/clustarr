@@ -86,10 +86,12 @@ func TestNoItemActionFormPostsNatively(t *testing.T) {
 }
 
 // One overflow action is a circle in the group, not a menu of one
-// (style guide 4.5.1): a book's bar, Search beside Interactive Search.
+// (style guide 4.5.1): a bar whose only other action renders is Refresh,
+// Search beside Interactive Search. (A book's bar has its Edit too since
+// 2026-12-14, R5-item-other-1, so it draws the "…".)
 func TestALoneOverflowActionIsACircleNotAMenu(t *testing.T) {
 	d := views.Detail{Item: cards.LibraryItem{Ref: cards.Ref{Namespace: "media", Name: "dune"}, Kind: mediakind.Book, Tab: cards.TabBooks, Title: "Dune", Monitored: true}}
-	html := render(t, views.ItemActions(d, []views.Action{views.ActionRefresh, views.ActionSearch, views.ActionInteractive, views.ActionRename, views.ActionEdit, views.ActionDelete}))
+	html := render(t, views.ItemActions(d, []views.Action{views.ActionRefresh, views.ActionSearch, views.ActionInteractive, views.ActionRename, views.ActionDelete}))
 	require.NotContains(t, html, `aria-label="More actions"`, "nothing of the overflow renders but one action")
 	require.NotContains(t, html, `data-act-more`)
 	require.Contains(t, html, `data-action="search-now"`)
