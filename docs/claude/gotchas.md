@@ -995,7 +995,9 @@ recorded here.
   there is none, and no file's first megabyte holds a Matroska title
   (`matroskaTitle`, the container title the import reads). Anything it
   cannot read whole is let through to the rename step and the import, as
-  before. A lone hashed file still takes the job's name.
+  before -- a file whose first article the sweep's server refused among
+  them, since 2026-12-14 (the stray-volume entry below). A lone hashed
+  file still takes the job's name.
 - **Two more ways to "the transfer's scratch files are gone or altered",
   both met on the first usenet-only searches of eight anime series
   (2026-11-28, after the owner's "Cancel the existing stalled/slow torrents
@@ -1598,6 +1600,39 @@ recorded here.
   `status.grabbed` names the old Failed entry; nothing is downloaded and
   nothing says so. To take the release again before the hold ends, grab
   another indexer's listing of it.
+  **The wire name is kept whichever fetch brings the first article
+  (2026-12-14; owner: "Check download errors with `writeError` -
+  investigate the issue and fix"; built and committed, not pushed, not on
+  talos).** `Alaska.State.Troopers.S07E11.Cliff.Top.Chaos.720p.HDTV.x264-DHD`
+  failed at 11:23:45Z on the build with both rules above, "rardecode:
+  unexpected end of archive", 39 ms into the unpack, with every article
+  in hand: 220 of its 2,311 were refused by the transfer's server and
+  fetched from the second. The listing is the TERRA shape with a set name
+  that differs in more than case (`...x264-DHD.part01.rar` beside
+  `alaska.state.troopers.s07e11.720p-dhd.r00` to `.r29`; read from the
+  other indexer's listing of the same post, same 38 files and bytes). The
+  name was recorded by `fetchFirstArticles` alone, and that sweep asks
+  one server: a first article it refuses arrives later through the retry,
+  the next primary or the chase (`fetchMissing`, `runBatch`), which wrote
+  the bytes and dropped the name, so `renameStrayVolumes` had nothing to
+  give the volume. `writeSegment`, which every fetch writes through,
+  keeps it now. Reproduced with two stub servers under a ledger (a
+  transfer on one server's grant, as on talos; without the ledger a fetch
+  walks every server and the test cannot fail):
+  `TestAVolumeWhoseFirstArticleAnotherServerGaveTakesItsWireName`, which
+  fails on the old code with "open ...part01.r00: no such file" (the
+  test's archive says "continues in the next volume"; the same miss on
+  talos's read as the archive's end). Not read on talos: which of the 220
+  articles the first server lacked, and the volume's wire name; the
+  failed download's scratch was gone and the engine was busy. **The other
+  reader of that sweep had the same hole**: `unnameableGate` took a file
+  whose first article had not arrived for one named by a hash with no
+  title, and could refuse a pack `importRejected` on what it had not
+  read. It lets the post through now (`unread`), as it does for anything
+  else it cannot read; a subtest of
+  `TestAPackNothingNamesIsRefusedBeforeItIsFetched`. A test that puts a
+  job's files in place by hand marks their first articles done, or the
+  gate judges nothing.
 - **A file the import ran out of time to judge is retried, never imported
   by name (2026-11-27).** `fileimport.probeVideo` treated every probe
   failure but "not media" as harmless -- "could not probe the file;

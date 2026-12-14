@@ -60,12 +60,18 @@ func hashName(name string) bool {
 // article) whose names are hashes too, or no par2 at all; and no Matroska
 // title in any of the files' first articles. A lone file takes the job's
 // name (deobfuscate.go), and anything this cannot read is let through for
-// the rename step and the import to judge as before.
+// the rename step and the import to judge as before: a file whose first
+// article the transfer's server refused among them, since its wire name and
+// its title are in the article the next server is still to be asked for.
 func (j *job) unnameableGate() error {
 	dir := j.contentDir()
 	j.mu.Lock()
 	files := append([]nzbFile(nil), j.nzb.Files...)
 	wire := append([]string(nil), j.wireNames...)
+	unread := make([]bool, len(files))
+	for i := range files {
+		unread[i] = i >= len(j.done) || !j.done[i].has(0)
+	}
 	j.mu.Unlock()
 
 	var big []int
@@ -86,7 +92,7 @@ func (j *job) unnameableGate() error {
 		return nil
 	}
 	for _, i := range big {
-		if !hashName(files[i].Name) || (i < len(wire) && wire[i] != "" && !hashName(wire[i])) {
+		if unread[i] || !hashName(files[i].Name) || (i < len(wire) && wire[i] != "" && !hashName(wire[i])) {
 			return nil
 		}
 	}
