@@ -25,6 +25,8 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 package identity
 
 import (
+	"regexp"
+
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/utils/ptr"
 
@@ -82,12 +84,31 @@ func Audiobook(ab *catalogv1alpha1.Audiobook) decision.Identity {
 	if md == nil {
 		return id
 	}
-	id.Titles = AppendTitles(id.Titles, md.Title, withSubtitle(md.Title, md.Subtitle))
+	id.Titles = AppendTitles(id.Titles, md.Title, withSubtitle(md.Title, md.Subtitle), WithoutBookNumber(md.Title))
 	for _, a := range md.Authors {
 		id.Creators = AppendTitles(id.Creators, a.Name)
 	}
+	id.Narrators = AppendTitles(id.Narrators, md.Narrators...)
 	id.Year = UTCYear(md.ReleaseDate)
 	return id
+}
+
+// bookNumberSuffix is the place in its series Audible writes after a title:
+// "Harry Potter and the Sorcerer's Stone, Book 1".
+var bookNumberSuffix = regexp.MustCompile(`(?i)\s*,\s*(?:book|volume|vol\.?|part)\s+\d+\s*$`)
+
+// WithoutBookNumber is title without the place in its series that Audible
+// appends ("..., Book 1"), or "" when it carries none. No release writes
+// that suffix: the book is posted as "Harry Potter and the Sorcerer's
+// Stone", so the title with it is neither found by a query nor matched by a
+// name (talos, 2026-12-14: a person's search for it answered nothing). It
+// is the same book, not another edition, so the title without it is one of
+// the item's titles and the one a search asks for.
+func WithoutBookNumber(title string) string {
+	if loc := bookNumberSuffix.FindStringIndex(title); loc != nil && loc[0] > 0 {
+		return title[:loc[0]]
+	}
+	return ""
 }
 
 // Issue is the decision.Identity of an Issue of comic: the COMIC's

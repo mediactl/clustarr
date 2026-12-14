@@ -344,3 +344,77 @@ func TestIssueAlternatesAskUnderEachOfTheComicsOtherTitles(t *testing.T) {
 	require.Empty(t, issueAlternates(req, TargetIDs{Title: "Attack on Titan"}, titles, schema.SearchTask{}), "a volume's search names no issue")
 	require.Empty(t, issueAlternates(req, ids, []string{"Attack on Titan"}, schema.SearchTask{}), "a comic with no other title asks once")
 }
+
+// TestABookIsAskedForByItsTitleAloneToo: nzbgeek held the Full-Cast Edition
+// of Harry Potter and the Goblet of Fire on 2026-12-14 as
+// "Book.4-Harry.Potter.and.the.Goblet.of.Fire.[Full-Cast.Edition].[2026]"
+// and answered nothing to "<author> <title>", every word of which a name
+// must hold; the title alone found both posts.
+func TestABookIsAskedForByItsTitleAloneToo(t *testing.T) {
+	audiobook := func(title string) *catalogv1alpha1.Audiobook {
+		return &catalogv1alpha1.Audiobook{Status: catalogv1alpha1.AudiobookStatus{Metadata: &catalogv1alpha1.AudiobookMetadata{
+			Title: title, Authors: []catalogv1alpha1.NamedRef{{Name: "J.K. Rowling", ASIN: "B000AP9A6K"}},
+		}}}
+	}
+	ids := nonVideoIDs(AudiobookIdentity(audiobook("Harry Potter and the Goblet of Fire (Full-Cast Edition)")))
+	req := BuildSearchRequest("ns", commonv1.MediaKindAudiobook, ids, 100, false, nil, nil)
+	require.Equal(t, "J K Rowling Harry Potter and the Goblet of Fire Full Cast Edition", req.Text)
+
+	more := bookTitleAlone(req, ids)
+	require.Len(t, more, 1, "an automatic search asks both ways too")
+	require.Equal(t, "Harry Potter and the Goblet of Fire Full Cast Edition", more[0].Text)
+	require.Equal(t, req.Categories, more[0].Categories)
+	require.Equal(t, req.Kind, more[0].Kind)
+
+	// The place in its series Audible appends to a title is in no release's
+	// name: neither request asks for it.
+	ids = nonVideoIDs(AudiobookIdentity(audiobook("Harry Potter and the Sorcerer's Stone, Book 1")))
+	req = BuildSearchRequest("ns", commonv1.MediaKindAudiobook, ids, 100, true, nil, nil)
+	require.Equal(t, "J K Rowling Harry Potter and the Sorcerers Stone", req.Text)
+	more = bookTitleAlone(req, ids)
+	require.Len(t, more, 1)
+	require.Equal(t, "Harry Potter and the Sorcerers Stone", more[0].Text)
+
+	// An ebook is asked the same way; an album is not, and a book whose
+	// author is unknown is already asked by its title alone.
+	book := BuildSearchRequest("ns", commonv1.MediaKindBook, TargetIDs{Title: "The Stranger", Creator: "Albert Camus"}, 100, false, nil, nil)
+	more = bookTitleAlone(book, TargetIDs{Title: "The Stranger", Creator: "Albert Camus"})
+	require.Len(t, more, 1)
+	require.Equal(t, "Stranger", more[0].Text)
+	album := BuildSearchRequest("ns", commonv1.MediaKindAlbum, TargetIDs{Title: "Kind of Blue, Part 2", Creator: "Miles Davis"}, 100, false, nil, nil)
+	require.Equal(t, "Miles Davis Kind of Blue Part 2", album.Text)
+	require.Empty(t, bookTitleAlone(album, TargetIDs{Title: "Kind of Blue, Part 2", Creator: "Miles Davis"}))
+	noAuthor := BuildSearchRequest("ns", commonv1.MediaKindAudiobook, TargetIDs{Title: "Beowulf"}, 100, false, nil, nil)
+	require.Empty(t, bookTitleAlone(noAuthor, TargetIDs{Title: "Beowulf"}))
+}
+
+// TestAnAudiobookIsKnownWithoutItsSeriesNumber: Audible's "..., Book 1" is
+// the same book, so the title without it identifies the item too.
+func TestAnAudiobookIsKnownWithoutItsSeriesNumber(t *testing.T) {
+	titles := func(title, subtitle string) []string {
+		return AudiobookIdentity(&catalogv1alpha1.Audiobook{Status: catalogv1alpha1.AudiobookStatus{
+			Metadata: &catalogv1alpha1.AudiobookMetadata{Title: title, Subtitle: subtitle},
+		}}).Titles
+	}
+	require.Equal(t, []string{"Harry Potter and the Sorcerer's Stone, Book 1", "Harry Potter and the Sorcerer's Stone"},
+		titles("Harry Potter and the Sorcerer's Stone, Book 1", ""))
+	require.Equal(t, []string{"The Way of Kings, Volume 2", "The Way of Kings, Volume 2: The Stormlight Archive", "The Way of Kings"},
+		titles("The Way of Kings, Volume 2", "The Stormlight Archive"))
+	// An edition is another production and stays in the title; a title
+	// that only ends on a number keeps it.
+	require.Equal(t, []string{"Harry Potter and the Goblet of Fire (Full-Cast Edition)"}, titles("Harry Potter and the Goblet of Fire (Full-Cast Edition)", ""))
+	require.Equal(t, []string{"Catch-22"}, titles("Catch-22", ""))
+	require.Equal(t, []string{"Book 1"}, titles("Book 1", ""))
+
+	// Its readers are known beside its authors, never as them: a name may
+	// carry the reader after the title, and a reader identifies no book.
+	id := AudiobookIdentity(&catalogv1alpha1.Audiobook{Status: catalogv1alpha1.AudiobookStatus{
+		Metadata: &catalogv1alpha1.AudiobookMetadata{
+			Title:     "The Hobbit",
+			Authors:   []catalogv1alpha1.NamedRef{{Name: "J.R.R. Tolkien"}},
+			Narrators: []string{"Andy Serkis"},
+		},
+	}})
+	require.Equal(t, []string{"J.R.R. Tolkien"}, id.Creators)
+	require.Equal(t, []string{"Andy Serkis"}, id.Narrators)
+}

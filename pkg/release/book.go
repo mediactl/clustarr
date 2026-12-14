@@ -94,7 +94,7 @@ var bookFormats = map[string]bool{
 // nothing but tags follows them: a release's provenance, its abridgement,
 // its language.
 var bookTagWords = map[string]bool{
-	"retail": true, "ebook": true, "e-book": true, "audiobook": true, "unabridged": true, "abridged": true,
+	"retail": true, "ebook": true, "e-book": true, "audiobook": true, "unabridged": true, "abridged": true, "unabr": true,
 	"repack": true, "proper": true, "kf8": true, "vbr": true, "cbr": true, "multi": true,
 	"english": true, "german": true, "french": true, "spanish": true, "italian": true, "dutch": true,
 	"portuguese": true, "russian": true, "polish": true, "swedish": true, "danish": true, "norwegian": true,
@@ -132,7 +132,7 @@ func readBookTags(words []string, info *BookInfo) {
 			if info.Format == "" {
 				info.Format = canonicalBookFormat(lw)
 			}
-		case lw == "unabridged":
+		case lw == "unabridged", lw == "unabr":
 			info.Unabridged = true
 		}
 	}
