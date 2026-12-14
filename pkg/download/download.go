@@ -63,6 +63,7 @@ package download
 import (
 	"context"
 	"errors"
+	"strings"
 	"time"
 	"unicode/utf8"
 
@@ -85,6 +86,25 @@ var ErrNotFound = errors.New("download: no such transfer")
 // decision was made from, which is a blocklist-worthy event rather than a
 // transient one.
 var ErrPayloadMismatch = errors.New("download: payload does not match the expected info hash")
+
+// ErrUnpackRefused is the failure of a transfer whose archive was fetched
+// and then refused by its own decoder: volumes out of order, a checksum
+// that does not hold, an archive that ends early. An engine wraps the
+// decoder's error in it, so the transfer's [Item.Message] opens with these
+// words and goes on in the decoder's.
+//
+// Its reason is still writeError, a local fault that blocks no release: no
+// article is known to be missing, so nothing says the release is at fault.
+// But "the files could not be written" is what a person read for it, with
+// the disk in order ("The Incal 001 [2001] 1" on talos, 2026-12-14:
+// "rardecode: bad volume number"); the words are for them.
+var ErrUnpackRefused = errors.New("the archive could not be unpacked")
+
+// UnpackRefused reports whether message is that of a transfer that failed
+// with [ErrUnpackRefused].
+func UnpackRefused(message string) bool {
+	return strings.HasPrefix(message, ErrUnpackRefused.Error())
+}
 
 // Status is the engine's own view of a transfer.
 //

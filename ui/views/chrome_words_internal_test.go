@@ -154,6 +154,10 @@ func TestAFailedDownloadReadsInWords(t *testing.T) {
 	assert.Equal(t, "No reason given", downloadFailureDetail(&pb.Download{}))
 	assert.Equal(t, "No reason given", downloadFailureDetail(&pb.Download{FailureReason: "none"}))
 	assert.Equal(t, "the indexer said no", downloadFailureDetail(&pb.Download{FailureReason: "stalled", Message: "the indexer said no"}))
+	// An archive its decoder refused is a writeError that wrote nothing
+	// wrong: the entry carries the engine's words, and they are shown.
+	refused := "the archive could not be unpacked: usenet: open rar Rel.part01.rar: rardecode: bad volume number"
+	assert.Equal(t, refused, downloadFailureDetail(&pb.Download{FailureReason: "writeError", Message: refused}))
 }
 
 // TestAMessageLineHasNoHTMLOrEnums: a popover's Message is cut at an HTML

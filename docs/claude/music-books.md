@@ -758,6 +758,24 @@ Found and fixed, each with a test that fails without it:
     seen on talos: a volume answer folded under the new rule (no comic was
     added since) and a container Search of more than 200 children (no
     comic has that many wanted).
+- **The comic parser reads a year in square brackets** (2026-12-14,
+  owner: "Why are there no results for the Incal (2001) from basic
+  search - seems we can find the volumes from manual search", then "Read
+  a [year]"; built, not rolled). An indexer lists a post's "(2001)" as
+  "[2001]": "The Incal 006 [2001]", "The Incal 002 [2001] 1", "The Incal
+  004 [2001] [humanoids] [nuther]". The Incal (ComicVine 4056, 12 issues,
+  added 16:45Z) had its volume searched at 16:46Z (165 candidates) and
+  each issue searched live by 17:20Z, and nothing was approved: all 100
+  results of a search for issue 1 were UnableToParse, 30 of them these
+  forms, the rest names with no year ("The Incal 001", "The Incal 01
+  [Humanoids]", refused on purpose), collected volumes and other series.
+  A manual search lists a refused release and a person may pick it,
+  which is why the volumes were "found" there. `comicIssueRegex` takes
+  either bracket around the year; the manga pattern is unchanged (no
+  such name seen). Reading the names is half of it: these releases'
+  NZBs number their RAR volumes wrongly and failed to unpack until the
+  engine read the volumes' own numbers (gotchas.md, "A RAR 5 set the NZB
+  numbers wrongly").
 - **An ebook format is no audiobook's**: FB2, DJVU and the other text
   formats without a tier read "Unknown Text", never "Unknown Audio".
 - `pkg/decision`'s `TestNonVideoReleasesThroughEvaluateWithTheBuiltinProfiles`

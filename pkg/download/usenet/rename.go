@@ -512,6 +512,7 @@ func (j *job) renameObfuscated(ctx context.Context) {
 		j.mu.Unlock()
 	}
 	renamed += j.renameStrayVolumes(ctx)
+	renamed += j.renumberVolumes(ctx)
 	j.mu.Lock()
 	inSet := make(map[string]bool, len(j.par2Names))
 	for _, n := range j.par2Names {

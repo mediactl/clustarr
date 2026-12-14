@@ -1711,6 +1711,46 @@ recorded here.
   those five, one `manifest.json.partial: no such file` around a restart
   (2026-12-08, completed five hours later), Picturing Elizabeth twice,
   and the two Alaska State Troopers sets.
+- **A RAR 5 set the NZB numbers wrongly takes the numbers its volumes'
+  headers carry (2026-12-14; owner: "Why does the following manual search
+  download fail \"The Incal 001 [2001] 1\" `The files could not be
+  written`", then "Order RAR sets by content"; built, not rolled, no kind
+  proof).** The pick failed eleven seconds after the grab: "open rar
+  The.Incal.001.[2001].1.part01.rar: rardecode: bad volume number", every
+  article in hand, 11,054,952 bytes of archive. The post is an
+  eleven-volume RAR 5 set under a scrambled name; nzbgeek's NZB lists it
+  as `<release>.partNN.rar` and numbers the files its own way: the
+  poster's `[02/11]` as part01, `[01/11]` as part02, the tenth and
+  eleventh as `part010` and `part011`. One `ARTICLE` each for the first
+  article of the eleven files, from a throwaway pod: every yEnc `name=`
+  is `<scrambled>.part01.rar` to `.part11.rar` in the poster's order, and
+  each main header's volume number (archive flags 0x3, then the number;
+  0x1 and none in the first) agrees with that name, not with the
+  listing. Twelve more NZBs of the series from that indexer number their
+  parts out of step with the poster's counter too (their articles were
+  not read). `renameStrayVolumes` leaves a listing that reads as one set
+  alone, so the wire names were never asked, and the unpacker opened the
+  listed part01. `renumberVolumes` (volumenumber.go), after it, asks the
+  headers, as SABnzbd's `rar_renamer` does: a set of `.partNN.rar` files
+  whose volumes all say which they are, 1 to N once each, and whose
+  listing counts otherwise or in digits of mixed width, is renamed
+  `<set>.part<number>.rar`; anything less is left for the unpacker to
+  judge. Not read: a RAR 4 set (its main header has no number; the end
+  block's is optional), a name a par2 set records, encrypted headers.
+  Tests: `TestASetWhoseListingNumbersItsVolumesWronglyIsUnpacked` (the
+  NZB as listed, the wire names, a stored RAR 5 set from
+  `storedRar5Volumes`; without the pass it fails with talos's own
+  message), `TestVolumeNumberPlan`, `TestRar5VolumeNumber`. The only "bad
+  volume number" in fourteen days of the engine's log.
+  **A decoder's refusal says so (owner: "Say what failed").** The reason
+  is `writeError` still (a local fault: no block, no search), but
+  `unpackFailure` wraps the decoder's account of an archive fetched whole
+  in `download.ErrUnpackRefused`, and the manager keeps the engine's
+  message for such an entry in place of "the engine reported writeError"
+  (`failedMessage`), so the ui shows "the archive could not be unpacked:
+  ... rardecode: bad volume number" where it showed "The files could not
+  be written". A failure that is the filesystem's reads as before. No
+  field or enum changed.
 - **One NZB grabbed by two owners was one transfer, and only the first
   import found its files (found and fixed 2026-12-14).** Owner: "Determine
   why transmetropolitan issue downloads are unable to import: ... content

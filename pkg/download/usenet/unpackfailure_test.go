@@ -58,12 +58,17 @@ func TestAnUnpackThatFailsForMissingArticlesIsTheReleasesFault(t *testing.T) {
 		// says is the unpacker's own account, in the message either way.
 		says string
 		want commonv1alpha1.DownloadFailureReason
+		// refused is whether the message opens by saying the archive could
+		// not be unpacked (download.ErrUnpackRefused): the decoder's
+		// account of an archive that is all there, which is no write that
+		// failed, though its reason is writeError.
+		refused bool
 	}{
 		{name: "an article of the archive is on no server", refuse: "f2-p1@clustarr.test", says: "rardecode: bad file checksum", want: commonv1alpha1.DownloadFailureMissingArticles},
-		{name: "every article arrived and the archive is bad as posted", damage: true, says: "rardecode: bad file checksum", want: commonv1alpha1.DownloadFailureWriteError},
+		{name: "every article arrived and the archive is bad as posted", damage: true, says: "rardecode: bad file checksum", want: commonv1alpha1.DownloadFailureWriteError, refused: true},
 		// par2 has answered for the set: what the decoder refuses after
 		// that is not put down to the articles.
-		{name: "par2 called the set whole", refuse: "f2-p1@clustarr.test", par2: true, says: "rardecode: bad file checksum", want: commonv1alpha1.DownloadFailureWriteError},
+		{name: "par2 called the set whole", refuse: "f2-p1@clustarr.test", par2: true, says: "rardecode: bad file checksum", want: commonv1alpha1.DownloadFailureWriteError, refused: true},
 		// A volume that is not where its name says is the filesystem's
 		// answer, and no account of the archive, whatever is missing.
 		{name: "a volume is not found", refuse: "f3-p1@clustarr.test", stray: true, says: "no such file or directory", want: commonv1alpha1.DownloadFailureWriteError},
@@ -118,6 +123,7 @@ func TestAnUnpackThatFailsForMissingArticlesIsTheReleasesFault(t *testing.T) {
 			require.Equal(t, download.StatusFailed, it.Status, "message: %s", it.Message)
 			require.Contains(t, it.Message, tc.says)
 			require.Equal(t, tc.want, it.FailureReason, "message: %s", it.Message)
+			require.Equal(t, tc.refused, download.UnpackRefused(it.Message), "message: %s", it.Message)
 			_, err = os.Stat(filepath.Join(dataDir, "default", "Picturing.Elizabeth"))
 			require.True(t, os.IsNotExist(err), "nothing is published")
 		})

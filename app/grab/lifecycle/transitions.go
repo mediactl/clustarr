@@ -27,6 +27,7 @@ import (
 	catalogv1alpha1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
 	downloadv1alpha1 "github.com/mediactl/clustarr/api/download/v1alpha1"
+	"github.com/mediactl/clustarr/pkg/download"
 	"github.com/mediactl/clustarr/pkg/events/schema"
 )
 
@@ -266,9 +267,21 @@ func (d *decider) failed(e *catalogv1alpha1.DownloadEntry, rec *schema.TransferR
 	case reason.IsReleaseFault():
 		d.toBlocklisted(e, reason, "the engine reported "+string(reason))
 	default:
-		d.toFailed(e, reason, "the engine reported "+string(reason))
+		d.toFailed(e, reason, failedMessage(reason, rec))
 	}
 	return true
+}
+
+// failedMessage is the message of an entry that failed for a local fault:
+// the engine's reason, or its own words where they say more than the
+// reason does. An archive its decoder refused fails as writeError, which
+// reads "the files could not be written"; the engine says which archive
+// and what the decoder said of it (download.ErrUnpackRefused).
+func failedMessage(reason commonv1.DownloadFailureReason, rec *schema.TransferRecord) string {
+	if reason == commonv1.DownloadFailureWriteError && download.UnpackRefused(rec.Message) {
+		return rec.Message
+	}
+	return "the engine reported " + string(reason)
 }
 
 // healthMessage names the health floor a usenet transfer fell under.
