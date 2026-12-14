@@ -43,37 +43,69 @@ func halves(b []byte) [][]byte { return [][]byte{b[:len(b)/2], b[len(b)/2:]} }
 // itself fails the same way on those names. The articles carry the real
 // one: the volume takes it, and the release unpacks.
 //
+// The listing can also keep the set's own name for the volume it renames:
+// "Alaska.State.Troopers.S06E01.Guns.Cash.and.Coke.720p.HDTV.x264-TERRA" was
+// grabbed on talos on 2026-12-14 with every article in hand and failed "open
+// .../Alaska.State.Troopers...x264-TERRA.part01.r00: no such file or
+// directory" (owner: "Determine how to support downloads like \"*.r00\" to
+// \"*.r29\" etc"). Its NZB lists "...x264-TERRA.part01.rar" beside
+// "...x264-terra.r00" to ".r29"; the first volume's articles name it
+// "...x264-terra.rar". A name in the new numbering is no part of an
+// old-numbered set, whatever the two share before it.
+//
 // The download here is the whole path: the NZB's listing, the names on the
 // wire, a real old-style multi-volume archive (stored, as `unrar t` accepts
 // it) and the unpacker.
 func TestAnOldStyleSetWhoseFirstVolumeTheNZBRenamedIsUnpacked(t *testing.T) {
-	srv := newStubServer(t)
-	payload := make([]byte, 200<<10)
-	_, _ = rand.New(rand.NewSource(49)).Read(payload)
-	vols := storedRarVolumes("rel-show.s04e09.1080p.web.mkv", payload, 64<<10, false)
-	require.Len(t, vols, 4)
+	for _, tc := range []struct {
+		name string
+		// set is the name the poster's volumes share, listed is the first
+		// volume as the NZB has it, packed the file inside the archive.
+		set, listed, packed string
+	}{
+		{
+			name:   "listed under the release's name",
+			set:    "rel-show.s04e09.1080p.web",
+			listed: "Show.S04E09.1080p.WEB.x264-REL.part01.rar",
+			packed: "rel-show.s04e09.1080p.web.mkv",
+		},
+		{
+			name:   "listed under the set's own name, in the other numbering",
+			set:    "alaska.state.troopers.s06e01.guns.cash.and.coke.720p.hdtv.x264-terra",
+			listed: "Alaska.State.Troopers.S06E01.Guns.Cash.and.Coke.720p.HDTV.x264-TERRA.part01.rar",
+			packed: "Alaska.State.Troopers.S06E01.Guns.Cash.and.Coke.720p.HDTV.x264-TERRA.mkv",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := newStubServer(t)
+			payload := make([]byte, 200<<10)
+			_, _ = rand.New(rand.NewSource(49)).Read(payload)
+			vols := storedRarVolumes(tc.packed, payload, 64<<10, false)
+			require.Len(t, vols, 4)
 
-	nzb := buildNZB(t, srv, "Show.S04E09.1080p.WEB.x264-REL", []fileSpec{
-		{name: "rel-show.s04e09.1080p.web.nfo", parts: [][]byte{[]byte("notes")}},
-		{name: "rel-show.s04e09.1080p.web.r00", parts: halves(vols[1])},
-		{name: "rel-show.s04e09.1080p.web.r01", parts: halves(vols[2])},
-		{name: "rel-show.s04e09.1080p.web.r02", parts: halves(vols[3])},
-		// As nzbgeek lists it; as its poster named it.
-		{name: "Show.S04E09.1080p.WEB.x264-REL.part01.rar", wire: "rel-show.s04e09.1080p.web.rar", parts: halves(vols[0])},
-	})
+			nzb := buildNZB(t, srv, "Show.S04E09.1080p.WEB.x264-REL", []fileSpec{
+				{name: tc.set + ".nfo", parts: [][]byte{[]byte("notes")}},
+				{name: tc.set + ".r00", parts: halves(vols[1])},
+				{name: tc.set + ".r01", parts: halves(vols[2])},
+				{name: tc.set + ".r02", parts: halves(vols[3])},
+				// As nzbgeek lists it; as its poster named it.
+				{name: tc.listed, wire: tc.set + ".rar", parts: halves(vols[0])},
+			})
 
-	c, _, dataDir := newTestClient(t, Config{
-		Providers:   []Provider{srv.provider("solo", 2, 1)},
-		PostProcess: PostProcess{Unpack: true, DeleteArchives: true},
-	})
-	id, err := c.Add(context.Background(), download.AddRequest{Name: "Show.S04E09", Payload: nzb})
-	require.NoError(t, err)
+			c, _, dataDir := newTestClient(t, Config{
+				Providers:   []Provider{srv.provider("solo", 2, 1)},
+				PostProcess: PostProcess{Unpack: true, DeleteArchives: true},
+			})
+			id, err := c.Add(context.Background(), download.AddRequest{Name: "Show.S04E09", Payload: nzb})
+			require.NoError(t, err)
 
-	it := waitForTerminal(t, c, id)
-	require.Equal(t, download.StatusCompleted, it.Status, "message: %s", it.Message)
-	got, err := os.ReadFile(filepath.Join(dataDir, "default", "Show.S04E09", "rel-show.s04e09.1080p.web.mkv"))
-	require.NoError(t, err)
-	require.True(t, bytes.Equal(payload, got), "the episode is what the set packed")
+			it := waitForTerminal(t, c, id)
+			require.Equal(t, download.StatusCompleted, it.Status, "message: %s", it.Message)
+			got, err := os.ReadFile(filepath.Join(dataDir, "default", "Show.S04E09", tc.packed))
+			require.NoError(t, err)
+			require.True(t, bytes.Equal(payload, got), "the episode is what the set packed")
+		})
+	}
 }
 
 // The wire name is taken for a volume the listing strands, and for nothing
@@ -97,6 +129,12 @@ func TestAWireNameIsTakenOnlyForAVolumeItsListingStrands(t *testing.T) {
 			want:   []string{"grp-show.s01e01.rar", "grp-show.s01e01.r00", "grp-show.s01e01.r01"},
 		},
 		{
+			name:   "and so does one listed under the set's name in the other numbering",
+			listed: []string{"Show.S01E01-GRP.part01.rar", "show.s01e01-grp.r00", "show.s01e01-grp.r01"},
+			wire:   []string{"show.s01e01-grp.rar", "show.s01e01-grp.r00", "show.s01e01-grp.r01"},
+			want:   []string{"show.s01e01-grp.rar", "show.s01e01-grp.r00", "show.s01e01-grp.r01"},
+		},
+		{
 			name:   "a volume listed under no archive name at all does too",
 			listed: []string{"0f3a9c1e77", "grp-show.s01e01.r00", "grp-show.s01e01.r01"},
 			wire:   []string{"grp-show.s01e01.rar", "grp-show.s01e01.r00", "grp-show.s01e01.r01"},
@@ -113,6 +151,12 @@ func TestAWireNameIsTakenOnlyForAVolumeItsListingStrands(t *testing.T) {
 			listed: []string{"Show.S01E01-GRP.part01.rar", "Show.S01E01-GRP.part02.rar", "grp-show.s01e01.r00"},
 			wire:   []string{"grp-show.s01e01.rar", "Show.S01E01-GRP.part02.rar", "grp-show.s01e01.r00"},
 			want:   []string{"Show.S01E01-GRP.part01.rar", "Show.S01E01-GRP.part02.rar", "grp-show.s01e01.r00"},
+		},
+		{
+			name:   "an old-numbered listing that is a set already is left too",
+			listed: []string{"Show.S01E01-GRP.rar", "Show.S01E01-GRP.r00", "grp-show.s01e01.part02.rar"},
+			wire:   []string{"grp-show.s01e01.part01.rar", "Show.S01E01-GRP.r00", "grp-show.s01e01.part02.rar"},
+			want:   []string{"Show.S01E01-GRP.rar", "Show.S01E01-GRP.r00", "grp-show.s01e01.part02.rar"},
 		},
 		{
 			name:   "a wire name in no set of the download is an obfuscated article's",

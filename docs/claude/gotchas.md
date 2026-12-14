@@ -1548,6 +1548,29 @@ recorded here.
   accepts, since the tree had no RAR fixture at all. Not covered: the
   week's other three failures (`...CtrlHD.part10.rar` missing, a volume
   that was never posted or never listed).
+  **A set is a numbering as well as a name (2026-12-14; owner: "Determine
+  how to support downloads like \"*.r00\" to \"*.r29\" etc"; built, not
+  pushed, not on talos).** The rule above read "in a set" by the name
+  before the volume suffix alone, so it missed the listing that keeps the
+  set's own name for the volume it renames:
+  `Alaska.State.Troopers.S06E01...x264-TERRA.part01.rar` beside
+  `alaska.state.troopers.s06e01...x264-terra.r00` to `.r29`, the first
+  volume's articles naming it `...x264-terra.rar` (read off the wire with
+  one `ARTICLE` a file). Thirty-one names shared one stem, the volume was
+  "in a set" and left as listed, and the unpack failed on
+  `...x264-TERRA.part01.r00` with every article in hand, as `writeError`,
+  which blocks nothing. `rarChain` (rename.go) is the chain the unpacker
+  follows by name: `x.rar` with `x.rNN` (old numbering), `x.partNN.rar`
+  apart (new). The log store on talos: 482 of the engine's 942
+  `writeError` failures in thirty days were this "open ...part01.r00"
+  shape, 481 of them before the first rule went live and this one after.
+  Not covered, none seen: a first volume whose listed name differs from
+  its set's by case alone (`X.rar` beside `x.r00`), and a listing whose
+  wire name is wrong too. Tests:
+  `TestAnOldStyleSetWhoseFirstVolumeTheNZBRenamedIsUnpacked` (the whole
+  path, both listings; with the numbering ignored the second fails with
+  talos's error) and two cases of
+  `TestAWireNameIsTakenOnlyForAVolumeItsListingStrands`.
 - **A file the import ran out of time to judge is retried, never imported
   by name (2026-11-27).** `fileimport.probeVideo` treated every probe
   failure but "not media" as harmless -- "could not probe the file;

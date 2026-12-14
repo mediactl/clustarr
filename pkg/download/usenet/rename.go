@@ -541,11 +541,19 @@ func (j *job) renameObfuscated(ctx context.Context) {
 	}
 }
 
-// rarSetStem is the multi-volume set a RAR volume's name puts it in, lower
-// case: "x" for x.rar, x.r00 and x.part03.rar alike. ok is false for a name
-// that is no RAR volume's.
-func rarSetStem(name string) (stem string, ok bool) {
+// rarChain is the chain of volumes a RAR volume's name puts it in, lower
+// case, as the unpacker follows one: by name, from the first volume. The
+// old numbering is one chain -- the volume after x.rar is x.r00, then x.r01
+// -- and the new numbering another: after x.part01.rar comes x.part02.rar.
+// So x.rar and x.r07 are in "x"'s old chain, x.part03.rar in its new one,
+// and x.part01.rar is no part of the set x.r00 belongs to: an old-numbered
+// archive opened under that name is followed to "x.part01.r00". ok is false
+// for a name that is no RAR volume's.
+func rarChain(name string) (chain string, ok bool) {
 	lower := strings.ToLower(name)
+	if m := rarPartRE.FindStringSubmatch(lower); m != nil {
+		return m[1] + "\x00part", true
+	}
 	if m := rarVolumeRE.FindStringSubmatch(lower); m != nil {
 		return m[1], true
 	}
@@ -573,10 +581,18 @@ func rarSetStem(name string) (stem string, ok bool) {
 // importer reads a media file's name:
 //
 //   - the file is a RAR volume by its bytes;
-//   - its listed name is not already in a set with another of the job's
+//   - its listed name is not already in a chain with another of the job's
 //     files (a consistent listing is left alone, whatever the wire says);
-//   - its wire name is a RAR volume's, in a set another of the job's files
-//     is listed in, and no file holds that name.
+//   - its wire name is a RAR volume's, in a chain another of the job's
+//     files is listed in, and no file holds that name.
+//
+// A chain is a numbering as well as a name (rarChain). The listing can keep
+// the set's own name for the volume it renames:
+// "Alaska.State.Troopers.S06E01...x264-TERRA.part01.rar" beside
+// "alaska.state.troopers.s06e01...x264-terra.r00" to ".r29", the first
+// volume's articles naming it "...x264-terra.rar" (talos, 2026-12-14). Read
+// by name alone that listing was a set of thirty-one, the volume was left
+// as listed, and the unpack failed on "...x264-TERRA.part01.r00" as before.
 //
 // It runs after the par2 names, which are the stronger evidence where a
 // set has them. The unpacker is the judge of the result, as before: every
@@ -590,8 +606,8 @@ func (j *job) renameStrayVolumes(ctx context.Context) int {
 	sets := map[string]int{}
 	for _, f := range j.nzb.Files {
 		held[strings.ToLower(safeName(f.Name))] = true
-		if stem, ok := rarSetStem(f.Name); ok {
-			sets[stem]++
+		if chain, ok := rarChain(f.Name); ok {
+			sets[chain]++
 		}
 	}
 	var plan []plannedRename
@@ -603,10 +619,10 @@ func (j *job) renameStrayVolumes(ctx context.Context) int {
 		if strings.EqualFold(to, safeName(f.Name)) || held[strings.ToLower(to)] {
 			continue
 		}
-		if listed, ok := rarSetStem(f.Name); ok && sets[listed] > 1 {
+		if listed, ok := rarChain(f.Name); ok && sets[listed] > 1 {
 			continue
 		}
-		if set, ok := rarSetStem(to); !ok || sets[set] == 0 {
+		if chain, ok := rarChain(to); !ok || sets[chain] == 0 {
 			continue
 		}
 		if sniffExtension(filepath.Join(j.contentDir(), safeName(f.Name))) != ".rar" {
