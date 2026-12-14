@@ -246,7 +246,10 @@ func TestComicPageIsMylarsIssuesTable(t *testing.T) {
 	}
 	require.Regexp(t, `href="/library/default/issue/saga-001.0"[^>]*preload="mouseover"[^>]*data-issue-title[^>]*>\s*Chapter One\s*<`, page,
 		"the title opens the issue's page and preloads it")
-	require.Regexp(t, `data-issue-title[^>]*>\s*#7\s*<`, page, "an untitled issue is its number")
+	// An untitled issue's number is the # column's alone: its title cell
+	// reads "Untitled", named with the number (R6-closeout-review-8).
+	require.Regexp(t, `aria-label="Untitled, issue #7"[^>]*>\s*Untitled\s*<`, page, "an untitled issue reads Untitled")
+	require.NotRegexp(t, `data-issue-title[^>]*>\s*#7\s*<`, page, "the number drawn twice")
 	require.Contains(t, page, `<time datetime="2012-03-14" title="2012-03-14" data-cover-date>Mar 14, 2012</time>`)
 	require.Contains(t, page, `<time datetime="2012-03-14" title="2012-03-14" data-store-date>Mar 14, 2012</time>`)
 	require.Contains(t, page, `hx-post="/library/default/issue/saga-004.0/search" hx-target="#action-status"`)

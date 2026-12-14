@@ -50,14 +50,17 @@
   var navInFlight = false;
   var popPending = false;
   var fillHeld = false;
+  // show writes <html> and #page-body only on a change: a fill calls it at
+  // every slice (set), and a write of the value already held is still a
+  // mutation and an invalidation of the root (R6-closeout-review-9).
   function show() {
     clearTimeout(timer);
     timer = null;
     clearTimeout(finishing);
-    root.removeAttribute("data-nav-done");
-    root.setAttribute("data-navigating", "");
+    if (root.hasAttribute("data-nav-done")) root.removeAttribute("data-nav-done");
+    if (!root.hasAttribute("data-navigating")) root.setAttribute("data-navigating", "");
     var body = document.getElementById("page-body");
-    if (body) body.setAttribute("aria-busy", "true");
+    if (body && body.getAttribute("aria-busy") !== "true") body.setAttribute("aria-busy", "true");
   }
   function done() {
     clearTimeout(timer);

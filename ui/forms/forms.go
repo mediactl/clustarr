@@ -345,7 +345,7 @@ type Control struct {
 	Template []Control
 	// Noun, on a ControlRows, is one of its rows in the singular, lower
 	// case ("tier", "size limit"; "item" where the label is no plural):
-	// a row's header reads "New tier" and its last row "Remove Tier".
+	// a row's header reads "New tier" and its last row "Remove tier".
 	Noun string
 	// TitleField, on a ControlRows, is the last part of the name of the
 	// row field whose value names a row ("name"), empty when none does:
