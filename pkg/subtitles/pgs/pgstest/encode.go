@@ -33,6 +33,10 @@ type Cue struct {
 	Start, End time.Duration
 	X, Y       int
 	Img        *image.Gray
+	// Lost are object ids the cue's composition also places but no segment
+	// defines: what a stream that lost the display set defining them
+	// carries. With a nil Img the composition places only these.
+	Lost []uint16
 }
 
 // Encode is cues as a .sup stream: for each cue an epoch-start display set
@@ -41,27 +45,47 @@ type Cue struct {
 func Encode(cues []Cue) []byte {
 	var out []byte
 	for i, c := range cues {
-		b := c.Img.Bounds()
-		w, h := b.Dx(), b.Dy()
+		var w, h int
+		if c.Img != nil {
+			b := c.Img.Bounds()
+			w, h = b.Dx(), b.Dy()
+		}
 		pcs := []byte{0x07, 0x80, 0x04, 0x38, 0x10}
 		pcs = binary.BigEndian.AppendUint16(pcs, uint16(2*i)) //nolint:gosec // a test's composition number
-		pcs = append(pcs, 0x80, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00)
-		pcs = binary.BigEndian.AppendUint16(pcs, uint16(c.X)) //nolint:gosec // a test's coordinates
-		pcs = binary.BigEndian.AppendUint16(pcs, uint16(c.Y)) //nolint:gosec // a test's coordinates
+		placed := len(c.Lost)
+		if c.Img != nil {
+			placed++
+		}
+		pcs = append(pcs, 0x80, 0x00, 0x00, byte(placed))
+		if c.Img != nil {
+			pcs = append(pcs, 0x00, 0x00, 0x00, 0x00)
+			pcs = binary.BigEndian.AppendUint16(pcs, uint16(c.X)) //nolint:gosec // a test's coordinates
+			pcs = binary.BigEndian.AppendUint16(pcs, uint16(c.Y)) //nolint:gosec // a test's coordinates
+		}
+		for _, id := range c.Lost {
+			pcs = binary.BigEndian.AppendUint16(pcs, id)
+			pcs = append(pcs, 0x00, 0x00)
+			pcs = binary.BigEndian.AppendUint16(pcs, uint16(c.X)) //nolint:gosec // a test's coordinates
+			pcs = binary.BigEndian.AppendUint16(pcs, uint16(c.Y)) //nolint:gosec // a test's coordinates
+		}
 		wds := []byte{0x01, 0x00}
 		for _, v := range []int{c.X, c.Y, w, h} {
 			wds = binary.BigEndian.AppendUint16(wds, uint16(v)) //nolint:gosec // a test's coordinates
 		}
 		pds := []byte{0x00, 0x00, 0x00, 0x00, 0x80, 0x80, 0x00, 0x01, 0xeb, 0x80, 0x80, 0xff}
-		rle := encodeRLE(c.Img)
-		ods := []byte{0x00, 0x00, 0x00, 0xc0}
-		n := 4 + len(rle)
-		ods = append(ods, byte(n>>16), byte(n>>8), byte(n))
-		ods = binary.BigEndian.AppendUint16(ods, uint16(w)) //nolint:gosec // a test's size
-		ods = binary.BigEndian.AppendUint16(ods, uint16(h)) //nolint:gosec // a test's size
-		ods = append(ods, rle...)
 		start, end := pts(c.Start), pts(c.End)
-		for _, s := range [][]byte{segment(start, 0x16, pcs), segment(start, 0x17, wds), segment(start, 0x14, pds), segment(start, 0x15, ods), segment(start, 0x80, nil)} {
+		set := [][]byte{segment(start, 0x16, pcs), segment(start, 0x17, wds), segment(start, 0x14, pds)}
+		if c.Img != nil {
+			rle := encodeRLE(c.Img)
+			ods := []byte{0x00, 0x00, 0x00, 0xc0}
+			n := 4 + len(rle)
+			ods = append(ods, byte(n>>16), byte(n>>8), byte(n))
+			ods = binary.BigEndian.AppendUint16(ods, uint16(w)) //nolint:gosec // a test's size
+			ods = binary.BigEndian.AppendUint16(ods, uint16(h)) //nolint:gosec // a test's size
+			ods = append(ods, rle...)
+			set = append(set, segment(start, 0x15, ods))
+		}
+		for _, s := range append(set, segment(start, 0x80, nil)) {
 			out = append(out, s...)
 		}
 		clear := []byte{0x07, 0x80, 0x04, 0x38, 0x10}

@@ -55,9 +55,16 @@ type Frame struct {
 // FinalDuration ends a stream's last frame when no display set does.
 const FinalDuration = 5 * time.Second
 
-// ErrMalformed is a stream the decoder cannot read: a truncated segment, a
-// run-length code that runs off its object, a reference to an object or
-// palette no segment defined.
+// ErrMalformed is a stream the decoder cannot read: one without the PG
+// magic, a truncated segment.
+//
+// Damage inside one display set is not: as FFmpeg's pgssubdec does, the
+// set shows what it can and the stream is read on. An object no segment
+// defined (the set defining it was lost, as a remuxed Blu-ray track's
+// gaps in its composition numbers show) is left out of the set placing
+// it; a set whose palette no segment defined, or one of whose objects'
+// run-length code is broken, shows nothing; a fragment of an object whose
+// first fragment was lost is dropped.
 var ErrMalformed = errors.New("pgs: malformed stream")
 
 // Decode reads every display set of r and returns the frames that show
@@ -240,11 +247,9 @@ func (d *decoder) object(p []byte) error {
 		d.objects[id] = o
 		return nil
 	}
-	o, ok := d.objects[id]
-	if !ok {
-		return fmt.Errorf("%w: a fragment of object %d before its first", ErrMalformed, id)
+	if o, ok := d.objects[id]; ok { // else its first fragment was lost: dropped
+		o.data = append(o.data, p[4:]...)
 	}
-	o.data = append(o.data, p[4:]...)
 	return nil
 }
 
@@ -265,7 +270,9 @@ func (d *decoder) end() error {
 	}
 	pal, ok := d.palettes[c.palette]
 	if !ok {
-		return fmt.Errorf("%w: palette %d is not defined", ErrMalformed, c.palette)
+		// A palette no segment defined: the set shows nothing, so it
+		// ends the frame before it like a clearing set.
+		return d.flush()
 	}
 	// The frame is the bounding box of the placed objects.
 	minX, minY, maxX, maxY := 1<<30, 1<<30, 0, 0
@@ -277,11 +284,11 @@ func (d *decoder) end() error {
 	for _, ref := range c.objects {
 		o, ok := d.objects[ref.id]
 		if !ok {
-			return fmt.Errorf("%w: object %d is not defined", ErrMalformed, ref.id)
+			continue // its defining set was lost: shown without it
 		}
 		img, err := o.render(pal)
 		if err != nil {
-			return err
+			return d.flush() // a broken object: the set shows nothing
 		}
 		if ref.cropped && ref.cw > 0 && ref.ch > 0 {
 			r := image.Rect(ref.cx, ref.cy, ref.cx+ref.cw, ref.cy+ref.ch).Intersect(img.Bounds())
@@ -293,7 +300,8 @@ func (d *decoder) end() error {
 		maxX, maxY = max(maxX, ref.x+b.Dx()), max(maxY, ref.y+b.Dy())
 	}
 	if len(parts) == 0 || maxX <= minX || maxY <= minY {
-		return nil
+		// Nothing to show: the set ends the frame before it.
+		return d.flush()
 	}
 	out := image.NewGray(image.Rect(0, 0, maxX-minX, maxY-minY))
 	for _, p := range parts {
