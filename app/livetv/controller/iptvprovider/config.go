@@ -161,6 +161,11 @@ func (r *Reconciler) resolveAccount(ctx context.Context, p *clustarrv1.IPTVProvi
 			return invalid(clustarrv1.ReasonInvalidGuideURL, "guideURL %s: %v", iptv.Redact(g), err)
 		}
 	}
+	for i, g := range p.Spec.ExtraGuideURLs {
+		if err := ValidateSourceURL(g); err != nil {
+			return invalid(clustarrv1.ReasonInvalidGuideURL, "extraGuideURLs[%d] %s: %v", i, iptv.Redact(g), err)
+		}
+	}
 	name := p.Spec.CredentialsRef.Name
 	if m3u && name == "" {
 		// An M3U provider whose URLs name no credential needs no Secret.
@@ -204,6 +209,7 @@ func buildConfig(p *clustarrv1.IPTVProvider, blocks []tunerconfig.BlockConfig, r
 		Username:            res.username,
 		Password:            res.password,
 		GuideURL:            p.Spec.GuideURL,
+		ExtraGuideURLs:      slices.Clone(p.Spec.ExtraGuideURLs),
 		Tuners:              p.Spec.TunersOverride(),
 		UserAgent:           p.Spec.UserAgentOrDefault(),
 		Every:               p.Spec.RefreshOrDefault(),

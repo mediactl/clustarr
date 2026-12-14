@@ -80,3 +80,24 @@ func TestAnM3UProviderWithoutAGuideURLNeedsNoGuide(t *testing.T) {
 	assert.Equal(t, metav1.ConditionTrue, guide.Status)
 	assert.Equal(t, "NoGuide", guide.Reason)
 }
+
+// TestExtraGuideURLsAreCheckedAndPassedOn: each of spec.extraGuideURLs is
+// checked as guideURL is, a bad one refusing the provider with its index,
+// and reaches the tuner's Config as written, placeholders and all.
+func TestExtraGuideURLsAreCheckedAndPassedOn(t *testing.T) {
+	r := fakeReconciler(t, testAddress)
+	r.SecretReader = r.Client
+	p := m3uProvider("https://lists.example/all.m3u", "")
+	p.Spec.GuideURL = "https://iptv-epg.org/files/epg-us.xml"
+	p.Spec.ExtraGuideURLs = []string{"https://iptv-epg.org/files/epg-gb.xml.gz", "iptv-epg.org/files/epg-ca.xml.gz"}
+	_, valid := r.resolve(context.Background(), p)
+	assert.Equal(t, metav1.ConditionFalse, valid.Status)
+	assert.Equal(t, clustarrv1.ReasonInvalidGuideURL, valid.Reason)
+	assert.Contains(t, valid.Message, "extraGuideURLs[1]")
+
+	p.Spec.ExtraGuideURLs[1] = "https://iptv-epg.org/files/epg-ca.xml.gz?u={username}"
+	res, valid := r.resolve(context.Background(), p)
+	assert.Equal(t, metav1.ConditionTrue, valid.Status, valid.Message)
+	c := buildConfig(p, nil, res, nil)
+	assert.Equal(t, p.Spec.ExtraGuideURLs, c.ExtraGuideURLs)
+}

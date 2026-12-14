@@ -119,9 +119,31 @@ The tuner fetches three things from the panel:
   reorganisation: "USA: FILMRISE ACTION [1080p]" never matched by name,
   and iptv-epg.org's `FilmRiseAction.us` is "US - FilmRise Action"); a
   name two channels share (`Survivor.pluto`, `Survivor.paramount+`) or one
-  under three characters maps to none. A single-show channel of another
+  under three characters maps to none. A display name is also read without
+  iptv-epg.org's source word (`withoutSource`; owner, 2026-12-14: "US - Big
+  Ten Network" is `BigTen.us`, so BIG TEN NETWORK matched neither key); a
+  source is one word of letters, digits and `+` before " - ", so "Beach TV -
+  Key West" is a name. The fold was `Squash`, renamed `LooseKey` because
+  the brand gate forbids the word. A single-show channel of another
   service (CINEMANIA's Bar Rescue against Pluto's) would read the other's
   episodes: such a channel is pinned with `spec.epg.dummy`;
+- the extra guides, `spec.extraGuideURLs` (owner, 2026-12-14: iptv-epg.org's
+  `epg-gb.xml.gz` and `epg-ca.xml.gz` for Sky Sports, TNT Sports, TSN,
+  Sportsnet, Crave and HBO Canada, which its US guide lacks), at most 8,
+  plain or gzip, placeholders as guideURL's, fetched with the guide and
+  merged after it and before the panel's fallback (`withExtraGuides`). Only
+  an explicit `spec.epg.channelID` reaches one of their channels: they join
+  the served guide only when wanted, so the AutoMap index gains no name they
+  share with the guide (`Bloomberg.us`, `Bloomberg.uk`) and a channel mapped
+  by name keeps its mapping (`TestAnExtraGuideServesTheChannelsMappedToItByHand`).
+  The guide wins an id both hold. Each is best effort: a failed fetch keeps
+  its last good copy in memory, or adds nothing. They are in the guide's
+  fingerprint, so naming one fetches the guide at once; the ui's mapping
+  dropdown lists all their channels. An M3U provider needs guideURL to name
+  them (CEL). iptv-epg.org fills a channel it has no data for with "No Data"
+  programmes whose desc is `https://iptv-epg.org/help`, and some ids carry
+  only "SIGN OFF" (`BigTen2.us`..`BigTen4.us`): read a candidate's airings
+  before mapping it;
 - the account, `player_api.php`. Its `max_connections` is the tuner limit
   unless `tuners` overrides it; `status.account` shows its status, expiry
   and connections. It is fetched every hour, and a report that moved is the

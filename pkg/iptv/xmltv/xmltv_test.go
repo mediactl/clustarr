@@ -171,6 +171,37 @@ func TestLooseMapFindsTheOneChannelOfACleanedName(t *testing.T) {
 	}
 }
 
+// TestLooseMapReadsADisplayNameWithoutItsSource: iptv-epg.org puts its
+// source before every display name ("US - Big Ten Network") and names the
+// id otherwise (BigTen.us), so a lineup name equal to the rest matched
+// neither key (owner, 2026-12-14: BIG TEN NETWORK, THE FIGHT NETWORK and
+// GAME+ stayed on placeholder guides). A source is one word: "Beach TV -
+// Key West" is a name, and "KEY WEST" finds none.
+func TestLooseMapReadsADisplayNameWithoutItsSource(t *testing.T) {
+	ix := xmltv.NewIndex(map[string]xmltv.Guide{"main": {Channels: []xmltv.Channel{
+		{ID: "BigTen.us", DisplayNames: []string{"US - Big Ten Network"}},
+		{ID: "FightNetwork.us", DisplayNames: []string{"US - The Fight Network"}},
+		{ID: "BarRescue.pluto", DisplayNames: []string{"PLUTO - Bar Rescue"}},
+		{ID: "24/7Laughs.paramount+", DisplayNames: []string{"PARAMOUNT+ - 24/7 Laughs"}},
+		{ID: "BeachTVKeyWest.us", DisplayNames: []string{"Beach TV - Key West"}},
+		{ID: "Movies!.us", DisplayNames: []string{"US - MOVIES!"}},
+		{ID: "Movies.paramount+", DisplayNames: []string{"PARAMOUNT+ - Movies"}},
+	}}})
+	for name, want := range map[string]string{
+		"BIG TEN NETWORK":   "BigTen.us",
+		"THE FIGHT NETWORK": "FightNetwork.us",
+		"BAR RESCUE":        "BarRescue.pluto",
+		"24/7 LAUGHS":       "24/7Laughs.paramount+",
+		"BEACH TV KEY WEST": "BeachTVKeyWest.us",
+		"KEY WEST":          "", // "Beach TV" is no source
+		"MOVIES":            "", // two channels' names without their sources
+	} {
+		m, ok := ix.LooseMap(name)
+		assert.Equal(t, want != "", ok, name)
+		assert.Equal(t, want, m.ChannelID, name)
+	}
+}
+
 type repeat struct {
 	b []byte
 	n int64

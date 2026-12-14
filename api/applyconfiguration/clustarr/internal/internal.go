@@ -449,6 +449,12 @@ var schemaYAML = typed.YAMLObject(`types:
     - name: enabled
       type:
         scalar: boolean
+    - name: extraGuideURLs
+      type:
+        list:
+          elementType:
+            scalar: string
+          elementRelationship: atomic
     - name: filters
       type:
         list:

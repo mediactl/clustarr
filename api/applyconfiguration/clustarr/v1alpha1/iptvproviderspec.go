@@ -74,6 +74,19 @@ type IPTVProviderSpecApplyConfiguration struct {
 	// IPTVChannel's spec.epg.channelID, so a change of guide needs the
 	// lineup's ids mapped to the new guide's. Unset, the panel's xmltv.php.
 	GuideURL *string `json:"guideURL,omitempty"`
+	// ExtraGuideURLs are further XMLTV guides fetched beside the guide
+	// (guideURL's, or the panel's xmltv.php), plain or gzip (owner,
+	// 2026-12-14: iptv-epg.org's GB and CA guides for Sky Sports, TNT
+	// Sports, TSN, Sportsnet and Crave, which its US guide lacks). They
+	// serve only the channels an IPTVChannel names by spec.epg.channelID:
+	// no channel is mapped to one of theirs by tvg-id or name, so a name
+	// they share with the guide (Bloomberg.us, Bloomberg.uk) leaves the
+	// guide's mapping as it was. The guide wins an id both hold
+	// programmes for; the panel's fallback comes after them. Each is best
+	// effort: a failed fetch keeps its last good copy, or none, and never
+	// fails the guide. "{username}" and "{password}" are replaced as in
+	// guideURL.
+	ExtraGuideURLs []string `json:"extraGuideURLs,omitempty"`
 	// UserAgent is sent with playlist, guide and stream requests. Default
 	// "clustarr".
 	UserAgent *string `json:"userAgent,omitempty"`
@@ -168,6 +181,16 @@ func (b *IPTVProviderSpecApplyConfiguration) WithRefresh(value metav1.Duration) 
 // If called multiple times, the GuideURL field is set to the value of the last call.
 func (b *IPTVProviderSpecApplyConfiguration) WithGuideURL(value string) *IPTVProviderSpecApplyConfiguration {
 	b.GuideURL = &value
+	return b
+}
+
+// WithExtraGuideURLs adds the given value to the ExtraGuideURLs field in the declarative configuration
+// and returns the receiver, so that objects can be build by chaining "With" function invocations.
+// If called multiple times, values provided by each call will be appended to the ExtraGuideURLs field.
+func (b *IPTVProviderSpecApplyConfiguration) WithExtraGuideURLs(values ...string) *IPTVProviderSpecApplyConfiguration {
+	for i := range values {
+		b.ExtraGuideURLs = append(b.ExtraGuideURLs, values[i])
+	}
 	return b
 }
 

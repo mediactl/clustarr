@@ -500,6 +500,11 @@ func (in *IPTVProviderSpec) DeepCopyInto(out *IPTVProviderSpec) {
 		*out = new(v1.Duration)
 		**out = **in
 	}
+	if in.ExtraGuideURLs != nil {
+		in, out := &in.ExtraGuideURLs, &out.ExtraGuideURLs
+		*out = make([]string, len(*in))
+		copy(*out, *in)
+	}
 	if in.PlexGuide != nil {
 		in, out := &in.PlexGuide, &out.PlexGuide
 		*out = new(PlexGuide)
