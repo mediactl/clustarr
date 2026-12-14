@@ -10,8 +10,9 @@
  *   renumbered after every Add and Remove (R6-settings-6). A list of
  *   objects' item is a group whose header reads its position and its
  *   title field's value ("2 · WEB 1080p", "New tier" while empty), kept
- *   live as rows come and go and as the field is typed; its Add may stand
- *   in the section's header, naming its list (R6-owner-tiers).
+ *   live as rows come and go and as the field is typed, its Remove
+ *   trailing that header; its Add may stand in the section's header,
+ *   naming its list (R6-owner-tiers; remove ruling, 2026-12-14).
  * - [data-show-when="path=v1|v2"] hides an element until the input named
  *   path has one of the values ("" for unset); "path!=v1|v2" until it has
  *   none of them; clauses joined by "&" must all hold. [data-option-when]
@@ -92,14 +93,33 @@
     if (remove) {
       var row = remove.closest('[data-row]');
       var from = row && row.parentElement;
+      // An item's Remove trails its header (2026-12-14, remove ruling): the
+      // focus goes to the item that takes its place -- the next one's title,
+      // else the one before, else the list's Add -- never to the page, and
+      // never to another Remove a second Enter would press.
+      var after = null;
+      if (row && row.matches('[data-row-group]') && remove === document.activeElement) {
+        var next = row.nextElementSibling || row.previousElementSibling;
+        after = next && next.querySelector(':scope > [data-row-head] > [data-row-title]');
+        if (!after) {
+          var box = row.closest('[data-rows]');
+          var name = box && box.getAttribute('data-rows');
+          var scope = box && (box.closest('[data-slot="card"]') || box.closest('form'));
+          after = scope && name ? scope.querySelector('[data-add-row="' + name + '"]') : null;
+        }
+      }
       if (row) row.remove();
       if (from) nameRemoves(from);
+      if (after) {
+        if (after.matches('[data-row-title]')) after.setAttribute('tabindex', '-1');
+        after.focus({ preventScroll: true });
+      }
     }
   });
 
   // A row's Remove names its row, out of context as VoiceOver lists it
   // (HIG Accessibility): "Remove row {n} of {field label}", n counted from
-  // 1 in its [data-rows-list]; a map's visible word stays "Remove". An item
+  // 1 in its [data-rows-list]; the visible word stays "Remove". An item
   // of a list of objects is "Remove tier {n}, {its name}" and its header's
   // number is renewed with it (R6-owner-tiers). A row list
   // (and a map's pairs, a quality profile's tiers) is renumbered whenever
