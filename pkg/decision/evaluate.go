@@ -342,6 +342,13 @@ func evaluateOne(ctx context.Context, t Target, originalLanguage string, an audi
 			parsed, err = bp, nil
 		}
 	}
+	// A book's name no shape reads, or one whose shape reads as another
+	// book, is read against the book the search asked for (bookNamed).
+	if err != nil || (parsed.Book != nil && bookRejection(t.Identity, idx, parsed) != nil) {
+		if bp := bookNamed(t, rel.Title); bp != nil {
+			parsed, err = bp, nil
+		}
+	}
 	if err != nil {
 		logging.FromContext(ctx).Debug("decision: release title did not parse", "title", rel.Title, "err", err)
 		return Decision{
