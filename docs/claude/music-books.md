@@ -855,8 +855,12 @@ Found and fixed, each with a test that fails without it:
     (`rename.organizeBound`): the Comic's folder is the thing renamed and
     nothing stands between it and the root, the shape that held every
     audiobook part under D19's own-folder bound. My reading of the
-    owner's line, not a ruling of its own. Root `comics` on talos has
-    neither switch on (2026-12-14); turning them on is the owner's.
+    owner's line, not a ruling of its own. Root `comics` on talos had
+    neither switch on; asked, the owner turned both on ("Yes, turn both
+    on", 2026-12-14 13:59:11Z, cluster-bootstrap `6f9bcad`) and the 69
+    files in the old folders (51 Transmetropolitan, 14 Hellblazer, 4
+    Spider-Man) were in the folders with the year 22 s later, the old
+    folders pruned.
 - **Not built: non-video import lists.** A movie or series list may follow
   Trakt, Plex, TMDB, mdblist, StevenLu or an IMDb CSV; an album, book,
   audiobook or comic list only another *arr or clustarr (`spec.arr`).

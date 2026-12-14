@@ -1779,8 +1779,9 @@ recorded here.
     search of each of the seven issues still wanted found three to five
     approved releases, every one a two-digit name ("Transmetropolitan 55
     (2002)"), and all seven were imported by 13:54Z: 60 files of 60, nine
-    in the folder with the year and 51 in the old one, which no root
-    switch moves yet. Every comic's `status.path` had its year two
+    in the folder with the year and 51 in the old one until the owner
+    turned the root's two switches on at 13:59Z (`music-books.md`), when
+    they followed. Every comic's `status.path` had its year two
     minutes after the manager's start. Not seen on talos: the automatic
     search's fallback, and the pick's message.
   - *A download intent is one annotation an owner, and a second one
@@ -1791,7 +1792,8 @@ recorded here.
     files had just come down again. Removed with its data kept, it left
     `/data/usenet/complete/comic/transmetropolitan-5f5d527848-518b539193`
     (issue 4, a copy of the file the library has) with no grab to remove
-    it. Read an entry's `outputPath` and the engine's log before removing
+    it; the owner said to delete it, done from a throwaway pod on the NAS
+    claim at 14:00Z. Read an entry's `outputPath` and the engine's log before removing
     it, post one intent at a time, and wait for it to be read. A person
     clicking Remove on two rows of one item within the manager's pass
     would lose the first the same way; not fixed.
