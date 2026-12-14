@@ -346,6 +346,7 @@ func (w *Worker) handleSearchTask(ctx context.Context, span trace.Span, m events
 		more = append(more, issueAsStored(req, snap.IDs, task)...)
 		more = append(more, issueAlternates(req, snap.IDs, snap.Target.Identity.Titles, task)...)
 		more = append(more, bookTitleAlone(req, snap.IDs)...)
+		more = append(more, bookTitleShort(req, snap.IDs)...)
 		resp, err = w.searchLive(ctx, m, task, req, more...)
 	}
 	if err != nil {
