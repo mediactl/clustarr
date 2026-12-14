@@ -251,7 +251,9 @@ spec:
                       OrganizeFolders lets the rename pass move a non-video file whose
                       canonical path lies in another folder strictly under its container's
                       folder -- an album track under its Artist's folder, a book under its
-                      Author's, a part under its Audiobook's, an issue under its Comic's --
+                      Author's, a part under its Audiobook's author's (the first folder of
+                      the audiobook's below the root, so a part follows a book whose own
+                      folder was renamed), an issue under its Comic's --
                       into that folder, creating it, with the file's sidecars, and pruning
                       the empty folders it left up to the container's folder (the 2026-11-10
                       non-video libraries design's D19; Lidarr's rename moves a track into

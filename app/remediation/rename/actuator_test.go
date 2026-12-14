@@ -141,10 +141,11 @@ func TestRenameModeReadsRenameFilesForEveryKindAndRenameTranscodedForVideoOnly(t
 // the actuator: a root with renameFiles and organizeFolders renames a
 // non-video file with RenameOrganize, bounded by its container's folder from
 // rootFolderRef's walk -- an Album's Artist's, a Book's Author's or its own,
-// an Audiobook's own, an Issue's Comic's -- and only while that folder is
-// known and strictly under the root (an Artist whose name has not arrived
-// has the root itself as its folder). A video file, a root without the
-// field, and the field without renameFiles never organize.
+// an Audiobook's author's (the first folder of its own below the root; its
+// own when that is directly under the root), an Issue's Comic's -- and only
+// while that folder is known and strictly under the root (an Artist whose
+// name has not arrived has the root itself as its folder). A video file, a
+// root without the field, and the field without renameFiles never organize.
 func TestRenameModeOrganizesANonVideoFileInsideItsContainer(t *testing.T) {
 	organize := catalogv1alpha1.NamingSpec{RenameFiles: ptr.To(true), OrganizeFolders: ptr.To(true)}
 	root := func(name, path string, kind catalogv1alpha1.RootFolderKind, naming catalogv1alpha1.NamingSpec) *catalogv1alpha1.RootFolder {
@@ -190,6 +191,18 @@ func TestRenameModeOrganizesANonVideoFileInsideItsContainer(t *testing.T) {
 			ObjectMeta: objMeta("guards-audio"), Spec: catalogv1alpha1.AudiobookSpec{ASIN: "B1", RootFolderRef: "audiobooks"},
 			Status: catalogv1alpha1.AudiobookStatus{Path: "/data/media/audiobooks/Terry Pratchett/Guards! Guards!"},
 		},
+		&catalogv1alpha1.Audiobook{
+			ObjectMeta: objMeta("mort-audio"), Spec: catalogv1alpha1.AudiobookSpec{ASIN: "B2", RootFolderRef: "audiobooks"},
+			Status: catalogv1alpha1.AudiobookStatus{Path: "/data/media/audiobooks/Terry Pratchett/Discworld/4 - 1987 - Mort"},
+		},
+		&catalogv1alpha1.Audiobook{
+			ObjectMeta: objMeta("flat-audio"), Spec: catalogv1alpha1.AudiobookSpec{ASIN: "B3", RootFolderRef: "audiobooks"},
+			Status: catalogv1alpha1.AudiobookStatus{Path: "/data/media/audiobooks/Small Gods"},
+		},
+		&catalogv1alpha1.Audiobook{
+			ObjectMeta: objMeta("unnamed-audio"), Spec: catalogv1alpha1.AudiobookSpec{ASIN: "B4", RootFolderRef: "audiobooks"},
+			Status: catalogv1alpha1.AudiobookStatus{Path: "/data/media/audiobooks"},
+		},
 		&catalogv1alpha1.Comic{
 			ObjectMeta: objMeta("saga"), Spec: catalogv1alpha1.ComicSpec{Source: catalogv1alpha1.ComicSourceComicVine, SourceID: "1", RootFolderRef: "comics"},
 			Status: catalogv1alpha1.ComicStatus{Path: "/data/media/comics/Saga (2012)"},
@@ -222,9 +235,24 @@ func TestRenameModeOrganizesANonVideoFileInsideItsContainer(t *testing.T) {
 			organized("/data/media/books/Dune"),
 		},
 		{
-			"an audiobook part inside its audiobook's folder",
+			"an audiobook part inside its author's folder",
 			commonv1.MediaRef{Kind: commonv1.MediaKindAudiobook, Name: "guards-audio"},
-			organized("/data/media/audiobooks/Terry Pratchett/Guards! Guards!"),
+			organized("/data/media/audiobooks/Terry Pratchett"),
+		},
+		{
+			"a part of an audiobook in a series, inside its author's folder still",
+			commonv1.MediaRef{Kind: commonv1.MediaKindAudiobook, Name: "mort-audio"},
+			organized("/data/media/audiobooks/Terry Pratchett"),
+		},
+		{
+			"an audiobook directly under the root, inside its own folder",
+			commonv1.MediaRef{Kind: commonv1.MediaKindAudiobook, Name: "flat-audio"},
+			organized("/data/media/audiobooks/Small Gods"),
+		},
+		{
+			"an audiobook whose folder is the root itself",
+			commonv1.MediaRef{Kind: commonv1.MediaKindAudiobook, Name: "unnamed-audio"},
+			renameAs{on: true, mode: specwrite.RenameWhole, organizes: true},
 		},
 		{
 			"an issue inside its comic's folder",
@@ -530,6 +558,122 @@ func TestAnAudiobookPartMovesUpIntoItsAudiobooksFolder(t *testing.T) {
 	assert.NoFileExists(t, from)
 	assert.NoDirExists(t, filepath.Dir(from), "the disc folder the move emptied is pruned")
 	assert.DirExists(t, book)
+}
+
+// TestAnAudiobookPartFollowsItsBookUnderItsAuthorsFolder: an Audiobook's
+// folder is named by its series, position, year, title and readers, so the
+// folder itself is renamed when one of them changes -- the owner's
+// full-cast edition lost its fifteen readers (2026-12-13) -- and the part is
+// then in a folder beside the one the book has now. Under RenameOrganize
+// it moves there, bounded by the author's folder: the folder it left is
+// pruned once empty and kept while something is still in it, and a move
+// that would leave the author's folder, or an audiobook stored directly
+// under the root, is held as before.
+func TestAnAudiobookPartFollowsItsBookUnderItsAuthorsFolder(t *testing.T) {
+	const (
+		series  = "J.K. Rowling/Harry Potter (Full-Cast Editions)"
+		oldBook = series + "/2 - 2025 - Harry Potter and the Chamber of Secrets (Full-Cast Edition) Hugh Laurie, Matthew Macfadyen, Kit Harington, Riz Ahmed, M"
+		newBook = series + "/2 - 2025 - Harry Potter and the Chamber of Secrets (Full-Cast Edition)"
+		newName = "2 - 2025 - Harry Potter and the Chamber of Secrets (Full-Cast Edition).m4b"
+	)
+	for _, tc := range []struct {
+		name string
+		// from and to are the part's path and the path catalog proposes,
+		// book the Audiobook's status.path, all below the root; left is a
+		// file beside the part that stays behind, "" for none.
+		from, to, book, left string
+		moved, pruned        bool
+	}{
+		{
+			name: "into the folder the book has now, the old one pruned",
+			from: oldBook + "/Harry Potter and the Chamber of Secrets (Full-Cast Edition).m4b", to: newBook + "/" + newName, book: newBook,
+			moved: true, pruned: true,
+		},
+		{
+			name: "the folder it left is kept while a file is still in it",
+			from: oldBook + "/Harry Potter and the Chamber of Secrets (Full-Cast Edition).m4b", to: newBook + "/" + newName, book: newBook,
+			left: "album.nfo", moved: true,
+		},
+		{
+			name: "into the series folder the book gained",
+			from: "Terry Pratchett/Mort/Mort.m4b", to: "Terry Pratchett/Discworld/4 - 1987 - Mort/4 - 1987 - Mort.m4b",
+			book: "Terry Pratchett/Discworld/4 - 1987 - Mort", moved: true, pruned: true,
+		},
+		{
+			name: "never out of the author's folder",
+			from: "J.K. Rowling/Harry Potter/1 - Stone/Stone.m4b", to: "Joanne Rowling/Harry Potter/1 - Stone/1 - Stone.m4b",
+			book: "Joanne Rowling/Harry Potter/1 - Stone",
+		},
+		{
+			name: "an audiobook directly under the root keeps its own folder as the bound",
+			from: "Small Gods (old)/Small Gods.m4b", to: "Small Gods/Small Gods.m4b", book: "Small Gods",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			lib := t.TempDir()
+			from, to := filepath.Join(lib, tc.from), filepath.Join(lib, tc.to)
+			require.NoError(t, os.MkdirAll(filepath.Dir(from), 0o755))
+			require.NoError(t, os.WriteFile(from, []byte("one part"), 0o644))
+			if tc.left != "" {
+				require.NoError(t, os.WriteFile(filepath.Join(filepath.Dir(from), tc.left), []byte("<album/>"), 0o644))
+			}
+			info, err := os.Stat(from)
+			require.NoError(t, err)
+			mf := &catalogv1alpha1.MediaFile{
+				ObjectMeta: objMeta("part"),
+				Spec: catalogv1alpha1.MediaFileSpec{
+					MediaRef: commonv1.MediaRef{Kind: commonv1.MediaKindAudiobook, Name: "book"},
+					Path:     from, SizeBytes: info.Size(), ModTime: metav1.NewTime(info.ModTime()),
+				},
+				Status: catalogv1alpha1.MediaFileStatus{
+					Naming: &catalogv1alpha1.NamingStatus{ExpectedPath: to},
+					Conditions: []metav1.Condition{
+						{Type: catalogv1alpha1.ConditionNamingCurrent, Status: metav1.ConditionFalse, Reason: "Stale"},
+						{Type: catalogv1alpha1.MediaFileConditionReady, Status: metav1.ConditionTrue, Reason: "Ready"},
+						{Type: catalogv1alpha1.MediaFileConditionProbed, Status: metav1.ConditionTrue, Reason: "Probed"},
+					},
+				},
+			}
+			mf.UID = "uid-part"
+			c := fake.NewClientBuilder().WithScheme(k8s.MustNewScheme()).WithStatusSubresource(&catalogv1alpha1.MediaFile{}).WithObjects(
+				&catalogv1alpha1.RootFolder{ObjectMeta: objMeta("audiobooks"), Spec: catalogv1alpha1.RootFolderSpec{
+					Path: lib, Kind: catalogv1alpha1.RootFolderKindAudiobook,
+					Naming: catalogv1alpha1.NamingSpec{RenameFiles: new(true), OrganizeFolders: new(true)},
+				}},
+				&catalogv1alpha1.Audiobook{
+					ObjectMeta: objMeta("book"), Spec: catalogv1alpha1.AudiobookSpec{ASIN: "B1", RootFolderRef: "audiobooks"},
+					Status: catalogv1alpha1.AudiobookStatus{Path: filepath.Join(lib, tc.book)},
+				},
+				mf,
+			).Build()
+			rec := k8sevents.NewFakeRecorder(16)
+
+			_, err = New(Options{Recorder: rec}).Act(t.Context(), &remediation.Env{Reader: c, APIReader: c}, c, mf)
+			require.NoError(t, err)
+			evs := drain(rec)
+			var got catalogv1alpha1.MediaFile
+			require.NoError(t, c.Get(t.Context(), client.ObjectKeyFromObject(mf), &got))
+			if !tc.moved {
+				held := withPrefix(evs, "Normal Held")
+				require.Len(t, held, 1, "%v", evs)
+				assert.Contains(t, held[0], "the move would leave")
+				assert.FileExists(t, from)
+				assert.NoFileExists(t, to)
+				assert.Equal(t, from, got.Spec.Path)
+				return
+			}
+			assert.Len(t, withPrefix(evs, "Normal Renamed"), 1, "%v", evs)
+			assert.FileExists(t, to)
+			assert.NoFileExists(t, from)
+			assert.Equal(t, to, got.Spec.Path)
+			if tc.pruned {
+				assert.NoDirExists(t, filepath.Dir(from), "the folder the move emptied is pruned")
+			} else {
+				assert.FileExists(t, filepath.Join(filepath.Dir(from), tc.left), "what the part left behind is not the move's to remove")
+			}
+			assert.DirExists(t, filepath.Join(lib, strings.SplitN(tc.from, "/", 2)[0]), "the author's folder is never pruned")
+		})
+	}
 }
 
 // TestASymbolicLinkWhereTheAlbumFolderWouldBeIsARememberedCollision: an
