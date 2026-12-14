@@ -594,6 +594,32 @@ with the plan's per-task "Done" notes naming every leftover). The shape:
     engine reporting missing articles: the one post of it is incomplete on
     every provider. Prisoner of Azkaban's search answered nothing, as
     above. Plex had not scanned the new folders when this was written.
+  - **A title asked in 40 characters or more is asked in short too
+    (2026-12-14; built, not pushed, not on talos).** Owner: "Determine why
+    we still get no results for Prisoner of Azkaban despite the following
+    nzbgeek release existing:
+    J.K.Rowling.Harry.Potter.and.the.Prisoner.of.Azkaban.Full.Cast.Edition.2026.WEB.AAC.AUDiOBOOK-SOCiAL-AsRequested".
+    nzbgeek holds it (18 November 2026, cat 3030, 1.4 GB) and every word of
+    its name finds it, two at a time. It came back to every query of its
+    words of 39 characters or fewer ("Harry Potter Prisoner Azkaban Full
+    Cast", 39; "K Rowling Harry Potter Prisoner Azkaban", 39) and to none
+    of 40 or more, whichever words they were ("Harry Potter and the
+    Prisoner of Azkaban", 40; "the Prisoner of Azkaban Full Cast Edition",
+    41). The search's two requests are 70 and 58 characters. Three other
+    dot-named posts of 12 and 13 December had the same edge (Infinite Jest:
+    returned at 39, not at 40); posts of September and before, and a recent
+    one named with spaces, came back to queries of 53 to 60. What nzbgeek
+    does at 40 is not visible from outside. `search.bookTitleShort` is a
+    further request of a book's or an audiobook's live search whose
+    title-alone text is 40 or more: its words in order without the stop
+    words (`decision.TitleStopWord`), as many as stay under 40 ("Harry
+    Potter Prisoner Azkaban Full Cast", which returned that one post). The
+    identity check refuses what else a shorter text brings. Not asked of
+    the release index, which has no such edge. Mine, to be told otherwise:
+    asked by every such search, automatic ones too, so a long-titled book
+    costs each indexer a third query; and the length is counted in bytes.
+    Albums and comics were not probed: the newest music posts are named
+    with spaces and hyphens, which long queries do return.
   - **Seen there, not this change's.** The Hobbit landed under `J. R. R.
     Tolkien/` (Audible's spelling) while the author's row holds `J.R.R.
     Tolkien/`, where The Silmarillion was put by hand: two folders, so two
@@ -601,13 +627,8 @@ with the plan's per-task "Done" notes naming every leftover). The shape:
     British title ("Philosopher's Stone"), which is another Audible item
     and no title of the American one.
   - **Not covered.** The root scan still reads a name by its shape alone
-    (`rescan.MatchBook`; the scanner never guesses). nzbgeek answers
-    neither request for the one Full-Cast Prisoner of Azkaban it holds
-    (`J.K.Rowling.Harry.Potter.and.the.Prisoner.of.Azkaban.Full.Cast.Edition.2026.WEB.AAC.AUDiOBOOK-SOCiAL-AsRequested`,
-    returned for "Prisoner of Azkaban Full Cast Edition" and for "Harry
-    Potter Full Cast Edition" but not for the title whole, with or without
-    its stop words); the reading takes it when it is listed, and the feed
-    would have matched it on the day it was posted.
+    (`rescan.MatchBook`; the scanner never guesses). An album's and a
+    comic's long text were not asked of nzbgeek (next bullet).
   - **Tests:** `TestABookIsReadAgainstTheBookSearchedFor` (the names the two
     indexers held, and what stays refused),
     `TestABookReadAgainstItsSearchKeepsWhatItsNameSays`, `TestBookWords`,
@@ -618,7 +639,13 @@ with the plan's per-task "Done" notes naming every leftover). The shape:
     head rule and the short-title rule, the refusals of each fail; without
     the narrator rule and without "Unabr", the names that need them fail;
     with any year taken for the item's, and with none, the year cases
-    fail. The two request tests were not falsified. The feed:
+    fail. The two request tests were not falsified. The short request:
+    `TestALongBookTitleIsAskedForInShortToo` (fails with the stop words
+    kept, with a text of exactly 40 let through, and with a title of
+    exactly 40 not counted long) and the envtest
+    `TestWorkerAsksForALongTitledAudiobookInShortToo`, a whole search
+    against an indexer that answers only a text under 40 (fails without
+    the request in `handleSearchTask`). The feed:
     `TestAnAudiobookNoShapeReadsIsFoundByItsTitle` and the unread names of
     `TestEveryWayAnIndexerNamesABookFindsIt` (each release built by
     `rss.ProjectRelease`), `TestABookIsFiledUnderALeadItsNameGives`, and

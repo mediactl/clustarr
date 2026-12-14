@@ -388,6 +388,95 @@ func TestABookIsAskedForByItsTitleAloneToo(t *testing.T) {
 	require.Empty(t, bookTitleAlone(noAuthor, TargetIDs{Title: "Beowulf"}))
 }
 
+// TestALongBookTitleIsAskedForInShortToo: on 2026-12-14 nzbgeek returned
+// "J.K.Rowling.Harry.Potter.and.the.Prisoner.of.Azkaban.Full.Cast.Edition.
+// 2026.WEB.AAC.AUDiOBOOK-SOCiAL-AsRequested" to every query of its words
+// under 40 characters and to none of 40 or more (owner: "Determine why we
+// still get no results for Prisoner of Azkaban despite the following
+// nzbgeek release existing"). The search's two requests were 70 and 58
+// characters long.
+func TestALongBookTitleIsAskedForInShortToo(t *testing.T) {
+	audiobook := func(title string) TargetIDs {
+		return nonVideoIDs(AudiobookIdentity(&catalogv1alpha1.Audiobook{Status: catalogv1alpha1.AudiobookStatus{
+			Metadata: &catalogv1alpha1.AudiobookMetadata{
+				Title: title, Authors: []catalogv1alpha1.NamedRef{{Name: "J.K. Rowling", ASIN: "B000AP9A6K"}},
+			},
+		}}))
+	}
+	short := func(kind commonv1.MediaKind, ids TargetIDs) []string {
+		var texts []string
+		for _, r := range bookTitleShort(BuildSearchRequest("ns", kind, ids, 100, false, nil, nil), ids) {
+			texts = append(texts, r.Text)
+		}
+		return texts
+	}
+
+	ids := audiobook("Harry Potter and the Prisoner of Azkaban (Full-Cast Edition)")
+	req := BuildSearchRequest("ns", commonv1.MediaKindAudiobook, ids, 100, false, nil, nil)
+	require.Len(t, req.Text, 70)
+	alone := bookTitleAlone(req, ids)
+	require.Len(t, alone, 1)
+	require.Len(t, alone[0].Text, 58)
+	more := bookTitleShort(req, ids)
+	require.Len(t, more, 1, "an automatic search asks in short too")
+	require.Equal(t, "Harry Potter Prisoner Azkaban Full Cast", more[0].Text, "the 39 characters nzbgeek answered with the post")
+	require.Equal(t, req.Categories, more[0].Categories)
+	require.Equal(t, req.Kind, more[0].Kind)
+
+	tests := []struct {
+		name  string
+		kind  commonv1.MediaKind
+		ids   TargetIDs
+		texts []string
+	}{
+		{
+			"a title of exactly 40 characters is long",
+			commonv1.MediaKindAudiobook, audiobook("Harry Potter and the Prisoner of Azkaban"),
+			[]string{"Harry Potter Prisoner Azkaban"},
+		},
+		{
+			"one of 39 is asked whole by the title-alone request",
+			commonv1.MediaKindAudiobook, audiobook("Harry Potter and the Chamber of Secrets"), nil,
+		},
+		{
+			"Audible's place in the series counts for nothing",
+			commonv1.MediaKindAudiobook, audiobook("Harry Potter and the Sorcerer's Stone, Book 1"), nil,
+		},
+		{
+			"the short text ends before the word that would reach 40",
+			commonv1.MediaKindAudiobook, audiobook("Harry Potter and the Order of the Phoenix (Full-Cast Edition)"),
+			[]string{"Harry Potter Order Phoenix Full Cast"},
+		},
+		{
+			"and before the word that would make exactly 40",
+			commonv1.MediaKindBook,
+			TargetIDs{Title: "Extremely Loud Incredibly Close Stranger Things", Creator: "Nobody"},
+			[]string{"Extremely Loud Incredibly Close"},
+		},
+		{
+			"a book with no author is asked in short as well",
+			commonv1.MediaKindBook,
+			TargetIDs{Title: "The Rise and Fall of the Third Reich: A History of Nazi Germany"},
+			[]string{"Rise Fall Third Reich History Nazi"},
+		},
+		{
+			"an album is asked as it is",
+			commonv1.MediaKindAlbum,
+			TargetIDs{Title: "The Rise and Fall of Ziggy Stardust and the Spiders from Mars", Creator: "David Bowie"},
+			nil,
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got := short(tc.kind, tc.ids)
+			require.Equal(t, tc.texts, got)
+			for _, text := range got {
+				require.Less(t, len(text), 40)
+			}
+		})
+	}
+}
+
 // TestAnAudiobookIsKnownWithoutItsSeriesNumber: Audible's "..., Book 1" is
 // the same book, so the title without it identifies the item too.
 func TestAnAudiobookIsKnownWithoutItsSeriesNumber(t *testing.T) {

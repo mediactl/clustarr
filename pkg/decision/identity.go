@@ -575,6 +575,12 @@ var umlauts = strings.NewReplacer("ä", "ae", "ö", "oe", "ü", "ue", "Ä", "Ae"
 // TRAILING article and turns "&" into nothing.
 var titleStopWords = map[string]bool{"a": true, "an": true, "the": true, "and": true, "or": true, "of": true}
 
+// TitleStopWord reports whether word is one a title's comparison drops
+// (titleStopWords), in either case. A search's short text leaves the same
+// words out (the search worker's bookTitleShort): what the comparison does
+// not read, a query need not ask for.
+func TitleStopWord(word string) bool { return titleStopWords[strings.ToLower(word)] }
+
 // romanNumerals folds a standalone roman-numeral token into its arabic form,
 // the job Radarr's _arabicRomanNumeralMappings does in
 // TryGetMovieBySearchCriteria: "Rocky II" and "Rocky 2" are one film. It is
