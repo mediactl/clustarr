@@ -60,7 +60,8 @@ func Path(root *catalogv1alpha1.RootFolder, folderOverride *string, c naming.Con
 // every credited author and narrator. Joining with ", " is the same
 // judgment call FileState's doc comment makes elsewhere in this package --
 // not spec-mandated, documented here so a future task can change it in one
-// place. AudiobookMetadata.Series is already a single SeriesLink (not a
+// place. The narrators' one place is catalogctx.NarratorToken, which names
+// a reader or three and no cast (2026-12-13). AudiobookMetadata.Series is already a single SeriesLink (not a
 // list): app/catalog/metadata/patch.go's buildAudiobookMetadataAC collapses
 // the provider's series list onto it before this ever runs, so there is no
 // further selection to make here.
@@ -72,7 +73,7 @@ func namingContext(spec catalogv1alpha1.AudiobookSpec, meta *catalogv1alpha1.Aud
 
 	ctx.BookTitle = meta.Title
 	ctx.AuthorName = joinNames(meta.Authors)
-	ctx.Narrator = strings.Join(meta.Narrators, ", ")
+	ctx.Narrator = catalogctx.NarratorToken(meta.Narrators)
 	if meta.ReleaseDate != nil {
 		// .UTC() before .Year(), deliberately: metav1.Time.UnmarshalJSON
 		// (k8s.io/apimachinery) calls pt.Local() on every value that has

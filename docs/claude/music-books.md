@@ -734,13 +734,31 @@ Found and fixed, each with a test that fails without it:
     it has none, so the planner still reads it as current. Its repair is a
     rename on disk to a name ending `.m4b` and a scan of the root; the
     frozen `quality: M4B` would let the planner propose it, not built.
-  - **Open, the owner's: the cast in the name.** A cut name still loses its
-    tail, and the tail of a many-part audiobook's name is its part number
-    (`{ (PartNumber:00)}`): twelve parts of a full-cast edition render one
-    path, which importplan refuses (the import is held, nothing is
-    overwritten). The cure is the narrator token not carrying a whole cast
-    (none, or the first, past some count), which renames folders already
-    written, so it waits for a ruling.
+  - **A cast is not in the name (owner, 2026-12-13: "No, the whole cast
+    should not go in the name").** `{Narrator}` renders an audiobook's
+    narrators while there are at most three, and nothing past that
+    (`catalogctx.NarratorToken`, `MaxNamedNarrators`): the token tells one
+    recording of a book from another by its reader, which a cast list does
+    not. Its three fillers call the one function: the Audiobook
+    controller's folder (`namingContext`), the import's folder
+    (`fileimport`) and `catalogctx.Audiobook`. It also ends the worse half
+    of the cut: a many-part book's part number is the tail of its name
+    (`{ (PartNumber:00)}`), so twelve parts of a full-cast edition rendered
+    one path, which importplan refuses. The scanner still reads a folder
+    named by the title and every narrator as the audiobook's
+    (`nonvideo_scan.go`'s title readings), for one written before.
+    Guards: `TestACastIsNotInAnAudiobooksName`,
+    `TestNamingContextNamesNoCast`, and two full-cast cases in
+    `TestImportPlacesNonVideoFilesWhereTheRenameWould` (the import and the
+    loop's planner agree, part number kept).
+  - **What the rule does to folders already written:** the Audiobook
+    controller renders `status.path` on every pass, so a full-cast book's
+    folder becomes the title's alone. Nothing moves a file there unless
+    the root renames (`renameFiles` and `organizeFolders`); the NFO stage
+    writes `album.nfo` and `folder.jpg` into the new folder and leaves the
+    old one's behind. A file left in the old folder keeps its MediaFile,
+    reads `NamingCurrent` False, and is no longer under `status.path` for
+    a scan to match by folder.
 - **Library Genesis, over a third protocol `direct` (2026-12-08, ADR-0031;
   owner: "greatly expand the search horizon for books and audio books ...
   Add complete support for library genesis - using a client that includes

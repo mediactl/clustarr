@@ -564,7 +564,7 @@ func (w *Worker) resolveAudiobook(ctx context.Context, ns, name string) (resolve
 		Kind:       commonv1.MediaKindAudiobook,
 		BookTitle:  meta.Title,
 		AuthorName: strings.Join(names, ", "),
-		Narrator:   strings.Join(meta.Narrators, ", "),
+		Narrator:   catalogctx.NarratorToken(meta.Narrators),
 	}
 	nctx.Year = ReleaseYear(meta.ReleaseDate)
 	if meta.Series != nil {
