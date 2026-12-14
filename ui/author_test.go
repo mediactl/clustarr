@@ -21,9 +21,11 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/types"
 
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 	"github.com/mediactl/clustarr/ui"
@@ -116,4 +118,74 @@ func TestAuthorPageRendersFromTheCardWithoutAReader(t *testing.T) {
 	require.NotContains(t, page, `data-fact="books"`)
 	requireTag(t, page, `data-author-books="0"`)
 	require.Contains(t, page, "Nothing here yet.")
+}
+
+// An author of an audiobook root is the audiobooks' artist (owner,
+// 2026-12-13: "Our audio book library should include author images and
+// metadata like the music library for artist"): carded on the Audiobooks
+// tab and not on Books, its page the author's page with the audiobooks
+// that name it -- each cover its audiobook's page, oldest first -- in place
+// of a Books section, since an author known by an Audible id lists no
+// book, and each of those audiobooks' pages links back to it.
+func TestAnAudiobookAuthorsPageListsItsAudiobooks(t *testing.T) {
+	meta := func(name string) metav1.ObjectMeta {
+		return metav1.ObjectMeta{Name: name, Namespace: "default", UID: types.UID(name + "-uid")}
+	}
+	audiobook := func(name, title, position, author string, released time.Time) *catalogv1.Audiobook {
+		ab := &catalogv1.Audiobook{
+			ObjectMeta: meta(name),
+			Spec:       catalogv1.AudiobookSpec{ASIN: "B0" + strings.ToUpper(name), QualityProfileRef: "audiobook", RootFolderRef: "audio", Monitored: new(true)},
+			Status: catalogv1.AudiobookStatus{Metadata: &catalogv1.AudiobookMetadata{
+				Title: title, Authors: []catalogv1.NamedRef{{Name: "J.K. Rowling", ASIN: "B000AP9A6K"}}, ReleaseDate: new(metav1.NewTime(released)),
+			}},
+		}
+		if position != "" {
+			ab.Status.Metadata.Series = &catalogv1.SeriesLink{Series: "Harry Potter", Position: position}
+		}
+		if author != "" {
+			ab.Spec.AuthorRef = new(author)
+		}
+		return ab
+	}
+	srv := ui.NewServer(t.Context(), libraryOpts(t, "default",
+		&catalogv1.RootFolder{
+			ObjectMeta: meta("audio"),
+			Spec:       catalogv1.RootFolderSpec{Path: "/data/audio", Kind: catalogv1.RootFolderKindAudiobook},
+		},
+		&catalogv1.Author{
+			ObjectMeta: meta("rowling"),
+			Spec:       catalogv1.AuthorSpec{ASIN: "B000AP9A6K", QualityProfileRef: "audiobook", RootFolderRef: "audio", Monitored: new(true)},
+			Status: catalogv1.AuthorStatus{Path: "/data/audio/J.K. Rowling", Metadata: &catalogv1.AuthorMetadata{
+				Name: "J.K. Rowling", Overview: "Rowling is the author of the Harry Potter series.",
+			}},
+		},
+		audiobook("chamber", "Harry Potter and the Chamber of Secrets", "2", "rowling", time.Date(2025, time.December, 16, 0, 0, 0, 0, time.UTC)),
+		audiobook("stone", "Harry Potter and the Sorcerer's Stone", "1", "rowling", time.Date(2025, time.November, 4, 0, 0, 0, 0, time.UTC)),
+		audiobook("ickabog", "The Ickabog", "", "", time.Date(2020, time.November, 10, 0, 0, 0, 0, time.UTC)),
+	))
+
+	rec := getPath(t, srv, "/library/default/author/rowling", false)
+	require.Equal(t, http.StatusOK, rec.Code)
+	page := rec.Body.String()
+	requireTag(t, page, `data-author-page="rowling"`, `data-kind="author"`)
+	require.Contains(t, page, ">J.K. Rowling</h1>")
+	require.Contains(t, page, "Rowling is the author of the Harry Potter series.")
+	require.Contains(t, page, `href="/library/audiobooks"`, "its tab is the audiobooks'")
+	require.NotContains(t, page, `data-provider-link="openlibrary"`, "no Open Library key, no link to one")
+
+	requireTag(t, page, `data-section="audiobooks"`, `data-author-audiobooks="2"`)
+	requireTag(t, page, `data-audiobook-tile="stone"`, `href="/library/default/audiobook/stone"`, `preload="mouseover"`)
+	requireTag(t, page, `data-audiobook-tile="chamber"`, `href="/library/default/audiobook/chamber"`)
+	require.Less(t, indexOf(page, `data-audiobook-tile="stone"`), indexOf(page, `data-audiobook-tile="chamber"`), "oldest first")
+	require.Contains(t, page, "Harry Potter #1")
+	require.NotContains(t, page, `data-audiobook-tile="ickabog"`, "an audiobook naming no author is no author's")
+	require.NotContains(t, page, `data-section="books"`, "an author of audiobooks alone has no Books section")
+
+	audiobooks := getPath(t, srv, "/library/audiobooks", false).Body.String()
+	require.Contains(t, audiobooks, `data-ref="default/rowling"`, "the author is carded with the audiobooks")
+	require.Contains(t, audiobooks, `data-ref="default/stone"`)
+	require.NotContains(t, getPath(t, srv, "/library/books", false).Body.String(), `data-ref="default/rowling"`)
+
+	stone := getPath(t, srv, "/library/default/audiobook/stone", false).Body.String()
+	requireTag(t, stone, `data-author-link`, `href="/library/default/author/rowling"`)
 }

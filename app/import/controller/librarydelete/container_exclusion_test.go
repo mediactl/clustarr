@@ -126,6 +126,29 @@ func TestAnArtistOrAuthorDeleteWritesItsExclusion(t *testing.T) {
 	}
 }
 
+// An author known by an Audible id alone -- the one an audiobook's first
+// credit is filed under (2026-12-13) -- has no Open Library key to be
+// excluded by: its exclusion is of kind author under the asin key, which
+// the Audiobook controller reads before it files the author's next
+// audiobook under a new Author (audiobook's ensureAuthor).
+func TestAnAudibleAuthorsDeleteIsKeyedByItsASIN(t *testing.T) {
+	const asin = "B000AP9A6K"
+	ex := deleteWithExclusion(t, containerCase{
+		kind: commonv1.MediaKindAuthor,
+		item: func() client.Object {
+			au := &catalogv1alpha1.Author{
+				Spec:   catalogv1alpha1.AuthorSpec{ASIN: asin, QualityProfileRef: "audiobook", RootFolderRef: "music"},
+				Status: catalogv1alpha1.AuthorStatus{Metadata: &catalogv1alpha1.AuthorMetadata{Name: "J.K. Rowling"}},
+			}
+			au.Namespace, au.Name = "media", names.AudibleAuthor("J.K. Rowling", asin, "music")
+			return au
+		},
+	})
+	assert.Equal(t, catalogv1alpha1.ExclusionKindAuthor, ex.Spec.Kind)
+	assert.Equal(t, map[string]string{catalogv1alpha1.ExclusionIDKeyASIN: asin}, ex.Spec.ExternalIDs)
+	assert.Equal(t, "J.K. Rowling", ex.Spec.Title)
+}
+
 // The box holds (catalogv1alpha1.ExclusionKindFor's promise for an Artist
 // and an Author): the exclusion an Artist's or an Author's delete writes is
 // one the apiserver takes, the importexclusion controller indexes it, and

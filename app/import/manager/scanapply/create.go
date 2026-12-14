@@ -553,9 +553,10 @@ const scannedAuthorLanguage = "en"
 // region the agent resolved its ASIN in (the root's defaults.region when
 // the proposal names none; unset, the CRD's us), with the root's defaults
 // and no add-time search, its files on disk already; linked to its Author
-// (spec.authorRef) when exactly one Author of the namespace is named as the
-// author folder is (audiobookAuthor), as Add New links one. No Author is
-// created.
+// (spec.authorRef) when exactly one Author of this root folder is named as
+// the author folder is (audiobookAuthor), as Add New links one. No Author
+// is created here: the Audiobook controller creates the one its metadata
+// credits.
 func (a *Applier) applyAudiobook(
 	ctx context.Context, ns, name string, c *schema.ItemCreate, root *catalogv1alpha1.RootFolder, folder string,
 ) error {
@@ -579,7 +580,7 @@ func (a *Applier) applyAudiobook(
 	if len(d.Tags) > 0 {
 		spec = spec.WithTags(d.Tags...)
 	}
-	authorRef, err := a.audiobookAuthor(ctx, ns, folder)
+	authorRef, err := a.audiobookAuthor(ctx, ns, root.Name, folder)
 	if err != nil {
 		return err
 	}
@@ -593,12 +594,21 @@ func (a *Applier) applyAudiobook(
 }
 
 // audiobookAuthor is the Author a scanned audiobook links to: the one
-// Author of ns whose metadata name is the author folder's (the first
-// segment of "<author>/<title>"), compared through release.TitleNorm, as Add
-// New compares (ui's authorsNamed). None -- no author folder, no Author of
-// the name, two of it, an Author without metadata yet -- links none, never
-// a guess: the audiobook's Edit dialog links one by hand.
-func (a *Applier) audiobookAuthor(ctx context.Context, ns, folder string) (string, error) {
+// Author of ns under the audiobook's own root folder whose metadata name is
+// the author folder's (the first segment of "<author>/<title>"), compared
+// through release.TitleNorm, as Add New compares (ui's authorsNamed). None
+// -- no author folder, no Author of the name, two of it, an Author without
+// metadata yet -- links none, never a guess: the Audiobook controller files
+// it under the author its metadata credits once that lands
+// (audiobook.CreditedAuthor), and the audiobook's Edit dialog links one by
+// hand.
+//
+// An Author of another root folder is no candidate (2026-12-13): an
+// audiobook's author is the artist of its own library, whose folder holds
+// the audiobook and takes the artist.nfo and the photo, and an author of
+// books under a book root has neither there. The same person is an Author
+// of each library they are in.
+func (a *Applier) audiobookAuthor(ctx context.Context, ns, rootFolder, folder string) (string, error) {
 	author, _, ok := strings.Cut(folder, "/")
 	if !ok {
 		return "", nil
@@ -613,6 +623,9 @@ func (a *Applier) audiobookAuthor(ctx context.Context, ns, folder string) (strin
 	}
 	var match []string
 	for i := range list.Items {
+		if list.Items[i].Spec.RootFolderRef != rootFolder {
+			continue
+		}
 		if md := list.Items[i].Status.Metadata; md != nil && md.Name != "" && release.TitleNorm(md.Name) == want {
 			match = append(match, list.Items[i].Name)
 		}

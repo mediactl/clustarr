@@ -46,6 +46,10 @@ type AuthorXView struct {
 	Died string
 	// Books are the author's books, in the table's order.
 	Books []BookRow
+	// Audiobooks are the audiobooks that name the author (spec.authorRef),
+	// oldest first: what an author of an audiobook root holds, as an
+	// artist holds albums (2026-12-13).
+	Audiobooks []AudiobookTile
 	// BookCount and BookFileCount are status.bookCount and
 	// status.bookFileCount, the "Books" fact; BookTracked is the books it
 	// tracks (owner, 2026-11-28: only monitored releases), on disk, in
@@ -67,6 +71,26 @@ templ AuthorXPage(v AuthorXView) {
 	@Shell(Chrome{Title: v.Item.Title, Crumbs: itemCrumbs(v.Item), Tab: v.Item.Tab, Prev: v.Detail.Prev, Next: v.Detail.Next}) {
 		@selectionBar(SelectionBar{Action: libraryActionURL(v.Item, "rows/bulk"), Verbs: RowVerbs()})
 		@authorXHero(v)
+		if len(v.Audiobooks) > 0 {
+			<section data-section="audiobooks" data-author-audiobooks={ fmt.Sprint(len(v.Audiobooks)) } class="space-y-3">
+				<h2 data-section-header>Audiobooks <span class="font-normal text-label-2 tabular-nums">{ fmt.Sprint(len(v.Audiobooks)) }</span></h2>
+				<div data-audiobook-grid class="grid grid-cols-3 gap-x-4 gap-y-5 @2xl/page:grid-cols-5 @5xl/page:grid-cols-7">
+					for _, a := range v.Audiobooks {
+						@audiobookTile(a)
+					}
+				</div>
+			</section>
+		}
+		@authorXBooks(v)
+		@bookRegions()
+	}
+}
+
+// authorXBooks is the author's books: the shelf and the list behind it.
+// An author who has audiobooks and no book -- one known by an Audible id,
+// who lists none -- has no Books section at all.
+templ authorXBooks(v AuthorXView) {
+	if len(v.Books) > 0 || len(v.Audiobooks) == 0 {
 		// The section is the row menu's scope (2026-12-13, R4-item-other-1): a
 		// tile opens its Manage row's menu (data-rm-row), closed disclosure
 		// or not.
@@ -88,8 +112,31 @@ templ AuthorXPage(v AuthorXView) {
 			}
 		</section>
 		@leafRowMenu("books-menu", "book")
-		@bookRegions()
 	}
+}
+
+// audiobookTile is one audiobook of an author's shelf: a square cover, as
+// an audiobook's is, its title and its place in its series or its year. It
+// opens the audiobook's own page; it has no Manage row and so no row menu.
+templ audiobookTile(a AudiobookTile) {
+	<a href={ templ.URL(a.URL()) } preload="mouseover" data-audiobook-tile={ a.Name } data-monitored={ fmt.Sprintf("%t", cards.LeafWanted(a.Monitored, a.Phase)) } data-parallax class="group/tile min-w-0">
+		// The art is its slot (style guide §7.5), as an album tile's is.
+		<div data-card-art data-art-slot="audiobook" data-art-empty?={ a.Cover == "" } class="relative aspect-square overflow-hidden rounded-sm shadow-[var(--shadow-1)]">
+			if a.Cover != "" {
+				@artSkeleton()
+				<img src={ templ.URL(a.Cover) } alt="" loading="lazy" class="size-full object-cover"/>
+			} else {
+				<div data-art-none class="line-clamp-3 px-2 text-center text-footnote text-label-2">{ a.DisplayTitle() }</div>
+			}
+			@tileStatus(cards.LeafAvail(a.HasFile, a.Monitored, a.Phase), tileWords(a.HasFile, cards.LeafWanted(a.Monitored, a.Phase)))
+		</div>
+		<div class="mt-1.5 truncate text-footnote font-medium text-label-1">{ a.DisplayTitle() }</div>
+		if a.Series != "" {
+			<div class="truncate text-footnote text-label-2">{ a.Series }</div>
+		} else if len(a.ReleaseDate) >= 4 {
+			<div class="truncate text-footnote text-label-2">{ a.ReleaseDate[:4] }</div>
+		}
+	</a>
 }
 
 // bookTile is one book of an author's cover grid; a right-click or a

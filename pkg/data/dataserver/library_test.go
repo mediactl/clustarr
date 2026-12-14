@@ -239,6 +239,70 @@ func TestTheBooksTabCardsAuthorsAndStandaloneBooks(t *testing.T) {
 	assert.Equal(t, pb.MediaKind_MEDIA_KIND_AUTHOR, resp.GetCards()[1].GetKind())
 }
 
+// An author is carded with the audiobooks while its root folder is an
+// audiobook root (2026-12-13), read at each query as a series' anime root
+// is: the author of an audiobook root is the audiobooks' artist, and an
+// author of books stays on Books. Its page is read by name whichever tab
+// it is on, and its audiobooks are the ones that name it.
+func TestAnAuthorIsCardedWithTheAudiobooksByItsRootFolder(t *testing.T) {
+	r := newRig(t, true, "", "")
+	ctx := t.Context()
+	for name, kind := range map[string]catalogv1.RootFolderKind{"books": catalogv1.RootFolderKindBook, "audio": catalogv1.RootFolderKindAudiobook} {
+		rf := &catalogv1.RootFolder{Spec: catalogv1.RootFolderSpec{Path: "/data/media/" + name, Kind: kind}}
+		rf.Name, rf.Namespace = name, ns
+		require.NoError(t, r.api.Create(ctx, rf))
+	}
+	author := func(name, display, root string, spec catalogv1.AuthorSpec) {
+		spec.QualityProfileRef, spec.RootFolderRef = "any", root
+		au := &catalogv1.Author{Spec: spec}
+		au.Name, au.Namespace = name, ns
+		require.NoError(t, r.api.Create(ctx, au))
+		r.status(au, func() { au.Status.Metadata = &catalogv1.AuthorMetadata{Name: display} })
+	}
+	author("le-guin", "Ursula K. Le Guin", "books", catalogv1.AuthorSpec{OpenLibraryID: "OL1A"})
+	author("rowling", "J.K. Rowling", "audio", catalogv1.AuthorSpec{ASIN: "B000AP9A6K"})
+	audiobook := func(name, title, asin, owner string) {
+		ab := &catalogv1.Audiobook{Spec: catalogv1.AudiobookSpec{ASIN: asin, QualityProfileRef: "any", RootFolderRef: "audio"}}
+		ab.Name, ab.Namespace = name, ns
+		if owner != "" {
+			ab.Spec.AuthorRef = new(owner)
+		}
+		require.NoError(t, r.api.Create(ctx, ab))
+		r.status(ab, func() { ab.Status.Metadata = &catalogv1.AudiobookMetadata{Title: title} })
+	}
+	audiobook("stone", "Harry Potter and the Sorcerer's Stone", "B0F14RPXHR", "rowling")
+	audiobook("dune", "Dune", "B002V1OF70", "")
+
+	tab := func(name string) []string {
+		return manifestNames(r.query(&pb.QueryLibraryRequest{Tab: name, IncludeManifest: true}).GetManifest())
+	}
+	assert.Equal(t, []string{"le-guin"}, tab("books"))
+	assert.Equal(t, []string{"dune", "stone", "rowling"}, tab("audiobooks"), "Dune, Harry Potter, then J.K. Rowling")
+
+	got, err := r.c.Library.GetLibraryItems(ctx, &pb.GetLibraryItemsRequest{Items: []*pb.LibraryItemRef{
+		{Kind: pb.MediaKind_MEDIA_KIND_AUTHOR, Name: "rowling"}, {Kind: pb.MediaKind_MEDIA_KIND_AUTHOR, Name: "le-guin"},
+	}})
+	require.NoError(t, err)
+	require.Len(t, got.GetItems(), 2, "an author is read by name on whichever tab it is carded")
+	assert.Equal(t, "audiobooks", got.GetItems()[0].GetTab())
+	assert.Equal(t, "asin:B000AP9A6K", got.GetItems()[0].GetProviderId(), "known by the Audible id alone")
+	assert.Equal(t, "books", got.GetItems()[1].GetTab())
+
+	theirs, err := r.c.Audiobooks.ListAudiobooks(ctx, &pb.ListAudiobooksRequest{Author: "rowling"})
+	require.NoError(t, err)
+	require.Len(t, theirs.GetAudiobooks(), 1, "the audiobooks that name the author")
+	assert.Equal(t, "stone", theirs.GetAudiobooks()[0].GetId())
+	assert.Equal(t, "rowling", theirs.GetAudiobooks()[0].GetAuthor())
+	every, err := r.c.Audiobooks.ListAudiobooks(ctx, &pb.ListAudiobooksRequest{})
+	require.NoError(t, err)
+	assert.Len(t, every.GetAudiobooks(), 2)
+
+	read, err := r.c.Authors.GetAuthor(ctx, &pb.GetAuthorRequest{Id: "rowling"})
+	require.NoError(t, err)
+	assert.Equal(t, "B000AP9A6K", read.GetAsin())
+	assert.Empty(t, read.GetOpenLibraryId())
+}
+
 // An item's pages, a bulk edit and a collection read items by name, with
 // everything their cards know; the library root counts each tab; Add New
 // asks which ids are held.

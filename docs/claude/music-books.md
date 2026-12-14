@@ -782,6 +782,74 @@ Found and fixed, each with a test that fails without it:
   - Guards: `TestAnAudiobookPartFollowsItsBookUnderItsAuthorsFolder` (the
     owner's folder shapes; fails with the old bound) and the audiobook
     rows of `TestRenameModeOrganizesANonVideoFileInsideItsContainer`.
+- **An audiobook's author is an Author of its own, known by its Audible id
+  (2026-12-13, owner: "Our audio book library should include author images
+  and metadata like the music library for artist"). Built, not deployed,
+  kind proof owed.** Before it an Author existed only by an Open Library
+  key, so an audiobook was linked to one only when a person had added the
+  author for books, and on talos none of the seven was: Plex drew the
+  author with no photo and no summary, though it reads the author's folder
+  as the artist's (`/library/metadata/<artist>` answers `Location
+  /media/audio/J.K. Rowling`), where `artist.nfo` and `artist.jpg` go.
+  - **Identity.** `AuthorSpec` takes `openLibraryID` or `asin` (+ `region`),
+    one of them required (the CEL rule and `pkg/library/validate.go`), `asin`
+    immutable. An Audible Author lists no Books (`syncBooks` answers synced
+    at once) and its document is the Audible author page through Audnexus
+    (`metadata.AuthorIDs`, `Registry.Lookup`'s `AudiobookAuthors` branch):
+    name, biography, photo, genres. Its row is
+    `names.AudibleAuthor(name, asin, rootFolder)`.
+  - **Who creates it.** The Audiobook controller, once the audiobook's own
+    document names its people: `CreditedAuthor` is the first of
+    `status.metadata.authors`, only when it carries an ASIN and
+    `spec.authorRef` is empty; `ensureAuthor` finds the Author of that ASIN
+    under the audiobook's root folder or creates it (the audiobook's
+    region, root and profile, monitored, no owner reference) and
+    `LinkAuthor` sets `spec.authorRef`. A `bookRef` still wins (the Book's
+    author). One Author per (ASIN, root folder).
+  - **Decisions of mine, not the owner's -- flagged to them:**
+    an audiobook's author is an Author **of its own root folder**: the
+    by-name links of the root scan (`audiobookAuthor`) and of Add New
+    (`audiobookAuthorRef`, which now links by ASIN first and asks no
+    lookup) no longer pick an Author of another root, so the same person
+    is one Author per library they are in (the books' Tolkien is not the
+    audiobooks'); an Audiobook whose Author is gone reads its own
+    monitored flag (`itemread.Monitored`: for an audiobook the Author is a
+    link, not an owner); deleting an Audible Author records the
+    ImportExclusion of kind author under the `asin` key
+    (`librarydelete`), and `ensureAuthor` reads it, so a deleted author
+    stays deleted and its audiobooks stay, unlinked.
+  - **What Plex gets.** The NFO stage already wrote `artist.nfo` and
+    `artist.jpg` for an Author under an audiobook root into
+    `Author.status.path`; it now writes them only while one of the author's
+    audiobooks' `status.path` is strictly under that folder
+    (`nfo.HoldsAnAudiobook`), since an author folder nothing is in is no
+    Plex artist. Plex takes them at a refresh of the section.
+  - **The ui.** The data service cards an Author of an audiobook root on
+    the Audiobooks tab (`libraryService.tab`, by root folder as TV and
+    Anime are), `ListAudiobooks` takes `author`, and the author page lists
+    the author's audiobooks as square tiles and drops its Books section
+    when there are audiobooks and no books. **Open with the owner:**
+    authors and audiobooks are carded side by side on the tab; folding the
+    audiobooks under their author, as Books and Music do, is the other
+    layout.
+  - **Known gaps.** An author with no Audible page (Tolkien's
+    `B000AQ1S22` answers 404) gets no document: no name, no folder, no
+    photo, no NFO, and a nameless card. A folder of two authors
+    ("A, B") is no one author's and gets no `artist.nfo`. The author
+    page's spelling of a name differing from the book's credit puts the
+    Author's folder beside the audiobooks' and the guard writes nothing.
+    AuthorStatus counts books only, so the author's card shows no
+    audiobook count. An Audible Author cannot be added from the ui.
+  - Guards: `TestCreditedAuthor`, `TestEnsureAuthor*` (per root, the
+    exclusion, a delete in progress, a lost create race),
+    `TestAnAudiobookIsFiledUnderTheAuthorItCredits` (envtest: the gateway's
+    answer, the Author made once, two audiobooks linked),
+    `TestHandlerWritesAnAudibleAuthorsDocumentFromItsAuthorPage`,
+    `TestAnAuthorKnownByItsASINIsTheAudiobookProviders`,
+    `TestAnAuthorsFolderIsTheArtistsWhileItHoldsAnAudiobook`,
+    `TestAnAudibleAuthorsDeleteIsKeyedByItsASIN`,
+    `TestAnAuthorIsCardedWithTheAudiobooksByItsRootFolder`,
+    `TestAnAudiobookAuthorsPageListsItsAudiobooks`.
 - **Library Genesis, over a third protocol `direct` (2026-12-08, ADR-0031;
   owner: "greatly expand the search horizon for books and audio books ...
   Add complete support for library genesis - using a client that includes

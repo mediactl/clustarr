@@ -368,7 +368,11 @@ func artOnTab(key string, tab cards.Tab) bool {
 		return tab == cards.TabTV || tab == cards.TabAnime
 	case mediakind.Artist:
 		return tab == cards.TabMusic
-	case mediakind.Author, mediakind.Book:
+	case mediakind.Author:
+		// An author is carded with the books or, under an audiobook
+		// root, with the audiobooks: which is the data service's to say.
+		return tab == cards.TabBooks || tab == cards.TabAudiobooks
+	case mediakind.Book:
 		return tab == cards.TabBooks
 	case mediakind.Comic:
 		return tab == cards.TabComics
@@ -379,8 +383,8 @@ func artOnTab(key string, tab cards.Tab) bool {
 }
 
 // libraryKinds are the kinds whose changes move a tab's cards: its items'
-// kinds, and for TV and Anime the root folders, which decide which of the
-// two a series is carded on.
+// kinds, and the root folders where they decide the tab -- which of TV and
+// Anime a series is carded on, and which of Books and Audiobooks an author.
 func libraryKinds(tab cards.Tab) []pb.ResourceKind {
 	switch tab {
 	case cards.TabMovies:
@@ -390,11 +394,11 @@ func libraryKinds(tab cards.Tab) []pb.ResourceKind {
 	case cards.TabMusic:
 		return []pb.ResourceKind{pb.ResourceKind_RESOURCE_KIND_ARTIST}
 	case cards.TabBooks:
-		return []pb.ResourceKind{pb.ResourceKind_RESOURCE_KIND_AUTHOR, pb.ResourceKind_RESOURCE_KIND_BOOK}
+		return []pb.ResourceKind{pb.ResourceKind_RESOURCE_KIND_AUTHOR, pb.ResourceKind_RESOURCE_KIND_BOOK, pb.ResourceKind_RESOURCE_KIND_ROOT_FOLDER}
 	case cards.TabComics:
 		return []pb.ResourceKind{pb.ResourceKind_RESOURCE_KIND_COMIC}
 	case cards.TabAudiobooks:
-		return []pb.ResourceKind{pb.ResourceKind_RESOURCE_KIND_AUDIOBOOK}
+		return []pb.ResourceKind{pb.ResourceKind_RESOURCE_KIND_AUDIOBOOK, pb.ResourceKind_RESOURCE_KIND_AUTHOR, pb.ResourceKind_RESOURCE_KIND_ROOT_FOLDER}
 	}
 	return nil
 }

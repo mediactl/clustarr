@@ -168,13 +168,36 @@ type AuthorMetadata struct {
 }
 
 // AuthorSpec defines the desired state of Author.
+//
+// An author is identified by one provider's key: Open Library's for an
+// author of books, whose works become Books, or Audible's for an author
+// known only through audiobooks (owner, 2026-12-13: "Our audio book library
+// should include author images and metadata like the music library for
+// artist"), who has no Open Library key to be added by and whose
+// Audiobooks name it in spec.authorRef.
+// +kubebuilder:validation:XValidation:rule="has(self.openLibraryID) || has(self.asin)",message="an author is identified by openLibraryID or asin"
 type AuthorSpec struct {
 	// OpenLibraryID is the Open Library author key, e.g. "OL23919A"; it
-	// identifies the author and is immutable.
-	// +required
+	// identifies the author and is immutable. An author it is not set on is
+	// identified by asin, and lists no Books.
+	// +optional
 	// +kubebuilder:validation:Pattern=`^OL[0-9]+A$`
 	// +kubebuilder:validation:XValidation:rule="self == oldSelf",message="openLibraryID is immutable"
-	OpenLibraryID string `json:"openLibraryID"`
+	OpenLibraryID string `json:"openLibraryID,omitempty"`
+
+	// ASIN is the author's Audible ASIN, e.g. "B000AP9A6K", as an
+	// Audiobook's metadata credits it; it identifies an author with no
+	// openLibraryID and is immutable. The metadata gateway reads such an
+	// author's name, biography and photo from the audiobook provider's
+	// author page.
+	// +optional
+	// +kubebuilder:validation:Pattern=`^[0-9A-Z]{10}$`
+	// +kubebuilder:validation:XValidation:rule="self == oldSelf",message="asin is immutable"
+	ASIN string `json:"asin,omitempty"`
+
+	// Region is the Audible marketplace asin belongs to; unset reads as us.
+	// +optional
+	Region AudiobookRegion `json:"region,omitempty"`
 
 	// HardcoverID is the Hardcover author ID, when the author is crosswalked.
 	// +optional

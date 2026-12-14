@@ -28,10 +28,26 @@ import (
 // with apply.
 //
 // AuthorSpec defines the desired state of Author.
+//
+// An author is identified by one provider's key: Open Library's for an
+// author of books, whose works become Books, or Audible's for an author
+// known only through audiobooks (owner, 2026-12-13: "Our audio book library
+// should include author images and metadata like the music library for
+// artist"), who has no Open Library key to be added by and whose
+// Audiobooks name it in spec.authorRef.
 type AuthorSpecApplyConfiguration struct {
 	// OpenLibraryID is the Open Library author key, e.g. "OL23919A"; it
-	// identifies the author and is immutable.
+	// identifies the author and is immutable. An author it is not set on is
+	// identified by asin, and lists no Books.
 	OpenLibraryID *string `json:"openLibraryID,omitempty"`
+	// ASIN is the author's Audible ASIN, e.g. "B000AP9A6K", as an
+	// Audiobook's metadata credits it; it identifies an author with no
+	// openLibraryID and is immutable. The metadata gateway reads such an
+	// author's name, biography and photo from the audiobook provider's
+	// author page.
+	ASIN *string `json:"asin,omitempty"`
+	// Region is the Audible marketplace asin belongs to; unset reads as us.
+	Region *catalogv1alpha1.AudiobookRegion `json:"region,omitempty"`
 	// HardcoverID is the Hardcover author ID, when the author is crosswalked.
 	HardcoverID *string `json:"hardcoverID,omitempty"`
 	// Monitored enables automatic searching and importing for this author.
@@ -70,6 +86,22 @@ func AuthorSpec() *AuthorSpecApplyConfiguration {
 // If called multiple times, the OpenLibraryID field is set to the value of the last call.
 func (b *AuthorSpecApplyConfiguration) WithOpenLibraryID(value string) *AuthorSpecApplyConfiguration {
 	b.OpenLibraryID = &value
+	return b
+}
+
+// WithASIN sets the ASIN field in the declarative configuration to the given value
+// and returns the receiver, so that objects can be built by chaining "With" function invocations.
+// If called multiple times, the ASIN field is set to the value of the last call.
+func (b *AuthorSpecApplyConfiguration) WithASIN(value string) *AuthorSpecApplyConfiguration {
+	b.ASIN = &value
+	return b
+}
+
+// WithRegion sets the Region field in the declarative configuration to the given value
+// and returns the receiver, so that objects can be built by chaining "With" function invocations.
+// If called multiple times, the Region field is set to the value of the last call.
+func (b *AuthorSpecApplyConfiguration) WithRegion(value catalogv1alpha1.AudiobookRegion) *AuthorSpecApplyConfiguration {
+	b.Region = &value
 	return b
 }
 

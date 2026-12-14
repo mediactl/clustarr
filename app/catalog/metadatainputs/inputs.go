@@ -95,7 +95,7 @@ func providerIDs(obj client.Object) map[string]string {
 		// spec.hardcoverID is part of the ask (2026-11-10 design §5.4): a
 		// pin or a change of it re-asks, as the gateway's externalIDs reads
 		// it beside the Open Library key.
-		ids := map[string]string{pkgmetadata.KeyOpenLibraryAuthor: o.Spec.OpenLibraryID}
+		ids := map[string]string(pkgmetadata.AuthorIDs(o.Spec.OpenLibraryID, o.Spec.ASIN, string(o.Spec.Region)))
 		if o.Spec.HardcoverID != nil && strings.TrimSpace(*o.Spec.HardcoverID) != "" {
 			ids[keyHardcover] = strings.TrimSpace(*o.Spec.HardcoverID)
 		}

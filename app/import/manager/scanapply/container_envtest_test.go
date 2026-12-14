@@ -380,17 +380,21 @@ func TestAScanCreatesTheAuthorItsFolderNames(t *testing.T) {
 // (D16) and, unlike a container, records each part the observation names
 // against it, with its part index: the audiobook is its files' own item.
 // The Audiobook is pinned to the two-segment folder, takes the region the
-// agent resolved its ASIN in, and links the one Author of the namespace
-// named as the author folder is (release.TitleNorm, Add New's rule); a
-// namespace with two Authors of the name links none, and creates no Author.
+// agent resolved its ASIN in, and links the one Author of its own root
+// folder named as the author folder is (release.TitleNorm, Add New's rule;
+// an Author of another root folder is no candidate, 2026-12-13); a root
+// with two Authors of the name links none, and the create makes no Author.
 func TestAScanCreatesTheAudiobookAndRecordsItsParts(t *testing.T) {
 	e := newScanEnv(t, "scanapply-audiobook")
 	audio := e.root("audio", catalogv1alpha1.RootFolderKindAudiobook, catalogv1alpha1.RootDefaults{
 		QualityProfileRef: "spoken", Region: catalogv1alpha1.AudiobookRegionUS,
 	})
-	e.author("tolkien", "OL26320A", "J. R. R. Tolkien")
-	e.author("le-guin", "OL31467A", "Ursula K. Le Guin")
-	e.author("le-guin-dup", "OL31468A", "Ursula K. Le Guin")
+	e.author(audio.Name, "tolkien", "OL26320A", "J. R. R. Tolkien") //nolint:dupword // the author's initials
+	// The same person as an author of books, under a book root, is no
+	// candidate: were it one, two Authors of the name would link none.
+	e.author("books", "tolkien-of-books", "OL26321A", "J. R. R. Tolkien") //nolint:dupword // the author's initials
+	e.author(audio.Name, "le-guin", "OL31467A", "Ursula K. Le Guin")
+	e.author(audio.Name, "le-guin-dup", "OL31468A", "Ursula K. Le Guin")
 	for part := int32(1); part <= 2; part++ {
 		require.NoError(t, e.observe(audio, fmt.Sprintf("J.R.R. Tolkien/The Hobbit/The Hobbit - Part %d.m4b", part),
 			hobbitAt(audio.Name), &schema.FrozenFields{PartIndex: part}))
@@ -401,7 +405,7 @@ func TestAScanCreatesTheAudiobookAndRecordsItsParts(t *testing.T) {
 	require.NoError(t, e.c.Get(e.ctx, types.NamespacedName{Namespace: e.ns, Name: name}, &ab))
 	assert.Equal(t, ptr.To("J.R.R. Tolkien/The Hobbit"), ab.Spec.Folder)
 	assert.Equal(t, catalogv1alpha1.AudiobookRegionUK, ab.Spec.Region, "the region the ASIN was resolved in")
-	assert.Equal(t, ptr.To("tolkien"), ab.Spec.AuthorRef, "the one Author of the author folder's name")
+	assert.Equal(t, new("tolkien"), ab.Spec.AuthorRef, "the one Author of the author folder's name under this root folder")
 	assert.Equal(t, "spoken", ab.Spec.QualityProfileRef)
 	assert.Equal(t, ptr.To(true), ab.Spec.Monitored)
 	assert.Equal(t, ptr.To(false), ab.Spec.AddOptions.SearchForMissing)
@@ -434,7 +438,7 @@ func TestAScanCreatesTheAudiobookAndRecordsItsParts(t *testing.T) {
 	assert.Equal(t, catalogv1alpha1.AudiobookRegionUS, earthsea.Spec.Region, "no region proposed: the root's")
 	var authors catalogv1alpha1.AuthorList
 	require.NoError(t, e.c.List(e.ctx, &authors, client.InNamespace(e.ns)))
-	assert.Len(t, authors.Items, 3, "an audiobook create makes no Author")
+	assert.Len(t, authors.Items, 4, "an audiobook create makes no Author")
 }
 
 // hobbitAt is the attribution the walk proposes for every part of the
@@ -569,13 +573,14 @@ func (g *audiobookGate) Get(ctx context.Context, key client.ObjectKey, obj clien
 	return g.Reader.Get(ctx, key, obj, opts...)
 }
 
-// author creates an Author with its metadata name, the way the metadata
-// gateway's answer lands on it (status.metadata under catalog-metadata).
-func (e *scanEnv) author(name, olid, display string) {
+// author creates an Author under root with its metadata name, the way the
+// metadata gateway's answer lands on it (status.metadata under
+// catalog-metadata).
+func (e *scanEnv) author(root, name, olid, display string) {
 	e.t.Helper()
 	require.NoError(e.t, e.c.Create(e.ctx, &catalogv1alpha1.Author{
 		ObjectMeta: metav1.ObjectMeta{Namespace: e.ns, Name: name},
-		Spec:       catalogv1alpha1.AuthorSpec{OpenLibraryID: olid, QualityProfileRef: "ebook", RootFolderRef: "books"},
+		Spec:       catalogv1alpha1.AuthorSpec{OpenLibraryID: olid, QualityProfileRef: "ebook", RootFolderRef: root},
 	}))
 	_, err := k8s.PatchStatus(e.ctx, e.c, k8s.ManagerCatalogMetadata, catalogac.Author(name, e.ns).
 		WithStatus(catalogac.AuthorStatus().WithMetadata(catalogac.AuthorMetadata().WithName(display))))

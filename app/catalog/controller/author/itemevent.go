@@ -44,7 +44,7 @@ func (r *Reconciler) publishItem(ctx context.Context, a *catalogv1alpha1.Author,
 	}
 	f := rollup.ItemFields{
 		Monitored: ptr.Deref(a.Spec.Monitored, true),
-		IDs:       map[string]string{metadata.KeyOpenLibraryAuthor: a.Spec.OpenLibraryID},
+		IDs:       metadata.AuthorIDs(a.Spec.OpenLibraryID, a.Spec.ASIN, string(a.Spec.Region)),
 		AddSource: a.Spec.Source,
 	}
 	if md := a.Status.Metadata; md != nil {

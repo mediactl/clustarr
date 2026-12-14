@@ -20,6 +20,7 @@ package audiobook_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -61,6 +62,7 @@ import (
 	"github.com/mediactl/clustarr/pkg/k8s"
 	pkgmetadata "github.com/mediactl/clustarr/pkg/metadata"
 	"github.com/mediactl/clustarr/pkg/metadata/clients/audnexus"
+	objnames "github.com/mediactl/clustarr/pkg/names"
 	"github.com/mediactl/clustarr/pkg/naming/catalogctx"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
 	"github.com/mediactl/clustarr/pkg/records"
@@ -1084,4 +1086,103 @@ func uncachedReader(t *testing.T, cfg *rest.Config) client.Reader {
 	r, err := librarytest.NewClient(cfg, client.Options{Scheme: k8s.MustNewScheme()})
 	require.NoError(t, err)
 	return r
+}
+
+// TestAnAudiobookIsFiledUnderTheAuthorItCredits is the audiobook library's
+// author (owner, 2026-12-13: "Our audio book library should include author
+// images and metadata like the music library for artist"), from the
+// gateway's own answer to the stored rows: an Audiobook naming no author,
+// whose document lands crediting an author by Audible ASIN, creates the
+// Author of that ASIN under its own root folder -- identified by the ASIN
+// alone, in the Audiobook's region -- and names it in spec.authorRef; the
+// next pass, and a second Audiobook of the same author, find that Author
+// and make no other.
+func TestAnAudiobookIsFiledUnderTheAuthorItCredits(t *testing.T) {
+	ctx := t.Context()
+	cfg := newTestConfig(t)
+	c := startCacheOnly(t, ctx, cfg)
+	const ns = "credited-author-ns"
+	require.NoError(t, c.Create(ctx, testNamespace(ns)))
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		asin, chapters := strings.CutSuffix(strings.TrimPrefix(r.URL.Path, "/books/"), "/chapters")
+		switch {
+		case !strings.HasPrefix(r.URL.Path, "/books/"):
+			assert.Failf(t, "unexpected Audnexus request", "%s", r.URL.Path)
+			http.NotFound(w, r)
+		case chapters:
+			_, _ = fmt.Fprintf(w, `{"asin":%q,"chapters":[{"title":"Chapter 1","startOffsetMs":0,"lengthMs":60000}]}`, asin)
+		default:
+			_, _ = fmt.Fprintf(w, `{"asin":%q,"title":"Harry Potter %s","authors":[{"asin":"B000AP9A6K","name":"J.K. Rowling"},{"asin":"B001H6KJCC","name":"Somebody Else"}]}`, asin, asin)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	recs := newItemMetadataRecords(t)
+	h := &catalogmetadata.Handler{
+		Client: c, Reader: uncachedReader(t, cfg), Cache: noopCache{}, Records: recs.writer,
+		Registry: &pkgmetadata.Registry{Audiobooks: []pkgmetadata.AudiobookProvider{
+			audnexus.New(srv.Client(), srv.URL, pkgmetadata.NewLimiter(1000, 1)),
+		}},
+	}
+	live := uncachedReader(t, cfg)
+
+	// reconciled creates the Audiobook, runs its first pass, answers the
+	// MetadataTask it published through the gateway's Handler, incorporates
+	// the record as the loop's metadata stage does, and runs the pass that
+	// reads the document.
+	reconciled := func(name, asin string) catalogv1alpha1.Audiobook {
+		m := &catalogv1alpha1.Audiobook{Spec: catalogv1alpha1.AudiobookSpec{
+			ASIN: asin, Region: catalogv1alpha1.AudiobookRegionUK, QualityProfileRef: "audiobook", RootFolderRef: "audio",
+		}}
+		m.Name, m.Namespace = name, ns
+		require.NoError(t, c.Create(ctx, m))
+		waitCached(t, ctx, c, m)
+		pub := &capturingPublisher{}
+		r := &audiobook.Reconciler{Client: c, Scheme: k8s.MustNewScheme(), Recorder: k8sevents.NewFakeRecorder(10), Bus: pub}
+		key := types.NamespacedName{Namespace: ns, Name: name}
+		_, err := r.ReconcileItem(ctx, key)
+		require.NoError(t, err)
+		require.Len(t, pub.envelopes, 1)
+		require.NoError(t, h.Handle(ctx, testMessage{env: pub.envelopes[0]}))
+
+		var got catalogv1alpha1.Audiobook
+		require.NoError(t, c.Get(ctx, key, &got))
+		assert.Nil(t, got.Spec.AuthorRef, "no document yet, no credit to file it under")
+		rec, _, ok, err := recs.reader.Get(ctx, agentrecords.ItemMetadataKey(string(got.UID)))
+		require.NoError(t, err)
+		require.True(t, ok)
+		require.Empty(t, rec.Failure)
+		set, owed := metadataset.Build(metadataset.Input{Item: &got, Record: rec})
+		require.True(t, owed)
+		_, conflicted, err := itemstatus.ApplySet(ctx, c, &got, "", set)
+		require.NoError(t, err)
+		require.False(t, conflicted)
+		waitForCachedMetadata(t, ctx, c, ns, name)
+
+		_, err = r.ReconcileItem(ctx, key)
+		require.NoError(t, err)
+		require.NoError(t, live.Get(ctx, key, &got))
+		return got
+	}
+
+	want := objnames.AudibleAuthor("J.K. Rowling", "B000AP9A6K", "audio")
+	stone := reconciled("stone", "B0F14RPXHR")
+	require.NotNil(t, stone.Spec.AuthorRef, "the pass that reads the document files the audiobook under its first credited author")
+	assert.Equal(t, want, *stone.Spec.AuthorRef)
+	var au catalogv1alpha1.Author
+	require.NoError(t, live.Get(ctx, types.NamespacedName{Namespace: ns, Name: want}, &au))
+	assert.Equal(t, "B000AP9A6K", au.Spec.ASIN)
+	assert.Empty(t, au.Spec.OpenLibraryID, "the store takes an Author identified by its ASIN alone")
+	assert.Equal(t, catalogv1alpha1.AudiobookRegionUK, au.Spec.Region)
+	assert.Equal(t, "audio", au.Spec.RootFolderRef)
+	assert.Equal(t, "audiobook", au.Spec.QualityProfileRef)
+	assert.Equal(t, new(true), au.Spec.Monitored)
+
+	chamber := reconciled("chamber", "B0F14S7GK1")
+	require.NotNil(t, chamber.Spec.AuthorRef)
+	assert.Equal(t, want, *chamber.Spec.AuthorRef, "the author's second audiobook finds the Author")
+	var authors catalogv1alpha1.AuthorList
+	require.NoError(t, live.List(ctx, &authors, client.InNamespace(ns)))
+	assert.Len(t, authors.Items, 1, "one Author of the ASIN under the root folder; the second credit makes none")
 }

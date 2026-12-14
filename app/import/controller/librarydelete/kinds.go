@@ -244,11 +244,19 @@ func kinds() []kindSpec {
 			// looks up before it creates the Author a root scan finds by its
 			// folder (D16, as the Artist's) and the import-list sync reads;
 			// a book's work id ("OL…W") under the same key never coincides.
+			// An author known by an Audible ASIN alone (the one an
+			// Audiobook's first credit is filed under) is keyed by it
+			// under the asin key, which the audiobook controller reads
+			// before it files the next audiobook of theirs under a new
+			// Author; an audiobook's own ASIN never coincides.
 			exclusion: func(o client.Object) (catalogv1alpha1.ImportExclusionSpec, bool) {
 				au := o.(*catalogv1alpha1.Author)
+				ids := map[string]string{catalogv1alpha1.ExclusionIDKeyOpenLibrary: au.Spec.OpenLibraryID}
+				if au.Spec.OpenLibraryID == "" {
+					ids = map[string]string{catalogv1alpha1.ExclusionIDKeyASIN: au.Spec.ASIN}
+				}
 				spec := catalogv1alpha1.ImportExclusionSpec{
-					Kind: catalogv1alpha1.ExclusionKindAuthor, Reason: exclusionReason,
-					ExternalIDs: map[string]string{catalogv1alpha1.ExclusionIDKeyOpenLibrary: au.Spec.OpenLibraryID},
+					Kind: catalogv1alpha1.ExclusionKindAuthor, Reason: exclusionReason, ExternalIDs: ids,
 				}
 				if md := au.Status.Metadata; md != nil {
 					spec.Title = md.Name

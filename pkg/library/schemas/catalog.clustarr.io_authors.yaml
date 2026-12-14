@@ -62,7 +62,15 @@ spec:
           metadata:
             type: object
           spec:
-            description: AuthorSpec defines the desired state of Author.
+            description: |-
+              AuthorSpec defines the desired state of Author.
+
+              An author is identified by one provider's key: Open Library's for an
+              author of books, whose works become Books, or Audible's for an author
+              known only through audiobooks (owner, 2026-12-13: "Our audio book library
+              should include author images and metadata like the music library for
+              artist"), who has no Open Library key to be added by and whose
+              Audiobooks name it in spec.authorRef.
             properties:
               addOptions:
                 description: AddOptions are applied once, when the author is first
@@ -122,6 +130,18 @@ spec:
                 x-kubernetes-list-map-keys:
                 - type
                 x-kubernetes-list-type: map
+              asin:
+                description: |-
+                  ASIN is the author's Audible ASIN, e.g. "B000AP9A6K", as an
+                  Audiobook's metadata credits it; it identifies an author with no
+                  openLibraryID and is immutable. The metadata gateway reads such an
+                  author's name, biography and photo from the audiobook provider's
+                  author page.
+                pattern: ^[0-9A-Z]{10}$
+                type: string
+                x-kubernetes-validations:
+                - message: asin is immutable
+                  rule: self == oldSelf
               delayProfileRef:
                 description: DelayProfileRef pins a DelayProfile; unset falls back
                   to tag matching.
@@ -191,7 +211,8 @@ spec:
               openLibraryID:
                 description: |-
                   OpenLibraryID is the Open Library author key, e.g. "OL23919A"; it
-                  identifies the author and is immutable.
+                  identifies the author and is immutable. An author it is not set on is
+                  identified by asin, and lists no Books.
                 pattern: ^OL[0-9]+A$
                 type: string
                 x-kubernetes-validations:
@@ -200,6 +221,21 @@ spec:
               qualityProfileRef:
                 description: QualityProfileRef is the QualityProfile books are ranked
                   against.
+                type: string
+              region:
+                description: Region is the Audible marketplace asin belongs to; unset
+                  reads as us.
+                enum:
+                - us
+                - uk
+                - ca
+                - au
+                - de
+                - fr
+                - es
+                - in
+                - it
+                - jp
                 type: string
               rootFolderRef:
                 description: RootFolderRef is the RootFolder the author is stored
@@ -222,10 +258,12 @@ spec:
                 maxItems: 64
                 type: array
             required:
-            - openLibraryID
             - qualityProfileRef
             - rootFolderRef
             type: object
+            x-kubernetes-validations:
+            - message: an author is identified by openLibraryID or asin
+              rule: has(self.openLibraryID) || has(self.asin)
           status:
             description: AuthorStatus describes the observed state of Author.
             properties:

@@ -259,6 +259,11 @@ type Author struct {
 	Tags            []string               `protobuf:"bytes,12,rep,name=tags,proto3" json:"tags,omitempty"`
 	Source          *AddSource             `protobuf:"bytes,13,opt,name=source,proto3" json:"source,omitempty"`
 	Artwork         []*ArtworkOverride     `protobuf:"bytes,14,rep,name=artwork,proto3" json:"artwork,omitempty"`
+	// asin is the author's Audible id, which identifies one that has no
+	// open_library_id: an author of audiobooks, whose audiobooks name it.
+	// region is the Audible marketplace it belongs to; empty reads as us.
+	Asin   string `protobuf:"bytes,15,opt,name=asin,proto3" json:"asin,omitempty"`
+	Region string `protobuf:"bytes,16,opt,name=region,proto3" json:"region,omitempty"`
 	// metadata is the provider's, output only.
 	Metadata *AuthorMetadata `protobuf:"bytes,30,opt,name=metadata,proto3" json:"metadata,omitempty"`
 	// state is output only.
@@ -401,6 +406,20 @@ func (x *Author) GetArtwork() []*ArtworkOverride {
 		return x.Artwork
 	}
 	return nil
+}
+
+func (x *Author) GetAsin() string {
+	if x != nil {
+		return x.Asin
+	}
+	return ""
+}
+
+func (x *Author) GetRegion() string {
+	if x != nil {
+		return x.Region
+	}
+	return ""
 }
 
 func (x *Author) GetMetadata() *AuthorMetadata {
@@ -3462,6 +3481,8 @@ type ListAudiobooksRequest struct {
 	// query picks the ones whose title holds this text, whatever its case.
 	Query     string `protobuf:"bytes,3,opt,name=query,proto3" json:"query,omitempty"`
 	Monitored *bool  `protobuf:"varint,4,opt,name=monitored,proto3,oneof" json:"monitored,omitempty"`
+	// author picks one author's audiobooks, by the author's id; empty for every audiobook.
+	Author string `protobuf:"bytes,5,opt,name=author,proto3" json:"author,omitempty"`
 	// The list is in the order of the audiobooks' titles; descending turns it round.
 	Descending bool `protobuf:"varint,10,opt,name=descending,proto3" json:"descending,omitempty"`
 	// include_total counts every one the filter picks, on every page.
@@ -3528,6 +3549,13 @@ func (x *ListAudiobooksRequest) GetMonitored() bool {
 		return *x.Monitored
 	}
 	return false
+}
+
+func (x *ListAudiobooksRequest) GetAuthor() string {
+	if x != nil {
+		return x.Author
+	}
+	return ""
 }
 
 func (x *ListAudiobooksRequest) GetDescending() bool {
@@ -3972,7 +4000,7 @@ const file_clustarr_v1_books_proto_rawDesc = "" +
 	"\x10AuthorAddOptions\x124\n" +
 	"\amonitor\x18\x01 \x01(\x0e2\x1a.clustarr.v1.AuthorMonitorR\amonitor\x121\n" +
 	"\x12search_for_missing\x18\x02 \x01(\bH\x00R\x10searchForMissing\x88\x01\x01B\x15\n" +
-	"\x13_search_for_missing\"\x9e\a\n" +
+	"\x13_search_for_missing\"\xca\a\n" +
 	"\x06Author\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12&\n" +
 	"\x0fopen_library_id\x18\x02 \x01(\tR\ropenLibraryId\x12&\n" +
@@ -3990,7 +4018,9 @@ const file_clustarr_v1_books_proto_rawDesc = "" +
 	"\x06folder\x18\v \x01(\tH\x03R\x06folder\x88\x01\x01\x12\x12\n" +
 	"\x04tags\x18\f \x03(\tR\x04tags\x12.\n" +
 	"\x06source\x18\r \x01(\v2\x16.clustarr.v1.AddSourceR\x06source\x126\n" +
-	"\aartwork\x18\x0e \x03(\v2\x1c.clustarr.v1.ArtworkOverrideR\aartwork\x127\n" +
+	"\aartwork\x18\x0e \x03(\v2\x1c.clustarr.v1.ArtworkOverrideR\aartwork\x12\x12\n" +
+	"\x04asin\x18\x0f \x01(\tR\x04asin\x12\x16\n" +
+	"\x06region\x18\x10 \x01(\tR\x06region\x127\n" +
 	"\bmetadata\x18\x1e \x01(\v2\x1b.clustarr.v1.AuthorMetadataR\bmetadata\x12.\n" +
 	"\x05state\x18( \x01(\v2\x18.clustarr.v1.AuthorStateR\x05state\x129\n" +
 	"\n" +
@@ -4326,13 +4356,14 @@ const file_clustarr_v1_books_proto_rawDesc = "" +
 	"\x12SearchBookResponse\x12\x16\n" +
 	"\x06search\x18\x01 \x01(\tR\x06search\"%\n" +
 	"\x13GetAudiobookRequest\x12\x0e\n" +
-	"\x02id\x18\x01 \x01(\tR\x02id\"\x84\x02\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\"\x9c\x02\n" +
 	"\x15ListAudiobooksRequest\x12\x1b\n" +
 	"\tpage_size\x18\x01 \x01(\x05R\bpageSize\x12\x1d\n" +
 	"\n" +
 	"page_token\x18\x02 \x01(\tR\tpageToken\x12\x14\n" +
 	"\x05query\x18\x03 \x01(\tR\x05query\x12!\n" +
-	"\tmonitored\x18\x04 \x01(\bH\x00R\tmonitored\x88\x01\x01\x12\x1e\n" +
+	"\tmonitored\x18\x04 \x01(\bH\x00R\tmonitored\x88\x01\x01\x12\x16\n" +
+	"\x06author\x18\x05 \x01(\tR\x06author\x12\x1e\n" +
 	"\n" +
 	"descending\x18\n" +
 	" \x01(\bR\n" +

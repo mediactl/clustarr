@@ -60,3 +60,30 @@ func TestOnlyAMusicOrAudiobookRootWritesNFOFiles(t *testing.T) {
 	assert.False(t, nfo.Enabled(root(catalogv1alpha1.RootFolderKindBook, nil)), "an Author under a book root gets no artist.nfo")
 	assert.False(t, nfo.Enabled(root(catalogv1alpha1.RootFolderKindMovie, nil)))
 }
+
+// An Author's artist.nfo is written into its folder only while an
+// audiobook of theirs is kept there: the folder of a first author's name
+// alone holds nothing when the audiobook is kept under both authors'.
+func TestAnAuthorsFolderIsTheArtistsWhileItHoldsAnAudiobook(t *testing.T) {
+	at := func(path string) catalogv1alpha1.Audiobook {
+		return catalogv1alpha1.Audiobook{Status: catalogv1alpha1.AudiobookStatus{Path: path}}
+	}
+	const folder = "/data/media/audio/J.K. Rowling"
+	for name, tc := range map[string]struct {
+		audiobooks []catalogv1alpha1.Audiobook
+		want       bool
+	}{
+		"an audiobook in a series folder of the author's": {[]catalogv1alpha1.Audiobook{at(folder + "/Harry Potter/1 - 2025 - The Sorcerer's Stone")}, true},
+		"an audiobook directly in the author's folder":    {[]catalogv1alpha1.Audiobook{at(folder + "/The Ickabog")}, true},
+		"one of two is":                               {[]catalogv1alpha1.Audiobook{at("/data/media/audio/J.K. Rowling, Jack Thorne/Cursed Child"), at(folder + "/The Ickabog")}, true},
+		"kept under both authors' names":              {[]catalogv1alpha1.Audiobook{at("/data/media/audio/J.K. Rowling, Jack Thorne/Cursed Child")}, false},
+		"a folder that only begins with the author's": {[]catalogv1alpha1.Audiobook{at(folder + " (UK)/The Ickabog")}, false},
+		"the author's folder itself":                  {[]catalogv1alpha1.Audiobook{at(folder)}, false},
+		"no folder yet":                               {[]catalogv1alpha1.Audiobook{at("")}, false},
+		"no audiobook":                                {nil, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			assert.Equal(t, tc.want, nfo.HoldsAnAudiobook(folder, tc.audiobooks))
+		})
+	}
+}
