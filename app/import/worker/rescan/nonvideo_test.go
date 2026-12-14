@@ -487,3 +487,45 @@ func TestMatchIssue(t *testing.T) {
 		})
 	}
 }
+
+// A comic file carries two years that are not the same thing (owner,
+// 2026-12-14: "The year in the issue title represents the year *that*
+// issue was released while the folder year represents when the first issue
+// of the series was released"). The file's year was read as the volume's,
+// so an issue of any year but the volume's first matched no comic outside a
+// dated folder, and nothing told volumes of one title apart: ComicVine
+// lists seven named "Transmetropolitan".
+func TestMatchIssueReadsAFilesYearAsItsIssuesAndAFoldersAsTheVolumes(t *testing.T) {
+	comics := []rescan.ComicCandidate{
+		{Name: "saga", Titles: []string{"Saga"}, Year: 2012},
+		{Name: "transmet-1997", Titles: []string{"Transmetropolitan", "Transmetropolitan (1997)"}, Year: 1997},
+		{Name: "transmet-2014", Titles: []string{"Transmetropolitan", "Transmetropolitan (2014)"}, Year: 2014},
+	}
+	issues := []rescan.IssueCandidate{
+		{Name: "saga-020", ComicRef: "saga", Number: "20", Centis: 2000, Year: 2014},
+		{Name: "t97-004", ComicRef: "transmet-1997", Number: "4", Centis: 400, Year: 1997},
+		{Name: "t97-014", ComicRef: "transmet-1997", Number: "14", Centis: 1400, Year: 1998},
+		{Name: "t14-004", ComicRef: "transmet-2014", Number: "4", Centis: 400, Year: 2015},
+		{Name: "t97-060", ComicRef: "transmet-1997", Number: "60", Centis: 6000},
+	}
+	for _, tc := range []struct {
+		desc string
+		rel  string
+		want verdict
+	}{
+		{"an issue of a later year than its volume's", "Saga/Saga 020 (2014).cbz", verdict{name: "saga-020"}},
+		{"the same at the root", "Saga 020 (2014).cbz", verdict{name: "saga-020"}},
+		{"a dated folder is the volume, whatever the file's year", "Transmetropolitan (1997)/Transmetropolitan 14 (1998) (c2c).cbr", verdict{name: "t97-014"}},
+		{"a dated folder of another volume", "Transmetropolitan (2014)/Transmetropolitan 004 (2015).cbz", verdict{name: "t14-004"}},
+		{"an undated folder: the volume whose issue 4 is of that year", "Transmetropolitan/Transmetropolitan 04 (1997) (Digital).cbz", verdict{name: "t97-004"}},
+		{"and the other volume's", "Transmetropolitan/Transmetropolitan 004 (2015).cbz", verdict{name: "t14-004"}},
+		{"an issue only one volume has", "Transmetropolitan/Transmetropolitan 14 (1998).cbr", verdict{name: "t97-014"}},
+		{"no year in the name tells nothing", "Transmetropolitan/Transmetropolitan c004.cbr", verdict{code: rescan.CodeAmbiguousTitle}},
+		{"a year no volume's issue 4 has", "Transmetropolitan/Transmetropolitan 004 (2009).cbz", verdict{code: rescan.CodeAmbiguousTitle}},
+		{"a folder dated for no volume", "Transmetropolitan (2009)/Transmetropolitan 004 (2009).cbz", verdict{code: rescan.CodeNoMatch}},
+	} {
+		t.Run(tc.desc, func(t *testing.T) {
+			check(t, rescan.MatchIssue(filepath.Join(root, tc.rel), tc.rel, comics, issues), tc.want)
+		})
+	}
+}

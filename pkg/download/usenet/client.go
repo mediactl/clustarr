@@ -1018,6 +1018,15 @@ const implementationVersion = "clustarr-usenet/1"
 // the same payload added twice returns the same id and the running transfer,
 // so a controller that did not observe the first Add cannot start a second
 // copy of the same download.
+//
+// That holds for one Download. A payload already running under another name
+// is another Download of the same release -- two library items that each took
+// it -- and gets a transfer and an output folder of its own, under an id
+// that carries its name (nameScopedID). Handed the first one's job, the
+// second read "done" at an output folder the first's import had already
+// emptied and removed, and its own import could never find a file: four
+// issues of "Transmetropolitan" on talos, grabbed by five volumes of that
+// title, were held for a person a day later (2026-12-14).
 func (c *Client) Add(ctx context.Context, req download.AddRequest) (string, error) {
 	ctx, span := tracing.Start(ctx, "usenet.client.add")
 	defer span.End()
@@ -1042,11 +1051,17 @@ func (c *Client) Add(ctx context.Context, req download.AddRequest) (string, erro
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
-	if existing, ok := c.jobs[parsed.ID]; ok {
-		if req.Paused {
-			existing.paused.Store(true)
+	id := parsed.ID
+	if existing, ok := c.jobs[id]; ok {
+		if req.Name == "" || existing.name == "" || existing.name == req.Name {
+			if req.Paused {
+				existing.paused.Store(true)
+			}
+			return existing.id, nil
 		}
-		return existing.id, nil
+		// Another Download's transfer of this payload: this one runs
+		// beside it, unless it is already there (the name scan below).
+		id = nameScopedID(parsed.ID, req.Name)
 	}
 	// The same Download, a different body. A newznab indexer serves a
 	// slightly different .nzb on every fetch (nzbgeek varies the obfuscated
@@ -1070,7 +1085,7 @@ func (c *Client) Add(ctx context.Context, req download.AddRequest) (string, erro
 	if category == "" {
 		category = "default"
 	}
-	dir := filepath.Join(c.cfg.ScratchDir, safeName(category), parsed.ID)
+	dir := filepath.Join(c.cfg.ScratchDir, safeName(category), id)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return "", fmt.Errorf("usenet: create %s: %w", dir, err)
 	}
@@ -1081,7 +1096,7 @@ func (c *Client) Add(ctx context.Context, req download.AddRequest) (string, erro
 		return "", err
 	}
 
-	j := c.newJob(parsed.ID, req.Name, category, dir, parsed)
+	j := c.newJob(id, req.Name, category, dir, parsed)
 	j.title = req.Title
 	j.paused.Store(req.Paused)
 	j.prio.Store(req.Priority)
@@ -1094,7 +1109,7 @@ func (c *Client) Add(ctx context.Context, req download.AddRequest) (string, erro
 	}
 
 	c.start(ctx, j)
-	c.jobs[parsed.ID] = j
+	c.jobs[id] = j
 	return j.id, nil
 }
 

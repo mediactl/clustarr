@@ -238,7 +238,7 @@ func TestImportPlacesNonVideoFilesWhereTheRenameWould(t *testing.T) {
 			target: importtarget.ImportTarget{Kind: commonv1.MediaKindIssue, Name: "saga-001"},
 			rel:    "Saga 001 (2012) (Digital).cbz",
 			mi:     &commonv1.MediaInfo{Container: "cbz", PageCount: 160},
-			want:   "/data/comics/Saga/Saga c001 TPB.cbz",
+			want:   "/data/comics/Saga (2012)/Saga c001 TPB.cbz",
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

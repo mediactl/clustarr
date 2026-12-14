@@ -31,7 +31,7 @@ import (
 // 2026-11-10 non-video design §5.5): folderOverride (spec.folder) as
 // written under the root when it pins one (a folder on disk, never
 // sanitized), otherwise the comic preset,
-// "{Comic Series Title}" (pkg/naming/preset.go's BuildFolder dispatches
+// "{Comic Series Title}{ (Release Year)}" (pkg/naming/preset.go's BuildFolder dispatches
 // MediaKindComic and MediaKindIssue to it), rendered from c -- sanitized as
 // the import sanitizes a component and held under the root, so "What
 // If...?" reads "<root>/What If", the folder on disk. A known title the

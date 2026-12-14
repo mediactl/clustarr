@@ -99,7 +99,7 @@ func (e Engine) BuildFolder(kind commonv1.MediaKind, c Context) (string, error) 
 	case commonv1.MediaKindAudiobook:
 		return e.Render(e.overrideOr(TokenAudiobookFolder, audiobookFolderTemplate), c)
 	case commonv1.MediaKindComic, commonv1.MediaKindIssue:
-		return e.Render(e.overrideOr(TokenComicFolder, "{Comic Series Title}"), c)
+		return e.Render(e.overrideOr(TokenComicFolder, comicFolderTemplate), c)
 	default:
 		return "", fmt.Errorf("%w: %s", ErrNoFolder, kind)
 	}

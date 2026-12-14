@@ -355,17 +355,50 @@ func (w *Worker) handleSearchTask(ctx context.Context, span trace.Span, m events
 	}
 
 	opts := decisionOptions(task)
-	// Which indexers answered with an id query is known only now (the
-	// identity check reads it).
-	snap.Target.Identity.IDQueryIndexers = idQueryIndexers(resp.Outcomes)
-	rels := releaseInfos(resp.Releases)
-	decisions := w.evaluate()(ctx, snap.Target, profile, w.Catalogue, rels, opts)
+	decide := func(resp schema.SearchResponse) []decision.Decision {
+		// Which indexers answered with an id query is known only now (the
+		// identity check reads it).
+		snap.Target.Identity.IDQueryIndexers = idQueryIndexers(resp.Outcomes)
+		return w.evaluate()(ctx, snap.Target, profile, w.Catalogue, releaseInfos(resp.Releases), opts)
+	}
+	decisions := decide(resp)
+	resp, decisions = w.issueFallback(ctx, m, task, req, snap.IDs, resp, decisions, decide)
+	rels := resp.Releases
 	recordDecisionMetrics(task.MediaRef.Kind, decisions)
 	w.log(ctx).Info("search: decided",
 		"releases", len(rels), "approved", countApproved(decisions), "truncated", resp.Truncated)
 	warnUnreported(ctx, resp)
 	decisions, resp.Releases = w.withPartSets(ctx, snap.Target, profile, decisions, resp.Releases, opts)
 	return w.write(ctx, a, resp, decisions, opts)
+}
+
+// issueFallback is an automatic search of a comic issue asking for the
+// number's other forms (issueOtherForms), one after another and only while
+// nothing it has been given is approved: each further form is one more
+// query of every indexer, and the first form answers most issues. decide
+// judges a reply. A form that cannot be asked ends it with the answer so
+// far.
+func (w *Worker) issueFallback(
+	ctx context.Context, m events.Message, task schema.SearchTask, req schema.SearchRequest, ids TargetIDs,
+	resp schema.SearchResponse, decisions []decision.Decision, decide func(schema.SearchResponse) []decision.Decision,
+) (schema.SearchResponse, []decision.Decision) {
+	if task.UserInvoked {
+		return resp, decisions // a person's search asked every form already
+	}
+	for _, r := range issueOtherForms(req, ids, task) {
+		if countApproved(decisions) > 0 {
+			break
+		}
+		next, err := w.searchLive(ctx, m, task, r)
+		if err != nil {
+			w.log(ctx).WarnContext(ctx, "search: another form of the issue's number could not be asked; the answer so far stands",
+				"query", r.Text, "err", err)
+			break
+		}
+		resp = mergeResponses(resp, next)
+		decisions = decide(resp)
+	}
+	return resp, decisions
 }
 
 // searchLive asks the indexers through index (clustarr.rpc.index.search)

@@ -60,7 +60,7 @@ var plannerVersions = map[string]int{
 	"item/" + string(KindAuthor):          1,
 	"item/" + string(KindBook):            1,
 	"item/" + string(KindAudiobook):       1,
-	"item/" + string(KindComic):           1,
+	"item/" + string(KindComic):           2,
 	"item/" + string(KindIssue):           1,
 }
 

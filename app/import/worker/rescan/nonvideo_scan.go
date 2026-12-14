@@ -408,9 +408,13 @@ func (w *Worker) loadNonVideo(ctx context.Context, ns string, root *catalogv1alp
 			if !kept[is.Spec.ComicRef] {
 				continue
 			}
-			idx.issues = append(idx.issues, IssueCandidate{
+			ic := IssueCandidate{
 				Name: is.Name, ComicRef: is.Spec.ComicRef, Number: is.Spec.Number, Centis: is.Spec.CalculatedNumberCentis,
-			})
+			}
+			if is.Status.Date != nil {
+				ic.Year = is.Status.Date.UTC().Year()
+			}
+			idx.issues = append(idx.issues, ic)
 		}
 	}
 	return idx, nil

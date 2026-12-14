@@ -28,6 +28,7 @@ import (
 
 	catalogv1alpha1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
+	"github.com/mediactl/clustarr/pkg/decision"
 	"github.com/mediactl/clustarr/pkg/release"
 )
 
@@ -214,6 +215,9 @@ type IssueCandidate struct {
 	ComicRef string
 	Number   string
 	Centis   int32
+	// Year is the issue's cover year (status.date), 0 when unknown: the
+	// year a file named for the issue carries, which is not its volume's.
+	Year int
 }
 
 // ArtistCandidate is one existing Artist of the scan's namespace, with what
@@ -645,22 +649,29 @@ func MatchIssue(absPath, rel string, comics []ComicCandidate, issues []IssueCand
 		if len(inFolder) > 1 {
 			comics = inFolder
 		}
-		series, year := parsedSeries, parsedYear
+		// Two years, and they are not the same thing (owner, 2026-12-14):
+		// a series folder's is the year the volume began, the comic's own
+		// year; a file name's is the year that issue came out, which is the
+		// volume's only for its first issues. The file's year was read as
+		// the volume's, so "Saga/Saga 020 (2014).cbz" matched no comic
+		// begun in 2012.
+		series, volumeYear := parsedSeries, 0
 		if len(segs) >= 2 {
 			// The layout's series folder wins over the file name's own
 			// series: "Saga/Saga 001 (2012).cbz" and a one-shot named
 			// differently from its folder both resolve by the folder.
-			var folderYear int
-			series, folderYear = splitTitleYear(segs[0])
-			if folderYear != 0 {
-				year = folderYear
-			}
+			series, volumeYear = splitTitleYear(segs[0])
 		}
 		var hits []string
 		for _, c := range comics {
-			if anyCleanEq(c.Titles, series) && yearOK(c.Year, year) {
+			if anyCleanEq(c.Titles, series) && yearOK(c.Year, volumeYear) {
 				hits = append(hits, c.Name)
 			}
+		}
+		if len(hits) > 1 {
+			// Volumes of one title: the file is the one's whose issue of
+			// that number came out in the file's year.
+			hits = withIssueOfYear(hits, issues, number, parsedYear)
 		}
 		m := decide(commonv1.MediaKindComic, hits, fmt.Sprintf(
 			"no existing comic named %q among %d comics under this root folder", series, len(comics)))
@@ -682,6 +693,31 @@ func MatchIssue(absPath, rel string, comics []ComicCandidate, issues []IssueCand
 				"never by the scanner", comic, number), Candidates: []string{comic}}
 	}
 	return decide(commonv1.MediaKindIssue, hits, "")
+}
+
+// withIssueOfYear narrows comics, several volumes of one title, to those
+// with an issue numbered number whose cover year is within a year of year,
+// the file name's (decision.IssueYearAgrees, the search's rule; an issue
+// with no date agrees with any year). With no year in the name, or no
+// volume that has such an issue, the comics are as they were: ambiguous,
+// and never guessed at.
+func withIssueOfYear(comics []string, issues []IssueCandidate, number string, year int) []string {
+	if year == 0 {
+		return comics
+	}
+	var out []string
+	for _, c := range comics {
+		for _, is := range issues {
+			if is.ComicRef == c && sameIssueNumber(is, number) && decision.IssueYearAgrees(is.Year, year) {
+				out = append(out, c)
+				break
+			}
+		}
+	}
+	if len(out) == 0 {
+		return comics
+	}
+	return out
 }
 
 // sameIssueNumber compares a parsed issue number with an Issue: numerically

@@ -204,6 +204,15 @@ func issueRejection(id Identity, idx identityIndex, p *release.ParsedRelease) *c
 	return yearRejection(id.Year, p.Comic.Year, issueYearTolerance)
 }
 
+// IssueYearAgrees is issueRejection's year test alone: a release's year is
+// within issueYearTolerance of the issue's cover year, or one of the two is
+// unknown. It is exported for the grab planner, which attributes a volume
+// answer's release to an Issue after the volume's own check (volumeRejection
+// asks for no year) and must hold it to the year the per-issue search does.
+func IssueYearAgrees(issueYear, releaseYear int) bool {
+	return yearRejection(issueYear, releaseYear, issueYearTolerance) == nil
+}
+
 // volumeRejection is the comic volume search's rule (2026-11-10 design
 // D10): the release's series is the comic's, and nothing else is asked --
 // any issue number or range belongs to the volume, and a volume's issues

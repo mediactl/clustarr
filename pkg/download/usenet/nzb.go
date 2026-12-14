@@ -146,6 +146,16 @@ func nzbID(payload []byte) string {
 	return hex.EncodeToString(sum[:20])
 }
 
+// nameScopedID is the id of a transfer whose payload another Download's
+// transfer already runs under (Client.Add): the payload's id and the name,
+// hashed to the same forty hex digits. It is stable, so the same Download
+// added again finds its own job, and a restart keeps it: the manifest
+// carries a job's id, and nothing derives it from the payload again.
+func nameScopedID(payloadID, name string) string {
+	sum := sha256.Sum256([]byte(payloadID + "\x00" + name))
+	return hex.EncodeToString(sum[:20])
+}
+
 // parseNZB parses and classifies a .nzb body.
 func parseNZB(payload []byte, maxBytes int64) (*nzbJob, error) {
 	if maxBytes > 0 && int64(len(payload)) > maxBytes {

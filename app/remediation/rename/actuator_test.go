@@ -255,9 +255,9 @@ func TestRenameModeOrganizesANonVideoFileInsideItsContainer(t *testing.T) {
 			renameAs{on: true, mode: specwrite.RenameWhole, organizes: true},
 		},
 		{
-			"an issue inside its comic's folder",
+			"an issue under the root, where its comic's folder is",
 			commonv1.MediaRef{Kind: commonv1.MediaKindIssue, Name: "saga-001"},
-			organized("/data/media/comics/Saga (2012)"),
+			organized("/data/media/comics"),
 		},
 		{
 			"an artist whose folder is the root itself",
@@ -672,6 +672,110 @@ func TestAnAudiobookPartFollowsItsBookUnderItsAuthorsFolder(t *testing.T) {
 				assert.FileExists(t, filepath.Join(filepath.Dir(from), tc.left), "what the part left behind is not the move's to remove")
 			}
 			assert.DirExists(t, filepath.Join(lib, strings.SplitN(tc.from, "/", 2)[0]), "the author's folder is never pruned")
+		})
+	}
+}
+
+// TestAnIssuesFileFollowsItsComicsFolderUnderTheRoot: a Comic's folder is
+// named by the volume's title and the year it began (owner, 2026-12-14:
+// "The comic folder naming needs the year"), so the folder itself is
+// renamed when the year arrives, and every file is then in a folder beside
+// the one the Comic has now, with no folder between it and the root. Under
+// RenameOrganize the file moves there, bounded by the root: the folder it
+// left is pruned once empty and kept while something is still in it, the
+// root is never pruned, and a Comic with no folder of its own under the root
+// moves nothing.
+func TestAnIssuesFileFollowsItsComicsFolderUnderTheRoot(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		// from and to are the file's path and the path catalog proposes,
+		// comic the Comic's status.path, all below the root ("" for the root
+		// itself); left is a file beside it that stays behind, "" for none.
+		from, to, comic, left string
+		moved, pruned         bool
+	}{
+		{
+			name: "into the folder that gained the year, the old one pruned",
+			from: "Transmetropolitan/Transmetropolitan c004.cbr", to: "Transmetropolitan (1997)/Transmetropolitan c004.cbr",
+			comic: "Transmetropolitan (1997)", moved: true, pruned: true,
+		},
+		{
+			name: "the folder it left is kept while a file is still in it",
+			from: "Transmetropolitan/Transmetropolitan c004.cbr", to: "Transmetropolitan (1997)/Transmetropolitan c004.cbr",
+			comic: "Transmetropolitan (1997)", left: "Transmetropolitan c005.cbr", moved: true,
+		},
+		{
+			name: "out of another volume's folder of the title",
+			from: "Transmetropolitan (2014)/Transmetropolitan c004.cbr", to: "Transmetropolitan (1997)/Transmetropolitan c004.cbr",
+			comic: "Transmetropolitan (1997)", left: "Transmetropolitan c001.cbr", moved: true,
+		},
+		{
+			name: "a comic whose folder is the root moves nothing",
+			from: "Transmetropolitan/Transmetropolitan c004.cbr", to: "Transmetropolitan c004.cbr",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			lib := t.TempDir()
+			from, to := filepath.Join(lib, tc.from), filepath.Join(lib, tc.to)
+			require.NoError(t, os.MkdirAll(filepath.Dir(from), 0o755))
+			require.NoError(t, os.WriteFile(from, []byte("one issue"), 0o644))
+			if tc.left != "" {
+				require.NoError(t, os.WriteFile(filepath.Join(filepath.Dir(from), tc.left), []byte("another"), 0o644))
+			}
+			info, err := os.Stat(from)
+			require.NoError(t, err)
+			mf := &catalogv1alpha1.MediaFile{
+				ObjectMeta: objMeta("file"),
+				Spec: catalogv1alpha1.MediaFileSpec{
+					MediaRef: commonv1.MediaRef{Kind: commonv1.MediaKindIssue, Name: "issue"},
+					Path:     from, SizeBytes: info.Size(), ModTime: metav1.NewTime(info.ModTime()),
+				},
+				Status: catalogv1alpha1.MediaFileStatus{
+					Naming: &catalogv1alpha1.NamingStatus{ExpectedPath: to},
+					Conditions: []metav1.Condition{
+						{Type: catalogv1alpha1.ConditionNamingCurrent, Status: metav1.ConditionFalse, Reason: "Stale"},
+						{Type: catalogv1alpha1.MediaFileConditionReady, Status: metav1.ConditionTrue, Reason: "Ready"},
+						{Type: catalogv1alpha1.MediaFileConditionProbed, Status: metav1.ConditionTrue, Reason: "Probed"},
+					},
+				},
+			}
+			mf.UID = "uid-file"
+			c := fake.NewClientBuilder().WithScheme(k8s.MustNewScheme()).WithStatusSubresource(&catalogv1alpha1.MediaFile{}).WithObjects(
+				&catalogv1alpha1.RootFolder{ObjectMeta: objMeta("comics"), Spec: catalogv1alpha1.RootFolderSpec{
+					Path: lib, Kind: catalogv1alpha1.RootFolderKindComic,
+					Naming: catalogv1alpha1.NamingSpec{RenameFiles: new(true), OrganizeFolders: new(true)},
+				}},
+				&catalogv1alpha1.Comic{
+					ObjectMeta: objMeta("comic"), Spec: catalogv1alpha1.ComicSpec{RootFolderRef: "comics"},
+					Status: catalogv1alpha1.ComicStatus{Path: filepath.Join(lib, tc.comic)},
+				},
+				&catalogv1alpha1.Issue{ObjectMeta: objMeta("issue"), Spec: catalogv1alpha1.IssueSpec{ComicRef: "comic"}},
+				mf,
+			).Build()
+			rec := k8sevents.NewFakeRecorder(16)
+
+			_, err = New(Options{Recorder: rec}).Act(t.Context(), &remediation.Env{Reader: c, APIReader: c}, c, mf)
+			require.NoError(t, err)
+			evs := drain(rec)
+			var got catalogv1alpha1.MediaFile
+			require.NoError(t, c.Get(t.Context(), client.ObjectKeyFromObject(mf), &got))
+			if !tc.moved {
+				assert.Len(t, withPrefix(evs, "Normal Held"), 1, "%v", evs)
+				assert.FileExists(t, from)
+				assert.NoFileExists(t, to)
+				assert.Equal(t, from, got.Spec.Path)
+				return
+			}
+			assert.Len(t, withPrefix(evs, "Normal Renamed"), 1, "%v", evs)
+			assert.FileExists(t, to)
+			assert.NoFileExists(t, from)
+			assert.Equal(t, to, got.Spec.Path)
+			if tc.pruned {
+				assert.NoDirExists(t, filepath.Dir(from), "the folder the move emptied is pruned")
+			} else {
+				assert.FileExists(t, filepath.Join(filepath.Dir(from), tc.left), "what the file left behind is not the move's to remove")
+			}
+			assert.DirExists(t, lib, "the root is never pruned")
 		})
 	}
 }

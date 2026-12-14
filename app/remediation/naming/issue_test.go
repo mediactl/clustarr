@@ -45,9 +45,9 @@ func TestNamingRendersAnIssueWithItsComicsSpecialVersion(t *testing.T) {
 		version catalogv1alpha1.ComicSpecialVersion
 		want    string
 	}{
-		{"a trade paperback run", catalogv1alpha1.ComicSpecialVersionTPB, "/data/comics/Saga/Saga c001 TPB.cbz"},
-		{"a hard cover run", catalogv1alpha1.ComicSpecialVersionHardCover, "/data/comics/Saga/Saga c001 Hard Cover.cbz"},
-		{"a normal run", catalogv1alpha1.ComicSpecialVersionNormal, "/data/comics/Saga/Saga c001.cbz"},
+		{"a trade paperback run", catalogv1alpha1.ComicSpecialVersionTPB, "/data/comics/Saga (2012)/Saga c001 TPB.cbz"},
+		{"a hard cover run", catalogv1alpha1.ComicSpecialVersionHardCover, "/data/comics/Saga (2012)/Saga c001 Hard Cover.cbz"},
+		{"a normal run", catalogv1alpha1.ComicSpecialVersionNormal, "/data/comics/Saga (2012)/Saga c001.cbz"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			meta := func(name string) metav1.ObjectMeta { return metav1.ObjectMeta{Namespace: "media", Name: name} }

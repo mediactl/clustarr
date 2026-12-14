@@ -309,7 +309,7 @@ func TestRenderNamingForEveryKind(t *testing.T) {
 		},
 		{
 			"an issue of a trade paperback run", nvFile("/data/comics/Saga/saga 001.cbz", commonv1.MediaRef{Kind: commonv1.MediaKindIssue, Name: "saga-001"}, 0), &commonv1.MediaInfo{Container: "cbz", PageCount: 160},
-			"/data/comics/Saga/Saga c001 TPB.cbz",
+			"/data/comics/Saga (2012)/Saga c001 TPB.cbz",
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

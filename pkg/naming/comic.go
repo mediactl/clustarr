@@ -24,7 +24,18 @@ package naming
 // (2026-11-10 design D7, D10). The number is padded to three digits, as
 // Mylar's and Kapowarr's default names pad it, so a volume's files sort in
 // reading order ("c001" ... "c010"; "c1", "c10", "c2" before).
-const issueFileTemplate = "{Comic Series Title}/{Comic Series Title} c{issue:000}{ Special Version}"
+const issueFileTemplate = comicFolderTemplate + "/{Comic Series Title} c{issue:000}{ Special Version}"
+
+// comicFolderTemplate is a comic's folder: its title and the year its
+// volume began, "Transmetropolitan (1997)" (owner, 2026-12-14: "The comic
+// folder naming needs the year"). The title alone named one folder for
+// every volume of a title -- ComicVine lists seven "Transmetropolitan":
+// the 1997 series, its collected editions, four translations -- and on
+// talos all seven shared "/data/media/comics/Transmetropolitan": an import
+// for one replaced another's file in place, one file was the MediaFile of
+// four volumes' issues, and a delete of a volume with its files was refused
+// for the others'. A volume with no year known yet is its title alone.
+const comicFolderTemplate = "{Comic Series Title}{ (Release Year)}"
 
 // IssueFile renders the comic issue file path.
 func (e Engine) IssueFile(c Context) (string, error) {

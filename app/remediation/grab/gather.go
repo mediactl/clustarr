@@ -181,6 +181,9 @@ func (s *Stage) covered(ctx context.Context, item client.Object, g *gathered) er
 			c := coveredItem(iss, v.Now)
 			c.Monitored = c.Monitored && v.Monitored
 			c.Issue = iss.Spec.Number
+			if iss.Status.Date != nil {
+				c.Year = int32(iss.Status.Date.UTC().Year()) //nolint:gosec // a year
+			}
 			add(iss, c)
 		}
 	default:

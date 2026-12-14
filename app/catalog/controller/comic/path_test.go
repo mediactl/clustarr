@@ -70,6 +70,31 @@ func TestPath(t *testing.T) {
 	require.ErrorIs(t, err, naming.ErrUnsafeComponent, "a title of only dots is an error, never a path")
 	_, err = comic.Path(root, nil, naming.Context{Kind: commonv1.MediaKindComic, ComicSeriesTitle: "???"})
 	require.Error(t, err, "a title that sanitizes to nothing is an error, never a path")
+
+	// The folder carries the year the volume began (owner, 2026-12-14):
+	// ComicVine lists seven volumes named "Transmetropolitan", and by the
+	// title alone all seven were one folder on talos.
+	of := func(title string, year int) naming.Context {
+		return naming.Context{Kind: commonv1.MediaKindComic, ComicSeriesTitle: title, Year: year}
+	}
+	series, err := comic.Path(root, nil, of("Transmetropolitan", 1997))
+	require.NoError(t, err)
+	assert.Equal(t, "/data/media/comics/Transmetropolitan (1997)", series)
+	french, err := comic.Path(root, nil, of("Transmetropolitan", 2014))
+	require.NoError(t, err)
+	assert.Equal(t, "/data/media/comics/Transmetropolitan (2014)", french)
+	got, err = comic.Path(root, &override, of("The Amazing Comic", 2012))
+	require.NoError(t, err)
+	assert.Equal(t, "/data/media/comics/The Amazing Comic (Deluxe)", got, "a pinned folder is as written")
+
+	// The year makes no folder of a title that names none.
+	got, err = comic.Path(root, nil, of("", 1997))
+	require.NoError(t, err)
+	assert.Equal(t, "/data/media/comics", got)
+	_, err = comic.Path(root, nil, of("...", 1997))
+	require.ErrorIs(t, err, naming.ErrUnsafeComponent)
+	_, err = comic.Path(root, nil, of("???", 1997))
+	require.Error(t, err)
 }
 
 // TestPathAgreesWithTheImport: the folder the controller writes is the one
