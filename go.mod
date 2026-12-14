@@ -258,3 +258,13 @@ replace github.com/shota3506/onnxruntime-purego => github.com/mediactl/onnxrunti
 // Not yet offered upstream; drop the replace at the first upstream release
 // that carries the fix.
 replace github.com/nats-io/nats-server/v2 => github.com/mediactl/nats-server/v2 v2.15.3-clustarr.1
+
+// rardecode reads a volume's end block without the "not last volume" flag
+// as the archive's end, and some archivers never set it: a set whose file
+// blocks say "split after" was read one volume deep and failed "unexpected
+// end of archive" with every article in hand, while unrar unpacks it
+// (docs/claude/gotchas.md, "A RAR set whose end blocks never say ...").
+// The fork is v2.4.6, upstream's head, plus one commit that goes by the
+// file block. Offered upstream as nwaples/rardecode#79; drop the replace at
+// the first upstream release that carries it.
+replace github.com/nwaples/rardecode/v2 => github.com/mediactl/rardecode/v2 v2.4.6-clustarr.1
