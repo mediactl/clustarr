@@ -18,10 +18,12 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 package catalogctx_test
 
 import (
+	"fmt"
 	"path"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -455,6 +457,121 @@ func TestItemFolderDegrades(t *testing.T) {
 	got, err = catalogctx.AlbumFolder(music, unnamed, naming.Context{Kind: commonv1.MediaKindAlbum})
 	require.NoError(t, err)
 	assert.Equal(t, "/data/media/music", got, "an album of an artist whose name has not arrived lives at the root, as the artist does")
+}
+
+// TestAFileKeepsItsExtensionWhateverItsNameIsCutTo: every kind's file
+// path, rendered from an object whose names run past the 255-byte
+// component limit, is a name within the limit that still ends in the
+// file's extension, in the folder the kind's folder rule names, and a
+// fixed point of the sanitizer. The audiobook is the owner's of
+// 2026-12-13 in shape: a full-cast edition, whose 15 narrators the preset
+// puts in the folder's name and the file's ("{Book Title}{ Narrator}"). It
+// was imported as 255 bytes of title and cast without ".m4b" -- the name
+// and the extension were joined first and cut as one string -- and Plex's
+// music scanner, which takes a file by its extension, listed the book's
+// folder as empty.
+func TestAFileKeepsItsExtensionWhateverItsNameIsCutTo(t *testing.T) {
+	long := strings.Repeat("Long ", 78)
+	cast := make([]string, 15)
+	for i := range cast {
+		cast[i] = fmt.Sprintf("Narrator Number %02d Of The Cast", i+1)
+	}
+	fullCast := func(parts int32) *catalogv1alpha1.Audiobook {
+		return &catalogv1alpha1.Audiobook{Status: catalogv1alpha1.AudiobookStatus{PartCount: parts, Metadata: &catalogv1alpha1.AudiobookMetadata{
+			Title:       "A Book and the Chamber of Parts (Full-Cast Edition)",
+			Authors:     []catalogv1alpha1.NamedRef{{Name: "An Author"}},
+			Narrators:   cast,
+			Series:      &catalogv1alpha1.SeriesLink{Series: "A Series (Full-Cast Editions)", Position: "2"},
+			ReleaseDate: utcDate(2025, time.December, 16),
+		}}}
+	}
+
+	for name, render := range map[string]func(t *testing.T) (file, ext string){
+		"movie": func(t *testing.T) (string, string) {
+			t.Helper()
+			file, err := moviePath(movieTitled(long))
+			require.NoError(t, err)
+			return file, ".mkv"
+		},
+		"episode": func(t *testing.T) (string, string) {
+			t.Helper()
+			file, err := episodePath(t, seriesTitled(long))
+			require.NoError(t, err)
+			return file, ".mkv"
+		},
+		"track": func(t *testing.T) (string, string) {
+			t.Helper()
+			root := rootFolder("/data/media/music", catalogv1alpha1.RootFolderKindMusic)
+			artist, album, track := artistAlbum("An Artist", long)
+			track.Title = long
+			file, err := catalogctx.TrackFilePath(root, artist, album, mustAlbum(t, artist, album, track), ".flac")
+			require.NoError(t, err)
+			return file, ".flac"
+		},
+		"an author's book": func(t *testing.T) (string, string) {
+			t.Helper()
+			root := rootFolder("/data/media/books", catalogv1alpha1.RootFolderKindBook)
+			author := &catalogv1alpha1.Author{Status: catalogv1alpha1.AuthorStatus{Metadata: &catalogv1alpha1.AuthorMetadata{Name: long}}}
+			c, ok := catalogctx.Book(author, bookTitled(long))
+			require.True(t, ok)
+			file, err := catalogctx.BookFilePath(root, author, c, ".epub")
+			require.NoError(t, err)
+			return file, ".epub"
+		},
+		"a standalone book": func(t *testing.T) (string, string) {
+			t.Helper()
+			root := rootFolder("/data/media/books", catalogv1alpha1.RootFolderKindBook)
+			c, ok := catalogctx.Book(nil, bookTitled(long))
+			require.True(t, ok)
+			file, err := catalogctx.BookFilePath(root, nil, c, ".epub")
+			require.NoError(t, err)
+			return file, ".epub"
+		},
+		"issue": func(t *testing.T) (string, string) {
+			t.Helper()
+			root := rootFolder("/data/media/comics", catalogv1alpha1.RootFolderKindComic)
+			comic := comicTitled(long)
+			c, ok := catalogctx.Issue(comic, &catalogv1alpha1.Issue{Spec: catalogv1alpha1.IssueSpec{Number: "1"}})
+			require.True(t, ok)
+			file, err := catalogctx.IssueFilePath(root, comic, c, ".cbz")
+			require.NoError(t, err)
+			return file, ".cbz"
+		},
+		"a full-cast audiobook": func(t *testing.T) (string, string) {
+			t.Helper()
+			root := rootFolder("/data/media/audio", catalogv1alpha1.RootFolderKindAudiobook)
+			ab := fullCast(0)
+			c, ok := catalogctx.Audiobook(ab, 0)
+			require.True(t, ok)
+			require.Greater(t, len(c.Narrator), naming.DefaultMaxComponentBytes, "the cast alone is over the limit")
+			file, err := catalogctx.AudiobookFilePath(root, ab, c, ".m4b")
+			require.NoError(t, err)
+			folder, err := catalogctx.ItemFolder(root, commonv1.MediaKindAudiobook, ab.Spec.Folder, c)
+			require.NoError(t, err)
+			assert.Equal(t, folder, filepath.Dir(file), "in the audiobook's folder")
+			assert.InDelta(t, naming.DefaultMaxComponentBytes, len(filepath.Base(folder)), 8, "the folder's name was over the limit too, and is cut as a folder is")
+			return file, ".m4b"
+		},
+		"a full-cast audiobook's part": func(t *testing.T) (string, string) {
+			t.Helper()
+			root := rootFolder("/data/media/audio", catalogv1alpha1.RootFolderKindAudiobook)
+			ab := fullCast(12)
+			c, ok := catalogctx.Audiobook(ab, 7)
+			require.True(t, ok)
+			file, err := catalogctx.AudiobookFilePath(root, ab, c, ".m4b")
+			require.NoError(t, err)
+			return file, ".m4b"
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			file, ext := render(t)
+			base := filepath.Base(file)
+			assert.Equal(t, ext, filepath.Ext(base), "the name ends in the file's extension: %q", base)
+			assert.LessOrEqual(t, len(base), naming.DefaultMaxComponentBytes)
+			assert.Greater(t, len(base), naming.DefaultMaxComponentBytes-8, "the name was over the limit and keeps what fits")
+			assert.Equal(t, file, naming.SanitizePath(file, naming.DefaultSanitizeOptions()), "a fixed point of the sanitizer")
+		})
+	}
 }
 
 // oldFolder is the rule every controller wrote status.path by until

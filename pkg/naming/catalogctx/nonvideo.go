@@ -386,15 +386,15 @@ func TrackFilePath(root *catalogv1alpha1.RootFolder, artist *catalogv1alpha1.Art
 	if err != nil {
 		return "", fmt.Errorf("catalogctx: render track file: %w", err)
 	}
-	file = belowAlbumFolder(file) + ext
+	file = belowAlbumFolder(file)
 	if _, pinned := pinnedFolder(artist.Spec.Folder); album.Status.Path != "" && !pinned {
-		return joinUnder(root.Spec.Path, renderedBase(root.Spec.Path, album.Status.Path), file)
+		return joinUnder(root.Spec.Path, renderedBase(root.Spec.Path, album.Status.Path), ext, file)
 	}
 	albumFolder, err := AlbumFolder(root, artist, c)
 	if err != nil {
 		return "", err
 	}
-	return joinUnder(root.Spec.Path, albumFolder, file)
+	return joinUnder(root.Spec.Path, albumFolder, ext, file)
 }
 
 // belowAlbumFolder is a rendered track path below the album segment the
@@ -422,7 +422,7 @@ func BookFilePath(root *catalogv1alpha1.RootFolder, author *catalogv1alpha1.Auth
 		if err != nil {
 			return "", err
 		}
-		return joinUnder(root.Spec.Path, folder, title+ext)
+		return joinUnder(root.Spec.Path, folder, ext, title)
 	}
 	file, err := EngineFor(root).BookFile(c)
 	if err != nil {
@@ -432,7 +432,7 @@ func BookFilePath(root *catalogv1alpha1.RootFolder, author *catalogv1alpha1.Auth
 	if err != nil {
 		return "", err
 	}
-	return joinUnder(root.Spec.Path, base, path.Dir(file), path.Base(file)+ext)
+	return joinUnder(root.Spec.Path, base, ext, path.Dir(file), path.Base(file))
 }
 
 // AudiobookFilePath is the canonical path of the part c describes, under
@@ -449,7 +449,7 @@ func AudiobookFilePath(root *catalogv1alpha1.RootFolder, ab *catalogv1alpha1.Aud
 	if err != nil {
 		return "", err
 	}
-	return joinUnder(root.Spec.Path, base, path.Base(file)+ext)
+	return joinUnder(root.Spec.Path, base, ext, path.Base(file))
 }
 
 // IssueFilePath is the canonical path of the issue c describes, under
@@ -465,5 +465,5 @@ func IssueFilePath(root *catalogv1alpha1.RootFolder, comic *catalogv1alpha1.Comi
 	if err != nil {
 		return "", err
 	}
-	return joinUnder(root.Spec.Path, base, path.Base(file)+ext)
+	return joinUnder(root.Spec.Path, base, ext, path.Base(file))
 }

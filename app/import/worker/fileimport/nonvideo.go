@@ -216,7 +216,7 @@ func (w *Worker) resolveNonVideo(ctx context.Context, ns string, target importta
 // part is an audiobook file's place among the import's parts (placeParts),
 // the zero value for every other kind.
 func (p nonVideoPlan) dest(ctx context.Context, f *schema.InspectedFile, rel, releaseTitle string, part audiobookPart) string {
-	fallback := naming.SanitizePath(filepath.Join(p.folder, p.fileName(rel)), naming.DefaultSanitizeOptions())
+	fallback := p.ownName(rel)
 	if p.naming.identity == nil || p.naming.render == nil {
 		return fallback
 	}
@@ -241,6 +241,18 @@ func (p nonVideoPlan) dest(ctx context.Context, f *schema.InspectedFile, rel, re
 		return fallback
 	}
 	return dest
+}
+
+// ownName is where the file at rel goes when it keeps the name the import
+// gave it (fileName) under the item's folder: that path sanitized, its
+// extension kept through the sanitizer's cuts (naming.SanitizeOptions.Ext)
+// -- fileName puts the source's extension on a title, and a title long
+// enough to be cut must not lose it.
+func (p nonVideoPlan) ownName(rel string) string {
+	name := p.fileName(rel)
+	opts := naming.DefaultSanitizeOptions()
+	opts.Ext = filepath.Ext(name)
+	return naming.SanitizePath(filepath.Join(p.folder, name), opts)
 }
 
 // placeParts renders the destination of each of an audiobook import's

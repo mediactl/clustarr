@@ -703,6 +703,44 @@ Found and fixed, each with a test that fails without it:
     until the metadata agent and the ui carry it, a search made while comics
     are being added on talos still reads "No matches"; wait a minute and
     search again.
+- **A name cut to the limit keeps its extension (2026-12-13, owner: "The
+  NFO agent seems to be working, however, we don't get the harry potter
+  book. Only a JRR tolkien book. Seems Plex does not like the nested paths
+  possibly?").** Not the nesting: Plex's file browser listed all of
+  `Author/Series/Book/`, and listed the book's one file, whose name had no
+  extension. The audiobook preset puts every narrator in the folder's name
+  and the file's (`{Book Title}{ Narrator}`), a full-cast edition has 15,
+  and every `*FilePath` builder joined `name + ext` and gave it to the
+  sanitizer as one component, which cuts at 255 bytes from the end: the
+  file was imported as 255 bytes of title and cast with no `.m4b`
+  (`mediaInfo.container` empty for the same reason). Plex's music scanner
+  takes a file by its extension, so the folder read as empty.
+  - **The rule:** `naming.SanitizeOptions.Ext` names the final segment's
+    extension, and both cuts (the 255-byte component cap, the total cap)
+    shorten the stem before it and put it back whole. `catalogctx.joinUnder`
+    takes the extension as its own argument and appends it itself, so no
+    caller can join first; the import's keep-own-name fallback
+    (`nonVideoPlan.ownName`) names it too. Every kind had the defect;
+    one file in the library had met it.
+  - **A name that fits is byte for byte what it was** (a title's own
+    trailing dots before the extension included), so the rename loop moves
+    nothing: `TestSanitizePathWithAnExtensionLeavesANameThatFitsAlone`.
+    Guards: `TestSanitizePathKeepsTheExtensionThroughEveryCut`,
+    `TestAFileKeepsItsExtensionWhateverItsNameIsCutTo` (every kind through
+    its own builder, a 15-narrator audiobook among them; both fail with the
+    option ignored, the audiobook with the owner's name shape).
+  - **The file already on disk is not healed by this.** A non-video file's
+    extension at its canonical path is its own (`catalogctx.FileExt`), and
+    it has none, so the planner still reads it as current. Its repair is a
+    rename on disk to a name ending `.m4b` and a scan of the root; the
+    frozen `quality: M4B` would let the planner propose it, not built.
+  - **Open, the owner's: the cast in the name.** A cut name still loses its
+    tail, and the tail of a many-part audiobook's name is its part number
+    (`{ (PartNumber:00)}`): twelve parts of a full-cast edition render one
+    path, which importplan refuses (the import is held, nothing is
+    overwritten). The cure is the narrator token not carrying a whole cast
+    (none, or the first, past some count), which renames folders already
+    written, so it waits for a ruling.
 - **Library Genesis, over a third protocol `direct` (2026-12-08, ADR-0031;
   owner: "greatly expand the search horizon for books and audio books ...
   Add complete support for library genesis - using a client that includes
