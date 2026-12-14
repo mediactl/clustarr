@@ -149,8 +149,15 @@ func ProjectRelease(r torznab.Release, indexerName, protocol string) schema.Rele
 	if err != nil {
 		// An unparsable title is still a real release: it can match on
 		// tmdb/tvdb ids, and dropping it here would hide it from the matcher
-		// entirely. Publish the wire half with no parsed fields.
-		return schema.Release{Info: info}
+		// entirely. Publish the wire half with no parsed fields. A book's
+		// and an audiobook's keeps its kind: the matcher reads such a name
+		// against the library's own titles (rssmatcher's matchBookNamed),
+		// and without a kind it is nothing it looks for.
+		rel := schema.Release{Info: info}
+		if kind == commonv1.MediaKindBook || kind == commonv1.MediaKindAudiobook {
+			rel.Kind = kind
+		}
+		return rel
 	}
 	parsed.ApplyTo(&info)
 

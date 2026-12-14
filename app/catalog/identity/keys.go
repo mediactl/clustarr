@@ -77,6 +77,12 @@ const (
 	IndexAuthorName = "rssmatcher.clustarr.io/author-name"
 	// IndexComicTitle indexes Comic by its clean title.
 	IndexComicTitle = "rssmatcher.clustarr.io/comic-title"
+	// IndexBookTitleLead indexes Book by decision.BookTitleLead of each
+	// title it is known by: how a release whose name no shape reads finds
+	// the books it could be (decision.BookNameLeads).
+	IndexBookTitleLead = "rssmatcher.clustarr.io/book-title-lead"
+	// IndexAudiobookTitleLead indexes Audiobook the same way.
+	IndexAudiobookTitleLead = "rssmatcher.clustarr.io/audiobook-title-lead"
 )
 
 // RowIndexes are the indexes above with their extractors: the agents
@@ -98,6 +104,8 @@ func RowIndexes() []k8s.FieldIndex {
 		{Object: &catalogv1alpha1.Artist{}, Name: IndexArtistName, Extract: ArtistNameKeys},
 		{Object: &catalogv1alpha1.Author{}, Name: IndexAuthorName, Extract: AuthorNameKeys},
 		{Object: &catalogv1alpha1.Comic{}, Name: IndexComicTitle, Extract: ComicTitleKeys},
+		{Object: &catalogv1alpha1.Book{}, Name: IndexBookTitleLead, Extract: BookTitleLeadKeys},
+		{Object: &catalogv1alpha1.Audiobook{}, Name: IndexAudiobookTitleLead, Extract: AudiobookTitleLeadKeys},
 	}
 }
 
@@ -307,6 +315,35 @@ func AudiobookKeys(o client.Object) []string {
 				keys = append(keys, PairKey(ck, release.CleanTitle(t)))
 			}
 		}
+	}
+	return DedupeNonEmpty(keys...)
+}
+
+// BookTitleLeadKeys is IndexBookTitleLead's value function: the lead of
+// every title BookKeys files the book under, and like it nothing for a
+// standalone Book, which no release is accepted for.
+func BookTitleLeadKeys(o client.Object) []string {
+	b, ok := o.(*catalogv1alpha1.Book)
+	if !ok || ptr.Deref(b.Spec.AuthorRef, "") == "" {
+		return nil
+	}
+	return titleLeads(Book(b, nil).Titles)
+}
+
+// AudiobookTitleLeadKeys is IndexAudiobookTitleLead's value function: the
+// lead of every title the audiobook is known by.
+func AudiobookTitleLeadKeys(o client.Object) []string {
+	ab, ok := o.(*catalogv1alpha1.Audiobook)
+	if !ok {
+		return nil
+	}
+	return titleLeads(Audiobook(ab).Titles)
+}
+
+func titleLeads(titles []string) []string {
+	keys := make([]string, 0, len(titles))
+	for _, t := range titles {
+		keys = append(keys, decision.BookTitleLead(t))
 	}
 	return DedupeNonEmpty(keys...)
 }

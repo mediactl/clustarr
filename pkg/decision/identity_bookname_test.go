@@ -144,6 +144,10 @@ func TestABookIsReadAgainstTheBookSearchedFor(t *testing.T) {
 			require.NotNil(t, d.Parsed)
 			require.NotNil(t, d.Parsed.Book)
 			require.Equal(t, tc.id.Titles[0], d.Parsed.Book.Title)
+			// What the reading finds, the RSS matcher's lookup finds: the
+			// title is filed under one of the leads the name gives.
+			require.Positive(t, decision.BookNameTitle(tg, tc.title))
+			require.Contains(t, decision.BookNameLeads(tc.title), decision.BookTitleLead(tc.id.Titles[0]))
 			if tc.author == noAuthor {
 				require.True(t, d.Parsed.Book.NoAuthor)
 				require.Empty(t, d.Parsed.Book.Author)
@@ -189,4 +193,37 @@ func TestABookReadAgainstItsSearchKeepsWhatItsNameSays(t *testing.T) {
 	d = evaluateOne(t, book, "Harry.Potter.and.the.Order.of.the.Phoenix.[Full-Cast.Edition]", textIndexer, nil)
 	require.NotNil(t, d.Parsed)
 	require.Equal(t, "Unknown Text", d.Parsed.Quality.Name)
+}
+
+// TestABookIsFiledUnderALeadItsNameGives: BookTitleLead is what an item is
+// indexed under and BookNameLeads what a release's name is looked up by
+// (the RSS matcher's matchBookNamed), so a title written out in a name must
+// be filed under one of that name's leads however either is spaced.
+func TestABookIsFiledUnderALeadItsNameGives(t *testing.T) {
+	for title, lead := range map[string]string{
+		"The Hobbit": "hobbit",
+		"Dune":       "dune",
+		"It":         "it",
+		"Harry Potter and the Goblet of Fire (Full-Cast Edition)": "harryp",
+		"Full-Cast": "fullca",
+		"Catch-22":  "catch2",
+		"The":       "", // stop words alone: no name's words spell it
+		"!!!":       "",
+	} {
+		require.Equal(t, lead, decision.BookTitleLead(title), title)
+	}
+	for _, tc := range []struct{ name, title string }{
+		{"JRRTolkien.The.Hobbit", "The Hobbit"},
+		{"Dune.1965.Audiobook.MP3", "Dune"},
+		{"Stephen King - It (1986) [MP3]", "It"},
+		{"Some.Full.Cast.2026.MP3", "Full-Cast"}, // one word in the title, two in the name
+		{"Joseph Heller - Catch 22 [M4B]", "Catch-22"},
+		{"Book.4-Harry.Potter.and.the.Goblet.of.Fire.[Full-Cast.Edition].[2026]", "Harry Potter and the Goblet of Fire (Full-Cast Edition)"},
+	} {
+		require.Contains(t, decision.BookNameLeads(tc.name), decision.BookTitleLead(tc.title), tc.name)
+	}
+	// A name gives few leads: one or two for each of its words.
+	leads := decision.BookNameLeads("J.K.Rowling.Harry.Potter.and.the.Prisoner.of.Azkaban.Full.Cast.Edition.2026.WEB.AAC.AUDiOBOOK-SOCiAL-AsRequested")
+	require.LessOrEqual(t, len(leads), 30, "%v", leads)
+	require.Empty(t, decision.BookNameLeads(""))
 }
