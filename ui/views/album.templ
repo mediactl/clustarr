@@ -153,7 +153,7 @@ templ albumHero(v AlbumView) {
 							<span data-album-duration>{ v.Duration }</span>
 						}
 						if v.TrackCount > 0 {
-							<span data-track-summary>{ fmt.Sprintf("%d of %d tracks", v.TrackFileCount, v.TrackCount) }</span>
+							<span data-track-summary>{ fmt.Sprint(v.TrackFileCount) + " of " + countOf(int(v.TrackCount), "track", "tracks") }</span>
 						}
 						@providerLinks(v.Links)
 					</div>
@@ -319,10 +319,7 @@ func albumFooter(v AlbumView) string {
 	if v.Row.ReleaseDate != "" {
 		parts = append(parts, releasedLabel(v.Row))
 	}
-	songs := fmt.Sprintf("%d songs", len(v.Tracks))
-	if len(v.Tracks) == 1 {
-		songs = "1 song"
-	}
+	songs := countOf(len(v.Tracks), "song", "songs")
 	if v.Duration != "" {
 		songs += ", " + v.Duration
 	}

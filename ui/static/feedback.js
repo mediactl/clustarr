@@ -36,10 +36,20 @@
     return e.detail && e.detail.target && e.detail.target.id === "page-body";
   }
 
+  // This file is the only writer of html[data-navigating], [data-progress]
+  // and [data-nav-done], and of #page-body[aria-busy] (2026-12-13,
+  // R4-shell-nav-1: library.js wrote them for a Back it waited on, and a
+  // fill a cache-hit Back abandoned left the line on the page returned to).
+  // The line belongs to one of three owners at a time: a navigation in
+  // flight (navInFlight), a Back or Forward htmx asks the server for
+  // (popPending, library.js's start()), or a library tab's fill
+  // (fillHeld, set()). Each owner's end ends it unless another holds it.
   var root = document.documentElement;
   var timer = null;
   var finishing = null;
   var navInFlight = false;
+  var popPending = false;
+  var fillHeld = false;
   function show() {
     clearTimeout(timer);
     timer = null;
@@ -52,6 +62,7 @@
   function done() {
     clearTimeout(timer);
     timer = null;
+    fillHeld = false;
     var body = document.getElementById("page-body");
     if (body) body.removeAttribute("aria-busy");
     if (!root.hasAttribute("data-navigating")) return;
@@ -62,10 +73,45 @@
       root.removeAttribute("data-nav-done");
     }, 450);
   }
+  // indeterminate gives the line back to a navigation or a pop pending:
+  // no fraction, the running line.
+  function indeterminate() {
+    fillHeld = false;
+    root.removeAttribute("data-progress");
+  }
+  // fillGone ends the fill's hold: the line stays a pending navigation's
+  // or pop's, else it ends now.
+  function fillGone() {
+    if (navInFlight || popPending) indeterminate();
+    else done();
+  }
   window.clustarrProgress = {
-    // set shows a fraction of the work done, now.
+    // start shows a navigation's line for a Back or Forward that htmx asks
+    // the server for (library.js), after 150 ms as a press's; end ends it.
+    start: function () {
+      popPending = true;
+      clearTimeout(timer);
+      timer = setTimeout(show, 150);
+    },
+    // end is the pop's answer in, or the pop dropped (a press, a later
+    // pop, a kept tab put back, no answer): its line ends unless a
+    // navigation or a fill holds it.
+    end: function () {
+      if (!popPending) return;
+      popPending = false;
+      if (navInFlight) return;
+      if (fillHeld && document.querySelector("#page-body [data-filling]")) {
+        clearTimeout(timer);
+        timer = null;
+        return;
+      }
+      done();
+    },
+    // set shows a fraction of the work done, now: a fill of the page shown
+    // (library.js never calls it for a kept tab's).
     set: function (fraction) {
       show();
+      fillHeld = true;
       var f = Math.min(Math.max(fraction, 0), 1);
       // On the line itself, never <html>: an inherited custom property
       // changed there restyles the whole document (about 115 ms on Movies'
@@ -74,10 +120,12 @@
       (line || root).style.setProperty("--nav-progress", String(0.1 + 0.85 * f));
       if (!root.hasAttribute("data-progress")) root.setAttribute("data-progress", "");
     },
-    // fillDone ends a fill's line unless a navigation has started since.
-    fillDone: function () {
-      if (!navInFlight) done();
-    },
+    // fillDone ends a fill's line unless a navigation or a pop has started
+    // since, whose indeterminate line it becomes.
+    fillDone: fillGone,
+    // release is the fill giving the line up unfinished (its tab kept, or
+    // left by a Back): the same end.
+    release: fillGone,
   };
   document.addEventListener("htmx:beforeRequest", function (e) {
     // A navigation library.js answers from its kept tab is never sent.
@@ -119,6 +167,16 @@
     navInFlight = false;
     // A library tab filling its grid keeps the line (library.js).
     if (document.querySelector("#page-body [data-filling]")) return;
+    done();
+  });
+  // A Back or Forward htmx restored (from its cache in the pop's task, or
+  // the server's answer): the line ends unless a navigation is in flight
+  // or the restored page's grid fills (library.js, earlier in this event,
+  // has taken its manifest and set the line).
+  document.addEventListener("htmx:historyRestore", function () {
+    popPending = false;
+    if (navInFlight) return;
+    if (fillHeld && document.querySelector("#page-body [data-filling]")) return;
     done();
   });
 
@@ -214,10 +272,20 @@
   document.addEventListener("htmx:beforeHistorySave", function () {
     document.querySelectorAll("input[data-history-value]").forEach(function (i) { i.setAttribute("value", i.value); });
   });
+  // A form that names its failure (data-fail-title, the Delete alert's "Not Deleted"): its toast
+  // takes that title, and the description is why ("Not allowed." for a 403 with no body), as the
+  // server's own refusal reads (R4-carried-item-video-2).
+  function failTitle(e) {
+    var elt = e.detail && e.detail.elt;
+    var f = elt && elt.closest && elt.closest("[data-fail-title]");
+    return f ? f.getAttribute("data-fail-title") : "";
+  }
   document.addEventListener("htmx:responseError", function (e) {
     if (ownFailure(e)) return;
     if (preloaded(e) || quiet(e)) return;
     if (sheetFailure(e)) return;
+    var own = failTitle(e);
+    if (own) { fail(own, why(e)); return; }
     var xhr = e.detail && e.detail.xhr;
     var status = xhr ? xhr.status : 0;
     var title = "Clustarr answered " + status;
@@ -232,7 +300,73 @@
     if (ownFailure(e)) return;
     if (preloaded(e) || quiet(e)) return;
     if (sheetFailure(e)) return;
-    fail("Could not reach Clustarr", "");
+    var own = failTitle(e);
+    fail(own || "Could not reach Clustarr", own ? why(e) : "");
+  });
+
+  // A form whose request makes another control busy (data-busy-for, a selector: the Delete alert's
+  // form names the page's "…", [data-act-more], [data-act-overflow]): every visible match takes the
+  // one busy look, modal.css's [data-opening] with aria-busy, from the request to its answer, and a
+  // failure (no answer, or an answer that is a refusal, [data-action-error]) puts the focus back on
+  // the visible one (R4-carried-review-726-9: it was inline script in the view and a second dim).
+  // Looked up in the page shown, never a kept tab's copy.
+  function busyFor(e) {
+    var elt = e.detail && e.detail.elt;
+    var f = elt && elt.closest && elt.closest("[data-busy-for]");
+    if (!f) return [];
+    var scope = document.getElementById("page-body") || document;
+    var out = [];
+    scope.querySelectorAll(f.getAttribute("data-busy-for")).forEach(function (el) {
+      if (el.getClientRects().length) out.push(el);
+    });
+    return out;
+  }
+  document.addEventListener("htmx:beforeRequest", function (e) {
+    if (e.defaultPrevented || preloaded(e)) return;
+    busyFor(e).forEach(function (el) {
+      el.setAttribute("data-opening", "");
+      el.setAttribute("aria-busy", "true");
+    });
+  });
+  document.addEventListener("htmx:afterRequest", function (e) {
+    if (preloaded(e)) return;
+    var els = busyFor(e);
+    var elt = e.detail && e.detail.elt;
+    var f = elt && elt.closest && elt.closest("[data-busy-for]");
+    if (f) {
+      // Every match, shown or not: a width change while it was on its way cannot leave one dim.
+      var scope = document.getElementById("page-body") || document;
+      scope.querySelectorAll(f.getAttribute("data-busy-for")).forEach(function (el) {
+        el.removeAttribute("data-opening");
+        el.removeAttribute("aria-busy");
+      });
+    }
+    var t = e.detail && e.detail.target;
+    var refused = !(e.detail && e.detail.successful) || !!(t && t.querySelector && t.querySelector("[data-action-error]"));
+    if (refused && els.length) els[0].focus({ preventScroll: true });
+  });
+
+  // Presenting a sheet, an alert or a pending frame closes the toasts on screen, through the
+  // toast's own close (R4-lens-bottom-3: a refusal's toast stood over a sheet's lower fields). A
+  // sheet is html[data-with-dialog] (the page facts) and a pending frame
+  // html[data-with-pending-sheet] (modal.js) going on; an alert is the dialog runtime's open. A
+  // toast raised while a layer is up shows as usual.
+  function closeToasts() {
+    if (window.templ && window.templ.toast) window.templ.toast.close();
+  }
+  var LAYER_FACTS = ["data-with-dialog", "data-with-pending-sheet"];
+  var factsOn = LAYER_FACTS.map(function (a) { return root.hasAttribute(a); });
+  new MutationObserver(function () {
+    var now = LAYER_FACTS.map(function (a) { return root.hasAttribute(a); });
+    var rose = now.some(function (on, i) { return on && !factsOn[i]; });
+    factsOn = now;
+    if (rose) closeToasts();
+  }).observe(root, { attributes: true, attributeFilter: LAYER_FACTS });
+  document.addEventListener("dialog-open-change", function (e) {
+    var t = e.target;
+    if (e.defaultPrevented || !(e.detail && e.detail.open) || !t || !t.matches || !t.matches('[role="alertdialog"]')) return;
+    // After the runtime's own handling of the request: only an alert that did open.
+    setTimeout(function () { if (t.hasAttribute("data-open")) closeToasts(); }, 0);
   });
 
   document.addEventListener("htmx:configRequest", function (e) {

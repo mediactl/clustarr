@@ -21,7 +21,6 @@ import (
 	"context"
 	"fmt"
 	"net/url"
-	"slices"
 	"strconv"
 	"strings"
 
@@ -89,10 +88,9 @@ type CollectionEditor struct {
 	// Libraries are the Plex libraries a new collection of its item type may
 	// be made in (Server.editorLibraries).
 	Libraries []string
-	// Suggestions are values for a field's value box, by field key.
-	Suggestions map[string][]string
-	// NewType is set on the answer to a change of item type: it carries
-	// the new type's value lists, out of band.
+	// NewType is set on the answer to a change of item type: it empties
+	// the page's value lists, out of band, so a box of the new type asks
+	// for its own.
 	NewType bool
 	// FocusName is the control the answer to an editor op puts the focus
 	// on (autofocus, which htmx focuses on swap): a control's name, or
@@ -185,19 +183,41 @@ func takesValue(op pb.PlexOperator) bool {
 	return op != pb.PlexOperator_PLEX_OPERATOR_IS_TRUE && op != pb.PlexOperator_PLEX_OPERATOR_IS_FALSE
 }
 
+// valueAttrs are a condition's value box's: for a field with a value list,
+// list= that list's id and the list's own request the first time the box
+// takes the focus (R4-collections-users-2: the page carried every list of
+// its type, 9,258 options and 599 KB). The answer, one datalist, is
+// appended into #collection-suggest-lists; a list already there is not
+// asked for again (the filter: a redraw brings a new box whose "once" is
+// new, and two boxes of one field share one list). hx-params none: the
+// URL carries all the request needs, not the box's value or the editor's
+// inherited hx-vals.
 func valueAttrs(e CollectionEditor, field string) templ.Attributes {
 	a := templ.Attributes{"aria-label": "Value"}
 	if suggestsField(e.Spec.GetItemType(), field) {
-		a["list"] = SuggestionListID(field)
+		id := SuggestionListID(field)
+		a["list"] = id
+		a["hx-get"] = SuggestionPath(e.Spec.GetItemType(), field)
+		a["hx-trigger"] = "focus[!document.getElementById('" + id + "')] once"
+		a["hx-target"] = "#collection-suggest-lists"
+		a["hx-swap"] = "beforeend"
+		a["hx-params"] = "none"
+		a["hx-sync"] = "this:drop"
 	}
 	return a
 }
 
-// suggestsField is whether the editor's page holds a value list for the
-// field of an item type: where Plex's own values come from clustarr's
-// metadata (genre, studio, network, label) and the language fields. The
-// page renders those lists once (CollectionEditorPage); an answer holds
-// none, so it asks the data service for nothing.
+// SuggestionPath is the request for a field's value list of an item type.
+func SuggestionPath(t pb.PlexItemType, field string) string {
+	return "/library/collections/suggest?" + url.Values{"itemType": {plexfilter.Word(t)}, "field": {field}}.Encode()
+}
+
+// SuggestsField is whether a field of an item type has a value list: where
+// Plex's own values come from clustarr's metadata (genre, studio, network,
+// label) and the language fields. A box asks for its list when it first
+// takes the focus (valueAttrs); no page or answer carries one.
+func SuggestsField(t pb.PlexItemType, key string) bool { return suggestsField(t, key) }
+
 func suggestsField(t pb.PlexItemType, key string) bool {
 	switch key {
 	case "genre", "studio", "label":
@@ -221,24 +241,6 @@ func SuggestionKeys(t pb.PlexItemType) []string {
 	return keys
 }
 
-// suggestionKeys are the fields whose value box has a list in the editor's
-// page: SuggestionKeys of its item type, and any other the suggestions name.
-func suggestionKeys(e CollectionEditor) []string {
-	set := map[string]bool{}
-	for k := range e.Suggestions {
-		set[k] = true
-	}
-	for _, k := range SuggestionKeys(e.Spec.GetItemType()) {
-		set[k] = true
-	}
-	keys := make([]string, 0, len(set))
-	for k := range set {
-		keys = append(keys, k)
-	}
-	slices.Sort(keys)
-	return keys
-}
-
 var itemTypeChoices = []Choice{
 	{Key: plexfilter.Word(pb.PlexItemType_PLEX_ITEM_TYPE_MOVIE), Label: "Movies"},
 	{Key: plexfilter.Word(pb.PlexItemType_PLEX_ITEM_TYPE_SHOW), Label: "Shows"},
@@ -250,6 +252,17 @@ var kindChoices = []Choice{
 	{Key: "smart", Label: "Smart (a filter)"},
 	{Key: "normal", Label: "Normal (chosen items)"},
 	{Key: "tmdb", Label: "TMDB collection"},
+}
+
+// choiceLabel is the label of the choice keyed key, the key itself when no
+// choice has it.
+func choiceLabel(choices []Choice, key string) string {
+	for _, c := range choices {
+		if c.Key == key {
+			return c.Label
+		}
+	}
+	return key
 }
 
 var matchChoices = []Choice{
@@ -503,12 +516,14 @@ templ collectionRow(r CollectionRow) {
 		}
 		@item.Content() {
 			@item.Title() {
-				<a href={ templ.URL(collectionEditPath(r.Namespace, r.Name)) } class="after:absolute after:inset-0">{ r.Title }</a>
+				// data-row-link: inert while the list selects (--select-pass), so
+				// a tap on the title toggles the row (R4-content-B5).
+				<a href={ templ.URL(collectionEditPath(r.Namespace, r.Name)) } data-row-link class="after:absolute after:inset-0">{ r.Title }</a>
 			}
 			@item.Description(item.DescriptionProps{Class: "line-clamp-1", Attributes: templ.Attributes{"title": r.Reading}}) {
 				// A phone's count leads the line, the title keeping its width.
 				if r.Items > 0 {
-					<span class="md:hidden">{ fmt.Sprintf("%d items · ", r.Items) }</span>
+					<span class="md:hidden">{ countOf(int(r.Items), "item", "items") + " · " }</span>
 				}
 				{ r.Reading }
 			}
@@ -519,7 +534,7 @@ templ collectionRow(r CollectionRow) {
 			</span>
 			<span data-count-cell class="text-subheadline text-label-2 tabular-nums" data-collection-items>
 				if r.Items > 0 {
-					{ fmt.Sprintf("%d items", r.Items) }
+					{ countOf(int(r.Items), "item", "items") }
 				}
 			</span>
 			// Only a collection out of step says so: a synced one shows
@@ -574,38 +589,39 @@ templ CollectionEditorPage(e CollectionEditor) {
 	@collectionsShell(editorTitle(e)) {
 		<h1 class="mb-6">{ editorTitle(e) }</h1>
 		@CollectionEditorForm(e)
-		// The value lists are the page's, outside #collection-editor: every
-		// editor answer used to carry them again (9,259 options for a
-		// 3-condition filter). A field's list is found by id, wherever the
-		// redraw puts the box.
-		@suggestionLists(e, false)
+		// The value lists are the page's, outside #collection-editor, and
+		// come one at a time as a box first asks (valueAttrs): every editor
+		// answer used to carry them again (9,259 options for a 3-condition
+		// filter), then the page did (599 KB). A field's list is found by
+		// id, wherever the redraw puts the box.
+		@suggestionLists(false)
 	}
 }
 
-// suggestionLists are the value lists of the editor's item type, every one
-// in one wrapper, #collection-suggest-lists (R3-carried-review-05e-2): a list
-// for each field the type offers values for (suggestsField), empty when the
-// library holds none. Only the answer to a change of item type carries them
-// (oob: the wrapper replaces the page's, whose lists are the old type's);
-// every other answer holds none. Swapped one list at a time they were not:
-// the new type's keys are not the old type's, so a list the page lacked had
-// no target (htmx:oobErrorNoTarget) and the old type's stayed.
-templ suggestionLists(e CollectionEditor, oob bool) {
+// suggestionLists is the wrapper the value lists stand in,
+// #collection-suggest-lists (R3-carried-review-05e-2), shipped empty
+// (R4-collections-users-2): a box appends its field's list the first time
+// it takes the focus (valueAttrs, SuggestionList). The answer to a change of
+// item type carries it empty, out of band, so the old type's lists go and a
+// box of the new type asks for its own; every other answer holds none.
+templ suggestionLists(oob bool) {
 	<div
 		id="collection-suggest-lists"
 		hidden
 		if oob {
 			hx-swap-oob="true"
 		}
-	>
-		for _, k := range suggestionKeys(e) {
-			<datalist id={ SuggestionListID(k) }>
-				for _, v := range e.Suggestions[k] {
-					<option value={ v }></option>
-				}
-			</datalist>
+	></div>
+}
+
+// SuggestionList is one field's value list, the answer to a box's first
+// focus (GET /library/collections/suggest), appended into the wrapper.
+templ SuggestionList(field string, values []string) {
+	<datalist id={ SuggestionListID(field) }>
+		for _, v := range values {
+			<option value={ v }></option>
 		}
-	</div>
+	</datalist>
 }
 
 // CollectionEditorForm is the editor: a change of item type, kind or a
@@ -684,7 +700,7 @@ templ CollectionEditorForm(e CollectionEditor) {
 		</div>
 	</form>
 	if e.NewType {
-		@suggestionLists(e, true)
+		@suggestionLists(true)
 	}
 }
 
@@ -714,13 +730,17 @@ templ editorGeneral(e CollectionEditor) {
 				}
 			}
 			if e.Name != "" {
-				// A collection's library never changes: a value row, its hidden
-				// input keeping it in the post.
+				// A collection's library, item type and kind never change:
+				// value rows, their hidden inputs keeping them in the post
+				// (R4-collections-users-4: Holds and Kind were dimmed pop-ups).
 				<input type="hidden" name="library" value={ e.Spec.Library }/>
+				<input type="hidden" name="itemType" value={ plexfilter.Word(e.Spec.GetItemType()) }/>
+				<input type="hidden" name="kind" value={ editorKind(e) }/>
 				@readOnlyRow("Library", e.Spec.Library)
-			}
-			<div class={ "grid gap-4", templ.KV("sm:grid-cols-3", e.Name == ""), templ.KV("sm:grid-cols-2", e.Name != "") }>
-				if e.Name == "" {
+				@readOnlyRow("Holds", choiceLabel(itemTypeChoices, plexfilter.Word(e.Spec.GetItemType())))
+				@readOnlyRow("Kind", choiceLabel(kindChoices, editorKind(e)))
+			} else {
+				<div class="grid gap-4 sm:grid-cols-3">
 					// Holds picks which libraries are offered: the Plex libraries of
 					// its type, from the sharing's catalogue (R3-overlay-B3).
 					@field.Field() {
@@ -742,20 +762,20 @@ templ editorGeneral(e CollectionEditor) {
 							}
 						}
 					}
-				}
-				@field.Field() {
-					@field.Label() {
-						Holds
+					@field.Field() {
+						@field.Label() {
+							Holds
+						}
+						@editorSelect("collection-itemType", "itemType", "Holds", itemTypeChoices, plexfilter.Word(e.Spec.GetItemType()), false)
 					}
-					@editorSelect("collection-itemType", "itemType", "Holds", itemTypeChoices, plexfilter.Word(e.Spec.GetItemType()), e.Name != "")
-				}
-				@field.Field() {
-					@field.Label() {
-						Kind
+					@field.Field() {
+						@field.Label() {
+							Kind
+						}
+						@editorSelect("collection-kind", "kind", "Kind", kindChoices, editorKind(e), false)
 					}
-					@editorSelect("collection-kind", "kind", "Kind", kindChoices, editorKind(e), e.Name != "")
-				}
-			</div>
+				</div>
+			}
 			@field.Field() {
 				@field.Label(field.LabelProps{For: "collection-summary"}) {
 					Summary

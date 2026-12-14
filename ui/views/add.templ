@@ -117,12 +117,7 @@ func personNames(ps []AddPerson) string {
 }
 
 // issueCountLabel is a comic volume's issue count, as Mylar shows it.
-func issueCountLabel(n int32) string {
-	if n == 1 {
-		return "1 issue"
-	}
-	return fmt.Sprintf("%d issues", n)
-}
+func issueCountLabel(n int32) string { return countOf(int(n), "issue", "issues") }
 
 // hitMeta reports whether a hit has a second line beside its title.
 func hitMeta(h AddHit) bool {
@@ -412,12 +407,19 @@ templ AddPage(d AddPageData) {
 			@spinner.Spinner()
 			Searching…
 		</p>
+		// The invitation stands beside the results, not in them (R4-add-flow-4,
+		// the designer's ruling R4-content-B3): the theme shows it, and hides
+		// the results, while the field is empty, so an emptied field is the
+		// page's start again with no request; it hides while a search is on
+		// its way, so "Searching…" is the one message (input.css,
+		// [data-add-invite]).
 		<div id="add-results" class="mt-6" data-add-results data-failed-template="add-search-failed">
 			if d.Results != nil {
 				@AddResults(*d.Results)
-			} else {
-				@addStart(d.Kind)
 			}
+		</div>
+		<div class="mt-6" data-add-invite>
+			@addStart(d.Kind)
 		</div>
 		// What a request that failed with no answer shows in its own place
 		// (ui/static/feedback.js, data-failed-template): the search's
@@ -469,7 +471,8 @@ func searchAttrs(d AddPageData) templ.Attributes {
 
 // addKindSwitch is the Books tab's "Author | Book" (2026-11-10 design
 // §9.1): a toggle group whose items swap the page body to the other
-// kind's Add New, the query kept, as the sidebar's sub-entries swap it.
+// kind's Add New, as the sidebar's sub-entries swap it, with the box's
+// query as it stands at the press (kindSwitchAttrs).
 templ addKindSwitch(d AddPageData) {
 	@togglegroup.ToggleGroup(togglegroup.Props{
 		Variant:    togglegroup.VariantOutline,
@@ -482,7 +485,7 @@ templ addKindSwitch(d AddPageData) {
 		for _, k := range d.Kinds {
 			@togglegroup.Item(togglegroup.ItemProps{
 				Value:      string(k.Kind),
-				Attributes: kindSwitchAttrs(k, d.Query),
+				Attributes: kindSwitchAttrs(k),
 			}) {
 				{ k.Label }
 			}
@@ -491,9 +494,17 @@ templ addKindSwitch(d AddPageData) {
 }
 
 // kindSwitchAttrs swap the page body to k's Add New (subNavAttrs, the
-// sidebar's own swap), marked for the tests.
-func kindSwitchAttrs(k AddKind, q string) templ.Attributes {
-	attrs := subNavAttrs(AddPageURL(k, q))
+// sidebar's own swap), marked for the tests. The query is the box's at the
+// press, not the one the page was drawn with (R4-add-flow-2: a search typed
+// after the page loaded was lost): hx-include adds it as q, and the new
+// kind's page searches it once as it loads; an empty box (its placeholder
+// shown) adds nothing, so the new kind opens on its invitation with no
+// search and no empty q in its address. The switch itself ([data-add-kinds],
+// which holds no input) stands in the selector so it never matches nothing,
+// which htmx logs as an error.
+func kindSwitchAttrs(k AddKind) templ.Attributes {
+	attrs := subNavAttrs(AddPageURL(k, ""))
+	attrs["hx-include"] = "[data-add-search] input[name='q']:not(:placeholder-shown), [data-add-kinds]"
 	attrs["data-add-kind"] = string(k.Kind)
 	return attrs
 }
@@ -642,14 +653,19 @@ templ addHitCard(d AddResultsData, h AddHit, key string) {
 				}
 			</p>
 		}
-		if h.InLibrary != "" {
-			<a data-add-in-library href={ templ.SafeURL(h.InLibrary) }>
-				@icon.Icon("circle-check")()
-				In Library
-			</a>
-		} else {
-			@addForm(d, h, key)
-		}
+		// The Add row (or "In Library") stands at the card's foot, a row the
+		// Add button's height (input.css, [data-add-foot]; R4-add-flow-5): every
+		// Add of a grid row shares one top edge, however its title wraps.
+		<div data-add-foot>
+			if h.InLibrary != "" {
+				<a data-add-in-library href={ templ.SafeURL(h.InLibrary) }>
+					@icon.Icon("circle-check")()
+					In Library
+				</a>
+			} else {
+				@addForm(d, h, key)
+			}
+		</div>
 	</div>
 }
 
@@ -779,7 +795,7 @@ func keyPart(s string) string {
 // addOpenButton is a hit's Add, its sheet's trigger (inside the sheet's
 // root): the vendored size, so 44 tall on touch, named for the hit.
 templ addOpenButton(h AddHit) {
-	@button.Button(button.Props{Variant: button.VariantSecondary, Class: "mt-2", Attributes: addOpenAttrs(ctx, h)}) {
+	@button.Button(button.Props{Variant: button.VariantSecondary, Attributes: addOpenAttrs(ctx, h)}) {
 		@icon.Icon("plus")()
 		Add
 	}
@@ -915,12 +931,13 @@ func postedCheck(d AddResultsData, h AddHit, name string, def bool) bool {
 
 // addSearchTrigger searches as the reader types, and once as the page
 // loads when it arrives with a query already in the box (the library
-// typeahead's "Add a new …", 2026-10-01).
+// typeahead's "Add a new …", 2026-10-01). An emptied field asks nothing
+// (the filters): the theme shows the invitation in the results' place.
 func addSearchTrigger(query string) string {
 	if query != "" {
-		return "input changed delay:400ms, search, load"
+		return "input[target.value.trim()!==''] changed delay:400ms, search[target.value.trim()!==''], load"
 	}
-	return "input changed delay:400ms, search"
+	return "input[target.value.trim()!==''] changed delay:400ms, search[target.value.trim()!=='']"
 }
 
 // withArticle is noun after "a", or "an" before a vowel: "a Movie", "an

@@ -59,6 +59,7 @@ func LibraryRootRows(counts map[cards.Tab]int, unmatched int) LibraryRootView {
 	v.Plex = []RootRow{
 		{Label: "Collections", Href: "/library/collections", Icon: "layers", Tile: "indigo", Count: -1},
 		{Label: "Hubs", Href: "/library/hubs", Icon: "rows-3", Tile: "gray", Count: -1},
+		{Label: "Users", Href: UsersPath, Icon: "users", Tile: "blue", Count: -1},
 	}
 	v.Health = []RootRow{
 		{Label: "Unmatched", Href: "/unmatched", Icon: "file-question-mark", Tile: "orange", Count: unmatched, Alert: unmatched > 0},

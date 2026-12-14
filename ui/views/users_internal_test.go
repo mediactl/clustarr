@@ -18,12 +18,9 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 package views
 
 import (
-	"context"
-	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 
 	"github.com/mediactl/clustarr/pkg/data/pb"
 	"github.com/mediactl/clustarr/pkg/events/schema"
@@ -102,17 +99,4 @@ func TestDownloadHeadline(t *testing.T) {
 			assert.NotContains(t, head+sub, "series-key")
 		})
 	}
-}
-
-// libraryType draws nothing for a title that says its type, and the type
-// for one that does not (R3-content-B5): the template, not only the helper.
-func TestLibraryTypeTemplate(t *testing.T) {
-	render := func(title, libType string) string {
-		var b strings.Builder
-		require.NoError(t, libraryType(CatalogLibrary{Title: title, Type: libType}).Render(context.Background(), &b))
-		return b.String()
-	}
-	assert.NotContains(t, render("TV Shows", "show"), "data-library-type")
-	assert.NotContains(t, render("Movies", "movie"), "data-library-type")
-	assert.Contains(t, render("Movies", "show"), "data-library-type")
 }

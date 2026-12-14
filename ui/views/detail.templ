@@ -1353,8 +1353,8 @@ templ subtitlesSection(d Detail) {
 templ titlesSection(d Detail) {
 	if len(d.AltTitles) > 0 {
 		<section data-section="titles">
-			@collapsible.Collapsible(collapsible.Props{ID: "titles-" + d.Item.Ref.Name}) {
-				<button type="button" data-disclosure class="flex w-full items-center gap-2 text-left" { collapsible.Trigger(ctx)... }>
+			@collapsible.Collapsible(collapsible.Props{ID: domID("titles-" + d.Item.Ref.Name)}) {
+				<button type="button" data-disclosure class="flex w-full items-center gap-2 text-left" { disclosureTrigger(ctx)... }>
 					<h2 data-section-header class="mb-0">Also Known As</h2>
 					<span class="text-title-3 font-normal text-label-2 tabular-nums">{ fmt.Sprint(len(d.AltTitles)) }</span>
 					@icon.Icon("chevron-right")(icon.Props{Class: "ml-1 size-5 text-label-2 transition-transform"})
@@ -1369,6 +1369,17 @@ templ titlesSection(d Detail) {
 			}
 		</section>
 	}
+}
+
+// disclosureTrigger is a disclosure's trigger, the collapsible's own
+// naming its panel open or closed (R4-lens-input-8): the vendored one
+// writes aria-controls only while open (Base UI unmounts a closed panel),
+// but this panel stays in the document, hidden, under its stable id. After
+// a close boost.js names it again ([data-disclosure]).
+func disclosureTrigger(ctx context.Context) templ.Attributes {
+	a := collapsible.Trigger(ctx)
+	a["aria-controls"] = a["data-templ-controls"]
+	return a
 }
 
 // humanize writes an enum or a CRD token in words: "NotWanted" is "Not

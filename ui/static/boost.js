@@ -336,23 +336,27 @@
     shown = to;
     number();
   });
-  // A Back or Forward htmx must ask the server for replaces the whole body,
-  // so it is asked as the browser's own navigation is, without HX-Request:
-  // a route answers HX-Request with a part of its page (ui/series.go's
-  // isHTMX). A season's page answered htmx's history restore with its
-  // episode list alone, and htmx put that in place of the body: no page
-  // body, no tab bar, the last page's title (2026-12-09, the designer's
-  // round 3, chaos phone-app seed 7 on TV). htmx raises the miss before it
-  // opens the request, so the header is dropped as htmx sets it.
-  document.addEventListener("htmx:historyCacheMiss", function (e) {
-    var xhr = e.detail && e.detail.xhr;
-    if (!xhr) return;
-    var set = xhr.setRequestHeader;
-    xhr.setRequestHeader = function (name, value) {
-      if (String(name).toLowerCase() === "hx-request") return;
-      return set.call(this, name, value);
-    };
+  // A disclosure names its panel open or closed (R4-lens-input-8): the
+  // vendored collapsible.js takes aria-controls from a trigger as it
+  // closes (Base UI unmounts a closed panel), but our panels stay in the
+  // document, hidden, under a stable id (views.disclosureTrigger; series.templ
+  // expandTrigger's rows too). The
+  // toggle's event comes before collapsible.js applies it, so the name is
+  // written back in a microtask, once the close has taken it.
+  document.addEventListener("collapsible-open-change", function (e) {
+    var root = e.target;
+    if (!root || !root.querySelectorAll) return;
+    Promise.resolve().then(function () {
+      root.querySelectorAll(":is([data-disclosure], [data-disclosure-row])[data-templ-controls]").forEach(function (t) {
+        var id = t.getAttribute("data-templ-controls");
+        if (document.getElementById(id) && t.getAttribute("aria-controls") !== id) t.setAttribute("aria-controls", id);
+      });
+    });
   });
+  // A Back or Forward htmx must ask the server for (its snapshot gone)
+  // replaces the whole body: the server answers htmx's history restore
+  // (HX-History-Restore-Request) with the whole page, as a navigation
+  // (ui/series.go isHTMX; R4-carried-review-726-10).
   // detached is whether an answer's #page-body target has left the
   // document: a history restore redrew the body under it.
   function detached(d) {

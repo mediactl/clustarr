@@ -22,6 +22,10 @@
 // While a list is selecting there is no menu: a press toggles the row. A
 // row's "…" circle (data-rm-more) opens the same menu for its row. A
 // long-press's lift is consumed, so the menu it opened stays (below).
+// A tile that stands for a row (an artist's album, an author's book:
+// data-rm-row naming the row's ref) opens its row's menu: the facts, the
+// header and every proxy are the row's, closed disclosure or not, while
+// the ring and the focus are the tile's; a tile has no Select (rowFor).
 (function () {
   "use strict";
 
@@ -36,6 +40,18 @@
   function rowOf(el, scope) {
     var row = el.closest(ROWS);
     return row && scope.contains(row) ? row : null;
+  }
+  // The row a pressed element stands for: a tile's Manage row, found in
+  // the tile's own scope (never a kept tab's copy), else the element.
+  function rowFor(el) {
+    var ref = el && el.getAttribute("data-rm-row");
+    if (!ref) return el;
+    var scope = scopeOf(el);
+    var row = scope && scope.querySelector('tr[data-row-ref="' + CSS.escape(ref) + '"]');
+    return row || el;
+  }
+  function isTile(el) {
+    return !!(el && el.getAttribute && el.getAttribute("data-rm-row"));
   }
   function menuFor(scope) {
     return document.querySelector('[data-rm-menu="' + scope.getAttribute("data-row-menu") + '"]');
@@ -96,13 +112,14 @@
   function posterOf(row) {
     return row && row.querySelector("[data-card-link]") ? row : null;
   }
-  function shows(row, item) {
+  function shows(row, item, tile) {
     var when = item.getAttribute("data-rm-when");
     if (when) {
       var i = when.indexOf("=");
       if (fact(row, when.slice(0, i)) !== when.slice(i + 1)) return false;
     }
     var act = item.getAttribute("data-rm-act");
+    if (tile && act === "select") return false;
     if (act === "proxy" && !target(row, item)) return false;
     if (act === "edit" && !editOf(row)) return false;
     if ((act === "open" || act === "open-tab") && !hrefOf(row)) return false;
@@ -112,11 +129,11 @@
   // Paint the menu for row: its header (touch), each item shown or not, a
   // checkable item's check from the row's control, separators between
   // shown groups only.
-  function paint(menu, row) {
+  function paint(menu, row, tile) {
     var header = menu.querySelector("[data-rm-header]");
     if (header) header.textContent = titleOf(row);
     menu.querySelectorAll("[data-rm-act]").forEach(function (item) {
-      item.hidden = !shows(row, item);
+      item.hidden = !shows(row, item, tile);
       var on = item.getAttribute("data-rm-checked");
       if (on) {
         var el = row.querySelector(on);
@@ -219,7 +236,7 @@
     if (e.target.closest("input, textarea, [contenteditable]")) return;
     var row = rowOf(e.target, scope);
     if (!row) return;
-    if (selecting(scope, row)) {
+    if (!isTile(row) && selecting(scope, row)) {
       e.preventDefault();
       e.stopPropagation();
       return;
@@ -243,7 +260,7 @@
       row._rmTouch = true;
       swallow = Date.now() + 800;
     }
-    paint(menu, row);
+    paint(menu, rowFor(row), isTile(row));
     var id = scope.getAttribute("data-row-menu");
     document.querySelectorAll("[" + TRIGGER + '="' + id + '"]').forEach(function (r) {
       if (r !== row) r.removeAttribute(TRIGGER);
@@ -319,7 +336,7 @@
     var item = e.target.closest && e.target.closest("[data-rm-menu] [data-rm-act]");
     if (!item || !menuRow) return;
     var row = menuRow;
-    setTimeout(function () { run(item, live(row)); }, 0);
+    setTimeout(function () { run(item, rowFor(live(row))); }, 0);
   }, true);
 
   // A row's "…" circle (data-rm-more: the Manage lists on a phone, where

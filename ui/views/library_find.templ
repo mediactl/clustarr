@@ -172,11 +172,7 @@ func findAddPath(tab cards.Tab) string {
 // each dropdown: how many matches it lists.
 templ findCount(n int) {
 	<span id="library-find-count" hx-swap-oob="true" class="text-xs tabular-nums empty:hidden" aria-live="polite">
-		if n == 1 {
-			1 result
-		} else {
-			{ fmt.Sprintf("%d results", n) }
-		}
+		{ countOf(n, "result", "results") }
 	</span>
 }
 

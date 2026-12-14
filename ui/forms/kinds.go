@@ -196,7 +196,7 @@ var kinds = []Kind{
 		Title:      "Quality profiles", Singular: "quality profile",
 		Help: "Tiers of qualities, best first, and the cutoff tier that stops upgrades.",
 		Groups: []Group{
-			{Title: "Profile", Footer: "Built-in profiles cannot be edited. Custom format scoring comes from TRaSH and is not editable here.", Paths: []string{"mediaKind", "cutoff", "upgradeAllowed", "language", "preferredProtocol", "preferSmallest", "properPolicy", "sizeTable", "scoreSet"}},
+			{Title: "Profile", Footer: "Custom format scoring comes from TRaSH and is not editable here.", Paths: []string{"mediaKind", "cutoff", "upgradeAllowed", "language", "preferredProtocol", "preferSmallest", "properPolicy", "sizeTable", "scoreSet"}},
 			{Title: "Tiers", Help: "Best first. Each tier lists the quality names it accepts, one per line. A last-resort tier, below the cutoff, is taken only when a search finds no release of a better tier; a file of it is replaced by one, even after a transcode.", Paths: []string{"tiers"}},
 			{Title: "Custom formats", Paths: []string{"minFormatScore", "cutoffFormatScore", "minUpgradeFormatScore", "enabledFormatGroups"}, Advanced: true},
 			{Title: "Size and bitrate limits", Paths: []string{"sizeLimits", "bitrateLimits"}, Advanced: true},

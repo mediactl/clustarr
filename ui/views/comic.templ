@@ -226,12 +226,7 @@ templ comicHero(v ComicView) {
 }
 
 // issuesWord is the hero's issue count, "54 issues".
-func issuesWord(n int32) string {
-	if n == 1 {
-		return "1 issue"
-	}
-	return fmt.Sprintf("%d issues", n)
-}
+func issuesWord(n int32) string { return countOf(int(n), "issue", "issues") }
 
 // comicIssuesSection is Mylar's issues table in a card: its header
 // carries the volume search's badge (Queued, Searching, "Searched: N

@@ -50,7 +50,7 @@
  * the thumb's, three rects, and not again while the handle is held; a
  * drag frame reads one, its row's first card. Under 64rem a landing
  * measures from the track's top (under()), as a letter's does from the
- * bar's. The handle is a Tab stop and a slider only on a grid long enough
+ * chrome's foot. The handle is a Tab stop and a slider only on a grid long enough
  * to show it (reachable()).
  *
  * It binds to the window and the document once, so htmx swaps (a filter,
@@ -167,6 +167,7 @@
     var top = height * first / total;
     var len = Math.max(16, height * (last - first + 1) / total);
     if (top + len > height) top = Math.max(0, height - len);
+    roveTo(b, first);
     var key = Math.round(top) + ':' + Math.round(len);
     if (key === lastThumb) return;
     lastThumb = key;
@@ -200,7 +201,7 @@
     });
   }
 
-  // offset is how far under the strip's top a landed card's top sits.
+  // offset is how far under the chrome's foot a landed card's top sits.
   // Under 64rem the bar is display:none (its rect is 0) and the strip is
   // the handle's track (2026-12-08: landed against the bar, a release put
   // the row under the navigation row, a navigation row's height on).
@@ -210,14 +211,25 @@
       var h = handleParts();
       return h ? h.scrub.getBoundingClientRect().top : 0;
     }
+    // The chrome's foot: the top bar, and the toolbar where it stands in
+    // or under it (2026-12-13, R4-lens-input-4: since the toolbar moved
+    // into the top bar's row, the bar's own top, 7.5rem, landed a letter's
+    // card 68 px under the chrome). Two rects; the bar's top without them.
+    var top = document.querySelector('#page-body [data-topbar]') || document.querySelector('[data-topbar]');
+    var tb = document.querySelector('#page-body #library-page [data-toolbar]');
+    var y = top ? top.getBoundingClientRect().bottom : 0;
+    if (tb) {
+      var r = tb.getBoundingClientRect();
+      if (r.height && r.top <= y + 1 && r.bottom > y) y = r.bottom;
+    }
+    if (y > 0) return y;
     var b = bar();
     return b ? b.getBoundingClientRect().top : 0;
   }
   function scrollInstant(y) {
     window.scrollTo({ top: Math.max(0, y), left: 0, behavior: 'instant' });
   }
-  // Scroll so el sits just under the top bar, the breadcrumb row and the
-  // toolbar (where the A-Z bar begins).
+  // Scroll so el sits just under the top bar and the toolbar.
   function scrollToCard(el) {
     if (!el) return false;
     scrollInstant(el.getBoundingClientRect().top + window.scrollY - under() - OFFSET);
@@ -289,24 +301,85 @@
     return index >= 0 && index < all.length ? all[index] : null;
   }
 
+  // The bar is one Tab stop (2026-12-13, R4-lens-input-4; views.jumpBar):
+  // a roving tabindex, 0 on the letter at the scroll's place (the letter
+  // the first card on screen files under), else the first, -1 on the rest.
+  // It does not move while focus is in the bar: the arrows move it then.
+  function letters(b) {
+    return b ? b.querySelectorAll('[data-jump][data-index]') : [];
+  }
+  function rove(b, a) {
+    if (!a || a.getAttribute('tabindex') === '0') return;
+    var all = letters(b);
+    for (var i = 0; i < all.length; i++) {
+      if (all[i] !== a && all[i].getAttribute('tabindex') !== '-1') all[i].setAttribute('tabindex', '-1');
+    }
+    a.setAttribute('tabindex', '0');
+  }
+  function roveTo(b, index) {
+    if (b.contains(document.activeElement)) return;
+    var all = letters(b);
+    var at = all.length ? all[0] : null;
+    for (var i = 1; i < all.length; i++) {
+      if (parseInt(all[i].getAttribute('data-index') || '0', 10) > index) break;
+      at = all[i];
+    }
+    rove(b, at);
+  }
+  // The arrows move focus along the letters, Home and End to the first and
+  // the last; Space jumps as Enter (the link's own click) does.
+  document.addEventListener('keydown', function (e) {
+    var a = e.target && e.target.closest ? e.target.closest('[data-jump-bar] [data-jump][data-index]') : null;
+    if (!a || e.altKey || e.ctrlKey || e.metaKey) return;
+    if (e.key === ' ') {
+      e.preventDefault();
+      if (!e.repeat) a.click();
+      return;
+    }
+    var b = a.closest('[data-jump-bar]');
+    var all = Array.prototype.slice.call(letters(b));
+    var i = all.indexOf(a);
+    var to = null;
+    if (e.key === 'ArrowDown') to = all[i + 1];
+    else if (e.key === 'ArrowUp') to = all[i - 1];
+    else if (e.key === 'Home') to = all[0];
+    else if (e.key === 'End') to = all[all.length - 1];
+    else return;
+    e.preventDefault();
+    if (!to) return;
+    rove(b, to);
+    to.focus();
+  });
+  // After a keyboard jump, focus goes to the card the letter landed on, so
+  // Tab goes on from there; the jump has scrolled already.
+  function focusCard(el) {
+    var link = el && el.querySelector('[data-card-link]');
+    if (link) link.focus({ preventScroll: true });
+  }
+
   // A letter click.
   document.addEventListener('click', function (e) {
     var a = e.target && e.target.closest ? e.target.closest('[data-jump-bar] [data-jump][data-index]') : null;
     if (!a || !rows()) return;
     e.preventDefault();
     cancelAll();
+    // A click the keyboard made (Enter on the link, or Space above) has
+    // no pointer press behind it.
+    var byKey = e.detail === 0;
+    rove(a.closest('[data-jump-bar]'), a);
     var id = (a.getAttribute('href') || '').replace(/^#/, '');
     var index = parseInt(a.getAttribute('data-index') || '0', 10);
     var el = targetOf(id, index);
     if (el) {
       land(el);
+      if (byKey) focusCard(el);
       return;
     }
     // Not here yet: as far as the grid goes now, and the rest on arrival.
     var all = cards();
     if (all.length) scrollToCard(all[all.length - 1]);
     a.setAttribute('data-pending', '');
-    pending = { a: a, id: id, index: index };
+    pending = { a: a, id: id, index: index, byKey: byKey };
   });
 
   // library.js raises this on the grid after each slice of cards it puts
@@ -317,8 +390,10 @@
     if (pending) {
       var el = targetOf(pending.id, pending.index);
       if (el) {
+        var byKey = pending.byKey;
         cancelPending();
         land(el);
+        if (byKey) focusCard(el);
       } else if (e.detail && e.detail.done) {
         cancelPending();
       }

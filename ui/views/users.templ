@@ -24,6 +24,7 @@ import (
 	"github.com/mediactl/clustarr/ui/components/alert"
 	"github.com/mediactl/clustarr/ui/components/badge"
 	"github.com/mediactl/clustarr/ui/components/button"
+	"github.com/mediactl/clustarr/ui/components/buttongroup"
 	"github.com/mediactl/clustarr/ui/components/checkbox"
 	"github.com/mediactl/clustarr/ui/components/field"
 	"github.com/mediactl/clustarr/ui/components/icon"
@@ -52,17 +53,17 @@ templ Users(p UsersPage) {
 		<div data-page-header class="mb-(--lead-gap) flex flex-wrap items-end justify-between gap-3">
 			<h1>Users</h1>
 			if !p.SharingMissing {
-				<div data-page-head-actions class="flex flex-wrap gap-2">
-					@button.Button(button.Props{Href: "/plex/users/defaults", Variant: button.VariantGhost, Size: button.SizeSm, Attributes: templ.Attributes{"data-action": "sharing-defaults"}}) {
-						Defaults
-					}
-					@button.Button(button.Props{Href: "/plex/invites/new", Variant: button.VariantSecondary, Size: button.SizeSm, Attributes: templ.Attributes{"data-action": "new-invite"}}) {
-						@icon.Icon("link")()
-						New invite link
-					}
-					@button.Button(button.Props{Href: "/plex/users/new", Size: button.SizeSm, Attributes: templ.Attributes{"data-action": "invite-user"}}) {
-						@icon.Icon("user-plus")()
-						Invite user
+				<div data-page-head-actions class="flex shrink-0 items-center">
+					@buttongroup.ButtonGroup(buttongroup.Props{Class: "glass-pill", Attributes: templ.Attributes{"data-toolbar-group": true, "aria-label": "User actions"}}) {
+						@button.Button(button.Props{Href: "/plex/users/new", Variant: button.VariantGhost, Size: button.SizeIcon, Attributes: templ.Attributes{"data-action": "invite-user", "aria-label": "Invite User", "title": "Invite User"}}) {
+							@icon.Icon("user-plus")()
+						}
+						@button.Button(button.Props{Href: "/plex/invites/new", Variant: button.VariantGhost, Size: button.SizeIcon, Attributes: templ.Attributes{"data-action": "new-invite", "aria-label": "New Invite Link", "title": "New Invite Link"}}) {
+							@icon.Icon("link")()
+						}
+						@button.Button(button.Props{Href: "/plex/users/defaults", Variant: button.VariantGhost, Size: button.SizeIcon, Attributes: templ.Attributes{"data-action": "sharing-defaults", "aria-label": "Sharing Defaults", "title": "Sharing Defaults"}}) {
+							@icon.Icon("sliders-horizontal")()
+						}
 					}
 				</div>
 			}
@@ -493,7 +494,6 @@ templ ShareSection(e ShareEditor) {
 							<label for={ "share-lib-" + slug(l.Title) } class="flex min-h-11 items-center gap-3">
 								@checkbox.Checkbox(checkbox.Props{ID: "share-lib-" + slug(l.Title), Name: "share.libraries", Value: l.Title, DefaultChecked: shareLibraryChosen(e, l.Title)})
 								<span class="min-w-0 flex-1 truncate text-body text-label-1">{ l.Title }</span>
-								@libraryType(l)
 							</label>
 						</li>
 					}
@@ -507,17 +507,14 @@ templ ShareSection(e ShareEditor) {
 						</li>
 					}
 				</ul>
-				@libraryRatingsFooter(e)
 			} else {
 				<ul class="divide-y divide-border" data-share-libraries>
 					for _, l := range e.Catalog {
 						<li data-share-library={ l.Title } class="flex min-h-11 items-center gap-3">
 							<span class="min-w-0 flex-1 truncate text-body text-label-1">{ l.Title }</span>
-							@libraryType(l)
 						</li>
 					}
 				</ul>
-				@libraryRatingsFooter(e)
 			}
 		</section>
 		<section class="panel space-y-3 p-4" data-editor-section="features">
@@ -536,48 +533,6 @@ templ ShareSection(e ShareEditor) {
 			}
 		</section>
 	</div>
-}
-
-// libraryType is a library's type, the row's trailing secondary label, only
-// when it says something its name does not: "Movies" of type Movies shows
-// none (R1-collections-users-9).
-templ libraryType(l CatalogLibrary) {
-	if t := libraryTypeLabel(l.Type); t != "" && !titleSaysType(l.Title, l.Type) {
-		<span class="shrink-0 text-body text-label-2" data-library-type>{ t }</span>
-	}
-}
-
-// libraryRatingsFooter is the ratings reference under the libraries: a
-// footnote in the secondary label (style guide 7.3), each movie or show
-// library's ratings, the ones its type's rule leaves and the ones it hides
-// struck through.
-templ libraryRatingsFooter(e ShareEditor) {
-	<div class="mt-2 space-y-1 text-footnote text-label-2" data-libraries-footer>
-		for _, l := range e.Catalog {
-			@libraryRatingsLine(e, l)
-		}
-	</div>
-}
-
-// libraryRatingsLine is a movie or show library's ratings, as a footnote
-// line naming the library.
-templ libraryRatingsLine(e ShareEditor, l CatalogLibrary) {
-	if (l.Type == "movie" || l.Type == "show") && len(l.Ratings) > 0 {
-		{{ visible := VisibleRatings(l.Ratings, FilterFor(e.Share, l.Type)) }}
-		<p class="text-footnote text-label-2" data-library-ratings>
-			<span>{ l.Title }: </span>
-			for i, r := range l.Ratings {
-				if i > 0 {
-					<span class="text-label-3">, </span>
-				}
-				if containsString(visible, r) {
-					<span class="text-label-2" data-rating-visible={ r }>{ r }</span>
-				} else {
-					<s class="text-label-3" data-rating-hidden={ r }>{ r }</s>
-				}
-			}
-		</p>
-	}
 }
 
 templ shareSwitch(name, label, description string, on bool) {

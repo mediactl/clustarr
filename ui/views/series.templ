@@ -24,7 +24,6 @@ import (
 	"github.com/mediactl/clustarr/ui/components/alert"
 	"github.com/mediactl/clustarr/ui/components/badge"
 	"github.com/mediactl/clustarr/ui/components/button"
-	"github.com/mediactl/clustarr/ui/components/collapsible"
 	"github.com/mediactl/clustarr/ui/components/icon"
 	"github.com/mediactl/clustarr/ui/components/utils"
 	"github.com/mediactl/clustarr/ui/components/item"
@@ -102,15 +101,18 @@ templ loadingRows() {
 const expandOnce = "collapsible-open-change[detail.open] once"
 
 // expandTrigger is a collapsible's trigger as the season blocks draw it:
-// a slim centred row reading show while closed and hide while open, with
-// a chevron that turns.
+// a slim row reading show while closed and hide while open, with a
+// chevron that turns; its text starts on the x of the table's first cell
+// text (data-expand-row, input.css).
 templ expandTrigger(show, hide string) {
 	@button.Button(button.Props{
 		Variant:    button.VariantGhost,
 		// A disclosure row (style guide §5.10): the row's height and the
 		// tint, never a 12px label in a small box.
-		Class:      "group/trigger w-full justify-start gap-1 rounded-none px-0 font-medium text-tint hover:bg-transparent",
-		Attributes: utils.MergeAttributes(collapsible.Trigger(ctx), templ.Attributes{"data-disclosure-row": true}),
+		Class:      "group/trigger w-full justify-start gap-1 rounded-none font-medium text-tint hover:bg-transparent",
+		// aria-controls names the panel open and closed (disclosureTrigger;
+		// R4-content-B5): the panel stays in the document, hidden.
+		Attributes: utils.MergeAttributes(disclosureTrigger(ctx), templ.Attributes{"data-disclosure-row": true, "data-expand-row": true}),
 	}) {
 		<span class="group-data-[panel-open]/trigger:hidden">{ show }</span>
 		<span class="hidden group-data-[panel-open]/trigger:inline">{ hide }</span>
@@ -156,23 +158,25 @@ templ SeasonHeader(season SeasonRow) {
 					<span class="font-normal text-label-2" data-season-title>{ season.Title }</span>
 				}
 			}
-			// On a phone the subtitle is one line, ellipsised, and the bar
-			// stands under it (the designer, 2026-12-01: a wrapped count made
-			// each row three lines).
-			@item.Description(item.DescriptionProps{Class: "flex flex-wrap gap-x-1.5 max-md:block max-md:truncate", Attributes: templ.Attributes{"data-season-desc": true}}) {
+			// The subtitle wraps by its parts, never mid-word (2026-12-13,
+			// R4-content-B5, R4-carried-item-video-5: on a phone it was one
+			// ellipsised line and cut the badge to "112 app…"); the bar stands
+			// under it. At 402 the line fits, so the row stays 79; at 375 a
+			// part that does not fit takes the next line and the row grows.
+			@item.Description(item.DescriptionProps{Class: "flex flex-wrap gap-x-1.5", Attributes: templ.Attributes{"data-season-desc": true}}) {
 				<span data-season-count={ season.CountLabel() } data-tone={ season.CountState() }>{ season.CountWords() }</span>
 				// On a phone the search badge is this line's, after the count
 				// (R3-item-video-5, 2026-12-09): beside the title it took the
 				// row's width, broke "Season 1" and cut the count. Here it is
 				// the line's words in the badge's tone, "112 approved", with
 				// "Searched:" for a screen reader alone (the pill and the word
-				// do not fit the line: at 402 "12 episodes · 112 approved" is
-				// the line's whole width, at 375 its tail ellipsises). It is
-				// drawn once a width (sm:hidden here, max-sm:hidden in the
-				// actions), so it is heard once.
+				// do not fit the line). A badge wider than what is left wraps
+				// its own words inside its box (max-w-full, whitespace-normal),
+				// never an ellipsis. It is drawn once a width (sm:hidden here,
+				// max-sm:hidden in the actions), so it is heard once.
 				if season.Search.Label != "" {
 					<span aria-hidden="true" class="sm:hidden">·</span>
-					<span data-season-search={ season.Search.Phase } title={ season.Search.Title } class={ "sm:hidden " + seasonSearchTone(season.Search.Phase) }><span class="sr-only">{ season.Search.Lead() }</span>{ season.Search.Short() }</span>
+					<span data-season-search={ season.Search.Phase } title={ season.Search.Title } class={ "max-w-full whitespace-normal [overflow-wrap:normal] sm:hidden " + seasonSearchTone(season.Search.Phase) }><span class="sr-only">{ season.Search.Lead() }</span>{ season.Search.Short() }</span>
 				}
 				if season.SizeBytes > 0 {
 					<span aria-hidden="true">·</span>

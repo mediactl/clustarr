@@ -189,10 +189,17 @@
   function sidebarEl() {
     return document.querySelector('[data-templ-sidebar-id="app-sidebar"]');
   }
-  function hideOverlay() {
+  // The drawer's close by a navigation from one of its rows: the page body
+  // takes the focus, as any navigation's (the swap's focus fell on a page
+  // still inert under the drawer).
+  var navClose = false;
+  function hideOverlay(byNavigation) {
     var sb = sidebarEl();
     if (!sb || sb.getAttribute("data-state") !== "expanded") return;
     var t = document.querySelector('[data-templ-sidebar-trigger="app-sidebar"]');
+    // Read (and cleared) by syncSidebar, which runs after this task's
+    // listeners, when the state change's record is delivered.
+    navClose = !!byNavigation;
     if (t) t.click();
   }
   var savedState = null;
@@ -216,26 +223,21 @@
   );
   document.addEventListener("htmx:afterSettle", function (e) {
     if (!matchMedia(TABLET).matches) return;
-    if (e.detail && e.detail.target && e.detail.target.id === "page-body") hideOverlay();
+    if (e.detail && e.detail.target && e.detail.target.id === "page-body") hideOverlay(true);
   });
 
   // The tablet's drawer takes a press outside it on a clear scrim
   // (input.css, the 48-64rem block: the sidebar wrapper's ::before, so the
   // press lands on the wrapper itself). The click above has hidden it; the
-  // press goes no further, and focus comes back to the toolbar's "Show the
-  // sidebar". Escape closes it too, unless a popup or dialog of its own is
-  // open, which Escape closes first.
-  function showButton() {
-    return document.querySelector("[data-sidebar-show]");
-  }
+  // press goes no further. Escape closes it too, unless a popup or dialog of
+  // its own is open, which Escape closes first. Either way the focus comes
+  // back to the toolbar's "Show the sidebar" (syncSidebar).
   document.addEventListener(
     "click",
     function (e) {
       if (!matchMedia(TABLET).matches || !e.target.matches || !e.target.matches("[data-templ-sidebar-id]")) return;
       e.preventDefault();
       e.stopPropagation();
-      var b = showButton();
-      if (b) b.focus({ preventScroll: true });
     },
     true,
   );
@@ -245,9 +247,103 @@
     if (!sb || sb.getAttribute("data-state") !== "expanded") return;
     if (document.querySelector('[data-slot$="-content"][data-open]')) return;
     hideOverlay();
-    var b = showButton();
-    if (b) b.focus({ preventScroll: true });
   });
+
+  // The sidebar's toggles keep the keyboard's focus (the designer, R4,
+  // 2026-12-13; HIG Sidebars, Accessibility). Docked (64rem and wider):
+  // "Hide the sidebar" hands the focus to the toolbar's "Show the sidebar"
+  // and back, never to <body>; Ctrl+B does the same only when the focus was
+  // in the sidebar or on a toggle, and otherwise leaves it where it is.
+  // The tablet's drawer (48 to 64rem) is modal while it is open: its
+  // trigger says so (aria-expanded, aria-controls), the focus moves to the
+  // current page's row (else the first), the page behind is inert, Tab
+  // cycles inside it and the page does not scroll -- modal.js's hold, the
+  // one mechanism sheets use. Escape, the scrim and its own toggle close it
+  // and give the focus back to the trigger; a row's navigation closes it
+  // and the page body takes the focus. Under 48rem there is no drawer (the
+  // phone's sheet is a dialog's), and docked it never inerts anything.
+  var toggled = null;
+  document.addEventListener(
+    "click",
+    function (e) {
+      if (e.target.closest && e.target.closest("[data-templ-sidebar-trigger]")) toggled = "toggle";
+    },
+    true,
+  );
+  document.addEventListener(
+    "keydown",
+    function (e) {
+      if (!(e.ctrlKey || e.metaKey) || (e.key || "").toLowerCase() !== "b") return;
+      var a = document.activeElement;
+      toggled = a && a.closest && a.closest('#app-sidebar, [data-templ-sidebar-trigger]') ? "toggle" : "key";
+    },
+    true,
+  );
+  function sidebarPanel() {
+    return document.getElementById("app-sidebar");
+  }
+  function drawerTrigger() {
+    return document.querySelector("[data-drawer-trigger]");
+  }
+  function shown(list) {
+    for (var i = 0; i < list.length; i++) if (list[i].getClientRects().length) return list[i];
+    return null;
+  }
+  function focusRow(panel) {
+    var row = panel.querySelector('[data-slot="sidebar-menu-button"][aria-current="page"]') || panel.querySelector('[data-slot="sidebar-menu-button"]');
+    if (!row) return;
+    row.focus({ preventScroll: true });
+    // Its own scroller shows it; nothing else moves (the panel is sliding in).
+    var sc = row.closest('[data-slot="sidebar-content"]');
+    if (!sc) return;
+    var r = row.getBoundingClientRect(), b = sc.getBoundingClientRect();
+    if (r.top < b.top || r.bottom > b.bottom) sc.scrollTop += r.top - b.top - (b.height - r.height) / 2;
+  }
+  var held = null;
+  function syncSidebar() {
+    var sb = sidebarEl(), panel = sidebarPanel();
+    var why = toggled, byNav = navClose;
+    toggled = null;
+    navClose = false;
+    if (!sb || !panel) return;
+    var open = sb.getAttribute("data-state") === "expanded";
+    var drawer = open && matchMedia(TABLET).matches;
+    var dt = drawerTrigger();
+    if (dt) dt.setAttribute("aria-expanded", drawer ? "true" : "false");
+    var modal = window.clustarr && window.clustarr.modal;
+    if (drawer && !held) {
+      held = panel;
+      // A modal drawer is a modal dialog to assistive technology too.
+      panel.setAttribute("role", "dialog");
+      panel.setAttribute("aria-modal", "true");
+      panel.setAttribute("aria-label", "Sidebar");
+      if (modal && modal.hold) modal.hold(panel);
+      focusRow(panel);
+      return;
+    }
+    if (!drawer && held) {
+      var was = held, a = document.activeElement;
+      held = null;
+      ["role", "aria-modal", "aria-label"].forEach(function (n) {
+        was.removeAttribute(n);
+      });
+      if (modal && modal.release) modal.release(was);
+      if (byNav) {
+        var body = document.getElementById("page-body");
+        if (body && (!a || a === document.body || was.contains(a))) body.focus({ preventScroll: true });
+      } else if (dt && (!a || a === document.body || was.contains(a) || a === dt)) {
+        dt.focus({ preventScroll: true });
+      }
+      return;
+    }
+    if (!WIDE.matches || why !== "toggle") return;
+    var to = open ? document.querySelector("[data-sidebar-hide]") : shown(document.querySelectorAll("#page-body [data-sidebar-show]"));
+    if (to) to.focus({ preventScroll: true });
+  }
+  (function () {
+    var sb = sidebarEl();
+    if (sb) new MutationObserver(syncSidebar).observe(sb, { attributes: true, attributeFilter: ["data-state"] });
+  })();
 
   // The sidebar follows the width (the designer, R1-content-B1, 2026-12-08:
   // a rotated iPad, a phone turned to landscape or a desktop window narrowed
@@ -417,10 +513,19 @@
     });
   });
 
-  // A section strip shows its lit page: scrolled into view on load.
+  // A section strip shows its lit page whole, centred in it where it can be
+  // (the designer, R4-carried-review-726-3, 2026-12-13): by the strip's own
+  // scrollLeft only. scrollIntoView scrolled the page too, so a page put
+  // back by Back jumped up to its strip and lost its place, and its
+  // inline "center" left a segment cut at the strip's ends ("ownloads").
   function revealStrip() {
-    var lit = document.querySelector("#page-body [data-section-strip] [data-active]");
-    if (lit && lit.scrollIntoView) lit.scrollIntoView({ block: "nearest", inline: "center" });
+    var strip = document.querySelector("#page-body [data-section-strip] > [data-slot='tabs-list']");
+    var lit = strip && strip.querySelector(":scope > [data-active]");
+    if (!lit) return;
+    var max = strip.scrollWidth - strip.clientWidth;
+    var left = lit.offsetParent === strip ? lit.offsetLeft : strip.scrollLeft + lit.getBoundingClientRect().left - strip.getBoundingClientRect().left - strip.clientLeft;
+    var x = left - (strip.clientWidth - lit.offsetWidth) / 2;
+    strip.scrollLeft = Math.max(0, Math.min(x, max));
   }
 
   // An overview clamped to three lines offers "More" only when it is cut.

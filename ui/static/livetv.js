@@ -7,19 +7,6 @@
 // the document, so rows htmx swaps in need nothing more. (A bulk delete's
 // question is an alert dialog since 2026-11-04, whose Cancel is its own.)
 (function () {
-  // A picker's search over choices it already holds (the category
-  // picker): rows whose words miss the query hide.
-  document.addEventListener("input", function (e) {
-    var q = e.target && e.target.closest && e.target.closest("[data-picker-filter]");
-    if (!q) return;
-    var list = document.getElementById(q.getAttribute("data-picker-filter"));
-    if (!list) return;
-    var needle = q.value.trim().toLowerCase();
-    list.querySelectorAll("[data-picker-row]").forEach(function (row) {
-      row.hidden = needle !== "" && row.textContent.toLowerCase().indexOf(needle) < 0;
-    });
-  });
-
   "use strict";
 
   document.addEventListener("click", function (ev) {
@@ -599,13 +586,6 @@
     if (y === null) return;
     pendingY = y;
     applyChannelsScroll();
-    // The shell's arrival, a listener after this one, brings the section
-    // strip into view (shell.js revealStrip, block "nearest"), which on a
-    // page scrolled down scrolls it back up to the strip: the scroll is put
-    // back once every listener has run, in the same task, before a paint.
-    Promise.resolve().then(function () {
-      if (document.getElementById("channels-page") && Math.abs(window.scrollY - y) >= 1) window.scrollTo({ top: y, left: 0, behavior: "instant" });
-    });
   });
   ["wheel", "touchmove"].forEach(function (name) {
     window.addEventListener(
@@ -717,7 +697,6 @@
       placeFilter();
       if (filterWide.matches) showPanel(!isOpen(panel()), opener, true);
       else if (filterSheet() && !sheetOpen(filterSheet())) {
-        holdHistory(true);
         openSheet(filterSheet(), opener);
         setExpanded(true);
       }
@@ -775,100 +754,9 @@
     htmx.trigger(f, "change");
   });
 
-  // History while the Filter sheet is up (R3-overlay-B5). The sheet has a history entry of the page's
-  // own URL (modal.js), so Back closes it and the page stays. A change pushed from under it lost
-  // that entry's mark (htmx's snapshot replaces the entry's state first), and the sheet's close then
-  // popped the filtered URL: the table filtered under the unfiltered URL, and Back moved the URL
-  // without closing the sheet. So its changes push nothing while it is up, and once it has closed
-  // and modal.js's pop has landed, the filter's URL is pushed as one step, as the popover's changes
-  // are: Back after it is the page before the filter. htmx keeps a page's snapshot under the URL it
-  // last set itself: until its next own history step the form carries hx-history="false", so the
-  // filtered page is never kept under the unfiltered URL (a Back to it asks the server).
-  var held = null, inflight = 0, settleOnIdle = false, session = false;
-  function holdHistory(on) {
-    var f = filterForm();
-    if (!f) return;
-    if (on) {
-      session = true;
-      if (held === null) held = f.getAttribute("hx-push-url");
-      f.setAttribute("hx-push-url", "false");
-      return;
-    }
-    if (held === null) return;
-    // A request on its way reads hx-push-url as its answer lands: it keeps the hold.
-    if (inflight > 0) {
-      settleOnIdle = true;
-      return;
-    }
-    f.setAttribute("hx-push-url", held);
-    held = null;
-  }
-  function filterURL(f) {
-    var q = new URLSearchParams(new FormData(f)).toString();
-    return (f.getAttribute("hx-get") || location.pathname) + (q ? "?" + q : "");
-  }
-  // A query's filters, its empty values dropped: "?q=&state=" filters as "".
-  function filtersOf(search) {
-    var p = new URLSearchParams(search), out = [];
-    p.forEach(function (v, k) {
-      if (v !== "") out.push(k + "=" + v);
-    });
-    return out.sort().join("&");
-  }
-  function settleURL() {
-    var f = filterForm();
-    if (!f) return;
-    var to = filterURL(f);
-    if (filtersOf(to.split("?")[1] || "") === filtersOf(location.search)) return;
-    history.pushState({ htmx: true }, "", to);
-    f.setAttribute("hx-history", "false");
-  }
-  function onSheetEntry() {
-    return !!(history.state && history.state.modal === "sheet");
-  }
-  function filterClosed() {
-    // Only the close of a sheet this page opened, still in its page (a swap that took the page
-    // away closes it too, and the URL is the new page's then).
-    var f = filterForm();
-    if (!session || !f || !f.isConnected) return;
-    session = false;
-    holdHistory(false);
-    if (!onSheetEntry()) {
-      settleURL();
-      return;
-    }
-    // Done, Escape or the scrim: modal.js steps back off the sheet's entry; the URL follows after.
-    var done = false;
-    function after() {
-      if (done) return;
-      done = true;
-      window.removeEventListener("popstate", landed);
-      if (!onSheetEntry()) settleURL();
-    }
-    function landed() {
-      setTimeout(after, 0);
-    }
-    window.addEventListener("popstate", landed);
-    setTimeout(after, 2000);
-  }
-  document.addEventListener("htmx:beforeRequest", function (ev) {
-    if (ev.detail && ev.detail.elt === filterForm()) inflight++;
-  });
-  document.addEventListener("htmx:afterRequest", function (ev) {
-    if (!ev.detail || ev.detail.elt !== filterForm() || inflight === 0) return;
-    inflight--;
-    if (inflight === 0 && settleOnIdle && !sheetOpen(filterSheet())) {
-      settleOnIdle = false;
-      holdHistory(false);
-    }
-  });
-  // htmx's own history step names the page again: its snapshots may be kept.
-  ["htmx:pushedIntoHistory", "htmx:replacedInHistory", "htmx:historyRestore"].forEach(function (name) {
-    document.addEventListener(name, function () {
-      var f = filterForm();
-      if (f) f.removeAttribute("hx-history");
-    });
-  });
+  // History while the Filter sheet is up is modal.js's, as every sheet's (R4-overlay-B1): a change
+  // pushed from under the sheet takes the sheet's own entry over, its mark kept, so Back closes the
+  // sheet; once the sheet is down, its address is pushed once if it is not the one landed on.
   // The filter's answer replaces the table; the circle's state follows its count.
   document.addEventListener("htmx:afterSettle", function () {
     var c = document.getElementById("channels-filter-count");
@@ -938,7 +826,6 @@
       pressed(false);
     } else if (el === filterSheet()) {
       setExpanded(false);
-      filterClosed();
     }
   });
   function placeInspector() {
@@ -979,10 +866,6 @@
       document.documentElement.removeAttribute("data-filter-open");
       clearInspector();
       panelOpener = null;
-      session = false;
-      held = null;
-      inflight = 0;
-      settleOnIdle = false;
     }
   });
   document.addEventListener("DOMContentLoaded", placePageSearch);

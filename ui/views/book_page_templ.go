@@ -628,9 +628,9 @@ func bookXHero(v BookXView) templ.Component {
 				return templ_7745c5c3_Err
 			}
 			var templ_7745c5c3_Var27 string
-			templ_7745c5c3_Var27, templ_7745c5c3_Err = templ.JoinStringErrs(fmt.Sprintf("%d pages", v.Pages))
+			templ_7745c5c3_Var27, templ_7745c5c3_Err = templ.JoinStringErrs(countOf(int(v.Pages), "page", "pages"))
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/book_page.templ`, Line: 214, Col: 82}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/book_page.templ`, Line: 214, Col: 88}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var27))
 			if templ_7745c5c3_Err != nil {
@@ -1143,7 +1143,7 @@ func bookXEditions(v BookXView) templ.Component {
 					}()
 				}
 				ctx = templ.InitializeContext(ctx)
-				templ_7745c5c3_Err = expandTrigger(fmt.Sprintf("Show %d editions", len(v.Editions)), "Hide editions").Render(ctx, templ_7745c5c3_Buffer)
+				templ_7745c5c3_Err = expandTrigger("Show "+countOf(len(v.Editions), "edition", "editions"), "Hide editions").Render(ctx, templ_7745c5c3_Buffer)
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
@@ -1899,7 +1899,7 @@ func editionSub(e BookXEdition) string {
 		parts = append(parts, e.Publisher)
 	}
 	if e.Pages > 0 {
-		parts = append(parts, fmt.Sprintf("%d pages", e.Pages))
+		parts = append(parts, countOf(int(e.Pages), "page", "pages"))
 	}
 	if len(e.Release) >= 4 {
 		parts = append(parts, e.Release[:4])

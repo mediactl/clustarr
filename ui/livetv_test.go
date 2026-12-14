@@ -192,11 +192,15 @@ func TestLiveTVBottomSurfacesAreSheets(t *testing.T) {
 	}
 
 	js := get(t, srv, "/static/livetv.js").Body.String()
-	// The sheet's changes push no history while it is up (an htmx push
-	// there loses modal.js's sheet entry), one entry is pushed at close,
-	// and Reset clears the fields in place.
-	for _, hook := range []string{`"channels-filter-sheet"`, `"channels-inspector-sheet"`, "window.templ.dialog.open(el, opener)", "htmx.trigger(f, \"change\")", "clearInspector();", "holdHistory(true);", `f.setAttribute("hx-history", "false");`, `closest("[data-filter-reset]")`} {
+	// Reset clears the fields in place. The sheet's history is modal.js's,
+	// as every sheet's (R4-overlay-B1): its changes take the sheet's own
+	// entry over and the address follows at the close, so livetv.js keeps
+	// no history code of its own.
+	for _, hook := range []string{`"channels-filter-sheet"`, `"channels-inspector-sheet"`, "window.templ.dialog.open(el, opener)", "htmx.trigger(f, \"change\")", "clearInspector();", `closest("[data-filter-reset]")`} {
 		assert.Contains(t, js, hook)
+	}
+	for _, gone := range []string{"holdHistory", "settleURL", "filterClosed", "onSheetEntry", "setTimeout(after, 2000)", "data-picker-filter", `setAttribute("hx-history"`, `setAttribute("hx-push-url"`} {
+		assert.NotContains(t, js, gone, "the Filter sheet keeps no history code of its own")
 	}
 	css, err := os.ReadFile("static/input.css")
 	require.NoError(t, err)

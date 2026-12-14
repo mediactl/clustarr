@@ -324,9 +324,18 @@ func typeRatings(e ShareEditor, libraryType string) []string {
 // (whose back button returns to the list).
 func usersCrumbs(title string) []Crumb {
 	if title == "Users" {
-		return []Crumb{{Label: title}}
+		return []Crumb{{Label: "Library", Href: "/library"}, {Label: title}}
 	}
-	return []Crumb{{Label: "Users", Href: UsersPath}, {Label: title}}
+	return []Crumb{{Label: "Library", Href: "/library"}, {Label: "Users", Href: UsersPath}, {Label: title}}
+}
+
+// tabSection is the phone tab bar's lit item. Users sits under Library as
+// Collections does (the sidebar still lights Users), so its tab is Library.
+func (c Chrome) tabSection() string {
+	if s := c.section(); s != UsersPath {
+		return s
+	}
+	return "/library"
 }
 
 // typeLibraries are the catalog's libraries of type.
@@ -585,8 +594,6 @@ func initial(name string) string {
 }
 
 func urlQuery(s string) string { return url.QueryEscape(s) }
-
-func containsString(list []string, s string) bool { return slices.Contains(list, s) }
 
 // slug is s as an element id's part: letters and digits, the rest dashes.
 func slug(s string) string {

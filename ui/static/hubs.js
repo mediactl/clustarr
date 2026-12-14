@@ -80,8 +80,9 @@
   });
 
   // A drag (R2-content-B3, 2026-12-08, after Reminders' and Music's
-  // reorder): the row lifts under the finger (data-dragging: scale 1.02,
-  // --shadow-3, above its siblings; input.css) and follows it by transform;
+  // reorder): the row lifts under the finger (data-dragging: an opaque
+  // --platter-solid fill, scale 1.02, --shadow-3, above its siblings;
+  // input.css) and follows it by transform;
   // the rows it passes make room by its height over --dur-3 on the spring.
   // Near the top or the foot of what is visible (on a phone the tab bar's
   // top) the page scrolls, faster the deeper the finger. The DOM order
@@ -133,6 +134,9 @@
     var to = target(d);
     if (to === d.to) return;
     d.to = to;
+    // Reduced motion: the rows it passes do not move; the drop puts the
+    // row in its slot at once.
+    if (reduced.matches) return;
     d.rows.forEach(function (r, i) {
       if (r === d.row) return;
       var shift = 0;

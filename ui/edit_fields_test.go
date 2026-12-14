@@ -281,7 +281,7 @@ func TestEditFieldsRouteServesEachKindsBlock(t *testing.T) {
 	requireTag(t, album, `name="anyReleaseOk"`, `value="false"`)
 	require.True(t, editChecked(t, album, "edit-anyReleaseOk-ok-computer"), "anyReleaseOk defaults on")
 	requireTag(t, album, `name="releaseID"`, `value="__none__"`)
-	require.Contains(t, album, "Automatic (the best release of the group)")
+	require.Contains(t, album, "Automatic takes the best release of the group")
 	require.Contains(t, album, `data-templ-value="rel-1"`)
 	require.Contains(t, album, "GB · 1997-05-21 · 12 tracks · Parlophone (selected)")
 	require.Contains(t, album, `data-templ-value="rel-2"`)

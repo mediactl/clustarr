@@ -480,6 +480,10 @@ func (s *Server) handleChannelsBulk(w http.ResponseWriter, r *http.Request) {
 		s.finishActionWith(w, r, fmt.Errorf("%w: unreadable form", actions.ErrInvalid), "")
 		return
 	}
+	if r.PostForm.Get("op") == "delete" && r.PostForm.Get("confirm") == "yes" {
+		s.deleteNamedChannels(w, r)
+		return
+	}
 	sel, items, err := s.channelSelection(r.Context(), r.PostForm)
 	if err != nil {
 		s.finishActionWith(w, r, err, "")
@@ -567,6 +571,10 @@ func (s *Server) handleChannelsBulk(w http.ResponseWriter, r *http.Request) {
 	if op == "delete" {
 		if r.PostForm.Get("confirm") != "yes" {
 			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			// The question carries the set it names, one channel and its
+			// generation each, whatever selected it (Select All included):
+			// the confirmed post deletes those and resolves nothing again.
+			sel = views.ChannelSelection{Items: s.itemRefs(items), N: len(items)}
 			if err := views.ChannelsDeleteConfirm(sel).Render(r.Context(), w); err != nil {
 				logging.FromContext(r.Context()).Error("render the delete question", "err", err)
 			}
@@ -588,6 +596,59 @@ func (s *Server) handleChannelsBulk(w http.ResponseWriter, r *http.Request) {
 			logging.FromContext(r.Context()).Error("render action status", "err", renderErr)
 		}
 		return
+	}
+	if err == nil {
+		w.Header().Set("HX-Trigger", "channels-changed")
+	}
+	s.finishActionWith(w, r, err, done)
+}
+
+// itemRefs are items as a bulk post's item fields, namespace/name@generation.
+func (s *Server) itemRefs(items []bulkItem) []string {
+	out := make([]string, 0, len(items))
+	for _, it := range items {
+		out = append(out, s.opts.Namespace+"/"+it.ch.GetId()+"@"+strconv.FormatInt(it.gen, 10))
+	}
+	return out
+}
+
+// deleteNamedChannels is a bulk delete's confirmed post (726-7): it deletes
+// the channels its item fields name, each guarded by the generation the
+// question showed, and never resolves a filter again. A channel changed since
+// (its generation differs) or gone is skipped, and the answer says so.
+func (s *Server) deleteNamedChannels(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	items := r.PostForm["item"]
+	if r.PostForm.Get("all") == "1" || len(items) == 0 {
+		s.finishActionWith(w, r, fmt.Errorf("%w: no channel selected", actions.ErrInvalid), "")
+		return
+	}
+	refs := make([]actions.ChannelRef, 0, len(items))
+	skipped := 0
+	for _, it := range items {
+		ref, g, _ := strings.Cut(it, "@")
+		ns, name, ok := strings.Cut(ref, "/")
+		gen, err := strconv.ParseInt(g, 10, 64)
+		if !ok || ns != s.opts.Namespace || err != nil || gen < 1 {
+			s.finishActionWith(w, r, fmt.Errorf("%w: no channel %q", actions.ErrInvalid, it), "")
+			return
+		}
+		if ch, found := s.getIPTVChannel(ctx, name); !found || ch.GetGeneration() != gen {
+			skipped++
+			continue
+		}
+		refs = append(refs, actions.ChannelRef{Name: name, Generation: gen})
+	}
+	var err error
+	if len(refs) > 0 {
+		_, err = s.opts.Actions.DeleteChannels(ctx, refs)
+	}
+	done := fmt.Sprintf("%d channels updated", len(refs))
+	if skipped > 0 {
+		done = fmt.Sprintf("%d channels updated; 1 channel changed and was not deleted", len(refs))
+		if skipped > 1 {
+			done = fmt.Sprintf("%d channels updated; %d channels changed and were not deleted", len(refs), skipped)
+		}
 	}
 	if err == nil {
 		w.Header().Set("HX-Trigger", "channels-changed")

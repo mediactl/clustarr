@@ -309,6 +309,8 @@ func (s *Server) handleLibraryEvents(w http.ResponseWriter, r *http.Request) {
 
 	view := parseLibraryView(tab, r.URL.Query())
 	ns := s.opts.Namespace
+	ka := newKeepalive()
+	defer ka.Stop()
 	var last string
 	send := func() bool {
 		resp, err := s.queryLibrary(ctx, view, func(req *pb.QueryLibraryRequest) { req.IncludeManifest = true })
@@ -327,12 +329,17 @@ func (s *Server) handleLibraryEvents(w http.ResponseWriter, r *http.Request) {
 		}
 		last = m
 		flusher.Flush()
+		ka.Sent()
 		return true
 	}
 	for {
 		select {
 		case <-ctx.Done():
 			return
+		case <-ka.C():
+			if !ka.Write(w, flusher) {
+				return
+			}
 		case <-changed:
 			if !send() {
 				return
@@ -346,6 +353,7 @@ func (s *Server) handleLibraryEvents(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			flusher.Flush()
+			ka.Sent()
 		}
 	}
 }

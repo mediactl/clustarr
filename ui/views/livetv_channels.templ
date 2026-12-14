@@ -248,6 +248,15 @@ type EPGPicker struct {
 	Plex       bool
 }
 
+// epgFixedChoices is the choices every picker answer opens with (Automatic
+// and Dummy guide, or Keep off Plex): a search matched nothing when they are
+// all there is.
+const epgFixedChoices = 2
+
+// noMatch reports a search that matched nothing: a query, and only the fixed
+// choices (the picker then shows its Empty in their place).
+func (p EPGPicker) noMatch() bool { return p.Q != "" && len(p.Choices) <= epgFixedChoices }
+
 // EPGChoice is one guide choice: Value "" automatic, "dummy", or a guide
 // channel id.
 type EPGChoice struct{ Value, Label, Hint string }
@@ -312,7 +321,9 @@ templ channelsBottomSheets() {
 // with filters on, how many show and which filters, with Clear. oob is the
 // filter form's answer (hx-select-oob).
 templ channelsSummary(p ChannelsPage, oob bool) {
-	<p id="channels-summary" data-filter-summary class="text-subheadline text-label-2 tabular-nums">
+	<p id="channels-summary" data-filter-summary data-filtered?={ p.Filter.Active() > 0 || p.Filter.Q != "" } class="text-subheadline text-label-2 tabular-nums">
+		// A phone's Clear stands under the toolbar's +: its 44 hit region and the +'s
+		// do not overlap with the line this far below it (R4-overlay-B3).
 		if p.Filter.Active() > 0 || p.Filter.Q != "" {
 			{ fmt.Sprintf("Showing %s of %s", thousands(p.Total), thousands(p.Counts.Total)) }
 			for _, part := range p.Filter.summaryParts(p.Providers) {
@@ -616,12 +627,20 @@ templ ChannelsDeleteConfirm(sel ChannelSelection) {
 						Cancel 
 					}
 					@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantDestructive}) {
-						Delete 
+						{ deleteVerb(sel.N) }
 					}
 				}
 			</form>
 		}
 	}
+}
+
+// deleteVerb is the question's destructive button, the count the alert names.
+func deleteVerb(n int) string {
+	if n == 1 {
+		return "Delete 1 Channel"
+	}
+	return fmt.Sprintf("Delete %d Channels", n)
 }
 
 // selectionInputs are a bulk form's selection as hidden fields
@@ -1331,17 +1350,64 @@ func NewCategoryPicker(r ChannelRow) CategoryPicker {
 // the choice in place (the channel's row answers), closing the dialog.
 templ CategoryPickerDialog(p CategoryPicker) {
 	{{ id := "category-picker-" + p.Name }}
+	// data-sheet-search: a picker with a search field holds one frame while it
+	// filters (modal.css), as the settings pickers do; the search is settings.js's
+	// [data-choices-filter].
 	@Sheet(SheetProps{ID: id, Kind: SheetPicker, Title: "Category", Size: FormDialogSm, DefaultOpen: true,
-		Subtitle: "The lineup category this channel's DVR follows: automatic by the lineup's rules, off every DVR, or one chosen here."}) {
+		Subtitle:   "The lineup category this channel's DVR follows: automatic by the lineup's rules, off every DVR, or one chosen here.",
+		Attributes: pickerSheetAttrs(len(p.Options) > 10)}) {
 		if len(p.Options) > 10 {
-			@pickerSearch("Search categories", templ.Attributes{"data-picker-filter": "category-choices-" + p.Name})
+			@pickerSearch("Search categories", templ.Attributes{"data-choices-filter": "category-choices-" + p.Name})
 		}
 		<div id={ "category-choices-" + p.Name } data-sheet-group data-picker-list>
 			for _, o := range p.Options {
-				@pickerRow(o.Label, "", o.Value == p.Value, pickerChoiceAttrs(id, p.Namespace, p.Name, p.Generation, templ.Attributes{"data-category-choice": o.Value, "hx-vals": hxVals("gen", strconv.FormatInt(p.Generation, 10), "category", o.Value)}))
+				@pickerRow(o.Label, "", o.Value == p.Value, pickerChoiceAttrs(id, p.Namespace, p.Name, p.Generation, templ.Attributes{"data-choice": o.Value, "data-choice-text": strings.ToLower(o.Label), "data-category-choice": o.Value, "hx-vals": hxVals("gen", strconv.FormatInt(p.Generation, 10), "category", o.Value)}))
 			}
 		</div>
+		if len(p.Options) > 10 {
+			@pickerEmpty("")
+		}
 	}
+}
+
+// pickerSheetAttrs is a Live TV picker sheet's attributes: a search field
+// holds the sheet's frame (modal.css, [data-sheet-search]).
+func pickerSheetAttrs(search bool) templ.Attributes {
+	if !search {
+		return nil
+	}
+	return templ.Attributes{"data-sheet-search": true}
+}
+
+// pickerEmpty is a picker's empty state, the vendored Empty the settings
+// pickers hold (settings_form.templ's): hidden, for settings.js to show
+// with the query as the title; with a query (the server's answer), shown.
+templ pickerEmpty(q string) {
+	@empty.Empty(empty.Props{Attributes: pickerEmptyAttrs(q)}) {
+		@empty.Header() {
+			@empty.Title(empty.TitleProps{Attributes: templ.Attributes{"data-picker-empty-title": true}}) {
+				{ pickerEmptyTitle(q) }
+			}
+			@empty.Description() {
+				Check the spelling or try a new search.
+			}
+		}
+	}
+}
+
+func pickerEmptyAttrs(q string) templ.Attributes {
+	a := templ.Attributes{"data-picker-empty": true}
+	if q == "" {
+		a["hidden"] = true
+	}
+	return a
+}
+
+func pickerEmptyTitle(q string) string {
+	if q == "" {
+		return "No Results"
+	}
+	return "No Results for \u201c" + q + "\u201d"
 }
 
 // pickerChoiceAttrs post a picker row's choice to the channel in place
@@ -1709,20 +1775,31 @@ func planDroppedTitle(e PlaylistPaneEntry) string {
 // #epg-picker: automatic, dummy, or a guide channel matching the search.
 templ EPGPickerDialog(p EPGPicker) {
 	{{ id := "epg-picker-" + p.Name }}
-	@Sheet(SheetProps{ID: id, Kind: SheetPicker, Title: pickerTitle(p.Plex), Subtitle: pickerSubtitle(p.Plex), Size: FormDialogSm, DefaultOpen: true}) {
+	@Sheet(SheetProps{ID: id, Kind: SheetPicker, Title: pickerTitle(p.Plex), Subtitle: pickerSubtitle(p.Plex), Size: FormDialogSm, DefaultOpen: true,
+		Attributes: pickerSheetAttrs(true)}) {
+		// data-select-on-focus: the field opens holding the channel's name, and a
+		// pointer screen selects it whole on focus, so typing replaces it (settings.js).
 		@pickerSearch(pickerPlaceholder(p.Plex), templ.Attributes{
-			"value":      p.Q,
-			"hx-get":     "/livetv/channels/" + p.Namespace + "/" + p.Name + "/" + pickerRoute(p.Plex),
-			"hx-trigger": "input changed delay:250ms",
-			"hx-target":  "#epg-choices-" + p.Name,
-			"hx-select":  "#epg-choices-" + p.Name,
-			"hx-swap":    "outerHTML",
+			"value":                p.Q,
+			"data-select-on-focus": true,
+			"hx-get":               "/livetv/channels/" + p.Namespace + "/" + p.Name + "/" + pickerRoute(p.Plex),
+			"hx-trigger":           "input changed delay:250ms",
+			"hx-target":            "#epg-choices-" + p.Name,
+			"hx-select":            "#epg-choices-" + p.Name,
+			"hx-swap":              "outerHTML",
 		})
-		<div id={ "epg-choices-" + p.Name } data-sheet-group data-picker-list>
-			for _, c := range p.Choices {
-				@pickerRow(c.Label, c.Hint, false, pickerChoiceAttrs(id, p.Namespace, p.Name, p.Generation, templ.Attributes{"data-epg-choice": c.Value, "hx-vals": hxVals("gen", strconv.FormatInt(p.Generation, 10), pickerRoute(p.Plex), c.Value)}))
-			}
-		</div>
+		if p.noMatch() {
+			// A query nothing matches answers the Empty alone, with the query.
+			<div id={ "epg-choices-" + p.Name }>
+				@pickerEmpty(p.Q)
+			</div>
+		} else {
+			<div id={ "epg-choices-" + p.Name } data-sheet-group data-picker-list>
+				for _, c := range p.Choices {
+					@pickerRow(c.Label, c.Hint, false, pickerChoiceAttrs(id, p.Namespace, p.Name, p.Generation, templ.Attributes{"data-epg-choice": c.Value, "hx-vals": hxVals("gen", strconv.FormatInt(p.Generation, 10), pickerRoute(p.Plex), c.Value)}))
+				}
+			</div>
+		}
 	}
 }
 

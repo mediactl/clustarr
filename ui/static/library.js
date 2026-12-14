@@ -200,8 +200,15 @@
   // deleteSubject names what the delete dialog deletes: the card's title
   // for a card's Delete, else its default, the selection.
   // The alert asks "Delete 3 Movies?" or "Delete “Arrival”?", and its
-  // button says "Delete 3 Movies" or "Delete Movie" (style guide §4.5.4).
+  // button says "Delete 3 Movies" or "Delete Movie" (style guide §4.5.4);
+  // its sentences ([data-delete-copy]) speak of one folder for a card or a
+  // selection of one, of their folders for more (R4-grids-other-5), reset
+  // at every open.
   function deleteSubject(text) {
+    var oneCopy = !!text || selected.size === 1;
+    shownAll("[data-delete-copy]").forEach(function (el) {
+      el.textContent = el.getAttribute(oneCopy ? "data-singular" : "data-plural") || el.textContent;
+    });
     shownAll("[data-delete-subject]").forEach(function (el) {
       var one = el.getAttribute("data-singular") || "Item", many = el.getAttribute("data-plural") || "Items";
       var n = selected.size;
@@ -280,9 +287,27 @@
   // data-open; the sidebar's sheet is always in the document, so a test for
   // any [role=dialog] that is not hidden never let Escape through.
   var OPEN_DIALOG = '[data-slot$="dialog-content"][data-open], [data-slot="sheet-content"][data-open]';
+  // Focus then goes to the Select toggle (style guide §4.5.3; 2026-12-13,
+  // R4-lens-input-9 and R4-grids-other-4) when it was in the page, on the
+  // page body or nowhere (<body>, after a card was clicked): a ticked card's
+  // link is no checkbox any more, and the toggle is what Escape undid.
+  // It listens in the capture phase: a focused card's title tooltip (the
+  // components' use_dismiss, on the link) stops Escape there, so from the
+  // keyboard a bubbling listener never heard it. An open menu, select or
+  // popover keeps its Escape (OPEN_LAYER); a tooltip is no layer.
+  var OPEN_LAYER = OPEN_DIALOG + ', [data-slot$="menu-content"][data-open], [data-slot="menubar-content"][data-open], [data-slot="popover-content"][data-open], [data-slot="select-content"][data-open]';
   document.addEventListener("keydown", function (e) {
-    if (e.key === "Escape" && selecting() && !document.querySelector(OPEN_DIALOG)) setSelecting(false);
-  });
+    if (e.key !== "Escape" || e.isComposing || !selecting() || document.querySelector(OPEN_LAYER)) return;
+    var p = page();
+    var a = document.activeElement;
+    var back = !a || a === document.body || a.id === "page-body" || (p && p.contains(a));
+    setSelecting(false);
+    if (!back || !p) return;
+    var toggle = Array.prototype.filter.call(p.querySelectorAll('[data-action="select-toggle"]'), function (b) {
+      return b.getClientRects().length > 0;
+    })[0];
+    if (toggle) toggle.focus();
+  }, true);
 
   document.addEventListener("submit", function (e) {
     var form = e.target;
@@ -596,7 +621,9 @@
     // kept tab's, put back, is its own, not the last page's.
     if (sp) sp.__total = total;
     sizePending(grid());
-    if (fillProgress && prog && total) prog.set(have / total);
+    // Only the page shown's fill moves the line (fillingPage is p, the
+    // page shown, here).
+    if (fillProgress && prog && total && fillingPage === p && p) prog.set(have / total);
   }
 
   /*
@@ -1273,7 +1300,10 @@
     // The fill is the kept tab's now; the page that comes next starts its
     // own, and its navigation owns the progress line. An answer in flight
     // for it is dropped (its grid is not the one shown) and asked again
-    // when the tab comes back.
+    // when the tab comes back. Its line is given up: a navigation's or a
+    // pop's pending stays, else it ends here (a Back htmx restores from
+    // its cache has none, and the line stayed on the page returned to).
+    if (fillProgress && window.clustarrProgress) window.clustarrProgress.release();
     filling = null;
     fillingPage = null;
     pendingManifest = null;
@@ -1366,37 +1396,25 @@
   var missXhr = null;
   var popMark = null;
   var popWait = null;
-  var html = document.documentElement;
-  var popLine = null;
-  // popLineStart shows the navigation's line for a pop htmx must ask the
-  // server for, after 150 ms as feedback.js shows a press's; popLineEnd ends
-  // it (feedback.js's end, unless a library tab's fill has taken it over).
+  // popLine is whether a pop htmx must ask the server for holds the
+  // navigation's line. feedback.js draws it (window.clustarrProgress, the
+  // only writer of the line's attributes, 2026-12-13, R4-shell-nav-1):
+  // popLineStart starts it, after 150 ms as a press's; popLineEnd ends it,
+  // unless a navigation or the restored tab's fill has taken it over.
+  var popLine = false;
   function popLineStart() {
-    clearTimeout(popLine);
-    // The page left may be filling: its fill no longer moves the line.
+    var prog = window.clustarrProgress;
+    popLine = true;
+    if (prog) prog.start();
+    // The page left may be filling: its fill no longer moves the line,
+    // which is the pop's, indeterminate.
+    if (fillProgress && prog) prog.release();
     fillProgress = false;
-    popLine = setTimeout(function () {
-      popLine = "shown";
-      html.removeAttribute("data-nav-done");
-      html.removeAttribute("data-progress");
-      html.setAttribute("data-navigating", "");
-      var body = document.getElementById("page-body");
-      if (body) body.setAttribute("aria-busy", "true");
-    }, 150);
   }
   function popLineEnd() {
-    if (popLine === null) return;
-    var was = popLine;
-    popLine = null;
-    if (was !== "shown") {
-      clearTimeout(was);
-      return;
-    }
-    var body = document.getElementById("page-body");
-    if (body) body.removeAttribute("aria-busy");
-    if (fillProgress && document.querySelector("#page-body [data-filling]")) return;
-    if (window.clustarrProgress) window.clustarrProgress.fillDone();
-    else html.removeAttribute("data-navigating");
+    if (!popLine) return;
+    popLine = false;
+    if (window.clustarrProgress) window.clustarrProgress.end();
   }
   // dropMiss forgets a pop still waiting on htmx's answer: a later pop, a
   // press or a kept tab put back replaces it. It answers whether one was.

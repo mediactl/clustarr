@@ -149,8 +149,9 @@ func (s *Server) handleCollectionsList(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// editorModel is the editor for spec. Its page adds the value lists
-// (editorPageLists); an answer to an editor op carries none.
+// editorModel is the editor for spec. Neither its page nor an answer to an
+// editor op carries a value list: a box asks for its own
+// (handleCollectionSuggest).
 func (s *Server) editorModel(ctx context.Context, namespace, name string, generation int64, spec *pb.PlexCollection, why string) views.CollectionEditor {
 	e := views.CollectionEditor{Namespace: namespace, Name: name, Generation: generation, Spec: spec, Error: why}
 	if name == "" {
@@ -185,13 +186,6 @@ func (s *Server) editorModel(ctx context.Context, namespace, name string, genera
 		e.BackgroundPreview = s.searchArt.URL(u)
 	}
 	return e
-}
-
-// editorPageLists puts the editor page's value lists on e: the values
-// clustarr's metadata offers a value box of its item type (a redraw does
-// not send them again, save the one that changes the type).
-func (s *Server) editorPageLists(ctx context.Context, e *views.CollectionEditor) {
-	e.Suggestions = s.valueSuggestions(ctx, e.Spec.GetItemType())
 }
 
 // editorLibraries are the Plex libraries a new collection of an item type
@@ -261,52 +255,65 @@ func (s *Server) handleCollectionMembers(w http.ResponseWriter, r *http.Request)
 	}
 }
 
-// valueSuggestions are the values clustarr's own metadata offers for a
-// field -- where Plex got them, clustarr being its metadata provider, and
-// cluster-plex writing a TMDB keyword as a Plex label -- asked of the
-// data service: the values the library's tabs carry for each field.
-func (s *Server) valueSuggestions(ctx context.Context, t pb.PlexItemType) map[string][]string {
-	sets := map[string]map[string]bool{}
-	add := func(field string, vals ...string) {
-		for _, v := range vals {
-			if v = strings.TrimSpace(v); v == "" {
-				continue
-			}
-			if sets[field] == nil {
-				sets[field] = map[string]bool{}
-			}
-			sets[field][v] = true
-		}
+// valueSuggestions are the values clustarr's own metadata offers for one
+// field of an item type -- where Plex got them, clustarr being its metadata
+// provider, and cluster-plex writing a TMDB keyword as a Plex label --
+// asked of the data service (the values the library's tabs carry, only the
+// facets that feed the field), or the language codes for a language field.
+// Sorted, each once.
+func (s *Server) valueSuggestions(ctx context.Context, t pb.PlexItemType, field string) []string {
+	if f, ok := plexfilter.Lookup(t, field); ok && (f.Type == plexfilter.TypeAudioLanguage || f.Type == plexfilter.TypeSubtitleLanguage) {
+		return slices.Clone(languageSuggestions)
 	}
+	tabs := []string{"tv", "anime"}
+	// The facet each value box's field is fed by; Plex lists a series'
+	// sub-genres as further genres.
+	feeds := map[string][]string{"show.genre": {"genres", "subGenres"}, "show.network": {"network"}, "show.studio": {"studio"}, "show.label": {"keywords"}}
 	if t == pb.PlexItemType_PLEX_ITEM_TYPE_MOVIE {
-		for _, f := range s.facetValues(ctx, []string{"movies"}, "genres", "studio", "keywords") {
-			add(map[string]string{"genres": "genre", "studio": "studio", "keywords": "label"}[f.GetField()], f.GetValues()...)
+		tabs = []string{"movies"}
+		feeds = map[string][]string{"genre": {"genres"}, "studio": {"studio"}, "label": {"keywords"}}
+	}
+	facets, ok := feeds[field]
+	if !ok {
+		return nil
+	}
+	set := map[string]bool{}
+	for _, f := range s.facetValues(ctx, tabs, facets...) {
+		if !slices.Contains(facets, f.GetField()) {
+			continue
 		}
-	} else {
-		// Plex lists a series' sub-genres as further genres.
-		for _, f := range s.facetValues(ctx, []string{"tv", "anime"}, "genres", "subGenres", "network", "studio", "keywords") {
-			add(map[string]string{"genres": "show.genre", "subGenres": "show.genre", "network": "show.network", "studio": "show.studio", "keywords": "show.label"}[f.GetField()], f.GetValues()...)
+		for _, v := range f.GetValues() {
+			if v = strings.TrimSpace(v); v != "" {
+				set[v] = true
+			}
 		}
 	}
-	for _, f := range plexfilter.Fields(t) {
-		if f.Type == plexfilter.TypeAudioLanguage || f.Type == plexfilter.TypeSubtitleLanguage {
-			add(f.Key, languageSuggestions...)
-		}
+	out := make([]string, 0, len(set))
+	for v := range set {
+		out = append(out, v)
 	}
-	out := make(map[string][]string, len(sets))
-	for field, set := range sets {
-		vals := make([]string, 0, len(set))
-		for v := range set {
-			vals = append(vals, v)
-		}
-		slices.Sort(vals)
-		out[field] = vals
-	}
+	slices.Sort(out)
 	return out
 }
 
+// handleCollectionSuggest answers a value box's first focus
+// (R4-collections-users-2): its field's value list, one datalist, which the
+// box appends into the page's #collection-suggest-lists. A field with no
+// list is not found.
+func (s *Server) handleCollectionSuggest(w http.ResponseWriter, r *http.Request) {
+	t := enumOf[pb.PlexItemType](r.URL.Query().Get("itemType"))
+	field := r.URL.Query().Get("field")
+	if t == pb.PlexItemType_PLEX_ITEM_TYPE_UNSPECIFIED || !views.SuggestsField(t, field) {
+		notFound(w, r)
+		return
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	if err := views.SuggestionList(field, s.valueSuggestions(r.Context(), t, field)).Render(r.Context(), w); err != nil {
+		logging.FromContext(r.Context()).Error("render a value list", "err", err)
+	}
+}
+
 func (s *Server) renderEditorPage(w http.ResponseWriter, r *http.Request, status int, e views.CollectionEditor) {
-	s.editorPageLists(r.Context(), &e)
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(status)
 	if err := views.CollectionEditorPage(e).Render(r.Context(), w); err != nil {
@@ -370,7 +377,6 @@ func (s *Server) handleCollectionEditor(w http.ResponseWriter, r *http.Request) 
 	e.FocusName = editorFocusAfter(spec, op, at, focus, r.PostForm.Get("focus"))
 	if op == "refresh" && e.FocusName == "itemType" {
 		e.NewType = true
-		e.Suggestions = s.valueSuggestions(r.Context(), spec.GetItemType())
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	if err := views.CollectionEditorForm(e).Render(r.Context(), w); err != nil {

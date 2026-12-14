@@ -78,15 +78,52 @@ func (p FormPage) title() string {
 // in title case ("Edit Indexer", "New Root Folder"), the object's name its
 // General section's (2026-11-28: the name truncated the bar on a phone).
 func (p FormPage) sheetTitle() string {
-	words := strings.Fields(p.Form.Kind.Singular)
-	for i, w := range words {
-		words[i] = strings.ToUpper(w[:1]) + w[1:]
+	if p.ReadOnly {
+		// A record to read is titled by its own name (R4-settings-2).
+		return p.Name
 	}
 	verb := "Edit"
 	if p.Form.Mode == forms.ModeNew {
 		verb = "New"
 	}
-	return verb + " " + strings.Join(words, " ")
+	return verb + " " + p.kindTitle()
+}
+
+// kindTitle is the kind's singular in title case ("Root Folder").
+func (p FormPage) kindTitle() string {
+	words := strings.Fields(p.Form.Kind.Singular)
+	for i, w := range words {
+		words[i] = strings.ToUpper(w[:1]) + w[1:]
+	}
+	return strings.Join(words, " ")
+}
+
+// sheetSubtitle is the bar's second line: a record to read says what it is
+// ("Built-in Quality Profile"), every other sheet its kind's help.
+func (p FormPage) sheetSubtitle() string {
+	if p.ReadOnly {
+		return "Built-in " + p.kindTitle()
+	}
+	return p.Form.Kind.Help
+}
+
+// readOnlyControls is controls with every one (and every row's and row
+// template's) ReadOnly, so a switch renders disabled and a row built from
+// a template does too: the fieldset disables the native controls, the
+// vendored Switch needs its own Disabled (R4-settings-2).
+func readOnlyControls(controls []forms.Control) []forms.Control {
+	out := make([]forms.Control, len(controls))
+	for i, c := range controls {
+		c.ReadOnly = true
+		c.Template = readOnlyControls(c.Template)
+		rows := make([]forms.Row, len(c.Rows))
+		for j, r := range c.Rows {
+			rows[j] = forms.Row{Index: r.Index, Controls: readOnlyControls(r.Controls)}
+		}
+		c.Rows = rows
+		out[i] = c
+	}
+	return out
 }
 
 // SettingsDialog is a kind's form in the modal region (owner, 2026-11-17:
@@ -108,7 +145,7 @@ func (p FormPage) sheetTitle() string {
 templ SettingsDialog(p FormPage) {
 	@FormDialog(FormDialogProps{
 		Title:       p.sheetTitle(),
-		Description: p.Form.Kind.Help,
+		Description: p.sheetSubtitle(),
 		Size:        FormDialogLg,
 		FormID:      "config-form",
 		Guard:       !p.ReadOnly,
@@ -193,9 +230,15 @@ templ generalSection(p FormPage) {
 								@requiredMark()
 							}
 						}
-						@input.Input(input.Props{ID: "__name", Name: "__name", Value: p.Name, Required: true, ReadOnly: p.Form.Mode == forms.ModeEdit, Placeholder: "a-dns-1123-name"})
-						@field.Description() {
-							Lower-case letters, digits, dots and dashes. Cannot change once created.
+						if p.Form.Mode == forms.ModeEdit {
+							@input.Input(input.Props{ID: "__name", Name: "__name", Value: p.Name, Required: true, ReadOnly: true})
+						} else {
+							// The person's words, as iOS's account forms: "Required",
+							// the format rule the field's help (R4-collections-users-7).
+							@input.Input(input.Props{ID: "__name", Name: "__name", Value: p.Name, Required: true, Placeholder: "Required"})
+							@field.Description(field.DescriptionProps{Class: "text-footnote text-label-2"}) {
+								Lowercase letters, numbers and hyphens. It cannot change later.
+							}
 						}
 					}
 					// An add form takes the namespace under More settings, where
@@ -204,6 +247,11 @@ templ generalSection(p FormPage) {
 						@namespaceField(p.Namespace, true)
 					}
 				}
+			}
+			// The rule a record to read states is its first group's footer
+			// (style guide 4.5.4).
+			if p.ReadOnly {
+				<p data-section-footer class="mt-3 text-footnote text-label-2">Built-in profiles cannot be edited.</p>
 			}
 		}
 	}
@@ -374,7 +422,11 @@ templ formSection(s forms.Section, namespace string, readOnly bool) {
 							if s.Namespace {
 								@namespaceField(namespace, false)
 							}
-							@FormControls(s.Controls)
+							if readOnly {
+								@FormControls(readOnlyControls(s.Controls))
+							} else {
+								@FormControls(s.Controls)
+							}
 						}
 					}
 					// A rule the form states (what cannot change once created,

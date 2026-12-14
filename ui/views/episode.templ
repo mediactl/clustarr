@@ -279,7 +279,7 @@ templ SearchPanelView(p SearchPanel) {
 						hx-swap="outerHTML"
 						class="text-foreground underline"
 						data-action="search-show-all"
-					>{ fmt.Sprintf("Show all %d releases", len(p.Results)) }</a>
+					>{ "Show all " + countOf(len(p.Results), "release", "releases") }</a>
 				}
 			}
 		} else if len(p.Results) > 0 {
@@ -381,18 +381,16 @@ templ filterItem(p SearchPanel, filter, label string) {
 
 // otherTitlesLabel is the collapsed band's summary.
 func otherTitlesLabel(n int) string {
-	if n == 1 {
-		return "1 release for other titles"
-	}
-	return fmt.Sprintf("%d releases for other titles", n)
+	return countOf(n, "release", "releases") + " for other titles"
 }
 
 // searchSummary is the completed search's line: results and indexers.
 func searchSummary(p SearchPanel) string {
-	s := fmt.Sprintf("%d results from %d indexers", len(p.Results)-p.OtherTitles, p.Indexers)
+	s := countOf(len(p.Results)-p.OtherTitles, "result", "results")
 	if p.OtherTitles > 0 {
-		s = fmt.Sprintf("%d results (and %d for other titles) from %d indexers", len(p.Results)-p.OtherTitles, p.OtherTitles, p.Indexers)
+		s += fmt.Sprintf(" (and %d for other titles)", p.OtherTitles)
 	}
+	s += " from " + countOf(p.Indexers, "indexer", "indexers")
 	if p.IndexerErrors > 0 {
 		s += fmt.Sprintf(" (%d failed or timed out)", p.IndexerErrors)
 	}
@@ -424,7 +422,7 @@ templ releaseRow(p SearchPanel, r ReleaseRow) {
 			}
 			if r.Parts > 0 {
 				@badge.Badge(badge.Props{Variant: badge.VariantSecondary, Class: "ml-1", Attributes: templ.Attributes{"data-parts": fmt.Sprint(r.Parts)}}) {
-					{ fmt.Sprintf("%d parts", r.Parts) }
+					{ countOf(int(r.Parts), "part", "parts") }
 				}
 			}
 		}

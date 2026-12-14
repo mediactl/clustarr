@@ -356,13 +356,13 @@ templ EditKindFields(f EditFields) {
 					@field.Label(field.LabelProps{For: "edit-releaseID-" + f.Item + "-trigger"}) {
 						Release
 					}
-					@selectcomp.Select(selectcomp.Props{ID: "edit-releaseID-" + f.Item, Name: "releaseID", DefaultValue: noneFor(f.ReleaseID), Required: true}) {
+					@selectcomp.Select(selectcomp.Props{ID: "edit-releaseID-" + f.Item, Name: "releaseID", DefaultValue: noneFor(f.ReleaseID), Items: addOptionItems(withNoneLabelled(f.Releases, "Automatic")), Required: true}) {
 						@selectcomp.Trigger(selectcomp.TriggerProps{Class: "w-full"}) {
 							@selectcomp.Value(selectcomp.ValueProps{Placeholder: "—"})
 						}
 						@selectcomp.Content() {
 							@selectcomp.Group() {
-								for _, o := range withNoneLabelled(f.Releases, "Automatic (the best release of the group)") {
+								for _, o := range withNoneLabelled(f.Releases, "Automatic") {
 									@selectcomp.Item(selectcomp.ItemProps{Value: o.Value}) {
 										{ o.Label }
 									}
@@ -371,7 +371,7 @@ templ EditKindFields(f EditFields) {
 						}
 					}
 					@field.Description() {
-						The MusicBrainz release the tracks are taken from; a pin is kept through refreshes.
+						Automatic takes the best release of the group. A release chosen here is kept through refreshes.
 					}
 				}
 		}

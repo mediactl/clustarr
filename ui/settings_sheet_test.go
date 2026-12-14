@@ -69,6 +69,13 @@ func TestSettingsBuiltInProfileSheetIsReadOnly(t *testing.T) {
 	})
 	require.Equal(t, 0, form.Find("[data-disclosure-row]").Closest("fieldset").Length(), "a section still opens and closes")
 	require.True(t, strings.HasPrefix(strings.TrimSpace(form.Find("[data-section-footer]").First().Text()), "Built-in profiles cannot be edited."))
+	require.Equal(t, "hd", strings.TrimSpace(sheet.Find("[data-sheet-bar] [data-slot=\"dialog-title\"]").Text()), "titled by the record's own name")
+	require.Contains(t, sheet.Text(), "Built-in Quality Profile")
+	require.NotContains(t, form.Text(), "Built-in profiles cannot be edited. Custom")
+	form.Find(`[role="switch"]`).Each(func(_ int, el *goquery.Selection) {
+		_, off := el.Attr("data-disabled")
+		require.True(t, off, "a read-only record's switch is disabled")
+	})
 
 	doc = parse(t, get(t, srv, "/settings/edit/qualityprofiles/-/mine").Body.String())
 	sheet = doc.Find("#modal-dialog")
@@ -76,6 +83,7 @@ func TestSettingsBuiltInProfileSheetIsReadOnly(t *testing.T) {
 	require.Equal(t, 1, sheet.Find(`[data-sheet-bar] [type="submit"]`).Length())
 	require.Equal(t, 1, sheet.Find("[data-modal-danger]").Length())
 	require.Zero(t, sheet.Find("fieldset[disabled]").Length())
+	require.NotContains(t, sheet.Text(), "Built-in profiles cannot be edited.")
 
 	// an add form has no Delete, so no empty danger row either
 	doc = parse(t, get(t, srv, "/settings/new/qualityprofiles").Body.String())
