@@ -947,26 +947,13 @@ templ ruleSelect(name, label string, choices []Choice, value string, anchored bo
 		@selectcomp.Content(selectcomp.ContentProps{AlignItemWithTrigger: ruleAlign(anchored)}) {
 			@selectcomp.Group() {
 				for _, c := range choices {
-					@selectcomp.Item(selectcomp.ItemProps{Value: c.Key, Class: ruleItemClass(anchored)}) {
+					@selectcomp.Item(selectcomp.ItemProps{Value: c.Key}) {
 						{ c.Label }
 					}
 				}
 			}
 		}
 	}
-}
-
-// ruleItemClass keeps the page where it is when the Field select opens: the
-// list reveals its selected item with scrollIntoView, and html's scroll-padding
-// (the chrome's foot, input.css) counted the item above the chrome, so the
-// document moved 15 to 27 px and stayed there after Escape. A negative
-// scroll margin as tall as that padding puts the item's area under it, as the
-// library toolbar's controls do (R6-collections-users-3).
-func ruleItemClass(anchored bool) string {
-	if !anchored {
-		return ""
-	}
-	return "[scroll-margin-top:calc(-1*(var(--chrome-top)+8px))] [scroll-margin-bottom:calc(-1*(var(--foot-clear)+8px))]"
 }
 
 // ruleAlign is a rule select's AlignItemWithTrigger: false for the anchored

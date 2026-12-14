@@ -37,8 +37,18 @@ func TestFocusIsNeverUnderAFootBar(t *testing.T) {
 	require.NoError(t, err)
 	css := string(raw)
 
-	require.Contains(t, css, "html {\n  scroll-padding-top: calc(var(--chrome-top) + 8px);\n  scroll-padding-bottom: calc(max(var(--foot-clear), calc(var(--bulk-bar-bottom) + var(--bulk-bar-h))) + 8px);\n}", "a focused control is revealed clear of the chrome and the highest foot bar a page can show, a constant across Select")
-	require.Contains(t, css, "html[data-with-empty-nav-row] {\n  scroll-padding-top: calc(var(--edge-h) + 8px);\n}")
+	// The two paddings are tokens, named once (R6-closeout-review-4): html's
+	// scroll-padding and every negative scroll margin read them.
+	require.Contains(t, css, ":root {\n  --scroll-pad-top: calc(var(--chrome-top) + 8px);\n  --scroll-pad-bottom: calc(max(var(--foot-clear), calc(var(--bulk-bar-bottom) + var(--bulk-bar-h))) + 8px);\n}", "a focused control is revealed clear of the chrome and the highest foot bar a page can show, a constant across Select")
+	require.Contains(t, css, "html {\n  scroll-padding-top: var(--scroll-pad-top);\n  scroll-padding-bottom: var(--scroll-pad-bottom);\n}")
+	require.Contains(t, css, "html[data-with-empty-nav-row] {\n  --scroll-pad-top: calc(var(--edge-h) + 8px);\n}")
+	require.Contains(t, css, "[data-slot=\"select-content\"][data-align-trigger=\"false\"] [data-slot=\"select-item\"] {\n  scroll-margin-block: calc(-1 * var(--scroll-pad-top)) calc(-1 * var(--scroll-pad-bottom));\n}")
+	require.Contains(t, css, "[data-slot=\"select-content\"][data-align-trigger=\"false\"] > [role=\"listbox\"] {\n  scroll-padding-block: var(--scroll-pad-top) var(--scroll-pad-bottom);\n}", "the list gives the margin back, so keyboard navigation keeps the active item in view")
+	require.Contains(t, css, "#library-page > [data-toolbar] * {\n  scroll-margin-top: calc(-1 * var(--scroll-pad-top));\n}")
+	require.Equal(t, 1, strings.Count(css, "var(--chrome-top) + 8px"), "the top padding's arithmetic is written once, in its token")
+	views, err := os.ReadFile("views/collections.templ")
+	require.NoError(t, err)
+	require.NotContains(t, string(views), "scroll-margin", "a view's own scroll-margin class: the theme's tokens hold it")
 	require.Contains(t, css, ":root {\n  --foot-clear: calc(var(--tabbar-bottom) + var(--tabbar-h));\n}")
 	// The selection bars lift their readers, never the root (R6-carried-review-f4f-3).
 	require.Contains(t, css, "html:is([data-with-bulk-bar], [data-with-selection-bar]):not([data-with-dialog], [data-with-pending-sheet]) [data-templ-limit][data-slot=\"toast-viewport\"] {\n    --foot-clear: calc(var(--bulk-bar-bottom) + var(--bulk-bar-h));\n  }")

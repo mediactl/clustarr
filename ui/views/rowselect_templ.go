@@ -219,11 +219,13 @@ func selectMark(hook, label string) templ.Component {
 			return nil
 		})
 		templ_7745c5c3_Err = button.Button(button.Props{
-			Type:       button.TypeButton,
-			Variant:    button.VariantGhost,
-			Size:       button.SizeIconSm,
-			Class:      "hover:bg-transparent " + rowButton,
-			Attributes: templ.Attributes{hook: true, "role": "checkbox", "aria-checked": "false", "aria-label": label},
+			Type:    button.TypeButton,
+			Variant: button.VariantGhost,
+			Size:    button.SizeIconSm,
+			Class:   "hover:bg-transparent " + rowButton,
+			// An icon-only control's title is its aria-label (style guide §13
+			// item 6; R6-closeout-review-7: Channels' "Select every channel").
+			Attributes: templ.Attributes{hook: true, "role": "checkbox", "aria-checked": "false", "aria-label": label, "title": label},
 		}).Render(templ.WithChildren(ctx, templ_7745c5c3_Var7), templ_7745c5c3_Buffer)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
@@ -419,7 +421,7 @@ func selectionVerb(b SelectionBar, v SelectionVerb) templ.Component {
 			var templ_7745c5c3_Var14 string
 			templ_7745c5c3_Var14, templ_7745c5c3_Err = templ.JoinStringErrs(v.Label)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/rowselect.templ`, Line: 117, Col: 40}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/rowselect.templ`, Line: 119, Col: 40}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var14))
 			if templ_7745c5c3_Err != nil {

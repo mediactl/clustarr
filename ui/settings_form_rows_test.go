@@ -58,7 +58,7 @@ func TestSettingsFormRowDrawsNoCard(t *testing.T) {
 
 // TestSettingsTiersAreOneGroupEach: Edit on a custom profile -- the Tiers
 // section draws no second "Tiers", its Add is on the section's header line,
-// each tier is one group named "1 · hd" whose last row is "Remove Tier",
+// each tier is one group named "1 · hd" whose last row is "Remove tier",
 // and the template's header reads "New tier". The section's content is a
 // column of groups, not one platter.
 func TestSettingsTiersAreOneGroupEach(t *testing.T) {
@@ -78,9 +78,9 @@ func TestSettingsTiersAreOneGroupEach(t *testing.T) {
 	require.Equal(t, "tier", attr(box, "data-row-noun"))
 	rows := box.Find(`[data-rows-list] > [data-row]`)
 	require.Equal(t, 1, rows.Length())
-	requireOneGroup(t, rows.First(), "1 · hd", "Remove Tier")
+	requireOneGroup(t, rows.First(), "1 · hd", "Remove tier")
 	tpl := box.Find(`template[data-row-template] [data-row]`)
-	requireOneGroup(t, tpl, "· New tier", "Remove Tier")
+	requireOneGroup(t, tpl, "· New tier", "Remove tier")
 	require.Equal(t, "name", attr(tpl, "data-row-title-field"))
 }
 
@@ -111,8 +111,17 @@ func TestSettingsEveryListOfObjectsIsGroups(t *testing.T) {
 			require.Equal(t, 1, box.Closest(`[data-slot="card-content"][data-split-groups]`).Length(), "%s %s: in a section of groups", k.Slug, name)
 			require.Zero(t, box.Find(`[data-slot="card"], [data-slot="card-footer"]`).Length(), "%s %s: a card in the list", k.Slug, name)
 			requireOneGroup(t, box.Find(`template[data-row-template] [data-row]`).First(), "New "+attr(box, "data-row-noun"), "Remove ")
+			section := attr(box.Closest(`[data-slot="card"][data-section]`), "data-section")
 			if head := box.ChildrenFiltered("[data-rows-head]"); head.Find(`[data-slot="field-label"]`).Length() > 0 {
+				// A list titled as its section draws no second title, whatever
+				// else the section holds (R6-closeout-tiers-1: a subtitle
+				// profile's Languages beside "Language equals").
+				label := strings.TrimSpace(head.Find(`[data-slot="field-label"]`).First().Text())
+				require.False(t, strings.EqualFold(label, section), "%s %s: the section's title %q drawn again over its list", k.Slug, name, section)
 				require.Equal(t, name, attr(head.ChildrenFiltered("[data-add-row]"), "data-add-row"), "%s %s: Add beside its title", k.Slug, name)
+			} else {
+				// Headless: its Add trails the section's own header line.
+				require.Equal(t, 1, box.Closest(`[data-slot="card"]`).Find(`[data-slot="card-header"] [data-rows-add] [data-add-row="`+name+`"]`).Length(), "%s %s: Add on the section's header", k.Slug, name)
 			}
 		})
 	}

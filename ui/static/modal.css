@@ -327,6 +327,22 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 [data-settings-form] > [data-slot="card"] [data-rows-header] {
   padding-bottom: max(0px, calc((var(--ctl-h-sm) - var(--lh-footnote)) / 2 - var(--group-header-gap)));
 }
+/* Its chevron keeps the column every other section's chevron stands in, Add just before it
+   (R6-closeout-tiers-3): the header is three columns, title | Add | chevron; the title and its one
+   disclosure button span all three as subgrids, so the button still holds the chevron (one tab stop,
+   R3-settings-10) and its text stops short of Add, and Add stands over the button in the middle. */
+[data-settings-form] > [data-slot="card"] [data-slot="card-header"][data-rows-header] {
+  grid-template-columns: minmax(0, 1fr) auto auto; column-gap: 0.5rem;
+}
+[data-settings-form] > [data-slot="card"] [data-rows-header] > [data-slot="card-title"],
+[data-settings-form] > [data-slot="card"] [data-rows-header] > [data-slot="card-title"] > [data-disclosure-row] {
+  grid-column: 1 / -1; grid-row: 1; display: grid; grid-template-columns: subgrid; align-items: center;
+}
+[data-settings-form] > [data-slot="card"] [data-rows-header] [data-disclosure-row] > :first-child { grid-column: 1; }
+[data-settings-form] > [data-slot="card"] [data-rows-header] [data-disclosure-row] > [data-section-chevron] { grid-column: 3; }
+[data-settings-form] > [data-slot="card"] [data-rows-header] > [data-rows-add] {
+  grid-column: 2; grid-row: 1; align-self: center; z-index: 1;
+}
 [data-settings-form] [data-rows] > [data-rows-list] { display: flex; flex-direction: column; gap: 0.75rem; }
 [data-settings-form] [data-rows] > [data-rows-none] {
   min-height: var(--row-min); display: flex; align-items: center; padding: 0 1rem;

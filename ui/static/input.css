@@ -904,10 +904,17 @@ html[data-with-bottom-bar] {
    chrome's bottom per size class; with the navigation row collapsed
    (html[data-with-empty-nav-row]) the chrome is the edge's height. The
    foot is the highest foot bar any page can show, the selection bars'
-   included, a constant across Select (R6-carried-review-f4f-3). */
+   included, a constant across Select (R6-carried-review-f4f-3). The two
+   paddings are named once (R6-closeout-review-4), and every negative
+   scroll margin that hides a control's area under them reads the same
+   tokens, so the two never disagree. */
+:root {
+  --scroll-pad-top: calc(var(--chrome-top) + 8px);
+  --scroll-pad-bottom: calc(max(var(--foot-clear), calc(var(--bulk-bar-bottom) + var(--bulk-bar-h))) + 8px);
+}
 html {
-  scroll-padding-top: calc(var(--chrome-top) + 8px);
-  scroll-padding-bottom: calc(max(var(--foot-clear), calc(var(--bulk-bar-bottom) + var(--bulk-bar-h))) + 8px);
+  scroll-padding-top: var(--scroll-pad-top);
+  scroll-padding-bottom: var(--scroll-pad-bottom);
 }
 /* A control in the library's sticky toolbar is in view wherever the page
    is scrolled: its focus (Tab, a menu's focus return, a test's click) never
@@ -917,10 +924,25 @@ html {
    it (2026-12-14, R6-carried-grids-video-1). A negative scroll margin as
    tall as that padding puts the control's area under it. */
 #library-page > [data-toolbar] * {
-  scroll-margin-top: calc(-1 * (var(--chrome-top) + 8px));
+  scroll-margin-top: calc(-1 * var(--scroll-pad-top));
 }
 html[data-with-empty-nav-row] {
-  scroll-padding-top: calc(var(--edge-h) + 8px);
+  --scroll-pad-top: calc(var(--edge-h) + 8px);
+}
+/* A select opened anchored to its trigger (data-align-trigger="false": the
+   collection editor's Field) reveals its selected item with scrollIntoView,
+   and html's scroll-padding counted an item in the safe frame's top or foot
+   as hidden, so the document moved 15 to 27 px and stayed there
+   (R6-collections-users-3). A negative scroll margin as tall as each padding
+   puts the item's area under it; the list's own scroll-padding gives the
+   same back (the listbox is its scroller), so keyboard navigation still keeps the active item in the list
+   (the margin alone left it 100 px out of view). In the theme, keyed on the
+   component's own attribute, never a view's class (R6-closeout-review-4). */
+[data-slot="select-content"][data-align-trigger="false"] > [role="listbox"] {
+  scroll-padding-block: var(--scroll-pad-top) var(--scroll-pad-bottom);
+}
+[data-slot="select-content"][data-align-trigger="false"] [data-slot="select-item"] {
+  scroll-margin-block: calc(-1 * var(--scroll-pad-top)) calc(-1 * var(--scroll-pad-bottom));
 }
 /* The desktop tier, macOS's sizes. */
 @media (pointer: fine) and (width >= 64rem) {
@@ -1882,7 +1904,9 @@ div:has(
 /* Under reduced motion every overlay fades in and out instead, over
    --dur-2, at every width (§12): its opacity alone, no slide, rise or
    scale. The duration outranks the global 1ms guard at the foot of this
-   file by specificity (both important). */
+   file by specificity (both important). A sheet that landed in its pending
+   frame (data-instant) skips only the entering fade: it leaves as every
+   sheet does, fading, never in one frame (R6-closeout-review-5). */
 @media (prefers-reduced-motion: reduce) {
   :is(
       [data-slot="dialog-content"],
@@ -1914,7 +1938,7 @@ div:has(
       [data-slot="context-menu-sub-content"],
       [data-slot="popover-content"],
       [data-slot="select-content"]
-    ):is([data-starting-style], [data-ending-style], [data-closed]):not([data-instant]) {
+    ):is([data-starting-style]:not([data-instant]), [data-ending-style], [data-closed]) {
     opacity: 0 !important;
     transform: none !important;
   }
@@ -8321,7 +8345,10 @@ img[data-hero-logo][data-art-failed] ~ [data-hero-banner-title] {
     display: none;
   }
 }
-html:is([data-with-dialog], [data-search-mode]) [data-jump-scrub] {
+/* The scrub is a foot element as the bars are: it stays hidden while a sheet
+   leaves and under the pending frame, the facts its siblings honour
+   (R6-closeout-review-3; R6-lens-bottom-1). */
+html:is([data-with-dialog], [data-with-leaving-sheet], [data-with-pending-sheet], [data-search-mode]) [data-jump-scrub] {
   visibility: hidden;
 }
 [data-jump-knob] {

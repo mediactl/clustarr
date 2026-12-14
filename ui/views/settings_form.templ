@@ -437,6 +437,7 @@ templ formSection(s forms.Section, namespace string, readOnly bool) {
 		{{ controls = readOnlyControls(s.Controls) }}
 	}
 	{{ sole, split := soleRows(s), splitSection(s) }}
+	{{ titled := titledRows(s) }}
 	@card.Card(card.Props{Attributes: sectionAttrs(s)}) {
 		@collapsible.Collapsible(collapsible.Props{DefaultOpen: !s.Advanced, Class: "flex flex-col gap-(--card-spacing)"}) {
 			@card.Header(card.HeaderProps{Attributes: rowsHeaderAttrs(sole && !readOnly)}) {
@@ -449,7 +450,7 @@ templ formSection(s forms.Section, namespace string, readOnly bool) {
 				// trails the section's own header line (R6-owner-tiers).
 				if sole && !readOnly {
 					@card.Action(card.ActionProps{Class: "self-center", Attributes: templ.Attributes{"data-rows-add": true}}) {
-						@addRowButton(controls[0])
+						@addRowButton(*titled)
 					}
 				}
 			}
@@ -467,7 +468,7 @@ templ formSection(s forms.Section, namespace string, readOnly bool) {
 							}
 							for _, seg := range sectionSegments(controls) {
 								if seg.rows != nil {
-									@rowsControl(*seg.rows, sole)
+									@rowsControl(*seg.rows, sole && seg.rows.Name == titled.Name)
 								} else {
 									@field.Group(field.GroupProps{Attributes: templ.Attributes{"data-split-group": true}}) {
 										@FormControls(seg.controls)
@@ -952,7 +953,7 @@ func rowsAttrs(hook string, c forms.Control) templ.Attributes {
 // group, no card and no footer. Its first row names it -- its position,
 // then its title field's value, or "New tier" while that is empty
 // (settings.js keeps both live) -- then its fields as the group's rows,
-// and last a full-width destructive "Remove Tier" row, none on a record to
+// and last a full-width destructive "Remove tier" row, none on a record to
 // read. number is "" in the template; settings.js numbers a new row.
 templ formRow(c forms.Control, controls []forms.Control, number, title string) {
 	<div data-row data-row-group data-row-title-field={ c.TitleField }>
@@ -972,7 +973,9 @@ templ formRow(c forms.Control, controls []forms.Control, number, title string) {
 		}
 		if !c.ReadOnly {
 			@button.Button(button.Props{Type: "button", Variant: button.VariantGhost, Attributes: templ.Attributes{"data-remove-row": true, "data-row-remove": true}}) {
-				{ "Remove " + titleWords(c.Noun) }
+				// Sentence case, as every row action and its aria-label
+				// ("Remove tier 2, WEB 1080p"; R6-closeout-tiers-casing).
+				{ "Remove " + c.Noun }
 			}
 		}
 	</div>
@@ -992,16 +995,6 @@ func rowTitle(c forms.Control, row forms.Row) string {
 	return ""
 }
 
-// titleWords is a lower-case noun in title case ("size limit" is "Size
-// Limit"), an acronym kept.
-func titleWords(noun string) string {
-	words := strings.Fields(noun)
-	for i, w := range words {
-		words[i] = strings.ToUpper(w[:1]) + w[1:]
-	}
-	return strings.Join(words, " ")
-}
-
 // rowsHeaderAttrs mark a section header holding its list's Add, which
 // stands taller than the header's line (modal.css).
 func rowsHeaderAttrs(on bool) templ.Attributes {
@@ -1011,11 +1004,29 @@ func rowsHeaderAttrs(on bool) templ.Attributes {
 	return templ.Attributes{"data-rows-header": true}
 }
 
-// soleRows is a section that is one list of objects titled as the section
-// is (a quality profile's Tiers): the list draws no title of its own.
+// soleRows is a section holding a list of objects titled as the section is
+// (a quality profile's Tiers, a subtitle profile's Languages): the list
+// draws no title of its own, whether or not other fields stand beside it,
+// and its Add trails the section's header (R6-closeout-tiers-1).
 func soleRows(s forms.Section) bool {
-	return len(s.Controls) == 1 && s.Controls[0].Type == forms.ControlRows && !s.Namespace &&
-		strings.EqualFold(strings.TrimSpace(s.Controls[0].Label), strings.TrimSpace(s.Title))
+	return titledRows(s) != nil
+}
+
+// titledRows is the section's one list of objects whose label is the
+// section's title, nil without one (or with two, which no kind has).
+func titledRows(s forms.Section) *forms.Control {
+	var found *forms.Control
+	for i := range s.Controls {
+		c := &s.Controls[i]
+		if c.Type != forms.ControlRows || !strings.EqualFold(strings.TrimSpace(c.Label), strings.TrimSpace(s.Title)) {
+			continue
+		}
+		if found != nil {
+			return nil
+		}
+		found = c
+	}
+	return found
 }
 
 // splitSection is a section holding a list of objects: its content is a

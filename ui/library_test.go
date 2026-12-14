@@ -665,7 +665,7 @@ func TestSelectNeverRestylesTheRoot(t *testing.T) {
 			require.True(t, strings.HasPrefix(subj, "[data-templ-limit]"), "%q: the viewport's own attribute first, or a Select restyles every [data-slot]", sel)
 		}
 	}
-	require.Contains(t, css, "scroll-padding-bottom: calc(max(var(--foot-clear), calc(var(--bulk-bar-bottom) + var(--bulk-bar-h))) + 8px);")
+	require.Contains(t, css, "--scroll-pad-bottom: calc(max(var(--foot-clear), calc(var(--bulk-bar-bottom) + var(--bulk-bar-h))) + 8px);")
 	require.Contains(t, css, "--bulk-bar-bottom: var(--bottom-bar-bottom);", "one token: the bulk bar stands where the bottom bar does on a phone")
 	require.Contains(t, css, "@media (width >= 64rem) {\n  html[data-with-bottom-bar] {\n    --foot-clear: 0px;\n  }\n}")
 }
