@@ -1714,8 +1714,9 @@ recorded here.
 - **A RAR 5 set the NZB numbers wrongly takes the numbers its volumes'
   headers carry (2026-12-14; owner: "Why does the following manual search
   download fail \"The Incal 001 [2001] 1\" `The files could not be
-  written`", then "Order RAR sets by content"; built, not rolled, no kind
-  proof).** The pick failed eleven seconds after the grab: "open rar
+  written`", then "Order RAR sets by content"; live on talos since
+  20:28Z, Helm revision 390, `sha-196b54f`; kind proof owed).** The pick
+  failed eleven seconds after the grab: "open rar
   The.Incal.001.[2001].1.part01.rar: rardecode: bad volume number", every
   article in hand, 11,054,952 bytes of archive. The post is an
   eleven-volume RAR 5 set under a scrambled name; nzbgeek's NZB lists it
@@ -1741,7 +1742,12 @@ recorded here.
   NZB as listed, the wire names, a stored RAR 5 set from
   `storedRar5Volumes`; without the pass it fails with talos's own
   message), `TestVolumeNumberPlan`, `TestRar5VolumeNumber`. The only "bad
-  volume number" in fourteen days of the engine's log.
+  volume number" in fourteen days of the engine's log. **On talos** (owner:
+  "Push, roll, search Incal"): a search of The Incal at 20:29:34Z grabbed
+  a release for each of its 12 issues; the engine logged "a RAR set's
+  volumes take the numbers their headers carry" 12 times, once a grab,
+  and completed every one, and by 20:32Z the folder held 12 files of 12.
+  No unpack failed, so the wording below was not seen there.
   **A decoder's refusal says so (owner: "Say what failed").** The reason
   is `writeError` still (a local fault: no block, no search), but
   `unpackFailure` wraps the decoder's account of an archive fetched whole
