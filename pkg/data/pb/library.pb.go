@@ -149,8 +149,11 @@ type LibraryItem struct {
 	VideoCodec          string                 `protobuf:"bytes,52,opt,name=video_codec,json=videoCodec,proto3" json:"video_codec,omitempty"`
 	Hdr                 string                 `protobuf:"bytes,53,opt,name=hdr,proto3" json:"hdr,omitempty"`
 	AudioLanguages      []string               `protobuf:"bytes,54,rep,name=audio_languages,json=audioLanguages,proto3" json:"audio_languages,omitempty"`
-	unknownFields       protoimpl.UnknownFields
-	sizeCache           protoimpl.SizeCache
+	// container is the id of the item this one names as its container: an
+	// audiobook's author, under whose card the Audiobooks tab files it.
+	Container     string `protobuf:"bytes,55,opt,name=container,proto3" json:"container,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *LibraryItem) Reset() {
@@ -559,6 +562,13 @@ func (x *LibraryItem) GetAudioLanguages() []string {
 		return x.AudioLanguages
 	}
 	return nil
+}
+
+func (x *LibraryItem) GetContainer() string {
+	if x != nil {
+		return x.Container
+	}
+	return ""
 }
 
 type GetLibraryItemsRequest struct {
@@ -1718,7 +1728,7 @@ const file_clustarr_v1_library_proto_rawDesc = "" +
 	"\x19clustarr/v1/library.proto\x12\vclustarr.v1\x1a\x18clustarr/v1/common.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"P\n" +
 	"\x0eLibraryItemRef\x12*\n" +
 	"\x04kind\x18\x01 \x01(\x0e2\x16.clustarr.v1.MediaKindR\x04kind\x12\x12\n" +
-	"\x04name\x18\x02 \x01(\tR\x04name\"\x89\x10\n" +
+	"\x04name\x18\x02 \x01(\tR\x04name\"\xa7\x10\n" +
 	"\vLibraryItem\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12*\n" +
 	"\x04kind\x18\x02 \x01(\x0e2\x16.clustarr.v1.MediaKindR\x04kind\x12\x10\n" +
@@ -1786,7 +1796,8 @@ const file_clustarr_v1_library_proto_rawDesc = "" +
 	"\vvideo_codec\x184 \x01(\tR\n" +
 	"videoCodec\x12\x10\n" +
 	"\x03hdr\x185 \x01(\tR\x03hdr\x12'\n" +
-	"\x0faudio_languages\x186 \x03(\tR\x0eaudioLanguages\"k\n" +
+	"\x0faudio_languages\x186 \x03(\tR\x0eaudioLanguages\x12\x1c\n" +
+	"\tcontainer\x187 \x01(\tR\tcontainer\"k\n" +
 	"\x16GetLibraryItemsRequest\x121\n" +
 	"\x05items\x18\x01 \x03(\v2\x1b.clustarr.v1.LibraryItemRefR\x05items\x12\x1e\n" +
 	"\n" +

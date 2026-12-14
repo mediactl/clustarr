@@ -420,7 +420,7 @@ func cardLabel(li Card) string {
 // cardName is the card link's accessible name: its title and year, then
 // its availability in words (VoiceOver reads what the mark draws).
 func cardName(li Card) string {
-	if w := availWords(li.Kind, li.Avail); w != "" {
+	if w := availWords(li); w != "" {
 		return cardLabel(li) + ", " + w
 	}
 	return cardLabel(li)
@@ -436,7 +436,7 @@ func cardDetails(li Card) string {
 	if li.Profile != "" {
 		parts = append(parts, li.Profile)
 	}
-	if c := availCount(li.Kind, li.Avail); c != "" {
+	if c := availCount(li); c != "" {
 		parts = append(parts, c)
 	}
 	return strings.Join(parts, " · ")
@@ -1165,7 +1165,9 @@ func nounTitle(tab cards.Tab, n int) string {
 	case cards.TabComics:
 		one, many = "Comic", "Comics"
 	case cards.TabAudiobooks:
-		one, many = "Audiobook", "Audiobooks"
+		// The Audiobooks grid's cards are its authors, as the Books grid's
+		// are (2026-12-13).
+		one, many = "Author", "Authors"
 	}
 	if n == 1 {
 		return one
@@ -1318,7 +1320,7 @@ func libraryActionURL(item cards.LibraryItem, action string) string {
 // the tests and the stream's fingerprint.
 templ cardStatus(li Card) {
 	<div data-status={ li.Status } data-tone={ statusTone(li.Status) } data-avail data-avail-glyph?={ li.Avail.Glyph() != "" } class="pointer-events-none absolute inset-0">
-		@availMark(li.Avail, availWords(li.Kind, li.Avail))
+		@availMark(li.Avail, availWords(li))
 	</div>
 }
 
@@ -1423,12 +1425,13 @@ func statusTone(status string) string {
 // availWords is a card's state in words: the glyph's tooltip and part of
 // the card's accessible name ("41 of 62 episodes, 2 downloading, missing
 // 19", "Complete", "Below cutoff", "Unmonitored").
-func availWords(kind mediakind.Kind, a cards.Avail) string {
+func availWords(li Card) string {
+	a := li.Avail
 	var parts []string
 	if a.Deleting {
 		return "Deleting"
 	}
-	if c := availCount(kind, a); c != "" {
+	if c := availCount(li); c != "" {
 		parts = append(parts, c)
 	} else if a.Have > 0 && !a.Cutoff {
 		parts = append(parts, "Complete")
@@ -1451,8 +1454,9 @@ func availWords(kind mediakind.Kind, a cards.Avail) string {
 // availCount is the mark's count in words, "41 of 44 episodes": what is
 // on disk of what is tracked (monitored releases, and what is here); ""
 // for a one-unit kind, or with nothing tracked.
-func availCount(kind mediakind.Kind, a cards.Avail) string {
-	n := unitNoun(kind, a.Total)
+func availCount(li Card) string {
+	a := li.Avail
+	n := unitNoun(li, a.Total)
 	if n == "" || a.Total == 0 {
 		return ""
 	}
@@ -1471,15 +1475,19 @@ func plural(n int32, word string) string {
 
 // unitNoun names a parent's units for its count ("episodes"); "" for a
 // kind that is one unit.
-func unitNoun(kind mediakind.Kind, n int32) string {
+func unitNoun(li Card, n int32) string {
 	one, many := "", ""
-	switch kind {
+	switch li.Kind {
 	case mediakind.Series:
 		one, many = "episode", "episodes"
 	case mediakind.Artist:
 		one, many = "album", "albums"
 	case mediakind.Author:
 		one, many = "book", "books"
+		if li.Tab == cards.TabAudiobooks {
+			// An author carded with the audiobooks holds them (2026-12-13).
+			one, many = "audiobook", "audiobooks"
+		}
 	case mediakind.Comic:
 		one, many = "issue", "issues"
 	default:
@@ -1519,7 +1527,9 @@ func countNoun(tab cards.Tab, n int) string {
 	case cards.TabComics:
 		one, many = "comic", "comics"
 	case cards.TabAudiobooks:
-		one, many = "audiobook", "audiobooks"
+		// And the Audiobooks grid's, each holding its audiobooks
+		// (2026-12-13).
+		one, many = "author", "authors"
 	}
 	if n == 1 {
 		return one

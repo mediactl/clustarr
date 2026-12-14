@@ -852,7 +852,7 @@ templ itemAction(d Detail, a Action) {
 				@actionForm("refresh-"+name, libraryActionURL(d.Item, "refresh"), []Field{{"return", here}}, "refresh-cw", "Refresh", "Refresh", "refresh-metadata", nil)
 			}
 		case ActionSearch:
-			@actionForm("search-"+name, libraryActionURL(d.Item, "search"), []Field{{"return", here}}, "search", "Search", searchLabel(d.Item.Kind), "search-now", nil)
+			@actionForm("search-"+name, libraryActionURL(d.Item, "search"), []Field{{"return", here}}, "search", "Search", searchLabel(d.Item), "search-now", nil)
 		case ActionInteractive:
 			if InteractiveSearchable(d.Item.Kind) {
 				@actionForm("interactive-search-"+name, libraryActionURL(d.Item, "search/interactive"), nil, "user-search", "Interactive", "Interactive Search", string(d.Item.Kind)+"-interactive-search",
@@ -898,12 +898,18 @@ func imageSetSource(n *ImageSetNote) string {
 
 // kindLabel is the kind as Radarr names it in a button.
 // searchLabel is the toolbar's Search button: "Search Movie" on an item,
-// and on an author, artist or comic "Search Monitored Books/Albums/Issues",
+// and on an author, artist or comic "Search Monitored Books/Albums/Issues"
+// ("Audiobooks" on an author of audiobooks),
 // since that Search fans out into the container's missing or cutoff-unmet
 // items and grabs the best release of each.
-func searchLabel(kind mediakind.Kind) string {
+func searchLabel(li cards.LibraryItem) string {
+	kind := li.Kind
 	switch kind {
 	case mediakind.Author:
+		if li.Tab == cards.TabAudiobooks {
+			// An author carded with the audiobooks holds them (2026-12-13).
+			return "Search Monitored Audiobooks"
+		}
 		return "Search Monitored Books"
 	case mediakind.Artist:
 		return "Search Monitored Albums"

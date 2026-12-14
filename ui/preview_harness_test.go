@@ -36,7 +36,11 @@ import (
 
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
+	uicli "github.com/mediactl/clustarr/internal/cli/ui"
+	"github.com/mediactl/clustarr/pkg/data/datatest"
+	"github.com/mediactl/clustarr/pkg/events/s3blobs/s3test"
 	"github.com/mediactl/clustarr/test/librarytest"
+	"github.com/mediactl/clustarr/test/starttest"
 )
 
 // TestPreviewHarness is not a test but a preview rig (2026-11-10): it
@@ -61,6 +65,14 @@ import (
 // a directory of `kubectl get -o json` exports that are created beside the
 // inline items (preview_seed_test.go): a sample of a real library, every
 // write allowed.
+//
+// Since the data service (ADR-0028) the ui reads nothing itself, so a bin/ui
+// on the kubeconfig alone draws empty pages. PREVIEW_UI_ADDRESS, when set
+// (127.0.0.1:8099), makes the rig whole (2026-12-13): it serves the
+// manager's data service over its own client, starts an embedded JetStream
+// server with the topology and a local object store, runs the real ui
+// command on that address in this process and prints UI READY. No cluster
+// is touched and no artwork is held, so every image is its stand-in.
 func TestPreviewHarness(t *testing.T) {
 	env := &envtest.Environment{CRDDirectoryPaths: []string{filepath.Join("..", "config", "crd", "bases")}, ErrorIfCRDPathMissing: true}
 	cfg, err := env.Start()
@@ -189,6 +201,33 @@ func TestPreviewHarness(t *testing.T) {
 		}}
 	})
 
+	// An author of the audiobook root, known by its Audible id, and the
+	// audiobooks that name it (2026-12-13): what the Audiobook controller
+	// makes of an audiobook's first credit. One is on disk, one unmonitored.
+	rowling := &catalogv1.Author{ObjectMeta: meta("j-k-rowling"), Spec: catalogv1.AuthorSpec{ASIN: "B000AP9A6K", Region: catalogv1.AudiobookRegionUS, QualityProfileRef: "audiobook", RootFolderRef: "audiobooks", Monitored: new(true)}}
+	create(rowling, func() {
+		rowling.Status = catalogv1.AuthorStatus{Path: "/data/media/audiobooks/J.K. Rowling", BookCount: 7, BookFileCount: 1, Metadata: &catalogv1.AuthorMetadata{
+			Name: "J.K. Rowling", SortName: "Rowling, J.K.", Genres: []string{"Children's Audiobooks", "Science Fiction & Fantasy"},
+			Overview:    "J.K. Rowling is the author of the enduringly popular Harry Potter books. After the idea for Harry Potter came to her on a delayed train journey in 1990, she plotted out and started writing the series of seven books.",
+			ExternalIDs: map[string]string{"asin": "B000AP9A6K"}, SchemaVersion: 8, Language: "en", RefreshedAt: now,
+		}}
+		rowling.Status.Phase, rowling.Status.MissingChildCount = catalogv1.ContainerPhaseReady, 5
+	})
+	for i, title := range []string{"the Sorcerer's Stone", "the Chamber of Secrets", "the Prisoner of Azkaban", "the Goblet of Fire", "the Order of the Phoenix", "the Half-Blood Prince", "the Deathly Hallows"} {
+		n := i + 1
+		hp := &catalogv1.Audiobook{ObjectMeta: meta(fmt.Sprintf("harry-potter-%d", n)), Spec: catalogv1.AudiobookSpec{ASIN: fmt.Sprintf("B0HP00000%d", n), QualityProfileRef: "audiobook", RootFolderRef: "audiobooks", Monitored: new(n != 7), AuthorRef: new("j-k-rowling")}}
+		create(hp, func() {
+			hp.Status = catalogv1.AudiobookStatus{Path: fmt.Sprintf("/data/media/audiobooks/J.K. Rowling/Harry Potter %d", n), Phase: commonv1.LeafPhaseWanted, CutoffReason: "CutoffUnmet", Metadata: &catalogv1.AudiobookMetadata{
+				Title: "Harry Potter and " + title, Authors: []catalogv1.NamedRef{{Name: "J.K. Rowling", ASIN: "B000AP9A6K"}}, Narrators: []string{"Jim Dale"}, Publisher: "Pottermore Publishing",
+				ReleaseDate: date(2015, time.November, 20), RuntimeMinutes: int32(480 + 90*n), Language: "en", Overview: "The boy who lived.",
+				Series: &catalogv1.SeriesLink{Series: "Harry Potter", Position: fmt.Sprint(n), Primary: true}, SchemaVersion: 8, FetchLanguage: "en", RefreshedAt: now,
+			}}
+			if n == 1 {
+				hp.Status.HasFile, hp.Status.Phase, hp.Status.CutoffMet, hp.Status.FileQuality = true, commonv1.LeafPhaseImported, true, &commonv1.Quality{Name: "M4B"}
+			}
+		})
+	}
+
 	// A sample of a real library, exported with kubectl, beside the inline
 	// items (2026-11-17, seedPreviewFromDir).
 	if dir := os.Getenv("PREVIEW_SEED_DIR"); dir != "" {
@@ -196,6 +235,23 @@ func TestPreviewHarness(t *testing.T) {
 	}
 
 	fmt.Println("HARNESS READY", kcPath)
+	if addr := os.Getenv("PREVIEW_UI_ADDRESS"); addr != "" {
+		natsURL := starttest.EmbeddedNATS(t)
+		s3test.Setenv(t)
+		starttest.EnsureTopology(t, natsURL)
+		t.Setenv("KUBECONFIG", kcPath)
+		dataAddress := datatest.Listen(t, c, datatest.Options{Namespace: "default"})
+		uiCtx, cancel := context.WithCancel(ctx)
+		defer cancel()
+		root := uicli.NewCommand()
+		root.SetArgs([]string{
+			"--bind-address", addr, "--auth-mode", "anonymous", "--nats-url", natsURL, "--data-address", dataAddress,
+			"--namespace", "default", "--plex-provider=false", "--service-worker=false",
+		})
+		go func() { _ = root.ExecuteContext(uiCtx) }()
+		starttest.WaitForProbe(t, "http://"+addr+"/readyz")
+		fmt.Println("UI READY", "http://"+addr)
+	}
 	stop := os.Getenv("PREVIEW_STOP")
 	for {
 		if _, err := os.Stat(stop); err == nil {

@@ -52,3 +52,31 @@ func TestABooksMetadataWakesItsAuthor(t *testing.T) {
 	assert.False(t, bookRollupChanged().Update(event.UpdateEvent{ObjectOld: &withDoc, ObjectNew: &refreshed}),
 		"a refresh of a document already in does not")
 }
+
+// An author known by its Audible id counts its audiobooks, so one's file
+// and one's phase wake the author, as its document's refresh does (the
+// author's artist.nfo lists it); its other status writes -- a grab among
+// its downloads -- do not.
+func TestAnAudiobooksFileWakesItsAuthor(t *testing.T) {
+	wanted := catalogv1alpha1.Audiobook{
+		Spec: catalogv1alpha1.AudiobookSpec{AuthorRef: new("rowling")},
+		Status: catalogv1alpha1.AudiobookStatus{
+			Phase: commonv1.LeafPhaseWanted, Metadata: &catalogv1alpha1.AudiobookMetadata{Title: "Stone", RefreshedAt: metav1.Now()},
+		},
+	}
+	wanted.Namespace, wanted.Name, wanted.Generation = "audio", "stone", 1
+	changed := func(mutate func(*catalogv1alpha1.Audiobook)) bool {
+		next := *wanted.DeepCopy()
+		mutate(&next)
+		return audiobookChanged().Update(event.UpdateEvent{ObjectOld: &wanted, ObjectNew: &next})
+	}
+	assert.True(t, changed(func(ab *catalogv1alpha1.Audiobook) { ab.Status.HasFile = true }), "its file")
+	assert.True(t, changed(func(ab *catalogv1alpha1.Audiobook) { ab.Status.Phase = commonv1.LeafPhaseDownloading }), "its phase")
+	assert.True(t, changed(func(ab *catalogv1alpha1.Audiobook) {
+		ab.Status.Metadata.RefreshedAt = metav1.NewTime(time.Now().Add(time.Hour))
+	}), "its document's refresh")
+	assert.True(t, changed(func(ab *catalogv1alpha1.Audiobook) { ab.Generation = 2 }), "a spec edit")
+	assert.False(t, changed(func(ab *catalogv1alpha1.Audiobook) {
+		ab.Status.Downloads = []catalogv1alpha1.DownloadEntry{{}}
+	}), "a grab among its downloads moves nothing the author reads")
+}

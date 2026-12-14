@@ -317,6 +317,16 @@ func audibleURL(asin, region string) string {
 	return "https://" + host + "/pd/" + url.PathEscape(asin)
 }
 
+// audibleAuthorURL is an author's page on a region's Audible marketplace,
+// which answers the ASIN alone with the page under the author's name.
+func audibleAuthorURL(asin, region string) string {
+	host, ok := audibleDomains[region]
+	if !ok {
+		host = audibleDomains[regionUS]
+	}
+	return "https://" + host + "/author/" + url.PathEscape(asin)
+}
+
 // audnexusURL is the audiobook's Audnexus record, in its region when that
 // is not Audnexus's default (us).
 func audnexusURL(asin, region string) string {

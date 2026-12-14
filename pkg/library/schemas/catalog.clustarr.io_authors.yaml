@@ -371,13 +371,16 @@ spec:
                 - type
                 x-kubernetes-list-type: map
               bookCount:
-                description: BookCount is the number of Book objects owned by the
-                  author.
+                description: |-
+                  BookCount is the number of Book objects owned by the author. An
+                  author known by its ASIN owns none: for it this counts the Audiobooks
+                  that name it (spec.authorRef), which are what it holds.
                 format: int32
                 type: integer
               bookFileCount:
-                description: BookFileCount is the number of books with an imported
-                  file.
+                description: |-
+                  BookFileCount is the number of books with an imported file; of
+                  audiobooks, for an author known by its ASIN.
                 format: int32
                 type: integer
               conditions:

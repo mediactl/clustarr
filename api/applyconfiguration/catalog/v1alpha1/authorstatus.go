@@ -47,9 +47,12 @@ type AuthorStatusApplyConfiguration struct {
 	ContainerRollupApplyConfiguration `json:""`
 	// Path is the resolved folder on disk.
 	Path *string `json:"path,omitempty"`
-	// BookCount is the number of Book objects owned by the author.
+	// BookCount is the number of Book objects owned by the author. An
+	// author known by its ASIN owns none: for it this counts the Audiobooks
+	// that name it (spec.authorRef), which are what it holds.
 	BookCount *int32 `json:"bookCount,omitempty"`
-	// BookFileCount is the number of books with an imported file.
+	// BookFileCount is the number of books with an imported file; of
+	// audiobooks, for an author known by its ASIN.
 	BookFileCount *int32 `json:"bookFileCount,omitempty"`
 	// AddOptionsApplied is true once spec.addOptions has been acted on.
 	AddOptionsApplied *bool `json:"addOptionsApplied,omitempty"`

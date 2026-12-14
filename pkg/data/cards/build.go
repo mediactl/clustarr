@@ -212,7 +212,8 @@ func Audiobook(ns string, v *pb.Audiobook) LibraryItem {
 		Tab: TabAudiobooks, Monitored: monitoredOrDefault(v.Monitored),
 		Phase: Word(st.GetPhase()), HasFile: st.GetHasFile(), QualityProfileRef: v.GetQualityProfile(),
 		ProviderID: prefixedID(ProviderIDASIN, v.GetAsin()), Tags: v.GetTags(), RootFolder: v.GetRootFolder(), Path: st.GetPath(),
-		Released: momentOf(md.GetReleaseDate()), Year: yearOf(md.GetReleaseDate()),
+		Container: v.GetAuthor(),
+		Released:  momentOf(md.GetReleaseDate()), Year: yearOf(md.GetReleaseDate()),
 		Genres: md.GetGenres(), Ratings: md.GetRatings(), RuntimeMinutes: md.GetRuntimeMinutes(),
 		OriginalLanguage: langTag(md.GetLanguage()),
 	}

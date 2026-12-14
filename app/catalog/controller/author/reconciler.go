@@ -253,20 +253,53 @@ func bookRollupChanged() predicate.Predicate {
 	return k8s.StatusFieldChanged(bookRollupKeyOf)
 }
 
+// audiobookKey is what of an Audiobook its Author reads: its document's
+// refresh (its title and release date are in the author's artist.nfo, and
+// the date in the rollup of an author known by its Audible id), and its
+// phase and file, which that rollup counts. Its monitor flag and its
+// authorRef are spec, the generation's.
+type audiobookKey struct {
+	refreshedAt int64
+	phase       commonv1.LeafPhase
+	hasFile     bool
+}
+
 // audiobookChanged wakes the Author when an Audiobook of theirs is created,
-// deleted, edited (its authorRef) or refreshed (its title and release date
-// are in the author's artist.nfo).
+// deleted, edited (its authorRef, its monitor flag), refreshed, or moves
+// in phase or file -- and not on its other status writes (its downloads,
+// its search bookkeeping).
 func audiobookChanged() predicate.Predicate {
 	return k8s.Or(
 		k8s.GenerationChanged(),
-		k8s.StatusFieldChanged(func(o client.Object) metav1.Time {
+		k8s.StatusFieldChanged(func(o client.Object) audiobookKey {
 			ab, ok := o.(*catalogv1alpha1.Audiobook)
-			if !ok || ab.Status.Metadata == nil {
-				return metav1.Time{}
+			if !ok {
+				return audiobookKey{}
 			}
-			return ab.Status.Metadata.RefreshedAt
+			k := audiobookKey{phase: ab.Status.Phase, hasFile: ab.Status.HasFile}
+			if ab.Status.Metadata != nil {
+				k.refreshedAt = ab.Status.Metadata.RefreshedAt.UnixNano()
+			}
+			return k
 		}),
 	)
+}
+
+// audiobooksOf lists the Audiobooks that name a (spec.authorRef), filtering
+// a namespaced List in Go as the NFO stage does: audiobooks are few, and
+// the Audiobook item's own index on the field cannot be registered twice.
+func (r *Reconciler) audiobooksOf(ctx context.Context, a *catalogv1alpha1.Author) ([]catalogv1alpha1.Audiobook, error) {
+	var list catalogv1alpha1.AudiobookList
+	if err := r.List(ctx, &list, client.InNamespace(a.Namespace)); err != nil {
+		return nil, err
+	}
+	out := list.Items[:0]
+	for i := range list.Items {
+		if ptr.Deref(list.Items[i].Spec.AuthorRef, "") == a.Name {
+			out = append(out, list.Items[i])
+		}
+	}
+	return out, nil
 }
 
 // authorPredicate wakes this item on a spec change (GenerationChanged) or
@@ -557,12 +590,26 @@ func (r *Reconciler) reconcileNormal(ctx context.Context, a *catalogv1alpha1.Aut
 	// reconcile created, not the list read before the RPC (series.Rollup's
 	// rule).
 	bookCount, bookFileCount := Rollup(fan.books)
+	children := Children(fan.books)
+	if a.Spec.OpenLibraryID == "" {
+		// An author known by its Audible id lists no Book: its leaves are
+		// the Audiobooks that name it, so they are what its counts and its
+		// container rollup read, as an Artist's read its Albums
+		// (2026-12-13). Nothing is applied on a failed read: the stored
+		// counts stand until the retry.
+		audiobooks, err := r.audiobooksOf(ctx, a)
+		if err != nil {
+			return ctrl.Result{}, err
+		}
+		bookCount, bookFileCount = AudiobookRollup(audiobooks)
+		children = AudiobookChildren(audiobooks)
+	}
 	statusAC = statusAC.WithBookCount(bookCount).WithBookFileCount(bookFileCount)
 	// The container rollup (2026-11-10 design §4.1, §5.2): Pending until
 	// the metadata is fetched and the books listed (the Series' rule),
 	// Unmonitored, else Ready; the counts and the release dates from the
 	// books' phases.
-	roll := rollup.Container(monitored, metaReady && rollup.Listed(synced, a.Status.Phase), Children(fan.books), now)
+	roll := rollup.Container(monitored, metaReady && rollup.Listed(synced, a.Status.Phase), children, now)
 	statusAC = withContainerRollup(statusAC, roll)
 
 	// Readarr's RefreshAuthor, then RescanAuthor (smoke finding O8, design

@@ -124,6 +124,47 @@ func TestAnAuthorSearchFansOutToItsWantedMonitoredBooks(t *testing.T) {
 	require.Equal(t, &catalogv1alpha1.SearchChildren{Total: 2, Running: 2}, p.Status.Children)
 }
 
+func audiobook(name, author string, monitored, hasFile, cutoffMet bool) *catalogv1alpha1.Audiobook {
+	ab := &catalogv1alpha1.Audiobook{
+		Spec:   catalogv1alpha1.AudiobookSpec{Monitored: new(monitored)},
+		Status: catalogv1alpha1.AudiobookStatus{HasFile: hasFile, CutoffMet: cutoffMet},
+	}
+	ab.Name, ab.Namespace = name, "media"
+	if author != "" {
+		ab.Spec.AuthorRef = new(author)
+	}
+	return ab
+}
+
+// An author's search reaches the audiobooks that name it as it reaches its
+// books (2026-12-13): they are all that an author known by its Audible id
+// holds, and its page's Search would otherwise search nothing. The same
+// rule picks them -- monitored, and missing or below cutoff -- and another
+// author's, or one naming none, is left alone.
+func TestAnAuthorSearchReachesTheAudiobooksThatNameIt(t *testing.T) {
+	r, c := containerReconciler(t, authorSearch(),
+		book("the-idiot", "dostoevsky", true, false, false),
+		audiobook("notes-ab", "dostoevsky", true, false, false),   // missing
+		audiobook("demons-ab", "dostoevsky", true, true, false),   // cutoff unmet
+		audiobook("idiot-ab", "dostoevsky", true, true, true),     // at cutoff
+		audiobook("double-ab", "dostoevsky", false, false, false), // unmonitored
+		audiobook("plague-ab", "camus", true, false, false),       // another author
+		audiobook("dune-ab", "", true, false, false))              // no author
+
+	reconcileSearch(t, r, "dostoevsky-x")
+	reconcileSearch(t, r, "dostoevsky-x")
+
+	got := map[string]commonv1.MediaKind{}
+	for _, k := range children(t, c) {
+		got[k.Spec.MediaRef.Name] = k.Spec.MediaRef.Kind
+		require.True(t, k.Spec.GrabBest)
+	}
+	require.Equal(t, map[string]commonv1.MediaKind{
+		"the-idiot": commonv1.MediaKindBook, "notes-ab": commonv1.MediaKindAudiobook, "demons-ab": commonv1.MediaKindAudiobook,
+	}, got)
+	require.Equal(t, &catalogv1alpha1.SearchChildren{Total: 3, Running: 3}, parent(t, c).Status.Children)
+}
+
 // TestAContainerSearchCompletesWhenItsChildrenFinish: the parent counts
 // its children and completes, with finishedAt, once none is running.
 func TestAContainerSearchCompletesWhenItsChildrenFinish(t *testing.T) {

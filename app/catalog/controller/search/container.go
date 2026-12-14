@@ -224,6 +224,24 @@ func (r *Reconciler) wantedChildren(ctx context.Context, s *catalogv1alpha1.Sear
 		for i := range list.Items {
 			add(commonv1.MediaKindBook, &list.Items[i])
 		}
+		// The audiobooks that name the author are its leaves too
+		// (2026-12-13): all that an author known by its Audible id holds.
+		// A namespaced List filtered here, as the Author's own rollup
+		// reads them: audiobooks are few.
+		var audiobooks catalogv1alpha1.AudiobookList
+		if err := r.Client.List(ctx, &audiobooks, client.InNamespace(ns)); err != nil {
+			return nil, noun, fmt.Errorf("list audiobooks of author %s: %w", name, err)
+		}
+		held := 0
+		for i := range audiobooks.Items {
+			if ref := audiobooks.Items[i].Spec.AuthorRef; ref != nil && *ref == name {
+				held++
+				add(commonv1.MediaKindAudiobook, &audiobooks.Items[i])
+			}
+		}
+		if len(list.Items) == 0 && held > 0 {
+			noun = "audiobooks"
+		}
 	case commonv1.MediaKindArtist:
 		noun = "albums"
 		var list catalogv1alpha1.AlbumList
@@ -270,6 +288,12 @@ func wantedChild(obj client.Object, now time.Time) bool {
 		return monitored(o.Spec.Monitored) && released(date, now) && (missing || !o.Status.CutoffMet)
 	case *catalogv1alpha1.Issue:
 		return monitored(o.Spec.Monitored) && released(o.Status.Date, now) && (!o.Status.HasFile || !o.Status.CutoffMet)
+	case *catalogv1alpha1.Audiobook:
+		var date *metav1.Time
+		if o.Status.Metadata != nil {
+			date = o.Status.Metadata.ReleaseDate
+		}
+		return monitored(o.Spec.Monitored) && released(date, now) && (!o.Status.HasFile || !o.Status.CutoffMet)
 	default:
 		return false
 	}

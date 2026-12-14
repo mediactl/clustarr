@@ -150,7 +150,7 @@ func TestTheNonVideoTabsHaveTheirOwnSortsAndFilters(t *testing.T) {
 		cards.TabMusic:      {cards.SortNextRelease, cards.SortPreviousRelease, cards.SortRating},
 		cards.TabBooks:      {cards.SortReleased, cards.SortNextRelease, cards.SortPreviousRelease, cards.SortRating},
 		cards.TabComics:     {cards.SortNextRelease, cards.SortPreviousRelease, cards.SortRating},
-		cards.TabAudiobooks: {cards.SortReleased, cards.SortRuntime, cards.SortRating},
+		cards.TabAudiobooks: {cards.SortReleased, cards.SortNextRelease, cards.SortPreviousRelease, cards.SortRuntime, cards.SortRating},
 	} {
 		want := append([]cards.LibrarySort{
 			cards.SortTitle, cards.SortYear, cards.SortProfile, cards.SortStatus, cards.SortAdded,
@@ -220,7 +220,7 @@ func TestCustomFilterFieldsAreScopedToTheirTabs(t *testing.T) {
 	require.True(t, keys(cards.TabAudiobooks)["runtime"])
 	require.True(t, keys(cards.TabAudiobooks)["originalLanguage"])
 	require.True(t, keys(cards.TabAudiobooks)["released"])
-	require.False(t, keys(cards.TabAudiobooks)["missingChildren"], "an audiobook has no children")
+	require.True(t, keys(cards.TabAudiobooks)["missingChildren"], "an author's card holds its audiobooks (2026-12-13)")
 	require.False(t, keys(cards.TabMovies)["publisher"])
 	require.True(t, keys(cards.TabMovies)["studio"])
 
@@ -240,4 +240,41 @@ func TestAnAuthorsBookHasNoCardOfItsOwn(t *testing.T) {
 	require.Len(t, items, 1)
 	assert.Equal(t, "ol2w", items[0].Ref.Name)
 	assert.Equal(t, cards.TabBooks, items[0].Tab)
+}
+
+// An audiobook is filed under its author's card when that author is
+// carded on the tab with it (2026-12-13), as an album is under its artist:
+// the tab shows the author. One naming no author, or an author who is not
+// among the tab's cards, keeps its own card; a tab with no author is
+// answered as it is.
+func TestAnAudiobookIsFiledUnderItsAuthorsCard(t *testing.T) {
+	card := func(kind mediakind.Kind, name, container string) cards.LibraryItem {
+		return cards.LibraryItem{Ref: cards.Ref{Namespace: "media", Name: name}, Kind: kind, Tab: cards.TabAudiobooks, Container: container}
+	}
+	names := func(items []cards.LibraryItem) []string {
+		out := make([]string, 0, len(items))
+		for _, li := range items {
+			out = append(out, li.Ref.Name)
+		}
+		return out
+	}
+	tab := []cards.LibraryItem{
+		card(mediakind.Audiobook, "earthsea", "le-guin"),
+		card(mediakind.Audiobook, "dune", ""),
+		card(mediakind.Audiobook, "stone", "rowling"),
+		card(mediakind.Author, "rowling", ""),
+		card(mediakind.Audiobook, "chamber", "rowling"),
+	}
+	assert.Equal(t, []string{"earthsea", "dune", "rowling"}, names(cards.Filed(tab)))
+	assert.Len(t, tab, 5, "the tab's own list is left whole")
+
+	alone := tab[:3]
+	assert.Equal(t, []string{"earthsea", "dune", "stone"}, names(cards.Filed(alone)), "no author is carded: every audiobook has its card")
+
+	// The audiobook's card names its author from spec.authorRef.
+	linked := &catalogv1.Audiobook{Spec: catalogv1.AudiobookSpec{ASIN: "B0F14RPXHR", AuthorRef: new("rowling")}}
+	linked.Namespace, linked.Name = "media", "stone"
+	items := itemsOf(t, nil, linked)
+	require.Len(t, items, 1)
+	assert.Equal(t, "rowling", items[0].Container)
 }

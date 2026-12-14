@@ -159,8 +159,10 @@ func TestAnAudiobookAuthorsPageListsItsAudiobooks(t *testing.T) {
 				Name: "J.K. Rowling", Overview: "Rowling is the author of the Harry Potter series.",
 			}},
 		},
-		audiobook("chamber", "Harry Potter and the Chamber of Secrets", "2", "rowling", time.Date(2025, time.December, 16, 0, 0, 0, 0, time.UTC)),
-		audiobook("stone", "Harry Potter and the Sorcerer's Stone", "1", "rowling", time.Date(2025, time.November, 4, 0, 0, 0, 0, time.UTC)),
+		// The first of the series was released after the second: its
+		// place in the series orders it, not its date.
+		audiobook("chamber", "Harry Potter and the Chamber of Secrets", "2", "rowling", time.Date(2025, time.November, 4, 0, 0, 0, 0, time.UTC)),
+		audiobook("stone", "Harry Potter and the Sorcerer's Stone", "1", "rowling", time.Date(2025, time.December, 16, 0, 0, 0, 0, time.UTC)),
 		audiobook("ickabog", "The Ickabog", "", "", time.Date(2020, time.November, 10, 0, 0, 0, 0, time.UTC)),
 	))
 
@@ -172,18 +174,23 @@ func TestAnAudiobookAuthorsPageListsItsAudiobooks(t *testing.T) {
 	require.Contains(t, page, "Rowling is the author of the Harry Potter series.")
 	require.Contains(t, page, `href="/library/audiobooks"`, "its tab is the audiobooks'")
 	require.NotContains(t, page, `data-provider-link="openlibrary"`, "no Open Library key, no link to one")
+	require.Contains(t, page, `href="https://www.audible.com/author/B000AP9A6K"`, "its provider page is Audible's, by its ASIN")
+	require.Contains(t, page, `data-art-slot="audiobook"`, "a tile's cover is an art slot of its kind")
 
 	requireTag(t, page, `data-section="audiobooks"`, `data-author-audiobooks="2"`)
 	requireTag(t, page, `data-audiobook-tile="stone"`, `href="/library/default/audiobook/stone"`, `preload="mouseover"`)
 	requireTag(t, page, `data-audiobook-tile="chamber"`, `href="/library/default/audiobook/chamber"`)
-	require.Less(t, indexOf(page, `data-audiobook-tile="stone"`), indexOf(page, `data-audiobook-tile="chamber"`), "oldest first")
+	require.Less(t, indexOf(page, `data-audiobook-tile="stone"`), indexOf(page, `data-audiobook-tile="chamber"`), "in the series' order")
 	require.Contains(t, page, "Harry Potter #1")
 	require.NotContains(t, page, `data-audiobook-tile="ickabog"`, "an audiobook naming no author is no author's")
 	require.NotContains(t, page, `data-section="books"`, "an author of audiobooks alone has no Books section")
 
+	// The tab's cards are the author, who holds her audiobooks as an
+	// artist holds albums, and the audiobook no author holds.
 	audiobooks := getPath(t, srv, "/library/audiobooks", false).Body.String()
 	require.Contains(t, audiobooks, `data-ref="default/rowling"`, "the author is carded with the audiobooks")
-	require.Contains(t, audiobooks, `data-ref="default/stone"`)
+	require.Contains(t, audiobooks, `data-ref="default/ickabog"`, "an audiobook naming no author keeps its card")
+	require.NotContains(t, audiobooks, `data-ref="default/stone"`, "an audiobook is under its author's card")
 	require.NotContains(t, getPath(t, srv, "/library/books", false).Body.String(), `data-ref="default/rowling"`)
 
 	stone := getPath(t, srv, "/library/default/audiobook/stone", false).Body.String()

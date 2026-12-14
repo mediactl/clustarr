@@ -1282,7 +1282,7 @@ func cardLabel(li Card) string {
 // cardName is the card link's accessible name: its title and year, then
 // its availability in words (VoiceOver reads what the mark draws).
 func cardName(li Card) string {
-	if w := availWords(li.Kind, li.Avail); w != "" {
+	if w := availWords(li); w != "" {
 		return cardLabel(li) + ", " + w
 	}
 	return cardLabel(li)
@@ -1298,7 +1298,7 @@ func cardDetails(li Card) string {
 	if li.Profile != "" {
 		parts = append(parts, li.Profile)
 	}
-	if c := availCount(li.Kind, li.Avail); c != "" {
+	if c := availCount(li); c != "" {
 		parts = append(parts, c)
 	}
 	return strings.Join(parts, " · ")
@@ -4157,7 +4157,9 @@ func nounTitle(tab cards.Tab, n int) string {
 	case cards.TabComics:
 		one, many = "Comic", "Comics"
 	case cards.TabAudiobooks:
-		one, many = "Audiobook", "Audiobooks"
+		// The Audiobooks grid's cards are its authors, as the Books grid's
+		// are (2026-12-13).
+		one, many = "Author", "Authors"
 	}
 	if n == 1 {
 		return one
@@ -4278,7 +4280,7 @@ func ActionError(code, message string) templ.Component {
 				var templ_7745c5c3_Var175 string
 				templ_7745c5c3_Var175, templ_7745c5c3_Err = templ.JoinStringErrs(message)
 				if templ_7745c5c3_Err != nil {
-					return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/library.templ`, Line: 1226, Col: 12}
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/library.templ`, Line: 1228, Col: 12}
 				}
 				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var175))
 				if templ_7745c5c3_Err != nil {
@@ -4411,7 +4413,7 @@ func cardStatus(li Card) templ.Component {
 		var templ_7745c5c3_Var177 string
 		templ_7745c5c3_Var177, templ_7745c5c3_Err = templruntime.NewAttributeExpression(li.Status).Resolve(ctx)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/library.templ`, Line: 1320, Col: 29}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/library.templ`, Line: 1322, Col: 29}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var177)
 		if templ_7745c5c3_Err != nil {
@@ -4424,7 +4426,7 @@ func cardStatus(li Card) templ.Component {
 		var templ_7745c5c3_Var178 string
 		templ_7745c5c3_Var178, templ_7745c5c3_Err = templruntime.NewAttributeExpression(statusTone(li.Status)).Resolve(ctx)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/library.templ`, Line: 1320, Col: 65}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/library.templ`, Line: 1322, Col: 65}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var178)
 		if templ_7745c5c3_Err != nil {
@@ -4444,7 +4446,7 @@ func cardStatus(li Card) templ.Component {
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = availMark(li.Avail, availWords(li.Kind, li.Avail)).Render(ctx, templ_7745c5c3_Buffer)
+		templ_7745c5c3_Err = availMark(li.Avail, availWords(li)).Render(ctx, templ_7745c5c3_Buffer)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -4496,7 +4498,7 @@ func availMark(a cards.Avail, words string) templ.Component {
 			var templ_7745c5c3_Var180 string
 			templ_7745c5c3_Var180, templ_7745c5c3_Err = templruntime.NewAttributeExpression(g).Resolve(ctx)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/library.templ`, Line: 1333, Col: 27}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/library.templ`, Line: 1335, Col: 27}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var180)
 			if templ_7745c5c3_Err != nil {
@@ -4509,7 +4511,7 @@ func availMark(a cards.Avail, words string) templ.Component {
 			var templ_7745c5c3_Var181 string
 			templ_7745c5c3_Var181, templ_7745c5c3_Err = templruntime.NewAttributeExpression(words).Resolve(ctx)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/library.templ`, Line: 1333, Col: 43}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/library.templ`, Line: 1335, Col: 43}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var181)
 			if templ_7745c5c3_Err != nil {
@@ -4670,7 +4672,7 @@ func availSegs(a cards.Avail) templ.Component {
 			var templ_7745c5c3_Var185 string
 			templ_7745c5c3_Var185, templ_7745c5c3_Err = templruntime.SanitizeStyleAttributeValues(grow(1))
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/library.templ`, Line: 1381, Col: 39}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/library.templ`, Line: 1383, Col: 39}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var185))
 			if templ_7745c5c3_Err != nil {
@@ -4689,7 +4691,7 @@ func availSegs(a cards.Avail) templ.Component {
 			var templ_7745c5c3_Var186 string
 			templ_7745c5c3_Var186, templ_7745c5c3_Err = templruntime.NewAttributeExpression(haveSeg(a)).Resolve(ctx)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/library.templ`, Line: 1384, Col: 29}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/library.templ`, Line: 1386, Col: 29}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var186)
 			if templ_7745c5c3_Err != nil {
@@ -4702,7 +4704,7 @@ func availSegs(a cards.Avail) templ.Component {
 			var templ_7745c5c3_Var187 string
 			templ_7745c5c3_Var187, templ_7745c5c3_Err = templruntime.SanitizeStyleAttributeValues(grow(a.Have))
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/library.templ`, Line: 1384, Col: 52}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/library.templ`, Line: 1386, Col: 52}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var187))
 			if templ_7745c5c3_Err != nil {
@@ -4721,7 +4723,7 @@ func availSegs(a cards.Avail) templ.Component {
 			var templ_7745c5c3_Var188 string
 			templ_7745c5c3_Var188, templ_7745c5c3_Err = templruntime.SanitizeStyleAttributeValues(grow(a.Flight))
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/library.templ`, Line: 1387, Col: 48}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/library.templ`, Line: 1389, Col: 48}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var188))
 			if templ_7745c5c3_Err != nil {
@@ -4740,7 +4742,7 @@ func availSegs(a cards.Avail) templ.Component {
 			var templ_7745c5c3_Var189 string
 			templ_7745c5c3_Var189, templ_7745c5c3_Err = templruntime.SanitizeStyleAttributeValues(grow(a.Missing))
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/library.templ`, Line: 1390, Col: 50}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/library.templ`, Line: 1392, Col: 50}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var189))
 			if templ_7745c5c3_Err != nil {
@@ -4787,12 +4789,13 @@ func statusTone(status string) string {
 // availWords is a card's state in words: the glyph's tooltip and part of
 // the card's accessible name ("41 of 62 episodes, 2 downloading, missing
 // 19", "Complete", "Below cutoff", "Unmonitored").
-func availWords(kind mediakind.Kind, a cards.Avail) string {
+func availWords(li Card) string {
+	a := li.Avail
 	var parts []string
 	if a.Deleting {
 		return "Deleting"
 	}
-	if c := availCount(kind, a); c != "" {
+	if c := availCount(li); c != "" {
 		parts = append(parts, c)
 	} else if a.Have > 0 && !a.Cutoff {
 		parts = append(parts, "Complete")
@@ -4815,8 +4818,9 @@ func availWords(kind mediakind.Kind, a cards.Avail) string {
 // availCount is the mark's count in words, "41 of 44 episodes": what is
 // on disk of what is tracked (monitored releases, and what is here); ""
 // for a one-unit kind, or with nothing tracked.
-func availCount(kind mediakind.Kind, a cards.Avail) string {
-	n := unitNoun(kind, a.Total)
+func availCount(li Card) string {
+	a := li.Avail
+	n := unitNoun(li, a.Total)
 	if n == "" || a.Total == 0 {
 		return ""
 	}
@@ -4835,15 +4839,19 @@ func plural(n int32, word string) string {
 
 // unitNoun names a parent's units for its count ("episodes"); "" for a
 // kind that is one unit.
-func unitNoun(kind mediakind.Kind, n int32) string {
+func unitNoun(li Card, n int32) string {
 	one, many := "", ""
-	switch kind {
+	switch li.Kind {
 	case mediakind.Series:
 		one, many = "episode", "episodes"
 	case mediakind.Artist:
 		one, many = "album", "albums"
 	case mediakind.Author:
 		one, many = "book", "books"
+		if li.Tab == cards.TabAudiobooks {
+			// An author carded with the audiobooks holds them (2026-12-13).
+			one, many = "audiobook", "audiobooks"
+		}
 	case mediakind.Comic:
 		one, many = "issue", "issues"
 	default:
@@ -4883,7 +4891,9 @@ func countNoun(tab cards.Tab, n int) string {
 	case cards.TabComics:
 		one, many = "comic", "comics"
 	case cards.TabAudiobooks:
-		one, many = "audiobook", "audiobooks"
+		// And the Audiobooks grid's, each holding its audiobooks
+		// (2026-12-13).
+		one, many = "author", "authors"
 	}
 	if n == 1 {
 		return one
