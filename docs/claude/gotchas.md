@@ -1766,6 +1766,35 @@ recorded here.
   `pkg/download/torrent` `Add`). Its files stay in place while it seeds,
   so a second owner's import finds them; what a second owner reads once
   the first has removed the torrent was read in the code, not tried.
+  - *On talos, Helm revision 388, sha-747c9ab, 13:45:34Z.* The engine's
+    start removed the four finished transfers whose entries were gone
+    ("removed a transfer whose entry was already removed; its bytes
+    kept", 13:46:09Z), the manager added the 1997 volume's three held
+    entries again, and each came down under its own name by 13:49:18Z,
+    `outputPath` its own folder. So the two-owner path of `Add` was not
+    walked on talos: the other owners' jobs were gone before the adds.
+    The imports stayed held, a hold a new transfer does not lift, until a
+    person's retry (`retry-import`, override): issues 1 and 3 were in
+    `/data/media/comics/Transmetropolitan (1997)` at 13:51Z. A person's
+    search of each of the seven issues still wanted found three to five
+    approved releases, every one a two-digit name ("Transmetropolitan 55
+    (2002)"), and all seven were imported by 13:54Z: 60 files of 60, nine
+    in the folder with the year and 51 in the old one, which no root
+    switch moves yet. Every comic's `status.path` had its year two
+    minutes after the manager's start. Not seen on talos: the automatic
+    search's fallback, and the pick's message.
+  - *A download intent is one annotation an owner, and a second one
+    before the manager reads the first replaces it.* I posted three
+    removes (`download.clustarr.io/remove`, "<nonce> <id>") for the three
+    entries of one Comic inside a second, to clear what I took for dead
+    grabs: only the last was carried out, and it was the entry whose
+    files had just come down again. Removed with its data kept, it left
+    `/data/usenet/complete/comic/transmetropolitan-5f5d527848-518b539193`
+    (issue 4, a copy of the file the library has) with no grab to remove
+    it. Read an entry's `outputPath` and the engine's log before removing
+    it, post one intent at a time, and wait for it to be read. A person
+    clicking Remove on two rows of one item within the manager's pass
+    would lose the first the same way; not fixed.
 - **A file the import ran out of time to judge is retried, never imported
   by name (2026-11-27).** `fileimport.probeVideo` treated every probe
   failure but "not media" as harmless -- "could not probe the file;
