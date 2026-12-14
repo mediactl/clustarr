@@ -591,8 +591,8 @@ with the plan's per-task "Done" notes naming every leftover). The shape:
     about 1 GB, forty mp3), The Hobbit imported as the FLAC of 2020 (114
     parts, 3.1 GB; its search answered 16 releases and approved 5).
     Sorcerer's Stone was grabbed three times and each was blocklisted, the
-    engine reporting missing articles: the one post of it is incomplete on
-    every provider. Prisoner of Azkaban's search answered nothing, as
+    engine reporting missing articles: its two posts are on no server
+    (the Sorcerer's Stone bullet below). Prisoner of Azkaban's search answered nothing, as
     above. Plex had not scanned the new folders when this was written.
   - **A title asked in 40 characters or more is asked in short too
     (2026-12-14; live on talos since 08:52Z, Helm revision 384,
@@ -626,10 +626,38 @@ with the plan's per-task "Done" notes naming every leftover). The shape:
     Prisoner of Azkaban at 08:53:57Z answered one release and approved it,
     and it was imported within five minutes (one m4b, 1.2 GB): six of the
     author's seven audiobooks have their file. Sorcerer's Stone's search
-    now answers two releases, both approved: the short text returns a
-    second post of the same name (11 December 2025) beside the one whose
-    three grabs were blocklisted for missing articles; no grab of it had
-    been made when this was written.
+    answers the same two posts as before the roll (next bullet).
+  - **Sorcerer's Stone: no server holds any post of it (2026-12-14).**
+    Owner: "Determine why \"Sorcerer's Stone\" failed to download (missing
+    articles) - did we properly attempt all the nzb backups?", then "Do the
+    articles exist on frugal backup?". nzbgeek holds two posts of one name
+    and size (`Harry Potter and the Sorcerers Stone [Full-Cast Edition]
+    EAC3-Atmos 6ch-J.K`, 11 December 2025 and 14 January 2026, 4,328
+    articles each, no message-id shared). The three grabs were the January
+    post once (a person's) and the December post twice (the redownload's,
+    then a person's): both were tried. Each grab failed in under a minute
+    as the engine's rule says (`leave.go`, 2026-11-27): frugal, easynews
+    and newsdemon were each asked 50 to 53 articles and refused every one
+    (430), a chase of 88 on a primary recovered none, 0 of 4,328 fetched,
+    "no primary server holds the post". frugal-bonus was not asked: a
+    backup fills a few articles and never the bulk of a download
+    (`overBackupShare`, the owner's ruling of 2026-11-27). Asked by hand it
+    has none either: a STAT of 61 articles spread over each post, one
+    connection a server from the engine's node, was refused 61 of 61 on all
+    four servers for both posts, while every server held all 69 sampled
+    articles of the Prisoner of Azkaban post imported that morning. A third
+    post (`Harry Potter and the Sorcerers Stone vol 01 [2025] [J.K.
+    Rowling] {ASIN`, 22 November 2025, 509 MB, not named Full-Cast, so no
+    request of the item returns it) is gone from all four the same way. So
+    the backup rule cost nothing here, and nothing on nzbgeek or nzb-life
+    can be downloaded for this book today. A release of the feed that
+    names it is matched as it is posted (above). The probe: a throwaway
+    `python:3.12-alpine` pod on the engine's node with the providers'
+    credentials by `secretKeyRef`, the sampled message-ids in a ConfigMap,
+    STAT only, while the engine is idle; both objects deleted after.
+    Corrects this file's commit of 08:5xZ, which read the second post as
+    newly found by the short request: it was the redownload's grab at
+    08:23Z.
   - **Seen there, not this change's.** The Hobbit landed under `J. R. R.
     Tolkien/` (Audible's spelling) while the author's row holds `J.R.R.
     Tolkien/`, where The Silmarillion was put by hand: two folders, so two
