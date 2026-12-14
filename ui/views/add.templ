@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/mediactl/clustarr/pkg/data/pb"
 	"github.com/mediactl/clustarr/ui/components/alert"
@@ -81,7 +82,15 @@ type AddPageData struct {
 	// ("namespace/name") it lies under, preselected. The search box carries
 	// both to its results.
 	Folder, Root string
+	// Switched is a page asked by the kind switch (R5-add-flow-2): the
+	// focus stays on the switch's toggle for the kind just chosen, not on
+	// the search field (AddKindToggleID; ui/add.go reads HX-Trigger).
+	Switched bool
 }
+
+// AddKindToggleID is the id of the kind switch's toggle for kind k. htmx
+// sends it as HX-Trigger, so the page knows a switch asked for it.
+func AddKindToggleID(k mediakind.Kind) string { return "add-kind-" + string(k) }
 
 // AddHit is one search result: InLibrary is the item's detail path when
 // the library already holds it, and Poster the /art/search path or "".
@@ -145,7 +154,9 @@ type AddResultsData struct {
 	OpenErrorCode, OpenError string
 	// Start, for an empty query, is the page's own empty state again ("Find
 	// an Author"): an emptied field returns to where the page began (HIG,
-	// Search; R1-add-flow-7). Prompt is a one-character query's hint.
+	// Search; R1-add-flow-7). Prompt, a query under two characters (a URL
+	// typed by hand: the field asks for none, addSearchTrigger), is the same
+	// start, never a message of its own (R5-add-flow-3).
 	Start bool
 	// Region is the Audible marketplace an audiobook search asked in, the
 	// form's default (the audiobook root's defaults.region, else us).
@@ -400,7 +411,7 @@ templ AddPage(d AddPageData) {
 			@input.Input(input.Props{
 				Type:        "search",
 				Name:        "q",
-				Placeholder: "Search for " + withArticle(d.Kind.Label) + " by title",
+				Placeholder: addPlaceholder(d.Kind),
 				Value:       d.Query,
 				Class:       "h-11 pl-10 text-body",
 				Attributes:  searchAttrs(d),
@@ -416,9 +427,14 @@ templ AddPage(d AddPageData) {
 		// page's start again with no request; it hides while a search is on
 		// its way, so "Searching…" is the one message (input.css,
 		// [data-add-invite]).
+		// Before any answer the results' place holds the start too, so a
+		// query under two characters, which asks nothing (addSearchTrigger),
+		// leaves the invitation where it stood (R5-add-flow-3).
 		<div id="add-results" class="mt-6" data-add-results data-failed-template="add-search-failed">
 			if d.Results != nil {
 				@AddResults(*d.Results)
+			} else {
+				@addStart(d.Kind)
 			}
 		</div>
 		<div class="mt-6" data-add-invite>
@@ -454,10 +470,13 @@ func searchRetryAttrs(d AddPageData) templ.Attributes {
 // searchAttrs are the search box's htmx attributes: the kind's search
 // route, the alternate kind in hx-vals, and a search as the page loads
 // when it arrives with a query.
+//
+// The field takes the focus on a cold load and on an arrival from the
+// sidebar (htmx focuses [autofocus] as it settles a swap), not after the
+// kind switch: the switch's toggle keeps it there (R5-add-flow-2).
 func searchAttrs(d AddPageData) templ.Attributes {
 	attrs := templ.Attributes{
 		"aria-label":   "Search",
-		"autofocus":    true,
 		"hx-get":       "/library/" + string(d.Kind.Tab) + "/add/search",
 		"hx-trigger":   addSearchTrigger(d.Query),
 		"hx-target":    "#add-results",
@@ -468,6 +487,9 @@ func searchAttrs(d AddPageData) templ.Attributes {
 	}
 	if v := searchVals(d); v != "" {
 		attrs["hx-vals"] = v
+	}
+	if !d.Switched {
+		attrs["autofocus"] = true
 	}
 	return attrs
 }
@@ -488,7 +510,8 @@ templ addKindSwitch(d AddPageData) {
 		for _, k := range d.Kinds {
 			@togglegroup.Item(togglegroup.ItemProps{
 				Value:      string(k.Kind),
-				Attributes: kindSwitchAttrs(k),
+				ID:         AddKindToggleID(k.Kind),
+				Attributes: kindSwitchAttrs(k, d.Switched && k.Kind == d.Kind.Kind),
 			}) {
 				{ k.Label }
 			}
@@ -505,10 +528,19 @@ templ addKindSwitch(d AddPageData) {
 // search and no empty q in its address. The switch itself ([data-add-kinds],
 // which holds no input) stands in the selector so it never matches nothing,
 // which htmx logs as an error.
-func kindSwitchAttrs(k AddKind) templ.Attributes {
+//
+// After a switch the focus is on the new page's toggle for the kind just
+// chosen (R5-add-flow-2): it takes autofocus, which htmx focuses as the swap
+// settles, after the shell's focus on #page-body; a key's press shows its
+// ring, a touch's raises no keyboard. Each toggle's id
+// (AddKindToggleID) is the request's HX-Trigger.
+func kindSwitchAttrs(k AddKind, focus bool) templ.Attributes {
 	attrs := subNavAttrs(AddPageURL(k, ""))
 	attrs["hx-include"] = "[data-add-search] input[name='q']:not(:placeholder-shown), [data-add-kinds]"
 	attrs["data-add-kind"] = string(k.Kind)
+	if focus {
+		attrs["autofocus"] = true
+	}
 	return attrs
 }
 
@@ -541,7 +573,7 @@ templ addStart(k AddKind) {
 				Find { withArticle(k.Label) }
 			}
 			@empty.Description() {
-				Search by title, then choose its root folder and profile and add it to the library.
+				{ "Search by " + addSearchWord(k) + ", then choose its root folder and profile and add it to the library." }
 			}
 		}
 	}
@@ -572,10 +604,8 @@ templ addFailed(why string, retry templ.Attributes) {
 }
 
 templ AddResults(d AddResultsData) {
-	if d.Start {
+	if d.Start || d.Prompt {
 		@addStart(d.Kind)
-	} else if d.Prompt {
-		<p class="text-sm text-muted-foreground" data-add-prompt>Type at least two characters.</p>
 	} else if d.NoProvider {
 		@alert.Alert() {
 			@alert.Title() {
@@ -941,11 +971,32 @@ func postedCheck(d AddResultsData, h AddHit, name string, def bool) bool {
 // loads when it arrives with a query already in the box (the library
 // typeahead's "Add a new …", 2026-10-01). An emptied field asks nothing
 // (the filters): the theme shows the invitation in the results' place.
+//
+// Below two characters nothing is asked and nothing changes (2026-12-14,
+// R5-add-flow-3): the trigger's filter sends no request, so the results'
+// place keeps what it showed -- the invitation, or the last answer -- and
+// no "Type at least two characters." line is drawn.
 func addSearchTrigger(query string) string {
-	if query != "" {
-		return "input[target.value.trim()!==''] changed delay:400ms, search[target.value.trim()!==''], load"
+	const asks = "[target.value.trim().length>1]"
+	if utf8.RuneCountInString(strings.TrimSpace(query)) > 1 {
+		return "input" + asks + " changed delay:400ms, search" + asks + ", load"
 	}
-	return "input[target.value.trim()!==''] changed delay:400ms, search[target.value.trim()!=='']"
+	return "input" + asks + " changed delay:400ms, search" + asks
+}
+
+// addSearchWord is what the field searches a kind by: a person (an artist,
+// an author) by name, everything else by title (2026-12-14, R5-add-flow-4).
+func addSearchWord(k AddKind) string {
+	if k.Kind == mediakind.Artist || k.Kind == mediakind.Author {
+		return "name"
+	}
+	return "title"
+}
+
+// addPlaceholder is the field's placeholder, the thing named by its own
+// word: "Search for a movie by title", "Search for an artist by name".
+func addPlaceholder(k AddKind) string {
+	return "Search for " + withArticle(strings.ToLower(k.Label)) + " by " + addSearchWord(k)
 }
 
 // withArticle is noun after "a", or "an" before a vowel: "a Movie", "an

@@ -840,3 +840,37 @@ func TestMemberSearchWithNoHitSaysNoMatches(t *testing.T) {
 	page := bodyOf(t, postHTMXTo(t, srv, "/library/collections/editor?op=refresh", form))
 	requireTag(t, page, `data-members-empty`, `[#collection-member-hits:not(:empty)~&]:hidden`)
 }
+
+// The member search searches as every search field does (R5-collections-users-3):
+// a request per settled query of the box's q alone (not the editor's inherited
+// focus), one in flight, the answer's place aria-busy with the Spinner standing
+// in it while one is on its way, and an emptied field asking nothing. Holds
+// decides the route, in the editor the refresh draws.
+func TestMemberSearchIsWiredAsASearchField(t *testing.T) {
+	srv, _ := collectionsServerWith(t, nil, withArtBase)
+	form := editorValues(t, get(t, srv, "/library/collections/new?itemType=movie").Body.String())
+	form.Set("kind", "normal")
+	page := bodyOf(t, postHTMXTo(t, srv, "/library/collections/editor?op=refresh", form))
+	box := requireTag(t, page, `id="collection-member-search"`,
+		`hx-get="/library/collections/members?itemType=movie"`,
+		`hx-trigger="input delay:300ms, search"`,
+		`hx-target="#collection-member-hits"`,
+		`hx-swap="innerHTML"`,
+		`hx-params="q"`,
+		`hx-sync="this:replace"`,
+		`form="collection-member-search-none"`,
+	)
+	assert.Contains(t, box, `hx-on::config-request="if (!this.value.trim()) { event.preventDefault();`, "an emptied field asks nothing")
+	assert.Contains(t, box, `hx-on::before-request="event.detail.target.setAttribute(&#39;aria-busy&#39;, &#39;true&#39;)"`)
+	assert.Contains(t, box, `hx-on::after-request="event.detail.target.removeAttribute(&#39;aria-busy&#39;)"`)
+	assert.NotContains(t, box, "changed", "a filtered-out empty value would leave htmx's last value behind, and the same query typed again would ask nothing")
+	pending := requireTag(t, page, `data-member-pending`, `order-first`, `[#collection-member-hits[aria-busy=true]~&]:flex`)
+	assert.Contains(t, pending, "hidden")
+	assert.Contains(t, page[strings.Index(page, `data-member-pending`):], `data-slot="spinner"`, "the vendored Spinner")
+	assert.Less(t, strings.Index(page, `id="collection-member-hits"`), strings.Index(page, `data-member-pending`), "the pending line follows the answer in the source, for the sibling rule")
+	requireTag(t, page, `data-members-empty`, `[#collection-member-hits[aria-busy=true]~&]:hidden`)
+
+	form.Set("itemType", "show")
+	shows := bodyOf(t, postHTMXTo(t, srv, "/library/collections/editor?op=refresh", form))
+	requireTag(t, shows, `id="collection-member-search"`, `hx-get="/library/collections/members?itemType=show"`)
+}

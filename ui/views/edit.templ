@@ -65,16 +65,13 @@ func sortKinds(kinds []mediakind.Kind) {
 	}
 }
 
-// Editable is whether d's item has the Edit dialog. A Book's edits its
-// profile and root folder, which it has only when it is standalone (design
-// §9.3 names only a standalone Book editable): the same spec.rootFolderRef
-// that gives it a folder of its own, so a Book is editable exactly when it
-// can be scanned (d.CanScan, ui.bookHasFolder), and an author's book page
-// renders no Edit dialog.
+// Editable is whether d's item has the Edit dialog: every kind the dialog
+// knows. A Book's sheet edits a standalone book's profile and root folder
+// (design §9.3) and, for an author's book, its monitoring alone, saying its
+// profile and root are its author's (2026-12-14, R5-item-other-1: an
+// author's book page rendered no Edit, so no book could be edited from its
+// page).
 func Editable(d Detail) bool {
-	if d.Item.Kind == mediakind.Book {
-		return d.CanScan
-	}
 	return editableKinds[d.Item.Kind]
 }
 

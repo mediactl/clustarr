@@ -146,8 +146,13 @@ func TestPresentingCoversEverySheetRegion(t *testing.T) {
 	require.Equal(t, "#movie-modal", strings.TrimSpace(views.ModalRegion("movie")), "ModalRegion still answers #<kind>-modal")
 
 	css := readStatic(t, "modal.css")
-	require.Contains(t, css, "[data-opening] { opacity: 0.45 !important; pointer-events: none; transition: none !important; }")
+	require.Contains(t, css, "[data-opening] { opacity: 0.45 !important; transition: none !important; }")
 	require.NotContains(t, css, "htmx-request", "one busy look for a sheet's opener: [data-opening]")
+	// A busy opener swallows a press, never passes it through (R5-livetv-5): pointer-events: none
+	// let a double-click's second click reach the row link beneath and open Edit Channel.
+	require.NotRegexp(t, `\[data-opening\][^{]*\{[^}]*pointer-events:\s*none`, css)
+	require.Contains(t, js, `["pointerdown", "mousedown", "click"].forEach(function (t) { window.addEventListener(t, swallow, true); });`)
+	require.Contains(t, js, `if (!t || !t.closest || !t.closest("[data-opening]")) return;`)
 }
 
 // TestOneOfSheetThreshold: "from 30rem of sheet" is one value, the body's

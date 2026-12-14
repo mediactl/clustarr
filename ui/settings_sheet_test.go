@@ -221,3 +221,141 @@ func readStatic(t *testing.T, path string) string {
 	require.NoError(t, err)
 	return string(b)
 }
+
+// TestSettingsFieldsAskForTheKeyboardOfTheirData (R5-settings-3): an
+// identifier, path, address, schedule, duration, map key or value is not
+// capitalised, corrected or underlined; a full address is a url input and an
+// integer takes the numeric keypad; a name a person reads keeps the platform's
+// defaults.
+func TestSettingsFieldsAskForTheKeyboardOfTheirData(t *testing.T) {
+	srv, _ := settingsServer(t)
+	technical := func(t *testing.T, doc *goquery.Selection, name string) *goquery.Selection {
+		t.Helper()
+		in := doc.Find(`[name="` + name + `"]`)
+		require.Equal(t, 1, in.Length(), name)
+		require.Equal(t, "none", attr(in, "autocapitalize"), name)
+		require.Equal(t, "off", attr(in, "autocorrect"), name)
+		require.Equal(t, "false", attr(in, "spellcheck"), name)
+		return in
+	}
+	for slug, names := range map[string][]string{
+		"rootfolders":       {"__name", "path", "scanSchedule", "recycleBin.path"},
+		"indexers":          {"__name", "baseURL", "requestDelay", "timeout", "rssInterval"},
+		"metadataproviders": {"__name", "baseURL", "rateLimit.requestsPerSecond", "cacheTTL.search", "cacheTTL.released"},
+		"downloadclients":   {"__name", "torrent.publishDir", "torrent.stallTimeout"},
+	} {
+		doc := parse(t, get(t, srv, "/settings/new/"+slug).Body.String()).Selection
+		for _, n := range names {
+			technical(t, doc, n)
+		}
+	}
+	doc := parse(t, get(t, srv, "/settings/new/indexers").Body.String()).Selection
+	require.Equal(t, "url", attr(technical(t, doc, "baseURL"), "type"), "a full address is a url input")
+	require.Equal(t, "Use a full address, like https://example.com.", attr(doc.Find(`[name="baseURL"]`), "data-invalid-message"))
+	require.Equal(t, "numeric", attr(doc.Find(`[name="priority"]`), "inputmode"))
+	doc = parse(t, get(t, srv, "/settings/new/downloadclients").Body.String()).Selection
+	require.Equal(t, "numeric", attr(doc.Find(`[name="torrent.listenPort"]`), "inputmode"))
+	doc.Find(`[data-map="categories"] input[data-map-key], [data-map="categories"] input[data-map-value]`).Each(func(_ int, in *goquery.Selection) {
+		require.Equal(t, "none", attr(in, "autocapitalize"))
+		require.Equal(t, "off", attr(in, "autocorrect"))
+		require.Equal(t, "false", attr(in, "spellcheck"))
+	})
+	doc = parse(t, get(t, srv, "/settings/new/iptvchannels").Body.String()).Selection
+	for _, n := range []string{"name", "group"} {
+		in := doc.Find(`[name="` + n + `"]`)
+		require.Equal(t, 1, in.Length(), n)
+		for _, a := range []string{"autocapitalize", "autocorrect", "spellcheck"} {
+			_, has := in.Attr(a)
+			require.False(t, has, "%s keeps the platform's %s", n, a)
+		}
+	}
+}
+
+// TestSettingsRulesTheFormStatesAreCheckedBeforeSubmit (R5-settings-7): the
+// name, a root folder's path, a cron expression and a duration carry the
+// pattern and the words settings.js shows for a refusal; a value the rule
+// takes is the pattern's, anchored by the browser.
+func TestSettingsRulesTheFormStatesAreCheckedBeforeSubmit(t *testing.T) {
+	srv, _ := settingsServer(t)
+	doc := parse(t, get(t, srv, "/settings/new/rootfolders").Body.String()).Selection
+	for name, want := range map[string][2]string{
+		"__name":       {`[a-z0-9]([a-z0-9\-]{0,61}[a-z0-9])?`, "Use lowercase letters, numbers and hyphens, starting and ending with a letter or number."},
+		"path":         {`/data/media/.+`, "Choose a folder under /data/media/."},
+		"scanSchedule": {`(@(yearly|annually|monthly|weekly|daily|midnight|hourly)|@every \S+|\S+( \S+){4})`, "Use a cron expression of five fields, like 0 3 * * *."},
+	} {
+		in := doc.Find(`[name="` + name + `"]`)
+		require.Equal(t, want[0], attr(in, "pattern"), name)
+		require.Equal(t, want[1], attr(in, "data-invalid-message"), name)
+	}
+	_, has := doc.Find(`[name="minFreeBytes"]`).Attr("pattern")
+	require.False(t, has, "a number is checked by its min")
+	doc = parse(t, get(t, srv, "/settings/new/indexers").Body.String()).Selection
+	require.Equal(t, "Use a duration like 15m, 1h or 1h30m.", attr(doc.Find(`[name="requestDelay"]`), "data-invalid-message"))
+	require.Contains(t, attr(doc.Find(`[name="requestDelay"]`), "pattern"), `(ns|us|µs|μs|ms|s|m|h)`)
+	js := readStatic(t, "static/settings.js")
+	require.Contains(t, js, "el.validity.valid", "pattern and type mismatches reach the one invalid style")
+	require.Contains(t, js, "data-invalid-message")
+}
+
+// TestSettingsHelpAndFootersStandUnderTheirPlatter (R5-settings-4,
+// R5-collections-users-4): a group's header is its title alone; its Help
+// and Footer are Footnote sentences after the platter, never inside it.
+func TestSettingsHelpAndFootersStandUnderTheirPlatter(t *testing.T) {
+	srv, _ := settingsServer(t)
+	for _, slug := range []string{"rootfolders", "indexers", "metadataproviders", "downloadclients", "importlists", "subtitleproviders", "subtitleprofiles", "transcodeprofiles", "iptvproviders"} {
+		doc := parse(t, get(t, srv, "/settings/new/"+slug).Body.String()).Selection
+		require.Zero(t, doc.Find(`[data-slot="card-content"] [data-section-footer]`).Length(), slug)
+		require.Zero(t, doc.Find(`[data-slot="card-description"]`).Length(), slug)
+		doc.Find("[data-section-footer]").Each(func(_ int, p *goquery.Selection) {
+			require.True(t, p.Prev().Is(`[data-slot="card-content"], [data-section-footer]`), "%s: a footer follows its platter", slug)
+		})
+	}
+	doc := parse(t, get(t, srv, "/settings/new/indexers").Body.String()).Selection
+	require.Zero(t, doc.Find(`[data-section="Indexer"] [data-section-footer]`).Length(), "the definition's sentence is its row's help")
+	require.Contains(t, doc.Find(`[data-section="Indexer"]`).Text(), "pick a bundled Cardigann definition")
+	css := readStatic(t, "static/modal.css")
+	require.Contains(t, css, `[data-settings-form] [data-section-footer] {`)
+	require.Contains(t, css, `margin: var(--group-header-gap) 0 0; padding-inline: var(--platter-pad);`)
+}
+
+// TestSettingsMapRowsAreRowsWithNamedColumns (R5-settings-5): a pair is one
+// row of the platter, hairline between pairs, its fields named by the map's
+// columns ("Kind" and "Folder" for a client's category folders).
+func TestSettingsMapRowsAreRowsWithNamedColumns(t *testing.T) {
+	srv, _ := settingsServer(t, usenetClient())
+	doc := parse(t, get(t, srv, "/settings/new/downloadclients").Body.String()).Selection
+	box := doc.Find(`[data-map="categories"]`)
+	require.Equal(t, "Category folders", strings.TrimSpace(box.Find(`[data-rows-head] [data-slot="field-label"]`).First().Text()))
+	for _, row := range []*goquery.Selection{box.Find("template [data-map-row]"), box.Find("[data-rows-list] [data-map-row]")} {
+		row.Each(func(_ int, r *goquery.Selection) {
+			k, v := r.Find("input[data-map-key]"), r.Find("input[data-map-value]")
+			require.Equal(t, "Kind", attr(k, "aria-label"))
+			require.Equal(t, "Kind", attr(k, "placeholder"))
+			require.Equal(t, "Folder", attr(v, "aria-label"))
+			require.Equal(t, "Folder", attr(v, "placeholder"))
+		})
+	}
+	doc = parse(t, get(t, srv, "/settings/new/subtitleproviders").Body.String()).Selection
+	row := doc.Find(`[data-map="options"] template [data-map-row]`)
+	require.Equal(t, "Key", attr(row.Find("input[data-map-key]"), "aria-label"))
+	require.Equal(t, "Value", attr(row.Find("input[data-map-value]"), "placeholder"))
+	css := readStatic(t, "static/modal.css")
+	require.Contains(t, css, `[data-settings-form] [data-map-row] + [data-map-row] { box-shadow: inset 0 var(--hairline) 0 var(--separator); }`)
+	require.Contains(t, css, `padding-block: 0.5rem;`)
+	js := readStatic(t, "static/settings.js")
+	require.Less(t, strings.Index(js, "row.scrollIntoView({ block: 'nearest'"), strings.Index(js, "if (first) first.focus({ preventScroll: true });"), "the row is brought into view, then its key takes the focus")
+}
+
+// TestSettingsEditSheetNamesItsRecord (R5-settings-6): an Edit sheet's
+// subtitle is the record's own name, an Add sheet's its kind's help, a
+// built-in record's what it is.
+func TestSettingsEditSheetNamesItsRecord(t *testing.T) {
+	srv, _ := settingsServer(t, usenetClient(), profile("hd", true))
+	doc := parse(t, get(t, srv, "/settings/edit/downloadclients/media/eweka").Body.String()).Selection
+	require.Equal(t, "eweka", strings.TrimSpace(doc.Find(`[data-slot="dialog-description"]`).Text()))
+	require.Contains(t, doc.Find(`[data-sheet-bar] [data-slot="dialog-title"]`).Text(), "Edit Download Client")
+	doc = parse(t, get(t, srv, "/settings/edit/qualityprofiles/-/hd").Body.String()).Selection
+	require.Equal(t, "Built-in Quality Profile", strings.TrimSpace(doc.Find(`[data-slot="dialog-description"]`).Text()))
+	doc = parse(t, get(t, srv, "/settings/new/downloadclients").Body.String()).Selection
+	require.Contains(t, doc.Find(`[data-slot="dialog-description"]`).Text(), "An embedded torrent")
+}

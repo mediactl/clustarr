@@ -157,6 +157,10 @@ func audiobookBitrate(sizeBytes int64, runtimeMinutes int32) string {
 // a file is Downloaded or Cutoff Unmet with the reason the catalog recorded,
 // else the status cell's own word.
 func audiobookStatusLabel(v AudiobookView) string {
+	if v.Item.DeleteMode != "" {
+		// A pending or failed delete is the fact's word (R5-item-other-3).
+		return statusLabel(v.Item)
+	}
 	s := v.Status
 	if s.Kind != "file" {
 		return s.Label

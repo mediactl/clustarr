@@ -1059,15 +1059,10 @@ templ informationSection(d Detail) {
 			}
 			@fact("status", "Status") {
 				<span class="flex items-center gap-2">
-					<span data-status={ cards.LibraryStatus(li) } class={ "inline-block size-2 shrink-0 rounded-full " + stripeColour(cards.LibraryStatus(li)) }></span>
+					<span data-status={ cards.LibraryStatus(li) } class={ "inline-block size-2 shrink-0 rounded-full " + statusDot(cards.LibraryStatus(li), li) }></span>
 					{ statusLabel(li) }
 				</span>
-				if li.DeleteError != "" {
-					@deleteRetry(d)
-				}
-				if li.DeleteMode != "" {
-					@deleteCancel(d)
-				}
+				@deleteState(d)
 			}
 			if li.QualityProfileRef != "" {
 				@fact("profile", "Quality Profile") {
@@ -1169,12 +1164,35 @@ func bookmarkLabel(monitored bool) string {
 	return "Monitor"
 }
 
+// statusDot is the Status fact's dot: red for a delete that failed
+// (2026-12-14, R5-item-other-3), else the stripe of status.
+func statusDot(status string, li cards.LibraryItem) string {
+	if li.DeleteError != "" {
+		return "bg-status-fail"
+	}
+	return stripeColour(status)
+}
+
+// deleteNote is a failed delete in plain words, under the Status fact
+// (2026-12-14, R5-item-other-3): import's refusal of a folder that another
+// item's files share, or that the files could not be deleted. The error
+// itself ("librarydelete: refused: folder … also holds media file …") is
+// never rendered.
+func deleteNote(err string) string {
+	if strings.Contains(err, "refused: folder") {
+		return "Its folder also holds another item's files, so nothing was deleted."
+	}
+	return "The files could not be deleted."
+}
+
 // statusLabel is Radarr's Status fact: the file's state in words.
 func statusLabel(li cards.LibraryItem) string {
 	switch cards.LibraryStatus(li) {
 	case "deleting":
 		if li.DeleteError != "" {
-			return "Delete failed: " + li.DeleteError
+			// The refusal in words is the fact's footnote (deleteNote);
+			// the engine's own sentence is never shown (R5-item-other-3).
+			return "Delete Failed"
 		}
 		return "Deleting"
 	case "cutoff-unmet":

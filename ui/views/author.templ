@@ -229,15 +229,10 @@ templ authorXHero(v AuthorXView) {
 						}
 						@fact("status", "Status") {
 							<span class="flex items-center gap-2">
-								<span data-status={ cards.LibraryStatus(li) } class={ "inline-block size-2 shrink-0 rounded-full " + stripeColour(cards.LibraryStatus(li)) }></span>
+								<span data-status={ cards.LibraryStatus(li) } class={ "inline-block size-2 shrink-0 rounded-full " + statusDot(cards.LibraryStatus(li), li) }></span>
 								{ statusLabel(li) }
 							</span>
-							if li.DeleteError != "" {
-								@deleteRetry(v.Detail)
-							}
-							if li.DeleteMode != "" {
-								@deleteCancel(v.Detail)
-							}
+							@deleteState(v.Detail)
 						}
 						if li.QualityProfileRef != "" {
 							@fact("profile", "Quality Profile") {

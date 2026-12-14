@@ -135,7 +135,7 @@ func seasonSearchBadge(series *pb.Series, number int32, now time.Time) views.Sea
 		case seasonSearchSearching:
 			return views.SeasonSearchBadge{Phase: se.GetPhase(), Label: "Searching", Title: "The season is being searched"}
 		case seasonSearchAnswered:
-			b := views.SeasonSearchBadge{Phase: se.GetPhase(), Label: fmt.Sprintf("Searched: %d approved", se.GetApproved())}
+			b := views.SeasonSearchBadge{Phase: se.GetPhase(), Label: views.SearchedLabel(se.GetApproved()), Approved: se.GetApproved()}
 			if answered, ok := at(se.GetAnsweredAt()); ok {
 				b.Title = fmt.Sprintf("%d releases, %d approved, %s ago", se.GetCandidates(), se.GetApproved(), ageLabel(now.Sub(answered)))
 			}

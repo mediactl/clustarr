@@ -2341,7 +2341,7 @@ func InviteEditorPage(e InviteEditor) templ.Component {
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
-				templ_7745c5c3_Err = input.Input(input.Props{ID: "invite-maxUses", Name: "maxUses", Type: "number", Value: maxUsesValue(e.MaxUses), Attributes: templ.Attributes{"min": "0", "inputmode": "numeric"}}).Render(ctx, templ_7745c5c3_Buffer)
+				templ_7745c5c3_Err = input.Input(input.Props{ID: "invite-maxUses", Name: "maxUses", Type: "number", Value: maxUsesValue(e.MaxUses), Placeholder: "Any number", Attributes: templ.Attributes{"min": "0", "inputmode": "numeric"}}).Render(ctx, templ_7745c5c3_Buffer)
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
@@ -2357,7 +2357,7 @@ func InviteEditorPage(e InviteEditor) templ.Component {
 						}()
 					}
 					ctx = templ.InitializeContext(ctx)
-					templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 108, "How many people may join. Empty: any number.")
+					templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 108, "How many people may join.")
 					if templ_7745c5c3_Err != nil {
 						return templ_7745c5c3_Err
 					}
@@ -2407,7 +2407,7 @@ func InviteEditorPage(e InviteEditor) templ.Component {
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
-				templ_7745c5c3_Err = input.Input(input.Props{ID: "invite-accessDays", Name: "accessDays", Type: "number", Value: accessDaysValue(e.AccessDays), Attributes: templ.Attributes{"min": "0", "inputmode": "numeric"}}).Render(ctx, templ_7745c5c3_Buffer)
+				templ_7745c5c3_Err = input.Input(input.Props{ID: "invite-accessDays", Name: "accessDays", Type: "number", Value: accessDaysValue(e.AccessDays), Placeholder: "No end", Attributes: templ.Attributes{"min": "0", "inputmode": "numeric"}}).Render(ctx, templ_7745c5c3_Buffer)
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
@@ -2423,7 +2423,7 @@ func InviteEditorPage(e InviteEditor) templ.Component {
 						}()
 					}
 					ctx = templ.InitializeContext(ctx)
-					templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 110, "From joining. Empty: no end.")
+					templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 110, "From joining.")
 					if templ_7745c5c3_Err != nil {
 						return templ_7745c5c3_Err
 					}

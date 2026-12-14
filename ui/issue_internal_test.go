@@ -99,7 +99,7 @@ func TestComicVolumeBadge(t *testing.T) {
 		"searching": {state(catalogv1.SeasonSearchSeason{Number: 1, Phase: catalogv1.SeasonSearchSearching}), views.SeasonSearchBadge{Phase: "Searching", Label: "Searching", Title: "The volume is being searched for a pack"}},
 		"answered": {
 			state(catalogv1.SeasonSearchSeason{Number: 1, Phase: catalogv1.SeasonSearchAnswered, AnsweredAt: &answeredAt, Candidates: 12, Approved: 3}),
-			views.SeasonSearchBadge{Phase: "Answered", Label: "Searched: 3 approved", Title: "12 releases, 3 approved, 2 hours ago"},
+			views.SeasonSearchBadge{Phase: "Answered", Label: "Searched: 3 approved", Title: "12 releases, 3 approved, 2 hours ago", Approved: 3},
 		},
 		"skipped":        {state(catalogv1.SeasonSearchSeason{Number: 1, Phase: catalogv1.SeasonSearchSkipped, Reason: catalogv1.SeasonSearchNothingWanted}), views.SeasonSearchBadge{}},
 		"another season": {state(catalogv1.SeasonSearchSeason{Number: 2, Phase: catalogv1.SeasonSearchSearching}), views.SeasonSearchBadge{}},

@@ -343,7 +343,7 @@ const filterActionClass = "border-0 px-3 shadow-none hover:bg-white/10 dark:hove
 // while a filter holds some back.
 func countTitle(tab cards.Tab, tb LibraryToolbar) string {
 	if tb.Shown == tb.Total {
-		return thousands(tb.Total) + " " + countNoun(tab, tb.Total)
+		return countPhrase(tab, tb.Total, tb.Kinds)
 	}
 	return fmt.Sprintf("%s of %s", thousands(tb.Shown), thousands(tb.Total))
 }

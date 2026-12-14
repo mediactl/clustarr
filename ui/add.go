@@ -341,8 +341,13 @@ func (s *Server) handleAddPage(w http.ResponseWriter, r *http.Request) {
 	// folder the scan could not identify (the 2026-11-10 non-video
 	// libraries design's D20): every hit's form pins that folder.
 	query := r.URL.Query()
+	// The kind switch's toggle asked (htmx's HX-Trigger is its id): the
+	// focus stays on the switch (R5-add-flow-2). The two answers differ.
+	switched := r.Header.Get("HX-Trigger") == views.AddKindToggleID(k.Kind)
+	w.Header().Add("Vary", "HX-Trigger")
 	s.renderAddPage(w, r, k, http.StatusOK, views.AddPageData{
 		Query: strings.TrimSpace(query.Get("q")), Folder: strings.TrimSpace(query.Get("folder")), Root: query.Get("root"),
+		Switched: switched,
 	})
 }
 

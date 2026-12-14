@@ -232,6 +232,24 @@ func TestShareSectionShowsTheRatingsEachLibraryLeaves(t *testing.T) {
 	}
 }
 
+// An optional field says what empty means in its own box, as the label
+// fields under Libraries do (R5-collections-users-5): Uses reads "Any
+// number" and Access for "No end", their help saying the rest; the date
+// keeps its native placeholder and "Empty: always.".
+func TestInviteOptionalFieldsSayWhatEmptyMeans(t *testing.T) {
+	srv, _ := usersServer(t, sharing())
+	body := get(t, srv, "/plex/invites/new").Body.String()
+	requireTag(t, body, `id="invite-maxUses"`, `placeholder="Any number"`)
+	requireTag(t, body, `id="invite-accessDays"`, `placeholder="No end"`)
+	assert.NotContains(t, tagWith(t, body, `id="invite-expires"`), "placeholder=", "the date keeps its native one")
+	for _, help := range []string{"How many people may join.<", "From joining.<", "Empty: always."} {
+		assert.Contains(t, body, help)
+	}
+	for _, gone := range []string{"Empty: any number", "Empty: no end"} {
+		assert.NotContains(t, body, gone)
+	}
+}
+
 var codeInLink = regexp.MustCompile(`/join/([A-Za-z0-9]+)`)
 
 func TestAnInviteLinkMakesUsersUntilItIsUsedUp(t *testing.T) {

@@ -59,8 +59,8 @@ func TestAnUnchangedActivityPollIsNoContent(t *testing.T) {
 	q.Set("fp-markers-found", "stale")
 	rec = httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/activity/markers/list?"+q.Encode(), nil))
-	require.Equal(t, http.StatusOK, rec.Code, "one changed list answers the card")
-	require.Contains(t, rec.Body.String(), `id="activity-card"`)
+	require.Equal(t, http.StatusOK, rec.Code, "one changed list answers the shown panel and the counts")
+	require.Contains(t, rec.Body.String(), `id="activity-count-markers-found"`)
 
 	q.Del("fp-markers-found")
 	rec = httptest.NewRecorder()

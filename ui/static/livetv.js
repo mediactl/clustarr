@@ -604,8 +604,7 @@
   // surfaces"; R3-overlay-B5, 2026-12-08) are views.Sheet dialogs (channelsBottomSheets): the
   // dialog gives them the frame, the scrim, the scroll lock, the focus trap, Escape, and modal.js
   // the history entry and the focus home. This script only moves the page's one set of filter
-  // fields, or the playlist pane, between its wide home and the sheet's body, as placePageSearch
-  // moves the search form: no id exists twice.
+  // fields, or the playlist pane, between its wide home and the sheet's body: no id exists twice.
   var filterWide = window.matchMedia("(min-width: 64rem)");
   var inspectorWide = window.matchMedia("(min-width: 48rem)");
   function sheetEl(id) {
@@ -842,24 +841,14 @@
   if (filterWide.addEventListener) filterWide.addEventListener("change", placeFilter);
   if (inspectorWide.addEventListener) inspectorWide.addEventListener("change", placeInspector);
 
-  // A wide shell's page search stands in the top row (style guide §4.4):
-  // the page's filter form moves into the toolbar's sticky slot, outside
-  // #page-body, and is taken away when the page is.
-  var wideShell = window.matchMedia("(min-width: 64rem)");
-  function placePageSearch() {
-    var form = document.querySelector("form[data-page-search]");
-    var slot = document.querySelector("[data-search-slot]");
-    var home = document.querySelector("[data-page-search-home]");
-    if (!form || !slot || !home) return;
-    var to = wideShell.matches ? slot : home;
-    if (form.parentElement !== to) to.appendChild(form);
-  }
+  // A wide shell's page search stands in the top row (style guide §4.4)
+  // by the theme alone, where it stands in the page (input.css,
+  // [data-page-search-home]; R5-carried-review-00e-11): this script moved
+  // the form into the toolbar's slot at DOMContentLoaded, a desktop's first
+  // frames drawing it at the foot.
   document.addEventListener("htmx:beforeSwap", function (ev) {
     var t = ev.detail && ev.detail.target;
     if (t && t.id === "page-body") {
-      document.querySelectorAll("[data-search-slot] > form[data-page-search]").forEach(function (f) {
-        f.remove();
-      });
       // The filter panel and the inspector leave with their page: their
       // facts must not outlive it (tablet-app kept data-inspector-open
       // across a move to the Guide).
@@ -868,9 +857,6 @@
       panelOpener = null;
     }
   });
-  document.addEventListener("DOMContentLoaded", placePageSearch);
-  document.addEventListener("htmx:afterSettle", placePageSearch);
-  if (wideShell.addEventListener) wideShell.addEventListener("change", placePageSearch);
 
   // The rows' context menu: a long press on touch, a secondary click with a
   // pointer. Copy Stream URL, Edit…, Delete… (asked first).

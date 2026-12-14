@@ -98,3 +98,56 @@ func TestTheLayoutHoldsThePendingSheetFrame(t *testing.T) {
 	require.NotContains(t, frame, `data-slot="dialog-content"`,
 		"the frame is no dialog of the runtime's: modal.js and pageFacts would take it for an open sheet")
 }
+
+// TestModalJSLayerStateIsOneMachine guards the round-5 overlay ruling
+// (R5-overlay-B1; style guide §4.5.4, Presenting, Closing, Focus on open):
+// a layer never opens inert (the sheet's Delete alert took no focus on its
+// second open, R5-lens-input-2; the Definition picker lost it to <body>,
+// R5-settings-1) and a guard gives a focus fallen to <body> back to the
+// topmost layer; Escape is the topmost layer's alone wherever the focus
+// is; Back with a pop-up open over a layer peels the pop-up and puts the
+// layer's entry back (R5-lens-chaos-1); a repeated press is one open with
+// one entry, its baseline retaken until the person's input
+// (R5-lens-chaos-2); a busy opener swallows presses (R5-livetv-5); the
+// home is the opener whose request landed (R5-livetv-6); an opener drawn
+// transparent at opacity 1 names its row as its face (R5-carried-review-00e-8);
+// the pending frame enters by its @starting-style transition alone.
+func TestModalJSLayerStateIsOneMachine(t *testing.T) {
+	b, err := os.ReadFile("static/modal.js")
+	require.NoError(t, err)
+	js := string(b)
+	for _, want := range []string{
+		"function unblock(top) {",
+		"if (top0) unblock(top0);",
+		"function guardFocus() {",
+		`document.addEventListener("focusout", function (e) { if (!e.relatedTarget && layers.length) guardSoon(); }, true);`,
+		`if (e.key !== "Escape" || !e.isTrusted || e.defaultPrevented || e.isComposing) return;`,
+		"pops = popupsAtPop();",
+		`if (!el.hasAttribute("data-open") && el.matches(POPUP_SLOT)) noteShut(el);`,
+		"function peel(x, popups) {",
+		"if (url === st.pending && (st.opening",
+		"if (st.base === null || !st.touched) st.base = ser(f);",
+		"var o = pend && el.matches('[data-slot=\"dialog-content\"]') && pend.opener",
+		`el.getAttribute("data-opening-face") === "row"`,
+		"if (e.detail > 1) { e.preventDefault(); return; }",
+	} {
+		require.Contains(t, js, want)
+	}
+
+	tpl, err := os.ReadFile("views/modal.templ")
+	require.NoError(t, err)
+	at := strings.Index(string(tpl), "templ SheetPending()")
+	require.GreaterOrEqual(t, at, 0)
+	pending := string(tpl[at:])
+	pending = pending[:strings.Index(pending, "\n}\n")]
+	for _, gone := range []string{"animate-in", "zoom-in-95", "duration-100", "fade-in-0"} {
+		require.NotContains(t, pending, gone, "the pending frame enters by its @starting-style transition (§12), never tw-animate keyframes")
+	}
+
+	ch, err := os.ReadFile("views/livetv_channels.templ")
+	require.NoError(t, err)
+	link := regexp.MustCompile(`<a data-row-link [^>]*data-modal-open[^>]*>`).FindString(string(ch))
+	require.Contains(t, link, `data-sheet-title="Edit Channel"`)
+	require.Contains(t, link, `data-opening-face="row"`, "the row, not the transparent link, takes the busy look")
+	require.NotContains(t, link, "opacity-0", "the link keeps opacity 1: its focus ring shows")
+}

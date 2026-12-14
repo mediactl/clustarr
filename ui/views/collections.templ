@@ -35,6 +35,7 @@ import (
 	"github.com/mediactl/clustarr/ui/components/input"
 	"github.com/mediactl/clustarr/ui/components/item"
 	selectcomp "github.com/mediactl/clustarr/ui/components/select"
+	"github.com/mediactl/clustarr/ui/components/spinner"
 	switchcomp "github.com/mediactl/clustarr/ui/components/switch"
 	"github.com/mediactl/clustarr/ui/components/textarea"
 	"github.com/mediactl/clustarr/pkg/data/cards"
@@ -421,6 +422,31 @@ func memberSearchPath(t pb.PlexItemType) string {
 	return "/library/collections/members?itemType=" + url.QueryEscape(plexfilter.Word(t))
 }
 
+// memberSearchAttrs are the member search's htmx attributes. Its own swap:
+// inherited from the editor it would be the form's outerHTML, and the first
+// answer replaced the search's own target, after which every keystroke
+// failed. An emptied field's request is cancelled at htmx:configRequest,
+// after hx-sync has already dropped one in flight.
+func memberSearchAttrs(e CollectionEditor) templ.Attributes {
+	return templ.Attributes{
+		"form":         "collection-member-search-none",
+		"autocomplete": "off",
+		"hx-get":       memberSearchPath(e.Spec.GetItemType()),
+		"hx-trigger":   "input delay:300ms, search",
+		"hx-target":    "#collection-member-hits",
+		"hx-swap":      "innerHTML",
+		"hx-include":   "this",
+		"hx-params":    "q",
+		"hx-sync":      "this:replace",
+		// Constant handlers (templ refuses a plain string in an event
+		// handler attribute).
+		"hx-on::config-request": templ.JSUnsafeFuncCall("if (!this.value.trim()) { event.preventDefault(); " +
+			"event.detail.target.replaceChildren(); event.detail.target.removeAttribute('aria-busy') }"),
+		"hx-on::before-request": templ.JSUnsafeFuncCall("event.detail.target.setAttribute('aria-busy', 'true')"),
+		"hx-on::after-request":  templ.JSUnsafeFuncCall("event.detail.target.removeAttribute('aria-busy')"),
+	}
+}
+
 func visibilityOn(e CollectionEditor, which string) bool {
 	v := e.Spec.GetVisibility()
 	if v == nil {
@@ -516,9 +542,12 @@ templ collectionRow(r CollectionRow) {
 		}
 		@item.Content() {
 			@item.Title() {
-				// data-row-link: inert while the list selects (--select-pass), so
-				// a tap on the title toggles the row (R4-content-B5).
-				<a href={ templ.URL(collectionEditPath(r.Namespace, r.Name)) } data-row-link class="after:absolute after:inset-0">{ r.Title }</a>
+				// data-row-open: inert while the list selects (--select-pass), so
+				// a tap on the title toggles the row (R4-content-B5); its ::after
+				// stretches the hit over the row while the text stays in flow
+				// (R5-collections-users-1: data-row-link, the empty stretched
+				// link of Sources and Channels, lifted the title over the icon).
+				<a href={ templ.URL(collectionEditPath(r.Namespace, r.Name)) } data-row-open class="after:absolute after:inset-0">{ r.Title }</a>
 			}
 			@item.Description(item.DescriptionProps{Class: "line-clamp-1", Attributes: templ.Attributes{"title": r.Reading}}) {
 				// A phone's count leads the line, the title keeping its width.
@@ -955,6 +984,15 @@ templ editorTMDB(e CollectionEditor) {
 // editorMembers is a normal collection's members and the search that adds
 // them. The search box belongs to no form (its form attribute names none),
 // so Enter in it saves nothing and its query is never posted with the spec.
+//
+// It searches as every search field does (R5-collections-users-3): a
+// request per settled query, one in flight (a new one replaces it), only q
+// sent (the editor's inherited hx-vals stay home). While an answer is on
+// its way #collection-member-hits is aria-busy and the Spinner stands
+// where the answer will, above the last one, which stays until the new one
+// lands. An emptied field asks nothing: its answer is cleared, an answer
+// in flight dropped, and "No titles yet." shows again. Holds decides what
+// is searched (memberSearchPath); Library does not gate it.
 templ editorMembers(e CollectionEditor) {
 	<section class="panel space-y-4 p-4" data-editor-section="members">
 		@field.Field() {
@@ -966,26 +1004,23 @@ templ editorMembers(e CollectionEditor) {
 				Name:        "q",
 				Type:        "search",
 				Placeholder: "Search the library",
-				Attributes: templ.Attributes{
-					"form":         "collection-member-search-none",
-					"autocomplete": "off",
-					"hx-get":       memberSearchPath(e.Spec.GetItemType()),
-					"hx-trigger":   "input changed delay:300ms, search",
-					"hx-target":    "#collection-member-hits",
-					// Its own swap: inherited from the editor it would be the
-					// form's outerHTML, and the first answer replaced the
-					// search's own target, after which every keystroke failed.
-					"hx-swap":    "innerHTML",
-					"hx-include": "this",
-				},
+				Attributes:  memberSearchAttrs(e),
 			})
 		}
-		<div id="collection-member-hits"></div>
-		if len(e.Members) == 0 {
-			// Not drawn while the search has an answer under it (a sibling after
-			// #collection-member-hits, which is empty while the field is).
-			<p data-members-empty class="text-sm text-muted-foreground [#collection-member-hits:not(:empty)~&]:hidden">No titles yet.</p>
-		}
+		<div class="flex flex-col gap-3" data-member-results>
+			<div id="collection-member-hits" class="empty:hidden"></div>
+			// After the answer in the source, for the sibling rule; first on
+			// screen.
+			<div data-member-pending class="order-first hidden [#collection-member-hits[aria-busy=true]~&]:flex">
+				@spinner.Spinner(spinner.Props{Class: "text-label-2", Attributes: templ.Attributes{"aria-label": "Searching"}})
+			</div>
+			if len(e.Members) == 0 {
+				// Not drawn while the search has an answer, or one on its way
+				// (siblings after #collection-member-hits, which is empty while
+				// the field is).
+				<p data-members-empty class="text-sm text-muted-foreground [#collection-member-hits:not(:empty)~&]:hidden [#collection-member-hits[aria-busy=true]~&]:hidden">No titles yet.</p>
+			}
+		</div>
 		<ul class="space-y-2" data-editor-members>
 			for i, m := range e.Members {
 				<li class="flex items-center gap-3" data-editor-member={ m.Kind + "/" + m.Name }>

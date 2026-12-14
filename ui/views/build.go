@@ -66,11 +66,15 @@ func staticURL(ctx context.Context, name string) string {
 // before library.js keeps the page (both at htmx:beforeSwap).
 var headScripts = []string{
 	"boost.js", "lens.js", "jump.js", "find.js", "settings.js", "library.js", "navcache.js", "art.js", "portals.js",
-	"livetv.js", "listselect.js", "guide.js", "dashboard.js", "confirm.js", "shell.js",
+	"livetv.js", "listselect.js", "dashboard.js", "confirm.js", "shell.js",
 	"feedback.js", "rowselect.js", "rowmenu.js", "actionbar.js", "hubs.js", "parallax.js", "glass.js",
 	"modal.js", "pwa.js",
 }
 
 // headLibraries are htmx and its extensions, loaded before the page is
-// parsed: the body's hx-ext names them.
-var headLibraries = []string{"htmx.min.js", "htmx-ext-sse.js", "idiomorph-ext.min.js", "htmx-ext-preload.js"}
+// parsed: the body's hx-ext names them. guide.js is one too (R5-content-B5,
+// 2026-12-14): the TV Guide's inline call right after its grid places it
+// before the first paint (livetv_guide.templ guideBody), which needs its
+// placer defined while the page is parsed; it touches nothing until a guide
+// is there.
+var headLibraries = []string{"htmx.min.js", "htmx-ext-sse.js", "idiomorph-ext.min.js", "htmx-ext-preload.js", "guide.js"}

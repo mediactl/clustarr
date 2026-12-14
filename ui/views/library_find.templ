@@ -285,11 +285,12 @@ func findNoun(tab cards.Tab) string {
 	case cards.TabMusic:
 		return "artists"
 	case cards.TabBooks:
-		return "authors"
+		// The kinds its grid shows (2026-12-14, R5-grids-other-1).
+		return "authors or books"
 	case cards.TabComics:
 		return "comics"
 	case cards.TabAudiobooks:
-		return "audiobooks"
+		return "authors or audiobooks"
 	case "":
 		return "titles"
 	}
