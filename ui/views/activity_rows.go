@@ -174,7 +174,7 @@ func TranscodeRowOf(ns string, m *pb.TranscodeActivity) TranscodeRow {
 		Class:   m.GetClass(),
 		Plan:    m.GetPlan(),
 		Reason:  m.GetReason(),
-		Message: m.GetMessage(),
+		Message: cleanMessage(m.GetMessage()),
 		Since:   momentOf(m.GetSince()),
 		Percent: -1,
 	}
@@ -188,7 +188,7 @@ func ActivityFileRowOf(ns string, m *pb.FileActivity) ActivityFileRow {
 		ItemURL: activityItemURL(ns, m.GetItemKind(), m.GetItem()),
 		State:   m.GetState(),
 		Detail:  m.GetDetail(),
-		Message: m.GetMessage(),
+		Message: cleanMessage(m.GetMessage()),
 		Since:   momentOf(m.GetSince()),
 	}
 }

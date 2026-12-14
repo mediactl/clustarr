@@ -2446,7 +2446,7 @@ func ChannelRowView(r ChannelRow) templ.Component {
 				ctx = templ.InitializeContext(ctx)
 				attrs := channelPost(r, activeVals(r))
 				attrs["hx-trigger"] = "click"
-				attrs["aria-label"] = "Active"
+				attrs["aria-label"] = "Active: " + r.DisplayName
 				if r.LineupOn {
 					attrs["title"] = "Off every DVR, or back to the lineup's rules"
 				}

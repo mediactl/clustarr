@@ -496,7 +496,7 @@ templ rowInfo(id, title string) {
 			Variant:    button.VariantGhost,
 			Size:       button.SizeIconSm,
 			Class:      "flex-none text-muted-foreground",
-			Attributes: utils.MergeAttributes(popover.Trigger(ctx), templ.Attributes{"aria-label": "Details", "data-row-info": true}),
+			Attributes: utils.MergeAttributes(popover.Trigger(ctx), templ.Attributes{"aria-label": "Details", "title": "Details", "data-row-info": true}),
 		}) {
 			@icon.Icon("info")()
 		}
@@ -792,7 +792,7 @@ templ downloadActions(id string, r DownloadRow) {
 					@button.Button(button.Props{
 						Variant:    button.VariantOutline,
 						Size:       button.SizeIconSm,
-						Attributes: utils.MergeAttributes(dropdownmenu.Trigger(ctx), templ.Attributes{"aria-label": "More actions", "data-row-actions-more": true}),
+						Attributes: utils.MergeAttributes(dropdownmenu.Trigger(ctx), templ.Attributes{"aria-label": "More actions", "title": "More actions", "data-row-actions-more": true}),
 					}) {
 						@icon.Icon("ellipsis")()
 					}

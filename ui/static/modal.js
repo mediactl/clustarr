@@ -373,10 +373,14 @@
     return t;
   }
   // A reference that survives a morph or a poll's redraw: the element, its id, or its nearest
-  // ancestor's id and the path from there (and its label, should the path move).
+  // ancestor's id and the path from there (and its label, should the path move); and, with no id,
+  // its request (R6-lens-input-2): a Guide tile redrawn under its open sheet is the button with
+  // the same hx-get.
+  function keyOf(el) { return el.getAttribute("hx-get") || el.getAttribute("hx-post") || el.getAttribute("href") || ""; }
   function refTo(el) {
-    var r = { el: el, id: el.id || "", anchor: "", path: "", tag: el.tagName.toLowerCase(), label: el.getAttribute("aria-label") || "" };
+    var r = { el: el, id: el.id || "", anchor: "", path: "", tag: el.tagName.toLowerCase(), label: el.getAttribute("aria-label") || "", key: "" };
     if (r.id) return r;
+    r.key = keyOf(el);
     var a = el.parentElement && el.parentElement.closest("[id]");
     if (!a) return r;
     var parts = [];
@@ -393,24 +397,70 @@
     if (!r) return null;
     if (r.el && r.el.isConnected && !kept(r.el)) return r.el;
     if (r.id) return byId(r.id);
-    var a = r.anchor && byId(r.anchor);
-    if (!a) return null;
-    var hit = a.querySelector(r.path);
-    if (hit && (!r.label || hit.getAttribute("aria-label") === r.label)) return hit;
-    return r.label ? a.querySelector(r.tag + '[aria-label="' + CSS.escape(r.label) + '"]') : hit;
+    var a = r.anchor && byId(r.anchor), hit = a ? a.querySelector(r.path) : null;
+    if (a && !(hit && (!r.label || hit.getAttribute("aria-label") === r.label)) && r.label) hit = a.querySelector(r.tag + '[aria-label="' + CSS.escape(r.label) + '"]');
+    if (!r.key || (hit && keyOf(hit) === r.key)) return hit;
+    var k = CSS.escape(r.key);
+    return shownOf(document.querySelectorAll('[hx-get="' + k + '"], [hx-post="' + k + '"], a[href="' + k + '"]')) || hit;
   }
+  // A double press keeps its opener (R6-item-video-3): the press before the last is kept too, each
+  // with its time, and a press on no control (the page, the rising scrim, the sheet) within
+  // DOUBLE_MS of the last recorded one replaces nothing: a double-click's second press, once the
+  // menu whose row took the first has gone, landed on the page and the home was lost.
+  var prevAct = null, DOUBLE_MS = 500;
   function press(e, kbd) {
     if (!e.isTrusted) return;
-    var t = e.target && e.target.closest ? e.target.closest(INTERACTIVE) : null;
-    act = t ? { ref: refTo(home(t)), kbd: kbd, raw: t } : null;
+    var t = e.target && e.target.closest ? e.target.closest(INTERACTIVE) : null, now = performance.now();
+    if (!t) {
+      if (act && now - act.at < DOUBLE_MS) return;
+      act = null; prevAct = null;
+      return;
+    }
+    // The click of the same press (or a press on the same control) renews the record.
+    if (act && act.raw === t) { act.kbd = kbd; act.at = now; act.x = e.clientX; act.y = e.clientY; return; }
+    prevAct = act;
+    act = { ref: refTo(home(t)), kbd: kbd, raw: t, at: now, x: e.clientX, y: e.clientY };
   }
+  // That second press takes no focus either: it focused #page-body (tabindex -1), the sheet's focus
+  // manager gave the focus back there at the close (its first link, "Back to Movies"), and a focus
+  // placed on the page is never moved home (comeHome). And one on the spot of a menu row's press is
+  // that press again (R5-livetv-5's rule), swallowed whole: on an author's phone page the menu's
+  // "Edit…" row sits over the Goodreads link, which the second press opened. Only while the first
+  // press's control has gone since (unmounted, undrawn, or in a menu that has closed): a press
+  // beside a control still there is the person's.
+  var NEAR = 16, swallowed = false;
+  function leftBehind(raw) {
+    if (!raw.isConnected || !raw.getClientRects().length) return true;
+    var m = raw.closest(MENU);
+    return !!m && !m.hasAttribute("data-open");
+  }
+  function secondPress(e) {
+    if (e.type === "pointerdown") swallowed = false;
+    if (!e.isTrusted) return;
+    if (e.type === "click") {
+      if (swallowed) { swallowed = false; e.preventDefault(); e.stopImmediatePropagation(); }
+      return;
+    }
+    if (!swallowed) {
+      if (!act || performance.now() - act.at >= DOUBLE_MS || !leftBehind(act.raw)) return;
+      var t = e.target && e.target.closest ? e.target.closest(INTERACTIVE) : null;
+      if (!t) { e.preventDefault(); return; }
+      // A menu's row only: a select's option chosen then the field under it pressed, or a control
+      // a page redrew pressed twice, are two presses.
+      if (e.type !== "pointerdown" || !act.raw.closest(MENU) || !(Math.abs(e.clientX - act.x) <= NEAR && Math.abs(e.clientY - act.y) <= NEAR)) return;
+      swallowed = true;
+    }
+    e.preventDefault();
+    e.stopImmediatePropagation();
+  }
+  ["pointerdown", "mousedown", "click"].forEach(function (t) { window.addEventListener(t, secondPress, true); });
   document.addEventListener("pointerdown", function (e) { press(e, false); }, true);
   // A click a key raised (detail 0) keeps the key's ring.
   document.addEventListener("click", function (e) { press(e, e.detail === 0 && !!act && act.kbd); }, true);
   document.addEventListener("keydown", function (e) {
     if (!e.isTrusted) return;
     if (e.key === "Enter" || e.key === " ") press(e, true);
-    else if (!/^(Shift|Control|Alt|Meta)$/.test(e.key)) act = null;
+    else if (!/^(Shift|Control|Alt|Meta)$/.test(e.key)) { act = null; prevAct = null; }
   }, true);
 
   // The layer's opener: the control pressed for it; over another layer, one inside that layer, else
@@ -418,7 +468,15 @@
   function openerFor(el) {
     var below = null;
     for (var i = layers.length - 1; i >= 0; i--) if (!layers[i].frame && layers[i].el !== el && layers[i].el.isConnected) { below = layers[i].el; break; }
-    var a = act && resolve(act.ref);
+    // The presses, newest first: the first that resolves, lies outside this layer and, over another
+    // layer, inside it (a double press's second landed in the sheet: the first is the opener).
+    var cand = null, a = null;
+    [act, prevAct].some(function (c) {
+      var at = c && resolve(c.ref);
+      if (!at || el.contains(at) || (below && !below.contains(at))) return false;
+      cand = c; a = at;
+      return true;
+    });
     // A fetched sheet's home is the opener whose request landed (R5-livetv-6): a press that replaced
     // a pending open (tile A, then tile B) made B the record's opener, so B is the home, whatever
     // was pressed last or however it was pressed (a script's click is no trusted press). Its ring
@@ -426,9 +484,9 @@
     var o = pend && el.matches('[data-slot="dialog-content"]') && pend.opener && pend.opener.isConnected && pend.opener.tagName !== "FORM" ? pend.opener : null;
     if (o && !el.contains(o) && (!below || below.contains(o))) {
       var h = home(o);
-      return { ref: refTo(h), kbd: !!(a && act.kbd && (a === h || a === o)) };
+      return { ref: refTo(h), kbd: !!(a && cand.kbd && (a === h || a === o)) };
     }
-    if (a && !el.contains(a) && (!below || below.contains(a))) return { ref: act.ref, kbd: act.kbd };
+    if (a) return { ref: cand.ref, kbd: cand.kbd };
     return below ? { ref: refTo(below), kbd: false } : null;
   }
   function focusable(el) {
@@ -473,6 +531,8 @@
     if (!c) { onOK(); return; }
     var box = document.getElementById("confirm");
     if (box && box.hasAttribute("data-open")) return;   // asking already: its trigger would toggle it shut
+    // No alert ever stands beside a pop-up (R6-add-flow-1): every open one closes first, by its Escape.
+    openPopups().reverse().forEach(escapeOut);
     var ok = false;
     c({ title: "Discard changes?", text: "Your edits are not saved.", action: "Discard" }, function () { ok = true; onOK(); });
     document.addEventListener("dialog-close", function closed(e) {
@@ -581,6 +641,9 @@
     if (!f) return;
     var L = frameLayer(f);
     if (L) closed(L);
+    var unlock = f.__unlock;
+    f.__unlock = null;
+    if (typeof unlock === "function") unlock();
     f.remove();
     if (!document.querySelector("[data-sheet-pending]")) document.documentElement.removeAttribute("data-with-pending-sheet");
     modality();
@@ -620,6 +683,11 @@
     // portal is inert under it, modality): it takes the focus.
     document.body.appendChild(f);
     p.frame = f;
+    // Modal from its first frame (R6-livetv-1): the page holds still under it, not only once the
+    // sheet lands (the Guide scrolled 500 px behind its spinner). The release rides on the frame and
+    // goes with it (frameOut); a sheet that lands has taken its own lock at its open by then.
+    var sl = window.templ && window.templ.scrollLock;
+    if (sl) f.__unlock = sl.acquire(f);
     document.documentElement.setAttribute("data-with-pending-sheet", "");
     f.focus({ preventScroll: true, focusVisible: false });
     // The frame is a presented layer: it has a history entry, so Back is its Cancel (R3-settings-1).
@@ -735,7 +803,8 @@
     if (e.target.closest && e.target.closest("[data-sheet-pending-cancel]")) { e.preventDefault(); cancelPending(); }
   });
   window.addEventListener("keydown", function (e) {
-    if (e.key !== "Escape" || !pend || !pend.frame) return;
+    // A pop-up's Escape sent by a script (peel, escapeOut) is the pop-up's, never the frame's Cancel.
+    if (e.key !== "Escape" || !e.isTrusted || !pend || !pend.frame) return;
     e.preventDefault();
     e.stopImmediatePropagation();
     cancelPending();
@@ -758,7 +827,24 @@
     return t.matches('[role="presentation"][data-base-ui-inert]') && !!t.parentElement &&
       !!t.parentElement.querySelector(':scope > [data-slot="dialog-content"], :scope > [data-slot="alert-dialog-content"]');
   }
-  function holdFocus(e) { if (onScrim(e) && (anyOpen() || (pend && pend.frame))) e.preventDefault(); }
+  // An outside press peels the topmost pop-up only (R6-add-flow-1): with a select, a menu or a
+  // popover open over the layer, the press on the scrim is that pop-up's outside press and nothing
+  // more. It closes by its own Escape (peel's path, so the focus goes back to its trigger), and the
+  // press's click is no dismissal attempt; the next press on the scrim is. Decided at the
+  // pointerdown, before any dismissal ran: a mouse's closed the pop-up there, and a touch's, whose
+  // mousedown the prevented pointerdown never raises, left it open over the sheet's "Discard
+  // changes?".
+  var peeling = false;
+  function holdFocus(e) {
+    if (e.type === "pointerdown") peeling = false;
+    if (!onScrim(e) || !(anyOpen() || (pend && pend.frame))) return;
+    e.preventDefault();
+    if (e.type !== "pointerdown") return;
+    var pops = openPopups();
+    if (!pops.length) return;
+    peeling = true;
+    escapeOut(pops[pops.length - 1]);
+  }
   document.addEventListener("pointerdown", holdFocus, true);
   document.addEventListener("mousedown", holdFocus, true);
   function topLayer() {
@@ -768,11 +854,17 @@
     }
     return null;
   }
+  var scrimClicked = false;   // the last trusted click was on a scrim
   document.addEventListener("click", function (e) {
-    if (!e.isTrusted || e.button !== 0 || !onScrim(e)) return;
+    if (!e.isTrusted || e.button !== 0) return;
+    var again = scrimClicked;
+    scrimClicked = onScrim(e);
+    if (!scrimClicked) return;
     // The second press of a double-click or a double tap is the first press again (R5-livetv-5):
-    // the scrim that rose under it since is no dismissal attempt.
-    if (e.detail > 1) { e.preventDefault(); return; }
+    // the scrim that rose under it since is no dismissal attempt. One whose first press was on the
+    // scrim too (the pop-up's peel, then the sheet's own attempt) is a press of the scrim's own.
+    if (e.detail > 1 && !again) { e.preventDefault(); return; }
+    if (peeling) { peeling = false; e.preventDefault(); return; }
     if (pend && pend.frame) { e.preventDefault(); cancelPending(); return; }
     var L = topLayer();
     if (!L || L.frame) return;
@@ -861,7 +953,8 @@
       var open = el.hasAttribute("data-open");
       if (open === shown.has(el)) return;
       changed = true;
-      if (!open) { shown.delete(el); dismissed(el); return; }
+      if (!open) { shown.delete(el); leaving(el); dismissed(el); return; }
+      left(el);
       shown.add(el);
       presented(el);
       var alert = el.matches('[data-slot="alert-dialog-content"]');
@@ -1000,8 +1093,9 @@
     if (!p || !p.hasAttribute("data-open")) return;
     var err = p.querySelector("[data-form-error]");
     if (!err) return;
+    // Smoothly, at once under reduced motion: feedback.js's toTop rule (R6-carried-review-f4f-2).
     var b = p.querySelector("[data-modal-body]");
-    if (b) b.scrollTop = 0;
+    if (b) b.scrollTo({ top: 0, behavior: reduced() ? "auto" : "smooth" });
     err.focus({ preventScroll: true });
   });
 
@@ -1021,6 +1115,7 @@
   document.addEventListener("dialog-close", function (e) {
     var el = e.target;
     if (!el.matches || !el.matches(LAYER)) return;
+    left(el);   // a sheet replaced by a new load too (st.closing false): its exit is over
     unmark(el);
     // A dialog replaced by a new load fires this too (lifecycle destroy); only a real close cleans up.
     if (el.id === "modal-dialog") {
@@ -1037,6 +1132,28 @@
     st.queued = null;
     open(q.url, q.opener);
   });
+
+  // The foot returns after the sheet has gone (R6-lens-bottom-1; style guide §4.5.4, "The foot hides
+  // under it"). html[data-with-dialog] follows the open state, so the tab bar came back through the
+  // glass of a sheet still on its way down. From the moment a sheet (never an alert) loses data-open
+  // until its dialog-close (its exit over), or LEAVING_MS at most (--dur-3 280 ms and a margin),
+  // html[data-with-leaving-sheet] keeps the foot's bars hidden (input.css). One count for every
+  // sheet leaving; a sheet that opens again is no longer leaving. Not a layer fact: --foot-clear,
+  // feedback.js and guide.js never read it.
+  var LEAVING_MS = 600;
+  var leavingSheets = new Map();   // a sheet on its way out -> its fallback timer
+  function leaving(el) {
+    if (!el.matches('[data-slot="dialog-content"]')) return;
+    clearTimeout(leavingSheets.get(el));
+    leavingSheets.set(el, setTimeout(function () { left(el); }, LEAVING_MS));
+    document.documentElement.setAttribute("data-with-leaving-sheet", "");
+  }
+  function left(el) {
+    if (!leavingSheets.has(el)) return;
+    clearTimeout(leavingSheets.get(el));
+    leavingSheets.delete(el);
+    if (!leavingSheets.size) document.documentElement.removeAttribute("data-with-leaving-sheet");
+  }
 
   // An alert over a sheet takes a lighter scrim of its own (modal.css, [data-over-sheet]): a mark on
   // its scrim, never a rule on <html> reaching every [data-slot] of the page.
@@ -1316,14 +1433,18 @@
     popShut.forEach(function (p) { if (open.indexOf(p) < 0) open.push(p); });
     return open;
   }
+  // A pop-up closes by its own Escape: the focus goes back to its trigger.
+  function escapeOut(p) {
+    // Closed already (shell.js's popstate closes them too): a second Escape would reach the
+    // sheet's own dismissal.
+    if (!p.isConnected || !p.hasAttribute("data-open")) return;
+    var t = p.querySelector("[data-base-ui-focusable]") || p;
+    t.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", code: "Escape", bubbles: true, cancelable: true }));
+  }
+  // The pop-ups open now, a popover too, bottom first (the last is the topmost).
+  function openPopups() { return Array.prototype.slice.call(document.querySelectorAll(POPUP_OPEN + ', [data-slot="popover-content"][data-open]')); }
   function peel(x, popups) {
-    popups.slice().reverse().forEach(function (p) {
-      // Closed already (shell.js's popstate closes them too): a second Escape would reach the
-      // sheet's own dismissal.
-      if (!p.isConnected || !p.hasAttribute("data-open")) return;
-      var t = p.querySelector("[data-base-ui-focusable]") || p;
-      t.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", code: "Escape", bubbles: true, cancelable: true }));
-    });
+    popups.slice().reverse().forEach(escapeOut);
     if (x.L) { x.L.pushed = false; repush(x.L); }
     else { st.pushed = false; st.held = false; rehash(); }
   }

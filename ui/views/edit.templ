@@ -259,6 +259,9 @@ templ editSheet(d Detail, trigger templ.Component) {
 					@editFieldsPlaceholder(d, false)
 				}
 			</div>
+			if d.Item.Kind == mediakind.Book {
+				<div id={ "edit-footer-" + d.Item.Ref.Name } data-edit-footer hidden></div>
+			}
 			if lazyEditFields(d.Item.Kind) && ownGroups(d.Item.Kind) {
 				@editFieldsPlaceholder(d, true)
 			}
@@ -307,8 +310,7 @@ templ EditKindFields(f EditFields) {
 		@editCheckGroup("secondaryTypes", f.Item, "Secondary types", musicSecondaryTypeOptions, f.SecondaryTypes)
 		@editCheckGroup("releaseStatuses", f.Item, "Release statuses", musicReleaseStatusOptions, f.ReleaseStatuses)
 	} else {
-	<div data-edit-fields={ string(f.Kind) } data-edit-fields-loaded class="space-y-4">
-		<input type="hidden" name="fields" value={ string(f.Kind) }/>
+		<input type="hidden" name="fields" value={ string(f.Kind) } data-edit-fields={ string(f.Kind) } data-edit-fields-loaded/>
 		switch f.Kind {
 			case mediakind.Author:
 				@editSelect("monitorNewItems", f.Item, "Monitor New Books", authorMonitorNewOptions, f.MonitorNewItems)
@@ -344,7 +346,7 @@ templ EditKindFields(f EditFields) {
 					@editSelect("qualityProfile", f.Item, "Quality Profile", f.Profiles, f.QualityProfileRef)
 					@editSelect("rootFolder", f.Item, "Root Folder", f.RootFolders, f.RootFolderRef)
 				} else {
-					<p class="text-sm text-muted-foreground" data-edit-inherits>This book's quality profile and root folder are its author's.</p>
+					<p id={ "edit-footer-" + f.Item } class="text-footnote text-label-2" data-section-footer data-edit-footer data-edit-inherits hx-swap-oob="true">This book's quality profile and root folder are its author's.</p>
 				}
 			case mediakind.Album:
 				@editSelect("qualityProfile", f.Item, "Quality Profile", withInherited(f.Profiles, "Artist's", f.ParentProfile), noneFor(f.QualityProfileRef))
@@ -372,7 +374,6 @@ templ EditKindFields(f EditFields) {
 					}
 				}
 		}
-	</div>
 	}
 }
 

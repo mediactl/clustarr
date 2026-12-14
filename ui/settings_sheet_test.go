@@ -199,7 +199,7 @@ func TestSettingsDefinitionPickerHoldsItsFrame(t *testing.T) {
 	require.Equal(t, "Check the spelling or try a new search.", strings.TrimSpace(empty.Find(`[data-slot="empty-description"]`).Text()))
 
 	css := readStatic(t, "static/modal.css")
-	require.Contains(t, css, `[data-slot="dialog-content"][data-sheet="picker"][data-sheet-search] { height: calc(100dvh - var(--sheet-top) - 0.5rem); }`)
+	require.Contains(t, css, `[data-slot="dialog-content"]:is([data-sheet="picker"][data-sheet-search], [data-episode-modal], [data-album-modal], [data-book-modal], [data-audiobook-modal], [data-issue-modal]) { height: calc(100dvh - var(--sheet-top) - 0.5rem); }`)
 	require.Contains(t, css, `height: min(40rem, calc(100dvh - 4rem));`)
 	js := readStatic(t, "static/settings.js")
 	for _, want := range []string{"data-picker-closing", "function pickerDone(", "'dialog-open-change'", "box.replaceChildren()", "trigger.focus(", "No Results for", "function focusRow("} {

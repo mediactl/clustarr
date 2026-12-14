@@ -262,6 +262,12 @@ func TestEditFieldsRouteServesEachKindsBlock(t *testing.T) {
 
 	authors := fields("/library/default/book/wizard/edit/fields")
 	requireTag(t, authors, `data-edit-inherits`)
+	requireTag(t, authors, `data-section-footer`, `data-edit-footer`, `hx-swap-oob="true"`, `id="edit-footer-wizard"`)
+	for _, name := range []string{"album/ok-computer", "author/le-guin", "audiobook/earthsea-ab", "comic/saga", "book/standalone"} {
+		// One element per field, no wrapper: each is a row of the group
+		// the block lands in (R6-overlay-B5).
+		require.NotContains(t, fields("/library/default/"+name+"/edit/fields"), "space-y-4", name)
+	}
 	require.NotContains(t, authors, `name="qualityProfile"`, "an author's book inherits its profile and root")
 	require.NotContains(t, authors, `name="rootFolder"`)
 
@@ -453,4 +459,18 @@ func TestDeleteDialogCountsAContainersFiles(t *testing.T) {
 	comicSrv, _ := comicFixture(t)
 	page = detailPage(t, comicSrv, "/library/default/comic/saga")
 	require.Regexp(t, `data-delete-files>[^<]*1 file\(s\)`, page)
+}
+
+// TestItemSheetsHoldRowsFootersAndFrames guards R6-overlay-B5's script and
+// stylesheet halves: a tabbed Details sheet stands at the Picker's height, the
+// book's rule is a footer outside the platter, and the library alert counts
+// its kinds.
+func TestItemSheetsHoldRowsFootersAndFrames(t *testing.T) {
+	css := readStatic(t, "static/modal.css")
+	require.Contains(t, css, `[data-edit-form] > [data-section-footer] {`)
+	require.Contains(t, css, `[data-book-modal], [data-audiobook-modal], [data-issue-modal]) { height: min(40rem, calc(100dvh - 4rem)); }`)
+	js := readStatic(t, "static/library.js")
+	for _, want := range []string{"function gridKinds(", `parts.join(" and ")`, `total + " Items"`} {
+		require.Contains(t, js, want)
+	}
 }

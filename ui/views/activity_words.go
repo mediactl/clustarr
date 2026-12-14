@@ -65,6 +65,51 @@ var activityWords = map[string]string{
 	"Found":    "Found",
 }
 
+// failureWords are a failed download's reasons (DownloadFailureReason,
+// api/common/v1alpha1/download_enums.go) as a person reads them; "none" has
+// no line (R6-activity-dashboard-1).
+var failureWords = func() func(string) string {
+	m := map[string]string{
+		"missingArticles":    "Articles missing from the server",
+		"diskFull":           "The disk is full",
+		"encrypted":          "The release is encrypted",
+		"stalled":            "The download stalled",
+		"writeError":         "The files could not be written",
+		"timeout":            "The download timed out",
+		"importRejected":     "The import refused it",
+		"importExpired":      "The import waited too long",
+		"manual":             "Marked failed by hand",
+		"payloadMismatch":    "Not the release that was asked for",
+		"payloadUnavailable": "The download can no longer be fetched",
+		"releaseRefused":     "The release was refused",
+	}
+	return func(reason string) string { return m[reason] }
+}()
+
+// cleanMessage is an engine's message line for a popover: cut at the first
+// HTML document it carries, a trailing separator trimmed, and each enum
+// token between ": " separators in words ("opensubtitlescom:
+// ServiceUnavailable: http 503: <!DOCTYPE html>..." reads
+// "opensubtitlescom: service unavailable: http 503"). Import text is not
+// touched here (R6-carried-activity-dashboard-6).
+func cleanMessage(msg string) string {
+	low := strings.ToLower(msg)
+	cut := len(msg)
+	for _, marker := range []string{"<!doctype", "<html"} {
+		if i := strings.Index(low, marker); i >= 0 && i < cut {
+			cut = i
+		}
+	}
+	msg = strings.TrimRight(msg[:cut], ": \t\r\n")
+	parts := strings.Split(msg, ": ")
+	for i, p := range parts {
+		if enumToken.MatchString(p) {
+			parts[i] = lowerLead(activityWord(p))
+		}
+	}
+	return strings.Join(parts, ": ")
+}
+
 // encoderWords are a transcode's encoder class (the transcode pool's tier
 // names) as a person reads them.
 var encoderWords = map[string]string{

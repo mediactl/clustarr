@@ -64,7 +64,9 @@ templ selectMark(hook, label string) {
 		Variant:    button.VariantGhost,
 		Size:       button.SizeIconSm,
 		Class:      "hover:bg-transparent " + rowButton,
-		Attributes: templ.Attributes{hook: true, "role": "checkbox", "aria-checked": "false", "aria-label": label},
+		// An icon-only control's title is its aria-label (style guide §13
+		// item 6; R6-closeout-review-7: Channels' "Select every channel").
+		Attributes: templ.Attributes{hook: true, "role": "checkbox", "aria-checked": "false", "aria-label": label, "title": label},
 	}) {
 		<span data-select-box></span>
 	}

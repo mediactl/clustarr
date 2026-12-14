@@ -692,8 +692,13 @@
     hold = h;
     keep();
   };
+  // A presented layer is a sheet or the pending frame that stands for one
+  // (feedback.js's layer facts; R6-closeout-review-3): a cell's sheet that
+  // takes over 150 ms keeps the hold through its frame. A sheet leaving
+  // is not one (modal.js's leaving fact is the foot's alone).
   var dialogOpen = function () {
-    return document.documentElement.hasAttribute("data-with-dialog");
+    var root = document.documentElement;
+    return root.hasAttribute("data-with-dialog") || root.hasAttribute("data-with-pending-sheet");
   };
   var keep = function () {
     if (!hold || !hold.armed) return;
@@ -748,7 +753,8 @@
     { passive: true, capture: true },
   );
   // The sheet's close gives focus back to the cell: hold on a little past
-  // it. The flag is the layout's (views/layout.templ, data-with-dialog).
+  // it. The flags are the layout's (views/layout.templ, data-with-dialog)
+  // and modal.js's (data-with-pending-sheet).
   new MutationObserver(function () {
     if (!hold) return;
     if (dialogOpen()) hold.until = Infinity;
@@ -757,7 +763,7 @@
       keep();
       requestAnimationFrame(keep);
     }
-  }).observe(document.documentElement, { attributes: true, attributeFilter: ["data-with-dialog"] });
+  }).observe(document.documentElement, { attributes: true, attributeFilter: ["data-with-dialog", "data-with-pending-sheet"] });
   document.addEventListener(
     "focusin",
     function (e) {

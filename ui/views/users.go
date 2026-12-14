@@ -131,7 +131,10 @@ type UserEditor struct {
 	Namespace, Name string
 	Generation      int64
 	Account         string
-	Invite          string
+	// Display is the name the list shows for an existing user; the page is
+	// titled with it, the account when there is none.
+	Display string
+	Invite  string
 	// Expires is the end date, yyyy-mm-dd; "" is none.
 	Expires string
 	Share   ShareEditor
@@ -332,12 +335,10 @@ func usersCrumbs(title string) []Crumb {
 // tabSection is the phone tab bar's lit item. A Library child (Collections,
 // Hubs, Import Lists, Unmatched, Users: views.libraryChildren) sits under
 // Library, so its tab is Library, while the sidebar still lights its own
-// row (R5-collections-users-2).
+// row (R5-collections-users-2). It is litSection, which the tablet's
+// capsule reads too (R6-collections-users-2).
 func (c Chrome) tabSection() string {
-	if _, ok := c.libraryChildOf(); ok {
-		return "/library"
-	}
-	return c.section()
+	return c.litSection()
 }
 
 // typeLibraries are the catalog's libraries of type.
