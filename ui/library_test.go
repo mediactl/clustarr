@@ -557,3 +557,23 @@ func TestMonitoringAnUnmonitoredSeriesMonitorsItsSeasons(t *testing.T) {
 	require.NoError(t, c.Get(t.Context(), types.NamespacedName{Namespace: "default", Name: "gt"}, &got))
 	require.Equal(t, []catalogv1.SeasonSpec{{Number: 1, Monitored: boolPtr(false)}}, got.Spec.Seasons, "an already monitored series keeps its seasons")
 }
+
+// The Delete alert speaks of one folder for a card (or a selection of one)
+// and of their folders for more (R4-grids-other-5): its sentence and the
+// files box's note carry both forms, which library.js writes at every open.
+func TestTheDeleteAlertSpeaksOfOneForACard(t *testing.T) {
+	srv := ui.NewServer(t.Context(), emptyLibraryOpts(t))
+	rec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/library/movies", nil))
+	require.Equal(t, http.StatusOK, rec.Code)
+	body := rec.Body.String()
+	requireTag(t, body, `data-singular="Its folder stays on disk unless you delete it too."`, `data-delete-copy`, `data-plural="Their folders stay on disk unless you delete them too."`)
+	requireTag(t, body, `data-singular="This permanently deletes its folder and cannot be undone."`, `data-delete-copy`, `data-plural="This permanently deletes every selected folder and cannot be undone."`)
+
+	rec = httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/static/library.js", nil))
+	js := rec.Body.String()
+	require.Contains(t, js, `var oneCopy = !!text || selected.size === 1;`)
+	require.Contains(t, js, `shownAll("[data-delete-copy]")`)
+	require.Contains(t, js, `el.getAttribute(oneCopy ? "data-singular" : "data-plural")`)
+}

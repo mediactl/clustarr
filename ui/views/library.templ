@@ -90,6 +90,11 @@ templ Library(tab cards.Tab, page LibraryPage, tb LibraryToolbar, rootFolders []
 			// toolbar's place (Plex Web's selection screen).
 			@bulkBar(tab, moves)
 			@viewBar(tb)
+			// The A-Z bar, ahead of the grid so the keyboard reaches it
+			// before a thousand cards (2026-12-13, R4-lens-input-4: it was
+			// tab stop 1,351 of 1,400). It is fixed to the screen's edge,
+			// so its place in the markup moves nothing on screen.
+			@jumpBar(jumpsFor)
 			// The fast-scroll handle under 64rem, ahead of the grid so the
 			// keyboard reaches it before a thousand cards.
 			if page.Kept > 0 {
@@ -106,7 +111,6 @@ templ Library(tab cards.Tab, page LibraryPage, tb LibraryToolbar, rootFolders []
 			>
 				@LibraryRows(tab, page, tb.Filtered)
 			</div>
-			@jumpBar(jumpsFor)
 			@cardActionBar()
 			@cardTooltip()
 			@filterDialog(tb.Builder)
@@ -159,14 +163,21 @@ const jumpLetterClass = "flex min-h-0 w-full flex-1 items-center justify-center 
 // browser's touch panning off so a touch drag moves the thumb and not the
 // page. Each letter carries data-jump for the tests and the script.
 // Under 64rem, where the bar is hidden, the index is jumpHandle.
+//
+// The bar is one Tab stop (2026-12-13, R4-lens-input-4): a roving
+// tabindex, the first letter that has titles 0 and the rest -1 as
+// rendered; jump.js then gives the 0 to the letter at the scroll's place,
+// moves focus along the letters with the up and down arrows, Home and
+// End, jumps on Enter or Space as a click does, and after a keyboard jump
+// puts focus on the first card of that letter.
 templ jumpBar(jumpsFor []Jump) {
 	if len(jumpsFor) > 0 {
 		<nav data-jump-bar aria-label="Jump to a letter" class="fixed top-[7.5rem] right-0 bottom-0 z-10 hidden w-11 lg:block">
 			<div data-jump-thumb class="absolute left-0 z-10 w-4 cursor-grab touch-none select-none active:cursor-grabbing before:absolute before:inset-y-0 before:left-1 before:w-1.5 before:rounded-full before:bg-foreground/25 hover:before:bg-foreground/45 data-dragging:before:bg-foreground/60" style="top: 0; height: 16px"></div>
 			<div data-jump-letters class="ml-auto flex h-full w-6 flex-col pb-2">
-				for _, j := range jumpsFor {
+				for i, j := range jumpsFor {
 					if j.Enabled {
-						<a href={ templ.SafeURL(j.Href) } class={ jumpLetterClass + " text-muted-foreground hover:text-foreground" } data-jump={ j.Letter } data-index={ fmt.Sprint(j.Index) }>{ j.Letter }</a>
+						<a href={ templ.SafeURL(j.Href) } class={ jumpLetterClass + " text-muted-foreground hover:text-foreground" } data-jump={ j.Letter } data-index={ fmt.Sprint(j.Index) } tabindex={ jumpTabIndex(jumpsFor, i) }>{ j.Letter }</a>
 					} else {
 						// No link, and no pointer events: the wheel over it
 						// scrolls the page.
@@ -176,6 +187,20 @@ templ jumpBar(jumpsFor []Jump) {
 			</div>
 		</nav>
 	}
+}
+
+// jumpTabIndex is the roving tabindex a letter renders with: "0" for the
+// first letter that has titles, "-1" for every other.
+func jumpTabIndex(jumpsFor []Jump, i int) string {
+	for k, j := range jumpsFor {
+		if j.Enabled {
+			if k == i {
+				return "0"
+			}
+			return "-1"
+		}
+	}
+	return "-1"
 }
 
 // jumpHandle is the library's fast-scroll handle under 64rem, where the
@@ -1030,8 +1055,10 @@ templ bulkBar(tab cards.Tab, moves []AddOption) {
 						@alertdialog.Title() {
 							Delete <span data-delete-subject data-singular={ nounTitle(tab, 1) } data-plural={ nounTitle(tab, 2) }>{ nounTitle(tab, 2) }</span>?
 						}
+						// One card's Delete speaks of one, a selection of its
+						// folders (library.js deleteSubject, R4-grids-other-5).
 						@alertdialog.Description() {
-							Their folders stay on disk unless you delete them too.
+							<span data-delete-copy data-singular="Its folder stays on disk unless you delete it too." data-plural="Their folders stay on disk unless you delete them too.">Their folders stay on disk unless you delete them too.</span>
 						}
 					}
 					<form method="post" action={ templ.URL(bulkPath(tab)) } hx-post={ bulkPath(tab) } hx-target="#action-status" hx-swap="innerHTML" data-bulk-form class="space-y-3">
@@ -1044,7 +1071,7 @@ templ bulkBar(tab cards.Tab, moves []AddOption) {
 									Delete files and folders
 								}
 								@field.Description(field.DescriptionProps{Class: "text-destructive"}) {
-									This permanently deletes every selected folder and cannot be undone.
+									<span data-delete-copy data-singular="This permanently deletes its folder and cannot be undone." data-plural="This permanently deletes every selected folder and cannot be undone.">This permanently deletes every selected folder and cannot be undone.</span>
 								}
 							}
 						}

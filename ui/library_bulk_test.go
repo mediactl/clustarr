@@ -45,7 +45,7 @@ import (
 func bulkMovie(name string, monitored bool) *catalogv1.Movie {
 	return &catalogv1.Movie{
 		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "media"},
-		Spec:       catalogv1.MovieSpec{Monitored: boolPtr(monitored), QualityProfileRef: "hd", RootFolderRef: "movies", TmdbID: 1},
+		Spec:       catalogv1.MovieSpec{Monitored: new(monitored), QualityProfileRef: "hd", RootFolderRef: "movies", TmdbID: 1},
 	}
 }
 
@@ -443,9 +443,10 @@ func TestTheLibraryKeepsItsTouchSelectionAndLayoutHooks(t *testing.T) {
 	theme := string(css)
 	require.Contains(t, from(t, theme, "@media (width < 40rem) {\n  [data-library-grid] {")[:200], "grid-template-columns: repeat(var(--library-cols, 3), minmax(0, 1fr));", "a phone's columns are the size's count")
 	require.Contains(t, theme, "\n[data-filter-chip] {\n  overflow: visible;\n}", "a chip's x keeps its 44 (the badge clipped it)")
-	require.Contains(t, from(t, theme, "html[data-with-bulk-bar] [data-slot=\"toast-viewport\"] {")[:200], "3.625rem + 1.5rem + env(safe-area-inset-bottom) + 3.25rem + 0.75rem", "a toast stands 12 over the selection bar")
-	require.Contains(t, from(t, theme, "  [data-bulk-bar] {\n    bottom: ")[:120], "bottom: calc(3.625rem + 1.5rem + env(safe-area-inset-bottom));", "the bar the toast stands over is where the toast thinks")
-	require.Contains(t, theme, "html[data-with-bottom-bar] [data-slot=\"toast-viewport\"] {", "a toast stands over the bottom bar")
+	require.Contains(t, theme, "html:is([data-with-bulk-bar], [data-with-selection-bar]) {\n  --foot-clear: calc(var(--bulk-bar-bottom) + var(--bulk-bar-h));\n}", "the foot a toast clears is the selection bar's top, by the bar's tokens")
+	require.Contains(t, from(t, theme, "@media (width < 48rem) {\n  [data-slot=\"toast-viewport\"] {")[:200], "bottom: calc(var(--foot-clear) + 12px);", "a toast stands 12 over the foot bar")
+	require.Contains(t, theme, "\n[data-bulk-bar] {\n  height: var(--bulk-bar-h);\n  bottom: var(--bulk-bar-bottom);\n}", "the bar the toast stands over is where the toast thinks: the same tokens")
+	require.Contains(t, theme, "html[data-with-bottom-bar] {\n  --foot-clear: calc(var(--tabbar-bottom) + var(--tabbar-h) + var(--bottom-bar-gap) + var(--bottom-bar-h));\n}", "a toast stands over the bottom bar")
 }
 
 // The Edit dialog cannot make a series anime, nor an anime something else
@@ -501,4 +502,62 @@ func TestTheEditDialogLeavesBeingAnimeToTheRootFolder(t *testing.T) {
 	require.Equal(t, http.StatusSeeOther, edit("frieren", "anime").Code, "an anime not moved yet keeps its type through an edit")
 	require.Equal(t, catalogv1.SeriesTypeAnime, spec("frieren").SeriesType)
 	require.Equal(t, "uhd", spec("frieren").QualityProfileRef)
+}
+
+// The library grid's round-4 guards (2026-12-13, the designer's ruling
+// R4-content-B1). The scripts' behaviour is proved in a browser; what a test
+// can see is held here.
+func TestLibraryGridPressLayersLineAndIndex(t *testing.T) {
+	h, _ := bulkServer(t, bulkMovie("arrival", false), bulkMovie("heat", false))
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/library/movies", nil))
+	require.Equal(t, http.StatusOK, rec.Code)
+	body := rec.Body.String()
+
+	// The A-Z bar comes before the grid in the markup, so the keyboard
+	// reaches it before every poster (R4-lens-input-4), and it is one Tab
+	// stop: a roving tabindex, one letter 0 and every other -1.
+	barAt := strings.Index(body, `data-jump-bar`)
+	require.GreaterOrEqual(t, barAt, 0)
+	require.Less(t, barAt, strings.Index(body, `id="library-rows"`), "the A-Z bar is ahead of the grid")
+	bar := body[barAt : barAt+strings.Index(body[barAt:], "</nav>")]
+	require.Equal(t, 1, strings.Count(bar, `tabindex="0"`), "one letter is the bar's Tab stop")
+	require.Equal(t, strings.Count(bar, `data-index=`)-1, strings.Count(bar, `tabindex="-1"`), "every other letter with titles is out of the Tab order")
+	jump := staticScript(t, h, "jump.js")
+	for _, key := range []string{"'ArrowDown'", "'ArrowUp'", "'Home'", "'End'", "e.key === ' '"} {
+		require.Contains(t, jump, key, "the letters answer %s", key)
+	}
+	require.Contains(t, jump, "link.focus({ preventScroll: true })", "a keyboard jump puts focus on the card it landed on")
+
+	css, err := os.ReadFile("static/input.css")
+	require.NoError(t, err)
+	// The art stands above the card's link and takes no pointer, so the
+	// hover bar's buttons take their press (R4-grids-video-1).
+	art := cssRule(t, string(css), "[data-library-grid] [data-card-art] {")
+	require.Contains(t, art, "z-index: 2;")
+	require.Contains(t, art, "pointer-events: none;")
+	require.Contains(t, cssRule(t, string(css), `[data-card-actions] :is([data-slot="button"], .group\/button) {`), "pointer-events: var(--_card-actions-pointer, none);")
+	// Flat at rest (R4-grids-video-2): no perspective on a card and no
+	// will-change on its art, so a card at rest is no layer of its own; the
+	// hovered art's transform carries its own perspective.
+	require.NotContains(t, string(css), "\n[data-parallax] {\n  perspective", "no 3D context on every card")
+	rest := cssRule(t, string(css), "[data-parallax] [data-card-art] {")
+	require.Contains(t, rest, "transform: none;")
+	require.NotContains(t, rest, "will-change")
+	require.Contains(t, string(css), "transform: perspective(var(--parallax-perspective)) rotateX(")
+
+	// One writer of the progress line (R4-shell-nav-1): feedback.js.
+	for _, name := range []string{"library.js", "jump.js", "parallax.js"} {
+		js := staticScript(t, h, name)
+		for _, attr := range []string{`"data-navigating"`, `"data-progress"`, `"data-nav-done"`, `"aria-busy"`} {
+			require.NotContains(t, js, attr, "%s writes no %s: feedback.js draws the line", name, attr)
+		}
+	}
+	lib := staticScript(t, h, "library.js")
+	require.Contains(t, lib, "window.clustarrProgress.release()", "a kept tab's fill gives its line up")
+	fb := staticScript(t, h, "feedback.js")
+	require.Contains(t, fb, `document.addEventListener("htmx:historyRestore"`, "a restore ends a line no navigation holds")
+	for _, fn := range []string{"start: function", "end: function", "set: function", "fillDone:", "release:"} {
+		require.Contains(t, fb, fn)
+	}
 }

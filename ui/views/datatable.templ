@@ -18,7 +18,10 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 package views
 
-import "github.com/mediactl/clustarr/ui/components/icon"
+import (
+	"github.com/mediactl/clustarr/ui/components/button"
+	"github.com/mediactl/clustarr/ui/components/icon"
+)
 
 // dataTable wraps one table.Table: the query container its columns fold by
 // (the room the table has, not the window: the sidebar takes 256px of the
@@ -29,7 +32,8 @@ templ dataTable(attrs templ.Attributes) {
 		// Select mode (2026-11-28, the Liquid Glass redesign, after Photos
 		// and Files): the rows' selection marks show only after Select,
 		// which reads Done while the list is selecting (ui/static/rowselect.js).
-		<div data-select-bar class="flex justify-end px-(--card-spacing,1rem) pt-2">
+		<div data-select-bar class="flex items-center justify-end gap-2 px-(--card-spacing,1rem) pt-2">
+			@selectAllCapsule()
 			<button type="button" data-select-toggle aria-pressed="false" aria-label="Select" title="Select" class="inline-flex h-(--ctl-h-sm) min-w-(--ctl-h-sm) items-center justify-center rounded-full px-2 text-subheadline font-semibold text-tint hover:opacity-80">
 				<span data-select-word class="inline-flex">
 					@icon.Icon("list-checks")(icon.Props{Class: "size-5"})
@@ -49,18 +53,39 @@ templ dataTableHeaded(title, panel string) {
 	<section data-table data-select-scope class="@container/table">
 		<div data-select-bar data-select-bar-headed class="mb-(--header-gap) flex items-center justify-between gap-3">
 			<h2 data-section-header>{ title }</h2>
-			<button type="button" data-select-toggle aria-pressed="false" aria-label="Select" title="Select" class="inline-flex h-(--ctl-h-sm) min-w-(--ctl-h-sm) items-center justify-center rounded-full px-2 text-subheadline font-semibold text-tint hover:opacity-80">
-				<span data-select-word class="inline-flex">
-					@icon.Icon("list-checks")(icon.Props{Class: "size-5"})
-					<span class="sr-only">Select</span>
-				</span>
-				<span data-done-word hidden>Done</span>
-			</button>
+			<div class="flex items-center gap-2">
+				@selectAllCapsule()
+				<button type="button" data-select-toggle aria-pressed="false" aria-label="Select" title="Select" class="inline-flex h-(--ctl-h-sm) min-w-(--ctl-h-sm) items-center justify-center rounded-full px-2 text-subheadline font-semibold text-tint hover:opacity-80">
+					<span data-select-word class="inline-flex">
+						@icon.Icon("list-checks")(icon.Props{Class: "size-5"})
+						<span class="sr-only">Select</span>
+					</span>
+					<span data-done-word hidden>Done</span>
+				</button>
+			</div>
 		</div>
 		<div class={ panel }>
 			{ children... }
 		</div>
 	</section>
+}
+
+// selectAllCapsule is a selecting table's Select All (style guide §4.5.3;
+// 2026-12-13, R4-content-B5, R4-carried-item-video-8): a glass text
+// capsule right before Done, shown only while the table selects
+// (rowselect.js unhides it), reading "Deselect All" once every row is
+// ticked. It replaced the head's mark, which sat in an sr-only head on a
+// season page, so no sighted reader had it.
+templ selectAllCapsule() {
+	@button.Button(button.Props{
+		Type:       button.TypeButton,
+		Variant:    button.VariantGhost,
+		Size:       button.SizeSm,
+		Attributes: templ.Attributes{"data-select-all": true, "data-glass": "capsule", "hidden": true},
+	}) {
+		<span data-select-all-word>Select All</span>
+		<span data-deselect-all-word hidden>Deselect All</span>
+	}
 }
 
 // rowMeta is the second line of a title cell: what the folded columns

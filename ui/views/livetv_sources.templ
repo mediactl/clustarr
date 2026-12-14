@@ -100,8 +100,8 @@ templ LiveTVSourcesTables(rows []SourceRow) {
 // until asked for, outside the live part so a refresh never closes them.
 templ sourcesBlocks(rows []SourceRow) {
 	<section class="mt-7">
-		@collapsible.Collapsible(collapsible.Props{Attributes: templ.Attributes{"data-sources-blocks": true}}) {
-			<button type="button" data-disclosure class="flex items-center gap-1 text-subheadline font-medium text-tint" { collapsible.Trigger(ctx)... }>
+		@collapsible.Collapsible(collapsible.Props{ID: "sources-blocks", Attributes: templ.Attributes{"data-sources-blocks": true}}) {
+			<button type="button" data-disclosure class="flex items-center gap-1 text-subheadline font-medium text-tint" { disclosureTrigger(ctx)... }>
 				Blocks and Categories
 				// chevron-right, as every disclosure's: [data-disclosure]
 				// turns it 90° to point down when open (a chevron-down
@@ -203,7 +203,7 @@ templ playlistRow(r SourceRow) {
 					{ " · " + thousands(int(r.Active)) } of { thousands(int(r.Candidates)) } channels active
 					// A phone's row keeps to three lines: the entries and tuners are
 					// the sheet's and a wider screen's.
-					<span class="max-sm:hidden">{ " · " + thousands(int(r.Entries)) } entries{ fmt.Sprintf(" · %d / %d tuners", r.TunersInUse, r.TunersTotal) }</span>
+					<span class="max-sm:hidden">{ " · " + thousands(int(r.Entries)) } entries{ fmt.Sprintf(" · %d / ", r.TunersInUse) + countOf(int(r.TunersTotal), "tuner", "tuners") }</span>
 				</span>
 			}
 		}
@@ -322,7 +322,7 @@ templ guideSourcesRow(r SourceRow, many bool) {
 				{ sourceTitle("Plex Grids", r, many) }
 			}
 			@item.Description(item.DescriptionProps{Class: "line-clamp-none"}) {
-				<span data-source-line>{ fmt.Sprintf("%d lineups · %d stations · %d grids", g.Lineups, g.Stations, g.Grids) }</span>
+				<span data-source-line>{ countOf(int(g.Lineups), "lineup", "lineups") + " · " + countOf(int(g.Stations), "station", "stations") + " · " + countOf(int(g.Grids), "grid", "grids") }</span>
 				<span data-source-line class="truncate">
 					if r.GuideSourcesHeld {
 						@sourceState("held", "Held")
@@ -497,12 +497,7 @@ func categoryLine(c *pb.CategoryState) string {
 }
 
 // channelCount is "1 channel" or "42 channels".
-func channelCount(n int32) string {
-	if n == 1 {
-		return "1 channel"
-	}
-	return fmt.Sprintf("%d channels", n)
-}
+func channelCount(n int32) string { return countOf(int(n), "channel", "channels") }
 
 // blockLine is a block's footnote on a phone: its channels, device and
 // Plex owner.

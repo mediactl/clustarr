@@ -26,6 +26,7 @@ import (
 	"github.com/mediactl/clustarr/pkg/iptv/livetvstore"
 	"github.com/mediactl/clustarr/ui/components/badge"
 	"github.com/mediactl/clustarr/ui/components/button"
+	"github.com/mediactl/clustarr/ui/components/empty"
 	"github.com/mediactl/clustarr/ui/components/icon"
 	"github.com/mediactl/clustarr/ui/components/input"
 )
@@ -236,10 +237,13 @@ templ LiveTVGuide(p GuidePage) {
 				@filterSelect("provider", "Provider", "", p.Providers, p.Provider)
 			</div>
 			@filterSelect("group", "Group", "Every group", groupOptions(p.Groups), p.Group)
-			@input.Input(input.Props{ID: "guide-q", Type: "search", Name: "q", Value: p.Q, Placeholder: "Channel or number", Class: "h-8 w-48", Attributes: templ.Attributes{"aria-label": "Search"}})
+			// A channel's name or number is not a word to correct
+			// (R4-livetv-1): no spelling, no autocorrect, no capitals.
+			@input.Input(input.Props{ID: "guide-q", Type: "search", Name: "q", Value: p.Q, Placeholder: "Channel or number", Class: "h-8 w-48", Attributes: templ.Attributes{"aria-label": "Search", "spellcheck": "false", "autocorrect": "off", "autocapitalize": "off"}})
 			// Back to what is on now, wherever the guide was scrolled
-			// (ui/static/guide.js).
-			@button.Button(button.Props{Type: button.TypeButton, Variant: button.VariantOutline, Size: button.SizeSm, Class: "ml-auto", Attributes: templ.Attributes{"data-guide-jump-now": true, "title": "Scroll the guide to now"}}) {
+			// (ui/static/guide.js); aria-disabled while there is no guide
+			// to scroll, which guide.js keeps after a filter's swap.
+			@button.Button(button.Props{Type: button.TypeButton, Variant: button.VariantOutline, Size: button.SizeSm, Class: "ml-auto", Attributes: nowAttrs(p)}) {
 				@icon.Icon("clock")()
 				Now
 			}
@@ -257,6 +261,8 @@ templ LiveTVGuide(p GuidePage) {
 templ guideBody(p GuidePage) {
 	if !p.Built {
 		@emptyNote("The guide is not built yet: the tuner writes it after the provider's first guide fetch.", "", nil)
+	} else if len(p.Rows) == 0 {
+		@guideNone(p)
 	} else {
 		// The panel clips without being a scroller (input.css, [data-guide]),
 		// so the hours' strip stays under the chrome as the page scrolls
@@ -318,6 +324,64 @@ templ guideBody(p GuidePage) {
 				</div>
 			</div>
 		</div>
+	}
+}
+
+// guideless reports a page with no guide to draw: not built, or a filter
+// that leaves no channel.
+func guideless(p GuidePage) bool { return !p.Built || len(p.Rows) == 0 }
+
+// nowAttrs are the Now button's: aria-disabled while there is no guide.
+func nowAttrs(p GuidePage) templ.Attributes {
+	a := templ.Attributes{"data-guide-jump-now": true, "title": "Scroll the guide to now"}
+	if guideless(p) {
+		a["aria-disabled"] = "true"
+	}
+	return a
+}
+
+// guideNoneTitle is the guide's no-match title: the query's Add New
+// words, else the group's, else no channel at all.
+func guideNoneTitle(p GuidePage) string {
+	switch {
+	case p.Q != "":
+		return "No Results for \u201c" + p.Q + "\u201d"
+	case p.Group != "":
+		return "No Channels in \u201c" + p.Group + "\u201d"
+	default:
+		return "No Channels"
+	}
+}
+
+// guideNone is a guide built but filtered to no channel (R4-livetv-1, the
+// designer's ruling R4-content-B3): no panel and no hours strip, the
+// vendored Empty in their place with Add New's words, centred, and under
+// a search's a gray Clear Search capsule that empties the field and asks
+// again, the provider and group kept (ui/static/guide.js). A group alone
+// has its pop-up right above, so it gets no button.
+templ guideNone(p GuidePage) {
+	@empty.Empty(empty.Props{Class: "py-16", Attributes: templ.Attributes{"data-guide-none": true}}) {
+		@empty.Header() {
+			@empty.Title() {
+				{ guideNoneTitle(p) }
+			}
+			if p.Q != "" {
+				@empty.Description() {
+					Check the spelling or try a new search.
+				}
+			} else if p.Group != "" {
+				@empty.Description() {
+					Choose another group.
+				}
+			}
+		}
+		if p.Q != "" {
+			@empty.Content() {
+				@button.Button(button.Props{Type: button.TypeButton, Variant: button.VariantSecondary, Class: "rounded-full", Attributes: templ.Attributes{"data-guide-clear": true}}) {
+					Clear Search
+				}
+			}
+		}
 	}
 }
 
@@ -423,41 +487,52 @@ templ GuideTileView(t GuideTile) {
 	}
 }
 
+// programmeSheetTitle is a programme sheet's title: the tile's data-sheet-title
+// and the sheet's own, one string, so the pending frame reads what the sheet will.
+func programmeSheetTitle(p livetvstore.IndexProgramme) string { return p.Title }
+
 templ guideProgramme(b GuideBlock) {
 	<button
 		type="button"
 		data-programme
+		data-sheet-title={ programmeSheetTitle(b.IndexProgramme) }
 		data-narrow?={ b.Width < 120 }
 		data-start={ rfc3339(b.IndexProgramme.Start) }
 		data-stop={ rfc3339(b.Stop) }
 		style={ blockStyle(b) }
 		hx-get={ b.URL }
 	>
-		<div data-programme-head>
-			<span data-programme-title>{ b.Title }</span>
-			if b.Episode != "" {
-				<span data-guide-pill>{ b.Episode }</span>
-			}
-			if b.Live {
-				<span data-guide-pill="live">LIVE</span>
-			}
-			if b.New {
-				<span data-guide-pill="new">NEW</span>
-			}
+		// The text is one block, sticky at the guide's leading edge inside
+		// its cell (input.css, [data-programme-text]): a programme that began
+		// off screen shows its title from the edge in the first frame, with
+		// no script (R4-content-B3; guide.js padded it a frame late).
+		<div data-programme-text>
+			<div data-programme-head>
+				<span data-programme-title>{ b.Title }</span>
+				if b.Episode != "" {
+					<span data-guide-pill>{ b.Episode }</span>
+				}
+				if b.Live {
+					<span data-guide-pill="live">LIVE</span>
+				}
+				if b.New {
+					<span data-guide-pill="new">NEW</span>
+				}
+			</div>
+			<div data-programme-sub>
+				if b.SubTitle != "" {
+					{ b.SubTitle }
+				} else {
+					{ b.Desc }
+				}
+			</div>
+			<div data-programme-time>{ b.IndexProgramme.Start.UTC().Format("15:04") + " – " + b.Stop.UTC().Format("15:04") }</div>
 		</div>
-		<div data-programme-sub>
-			if b.SubTitle != "" {
-				{ b.SubTitle }
-			} else {
-				{ b.Desc }
-			}
-		</div>
-		<div data-programme-time>{ b.IndexProgramme.Start.UTC().Format("15:04") + " – " + b.Stop.UTC().Format("15:04") }</div>
 	</button>
 }
 
 templ ProgrammeDialogView(d ProgrammeDialog) {
-	@Sheet(SheetProps{ID: "programme-details", Kind: SheetDetails, Title: d.Title, SubtitleNode: programmeWhen(d), Size: FormDialogMd, DefaultOpen: true, Attributes: templ.Attributes{"data-programme-sheet": true}}) {
+	@Sheet(SheetProps{ID: "programme-details", Kind: SheetDetails, Title: programmeSheetTitle(d.IndexProgramme), SubtitleNode: programmeWhen(d), Size: FormDialogMd, DefaultOpen: true, Attributes: templ.Attributes{"data-programme-sheet": true}}) {
 		if d.Backdrop != "" {
 			<img data-programme-backdrop src={ d.Backdrop } alt="" class="pointer-events-none absolute inset-0 -z-10 size-full object-cover opacity-40"/>
 			<div aria-hidden="true" class="pointer-events-none absolute inset-0 -z-10 bg-background/70"></div>

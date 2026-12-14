@@ -997,7 +997,7 @@ func EditKindFields(f EditFields) templ.Component {
 									}()
 								}
 								ctx = templ.InitializeContext(ctx)
-								for _, o := range withNoneLabelled(f.Releases, "Automatic (the best release of the group)") {
+								for _, o := range withNoneLabelled(f.Releases, "Automatic") {
 									templ_7745c5c3_Var30 := templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
 										templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
 										templ_7745c5c3_Buffer, templ_7745c5c3_IsBuffer := templruntime.GetBuffer(templ_7745c5c3_W)
@@ -1040,7 +1040,7 @@ func EditKindFields(f EditFields) templ.Component {
 						}
 						return nil
 					})
-					templ_7745c5c3_Err = selectcomp.Select(selectcomp.Props{ID: "edit-releaseID-" + f.Item, Name: "releaseID", DefaultValue: noneFor(f.ReleaseID), Required: true}).Render(templ.WithChildren(ctx, templ_7745c5c3_Var26), templ_7745c5c3_Buffer)
+					templ_7745c5c3_Err = selectcomp.Select(selectcomp.Props{ID: "edit-releaseID-" + f.Item, Name: "releaseID", DefaultValue: noneFor(f.ReleaseID), Items: addOptionItems(withNoneLabelled(f.Releases, "Automatic")), Required: true}).Render(templ.WithChildren(ctx, templ_7745c5c3_Var26), templ_7745c5c3_Buffer)
 					if templ_7745c5c3_Err != nil {
 						return templ_7745c5c3_Err
 					}
@@ -1056,7 +1056,7 @@ func EditKindFields(f EditFields) templ.Component {
 							}()
 						}
 						ctx = templ.InitializeContext(ctx)
-						templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 29, "The MusicBrainz release the tracks are taken from; a pin is kept through refreshes.")
+						templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 29, "Automatic takes the best release of the group. A release chosen here is kept through refreshes.")
 						if templ_7745c5c3_Err != nil {
 							return templ_7745c5c3_Err
 						}

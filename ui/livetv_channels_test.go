@@ -353,15 +353,18 @@ func TestBulkDeleteAsksBeforeItDeletes(t *testing.T) {
 	}
 }
 
-func TestBulkDeleteRefusesAChannelEditedSinceThePageRead(t *testing.T) {
+func TestBulkDeleteSkipsAChannelEditedSinceThePageRead(t *testing.T) {
 	srv, c := channelsFixture(t)
 	ch := getChannel(t, c, "argon-tv-hbo")
 	ch.Spec.Number, ch.Generation = "1011", 2
 	require.NoError(t, c.Update(t.Context(), ch))
 	rec := postTo(t, srv, "/livetv/channels/bulk", "action-status", url.Values{"item": {"media/argon-tv-gone@1", "media/argon-tv-hbo@1"}, "op": {"delete"}, "confirm": {"yes"}})
-	requireTag(t, rec.Body.String(), `data-action-error="conflict"`)
-	getChannel(t, c, "argon-tv-hbo")
-	getChannel(t, c, "argon-tv-gone") // none deleted
+	body := rec.Body.String()
+	requireTag(t, body, `data-action-status="ok"`)
+	assert.Contains(t, body, "1 channel changed and was not deleted")
+	getChannel(t, c, "argon-tv-hbo") // edited since: kept
+	var gone clustarrv1.IPTVChannel
+	assert.Error(t, c.Get(t.Context(), types.NamespacedName{Namespace: "media", Name: "argon-tv-gone"}, &gone))
 }
 
 func TestDeletingAChannelRemovesItsRow(t *testing.T) {
@@ -975,5 +978,54 @@ func TestSelectAllEditsTheFiltersWholeSetButItsExceptions(t *testing.T) {
 
 	rec = postTo(t, srv, "/livetv/channels/bulk", "action-status", url.Values{"op": {"delete"}, "all": {"1"}, "filter": {"state=inactive"}})
 	assert.Contains(t, rec.Body.String(), "Delete 102 channels?")
-	requireTag(t, rec.Body.String(), `name="all" value="1"`)
+	assert.NotContains(t, rec.Body.String(), `name="all"`, "the question names its set (726-7)")
+}
+
+// Select All, then Delete, deletes what the alert named (726-7): the question
+// carries one ref and generation per channel it resolved, and the confirmed
+// post deletes those, never resolving the filter again.
+func TestSelectAllDeleteDeletesWhatTheAlertNamed(t *testing.T) {
+	srv, c := pagedChannels(t)
+	rec := postTo(t, srv, "/livetv/channels/bulk", "action-status", url.Values{"op": {"delete"}, "all": {"1"}, "filter": {"state=inactive"}})
+	body := rec.Body.String()
+	assert.Contains(t, body, "Delete 102 channels?")
+	assert.Contains(t, body, "Delete 102 Channels")
+	assert.Equal(t, 102, strings.Count(body, `name="item" value="media/paged-`), "one ref and generation each")
+	assert.Contains(t, body, `name="item" value="media/paged-2002@1"`)
+	assert.NotContains(t, body, `name="all"`, "the confirmed post resolves nothing again")
+
+	// Between the question and the answer: one named channel is edited, and a
+	// new channel matches the filter.
+	ch := getChannel(t, c, "paged-2002")
+	ch.Spec.Number, ch.Generation = "9999", 2
+	require.NoError(t, c.Update(t.Context(), ch))
+	fresh := tvChannel("paged-9000", "n:9000", "9000", false, clustarrv1.ReasonInactive, "")
+	require.NoError(t, c.Create(t.Context(), fresh))
+
+	form := url.Values{"op": {"delete"}, "confirm": {"yes"}}
+	for _, m := range regexp.MustCompile(`name="item" value="([^"]+)"`).FindAllStringSubmatch(body, -1) {
+		form.Add("item", m[1])
+	}
+	rec = postTo(t, srv, "/livetv/channels/bulk", "action-status", form)
+	out := rec.Body.String()
+	assert.Contains(t, out, "1 channel changed and was not deleted")
+	var gone clustarrv1.IPTVChannel
+	assert.Error(t, c.Get(t.Context(), types.NamespacedName{Namespace: "media", Name: "paged-2004"}, &gone), "named, deleted")
+	getChannel(t, c, "paged-2002") // changed since: kept
+	getChannel(t, c, "paged-9000") // matched after: kept
+}
+
+// Live TV's pickers are Pickers (R4-overlay-B3): the Guide Channel sheet holds
+// one frame, opens with its field selecting, and a query nothing matches
+// answers the vendored Empty with the query, in the choices' place.
+func TestTheEPGPickerHoldsItsFrameAndSaysNoResults(t *testing.T) {
+	srv, _ := channelsFixture(t)
+	body := get(t, srv, "/livetv/channels/media/argon-tv-espn/epg?q=zzqqxx").Body.String()
+	requireTag(t, body, `data-slot="dialog-content"`, `data-sheet="picker"`, `data-sheet-search`)
+	requireTag(t, body, `data-select-on-focus`, `value="zzqqxx"`)
+	requireTag(t, body, `data-picker-empty`)
+	assert.Contains(t, body, "No Results for “zzqqxx”")
+	assert.Contains(t, body, "Check the spelling or try a new search.")
+	assert.NotContains(t, body, "data-epg-choice", "the Empty stands in the choices' place")
+	assert.NotContains(t, body, "data-picker-filter")
 }

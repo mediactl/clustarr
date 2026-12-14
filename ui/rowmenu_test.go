@@ -18,6 +18,7 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 package ui_test
 
 import (
+	"os"
 	"strings"
 	"testing"
 
@@ -50,4 +51,35 @@ func TestASettingsCategoryRowHasAContextMenu(t *testing.T) {
 	for _, hook := range []string{"data-row-menu", "data-rm-act", "data-templ-context-menu-trigger", "contextmenu-open-change", "pointerdown"} {
 		assert.Contains(t, rec.Body.String(), hook)
 	}
+}
+
+// An artist's album tile and an author's book tile open their Manage row's
+// menu (2026-12-13, R4-item-other-1): the group (or the Books section) is
+// the menu's scope, holding the grid and the disclosure, and each tile names
+// its row by ref (data-rm-row), which rowmenu.js resolves for the facts and
+// the proxies, the ring staying on the tile and Select hidden for it.
+func TestAnAlbumOrBookTileOpensItsManageRowsMenu(t *testing.T) {
+	srv, _ := musicFixture(t)
+	artist := getPath(t, srv, "/library/default/artist/pink-floyd", false).Body.String()
+	group := requireTag(t, artist, `data-album-group="album"`, `data-row-menu="albums-menu"`)
+	require.NotEmpty(t, group)
+	tile := requireTag(t, artist, `data-album-tile="wish"`, `data-rm-row="default/album/wish"`)
+	require.NotEmpty(t, tile)
+	requireTag(t, artist, `data-row-ref="default/album/wish"`, `data-slot="table-row"`)
+	require.Less(t, strings.Index(artist, `data-row-menu="albums-menu"`), strings.Index(artist, `data-album-tile=`), "the scope holds the grid")
+	assert.Equal(t, 1, strings.Count(artist, `data-rm-menu="albums-menu"`), "one menu for the page")
+
+	books, _ := bookFixture(t)
+	author := getPath(t, books, "/library/default/author/le-guin", false).Body.String()
+	requireTag(t, author, `data-section="books"`, `data-row-menu="books-menu"`)
+	requireTag(t, author, `data-book-tile="dispossessed"`, `data-rm-row="default/book/dispossessed"`)
+	requireTag(t, author, `data-row-ref="default/book/dispossessed"`)
+
+	js := get(t, srv, "/static/rowmenu.js").Body.String()
+	for _, hook := range []string{"function rowFor(el)", `tr[data-row-ref="`, `if (tile && act === "select") return false;`, "paint(menu, rowFor(row), isTile(row))", "run(item, rowFor(live(row)))", "!isTile(row) && selecting(scope, row)"} {
+		assert.Contains(t, js, hook)
+	}
+	css, err := os.ReadFile("static/input.css")
+	require.NoError(t, err)
+	assert.Contains(t, string(css), `[data-row-menu] a[data-rm-row]:not([data-rm-row=""])[data-context-open] [data-card-art]`, "the tile's ring is the art's")
 }

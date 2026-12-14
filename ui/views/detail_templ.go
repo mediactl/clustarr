@@ -3999,7 +3999,7 @@ func titlesSection(d Detail) templ.Component {
 					if templ_7745c5c3_Err != nil {
 						return templ_7745c5c3_Err
 					}
-					templ_7745c5c3_Err = templruntime.RenderAttributes(ctx, templ_7745c5c3_Buffer, templ_7745c5c3_ElementWriter, "button", collapsible.Trigger(ctx))
+					templ_7745c5c3_Err = templruntime.RenderAttributes(ctx, templ_7745c5c3_Buffer, templ_7745c5c3_ElementWriter, "button", disclosureTrigger(ctx))
 					if templ_7745c5c3_Err != nil {
 						return templ_7745c5c3_Err
 					}
@@ -4085,7 +4085,7 @@ func titlesSection(d Detail) templ.Component {
 				}
 				return nil
 			})
-			templ_7745c5c3_Err = collapsible.Collapsible(collapsible.Props{ID: "titles-" + d.Item.Ref.Name}).Render(templ.WithChildren(ctx, templ_7745c5c3_Var149), templ_7745c5c3_Buffer)
+			templ_7745c5c3_Err = collapsible.Collapsible(collapsible.Props{ID: domID("titles-" + d.Item.Ref.Name)}).Render(templ.WithChildren(ctx, templ_7745c5c3_Var149), templ_7745c5c3_Buffer)
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
@@ -4096,6 +4096,17 @@ func titlesSection(d Detail) templ.Component {
 		}
 		return nil
 	})
+}
+
+// disclosureTrigger is a disclosure's trigger, the collapsible's own
+// naming its panel open or closed (R4-lens-input-8): the vendored one
+// writes aria-controls only while open (Base UI unmounts a closed panel),
+// but this panel stays in the document, hidden, under its stable id. After
+// a close boost.js names it again ([data-disclosure]).
+func disclosureTrigger(ctx context.Context) templ.Attributes {
+	a := collapsible.Trigger(ctx)
+	a["aria-controls"] = a["data-templ-controls"]
+	return a
 }
 
 // humanize writes an enum or a CRD token in words: "NotWanted" is "Not

@@ -126,3 +126,37 @@ func TestArtEventsStreamOnlyTheAskedKeys(t *testing.T) {
 	require.Equal(t, "movie/u1/poster", key, "a key the stream did not ask for is not relayed")
 	require.Equal(t, u1.Digest, v)
 }
+
+// TestEveryStreamWritesAKeepaliveComment: a stream idle for the interval
+// writes a ": keepalive" comment and never resends the data frame it
+// already sent (R4-carried-content-B2-copies (h)). The interval is set to
+// 50 ms; the library, import-lists (the shared fragment stream) and art
+// streams are each read until their keepalive, then once more.
+func TestEveryStreamWritesAKeepaliveComment(t *testing.T) {
+	t.Cleanup(ui.SetSSEKeepaliveForTest(50 * time.Millisecond))
+	opts := libraryOpts(t, "default", libMovie("default", "arrival", "Arrival", 0, nil))
+	opts.Artwork = newArtStore(t)
+	srv := httptest.NewServer(newArtServer(t, opts).Handler())
+	t.Cleanup(srv.Close)
+
+	for _, tc := range []struct{ name, path string }{
+		{"library", "/events/library/movies"},
+		{"fragment", "/events/import-lists"},
+		{"art", "/events/art?key=movie/u1/poster"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := openStream(t, srv, tc.path)
+			frames := 0
+			keepalives := 0
+			for keepalives < 3 {
+				ev := strings.TrimSpace(readSSEEvent(t, r))
+				if ev == ": keepalive" {
+					keepalives++
+					continue
+				}
+				frames++
+			}
+			require.LessOrEqual(t, frames, 1, "a keepalive never resends a data frame")
+		})
+	}
+}

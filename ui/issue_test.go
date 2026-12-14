@@ -212,7 +212,7 @@ func TestIssueInteractiveSearchOpensTheModalInComicColumns(t *testing.T) {
 	require.NotContains(t, panel, "<html")
 	tag := requireTag(t, panel, `data-search-panel="saga-004.0-abc12"`, `data-search-phase="Completed"`)
 	require.NotContains(t, tag, "hx-get", "a settled search stops polling")
-	require.Contains(t, panel, "2 results from 1 indexers")
+	require.Contains(t, panel, "2 results from 1 indexer")
 	requireTag(t, panel, `data-release-table`, `data-release-columns="format"`)
 	for _, head := range []string{">Source<", ">Age<", ">Title<", ">Format<", ">Indexer<", ">Size<", ">Peers<", ">Score<"} {
 		require.Contains(t, panel, head)

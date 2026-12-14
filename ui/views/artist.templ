@@ -204,9 +204,11 @@ templ albumGroupsSection(v ArtistView) {
 // R1-item-other-9: a files-of-albums count beside it read as a riddle;
 // each tile's availability mark says it), the grid of covers, and the
 // Manage disclosure over the group's list. data-album-group-files keeps the
-// count for the tests, drawn nowhere.
+// count for the tests, drawn nowhere. The group is the row menu's scope
+// (2026-12-13, R4-item-other-1): a tile opens its Manage row's menu
+// (data-rm-row), closed disclosure or not.
 templ albumGroupComponent(g AlbumGroup) {
-	<div id={ "albums-" + g.Key } data-album-group={ g.Key } data-album-group-count={ fmt.Sprint(len(g.Rows)) } data-album-group-files={ g.Count() } class="space-y-3">
+	<div id={ "albums-" + g.Key } data-album-group={ g.Key } data-album-group-count={ fmt.Sprint(len(g.Rows)) } data-album-group-files={ g.Count() } data-row-menu="albums-menu" class="space-y-3">
 		<h2 data-section-header>{ g.Label }</h2>
 		// The Music app's discography (2026-11-28): a grid of square covers,
 		// a missing album dimmed with its glyph, its title and year under it.
@@ -219,7 +221,7 @@ templ albumGroupComponent(g AlbumGroup) {
 		// monitor toggles, closed until asked for.
 		@collapsible.Collapsible() {
 			@manageDisclosure("Manage " + g.Label)
-			@collapsible.Content(collapsible.ContentProps{Class: "mt-2 overflow-hidden panel", Attributes: templ.Attributes{"data-row-menu": "albums-menu"}}) {
+			@collapsible.Content(collapsible.ContentProps{Class: "mt-2 overflow-hidden panel"}) {
 				@AlbumRows(g.Rows)
 			}
 		}
@@ -237,9 +239,10 @@ templ manageDisclosure(label string) {
 	</button>
 }
 
-// albumTile is one album of an artist's discography grid.
+// albumTile is one album of an artist's discography grid; a right-click or
+// a long-press opens its Manage row's menu (data-rm-row, rowmenu.js).
 templ albumTile(a AlbumRow) {
-	<a href={ templ.URL(a.URL()) } preload="mouseover" data-album-tile={ a.Name } data-monitored={ fmt.Sprintf("%t", cards.LeafWanted(a.Monitored, a.Phase)) } data-parallax class="group/tile min-w-0">
+	<a href={ templ.URL(a.URL()) } preload="mouseover" data-album-tile={ a.Name } data-rm-row={ a.Ref() } data-monitored={ fmt.Sprintf("%t", cards.LeafWanted(a.Monitored, a.Phase)) } data-parallax class="group/tile min-w-0">
 		// The art is its slot (style guide §7.5): the Skeleton under the
 		// cover while it loads; without one, or once it fails, the tile and
 		// its note.

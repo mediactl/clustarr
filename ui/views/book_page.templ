@@ -211,7 +211,7 @@ templ bookXHero(v BookXView) {
 							<time datetime={ b.ReleaseDate } title={ b.ReleaseDate } data-released>{ bookXReleasedLabel(b) }</time>
 						}
 						if v.Pages > 0 {
-							<span data-pages={ fmt.Sprint(v.Pages) }>{ fmt.Sprintf("%d pages", v.Pages) }</span>
+							<span data-pages={ fmt.Sprint(v.Pages) }>{ countOf(int(v.Pages), "page", "pages") }</span>
 						}
 						if v.Publisher != "" {
 							<span data-publisher>{ v.Publisher }</span>
@@ -339,7 +339,7 @@ templ bookXEditions(v BookXView) {
 			@sectionTitle("Editions")
 			<div class="overflow-hidden panel rounded-xl border border-border bg-card">
 				@collapsible.Collapsible(collapsible.Props{Attributes: templ.Attributes{"data-editions": fmt.Sprint(len(v.Editions))}}) {
-					@expandTrigger(fmt.Sprintf("Show %d editions", len(v.Editions)), "Hide editions")
+					@expandTrigger("Show "+countOf(len(v.Editions), "edition", "editions"), "Hide editions")
 					@collapsible.Content(collapsible.ContentProps{Class: "border-t border-border"}) {
 						@table.Table(table.Props{Attributes: templ.Attributes{"data-editions-table": true}}) {
 							@table.Header(table.HeaderProps{Class: "max-sm:hidden"}) {
@@ -498,7 +498,7 @@ func editionSub(e BookXEdition) string {
 		parts = append(parts, e.Publisher)
 	}
 	if e.Pages > 0 {
-		parts = append(parts, fmt.Sprintf("%d pages", e.Pages))
+		parts = append(parts, countOf(int(e.Pages), "page", "pages"))
 	}
 	if len(e.Release) >= 4 {
 		parts = append(parts, e.Release[:4])

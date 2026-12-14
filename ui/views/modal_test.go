@@ -164,7 +164,7 @@ func TestOneOfSheetThreshold(t *testing.T) {
 }
 
 // TestASheetsTitleNeverEllipsises: at large text the bar's title wraps to
-// two balanced lines and the bar grows (R3-lens-input-2: "Edit M..." at
+// as many balanced lines as its words need and the bar grows (R3-lens-input-2: "Edit M..." at
 // 150%); it is never truncated.
 func TestASheetsTitleNeverEllipsises(t *testing.T) {
 	html := renderSheet(t, views.SheetProps{ID: "s", Kind: views.SheetEdit, Title: "Edit Subtitle Profile", FormID: "f-x"})
@@ -174,10 +174,12 @@ func TestASheetsTitleNeverEllipsises(t *testing.T) {
 	css := readStatic(t, "modal.css")
 	rule := regexp.MustCompile(`(?s)\[data-sheet-bar\] > \[data-slot="dialog-title"\] \{([^}]*)\}`).FindStringSubmatch(css)
 	require.NotNil(t, rule, "modal.css styles the bar's title")
-	for _, want := range []string{"-webkit-line-clamp: 2", "text-wrap: balance"} {
+	for _, want := range []string{"text-wrap: balance", "overflow-wrap: normal"} {
 		require.Contains(t, rule[1], want)
 	}
-	require.NotContains(t, rule[1], "ellipsis")
+	// R4-settings-3: as many lines as its words need, no clamp, no cut.
+	require.NotContains(t, rule[1], "line-clamp: 2")
+	require.NotContains(t, rule[1], "text-overflow: ellipsis")
 }
 
 func readStatic(t *testing.T, name string) string {
@@ -185,4 +187,33 @@ func readStatic(t *testing.T, name string) string {
 	b, err := os.ReadFile("../static/" + name)
 	require.NoError(t, err)
 	return string(b)
+}
+
+// TestModalJSIsTheOneHistoryAndModality: modal.js is the one history and
+// modality mechanism for every layer (R4-overlay-B1). A pop onto an entry
+// no open layer holds reopens nothing (R4-settings-1: the "Forward onto it"
+// open is gone; it steps off at once); a replace on a layer's entry keeps
+// its mark (R4-carried-review-726-4: htmx's snapshot lost it); a push from a
+// layer's content takes its entry over and the address follows at the close;
+// the page behind the topmost layer is inert and Tab wraps inside it
+// (R4-lens-input-3), the same mechanism other surfaces hold; a stretched
+// anchor drawn at opacity 0 is never the busy face (R4-lens-bottom-2).
+func TestModalJSIsTheOneHistoryAndModality(t *testing.T) {
+	js := readStatic(t, "modal.js")
+	require.NotContains(t, js, "open(h, null)", "a pop onto a #modal= entry opens nothing")
+	require.Contains(t, js, "if (hashURL()) open(hashURL(), null);", "a #modal= address opens at a document load")
+	for _, want := range []string{
+		"if (cur.modal && !heldAt(d)) {",                       // an orphan is stepped off
+		"replace0.call(history, marked(state), title, to);",    // the mark survives htmx
+		`document.addEventListener("htmx:beforeHistoryUpdate"`, // a region's own push takes the entry over
+		"function follow(addr)",                                // the address follows at the close
+		`el.setAttribute("inert", "");`,                        // the page behind is inert
+		"hold: hold, release: release",                         // one inert mechanism for other surfaces
+		`if (e.key !== "Tab"`,                                  // Tab wraps inside the topmost layer
+		`!c.matches("[data-base-ui-focus-guard]")`,             // a focus guard is never a stop
+		`getComputedStyle(el).opacity === "0"`,                 // an invisible anchor is no face
+	} {
+		require.Contains(t, js, want)
+	}
+	require.NotContains(t, js, "left.href === location.href", "decide by mark and depth, never by href equality")
 }

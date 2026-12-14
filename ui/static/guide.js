@@ -58,7 +58,8 @@
     // elements a programme were a fifth of its markup (R3-content-B2).
     root.querySelectorAll("[data-programme-time]:not([data-done])").forEach(function (el) {
       el.setAttribute("data-done", "");
-      var p = el.parentNode;
+      var p = el.closest("[data-programme]");
+      if (!p) return;
       var a = new Date(p.getAttribute("data-start"));
       var z = new Date(p.getAttribute("data-stop"));
       if (!isNaN(a) && !isNaN(z)) el.textContent = timeFmt.format(a) + " \u2013 " + timeFmt.format(z);
@@ -128,60 +129,39 @@
     scroller.setAttribute("data-placed", "");
   };
   document.addEventListener("click", function (e) {
-    if (e.target.closest && e.target.closest("[data-guide-jump-now]")) place(true);
+    var now = e.target.closest && e.target.closest("[data-guide-jump-now]");
+    if (now && now.getAttribute("aria-disabled") !== "true") place(true);
+  });
+  // The Now button is aria-disabled while #guide-body holds no guide (not
+  // built, or a filter that left no channel: livetv_guide.templ guideNone);
+  // the form, and the button, stay as the guide body is swapped under them.
+  var nowState = function () {
+    var b = document.querySelector("[data-guide-jump-now]");
+    if (!b) return;
+    if (guide()) b.removeAttribute("aria-disabled");
+    else b.setAttribute("aria-disabled", "true");
+  };
+  // Clear Search (guideNone) empties the field and asks again at once, the
+  // provider and group kept: a change on the field is the form's own
+  // trigger (no 300 ms typing delay). A pointer screen keeps the focus in
+  // the field the swap would otherwise drop with the button; a touch
+  // screen raises no keyboard.
+  document.addEventListener("click", function (e) {
+    if (!(e.target.closest && e.target.closest("[data-guide-clear]"))) return;
+    var q = document.getElementById("guide-q");
+    if (!q) return;
+    q.value = "";
+    q.dispatchEvent(new Event("change", { bubbles: true }));
+    if (window.matchMedia && window.matchMedia("(pointer: fine)").matches) q.focus({ preventScroll: true });
   });
 
-  // edge keeps a programme that began off screen readable (the TV app's
-  // guide): the one cell of each row on screen that straddles the guide's
-  // left edge is padded by what is scrolled past, so its title starts at the
-  // edge and truncates against what is visible. Found by a point probe per
-  // row, not a walk of every cell, so it can run on every scroll frame.
-  // The rows start at the scroller's top: the hours are a strip of their
-  // own above it (livetv_guide.templ guideHours), sticky under the chrome,
-  // so a row's probe is kept below the strip's foot. edge() pads, never
-  // widens: a cell is border-box at its inline width.
-  // Behind a sheet the guide stays still (R2-overlay-B1, 2026-12-08): the
-  // probe hit the scrim, so every cell lost its padding (x 102 to 93, CLS
-  // 0.10) and kept it lost after the close. edge() does nothing while a
-  // dialog is open, and the probe looks through whatever lies over the
-  // guide (a scrim fading out) for the first programme in the scroller; the
-  // close queues one pass.
+  // A programme that began off screen shows its title from the guide's
+  // leading edge by the theme alone (input.css, [data-programme-text]: a
+  // sticky text block in a cell that clips without scrolling), final in the
+  // first frame (R4-content-B3). A script that padded the straddling cell
+  // a frame after each scroll moved its text 9 px sideways: CLS 0.09 on
+  // arriving, 0.39 over a fling on a phone.
   var ROW_PX = 90;
-  var edged = [];
-  var cellAt = function (scroller, x, y) {
-    var hits = document.elementsFromPoint(x, y);
-    for (var k = 0; k < hits.length; k++) {
-      var c = hits[k].closest && hits[k].closest("[data-programme]");
-      if (c && scroller.contains(c)) return c;
-    }
-    return null;
-  };
-  var edge = function () {
-    if (dialogOpen()) return;
-    var scroller = document.getElementById("guide-scroll");
-    if (!scroller) return;
-    var r = scroller.getBoundingClientRect();
-    var bar = document.querySelector("[data-guide-hours-bar]");
-    var floor = bar ? bar.getBoundingClientRect().bottom + 1 : 0;
-    var next = [];
-    var first = r.top;
-    var from = Math.max(0, Math.floor((floor - first) / ROW_PX));
-    for (var i = from; ; i++) {
-      var top = first + i * ROW_PX;
-      if (top >= Math.min(r.bottom, window.innerHeight)) break;
-      var y = Math.min(Math.max(top + ROW_PX / 2, floor), top + ROW_PX - 2);
-      var cell = cellAt(scroller, r.left + 1, y);
-      if (!cell) continue;
-      var shift = r.left - cell.getBoundingClientRect().left;
-      if (shift <= 0) continue;
-      cell.style.paddingInlineStart = "calc(0.5rem + " + Math.round(shift) + "px)";
-      next.push(cell);
-    }
-    edged.forEach(function (c) {
-      if (next.indexOf(c) < 0) c.style.paddingInlineStart = "";
-    });
-    edged = next;
-  };
   // The guide is tiles, one six-hour window by twenty channels
   // (livetv_guide.templ, the owner's crash report of 2026-12-01): a tile's
   // programmes are fetched as it nears the view -- with the tile before it
@@ -334,7 +314,7 @@
         if (window.htmx) htmx.process(t);
         label(t);
         cells(t);
-        queueEdge(!!job.slot);
+        queueTiles(!!job.slot);
       })
       .catch(function () {})
       .then(function () {
@@ -495,17 +475,16 @@
     else img.addEventListener("load", shown, { once: true });
   };
 
-  var edgeQueued = false;
+  var tilesQueued = false;
   var logosDue = false;
-  var queueEdge = function (force) {
+  var queueTiles = function (force) {
     if (force === true) logosDue = true;
-    if (edgeQueued) return;
-    edgeQueued = true;
+    if (tilesQueued) return;
+    tilesQueued = true;
     requestAnimationFrame(function () {
-      edgeQueued = false;
+      tilesQueued = false;
       var f = logosDue;
       logosDue = false;
-      edge();
       tiles(f);
     });
   };
@@ -595,9 +574,7 @@
   );
   // The sheet's close gives focus back to the cell: hold on a little past
   // it. The flag is the layout's (views/layout.templ, data-with-dialog).
-  // A close also pads the cells again: edge() stood still while it was open.
   new MutationObserver(function () {
-    if (!dialogOpen()) queueEdge();
     if (!hold) return;
     if (dialogOpen()) hold.until = Infinity;
     else {
@@ -624,34 +601,35 @@
       if (hold) keep();
       lastScroll = performance.now();
       if (e.target && e.target.id === "guide-scroll") syncHours();
-      queueEdge();
+      queueTiles();
     },
     { passive: true, capture: true },
   );
   window.addEventListener("resize", function () {
     syncHours();
-    queueEdge();
+    queueTiles();
   });
 
   document.addEventListener("DOMContentLoaded", function () {
+    nowState();
     label(document);
     place(false);
     syncHours();
     tick();
-    queueEdge(true);
+    queueTiles(true);
   });
   // A swap that brought the guide in places it in its own task, before the
-  // first paint (R3-content-B2): at the settle, 20 ms on, a frame had shown
-  // the cells at the leading edge unpadded, and padding them then was a
-  // layout shift (0.013 coming from Channels).
+  // first paint (R3-content-B2), so its first frame is scrolled to now. A
+  // swap that took the guide away (a filter with no channel) leaves
+  // nothing here to place: the Now button is disabled.
   document.addEventListener("htmx:afterSwap", function () {
+    nowState();
     if (!guide() || guide().hasAttribute("data-placed-swap")) return;
     guide().setAttribute("data-placed-swap", "");
     label(document);
     place(false);
     syncHours();
     tick();
-    edge();
   });
   // The whole document: a programme's dialog is moved to <body> before
   // htmx settles it (ui/static/portals.js).
@@ -665,7 +643,7 @@
     var t = e.target;
     if (t && t.closest && t.closest("[data-guide]")) tick();
     if (hold) keep();
-    queueEdge(!!(t && t.querySelector && t.querySelector("[data-guide-channels]")));
+    queueTiles(!!(t && t.querySelector && t.querySelector("[data-guide-channels]")));
   });
   setInterval(line, 15000);
   setInterval(function () {

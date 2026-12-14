@@ -842,18 +842,17 @@ func TestAPopIsANumberedNavigation(t *testing.T) {
 }
 
 // A Back htmx must ask the server for gets the whole page (2026-12-09, the
-// designer's round 3, chaos phone-app seed 7 on TV): htmx asks with
-// HX-Request, which a route answers with a part of its page (isHTMX), and a
-// season's page sent its episode list alone, which htmx put in place of the
-// body (no page body, no tab bar, the last page's title). boost.js drops the
-// header from htmx's restore request, so it is asked as the browser's own.
+// designer's round 3, chaos phone-app seed 7 on TV): a season's page sent
+// its episode list alone to htmx's history restore, which htmx put in place
+// of the body (no page body, no tab bar, the last page's title). The server
+// reads HX-History-Restore-Request as a navigation (isHTMX), so boost.js no
+// longer drops HX-Request from htmx's request (R4-carried-review-726-10;
+// isHTMX's own test is TestAHistoryRestoreIsANavigation).
 func TestABackAsksTheServerForTheWholePage(t *testing.T) {
 	h, _ := bulkServer(t, bulkMovie("arrival", false))
 	js := staticScript(t, h, "boost.js")
-	miss := js[strings.Index(js, `document.addEventListener("htmx:historyCacheMiss"`):]
-	miss = miss[:strings.Index(miss, "\n  });\n")]
-	require.Contains(t, miss, `xhr.setRequestHeader = function (name, value) {`)
-	require.Contains(t, miss, `if (String(name).toLowerCase() === "hx-request") return;`)
+	require.NotContains(t, js, "setRequestHeader", "no wrapper drops a header from htmx's restore")
+	require.NotContains(t, js, `"htmx:historyCacheMiss"`)
 }
 
 // A library tab dropped for good closes its stream (2026-12-09, the

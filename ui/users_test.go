@@ -222,12 +222,13 @@ func TestShareSectionShowsTheRatingsEachLibraryLeaves(t *testing.T) {
 	})
 	require.Equal(t, http.StatusOK, rec.Code)
 	body := rec.Body.String()
-	for _, want := range []string{
-		`data-rating-visible="G"`, `data-rating-visible="PG"`, `data-rating-hidden="PG-13"`, `data-rating-hidden="R"`,
-		`data-rating-visible="TV-14"`, `data-rating-hidden="TV-MA"`,
-		"— shows G, PG", "— shows TV-G, TV-14",
-	} {
+	for _, want := range []string{"— shows G, PG", "— shows TV-G, TV-14", "data-share-type-preview"} {
 		assert.Contains(t, body, want)
+	}
+	// A library row is its checkbox and title only (R4-collections-users-5):
+	// the Restrictions preview is the one place ratings and types show.
+	for _, gone := range []string{"data-library-type", "data-libraries-footer", "data-library-ratings", "data-rating-visible", "data-rating-hidden"} {
+		assert.NotContains(t, body, gone)
 	}
 }
 
@@ -347,12 +348,14 @@ func TestTheRatingRuleOffersTheLibrariesRatingsInTheirOrder(t *testing.T) {
 	assert.Less(t, g, pg, "TV-G before TV-14, as the library lists them")
 }
 
-func TestTheUsersListHasNoBackButtonAndAnEditorReturnsToIt(t *testing.T) {
+func TestTheUsersListGoesBackToTheLibraryAndAnEditorReturnsToIt(t *testing.T) {
 	srv, _ := usersServer(t, sharing(), plexUser("alice", catalogv1.PlexUserSpec{Account: "alice"}))
 	list := get(t, srv, "/plex/users").Body.String()
 	edit := get(t, srv, "/plex/users/"+usersNS+"/alice/edit").Body.String()
 	backTo := regexp.MustCompile(`data-back[^>]*href="([^"]*)"|href="([^"]*)"[^>]*data-back`)
-	assert.Nil(t, backTo.FindStringSubmatch(list), "the list is the section's own page")
+	l := backTo.FindStringSubmatch(list)
+	require.NotNil(t, l, "Users sits under Library (R4-shell-nav-2): its list goes back to it")
+	assert.Equal(t, "/library", l[1]+l[2])
 	m := backTo.FindStringSubmatch(edit)
 	require.NotNil(t, m, "an editor has a back button")
 	assert.Contains(t, m[1]+m[2], "/plex/users")

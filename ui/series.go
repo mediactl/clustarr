@@ -45,9 +45,15 @@ import (
 // which case a route that also serves a full page serves the component
 // alone. A boosted link's request (hx-boost on the shell's <body>,
 // 2026-12-08, ui/static/boost.js) is a navigation: it gets the page a
-// browser's own would, and swaps its body in.
+// browser's own would, and swaps its body in. So is htmx's history
+// restore (HX-History-Restore-Request, a Back whose snapshot htmx does not
+// hold): it puts the answer in place of the whole body, and a season's
+// page that answered it with its episode list alone left no page body
+// and no tab bar (R4-carried-review-726-10; boost.js used to drop the
+// header from the request instead).
 func isHTMX(r *http.Request) bool {
-	return r.Header.Get("HX-Request") == "true" && r.Header.Get("HX-Boosted") != "true"
+	return r.Header.Get("HX-Request") == "true" && r.Header.Get("HX-Boosted") != "true" &&
+		r.Header.Get("HX-History-Restore-Request") != "true"
 }
 
 // renderSeriesPage renders a Series' page for handleLibraryItem: the
@@ -103,7 +109,7 @@ func (s *Server) handleSeason(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "could not list episodes", http.StatusInternalServerError)
 		return
 	}
-	rows := episodeRows(ns, episodes, name, season, time.Now())
+	rows := episodeRows(ns, episodes, name, season, episodeContainer(series, season), time.Now())
 
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	if isHTMX(r) {
@@ -179,7 +185,11 @@ func (s *Server) replyEpisodeRow(w http.ResponseWriter, r *http.Request, ns, nam
 		ep = &pb.Episode{Id: name}
 	}
 	ep.Monitored = &monitored
-	row := episodeRow(ns, ep, time.Now())
+	container := "Series"
+	if series, ok := s.getSeries(r.Context(), ep.GetSeries()); ok {
+		container = episodeContainer(series, ep.GetSeasonNumber())
+	}
+	row := episodeRowIn(ns, ep, container, time.Now())
 	if err != nil {
 		row.Error = failureOf(r, err)
 	}
@@ -310,22 +320,58 @@ func seasonRow(ns string, series *pb.Series, number int32) views.SeasonRow {
 
 // episodeRows keeps the episodes of one season of one series, in episode
 // order, each with the file the service answered it with.
-func episodeRows(ns string, episodes []*pb.Episode, series string, season int32, now time.Time) []views.EpisodeRow {
+func episodeRows(ns string, episodes []*pb.Episode, series string, season int32, container string, now time.Time) []views.EpisodeRow {
 	var rows []views.EpisodeRow
 	for _, ep := range episodes {
 		if ep.GetSeries() != series || ep.GetSeasonNumber() != season {
 			continue
 		}
-		rows = append(rows, episodeRow(ns, ep, now))
+		rows = append(rows, episodeRowIn(ns, ep, container, now))
 	}
 	sort.Slice(rows, func(i, j int) bool { return rows[i].Number < rows[j].Number })
 	return rows
 }
 
+// episodeContainer is which of an episode's containers keeps it from
+// being searched while its own flag is on: "Series" when the series is
+// off, else "Season" when its season is, else "Series" (R4-content-B3:
+// Series when it is not known).
+func episodeContainer(series *pb.Series, season int32) string {
+	if monitoredOrDefault(series.Monitored) && !seasonMonitored(series, season) {
+		return "Season"
+	}
+	return "Series"
+}
+
+// seasonMonitored is a season's flag as its row reads it (seasonRow): the
+// spec's override, else the status', else on.
+func seasonMonitored(series *pb.Series, number int32) bool {
+	on := true
+	for _, st := range series.GetState().GetSeasons() {
+		if st.GetNumber() == number {
+			on = st.GetMonitored()
+		}
+	}
+	for _, sp := range series.GetSeasons() {
+		if sp.GetNumber() == number && sp.Monitored != nil {
+			on = sp.GetMonitored()
+		}
+	}
+	return on
+}
+
 // episodeRow is one episode's row in Sonarr's season table; its file
 // columns are its file's when the episode was read with one, and empty
-// otherwise.
+// otherwise. Its container is not known here: an episode its container
+// keeps unmonitored reads "Series Unmonitored" (episodeRowIn).
 func episodeRow(ns string, ep *pb.Episode, now time.Time) views.EpisodeRow {
+	return episodeRowIn(ns, ep, "Series", now)
+}
+
+// episodeRowIn is episodeRow with the container that keeps the episode
+// unmonitored when its own flag is on ("Season" or "Series",
+// episodeContainer).
+func episodeRowIn(ns string, ep *pb.Episode, container string, now time.Time) views.EpisodeRow {
 	st := ep.GetState()
 	row := views.EpisodeRow{
 		Namespace: ns, Name: ep.GetId(), Series: ep.GetSeries(),
@@ -340,7 +386,7 @@ func episodeRow(ns string, ep *pb.Episode, now time.Time) views.EpisodeRow {
 	row.Quality = st.GetFileQuality().GetName()
 	row.Audio = audioNote(st.GetAudio())
 	row.File = episodeFileCells(episodeFile(ep))
-	row.Status = episodeStatus(ep, row.Monitored, now)
+	row.Status = episodeStatusIn(ep, row.Monitored, container, now)
 	return row
 }
 
@@ -354,6 +400,12 @@ func episodeRow(ns string, ep *pb.Episode, now time.Time) views.EpisodeRow {
 // grab naming it, and hasFile, fileQuality and the cutoff and Transcoded
 // phases its MediaFile's status.
 func episodeStatus(ep *pb.Episode, monitored bool, now time.Time) views.RowStatus {
+	return episodeStatusIn(ep, monitored, "Series", now)
+}
+
+// episodeStatusIn is episodeStatus naming the container ("Season" or
+// "Series") that keeps an episode whose own flag is on unmonitored.
+func episodeStatusIn(ep *pb.Episode, monitored bool, container string, now time.Time) views.RowStatus {
 	st := ep.GetState()
 	aired, dated := at(ep.GetAirDate())
 	switch {
@@ -379,6 +431,8 @@ func episodeStatus(ep *pb.Episode, monitored bool, now time.Time) views.RowStatu
 		return views.RowStatus{Kind: "tba", Label: "TBA", Title: "Air date to be announced"}
 	case st.GetPhase() == pb.EpisodePhase_EPISODE_PHASE_UNAIRED || aired.After(now):
 		return views.RowStatus{Kind: "unaired", Label: "Unaired", Title: "Episode has not aired"}
+	case monitored && st.GetPhase() == pb.EpisodePhase_EPISODE_PHASE_UNMONITORED:
+		return containerUnmonitored(container, "episode")
 	case !monitored || st.GetPhase() == pb.EpisodePhase_EPISODE_PHASE_UNMONITORED:
 		// Its own flag, or its series' (itemread.Monitored), which the
 		// phase carries: an unmonitored series' episodes are never searched.

@@ -23,6 +23,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"time"
 
 	"github.com/mediactl/clustarr/pkg/data/pb"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
@@ -55,6 +56,38 @@ func (s *Server) downloadViews(ctx context.Context, rows []views.DownloadRow) []
 		}
 	}
 	return out
+}
+
+// sseKeepaliveEvery is how long a stream may go without a frame before it
+// writes a comment line, so a proxy or the phone's radio does not drop an
+// idle connection (R4-carried-content-B2-copies (h)). A variable so a test
+// can shorten it.
+var sseKeepaliveEvery = 25 * time.Second
+
+// keepalive is a stream's idle timer: it fires after sseKeepaliveEvery
+// without a frame, and every frame (or comment) written restarts it.
+type keepalive struct{ t *time.Timer }
+
+func newKeepalive() keepalive { return keepalive{t: time.NewTimer(sseKeepaliveEvery)} }
+
+// C fires when the stream has been idle for the interval.
+func (k keepalive) C() <-chan time.Time { return k.t.C }
+
+// Sent restarts the idle timer: a frame was written.
+func (k keepalive) Sent() { k.t.Reset(sseKeepaliveEvery) }
+
+// Stop releases the timer.
+func (k keepalive) Stop() { k.t.Stop() }
+
+// Write sends the ": keepalive" comment, which carries no data frame, and
+// reports whether the write succeeded.
+func (k keepalive) Write(w http.ResponseWriter, f http.Flusher) bool {
+	k.Sent()
+	if _, err := w.Write([]byte(": keepalive\n\n")); err != nil {
+		return false
+	}
+	f.Flush()
+	return true
 }
 
 // maxArtEventKeys bounds GET /events/art's key parameters.
@@ -100,15 +133,22 @@ func (s *Server) handleArtEvents(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusOK)
 	flusher.Flush()
 
+	ka := newKeepalive()
+	defer ka.Stop()
 	for {
 		select {
 		case <-ctx.Done():
 			return
+		case <-ka.C():
+			if !ka.Write(w, flusher) {
+				return
+			}
 		case e := <-art:
 			if !writeArtEvent(w, e) {
 				return
 			}
 			flusher.Flush()
+			ka.Sent()
 		}
 	}
 }

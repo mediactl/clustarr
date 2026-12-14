@@ -155,7 +155,9 @@ func TestDetailBarCirclesHaveHiddenTwins(t *testing.T) {
 		require.NotContains(t, tw[0], "data-submit-form=")
 	}
 	require.Contains(t, html, `data-act-more`)
-	require.NotContains(t, html, `data-act-overflow`)
+	// No element is the overflow circle (the delete form's data-busy-for
+	// names the selector in its value, which is not the attribute).
+	require.NotRegexp(t, `<[^>]*\sdata-act-overflow[\s=>]`, html)
 
 	// A book's lone overflow is a circle; its "…" holds the twins alone and
 	// is hidden until one is shown.

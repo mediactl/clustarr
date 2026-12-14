@@ -22,7 +22,10 @@
   var HASH = "#modal=";
   // Dialog URLs that may be opened from the address: nothing else is fetched on a hash's word.
   var ROUTES = [/^\/settings\/(new|edit|bulk)\/[a-z]+(\/|\?|$)/, /^\/library\/collections\/bulk\/edit(\?|$)/, /^\/library\/hubs\/[^\/?#]+\/[^\/?#]+\/hub\?/, /^\/livetv\/channels\/[^\/?#]+\/[^\/?#]+\/edit$/];
-  var st = { opener: null, url: "", pending: "", host: "", pushed: false, closing: false, opening: false, base: null, seq: 0, queued: null };
+  // pushed: the dialog's #modal= entry is one this script pushed (its close pops it); held: the
+  // dialog owns a #modal= entry (pushed, or the one a document load opened it on); depth: that
+  // entry's depth; addr: an address the dialog's content pushed while it was up (follow).
+  var st = { opener: null, url: "", pending: "", pushed: false, held: false, depth: 0, addr: null, closing: false, opening: false, base: null, seq: 0, queued: null };
 
   function region() { return document.getElementById("modal"); }
   function popup() { return document.getElementById("modal-dialog"); }
@@ -81,63 +84,154 @@
     return u.charAt(0) === "/" && u.charAt(1) !== "/" && addressable(u) ? u : null;
   }
 
-  // ----- History: our own moves, one at a time ---------------------------------------------------
-  // history.go answers later, by a popstate; a second move before it lands would be misread, and a
-  // page's push while a pop of ours is in flight would have the pop take the new page's entry. So
-  // every move of ours waits for the one before it, and so does anybody's push (the wrapper below).
+  // ----- History: one mechanism for every layer (style guide §4.5.4, Closing; R4-overlay-B1) ------
+  // A presented layer's history entry is marked {modal, depth}: modal "sheet" (a layer's own entry)
+  // or true (an addressable #modal= entry), depth its place in the stack of entries over the page's
+  // own (1 for the first). Every decision is by the mark and the depth, never by comparing URLs: a
+  // layer whose content pushed an address (the Live TV Filter's changes) carries that address on its
+  // entry. history.go answers later, by a popstate; a second move before it lands would be misread,
+  // and a page's push while a pop of ours is in flight would have the pop take the new page's entry.
+  // So every move of ours waits for the one before it, and so does anybody's push (the wrapper below).
   var push0 = history.pushState, replace0 = history.replaceState;
-  var hist = { pending: 0, queue: [], timer: 0 };
-  var cur = { sheet: false, href: location.href };   // the entry we stand on
-  function isSheet(s) { return !!(s && s.modal === "sheet"); }
-  function track() { cur = { sheet: isSheet(history.state), href: location.href }; }
+  var hist = { pending: 0, queue: [], timer: 0, land: null };
+  function markOf(s) { return s && typeof s === "object" && s.modal ? s.modal : false; }
+  function pageOf(href) { var u = new URL(href, location.href); return u.pathname + u.search; }
+  // The entry we stand on: its mark (a #modal= hash with no state is one too), depth and page.
+  function entry() {
+    var s = history.state, m = markOf(s);
+    if (!m && location.hash.indexOf(HASH) === 0) m = true;
+    return { modal: m, depth: m ? ((s && s.depth) || 1) : 0, href: location.href, page: here() };
+  }
+  var cur = entry();
+  function track() { cur = entry(); }
   function settled() {
     clearTimeout(hist.timer);
     while (!hist.pending && hist.queue.length) hist.queue.shift()();
   }
   function whenSettled(fn) { if (hist.pending) hist.queue.push(fn); else fn(); }
-  function go(n) {
+  // land, when given, says whether the pop the move raises is ours (htmx not told); default yes.
+  function go(n, land) {
     whenSettled(function () {
       hist.pending++;
+      hist.land = land || null;
       history.go(n);
       // A move with nowhere to go raises no popstate: the queue does not wait for it for ever.
       clearTimeout(hist.timer);
-      hist.timer = setTimeout(function () { hist.pending = 0; settled(); }, 2000);
+      hist.timer = setTimeout(function () { hist.pending = 0; hist.land = null; settled(); }, 2000);
     });
   }
-  // Anybody's push (htmx's, a kept tab's) waits for our pop in flight; one made from a sheet's entry
-  // (a link followed inside a sheet) takes that entry's place, so Back from the new page lands on
-  // the page, never on a sheet that is gone.
-  history.pushState = function () {
+  // The entries the open layers hold, bottom first: each layer's own, and the dialog's #modal=.
+  function holders() {
+    var out = [];
+    layers.forEach(function (L) { if (L.pushed) out.push({ L: L, depth: L.depth }); });
+    if (st.held) out.push({ L: null, depth: st.depth });
+    return out.sort(function (a, b) { return a.depth - b.depth; });
+  }
+  function topHolder() { var h = holders(); return h.length ? h[h.length - 1] : null; }
+  function heldAt(d) { return holders().some(function (x) { return x.depth === d; }); }
+  function marked(state) {
+    var o = state && typeof state === "object" ? Object.assign({}, state) : {};
+    o.modal = cur.modal;
+    o.depth = cur.depth;
+    return o;
+  }
+  // The next history step htmx takes is a region's own (an hx-push-url whose target is not the
+  // page), not a navigation: htmx raises beforeHistoryUpdate right before it.
+  var inPlace = false;
+  document.addEventListener("htmx:beforeHistoryUpdate", function (e) {
+    var t = e.detail && e.detail.target, pb = document.getElementById("page-body");
+    inPlace = !!t && t !== document.body && t !== pb && !(pb && t.contains && t.contains(pb));
+  });
+  function addrTo(h, href) { var a = href.split("#")[0]; if (h.L) h.L.addr = a; else st.addr = a; }
+  // Anybody's push (htmx's, a kept tab's) waits for our pop in flight. One made while a layer holds
+  // the entry we stand on never adds an entry: a region's own step (an hx-push-url inside a sheet)
+  // takes the top layer's entry over, its mark kept, and the layer remembers the address (follow);
+  // a page followed from a sheet takes that entry's place unmarked, so Back from the new page lands
+  // on the page, never on a sheet that is gone.
+  history.pushState = function (state, title, url) {
     var args = arguments;
     if (hist.pending) { hist.queue.push(function () { history.pushState.apply(history, args); }); return; }
-    if (isSheet(history.state)) {
+    var own = inPlace, top = cur.modal ? topHolder() : null;
+    inPlace = false;
+    if (top && own) {
+      var to = new URL(url == null ? location.href : url, location.href).href;
+      if (!top.L && location.hash.indexOf(HASH) === 0) to = to.split("#")[0] + location.hash;
+      replace0.call(history, marked(state), title, to);
+      addrTo(top, to);
+    } else if (cur.modal) {
       layers.forEach(function (l) { l.pushed = false; });
+      st.pushed = false; st.held = false;
       replace0.apply(history, args);
     } else push0.apply(history, args);
     track();
   };
-  history.replaceState = function () { replace0.apply(history, arguments); track(); };
+  // A replace while we stand on a layer's entry (htmx's snapshot writes {htmx: true} over the entry
+  // it leaves; a page's scroll memo) keeps the entry's mark, its depth and its #modal= hash.
+  history.replaceState = function (state, title, url) {
+    var own = inPlace;
+    inPlace = false;
+    if (cur.modal && !hist.pending) {
+      var to = new URL(url == null ? location.href : url, location.href).href;
+      var same = pageOf(to) === here(), top = topHolder();
+      if (same || (own && top)) {
+        if (location.hash.indexOf(HASH) === 0 && to.indexOf(HASH) < 0) to = to.split("#")[0] + location.hash;
+        replace0.call(history, marked(state), title, to);
+        if (!same) addrTo(top, to);
+        track();
+        return;
+      }
+    }
+    replace0.apply(history, arguments);
+    track();
+  };
+  // The address follows at the close (style guide §4.5.2; now every sheet's rule): a layer that
+  // changed the address while it was up leaves it changed. Once its entry has popped, by any close
+  // route, that address is pushed once, unless it is the one landed on (a Reset back to the start).
+  function sameAddr(a, b) {
+    var x = new URL(a, location.href), y = new URL(b, location.href);
+    var q = function (u) { var o = []; u.searchParams.forEach(function (v, k) { if (v !== "") o.push(k + "=" + v); }); return o.sort().join("&"); };
+    return x.pathname === y.pathname && q(x) === q(y);
+  }
+  function follow(addr) {
+    if (!addr) return;
+    whenSettled(function () {
+      if (cur.modal || sameAddr(addr, location.href)) return;
+      // The entry it leaves is a page htmx restores on a Back to it (a cold load's entry has no
+      // state, and htmx answers only {htmx: true}): the list as it was before the sheet.
+      var s = history.state && typeof history.state === "object" ? history.state : {};
+      if (!s.htmx) replace0.call(history, Object.assign({}, s, { htmx: true }), "", location.href);
+      push0.call(history, { htmx: true }, "", addr);
+      track();
+    });
+  }
 
   function dropHash() {
+    var a = st.addr;
+    st.addr = null;
     if (location.hash.indexOf(HASH) === 0) {
       if (st.pushed) go(-1);
       else { replace0.call(history, null, "", here()); track(); }
     }
     st.pushed = false;
+    st.held = false;
+    follow(a);
   }
 
   // ----- Layers: every sheet and alert presented, bottom first ------------------------------------
   var LAYER = '[data-slot="dialog-content"], [data-slot="alert-dialog-content"]';
-  var layers = [];            // { el, pushed, gone, frame }: frame, the pending frame (Presenting)
+  // { el, pushed, depth, addr, gone, frame }: frame, the pending frame (Presenting); depth, its
+  // entry's; addr, an address its content pushed while it was up (follow).
+  var layers = [];
   var homes = new WeakMap();  // layer element -> its opener, { ref, kbd }
   var shown = new WeakSet();  // layer elements seen with data-open
   function layerOf(el) { for (var i = 0; i < layers.length; i++) if (layers[i].el === el) return layers[i]; return null; }
-  function pushedCount() { return layers.filter(function (l) { return l.pushed; }).length; }
-  function topPushed() { for (var i = layers.length - 1; i >= 0; i--) if (layers[i].pushed) return layers[i]; return null; }
   function frameLayer(f) { for (var i = 0; i < layers.length; i++) if (layers[i].frame && layers[i].el === f) return layers[i]; return null; }
+  // A layer's entry stands over the one we stand on (a kept form's entry put back carries the
+  // address its content had pushed).
   function pushEntry(L) {
     L.pushed = true;
-    push0.call(history, { modal: "sheet", depth: pushedCount() }, "", location.href);
+    L.depth = (cur.modal ? cur.depth : 0) + 1;
+    push0.call(history, { modal: "sheet", depth: L.depth }, "", L.addr || location.href);
     track();
   }
   // An addressable #modal route keeps its #modal= entry (open, onPop); every other layer pushes one.
@@ -167,7 +261,7 @@
       if (hashed(el)) absorb(F);
       else { F.el = el; F.frame = false; return; }
     }
-    var L = { el: el, pushed: false, gone: false, frame: false };
+    var L = { el: el, pushed: false, depth: 0, addr: null, gone: false, frame: false };
     layers.push(L);
     if (hashed(el)) return;
     whenSettled(function () { if (!L.gone && !L.pushed && el.hasAttribute("data-open")) pushEntry(L); });
@@ -198,7 +292,10 @@
     layers.splice(i, 1);
     L.gone = true;
     if (L.pushed) { L.pushed = false; go(-1); }
+    follow(L.addr);
+    L.addr = null;
     if (!L.frame) closeChildren(L.el);
+    modality();
   }
   // Nothing stays open from a sheet that is gone (R3-overlay-B2): every layer whose opener lies in
   // it (an alert asked from inside it) closes with it, and a fetch it asked for is dropped.
@@ -397,8 +494,17 @@
   function opening(els, on) {
     (els || []).forEach(function (el) { busy(el, on); if (on) el.setAttribute("data-opening", ""); else el.removeAttribute("data-opening"); });
   }
+  // A row's stretched hit anchor (a settings row's full-size "Edit", a Manage row's link) is drawn
+  // at opacity 0: dimmed to .45 it would show its hidden label over the row (R4-lens-bottom-2). Its
+  // face is its closest visible row; so is a row's own control not drawn at this width (a season
+  // row's Interactive Search on a phone, pressed through the row's menu). An invisible opener with
+  // no row has no face.
+  var ROW = '[data-slot="item"], [data-slot="card"], tr, [data-row-ref]';
+  function invisible(el) { return !!el && el.nodeType === 1 && getComputedStyle(el).opacity === "0"; }
+  function rowOf(el) { var r = el.parentElement && el.parentElement.closest(ROW); return r && !invisible(r) ? r : null; }
+  function face(el) { return invisible(el) || !el.getClientRects().length ? rowOf(el) : el; }
   // A request's faces: the element itself, or a form's verbs (its submit buttons and the buttons
-  // elsewhere that name it, an item action's circle), never a kept tab's copy.
+  // elsewhere that name it, an item action's circle), never a kept tab's copy, and each visible.
   function facesOf(elt) {
     if (!elt || elt.tagName !== "FORM") return elt ? [elt] : [];
     var out = [], id = elt.getAttribute("id");
@@ -407,10 +513,22 @@
     if (id) document.querySelectorAll('[form="' + CSS.escape(id) + '"]').forEach(add);
     return out;
   }
+  function visibleFaces(els) {
+    var out = [];
+    (els || []).forEach(function (el) { var f = el && face(el); if (f && out.indexOf(f) < 0) out.push(f); });
+    return out;
+  }
   // The frame's title: the opener's data-sheet-title, else its words (aria-label, else its text),
-  // a trailing ellipsis trimmed: a menu's "Interactive Search…" names "Interactive Search".
+  // a trailing ellipsis trimmed: a menu's "Interactive Search…" names "Interactive Search". An
+  // invisible anchor's words are never read: its row's own title is (rowTitle).
+  var ROW_TITLE = '[data-slot="item-title"], [data-slot="card-title"], [data-row-title], [data-album-title], [data-book-title]';
+  function rowTitle(el) {
+    var r = rowOf(el), t = r && r.querySelector(ROW_TITLE);
+    return t ? t.textContent.replace(/\s+/g, " ").trim() : "";
+  }
   function words(el) {
     if (!el || !el.getAttribute || el.tagName === "FORM") return "";
+    if (invisible(el)) return rowTitle(el);
     var t = el.getAttribute("aria-label") || el.getAttribute("title") || el.textContent || "";
     return t.replace(/\s+/g, " ").trim().replace(/\s*(…|\.\.\.)$/, "");
   }
@@ -435,14 +553,15 @@
     if (L) closed(L);
     f.remove();
     if (!document.querySelector("[data-sheet-pending]")) document.documentElement.removeAttribute("data-with-pending-sheet");
+    modality();
   }
   function pending(opener, abort, dims) {
     var frame = null, layer = null, old = pend;
     pend = null;
     if (old) { clearTimeout(old.timer); opening(old.dims, false); frame = old.frame; layer = old.layer; old.frame = null; old.layer = null; old.abort(); }
     var raw = (act && act.raw) || null;
-    var p = { opener: opener, abort: abort, timer: 0, frame: frame, layer: layer, dims: (dims || [opener]).filter(Boolean), title: "", back: null };
-    p.title = titleFor(opener, p.dims, raw);
+    var p = { opener: opener, abort: abort, timer: 0, frame: frame, layer: layer, dims: visibleFaces(dims || [opener]), title: "", back: null };
+    p.title = titleFor(opener, (dims || [opener]).filter(Boolean), raw);
     // Where the focus goes when it is cancelled: the opener, else a face of it, else the control
     // pressed for it (a menu's row stands for the menu's trigger, which outlives it).
     p.back = (act && act.ref) || null;
@@ -467,17 +586,18 @@
     if (!f) return;
     titleFrame(f, p);
     // In <body>, beside the region, never in it: the answer's swap of the region would take the frame
-    // away before the sheet opens in its place. Over an open sheet the focus stays on the opener there.
-    var over = anyOpen();
+    // away before the sheet opens in its place. It is the topmost layer, over an open sheet too (whose
+    // portal is inert under it, modality): it takes the focus.
     document.body.appendChild(f);
     p.frame = f;
     document.documentElement.setAttribute("data-with-pending-sheet", "");
-    if (!over) f.focus({ preventScroll: true, focusVisible: false });
+    f.focus({ preventScroll: true, focusVisible: false });
     // The frame is a presented layer: it has a history entry, so Back is its Cancel (R3-settings-1).
     // The sheet that lands takes the layer and the entry over (presented); a #modal= route replaces it.
-    var L = { el: f, pushed: false, gone: false, frame: true };
+    var L = { el: f, pushed: false, depth: 0, addr: null, gone: false, frame: true };
     p.layer = L;
     layers.push(L);
+    modality();
     whenSettled(function () {
       if (L.gone || L.pushed) return;
       if (L.frame ? L.el.isConnected : L.el.hasAttribute("data-open")) pushEntry(L);
@@ -496,6 +616,7 @@
       if (!f || !f.isConnected) return;
       var had = f.contains(document.activeElement);
       frameOut(f);
+      if (had) applyModality();
       var o = had && backOf(p);
       if (o) o.focus({ preventScroll: true, focusVisible: false });
     }, 0);
@@ -512,6 +633,7 @@
     p.frame = null;
     p.abort();
     frameOut(f);
+    applyModality();
     if (quiet) return;
     // The abort let go of the opener's hx-disabled-elt; else a task later.
     var o = backOf(p);
@@ -657,7 +779,7 @@
       var p = popup();
       if (!p || p === before) { st.pending = ""; if (!before) dropHash(); return; }   // an error toast, not a dialog
       st.opener = opener || null;
-      st.url = url; st.base = null; st.closing = false; st.host = here();
+      st.url = url; st.base = null; st.closing = false;
       wrapPop();
       // The pending frame's entry, when it had one: the #modal= entry takes its place, no second push.
       var F = st.fromFrame || (pd.layer && pd.layer.frame && layers.indexOf(pd.layer) >= 0 ? pd.layer : null);
@@ -665,11 +787,17 @@
       if (F && !F.gone && addressable(url)) { absorb(F); st.fromFrame = null; }
       if (addressable(url) && hashURL() !== url) {
         whenSettled(function () {
-          if (location.hash.indexOf(HASH) === 0) replace0.call(history, { modal: true }, "", HASH + url);
-          else if (F && F.pushed) { F.pushed = false; replace0.call(history, { modal: true }, "", HASH + url); st.pushed = true; }
-          else { push0.call(history, { modal: true }, "", HASH + url); st.pushed = true; }
+          if (location.hash.indexOf(HASH) === 0) replace0.call(history, { modal: true, depth: cur.depth }, "", HASH + url);
+          else if (F && F.pushed) { F.pushed = false; replace0.call(history, { modal: true, depth: F.depth }, "", HASH + url); st.pushed = true; }
+          else { push0.call(history, { modal: true, depth: (cur.modal ? cur.depth : 0) + 1 }, "", HASH + url); st.pushed = true; }
           track();
+          st.held = true;
+          st.depth = cur.depth;
         });
+      } else if (addressable(url)) {
+        // Opened on the entry it stands on (a document load's #modal= address): that entry is its.
+        st.held = true;
+        st.depth = cur.depth || 1;
       }
     }, function () { if (st.seq === token) st.pending = ""; done(); });
   }
@@ -681,11 +809,13 @@
   // sheet whose purpose is one text entry focuses that field on a pointer screen, and a form sheet in
   // the region its first field there (the focusin rule below).
   new MutationObserver(function (records) {
+    var changed = false;
     records.forEach(function (r) {
       var el = r.target;
       if (!el.matches(LAYER)) return;
       var open = el.hasAttribute("data-open");
       if (open === shown.has(el)) return;
+      changed = true;
       if (!open) { shown.delete(el); dismissed(el); return; }
       shown.add(el);
       presented(el);
@@ -715,6 +845,8 @@
         });
       });
     });
+    // The page behind the topmost layer follows every open and close at once (modality).
+    if (changed) modality();
   }).observe(document.documentElement, { subtree: true, attributes: true, attributeFilter: ["data-open"] });
 
   // A route that answers a whole document is a page, not a sheet: go there instead of putting a
@@ -731,11 +863,12 @@
     var xhr = e.detail && e.detail.xhr;
     var to = xhr && xhr.getResponseHeader && xhr.getResponseHeader("HX-Redirect");
     if (!to) return;
-    var n = pushedCount();
+    var n = layers.filter(function (l) { return l.pushed; }).length + (st.pushed ? 1 : 0);
     if (!n && !hist.pending) return;
     e.preventDefault();
     st.base = null;   // saved: nothing to ask on leaving
-    layers.forEach(function (l) { l.pushed = false; });
+    layers.forEach(function (l) { l.pushed = false; l.addr = null; });
+    st.pushed = false; st.held = false; st.addr = null;
     if (n) go(-n);
     whenSettled(function () { location.href = to; });
   });
@@ -845,6 +978,7 @@
       st.opener = null; st.url = ""; st.pending = ""; st.base = null; st.closing = false;
       dropHash();
     } else if (el.matches('[data-slot="dialog-content"]')) clean(el);
+    applyModality();
     comeHome(el);
     // An open asked for while this sheet left (open, st.queued) runs now that it is gone.
     if (el.id !== "modal-dialog" || !st.queued) return;
@@ -861,11 +995,120 @@
     ov.toggleAttribute("data-over-sheet", !!document.querySelector('[data-slot="dialog-content"][data-open]'));
   }
 
+  // ----- Modality: the page behind the topmost layer is inert (R4-lens-input-3) ------------------
+  // (style guide §4.5.4, Closing.) While a sheet, an alert or the pending frame is presented, every
+  // child of <body> but the topmost layer's portal is inert, and inside a lower layer's portal that
+  // holds the top one (a nested portal), every sibling on the way: a picker over a form, an alert
+  // over a sheet, leave the lower layer inert. Live: the toast viewport's portal, live regions
+  // ([aria-live], #action-status) and popup portals (a select's list, a menu, a popover: the page
+  // under the layer is inert, so one can only have been opened from the layer). A body childList
+  // observer keeps a portal added later live or inert by the same rule. On close exactly what was
+  // set is taken back; an inert attribute this script did not add is never removed. Another modal
+  // surface (the tablet drawer) asks for the same through clustarr.modal.hold(el) / release(el),
+  // which also lock the page's scroll.
+  var inerted = [];   // elements this script made inert
+  var holds = [];     // { el, unlock }
+  var DIALOG_PORTAL = '[data-slot="dialog-portal"], [data-slot="alert-dialog-portal"], [data-slot="sheet-portal"]';
+  var POPUP_CONTENT = '[data-slot="select-content"], [data-slot="popover-content"], [data-slot="tooltip-content"], [data-slot="navigation-menu-content"], ' + MENU;
+  function surface() {
+    var L = topLayer();
+    if (L) return L.el;
+    for (var i = holds.length - 1; i >= 0; i--) if (holds[i].el.isConnected) return holds[i].el;
+    return null;
+  }
+  // What a layer's element stands in: its portal node, the pending frame's root, or a held surface.
+  function rootOf(el) {
+    return (el.closest && (el.closest("[data-base-ui-portal]") || el.closest("[data-sheet-pending]"))) || el;
+  }
+  function liveAtBody(c) {
+    if (/^(SCRIPT|TEMPLATE|STYLE|LINK|META|NOSCRIPT)$/.test(c.tagName)) return true;
+    if (c.matches('[aria-live], #action-status, [data-slot="toast-portal"]')) return true;
+    return c.matches("[data-base-ui-portal]") && !c.matches(DIALOG_PORTAL) && !c.querySelector(LAYER);
+  }
+  // Inert on the page's root restyles its whole subtree (as pointer-events would: 150 ms on
+  // Channels' 6,000 nodes), so the change waits until the layers' own motion is over (a sheet's
+  // rise, its exit): never a dropped frame in it. Keys are held meanwhile by the Tab rule below, and
+  // the scrim already takes every press. A close that gives the focus back applies it first.
+  var modGen = 0;
+  function moving(a) {
+    var t = a.effect && a.effect.target, end = a.effect && a.effect.getComputedTiming ? a.effect.getComputedTiming().endTime : 0;
+    if (!t || !t.closest || a.playState !== "running" || !isFinite(end)) return false;
+    return !!t.closest("[data-base-ui-portal], [data-sheet-pending]") || holds.some(function (h) { return h.el.contains(t); });
+  }
+  function modality() {
+    var g = ++modGen;
+    var anims = document.getAnimations ? document.getAnimations().filter(moving) : [];
+    if (!anims.length) { applyModality(); return; }
+    Promise.all(anims.map(function (a) { return a.finished.catch(function () {}); })).then(function () {
+      requestAnimationFrame(function () { if (g === modGen) applyModality(); });
+    });
+  }
+  function applyModality() {
+    modGen++;
+    var top = surface(), want = [];
+    if (top && top.isConnected) {
+      for (var n = rootOf(top); n && n.parentElement; n = n.parentElement) {
+        var par = n.parentElement, body = par === document.body;
+        for (var c = par.firstElementChild; c; c = c.nextElementSibling) {
+          if (c === n || (body && liveAtBody(c)) || (!body && c.matches("[data-base-ui-focus-guard]"))) continue;
+          want.push(c);
+        }
+        if (body) break;
+      }
+    }
+    inerted = inerted.filter(function (el) {
+      if (want.indexOf(el) >= 0 && el.isConnected) return true;
+      el.removeAttribute("inert");
+      return false;
+    });
+    want.forEach(function (el) {
+      if (inerted.indexOf(el) >= 0 || el.hasAttribute("inert")) return;
+      el.setAttribute("inert", "");
+      inerted.push(el);
+    });
+  }
+  new MutationObserver(function () { if (inerted.length || surface()) modality(); }).observe(document.body || document.documentElement, { childList: true });
+  function hold(el) {
+    if (!el || holds.some(function (h) { return h.el === el; })) return;
+    var sl = window.templ && window.templ.scrollLock;
+    holds.push({ el: el, unlock: sl ? sl.acquire(el) : null });
+    modality();
+  }
+  function release(el) {
+    holds = holds.filter(function (h) {
+      if (h.el !== el) return true;
+      if (typeof h.unlock === "function") h.unlock();
+      return false;
+    });
+    modality();
+  }
+  // Tab and Shift+Tab wrap inside the topmost layer (capture, before the vendored focus guards,
+  // which are never a stop): from the last tabbable to the first (the bar's Cancel, or Done), and
+  // from the first, or the layer itself, to the last. A popup opened from it keeps its own keys.
+  function tabbables(el) {
+    var t = window.templ && window.templ.tabbable;
+    var list = t ? t.tabbable(el) : Array.prototype.slice.call(el.querySelectorAll(FOCUSABLE)).filter(function (c) { return c.tabIndex >= 0 && !c.closest("[inert], [hidden]") && c.getClientRects().length > 0; });
+    return list.filter(function (c) { return c !== el && !c.matches("[data-base-ui-focus-guard]"); });
+  }
+  document.addEventListener("keydown", function (e) {
+    if (e.key !== "Tab" || e.defaultPrevented || e.ctrlKey || e.altKey || e.metaKey) return;
+    var top = surface();
+    if (!top) return;
+    var a = document.activeElement;
+    if (a && a.closest && !top.contains(a) && a.closest(POPUP_CONTENT)) return;
+    var list = tabbables(top);
+    e.preventDefault();
+    if (!list.length) { if (top.tabIndex < 0 && !top.hasAttribute("tabindex")) top.setAttribute("tabindex", "-1"); top.focus({ preventScroll: true }); return; }
+    var i = list.indexOf(a), n = list.length;
+    var to = i < 0 ? (e.shiftKey ? list[n - 1] : list[0]) : list[(i + (e.shiftKey ? n - 1 : 1)) % n];
+    to.focus({ focusVisible: true });
+  }, true);
+
   // History. htmx restores the page on a popstate whose state is {htmx:true}; its handler is
   // window.onpopstate, set at its own start, and it runs before any listener added later, capture or
   // not (measured, Chromium 152). So that handler is wrapped. A pop that is ours (our own move, Back
-  // leaving a layer's entry, or a step between a page's entry and a sheet entry of the same URL) is
-  // not a navigation: htmx is not told, and clustarr.modal.ownsPop(e) says so to other listeners.
+  // leaving a layer's entry, a step off an entry nobody holds) is not a navigation: htmx is not
+  // told, and clustarr.modal.ownsPop(e) says so to other listeners.
   var lastPop = null;
   function onPop(e) {
     var left = cur;
@@ -875,29 +1118,72 @@
     return mine;
   }
   function handlePop(left) {
-    if (hist.pending) { hist.pending--; settled(); return true; }
-    // Back left the top layer's entry (an alert over the region's sheet has one over the sheet's).
-    var same = left.href === location.href, top = topPushed();
-    if (top && left.sheet && same) { closeByBack(top); return true; }
-    var p = popup(), h = hashURL();
-    if (p && !st.closing && !h && addressable(st.url) && here() === st.host) {   // Back left the dialog's #modal= entry
-      st.pushed = false;
-      if (dirty()) ask(force, function () { whenSettled(function () { push0.call(history, { modal: true }, "", HASH + st.url); st.pushed = true; track(); }); });
-      else force();
+    if (hist.pending) {
+      hist.pending--;
+      var land = hist.land;
+      hist.land = null;
+      var mine = land ? land() : true;
+      settled();
+      return mine;
+    }
+    var H = holders(), d = cur.depth;
+    // Back off held entries: every layer above where it landed closes, the top first, whatever URL
+    // its entry carries now (an alert over the dialog has an entry over the dialog's #modal=).
+    if (left.modal && left.depth > d && H.length && H[H.length - 1].depth > d) {
+      for (var i = H.length - 1; i >= 0 && H[i].depth > d; i--) closeHeld(H[i]);
       return true;
     }
-    if (!p && h) { st.pushed = true; open(h, null); return true; }   // Forward onto it
-    // Forward onto a sheet's entry, or Back off one whose sheet is gone: the page stays as it is.
-    if (same && (left.sheet || cur.sheet)) return true;
+    // Onto an entry no open layer holds (Forward onto a closed sheet's entry, a #modal= address
+    // after its sheet closed): nothing opens and nothing is fetched; we step off it at once, onto
+    // the page's own entry (R4-settings-1). Back from another page onto one goes on to that page,
+    // which htmx restores.
+    if (cur.modal && !heldAt(d)) {
+      bounce(left.page);
+      return true;
+    }
+    // Back off an entry whose layer is gone, onto its page's own: the page stays as it is.
+    if (left.modal && !cur.modal && here() === left.page) return true;
     return false;
   }
+  function bounce(from) {
+    var land = function () {
+      if (cur.modal && !heldAt(cur.depth)) { go(-1, land); return true; }
+      return here() === from;
+    };
+    go(-1, land);
+  }
+  // Back left a held entry: close its layer, asking first when its form changed; a kept form puts
+  // its entry back, so a further Back asks again.
+  function closeHeld(x) {
+    if (x.L) { closeByBack(x.L); return; }
+    st.pushed = false;
+    st.held = false;
+    var p = popup();
+    if (!p || st.closing) return;
+    if (dirty()) ask(force, function () {
+      whenSettled(function () {
+        var dd = (cur.modal ? cur.depth : 0) + 1;
+        push0.call(history, { modal: true, depth: dd }, "", HASH + st.url);
+        st.pushed = true; st.held = true; st.depth = dd;
+        track();
+      });
+    });
+    else force();
+  }
+  // For a listener that runs before the wrapped handler (registered before htmx's start): the same
+  // answer from the entry being left (cur) and the event's state.
   function ownsPop(e) {
     if (lastPop && lastPop.e === e) return lastPop.mine;
-    return hist.pending > 0 || isSheet(e && e.state) || (cur.sheet && cur.href === location.href);
+    if (hist.pending > 0 || markOf(e && e.state)) return true;
+    return !!cur.modal && (!!topHolder() || here() === cur.page);
   }
+  var popWrapped = false;
   function wrapPop() {
     var prev = window.onpopstate;
-    if (prev && prev.__modal) return;
+    if (popWrapped || (prev && prev.__modal)) return;
+    // Before htmx's start there is nothing to wrap yet: htmx's assignment would drop the wrapper.
+    if (!prev && document.readyState !== "complete") return;
+    popWrapped = true;
     var w = function (e) { if (!onPop(e) && prev) prev.call(window, e); };
     w.__modal = true;
     window.onpopstate = w;
@@ -955,7 +1241,16 @@
   });
 
   window.clustarr = window.clustarr || {};
-  window.clustarr.modal = { open: open, close: force, ownsPop: ownsPop };
-  function start() { wrapPop(); track(); if (hashURL()) open(hashURL(), null); }
+  window.clustarr.modal = { open: open, close: force, ownsPop: ownsPop, hold: hold, release: release };
+  // A #modal= address opens its sheet only here, at a document load (a cold load, a reload, a shared
+  // link); a pop onto one opens nothing (handlePop).
+  function start() {
+    wrapPop();
+    track();
+    if (hashURL()) open(hashURL(), null);
+    // After htmx's start (its DOMContentLoaded) and the kept tab's wrapper (library.js).
+    if (document.readyState === "complete") wrapPop();
+    else window.addEventListener("DOMContentLoaded", function () { setTimeout(wrapPop, 0); });
+  }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start); else start();
 })();

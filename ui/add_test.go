@@ -457,8 +457,12 @@ func TestAddBooksOffersAnAuthorOrAStandaloneBook(t *testing.T) {
 	body := page.Body.String()
 	require.Contains(t, body, "Add Author")
 	requireTag(t, body, `data-add-kinds="author"`)
-	requireTag(t, body, `data-add-kind="author"`, `hx-get="/library/books/add?q=dune"`)
-	requireTag(t, body, `data-add-kind="book"`, `hx-get="/library/books/add?kind=book&amp;q=dune"`, `hx-target="#page-body"`)
+	// The switch carries the box's query at the press, not the one drawn
+	// (R4-add-flow-2): hx-include, never a q baked into its URL.
+	include := `hx-include="[data-add-search] input[name=&#39;q&#39;]:not(:placeholder-shown), [data-add-kinds]"`
+	requireTag(t, body, `data-add-kind="author"`, `hx-get="/library/books/add"`, include)
+	requireTag(t, body, `data-add-kind="book"`, `hx-get="/library/books/add?kind=book"`, include, `hx-target="#page-body"`)
+	require.NotContains(t, body, `hx-get="/library/books/add?kind=book&amp;q=`, "no stale query rides the switch")
 	require.NotContains(t, body, `hx-vals`, "the tab's own kind rides no hx-vals")
 
 	page = get(t, srv, "/library/books/add?kind=book&q=dune")

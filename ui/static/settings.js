@@ -427,8 +427,7 @@
     var input = row.nextElementSibling;
     if (input && input.matches(PICKER_INPUT)) e.detail.parameters.current = input.value;
   });
-  // The search hides the rows it misses (as livetv.js's data-picker-filter
-  // does, by a lower-cased data-choice-text read once per row); a row its
+  // The search hides the rows it misses (by a lower-cased data-choice-text read once per row); a row its
   // condition hides stays hidden.
   // A search that leaves no row shows the sheet's empty state in the rows'
   // place, "No Results for “q”" (R3-settings-3); the sheet's frame is
@@ -450,6 +449,15 @@
     var title = empty.querySelector('[data-picker-empty-title]');
     if (title) title.textContent = raw ? 'No Results for \u201c' + raw + '\u201d' : 'No Results';
     if (empty.hidden !== !none) empty.hidden = !none;
+  });
+  // A field that opens holding a value to be replaced ([data-select-on-focus], the
+  // Live TV guide picker's) selects it whole as it takes the focus on a pointer
+  // screen, so typing replaces it; a touch screen's caret stays where it is tapped.
+  document.addEventListener('focusin', function (e) {
+    var f = e.target;
+    if (!f || !f.matches || !f.matches('[data-select-on-focus]')) return;
+    if (!window.matchMedia('(pointer: fine)').matches) return;
+    f.select();
   });
   // A tap chooses: the field's input takes the value, the row its name, and
   // a change bubbles from the input, which [data-dynamic] (the Definition

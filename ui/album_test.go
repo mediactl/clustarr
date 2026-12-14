@@ -488,7 +488,7 @@ func TestAlbumInteractiveSearchOpensLidarrsColumnsThroughTheSharedPanel(t *testi
 	require.NotContains(t, results, "<html")
 	requireTag(t, results, `data-search-panel="wish-answered"`, `data-search-phase="Completed"`)
 	require.NotContains(t, results, `hx-trigger="load delay:2s"`, "an answered search stops polling")
-	require.Contains(t, results, "2 results from 1 indexers")
+	require.Contains(t, results, "2 results from 1 indexer")
 	table := requireTag(t, results, `data-release-table`, `data-release-columns="music"`)
 	require.NotEmpty(t, table)
 	for _, head := range []string{">Quality<", ">Size<", ">Age<", ">Indexer<", ">Peers<", ">Score<"} {

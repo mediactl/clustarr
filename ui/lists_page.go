@@ -209,6 +209,8 @@ func (s *Server) streamFragment(w http.ResponseWriter, r *http.Request, event st
 	ticker := time.NewTicker(recheck)
 	defer ticker.Stop()
 
+	ka := newKeepalive()
+	defer ka.Stop()
 	var last string
 	send := func() bool {
 		c, err := fragment(ctx)
@@ -231,12 +233,17 @@ func (s *Server) streamFragment(w http.ResponseWriter, r *http.Request, event st
 		}
 		last = buf.String()
 		flusher.Flush()
+		ka.Sent()
 		return true
 	}
 	for {
 		select {
 		case <-ctx.Done():
 			return
+		case <-ka.C():
+			if !ka.Write(w, flusher) {
+				return
+			}
 		case <-changed:
 			if !send() {
 				return

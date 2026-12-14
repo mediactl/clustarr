@@ -67,7 +67,10 @@ templ AuthorXPage(v AuthorXView) {
 	@Shell(Chrome{Title: v.Item.Title, Crumbs: itemCrumbs(v.Item), Tab: v.Item.Tab, Prev: v.Detail.Prev, Next: v.Detail.Next}) {
 		@selectionBar(SelectionBar{Action: libraryActionURL(v.Item, "rows/bulk"), Verbs: RowVerbs()})
 		@authorXHero(v)
-		<section data-section="books" data-author-books={ fmt.Sprint(len(v.Books)) } class="space-y-3">
+		// The section is the row menu's scope (2026-12-13, R4-item-other-1): a
+		// tile opens its Manage row's menu (data-rm-row), closed disclosure
+		// or not.
+		<section data-section="books" data-author-books={ fmt.Sprint(len(v.Books)) } data-row-menu="books-menu" class="space-y-3">
 			<h2 data-section-header>Books <span class="font-normal text-label-2 tabular-nums">{ fmt.Sprint(len(v.Books)) }</span></h2>
 			// The Books app's shelf (2026-11-28): a grid of covers, a missing
 			// book dimmed with its glyph, its title and year under each; the
@@ -79,7 +82,7 @@ templ AuthorXPage(v AuthorXView) {
 			</div>
 			@collapsible.Collapsible() {
 				@manageDisclosure("Manage Books")
-				@collapsible.Content(collapsible.ContentProps{Class: "children mt-2 overflow-hidden panel", Attributes: templ.Attributes{"data-row-menu": "books-menu"}}) {
+				@collapsible.Content(collapsible.ContentProps{Class: "children mt-2 overflow-hidden panel"}) {
 					@BookRows(v.Books)
 				}
 			}
@@ -89,9 +92,10 @@ templ AuthorXPage(v AuthorXView) {
 	}
 }
 
-// bookTile is one book of an author's cover grid.
+// bookTile is one book of an author's cover grid; a right-click or a
+// long-press opens its Manage row's menu (data-rm-row, rowmenu.js).
 templ bookTile(b BookRow) {
-	<a href={ templ.URL(b.URL()) } preload="mouseover" data-book-tile={ b.Name } data-monitored={ fmt.Sprintf("%t", cards.LeafWanted(b.Monitored, b.Phase)) } data-parallax class="group/tile min-w-0">
+	<a href={ templ.URL(b.URL()) } preload="mouseover" data-book-tile={ b.Name } data-rm-row={ b.Ref() } data-monitored={ fmt.Sprintf("%t", cards.LeafWanted(b.Monitored, b.Phase)) } data-parallax class="group/tile min-w-0">
 		// The art is its slot (style guide §7.5): the Skeleton under the
 		// cover while it loads; without one, the tile and the title under
 		// the glyph; once it fails, the tile and the glyph.

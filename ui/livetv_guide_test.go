@@ -129,6 +129,7 @@ func TestGuidePageDrawsTheTilesAroundNow(t *testing.T) {
 	// The request's target, swap and provider are the canvas's.
 	assert.Contains(t, nfl, `hx-get="/livetv/guide/programme?channel=1001&amp;off=0&amp;start=2026-10-27T19:00:00Z"`)
 	assert.NotContains(t, nfl, "hx-target")
+	assert.Contains(t, nfl, `data-sheet-title="NFL Football"`, "the pending frame reads the title the sheet will have")
 	requireTag(t, body, `id="guide-canvas"`, `hx-target="#guide-dialog"`, `hx-swap="innerHTML"`, `hx-vals="{&#34;provider&#34;:&#34;media/argon-tv&#34;}"`)
 	assert.Contains(t, nfl, "left:450px", "19:00 is 60 minutes into 18:00-24:00, at 7.5 px a minute")
 	assert.Contains(t, nfl, "width:448px")
