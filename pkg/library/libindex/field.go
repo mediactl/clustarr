@@ -33,7 +33,11 @@ import (
 // to what its extractor answers for the same object: the indexer then
 // rebuilds that index alone. TestAnIndexVersionMovesWithItsOutput holds it
 // (the architect's condition on the ADR-0025 batch's D-2).
-var Versions = map[string]int{}
+var Versions = map[string]int{
+	// 2 (2026-12-14): an audiobook is also filed under its title without
+	// Audible's ", Book N" (identity.WithoutBookNumber).
+	"Audiobook/rssmatcher.clustarr.io/audiobook-author-title": 2,
+}
 
 // Version is the version of kind's index name.
 func Version(kind, name string) int {

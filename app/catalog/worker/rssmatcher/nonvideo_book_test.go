@@ -78,6 +78,13 @@ func TestEveryWayAnIndexerNamesABookFindsIt(t *testing.T) {
 		"Albert Camus - The Fall (retail) (epub)":                          "fall",
 		"Albert Camus - The Plague (retail) (epub)":                        "",
 		"The Plague - Albert Camus":                                        "",
+		// Names no shape reads (2026-12-14): found by the title they hold.
+		"Albert.Camus.The.Stranger.2012.Retail.EPUB": "stranger",
+		"The.Stranger.Albert.Camus.epub":             "stranger",
+		"Albert.Camus.The.Fall.RETAIL.EPUB-CTO":      "fall",
+		"Albert.Camus.The.Plague.2012.Retail.EPUB":   "",
+		"Albert.Camus.The.Stranger.Beside.Me.EPUB":   "", // the title goes on
+		"Stranger.2012.Retail.EPUB":                  "", // a short title and no author
 	} {
 		t.Run(title, func(t *testing.T) {
 			rel := rss.ProjectRelease(torznab.Release{
@@ -91,6 +98,71 @@ func TestEveryWayAnIndexerNamesABookFindsIt(t *testing.T) {
 				return
 			}
 			assert.Equal(t, []commonv1.MediaRef{{Kind: commonv1.MediaKindBook, Name: want}}, refs)
+		})
+	}
+}
+
+// TestAnAudiobookNoShapeReadsIsFoundByItsTitle: the names nzbgeek and
+// nzb-life held on 2026-12-14 for the audiobooks wanted on talos, each
+// built by the index's own projection (owner: "The name parser for
+// audiobooks/books should be as robust as movies/tv"). None has the
+// " - " or " by " a shape needs, so the release carries no author and title
+// and matched nothing from the feed; it now keeps its kind and is found
+// by the title its name holds, judged as a search's decision reads it.
+func TestAnAudiobookNoShapeReadsIsFoundByItsTitle(t *testing.T) {
+	scheme := runtime.NewScheme()
+	require.NoError(t, catalogv1alpha1.AddToScheme(scheme))
+	b := fake.NewClientBuilder().WithScheme(scheme)
+	for _, ix := range FieldIndexes() {
+		b = b.WithIndex(ix.Object, ix.Name, ix.Extract)
+	}
+	audiobook := func(name, title, author string, narrators ...string) *catalogv1alpha1.Audiobook {
+		return &catalogv1alpha1.Audiobook{
+			Namespace: "ns", Name: name,
+			Status: catalogv1alpha1.AudiobookStatus{Metadata: &catalogv1alpha1.AudiobookMetadata{
+				Title: title, Authors: []catalogv1alpha1.NamedRef{{Name: author}}, Narrators: narrators,
+			}},
+		}
+	}
+	unmonitored := audiobook("hallows", "Harry Potter and the Deathly Hallows (Full-Cast Edition)", "J.K. Rowling")
+	unmonitored.Spec.Monitored = new(false)
+	c := b.WithObjects(
+		audiobook("goblet", "Harry Potter and the Goblet of Fire", "J.K. Rowling"),
+		audiobook("goblet-full-cast", "Harry Potter and the Goblet of Fire (Full-Cast Edition)", "J.K. Rowling"),
+		audiobook("phoenix", "Harry Potter and the Order of the Phoenix (Full-Cast Edition)", "J.K. Rowling"),
+		audiobook("prince", "Harry Potter and the Half-Blood Prince (Full-Cast Edition)", "J.K. Rowling"),
+		audiobook("sorcerers", "Harry Potter and the Sorcerer\u2019s Stone (Full-Cast Edition)", "J.K. Rowling"),
+		audiobook("hobbit", "The Hobbit", "J.R.R. Tolkien", "Andy Serkis"),
+		unmonitored,
+	).Build()
+
+	for title, want := range map[string]string{
+		"Book.4-Harry.Potter.and.the.Goblet.of.Fire.[Full-Cast.Edition].[2026]":                                       "goblet-full-cast", // both are it: the longer title
+		"4 HARRY POTTER AND THE GOBLET OF FIRE":                                                                       "goblet",
+		"Harry.Potter.and.the.Order.of.the.Phoenix.[Full-Cast.Edition]":                                               "phoenix",
+		"J.K. Rowling-05-Harry Potter and the Order of the Phoenix [Full-Cast Edition] [Unabridged Audiobook] [2026]": "phoenix",
+		"6 Harry Potter and the Half-Blood Prince [Full-Cast Edition] by J.K":                                         "prince",
+		"Harry Potter and the Sorcerers Stone [Full-Cast Edition] EAC3-Atmos 6ch-J.K":                                 "sorcerers",
+		"JRRTolkien.The.Hobbit":                                        "hobbit",
+		"J.R.R.Tolkien-The.Hobbit.Unabr-FLAC.[2020]":                   "hobbit",
+		"J.R.R.Tolkien-Lord.of.the.Rings.01-The.Hobbit.Rob.Inglis-PoF": "", // another reader's
+		"J.R.RTolkien.Excerpts.From.The.Hobbit":                        "",
+		"Harry.Potter.Audible.Full.Cast.Edition.M4B":                   "", // the series, no book
+		"Harry.Potter.and.the.Deathly.Hallows.[Full-Cast.Edition]":     "", // not monitored
+		"Harry.Potter.and.the.Chamber.of.Secrets.[Full-Cast.Edition]":  "", // not in the library
+	} {
+		t.Run(title, func(t *testing.T) {
+			rel := rss.ProjectRelease(torznab.Release{
+				Title: title, GUID: title, Categories: []newznab.CategoryID{newznab.CatAudio, newznab.CatAudioAudiobook},
+			}, "nzbgeek", "usenet")
+			require.Equal(t, commonv1.MediaKindAudiobook, rel.Kind)
+			refs, err := matchWith(t.Context(), c, "ns", rel, nil)
+			require.NoError(t, err)
+			if want == "" {
+				assert.Empty(t, refs)
+				return
+			}
+			assert.Equal(t, []commonv1.MediaRef{{Kind: commonv1.MediaKindAudiobook, Name: want}}, refs)
 		})
 	}
 }

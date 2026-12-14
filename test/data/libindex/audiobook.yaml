@@ -55,3 +55,15 @@ metadata:
 spec:
   bookRef: guards-guards-book
   qualityProfileRef: audio
+---
+apiVersion: catalog.clustarr.io/v1alpha1
+kind: Audiobook
+metadata:
+  name: way-of-kings-numbered
+  namespace: media
+spec:
+  asin: B003ZWFO7E
+  qualityProfileRef: audio
+status:
+  phase: Wanted
+  metadata: {title: "The Way of Kings, Book 1", authors: [{name: Brandon Sanderson}], narrators: [Kate Reading, Michael Kramer]}
