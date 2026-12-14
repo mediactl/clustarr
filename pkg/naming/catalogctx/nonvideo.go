@@ -196,6 +196,27 @@ func PartNumbers(parts []Part) []int32 {
 	return numbers
 }
 
+// MaxNamedNarrators is the most narrators an audiobook's folder and file
+// are named by (NarratorToken).
+const MaxNamedNarrators = 3
+
+// NarratorToken is what {Narrator} renders for an audiobook read by
+// narrators: their names, comma-joined, and nothing for a cast -- more than
+// MaxNamedNarrators of them. The token tells one recording of a book from
+// another by who reads it, which a reader or two does and a cast list does
+// not: a full-cast edition's 15 names filled the folder's name and the
+// file's to the 255-byte limit, the cut took the extension (see joinUnder)
+// and would take a many-part book's part number, the one thing that tells
+// its parts apart (owner, 2026-12-13: "the whole cast should not go in the
+// name"). Every place that fills naming.Context.Narrator calls this: the
+// Audiobook controller's folder, the import's, and Audiobook below.
+func NarratorToken(narrators []string) string {
+	if len(narrators) > MaxNamedNarrators {
+		return ""
+	}
+	return strings.Join(narrators, ", ")
+}
+
 // Audiobook is the naming context of one part of ab: number is the part's
 // place among the Audiobook's parts in play order, 1..n, and 0 for a
 // one-file audiobook (PartNumbers) -- what {PartNumber} renders, never the
@@ -204,9 +225,9 @@ func PartNumbers(parts []Part) []int32 {
 // with their own count -- the import's placed files, the MediaFiles
 // mediafile.audiobookPartNumber listed -- so number and count come from
 // one read, never from a count the Audiobook's next pass writes. ok is
-// false until the title has arrived. Authors and narrators each collapse
-// onto one token, comma-joined, as the Audiobook controller's own folder
-// context does.
+// false until the title has arrived. Authors collapse onto one token,
+// comma-joined, and narrators onto NarratorToken's, as the Audiobook
+// controller's own folder context does.
 func Audiobook(ab *catalogv1alpha1.Audiobook, number int32) (naming.Context, bool) {
 	meta := ab.Status.Metadata
 	if meta == nil || meta.Title == "" {
@@ -220,7 +241,7 @@ func Audiobook(ab *catalogv1alpha1.Audiobook, number int32) (naming.Context, boo
 		Kind:       commonv1.MediaKindAudiobook,
 		BookTitle:  meta.Title,
 		AuthorName: strings.Join(names, ", "),
-		Narrator:   strings.Join(meta.Narrators, ", "),
+		Narrator:   NarratorToken(meta.Narrators),
 		Year:       ReleaseYear(meta.ReleaseDate),
 		PartNumber: int(number),
 		PartCount:  int(ab.Status.PartCount),

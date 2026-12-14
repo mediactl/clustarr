@@ -354,6 +354,10 @@ func (w *Worker) loadNonVideo(ctx context.Context, ns string, root *catalogv1alp
 			}
 			if m := ab.Status.Metadata; m != nil {
 				c.Year = fileimport.ReleaseYear(m.ReleaseDate)
+				// Every narrator, not catalogctx.NarratorToken: a folder is
+				// named by the title alone for a cast, which the title
+				// reading matches, and one written before 2026-12-13 by
+				// the title and every narrator, which this one does.
 				narrators := strings.Join(m.Narrators, ", ")
 				c.Titles = append(c.Titles, m.Title)
 				if m.Subtitle != "" {

@@ -127,6 +127,20 @@ func nonVideoNamingFixture(t *testing.T) client.Client {
 				Series:    &catalogv1alpha1.SeriesLink{Series: "Discworld", Position: "8"},
 			}},
 		},
+		&catalogv1alpha1.Audiobook{
+			// A full-cast edition, the owner's of 2026-12-13 in shape: 15
+			// narrators, whom the folder and the file are not named by
+			// (catalogctx.NarratorToken).
+			ObjectMeta: namingMeta("cast-audio"),
+			Spec:       catalogv1alpha1.AudiobookSpec{ASIN: "B001", RootFolderRef: "audiobooks", QualityProfileRef: "m4b"},
+			Status: catalogv1alpha1.AudiobookStatus{PartCount: 12, Metadata: &catalogv1alpha1.AudiobookMetadata{
+				Title:       "A Book and the Chamber of Parts (Full-Cast Edition)",
+				Authors:     []catalogv1alpha1.NamedRef{{Name: "An Author"}},
+				Narrators:   fullCast(15),
+				Series:      &catalogv1alpha1.SeriesLink{Series: "A Series (Full-Cast Editions)", Position: "2"},
+				ReleaseDate: namingDate(2025, time.December, 16),
+			}},
+		},
 		&catalogv1alpha1.Comic{
 			ObjectMeta: namingMeta("saga"),
 			Spec: catalogv1alpha1.ComicSpec{
@@ -138,6 +152,15 @@ func nonVideoNamingFixture(t *testing.T) client.Client {
 		&catalogv1alpha1.Issue{ObjectMeta: namingMeta("saga-001"), Spec: catalogv1alpha1.IssueSpec{ComicRef: "saga", Number: "001"}},
 	}
 	return fake.NewClientBuilder().WithScheme(k8s.MustNewScheme()).WithObjects(objs...).Build()
+}
+
+// fullCast is n narrators' names.
+func fullCast(n int) []string {
+	cast := make([]string, n)
+	for i := range cast {
+		cast[i] = fmt.Sprintf("Narrator Number %02d Of The Cast", i+1)
+	}
+	return cast
 }
 
 // TestImportPlacesNonVideoFilesWhereTheRenameWould is the non-video kinds'
@@ -192,6 +215,25 @@ func TestImportPlacesNonVideoFilesWhereTheRenameWould(t *testing.T) {
 			want: "/data/audiobooks/Terry Pratchett/Discworld/8 - Guards! Guards! Nigel Planer/8 - Guards! Guards! Nigel Planer (07).m4b",
 		},
 		{
+			name:   "a full-cast audiobook by its title, not its cast",
+			target: importtarget.ImportTarget{Kind: commonv1.MediaKindAudiobook, Name: "cast-audio"},
+			rel:    "A.Book.and.the.Chamber.of.Parts.m4b",
+			mi:     &commonv1.MediaInfo{Container: "mov,mp4,m4a,3gp,3g2,mj2"},
+			want: "/data/audiobooks/An Author/A Series (Full-Cast Editions)/2 - 2025 - A Book and the Chamber of Parts (Full-Cast Edition)" +
+				"/2 - 2025 - A Book and the Chamber of Parts (Full-Cast Edition).m4b",
+		},
+		{
+			// The cast in the name ran it past the 255-byte limit, and the
+			// cut took the part number with the extension: twelve parts,
+			// one path.
+			name:   "a full-cast audiobook's part by its number",
+			target: importtarget.ImportTarget{Kind: commonv1.MediaKindAudiobook, Name: "cast-audio"},
+			rel:    "CD1/part 07.m4b", frozen: schema.FrozenFields{PartIndex: 1007}, part: audiobookPart{number: 7, count: 12},
+			mi: &commonv1.MediaInfo{Container: "mov,mp4,m4a,3gp,3g2,mj2"},
+			want: "/data/audiobooks/An Author/A Series (Full-Cast Editions)/2 - 2025 - A Book and the Chamber of Parts (Full-Cast Edition)" +
+				"/2 - 2025 - A Book and the Chamber of Parts (Full-Cast Edition) (07).m4b",
+		},
+		{
 			name:   "an issue of a trade paperback run",
 			target: importtarget.ImportTarget{Kind: commonv1.MediaKindIssue, Name: "saga-001"},
 			rel:    "Saga 001 (2012) (Digital).cbz",
@@ -222,7 +264,7 @@ func TestImportPlacesNonVideoFilesWhereTheRenameWould(t *testing.T) {
 				},
 			}
 			var loopReader client.Reader = c
-			if tc.part.number > 0 {
+			if tc.part.number > 0 || tc.target.Kind == commonv1.MediaKindAudiobook {
 				siblings := []client.Object{}
 				for i := int32(1); i < tc.part.number; i++ {
 					siblings = append(siblings, &catalogv1alpha1.MediaFile{

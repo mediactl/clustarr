@@ -76,6 +76,28 @@ func TestNamingContextJoinsMultipleAuthorsAndNarrators(t *testing.T) {
 	assert.Equal(t, "Nigel Planer, Some Narrator", ctx.Narrator)
 }
 
+// TestNamingContextNamesNoCast: the folder is named by a reader or three
+// and by no cast (catalogctx.NarratorToken; owner, 2026-12-13: "the whole
+// cast should not go in the name"), and the context the folder is rendered
+// from carries the narrator token the file path's does
+// (catalogctx.Audiobook), so status.path stays the directory of every part.
+func TestNamingContextNamesNoCast(t *testing.T) {
+	cast := []string{"One", "Two", "Three", "Four"}
+	for _, narrators := range [][]string{nil, cast[:1], cast[:3], cast, append(cast, cast...)} {
+		meta := &catalogv1alpha1.AudiobookMetadata{Title: "A Book", Narrators: narrators}
+		ctx := namingContext(catalogv1alpha1.AudiobookSpec{}, meta)
+		want := strings.Join(narrators, ", ")
+		if len(narrators) > catalogctx.MaxNamedNarrators {
+			want = ""
+		}
+		assert.Equal(t, want, ctx.Narrator, "%d narrators", len(narrators))
+
+		file, ok := catalogctx.Audiobook(&catalogv1alpha1.Audiobook{Status: catalogv1alpha1.AudiobookStatus{Metadata: meta}}, 0)
+		require.True(t, ok)
+		assert.Equal(t, file.Narrator, ctx.Narrator, "%d narrators: the folder's token is the file's", len(narrators))
+	}
+}
+
 func TestJoinNames(t *testing.T) {
 	assert.Equal(t, "", joinNames(nil))
 	assert.Equal(t, "A", joinNames([]catalogv1alpha1.NamedRef{{Name: "A"}}))

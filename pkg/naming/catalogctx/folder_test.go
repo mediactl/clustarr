@@ -462,29 +462,13 @@ func TestItemFolderDegrades(t *testing.T) {
 // TestAFileKeepsItsExtensionWhateverItsNameIsCutTo: every kind's file
 // path, rendered from an object whose names run past the 255-byte
 // component limit, is a name within the limit that still ends in the
-// file's extension, in the folder the kind's folder rule names, and a
-// fixed point of the sanitizer. The audiobook is the owner's of
-// 2026-12-13 in shape: a full-cast edition, whose 15 narrators the preset
-// puts in the folder's name and the file's ("{Book Title}{ Narrator}"). It
-// was imported as 255 bytes of title and cast without ".m4b" -- the name
-// and the extension were joined first and cut as one string -- and Plex's
-// music scanner, which takes a file by its extension, listed the book's
-// folder as empty.
+// file's extension, and a fixed point of the sanitizer. The owner's first
+// audiobook (2026-12-13) was imported as 255 bytes of title and cast
+// without ".m4b" -- the name and the extension were joined first and cut
+// as one string -- and Plex's music scanner, which takes a file by its
+// extension, listed the book's folder as empty.
 func TestAFileKeepsItsExtensionWhateverItsNameIsCutTo(t *testing.T) {
 	long := strings.Repeat("Long ", 78)
-	cast := make([]string, 15)
-	for i := range cast {
-		cast[i] = fmt.Sprintf("Narrator Number %02d Of The Cast", i+1)
-	}
-	fullCast := func(parts int32) *catalogv1alpha1.Audiobook {
-		return &catalogv1alpha1.Audiobook{Status: catalogv1alpha1.AudiobookStatus{PartCount: parts, Metadata: &catalogv1alpha1.AudiobookMetadata{
-			Title:       "A Book and the Chamber of Parts (Full-Cast Edition)",
-			Authors:     []catalogv1alpha1.NamedRef{{Name: "An Author"}},
-			Narrators:   cast,
-			Series:      &catalogv1alpha1.SeriesLink{Series: "A Series (Full-Cast Editions)", Position: "2"},
-			ReleaseDate: utcDate(2025, time.December, 16),
-		}}}
-	}
 
 	for name, render := range map[string]func(t *testing.T) (file, ext string){
 		"movie": func(t *testing.T) (string, string) {
@@ -537,29 +521,17 @@ func TestAFileKeepsItsExtensionWhateverItsNameIsCutTo(t *testing.T) {
 			require.NoError(t, err)
 			return file, ".cbz"
 		},
-		"a full-cast audiobook": func(t *testing.T) (string, string) {
+		"audiobook": func(t *testing.T) (string, string) {
 			t.Helper()
 			root := rootFolder("/data/media/audio", catalogv1alpha1.RootFolderKindAudiobook)
-			ab := fullCast(0)
+			ab := audiobookTitled(long)
 			c, ok := catalogctx.Audiobook(ab, 0)
 			require.True(t, ok)
-			require.Greater(t, len(c.Narrator), naming.DefaultMaxComponentBytes, "the cast alone is over the limit")
 			file, err := catalogctx.AudiobookFilePath(root, ab, c, ".m4b")
 			require.NoError(t, err)
 			folder, err := catalogctx.ItemFolder(root, commonv1.MediaKindAudiobook, ab.Spec.Folder, c)
 			require.NoError(t, err)
 			assert.Equal(t, folder, filepath.Dir(file), "in the audiobook's folder")
-			assert.InDelta(t, naming.DefaultMaxComponentBytes, len(filepath.Base(folder)), 8, "the folder's name was over the limit too, and is cut as a folder is")
-			return file, ".m4b"
-		},
-		"a full-cast audiobook's part": func(t *testing.T) (string, string) {
-			t.Helper()
-			root := rootFolder("/data/media/audio", catalogv1alpha1.RootFolderKindAudiobook)
-			ab := fullCast(12)
-			c, ok := catalogctx.Audiobook(ab, 7)
-			require.True(t, ok)
-			file, err := catalogctx.AudiobookFilePath(root, ab, c, ".m4b")
-			require.NoError(t, err)
 			return file, ".m4b"
 		},
 	} {
@@ -571,6 +543,60 @@ func TestAFileKeepsItsExtensionWhateverItsNameIsCutTo(t *testing.T) {
 			assert.Greater(t, len(base), naming.DefaultMaxComponentBytes-8, "the name was over the limit and keeps what fits")
 			assert.Equal(t, file, naming.SanitizePath(file, naming.DefaultSanitizeOptions()), "a fixed point of the sanitizer")
 		})
+	}
+}
+
+// TestACastIsNotInAnAudiobooksName: an audiobook's folder and file are
+// named by its narrators while they are few enough to tell one recording
+// from another, and by none of a cast (NarratorToken; owner, 2026-12-13:
+// "the whole cast should not go in the name"). A full-cast edition's 15
+// names ran the name to the 255-byte limit, where the cut took the
+// extension and, of a many-part book, the part number: twelve parts
+// rendered one path.
+func TestACastIsNotInAnAudiobooksName(t *testing.T) {
+	assert.Empty(t, catalogctx.NarratorToken(nil))
+	assert.Equal(t, "A", catalogctx.NarratorToken([]string{"A"}))
+	assert.Equal(t, "A, B, C", catalogctx.NarratorToken([]string{"A", "B", "C"}))
+	assert.Empty(t, catalogctx.NarratorToken([]string{"A", "B", "C", "D"}))
+
+	root := rootFolder("/data/media/audio", catalogv1alpha1.RootFolderKindAudiobook)
+	book := func(narrators int, parts int32) *catalogv1alpha1.Audiobook {
+		cast := make([]string, narrators)
+		for i := range cast {
+			cast[i] = fmt.Sprintf("Narrator %02d", i+1)
+		}
+		return &catalogv1alpha1.Audiobook{Status: catalogv1alpha1.AudiobookStatus{PartCount: parts, Metadata: &catalogv1alpha1.AudiobookMetadata{
+			Title:       "A Book (Full-Cast Edition)",
+			Authors:     []catalogv1alpha1.NamedRef{{Name: "An Author"}},
+			Narrators:   cast,
+			Series:      &catalogv1alpha1.SeriesLink{Series: "A Series", Position: "2"},
+			ReleaseDate: utcDate(2025, time.December, 16),
+		}}}
+	}
+	const folder = "/data/media/audio/An Author/A Series/2 - 2025 - A Book (Full-Cast Edition)"
+	for _, tc := range []struct {
+		name      string
+		narrators int
+		parts     int32
+		part      int32
+		want      string
+	}{
+		{"one reader", 1, 0, 0, folder + " Narrator 01/2 - 2025 - A Book (Full-Cast Edition) Narrator 01.m4b"},
+		{"three readers", 3, 0, 0, folder + " Narrator 01, Narrator 02, Narrator 03/2 - 2025 - A Book (Full-Cast Edition) Narrator 01, Narrator 02, Narrator 03.m4b"},
+		{"four are a cast", 4, 0, 0, folder + "/2 - 2025 - A Book (Full-Cast Edition).m4b"},
+		{"fifteen", 15, 0, 0, folder + "/2 - 2025 - A Book (Full-Cast Edition).m4b"},
+		{"a cast's seventh part", 15, 12, 7, folder + "/2 - 2025 - A Book (Full-Cast Edition) (07).m4b"},
+		{"a cast's twelfth part", 15, 12, 12, folder + "/2 - 2025 - A Book (Full-Cast Edition) (12).m4b"},
+	} {
+		ab := book(tc.narrators, tc.parts)
+		c, ok := catalogctx.Audiobook(ab, tc.part)
+		require.True(t, ok, tc.name)
+		got, err := catalogctx.AudiobookFilePath(root, ab, c, ".m4b")
+		require.NoError(t, err, tc.name)
+		assert.Equal(t, tc.want, got, tc.name)
+		dir, err := catalogctx.ItemFolder(root, commonv1.MediaKindAudiobook, ab.Spec.Folder, c)
+		require.NoError(t, err, tc.name)
+		assert.Equal(t, filepath.Dir(got), dir, "%s: the folder rule's folder", tc.name)
 	}
 }
 
