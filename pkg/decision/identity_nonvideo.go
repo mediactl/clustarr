@@ -148,15 +148,22 @@ func bookRejection(id Identity, idx identityIndex, p *release.ParsedRelease) *co
 		r := newRejection(ReasonUnknownItem, "release title %q names no author and title", p.Title)
 		return &r
 	}
+	title := namePart{
+		noun: "title", nouns: "titles", item: id.Titles, itemKeys: idx.titles,
+		release: p.Title, releaseKeys: releaseTitleKeys(p),
+	}.fact()
+	if p.Book.NoAuthor {
+		// A name that gives no author, read as the book the search asked
+		// for (bookNamed, which holds it to a long title): its title is
+		// all there is to compare.
+		return verdict(title)
+	}
 	straight := verdict(
 		namePart{
 			noun: "author", nouns: "authors", item: id.Creators, itemKeys: idx.creators,
 			release: p.Book.Author, releaseKeys: releaseCreatorKeys(p.Book.Author),
 		}.fact(),
-		namePart{
-			noun: "title", nouns: "titles", item: id.Titles, itemKeys: idx.titles,
-			release: p.Title, releaseKeys: releaseTitleKeys(p),
-		}.fact(),
+		title,
 	)
 	if straight == nil || p.Book.Author == "" || p.Book.Title == "" {
 		return straight

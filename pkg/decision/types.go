@@ -312,6 +312,12 @@ type Identity struct {
 	// audiobook's authors. A release must name one of them
 	// (identity_nonvideo.go). Unused for video and for an issue.
 	Creators []string
+	// Narrators names who reads an audiobook (status.metadata.narrators).
+	// A narrator is not a creator and identifies no book: the name is only
+	// what may stand after a title the release already carries ("Author -
+	// Title - Narrator", bookNamed), where any other name is taken for the
+	// title going on.
+	Narrators []string
 	// Issue is an issue target's number exactly as Issue.spec.number carries
 	// it ("12", "12.5", "Annual 1"); for a manga Comic, the chapter number.
 	// Compared numerically where both sides are numbers ("050" is 50), and

@@ -488,6 +488,89 @@ with the plan's per-task "Done" notes naming every leftover). The shape:
     built-in audiobook profile approves it at M4B), `TestMatchBook`. Each
     was falsified: the old parser, no title-with-group reading, the
     scanner's single reading.
+- **A book's release is also read against the book searched for
+  (2026-12-14). Built, not deployed.** Owner: "Determine why audiobook
+  searches for \"Harry Potter and the Goblet of Fire (Full-Cast Edition)\"
+  return no results", then "The name parser for audiobooks/books should be
+  as robust as movies/tv". Five Full-Cast Editions were wanted on talos and
+  nzbgeek held every one (nzb-life none of the five); two things kept each
+  from being taken.
+  - **The query named the author.** `"<author> <title>"` is all a book
+    search asked, and an indexer answers the names that hold every word.
+    nzbgeek's only Goblet of Fire posts are
+    `Book.4-Harry.Potter.and.the.Goblet.of.Fire.[Full-Cast.Edition].[2026]`:
+    no author, so nothing came back, and the title alone finds both. A
+    book's and an audiobook's search now asks a second request, the title
+    alone (`search.bookTitleAlone`, every search, the release index too).
+    The same day a person's search for "Harry Potter and the Sorcerer's
+    Stone, Book 1" answered nothing: Audible's ", Book N" is in no
+    release's name. It is the same book, so the title without it is one of
+    the item's titles and the one asked for (`identity.WithoutBookNumber`).
+  - **No shape read the names.** Of the six names nzbgeek held for the five
+    books, five were `UnableToParse` (no " - ", no " by ") and one
+    `WrongItem` ("... by J.K", cut short inside the author). The second
+    reading is Readarr's `ParseBookTitleWithSearchCriteria`: find the
+    searched book inside the name. `decision.bookNamed` (the rule is at its
+    top) takes a name when one of the item's titles is in it whole
+    (`titleKey` over `release.BookWords`), nothing but the author and the
+    book's number stands before it (with the author named, a series and its
+    number too), and after it nothing, a tag, "by" and the author, a
+    narration, one of the item's own narrators or a bracketed group. "by"
+    another name is another author's; a title that goes on ("Dune Messiah",
+    "Dune 2") is another book, and so is another reader's name. It is
+    tried when `release.Parse` fails or its reading is not the item's, in
+    `evaluateOne` beside `seriesBatch`; the item-state stage reads such a
+    title by what the search read it as (`ParseForItemState`, as before).
+  - **A name with no author is the item's when its title is three words or
+    more** (`minUnauthoredTitleWords`, stop words aside). Mine, flagged to
+    the owner: Readarr takes no release without its author, and half of
+    the posts above name none. "Dune.2021.Audiobook.MP3" stays refused.
+  - **The Hobbit, added the same morning, failed the same way.** Its
+    search (07:23Z) was answered with ten releases and approved none
+    (the Sorcerer's Stone's, a minute before, with none at all). The post of the wanted reading's own
+    day, `J.R.R.Tolkien-The.Hobbit.Unabr-FLAC.[2020]`, ends its title on a
+    tag no vocabulary had: "Unabr" is now a tag word of `parseBook` too
+    (`bookTagWords`, and it sets `Unabridged`). The item's readers are in
+    its identity (`Identity.Narrators`, `status.metadata.narrators`), never
+    as creators: "...The.Hobbit.Rob.Inglis-PoF" is refused for an item
+    Andy Serkis reads and would be taken for one Rob Inglis reads. An
+    author misspelt ("Tolkein") stays refused: no reading here is fuzzy.
+  - **What the two indexers held, judged (2026-12-14).** Both requests of
+    the seven wanted audiobooks were asked of nzbgeek and nzb-life and
+    every name answered was run through `decision.Evaluate` under the
+    built-in audiobook profile (a scratch test, the names as data). The
+    author-and-title request returned nothing for the six Harry Potter
+    books; the title alone returned a name for five of them, each approved
+    (Goblet of Fire, Order of the Phoenix twice, Half-Blood Prince, Deathly
+    Hallows, Sorcerer's Stone). The Hobbit: four approved (three of them
+    the FLAC of 2020), eleven refused: the translations, the BBC's
+    dramatisation, excerpts, Rob Inglis's reading, the misspelt author.
+    Prisoner of Azkaban: nothing returned (below).
+  - **An edition in the item's title still binds it:** the Full-Cast item
+    refuses "4 HARRY POTTER AND THE GOBLET OF FIRE", and an item with the
+    plain title takes any name of it, a bracketed edition included, as
+    before. Whether an edition item may fall back to any production is the
+    owner's open question of the same day (the model would be the Album's
+    `spec.anyReleaseOk`).
+  - **Not covered.** The RSS matcher and the root scan still read a name
+    by its shape alone (`matchAudiobook`, `rescan.MatchBook`): a new post
+    with such a name is found by the item's next search, not from the
+    feed. nzbgeek answers neither request for the one Full-Cast Prisoner of
+    Azkaban it holds
+    (`J.K.Rowling.Harry.Potter.and.the.Prisoner.of.Azkaban.Full.Cast.Edition.2026.WEB.AAC.AUDiOBOOK-SOCiAL-AsRequested`,
+    returned for "Prisoner of Azkaban Full Cast Edition" and for "Harry
+    Potter Full Cast Edition" but not for the title whole); the reading
+    takes it when it is listed.
+  - **Tests:** `TestABookIsReadAgainstTheBookSearchedFor` (the names the two
+    indexers held, and what stays refused),
+    `TestABookReadAgainstItsSearchKeepsWhatItsNameSays`, `TestBookWords`,
+    `TestIsBookNameTagLeavesTitleWordsToParseBook`, `TestNamedBook`,
+    `TestABookIsAskedForByItsTitleAloneToo`,
+    `TestAnAudiobookIsKnownWithoutItsSeriesNumber`. Falsified: with the
+    reading off every accepted name fails; without the title's end, the
+    head rule and the short-title rule, the refusals of each fail; without
+    the narrator rule and without "Unabr", the names that need them fail.
+    The two request tests were not falsified.
 
 ## Parity audit, 2026-12-03
 
