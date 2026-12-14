@@ -1711,6 +1711,40 @@ recorded here.
   those five, one `manifest.json.partial: no such file` around a restart
   (2026-12-08, completed five hours later), Picturing Elizabeth twice,
   and the two Alaska State Troopers sets.
+- **One NZB grabbed by two owners is one transfer, and only the first
+  import finds its files (found 2026-12-14, NOT fixed).** Owner: "Determine
+  why transmetropolitan issue downloads are unable to import: ... content
+  root ".../comic/transmetropolitan-75efcbdabf-047460172e" is not
+  accessible". Three things stack, read on talos:
+  - *Selection.* Seven ComicVine volumes are named "Transmetropolitan"
+    (5989 DC 1997, 60 issues; 147240 Urban 2014; 117237 DC 2019; 178909;
+    171556; 171558; 38942). A Comic's volume search has no year check
+    (`identityRejection`, D10) and `grabplan.issueFacts` attributes each
+    release to the Issue of its number alone, so every volume's answer
+    approved the same 51 of 149 releases and "Transmetropolitan 04 (1997)"
+    became issue 4 of five volumes whose issue 4 is dated 2015 or 2020. The
+    per-issue search does check the year (it approved none for them).
+  - *Engine.* `usenet.Client.Add` returns the job whose id, the payload's
+    hash, is the new payload's, whatever name it runs under. The first
+    owner's job finished and its import moved the file out and removed the
+    folder (21:22:52Z); each later owner's add adopted the finished job and
+    its record read done, `outputPath` the first owner's folder,
+    `startedAt` before its own `grabbedAt`. Its import: files=0, then "is
+    not accessible" four times, then held a day. "Adding it again" adopts
+    the same job again, and nothing removes it: the first owner's remove no
+    longer matches the journal's uid. Four finished comic jobs sat in the
+    engine's scratch the next day with no output.
+  - *Folder.* All seven volumes' path is `/data/media/comics/Transmetropolitan`:
+    an import replaces another volume's file in place (the recycle bin
+    holds "Transmetropolitan c004-2.cbr"), up to four volumes' MediaFiles
+    name one file, and deleting a volume with its files is refused for the
+    others' (`librarydelete`, five times on 2026-12-13).
+  A person's pick of the same release for the same owner does nothing: its
+  entry id (owner and GUID) is the held entry's, so the plan answers "the
+  release is already a grab of the owner" and the Search's
+  `status.grabbed` names the old entry. How to tell: an entry Completed a
+  second after it was grabbed, `outputPath` under another owner's entry id,
+  and no "usenet download complete" for it.
 - **A file the import ran out of time to judge is retried, never imported
   by name (2026-11-27).** `fileimport.probeVideo` treated every probe
   failure but "not media" as harmless -- "could not probe the file;
