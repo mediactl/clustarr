@@ -30,10 +30,13 @@ import (
 	"github.com/mediactl/clustarr/ui/components/button"
 	"github.com/mediactl/clustarr/ui/components/checkbox"
 	"github.com/mediactl/clustarr/ui/components/dialog"
+	"github.com/mediactl/clustarr/ui/components/dropdownmenu"
+	"github.com/mediactl/clustarr/ui/components/empty"
 	"github.com/mediactl/clustarr/ui/components/field"
 	"github.com/mediactl/clustarr/ui/components/icon"
 	"github.com/mediactl/clustarr/ui/components/item"
 	"github.com/mediactl/clustarr/ui/components/menubar"
+	"github.com/mediactl/clustarr/ui/components/skeleton"
 	"github.com/mediactl/clustarr/ui/components/toast"
 	"github.com/mediactl/clustarr/ui/components/toggle"
 	"github.com/mediactl/clustarr/ui/components/tooltip"
@@ -69,22 +72,34 @@ import (
 // moves are the root folders the bulk bar's Move offers: the other
 // library's, on TV and Anime; none draws no Move.
 templ Library(tab cards.Tab, page LibraryPage, tb LibraryToolbar, rootFolders []*pb.RootFolder, jumpsFor []Jump, moves []AddOption) {
-	@Shell(Chrome{Title: "Library", Crumbs: []Crumb{{Label: "Library", Href: "/library"}, {Label: tabLabel(tab)}}, Tab: tab, HideScrollbar: true}) {
+	@Shell(Chrome{Title: "Library", Crumbs: []Crumb{{Label: "Library", Href: "/library"}, {Label: tabLabel(tab)}}, Tab: tab, HideScrollbar: true, Library: true}) {
 		// hx-history="false": htmx writes no history snapshot while a library
 		// page is in the document (Movies' was 4 MB, about 450 ms at every
 		// navigation away); Back asks the server (2026-12-02).
-		<div id="library-page" class="group/library lg:pr-12" data-tab={ string(tab) } data-query={ tb.Query } hx-history="false">
+		// data-empty-tab: the tab holds nothing at all (not a filter's
+		// nothing), so Select, Filter and Sort have nothing to act on.
+		<div id="library-page" class="group/library lg:pr-12" data-tab={ string(tab) } data-query={ tb.Query } hx-history="false" data-empty-tab?={ tb.Total == 0 }>
 			@libraryToolbar(tab, tb, rootFolders)
 			// The large title and the count under it (2026-11-28, the
 			// Liquid Glass redesign: "1,294 movies", the noun the tab's).
 			<header data-page-header class="mb-(--lead-gap)">
 				<h1>{ tabLabel(tab) }</h1>
-				<p data-page-subtitle class="text-subheadline text-label-2"><span data-filter-count class="tabular-nums" title={ countTitle(tb) } data-noun={ countNoun(tab, 2) }>{ thousands(tb.Shown) }</span> { countNoun(tab, tb.Shown) }</p>
+				<p data-page-subtitle class="text-subheadline text-label-2"><span data-filter-count class="tabular-nums" title={ countTitle(tab, tb) } data-noun={ countNoun(tab, 2) } data-noun-one={ countNoun(tab, 1) }>{ thousands(tb.Shown) }</span> { countNoun(tab, tb.Shown) }</p>
 			</header>
 			// While the page is selecting, the selection bar takes the
 			// toolbar's place (Plex Web's selection screen).
 			@bulkBar(tab, moves)
 			@viewBar(tb)
+			// The A-Z bar, ahead of the grid so the keyboard reaches it
+			// before a thousand cards (2026-12-13, R4-lens-input-4: it was
+			// tab stop 1,351 of 1,400). It is fixed to the screen's edge,
+			// so its place in the markup moves nothing on screen.
+			@jumpBar(jumpsFor)
+			// The fast-scroll handle under 64rem, ahead of the grid so the
+			// keyboard reaches it before a thousand cards.
+			if page.Kept > 0 {
+				@jumpHandle(tab, len(jumpsFor) > 0)
+			}
 			<div
 				id="library-rows"
 				data-tab={ string(tab) }
@@ -94,9 +109,8 @@ templ Library(tab cards.Tab, page LibraryPage, tb LibraryToolbar, rootFolders []
 				hx-trigger="sse:art, sse:library-manifest"
 				class="space-y-4"
 			>
-				@LibraryRows(page, tb.Filtered)
+				@LibraryRows(tab, page, tb.Filtered)
 			</div>
-			@jumpBar(jumpsFor)
 			@cardActionBar()
 			@cardTooltip()
 			@filterDialog(tb.Builder)
@@ -148,14 +162,22 @@ const jumpLetterClass = "flex min-h-0 w-full flex-1 items-center justify-center 
 // left edge drawing Plex's slim rounded-xs bar (6px), pointer events on, the
 // browser's touch panning off so a touch drag moves the thumb and not the
 // page. Each letter carries data-jump for the tests and the script.
+// Under 64rem, where the bar is hidden, the index is jumpHandle.
+//
+// The bar is one Tab stop (2026-12-13, R4-lens-input-4): a roving
+// tabindex, the first letter that has titles 0 and the rest -1 as
+// rendered; jump.js then gives the 0 to the letter at the scroll's place,
+// moves focus along the letters with the up and down arrows, Home and
+// End, jumps on Enter or Space as a click does, and after a keyboard jump
+// puts focus on the first card of that letter.
 templ jumpBar(jumpsFor []Jump) {
 	if len(jumpsFor) > 0 {
 		<nav data-jump-bar aria-label="Jump to a letter" class="fixed top-[7.5rem] right-0 bottom-0 z-10 hidden w-11 lg:block">
 			<div data-jump-thumb class="absolute left-0 z-10 w-4 cursor-grab touch-none select-none active:cursor-grabbing before:absolute before:inset-y-0 before:left-1 before:w-1.5 before:rounded-full before:bg-foreground/25 hover:before:bg-foreground/45 data-dragging:before:bg-foreground/60" style="top: 0; height: 16px"></div>
 			<div data-jump-letters class="ml-auto flex h-full w-6 flex-col pb-2">
-				for _, j := range jumpsFor {
+				for i, j := range jumpsFor {
 					if j.Enabled {
-						<a href={ templ.SafeURL(j.Href) } class={ jumpLetterClass + " text-muted-foreground hover:text-foreground" } data-jump={ j.Letter } data-index={ fmt.Sprint(j.Index) }>{ j.Letter }</a>
+						<a href={ templ.SafeURL(j.Href) } class={ jumpLetterClass + " text-muted-foreground hover:text-foreground" } data-jump={ j.Letter } data-index={ fmt.Sprint(j.Index) } tabindex={ jumpTabIndex(jumpsFor, i) }>{ j.Letter }</a>
 					} else {
 						// No link, and no pointer events: the wheel over it
 						// scrolls the page.
@@ -167,6 +189,63 @@ templ jumpBar(jumpsFor []Jump) {
 	}
 }
 
+// jumpTabIndex is the roving tabindex a letter renders with: "0" for the
+// first letter that has titles, "-1" for every other.
+func jumpTabIndex(jumpsFor []Jump, i int) string {
+	for k, j := range jumpsFor {
+		if j.Enabled {
+			if k == i {
+				return "0"
+			}
+			return "-1"
+		}
+	}
+	return "-1"
+}
+
+// jumpHandle is the library's fast-scroll handle under 64rem, where the
+// A-Z bar is hidden (owner, 2026-12-08, after the Plex app on an iPhone:
+// "When moved, it allows quickly navigating through the alphabet similar
+// to the scroll mechanic in desktop - with the current letter displayed on
+// the left as a circle component (similar to button) with the letter in
+// the middle"; style guide §4.5.8). A fixed track (data-jump-scrub) runs
+// down the trailing edge between the navigation row and the tab bar; its
+// knob (data-jump-knob), placed by ui/static/jump.js where the page's
+// scroll puts it, carries the handle and the letter circle, so the circle
+// follows the finger. The handle is a 32x44 glass capsule (its hit 44x44)
+// with the up-and-down chevrons; it shows while the page scrolls or it is
+// held, and fades when idle. The circle is a readout: aria-hidden (the
+// handle's aria-valuetext says the letter), no pointer events, and it is
+// drawn only where the sort gives letters (lettered). Library renders it
+// for every tab that keeps a card, ahead of the grid (the keyboard reaches
+// it before the cards); the letters it names are the bar's. The handle is
+// rendered out of reach (tabindex -1, aria-hidden): jump.js makes it a Tab
+// stop and a slider only once it measures a grid long enough to show it,
+// so a short grid (or no script) has no invisible control.
+templ jumpHandle(tab cards.Tab, lettered bool) {
+	<div data-jump-scrub data-lettered?={ lettered }>
+		<div data-jump-knob>
+			if lettered {
+				<div data-jump-circle class="glass" data-glass="panel" aria-hidden="true"></div>
+			}
+			<div
+				data-jump-handle
+				class="glass"
+				role="slider"
+				tabindex="-1"
+				aria-hidden="true"
+				aria-label={ "Scroll " + tabLabel(tab) }
+				aria-orientation="vertical"
+				aria-valuemin="0"
+				aria-valuemax="100"
+				aria-valuenow="0"
+			>
+				@icon.Icon("chevrons-up-down")(icon.Props{Class: "size-(--ctl-icon)", Attributes: templ.Attributes{"aria-hidden": "true"}})
+			</div>
+		</div>
+	</div>
+}
+
 // LibraryRows renders #library-rows' contents: the placeholder, shown
 // while no card is (a filter's or an empty tab's, as filtered says;
 // ui/static/library.js shows and hides it as the stream adds and drops
@@ -174,21 +253,63 @@ templ jumpBar(jumpsFor []Jump) {
 // view keeps more, the manifest of every card (#library-manifest), from
 // which library.js fetches the rest once the page has painted. total is the
 // tab's item count, the manifest's first line.
-templ LibraryRows(page LibraryPage, filtered bool) {
+templ LibraryRows(tab cards.Tab, page LibraryPage, filtered bool) {
 	if filtered {
 		@emptyState("funnel", "Nothing matches this filter.", "Change the filter, or clear it to see the whole tab.", emptyAttrs(page.Kept))
 	} else {
-		@emptyState("library", "Nothing in the library yet.", "Add a title from Add New, or scan a root folder in Settings.", emptyAttrs(page.Kept))
+		@libraryEmpty(tab, page.Kept)
 	}
 	// The column width is the Options menu's poster size
-	// (--library-poster-width, set on <html> by ui/static/library.js).
-	@item.Group(item.GroupProps{Class: "grid grid-cols-3 gap-x-3 gap-y-5 sm:grid-cols-[repeat(auto-fill,minmax(var(--library-poster-width,160px),1fr))] sm:gap-x-4 sm:gap-y-6", Attributes: templ.Attributes{"data-library-grid": true, "data-row-menu": "posters-menu"}}) {
+	// (--library-poster-width, set on <html> by ui/static/library.js); under
+	// 40rem the size is a column count (--library-cols, input.css's phone
+	// rule for [data-library-grid]).
+	@item.Group(item.GroupProps{Class: "grid gap-x-3 gap-y-5 sm:grid-cols-[repeat(auto-fill,minmax(var(--library-poster-width,160px),1fr))] sm:gap-x-4 sm:gap-y-6", Attributes: templ.Attributes{"data-library-grid": true, "data-row-menu": "posters-menu"}}) {
 		@LibraryCards(page.Cards)
+		if page.Kept > len(page.Cards) {
+			@gridPending()
+		}
 	}
 	if page.Kept > len(page.Cards) {
 		@templ.JSONScript("library-manifest", page.Manifest)
 	}
 	@posterRowMenu()
+}
+
+// gridPending stands in for the rows the fill has not delivered yet (the
+// placeholder designer's ruling, 2026-12-08; style guide §4.5.1): one
+// Skeleton after the last card, across every column, which
+// ui/static/library.js sizes to the rows still to come and paints with one
+// tile of poster, title and year, repeated (no node per card), and removes
+// when the fill ends. It has no data-ref, so nothing counts it as a card.
+templ gridPending() {
+	@skeleton.Skeleton(skeleton.Props{Attributes: templ.Attributes{"data-grid-pending": true, "aria-hidden": "true"}})
+}
+
+// libraryEmpty is an empty tab's state (HIG Empty states; the designer,
+// 2026-12-08): what the tab holds, and its one way forward, an "Add
+// Comics" gray capsule to the tab's Add page -- the empty state names no
+// control the reader would have to find (Add New was a search scope on a
+// desktop and a gold + on a phone).
+templ libraryEmpty(tab cards.Tab, kept int) {
+	@empty.Empty(empty.Props{Class: "py-16", Attributes: utils.MergeAttributes(templ.Attributes{"data-unavailable": true}, emptyAttrs(kept))}) {
+		@empty.Header() {
+			@empty.Media(empty.MediaProps{Variant: empty.MediaVariantIcon}) {
+				@icon.Icon("library")()
+			}
+			@empty.Title() {
+				Nothing in the library yet.
+			}
+			@empty.Description() {
+				{ nounTitle(tab, 2) } you add, and those a root folder scan finds, show here.
+			}
+		}
+		@empty.Content() {
+			@button.Button(button.Props{Href: "/library/" + string(tab) + "/add", Variant: button.VariantSecondary, Size: button.SizeLg, Attributes: templ.Attributes{"data-action": "add-empty"}}) {
+				@icon.Icon("plus")()
+				Add { nounTitle(tab, 2) }
+			}
+		}
+	}
 }
 
 // LibraryCards are the cards alone, what POST /library/{tab}/cards
@@ -256,7 +377,7 @@ templ libraryCard(li Card) {
 			data-card-name={ cardLabel(li) }
 			class="absolute inset-0 z-[1] rounded-[inherit] outline-none"
 		></a>
-		<span data-select-mark aria-hidden="true" class="absolute top-2 right-2 z-10 hidden size-6 items-center justify-center rounded-full border-2 border-white/80 bg-black/40 text-primary-foreground shadow group-data-selecting/library:flex group-data-selected/card:border-primary group-data-selected/card:bg-primary">
+		<span data-select-mark aria-hidden="true" class="absolute top-2 right-2 z-10 flex size-6 items-center justify-center rounded-full border-2 border-white/80 bg-black/40 text-primary-foreground shadow group-data-selected/card:border-primary group-data-selected/card:bg-primary">
 			@icon.Icon("check")(icon.Props{Class: "hidden size-4 group-data-selected/card:block"})
 		</span>
 		// The art is the card (owner, 2026-11-17, after the Plex apps'
@@ -449,19 +570,31 @@ templ ActionStatus(message string) {
 // ActionErrorToast is ActionError as a toast, for an action answered into
 // #action-status, the code on the wrapper as ActionError carries it.
 templ ActionErrorToast(code, message string) {
+	@ActionErrorToastTitled("Action failed", code, message)
+}
+
+// ActionErrorToastTitled is ActionErrorToast with the action's own title
+// ("Not Deleted": the Delete alert's failure, R3-overlay-B3).
+templ ActionErrorToastTitled(title, code, message string) {
 	<div data-action-error={ code } role="alert" class="contents">
-		@toast.Toast(toast.Props{Title: "Action failed", Description: message, Type: toast.TypeError, Timeout: 8000})
+		@toast.Toast(toast.Props{Title: title, Description: message, Type: toast.TypeError, Timeout: 8000})
 	</div>
 }
 
 // posterFill is the poster filling a 2:3 aspect-ratio box: the art at its
 // cards.ArtPath (lazily, as poster's own doc says -- ui/art.go serves
-// it, same-origin, so there is no referrer to withhold, ADR-0011), or a
-// placeholder that names the film when there is none, as Radarr's does.
-// data-art is its image key, which the SSE art event (ui/static/art.js)
-// swaps to a new digest.
+// it, same-origin, so there is no referrer to withhold, ADR-0011), or, when
+// there is none, the item's title under the slot's glyph, as the TV app's
+// title card names a film it has no art for. The box is the artwork slot
+// (style guide §7.5, "Artwork placeholders"): while the art loads, the
+// Skeleton under it (artSkeleton); with none, or once it fails, its
+// [data-card-poster] draws the tile and the glyph its card's data-kind
+// picks (the card's data-poster="none" says there is none). data-art is
+// its image key, which the SSE art event (ui/static/art.js) swaps to a new
+// digest.
 templ posterFill(url, title, artKey string) {
 	if url != "" {
+		@artSkeleton()
 		<img
 			src={ templ.URL(url) }
 			data-art={ artKey }
@@ -470,7 +603,7 @@ templ posterFill(url, title, artKey string) {
 			class="absolute inset-0 h-full w-full object-cover"
 		/>
 	} else {
-		<div class="absolute inset-0 flex items-center justify-center p-3 text-center text-sm font-medium text-muted-foreground">{ title }</div>
+		<div data-art-none class="line-clamp-3 px-3 text-center text-footnote font-medium text-label-2">{ title }</div>
 	}
 }
 
@@ -493,36 +626,40 @@ templ monitoredBadge(monitored bool) {
 // spec 2026-09-23-library-page-design decision 1): lazily, so a long grid
 // does not fetch every image at once. It fills its container at poster
 // ratio (2:3 -- a square crop takes the faces off), so the caller sizes the
-// box. No art yet renders a placeholder of the same shape, never a broken
-// image. data-art is its image key, for the SSE art event.
+// box. The box is the artwork slot (style guide §7.5): the Skeleton under
+// the art while it loads; with no art (data-art-empty), or once it fails,
+// the tile and the glyph of the kind artKey names, never a broken image.
+// data-art is its image key, for the SSE art event.
 templ poster(url, title, artKey string) {
-	if url != "" {
-		<img
-			src={ templ.URL(url) }
-			data-art={ artKey }
-			alt={ title }
-			loading="lazy"
-			class="aspect-[2/3] w-full rounded-sm bg-muted object-cover"
-		/>
-	} else {
-		<div class="flex aspect-[2/3] w-full items-center justify-center rounded-sm bg-muted text-xs text-muted-foreground">no art</div>
-	}
+	<div data-art-slot={ artSlotKind(artKey) } data-art-empty?={ url == "" } class="relative aspect-[2/3] w-full overflow-hidden rounded-sm">
+		if url != "" {
+			@artSkeleton()
+			<img
+				src={ templ.URL(url) }
+				data-art={ artKey }
+				alt={ title }
+				loading="lazy"
+				class="absolute inset-0 size-full object-cover"
+			/>
+		}
+	</div>
 }
 
 // squarePoster is poster for an image that is square (squareArt): an
 // artist's, an album's or an audiobook's, framed 1:1 so nothing is cropped.
 templ squarePoster(url, title, artKey string) {
-	if url != "" {
-		<img
-			src={ templ.URL(url) }
-			data-art={ artKey }
-			alt={ title }
-			loading="lazy"
-			class="aspect-square w-full rounded-sm bg-muted object-cover"
-		/>
-	} else {
-		<div class="flex aspect-square w-full items-center justify-center rounded-sm bg-muted text-xs text-muted-foreground">no art</div>
-	}
+	<div data-art-slot={ artSlotKind(artKey) } data-art-empty?={ url == "" } class="relative aspect-square w-full overflow-hidden rounded-sm">
+		if url != "" {
+			@artSkeleton()
+			<img
+				src={ templ.URL(url) }
+				data-art={ artKey }
+				alt={ title }
+				loading="lazy"
+				class="absolute inset-0 size-full object-cover"
+			/>
+		}
+	</div>
 }
 
 // itemCrumbs is an item's trail: Library, its tab, itself.
@@ -589,11 +726,11 @@ type LibraryToolbar struct {
 templ libraryToolbar(tab cards.Tab, tb LibraryToolbar, rootFolders []*pb.RootFolder) {
 	@toolbar(templ.Attributes{"data-current-sort": tb.Sort, "data-current-dir": tb.Dir, "data-current-filter": tb.Filter}) {
 		@rescanForm(tab, len(rootFolders) > 0)
-		@selectToggle()
+		@selectToggle(tb.Total == 0)
 		@toolbarGroup("View") {
 			@filterMenu(tb)
 			@toolbarSeparator()
-			@viewMenu("Sort", "arrow-up-down", "Sort by", "data-sort", tb.Sorts)
+			@viewMenu("Sort", "arrow-up-down", "Sort by", "data-sort", tb.Sorts, tb.Total == 0)
 			@toolbarSeparator()
 			@optionsMenu(len(rootFolders) > 0)
 		}
@@ -662,30 +799,49 @@ func rescanTitle(tab cards.Tab, enabled bool) string {
 	return "Rescan every " + tabLabel(tab) + " root folder"
 }
 
-// viewMenu is one toolbar menu: a menubar trigger and a menu of links,
-// the current entry checked and, for a sort, marked with its direction.
-// attr names the data attribute each entry carries its key in.
-templ viewMenu(label, iconName, heading, attr string, choices []Choice) {
-	@toolbarMenu(iconName, label) {
+// viewMenu is one toolbar menu: a menubar trigger and its choices, the
+// current one checked and, for a sort, marked with its direction. attr
+// names the data attribute each entry carries its key in; disabled (an
+// empty tab) leaves the trigger aria-disabled, opening nothing.
+//
+// A view menu's entries are one exclusive choice (2026-12-13, the
+// designer's round 3, R3-lens-input-8; HIG Menus): the vendored menubar's
+// radio group (viewChoices), so assistive technology reads which is
+// current (menuitemradio, aria-checked), as the poster sizes already were.
+templ viewMenu(label, iconName, heading, attr string, choices []Choice, disabled bool) {
+	@toolbarMenu(iconName, label, disabled) {
 		@menubar.Label() {
 			{ heading }
 		}
-		for _, c := range choices {
-			@menubar.Item(menubar.ItemProps{Href: c.Href, Attributes: choiceAttributes(attr, c)}) {
-				if c.Active {
-					@icon.Icon("check")()
-				} else {
-					<span class="size-4"></span>
-				}
-				<span class="flex-1">{ c.Label }</span>
-				switch c.Dir {
-					case "asc":
-						@icon.Icon("arrow-up")()
-					case "desc":
-						@icon.Icon("arrow-down")()
+		@viewChoices(attr, choices) {
+			for _, c := range choices {
+				@menubar.RadioItem(menubar.RadioItemProps{Value: c.Key, Attributes: choiceAttributes(attr, c)}) {
+					<span class="flex-1">{ c.Label }</span>
+					switch c.Dir {
+						case "asc":
+							@icon.Icon("arrow-up")()
+						case "desc":
+							@icon.Icon("arrow-down")()
+					}
 				}
 			}
 		}
+	}
+}
+
+// viewChoices is a view menu's radio group, its value the current choice
+// (none checked when no choice is: a custom filter). It is controlled: the
+// check moves with the page the choice brings, never ahead of it, and
+// ui/static/library.js closes the menu at a choice (data-view-choices).
+templ viewChoices(attr string, choices []Choice) {
+	{{ current := "" }}
+	for _, c := range choices {
+		if c.Active {
+			{{ current = c.Key }}
+		}
+	}
+	@menubar.RadioGroup(menubar.RadioGroupProps{Value: &current, Attributes: templ.Attributes{"data-view-choices": attr}}) {
+		{ children... }
 	}
 }
 
@@ -694,18 +850,15 @@ templ viewMenu(label, iconName, heading, attr string, choices []Choice) {
 // (data-saved-filters, which ui/static/library.js fills from the
 // template), the builder, and saving the current view among them.
 templ filterMenu(tb LibraryToolbar) {
-	@toolbarMenu("funnel", "Filter") {
+	@toolbarMenu("funnel", "Filter", tb.Total == 0) {
 		@menubar.Label() {
 			Filter
 		}
-		for _, c := range tb.Filters {
-			@menubar.Item(menubar.ItemProps{Href: c.Href, Attributes: choiceAttributes("data-filter", c)}) {
-				if c.Active {
-					@icon.Icon("check")()
-				} else {
-					<span class="size-4"></span>
+		@viewChoices("data-filter", tb.Filters) {
+			for _, c := range tb.Filters {
+				@menubar.RadioItem(menubar.RadioItemProps{Value: c.Key, Attributes: choiceAttributes("data-filter", c)}) {
+					<span class="flex-1">{ c.Label }</span>
 				}
-				<span class="flex-1">{ c.Label }</span>
 			}
 		}
 		@menubar.Separator()
@@ -736,12 +889,13 @@ templ filterMenu(tb LibraryToolbar) {
 // selectToggle turns the mass editor on: ui/static/library.js sets
 // data-selecting on #library-page, which hides the toolbar and shows the
 // cards' marks and the selection bar, whose Done turns it off again and
-// whose Select All selects every card.
-templ selectToggle() {
+// whose Select All selects every card. On an empty tab it is disabled
+// (aria-disabled, and library.js never turns selecting on there).
+templ selectToggle(disabled bool) {
 	// Select is an icon (style guide §4.5.1, after Music): list-checks,
 	// and list-x while selecting -- the same glass, never a tinted fill
 	// with a dark glyph (owner, 2026-12-08).
-	@toggle.Toggle(toggle.Props{Pressed: utils.Ptr(false), Class: "glass size-9 rounded-full p-0 text-label-1", Attributes: templ.Attributes{"data-action": "select-toggle", "data-toolbar-button": true, "aria-label": "Select", "title": "Select"}}) {
+	@toggle.Toggle(toggle.Props{Pressed: utils.Ptr(false), Disabled: disabled, Class: "glass size-9 rounded-full p-0 text-label-1", Attributes: emptyDisabled(templ.Attributes{"data-action": "select-toggle", "data-toolbar-button": true, "aria-label": "Select", "title": "Select"}, disabled)}) {
 		@icon.Icon("list-checks")(icon.Props{Class: "group-data-selecting/library:hidden"})
 		@icon.Icon("list-x")(icon.Props{Class: "hidden group-data-selecting/library:block"})
 		<span class="sr-only group-data-selecting/library:hidden">Select</span>
@@ -750,27 +904,32 @@ templ selectToggle() {
 }
 
 // PosterSize is one of the Options menu's poster sizes: the grid's
-// minimum column width.
+// minimum column width from 40rem, and its column count under 40rem (a
+// phone), where the widths all clamped to the same three columns
+// (2026-12-13, the designer's round 3, R3-grids-other-2: Photos on iPhone
+// sizes its grid by columns).
 type PosterSize struct {
 	Key   string
 	Label string
 	Width string
+	Cols  int
 }
 
 // PosterSizes are Sonarr's three, medium the default.
 var PosterSizes = []PosterSize{
-	{"small", "Small", "120px"},
-	{"medium", "Medium", "160px"},
-	{"large", "Large", "220px"},
+	{"small", "Small", "120px", 4},
+	{"medium", "Medium", "160px", 3},
+	{"large", "Large", "220px", 2},
 }
 
 // optionsMenu is Sonarr's Options: the poster size and whether each card
 // shows its details (monitored and quality profile) under the poster.
 // Both are the reader's own and stay in the browser: ui/static/library.js
 // applies them to every library page from localStorage, setting
-// --library-poster-width and data-library-details on <html>.
+// --library-poster-width, --library-cols and data-library-details on
+// <html>.
 templ optionsMenu(rescan bool) {
-	@toolbarMenu("ellipsis", "Options") {
+	@toolbarMenu("ellipsis", "Options", false) {
 		@menubar.Item(menubar.ItemProps{Disabled: !rescan, Attributes: templ.Attributes{"data-submit-form": "library-rescan", "data-menu-action": "rescan"}}) {
 			@icon.Icon("refresh-cw")()
 			Rescan Library
@@ -781,7 +940,7 @@ templ optionsMenu(rescan bool) {
 		}
 		@menubar.RadioGroup(menubar.RadioGroupProps{DefaultValue: "medium", Attributes: templ.Attributes{"data-poster-sizes": true}}) {
 			for _, sz := range PosterSizes {
-				@menubar.RadioItem(menubar.RadioItemProps{Value: sz.Key, Attributes: templ.Attributes{"data-poster-size": sz.Key, "data-width": sz.Width}}) {
+				@menubar.RadioItem(menubar.RadioItemProps{Value: sz.Key, Attributes: templ.Attributes{"data-poster-size": sz.Key, "data-width": sz.Width, "data-cols": fmt.Sprint(sz.Cols)}}) {
 					{ sz.Label }
 				}
 			}
@@ -808,53 +967,98 @@ templ optionsMenu(rescan bool) {
 // the other library (moves; the first is the default), in a dialog of its
 // own form as Delete's is: the root folder decides the library, and the
 // files follow one at a time (anime library design, 2026-11-25, §5).
+//
+// The bar never scrolls and every control in it is 44x44 (style guide
+// §4.5.3, Photos on iOS 26). Under 30rem it holds three things: a "…"
+// circle leading (data-bulk-compact, a menu of every action but Delete,
+// Select All first, each row submitting a hidden form of its own through
+// data-submit-form, Move… opening the Move sheet), "N Selected" centred,
+// and Delete trailing. From 30rem the "…" goes and the icon row
+// (data-bulk-wide) shows beside Delete.
+//
+// The "…" is always enabled (2026-12-09, after Photos, which keeps Select
+// All a tap away with nothing selected): it carries data-bulk-more, not
+// data-bulk-action, so library.js never disables it. Inside it the rows
+// that act on a selection carry a bare data-bulk-action and render
+// disabled as the menu component draws a disabled item (aria-disabled,
+// data-disabled), which library.js toggles with the selection; Select All
+// carries neither and stays live.
 templ bulkBar(tab cards.Tab, moves []AddOption) {
-	<div data-bulk-bar class="fixed bottom-6 left-1/2 z-40 hidden h-[3.25rem] max-w-[calc(100%-2rem)] -translate-x-1/2 items-center gap-1 rounded-full pr-2 pl-5 group-data-selecting/library:flex">
-		<span class="min-w-0 pr-2 text-headline whitespace-nowrap text-label-1">
-			<span data-selected-count>0</span> <span class="max-sm:hidden" data-selected-noun>items</span> Selected
-		</span>
-		<div class="flex min-w-0 items-center gap-0.5 overflow-x-auto [scrollbar-width:none]">
-			<form id="library-bulk" method="post" action={ templ.URL(bulkPath(tab)) } hx-post={ bulkPath(tab) } hx-target="#action-status" hx-swap="innerHTML" data-bulk-form class="contents">
-				<input type="hidden" name="return" value={ "/library/" + string(tab) }/>
-				@bulkButton("monitor", "bookmark-check", "Monitor")
-				@bulkButton("unmonitor", "bookmark-x", "Unmonitor")
-				@bulkButton("search", "search", "Search")
-				@bulkButton("refresh", "refresh-cw", "Refresh & Scan")
-			</form>
-			@button.Button(button.Props{Variant: button.VariantGhost, Size: button.SizeSm, Attributes: templ.Attributes{"data-action": "select-all", "title": "Select all", "aria-label": "Select all"}}) {
-				@icon.Icon("check-check")()
-				<span class="max-lg:sr-only">Select All</span>
-			}
-			if len(moves) > 0 {
-				// An edit sheet, "Cancel | Move N Series | Move" (the
-				// designer's component round, 2026-11-28).
-				@Sheet(SheetProps{ID: "library-bulk-move", Kind: SheetEdit, Title: "Move " + nounTitle(tab, 2), Size: FormDialogSm,
-					Subtitle: "The root folder a title is stored under decides its library. Its files follow, one at a time, keeping their names.",
-					FormID: "library-bulk-move-form", Submit: "Move", SubmitAttrs: templ.Attributes{"data-action": "bulk-move-confirm"}, Trigger: bulkMoveButton()}) {
-					<form id="library-bulk-move-form" method="post" action={ templ.URL(bulkPath(tab)) } hx-post={ bulkPath(tab) } hx-target="#action-status" hx-swap="innerHTML" data-bulk-form>
-						<input type="hidden" name="return" value={ "/library/" + string(tab) }/>
-						<input type="hidden" name="action" value="move"/>
-						<div data-sheet-group>
-							@addSelect("rootFolder", "bulk-move", "Move to", moves, moves[0].Value)
-						</div>
-					</form>
+	<div data-bulk-bar class="fixed bottom-6 left-1/2 z-40 hidden h-[3.25rem] max-w-[calc(100%-2rem)] -translate-x-1/2 items-center gap-1 rounded-full pr-1 pl-5 group-data-selecting/library:flex">
+		<div data-bulk-compact class="contents">
+			@dropdownmenu.DropdownMenu(dropdownmenu.Props{ID: "library-bulk-menu"}) {
+				@button.Button(button.Props{Variant: button.VariantGhost, Size: button.SizeIconSm, Attributes: utils.MergeAttributes(dropdownmenu.Trigger(ctx), templ.Attributes{"data-bulk-more": true, "aria-label": "More", "title": "More"})}) {
+					@icon.Icon("ellipsis")()
+				}
+				@dropdownmenu.Content(dropdownmenu.ContentProps{Side: dropdownmenu.SideTop, Align: dropdownmenu.AlignStart, Class: "w-64", Attributes: templ.Attributes{"data-bulk-menu": true}}) {
+					@bulkMenuItem("check-check", "Select All", false, templ.Attributes{"data-action": "select-all"})
+					@bulkMenuItem("bookmark-check", "Monitor", true, templ.Attributes{"data-submit-form": "library-bulk-monitor"})
+					@bulkMenuItem("bookmark-x", "Unmonitor", true, templ.Attributes{"data-submit-form": "library-bulk-unmonitor"})
+					@bulkMenuItem("search", "Search", true, templ.Attributes{"data-submit-form": "library-bulk-search"})
+					@bulkMenuItem("refresh-cw", "Refresh & Scan", true, templ.Attributes{"data-submit-form": "library-bulk-refresh"})
+					if len(moves) > 0 {
+						@bulkMenuItem("folder-input", "Move…", true, templ.Attributes{"data-open-dialog": "library-bulk-move"})
+					}
 				}
 			}
+			@bulkActionForm(tab, "monitor")
+			@bulkActionForm(tab, "unmonitor")
+			@bulkActionForm(tab, "search")
+			@bulkActionForm(tab, "refresh")
+		</div>
+		<span data-bulk-label aria-live="polite" class="min-w-0 pr-2 text-headline whitespace-nowrap text-label-1">
+			<span data-selected-count>0</span> <span class="max-sm:hidden" data-selected-noun>items</span> Selected
+		</span>
+		<div data-bulk-actions class="flex min-w-0 items-center">
+			<div data-bulk-wide class="contents">
+				<form id="library-bulk" method="post" action={ templ.URL(bulkPath(tab)) } hx-post={ bulkPath(tab) } hx-target="#action-status" hx-swap="innerHTML" data-bulk-form class="contents">
+					<input type="hidden" name="return" value={ "/library/" + string(tab) }/>
+					@bulkButton("monitor", "bookmark-check", "Monitor")
+					@bulkButton("unmonitor", "bookmark-x", "Unmonitor")
+					@bulkButton("search", "search", "Search")
+					@bulkButton("refresh", "refresh-cw", "Refresh & Scan")
+				</form>
+				@button.Button(button.Props{Variant: button.VariantGhost, Size: button.SizeSm, Attributes: templ.Attributes{"data-action": "select-all", "title": "Select all", "aria-label": "Select all"}}) {
+					@icon.Icon("check-check")()
+					<span class="max-lg:hidden">Select All</span>
+				}
+				if len(moves) > 0 {
+					// An edit sheet, "Cancel | Move N Series | Move" (the
+					// designer's component round, 2026-11-28). Its verb reads
+					// "Moving…" while the post is on its way, and a second
+					// press is dropped (2026-12-13, R3-carried-overlay-B3-copies:
+					// hx-disabled-elt on the verb, hx-sync this:drop), as Add's
+					// and Edit's are.
+					@Sheet(SheetProps{ID: "library-bulk-move", Kind: SheetEdit, Title: "Move " + nounTitle(tab, 2), Size: FormDialogSm,
+						Subtitle: "The root folder a title is stored under decides its library. Its files follow, one at a time, keeping their names.",
+						FormID: "library-bulk-move-form", Submit: "Move", SubmitBusy: "Moving…", SubmitAttrs: templ.Attributes{"data-action": "bulk-move-confirm"}, Trigger: bulkMoveButton()}) {
+						<form id="library-bulk-move-form" method="post" action={ templ.URL(bulkPath(tab)) } hx-post={ bulkPath(tab) } hx-target="#action-status" hx-swap="innerHTML" hx-sync="this:drop" hx-disabled-elt="[type='submit'][form='library-bulk-move-form']" data-bulk-form>
+							<input type="hidden" name="return" value={ "/library/" + string(tab) }/>
+							<input type="hidden" name="action" value="move"/>
+							<div data-sheet-group>
+								@addSelect("rootFolder", "bulk-move", "Move to", moves, moves[0].Value)
+							</div>
+						</form>
+					}
+				}
+			</div>
 			// The destructive confirm (style guide §4.5.4): the question
 			// names what it deletes -- the selection's count, or a card's
 			// title (ui/static/library.js) -- and the button repeats it.
 			@alertdialog.AlertDialog(alertdialog.Props{ID: "library-bulk-delete"}) {
 				@button.Button(button.Props{Variant: button.VariantGhost, Size: button.SizeSm, Class: "text-destructive", Disabled: true, Attributes: bulkDeleteTrigger(ctx)}) {
 					@icon.Icon("trash-2")()
-					<span class="max-lg:sr-only">Delete</span>
+					<span class="max-lg:hidden">Delete</span>
 				}
 				@alertdialog.Content() {
 					@alertdialog.Header() {
 						@alertdialog.Title() {
 							Delete <span data-delete-subject data-singular={ nounTitle(tab, 1) } data-plural={ nounTitle(tab, 2) }>{ nounTitle(tab, 2) }</span>?
 						}
+						// One card's Delete speaks of one, a selection of its
+						// folders (library.js deleteSubject, R4-grids-other-5).
 						@alertdialog.Description() {
-							Their folders stay on disk unless you delete them too.
+							<span data-delete-copy data-singular="Its folder stays on disk unless you delete it too." data-plural="Their folders stay on disk unless you delete them too.">Their folders stay on disk unless you delete them too.</span>
 						}
 					}
 					<form method="post" action={ templ.URL(bulkPath(tab)) } hx-post={ bulkPath(tab) } hx-target="#action-status" hx-swap="innerHTML" data-bulk-form class="space-y-3">
@@ -867,7 +1071,7 @@ templ bulkBar(tab cards.Tab, moves []AddOption) {
 									Delete files and folders
 								}
 								@field.Description(field.DescriptionProps{Class: "text-destructive"}) {
-									This permanently deletes every selected folder and cannot be undone.
+									<span data-delete-copy data-singular="This permanently deletes its folder and cannot be undone." data-plural="This permanently deletes every selected folder and cannot be undone.">This permanently deletes every selected folder and cannot be undone.</span>
 								}
 							}
 						}
@@ -900,8 +1104,33 @@ templ bulkBar(tab cards.Tab, moves []AddOption) {
 templ bulkButton(action, iconName, label string) {
 	@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantGhost, Size: button.SizeSm, Disabled: true, Attributes: templ.Attributes{"name": "action", "value": action, "data-bulk-action": action, "title": label, "aria-label": label}}) {
 		@icon.Icon(iconName)()
-		<span class="max-lg:sr-only">{ label }</span>
+		<span class="max-lg:hidden">{ label }</span>
 	}
+}
+
+// bulkMenuItem is a row of the phone's "…" menu in the bulk bar: its glyph
+// in the menu's leading column, its words, and what it does (select every
+// card, submit its own hidden form, or open the Move sheet). A row that
+// acts on the selection (needsSelection) is a bulk action: drawn disabled
+// until something is selected, the menu component's own disabled item.
+templ bulkMenuItem(iconName, label string, needsSelection bool, attrs templ.Attributes) {
+	if needsSelection {
+		{{ attrs["data-bulk-action"] = true }}
+	}
+	@dropdownmenu.Item(dropdownmenu.ItemProps{Disabled: needsSelection, Attributes: attrs}) {
+		@icon.Icon(iconName)()
+		<span class="flex-1">{ label }</span>
+	}
+}
+
+// bulkActionForm is one bulk action's own form, for the "…" menu's row of
+// the same action (data-submit-form): the action in a hidden field, the
+// selection added by library.js as every [data-bulk-form]'s is.
+templ bulkActionForm(tab cards.Tab, action string) {
+	<form id={ "library-bulk-" + action } method="post" action={ templ.URL(bulkPath(tab)) } hx-post={ bulkPath(tab) } hx-target="#action-status" hx-swap="innerHTML" data-bulk-form hidden>
+		<input type="hidden" name="action" value={ action }/>
+		<input type="hidden" name="return" value={ "/library/" + string(tab) }/>
+	</form>
 }
 
 // bulkDeleteTrigger is the bulk Delete's dialog trigger, a bulk action
@@ -909,6 +1138,8 @@ templ bulkButton(action, iconName, label string) {
 func bulkDeleteTrigger(ctx context.Context) templ.Attributes {
 	attrs := alertdialog.Trigger(ctx)
 	attrs["data-bulk-action"] = "delete"
+	attrs["aria-label"] = "Delete"
+	attrs["title"] = "Delete"
 	return attrs
 }
 
@@ -916,7 +1147,7 @@ func bulkDeleteTrigger(ctx context.Context) templ.Attributes {
 templ bulkMoveButton() {
 	@button.Button(button.Props{Variant: button.VariantGhost, Size: button.SizeSm, Disabled: true, Attributes: bulkMoveTrigger(ctx)}) {
 		@icon.Icon("folder-input")()
-		<span class="max-lg:sr-only">Move</span>
+		<span class="max-lg:hidden">Move</span>
 	}
 }
 
@@ -948,6 +1179,7 @@ func bulkMoveTrigger(ctx context.Context) templ.Attributes {
 	attrs := dialog.Trigger(ctx)
 	attrs["data-bulk-action"] = "move"
 	attrs["title"] = "Move to another library"
+	attrs["aria-label"] = "Move"
 	return attrs
 }
 
@@ -959,10 +1191,13 @@ func bulkPath(tab cards.Tab) string { return "/library/" + string(tab) + "/bulk"
 
 // choiceAttributes are a menu entry's attributes: its key under attr, the
 // htmx swap of #library-page the tabs use (so the URL follows and the
-// stream reconnects in the new view) and data-active on the current one.
+// stream reconnects in the new view), sent at the press of the radio item
+// that carries them, its URL again as data-href, and data-active on the
+// current one.
 func choiceAttributes(attr string, c Choice) templ.Attributes {
 	attrs := templ.Attributes{
 		attr:          c.Key,
+		"data-href":   c.Href,
 		"hx-get":      c.Href,
 		"hx-push-url": "true",
 		"hx-target":   "#library-page",
@@ -1256,6 +1491,18 @@ func unitNoun(kind mediakind.Kind, n int32) string {
 	return many
 }
 
+// emptyDisabled marks a toolbar control an empty tab disables
+// (data-empty-disabled), so library.js can enable it again when the tab's
+// stream brings its first item, and says so to assistive technology: a
+// toggle outside a group renders no aria-disabled of its own.
+func emptyDisabled(attrs templ.Attributes, disabled bool) templ.Attributes {
+	if disabled {
+		attrs["data-empty-disabled"] = true
+		attrs["aria-disabled"] = "true"
+	}
+	return attrs
+}
+
 // countNoun is the tab's noun for a count of n.
 func countNoun(tab cards.Tab, n int) string {
 	one, many := "item", "items"
@@ -1267,7 +1514,8 @@ func countNoun(tab cards.Tab, n int) string {
 	case cards.TabMusic:
 		one, many = "artist", "artists"
 	case cards.TabBooks:
-		one, many = "title", "titles"
+		// The Books grid's cards are its authors, as its bulk bar says.
+		one, many = "author", "authors"
 	case cards.TabComics:
 		one, many = "comic", "comics"
 	case cards.TabAudiobooks:

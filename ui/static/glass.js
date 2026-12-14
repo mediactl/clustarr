@@ -20,6 +20,7 @@
     ":is([data-selection-bar], [data-bottom-bar], [data-bulk-bar]) :is([data-slot='button'], .group\\/button)",
     "[data-hero] :is([data-slot='button'], .group\\/button, [data-slot$='-trigger'])",
     "[data-card-actions] :is([data-slot='button'], .group\\/button)",
+    "[data-jump-handle]",
     ":is([data-slot='button'], .group\\/button).bg-primary",
   ].join(", ");
   var place = function (el, x, y) {

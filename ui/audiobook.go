@@ -260,6 +260,8 @@ func audiobookStatus(a *pb.Audiobook, monitored bool, now time.Time) views.RowSt
 		return s
 	case dated && released.After(now):
 		return views.RowStatus{Kind: "unreleased", Label: "Unreleased", Title: "Audiobook has not been released"}
+	case monitored && st.GetPhase() == pb.LeafPhase_LEAF_PHASE_UNMONITORED:
+		return containerUnmonitored("Author", "audiobook")
 	case !monitored || st.GetPhase() == pb.LeafPhase_LEAF_PHASE_UNMONITORED:
 		// Its own flag, or its container's (itemread.Monitored), which
 		// the phase carries: never searched, so never missing.

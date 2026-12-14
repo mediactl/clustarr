@@ -310,13 +310,19 @@
       putBack(false);
     });
   });
-  // A navigation that failed leaves the lens where it was.
+  // A navigation that failed leaves the lens where it was. One a later
+  // press replaced (boost.js aborts it, or drops its answer) is no failure:
+  // the lens is gliding to that press, never back (the last press wins).
   function forget() {
     press = null;
     for (var key in glides) end(key);
   }
+  function superseded(e) {
+    var c = window.clustarr;
+    return !!(c && c.navSuperseded && c.navSuperseded(e.detail));
+  }
   document.addEventListener("htmx:afterRequest", function (e) {
-    if (isNav(e) && !(e.detail && e.detail.successful)) forget();
+    if (isNav(e) && !(e.detail && e.detail.successful) && !superseded(e)) forget();
   });
   document.addEventListener("htmx:historyRestore", forget);
 })();

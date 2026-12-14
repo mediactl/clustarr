@@ -234,8 +234,10 @@ func toolbarSeparator() templ.Component {
 // toolbarMenu is one of the row's menus -- Options, Sort, Filter -- as a
 // menubar menu: a trigger carrying data-toolbar-menu with its label, and
 // its content, aligned to the trigger's end since the menus sit at the
-// row's right.
-func toolbarMenu(iconName, label string) templ.Component {
+// row's right. disabled leaves the trigger aria-disabled, so the menu
+// never opens (an empty library tab's Filter and Sort), and marks it
+// data-empty-disabled for ui/static/library.js.
+func toolbarMenu(iconName, label string, disabled bool) templ.Component {
 	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
 		templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
 		if templ_7745c5c3_CtxErr := ctx.Err(); templ_7745c5c3_CtxErr != nil {
@@ -288,7 +290,7 @@ func toolbarMenu(iconName, label string) templ.Component {
 				var templ_7745c5c3_Var9 string
 				templ_7745c5c3_Var9, templ_7745c5c3_Err = templ.JoinStringErrs(label)
 				if templ_7745c5c3_Err != nil {
-					return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/toolbar.templ`, Line: 106, Col: 16}
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/toolbar.templ`, Line: 108, Col: 16}
 				}
 				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var9))
 				if templ_7745c5c3_Err != nil {
@@ -300,7 +302,7 @@ func toolbarMenu(iconName, label string) templ.Component {
 				}
 				return nil
 			})
-			templ_7745c5c3_Err = menubar.Trigger(menubar.TriggerProps{Class: toolbarButtonClass + " justify-center rounded-md py-0 focus-visible:ring-[3px] focus-visible:ring-ring/50", Attributes: templ.Attributes{"data-toolbar-menu": label}}).Render(templ.WithChildren(ctx, templ_7745c5c3_Var8), templ_7745c5c3_Buffer)
+			templ_7745c5c3_Err = menubar.Trigger(menubar.TriggerProps{Disabled: disabled, Class: toolbarButtonClass + " justify-center rounded-md py-0 focus-visible:ring-[3px] focus-visible:ring-ring/50", Attributes: toolbarMenuAttrs(label, disabled)}).Render(templ.WithChildren(ctx, templ_7745c5c3_Var8), templ_7745c5c3_Buffer)
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
@@ -408,9 +410,15 @@ func actionButtonProps(attrs templ.Attributes) button.Props {
 // a search or refresh of the item itself is the one word ("Search Movie"
 // reads "Search", as the context menus say it; "Search Monitored Albums"
 // stays).
+//
+// A row that opens a sheet or asks first ends in "…" (style guide §5.9):
+// Interactive Search opens its sheet, so its row reads "Interactive Search…".
 func menuLabel(label, title string) string {
 	if title == "" {
 		return label
+	}
+	if title == "Interactive Search" {
+		return title + "…"
 	}
 	if w := strings.Fields(title); len(w) == 2 && (w[0] == "Search" || w[0] == "Refresh") {
 		return w[0]
@@ -452,6 +460,7 @@ func actionForm(id, action string, fields []Field, iconName, label, title, dataA
 		}
 		ctx = templ.InitializeContext(ctx)
 		ctx = templ.ClearChildren(ctx)
+		id = domID(id)
 		if actionMode(ctx) != actionMenu {
 			{
 				templ_7745c5c3_ElementWriter := templ_7745c5c3_Buffer
@@ -464,7 +473,7 @@ func actionForm(id, action string, fields []Field, iconName, label, title, dataA
 				var templ_7745c5c3_Var13 string
 				templ_7745c5c3_Var13, templ_7745c5c3_Err = templruntime.NewAttributeExpression(id).Resolve(ctx)
 				if templ_7745c5c3_Err != nil {
-					return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/toolbar.templ`, Line: 187, Col: 15}
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/toolbar.templ`, Line: 196, Col: 15}
 				}
 				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var13)
 				if templ_7745c5c3_Err != nil {
@@ -477,7 +486,7 @@ func actionForm(id, action string, fields []Field, iconName, label, title, dataA
 				var templ_7745c5c3_Var14 string
 				templ_7745c5c3_Var14, templ_7745c5c3_Err = templruntime.NewAttributeExpression(templ.URL(action)).ResolveURL(ctx)
 				if templ_7745c5c3_Err != nil {
-					return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/toolbar.templ`, Line: 187, Col: 58}
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/toolbar.templ`, Line: 196, Col: 58}
 				}
 				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var14)
 				if templ_7745c5c3_Err != nil {
@@ -487,7 +496,7 @@ func actionForm(id, action string, fields []Field, iconName, label, title, dataA
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
-				templ_7745c5c3_Err = templruntime.RenderAttributes(ctx, templ_7745c5c3_Buffer, templ_7745c5c3_ElementWriter, "form", actionFormAttrs(action, formAttrs))
+				templ_7745c5c3_Err = templruntime.RenderAttributes(ctx, templ_7745c5c3_Buffer, templ_7745c5c3_ElementWriter, "form", actionFormAttrs(id, action, formAttrs, actionMode(ctx) == actionHost))
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
@@ -513,7 +522,7 @@ func actionForm(id, action string, fields []Field, iconName, label, title, dataA
 				var templ_7745c5c3_Var15 string
 				templ_7745c5c3_Var15, templ_7745c5c3_Err = templruntime.NewAttributeExpression(f.Name).Resolve(ctx)
 				if templ_7745c5c3_Err != nil {
-					return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/toolbar.templ`, Line: 189, Col: 38}
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/toolbar.templ`, Line: 198, Col: 38}
 				}
 				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var15)
 				if templ_7745c5c3_Err != nil {
@@ -526,7 +535,7 @@ func actionForm(id, action string, fields []Field, iconName, label, title, dataA
 				var templ_7745c5c3_Var16 string
 				templ_7745c5c3_Var16, templ_7745c5c3_Err = templruntime.NewAttributeExpression(f.Value).Resolve(ctx)
 				if templ_7745c5c3_Err != nil {
-					return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/toolbar.templ`, Line: 189, Col: 56}
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/toolbar.templ`, Line: 198, Col: 56}
 				}
 				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var16)
 				if templ_7745c5c3_Err != nil {
@@ -575,7 +584,7 @@ func actionForm(id, action string, fields []Field, iconName, label, title, dataA
 				var templ_7745c5c3_Var18 string
 				templ_7745c5c3_Var18, templ_7745c5c3_Err = templ.JoinStringErrs(label)
 				if templ_7745c5c3_Err != nil {
-					return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/toolbar.templ`, Line: 202, Col: 17}
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/toolbar.templ`, Line: 211, Col: 17}
 				}
 				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var18))
 				if templ_7745c5c3_Err != nil {
@@ -596,18 +605,57 @@ func actionForm(id, action string, fields []Field, iconName, label, title, dataA
 	})
 }
 
+// domID is an id every selector built from it can name: each character
+// outside [A-Za-z0-9_-] becomes "-" (R4-carried-content-B4-regression-2).
+// An issue's name holds a dot ("spider-man-…-001.0"), and htmx looks a
+// submit button's form up by "#"+id: "#interactive-search-…001.0" threw a
+// SyntaxError at each tap. actionForm passes its id through it once, so its
+// form, its button's form attribute, its menu row's data-submit-form and
+// its hx-disabled-elt all read the same id, for every caller.
+func domID(id string) string {
+	return strings.Map(func(r rune) rune {
+		switch {
+		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9', r == '_', r == '-':
+			return r
+		}
+		return '-'
+	}, id)
+}
+
 // actionFormAttrs post an action's form through htmx into #action-status
 // (2026-11-17: one feedback path), so the action answers with a toast and,
 // where its page shows the change, has it redrawn in place -- a plain post
 // reloaded the page without a word on success and, on failure, replaced
 // the app with a bare document. A caller's own hx-* (an interactive
 // search's modal target) wins; method and action stay for no script.
-func actionFormAttrs(action string, formAttrs templ.Attributes) templ.Attributes {
-	out := templ.Attributes{"hx-post": action, "hx-target": "#action-status", "hx-swap": "innerHTML"}
+//
+// A tap while any item action is in flight is ignored (hx-sync drop on
+// #action-status, the one queue every action shares) and the pressed
+// button, which names the form, is disabled while its own request runs
+// (2026-12-08): no tap falls through to a native post that would replace
+// the page.
+//
+// A form that stands beside the "…" menu for its row (host: the menu's row
+// is not a button of this form, so nothing matches [form=id]) claims no
+// in-flight disable: htmx logged "hx-disabled-elt … returned no matches" at
+// every use (R3-overlay-B3, R3-item-video-9); its hx-sync alone drops a
+// second tap.
+func actionFormAttrs(id, action string, formAttrs templ.Attributes, host bool) templ.Attributes {
+	out := templ.Attributes{"hx-post": action, "hx-target": "#action-status", "hx-swap": "innerHTML", "hx-sync": "#action-status:drop"}
+	if !host {
+		out["hx-disabled-elt"] = "[form='" + id + "']"
+	}
 	for k, v := range formAttrs {
 		out[k] = v
 	}
 	return out
+}
+
+// bookmarkFormAttrs are the hero bookmark forms' htmx attributes: the
+// action's own form attributes (actionFormAttrs), the pressed button found
+// inside the form.
+func bookmarkFormAttrs(action string) templ.Attributes {
+	return templ.Attributes{"hx-post": action, "hx-target": "#action-status", "hx-swap": "innerHTML", "hx-sync": "#action-status:drop", "hx-disabled-elt": "find button"}
 }
 
 // actionAttrs is a group button's data-action and data-toolbar-button,
@@ -616,6 +664,15 @@ func actionAttrs(dataAction string, extra templ.Attributes) templ.Attributes {
 	attrs := templ.Attributes{"data-action": dataAction, "data-toolbar-button": true}
 	for k, v := range extra {
 		attrs[k] = v
+	}
+	return attrs
+}
+
+// toolbarMenuAttrs are a toolbar menu trigger's attributes.
+func toolbarMenuAttrs(label string, disabled bool) templ.Attributes {
+	attrs := templ.Attributes{"data-toolbar-menu": label}
+	if disabled {
+		attrs["data-empty-disabled"] = true
 	}
 	return attrs
 }

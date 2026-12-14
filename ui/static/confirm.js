@@ -11,12 +11,26 @@
 // tone (data-confirm-variant="default" for a question that destroys
 // nothing), and a script asks the same dialog through
 // window.clustarr.confirm({title, text, action, variant}, onOK): onOK runs
-// on the action's click, nothing runs on Cancel or Escape.
+// on the action's click, nothing runs on Cancel or Escape. An o.opener inside
+// a sheet that has closed or is closing asks nothing, and its request is
+// not issued.
 (function () {
   "use strict";
   var pending = null;
 
+  // gone: the element asking sits in a sheet that has closed or is closing (or was swapped
+  // away). Its question is dropped, never presented over the page after the sheet the person
+  // cancelled (the designer's ruling R3-overlay-B2, 2026-12-08: nothing opens from a sheet that
+  // is gone).
+  function gone(el) {
+    if (!el || !el.closest) return false;
+    if (!el.isConnected) return true;
+    var sheet = el.closest('[data-slot="dialog-content"]');
+    return !!sheet && !sheet.hasAttribute("data-open");
+  }
+
   function ask(o, go) {
+    if (gone(o.opener)) return "gone";
     var open = document.querySelector("[data-confirm-open]");
     var text = document.querySelector("[data-confirm-text]");
     if (!open || !text) return false;
@@ -47,6 +61,7 @@
         title: elt.getAttribute("data-confirm-title"),
         action: elt.getAttribute("data-confirm-action"),
         variant: elt.getAttribute("data-confirm-variant"),
+        opener: elt,
       },
       function () {
         issue(true);

@@ -149,25 +149,14 @@ func (s *Server) handleCollectionsList(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// editorModel is the editor for spec: the libraries the existing
-// collections name and the value suggestions for its item type.
+// editorModel is the editor for spec. Neither its page nor an answer to an
+// editor op carries a value list: a box asks for its own
+// (handleCollectionSuggest).
 func (s *Server) editorModel(ctx context.Context, namespace, name string, generation int64, spec *pb.PlexCollection, why string) views.CollectionEditor {
 	e := views.CollectionEditor{Namespace: namespace, Name: name, Generation: generation, Spec: spec, Error: why}
-	libs := map[string]bool{}
-	if spec.GetLibrary() != "" {
-		libs[spec.GetLibrary()] = true
+	if name == "" {
+		e.Libraries = s.editorLibraries(ctx, spec.GetItemType())
 	}
-	items, _ := s.plexCollections(ctx)
-	for _, pc := range items {
-		// Another collection's library by its title in Plex now; this one's
-		// own stays as it is named, since a collection's library is fixed.
-		libs[s.libraryTitle(pc.GetLibrary())] = true
-	}
-	for l := range libs {
-		e.Libraries = append(e.Libraries, l)
-	}
-	slices.Sort(e.Libraries)
-	e.Suggestions = s.valueSuggestions(ctx, spec.GetItemType())
 	if spec.GetMembers() != nil {
 		// The members' cards, in one ask: the title, year and poster each
 		// shows; a member the library no longer holds keeps its name.
@@ -199,6 +188,39 @@ func (s *Server) editorModel(ctx context.Context, namespace, name string, genera
 	return e
 }
 
+// editorLibraries are the Plex libraries a new collection of an item type
+// may be made in (R3-overlay-B3: Library is a select of them, beside Holds):
+// the sharing's catalogue of the server's libraries of that type -- movie
+// libraries for movies, show libraries for shows, seasons and episodes --
+// sorted by title. A server whose catalogue is not known yet falls back to
+// the libraries the existing collections name, as the box's list did.
+func (s *Server) editorLibraries(ctx context.Context, t pb.PlexItemType) []string {
+	want := "show"
+	if t == pb.PlexItemType_PLEX_ITEM_TYPE_MOVIE {
+		want = "movie"
+	}
+	libs := map[string]bool{}
+	if ps, err := s.plexSharing(ctx); err == nil {
+		for _, l := range ps.GetState().GetLibraries() {
+			if l.GetType() == want && l.GetTitle() != "" {
+				libs[l.GetTitle()] = true
+			}
+		}
+	}
+	if len(libs) == 0 {
+		items, _ := s.plexCollections(ctx)
+		for _, pc := range items {
+			libs[s.libraryTitle(pc.GetLibrary())] = true
+		}
+	}
+	out := make([]string, 0, len(libs))
+	for l := range libs {
+		out = append(out, l)
+	}
+	slices.Sort(out)
+	return out
+}
+
 // memberKind is the PlexMember kind of a library item's media kind, or ""
 // for one no collection holds.
 func memberKind(k mediakind.Kind) string {
@@ -228,53 +250,67 @@ func (s *Server) handleCollectionMembers(w http.ResponseWriter, r *http.Request)
 		hits = append(hits, views.CollectionMember{Kind: want, Name: it.Ref.Name, Title: it.Title, Year: it.Year, Poster: it.Poster})
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	if err := views.CollectionMemberHits(hits).Render(r.Context(), w); err != nil {
+	if err := views.CollectionMemberHits(r.URL.Query().Get("q"), hits).Render(r.Context(), w); err != nil {
 		logging.FromContext(r.Context()).Error("render the member search", "err", err)
 	}
 }
 
-// valueSuggestions are the values clustarr's own metadata offers for a
-// field -- where Plex got them, clustarr being its metadata provider, and
-// cluster-plex writing a TMDB keyword as a Plex label -- asked of the
-// data service: the values the library's tabs carry for each field.
-func (s *Server) valueSuggestions(ctx context.Context, t pb.PlexItemType) map[string][]string {
-	sets := map[string]map[string]bool{}
-	add := func(field string, vals ...string) {
-		for _, v := range vals {
-			if v = strings.TrimSpace(v); v == "" {
-				continue
-			}
-			if sets[field] == nil {
-				sets[field] = map[string]bool{}
-			}
-			sets[field][v] = true
-		}
+// valueSuggestions are the values clustarr's own metadata offers for one
+// field of an item type -- where Plex got them, clustarr being its metadata
+// provider, and cluster-plex writing a TMDB keyword as a Plex label --
+// asked of the data service (the values the library's tabs carry, only the
+// facets that feed the field), or the language codes for a language field.
+// Sorted, each once.
+func (s *Server) valueSuggestions(ctx context.Context, t pb.PlexItemType, field string) []string {
+	if f, ok := plexfilter.Lookup(t, field); ok && (f.Type == plexfilter.TypeAudioLanguage || f.Type == plexfilter.TypeSubtitleLanguage) {
+		return slices.Clone(languageSuggestions)
 	}
+	tabs := []string{"tv", "anime"}
+	// The facet each value box's field is fed by; Plex lists a series'
+	// sub-genres as further genres.
+	feeds := map[string][]string{"show.genre": {"genres", "subGenres"}, "show.network": {"network"}, "show.studio": {"studio"}, "show.label": {"keywords"}}
 	if t == pb.PlexItemType_PLEX_ITEM_TYPE_MOVIE {
-		for _, f := range s.facetValues(ctx, []string{"movies"}, "genres", "studio", "keywords") {
-			add(map[string]string{"genres": "genre", "studio": "studio", "keywords": "label"}[f.GetField()], f.GetValues()...)
+		tabs = []string{"movies"}
+		feeds = map[string][]string{"genre": {"genres"}, "studio": {"studio"}, "label": {"keywords"}}
+	}
+	facets, ok := feeds[field]
+	if !ok {
+		return nil
+	}
+	set := map[string]bool{}
+	for _, f := range s.facetValues(ctx, tabs, facets...) {
+		if !slices.Contains(facets, f.GetField()) {
+			continue
 		}
-	} else {
-		// Plex lists a series' sub-genres as further genres.
-		for _, f := range s.facetValues(ctx, []string{"tv", "anime"}, "genres", "subGenres", "network", "studio", "keywords") {
-			add(map[string]string{"genres": "show.genre", "subGenres": "show.genre", "network": "show.network", "studio": "show.studio", "keywords": "show.label"}[f.GetField()], f.GetValues()...)
+		for _, v := range f.GetValues() {
+			if v = strings.TrimSpace(v); v != "" {
+				set[v] = true
+			}
 		}
 	}
-	for _, f := range plexfilter.Fields(t) {
-		if f.Type == plexfilter.TypeAudioLanguage || f.Type == plexfilter.TypeSubtitleLanguage {
-			add(f.Key, languageSuggestions...)
-		}
+	out := make([]string, 0, len(set))
+	for v := range set {
+		out = append(out, v)
 	}
-	out := make(map[string][]string, len(sets))
-	for field, set := range sets {
-		vals := make([]string, 0, len(set))
-		for v := range set {
-			vals = append(vals, v)
-		}
-		slices.Sort(vals)
-		out[field] = vals
-	}
+	slices.Sort(out)
 	return out
+}
+
+// handleCollectionSuggest answers a value box's first focus
+// (R4-collections-users-2): its field's value list, one datalist, which the
+// box appends into the page's #collection-suggest-lists. A field with no
+// list is not found.
+func (s *Server) handleCollectionSuggest(w http.ResponseWriter, r *http.Request) {
+	t := enumOf[pb.PlexItemType](r.URL.Query().Get("itemType"))
+	field := r.URL.Query().Get("field")
+	if t == pb.PlexItemType_PLEX_ITEM_TYPE_UNSPECIFIED || !views.SuggestsField(t, field) {
+		notFound(w, r)
+		return
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	if err := views.SuggestionList(field, s.valueSuggestions(r.Context(), t, field)).Render(r.Context(), w); err != nil {
+		logging.FromContext(r.Context()).Error("render a value list", "err", err)
+	}
 }
 
 func (s *Server) renderEditorPage(w http.ResponseWriter, r *http.Request, status int, e views.CollectionEditor) {
@@ -323,7 +359,9 @@ func (s *Server) handleCollectionEditor(w http.ResponseWriter, r *http.Request) 
 	}
 	spec, perr := parseCollectionForm(r.PostForm)
 	op := r.URL.Query().Get("op")
-	if err := editorOp(spec, op, r.URL.Query().Get("at")); err != nil {
+	at := r.URL.Query().Get("at")
+	focus := editorFocusBefore(spec, op, at)
+	if err := editorOp(spec, op, at); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
@@ -336,6 +374,10 @@ func (s *Server) handleCollectionEditor(w http.ResponseWriter, r *http.Request) 
 		why = perr.Error()
 	}
 	e := s.editorModel(r.Context(), r.PostForm.Get("namespace"), r.PostForm.Get("name"), formGeneration(r.PostForm), spec, why)
+	e.FocusName = editorFocusAfter(spec, op, at, focus, r.PostForm.Get("focus"))
+	if op == "refresh" && e.FocusName == "itemType" {
+		e.NewType = true
+	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	if err := views.CollectionEditorForm(e).Render(r.Context(), w); err != nil {
 		logging.FromContext(r.Context()).Error("render the collection editor", "err", err)

@@ -18,6 +18,7 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 package views
 
 import (
+	"encoding/json"
 	"fmt"
 	"strconv"
 	"time"
@@ -25,6 +26,7 @@ import (
 	"github.com/mediactl/clustarr/pkg/iptv/livetvstore"
 	"github.com/mediactl/clustarr/ui/components/badge"
 	"github.com/mediactl/clustarr/ui/components/button"
+	"github.com/mediactl/clustarr/ui/components/empty"
 	"github.com/mediactl/clustarr/ui/components/icon"
 	"github.com/mediactl/clustarr/ui/components/input"
 )
@@ -39,6 +41,13 @@ const (
 	GuideWindow    = 6 * time.Hour
 	GuideWindows   = 28
 	GuideBandRows  = 20
+	// GuideFirstBands is how many bands the page itself carries: their
+	// channel heads and their tiles' placeholders, the first screen and a
+	// screen below it on any device (R3-content-B2, 2026-12-13). Every
+	// other band is a slot of its height in the channel column and a strip
+	// on the canvas, both drawing the placeholder; guide.js fetches a
+	// band's heads with its first tile as it nears the view.
+	GuideFirstBands = 2
 )
 
 // windowPx is a window's width.
@@ -54,8 +63,9 @@ type GuidePage struct {
 	From  time.Time
 	Rows  []GuideChannel
 	// Headers are every window's hours; Tiles the tiles drawn with the
-	// page (the window around now and the one before it, the first band);
-	// TileQuery the filter every other tile is fetched with.
+	// page (the first band's window around now, carrying what airs into it
+	// from the one before); TileQuery the filter every other tile is
+	// fetched with.
 	Headers   []GuideHeader
 	Tiles     []GuideTile
 	TileQuery string
@@ -79,10 +89,16 @@ type GuideHeader struct {
 	Hours []time.Time
 }
 
-// GuideTile is one tile: window K's programmes on band B's channels.
+// GuideTile is one tile: window K's programmes on band B's channels, and
+// the band's channels (Heads, sent when guide.js asks for them). Carry is
+// what began in the window before and still airs in this one, drawn with
+// the page in place of the tile before it (GuideTileView) until guide.js
+// has that tile.
 type GuideTile struct {
 	K, B   int
 	Blocks []GuideBlock
+	Carry  []GuideBlock
+	Heads  []GuideChannel
 }
 
 // GuideBlock is a programme placed in its window: Left and Width in px
@@ -109,18 +125,22 @@ type ProgrammeDialog struct {
 // programmeBodyClass is the dialog's body, over its backdrop when it has
 // one.
 func programmeBodyClass(d ProgrammeDialog) string {
-	// A column on a phone, a row from sm; min-w-0 so a long description or
-	// stream URL cannot make the body wider than its dialog (it was 652 to
-	// 851px wide in a 358 to 672px dialog, and opened scrolled sideways).
+	// A row at every width, the poster's 4rem column leading (it stood
+	// over the text on a phone, so the text moved down as the image came,
+	// 2026-12-08); min-w-0 so a long description or stream URL cannot make
+	// the body wider than its dialog (it was 652 to 851px wide in a 358 to
+	// 672px dialog, and opened scrolled sideways).
 	if d.Backdrop != "" {
-		return "relative flex min-w-0 flex-col gap-4 sm:flex-row"
+		return "relative flex min-w-0 items-start gap-4"
 	}
-	return "flex min-w-0 flex-col gap-4 sm:flex-row"
+	return "flex min-w-0 items-start gap-4"
 }
 
 func px(v float64) string { return strconv.FormatFloat(v, 'f', -1, 64) + "px" }
 
-func canvasHeight(rows int) string { return px(float64(GuideHeaderPx + rows*GuideRowPx)) }
+// canvasHeight is the rows' height: the hours stand in a strip of their
+// own above the guide's scroller (guideHours), not on its canvas.
+func canvasHeight(rows int) string { return px(float64(rows * GuideRowPx)) }
 
 func headerStyle(k int) string {
 	return fmt.Sprintf("left:%s;width:%s;height:%s", px(float64(k)*windowPx), px(windowPx), px(GuideHeaderPx))
@@ -129,11 +149,34 @@ func headerStyle(k int) string {
 // GuideBands is how many bands rows channels make.
 func GuideBands(rows int) int { return (rows + GuideBandRows - 1) / GuideBandRows }
 
+// bandLen is how many channels band b holds: the last is the rows left.
+func bandLen(b, rows int) int { return min(GuideBandRows, rows-b*GuideBandRows) }
+
 // tileStyle places tile (k, b) on the canvas; its last band is as tall as
 // the rows left.
 func tileStyle(k, b, rows int) string {
-	n := min(GuideBandRows, rows-b*GuideBandRows)
-	return fmt.Sprintf("left:%s;top:%s;width:%s;height:%s", px(float64(k)*windowPx), px(float64(GuideHeaderPx+b*GuideBandRows*GuideRowPx)), px(windowPx), px(float64(n*GuideRowPx)))
+	return fmt.Sprintf("left:%s;top:%s;width:%s;height:%s", px(float64(k)*windowPx), px(float64(b*GuideBandRows*GuideRowPx)), px(windowPx), px(float64(bandLen(b, rows)*GuideRowPx)))
+}
+
+// stripStyle places band b's strip, the band's every tile at once.
+func stripStyle(b, rows int) string {
+	return fmt.Sprintf("left:0;top:%s;width:100%%;height:%s", px(float64(b*GuideBandRows*GuideRowPx)), px(float64(bandLen(b, rows)*GuideRowPx)))
+}
+
+// slotStyle is band b's slot in the channel column: its channels' height,
+// so the column is its whole height from the first frame.
+func slotStyle(b, rows int) string { return "height:" + px(float64(bandLen(b, rows)*GuideRowPx)) }
+
+// bandOf is band b's channels.
+func bandOf(rows []GuideChannel, b int) []GuideChannel {
+	return rows[b*GuideBandRows : b*GuideBandRows+bandLen(b, len(rows))]
+}
+
+// canvasVals is what every programme's request adds (hx-vals, inherited):
+// the provider, once on the canvas rather than in each programme's URL.
+func canvasVals(provider string) string {
+	v, _ := json.Marshal(map[string]string{"provider": provider})
+	return string(v)
 }
 
 func tileURL(query string, k, b int) string {
@@ -150,14 +193,14 @@ func drawn(p GuidePage, k, b int) *GuideTile {
 	return nil
 }
 
-func hourStyle(i int) string {
-	return fmt.Sprintf("left:%s;width:%s", px(float64(i)*60*GuideMinutePx), px(60*GuideMinutePx))
-}
+// hourStyle places an hour in its window; its width, an hour's 450 px, is
+// the theme's ([data-guide-hour]).
+func hourStyle(i int) string { return "left:" + px(float64(i)*60*GuideMinutePx) }
 
 // blockStyle places a programme in its tile: from the window's start, on
-// its row within the band.
+// its row within the band. Its height is the theme's ([data-programme]).
 func blockStyle(b GuideBlock) string {
-	return fmt.Sprintf("left:%s;top:%s;width:%s;height:%dpx", px(b.Left), px(float64((b.Row%GuideBandRows)*GuideRowPx)), px(b.Width), GuideRowPx-4)
+	return fmt.Sprintf("left:%s;top:%s;width:%s", px(b.Left), px(float64((b.Row%GuideBandRows)*GuideRowPx)), px(b.Width))
 }
 
 func rfc3339(t time.Time) string { return t.UTC().Format(time.RFC3339) }
@@ -194,10 +237,13 @@ templ LiveTVGuide(p GuidePage) {
 				@filterSelect("provider", "Provider", "", p.Providers, p.Provider)
 			</div>
 			@filterSelect("group", "Group", "Every group", groupOptions(p.Groups), p.Group)
-			@input.Input(input.Props{ID: "guide-q", Type: "search", Name: "q", Value: p.Q, Placeholder: "Channel or number", Class: "h-8 w-48", Attributes: templ.Attributes{"aria-label": "Search"}})
+			// A channel's name or number is not a word to correct
+			// (R4-livetv-1): no spelling, no autocorrect, no capitals.
+			@input.Input(input.Props{ID: "guide-q", Type: "search", Name: "q", Value: p.Q, Placeholder: "Channel or number", Class: "h-8 w-48", Attributes: templ.Attributes{"aria-label": "Search", "spellcheck": "false", "autocorrect": "off", "autocapitalize": "off"}})
 			// Back to what is on now, wherever the guide was scrolled
-			// (ui/static/guide.js).
-			@button.Button(button.Props{Type: button.TypeButton, Variant: button.VariantOutline, Size: button.SizeSm, Class: "ml-auto", Attributes: templ.Attributes{"data-guide-jump-now": true, "title": "Scroll the guide to now"}}) {
+			// (ui/static/guide.js); aria-disabled while there is no guide
+			// to scroll, which guide.js keeps after a filter's swap.
+			@button.Button(button.Props{Type: button.TypeButton, Variant: button.VariantOutline, Size: button.SizeSm, Class: "ml-auto", Attributes: nowAttrs(p)}) {
 				@icon.Icon("clock")()
 				Now
 			}
@@ -215,69 +261,198 @@ templ LiveTVGuide(p GuidePage) {
 templ guideBody(p GuidePage) {
 	if !p.Built {
 		@emptyNote("The guide is not built yet: the tuner writes it after the provider's first guide fetch.", "", nil)
+	} else if len(p.Rows) == 0 {
+		@guideNone(p)
 	} else {
-		<div class="panel flex overflow-hidden rounded-xl border border-border bg-card" data-guide data-from={ rfc3339(p.From) }>
-			// The channel column's width is the theme's (ui/static/input.css,
-			// [data-guide-channels]): a phone's is the logo over the number.
-			<div data-guide-channels class="sticky left-0 z-10 shrink-0 border-r border-border bg-card">
-				<div style={ "height:" + px(GuideHeaderPx) } class="border-b border-border"></div>
-				for i, c := range p.Rows {
-					<div data-guide-channel={ c.Number } class="flex items-center gap-2 border-b border-border px-2" style={ "height:" + px(GuideRowPx) }>
-						@guideChannelLogo(c.LogoPath, i/GuideBandRows)
-						<div class="min-w-0">
-							<div data-guide-channel-number class="text-xs tabular-nums text-muted-foreground">{ c.Number }</div>
-							<div data-guide-channel-name class="truncate text-sm font-medium" title={ c.Name }>{ c.Name }</div>
-						</div>
-					</div>
-				}
-			</div>
-			<div id="guide-scroll" class="min-w-0 flex-1 overflow-x-auto">
-				<div id="guide-canvas" class="relative" style={ fmt.Sprintf("width:%s;height:%s", px(GuideWindows*windowPx), canvasHeight(len(p.Rows))) }>
-					// The now line, its time a capsule in the hours' row
-					// (ui/static/guide.js keeps both).
-					<div id="guide-now" class="pointer-events-none absolute top-0 z-20 w-0.5 bg-primary" style={ "height:" + canvasHeight(len(p.Rows)) }>
-						<span data-now-label></span>
-					</div>
-					for _, h := range p.Headers {
-						@guideHeader(h)
-					}
+		// The panel clips without being a scroller (input.css, [data-guide]),
+		// so the hours' strip stays under the chrome as the page scrolls
+		// down: inside #guide-scroll, an overflow-x box, it could not, and
+		// a long scroll down left the guide without its times (2026-12-08).
+		<div class="panel rounded-xl border border-border bg-card" data-guide data-from={ rfc3339(p.From) }>
+			@guideHours(p)
+			<div class="flex">
+				// The channel column's width is the theme's (ui/static/input.css,
+				// [data-guide-channels]): a phone's is the logo over the number.
+				// A slot a band: the first bands' heads come with the page, every
+				// other's with its first tile (guide.js); an empty slot draws
+				// the heads' placeholder at its full height, so the column is
+				// as tall from the first frame as once every head is in.
+				<div data-guide-channels class="sticky left-0 z-10 shrink-0 border-r border-border bg-card">
 					for b := range GuideBands(len(p.Rows)) {
-						for k := range GuideWindows {
-							<div data-guide-tile data-k={ strconv.Itoa(k) } data-b={ strconv.Itoa(b) } data-src={ tileURL(p.TileQuery, k, b) } data-loaded?={ drawn(p, k, b) != nil } class="absolute" style={ tileStyle(k, b, len(p.Rows)) }>
-								if t := drawn(p, k, b); t != nil {
-									@GuideTileView(*t)
+						<div data-guide-band={ strconv.Itoa(b) } data-loaded?={ b < GuideFirstBands } style={ slotStyle(b, len(p.Rows)) }>
+							if b < GuideFirstBands {
+								for _, c := range bandOf(p.Rows, b) {
+									@guideHead(c, b)
 								}
-							</div>
-						}
+							}
+						</div>
 					}
+				</div>
+				<div id="guide-scroll" class="min-w-0 flex-1 overflow-x-auto">
+					// A programme's request is the canvas's: its target, swap and
+					// provider are inherited, not repeated on each programme.
+					<div
+						id="guide-canvas"
+						class="relative"
+						data-rows={ strconv.Itoa(len(p.Rows)) }
+						data-windows={ strconv.Itoa(GuideWindows) }
+						data-tile-query={ p.TileQuery }
+						hx-target="#guide-dialog"
+						hx-swap="innerHTML"
+						hx-vals={ canvasVals(p.Provider) }
+						style={ fmt.Sprintf("width:%s;height:%s", px(GuideWindows*windowPx), canvasHeight(len(p.Rows))) }
+					>
+						// The now line; its time is a capsule in the hours' strip
+						// (ui/static/guide.js keeps both).
+						<div id="guide-now" class="pointer-events-none absolute top-0 z-20 w-0.5 bg-primary" style={ "height:" + canvasHeight(len(p.Rows)) }></div>
+						for b := range GuideBands(len(p.Rows)) {
+							if b < GuideFirstBands {
+								for k := range GuideWindows {
+									<div data-guide-tile data-k={ strconv.Itoa(k) } data-b={ strconv.Itoa(b) } data-src={ tileURL(p.TileQuery, k, b) } data-loaded?={ drawn(p, k, b) != nil } class="absolute" style={ tileStyle(k, b, len(p.Rows)) }>
+										if t := drawn(p, k, b); t != nil {
+											@GuideTileView(*t)
+										}
+									</div>
+								}
+							} else {
+								// A band below: one strip drawing every tile's
+								// placeholder, given its tiles by guide.js as it nears.
+								<div data-guide-strip data-b={ strconv.Itoa(b) } class="absolute" style={ stripStyle(b, len(p.Rows)) }></div>
+							}
+						}
+					</div>
 				</div>
 			</div>
 		</div>
 	}
 }
 
+// guideless reports a page with no guide to draw: not built, or a filter
+// that leaves no channel.
+func guideless(p GuidePage) bool { return !p.Built || len(p.Rows) == 0 }
+
+// nowAttrs are the Now button's: aria-disabled while there is no guide.
+func nowAttrs(p GuidePage) templ.Attributes {
+	a := templ.Attributes{"data-guide-jump-now": true, "title": "Scroll the guide to now"}
+	if guideless(p) {
+		a["aria-disabled"] = "true"
+	}
+	return a
+}
+
+// guideNoneTitle is the guide's no-match title: the query's Add New
+// words, else the group's, else no channel at all.
+func guideNoneTitle(p GuidePage) string {
+	switch {
+	case p.Q != "":
+		return "No Results for \u201c" + p.Q + "\u201d"
+	case p.Group != "":
+		return "No Channels in \u201c" + p.Group + "\u201d"
+	default:
+		return "No Channels"
+	}
+}
+
+// guideNone is a guide built but filtered to no channel (R4-livetv-1, the
+// designer's ruling R4-content-B3): no panel and no hours strip, the
+// vendored Empty in their place with Add New's words, centred, and under
+// a search's a gray Clear Search capsule that empties the field and asks
+// again, the provider and group kept (ui/static/guide.js). A group alone
+// has its pop-up right above, so it gets no button.
+templ guideNone(p GuidePage) {
+	@empty.Empty(empty.Props{Class: "py-16", Attributes: templ.Attributes{"data-guide-none": true}}) {
+		@empty.Header() {
+			@empty.Title() {
+				{ guideNoneTitle(p) }
+			}
+			if p.Q != "" {
+				@empty.Description() {
+					Check the spelling or try a new search.
+				}
+			} else if p.Group != "" {
+				@empty.Description() {
+					Choose another group.
+				}
+			}
+		}
+		if p.Q != "" {
+			@empty.Content() {
+				@button.Button(button.Props{Type: button.TypeButton, Variant: button.VariantSecondary, Class: "rounded-full", Attributes: templ.Attributes{"data-guide-clear": true}}) {
+					Clear Search
+				}
+			}
+		}
+	}
+}
+
+// guideHours is the guide's time strip: sticky under the chrome
+// (input.css, [data-guide-hours-bar]), a corner the channel column's
+// width, then the hours in a clip that guide.js scrolls with the guide's
+// own scroller, so the hours and the now capsule move with the
+// programmes and each hour's label still sticks to the leading edge.
+templ guideHours(p GuidePage) {
+	<div data-guide-hours-bar class="flex border-b border-border">
+		<div data-guide-corner class="shrink-0 border-r border-border"></div>
+		<div data-guide-hours-clip class="min-w-0 flex-1 overflow-hidden">
+			<div id="guide-hours" class="relative" style={ fmt.Sprintf("width:%s;height:%s", px(GuideWindows*windowPx), px(GuideHeaderPx)) }>
+				for _, h := range p.Headers {
+					@guideHeader(h)
+				}
+				<span id="guide-now-label" data-now-label></span>
+			</div>
+		</div>
+	</div>
+}
+
+// guideHeader is a window's hours, each drawn by the theme
+// ([data-guide-hour]): 168 of them, their class lists were 44 KB.
 templ guideHeader(h GuideHeader) {
 	<div data-window={ strconv.Itoa(h.K) } class="absolute top-0 border-b border-border" style={ headerStyle(h.K) }>
 		for i, t := range h.Hours {
-			<div class="absolute top-0 flex h-full items-center border-l border-border px-2 text-xs text-muted-foreground" style={ hourStyle(i) }>
-				<time data-local="hour" datetime={ rfc3339(t) } class="sticky left-2">{ t.UTC().Format("15:04") }</time>
+			<div data-guide-hour style={ hourStyle(i) }>
+				<time data-local="hour" datetime={ rfc3339(t) }>{ t.UTC().Format("15:04") }</time>
 			</div>
 		}
 	</div>
+}
+
+// guideHead is a channel's head in the guide's column.
+templ guideHead(c GuideChannel, band int) {
+	<div data-guide-channel={ c.Number } class="flex items-center gap-2 border-b border-border px-2" style={ "height:" + px(GuideRowPx) }>
+		@guideChannelLogo(c.LogoPath, band)
+		<div class="min-w-0">
+			<div data-guide-channel-number class="text-xs tabular-nums text-muted-foreground">{ c.Number }</div>
+			<div data-guide-channel-name class="truncate text-sm font-medium" title={ c.Name }>{ c.Name }</div>
+		</div>
+	</div>
+}
+
+// GuideBandHeads is band b's heads in a tile's answer (heads=1), inert in
+// a template until guide.js moves them into the band's slot.
+templ GuideBandHeads(b int, rows []GuideChannel) {
+	<template data-guide-heads data-b={ strconv.Itoa(b) }>
+		for _, c := range rows {
+			@guideHead(c, b)
+		}
+	</template>
 }
 
 // guideChannelLogo is a channel's logo in the guide's column, by band as
 // its tiles are: the first band's drawn with the page, every other's
 // source set by guide.js near the view and dropped far from it, so the
 // column holds the decoded logos around the view, not all 470 of them.
+//
+// A slot always shows something (2026-12-08: a fast scroll showed bare
+// numbers): the image is hidden and its tile stands in until guide.js has
+// it decoded, and again once its source is dropped.
 templ guideChannelLogo(path string, band int) {
 	if path != "" {
 		if band == 0 {
-			<img data-logo data-logo-src={ path } data-b="0" src={ path } alt="" class="size-8 rounded-xs object-contain"/>
+			<img data-logo data-logo-src={ path } data-b="0" src={ path } alt="" hidden class="size-8 rounded-xs object-contain"/>
 		} else {
-			<img data-logo data-logo-src={ path } data-b={ strconv.Itoa(band) } alt="" class="size-8 rounded-xs object-contain"/>
+			<img data-logo data-logo-src={ path } data-b={ strconv.Itoa(band) } alt="" hidden class="size-8 rounded-xs object-contain"/>
 		}
-		<span data-logo-tile hidden class="flex size-8 items-center justify-center rounded-(--r-tile) bg-fill-4 text-label-3">
+		<span data-logo-tile class="flex size-8 items-center justify-center rounded-(--r-tile) bg-fill-4 text-label-3">
 			@icon.Icon("tv")(icon.Props{Class: "size-4"})
 		</span>
 	} else {
@@ -290,20 +465,48 @@ templ guideChannelLogo(path string, band int) {
 // GuideTileView is a tile's programmes, the body of its placeholder. A
 // programme is plain markup on the theme's hooks ([data-programme],
 // [data-guide-pill] in input.css), not the vendored button and badge:
-// their class lists were 3.8 KB a programme.
+// their class lists were 3.8 KB a programme. Its request's target, swap
+// and provider are #guide-canvas's; its times are the server's in UTC
+// until guide.js writes them in the viewer's zone from data-start and
+// data-stop, and its progress bar is guide.js's, on the one airing.
+//
+// The carry (the page's own tile only) is what airs into this window from
+// the one before, clipped at the tile's leading edge: the tile before is
+// a placeholder off screen to the left, and guide.js drops the carry as it
+// draws that tile, which holds the same programmes whole.
 templ GuideTileView(t GuideTile) {
+	if len(t.Carry) > 0 {
+		<div data-guide-carry>
+			for _, b := range t.Carry {
+				@guideProgramme(b)
+			}
+		</div>
+	}
 	for _, b := range t.Blocks {
-		<button
-			type="button"
-			data-programme
-			data-narrow?={ b.Width < 120 }
-			data-start={ rfc3339(b.IndexProgramme.Start) }
-			data-stop={ rfc3339(b.Stop) }
-			style={ blockStyle(b) }
-			hx-get={ b.URL }
-			hx-target="#guide-dialog"
-			hx-swap="innerHTML"
-		>
+		@guideProgramme(b)
+	}
+}
+
+// programmeSheetTitle is a programme sheet's title: the tile's data-sheet-title
+// and the sheet's own, one string, so the pending frame reads what the sheet will.
+func programmeSheetTitle(p livetvstore.IndexProgramme) string { return p.Title }
+
+templ guideProgramme(b GuideBlock) {
+	<button
+		type="button"
+		data-programme
+		data-sheet-title={ programmeSheetTitle(b.IndexProgramme) }
+		data-narrow?={ b.Width < 120 }
+		data-start={ rfc3339(b.IndexProgramme.Start) }
+		data-stop={ rfc3339(b.Stop) }
+		style={ blockStyle(b) }
+		hx-get={ b.URL }
+	>
+		// The text is one block, sticky at the guide's leading edge inside
+		// its cell (input.css, [data-programme-text]): a programme that began
+		// off screen shows its title from the edge in the first frame, with
+		// no script (R4-content-B3; guide.js padded it a frame late).
+		<div data-programme-text>
 			<div data-programme-head>
 				<span data-programme-title>{ b.Title }</span>
 				if b.Episode != "" {
@@ -323,27 +526,27 @@ templ GuideTileView(t GuideTile) {
 					{ b.Desc }
 				}
 			</div>
-			<div data-programme-time>
-				<time data-local="time" datetime={ rfc3339(b.IndexProgramme.Start) }>{ b.IndexProgramme.Start.UTC().Format("15:04") }</time>
-				{ "–" }
-				<time data-local="time" datetime={ rfc3339(b.Stop) }>{ b.Stop.UTC().Format("15:04") }</time>
-			</div>
-			<div data-progress style="width:0"></div>
-		</button>
-	}
+			<div data-programme-time>{ b.IndexProgramme.Start.UTC().Format("15:04") + " – " + b.Stop.UTC().Format("15:04") }</div>
+		</div>
+	</button>
 }
 
 templ ProgrammeDialogView(d ProgrammeDialog) {
-	@Sheet(SheetProps{ID: "programme-details", Kind: SheetDetails, Title: d.Title, SubtitleNode: programmeWhen(d), Size: FormDialogMd, DefaultOpen: true, Attributes: templ.Attributes{"data-programme-sheet": true}}) {
+	@Sheet(SheetProps{ID: "programme-details", Kind: SheetDetails, Title: programmeSheetTitle(d.IndexProgramme), SubtitleNode: programmeWhen(d), Size: FormDialogMd, DefaultOpen: true, Attributes: templ.Attributes{"data-programme-sheet": true}}) {
 		if d.Backdrop != "" {
 			<img data-programme-backdrop src={ d.Backdrop } alt="" class="pointer-events-none absolute inset-0 -z-10 size-full object-cover opacity-40"/>
 			<div aria-hidden="true" class="pointer-events-none absolute inset-0 -z-10 bg-background/70"></div>
 		}
 			<div class={ programmeBodyClass(d) }>
+				// The poster's slot is its size from the first paint (input.css,
+				// [data-programme-poster]): an image that arrives late or never
+				// fills it and never moves the column; no art, no slot.
 				if d.Image != "" {
-					<img data-programme-image src={ d.Image } alt="" class="w-32 shrink-0 rounded-md object-cover"/>
+					<div data-programme-poster>
+						<img data-programme-image src={ d.Image } alt=""/>
+					</div>
 				}
-				<div class="min-w-0 space-y-2 text-sm">
+				<div class="min-w-0 flex-1 space-y-2 text-sm">
 					if d.SubTitle != "" {
 						<div class="font-medium">{ d.SubTitle }</div>
 					}

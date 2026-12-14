@@ -22,6 +22,7 @@ import (
 	"net/http"
 	"net/url"
 	"reflect"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -35,8 +36,10 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
+	"github.com/mediactl/clustarr/pkg/data/pb"
 	"github.com/mediactl/clustarr/ui"
 	"github.com/mediactl/clustarr/ui/actions"
+	"github.com/mediactl/clustarr/ui/views"
 )
 
 const pcolNS = "clustarr-system"
@@ -353,15 +356,51 @@ func TestValueSuggestions(t *testing.T) {
 		}),
 	)
 
-	show := get(t, srv, "/library/collections/new?itemType=show").Body.String()
-	assertOptions(t, show, "suggest-show-genre", "Anime", "Dark Comedy", "Drama")
-	assertOptions(t, show, "suggest-show-network", "HBO", "Netflix")
-	assertOptions(t, show, "suggest-show-label", "time travel")
+	// One list per request, asked by a value box's first focus
+	// (R4-collections-users-2): one datalist, nothing else.
+	list := func(itemType, field string) string {
+		rec := get(t, srv, "/library/collections/suggest?itemType="+itemType+"&field="+url.QueryEscape(field))
+		require.Equal(t, http.StatusOK, rec.Code, field)
+		body := rec.Body.String()
+		require.Equal(t, 1, strings.Count(body, "<datalist"), "one list: %s", body)
+		return body
+	}
+	assertOptions(t, list("show", "show.genre"), "suggest-show-genre", "Anime", "Dark Comedy", "Drama")
+	assertOptions(t, list("show", "show.network"), "suggest-show-network", "HBO", "Netflix")
+	assertOptions(t, list("show", "show.label"), "suggest-show-label", "time travel")
+	assertOptions(t, list("movie", "studio"), "suggest-studio", "A24", "Pixar")
+	assertOptions(t, list("movie", "genre"), "suggest-genre", "Documentary")
+	assertOptions(t, list("movie", "label"), "suggest-label", "heist")
+	require.Contains(t, list("movie", "audioLanguage"), `<option value="en">`)
 
-	film := get(t, srv, "/library/collections/new?itemType=movie").Body.String()
-	assertOptions(t, film, "suggest-studio", "A24", "Pixar")
-	assertOptions(t, film, "suggest-genre", "Documentary")
-	assertOptions(t, film, "suggest-label", "heist")
+	assert.Equal(t, http.StatusNotFound, get(t, srv, "/library/collections/suggest?itemType=movie&field=title").Code, "a field with no list")
+	assert.Equal(t, http.StatusNotFound, get(t, srv, "/library/collections/suggest?itemType=movie&field=show.genre").Code, "another type's field")
+	assert.Equal(t, http.StatusNotFound, get(t, srv, "/library/collections/suggest?field=genre").Code, "no item type")
+}
+
+// The editor's page ships its value lists' wrapper empty, and a value box
+// of a field with a list names that list and asks for it once, at its
+// first focus, never again while the list is there (R4-collections-users-2:
+// 599 KB and 9,258 options at load).
+func TestTheEditorAsksForAValueListWhenABoxFirstTakesTheFocus(t *testing.T) {
+	srv, _ := collectionsServerWith(t, nil, withArtBase,
+		libMovie(pcolNS, "m", "M", 0, func(m *catalogv1.Movie) { m.Status.Metadata.Genres = []string{"Documentary"} }),
+		plexCollection("up", refUP()))
+	page := get(t, srv, "/library/collections/"+pcolNS+"/up/edit").Body.String()
+	start := strings.Index(page, `<div id="collection-suggest-lists"`)
+	require.GreaterOrEqual(t, start, 0)
+	wrapper := page[start : start+strings.Index(page[start:], "</div>")]
+	assert.NotContains(t, wrapper, "<option")
+	assert.NotContains(t, page, "<datalist")
+
+	require.Equal(t, "/library/collections/suggest?field=genre&itemType=movie", views.SuggestionPath(pb.PlexItemType_PLEX_ITEM_TYPE_MOVIE, "genre"))
+	box := requireTag(t, page, `list="suggest-genre"`,
+		`hx-get="/library/collections/suggest?field=genre&amp;itemType=movie"`,
+		`hx-target="#collection-suggest-lists"`, `hx-swap="beforeend"`, `hx-params="none"`)
+	assert.Contains(t, box, `hx-trigger="focus[!document.getElementById(&#39;suggest-genre&#39;)] once"`)
+	title := tagWith(t, page, `name="rule.0.value"`)
+	assert.NotContains(t, title, `hx-get`, "a title box has no list to ask for")
+	assert.NotContains(t, title, `list=`)
 }
 
 // assertOptions finds a datalist by id and checks its options, in order.
@@ -667,4 +706,137 @@ func TestTheEditorRoundTripsEverySpecField(t *testing.T) {
 			assert.Equal(t, spec, got.Spec)
 		})
 	}
+}
+
+// An answer to an editor op holds no value list (the page's own, outside
+// #collection-editor: 558 KB of options for three conditions), and marks
+// the control the focus goes to with autofocus, which htmx focuses on swap
+// (2026-12-08): the new row's field after an add, the group's Add a
+// condition button after a remove, the control that asked after a redraw.
+func TestAnEditorAnswerHoldsNoValueListAndFocusesWhereTheOpWas(t *testing.T) {
+	srv, _ := collectionsServerWith(t, nil, withArtBase,
+		libMovie(pcolNS, "m", "M", 0, func(m *catalogv1.Movie) { m.Status.Metadata.Genres = []string{"Documentary"} }))
+	page := get(t, srv, "/library/collections/new?itemType=movie").Body.String()
+	require.NotContains(t, page, `<datalist`, "a box asks for its list (R4-collections-users-2)")
+	require.Contains(t, page, `id="collection-suggest-lists"`, "every list stands in one wrapper")
+	form := editorValues(t, page)
+
+	answer := func(op, at string, v url.Values) string {
+		return bodyOf(t, postHTMXTo(t, srv, "/library/collections/editor?op="+op+"&at="+url.QueryEscape(at), v))
+	}
+	focused := func(body string) string {
+		return strings.Join(regexp.MustCompile(`<[^>]*autofocus[^>]*>`).FindAllString(body, -1), "\n")
+	}
+
+	added := answer("add-rule", "", form)
+	assert.NotContains(t, added, "<datalist")
+	assert.NotContains(t, added, "<option")
+	assert.Contains(t, focused(added), `data-templ-controls="filter-rule.1.field"`, "the new row's first field control")
+	assert.Equal(t, 1, strings.Count(added, "autofocus"))
+
+	group := answer("add-group", "", editorValues(t, added))
+	assert.Contains(t, focused(group), `data-templ-controls="filter-rule.2.0.field"`)
+	inGroup := answer("add-rule", "2", editorValues(t, group))
+	assert.Contains(t, focused(inGroup), `data-templ-controls="filter-rule.2.1.field"`)
+
+	removed := answer("remove", "0", editorValues(t, inGroup))
+	assert.Contains(t, focused(removed), `data-editor-op="add-rule"`, "a top-level condition's removal focuses the filter's Add a condition")
+	assert.NotContains(t, focused(removed), `/library/collections/editor?op=add-rule&amp;at=1`)
+	removedNested := answer("remove", "1.1", editorValues(t, removed))
+	assert.Contains(t, focused(removedNested), `at=1"`, "a group's own Add a condition button")
+
+	refreshed := editorValues(t, added)
+	refreshed.Set("focus", "rule.0.field")
+	assert.Contains(t, focused(answer("refresh", "", refreshed)), `data-templ-controls="filter-rule.0.field"`)
+
+	// A change of item type empties the page's lists out of band, and
+	// carries none of the new type's.
+	refreshed.Set("focus", "itemType")
+	refreshed.Set("itemType", "show")
+	typed := answer("refresh", "", refreshed)
+	assert.Contains(t, typed, `hx-swap-oob="true"`)
+	assert.NotContains(t, typed, `<datalist`)
+	assert.Contains(t, focused(typed), `data-templ-controls="collection-itemType"`)
+}
+
+// A change of item type empties the page's value lists in one wrapper, out of band
+// (R3-carried-review-05e-2, R4-collections-users-2): the old type's lists go, so a box of the new
+// type asks for its own; the lists swapped one by one had a key the old type's page lacked with no
+// target (htmx:oobErrorNoTarget).
+func TestATypeChangeEmptiesTheValueListsInOneWrapper(t *testing.T) {
+	srv, _ := collectionsServerWith(t, nil, withArtBase,
+		libMovie(pcolNS, "m", "M", 0, func(m *catalogv1.Movie) { m.Status.Metadata.Genres = []string{"Documentary"} }),
+		libSeries(pcolNS, "a", "A", 0, func(s *catalogv1.Series) { s.Status.Metadata.Genres = []string{"Drama"} }))
+	page := get(t, srv, "/library/collections/new?itemType=movie").Body.String()
+	require.Contains(t, page, `id="collection-suggest-lists"`)
+
+	form := editorValues(t, page)
+	form.Set("focus", "itemType")
+	form.Set("itemType", "show")
+	typed := bodyOf(t, postHTMXTo(t, srv, "/library/collections/editor?op=refresh", form))
+
+	start := strings.Index(typed, `<div id="collection-suggest-lists"`)
+	require.GreaterOrEqual(t, start, 0, "the answer carries the wrapper")
+	wrapper := typed[start:]
+	require.Contains(t, wrapper[:strings.Index(wrapper, ">")], `hx-swap-oob="true"`)
+	require.True(t, strings.HasPrefix(wrapper[strings.Index(wrapper, ">")+1:], "</div>"), "the wrapper is empty")
+	require.Equal(t, 1, strings.Count(typed, `hx-swap-oob`))
+	require.NotContains(t, typed, `<datalist`)
+	require.NotContains(t, typed, `list="suggest-genre"`, "no box names the old type's list")
+}
+
+// A new collection's Library is a select of the Plex libraries of what it holds, required; an
+// existing collection's is a row of text with no input to focus (R3-collections-users-2, -9).
+func TestCollectionLibraryIsASelectNewAndTextWhenItExists(t *testing.T) {
+	srv, _ := collectionsServerWith(t, nil, withArtBase, plexCollection("ghibli", refGhibli()))
+	fresh := get(t, srv, "/library/collections/new?itemType=movie").Body.String()
+	require.Contains(t, fresh, `name="library"`)
+	require.NotContains(t, fresh, `<input id="collection-library"`, "no free-text box")
+	require.Contains(t, fresh, `Choose…`)
+
+	edit := get(t, srv, "/library/collections/"+pcolNS+"/ghibli/edit").Body.String()
+	require.NotContains(t, edit, `id="collection-library"`)
+	require.Contains(t, edit, `data-readonly-row`)
+	require.Regexp(t, `<input type="hidden" name="library" value="Clustarr Movies"`, edit)
+	require.NotRegexp(t, `<input[^>]*\breadonly\b[^>]*name="library"`, edit, "no read-only input is left")
+	require.NotRegexp(t, `<input[^>]*name="library"[^>]*\breadonly\b`, edit)
+}
+
+// An existing collection's Holds and Kind are rows of text like its Library, no pop-up and no
+// chevron, and the save posts them unchanged through hidden inputs (R4-collections-users-4).
+func TestAnExistingCollectionsFixedFieldsAreRowsAndPostUnchanged(t *testing.T) {
+	srv, c := collectionsServerWith(t, nil, withArtBase, plexCollection("up", refUP()))
+	edit := get(t, srv, "/library/collections/"+pcolNS+"/up/edit").Body.String()
+	for _, row := range []string{"Library", "Holds", "Kind"} {
+		assert.Regexp(t, `data-readonly-row[^>]*>\s*<span>`+row+`</span>`, edit, row)
+	}
+	assert.Contains(t, edit, `<span class="min-w-0 break-words text-right text-label-2">Movies</span>`)
+	assert.Contains(t, edit, `<span class="min-w-0 break-words text-right text-label-2">Smart (a filter)</span>`)
+	for _, id := range []string{"collection-itemType", "collection-kind", "collection-library"} {
+		assert.NotContains(t, edit, `data-templ-controls="`+id+`"`, "no pop-up for %s", id)
+	}
+	requireTag(t, edit, `name="itemType"`, `type="hidden"`, `value="movie"`)
+	requireTag(t, edit, `name="kind"`, `type="hidden"`, `value="smart"`)
+
+	values := editorValues(t, edit)
+	assert.Equal(t, []string{"movie"}, values["itemType"])
+	assert.Equal(t, []string{"smart"}, values["kind"])
+	rec := post(t, srv, "/library/collections/"+pcolNS+"/up", values)
+	require.Equal(t, http.StatusSeeOther, rec.Code, rec.Body.String())
+	var got catalogv1.PlexCollection
+	require.NoError(t, c.Get(t.Context(), client.ObjectKey{Namespace: pcolNS, Name: "up"}, &got))
+	assert.Equal(t, refUP(), got.Spec)
+}
+
+// A member search with no hit says so, and the empty list's line steps aside while the field has a
+// query (R3-collections-users-4).
+func TestMemberSearchWithNoHitSaysNoMatches(t *testing.T) {
+	srv, _ := collectionsServerWith(t, nil, withArtBase)
+	none := get(t, srv, "/library/collections/members?itemType=movie&q=alien").Body.String()
+	require.Contains(t, none, `No Matches for “alien”`)
+	require.Empty(t, strings.TrimSpace(get(t, srv, "/library/collections/members?itemType=movie&q=").Body.String()), "an empty query answers nothing")
+	form := editorValues(t, get(t, srv, "/library/collections/new?itemType=movie").Body.String())
+	form.Set("kind", "normal")
+	page := bodyOf(t, postHTMXTo(t, srv, "/library/collections/editor?op=refresh", form))
+	requireTag(t, page, `data-members-empty`, `[#collection-member-hits:not(:empty)~&]:hidden`)
 }

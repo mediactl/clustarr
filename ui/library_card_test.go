@@ -96,7 +96,7 @@ func TestLibraryCardsFollowRadarrsPosterGrid(t *testing.T) {
 		require.Contains(t, card, attr, "the card keeps the attribute the tests key on")
 	}
 
-	require.Regexp(t, regexp.MustCompile(`data-slot="aspect-ratio"[^>]*--ratio: 2/3[^>]*>[^<]*<img[^>]*alt="Arrival"`), body, "the poster fills a 2:3 box")
+	require.Regexp(t, regexp.MustCompile(`data-slot="aspect-ratio"[^>]*--ratio: 2/3[^>]*>[^<]*<div[^>]*data-slot="skeleton"[^>]*data-art-skeleton[^>]*></div>[^<]*<img[^>]*alt="Arrival"`), body, "the poster fills a 2:3 box, over the Skeleton that stands in while it loads")
 	img := tagWith(t, body, `alt="Arrival"`)
 	require.Contains(t, img, `src="`+arrivalPoster+`"`, "the poster is this ui's own /art route, never a provider's URL")
 	require.Contains(t, img, `loading="lazy"`)

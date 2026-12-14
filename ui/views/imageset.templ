@@ -69,9 +69,9 @@ templ imageSetTrigger() {
 templ imageSetSheet(d Detail, trigger templ.Component) {
 	{{ name := d.Item.Ref.Name }}
 	@Sheet(SheetProps{ID: "imageset-" + name, Kind: SheetEdit, Title: "Images", Subtitle: d.Item.Title, Size: FormDialogMd,
-		FormID: "imageset-form-" + name, SubmitAttrs: templ.Attributes{"data-action": "imageset-apply"}, Trigger: trigger,
+		FormID: "imageset-form-" + name, SubmitBusy: "Saving…", SubmitAttrs: templ.Attributes{"data-action": "imageset-apply"}, Trigger: trigger,
 		Attributes: templ.Attributes{"data-imageset-dialog": name}}) {
-		<form id={ "imageset-form-" + name } method="post" action={ templ.URL(libraryActionURL(d.Item, "imageset")) } data-imageset-form>
+		<form id={ "imageset-form-" + name } method="post" action={ templ.URL(libraryActionURL(d.Item, "imageset")) } data-imageset-form { sheetPostAttrs("imageset-form-"+name, libraryActionURL(d.Item, "imageset"))... }>
 			<input type="hidden" name="return" value={ libraryDetailPath(d.Item) }/>
 			<input type="hidden" name="policy" value="true"/>
 			<h3 data-sheet-group-header>Image Set</h3>

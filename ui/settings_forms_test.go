@@ -329,7 +329,8 @@ func TestIndexerFormOffersDefinitionsClientsAndProxies(t *testing.T) {
 	body := rec.Body.String()
 	requireTag(t, body, `name="definition"`, `aria-hidden="true"`, `tabindex="-1"`)
 	requireTag(t, body, `data-slot="select-item" data-templ-value="1337x"`, `role="option"`)
-	require.Contains(t, body, "1337x (public)", "definitions come from the cluster's IndexerDefinitions")
+	requireTag(t, body, `data-slot="select-item" data-templ-value="1337x"`)
+	require.Contains(t, body, ">1337x<", "definitions come from the cluster's IndexerDefinitions, by name (the Picker sheet says the privacy beside it)")
 	requireTag(t, body, `data-slot="select-item" data-templ-value="qbit"`, `role="option"`)
 	requireTag(t, body, `data-slot="select-item" data-templ-value="flare"`, `role="option"`)
 	requireTag(t, body, `data-section="Generic Newznab/Torznab"`, `data-show-when="definition=&amp;__choice.source!=libgen"`)
@@ -506,7 +507,10 @@ func TestADefinitionIsFoundByItsIdsAndSaidByItsName(t *testing.T) {
 	body := get(t, srv, "/settings/new/indexers").Body.String()
 	requireTag(t, body, `data-slot="select-item" data-templ-value="1337x"`, `role="option"`)
 	require.NotContains(t, body, `data-templ-value="mirror-object"`, "offered by its id, not its object's name")
-	require.Contains(t, body, "1337x Mirror (semiPrivate)")
+	require.Contains(t, body, "1337x Mirror")
+	// its class is said beside its name, in the field's Picker sheet
+	// (R1-settings-2: the name alone is the pop-up's value)
+	require.Contains(t, get(t, srv, "/settings/choices/indexers/definition").Body.String(), "Semi-Private")
 
 	rec := get(t, srv, "/settings/indexer-definition?definition=leetx")
 	require.Equal(t, http.StatusOK, rec.Code)

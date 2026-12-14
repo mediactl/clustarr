@@ -45,6 +45,7 @@ import (
 	"github.com/mediactl/clustarr/ui/components/inputgroup"
 	"github.com/mediactl/clustarr/ui/components/item"
 	"github.com/mediactl/clustarr/ui/components/pagination"
+	"github.com/mediactl/clustarr/ui/components/skeleton"
 	switchcomp "github.com/mediactl/clustarr/ui/components/switch"
 	"github.com/mediactl/clustarr/ui/components/table"
 	"github.com/mediactl/clustarr/ui/components/utils"
@@ -134,16 +135,43 @@ type BlockLinks struct{ Provider, Start, HDHR, M3U, EPG string }
 
 // ChannelsPage is the Channels page's view.
 type ChannelsPage struct {
+	// Rows are the filter's first page of rows (R3-content-B2); Total how
+	// many rows the filter shows in all.
 	Rows   []ChannelRow
+	Total  int
 	Filter ChannelFilter
 	// Counts are every channel's, the filter aside: the subtitle's.
 	Counts    ChannelCounts
 	Providers []ProviderOption
 	Groups    []string
 	Links     []BlockLinks
-	Pane      PlaylistPane
+	// PaneProvider is the provider whose playlist the pane fetches when it
+	// is first shown (PlaylistPanePending).
+	PaneProvider string
 	// DryRuns are the providers whose lineup is planned and not applied.
 	DryRuns []DryRunBanner
+}
+
+// ChannelSelection is what a bulk sheet or question acts on: Items, each
+// namespace/name@generation; or, with All (Select All, R3-content-B2), every
+// channel Filter shows but those Except names (namespace/name), the rows
+// the page has not loaded among them. N is how many channels it is.
+type ChannelSelection struct {
+	Items  []string
+	All    bool
+	Filter ChannelFilter
+	Except []string
+	N      int
+}
+
+// vals are the selection as a bulk post's fields: the items, or all=1, the
+// filter as one query field (the bulk form's own state and group would
+// take a filter's) and the excepted rows.
+func (s ChannelSelection) vals() map[string]any {
+	if !s.All {
+		return map[string]any{"item": s.Items}
+	}
+	return map[string]any{"all": "1", "filter": s.Filter.Values().Encode(), "except": s.Except}
 }
 
 // DryRunBanner is a provider's lineup planned and not applied (the
@@ -220,6 +248,15 @@ type EPGPicker struct {
 	Plex       bool
 }
 
+// epgFixedChoices is the choices every picker answer opens with (Automatic
+// and Dummy guide, or Keep off Plex): a search matched nothing when they are
+// all there is.
+const epgFixedChoices = 2
+
+// noMatch reports a search that matched nothing: a query, and only the fixed
+// choices (the picker then shows its Empty in their place).
+func (p EPGPicker) noMatch() bool { return p.Q != "" && len(p.Choices) <= epgFixedChoices }
+
 // EPGChoice is one guide choice: Value "" automatic, "dummy", or a guide
 // channel id.
 type EPGChoice struct{ Value, Label, Hint string }
@@ -239,34 +276,56 @@ templ LiveTVChannels(p ChannelsPage) {
 				}
 			</div>
 		}
-		<div data-channels-layout class="grid gap-6">
+		// The page's root takes no history snapshot (hx-history="false", as
+		// #library-page; R3-content-B2): htmx never stores it, and Back asks
+		// the server for the first page again, livetv.js putting the scroll
+		// back.
+		<div id="channels-page" data-channels-layout class="grid gap-6" hx-history="false">
 			<div data-channels-scope data-row-menu="channels-menu" class="min-w-0 space-y-3">
 				@channelRowMenu()
 				<div data-page-search-home>
 					@channelsFindBar(p)
 				</div>
 				@channelsBulkForm()
-				@ChannelsTable(p.Rows, p.Filter, p.Counts)
+				@ChannelsTable(p.Rows, p.Total, p.Filter, p.Counts)
 			</div>
 			// The playlist is Apple's inspector (design spec §6.19): a trailing
-			// panel the + button shows; at 1800px it stands beside the table.
+			// panel the + button shows from 48rem; at 1800px it stands beside
+			// the table. Under 48rem livetv.js moves #playlist-pane into the
+			// Add Channels sheet below and back at its close.
 			<aside data-channels-inspector class="min-w-0" aria-label="Add Channels">
-				<button type="button" data-inspector-close class="text-tint" aria-label="Close">Done</button>
-				@PlaylistPaneView(p.Pane)
+				<button type="button" data-inspector-close class="text-tint">Done</button>
+				@PlaylistPanePending(p.PaneProvider)
 			</aside>
 		</div>
 		<div id="epg-picker"></div>
 		@channelContextMenu()
+		@channelsBottomSheets()
 	}
+}
+
+// channelsBottomSheets are the page's two sheets under their sheet widths
+// (style guide §4.5.4, "Other bottom surfaces"; R3-overlay-B5, 2026-12-08):
+// Filter under 64rem and Add Channels under 48rem. Each is a views.Sheet,
+// so it takes the frame, the grabber, the bar, the scrim, the scroll lock,
+// the focus trap, Escape, Back and focus home from the dialog; its body is
+// empty here, and ui/static/livetv.js moves the page's one set of filter
+// fields or the playlist pane into it while it is the surface, never a
+// second copy.
+templ channelsBottomSheets() {
+	@Sheet(SheetProps{ID: "channels-filter-sheet", Kind: SheetDetails, Title: "Filter", Size: FormDialogSm, Attributes: templ.Attributes{"data-filter-sheet": true}})
+	@Sheet(SheetProps{ID: "channels-inspector-sheet", Kind: SheetDetails, Title: "Add Channels", Size: FormDialogMd, Attributes: templ.Attributes{"data-inspector-sheet": true}})
 }
 
 // channelsSummary is the page's subtitle: how many channels are active, or,
 // with filters on, how many show and which filters, with Clear. oob is the
 // filter form's answer (hx-select-oob).
 templ channelsSummary(p ChannelsPage, oob bool) {
-	<p id="channels-summary" data-filter-summary class="text-subheadline text-label-2 tabular-nums">
+	<p id="channels-summary" data-filter-summary data-filtered?={ p.Filter.Active() > 0 || p.Filter.Q != "" } class="text-subheadline text-label-2 tabular-nums">
+		// A phone's Clear stands under the toolbar's +: its 44 hit region and the +'s
+		// do not overlap with the line this far below it (R4-overlay-B3).
 		if p.Filter.Active() > 0 || p.Filter.Q != "" {
-			{ fmt.Sprintf("Showing %s of %s", thousands(len(p.Rows)), thousands(p.Counts.Total)) }
+			{ fmt.Sprintf("Showing %s of %s", thousands(p.Total), thousands(p.Counts.Total)) }
 			for _, part := range p.Filter.summaryParts(p.Providers) {
 				{ " · " + part }
 			}
@@ -310,22 +369,22 @@ templ channelsActions(links []BlockLinks) {
 				}
 				for _, l := range links {
 					<section data-links-block class="mb-5">
-						<h3 data-group-header>{ l.Provider + " · Block " + l.Start + "+" }</h3>
-						<div data-filter-rows>
+						<h3 data-sheet-group-header>{ l.Provider + " · Block " + l.Start + "+" }</h3>
+						<div data-sheet-group>
 							@linkRow("HDHomeRun", l.HDHR)
 							@linkRow("M3U Playlist", l.M3U)
 							@linkRow("Guide (XMLTV)", l.EPG)
 						</div>
 					</section>
 				}
-				<p data-group-footer class="px-4 text-footnote text-label-2">Add the HDHomeRun URL to Plex as a DVR device, or use the M3U and guide URLs with any IPTV player.</p>
+				<p data-sheet-note>Add the HDHomeRun URL to Plex as a DVR device, or use the M3U and guide URLs with any IPTV player.</p>
 	}
 }
 
 // linkRow is one URL of the Links sheet: its name, the URL cut in its
 // middle in mono, and its copy button.
 templ linkRow(label, value string) {
-	<div data-filter-row data-link-row>
+	<div data-link-row>
 		<div class="min-w-0 flex-1">
 			<div class="text-body text-label-1">{ label }</div>
 			@midTruncate(value, 18, "font-mono text-footnote text-label-2")
@@ -345,7 +404,7 @@ templ channelsFindBar(p ChannelsPage) {
 		data-page-search
 		hx-get="/livetv/channels"
 		hx-select="#channels-table"
-		hx-select-oob="#channels-summary,#channels-filter-count"
+		hx-select-oob="#channels-summary,#channels-filter-count,#channels-filter-reset"
 		hx-target="#channels-table"
 		hx-swap="outerHTML"
 		hx-push-url="true"
@@ -371,47 +430,54 @@ templ channelsFilterCount(f ChannelFilter) {
 	<span id="channels-filter-count" data-filter-badge hidden?={ f.Active() == 0 }>{ fmt.Sprint(f.Active()) }</span>
 }
 
-// channelsFilterPanel is the filter circle's panel (a popover on a desktop,
-// a sheet on touch; style guide §4.5.2): Show, Source, Needs Attention,
-// Reset Filters. Its fields post with the search.
+// channelsFilterPanel is the filter circle's popover from 64rem (style
+// guide §4.5.2): Show, Source, Needs Attention, Reset Filters. Under 64rem
+// livetv.js moves its fields ([data-filter-fields]) into the Filter sheet
+// (channelsBottomSheets); each field names the form, so it posts with the
+// search wherever it stands.
 templ channelsFilterPanel(p ChannelsPage) {
 	<div id="channels-filter-panel" data-filter-panel role="dialog" aria-label="Filter" hidden>
 		<div data-filter-panel-bar>
 			<span>Filter</span>
-			<button type="button" data-filter-done class="text-tint">Done</button>
 		</div>
-		<h3 data-group-header>Show</h3>
-		<div data-filter-segments role="radiogroup" aria-label="Show">
-			@stateSegment("", "All", p.Filter.State)
-			@stateSegment("active", "Active", p.Filter.State)
-			@stateSegment("inactive", "Inactive", p.Filter.State)
-		</div>
-		<h3 data-group-header>Source</h3>
-		<div data-filter-rows>
-			<div data-filter-row>
-				<span>Provider</span>
-				@filterSelect("provider", "Provider", "Every Provider", p.Providers, p.Filter.Provider)
+		<div data-filter-fields>
+			<h3 data-group-header>Show</h3>
+			<div data-filter-segments role="radiogroup" aria-label="Show">
+				@stateSegment("", "All", p.Filter.State)
+				@stateSegment("active", "Active", p.Filter.State)
+				@stateSegment("inactive", "Inactive", p.Filter.State)
 			</div>
-			<div data-filter-row>
-				<span>Category</span>
-				@filterSelect("group", "Category", "Every Category", groupOptions(p.Groups), p.Filter.Group)
+			<h3 data-group-header>Source</h3>
+			<div data-filter-rows>
+				<div data-filter-row>
+					<span>Provider</span>
+					@filterSelect("provider", "Provider", "Every Provider", p.Providers, p.Filter.Provider)
+				</div>
+				<div data-filter-row>
+					<span>Category</span>
+					@filterSelect("group", "Category", "Every Category", groupOptions(p.Groups), p.Filter.Group)
+				</div>
+			</div>
+			<h3 data-group-header>Needs Attention</h3>
+			<div data-filter-rows>
+				@checkRow("noguide", "No Guide", p.Filter.NoGuide)
+				@checkRow("nologo", "No Logo", p.Filter.NoLogo)
+				@checkRow("offplex", "Not on Plex", p.Filter.OffPlex)
+			</div>
+			// Always here, so the filter's answer (hx-select-oob) brings it
+			// in or takes it away as the filters change.
+			<div id="channels-filter-reset">
+				if p.Filter.Active() > 0 {
+					<a data-filter-reset href={ templ.SafeURL(resetFiltersURL(p.Filter)) } class="text-tint">Reset Filters</a>
+				}
 			</div>
 		</div>
-		<h3 data-group-header>Needs Attention</h3>
-		<div data-filter-rows>
-			@checkRow("noguide", "No Guide", p.Filter.NoGuide)
-			@checkRow("nologo", "No Logo", p.Filter.NoLogo)
-			@checkRow("offplex", "Not on Plex", p.Filter.OffPlex)
-		</div>
-		if p.Filter.Active() > 0 {
-			<a data-filter-reset href={ templ.SafeURL(resetFiltersURL(p.Filter)) } class="text-tint">Reset Filters</a>
-		}
 	</div>
 }
 
 templ stateSegment(value, label, current string) {
 	<label data-segment>
-		<input type="radio" name="state" value={ value } checked?={ value == current }/>
+		<input type="radio" name="state" value={ value } form="channels-filter" checked?={ value == current }/>
 		<span>{ label }</span>
 	</label>
 }
@@ -421,7 +487,7 @@ templ stateSegment(value, label, current string) {
 templ checkRow(name, label string, on bool) {
 	<label data-filter-row data-check-row data-check={ name }>
 		<span>{ label }</span>
-		<input type="checkbox" name={ name } value="1" checked?={ on }/>
+		<input type="checkbox" name={ name } value="1" form="channels-filter" checked?={ on }/>
 		@icon.Icon("check")()
 	</label>
 }
@@ -536,12 +602,12 @@ func dropLabel(reason string) string {
 // whose Delete posts the selected items again with confirm=yes and whose
 // Cancel closes it. library.js leaves the question standing in the
 // region, where the next answer replaces it.
-templ ChannelsDeleteConfirm(items []string) {
+templ ChannelsDeleteConfirm(sel ChannelSelection) {
 	@alertdialog.AlertDialog(alertdialog.Props{DefaultOpen: true}) {
 		@alertdialog.Content(alertdialog.ContentProps{Size: alertdialog.SizeSm}) {
 			@alertdialog.Header() {
 				@alertdialog.Title() {
-					{ deleteQuestion(len(items)) }
+					{ deleteQuestion(sel.N) }
 				}
 				@alertdialog.Description() {
 					Their numbers, names and guide mappings go with them, and Plex's lineups lose them.
@@ -555,18 +621,41 @@ templ ChannelsDeleteConfirm(items []string) {
 			>
 				<input type="hidden" name="op" value="delete"/>
 				<input type="hidden" name="confirm" value="yes"/>
-				for _, it := range items {
-					<input type="hidden" name="item" value={ it }/>
-				}
+				@selectionInputs(sel)
 				@alertdialog.Footer() {
 					@alertdialog.Cancel() {
 						Cancel 
 					}
 					@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantDestructive}) {
-						Delete 
+						{ deleteVerb(sel.N) }
 					}
 				}
 			</form>
+		}
+	}
+}
+
+// deleteVerb is the question's destructive button, the count the alert names.
+func deleteVerb(n int) string {
+	if n == 1 {
+		return "Delete 1 Channel"
+	}
+	return fmt.Sprintf("Delete %d Channels", n)
+}
+
+// selectionInputs are a bulk form's selection as hidden fields
+// (ChannelSelection.vals): the items, or all=1, the filter and the rows
+// excepted.
+templ selectionInputs(sel ChannelSelection) {
+	if sel.All {
+		<input type="hidden" name="all" value="1"/>
+		<input type="hidden" name="filter" value={ sel.Filter.Values().Encode() }/>
+		for _, e := range sel.Except {
+			<input type="hidden" name="except" value={ e }/>
+		}
+	} else {
+		for _, it := range sel.Items {
+			<input type="hidden" name="item" value={ it }/>
 		}
 	}
 }
@@ -585,72 +674,134 @@ templ channelsBulkForm() {
 }
 
 // ChannelsTable is the channels table, which fetches itself again on
-// every channels-changed event (a bulk edit, an added channel).
-templ ChannelsTable(rows []ChannelRow, f ChannelFilter, c ChannelCounts) {
+// every channels-changed event (a bulk edit, an added channel). rows are
+// the filter's first page (R3-content-B2, 2026-12-13), total how many rows
+// it shows; a stand-in after them (channelsPending) asks for the next page
+// as it nears the view. data-total and data-filter are what Select All
+// selects on the server (livetv.js).
+templ ChannelsTable(rows []ChannelRow, total int, f ChannelFilter, c ChannelCounts) {
 	<div
 		id="channels-table"
 		class="panel @container/table overflow-x-auto rounded-xl border border-border bg-card"
 		hx-get={ "/livetv/channels/table?" + f.Values().Encode() }
 		hx-trigger="channels-changed from:body"
 		hx-swap="outerHTML"
+		data-total={ strconv.Itoa(total) }
+		data-filter={ f.Values().Encode() }
 	>
-		@table.Table() {
+		@table.Table(table.Props{Attributes: templ.Attributes{"data-channels-grid": true}}) {
+			// Select moves nothing (R2-content-B3, 2026-12-08): no select
+			// column. The selection circle stands in the Active cell, over
+			// the switch it replaces while selecting (input.css, Channels),
+			// so Select and Done change no row's geometry. The head's widths
+			// are the fixed layout's; Name takes what is left.
 			@table.Header() {
 				@table.Row() {
-					// The page's rows at once (2026-11-17): the shared
-					// tables' mark, which ui/static/livetv.js drives.
-					@table.Head(table.HeadProps{Class: "w-8"}) {
-						@selectMark("data-channel-select-all", "Select every channel on this page")
+					// Every row the filter shows (2026-11-17; on the server
+					// since R3-content-B2, the rows not loaded among them):
+					// the shared tables' mark, which ui/static/livetv.js
+					// drives, in the Active head over its label.
+					@table.Head(table.HeadProps{Class: "w-20", Attributes: templ.Attributes{"data-cell": "active", "data-active-cell": true}}) {
+						<span data-active-label>Active</span>
+						<span data-select-all-circle>
+							@selectMark("data-channel-select-all", "Select every channel")
+						</span>
 					}
-					@table.Head(table.HeadProps{Class: "w-12"}) {
-						Active 
-					}
-					@table.Head(table.HeadProps{Class: "hidden w-24 @md/table:table-cell"}) {
+					@table.Head(table.HeadProps{Class: "hidden w-20 @md/table:table-cell"}) {
 						Number 
 					}
-					@table.Head(table.HeadProps{Class: "w-12"}) {
+					@table.Head(table.HeadProps{Class: "w-14"}) {
 						<span class="sr-only">Logo</span>
 					}
 					@table.Head() {
 						Name 
 					}
-					@table.Head(table.HeadProps{Class: "hidden @6xl/table:table-cell"}) {
+					@table.Head(table.HeadProps{Class: "hidden w-44 @6xl/table:table-cell"}) {
 						Group 
 					}
 					if lineupColumns(rows) {
-						@table.Head(table.HeadProps{Class: "hidden @3xl/table:table-cell", Attributes: templ.Attributes{"data-column": "category"}}) {
+						@table.Head(table.HeadProps{Class: "hidden w-52 @3xl/table:table-cell", Attributes: templ.Attributes{"data-column": "category"}}) {
 							Category 
 						}
 					}
 					// The columns drop as the table narrows (the designer's round
 					// 5): Provider under 64rem, EPG under 56rem and Category under
 					// 48rem, the last two into the name's line.
-					@table.Head(table.HeadProps{Class: "hidden @5xl/table:table-cell"}) {
+					@table.Head(table.HeadProps{Class: "hidden w-24 @5xl/table:table-cell"}) {
 						Provider 
 					}
-					@table.Head(table.HeadProps{Class: "hidden @4xl/table:table-cell"}) {
+					@table.Head(table.HeadProps{Class: "hidden w-48 @4xl/table:table-cell"}) {
 						EPG 
 					}
 					if lineupColumns(rows) {
-						@table.Head(table.HeadProps{Class: "hidden @6xl/table:table-cell", Attributes: templ.Attributes{"data-column": "source"}}) {
+						@table.Head(table.HeadProps{Class: "hidden w-20 @6xl/table:table-cell", Attributes: templ.Attributes{"data-column": "source"}}) {
 							Source 
 						}
 					}
-					@table.Head(table.HeadProps{Class: "hidden @6xl/table:table-cell"}) {
+					@table.Head(table.HeadProps{Class: "hidden w-36 @6xl/table:table-cell"}) {
 						Plex 
 					}
 				}
 			}
 			@table.Body() {
-				for _, r := range rows {
-					@ChannelRowView(r)
-				}
+				@ChannelRowsPage(rows, 0, total, f)
 			}
 		}
-		if len(rows) == 0 {
+		if total == 0 {
 			@channelsEmpty(f, c)
 		}
 	</div>
+}
+
+// ChannelRowsPage is a page of the table's rows from offset, and the
+// stand-in for the rows after them while the filter shows more:
+// /livetv/channels/table?offset=N's answer, which takes its stand-in's
+// place.
+templ ChannelRowsPage(rows []ChannelRow, offset, total int, f ChannelFilter) {
+	for _, r := range rows {
+		@ChannelRowView(r)
+	}
+	if next := offset + len(rows); len(rows) > 0 && next < total {
+		@channelsPending(next, total, lineupColumns(rows), f)
+	}
+}
+
+// channelsPending stands in for the rows the page has not loaded
+// (R3-content-B2; style guide §4.5.1, "Rows still to come"): one row across
+// the table holding the vendored Skeleton, as tall as the rows to come
+// (--rows-pending of them at the row pitch, input.css), drawn as a tile of
+// one row repeated, no node per row. livetv.js tells it (rows-near) once
+// it is within 1500 px of the view; it asks for the next page, which takes
+// its place with the next stand-in.
+templ channelsPending(next, total int, lineup bool, f ChannelFilter) {
+	<tr
+		data-rows-pending
+		aria-hidden="true"
+		hx-get={ channelsPageURL(f, next) }
+		hx-trigger="rows-near once"
+		hx-swap="outerHTML"
+		style={ "--rows-pending:" + strconv.Itoa(total-next) }
+	>
+		<td colspan={ strconv.Itoa(channelsColumns(lineup)) }>
+			@skeleton.Skeleton(skeleton.Props{Attributes: templ.Attributes{"data-rows-pending-tile": true}})
+		</td>
+	</tr>
+}
+
+// channelsPageURL is the table's page from offset under f.
+func channelsPageURL(f ChannelFilter, offset int) string {
+	v := f.Values()
+	v.Set("offset", strconv.Itoa(offset))
+	return "/livetv/channels/table?" + v.Encode()
+}
+
+// channelsColumns is how many columns the table has (ChannelsTable's
+// heads): two more with the lineup's Category and Source.
+func channelsColumns(lineup bool) int {
+	if lineup {
+		return 10
+	}
+	return 8
 }
 
 // channelPost are an in-place edit's htmx attributes: post the field with
@@ -713,43 +864,59 @@ templ ChannelRowView(r ChannelRow) {
 		"data-delete-href": "/livetv/channels/" + r.Namespace + "/" + r.Name + "/delete",
 		"data-label":       "channel " + r.Number + " (" + r.DisplayName + ")",
 	}}) {
-		@table.Cell() {
-			@checkbox.Checkbox(checkbox.Props{Name: "item", Value: bulkValue(r), Form: "channels-bulk", Attributes: templ.Attributes{"aria-label": "Select " + r.DisplayName, "data-channel-select": true}})
-		}
-		@table.Cell(table.CellProps{Attributes: templ.Attributes{"data-cell": "active"}}) {
+		// The Active cell holds the switch and the selection circle; while
+		// selecting they cross-fade (input.css, Channels). Each stands in a
+		// plain wrapper of its own (data-active-switch, data-select-circle),
+		// which is what the toggle restyles: a component's root sets the
+		// theme's custom properties, so restyling it restyled its whole
+		// subtree too (four elements a circle). The circle is out of the
+		// tab order (livetv.js), reached through its row.
+		@table.Cell(table.CellProps{Attributes: templ.Attributes{"data-cell": "active", "data-active-cell": true}}) {
 			{{ attrs := channelPost(r, activeVals(r)) }}
 			{{ attrs["hx-trigger"] = "click" }}
 			{{ attrs["aria-label"] = "Active" }}
 			if r.LineupOn {
 				{{ attrs["title"] = "Off every DVR, or back to the lineup's rules" }}
 			}
-			@switchcomp.Switch(switchcomp.Props{Checked: &r.Active, Attributes: attrs})
+			// An id from the channel, never the component's random one
+			// (R3-content-B2): two renders of one row are the same bytes.
+			<span data-active-switch class="flex">
+				@switchcomp.Switch(switchcomp.Props{ID: "channel-active-" + r.Namespace + "-" + r.Name, Checked: &r.Active, Attributes: attrs})
+			</span>
+			<span data-select-circle>
+				@checkbox.Checkbox(checkbox.Props{Name: "item", Value: bulkValue(r), Form: "channels-bulk", Attributes: templ.Attributes{"aria-label": "Select " + r.DisplayName, "data-channel-select": true}})
+			</span>
 		}
 		@table.Cell(table.CellProps{Class: "hidden @md/table:table-cell"}) {
 			<span data-channel-number class="text-label-2 tabular-nums">{ r.Number }</span>
 		}
-		@table.Cell(table.CellProps{Attributes: templ.Attributes{"data-cell": "logo"}}) {
+		// A phone's row slides its logo and its words over to let the
+		// circle in (data-select-slide); the row link stays the row's, so
+		// the name cell's words slide, not the cell that holds the link.
+		@table.Cell(table.CellProps{Attributes: templ.Attributes{"data-cell": "logo", "data-select-slide": true}}) {
 			@channelLogo(r.LogoPath, r.Number)
 		}
 		@table.Cell(table.CellProps{Class: "min-w-40", Attributes: templ.Attributes{"data-cell": "name"}}) {
-			<div class="flex min-w-0 items-baseline gap-2">
-				<span class="shrink-0 text-label-2 tabular-nums @md/table:hidden">{ r.Number }</span>
-				<span data-channel-name class="min-w-0 truncate text-label-1">{ r.DisplayName }</span>
-			</div>
-			<div data-channel-line class="flex flex-wrap items-center gap-x-1.5 text-footnote text-label-2">
-				if !r.Ready && r.Reason != "Inactive" {
-					@badge.Badge(badge.Props{Variant: channelReasonVariant(r.Reason)}) {
-						{ r.Reason }
+			<div data-select-slide class="min-w-0">
+				<div class="flex min-w-0 items-baseline gap-2">
+					<span class="shrink-0 text-label-2 tabular-nums @md/table:hidden">{ r.Number }</span>
+					<span data-channel-name class="min-w-0 truncate text-label-1">{ r.DisplayName }</span>
+				</div>
+				<div data-channel-line class="flex flex-wrap items-center gap-x-1.5 text-footnote text-label-2">
+					if !r.Ready && r.Reason != "Inactive" {
+						@badge.Badge(badge.Props{Variant: channelReasonVariant(r.Reason)}) {
+							{ r.Reason }
+						}
 					}
-				}
-				if r.LineupColumns && r.InLineup() {
-					<span data-line-part class="max-w-40 truncate @3xl/table:hidden">{ categoryWord(r) }</span>
-				}
-				<span data-line-part class="max-w-48 truncate font-mono @4xl/table:hidden">{ epgLabel(r.EPG) }</span>
+					if r.LineupColumns && r.InLineup() {
+						<span data-line-part class="max-w-40 truncate @3xl/table:hidden">{ categoryWord(r) }</span>
+					}
+					<span data-line-part class="max-w-48 truncate font-mono @4xl/table:hidden">{ epgLabel(r.EPG) }</span>
+				</div>
 			</div>
 			// The row opens Edit Channel; the switch and the pickers stay
 			// above this link.
-			<a data-row-link href={ templ.SafeURL(channelEditPath(r)) } data-modal-open id={ "open-iptvchannels-" + r.Namespace + "-" + r.Name } aria-label={ "Edit " + r.DisplayName }></a>
+			<a data-row-link href={ templ.SafeURL(channelEditPath(r)) } data-modal-open data-sheet-title="Edit Channel" id={ "open-iptvchannels-" + r.Namespace + "-" + r.Name } aria-label={ "Edit " + r.DisplayName }></a>
 		}
 		@table.Cell(table.CellProps{Class: "hidden max-w-48 truncate text-subheadline @6xl/table:table-cell"}) {
 			{ r.Group }
@@ -788,72 +955,95 @@ templ ChannelRowView(r ChannelRow) {
 	}
 }
 
-// ChannelsBulkSheet is "Edit N Channels" (design spec §6.19): every field
-// starts at Leave As Is, so Save sends only what changed; the stream URLs
-// to copy; Delete, asked first. It posts to the bulk handler (op=edit).
-templ ChannelsBulkSheet(rows []ChannelRow) {
+// ChannelsBulkSheet is "Edit N Channels" (design spec §6.19), built as
+// Edit Channel is (style guide §4.5.4 Bulk; R1-livetv-4, 2026-12-08): each
+// header a data-sheet-group-header over one data-sheet-group platter of
+// hairline rows. General: State (Leave As Is | Active | Inactive) and
+// Group (a text field, a group may be a new name, Leave As Is as its
+// placeholder, a clear button). Numbering: Renumber, and Start At beside
+// its label only while Renumber is on (settings.js's data-show-when), the
+// order said under the group. Copy N Stream URLs a centred tint row of its
+// own, Delete N Channels the last. Every field starts at Leave As Is, so
+// Save sends only what changed; it posts to the bulk handler (op=edit).
+// After Select All (R3-content-B2) its forms post sel, all=1, the filter
+// and the rows unticked, not an item per channel.
+templ ChannelsBulkSheet(rows []ChannelRow, sel ChannelSelection) {
 	{{ n := len(rows) }}
 	@FormDialog(FormDialogProps{
 		Title:      fmt.Sprintf("Edit %d Channels", n),
 		Size:       FormDialogMd,
 		FormID:     "channels-bulk-edit",
-		Extra:      channelsBulkDelete(rows),
+		Extra:      channelsBulkDelete(sel),
 		Attributes: templ.Attributes{"data-channels-bulk-sheet": fmt.Sprint(n)},
 	}) {
-		<form id="channels-bulk-edit" data-modal-form hx-post="/livetv/channels/bulk" hx-target="#action-status" hx-swap="innerHTML" data-settings-form>
+		<form id="channels-bulk-edit" data-modal-form hx-post="/livetv/channels/bulk" hx-target="#action-status" hx-swap="innerHTML" data-settings-form novalidate>
 			<input type="hidden" name="op" value="edit"/>
 			<input type="hidden" name="sheet" value="1"/>
-			for _, r := range rows {
-				<input type="hidden" name="item" value={ bulkValue(r) }/>
-			}
-			<h3 data-group-header>State</h3>
-			<div data-filter-segments role="radiogroup" aria-label="State">
-				@namedSegment("state", "", "Leave As Is", true)
-				@namedSegment("state", "active", "Active", false)
-				@namedSegment("state", "inactive", "Inactive", false)
+			@selectionInputs(sel)
+			<h3 data-sheet-group-header>General</h3>
+			<div data-sheet-group>
+				<div data-bulk-row class="flex items-center justify-between gap-x-4 gap-y-2">
+					<span class="text-body text-label-1">State</span>
+					<div data-filter-segments role="radiogroup" aria-label="State">
+						@namedSegment("state", "", "Leave As Is", true)
+						@namedSegment("state", "active", "Active", false)
+						@namedSegment("state", "inactive", "Inactive", false)
+					</div>
+				</div>
+				<div data-bulk-field class="flex items-center justify-between gap-4">
+					<label for="bulk-group" class="shrink-0 text-body text-label-1">Group</label>
+					@inputgroup.InputGroup(inputgroup.Props{Class: "max-w-64 min-w-0 flex-1"}) {
+						@inputgroup.Input(inputgroup.InputProps{ID: "bulk-group", Name: "group", Placeholder: "Leave As Is", Attributes: templ.Attributes{"autocomplete": "off"}})
+						@inputgroup.Addon(inputgroup.AddonProps{Align: inputgroup.AlignInlineEnd}) {
+							@inputgroup.Button(inputgroup.ButtonProps{Size: inputgroup.ButtonSizeIconXs, Attributes: templ.Attributes{"data-clear-field": true, "aria-label": "Clear Group"}}) {
+								@icon.Icon("circle-x")()
+							}
+						}
+					}
+				</div>
 			</div>
-			<h3 data-group-header>Group</h3>
-			@field.Field() {
-				@input.Input(input.Props{Name: "group", Placeholder: "Leave As Is", Attributes: templ.Attributes{"aria-label": "Group"}})
-			}
-			<h3 data-group-header>Numbering</h3>
-			@field.Field(field.Props{Orientation: field.OrientationHorizontal, Class: "items-center", Attributes: templ.Attributes{"data-switch-row": true}}) {
-				@field.Content() {
-					@field.Label(field.LabelProps{For: "bulk-renumber"}) {
-						Renumber
+			<h3 data-sheet-group-header>Numbering</h3>
+			<div data-sheet-group>
+				// The switch first: a sheet group's switch row is row-reverse
+				// (modal.css), so its label leads and the switch trails.
+				@field.Field(field.Props{Orientation: field.OrientationHorizontal, Class: "items-center", Attributes: templ.Attributes{"data-switch-row": true}}) {
+					@switchcomp.Switch(switchcomp.Props{ID: "bulk-renumber", Name: "renumber", Value: "1"})
+					@field.Content() {
+						@field.Label(field.LabelProps{For: "bulk-renumber"}) {
+							Renumber
+						}
 					}
 				}
-				@switchcomp.Switch(switchcomp.Props{ID: "bulk-renumber", Name: "renumber", Value: "1"})
-			}
-			@field.Field() {
-				@field.Label(field.LabelProps{For: "bulk-start"}) {
-					Start At
+				// Shown only while Renumber is on; hidden from the first paint.
+				<div data-bulk-field data-show-when="renumber=1" data-cond-hidden hidden class="items-center justify-between gap-4">
+					<label for="bulk-start" class="text-body text-label-1">Start At</label>
+					@input.Input(input.Props{ID: "bulk-start", Name: "start", Placeholder: "1001", Class: "w-28 shrink-0 text-end tabular-nums", Attributes: templ.Attributes{"inputmode": "numeric", "autocomplete": "off"}})
+				</div>
+			</div>
+			<p data-sheet-note>In the channels' current order.</p>
+			<div data-sheet-group>
+				@button.Button(button.Props{Type: button.TypeButton, Variant: button.VariantGhost, Attributes: templ.Attributes{"data-copy": streamURLs(rows), "data-sheet-action": true}}) {
+					{ fmt.Sprintf("Copy %d Stream URLs", n) }
 				}
-				@input.Input(input.Props{ID: "bulk-start", Name: "start", Placeholder: "1001", Attributes: templ.Attributes{"inputmode": "numeric"}})
-				@field.Description() {
-					In the channels' current order.
-				}
-			}
-			<h3 data-group-header>Stream</h3>
-			<button type="button" data-copy={ streamURLs(rows) } class="text-tint">{ fmt.Sprintf("Copy %d Stream URLs", n) }</button>
+			</div>
 		</form>
 	}
 }
 
-templ channelsBulkDelete(rows []ChannelRow) {
-	@button.Button(button.Props{Type: button.TypeButton, Variant: button.VariantGhost, Class: "text-destructive", Attributes: channelsBulkDeleteAttrs(rows)}) {
-		{ fmt.Sprintf("Delete %d Channels", len(rows)) }
+// channelsBulkDelete is the sheet's last group: "Delete N Channels",
+// centred and red in a platter of its own ([data-modal-danger]).
+templ channelsBulkDelete(sel ChannelSelection) {
+	@button.Button(button.Props{Type: button.TypeButton, Variant: button.VariantGhost, Class: "text-destructive", Attributes: channelsBulkDeleteAttrs(sel)}) {
+		{ fmt.Sprintf("Delete %d Channels", sel.N) }
 	}
 }
 
 // channelsBulkDeleteAttrs post the bulk delete, which answers its own
 // question (ChannelsDeleteConfirm) into #action-status.
-func channelsBulkDeleteAttrs(rows []ChannelRow) templ.Attributes {
-	items := make([]string, 0, len(rows))
-	for _, r := range rows {
-		items = append(items, bulkValue(r))
-	}
-	b, _ := json.Marshal(map[string]any{"op": "delete", "item": items})
+func channelsBulkDeleteAttrs(sel ChannelSelection) templ.Attributes {
+	vals := sel.vals()
+	vals["op"] = "delete"
+	b, _ := json.Marshal(vals)
 	return templ.Attributes{
 		"hx-post":     "/livetv/channels/bulk",
 		"hx-vals":     string(b),
@@ -894,7 +1084,7 @@ func channelSettingsPath(r ChannelRow) string {
 // ChannelSheet is Edit Channel (design spec §6.19): a header of the logo,
 // the name and where it comes from; General (number, name, active); Guide
 // (category, guide channel, Plex lineup: their pickers); Stream (the URL
-// and Copy); All Settings; Delete Channel. Save posts the changed fields to
+// and Copy); Advanced (All Settings); Delete Channel. Save posts the changed fields to
 // the channel's edit, which answers its row and closes the sheet.
 templ ChannelSheet(r ChannelRow) {
 	@FormDialog(FormDialogProps{
@@ -909,10 +1099,10 @@ templ ChannelSheet(r ChannelRow) {
 			<div class="text-headline text-label-1">{ r.DisplayName }</div>
 			<div class="text-footnote text-label-2">{ r.Provider + " · " + cmp.Or(r.Group, "No group") }</div>
 		</div>
-		<form id="channel-sheet" data-modal-form hx-post={ "/livetv/channels/" + r.Namespace + "/" + r.Name } hx-target={ "#channel-" + r.Name } hx-swap="outerHTML" data-settings-form>
+		<form id="channel-sheet" data-modal-form hx-post={ "/livetv/channels/" + r.Namespace + "/" + r.Name } hx-target={ "#channel-" + r.Name } hx-swap="outerHTML" data-settings-form novalidate>
 			<input type="hidden" name="gen" value={ strconv.FormatInt(r.Generation, 10) }/>
 			<input type="hidden" name="sheet" value="1"/>
-			<h3 data-group-header>General</h3>
+			<h3 data-sheet-group-header>General</h3>
 			<div data-sheet-group>
 				if r.LineupOn {
 					// Read-only, the number is a value beside its label (the
@@ -943,17 +1133,20 @@ templ ChannelSheet(r ChannelRow) {
 				if !r.LineupOn {
 					@field.Field(field.Props{Orientation: field.OrientationHorizontal, Class: "items-center", Attributes: templ.Attributes{"data-switch-row": true}}) {
 						<input type="hidden" name="active" value="false"/>
+						// The switch first, as Edit N Channels': a sheet group's
+						// switch row is row-reverse (modal.css), so the label
+						// leads and the switch trails.
+						@switchcomp.Switch(switchcomp.Props{ID: "channel-active", Name: "active", Value: "true", DefaultChecked: r.Active})
 						@field.Content() {
 							@field.Label(field.LabelProps{For: "channel-active"}) {
 								Active
 							}
 						}
-						@switchcomp.Switch(switchcomp.Props{ID: "channel-active", Name: "active", Value: "true", DefaultChecked: r.Active})
 					}
 				}
 			</div>
-			<h3 data-group-header>Guide</h3>
-			<div data-filter-rows>
+			<h3 data-sheet-group-header>Guide</h3>
+			<div data-sheet-group>
 				if r.LineupColumns && r.InLineup() {
 					@sheetPickerRow("Category", categoryChoice(r), "/livetv/channels/"+r.Namespace+"/"+r.Name+"/category", "")
 				}
@@ -962,9 +1155,9 @@ templ ChannelSheet(r ChannelRow) {
 					@sheetPickerRow("Plex Lineup", plexLabel(r), "/livetv/channels/"+r.Namespace+"/"+r.Name+"/plex", "")
 				}
 			</div>
-			<h3 data-group-header>Stream</h3>
-			<div data-filter-rows>
-				<div data-filter-row data-link-row>
+			<h3 data-sheet-group-header>Stream</h3>
+			<div data-sheet-group>
+				<div data-link-row>
 					<div class="min-w-0 flex-1">
 						@midTruncate(cmp.Or(r.StreamURL, "Not served yet"), 18, "font-mono text-footnote text-label-2")
 					</div>
@@ -974,9 +1167,11 @@ templ ChannelSheet(r ChannelRow) {
 				</div>
 			</div>
 			// Every setting, the generic form: a row of its own group, above
-			// Delete (the designer's round 8).
-			<div data-filter-rows class="mt-5">
-				<a href={ templ.SafeURL(channelSettingsPath(r)) } data-modal-open data-filter-row data-sheet-picker data-channel-all-settings>
+			// Delete (the designer's round 8), headed as every group of the
+			// sheet is (R3-overlay-B5).
+			<h3 data-sheet-group-header>Advanced</h3>
+			<div data-sheet-group>
+				<a href={ templ.SafeURL(channelSettingsPath(r)) } data-modal-open data-sheet-picker data-channel-all-settings data-sheet-title="Edit Channel">
 					<span class="text-body text-label-1">All Settings</span>
 					@icon.Icon("chevron-right")(icon.Props{Class: "ml-auto size-3.5 text-label-3"})
 				</a>
@@ -988,8 +1183,8 @@ templ ChannelSheet(r ChannelRow) {
 // sheetPickerRow is one of Edit Channel's guide rows: its name, its value
 // and a chevron, loading its picker over the sheet.
 templ sheetPickerRow(label, value, href, class string) {
-	<button type="button" data-filter-row data-sheet-picker hx-get={ href } hx-target="#epg-picker" hx-swap="innerHTML">
-		<span class="text-body text-label-1">{ label }</span>
+	<button type="button" data-sheet-picker hx-get={ href } hx-target="#epg-picker" hx-swap="innerHTML" data-sheet-title={ pickerSheetTitle(href) }>
+		<span class="shrink-0 text-body text-label-1">{ label }</span>
 		<span data-picker-value class={ "ml-auto min-w-0 truncate text-label-2 " + class }>{ value }</span>
 		@icon.Icon("chevron-right")(icon.Props{Class: "size-3.5 text-label-3"})
 	</button>
@@ -1155,17 +1350,64 @@ func NewCategoryPicker(r ChannelRow) CategoryPicker {
 // the choice in place (the channel's row answers), closing the dialog.
 templ CategoryPickerDialog(p CategoryPicker) {
 	{{ id := "category-picker-" + p.Name }}
+	// data-sheet-search: a picker with a search field holds one frame while it
+	// filters (modal.css), as the settings pickers do; the search is settings.js's
+	// [data-choices-filter].
 	@Sheet(SheetProps{ID: id, Kind: SheetPicker, Title: "Category", Size: FormDialogSm, DefaultOpen: true,
-		Subtitle: "The lineup category this channel's DVR follows: automatic by the lineup's rules, off every DVR, or one chosen here."}) {
+		Subtitle:   "The lineup category this channel's DVR follows: automatic by the lineup's rules, off every DVR, or one chosen here.",
+		Attributes: pickerSheetAttrs(len(p.Options) > 10)}) {
 		if len(p.Options) > 10 {
-			@pickerSearch("Search categories", templ.Attributes{"data-picker-filter": "category-choices-" + p.Name})
+			@pickerSearch("Search categories", templ.Attributes{"data-choices-filter": "category-choices-" + p.Name})
 		}
 		<div id={ "category-choices-" + p.Name } data-sheet-group data-picker-list>
 			for _, o := range p.Options {
-				@pickerRow(o.Label, "", o.Value == p.Value, pickerChoiceAttrs(id, p.Namespace, p.Name, p.Generation, templ.Attributes{"data-category-choice": o.Value, "hx-vals": hxVals("gen", strconv.FormatInt(p.Generation, 10), "category", o.Value)}))
+				@pickerRow(o.Label, "", o.Value == p.Value, pickerChoiceAttrs(id, p.Namespace, p.Name, p.Generation, templ.Attributes{"data-choice": o.Value, "data-choice-text": strings.ToLower(o.Label), "data-category-choice": o.Value, "hx-vals": hxVals("gen", strconv.FormatInt(p.Generation, 10), "category", o.Value)}))
 			}
 		</div>
+		if len(p.Options) > 10 {
+			@pickerEmpty("")
+		}
 	}
+}
+
+// pickerSheetAttrs is a Live TV picker sheet's attributes: a search field
+// holds the sheet's frame (modal.css, [data-sheet-search]).
+func pickerSheetAttrs(search bool) templ.Attributes {
+	if !search {
+		return nil
+	}
+	return templ.Attributes{"data-sheet-search": true}
+}
+
+// pickerEmpty is a picker's empty state, the vendored Empty the settings
+// pickers hold (settings_form.templ's): hidden, for settings.js to show
+// with the query as the title; with a query (the server's answer), shown.
+templ pickerEmpty(q string) {
+	@empty.Empty(empty.Props{Attributes: pickerEmptyAttrs(q)}) {
+		@empty.Header() {
+			@empty.Title(empty.TitleProps{Attributes: templ.Attributes{"data-picker-empty-title": true}}) {
+				{ pickerEmptyTitle(q) }
+			}
+			@empty.Description() {
+				Check the spelling or try a new search.
+			}
+		}
+	}
+}
+
+func pickerEmptyAttrs(q string) templ.Attributes {
+	a := templ.Attributes{"data-picker-empty": true}
+	if q == "" {
+		a["hidden"] = true
+	}
+	return a
+}
+
+func pickerEmptyTitle(q string) string {
+	if q == "" {
+		return "No Results"
+	}
+	return "No Results for \u201c" + q + "\u201d"
 }
 
 // pickerChoiceAttrs post a picker row's choice to the channel in place
@@ -1288,7 +1530,7 @@ func inPlaceAttrs(r ChannelRow, label, mode string) templ.Attributes {
 // pickerLink is pickerButton as a line's text: Footnote, no capsule, the
 // tint under the pointer.
 templ pickerLink(href, title, class string) {
-	<button type="button" data-picker-link class={ "max-w-40 truncate text-left text-footnote text-label-2 hover:text-tint " + class } hx-get={ href } hx-target="#epg-picker" hx-swap="innerHTML" title={ title }>
+	<button type="button" data-picker-link class={ "max-w-40 truncate text-left text-footnote text-label-2 hover:text-tint " + class } hx-get={ href } hx-target="#epg-picker" hx-swap="innerHTML" title={ title } data-sheet-title={ pickerSheetTitle(href) }>
 		<span class="truncate">
 			{ children... }
 		</span>
@@ -1296,7 +1538,7 @@ templ pickerLink(href, title, class string) {
 }
 
 templ pickerButton(href, title string) {
-	@button.Button(button.Props{Variant: button.VariantGhost, Size: button.SizeXs, Class: "max-w-40 justify-start px-1 font-normal", Attributes: templ.Attributes{"hx-get": href, "hx-target": "#epg-picker", "hx-swap": "innerHTML", "title": title}}) {
+	@button.Button(button.Props{Variant: button.VariantGhost, Size: button.SizeXs, Class: "max-w-40 justify-start px-1 font-normal", Attributes: templ.Attributes{"hx-get": href, "hx-target": "#epg-picker", "hx-swap": "innerHTML", "title": title, "data-sheet-title": pickerSheetTitle(href)}}) {
 		<span class="truncate">
 			{ children... }
 		</span>
@@ -1370,6 +1612,32 @@ func channelReasonVariant(reason string) badge.Variant {
 		return badge.VariantOutline
 	}
 	return badge.VariantDestructive
+}
+
+// PlaylistPanePending is the playlist pane before it is first shown
+// (R3-content-B2): its card and title over the vendored Skeleton's rows,
+// which fetches the pane (PlaylistPaneView, the same id) once it is in
+// view -- the + button's trailing panel, the Add Channels sheet livetv.js
+// moves it into, or the 1800px column. With the page it was 640 KB and
+// 3,300 elements of a page most never open it on.
+templ PlaylistPanePending(provider string) {
+	@card.Card(card.Props{ID: "playlist-pane", Size: card.SizeSm, Attributes: templ.Attributes{
+		"data-pane-pending": true,
+		"hx-get":            "/livetv/channels/playlist?" + url.Values{"provider": {provider}}.Encode(),
+		"hx-trigger":        "intersect once",
+		"hx-swap":           "outerHTML",
+	}}) {
+		@card.Header() {
+			@card.Title() {
+				Add Channels
+			}
+		}
+		@card.Content(card.ContentProps{Class: "space-y-3"}) {
+			for range 6 {
+				@skeleton.Skeleton(skeleton.Props{Class: "h-10", Attributes: templ.Attributes{"data-pane-pending-row": true}})
+			}
+		}
+	}
 }
 
 // PlaylistPaneView is the provider's playlist beside the table.
@@ -1507,28 +1775,55 @@ func planDroppedTitle(e PlaylistPaneEntry) string {
 // #epg-picker: automatic, dummy, or a guide channel matching the search.
 templ EPGPickerDialog(p EPGPicker) {
 	{{ id := "epg-picker-" + p.Name }}
-	@Sheet(SheetProps{ID: id, Kind: SheetPicker, Title: pickerTitle(p.Plex), Subtitle: pickerSubtitle(p.Plex), Size: FormDialogSm, DefaultOpen: true}) {
+	@Sheet(SheetProps{ID: id, Kind: SheetPicker, Title: pickerTitle(p.Plex), Subtitle: pickerSubtitle(p.Plex), Size: FormDialogSm, DefaultOpen: true,
+		Attributes: pickerSheetAttrs(true)}) {
+		// data-select-on-focus: the field opens holding the channel's name, and a
+		// pointer screen selects it whole on focus, so typing replaces it (settings.js).
 		@pickerSearch(pickerPlaceholder(p.Plex), templ.Attributes{
-			"value":      p.Q,
-			"hx-get":     "/livetv/channels/" + p.Namespace + "/" + p.Name + "/" + pickerRoute(p.Plex),
-			"hx-trigger": "input changed delay:250ms",
-			"hx-target":  "#epg-choices-" + p.Name,
-			"hx-select":  "#epg-choices-" + p.Name,
-			"hx-swap":    "outerHTML",
+			"value":                p.Q,
+			"data-select-on-focus": true,
+			"hx-get":               "/livetv/channels/" + p.Namespace + "/" + p.Name + "/" + pickerRoute(p.Plex),
+			"hx-trigger":           "input changed delay:250ms",
+			"hx-target":            "#epg-choices-" + p.Name,
+			"hx-select":            "#epg-choices-" + p.Name,
+			"hx-swap":              "outerHTML",
 		})
-		<div id={ "epg-choices-" + p.Name } data-sheet-group data-picker-list>
-			for _, c := range p.Choices {
-				@pickerRow(c.Label, c.Hint, false, pickerChoiceAttrs(id, p.Namespace, p.Name, p.Generation, templ.Attributes{"data-epg-choice": c.Value, "hx-vals": hxVals("gen", strconv.FormatInt(p.Generation, 10), pickerRoute(p.Plex), c.Value)}))
-			}
-		</div>
+		if p.noMatch() {
+			// A query nothing matches answers the Empty alone, with the query.
+			<div id={ "epg-choices-" + p.Name }>
+				@pickerEmpty(p.Q)
+			</div>
+		} else {
+			<div id={ "epg-choices-" + p.Name } data-sheet-group data-picker-list>
+				for _, c := range p.Choices {
+					@pickerRow(c.Label, c.Hint, false, pickerChoiceAttrs(id, p.Namespace, p.Name, p.Generation, templ.Attributes{"data-epg-choice": c.Value, "hx-vals": hxVals("gen", strconv.FormatInt(p.Generation, 10), pickerRoute(p.Plex), c.Value)}))
+				}
+			</div>
+		}
 	}
 }
 
+// pickerTitle is the guide picker's title, the name of the Edit Channel
+// row that opens it, and its openers' data-sheet-title (pickerSheetTitle),
+// so the pending frame and the sheet that takes its place read the same.
 func pickerTitle(plex bool) string {
 	if plex {
-		return "Plex Station"
+		return "Plex Lineup"
 	}
 	return "Guide Channel"
+}
+
+// pickerSheetTitle is the title of the picker sheet a channel's picker
+// route answers (style guide §4.5.4, Presenting: the pending frame's bar
+// reads its opener's data-sheet-title; R3-overlay-B5).
+func pickerSheetTitle(href string) string {
+	switch {
+	case strings.HasSuffix(href, "/category"):
+		return "Category"
+	case strings.HasSuffix(href, "/plex"):
+		return pickerTitle(true)
+	}
+	return pickerTitle(false)
 }
 
 func pickerSubtitle(plex bool) string {

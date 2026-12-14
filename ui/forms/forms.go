@@ -51,6 +51,16 @@ type Kind struct {
 	Hidden []string
 	// Labels overrides the label derived from a field's name.
 	Labels map[string]string
+	// EnumLabels gives the words a person reads for an enumerated field's
+	// values (path, then value): Build shows them in the pop-up, the form
+	// still submits the value. A value it does not name is made into words
+	// by [HumanizeValue].
+	EnumLabels map[string]map[string]string
+	// FieldHelp is a field's help, written for a person (path): where it is
+	// missing the first sentence of the CRD's description stands in, only
+	// when that is plain language (see [plainHelp]); else the field shows
+	// none.
+	FieldHelp map[string]string
 	// Secrets names the credentials behind each secretRef.
 	Secrets []Secret
 	// Refs names the live objects a string field chooses from.
@@ -97,6 +107,10 @@ type Group struct {
 	When *When
 	// Advanced collapses the section by default.
 	Advanced bool
+	// Footer is the group's footnote, under its controls (style guide
+	// §7.3): the sentence that states a rule, which the sheet's subtitle
+	// would clamp.
+	Footer string
 }
 
 // When is a condition on another field's value: it holds while the field at
@@ -280,6 +294,11 @@ type Section struct {
 	When     *When
 	Advanced bool
 	Controls []Control
+	// Footer is the section's footnote, as Group.Footer.
+	Footer string
+	// Namespace draws the namespace input in this section, on the add
+	// form of a namespaced kind (More settings, not General).
+	Namespace bool
 	// Dynamic has the page fetch the section's content again when a field
 	// changes.
 	Dynamic *Dynamic
@@ -354,6 +373,13 @@ func Lookup(slug string) (Kind, bool) {
 	return Kind{}, false
 }
 
+// MoreSettings titles the section of the fields no group places.
+const MoreSettings = "More settings"
+
+// NoneLabel is an optional choice's unset option, its first: the pop-up
+// reads it while nothing is chosen (style guide §5.3, R3-settings-14).
+const NoneLabel = "None"
+
 // builder carries what every emit needs.
 type builder struct {
 	kind    Kind
@@ -376,7 +402,7 @@ func Build(kind Kind, root *schema.Field, spec map[string]any, choices Choices, 
 		f.Sections = append(f.Sections, Section{Title: c.Label, Controls: []Control{ctl}})
 	}
 	for _, g := range kind.Groups {
-		s := Section{Title: g.Title, Help: g.Help, When: g.When, Advanced: g.Advanced}
+		s := Section{Title: g.Title, Help: g.Help, When: g.When, Advanced: g.Advanced, Footer: g.Footer}
 		for _, p := range g.Paths {
 			field := root.Lookup(p)
 			if field == nil {
@@ -389,9 +415,9 @@ func Build(kind Kind, root *schema.Field, spec map[string]any, choices Choices, 
 			f.Sections = append(f.Sections, s)
 		}
 	}
-	other := Section{Title: "Other", Help: "Fields the form does not arrange; the CRD accepts them all."}
+	other := Section{Title: MoreSettings, Help: "Settings most people leave as they are.", Namespace: mode == ModeNew && kind.Namespaced}
 	other.Controls = b.rest(root)
-	if len(other.Controls) > 0 {
+	if len(other.Controls) > 0 || other.Namespace {
 		f.Sections = append(f.Sections, other)
 	}
 	return f
@@ -483,7 +509,7 @@ func (b *builder) emitField(f *schema.Field, name string) []Control {
 		if len(f.Items.Enum) > 0 && slices.Contains(b.kind.Checks, f.Path) {
 			c := b.control(f, name, ControlChecks)
 			for _, e := range f.Items.Enum {
-				c.Options = append(c.Options, Option{Value: e, Label: e, When: b.kind.OptionsWhen[f.Path][e]})
+				c.Options = append(c.Options, Option{Value: e, Label: b.enumLabel(f.Path, e), When: b.kind.OptionsWhen[f.Path][e]})
 			}
 			for _, v := range asSlice(b.value(name)) {
 				c.Values = append(c.Values, format(v))
@@ -532,7 +558,13 @@ func (b *builder) emitField(f *schema.Field, name string) []Control {
 		if ref, ok := b.kind.Refs[f.Path]; ok {
 			if opts := b.choices[ref]; len(opts) > 0 {
 				c.Type = ControlSelect
-				c.Options = []Option{{Value: "", Label: "—"}}
+				// One unset presentation (R3-settings-14): an optional
+				// choice's first option is "None"; a required one has none
+				// and reads "Choose…" until chosen.
+				c.Options = nil
+				if !f.Required {
+					c.Options = []Option{{Value: "", Label: NoneLabel}}
+				}
 				rule := b.kind.RefOptions[f.Path]
 				for _, o := range opts {
 					if rule != nil {
@@ -544,10 +576,10 @@ func (b *builder) emitField(f *schema.Field, name string) []Control {
 		} else if len(f.Enum) > 0 {
 			c.Type = ControlSelect
 			if !f.Required {
-				c.Options = append(c.Options, Option{Value: "", Label: "—"})
+				c.Options = append(c.Options, Option{Value: "", Label: NoneLabel})
 			}
 			for _, e := range f.Enum {
-				c.Options = append(c.Options, Option{Value: e, Label: e, When: b.kind.OptionsWhen[f.Path][e]})
+				c.Options = append(c.Options, Option{Value: e, Label: b.enumLabel(f.Path, e), When: b.kind.OptionsWhen[f.Path][e]})
 			}
 		}
 		return []Control{c}
@@ -555,7 +587,7 @@ func (b *builder) emitField(f *schema.Field, name string) []Control {
 }
 
 func (b *builder) control(f *schema.Field, name string, t ControlType) Control {
-	c := Control{Type: t, Name: name, Label: b.label(f), Help: firstSentence(f.Description), Required: f.Required}
+	c := Control{Type: t, Name: name, Label: b.label(f), Help: b.help(f), Required: f.Required}
 	if f.Default != nil && t != ControlCheckbox {
 		c.Placeholder = format(f.Default)
 	}
@@ -592,13 +624,9 @@ func (b *builder) secret(f *schema.Field, name string, s *Secret) []Control {
 	nameField := f.Lookup("name")
 	// Never required: the handler names the Secret after the object when
 	// the input is blank and any entry is given.
-	keys := make([]string, 0, len(s.Keys))
-	for _, k := range s.Keys {
-		keys = append(keys, k.Key)
-	}
 	c := Control{
 		Type: ControlText, Name: name + ".name", Label: b.label(f),
-		Help: "The Secret holding the entries below, under the keys " + strings.Join(keys, ", ") + "; created or updated from them. Blank names it after this object. An existing Secret must use those key names.",
+		Help: "The Secret the entries below are kept in; created or updated from them. Leave blank to name it after this object.",
 	}
 	if s.Help != "" {
 		c.Help = s.Help
@@ -687,10 +715,19 @@ func format(v any) string {
 
 func firstSentence(s string) string {
 	s = strings.ReplaceAll(strings.TrimSpace(s), "\n", " ")
-	if i := strings.Index(s, ". "); i >= 0 {
+	for from := 0; ; {
+		i := strings.Index(s[from:], ". ")
+		if i < 0 {
+			return s
+		}
+		i += from
+		// "e.g. " and "i.e. " end no sentence.
+		if strings.HasSuffix(s[:i], "e.g") || strings.HasSuffix(s[:i], "i.e") {
+			from = i + 2
+			continue
+		}
 		return s[:i+1]
 	}
-	return s
 }
 
 // acronyms are the field-name words rendered in capitals.

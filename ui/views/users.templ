@@ -24,6 +24,7 @@ import (
 	"github.com/mediactl/clustarr/ui/components/alert"
 	"github.com/mediactl/clustarr/ui/components/badge"
 	"github.com/mediactl/clustarr/ui/components/button"
+	"github.com/mediactl/clustarr/ui/components/buttongroup"
 	"github.com/mediactl/clustarr/ui/components/checkbox"
 	"github.com/mediactl/clustarr/ui/components/field"
 	"github.com/mediactl/clustarr/ui/components/icon"
@@ -52,17 +53,17 @@ templ Users(p UsersPage) {
 		<div data-page-header class="mb-(--lead-gap) flex flex-wrap items-end justify-between gap-3">
 			<h1>Users</h1>
 			if !p.SharingMissing {
-				<div data-page-head-actions class="flex flex-wrap gap-2">
-					@button.Button(button.Props{Href: "/plex/users/defaults", Variant: button.VariantGhost, Size: button.SizeSm, Attributes: templ.Attributes{"data-action": "sharing-defaults"}}) {
-						Defaults
-					}
-					@button.Button(button.Props{Href: "/plex/invites/new", Variant: button.VariantSecondary, Size: button.SizeSm, Attributes: templ.Attributes{"data-action": "new-invite"}}) {
-						@icon.Icon("link")()
-						New invite link
-					}
-					@button.Button(button.Props{Href: "/plex/users/new", Size: button.SizeSm, Attributes: templ.Attributes{"data-action": "invite-user"}}) {
-						@icon.Icon("user-plus")()
-						Invite user
+				<div data-page-head-actions class="flex shrink-0 items-center">
+					@buttongroup.ButtonGroup(buttongroup.Props{Class: "glass-pill", Attributes: templ.Attributes{"data-toolbar-group": true, "aria-label": "User actions"}}) {
+						@button.Button(button.Props{Href: "/plex/users/new", Variant: button.VariantGhost, Size: button.SizeIcon, Attributes: templ.Attributes{"data-action": "invite-user", "aria-label": "Invite User", "title": "Invite User"}}) {
+							@icon.Icon("user-plus")()
+						}
+						@button.Button(button.Props{Href: "/plex/invites/new", Variant: button.VariantGhost, Size: button.SizeIcon, Attributes: templ.Attributes{"data-action": "new-invite", "aria-label": "New Invite Link", "title": "New Invite Link"}}) {
+							@icon.Icon("link")()
+						}
+						@button.Button(button.Props{Href: "/plex/users/defaults", Variant: button.VariantGhost, Size: button.SizeIcon, Attributes: templ.Attributes{"data-action": "sharing-defaults", "aria-label": "Sharing Defaults", "title": "Sharing Defaults"}}) {
+							@icon.Icon("sliders-horizontal")()
+						}
 					}
 				</div>
 			}
@@ -119,7 +120,7 @@ templ Users(p UsersPage) {
 				if len(p.Unmanaged) > 0 {
 					<section data-users-section="unmanaged" class="space-y-3">
 						<h2 data-group-header>Other Plex users</h2>
-						<p class="text-sm text-muted-foreground">Shared in Plex, not here. Manage brings one here with the share it has.</p>
+						<p class="mx-(--platter-pad) text-footnote text-label-2" data-section-copy>Shared in Plex, not here. Manage brings one here with the share it has.</p>
 						@item.Group(item.GroupProps{Attributes: templ.Attributes{"data-grouped": true}}) {
 							for _, u := range p.Unmanaged {
 								@unmanagedRow(u)
@@ -138,6 +139,19 @@ templ userInitial(name string) {
 	}
 }
 
+// subLine is a row's secondary line: its parts, each after the first
+// behind a middle dot, none of them empty (R3-content-B5, users-7: a user
+// with no account name began with a dot).
+templ subLine(parts []subPart) {
+	for i, p := range parts {
+		if i == 0 {
+			<span { p.Attrs... }>{ p.Text }</span>
+		} else {
+			<span { p.Attrs... }>{ " · " + p.Text }</span>
+		}
+	}
+}
+
 templ userRow(u UserRow) {
 	@item.Item(item.Props{Class: "flex-wrap sm:flex-nowrap items-start", Attributes: templ.Attributes{"data-user": u.Namespace + "/" + u.Name}}) {
 		@userInitial(u.Display)
@@ -149,16 +163,7 @@ templ userRow(u UserRow) {
 				}
 			}
 			@item.Description() {
-				{ u.Account }
-				if u.Email != "" && u.Email != u.Account {
-					<span>· { u.Email }</span>
-				}
-				if u.Expires != "" {
-					<span data-user-expires>· until { u.Expires }</span>
-				}
-				if u.LastSeen != "" {
-					<span>· seen { u.LastSeen }</span>
-				}
+				@subLine(userSub(u))
 			}
 			if u.Message != "" && u.State != "Active" {
 				<p class="text-sm text-status-warn" data-user-message>{ u.Reason }: { u.Message }</p>
@@ -185,7 +190,7 @@ templ userRow(u UserRow) {
 					for _, l := range u.Libraries {
 						<li data-user-library={ l.Title }>
 							<span class="text-label-1">{ l.Title }</span>
-							if l.Type != "" {
+							if l.Type != "" && !titleSaysType(l.Title, l.Type) {
 								<span class="text-label-3">{ libraryTypeLabel(l.Type) }</span>
 							}
 							if l.RatingsKnown {
@@ -202,7 +207,7 @@ templ userRow(u UserRow) {
 				</ul>
 			</details>
 		}
-		@item.Actions(item.ActionsProps{Class: "ml-auto shrink-0 gap-1"}) {
+		@item.Actions(item.ActionsProps{Class: "ml-auto shrink-0 gap-1", Attributes: templ.Attributes{"data-user-actions": true}}) {
 			@button.Button(button.Props{Href: UsersPath + "/" + u.Namespace + "/" + u.Name + "/edit", Variant: button.VariantGhost, Size: button.SizeSm}) {
 				Edit
 			}
@@ -294,13 +299,7 @@ templ unmanagedRow(u UnmanagedRow) {
 				}
 			}
 			@item.Description() {
-				{ u.Account }
-				if len(u.Libraries) > 0 {
-					<span>· { strings.Join(u.Libraries, ", ") }</span>
-				}
-				for _, f := range u.Features {
-					<span>· { f }</span>
-				}
+				@subLine(unmanagedSub(u))
 			}
 		}
 		@item.Actions(item.ActionsProps{Class: "ml-auto shrink-0"}) {
@@ -347,12 +346,17 @@ templ UserEditorPage(e UserEditor) {
 			@editorError("The user", e.Error)
 			<section class="panel space-y-4 p-4" data-editor-section="account">
 				@field.Group() {
-					@field.Field() {
-						@field.Label(field.LabelProps{For: "user-account"}) {
-							Plex username or email
-						}
-						@input.Input(input.Props{ID: "user-account", Name: "account", Value: e.Account, Required: true, ReadOnly: e.Name != "", Attributes: templ.Attributes{"autocomplete": "off", "spellcheck": "false"}})
-						if e.Name == "" {
+					if e.Name != "" {
+						// An existing user's account never changes: a value, not a box
+						// (R3-overlay-B3). The hidden input keeps it in the post.
+						<input type="hidden" name="account" value={ e.Account }/>
+						@readOnlyRow("Plex username or email", e.Account)
+					} else {
+						@field.Field() {
+							@field.Label(field.LabelProps{For: "user-account"}) {
+								Plex username or email
+							}
+							@input.Input(input.Props{ID: "user-account", Name: "account", Value: e.Account, Required: true, Attributes: templ.Attributes{"autocomplete": "off", "spellcheck": "false"}})
 							@field.Description() {
 								Plex sends them an invitation; they show as Invited until they accept it.
 							}
@@ -484,34 +488,30 @@ templ ShareSection(e ShareEditor) {
 			} else if !e.All {
 				// The list was shown: no box ticked means none, not "not chosen yet".
 				<input type="hidden" name="share.listed" value="1"/>
-				<ul class="space-y-2" data-share-libraries>
+				<ul class="divide-y divide-border" data-share-libraries>
 					for _, l := range e.Catalog {
-						<li class="flex items-start gap-3" data-share-library={ l.Title }>
-							@checkbox.Checkbox(checkbox.Props{ID: "share-lib-" + slug(l.Title), Name: "share.libraries", Value: l.Title, DefaultChecked: shareLibraryChosen(e, l.Title)})
-							<label for={ "share-lib-" + slug(l.Title) } class="space-y-0.5">
-								<span class="text-label-1">{ l.Title }</span>
-								<span class="text-sm text-label-3">{ libraryTypeLabel(l.Type) }</span>
-								@libraryRatingsLine(e, l)
+						<li data-share-library={ l.Title }>
+							<label for={ "share-lib-" + slug(l.Title) } class="flex min-h-11 items-center gap-3">
+								@checkbox.Checkbox(checkbox.Props{ID: "share-lib-" + slug(l.Title), Name: "share.libraries", Value: l.Title, DefaultChecked: shareLibraryChosen(e, l.Title)})
+								<span class="min-w-0 flex-1 truncate text-body text-label-1">{ l.Title }</span>
 							</label>
 						</li>
 					}
 					for _, t := range unknownLibraries(e) {
-						<li class="flex items-start gap-3" data-share-library-unknown={ t }>
-							@checkbox.Checkbox(checkbox.Props{ID: "share-lib-x-" + slug(t), Name: "share.libraries", Value: t, DefaultChecked: true})
-							<label for={ "share-lib-x-" + slug(t) }>
-								<span class="text-label-1">{ t }</span>
-								<span class="text-sm text-status-warn">not on the server</span>
+						<li data-share-library-unknown={ t }>
+							<label for={ "share-lib-x-" + slug(t) } class="flex min-h-11 items-center gap-3">
+								@checkbox.Checkbox(checkbox.Props{ID: "share-lib-x-" + slug(t), Name: "share.libraries", Value: t, DefaultChecked: true})
+								<span class="min-w-0 flex-1 truncate text-body text-label-1">{ t }</span>
+								<span class="shrink-0 text-body text-status-warn">not on the server</span>
 							</label>
 						</li>
 					}
 				</ul>
 			} else {
-				<ul class="space-y-1 text-sm" data-share-libraries>
+				<ul class="divide-y divide-border" data-share-libraries>
 					for _, l := range e.Catalog {
-						<li data-share-library={ l.Title }>
-							<span class="text-label-1">{ l.Title }</span>
-							<span class="text-label-3">{ libraryTypeLabel(l.Type) }</span>
-							@libraryRatingsLine(e, l)
+						<li data-share-library={ l.Title } class="flex min-h-11 items-center gap-3">
+							<span class="min-w-0 flex-1 truncate text-body text-label-1">{ l.Title }</span>
 						</li>
 					}
 				</ul>
@@ -526,33 +526,13 @@ templ ShareSection(e ShareEditor) {
 		<section class="panel space-y-6 p-4" data-editor-section="restrictions">
 			<div>
 				<h2 class="text-headline">Restrictions</h2>
-				<p class="text-sm text-muted-foreground">Plex applies a rule to every library of its type that is shared.</p>
+				<p class="text-footnote text-label-2" data-restrictions-help>Plex applies a rule to every library of its type that is shared.</p>
 			</div>
 			for _, t := range shareTypes {
 				@shareTypeRules(e, t.Prefix, t.Label, t.Type, t.Ratings)
 			}
 		</section>
 	</div>
-}
-
-// libraryRatingsLine is a movie or show library's ratings: the ones the
-// type's rule leaves, and the ones it hides struck through.
-templ libraryRatingsLine(e ShareEditor, l CatalogLibrary) {
-	if (l.Type == "movie" || l.Type == "show") && len(l.Ratings) > 0 {
-		{{ visible := VisibleRatings(l.Ratings, FilterFor(e.Share, l.Type)) }}
-		<span class="block text-sm" data-library-ratings>
-			for i, r := range l.Ratings {
-				if i > 0 {
-					<span class="text-label-3">, </span>
-				}
-				if containsString(visible, r) {
-					<span class="text-label-2" data-rating-visible={ r }>{ r }</span>
-				} else {
-					<s class="text-label-3" data-rating-hidden={ r }>{ r }</s>
-				}
-			}
-		</span>
-	}
 }
 
 templ shareSwitch(name, label, description string, on bool) {

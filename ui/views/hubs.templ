@@ -148,10 +148,13 @@ func hubSheetFlag(l HubLibrary, r HubRow, flag, label string, on bool) templ.Att
 
 // hubHandle is a row's reorder handle in Edit mode (ui/static/hubs.js): a
 // drag posts the move to where the row was dropped, ArrowUp and ArrowDown
-// one place.
+// one place. The move is posted from the handle, which says a refusal
+// itself (data-feedback="none": feedback.js leaves it, so one failure is
+// one toast).
 func hubHandle(l HubLibrary, r HubRow, i int) templ.Attributes {
 	return templ.Attributes{
 		"data-hub-handle":  true,
+		"data-feedback":    "none",
 		"data-hub-path":    hubEditPath(l.Namespace, l.Name),
 		"data-hub-library": l.Title,
 		"data-hub-key":     r.Key,

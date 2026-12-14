@@ -7,19 +7,6 @@
 // the document, so rows htmx swaps in need nothing more. (A bulk delete's
 // question is an alert dialog since 2026-11-04, whose Cancel is its own.)
 (function () {
-  // A picker's search over choices it already holds (the category
-  // picker): rows whose words miss the query hide.
-  document.addEventListener("input", function (e) {
-    var q = e.target && e.target.closest && e.target.closest("[data-picker-filter]");
-    if (!q) return;
-    var list = document.getElementById(q.getAttribute("data-picker-filter"));
-    if (!list) return;
-    var needle = q.value.trim().toLowerCase();
-    list.querySelectorAll("[data-picker-row]").forEach(function (row) {
-      row.hidden = needle !== "" && row.textContent.toLowerCase().indexOf(needle) < 0;
-    });
-  });
-
   "use strict";
 
   document.addEventListener("click", function (ev) {
@@ -61,6 +48,8 @@
   // image may fail before this script runs (it is deferred), so the
   // ones already broken are swept at load and after every swap too.
   var toTile = function (img) {
+    // data-logo-failed: the guide's column (guide.js) never asks again.
+    img.setAttribute("data-logo-failed", "");
     img.hidden = true;
     var tile = img.nextElementSibling;
     if (tile && tile.hasAttribute("data-logo-tile")) {
@@ -95,6 +84,40 @@
       }
     });
   };
+  // Relative times are the client's (R3-content-B2, 2026-12-13): a streamed
+  // fragment that said "next in 14m" was a new frame every minute with
+  // nothing changed, so the server writes the instant and this writes the
+  // words, rounded down as the server's were: "just now", "5m ago", "3h
+  // ago" (under 48 h), "2d ago"; with data-relative-next, "any moment"
+  // (within a minute, or past), "in 14m", "in 3h", "in 2d". Every 30 s,
+  // and after a swap, in its own task so no frame shows the instant.
+  var relativeWords = function (ms, next) {
+    var m = 60000;
+    var h = 60 * m;
+    if (next) {
+      if (ms <= m) return "any moment";
+      if (ms < h) return "in " + Math.floor(ms / m) + "m";
+      if (ms < 48 * h) return "in " + Math.floor(ms / h) + "h";
+      return "in " + Math.floor(ms / (24 * h)) + "d";
+    }
+    if (ms < m) return "just now";
+    if (ms < h) return Math.floor(ms / m) + "m ago";
+    if (ms < 48 * h) return Math.floor(ms / h) + "h ago";
+    return Math.floor(ms / (24 * h)) + "d ago";
+  };
+  var relative = function (root) {
+    var now = Date.now();
+    root.querySelectorAll('time[data-local="relative"]').forEach(function (t) {
+      var at = Date.parse(t.getAttribute("datetime"));
+      if (isNaN(at)) return;
+      var next = t.hasAttribute("data-relative-next");
+      var words = relativeWords(next ? at - now : now - at, next);
+      if (t.textContent !== words) t.textContent = words;
+    });
+  };
+  setInterval(function () {
+    relative(document);
+  }, 30000);
   // Channels (2026-11-28, after Mail and Music; design spec §6.19): Select
   // shows the rows' circles; one Edit edits whatever is selected, a
   // channel's sheet for one and the bulk sheet for many. A row opens its
@@ -103,7 +126,51 @@
   function channelBoxes() {
     return Array.prototype.slice.call(document.querySelectorAll("#channels-table [data-channel-select]"));
   }
+  // Select All is the filter's whole set, on the server (R3-content-B2,
+  // 2026-12-13): the table holds a page of rows at a time, so it is a fact
+  // (everyMode), not a tick on each row. Rows unticked after it are its
+  // exceptions, by namespace/name; rows that land later come ticked. The
+  // bulk sheet and its forms post all=1, the filter (#channels-table's
+  // data-filter) and except=, never an item per row.
+  var everyMode = false;
+  var except = {};
+  var exceptN = 0;
+  function table() {
+    return document.getElementById("channels-table");
+  }
+  function total() {
+    var t = table();
+    return t ? +t.getAttribute("data-total") || 0 : 0;
+  }
+  function refOf(box) {
+    var input = box.nextElementSibling;
+    var v = input && input.value ? input.value : "";
+    return v.split("@")[0];
+  }
+  function clearEvery() {
+    everyMode = false;
+    except = {};
+    exceptN = 0;
+  }
+  function setExcept(ref, out) {
+    if (!ref || !!except[ref] === out) return;
+    if (out) except[ref] = true;
+    else delete except[ref];
+    exceptN += out ? 1 : -1;
+  }
+  function everyHref() {
+    var t = table();
+    var q = "all=1&filter=" + encodeURIComponent(t ? t.getAttribute("data-filter") || "" : "");
+    Object.keys(except).forEach(function (ref) {
+      q += "&except=" + encodeURIComponent(ref);
+    });
+    return "/livetv/channels/bulk/edit?" + q;
+  }
+  // A circle's state is its hidden input's: a bulk toggle sets every input
+  // at once and paints the circles after (paintMarks).
   function isOn(box) {
+    var input = box.nextElementSibling;
+    if (input && input.type === "checkbox") return input.checked;
     return box.getAttribute("aria-checked") === "true";
   }
   function scope() {
@@ -119,23 +186,27 @@
     if (!scope()) return;
     var boxes = channelBoxes();
     var on = boxes.filter(isOn);
-    var n = on.length;
+    var all = total();
+    // After Select All the count is the filter's, less the rows unticked.
+    var n = everyMode ? Math.max(0, all - exceptN) : on.length;
     document.querySelectorAll("[data-channels-selected]").forEach(function (el) {
       var text = n + " Selected";
       if (el.textContent !== text) el.textContent = text;
       el.toggleAttribute("data-some", n > 0);
     });
     var head = document.querySelector("[data-channel-select-all]");
-    if (head) head.setAttribute("aria-checked", n === 0 ? "false" : n === boxes.length ? "true" : "mixed");
+    if (head) head.setAttribute("aria-checked", n === 0 ? "false" : n === all ? "true" : "mixed");
     var href = "#";
-    if (n === 1) {
+    if (n === 1 && on.length === 1) {
       var row = on[0].closest("[data-channel-row]");
       href = row ? row.getAttribute("data-edit-href") : "#";
+    } else if (everyMode && n > 0) {
+      href = everyHref();
     } else if (n > 1) {
       href = "/livetv/channels/bulk/edit?" + on.map(function (b) {
         // The checkbox is a span; its value rides the hidden input it
         // toggles through.
-        var input = b.parentElement && b.parentElement.querySelector("input[name='item']");
+        var input = b.nextElementSibling;
         return "item=" + encodeURIComponent(input ? input.value : "");
       }).join("&");
     }
@@ -144,33 +215,171 @@
       el.setAttribute("aria-disabled", n === 0 ? "true" : "false");
       el.textContent = n > 1 ? "Edit " + n + " Channels" : "Edit";
     });
-    var all = n > 0 && n === boxes.length;
+    var every = n > 0 && n === all;
     document.querySelectorAll("[data-select-all-button]").forEach(function (b) {
       var sw = b.querySelector("[data-select-all-word]"), dw = b.querySelector("[data-deselect-all-word]");
-      if (sw) sw.hidden = all;
-      if (dw) dw.hidden = !all;
+      if (sw) sw.hidden = every;
+      if (dw) dw.hidden = !every;
     });
   }
+  // nearRows are the rows between top and bottom (by default those on
+  // screen, under the top bar), found by halving: the rows are in document
+  // order, top to bottom. Only the rows are measured, never what is in
+  // them: a phone's rows off screen are skipped (content-visibility), and
+  // measuring inside one lays it out.
+  function nearRows(top, bottom) {
+    var rows = document.querySelectorAll("#channels-table tr[data-channel-row]");
+    var n = rows.length;
+    if (!n) return [];
+    if (top === undefined) {
+      var bar = document.querySelector("[data-topbar]");
+      top = bar ? Math.max(0, bar.getBoundingClientRect().bottom) : 0;
+      bottom = innerHeight;
+    }
+    var lo = 0, hi = n;
+    while (lo < hi) {
+      var mid = (lo + hi) >> 1;
+      if (rows[mid].getBoundingClientRect().bottom <= top) lo = mid + 1;
+      else hi = mid;
+    }
+    var out = [];
+    for (var i = lo; i < n; i++) {
+      var r = rows[i].getBoundingClientRect();
+      if (r.top >= bottom) break;
+      if (r.height) out.push(rows[i]);
+    }
+    return out;
+  }
+  // Select and Done change no row's geometry (input.css, Channels): the
+  // circle and the switch cross-fade in the Active cell, and a phone's
+  // logo and words slide over by transform. Only the rows on screen take
+  // the transition (data-select-near); the rest change at once, unseen.
+  var near = [];
   function setSelecting(on) {
     var s = scope();
     if (!s) return;
+    if (s.hasAttribute("data-selecting") === on) return;
+    var rows = nearRows();
+    near.forEach(function (r) {
+      if (rows.indexOf(r) < 0) r.removeAttribute("data-select-near");
+    });
+    rows.forEach(function (r) {
+      r.setAttribute("data-select-near", "");
+    });
+    // They keep the mark until the next toggle: a transition only runs
+    // when what it eases changes, and taking the mark off costs a restyle.
+    near = rows;
     s.toggleAttribute("data-selecting", on);
     document.documentElement.toggleAttribute("data-selecting-rows", on);
+    restMarks();
     document.querySelectorAll("[data-channels-select-toggle]").forEach(function (t) {
       t.setAttribute("aria-pressed", on ? "true" : "false");
     });
     if (!on) {
-      channelBoxes().forEach(function (box) {
-        if (isOn(box)) box.click();
-      });
+      clearEvery();
+      clickAll(channelBoxes().filter(isOn));
     }
     setTimeout(tallyChannels, 0);
   }
+  // clickAll toggles many circles at once and counts once. A circle's own
+  // click is four events through every document listener on the page (the
+  // checkbox's click, its input's click and change, each running listselect,
+  // find and settings), about 11 ms a circle: Select All over 750 rows held
+  // the page for eight seconds. So a bulk toggle sets the hidden inputs,
+  // paints the circles on screen at once as the checkbox's sync does
+  // (components/checkbox) with no event, and the rest 120 a frame: restyling
+  // all 750 circles in one go is a 300 ms task. tallyChannels counts once,
+  // from the inputs.
+  var bulk = false;
+  var unpainted = [];
+  function paint(box) {
+    var input = box.nextElementSibling;
+    var on = input.checked;
+    if ((box.getAttribute("aria-checked") === "true") === on) return;
+    box.setAttribute("aria-checked", String(on));
+    box.removeAttribute("data-indeterminate");
+    box.toggleAttribute("data-checked", on);
+    box.toggleAttribute("data-unchecked", !on);
+    var indicator = box.querySelector('[data-slot="checkbox-indicator"]');
+    if (indicator) {
+      indicator.hidden = !on;
+      indicator.removeAttribute("data-indeterminate");
+      indicator.toggleAttribute("data-checked", on);
+      indicator.toggleAttribute("data-unchecked", !on);
+    }
+  }
+  // A frame's chunk is 60 circles (R2-content-B3: 120 made tasks of 60 to
+  // 211 ms on a busy machine). Setting the attributes is cheap; what costs
+  // is the style they ask for, two elements a circle, paid in the frame.
+  function paintMarks() {
+    unpainted.splice(0, 60).forEach(paint);
+    if (unpainted.length) requestAnimationFrame(paintMarks);
+  }
+  function clickAll(boxes) {
+    bulk = true;
+    try {
+      var near = [], far = [];
+      // Measure first, and only the rows: a rect read after an input
+      // changes restyles again, and one inside a phone's skipped row lays
+      // it out (Select All took 1.5 s there).
+      var close = nearRows(-innerHeight, 2 * innerHeight);
+      boxes = boxes.filter(function (box) {
+        var input = box.nextElementSibling;
+        if (input && input.type === "checkbox") return true;
+        box.click();
+        return false;
+      });
+      boxes.forEach(function (box) {
+        var row = box.closest("[data-channel-row]");
+        (row && close.indexOf(row) >= 0 ? near : far).push(box);
+      });
+      boxes.forEach(function (box) {
+        var input = box.nextElementSibling;
+        input.checked = !input.checked;
+        input.indeterminate = false;
+      });
+      near.forEach(paint);
+      var waiting = !!unpainted.length;
+      unpainted = unpainted.concat(far);
+      if (unpainted.length && !waiting) requestAnimationFrame(paintMarks);
+    } finally {
+      bulk = false;
+    }
+  }
+  // selectAll ticks or unticks every row the filter shows: the loaded ones
+  // here, the rest on the server (everyMode).
   function selectAll(turnOn) {
-    channelBoxes().forEach(function (box) {
-      if (isOn(box) !== turnOn) box.click();
-    });
+    clearEvery();
+    everyMode = turnOn;
+    clickAll(channelBoxes().filter(function (box) {
+      return isOn(box) !== turnOn;
+    }));
     setTimeout(tallyChannels, 0);
+  }
+  // Every row the filter shows is selected, with no exception.
+  function allSelected() {
+    if (everyMode) return exceptN === 0;
+    var boxes = channelBoxes();
+    return boxes.length > 0 && boxes.length === total() && boxes.every(isOn);
+  }
+  // A row ticked or unticked by itself after Select All is an exception
+  // (its input's change: a bulk toggle raises none).
+  document.addEventListener("change", function (ev) {
+    var input = ev.target;
+    if (!everyMode || !input || input.name !== "item" || input.getAttribute("form") !== "channels-bulk") return;
+    var box = input.previousElementSibling;
+    if (box && box.hasAttribute("data-channel-select")) setExcept(refOf(box), !input.checked);
+  });
+  // A page of rows that lands while everything is selected comes ticked,
+  // but for the rows unticked before.
+  function tickArrived(rows) {
+    if (!everyMode) return;
+    var boxes = [];
+    rows.forEach(function (row) {
+      var box = row.querySelector("[data-channel-select]");
+      if (box && !isOn(box) && !except[refOf(box)]) boxes.push(box);
+    });
+    if (boxes.length) clickAll(boxes);
   }
   // An Edit with nothing selected does nothing (modal.js opens a link).
   document.addEventListener("click", function (ev) {
@@ -192,14 +401,12 @@
       return;
     }
     if (t.closest("[data-select-all-button]")) {
-      var boxes = channelBoxes();
-      selectAll(!(boxes.length && boxes.every(isOn)));
+      selectAll(!allSelected());
       return;
     }
     var head = t.closest("[data-channel-select-all]");
-    if (head) {
-      var all = channelBoxes();
-      selectAll(!all.every(isOn));
+    if (head && selecting()) {
+      selectAll(!allSelected());
       return;
     }
     var row = t.closest("[data-channel-row]");
@@ -208,7 +415,8 @@
       var box = row.querySelector("[data-channel-select]");
       // Not a control's own click: the switch, a picker, the checkbox or the
       // hidden input it toggles through.
-      var own = t.matches("input") || t.closest("[data-slot='switch'], [data-picker-link], [data-channel-select], td:has(> [data-channel-select])");
+      // In select mode the faded switch is the row's too (input.css).
+      var own = t.matches("input") || t.closest("[data-picker-link], [data-channel-select]") || (!selecting() && t.closest("[data-slot='switch']"));
       if (box && (selecting() || ev.metaKey || ev.ctrlKey || ev.shiftKey) && !own) {
         ev.preventDefault();
         ev.stopImmediatePropagation();
@@ -216,14 +424,18 @@
         box.click();
       }
     }
-    if (t.closest("#channels-table")) setTimeout(tallyChannels, 0);
+    if (!bulk && t.closest("#channels-table")) setTimeout(tallyChannels, 0);
   }, true);
   document.addEventListener("keyup", function (ev) {
     if (ev.target.closest && ev.target.closest("#channels-table")) setTimeout(tallyChannels, 0);
   });
   document.addEventListener("keydown", function (ev) {
     if (!scope()) return;
-    if (ev.key === "Escape" && selecting() && !document.querySelector('[role="dialog"]:not([hidden])')) setSelecting(false);
+    // An Escape that a sheet, an alert or the filter popover takes (the focus is in it, or one is
+    // still up) is theirs, not select mode's.
+    var layer = '[data-slot="dialog-content"], [data-slot="alert-dialog-content"], [data-filter-panel]';
+    var inLayer = ev.target && ev.target.closest && ev.target.closest(layer);
+    if (ev.key === "Escape" && selecting() && !inLayer && !document.querySelector('[data-slot="dialog-content"][data-open], [data-filter-panel]:not([hidden])')) setSelecting(false);
     var a = document.activeElement;
     var typing = a && (a.matches("input, textarea, select") || a.isContentEditable);
     if ((ev.metaKey || ev.ctrlKey) && ev.key === "a" && selecting() && !typing) {
@@ -232,41 +444,320 @@
     }
   });
   document.addEventListener("htmx:afterSettle", tallyChannels);
+  // A row's circle is out of the tab order: it is faded and inert at rest,
+  // not hidden (input.css, Channels: hiding 750 of them cost a frame's
+  // worth of style), and its row's link selects it while selecting, from
+  // the keyboard as from a press.
+  // The head's mark is in the tab order only while selecting.
+  var restMarks = function () {
+    document.querySelectorAll('#channels-table [data-channel-select][tabindex="0"]').forEach(function (b) {
+      b.setAttribute("tabindex", "-1");
+    });
+    var head = document.querySelector("#channels-table [data-channel-select-all]");
+    if (head) head.setAttribute("tabindex", selecting() ? "0" : "-1");
+  };
+  document.addEventListener("DOMContentLoaded", restMarks);
+  document.addEventListener("htmx:afterSettle", restMarks);
 
-  // The filter panel: the circle opens it, Done, Esc or a click outside
-  // closes it; its fields post with the search as they change.
+  // The table's pages (R3-content-B2, 2026-12-13): the page carries the
+  // filter's first 100 rows and a stand-in for the rest
+  // (tr[data-rows-pending], views channelsPending), as tall as the rows to
+  // come. Within 1500 px of the view it asks for the next page (htmx's own
+  // intersect takes no margin, so it is told here: rows-near), which takes
+  // its place with the next stand-in. Each stand-in is sized at the pitch
+  // of the rows already drawn (--row-pitch, on it alone), in the task that
+  // brought them, so the page's height holds as they land.
+  var nearObserver = null;
+  function watchPending() {
+    var t = table();
+    if (!t || !window.IntersectionObserver) return;
+    if (!nearObserver) {
+      nearObserver = new IntersectionObserver(
+        function (entries) {
+          entries.forEach(function (e) {
+            if (!e.isIntersecting) return;
+            nearObserver.unobserve(e.target);
+            if (window.htmx && e.target.isConnected) htmx.trigger(e.target, "rows-near");
+          });
+        },
+        { rootMargin: "1500px 0px" }
+      );
+    }
+    t.querySelectorAll("tr[data-rows-pending]:not([data-watched])").forEach(function (p) {
+      p.setAttribute("data-watched", "");
+      nearObserver.observe(p);
+    });
+  }
+  function sizePending() {
+    var t = table();
+    var pend = t && t.querySelector("tr[data-rows-pending]");
+    if (!pend) return;
+    var rows = t.querySelectorAll("tr[data-channel-row]");
+    if (rows.length < 2) return;
+    var pitch = (rows[rows.length - 1].getBoundingClientRect().bottom - rows[0].getBoundingClientRect().top) / rows.length;
+    if (pitch > 20) pend.style.setProperty("--row-pitch", pitch.toFixed(2) + "px");
+  }
+  var arrivedAfter = null;
+  document.addEventListener("htmx:beforeSwap", function (e) {
+    var t = e.detail && e.detail.target;
+    arrivedAfter = null;
+    if (!t || !t.matches) return;
+    if (t.matches("#channels-table tr[data-rows-pending]")) arrivedAfter = t.previousElementSibling;
+    // A new table (a filter, a channels-changed) or page is a new set:
+    // Select All was the old one's.
+    else if (t.id === "channels-table" || t.id === "page-body") clearEvery();
+  });
+  document.addEventListener("htmx:afterSwap", function (e) {
+    var t = e.detail && e.detail.target;
+    if (t && t.id === "channels-table") sizePending();
+    // The history step that names a page left comes before its swap.
+    if (t && t.id === "page-body") leftChannels = null;
+    if (!arrivedAfter) return;
+    var rows = [];
+    for (var n = arrivedAfter.nextElementSibling; n && n.hasAttribute("data-channel-row"); n = n.nextElementSibling) rows.push(n);
+    arrivedAfter = null;
+    sizePending();
+    tickArrived(rows);
+    restMarks();
+  });
+  document.addEventListener("DOMContentLoaded", function () {
+    sizePending();
+    watchPending();
+  });
+  document.addEventListener("htmx:afterSettle", function () {
+    watchPending();
+    applyChannelsScroll();
+  });
+
+  // Back to Channels (R3-content-B2). The page takes no history snapshot
+  // (#channels-page[hx-history=false]: 8 MB of it overflowed htmx's
+  // storage at every departure), so Back asks the server for its first
+  // page. The scroll it was left at is written into its history entry as it
+  // is left (channelsScroll), and put back when it returns: at once within
+  // the rows that came with it, else again as each page lands, until rows
+  // cover the view; the reader's own scroll meanwhile cancels it.
+  var leftChannels = null;
+  var pendingY = null;
+  document.addEventListener("htmx:beforeSwap", function (e) {
+    var d = e.detail;
+    if (!d || !d.target || d.target.id !== "page-body" || !d.shouldSwap) return;
+    leftChannels = document.getElementById("channels-page") ? Math.round(window.scrollY) : null;
+    pendingY = null;
+  });
+  document.addEventListener("htmx:beforeHistoryUpdate", function () {
+    if (leftChannels === null) return;
+    try {
+      var st = history.state && typeof history.state === "object" ? history.state : {};
+      var next = {};
+      for (var k in st) next[k] = st[k];
+      next.channelsScroll = leftChannels;
+      history.replaceState(next, "");
+    } catch (err) {
+      /* a state the browser will not clone: the scroll is not kept */
+    }
+    leftChannels = null;
+  });
+  function applyChannelsScroll() {
+    if (pendingY === null) return;
+    if (!document.getElementById("channels-page")) {
+      pendingY = null;
+      return;
+    }
+    if (Math.abs(window.scrollY - pendingY) >= 1) window.scrollTo({ top: pendingY, left: 0, behavior: "instant" });
+    var pend = document.querySelector("#channels-table tr[data-rows-pending]");
+    if (!pend || pend.getBoundingClientRect().top >= window.innerHeight) pendingY = null;
+  }
+  // The entry's state as Back found it: htmx's own popstate handler, which
+  // runs first, writes the entry's state over ({htmx: true}) before its
+  // restore, so history.state has lost the scroll by then; the event's
+  // state has not.
+  var poppedScroll = null;
+  window.addEventListener("popstate", function (e) {
+    poppedScroll = e.state && typeof e.state.channelsScroll === "number" ? e.state.channelsScroll : null;
+  });
+  // A history restore raises no settle: the stand-in is watched here.
+  document.addEventListener("htmx:historyRestore", function () {
+    var st = history.state;
+    var y = poppedScroll !== null ? poppedScroll : st && typeof st.channelsScroll === "number" ? st.channelsScroll : null;
+    poppedScroll = null;
+    if (!document.getElementById("channels-page")) return;
+    sizePending();
+    watchPending();
+    if (y === null) return;
+    pendingY = y;
+    applyChannelsScroll();
+  });
+  ["wheel", "touchmove"].forEach(function (name) {
+    window.addEventListener(
+      name,
+      function () {
+        pendingY = null;
+      },
+      { passive: true }
+    );
+  });
+  document.addEventListener("keydown", function (ev) {
+    if (pendingY !== null && /^(Arrow|Page|Home|End| )/.test(ev.key)) pendingY = null;
+  });
+
+  // The filter and the inspector under their sheet widths (style guide §4.5.4, "Other bottom
+  // surfaces"; R3-overlay-B5, 2026-12-08) are views.Sheet dialogs (channelsBottomSheets): the
+  // dialog gives them the frame, the scrim, the scroll lock, the focus trap, Escape, and modal.js
+  // the history entry and the focus home. This script only moves the page's one set of filter
+  // fields, or the playlist pane, between its wide home and the sheet's body, as placePageSearch
+  // moves the search form: no id exists twice.
+  var filterWide = window.matchMedia("(min-width: 64rem)");
+  var inspectorWide = window.matchMedia("(min-width: 48rem)");
+  function sheetEl(id) {
+    var el = document.getElementById(id);
+    return el && el.matches('[data-slot="dialog-content"]') ? el : null;
+  }
+  function sheetBody(el) {
+    return el ? el.querySelector(":scope > [data-modal-body]") : null;
+  }
+  function sheetOpen(el) {
+    return !!el && !!window.templ && !!window.templ.dialog && window.templ.dialog.isOpen(el);
+  }
+  function openSheet(el, opener) {
+    if (el && window.templ && window.templ.dialog) window.templ.dialog.open(el, opener);
+  }
+  function closeSheet(el) {
+    if (el && window.templ && window.templ.dialog) window.templ.dialog.close(el);
+  }
+
+  // The filter: from 64rem the circle's popover ([data-filter-panel]); under it the Filter sheet.
+  // Its fields name the form (form="channels-filter"; the select's hidden input is given it here),
+  // so they post with the search from either place; a change in the sheet, which is portaled out
+  // of the form, is the form's change.
+  var panelOpener = null;
   function panel() {
     return document.getElementById("channels-filter-panel");
   }
-  function showPanel(on) {
-    var p = panel();
-    if (!p) return;
-    p.hidden = !on;
+  function filterSheet() {
+    return sheetEl("channels-filter-sheet");
+  }
+  function filterForm() {
+    return document.getElementById("channels-filter");
+  }
+  function filterFields() {
+    var s = sheetBody(filterSheet()), p = panel();
+    return (s && s.querySelector(":scope > [data-filter-fields]")) || (p && p.querySelector(":scope > [data-filter-fields]"));
+  }
+  function placeFilter() {
+    var f = filterFields(), p = panel(), sheet = filterSheet(), body = sheetBody(sheet);
+    if (!f || !p) return;
+    f.querySelectorAll("input[name], select[name], textarea[name]").forEach(function (el) {
+      if (!el.hasAttribute("form")) el.setAttribute("form", "channels-filter");
+    });
+    if (filterWide.matches) {
+      if (sheetOpen(sheet)) closeSheet(sheet);
+      if (f.parentElement !== p) p.appendChild(f);
+    } else {
+      if (isOpen(p)) showPanel(false);
+      if (body && f.parentElement !== body) body.appendChild(f);
+    }
+    // The circle names the surface it opens at this width.
+    var controls = filterWide.matches || !sheet ? p.id : sheet.id;
+    document.querySelectorAll("[data-bottom-filter]").forEach(function (b) {
+      b.setAttribute("aria-controls", controls);
+    });
+  }
+  function setExpanded(on) {
     document.querySelectorAll("[data-bottom-filter]").forEach(function (b) {
       b.setAttribute("aria-expanded", on ? "true" : "false");
     });
+  }
+  function isOpen(p) {
+    return !!p && !p.hidden;
+  }
+  // The popover: the circle opens it, Esc or a press outside closes it, the focus going back to
+  // the circle on Esc.
+  function showPanel(on, opener, refocus) {
+    var p = panel();
+    if (!p || isOpen(p) === on) return;
+    setExpanded(on);
     document.documentElement.toggleAttribute("data-filter-open", on);
+    p.hidden = !on;
+    if (on) {
+      panelOpener = opener || null;
+      if (!p.hasAttribute("tabindex")) p.setAttribute("tabindex", "-1");
+      p.focus({ preventScroll: true });
+      return;
+    }
+    if (refocus && panelOpener && panelOpener.isConnected && panelOpener.getClientRects().length) panelOpener.focus({ preventScroll: true });
+    panelOpener = null;
   }
   document.addEventListener("click", function (ev) {
+    // A click a key raised (detail 0) began no press.
+    var from = ev.detail && pressStart && pressStart.isConnected ? pressStart : ev.target;
+    pressStart = null;
     if (!ev.target.closest) return;
-    if (ev.target.closest("[data-bottom-filter]")) {
-      var p = panel();
-      showPanel(!!p && p.hidden);
+    var opener = ev.target.closest("[data-bottom-filter]");
+    if (opener) {
+      placeFilter();
+      if (filterWide.matches) showPanel(!isOpen(panel()), opener, true);
+      else if (filterSheet() && !sheetOpen(filterSheet())) {
+        openSheet(filterSheet(), opener);
+        setExpanded(true);
+      }
       return;
     }
-    if (ev.target.closest("[data-filter-done]")) {
-      showPanel(false);
-      return;
-    }
-    var p2 = panel();
-    // A select's list is portaled to <body>: a click in it is the panel's.
-    if (p2 && !p2.hidden && !ev.target.closest("#channels-filter-panel, [data-slot='select-content'], [data-base-ui-portal]")) showPanel(false);
+    // A select's list is portaled to <body>: a click in it is the panel's. So is a click that a
+    // press inside began: a select opens its list at the press, and the click then lands on <body>.
+    if (isOpen(panel()) && !panelOwns(ev.target) && !panelOwns(from)) showPanel(false);
   });
+  var pressStart = null;
+  function panelOwns(el) {
+    return !!(el && el.closest && el.closest("#channels-filter-panel, [data-slot='select-content'], [data-base-ui-portal]"));
+  }
+  document.addEventListener("pointerdown", function (ev) {
+    pressStart = ev.target;
+  }, true);
   document.addEventListener("keydown", function (ev) {
-    if (ev.key === "Escape" && panel() && !panel().hidden) showPanel(false);
+    if (ev.key === "Escape" && isOpen(panel())) showPanel(false, null, true);
   });
-  // The filter's answer replaces the table; the circle's state follows its
-  // count.
+  var resetting = false;
+  // A reset's own changes reach no one: it asks once, after.
+  document.addEventListener("change", function (ev) {
+    if (resetting) ev.stopPropagation();
+  }, true);
+  document.addEventListener("change", function (ev) {
+    var f = filterForm(), el = ev.target;
+    if (!f || !el || el.form !== f || f.contains(el) || !window.htmx) return;
+    htmx.trigger(f, "change");
+  });
+  // Reset Filters clears the filters where they stand, as any other change does: the popover or
+  // the sheet stays up and the table follows (the link's href is the fallback without script). As a
+  // link it navigated, which took the sheet away under its own history entry.
+  document.addEventListener("click", function (ev) {
+    var a = ev.target.closest && ev.target.closest("[data-filter-reset]");
+    var f = filterForm(), fields = filterFields();
+    if (!a || !f || !fields || !window.htmx || ev.button > 0 || ev.metaKey || ev.ctrlKey || ev.shiftKey) return;
+    ev.preventDefault();
+    resetting = true;
+    try {
+      fields.querySelectorAll('input[type="radio"]').forEach(function (r) {
+        r.checked = r.value === "";
+      });
+      fields.querySelectorAll('input[type="checkbox"]').forEach(function (c) {
+        c.checked = false;
+      });
+      fields.querySelectorAll('[data-slot="select-trigger"]').forEach(function (t) {
+        if (window.templ && window.templ.select) window.templ.select.setValue(t, "");
+      });
+    } finally {
+      resetting = false;
+    }
+    // The row goes with the answer: the focus stays in the surface.
+    var home = a.closest('[data-slot="dialog-content"]') || panel();
+    if (home) home.focus({ preventScroll: true });
+    htmx.trigger(f, "change");
+  });
+
+  // History while the Filter sheet is up is modal.js's, as every sheet's (R4-overlay-B1): a change
+  // pushed from under the sheet takes the sheet's own entry over, its mark kept, so Back closes the
+  // sheet; once the sheet is down, its address is pushed once if it is not the one landed on.
+  // The filter's answer replaces the table; the circle's state follows its count.
   document.addEventListener("htmx:afterSettle", function () {
     var c = document.getElementById("channels-filter-count");
     document.querySelectorAll("[data-bottom-filter]").forEach(function (b) {
@@ -274,28 +765,82 @@
     });
   });
 
-  // The playlist inspector: + shows it (a trailing panel on a desktop, a
-  // sheet on touch); at 1800px it stands beside the table unless hidden,
-  // remembered in a cookie as the sidebar's state is.
+  // The playlist inspector: + shows it. At 1800px it stands beside the table unless hidden,
+  // remembered in a cookie as the sidebar's state is; from 48rem it is the trailing panel
+  // (html[data-inspector-open]); under 48rem the Add Channels sheet, holding #playlist-pane while
+  // it is open.
+  function inspectorEl() {
+    return document.querySelector("[data-channels-inspector]");
+  }
+  function inspectorSheet() {
+    return sheetEl("channels-inspector-sheet");
+  }
+  function paneHome() {
+    var s = sheetBody(inspectorSheet()), pane = s && s.querySelector(":scope > #playlist-pane"), aside = inspectorEl();
+    if (pane && aside) aside.appendChild(pane);
+  }
+  function pressed(on) {
+    document.querySelectorAll("[data-inspector-toggle]").forEach(function (b) {
+      b.setAttribute("aria-pressed", on ? "true" : "false");
+    });
+  }
+  function clearInspector() {
+    var root = document.documentElement;
+    root.removeAttribute("data-inspector-open");
+    root.removeAttribute("data-inspector-closing");
+  }
   document.addEventListener("click", function (ev) {
     var t = ev.target.closest && ev.target.closest("[data-inspector-toggle], [data-inspector-close]");
     if (!t) return;
     var root = document.documentElement;
-    var wide = window.matchMedia("(min-width: 1800px)").matches;
     var open;
-    if (wide) {
+    if (window.matchMedia("(min-width: 1800px)").matches) {
       open = root.hasAttribute("data-inspector-hidden");
       root.toggleAttribute("data-inspector-hidden", !open);
       document.cookie = "channels_inspector=" + (open ? "shown" : "hidden") + "; path=/; max-age=31536000; samesite=lax";
+    } else if (inspectorWide.matches) {
+      open = !!t.closest("[data-inspector-toggle]") && !root.hasAttribute("data-inspector-open");
+      root.toggleAttribute("data-inspector-open", open);
+      // Its Done takes itself away: the focus goes back to the + that showed it, not to <body>.
+      if (!open && t.closest("[data-inspector-close]")) {
+        var plus = Array.prototype.find.call(document.querySelectorAll("[data-inspector-toggle]"), function (b) {
+          return b.getClientRects().length > 0;
+        });
+        if (plus) plus.focus({ preventScroll: true, focusVisible: ev.detail === 0 });
+      }
     } else {
-      open = t.closest("[data-inspector-toggle]") && !root.hasAttribute("data-inspector-open");
-      root.toggleAttribute("data-inspector-open", !!open);
+      var sheet = inspectorSheet(), body = sheetBody(sheet);
+      var aside = inspectorEl(), pane = aside && aside.querySelector(":scope > #playlist-pane");
+      if (!sheet || !body) return;
+      if (pane) body.appendChild(pane);
+      open = true;
+      openSheet(sheet, t);
     }
-    document.querySelectorAll("[data-inspector-toggle]").forEach(function (b) {
-      b.setAttribute("aria-pressed", open ? "true" : "false");
-    });
+    pressed(open);
   });
+  // A sheet's close (Done, Escape, Back, the scrim): the pane goes home, the opener's state with it.
+  document.addEventListener("dialog-close", function (ev) {
+    var el = ev.target;
+    if (el === inspectorSheet()) {
+      paneHome();
+      pressed(false);
+    } else if (el === filterSheet()) {
+      setExpanded(false);
+    }
+  });
+  function placeInspector() {
+    var sheet = inspectorSheet();
+    if (inspectorWide.matches && sheetOpen(sheet)) closeSheet(sheet);
+    if (!inspectorWide.matches && document.documentElement.hasAttribute("data-inspector-open")) {
+      clearInspector();
+      pressed(false);
+    }
+  }
   if (/(?:^|;\s*)channels_inspector=hidden/.test(document.cookie)) document.documentElement.setAttribute("data-inspector-hidden", "");
+  document.addEventListener("DOMContentLoaded", placeFilter);
+  document.addEventListener("htmx:afterSettle", placeFilter);
+  if (filterWide.addEventListener) filterWide.addEventListener("change", placeFilter);
+  if (inspectorWide.addEventListener) inspectorWide.addEventListener("change", placeInspector);
 
   // A wide shell's page search stands in the top row (style guide §4.4):
   // the page's filter form moves into the toolbar's sticky slot, outside
@@ -315,6 +860,12 @@
       document.querySelectorAll("[data-search-slot] > form[data-page-search]").forEach(function (f) {
         f.remove();
       });
+      // The filter panel and the inspector leave with their page: their
+      // facts must not outlive it (tablet-app kept data-inspector-open
+      // across a move to the Guide).
+      document.documentElement.removeAttribute("data-filter-open");
+      clearInspector();
+      panelOpener = null;
     }
   });
   document.addEventListener("DOMContentLoaded", placePageSearch);
@@ -407,12 +958,20 @@
 
   document.addEventListener("DOMContentLoaded", function () {
     localise(document);
+    relative(document);
     sweep(document);
+  });
+  // A swapped fragment's relative times are worded in the swap's task: the
+  // document's, since an outerHTML or morph swap's target may be the old
+  // element.
+  document.addEventListener("htmx:afterSwap", function () {
+    relative(document);
   });
   // The whole document, not the swap's target: a dialog htmx swaps in is
   // moved to <body> before htmx settles it (ui/static/portals.js).
   document.addEventListener("htmx:afterSettle", function () {
     localise(document);
+    relative(document);
     sweep(document);
   });
 })();

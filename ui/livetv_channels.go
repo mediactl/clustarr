@@ -52,6 +52,13 @@ import (
 // playlistPageSize is the playlist pane's page.
 const playlistPageSize = 50
 
+// channelsPageSize is how many of the Channels table's rows an answer
+// carries (R3-content-B2, 2026-12-13): the page's first answer and every
+// /livetv/channels/table?offset=N after it. The whole table was 8.3 MB and
+// 40,000 elements, past what htmx's history snapshot can store, and held
+// the page four seconds as it landed.
+const channelsPageSize = 100
+
 // epgChoicesMax bounds the EPG picker's guide channels.
 const epgChoicesMax = 20
 
@@ -188,8 +195,9 @@ func (s *Server) dryRunBanner(ctx context.Context, p *pb.IptvProvider) (views.Dr
 	return b, true
 }
 
-// channelsPage builds the page's view from the cluster and the store.
-func (s *Server) channelsPage(ctx context.Context, f views.ChannelFilter, pane url.Values) views.ChannelsPage {
+// channelsPage builds the page's view from the cluster and the store: the
+// filter's first page of rows and how many it shows.
+func (s *Server) channelsPage(ctx context.Context, f views.ChannelFilter) views.ChannelsPage {
 	in := s.liveTVInputs(ctx)
 	rows := s.channelRows(ctx, in)
 	groups := map[string]bool{}
@@ -198,7 +206,8 @@ func (s *Server) channelsPage(ctx context.Context, f views.ChannelFilter, pane u
 			groups[r.Group] = true
 		}
 	}
-	p := views.ChannelsPage{Rows: filterChannels(rows, f), Filter: f, Counts: channelCounts(rows)}
+	shown := filterChannels(rows, f)
+	p := views.ChannelsPage{Rows: shown[:min(len(shown), channelsPageSize)], Total: len(shown), Filter: f, Counts: channelCounts(rows)}
 	for g := range groups {
 		p.Groups = append(p.Groups, g)
 	}
@@ -216,20 +225,21 @@ func (s *Server) channelsPage(ctx context.Context, f views.ChannelFilter, pane u
 			p.Links = append(p.Links, views.BlockLinks{Provider: pr.GetId(), Start: b.GetStart(), HDHR: uri, M3U: uri + "/playlist.m3u", EPG: uri + "/xmltv.xml"})
 		}
 	}
-	if pane.Get("provider") == "" {
-		if f.Provider != "" {
-			pane.Set("provider", f.Provider)
-		} else if len(in.Providers) > 0 {
-			pane.Set("provider", in.Namespace+"/"+in.Providers[0].GetId())
-		}
+	// The playlist pane is fetched when it is first shown (views
+	// PlaylistPanePending): it is the + button's, hidden under 1800px, and
+	// its group choices alone were 640 KB and 3,300 elements of the page.
+	if f.Provider != "" {
+		p.PaneProvider = f.Provider
+	} else if len(in.Providers) > 0 {
+		p.PaneProvider = in.Namespace + "/" + in.Providers[0].GetId()
 	}
-	p.Pane = s.playlistPane(ctx, in, pane)
 	return p
 }
 
-// handleLiveTVChannels renders the Channels page.
+// handleLiveTVChannels renders the Channels page: its first
+// channelsPageSize rows and a stand-in for the rest.
 func (s *Server) handleLiveTVChannels(w http.ResponseWriter, r *http.Request) {
-	p := s.channelsPage(r.Context(), parseChannelFilter(r.URL.Query()), url.Values{})
+	p := s.channelsPage(r.Context(), parseChannelFilter(r.URL.Query()))
 	preloadable(w)
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	if err := views.LiveTVChannels(p).Render(r.Context(), w); err != nil {
@@ -237,16 +247,79 @@ func (s *Server) handleLiveTVChannels(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// handleLiveTVChannelsTable renders the table alone: a filter's change,
-// and every channels-changed event.
+// handleLiveTVChannelsTable renders the table alone, its first page: a
+// filter's change and every channels-changed event. With offset it renders
+// the next page of rows instead, from offset, and the stand-in for the rest
+// (views.ChannelRowsPage), which the stand-in before it asked for.
 func (s *Server) handleLiveTVChannelsTable(w http.ResponseWriter, r *http.Request) {
-	f := parseChannelFilter(r.URL.Query())
+	q := r.URL.Query()
+	f := parseChannelFilter(q)
 	in := s.liveTVInputs(r.Context())
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	rows := s.channelRows(r.Context(), in)
-	if err := views.ChannelsTable(filterChannels(rows, f), f, channelCounts(rows)).Render(r.Context(), w); err != nil {
+	shown := filterChannels(rows, f)
+	if q.Has("offset") {
+		off, _ := strconv.Atoi(q.Get("offset"))
+		off = min(max(off, 0), len(shown))
+		page := shown[off:min(off+channelsPageSize, len(shown))]
+		if err := views.ChannelRowsPage(page, off, len(shown), f).Render(r.Context(), w); err != nil {
+			logging.FromContext(r.Context()).Error("render a page of the channels table", "err", err)
+		}
+		return
+	}
+	if err := views.ChannelsTable(shown[:min(len(shown), channelsPageSize)], len(shown), f, channelCounts(rows)).Render(r.Context(), w); err != nil {
 		logging.FromContext(r.Context()).Error("render the channels table", "err", err)
 	}
+}
+
+// channelSelection is the channels a bulk request names (R3-content-B2):
+// its items, each namespace/name@generation, or, with all=1, every channel
+// its filter (the table's query, one field) shows but the ones except
+// names (namespace/name), each at the generation read now. Select All
+// selects the filter's whole set on the server, the rows not loaded with
+// it.
+func (s *Server) channelSelection(ctx context.Context, form url.Values) (views.ChannelSelection, []bulkItem, error) {
+	if form.Get("all") != "1" {
+		sel := views.ChannelSelection{Items: form["item"]}
+		var items []bulkItem
+		for _, it := range sel.Items {
+			ref, g, _ := strings.Cut(it, "@")
+			ns, name, ok := strings.Cut(ref, "/")
+			gen, err := strconv.ParseInt(g, 10, 64)
+			ch, found := s.getIPTVChannel(ctx, name)
+			if !ok || ns != s.opts.Namespace || err != nil || gen < 1 || !found {
+				return sel, nil, fmt.Errorf("%w: no channel %q", actions.ErrInvalid, it)
+			}
+			items = append(items, bulkItem{ch: ch, gen: gen})
+		}
+		sel.N = len(items)
+		return sel, items, nil
+	}
+	fq, err := url.ParseQuery(form.Get("filter"))
+	if err != nil {
+		return views.ChannelSelection{}, nil, fmt.Errorf("%w: filter %q", actions.ErrInvalid, form.Get("filter"))
+	}
+	f := parseChannelFilter(fq)
+	sel := views.ChannelSelection{All: true, Filter: f, Except: form["except"]}
+	except := make(map[string]bool, len(sel.Except))
+	for _, e := range sel.Except {
+		except[e] = true
+	}
+	in := s.liveTVInputs(ctx)
+	byName := make(map[string]*pb.IptvChannel, len(in.Channels))
+	for _, ch := range in.Channels {
+		byName[ch.GetId()] = ch
+	}
+	var items []bulkItem
+	for _, row := range filterChannels(s.channelRows(ctx, in), f) {
+		ch := byName[row.Name]
+		if except[row.Namespace+"/"+row.Name] || row.Namespace != s.opts.Namespace || ch == nil {
+			continue
+		}
+		items = append(items, bulkItem{ch: ch, gen: row.Generation})
+	}
+	sel.N = len(items)
+	return sel, items, nil
 }
 
 // answerInPlace answers an in-place write's error into #action-status: 200,
@@ -407,17 +480,14 @@ func (s *Server) handleChannelsBulk(w http.ResponseWriter, r *http.Request) {
 		s.finishActionWith(w, r, fmt.Errorf("%w: unreadable form", actions.ErrInvalid), "")
 		return
 	}
-	var items []bulkItem
-	for _, it := range r.PostForm["item"] {
-		ref, g, _ := strings.Cut(it, "@")
-		ns, name, ok := strings.Cut(ref, "/")
-		gen, err := strconv.ParseInt(g, 10, 64)
-		ch, found := s.getIPTVChannel(r.Context(), name)
-		if !ok || ns != s.opts.Namespace || err != nil || gen < 1 || !found {
-			s.finishActionWith(w, r, fmt.Errorf("%w: no channel %q", actions.ErrInvalid, it), "")
-			return
-		}
-		items = append(items, bulkItem{ch: ch, gen: gen})
+	if r.PostForm.Get("op") == "delete" && r.PostForm.Get("confirm") == "yes" {
+		s.deleteNamedChannels(w, r)
+		return
+	}
+	sel, items, err := s.channelSelection(r.Context(), r.PostForm)
+	if err != nil {
+		s.finishActionWith(w, r, err, "")
+		return
 	}
 	if len(items) == 0 {
 		s.finishActionWith(w, r, fmt.Errorf("%w: no channel selected", actions.ErrInvalid), "")
@@ -498,11 +568,14 @@ func (s *Server) handleChannelsBulk(w http.ResponseWriter, r *http.Request) {
 		}
 		edits = append(edits, e)
 	}
-	var err error
 	if op == "delete" {
 		if r.PostForm.Get("confirm") != "yes" {
 			w.Header().Set("Content-Type", "text/html; charset=utf-8")
-			if err := views.ChannelsDeleteConfirm(r.PostForm["item"]).Render(r.Context(), w); err != nil {
+			// The question carries the set it names, one channel and its
+			// generation each, whatever selected it (Select All included):
+			// the confirmed post deletes those and resolves nothing again.
+			sel = views.ChannelSelection{Items: s.itemRefs(items), N: len(items)}
+			if err := views.ChannelsDeleteConfirm(sel).Render(r.Context(), w); err != nil {
 				logging.FromContext(r.Context()).Error("render the delete question", "err", err)
 			}
 			return
@@ -523,6 +596,59 @@ func (s *Server) handleChannelsBulk(w http.ResponseWriter, r *http.Request) {
 			logging.FromContext(r.Context()).Error("render action status", "err", renderErr)
 		}
 		return
+	}
+	if err == nil {
+		w.Header().Set("HX-Trigger", "channels-changed")
+	}
+	s.finishActionWith(w, r, err, done)
+}
+
+// itemRefs are items as a bulk post's item fields, namespace/name@generation.
+func (s *Server) itemRefs(items []bulkItem) []string {
+	out := make([]string, 0, len(items))
+	for _, it := range items {
+		out = append(out, s.opts.Namespace+"/"+it.ch.GetId()+"@"+strconv.FormatInt(it.gen, 10))
+	}
+	return out
+}
+
+// deleteNamedChannels is a bulk delete's confirmed post (726-7): it deletes
+// the channels its item fields name, each guarded by the generation the
+// question showed, and never resolves a filter again. A channel changed since
+// (its generation differs) or gone is skipped, and the answer says so.
+func (s *Server) deleteNamedChannels(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	items := r.PostForm["item"]
+	if r.PostForm.Get("all") == "1" || len(items) == 0 {
+		s.finishActionWith(w, r, fmt.Errorf("%w: no channel selected", actions.ErrInvalid), "")
+		return
+	}
+	refs := make([]actions.ChannelRef, 0, len(items))
+	skipped := 0
+	for _, it := range items {
+		ref, g, _ := strings.Cut(it, "@")
+		ns, name, ok := strings.Cut(ref, "/")
+		gen, err := strconv.ParseInt(g, 10, 64)
+		if !ok || ns != s.opts.Namespace || err != nil || gen < 1 {
+			s.finishActionWith(w, r, fmt.Errorf("%w: no channel %q", actions.ErrInvalid, it), "")
+			return
+		}
+		if ch, found := s.getIPTVChannel(ctx, name); !found || ch.GetGeneration() != gen {
+			skipped++
+			continue
+		}
+		refs = append(refs, actions.ChannelRef{Name: name, Generation: gen})
+	}
+	var err error
+	if len(refs) > 0 {
+		_, err = s.opts.Actions.DeleteChannels(ctx, refs)
+	}
+	done := fmt.Sprintf("%d channels updated", len(refs))
+	if skipped > 0 {
+		done = fmt.Sprintf("%d channels updated; 1 channel changed and was not deleted", len(refs))
+		if skipped > 1 {
+			done = fmt.Sprintf("%d channels updated; %d channels changed and were not deleted", len(refs), skipped)
+		}
 	}
 	if err == nil {
 		w.Header().Set("HX-Trigger", "channels-changed")
@@ -555,13 +681,32 @@ func (s *Server) handleChannelsBulkEdit(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	in := s.liveTVInputs(r.Context())
+	q := r.URL.Query()
+	// With all=1 the sheet edits the filter's whole set less the rows
+	// unticked after Select All, and its forms post that, not the items.
+	sel := views.ChannelSelection{Items: q["item"]}
 	want := map[string]bool{}
-	for _, it := range r.URL.Query()["item"] {
+	for _, it := range sel.Items {
 		ref, _, _ := strings.Cut(it, "@")
 		want[ref] = true
 	}
+	all := s.channelRows(r.Context(), in)
+	if q.Get("all") == "1" {
+		fq, _ := url.ParseQuery(q.Get("filter"))
+		sel = views.ChannelSelection{All: true, Filter: parseChannelFilter(fq), Except: q["except"]}
+		except := map[string]bool{}
+		for _, e := range sel.Except {
+			except[e] = true
+		}
+		want = map[string]bool{}
+		for _, row := range filterChannels(all, sel.Filter) {
+			if ref := row.Namespace + "/" + row.Name; !except[ref] {
+				want[ref] = true
+			}
+		}
+	}
 	var rows []views.ChannelRow
-	for _, row := range s.channelRows(r.Context(), in) {
+	for _, row := range all {
 		if want[row.Namespace+"/"+row.Name] {
 			rows = append(rows, row)
 		}
@@ -570,7 +715,8 @@ func (s *Server) handleChannelsBulkEdit(w http.ResponseWriter, r *http.Request) 
 		notFound(w, r)
 		return
 	}
-	s.renderModal(w, r, views.ChannelsBulkSheet(rows))
+	sel.N = len(rows)
+	s.renderModal(w, r, views.ChannelsBulkSheet(rows, sel))
 }
 
 // providerOf is the provider a "namespace/name" value names; false for none.

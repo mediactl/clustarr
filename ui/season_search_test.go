@@ -196,7 +196,7 @@ func TestTheSeasonButtonsPostToTheirRoutes(t *testing.T) {
 func TestThePanelCollapsesOtherTitles(t *testing.T) {
 	srv, _ := seasonSearchFixture(t)
 	panel := getPath(t, srv, "/searches/default/andor-s01e02-ghi56", true).Body.String()
-	require.Contains(t, panel, "2 results (and 2 for other titles) from 1 indexers")
+	require.Contains(t, panel, "2 results (and 2 for other titles) from 1 indexer")
 
 	band := strings.Index(panel, `data-other-titles="2"`)
 	require.Positive(t, band, "the other titles are collapsed in one band")

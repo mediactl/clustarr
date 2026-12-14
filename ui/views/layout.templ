@@ -65,6 +65,14 @@ type Chrome struct {
 	// thing on the right edge, as in Sonarr. ui/static/jump.js keeps the
 	// attribute in step when htmx swaps the page body.
 	HideScrollbar bool
+	// Library is a library tab's page (#library-page). With the section
+	// strip (sectionPage), it is one of the page's facts pageFacts keeps on
+	// <html> (data-with-library, data-with-strip), rendered by the server
+	// too (shellFacts) so a cold load's first frame already has them:
+	// written by the script after the page body, they moved a phone's
+	// library page from y 62 to 14 in its first frames (CLS 0.05;
+	// 2026-12-09, the designer's round 3).
+	Library bool
 }
 
 // section is the lit top-level sidebar entry's href.
@@ -334,7 +342,8 @@ func navAttrs(e navEntry, current bool) templ.Attributes {
 
 // subNavAttrs swap the page body to href from a control that is no link (a
 // toggle group's button: Add New's kind switch), as a boosted link swaps it
-// (ui/static/boost.js).
+// (ui/static/boost.js), replacing any navigation still on the wire: the
+// last press wins.
 func subNavAttrs(href string) templ.Attributes {
 	return templ.Attributes{
 		"data-nav-link": true,
@@ -344,6 +353,7 @@ func subNavAttrs(href string) templ.Attributes {
 		"hx-select":     "#page-body",
 		"hx-select-oob": ShellOOB,
 		"hx-swap":       "outerHTML",
+		"hx-sync":       "#page-body:replace",
 	}
 }
 
@@ -361,7 +371,7 @@ templ Layout(title string) {
 	}
 }
 
-// Shell is the page chrome every ui page renders inside: the stylesheet,
+// shellPage is the page chrome every ui page renders inside (Shell): the stylesheet,
 // htmx and its extensions, and the component script bundle, all vendored
 // and served from the embedded static files so a cluster without Internet
 // egress still has a working UI; then the navigation and the page.
@@ -388,13 +398,44 @@ templ Layout(title string) {
 // the page body in place when an action changed what it shows
 // (feedback.js), a moment after the event: the page is drawn from the ui's
 // cache, which trails a write by a watch event.
-templ Shell(c Chrome) {
+//
+// <html> carries the page's facts (shellFacts, Shell renders the page
+// first): every one that changes the shell's geometry is in the document's
+// first bytes, and pageFacts keeps them after a swap.
+templ shellPage(c Chrome, f shellFacts) {
 	<!DOCTYPE html>
 	<html
 		lang="en"
 		class="dark"
 		if c.HideScrollbar {
 			data-scrollbar="hidden"
+		}
+		if f.Hero {
+			data-with-hero
+		}
+		if f.Back {
+			data-with-back
+		}
+		if f.EmptyNavRow {
+			data-with-empty-nav-row
+		}
+		if f.HeadActions {
+			data-with-head-actions
+		}
+		if f.Library {
+			data-with-library
+		}
+		if f.Strip {
+			data-with-strip
+		}
+		if f.SearchHome {
+			data-with-search-home
+		}
+		if f.BottomBar {
+			data-with-bottom-bar
+		}
+		if f.PageBar {
+			data-with-page-bar
 		}
 		if build(ctx).ID != "" {
 			data-build={ build(ctx).ID }
@@ -453,7 +494,7 @@ templ Shell(c Chrome) {
 								<img src="/static/logo.svg" alt="Clustarr" width="22" height="22" class="size-5.5 shrink-0"/>
 								<span>Clustarr</span>
 							</a>
-							@sidebar.Trigger(sidebar.TriggerProps{Class: "max-md:hidden", Target: sidebarID, Attributes: templ.Attributes{"aria-label": "Hide the sidebar"}})
+							@sidebar.Trigger(sidebar.TriggerProps{Class: "max-md:hidden", Target: sidebarID, Attributes: templ.Attributes{"aria-label": "Hide the sidebar", "data-sidebar-hide": true, "aria-controls": sidebarID}})
 							@button.Button(button.Props{
 								Variant:    button.VariantGhost,
 								Size:       button.SizeIconSm,
@@ -530,6 +571,7 @@ templ Shell(c Chrome) {
 			<div id="page-refresh" hidden hx-get="" hx-trigger="page-changed from:body delay:350ms" hx-target="#page-body" hx-select="#page-body" hx-swap="outerHTML"></div>
 			@toast.Toaster()
 			<div id="modal"></div>
+			<template id="sheet-pending">@SheetPending()</template>
 			@confirmDialog()
 		</body>
 	</html>
@@ -558,7 +600,7 @@ templ navRow(e navEntry, current bool) {
 // scrolls under it.
 templ pageToolbar(c Chrome) {
 	<div data-tablet-bar class="pointer-events-none fixed inset-x-0 top-2 z-30 hidden h-11 items-center justify-between gap-3 px-(--page-gutter) md:max-lg:flex">
-		@sidebar.Trigger(sidebar.TriggerProps{Class: "glass pointer-events-auto size-11 rounded-full", Target: sidebarID, Attributes: templ.Attributes{"data-sidebar-show": true, "aria-label": "Show the sidebar"}})
+		@sidebar.Trigger(sidebar.TriggerProps{Class: "glass pointer-events-auto size-(--toolbar-ctl-h) rounded-full", Target: sidebarID, Attributes: templ.Attributes{"data-sidebar-show": true, "data-drawer-trigger": true, "aria-label": "Show the sidebar", "aria-controls": sidebarID, "aria-expanded": "false"}})
 		<nav data-toptabs aria-label="Sections" class="glass pointer-events-auto flex h-11 items-center gap-0.5 rounded-full p-1" data-edge-light>
 			for _, e := range append(barTabs(), settingsEntry) {
 				<a
@@ -583,16 +625,16 @@ templ pageToolbar(c Chrome) {
 	</div>
 	<header data-topbar class="sticky top-0 z-30 flex h-(--topbar-h) shrink-0 items-center gap-2 px-(--page-gutter)">
 		<div data-bar-lead class="flex min-w-0 flex-1 items-center gap-2">
-			@sidebar.Trigger(sidebar.TriggerProps{Class: "glass size-(--ctl-h) rounded-full max-lg:hidden", Target: sidebarID, Attributes: templ.Attributes{"data-sidebar-show": true, "aria-label": "Show the sidebar"}})
+			@sidebar.Trigger(sidebar.TriggerProps{Class: "glass size-(--ctl-h) rounded-full max-lg:hidden", Target: sidebarID, Attributes: templ.Attributes{"data-sidebar-show": true, "aria-label": "Show the sidebar", "aria-controls": sidebarID}})
 			if c.libraryChild() {
 				// A page the phone reaches from the Library root goes back to it.
-				<a href="/library" data-back data-root-back class="glass inline-flex size-11 shrink-0 items-center justify-center rounded-full text-label-1 md:hidden" aria-label="Back to Library">
-					@icon.Icon("chevron-left")(icon.Props{Class: "size-4.5 shrink-0"})
+				<a href="/library" data-back data-root-back class="glass inline-flex size-(--toolbar-ctl-h) shrink-0 items-center justify-center rounded-full text-label-1 md:hidden" aria-label="Back to Library">
+					@icon.Icon("chevron-left")(icon.Props{Class: "size-(--bar-icon) shrink-0"})
 				</a>
 			}
 			if b, ok := c.back(); ok {
-				<a href={ templ.SafeURL(b.Href) } data-back class="glass inline-flex h-(--toolbar-ctl-h) max-w-[20ch] min-w-0 shrink-0 items-center gap-1 rounded-full pr-3.5 pl-2 text-subheadline font-semibold text-label-1 max-md:size-11 max-md:justify-center max-md:p-0" aria-label={ "Back to " + b.Label }>
-					@icon.Icon("chevron-left")(icon.Props{Class: "size-4.5 shrink-0"})
+				<a href={ templ.SafeURL(b.Href) } data-back class="glass inline-flex h-(--toolbar-ctl-h) max-w-[20ch] min-w-0 shrink-0 items-center gap-1 rounded-full pr-3.5 pl-2 text-subheadline font-semibold text-label-1 max-md:size-(--toolbar-ctl-h) max-md:justify-center max-md:p-0" aria-label={ "Back to " + b.Label }>
+					@icon.Icon("chevron-left")(icon.Props{Class: "size-4.5 shrink-0 max-md:size-(--bar-icon)"})
 					<span class="truncate max-md:sr-only">{ b.Label }</span>
 				</a>
 			}
@@ -697,7 +739,7 @@ templ tabBar(c Chrome) {
 				<a
 					href={ templ.SafeURL(e.Href) }
 					class="flex flex-1 flex-col items-center justify-center gap-0.5 rounded-full text-tabbar font-semibold"
-					if e.Href == c.section() {
+					if e.Href == c.tabSection() {
 						data-active
 						aria-current="page"
 					}
@@ -801,8 +843,8 @@ templ shellBoot() {
 // rules it fed restyled most of it: ~95 ms a toast, a menu or a swap on a
 // library tab (2026-12-08). It runs where it stands, once the page body is
 // parsed and before the first paint; then whenever a navigation, a kept tab
-// (library.js) or the history puts a page body in, a dialog or an add hit
-// opens or closes, select mode starts or ends, or the Live TV page's bar
+// (library.js) or the history puts a page body in, a dialog opens or
+// closes (an Add New hit's sheet is one since 2026-12-08), select mode starts or ends, or the Live TV page's bar
 // moves into the top row and back (livetv.js). Each selector is the one the
 // :has() it replaced held.
 templ pageFacts() {
@@ -826,10 +868,6 @@ templ pageFacts() {
     set("data-with-page-bar", page);
   }
   function dialog() { set("data-with-dialog", !!document.body.querySelector('[data-slot="dialog-content"][data-open]')); }
-  function addSheet() {
-    var r = document.getElementById("add-results");
-    set("data-with-add-sheet", !!(r && r.querySelector("[data-add-hit] > [data-add-collapsible][data-open]")));
-  }
   function watchSlot() {
     var s = document.querySelector("[data-search-slot]");
     if (s === slot) return;
@@ -859,7 +897,6 @@ templ pageFacts() {
     set("data-with-empty-nav-row", !!top && !lib && !top.querySelector("[data-back]:not([data-root-back]), [data-page-actions] > *"));
     bars();
     dialog();
-    addSheet();
     watchSlot();
   }
   // A swap that put a page body in (a new element, or the kept tab's
@@ -873,7 +910,6 @@ templ pageFacts() {
       return;
     }
     dialog();
-    addSheet();
   }
   window.clustarrPageFacts = function () {
     seen = null;
@@ -884,15 +920,13 @@ templ pageFacts() {
   document.addEventListener("htmx:afterSettle", swapped);
   document.addEventListener("htmx:historyRestore", window.clustarrPageFacts);
   new MutationObserver(function (records) {
-    var dlg = false, add = false, sel = false;
+    var dlg = false, sel = false;
     for (var i = 0; i < records.length; i++) {
       var r = records[i];
       if (r.attributeName === "data-selecting") sel = true;
       else if (r.target.matches('[data-slot="dialog-content"]')) dlg = true;
-      else if (r.target.matches("[data-add-collapsible]")) add = true;
     }
     if (dlg) dialog();
-    if (add) addSheet();
     if (sel) bars();
   }).observe(document.body, { subtree: true, attributes: true, attributeFilter: ["data-open", "data-selecting"] });
 })();

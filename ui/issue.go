@@ -276,6 +276,8 @@ func issueStatus(iss *pb.Issue, monitored bool, now time.Time) views.RowStatus {
 		return views.RowStatus{Kind: "tba", Label: "TBA", Title: "Release date to be announced"}
 	case st.GetPhase() == pb.LeafPhase_LEAF_PHASE_UNAVAILABLE || released.After(now):
 		return views.RowStatus{Kind: "unreleased", Label: "Unreleased", Title: "Issue is not out yet"}
+	case monitored && st.GetPhase() == pb.LeafPhase_LEAF_PHASE_UNMONITORED:
+		return containerUnmonitored("Volume", "issue")
 	case !monitored || st.GetPhase() == pb.LeafPhase_LEAF_PHASE_UNMONITORED:
 		// Its own flag, or its container's (itemread.Monitored), which
 		// the phase carries: never searched, so never missing.

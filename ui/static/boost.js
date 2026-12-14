@@ -25,6 +25,17 @@
  * a navigation gets (isHTMX is false for it, ui/series.go).
  *
  * Forms are not boosted: an action posts as it did. A link inside a form is.
+ *
+ * One navigation at a time: the last press wins (the designer, R1-content-B1,
+ * 2026-12-08: two taps 0 to 200 ms apart ended on the first page about half
+ * the time, or with the URL and title of one page over the body of the
+ * other). Every #page-body navigation takes a number -- a boosted link, a
+ * section row, a subNavAttrs button (views), library.js's kept tab put back
+ * (clustarr:navigation) -- and the one on the wire is aborted. A link and a
+ * subNavAttrs button sync on #page-body (hx-sync replace), so htmx aborts
+ * the older request itself; navcache.js's answered requests honour the
+ * abort; and an answer that is not the latest navigation's is never swapped
+ * (no body, title, URL or out-of-band part), whatever let it through.
  */
 (function () {
   "use strict";
@@ -34,6 +45,7 @@
     "hx-select": "#page-body",
     "hx-select-oob": "#app-nav,#app-nav-foot,#app-tabbar,#header-find", // views.ShellOOB
     "hx-swap": "outerHTML",
+    "hx-sync": "#page-body:replace", // views.subNavAttrs
   };
   var VERBS = ["hx-get", "hx-post", "hx-put", "hx-patch", "hx-delete"];
   // FORM_MARK is this script's own hx-boost="false" on a form, which a link
@@ -121,6 +133,250 @@
     return !!(c && c.boosted && c.verb === "get");
   }
 
+  // The navigations' numbers. latest is the last navigation's; numbers
+  // holds each #page-body request's (an XMLHttpRequest to its number);
+  // wire is the #page-body request in flight, { xhr, nav }; pending is a
+  // navigation numbered at htmx:confirm, which its htmx:beforeRequest takes.
+  // A navigation is numbered at htmx:confirm, before hx-sync aborts the one
+  // it replaces, so the aborted one's htmx:afterRequest already reads as
+  // superseded (lens.js keeps the glide to the new press).
+  var latest = 0;
+  var numbers = new WeakMap();
+  var wire = null;
+  var pending = null;
+  // numbered holds each element a navigation was numbered for, with its
+  // number: once another navigation takes a number, a superseded one's
+  // request class goes (R3-lens-chaos-3, the designer, 2026-12-09), though
+  // htmx's own count for it ends only with its abort.
+  var numbered = [];
+  function requestClass() {
+    return (window.htmx && window.htmx.config && window.htmx.config.requestClass) || "htmx-request";
+  }
+  function track(elt, n) {
+    if (!elt || !elt.classList) return;
+    for (var i = 0; i < numbered.length; i++) {
+      if (numbered[i].elt === elt) {
+        numbered[i].n = n;
+        return;
+      }
+    }
+    numbered.push({ elt: elt, n: n });
+  }
+  // clearSuperseded takes the request class off every element numbered for
+  // a navigation that is not the latest; the latest's keeps it, and an
+  // element of a request that is no navigation was never numbered.
+  function clearSuperseded() {
+    var cls = requestClass();
+    var keep = [];
+    numbered.forEach(function (t) {
+      if (t.n === latest) {
+        keep.push(t);
+        return;
+      }
+      if (t.elt.classList.contains(cls)) t.elt.classList.remove(cls);
+    });
+    numbered = keep;
+  }
+  // number numbers a navigation that sends no request of its own (a Back,
+  // a Forward, a kept tab put back): the one on the wire is aborted, and
+  // nothing pressed before it shows as pending.
+  function number() {
+    latest++;
+    pending = null;
+    abortWire();
+    clearSuperseded();
+  }
+  function preloaded(headers) {
+    return !!headers && headers["HX-Preloaded"] === "true";
+  }
+  // navigation is whether a #page-body GET from elt is a navigation: boosted,
+  // a section row, or one that pushes its URL. #page-refresh redraws the
+  // page shown in place (feedback.js) and is not.
+  function navigation(elt, boosted) {
+    if (boosted) return true;
+    if (!elt || !elt.closest) return false;
+    if (elt.hasAttribute("data-nav-link") || elt.getAttribute("hx-trigger") === EVENT) return true;
+    var push = elt.closest("[hx-push-url]");
+    return !!push && push.getAttribute("hx-push-url") !== "false";
+  }
+  function pageGet(target, verb) {
+    return !!target && target.id === "page-body" && String(verb).toLowerCase() === "get";
+  }
+  function abortWire() {
+    var w = wire;
+    wire = null;
+    if (w && w.xhr.readyState !== 4) w.xhr.abort();
+  }
+  // superseded is whether an htmx event's request is a #page-body request
+  // another navigation has replaced (window.clustarr.navSuperseded).
+  function superseded(d) {
+    return !!(d && d.xhr && numbers.has(d.xhr) && numbers.get(d.xhr) !== latest);
+  }
+  window.clustarr = window.clustarr || {};
+  window.clustarr.navSuperseded = superseded;
+
+  // A preload (htmx's preload extension, on a card's hover or touch) asks
+  // through the link, whose hx-sync would abort the navigation on the wire:
+  // that abort is stopped before htmx's own listener on <body> acts on it.
+  var preloading = false;
+  document.addEventListener(
+    "htmx:abort",
+    function (e) {
+      if (preloading) e.stopImmediatePropagation();
+    },
+    true,
+  );
+  document.addEventListener("htmx:confirm", function (e) {
+    var d = e.detail;
+    if (!d || !pageGet(d.target, d.verb)) return;
+    if (preloaded(d.etc && d.etc.headers)) {
+      preloading = true;
+      queueMicrotask(function () {
+        preloading = false;
+      });
+      return;
+    }
+    if (!navigation(d.elt, false)) return;
+    latest++;
+    pending = { elt: d.elt, n: latest };
+    track(d.elt, latest);
+    clearSuperseded();
+  });
+  document.addEventListener("htmx:beforeRequest", function (e) {
+    var d = e.detail;
+    var rc = d && d.requestConfig;
+    if (!rc || !d.xhr) return;
+    if (preloaded(rc.headers)) {
+      preloading = false;
+      return;
+    }
+    if (!pageGet(d.target, rc.verb)) return;
+    if (navigation(d.elt, rc.boosted)) {
+      var n = pending && pending.elt === d.elt ? pending.n : ++latest;
+      pending = null;
+      numbers.set(d.xhr, n);
+      if (wire && wire.xhr !== d.xhr) abortWire();
+      track(d.elt, n);
+      clearSuperseded();
+      return;
+    }
+    // A redraw while a navigation is on the wire would bring the page
+    // being left: the navigation brings a fresh one.
+    if (wire && wire.nav) {
+      e.preventDefault();
+      return;
+    }
+    numbers.set(d.xhr, latest);
+  });
+  document.addEventListener("htmx:beforeSend", function (e) {
+    var d = e.detail;
+    if (d && d.xhr && numbers.get(d.xhr) === latest) wire = { xhr: d.xhr, nav: navigation(d.elt, d.requestConfig && d.requestConfig.boosted) };
+    if (d && d.xhr) quietAbort(d.xhr);
+  });
+  // An abort this script (or hx-sync) meant to make is no product error.
+  // htmx writes "htmx:sendAbort" to console.error from the request's
+  // onabort, before it raises the event (so no listener can stop it): the
+  // onabort of a request another navigation has replaced runs with the log
+  // of htmx's own messages held back. An abort nobody meant still logs.
+  var quiet = 0;
+  var consoleError = console.error;
+  console.error = function () {
+    if (quiet > 0 && typeof arguments[0] === "string" && arguments[0].indexOf("htmx:") === 0) return;
+    return consoleError.apply(this, arguments);
+  };
+  function quietAbort(xhr) {
+    var onabort = xhr.onabort;
+    if (typeof onabort !== "function") return;
+    xhr.onabort = function () {
+      var held = superseded({ xhr: xhr });
+      if (held) quiet++;
+      try {
+        return onabort.apply(this, arguments);
+      } finally {
+        if (held) quiet--;
+      }
+    };
+  }
+  document.addEventListener("htmx:afterRequest", function (e) {
+    var d = e.detail;
+    if (wire && d && wire.xhr === d.xhr) wire = null;
+  });
+  // library.js puts a kept library tab back without a request.
+  document.addEventListener("clustarr:navigation", function (e) {
+    number();
+    if (e.detail && e.detail.url) shown = e.detail.url;
+  });
+  // A pop is a navigation too (R3-shell-nav-1, the designer, 2026-12-09):
+  // Back pressed while a pressed page is still on the wire took the page
+  // back from htmx's history, and the pressed page's answer, still the
+  // latest, then gave the document its title. A pop that moves to another
+  // page takes a number like a press, whichever runs first of this and
+  // htmx's window.onpopstate; a sheet's entry (modal.js) and a pop that
+  // stays on the page shown (a sheet closing, a #modal= entry) do not.
+  // shown is the page shown's path, which a pop has already moved past. A
+  // history restore does not move it: htmx restores a cached page inside
+  // its own onpopstate, which may run before this listener, and the pop
+  // would then read as one that stays on the page shown.
+  function here() {
+    return window.location.pathname + window.location.search;
+  }
+  var shown = here();
+  ["htmx:pushedIntoHistory", "htmx:replacedInHistory"].forEach(function (name) {
+    document.addEventListener(name, function () {
+      shown = here();
+    });
+  });
+  window.addEventListener("popstate", function (e) {
+    var st = e.state;
+    if (st && st.modal) return;
+    var m = window.clustarr && window.clustarr.modal;
+    if (m && typeof m.ownsPop === "function" && m.ownsPop(e)) return;
+    var to = here();
+    if (to === shown) return;
+    shown = to;
+    number();
+  });
+  // A disclosure names its panel open or closed (R4-lens-input-8): the
+  // vendored collapsible.js takes aria-controls from a trigger as it
+  // closes (Base UI unmounts a closed panel), but our panels stay in the
+  // document, hidden, under a stable id (views.disclosureTrigger; series.templ
+  // expandTrigger's rows too). The
+  // toggle's event comes before collapsible.js applies it, so the name is
+  // written back in a microtask, once the close has taken it.
+  document.addEventListener("collapsible-open-change", function (e) {
+    var root = e.target;
+    if (!root || !root.querySelectorAll) return;
+    Promise.resolve().then(function () {
+      root.querySelectorAll(":is([data-disclosure], [data-disclosure-row])[data-templ-controls]").forEach(function (t) {
+        var id = t.getAttribute("data-templ-controls");
+        if (document.getElementById(id) && t.getAttribute("aria-controls") !== id) t.setAttribute("aria-controls", id);
+      });
+    });
+  });
+  // A Back or Forward htmx must ask the server for (its snapshot gone)
+  // replaces the whole body: the server answers htmx's history restore
+  // (HX-History-Restore-Request) with the whole page, as a navigation
+  // (ui/series.go isHTMX; R4-carried-review-726-10).
+  // detached is whether an answer's #page-body target has left the
+  // document: a history restore redrew the body under it.
+  function detached(d) {
+    return !!(d && d.target && d.target.id === "page-body" && d.target.isConnected === false);
+  }
+  // Only the latest navigation's answer is swapped, before any other
+  // listener sees it (lens.js, library.js): no body, no title, no history
+  // entry, no out-of-band part. Nor is an answer whose #page-body is no
+  // longer in the document, whatever its number.
+  document.addEventListener(
+    "htmx:beforeSwap",
+    function (e) {
+      if (!superseded(e.detail) && !detached(e.detail)) return;
+      e.detail.shouldSwap = false;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+    },
+    true,
+  );
+
   // A boosted answer that is not one of the shell's pages, or an error, is
   // loaded whole: the browser shows it as a navigation would.
   document.addEventListener("htmx:beforeSwap", function (e) {
@@ -131,9 +387,10 @@
     d.shouldSwap = false;
     window.location.assign(xhr.responseURL || d.requestConfig.path);
   });
+  // So is one that never answered, unless another navigation replaced it.
   ["htmx:sendError", "htmx:timeout"].forEach(function (name) {
     document.addEventListener(name, function (e) {
-      if (ours(e.detail)) window.location.assign(e.detail.requestConfig.path);
+      if (ours(e.detail) && !superseded(e.detail)) window.location.assign(e.detail.requestConfig.path);
     });
   });
 })();

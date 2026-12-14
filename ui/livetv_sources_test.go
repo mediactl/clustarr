@@ -118,6 +118,15 @@ func TestSourcesPageListsEachProviderItsGuideAndItsBlocks(t *testing.T) {
 	requireTag(t, body, `href="/settings/new/iptvproviders?return=/livetv/sources"`)
 	requireTag(t, body, `href="/settings/edit/iptvproviders/media/acme-tv?return=/livetv/sources"`)
 	requireTag(t, body, `hx-post="/livetv/providers/media/acme-tv/refresh"`)
+	// The provider's switch has the provider's id, never the component's
+	// random one (R3-content-B2): the row renders the same twice.
+	requireTag(t, body, `id="provider-enabled-media-acme-tv"`)
+	provider := func(b string) string {
+		return upTo(t, from(t, b, `data-provider="media/acme-tv"`), `/livetv/providers/media/acme-tv/refresh`)
+	}
+	first := provider(body)
+	require.Contains(t, first, `/livetv/providers/media/acme-tv/enabled`, "the switch is in the span compared")
+	assert.Equal(t, first, provider(get(t, srv, "/livetv/sources").Body.String()), "the provider's row, rendered twice")
 }
 
 func TestSourcesPageNeverShowsTheAccount(t *testing.T) {

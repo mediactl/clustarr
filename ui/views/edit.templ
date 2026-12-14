@@ -215,11 +215,27 @@ templ editTrigger() {
 	}
 }
 
+// sheetPostAttrs are an edit sheet's form's htmx attributes (the designer's
+// ruling R3-overlay-B3, 2026-12-13: every edit sheet posts as Add's does):
+// the form posts in place, swapping nothing -- a success answers
+// HX-Redirect, a refusal its FormError into the sheet's [data-sheet-error]
+// (ui/respond.go finishSheet) -- a second tap while one is on its way is
+// dropped, and the bar's verb, which names the form, is disabled and reads
+// its busy word. The form's own method and action stay for no script.
+func sheetPostAttrs(id, action string) templ.Attributes {
+	return templ.Attributes{
+		"hx-post":         action,
+		"hx-swap":         "none",
+		"hx-sync":         "this:drop",
+		"hx-disabled-elt": "[type='submit'][form='" + id + "']",
+	}
+}
+
 templ editSheet(d Detail, trigger templ.Component) {
 	@Sheet(SheetProps{ID: "edit-" + d.Item.Ref.Name, Kind: SheetEdit, Title: "Edit " + kindLabel(d.Item.Kind), Subtitle: d.Item.Title, Size: FormDialogSm,
-		FormID: "edit-form-" + d.Item.Ref.Name, SubmitAttrs: templ.Attributes{"data-action": "edit-save"}, Trigger: trigger,
+		FormID: "edit-form-" + d.Item.Ref.Name, SubmitBusy: "Saving…", SubmitAttrs: templ.Attributes{"data-action": "edit-save"}, Trigger: trigger,
 		Attributes: templ.Attributes{"data-edit-dialog": d.Item.Ref.Name}}) {
-		<form id={ "edit-form-" + d.Item.Ref.Name } method="post" action={ templ.URL(libraryActionURL(d.Item, "edit")) } data-edit-form>
+		<form id={ "edit-form-" + d.Item.Ref.Name } method="post" action={ templ.URL(libraryActionURL(d.Item, "edit")) } data-edit-form { sheetPostAttrs("edit-form-"+d.Item.Ref.Name, libraryActionURL(d.Item, "edit"))... }>
 			<div data-sheet-group>
 				<input type="hidden" name="return" value={ libraryDetailPath(d.Item) }/>
 				<input type="hidden" name="monitored" value="false"/>
@@ -242,10 +258,13 @@ templ editSheet(d Detail, trigger templ.Component) {
 				if d.Item.Kind == mediakind.Movie {
 					@editSelect("minimumAvailability", d.Item.Ref.Name, "Minimum Availability", availabilityOptions, d.MinimumAvailability)
 				}
-				if lazyEditFields(d.Item.Kind) {
-					@editFieldsPlaceholder(d)
+				if lazyEditFields(d.Item.Kind) && !ownGroups(d.Item.Kind) {
+					@editFieldsPlaceholder(d, false)
 				}
 			</div>
+			if lazyEditFields(d.Item.Kind) && ownGroups(d.Item.Kind) {
+				@editFieldsPlaceholder(d, true)
+			}
 		</form>
 	}
 }
@@ -254,9 +273,16 @@ templ editSheet(d Detail, trigger templ.Component) {
 // opens: an intersect trigger fires once the hidden content is shown, and
 // the block fetched from the item's edit/fields route takes its place. A
 // save before it lands carries no kind field, and leaves them as they are.
-templ editFieldsPlaceholder(d Detail) {
+//
+// A kind whose block draws groups of its own (ownGroups: an artist's lists)
+// has it stand beside the form's group, not in it: the placeholder is then a
+// group itself, and the block replaces it with its groups.
+templ editFieldsPlaceholder(d Detail, own bool) {
 	<div
 		data-edit-fields={ string(d.Item.Kind) }
+		if own {
+			data-sheet-group
+		}
 		hx-get={ libraryActionURL(d.Item, "edit/fields") }
 		hx-trigger="intersect once"
 		hx-swap="outerHTML"
@@ -267,18 +293,26 @@ templ editFieldsPlaceholder(d Detail) {
 	</div>
 }
 
+// ownGroups is a kind whose Edit block is groups of its own: an artist's
+// three lists are each a group of checkmark rows under a header (R3-overlay-B3).
+func ownGroups(k mediakind.Kind) bool { return k == mediakind.Artist }
+
 // EditKindFields is the Edit dialog's kind block for f (handleEditFields'
 // answer): the kind's fields with their current values, and the "fields"
 // marker that says the block was loaded, so handleEditItem reads them.
 templ EditKindFields(f EditFields) {
+	if ownGroups(f.Kind) {
+		<div data-sheet-group data-edit-fields={ string(f.Kind) } data-edit-fields-loaded>
+			<input type="hidden" name="fields" value={ string(f.Kind) }/>
+			@editSelect("monitorNewItems", f.Item, "Monitor New Albums", artistMonitorNewOptions, f.MonitorNewItems)
+		</div>
+		@editCheckGroup("primaryTypes", f.Item, "Primary types", musicPrimaryTypeOptions, f.PrimaryTypes)
+		@editCheckGroup("secondaryTypes", f.Item, "Secondary types", musicSecondaryTypeOptions, f.SecondaryTypes)
+		@editCheckGroup("releaseStatuses", f.Item, "Release statuses", musicReleaseStatusOptions, f.ReleaseStatuses)
+	} else {
 	<div data-edit-fields={ string(f.Kind) } data-edit-fields-loaded class="space-y-4">
 		<input type="hidden" name="fields" value={ string(f.Kind) }/>
 		switch f.Kind {
-			case mediakind.Artist:
-				@editSelect("monitorNewItems", f.Item, "Monitor New Albums", artistMonitorNewOptions, f.MonitorNewItems)
-				@editCheckGroup("primaryTypes", f.Item, "Primary types", musicPrimaryTypeOptions, f.PrimaryTypes)
-				@editCheckGroup("secondaryTypes", f.Item, "Secondary types", musicSecondaryTypeOptions, f.SecondaryTypes)
-				@editCheckGroup("releaseStatuses", f.Item, "Release statuses", musicReleaseStatusOptions, f.ReleaseStatuses)
 			case mediakind.Author:
 				@editSelect("monitorNewItems", f.Item, "Monitor New Books", authorMonitorNewOptions, f.MonitorNewItems)
 				@field.Field() {
@@ -322,13 +356,13 @@ templ EditKindFields(f EditFields) {
 					@field.Label(field.LabelProps{For: "edit-releaseID-" + f.Item + "-trigger"}) {
 						Release
 					}
-					@selectcomp.Select(selectcomp.Props{ID: "edit-releaseID-" + f.Item, Name: "releaseID", DefaultValue: noneFor(f.ReleaseID), Required: true}) {
+					@selectcomp.Select(selectcomp.Props{ID: "edit-releaseID-" + f.Item, Name: "releaseID", DefaultValue: noneFor(f.ReleaseID), Items: addOptionItems(withNoneLabelled(f.Releases, "Automatic")), Required: true}) {
 						@selectcomp.Trigger(selectcomp.TriggerProps{Class: "w-full"}) {
 							@selectcomp.Value(selectcomp.ValueProps{Placeholder: "—"})
 						}
 						@selectcomp.Content() {
 							@selectcomp.Group() {
-								for _, o := range withNoneLabelled(f.Releases, "Automatic (the best release of the group)") {
+								for _, o := range withNoneLabelled(f.Releases, "Automatic") {
 									@selectcomp.Item(selectcomp.ItemProps{Value: o.Value}) {
 										{ o.Label }
 									}
@@ -337,11 +371,12 @@ templ EditKindFields(f EditFields) {
 						}
 					}
 					@field.Description() {
-						The MusicBrainz release the tracks are taken from; a pin is kept through refreshes.
+						Automatic takes the best release of the group. A release chosen here is kept through refreshes.
 					}
 				}
 		}
 	</div>
+	}
 }
 
 // withInherited is opts behind the choice that clears an override so the
@@ -411,24 +446,20 @@ templ editSwitch(name, item, label string, on bool) {
 
 // editCheckGroup is a list field as a set of checkboxes under one name,
 // the current values ticked: an artist's metadata profile's types and
-// statuses. Nothing posts for an unticked box; the block's "fields"
+// statuses. Each list is a group under its own header (R3-overlay-B3), each
+// row a <label> spanning it: the name leading, the box trailing, the whole
+// row the hit region. Nothing posts for an unticked box; the block's "fields"
 // marker tells an untouched list from an emptied one.
 templ editCheckGroup(name, item, legend string, opts []AddOption, current []string) {
-	@field.Set(field.SetProps{Class: "gap-2", Attributes: templ.Attributes{"data-edit-group": name}}) {
-		@field.Legend(field.LegendProps{Variant: field.LegendVariantLabel}) {
-			{ legend }
+	<h3 id={ "edit-" + name + "-h-" + item } data-sheet-group-header>{ legend }</h3>
+	<div data-sheet-group data-edit-group={ name } role="group" aria-labelledby={ "edit-" + name + "-h-" + item }>
+		for _, o := range opts {
+			<label for={ "edit-" + name + "-" + o.Value + "-" + item } data-sheet-check-row class="flex min-h-11 cursor-pointer items-center justify-between gap-3 text-body">
+				<span>{ o.Label }</span>
+				@checkbox.Checkbox(checkbox.Props{ID: "edit-" + name + "-" + o.Value + "-" + item, Name: name, Value: o.Value, DefaultChecked: slices.Contains(current, o.Value)})
+			</label>
 		}
-		<div class="grid gap-2 sm:grid-cols-2">
-			for _, o := range opts {
-				@field.Field(field.Props{Orientation: field.OrientationHorizontal}) {
-					@checkbox.Checkbox(checkbox.Props{ID: "edit-" + name + "-" + o.Value + "-" + item, Name: name, Value: o.Value, DefaultChecked: slices.Contains(current, o.Value)})
-					@field.Label(field.LabelProps{For: "edit-" + name + "-" + o.Value + "-" + item}) {
-						{ o.Label }
-					}
-				}
-			}
-		</div>
-	}
+	</div>
 }
 
 // selectedOf is current when opts carry it, else the first option's value.

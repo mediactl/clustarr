@@ -17,6 +17,10 @@
  *   which of its sections were left open.
  * - [data-dynamic] is a section the server fills again when the field it
  *   names changes (htmx); input[data-fill] in it fills another input.
+ * - A form is novalidate and checked here at submit: every refused field
+ *   is marked one way, a message under it (style guide §5.3).
+ * - [data-picker-field] is a long choice's pop-up row: its Picker sheet
+ *   lands in #settings-picker, and a tap there fills the row's input.
  *
  * Bound once by delegation; re-run on htmx swaps.
  */
@@ -32,6 +36,17 @@
     return Math.max(n, list.querySelectorAll(':scope > [data-row]').length);
   }
 
+  // A row-list's new row (R3-settings-13): its first field takes the focus
+  // and the row comes into view inside the sheet's body, the nearest edge
+  // (smooth, at once under reduced motion), so the person types at once.
+  function focusRow(row) {
+    if (!row || !row.isConnected) return;
+    var first = row.querySelector('input:not([type="hidden"]):not([disabled]), textarea:not([disabled]), [data-slot="select-trigger"]:not([disabled]), [data-slot="switch"]');
+    var smooth = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth';
+    if (first) first.focus({ preventScroll: true });
+    row.scrollIntoView({ block: 'nearest', behavior: smooth });
+  }
+
   document.addEventListener('click', function (e) {
     var add = e.target.closest ? e.target.closest('[data-add-row]') : null;
     if (add) {
@@ -41,6 +56,7 @@
       if (!tpl || !list) return;
       var i = String(nextIndex(list));
       var frag = tpl.content.cloneNode(true);
+      var added = frag.firstElementChild;
       // aria-controls too: a select component finds its popup by it, so a
       // clone that kept the template's would open the template's list.
       frag.querySelectorAll('[name], [id], [for], [aria-controls]').forEach(function (el) {
@@ -51,6 +67,7 @@
       });
       list.appendChild(frag);
       applyConditions();
+      focusRow(added);
       return;
     }
     var remove = e.target.closest ? e.target.closest('[data-remove-row]') : null;
@@ -168,21 +185,17 @@
 
   document.addEventListener('change', function (e) {
     if (e.target && e.target.name) applyConditions();
-    // a select component posts through its visually hidden input; a
-    // choice clears the mark requiredSelects set on its trigger
-    var trigger = e.target && selectTriggerOf(e.target);
-    if (trigger) trigger.removeAttribute('aria-invalid');
+    // a change answers a refusal: the control's mark and message go
+    // (a select component posts through its visually hidden input, which
+    // markOf maps to its trigger)
+    unmark(e.target);
   });
+  document.addEventListener('input', function (e) { unmark(e.target); });
 
   // The select component renders its hidden input after its children, so
   // after the trigger among its siblings (select.js' inputFor and
   // triggerOfInput walk the same way).
   var SELECT_INPUT = 'input[aria-hidden="true"][tabindex="-1"]';
-  function selectInputOf(trigger) {
-    var el = trigger.nextElementSibling;
-    while (el && !(el.matches && el.matches(SELECT_INPUT))) el = el.nextElementSibling;
-    return el;
-  }
   function selectTriggerOf(input) {
     if (!input.matches || !input.matches(SELECT_INPUT)) return null;
     var el = input.previousElementSibling;
@@ -190,27 +203,116 @@
     return el;
   }
 
-  // requiredSelects marks the select component's required check on its
-  // trigger: an empty required choice in a shown section marks its trigger
-  // invalid and takes focus, and the form does not submit.
-  function requiredSelects(form) {
-    var first = null;
-    // templ renders the flag bare (aria-required, no value)
-    form.querySelectorAll('[data-slot="select-trigger"][aria-required]:not([aria-required="false"])').forEach(function (trigger) {
-      var input = selectInputOf(trigger);
-      if (!input) return;
-      if (trigger.closest('[data-cond-hidden]')) return;
-      if (input.value === '') {
-        trigger.setAttribute('aria-invalid', 'true');
-        if (!first) first = trigger;
-      }
-    });
-    if (first) {
-      openSectionOf(first);
-      first.focus();
+  // ----- One invalid style (style guide §5.3; R1-settings-6, 2026-12-08) --
+  // Every settings form is novalidate: at submit (capture, before htmx)
+  // each control is checked here, and every refused one is marked the same
+  // way, in place of the browser's bubble over the first: aria-invalid on
+  // what the person sees (a select's trigger, a pop-up row, a switch, else
+  // the control), its red ring the theme's, and a Footnote message under
+  // the field, named by the control's aria-describedby. The first is
+  // brought to the middle of the sheet's body and focused; typing or a
+  // choice takes its own mark away.
+  var PICKER_INPUT = 'input[data-picker-input]';
+  function markOf(el) {
+    if (!el || !el.matches) return null;
+    if (el.matches(PICKER_INPUT)) {
+      var row = el.previousElementSibling;
+      return row && row.matches('[data-picker-field]') ? row : null;
     }
+    var trigger = selectTriggerOf(el);
+    if (trigger) return trigger;
+    var sw = el.type === 'checkbox' ? el.previousElementSibling : null;
+    if (sw && sw.matches('[data-slot="switch"]')) return sw;
+    return el;
+  }
+  // refusal is what the control is refused for, "" when it is not.
+  function refusal(el) {
+    if (el.disabled || el.closest('[data-cond-hidden]')) return '';
+    var mark = markOf(el);
+    var own = el.getAttribute('data-invalid-message') || (mark && mark.getAttribute('data-invalid-message'));
+    if (el.matches(PICKER_INPUT)) {
+      // a hidden input is never validated by the browser
+      return mark && mark.getAttribute('aria-required') === 'true' && el.value === '' ? own || 'Choose one.' : '';
+    }
+    if (!el.willValidate || el.validity.valid) return '';
+    return own || el.validationMessage;
+  }
+  var invalidSeq = 0;
+  function markInvalid(mark, text) {
+    var id = mark.getAttribute('data-invalid-id');
+    if (!id) {
+      id = (mark.id || 'settings-field-' + (++invalidSeq)) + '-invalid';
+      mark.setAttribute('data-invalid-id', id);
+    }
+    mark.setAttribute('aria-invalid', 'true');
+    var msg = document.getElementById(id);
+    if (!msg) {
+      msg = document.createElement('p');
+      msg.id = id;
+      msg.setAttribute('data-invalid-message', '');
+      msg.className = 'text-footnote';
+      msg.style.color = 'var(--red-text)';
+      var host = mark.closest('[data-slot="field"]');
+      if (host) host.appendChild(msg); else mark.insertAdjacentElement('afterend', msg);
+    }
+    msg.textContent = text;
+    var by = (mark.getAttribute('aria-describedby') || '').split(/\s+/).filter(Boolean);
+    if (by.indexOf(id) < 0) by.push(id);
+    mark.setAttribute('aria-describedby', by.join(' '));
+  }
+  function clearInvalid(mark) {
+    var id = mark.getAttribute('data-invalid-id');
+    mark.removeAttribute('aria-invalid');
+    mark.removeAttribute('data-invalid-id');
+    if (!id) return;
+    var msg = document.getElementById(id);
+    if (msg) msg.remove();
+    var by = (mark.getAttribute('aria-describedby') || '').split(/\s+/).filter(function (x) { return x && x !== id; });
+    if (by.length) mark.setAttribute('aria-describedby', by.join(' ')); else mark.removeAttribute('aria-describedby');
+  }
+  function unmark(el) {
+    var mark = markOf(el);
+    if (mark && mark.hasAttribute('data-invalid-id')) clearInvalid(mark);
+  }
+  // reveal opens the section holding el, brings it to the middle of the
+  // sheet's body (at once under reduced motion) and focuses it.
+  function reveal(el) {
+    openSectionOf(el);
+    requestAnimationFrame(function () {
+      var smooth = !window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'smooth' : 'auto';
+      var body = el.closest('[data-modal-body]');
+      if (body) {
+        var r = el.getBoundingClientRect(), b = body.getBoundingClientRect();
+        body.scrollTo({ top: Math.max(0, body.scrollTop + (r.top - b.top) - (b.height - r.height) / 2), behavior: smooth });
+      } else {
+        el.scrollIntoView({ block: 'center', behavior: smooth });
+      }
+      el.focus({ preventScroll: true });
+    });
+  }
+  // validate marks every refused control of form and reveals the first;
+  // true when nothing is refused.
+  function validate(form) {
+    form.querySelectorAll('[data-invalid-id]').forEach(clearInvalid);
+    var first = null;
+    Array.prototype.forEach.call(form.elements, function (el) {
+      var text = refusal(el);
+      var mark = text && markOf(el);
+      if (!mark) return;
+      markInvalid(mark, text);
+      if (!first) first = mark;
+    });
+    if (first) reveal(first);
     return !first;
   }
+  // The markup says novalidate; a settings form drawn by another view
+  // without it is made so before its first submit can raise the bubble.
+  function noValidate(root) {
+    if (!root || !root.querySelectorAll) return;
+    if (root.matches && root.matches('form[data-settings-form]')) root.noValidate = true;
+    root.querySelectorAll('form[data-settings-form]').forEach(function (f) { f.noValidate = true; });
+  }
+  document.addEventListener('htmx:load', function (e) { noValidate(e.target); });
 
   // The form's sections and the Settings page's are collapsibles. A
   // closed one hides its inputs, and a browser cannot point at a required
@@ -229,15 +331,6 @@
   function openSectionOf(el) {
     openItem(el.closest('[data-slot="collapsible"]'));
   }
-  document.addEventListener('click', function (e) {
-    var submit = e.target.closest ? e.target.closest('[type="submit"]') : null;
-    // A dialog's Save sits in its footer, outside the form it names.
-    var form = submit && submit.form;
-    if (!form || !form.hasAttribute('data-settings-form')) return;
-    form.querySelectorAll(':invalid').forEach(function (input) {
-      if (input.tagName !== 'FIELDSET') openSectionOf(input);
-    });
-  }, true);
 
   // The Settings page remembers which of its sections the reader left open
   // (theirs alone, in localStorage), and opens the one the address names.
@@ -316,12 +409,163 @@
     if (e.target && e.target.name && e.target.tagName === 'SELECT') applyConditions();
   });
 
+  // Capture, ahead of htmx's own listener on the form: a refused submit
+  // never reaches it.
   document.addEventListener('submit', function (e) {
     var form = e.target;
-    if (form && form.hasAttribute && form.hasAttribute('data-settings-form') && !requiredSelects(form)) {
-      e.preventDefault();
-      return;
+    if (!form || !form.matches || !form.matches('form[data-settings-form]') || validate(form)) return;
+    e.preventDefault();
+    e.stopPropagation();
+  }, true);
+
+  // ----- A long choice's Picker sheet (style guide §4.5.4; R1-settings-2) --
+  // The pop-up row asks for its sheet with the value the form holds, which
+  // the sheet checks.
+  document.addEventListener('htmx:configRequest', function (e) {
+    var row = e.detail && e.detail.elt;
+    if (!row || !row.matches || !row.matches('[data-picker-field]')) return;
+    var input = row.nextElementSibling;
+    if (input && input.matches(PICKER_INPUT)) e.detail.parameters.current = input.value;
+  });
+  // The search hides the rows it misses (by a lower-cased data-choice-text read once per row); a row its
+  // condition hides stays hidden.
+  // A search that leaves no row shows the sheet's empty state in the rows'
+  // place, "No Results for “q”" (R3-settings-3); the sheet's frame is
+  // fixed (modal.css, [data-sheet-search]), so nothing moves as it filters.
+  document.addEventListener('input', function (e) {
+    var q = e.target && e.target.closest ? e.target.closest('[data-choices-filter]') : null;
+    var list = q && document.getElementById(q.getAttribute('data-choices-filter'));
+    if (!list) return;
+    var raw = q.value.trim(), needle = raw.toLowerCase(), shown = 0;
+    list.querySelectorAll('[data-choice]').forEach(function (row) {
+      var hide = row.hasAttribute('data-cond-hidden') || (needle !== '' && (row.getAttribute('data-choice-text') || '').indexOf(needle) < 0);
+      if (row.hidden !== hide) row.hidden = hide;
+      if (!hide) shown++;
+    });
+    var none = shown === 0;
+    if (list.hidden !== none) list.hidden = none;
+    var empty = list.parentElement && list.parentElement.querySelector('[data-picker-empty]');
+    if (!empty) return;
+    var title = empty.querySelector('[data-picker-empty-title]');
+    if (title) title.textContent = raw ? 'No Results for \u201c' + raw + '\u201d' : 'No Results';
+    if (empty.hidden !== !none) empty.hidden = !none;
+  });
+  // A field that opens holding a value to be replaced ([data-select-on-focus], the
+  // Live TV guide picker's) selects it whole as it takes the focus on a pointer
+  // screen, so typing replaces it; a touch screen's caret stays where it is tapped.
+  document.addEventListener('focusin', function (e) {
+    var f = e.target;
+    if (!f || !f.matches || !f.matches('[data-select-on-focus]')) return;
+    if (!window.matchMedia('(pointer: fine)').matches) return;
+    f.select();
+  });
+  // A tap chooses: the field's input takes the value, the row its name, and
+  // a change bubbles from the input, which [data-dynamic] (the Definition
+  // section, hx-target this) refetches itself on. The sheet closes, and
+  // modal.js gives the focus back to the pop-up row.
+  function pickerRow(name) {
+    var row = null;
+    document.querySelectorAll('[data-picker-field]').forEach(function (r) {
+      if (!row && r.getAttribute('data-picker-field') === name) row = r;
+    });
+    return row;
+  }
+  document.addEventListener('click', function (e) {
+    var choice = e.target.closest ? e.target.closest('[data-settings-picker] [data-choice]') : null;
+    if (!choice) return;
+    var sheet = choice.closest('[data-settings-picker]');
+    // A second activation while the first close runs (a double-click, a
+    // second Enter) is ignored.
+    if (sheet.hasAttribute('data-picker-closing')) return;
+    var name = sheet.getAttribute('data-settings-picker');
+    var row = pickerRow(name);
+    var input = row && row.nextElementSibling;
+    if (input && input.matches(PICKER_INPUT)) {
+      var value = choice.getAttribute('data-choice') || '';
+      if (input.value !== value) {
+        input.value = value;
+        var shown = row.querySelector('[data-picker-value]');
+        var label = choice.querySelector('[data-choice-name]');
+        if (shown) {
+          // One unset presentation (R3-settings-14): only an optional
+          // field offers the unset row, and it reads None.
+          shown.textContent = value === '' ? 'None' : (label ? label.textContent : value);
+          shown.toggleAttribute('data-empty', false);
+        }
+        input.dispatchEvent(new Event('change', { bubbles: true }));
+      }
     }
+    pickerClosing(sheet, e.detail === 0);
+    if (window.templ && window.templ.dialog) window.templ.dialog.close('settings-picker-sheet');
+  });
+
+  // ----- The picker's close is one path (R3-carried-overlay-B2-regression-1, -2) --
+  // A row (tap, double-click, Enter), Escape, Back, the scrim and Cancel all
+  // end here: the sheet is marked closing (a second activation is ignored,
+  // and a press on it moves no focus), and once its exit animation is done
+  // (dialog-close; at once under reduced motion, whose fade is the only
+  // wait) #settings-picker is emptied -- its hundreds of rows go -- and the
+  // focus goes to the pop-up row that opened it. The vendored focus manager
+  // gives the focus to the form sheet itself on a stacked close, and an
+  // Escape or Back close never reached the old 50 ms emptying in some runs:
+  // a fallback ends it even when no dialog-close comes.
+  var PICKER_EXIT_MS = 450;
+  function pickerClosing(sheet, byKey) {
+    if (!sheet || sheet.hasAttribute('data-picker-closing')) return;
+    sheet.setAttribute('data-picker-closing', '');
+    sheet._pickerKey = !!byKey;
+    sheet._pickerTimer = setTimeout(function () { pickerDone(sheet); }, PICKER_EXIT_MS);
+  }
+  function pickerDone(sheet) {
+    if (!sheet || sheet._pickerDone) return;
+    sheet._pickerDone = true;
+    clearTimeout(sheet._pickerTimer);
+    var name = sheet.getAttribute('data-settings-picker');
+    var box = document.getElementById('settings-picker');
+    if (box && !document.querySelector('[data-settings-picker][data-open]:not([data-picker-closing])')) box.replaceChildren();
+    var trigger = pickerRow(name);
+    if (!trigger || trigger.disabled || !trigger.isConnected) return;
+    // Unless the focus went to a layer opened since (an alert).
+    var a = document.activeElement;
+    if (a && a !== document.body && a.closest && a.closest('[data-slot="alert-dialog-content"]')) return;
+    if (a !== trigger) trigger.focus({ preventScroll: true, focusVisible: !!sheet._pickerKey });
+  }
+  document.addEventListener('dialog-open-change', function (e) {
+    var sheet = e.target;
+    if (!sheet.matches || !sheet.matches('[data-settings-picker]') || !e.detail || e.detail.open !== false) return;
+    // after every listener has had its say (none keeps a picker today)
+    setTimeout(function () { if (!e.defaultPrevented) pickerClosing(sheet, keyClose); }, 0);
+  });
+  var keyClose = false;
+  document.addEventListener('keydown', function (e) { keyClose = e.key === 'Escape' || e.key === 'Enter' || e.key === ' '; }, true);
+  document.addEventListener('pointerdown', function () { keyClose = false; }, true);
+  // A press on a picker that is leaving does nothing, and moves no focus.
+  ['pointerdown', 'mousedown', 'dblclick'].forEach(function (type) {
+    window.addEventListener(type, function (e) {
+      var sheet = e.target && e.target.closest ? e.target.closest('[data-settings-picker][data-picker-closing]') : null;
+      if (!sheet) return;
+      e.preventDefault();
+      e.stopPropagation();
+    }, true);
+  });
+  document.addEventListener('dialog-close', function (e) {
+    var sheet = e.target;
+    if (!sheet.matches || !sheet.matches('[data-settings-picker]')) return;
+    pickerClosing(sheet, keyClose);
+    // after modal.js's own focus pass (a task)
+    setTimeout(function () { pickerDone(sheet); }, 0);
+  });
+
+  // A field's clear button (an input group's [data-clear-field]) empties it
+  // and keeps the focus in it.
+  document.addEventListener('click', function (e) {
+    var clear = e.target.closest ? e.target.closest('[data-clear-field]') : null;
+    var group = clear && clear.closest('[data-slot="input-group"]');
+    var input = group && group.querySelector('input');
+    if (!input) return;
+    input.value = '';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    input.focus();
   });
 
   // A swap is not a change: a form that lands in the modal region, or is
@@ -338,6 +582,7 @@
   // section is reopened by its trigger, which only works once theirs has
   // run, so the restore waits for the document to be done.
   function start() {
+    noValidate(document);
     applyConditions(true);
     applyFills(true);
     if (window.templ && window.templ.collapsible) {

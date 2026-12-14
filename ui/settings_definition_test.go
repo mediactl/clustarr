@@ -27,6 +27,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/PuerkitoBio/goquery"
 	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -152,6 +153,57 @@ func TestTheDefinitionSectionIsFetchedForTheChosenDefinition(t *testing.T) {
 	rec = get(t, srv, "/settings/indexer-definition?definition=nope")
 	require.Equal(t, http.StatusOK, rec.Code)
 	require.Contains(t, rec.Body.String(), "No definition nope")
+}
+
+// TestTheDefinitionSectionSwapsOnlyItself: choosing a definition refills
+// the Definition section and nothing else (R1-settings-1, 2026-12-08). The
+// section had no hx-target of its own, so it inherited the form's
+// hx-target="#config-form" and the definition's fields replaced the whole
+// form: Name, the Definition pop-up and every other section went. Read as
+// htmx reads it: the nearest hx-target up from the section is the
+// section's own "this", and every element its hx-include and its trigger's
+// from: name is in the rendered form.
+func TestTheDefinitionSectionSwapsOnlyItself(t *testing.T) {
+	obj, _ := bundled1337x(t)
+	srv, _ := settingsServer(t, obj, torrentIndexer(nil))
+	for _, path := range []string{"/settings/new/indexers", "/settings/edit/indexers/media/leet"} {
+		rec := get(t, srv, path)
+		require.Equal(t, http.StatusOK, rec.Code, path)
+		doc, err := goquery.NewDocumentFromReader(strings.NewReader(rec.Body.String()))
+		require.NoError(t, err)
+
+		dyn := doc.Find(`[data-dynamic="definition"]`)
+		require.Equal(t, 1, dyn.Length(), "%s: one Definition section", path)
+		require.Equal(t, 1, dyn.Closest(`[data-section="Definition"]`).Length(), "%s: the dynamic group is the Definition section's", path)
+		require.Equal(t, 1, dyn.Closest(`form#config-form`).Length(), "%s: inside the form", path)
+
+		// htmx's target: the nearest hx-target, the element's own first.
+		target := ""
+		for n := dyn; n.Length() > 0; n = n.Parent() {
+			if v, ok := n.Attr("hx-target"); ok {
+				target = v
+				break
+			}
+		}
+		require.Equal(t, "this", target, "%s: the section is its own target, not the form's #config-form", path)
+		swap, _ := dyn.Attr("hx-swap")
+		require.Equal(t, "innerHTML", swap, "%s: its content is swapped, the section stays", path)
+
+		// what it sends and what it listens to are the form's own fields
+		include, _ := dyn.Attr("hx-include")
+		require.NotEmpty(t, include)
+		for _, sel := range strings.Split(include, ",") {
+			require.Positive(t, doc.Find(`form#config-form `+sel).Length(), "%s: hx-include %s names a field of the form", path, sel)
+		}
+		trigger, _ := dyn.Attr("hx-trigger")
+		from := strings.TrimPrefix(trigger, "change from:")
+		require.NotEqual(t, trigger, from)
+		watched := doc.Find(`form#config-form ` + from)
+		require.Positive(t, watched.Length(), "%s: the trigger's %s is in the form", path, from)
+		require.Zero(t, watched.Closest(`[data-dynamic]`).Length(), "%s: the Definition pop-up sits outside what is swapped, so it and its focus survive", path)
+		require.Positive(t, doc.Find(`form#config-form [name="__name"]`).Length())
+		require.Zero(t, dyn.Find(`[name="__name"]`).Length(), "%s: Name is outside what is swapped", path)
+	}
 }
 
 func TestSavingAnIndexerRecordsItsDefinitionSettings(t *testing.T) {

@@ -113,10 +113,10 @@ func (s *Server) libraryCounts(ctx context.Context) map[cards.Tab]int {
 	return counts
 }
 
-// findLibrary is the find box's: the monitored items of tab ("" for every
+// findLibrary is the find box's: the items of tab ("" for every
 // tab) matching q, the best first, as the data service ranks them.
 func (s *Server) findLibrary(ctx context.Context, tab, q string) []cards.LibraryItem {
-	return s.findIn(ctx, &pb.FindLibraryRequest{Tab: tab, Query: q, Limit: findLimit})
+	return s.findIn(ctx, &pb.FindLibraryRequest{Tab: tab, Query: q, Limit: findLimit, Unmonitored: true})
 }
 
 // findIn asks the data service's find box with req.
