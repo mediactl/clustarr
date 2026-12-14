@@ -2504,6 +2504,25 @@ H.264 file). Tests: `pkg/decision/lastresort_test.go`, `pkg/quality`,
 "a transcode of a last-resort tier" subtest; the Movie reconciler's identical
 block has none.
 
+**`hevc-small-1080p-tv` takes 720p as a last resort too (owner, 2026-12-14:
+"Update hevc-small-1080p-tv to allow 720p as an absolute last resort").** One
+tier under its 1080p cutoff, 720p (WEBDL, WEBRip, HDTV, Bluray), marked
+`lastResort`; 480p and Unknown stay unwanted there. Set on talos by a JSON
+patch at 10:20Z (generation 4, "resolved cleanly") and written to
+cluster-bootstrap's `clustarr/resources.yaml` (8b40402, local). The profile's
+`upgradeAllowed: false` does not keep a 720p file: `UpgradeDecision` takes a
+better tier over a file below the cutoff before it reads the switch. Read
+before: 9 monitored transcoded 720p episodes on the profile (Alaska State
+Troopers S06E01-02, six of The Penguin S01, The Sopranos S06E16) and 313
+unmonitored. Seen after: the nine read CutoffUnmet within six minutes (the
+Episode reconciler maps a profile's generation to its episodes), and Alaska
+State Troopers, 93 episodes Wanted with no 1080p release on any indexer, was
+searched within a minute: 21 `...720p.HDTV.x264-BORKED` singles grabbed and
+blocklisted missingArticles (their NZBs list fewer articles than the posts
+hold), one single imported, a 720p season pack started. A series whose every
+release is one broken group's fills its 24 entries with tombstones for
+`BlockYield` each; nothing was done about that.
+
 **A custom format can be a last resort (owner, 2026-11-27, for the anime
 low-quality groups: "low-quality-group encodes should be allowed as a last
 resort when nothing else exists").** `QualityProfile.spec.lastResortFormats`
