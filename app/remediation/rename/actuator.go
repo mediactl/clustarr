@@ -539,11 +539,11 @@ type renameAs struct {
 // renameFiles is read for every kind the loop names (2026-11-10 design D7);
 // renameTranscoded is video-only, since only a video file is transcoded;
 // organizeFolders is non-video-only and needs renameFiles (design D19), and
-// is RenameOrganize only while the container's folder (rootFolderRef's
-// walk) lies strictly under the root's path -- an Artist or an Author whose
-// name has not arrived has the root itself as its folder, which must never
-// bound a move -- else the whole-path rename, which holds a move to another
-// folder.
+// is RenameOrganize only while the folder that bounds the move
+// ([organizeBound], from rootFolderRef's walk) lies strictly under the
+// root's path -- an Artist or an Author whose name has not arrived has the
+// root itself as its folder, which must never bound a move -- else the
+// whole-path rename, which holds a move to another folder.
 func (a *Actuator) renameMode(ctx context.Context, c client.Reader, mf *catalogv1alpha1.MediaFile) ([]catalogv1alpha1.RootFolder, renameAs, error) {
 	var roots catalogv1alpha1.RootFolderList
 	if err := c.List(ctx, &roots, client.InNamespace(mf.Namespace)); err != nil {
@@ -568,14 +568,46 @@ func (a *Actuator) renameMode(ctx context.Context, c client.Reader, mf *catalogv
 	switch {
 	case rf.Spec.Naming.RenameFilesOrDefault():
 		how := renameAs{on: true, mode: specwrite.RenameWhole, organizes: !video && rf.Spec.Naming.OrganizeFoldersOrDefault()}
-		if how.organizes && container != "" && fsops.StrictlyUnder(container, rf.Spec.Path) {
-			how.mode, how.container = specwrite.RenameOrganize, filepath.Clean(container)
+		if bound := organizeBound(mf.Spec.MediaRef.Kind, container, rf.Spec.Path); how.organizes && bound != "" {
+			how.mode, how.container = specwrite.RenameOrganize, bound
 		}
 		return roots.Items, how, nil
 	case rf.Spec.Naming.RenameTranscoded && video && transcodedHere(mf):
 		return roots.Items, renameAs{on: true, mode: specwrite.RenameInFolder}, nil
 	}
 	return roots.Items, renameAs{}, nil
+}
+
+// organizeBound is the folder RenameOrganize keeps a move inside, for a file
+// of an item of kind whose folder -- rootFolderRef's container -- is
+// container, under the root folder at root: container itself, and "" while
+// it is not known or not strictly under root.
+//
+// An Audiobook's is its author's folder, the first one of its path below
+// the root. Its own folder is no bound for it: the folder is named by the
+// book's series, position, year, title and readers, so the folder itself is
+// renamed when one of them changes, and the parts are then in a folder
+// beside the one the book has now, where a bound of the book's own folder
+// held every one of them for good (owner, 2026-12-13: "Turn on renameFiles
+// and organizeFolders for the audio root", for a full-cast edition whose
+// folder had lost its fifteen readers). Under the author's folder a part
+// follows its book as a track follows its album under the Artist's. An
+// audiobook stored directly under the root has no author's folder, and its
+// own bounds the move.
+func organizeBound(kind commonv1.MediaKind, container, root string) string {
+	if container == "" || !fsops.StrictlyUnder(container, root) {
+		return ""
+	}
+	container, root = filepath.Clean(container), filepath.Clean(root)
+	if kind != commonv1.MediaKindAudiobook {
+		return container
+	}
+	rel, err := filepath.Rel(root, container)
+	if err != nil {
+		return container
+	}
+	first, _, _ := strings.Cut(rel, string(filepath.Separator))
+	return filepath.Join(root, first)
 }
 
 // videoKind reports whether a file of kind is a video file, the only kind
@@ -646,8 +678,9 @@ func (a *Actuator) openScanOver(
 // standalone Book with no root, and any other kind, which the loop does not
 // name.
 //
-// container is the folder of the item that holds a non-video file, the one
-// RenameOrganize keeps a move inside (design D19), read off the walk's
+// container is the folder of the item that holds a non-video file, which
+// bounds a move under RenameOrganize (design D19; [organizeBound] widens an
+// Audiobook's to its author's folder), read off the walk's
 // status.path: an Album's Artist's, a Book's Author's -- or the Book's own
 // when it names its own root (a standalone Book's folder, or an author's
 // book stored under another root, whose author folder there is its

@@ -256,7 +256,8 @@ with the plan's per-task "Done" notes naming every leftover). The shape:
   hours and a scan 30 s after the listing would attribute nothing.
   `RootFolder.naming.organizeFolders` (default false, needs `renameFiles`)
   lets the rename pass move a non-video file into its canonical folder
-  strictly under its container's (`specwrite.RenameFile`'s `RenameOrganize`
+  strictly under its container's (an Audiobook's author's since
+  2026-12-13, below; `specwrite.RenameFile`'s `RenameOrganize`
   mode: `fsops.MkdirUnder`, the sidecars along, `PruneEmptyDirs` up to the
   container, a move into the container itself made, a symlink on the way a
   Collision), where the 2026-09-24 naming design's D5 still holds every
@@ -754,11 +755,33 @@ Found and fixed, each with a test that fails without it:
   - **What the rule does to folders already written:** the Audiobook
     controller renders `status.path` on every pass, so a full-cast book's
     folder becomes the title's alone. Nothing moves a file there unless
-    the root renames (`renameFiles` and `organizeFolders`); the NFO stage
-    writes `album.nfo` and `folder.jpg` into the new folder and leaves the
-    old one's behind. A file left in the old folder keeps its MediaFile,
-    reads `NamingCurrent` False, and is no longer under `status.path` for
-    a scan to match by folder.
+    the root renames (`renameFiles` and `organizeFolders`, and the bound
+    below); the NFO stage writes `album.nfo` and `folder.jpg` into the new
+    folder and leaves the old one's behind (nothing removes an NFO file:
+    a folder the parts left keeps them, so it is not pruned). A file left
+    in the old folder keeps its MediaFile, reads `NamingCurrent` False,
+    and is no longer under `status.path` for a scan to match by folder.
+- **An audiobook's part follows its book under the author's folder
+  (2026-12-13, owner: "Turn on renameFiles and organizeFolders for the
+  audio root").** Both went on for root `audio` on talos (2026-12-14
+  03:59Z, cluster-bootstrap `4b0ffff`) and moved nothing: design D19 bound
+  an Audiobook's moves by its own `status.path`, and that folder is named
+  by the series, position, year, title and readers, so the folder itself
+  is what changes -- the part was in the folder beside the one the book
+  has now, and the rename pass held it for good ("the move would leave
+  ...", the Event on the MediaFile). I had told the owner the two switches
+  would move it; they could not.
+  - **The rule:** `rename.organizeBound` -- an Audiobook's bound is its
+    author's folder, the first one of `status.path` below the root, where a
+    part follows its book as a track follows its album under the Artist's;
+    the folder the parts left is pruned once empty, up to the author's
+    folder and never it. An audiobook stored directly under the root keeps
+    its own folder as the bound, and a move out of the author's folder (an
+    author's name that changed) is held as before. Every other kind's
+    bound is what `rootFolderRef` returns, unchanged.
+  - Guards: `TestAnAudiobookPartFollowsItsBookUnderItsAuthorsFolder` (the
+    owner's folder shapes; fails with the old bound) and the audiobook
+    rows of `TestRenameModeOrganizesANonVideoFileInsideItsContainer`.
 - **Library Genesis, over a third protocol `direct` (2026-12-08, ADR-0031;
   owner: "greatly expand the search horizon for books and audio books ...
   Add complete support for library genesis - using a client that includes

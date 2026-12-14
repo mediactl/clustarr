@@ -29,7 +29,9 @@ import (
 // GenericNewznab configures a plain Newznab/Torznab upstream, including
 // Prowlarr and Jackett, instead of a Cardigann definition.
 type GenericNewznabApplyConfiguration struct {
-	// Protocol is the transfer protocol the upstream serves.
+	// Protocol is the transfer protocol the upstream serves: a Torznab
+	// server's torrents or a Newznab server's NZBs. No such server serves
+	// direct files; that protocol is spec.libgen's.
 	Protocol *commonv1alpha1.Protocol `json:"protocol,omitempty"`
 	// APIPath is the path of the Newznab/Torznab API relative to baseURL.
 	APIPath *string `json:"apiPath,omitempty"`
