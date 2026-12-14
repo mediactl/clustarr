@@ -273,9 +273,18 @@ type SearchChildren struct {
 // on its own TTL.
 const LabelParentSearch = "catalog.clustarr.io/parent-search"
 
-// MaxContainerChildren caps a container Search's fan-out: more monitored
-// children than this fails the Search and creates nothing.
+// MaxContainerChildren is how many of a container Search's children are
+// searched at a time: a container with more monitored children wanted is
+// worked through this many at once, the next after the last has finished
+// (owner, 2026-12-14: a search of Hellblazer, 287 issues wanted, failed
+// TooManyChildren and created nothing).
 const MaxContainerChildren = 200
+
+// MaxContainerChildrenTotal caps a container Search's fan-out altogether:
+// each child is a Search of its own, kept until its parent goes, and a
+// container with more monitored children wanted than this fails the Search
+// and creates nothing.
+const MaxContainerChildrenTotal = 2000
 
 // ContainerKind reports whether a Search on kind fans out into its
 // monitored children -- an author's books, an artist's albums, a comic's

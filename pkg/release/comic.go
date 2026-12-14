@@ -72,9 +72,42 @@ func splitComicExtension(title string) (base, format string) {
 	return title, ""
 }
 
+// comicSceneRegex matches the scene's name for one issue, read once its
+// dots are spaces: "Publisher - Series No N Year ... COMIC", the comic
+// counterpart of the book parser's "Author - Title Year RETAIL EPUB eBook".
+// The year is bare and the number follows "No"; the COMIC tag after the
+// year is required, so nothing else that names a "No 5 2010" reads as one.
+// On talos, 2026-12-14, 85 of the 100 releases a search for Hellblazer
+// returned were this form and none was read:
+//
+//	DC.Comics.-.Hellblazer.No.117.1997.HYBRID.COMIC.eBook-21A1-xpost
+//	DC.Comics-Hellblazer.No.60.1992.HYBRID.COMIC
+var comicSceneRegex = mustCompile(
+	`^(?<publisher>[^-]+?)\s?-\s?(?<series>.+?)\sNo\s(?<issue>\d{1,4})\s(?<year>\d{4})\s(?:\S+\s)*?COMIC\b`,
+	regexp2.IgnoreCase,
+)
+
+// comicWords is a comic release's name as words: a reposter's suffix left
+// off ("-xpost"), and a name written with dots or underscores for spaces
+// given its spaces back, as the book parser does for a scene name
+// (bookShape). An indexer lists the same post both ways -- "Hellblazer 026
+// (1990) (digital) (Marika-Empire)" and "Hellblazer.026.(1990).(digital).
+// (Marika-Empire)" -- and only the first was read. A point issue written
+// with dots ("Batman.0.5.(2020)") reads as issue 5 of "Batman 0", which
+// names no series anybody asked for: a series that ends in a number
+// ("Injustice.2.001.(2017)") is the commoner case, and it reads right.
+func comicWords(name string) string {
+	t := replaceAll(reposterSuffixRegex, strings.TrimSpace(name))
+	if strings.ContainsAny(t, " \t") {
+		return t
+	}
+	return strings.TrimSpace(strings.NewReplacer(".", " ", "_", " ").Replace(t))
+}
+
 // parseComic parses a comic or manga release title.
 func parseComic(title string) (*ParsedRelease, error) {
-	base, format := splitComicExtension(title)
+	base, format := splitComicExtension(replaceAll(reposterSuffixRegex, strings.TrimSpace(title)))
+	base = comicWords(base)
 	quality := comicQuality(format, base)
 	if format == "" && quality.Name != qUnknownComic {
 		format = quality.Name
@@ -114,6 +147,11 @@ func parseComic(title string) (*ParsedRelease, error) {
 	m, err := comicIssueRegex.FindStringMatch(base)
 	if err != nil {
 		return nil, fmt.Errorf("release: comic: issue match: %w", err)
+	}
+	if m == nil {
+		if m, err = comicSceneRegex.FindStringMatch(base); err != nil {
+			return nil, fmt.Errorf("release: comic: scene match: %w", err)
+		}
 	}
 	if m == nil {
 		return nil, fmt.Errorf("release: %q does not match any comic title pattern", title)

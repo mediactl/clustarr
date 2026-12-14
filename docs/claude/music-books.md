@@ -721,6 +721,24 @@ Found and fixed, each with a test that fails without it:
 - **The comic parser reads Mylar's other forms**: "#1", one digit, a point
   issue and "(of N)". The year stays required -- it tells two volumes of one
   title apart -- and a TPB's "Vol. 01" stays unparsed.
+- **The comic parser reads a name written with dots, and the scene's
+  name** (2026-12-14, owner: "Read those release names"). An indexer
+  lists one post both ways, "Hellblazer 026 (1990) (digital)
+  (Marika-Empire)" and "Hellblazer.026.(1990).(digital).(Marika-Empire)",
+  and the scene names an issue
+  "DC.Comics.-.Hellblazer.No.117.1997.HYBRID.COMIC.eBook-21A1" (another
+  indexer: "DC.Comics-Hellblazer.No.60.1992.HYBRID.COMIC"). Only the
+  spaced form was read: all 100 releases a search for Hellblazer returned
+  were UnableToParse (85 scene, 8 dotted, 7 of another series, dotted).
+  `comicWords` gives a name without spaces its spaces back and leaves a
+  reposter's suffix off ("-xpost", also after ".cbz", so the format is
+  read), as the book parser does; `comicSceneRegex` reads "Publisher -
+  Series No N Year ... COMIC", the COMIC tag required. Not read, on
+  purpose: a bare year outside the scene's shape
+  ("The.Hellblazer.015.2017.2.covers.digital..."), and "Hellblazer - 1988
+  - 014", whose year is the volume's and would be tested as the issue's.
+  A point issue written with dots reads as an issue of a series ending in
+  a number, which names nothing asked for.
 - **An ebook format is no audiobook's**: FB2, DJVU and the other text
   formats without a tier read "Unknown Text", never "Unknown Audio".
 - `pkg/decision`'s `TestNonVideoReleasesThroughEvaluateWithTheBuiltinProfiles`
@@ -756,6 +774,42 @@ Found and fixed, each with a test that fails without it:
   fallback costs an indexer up to two more queries for an issue nothing
   answers, and none for one the first form fills. A form that fails ends
   the fallback with what the search has.
+- **A volume's answer is an Issue's search, not its live search**
+  (2026-12-14, owner: "Check why hellblazer in comics is not searching or
+  downloading missing issues when it's monitored", then "Search issues the
+  volume missed"). `searchplan.View.Volume`: the fold of a Comic's volume
+  answer still counts the attempt and starts the Issue's backoff, so no
+  search of its own follows in the pass, but leaves `lastLiveSearchAt`
+  alone, where a season's answer sets its Episode's. A season query names
+  the season; a volume query is the title, cut at the search's limit (100).
+  Hellblazer (300 issues, added 13:20Z) was searched once, at 13:35:28Z:
+  100 releases, none readable (the bullet on dotted names above), approved
+  0. All 286 missing issues then read "searched live 13:35:28Z, attempt
+  1": their own automatic searches are index-only from the second on (6 h
+  doubling to 7 d) and the release index holds no back issue, and the
+  backlog search gives a missing item a live search 7 days after its last
+  (`DefaultBacklogMissingCooldown`), so nothing would have asked an
+  indexer for any of them before 2026-12-21. With no live search recorded
+  the backlog's missing queue takes an Issue at once, at its own pace (5 a
+  cycle, 20 an hour). A covered Issue is grabbed and stops being wanted;
+  one a cycle reaches first costs a live search. No planner version is raised: an Issue
+  already folded is written the same again. The two envtests that held
+  the old rule (`volume_envtest_test.go`) are edited to the new one and
+  were not run here.
+- **A container Search works through its children 200 at a time**
+  (2026-12-14, owner: "Let a comic search pass 200"). The owner's Search
+  of Hellblazer at 14:03:41Z failed `TooManyChildren` ("287 monitored
+  issues ... more than the 200 one search fans out to") and created
+  nothing. `MaxContainerChildren` is now the size of one lot: `fanOut`
+  applies the first 200 wanted children in name order, and
+  `countChildren`, once none is running, applies the next
+  (`nextChildren`: wanted, and no child Search of this parent yet, so a
+  child searched and still wanted is not searched twice) and completes
+  when none is left. Children are still kept until the parent goes, about
+  20 kB a Search on talos and up to 100, so
+  `MaxContainerChildrenTotal` (2000) still refuses a larger container
+  outright. The 2026-09-30 container search design's step 2 is superseded
+  by this.
 - **Not built: structured t=music / t=book queries.** Lidarr and Readarr ask
   an indexer that lists artist/album or author/title under its music or
   book mode by those fields first, then by text when that finds nothing.

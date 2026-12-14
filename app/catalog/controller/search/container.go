@@ -74,33 +74,17 @@ func (r *Reconciler) fanOut(ctx context.Context, s *catalogv1alpha1.Search) (ctr
 	if err != nil {
 		return ctrl.Result{}, err
 	}
-	if len(kids) > catalogv1alpha1.MaxContainerChildren {
+	if len(kids) > catalogv1alpha1.MaxContainerChildrenTotal {
 		return r.fail(ctx, s, "TooManyChildren", fmt.Sprintf(
 			"%d monitored %s are missing or below cutoff, more than the %d one search fans out to; search them individually or unmonitor some",
-			len(kids), noun, catalogv1alpha1.MaxContainerChildren))
+			len(kids), noun, catalogv1alpha1.MaxContainerChildrenTotal))
 	}
-
-	owner, err := k8s.OwnerReferenceAC(s, r.Scheme)
-	if err != nil {
+	// The first MaxContainerChildren, in name order; countChildren asks for
+	// the next once these have finished.
+	wanted := len(kids)
+	kids = kids[:min(len(kids), catalogv1alpha1.MaxContainerChildren)]
+	if err := r.applyChildren(ctx, s, kids); err != nil {
 		return ctrl.Result{}, err
-	}
-	for _, kid := range kids {
-		spec := catalogac.SearchSpec().
-			WithMediaRef(commonv1.MediaRef{Kind: kid.kind, Name: kid.name}).
-			WithGrabBest(s.Spec.GrabBest).
-			WithIndexerRefs(s.Spec.IndexerRefs...).
-			WithCategories(s.Spec.Categories...).
-			WithOverride(s.Spec.Override)
-		if s.Spec.Limit > 0 {
-			spec = spec.WithLimit(s.Spec.Limit)
-		}
-		child := catalogac.Search(childSearchName(s.Name, kid), s.Namespace).
-			WithLabels(map[string]string{catalogv1alpha1.LabelParentSearch: s.Name}).
-			WithOwnerReferences(owner).
-			WithSpec(spec)
-		if _, err := k8s.Apply(ctx, r.Client, k8s.ManagerCatalog, child); err != nil {
-			return ctrl.Result{}, fmt.Errorf("apply child Search for %s %s: %w", kid.kind, kid.name, err)
-		}
 	}
 
 	now := metav1.NewTime(r.now())
@@ -120,7 +104,7 @@ func (r *Reconciler) fanOut(ctx context.Context, s *catalogv1alpha1.Search) (ctr
 		return ctrl.Result{RequeueAfter: r.ttlRequeue(s)}, nil
 	}
 	u.phase = catalogv1alpha1.SearchPhaseRunning
-	msg := fmt.Sprintf("searching %d monitored %s", len(kids), noun)
+	msg := searchingMessage(len(kids), wanted, noun)
 	k8s.MarkFalse(s, &u.conditions, catalogv1alpha1.SearchConditionCompleted, "Searching", "%s", msg)
 	k8s.MarkFalse(s, &u.conditions, catalogv1alpha1.SearchConditionFailed, "Searching", "%s", msg)
 	k8s.MarkFalse(s, &u.conditions, k8s.ConditionReady, "Searching", "%s", msg)
@@ -132,8 +116,70 @@ func (r *Reconciler) fanOut(ctx context.Context, s *catalogv1alpha1.Search) (ctr
 	return ctrl.Result{}, nil
 }
 
-// countChildren reads the children back into status.children and completes
-// the Search once none is running.
+// searchingMessage says how many children a container Search is searching:
+// all that are wanted, or the first of them.
+func searchingMessage(searching, wanted int, noun string) string {
+	if searching >= wanted {
+		return fmt.Sprintf("searching %d monitored %s", searching, noun)
+	}
+	return fmt.Sprintf("searching %d of %d monitored %s, %d at a time", searching, wanted, noun, catalogv1alpha1.MaxContainerChildren)
+}
+
+// applyChildren applies one child Search per kid: the parent's spec on the
+// child's item, owned by the parent and labelled with its name.
+func (r *Reconciler) applyChildren(ctx context.Context, s *catalogv1alpha1.Search, kids []containerChild) error {
+	owner, err := k8s.OwnerReferenceAC(s, r.Scheme)
+	if err != nil {
+		return err
+	}
+	for _, kid := range kids {
+		spec := catalogac.SearchSpec().
+			WithMediaRef(commonv1.MediaRef{Kind: kid.kind, Name: kid.name}).
+			WithGrabBest(s.Spec.GrabBest).
+			WithIndexerRefs(s.Spec.IndexerRefs...).
+			WithCategories(s.Spec.Categories...).
+			WithOverride(s.Spec.Override)
+		if s.Spec.Limit > 0 {
+			spec = spec.WithLimit(s.Spec.Limit)
+		}
+		child := catalogac.Search(childSearchName(s.Name, kid), s.Namespace).
+			WithLabels(map[string]string{catalogv1alpha1.LabelParentSearch: s.Name}).
+			WithOwnerReferences(owner).
+			WithSpec(spec)
+		if _, err := k8s.Apply(ctx, r.Client, k8s.ManagerCatalog, child); err != nil {
+			return fmt.Errorf("apply child Search for %s %s: %w", kid.kind, kid.name, err)
+		}
+	}
+	return nil
+}
+
+// nextChildren is the container's wanted children no child Search of s has
+// been made for yet, at most MaxContainerChildren of them and never past
+// MaxContainerChildrenTotal children in all, and how many are wanted and
+// unsearched. A child searched and still wanted -- nothing was found, or
+// its grab failed -- has its child Search and is not asked for again.
+func (r *Reconciler) nextChildren(ctx context.Context, s *catalogv1alpha1.Search, made []catalogv1alpha1.Search) (next []containerChild, left int, noun string, err error) {
+	kids, noun, err := r.wantedChildren(ctx, s)
+	if err != nil {
+		return nil, 0, noun, err
+	}
+	have := make(map[string]struct{}, len(made))
+	for i := range made {
+		have[made[i].Name] = struct{}{}
+	}
+	for _, kid := range kids {
+		if _, ok := have[childSearchName(s.Name, kid)]; !ok {
+			next = append(next, kid)
+		}
+	}
+	left = len(next)
+	room := max(catalogv1alpha1.MaxContainerChildrenTotal-len(made), 0)
+	return next[:min(len(next), catalogv1alpha1.MaxContainerChildren, room)], left, noun, nil
+}
+
+// countChildren reads the children back into status.children, asks for the
+// container's next children once none is running, and completes the Search
+// when there are none left to ask for.
 func (r *Reconciler) countChildren(ctx context.Context, s *catalogv1alpha1.Search) (ctrl.Result, error) {
 	var list catalogv1alpha1.SearchList
 	if err := r.Client.List(ctx, &list, client.InNamespace(s.Namespace),
@@ -164,6 +210,28 @@ func (r *Reconciler) countChildren(ctx context.Context, s *catalogv1alpha1.Searc
 
 	u := newStatusUpdate(s)
 	u.children = &n
+	if n.Running == 0 {
+		next, left, noun, err := r.nextChildren(ctx, s, list.Items)
+		if err != nil {
+			return ctrl.Result{}, err
+		}
+		if len(next) > 0 {
+			if err := r.applyChildren(ctx, s, next); err != nil {
+				return ctrl.Result{}, err
+			}
+			n.Total += int32(len(next))   //nolint:gosec // at most MaxContainerChildren
+			n.Running += int32(len(next)) //nolint:gosec // at most MaxContainerChildren
+			msg := searchingMessage(len(next), left, noun)
+			k8s.MarkFalse(s, &u.conditions, catalogv1alpha1.SearchConditionCompleted, "Searching", "%s", msg)
+			k8s.MarkFalse(s, &u.conditions, catalogv1alpha1.SearchConditionFailed, "Searching", "%s", msg)
+			k8s.MarkFalse(s, &u.conditions, k8s.ConditionReady, "Searching", "%s", msg)
+			if err := r.apply(ctx, s, u); err != nil {
+				return ctrl.Result{}, err
+			}
+			logging.FromContext(ctx).InfoContext(ctx, "search: container fanned out again", "search", s.Name, "children", len(next), "left", left-len(next))
+			return ctrl.Result{RequeueAfter: SearchRunningTimeout}, nil
+		}
+	}
 	if n.Running == 0 {
 		now := metav1.NewTime(r.now())
 		u.phase = catalogv1alpha1.SearchPhaseCompleted

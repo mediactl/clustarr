@@ -209,10 +209,74 @@ func TestAContainerSearchWithNothingWantedCompletesAtOnce(t *testing.T) {
 	require.Equal(t, &catalogv1alpha1.SearchChildren{}, p.Status.Children)
 }
 
-func TestAContainerSearchOverTheCapCreatesNothing(t *testing.T) {
+// TestAContainerSearchWorksThroughItsChildrenAFewAtATime: a container with
+// more wanted children than one fan-out takes is searched
+// MaxContainerChildren at a time, in name order, the next lot asked for
+// once the last has finished, and completes when none is left (owner,
+// 2026-12-14: a search of a comic with 287 issues wanted failed
+// TooManyChildren and created nothing). A child that was searched and is
+// still wanted is not searched again.
+func TestAContainerSearchWorksThroughItsChildrenAFewAtATime(t *testing.T) {
+	const more = 3
 	objs := []client.Object{authorSearch()}
-	for i := range catalogv1alpha1.MaxContainerChildren + 1 {
+	for i := range catalogv1alpha1.MaxContainerChildren + more {
 		objs = append(objs, book(fmt.Sprintf("book-%03d", i), "dostoevsky", true, false, false))
+	}
+	r, c := containerReconciler(t, objs...)
+
+	reconcileSearch(t, r, "dostoevsky-x")
+	first := children(t, c)
+	require.Len(t, first, catalogv1alpha1.MaxContainerChildren, "the first lot, and no more")
+	firstItems := map[string]bool{}
+	for _, k := range first {
+		firstItems[k.Spec.MediaRef.Name] = true
+	}
+	require.True(t, firstItems["book-000"] && firstItems[fmt.Sprintf("book-%03d", catalogv1alpha1.MaxContainerChildren-1)], "in name order")
+	p := parent(t, c)
+	require.Equal(t, catalogv1alpha1.SearchPhaseRunning, p.Status.Phase)
+	require.EqualValues(t, catalogv1alpha1.MaxContainerChildren, p.Status.Children.Total)
+
+	// While one of the lot is still running nothing more is asked for.
+	done := catalogac.SearchStatus().WithPhase(catalogv1alpha1.SearchPhaseCompleted)
+	for _, k := range first[1:] {
+		setChildStatus(t, c, k.Name, done)
+	}
+	reconcileSearch(t, r, "dostoevsky-x")
+	require.Len(t, children(t, c), catalogv1alpha1.MaxContainerChildren)
+
+	// The lot finished -- its books still wanted, nothing was found -- and
+	// the rest follow, the searched ones left alone.
+	setChildStatus(t, c, first[0].Name, done)
+	reconcileSearch(t, r, "dostoevsky-x")
+	all := children(t, c)
+	require.Len(t, all, catalogv1alpha1.MaxContainerChildren+more)
+	p = parent(t, c)
+	require.Equal(t, catalogv1alpha1.SearchPhaseRunning, p.Status.Phase, "not completed between two lots")
+	require.Nil(t, p.Status.FinishedAt)
+	require.Equal(t, &catalogv1alpha1.SearchChildren{
+		Total: catalogv1alpha1.MaxContainerChildren + more, Running: more, Completed: catalogv1alpha1.MaxContainerChildren,
+	}, p.Status.Children)
+
+	for _, k := range all {
+		if !firstItems[k.Spec.MediaRef.Name] {
+			setChildStatus(t, c, k.Name, done)
+		}
+	}
+	reconcileSearch(t, r, "dostoevsky-x")
+	require.Len(t, children(t, c), catalogv1alpha1.MaxContainerChildren+more, "a book searched and still wanted is not searched again")
+	p = parent(t, c)
+	require.Equal(t, catalogv1alpha1.SearchPhaseCompleted, p.Status.Phase)
+	require.NotNil(t, p.Status.FinishedAt)
+	require.EqualValues(t, catalogv1alpha1.MaxContainerChildren+more, p.Status.Children.Completed)
+}
+
+// TestAContainerSearchOverTheCeilingCreatesNothing: each child is a Search
+// kept until its parent goes, so a container with more wanted children than
+// MaxContainerChildrenTotal is refused outright.
+func TestAContainerSearchOverTheCeilingCreatesNothing(t *testing.T) {
+	objs := []client.Object{authorSearch()}
+	for i := range catalogv1alpha1.MaxContainerChildrenTotal + 1 {
+		objs = append(objs, book(fmt.Sprintf("book-%04d", i), "dostoevsky", true, false, false))
 	}
 	r, c := containerReconciler(t, objs...)
 	reconcileSearch(t, r, "dostoevsky-x")
