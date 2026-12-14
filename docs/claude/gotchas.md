@@ -1549,8 +1549,9 @@ recorded here.
   week's other three failures (`...CtrlHD.part10.rar` missing, a volume
   that was never posted or never listed).
   **A set is a numbering as well as a name (2026-12-14; owner: "Determine
-  how to support downloads like \"*.r00\" to \"*.r29\" etc"; built, not
-  pushed, not on talos).** The rule above read "in a set" by the name
+  how to support downloads like \"*.r00\" to \"*.r29\" etc"; live on
+  talos since 09:47Z, Helm revision 385, `sha-0d1e24c`; kind proof
+  owed).** The rule above read "in a set" by the name
   before the volume suffix alone, so it missed the listing that keeps the
   set's own name for the volume it renames:
   `Alaska.State.Troopers.S06E01...x264-TERRA.part01.rar` beside
@@ -1571,6 +1572,20 @@ recorded here.
   path, both listings; with the numbering ignored the second fails with
   talos's error) and two cases of
   `TestAWireNameIsTakenOnlyForAVolumeItsListingStrands`.
+  On talos after the roll the same post (2,320 articles), grabbed by hand
+  from nzb-life's listing, was fetched, unpacked (one file, 1,542,306,142
+  bytes) and imported by 09:59Z. That is the post unpacking on the new
+  build, not the failed NZB replayed: nzb-life's listing was not read (it
+  refuses a second fetch of an NZB for 24 hours), and nzbgeek's could not
+  be grabbed again. **A Failed entry of a local fault refuses its own
+  release for `LocalFaultHold`, a person's pick included**: the entry
+  stays two hours (lifecycle/transitions.go), a grab's entry id is its
+  owner, its purpose and the release's guid, and `decider.entryID`
+  (grabplan/plan.go) gives a new id only to an override over a
+  Blocklisted tombstone. The ui's grab answers 303 and the Search's
+  `status.grabbed` names the old Failed entry; nothing is downloaded and
+  nothing says so. To take the release again before the hold ends, grab
+  another indexer's listing of it.
 - **A file the import ran out of time to judge is retried, never imported
   by name (2026-11-27).** `fileimport.probeVideo` treated every probe
   failure but "not media" as harmless -- "could not probe the file;
