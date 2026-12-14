@@ -25,6 +25,7 @@ import (
 	"unicode"
 
 	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
+	"github.com/mediactl/clustarr/app/catalog/identity"
 	"github.com/mediactl/clustarr/pkg/events/schema"
 	"github.com/mediactl/clustarr/pkg/naming"
 	"github.com/mediactl/clustarr/pkg/newznab"
@@ -204,7 +205,7 @@ func resolvedText(kind commonv1.MediaKind, ids TargetIDs) string {
 		// non-video item has no id an indexer takes). The creator is left
 		// out rather than guessed when it is unknown; the identity check
 		// then fails such a release closed on its creator anyway.
-		title := queryTitle(ids.Title)
+		title := queryTitle(bookQueryTitle(kind, ids.Title))
 		if ids.Creator == "" {
 			return title
 		}
@@ -250,6 +251,40 @@ func queryTitle(s string) string {
 		return s
 	}
 	return strings.Join(words, " ")
+}
+
+// bookQueryTitle is the title a book's or an audiobook's search asks for:
+// without the place in its series Audible appends to it
+// (identity.WithoutBookNumber), which no release's name carries. An album's
+// title is asked as it is.
+func bookQueryTitle(kind commonv1.MediaKind, title string) string {
+	if kind == commonv1.MediaKindBook || kind == commonv1.MediaKindAudiobook {
+		if short := identity.WithoutBookNumber(title); short != "" {
+			return short
+		}
+	}
+	return title
+}
+
+// bookTitleAlone is the second request of a book's or an audiobook's
+// search: its title without its author. An indexer returns the names that
+// hold every word asked, and many a book is posted under its title alone
+// ("Book.4-Harry.Potter.and.the.Goblet.of.Fire.[Full-Cast.Edition].[2026]"),
+// so "<author> <title>" finds none of them: on 2026-12-14 nzbgeek held the
+// Full-Cast Edition of five wanted Harry Potter audiobooks and answered
+// nothing to each one's search, and two posts to its title. Asked by every
+// search, as issueAlternates: the release this finds is found no other way.
+// What it brings of other authors' books the identity check refuses.
+func bookTitleAlone(req schema.SearchRequest, ids TargetIDs) []schema.SearchRequest {
+	if (req.Kind != commonv1.MediaKindBook && req.Kind != commonv1.MediaKindAudiobook) || ids.Creator == "" {
+		return nil
+	}
+	text := queryTitle(bookQueryTitle(req.Kind, ids.Title))
+	if text == "" || strings.EqualFold(text, req.Text) {
+		return nil
+	}
+	req.Text = text
+	return []schema.SearchRequest{req}
 }
 
 // joinQuery joins a creator and a title, either of which may be empty.

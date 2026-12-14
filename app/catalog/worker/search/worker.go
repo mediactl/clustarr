@@ -329,11 +329,23 @@ func (w *Worker) handleSearchTask(ctx context.Context, span trace.Span, m events
 			return w.write(ctx, a, schema.SearchResponse{}, nil, decision.Options{})
 		}
 		resp, err = w.searchIndex(ctx, req)
+		for _, r := range bookTitleAlone(req, snap.IDs) {
+			if err != nil {
+				break
+			}
+			// The release index holds the same names: its text is asked
+			// both ways too.
+			var next schema.SearchResponse
+			if next, err = w.searchIndex(ctx, r); err == nil {
+				resp = mergeResponses(resp, next)
+			}
+		}
 	} else {
 		more := append(tvdbNumbered(req, snap.IDs, task), otherSeasons(req, snap.IDs, task)...)
 		more = append(more, seasonNamed(req, snap.IDs, task)...)
 		more = append(more, issueAsStored(req, snap.IDs, task)...)
 		more = append(more, issueAlternates(req, snap.IDs, snap.Target.Identity.Titles, task)...)
+		more = append(more, bookTitleAlone(req, snap.IDs)...)
 		resp, err = w.searchLive(ctx, m, task, req, more...)
 	}
 	if err != nil {

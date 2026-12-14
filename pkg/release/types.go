@@ -74,6 +74,9 @@ type BookInfo struct {
 	Narrator   string // audiobook only; "" otherwise
 	ASIN       string // audiobook only; "" otherwise
 	Unabridged bool
+	// NoAuthor says the release names its title and no author, and was
+	// read against the book a search asked for (NamedBook): Author is "".
+	NoAuthor bool
 }
 
 // ComicInfo is populated for common.MediaKindComic and common.MediaKindIssue.
