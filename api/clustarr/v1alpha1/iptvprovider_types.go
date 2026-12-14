@@ -241,6 +241,7 @@ const (
 // DVR (Live TV spec §3, §3.1).
 //
 // +kubebuilder:validation:XValidation:rule="(has(self.type) && self.type == 'M3U') ? (has(self.playlistURL) && size(self.playlistURL) > 0) : (has(self.server) && size(self.server) > 0 && has(self.credentialsRef) && has(self.credentialsRef.name) && size(self.credentialsRef.name) > 0)",message="an Xtream provider needs server and credentialsRef; an M3U provider needs playlistURL"
+// +kubebuilder:validation:XValidation:rule="!(has(self.extraGuideURLs) && size(self.extraGuideURLs) > 0 && has(self.type) && self.type == 'M3U' && !(has(self.guideURL) && size(self.guideURL) > 0))",message="extraGuideURLs on an M3U provider needs guideURL"
 // +kubebuilder:validation:XValidation:rule="!(has(self.dvr) && has(self.dvr.single) && self.dvr.single && has(self.plexGuide) && has(self.plexGuide.enabled) && self.plexGuide.enabled)",message="dvr.single is not for a provider on Plex's own guide (plexGuide.enabled)"
 type IPTVProviderSpec struct {
 	// Enabled false stops this provider's tuner; Plex then sees its devices
@@ -302,6 +303,24 @@ type IPTVProviderSpec struct {
 	// +kubebuilder:validation:MaxLength=2048
 	// +kubebuilder:validation:Pattern=`^https?://`
 	GuideURL string `json:"guideURL,omitempty"`
+
+	// ExtraGuideURLs are further XMLTV guides fetched beside the guide
+	// (guideURL's, or the panel's xmltv.php), plain or gzip (owner,
+	// 2026-12-14: iptv-epg.org's GB and CA guides for Sky Sports, TNT
+	// Sports, TSN, Sportsnet and Crave, which its US guide lacks). They
+	// serve only the channels an IPTVChannel names by spec.epg.channelID:
+	// no channel is mapped to one of theirs by tvg-id or name, so a name
+	// they share with the guide (Bloomberg.us, Bloomberg.uk) leaves the
+	// guide's mapping as it was. The guide wins an id both hold
+	// programmes for; the panel's fallback comes after them. Each is best
+	// effort: a failed fetch keeps its last good copy, or none, and never
+	// fails the guide. "{username}" and "{password}" are replaced as in
+	// guideURL.
+	// +optional
+	// +kubebuilder:validation:MaxItems=8
+	// +kubebuilder:validation:items:MaxLength=2048
+	// +kubebuilder:validation:items:Pattern=`^https?://`
+	ExtraGuideURLs []string `json:"extraGuideURLs,omitempty"`
 
 	// UserAgent is sent with playlist, guide and stream requests. Default
 	// "clustarr".

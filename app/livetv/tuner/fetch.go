@@ -439,6 +439,10 @@ func (t *Tuner) fetchGuide(ctx context.Context, p *provider, cfg Config) {
 			want = wanted(parsed.Channels, src) // a guide with no programmes
 		}
 	}
+	var extraChans []xmltv.Channel // every channel of the extra guides, for the ui's mapping dropdown
+	if err == nil {
+		parsed, want, extraChans = t.withExtraGuides(ctx, p, cfg, parsed, want, src, from)
+	}
 	if err == nil && cfg.GuideURL != "" && !cfg.m3u() { // an M3U provider has no panel
 		parsed, want, panel = t.withPanelFallback(ctx, p, cfg, parsed, want, src, from)
 	}
@@ -477,9 +481,104 @@ func (t *Tuner) fetchGuide(ctx context.Context, p *provider, cfg Config) {
 	p.mu.Unlock()
 	if err == nil {
 		t.putGuideCache(ctx, p, cfg, parsed, want, panel, at)
-		t.putGuideChannels(ctx, p, parsed.Channels)
+		t.putGuideChannels(ctx, p, withUnlisted(parsed.Channels, extraChans))
 	}
 	t.scheduleRender(p, renderGuide)
+}
+
+// withExtraGuides adds spec.extraGuideURLs' guides to primary, in order,
+// for the channels mapped to their ids by hand (owner, 2026-12-14:
+// iptv-epg.org's GB and CA guides beside its US one). Only an explicit
+// spec.epg.channelID reaches one: their channels join the served guide only
+// when wanted, so the AutoMap index built over it (guide.index) gains no
+// name the extra guides share with primary, and a channel mapped by name
+// keeps its mapping. primary wins every id it holds programmes for.
+//
+// Each guide is best effort, as the panel's fallback is: a failed fetch
+// keeps its last good copy (provider.extras), or adds nothing, and never
+// fails the guide. It returns the merged guide, want with the extra guides'
+// wanted ids added, and every channel of the extra guides.
+func (t *Tuner) withExtraGuides(ctx context.Context, p *provider, cfg Config, primary xmltv.Guide, want map[string]bool, src []wantSource, from time.Time) (xmltv.Guide, map[string]bool, []xmltv.Channel) {
+	if len(cfg.ExtraGuideURLs) == 0 {
+		return primary, want, nil
+	}
+	merged := primary
+	all := make(map[string]bool, len(want))
+	for id := range want {
+		all[id] = true
+	}
+	var every []xmltv.Channel
+	for i, tmpl := range cfg.ExtraGuideURLs {
+		var g xmltv.Guide
+		body, err := t.get(ctx, cfg, cfg.extraGuideURL(tmpl))
+		if err == nil {
+			g, err = xmltv.ParseFunc(body, func(chans []xmltv.Channel) map[string]bool {
+				return explicitIn(chans, src)
+			}, from, from.AddDate(0, 0, guideDays+1))
+			_ = body.Close()
+		}
+		p.mu.Lock()
+		if err != nil {
+			last := p.extras[tmpl]
+			p.mu.Unlock()
+			logging.FromContext(ctx).Warn("livetv: an extra guide failed; keeping its last good copy", "provider", label(p.key), "guide", i, "kept", last != nil, "err", iptv.RedactError(err))
+			if last == nil {
+				continue
+			}
+			g = *last
+		} else {
+			if p.extras == nil {
+				p.extras = map[string]*xmltv.Guide{}
+			}
+			p.extras[tmpl] = &g
+			p.mu.Unlock()
+		}
+		ids := explicitIn(g.Channels, src)
+		merged = fallbackGuide(merged, cutGuide(g, ids))
+		for id := range ids {
+			all[id] = true
+		}
+		every = append(every, g.Channels...)
+	}
+	return merged, all, every
+}
+
+// explicitIn is the ids of chans that src names by hand (spec.epg.channelID
+// on the provider's guide), never by tvg-id or name.
+func explicitIn(chans []xmltv.Channel, src []wantSource) map[string]bool {
+	byHand := map[string]bool{}
+	for _, s := range src {
+		if s.m != nil && s.m.Guide == GuideName {
+			byHand[s.m.ChannelID] = true
+		}
+	}
+	out := map[string]bool{}
+	for _, c := range chans {
+		if byHand[c.ID] {
+			out[c.ID] = true
+		}
+	}
+	return out
+}
+
+// withUnlisted is chans with every channel of more whose id chans does not
+// list, in more's order.
+func withUnlisted(chans, more []xmltv.Channel) []xmltv.Channel {
+	if len(more) == 0 {
+		return chans
+	}
+	listed := make(map[string]bool, len(chans))
+	for _, c := range chans {
+		listed[c.ID] = true
+	}
+	out := slices.Clone(chans)
+	for _, c := range more {
+		if !listed[c.ID] {
+			listed[c.ID] = true
+			out = append(out, c)
+		}
+	}
+	return out
 }
 
 // withPanelFallback adds the panel's own guide (xmltv.php) to a guideURL's

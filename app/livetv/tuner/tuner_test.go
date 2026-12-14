@@ -85,7 +85,28 @@ type provider struct {
 	// get_live_streams), "[]" unset; failStreams answers it 500.
 	streams     atomic.Pointer[string]
 	failStreams atomic.Bool
+	// failExtra answers the extra guide (extraGuideURL) 500.
+	failExtra atomic.Bool
 }
+
+// extraGuide is an extra guide (spec.extraGuideURLs), served gzipped: x,
+// the id news-e names by hand and the panel's guide lacks; bbc1.uk under a
+// title of its own, which the panel's guide wins; and sports1.ca, whose
+// display name is news-d's playlist name, which no channel may reach but by
+// hand.
+const extraGuide = `<?xml version="1.0" encoding="UTF-8"?>
+<tv generator-info-name="extra">
+  <channel id="x"><display-name>CA - Extra One</display-name></channel>
+  <channel id="bbc1.uk"><display-name>BBC One HD</display-name></channel>
+  <channel id="sports1.ca"><display-name>Sports 1</display-name></channel>
+  <programme start="20261007180000 +0000" stop="20261007190000 +0000" channel="x"><title>Extra Hour</title></programme>
+  <programme start="20261007190000 +0000" stop="20261007193000 +0000" channel="bbc1.uk"><title>The One Show (extra)</title></programme>
+  <programme start="20261007180000 +0000" stop="20261007190000 +0000" channel="sports1.ca"><title>Not Ours</title></programme>
+</tv>
+`
+
+// extraGuideURL is the fixture's extra guide, its password a placeholder.
+func extraGuideURL(p *provider) string { return p.srv.URL + "/extra/guide.xml.gz?key={password}" }
 
 func newProvider(t *testing.T) *provider {
 	m3uBody, err := os.ReadFile("../../../test/data/iptv/m3u_plus.m3u")
@@ -163,6 +184,14 @@ func newProvider(t *testing.T) *provider {
 				return
 			}
 			_, _ = w.Write(epgBody)
+		case r.URL.Path == "/extra/guide.xml.gz":
+			if r.URL.Query().Get("key") != "pass" || p.failExtra.Load() {
+				http.Error(w, "down", http.StatusInternalServerError)
+				return
+			}
+			zw := gzip.NewWriter(w)
+			_, _ = zw.Write([]byte(extraGuide))
+			_ = zw.Close()
 		case r.URL.Path == "/lists/user.m3u":
 			// An M3U provider's playlist URL, its {username} filled in.
 			if r.URL.Query().Get("key") != "pass" {
@@ -1145,6 +1174,92 @@ func TestAChangedGuideURLRefetchesTheGuideAlone(t *testing.T) {
 	assert.Equal(t, int32(1), p.count("/epg/user/guide.xml"))
 	assert.Equal(t, pl, p.count("/get.php"))
 	assert.Equal(t, ac, p.count("/player_api.php"))
+}
+
+// TestAnExtraGuideServesTheChannelsMappedToItByHand: spec.extraGuideURLs
+// are fetched beside the guide, gzip or plain, their placeholders filled
+// (owner, 2026-12-14: iptv-epg.org's GB and CA guides for Sky Sports, TSN
+// and Sportsnet). A channel whose spec.epg.channelID names one of their
+// ids reads it; the guide wins an id both hold; and no channel maps to one
+// of their channels by name, so a name the guides share leaves a mapping
+// as it was.
+func TestAnExtraGuideServesTheChannelsMappedToItByHand(t *testing.T) {
+	p := newProvider(t)
+	cfg := config(p.srv.URL)
+	cfg.ExtraGuideURLs = []string{extraGuideURL(p)}
+	// news-d, "Sports 1", on news-c's number in place of a duplicate: a
+	// channel the guide has no id or name for.
+	cfg.Channels = slices.DeleteFunc(slices.Clone(cfg.Channels), func(c tuner.ChannelConfig) bool { return c.Object == "news-c" })
+	for i := range cfg.Channels {
+		if cfg.Channels[i].Object == "news-d" {
+			cfg.Channels[i].Number = "1003"
+		}
+	}
+	h := start(t, newStore(t), cfg)
+	s := h.fetched(t)
+	assert.Equal(t, int32(1), p.count("/extra/guide.xml.gz"))
+	assert.False(t, s.Channels["news-d"].Duplicate)
+	assert.Empty(t, s.Guide.Error)
+	assert.Equal(t, tuner.GuideName+"/x", s.Channels["news-e"].Guide)
+	assert.NotEqual(t, tuner.GuideName+"/sports1.ca", s.Channels["news-d"].Guide, "an extra guide's channel is reached by hand alone")
+	_, b := h.get(t, "x", device(deviceB, "xmltv.xml"))
+	assert.Contains(t, b, ">Extra Hour<", "news-e names x, which only the extra guide holds")
+	_, a := h.get(t, "x", device(deviceA, "xmltv.xml"))
+	assert.Contains(t, a, ">The One Show<", "the guide wins an id both hold")
+	assert.NotContains(t, a+b, "(extra)")
+	assert.NotContains(t, a+b, "Not Ours")
+}
+
+// TestAFailedExtraGuideKeepsItsLastGoodCopy: an extra guide is best effort.
+// Failing at the first fetch it adds nothing and fails nothing; failing
+// later it keeps the copy last fetched.
+func TestAFailedExtraGuideKeepsItsLastGoodCopy(t *testing.T) {
+	p := newProvider(t)
+	p.failExtra.Store(true)
+	cfg := config(p.srv.URL)
+	cfg.ExtraGuideURLs = []string{extraGuideURL(p)}
+	h := start(t, newStore(t), cfg)
+	s := h.fetched(t)
+	assert.Empty(t, s.Guide.Error)
+	_, b := h.get(t, "x", device(deviceB, "xmltv.xml"))
+	assert.NotContains(t, b, ">Extra Hour<")
+
+	// Each fetch a minute on: a render keys the guide by its fetch time.
+	p.failExtra.Store(false)
+	h.clock.Add(int64(time.Minute))
+	cfg.Refresh = "1"
+	h.tn.Apply(cfg)
+	require.Eventually(t, func() bool {
+		_, b := h.get(t, "x", device(deviceB, "xmltv.xml"))
+		return strings.Contains(b, ">Extra Hour<")
+	}, 5*time.Second, 10*time.Millisecond)
+
+	p.failExtra.Store(true)
+	fetches := p.count("/extra/guide.xml.gz")
+	h.clock.Add(int64(time.Minute))
+	cfg.Refresh = "2"
+	h.tn.Apply(cfg)
+	require.Eventually(t, func() bool {
+		s, _ = h.tn.Snapshot(key)
+		return p.count("/extra/guide.xml.gz") > fetches && s.Guide.FetchedAt.Equal(now.Add(2*time.Minute))
+	}, 5*time.Second, 10*time.Millisecond)
+	time.Sleep(300 * time.Millisecond) // the render the fetch asks for
+	assert.Empty(t, s.Guide.Error)
+	_, b = h.get(t, "x", device(deviceB, "xmltv.xml"))
+	assert.Contains(t, b, ">Extra Hour<", "the last good copy")
+}
+
+// TestAnAddedExtraGuideRefetchesTheGuide: naming an extra guide changes the
+// guide's source, so it is fetched at once, as a changed guideURL is.
+func TestAnAddedExtraGuideRefetchesTheGuide(t *testing.T) {
+	p := newProvider(t)
+	cfg := config(p.srv.URL)
+	h := start(t, newStore(t), cfg)
+	h.fetched(t)
+	assert.Zero(t, p.count("/extra/guide.xml.gz"))
+	cfg.ExtraGuideURLs = []string{extraGuideURL(p)}
+	h.tn.Apply(cfg)
+	require.Eventually(t, func() bool { return p.count("/extra/guide.xml.gz") == 1 }, 5*time.Second, 10*time.Millisecond)
 }
 
 // TestACachedGuideOfAnotherSourceIsFetchedAgain: a restart whose guideURL

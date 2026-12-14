@@ -159,6 +159,10 @@ type provider struct {
 	// cut to the channels that guide lacks (fallbackGuide); kept for a
 	// fetch whose panel half fails.
 	panel *xmltv.Guide
+	// extras is each of spec.extraGuideURLs' guides as last fetched, by its
+	// URL as written: every channel, and the programmes of the ids wanted
+	// at that fetch; kept for a fetch whose extra guide fails.
+	extras map[string]*xmltv.Guide
 
 	account        AccountState
 	accountDue     bool

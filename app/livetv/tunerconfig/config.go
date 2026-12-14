@@ -56,6 +56,10 @@ type Config struct {
 	// it set, the panel's guide is still fetched, for the channels this one
 	// lacks (fallbackGuide).
 	GuideURL string
+	// ExtraGuideURLs is spec.extraGuideURLs, templates as GuideURL: further
+	// guides fetched beside it, for the channels whose ChannelConfig.Map
+	// names one of their ids (withExtraGuides).
+	ExtraGuideURLs []string `json:",omitempty"`
 	// Tuners overrides the account's max_connections; 0 uses it.
 	Tuners    int
 	UserAgent string

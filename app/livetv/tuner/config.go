@@ -86,6 +86,12 @@ func (c Config) GuideSource() string {
 	return expandURL(strings.TrimSpace(c.GuideURL), c.Username, c.Password)
 }
 
+// extraGuideURL is one of Config.ExtraGuideURLs with the account's
+// credentials put in.
+func (c Config) extraGuideURL(tmpl string) string {
+	return expandURL(strings.TrimSpace(tmpl), c.Username, c.Password)
+}
+
 // PanelGuideURL is the panel's own XMLTV guide, xmltv.php: the guide when
 // no GuideURL is set, else the fallback for channels that one lacks.
 func (c Config) PanelGuideURL() string { return c.endpoint("xmltv.php") }
@@ -98,6 +104,11 @@ func guideFingerprint(c Config) string {
 	src := "panel\x00" + accountFingerprint(c)
 	if c.GuideURL != "" {
 		src = "url+panel\x00" + strings.TrimSpace(c.GuideURL) + "\x00" + accountFingerprint(c)
+	}
+	// Only a provider naming extra guides adds them: every other cache
+	// keeps the fingerprint it was written under.
+	for _, u := range c.ExtraGuideURLs {
+		src += "\x00extra\x00" + strings.TrimSpace(u) //nolint:perfsprint // a handful of URLs, once per Apply
 	}
 	sum := sha256.Sum256([]byte(src))
 	return hex.EncodeToString(sum[:8])
