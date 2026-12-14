@@ -1638,8 +1638,10 @@ recorded here.
   missing. The entry below is the cause.
 - **A RAR set whose end blocks never say "another volume follows" stops
   the decoder at the first volume (2026-12-14, same request; the fix is
-  a fork of the decoder, built and tested locally, NOT published, not in
-  go.mod, not on talos: it waits on the owner's word).** One `BODY` each
+  a fork of the decoder, `github.com/mediactl/rardecode/v2
+  v2.4.6-clustarr.1`, replaced in go.mod and offered upstream as
+  nwaples/rardecode#79 on the owner's "Yes"; kind proof owed).** One
+  `BODY` each
   for the first and last article of four of the DHD set's volumes,
   decoded in a throwaway pod: main header flags 0x0101 (volume, first
   volume, old numbering), file header 0x80c2 (split after), 49,999,861
@@ -1654,17 +1656,13 @@ recorded here.
   the tag in go.mod and has no issue for it. The fix: a multi-volume
   archive's end block means "next volume" when the last file block read
   is split after (a few lines of `archive15.go`, and a missing next
-  volume is then its open error). It is commit 558a03e on branch
-  `clustarr/v2.4.6` of a clone at `~/.cache/clustarr-forks/rardecode`,
-  with two tests of its own (falsified); the engine's test for the shape
-  is `~/.cache/clustarr-forks/land/rarend_test.go`
-  (`TestASetWhoseEndBlocksNeverSayAnotherVolumeFollowsIsUnpacked`: fails
-  on v2.4.6 with talos's message, passes with the fork through a scratch
-  `-modfile`, as does the engine's whole suite). Owed, each on the
-  owner's word: publish `mediactl/rardecode` at a tag, open the PR
-  upstream, replace it in go.mod with the test, roll. Until then both
-  listings of the post fail the same way each time they are grabbed, as
-  `writeError` (every article arrives), two hours apart. **How the cause
+  volume is then its open error), with two tests of its own in the fork
+  (falsified). The engine's test for the shape is
+  `TestASetWhoseEndBlocksNeverSayAnotherVolumeFollowsIsUnpacked`
+  (rarend_test.go: `storedRarVolumes` with the set's own end block; on
+  v2.4.6 it fails with talos's message). Both listings of the post failed
+  the same way each time they were grabbed, as `writeError` (every
+  article arrives), and each stays held for two hours after. **How the cause
   was found, and what would have found it first:** the failing volume's
   own bytes. `unexpected end of archive` has two ways in
   (`volume.go`: no end block and no next file; an end block that says

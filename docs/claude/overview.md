@@ -145,6 +145,15 @@ Not offered upstream yet: nats-io asks that a PR be in the author's own
 words and signed off under a legal name, so the owner opens it, from the
 fork's branch `fblk-miss-check-last-block` (the same commit on upstream's
 main).
+rardecode is the fourth (`github.com/mediactl/rardecode/v2
+v2.4.6-clustarr.N`, branch `clustarr/v2.4.6`; owner, 2026-12-14: "Yes" to
+the fork, the tag and the PR): v2.4.6, upstream's head, plus one commit, a
+multi-volume archive's end block meaning "next volume" when the last file
+block read is split after, whatever the block's own flag says
+(`docs/claude/gotchas.md`, "A RAR set whose end blocks never say ...").
+Offered upstream as nwaples/rardecode#79 from the fork's branch
+`volume-end-not-last-flag`; drop the replace at the first upstream release
+that carries it.
 anacrolix/torrent is upstream's again since 2026-11-26, at a commit of its
 master and not a release (`v1.63.1-0.20261126050437-7ed5d797828d`; owner,
 2026-11-26: "Pin upstream master by pseudo-version", over a fork rebased on
