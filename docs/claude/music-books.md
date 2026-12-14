@@ -489,7 +489,8 @@ with the plan's per-task "Done" notes naming every leftover). The shape:
     was falsified: the old parser, no title-with-group reading, the
     scanner's single reading.
 - **A book's release is also read against the book searched for
-  (2026-12-14). Built, not deployed.** Owner: "Determine why audiobook
+  (2026-12-14). Live on talos since 08:20Z (Helm revision 383,
+  `sha-5ae9134`); kind proof owed.** Owner: "Determine why audiobook
   searches for \"Harry Potter and the Goblet of Fire (Full-Cast Edition)\"
   return no results", then "The name parser for audiobooks/books should be
   as robust as movies/tv". Five Full-Cast Editions were wanted on talos and
@@ -581,6 +582,24 @@ with the plan's per-task "Done" notes naming every leftover). The shape:
     wait (`waitIndex`). No planner version is raised: no pass writes
     differently. The wanted audiobooks are searched on their backoff or by
     the ui's Search.
+  - **On talos (2026-12-14, owner: "Yes" to push and roll).** Revision 383
+    at 08:20:40Z; the manager's indexer rebuilt the Audiobook indexes
+    (9 rows, 4 s) and built the Book one (158 rows, 6 s), and the events
+    agent found its sixteen live. Within five minutes, by the searches the
+    manager owed and the ui's Search for two: Goblet of Fire, Order of the
+    Phoenix, Half-Blood Prince and Deathly Hallows imported (three m4b of
+    about 1 GB, forty mp3), The Hobbit imported as the FLAC of 2020 (114
+    parts, 3.1 GB; its search answered 16 releases and approved 5).
+    Sorcerer's Stone was grabbed three times and each was blocklisted, the
+    engine reporting missing articles: the one post of it is incomplete on
+    every provider. Prisoner of Azkaban's search answered nothing, as
+    above. Plex had not scanned the new folders when this was written.
+  - **Seen there, not this change's.** The Hobbit landed under `J. R. R.
+    Tolkien/` (Audible's spelling) while the author's row holds `J.R.R.
+    Tolkien/`, where The Silmarillion was put by hand: two folders, so two
+    artists in Plex. nzb-life holds the Full-Cast first book under its
+    British title ("Philosopher's Stone"), which is another Audible item
+    and no title of the American one.
   - **Not covered.** The root scan still reads a name by its shape alone
     (`rescan.MatchBook`; the scanner never guesses). nzbgeek answers
     neither request for the one Full-Cast Prisoner of Azkaban it holds
