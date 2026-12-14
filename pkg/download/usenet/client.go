@@ -1311,10 +1311,16 @@ func failureReason(ctx context.Context, err error) commonv1alpha1.DownloadFailur
 // Left as they were, since nothing there says the release is at fault: a
 // failure that is the filesystem's (localUnpackFault), a stopped job, and
 // any failure of an archive nothing is missing from, or that par2 found or
-// made whole.
+// made whole. The last is the decoder's account of an archive that was
+// fetched entire, and says so ([download.ErrUnpackRefused]): its reason is
+// writeError still, and until 2026-12-14 a person read "the files could not
+// be written" for a set whose volumes were numbered wrongly.
 func (j *job) unpackFailure(ctx context.Context, err error, whole bool) error {
-	if whole || ctx.Err() != nil || localUnpackFault(err) || !j.failedInsideArchive() {
+	if ctx.Err() != nil || localUnpackFault(err) {
 		return err
+	}
+	if whole || !j.failedInsideArchive() {
+		return fmt.Errorf("%w: %w", download.ErrUnpackRefused, err)
 	}
 	return fmt.Errorf("%w: %d of %d articles are on no server asked, and the archive does not unpack without them: %w",
 		ErrUnrecoverable, j.failedArticles(), j.nzb.TotalSegments, err)

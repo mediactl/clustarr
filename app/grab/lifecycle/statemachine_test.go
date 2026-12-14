@@ -18,6 +18,7 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 package lifecycle_test
 
 import (
+	"fmt"
 	"testing"
 	"time"
 
@@ -30,6 +31,7 @@ import (
 	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
 	downloadv1alpha1 "github.com/mediactl/clustarr/api/download/v1alpha1"
 	"github.com/mediactl/clustarr/app/grab/lifecycle"
+	"github.com/mediactl/clustarr/pkg/download"
 	"github.com/mediactl/clustarr/pkg/events/schema"
 )
 
@@ -403,6 +405,37 @@ func TestEveryRowOfTheStateMachine(t *testing.T) {
 		nextCheck: func(t *testing.T, p lifecycle.Plan) {
 			assert.Empty(t, p.Blocks)
 			assert.Empty(t, p.Redownloads, "a local fault is no evidence against the release (Radarr)")
+		},
+	}, {
+		// "The Incal 001 [2001] 1" on talos, 2026-12-14: a set numbered
+		// wrongly, refused by the decoder, read "the files could not be
+		// written". The engine's words stand for the reason's.
+		name: "Downloading -> Failed on an archive its decoder refused: the engine's words are the entry's",
+		view: func() lifecycle.View {
+			e := entry(commonv1.DownloadPhaseDownloading)
+			tr := failedRecord(e, commonv1.DownloadFailureWriteError)
+			tr.Record.Message = fmt.Errorf("%w: usenet: open rar Rel.part01.rar: rardecode: bad volume number", download.ErrUnpackRefused).Error()
+			return view([]catalogv1alpha1.DownloadEntry{e}, tr)
+		},
+		check: func(t *testing.T, p lifecycle.Plan) {
+			t.Helper()
+			e := only(p)
+			assert.Equal(t, commonv1.DownloadPhaseFailed, e.Phase)
+			assert.Equal(t, commonv1.DownloadFailureWriteError, e.FailureReason)
+			assert.Equal(t, "the archive could not be unpacked: usenet: open rar Rel.part01.rar: rardecode: bad volume number", e.Message)
+			assert.Nil(t, e.Block)
+		},
+	}, {
+		name: "Downloading -> Failed on a write the filesystem refused: the reason alone",
+		view: func() lifecycle.View {
+			e := entry(commonv1.DownloadPhaseDownloading)
+			tr := failedRecord(e, commonv1.DownloadFailureWriteError)
+			tr.Record.Message = "usenet: write /scratch/tv/0a1b/_UNPACK_/Rel.mkv: input/output error"
+			return view([]catalogv1alpha1.DownloadEntry{e}, tr)
+		},
+		check: func(t *testing.T, p lifecycle.Plan) {
+			t.Helper()
+			assert.Equal(t, "the engine reported writeError", only(p).Message)
 		},
 	}, {
 		name: "Downloading -> Blocklisted stalled after the client's stallTimeout without progress",

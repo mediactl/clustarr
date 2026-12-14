@@ -35,8 +35,14 @@ import (
 // and every other release was UnableToParse. The year stays required: it
 // is what tells two volumes of one title apart, a release without it is
 // any of them, and a TPB's "Vol. 01" collects issues it does not name.
+//
+// The year is read in square brackets as in round ones. An indexer lists a
+// post's "(2001)" as "[2001]" ("The Incal 006 [2001]", "The Incal 002
+// [2001] 1", "The Incal 004 [2001] [humanoids] [nuther]"), and with round
+// brackets alone every issue of The Incal a search returned was
+// UnableToParse (talos, 2026-12-14: 100 of 100, then 23 of 23).
 var comicIssueRegex = mustCompile(
-	`(?<series>.+?)(?<!\b(?:vol\.?|volume|tpb|book))\s#?(?<issue>\d{1,4}(?:\.\d{1,2})?)(?:\s\(of\s\d{1,4}\))?\s\((?<year>\d{4})\)`,
+	`(?<series>.+?)(?<!\b(?:vol\.?|volume|tpb|book))\s#?(?<issue>\d{1,4}(?:\.\d{1,2})?)(?:\s\(of\s\d{1,4}\))?\s[(\[](?<year>\d{4})[)\]]`,
 	regexp2.IgnoreCase,
 )
 
