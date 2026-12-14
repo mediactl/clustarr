@@ -141,6 +141,36 @@ func TestAutoMap(t *testing.T) {
 	assert.False(t, ok)
 }
 
+// TestLooseMapFindsTheOneChannelOfACleanedName: iptv-epg.org names its
+// channels "<Channel>.<country or source>" under display names such as
+// "US - FilmRise Action", and argon-tv's playlist carries no tvg-id since
+// 2026-12-13, so the lineup's cleaned name is matched to an id's stem or a
+// display name with case, spaces and punctuation dropped. A name two
+// channels share, or one of two letters, finds none.
+func TestLooseMapFindsTheOneChannelOfACleanedName(t *testing.T) {
+	ix := xmltv.NewIndex(map[string]xmltv.Guide{"main": {Channels: []xmltv.Channel{
+		{ID: "FilmRiseAction.us", DisplayNames: []string{"US - FilmRise Action"}},
+		{ID: "CrimeAndJustice.paramount+", DisplayNames: []string{"PARAMOUNT+ - Crime & Justice"}},
+		{ID: "Survivor.paramount+", DisplayNames: []string{"PARAMOUNT+ - Survivor"}},
+		{ID: "Survivor.pluto", DisplayNames: []string{"PLUTO - Survivor"}},
+		{ID: "tsn1.ca", DisplayNames: []string{"TSN 1"}},
+		{ID: "T2.us", DisplayNames: []string{"T2"}},
+	}}})
+	for name, want := range map[string]string{
+		"FILMRISE ACTION":   "FilmRiseAction.us",
+		"Crime and Justice": "CrimeAndJustice.paramount+",
+		"CRIME & JUSTICE":   "CrimeAndJustice.paramount+",
+		"TSN 1":             "tsn1.ca",
+		"SURVIVOR":          "", // two services' channels: which one is meant is unknown
+		"T2":                "", // too short to tell
+		"FILMRISE":          "",
+	} {
+		m, ok := ix.LooseMap(name)
+		assert.Equal(t, want != "", ok, name)
+		assert.Equal(t, want, m.ChannelID, name)
+	}
+}
+
 type repeat struct {
 	b []byte
 	n int64

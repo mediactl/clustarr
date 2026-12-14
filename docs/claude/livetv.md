@@ -91,7 +91,16 @@ The tuner fetches three things from the panel:
   panel's own xmltv.php is still fetched beside it, as a fallback for the
   channels that guide lacks or has no programme for (owner, 2026-10-27:
   Adult Swim and eight more), so such a channel keeps its panel guide id;
-  the fallback's failure keeps its last good copy and is no guide error. A
+  the fallback's failure keeps its last good copy and is no guide error.
+  The served guide keeps only the panel channels wanted at the fetch, so
+  the tuner also keeps the panel's every channel id and name (`guide.panel`,
+  in the guide cache as `panel`), and a channel made active later whose
+  guide only the panel holds makes the guide due at once (owner,
+  2026-12-13: TSN, Sportsnet and Sky Sports, added at 19:07Z, kept
+  placeholder guides that the 12:39Z fetch had cut, until the next day's).
+  Every panel id the active channels map to counts as wanted, with
+  programmes or none, the last good list's on a failed fetch, so neither a
+  panel lacking a channel nor a panel down refetches at each change. A
   programme the guide already gives an image and a Movie or Series
   category is not looked up for artwork;
 - the stream list, `player_api.php?action=get_live_streams`, after each
@@ -103,7 +112,16 @@ The tuner fetches three things from the panel:
   tvg-id nor name takes its own stream's id, then the id of an admitted
   entry of the same trimmed name (`tuner/twins.go`, `lineup.NameKey`: the
   lineup keeps the HD entry while only the 720p one may carry the id). A
-  failed list keeps the last ids; the playlist cache carries them;
+  failed list keeps the last ids; the playlist cache carries them. Last, a
+  channel takes the one guide channel whose id stem or display name is its
+  lineup name with case, spaces and punctuation dropped
+  (`xmltv.Index.LooseMap`; owner, 2026-12-13, after argon-tv's
+  reorganisation: "USA: FILMRISE ACTION [1080p]" never matched by name,
+  and iptv-epg.org's `FilmRiseAction.us` is "US - FilmRise Action"); a
+  name two channels share (`Survivor.pluto`, `Survivor.paramount+`) or one
+  under three characters maps to none. A single-show channel of another
+  service (CINEMANIA's Bar Rescue against Pluto's) would read the other's
+  episodes: such a channel is pinned with `spec.epg.dummy`;
 - the account, `player_api.php`. Its `max_connections` is the tuner limit
   unless `tuners` overrides it; `status.account` shows its status, expiry
   and connections. It is fetched every hour, and a report that moved is the
@@ -666,7 +684,16 @@ when it found any, and the cache is the `programme-art/<ns>/<name>` object
 itself** (owner, 2026-10-27): the IPTVChannel's own `spec.logo`, else its
 guide channel's `<icon>` (iptv-epg.org's colour logos made for a dark
 guide, or the panel's picon for a channel only the panel's guide holds),
-else the playlist's `tvg-logo`. PMS 1.43.5 refuses private and link-local
+else the playlist's `tvg-logo` -- unless that is the provider's stand-in
+for none: one image as the playlist logo of at least 8 placed channels
+with no other logo in at least 4 playlist groups (owner, 2026-12-13:
+argon-tv's round US-flag badge, 188 channels in 12 groups under a URL
+each; a network's shared logo, CINEMANIA's or TSN 1-5's, stays in one or
+two groups). The logo pass learns each such logo's digest from the store
+and judges them (`placeholderLogos`, `tuner/logo.go`), renders again when
+the answer moves, and the render record carries the answer
+(`placeholderLogos`) so a start's first render leaves out what the last
+build did. PMS 1.43.5 refuses private and link-local
 addresses as an image's destination, so the tuner's own processed copy is
 in no guide until a loopback base exists; **the tuner still serves it**
 (`app/livetv/tuner/logo.go`, `logos/<number>.png` under every device and

@@ -34,6 +34,7 @@ import (
 	"net/url"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -980,6 +981,65 @@ func TestAChannelTakesItsTwinsPanelGuideID(t *testing.T) {
 	assert.Equal(t, tuner.GuideName+"/news.uk", s.Channels["court"].Guide)
 }
 
+// TestAChannelAddedLaterReadsThePanelsGuideAtOnce: beside a guideURL's
+// guide the panel's own keeps only the channels wanted at its fetch, so a
+// channel made active afterwards whose guide only the panel holds asks for
+// the guide again at once (owner, 2026-12-13: TSN, Sportsnet and Sky Sports,
+// added at 19:07Z, kept placeholder guides that the 12:39Z fetch had left
+// out until the next day's). A change that wants nothing new fetches
+// nothing.
+func TestAChannelAddedLaterReadsThePanelsGuideAtOnce(t *testing.T) {
+	p := newProvider(t)
+	cfg := courtConfig(p, filter.Rule{Type: "groupTitle", Match: "US", Enabled: true},
+		filter.Rule{Type: "groupTitle", Match: "UK | Entertainment", Enabled: true})
+	cfg.GuideURL = guideURL(p)
+	cfg.Channels = []tuner.ChannelConfig{
+		{Object: "news-a", Key: "t:bbc1.uk", Number: "1001", Name: "BBC One", Active: true},
+		{Object: "court", Key: m3u.NameKey("US", "TV: Court  [1080p]"), Number: "1002"}, // news.uk, the panel's alone
+	}
+	h := start(t, newStore(t), cfg)
+	h.fetched(t)
+	require.Equal(t, int32(1), p.count("/xmltv.php"))
+
+	cfg.Channels[1].Active = true
+	h.tn.Apply(cfg)
+	require.Eventually(t, func() bool {
+		s, _ := h.tn.Snapshot(key)
+		return s.Channels["court"].Guide == tuner.GuideName+"/news.uk"
+	}, 5*time.Second, 10*time.Millisecond, "the court channel reads the panel's news.uk")
+	assert.Equal(t, int32(2), p.count("/xmltv.php"))
+	assert.Equal(t, int32(2), p.count("/epg/user/guide.xml"))
+	_, guide := h.get(t, "x", device(deviceA, "xmltv.xml"))
+	assert.Contains(t, guide, ">Bulletin<")
+
+	cfg.Tuners = 3
+	h.tn.Apply(cfg)
+	require.Eventually(t, func() bool { s, _ := h.tn.Snapshot(key); return s.Tuners == 3 }, 5*time.Second, 10*time.Millisecond)
+	time.Sleep(100 * time.Millisecond)
+	assert.Equal(t, int32(2), p.count("/epg/user/guide.xml"), "nothing new is wanted: no fetch")
+}
+
+// TestAChannelMapsByItsLineupNameWhenNothingElseDoes: a channel whose entry
+// has no tvg-id, no guide id and no name a guide lists takes the one guide
+// channel whose id stem or display name is its lineup name with case,
+// spaces and punctuation dropped (owner, 2026-12-13: argon-tv's playlist
+// carries no tvg-id since its reorganisation, and "USA: FILMRISE ACTION
+// [1080p]" is iptv-epg.org's FilmRiseAction.us). A name no channel has keeps
+// the placeholder guide.
+func TestAChannelMapsByItsLineupNameWhenNothingElseDoes(t *testing.T) {
+	for name, want := range map[string]string{"News": tuner.GuideName + "/news.uk", "Sports Extra": "dummy/60"} {
+		p := newProvider(t)
+		cfg := config(p.srv.URL)
+		cfg.Channels = []tuner.ChannelConfig{
+			{Object: "news-a", Key: "t:bbc1.uk", Number: "1001", Name: "BBC One", Active: true},
+			{Object: "misc", Key: m3u.NameKey("Misc", "No Attributes"), Number: "1004", Name: name, Active: true},
+		}
+		h := start(t, newStore(t), cfg)
+		s := h.fetched(t)
+		assert.Equal(t, want, s.Channels["misc"].Guide, name)
+	}
+}
+
 // TestAFailedStreamListIsNoPlaylistFailure: the playlist is served as
 // fetched and the channel keeps its placeholder guide; the ids of an
 // earlier fetch stay (TestTheStreamListsIDsOutliveAFailedFetch).
@@ -1455,6 +1515,93 @@ func TestALogoThatFailsWaitsAnHourBeforeItIsFetchedAgain(t *testing.T) {
 	cfg.Tuners = 4
 	h.tn.Apply(cfg)
 	require.Eventually(t, func() bool { return hits("/gone.png") == 2 }, 5*time.Second, 10*time.Millisecond, "asked again after the hour")
+}
+
+// standInConfig is a lineup of eight channels whose playlist logos are one
+// image under eight URLs, served by a logo host of its own, the channels'
+// entries spread over the given groups in turn; none has a guide.
+func standInConfig(t *testing.T, p *provider, groups ...string) (tuner.Config, *httptest.Server) {
+	t.Helper()
+	img := image.NewNRGBA(image.Rect(0, 0, 40, 20))
+	for y := range 20 {
+		for x := range 40 {
+			img.SetNRGBA(x, y, color.NRGBA{R: 178, G: 34, B: 52, A: 255})
+		}
+	}
+	var b bytes.Buffer
+	require.NoError(t, png.Encode(&b, img))
+	flag := b.Bytes()
+	logos := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "image/png")
+		_, _ = w.Write(flag)
+	}))
+	t.Cleanup(logos.Close)
+	cfg := config(p.srv.URL)
+	cfg.Filters, cfg.Channels = nil, nil
+	var extra strings.Builder
+	for i := range 8 {
+		group := groups[i%len(groups)]
+		name := fmt.Sprintf("Stand In %d", i+1)
+		fmt.Fprintf(&extra, "#EXTINF:-1 tvg-logo=\"%s/logo.php?k=%d\" group-title=\"%s\",%s\nhttp://provider.example/live/user/pass/%d.ts\n",
+			logos.URL, i, group, name, 3001+i)
+		cfg.Channels = append(cfg.Channels, tuner.ChannelConfig{
+			Object: fmt.Sprintf("in-%d", i+1), Key: m3u.NameKey(group, name), Number: strconv.Itoa(1001 + i), Active: true,
+		})
+	}
+	for _, g := range groups {
+		cfg.Filters = append(cfg.Filters, filter.Rule{Type: "groupTitle", Match: g, Enabled: true})
+	}
+	s := extra.String()
+	p.extraPlaylist.Store(&s)
+	return cfg, logos
+}
+
+// guides is every block's guide of the fixture's two devices, one string.
+func (h *harness) guides(t *testing.T) string {
+	t.Helper()
+	_, a := h.get(t, "x", device(deviceA, "xmltv.xml"))
+	_, b := h.get(t, "x", device(deviceB, "xmltv.xml"))
+	return a + b
+}
+
+// TestTheProvidersStandInLogoIsNone: one image as the playlist logo of many
+// channels in unrelated groups is the provider's stand-in for none (owner,
+// 2026-12-13: argon-tv's round US-flag badge, the logo of 188 channels in
+// 12 groups under a URL each, showed in Plex for every channel no guide gave
+// a logo). No guide names it, and a restart's first render leaves it out
+// as the last build did, building the same guides. A network's logo on its
+// channels of one group stays (the 24 CINEMANIA channels').
+func TestTheProvidersStandInLogoIsNone(t *testing.T) {
+	t.Run("many groups", func(t *testing.T) {
+		p := newProvider(t)
+		cfg, logos := standInConfig(t, p, "G1", "G2", "G3", "G4")
+		store := newStore(t)
+		h := start(t, store, cfg)
+		h.fetched(t)
+		require.Eventually(t, func() bool { return !strings.Contains(h.guides(t), logos.URL) }, 5*time.Second, 10*time.Millisecond)
+		_, m3uBody := h.get(t, "x", device(deviceB, "playlist.m3u"))
+		assert.NotContains(t, m3uBody, logos.URL)
+		s, _ := h.tn.Snapshot(key)
+
+		h2 := start(t, store, cfg)
+		s2 := h2.fetched(t)
+		assert.Equal(t, s.Blocks, s2.Blocks, "the restart's first render builds what the last one did")
+	})
+	t.Run("one group", func(t *testing.T) {
+		p := newProvider(t)
+		cfg, logos := standInConfig(t, p, "Network")
+		store := newStore(t)
+		h := start(t, store, cfg)
+		h.fetched(t)
+		for i := range 8 {
+			require.Eventually(t, func() bool {
+				_, err := store.Info(context.Background(), livetvstore.LogoObject(key, fmt.Sprintf("%s/logo.php?k=%d", logos.URL, i)))
+				return err == nil
+			}, 5*time.Second, 10*time.Millisecond)
+		}
+		time.Sleep(200 * time.Millisecond)
+		assert.Contains(t, h.guides(t), logos.URL+"/logo.php?k=0")
+	})
 }
 
 // m3uConfig is config's lineup on an M3U provider: a playlist URL naming

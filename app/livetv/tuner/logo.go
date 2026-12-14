@@ -28,6 +28,7 @@ import (
 	_ "image/jpeg"
 	"image/png"
 	"io"
+	"maps"
 	"net/http"
 	"sync"
 	"time"
@@ -133,12 +134,18 @@ func logoMeta(name, source string) events.ObjectMeta {
 	return m
 }
 
-// prefetchLogos stores every logo of sources the store does not hold yet
-// (the design's §6, for the ui, which never fetches a provider's image
-// itself): one pass per provider at a time, logoPrefetchWidth fetches at
-// once, a source that failed within logoRetry passed over.
-func (t *Tuner) prefetchLogos(p *provider, sources map[string]bool) {
-	if t.o.Store == nil || len(sources) == 0 {
+// prefetchLogos stores every logo of sources and of playlist the store
+// does not hold yet (the design's §6, for the ui, which never fetches a
+// provider's image itself): one pass per provider at a time,
+// logoPrefetchWidth fetches at once, a source that failed within
+// logoRetry passed over. sources are the logos the lineup names; playlist
+// is the playlist logo of each placed channel with no logo of its own and no
+// guide icon, by its entry's group, which the pass then judges for the
+// provider's stand-in (placeholderLogos) and, when the answer moved,
+// renders again. Those are the logos the lineup named before any was
+// judged, so judging fetches none it would not have.
+func (t *Tuner) prefetchLogos(p *provider, sources map[string]bool, playlist map[string]string) {
+	if t.o.Store == nil || len(sources)+len(playlist) == 0 {
 		return
 	}
 	p.mu.Lock()
@@ -148,16 +155,31 @@ func (t *Tuner) prefetchLogos(p *provider, sources map[string]bool) {
 	}
 	p.fetching["logos"] = true
 	now := t.o.Now()
+	all := maps.Clone(sources)
+	if all == nil {
+		all = map[string]bool{}
+	}
+	for s := range playlist {
+		all[s] = true
+	}
 	var todo []string
-	for s := range sources {
+	for s := range all {
 		if at, ok := p.logoMisses[s]; ok && now.Sub(at) < logoRetry {
 			continue
 		}
 		todo = append(todo, s)
 	}
 	for s := range p.logoMisses {
-		if !sources[s] {
+		if !all[s] {
 			delete(p.logoMisses, s)
+		}
+	}
+	// The digests learnt before, of the playlist logos still placed.
+	var mu sync.Mutex
+	digests := make(map[string]string, len(playlist))
+	for s, d := range p.logoDigests {
+		if _, ok := playlist[s]; ok {
+			digests[s] = d
 		}
 	}
 	p.mu.Unlock()
@@ -167,10 +189,24 @@ func (t *Tuner) prefetchLogos(p *provider, sources map[string]bool) {
 		p.mu.Unlock()
 	}()
 
+	// learn records a playlist logo's digest as the store holds it.
+	learn := func(s string, info events.ObjectInfo) {
+		if _, ok := playlist[s]; !ok || info.Digest == "" {
+			return
+		}
+		mu.Lock()
+		digests[s] = info.Digest
+		mu.Unlock()
+	}
 	sem := make(chan struct{}, logoPrefetchWidth)
 	var wg sync.WaitGroup
 	for _, s := range todo {
-		if _, err := t.o.Store.Info(t.base, livetvstore.LogoObject(p.key, s)); err == nil {
+		if _, known := digests[s]; known {
+			continue // in the store: its digest was read from there
+		}
+		name := livetvstore.LogoObject(p.key, s)
+		if info, err := t.o.Store.Info(t.base, name); err == nil {
+			learn(s, info)
 			continue
 		}
 		wg.Add(1)
@@ -183,10 +219,82 @@ func (t *Tuner) prefetchLogos(p *provider, sources map[string]bool) {
 				p.logoMisses[s] = t.o.Now()
 				p.mu.Unlock()
 				t.logger().Info("livetv: a channel logo could not be stored", "provider", label(p.key), "err", err.Error())
+				return
+			}
+			if info, err := t.o.Store.Info(t.base, name); err == nil {
+				learn(s, info)
 			}
 		}()
 	}
 	wg.Wait()
+
+	placeholders := placeholderLogos(playlist, digests)
+	p.mu.Lock()
+	p.logoDigests = digests
+	changed := !p.removed && !maps.Equal(placeholders, p.logoPlaceholders)
+	if changed {
+		p.logoPlaceholders = placeholders
+	}
+	p.mu.Unlock()
+	if changed {
+		t.logger().Info("livetv: the provider's stand-in logos moved", "provider", label(p.key), "placeholders", len(placeholders))
+		t.scheduleRender(p, renderLogos)
+	}
+}
+
+// A playlist logo is the provider's stand-in for none when the same image
+// is the playlist logo of at least logoPlaceholderChannels placed channels
+// with no other logo, in at least logoPlaceholderGroups playlist groups (owner, 2026-12-13: since its
+// reorganisation argon-tv serves one round US-flag badge as the logo of
+// 188 channels in 12 groups, from a URL of its own per channel, and Plex
+// showed the flag for each channel no guide gave a logo). A logo a network's
+// channels share stays one: the 24 CINEMANIA channels' or TSN 1 to 5's
+// image is in one group, and no shared image but the flag was in more than
+// two on talos.
+const (
+	logoPlaceholderChannels = 8
+	logoPlaceholderGroups   = 4
+)
+
+// placeholderLogos is the playlist logos (each source's entry group) whose
+// image (digests, by source) is the provider's stand-in for none.
+func placeholderLogos(playlist, digests map[string]string) map[string]bool {
+	type share struct {
+		sources []string
+		groups  map[string]bool
+	}
+	byDigest := map[string]*share{}
+	for s, group := range playlist {
+		d := digests[s]
+		if d == "" {
+			continue
+		}
+		sh := byDigest[d]
+		if sh == nil {
+			sh = &share{groups: map[string]bool{}}
+			byDigest[d] = sh
+		}
+		sh.sources = append(sh.sources, s)
+		sh.groups[group] = true
+	}
+	out := map[string]bool{}
+	for _, sh := range byDigest {
+		if len(sh.sources) >= logoPlaceholderChannels && len(sh.groups) >= logoPlaceholderGroups {
+			for _, s := range sh.sources {
+				out[s] = true
+			}
+		}
+	}
+	return out
+}
+
+// setOf is a set of xs.
+func setOf(xs []string) map[string]bool {
+	out := make(map[string]bool, len(xs))
+	for _, x := range xs {
+		out[x] = true
+	}
+	return out
 }
 
 func writeLogo(w http.ResponseWriter, b []byte) {

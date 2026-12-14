@@ -70,6 +70,11 @@ type renderRecord struct {
 	// ByNumber is the grid key whose programmes each channel took, by
 	// channel number (mergeGrids' answer).
 	ByNumber map[string]string `json:"byNumber,omitempty"`
+	// PlaceholderLogos are the playlist logos the build took for none
+	// (placeholderLogos), so a start's first render leaves out what the last
+	// build did before a logo pass has judged them again, and builds
+	// nothing new.
+	PlaceholderLogos []string `json:"placeholderLogos,omitempty"`
 }
 
 // blockRecord is one block's guide: its object, the hash of its bytes, and

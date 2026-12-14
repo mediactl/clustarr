@@ -87,8 +87,11 @@ func (tw *twins) of(e m3u.Entry) []string {
 
 // autoMap finds an unmapped channel's guide channel: by its own entry's
 // tvg-id or name (xmltv.AutoMap), else by the first of ids (twins.of) the
-// guides hold.
-func autoMap(ix *xmltv.Index, tvgID, name string, twinIDs []string) (xmltv.Mapping, bool) {
+// guides hold, else by its name in the lineup, cleaned, as the one guide
+// channel of that name (xmltv.Index.LooseMap; owner, 2026-12-13: argon-tv's
+// playlist names no tvg-id since its reorganisation, and its raw names,
+// "USA: FILMRISE ACTION [1080p]", match no guide's).
+func autoMap(ix *xmltv.Index, tvgID, name string, twinIDs []string, lineupName string) (xmltv.Mapping, bool) {
 	if m, ok := ix.AutoMap(tvgID, name); ok {
 		return m, true
 	}
@@ -96,6 +99,9 @@ func autoMap(ix *xmltv.Index, tvgID, name string, twinIDs []string) (xmltv.Mappi
 		if m, ok := ix.AutoMap(id, ""); ok {
 			return m, true
 		}
+	}
+	if lineupName != "" {
+		return ix.LooseMap(lineupName)
 	}
 	return xmltv.Mapping{}, false
 }

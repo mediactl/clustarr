@@ -102,7 +102,7 @@ func guided(t *testing.T, tn *Tuner, cfg Config, at time.Time) *provider {
 	p.playlist.Hash, p.playlist.FetchedAt = "playlist-1", at
 	p.guide = guide{g: g, loaded: true, index: guideIndex(g), wanted: map[string]bool{"a": true}, state: guideState(g, at), next: at.Add(time.Hour)}
 	p.mu.Unlock()
-	tn.putGuideCache(context.Background(), p, cfg, g, map[string]bool{"a": true}, at)
+	tn.putGuideCache(context.Background(), p, cfg, g, map[string]bool{"a": true}, nil, at)
 	return p
 }
 

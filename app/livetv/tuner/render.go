@@ -115,6 +115,7 @@ func (t *Tuner) render(p *provider) {
 	cfg, cfgGen := p.cfg, p.cfgGen
 	fetched := p.playlistFetched
 	last := p.rendered
+	placeholders := p.logoPlaceholders // replaced whole, never written in place
 
 	cands := filter.Candidates(p.entries, cfg.Filters)
 	candidate := make(map[string]m3u.Entry, len(cands))
@@ -157,6 +158,7 @@ func (t *Tuner) render(p *provider) {
 	streams := map[string]string{}
 	languages := map[string]string{}
 	logoSources := map[string]string{}
+	playlistLogos := map[string]string{} // the playlist logos channels would show, by entry group
 	states := make(map[string]ChannelState, len(chans))
 	taken := map[string]bool{}
 	var plexChans []plexguide.Channel
@@ -198,7 +200,7 @@ func (t *Tuner) render(p *provider) {
 			m := *ch.Map
 			lc.Map = &m
 		case ch.DummyMinutes == 0:
-			if m, ok := autoMap(ix, e.TvgID, e.Name, tw.of(e)); ok {
+			if m, ok := autoMap(ix, e.TvgID, e.Name, tw.of(e), ch.Name); ok {
 				lc.Map = &m
 			}
 		}
@@ -219,14 +221,23 @@ func (t *Tuner) render(p *provider) {
 		// images where iptv-epg.org has none). Never the tuner's processed
 		// copy (logo.go): PMS 1.43.5 refuses its private and link-local
 		// addresses as an image's destination, so no guide logo had ever
-		// shown; its route still serves the playlist's logo by number.
+		// shown; its route still serves the playlist's logo by number. A
+		// playlist logo that is the provider's stand-in for none (the flag
+		// argon-tv serves since 2026-12-13, placeholderLogos) is none.
 		guideIcon := ""
 		if lc.Map != nil {
 			guideIcon = guideIcons[lc.Map.Guide][lc.Map.ChannelID]
 		}
-		lc.Logo = firstNonEmpty(ch.Logo, guideIcon, e.Logo)
+		playlistLogo := e.Logo
+		if placeholders[playlistLogo] {
+			playlistLogo = ""
+		}
+		lc.Logo = firstNonEmpty(ch.Logo, guideIcon, playlistLogo)
 		if source := firstNonEmpty(ch.Logo, e.Logo); source != "" {
 			logoSources[ch.Number] = source
+		}
+		if ch.Logo == "" && guideIcon == "" && e.Logo != "" {
+			playlistLogos[e.Logo] = e.Group // judged only where nothing else stands
 		}
 		active++
 		entries = append(entries, hdhr.LineupEntry{GuideNumber: ch.Number, GuideName: name, URL: "stream/" + ch.Number})
@@ -369,6 +380,7 @@ func (t *Tuner) render(p *provider) {
 		var stored bool
 		built, stored = t.storeGuides(p, cfg, lineupChans, blockChans, loaded, from, enricher, last, blocks)
 		wholeHash, built.ByNumber = built.GuideHash, gridByNumber
+		built.PlaceholderLogos = slices.Sorted(maps.Keys(placeholders))
 		if named && stored {
 			built.Inputs = in.digest()
 		}
@@ -403,7 +415,7 @@ func (t *Tuner) render(p *provider) {
 			logos[lc.Logo] = true
 		}
 	}
-	go t.prefetchLogos(p, logos)
+	go t.prefetchLogos(p, logos, playlistLogos)
 
 	p.mu.Lock()
 	if p.removed || p.renderGen != gen {

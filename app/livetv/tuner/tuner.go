@@ -173,6 +173,12 @@ type provider struct {
 	// logoMisses is when each logo source last failed to load, so a
 	// prefetch pass asks it again only after logoRetry.
 	logoMisses map[string]time.Time
+	// logoDigests is the digest of each playlist logo the pass judges, as
+	// the store holds it, learnt by the logo passes; logoPlaceholders the
+	// playlist logos judged the provider's stand-in for none
+	// (placeholderLogos), which no guide names. Both are replaced whole.
+	logoDigests      map[string]string
+	logoPlaceholders map[string]bool
 	// art is the guide's programme artwork, loaded from the store on first
 	// use.
 	art *programmeArt
@@ -262,11 +268,17 @@ type guide struct {
 	// every render normalised 13,000 display names a time.
 	index *xmltv.Index
 	// wanted is the channel ids the guide was parsed for.
-	wanted  map[string]bool
-	due     bool
-	next    time.Time
-	backoff time.Duration
-	state   GuideState
+	wanted map[string]bool
+	// panel is every channel of the panel's own guide as last fetched
+	// beside a guideURL's, without icons, and panelIndex its AutoMap
+	// index: g keeps only those wanted at the fetch, so markWantedGuideDue
+	// reads these to see a channel only the panel's guide holds.
+	panel      []xmltv.Channel
+	panelIndex *xmltv.Index
+	due        bool
+	next       time.Time
+	backoff    time.Duration
+	state      GuideState
 }
 
 // New returns a Tuner.
