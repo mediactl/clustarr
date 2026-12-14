@@ -60,7 +60,7 @@ func TestARenderKeepsNoGuideInMemory(t *testing.T) {
 			{Channel: "a", Start: now, Stop: now.Add(time.Hour), Inner: []byte("<title>News at Three</title>")},
 		}},
 	}
-	tn.putGuideCache(context.Background(), p, p.cfg, g, map[string]bool{"a": true}, now)
+	tn.putGuideCache(context.Background(), p, p.cfg, g, map[string]bool{"a": true}, nil, now)
 	p.mu.Lock()
 	p.renderTimer.Stop()
 	p.renderTimer = nil

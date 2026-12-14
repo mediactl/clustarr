@@ -333,6 +333,9 @@ type wantSource struct {
 	// tvg-id and name find no guide channel: the panel's for its stream,
 	// then its twins' (twins.of).
 	ids []string
+	// lineupName is the channel's name in the lineup, the last thing
+	// autoMap tries (xmltv.Index.LooseMap).
+	lineupName string
 }
 
 // wantSources lists the active channels' mappings; p.mu is held.
@@ -352,7 +355,7 @@ func wantSources(p *provider) []wantSource {
 			out = append(out, wantSource{m: ch.Map})
 		case ch.DummyMinutes == 0:
 			if e, ok := byKey[ch.Key]; ok {
-				out = append(out, wantSource{tvgID: e.TvgID, name: e.Name, auto: true, ids: tw.of(e)})
+				out = append(out, wantSource{tvgID: e.TvgID, name: e.Name, auto: true, ids: tw.of(e), lineupName: ch.Name})
 			}
 		}
 	}
@@ -361,8 +364,12 @@ func wantSources(p *provider) []wantSource {
 
 // wanted is the guide channel ids src map to, given the guide's channels.
 func wanted(chans []xmltv.Channel, src []wantSource) map[string]bool {
+	return wantedIn(guideIndex(xmltv.Guide{Channels: chans}), src)
+}
+
+// wantedIn is wanted over an index of the guide's channels.
+func wantedIn(ix *xmltv.Index, src []wantSource) map[string]bool {
 	out := map[string]bool{}
-	ix := xmltv.NewIndex(map[string]xmltv.Guide{GuideName: {Channels: chans}})
 	for _, s := range src {
 		if s.m != nil {
 			if s.m.Guide == GuideName {
@@ -370,7 +377,7 @@ func wanted(chans []xmltv.Channel, src []wantSource) map[string]bool {
 			}
 			continue
 		}
-		if m, ok := autoMap(ix, s.tvgID, s.name, s.ids); ok {
+		if m, ok := autoMap(ix, s.tvgID, s.name, s.ids, s.lineupName); ok {
 			out[m.ChannelID] = true
 		}
 	}
@@ -378,15 +385,29 @@ func wanted(chans []xmltv.Channel, src []wantSource) map[string]bool {
 }
 
 // markWantedGuideDue marks the guide due when its wanted channels now
-// include one it was not parsed for; p.mu is held.
+// include one it was not parsed for, in the guide as served or in the
+// panel's own guide beside a guideURL's, of which the served guide keeps
+// only the channels wanted at the fetch (guide.panel; owner, 2026-12-13:
+// TSN, Sportsnet and Sky Sports, added hours after a fetch, kept
+// placeholder guides until the next day's); p.mu is held.
 func (t *Tuner) markWantedGuideDue(p *provider) {
 	if !p.playlistFetched || !p.guide.loaded {
 		return
 	}
-	for id := range wanted(p.guide.g.Channels, wantSources(p)) {
-		if !p.guide.wanted[id] {
-			p.guide.due = true
-			return
+	src := wantSources(p)
+	ix := p.guide.index
+	if ix == nil {
+		ix = guideIndex(p.guide.g)
+	}
+	for _, ix := range []*xmltv.Index{ix, p.guide.panelIndex} {
+		if ix == nil {
+			continue
+		}
+		for id := range wantedIn(ix, src) {
+			if !p.guide.wanted[id] {
+				p.guide.due = true
+				return
+			}
 		}
 	}
 }
@@ -405,6 +426,7 @@ func (t *Tuner) fetchGuide(ctx context.Context, p *provider, cfg Config) {
 	var (
 		parsed xmltv.Guide
 		want   map[string]bool
+		panel  []xmltv.Channel // the panel's every channel beside a guideURL's guide
 	)
 	body, err := t.get(ctx, cfg, cfg.GuideSource())
 	if err == nil {
@@ -418,12 +440,15 @@ func (t *Tuner) fetchGuide(ctx context.Context, p *provider, cfg Config) {
 		}
 	}
 	if err == nil && cfg.GuideURL != "" && !cfg.m3u() { // an M3U provider has no panel
-		parsed, want = t.withPanelFallback(ctx, p, cfg, parsed, want, src, from)
+		parsed, want, panel = t.withPanelFallback(ctx, p, cfg, parsed, want, src, from)
 	}
 	fetchDuration.WithLabelValues(label(p.key), "guide").Observe(time.Since(start).Seconds())
-	var ix *xmltv.Index
+	var ix, panelIx *xmltv.Index
 	if err == nil {
 		ix = guideIndex(parsed) // outside the lock: 13,000 display names normalised
+		if len(panel) > 0 {
+			panelIx = guideIndex(xmltv.Guide{Channels: panel})
+		}
 	}
 
 	// One time names the fetch, in the state and in the cache object: the
@@ -444,13 +469,14 @@ func (t *Tuner) fetchGuide(ctx context.Context, p *provider, cfg Config) {
 		g.next = t.o.Now().Add(g.backoff)
 	} else {
 		g.g, g.loaded, g.wanted, g.index = parsed, true, want, ix
+		g.panel, g.panelIndex = panel, panelIx
 		g.state = guideState(parsed, at)
 		g.backoff = 0
 		g.next = t.o.Now().Add(cfg.Every)
 	}
 	p.mu.Unlock()
 	if err == nil {
-		t.putGuideCache(ctx, p, cfg, parsed, want, at)
+		t.putGuideCache(ctx, p, cfg, parsed, want, panel, at)
 		t.putGuideChannels(ctx, p, parsed.Channels)
 	}
 	t.scheduleRender(p, renderGuide)
@@ -461,23 +487,35 @@ func (t *Tuner) fetchGuide(ctx context.Context, p *provider, cfg Config) {
 // (owner, 2026-10-27: Adult Swim and eight more are not in iptv-epg.org's
 // US guide). The panel's half is best effort: a failed fetch keeps the
 // last good one, or none, and never fails the guide.
-func (t *Tuner) withPanelFallback(ctx context.Context, p *provider, cfg Config, primary xmltv.Guide, want map[string]bool, src []wantSource, from time.Time) (xmltv.Guide, map[string]bool) {
+//
+// It also returns every channel of the panel's guide, without icons
+// (guide.panel), the last good fetch's when this one failed. The wanted ids
+// it returns hold every one the panel's channels map src to, with
+// programmes or none, so markWantedGuideDue asks for the guide again only
+// for a channel src did not name at this fetch, not at each change while the
+// panel lacks one or is down.
+func (t *Tuner) withPanelFallback(ctx context.Context, p *provider, cfg Config, primary xmltv.Guide, want map[string]bool, src []wantSource, from time.Time) (xmltv.Guide, map[string]bool, []xmltv.Channel) {
 	var (
-		fb     xmltv.Guide
-		fbWant map[string]bool
+		fb        xmltv.Guide
+		fbWant    map[string]bool
+		panelWant map[string]bool // every panel id src maps to
+		every     []xmltv.Channel
 	)
 	body, err := t.get(ctx, cfg, cfg.PanelGuideURL())
 	if err == nil {
 		fb, err = xmltv.ParseFunc(body, func(chans []xmltv.Channel) map[string]bool {
-			fbWant = fallbackWanted(wanted(chans, src), primary)
+			panelWant = wanted(chans, src)
+			fbWant = fallbackWanted(panelWant, primary)
 			return fbWant
 		}, from, from.AddDate(0, 0, guideDays+1))
 		_ = body.Close()
 	}
 	if err == nil {
 		if fbWant == nil {
-			fbWant = fallbackWanted(wanted(fb.Channels, src), primary)
+			panelWant = wanted(fb.Channels, src)
+			fbWant = fallbackWanted(panelWant, primary)
 		}
+		every = withoutIcons(fb.Channels)
 		fb = cutGuide(fb, fbWant)
 		fb.Channels = t.liveIcons(ctx, fb.Channels, cfg.UserAgent)
 	}
@@ -487,19 +525,35 @@ func (t *Tuner) withPanelFallback(ctx context.Context, p *provider, cfg Config, 
 		if p.panel != nil {
 			fb = *p.panel
 		}
+		every = p.guide.panel
 	} else {
 		p.panel = &fb
 	}
 	p.mu.Unlock()
+	if err != nil {
+		panelWant = wanted(every, src)
+	}
 	merged := fallbackGuide(primary, fb)
-	all := make(map[string]bool, len(want)+len(fb.Programmes))
-	for id := range want {
-		all[id] = true
+	all := make(map[string]bool, len(want)+len(panelWant))
+	for _, ids := range []map[string]bool{want, panelWant} {
+		for id := range ids {
+			all[id] = true
+		}
 	}
 	for id := range fb.Programmes {
 		all[id] = true
 	}
-	return merged, all
+	return merged, all, every
+}
+
+// withoutIcons is chans with their ids and display names alone: the panel's
+// every channel is kept between fetches only to be matched (guide.panel).
+func withoutIcons(chans []xmltv.Channel) []xmltv.Channel {
+	out := make([]xmltv.Channel, len(chans))
+	for i, c := range chans {
+		out[i] = xmltv.Channel{ID: c.ID, DisplayNames: c.DisplayNames}
+	}
+	return out
 }
 
 // iconProbeTime bounds one icon's check; iconProbeParallel is how many run

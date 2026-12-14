@@ -55,6 +55,9 @@ type cachedGuide struct {
 	// channels alone (cachedGuideHead). Absent before 2026-11-28.
 	Programmes *int        `json:"programmes,omitempty"`
 	Guide      xmltv.Guide `json:"guide"`
+	// Panel is every channel of the panel's own guide beside a guideURL's,
+	// without icons (guide.panel). Absent before 2026-12-14.
+	Panel []xmltv.Channel `json:"panel,omitempty"`
 }
 
 // cachedGuideHead is cachedGuide without its programmes, which are most of
@@ -69,6 +72,7 @@ type cachedGuideHead struct {
 	Guide      struct {
 		Channels []xmltv.Channel
 	} `json:"guide"`
+	Panel []xmltv.Channel `json:"panel,omitempty"`
 }
 
 // accountFingerprint names the account a cache belongs to without
@@ -203,13 +207,17 @@ func (t *Tuner) loadCache(p *provider, c Config) {
 		}
 		next := h.FetchedAt.Add(c.Every)
 		ix := guideIndex(g)
+		var panelIx *xmltv.Index
+		if len(h.Panel) > 0 {
+			panelIx = guideIndex(xmltv.Guide{Channels: h.Panel})
+		}
 		p.mu.Lock()
 		source := h.Source
 		if source == "" {
 			source = guideFingerprint(Config{Server: c.Server, Username: c.Username})
 		}
 		due := !next.After(now) || source != guideFingerprint(c)
-		p.guide = guide{g: g, loaded: true, index: ix, wanted: wanted, next: next, due: due, state: state}
+		p.guide = guide{g: g, loaded: true, index: ix, wanted: wanted, panel: h.Panel, panelIndex: panelIx, next: next, due: due, state: state}
 		p.mu.Unlock()
 	}
 	// The last guide build: the first render takes its answer when nothing
@@ -219,6 +227,7 @@ func (t *Tuner) loadCache(p *provider, c Config) {
 	if t.readJSON(RenderObject(p.key), &rec) && rec.Inputs != "" && rec.GuideHash != "" {
 		p.mu.Lock()
 		p.rendered, p.storedGuideHash = &rec, rec.GuideHash
+		p.logoPlaceholders = setOf(rec.PlaceholderLogos)
 		p.mu.Unlock()
 	}
 }
@@ -305,12 +314,12 @@ func tableProvider(p *provider) tables.Provider {
 }
 
 // putGuideCache stores the guide object for a fetched guide.
-func (t *Tuner) putGuideCache(ctx context.Context, p *provider, cfg Config, g xmltv.Guide, want map[string]bool, fetchedAt time.Time) {
+func (t *Tuner) putGuideCache(ctx context.Context, p *provider, cfg Config, g xmltv.Guide, want map[string]bool, panel []xmltv.Channel, fetchedAt time.Time) {
 	ids := make([]string, 0, len(want))
 	for id := range want {
 		ids = append(ids, id)
 	}
 	slices.Sort(ids)
 	n := guideState(g, fetchedAt).Programmes
-	t.putJSON(ctx, livetvstore.GuideCacheObject(p.key), cachedGuide{FetchedAt: fetchedAt, Source: guideFingerprint(cfg), Wanted: ids, Programmes: &n, Guide: g})
+	t.putJSON(ctx, livetvstore.GuideCacheObject(p.key), cachedGuide{FetchedAt: fetchedAt, Source: guideFingerprint(cfg), Wanted: ids, Programmes: &n, Guide: g, Panel: panel})
 }
