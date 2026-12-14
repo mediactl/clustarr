@@ -343,7 +343,15 @@ type Control struct {
 	// Template is a row's controls with "__i__" for the index, for the
 	// Add button.
 	Template []Control
-	When     *When
+	// Noun, on a ControlRows, is one of its rows in the singular, lower
+	// case ("tier", "size limit"; "item" where the label is no plural):
+	// a row's header reads "New tier" and its last row "Remove Tier".
+	Noun string
+	// TitleField, on a ControlRows, is the last part of the name of the
+	// row field whose value names a row ("name"), empty when none does:
+	// the row's header reads it, live (R6-owner-tiers).
+	TitleField string
+	When       *When
 	// Checked values of a ControlChecks.
 	Values []string
 	// Wide spans the control across the section's columns.
@@ -737,7 +745,65 @@ func (b *builder) rows(f *schema.Field, name string) Control {
 		c.Template = append(c.Template, b.emit(child, name+".__i__."+child.Name)...)
 	}
 	b.spec = saved
+	c.Noun = RowNoun(c.Label)
+	c.TitleField = rowTitleField(name+".__i__.", c.Noun, c.Template)
 	return c
+}
+
+// RowNoun is one row of a list labelled label, in the singular and lower
+// case: "Tiers" is "tier", "Bitrate limits (bytes/s)" "bitrate limit",
+// "Categories" "category"; a label that is no plural is "item".
+func RowNoun(label string) string {
+	if i := strings.Index(label, " ("); i > 0 {
+		label = label[:i]
+	}
+	label = strings.TrimSpace(label)
+	var noun string
+	switch {
+	case strings.HasSuffix(label, "ies") && len(label) > 3:
+		noun = label[:len(label)-3] + "y"
+	case strings.HasSuffix(label, "s") && !strings.HasSuffix(label, "ss") && len(label) > 1:
+		noun = label[:len(label)-1]
+	default:
+		return "item"
+	}
+	words := strings.Fields(noun)
+	for i, w := range words {
+		if strings.ToUpper(w) != w { // an acronym keeps its capitals
+			words[i] = strings.ToLower(w)
+		}
+	}
+	return strings.Join(words, " ")
+}
+
+// rowTitleField is the row field that names a row: its "name", else the
+// field named as the row is (a language's "language"), else its first
+// required text or number; "" when none is.
+func rowTitleField(prefix, noun string, template []Control) string {
+	leaf := func(c Control) string {
+		if !strings.HasPrefix(c.Name, prefix) {
+			return ""
+		}
+		l := strings.TrimPrefix(c.Name, prefix)
+		if strings.Contains(l, ".") {
+			return "" // a nested object's field
+		}
+		return l
+	}
+	camel := strings.ReplaceAll(noun, " ", "")
+	for _, want := range []string{"name", camel} {
+		for _, c := range template {
+			if l := leaf(c); l != "" && strings.EqualFold(l, want) && (c.Type == ControlText || c.Type == ControlNumber) {
+				return l
+			}
+		}
+	}
+	for _, c := range template {
+		if l := leaf(c); l != "" && c.Required && (c.Type == ControlText || c.Type == ControlNumber) {
+			return l
+		}
+	}
+	return ""
 }
 
 // value reads the spec at a dotted name, indexing arrays by number.

@@ -254,9 +254,19 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 [data-settings-form] > [data-slot="card"] [data-slot="card-description"] {
   font-size: var(--fs-footnote); line-height: var(--lh-footnote); --tracking: var(--ls-footnote);
 }
-[data-settings-form] > [data-slot="card"] [data-slot="card-content"] {
+[data-settings-form] > [data-slot="card"] [data-slot="card-content"],
+[data-settings-form] [data-split-group],
+[data-settings-form] [data-row-group] {
   background: var(--platter); border-radius: var(--radius-lg); padding: 0 1rem;
   box-shadow: inset 0 0 0 var(--hairline) rgba(255, 255, 255, 0.07);
+}
+/* A section holding a list of objects (views.formSection, R6-owner-tiers, 2026-12-14; HIG grouped
+   inset lists, one level of grouping): its content is no platter but a column of groups -- the
+   fields between lists one group, each item of a list one group of its own -- at the platter's
+   inset and radius, never a group inside a group. */
+[data-settings-form] > [data-slot="card"] [data-slot="card-content"][data-split-groups] {
+  display: flex; flex-direction: column; gap: var(--group-gap);
+  background: none; box-shadow: none; padding: 0; border-radius: 0;
 }
 @container modal (width >= 27rem) {
   [data-settings-form] [data-field]:has(> :is([data-slot="input"][readonly], [data-slot="select"], [data-slot="select-trigger"], input[type="number"])) {
@@ -286,24 +296,67 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 /* An Edit sheet's rule for a book (R6-overlay-B5): the sentence under the group, outside it. */
 [data-edit-form] > [data-section-footer] { margin: var(--group-header-gap) 0 0; padding-inline: var(--platter-pad); overflow-wrap: anywhere; }
 
-/* A row list's head (data-rows, data-map; R1-settings-12, 2026-12-08):
-   under 30rem of sheet the label has a line of its own and wraps, never
-   clipped, and Add trails on the line under it; from 30rem they share a
-   line, the label ellipsized and Add whole. */
+/* A row list's head (data-rows, data-map; R1-settings-12, 2026-12-08; R6-owner-tiers, 2026-12-14):
+   the label and Add share one line at every width, Add trailing and whole, the label wrapping
+   beside it where it must, never clipped and never pushing Add onto a line of its own. */
 [data-settings-form] [data-rows-head] {
-  display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: flex-end; gap: 0.5rem 1rem;
+  display: flex; flex-wrap: nowrap; align-items: flex-start; justify-content: space-between; gap: 0.5rem 1rem;
 }
-[data-settings-form] [data-rows-head] > [data-slot="field-content"] { flex: 1 0 100%; min-width: 0; }
+[data-settings-form] [data-rows-head] > [data-slot="field-content"] { flex: 1 1 0; min-width: 0; }
 [data-settings-form] [data-rows-head] > [data-slot="field-content"] > [data-slot="field-label"] {
   display: block; width: auto; max-width: 100%; white-space: normal; overflow-wrap: anywhere;
 }
 [data-settings-form] [data-rows-head] > [data-add-row] { flex: none; }
-@container modal (width >= 27rem) {
-  [data-settings-form] [data-rows-head] { flex-wrap: nowrap; justify-content: space-between; }
-  [data-settings-form] [data-rows-head] > [data-slot="field-content"] { flex: 1 1 auto; }
-  [data-settings-form] [data-rows-head] > [data-slot="field-content"] > [data-slot="field-label"] {
-    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-  }
+/* A list of objects stands outside any platter (views.rowsControl): its head is a group header --
+   Footnote 600 in --label-2 at the rows' inset, its help a Footnote under it, Add trailing at its
+   own height without growing the line -- and its items are groups .75rem apart. */
+/* A <fieldset> is at least its min-content wide: an item's one-line name ("Entertainment / Science,
+   Nature & History") widened the list past the sheet. */
+[data-settings-form] [data-rows] { min-width: 0; }
+[data-settings-form] [data-rows] > [data-rows-head] { margin: 0 1rem var(--group-header-gap); }
+[data-settings-form] [data-rows] > [data-rows-head] [data-slot="field-label"] {
+  font-size: var(--fs-footnote); line-height: var(--lh-footnote); --tracking: var(--ls-footnote); font-weight: 600; color: var(--label-2);
+}
+[data-settings-form] [data-rows] > [data-rows-head] [data-slot="field-description"] {
+  font-size: var(--fs-footnote); line-height: var(--lh-footnote); --tracking: var(--ls-footnote); color: var(--label-2);
+}
+[data-settings-form] :is([data-rows] > [data-rows-head], [data-rows-add]) > [data-add-row] {
+  margin-block: calc((var(--lh-footnote) - var(--ctl-h-sm)) / 2);
+}
+/* A section header holding its list's Add keeps the Add clear of the first item below it. */
+[data-settings-form] > [data-slot="card"] [data-rows-header] {
+  padding-bottom: max(0px, calc((var(--ctl-h-sm) - var(--lh-footnote)) / 2 - var(--group-header-gap)));
+}
+[data-settings-form] [data-rows] > [data-rows-list] { display: flex; flex-direction: column; gap: 0.75rem; }
+[data-settings-form] [data-rows] > [data-rows-none] {
+  min-height: var(--row-min); display: flex; align-items: center; padding: 0 1rem;
+  background: var(--platter); border-radius: var(--radius-lg); box-shadow: inset 0 0 0 var(--hairline) rgba(255, 255, 255, 0.07);
+}
+/* An item's first row names it: its position in --label-2, then its title field's value (settings.js
+   keeps both live), "New tier" in --label-3 while that is empty; one line, ellipsised. The fields
+   under it are the group's hairline rows. */
+[data-settings-form] [data-row-group] > [data-row-head] {
+  display: flex; align-items: baseline; gap: 0.375rem; min-height: var(--row-min); padding-block: var(--row-py);
+  align-content: center; flex-wrap: nowrap; min-width: 0;
+  font-size: var(--fs-body); line-height: var(--lh-body); --tracking: var(--ls-body); font-weight: 600; color: var(--label-1);
+}
+[data-settings-form] [data-row-group] > [data-row-head] > :is([data-row-number], [data-row-dot]) { flex: none; color: var(--label-2); font-variant-numeric: tabular-nums; }
+[data-settings-form] [data-row-group] > [data-row-head] > [data-row-name] { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+[data-settings-form] [data-row-group] > [data-row-head] > [data-row-name][data-empty] { color: var(--label-3); }
+[data-settings-form] [data-row-group] > [data-slot="field-group"] { box-shadow: inset 0 var(--hairline) 0 var(--separator); }
+/* Its last row is Remove, the destructive row (HIG: a destructive action in a list is red text):
+   the whole width of the group, the row family's height (44 on touch), a hairline over it at the
+   rows' inset, the press filling it to the group's foot corners. */
+[data-settings-form] [data-row-group] > [data-row-remove]:is([data-slot="button"], .group\/button) {
+  width: calc(100% + 2rem); height: auto; min-height: var(--row-min); margin-inline: -1rem; padding: 0 1rem;
+  justify-content: center; border-radius: 0 0 var(--radius-lg) var(--radius-lg); box-shadow: none;
+  background-color: transparent; background-image: linear-gradient(var(--separator), var(--separator));
+  background-size: calc(100% - 2rem) var(--hairline); background-position: center top; background-repeat: no-repeat;
+  color: var(--red-text); font-weight: 400; font-size: var(--fs-body); line-height: var(--lh-body); --tracking: var(--ls-body);
+}
+[data-settings-form] [data-row-group] > [data-row-remove]:is([data-slot="button"], .group\/button):active { background-color: var(--pressed); }
+@media (hover: hover) and (pointer: fine) {
+  [data-settings-form] [data-row-group] > [data-row-remove]:is([data-slot="button"], .group\/button):hover { background-color: var(--hover); color: var(--red-text); }
 }
 /* A map row (views.mapRow; R3-carried-overlay-B2-copies, 2026-12-08): under 27rem of sheet body the
    key takes a line with Remove trailing it and the value the whole line under it; from 27rem the
