@@ -198,7 +198,7 @@ func TestLibraryToolbarHasRescanSortAndFilter(t *testing.T) {
 	require.NotContains(t, tagWith(t, body, `data-toolbar`), "glass-bar")
 	// The page's large title and its count, under the row.
 	require.Regexp(t, regexp.MustCompile(`<h1[^>]*>Movies</h1>`), bar)
-	require.Regexp(t, regexp.MustCompile(`data-filter-count[^>]*title="120 movies"[^>]*>120<`), bar)
+	require.Regexp(t, regexp.MustCompile(`data-filter-count[^>]*title="120 movies"[^>]*>120 movies<`), bar)
 	require.NotContains(t, bar, `data-filter-actions`)
 
 	// Sort and Filter are exclusive choices (2026-12-13, R3-lens-input-8):
@@ -307,7 +307,7 @@ func TestLibraryCustomFilterRidesTheURL(t *testing.T) {
 	// The count is the page's subtitle ("3 movies", its title "3 of 5");
 	// the line under it (owner, 2026-11-17) is the filter's actions as a
 	// button group, then the chips.
-	require.Regexp(t, regexp.MustCompile(`data-filter-count[^>]*title="3 of 5"[^>]*>3<`), body, "the count shown")
+	require.Regexp(t, regexp.MustCompile(`data-filter-count[^>]*title="3 of 5"[^>]*>3 movies<`), body, "the count shown")
 	line := body[strings.Index(body, `data-view-bar`):strings.Index(body, `id="library-rows"`)]
 	group := requireTag(t, line, `data-filter-actions`, `data-slot="button-group"`, `aria-label="Current filter"`)
 	require.Contains(t, group, "[--radius:9999rem]")
@@ -739,12 +739,67 @@ func TestALibrarySelectMarkIsNeverDisplayToggled(t *testing.T) {
 	require.Contains(t, on, "visibility: visible;")
 	require.NotContains(t, on, "display", "the toggle never changes the mark's display")
 
-	// Select holds the art still on the art: on the card the rule restyled all
-	// 1,295 cards of a filled Movies at each toggle (about 60 of its 90 ms).
-	require.NotContains(t, string(css), "\n[data-selecting] [data-parallax] {", "select mode's still art is set on the art, never on every card")
-	still := cssRule(t, string(css), "[data-selecting] [data-parallax] [data-card-art] {")
-	require.Contains(t, still, "--px: 0;")
-	require.Contains(t, still, "--_lift: 1;")
+	// Select holds the art still with no rule of its own (2026-12-14,
+	// R5-grids-video-2): on the card the rule restyled all 1,295 cards of a
+	// filled Movies at each toggle, on the art each drawn art's subtree. The
+	// tilt is parallax.js's data-tilting (never set while the grid selects),
+	// and the focus's scale skips a checkbox's card.
+	require.NotContains(t, string(css), "\n[data-selecting] [data-parallax] {", "select mode's still art is never set on every card")
+	require.NotContains(t, string(css), "\n[data-selecting] [data-parallax] [data-card-art] {", "nor on every drawn art")
+	require.Contains(t, string(css), "[data-card-link]:not([role=\"checkbox\"]):focus-visible ~ [data-card-art],")
+	parallax, err := os.ReadFile("static/parallax.js")
+	require.NoError(t, err)
+	require.Contains(t, string(parallax), `if (t && t.closest("[data-selecting]")) t = null;`, "no tilt while the grid selects")
+	// A selecting card's link rests by the role library.js writes, never by
+	// a #library-page[data-selecting] rule on every link.
+	require.NotContains(t, string(css), "#library-page[data-selecting] [data-card-link]")
+	require.Contains(t, cssRule(t, string(css), `[data-library-grid] [data-card-link][role="checkbox"] {`), "pointer-events: none;")
+}
+
+// No :has() argument names role or aria-checked (2026-12-14,
+// R5-grids-video-2): every change of an attribute a :has() argument names
+// re-checks each :has() subject above it, and a library card is one, so
+// Select's role="checkbox" and aria-checked on 1,296 card links restyled
+// every card (2,712 elements a write; 4,387 a toggle with the rest).
+// Falsified: the vendored table cells' [&:has([role=checkbox])]:pr-0 and the
+// filter chip's [aria-checked="true"] each fail it.
+func TestNoHasArgumentNamesRoleOrAriaChecked(t *testing.T) {
+	for _, name := range []string{"app.css", "modal.css", "primitives.css"} {
+		css, err := os.ReadFile("static/" + name)
+		require.NoError(t, err)
+		for _, arg := range hasArguments(string(css)) {
+			require.NotContains(t, arg, "role", "%s: a :has() names role: %s", name, arg)
+			require.NotContains(t, arg, "aria-checked", "%s: a :has() names aria-checked: %s", name, arg)
+		}
+	}
+}
+
+// hasArguments are the arguments of every :has() in css, nesting counted.
+func hasArguments(css string) []string {
+	var out []string
+	for i := strings.Index(css, ":has("); i >= 0; {
+		depth, j := 0, i+len(":has")
+		for ; j < len(css); j++ {
+			if css[j] == '(' {
+				depth++
+			} else if css[j] == ')' {
+				depth--
+				if depth == 0 {
+					break
+				}
+			}
+		}
+		if j >= len(css) {
+			break
+		}
+		out = append(out, css[i+len(":has("):j])
+		next := strings.Index(css[j:], ":has(")
+		if next < 0 {
+			break
+		}
+		i = j + next
+	}
+	return out
 }
 
 // cssRule is the body of the first rule of css whose selector line is sel.

@@ -174,7 +174,7 @@ func TestTheFindKeysScriptIsServedAndLoaded(t *testing.T) {
 func TestLibraryFindOffersAStandaloneBookOnTheBooksTab(t *testing.T) {
 	code, body := findGet(t, findServer(t), "/library/books/find?q=zardoz")
 	require.Equal(t, http.StatusOK, code)
-	require.Contains(t, body, "No authors match")
+	require.Contains(t, body, "No authors or books match")
 	requireTag(t, body, `data-action="find-add-new"`, `href="/library/books/add?q=zardoz"`)
 	requireTag(t, body, `data-add-kind="book"`, `href="/library/books/add?kind=book&amp;q=zardoz"`)
 	require.Equal(t, 2, strings.Count(body, `data-action="find-add-new"`))

@@ -69,14 +69,16 @@
   // line moves the now line; cells dims the programmes that are over and
   // fills the live ones' progress, a walk of every cell, so it runs once a
   // minute and when the guide itself gained cells, not every second.
-  var line = function () {
-    var g = guide();
-    var el = document.getElementById("guide-now");
+  // Both take the guide they work on (the placer's, which may be the one a
+  // swap is putting in beside the one it replaces), else the page's.
+  var line = function (g) {
+    g = g || guide();
+    var el = g && g.querySelector("#guide-now");
     if (!g || !el) return;
     var x = pxAt(g, Date.now());
     el.style.left = x + "px";
     // The capsule is in the hours' strip, centred on the 2 px line.
-    var tag = document.getElementById("guide-now-label");
+    var tag = g.querySelector("#guide-now-label");
     if (tag) {
       tag.style.left = x + 1 + "px";
       var text = timeFmt.format(new Date());
@@ -84,10 +86,10 @@
     }
   };
   var cells = function (root) {
-    var g = guide();
+    var g = root || guide();
     if (!g) return;
     var now = Date.now();
-    (root || g).querySelectorAll("[data-programme]").forEach(function (b) {
+    g.querySelectorAll("[data-programme]").forEach(function (b) {
       var start = Date.parse(b.getAttribute("data-start"));
       var stop = Date.parse(b.getAttribute("data-stop"));
       if (stop <= now) {
@@ -118,14 +120,20 @@
   // edge), and never more than half an hour of the past before it (a fixed
   // half hour put the line at or past a phone's right edge, the guide
   // opening on what was over). force is the Now button's.
-  var place = function (force) {
-    var g = guide();
-    var scroller = document.getElementById("guide-scroll");
-    if (!g || !scroller || (!force && scroller.hasAttribute("data-placed"))) return;
+  var nowLeft = function (g, scroller) {
     var lead = Math.min(pxAt(g, Date.now()) - pxAt(g, Date.now() - 30 * 60000), Math.max(scroller.clientWidth * 0.2, 128));
-    var left = Math.max(0, pxAt(g, Date.now()) - lead);
+    return Math.max(0, pxAt(g, Date.now()) - lead);
+  };
+  var place = function (force, g) {
+    g = g || guide();
+    var scroller = g && g.querySelector("#guide-scroll");
+    if (!g || !scroller || (!force && scroller.hasAttribute("data-placed"))) return;
+    var left = nowLeft(g, scroller);
     if (force && scroller.scrollTo) scroller.scrollTo({ left: left, behavior: "smooth" });
     else scroller.scrollLeft = left;
+    // Where the guide was put on now, so a guide left there is not a
+    // place to come back to: Back puts it on now again (noteLeft).
+    scroller.__nowLeft = Math.round(Math.min(left, scroller.scrollWidth - scroller.clientWidth));
     scroller.setAttribute("data-placed", "");
   };
   document.addEventListener("click", function (e) {
@@ -486,17 +494,184 @@
       var f = logosDue;
       logosDue = false;
       tiles(f);
+      fade();
     });
   };
 
   // The hours' strip follows the guide sideways in the scroll's own task:
   // its clip is scrolled (overflow hidden), so no layout and every hour's
   // label still sticks to the leading edge.
-  var syncHours = function () {
-    var scroller = document.getElementById("guide-scroll");
-    var clip = document.querySelector("[data-guide-hours-clip]");
+  var syncHours = function (g) {
+    g = g || guide();
+    var scroller = g && g.querySelector("#guide-scroll");
+    var clip = g && g.querySelector("[data-guide-hours-clip]");
     if (scroller && clip && clip.scrollLeft !== scroller.scrollLeft) clip.scrollLeft = scroller.scrollLeft;
   };
+
+  // A programme that began before the guide's leading edge shows its text
+  // from that edge (the sticky block, input.css), so the block runs past
+  // the cell's end by what is off screen, and its ellipsis with it: a long
+  // title was cut through a glyph at the cell's clip (R4-content-B3
+  // departure c). While a straddling cell's text runs past its end, the
+  // cell fades out over its last 24 px ([data-overrun], input.css;
+  // R5-carried-review-00e-10). Which cells straddle is arithmetic on the
+  // scroll and each cell's own left and width; whether their text overruns
+  // is the text's own width, read for those few cells only, all reads
+  // before any write. Run by the placer and in each scroll's frame.
+  var overrun = [];
+  var range = document.createRange();
+  var fade = function (g) {
+    g = g || guide();
+    var scroller = g && g.querySelector("#guide-scroll");
+    var canvas = g && g.querySelector("#guide-canvas");
+    var hits = [];
+    if (scroller && canvas) {
+      var x0 = scroller.scrollLeft;
+      var k0 = Math.floor(x0 / WINDOW_PX);
+      canvas.querySelectorAll(":scope > [data-guide-tile][data-loaded]").forEach(function (t) {
+        var k = +t.getAttribute("data-k");
+        // A programme belongs to the tile of the window it starts in: one
+        // that straddles the edge began in this window or the two before.
+        if (k > k0 || k < k0 - 2) return;
+        t.querySelectorAll("[data-programme]").forEach(function (p) {
+          var start = k * WINDOW_PX + (parseFloat(p.style.left) || 0);
+          var end = start + (parseFloat(p.style.width) || 0);
+          if (start < x0 && x0 < end) hits.push({ p: p, end: end });
+        });
+      });
+      // The text starts 8 px in from the edge (its padding) and the cell
+      // clips 1 px inside its end (its border).
+      hits = hits.filter(function (h) {
+        var p = h.p;
+        var title = p.querySelector("[data-programme-title]");
+        var head = title ? title.scrollWidth : 0;
+        p.querySelectorAll("[data-guide-pill]").forEach(function (pill) {
+          head += pill.offsetWidth + 4;
+        });
+        // The sub and time lines are blocks as wide as the cell: their own
+        // width says nothing, their text's laid-out width does (a Range's box
+        // is the whole run, ellipsised or not).
+        var w = head;
+        p.querySelectorAll("[data-programme-sub], [data-programme-time]").forEach(function (line) {
+          range.selectNodeContents(line);
+          w = Math.max(w, range.getBoundingClientRect().width);
+        });
+        return x0 + 8 + w > h.end - 1;
+      });
+    }
+    var on = hits.map(function (h) {
+      return h.p;
+    });
+    overrun.forEach(function (p) {
+      if (on.indexOf(p) < 0) p.removeAttribute("data-overrun");
+    });
+    on.forEach(function (p) {
+      if (!p.hasAttribute("data-overrun")) p.setAttribute("data-overrun", "");
+    });
+    overrun = on;
+  };
+
+  // Back to the guide puts it where it was left (R5-livetv-1). Its
+  // scrollLeft is written into its history entry as it is scrolled
+  // (guideScrollLeft), and taken away while the guide stands where it was
+  // put on now, so a guide left on now comes back on now. htmx writes
+  // {htmx: true} over the entry it leaves, and again over the one Back
+  // lands on before restoring it; the wrapper below keeps the left through
+  // both, as shell.js keeps pageScroll. A guide takes no snapshot
+  // (#guide-body[hx-history=false]), so a Back always asks the server again
+  // and the placer puts the left back on the page it answers.
+  var memoWrite = false;
+  var replaceState0 = history.replaceState;
+  history.replaceState = function (state, title, url) {
+    var st = history.state;
+    if (!memoWrite && state && typeof state === "object" && !("guideScrollLeft" in state) && st && typeof st === "object" && typeof st.guideScrollLeft === "number" && samePage(url)) {
+      state = Object.assign({}, state, { guideScrollLeft: st.guideScrollLeft });
+    }
+    return arguments.length > 2 ? replaceState0.call(history, state, title, url) : replaceState0.call(history, state, title);
+  };
+  function samePage(url) {
+    if (url == null) return true;
+    try {
+      var u = new URL(url, location.href);
+      return u.pathname === location.pathname && u.search === location.search;
+    } catch (e) {
+      return false;
+    }
+  }
+  var noteLeft = function () {
+    var g = guide();
+    var scroller = g && g.querySelector("#guide-scroll");
+    if (!scroller || !scroller.hasAttribute("data-placed")) return;
+    var st = history.state && typeof history.state === "object" ? history.state : {};
+    // A sheet's entry (modal.js) is not the guide's.
+    if (st.modal) return;
+    var left = Math.round(scroller.scrollLeft);
+    var keep = typeof scroller.__nowLeft === "number" && Math.abs(left - scroller.__nowLeft) <= 2 ? null : left;
+    var had = typeof st.guideScrollLeft === "number" ? st.guideScrollLeft : null;
+    if (had === keep) return;
+    var next = {};
+    for (var k in st) if (k !== "guideScrollLeft") next[k] = st[k];
+    if (keep !== null) next.guideScrollLeft = keep;
+    memoWrite = true;
+    try {
+      history.replaceState(next, "");
+    } catch (e) {
+      /* a state the browser will not clone: the place is not kept */
+    } finally {
+      memoWrite = false;
+    }
+  };
+  var noteTimer = 0;
+  // A restore's left: the entry's, as Back found it (popstate's own state;
+  // htmx writes the entry over before it restores), or a cold load's that
+  // the browser's Back made (a reload is not a return: it opens on now).
+  var restoreLeft = null;
+  window.addEventListener("popstate", function (e) {
+    restoreLeft = e.state && typeof e.state.guideScrollLeft === "number" ? e.state.guideScrollLeft : null;
+  });
+  (function () {
+    var nav = performance.getEntriesByType && performance.getEntriesByType("navigation")[0];
+    var st = history.state;
+    if (nav && nav.type === "back_forward" && st && typeof st.guideScrollLeft === "number") restoreLeft = st.guideScrollLeft;
+  })();
+
+  // The placer (the designer's ruling R5-content-B5, 2026-12-14): a guide
+  // is right from its first frame. It writes the hours and every programme
+  // time in the viewer's zone and clock, places the now line and the
+  // progress, scrolls the timeline to now (or to the place a Back returns
+  // to), syncs the hours, fades the cells whose text overruns, and marks
+  // the guide [data-guide-placed]: until then the theme draws its hours
+  // and programmes hidden (input.css), so a paint before it shows the
+  // panel, never a UTC time or the guide's first hour. It runs before the
+  // first paint on every path: the inline script after the grid
+  // (livetv_guide.templ guideBody) on a cold load, a boosted arrival, a
+  // filter's swap and a history restore alike, as the script is parsed or
+  // swapped in; and again, a no-op by then, at htmx:afterSwap and
+  // htmx:historyRestore. guide.js is a head script that blocks the parse
+  // (views headLibraries) for this: the inline call needs it defined.
+  var placeGuide = function (root) {
+    var g = root && root.matches && root.matches("[data-guide]") ? root : (root && root.querySelector ? root : document).querySelector("[data-guide]");
+    nowState();
+    // A guide placed once is kept by the clock, the tiles and the scroll.
+    if (!g || !g.isConnected || g.hasAttribute("data-guide-placed")) return;
+    var scroller = g.querySelector("#guide-scroll");
+    if (!scroller) return;
+    label(g);
+    line(g);
+    cells(g);
+    if (!scroller.hasAttribute("data-placed")) {
+      place(false, g);
+      if (restoreLeft !== null) {
+        scroller.scrollLeft = restoreLeft;
+        restoreLeft = null;
+      }
+    }
+    syncHours(g);
+    fade(g);
+    if (!g.hasAttribute("data-guide-placed")) g.setAttribute("data-guide-placed", "");
+  };
+  window.clustarr = window.clustarr || {};
+  window.clustarr.guide = { place: placeGuide };
 
   // A programme's tap leaves the guide still (2026-12-08: opening one moved
   // the guide sideways by up to 483 px and the page by 72, the focus given
@@ -600,7 +775,11 @@
     function (e) {
       if (hold) keep();
       lastScroll = performance.now();
-      if (e.target && e.target.id === "guide-scroll") syncHours();
+      if (e.target && e.target.id === "guide-scroll") {
+        syncHours();
+        clearTimeout(noteTimer);
+        noteTimer = setTimeout(noteLeft, 150);
+      }
       queueTiles();
     },
     { passive: true, capture: true },
@@ -610,26 +789,35 @@
     queueTiles();
   });
 
+  // The inline call placed the guide as it was parsed; this is the same
+  // call, a no-op once placed, for a page whose inline script did not run.
   document.addEventListener("DOMContentLoaded", function () {
-    nowState();
-    label(document);
-    place(false);
-    syncHours();
-    tick();
+    placeGuide(document);
+    restoreLeft = null;
     queueTiles(true);
   });
-  // A swap that brought the guide in places it in its own task, before the
-  // first paint (R3-content-B2), so its first frame is scrolled to now. A
-  // swap that took the guide away (a filter with no channel) leaves
-  // nothing here to place: the Now button is disabled.
+  // A swap that brought the guide in is placed in the swap's own task,
+  // before the first paint, never at its settle. A swap that took the
+  // guide away (a filter with no channel) leaves nothing here to place:
+  // the Now button is disabled.
   document.addEventListener("htmx:afterSwap", function () {
-    nowState();
-    if (!guide() || guide().hasAttribute("data-placed-swap")) return;
-    guide().setAttribute("data-placed-swap", "");
-    label(document);
-    place(false);
-    syncHours();
-    tick();
+    placeGuide(document);
+  });
+  // A navigation is not a return: only Back's restore puts a left back.
+  document.addEventListener("htmx:beforeRequest", function () {
+    restoreLeft = null;
+  });
+  // The page being left keeps where its guide was (its history entry).
+  document.addEventListener("htmx:beforeHistoryUpdate", function () {
+    clearTimeout(noteTimer);
+    noteLeft();
+  });
+  // Back or Forward onto the guide: htmx asks the server (the guide takes
+  // no snapshot) and swaps the page in with no swap or settle event.
+  document.addEventListener("htmx:historyRestore", function () {
+    placeGuide(document);
+    restoreLeft = null;
+    if (guide()) queueTiles(true);
   });
   // The whole document: a programme's dialog is moved to <body> before
   // htmx settles it (ui/static/portals.js).
@@ -638,7 +826,6 @@
     // long page (a page of Channels rows) walked it for nothing.
     if (!guide()) return;
     label(document);
-    place(false);
     syncHours();
     var t = e.target;
     if (t && t.closest && t.closest("[data-guide]")) tick();

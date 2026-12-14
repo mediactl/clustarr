@@ -146,10 +146,114 @@ document.addEventListener("htmx:load", (e) => {
     return true;
   }
 
+  // An open popup holds the page still at every input; the touch that closes
+  // it moves nothing (style guide §5.9; the designer's ruling R5-lens-bottom-1,
+  // 2026-12-14). The vendored useAnchoredPopupScrollLock locks a menu, a
+  // select or a context menu opened by a mouse, but skips a touch open
+  // unless the popup is nearly the screen's width, so on iOS a swipe beside
+  // an open Sort menu scrolled the page 335 to 1,159 px and closed the menu
+  // in the same gesture. The wrap below asks it for a mouse open's lock.
+  // The popover has no lock of its own: on a coarse pointer it takes the
+  // same lock while it is open (data-open on its popup); a fine pointer's
+  // popover keeps closing as the page scrolls. A lock let go while a finger
+  // is still down waits for the lift, so the rest of the swipe that closed
+  // the popup does not scroll the page under it; nothing here listens other
+  // than passively, so the long-press menu still consumes its own lift.
+  let touching = 0;
+  let waiting = [];
+  // After the lift the lock stays 150 ms more: a swipe's fling runs on past
+  // the lift, and a lock let go at the lift gave it 10 to 12 px of the page
+  // (the guide's select, 3 of 3 in Chromium; none at 150 or 300).
+  const LIFT_HOLD = 150;
+  function flush() {
+    const list = waiting;
+    waiting = [];
+    list.forEach((release) => release());
+  }
+  function lifted(e) {
+    touching = e.touches.length;
+    if (!touching && waiting.length) setTimeout(() => { if (!touching) flush(); }, LIFT_HOLD);
+  }
+  document.addEventListener(
+    "touchstart",
+    (e) => {
+      // A gesture whose lift went unheard ends here: the next touch starts
+      // on a page that is free.
+      if (waiting.length && e.touches.length === 1) flush();
+      touching = e.touches.length;
+      // A touch's end goes to the node it began on, even once that node has
+      // left the document (a menu's backdrop, removed as the swipe closed
+      // the menu), where the document never hears it: hear it there too.
+      const at = e.target;
+      if (!at?.addEventListener) return;
+      const end = (ev) => {
+        at.removeEventListener("touchend", end);
+        at.removeEventListener("touchcancel", end);
+        if (!at.isConnected) lifted(ev);
+      };
+      at.addEventListener("touchend", end, { passive: true });
+      at.addEventListener("touchcancel", end, { passive: true });
+    },
+    { capture: true, passive: true },
+  );
+  ["touchend", "touchcancel"].forEach((t) => document.addEventListener(t, lifted, { capture: true, passive: true }));
+  function untilLift(release) {
+    let done = false;
+    return () => {
+      if (done) return;
+      done = true;
+      if (touching) waiting.push(release);
+      else release();
+    };
+  }
+  function wrapLock() {
+    const sl = window.templ?.scrollLock;
+    if (!sl) return false;
+    if (sl.anchoredPopup.__touchLocks) return true;
+    const inner = sl.anchoredPopup;
+    const locks = (enabled, touchOpen, positioner, reference) => untilLift(inner(enabled, false, positioner, reference));
+    locks.__touchLocks = true;
+    sl.anchoredPopup = locks;
+    return true;
+  }
+  const coarse = window.matchMedia ? window.matchMedia("(pointer: coarse)") : null;
+  const POPOVER = '[data-slot="popover-content"]';
+  const popoverLocks = new Map();
+  function popoverLock(popup) {
+    if (popoverLocks.has(popup) || !coarse?.matches) return;
+    const sl = window.templ?.scrollLock;
+    if (!sl) return;
+    const trigger = popup.id ? document.querySelector('[data-templ-controls="' + CSS.escape(popup.id) + '"]') : null;
+    popoverLocks.set(popup, untilLift(sl.acquire(trigger || popup)));
+  }
+  function popoverLocksCheck() {
+    popoverLocks.forEach((release, popup) => {
+      if (popup.isConnected && popup.hasAttribute("data-open")) return;
+      popoverLocks.delete(popup);
+      release();
+    });
+  }
+  function watchPopovers() {
+    if (watchPopovers.on || !document.body || !window.MutationObserver) return;
+    watchPopovers.on = true;
+    // data-open alone, anywhere (a popover's portal moves it to <body>), and
+    // <body>'s own children: a portal removed with its popup open (a poll's
+    // redraw, a history restore) lets its lock go.
+    new MutationObserver((records) => {
+      records.forEach((r) => {
+        if (r.type === "attributes" && r.target.matches?.(POPOVER) && r.target.hasAttribute("data-open")) popoverLock(r.target);
+      });
+      popoverLocksCheck();
+    }).observe(document.body, { subtree: true, attributes: true, attributeFilter: ["data-open"] });
+    new MutationObserver(popoverLocksCheck).observe(document.body, { childList: true });
+  }
+
   // The component bundle loads after this script (deferred, in order): wrap
   // once it has, and at the first press in case anything came later.
   function lazily() {
-    if (wrap()) ["pointerdown", "keydown", "contextmenu"].forEach((t) => document.removeEventListener(t, lazily, true));
+    watchPopovers();
+    const locked = wrapLock();
+    if (wrap() && locked) ["pointerdown", "keydown", "contextmenu"].forEach((t) => document.removeEventListener(t, lazily, true));
   }
   ["pointerdown", "keydown", "contextmenu"].forEach((t) => document.addEventListener(t, lazily, true));
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", lazily);

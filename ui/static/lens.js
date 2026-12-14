@@ -37,6 +37,20 @@
     toptabs: "[data-toptabs]",
     tabbar: "[data-tabbar] > nav",
   };
+  // ROOTS are where each group lives, by id: the shell's sidebar and tab
+  // bar, and the page body for the strip and the tablet's sections (the
+  // R5 ruling "the kept tab costs nothing", 2026-12-14). A group is looked
+  // for under its root alone, never in the document: a kept library tab
+  // (#page-keep, 22,000 nodes for Movies) holds a copy of the page body's
+  // groups, and a document-wide query walked all of it at every press and
+  // every swap. #page-body itself is never kept, only its children.
+  var ROOTS = { sidebar: "app-sidebar", strip: "page-body", toptabs: "page-body", tabbar: "app-tabbar" };
+  var SCOPED = {
+    sidebar: '[data-slot="sidebar-content"]',
+    strip: '[data-section-strip] > [data-slot="tabs-list"]',
+    toptabs: "[data-toptabs]",
+    tabbar: ":scope > nav",
+  };
   var LIT = 'a[aria-current="page"]';
   // The stretch along the path, as a share of the distance and at most of
   // the lens's own length, and the squeeze across it, at the glide's middle.
@@ -72,7 +86,9 @@
     return !el.closest("#page-keep") && el.getClientRects().length > 0;
   }
   function groupOf(key) {
-    var all = document.querySelectorAll(GROUPS[key]);
+    var root = document.getElementById(ROOTS[key]);
+    if (!root) return null;
+    var all = root.querySelectorAll(SCOPED[key]);
     for (var i = 0; i < all.length; i++) if (shown(all[i])) return all[i];
     return null;
   }

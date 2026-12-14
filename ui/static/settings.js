@@ -43,8 +43,10 @@
     if (!row || !row.isConnected) return;
     var first = row.querySelector('input:not([type="hidden"]):not([disabled]), textarea:not([disabled]), [data-slot="select-trigger"]:not([disabled]), [data-slot="switch"]');
     var smooth = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth';
-    if (first) first.focus({ preventScroll: true });
+    // The row comes into view first, then its key takes the focus without
+    // scrolling the sheet again, so both fields are above the foot (R5-settings-5).
     row.scrollIntoView({ block: 'nearest', behavior: smooth });
+    if (first) first.focus({ preventScroll: true });
   }
 
   document.addEventListener('click', function (e) {

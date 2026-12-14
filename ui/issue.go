@@ -107,7 +107,7 @@ func (s *Server) issueDetail(ctx context.Context, ns, name string) (views.IssueD
 		Row:        issueRow(ns, iss, time.Now()),
 		ComicTitle: item.Title,
 		ComicURL:   views.DetailPath(item),
-		Overview:   iss.GetOverview(),
+		Overview:   providerText(iss.GetOverview()),
 		Credits:    issueCredits(iss.GetCredits()),
 		Tab:        "details",
 	}

@@ -248,7 +248,7 @@
     if (p) addRow(p);
   });
 
-  function openPhone() {
+  function openPhone(from) {
     var i = input();
     if (!i) return null;
     if (wide.matches) {
@@ -259,8 +259,11 @@
     }
     if (phone.matches) return openSearch(i);
     // A tablet's overlay sidebar carries the search: open it and focus the
-    // box in the same gesture.
-    if (i.offsetParent === null || i.getBoundingClientRect().right <= 0) {
+    // box in the same gesture, so iOS raises the keyboard. The drawer takes
+    // the focus to the box, not its first row, and gives it back to the
+    // Search circle that opened it (shell.js openDrawer; R5-shell-nav-3).
+    var shell = window.clustarr || {};
+    if (!(shell.openDrawer && shell.openDrawer(i, from)) && (i.offsetParent === null || i.getBoundingClientRect().right <= 0)) {
       var t = document.querySelector('[data-templ-sidebar-trigger="app-sidebar"]');
       if (t) t.click();
     }
@@ -513,7 +516,7 @@
   document.addEventListener("click", function (e) {
     var t = e.target && e.target.closest ? e.target : null;
     if (t && t.closest("[data-find-open-button]")) {
-      openPhone();
+      openPhone(t.closest("[data-find-open-button]"));
       return;
     }
     if (t && t.closest("[data-find-cancel]")) {
@@ -523,6 +526,46 @@
     document.querySelectorAll("[data-find]").forEach(function (root) {
       if (!root.contains(e.target)) close(parts(root));
     });
+  });
+
+  // Nothing transient rides into history (the designer, R5-shell-nav-2,
+  // 2026-12-14). htmx snapshots the whole <body> -- the search's results
+  // with it -- before the swap that leaves a page, and library.js keeps a
+  // library tab's shell at that swap: Back to the Dashboard showed ten
+  // stale results under an empty box. The results close at the snapshot
+  // and at a #page-body swap that leaves the page (capture, on the
+  // document, so before library.js's keepPage), with any find still on
+  // its way; a restore closes any an older snapshot carried. Closed is the
+  // box's aria-expanded false, no options and no count.
+  function shut(p) {
+    if (!p || !p.results || !p.input) return;
+    if (p.results.children.length || p.input.getAttribute("aria-expanded") === "true") close(p);
+    if (p.count && p.count.textContent) p.count.textContent = "";
+  }
+  function shutAll(abort) {
+    document.querySelectorAll("[data-find]").forEach(function (root) {
+      var p = parts(root);
+      if (!p) return;
+      if (abort && window.htmx && p.input && p.input.classList.contains("htmx-request")) window.htmx.trigger(p.input, "htmx:abort");
+      shut(p);
+    });
+  }
+  document.addEventListener("htmx:beforeHistorySave", function () {
+    shutAll(true);
+  });
+  document.addEventListener(
+    "htmx:beforeSwap",
+    function (e) {
+      var d = e.detail;
+      if (!d || !d.target || d.target.id !== "page-body" || !d.shouldSwap) return;
+      var elt = d.requestConfig && d.requestConfig.elt;
+      if (elt && elt.id === "page-refresh") return;
+      shutAll(true);
+    },
+    true,
+  );
+  document.addEventListener("htmx:historyRestore", function () {
+    shutAll(false);
   });
 
   // A page swap ends the phone's search.

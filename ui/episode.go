@@ -217,8 +217,13 @@ func (s *Server) episodeDetail(ctx context.Context, ns, name string) (views.Epis
 	if !ok {
 		return views.EpisodeDetail{}, false
 	}
+	series, haveSeries := s.getSeries(ctx, item.Ref.Name)
+	container := "Series" // the one that keeps it unmonitored (episodeRowIn)
+	if haveSeries {
+		container = episodeContainer(series, ep.GetSeasonNumber())
+	}
 	d := views.EpisodeDetail{
-		Row:         episodeRow(ns, ep, time.Now()),
+		Row:         episodeRowIn(ns, ep, container, time.Now()),
 		SeriesTitle: item.Title,
 		SeriesURL:   views.DetailPath(item),
 		Overview:    ep.GetOverview(),
@@ -227,7 +232,7 @@ func (s *Server) episodeDetail(ctx context.Context, ns, name string) (views.Epis
 	}
 	if mf := episodeFile(ep); mf != nil {
 		folder := ""
-		if series, ok := s.getSeries(ctx, item.Ref.Name); ok {
+		if haveSeries {
 			folder = series.GetState().GetPath()
 		}
 		row, _ := fileRowOf(folder, mf)

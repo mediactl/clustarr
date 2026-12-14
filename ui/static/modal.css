@@ -29,12 +29,14 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
   backdrop-filter: none;
 }
 /* A sheet's opener while its answer is on the way (style guide §4.5.4, Presenting): dimmed in the
-   tap's own frame and deaf until it lands. One look for every opener of every sheet region and verb:
+   tap's own frame and deaf until it lands: it takes the press and modal.js swallows it (capture,
+   R5-livetv-5); pointer-events: none had passed a second click through to the row link beneath.
+   One look for every opener of every sheet region and verb:
    modal.js marks it data-opening (with aria-busy) in the tap's task (R3-overlay-B2; it was a list of
    opener hooks here and a second rule for the Definition row). Important: the glass control's press
    rule names `#library-page > [data-toolbar]` in its :is(), so its :active transition (opacity over
    --dur-2) outranks any selector without an id, and the '+' eased to .45 over 150 ms. */
-[data-opening] { opacity: 0.45 !important; pointer-events: none; transition: none !important; }
+[data-opening] { opacity: 0.45 !important; transition: none !important; }
 /* The sheet that lands in its pending frame (views.SheetPending) takes the frame's place: no second
    slide or zoom, its scrim already there -- its starting style is its resting one, so there is no
    entering transition (at every tier and under reduced motion; input.css's off states; never
@@ -272,6 +274,16 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
    (input.css, "Fields"). */
 [data-settings-form] p[data-invalid-message] { margin: 0; line-height: var(--lh-footnote); }
 
+/* A group's Help and Footer (views.formSection; R5-settings-4, style guide §7.3): Footnote
+   sentences under the platter, --group-header-gap below it and .25rem apart, inset as the
+   platter's rows, hidden with the section, never clamped. The General card's is a child of
+   the card, whose own gap spaces it. */
+[data-settings-form] [data-section-footer] {
+  margin: var(--group-header-gap) 0 0; padding-inline: var(--platter-pad); overflow-wrap: anywhere;
+}
+[data-settings-form] [data-section-footer] + [data-section-footer] { margin-top: 0.25rem; }
+[data-settings-form] > [data-slot="card"] > [data-section-footer] { margin-top: 0; }
+
 /* A row list's head (data-rows, data-map; R1-settings-12, 2026-12-08):
    under 30rem of sheet the label has a line of its own and wraps, never
    clipped, and Add trails on the line under it; from 30rem they share a
@@ -297,8 +309,10 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
    was a third of a phone's row and clipped "album". */
 [data-settings-form] [data-map-row] {
   display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "key remove" "value value";
-  align-items: center; gap: 0.5rem;
+  align-items: center; gap: 0.5rem; padding-block: 0.5rem;
 }
+/* Each pair is a row of the platter (R5-settings-5): the group's hairline stands between rows. */
+[data-settings-form] [data-map-row] + [data-map-row] { box-shadow: inset 0 var(--hairline) 0 var(--separator); }
 [data-settings-form] [data-map-row] > [data-map-key] { grid-area: key; min-width: 0; }
 [data-settings-form] [data-map-row] > [data-map-value] { grid-area: value; min-width: 0; }
 [data-settings-form] [data-map-row] > [data-remove-row] { grid-area: remove; }

@@ -51,6 +51,10 @@ type Kind struct {
 	Hidden []string
 	// Labels overrides the label derived from a field's name.
 	Labels map[string]string
+	// MapLabels names a map field's two columns (key, then value) where
+	// "Key" and "Value" say too little: a download client's category
+	// folders are "Kind" and "Folder".
+	MapLabels map[string][2]string
 	// EnumLabels gives the words a person reads for an enumerated field's
 	// values (path, then value): Build shows them in the pop-up, the form
 	// still submits the value. A value it does not name is made into words
@@ -342,6 +346,12 @@ type Control struct {
 	// Fill, on a ControlHidden, names an input the page fills with Value
 	// when it is empty or still holds what an earlier fill put there.
 	Fill string
+	// KeyLabel and ValueLabel name a map's columns, each field's
+	// placeholder and aria-label ("Key" and "Value" when blank).
+	KeyLabel, ValueLabel string
+	// Entry is how the keyboard and the check at submit treat what is
+	// typed: see [Entry].
+	Entry Entry
 }
 
 // Pair is one map entry.
@@ -523,6 +533,10 @@ func (b *builder) emitField(f *schema.Field, name string) []Control {
 		return []Control{c}
 	case schema.TypeMap:
 		c := b.control(f, name, ControlMap)
+		c.KeyLabel, c.ValueLabel = "Key", "Value"
+		if l, ok := b.kind.MapLabels[f.Path]; ok {
+			c.KeyLabel, c.ValueLabel = l[0], l[1]
+		}
 		if m, ok := b.value(name).(map[string]any); ok {
 			keys := make([]string, 0, len(m))
 			for k := range m {
@@ -588,6 +602,7 @@ func (b *builder) emitField(f *schema.Field, name string) []Control {
 
 func (b *builder) control(f *schema.Field, name string, t ControlType) Control {
 	c := Control{Type: t, Name: name, Label: b.label(f), Help: b.help(f), Required: f.Required}
+	c.Entry = b.entry(f, t)
 	if f.Default != nil && t != ControlCheckbox {
 		c.Placeholder = format(f.Default)
 	}
@@ -626,7 +641,8 @@ func (b *builder) secret(f *schema.Field, name string, s *Secret) []Control {
 	// the input is blank and any entry is given.
 	c := Control{
 		Type: ControlText, Name: name + ".name", Label: b.label(f),
-		Help: "The Secret the entries below are kept in; created or updated from them. Leave blank to name it after this object.",
+		Help:  "The Secret the entries below are kept in; created or updated from them. Leave blank to name it after this object.",
+		Entry: Entry{Technical: true},
 	}
 	if s.Help != "" {
 		c.Help = s.Help

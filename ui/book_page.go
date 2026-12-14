@@ -105,17 +105,18 @@ func (s *Server) bookXPage(ctx context.Context, ns, name string) (views.BookXVie
 		return views.BookXView{}, false
 	}
 	// A standalone book has a folder of its own (bookHasFolder), so its
-	// bar renders Edit and Delete (design §9.3), and Refresh & Scan and
-	// Rename once its file is placed, when the folder is on disk (as
-	// itemFolder admits it; a fileless one shows Refresh alone); an
-	// author's book takes its author's folder, profile and root, and its
-	// bar renders Refresh alone and no Edit dialog.
+	// bar renders Delete (design §9.3), and Refresh & Scan and Rename once
+	// its file is placed, when the folder is on disk (as itemFolder admits
+	// it; a fileless one shows Refresh alone); an author's book takes its
+	// author's folder, profile and root: its bar renders Refresh, its
+	// author's Rename pair and an Edit of its monitoring (views.bookXToolbar,
+	// R5-item-other-1), and no Delete, which import refuses for it.
 	v.Detail = views.Detail{
 		Item: bookXItem(ns, b, row, parent, v.Standalone), Path: st.GetPath(), Links: bookXLinks(b),
 		CanScan: bookOwnsFolder(b), HasFolder: bookOwnsFolder(b) && st.GetHasFile(),
 	}
 	if !v.Standalone {
-		v.AuthorTitle, v.AuthorURL = parent.Title, views.DetailPath(parent)
+		v.AuthorTitle, v.AuthorURL, v.Author = parent.Title, views.DetailPath(parent), parent
 	}
 	if md != nil {
 		v.Overview, v.Genres = md.GetOverview(), md.GetGenres()

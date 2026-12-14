@@ -136,15 +136,10 @@ templ audiobookHero(v AudiobookView) {
 						}
 						@fact("status", "Status") {
 							<span class="flex items-center gap-2">
-								<span data-status={ episodeStripe(v.Status) } class={ "inline-block size-2 shrink-0 rounded-full " + stripeColour(episodeStripe(v.Status)) }></span>
+								<span data-status={ episodeStripe(v.Status) } class={ "inline-block size-2 shrink-0 rounded-full " + statusDot(episodeStripe(v.Status), li) }></span>
 								{ audiobookStatusLabel(v) }
 							</span>
-							if li.DeleteError != "" {
-								@deleteRetry(v.Detail)
-							}
-							if li.DeleteMode != "" {
-								@deleteCancel(v.Detail)
-							}
+							@deleteState(v.Detail)
 						}
 						if v.Quality != "" {
 							@fact("quality", "Quality") {

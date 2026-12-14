@@ -64,6 +64,19 @@ type SeasonRow struct {
 // "Searching", "Answered"), Label the badge's text and Title its tooltip.
 type SeasonSearchBadge struct {
 	Phase, Label, Title string
+	// Approved is an answered search's approved releases: the badge is
+	// green only when there are some (seasonSearchTone; R5-item-video-4).
+	Approved int32
+}
+
+// SearchedLabel is an answered search's badge, "Searched: 112 approved",
+// or "Searched: None approved" when it approved nothing (2026-12-14,
+// R5-item-video-4: "0 approved" read as an outcome in success green).
+func SearchedLabel(approved int32) string {
+	if approved <= 0 {
+		return searchedLead + "None approved"
+	}
+	return fmt.Sprintf("%s%d approved", searchedLead, approved)
 }
 
 // searchedLead is what a searched badge's label leads with.

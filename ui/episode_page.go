@@ -75,15 +75,23 @@ func (s *Server) episodePage(ctx context.Context, ns, name string) (views.Episod
 		return views.EpisodeView{}, false
 	}
 	f := episodeFile(ep)
+	series, haveSeries := s.getSeries(ctx, item.Ref.Name)
+	// The row's status names the container that keeps the episode
+	// unmonitored, read from its series (episodeRowIn), never "Series
+	// Unmonitored" for a monitored series (R5-carried-content-B3-copies).
+	container := "Series"
+	if haveSeries {
+		container = episodeContainer(series, ep.GetSeasonNumber())
+	}
 	v := views.EpisodeView{
 		Detail:       views.Detail{Item: item},
-		Row:          episodeRow(ns, ep, time.Now()),
+		Row:          episodeRowIn(ns, ep, container, time.Now()),
 		SeasonLabel:  views.SeasonRow{Number: ep.GetSeasonNumber()}.Label(),
 		CutoffReason: ep.GetState().GetCutoffReason(),
 		Absolute:     ep.GetAbsoluteNumber(),
 	}
 	folder := ""
-	if series, ok := s.getSeries(ctx, item.Ref.Name); ok {
+	if haveSeries {
 		fillSeries(&v.Detail, series)
 		folder = series.GetState().GetPath()
 	}

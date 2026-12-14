@@ -46,8 +46,10 @@ import (
 // word at shadcn's large height, lit by white on the glass rather than the
 // theme's muted fill. Below 576px of bar (its own width, a container
 // query) the word is screen-reader only and the button 44px square, so
-// both groups fit a phone.
-const toolbarButtonClass = "size-9 gap-0 rounded-full border-0 p-0 text-label-1 shadow-none hover:bg-white/10 aria-expanded:bg-white/15 dark:hover:bg-white/10 [&_svg]:size-4.5 [&>span]:sr-only"
+// both groups fit a phone. Its glyph is a bar's, in px (--toolbar-glyph,
+// 18): the row is the navigation bar's, which keeps its geometry at any
+// text size (R5-carried-content-B4-copies).
+const toolbarButtonClass = "size-9 gap-0 rounded-full border-0 p-0 text-label-1 shadow-none hover:bg-white/10 aria-expanded:bg-white/15 dark:hover:bg-white/10 [&_svg]:size-(--toolbar-glyph) [&>span]:sr-only"
 
 // Field is one hidden input of a toolbar action's form.
 type Field struct {
