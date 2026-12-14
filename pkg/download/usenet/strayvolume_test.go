@@ -108,6 +108,62 @@ func TestAnOldStyleSetWhoseFirstVolumeTheNZBRenamedIsUnpacked(t *testing.T) {
 	}
 }
 
+// A file's wire name is its first article's, whichever fetch brought the
+// article in. "Alaska State Troopers S07E11 Cliff Top Chaos 720p HDTV
+// x264-DHD" failed to unpack on talos on 2026-12-14, two hours after the
+// rule above went live, "rardecode: unexpected end of archive", 40 ms into
+// the unpack with every article in hand (owner: "Check download errors with
+// `writeError` - investigate the issue and fix"). Its NZB lists
+// "...x264-DHD.part01.rar" beside "alaska.state.troopers.s07e11.720p-dhd.r00"
+// to ".r29"; the first server lacked 220 of its 2,311 articles and the
+// second gave them all. The name was read in the first-article sweep alone,
+// so a volume whose first article the first server refused had none, and
+// was left as listed. The decoder says "unexpected end of archive" where a
+// volume ends without saying whether another follows and the next name is
+// not there; the archive here says it continues, so the same miss reads
+// "no such file or directory".
+func TestAVolumeWhoseFirstArticleAnotherServerGaveTakesItsWireName(t *testing.T) {
+	const (
+		set    = "alaska.state.troopers.s07e11.720p-dhd"
+		listed = "Alaska.State.Troopers.S07E11.Cliff.Top.Chaos.720p.HDTV.x264-DHD.part01.rar"
+		packed = "Alaska.State.Troopers.S07E11.Cliff.Top.Chaos.720p.HDTV.x264-DHD.mkv"
+	)
+	first, second := newStubServer(t), newStubServer(t)
+	payload := make([]byte, 200<<10)
+	_, _ = rand.New(rand.NewSource(711)).Read(payload)
+	vols := storedRarVolumes(packed, payload, 64<<10, false)
+	require.Len(t, vols, 4)
+
+	nzb := buildNZB(t, first, "Alaska.State.Troopers.S07E11", []fileSpec{
+		{name: set + ".nfo", parts: [][]byte{[]byte("notes")}},
+		{name: set + ".r00", parts: halves(vols[1])},
+		{name: set + ".r01", parts: halves(vols[2])},
+		{name: set + ".r02", parts: halves(vols[3])},
+		{name: listed, wire: set + ".rar", parts: halves(vols[0])},
+	})
+	second.mirror(first)
+	// The first server has neither article of the first volume.
+	first.refuse["f4-p0@clustarr.test"] = 430
+	first.refuse["f4-p1@clustarr.test"] = 430
+
+	// Under a ledger a transfer runs on one server's grant, as on talos, and
+	// another server is asked only by the chase.
+	c, _, dataDir := newTestClient(t, Config{
+		Providers:   []Provider{first.provider("first", 2, 1), second.provider("second", 2, 2)},
+		Ledger:      newGateLedger(),
+		PostProcess: PostProcess{Unpack: true, DeleteArchives: true},
+	})
+	id, err := c.Add(context.Background(), download.AddRequest{Name: "Alaska.State.Troopers.S07E11", Payload: nzb})
+	require.NoError(t, err)
+
+	it := waitForTerminal(t, c, id)
+	require.Equal(t, download.StatusCompleted, it.Status, "message: %s", it.Message)
+	require.Equal(t, 1, second.servedCount("f4-p0@clustarr.test"), "the second server gave the volume's first article")
+	got, err := os.ReadFile(filepath.Join(dataDir, "default", "Alaska.State.Troopers.S07E11", packed))
+	require.NoError(t, err)
+	require.True(t, bytes.Equal(payload, got), "the episode is what the set packed")
+}
+
 // The wire name is taken for a volume the listing strands, and for nothing
 // else: an obfuscated post puts another name on every article, and a
 // listing that already makes a set is the one the unpacker follows.

@@ -958,11 +958,6 @@ func (j *job) fetchFirstArticles(ctx context.Context, targets []*os.File) error 
 			j.sizes[fi] = r.Meta.FileSize
 			j.mu.Unlock()
 		}
-		if name := strings.TrimSpace(r.Meta.FileName); name != "" {
-			j.mu.Lock()
-			j.wireNames[fi] = name
-			j.mu.Unlock()
-		}
 		if err := j.writeSegment(targets[fi], fi, 0, r); err != nil {
 			return err
 		}
@@ -1067,13 +1062,27 @@ func (j *job) segmentCheck(segs []seg) func(int, rapidyenc.Meta) error {
 	}
 }
 
-// writeSegment puts one decoded part at its authoritative offset.
+// writeSegment puts one decoded part at its authoritative offset, and keeps
+// the name a file's first article gives it (job.wireNames).
+//
+// The name is kept here, whichever fetch brought the article in. It was
+// kept by the first-article sweep alone, so a file whose first article the
+// transfer's server refused had no wire name once the retry, the next
+// primary or the chase fetched it, and a RAR volume its listing strands was
+// left as listed (renameStrayVolumes): "Alaska State Troopers S07E11 Cliff
+// Top Chaos 720p HDTV x264-DHD" failed "rardecode: unexpected end of
+// archive" with every article in hand, 220 of its 2,311 fetched from the
+// second server (talos, 2026-12-14). The size is still the sweep's: it sets
+// the file's length before anything is written to it.
 func (j *job) writeSegment(f *os.File, fi, si int, r Result) error {
 	if _, err := f.WriteAt(r.Body, r.Meta.Offset); err != nil {
 		return fmt.Errorf("usenet: write %s at %d: %w", j.nzb.Files[fi].Name, r.Meta.Offset, err)
 	}
 	j.mu.Lock()
 	j.done[fi].set(si)
+	if name := strings.TrimSpace(r.Meta.FileName); si == 0 && name != "" {
+		j.wireNames[fi] = name
+	}
 	// Progress is counted in the NZB's own segment bytes, not in decoded
 	// bytes. The two differ by yEnc's ~2-3% overhead, and TotalBytes is the
 	// sum of the NZB's figures -- so counting decoded bytes here would make

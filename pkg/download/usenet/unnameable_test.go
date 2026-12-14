@@ -118,6 +118,26 @@ func TestAPackNothingNamesIsRefusedBeforeItIsFetched(t *testing.T) {
 		it := waitForTerminal(t, c, id)
 		require.Equal(t, download.StatusCompleted, it.Status, "message: %s", it.Message)
 	})
+	// The gate reads a file's wire name and title from its first article,
+	// and the first-article sweep asks one server: what that server refuses
+	// is not read yet, and is not held against the post.
+	t.Run("a first article the first server refused is not judged", func(t *testing.T) {
+		first, second := newStubServer(t), newStubServer(t)
+		nzb := hashedPack(t, first, "One.Piece.S14E01.1080p.CR.WEB-DL.DUAL.DDP2.0.H.264-Kitsune")
+		second.mirror(first)
+		first.refuse["f0-p0@clustarr.test"] = 430
+		first.refuse["f1-p0@clustarr.test"] = 430
+		c, _, _ := newTestClient(t, Config{
+			Providers:    []Provider{first.provider("first", 2, 1), second.provider("second", 2, 2)},
+			Ledger:       newGateLedger(),
+			HealthAction: downloadv1alpha1.HealthActionDelete,
+		})
+		id, err := c.Add(context.Background(), download.AddRequest{Name: "One.Piece.S14", Payload: nzb, Category: "tv"})
+		require.NoError(t, err)
+		it := waitForTerminal(t, c, id)
+		require.Equal(t, download.StatusCompleted, it.Status, "message: %s", it.Message)
+		require.Equal(t, 1, second.servedCount("f0-p0@clustarr.test"), "the other server gave the first articles")
+	})
 }
 
 func TestHashName(t *testing.T) {
@@ -167,6 +187,11 @@ func TestThePar2SetDecidesWhetherAHashedPackHasNames(t *testing.T) {
 				require.NoError(t, os.Rename(filepath.Join(work, n), filepath.Join(j.contentDir(), hashed[i])))
 			}
 			require.NoError(t, os.Rename(filepath.Join(work, "b082fa0beaa644d3aa01045d5b8d0b36.par2"), filepath.Join(j.contentDir(), "b082fa0beaa644d3aa01045d5b8d0b36.par2")))
+			// The files are put in place by hand: their first articles are
+			// marked as the sweep marks them, or the gate has read nothing.
+			for fi := range j.done {
+				j.done[fi].set(0)
+			}
 
 			err = j.unnameableGate()
 			if tc.refused {
