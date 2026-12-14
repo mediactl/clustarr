@@ -595,7 +595,8 @@ with the plan's per-task "Done" notes naming every leftover). The shape:
     every provider. Prisoner of Azkaban's search answered nothing, as
     above. Plex had not scanned the new folders when this was written.
   - **A title asked in 40 characters or more is asked in short too
-    (2026-12-14; built, not pushed, not on talos).** Owner: "Determine why
+    (2026-12-14; live on talos since 08:52Z, Helm revision 384,
+    `sha-025d839`; kind proof owed).** Owner: "Determine why
     we still get no results for Prisoner of Azkaban despite the following
     nzbgeek release existing:
     J.K.Rowling.Harry.Potter.and.the.Prisoner.of.Azkaban.Full.Cast.Edition.2026.WEB.AAC.AUDiOBOOK-SOCiAL-AsRequested".
@@ -620,6 +621,15 @@ with the plan's per-task "Done" notes naming every leftover). The shape:
     costs each indexer a third query; and the length is counted in bytes.
     Albums and comics were not probed: the newest music posts are named
     with spaces and hyphens, which long queries do return.
+    On talos (owner: "Yes" to push and roll; chart 0.6.32, no CRD
+    changed, revision 384 at 08:52:20Z): the manager's own search of the
+    Prisoner of Azkaban at 08:53:57Z answered one release and approved it,
+    and it was imported within five minutes (one m4b, 1.2 GB): six of the
+    author's seven audiobooks have their file. Sorcerer's Stone's search
+    now answers two releases, both approved: the short text returns a
+    second post of the same name (11 December 2025) beside the one whose
+    three grabs were blocklisted for missing articles; no grab of it had
+    been made when this was written.
   - **Seen there, not this change's.** The Hobbit landed under `J. R. R.
     Tolkien/` (Audible's spelling) while the author's row holds `J.R.R.
     Tolkien/`, where The Silmarillion was put by hand: two folders, so two
