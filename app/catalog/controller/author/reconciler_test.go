@@ -41,6 +41,7 @@ import (
 
 	catalogac "github.com/mediactl/clustarr/api/applyconfiguration/catalog/v1alpha1"
 	catalogv1alpha1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
+	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
 	"github.com/mediactl/clustarr/app/catalog/controller/author"
 	"github.com/mediactl/clustarr/pkg/events"
 	"github.com/mediactl/clustarr/pkg/events/schema"
@@ -619,4 +620,76 @@ func TestAuthorReconcilerTransientFailuresPreserveSteadyState(t *testing.T) {
 			return cond != nil && cond.Reason != catalogctx.ReasonFolderUnrenderable && got.Status.Path == steady.Status.Path
 		}, 5*time.Second, 10*time.Millisecond, "Ready never recovered once the folder rendered again")
 	})
+}
+
+// noWorksRPC fails the test when the works listing is asked for.
+type noWorksRPC struct{ t *testing.T }
+
+func (n noWorksRPC) Request(context.Context, string, any, any) error {
+	n.t.Error("an author known by its Audible id has no works listing to ask for")
+	return nil
+}
+
+// An author known by its Audible id lists no Book: once its document is
+// cached it is listed, with no works RPC, and what it holds is the
+// Audiobooks that name it -- its counts and its container rollup are
+// theirs, as an Artist's are its Albums', so its card says what is on disk
+// and what is missing. Another author's audiobook is not counted.
+func TestAnAudibleAuthorRollsUpItsAudiobooks(t *testing.T) {
+	ctx := t.Context()
+	cfg := newTestConfig(t)
+	c := startCacheOnly(t, ctx, cfg)
+	const ns = "audible-author-ns"
+	require.NoError(t, c.Create(ctx, testNamespace(ns)))
+	root := testRootFolder(ns, "audio", "/data/media/audio")
+	root.Spec.Kind = catalogv1alpha1.RootFolderKindAudiobook
+	require.NoError(t, c.Create(ctx, root))
+
+	a := &catalogv1alpha1.Author{Spec: catalogv1alpha1.AuthorSpec{
+		ASIN: "B000AP9A6K", Region: catalogv1alpha1.AudiobookRegionUS, QualityProfileRef: "none", RootFolderRef: "audio", Monitored: new(true),
+	}}
+	a.Name, a.Namespace = "rowling", ns
+	require.NoError(t, c.Create(ctx, a))
+	seedMetadata(t, ctx, c, a, "J.K. Rowling")
+
+	for _, ab := range []struct {
+		name, asin, author string
+		phase              commonv1.LeafPhase
+		hasFile            bool
+	}{
+		{"stone", "B017V4IM1G", "rowling", commonv1.LeafPhaseImported, true},
+		{"chamber", "B017V4IWVG", "rowling", commonv1.LeafPhaseWanted, false},
+		{"hobbit", "B0099RKRTY", "tolkien", commonv1.LeafPhaseImported, true},
+	} {
+		obj := &catalogv1alpha1.Audiobook{Spec: catalogv1alpha1.AudiobookSpec{
+			ASIN: ab.asin, QualityProfileRef: "none", RootFolderRef: "audio", Monitored: new(true), AuthorRef: new(ab.author),
+		}}
+		obj.Name, obj.Namespace = ab.name, ns
+		require.NoError(t, c.Create(ctx, obj))
+		_, err := k8s.PatchStatus(ctx, c, k8s.ManagerCatalog, catalogac.Audiobook(ab.name, ns).WithStatus(
+			catalogac.AudiobookStatus().WithPhase(ab.phase).WithHasFile(ab.hasFile)))
+		require.NoError(t, err)
+		require.Eventually(t, func() bool {
+			var got catalogv1alpha1.Audiobook
+			return c.Get(ctx, client.ObjectKeyFromObject(obj), &got) == nil && got.Status.Phase == ab.phase
+		}, 5*time.Second, 10*time.Millisecond, "cache never observed audiobook %s", ab.name)
+	}
+
+	r := &author.Reconciler{
+		Client: c, Scheme: k8s.MustNewScheme(), Recorder: k8sevents.NewFakeRecorder(10),
+		Bus: combinedBus{Publisher: fakePublisher{}, requester: noWorksRPC{t}},
+	}
+	key := types.NamespacedName{Namespace: ns, Name: "rowling"}
+	_, err := r.ReconcileItem(ctx, key)
+	require.NoError(t, err)
+
+	got := waitForCondition(t, ctx, c, ns, "rowling", catalogv1alpha1.AuthorConditionBooksSynced, metav1.ConditionTrue)
+	assert.Equal(t, int32(2), got.Status.BookCount, "the audiobooks that name it")
+	assert.Equal(t, int32(1), got.Status.BookFileCount, "those on disk")
+	assert.Equal(t, int32(1), got.Status.MissingChildCount, "the wanted one is missing")
+	assert.Equal(t, catalogv1alpha1.ContainerPhaseReady, got.Status.Phase)
+
+	var books catalogv1alpha1.BookList
+	require.NoError(t, c.List(ctx, &books, client.InNamespace(ns)))
+	assert.Empty(t, books.Items, "no Book is made for it")
 }

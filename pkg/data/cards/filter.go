@@ -196,7 +196,7 @@ var (
 	runtimeTabs   = []Tab{TabMovies, TabTV, TabAnime, TabAudiobooks}
 	languageTabs  = []Tab{TabMovies, TabTV, TabAnime, TabAudiobooks}
 	ratedTabs     = []Tab{TabMovies, TabTV, TabAnime, TabComics}
-	containerTabs = []Tab{TabMusic, TabBooks, TabComics}
+	containerTabs = []Tab{TabMusic, TabBooks, TabComics, TabAudiobooks}
 )
 
 // statusLabels name LibraryStatus's values.

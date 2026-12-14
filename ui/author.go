@@ -21,6 +21,7 @@ import (
 	"context"
 	"net/http"
 	"sort"
+	"strconv"
 	"time"
 
 	"google.golang.org/grpc/codes"
@@ -86,14 +87,19 @@ func (s *Server) authorXPage(ctx context.Context, item cards.LibraryItem, nb aro
 }
 
 // audiobookTiles lists the Audiobooks that name author (spec.authorRef),
-// which the data service picks, and orders them as the books are: an
-// undated one first, then oldest first, then by title. Nil with no data
-// service.
+// which the data service picks, in reading order: the ones of a series
+// first, series by series in their places, then the rest oldest first; a
+// tie goes to the older, then to the title. Nil with no data service.
 func (s *Server) audiobookTiles(ctx context.Context, namespace, author string) ([]views.AudiobookTile, error) {
 	if s.opts.Data == nil {
 		return nil, nil
 	}
-	var tiles []views.AudiobookTile
+	type placed struct {
+		tile   views.AudiobookTile
+		series string
+		place  float64
+	}
+	var all []placed
 	req := &pb.ListAudiobooksRequest{Author: author, PageSize: listPage}
 	for {
 		page, err := s.opts.Data.Audiobooks.ListAudiobooks(ctx, req)
@@ -101,18 +107,33 @@ func (s *Server) audiobookTiles(ctx context.Context, namespace, author string) (
 			return nil, err
 		}
 		for _, a := range page.GetAudiobooks() {
-			tiles = append(tiles, audiobookTile(namespace, a))
+			p := placed{tile: audiobookTile(namespace, a), series: a.GetMetadata().GetSeries().GetSeries()}
+			// A place that is no number ("1-3", "") sorts before the first.
+			p.place, _ = strconv.ParseFloat(a.GetMetadata().GetSeries().GetPosition(), 64)
+			all = append(all, p)
 		}
 		if req.PageToken = page.GetNextPageToken(); req.PageToken == "" {
 			break
 		}
 	}
-	sort.SliceStable(tiles, func(i, j int) bool {
-		if tiles[i].ReleaseDate != tiles[j].ReleaseDate {
-			return tiles[i].ReleaseDate < tiles[j].ReleaseDate
+	sort.SliceStable(all, func(i, j int) bool {
+		a, b := all[i], all[j]
+		switch {
+		case (a.series == "") != (b.series == ""):
+			return a.series != ""
+		case a.series != b.series:
+			return a.series < b.series
+		case a.series != "" && a.place != b.place:
+			return a.place < b.place
+		case a.tile.ReleaseDate != b.tile.ReleaseDate:
+			return a.tile.ReleaseDate < b.tile.ReleaseDate
 		}
-		return tiles[i].DisplayTitle() < tiles[j].DisplayTitle()
+		return a.tile.DisplayTitle() < b.tile.DisplayTitle()
 	})
+	tiles := make([]views.AudiobookTile, 0, len(all))
+	for _, p := range all {
+		tiles = append(tiles, p.tile)
+	}
 	return tiles, nil
 }
 
@@ -134,7 +155,8 @@ func audiobookTile(ns string, a *pb.Audiobook) views.AudiobookTile {
 }
 
 // authorXLinks are the author's provider pages, each with a logo the ui
-// holds (views.Providers): Open Library from spec.openLibraryID, then the
+// holds (views.Providers): Open Library from spec.openLibraryID, or the
+// Audible author page from spec.asin in its region's marketplace, then the
 // Goodreads, Wikipedia and Hardcover pages the metadata's links name. A
 // Hardcover page is the metadata's links entry of type hardcover, which
 // the Hardcover client records from the row's slug (or the gateway's
@@ -146,6 +168,8 @@ func authorXLinks(a *pb.Author) []views.Link {
 	var links []views.Link
 	if id := a.GetOpenLibraryId(); id != "" {
 		links = append(links, views.Link{Label: "Open Library", Href: "https://openlibrary.org/authors/" + id, Provider: views.ProviderOpenLibrary})
+	} else if asin := a.GetAsin(); asin != "" {
+		links = append(links, views.Link{Label: "Audible", Href: audibleAuthorURL(asin, a.GetRegion()), Provider: views.ProviderAudible})
 	}
 	return append(links, providerLinksOf(a.GetMetadata().GetLinks())...)
 }

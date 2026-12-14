@@ -243,7 +243,11 @@ func TestTheBooksTabCardsAuthorsAndStandaloneBooks(t *testing.T) {
 // audiobook root (2026-12-13), read at each query as a series' anime root
 // is: the author of an audiobook root is the audiobooks' artist, and an
 // author of books stays on Books. Its page is read by name whichever tab
-// it is on, and its audiobooks are the ones that name it.
+// it is on, and its audiobooks are the ones that name it: its card holds
+// them, as an artist's holds its albums, so the tab shows the author and
+// the audiobooks no author of the tab holds -- one naming none, and one
+// naming an author of books. An audiobook under its author's card is
+// still read by name, found by its title and known to be in the library.
 func TestAnAuthorIsCardedWithTheAudiobooksByItsRootFolder(t *testing.T) {
 	r := newRig(t, true, "", "")
 	ctx := t.Context()
@@ -272,12 +276,38 @@ func TestAnAuthorIsCardedWithTheAudiobooksByItsRootFolder(t *testing.T) {
 	}
 	audiobook("stone", "Harry Potter and the Sorcerer's Stone", "B0F14RPXHR", "rowling")
 	audiobook("dune", "Dune", "B002V1OF70", "")
+	audiobook("earthsea", "A Wizard of Earthsea", "B002V0QK4C", "le-guin")
 
 	tab := func(name string) []string {
 		return manifestNames(r.query(&pb.QueryLibraryRequest{Tab: name, IncludeManifest: true}).GetManifest())
 	}
 	assert.Equal(t, []string{"le-guin"}, tab("books"))
-	assert.Equal(t, []string{"dune", "stone", "rowling"}, tab("audiobooks"), "Dune, Harry Potter, then J.K. Rowling")
+	assert.Equal(t, []string{"earthsea", "dune", "rowling"}, tab("audiobooks"),
+		"A Wizard of Earthsea (its author is of books), Dune (no author), J.K. Rowling; Harry Potter is under her card")
+	counts, err := r.c.Library.CountLibrary(ctx, &pb.CountLibraryRequest{})
+	require.NoError(t, err)
+	assert.EqualValues(t, 3, counts.GetTabs()["audiobooks"], "the tab counts its cards")
+
+	audiobookRef := func(name string) *pb.LibraryItemRef {
+		return &pb.LibraryItemRef{Kind: pb.MediaKind_MEDIA_KIND_AUDIOBOOK, Name: name}
+	}
+	filed, err := r.c.Library.GetLibraryItems(ctx, &pb.GetLibraryItemsRequest{Items: []*pb.LibraryItemRef{audiobookRef("stone")}, Neighbours: true})
+	require.NoError(t, err)
+	require.Len(t, filed.GetItems(), 1, "an audiobook under its author's card is read by name")
+	assert.Equal(t, "rowling", filed.GetItems()[0].GetContainer())
+	assert.Nil(t, filed.GetPrevious(), "it has no card, so no neighbours")
+	assert.Nil(t, filed.GetNext())
+	beside, err := r.c.Library.GetLibraryItems(ctx, &pb.GetLibraryItemsRequest{Items: []*pb.LibraryItemRef{audiobookRef("dune")}, Neighbours: true})
+	require.NoError(t, err)
+	assert.Equal(t, "earthsea", beside.GetPrevious().GetName())
+	assert.Equal(t, "rowling", beside.GetNext().GetName(), "the card after Dune's is J.K. Rowling's, not Harry Potter's")
+	held, err := r.c.Library.InLibrary(ctx, &pb.InLibraryRequest{Kind: pb.MediaKind_MEDIA_KIND_AUDIOBOOK, ProviderIds: []string{"asin:B0F14RPXHR"}})
+	require.NoError(t, err)
+	assert.Equal(t, map[string]string{"asin:B0F14RPXHR": "stone"}, held.GetItems(), "it is in the library")
+	found, err := r.c.Library.FindLibrary(ctx, &pb.FindLibraryRequest{Tab: "audiobooks", Query: "sorcerer", Unmonitored: true})
+	require.NoError(t, err)
+	require.Len(t, found.GetItems(), 1, "it is found by its title")
+	assert.Equal(t, "stone", found.GetItems()[0].GetName())
 
 	got, err := r.c.Library.GetLibraryItems(ctx, &pb.GetLibraryItemsRequest{Items: []*pb.LibraryItemRef{
 		{Kind: pb.MediaKind_MEDIA_KIND_AUTHOR, Name: "rowling"}, {Kind: pb.MediaKind_MEDIA_KIND_AUTHOR, Name: "le-guin"},
@@ -295,7 +325,7 @@ func TestAnAuthorIsCardedWithTheAudiobooksByItsRootFolder(t *testing.T) {
 	assert.Equal(t, "rowling", theirs.GetAudiobooks()[0].GetAuthor())
 	every, err := r.c.Audiobooks.ListAudiobooks(ctx, &pb.ListAudiobooksRequest{})
 	require.NoError(t, err)
-	assert.Len(t, every.GetAudiobooks(), 2)
+	assert.Len(t, every.GetAudiobooks(), 3)
 
 	read, err := r.c.Authors.GetAuthor(ctx, &pb.GetAuthorRequest{Id: "rowling"})
 	require.NoError(t, err)

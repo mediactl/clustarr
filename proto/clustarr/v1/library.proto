@@ -113,6 +113,9 @@ message LibraryItem {
   string video_codec = 52;
   string hdr = 53;
   repeated string audio_languages = 54;
+  // container is the id of the item this one names as its container: an
+  // audiobook's author, under whose card the Audiobooks tab files it.
+  string container = 55;
 }
 
 message GetLibraryItemsRequest {

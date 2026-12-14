@@ -120,13 +120,12 @@ templ authorXBooks(v AuthorXView) {
 // opens the audiobook's own page; it has no Manage row and so no row menu.
 templ audiobookTile(a AudiobookTile) {
 	<a href={ templ.URL(a.URL()) } preload="mouseover" data-audiobook-tile={ a.Name } data-monitored={ fmt.Sprintf("%t", cards.LeafWanted(a.Monitored, a.Phase)) } data-parallax class="group/tile min-w-0">
-		// The art is its slot (style guide §7.5), as an album tile's is.
+		// The art is its slot (style guide §7.5), as an album tile's is:
+		// without a cover the tile and its glyph, the title under it.
 		<div data-card-art data-art-slot="audiobook" data-art-empty?={ a.Cover == "" } class="relative aspect-square overflow-hidden rounded-sm shadow-[var(--shadow-1)]">
 			if a.Cover != "" {
 				@artSkeleton()
 				<img src={ templ.URL(a.Cover) } alt="" loading="lazy" class="size-full object-cover"/>
-			} else {
-				<div data-art-none class="line-clamp-3 px-2 text-center text-footnote text-label-2">{ a.DisplayTitle() }</div>
 			}
 			@tileStatus(cards.LeafAvail(a.HasFile, a.Monitored, a.Phase), tileWords(a.HasFile, cards.LeafWanted(a.Monitored, a.Phase)))
 		</div>
@@ -248,7 +247,7 @@ templ authorXHero(v AuthorXView) {
 							}
 						}
 						if v.BookCount > 0 {
-							@fact("books", "Books") {
+							@fact("books", authorXLeafNoun(v)) {
 								<span data-book-count={ authorXBookCount(v) }>{ authorXBookCount(v) }</span>
 							}
 						}
@@ -262,6 +261,15 @@ templ authorXHero(v AuthorXView) {
 			</div>
 		</div>
 	</section>
+}
+
+// authorXLeafNoun names what the author's counts count: its books, or its
+// audiobooks for an author carded with the audiobooks (2026-12-13).
+func authorXLeafNoun(v AuthorXView) string {
+	if v.Item.Tab == cards.TabAudiobooks {
+		return "Audiobooks"
+	}
+	return "Books"
 }
 
 // authorXBookCount is the Books fact, "files / books" of the books it

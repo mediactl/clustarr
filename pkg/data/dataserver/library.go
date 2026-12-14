@@ -172,8 +172,20 @@ func jumpsOf(kept []cards.LibraryItem) []*pb.LibraryJump {
 	return out
 }
 
-// tab is every card of tab, in title order (then name).
+// tab is the cards tab shows, in title order (then name): every item of
+// the tab but those filed under another's card (cards.Filed).
 func (s libraryService) tab(ctx context.Context, tab cards.Tab) ([]cards.LibraryItem, error) {
+	all, err := s.every(ctx, tab)
+	if err != nil {
+		return nil, err
+	}
+	return cards.Filed(all), nil
+}
+
+// every is every item of tab as its card, in title order (then name),
+// those the tab files under another's card among them: what an item's own
+// page and the in-library answer read.
+func (s libraryService) every(ctx context.Context, tab cards.Tab) ([]cards.LibraryItem, error) {
 	var out []cards.LibraryItem
 	for _, k := range cardKinds {
 		if !k.carded(tab) {
@@ -209,8 +221,9 @@ func (s libraryService) tab(ctx context.Context, tab cards.Tab) ([]cards.Library
 			return nil, err
 		}
 		// An author's tab is its root folder's too (2026-12-13): the
-		// author of an audiobook root is the audiobooks' artist, carded
-		// beside them, and an author of books stays with the books.
+		// author of an audiobook root is the audiobooks' artist, whose
+		// card holds them (cards.Filed), and an author of books stays
+		// with the books.
 		kept := out[:0]
 		for _, li := range out {
 			if li.Kind == mediakind.Author && audio[li.RootFolder] {
@@ -398,6 +411,9 @@ func (s libraryService) GetLibraryItems(ctx context.Context, req *pb.GetLibraryI
 	if req.GetNeighbours() && len(req.GetItems()) != 1 {
 		return nil, status.Error(codes.InvalidArgument, "neighbours are asked of one item")
 	}
+	// An item is read among every item of its tab; its neighbours are the
+	// cards beside its own, and an item filed under another's card has
+	// none.
 	read := map[cards.Tab][]cards.LibraryItem{}
 	resp := &pb.GetLibraryItemsResponse{}
 	for _, ref := range req.GetItems() {
@@ -410,22 +426,26 @@ func (s libraryService) GetLibraryItems(ctx context.Context, req *pb.GetLibraryI
 			items, ok := read[tab]
 			if !ok {
 				var err error
-				if items, err = s.tab(ctx, tab); err != nil {
+				if items, err = s.every(ctx, tab); err != nil {
 					return nil, refusal(err)
 				}
 				read[tab] = items
 			}
-			i := slices.IndexFunc(items, func(li cards.LibraryItem) bool { return li.Kind == kind && li.Ref.Name == ref.GetName() })
+			is := func(li cards.LibraryItem) bool { return li.Kind == kind && li.Ref.Name == ref.GetName() }
+			i := slices.IndexFunc(items, is)
 			if i < 0 {
 				continue
 			}
 			resp.Items = append(resp.Items, cards.ItemMessage(items[i]))
 			if req.GetNeighbours() {
-				if i > 0 {
-					resp.Previous = &pb.LibraryItemRef{Kind: cards.KindEnum(items[i-1].Kind), Name: items[i-1].Ref.Name}
-				}
-				if i+1 < len(items) {
-					resp.Next = &pb.LibraryItemRef{Kind: cards.KindEnum(items[i+1].Kind), Name: items[i+1].Ref.Name}
+				shown := cards.Filed(items)
+				if i := slices.IndexFunc(shown, is); i >= 0 {
+					if i > 0 {
+						resp.Previous = &pb.LibraryItemRef{Kind: cards.KindEnum(shown[i-1].Kind), Name: shown[i-1].Ref.Name}
+					}
+					if i+1 < len(shown) {
+						resp.Next = &pb.LibraryItemRef{Kind: cards.KindEnum(shown[i+1].Kind), Name: shown[i+1].Ref.Name}
+					}
 				}
 			}
 			break
@@ -460,7 +480,8 @@ func (s libraryService) InLibrary(ctx context.Context, req *pb.InLibraryRequest)
 	kind := cards.KindOf(req.GetKind())
 	resp := &pb.InLibraryResponse{Items: map[string]string{}}
 	for _, tab := range tabs {
-		items, err := s.tab(ctx, tab)
+		// Every item: one filed under another's card is in the library.
+		items, err := s.every(ctx, tab)
 		if err != nil {
 			return nil, refusal(err)
 		}
@@ -499,7 +520,9 @@ func (s libraryService) FindLibrary(ctx context.Context, req *pb.FindLibraryRequ
 	// unmonitored one as unmonitored though it was found.
 	as := map[string]cards.LibraryItem{}
 	for _, tab := range tabs {
-		items, err := s.tab(ctx, tab)
+		// Every item: an audiobook is found by its title though its
+		// author's card holds it.
+		items, err := s.every(ctx, tab)
 		if err != nil {
 			return nil, refusal(err)
 		}

@@ -190,7 +190,7 @@ var tabSorts = map[Tab][]LibrarySort{
 	TabMusic:      {SortNextRelease, SortPreviousRelease, SortRating},
 	TabBooks:      {SortReleased, SortNextRelease, SortPreviousRelease, SortRating},
 	TabComics:     {SortNextRelease, SortPreviousRelease, SortRating},
-	TabAudiobooks: {SortReleased, SortRuntime, SortRating},
+	TabAudiobooks: {SortReleased, SortNextRelease, SortPreviousRelease, SortRuntime, SortRating},
 }
 
 // LibrarySorts lists a tab's sort keys in the menu's order.

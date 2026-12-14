@@ -130,6 +130,11 @@ type LibraryItem struct {
 	RootFolder string
 	Path       string
 	Tags       []string
+	// Container is the id of the item this one names as its container,
+	// where a tab files it under that item's card: an Audiobook's Author
+	// (spec.authorRef), which holds it on the Audiobooks tab when the
+	// Author is carded there ([Filed]). "" for every other card.
+	Container string
 	// From status.metadata: Genres (a series' sub-genres apart),
 	// Keywords, Studios, Networks (a series'), Countries, the original
 	// language as a pkg/lang tag, Certification, RuntimeMinutes, Ratings
@@ -444,6 +449,31 @@ func SortByTitle(items []LibraryItem) {
 		}
 		return items[i].Ref.Name < items[j].Ref.Name
 	})
+}
+
+// Filed is items, one tab's cards, without those the tab files under
+// another's: an audiobook whose Author is carded among them, as an album
+// is under its artist and a book under its author (2026-12-13). An
+// audiobook naming no author, or one carded on another tab, keeps its own
+// card. The answer is items itself when nothing is filed.
+func Filed(items []LibraryItem) []LibraryItem {
+	authors := map[string]bool{}
+	for i := range items {
+		if items[i].Kind == mediakind.Author {
+			authors[items[i].Ref.Name] = true
+		}
+	}
+	if len(authors) == 0 {
+		return items
+	}
+	kept := make([]LibraryItem, 0, len(items))
+	for i := range items {
+		if c := items[i].Container; c != "" && authors[c] {
+			continue
+		}
+		kept = append(kept, items[i])
+	}
+	return kept
 }
 
 // Fingerprint is what a card shows, as a short hash: a live page compares

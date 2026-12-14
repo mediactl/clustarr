@@ -20,6 +20,7 @@ package views
 import (
 	"testing"
 
+	"github.com/mediactl/clustarr/pkg/data/cards"
 	"github.com/mediactl/clustarr/pkg/mediakind"
 
 	"github.com/stretchr/testify/require"
@@ -33,6 +34,14 @@ func TestSearchLabel(t *testing.T) {
 		mediakind.Movie:  "Search Movie",
 		mediakind.Book:   "Search Book",
 	} {
-		require.Equal(t, want, searchLabel(kind), "kind %s", kind)
+		require.Equal(t, want, searchLabel(cards.LibraryItem{Kind: kind}), "kind %s", kind)
 	}
+	// An author carded with the audiobooks holds audiobooks, and its
+	// counts are worded by them too.
+	author := cards.LibraryItem{Kind: mediakind.Author, Tab: cards.TabAudiobooks}
+	require.Equal(t, "Search Monitored Audiobooks", searchLabel(author))
+	require.Equal(t, "1 of 6 audiobooks", availCount(Card{Kind: mediakind.Author, Tab: cards.TabAudiobooks, Avail: cards.Avail{Have: 1, Total: 6}}))
+	require.Equal(t, "1 of 6 books", availCount(Card{Kind: mediakind.Author, Tab: cards.TabBooks, Avail: cards.Avail{Have: 1, Total: 6}}))
+	require.Equal(t, "Audiobooks", authorXLeafNoun(AuthorXView{Item: author}))
+	require.Equal(t, "Books", authorXLeafNoun(AuthorXView{}))
 }

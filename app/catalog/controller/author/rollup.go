@@ -56,3 +56,37 @@ func Children(books []catalogv1alpha1.Book) []rollup.ContainerChild {
 	}
 	return out
 }
+
+// AudiobookRollup counts the audiobooks of an Author known by its Audible
+// id, and those with an imported file: what status.bookCount and
+// status.bookFileCount hold for such an author, who lists no Book and
+// whose leaves are the Audiobooks that name it (2026-12-13).
+func AudiobookRollup(audiobooks []catalogv1alpha1.Audiobook) (count, fileCount int32) {
+	count = int32(len(audiobooks)) //nolint:gosec // an author's audiobooks
+	for i := range audiobooks {
+		if audiobooks[i].Status.HasFile {
+			fileCount++
+		}
+	}
+	return count, fileCount
+}
+
+// AudiobookChildren is what such an Author's container rollup reads from
+// each Audiobook, as [Children] reads a Book: its monitor flag (true when
+// unset), its phase, its file and its release date.
+func AudiobookChildren(audiobooks []catalogv1alpha1.Audiobook) []rollup.ContainerChild {
+	out := make([]rollup.ContainerChild, 0, len(audiobooks))
+	for i := range audiobooks {
+		ab := &audiobooks[i]
+		c := rollup.ContainerChild{
+			Monitored: ptr.Deref(ab.Spec.Monitored, true),
+			Phase:     ab.Status.Phase,
+			HasFile:   ab.Status.HasFile,
+		}
+		if ab.Status.Metadata != nil {
+			c.ReleaseDate = ab.Status.Metadata.ReleaseDate
+		}
+		out = append(out, c)
+	}
+	return out
+}

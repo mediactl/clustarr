@@ -824,22 +824,52 @@ Found and fixed, each with a test that fails without it:
     audiobooks' `status.path` is strictly under that folder
     (`nfo.HoldsAnAudiobook`), since an author folder nothing is in is no
     Plex artist. Plex takes them at a refresh of the section.
-  - **The ui.** The data service cards an Author of an audiobook root on
-    the Audiobooks tab (`libraryService.tab`, by root folder as TV and
-    Anime are), `ListAudiobooks` takes `author`, and the author page lists
-    the author's audiobooks as square tiles and drops its Books section
-    when there are audiobooks and no books. **Open with the owner:**
-    authors and audiobooks are carded side by side on the tab; folding the
-    audiobooks under their author, as Books and Music do, is the other
-    layout.
+  - **What it holds.** An Audible Author's leaves are the Audiobooks that
+    name it: `status.bookCount` and `status.bookFileCount` count them and
+    the container rollup (phase, missing, downloading, cutoff unmet, the
+    release dates) reads them (`AudiobookRollup`, `AudiobookChildren`), as
+    an Artist's read its Albums -- the fields keep their names. The
+    Author wakes on an audiobook's phase and file as well as its document
+    (`audiobookChanged`). An author's Search fans out to the wanted
+    audiobooks that name it beside its wanted books
+    (`search.wantedChildren`), for either kind of author.
+  - **The ui (owner: "like the music library for artist").** The data
+    service cards an Author of an audiobook root on the Audiobooks tab
+    (`libraryService.every`, by root folder as TV and Anime are) and
+    files an audiobook under its author's card when that author is carded
+    on the tab with it (`cards.Filed`, by the card's `Container`, the
+    audiobook's `spec.authorRef`): the tab shows authors, each holding
+    its audiobooks, and the audiobooks no author of the tab holds -- one
+    naming none, and one whose author is an author of books. A filed
+    audiobook is still read by name (its page), found by its title and
+    known to Add New as in the library (`every`, not `tab`); it has no
+    neighbours. `ListAudiobooks` takes `author`; the author page lists
+    its audiobooks as square tiles in reading order (a series' places,
+    then the rest oldest first), words its count and its Search by them,
+    links the Audible author page, and drops its Books section when it
+    has audiobooks and no books. The first cut carded authors and
+    audiobooks side by side; in the browser the tab counted the author as
+    an audiobook and stood a tall card among square ones, so it went.
+    The tab's count and its selection bar say "authors", as the Books
+    tab's do, a loose audiobook's card among them.
+  - **The preview rig serves pages again** (`ui/preview_harness_test.go`,
+    `PREVIEW_UI_ADDRESS`): the ui reads through the data service alone
+    since ADR-0028, so the rig now serves one over its own client and
+    runs the ui command in process on an embedded JetStream server; it
+    seeds an Audible author and seven audiobooks. No artwork is held.
   - **Known gaps.** An author with no Audible page (Tolkien's
     `B000AQ1S22` answers 404) gets no document: no name, no folder, no
     photo, no NFO, and a nameless card. A folder of two authors
     ("A, B") is no one author's and gets no `artist.nfo`. The author
     page's spelling of a name differing from the book's credit puts the
     Author's folder beside the audiobooks' and the guard writes nothing.
-    AuthorStatus counts books only, so the author's card shows no
-    audiobook count. An Audible Author cannot be added from the ui.
+    An Audible Author cannot be added from the ui. An author's Files
+    view lists its Books' files only, and its delete with files is
+    refused while its folder holds its audiobooks' files
+    (`librarydelete`'s "also holds media file" check: the audiobooks are
+    not its children there). A deleted author's audiobooks keep naming it
+    in `spec.authorRef` and get their own cards back; nothing files them
+    under a new Author until that field is cleared.
   - Guards: `TestCreditedAuthor`, `TestEnsureAuthor*` (per root, the
     exclusion, a delete in progress, a lost create race),
     `TestAnAudiobookIsFiledUnderTheAuthorItCredits` (envtest: the gateway's
@@ -848,7 +878,12 @@ Found and fixed, each with a test that fails without it:
     `TestAnAuthorKnownByItsASINIsTheAudiobookProviders`,
     `TestAnAuthorsFolderIsTheArtistsWhileItHoldsAnAudiobook`,
     `TestAnAudibleAuthorsDeleteIsKeyedByItsASIN`,
-    `TestAnAuthorIsCardedWithTheAudiobooksByItsRootFolder`,
+    `TestAnAuthorIsCardedWithTheAudiobooksByItsRootFolder` (the filing,
+    a filed one's page, find and in-library answers),
+    `TestAnAudiobookIsFiledUnderItsAuthorsCard`,
+    `TestAnAudibleAuthorRollsUpItsAudiobooks` (envtest),
+    `TestAudiobookRollup`, `TestAnAudiobooksFileWakesItsAuthor`,
+    `TestAnAuthorSearchReachesTheAudiobooksThatNameIt`,
     `TestAnAudiobookAuthorsPageListsItsAudiobooks`.
 - **Library Genesis, over a third protocol `direct` (2026-12-08, ADR-0031;
   owner: "greatly expand the search horizon for books and audio books ...
