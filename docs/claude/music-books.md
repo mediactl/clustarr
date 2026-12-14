@@ -784,8 +784,9 @@ Found and fixed, each with a test that fails without it:
     rows of `TestRenameModeOrganizesANonVideoFileInsideItsContainer`.
 - **An audiobook's author is an Author of its own, known by its Audible id
   (2026-12-13, owner: "Our audio book library should include author images
-  and metadata like the music library for artist"). Built, not deployed,
-  kind proof owed.** Before it an Author existed only by an Open Library
+  and metadata like the music library for artist"). Live on talos since
+  2026-12-14 05:41Z (Helm revision 382, `sha-163f0f9`); kind proof
+  owed.** Before it an Author existed only by an Open Library
   key, so an audiobook was linked to one only when a person had added the
   author for books, and on talos none of the seven was: Plex drew the
   author with no photo and no summary, though it reads the author's folder
@@ -885,6 +886,24 @@ Found and fixed, each with a test that fails without it:
     `TestAudiobookRollup`, `TestAnAudiobooksFileWakesItsAuthor`,
     `TestAnAuthorSearchReachesTheAudiobooksThatNameIt`,
     `TestAnAudiobookAuthorsPageListsItsAudiobooks`.
+  - **The roll (2026-12-14, owner: "Push and roll to talos").** The
+    deploy alone changed nothing: the manager starts in resume mode, and
+    the change did not raise `item/Audiobook` in
+    `app/remediation/plannersversion.go`, so no existing audiobook was
+    passed by the new code (the audit lane would have reached each within
+    its 24 hours). The six on talos were woken through the ui's Refresh
+    (`POST /library/<ns>/audiobook/<name>/refresh`): within 20 s the
+    Author existed with its document and artwork, all six were linked,
+    `status.bookCount` read 6 and `bookFileCount` 1, `artist.nfo` and
+    `artist.jpg` were written, and the one part on disk was renamed into
+    its book's short folder (the `spec.authorRef` patch woke the file's
+    key). **A change to what a pass writes raises that pass's version**,
+    or its existing keys wait for the audit.
+  - **Plex reads `artist.nfo` on a metadata refresh, not on a scan.** A
+    scan of the section found the moved part and left the artist as it
+    was (no photo, no summary); `PUT /library/metadata/<artist>/refresh`
+    filled both. An artist Plex meets for the first time with the files
+    already in its folder needs neither.
 - **Library Genesis, over a third protocol `direct` (2026-12-08, ADR-0031;
   owner: "greatly expand the search horizon for books and audio books ...
   Add complete support for library genesis - using a client that includes
