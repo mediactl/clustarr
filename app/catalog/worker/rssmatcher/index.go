@@ -84,10 +84,17 @@ const (
 
 	// IndexIssueComicNumber indexes Issue by "<comicRef>#<issue number key>".
 	IndexIssueComicNumber = identity.IndexIssueComicNumber
+
+	// IndexBookTitleLead indexes Book by the lead of each of its titles
+	// (decision.BookTitleLead), for a release whose name no shape reads.
+	IndexBookTitleLead = identity.IndexBookTitleLead
+
+	// IndexAudiobookTitleLead indexes Audiobook the same way.
+	IndexAudiobookTitleLead = identity.IndexAudiobookTitleLead
 )
 
-// FieldIndexes declares the fourteen indexes Match and the search worker's
-// namesake lookup need: seven for movies and series, then seven for the
+// FieldIndexes declares the sixteen indexes Match and the search worker's
+// namesake lookup need: seven for movies and series, then nine for the
 // non-video kinds (nonvideo.go). The events domain declares them and the
 // agent registers each once (spec §3.5.2 step 9, §5.7).
 func FieldIndexes() []k8s.FieldIndex {
@@ -106,6 +113,8 @@ func FieldIndexes() []k8s.FieldIndex {
 		{Object: &catalogv1alpha1.Audiobook{}, Name: IndexAudiobookAuthorTitle, Extract: audiobookKeys},
 		{Object: &catalogv1alpha1.Comic{}, Name: IndexComicTitle, Extract: comicTitleKeys},
 		{Object: &catalogv1alpha1.Issue{}, Name: IndexIssueComicNumber, Extract: issueKeys},
+		{Object: &catalogv1alpha1.Book{}, Name: IndexBookTitleLead, Extract: identity.BookTitleLeadKeys},
+		{Object: &catalogv1alpha1.Audiobook{}, Name: IndexAudiobookTitleLead, Extract: identity.AudiobookTitleLeadKeys},
 	}
 }
 

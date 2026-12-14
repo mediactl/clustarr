@@ -522,9 +522,15 @@ with the plan's per-task "Done" notes naming every leftover). The shape:
     `evaluateOne` beside `seriesBatch`; the item-state stage reads such a
     title by what the search read it as (`ParseForItemState`, as before).
   - **A name with no author is the item's when its title is three words or
-    more** (`minUnauthoredTitleWords`, stop words aside). Mine, flagged to
-    the owner: Readarr takes no release without its author, and half of
-    the posts above name none. "Dune.2021.Audiobook.MP3" stays refused.
+    more** (`minUnauthoredTitleWords`, stop words aside), **and a shorter
+    title's when the item's year follows it.** Owner, 2026-12-14: "Title
+    may match without author but should include year with fewer than three
+    significant words". "Dune.1965.Audiobook.MP3" is the Dune of 1965's;
+    "Dune.2021.Audiobook.MP3" and "Dune.Audiobook.MP3" are refused for it.
+    The year is `Identity.Year`, the day the item's own production was
+    published; reading the ruling's year as the item's is mine (a name
+    with any other year does not say which book it is). Readarr takes no
+    release without its author, and half of the posts above name none.
   - **The Hobbit, added the same morning, failed the same way.** Its
     search (07:23Z) was answered with ten releases and approved none
     (the Sorcerer's Stone's, a minute before, with none at all). The post of the wanted reading's own
@@ -552,15 +558,37 @@ with the plan's per-task "Done" notes naming every leftover). The shape:
     before. Whether an edition item may fall back to any production is the
     owner's open question of the same day (the model would be the Album's
     `spec.anyReleaseOk`).
-  - **Not covered.** The RSS matcher and the root scan still read a name
-    by its shape alone (`matchAudiobook`, `rescan.MatchBook`): a new post
-    with such a name is found by the item's next search, not from the
-    feed. nzbgeek answers neither request for the one Full-Cast Prisoner of
-    Azkaban it holds
+  - **The feed reads such a name too** (owner, 2026-12-14, to "Extend the
+    RSS matcher to use the same reading?": "Yes"). A release whose name no
+    shape reads carried nothing the matcher looks up by, not even its
+    kind. The index agent's projection now keeps a book's and an
+    audiobook's kind on it (`rss.ProjectRelease`); the matcher, when the
+    author-and-title lookup finds nothing, takes the items filed under a
+    lead the name gives and keeps those the reading says it is
+    (`matchBookNamed`, `matchAudiobookNamed`, `decision.BookNameTitle`), the
+    longest title winning ("Title (Full-Cast Edition)" over "Title"). An
+    item is filed under the first six letters of each title's key
+    (`decision.BookTitleLead`; a shorter title's whole key), in two new
+    library indexes (`IndexBookTitleLead`, `IndexAudiobookTitleLead`); a
+    name gives one or two leads for each of its words
+    (`decision.BookNameLeads`), each an indexed list, so a release nothing
+    in the library is costs a few dozen empty lookups. Not measured on
+    talos' feed; a memo of empty leads is the cut if it shows.
+  - **The roll.** The manager's indexer builds the two new indexes on its
+    first start and rebuilds `audiobook-author-title`, raised to version 2
+    in `libindex.Versions` because an audiobook is now also filed under its
+    title without ", Book N"; until then the catalog agent's lists on them
+    wait (`waitIndex`). No planner version is raised: no pass writes
+    differently. The wanted audiobooks are searched on their backoff or by
+    the ui's Search.
+  - **Not covered.** The root scan still reads a name by its shape alone
+    (`rescan.MatchBook`; the scanner never guesses). nzbgeek answers
+    neither request for the one Full-Cast Prisoner of Azkaban it holds
     (`J.K.Rowling.Harry.Potter.and.the.Prisoner.of.Azkaban.Full.Cast.Edition.2026.WEB.AAC.AUDiOBOOK-SOCiAL-AsRequested`,
     returned for "Prisoner of Azkaban Full Cast Edition" and for "Harry
-    Potter Full Cast Edition" but not for the title whole); the reading
-    takes it when it is listed.
+    Potter Full Cast Edition" but not for the title whole, with or without
+    its stop words); the reading takes it when it is listed, and the feed
+    would have matched it on the day it was posted.
   - **Tests:** `TestABookIsReadAgainstTheBookSearchedFor` (the names the two
     indexers held, and what stays refused),
     `TestABookReadAgainstItsSearchKeepsWhatItsNameSays`, `TestBookWords`,
@@ -569,8 +597,17 @@ with the plan's per-task "Done" notes naming every leftover). The shape:
     `TestAnAudiobookIsKnownWithoutItsSeriesNumber`. Falsified: with the
     reading off every accepted name fails; without the title's end, the
     head rule and the short-title rule, the refusals of each fail; without
-    the narrator rule and without "Unabr", the names that need them fail.
-    The two request tests were not falsified.
+    the narrator rule and without "Unabr", the names that need them fail;
+    with any year taken for the item's, and with none, the year cases
+    fail. The two request tests were not falsified. The feed:
+    `TestAnAudiobookNoShapeReadsIsFoundByItsTitle` and the unread names of
+    `TestEveryWayAnIndexerNamesABookFindsIt` (each release built by
+    `rss.ProjectRelease`), `TestABookIsFiledUnderALeadItsNameGives`, and
+    two unread names in the envtest `TestMatch_NonVideoKinds`, read through
+    the index tables. Falsified: without the kind on the release, without
+    either named lookup, and without the longest-title rule, the names
+    that need each fail. `TestAnIndexVersionMovesWithItsOutput` holds the
+    three index lines.
 
 ## Parity audit, 2026-12-03
 

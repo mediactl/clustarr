@@ -162,6 +162,11 @@ func TestMatch_NonVideoKinds(t *testing.T) {
 	audiobook.Author = "Stephen King & Peter Straub"
 	comic := nonVideoRSSRelease(commonv1.MediaKindComic, "Batman 050 (2018) (Digital) (Zone-Empire)", "Batman")
 	comic.Issue = "050"
+	// A name no shape reads carries its kind and nothing parsed
+	// (rss.ProjectRelease): it is found by the title it holds, through the
+	// title-lead index the manager's indexer keeps.
+	unreadBook := nonVideoRSSRelease(commonv1.MediaKindBook, "Frank.Herbert.Dune.1965.Retail.EPUB-GRP", "")
+	unreadAudiobook := nonVideoRSSRelease(commonv1.MediaKindAudiobook, "Stephen.King.The.Talisman.Unabridged.M4B-GRP", "")
 
 	for _, tc := range []struct {
 		name string
@@ -172,6 +177,8 @@ func TestMatch_NonVideoKinds(t *testing.T) {
 		{"a book by its author, credited 'Last, First', and title", book, commonv1.MediaRef{Kind: commonv1.MediaKindBook, Name: lib.book}},
 		{"an audiobook by one of its co-credited authors and title", audiobook, commonv1.MediaRef{Kind: commonv1.MediaKindAudiobook, Name: lib.audiobook}},
 		{"an issue by its comic and number, padding and all", comic, commonv1.MediaRef{Kind: commonv1.MediaKindIssue, Name: lib.issue}},
+		{"a book by the title its unread name holds", unreadBook, commonv1.MediaRef{Kind: commonv1.MediaKindBook, Name: lib.book}},
+		{"an audiobook by the title its unread name holds", unreadAudiobook, commonv1.MediaRef{Kind: commonv1.MediaKindAudiobook, Name: lib.audiobook}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			refs, err := rssmatcher.Match(ctx, c, ns, tc.rel)
@@ -196,6 +203,8 @@ func TestMatch_NonVideoKinds(t *testing.T) {
 	unclassified := album
 	unclassified.Kind = ""
 	misses["an unclassified release is not guessed at"] = unclassified
+	misses["an unread name that holds another book's title"] = nonVideoRSSRelease(commonv1.MediaKindBook, "Frank.Herbert.Dune.Messiah.1969.Retail.EPUB-GRP", "")
+	misses["an unread name with a short title and no author"] = nonVideoRSSRelease(commonv1.MediaKindBook, "Dune.Retail.EPUB-GRP", "")
 	for name, rel := range misses {
 		t.Run(name, func(t *testing.T) {
 			refs, err := rssmatcher.Match(ctx, c, ns, rel)
