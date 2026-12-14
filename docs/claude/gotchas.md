@@ -942,6 +942,18 @@ recorded here.
   names the first and counts the rest), and a permission error has every
   directory of the tree given its owner's rwx and the removal tried again
   (`removeAllOwned`). A tree another uid owns still fails, by name.
+  **That folder is root's, and still there (read 2026-12-14; owner:
+  "Determine what's causing the error").** It is `0:0 drwxr-xr-x`, made by
+  hand on 2026-10-22 to set aside the ten Dolby Vision profile 5 episodes
+  of that day's import fix; the agent's uid 1000 is 1024:100 on the NAS,
+  so it can neither unlink the folder's files nor chmod it, and the cause
+  guessed above (a download's modes) was wrong for it. Every other entry
+  of the bin is `1024:100 drwxrwxr-x` and the later days are swept
+  (2026-12-07 to 12-14 held, seven days). The task still fails every
+  slot, is retried and dead-lettered: 12 to 44 ERROR lines a day. Only
+  root on the NAS removes it (`/volume2/data/.recycle/2026-10-22`).
+  Read with `talosctl -n <node> ls -l -d 3
+  /var/lib/kubelet/pods/<import pod uid>/volumes/kubernetes.io~nfs/clustarr-data-nas/.recycle/2026-10-22`.
 - **A torrent that trickles is never stalled, and a large publish held up
   every small one (2026-11-28, owner: "Design and implement fixes for all
   identified blockers/bugs as well as the smaller items").** The stall
