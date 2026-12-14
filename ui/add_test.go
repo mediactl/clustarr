@@ -762,19 +762,33 @@ func anAuthor(ns, name, metadataName string) *catalogv1.Author {
 // an author the lookup has no page for, a lookup that fails, answers an
 // error or no name, a lookup's name no Author carries and a ui with no
 // lookup bound leave the hit's own name to decide (the design links by name
-// alone), and an author with no ASIN asks no lookup. No Author or two of
-// the name, the two names naming different Authors, another namespace's
-// Author and a hit naming no author link none; none of it fails the add,
-// and a form AddItem refuses spends no lookup.
+// alone), and an author with no ASIN asks no lookup. The candidates are the
+// Authors of the audiobook's own root folder (2026-12-13), and the one
+// known by the hit's Audible id is linked by it, no name read. No Author or
+// two of the name, the two names naming different Authors, another
+// namespace's Author, another root folder's and a hit naming no author link
+// none; none of it fails the add, and a form AddItem refuses spends no
+// lookup.
 func TestAddAudiobooksShowThePeopleAndLinkTheAuthor(t *testing.T) {
 	dune := `{"ids":{"asin":"B002V1OF70"},"title":"Dune","year":2008,"releaseDate":"2008-08-12T00:00:00Z","publisher":"Macmillan Audio",` +
 		`"authors":[{"name":"Frank Herbert","asin":"B000AP9A6K"},{"name":"Somebody Else","asin":"B0ELSE"}],"narrators":["Scott Brick","Orlagh Cassidy"]}`
 	search := hits(mediakind.Audiobook, dune)
-	herbert := anAuthor("media", "frank-herbert-x", "Frank Herbert")
-	elsewhere := anAuthor("other", "frank-herbert-other", "Frank Herbert")
-	unnamed := anAuthor("media", "unnamed-x", "")
-	namesake := anAuthor("media", "frank-herbert-ii", "Frank  Herbert.")
-	brian := anAuthor("media", "brian-herbert-x", "Brian Herbert")
+	// The Authors of the audiobooks root, which are the candidates; one of
+	// the books root is none, though it is the same person.
+	audio := func(a *catalogv1.Author) *catalogv1.Author {
+		a.Spec.RootFolderRef = audiobooksRoot.Name
+		return a
+	}
+	herbert := audio(anAuthor("media", "frank-herbert-x", "Frank Herbert"))
+	ofBooks := anAuthor("media", "frank-herbert-of-books", "Frank Herbert")
+	elsewhere := audio(anAuthor("other", "frank-herbert-other", "Frank Herbert"))
+	unnamed := audio(anAuthor("media", "unnamed-x", ""))
+	namesake := audio(anAuthor("media", "frank-herbert-ii", "Frank  Herbert."))
+	brian := audio(anAuthor("media", "brian-herbert-x", "Brian Herbert"))
+	// The Author the Audiobook controller files an Audible author's
+	// audiobooks under: known by the ASIN, whatever its name reads.
+	byASIN := audio(anAuthor("media", "f-herbert-audible", "F. Herbert"))
+	byASIN.Spec.OpenLibraryID, byASIN.Spec.ASIN = "", "B000AP9A6K"
 
 	type lookupCall struct {
 		mu    sync.Mutex
@@ -811,7 +825,7 @@ func TestAddAudiobooksShowThePeopleAndLinkTheAuthor(t *testing.T) {
 
 	t.Run("the hit's people and the linked author", func(t *testing.T) {
 		calls := &lookupCall{}
-		srv, c := addServerOpts(t, search, lookupAnswering(calls, found, nil), nil, audiobooksRoot, m4bProfile, herbert, elsewhere, unnamed)
+		srv, c := addServerOpts(t, search, lookupAnswering(calls, found, nil), nil, audiobooksRoot, m4bProfile, herbert, ofBooks, elsewhere, unnamed)
 		body := get(t, srv, "/library/audiobooks/add/search?q=dune").Body.String()
 		require.Regexp(t, `data-hit-authors[^>]*>\s*by Frank Herbert, Somebody Else`, body)
 		require.Regexp(t, `data-hit-narrators[^>]*>\s*narrated by Scott Brick, Orlagh Cassidy`, body)
@@ -827,7 +841,7 @@ func TestAddAudiobooksShowThePeopleAndLinkTheAuthor(t *testing.T) {
 		require.Equal(t, http.StatusSeeOther, rec.Code, rec.Body.String())
 		require.Equal(t, "/library/media/audiobook/"+name, rec.Header().Get("Location"))
 		ab := added(t, c)
-		require.NotNil(t, ab.Spec.AuthorRef, "the Author of the root's namespace whose name the lookup answered")
+		require.NotNil(t, ab.Spec.AuthorRef, "the Author of the root folder whose name the lookup answered; the one of the books root is no second match")
 		require.Equal(t, "frank-herbert-x", *ab.Spec.AuthorRef)
 		require.True(t, *ab.Spec.AddOptions.SearchForMissing, "the form's search checkbox is spec.addOptions.searchForMissing")
 		require.Equal(t, catalogv1.AudiobookRegionUK, ab.Spec.Region)
@@ -852,6 +866,7 @@ func TestAddAudiobooksShowThePeopleAndLinkTheAuthor(t *testing.T) {
 		"two Authors of the name":                {lookup: lookupAnswering(&lookupCall{}, found, nil), objs: []client.Object{herbert, namesake}},
 		"the two names naming different Authors": {lookup: lookupAnswering(&lookupCall{}, answering("Brian Herbert"), nil), objs: []client.Object{herbert, brian}},
 		"another namespace's Author":             {lookup: lookupAnswering(&lookupCall{}, found, nil), objs: []client.Object{elsewhere}},
+		"an Author of another root folder":       {lookup: lookupAnswering(&lookupCall{}, found, nil), objs: []client.Object{ofBooks}},
 	} {
 		t.Run(tc, func(t *testing.T) {
 			objs := append([]client.Object{audiobooksRoot, m4bProfile}, want.objs...)
@@ -868,6 +883,17 @@ func TestAddAudiobooksShowThePeopleAndLinkTheAuthor(t *testing.T) {
 			require.True(t, *ab.Spec.AddOptions.SearchForMissing)
 		})
 	}
+
+	t.Run("the Author of the hit's Audible id links by it and asks no lookup", func(t *testing.T) {
+		calls := &lookupCall{}
+		srv, c := addServerOpts(t, search, lookupAnswering(calls, found, nil), nil, audiobooksRoot, m4bProfile, herbert, byASIN)
+		rec := post(t, srv, "/library/audiobooks/add", form)
+		require.Equal(t, http.StatusSeeOther, rec.Code, rec.Body.String())
+		ab := added(t, c)
+		require.NotNil(t, ab.Spec.AuthorRef)
+		require.Equal(t, "f-herbert-audible", *ab.Spec.AuthorRef, "the id names the person; the Author of the name is another")
+		require.Empty(t, calls.asked, "an Author known by the ASIN needs no name")
+	})
 
 	t.Run("an author without an Audible page links by name and asks no lookup", func(t *testing.T) {
 		calls := &lookupCall{}

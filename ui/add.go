@@ -673,7 +673,7 @@ func (s *Server) handleAddCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if k.Kind == mediakind.Audiobook {
-		req.AuthorRef = s.audiobookAuthorRef(r.Context(), ns, r.PostFormValue("authorName"), r.PostFormValue("authorASIN"), req.Region)
+		req.AuthorRef = s.audiobookAuthorRef(r.Context(), ns, root, r.PostFormValue("authorName"), r.PostFormValue("authorASIN"), req.Region)
 	}
 	name, _, err := s.opts.Actions.AddItem(r.Context(), req)
 	if err != nil {
@@ -892,12 +892,21 @@ func (s *Server) folderFormDefaults(ctx context.Context, k views.AddKind, res *v
 }
 
 // audiobookAuthorRef is the Author an added audiobook is linked to
-// (spec.authorRef; 2026-11-10 design D11, §5.6): the Author in ns whose
-// name is the hit's first author's -- the form carries it as authorName --
-// names compared through release.TitleNorm so case, punctuation and
-// accents do not part "J.R.R. Tolkien" from "J. R. R. Tolkien". When the
-// author has an Audible page (the form's authorASIN) it is also looked up
-// through the metadata gateway (Options.MetadataLookup, Kind author with
+// (spec.authorRef; 2026-11-10 design D11, §5.6), among the Authors of the
+// root folder it is added under: an audiobook's author is the artist of
+// its own library, whose folder holds the audiobook and takes the
+// artist.nfo and the photo, so an Author of books under a book root is no
+// candidate (2026-12-13), and the same person is an Author of each library
+// they are in.
+//
+// The Author known by the hit's first author's Audible id (the form's
+// authorASIN, an Author's spec.asin) is it, without a name read: the one
+// the Audiobook controller filed an earlier audiobook of theirs under.
+// Otherwise it is the Author whose name is the hit's first author's -- the
+// form carries it as authorName -- names compared through release.TitleNorm
+// so case, punctuation and accents do not part "Ursula K. Le Guin" from
+// "ursula k le guin". When the author has an Audible page it is also looked
+// up through the metadata gateway (Options.MetadataLookup, Kind author with
 // ids {asin, region}: Audnexus's /authors/{asin}, task C4a), and the name
 // it answers is a second rendering of the same person to match by, since
 // the providers spell one author differently ("frank herbert"). The form
@@ -908,28 +917,20 @@ func (s *Server) folderFormDefaults(ctx context.Context, k views.AddKind, res *v
 // of them does. None, two (two Authors of one name, or the two names
 // naming different Authors: never a guess) and a ui with no reader bound
 // all link none, logged, and never fail the add: the Audiobook is still
-// created, and its Edit dialog links an author by hand. A lookup that
-// failed or did not answer, an author Audnexus has no page for
-// (ErrNotFound on the wire: Tolkien's B000AQ1S22 answers 404), an answer
-// with no name and a ui with no lookup bound leave the hit's own name to
-// decide, as the design links by name alone.
-func (s *Server) audiobookAuthorRef(ctx context.Context, ns, name, asin, region string) string {
+// created, the Audiobook controller files it under the author its metadata
+// credits once that lands (audiobook.CreditedAuthor), and its Edit dialog
+// links an author by hand. A lookup that failed or did not answer, an
+// author Audnexus has no page for (ErrNotFound on the wire: Tolkien's
+// B000AQ1S22 answers 404), an answer with no name and a ui with no lookup
+// bound leave the hit's own name to decide, as the design links by name
+// alone.
+func (s *Server) audiobookAuthorRef(ctx context.Context, ns, root, name, asin, region string) string {
 	if (name == "" && asin == "") || s.opts.Data == nil {
 		return ""
 	}
-	log := logging.FromContext(ctx).With("author", name, "asin", asin, "namespace", ns)
+	log := logging.FromContext(ctx).With("author", name, "asin", asin, "namespace", ns, "rootFolder", root)
 	ctx, cancel := context.WithTimeout(ctx, s.addSearchTimeout)
 	defer cancel()
-	names := make([]string, 0, 2)
-	if name != "" {
-		names = append(names, name)
-	}
-	if looked := s.lookupAuthorName(ctx, log, asin, region); looked != "" {
-		names = append(names, looked)
-	}
-	if len(names) == 0 {
-		return ""
-	}
 	var authors []*pb.Author
 	req := &pb.ListAuthorsRequest{PageSize: listPage}
 	for {
@@ -938,17 +939,39 @@ func (s *Server) audiobookAuthorRef(ctx context.Context, ns, name, asin, region 
 			log.Warn("add new: list authors; no author linked", "err", err)
 			return ""
 		}
-		authors = append(authors, page.GetAuthors()...)
+		for _, a := range page.GetAuthors() {
+			if a.GetRootFolder() == root {
+				authors = append(authors, a)
+			}
+		}
 		if req.PageToken = page.GetNextPageToken(); req.PageToken == "" {
 			break
 		}
+	}
+	if asin != "" {
+		var known []string
+		for _, a := range authors {
+			if a.GetAsin() == asin {
+				known = append(known, a.GetId())
+			}
+		}
+		if len(known) == 1 {
+			return known[0]
+		}
+	}
+	names := make([]string, 0, 2)
+	if name != "" {
+		names = append(names, name)
+	}
+	if looked := s.lookupAuthorName(ctx, log, asin, region); looked != "" {
+		names = append(names, looked)
 	}
 	matches := authorsNamed(names, authors)
 	switch len(matches) {
 	case 1:
 		return matches[0]
 	case 0:
-		log.Info("add new: no Author of the audiobook author's name; no author linked", "names", names)
+		log.InfoContext(ctx, "add new: no Author of the audiobook author's name under its root folder; no author linked", "names", names)
 	default:
 		log.Info("add new: several Authors of the audiobook author's name; no author linked", "names", names, "authors", matches)
 	}

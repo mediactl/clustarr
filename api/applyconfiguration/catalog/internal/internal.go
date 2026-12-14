@@ -1099,6 +1099,9 @@ var schemaYAML = typed.YAMLObject(`types:
           elementRelationship: associative
           keys:
           - type
+    - name: asin
+      type:
+        scalar: string
     - name: delayProfileRef
       type:
         scalar: string
@@ -1125,6 +1128,9 @@ var schemaYAML = typed.YAMLObject(`types:
     - name: qualityProfileRef
       type:
         scalar: string
+    - name: region
+      type:
+        namedType: com.github.mediactl.clustarr.api.catalog.v1alpha1.AudiobookRegion
     - name: rootFolderRef
       type:
         scalar: string

@@ -39,6 +39,7 @@ import (
 	"github.com/mediactl/clustarr/app/remediation"
 	"github.com/mediactl/clustarr/pkg/events"
 	"github.com/mediactl/clustarr/pkg/events/schema"
+	"github.com/mediactl/clustarr/pkg/fsops"
 	"github.com/mediactl/clustarr/pkg/k8s"
 	"github.com/mediactl/clustarr/pkg/nfo"
 	"github.com/mediactl/clustarr/pkg/records"
@@ -207,6 +208,9 @@ func (s *Stage) gather(ctx context.Context, v *remediation.ItemView) (*Input, er
 		if err != nil {
 			return nil, err
 		}
+		if !HoldsAnAudiobook(item.Status.Path, audiobooks) {
+			return nil, nil
+		}
 		in.Rendered = renderAuthor(item, audiobooks)
 	case *catalogv1alpha1.Album:
 		if item.Status.Metadata == nil || item.Status.Path == "" {
@@ -255,6 +259,19 @@ func (s *Stage) gather(ctx context.Context, v *remediation.ItemView) (*Input, er
 	in.Enabled = Enabled(&root)
 	in.Mode = fileMode(&root)
 	return in, nil
+}
+
+// HoldsAnAudiobook is whether an Author's folder is an artist's: one of
+// its audiobooks is kept inside it (its status.path, planned or on disk).
+// An audiobook credited to two authors is kept under both names ("A, B"),
+// so the folder of the first author's name alone holds nothing of theirs,
+// and an artist.nfo written there would make a folder nothing plays from
+// (2026-12-13); an Author none of whose audiobooks has a folder yet waits
+// for the first.
+func HoldsAnAudiobook(folder string, audiobooks []catalogv1alpha1.Audiobook) bool {
+	return slices.ContainsFunc(audiobooks, func(ab catalogv1alpha1.Audiobook) bool {
+		return ab.Status.Path != "" && fsops.StrictlyUnder(ab.Status.Path, folder)
+	})
 }
 
 // Enabled is whether root's artists and albums get NFO files: a music or

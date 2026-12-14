@@ -123,6 +123,11 @@ message Author {
   repeated string tags = 12;
   AddSource source = 13;
   repeated ArtworkOverride artwork = 14;
+  // asin is the author's Audible id, which identifies one that has no
+  // open_library_id: an author of audiobooks, whose audiobooks name it.
+  // region is the Audible marketplace it belongs to; empty reads as us.
+  string asin = 15;
+  string region = 16;
 
   // metadata is the provider's, output only.
   AuthorMetadata metadata = 30;
@@ -522,6 +527,8 @@ message ListAudiobooksRequest {
   // query picks the ones whose title holds this text, whatever its case.
   string query = 3;
   optional bool monitored = 4;
+  // author picks one author's audiobooks, by the author's id; empty for every audiobook.
+  string author = 5;
   // The list is in the order of the audiobooks' titles; descending turns it round.
   bool descending = 10;
   // include_total counts every one the filter picks, on every page.

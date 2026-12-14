@@ -203,15 +203,39 @@ func (s libraryService) tab(ctx context.Context, tab cards.Tab) ([]cards.Library
 		}
 		out = kept
 	}
+	if tab == cards.TabBooks || tab == cards.TabAudiobooks {
+		audio, err := s.roots(ctx, func(rf *catalogv1.RootFolder) bool { return rf.Spec.Kind == catalogv1.RootFolderKindAudiobook })
+		if err != nil {
+			return nil, err
+		}
+		// An author's tab is its root folder's too (2026-12-13): the
+		// author of an audiobook root is the audiobooks' artist, carded
+		// beside them, and an author of books stays with the books.
+		kept := out[:0]
+		for _, li := range out {
+			if li.Kind == mediakind.Author && audio[li.RootFolder] {
+				li.Tab = cards.TabAudiobooks
+			}
+			if li.Tab == tab {
+				kept = append(kept, li)
+			}
+		}
+		out = kept
+	}
 	cards.SortByTitle(out)
 	return out, nil
 }
 
 // animeRoots are the root folders whose series are carded on Anime.
 func (s libraryService) animeRoots(ctx context.Context) (map[string]bool, error) {
+	return s.roots(ctx, func(rf *catalogv1.RootFolder) bool { return rf.Spec.AnimeRoot() })
+}
+
+// roots are the names of the root folders is picks.
+func (s libraryService) roots(ctx context.Context, is func(*catalogv1.RootFolder) bool) (map[string]bool, error) {
 	out := map[string]bool{}
 	err := s.layer.Cached(ctx, rootFolderKind, s.namespace, func(o client.Object) error {
-		if rf, ok := o.(*catalogv1.RootFolder); ok && rf.Spec.AnimeRoot() {
+		if rf, ok := o.(*catalogv1.RootFolder); ok && is(rf) {
 			out[rf.Name] = true
 		}
 		return nil
@@ -266,7 +290,7 @@ var cardKinds = []cardKind{
 		return cards.Series(ns, m, nil)
 	})},
 	{gvk: mapping.Artists.GVK, object: objectOf(mapping.Artists), tabs: []cards.Tab{cards.TabMusic}, build: cardOf(mapping.Artists, cards.Artist)},
-	{gvk: mapping.Authors.GVK, object: objectOf(mapping.Authors), tabs: []cards.Tab{cards.TabBooks}, build: cardOf(mapping.Authors, cards.Author)},
+	{gvk: mapping.Authors.GVK, object: objectOf(mapping.Authors), tabs: []cards.Tab{cards.TabBooks, cards.TabAudiobooks}, build: cardOf(mapping.Authors, cards.Author)},
 	{
 		gvk: mapping.Books.GVK, object: objectOf(mapping.Books), tabs: []cards.Tab{cards.TabBooks},
 		where: []data.Match{{Path: "spec.authorRef", Values: []string{""}, OrAbsent: true}},
@@ -357,7 +381,9 @@ func tabsOf(kind pb.MediaKind) []cards.Tab {
 		return []cards.Tab{cards.TabTV, cards.TabAnime}
 	case pb.MediaKind_MEDIA_KIND_ARTIST:
 		return []cards.Tab{cards.TabMusic}
-	case pb.MediaKind_MEDIA_KIND_AUTHOR, pb.MediaKind_MEDIA_KIND_BOOK:
+	case pb.MediaKind_MEDIA_KIND_AUTHOR:
+		return []cards.Tab{cards.TabBooks, cards.TabAudiobooks}
+	case pb.MediaKind_MEDIA_KIND_BOOK:
 		return []cards.Tab{cards.TabBooks}
 	case pb.MediaKind_MEDIA_KIND_AUDIOBOOK:
 		return []cards.Tab{cards.TabAudiobooks}

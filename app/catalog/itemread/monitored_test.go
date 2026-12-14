@@ -38,7 +38,9 @@ import (
 // its Author, as an Episode needs its Series and an Issue its Comic; a
 // standalone Book reads its own flag alone, and a container that is gone
 // reads as unmonitored. The RSS matcher applied the same AND already, so
-// search and RSS now agree.
+// search and RSS now agree. An Audiobook's Author gates it too, but is a
+// link and no owner: deleting the Author leaves the Audiobook, which then
+// reads its own flag (2026-12-13).
 func TestMonitoredCascadesFromTheContainer(t *testing.T) {
 	const ns = "lib"
 	meta := func(name string) metav1.ObjectMeta { return metav1.ObjectMeta{Namespace: ns, Name: name} }
@@ -79,7 +81,8 @@ func TestMonitoredCascadesFromTheContainer(t *testing.T) {
 		{"audiobook, both monitored", audiobook(ptr.To("herbert"), true), true},
 		{"audiobook of an unmonitored author", audiobook(ptr.To("asimov"), true), false},
 		{"audiobook without an author reads its own flag", audiobook(nil, true), true},
-		{"audiobook whose author is gone", audiobook(ptr.To("nobody"), true), false},
+		{"audiobook whose author is gone reads its own flag", audiobook(new("nobody"), true), true},
+		{"unmonitored audiobook whose author is gone", audiobook(new("nobody"), false), false},
 		{"episode of a monitored series", &catalogv1alpha1.Episode{ObjectMeta: meta("e"), Spec: catalogv1alpha1.EpisodeSpec{SeriesRef: "show"}}, true},
 		{"issue of an unmonitored comic", &catalogv1alpha1.Issue{ObjectMeta: meta("i"), Spec: catalogv1alpha1.IssueSpec{ComicRef: "saga", Monitored: flag(true)}}, false},
 		{"a movie is its own container", &catalogv1alpha1.Movie{ObjectMeta: meta("m"), Spec: catalogv1alpha1.MovieSpec{Monitored: flag(true)}}, true},

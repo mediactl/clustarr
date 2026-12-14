@@ -118,7 +118,7 @@ func (s audiobookService) GetAudiobook(ctx context.Context, req *pb.GetAudiobook
 }
 
 func (s audiobookService) ListAudiobooks(ctx context.Context, req *pb.ListAudiobooksRequest) (*pb.ListAudiobooksResponse, error) {
-	out, next, total, err := audiobooks.list(ctx, s.Server, req, req.Monitored, "", req.GetIncludeFiles())
+	out, next, total, err := audiobooks.list(ctx, s.Server, req, req.Monitored, req.GetAuthor(), req.GetIncludeFiles())
 	if err != nil {
 		return nil, err
 	}

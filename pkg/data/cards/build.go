@@ -166,6 +166,11 @@ func Author(ns string, v *pb.Author) LibraryItem {
 		ProviderID:     v.GetOpenLibraryId(), Tags: v.GetTags(), RootFolder: v.GetRootFolder(), Path: st.GetPath(),
 		Genres: md.GetGenres(), Ratings: md.GetRatings(),
 	}
+	if li.ProviderID == "" {
+		// An author of audiobooks is known by its Audible id alone,
+		// under the prefix an audiobook's is: the two never coincide.
+		li.ProviderID = prefixedID(ProviderIDASIN, v.GetAsin())
+	}
 	withRollup(&li, st)
 	return finish(ns, li, card{
 		id: v.GetId(), kind: mediakind.Author, title: md.GetName(), uid: v.GetUid(), created: v.GetCreatedAt(), artwork: st.GetArtwork(),

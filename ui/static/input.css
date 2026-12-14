@@ -4680,7 +4680,7 @@ select[data-segment-select]:focus-visible {
 }
 /* Monitoring is the art's dim: an unmonitored item is grey, its mark at
    full strength above it; a deleting one fades whole. */
-:is([data-ref][data-wanted="false"] [data-card-poster], :is([data-album-tile], [data-book-tile])[data-monitored="false"] [data-card-art] > :not([data-avail])) {
+:is([data-ref][data-wanted="false"] [data-card-poster], :is([data-album-tile], [data-book-tile], [data-audiobook-tile])[data-monitored="false"] [data-card-art] > :not([data-avail])) {
   filter: var(--unmonitored-filter);
 }
 /* The find's results show every item, as the page does: an unmonitored one
@@ -7610,12 +7610,13 @@ img[data-hero-logo][data-art-failed] ~ [data-hero-banner-title] {
   aspect-ratio: auto;
 }
 /* Monitoring is the art's dim (§7.4), the stand-in's too: a grid card's
-   poster is dimmed whole; an album or a book tile dims its children (its
-   Skeleton among them), so its slot dims its own tile and glyph. */
-:is([data-album-tile], [data-book-tile])[data-monitored="false"] [data-art-slot]:is([data-art-empty], [data-art-failed]) {
+   poster is dimmed whole; an album, a book or an audiobook tile dims its
+   children (its Skeleton among them), so its slot dims its own tile and
+   glyph. */
+:is([data-album-tile], [data-book-tile], [data-audiobook-tile])[data-monitored="false"] [data-art-slot]:is([data-art-empty], [data-art-failed]) {
   background-color: color-mix(in srgb, var(--art-fill) 65%, var(--canvas));
 }
-:is([data-album-tile], [data-book-tile])[data-monitored="false"] [data-art-slot]::after {
+:is([data-album-tile], [data-book-tile], [data-audiobook-tile])[data-monitored="false"] [data-art-slot]::after {
   opacity: 0.65;
 }
 @media (prefers-contrast: more) {

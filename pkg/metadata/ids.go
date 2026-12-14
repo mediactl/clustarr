@@ -60,6 +60,25 @@ const (
 	KeyPlex = "plex"
 )
 
+// AuthorIDs is the key an Author is asked for by, from the identity its
+// spec carries: its Open Library author key, else its Audible ASIN beside
+// the marketplace it belongs to under "region" ("us" when region is empty,
+// as an Audiobook's lookup reads it). An author of books is Open
+// Library's; one known only through audiobooks has no such key and is
+// Audible's (owner, 2026-12-13). Both empty is no key at all.
+func AuthorIDs(openLibraryID, asin, region string) ExternalIDs {
+	switch {
+	case openLibraryID != "":
+		return ExternalIDs{KeyOpenLibraryAuthor: openLibraryID}
+	case asin != "":
+		if region == "" {
+			region = "us"
+		}
+		return ExternalIDs{KeyASIN: asin, "region": region}
+	}
+	return ExternalIDs{}
+}
+
 // Merge returns a copy of e with every key from o that e does not already
 // hold. A key present in both keeps e's value -- Merge never lets a later,
 // possibly-wrong source silently overwrite an earlier one; a real conflict

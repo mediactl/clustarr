@@ -452,7 +452,8 @@ func OwnMonitored(item client.Object) bool {
 // MonitoredEpisodeSpecification, P2), and since 2026-11-10 (design D3,
 // Lidarr's and Readarr's semantics, which the RSS matcher already applied)
 // an Album's Artist and a Book's Author -- a standalone Book has none and
-// reads its own flag alone. A container that is gone reads as unmonitored.
+// reads its own flag alone. A container that is gone reads as unmonitored,
+// but for an Audiobook's Author, which is a link and no owner.
 func Monitored(ctx context.Context, r client.Reader, item client.Object) (bool, error) {
 	if !OwnMonitored(item) {
 		return false, nil
@@ -476,11 +477,19 @@ func Monitored(ctx context.Context, r client.Reader, item client.Object) (bool, 
 		name, container = *t.Spec.AuthorRef, &catalogv1alpha1.Author{}
 	case *catalogv1alpha1.Audiobook:
 		// An Audiobook under an Author (spec.authorRef, design D11) is
-		// gated by it as a Book is; one naming none is its own.
+		// gated by it as a Book is; one naming none is its own, and so
+		// is one whose Author is gone: an Author does not own its
+		// Audiobooks as it owns its Books, so deleting one leaves them
+		// in the library, and they are not held back for good by the
+		// name of an Author that is no longer there (2026-12-13).
 		if t.Spec.AuthorRef == nil || *t.Spec.AuthorRef == "" {
 			return true, nil
 		}
-		name, container = *t.Spec.AuthorRef, &catalogv1alpha1.Author{}
+		var author catalogv1alpha1.Author
+		if err := r.Get(ctx, client.ObjectKey{Namespace: ns, Name: *t.Spec.AuthorRef}, &author); err != nil {
+			return apierrors.IsNotFound(err), client.IgnoreNotFound(err)
+		}
+		return OwnMonitored(&author), nil
 	default:
 		return true, nil
 	}

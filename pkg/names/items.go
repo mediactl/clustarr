@@ -37,6 +37,17 @@ func Artist(name, mbid string) string { return ChildName(name, "artist", mbid) }
 // Author is the name an Author for an Open Library author key gets.
 func Author(name, olid string) string { return ChildName(name, "author", olid) }
 
+// AudibleAuthor is the name an Author for an Audible author ASIN gets
+// under one root folder: the Author an Audiobook's first credited author
+// is filed under (the audiobook controller creates it), one per root
+// folder because an Author has one folder and its artist.nfo is written
+// there. The suffix carries neither the name nor an Open Library key, so
+// two spellings of one author land on one suffix and an author of books
+// with the same name never shares the object.
+func AudibleAuthor(name, asin, rootFolder string) string {
+	return ChildName(name, "author", "asin", asin, rootFolder)
+}
+
 // Comic is the name a Comic for a metadata source's volume id gets
 // (2026-11-10 design §9.1, Add New): the source is part of the identity,
 // since a ComicVine volume id and a MangaDex manga UUID are different

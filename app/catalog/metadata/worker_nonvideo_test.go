@@ -20,9 +20,15 @@ package metadata_test
 import (
 	"context"
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"strings"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"golang.org/x/time/rate"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
@@ -32,6 +38,7 @@ import (
 	"github.com/mediactl/clustarr/pkg/events"
 	"github.com/mediactl/clustarr/pkg/k8s"
 	pkgmetadata "github.com/mediactl/clustarr/pkg/metadata"
+	"github.com/mediactl/clustarr/pkg/metadata/clients/audnexus"
 	"github.com/mediactl/clustarr/pkg/metadata/extended"
 )
 
@@ -255,4 +262,55 @@ func (p stubBookProvider) Book(context.Context, pkgmetadata.ExternalIDs) (*pkgme
 
 func (p stubBookProvider) Edition(context.Context, pkgmetadata.ExternalIDs) (*pkgmetadata.Edition, error) {
 	return nil, pkgmetadata.ErrNotFound
+}
+
+// An Author known by an Audible ASIN alone (spec.asin; owner, 2026-12-13:
+// "Our audio book library should include author images and metadata like
+// the music library for artist") is refreshed as every item is, and its
+// document is the audiobook provider's author page: the name its folder is
+// rendered from, the biography and the photo its artist.nfo and artist.jpg
+// carry, asked in the Author's own region. No book provider is asked: none
+// knows the key.
+func TestHandlerWritesAnAudibleAuthorsDocumentFromItsAuthorPage(t *testing.T) {
+	const ns, name, asin = "nv", "rowling", "B000AP9A6K"
+	author := &catalogv1alpha1.Author{
+		Spec: catalogv1alpha1.AuthorSpec{
+			ASIN: asin, Region: catalogv1alpha1.AudiobookRegionUK, QualityProfileRef: "audiobook", RootFolderRef: "audio",
+		},
+	}
+	author.Name, author.Namespace, author.UID = name, ns, name
+	c := fake.NewClientBuilder().WithScheme(k8s.MustNewScheme()).WithObjects(author).WithStatusSubresource(author).Build()
+	h := newRecordHarness(t)
+	body, err := os.ReadFile("../../../test/data/metadata/audnexus/author_" + asin + ".json")
+	require.NoError(t, err)
+	var region string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, "/authors/"+asin, r.URL.Path)
+		region = r.URL.Query().Get("region")
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write(body)
+	}))
+	defer srv.Close()
+	handler := &metadata.Handler{
+		Client: c, Reader: c, Cache: noopCache{}, Records: h.records,
+		Extended: h.bus.KV(events.BucketMetadataExtended),
+		Registry: &pkgmetadata.Registry{
+			AudiobookAuthors: []pkgmetadata.AudiobookAuthorProvider{audnexus.New(srv.Client(), srv.URL, pkgmetadata.NewLimiter(rate.Inf, 1))},
+			// Asked, it answers ErrNotFound and the record fails.
+			Books: []pkgmetadata.BookProvider{stubBookProvider{}},
+		},
+	}
+
+	rec := h.handle(t, handler, commonv1.MediaKindAuthor, ns, name)
+
+	require.Empty(t, rec.Failure)
+	var md catalogv1alpha1.AuthorMetadata
+	require.NoError(t, json.Unmarshal(rec.Metadata, &md))
+	require.Equal(t, "J.K. Rowling", md.Name)
+	require.True(t, strings.HasPrefix(md.Overview, "Rowling is the author of the enduringly popular"), md.Overview)
+	require.Equal(t, []string{"Children's Audiobooks"}, md.Genres)
+	require.Len(t, md.Images, 1, "the photo, which the artwork stage fetches as the author's poster")
+	require.Equal(t, catalogv1alpha1.ImageTypePoster, md.Images[0].Type)
+	require.Equal(t, asin, md.ExternalIDs[pkgmetadata.KeyASIN])
+	require.Equal(t, "uk", region, "the Author's own region")
 }

@@ -95,7 +95,9 @@ func externalIDs(obj client.Object) (pkgmetadata.ExternalIDs, error) {
 		// design §5.4): Open Library still answers the Author first, and the
 		// id reaches status.metadata.externalIDs through enrich, where the
 		// Author's book list and Hardcover's own Author read it.
-		ids := pkgmetadata.ExternalIDs{pkgmetadata.KeyOpenLibraryAuthor: o.Spec.OpenLibraryID}
+		// An author with no Open Library key is asked for by its Audible
+		// ASIN (pkgmetadata.AuthorIDs, 2026-12-13).
+		ids := pkgmetadata.AuthorIDs(o.Spec.OpenLibraryID, o.Spec.ASIN, string(o.Spec.Region))
 		if o.Spec.HardcoverID != nil && strings.TrimSpace(*o.Spec.HardcoverID) != "" {
 			ids[extid.KeyHardcover] = strings.TrimSpace(*o.Spec.HardcoverID)
 		}

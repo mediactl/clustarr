@@ -17,7 +17,10 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 package views
 
-import "fmt"
+import (
+	"fmt"
+	"net/url"
+)
 
 // An audiobook's page (2026-11-10 design §9.5) is the movie page for one
 // recording: the action bar, a hero on its cover -- title, subtitle,
@@ -193,4 +196,37 @@ func audiobookChaptersLabel(n int) string {
 		return "Show 1 chapter"
 	}
 	return fmt.Sprintf("Show %d chapters", n)
+}
+
+// AudiobookTile is one audiobook on its author's page (2026-12-13): the
+// cover, the title and where it stands in its series, opening the
+// audiobook's own page.
+type AudiobookTile struct {
+	Namespace string
+	Name      string
+	Title     string
+	// Series is the reading order and position, "Harry Potter #2", or "".
+	Series string
+	// ReleaseDate is YYYY-MM-DD, or "" when unknown.
+	ReleaseDate string
+	// Cover is the audiobook's cover through /art, or "".
+	Cover     string
+	Monitored bool
+	HasFile   bool
+	// Phase is status.phase's word, as a card reads it.
+	Phase string
+}
+
+// URL is the audiobook's page.
+func (t AudiobookTile) URL() string {
+	return "/library/" + t.Namespace + "/audiobook/" + url.PathEscape(t.Name)
+}
+
+// DisplayTitle is the title, or the audiobook's name until its metadata
+// has landed.
+func (t AudiobookTile) DisplayTitle() string {
+	if t.Title != "" {
+		return t.Title
+	}
+	return t.Name
 }

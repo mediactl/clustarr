@@ -691,6 +691,10 @@ func syncKey(a *catalogv1alpha1.Author) (childsync.Key, bool) {
 // every Book the List found plus the ones this pass created. On any
 // failure it still returns everything it knows.
 //
+// An author with no Open Library key (spec.asin's, 2026-12-13) asks for no
+// list and reads synced with the Books it has, none, once its metadata is
+// cached.
+//
 // An author without metadata lists no books (synced false, no error):
 // design D2 keys the fan-out on the metadata refresh, so a pass before it
 // has nothing to key on and refetched the list on every wake (the
@@ -712,6 +716,14 @@ func (r *Reconciler) syncBooks(ctx context.Context, a *catalogv1alpha1.Author, n
 
 	key, hasMetadata := syncKey(a)
 	if !hasMetadata {
+		return out, nil
+	}
+	if a.Spec.OpenLibraryID == "" {
+		// An author identified by an Audible ASIN (2026-12-13) has no works
+		// list to ask for: Open Library keys the listing, and what such an
+		// author holds is the Audiobooks that name it. Listed, with nothing
+		// to list, once its document is cached as any author's is.
+		out.synced = true
 		return out, nil
 	}
 	// An audit pass fans out whatever the memo says: that read is the

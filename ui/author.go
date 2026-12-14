@@ -77,7 +77,60 @@ func (s *Server) authorXPage(ctx context.Context, item cards.LibraryItem, nb aro
 		logging.FromContext(ctx).Error("list an author's books", "author", item.Ref.String(), "err", err)
 	}
 	v.Books = books
+	audiobooks, err := s.audiobookTiles(ctx, item.Ref.Namespace, item.Ref.Name)
+	if err != nil {
+		logging.FromContext(ctx).ErrorContext(ctx, "list an author's audiobooks", "author", item.Ref.String(), "err", err)
+	}
+	v.Audiobooks = audiobooks
 	return v
+}
+
+// audiobookTiles lists the Audiobooks that name author (spec.authorRef),
+// which the data service picks, and orders them as the books are: an
+// undated one first, then oldest first, then by title. Nil with no data
+// service.
+func (s *Server) audiobookTiles(ctx context.Context, namespace, author string) ([]views.AudiobookTile, error) {
+	if s.opts.Data == nil {
+		return nil, nil
+	}
+	var tiles []views.AudiobookTile
+	req := &pb.ListAudiobooksRequest{Author: author, PageSize: listPage}
+	for {
+		page, err := s.opts.Data.Audiobooks.ListAudiobooks(ctx, req)
+		if err != nil {
+			return nil, err
+		}
+		for _, a := range page.GetAudiobooks() {
+			tiles = append(tiles, audiobookTile(namespace, a))
+		}
+		if req.PageToken = page.GetNextPageToken(); req.PageToken == "" {
+			break
+		}
+	}
+	sort.SliceStable(tiles, func(i, j int) bool {
+		if tiles[i].ReleaseDate != tiles[j].ReleaseDate {
+			return tiles[i].ReleaseDate < tiles[j].ReleaseDate
+		}
+		return tiles[i].DisplayTitle() < tiles[j].DisplayTitle()
+	})
+	return tiles, nil
+}
+
+// audiobookTile is one audiobook on its author's page.
+func audiobookTile(ns string, a *pb.Audiobook) views.AudiobookTile {
+	st, md := a.GetState(), a.GetMetadata()
+	t := views.AudiobookTile{
+		Namespace: ns, Name: a.GetId(), Title: md.GetTitle(),
+		Monitored: monitoredOrDefault(a.Monitored), HasFile: st.GetHasFile(), Phase: word(st.GetPhase()),
+	}
+	if series := md.GetSeries(); series != nil {
+		t.Series = seriesPlace(series.GetSeries(), series.GetPosition())
+	}
+	if released, ok := at(md.GetReleaseDate()); ok {
+		t.ReleaseDate = released.Format(time.DateOnly)
+	}
+	t.Cover, _ = artAt(mediakind.Audiobook, a.GetUid(), st.GetArtwork(), artPoster, cards.ArtWidthRow)
+	return t
 }
 
 // authorXLinks are the author's provider pages, each with a logo the ui

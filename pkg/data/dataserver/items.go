@@ -281,7 +281,7 @@ var (
 	audiobooks = item[catalogv1.Audiobook, *catalogv1.Audiobook, *pb.Audiobook]{
 		settings: settingsOf(mapping.Audiobooks), media: commonv1.MediaKindAudiobook,
 		query: []string{"status.metadata.title"}, order: []data.Order{{Path: "status.metadata.title"}},
-		name:        mapping.AudiobookName,
+		parent: "spec.authorRef", name: mapping.AudiobookName,
 		searchOnAdd: func(a *catalogv1.Audiobook) { a.Spec.AddOptions.SearchForMissing = ptr.To(true) },
 		files:       func(a *catalogv1.Audiobook) []string { return a.Status.FileRefs },
 		join: func(a *catalogv1.Audiobook, p *pb.Audiobook, file func(string) *pb.MediaFile) {

@@ -136,8 +136,11 @@ func folderAddForm(t *testing.T, body, id string) (action string, form url.Value
 // profile and monitoring, and no search, as the scan's create would; an
 // audiobook folder's form also names its author, whom the add links.
 func TestTheUnmatchedPageConfirmsAFolder(t *testing.T) {
-	objs := append(unmatchedFolderScans(), scannedMusicRoot, scannedAudioRoot, losslessProfile, m4bProfile,
-		anAuthor("media", "frank-herbert-x", "Frank Herbert"))
+	// The author is one of the audiobooks' own root folder: an Author of
+	// another root is no candidate for the link (2026-12-13).
+	herbert := anAuthor("media", "frank-herbert-x", "Frank Herbert")
+	herbert.Spec.RootFolderRef = scannedAudioRoot.Name
+	objs := append(unmatchedFolderScans(), scannedMusicRoot, scannedAudioRoot, losslessProfile, m4bProfile, herbert)
 	c := fake.NewClientBuilder().WithScheme(ui.FixtureScheme()).WithObjects(objs...).Build()
 	srv := unmatchedServer(t, c)
 
@@ -198,7 +201,7 @@ func TestTheUnmatchedPageConfirmsAFolder(t *testing.T) {
 	require.Equal(t, catalogv1.AudiobookRegionUK, book.Spec.Region, "the root's defaults.region")
 	require.True(t, *book.Spec.Monitored, "an unset defaults.monitored is monitored")
 	require.NotNil(t, book.Spec.AuthorRef)
-	require.Equal(t, "frank-herbert-x", *book.Spec.AuthorRef, "the one Author of the folder's author name")
+	require.Equal(t, "frank-herbert-x", *book.Spec.AuthorRef, "the one Author of the folder's author name under its root folder")
 }
 
 // A folder whose RootFolder is gone offers nothing to add it as.

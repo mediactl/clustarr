@@ -59,6 +59,9 @@ var rules = map[string]rule{
 			return has(self, "authorRef") || (has(self, "qualityProfileRef") && has(self, "rootFolderRef"))
 		},
 	},
+	"has(self.openLibraryID) || has(self.asin)": {
+		ok: func(self, _ any) bool { return has(self, "openLibraryID") || has(self, "asin") },
+	},
 	"self.kind == oldSelf.kind && self.name == oldSelf.name && has(self.keys) == has(oldSelf.keys) && (!has(self.keys) || self.keys == oldSelf.keys)": {
 		transition: true,
 		ok: func(self, oldSelf any) bool {

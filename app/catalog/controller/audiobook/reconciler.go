@@ -344,6 +344,22 @@ func (r *Reconciler) reconcileNormal(ctx context.Context, m *catalogv1alpha1.Aud
 			return ctrl.Result{}, fmt.Errorf("link audiobook %s to author %s: %w", m.Name, ref, err)
 		}
 		r.reporter().Normal(m, "AuthorLinked", "spec.authorRef set to %q from book %q", ref, ptr.Deref(m.Spec.BookRef, ""))
+	} else if credit, ok := CreditedAuthor(m); ok {
+		// One naming neither takes the author its metadata credits
+		// first, the Author of that ASIN under its own root folder,
+		// created when it is the author's first audiobook there
+		// (2026-12-13): the Author's biography and photo are what its
+		// folder's artist.nfo and artist.jpg carry.
+		ref, ok, err := r.ensureAuthor(ctx, m, credit)
+		if err != nil {
+			return ctrl.Result{}, fmt.Errorf("author of audiobook %s: %w", m.Name, err)
+		}
+		if ok {
+			if err := LinkAuthor(ctx, r.Client, m, ref); err != nil {
+				return ctrl.Result{}, fmt.Errorf("link audiobook %s to author %s: %w", m.Name, ref, err)
+			}
+			r.reporter().Normal(m, "AuthorLinked", "spec.authorRef set to %q, the author it credits first (%s, %s)", ref, credit.Name, credit.ASIN)
+		}
 	}
 	switch {
 	case m.Spec.BookRef == nil || *m.Spec.BookRef == "":
