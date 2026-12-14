@@ -19,6 +19,7 @@ package decision
 import (
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	common "github.com/mediactl/clustarr/api/common/v1alpha1"
 	"github.com/mediactl/clustarr/pkg/release"
@@ -89,15 +90,19 @@ type keyedWord struct {
 // it; what the name itself says -- the format, the year, the quality -- is
 // read from it as release.Parse reads them.
 func bookNamed(t Target, title string) *release.ParsedRelease {
+	p, _ := bookNamedBy(t, title)
+	return p
+}
+
+// bookNamedBy is bookNamed with the length of the title's key it found the
+// name by: of two items a name is both's ("Title" and "Title (Full-Cast
+// Edition)" for a name that carries the edition), the longer is the one it
+// names.
+func bookNamedBy(t Target, title string) (*release.ParsedRelease, int) {
 	if t.Kind != common.MediaKindBook && t.Kind != common.MediaKindAudiobook {
-		return nil
+		return nil, 0
 	}
-	var words []keyedWord
-	for _, w := range release.BookWords(title) {
-		if k := wordKey(w.Text); k != "" {
-			words = append(words, keyedWord{BookWord: w, key: k})
-		}
-	}
+	words := bookNameWords(title)
 	var creators []string // every key of every creator
 	names := map[string]string{}
 	for _, c := range t.Identity.Creators {
@@ -139,7 +144,96 @@ func bookNamed(t Target, title string) *release.ParsedRelease {
 			break
 		}
 	}
-	return best
+	return best, bestLen
+}
+
+// bookNameWords are a release name's words with their keys, stop words
+// left out: what a title's key is looked for in.
+func bookNameWords(name string) []keyedWord {
+	var words []keyedWord
+	for _, w := range release.BookWords(name) {
+		if k := wordKey(w.Text); k != "" {
+			words = append(words, keyedWord{BookWord: w, key: k})
+		}
+	}
+	return words
+}
+
+// BookNameTitle reports whether name is the book's or audiobook's that t
+// is, by the second reading alone (bookNamed), as the length of the title
+// it was found by: 0 when it is not. A caller that has several candidate
+// items for one name (the RSS matcher) keeps those with the longest.
+func BookNameTitle(t Target, name string) int {
+	_, n := bookNamedBy(t, name)
+	return n
+}
+
+// bookLeadLen is how much of a title's key an item is filed under
+// (BookTitleLead): long enough to tell most titles apart, short enough
+// that a name gives few of them (BookNameLeads).
+const bookLeadLen = 6
+
+// maxBookNameWords bounds the words of a name BookNameLeads reads.
+const maxBookNameWords = 40
+
+// BookTitleLead is what a book's or audiobook's title is filed under so a
+// release's name can find it without a parse: the first bookLeadLen letters
+// of its key, or the whole key of a shorter title. "" for a title with
+// nothing comparable in it, and for one made of stop words alone, which no
+// name's words spell (wordKey).
+func BookTitleLead(title string) string {
+	var b strings.Builder
+	for _, tok := range titleTokens(title) {
+		if titleStopWords[tok] {
+			return ""
+		}
+		b.WriteString(tok)
+	}
+	return leadOf(b.String())
+}
+
+// leadOf is key's first bookLeadLen letters.
+func leadOf(key string) string {
+	n := 0
+	for i := range key {
+		if n == bookLeadLen {
+			return key[:i]
+		}
+		n++
+	}
+	return key
+}
+
+// BookNameLeads is every BookTitleLead a title written out in name could
+// be filed under: from each word on, the letters of the words that follow
+// up to bookLeadLen, and each shorter run of whole words, which is a short
+// title's whole key ("Dune", "It"). The words are read as bookNamed reads
+// them, so a title bookNamed finds in a name is filed under one of these.
+func BookNameLeads(name string) []string {
+	words := bookNameWords(name)
+	if len(words) > maxBookNameWords {
+		words = words[:maxBookNameWords]
+	}
+	seen := map[string]bool{}
+	var out []string
+	add := func(k string) {
+		if !seen[k] {
+			seen[k] = true
+			out = append(out, k)
+		}
+	}
+	for start := range words {
+		var run strings.Builder
+		for _, w := range words[start:] {
+			run.WriteString(w.key)
+			lead := leadOf(run.String())
+			add(lead)
+			if len(lead) < run.Len() || utf8.RuneCountInString(lead) == bookLeadLen {
+				break
+			}
+		}
+	}
+	return out
 }
 
 // namesYear reports whether one of the words after a title is year, the

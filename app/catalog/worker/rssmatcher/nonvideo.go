@@ -204,13 +204,91 @@ func matchAlbum(ctx context.Context, c client.Client, namespace string, rel sche
 // ("The stranger - Albert Camus"), which its parse cannot tell (release's
 // bookShape), and the identity check accepts either reading in which both
 // halves agree (pkg/decision's bookRejection), so the matcher finds what
-// the check would accept.
+// the check would accept. A release neither finds -- one whose name no
+// shape reads, or reads as some other book -- is looked for by the titles
+// its name holds (matchBookNamed), as a search reads it against its item.
 func matchBook(ctx context.Context, c client.Client, namespace string, rel schema.Release) ([]commonv1.MediaRef, error) {
 	refs, err := matchBookBy(ctx, c, namespace, rel.Author, rel.ParsedTitle)
-	if err != nil || len(refs) > 0 || rel.Author == "" {
+	if err != nil || len(refs) > 0 {
 		return refs, err
 	}
-	return matchBookBy(ctx, c, namespace, rel.ParsedTitle, rel.Author)
+	if rel.Author != "" {
+		if refs, err = matchBookBy(ctx, c, namespace, rel.ParsedTitle, rel.Author); err != nil || len(refs) > 0 {
+			return refs, err
+		}
+	}
+	return matchBookNamed(ctx, c, namespace, rel)
+}
+
+// matchBookNamed finds the book a release's name holds whole, for a name
+// the author-and-title lookup did not find (owner, 2026-12-14: "The name
+// parser for audiobooks/books should be as robust as movies/tv"; a search
+// already read such a name against its item, and a feed's release went
+// unmatched). The index agent's parse knows two shapes and half of what is
+// posted follows neither ("Book.4-Harry.Potter.and.the.Goblet.of.Fire.
+// [Full-Cast.Edition].[2026]" names no author at all), so the release
+// carries no author and title to look up. Its candidates are the books
+// filed under a lead its name gives (decision.BookNameLeads over
+// IndexBookTitleLead), and each is judged by the reading a search's
+// decision makes (decision.BookNameTitle): the title whole, the author and
+// a number at most before it, nothing but tags, the author or a narration
+// after it. Of several the name is, the longest title is the one it names
+// ("Title (Full-Cast Edition)" over "Title"); several still are ambiguous
+// and match none, as everywhere here.
+func matchBookNamed(ctx context.Context, c client.Client, namespace string, rel schema.Release) ([]commonv1.MediaRef, error) {
+	leads := decision.BookNameLeads(rel.Info.Title)
+	if len(leads) == 0 {
+		return nil, nil
+	}
+	books, err := listByKeys[catalogv1alpha1.Book](ctx, c, namespace, IndexBookTitleLead, leads,
+		func(l client.ObjectList) []catalogv1alpha1.Book { return l.(*catalogv1alpha1.BookList).Items },
+		func() client.ObjectList { return &catalogv1alpha1.BookList{} })
+	if err != nil {
+		return nil, err
+	}
+	authors := map[string]*catalogv1alpha1.Author{} // by name; nil for one that is gone
+	var best namedBest
+	for _, b := range books {
+		ref := ptr.Deref(b.Spec.AuthorRef, "")
+		author, ok := authors[ref]
+		if !ok {
+			var a catalogv1alpha1.Author
+			switch err := c.Get(ctx, client.ObjectKey{Namespace: namespace, Name: ref}, &a); {
+			case err == nil:
+				author = &a
+			case client.IgnoreNotFound(err) != nil:
+				return nil, fmt.Errorf("rssmatcher: get author %s: %w", ref, err)
+			}
+			authors[ref] = author
+		}
+		if author == nil {
+			continue
+		}
+		t := decision.Target{Kind: commonv1.MediaKindBook, Identity: identity.Book(b, author)}
+		best.take(decision.BookNameTitle(t, rel.Info.Title), b.Name,
+			ptr.Deref(author.Spec.Monitored, true) && ptr.Deref(b.Spec.Monitored, true))
+	}
+	return singleMonitored(ctx, commonv1.MediaKindBook, best.names, best.monitored), nil
+}
+
+// namedBest keeps the items a name was found to be by their longest title.
+type namedBest struct {
+	length    int
+	names     []string
+	monitored []bool
+}
+
+// take offers an item the name is by a title of length n: 0 is not the
+// item's.
+func (b *namedBest) take(n int, name string, monitored bool) {
+	switch {
+	case n == 0 || n < b.length:
+		return
+	case n > b.length:
+		b.length, b.names, b.monitored = n, nil, nil
+	}
+	b.names = append(b.names, name)
+	b.monitored = append(b.monitored, monitored)
 }
 
 func matchBookBy(ctx context.Context, c client.Client, namespace, credit, bookTitle string) ([]commonv1.MediaRef, error) {
@@ -245,10 +323,36 @@ func matchBookBy(ctx context.Context, c client.Client, namespace, credit, bookTi
 // by the two the other way round, as matchBook does.
 func matchAudiobook(ctx context.Context, c client.Client, namespace string, rel schema.Release) ([]commonv1.MediaRef, error) {
 	refs, err := matchAudiobookBy(ctx, c, namespace, rel.Author, rel.ParsedTitle)
-	if err != nil || len(refs) > 0 || rel.Author == "" {
+	if err != nil || len(refs) > 0 {
 		return refs, err
 	}
-	return matchAudiobookBy(ctx, c, namespace, rel.ParsedTitle, rel.Author)
+	if rel.Author != "" {
+		if refs, err = matchAudiobookBy(ctx, c, namespace, rel.ParsedTitle, rel.Author); err != nil || len(refs) > 0 {
+			return refs, err
+		}
+	}
+	return matchAudiobookNamed(ctx, c, namespace, rel)
+}
+
+// matchAudiobookNamed is matchBookNamed for an audiobook, which carries its
+// own authors and narrators.
+func matchAudiobookNamed(ctx context.Context, c client.Client, namespace string, rel schema.Release) ([]commonv1.MediaRef, error) {
+	leads := decision.BookNameLeads(rel.Info.Title)
+	if len(leads) == 0 {
+		return nil, nil
+	}
+	books, err := listByKeys[catalogv1alpha1.Audiobook](ctx, c, namespace, IndexAudiobookTitleLead, leads,
+		func(l client.ObjectList) []catalogv1alpha1.Audiobook { return l.(*catalogv1alpha1.AudiobookList).Items },
+		func() client.ObjectList { return &catalogv1alpha1.AudiobookList{} })
+	if err != nil {
+		return nil, err
+	}
+	var best namedBest
+	for _, ab := range books {
+		t := decision.Target{Kind: commonv1.MediaKindAudiobook, Identity: identity.Audiobook(ab)}
+		best.take(decision.BookNameTitle(t, rel.Info.Title), ab.Name, ptr.Deref(ab.Spec.Monitored, true))
+	}
+	return singleMonitored(ctx, commonv1.MediaKindAudiobook, best.names, best.monitored), nil
 }
 
 func matchAudiobookBy(ctx context.Context, c client.Client, namespace, credit, bookTitle string) ([]commonv1.MediaRef, error) {
