@@ -1640,7 +1640,8 @@ recorded here.
   the decoder at the first volume (2026-12-14, same request; the fix is
   a fork of the decoder, `github.com/mediactl/rardecode/v2
   v2.4.6-clustarr.1`, replaced in go.mod and offered upstream as
-  nwaples/rardecode#79 on the owner's "Yes"; kind proof owed).** One
+  nwaples/rardecode#79 on the owner's "Yes"; live on talos since 12:35Z,
+  Helm revision 387, `sha-2986611`; kind proof owed).** One
   `BODY` each
   for the first and last article of four of the DHD set's volumes,
   decoded in a throwaway pod: main header flags 0x0101 (volume, first
@@ -1662,7 +1663,12 @@ recorded here.
   (rarend_test.go: `storedRarVolumes` with the set's own end block; on
   v2.4.6 it fails with talos's message). Both listings of the post failed
   the same way each time they were grabbed, as `writeError` (every
-  article arrives), and each stays held for two hours after. **How the cause
+  article arrives), and each stays held for two hours after. On talos
+  after the roll a third listing of the post (nzb-life's, by its size and
+  date the post read off the wire; picked by hand at 12:36Z as the one no
+  entry carried) was fetched, unpacked and imported by 12:39Z, and the
+  episode has its file (transcoded, 897,942,536 bytes, CutoffUnmet as a
+  last-resort 720p file reads). **How the cause
   was found, and what would have found it first:** the failing volume's
   own bytes. `unexpected end of archive` has two ways in
   (`volume.go`: no end block and no next file; an end block that says
