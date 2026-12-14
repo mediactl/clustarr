@@ -153,6 +153,107 @@ func TestWorkerSearchesAnAlbumAndDecidesItByName(t *testing.T) {
 	}
 }
 
+// underFortyRPC answers as nzbgeek did on 2026-12-14 for its recent
+// dot-named posts: with Response to a text under 40 characters, with
+// nothing to a longer one.
+type underFortyRPC struct {
+	Response schema.SearchResponse
+	texts    []string
+}
+
+func (r *underFortyRPC) Search(_ context.Context, req schema.SearchRequest) (schema.SearchResponse, error) {
+	r.texts = append(r.texts, req.Text)
+	if len(req.Text) < 40 {
+		return r.Response, nil
+	}
+	return schema.SearchResponse{}, nil
+}
+
+// TestWorkerAsksForALongTitledAudiobookInShortToo: the Full-Cast Edition of
+// Harry Potter and the Prisoner of Azkaban was on nzbgeek and its search
+// answered "releases 0" (talos, 2026-12-14 08:23Z): both of its requests
+// were 40 characters or longer, and nzbgeek returned the post to none such.
+// The search's third request is the title in short, and the post it brings
+// is read as the audiobook's by the real decision engine.
+func TestWorkerAsksForALongTitledAudiobookInShortToo(t *testing.T) {
+	ctx := context.Background()
+	f := newWorkerFixture(t, "worker-audiobook")
+	qp := &catalogv1alpha1.QualityProfile{
+		Name: "audiobook-" + f.ns,
+		Spec: catalogv1alpha1.QualityProfileSpec{
+			MediaKind: catalogv1alpha1.ProfileMediaKindAudiobook,
+			Cutoff:    "MP3",
+			Tiers: []catalogv1alpha1.Tier{
+				{Name: "FLAC", Qualities: []string{"FLAC"}},
+				{Name: "M4B", Qualities: []string{"M4B"}},
+				{Name: "MP3", Qualities: []string{"MP3"}},
+			},
+		},
+	}
+	require.NoError(t, f.mgr.Create(ctx, qp))
+	waitCached(t, ctx, f.mgr, client.ObjectKey{Name: qp.Name}, &catalogv1alpha1.QualityProfile{})
+
+	const name = "azkaban-full-cast"
+	require.NoError(t, f.mgr.Create(ctx, &catalogv1alpha1.Audiobook{
+		Name: name, Namespace: f.ns,
+		Spec: catalogv1alpha1.AudiobookSpec{ASIN: "B0F14PK33J", QualityProfileRef: qp.Name, RootFolderRef: "audio"},
+	}))
+	_, err := k8s.PatchStatus(ctx, f.mgr, k8s.ManagerCatalog, catalogac.Audiobook(name, f.ns).WithStatus(
+		catalogac.AudiobookStatus().WithPhase(catalogv1alpha1.AudiobookPhaseWanted)))
+	require.NoError(t, err)
+	_, err = k8s.PatchStatus(ctx, f.mgr, k8s.ManagerCatalogMetadata, catalogac.Audiobook(name, f.ns).WithStatus(
+		catalogac.AudiobookStatus().WithMetadata(catalogac.AudiobookMetadata().
+			WithTitle("Harry Potter and the Prisoner of Azkaban (Full-Cast Edition)").
+			WithAuthors(catalogac.NamedRef().WithName("J.K. Rowling").WithASIN("B000AP9A6K")))))
+	require.NoError(t, err)
+	eventually(t, 10*time.Second, "the audiobook's metadata to reach the cache", func() bool {
+		var ab catalogv1alpha1.Audiobook
+		return f.mgr.Get(ctx, client.ObjectKey{Namespace: f.ns, Name: name}, &ab) == nil &&
+			ab.Status.Metadata != nil && ab.Status.Phase != ""
+	})
+
+	rpc := &underFortyRPC{Response: schema.SearchResponse{Releases: []schema.Release{
+		nonVideoRelease("post", "J.K.Rowling.Harry.Potter.and.the.Prisoner.of.Azkaban.Full.Cast.Edition.2026.WEB.AAC.AUDiOBOOK-SOCiAL-AsRequested"),
+		nonVideoRelease("other-reading",
+			"Harry.Potter.by.J.K.Rowling-The.Complete.Story.read.by.Stephen.Fry.[V0].Book.3-Harry.Potter.and.the.Prisoner.of.Azkaban"),
+	}}}
+	f.worker.RPC = rpc
+	f.worker.Evaluate = decision.Evaluate
+
+	srch := &catalogv1alpha1.Search{
+		Name: "srch-audiobook", Namespace: f.ns,
+		Spec: catalogv1alpha1.SearchSpec{
+			MediaRef: &commonv1.MediaRef{Kind: commonv1.MediaKindAudiobook, Name: name},
+			TTL:      metav1.Duration{Duration: time.Hour},
+		},
+	}
+	require.NoError(t, f.mgr.Create(ctx, srch))
+	waitCached(t, ctx, f.mgr, client.ObjectKey{Namespace: f.ns, Name: "srch-audiobook"}, &catalogv1alpha1.Search{})
+
+	require.NoError(t, f.worker.Handle(ctx, testMessage{env: f.envelope(t, schema.SearchTask{
+		MediaRef:    commonv1.MediaRef{Kind: commonv1.MediaKindAudiobook, Name: name},
+		Reason:      schema.SearchReasonInteractive,
+		SearchRef:   &schema.Ref{Namespace: f.ns, Name: "srch-audiobook", UID: string(srch.UID)},
+		UserInvoked: true,
+		Seq:         1,
+	})}))
+
+	require.Equal(t, []string{
+		"J K Rowling Harry Potter and the Prisoner of Azkaban Full Cast Edition",
+		"Harry Potter and the Prisoner of Azkaban Full Cast Edition",
+		"Harry Potter Prisoner Azkaban Full Cast",
+	}, rpc.texts, "the author and the title, the title alone, the title in short")
+
+	rec := f.record(t, agentrecords.SearchKey(string(srch.UID)))
+	byGUID := map[string]commonv1.ReleaseDecision{}
+	for _, c := range rec.Candidates {
+		byGUID[c.Decision.GUID] = c.Decision
+	}
+	require.Len(t, byGUID, 2)
+	require.True(t, byGUID["post"].Approved, "the Full-Cast Edition is the audiobook's: %+v", byGUID["post"].Rejections)
+	require.False(t, byGUID["other-reading"].Approved, "another reading, which the short text brings too, is another audiobook")
+}
+
 func nonVideoRelease(guid, title string) schema.Release {
 	return schema.Release{
 		Info: commonv1.ReleaseInfo{

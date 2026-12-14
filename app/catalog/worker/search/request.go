@@ -26,6 +26,7 @@ import (
 
 	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
 	"github.com/mediactl/clustarr/app/catalog/identity"
+	"github.com/mediactl/clustarr/pkg/decision"
 	"github.com/mediactl/clustarr/pkg/events/schema"
 	"github.com/mediactl/clustarr/pkg/naming"
 	"github.com/mediactl/clustarr/pkg/newznab"
@@ -280,6 +281,61 @@ func bookTitleAlone(req schema.SearchRequest, ids TargetIDs) []schema.SearchRequ
 		return nil
 	}
 	text := queryTitle(bookQueryTitle(req.Kind, ids.Title))
+	if text == "" || strings.EqualFold(text, req.Text) {
+		return nil
+	}
+	req.Text = text
+	return []schema.SearchRequest{req}
+}
+
+// longQueryChars is the length of a text query from which nzbgeek stops
+// returning its recent posts with dot-separated names (2026-12-14, cat
+// 3030): "J.K.Rowling.Harry.Potter.and.the.Prisoner.of.Azkaban.Full.Cast.
+// Edition.2026.WEB.AAC.AUDiOBOOK-..." of 18 November came back to every
+// query of 39 characters or fewer made of its words and to none of 40 or
+// more, whichever words they were, and three other such posts of 12 and 13
+// December behaved the same; posts of September and before, and a recent
+// one named with spaces, came back to queries of 53 to 60 characters. Why
+// is not visible from outside the indexer.
+const longQueryChars = 40
+
+// bookTitleShort is a further request of a book's or an audiobook's search
+// whose title alone is longQueryChars or more: the title's words in order,
+// without the ones a title's comparison ignores (decision.TitleStopWord),
+// as many as stay under that length. "Harry Potter and the Prisoner of
+// Azkaban Full Cast Edition" (58) is asked as "Harry Potter Prisoner
+// Azkaban Full Cast" (39), which returned the post above when neither
+// "<author> <title>" (70) nor the title alone did. Every word asked is one
+// of the title's, so it returns what the title alone does and more, and
+// what it brings of other books the identity check refuses. A shorter title
+// needs none: bookTitleAlone already asks it under the length.
+//
+// The length is counted in bytes, the cautious side for a title outside
+// Latin script: which of the two the indexer counts is not known.
+func bookTitleShort(req schema.SearchRequest, ids TargetIDs) []schema.SearchRequest {
+	if req.Kind != commonv1.MediaKindBook && req.Kind != commonv1.MediaKindAudiobook {
+		return nil
+	}
+	title := queryTitle(bookQueryTitle(req.Kind, ids.Title))
+	if len(title) < longQueryChars {
+		return nil
+	}
+	var short []string
+	n := 0
+	for word := range strings.FieldsSeq(title) {
+		if decision.TitleStopWord(word) {
+			continue
+		}
+		next := n + len(word)
+		if len(short) > 0 {
+			next++
+		}
+		if next >= longQueryChars {
+			break
+		}
+		short, n = append(short, word), next
+	}
+	text := strings.Join(short, " ")
 	if text == "" || strings.EqualFold(text, req.Text) {
 		return nil
 	}
