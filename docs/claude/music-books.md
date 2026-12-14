@@ -739,6 +739,25 @@ Found and fixed, each with a test that fails without it:
   - 014", whose year is the volume's and would be tested as the issue's.
   A point issue written with dots reads as an issue of a series ending in
   a number, which names nothing asked for.
+  - **On talos, 2026-12-14** (owner: "Yes, one every 5 seconds", then
+    "Yes, push and roll"; Helm revision 389 on sha-625d461 at 15:02:51Z).
+    Before the roll a search-and-grab of each of Hellblazer's 286 wanted
+    issues was posted through the ui, 5 s apart (14:38Z to 15:02Z): all
+    286 answered, 285 grabbed, and by 15:03Z 293 of the 300 issues were
+    imported; one download was blocklisted for missing articles and its
+    issue filled from another release. Issue 141 was the one left: its
+    three releases were the dotted name
+    ("Hellblazer.141.(1999).(digitalEmpire)") and the scene's two, every
+    one UnableToParse. On the new build the same search approved all three
+    (15:04:06Z), grabbed one and the file was in the folder at 15:06Z:
+    300 files of 300 in "Hellblazer (1988)", 293 CBZ, 6 CBR and 1 PDF.
+    That one is issue 141: the three releases tied (no format in a name,
+    "Unknown Comic", one score), the first was grabbed and the scene's
+    "eBook" is a PDF. Seven issues read CutoffUnmet against the `comic`
+    profile's CBZ cutoff, as all 60 of Transmetropolitan (CBR) do. Not
+    seen on talos: a volume answer folded under the new rule (no comic was
+    added since) and a container Search of more than 200 children (no
+    comic has that many wanted).
 - **An ebook format is no audiobook's**: FB2, DJVU and the other text
   formats without a tier read "Unknown Text", never "Unknown Audio".
 - `pkg/decision`'s `TestNonVideoReleasesThroughEvaluateWithTheBuiltinProfiles`
