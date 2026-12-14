@@ -18,10 +18,11 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 package views
 
 import (
+	"context"
 	"fmt"
 	"net/url"
-	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/mediactl/clustarr/pkg/data/pb"
 	"github.com/mediactl/clustarr/pkg/plexfilter"
@@ -84,10 +85,17 @@ type CollectionEditor struct {
 	// must still find.
 	Generation int64
 	Spec       *pb.PlexCollection
-	// Libraries are the library titles the existing collections name.
+	// Libraries are the Plex libraries a new collection of its item type may
+	// be made in (Server.editorLibraries).
 	Libraries []string
-	// Suggestions are values for a field's value box, by field key.
-	Suggestions map[string][]string
+	// NewType is set on the answer to a change of item type: it empties
+	// the page's value lists, out of band, so a box of the new type asks
+	// for its own.
+	NewType bool
+	// FocusName is the control the answer to an editor op puts the focus
+	// on (autofocus, which htmx focuses on swap): a control's name, or
+	// "add-rule@<at>" for a group's Add a condition button; "" for none.
+	FocusName string
 	// Error is why the last save was refused.
 	Error string
 	// Members are a normal collection's members, titled from the library.
@@ -138,6 +146,15 @@ func SuggestionListID(field string) string {
 	return string(out)
 }
 
+// libraryItems are libraries as a select's items.
+func libraryItems(libs []string) []selectcomp.ItemData {
+	items := make([]selectcomp.ItemData, 0, len(libs))
+	for _, l := range libs {
+		items = append(items, selectcomp.ItemData{Value: l, Label: l})
+	}
+	return items
+}
+
 func fieldChoices(t pb.PlexItemType) []Choice {
 	var out []Choice
 	for _, f := range plexfilter.Fields(t) {
@@ -166,20 +183,61 @@ func takesValue(op pb.PlexOperator) bool {
 	return op != pb.PlexOperator_PLEX_OPERATOR_IS_TRUE && op != pb.PlexOperator_PLEX_OPERATOR_IS_FALSE
 }
 
+// valueAttrs are a condition's value box's: for a field with a value list,
+// list= that list's id and the list's own request the first time the box
+// takes the focus (R4-collections-users-2: the page carried every list of
+// its type, 9,258 options and 599 KB). The answer, one datalist, is
+// appended into #collection-suggest-lists; a list already there is not
+// asked for again (the filter: a redraw brings a new box whose "once" is
+// new, and two boxes of one field share one list). hx-params none: the
+// URL carries all the request needs, not the box's value or the editor's
+// inherited hx-vals.
 func valueAttrs(e CollectionEditor, field string) templ.Attributes {
 	a := templ.Attributes{"aria-label": "Value"}
-	if len(e.Suggestions[field]) > 0 {
-		a["list"] = SuggestionListID(field)
+	if suggestsField(e.Spec.GetItemType(), field) {
+		id := SuggestionListID(field)
+		a["list"] = id
+		a["hx-get"] = SuggestionPath(e.Spec.GetItemType(), field)
+		a["hx-trigger"] = "focus[!document.getElementById('" + id + "')] once"
+		a["hx-target"] = "#collection-suggest-lists"
+		a["hx-swap"] = "beforeend"
+		a["hx-params"] = "none"
+		a["hx-sync"] = "this:drop"
 	}
 	return a
 }
 
-func sortedSuggestionKeys(m map[string][]string) []string {
-	keys := make([]string, 0, len(m))
-	for k := range m {
-		keys = append(keys, k)
+// SuggestionPath is the request for a field's value list of an item type.
+func SuggestionPath(t pb.PlexItemType, field string) string {
+	return "/library/collections/suggest?" + url.Values{"itemType": {plexfilter.Word(t)}, "field": {field}}.Encode()
+}
+
+// SuggestsField is whether a field of an item type has a value list: where
+// Plex's own values come from clustarr's metadata (genre, studio, network,
+// label) and the language fields. A box asks for its list when it first
+// takes the focus (valueAttrs); no page or answer carries one.
+func SuggestsField(t pb.PlexItemType, key string) bool { return suggestsField(t, key) }
+
+func suggestsField(t pb.PlexItemType, key string) bool {
+	switch key {
+	case "genre", "studio", "label":
+		return t == pb.PlexItemType_PLEX_ITEM_TYPE_MOVIE
+	case "show.genre", "show.network", "show.studio", "show.label":
+		return t != pb.PlexItemType_PLEX_ITEM_TYPE_MOVIE
 	}
-	slices.Sort(keys)
+	f, ok := plexfilter.Lookup(t, key)
+	return ok && (f.Type == plexfilter.TypeAudioLanguage || f.Type == plexfilter.TypeSubtitleLanguage)
+}
+
+// SuggestionKeys are the fields of an item type whose value box has a list:
+// every field suggestsField accepts for it.
+func SuggestionKeys(t pb.PlexItemType) []string {
+	var keys []string
+	for _, f := range plexfilter.Fields(t) {
+		if suggestsField(t, f.Key) {
+			keys = append(keys, f.Key)
+		}
+	}
 	return keys
 }
 
@@ -194,6 +252,17 @@ var kindChoices = []Choice{
 	{Key: "smart", Label: "Smart (a filter)"},
 	{Key: "normal", Label: "Normal (chosen items)"},
 	{Key: "tmdb", Label: "TMDB collection"},
+}
+
+// choiceLabel is the label of the choice keyed key, the key itself when no
+// choice has it.
+func choiceLabel(choices []Choice, key string) string {
+	for _, c := range choices {
+		if c.Key == key {
+			return c.Label
+		}
+	}
+	return key
 }
 
 var matchChoices = []Choice{
@@ -272,6 +341,26 @@ func labelledTrigger(readOnly bool, label string) templ.Attributes {
 		a[k] = v
 	}
 	return a
+}
+
+type editorFocusKey struct{}
+
+// withEditorFocus carries the editor's FocusName to the controls under it.
+func withEditorFocus(ctx context.Context, name string) context.Context {
+	return context.WithValue(ctx, editorFocusKey{}, name)
+}
+
+// focusing is attrs with autofocus when name is the control the editor's
+// answer puts the focus on (CollectionEditor.FocusName).
+func focusing(ctx context.Context, name string, attrs templ.Attributes) templ.Attributes {
+	if f, _ := ctx.Value(editorFocusKey{}).(string); f == "" || f != name {
+		return attrs
+	}
+	out := templ.Attributes{"autofocus": true}
+	for k, v := range attrs {
+		out[k] = v
+	}
+	return out
 }
 
 // editorOpAttrs make a button post the form back for one editor op.
@@ -416,7 +505,7 @@ templ collectionRow(r CollectionRow) {
 		@listPageMark(r.Namespace+"/"+r.Name, collectionEditPath(r.Namespace, r.Name), r.Title)
 		if r.Poster != "" {
 			@item.Media(item.MediaProps{Variant: item.MediaVariantImage}) {
-				<img src={ templ.URL(r.Poster) } alt="" loading="lazy" class="aspect-[2/3] w-8 rounded-xs object-cover"/>
+				<img src={ templ.URL(r.Poster) } data-art-slot alt="" loading="lazy" class="aspect-[2/3] w-8 rounded-xs object-cover"/>
 			}
 		} else {
 			@item.Media() {
@@ -427,12 +516,14 @@ templ collectionRow(r CollectionRow) {
 		}
 		@item.Content() {
 			@item.Title() {
-				<a href={ templ.URL(collectionEditPath(r.Namespace, r.Name)) } class="after:absolute after:inset-0">{ r.Title }</a>
+				// data-row-link: inert while the list selects (--select-pass), so
+				// a tap on the title toggles the row (R4-content-B5).
+				<a href={ templ.URL(collectionEditPath(r.Namespace, r.Name)) } data-row-link class="after:absolute after:inset-0">{ r.Title }</a>
 			}
 			@item.Description(item.DescriptionProps{Class: "line-clamp-1", Attributes: templ.Attributes{"title": r.Reading}}) {
 				// A phone's count leads the line, the title keeping its width.
 				if r.Items > 0 {
-					<span class="md:hidden">{ fmt.Sprintf("%d items · ", r.Items) }</span>
+					<span class="md:hidden">{ countOf(int(r.Items), "item", "items") + " · " }</span>
 				}
 				{ r.Reading }
 			}
@@ -443,7 +534,7 @@ templ collectionRow(r CollectionRow) {
 			</span>
 			<span data-count-cell class="text-subheadline text-label-2 tabular-nums" data-collection-items>
 				if r.Items > 0 {
-					{ fmt.Sprintf("%d items", r.Items) }
+					{ countOf(int(r.Items), "item", "items") }
 				}
 			</span>
 			// Only a collection out of step says so: a synced one shows
@@ -498,13 +589,46 @@ templ CollectionEditorPage(e CollectionEditor) {
 	@collectionsShell(editorTitle(e)) {
 		<h1 class="mb-6">{ editorTitle(e) }</h1>
 		@CollectionEditorForm(e)
+		// The value lists are the page's, outside #collection-editor, and
+		// come one at a time as a box first asks (valueAttrs): every editor
+		// answer used to carry them again (9,259 options for a 3-condition
+		// filter), then the page did (599 KB). A field's list is found by
+		// id, wherever the redraw puts the box.
+		@suggestionLists(false)
 	}
+}
+
+// suggestionLists is the wrapper the value lists stand in,
+// #collection-suggest-lists (R3-carried-review-05e-2), shipped empty
+// (R4-collections-users-2): a box appends its field's list the first time
+// it takes the focus (valueAttrs, SuggestionList). The answer to a change of
+// item type carries it empty, out of band, so the old type's lists go and a
+// box of the new type asks for its own; every other answer holds none.
+templ suggestionLists(oob bool) {
+	<div
+		id="collection-suggest-lists"
+		hidden
+		if oob {
+			hx-swap-oob="true"
+		}
+	></div>
+}
+
+// SuggestionList is one field's value list, the answer to a box's first
+// focus (GET /library/collections/suggest), appended into the wrapper.
+templ SuggestionList(field string, values []string) {
+	<datalist id={ SuggestionListID(field) }>
+		for _, v := range values {
+			<option value={ v }></option>
+		}
+	</datalist>
 }
 
 // CollectionEditorForm is the editor: a change of item type, kind or a
 // condition's field redraws it (op=refresh), so each row offers the
 // operators its field takes.
 templ CollectionEditorForm(e CollectionEditor) {
+	{{ ctx = withEditorFocus(ctx, e.FocusName) }}
 	<form
 		id="collection-editor"
 		method="post"
@@ -520,6 +644,7 @@ templ CollectionEditorForm(e CollectionEditor) {
 			class="space-y-8"
 			hx-post="/library/collections/editor?op=refresh"
 			hx-trigger="change[target.name==='itemType'||target.name==='kind'||target.name==='visibility.managed'||target.name.endsWith('.field')||target.name.endsWith('.url')]"
+			hx-vals="js:{focus: window.event && window.event.target ? window.event.target.name : ''}"
 			hx-target="#collection-editor"
 			hx-swap="outerHTML"
 		>
@@ -548,18 +673,6 @@ templ CollectionEditorForm(e CollectionEditor) {
 			}
 			@editorImages(e)
 			@editorSettings(e)
-			<datalist id="collection-libraries">
-				for _, l := range e.Libraries {
-					<option value={ l }></option>
-				}
-			</datalist>
-			for _, k := range sortedSuggestionKeys(e.Suggestions) {
-				<datalist id={ SuggestionListID(k) }>
-					for _, v := range e.Suggestions[k] {
-						<option value={ v }></option>
-					}
-				</datalist>
-			}
 			<div class="flex gap-2">
 				@button.Button(button.Props{Type: button.TypeSubmit, Attributes: templ.Attributes{"data-action": "save-collection"}}) {
 					Save
@@ -586,6 +699,20 @@ templ CollectionEditorForm(e CollectionEditor) {
 			</div>
 		</div>
 	</form>
+	if e.NewType {
+		@suggestionLists(true)
+	}
+}
+
+// readOnlyRow is a value that cannot change, as a row of text: the label
+// leading, the value trailing in --label-2, no input and no focus stop (the
+// designer's ruling R3-overlay-B3: a 32 px focusable read-only input did
+// nothing but look editable).
+templ readOnlyRow(label, value string) {
+	<div data-readonly-row class="flex min-h-11 items-center justify-between gap-4 text-body">
+		<span>{ label }</span>
+		<span class="min-w-0 break-words text-right text-label-2">{ value }</span>
+	</div>
 }
 
 templ editorGeneral(e CollectionEditor) {
@@ -602,26 +729,53 @@ templ editorGeneral(e CollectionEditor) {
 					}
 				}
 			}
-			<div class="grid gap-4 sm:grid-cols-3">
-				@field.Field() {
-					@field.Label(field.LabelProps{For: "collection-library"}) {
-						Library
+			if e.Name != "" {
+				// A collection's library, item type and kind never change:
+				// value rows, their hidden inputs keeping them in the post
+				// (R4-collections-users-4: Holds and Kind were dimmed pop-ups).
+				<input type="hidden" name="library" value={ e.Spec.Library }/>
+				<input type="hidden" name="itemType" value={ plexfilter.Word(e.Spec.GetItemType()) }/>
+				<input type="hidden" name="kind" value={ editorKind(e) }/>
+				@readOnlyRow("Library", e.Spec.Library)
+				@readOnlyRow("Holds", choiceLabel(itemTypeChoices, plexfilter.Word(e.Spec.GetItemType())))
+				@readOnlyRow("Kind", choiceLabel(kindChoices, editorKind(e)))
+			} else {
+				<div class="grid gap-4 sm:grid-cols-3">
+					// Holds picks which libraries are offered: the Plex libraries of
+					// its type, from the sharing's catalogue (R3-overlay-B3).
+					@field.Field() {
+						@field.Label(field.LabelProps{For: "collection-library-trigger"}) {
+							Library
+						}
+						@selectcomp.Select(selectcomp.Props{ID: "collection-library", Name: "library", DefaultValue: e.Spec.Library, Required: true, Items: libraryItems(e.Libraries)}) {
+							@selectcomp.Trigger(selectcomp.TriggerProps{Class: "w-full", Attributes: focusing(ctx, "library", templ.Attributes{"aria-label": "Library"})}) {
+								@selectcomp.Value(selectcomp.ValueProps{Placeholder: "Choose…", Class: "data-placeholder:text-label-3"})
+							}
+							@selectcomp.Content() {
+								@selectcomp.Group() {
+									for _, l := range e.Libraries {
+										@selectcomp.Item(selectcomp.ItemProps{Value: l}) {
+											{ l }
+										}
+									}
+								}
+							}
+						}
 					}
-					@input.Input(input.Props{ID: "collection-library", Name: "library", Value: e.Spec.Library, Required: true, ReadOnly: e.Name != "", Attributes: templ.Attributes{"list": "collection-libraries"}})
-				}
-				@field.Field() {
-					@field.Label() {
-						Holds
+					@field.Field() {
+						@field.Label() {
+							Holds
+						}
+						@editorSelect("collection-itemType", "itemType", "Holds", itemTypeChoices, plexfilter.Word(e.Spec.GetItemType()), false)
 					}
-					@editorSelect("collection-itemType", "itemType", "Holds", itemTypeChoices, plexfilter.Word(e.Spec.GetItemType()), e.Name != "")
-				}
-				@field.Field() {
-					@field.Label() {
-						Kind
+					@field.Field() {
+						@field.Label() {
+							Kind
+						}
+						@editorSelect("collection-kind", "kind", "Kind", kindChoices, editorKind(e), false)
 					}
-					@editorSelect("collection-kind", "kind", "Kind", kindChoices, editorKind(e), e.Name != "")
-				}
-			</div>
+				</div>
+			}
 			@field.Field() {
 				@field.Label(field.LabelProps{For: "collection-summary"}) {
 					Summary
@@ -649,7 +803,7 @@ templ editorGeneral(e CollectionEditor) {
 // (its library, item type and kind never change).
 templ editorSelect(id, name, label string, choices []Choice, value string, readOnly bool) {
 	@selectcomp.Select(selectcomp.Props{ID: id, Name: name, DefaultValue: value, Items: choiceItems(choices), ReadOnly: readOnly}) {
-		@selectcomp.Trigger(selectcomp.TriggerProps{Class: "w-full", Attributes: labelledTrigger(readOnly, label)}) {
+		@selectcomp.Trigger(selectcomp.TriggerProps{Class: "w-full", Attributes: focusing(ctx, name, labelledTrigger(readOnly, label))}) {
 			@selectcomp.Value()
 		}
 		@selectcomp.Content() {
@@ -670,7 +824,7 @@ templ editorFilter(e CollectionEditor) {
 			<div class="w-72">
 				@editorSelect("collection-match", "match", "Match", matchChoices, filterMatch(e), false)
 			</div>
-			@button.Button(button.Props{Type: button.TypeButton, Variant: button.VariantOutline, Size: button.SizeSm, Attributes: editorOpAttrs("add-rule", "", "Add a condition")}) {
+			@button.Button(button.Props{Type: button.TypeButton, Variant: button.VariantOutline, Size: button.SizeSm, Attributes: focusing(ctx, "add-rule@", editorOpAttrs("add-rule", "", "Add a condition"))}) {
 				@icon.Icon("plus")()
 				Condition
 			}
@@ -717,7 +871,7 @@ templ editorGroup(e CollectionEditor, i int, r *pb.PlexFilterRule) {
 			<div class="w-72">
 				@editorSelect(fmt.Sprintf("collection-rule-%d-match", i), fmt.Sprintf("rule.%d.match", i), "Group match", matchChoices, plexfilter.Word(r.GetMatch()), false)
 			</div>
-			@button.Button(button.Props{Type: button.TypeButton, Variant: button.VariantOutline, Size: button.SizeSm, Attributes: editorOpAttrs("add-rule", strconv.Itoa(i), "Add a condition to the group")}) {
+			@button.Button(button.Props{Type: button.TypeButton, Variant: button.VariantOutline, Size: button.SizeSm, Attributes: focusing(ctx, "add-rule@"+strconv.Itoa(i), editorOpAttrs("add-rule", strconv.Itoa(i), "Add a condition to the group"))}) {
 				@icon.Icon("plus")()
 				Condition
 			}
@@ -736,8 +890,8 @@ templ editorCondition(e CollectionEditor, prefix string, c *pb.PlexCondition, at
 	// remove), one row from it: on one row at every width the value box
 	// was 40px wide on a portrait tablet.
 	<div class="grid grid-cols-2 items-start gap-2 xl:grid-cols-[13rem_11rem_minmax(10rem,1fr)_auto]" data-editor-condition={ at }>
-		@conditionSelect(prefix+"field", "Field", fieldChoices(e.Spec.GetItemType()), c.GetField())
-		@conditionSelect(prefix+"operator", "Operator", operatorChoices(e.Spec.GetItemType(), c.GetField()), plexfilter.Word(c.GetOperator()))
+		@ruleSelect(prefix+"field", "Field", fieldChoices(e.Spec.GetItemType()), c.GetField())
+		@ruleSelect(prefix+"operator", "Operator", operatorChoices(e.Spec.GetItemType(), c.GetField()), plexfilter.Word(c.GetOperator()))
 		<div class="col-span-2 flex items-start gap-2 xl:contents">
 			if takesValue(c.GetOperator()) {
 				@input.Input(input.Props{Name: prefix + "value", Value: c.GetValue(), Class: "min-w-0 flex-1", Attributes: valueAttrs(e, c.GetField())})
@@ -751,6 +905,26 @@ templ editorCondition(e CollectionEditor, prefix string, c *pb.PlexCondition, at
 	</div>
 }
 
+// ruleSelect is a condition's select (conditionSelect's own, which the
+// library filter's rows use), the control an editor answer may put the
+// focus on.
+templ ruleSelect(name, label string, choices []Choice, value string) {
+	@selectcomp.Select(selectcomp.Props{ID: "filter-" + name, Name: name, DefaultValue: value, Items: choiceItems(choices)}) {
+		@selectcomp.Trigger(selectcomp.TriggerProps{Class: "w-full", Attributes: focusing(ctx, name, templ.Attributes{"aria-label": label})}) {
+			@selectcomp.Value(selectcomp.ValueProps{Placeholder: label})
+		}
+		@selectcomp.Content() {
+			@selectcomp.Group() {
+				for _, c := range choices {
+					@selectcomp.Item(selectcomp.ItemProps{Value: c.Key}) {
+						{ c.Label }
+					}
+				}
+			}
+		}
+	}
+}
+
 // editorTMDB is a TMDB collection's one field: its id. Read-only once the
 // collection exists, as its kind is (the CRD holds both).
 templ editorTMDB(e CollectionEditor) {
@@ -759,14 +933,18 @@ templ editorTMDB(e CollectionEditor) {
 			@field.Label(field.LabelProps{For: "collection-tmdb-id"}) {
 				TMDB collection
 			}
-			@input.Input(input.Props{
-				ID:          "collection-tmdb-id",
-				Name:        "tmdb.id",
-				Value:       tmdbCollectionID(e),
-				Required:    true,
-				ReadOnly:    e.Name != "",
-				Placeholder: "95051 or https://www.themoviedb.org/collection/95051-the-up-collection",
-			})
+			if e.Name != "" {
+				<input type="hidden" name="tmdb.id" value={ tmdbCollectionID(e) }/>
+				@readOnlyRow("TMDB collection", tmdbCollectionID(e))
+			} else {
+				@input.Input(input.Props{
+					ID:          "collection-tmdb-id",
+					Name:        "tmdb.id",
+					Value:       tmdbCollectionID(e),
+					Required:    true,
+					Placeholder: "95051 or https://www.themoviedb.org/collection/95051-the-up-collection",
+				})
+			}
 			@field.Description() {
 				Its members are the library's movies that TMDB lists in the collection, kept in step as movies are added and removed. The poster and background left empty below are TMDB's. In Plex it is a normal collection, so "Hide items in this collection" hides its movies, which a smart collection's never are.
 			}
@@ -804,7 +982,9 @@ templ editorMembers(e CollectionEditor) {
 		}
 		<div id="collection-member-hits"></div>
 		if len(e.Members) == 0 {
-			<p class="text-sm text-muted-foreground">No titles yet.</p>
+			// Not drawn while the search has an answer under it (a sibling after
+			// #collection-member-hits, which is empty while the field is).
+			<p data-members-empty class="text-sm text-muted-foreground [#collection-member-hits:not(:empty)~&]:hidden">No titles yet.</p>
 		}
 		<ul class="space-y-2" data-editor-members>
 			for i, m := range e.Members {
@@ -824,15 +1004,21 @@ templ editorMembers(e CollectionEditor) {
 
 templ memberPoster(m CollectionMember) {
 	if m.Poster != "" {
-		<img src={ templ.URL(m.Poster) } alt="" loading="lazy" class="aspect-[2/3] w-8 shrink-0 rounded-xs bg-muted object-cover"/>
+		<img src={ templ.URL(m.Poster) } data-art-slot alt="" loading="lazy" class="aspect-[2/3] w-8 shrink-0 rounded-xs object-cover"/>
 	} else {
-		<div class="aspect-[2/3] w-8 shrink-0 rounded-xs bg-muted"></div>
+		<div data-art-slot data-art-empty class="aspect-[2/3] w-8 shrink-0 rounded-xs"></div>
 	}
 }
 
 // CollectionMemberHits is the member search's answer: each hit adds itself
 // to the editor's form.
-templ CollectionMemberHits(hits []CollectionMember) {
+//
+// A query with no hit answers "No Matches for “q”" (R3-collections-users-4);
+// an empty query answers nothing, and the list's "No titles yet." shows again.
+templ CollectionMemberHits(q string, hits []CollectionMember) {
+	if len(hits) == 0 && strings.TrimSpace(q) != "" {
+		<p class="text-footnote text-label-2" data-member-none>No Matches for “{ strings.TrimSpace(q) }”</p>
+	}
 	if len(hits) > 0 {
 		<ul class="divide-y divide-border rounded-lg border border-border" data-member-hits>
 			for _, h := range hits {
@@ -862,7 +1048,7 @@ templ editorImage(name, label, value, preview, size string) {
 			{ label }
 		}
 		<div class="flex gap-2">
-			@input.Input(input.Props{ID: "collection-" + name, Name: name + ".url", Type: "url", Value: value, Placeholder: "https://"})
+			@input.Input(input.Props{ID: "collection-" + name, Name: name + ".url", Type: "url", Value: value, Placeholder: "https://", Attributes: focusing(ctx, name+".url", nil)})
 			if value != "" {
 				@button.Button(button.Props{Type: button.TypeButton, Variant: button.VariantGhost, Size: button.SizeIcon, Attributes: editorOpAttrs("clear-image", name, "Clear the "+name)}) {
 					@icon.Icon("x")()
@@ -875,7 +1061,7 @@ templ editorImage(name, label, value, preview, size string) {
 		if preview != "" {
 			// In a div: the field stretches its own children (*:w-full).
 			<div>
-				<img src={ templ.URL(preview) } alt="" loading="lazy" class={ "rounded-xs bg-muted object-cover " + size } data-image-preview={ name }/>
+				<img src={ templ.URL(preview) } data-art-slot alt="" loading="lazy" class={ "rounded-xs object-cover " + size } data-image-preview={ name }/>
 			</div>
 		}
 	}

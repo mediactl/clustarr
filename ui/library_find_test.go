@@ -69,8 +69,10 @@ func TestLibraryFindListsTheTabsMonitoredMatchesBestFirst(t *testing.T) {
 	for _, m := range regexp.MustCompile(`data-find-ref="([^"]+)"`).FindAllStringSubmatch(body, -1) {
 		refs = append(refs, m[1])
 	}
-	require.Equal(t, []string{"media/blade", "media/blade-runner"}, refs,
-		"the exact title first; Blade II is unmonitored and Blade of the Immortal is TV")
+	require.Equal(t, []string{"media/blade", "media/blade-ii", "media/blade-runner"}, refs,
+		"the exact title first; the find lists what the grid shows, Blade II unmonitored too; Blade of the Immortal is TV")
+	require.Contains(t, requireTag(t, body, `data-find-ref="media/blade-ii"`), "data-unmonitored", "an unmonitored result is marked, the theme greys it")
+	require.NotContains(t, requireTag(t, body, `data-find-ref="media/blade"`), "data-unmonitored")
 
 	first := requireTag(t, body, `data-find-ref="media/blade"`)
 	require.Contains(t, first, `href="/library/media/movie/blade"`, "a result links to the item's page")
@@ -83,7 +85,7 @@ func TestLibraryFindSaysWhenNothingMatchesAndOffersAddNew(t *testing.T) {
 	require.Equal(t, http.StatusOK, code)
 	require.NotContains(t, body, "data-find-ref=")
 	require.Contains(t, body, "data-find-empty")
-	require.Contains(t, body, "No monitored movies match")
+	require.Contains(t, body, "No movies match")
 	requireTag(t, body, `data-action="find-add-new"`, `href="/library/movies/add?q=zardoz"`)
 }
 
@@ -92,7 +94,7 @@ func TestLibraryFindSaysWhenNothingMatchesAndOffersAddNew(t *testing.T) {
 func TestLibraryFindSetsTheResultCountOutOfBand(t *testing.T) {
 	_, body := findGet(t, findServer(t), "/library/movies/find?q=blade")
 	count := requireTag(t, body, `id="library-find-count"`, `hx-swap-oob="true"`)
-	require.Regexp(t, regexp.MustCompile(`id="library-find-count"[^>]*>\s*2 results`), body)
+	require.Regexp(t, regexp.MustCompile(`id="library-find-count"[^>]*>\s*3 results`), body)
 	require.NotEmpty(t, count)
 	_, body = findGet(t, findServer(t), "/library/movies/find?q=blade+runner")
 	require.Regexp(t, regexp.MustCompile(`id="library-find-count"[^>]*>\s*1 result\s*<`), body)
@@ -109,12 +111,12 @@ func TestFindSearchesTheWholeLibraryOffATab(t *testing.T) {
 	for _, m := range regexp.MustCompile(`data-find-ref="([^"]+)"`).FindAllStringSubmatch(body, -1) {
 		refs = append(refs, m[1])
 	}
-	require.ElementsMatch(t, []string{"media/blade", "media/blade-runner", "media/blade-of-the-immortal"}, refs,
-		"the movies and the series; Blade II is unmonitored")
+	require.ElementsMatch(t, []string{"media/blade", "media/blade-ii", "media/blade-runner", "media/blade-of-the-immortal"}, refs,
+		"the movies and the series; Blade II is unmonitored and listed all the same")
 	require.Equal(t, "media/blade", refs[0], "the exact title first")
 
 	_, body = findGet(t, findServer(t), "/library/find?q=zardoz")
-	require.Contains(t, body, "No monitored titles match")
+	require.Contains(t, body, "No titles match")
 	for _, tab := range cards.Tabs() {
 		require.Regexp(t, regexp.MustCompile(`<a[^>]*href="/library/`+string(tab)+`/add\?q=zardoz"[^>]*data-action="find-add-new"`), body, tab)
 	}
@@ -172,7 +174,7 @@ func TestTheFindKeysScriptIsServedAndLoaded(t *testing.T) {
 func TestLibraryFindOffersAStandaloneBookOnTheBooksTab(t *testing.T) {
 	code, body := findGet(t, findServer(t), "/library/books/find?q=zardoz")
 	require.Equal(t, http.StatusOK, code)
-	require.Contains(t, body, "No monitored authors match")
+	require.Contains(t, body, "No authors match")
 	requireTag(t, body, `data-action="find-add-new"`, `href="/library/books/add?q=zardoz"`)
 	requireTag(t, body, `data-add-kind="book"`, `href="/library/books/add?kind=book&amp;q=zardoz"`)
 	require.Equal(t, 2, strings.Count(body, `data-action="find-add-new"`))

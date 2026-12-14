@@ -18,6 +18,9 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 package views
 
 import (
+	"cmp"
+	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -27,6 +30,7 @@ import (
 	"github.com/mediactl/clustarr/pkg/data/pb"
 	"github.com/mediactl/clustarr/pkg/events/schema"
 	"github.com/mediactl/clustarr/pkg/mediakind"
+	"github.com/mediactl/clustarr/pkg/release"
 )
 
 // The dashboard's and the Activity pages' rows (the stateless ui design,
@@ -99,6 +103,11 @@ type DownloadRow struct {
 	OwnerKind mediakind.Kind
 	Entry     *pb.Download
 	Covered   []string
+	// OwnerTitle is the item's title as the library names it, empty when
+	// it names none. The data service does not send it yet (an owner_title
+	// on DownloadActivity is a manager change, not this ui batch's), so a
+	// row reads its title from the release until it does.
+	OwnerTitle string
 }
 
 // SubtitleSummary is every MediaFile's status.subtitles by state.
@@ -229,4 +238,99 @@ func ActivityFileListOf(ns string, p *pb.ActivityPage) ActivityFileList {
 		out.Rows = append(out.Rows, ActivityFileRowOf(ns, m))
 	}
 	return out
+}
+
+// downloadHeadline is a grab's two lines (R3-content-B5): the item's title
+// as the library names it, never the dotted release name, and what the
+// grab is for before what it is: a series' grab leads with its episode
+// ("S01E14 · Bluray-1080p · MiniMTBB"), a season pack with "Season 1", a
+// release of several episodes with "S01E13–E14". Parts are joined only
+// when they are not empty.
+func downloadHeadline(r DownloadRow) (head, sub string) {
+	name := downloadTitle(r)
+	head, sub = headline(name, r.OwnerKind)
+	p, err := release.ParseKind(name, r.OwnerKind)
+	if err != nil || p == nil {
+		p = &release.ParsedRelease{}
+	}
+	if r.OwnerTitle != "" {
+		// The year a parsed movie's headline carries stays after the title.
+		suffix := ""
+		if p.Title != "" && strings.HasPrefix(head, p.Title) {
+			suffix = head[len(p.Title):]
+		}
+		head = r.OwnerTitle + suffix
+	}
+	if r.OwnerTitle == "" {
+		head = undotted(head)
+	}
+	if r.OwnerKind != mediakind.Series {
+		return head, sub
+	}
+	parts := []string{episodeLabel(r, p)}
+	if p.EpisodeTitle != "" {
+		parts = append(parts, p.EpisodeTitle)
+	}
+	if q := p.Quality.Name; q != "" && q != "Unknown" {
+		parts = append(parts, q)
+	} else if q := r.Entry.GetQuality().GetName(); q != "" && q != "Unknown" {
+		parts = append(parts, q)
+	}
+	if g := cmp.Or(p.Group, r.Entry.GetReleaseGroup()); g != "" {
+		parts = append(parts, g)
+	}
+	return head, strings.Join(slices.DeleteFunc(parts, func(s string) bool { return s == "" }), " · ")
+}
+
+// episodeLabel is what a series' grab is for: a pack its season, else the
+// episodes the entry names (the release's own when it names none).
+func episodeLabel(r DownloadRow, p *release.ParsedRelease) string {
+	if p.FullSeason || (len(p.Episodes) == 0 && len(r.Entry.GetEpisodes()) == 0) {
+		switch {
+		case len(p.Seasons) > 1:
+			return fmt.Sprintf("Seasons %d–%d", p.Seasons[0], p.Seasons[len(p.Seasons)-1])
+		case len(p.Seasons) == 1:
+			return fmt.Sprintf("Season %d", p.Seasons[0])
+		}
+		return ""
+	}
+	type ep struct{ season, number int }
+	var eps []ep
+	if len(p.Episodes) > 0 && len(p.Seasons) > 0 && len(r.Entry.GetEpisodes()) == 0 {
+		for _, n := range p.Episodes {
+			eps = append(eps, ep{p.Seasons[0], n})
+		}
+	}
+	for _, e := range r.Entry.GetEpisodes() {
+		eps = append(eps, ep{int(e.GetSeason()), int(e.GetNumber())})
+	}
+	if len(eps) == 0 {
+		if len(p.Episodes) > 0 {
+			return fmt.Sprintf("Episode %d", p.Episodes[0])
+		}
+		return ""
+	}
+	slices.SortFunc(eps, func(a, b ep) int { return cmp.Or(cmp.Compare(a.season, b.season), cmp.Compare(a.number, b.number)) })
+	first, last := eps[0], eps[len(eps)-1]
+	switch {
+	case first == last:
+		return fmt.Sprintf("S%02dE%02d", first.season, first.number)
+	case first.season == last.season:
+		return fmt.Sprintf("S%02dE%02d–E%02d", first.season, first.number, last.number)
+	}
+	return fmt.Sprintf("S%02dE%02d–S%02dE%02d", first.season, first.number, last.season, last.number)
+}
+
+// undotted reads a dotted release name with spaces ("Cardcaptor.Sakura"),
+// and leaves any other as it is ("S.W.A.T.", "Mr. Robot").
+func undotted(s string) string {
+	if strings.Contains(s, " ") || !strings.Contains(s, ".") {
+		return s
+	}
+	for _, w := range strings.Split(s, ".") {
+		if len(w) < 2 {
+			return s
+		}
+	}
+	return strings.ReplaceAll(s, ".", " ")
 }

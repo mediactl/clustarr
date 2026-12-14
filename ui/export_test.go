@@ -19,6 +19,14 @@ package ui
 
 import "time"
 
+// SetSSEKeepaliveForTest shortens the idle interval of the event streams and
+// returns what restores it.
+func SetSSEKeepaliveForTest(d time.Duration) func() {
+	old := sseKeepaliveEvery
+	sseKeepaliveEvery = d
+	return func() { sseKeepaliveEvery = old }
+}
+
 // SetNowForTest sets the clock the Live TV pages read.
 func SetNowForTest(s *Server, now func() time.Time) { s.now = now }
 

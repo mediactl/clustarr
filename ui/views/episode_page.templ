@@ -23,8 +23,6 @@ import (
 
 	"github.com/mediactl/clustarr/ui/components/aspectratio"
 	"github.com/mediactl/clustarr/ui/components/badge"
-	"github.com/mediactl/clustarr/ui/components/button"
-	"github.com/mediactl/clustarr/ui/components/icon"
 )
 
 // An episode's page (owner, 2026-11-03: "pages for TV episodes ... the same
@@ -103,7 +101,7 @@ func episodeCrumbs(v EpisodeView) []Crumb {
 // Every form returns here.
 templ episodeToolbar(v EpisodeView) {
 	{{ name, here := v.Row.Name, v.Row.URL() }}
-	@actionSet(name, !v.Row.HasFile || v.Row.Status.Warn, episodeBookmark(v.Row),
+	@actionSet(name, rowSearchFirst(v.Row.Monitored, v.Row.Phase, v.Row.Status), episodeBookmark(v.Row),
 		actionForm("refresh-"+name, libraryActionURL(v.Item, "refresh"), []Field{{"return", here}, {"scan", "true"}}, "refresh-cw", "Refresh", "Refresh & Scan Series", "refresh-metadata", nil),
 		actionForm("search-"+name, v.Row.SearchURL(), []Field{{"return", here}}, "search", "Search", "Search Episode", "search-now", nil),
 		actionForm("interactive-search-"+name, v.Row.InteractiveSearchURL(), nil, "user-search", "Interactive", "Interactive Search", "episode-interactive-search",
@@ -140,7 +138,8 @@ templ episodeHero(v EpisodeView) {
 			<div class="relative flex flex-col gap-6 px-(--page-gutter) pt-2 pb-4 @2xl/hero:flex-row @2xl/hero:gap-(--head-gap) @2xl/hero:pb-8">
 				if v.Still != "" {
 					<div class="w-full shrink-0 @2xl/hero:w-80 @4xl/hero:w-96">
-						@aspectratio.AspectRatio(aspectratio.Props{Ratio: "16/9", Class: "overflow-hidden rounded-lg bg-muted shadow-2xl shadow-black/60 ring-1 ring-white/10"}) {
+						@aspectratio.AspectRatio(aspectratio.Props{Ratio: "16/9", Class: "overflow-hidden rounded-lg bg-muted shadow-2xl shadow-black/60 ring-1 ring-white/10", Attributes: templ.Attributes{"data-art-slot": "episode"}}) {
+							@artSkeleton()
 							<img data-still src={ templ.URL(v.Still) } alt={ episodeTitle(ep) } loading="lazy" class="size-full object-cover"/>
 						}
 					</div>
@@ -154,7 +153,6 @@ templ episodeHero(v EpisodeView) {
 				<div class="min-w-0 flex-1">
 					<div class="flex items-start justify-between gap-4">
 						<div class="flex min-w-0 items-center gap-3">
-							@episodeBookmark(ep)
 							<h1 class="line-clamp-3 min-w-0 pb-1 text-balance wrap-anywhere">{ episodeTitle(ep) }</h1>
 						</div>
 					</div>
@@ -258,24 +256,11 @@ templ episodeHero(v EpisodeView) {
 	</section>
 }
 
-// episodeBookmark is the movie page's bookmark for the episode: filled
-// when monitored, and the form that flips it, returning here.
-templ episodeBookmark(ep EpisodeRow) {
-	<form method="post" action={ templ.URL(ep.MonitorURL()) } class="contents">
-		<input type="hidden" name="return" value={ ep.URL() }/>
-		<input type="hidden" name="monitored" value={ fmt.Sprintf("%t", !ep.Monitored) }/>
-		@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantGhost, Size: button.SizeIconLg, Attributes: templ.Attributes{"data-action": "set-monitored", "aria-label": bookmarkLabel(ep.Monitored), "title": bookmarkLabel(ep.Monitored)}}) {
-			if ep.Monitored {
-				<span class="[&_svg]:size-8 [&_svg]:fill-current">
-					@icon.Icon("bookmark")()
-				</span>
-			} else {
-				<span class="[&_svg]:size-8">
-					@icon.Icon("bookmark")()
-				</span>
-			}
-		}
-	</form>
+// episodeBookmark is the hero's bookmark for the episode, a circle of its
+// action row as every hero's (bookmarkCircle): filled when monitored, and
+// the form that flips it, returning here.
+func episodeBookmark(ep EpisodeRow) templ.Component {
+	return bookmarkCircle(ep.MonitorURL(), ep.URL(), ep.Monitored)
 }
 
 // airedLabel is the air date as the hero says it: "Aired Sep 21 2022", or

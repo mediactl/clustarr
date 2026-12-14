@@ -292,6 +292,10 @@ func (s *Server) handleDashboardSummary(w http.ResponseWriter, r *http.Request) 
 		http.Error(w, "The dashboard could not be read; try again shortly.", http.StatusServiceUnavailable)
 		return
 	}
+	if unchanged(r.URL.Query(), v.Pages, v.Counts) {
+		notModified(w)
+		return
+	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	if err := views.DashboardSummary(v).Render(r.Context(), w); err != nil {
 		logging.FromContext(r.Context()).Error("render dashboard summary", "err", err)
@@ -375,6 +379,19 @@ func (s *Server) dashboardSummary(ctx context.Context, r *http.Request) (views.D
 	d.Markers.Error = views.ActivityFileListOf(ns, got.page(pb.ActivityList_ACTIVITY_LIST_MARKERS_ERROR))
 	s.withTranscodeProgress(ctx, d.Transcodes.Running.Rows)
 	v.Active = s.downloadViews(ctx, d.Downloads.Active.Rows)
+	stamp(v.Pages, "downloads-running", v.Active, d.Downloads.Active.Total)
+	stamp(v.Pages, "downloads-queued", d.Downloads.Pending.Rows, d.Downloads.Pending.Total)
+	stamp(v.Pages, "downloads-failed", d.Downloads.Failed.Rows, d.Downloads.Failed.Total)
+	stamp(v.Pages, "transcodes-running", d.Transcodes.Running.Rows, d.Transcodes.Running.Total)
+	stamp(v.Pages, "transcodes-pending", d.Transcodes.Pending.Rows, d.Transcodes.Pending.Total)
+	stamp(v.Pages, "transcodes-failed", d.Transcodes.Failed.Rows, d.Transcodes.Failed.Total)
+	stamp(v.Pages, "transcodes-skipped", d.Transcodes.Skipped.Rows, d.Transcodes.Skipped.Total)
+	// The tiles and the status sentence read every list's total, the ones
+	// the cards do not list too.
+	v.Counts = fingerprint(d.Downloads.Active.Total, d.Downloads.Pending.Total, d.Downloads.Failed.Total,
+		d.Transcodes.Running.Total, d.Transcodes.Pending.Total, d.Transcodes.Failed.Total, d.Transcodes.Skipped.Total,
+		d.Subtitles.Searching.Total, d.Subtitles.Wanted.Total, d.Subtitles.Failed.Total,
+		d.Markers.Pending.Total, d.Markers.Found.Total, d.Markers.Error.Total)
 	return v, nil
 }
 

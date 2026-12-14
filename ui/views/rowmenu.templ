@@ -20,6 +20,7 @@ package views
 import (
 	"strings"
 
+	"github.com/mediactl/clustarr/ui/components/button"
 	"github.com/mediactl/clustarr/ui/components/contextmenu"
 	"github.com/mediactl/clustarr/ui/components/icon"
 	"github.com/mediactl/clustarr/ui/forms"
@@ -175,6 +176,50 @@ templ episodeRowMenu() {
 		@contextmenu.Separator()
 		@rmItem("list-checks", "Select", rmAct("select", "data-rm-toggle", "[data-select-toggle]", "data-rm-mark", "[data-select-row]"))
 	}
+}
+
+// leafRowMenu is a Manage list's (an artist's albums, an author's books;
+// 2026-12-08, round 2): Open in New Tab, the row's searches and its
+// monitor toggle, Select. kind names the rows' search buttons
+// (searchButtons). The row's "…" circle (rowMore) opens it too.
+templ leafRowMenu(id, kind string) {
+	@rowMenu(id) {
+		@rmItem("square-arrow-out-up-right", "Open in New Tab", rmOpenTab())
+		@contextmenu.Separator()
+		@rmItem("search", "Search", rmAct("proxy", "data-rm-target", `[data-action="`+kind+`-search"]`))
+		@rmItem("user-search", "Interactive Search…", rmAct("proxy", "data-rm-target", `[data-action="`+kind+`-interactive-search"]`))
+		@rmItem("bookmark-check", "Monitor", rmWhen(rmAct("proxy", "data-rm-target", `[data-action="set-monitored"]`), "data-monitored", "false"))
+		@rmItem("bookmark-x", "Unmonitor", rmWhen(rmAct("proxy", "data-rm-target", `[data-action="set-monitored"]`), "data-monitored", "true"))
+		@contextmenu.Separator()
+		@rmItem("list-checks", "Select", rmAct("select", "data-rm-toggle", "[data-select-toggle]", "data-rm-mark", "[data-select-row]"))
+	}
+}
+
+// rowMore is a list row's "…" circle (style guide §7.1's trailing "…";
+// drawn below 48rem, where the row's own controls fold away): it opens the
+// list's one row menu for its row (rowmenu.js, data-rm-more), never a menu
+// of its own, so a row costs one button.
+templ rowMore(title string) {
+	@button.Button(button.Props{
+		Type:       button.TypeButton,
+		Variant:    button.VariantGhost,
+		Size:       button.SizeIconSm,
+		Attributes: templ.Attributes{"data-rm-more": true, "aria-haspopup": "menu", "aria-label": "More actions for " + title},
+	}) {
+		@icon.Icon("ellipsis")()
+	}
+}
+
+// rowSub is a list row's subtitle: its status and its year, "Missing ·
+// 2026".
+func rowSub(status, date string) string {
+	if len(date) >= 4 {
+		if status == "" {
+			return date[:4]
+		}
+		return status + " · " + date[:4]
+	}
+	return status
 }
 
 // channelRowMenu is Channels': Edit…, Activate or Deactivate (the row's

@@ -185,7 +185,6 @@ templ bookXHero(v BookXView) {
 				<div class="min-w-0 flex-1">
 					<div class="flex items-start justify-between gap-4">
 						<div class="flex min-w-0 items-center gap-3">
-							@monitorBookmark(li)
 							<h1 class="line-clamp-3 min-w-0 pb-1 text-balance wrap-anywhere">{ b.DisplayTitle() }</h1>
 						</div>
 					</div>
@@ -212,7 +211,7 @@ templ bookXHero(v BookXView) {
 							<time datetime={ b.ReleaseDate } title={ b.ReleaseDate } data-released>{ bookXReleasedLabel(b) }</time>
 						}
 						if v.Pages > 0 {
-							<span data-pages={ fmt.Sprint(v.Pages) }>{ fmt.Sprintf("%d pages", v.Pages) }</span>
+							<span data-pages={ fmt.Sprint(v.Pages) }>{ countOf(int(v.Pages), "page", "pages") }</span>
 						}
 						if v.Publisher != "" {
 							<span data-publisher>{ v.Publisher }</span>
@@ -326,16 +325,24 @@ func bookXStatusLabel(v BookXView) string {
 // page), title, format, language, publisher, pages and release -- the
 // pinned one marked and listed first, an edition unmonitored by
 // spec.editions dimmed. Nothing for a work with no editions.
+//
+// Rows that fit a phone (R3-item-other-2, 2026-12-09; the Manage rows'
+// rule): under 40rem an edition is a two-line row of the inset list, its
+// title a link stretched over the row, then "Format · Publisher · Pages ·
+// Year" in the footnote style (editionSub); the id and the other columns
+// are the wider table's. At every width a column empty on every edition
+// (editionCols) is not drawn.
 templ bookXEditions(v BookXView) {
 	if len(v.Editions) > 0 {
+		{{ cols := editionCols(v.Editions) }}
 		<section data-section="editions" class="mb-8">
 			@sectionTitle("Editions")
 			<div class="overflow-hidden panel rounded-xl border border-border bg-card">
 				@collapsible.Collapsible(collapsible.Props{Attributes: templ.Attributes{"data-editions": fmt.Sprint(len(v.Editions))}}) {
-					@expandTrigger(fmt.Sprintf("Show %d editions", len(v.Editions)), "Hide editions")
+					@expandTrigger("Show "+countOf(len(v.Editions), "edition", "editions"), "Hide editions")
 					@collapsible.Content(collapsible.ContentProps{Class: "border-t border-border"}) {
-						@table.Table() {
-							@table.Header() {
+						@table.Table(table.Props{Attributes: templ.Attributes{"data-editions-table": true}}) {
+							@table.Header(table.HeaderProps{Class: "max-sm:hidden"}) {
 								@table.Row() {
 									@table.Head() {
 										ID
@@ -343,29 +350,41 @@ templ bookXEditions(v BookXView) {
 									@table.Head() {
 										Title
 									}
-									@table.Head() {
-										Format
+									if cols.Format {
+										@table.Head() {
+											Format
+										}
 									}
-									@table.Head() {
-										Language
+									if cols.Language {
+										@table.Head() {
+											Language
+										}
 									}
-									@table.Head() {
-										Publisher
+									if cols.Publisher {
+										@table.Head() {
+											Publisher
+										}
 									}
-									@table.Head(table.HeadProps{Class: "text-right"}) {
-										Pages
+									if cols.Pages {
+										@table.Head(table.HeadProps{Class: "text-right"}) {
+											Pages
+										}
 									}
-									@table.Head() {
-										Release
+									if cols.Release {
+										@table.Head() {
+											Release
+										}
 									}
 								}
 							}
 							@table.Body() {
 								for _, e := range v.Editions {
 									@table.Row(table.RowProps{Class: rowTone(e.Monitored), Attributes: templ.Attributes{"data-edition": e.ID, "data-edition-pinned": fmt.Sprintf("%t", e.Pinned)}}) {
-										@table.Cell(table.CellProps{Class: "whitespace-nowrap"}) {
+										@table.Cell(table.CellProps{Class: "whitespace-nowrap max-sm:hidden"}) {
 											<span class="flex items-center gap-2">
-												<a href={ templ.URL(e.URL()) } target="_blank" rel="noreferrer" class="font-mono text-xs hover:underline">{ e.ID }</a>
+												// The row's height is the ID's hit: 16 tall in type,
+												// 44 to a touch, the row unchanged.
+												<a href={ templ.URL(e.URL()) } target="_blank" rel="noreferrer" class="-my-3.5 py-3.5 font-mono text-xs hover:underline">{ e.ID }</a>
 												if e.Pinned {
 													@badge.Badge(badge.Props{Attributes: templ.Attributes{"data-pinned": e.ID}}) {
 														Pinned
@@ -373,35 +392,56 @@ templ bookXEditions(v BookXView) {
 												}
 											</span>
 										}
-										@table.Cell(table.CellProps{Class: "whitespace-normal"}) {
-											{ e.Title }
-										}
-										@table.Cell() {
-											<span class="flex items-center gap-2">
-												if e.Format != "" {
-													@badge.Badge(badge.Props{Variant: badge.VariantSecondary}) {
-														{ e.Format }
+										@table.Cell(table.CellProps{Class: "whitespace-normal", Attributes: templ.Attributes{"data-edition-main": true}}) {
+											<span class="max-sm:hidden">{ e.Title }</span>
+											<span class="flex items-center gap-2 sm:hidden">
+												<a href={ templ.URL(e.URL()) } target="_blank" rel="noreferrer" data-edition-title class="min-w-0 text-body text-label-1">{ editionTitle(e) }</a>
+												if e.Pinned {
+													@badge.Badge() {
+														Pinned
 													}
 												}
-												if e.Ebook {
-													<span class="text-xs text-muted-foreground" data-ebook>ebook</span>
-												}
 											</span>
-										}
-										@table.Cell() {
-											{ e.Language }
-										}
-										@table.Cell(table.CellProps{Class: "whitespace-normal"}) {
-											{ e.Publisher }
-										}
-										@table.Cell(table.CellProps{Class: "text-right tabular-nums"}) {
-											if e.Pages > 0 {
-												{ fmt.Sprint(e.Pages) }
+											if sub := editionSub(e); sub != "" {
+												<span data-edition-sub class="block text-footnote text-label-2 sm:hidden">{ sub }</span>
 											}
 										}
-										@table.Cell(table.CellProps{Class: "text-muted-foreground"}) {
-											if e.Release != "" {
-												<time datetime={ e.Release }>{ e.Release }</time>
+										if cols.Format {
+											@table.Cell(table.CellProps{Class: "max-sm:hidden"}) {
+												<span class="flex items-center gap-2">
+													if e.Format != "" {
+														@badge.Badge(badge.Props{Variant: badge.VariantSecondary}) {
+															{ e.Format }
+														}
+													}
+													if e.Ebook {
+														<span class="text-xs text-muted-foreground" data-ebook>ebook</span>
+													}
+												</span>
+											}
+										}
+										if cols.Language {
+											@table.Cell(table.CellProps{Class: "max-sm:hidden"}) {
+												{ e.Language }
+											}
+										}
+										if cols.Publisher {
+											@table.Cell(table.CellProps{Class: "whitespace-normal max-sm:hidden"}) {
+												{ e.Publisher }
+											}
+										}
+										if cols.Pages {
+											@table.Cell(table.CellProps{Class: "text-right tabular-nums max-sm:hidden"}) {
+												if e.Pages > 0 {
+													{ fmt.Sprint(e.Pages) }
+												}
+											}
+										}
+										if cols.Release {
+											@table.Cell(table.CellProps{Class: "text-muted-foreground max-sm:hidden"}) {
+												if e.Release != "" {
+													<time datetime={ e.Release }>{ e.Release }</time>
+												}
 											}
 										}
 									}
@@ -413,4 +453,55 @@ templ bookXEditions(v BookXView) {
 			</div>
 		</section>
 	}
+}
+
+// editionColumns says which of the Editions table's optional columns any
+// edition has a value for.
+type editionColumns struct {
+	Format, Language, Publisher, Pages, Release bool
+}
+
+// editionCols is the columns the Editions table draws: one empty on every
+// edition (a work's Language, as often as not) is not drawn.
+func editionCols(es []BookXEdition) editionColumns {
+	var c editionColumns
+	for _, e := range es {
+		c.Format = c.Format || e.Format != "" || e.Ebook
+		c.Language = c.Language || e.Language != ""
+		c.Publisher = c.Publisher || e.Publisher != ""
+		c.Pages = c.Pages || e.Pages > 0
+		c.Release = c.Release || e.Release != ""
+	}
+	return c
+}
+
+// editionTitle is an edition's row title on a phone: its title, else its
+// Open Library id.
+func editionTitle(e BookXEdition) string {
+	if e.Title != "" {
+		return e.Title
+	}
+	return e.ID
+}
+
+// editionSub is an edition's second line on a phone: "Format · Publisher ·
+// 320 pages · 1956", the parts it has, joined.
+func editionSub(e BookXEdition) string {
+	var parts []string
+	switch {
+	case e.Format != "":
+		parts = append(parts, e.Format)
+	case e.Ebook:
+		parts = append(parts, "ebook")
+	}
+	if e.Publisher != "" {
+		parts = append(parts, e.Publisher)
+	}
+	if e.Pages > 0 {
+		parts = append(parts, countOf(int(e.Pages), "page", "pages"))
+	}
+	if len(e.Release) >= 4 {
+		parts = append(parts, e.Release[:4])
+	}
+	return strings.Join(parts, " · ")
 }

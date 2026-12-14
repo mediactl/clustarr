@@ -232,6 +232,9 @@ func TestTheChartsQueryEveryPanelOverTheRange(t *testing.T) {
 	body := rec.Body.String()
 	assert.Contains(t, body, `data-range="6h"`)
 	assert.Contains(t, body, `hx-get="/dashboard/charts?range=6h"`, "the charts refresh over the range picked")
+	// The range picker morphs out of band, so the item pressed keeps focus
+	// (an outerHTML swap left it on <body>, 2026-12-08).
+	assert.Regexp(t, `id="dashboard-range"[^>]*hx-swap-oob="morph"`, body, "the range picker, out of band and morphed")
 	// Downloads' and Transcodes' charts are a card each behind tabs (owner,
 	// 2026-11-04), a tab per chart or series carrying its figure over the
 	// range: the workers' peak is 2 intel and 1 nvidia at once, and a chart
@@ -239,12 +242,16 @@ func TestTheChartsQueryEveryPanelOverTheRange(t *testing.T) {
 	for label, figure := range map[string]string{"Finished": "–", "Peak workers": "3", "Backlog": "–", "Grabbed": "–", "Imported": "–"} {
 		assert.Regexp(t, `role="tab"[^>]*data-count="`+figure+`"[^>]*data-stat="`+label+`"`, body, label)
 	}
+	// A chart is a picture with a name: its container is role=img, labelled
+	// with its card and the range (R1-lens-input-4), and the charts' groups
+	// morph, so a range pick keeps the drawn charts (R1-activity-dashboard-5).
+	assert.Regexp(t, `aria-label="Transcode activity, the last 6 hours" role="img"`, body, "a chart is named by its card and the range")
 	// Each chart stands in its subject's section, swapped out of band:
 	// Plex's and Live TV's as cards of their own.
 	groups := []string{"downloads", "transcodes", "plex", "livetv"}
 	panels := map[string][]string{"plex": {"plex-sessions", "plex-bandwidth", "plex-plays"}, "livetv": {"livetv"}}
 	for i, group := range groups {
-		open := `<div id="dashboard-charts-` + group + `" class="contents" hx-swap-oob="true">`
+		open := `<div id="dashboard-charts-` + group + `" class="contents" hx-swap-oob="morph">`
 		at := strings.Index(body, open)
 		require.GreaterOrEqual(t, at, 0, group)
 		end := len(body)

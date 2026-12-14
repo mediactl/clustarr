@@ -27,7 +27,8 @@ import (
 // Row selection and bulk edit for an inner table (owner, 2026-11-17:
 // "Inner pages like seasons with the episode tables should all be
 // selectable and editable (multi select)"): a leading column of marks, a
-// select-all in the head per table, and one bar across the page's top that
+// Select All capsule in each table's toolbar group while it selects
+// (datatable.templ), and one bar at the foot of the window that
 // posts the selection to the container's bulk route
 // (ui/rows_bulk.go). ui/static/rowselect.js keeps the selection.
 //
@@ -37,17 +38,22 @@ import (
 // DOM mutation, which a 194-row season or a 749-row channel table cannot
 // afford (measured on Live TV: 27-62 ms a mutation for 1,500 roots).
 
-// selectHead is the table's first head cell: select every row of the
-// table (its [data-select-scope]).
+// selectHead is the table's first head cell, over the rows' marks. It
+// holds no control (2026-12-13, R4-content-B5): Select All is the
+// toolbar's capsule (datatable.templ, selectAllCapsule), since a season's
+// head is sr-only and no sighted reader had its mark. label is the column's
+// name for a screen reader. The cells carry data-select-cell, so select
+// mode restyles them by their own attribute (primitives.css), never every
+// th and td behind a :has() (2026-12-08).
 templ selectHead(label string) {
-	@table.Head() {
-		@selectMark("data-select-all", label)
+	@table.Head(table.HeadProps{Attributes: templ.Attributes{"data-select-cell": true}}) {
+		<span class="sr-only">{ label }</span>
 	}
 }
 
 // selectCell is a row's first cell: select the row.
 templ selectCell(label string) {
-	@table.Cell() {
+	@table.Cell(table.CellProps{Attributes: templ.Attributes{"data-select-cell": true}}) {
 		@selectMark("data-select-row", label)
 	}
 }
@@ -66,15 +72,16 @@ templ selectMark(hook, label string) {
 
 // selectionBar is the page's one selection bar, as Plex Web draws its
 // own (owner, 2026-11-17: "This is what Plex web's selection screen looks
-// like now"): a gold-rimmed glass bar across the top of the content, in
-// the page bar's place, saying how many items are selected at its left,
+// like now"): a gold-rimmed glass bar floating at the window's foot, where
+// the library's bulk bar stands (its height and bottom are the bulk bar's
+// tokens, input.css), saying how many items are selected at its left,
 // the verbs as icons at its centre and Deselect All at its right. It is
-// hidden until something is selected (rowselect.js) and takes no room of
-// its own -- a zero-height sticky holder with the bar laid over what is
-// under it -- so showing it moves nothing. The first child of the page's
-// content.
+// hidden until something is selected (rowselect.js, which then sets
+// html[data-with-selection-bar] for the toasts and the scroll padding)
+// and, fixed, takes no room, so showing it moves nothing. The first child
+// of the page's content.
 templ selectionBar(b SelectionBar) {
-	<div data-selection-bar hidden role="region" aria-label="Bulk actions" class="fixed inset-x-0 bottom-6 z-40 flex justify-center px-4 max-md:bottom-[calc(var(--tabbar-bottom)+var(--tabbar-h)+0.75rem)]" { b.Attrs... }>
+	<div data-selection-bar hidden role="region" aria-label="Bulk actions" class="fixed inset-x-0 z-40 flex justify-center px-4" { b.Attrs... }>
 		<div class={ selectionBarClass }>
 			<span class="flex min-w-0 items-center gap-2 text-headline whitespace-nowrap text-label-1" aria-live="polite">
 				<span><span data-rows-count>0</span> <span class="max-sm:hidden" data-rows-noun>items</span> Selected</span>

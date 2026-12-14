@@ -75,6 +75,7 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("GET /library/collections/{namespace}/{name}/edit", s.handleCollectionEdit)
 	mux.HandleFunc("POST /library/collections/editor", s.handleCollectionEditor)
 	mux.HandleFunc("GET /library/collections/members", s.handleCollectionMembers)
+	mux.HandleFunc("GET /library/collections/suggest", s.handleCollectionSuggest)
 	mux.HandleFunc("POST /library/collections", s.handleCollectionCreate)
 	mux.HandleFunc("POST /library/collections/{namespace}/{name}", s.handleCollectionUpdate)
 	mux.HandleFunc("POST /library/collections/{namespace}/{name}/delete", s.handleCollectionDelete)
@@ -154,6 +155,8 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("GET /settings", s.handleSettings)
 	mux.HandleFunc("GET /settings/{kind}", s.handleSettingsKind)
 	mux.HandleFunc("GET /settings/indexer-definition", s.handleSettingsDefinition)
+	// A long choice's Picker sheet (views.ChoicesPath, R1-settings-2).
+	mux.HandleFunc("GET /settings/choices/{kind}/{field}", s.handleSettingsChoices)
 	// Select, then one Edit's bulk sheets (style guide §4.5.3).
 	mux.HandleFunc("GET /settings/bulk/{kind}/edit", s.handleSettingsBulkEdit)
 	mux.HandleFunc("POST /settings/bulk/{kind}", s.handleSettingsBulk)
@@ -480,7 +483,9 @@ func (s *Server) handleSetMonitored(w http.ResponseWriter, r *http.Request) {
 	// service does of the one request.
 	err := s.opts.Actions.SetMonitored(r.Context(), string(kind), r.PathValue("name"), monitored)
 	if cardAction(r) {
-		s.finishActionWith(w, r, err, monitoredTitle(monitored))
+		// A hero's bookmark names its page (return) and has it redrawn; a
+		// library card's names none and flips itself.
+		s.finish(w, r, err, monitoredTitle(monitored), r.FormValue("return") != "")
 		return
 	}
 	// A row's toggle on a series', an artist's, an author's or a comic's
@@ -525,7 +530,7 @@ func (s *Server) handleEditItem(w http.ResponseWriter, r *http.Request) {
 	kind := mediakind.Kind(r.PathValue("kind"))
 	req, err := editRequest(r, kind)
 	if err != nil {
-		s.finishAction(w, r, err)
+		s.finishSheet(w, r, err)
 		return
 	}
 	if kind == mediakind.Series && req.SeriesType != "" {
@@ -540,11 +545,11 @@ func (s *Server) handleEditItem(w http.ResponseWriter, r *http.Request) {
 		case item.Tab == cards.TabAnime:
 			req.SeriesType = ""
 		case req.SeriesType == anime && item.SeriesType != anime:
-			s.finishAction(w, r, fmt.Errorf("%w: a series becomes anime by moving it to the Anime library", actions.ErrInvalid))
+			s.finishSheet(w, r, fmt.Errorf("%w: a series becomes anime by moving it to the Anime library", actions.ErrInvalid))
 			return
 		}
 	}
-	s.finishAction(w, r, s.opts.Actions.EditItem(r.Context(), kind, r.PathValue("name"), req))
+	s.finishSheet(w, r, s.opts.Actions.EditItem(r.Context(), kind, r.PathValue("name"), req))
 }
 
 // handleRequestDelete is the Delete dialog (docs/superpowers/specs/
@@ -559,7 +564,7 @@ func (s *Server) handleRequestDelete(w http.ResponseWriter, r *http.Request) {
 	}
 	err := s.opts.Actions.RequestDelete(r.Context(), r.PathValue("kind"), r.PathValue("name"),
 		r.FormValue("files") == "true", r.FormValue("exclude") == "true")
-	s.finishAction(w, r, err)
+	s.finishDelete(w, r, err)
 }
 
 // handleCancelDelete withdraws a pending or refused delete: POST
@@ -808,14 +813,16 @@ func monitoredTitle(monitored bool) string {
 // fetches their pages and answers the click from that fetch (2026-12-02). The browser answers that
 // click from its cache only when the response allows it, so the page is
 // cacheable for a few seconds, private to the reader, and varied on
-// HX-Request and HX-Boosted, since the same URL answers htmx a fragment and
-// a navigation -- a boosted link's included -- the whole page. The reader can see a page a few seconds stale -- a card
+// HX-Request, HX-Boosted and HX-History-Restore-Request, since the same URL
+// answers htmx a fragment and a navigation -- a boosted link's and htmx's
+// history restore included (isHTMX) -- the whole page. The reader can see a page a few seconds stale -- a card
 // hovered, its Monitor pressed, then opened -- which the item's own page
 // corrects at its next load; a reload revalidates.
 func preloadable(w http.ResponseWriter) {
 	w.Header().Set("Cache-Control", "private, max-age=10")
 	w.Header().Add("Vary", "HX-Request")
 	w.Header().Add("Vary", "HX-Boosted")
+	w.Header().Add("Vary", "HX-History-Restore-Request")
 	// The shell is rendered from two cookies (the sidebar's state): a page
 	// preloaded before a toggle must not be reused after it.
 	w.Header().Add("Vary", "Cookie")

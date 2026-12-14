@@ -112,13 +112,18 @@ func (s *Server) loadGuide(ctx context.Context, q url.Values, withRows, withStre
 		if needle != "" && !strings.Contains(strings.ToLower(c.GetName()), needle) && !strings.HasPrefix(c.GetNumber(), g.page.Q) {
 			continue
 		}
-		row := views.GuideChannel{Number: c.GetNumber(), Name: c.GetName()}
-		if c.GetLogo() != "" {
-			row.LogoPath = views.LogoPath(g.key, c.GetLogo())
-		}
-		g.rows, g.offs = append(g.rows, row), append(g.offs, i)
+		g.rows, g.offs = append(g.rows, g.channel(c)), append(g.offs, i)
 	}
 	return g
+}
+
+// channel is a guide channel's head: its number, name and logo.
+func (g guide) channel(c *pb.GuideNumber) views.GuideChannel {
+	row := views.GuideChannel{Number: c.GetNumber(), Name: c.GetName()}
+	if c.GetLogo() != "" {
+		row.LogoPath = views.LogoPath(g.key, c.GetLogo())
+	}
+	return row
 }
 
 // programmeOf is a service programme as the guide's index drew it.
@@ -161,7 +166,8 @@ type bandRow struct {
 // guide.js loads that tile with this one. Without a filter the band is one
 // page of the service's guide; with one, the band's channels are scattered
 // in the guide, so the pages spanning them are read and the band's
-// programmes taken from those. False for a band the guide has not.
+// programmes taken from those. The tile carries the band's heads either
+// way. False for a band the guide has not.
 func (g guide) tile(ctx context.Context, s *Server, k, b int) (views.GuideTile, bool) {
 	start := g.from.Add(time.Duration(k) * views.GuideWindow)
 	end := start.Add(views.GuideWindow)
@@ -175,6 +181,7 @@ func (g guide) tile(ctx context.Context, s *Server, k, b int) (views.GuideTile, 
 		}
 		for j, c := range resp.GetChannels() {
 			band = append(band, bandRow{row: b*views.GuideBandRows + j, off: b*views.GuideBandRows + j, number: c.GetNumber()})
+			t.Heads = append(t.Heads, g.channel(c))
 		}
 		progs = resp.GetProgrammes()
 	} else {
@@ -185,6 +192,7 @@ func (g guide) tile(ctx context.Context, s *Server, k, b int) (views.GuideTile, 
 		for i := lo; i < hi; i++ {
 			band = append(band, bandRow{row: i, off: g.offs[i], number: g.rows[i].Number})
 		}
+		t.Heads = g.rows[lo:hi]
 		first, last := g.offs[lo], g.offs[hi-1]
 		for off := first; off <= last; off += maxGuideCall {
 			resp := s.guideWindow(ctx, g.key.Name, start, end, off, min(maxGuideCall, last-off+1))
@@ -212,22 +220,25 @@ func (g guide) tile(ctx context.Context, s *Server, k, b int) (views.GuideTile, 
 				IndexProgramme: p, Row: c.row, Start: at,
 				Left:  views.GuideMinutePx * at.Sub(start).Minutes(),
 				Width: max(views.GuideMinutePx*p.Stop.Sub(at).Minutes()-2, 1),
-				URL: "/livetv/guide/programme?" + url.Values{
-					"provider": {g.provider}, "channel": {c.number}, "off": {strconv.Itoa(c.off)},
-					"start": {p.Start.UTC().Format(time.RFC3339)},
-				}.Encode(),
+				// The provider is the canvas's (hx-vals); an RFC 3339 time
+				// needs no escaping in a query.
+				URL: "/livetv/guide/programme?channel=" + url.QueryEscape(c.number) + "&off=" + strconv.Itoa(c.off) +
+					"&start=" + p.Start.UTC().Format(time.RFC3339),
 			})
 		}
 	}
 	return t, true
 }
 
-// handleLiveTVGuide renders the TV Guide: every window's time header, a
-// placeholder for every tile, and drawn with the page the first band's
-// tiles of the window holding now - 30 min and the one before it (what
-// began before the window's start and airs now -- a game from 17:00 at
-// 19:10 -- is the window before's). guide.js fetches every other tile as
-// it nears the screen.
+// handleLiveTVGuide renders the TV Guide: every window's time header, the
+// first bands' heads and tile placeholders (a slot and a strip for every
+// band below), and drawn with the page the first band's tile of the window
+// holding now - 30 min. What began before that window and airs into it --
+// a game from 17:00 at 19:10 -- is the window before's, which is off
+// screen to the left: the tile carries those programmes alone, not the
+// whole tile before (R3-content-B2, 2026-12-13: the two tiles were 196 KB
+// of a 1.1 MB page). guide.js fetches every other tile as it nears the
+// screen, and a band's heads with its first.
 func (s *Server) handleLiveTVGuide(w http.ResponseWriter, r *http.Request) {
 	g := s.loadGuide(r.Context(), r.URL.Query(), true, true)
 	p := g.page
@@ -239,10 +250,9 @@ func (s *Server) handleLiveTVGuide(w http.ResponseWriter, r *http.Request) {
 		}
 		if len(g.rows) > 0 {
 			k := min(max(g.windowOf(s.now().Add(-30*time.Minute)), 0), views.GuideWindows-1)
-			for i := max(k-1, 0); i <= k; i++ {
-				if t, ok := g.tile(r.Context(), s, i, 0); ok {
-					p.Tiles = append(p.Tiles, t)
-				}
+			if t, ok := g.tile(r.Context(), s, k, 0); ok {
+				t.Carry = g.carry(r.Context(), s, k)
+				p.Tiles = append(p.Tiles, t)
 			}
 		}
 	}
@@ -253,8 +263,30 @@ func (s *Server) handleLiveTVGuide(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// carry is what the first band's window k-1 holds that still airs at
+// window k's start, placed from window k's (a negative left).
+func (g guide) carry(ctx context.Context, s *Server, k int) []views.GuideBlock {
+	if k == 0 {
+		return nil
+	}
+	prev, ok := g.tile(ctx, s, k-1, 0)
+	if !ok {
+		return nil
+	}
+	edge := g.from.Add(time.Duration(k) * views.GuideWindow)
+	var out []views.GuideBlock
+	for _, b := range prev.Blocks {
+		if b.Stop.After(edge) {
+			b.Left -= views.GuideMinutePx * views.GuideWindow.Minutes()
+			out = append(out, b)
+		}
+	}
+	return out
+}
+
 // handleLiveTVGuideTile renders tile (k, b)'s programmes, the body of its
-// placeholder: nothing for a tile outside the guide.
+// placeholder: nothing for a tile outside the guide. With heads=1 the
+// band's heads lead it, for guide.js to move into the band's slot.
 func (s *Server) handleLiveTVGuideTile(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	k, errK := strconv.Atoi(q.Get("k"))
@@ -271,6 +303,12 @@ func (s *Server) handleLiveTVGuideTile(w http.ResponseWriter, r *http.Request) {
 	t, ok := g.tile(r.Context(), s, k, b)
 	if !ok {
 		return
+	}
+	if q.Get("heads") == "1" {
+		if err := views.GuideBandHeads(b, t.Heads).Render(r.Context(), w); err != nil {
+			logging.FromContext(r.Context()).Error("render a TV Guide band's heads", "err", err)
+			return
+		}
 	}
 	if err := views.GuideTileView(t).Render(r.Context(), w); err != nil {
 		logging.FromContext(r.Context()).Error("render a TV Guide tile", "err", err)

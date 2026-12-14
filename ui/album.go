@@ -282,12 +282,27 @@ func albumStatus(a *pb.Album, monitored bool, now time.Time) views.RowStatus {
 		return s
 	case dated && released.After(now):
 		return views.RowStatus{Kind: "unreleased", Label: "Unreleased", Title: "Album has not been released"}
+	case monitored && st.GetPhase() == pb.LeafPhase_LEAF_PHASE_UNMONITORED:
+		return containerUnmonitored("Artist", "album")
 	case !monitored || st.GetPhase() == pb.LeafPhase_LEAF_PHASE_UNMONITORED:
 		// Its own flag, or its container's (itemread.Monitored), which
 		// the phase carries: never searched, so never missing.
 		return views.RowStatus{Kind: "unmonitored", Label: "Unmonitored", Title: "Album is not monitored"}
 	default:
 		return views.RowStatus{Kind: "missing", Label: "Missing", Title: "Album missing from disk"}
+	}
+}
+
+// containerUnmonitored is the status of a leaf whose own flag is on but
+// whose container's is off, which its phase carries (R4-item-other-3, the
+// designer's ruling R4-content-B3): "Artist Unmonitored", so the row and
+// the page say why it is not searched while its bookmark, its own flag,
+// stays filled. One word a status, the container's name in it.
+func containerUnmonitored(container, leaf string) views.RowStatus {
+	return views.RowStatus{
+		Kind:  "unmonitored",
+		Label: container + " Unmonitored",
+		Title: "The " + strings.ToLower(container) + " is not monitored, so this " + leaf + " is not searched",
 	}
 }
 

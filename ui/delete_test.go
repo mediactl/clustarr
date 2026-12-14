@@ -19,6 +19,7 @@ package ui_test
 import (
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 
@@ -120,4 +121,64 @@ func TestAPendingOrFailedDeleteCanBeCancelled(t *testing.T) {
 	withDeleteRequest(item, catalogv1.DeleteFiles, "refused", false)
 	body = detailPage(t, deleteServer(t, item), "/library/default/movie/heat")
 	requireTag(t, body, `data-action="delete-cancel"`)
+}
+
+// The Delete alert's busy look and failure are feedback.js's, on the form's own data hooks
+// (R4-carried-review-726-9, R4-carried-item-video-2): no inline script in the view, the page's
+// "…" dimmed by modal.css's one busy look ([data-opening]) and no rule of its own, and a failure
+// with no answer to swap titled by the form ("Not Deleted") over why.
+func TestDeleteAlertIsBusyAndFailsThroughFeedback(t *testing.T) {
+	srv := deleteServer(t, libMovie("default", "x", "X", 0, nil))
+	body := detailPage(t, srv, "/library/default/movie/x")
+	form := requireTag(t, body, `hx-post="/library/default/movie/x/delete"`,
+		`data-busy-for="[data-act-more], [data-act-overflow]"`, `data-fail-title="Not Deleted"`)
+	require.NotContains(t, form, "hx-on", "no inline handler on the Delete alert's form")
+
+	src, err := os.ReadFile("views/delete.templ")
+	require.NoError(t, err)
+	require.NotContains(t, string(src), "hx-on", "delete.templ carries no inline handler")
+	require.NotContains(t, string(src), "JSUnsafeFuncCall", "delete.templ carries no inline script")
+
+	css, err := os.ReadFile("static/input.css")
+	require.NoError(t, err)
+	require.NotContains(t, string(css), `[data-act-overflow])[aria-busy="true"]`, "the busy dim is modal.css's [data-opening] alone")
+
+	js, err := os.ReadFile("static/feedback.js")
+	require.NoError(t, err)
+	fb := string(js)
+	require.Contains(t, fb, `elt.closest("[data-busy-for]")`, "feedback.js reads the form's busy target")
+	require.Contains(t, fb, `el.setAttribute("data-opening", "");`, "the busy face is the one busy look")
+	require.Contains(t, fb, `if (refused && els.length) els[0].focus({ preventScroll: true });`, "a failure gives the focus back to the visible \u2026")
+	require.Contains(t, fb, `if (own) { fail(own, why(e)); return; }`, "a refusal takes the form's own title over why")
+}
+
+// Every overlay moves by transition, so an interruption reverses from where it stands
+// (R4-lens-motion-1, R4-lens-bottom-5; style guide §12): no keyframes on a sheet, an alert, a
+// menu or a pending frame, the vendored tw-animate resets gone, the off state on base-ui's
+// starting and ending styles, the touch tier's sheet rising from below the screen, an alert
+// from 1.06; a context menu takes the menu family's radius (R4-lens-bottom-6); a toast stands
+// under every popup and over every sheet (R4-lens-bottom-3).
+func TestSheetAndMenuMotionAreTransitions(t *testing.T) {
+	read := func(p string) string {
+		b, err := os.ReadFile(p)
+		require.NoError(t, err)
+		return string(b)
+	}
+	css, modal := read("static/input.css"), read("static/modal.css")
+	for _, gone := range []string{"@keyframes sheet-up", "@keyframes sheet-down", "@keyframes menu-in", "@keyframes menu-out", "animation: sheet-up", "animation: menu-in", "--tw-enter-opacity", "sheet-fade-in"} {
+		require.NotContains(t, css, gone, "input.css: %s", gone)
+		require.NotContains(t, modal, gone, "modal.css: %s", gone)
+	}
+	require.Contains(t, css, "[data-slot=\"dialog-content\"]:is([data-starting-style], [data-ending-style], [data-closed]) {\n  opacity: 0;\n  transform: scale(0.96);", "the pointer tier's card fades and scales")
+	require.Contains(t, from(t, css, "@media (width >= 40rem) and (pointer: coarse) {\n  :is([data-slot=\"dialog-content\"]")[:600], "transform: translateY(calc(50dvh + 50%));", "the touch tier's sheet rises from below the screen")
+	require.Contains(t, css, "    opacity: 1;\n    transform: translateY(calc(100% + 0.5rem));", "the phone's sheet slides from its foot")
+	require.Contains(t, css, "[data-slot=\"alert-dialog-content\"][data-starting-style] {\n  opacity: 0;\n  transform: scale(1.06);", "an alert opens from 1.06")
+	require.Contains(t, css, "  )[data-ending-style] {\n  transition-duration: var(--dur-1);", "a menu leaves over --dur-1")
+	require.Contains(t, css, "transition-duration: var(--dur-2) !important;", "reduced motion fades over --dur-2")
+	require.Contains(t, modal, "[data-slot=\"dialog-content\"][data-instant][data-starting-style]:not([data-closed]),", "an answer in its frame has no entering transition")
+	require.Contains(t, css, "[data-slot=\"toast-viewport\"] {\n  z-index: 85;\n}", "a toast is under every popup, over every sheet")
+	require.Contains(t, css, ":is([data-slot=\"context-menu-content\"], [data-slot=\"context-menu-sub-content\"], [data-slot=\"menubar-sub-content\"]) {\n  border-radius: var(--menu-r);", "a context menu is the menu family")
+	fb := read("static/feedback.js")
+	require.Contains(t, fb, `var LAYER_FACTS = ["data-with-dialog", "data-with-pending-sheet"];`, "a sheet or a pending frame presenting closes the toasts")
+	require.Contains(t, fb, "window.templ.toast.close();", "through the toast's own close")
 }

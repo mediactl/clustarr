@@ -54,11 +54,11 @@ func (s *Server) handleImageSet(w http.ResponseWriter, r *http.Request) {
 	// choice is applied, and the set only when one is pasted.
 	if r.FormValue("policy") != "" {
 		if err := s.applyImageSetPolicy(r, kind, name); err != nil || strings.TrimSpace(r.FormValue("yaml")) == "" {
-			s.finishAction(w, r, err)
+			s.finishSheet(w, r, err)
 			return
 		}
 	}
-	s.finishAction(w, r, s.opts.Actions.ApplyImageSet(r.Context(), kind, name, r.FormValue("yaml")))
+	s.finishSheet(w, r, s.opts.Actions.ApplyImageSet(r.Context(), kind, name, r.FormValue("yaml")))
 }
 
 // setURLRE is a MediUX set's page, as the dialog accepts it beside a bare

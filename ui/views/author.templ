@@ -23,7 +23,6 @@ import (
 
 	"github.com/mediactl/clustarr/ui/components/badge"
 	"github.com/mediactl/clustarr/ui/components/collapsible"
-	"github.com/mediactl/clustarr/ui/components/icon"
 	"github.com/mediactl/clustarr/pkg/data/cards"
 )
 
@@ -68,7 +67,10 @@ templ AuthorXPage(v AuthorXView) {
 	@Shell(Chrome{Title: v.Item.Title, Crumbs: itemCrumbs(v.Item), Tab: v.Item.Tab, Prev: v.Detail.Prev, Next: v.Detail.Next}) {
 		@selectionBar(SelectionBar{Action: libraryActionURL(v.Item, "rows/bulk"), Verbs: RowVerbs()})
 		@authorXHero(v)
-		<section data-section="books" data-author-books={ fmt.Sprint(len(v.Books)) } class="space-y-3">
+		// The section is the row menu's scope (2026-12-13, R4-item-other-1): a
+		// tile opens its Manage row's menu (data-rm-row), closed disclosure
+		// or not.
+		<section data-section="books" data-author-books={ fmt.Sprint(len(v.Books)) } data-row-menu="books-menu" class="space-y-3">
 			<h2 data-section-header>Books <span class="font-normal text-label-2 tabular-nums">{ fmt.Sprint(len(v.Books)) }</span></h2>
 			// The Books app's shelf (2026-11-28): a grid of covers, a missing
 			// book dimmed with its glyph, its title and year under each; the
@@ -79,27 +81,30 @@ templ AuthorXPage(v AuthorXView) {
 				}
 			</div>
 			@collapsible.Collapsible() {
-				<button type="button" data-disclosure class="flex items-center gap-1 text-subheadline font-medium text-tint" { collapsible.Trigger(ctx)... }>
-					Manage Books
-					@icon.Icon("chevron-right")(icon.Props{Class: "size-4 transition-transform"})
-				</button>
+				@manageDisclosure("Manage Books")
 				@collapsible.Content(collapsible.ContentProps{Class: "children mt-2 overflow-hidden panel"}) {
 					@BookRows(v.Books)
 				}
 			}
 		</section>
+		@leafRowMenu("books-menu", "book")
 		@bookRegions()
 	}
 }
 
-// bookTile is one book of an author's cover grid.
+// bookTile is one book of an author's cover grid; a right-click or a
+// long-press opens its Manage row's menu (data-rm-row, rowmenu.js).
 templ bookTile(b BookRow) {
-	<a href={ templ.URL(b.URL()) } preload="mouseover" data-book-tile={ b.Name } data-monitored={ fmt.Sprintf("%t", cards.LeafWanted(b.Monitored, b.Phase)) } data-parallax class="group/tile min-w-0">
-		<div data-card-art class="relative aspect-[2/3] overflow-hidden rounded-sm bg-fill-4 shadow-[var(--shadow-1)]">
+	<a href={ templ.URL(b.URL()) } preload="mouseover" data-book-tile={ b.Name } data-rm-row={ b.Ref() } data-monitored={ fmt.Sprintf("%t", cards.LeafWanted(b.Monitored, b.Phase)) } data-parallax class="group/tile min-w-0">
+		// The art is its slot (style guide §7.5): the Skeleton under the
+		// cover while it loads; without one, the tile and the title under
+		// the glyph; once it fails, the tile and the glyph.
+		<div data-card-art data-art-slot="book" data-art-empty?={ b.Cover == "" } class="relative aspect-[2/3] overflow-hidden rounded-sm shadow-[var(--shadow-1)]">
 			if b.Cover != "" {
+				@artSkeleton()
 				<img src={ templ.URL(b.Cover) } alt="" loading="lazy" class="size-full object-cover"/>
 			} else {
-				<div class="flex size-full items-center justify-center p-2 text-center text-footnote text-label-2">{ b.DisplayTitle() }</div>
+				<div data-art-none class="line-clamp-3 px-2 text-center text-footnote text-label-2">{ b.DisplayTitle() }</div>
 			}
 			@tileStatus(cards.LeafAvail(b.HasFile, b.Monitored, b.Phase), tileWords(b.HasFile, cards.LeafWanted(b.Monitored, b.Phase)))
 		</div>
@@ -146,7 +151,6 @@ templ authorXHero(v AuthorXView) {
 				<div class="min-w-0 flex-1">
 					<div class="flex items-start justify-between gap-4">
 						<div class="flex min-w-0 items-center gap-3">
-							@monitorBookmark(li)
 							<h1 class="line-clamp-3 min-w-0 pb-1 text-balance wrap-anywhere">{ li.Title }</h1>
 						</div>
 					</div>

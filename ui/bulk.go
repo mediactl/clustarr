@@ -100,7 +100,7 @@ func (s *Server) handleSettingsBulkEdit(w http.ResponseWriter, r *http.Request) 
 		http.Error(w, "choose what to edit", http.StatusBadRequest)
 		return
 	}
-	b := views.BulkSheet{Plural: titleWords(k.Title), Action: "/settings/bulk/" + k.Slug, Return: ret, Items: items}
+	b := views.BulkSheet{Plural: titleWords(k.Title), Singular: titleWords(k.Singular), Action: "/settings/bulk/" + k.Slug, Return: ret, Items: items}
 	if views.ConfigEnables(k.Slug) {
 		b.Toggles = []views.BulkToggle{{Name: "enabled", Label: "Enabled"}}
 	}

@@ -26,6 +26,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
@@ -174,10 +176,11 @@ func TestChannelsPageListsChannelsByNumberWithTheirResolvedFields(t *testing.T) 
 	requireTag(t, sheet, `hx-post="/livetv/channels/media/argon-tv-espn"`, `hx-target="#channel-argon-tv-espn"`)
 	requireTag(t, sheet, `data-action="delete-channel"`, `hx-confirm=`)
 	assert.Equal(t, "private, max-age=10", rec.Header().Get("Cache-Control"))
-	// Bulk editing (2026-11-17): the head's mark selects every row on the
-	// page and the bulk form says how many are; ui/static/livetv.js drives
-	// both.
-	requireTag(t, body, `data-channel-select-all`, `role="checkbox"`, `aria-checked="false"`, `aria-label="Select every channel on this page"`)
+	// Bulk editing (2026-11-17): the head's mark selects every channel the
+	// filter leaves, on the server (R3-content-B2, 2026-12-13: the table is
+	// paged), and the bulk form says how many are; ui/static/livetv.js
+	// drives both.
+	requireTag(t, body, `data-channel-select-all`, `role="checkbox"`, `aria-checked="false"`, `aria-label="Select every channel"`)
 	requireTag(t, body, `data-channels-selected`, `aria-live="polite"`)
 	js := get(t, srv, "/static/livetv.js").Body.String()
 	for _, hook := range []string{"data-channel-select-all", "data-channels-selected", "data-channel-select]"} {
@@ -350,15 +353,18 @@ func TestBulkDeleteAsksBeforeItDeletes(t *testing.T) {
 	}
 }
 
-func TestBulkDeleteRefusesAChannelEditedSinceThePageRead(t *testing.T) {
+func TestBulkDeleteSkipsAChannelEditedSinceThePageRead(t *testing.T) {
 	srv, c := channelsFixture(t)
 	ch := getChannel(t, c, "argon-tv-hbo")
 	ch.Spec.Number, ch.Generation = "1011", 2
 	require.NoError(t, c.Update(t.Context(), ch))
 	rec := postTo(t, srv, "/livetv/channels/bulk", "action-status", url.Values{"item": {"media/argon-tv-gone@1", "media/argon-tv-hbo@1"}, "op": {"delete"}, "confirm": {"yes"}})
-	requireTag(t, rec.Body.String(), `data-action-error="conflict"`)
-	getChannel(t, c, "argon-tv-hbo")
-	getChannel(t, c, "argon-tv-gone") // none deleted
+	body := rec.Body.String()
+	requireTag(t, body, `data-action-status="ok"`)
+	assert.Contains(t, body, "1 channel changed and was not deleted")
+	getChannel(t, c, "argon-tv-hbo") // edited since: kept
+	var gone clustarrv1.IPTVChannel
+	assert.Error(t, c.Get(t.Context(), types.NamespacedName{Namespace: "media", Name: "argon-tv-gone"}, &gone))
 }
 
 func TestDeletingAChannelRemovesItsRow(t *testing.T) {
@@ -823,4 +829,203 @@ func TestSelectThenOneEditOpensTheBulkSheetAndAppliesItsChanges(t *testing.T) {
 
 	rec = postTo(t, srv, "/livetv/channels/bulk", "action-status", url.Values{"op": {"edit"}, "item": {"media/argon-tv-hbo@1"}})
 	requireTag(t, rec.Body.String(), `data-action-error="invalid"`)
+}
+
+// Select moves nothing (R2-content-B3, 2026-12-08): no select column, so
+// Select and Done change no row's geometry. Each row's Active cell holds
+// the switch and the selection circle, each in a plain wrapper of its own
+// that select mode restyles alone; the circle's checkbox keeps its form
+// field. The theme keys select mode on those wrappers, never on a
+// component's root, an inherited property or a geometry.
+func TestChannelsSelectMovesNothing(t *testing.T) {
+	srv, _ := channelsFixture(t)
+	body := get(t, srv, "/livetv/channels").Body.String()
+	table := body[strings.Index(body, `id="channels-table"`):]
+	assert.NotContains(t, table, "<colgroup", "no select column")
+	assert.NotContains(t, table, "data-select-cell", "no select cell")
+	espn := body[strings.Index(body, `id="channel-argon-tv-espn"`):strings.Index(body, `id="channel-argon-tv-cnn"`)]
+	active := espn[strings.Index(espn, `data-active-cell`):]
+	active = active[:strings.Index(active, "</td>")]
+	for _, hook := range []string{"data-active-switch", `data-slot="switch"`, "data-select-circle", "data-channel-select", `name="item"`} {
+		assert.Contains(t, active, hook, "the Active cell holds %s", hook)
+	}
+	assert.Less(t, strings.Index(active, "data-active-switch"), strings.Index(active, "data-select-circle"), "the circle after the switch, under it")
+	head := table[strings.Index(table, "<thead"):strings.Index(table, "</thead>")]
+	for _, hook := range []string{"data-active-label", "data-select-all-circle", "data-channel-select-all"} {
+		assert.Contains(t, head, hook, "the Active head holds %s", hook)
+	}
+	// A phone's logo and words slide; the row link stays out of what
+	// slides, so it still covers the row.
+	name := espn[strings.Index(espn, `data-cell="name"`):]
+	name = name[:strings.Index(name, "</td>")]
+	slide := name[strings.Index(name, "data-select-slide"):]
+	assert.Less(t, strings.Index(slide, "data-channel-name"), strings.Index(slide, "data-row-link"))
+	requireTag(t, espn, `data-cell="logo"`, "data-select-slide")
+
+	css, err := os.ReadFile(filepath.Join("static", "input.css"))
+	require.NoError(t, err)
+	src := string(css)
+	start := strings.Index(src, "/* --- Channels (design spec §6.19")
+	require.GreaterOrEqual(t, start, 0)
+	end := strings.Index(src[start:], "/* A page's trailing actions")
+	require.Greater(t, end, 0)
+	section := src[start : start+end]
+	for _, rule := range regexp.MustCompile(`(?s)\[data-selecting\][^{]*\{[^}]*\}`).FindAllString(section, -1) {
+		sel := rule[:strings.Index(rule, "{")]
+		assert.NotRegexp(t, `(\*|\bt[hd]|:has\(|\[data-slot)\s*$`, strings.TrimSpace(sel), "a select rule ends on a hook of its own: %s", sel)
+		decl := rule[strings.Index(rule, "{"):]
+		if strings.Contains(sel, "data-select-all-circle") {
+			continue // the head's one mark: an inherited property costs one subtree
+		}
+		banned := []string{"pointer-events", "visibility", "width", "margin", "padding", "display", "inset", "top:", "left:"}
+		if strings.HasSuffix(strings.TrimSpace(sel), "[data-select-circle]") {
+			// A row's circle is hidden from Tab until Select (R3-content-B2,
+			// 2026-12-13): visibility on its own wrapper, a subtree of one
+			// checkbox, never on the row.
+			banned = []string{"pointer-events", "width", "margin", "padding", "display", "inset", "top:", "left:"}
+		}
+		for _, banned := range banned {
+			assert.NotContains(t, decl, banned, "a select rule changes no geometry nor inherited property: %s", sel)
+		}
+	}
+	assert.NotContains(t, section, "col[data-col")
+	assert.NotContains(t, section, "channels-select-in")
+}
+
+// pagedChannels is argon-tv with 205 channels, 2001 to 2205, the odd ones
+// active.
+func pagedChannels(t *testing.T) (*ui.Server, client.Client) {
+	t.Helper()
+	store := liveTVStore(t)
+	var pl livetvstore.Playlist
+	objs := []client.Object{tvProvider()}
+	for i := range 205 {
+		n := fmt.Sprint(2001 + i)
+		pl.Entries = append(pl.Entries, livetvstore.PlaylistEntry{Key: "n:" + n, Name: "Paged " + n, Group: "USA: PAGED"})
+		reason := clustarrv1.ReasonActive
+		if i%2 == 1 {
+			reason = clustarrv1.ReasonInactive
+		}
+		objs = append(objs, tvChannel("paged-"+n, "n:"+n, n, i%2 == 0, reason, ""))
+	}
+	store.playlist(t, pl)
+	return tvServerWith(t, store, objs...)
+}
+
+// Channels is paged (R3-content-B2, 2026-12-13: 896 rows were a 9.15 MB
+// page of 46,878 elements): the page and the table answer carry the
+// filter's first hundred rows and a stand-in for the rest, which asks for
+// the next hundred as it nears the view; the count line is the filter's.
+// A row renders the same twice: no random id (the Switch's hidden input
+// took utils.RandomID), so a re-fetched page morphs nothing that did not
+// change.
+func TestTheChannelsTableComesAHundredRowsAtATime(t *testing.T) {
+	srv, _ := pagedChannels(t)
+	page := get(t, srv, "/livetv/channels").Body.String()
+	assert.Len(t, channelRowIDs(page), 100)
+	pending := requireTag(t, page, `data-rows-pending`, `aria-hidden="true"`, `hx-trigger="rows-near once"`, `hx-swap="outerHTML"`, `style="--rows-pending:105;"`)
+	assert.Contains(t, pending, `hx-get="/livetv/channels/table?offset=100`)
+	requireTag(t, page, `id="channels-table"`, `data-total="205"`)
+	requireTag(t, page, `id="channels-page"`, `hx-history="false"`)
+	assert.Contains(t, page, `data-slot="skeleton"`, "the stand-in is the vendored Skeleton")
+
+	second := get(t, srv, "/livetv/channels/table?offset=100").Body.String()
+	assert.Len(t, channelRowIDs(second), 100)
+	assert.Equal(t, "2101", channelRowIDs(second)[0][len("paged-"):], "the hundred-and-first channel by number")
+	requireTag(t, second, `data-rows-pending`, `hx-get="/livetv/channels/table?offset=200"`, `style="--rows-pending:5;"`)
+	last := get(t, srv, "/livetv/channels/table?offset=200").Body.String()
+	assert.Len(t, channelRowIDs(last), 5)
+	assert.NotContains(t, last, "data-rows-pending", "the last page stands in for nothing")
+
+	// A filter's table is its own first hundred, counted by the filter.
+	inactive := get(t, srv, "/livetv/channels/table?state=inactive").Body.String()
+	assert.Len(t, channelRowIDs(inactive), 100)
+	requireTag(t, inactive, `id="channels-table"`, `data-total="102"`, `data-filter="state=inactive"`)
+	requireTag(t, inactive, `data-rows-pending`, `hx-get="/livetv/channels/table?offset=100&amp;state=inactive"`, `style="--rows-pending:2;"`)
+
+	assert.NotRegexp(t, `id-[A-Z0-9]{20,}`, second, "no random id")
+	assert.Equal(t, second, get(t, srv, "/livetv/channels/table?offset=100").Body.String(), "a page renders the same twice")
+	requireTag(t, second, `id="channel-active-media-paged-2101"`)
+}
+
+// Select All is the filter's whole set, on the server (R3-content-B2): the
+// bulk sheet and its forms post all=1, the filter and the rows unticked
+// after it, never a row each.
+func TestSelectAllEditsTheFiltersWholeSetButItsExceptions(t *testing.T) {
+	srv, c := pagedChannels(t)
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "/livetv/channels/bulk/edit?all=1&filter=state%3Dinactive&except=media/paged-2002", nil)
+	req.Header.Set("HX-Request", "true")
+	srv.Handler().ServeHTTP(rec, req)
+	require.Equal(t, http.StatusOK, rec.Code)
+	sheet := rec.Body.String()
+	requireTag(t, sheet, `data-channels-bulk-sheet="101"`)
+	assert.Contains(t, sheet, "Delete 101 Channels")
+	requireTag(t, sheet, `name="all"`, `value="1"`)
+	requireTag(t, sheet, `name="filter"`, `value="state=inactive"`)
+	requireTag(t, sheet, `name="except"`, `value="media/paged-2002"`)
+	assert.NotContains(t, sheet, `name="item"`)
+
+	rec = postTo(t, srv, "/livetv/channels/bulk", "action-status", url.Values{
+		"op": {"edit"}, "sheet": {"1"}, "all": {"1"}, "filter": {"state=inactive"}, "except": {"media/paged-2002"}, "group": {"Paged Off"},
+	})
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	assert.Contains(t, rec.Header().Get("HX-Trigger"), "channels-changed")
+	assert.Equal(t, "Paged Off", getChannel(t, c, "paged-2004").Spec.Group, "an inactive channel past the first hundred rows' page")
+	assert.Equal(t, "Paged Off", getChannel(t, c, "paged-2204").Spec.Group)
+	assert.NotEqual(t, "Paged Off", getChannel(t, c, "paged-2002").Spec.Group, "unticked after Select All")
+	assert.NotEqual(t, "Paged Off", getChannel(t, c, "paged-2001").Spec.Group, "outside the filter")
+
+	rec = postTo(t, srv, "/livetv/channels/bulk", "action-status", url.Values{"op": {"delete"}, "all": {"1"}, "filter": {"state=inactive"}})
+	assert.Contains(t, rec.Body.String(), "Delete 102 channels?")
+	assert.NotContains(t, rec.Body.String(), `name="all"`, "the question names its set (726-7)")
+}
+
+// Select All, then Delete, deletes what the alert named (726-7): the question
+// carries one ref and generation per channel it resolved, and the confirmed
+// post deletes those, never resolving the filter again.
+func TestSelectAllDeleteDeletesWhatTheAlertNamed(t *testing.T) {
+	srv, c := pagedChannels(t)
+	rec := postTo(t, srv, "/livetv/channels/bulk", "action-status", url.Values{"op": {"delete"}, "all": {"1"}, "filter": {"state=inactive"}})
+	body := rec.Body.String()
+	assert.Contains(t, body, "Delete 102 channels?")
+	assert.Contains(t, body, "Delete 102 Channels")
+	assert.Equal(t, 102, strings.Count(body, `name="item" value="media/paged-`), "one ref and generation each")
+	assert.Contains(t, body, `name="item" value="media/paged-2002@1"`)
+	assert.NotContains(t, body, `name="all"`, "the confirmed post resolves nothing again")
+
+	// Between the question and the answer: one named channel is edited, and a
+	// new channel matches the filter.
+	ch := getChannel(t, c, "paged-2002")
+	ch.Spec.Number, ch.Generation = "9999", 2
+	require.NoError(t, c.Update(t.Context(), ch))
+	fresh := tvChannel("paged-9000", "n:9000", "9000", false, clustarrv1.ReasonInactive, "")
+	require.NoError(t, c.Create(t.Context(), fresh))
+
+	form := url.Values{"op": {"delete"}, "confirm": {"yes"}}
+	for _, m := range regexp.MustCompile(`name="item" value="([^"]+)"`).FindAllStringSubmatch(body, -1) {
+		form.Add("item", m[1])
+	}
+	rec = postTo(t, srv, "/livetv/channels/bulk", "action-status", form)
+	out := rec.Body.String()
+	assert.Contains(t, out, "1 channel changed and was not deleted")
+	var gone clustarrv1.IPTVChannel
+	assert.Error(t, c.Get(t.Context(), types.NamespacedName{Namespace: "media", Name: "paged-2004"}, &gone), "named, deleted")
+	getChannel(t, c, "paged-2002") // changed since: kept
+	getChannel(t, c, "paged-9000") // matched after: kept
+}
+
+// Live TV's pickers are Pickers (R4-overlay-B3): the Guide Channel sheet holds
+// one frame, opens with its field selecting, and a query nothing matches
+// answers the vendored Empty with the query, in the choices' place.
+func TestTheEPGPickerHoldsItsFrameAndSaysNoResults(t *testing.T) {
+	srv, _ := channelsFixture(t)
+	body := get(t, srv, "/livetv/channels/media/argon-tv-espn/epg?q=zzqqxx").Body.String()
+	requireTag(t, body, `data-slot="dialog-content"`, `data-sheet="picker"`, `data-sheet-search`)
+	requireTag(t, body, `data-select-on-focus`, `value="zzqqxx"`)
+	requireTag(t, body, `data-picker-empty`)
+	assert.Contains(t, body, "No Results for “zzqqxx”")
+	assert.Contains(t, body, "Check the spelling or try a new search.")
+	assert.NotContains(t, body, "data-epg-choice", "the Empty stands in the choices' place")
+	assert.NotContains(t, body, "data-picker-filter")
 }

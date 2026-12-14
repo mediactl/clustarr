@@ -19,6 +19,7 @@ package views
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/mediactl/clustarr/pkg/mediakind"
 )
@@ -63,6 +64,25 @@ type SeasonRow struct {
 // "Searching", "Answered"), Label the badge's text and Title its tooltip.
 type SeasonSearchBadge struct {
 	Phase, Label, Title string
+}
+
+// searchedLead is what a searched badge's label leads with.
+const searchedLead = "Searched: "
+
+// Short is the badge's words on a phone's season row, after the count
+// (R3-item-video-5): "112 approved" for "Searched: 112 approved", the
+// label itself otherwise (Queued, Searching).
+func (b SeasonSearchBadge) Short() string {
+	return strings.TrimPrefix(b.Label, searchedLead)
+}
+
+// Lead is what Short drops ("Searched: "), which a phone's row keeps for
+// a screen reader alone; "" when it drops nothing.
+func (b SeasonSearchBadge) Lead() string {
+	if strings.HasPrefix(b.Label, searchedLead) {
+		return searchedLead
+	}
+	return ""
 }
 
 // SearchURL is the season's magnifier: the Series searches the season and

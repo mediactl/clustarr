@@ -51,6 +51,7 @@ func (s *Server) renderModal(w http.ResponseWriter, r *http.Request, c templ.Com
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Add("Vary", "HX-Request")
 	w.Header().Add("Vary", "HX-Boosted")
+	w.Header().Add("Vary", "HX-History-Restore-Request")
 	if err := c.Render(r.Context(), w); err != nil {
 		logging.FromContext(r.Context()).Error("render dialog", "err", err)
 	}

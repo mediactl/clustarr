@@ -152,6 +152,29 @@ templ deleteDialog(d Detail) {
 	}
 }
 
+// deletePostAttrs post the Delete alert's form through htmx, never natively
+// (R3-overlay-B3, R3-item-video-2): into #action-status, as every item
+// action does, so the alert closes at the tap (its verb carries the
+// dialog's close), a second tap is dropped, a success follows HX-Redirect
+// to the library and the server's refusal is the toast "Not Deleted"
+// (ui/respond.go finishDelete). The form's method and action stay for no
+// script. No inline script (R4-carried-review-726-9): feedback.js gives the
+// page's "…" (data-busy-for) the one busy look, modal.css's [data-opening],
+// from the request to its answer and the focus back on a failure, and a
+// failure with no answer to swap (a status, no connection) takes the
+// form's own title (data-fail-title) over why.
+func deletePostAttrs(d Detail) templ.Attributes {
+	return templ.Attributes{
+		"hx-post":          libraryActionURL(d.Item, "delete"),
+		"hx-target":        "#action-status",
+		"hx-swap":          "innerHTML",
+		"hx-sync":          "#action-status:drop",
+		"data-busy-for":    "[data-act-more], [data-act-overflow]",
+		"data-fail-title":  "Not Deleted",
+		"data-delete-form": true,
+	}
+}
+
 templ deleteAlert(d Detail, trigger bool) {
 	@alertdialog.AlertDialog(alertdialog.Props{ID: "delete-" + d.Item.Ref.Name}) {
 		if trigger {
@@ -174,7 +197,7 @@ templ deleteAlert(d Detail, trigger bool) {
 					}
 				}
 			}
-			<form method="post" action={ templ.URL(libraryActionURL(d.Item, "delete")) } class="space-y-3">
+			<form method="post" action={ templ.URL(libraryActionURL(d.Item, "delete")) } class="space-y-3" { deletePostAttrs(d)... }>
 				<input type="hidden" name="return" value={ "/library/" + string(d.Item.Tab) }/>
 				@field.Field(field.Props{Orientation: field.OrientationHorizontal}) {
 					@checkbox.Checkbox(checkbox.Props{ID: "delete-files-" + d.Item.Ref.Name, Name: "files", Value: "true"})
@@ -203,7 +226,7 @@ templ deleteAlert(d Detail, trigger bool) {
 					@alertdialog.Cancel() {
 						Cancel 
 					}
-					@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantDestructive, Attributes: templ.Attributes{"data-action": "delete-confirm"}}) {
+					@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantDestructive, Attributes: templ.Attributes{"data-action": "delete-confirm", "data-templ-dialog-close": "delete-" + d.Item.Ref.Name}}) {
 						{ "Delete " + kindLabel(d.Item.Kind) }
 					}
 				}

@@ -9,8 +9,9 @@
  *    rewritten here for a year whenever it exists or the reader toggles.
  *  - nav_closed lists the sidebar groups the reader closed, "."-separated.
  *
- * And a sub-entry's page starts at its top with the keyboard's focus on the
- * page body, where a full navigation would have left both.
+ * And a pushed page starts at its top with the keyboard's focus on the page
+ * body, where a full navigation would have left both; and the sidebar takes
+ * the state a fresh load gets whenever the window's width crosses a shell's.
  */
 (function () {
   var YEAR = 60 * 60 * 24 * 365;
@@ -49,12 +50,28 @@
     setCookie("nav_closed", closed.join("."));
   });
 
-  document.addEventListener("htmx:afterSettle", function (e) {
+  // A push starts at the top (the designer, R1-content-B1, 2026-12-08: a
+  // card, a Back capsule or a tab opened its page at the old page's scroll,
+  // clamped; a cold load opens at 0). A #page-body swap that pushed a URL
+  // (htmx pushes before it swaps) is at scrollY 0 before its first frame,
+  // with the keyboard's focus on the page body. A swap that pushes nothing
+  // (a filter, a pager, a poll, #page-refresh) keeps its scroll; a history
+  // restore and library.js's kept tab keep their own and raise no swap. The
+  // browser restores no scroll of its own over these.
+  if ("scrollRestoration" in history) history.scrollRestoration = "manual";
+  var pushed = false;
+  document.addEventListener("htmx:pushedIntoHistory", function () {
+    pushed = true;
+    // The swap follows the push in the same task.
+    queueMicrotask(function () {
+      pushed = false;
+    });
+  });
+  document.addEventListener("htmx:afterSwap", function (e) {
     var d = e.detail;
-    if (!d || !d.target || d.target.id !== "page-body") return;
-    var elt = d.requestConfig && d.requestConfig.elt;
-    if (!elt || !elt.hasAttribute || !elt.hasAttribute("data-nav-link")) return;
-    window.scrollTo(0, 0);
+    if (!pushed || !d || !d.target || d.target.id !== "page-body") return;
+    pushed = false;
+    window.scrollTo({ top: 0, left: 0, behavior: "instant" });
     var body = document.getElementById("page-body");
     if (body) body.focus({ preventScroll: true });
   });
@@ -98,13 +115,25 @@
   window.addEventListener("scroll", onScroll, { passive: true });
   onScroll();
   var titleObserver = null;
+  // watchTitle reads the page's large title where it stands now, in this
+  // task, and then follows it. A page put back by Back (htmx's history, a
+  // kept library tab) kept the last page's state until the observer's first
+  // report, and an observer left on the last page's title, out of the
+  // document, reported it scrolled away: Add restored at 0 showed its name
+  // twice (R3-add-flow-1, 2026-12-09).
   function watchTitle() {
     if (titleObserver) titleObserver.disconnect();
-    root.removeAttribute("data-title-collapsed");
-    var h = document.querySelector("[data-shell-page] h1");
-    if (!h || !("IntersectionObserver" in window)) return;
-    var bar = document.querySelector("[data-topbar]");
+    titleObserver = null;
+    var h = document.querySelector("#page-body [data-shell-page] h1");
+    if (!h || !("IntersectionObserver" in window)) {
+      root.removeAttribute("data-title-collapsed");
+      return;
+    }
+    var bar = document.querySelector("#page-body [data-topbar]") || document.querySelector("[data-topbar]");
     var top = bar ? bar.getBoundingClientRect().height : 52;
+    // As the observer below reads it: out of the band under the bar, and
+    // above it.
+    root.toggleAttribute("data-title-collapsed", h.getBoundingClientRect().bottom < top);
     titleObserver = new IntersectionObserver(
       function (entries) {
         var e = entries[0];
@@ -114,7 +143,6 @@
     );
     titleObserver.observe(h);
   }
-  watchTitle();
 
   // A hero's actions give way as their row slides under the chrome (the
   // designer, 2026-12-01: its gold capsule and circles glowed through the
@@ -132,7 +160,7 @@
   }
   function watchHeroActions() {
     if (heroObserver) heroObserver.disconnect();
-    var row = document.querySelector("[data-hero] [data-action-bar]");
+    var row = document.querySelector("#page-body [data-hero] [data-action-bar]");
     if (!row || !("IntersectionObserver" in window)) return;
     var top = chromeTop();
     heroObserver = new IntersectionObserver(
@@ -144,7 +172,6 @@
     );
     heroObserver.observe(row);
   }
-  watchHeroActions();
   var resizeQueued = false;
   window.addEventListener("resize", function () {
     if (resizeQueued) return;
@@ -154,12 +181,6 @@
       watchHeroActions();
     });
   });
-  document.addEventListener("htmx:afterSettle", function (e) {
-    if (e.detail && e.detail.target && e.detail.target.id === "page-body") {
-      watchTitle();
-      watchHeroActions();
-    }
-  });
 
   // From 768 to 1023px the sidebar is an overlay: a press outside it or a
   // navigation from it hides it again, and opening or hiding it there does
@@ -168,10 +189,17 @@
   function sidebarEl() {
     return document.querySelector('[data-templ-sidebar-id="app-sidebar"]');
   }
-  function hideOverlay() {
+  // The drawer's close by a navigation from one of its rows: the page body
+  // takes the focus, as any navigation's (the swap's focus fell on a page
+  // still inert under the drawer).
+  var navClose = false;
+  function hideOverlay(byNavigation) {
     var sb = sidebarEl();
     if (!sb || sb.getAttribute("data-state") !== "expanded") return;
     var t = document.querySelector('[data-templ-sidebar-trigger="app-sidebar"]');
+    // Read (and cleared) by syncSidebar, which runs after this task's
+    // listeners, when the state change's record is delivered.
+    navClose = !!byNavigation;
     if (t) t.click();
   }
   var savedState = null;
@@ -195,32 +223,339 @@
   );
   document.addEventListener("htmx:afterSettle", function (e) {
     if (!matchMedia(TABLET).matches) return;
-    if (e.detail && e.detail.target && e.detail.target.id === "page-body") hideOverlay();
+    if (e.detail && e.detail.target && e.detail.target.id === "page-body") hideOverlay(true);
   });
 
-  // The phone's search sheet ends with its sheet (find.js opens it).
-  function syncSearchMode() {
-    if (!root.hasAttribute("data-search-mode")) return;
-    var sheet = document.querySelector('[data-mobile="true"][data-slot="sheet-content"]');
-    if (!sheet || sheet.offsetParent === null || getComputedStyle(sheet).visibility === "hidden") root.removeAttribute("data-search-mode");
-  }
-  document.addEventListener("click", function () {
-    setTimeout(syncSearchMode, 450);
-  });
+  // The tablet's drawer takes a press outside it on a clear scrim
+  // (input.css, the 48-64rem block: the sidebar wrapper's ::before, so the
+  // press lands on the wrapper itself). The click above has hidden it; the
+  // press goes no further. Escape closes it too, unless a popup or dialog of
+  // its own is open, which Escape closes first. Either way the focus comes
+  // back to the toolbar's "Show the sidebar" (syncSidebar).
+  document.addEventListener(
+    "click",
+    function (e) {
+      if (!matchMedia(TABLET).matches || !e.target.matches || !e.target.matches("[data-templ-sidebar-id]")) return;
+      e.preventDefault();
+      e.stopPropagation();
+    },
+    true,
+  );
   document.addEventListener("keydown", function (e) {
-    if (e.key === "Escape") setTimeout(syncSearchMode, 450);
+    if (e.key !== "Escape" || e.defaultPrevented || !matchMedia(TABLET).matches) return;
+    var sb = sidebarEl();
+    if (!sb || sb.getAttribute("data-state") !== "expanded") return;
+    if (document.querySelector('[data-slot$="-content"][data-open]')) return;
+    hideOverlay();
   });
-  document.addEventListener("htmx:afterSettle", syncSearchMode);
 
-  // A section strip shows its lit page: scrolled into view on load.
-  function revealStrip() {
-    var lit = document.querySelector("[data-section-strip] [data-active]");
-    if (lit && lit.scrollIntoView) lit.scrollIntoView({ block: "nearest", inline: "center" });
+  // The sidebar's toggles keep the keyboard's focus (the designer, R4,
+  // 2026-12-13; HIG Sidebars, Accessibility). Docked (64rem and wider):
+  // "Hide the sidebar" hands the focus to the toolbar's "Show the sidebar"
+  // and back, never to <body>; Ctrl+B does the same only when the focus was
+  // in the sidebar or on a toggle, and otherwise leaves it where it is.
+  // The tablet's drawer (48 to 64rem) is modal while it is open: its
+  // trigger says so (aria-expanded, aria-controls), the focus moves to the
+  // current page's row (else the first), the page behind is inert, Tab
+  // cycles inside it and the page does not scroll -- modal.js's hold, the
+  // one mechanism sheets use. Escape, the scrim and its own toggle close it
+  // and give the focus back to the trigger; a row's navigation closes it
+  // and the page body takes the focus. Under 48rem there is no drawer (the
+  // phone's sheet is a dialog's), and docked it never inerts anything.
+  var toggled = null;
+  document.addEventListener(
+    "click",
+    function (e) {
+      if (e.target.closest && e.target.closest("[data-templ-sidebar-trigger]")) toggled = "toggle";
+    },
+    true,
+  );
+  document.addEventListener(
+    "keydown",
+    function (e) {
+      if (!(e.ctrlKey || e.metaKey) || (e.key || "").toLowerCase() !== "b") return;
+      var a = document.activeElement;
+      toggled = a && a.closest && a.closest('#app-sidebar, [data-templ-sidebar-trigger]') ? "toggle" : "key";
+    },
+    true,
+  );
+  function sidebarPanel() {
+    return document.getElementById("app-sidebar");
   }
-  revealStrip();
-  document.addEventListener("htmx:afterSettle", function (e) {
-    if (e.detail && e.detail.target && e.detail.target.id === "page-body") revealStrip();
+  function drawerTrigger() {
+    return document.querySelector("[data-drawer-trigger]");
+  }
+  function shown(list) {
+    for (var i = 0; i < list.length; i++) if (list[i].getClientRects().length) return list[i];
+    return null;
+  }
+  function focusRow(panel) {
+    var row = panel.querySelector('[data-slot="sidebar-menu-button"][aria-current="page"]') || panel.querySelector('[data-slot="sidebar-menu-button"]');
+    if (!row) return;
+    row.focus({ preventScroll: true });
+    // Its own scroller shows it; nothing else moves (the panel is sliding in).
+    var sc = row.closest('[data-slot="sidebar-content"]');
+    if (!sc) return;
+    var r = row.getBoundingClientRect(), b = sc.getBoundingClientRect();
+    if (r.top < b.top || r.bottom > b.bottom) sc.scrollTop += r.top - b.top - (b.height - r.height) / 2;
+  }
+  var held = null;
+  function syncSidebar() {
+    var sb = sidebarEl(), panel = sidebarPanel();
+    var why = toggled, byNav = navClose;
+    toggled = null;
+    navClose = false;
+    if (!sb || !panel) return;
+    var open = sb.getAttribute("data-state") === "expanded";
+    var drawer = open && matchMedia(TABLET).matches;
+    var dt = drawerTrigger();
+    if (dt) dt.setAttribute("aria-expanded", drawer ? "true" : "false");
+    var modal = window.clustarr && window.clustarr.modal;
+    if (drawer && !held) {
+      held = panel;
+      // A modal drawer is a modal dialog to assistive technology too.
+      panel.setAttribute("role", "dialog");
+      panel.setAttribute("aria-modal", "true");
+      panel.setAttribute("aria-label", "Sidebar");
+      if (modal && modal.hold) modal.hold(panel);
+      focusRow(panel);
+      return;
+    }
+    if (!drawer && held) {
+      var was = held, a = document.activeElement;
+      held = null;
+      ["role", "aria-modal", "aria-label"].forEach(function (n) {
+        was.removeAttribute(n);
+      });
+      if (modal && modal.release) modal.release(was);
+      if (byNav) {
+        var body = document.getElementById("page-body");
+        if (body && (!a || a === document.body || was.contains(a))) body.focus({ preventScroll: true });
+      } else if (dt && (!a || a === document.body || was.contains(a) || a === dt)) {
+        dt.focus({ preventScroll: true });
+      }
+      return;
+    }
+    if (!WIDE.matches || why !== "toggle") return;
+    var to = open ? document.querySelector("[data-sidebar-hide]") : shown(document.querySelectorAll("#page-body [data-sidebar-show]"));
+    if (to) to.focus({ preventScroll: true });
+  }
+  // Back and Forward restore the whole <body> (htmx's history element), the
+  // sidebar with it: the watch follows the sidebar now in the page.
+  var sbWatch = new MutationObserver(syncSidebar), watched = null;
+  function watchSidebar() {
+    var sb = sidebarEl();
+    if (sb === watched) return;
+    sbWatch.disconnect();
+    watched = sb;
+    if (sb) sbWatch.observe(sb, { attributes: true, attributeFilter: ["data-state"] });
+  }
+  watchSidebar();
+  // A row's navigation saves the page Back will restore before the drawer
+  // closes (at afterSettle, above), so the snapshot carried the hold: the
+  // page's inert, the panel's dialog role, the trigger's aria-expanded. Back
+  // then restored a held page with no drawer to release it, and nothing
+  // could be pressed (R4 hotfix, 2026-12-13). The drawer closes at the save,
+  // at once, so the page saved is the page without it; a restore of a
+  // snapshot saved before this fix sheds the panel's role and the trigger's
+  // state the same way.
+  document.addEventListener("htmx:beforeHistorySave", function () {
+    if (!held) return;
+    hideOverlay(true);
+    syncSidebar();
   });
+  document.addEventListener("htmx:historyRestore", function () {
+    watchSidebar();
+    var panel = sidebarPanel(), dt = drawerTrigger();
+    if (held || !panel || panel.getAttribute("aria-modal") !== "true") return;
+    ["role", "aria-modal", "aria-label"].forEach(function (n) {
+      panel.removeAttribute(n);
+    });
+    if (dt) dt.setAttribute("aria-expanded", "false");
+  });
+
+  // The sidebar follows the width (the designer, R1-content-B1, 2026-12-08:
+  // a rotated iPad, a phone turned to landscape or a desktop window narrowed
+  // below 64rem kept the docked sidebar over the page). When the width
+  // crosses a shell's boundary the sidebar takes exactly the state a fresh
+  // load gets there: at 1024 and over, the reader's sidebar_state (expanded
+  // unless "false"); from 768 to 1023 hidden, as shellBoot starts it; under
+  // 768 hidden with the phone's sheet closed. At once, with no slide, as
+  // iPadOS changes it with the rotation; the cookie is never written. A
+  // drawer's scrim goes with its state, and a sheet's inert with the sheet.
+  var WIDE = matchMedia("(min-width: 1024px)");
+  var MID = matchMedia(TABLET);
+  function shellNow() {
+    return WIDE.matches ? "wide" : MID.matches ? "tablet" : "phone";
+  }
+  var shell = shellNow();
+  function followWidth() {
+    var next = shellNow();
+    if (next === shell) return;
+    var was = shell;
+    shell = next;
+    var sb = sidebarEl();
+    if (!sb) return;
+    var open = next === "wide" && cookie("sidebar_state") !== "false";
+    var mode = sb.getAttribute("data-templ-collapsible") || "offcanvas";
+    var parts = sb.querySelectorAll('[data-slot="sidebar-gap"], [data-slot="sidebar-container"]');
+    parts.forEach(function (p) {
+      p.style.setProperty("transition", "none", "important");
+    });
+    sb.setAttribute("data-state", open ? "expanded" : "collapsed");
+    sb.setAttribute("data-collapsible", open ? "" : mode);
+    if (was === "phone") {
+      if (window.clustarr && window.clustarr.endSearch) window.clustarr.endSearch();
+      sb._templOpenMobile = false;
+    }
+    if (next === "phone" && window.templ && window.templ.sidebar) window.templ.sidebar.setOpenMobile(false, "app-sidebar");
+    if (parts.length) parts[0].getBoundingClientRect();
+    requestAnimationFrame(function () {
+      requestAnimationFrame(function () {
+        parts.forEach(function (p) {
+          p.style.removeProperty("transition");
+          if (!p.getAttribute("style")) p.removeAttribute("style");
+        });
+      });
+    });
+  }
+  [WIDE, MID].forEach(function (q) {
+    if (q.addEventListener) q.addEventListener("change", followWidth);
+    else q.addListener(followWidth);
+  });
+
+  // One layer, and a navigation ends it (the designer, 2026-12-08). A
+  // popup -- a menu, a select, a popover -- is closed by its component's
+  // own API where it has one, else by the Escape its dismissal listens
+  // for, innermost first, until none is open. #modal's dialog is modal.js's
+  // and is never closed here.
+  //  - closePopups(keep): every open popup outside keep (window.clustarr,
+  //    for find.js, which closes them before the phone's search opens);
+  //  - while the phone's search is open (html[data-search-mode]), a popup
+  //    that opens outside its sheet is closed at once, and a dialog that
+  //    opens ends the search (watchLayer);
+  //  - a navigation's request (boosted, into #page-body or pushing a URL)
+  //    and Back or Forward end the search and close every popup but the
+  //    one the request came from (a menu's entry, a popover's control),
+  //    which closes itself when its job is done;
+  //  - after #page-body is swapped, a popup whose trigger left with the old
+  //    page is closed (a press that opened it while the page was loading):
+  //    gone, or kept out of sight with a library tab (#page-keep).
+  var SLOTS = [
+    "menubar-content", "menubar-sub-content", "dropdown-menu-content", "dropdown-menu-sub-content",
+    "context-menu-content", "context-menu-sub-content", "select-content", "popover-content", "combobox-content",
+  ];
+  var POPUP = SLOTS.map(function (s) {
+    return '[data-slot="' + s + '"]';
+  }).join(", ");
+  var POPUPS = SLOTS.map(function (s) {
+    return '[data-slot="' + s + '"][data-open]';
+  }).join(", ");
+  function closePopup(p) {
+    var api = window.templ && window.templ.popover;
+    if (api && p.matches('[data-slot="popover-content"]')) {
+      api.close(p);
+      if (!p.hasAttribute("data-open")) return;
+    }
+    p.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", code: "Escape", bubbles: true, cancelable: true }));
+  }
+  function closePopups(keep, only) {
+    for (var n = 0; n < 6; n++) {
+      var open = Array.prototype.filter.call(document.querySelectorAll(POPUPS), function (p) {
+        return !(keep && keep.contains(p)) && (!only || only(p));
+      });
+      if (!open.length) return;
+      open.reverse().forEach(closePopup);
+    }
+  }
+  window.clustarr = window.clustarr || {};
+  window.clustarr.closePopups = closePopups;
+  function endSearch() {
+    if (window.clustarr.endSearch) window.clustarr.endSearch(true);
+  }
+
+  var layerWatch = null;
+  function watchLayer() {
+    var on = root.hasAttribute("data-search-mode");
+    if (on && !layerWatch) {
+      layerWatch = new MutationObserver(function (records) {
+        var sheet = document.getElementById("app-sidebar-mobile");
+        records.forEach(function (r) {
+          var el = r.target;
+          if (!el.hasAttribute("data-open") || (sheet && sheet.contains(el))) return;
+          var slot = el.getAttribute("data-slot") || "";
+          if (/^(dialog|alert-dialog)-content$/.test(slot)) endSearch();
+          else if (el.matches(POPUPS)) closePopup(el);
+        });
+      });
+      layerWatch.observe(document.body, { subtree: true, attributes: true, attributeFilter: ["data-open"] });
+    } else if (!on && layerWatch) {
+      layerWatch.disconnect();
+      layerWatch = null;
+    }
+  }
+  new MutationObserver(watchLayer).observe(root, { attributes: true, attributeFilter: ["data-search-mode"] });
+  // A popup closed under the search hands focus back to its trigger, on
+  // the page behind: the search's field takes it back. A dialog that is
+  // opening keeps it (it ends the search).
+  document.addEventListener("focusin", function (e) {
+    if (!root.hasAttribute("data-search-mode")) return;
+    var sheet = document.getElementById("app-sidebar-mobile");
+    var t = e.target;
+    var dialog = window.templ && window.templ.dialog;
+    if (!sheet || !dialog || !dialog.isOpen(sheet)) return;
+    if (!t || !t.closest || sheet.contains(t) || t.closest('[role="dialog"], [role="alertdialog"]')) return;
+    var field = sheet.querySelector("[data-find-input]");
+    if (field) field.focus({ preventScroll: true });
+  });
+
+  function isNavigation(d) {
+    if (!d) return false;
+    // A hover's preload (htmx's preload extension) is no navigation.
+    var h = d.requestConfig && d.requestConfig.headers;
+    if (h && h["HX-Preloaded"] === "true") return false;
+    if (d.boosted || (d.target && d.target.id === "page-body")) return true;
+    var elt = d.elt && d.elt.closest ? d.elt.closest("[hx-push-url]") : null;
+    return !!elt && elt.getAttribute("hx-push-url") !== "false";
+  }
+  document.addEventListener("htmx:beforeRequest", function (e) {
+    var d = e.detail;
+    if (!isNavigation(d)) return;
+    endSearch();
+    closePopups(d.elt && d.elt.closest ? d.elt.closest(POPUP) : null);
+  });
+  window.addEventListener("popstate", function () {
+    endSearch();
+    closePopups();
+  });
+  function triggerOf(p) {
+    var id = p.id;
+    var by = id ? document.querySelector('[data-templ-controls="' + id + '"], [aria-controls="' + id + '"]') : null;
+    var label = p.getAttribute("aria-labelledby");
+    return by || (label ? document.getElementById(label) : null);
+  }
+  document.addEventListener("htmx:afterSwap", function (e) {
+    if (!e.detail || !e.detail.target || e.detail.target.id !== "page-body") return;
+    closePopups(null, function (p) {
+      var t = triggerOf(p);
+      return !t || !t.isConnected || !t.getClientRects().length;
+    });
+  });
+
+  // A section strip shows its lit page whole, centred in it where it can be
+  // (the designer, R4-carried-review-726-3, 2026-12-13): by the strip's own
+  // scrollLeft only. scrollIntoView scrolled the page too, so a page put
+  // back by Back jumped up to its strip and lost its place, and its
+  // inline "center" left a segment cut at the strip's ends ("ownloads").
+  function revealStrip() {
+    var strip = document.querySelector("#page-body [data-section-strip] > [data-slot='tabs-list']");
+    var lit = strip && strip.querySelector(":scope > [data-active]");
+    if (!lit) return;
+    var max = strip.scrollWidth - strip.clientWidth;
+    var left = lit.offsetParent === strip ? lit.offsetLeft : strip.scrollLeft + lit.getBoundingClientRect().left - strip.getBoundingClientRect().left - strip.clientLeft;
+    var x = left - (strip.clientWidth - lit.offsetWidth) / 2;
+    strip.scrollLeft = Math.max(0, Math.min(x, max));
+  }
 
   // An overview clamped to three lines offers "More" only when it is cut.
   function markClamps() {
@@ -229,9 +564,48 @@
       if (p) c.toggleAttribute("data-clamped", p.scrollHeight > p.clientHeight + 2);
     });
   }
-  markClamps();
   window.addEventListener("resize", markClamps);
-  document.addEventListener("htmx:afterSettle", markClamps);
+  // Any other swap (a section's fragment) may bring an overview too.
+  document.addEventListener("htmx:afterSettle", function (e) {
+    if (!(e.detail && e.detail.target && e.detail.target.id === "page-body")) markClamps();
+  });
+
+  // A page's arrival (2026-12-09, the designer's round 3): the same work for
+  // every way a page comes -- a navigation's swap of #page-body (and a kept
+  // library tab put back, which raises its settle), and a page htmx's
+  // history puts back, from its cache or (after the cache miss's swap) from
+  // the server: both raise htmx:historyRestore. The scroll edge, the large
+  // title's state, the hero's actions, the clamped overviews and the strip's
+  // lit page are read from the page as it now stands. The compact title
+  // takes its state at once, never fading from the last page's: its
+  // transition is off (html[data-title-instant]) until the arrival's own
+  // scroll is applied -- htmx restores a cached page's in a timeout,
+  // library.js a kept tab's in this task -- and read again a frame after it.
+  var instant = 0;
+  function arrive() {
+    root.setAttribute("data-title-instant", "");
+    onScroll();
+    watchTitle();
+    watchHeroActions();
+    markClamps();
+    revealStrip();
+    var token = ++instant;
+    setTimeout(function () {
+      requestAnimationFrame(function () {
+        if (token !== instant) return;
+        onScroll();
+        watchTitle();
+        requestAnimationFrame(function () {
+          if (token === instant) root.removeAttribute("data-title-instant");
+        });
+      });
+    }, 0);
+  }
+  arrive();
+  document.addEventListener("htmx:afterSettle", function (e) {
+    if (e.detail && e.detail.target && e.detail.target.id === "page-body") arrive();
+  });
+  document.addEventListener("htmx:historyRestore", arrive);
   document.addEventListener("click", function (e) {
     var more = e.target.closest && e.target.closest("[data-clamp-more]");
     if (more) more.closest("[data-clamp]").setAttribute("data-expanded", "");

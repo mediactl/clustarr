@@ -13,8 +13,9 @@
  *   or a view change that replaces #library-page, clears it.
  * - A [data-bulk-form] submits the selection as repeated "item" fields,
  *   namespace/kind/name, read from each card's data-ref and data-kind;
- *   [data-bulk-action] buttons are disabled while nothing is selected, and
- *   every [data-selected-count] shows how many are.
+ *   [data-bulk-action] buttons and "…" rows are disabled while nothing is
+ *   selected (the "…" itself, [data-bulk-more], never: Select All is in it),
+ *   and every [data-selected-count] shows how many are.
  * - A card's own Delete ([data-card-delete], 2026-10-06) opens the same
  *   delete dialog for that item alone: the dialog then names it, and its
  *   form posts it instead of the selection; the bulk bar's Delete goes back
@@ -34,8 +35,9 @@
  * - The page renders its first cards only (views.LibraryFirstCards) and
  *   names every card in an inline manifest (#library-manifest, the
  *   stream's format), taken at the swap or the load: the missing cards are
- *   fetched the same way, FILL_CHUNK at a time in the manifest's order, so
- *   the page paints at once and the main thread is free between chunks.
+ *   fetched the same way, FILL_CHUNK at a time in the manifest's order, and
+ *   put in SLICE at a time, a task each (2026-12-08), so the page paints at
+ *   once and a press is answered while it fills.
  *   #library-page carries data-filling until the grid is whole, and the
  *   top progress bar (shell.js, window.clustarrProgress) shows how much of
  *   it has arrived (2026-12-02: Movies rendered whole painted after about a
@@ -47,13 +49,18 @@
  *   opens a dialog by id; [data-filter-remove] drops a builder row.
  * - The Options menu's poster size ([data-poster-size] radio items) and
  *   "Show details" ([data-library-option="details"]) are the reader's own:
- *   kept in localStorage and applied to <html> as --library-poster-width and
+ *   kept in localStorage and applied to <html> as --library-poster-width
+ *   (from 40rem), --library-cols (a phone's column count) and
  *   data-library-details="hidden", so they outlast every swap.
  *
  * Bound once by delegation.
  */
 (function () {
   "use strict";
+  // selected is the page shown's selection. A selection belongs to its page
+  // (2026-12-09, the designer's round 3): a kept tab takes its own with it
+  // (keepPage, kept.selected) and gets it back (restoreKept), as Photos
+  // keeps each tab's, and the page that comes next starts with none.
   var selected = new Set();
   // single is the item a card's Delete opened the dialog for, else null.
   var single = null;
@@ -61,6 +68,29 @@
   // The library page shown, never the kept tab's (#page-keep).
   function page() {
     return document.querySelector("#page-body #library-page");
+  }
+  // shown is whether el belongs to the page shown or to the shell, never
+  // to the kept tab: a document-wide lookup reads the kept copy too
+  // (2026-12-09, the round 3 hotfix's class). A menu or a dialog a page
+  // portals to the body's end is the page shown's.
+  function inShown(el) {
+    return !!el && !(el.closest && el.closest("#page-keep"));
+  }
+  function shownAll(sel) {
+    return Array.prototype.filter.call(document.querySelectorAll(sel), inShown);
+  }
+  function shownOne(sel) {
+    var el = document.querySelector(sel);
+    if (inShown(el)) return el;
+    var all = shownAll(sel);
+    return all.length ? all[0] : null;
+  }
+  // byId is the element with this id that is not the kept copy's.
+  function byId(id) {
+    if (!id) return null;
+    var el = document.getElementById(id);
+    if (!el || inShown(el)) return el;
+    return shownOne("#" + CSS.escape(id));
   }
   function selecting() {
     var p = page();
@@ -76,25 +106,83 @@
     return p ? Array.prototype.slice.call(p.querySelectorAll("#library-rows [data-ref]")) : [];
   }
 
+  // A selecting grid is a set of checkboxes to assistive technology
+  // (2026-12-13, the designer's round 3, R3-lens-input-4), as a list's rows
+  // are (views.listselect): every card's link is role="checkbox" with
+  // aria-checked while the page selects, and neither once it stops. The
+  // mark stays aria-hidden; the link names the card. Written only when it
+  // changes: a stream frame renders every card.
+  function linkOf(card) {
+    var a = card.firstElementChild;
+    return a && a.hasAttribute("data-card-link") ? a : card.querySelector("[data-card-link]");
+  }
+  function checkLink(card, sel, on) {
+    var link = linkOf(card);
+    if (!link) return;
+    if (!sel) {
+      if (link.hasAttribute("role")) link.removeAttribute("role");
+      if (link.hasAttribute("aria-checked")) link.removeAttribute("aria-checked");
+      return;
+    }
+    var v = on ? "true" : "false";
+    if (link.getAttribute("role") !== "checkbox") link.setAttribute("role", "checkbox");
+    if (link.getAttribute("aria-checked") !== v) link.setAttribute("aria-checked", v);
+  }
+  // html[data-with-bulk-bar]: the page shown is selecting, so the bulk bar
+  // stands at the foot (input.css: a phone's toasts stand above it; a
+  // :has() on the page would re-read it at every insertion, "Cheap :has").
+  function bulkFact(on) {
+    var d = document.documentElement;
+    if (d.hasAttribute("data-with-bulk-bar") !== on) d.toggleAttribute("data-with-bulk-bar", on);
+  }
+
   // render re-applies the selection to the cards on screen and the counts
   // and buttons to it.
   function render() {
+    var sel = selecting();
+    bulkFact(sel);
     // data-selected="true": shadcn's data-selected variant matches the
     // value, not the bare attribute.
     cards().forEach(function (card) {
-      if (selected.has(itemOf(card))) card.setAttribute("data-selected", "true");
+      var on = selected.has(itemOf(card));
+      if (on) card.setAttribute("data-selected", "true");
       else card.removeAttribute("data-selected");
+      checkLink(card, sel, on);
     });
-    document.querySelectorAll("[data-selected-count]").forEach(function (el) {
+    shownAll("[data-selected-count]").forEach(function (el) {
       el.textContent = String(selected.size);
     });
-    document.querySelectorAll("[data-selected-noun]").forEach(function (el) {
+    shownAll("[data-selected-noun]").forEach(function (el) {
       el.textContent = selected.size === 1 ? "item" : "items";
     });
     if (!single) deleteSubject(null);
-    document.querySelectorAll("[data-bulk-action]").forEach(function (el) {
-      el.disabled = selected.size === 0;
-      el.toggleAttribute("data-disabled", selected.size === 0);
+    // Every bulk action waits for a selection: a button by its disabled, a
+    // phone "…" row as the menu component draws a disabled item
+    // (aria-disabled="true"). The "…" itself (data-bulk-more) is no bulk
+    // action: Select All is in it (2026-12-09).
+    var none = selected.size === 0;
+    shownAll("[data-bulk-action]").forEach(function (el) {
+      if (el.getAttribute("role") === "menuitem") {
+        if (none) el.setAttribute("aria-disabled", "true");
+        else el.removeAttribute("aria-disabled");
+      } else {
+        el.disabled = none;
+      }
+      el.toggleAttribute("data-disabled", none);
+    });
+  }
+
+  // renderCards applies the selection to a slice of cards alone (the
+  // fill's new and morphed ones), not the whole grid: a morph syncs every
+  // attribute to the answer's markup, data-selected and the link's role
+  // with them.
+  function renderCards(list) {
+    var sel = selecting();
+    if (!sel && !selected.size) return;
+    list.forEach(function (card) {
+      var on = selected.has(itemOf(card));
+      if (on) card.setAttribute("data-selected", "true");
+      checkLink(card, sel, on);
     });
   }
 
@@ -112,13 +200,20 @@
   // deleteSubject names what the delete dialog deletes: the card's title
   // for a card's Delete, else its default, the selection.
   // The alert asks "Delete 3 Movies?" or "Delete “Arrival”?", and its
-  // button says "Delete 3 Movies" or "Delete Movie" (style guide §4.5.4).
+  // button says "Delete 3 Movies" or "Delete Movie" (style guide §4.5.4);
+  // its sentences ([data-delete-copy]) speak of one folder for a card or a
+  // selection of one, of their folders for more (R4-grids-other-5), reset
+  // at every open.
   function deleteSubject(text) {
-    document.querySelectorAll("[data-delete-subject]").forEach(function (el) {
+    var oneCopy = !!text || selected.size === 1;
+    shownAll("[data-delete-copy]").forEach(function (el) {
+      el.textContent = el.getAttribute(oneCopy ? "data-singular" : "data-plural") || el.textContent;
+    });
+    shownAll("[data-delete-subject]").forEach(function (el) {
       var one = el.getAttribute("data-singular") || "Item", many = el.getAttribute("data-plural") || "Items";
       var n = selected.size;
       el.textContent = text ? "\u201c" + text + "\u201d" : n + " " + (n === 1 ? one : many);
-      document.querySelectorAll("[data-delete-verb]").forEach(function (v) {
+      shownAll("[data-delete-verb]").forEach(function (v) {
         v.textContent = text ? one : n + " " + (n === 1 ? one : many);
       });
     });
@@ -141,8 +236,11 @@
         deleteSubject(null);
         return;
       }
-      if (e.target.closest('[data-action="select-toggle"]')) {
+      var toggle = e.target.closest('[data-action="select-toggle"]');
+      if (toggle) {
         e.preventDefault();
+        // An empty tab's Select is disabled (views.selectToggle).
+        if (toggle.getAttribute("aria-disabled") === "true") return;
         setSelecting(!selecting());
         return;
       }
@@ -158,20 +256,58 @@
       if (!selecting()) return;
       var card = e.target.closest("#library-rows [data-ref]");
       if (!card) return;
-      // A selecting click selects; it never follows the card's link.
+      // A selecting click selects; it never follows the card's link (Enter
+      // on a focused card is its link's click).
       e.preventDefault();
-      var it = itemOf(card);
-      if (!it) return;
-      if (selected.has(it)) selected.delete(it);
-      else selected.add(it);
-      render();
+      toggleCard(card);
     },
     true
   );
-
+  function toggleCard(card) {
+    var it = itemOf(card);
+    if (!it) return;
+    if (selected.has(it)) selected.delete(it);
+    else selected.add(it);
+    render();
+  }
+  // Space on a focused card toggles it while the grid selects, as a
+  // checkbox does; the page does not scroll (R3-lens-input-4).
   document.addEventListener("keydown", function (e) {
-    if (e.key === "Escape" && selecting() && !document.querySelector('[role="dialog"]:not([hidden])')) setSelecting(false);
+    if (e.key !== " " || e.ctrlKey || e.metaKey || e.altKey) return;
+    var link = e.target && e.target.closest ? e.target.closest("[data-card-link]") : null;
+    var card = link && cardOf(link);
+    var p = page();
+    if (!card || !p || !p.contains(card) || !selecting()) return;
+    e.preventDefault();
+    if (!e.repeat) toggleCard(card);
   });
+
+  // Escape leaves select mode (style guide §4.5.3) unless a dialog or a
+  // sheet is open, which Escape closes first. An open one carries
+  // data-open; the sidebar's sheet is always in the document, so a test for
+  // any [role=dialog] that is not hidden never let Escape through.
+  var OPEN_DIALOG = '[data-slot$="dialog-content"][data-open], [data-slot="sheet-content"][data-open]';
+  // Focus then goes to the Select toggle (style guide §4.5.3; 2026-12-13,
+  // R4-lens-input-9 and R4-grids-other-4) when it was in the page, on the
+  // page body or nowhere (<body>, after a card was clicked): a ticked card's
+  // link is no checkbox any more, and the toggle is what Escape undid.
+  // It listens in the capture phase: a focused card's title tooltip (the
+  // components' use_dismiss, on the link) stops Escape there, so from the
+  // keyboard a bubbling listener never heard it. An open menu, select or
+  // popover keeps its Escape (OPEN_LAYER); a tooltip is no layer.
+  var OPEN_LAYER = OPEN_DIALOG + ', [data-slot$="menu-content"][data-open], [data-slot="menubar-content"][data-open], [data-slot="popover-content"][data-open], [data-slot="select-content"][data-open]';
+  document.addEventListener("keydown", function (e) {
+    if (e.key !== "Escape" || e.isComposing || !selecting() || document.querySelector(OPEN_LAYER)) return;
+    var p = page();
+    var a = document.activeElement;
+    var back = !a || a === document.body || a.id === "page-body" || (p && p.contains(a));
+    setSelecting(false);
+    if (!back || !p) return;
+    var toggle = Array.prototype.filter.call(p.querySelectorAll('[data-action="select-toggle"]'), function (b) {
+      return b.getClientRects().length > 0;
+    })[0];
+    if (toggle) toggle.focus();
+  }, true);
 
   document.addEventListener("submit", function (e) {
     var form = e.target;
@@ -219,6 +355,9 @@
     if (!selecting()) selected.clear();
     render();
   });
+  document.addEventListener("htmx:historyRestore", function () {
+    bulkFact(selecting());
+  });
   document.addEventListener("htmx:sseMessage", render);
 
   var statusTimer = null;
@@ -234,11 +373,11 @@
 
   // The cards' shared action bar.
   function actionBar() {
-    return document.querySelector("[data-card-actions]");
+    return document.querySelector("#page-body [data-card-actions]");
   }
   function parkBar() {
     var bar = actionBar();
-    var home = document.querySelector("[data-card-actions-home]");
+    var home = document.querySelector("#page-body [data-card-actions-home]");
     if (bar && home && bar.parentNode !== home) home.appendChild(bar);
   }
   function cardOf(target) {
@@ -249,18 +388,77 @@
     var bar = actionBar();
     if (poster && bar && bar.parentNode !== poster) poster.appendChild(bar);
   }
+  // The bar for a poster's context menu (rowmenu.js; 2026-12-13, the
+  // designer's round 3, R3-grids-other-1): place puts it in a card of the
+  // page shown silently -- no tooltip, and drawn only for a hovering
+  // pointer or the keyboard's focus (input.css) -- so the menu's Search,
+  // Monitor, Refresh & Scan and Delete proxy its buttons on touch too;
+  // park puts it home.
+  window.clustarr = window.clustarr || {};
+  window.clustarr.cardBar = {
+    place: function (card) {
+      var p = page();
+      if (card && p && p.contains(card) && cardOf(card) === card) placeBar(card);
+    },
+    park: parkBar,
+  };
   // A move of the bar is a DOM mutation, and every mutation has the
   // components' lifecycle observer rescan the page (about 10 ms over a
   // thousand cards), so a pointer sweeping across the grid moves it only
   // once it rests on a card; the bar fades in over longer than the wait.
+  // Nor for a card the page scrolled under a pointer that did not move
+  // (2026-12-08: each wheel step rested the pointer on another card, and
+  // the bar's moves, the tooltips' clones and their positioning were most
+  // of a scroll's long tasks): a scroll puts away the card's open tooltip,
+  // and the bar and the tooltip wait for the pointer's own next move, as a
+  // Mac shows no help tag for what scrolled under a still pointer.
   var barTimer = null;
+  var scrolledAt = -1e9;
+  var movedAt = -1e9;
+  // The wheel comes first: on a loaded machine its scroll event followed a
+  // frame or more later, and the tooltip went on positioning meanwhile.
+  ["wheel", "scroll"].forEach(function (name) {
+    window.addEventListener(
+      name,
+      function () {
+        if (movedAt >= scrolledAt) dropTooltip();
+        scrolledAt = performance.now();
+      },
+      { passive: true }
+    );
+  });
+  document.addEventListener(
+    "pointermove",
+    function (e) {
+      if (e.pointerType && e.pointerType !== "mouse") return;
+      var first = movedAt < scrolledAt;
+      movedAt = performance.now();
+      // The first move after a scroll: the card under the pointer now.
+      if (first) hoverCard(e);
+    },
+    { passive: true }
+  );
   document.addEventListener("pointerover", function (e) {
+    var mouse = !e.pointerType || e.pointerType === "mouse";
+    if (mouse && movedAt < scrolledAt) {
+      clearTimeout(barTimer);
+      return;
+    }
+    hoverCard(e);
+  });
+  // The bar and the title tooltip are a hovering pointer's: a touch
+  // long-press opens the context menu alone (style guide §4.5.7; a touch
+  // fires pointerover too, and the bar drawn in a 115 px poster was cut at
+  // its edges, a help tag beside the menu).
+  var canHover = window.matchMedia ? window.matchMedia("(hover: hover)") : null;
+  function hoverCard(e) {
     var card = cardOf(e.target);
     clearTimeout(barTimer);
     if (!card) return;
     var pointerType = e.pointerType || "mouse";
-    barTimer = setTimeout(function () {
-      if (!card.matches(":hover")) return;
+    if ((pointerType !== "mouse" && pointerType !== "pen") || (canHover && !canHover.matches)) return;
+    var rest = function () {
+      if ((pointerType === "mouse" && movedAt < scrolledAt) || !card.matches(":hover")) return;
       placeBar(card);
       attachTooltip(card, function (link) {
         // The pointer is already over the link: tell the tooltip so, as
@@ -269,10 +467,33 @@
         link.dispatchEvent(new PointerEvent("pointerenter", { pointerType: pointerType }));
         link.dispatchEvent(new MouseEvent("mouseenter"));
       });
-    }, 60);
-  });
+    };
+    barTimer = setTimeout(rest, 60);
+  }
+  // lastInput is the last way of pointing, "touch" until a key is pressed:
+  // the context menu a long-press opened gives focus back to the card's
+  // link as it closes, :focus-visible, and that drew the bar and the help
+  // tag after the menu.
+  var lastInput = "";
+  document.addEventListener(
+    "pointerdown",
+    function (e) {
+      lastInput = e.pointerType || "mouse";
+    },
+    { capture: true, passive: true }
+  );
+  document.addEventListener(
+    "keydown",
+    function () {
+      lastInput = "key";
+    },
+    true
+  );
   document.addEventListener("focusin", function (e) {
     var card = cardOf(e.target);
+    // The keyboard's focus only: a press focuses the card's link too, and a
+    // touch long-press then drew the bar and the help tag beside its menu.
+    if (!card || lastInput === "touch" || !e.target.matches || !e.target.matches(":focus-visible")) return;
     placeBar(card);
     attachTooltip(card, function (link) {
       // focusin on the link alone: the tooltip's focus interaction listens
@@ -289,12 +510,15 @@
   // tells it of the hover or focus that is already under way. A stream
   // frame that morphs the card takes the tooltip away again, until the
   // next rest.
+  // tipLink is the link the last tooltip was cloned for.
+  var tipLink = null;
   function attachTooltip(card, opened) {
     var link = card && card.querySelector("[data-card-link]");
-    var tpl = document.querySelector("template[data-card-tooltip]");
+    var tpl = document.querySelector("#page-body template[data-card-tooltip]");
     if (!link || !tpl || !card.id) return;
     var id = "card-tip-" + card.id;
-    if (link.getAttribute("data-templ-tooltip-trigger") === id && document.getElementById(id)) return;
+    if (link.getAttribute("data-templ-tooltip-trigger") === id && byId(id)) return;
+    tipLink = link;
     var tip = tpl.content.cloneNode(true);
     var content = tip.querySelector('[data-slot="tooltip-content"]');
     var label = tip.querySelector("[data-card-tooltip-label]");
@@ -309,6 +533,29 @@
       opened(link);
     }, 0);
   }
+  // dropTooltip takes the last card's tooltip away, shown, fading or only
+  // attached, so nothing keeps positioning it against a scrolling page: the
+  // components' lifecycle stops its hover and its positioning as it leaves
+  // the document. The next rest clones it again. An attached clone not yet
+  // shown (its positioner hidden) was left, and floating-ui's autoUpdate
+  // then ran computePosition at every scroll, each a style flush (about 300
+  // over four wheel steps on Movies, 2026-12-08).
+  function dropTooltip() {
+    var link = tipLink;
+    if (!link) return;
+    tipLink = null;
+    var id = link.getAttribute("data-templ-tooltip-trigger");
+    var content = id ? byId(id) : null;
+    var positioner = content && content.parentElement;
+    var portalNode = positioner && positioner.parentElement;
+    var home = link.parentNode && link.parentNode.querySelector(":scope > [data-templ-portal]");
+    if (portalNode && portalNode !== document.body) portalNode.remove();
+    if (home) home.remove();
+    link.removeAttribute("data-templ-tooltip-trigger");
+    link.removeAttribute("data-base-ui-tooltip-trigger");
+    link.removeAttribute("data-popup-open");
+    link.removeAttribute("data-slot");
+  }
   document.addEventListener("htmx:configRequest", function (e) {
     var elt = e.detail && e.detail.elt;
     if (!elt || !elt.closest || !elt.closest("[data-card-actions]")) return;
@@ -322,26 +569,168 @@
   });
 
   // The stream's manifest, and the page's own (#library-manifest).
+  //
+  // The fill never holds the main thread (2026-12-08: each chunk of 200
+  // cards went in in one task, 1 to 2.4 s on a loaded machine, and a press
+  // waited for it): a chunk is still one POST of FILL_CHUNK ids, but its
+  // answer goes in SLICE cards at a time, each slice its own task (after
+  // scheduler.yield, or the next frame: nextTask), built in a fragment and appended at
+  // once, so the components' lifecycle observer sees one mutation. Cards
+  // arrive in the manifest's order, so a fill appends them and orderCards
+  // walks the grid once, when the manifest is whole (or a stream frame
+  // changes the order). A slice applies the selection to its own cards,
+  // moves the count and the progress line, and raises clustarr:cards-placed
+  // on the grid for jump.js. A page swapped away stops the rest.
   var FILL_CHUNK = 200;
+  var SLICE = 24;
   var pendingManifest = null;
+  // pendingLive is whether pendingManifest is a stream frame (whose order
+  // may differ from the grid's), not the page's own manifest.
+  var pendingLive = false;
   var fetchingCards = false;
   // filling is the manifest whose cards are still being fetched, chunk by
   // chunk; fillProgress whether the progress bar follows it (a fill the
   // page's own manifest started, not a live update's few cards).
   var filling = null;
   var fillProgress = false;
+  // A fill belongs to the page it started on (2026-12-09, the hotfix after
+  // round 2): pendingPage is the #library-page pendingManifest was given
+  // for, fillingPage the one filling fills. A manifest whose page is not
+  // the one shown (kept, or swapped away) is never applied to the page
+  // shown: TV's stream frame, waiting on TV's answer, was applied to the
+  // Movies put back by Back, and orderCards dropped every Movies card.
+  var pendingPage = null;
+  var fillingPage = null;
   function setFilling(data, have, total) {
     var p = page();
     var prog = window.clustarrProgress;
+    var was = filling;
     filling = data;
+    fillingPage = data === null ? null : p;
     if (data === null) {
       if (p) p.removeAttribute("data-filling");
+      removePending(grid());
       if (fillProgress && prog) prog.fillDone();
       fillProgress = false;
+      if (was !== null) placed(grid(), true);
       return;
     }
-    if (p) p.setAttribute("data-filling", "");
-    if (fillProgress && prog && total) prog.set(have / total);
+    if (p && !p.hasAttribute("data-filling")) p.setAttribute("data-filling", "");
+    var sp = pendingEl(grid());
+    // The total rides on the spacer itself (an expando, no DOM write): a
+    // kept tab's, put back, is its own, not the last page's.
+    if (sp) sp.__total = total;
+    sizePending(grid());
+    // Only the page shown's fill moves the line (fillingPage is p, the
+    // page shown, here).
+    if (fillProgress && prog && total && fillingPage === p && p) prog.set(have / total);
+  }
+
+  /*
+   * The rows the fill has not delivered yet (views.gridPending, the
+   * placeholder designer's ruling, 2026-12-08): one Skeleton after the last
+   * card, as tall as the rows still to come, (ceil(total / cols) -
+   * ceil(delivered / cols)) * rowPitch less the one row gap it adds, so the
+   * page is as tall as it will be from the first paint and each slice's
+   * rows take its place exactly. cols and rowPitch are measured with the
+   * card (measureCard), and so is its paint: one SVG tile of the Skeleton
+   * Card example -- the poster at its place, size and corner on --art-fill,
+   * the title and year lines on --fill-4 -- (track + column gap) wide and
+   * rowPitch tall, repeated, no node per card. Its height is set once a
+   * slice, in the slice's task; it goes when the fill ends or no row is
+   * pending (the last partial row's empty cells stay empty).
+   */
+  var pend = { cols: 0, pitch: 0, gap: 0, tile: "", size: "" };
+  function pendingEl(g) {
+    var last = g && g.lastElementChild;
+    return last && last.hasAttribute("data-grid-pending") ? last : null;
+  }
+  function removePending(g) {
+    var sp = pendingEl(g);
+    if (sp) sp.remove();
+  }
+  function sizePending(g) {
+    var sp = pendingEl(g);
+    var total = sp ? sp.__total : 0;
+    if (!sp || !(pend.cols > 0 && pend.pitch > 0 && total > 0)) return;
+    var delivered = g.childElementCount - 1;
+    var rows = Math.ceil(total / pend.cols) - Math.ceil(delivered / pend.cols);
+    if (rows <= 0) {
+      sp.remove();
+      return;
+    }
+    var h = Math.round((rows * pend.pitch - pend.gap) * 64) / 64 + "px";
+    if (sp.style.getPropertyValue("--pending-h") !== h) sp.style.setProperty("--pending-h", h);
+    if (pend.tile && sp.style.getPropertyValue("--pending-tile-size") !== pend.size) {
+      sp.style.setProperty("--pending-tile", pend.tile);
+      sp.style.setProperty("--pending-tile-size", pend.size);
+    }
+  }
+  function px(v) {
+    var n = parseFloat(v);
+    return isFinite(n) ? n : 0;
+  }
+  function r2(n) {
+    return Math.round(n * 100) / 100;
+  }
+  // measurePending reads the grid's columns and tile from card, a rendered
+  // card (its art and title line given), in the layout measureCard has just
+  // read; the row pitch is block, the row height measureCard read, and the
+  // row gap.
+  function measurePending(g, card, art, title, block) {
+    var first = g.firstElementChild;
+    if (!first || !first.hasAttribute("data-ref")) return;
+    var gs = window.getComputedStyle(g);
+    var top = first.getBoundingClientRect().top;
+    var cols = 1;
+    for (var el = first.nextElementSibling; el && el.hasAttribute("data-ref") && cols < 64; el = el.nextElementSibling) {
+      if (Math.abs(el.getBoundingClientRect().top - top) > 1) break;
+      cols++;
+    }
+    // A row to come stands block tall, rendered or not (--card-block is
+    // block), then the gap: in the layout's 1/64 px, as the rows the fill
+    // delivers will (measureCard).
+    var gap = Math.round(px(gs.rowGap) * 64) / 64;
+    var pitch = block + gap;
+    if (!(pitch > 0)) return;
+    pend.cols = cols;
+    pend.pitch = pitch;
+    pend.gap = gap;
+    // The tile, in the card's own geometry: the cell's origin is the card's
+    // box less its ring room (the card's padding, given back by its margin).
+    // The tiles are laid from the spacer's foot up (input.css: the row gap
+    // at the tile's top, its last row ending where the spacer does), so a
+    // slice that turns its top row into cards moves no row below it
+    // (2026-12-09, R3-carried-content-B2-regression-2: laid from the top,
+    // each slice slid every pending row a row down on a reader at the foot).
+    var cr = card.getBoundingClientRect();
+    var ring = px(window.getComputedStyle(card).paddingLeft);
+    var x0 = cr.left + ring;
+    var y0 = cr.top + ring - pend.gap;
+    var track = cr.width - 2 * ring;
+    var ar = art.getBoundingClientRect();
+    var aw = art.offsetWidth || ar.width;
+    var ah = art.offsetHeight || ar.height;
+    var root = window.getComputedStyle(document.documentElement);
+    var artFill = root.getPropertyValue("--art-fill").trim() || root.getPropertyValue("--platter-solid-2").trim() || "#2c2c2e";
+    var line = root.getPropertyValue("--fill-4").trim() || "rgba(118,118,128,0.18)";
+    var rx = px(window.getComputedStyle(art).borderTopLeftRadius);
+    var tileW = r2(track + px(gs.columnGap));
+    var shapes = ['<rect x="' + r2(ar.left - x0) + '" y="' + r2(ar.top - y0) + '" width="' + r2(aw) + '" height="' + r2(ah) + '" rx="' + r2(rx) + '" fill="' + artFill + '"/>'];
+    var bar = function (el, frac, h) {
+      if (!el) return;
+      var r = el.getBoundingClientRect();
+      shapes.push('<rect x="' + r2(ar.left - x0) + '" y="' + r2(r.top - y0 + (r.height - h) / 2) + '" width="' + r2(track * frac) + '" height="' + h + '" rx="4" fill="' + line + '"/>');
+    };
+    bar(title, 0.62, 12);
+    bar(card.querySelector("[data-card-year]"), 0.34, 10);
+    var svg = '<svg xmlns="http://www.w3.org/2000/svg" width="' + tileW + '" height="' + pend.pitch + '">' + shapes.join("") + "</svg>";
+    pend.tile = 'url("data:image/svg+xml,' + encodeURIComponent(svg) + '")';
+    pend.size = tileW + "px " + pend.pitch + "px";
+    // A new tile for the spacer even when its height holds.
+    var sp = pendingEl(g);
+    if (sp) sp.style.removeProperty("--pending-tile-size");
+    sizePending(g);
   }
   function parseManifest(data) {
     var lines = String(data || "").split("\n");
@@ -360,20 +749,157 @@
     var rows = document.querySelector("#page-body #library-rows");
     return rows ? rows.querySelector("[data-library-grid]") : null;
   }
-  function placeCards(g, html) {
+  // cardIn is the grid's own card with this id, never another page's. The
+  // kept tab's box (#page-keep) is in the document too, and it holds the
+  // same ids when it is another view of the tab shown: Sort > Year and Back
+  // keeps the Year view in turn, and so does a link to the tab from another
+  // page. A document-wide lookup found the kept copy for every card the
+  // page shown did not have yet, so the fill asked for nothing and the grid
+  // stayed at the server's first 60 of 1,295 under a count of 1,295 (round
+  // 3's probe, 2026-12-09). The document's first element with an id is the
+  // page shown's when it has one (the box is the body's last child), so the
+  // id map answers nearly every call; the query is for an id only the box
+  // holds, and both engines answer it from the id map as well.
+  function cardIn(g, id) {
+    if (!g || !id) return null;
+    var el = document.getElementById(id);
+    if (!el || el.parentNode === g) return el;
+    el = g.querySelector("#" + CSS.escape(id));
+    return el && el.parentNode === g ? el : null;
+  }
+  // nextTask resolves in a task of its own. Within FRAME_BUDGET of the
+  // frame it started in, that is scheduler.yield's (input first); past it,
+  // a task posted right after the next frame, so the page paints between
+  // slices: scheduler.yield's continuations run ahead of rendering, and on
+  // a loaded machine they ran back to back for 780 ms with no frame
+  // (measured, Chromium 148). A hidden page, with no frames, goes on at
+  // 100 ms.
+  var FRAME_BUDGET = 8;
+  var frameStart = -1e9;
+  function post(fn) {
+    var ch = new MessageChannel();
+    ch.port1.onmessage = function () {
+      ch.port1.close();
+      fn();
+    };
+    ch.port2.postMessage(null);
+  }
+  function nextTask() {
+    if (performance.now() - frameStart < FRAME_BUDGET) {
+      if (window.scheduler && typeof window.scheduler.yield === "function") return window.scheduler.yield();
+      return new Promise(post);
+    }
+    return new Promise(function (resolve) {
+      var gone = false;
+      var go = function () {
+        if (gone) return;
+        gone = true;
+        post(function () {
+          frameStart = performance.now();
+          resolve();
+        });
+      };
+      window.requestAnimationFrame(go);
+      setTimeout(go, 100);
+    });
+  }
+  // placed tells jump.js (and the Back scroll below) that cards arrived.
+  function placed(g, done) {
+    if (!g) return;
+    g.dispatchEvent(new CustomEvent("clustarr:cards-placed", { bubbles: true, detail: { done: !!done } }));
+    applyPendingScroll(done);
+  }
+  // placeSlice puts one slice of an answer's cards in place: a changed card
+  // morphed where it is, the new ones appended in one fragment. It answers
+  // the new ones.
+  function placeSlice(g, nodes, morphed) {
+    var frag = document.createDocumentFragment();
+    var fresh = [];
+    var bar = actionBar();
+    nodes.forEach(function (card) {
+      var old = cardIn(g, card.id);
+      if (old) {
+        if (bar && old.contains(bar)) parkBar();
+        if (window.Idiomorph) {
+          window.Idiomorph.morph(old, card);
+          if (morphed) morphed.push(old);
+        } else {
+          old.replaceWith(card);
+          if (morphed) morphed.push(card);
+        }
+      } else {
+        frag.appendChild(card);
+        fresh.push(card);
+      }
+    });
+    // Before the pending rows' spacer, which stays the grid's last child.
+    if (fresh.length) g.insertBefore(frag, pendingEl(g));
+    // A card's only htmx is its link's (boosted, preloaded): htmx reads that
+    // alone, not the whole card.
+    if (window.htmx) {
+      fresh.forEach(function (card) {
+        var link = card.querySelector("[data-card-link]");
+        if (link) window.htmx.process(link);
+      });
+    }
+    return fresh;
+  }
+  // placeAnswer puts an answer's cards in place slice by slice; it resolves
+  // when they are all in, or the grid was swapped away.
+  function placeAnswer(g, html, m, have) {
     var tpl = document.createElement("template");
     tpl.innerHTML = html;
-    Array.prototype.slice.call(tpl.content.children).forEach(function (card) {
-      var old = card.id ? document.getElementById(card.id) : null;
-      if (old) {
-        var bar = actionBar();
-        if (bar && old.contains(bar)) parkBar();
-        if (window.Idiomorph) window.Idiomorph.morph(old, card);
-        else old.replaceWith(card);
-      } else {
-        g.appendChild(card);
-        if (window.htmx) window.htmx.process(card);
-      }
+    var nodes = Array.prototype.slice.call(tpl.content.children);
+    var i = 0;
+    function step() {
+      if (i >= nodes.length) return Promise.resolve();
+      return nextTask().then(function () {
+        if (grid() !== g) return;
+        var morphed = [];
+        var fresh = placeSlice(g, nodes.slice(i, i + SLICE), morphed);
+        i += SLICE;
+        have += fresh.length;
+        renderCards(morphed.length ? fresh.concat(morphed) : fresh);
+        setCount(m);
+        if (filling !== null && fillingPage === page()) setFilling(filling, have, m.entries.length);
+        if (!g.style.getPropertyValue("--card-block")) measureCard(g);
+        placed(g, false);
+        return step();
+      });
+    }
+    return step();
+  }
+  // setCount is the count under the title and the placeholder, from the
+  // manifest.
+  function setCount(m) {
+    var rows = document.querySelector("#page-body #library-rows");
+    var n = m.entries.length;
+    var empty = rows && rows.querySelector('[data-empty="library"]');
+    if (empty && empty.hidden !== n > 0) empty.hidden = n > 0;
+    if (rows && rows.getAttribute("data-total") !== String(n)) rows.setAttribute("data-total", String(n));
+    document.querySelectorAll("#page-body [data-filter-count]").forEach(function (el) {
+      // The number with its separators; the tab's size, in the grid's noun,
+      // its title. Written only when it moves: every DOM change has the
+      // components' lifecycle observer rescan the page.
+      var noun = n === 1 ? el.getAttribute("data-noun-one") : el.getAttribute("data-noun");
+      var text = n.toLocaleString("en-US");
+      var title = n === m.total ? m.total.toLocaleString("en-US") + (noun ? " " + noun : "") : text + " of " + m.total.toLocaleString("en-US");
+      if (el.textContent !== text) el.textContent = text;
+      if (el.title !== title) el.title = title;
+    });
+    if (m.total > 0) enableEmptyTab();
+  }
+  // enableEmptyTab: an empty tab's first item (from its stream) gives
+  // Select, Filter and Sort something to act on.
+  function enableEmptyTab() {
+    var p = page();
+    if (!p || !p.hasAttribute("data-empty-tab")) return;
+    p.removeAttribute("data-empty-tab");
+    p.querySelectorAll("[data-empty-disabled]").forEach(function (el) {
+      el.removeAttribute("data-empty-disabled");
+      el.removeAttribute("data-disabled");
+      el.removeAttribute("disabled");
+      el.setAttribute("aria-disabled", "false");
     });
   }
   function orderCards(g, m) {
@@ -390,37 +916,39 @@
     });
     var cur = g.firstElementChild;
     m.entries.forEach(function (en) {
-      var el = document.getElementById(en.id);
-      if (!el || el.parentNode !== g) return;
+      var el = cardIn(g, en.id);
+      if (!el) return;
       if (el === cur) cur = cur.nextElementSibling;
       else g.insertBefore(el, cur);
     });
-    var rows = document.querySelector("#page-body #library-rows");
-    var empty = rows && rows.querySelector('[data-empty="library"]');
-    if (empty) empty.hidden = m.entries.length > 0;
-    if (rows) rows.setAttribute("data-total", String(m.entries.length));
-    document.querySelectorAll("[data-filter-count]").forEach(function (el) {
-      // The number with its separators; the tab's size is its title.
-      el.textContent = m.entries.length.toLocaleString("en-US");
-      el.title = m.entries.length === m.total ? m.total + " titles" : m.entries.length + " of " + m.total;
-    });
+    setCount(m);
     render();
   }
   function applyManifest() {
     if (fetchingCards) return;
+    var p = page();
+    // Only the page shown's own: another's was kept with its page
+    // (keepPage) or went with it.
+    if (pendingPage !== p) pendingManifest = null;
+    if (fillingPage !== p) {
+      filling = null;
+      fillingPage = null;
+    }
     // A newer manifest replaces the one being filled.
+    var live = pendingManifest !== null && pendingLive;
     var data = pendingManifest !== null ? pendingManifest : filling;
     pendingManifest = null;
+    pendingLive = false;
+    pendingPage = null;
     if (data === null) return;
     var m = parseManifest(data);
     var g = grid();
-    var p = page();
     if (!g || !p) {
       setFilling(null);
       return;
     }
     var need = m.entries.filter(function (en) {
-      var el = document.getElementById(en.id);
+      var el = cardIn(g, en.id);
       return !el || el.getAttribute("data-fp") !== en.fp;
     });
     if (!need.length) {
@@ -428,7 +956,11 @@
       setFilling(null);
       return;
     }
-    setFilling(data, m.entries.length - need.length, m.entries.length);
+    // A stream frame may move the cards already here; a fill's own
+    // manifest keeps them where the page drew them.
+    if (live) orderCards(g, m);
+    var have = m.entries.length - need.length;
+    setFilling(data, have, m.entries.length);
     var body = new URLSearchParams();
     need.slice(0, FILL_CHUNK).forEach(function (en) {
       body.append("id", en.id);
@@ -447,8 +979,7 @@
       .then(function (html) {
         // The page may have been swapped for another view meanwhile.
         if (grid() !== g) return;
-        placeCards(g, html);
-        orderCards(g, m);
+        return placeAnswer(g, html, m, have);
       })
       .catch(function () {
         // The next manifest asks again; a fill stops here rather than
@@ -457,7 +988,8 @@
       })
       .then(function () {
         fetchingCards = false;
-        if (failed) setFilling(null);
+        // A failure stops its own page's fill, never the page shown since.
+        if (failed && grid() === g) setFilling(null);
         applyManifest();
       });
   }
@@ -468,13 +1000,25 @@
       kept.manifest = e.detail.data;
       return;
     }
+    if (held && held.contains(e.target)) return;
+    var owner = e.target && e.target.closest ? e.target.closest("#library-page") : null;
+    if (!owner || owner !== page()) return;
     pendingManifest = e.detail.data;
+    pendingLive = true;
+    pendingPage = owner;
     applyManifest();
   });
   // The page's own manifest, at a swap and at a load: a stream's that came
   // first is as new, and stays.
   function takePageManifest() {
-    var el = document.getElementById("library-manifest");
+    var g = grid();
+    if (g) measureSoon();
+    // The pending rows' spacer is sized before the first frame after the
+    // manifest, not one frame later: the page is as tall as it will be.
+    if (g && pendingEl(g)) measureCard(g);
+    // The page shown's own: a kept tab left before it settled holds its
+    // manifest for its return.
+    var el = document.querySelector("#page-body #library-manifest");
     if (!el) return;
     el.remove();
     var data;
@@ -483,15 +1027,160 @@
     } catch (err) {
       return;
     }
-    if (pendingManifest === null) pendingManifest = data;
+    var p = page();
+    if (pendingManifest === null || pendingPage !== p) {
+      pendingManifest = data;
+      pendingLive = false;
+      pendingPage = p;
+    }
     fillProgress = true;
     applyManifest();
   }
+  // A view change (a Sort, a Filter: #library-page swapped whole) keeps the
+  // scroll where it is. htmx inserts the new page before it removes the
+  // old, and Chrome's scroll anchoring then kept the card in view by the
+  // new page's height, and the removal clamped it to the short new page's
+  // foot (QA, 2026-12-08: Sort at 800 landed at 5,741 in half the runs on a
+  // phone). No anchoring for the swap; it is back once the page settled.
+  var unanchored = false;
+  document.addEventListener("htmx:beforeSwap", function (e) {
+    var t = e.detail && e.detail.target;
+    if (!t || t.id !== "library-page" || !e.detail.shouldSwap) return;
+    unanchored = true;
+    document.documentElement.style.overflowAnchor = "none";
+  });
+  document.addEventListener("htmx:afterSettle", function () {
+    if (!unanchored) return;
+    unanchored = false;
+    window.requestAnimationFrame(function () {
+      if (!unanchored) document.documentElement.style.removeProperty("overflow-anchor");
+    });
+  });
   document.addEventListener("htmx:afterSettle", takePageManifest);
+  document.addEventListener("htmx:historyRestore", takePageManifest);
   // A deferred script runs before DOMContentLoaded, and before feedback.js
   // has defined the progress line.
   if (document.readyState === "complete") takePageManifest();
   else document.addEventListener("DOMContentLoaded", takePageManifest);
+
+  /*
+   * A card off screen is as tall as a rendered one (input.css,
+   * [data-library-grid] > [data-ref]): --card-block on the grid is a
+   * rendered card's height, measured here on a card with a year line (the
+   * row height its column shares; with Show Details, one whose details say
+   * something) whenever the grid's width, the poster size or the details
+   * change. A card on screen is read as it is; with none on screen, one is
+   * rendered for the read alone (content-visibility visible, then back).
+   */
+  function measureCard(g) {
+    if (!g) return;
+    var details = document.documentElement.getAttribute("data-library-details") === "shown";
+    // A card on screen is rendered already: read it as it is. Only when
+    // none is (the page scrolled past the first cards) is one rendered for
+    // the read alone.
+    var card = null;
+    var onScreen = false;
+    var view = window.innerHeight;
+    for (var el = g.firstElementChild, k = 0; el && k < 120; el = el.nextElementSibling, k++) {
+      if (!el.querySelector("[data-card-year]")) continue;
+      if (details) {
+        var d = el.querySelector("[data-card-details]");
+        if (!d || !d.textContent.trim()) continue;
+      }
+      var r = el.getBoundingClientRect();
+      if (r.bottom > 0 && r.top < view) {
+        card = el;
+        onScreen = true;
+        break;
+      }
+      card = card || el;
+      if (r.top >= view) break;
+    }
+    card = card || g.firstElementChild;
+    var art = card && card.querySelector("[data-card-art]");
+    var title = card && card.querySelector("[data-card-title]");
+    if (!art || !title || !title.parentElement) return;
+    // The card's row, each card rendered for the read when none is on
+    // screen.
+    var row = rowOf(card);
+    var cvs = row.map(function (c) {
+      return c.style.contentVisibility;
+    });
+    if (!onScreen) {
+      row.forEach(function (c) {
+        c.style.contentVisibility = "visible";
+      });
+    }
+    // The content height: a skipped card's box is the estimate and its
+    // padding (the ring room, top and bottom). A rendered row is as tall as
+    // its tallest card, and the columns' widths are fractional, so each
+    // column's art is snapped to a height of its own (2026-12-09: a phone's
+    // first card read 218.98 where its row stood 219.016, so every row the
+    // fill delivered off screen stood 0.05 px short of the stand-in's, and a
+    // reader at the foot drifted 14 px through the fill). Read at the
+    // layout's own 1/64 px, so a skipped row and a rendered one are the same.
+    var h = 0;
+    row.forEach(function (c) {
+      var a = c.querySelector("[data-card-art]");
+      var t = c.querySelector("[data-card-title]");
+      if (!a || !t || !t.parentElement) return;
+      var own = t.parentElement.getBoundingClientRect().bottom - a.getBoundingClientRect().top;
+      if (own > h) h = own;
+    });
+    h = Math.round(h * 64) / 64;
+    // The pending rows' columns, pitch and tile, from the same layout.
+    if (h > 0 && pendingEl(g)) measurePending(g, card, art, title, h);
+    if (!onScreen) {
+      row.forEach(function (c, i) {
+        c.style.contentVisibility = cvs[i];
+      });
+    }
+    if (!(h > 0)) return;
+    var v = h + "px";
+    if (g.style.getPropertyValue("--card-block") !== v) g.style.setProperty("--card-block", v);
+  }
+  // rowOf is the cards of card's grid row (the cards beside it with its top).
+  function rowOf(card) {
+    var top = card.getBoundingClientRect().top;
+    var row = [card];
+    var el;
+    for (el = card.previousElementSibling; el && el.hasAttribute("data-ref"); el = el.previousElementSibling) {
+      if (Math.abs(el.getBoundingClientRect().top - top) > 1) break;
+      row.unshift(el);
+    }
+    for (el = card.nextElementSibling; el && el.hasAttribute("data-ref"); el = el.nextElementSibling) {
+      if (Math.abs(el.getBoundingClientRect().top - top) > 1) break;
+      row.push(el);
+    }
+    return row;
+  }
+  var measureQueued = false;
+  var sized = null;
+  var sizedGrid = null;
+  function measureSoon() {
+    var g = grid();
+    if (g && g !== sizedGrid && window.ResizeObserver) {
+      // The column width follows the grid's: a new width, a new height.
+      sizedGrid = g;
+      if (!sized) {
+        var lastW = 0;
+        sized = new ResizeObserver(function (entries) {
+          var w = Math.round(entries[entries.length - 1].contentRect.width);
+          if (w === lastW) return;
+          lastW = w;
+          measureSoon();
+        });
+      }
+      sized.disconnect();
+      sized.observe(g);
+    }
+    if (measureQueued) return;
+    measureQueued = true;
+    window.requestAnimationFrame(function () {
+      measureQueued = false;
+      measureCard(grid());
+    });
+  }
 
   /*
    * The kept tab (2026-12-02; owner: "UI caching should be done in the web
@@ -504,14 +1193,37 @@
    * and search as they were, and the manifest is applied. Building Movies
    * again was a request and the fill; putting it back is its layout. One
    * tab is kept. A view change on the tab (a filter, a sort) replaces it as
-   * before, and the browser's Back asks the server as before (htmx's
-   * history cache is not written while a library page is in the document:
-   * #library-page carries hx-history="false", its snapshot was 4 MB).
+   * before. htmx's history cache is not written while a library page is in
+   * the document (#library-page carries hx-history="false", its snapshot
+   * was 4 MB).
+   *
+   * Back returns to the same place (2026-12-08: Back to a scrolled Movies
+   * asked the server, and the grid refilled from the top). The browser's
+   * Back or Forward to the kept tab's URL puts it back as a link does,
+   * without a request and without a new history entry, its scroll restored
+   * before the first frame. htmx's popstate handler is window.onpopstate,
+   * which runs before any listener added later, capture or not (Chromium
+   * 148, measured), so it is wrapped, as modal.js wraps it; a pop that
+   * lands on a sheet's entry ({modal}) or stays on the page shown is not a
+   * navigation and passes. Any other pop that htmx redraws the body for
+   * takes the kept box (and a library tab being left, kept in turn) out of
+   * the document while it does, and puts it back after, so Forward then
+   * Back still finds it. A tab that is not kept is htmx's as before, and
+   * the scroll it was left at (history.state.libraryScroll, written as it
+   * is left) is applied once the fill has made the page tall enough.
    */
   var KEPT_SHELL = ["app-nav", "app-nav-foot", "app-tabbar", "header-find"]; // views.ShellOOB
   var kept = null;
+  // held is the kept box while htmx redraws the body, out of the document.
+  var held = null;
+  // shownURL is the URL of the page shown, which a popstate has already
+  // moved location past.
+  var shownURL = here();
+  function here() {
+    return window.location.pathname + window.location.search;
+  }
   function keepBox() {
-    var box = document.getElementById("page-keep");
+    var box = document.getElementById("page-keep") || held;
     if (!box) {
       box = document.createElement("div");
       box.id = "page-keep";
@@ -526,28 +1238,108 @@
     a.href = url;
     return a.pathname + a.search;
   }
+  // shellNow snapshots the shell as it stands, without htmx's in-flight
+  // marks: it is taken while the link that leaves the tab is still being
+  // requested, and a restored link kept .htmx-request, a request indicator
+  // that never cleared (2026-12-08, the chaos kit's Back).
+  function inFlightClasses() {
+    var c = (window.htmx && window.htmx.config) || {};
+    return [c.requestClass || "htmx-request", c.settlingClass || "htmx-settling", c.swappingClass || "htmx-swapping", c.addedClass || "htmx-added"];
+  }
   function shellNow() {
+    var marks = inFlightClasses();
+    var sel = marks
+      .map(function (c) {
+        return "." + c;
+      })
+      .join(",");
     return KEPT_SHELL.map(function (id) {
       var el = document.getElementById(id);
-      return [id, el ? el.outerHTML : null];
+      if (!el) return [id, null];
+      var copy = el.cloneNode(true);
+      [copy].concat(Array.prototype.slice.call(copy.querySelectorAll(sel))).forEach(function (n) {
+        marks.forEach(function (c) {
+          n.classList.remove(c);
+        });
+        if (n.getAttribute("class") === "") n.removeAttribute("class");
+      });
+      return [id, copy.outerHTML];
     });
   }
-  // keepPage moves the page body's nodes into the box: the kept tab's.
-  function keepPage(body) {
+  // keepPage moves the page body's nodes into the box: the kept tab's. A
+  // fill under way pauses (2026-12-08: the kept Movies kept data-filling
+  // while TV showed, so any document-wide reader of it read true):
+  // data-filling becomes data-fill-paused, no slice runs (a slice checks
+  // that its grid is the one shown) and the pending rows' spacer stays as
+  // it is; restoreKept resumes it from the next undelivered card.
+  function keepPage(body, url) {
     var box = keepBox();
+    discard(box.childNodes);
     box.replaceChildren();
+    var p = page();
+    if (p && p.hasAttribute("data-filling")) {
+      p.removeAttribute("data-filling");
+      p.setAttribute("data-fill-paused", "");
+    }
+    // Its newest manifest goes with it: a stream frame (or its own) still
+    // waiting on an answer in flight, else the one it was filling. Neither
+    // stays behind for the page that comes next (2026-12-09).
+    var manifest = pendingManifest !== null && pendingPage === p ? pendingManifest : fillingPage === p ? filling : null;
     kept = {
-      url: window.location.pathname + window.location.search,
+      url: url || shownURL || here(),
       title: document.title,
       scrollY: window.scrollY,
       shell: shellNow(),
-      manifest: null,
+      manifest: manifest,
+      // Its selection and select mode go with it (data-selecting rides on
+      // the page itself); the page that comes next starts with none.
+      selected: selected,
     };
+    selected = new Set();
+    single = null;
+    // The fill is the kept tab's now; the page that comes next starts its
+    // own, and its navigation owns the progress line. An answer in flight
+    // for it is dropped (its grid is not the one shown) and asked again
+    // when the tab comes back. Its line is given up: a navigation's or a
+    // pop's pending stays, else it ends here (a Back htmx restores from
+    // its cache has none, and the line stayed on the page returned to).
+    if (fillProgress && window.clustarrProgress) window.clustarrProgress.release();
+    filling = null;
+    fillingPage = null;
+    pendingManifest = null;
+    pendingLive = false;
+    pendingPage = null;
+    fillProgress = false;
     var nodes = Array.prototype.slice.call(body.childNodes);
     nodes.forEach(function (n) {
       box.appendChild(n);
     });
+    wrapPop();
   }
+  // discard closes the streams of nodes this script drops for good (a kept
+  // tab another replaces, the page a kept tab is put back over, a stale
+  // box), as htmx closes them on a page it swaps out. The SSE extension
+  // closes a stream at htmx's cleanup, else only at its next message once
+  // its element has left the document, and a tab's stream may send none
+  // for minutes: each tab dropped from the box held one of the six
+  // connections a browser keeps to the server, and from the seventh
+  // library tab every request waited for ever (2026-12-09, the designer's
+  // round 3, chaos desktop seed 2: each press after it stayed on the wire,
+  // its .htmx-request with it; base too).
+  function discard(nodes) {
+    var sel = "[sse-connect], [data-sse-connect]";
+    Array.prototype.slice.call(nodes).forEach(function (n) {
+      if (n.nodeType !== 1 || !window.htmx) return;
+      var streams = Array.prototype.slice.call(n.querySelectorAll(sel));
+      if (n.matches(sel)) streams.unshift(n);
+      streams.forEach(function (el) {
+        window.htmx.trigger(el, "htmx:beforeCleanupElement");
+      });
+    });
+  }
+  // leftScroll is the scroll of the library tab a navigation is leaving,
+  // written into its history entry once htmx has written its own state.
+  var leftScroll = null;
   // Leaving a library tab for another page keeps it.
   document.addEventListener("htmx:beforeSwap", function (e) {
     var d = e.detail;
@@ -558,16 +1350,162 @@
     var to = pathOf(d.requestConfig.path);
     if (to.split("?")[0] === window.location.pathname) return;
     keepPage(d.target);
+    leftScroll = kept.scrollY;
   });
-  // The browser's Back and Forward redraw the whole body (htmx's history),
-  // the kept nodes with it.
-  function forgetKept() {
-    kept = null;
+  function noteScroll(y) {
+    try {
+      var st = history.state && typeof history.state === "object" ? history.state : {};
+      var next = {};
+      for (var k in st) next[k] = st[k];
+      next.libraryScroll = Math.round(y);
+      history.replaceState(next, "");
+    } catch (err) {
+      /* a state the browser will not clone: the scroll is not kept */
+    }
   }
-  document.addEventListener("htmx:historyRestore", forgetKept);
-  document.addEventListener("htmx:historyCacheMissLoad", forgetKept);
-  function keptHere() {
+  document.addEventListener("htmx:beforeHistoryUpdate", function () {
+    if (leftScroll === null) return;
+    noteScroll(leftScroll);
+    leftScroll = null;
+  });
+  ["htmx:pushedIntoHistory", "htmx:replacedInHistory", "htmx:historyRestore"].forEach(function (name) {
+    document.addEventListener(name, function () {
+      leftScroll = null;
+      shownURL = here();
+    });
+  });
+  // The browser's Back and Forward to another page redraw the whole body
+  // (htmx's history): the kept box waits outside it while htmx does, and
+  // comes back after.
+  //
+  // Back never shows an empty page (2026-12-09, the designer's round 3: a
+  // Back off a library tab emptied the page body at the pop and htmx's
+  // answer filled it 65 to 650 ms later, a blank screen). When htmx has the
+  // page in its history cache it redraws the body in the pop's own task, so
+  // the tab is kept there, as before. When it must ask the server (a cache
+  // miss, which every library tab is: none is ever snapshotted), the page
+  // being left stays exactly where it is, under the navigation's line
+  // (#nav-progress, as a link's press shows it), and is kept only when
+  // htmx's answer is in (htmx:historyCacheMissLoad, raised in the answer's
+  // task just before htmx swaps). popWait is that wait: from, the page
+  // shown's URL; leaving, whether it is a library tab; scroll, the scroll
+  // the destination was left at. missXhr is htmx's request for it. popMark
+  // is the marker that keeps htmx from snapshotting the page body a cache
+  // hit's pop has emptied (htmx snapshots the page it leaves at every pop
+  // unless an hx-history="false" element is in the document).
+  var missXhr = null;
+  var popMark = null;
+  var popWait = null;
+  // popLine is whether a pop htmx must ask the server for holds the
+  // navigation's line. feedback.js draws it (window.clustarrProgress, the
+  // only writer of the line's attributes, 2026-12-13, R4-shell-nav-1):
+  // popLineStart starts it, after 150 ms as a press's; popLineEnd ends it,
+  // unless a navigation or the restored tab's fill has taken it over.
+  var popLine = false;
+  function popLineStart() {
+    var prog = window.clustarrProgress;
+    popLine = true;
+    if (prog) prog.start();
+    // The page left may be filling: its fill no longer moves the line,
+    // which is the pop's, indeterminate.
+    if (fillProgress && prog) prog.release();
+    fillProgress = false;
+  }
+  function popLineEnd() {
+    if (!popLine) return;
+    popLine = false;
+    if (window.clustarrProgress) window.clustarrProgress.end();
+  }
+  // dropMiss forgets a pop still waiting on htmx's answer: a later pop, a
+  // press or a kept tab put back replaces it. It answers whether one was.
+  function dropMiss() {
+    var was = popWait !== null || missXhr !== null;
+    if (missXhr) missXhr.abort();
+    missXhr = null;
+    popWait = null;
+    popLineEnd();
+    return was;
+  }
+  // htmxCached is whether htmx's history cache holds path: htmx then
+  // restores it in the pop's task. The cache's keys are htmx's own
+  // (pathname and search, a trailing slash dropped).
+  function htmxCached(path) {
+    var c = (window.htmx && window.htmx.config) || {};
+    if (c.historyEnabled === false || c.historyCacheSize <= 0) return false;
+    var key = path === "/" ? path : path.replace(/\/+$/, "");
+    try {
+      var raw = window.localStorage.getItem("htmx-history-cache");
+      return !!raw && raw.indexOf('"url":' + JSON.stringify(key) + ",") >= 0;
+    } catch (err) {
+      return false;
+    }
+  }
+  document.addEventListener("htmx:historyCacheMiss", function (e) {
+    missXhr = (e.detail && e.detail.xhr) || null;
+    if (!missXhr) return;
+    // No answer at all (the network): the page left stays, its line ends.
+    var xhr = missXhr;
+    xhr.addEventListener("error", function () {
+      if (missXhr !== xhr) return;
+      missXhr = null;
+      popWait = null;
+      popLineEnd();
+    });
+  });
+  // holdBox takes the kept box out of the document while htmx redraws the
+  // body: the box, else htmx would discard it with the body's content.
+  function holdBox() {
     var box = document.getElementById("page-keep");
+    if (box && box.querySelector("#library-page")) {
+      held = box;
+      box.remove();
+    }
+  }
+  // htmx's answer for a pop is in, and htmx swaps it in this task: the page
+  // left is kept now, and the box held, at the last moment.
+  document.addEventListener("htmx:historyCacheMissLoad", function (e) {
+    var w = popWait;
+    popWait = null;
+    if (e.detail && e.detail.xhr === missXhr) missXhr = null;
+    var body = document.getElementById("page-body");
+    if (w && w.leaving && body && page()) keepPage(body, w.from);
+    if (!held) holdBox();
+    if (!held) kept = null;
+    if (w) pendingScroll = w.scroll;
+  });
+  function rehome() {
+    missXhr = null;
+    popWait = null;
+    if (popMark) {
+      popMark.remove();
+      popMark = null;
+    }
+    if (!held) return false;
+    var box = held;
+    held = null;
+    var stale = document.getElementById("page-keep");
+    if (stale && stale !== box) {
+      discard([stale]);
+      stale.remove();
+    }
+    document.body.appendChild(box);
+    return true;
+  }
+  document.addEventListener("htmx:historyRestore", function () {
+    if (!rehome()) kept = null;
+    popLineEnd();
+  });
+  // An error answer to a pop is shown as a failed navigation is: loaded
+  // whole, as boost.js loads a press's (the page left stays meanwhile).
+  ["htmx:historyCacheMissLoadError", "htmx:historyCacheMissError"].forEach(function (name) {
+    document.addEventListener(name, function () {
+      rehome();
+      popLineEnd();
+      window.location.reload();
+    });
+  });
+  function keptHere() {
+    var box = document.getElementById("page-keep") || held;
     if (kept && !(box && box.querySelector("#library-page"))) kept = null;
     return kept;
   }
@@ -575,34 +1513,59 @@
   window.clustarrKeptURL = function () {
     return keptHere() ? kept.url : null;
   };
-  // A navigation to the kept tab's URL puts it back instead.
   document.addEventListener("htmx:beforeRequest", function (e) {
     var d = e.detail;
-    if (!keptHere() || !d || !d.target || d.target.id !== "page-body") return;
+    if (!d || !d.target || d.target.id !== "page-body") return;
     var h = d.requestConfig && d.requestConfig.headers;
     if (h && h["HX-Preloaded"] === "true") return;
-    if (!d.requestConfig || pathOf(d.requestConfig.path) !== kept.url) return;
+    // A press while a pop waits on htmx's answer: the press is the
+    // navigation now, and htmx's late answer must not cover its page. A
+    // redraw of the page shown (#page-refresh) waits for the pop's page.
+    if (popWait !== null || missXhr !== null) {
+      if (d.requestConfig && d.requestConfig.elt && d.requestConfig.elt.id === "page-refresh") {
+        e.preventDefault();
+        return;
+      }
+      dropMiss();
+    }
+    // A navigation to the kept tab's URL puts it back instead.
+    if (!keptHere() || !d.requestConfig || pathOf(d.requestConfig.path) !== kept.url) return;
     e.preventDefault();
-    restoreKept(d.requestConfig.elt);
+    restoreKept(d.requestConfig.elt, false);
   });
-  function restoreKept(elt) {
+  // restoreKept puts the kept tab back: pushed as a link's navigation, or
+  // in place of a Back or Forward (pop), which has moved the URL already.
+  function restoreKept(elt, pop) {
     var body = document.getElementById("page-body");
     var box = keepBox();
     if (!body || !kept) return;
     var back = kept;
     var incoming = Array.prototype.slice.call(box.childNodes);
+    // A pop still waiting on htmx is over: this is the page now.
+    var waited = dropMiss();
+    // A request of the page being left still in flight is dropped
+    // (boost.js and navcache.js number navigations).
+    document.dispatchEvent(new CustomEvent("clustarr:navigation", { bubbles: true, detail: { url: back.url, kept: true } }));
+    // The tab coming back leaves the box first, so what keepPage drops
+    // from it for good is never this tab.
+    box.replaceChildren();
     // The page shown now: kept in turn if it is a library tab, else gone
-    // (htmx stops its polls and streams once they leave the document).
+    // (htmx stops its polls once they leave the document; discard closes
+    // its streams).
     if (page()) {
+      if (!pop && !waited) noteScroll(window.scrollY);
       keepPage(body);
     } else {
       kept = null;
+      discard(body.childNodes);
       body.replaceChildren();
-      box.replaceChildren();
     }
     incoming.forEach(function (n) {
       body.appendChild(n);
     });
+    // Its own selection, and select mode with it (on the page).
+    selected = back.selected || new Set();
+    single = null;
     back.shell.forEach(function (pair) {
       var el = document.getElementById(pair[0]);
       if (!el || !pair[1]) return;
@@ -614,16 +1577,121 @@
       if (window.htmx) window.htmx.process(fresh);
     });
     document.title = back.title;
-    history.pushState({ htmx: true }, "", back.url);
+    if (!pop) history.pushState({ htmx: true }, "", back.url);
+    shownURL = back.url;
+    pendingScroll = null;
+    // A paused fill resumes: data-filling is back before the page's scripts
+    // and the scroll, and the pending rows' spacer holds the height for it.
+    var shown = page();
+    if (shown && shown.hasAttribute("data-fill-paused")) {
+      shown.removeAttribute("data-fill-paused");
+      if (back.manifest !== null) shown.setAttribute("data-filling", "");
+      else removePending(grid());
+    }
     // The page's scripts follow a settled navigation (the title bar, the
-    // A-Z bar, the selection, the options); then the scroll it was left at.
+    // A-Z bar, the selection, the options); then the scroll it was left
+    // at, in this task, before the first frame.
     if (window.htmx) window.htmx.trigger(body, "htmx:afterSettle", { target: body, elt: body, requestConfig: { elt: elt, target: body } });
-    window.scrollTo(0, back.scrollY);
+    window.scrollTo({ top: back.scrollY, left: 0, behavior: "instant" });
     if (back.manifest !== null) {
       pendingManifest = back.manifest;
+      pendingLive = true;
+      pendingPage = shown;
+      fillProgress = true;
       applyManifest();
     }
   }
+
+  // pendingScroll is a Back's scroll for a tab that was not kept: htmx
+  // redraws it from the server and the fill grows it; the scroll is applied
+  // once the page is tall enough to show it, never before, and the reader's
+  // own scrolling meanwhile cancels it.
+  var pendingScroll = null;
+  function applyPendingScroll(done) {
+    if (pendingScroll === null) return;
+    var doc = document.documentElement;
+    if (done || doc.scrollHeight >= pendingScroll + window.innerHeight) {
+      var y = pendingScroll;
+      pendingScroll = null;
+      window.scrollTo({ top: y, left: 0, behavior: "instant" });
+    }
+  }
+  ["wheel", "touchmove"].forEach(function (name) {
+    window.addEventListener(
+      name,
+      function () {
+        pendingScroll = null;
+      },
+      { passive: true }
+    );
+  });
+
+  function onPop(e) {
+    var st = e.state;
+    var to = here();
+    // A sheet's entry (modal.js): not a navigation.
+    if (st && st.modal) return false;
+    // A pop before the last pop's answer came: that answer is not wanted.
+    // Back onto the page still shown (Forward, then Back) leaves it there.
+    var w = popWait;
+    if (w || missXhr) dropMiss();
+    if (w && to === w.from) {
+      shownURL = to;
+      return true;
+    }
+    // A pop that leaves the page where it is (a sheet closing): not a
+    // navigation.
+    if (to === shownURL) return false;
+    if (keptHere() && to === kept.url) {
+      restoreKept(null, true);
+      return true;
+    }
+    if (!st || !st.htmx) return false;
+    var body = document.getElementById("page-body");
+    var leaving = !!(page() && body);
+    var scroll = typeof st.libraryScroll === "number" ? st.libraryScroll : null;
+    if (!htmxCached(to)) {
+      // htmx asks the server: the page shown stays until its answer.
+      popWait = { from: shownURL, leaving: leaving, scroll: scroll };
+      pendingScroll = null;
+      popLineStart();
+      return false;
+    }
+    // htmx redraws the whole body in this task: the kept box, and the
+    // library tab being left (kept in turn), wait outside it.
+    if (leaving) keepPage(body);
+    holdBox();
+    if (held && leaving) {
+      // The page body is empty now: htmx must not keep it as the left
+      // page's snapshot (it keeps none of a library page).
+      popMark = document.createElement("i");
+      popMark.hidden = true;
+      popMark.setAttribute("hx-history", "false");
+      document.body.appendChild(popMark);
+    }
+    pendingScroll = scroll;
+    shownURL = to;
+    return false;
+  }
+  var popWrapped = false;
+  function wrapPop() {
+    if (popWrapped) return;
+    var prev = window.onpopstate;
+    if (!prev) return; // htmx has not started yet: the next keep wraps
+    popWrapped = true;
+    var w = function (e) {
+      if (!onPop(e) && prev) prev.call(window, e);
+    };
+    w.__kept = true;
+    window.onpopstate = w;
+  }
+  // After htmx's start (and modal.js's, which wraps it too), for a Back to
+  // a tab that is not kept.
+  function startPop() {
+    setTimeout(wrapPop, 0);
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", startPop);
+  else startPop();
 
   // Dialogs opened from the Filter menu and the chips, and builder rows.
   document.addEventListener("click", function (e) {
@@ -639,16 +1707,9 @@
       }, 0);
       return;
     }
-    // A menu row that submits a form beside the menu (an item's "…").
-    var submitter = e.target.closest("[data-submit-form]");
-    if (submitter) {
-      e.preventDefault();
-      var form = document.getElementById(submitter.getAttribute("data-submit-form"));
-      setTimeout(function () {
-        if (form && form.requestSubmit) form.requestSubmit();
-      }, 0);
-      return;
-    }
+    // A menu row that submits a form is the Options listener's, below: one
+    // press, one request (2026-12-08: a second listener here posted every
+    // "…" row and Rescan Library twice).
     var remove = e.target.closest("[data-filter-remove]");
     if (remove) {
       e.preventDefault();
@@ -677,7 +1738,7 @@
     store(FILTERS_KEY, JSON.stringify(all));
   }
   function renderSaved() {
-    document.querySelectorAll("[data-saved-filters]").forEach(function (box) {
+    shownAll("[data-saved-filters]").forEach(function (box) {
       var tab = box.getAttribute("data-tab");
       var tpl = box.nextElementSibling;
       if (!tpl || !tpl.matches("template[data-saved-filter-template]")) return;
@@ -763,7 +1824,7 @@
     }
   }
   function sizeItem(key) {
-    return document.querySelector('[data-poster-size="' + key + '"]');
+    return shownOne('[data-poster-size="' + key + '"]');
   }
   function setChecked(item, checked) {
     if (!item) return;
@@ -773,21 +1834,41 @@
     var indicator = item.querySelector(":scope > span > span[aria-hidden]");
     if (indicator) indicator.hidden = !checked;
   }
+  // A poster size is a column width from 40rem (data-width, the grid's
+  // auto-fill) and a column count under it (data-cols: Small 4, Medium 3,
+  // Large 2, as Photos on iPhone; 2026-12-13, the designer's round 3,
+  // R3-grids-other-2: the three widths all clamped to a phone's three
+  // columns). Both ride on <html>, as the details do, so a swap or a kept
+  // tab put back never draws a frame at the default. A change raises
+  // clustarr:grid-layout on the grid: jump.js counts its columns again.
   function applySize(key) {
     var item = sizeItem(key);
     var width = item && item.getAttribute("data-width");
     if (!width) return;
-    document.documentElement.style.setProperty("--library-poster-width", width);
-    document.querySelectorAll("[data-poster-size]").forEach(function (other) {
+    var root = document.documentElement.style;
+    var cols = item.getAttribute("data-cols") || "";
+    var changed = root.getPropertyValue("--library-poster-width") !== width || root.getPropertyValue("--library-cols") !== cols;
+    if (root.getPropertyValue("--library-poster-width") !== width) root.setProperty("--library-poster-width", width);
+    if (!cols) root.removeProperty("--library-cols");
+    else if (root.getPropertyValue("--library-cols") !== cols) root.setProperty("--library-cols", cols);
+    measureSoon();
+    var g = grid();
+    if (changed && g) g.dispatchEvent(new CustomEvent("clustarr:grid-layout", { bubbles: true }));
+    shownAll("[data-poster-size]").forEach(function (other) {
       setChecked(other, other === item);
     });
   }
   // The details are off unless the reader turned them on (2026-11-28, the
   // Liquid Glass redesign: a card is its art, title and year).
   function applyDetails(show) {
-    if (show) document.documentElement.setAttribute("data-library-details", "shown");
-    else document.documentElement.removeAttribute("data-library-details");
-    setChecked(document.querySelector('[data-library-option="details"]'), show);
+    var d = document.documentElement;
+    var changed = (d.getAttribute("data-library-details") === "shown") !== show;
+    if (show) d.setAttribute("data-library-details", "shown");
+    else d.removeAttribute("data-library-details");
+    measureSoon();
+    var g = grid();
+    if (changed && g) g.dispatchEvent(new CustomEvent("clustarr:grid-layout", { bubbles: true }));
+    setChecked(shownOne('[data-library-option="details"]'), show);
   }
   function applyOptions() {
     var size = stored(SIZE_KEY);
@@ -801,6 +1882,19 @@
     store(SIZE_KEY, e.detail.value);
     applySize(e.detail.value);
   });
+  // Sort and Filter are exclusive choices (2026-12-13, the designer's round
+  // 3, R3-lens-input-8): the vendored menubar radio items (menuitemradio,
+  // aria-checked, one checked a group), each carrying its view's swap of
+  // #library-page (hx-get, which htmx sends at the press, as it did for the
+  // links they were). A radio item keeps its menu open; a choice that
+  // changes the view closes it, as an item press does, by the vendored
+  // dismissal's own Escape (focus back on the trigger).
+  document.addEventListener("menubar-value-change", function (e) {
+    var group = e.target.closest && e.target.closest("[data-view-choices]");
+    if (!group || !e.detail) return;
+    var item = group.querySelector('[data-templ-value="' + CSS.escape(e.detail.value || "") + '"]');
+    (item || group).dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+  });
   document.addEventListener("menubar-checked-change", function (e) {
     var item = e.target.closest && e.target.closest('[data-library-option="details"]');
     if (!item || !e.detail) return;
@@ -808,11 +1902,13 @@
     applyDetails(e.detail.checked);
   });
 
-  // A menu item that submits a form (the Options menu's Rescan Library).
+  // A menu row that submits a form beside the menu (the Options menu's
+  // Rescan Library, an item's "…" rows): the only listener for them.
   document.addEventListener("click", function (e) {
     var item = e.target.closest && e.target.closest("[data-submit-form]");
     if (!item || item.hasAttribute("data-disabled") || item.getAttribute("aria-disabled") === "true") return;
-    var form = document.getElementById(item.getAttribute("data-submit-form"));
+    e.preventDefault();
+    var form = byId(item.getAttribute("data-submit-form"));
     if (form && form.requestSubmit) form.requestSubmit();
   });
 

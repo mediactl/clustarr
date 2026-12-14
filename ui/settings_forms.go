@@ -209,17 +209,26 @@ func (s *Server) listChoices(ctx context.Context, ref forms.Ref) []forms.Option 
 			name(p.GetId())
 		}
 	case forms.RefIndexerDefinitions:
-		for _, d := range s.listIndexerDefinitions(ctx) {
-			st := d.GetState()
-			id := cmp.Or(st.GetId(), d.GetId())
-			label := cmp.Or(st.GetName(), d.GetId())
-			if t := camel(st.GetType()); t != "" {
-				label += " (" + t + ")"
-			}
-			opts = append(opts, forms.Option{Value: id, Label: label})
-		}
+		opts = definitionOptions(s.listIndexerDefinitions(ctx))
 	}
+	sortChoices(opts)
+	return opts
+}
+
+// sortChoices orders choices by their labels, as a menu lists them.
+func sortChoices(opts []forms.Option) {
 	sort.Slice(opts, func(i, j int) bool { return strings.ToLower(opts[i].Label) < strings.ToLower(opts[j].Label) })
+}
+
+// definitionOptions offer each definition by its own id under its name
+// alone: the Picker sheet says its language and privacy beside it
+// (definitionHints), and the pop-up row shows this label.
+func definitionOptions(defs []*pb.IndexerDefinition) []forms.Option {
+	opts := make([]forms.Option, 0, len(defs))
+	for _, d := range defs {
+		st := d.GetState()
+		opts = append(opts, forms.Option{Value: cmp.Or(st.GetId(), d.GetId()), Label: cmp.Or(st.GetName(), d.GetId())})
+	}
 	return opts
 }
 
@@ -245,6 +254,7 @@ func (s *Server) formPage(r *http.Request, k forms.Kind, root *schema.Field, mod
 		page.Action = "/settings/new/" + k.Slug
 	} else {
 		page.Action, page.DeleteAction = formAction(k, sub.namespace, sub.name)
+		page.ReadOnly = builtIn(sub.spec)
 	}
 	status := http.StatusOK
 	if err != nil {
@@ -253,6 +263,14 @@ func (s *Server) formPage(r *http.Request, k forms.Kind, root *schema.Field, mod
 		logging.FromContext(r.Context()).Error("settings form rejected", "kind", k.Kind, "err", err, "code", page.ErrorCode)
 	}
 	return page, status
+}
+
+// builtIn reports whether a stored spec is a built-in one (a quality
+// profile the chart ships): its CEL rule refuses every change, so its sheet
+// is read-only (R3-settings-5).
+func builtIn(spec map[string]any) bool {
+	b, _ := spec["builtIn"].(bool)
+	return b
 }
 
 // renderForm answers a settings form (owner, 2026-11-17: adding or
@@ -487,6 +505,95 @@ func (s *Server) handleSettingsDefinition(w http.ResponseWriter, r *http.Request
 	if err := views.FormControls(controls).Render(r.Context(), w); err != nil {
 		logging.FromContext(r.Context()).Error("render definition section", "err", err)
 	}
+}
+
+// handleSettingsChoices answers a long choice's Picker sheet (style guide
+// §4.5.4 Picker; R1-settings-2, 2026-12-08): a settings select of more
+// than views.PickerOver options is a pop-up row whose press loads this
+// into the form sheet's #settings-picker. The choices are the ones the
+// kind's form builds for the field; "current" is the value the form holds,
+// checked.
+func (s *Server) handleSettingsChoices(w http.ResponseWriter, r *http.Request) {
+	k, root, ok := s.routeForm(w, r, r.PathValue("kind"))
+	if !ok {
+		return
+	}
+	ctx := r.Context()
+	name := r.PathValue("field")
+	// Only this field's live objects are listed (the form lists every
+	// reference's), a definition list once for its options and its hints.
+	var (
+		choices forms.Choices
+		hints   map[string]string
+	)
+	switch ref, isRef := k.Refs[name]; {
+	case ref == forms.RefIndexerDefinitions:
+		defs := s.listIndexerDefinitions(ctx)
+		opts := definitionOptions(defs)
+		sortChoices(opts)
+		choices, hints = forms.Choices{ref: opts}, definitionHints(defs)
+	case isRef:
+		choices = forms.Choices{ref: s.listChoices(ctx, ref)}
+	}
+	form := forms.Build(k, root, nil, choices, forms.ModeNew)
+	c, found := formControl(form, name)
+	if !found || c.Type != forms.ControlSelect {
+		notFound(w, r)
+		return
+	}
+	p := views.SettingsPicker{Name: name, Label: c.Label, Current: r.URL.Query().Get("current")}
+	for _, o := range c.Options {
+		// One unset presentation (R3-settings-14): an optional field's
+		// unset choice is its first row, "None"; a required field has no
+		// such row and its pop-up row reads "Choose…" until chosen.
+		if o.Value == "" && c.Required {
+			continue
+		}
+		name := cmp.Or(o.Label, o.Value)
+		if o.Value == "" {
+			name = forms.NoneLabel
+		}
+		p.Choices = append(p.Choices, views.PickerChoice{Value: o.Value, Name: name, Hint: hints[o.Value], When: o.When})
+	}
+	s.renderModal(w, r, views.SettingsPickerSheet(p))
+}
+
+// formControl finds the form's top-level control named name.
+func formControl(form *forms.Form, name string) (forms.Control, bool) {
+	for _, sec := range form.Sections {
+		for _, c := range sec.Controls {
+			if c.Name == name {
+				return c, true
+			}
+		}
+	}
+	return forms.Control{}, false
+}
+
+// definitionHints are what a Picker row says beside a definition's name:
+// its language and privacy ("en-US · Public"), by the id it is offered by.
+func definitionHints(defs []*pb.IndexerDefinition) map[string]string {
+	out := make(map[string]string, len(defs))
+	for _, d := range defs {
+		st := d.GetState()
+		var parts []string
+		if l := st.GetLanguage(); l != "" {
+			parts = append(parts, l)
+		}
+		if t := privacyWord(st.GetType()); t != "" {
+			parts = append(parts, t)
+		}
+		out[cmp.Or(st.GetId(), d.GetId())] = strings.Join(parts, " · ")
+	}
+	return out
+}
+
+// privacyWord is a definition's privacy as the picker says it.
+func privacyWord(t pb.DefinitionType) string {
+	if t == pb.DefinitionType_DEFINITION_TYPE_SEMI_PRIVATE {
+		return "Semi-Private"
+	}
+	return word(t)
 }
 
 // pruneDefaults drops from a decoded Indexer spec the settings that only

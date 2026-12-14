@@ -20,13 +20,36 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 /* Modal forms (2026-11-17). The dialog guard (gutter, max-height, own scroll, min-width: 0 on children)
    and the toast viewport's z-index are input.css's. */
 /* A confirm over an open dialog: one scrim is enough, and what it asks about stays readable.
-   html[data-with-dialog] is views.pageFacts' (input.css's head, "Cheap :has"). */
-html[data-with-dialog] [data-slot="alert-dialog-overlay"] {
+   modal.js marks the alert's own scrim (data-over-sheet) as it presents over a sheet. It was
+   `html[data-with-dialog] [data-slot=alert-dialog-overlay]`: Chrome keys an invalidation by the
+   attribute's name, not its value, so every open and close of a sheet restyled every [data-slot]
+   element of the page (20,470 of Channels, 0.7-0.9 s; 2026-12-08, R2-overlay-B1). */
+[data-slot="alert-dialog-overlay"][data-over-sheet] {
   background-color: rgba(0, 0, 0, 0.3);
   backdrop-filter: none;
 }
-/* A link whose dialog is on its way. */
-[data-modal-open][aria-busy="true"] { opacity: 0.6; pointer-events: none; }
+/* A sheet's opener while its answer is on the way (style guide §4.5.4, Presenting): dimmed in the
+   tap's own frame and deaf until it lands. One look for every opener of every sheet region and verb:
+   modal.js marks it data-opening (with aria-busy) in the tap's task (R3-overlay-B2; it was a list of
+   opener hooks here and a second rule for the Definition row). Important: the glass control's press
+   rule names `#library-page > [data-toolbar]` in its :is(), so its :active transition (opacity over
+   --dur-2) outranks any selector without an id, and the '+' eased to .45 over 150 ms. */
+[data-opening] { opacity: 0.45 !important; pointer-events: none; transition: none !important; }
+/* The sheet that lands in its pending frame (views.SheetPending) takes the frame's place: no second
+   slide or zoom, its scrim already there -- its starting style is its resting one, so there is no
+   entering transition (at every tier and under reduced motion; input.css's off states; never
+   important, which would beat the detent's animation in its first frame). When it
+   stands at another height than the frame, it glides from the frame's bar to its own (modal.js sets
+   --sheet-detent-from). Its close is a normal close (data-closed lifts this). */
+[data-slot="dialog-content"][data-instant][data-starting-style]:not([data-closed]),
+[data-slot="dialog-overlay"][data-instant][data-starting-style]:not([data-closed]) { opacity: 1; transform: none; }
+[data-slot="dialog-content"][data-instant][data-detent]:not([data-closed]) { animation: sheet-detent var(--dur-3) var(--ease-sheet); }
+@keyframes sheet-detent {
+  from { transform: translateY(var(--sheet-detent-from, 0px)); }
+}
+/* The pending frame's body: the vendored spinner, centred, 24 px, --label-2. */
+[data-sheet-pending-body] { display: grid; place-items: center; height: 10rem; color: var(--label-2); }
+[data-sheet-pending-body] [data-slot="spinner"] { width: 1.5rem; height: 1.5rem; }
 
 /* A form dialog: pinned header, scrolling body, pinned footer. */
 [data-slot="dialog-content"][data-form-dialog] {
@@ -39,7 +62,7 @@ html[data-with-dialog] [data-slot="alert-dialog-overlay"] {
 [data-slot="dialog-content"][data-form-dialog="xl"] { max-width: 72rem; }
 /* The sheet's bars hold steady over the form scrolling between them (2026-11-28). */
 [data-form-dialog] > [data-slot="dialog-header"] {
-  flex: none; padding: 0.625rem 0.75rem; gap: 0.25rem; border-bottom: 0;
+  flex: none; padding: 0.625rem var(--sheet-bar-px); gap: 0.25rem; border-bottom: 0;
   background: linear-gradient(to bottom, rgba(28, 28, 32, 0.92), rgba(28, 28, 32, 0.78));
   box-shadow: inset 0 calc(-1 * var(--hairline)) 0 var(--separator);
 }
@@ -57,34 +80,43 @@ html[data-with-dialog] [data-slot="alert-dialog-overlay"] {
   box-shadow: inset 0 var(--hairline) 0 var(--separator);
 }
 [data-form-dialog] [data-modal-extra] { display: flex; gap: 0.5rem; margin-right: auto; }
-/* A phone: a page sheet from the bottom. sm is as tall as its content; md and lg fill the sheet, so a
-   section a choice shows or hides does not move its top edge. Its top clears --sat: the status bar, and
-   in the installed iPhone app the blur iOS lays below it (input.css, --pocket-clear). */
+/* A phone: the floating sheet of input.css ("Sheets and dialogs": 8 from three edges, foot corners
+   --sheet-foot-r, the slide), every size as tall as its content up to the large detent (2026-12-08;
+   md, lg and xl were forced to the full height, 300 px of empty glass under a short form). The last
+   thing in the sheet clears the home indicator: the footer, or the body when there is none. */
 @media (max-width: 639.98px) {
   [data-slot="dialog-content"][data-form-dialog] {
-    top: auto; right: 0.5rem; bottom: calc(0.5rem + env(safe-area-inset-bottom)); left: 0.5rem; translate: none;
-    width: auto; max-width: none; max-height: calc(100dvh - 3.5rem - var(--sat));
-    border-radius: var(--radius-3xl);
-    --tw-enter-scale: 1; --tw-exit-scale: 1; --tw-enter-translate-y: 100%; --tw-exit-translate-y: 100%;
+    top: auto; right: 0.5rem; bottom: 0.5rem; left: 0.5rem; translate: none;
+    width: auto; max-width: none; height: auto; max-height: calc(100dvh - var(--sheet-top) - 0.5rem);
+    border-radius: var(--radius-3xl) var(--radius-3xl) var(--sheet-foot-r) var(--sheet-foot-r);
   }
-  [data-slot="dialog-content"][data-form-dialog="md"],
-  [data-slot="dialog-content"][data-form-dialog="lg"],
-  [data-slot="dialog-content"][data-form-dialog="xl"] { height: calc(100dvh - 3.5rem - var(--sat)); }
-  [data-form-dialog] > [data-slot="dialog-header"] { padding: 1.25rem 0.75rem 0.75rem; }
-  [data-form-dialog] > [data-modal-body] { padding: 1rem; }
-  [data-form-dialog] > [data-slot="dialog-footer"] { padding: 0.75rem 1rem max(0.75rem, env(safe-area-inset-bottom)); }
+  [data-form-dialog] > [data-slot="dialog-header"] { padding: 1.25rem var(--sheet-bar-px) 0.75rem; }
+  [data-form-dialog] > [data-modal-body] { padding: 1rem 1rem max(1rem, var(--sab)); }
+  [data-form-dialog] > [data-modal-body]:not(:last-child) { padding-bottom: 1rem; }
+  [data-form-dialog] > [data-slot="dialog-footer"] { padding: 0.75rem 1rem max(0.75rem, var(--sab)); }
 }
-/* A short landscape screen (883x412): full height, the dialog's own width, tighter bars. */
+/* A short landscape screen (874x402): a centred floating card, never a slab -- 8 off the foot and
+   the top, its width inside the sensor and corner insets, radius 28 all round; it slides as the
+   portrait sheet does (centred by margins, so the slide's translate is its own). */
 @media (max-height: 32rem) and (min-width: 640px) {
   [data-slot="dialog-content"][data-form-dialog] {
-    top: 0; translate: -50% 0; height: 100dvh; max-height: 100dvh; border-radius: 0;
+    top: auto; bottom: 0.5rem; left: 0; right: 0; margin-inline: auto; translate: none;
+    height: auto; max-height: calc(100dvh - 1rem);
+    width: calc(100% - env(safe-area-inset-left) - env(safe-area-inset-right) - 1rem); /* capped by the size's max-width */
+    border-radius: var(--radius-2xl);
   }
-  [data-form-dialog] > [data-slot="dialog-header"] { padding-block: 0.625rem; }
-  [data-form-dialog] > [data-slot="dialog-footer"] { padding-block: 0.5rem; }
+  /* It slides up from below its foot and back down as the portrait sheet does: a transition from the
+     off state (input.css, "Sheets and dialogs"), --dur-4 in and --dur-3 out on the sheet curve. */
+  [data-slot="dialog-content"][data-form-dialog], [data-slot="dialog-overlay"] { transition-duration: var(--dur-4); transition-timing-function: var(--ease-sheet); }
+  [data-slot="dialog-content"][data-form-dialog][data-ending-style], [data-slot="dialog-overlay"][data-ending-style] { transition-duration: var(--dur-3); }
+  [data-slot="dialog-content"][data-form-dialog]:is([data-starting-style], [data-ending-style], [data-closed]) { opacity: 1; transform: translateY(calc(100% + 0.5rem)); }
+  [data-form-dialog] > [data-slot="dialog-header"] { padding-block: 0.5rem; }
+  [data-form-dialog] > [data-slot="dialog-header"] [data-slot="dialog-description"] { -webkit-line-clamp: 1; }
+  [data-form-dialog] > [data-modal-body] { padding-bottom: max(0.75rem, var(--sab)); }
+  [data-form-dialog] > [data-modal-body]:not(:last-child) { padding-bottom: 1.25rem; }
+  [data-form-dialog] > [data-slot="dialog-footer"] { padding-block: 0.5rem max(0.75rem, var(--sab)); }
 }
-@media (prefers-reduced-motion: reduce) {
-  [data-slot="dialog-content"][data-form-dialog] { --tw-enter-translate-y: 0; --tw-exit-translate-y: 0; }
-}
+/* Under reduced motion it fades instead (§12): input.css's reduced-motion rule, which is important. */
 
 /* The sheet's last row: Delete, centred, in red, a platter of its own. */
 [data-modal-danger] { display: flex; flex-direction: column; margin-top: 1.75rem; }
@@ -95,8 +127,21 @@ html[data-with-dialog] [data-slot="alert-dialog-overlay"] {
 }
 [data-modal-danger] :is([data-slot="button"], .group\/button):hover { background: var(--platter-hover); }
 [data-modal-danger] :is([data-slot="button"], .group\/button) svg { display: none; }
+/* A sheet's command row: one action alone in its platter, centred, plain
+   tint, Body 400, the Delete row's height (Edit N Channels' Copy N Stream
+   URLs; R1-livetv-4). */
+[data-sheet-group] > [data-sheet-action]:is([data-slot="button"], .group\/button) {
+  width: calc(100% + 2rem); height: 2.75rem; margin-inline: -1rem; padding: 0 1rem; justify-content: center;
+  border-radius: var(--radius-lg); background: transparent; box-shadow: none;
+  color: var(--tint); font-weight: 400; font-size: var(--fs-body); --tracking: var(--ls-body);
+}
+[data-sheet-group] > [data-sheet-action]:is([data-slot="button"], .group\/button):hover { background: var(--platter-hover); }
 /* The navigation bar's Save is a compact prominent capsule. */
-[data-sheet-bar] [type="submit"] { height: var(--ctl-h); padding-inline: var(--ctl-px-sm); }
+[data-sheet-bar] [type="submit"] { height: var(--ctl-h); padding-inline: var(--sheet-bar-end-px); }
+/* Its word while its form is on its way ("Adding…", views.SheetProps.SubmitBusy; modal.js sets
+   aria-busy on the verb from the form's request to its answer). */
+[data-sheet-bar] [type="submit"]:not([aria-busy="true"]) > [data-verb-busy],
+[data-sheet-bar] [type="submit"][aria-busy="true"] > [data-verb-idle] { display: none; }
 
 /* The form body (2026-11-28): a section is a grouped platter, its fields one
    column, a hairline between; a read-only value reads as text; a switch row
@@ -105,6 +150,12 @@ html[data-with-dialog] [data-slot="alert-dialog-overlay"] {
 [data-settings-form] [data-slot="field-group"] > * { grid-column: 1 / -1 !important; }
 [data-settings-form] [data-slot="field-group"] > [data-field] { padding-block: 0.75rem; }
 [data-settings-form] [data-slot="field-group"] > [data-field] + [data-field] { box-shadow: inset 0 var(--hairline) 0 var(--separator); }
+/* A check group, a row list and a map are group rows as a field is (R4-collections-users-7): the
+   caption of "Kinds" stands .75rem under the platter's top as Name's label does. */
+[data-settings-form] [data-slot="field-group"] > :is([data-checks], [data-rows], [data-map]) { padding-block: 0.75rem; }
+[data-settings-form] [data-slot="field-group"] > :is([data-field], [data-checks], [data-rows], [data-map]) + :is([data-checks], [data-rows], [data-map]),
+[data-settings-form] [data-slot="field-group"] > :is([data-checks], [data-rows], [data-map]) + [data-field] { box-shadow: inset 0 var(--hairline) 0 var(--separator); }
+
 [data-settings-form] [data-slot="input"][readonly] {
   background: transparent; padding-inline: 0; color: var(--label-2); box-shadow: none; border-color: transparent; min-height: 0; height: auto;
 }
@@ -129,22 +180,55 @@ html[data-with-dialog] [data-slot="alert-dialog-overlay"] {
 /* Custom Filter's conditions stand in its group as the group's rows. */
 [data-filter-group] [data-filter-rows] > [data-filter-row] { padding-block: 0.75rem; }
 [data-filter-group] [data-filter-rows] > [data-filter-row] + [data-filter-row] { box-shadow: inset 0 var(--hairline) 0 var(--separator); }
+/* Add Condition is the group's last row, and the hairline over it parts it
+   from the last condition: a filter with no condition draws none (owner,
+   2026-12-08). The conditions' wrapper is display: contents and always
+   there, so the group's "every row after the first" rule cannot tell. */
+[data-filter-group] > [data-filter-rows]:not(:has(> [data-filter-row])) ~ [data-filter-add] { box-shadow: none; }
 [data-sheet-note] { margin: var(--group-header-gap) var(--platter-pad) 0; font-size: var(--fs-footnote); line-height: var(--lh-footnote); color: var(--label-2); }
-@container modal (width >= 30rem) {
+/* "From 30rem of sheet" (style guide §4.5.4, one threshold): the container is the body's content
+   box, the sheet less its 1.5rem padding each side, so every container query on `modal` in this file
+   reads `width >= 27rem` -- an sm sheet (32rem) puts its pop-ups beside their labels too
+   (2026-12-08, R2-overlay-B3; the field grid, its help, its refusal and the row-list head followed
+   in R3-overlay-B2, which had kept 30rem of body). */
+@container modal (width >= 27rem) {
   [data-sheet-group] [data-slot="field"]:not([data-orientation="horizontal"]):has(> [data-slot="select"], > [data-slot="select-trigger"], > input[type="number"]) {
     display: grid; grid-template-columns: minmax(8rem, 38%) minmax(0, 1fr); column-gap: 1rem; align-items: center;
   }
 }
+/* The bar's title (style guide §4.5.4, Bar; R3-overlay-B2): one line while it fits; at large text,
+   when its box is narrower than its words, it wraps to two balanced lines and the bar grows, Cancel
+   and the verb centred on the block (the grid's items-center). It never ellipsises a sheet's name. */
+[data-sheet-bar] {
+  /* The ends take what their words need, the title the rest up to its own width, the ends equal
+     while there is room (centred, as the 1fr auto 1fr it was); their insets stay put at large text. */
+  grid-template-columns: minmax(max-content, 1fr) minmax(0, max-content) minmax(max-content, 1fr);
+  column-gap: var(--sheet-bar-gap);
+}
+[data-sheet-bar] > [data-slot="dialog-title"] {
+  /* No clamp (R4-settings-3): as many balanced lines as its words need, never broken inside a
+     word, never cut; the bar grows and Cancel and the verb centre on the block. */
+  overflow: visible; text-overflow: clip; text-wrap: balance; overflow-wrap: normal; hyphens: manual;
+}
+/* A record to read (R4-settings-2): every control in it is disabled and drawn as a disabled
+   menu item is, at .5; an on switch keeps its tint track at that .5. Its field help is not
+   drawn, and a press on a switch does nothing (the vendored Switch is disabled too). */
+[data-read-only] :is([data-slot="input"], [data-slot="textarea"], [data-slot="select-trigger"], [data-slot="switch"], [data-slot="checkbox"], [data-picker-field], [data-slot="button"], .group\/button) { opacity: 0.5; }
+[data-read-only] [data-slot="switch"] { pointer-events: none; }
+[data-read-only] [data-slot="field-description"] { display: none; }
+/* An edit sheet's error slot (views.sheetError): nothing while empty; a failed save's FormError,
+   filled by feedback.js, first in the body. */
+[data-sheet-error]:empty { display: none; }
 /* Cancel is the bar's plain tint text. */
 [data-sheet-bar] > :first-child { background: transparent; box-shadow: none; color: var(--tint); font-weight: 400; }
 /* Cancel takes Save's capsule box, so the bar's two ends mirror (the
    designer's spacing round). */
-[data-sheet-bar] > :first-child:is([data-slot="button"], .group\/button) { height: var(--ctl-h); padding-inline: var(--ctl-px-sm); }
+[data-sheet-bar] > :first-child:is([data-slot="button"], .group\/button) { height: var(--ctl-h); padding-inline: var(--sheet-bar-end-px); }
 [data-sheet-bar] > :first-child:hover { background: transparent; opacity: 0.8; }
 /* The sheet's sections (2026-11-28, the designer's round 3): a section's
    header stands outside its platter, in the group-header style; the fields
-   are the platter. From 480px of sheet a short field puts its label beside
-   its control: a read-only value, a pop-up, a number. */
+   are the platter. From 30rem of sheet (27rem of body, above) a short field
+   puts its label beside its control: a read-only value, a pop-up, a number. */
 [data-settings-form] > [data-slot="card"] { background: none; box-shadow: none; padding: 0; gap: 0.375rem; }
 [data-settings-form] > [data-slot="card"] [data-slot="card-header"] { padding: 0 1rem; }
 [data-settings-form] > [data-slot="card"] [data-slot="card-title"] {
@@ -164,11 +248,7 @@ html[data-with-dialog] [data-slot="alert-dialog-overlay"] {
 [data-settings-form] > [data-slot="card"] [data-slot="card-title"] [data-disclosure-row] {
   margin-block: calc((var(--lh-footnote) - var(--row-min)) / 2);
 }
-[data-settings-form] > [data-slot="card"] [data-slot="card-action"] { display: flex; }
 [data-settings-form] > [data-slot="card"] [data-slot="card-header"]:not(:has([data-slot="card-description"])) { row-gap: 0; }
-[data-settings-form] > [data-slot="card"] [data-slot="card-action"] :is([data-slot="button"], .group\/button) {
-  width: auto; height: var(--lh-footnote); padding: 0;
-}
 [data-settings-form] > [data-slot="card"] [data-slot="card-description"] {
   font-size: var(--fs-footnote); line-height: var(--lh-footnote); --tracking: var(--ls-footnote);
 }
@@ -176,7 +256,7 @@ html[data-with-dialog] [data-slot="alert-dialog-overlay"] {
   background: var(--platter); border-radius: var(--radius-lg); padding: 0 1rem;
   box-shadow: inset 0 0 0 var(--hairline) rgba(255, 255, 255, 0.07);
 }
-@container modal (width >= 30rem) {
+@container modal (width >= 27rem) {
   [data-settings-form] [data-field]:has(> :is([data-slot="input"][readonly], [data-slot="select"], [data-slot="select-trigger"], input[type="number"])) {
     display: grid; grid-template-columns: minmax(8rem, 38%) minmax(0, 1fr); column-gap: 1rem; align-items: center;
   }
@@ -184,11 +264,72 @@ html[data-with-dialog] [data-slot="alert-dialog-overlay"] {
   [data-settings-form] [data-field] > :is([data-slot="input"][readonly], [data-slot="select"], [data-slot="select-trigger"], input[type="number"]) ~ [data-slot="field-description"] {
     grid-column: 2;
   }
+  /* So does a refusal's message (settings.js; style guide §5.3). */
+  [data-settings-form] [data-field] > p[data-invalid-message] { grid-column: 2; }
 }
+/* A refused field's message (style guide §5.3, R1-settings-6): Footnote in
+   --red-text under the field; the ring is the theme's one invalid style
+   (input.css, "Fields"). */
+[data-settings-form] p[data-invalid-message] { margin: 0; line-height: var(--lh-footnote); }
+
+/* A row list's head (data-rows, data-map; R1-settings-12, 2026-12-08):
+   under 30rem of sheet the label has a line of its own and wraps, never
+   clipped, and Add trails on the line under it; from 30rem they share a
+   line, the label ellipsized and Add whole. */
+[data-settings-form] [data-rows-head] {
+  display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: flex-end; gap: 0.5rem 1rem;
+}
+[data-settings-form] [data-rows-head] > [data-slot="field-content"] { flex: 1 0 100%; min-width: 0; }
+[data-settings-form] [data-rows-head] > [data-slot="field-content"] > [data-slot="field-label"] {
+  display: block; width: auto; max-width: 100%; white-space: normal; overflow-wrap: anywhere;
+}
+[data-settings-form] [data-rows-head] > [data-add-row] { flex: none; }
+@container modal (width >= 27rem) {
+  [data-settings-form] [data-rows-head] { flex-wrap: nowrap; justify-content: space-between; }
+  [data-settings-form] [data-rows-head] > [data-slot="field-content"] { flex: 1 1 auto; }
+  [data-settings-form] [data-rows-head] > [data-slot="field-content"] > [data-slot="field-label"] {
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+}
+/* A map row (views.mapRow; R3-carried-overlay-B2-copies, 2026-12-08): under 27rem of sheet body the
+   key takes a line with Remove trailing it and the value the whole line under it; from 27rem the
+   key takes 40% and the value 60% of the fields' room, Remove trailing. No fixed fraction: the key
+   was a third of a phone's row and clipped "album". */
+[data-settings-form] [data-map-row] {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "key remove" "value value";
+  align-items: center; gap: 0.5rem;
+}
+[data-settings-form] [data-map-row] > [data-map-key] { grid-area: key; min-width: 0; }
+[data-settings-form] [data-map-row] > [data-map-value] { grid-area: value; min-width: 0; }
+[data-settings-form] [data-map-row] > [data-remove-row] { grid-area: remove; }
+@container modal (width >= 27rem) {
+  [data-settings-form] [data-map-row] {
+    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr) auto; grid-template-areas: "key value remove";
+  }
+}
+
+/* A long choice's pop-up row (style guide §4.5.4 Picker, R1-settings-2):
+   the label leading, the chosen option trailing in --label-2 ("Choose…" in
+   --label-3), a chevron; a press opens the field's Picker sheet. It
+   overhangs its text so a press, and a refusal's ring, have room. */
+[data-settings-form] [data-picker-field] {
+  display: flex; align-items: center; gap: var(--row-gap);
+  width: calc(100% + 1.5rem); min-height: var(--row-min); padding: 0 0.75rem;
+  margin: calc((var(--lh-body) - var(--row-min)) / 2) -0.75rem;
+  border: 0; border-radius: var(--field-r); background: transparent;
+  text-align: start; color: var(--label-1); cursor: pointer;
+}
+[data-settings-form] [data-picker-field] [data-picker-value] { color: var(--label-2); }
+[data-settings-form] [data-picker-field] [data-picker-value][data-empty] { color: var(--label-3); }
+[data-settings-form] [data-picker-field]:active:not(:disabled) { background: var(--pressed); }
+@media (hover: hover) and (pointer: fine) {
+  [data-settings-form] [data-picker-field]:hover:not(:disabled) { background: var(--hover); }
+}
+[data-settings-form] [data-picker-field]:disabled { cursor: default; }
 
 /* A read-only sheet's Done is plain tint text, weight 600 (Sheet's
    details kind). */
-[data-sheet-bar] > [data-sheet-done] { background: transparent; box-shadow: none; color: var(--tint); font-weight: 600; height: var(--ctl-h); padding-inline: var(--ctl-px-sm); }
+[data-sheet-bar] > [data-sheet-done] { background: transparent; box-shadow: none; color: var(--tint); font-weight: 600; height: var(--ctl-h); padding-inline: var(--sheet-bar-end-px); }
 [data-sheet-bar] > [data-sheet-done]:hover { background: transparent; opacity: 0.8; }
 
 /* A picker's rows (style guide §4.5.4): a choice per row, its hint under
@@ -209,6 +350,26 @@ html[data-with-dialog] [data-slot="alert-dialog-overlay"] {
 [data-picker-list] > [data-picker-row]:active { background-color: var(--pressed); }
 [data-picker-list] { overflow: hidden; }
 [data-picker-row][hidden] { display: none; }
+/* A Picker with a search field holds one frame while it filters (R3-settings-3, 2026-12-08): a
+   phone's stands at the large detent, wider screens' at min(40rem, 100dvh - 4rem); its rows scroll
+   inside the body, and typing never moves the sheet. (It followed its rows: 790 to 176 px tall,
+   the content under it jumping at each key.) The attribute, not a :has() of the search field. */
+[data-slot="dialog-content"][data-sheet="picker"][data-sheet-search] { height: calc(100dvh - var(--sheet-top) - 0.5rem); }
+@media (min-width: 40rem) {
+  [data-slot="dialog-content"][data-sheet="picker"][data-sheet-search] { height: min(40rem, calc(100dvh - 4rem)); }
+}
+/* No row left: the empty state in the rows' place, 24 below the search capsule, centred, in
+   Footnote --label-2 (Add New's words). */
+[data-sheet="picker"] [data-picker-list][hidden] { display: none; }
+[data-sheet="picker"] [data-picker-empty] {
+  flex: none; padding: 0; gap: 0.25rem; margin-top: 1.5rem; /* the capsule's own 6 below collapses into it: 24 in all */
+}
+[data-sheet="picker"] [data-picker-empty][hidden] { display: none; }
+[data-sheet="picker"] [data-picker-empty] :is([data-slot="empty-title"], [data-slot="empty-description"]) {
+  font-size: var(--fs-footnote); line-height: var(--lh-footnote); letter-spacing: var(--ls-footnote);
+  --tracking: var(--ls-footnote); color: var(--label-2); max-width: none;
+}
+[data-sheet="picker"] [data-picker-empty] [data-slot="empty-title"] { font-weight: 600; }
 
 /* A sheet's tabs are a full-width segmented control, its body's first row. */
 [data-form-dialog] [data-slot="tabs-list"] { display: flex; width: 100%; margin-bottom: var(--group-gap); }

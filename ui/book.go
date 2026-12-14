@@ -176,6 +176,8 @@ func bookStatus(b *pb.Book, monitored bool, now time.Time) views.RowStatus {
 		return s
 	case dated && released.After(now):
 		return views.RowStatus{Kind: "unreleased", Label: "Unreleased", Title: "Book has not been released"}
+	case monitored && st.GetPhase() == pb.LeafPhase_LEAF_PHASE_UNMONITORED:
+		return containerUnmonitored("Author", "book")
 	case !monitored || st.GetPhase() == pb.LeafPhase_LEAF_PHASE_UNMONITORED:
 		// Its own flag, or its container's (itemread.Monitored), which
 		// the phase carries: never searched, so never missing.

@@ -1,16 +1,18 @@
 package views
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/mediactl/clustarr/pkg/data/pb"
 	"github.com/mediactl/clustarr/ui/components/alert"
 	"github.com/mediactl/clustarr/ui/components/button"
-	"github.com/mediactl/clustarr/ui/components/collapsible"
+	"github.com/mediactl/clustarr/ui/components/dialog"
 	"github.com/mediactl/clustarr/ui/components/empty"
 	"github.com/mediactl/clustarr/ui/components/field"
 	"github.com/mediactl/clustarr/ui/components/icon"
@@ -115,12 +117,7 @@ func personNames(ps []AddPerson) string {
 }
 
 // issueCountLabel is a comic volume's issue count, as Mylar shows it.
-func issueCountLabel(n int32) string {
-	if n == 1 {
-		return "1 issue"
-	}
-	return fmt.Sprintf("%d issues", n)
-}
+func issueCountLabel(n int32) string { return countOf(int(n), "issue", "issues") }
 
 // hitMeta reports whether a hit has a second line beside its title.
 func hitMeta(h AddHit) bool {
@@ -140,10 +137,16 @@ type AddResultsData struct {
 	Unsearched []string
 	// RetryURL, set when the search did not answer, re-runs it.
 	RetryURL string
-	// OpenID and Posted, after a rejected add, open that hit's form with
-	// the values the owner submitted.
-	OpenID string
-	Posted url.Values
+	// OpenID and Posted, after a rejected add, open that hit's sheet with
+	// the values the owner submitted, and OpenErrorCode and OpenError say
+	// why at the top of its body.
+	OpenID                   string
+	Posted                   url.Values
+	OpenErrorCode, OpenError string
+	// Start, for an empty query, is the page's own empty state again ("Find
+	// an Author"): an emptied field returns to where the page began (HIG,
+	// Search; R1-add-flow-7). Prompt is a one-character query's hint.
+	Start bool
 	// Region is the Audible marketplace an audiobook search asked in, the
 	// form's default (the audiobook root's defaults.region, else us).
 	Region string
@@ -371,7 +374,9 @@ templ AddPage(d AddPageData) {
 		if len(d.Kinds) > 1 {
 			@addKindSwitch(d)
 		}
-		if d.Error != "" {
+		// A rejected add says why in its hit's sheet, which opens with the
+		// page; only an error that names no hit stands here.
+		if d.Error != "" && (d.Results == nil || d.Results.OpenError == "") {
 			<div class="mb-6">
 				@ActionError(d.ErrorCode, d.Error)
 			</div>
@@ -405,14 +410,45 @@ templ AddPage(d AddPageData) {
 			@spinner.Spinner()
 			Searching…
 		</p>
-		<div id="add-results" class="mt-6" data-add-results>
+		// The invitation stands beside the results, not in them (R4-add-flow-4,
+		// the designer's ruling R4-content-B3): the theme shows it, and hides
+		// the results, while the field is empty, so an emptied field is the
+		// page's start again with no request; it hides while a search is on
+		// its way, so "Searching…" is the one message (input.css,
+		// [data-add-invite]).
+		<div id="add-results" class="mt-6" data-add-results data-failed-template="add-search-failed">
 			if d.Results != nil {
 				@AddResults(*d.Results)
-			} else {
-				@addStart(d.Kind)
 			}
 		</div>
+		<div class="mt-6" data-add-invite>
+			@addStart(d.Kind)
+		</div>
+		// What a request that failed with no answer shows in its own place
+		// (ui/static/feedback.js, data-failed-template): the search's
+		// results, and a hit sheet's error slot.
+		<template id="add-search-failed">
+			@addFailed("Check your connection and try again.", searchRetryAttrs(d))
+		</template>
+		<template id="add-failed">
+			@FormError("unreachable", "It was not added. Check your connection and try again.")
+		</template>
 	}
+}
+
+// searchRetryAttrs re-run the box's search as it stands: its route, its
+// query and its hx-vals, into the results.
+func searchRetryAttrs(d AddPageData) templ.Attributes {
+	attrs := templ.Attributes{
+		"hx-get":       "/library/" + string(d.Kind.Tab) + "/add/search",
+		"hx-include":   "[data-add-search] input[name='q']",
+		"hx-target":    "#add-results",
+		"hx-indicator": "#add-searching",
+	}
+	if v := searchVals(d); v != "" {
+		attrs["hx-vals"] = v
+	}
+	return attrs
 }
 
 // searchAttrs are the search box's htmx attributes: the kind's search
@@ -426,6 +462,9 @@ func searchAttrs(d AddPageData) templ.Attributes {
 		"hx-trigger":   addSearchTrigger(d.Query),
 		"hx-target":    "#add-results",
 		"hx-indicator": "#add-searching",
+		// The page's history snapshot keeps what was typed beside the
+		// results it searched (ui/static/feedback.js; R1-add-flow-6).
+		"data-history-value": true,
 	}
 	if v := searchVals(d); v != "" {
 		attrs["hx-vals"] = v
@@ -435,7 +474,8 @@ func searchAttrs(d AddPageData) templ.Attributes {
 
 // addKindSwitch is the Books tab's "Author | Book" (2026-11-10 design
 // §9.1): a toggle group whose items swap the page body to the other
-// kind's Add New, the query kept, as the sidebar's sub-entries swap it.
+// kind's Add New, as the sidebar's sub-entries swap it, with the box's
+// query as it stands at the press (kindSwitchAttrs).
 templ addKindSwitch(d AddPageData) {
 	@togglegroup.ToggleGroup(togglegroup.Props{
 		Variant:    togglegroup.VariantOutline,
@@ -448,7 +488,7 @@ templ addKindSwitch(d AddPageData) {
 		for _, k := range d.Kinds {
 			@togglegroup.Item(togglegroup.ItemProps{
 				Value:      string(k.Kind),
-				Attributes: kindSwitchAttrs(k, d.Query),
+				Attributes: kindSwitchAttrs(k),
 			}) {
 				{ k.Label }
 			}
@@ -457,9 +497,17 @@ templ addKindSwitch(d AddPageData) {
 }
 
 // kindSwitchAttrs swap the page body to k's Add New (subNavAttrs, the
-// sidebar's own swap), marked for the tests.
-func kindSwitchAttrs(k AddKind, q string) templ.Attributes {
-	attrs := subNavAttrs(AddPageURL(k, q))
+// sidebar's own swap), marked for the tests. The query is the box's at the
+// press, not the one the page was drawn with (R4-add-flow-2: a search typed
+// after the page loaded was lost): hx-include adds it as q, and the new
+// kind's page searches it once as it loads; an empty box (its placeholder
+// shown) adds nothing, so the new kind opens on its invitation with no
+// search and no empty q in its address. The switch itself ([data-add-kinds],
+// which holds no input) stands in the selector so it never matches nothing,
+// which htmx logs as an error.
+func kindSwitchAttrs(k AddKind) templ.Attributes {
+	attrs := subNavAttrs(AddPageURL(k, ""))
+	attrs["hx-include"] = "[data-add-search] input[name='q']:not(:placeholder-shown), [data-add-kinds]"
 	attrs["data-add-kind"] = string(k.Kind)
 	return attrs
 }
@@ -499,9 +547,35 @@ templ addStart(k AddKind) {
 	}
 }
 
+// addFailed is a search that did not answer (style guide §4.5.4, Add New;
+// R1-add-flow-8): "Search Failed" centred over why, and a gray Try Again
+// capsule that asks again. The server's own failures and feedback.js's
+// (a status, no connection) read the same.
+templ addFailed(why string, retry templ.Attributes) {
+	@empty.Empty(empty.Props{Class: "py-16", Attributes: templ.Attributes{"data-add-failed": true, "role": "alert"}}) {
+		@empty.Header() {
+			@empty.Title() {
+				Search Failed
+			}
+			@empty.Description() {
+				{ why }
+			}
+		}
+		if retry != nil {
+			@empty.Content() {
+				@button.Button(button.Props{Type: button.TypeButton, Variant: button.VariantSecondary, Class: "rounded-full", Attributes: utils.MergeAttributes(templ.Attributes{"data-action": "retry-search"}, retry)}) {
+					Try Again
+				}
+			}
+		}
+	}
+}
+
 templ AddResults(d AddResultsData) {
-	if d.Prompt {
-		<p class="text-sm text-muted-foreground">Type at least two characters.</p>
+	if d.Start {
+		@addStart(d.Kind)
+	} else if d.Prompt {
+		<p class="text-sm text-muted-foreground" data-add-prompt>Type at least two characters.</p>
 	} else if d.NoProvider {
 		@alert.Alert() {
 			@alert.Title() {
@@ -512,26 +586,19 @@ templ AddResults(d AddResultsData) {
 			}
 		}
 	} else if d.Error != "" {
-		@alert.Alert(alert.Props{Variant: alert.VariantDestructive, Attributes: templ.Attributes{"role": "alert"}}) {
-			@alert.Title() {
-				{ d.Error }
-			}
-			if d.RetryURL != "" {
-				@alert.Description() {
-					@button.Button(button.Props{
-						Type: "button", Size: button.SizeSm, Variant: button.VariantOutline,
-						Attributes: templ.Attributes{"data-action": "retry-search", "hx-get": d.RetryURL, "hx-target": "#add-results"},
-					}) {
-						Retry
-					}
-				}
-			}
+		if d.RetryURL != "" {
+			@addFailed(d.Error, templ.Attributes{"hx-get": d.RetryURL, "hx-target": "#add-results", "hx-indicator": "#add-searching"})
+		} else {
+			@addFailed(d.Error, nil)
 		}
 	} else if len(d.Hits) == 0 {
-		@empty.Empty(empty.Props{Class: "border border-dashed py-8"}) {
+		@empty.Empty(empty.Props{Class: "py-16", Attributes: templ.Attributes{"data-add-none": true}}) {
 			@empty.Header() {
 				@empty.Title() {
-					No matches for “{ d.Query }”
+					No Results for “{ d.Query }”
+				}
+				@empty.Description() {
+					Check the spelling or try a new search.
 				}
 				if len(d.Unsearched) > 0 {
 					@empty.Description(empty.DescriptionProps{Attributes: templ.Attributes{"data-unsearched": strings.Join(d.Unsearched, ",")}}) {
@@ -541,27 +608,29 @@ templ AddResults(d AddResultsData) {
 			}
 		}
 	} else {
-		// A poster grid (the TV app's search); a hit whose Add is open
-		// spans the row, its form beside its poster (ui/static/input.css,
-		// [data-add-hit]).
+		// A poster grid (the TV app's search). A hit's Add opens its sheet
+		// (addForm); the hit itself never moves.
 		<div data-add-grid class="grid grid-cols-[repeat(auto-fill,minmax(9rem,1fr))] gap-x-4 gap-y-6">
-			for _, h := range d.Hits {
-				@addHitCard(d, h)
+			{{ keys := hitKeys(d.Hits) }}
+			for i, h := range d.Hits {
+				@addHitCard(d, h, keys[i])
 			}
 		</div>
 	}
 }
 
-templ addHitCard(d AddResultsData, h AddHit) {
+templ addHitCard(d AddResultsData, h AddHit, key string) {
 	<div data-add-hit={ h.ID } data-add-source={ h.Source } data-square?={ squareArt(d.Kind.Kind) } data-parallax class="min-w-0">
+		// The poster is its slot (style guide §7.5): the Skeleton under the
+		// provider's art while it loads; without it, or once it fails, the
+		// tile and the kind's glyph.
 		if h.Poster != "" {
-			<div data-card-art data-add-poster>
+			<div data-card-art data-add-poster data-art-slot={ string(d.Kind.Kind) }>
+				@artSkeleton()
 				<img src={ h.Poster } alt="" loading="lazy" class="size-full object-cover"/>
 			</div>
 		} else {
-			<div data-add-poster aria-hidden="true">
-				@icon.Icon(tabIcon(d.Kind.Tab))()
-			</div>
+			<div data-add-poster data-art-slot={ string(d.Kind.Kind) } data-art-empty aria-hidden="true"></div>
 		}
 		<p data-add-title>{ h.Title }</p>
 		if hitMeta(h) {
@@ -592,91 +661,171 @@ templ addHitCard(d AddResultsData, h AddHit) {
 				}
 			</p>
 		}
-		if h.InLibrary != "" {
-			<a data-add-in-library href={ templ.SafeURL(h.InLibrary) }>
-				@icon.Icon("circle-check")()
-				In Library
-			</a>
-		} else {
-			@addForm(d, h)
-		}
+		// The Add row (or "In Library") stands at the card's foot, a row the
+		// Add button's height (input.css, [data-add-foot]; R4-add-flow-5): every
+		// Add of a grid row shares one top edge, however its title wraps.
+		<div data-add-foot>
+			if h.InLibrary != "" {
+				<a data-add-in-library href={ templ.SafeURL(h.InLibrary) }>
+					@icon.Icon("circle-check")()
+					In Library
+				</a>
+			} else {
+				@addForm(d, h, key)
+			}
+		</div>
 	</div>
 }
 
-// addForm is a hit's add form behind an "Add" link (shadcn-templ's
-// collapsible, since 2026-11-04), open from the start for the hit whose
-// post was refused. Each kind's own fields follow the root folder and the
-// profile: a movie's availability, a series' type and folders, a comic's
-// kind (comic or manga), an audiobook's Audible region; a kind with
-// monitor modes offers them, and one with add options the search. An
-// audiobook's form also carries its first author's name and ASIN, hidden,
-// which the add resolves to the Author it links (design D11).
-templ addForm(d AddResultsData, h AddHit) {
-	@collapsible.Collapsible(collapsible.Props{Class: "mt-2", DefaultOpen: d.OpenID != "" && d.OpenID == h.ID, Attributes: templ.Attributes{"data-add-collapsible": true}}) {
-		@button.Button(button.Props{Variant: button.VariantSecondary, Size: button.SizeSm, Attributes: utils.MergeAttributes(collapsible.Trigger(ctx), templ.Attributes{"data-add-open": true})}) {
-			@icon.Icon("plus")()
-			Add
-		}
-		@collapsible.Content() {
-			<form method="post" action={ templ.SafeURL(addPostURL(d.Kind)) } class="mt-3 grid grid-cols-[minmax(0,1fr)] gap-3" data-settings-form>
-				// The sheet's navigation bar, as every sheet's (the designer's
-				// round 8): Cancel, its title, a prominent Add. It stands at
-				// the opened tile's top (input.css, [data-add-bar]).
-				<div data-sheet-bar data-add-bar class="grid grid-cols-[1fr_auto_1fr] items-center gap-2">
-					// Cancel closes the form (a phone's sheet) as Add opened it.
-					@button.Button(button.Props{Type: button.TypeButton, Variant: button.VariantGhost, Class: "justify-self-start px-2", Attributes: utils.MergeAttributes(collapsible.Trigger(ctx), templ.Attributes{"data-add-cancel": true})}) {
-						Cancel
-					}
-					<span class="text-headline font-semibold text-label-1">Add { d.Kind.Label }</span>
-					@button.Button(button.Props{Type: "submit", Class: "justify-self-end", Attributes: templ.Attributes{"data-action": "add", "aria-label": "Add " + d.Kind.Label}}) {
-						Add
-					}
-				</div>
-				<input type="hidden" name="title" value={ h.Title }/>
-				<input type="hidden" name="id" value={ h.ID }/>
-				<input type="hidden" name="q" value={ d.Query }/>
-				if d.Kind.Alternate {
-					<input type="hidden" name="kind" value={ string(d.Kind.Kind) }/>
+// addForm is a hit's add sheet (the designer's ruling R2-overlay-B3,
+// 2026-12-08; style guide §4.5.4, Add New): the hit's Add opens an edit
+// sheet, "Cancel | Add Movie | Add" over "Alien Autopsy · 2006", and the
+// hit itself never moves. The sheet is open from the start for the hit
+// whose post was refused without script. Its body is an error slot, then
+// two groups: the pop-ups (the root folder, the profile, then the kind's
+// own -- a movie's availability, a series' type, a comic's kind, an
+// audiobook's Audible region, the monitor modes), and the booleans as
+// switch rows. An audiobook's form also carries its first author's name and
+// ASIN, hidden, which the add resolves to the Author it links (design D11).
+// The form posts with htmx: a success answers HX-Redirect, a refusal its
+// FormError into the slot (ui/add.go), the sheet and every choice kept.
+templ addForm(d AddResultsData, h AddHit, key string) {
+	@Sheet(SheetProps{ID: "add-" + key, Kind: SheetEdit, Title: "Add " + d.Kind.Label, Subtitle: sheetLine(h.Title, hitWhen(h), h.SourceLabel), Size: FormDialogSm,
+		FormID: "add-form-" + key, Submit: "Add", SubmitBusy: "Adding…", SubmitAttrs: templ.Attributes{"data-action": "add"},
+		DefaultOpen: d.OpenID != "" && d.OpenID == h.ID, DisablePointerDismissal: true, Trigger: addOpenButton(h),
+		Attributes: templ.Attributes{"data-add-sheet": h.ID}}) {
+		<form
+			method="post"
+			action={ templ.SafeURL(addPostURL(d.Kind)) }
+			id={ "add-form-" + key }
+			hx-post={ addPostURL(d.Kind) }
+			hx-target={ "#add-error-" + key }
+			hx-swap="innerHTML"
+			hx-disabled-elt={ "[form='add-form-" + key + "']" }
+			novalidate
+			data-settings-form
+			data-feedback="none"
+			data-add-form={ h.ID }
+		>
+			<div id={ "add-error-" + key } data-add-error data-failed-template="add-failed">
+				if d.OpenID != "" && d.OpenID == h.ID && d.OpenError != "" {
+					@FormError(d.OpenErrorCode, d.OpenError)
 				}
-				if h.Source != "" {
-					<input type="hidden" name="source" value={ h.Source }/>
-				}
-				if d.Folder != "" {
-					<input type="hidden" name="folder" value={ d.Folder } data-add-folder/>
-				}
-				if d.Kind.Kind == mediakind.Audiobook && len(h.Authors) > 0 {
-					<input type="hidden" name="authorName" value={ h.Authors[0].Name }/>
-					<input type="hidden" name="authorASIN" value={ h.Authors[0].ASIN }/>
-				}
-				@addSelect("rootFolder", h.ID, "Root folder", d.RootFolders, posted(d, h, "rootFolder", rootDefault(d)))
-				@addSelect("qualityProfile", h.ID, "Quality profile", d.Profiles, posted(d, h, "qualityProfile", profileDefault(d)))
+			</div>
+			<input type="hidden" name="title" value={ h.Title }/>
+			<input type="hidden" name="id" value={ h.ID }/>
+			<input type="hidden" name="q" value={ d.Query }/>
+			if d.Kind.Alternate {
+				<input type="hidden" name="kind" value={ string(d.Kind.Kind) }/>
+			}
+			if h.Source != "" {
+				<input type="hidden" name="source" value={ h.Source }/>
+			}
+			if d.Folder != "" {
+				<input type="hidden" name="folder" value={ d.Folder } data-add-folder/>
+			}
+			if d.Kind.Kind == mediakind.Audiobook && len(h.Authors) > 0 {
+				<input type="hidden" name="authorName" value={ h.Authors[0].Name }/>
+				<input type="hidden" name="authorASIN" value={ h.Authors[0].ASIN }/>
+			}
+			<div data-sheet-group>
+				@addSelect("rootFolder", key, "Root Folder", d.RootFolders, posted(d, h, "rootFolder", rootDefault(d)))
+				@addSelect("qualityProfile", key, "Quality Profile", d.Profiles, posted(d, h, "qualityProfile", profileDefault(d)))
 				if len(d.Kind.Monitor) > 0 {
-					@addSelect("monitor", h.ID, "Monitor", d.Kind.Monitor, posted(d, h, "monitor", monitorDefault(d)))
+					@addSelect("monitor", key, "Monitor", d.Kind.Monitor, posted(d, h, "monitor", monitorDefault(d)))
 				}
 				switch d.Kind.Kind {
 					case mediakind.Movie:
-						@addSelect("minimumAvailability", h.ID, "Minimum availability", []AddOption{{Value: "announced", Label: "Announced"}, {Value: "inCinemas", Label: "In cinemas"}, {Value: "released", Label: "Released"}}, posted(d, h, "minimumAvailability", "released"))
+						@addSelect("minimumAvailability", key, "Minimum Availability", []AddOption{{Value: "announced", Label: "Announced"}, {Value: "inCinemas", Label: "In Cinemas"}, {Value: "released", Label: "Released"}}, posted(d, h, "minimumAvailability", "released"))
 					case mediakind.Series:
 						if len(d.Kind.SeriesTypes) > 0 {
-							@addSelect("seriesType", h.ID, "Series type", d.Kind.SeriesTypes, posted(d, h, "seriesType", d.Kind.SeriesTypes[0].Value))
+							@addSelect("seriesType", key, "Series Type", d.Kind.SeriesTypes, posted(d, h, "seriesType", d.Kind.SeriesTypes[0].Value))
 						}
-						@addCheck("seasonFolder", h.ID, "Season folders", postedCheck(d, h, "seasonFolder", true))
-						@addCheck("searchCutoffUnmet", h.ID, "Search for cutoff unmet", postedCheck(d, h, "searchCutoffUnmet", false))
 					case mediakind.Comic:
-						@addSelect("comicKind", h.ID, "Kind", comicKindOptions, posted(d, h, "comicKind", comicKindOptions[0].Value))
+						@addSelect("comicKind", key, "Kind", comicKindOptions, posted(d, h, "comicKind", comicKindOptions[0].Value))
 					case mediakind.Audiobook:
-						@addSelect("region", h.ID, "Audible region", audiobookRegionOptions, posted(d, h, "region", selectedOf(audiobookRegionOptions, regionDefault(d))))
+						@addSelect("region", key, "Audible Region", audiobookRegionOptions, posted(d, h, "region", selectedOf(audiobookRegionOptions, regionDefault(d))))
 				}
 				if len(d.Kind.MonitorNew) > 0 {
-					@addSelect("monitorNewItems", h.ID, monitorNewLabel(d.Kind.Kind), d.Kind.MonitorNew, posted(d, h, "monitorNewItems", monitorNewDefault(d)))
+					@addSelect("monitorNewItems", key, monitorNewLabel(d.Kind.Kind), d.Kind.MonitorNew, posted(d, h, "monitorNewItems", monitorNewDefault(d)))
 				}
-				@addCheck("monitored", h.ID, "Monitored", postedCheck(d, h, "monitored", monitoredDefault(d)))
+			</div>
+			<div data-sheet-group>
+				if d.Kind.Kind == mediakind.Series {
+					@addCheck("seasonFolder", key, "Season Folders", postedCheck(d, h, "seasonFolder", true))
+					@addCheck("searchCutoffUnmet", key, "Search for Cutoff Unmet", postedCheck(d, h, "searchCutoffUnmet", false))
+				}
+				@addCheck("monitored", key, "Monitored", postedCheck(d, h, "monitored", monitoredDefault(d)))
 				if d.Kind.SearchOnAdd != "" {
-					@addCheck("searchOnAdd", h.ID, d.Kind.SearchOnAdd, postedCheck(d, h, "searchOnAdd", searchOnAddDefault(d)))
+					@addCheck("searchOnAdd", key, d.Kind.SearchOnAdd, postedCheck(d, h, "searchOnAdd", searchOnAddDefault(d)))
 				}
-			</form>
+			</div>
+		</form>
+	}
+}
+
+// hitKeys are the hits' keys, what every id and selector of a hit's sheet is
+// built from (R3-overlay-B3, R3-carried-review-05e-9): its source, "-", and
+// its provider id with every character outside [A-Za-z0-9_-] replaced by
+// "-" ("a.b:c/1" from tvdb is "tvdb-a-b-c-1"), no source leaving the id
+// alone, and the hit's index added to a key another hit also has. The
+// hidden input name=id keeps the raw provider id.
+func hitKeys(hits []AddHit) []string {
+	keys := make([]string, len(hits))
+	count := make(map[string]int, len(hits))
+	for i, h := range hits {
+		k := keyPart(h.ID)
+		if h.Source != "" {
+			k = keyPart(h.Source) + "-" + k
+		}
+		keys[i] = k
+		count[k]++
+	}
+	for i, k := range keys {
+		if count[k] > 1 {
+			keys[i] = k + "-" + strconv.Itoa(i)
 		}
 	}
+	return keys
+}
+
+// keyPart is s with every character outside [A-Za-z0-9_-] replaced by "-".
+func keyPart(s string) string {
+	return strings.Map(func(r rune) rune {
+		switch {
+		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9', r == '_', r == '-':
+			return r
+		}
+		return '-'
+	}, s)
+}
+
+// addOpenButton is a hit's Add, its sheet's trigger (inside the sheet's
+// root): the vendored size, so 44 tall on touch, named for the hit.
+templ addOpenButton(h AddHit) {
+	@button.Button(button.Props{Variant: button.VariantSecondary, Attributes: addOpenAttrs(ctx, h)}) {
+		@icon.Icon("plus")()
+		Add
+	}
+}
+
+func addOpenAttrs(ctx context.Context, h AddHit) templ.Attributes {
+	attrs := dialog.Trigger(ctx)
+	attrs["data-add-open"] = true
+	attrs["aria-label"] = "Add " + h.Title
+	return attrs
+}
+
+// hitWhen is a hit's date as its subtitle reads it: an audiobook's release,
+// else the year, else "".
+func hitWhen(h AddHit) string {
+	switch {
+	case h.Release != "":
+		return h.Release
+	case h.Year > 0:
+		return fmt.Sprint(h.Year)
+	}
+	return ""
 }
 
 // comicKindOptions and audiobookRegionOptions are a comic's spec.kind and
@@ -698,9 +847,9 @@ var (
 func monitorNewLabel(kind mediakind.Kind) string {
 	switch kind {
 	case mediakind.Comic:
-		return "Monitor new issues"
+		return "Monitor New Issues"
 	default:
-		return "Monitor new items"
+		return "Monitor New Items"
 	}
 }
 
@@ -740,14 +889,14 @@ templ addSelect(name, hitID, label string, opts []AddOption, def string) {
 // (2026-11-28, the designer's round 5: switches, not checkboxes), as the
 // settings forms draw one.
 templ addCheck(name, hitID, label string, on bool) {
+	// The switch first, as the Edit sheet's: the group's row-reverse puts
+	// the label leading and the switch trailing (modal.css).
 	@field.Field(field.Props{Orientation: field.OrientationHorizontal, Class: "items-center", Attributes: templ.Attributes{"data-switch-row": true}}) {
 		<input type="hidden" name={ name } value="false"/>
-		@field.Content() {
-			@field.Label(field.LabelProps{For: "add-" + name + "-" + hitID}) {
-				{ label }
-			}
-		}
 		@switchcomp.Switch(switchcomp.Props{ID: "add-" + name + "-" + hitID, Name: name, Value: "true", DefaultChecked: on})
+		@field.Label(field.LabelProps{For: "add-" + name + "-" + hitID}) {
+			{ label }
+		}
 	}
 }
 
@@ -790,12 +939,13 @@ func postedCheck(d AddResultsData, h AddHit, name string, def bool) bool {
 
 // addSearchTrigger searches as the reader types, and once as the page
 // loads when it arrives with a query already in the box (the library
-// typeahead's "Add a new …", 2026-10-01).
+// typeahead's "Add a new …", 2026-10-01). An emptied field asks nothing
+// (the filters): the theme shows the invitation in the results' place.
 func addSearchTrigger(query string) string {
 	if query != "" {
-		return "input changed delay:400ms, search, load"
+		return "input[target.value.trim()!==''] changed delay:400ms, search[target.value.trim()!==''], load"
 	}
-	return "input changed delay:400ms, search"
+	return "input[target.value.trim()!==''] changed delay:400ms, search[target.value.trim()!=='']"
 }
 
 // withArticle is noun after "a", or "an" before a vowel: "a Movie", "an

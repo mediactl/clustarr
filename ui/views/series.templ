@@ -24,7 +24,6 @@ import (
 	"github.com/mediactl/clustarr/ui/components/alert"
 	"github.com/mediactl/clustarr/ui/components/badge"
 	"github.com/mediactl/clustarr/ui/components/button"
-	"github.com/mediactl/clustarr/ui/components/collapsible"
 	"github.com/mediactl/clustarr/ui/components/icon"
 	"github.com/mediactl/clustarr/ui/components/utils"
 	"github.com/mediactl/clustarr/ui/components/item"
@@ -102,15 +101,18 @@ templ loadingRows() {
 const expandOnce = "collapsible-open-change[detail.open] once"
 
 // expandTrigger is a collapsible's trigger as the season blocks draw it:
-// a slim centred row reading show while closed and hide while open, with
-// a chevron that turns.
+// a slim row reading show while closed and hide while open, with a
+// chevron that turns; its text starts on the x of the table's first cell
+// text (data-expand-row, input.css).
 templ expandTrigger(show, hide string) {
 	@button.Button(button.Props{
 		Variant:    button.VariantGhost,
 		// A disclosure row (style guide §5.10): the row's height and the
 		// tint, never a 12px label in a small box.
-		Class:      "group/trigger w-full justify-start gap-1 rounded-none px-0 font-medium text-tint hover:bg-transparent",
-		Attributes: utils.MergeAttributes(collapsible.Trigger(ctx), templ.Attributes{"data-disclosure-row": true}),
+		Class:      "group/trigger w-full justify-start gap-1 rounded-none font-medium text-tint hover:bg-transparent",
+		// aria-controls names the panel open and closed (disclosureTrigger;
+		// R4-content-B5): the panel stays in the document, hidden.
+		Attributes: utils.MergeAttributes(disclosureTrigger(ctx), templ.Attributes{"data-disclosure-row": true, "data-expand-row": true}),
 	}) {
 		<span class="group-data-[panel-open]/trigger:hidden">{ show }</span>
 		<span class="hidden group-data-[panel-open]/trigger:inline">{ hide }</span>
@@ -156,11 +158,26 @@ templ SeasonHeader(season SeasonRow) {
 					<span class="font-normal text-label-2" data-season-title>{ season.Title }</span>
 				}
 			}
-			// On a phone the subtitle is one line, ellipsised, and the bar
-			// stands under it (the designer, 2026-12-01: a wrapped count made
-			// each row three lines).
-			@item.Description(item.DescriptionProps{Class: "flex flex-wrap gap-x-1.5 max-md:block max-md:truncate", Attributes: templ.Attributes{"data-season-desc": true}}) {
+			// The subtitle wraps by its parts, never mid-word (2026-12-13,
+			// R4-content-B5, R4-carried-item-video-5: on a phone it was one
+			// ellipsised line and cut the badge to "112 app…"); the bar stands
+			// under it. At 402 the line fits, so the row stays 79; at 375 a
+			// part that does not fit takes the next line and the row grows.
+			@item.Description(item.DescriptionProps{Class: "flex flex-wrap gap-x-1.5", Attributes: templ.Attributes{"data-season-desc": true}}) {
 				<span data-season-count={ season.CountLabel() } data-tone={ season.CountState() }>{ season.CountWords() }</span>
+				// On a phone the search badge is this line's, after the count
+				// (R3-item-video-5, 2026-12-09): beside the title it took the
+				// row's width, broke "Season 1" and cut the count. Here it is
+				// the line's words in the badge's tone, "112 approved", with
+				// "Searched:" for a screen reader alone (the pill and the word
+				// do not fit the line). A badge wider than what is left wraps
+				// its own words inside its box (max-w-full, whitespace-normal),
+				// never an ellipsis. It is drawn once a width (sm:hidden here,
+				// max-sm:hidden in the actions), so it is heard once.
+				if season.Search.Label != "" {
+					<span aria-hidden="true" class="sm:hidden">·</span>
+					<span data-season-search={ season.Search.Phase } title={ season.Search.Title } class={ "max-w-full whitespace-normal [overflow-wrap:normal] sm:hidden " + seasonSearchTone(season.Search.Phase) }><span class="sr-only">{ season.Search.Lead() }</span>{ season.Search.Short() }</span>
+				}
 				if season.SizeBytes > 0 {
 					<span aria-hidden="true">·</span>
 					<span data-season-size>{ formatBytes(season.SizeBytes) }</span>
@@ -181,11 +198,7 @@ templ SeasonHeader(season SeasonRow) {
 			// A passing badge stands before the bar, so the bars keep one
 			// column beside the buttons (the designer, 2026-11-28).
 			if season.Search.Label != "" {
-				@badge.Badge(badge.Props{Variant: badge.VariantOutline, Class: seasonSearchTone(season.Search.Phase), Attributes: templ.Attributes{
-					"data-season-search": season.Search.Phase, "title": season.Search.Title,
-				}}) {
-					{ season.Search.Label }
-				}
+				@seasonSearchBadge(season, "max-sm:hidden")
 			}
 			// The season's availability (style guide §7.4): its tracked
 			// episodes, while they were read; the count says it in words.
@@ -205,19 +218,29 @@ templ SeasonHeader(season SeasonRow) {
 // #action-status; and the person, an interactive season search whose
 // results open in the season's modal.
 templ seasonSearchButtons(season SeasonRow, size button.Size) {
-	<form hx-post={ season.SearchURL() } hx-target="#action-status" method="post" action={ templ.URL(season.SearchURL()) } class="contents">
+	<form hx-post={ season.SearchURL() } hx-target="#action-status" hx-sync="#action-status:drop" method="post" action={ templ.URL(season.SearchURL()) } class="contents">
 		<input type="hidden" name="return" value={ season.URL() }/>
 		@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantGhost, Size: size,
 			Attributes: templ.Attributes{"data-action": "season-search", "aria-label": "Search Season", "title": "Search Season"}}) {
 			@icon.Icon("search")()
 		}
 	</form>
-	<form hx-post={ season.InteractiveSearchURL() } hx-target="#episode-modal" hx-swap="innerHTML" method="post" action={ templ.URL(season.InteractiveSearchURL()) } class="contents">
+	<form hx-post={ season.InteractiveSearchURL() } hx-target="#episode-modal" hx-swap="innerHTML" hx-sync="#action-status:drop" method="post" action={ templ.URL(season.InteractiveSearchURL()) } class="contents">
 		@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantGhost, Size: size,
 			Attributes: templ.Attributes{"data-action": "season-interactive-search", "aria-label": "Interactive Season Search", "title": "Interactive Season Search"}}) {
 			@icon.Icon("user-search")()
 		}
 	</form>
+}
+
+// seasonSearchBadge is a season row's search badge ("Searched: N
+// approved", Queued, Searching), shown at the widths class leaves it.
+templ seasonSearchBadge(season SeasonRow, class string) {
+	@badge.Badge(badge.Props{Variant: badge.VariantOutline, Class: seasonSearchTone(season.Search.Phase) + " " + class, Attributes: templ.Attributes{
+		"data-season-search": season.Search.Phase, "title": season.Search.Title,
+	}}) {
+		{ season.Search.Label }
+	}
 }
 
 // seasonSearchTone colours a season's search badge: sky while queued or
@@ -311,7 +334,7 @@ templ seasonHead(d Detail, season SeasonRow) {
 			@poster(d.Item.Poster, d.Item.Title, d.Item.ArtKey)
 		</div>
 		<div class="min-w-0">
-			<a href={ templ.URL(libraryDetailPath(d.Item)) } class="text-title-3 font-semibold text-tint hover:opacity-80">{ d.Item.Title }</a>
+			<a href={ templ.URL(libraryDetailPath(d.Item)) } data-parent-link class="text-title-3 font-semibold text-tint hover:opacity-80">{ d.Item.Title }</a>
 			<h1>{ season.Label() }</h1>
 			<p class="text-subheadline text-label-2">
 				{ season.CountWords() }
@@ -492,12 +515,15 @@ templ EpisodeRowView(ep EpisodeRow) {
 		// Touch rows end in the chevron alone; a pointer's show their
 		// actions on hover or focus only (the designer's round 8).
 		@table.Cell(table.CellProps{Class: "w-px py-1", Attributes: templ.Attributes{"data-row-chevron": true}}) {
-			<a href={ templ.URL(ep.URL()) } class="flex text-label-3" aria-label={ "Open episode " + fmt.Sprint(ep.Number) }>
+			// A drawing, not a link: on touch the title's link covers the whole
+			// row (input.css, "An episode row is one target on touch"), as an iOS
+			// cell with a disclosure chevron opens on a press anywhere in it.
+			<span aria-hidden="true" data-row-accessory class="flex text-label-3">
 				@icon.Icon("chevron-right")(icon.Props{Class: "size-4"})
-			</a>
+			</span>
 		}
 		@table.Cell(table.CellProps{Class: "w-px py-1", Attributes: templ.Attributes{"data-hover-actions": true}}) {
-			<span class="flex items-center justify-end gap-0.5">
+			<span data-row-accessory class="flex items-center justify-end gap-0.5">
 				<form hx-post={ ep.MonitorURL() } hx-target="closest tr" hx-swap="outerHTML" method="post" action={ templ.URL(ep.MonitorURL()) } class="contents">
 					<input type="hidden" name="return" value={ ep.ReturnURL() }/>
 					<input type="hidden" name="monitored" value={ fmt.Sprintf("%t", !ep.Monitored) }/>
@@ -601,16 +627,18 @@ templ episodeSearchButtons(ep EpisodeRow) {
 // book's (kind names which): the magnifier is the automatic search,
 // answered into #action-status; the person is the interactive search,
 // which opens the item's modal, #<kind>-modal, on its results. Both are
-// forms, so a browser without JavaScript still gets there.
+// forms, so a browser without JavaScript still gets there, and both drop a
+// tap while any item action is in flight (hx-sync on #action-status, as
+// every other action, R3-carried-review-05e-3).
 templ searchButtons(kind, searchURL, interactiveURL, returnURL string) {
-	<form hx-post={ searchURL } hx-target="#action-status" method="post" action={ templ.URL(searchURL) } class="contents">
+	<form hx-post={ searchURL } hx-target="#action-status" hx-sync="#action-status:drop" method="post" action={ templ.URL(searchURL) } class="contents">
 		<input type="hidden" name="return" value={ returnURL }/>
 		@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantGhost, Size: button.SizeIconSm,
 			Attributes: templ.Attributes{"data-action": kind + "-search", "aria-label": "Automatic Search", "title": "Automatic Search"}}) {
 			@icon.Icon("search")()
 		}
 	</form>
-	<form hx-post={ interactiveURL } hx-target={ "#" + kind + "-modal" } hx-swap="innerHTML" method="post" action={ templ.URL(interactiveURL) } class="contents">
+	<form hx-post={ interactiveURL } hx-target={ "#" + kind + "-modal" } hx-swap="innerHTML" hx-sync="#action-status:drop" method="post" action={ templ.URL(interactiveURL) } class="contents">
 		@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantGhost, Size: button.SizeIconSm,
 			Attributes: templ.Attributes{"data-action": kind + "-interactive-search", "aria-label": "Interactive Search", "title": "Interactive Search"}}) {
 			@icon.Icon("user-search")()
