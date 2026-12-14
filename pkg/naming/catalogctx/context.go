@@ -466,7 +466,7 @@ func MovieFilePath(root *catalogv1alpha1.RootFolder, m *catalogv1alpha1.Movie, c
 	if err != nil {
 		return "", fmt.Errorf("catalogctx: render movie file: %w", err)
 	}
-	return joinUnder(root.Spec.Path, folder, file+ext)
+	return joinUnder(root.Spec.Path, folder, ext, file)
 }
 
 // EpisodeFilePath renders c's absolute library path under root: s' own
@@ -497,7 +497,7 @@ func EpisodeFilePath(root *catalogv1alpha1.RootFolder, s *catalogv1alpha1.Series
 	if err != nil {
 		return "", fmt.Errorf("catalogctx: render episode file: %w", err)
 	}
-	return joinUnder(root.Spec.Path, base, append(rels, file+ext)...)
+	return joinUnder(root.Spec.Path, base, ext, append(rels, file)...)
 }
 
 // errOutsideRoot is wrapped by every path builder here whose result would
@@ -517,22 +517,42 @@ var errOutsideRoot = errors.New("catalogctx: path is not under the root folder")
 // defence that holds even a template override or a status.path to the
 // library. Until 2026-11-10 the whole join was sanitized once more, base
 // included, which rewrote a pinned folder's "?" out of the path.
-func joinUnder(root, base string, rels ...string) (string, error) {
-	var comps []string
-	for _, rel := range rels {
-		for _, comp := range strings.Split(rel, "/") {
-			if strings.TrimSpace(comp) == "" {
-				continue
-			}
-			if strings.Trim(comp, ". ") == "" {
-				return "", fmt.Errorf("catalogctx: %w: %q", naming.ErrUnsafeComponent, comp)
-			}
-			clean := sanitizeFixed(comp, componentOptions)
-			if clean == "" {
-				return "", fmt.Errorf("catalogctx: component %q sanitizes to nothing", comp)
-			}
-			comps = append(comps, clean)
+//
+// ext is the file's extension, dot included, which this function puts on
+// the last rel -- the stem -- itself, so that it can name it to the
+// sanitizer (naming.SanitizeOptions.Ext): a name over the 255-byte
+// component limit, or over what PATH_MAX leaves, is shortened by its stem
+// and keeps ext. Every caller used to join "stem+ext" and pass it as one
+// component, which the cut treated as one string: a name that long came
+// out without its extension (2026-12-13, the owner's first audiobook: 15
+// narrators in the name, no ".m4b" on disk, and Plex never listed it).
+// Empty for a folder (folderUnder).
+func joinUnder(root, base, ext string, rels ...string) (string, error) {
+	var raw []string
+	for i, rel := range rels {
+		if i == len(rels)-1 {
+			rel += ext
 		}
+		for comp := range strings.SplitSeq(rel, "/") {
+			if strings.TrimSpace(comp) != "" {
+				raw = append(raw, comp)
+			}
+		}
+	}
+	comps := make([]string, 0, len(raw))
+	for i, comp := range raw {
+		if strings.Trim(comp, ". ") == "" {
+			return "", fmt.Errorf("catalogctx: %w: %q", naming.ErrUnsafeComponent, comp)
+		}
+		opts := componentOptions
+		if i == len(raw)-1 {
+			opts.Ext = ext
+		}
+		clean := sanitizeFixed(comp, opts)
+		if clean == "" {
+			return "", fmt.Errorf("catalogctx: component %q sanitizes to nothing", comp)
+		}
+		comps = append(comps, clean)
 	}
 	base = filepath.Clean(base)
 	rel := strings.Join(comps, "/")
@@ -543,6 +563,7 @@ func joinUnder(root, base string, rels ...string) (string, error) {
 		}
 		opts := naming.DefaultSanitizeOptions()
 		opts.MaxTotalBytes = budget
+		opts.Ext = ext
 		rel = sanitizeFixed(rel, opts)
 	}
 	full := filepath.Join(base, rel)
@@ -584,7 +605,7 @@ func sanitizeFixed(s string, opts naming.SanitizeOptions) string {
 func folderUnder(root, base, rel string) (string, error) {
 	for _, comp := range strings.Split(rel, "/") {
 		if strings.TrimSpace(comp) != "" {
-			return joinUnder(root, base, rel)
+			return joinUnder(root, base, "", rel)
 		}
 	}
 	return filepath.Clean(base), nil

@@ -47,6 +47,17 @@ type SanitizeOptions struct {
 	// MaxTotalBytes caps the fully joined result in bytes. Zero means
 	// DefaultMaxTotalBytes.
 	MaxTotalBytes int
+
+	// Ext is the extension of the file the final segment names, its dot
+	// included (".m4b"); empty for a folder or a name without one. No cap
+	// takes it: where the final segment ends in Ext and has to be
+	// shortened, the stem before Ext is and Ext stays whole. Until
+	// 2026-12-13 a name was cut as one string, so a rendered name over the
+	// component limit lost its extension, and with it everything that
+	// reads a file's kind from its name: a 15-narrator audiobook was
+	// imported as 255 bytes of title and cast and no ".m4b", and Plex's
+	// scanner, which takes audio by extension, never listed it.
+	Ext string
 }
 
 // DefaultSanitizeOptions returns the recommended defaults: replace illegal
@@ -92,18 +103,36 @@ func SanitizePath(s string, opts SanitizeOptions) string {
 	if opts.IsPath {
 		segments = strings.Split(s, "/")
 	}
+	ext := keptExt(opts)
 	for i, seg := range segments {
-		segments[i] = sanitizeComponent(seg, opts)
+		segExt := ""
+		if i == len(segments)-1 {
+			segExt = ext
+		}
+		segments[i] = sanitizeComponent(seg, opts, segExt)
 	}
 	sep := ""
 	if opts.IsPath {
 		sep = "/"
 	}
 	out := strings.Join(segments, sep)
-	return capTotal(out, opts.MaxTotalBytes, opts.IsPath)
+	return capTotal(out, opts.MaxTotalBytes, opts.IsPath, ext)
 }
 
-func sanitizeComponent(s string, opts SanitizeOptions) string {
+// keptExt is opts.Ext as a sanitized segment ends in it: the illegal
+// characters replaced and the trailing dots and spaces trimmed exactly as
+// the segment's own are, so a segment that ended in opts.Ext ends in this.
+// Empty -- nothing is kept -- for what is not an extension after that: no
+// leading dot, or nothing but dots and spaces.
+func keptExt(opts SanitizeOptions) string {
+	ext := strings.TrimRight(replaceIllegal(opts.Ext, opts), ". ")
+	if !strings.HasPrefix(ext, ".") || strings.Contains(ext, "/") {
+		return ""
+	}
+	return ext
+}
+
+func replaceIllegal(s string, opts SanitizeOptions) string {
 	var b strings.Builder
 	for _, r := range s {
 		repl, illegal := illegalReplacements[r]
@@ -114,13 +143,43 @@ func sanitizeComponent(s string, opts SanitizeOptions) string {
 			b.WriteString(repl)
 		}
 	}
-	out := strings.TrimRight(b.String(), ". ")
+	return b.String()
+}
+
+// sanitizeComponent is one segment sanitized and cut to the component
+// limit; ext is the extension to keep through the cut (keptExt), empty
+// for every segment but a file's own.
+func sanitizeComponent(s string, opts SanitizeOptions, ext string) string {
+	out := strings.TrimRight(replaceIllegal(s, opts), ". ")
+	if kept, ok := cutStem(out, opts.MaxComponentBytes, ext); ok {
+		return kept
+	}
 	// Trimmed again after the cut: a 255-byte cut landing on a space or a
 	// dot would leave a trailing one a second pass removes, and every
 	// path the catalogue renders must be the sanitizer's fixed point --
 	// the controllers' status.path and the import's file path sanitize the
 	// same title once each (2026-11-10, catalogctx.ItemFolder).
 	return strings.TrimRight(truncateBytes(out, opts.MaxComponentBytes), ". ")
+}
+
+// cutStem is name shortened to limit bytes by its stem alone, ext kept whole
+// at the end: ok only where name is over limit, ends in ext, and the cut
+// leaves the stem something. A dot or a space the cut leaves at the stem's
+// end goes, as sanitizeComponent's own cut drops one, so the result is the
+// sanitizer's fixed point with or without Ext set.
+func cutStem(name string, limit int, ext string) (string, bool) {
+	if ext == "" || len(name) <= limit || len(ext) >= limit {
+		return "", false
+	}
+	stem, ok := strings.CutSuffix(name, ext)
+	if !ok {
+		return "", false
+	}
+	stem = strings.TrimRight(truncateBytes(stem, limit-len(ext)), ". ")
+	if stem == "" {
+		return "", false
+	}
+	return stem + ext, true
 }
 
 // truncateBytes trims s to at most max bytes without splitting a
@@ -150,19 +209,29 @@ func runesForBytes(s string, max int) int {
 // capTotal caps the fully joined path (or plain string, when !isPath) at
 // max bytes. For a path, only the final '/'-segment is shrunk, so a long
 // leaf name is truncated but the directory structure above it survives
-// intact; for a plain string the whole thing is truncated.
-func capTotal(s string, max int, isPath bool) string {
-	if len(s) <= max || !isPath {
-		return truncateBytes(s, max)
+// intact; for a plain string the whole thing is truncated. ext is the
+// extension the shrunk name keeps (keptExt, cutStem).
+func capTotal(s string, max int, isPath bool, ext string) string {
+	if len(s) <= max {
+		return s
 	}
-	i := strings.LastIndexByte(s, '/')
+	i := -1
+	if isPath {
+		i = strings.LastIndexByte(s, '/')
+	}
 	if i < 0 {
+		if kept, ok := cutStem(s, max, ext); ok {
+			return kept
+		}
 		return truncateBytes(s, max)
 	}
 	head, tail := s[:i+1], s[i+1:]
 	room := max - len(head)
 	if room <= 0 {
 		return truncateBytes(s, max) // pathological: head alone already over budget
+	}
+	if kept, ok := cutStem(tail, room, ext); ok {
+		return head + kept
 	}
 	return head + strings.TrimRight(truncateBytes(tail, room), ". ")
 }

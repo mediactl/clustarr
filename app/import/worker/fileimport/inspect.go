@@ -946,7 +946,7 @@ func (w *Worker) inspectNonVideo(
 	switch kind {
 	case commonv1.MediaKindAlbum:
 		keepOwnNamesOnCollision(insp.Files[first:], func(f *schema.InspectedFile) string {
-			return naming.SanitizePath(filepath.Join(plan.folder, plan.fileName(relPath(root, f.Path))), naming.DefaultSanitizeOptions())
+			return plan.ownName(relPath(root, f.Path))
 		})
 	case commonv1.MediaKindAudiobook:
 		// A part's name carries its place among the import's parts, so the
