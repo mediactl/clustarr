@@ -25,7 +25,6 @@ import (
 	"github.com/mediactl/clustarr/ui/components/badge"
 	"github.com/mediactl/clustarr/ui/components/button"
 	"github.com/mediactl/clustarr/ui/components/card"
-	"github.com/mediactl/clustarr/ui/components/collapsible"
 	"github.com/mediactl/clustarr/ui/components/empty"
 	"github.com/mediactl/clustarr/ui/components/field"
 	"github.com/mediactl/clustarr/ui/components/icon"
@@ -359,7 +358,7 @@ func namesSummary(names []string) string {
 // one trigger (R3-settings-10, 2026-12-08): a single button spanning the
 // header, the caller's title leading and the chevron trailing inside it, a
 // drawing (aria-hidden) that turns while the section is open. It carries
-// aria-expanded and, while open, aria-controls (the collapsible's own);
+// aria-expanded and aria-controls, open or closed (disclosureTrigger);
 // one tab stop a section, where a separate "Show or hide" chevron button
 // made two. Used by the settings forms' sections.
 templ sectionTitleTrigger() {
@@ -368,7 +367,9 @@ templ sectionTitleTrigger() {
 		// A full-width disclosure row at the row family's height (style
 		// guide §5.10: 44 on touch), not a 24px line.
 		Class:      "group/trigger w-full justify-between gap-2 px-0 text-left font-semibold whitespace-normal hover:bg-transparent aria-expanded:bg-transparent dark:hover:bg-transparent",
-		Attributes: utils.MergeAttributes(collapsible.Trigger(ctx), templ.Attributes{"data-disclosure-row": true}),
+		// aria-controls names the panel closed as well as open
+		// (disclosureTrigger; R5-carried-review-00e-7).
+		Attributes: utils.MergeAttributes(disclosureTrigger(ctx), templ.Attributes{"data-disclosure-row": true}),
 	}) {
 		<span class="min-w-0">
 			{ children... }

@@ -373,7 +373,7 @@ var kinds = []Kind{
 			Shape:          shapeIndexerSource,
 		},
 		Groups: []Group{
-			{Title: "Indexer", Footer: "For a tracker, pick a bundled Cardigann definition, or leave it blank for a generic Newznab or Torznab upstream.", Paths: []string{"definition", "baseURL", "enabled", "priority", "downloadClientRef", "proxyRef", "tags"}},
+			{Title: "Indexer", Paths: []string{"definition", "baseURL", "enabled", "priority", "downloadClientRef", "proxyRef", "tags"}},
 			{Title: "Library Genesis", When: whenLibgen, Help: "The library is one catalogue served under several domains that come and go. Set the base URL above to the mirror to ask first, https://libgen.li; the others are asked in turn when it does not answer. Its releases are files fetched over HTTP, so a grab needs a download client of protocol direct.", Paths: []string{"libgen.mirrors"}},
 			{Title: "Generic Newznab/Torznab", Help: "For an upstream with no definition.", Paths: []string{"generic.protocol", "generic.apiPath"}, When: and(when("definition", ""), notLibgen)},
 			{Title: "Credentials", Help: "The Secret the indexer's credentials are kept in: a generic upstream's API key here, a definition's own under Definition.", When: notLibgen, Paths: []string{"secretRef"}},
@@ -475,9 +475,10 @@ var kinds = []Kind{
 			}},
 			{Title: "Engines", Advanced: true, When: unless("protocol", "direct"), Help: "How many engine pods run. Usenet engines run one a node, each with its own working area; with autoscale the count follows the downloads waiting for a slot.", Paths: []string{"replicas", "usenet.autoscale"}},
 		},
-		Hidden: []string{"resources", "nodeSelector", "tolerations"},
+		Hidden:    []string{"resources", "nodeSelector", "tolerations"},
+		MapLabels: map[string][2]string{"categories": {"Kind", "Folder"}},
 		Labels: map[string]string{
-			"categories": "Category folders (kind → subdirectory)", "torrent.listenPort": "Listen port", "torrent.publicIP": "Public IP",
+			"categories": "Category folders", "torrent.listenPort": "Listen port", "torrent.publicIP": "Public IP",
 			"torrent.downloadLimitBps": "Download limit (bytes/s)", "torrent.uploadLimitBps": "Upload limit (bytes/s)",
 			"usenet.providers": "Servers", "usenet.providers[].quotaBytes": "Quota (bytes)", "usenet.providers[].backup": "Backup server",
 			"usenet.providers[].pool": "Connection pool", "usenet.providers[].quotaPeriod": "Quota starts again",

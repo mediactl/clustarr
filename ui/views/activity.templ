@@ -21,6 +21,7 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"io"
 	"slices"
 	"strconv"
 	"strings"
@@ -84,7 +85,7 @@ templ Activity(v ActivityView) {
 			}
 		}
 		<div id="activity-poller" data-list-poller hidden hx-get={ "/activity/" + v.Section + "/list" } hx-trigger={ activityPollTrigger() } hx-swap="none"></div>
-		@activityCard(v, false)
+		@activityCard(v)
 	}
 }
 
@@ -96,40 +97,95 @@ func activityPollTrigger() string {
 	return "every " + ActivityRefresh + " [!document.hidden && !activityFloatOpen()], shell:visible from:body, dashboard:page"
 }
 
-// ActivityList is GET /activity/{section}/list: the tabs, out of band.
+// ActivityList is GET /activity/{section}/list: the shown tab's panel and
+// every tab's count, each out of band (the designer's ruling
+// R5-activity-dashboard-3, 2026-12-14: "a list poll answers and morphs only
+// the shown tab's panel, plus the tab triggers' counts"). The four panels'
+// morph was a 110-145 ms task on every changed poll. A count carries its
+// list's newest fingerprint (data-list-fp): a panel not shown whose own
+// fingerprint differs is stale, and showing it asks for it once
+// (ui/static/dashboard.js). The panel is drawn inside the card's tabs, so
+// its id, its state and its index are the full page's; the tabs' root
+// itself is not swapped (the poller's hx-swap is none).
 templ ActivityList(v ActivityView) {
-	@activityCard(v, true)
+	{{ tabList := activityTabs(v) }}
+	{{ shown := selectedTab(tabList, v.Tab) }}
+	for _, t := range tabList {
+		@activityCount(v, t, true)
+	}
+	@tabs.Tabs(tabs.Props{ID: "activity-tabs-" + v.Section, DefaultValue: shown}) {
+		for _, t := range tabList {
+			if t.Value == shown {
+				@activityPanel(v, t, true)
+			} else {
+				{{ skipPanel(ctx, t.Value) }}
+			}
+		}
+	}
 }
 
-// activityCard is the section's tabs and their lists, swapped in place by
-// the poller: shadcn-templ's tabs as they come, each tab its name and its
+// skipPanel counts a panel the answer leaves out, so the shown one takes
+// the index the full card gives it (the tabs' own data-index).
+func skipPanel(ctx context.Context, value string) {
+	_ = tabs.Content(tabs.ContentProps{Value: value}).Render(ctx, io.Discard)
+}
+
+// activityPanel is one tab's panel: its list, swapped out of band by a
+// poll's answer when oob.
+templ activityPanel(v ActivityView, t statTab, oob bool) {
+	@tabs.Content(tabs.ContentProps{Value: t.Value, Attributes: activityPanelAttrs(v.Section+"-"+t.Value, oob)}) {
+		@t.Body
+	}
+}
+
+// activityPanelAttrs are a panel's: its list, and the poll's out-of-band
+// morph.
+func activityPanelAttrs(list string, oob bool) templ.Attributes {
+	a := templ.Attributes{"data-list": list}
+	if oob {
+		a["hx-swap-oob"] = "morph"
+	}
+	return a
+}
+
+// activityCount is a tab's count: its figure, the list it counts and that
+// list's newest fingerprint; out of band in a poll's answer.
+templ activityCount(v ActivityView, t statTab, oob bool) {
+	{{ list := v.Section + "-" + t.Value }}
+	@badge.Badge(badge.Props{ID: "activity-count-" + list, Variant: badge.VariantSecondary, Class: "h-5 min-w-5 px-1.5 tabular-nums", Attributes: activityCountAttrs(list, v.Pages[list].Fingerprint, oob)}) {
+		{ t.figure() }
+	}
+}
+
+// activityCountAttrs are a count's attributes.
+func activityCountAttrs(list, fp string, oob bool) templ.Attributes {
+	a := templ.Attributes{"data-count-for": list, "data-list-fp": fp}
+	if oob {
+		a["hx-swap-oob"] = "morph"
+	}
+	return a
+}
+
+// activityCard is the section's tabs and their lists, a panel and the
+// counts of which the poller swaps in place (ActivityList): shadcn-templ's
+// tabs as they come, each tab its name and its
 // count, the open one in the URL (?tab=, ui/static/dashboard.js) so a
 // reload or a link opens it (owner, 2026-11-27: "selected tab should be
 // both saved on page refresh and reflected in the url").
-templ activityCard(v ActivityView, oob bool) {
+templ activityCard(v ActivityView) {
 	{{ tabList := activityTabs(v) }}
-	<div
-		id="activity-card"
-		data-activity={ v.Section }
-		if oob {
-			hx-swap-oob="morph"
-		}
-	>
+	<div id="activity-card" data-activity={ v.Section }>
 		@tabs.Tabs(tabs.Props{ID: "activity-tabs-" + v.Section, DefaultValue: selectedTab(tabList, v.Tab), Class: "gap-4", Attributes: templ.Attributes{"data-activity-tabs": v.Section}}) {
 			@tabs.List(tabs.ListProps{Class: "max-w-full justify-start overflow-x-auto overflow-y-hidden [scrollbar-width:none]"}) {
 				for _, t := range tabList {
 					@tabs.Trigger(tabs.TriggerProps{Value: t.Value, Class: "flex-none", Attributes: tabAttrs("activity-tabs-"+v.Section, t, selectedTab(tabList, v.Tab))}) {
 						{ t.Label }
-						@badge.Badge(badge.Props{Variant: badge.VariantSecondary, Class: "h-5 min-w-5 px-1.5 tabular-nums"}) {
-							{ t.figure() }
-						}
+						@activityCount(v, t, false)
 					}
 				}
 			}
 			for _, t := range tabList {
-				@tabs.Content(tabs.ContentProps{Value: t.Value, Attributes: templ.Attributes{"data-list": v.Section + "-" + t.Value}}) {
-					@t.Body
-				}
+				@activityPanel(v, t, false)
 			}
 		}
 	</div>
@@ -798,9 +854,9 @@ templ transcodeInfo(id string, r TranscodeRow) {
 	@rowInfo(id, r.Name) {
 		@infoFacts() {
 			@infoFact("Profile", r.Profile)
-			@infoFact("Class", string(r.Class))
+			@infoFact("Class", encoderName(r.Class))
 			@infoFact("Plan", r.Plan)
-			@infoFact("Reason", r.Reason)
+			@infoFact("Reason", activityWord(r.Reason))
 			@infoFact("Message", r.Message)
 			if !r.Since.IsZero() {
 				@infoFact("Since", sinceLabel(time.Since(r.Since)))
@@ -840,8 +896,8 @@ templ fileLine(r ActivityFileRow) {
 templ fileInfo(id string, r ActivityFileRow) {
 	@rowInfo(id, r.Name) {
 		@infoFacts() {
-			@infoFact("State", r.State)
-			@infoFact("Detail", r.Detail)
+			@infoFact("State", activityWord(r.State))
+			@infoFact("Detail", resultWords(r.Detail))
 			@infoFact("When", fileWhen(r, time.Now()))
 			if r.Message != "" {
 				<dt class="text-muted-foreground">Message</dt>
@@ -853,7 +909,7 @@ templ fileInfo(id string, r ActivityFileRow) {
 
 // fileDetail is a file row's line: its detail and when.
 func fileDetail(r ActivityFileRow, now time.Time) string {
-	return joinDot(nonEmpty(r.Detail, fileWhen(r, now)))
+	return joinDot(nonEmpty(resultWords(r.Detail), fileWhen(r, now)))
 }
 
 // fileWhen dates a file row: a time ahead read as the next search.

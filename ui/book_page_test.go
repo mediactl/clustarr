@@ -90,18 +90,25 @@ func TestBookPageIsTheMoviePageForABook(t *testing.T) {
 	require.Contains(t, page, "Science fiction")
 
 	// The action bar: Refresh (no folder of the book's own), Search Book
-	// and the interactive search into #book-modal; Rename needs a folder,
-	// Delete a kind the dialog takes and Edit a standalone book (design
-	// §9.3: an author's book takes its author's profile and root), so none
-	// of the three is drawn.
+	// and the interactive search into #book-modal; the author's Rename pair
+	// (the book's files live in its author's folder, as an album's in its
+	// artist's) and the Edit sheet of its monitoring (2026-12-14,
+	// R5-item-other-1); no Delete (design §9.3: import refuses an author's
+	// book, which goes with its author).
 	refresh := requireTag(t, page, `data-action="refresh-metadata"`, `form="refresh-dispossessed"`)
 	require.NotContains(t, refresh, "Scan", "a book has no folder of its own to scan")
 	require.NotContains(t, page, `name="scan" value="true"`)
-	requireTag(t, page, `data-action="search-now"`, `title="Search Book"`)
+	// Search Book is a row of the "…" now the bar has one (it was a lone
+	// circle beside Interactive Search).
+	requireTag(t, page, `data-action="search-now"`)
+	require.Contains(t, page, "Search Book")
+	requireTag(t, page, `aria-label="More actions"`)
 	requireTag(t, page, `data-action="book-interactive-search"`, `form="interactive-search-dispossessed"`)
 	requireTag(t, page, `id="interactive-search-dispossessed"`, `hx-post="/library/default/book/dispossessed/search/interactive"`, `hx-target="#book-modal"`)
-	require.NotContains(t, page, `data-action="rename-apply"`)
-	require.NotContains(t, page, `data-edit-dialog="dispossessed"`, "an author's book is not editable (design §9.3)")
+	requireTag(t, page, `data-action="rename-apply"`)
+	require.Contains(t, page, `action="/library/default/author/`, "the rename is the author's folder's")
+	require.Contains(t, page, "Rename Author&#39;s Files")
+	requireTag(t, page, `data-edit-dialog="dispossessed"`)
 	require.NotContains(t, page, `data-action="delete"`, "an author's book is deleted with its author (design §9.3)")
 	require.NotContains(t, page, `data-action="delete-confirm"`)
 
@@ -310,14 +317,17 @@ func TestStandaloneBookScansAndRenamesItsOwnFolder(t *testing.T) {
 	require.Len(t, scans.Items, 2)
 
 	// An author's book whose root overrides the author's: still the
-	// author's, so no Edit dialog, no Rename, Refresh without a scan, and
-	// never a scan or a rename of the author's whole folder.
+	// author's, so its Edit is its monitoring's and its Rename the
+	// author's, named so (2026-12-14, R5-item-other-1, as an album's is its
+	// artist's); Refresh without a scan, and never a scan or a rename of
+	// the author's whole folder through the book's own routes.
 	page = getPath(t, srv, "/library/default/book/lavinia", false)
 	require.Equal(t, http.StatusOK, page.Code)
 	body = page.Body.String()
 	requireTag(t, body, `data-book-page="lavinia"`, `data-standalone="false"`)
-	require.NotContains(t, body, `data-edit-dialog`, "an author's book is not editable (design §9.3)")
-	require.NotContains(t, body, `data-action="rename-dry-run"`)
+	requireTag(t, body, `data-edit-dialog="lavinia"`)
+	require.NotContains(t, body, `action="/library/default/book/lavinia/rename"`)
+	require.NotContains(t, body, `data-action="delete-confirm"`, "import refuses an author's book's delete")
 	requireTag(t, body, `data-action="refresh-metadata"`, `form="refresh-lavinia"`)
 	require.NotContains(t, body, "Refresh &amp; Scan", "Refresh alone: no folder to scan")
 	require.NotContains(t, body, `name="scan"`)
@@ -358,7 +368,8 @@ func TestStandaloneBookPageShowsAPendingDeleteAndHidesTheButton(t *testing.T) {
 
 	page = serve("the item's root folder is unknown")
 	status = section(t, page, `data-fact="status"`)
-	require.Contains(t, status, "Delete failed: the item&#39;s root folder is unknown")
+	require.Contains(t, status, "Delete Failed")
+	require.NotContains(t, status, "root folder is unknown", "the error is never rendered (R5-item-other-3)")
 	requireTag(t, status, `data-action="delete-retry"`)
 	requireTag(t, status, `action="/library/default/book/standalone/delete"`)
 	require.NotContains(t, status, `name="files"`, "retried as asked: records")

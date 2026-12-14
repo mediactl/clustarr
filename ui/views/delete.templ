@@ -235,9 +235,30 @@ templ deleteAlert(d Detail, trigger bool) {
 	}
 }
 
+// deleteState is the Status fact's foot while a delete is pending or has
+// failed (2026-12-14, R5-item-other-3): a failure's plain words
+// (deleteNote) on one --label-2 footnote line, then Retry and Cancel on a
+// line of their own, at the content buttons' small size, each with its
+// §5.10 hit region ([data-action]).
+templ deleteState(d Detail) {
+	if d.Item.DeleteError != "" {
+		<p data-delete-note class="mt-1 text-footnote text-label-2">{ deleteNote(d.Item.DeleteError) }</p>
+	}
+	if d.Item.DeleteError != "" || d.Item.DeleteMode != "" {
+		<div data-delete-actions class="mt-2 flex flex-wrap items-center gap-2">
+			if d.Item.DeleteError != "" {
+				@deleteRetry(d)
+			}
+			if d.Item.DeleteMode != "" {
+				@deleteCancel(d)
+			}
+		</div>
+	}
+}
+
 // deleteRetry re-sends a failed request as it was.
 templ deleteRetry(d Detail) {
-	<form method="post" action={ templ.URL(libraryActionURL(d.Item, "delete")) } class="inline">
+	<form method="post" action={ templ.URL(libraryActionURL(d.Item, "delete")) } class="contents">
 		<input type="hidden" name="return" value={ libraryDetailPath(d.Item) }/>
 		if d.Item.DeleteMode == "files" {
 			<input type="hidden" name="files" value="true"/>
@@ -245,7 +266,7 @@ templ deleteRetry(d Detail) {
 		if d.Item.DeleteExclude {
 			<input type="hidden" name="exclude" value="true"/>
 		}
-		@button.Button(button.Props{Type: button.TypeSubmit, Size: button.SizeXs, Variant: button.VariantOutline, Attributes: templ.Attributes{"data-action": "delete-retry"}}) {
+		@button.Button(button.Props{Type: button.TypeSubmit, Size: button.SizeSm, Variant: button.VariantOutline, Attributes: templ.Attributes{"data-action": "delete-retry"}}) {
 			Retry 
 		}
 	</form>
@@ -253,9 +274,9 @@ templ deleteRetry(d Detail) {
 
 // deleteCancel withdraws a pending or refused request.
 templ deleteCancel(d Detail) {
-	<form method="post" action={ templ.URL(libraryActionURL(d.Item, "delete/cancel")) } class="inline">
+	<form method="post" action={ templ.URL(libraryActionURL(d.Item, "delete/cancel")) } class="contents">
 		<input type="hidden" name="return" value={ libraryDetailPath(d.Item) }/>
-		@button.Button(button.Props{Type: button.TypeSubmit, Size: button.SizeXs, Variant: button.VariantGhost, Attributes: templ.Attributes{"data-action": "delete-cancel"}}) {
+		@button.Button(button.Props{Type: button.TypeSubmit, Size: button.SizeSm, Variant: button.VariantGhost, Attributes: templ.Attributes{"data-action": "delete-cancel"}}) {
 			Cancel 
 		}
 	</form>

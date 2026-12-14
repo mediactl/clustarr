@@ -465,6 +465,30 @@ func TestAddBooksOffersAnAuthorOrAStandaloneBook(t *testing.T) {
 	require.NotContains(t, body, `hx-get="/library/books/add?kind=book&amp;q=`, "no stale query rides the switch")
 	require.NotContains(t, body, `hx-vals`, "the tab's own kind rides no hx-vals")
 
+	// The search field takes the focus on a cold load and from the sidebar;
+	// after the switch the toggle for the kind just chosen does (htmx names it
+	// in HX-Trigger), so the switch keeps the focus and a touch raises no
+	// keyboard (R5-add-flow-2).
+	requireTag(t, body, `placeholder="Search for an author by name"`, `autofocus`)
+	requireTag(t, body, `data-add-kind="book"`, `id="add-kind-book"`)
+	require.NotContains(t, tagWith(t, body, `data-add-kind="author"`), "autofocus")
+	switched := func(kind, path string) string {
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodGet, path, nil)
+		req.Header.Set("HX-Request", "true")
+		req.Header.Set("HX-Trigger", "add-kind-"+kind)
+		srv.Handler().ServeHTTP(rec, req)
+		require.Equal(t, http.StatusOK, rec.Code)
+		require.Contains(t, rec.Header().Values("Vary"), "HX-Trigger")
+		return rec.Body.String()
+	}
+	for kind, path := range map[string]string{"book": "/library/books/add?kind=book&q=dune", "author": "/library/books/add?q=dune"} {
+		sw := switched(kind, path)
+		requireTag(t, sw, `data-add-kind="`+kind+`"`, `id="add-kind-`+kind+`"`, `aria-pressed="true"`, `autofocus`)
+		require.Equal(t, 1, strings.Count(sw, "autofocus"), "only the toggle, never the field: %s", kind)
+		requireTag(t, sw, `placeholder="Search for`, `, load"`) // the switch still searches the box's query once
+	}
+
 	page = get(t, srv, "/library/books/add?kind=book&q=dune")
 	require.Equal(t, http.StatusOK, page.Code)
 	body = page.Body.String()
@@ -1071,8 +1095,10 @@ func TestAddHitsAddOpensASheet(t *testing.T) {
 }
 
 // TestAddSearchAsksNoProviderForAnEmptyOrShortQuery: an emptied field is
-// the page's own start again, one character the hint (R1-add-flow-7);
-// neither asks a provider. The query rides the page's URL (R1-add-flow-6).
+// the page's own start again (R1-add-flow-7), and so is one character
+// (R5-add-flow-3: no "Type at least two characters." line); neither asks a
+// provider, and the field sends neither (its trigger's filter). The query
+// rides the page's URL (R1-add-flow-6).
 func TestAddSearchAsksNoProviderForAnEmptyOrShortQuery(t *testing.T) {
 	never := func(context.Context, schema.MetadataRequest) (schema.MetadataResponse, error) {
 		t.Error("a provider was asked for a query under two characters")
@@ -1088,9 +1114,19 @@ func TestAddSearchAsksNoProviderForAnEmptyOrShortQuery(t *testing.T) {
 		require.Equal(t, "/library/movies/add", rec.Header().Get("Hx-Replace-Url"))
 	}
 	rec := htmxGet(t, srv, "/library/movies/add/search?q=c")
-	require.Contains(t, rec.Body.String(), "Type at least two characters.")
-	require.NotContains(t, rec.Body.String(), "data-add-start")
+	require.Contains(t, rec.Body.String(), "data-add-start", "one character is the start again")
+	require.NotContains(t, rec.Body.String(), "Type at least two characters.")
+	require.NotContains(t, rec.Body.String(), "data-add-prompt")
 	require.Equal(t, "/library/movies/add?q=c", rec.Header().Get("Hx-Replace-Url"))
+
+	// The field asks only from two characters, and the page's results hold
+	// the invitation before any answer, so one character changes nothing.
+	page := get(t, srv, "/library/movies/add?q=c").Body.String()
+	field := requireTag(t, page, `placeholder="Search for a movie by title"`, `name="q"`)
+	require.Contains(t, field, `hx-trigger="input[target.value.trim().length&gt;1] changed delay:400ms, search[target.value.trim().length&gt;1]"`, "no load search for one character")
+	results := page[strings.Index(page, `id="add-results"`):strings.Index(page, `data-add-invite`)]
+	require.Contains(t, results, "data-add-start")
+	require.Contains(t, results, "Search by title, then")
 
 	srv, _ = addServer(t, hits(mediakind.Movie), moviesRoot, hdProfile)
 	require.Equal(t, "/library/music/add?q=nirvana&folder=Nirvana&root=media%2Fmusic",

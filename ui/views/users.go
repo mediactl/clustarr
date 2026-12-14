@@ -329,13 +329,15 @@ func usersCrumbs(title string) []Crumb {
 	return []Crumb{{Label: "Library", Href: "/library"}, {Label: "Users", Href: UsersPath}, {Label: title}}
 }
 
-// tabSection is the phone tab bar's lit item. Users sits under Library as
-// Collections does (the sidebar still lights Users), so its tab is Library.
+// tabSection is the phone tab bar's lit item. A Library child (Collections,
+// Hubs, Import Lists, Unmatched, Users: views.libraryChildren) sits under
+// Library, so its tab is Library, while the sidebar still lights its own
+// row (R5-collections-users-2).
 func (c Chrome) tabSection() string {
-	if s := c.section(); s != UsersPath {
-		return s
+	if _, ok := c.libraryChildOf(); ok {
+		return "/library"
 	}
-	return "/library"
+	return c.section()
 }
 
 // typeLibraries are the catalog's libraries of type.
@@ -577,12 +579,13 @@ func ratingsWord(r []string) string {
 func libraryCount(n int) string { return countOf(n, "library", "libraries") }
 
 // countOf is a count and its noun in the right number: "1 language", "2
-// languages" (R3-content-B5, settings-7).
+// languages" (R3-content-B5, settings-7), the number with its thousands
+// separators as Apple's apps write it ("1,295 movies").
 func countOf(n int, one, many string) string {
 	if n == 1 {
 		return "1 " + one
 	}
-	return strconv.Itoa(n) + " " + many
+	return thousands(n) + " " + many
 }
 
 // initial is a name's first letter, upper-cased, for an avatar tile.

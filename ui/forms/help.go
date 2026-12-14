@@ -154,6 +154,7 @@ var fieldHelp = map[string]map[string]string{
 		"animeOnly":                 "Ask this indexer only for anime, in automatic and interactive searches alike.",
 		"animeStandardFormatSearch": "Also search anime by season and episode number.",
 		"baseURL":                   "The address of the indexer.",
+		"definition":                "For a tracker, pick a bundled Cardigann definition, or leave it blank for a generic Newznab or Torznab upstream.",
 		"definitionRef":             "The name of a definition kept as a cluster object, used in place of a bundled one.",
 		"downloadClientRef":         "Send grabs from this indexer to this download client.",
 		"enableAutomaticSearch":     "Let automatic searches use this indexer.",

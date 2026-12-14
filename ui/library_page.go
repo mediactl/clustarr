@@ -98,9 +98,28 @@ func (s *Server) handleLibrary(w http.ResponseWriter, r *http.Request) {
 	defer done()
 	base := "/library/" + string(tab)
 	tb := view.toolbar(base, facetsOf(resp), int(resp.GetTotal()), page.Kept)
+	tb.Kinds = gridKinds(resp, page)
 	if err := views.Library(tab, page, tb, rootFolders, bar, moveTargets(s.opts.Namespace, s.allRootFolders(r.Context()), tab)).Render(r.Context(), out); err != nil {
 		logging.FromContext(r.Context()).Error("render library page", "err", err)
 	}
+}
+
+// gridKinds counts the kinds of the cards the view keeps, for the count's
+// nouns (views.countPhrase): the manifest's, or the cards' when it sent
+// none.
+func gridKinds(resp *pb.QueryLibraryResponse, page views.LibraryPage) map[mediakind.Kind]int {
+	var kinds []mediakind.Kind
+	if m := resp.GetManifest(); len(m) > 0 {
+		kinds = make([]mediakind.Kind, 0, len(m))
+		for _, e := range m {
+			kinds = append(kinds, cards.KindOf(e.GetKind()))
+		}
+	} else {
+		for _, c := range page.Cards {
+			kinds = append(kinds, c.Kind)
+		}
+	}
+	return views.KindsOf(kinds)
 }
 
 // facetsOf are a query's facets by field.

@@ -175,8 +175,17 @@ func TestLibraryPageHasTheMassEditor(t *testing.T) {
 	// The selection bar floats at the foot of the window while the page is
 	// selecting (2026-11-28, the Liquid Glass redesign, after Photos and
 	// Files); the toolbar stays, its Select reading Done.
-	bar := requireTag(t, body, `data-bulk-bar`, "fixed", "bottom-6", "hidden", "group-data-selecting/library:flex")
+	bar := requireTag(t, body, `data-bulk-bar`, "fixed", "hidden", "group-data-selecting/library:flex")
 	require.NotEmpty(t, bar)
+	// Its place and height are the tokens' alone (R5-carried-review-00e-6):
+	// no dead literal beside them.
+	require.NotContains(t, bar, "bottom-6")
+	require.NotContains(t, bar, "h-[3.25rem]")
+	// "N Selected" at every width, as Channels' and the lists' bars say it
+	// (R5-grids-other-4): no noun that a phone hides.
+	require.NotContains(t, body, "data-selected-noun")
+	requireTag(t, body, `data-bulk-label`)
+	require.Regexp(t, regexp.MustCompile(`<span data-selected-count>0</span> Selected\s*</span>`), body)
 	require.NotContains(t, tagWith(t, body, `data-slot="menubar"`), "group-data-selecting/library:hidden")
 	require.Less(t, strings.Index(body, `data-bulk-bar`), strings.Index(body, `id="library-rows"`), "the bar is above the grid")
 	requireTag(t, body, `id="library-bulk"`, `data-bulk-form`, `action="/library/movies/bulk"`, `method="post"`)
@@ -446,7 +455,10 @@ func TestTheLibraryKeepsItsTouchSelectionAndLayoutHooks(t *testing.T) {
 	require.Contains(t, theme, "html:is([data-with-bulk-bar], [data-with-selection-bar]) {\n  --foot-clear: calc(var(--bulk-bar-bottom) + var(--bulk-bar-h));\n}", "the foot a toast clears is the selection bar's top, by the bar's tokens")
 	require.Contains(t, from(t, theme, "@media (width < 48rem) {\n  [data-slot=\"toast-viewport\"] {")[:200], "bottom: calc(var(--foot-clear) + 12px);", "a toast stands 12 over the foot bar")
 	require.Contains(t, theme, "\n[data-bulk-bar] {\n  height: var(--bulk-bar-h);\n  bottom: var(--bulk-bar-bottom);\n}", "the bar the toast stands over is where the toast thinks: the same tokens")
-	require.Contains(t, theme, "html[data-with-bottom-bar] {\n  --foot-clear: calc(var(--tabbar-bottom) + var(--tabbar-h) + var(--bottom-bar-gap) + var(--bottom-bar-h));\n}", "a toast stands over the bottom bar")
+	// The bottom bar's foot is one token, --bottom-bar-bottom, that the bar
+	// itself stands on (R5-carried-review-00e-5).
+	require.Contains(t, theme, "html[data-with-bottom-bar] {\n  --foot-clear: calc(var(--bottom-bar-bottom) + var(--bottom-bar-h));\n}", "a toast stands over the bottom bar")
+	require.Contains(t, from(t, theme, "\n[data-bottom-bar] {\n  position: fixed;")[:400], "  bottom: var(--bottom-bar-bottom);", "the bar stands where the toast thinks: the same token")
 }
 
 // The Edit dialog cannot make a series anime, nor an anime something else
@@ -545,6 +557,17 @@ func TestLibraryGridPressLayersLineAndIndex(t *testing.T) {
 	require.Contains(t, rest, "transform: none;")
 	require.NotContains(t, rest, "will-change")
 	require.Contains(t, string(css), "transform: perspective(var(--parallax-perspective)) rotateX(")
+	// The tilt is a moving pointer's (R5-carried-review-00e-9): keyed on
+	// parallax.js's data-tilting, never :hover, so a still pointer under a
+	// wheel scroll promotes no card.
+	require.Contains(t, string(css), "  [data-parallax][data-tilting] [data-card-art] {\n    transform: perspective(")
+	require.NotContains(t, string(css), "[data-parallax]:hover [data-card-art] {\n    transform")
+	// The bulk bar keys on its own hooks, never a vendored size class.
+	for _, line := range strings.Split(string(css), "\n") {
+		if strings.Contains(line, "[data-bulk-bar]") {
+			require.NotContains(t, line, ".h-8", "the bulk bar keys on [data-bulk-action]: %s", line)
+		}
+	}
 
 	// One writer of the progress line (R4-shell-nav-1): feedback.js.
 	for _, name := range []string{"library.js", "jump.js", "parallax.js"} {

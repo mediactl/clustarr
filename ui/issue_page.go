@@ -91,7 +91,7 @@ func (s *Server) issuePage(ctx context.Context, ns, name string) (views.IssueVie
 			v.Publisher, v.Genres, v.Language = md.GetPublisher(), md.GetGenres(), languageName(md.GetOriginalLanguage())
 		}
 	}
-	v.Overview, v.Links = iss.GetOverview(), issueLinks(iss, co)
+	v.Overview, v.Links = providerText(iss.GetOverview()), issueLinks(iss, co)
 	if f := issueFile(iss); f != nil {
 		row, extras := fileRowOf(folder, f)
 		v.Files, v.Extras = []views.FileRow{row}, extras

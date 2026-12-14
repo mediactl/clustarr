@@ -160,7 +160,7 @@ templ comicHero(v ComicView) {
 					</div>
 					if v.Overview != "" {
 						<div class="mt-5 max-w-[68ch]" data-clamp>
-							<p data-overview class="line-clamp-3 text-base">{ v.Overview }</p>
+							@providerOverview(v.Overview)
 							<button type="button" data-clamp-more class="mt-1 text-subheadline font-semibold text-tint">More</button>
 						</div>
 					}
@@ -173,15 +173,10 @@ templ comicHero(v ComicView) {
 						}
 						@fact("status", "Status") {
 							<span class="flex items-center gap-2">
-								<span data-status={ cards.LibraryStatus(li) } class={ "inline-block size-2 shrink-0 rounded-full " + stripeColour(cards.LibraryStatus(li)) }></span>
+								<span data-status={ cards.LibraryStatus(li) } class={ "inline-block size-2 shrink-0 rounded-full " + statusDot(cards.LibraryStatus(li), li) }></span>
 								{ statusLabel(li) }
 							</span>
-							if li.DeleteError != "" {
-								@deleteRetry(v.Detail)
-							}
-							if li.DeleteMode != "" {
-								@deleteCancel(v.Detail)
-							}
+							@deleteState(v.Detail)
 						}
 						if li.QualityProfileRef != "" {
 							@fact("profile", "Quality Profile") {
@@ -225,6 +220,30 @@ templ comicHero(v ComicView) {
 	</section>
 }
 
+// providerOverview is a provider's description as the hero's clamped
+// overview (2026-12-14, R5-item-other-2): ui.providerText made it plain
+// prose, its paragraphs a blank line apart, and each is its own <p> inside
+// [data-overview], which keeps the three-line clamp and "More".
+templ providerOverview(text string) {
+	<div data-overview class="line-clamp-3 space-y-2 text-base">
+		for _, p := range Paragraphs(text) {
+			<p>{ p }</p>
+		}
+	</div>
+}
+
+// Paragraphs splits plain prose at its blank lines (ui.providerText's
+// paragraph breaks), dropping the empty ones.
+func Paragraphs(text string) []string {
+	var out []string
+	for _, p := range strings.Split(text, "\n\n") {
+		if p = strings.TrimSpace(p); p != "" {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
 // issuesWord is the hero's issue count, "54 issues".
 func issuesWord(n int32) string { return countOf(int(n), "issue", "issues") }
 
@@ -241,7 +260,7 @@ templ comicIssuesSection(v ComicView) {
 				{ v.IssuesLabel() }
 			}
 			if v.Volume.Label != "" {
-				@badge.Badge(badge.Props{Variant: badge.VariantOutline, Class: seasonSearchTone(v.Volume.Phase), Attributes: templ.Attributes{
+				@badge.Badge(badge.Props{Variant: badge.VariantOutline, Class: seasonSearchTone(v.Volume.Phase, v.Volume.Approved), Attributes: templ.Attributes{
 					"data-volume-search": v.Volume.Phase, "title": v.Volume.Title,
 				}}) {
 					{ v.Volume.Label }

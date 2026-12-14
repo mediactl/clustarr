@@ -132,7 +132,8 @@ func TestActivityTabAndPageAreTheURLs(t *testing.T) {
 
 	open(getPage(t, srv, "/activity/markers?tab=found"), "Found")
 	open(getPage(t, srv, "/activity/markers?tab=nonsense"), "Pending")
-	open(getPage(t, srv, "/activity/markers/list?tab=found&tab-markers=error"), "Error")
+	list := getPage(t, srv, "/activity/markers/list?tab=found&tab-markers=error")
+	requireTag(t, list, `role="tabpanel"`, `data-list="markers-error"`, `hx-swap-oob="morph"`)
 
 	body := getPage(t, srv, "/activity/markers?tab=pending&page=2")
 	open(body, "Pending")
@@ -179,16 +180,29 @@ func TestActivityRowsAreOneRowWithAnInfoPopover(t *testing.T) {
 	require.Contains(t, js.Body.String(), "htmx:oobBeforeSwap")
 }
 
-// TestActivityListIsTheCardOutOfBandOnItsPage: the poller's answer is the
-// card alone, swapped out of band, on the page each list's page-<list>
-// names, 25 rows a page.
-func TestActivityListIsTheCardOutOfBandOnItsPage(t *testing.T) {
+// TestActivityListIsTheShownPanelOutOfBandOnItsPage: the poller's answer is
+// the shown tab's panel and the four counts, each swapped out of band, on
+// the page each list's page-<list> names, 25 rows a page (the designer's
+// ruling R5-activity-dashboard-3, 2026-12-14: the card's four panels were
+// morphed at every changed poll). A count names its list and that list's
+// newest fingerprint, which dashboard.js compares with a hidden panel's.
+func TestActivityListIsTheShownPanelOutOfBandOnItsPage(t *testing.T) {
 	srv := activityServer(t)
 
 	body := getPage(t, srv, "/activity/markers/list?tab-markers=pending&page-markers-pending=2")
-	require.NotContains(t, body, "<html", "the card alone")
-	requireTag(t, body, `id="activity-card"`, `hx-swap-oob="morph"`)
-	pending := body[strings.Index(body, `data-list="markers-pending"`):strings.Index(body, `data-list="markers-found"`)]
+	require.NotContains(t, body, "<html", "the answer alone")
+	require.NotContains(t, body, `id="activity-card"`, "never the card")
+	require.Equal(t, 1, strings.Count(body, `role="tabpanel"`), "one panel: the shown tab's")
+	requireTag(t, body, `role="tabpanel"`, `data-list="markers-pending"`, `hx-swap-oob="morph"`, `data-index="0"`)
+	for _, list := range []string{"markers-pending", "markers-found", "markers-none", "markers-error"} {
+		requireTag(t, body, `id="activity-count-`+list+`"`, `data-count-for="`+list+`"`, `hx-swap-oob="morph"`)
+		require.Regexp(t, `id="activity-count-`+list+`"[^>]*data-list-fp="[0-9a-f]{20}"|data-list-fp="[0-9a-f]{20}"[^>]*id="activity-count-`+list+`"`, body, "%s counts its newest fingerprint", list)
+	}
+	found := getPage(t, srv, "/activity/markers/list?tab-markers=found")
+	requireTag(t, found, `role="tabpanel"`, `data-list="markers-found"`, `data-index="1"`)
+	require.NotContains(t, found, `data-list="markers-pending"`)
+
+	pending := body[strings.Index(body, `data-list="markers-pending"`):]
 	require.Equal(t, 5, strings.Count(pending, `data-file="p-`), "page 2 of 30 at 25 a page")
 	require.Contains(t, pending, `data-file="p-29"`)
 	require.NotContains(t, pending, `data-file="p-00"`)
@@ -207,4 +221,25 @@ func TestAnUnknownActivitySectionIsNotFound(t *testing.T) {
 		srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
 		require.Equal(t, http.StatusNotFound, rec.Code, path)
 	}
+}
+
+// TestActivityPollAnswerNeverClosesAnOpenFloat (the designer's ruling
+// R5-activity-dashboard-2, 2026-12-14): the poll's guard stops a poll from
+// starting while a row's menu or popover is open, but one already on the wire
+// answered under it and the redraw took the float away. A list poller's
+// answer (Activity's, the Dashboard's summary) that lands while a float is
+// open is dropped whole at htmx:beforeSwap, before any out-of-band swap or
+// portal removal, and one poll follows the last float's close.
+func TestActivityPollAnswerNeverClosesAnOpenFloat(t *testing.T) {
+	srv := activityServer(t)
+	requireTag(t, getPage(t, srv, "/activity/downloads"), `id="activity-poller"`, `data-list-poller`)
+
+	js := get(t, srv, "/static/dashboard.js").Body.String()
+	drop := upTo(t, from(t, js, `document.addEventListener("htmx:beforeSwap"`), "\n  });\n")
+	require.Contains(t, drop, `elt.matches("[data-list-poller]")`, "any list poller, any trigger")
+	require.Contains(t, drop, "floatOpen()")
+	require.Contains(t, drop, "e.detail.shouldSwap = false;", "dropped whole: no oob swap, no portal removal")
+	require.Less(t, strings.Index(js, `document.addEventListener("htmx:beforeSwap"`), strings.Index(js, `document.addEventListener("htmx:oobBeforeSwap"`))
+	require.Contains(t, js, `window.htmx.trigger(poller, "dashboard:page")`, "one poll after the close")
+	require.Contains(t, js, "new MutationObserver(check), new MutationObserver(check)", "one observer per target's options")
 }

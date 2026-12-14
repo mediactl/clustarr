@@ -18,6 +18,7 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 package views
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -45,6 +46,29 @@ func TestStatusLabelReadsAnUnmonitoredContainerAsUnmonitored(t *testing.T) {
 	}
 }
 
+// A grid's count names the kinds of tile it shows, each through countOf,
+// joined with a comma, a kind at 0 left out (2026-12-14, R5-grids-other-1:
+// Books' 2 authors and 9 books read "11 authors"); a tab of one kind is
+// unchanged. Books' Add names both of its kinds.
+func TestTheCountNamesTheKindsItsGridShows(t *testing.T) {
+	require.Equal(t, "1,295 movies", countPhrase(cards.TabMovies, 1295, KindsOf(nil)))
+	require.Equal(t, "387 artists", countPhrase(cards.TabMusic, 387, nil))
+	require.Equal(t, "1 series", countPhrase(cards.TabTV, 1, nil))
+	two := KindsOf([]mediakind.Kind{mediakind.Author, mediakind.Book, mediakind.Author, mediakind.Book, mediakind.Book})
+	require.Equal(t, "2 authors, 3 books", countPhrase(cards.TabBooks, 5, two))
+	require.Equal(t, "9 books", countPhrase(cards.TabBooks, 9, map[mediakind.Kind]int{mediakind.Book: 9}))
+	require.Equal(t, "2 authors", countPhrase(cards.TabAudiobooks, 2, map[mediakind.Kind]int{mediakind.Author: 2}))
+	require.Equal(t, "1 author, 1 audiobook", countPhrase(cards.TabAudiobooks, 2, map[mediakind.Kind]int{mediakind.Author: 1, mediakind.Audiobook: 1}))
+	require.Equal(t, "1,200 books", countPhrase(cards.TabBooks, 1200, map[mediakind.Kind]int{mediakind.Book: 1200}))
+	nouns := strings.Split(gridNounsAttr(cards.TabBooks), "|")
+	require.Len(t, nouns, 2)
+	require.Equal(t, []string{"author", "author", "authors"}, strings.Fields(nouns[0]))
+	require.Equal(t, []string{"book", "book", "books"}, strings.Fields(nouns[1]))
+	require.Empty(t, gridNounsAttr(cards.TabMovies))
+	require.Equal(t, "Add an Author or Book", addTitle(cards.TabBooks))
+	require.Equal(t, "Add a new movie", addTitle(cards.TabMovies))
+}
+
 // TestCardLabelAndTabWordsForTheSixTabs: a card without a year is its title
 // alone (an artist's, an author's; 2026-11-10 design §9.1), and each tab
 // names what it holds and what it adds (design D1).
@@ -55,9 +79,9 @@ func TestCardLabelAndTabWordsForTheSixTabs(t *testing.T) {
 		cards.TabMovies:     {"Movies", "movie", "movies"},
 		cards.TabTV:         {"TV", "series", "series"},
 		cards.TabMusic:      {"Music", "artist", "artists"},
-		cards.TabBooks:      {"Books", "author", "authors"},
+		cards.TabBooks:      {"Books", "author", "authors or books"},
 		cards.TabComics:     {"Comics", "comic", "comics"},
-		cards.TabAudiobooks: {"Audiobooks", "audiobook", "audiobooks"},
+		cards.TabAudiobooks: {"Audiobooks", "audiobook", "authors or audiobooks"},
 	} {
 		require.Equal(t, want[0], tabLabel(tab), tab)
 		require.Equal(t, want[1], addLabel(tab), tab)

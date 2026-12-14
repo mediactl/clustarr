@@ -149,11 +149,10 @@
       else card.removeAttribute("data-selected");
       checkLink(card, sel, on);
     });
+    // "N Selected" at every width, as Channels' and the lists' bars say it
+    // (2026-12-14, R5-grids-other-4).
     shownAll("[data-selected-count]").forEach(function (el) {
       el.textContent = String(selected.size);
-    });
-    shownAll("[data-selected-noun]").forEach(function (el) {
-      el.textContent = selected.size === 1 ? "item" : "items";
     });
     if (!single) deleteSubject(null);
     // Every bulk action waits for a selection: a button by its disabled, a
@@ -470,6 +469,62 @@
     };
     barTimer = setTimeout(rest, 60);
   }
+  // The keyboard's way to a card's actions (2026-12-14,
+  // R5-carried-content-B1-copies): the bar's buttons are out of the Tab
+  // order (views.cardActionBar), so a card is one Tab stop, and Shift+F10 or
+  // the ContextMenu key on a focused card opens its context menu
+  // (rowmenu.js), which holds the same actions, with its first item
+  // highlighted and focused, as a menu opened from the keyboard is. A
+  // browser that sends no contextmenu event for the key (Safari) gets one
+  // at the card's art.
+  var menuByKey = 0;
+  document.addEventListener(
+    "keydown",
+    function (e) {
+      if (e.defaultPrevented || !(e.key === "ContextMenu" || (e.key === "F10" && e.shiftKey))) return;
+      var link = e.target && e.target.closest ? e.target.closest("[data-card-link]") : null;
+      var card = link && cardOf(link);
+      var p = page();
+      if (!card || !p || !p.contains(card)) return;
+      menuByKey = performance.now();
+      var native = false;
+      var seen = function () {
+        native = true;
+      };
+      document.addEventListener("contextmenu", seen, true);
+      setTimeout(function () {
+        document.removeEventListener("contextmenu", seen, true);
+        if (native || !link.isConnected) return;
+        var r = (card.querySelector("[data-card-art]") || card).getBoundingClientRect();
+        link.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 }));
+      }, 150);
+    },
+    true
+  );
+  document.addEventListener("contextmenu-open-change", function (e) {
+    if (!e.detail || e.detail.open !== true || performance.now() - menuByKey > 1000) return;
+    menuByKey = 0;
+    // Once the menu's own focus manager has focused the popup (a frame or
+    // more after the open): its list navigation's ArrowDown highlights and
+    // focuses the first item.
+    var first = function (a) {
+      if (!a || !a.getAttribute || a.getAttribute("role") !== "menu" || a.closest("#page-keep")) return false;
+      a.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", code: "ArrowDown", bubbles: true, cancelable: true }));
+      return true;
+    };
+    var timer = 0;
+    var onFocus = function (ev) {
+      if (!first(ev.target)) return;
+      document.removeEventListener("focusin", onFocus, true);
+      clearTimeout(timer);
+    };
+    if (first(document.activeElement)) return;
+    document.addEventListener("focusin", onFocus, true);
+    timer = setTimeout(function () {
+      document.removeEventListener("focusin", onFocus, true);
+    }, 600);
+  });
+
   // lastInput is the last way of pointing, "touch" until a key is pressed:
   // the context menu a long-press opened gives focus back to the card's
   // link as it closes, :focus-visible, and that drew the bar and the help
@@ -869,6 +924,32 @@
     }
     return step();
   }
+  // countPhrase is the count's words for the manifest m, as the server
+  // writes them (views.countPhrase, 2026-12-14, R5-grids-other-1): on a tab
+  // of one kind "1,295 movies"; on one of two (data-nouns, "kind one
+  // many|...") each kind the grid shows, "2 authors, 9 books", a kind at 0
+  // left out. A card's id names its kind (views.CardID, "card-<kind>-...").
+  function countPhrase(el, m) {
+    var n = m.entries.length;
+    var spec = el.getAttribute("data-nouns") || "";
+    var many = function (k, one, more) {
+      return k === 1 ? "1 " + one : k.toLocaleString("en-US") + " " + more;
+    };
+    if (!spec) return many(n, el.getAttribute("data-noun-one") || "", el.getAttribute("data-noun") || "").trim();
+    var nouns = spec.split("|").map(function (s) {
+      return s.split(" ");
+    });
+    var counts = {};
+    m.entries.forEach(function (en) {
+      var kind = en.id.slice(5, en.id.indexOf("-", 5));
+      counts[kind] = (counts[kind] || 0) + 1;
+    });
+    var parts = [];
+    nouns.forEach(function (k) {
+      if (counts[k[0]]) parts.push(many(counts[k[0]], k[1], k[2]));
+    });
+    return parts.length ? parts.join(", ") : many(0, nouns[0][1], nouns[0][2]);
+  }
   // setCount is the count under the title and the placeholder, from the
   // manifest.
   function setCount(m) {
@@ -881,9 +962,8 @@
       // The number with its separators; the tab's size, in the grid's noun,
       // its title. Written only when it moves: every DOM change has the
       // components' lifecycle observer rescan the page.
-      var noun = n === 1 ? el.getAttribute("data-noun-one") : el.getAttribute("data-noun");
-      var text = n.toLocaleString("en-US");
-      var title = n === m.total ? m.total.toLocaleString("en-US") + (noun ? " " + noun : "") : text + " of " + m.total.toLocaleString("en-US");
+      var text = countPhrase(el, m);
+      var title = n === m.total ? text : n.toLocaleString("en-US") + " of " + m.total.toLocaleString("en-US");
       if (el.textContent !== text) el.textContent = text;
       if (el.title !== title) el.title = title;
     });
@@ -1179,8 +1259,162 @@
     window.requestAnimationFrame(function () {
       measureQueued = false;
       measureCard(grid());
+      // A column change's held place, again: the measure changed the
+      // height of every card off screen above it.
+      releasePlace();
     });
   }
+
+  /*
+   * The reader's place across a change of the grid's columns (2026-12-14,
+   * R5-grids-video-1; style guide §4.5.8, after Photos' pinch): a poster
+   * size, Show Details, or a resize or a rotation that changes the grid's
+   * width keeps the reader's card where it was. The place is the first card
+   * whose top is at or below the chrome's foot (the top bar, and the
+   * toolbar where it stands in its row) and how far below it; after the new
+   * layout the scroll puts that card's top at the same distance, in the
+   * same task, before a paint, and again before each paint from the frame
+   * that measures the cards again (measureSoon) until it has held for three
+   * frames: a card drawn at the old width keeps that size while skipped
+   * (content-visibility: auto remembers it) and is re-laid a frame or two
+   * later, which moved the place 500 px on a desktop's Small. A wheel, a
+   * touch's move or a scrolling key ends the hold at once. The card stays
+   * the reader's across the next change too while it is still where it was
+   * put (Large, Small, Medium keep one card, not the first of each new
+   * row). At the top the page stays at the top; while
+   * the grid fills the place is a card it has, the last one when the reader
+   * is among the rows still to come. Chrome's own scroll anchoring is off
+   * meanwhile (it chose another node and kept nothing). clustarr:grid-layout
+   * fires after the place is put back, so the A-Z thumb and the handle
+   * follow it. A resize is known after the fact, so the place is noted in a
+   * task after each scroll's frame (a bisection, about eleven rect reads of
+   * a laid-out page), and a resize that keeps the width (a phone's bars
+   * showing and hiding while it scrolls) touches nothing.
+   */
+  var place = null;
+  var placeHeld = null;
+  var placeWidth = window.innerWidth;
+  function chromeFoot() {
+    var top = document.querySelector("#page-body [data-topbar]") || document.querySelector("[data-topbar]");
+    var tb = document.querySelector("#page-body #library-page [data-toolbar]");
+    var y = top ? top.getBoundingClientRect().bottom : 0;
+    if (tb) {
+      var r = tb.getBoundingClientRect();
+      if (r.height && r.top <= y + 1 && r.bottom > y) y = r.bottom;
+    }
+    return y;
+  }
+  // stillAt: the place is where it was put, so nothing has scrolled since.
+  function stillAt(p) {
+    if (!p || p.g !== grid()) return false;
+    if (p.top0) return window.scrollY <= 0;
+    return p.card.parentNode === p.g && Math.abs(p.card.getBoundingClientRect().top - chromeFoot() - p.off) < 1;
+  }
+  // readerPlace is the reader's card now: the last one kept while it has
+  // not moved, else the first at the chrome's foot.
+  function readerPlace() {
+    if (placeHeld) return placeHeld;
+    if (place && place.kept && stillAt(place)) return place;
+    return takePlace();
+  }
+  function takePlace() {
+    var g = grid();
+    if (!g) return null;
+    if (window.scrollY <= 0) return { g: g, top0: true };
+    var kids = g.children;
+    var n = kids.length;
+    while (n > 0 && !kids[n - 1].hasAttribute("data-ref")) n--;
+    if (!n) return null;
+    var foot = chromeFoot();
+    var lo = 0, hi = n;
+    while (lo < hi) {
+      var mid = (lo + hi) >> 1;
+      if (kids[mid].getBoundingClientRect().top >= foot - 0.5) hi = mid;
+      else lo = mid + 1;
+    }
+    var card = kids[Math.min(lo, n - 1)];
+    return { g: g, card: card, off: card.getBoundingClientRect().top - foot };
+  }
+  function putPlace(p) {
+    if (!p || p.g !== grid()) return false;
+    if (p.top0) {
+      if (window.scrollY === 0) return false;
+      window.scrollTo({ top: 0, left: 0, behavior: "instant" });
+      return true;
+    }
+    if (p.card.parentNode !== p.g) return false;
+    var d = p.card.getBoundingClientRect().top - chromeFoot() - p.off;
+    if (Math.abs(d) < 0.5) return false;
+    window.scrollTo({ top: Math.max(0, window.scrollY + d), left: 0, behavior: "instant" });
+    return true;
+  }
+  // holdPlace puts p back now and holds it from the measure's frame on.
+  var placeStill = 0;
+  var placeFrames = 0;
+  var placeWatching = false;
+  function holdPlace(p) {
+    if (!p) return;
+    placeHeld = p;
+    placeStill = 0;
+    placeFrames = 0;
+    document.documentElement.style.overflowAnchor = "none";
+    putPlace(p);
+    measureSoon();
+  }
+  function releasePlace() {
+    if (!placeHeld || placeWatching) return;
+    placeWatching = true;
+    watchPlace();
+  }
+  function watchPlace() {
+    var p = placeHeld;
+    if (!p) {
+      placeWatching = false;
+      return;
+    }
+    placeStill = putPlace(p) ? 0 : placeStill + 1;
+    if (placeStill >= 3 || ++placeFrames >= 30) {
+      endPlace();
+      return;
+    }
+    window.requestAnimationFrame(watchPlace);
+  }
+  function endPlace() {
+    var p = placeHeld;
+    if (!p) return;
+    placeHeld = null;
+    p.kept = true;
+    place = p;
+    placeWatching = false;
+    if (!unanchored) document.documentElement.style.removeProperty("overflow-anchor");
+    notePlace();
+  }
+  ["wheel", "touchmove"].forEach(function (name) {
+    window.addEventListener(name, endPlace, { passive: true, capture: true });
+  });
+  var SCROLL_KEYS = { PageUp: 1, PageDown: 1, Home: 1, End: 1, ArrowUp: 1, ArrowDown: 1, " ": 1 };
+  window.addEventListener("keydown", function (e) {
+    if (SCROLL_KEYS[e.key]) endPlace();
+  }, true);
+  var placeQueued = false;
+  function notePlace() {
+    if (placeQueued) return;
+    placeQueued = true;
+    window.requestAnimationFrame(function () {
+      post(function () {
+        placeQueued = false;
+        if (!placeHeld && !(place && place.kept && stillAt(place))) place = takePlace();
+      });
+    });
+  }
+  window.addEventListener("scroll", notePlace, { passive: true });
+  document.addEventListener("htmx:afterSettle", notePlace);
+  window.addEventListener("resize", function () {
+    var w = window.innerWidth;
+    if (w === placeWidth) return;
+    placeWidth = w;
+    holdPlace(placeHeld || place);
+  });
 
   /*
    * The kept tab (2026-12-02; owner: "UI caching should be done in the web
@@ -1841,16 +2075,21 @@
   // columns). Both ride on <html>, as the details do, so a swap or a kept
   // tab put back never draws a frame at the default. A change raises
   // clustarr:grid-layout on the grid: jump.js counts its columns again.
-  function applySize(key) {
+  // keep: the reader chose it (the place is kept; a page's own apply at
+  // its load or swap takes none, its scroll is the Back restore's).
+  function applySize(key, keep) {
     var item = sizeItem(key);
     var width = item && item.getAttribute("data-width");
     if (!width) return;
     var root = document.documentElement.style;
     var cols = item.getAttribute("data-cols") || "";
     var changed = root.getPropertyValue("--library-poster-width") !== width || root.getPropertyValue("--library-cols") !== cols;
+    // The reader's card, taken before the columns change (keep the place).
+    var p = changed && keep ? readerPlace() : null;
     if (root.getPropertyValue("--library-poster-width") !== width) root.setProperty("--library-poster-width", width);
     if (!cols) root.removeProperty("--library-cols");
     else if (root.getPropertyValue("--library-cols") !== cols) root.setProperty("--library-cols", cols);
+    holdPlace(p);
     measureSoon();
     var g = grid();
     if (changed && g) g.dispatchEvent(new CustomEvent("clustarr:grid-layout", { bubbles: true }));
@@ -1860,11 +2099,13 @@
   }
   // The details are off unless the reader turned them on (2026-11-28, the
   // Liquid Glass redesign: a card is its art, title and year).
-  function applyDetails(show) {
+  function applyDetails(show, keep) {
     var d = document.documentElement;
     var changed = (d.getAttribute("data-library-details") === "shown") !== show;
+    var p = changed && keep ? readerPlace() : null;
     if (show) d.setAttribute("data-library-details", "shown");
     else d.removeAttribute("data-library-details");
+    holdPlace(p);
     measureSoon();
     var g = grid();
     if (changed && g) g.dispatchEvent(new CustomEvent("clustarr:grid-layout", { bubbles: true }));
@@ -1880,7 +2121,7 @@
     var group = e.target.closest && e.target.closest("[data-poster-sizes]");
     if (!group || !e.detail || !e.detail.value) return;
     store(SIZE_KEY, e.detail.value);
-    applySize(e.detail.value);
+    applySize(e.detail.value, true);
   });
   // Sort and Filter are exclusive choices (2026-12-13, the designer's round
   // 3, R3-lens-input-8): the vendored menubar radio items (menuitemradio,
@@ -1899,7 +2140,7 @@
     var item = e.target.closest && e.target.closest('[data-library-option="details"]');
     if (!item || !e.detail) return;
     store(DETAILS_KEY, e.detail.checked ? "shown" : "hidden");
-    applyDetails(e.detail.checked);
+    applyDetails(e.detail.checked, true);
   });
 
   // A menu row that submits a form beside the menu (the Options menu's

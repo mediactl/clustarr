@@ -141,7 +141,17 @@
   // answer: onload is never called for it. The request was never sent, so
   // the browser raises no abort of its own; it is raised here, at once, as
   // the browser does, so htmx ends the request (htmx:afterRequest,
-  // htmx:sendAbort) and frees #page-body for the next one.
+  // htmx:sendAbort) and frees #page-body for the next one. Its loadend
+  // follows, as the browser's would, after an abort and after an answer:
+  // feedback.js ends the progress line at a navigation's loadend
+  // (R5-shell-nav-4, 2026-12-14).
+  function loadend(x) {
+    try {
+      x.dispatchEvent(new ProgressEvent("loadend"));
+    } catch (e) {
+      /* no listener can hear it: nothing waits on it */
+    }
+  }
   function answerFrom(xhr, promise) {
     var send = xhr.send;
     var abort = xhr.abort;
@@ -154,6 +164,7 @@
       if (sent) return abort.call(this);
       abort.call(this);
       if (typeof this.onabort === "function") this.onabort(new ProgressEvent("abort"));
+      loadend(this);
     };
     xhr.send = function (body) {
       var x = this;
@@ -194,6 +205,7 @@
             .join("\r\n");
         };
         if (typeof x.onload === "function") x.onload(new ProgressEvent("load"));
+        loadend(x);
       }
     };
   }

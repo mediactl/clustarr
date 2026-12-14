@@ -607,7 +607,10 @@ func TestAlbumPageShowsAPendingDeleteAndHidesTheButton(t *testing.T) {
 	require.NoError(t, c.Update(t.Context(), &a))
 	body = getPath(t, srv, "/library/default/album/dsotm", false).Body.String()
 	status = section(t, body, `data-fact="status"`)
-	require.Contains(t, status, "Delete failed: folder also holds media file wywh-01")
+	// The plain words, never the engine's error (R5-item-other-3).
+	require.Contains(t, status, "Delete Failed")
+	require.Contains(t, status, "The files could not be deleted.")
+	require.NotContains(t, status, "wywh-01")
 	retry := requireTag(t, status, `data-action="delete-retry"`)
 	require.NotEmpty(t, retry)
 	requireTag(t, status, `action="/library/default/album/dsotm/delete"`)

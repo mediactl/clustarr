@@ -694,7 +694,8 @@ templ ChannelsTable(rows []ChannelRow, total int, f ChannelFilter, c ChannelCoun
 			// column. The selection circle stands in the Active cell, over
 			// the switch it replaces while selecting (input.css, Channels),
 			// so Select and Done change no row's geometry. The head's widths
-			// are the fixed layout's; Name takes what is left.
+			// are the fixed layout's; Name takes what is left, every column
+			// the table has being a head's (channelsPending spans none).
 			@table.Header() {
 				@table.Row() {
 					// Every row the filter shows (2026-11-17; on the server
@@ -725,8 +726,11 @@ templ ChannelsTable(rows []ChannelRow, total int, f ChannelFilter, c ChannelCoun
 						}
 					}
 					// The columns drop as the table narrows (the designer's round
-					// 5): Provider under 64rem, EPG under 56rem and Category under
-					// 48rem, the last two into the name's line.
+					// 5): Plex under 80rem, Group and Source under 72rem, Provider
+					// under 64rem, EPG under 56rem and Category under 48rem, the
+					// last two into the name's line. Each shows only where the
+					// table also gives Name its 10rem (R5-livetv-2): the heads'
+					// widths, in rem, sum to 60.5rem at 72 and 69.5 at 80.
 					@table.Head(table.HeadProps{Class: "hidden w-24 @5xl/table:table-cell"}) {
 						Provider 
 					}
@@ -738,7 +742,7 @@ templ ChannelsTable(rows []ChannelRow, total int, f ChannelFilter, c ChannelCoun
 							Source 
 						}
 					}
-					@table.Head(table.HeadProps{Class: "hidden w-36 @6xl/table:table-cell"}) {
+					@table.Head(table.HeadProps{Class: "hidden w-36 @7xl/table:table-cell"}) {
 						Plex 
 					}
 				}
@@ -762,18 +766,24 @@ templ ChannelRowsPage(rows []ChannelRow, offset, total int, f ChannelFilter) {
 		@ChannelRowView(r)
 	}
 	if next := offset + len(rows); len(rows) > 0 && next < total {
-		@channelsPending(next, total, lineupColumns(rows), f)
+		@channelsPending(next, total, f)
 	}
 }
 
 // channelsPending stands in for the rows the page has not loaded
-// (R3-content-B2; style guide §4.5.1, "Rows still to come"): one row across
-// the table holding the vendored Skeleton, as tall as the rows to come
+// (R3-content-B2; style guide §4.5.1, "Rows still to come"): one row
+// holding the vendored Skeleton, as tall as the rows to come
 // (--rows-pending of them at the row pitch, input.css), drawn as a tile of
 // one row repeated, no node per row. livetv.js tells it (rows-near) once
 // it is within 1500 px of the view; it asks for the next page, which takes
 // its place with the next stand-in.
-templ channelsPending(next, total int, lineup bool, f ChannelFilter) {
+//
+// Its cell spans no column (R5-livetv-2): a colspan of all ten gave the
+// fixed layout five columns no visible head defines, each an auto share
+// beside Name, which got a sixth of the room (75 px of an 872 px table,
+// 370 px empty after Category). Its tile is the table's width by the
+// theme ([data-rows-pending-tile], the table's container width).
+templ channelsPending(next, total int, f ChannelFilter) {
 	<tr
 		data-rows-pending
 		aria-hidden="true"
@@ -782,7 +792,7 @@ templ channelsPending(next, total int, lineup bool, f ChannelFilter) {
 		hx-swap="outerHTML"
 		style={ "--rows-pending:" + strconv.Itoa(total-next) }
 	>
-		<td colspan={ strconv.Itoa(channelsColumns(lineup)) }>
+		<td>
 			@skeleton.Skeleton(skeleton.Props{Attributes: templ.Attributes{"data-rows-pending-tile": true}})
 		</td>
 	</tr>
@@ -793,15 +803,6 @@ func channelsPageURL(f ChannelFilter, offset int) string {
 	v := f.Values()
 	v.Set("offset", strconv.Itoa(offset))
 	return "/livetv/channels/table?" + v.Encode()
-}
-
-// channelsColumns is how many columns the table has (ChannelsTable's
-// heads): two more with the lineup's Category and Source.
-func channelsColumns(lineup bool) int {
-	if lineup {
-		return 10
-	}
-	return 8
 }
 
 // channelPost are an in-place edit's htmx attributes: post the field with
@@ -916,7 +917,7 @@ templ ChannelRowView(r ChannelRow) {
 			</div>
 			// The row opens Edit Channel; the switch and the pickers stay
 			// above this link.
-			<a data-row-link href={ templ.SafeURL(channelEditPath(r)) } data-modal-open data-sheet-title="Edit Channel" id={ "open-iptvchannels-" + r.Namespace + "-" + r.Name } aria-label={ "Edit " + r.DisplayName }></a>
+			<a data-row-link href={ templ.SafeURL(channelEditPath(r)) } data-modal-open data-sheet-title="Edit Channel" data-opening-face="row" id={ "open-iptvchannels-" + r.Namespace + "-" + r.Name } aria-label={ "Edit " + r.DisplayName }></a>
 		}
 		@table.Cell(table.CellProps{Class: "hidden max-w-48 truncate text-subheadline @6xl/table:table-cell"}) {
 			{ r.Group }
@@ -941,7 +942,7 @@ templ ChannelRowView(r ChannelRow) {
 				}
 			}
 		}
-		@table.Cell(table.CellProps{Class: "hidden text-subheadline @6xl/table:table-cell"}) {
+		@table.Cell(table.CellProps{Class: "hidden text-subheadline @7xl/table:table-cell"}) {
 			if r.PlexGuide {
 				@pickerLink("/livetv/channels/"+r.Namespace+"/"+r.Name+"/plex", plexTitle(r), "") {
 					{ plexLabel(r) }

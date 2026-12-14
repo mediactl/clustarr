@@ -146,7 +146,7 @@ templ issueHero(v IssueView) {
 					</div>
 					if v.Overview != "" {
 						<div class="mt-5 max-w-[68ch]" data-clamp>
-							<p data-overview class="line-clamp-3 text-base">{ v.Overview }</p>
+							@providerOverview(v.Overview)
 							<button type="button" data-clamp-more class="mt-1 text-subheadline font-semibold text-tint">More</button>
 						</div>
 					}

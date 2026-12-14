@@ -74,12 +74,14 @@ func TestTheCardsShareOneActionBar(t *testing.T) {
 		{`data-card-action="monitor"`, `hx-vals="{&#34;monitored&#34;:&#34;true&#34;}"`, `aria-label="Monitor"`, `group-data-[monitored=true]/card:hidden`},
 	} {
 		// The anchor is the one attribute only this button carries.
-		action := requireTag(t, home, attrs[len(attrs)-1], append([]string{`data-slot="button"`, `type="button"`, `hx-post="/library/card-action"`, `hx-target="#action-status"`, `hx-swap="innerHTML"`}, attrs...)...)
+		// Out of the Tab order (R5-carried-content-B1-copies): a card is one
+		// Tab stop; the keyboard has the same actions in its context menu.
+		action := requireTag(t, home, attrs[len(attrs)-1], append([]string{`data-slot="button"`, `type="button"`, `hx-post="/library/card-action"`, `hx-target="#action-status"`, `hx-swap="innerHTML"`, `tabindex="-1"`}, attrs...)...)
 		require.NotContains(t, action, "group-has-")
 		require.NotContains(t, action, "/card:pointer-events-", "input.css gives a card action the pointer")
 	}
 	// Delete asks first in the page's delete dialog, for the card alone.
-	requireTag(t, home, `data-card-action="delete"`, `data-card-delete`, `data-templ-controls="library-bulk-delete"`, `aria-label="Delete"`)
+	requireTag(t, home, `data-card-action="delete"`, `data-card-delete`, `data-templ-controls="library-bulk-delete"`, `aria-label="Delete"`, `tabindex="-1"`)
 
 	requireTag(t, body, `id="action-status"`, `aria-live="polite"`)
 	// The alert's question names the selection's count or the card
@@ -91,6 +93,11 @@ func TestTheCardsShareOneActionBar(t *testing.T) {
 	for _, hook := range []string{
 		"data-card-delete", "data-delete-subject", "data-delete-verb", "data-card-link", "action-status",
 		"data-card-actions-home", "data-card-poster", "htmx:configRequest", `"/library/" + it + "/"`,
+		// Shift+F10 or the ContextMenu key on a card opens its menu, the
+		// first item focused.
+		`e.key === "ContextMenu" || (e.key === "F10" && e.shiftKey)`, `key: "ArrowDown"`,
+		// A column change keeps the reader's card (R5-grids-video-1).
+		"function readerPlace()", "holdPlace(p);",
 	} {
 		require.Contains(t, rec.Body.String(), hook)
 	}

@@ -74,8 +74,23 @@ func TestAPendingDeleteReadsDeletingAndAFailedOneOffersRetry(t *testing.T) {
 
 	withDeleteRequest(item, catalogv1.DeleteFiles, "folder also holds media file ronin-file", true)
 	body = detailPage(t, deleteServer(t, item), "/library/default/movie/heat")
-	require.Contains(t, section(t, body, `data-fact="status"`), "Delete failed: folder also holds media file ronin-file")
+	status := section(t, body, `data-fact="status"`)
+	require.Contains(t, status, "Delete Failed")
+	require.Contains(t, status, "The files could not be deleted.")
+	require.NotContains(t, status, "ronin-file", "the error is never rendered (R5-item-other-3)")
 	requireTag(t, body, `data-action="delete-retry"`)
+
+	// import's refusal of a shared folder, in plain words (2026-12-14).
+	withDeleteRequest(item, catalogv1.DeleteFiles, `librarydelete: refused: folder "/data/media/movies/Heat" also holds media file ronin-file of movie ronin`, true)
+	body = detailPage(t, deleteServer(t, item), "/library/default/movie/heat")
+	status = section(t, body, `data-fact="status"`)
+	require.Contains(t, status, "Its folder also holds another item&#39;s files, so nothing was deleted.")
+	for _, leak := range []string{"librarydelete", "refused", "ronin-file", "MediaFile"} {
+		require.NotContains(t, status, leak)
+	}
+	requireTag(t, status, `data-delete-note`)
+	requireTag(t, status, `data-action="delete-retry"`)
+	requireTag(t, status, `data-action="delete-cancel"`)
 }
 
 // A scanned movie's files can sit in another folder than its resolved

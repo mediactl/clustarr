@@ -124,6 +124,17 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
    peer-disabled variants stay: their states change rarely. */
 @source not inline("peer-hover/menu-button:text-sidebar-accent-foreground");
 
+/* Nor the vendored table cells' [&:has([role=checkbox])]:pr-0 (2026-12-14,
+   R5-grids-video-2). A :has() whose argument names an attribute makes every
+   change of that attribute, anywhere, re-check each :has() subject above
+   it: a library card is one ([data-parallax]:has(:focus-visible) and the
+   rest), so Select's role="checkbox" and aria-checked on 1,296 card links
+   restyled every card, 2,712 elements a write, two thirds of a toggle. The
+   rule after the next block draws it on the select cells' own hooks;
+   [data-filter-chip]'s :has() reads the checkbox's data-checked. No :has()
+   argument names role or aria-checked ("Cheap :has"). */
+@source not inline("[&:has([role=checkbox])]:pr-0");
+
 /* The utilities above, flat or for the children alone. A field label's focus ring rules
    came before focus-visible:* and aria-invalid:* in the generated order, and
    lost to them on the same control; written here, after every generated
@@ -188,6 +199,12 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
      data-sidebar, never a card's subtree. */
   [data-sidebar="menu-button"]:hover ~ :is([data-sidebar="menu-action"], [data-sidebar="menu-badge"]) {
     color: var(--sidebar-accent-foreground);
+  }
+  /* [&:has([role=checkbox])]:pr-0, on the cells that hold one: a row's
+     select cell (rowselect.templ) and Channels' Active head. */
+  [data-slot="table-cell"][data-select-cell],
+  [data-slot="table-head"][data-active-cell] {
+    padding-right: 0;
   }
 }
 
@@ -760,6 +777,11 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
   --bar-btn: 36px;
   --bottom-bar-h: 3rem;
   --bottom-bar-gap: 0.5rem;
+  /* Where the bottom bar stands from the window's foot (style guide §4.6):
+     8 above the tab bar on a phone; from 48rem, where there is no tab bar,
+     1rem or the home indicator's inset. [data-bottom-bar]'s bottom and
+     --foot-clear both read it (R5-carried-review-00e-5). */
+  --bottom-bar-bottom: calc(var(--tabbar-bottom) + var(--tabbar-h) + var(--bottom-bar-gap));
   /* The library's selection bar (style guide §4.5.3, §4.6; 2026-12-13,
      R4-carried-review-726-12): 52 tall; on a phone it stands 8 above the
      tab bar, as the bottom bar does (88 in the installed app, 78 in a tab),
@@ -777,6 +799,11 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
      text size leaves the row's controls where they are (R4-lens-input-6):
      the field gives way down to 160 before the trailing group moves. */
   --toolbar-gap: 12px;
+  /* A bar's menu glyph and the back capsule's chevron (18, as size-4.5 was
+     at 100%), and the library's Select glyph (16, as size-4), px like
+     their boxes on both tiers (R5-carried-content-B4-copies). */
+  --toolbar-glyph: 18px;
+  --toolbar-glyph-sm: 16px;
   --search-w: clamp(160px, 45%, 576px);
   /* px: the tab bar keeps its geometry at any root font size, as iOS's. */
   --tabbar-h: 58px;
@@ -805,6 +832,7 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 }
 @media (width >= 48rem) {
   :root {
+    --bottom-bar-bottom: max(1rem, var(--sab));
     --bulk-bar-bottom: 1.5rem;
     --page-gutter: 1.5rem;
     --section-gap: 2.5rem;
@@ -836,7 +864,7 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
   --foot-clear: calc(var(--tabbar-bottom) + var(--tabbar-h));
 }
 html[data-with-bottom-bar] {
-  --foot-clear: calc(var(--tabbar-bottom) + var(--tabbar-h) + var(--bottom-bar-gap) + var(--bottom-bar-h));
+  --foot-clear: calc(var(--bottom-bar-bottom) + var(--bottom-bar-h));
 }
 html:is([data-with-bulk-bar], [data-with-selection-bar]) {
   --foot-clear: calc(var(--bulk-bar-bottom) + var(--bulk-bar-h));
@@ -846,7 +874,7 @@ html:is([data-with-bulk-bar], [data-with-selection-bar]) {
     --foot-clear: 0px;
   }
   html[data-with-bottom-bar] {
-    --foot-clear: calc(max(1rem, var(--sab)) + var(--bottom-bar-h));
+    --foot-clear: calc(var(--bottom-bar-bottom) + var(--bottom-bar-h));
   }
   html:is([data-with-bulk-bar], [data-with-selection-bar]) {
     --foot-clear: calc(var(--bulk-bar-bottom) + var(--bulk-bar-h));
@@ -1469,6 +1497,20 @@ html[data-with-empty-nav-row] {
 [data-slot="toast-viewport"] {
   z-index: 85;
 }
+/* Inside the side safe areas at every width (2026-12-14, R5-lens-bottom-4:
+   16 from the edge inside phone-land's 62 px inset). The vendored viewport
+   is anchored on both sides under 40rem and on the right from 40rem. */
+@media (width < 40rem) {
+  [data-slot="toast-viewport"] {
+    left: max(1rem, calc(var(--sal) + 0.5rem));
+    right: max(1rem, calc(var(--sar) + 0.5rem));
+  }
+}
+@media (width >= 40rem) {
+  [data-slot="toast-viewport"] {
+    right: max(1rem, calc(var(--sar) + 0.5rem));
+  }
+}
 /* On a phone a toast stands 12 above the highest foot bar showing: the tab
    bar, the bottom bar over it, the library's bulk bar or a table's
    selection bar. One rule over --foot-clear (2026-12-13, R4-content-B5,
@@ -1477,6 +1519,35 @@ html[data-with-empty-nav-row] {
 @media (width < 48rem) {
   [data-slot="toast-viewport"] {
     bottom: calc(var(--foot-clear) + 12px);
+  }
+}
+/* From 48rem it clears the home indicator (sab + 8) and stands 12 above a
+   foot bar showing, never closer than 16 to the edge (2026-12-14,
+   R5-lens-bottom-4: phone-land's sat 5 px into the indicator band, the
+   iPad's 16 inside a 20 px inset). phone-land 70 and 29, tablet-app 16 and
+   28, desktop 16 and 16. */
+@media (width >= 48rem) {
+  [data-slot="toast-viewport"] {
+    bottom: max(1rem, calc(var(--sab) + 0.5rem), calc(var(--foot-clear) + 12px));
+  }
+}
+/* A toast closed by a layer (a sheet, an alert, a pending frame presenting;
+   feedback.js marks it) fades where it stands: opacity alone over --dur-1,
+   keeping the transform it had at the close, never the component's slide
+   down at full opacity over the rising sheet (2026-12-14,
+   R5-carried-overlay-B2-regression-1). Its timeout, swipe and own close keep
+   the vendored exit. Reduced motion is the same fade. */
+[data-slot="toast"][data-layer-dismissed][data-ending-style] {
+  transform: var(--toast-held-transform, none);
+  opacity: 0;
+  transition: opacity var(--dur-1) var(--ease-out);
+}
+/* Outranks the global 1ms guard at the foot of this file by specificity
+   (both important). */
+@media (prefers-reduced-motion: reduce) {
+  [data-slot="toast"][data-layer-dismissed][data-ending-style] {
+    transition-property: opacity !important;
+    transition-duration: var(--dur-1) !important;
   }
 }
 [data-slot="toast-title"] {
@@ -1807,11 +1878,12 @@ div:has(
     transform: none !important;
   }
 }
-/* An open sheet covers the phone's foot: the tab bar, the bottom bar and
-   the selection bar hide under it, so nothing reads through its glass or
-   under its rim (html[data-with-dialog] is views.pageFacts', "Cheap :has";
+/* An open sheet covers the phone's foot: the tab bar, the bottom bar, the
+   library's bulk bar and a table's selection bar (rowselect.js; it was
+   missed, R5-carried-review-00e-2) hide under it, so nothing reads through
+   its glass or under its rim (html[data-with-dialog] is views.pageFacts', "Cheap :has";
    it replaces the guide's body:has() of §4.5.5). */
-html[data-with-dialog] :is([data-tabbar], [data-bottom-bar], [data-bulk-bar]) {
+html[data-with-dialog] :is([data-tabbar], [data-bottom-bar], [data-bulk-bar], [data-selection-bar]) {
   visibility: hidden;
 }
 /* A sheet on its way (style guide §4.5.4, Presenting; views.SheetPending,
@@ -1832,7 +1904,6 @@ html[data-with-dialog] :is([data-tabbar], [data-bottom-bar], [data-bulk-bar]) {
   position: absolute;
   inset: 0;
   background-color: rgba(0, 0, 0, 0.45);
-  animation: none;
   transition: opacity var(--dur-3) var(--ease-out);
 }
 [data-sheet-pending-frame] {
@@ -1850,7 +1921,6 @@ html[data-with-dialog] :is([data-tabbar], [data-bottom-bar], [data-bulk-bar]) {
   backdrop-filter: var(--glass-thick-filter);
   border-radius: var(--radius-2xl);
   box-shadow: var(--glass-edge-thick), var(--shadow-4);
-  animation: none;
   transition:
     opacity var(--dur-3) var(--ease-out),
     transform var(--dur-3) var(--ease-out);
@@ -1884,7 +1954,7 @@ html[data-with-dialog] :is([data-tabbar], [data-bottom-bar], [data-bulk-bar]) {
     }
   }
 }
-html[data-with-pending-sheet] :is([data-tabbar], [data-bottom-bar], [data-bulk-bar]) {
+html[data-with-pending-sheet] :is([data-tabbar], [data-bottom-bar], [data-bulk-bar], [data-selection-bar]) {
   visibility: hidden;
 }
 @media (width < 40rem) {
@@ -2340,6 +2410,15 @@ html[data-with-hero] #page-body > [data-topbar] {
 [data-hero-art] {
   top: calc(-1 * (var(--chrome-top) - var(--topbar-h) + 0.5rem));
 }
+/* A hero bleeds under the side insets as well as the gutter (2026-12-14,
+   R5-item-video-1; style guide §4.6): a phone on its side pads the page by
+   its 62 px sensor and corner insets, and the hero's art stopped there on a
+   hard edge. Its content keeps the gutter and the inset (the page's own
+   .px-(--page-gutter)); with no side insets (portrait, a tablet, a
+   desktop) nothing moves. */
+[data-hero] {
+  margin-inline: calc(-1 * (var(--page-gutter) + var(--sal))) calc(-1 * (var(--page-gutter) + var(--sar)));
+}
 /* The phone's banner runs to the window's top edge, under the status bar
    (style guide §4.3 "Art extends under the chrome", §4.6): it starts --sat
    higher and is --sat taller (the 5:4 is its content box), the art and its
@@ -2602,8 +2681,31 @@ html[data-with-hero] #page-body > [data-topbar] {
   [data-slot="sidebar-gap"] {
     width: 0 !important;
   }
+  /* The drawer is presented from the leading edge, so it sits inside the
+     safe area, as a sheet does (R5-lens-bottom-3, the designer, 2026-12-14):
+     its panel 8 inside the top and leading insets (left 70 on a phone on its
+     side, top sat + 8 in the installed app), 8 from the foot, its glass free
+     to run into the home-indicator band while its last row clears it (the
+     foot's padding). It is that much wider, and slides that much further
+     out. It enters over --dur-4 and leaves over --dur-3, on --ease-sheet,
+     the sheet's rule (§12); the docked collapse stays --dur-3. */
   [data-slot="sidebar-container"] {
     z-index: 50;
+    width: calc(var(--sidebar-width) + var(--sal));
+    padding: calc(var(--sat) + 0.5rem) 0.5rem 0.5rem calc(var(--sal) + 0.5rem);
+  }
+  [data-slot="sidebar"][data-collapsible="offcanvas"] > [data-slot="sidebar-container"][data-side="left"] {
+    left: calc((var(--sidebar-width) + var(--sal)) * -1);
+  }
+  [data-templ-sidebar-id][data-state="expanded"] > [data-slot="sidebar-container"] {
+    transition:
+      left var(--dur-4) var(--ease-sheet),
+      right var(--dur-4) var(--ease-sheet),
+      width var(--dur-4) var(--ease-sheet),
+      visibility 0s linear 0s;
+  }
+  #app-sidebar [data-slot="sidebar-footer"] {
+    padding-bottom: max(0.5rem, var(--sab));
   }
   /* While it is open a clear scrim under it takes a press outside it, so
      that press closes the drawer and goes no further (shell.js). */
@@ -2773,6 +2875,16 @@ html[data-nav-done] #nav-progress {
   @view-transition {
     navigation: auto;
   }
+}
+/* The skip link (R5-carried-review-00e-3, the designer, 2026-12-14): the
+   first Tab stop lands inside the safe area, 8 below the status bar and 8
+   in from a landscape phone's sensor inset, above every bar of the chrome
+   (the progress line's 70) and under a sheet's scrim (80). */
+[data-skip-link]:focus {
+  position: fixed;
+  top: calc(var(--sat) + 0.5rem);
+  left: calc(var(--sal) + 0.5rem);
+  z-index: 75;
 }
 /* The kept-copy banner (views.keptBanner): shown only in a document the
    service worker answered from its cache (html[data-kept], ui/sw.js), a
@@ -3309,6 +3421,13 @@ button[data-slot="toggle"][data-action="select-toggle"]:focus-visible,
     z-index: 1;
   }
 }
+/* A Manage row's searches rest while its table selects (2026-12-14,
+   R5-carried-content-B5-copies), as its title link does: a press on the
+   Automatic or Interactive Search circle falls to the row, which toggles
+   (rowselect.js), and sends no request. */
+[data-select-scope] [data-row-ref] [data-action$="-search"] {
+  pointer-events: var(--select-pass);
+}
 /* The Activity row (R4-activity-dashboard-1, R4-lens-input-7). The name
    cell's title block grows and the (i) is its trailing accessory, so the
    (i) has one left edge in every row of a list: just before the state
@@ -3349,7 +3468,7 @@ button[data-slot="toggle"][data-action="select-toggle"]:focus-visible,
    region lands on the other (R3-item-other-4). */
 @media not ((pointer: fine) and (width >= 64rem)) {
   div[data-neighbours] {
-    gap: calc((0.5rem - 1px) / 2);
+    gap: calc((8px - 1px) / 2);
     padding-inline: 0;
   }
   div[data-neighbours] [data-slot="button"] {
@@ -4864,7 +4983,11 @@ section[data-section] + section[data-section] {
   font-weight: 600;
   color: var(--label-2);
 }
+/* A value stays in its column (2026-12-14, R5-item-other-3): a long word
+   (a path, a hash) wraps anywhere rather than crossing the next fact. */
 [data-info-grid] dd {
+  min-width: 0;
+  overflow-wrap: anywhere;
   font-size: var(--fs-subheadline);
   --tracking: var(--ls-subheadline);
   line-height: var(--lh-subheadline);
@@ -5233,7 +5356,7 @@ section[data-section] + section[data-section] {
   font-weight: 600;
   white-space: nowrap;
 }
-[data-filter-chip]:has([data-slot="checkbox"]:is([data-checked], [aria-checked="true"])) {
+[data-filter-chip]:has([data-slot="checkbox"][data-checked]) {
   background: var(--tint-fill);
   color: var(--tint);
 }
@@ -5398,7 +5521,13 @@ section[data-section] + section[data-section] {
   height: auto;
   padding: 0;
 }
+/* The stand-in's cell spans no column (views channelsPending; R5-livetv-2:
+   a colspan of all ten kept five columns no visible head defines, and the
+   fixed layout gave them the Name column's room), so its tile runs the
+   table's width by the table's container (#channels-table, @container),
+   past its own one-column cell, over the rest of its empty row. */
 #channels-table [data-rows-pending-tile] {
+  width: 100cqw;
   height: calc(var(--rows-pending, 0) * var(--row-pitch, var(--row-pitch-est)));
   border-radius: 0;
   background: linear-gradient(var(--fill-4), var(--fill-4));
@@ -5701,10 +5830,14 @@ html[data-selecting-rows] [data-toolbar-group] {
   cursor: var(--select-cursor);
 }
 /* The row's own opener and controls rest while selecting: the library's
-   card links by the page's flag, a list's rows by the scope's
-   --select-pass (Channels' links are named by neither: its press is taken
-   in livetv.js, so its toggle restyles none of its 750 links). */
-#library-page[data-selecting] [data-card-link] {
+   card links by the role library.js gives each while the grid selects
+   (a checkbox's), a list's rows by the scope's --select-pass (Channels'
+   links are named by neither: its press is taken in livetv.js, so its
+   toggle restyles none of its 750 links). Never a #library-page
+   [data-selecting] rule on the link (2026-12-14, R5-grids-video-2): the
+   role write already restyles the link, and the flag then restyled it a
+   second time. */
+[data-library-grid] [data-card-link][role="checkbox"] {
   pointer-events: none;
 }
 [data-select-scope] :is([data-row-open], [data-card-link], [data-row-link]) {
@@ -5786,7 +5919,7 @@ html[data-with-dialog] [data-bottom-bar] {
   align-items: center;
   gap: var(--bottom-bar-gap);
   inset-inline: var(--page-gutter);
-  bottom: calc(var(--tabbar-bottom) + var(--tabbar-h) + var(--bottom-bar-gap));
+  bottom: var(--bottom-bar-bottom);
 }
 [data-bottom-bar] > * {
   height: var(--bottom-bar-h);
@@ -5914,48 +6047,91 @@ html[data-with-dialog] [data-bottom-bar] {
     inset-inline: 0;
     width: min(40rem, 100% - 2 * var(--page-gutter));
     margin-inline: auto;
-    bottom: max(1rem, env(safe-area-inset-bottom, 0px));
   }
   html[data-with-page-bar] [data-shell-page] {
     padding-bottom: calc(var(--bottom-bar-h) + 2.5rem);
   }
 }
-/* A wide shell: the bar stands in the top row (livetv.js moves its form
-   into the toolbar's slot), at the toolbar's height, in place of the
-   global search capsule; select mode dims it. */
+/* A wide shell: the bar stands in the top row, at the toolbar's height, in
+   place of the global search capsule; select mode dims it. It is placed
+   there by this rule where it stands in the page ([data-page-search-home]),
+   final in the first frame (R5-carried-review-00e-11): livetv.js moved its
+   form into the toolbar's slot at DOMContentLoaded, so a desktop's first
+   frames drew it at the foot. The form is fixed across the content column
+   (--search-x, the docked sidebar's width while it is open), clear of the
+   reopen circle while the sidebar is hidden (--search-lead), and lets
+   presses through but on its bar; its bar takes --search-w of the row, as
+   the slot's capsule does. */
 @media (width >= 64rem) {
-  [data-search-slot]:has(> form[data-page-search]) > #header-find {
+  [data-slot="sidebar"][data-state="expanded"] ~ [data-slot="sidebar-inset"] {
+    --search-x: var(--sidebar-width);
+  }
+  html[data-with-search-home] [data-search-slot] > #header-find {
     display: none;
   }
-  [data-search-slot] > form[data-page-search] {
-    position: absolute;
-    top: var(--toolbar-top);
-    left: var(--page-gutter);
-    width: var(--search-w);
+  [data-page-search-home] > form[data-page-search] {
+    position: fixed;
+    z-index: 31;
+    top: calc(var(--sat) + var(--toolbar-top));
+    left: var(--search-x, 0px);
+    right: 0;
+    padding-inline: calc(var(--page-gutter) + var(--search-lead, 0px)) var(--page-gutter);
+    pointer-events: none;
+    --ctl-h: var(--toolbar-ctl-h);
+    --ctl-h-sm: var(--toolbar-ctl-h);
+    --ctl-icon: var(--bar-icon-lg);
+    --ctl-icon-sm: var(--bar-icon-lg);
+    --ctl-fs: var(--fs-control);
+    --hit-min: var(--bar-hit);
   }
-  [data-search-slot] [data-bottom-bar] {
+  [data-page-search-home] [data-bottom-bar] {
     position: static;
-    width: 100%;
+    width: var(--search-w);
     margin: 0;
+    pointer-events: auto;
   }
-  [data-search-slot] [data-bottom-bar] > * {
+  [data-page-search-home] [data-bottom-bar] > * {
     height: var(--toolbar-ctl-h);
   }
-  [data-search-slot] [data-bottom-filter] {
+  [data-page-search-home] [data-bottom-filter] {
     width: var(--toolbar-ctl-h);
   }
-  html[data-selecting-rows] [data-search-slot] [data-bottom-bar] {
+  html[data-selecting-rows] [data-page-search-home] [data-bottom-bar] {
     opacity: 0.45;
     pointer-events: none;
   }
-  [data-search-slot] [data-bottom-bar] :is([data-selection-count], [data-bottom-edit]) {
+  [data-page-search-home] [data-bottom-bar] :is([data-selection-count], [data-bottom-edit]) {
     display: none !important;
   }
-  [data-search-slot] [data-bottom-bar] :is([data-bottom-filter], [data-bottom-search]) {
+  [data-page-search-home] [data-bottom-bar] :is([data-bottom-filter], [data-bottom-search]) {
     display: flex;
   }
-  html[data-with-search-home]:not([data-with-page-bar]) [data-shell-page] {
+  /* Its popover stands under the filter circle, at the bar's leading edge. */
+  [data-page-search-home] [data-filter-panel] {
+    left: calc(var(--page-gutter) + var(--search-lead, 0px));
+    pointer-events: auto;
+  }
+  /* No bar at the foot: the page ends at its margin. */
+  html[data-with-search-home] [data-shell-page] {
     padding-bottom: var(--page-gutter);
+  }
+}
+/* The reopen circle (R5-livetv-3): with the docked sidebar hidden on the
+   wide shell, "Show the sidebar" leads the top row in its flow, at the
+   page margin, and the search capsule -- the global one, or the page's own
+   bar -- starts after it and --toolbar-gap, its width the row's share of
+   what is left (style guide §4.4). The capsule stood at the margin with the
+   circle after the room the row kept for it, and on Channels, whose bar
+   was 45% of the whole slot, not of the row, the two overlapped by 16 px. */
+@media (width >= 64rem) {
+  [data-slot="sidebar"][data-state="collapsed"] ~ [data-slot="sidebar-inset"] {
+    --search-lead: calc(var(--toolbar-ctl-h) + var(--toolbar-gap));
+  }
+  html:not([data-with-back]) [data-slot="sidebar"][data-state="collapsed"] ~ [data-slot="sidebar-inset"] #page-body [data-topbar] [data-bar-lead] {
+    padding-inline-start: 0;
+  }
+  [data-slot="sidebar"][data-state="collapsed"] ~ [data-slot="sidebar-inset"] [data-search-slot] > #header-find {
+    left: calc(var(--page-gutter) + var(--search-lead));
   }
 }
 
@@ -6193,6 +6369,27 @@ html[data-with-dialog] [data-bottom-bar] {
 [data-inspector-sheet] #playlist-pane > :is([data-slot="card-header"], [data-slot="card-content"]) {
   padding-inline: 0;
 }
+/* Add Channels stands at the large detent from its first frame (style
+   guide §4.5.4, "Its frame holds"; R5-livetv-4, 2026-12-14): content-sized,
+   its skeleton made it 585 tall and the 1,911 rows then 790 (CLS 0.33). It
+   holds one height in each sheet width, its body filling it and scrolling
+   inside; from 48rem it is the trailing panel, untouched. Three attributes,
+   over modal.css's form-dialog height, which loads after. */
+@media (width < 40rem) {
+  [data-slot="dialog-content"][data-form-dialog][data-inspector-sheet] {
+    height: calc(100dvh - var(--sheet-top) - 0.5rem);
+  }
+}
+@media (40rem <= width < 48rem) {
+  [data-slot="dialog-content"][data-form-dialog][data-inspector-sheet] {
+    height: min(40rem, 100dvh - 4rem);
+  }
+}
+@media (max-height: 32rem) and (min-width: 640px) {
+  [data-slot="dialog-content"][data-form-dialog][data-inspector-sheet] {
+    height: calc(100dvh - 1rem);
+  }
+}
 
 /* A bulk sheet's three-way rows (style guide §4.5.4): the field's name,
    then Leave As Is | On | Off at the trailing edge; under it on a phone. */
@@ -6409,6 +6606,16 @@ html[data-with-dialog] [data-bottom-bar] {
 [data-guide] {
   overflow: clip;
 }
+/* A guide is right from its first frame (R5-lens-motion-1, R5-livetv-1):
+   until guide.js's placer has written its times in the viewer's zone and
+   clock and scrolled it to now or to where Back returns
+   ([data-guide-placed], in the parse's, the swap's or the restore's own
+   task), its hours and programmes are not drawn, so a paint before it
+   shows the panel and the channel column, never a UTC time or the guide's
+   first hour. */
+[data-guide]:not([data-guide-placed]) :is(#guide-scroll, #guide-hours) {
+  visibility: hidden;
+}
 [data-guide-hours-bar] {
   position: sticky;
   top: var(--chrome-top);
@@ -6532,6 +6739,14 @@ html[data-with-dialog] [data-bottom-bar] {
   min-width: 0;
   margin-inline-end: -100%;
   padding-inline-start: 0.5rem;
+}
+/* What passes the cell's end fades, never a glyph cut at full opacity
+   (R5-carried-review-00e-10): while a cell that began before the leading
+   edge holds text running past its end (guide.js sets data-overrun, the
+   placer and each scroll's frame), the cell fades out over its last 24 px.
+   Not while it holds the focus: the mask would take its ring too. */
+[data-programme][data-overrun]:not(:focus-visible) {
+  mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent);
 }
 [data-programme-head] {
   display: flex;
@@ -6774,6 +6989,25 @@ html[data-with-dialog] [data-bottom-bar] {
   height: auto;
   border-radius: 0;
   opacity: 0;
+}
+/* A full-bleed row rings inside (2026-12-14, R5-lens-input-1; style guide
+   §13 item 2): the row's link is the opacity-0 [data-row-open], and the
+   list and its card clip anything outside the row, so the card draws the
+   keyboard ring, 2 px of tint inset at its own corners. The series page's
+   season row does the same for its title link (data-season-open), which
+   item-title clips. A :has() on the styled element itself (Cheap :has). */
+[data-settings-list] [data-slot="card"]:has([data-row-open]:focus-visible),
+[data-slot="item"].season-header:has([data-season-open]:focus-visible) {
+  outline: 2px solid var(--tint);
+  outline-offset: -2px;
+}
+.season-header a[data-season-open]:focus-visible {
+  outline: none;
+}
+/* An Import List's card is its link's (data-card-open): the link covers the
+   card at its corners, so its ring is drawn inside them too. */
+[data-card-open] > [data-card-link]:focus-visible {
+  outline-offset: -2px;
 }
 [data-settings-list] [data-enabled-badge="on"] {
   display: none;
@@ -7737,11 +7971,17 @@ img[data-hero-logo][data-art-failed] ~ [data-hero-banner-title] {
     opacity: 1;
   }
 }
-/* The tilt is a hovering fine pointer's alone; the art's perspective is
-   the first function of its own transform, so only the hovered card is a
-   3D context. Reduced motion keeps the art flat (no tilt, no lift). */
+/* The tilt is a moving fine pointer's alone (2026-12-14,
+   R5-carried-review-00e-9): parallax.js sets data-tilting at the pointer's
+   move over a card and clears it as the pointer leaves, so a still pointer
+   that a wheel scroll passes cards under makes none of them a 3D context or
+   a layer (keyed on :hover, each card the wheel brought under the pointer
+   was promoted, then eased back to none). The art's perspective is the
+   first function of its own transform, so only the tilting card is a 3D
+   context; parallax.js never tilts a card while its grid selects. Reduced
+   motion keeps the art flat (no tilt, no lift). */
 @media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
-  [data-parallax]:hover [data-card-art] {
+  [data-parallax][data-tilting] [data-card-art] {
     transform: perspective(var(--parallax-perspective)) rotateX(calc(var(--py, 0) * var(--parallax-tilt) * -1)) rotateY(calc(var(--px, 0) * var(--parallax-tilt))) scale(var(--_lift, 1));
   }
 }
@@ -7760,9 +8000,9 @@ img[data-hero-logo][data-art-failed] ~ [data-hero-banner-title] {
   opacity: 1;
 }
 /* The keyboard's focus lifts in 2D, no tilt and no perspective: a scale
-   alone (select mode's --_lift: 1 holds it still). */
+   alone. A selecting grid's card (its link a checkbox) holds still. */
 @media (prefers-reduced-motion: no-preference) {
-  [data-card-link]:focus-visible ~ [data-card-art],
+  [data-card-link]:not([role="checkbox"]):focus-visible ~ [data-card-art],
   [data-parallax] [data-card-art]:has(:focus-visible),
   [data-add-hit]:has(:focus-visible) > [data-add-poster] {
     transform: scale(var(--_lift, var(--parallax-lift)));
@@ -7774,16 +8014,12 @@ img[data-hero-logo][data-art-failed] ~ [data-hero-banner-title] {
     transition: transform var(--dur-1) var(--ease-out);
   }
 }
-/* Select mode holds the art still, no lift and no tilt: set on the art,
-   never on the card (2026-12-09, R3-grids-video-5). On every card it
-   restyled the 1,295 cards of a filled Movies at each toggle, about 60 of
-   the toggle's 90 ms of style; the art of a card off screen is not styled
-   until it is drawn (content-visibility). */
-[data-selecting] [data-parallax] [data-card-art] {
-  --px: 0;
-  --py: 0;
-  --_lift: 1;
-}
+/* Select mode holds the art still, no lift and no tilt, with no rule of
+   its own (2026-12-14, R5-grids-video-2): parallax.js sets no tilt while
+   the grid selects, the hover's transform is the tilt's, and the focus's
+   scale skips a checkbox's card (above). The art's own rule for the mode
+   set three custom properties on each drawn art, so every toggle restyled
+   each drawn card's art and all of its subtree. */
 /* Selection is a whole ring, 3 wide, 2 off the art, concentric with its
    corner; the keyboard's focus the app's 2-wide outline (the designer,
    2026-11-28). Both stand clear of the availability bar, which is the
@@ -7823,6 +8059,23 @@ img[data-hero-logo][data-art-failed] ~ [data-hero-banner-title] {
   background: none;
   box-shadow: none;
   border-color: transparent;
+}
+/* A comic's, a book's and an audiobook's title identifies it on two lines
+   (2026-12-14, R5-grids-other-5): a series' volumes share their first words
+   ("Harry Potter and..." six times on one line). It holds both lines when
+   it needs one, so a grid's rows stay level and a card off screen is as
+   tall as a drawn one (library.js measureCard). The author page's tiles
+   alike, their title the line after the art. */
+[data-library-grid] > [data-ref]:is([data-kind="comic"], [data-kind="book"], [data-kind="audiobook"]) [data-card-title],
+:is([data-book-tile], [data-audiobook-tile]) > [data-card-art] + div {
+  display: -webkit-box;
+  min-height: 2lh;
+  overflow: hidden;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
 }
 
 /* The library renders every card of a tab (2026-11-10, no pages): the
@@ -7926,6 +8179,30 @@ img[data-hero-logo][data-art-failed] ~ [data-hero-banner-title] {
 [data-jump-bar] [data-jump][data-pending] {
   color: var(--label-1);
   opacity: 0.5;
+}
+/* A grid under three screens tall has no index (2026-12-14, R5-grids-other-6;
+   style guide §4.5.8): jump.js marks the bar data-short, as it keeps the
+   handle out of reach, and the bar is gone, out of the Tab order with it. */
+[data-jump-bar][data-short] {
+  display: none;
+}
+/* A finger's letter (2026-12-14, R5-grids-video-3): on a coarse pointer the
+   bar's letters keep their place and their pitch, and each answers on
+   --hit-touch (44) across, its ::before reaching from the letter's trailing edge
+   towards the grid, as iPadOS's section index does; the thumb's drag is
+   the scrub. A fine pointer's letters are as drawn. */
+@media (width >= 64rem) and (pointer: coarse) {
+  [data-jump-bar] a[data-jump] {
+    position: relative;
+  }
+  [data-jump-bar] a[data-jump]::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    width: var(--hit-touch);
+  }
 }
 
 /* --- The fast-scroll handle (under 64rem) -----------------------------------
@@ -8152,6 +8429,54 @@ html[data-library-details="shown"] [data-card-details] {
   min-width: max(var(--bar-btn), var(--hit-min));
   height: var(--bar-btn);
 }
+/* The top row at 320 (R5-lens-chaos-3, the designer, 2026-12-14; style
+   guide §4.4): each of the row's groups holds its own width, and the free
+   space between the leading back and the trailing groups takes what is
+   left. A narrow split view or Slide Over (under 21.25rem, 340) has 18
+   too few: the gap between groups is 8 (--toolbar-gap, from 12) and the
+   glass pill's segments stand at their 44 hit with no padding or gap of
+   their own, so Select clears the back by 14 at 320. From 340 nothing
+   moves (the designer's 360 would have moved 340, which the ruling's
+   acceptance keeps as it was). */
+#library-page > [data-toolbar] > :not(form) {
+  flex-shrink: 0;
+}
+@media (width < 21.25rem) {
+  :root {
+    --toolbar-gap: 8px;
+  }
+  #library-page > [data-toolbar] .glass-pill[data-slot="button-group"] {
+    padding-inline: 0;
+    gap: 0;
+  }
+}
+/* The bar's glyphs and paddings at any text size (R5-carried-content-B4-
+   copies): the library's Select toggle is a --bar-btn circle with a
+   --toolbar-glyph-sm (16) glyph centred by px padding (the wide shell's
+   --ctl-px padding made it 48 at 150%), prev and next's capsule pads by 2,
+   and the wide shell's back capsule by 8 and 14 around a 4 gap, so at 150%
+   a 36 control stays 36. */
+#library-page > [data-toolbar] > [data-slot="toggle"][data-action="select-toggle"] {
+  padding-inline: calc((var(--bar-btn) - var(--toolbar-glyph-sm)) / 2);
+}
+#library-page > [data-toolbar] > [data-slot="toggle"][data-action="select-toggle"] svg {
+  width: var(--toolbar-glyph-sm);
+  height: var(--toolbar-glyph-sm);
+}
+div[data-neighbours] {
+  padding-block: 2px;
+}
+@media (pointer: fine) and (width >= 64rem) {
+  div[data-neighbours] {
+    padding-inline: 2px;
+  }
+}
+@media (width >= 48rem) {
+  [data-topbar] [data-back]:not([data-root-back]) {
+    gap: 4px;
+    padding-inline: 8px 14px;
+  }
+}
 /* Below the wide shell the page's actions stand beside the large title:
    centred on its line and no taller than it, so a page with actions puts
    its title where a page without them does. */
@@ -8249,7 +8574,7 @@ html[data-library-details="shown"] [data-card-details] {
   [data-slot="sidebar"][data-state="expanded"] ~ [data-slot="sidebar-inset"] [data-bulk-bar] [data-bulk-actions] :is([data-slot="button"], .group\/button) > span {
     display: none;
   }
-  [data-slot="sidebar"][data-state="expanded"] ~ [data-slot="sidebar-inset"] [data-bulk-bar] :is([data-slot="button"], .group\/button).h-8 {
+  [data-slot="sidebar"][data-state="expanded"] ~ [data-slot="sidebar-inset"] [data-bulk-bar] :is([data-bulk-action], [data-action="select-all"]):is([data-slot="button"], .group\/button) {
     padding-inline: 0;
   }
 }
@@ -8277,8 +8602,11 @@ html[data-library-details="shown"] [data-card-details] {
 [data-bulk-bar] [data-bulk-action="delete"] {
   color: var(--red-text);
 }
+/* From 64rem the capsules with words are its actions and Select All, by
+   their own hooks, never the vendored size class (2026-12-14,
+   R5-carried-review-00e-6). */
 @media (width >= 64rem) {
-  [data-bulk-bar] :is([data-slot="button"], .group\/button).h-8 {
+  [data-bulk-bar] :is([data-bulk-action], [data-action="select-all"]):is([data-slot="button"], .group\/button) {
     padding-inline: var(--ctl-px-sm);
   }
 }
@@ -8621,29 +8949,13 @@ html[data-library-details="shown"] [data-card-details] {
     --lg-filter-bar: none;
     --lg-filter-panel: none;
   }
-  :is(
-    [data-tabbar] nav,
-    [data-toptabs],
-    [data-selection-bar] > div,
-    [data-glass="bar"],
-    [data-bottom-bar],
-    [data-slot="sidebar-inner"],
-    [data-mobile="true"][data-slot="sheet-content"],
-    [data-slot="toast"],
-    [data-slot="tooltip-content"],
-    [data-slot="alert-dialog-content"],
-    [data-glass="panel"],
-    [data-slot="dialog-content"],
-    [data-slot="sheet-content"]:not([data-mobile="true"]),
-    [data-glass="sheet"]
-  ) {
-    --glass-bg: var(--platter-solid);
-  }
-  /* The phone's tab bar and its search circle (their dimmed glass reads
-     --glass-bg at 2243's specificity) and the guide's sticky strips are
-     opaque (R3-lens-input-3). */
+  /* A bar's, a panel's and a sheet's glass (their --glass-bg is the sheen
+     over --lg-tint-bar, -panel or -sheet) and the phone's tab bar and its
+     search circle (--lg-tint-bar-dim) are opaque by the tint tokens, set
+     after the contrast block below (R5-item-video-2); the tab bar's own
+     filter is let go here, and the guide's sticky strips are opaque
+     (R3-lens-input-3). */
   [data-tabbar] :is(nav, [data-find-open-button]) {
-    --glass-bg: var(--platter-solid);
     backdrop-filter: none;
   }
   [data-guide] :is([data-guide-channels], [data-guide-hours-bar]),
@@ -8684,17 +8996,44 @@ html[data-library-details="shown"] [data-card-details] {
   }
   /* A field's edge (style guide 5.3, R4-lens-input-5): its gray fill is 1.2:1 against the
      platter, so with the preference every field takes a 1px inset edge in --label-3 (raised
-     above). A refused field's 2px red inset still wins. */
+     above). A refused field's 2px red inset still wins. A focused field keeps the edge and
+     adds the focus halo, never one for the other (R5-carried-review-00e-1: this rule's
+     specificity took the halo away exactly when more contrast was asked for). The edge is the
+     field's, never its inner control's: an input group's control and the bottom bar's search,
+     inside a capsule with an edge of its own, take none (a bare input[type=search] here drew
+     a second edge inside both). */
   :is(
       [data-slot="input"],
       [data-slot="input-group"],
       [data-slot="textarea"],
       [data-slot="select-trigger"],
       [data-picker-field],
-      input[type="search"],
       [data-slot="switch"]:not([data-checked])
-    ):not([aria-invalid="true"]) {
+    ):not([aria-invalid="true"], :focus-visible, [data-slot="input-group"] *) {
     box-shadow: inset 0 0 0 1px var(--label-3);
+  }
+  :is([data-slot="input"], [data-slot="textarea"], [data-slot="select-trigger"]):not([aria-invalid="true"], [data-slot="input-group"] *):focus-visible,
+  [data-slot="input-group"]:not([aria-invalid="true"]):has(:focus-visible) {
+    box-shadow: inset 0 0 0 1px var(--label-3), 0 0 0 3px var(--tint-ring);
+  }
+}
+/* Reduce Transparency sets every material token opaque at the root
+   (R5-item-video-2, the designer, 2026-12-14; style guide §9.6), so no
+   surface has to be listed: the top bar's glass (the back capsule, prev
+   and next, the search circle, the tablet's sections and sidebar toggle)
+   read --lg-tint-control and its -dim through --chrome-glass-bg, and kept
+   a 55% fill while the hero and the tab bar went opaque. Controls take
+   --platter-solid-2 (#2c2c2e); bars, panels and sheets --platter-solid
+   (#1c1c1e). It follows the prefers-contrast block above, which sets the
+   -dim tokens too, and the :root that sets them first (§9.3). */
+@media (prefers-reduced-transparency: reduce) {
+  :root {
+    --lg-tint-control: var(--platter-solid-2);
+    --lg-tint-control-dim: var(--platter-solid-2);
+    --lg-tint-bar: var(--platter-solid);
+    --lg-tint-bar-dim: var(--platter-solid);
+    --lg-tint-panel: var(--platter-solid);
+    --lg-tint-sheet: var(--platter-solid);
   }
 }
 /* A landscape phone: page bars scroll away instead of holding a quarter of
