@@ -1602,41 +1602,79 @@ recorded here.
   another indexer's listing of it.
   **The wire name is kept whichever fetch brings the first article
   (2026-12-14; owner: "Check download errors with `writeError` -
-  investigate the issue and fix"; built and committed, not pushed, not on
-  talos).** `Alaska.State.Troopers.S07E11.Cliff.Top.Chaos.720p.HDTV.x264-DHD`
-  failed at 11:23:45Z on the build with both rules above, "rardecode:
-  unexpected end of archive", 39 ms into the unpack, with every article
-  in hand: 220 of its 2,311 were refused by the transfer's server and
-  fetched from the second. The listing is the TERRA shape with a set name
-  that differs in more than case (`...x264-DHD.part01.rar` beside
-  `alaska.state.troopers.s07e11.720p-dhd.r00` to `.r29`; read from the
-  other indexer's listing of the same post, same 38 files and bytes). The
-  name was recorded by `fetchFirstArticles` alone, and that sweep asks
-  one server: a first article it refuses arrives later through the retry,
-  the next primary or the chase (`fetchMissing`, `runBatch`), which wrote
-  the bytes and dropped the name, so `renameStrayVolumes` had nothing to
-  give the volume. `writeSegment`, which every fetch writes through,
+  investigate the issue and fix"; live on talos since 12:07Z, Helm
+  revision 386, `sha-e0eaf9a`; kind proof owed).** The name was recorded
+  by `fetchFirstArticles` alone, and that sweep asks one server: a first
+  article it refuses arrives later through the retry, the next primary or
+  the chase (`fetchMissing`, `runBatch`), which wrote the bytes and
+  dropped the name, so `renameStrayVolumes` had nothing to give a
+  stranded volume. `writeSegment`, which every fetch writes through,
   keeps it now. Reproduced with two stub servers under a ledger (a
   transfer on one server's grant, as on talos; without the ledger a fetch
   walks every server and the test cannot fail):
   `TestAVolumeWhoseFirstArticleAnotherServerGaveTakesItsWireName`, which
-  fails on the old code with "open ...part01.r00: no such file" (the
-  test's archive says "continues in the next volume"; the same miss on
-  talos's read as the archive's end). Not read on talos: which of the 220
-  articles the first server lacked, and the volume's wire name; the
-  failed download's scratch was gone and the engine was busy. **The other
-  reader of that sweep had the same hole**: `unnameableGate` took a file
-  whose first article had not arrived for one named by a hash with no
-  title, and could refuse a pack `importRejected` on what it had not
+  fails on the old code with "open ...part01.r00: no such file". **The
+  other reader of that sweep had the same hole**: `unnameableGate` took a
+  file whose first article had not arrived for one named by a hash with
+  no title, and could refuse a pack `importRejected` on what it had not
   read. It lets the post through now (`unread`), as it does for anything
   else it cannot read; a subtest of
   `TestAPackNothingNamesIsRefusedBeforeItIsFetched`. A test that puts a
   job's files in place by hand marks their first articles done, or the
   gate judges nothing.
+  **This was built as the cause of a failure it did not cause, and the
+  record of that is kept for the next one.**
+  `Alaska.State.Troopers.S07E11.Cliff.Top.Chaos.720p.HDTV.x264-DHD`
+  failed at 11:23:45Z, "rardecode: unexpected end of archive", 39 ms into
+  the unpack with every article in hand, 220 of 2,311 fetched from the
+  second server; its listing strands the first volume
+  (`...x264-DHD.part01.rar` beside
+  `alaska.state.troopers.s07e11.720p-dhd.r00` to `.r29`), and the hole
+  above was read into that from the code and a reproduction, without the
+  volume's bytes. On the new build the other indexer's listing of the
+  post was grabbed by hand (12:09Z): the engine logged "usenet: renamed"
+  to `...720p-dhd.rar`, and the unpack failed the same way 41 ms in. The
+  first server holds that volume's first article, so the name was never
+  missing. The entry below is the cause.
+- **A RAR set whose end blocks never say "another volume follows" stops
+  the decoder at the first volume (2026-12-14, same request; the fix is
+  a fork of the decoder, built and tested locally, NOT published, not in
+  go.mod, not on talos: it waits on the owner's word).** One `BODY` each
+  for the first and last article of four of the DHD set's volumes,
+  decoded in a throwaway pod: main header flags 0x0101 (volume, first
+  volume, old numbering), file header 0x80c2 (split after), 49,999,861
+  packed bytes from offset 119, and the last twenty bytes an end block
+  with flags 0x400e -- data checksum, reserved space, volume number, and
+  not 0x0001, "not the last volume" -- byte for byte the same in `.rar`,
+  `.r00`, `.r01` and `.r29`. rardecode v2.4.6 (`archive15.parseBlockEnd`)
+  reads an end block without that flag as the archive's end, and the
+  reader, with the file unfinished, answers `ErrUnexpectedArcEnd`. unrar
+  goes by the file block's split flag: `unrar t` passes a fixture with
+  those end blocks that rardecode reads one volume of. Upstream's head is
+  the tag in go.mod and has no issue for it. The fix: a multi-volume
+  archive's end block means "next volume" when the last file block read
+  is split after (a few lines of `archive15.go`, and a missing next
+  volume is then its open error). It is commit 558a03e on branch
+  `clustarr/v2.4.6` of a clone at `~/.cache/clustarr-forks/rardecode`,
+  with two tests of its own (falsified); the engine's test for the shape
+  is `~/.cache/clustarr-forks/land/rarend_test.go`
+  (`TestASetWhoseEndBlocksNeverSayAnotherVolumeFollowsIsUnpacked`: fails
+  on v2.4.6 with talos's message, passes with the fork through a scratch
+  `-modfile`, as does the engine's whole suite). Owed, each on the
+  owner's word: publish `mediactl/rardecode` at a tag, open the PR
+  upstream, replace it in go.mod with the test, roll. Until then both
+  listings of the post fail the same way each time they are grabbed, as
+  `writeError` (every article arrives), two hours apart. **How the cause
+  was found, and what would have found it first:** the failing volume's
+  own bytes. `unexpected end of archive` has two ways in
+  (`volume.go`: no end block and no next file; an end block that says
+  last), and a missing "usenet: renamed" line in the engine's log says
+  whether a stranded volume was mended, before any theory.
 - **An unpack the decoder refuses is `missingArticles` when articles of
   the archive are on no server (2026-12-14, same request; my reading of
-  "fix", not a ruling: it changes what is blocklisted; built and
-  committed, not pushed, not on talos).** An archive still short of
+  "fix", not a ruling: it changes what is blocklisted; live on talos
+  since 12:07Z, Helm revision 386, `sha-e0eaf9a`; kind proof owed, and
+  no failure of the kind has come by yet).** An archive still short of
   articles after every server was asked, with no par2 set that made it
   whole, is opened all the same, for its checksums to judge (or without
   them when a few are missing, `fewMissing`). When the decoder refused
@@ -1661,8 +1699,8 @@ recorded here.
   corrupt block header, 6 sevenzip, 2 RAR signature not found, 1
   unexpected end of archive. Of the 50, 14 had articles still missing on
   every server (13 checksums, 1 signature) and are the rule above; 24 had
-  every article verified on receipt: the DHD set above, and 23 that stay
-  `writeError` with no cause found (five One Piece episodes of one group
+  every article verified on receipt: the DHD set (the decoder's, the
+  entry above), and 23 that stay `writeError` with no cause found (five One Piece episodes of one group
   on 2026-11-29 among them: the release bad as posted, or the decoder,
   and nothing here tells which).
   Since 2026-11-29 the engine has failed `writeError` ten times in all:
