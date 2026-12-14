@@ -7,7 +7,11 @@
  *   [data-rows-list]; [data-remove-row] removes its [data-row]. Rows the
  *   object already has render on the server, so a form works without this.
  *   Each Remove names its row ("Remove row 2 of Category folders"),
- *   renumbered after every Add and Remove (R6-settings-6).
+ *   renumbered after every Add and Remove (R6-settings-6). A list of
+ *   objects' item is a group whose header reads its position and its
+ *   title field's value ("2 · WEB 1080p", "New tier" while empty), kept
+ *   live as rows come and go and as the field is typed; its Add may stand
+ *   in the section's header, naming its list (R6-owner-tiers).
  * - [data-show-when="path=v1|v2"] hides an element until the input named
  *   path has one of the values ("" for unset); "path!=v1|v2" until it has
  *   none of them; clauses joined by "&" must all hold. [data-option-when]
@@ -43,7 +47,8 @@
   // (smooth, at once under reduced motion), so the person types at once.
   function focusRow(row) {
     if (!row || !row.isConnected) return;
-    var first = row.querySelector('input:not([type="hidden"]):not([disabled]), textarea:not([disabled]), [data-slot="select-trigger"]:not([disabled]), [data-slot="switch"]');
+    // An item's title field first (its Name), so its header follows the typing.
+    var first = titleInput(row) || row.querySelector('input:not([type="hidden"]):not([disabled]), textarea:not([disabled]), [data-slot="select-trigger"]:not([disabled]), [data-slot="switch"]');
     var smooth = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth';
     // The row comes into view first, then its key takes the focus without
     // scrolling the sheet again, so both fields are above the foot (R5-settings-5).
@@ -55,6 +60,14 @@
     var add = e.target.closest ? e.target.closest('[data-add-row]') : null;
     if (add) {
       var box = add.closest('[data-rows], [data-map]');
+      if (!box) { // Add in the section's header names its list
+        var name = add.getAttribute('data-add-row');
+        var scope = add.closest('[data-slot="card"]') || add.closest('form');
+        if (scope && name) {
+          box = Array.prototype.find.call(scope.querySelectorAll('[data-rows]'), function (b) { return b.getAttribute('data-rows') === name; }) || null;
+        }
+        openSectionOf(add);
+      }
       var tpl = box && box.querySelector('template[data-row-template]');
       var list = box && box.querySelector('[data-rows-list]');
       if (!tpl || !list) return;
@@ -86,23 +99,68 @@
 
   // A row's Remove names its row, out of context as VoiceOver lists it
   // (HIG Accessibility): "Remove row {n} of {field label}", n counted from
-  // 1 in its [data-rows-list]; the visible word stays "Remove". A row list
+  // 1 in its [data-rows-list]; a map's visible word stays "Remove". An item
+  // of a list of objects is "Remove tier {n}, {its name}" and its header's
+  // number is renewed with it (R6-owner-tiers). A row list
   // (and a map's pairs, a quality profile's tiers) is renumbered whenever
   // a row comes or goes.
   function nameRemoves(list) {
     var box = list.closest('[data-rows], [data-map]');
     var title = box && box.querySelector('[data-rows-head] [data-slot="field-label"]');
     var label = title ? title.textContent.replace(/\s+/g, ' ').trim() : '';
+    var noun = box ? box.getAttribute('data-row-noun') : '';
     var n = 0;
     Array.prototype.forEach.call(list.children, function (row) {
       if (!row.matches('[data-row]')) return;
       n++;
+      var head = row.querySelector(':scope > [data-row-head]');
+      var number = head && head.querySelector('[data-row-number]');
+      if (number) number.textContent = String(n);
       row.querySelectorAll('[data-remove-row]').forEach(function (button) {
         if (button.closest('[data-row]') !== row) return; // a nested list's own
-        button.setAttribute('aria-label', 'Remove row ' + n + (label ? ' of ' + label : ''));
+        if (noun) {
+          var named = head ? head.querySelector('[data-row-name]') : null;
+          var what = named && !named.hasAttribute('data-empty') ? ', ' + named.textContent.trim() : '';
+          button.setAttribute('aria-label', 'Remove ' + noun + ' ' + n + what);
+        } else {
+          button.setAttribute('aria-label', 'Remove row ' + n + (label ? ' of ' + label : ''));
+        }
       });
     });
   }
+
+  // An item's title field: the input of its own fields whose name ends in
+  // the item's data-row-title-field ("tiers.2.name").
+  function titleInput(row) {
+    var leaf = row && row.getAttribute('data-row-title-field');
+    if (!leaf) return null;
+    var found = null;
+    row.querySelectorAll('input[name], textarea[name]').forEach(function (el) {
+      if (found || el.type === 'hidden' || el.closest('[data-row]') !== row) return;
+      var name = el.getAttribute('name');
+      if (name.slice(-(leaf.length + 1)) === '.' + leaf) found = el;
+    });
+    return found;
+  }
+  // The item's header follows its title field as it is typed.
+  document.addEventListener('input', function (e) {
+    var el = e.target;
+    var row = el && el.closest ? el.closest('[data-row-group]') : null;
+    if (!row || titleInput(row) !== el) return;
+    var named = row.querySelector(':scope > [data-row-head] [data-row-name]');
+    if (!named) return;
+    var value = el.value.trim();
+    var box = row.closest('[data-rows]');
+    var noun = box ? box.getAttribute('data-row-noun') : '';
+    if (value) {
+      named.textContent = value;
+      named.removeAttribute('data-empty');
+    } else {
+      named.textContent = 'New ' + (noun || 'item');
+      named.setAttribute('data-empty', '');
+    }
+    if (row.parentElement) nameRemoves(row.parentElement);
+  });
   // every settings form's lists: a form lands in the modal region by a
   // swap whose loaded element need not hold it yet (the dialog is portalled)
   function nameAllRemoves() {
