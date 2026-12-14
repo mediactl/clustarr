@@ -148,7 +148,7 @@ func TestLibraryToolbarHasRescanSortAndFilter(t *testing.T) {
 
 	// Add New (2026-09-29): the page's own search-and-add, a link, drawn as
 	// a prominent "+" circle since 2026-11-28.
-	requireTag(t, bar, `data-action="add-new"`, `href="/library/movies/add"`, `group/button`, `aria-label="Add a new movie"`, `bg-primary`)
+	requireTag(t, bar, `data-action="add-new"`, `href="/library/movies/add"`, `group/button`, `aria-label="Add Movie"`, `title="Add Movie"`, `bg-primary`)
 
 	// The toolbar is shadcn's menubar (2026-10-06), its view menus the
 	// menubar's own: Filter, Sort and Options (the "…"), Apple's order.

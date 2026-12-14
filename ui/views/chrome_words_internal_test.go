@@ -24,6 +24,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	common "github.com/mediactl/clustarr/api/common/v1alpha1"
+	"github.com/mediactl/clustarr/pkg/data/pb"
 	"github.com/mediactl/clustarr/ui/components/chart"
 )
 
@@ -130,4 +132,36 @@ func TestALibraryChildLightsTheLibraryTab(t *testing.T) {
 	assert.Equal(t, "/activity", Chrome{Title: "Downloads", Activity: "/activity/downloads"}.tabSection())
 	assert.Equal(t, "/dashboard", Chrome{Title: "Dashboard"}.tabSection())
 	assert.Equal(t, "/library", Chrome{Title: "Library", Tab: "movies"}.tabSection())
+}
+
+// TestAFailedDownloadReadsInWords: every DownloadFailureReason but none has
+// a line, and a Failed row shows it for an empty message or the engine's
+// echo of the reason, never the enum (R6-activity-dashboard-1).
+func TestAFailedDownloadReadsInWords(t *testing.T) {
+	for _, r := range []common.DownloadFailureReason{
+		common.DownloadFailureMissingArticles, common.DownloadFailureDiskFull, common.DownloadFailureEncrypted,
+		common.DownloadFailureStalled, common.DownloadFailureWriteError, common.DownloadFailureTimeout,
+		common.DownloadFailureImportRejected, common.DownloadFailureImportExpired, common.DownloadFailureManual,
+		common.DownloadFailurePayloadMismatch, common.DownloadFailurePayloadUnavailable, common.DownloadFailureReleaseRefused,
+	} {
+		w := failureWords(string(r))
+		assert.NotEmpty(t, w, r)
+		assert.NotRegexp(t, rawEnum, w, r)
+		assert.Equal(t, w, downloadFailureDetail(&pb.Download{FailureReason: string(r), Message: "the engine reported " + string(r)}))
+		assert.Equal(t, w, downloadFailureDetail(&pb.Download{FailureReason: string(r)}))
+	}
+	assert.Empty(t, failureWords(string(common.DownloadFailureNone)))
+	assert.Equal(t, "No reason given", downloadFailureDetail(&pb.Download{}))
+	assert.Equal(t, "No reason given", downloadFailureDetail(&pb.Download{FailureReason: "none"}))
+	assert.Equal(t, "the indexer said no", downloadFailureDetail(&pb.Download{FailureReason: "stalled", Message: "the indexer said no"}))
+}
+
+// TestAMessageLineHasNoHTMLOrEnums: a popover's Message is cut at an HTML
+// body and its enum tokens are words (R6-carried-activity-dashboard-6).
+func TestAMessageLineHasNoHTMLOrEnums(t *testing.T) {
+	assert.Equal(t, "opensubtitlescom: service unavailable: http 503",
+		cleanMessage("opensubtitlescom: ServiceUnavailable: http 503: <!DOCTYPE html><html><body>x</body></html>"))
+	assert.Equal(t, "http 503", cleanMessage("http 503: <HTML><head>"))
+	assert.Equal(t, "plain text", cleanMessage("plain text"))
+	assert.Equal(t, "", cleanMessage(""))
 }

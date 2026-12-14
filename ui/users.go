@@ -393,7 +393,7 @@ func (s *Server) handleUserEdit(w http.ResponseWriter, r *http.Request) {
 	ps, _ := s.defaultShare(r.Context())
 	e := views.UserEditor{
 		Namespace: s.opts.Namespace, Name: u.GetId(), Generation: u.GetGeneration(),
-		Account: u.GetAccount(), Invite: u.GetInvite(), Expires: dateOf(u.GetExpires()),
+		Account: u.GetAccount(), Display: userRow(s.opts.Namespace, u).Display, Invite: u.GetInvite(), Expires: dateOf(u.GetExpires()),
 		Share: shareEditor(ps, cloneShare(u.GetShare())),
 	}
 	s.renderUsers(w, r, http.StatusOK, views.UserEditorPage(e))

@@ -70,6 +70,15 @@ func profileForRoot(class string) *When {
 	return when("kind", class)
 }
 
+// rootForRoot offers a root folder of kind class to a root folder of the
+// same kind: an anime root is a folder of the form's own kind.
+func rootForRoot(class string) *When {
+	if class == "" {
+		return nil
+	}
+	return when("kind", class)
+}
+
 // profileForList offers a quality profile of media kind class to an import
 // list that adds a kind it serves.
 func profileForList(class string) *When {
@@ -141,7 +150,7 @@ var kinds = []Kind{
 				"defaults.seriesType", "defaults.seasonFolder", "defaults.region", "defaults.tags",
 			}},
 			{Title: "Anime", Help: "What an item is moved to once its metadata shows it is anime; no profile, no detection.", When: when("kind", videoKinds...), Paths: []string{
-				"defaults.anime.qualityProfileRef", "defaults.anime.seriesType",
+				"defaults.anime.qualityProfileRef", "defaults.anime.rootFolderRef", "defaults.anime.seriesType",
 			}, Advanced: true},
 			{Title: "Naming", Paths: []string{
 				"naming.dialect", "naming.colonReplacement", "naming.multiEpisodeStyle", "naming.overrides", "naming.renameFiles",
@@ -153,16 +162,17 @@ var kinds = []Kind{
 		Labels: map[string]string{
 			"scanSchedule": "Scan schedule (cron)", "minFreeBytes": "Minimum free bytes", "naming.overrides": "Naming token overrides",
 			"naming.renameFiles":               "Rename files to their canonical names",
-			"naming.renameTranscoded":          "Rename transcoded files (in their own folder)",
+			"naming.renameTranscoded":          "Rename transcoded files",
 			"naming.organizeFolders":           "Move renamed files into their canonical folders",
 			"naming.writeNFO":                  "Write NFO files for Plex",
 			"defaults.region":                  "Audible region",
 			"defaults.anime.qualityProfileRef": "Anime quality profile", "defaults.anime.seriesType": "Anime series type",
+			"defaults.anime.rootFolderRef": "Anime root folder",
 		},
 		Refs: map[string]Ref{
 			"defaults.qualityProfileRef": RefQualityProfiles, "defaults.transcodeProfileRef": RefTranscodeProfiles,
 			"defaults.subtitleProfileRef": RefSubtitleProfiles, "defaults.delayProfileRef": RefDelayProfiles,
-			"defaults.anime.qualityProfileRef": RefQualityProfiles,
+			"defaults.anime.qualityProfileRef": RefQualityProfiles, "defaults.anime.rootFolderRef": RefRootFolders,
 		},
 		// What a root folder's kind makes meaningless is not drawn for it.
 		Only: map[string]*When{
@@ -182,6 +192,7 @@ var kinds = []Kind{
 		RefOptions: map[string]func(string) *When{
 			"defaults.qualityProfileRef":       profileForRoot,
 			"defaults.anime.qualityProfileRef": profileForRoot,
+			"defaults.anime.rootFolderRef":     rootForRoot,
 		},
 		ReadOnlyOnEdit: []string{"path", "kind"},
 		// The anime series type alone is no anime defaults (the CRD wants
@@ -217,7 +228,7 @@ var kinds = []Kind{
 		},
 		Checks:         []string{"enabledFormatGroups"},
 		Hidden:         []string{"builtIn", "formatScores"},
-		Labels:         map[string]string{"cutoff": "Cutoff tier", "scoreSet": "Score set", "sizeTable": "Size table", "audio.languages": "Audio languages", "audio.graft": "Graft missing audio", "audio.default": "Default audio language", "audio.completeFirst": "Rank complete audio first", "bitrateLimits": "Bitrate limits (bytes per second)"},
+		Labels:         map[string]string{"cutoff": "Cutoff tier", "scoreSet": "Score set", "sizeTable": "Size table", "audio.languages": "Audio languages", "audio.graft": "Graft missing audio", "audio.default": "Default audio language", "audio.completeFirst": "Rank complete audio first", "bitrateLimits": "Bitrate limits (bytes/s)"},
 		ReadOnlyOnEdit: []string{"mediaKind"},
 		// The graft checkbox always posts, so an untouched Audio group decodes
 		// to {graft: false} with no languages, which the CRD refuses: drop it.
@@ -245,8 +256,8 @@ var kinds = []Kind{
 			{Title: "Cache", Paths: []string{"cacheTTL"}, Advanced: true},
 		},
 		Labels: map[string]string{
-			"contactUserAgent": "Contact user agent (required for musicbrainz, openlibrary)", "rateLimit.perDay": "Requests per day",
-			"mediux.preferredCreators": "Preferred creators (one per line)", "mediux.languages": "Image languages (one per line)",
+			"contactUserAgent": "Contact user agent", "rateLimit.perDay": "Requests per day",
+			"mediux.preferredCreators": "Preferred creators", "mediux.languages": "Image languages",
 			"mediux.quality": "Image quality", "mediux.refresh": "Reconsider every",
 		},
 		Secrets: []Secret{{Path: "secretRef", Keys: []Key{
@@ -317,7 +328,15 @@ var kinds = []Kind{
 			"audiobook": and(whenProvider("custom", "arr"), unless("arr.kind", "radarr", "sonarr", "lidarr")),
 			"comic":     and(whenProvider("custom", "arr"), unless("arr.kind", "radarr", "sonarr", "lidarr", "readarr")),
 		}},
+		// A provider's own fields are drawn, and required, only while it
+		// is the chosen one: its sub-object exists exactly then.
 		Only: map[string]*When{
+			"trakt.listType":               whenProvider("trakt"),
+			"mdblist.url":                  whenProvider("mdblist"),
+			"imdbCSV.configMapRef.name":    whenProvider("imdbCSV"),
+			"custom.url":                   whenProvider("custom"),
+			"arr.baseURL":                  whenProvider("arr"),
+			"arr.kind":                     whenProvider("arr"),
 			"trakt.username":               when("trakt.listType", "watchlist", "list", "collection"),
 			"trakt.listSlug":               when("trakt.listType", "list"),
 			"defaults.minimumAvailability": when("kinds", "movie"),
@@ -380,7 +399,7 @@ var kinds = []Kind{
 			{Title: "Search", Paths: []string{"enableRss", "enableAutomaticSearch", "enableInteractiveSearch", "rssInterval", "categories", "animeCategories", "animeOnly", "animeStandardFormatSearch", "minimumSeeders"}},
 			{Title: "Limits", Paths: []string{"limits.queryLimit", "limits.grabLimit", "limits.unit", "requestDelay", "timeout"}, Advanced: true},
 			{Title: "Seeding", When: and(indexerNot("usenet"), notLibgen), Paths: []string{"seedCriteria"}, Advanced: true},
-			{Title: "Definition object", Help: "A definition kept as a cluster object, by its name, in place of a bundled one.", When: and(when("definition", ""), notLibgen), Paths: []string{"definitionRef"}, Advanced: true},
+			{Title: "Custom definition", When: and(when("definition", ""), notLibgen), Paths: []string{"definitionRef"}, Advanced: true},
 		},
 		// The settings are the definition's: the section it fills draws them.
 		External: []string{"settings"},
@@ -390,7 +409,10 @@ var kinds = []Kind{
 		Only: map[string]*When{
 			"minimumSeeders": and(indexerNot("usenet"), notLibgen),
 			"definition":     notLibgen,
-			"enableRss":      notLibgen, "rssInterval": notLibgen, "categories": notLibgen,
+			// A generic upstream is the one a tracker with no definition
+			// names: its protocol is drawn, and required, only then.
+			"generic.protocol": and(when("definition", ""), notLibgen),
+			"enableRss":        notLibgen, "rssInterval": notLibgen, "categories": notLibgen,
 			"animeCategories": notLibgen, "animeOnly": notLibgen, "animeStandardFormatSearch": notLibgen,
 		},
 		// A generic upstream is a Torznab or a Newznab server: the direct
@@ -408,11 +430,11 @@ var kinds = []Kind{
 			return nil
 		}},
 		Labels: map[string]string{
-			"definition": "Cardigann definition", "definitionRef": "Definition object", "enableRss": "Enable RSS",
+			"definition": "Cardigann definition", "definitionRef": "Definition name", "enableRss": "Enable RSS",
 			"enableAutomaticSearch": "Enable automatic search", "enableInteractiveSearch": "Enable interactive search",
-			"rssInterval": "RSS interval", "categories": "Categories (Newznab ids)", "animeCategories": "Anime categories (Newznab ids)",
+			"rssInterval": "RSS interval", "categories": "Categories", "animeCategories": "Anime categories",
 			"settings": "Definition settings", "limits.unit": "Limit window",
-			"libgen.mirrors": "Other mirrors (blank: every known mirror)",
+			"libgen.mirrors": "Other mirrors",
 		},
 		Refs: map[string]Ref{"definition": RefIndexerDefinitions, "downloadClientRef": RefDownloadClients, "proxyRef": RefIndexerProxies},
 		// A definition's credentials are its own settings, drawn with them.
@@ -482,30 +504,46 @@ var kinds = []Kind{
 			"torrent.downloadLimitBps": "Download limit (bytes/s)", "torrent.uploadLimitBps": "Upload limit (bytes/s)",
 			"usenet.providers": "Servers", "usenet.providers[].quotaBytes": "Quota (bytes)", "usenet.providers[].backup": "Backup server",
 			"usenet.providers[].pool": "Connection pool", "usenet.providers[].quotaPeriod": "Quota starts again",
-			"usenet.connectionPools": "Connection pools (one account's servers under one cap)",
+			"usenet.connectionPools": "Connection pools",
 			"usenet.bandwidth.total": "Total for every engine", "usenet.bandwidth.perTransfer": "Rate planned for one download",
-			"usenet.bandwidth.requestPercent": "Always given (% of the node's link)", "usenet.bandwidth.limitPercent": "Never exceeded (% of the node's link)",
+			"usenet.bandwidth.requestPercent": "Always given (%)", "usenet.bandwidth.limitPercent": "Never exceeded (%)",
 			"usenet.bandwidth.defaultLinkSpeed": "Link of a node that states none",
 			"usenet.autoscale.minReplicas":      "Fewest engines", "usenet.autoscale.maxReplicas": "Most engines",
 			"usenet.abortHealthPercent": "Abort below health (%)", "usenet.scratch.sizeLimit": "Scratch size",
-			"usenet.publishDir": "Publish directory", "usenet.scratch.path": "Scratch path (on the data volume)",
-			"torrent.publishDir": "Publish directory", "torrent.scratch.path": "Scratch path (on the data volume)",
+			"usenet.publishDir": "Publish directory", "usenet.scratch.path": "Scratch path",
+			"torrent.publishDir": "Publish directory", "torrent.scratch.path": "Scratch path",
 			"torrent.scratch.sizeLimit": "Scratch size", "torrent.scratch.existingClaim": "Existing claim",
 			"torrent.scratch.volumeName":   "Persistent volume",
 			"usenet.scratch.existingClaim": "Existing claim", "usenet.scratch.volumeName": "Persistent volume",
-			"usenet.stallTimeout": "Stall timeout (no article completed)",
+			"usenet.stallTimeout": "Stall timeout",
 			"usenet.maxActive":    "Downloads at once", "usenet.maxPostProcess": "Repairs and unpacks at once",
-			"torrent.maxSeeding": "Seeding at once (0 for no limit)",
-			"direct.maxActive":   "Downloads at once (2)", "direct.maxFileSize": "Largest file (8Gi)",
-			"direct.sourceTimeout": "Source timeout (60s with no byte received)", "direct.stallTimeout": "Stall timeout (30m with no byte from any source)",
-			"direct.publishDir": "Publish directory", "direct.scratch.path": "Scratch path (on the data volume)",
+			"torrent.maxSeeding": "Seeding at once",
+			"direct.maxActive":   "Downloads at once", "direct.maxFileSize": "Largest file",
+			"direct.sourceTimeout": "Source timeout", "direct.stallTimeout": "Stall timeout",
+			"direct.publishDir": "Publish directory", "direct.scratch.path": "Scratch path",
 			"direct.scratch.sizeLimit": "Scratch size", "direct.scratch.existingClaim": "Existing claim", "direct.scratch.volumeName": "Persistent volume",
 			"torrent.proxy.type": "Type", "torrent.proxy.host": "Host", "torrent.proxy.port": "Port",
 			"torrent.proxy.secretRef":       "Authentication",
 			"torrent.proxy.hostnameLookup":  "Perform hostname lookup via proxy",
-			"torrent.proxy.dnsServer":       "DNS server (queried through the proxy)",
+			"torrent.proxy.dnsServer":       "DNS server",
 			"torrent.proxy.peerConnections": "Use proxy for peer connections",
 			"torrent.proxy.udp":             "Proxy UDP traffic",
+		},
+		// The direct engine's own defaults, which its CRD leaves unset.
+		Placeholders: map[string]string{
+			"direct.maxActive": "2", "direct.maxFileSize": "8Gi", "direct.sourceTimeout": "60s", "direct.stallTimeout": "30m",
+		},
+		// A proxy's settings are drawn once a proxy type is chosen, and
+		// its host and port are required then, as the CRD wants; with
+		// none chosen they are hidden, disabled and post nothing.
+		Only: map[string]*When{
+			"torrent.proxy.host":            unless("torrent.proxy.type", ""),
+			"torrent.proxy.port":            unless("torrent.proxy.type", ""),
+			"torrent.proxy.secretRef":       unless("torrent.proxy.type", ""),
+			"torrent.proxy.hostnameLookup":  unless("torrent.proxy.type", ""),
+			"torrent.proxy.dnsServer":       unless("torrent.proxy.type", ""),
+			"torrent.proxy.peerConnections": unless("torrent.proxy.type", ""),
+			"torrent.proxy.udp":             unless("torrent.proxy.type", ""),
 		},
 		Secrets: []Secret{{Path: "usenet.providers[].secretRef", Keys: []Key{
 			{Key: "username", Label: "Username", Required: true},
@@ -562,7 +600,7 @@ var kinds = []Kind{
 			"endpoint":               unless("type", "embedded", "ocr"),
 			"requestsPerSecondMilli": unless("type", "embedded", "ocr"),
 		},
-		Labels: map[string]string{"requestsPerSecondMilli": "Requests per second (×1000)", "languages": "Languages (BCP-47, one per line; blank = all)"},
+		Labels: map[string]string{"requestsPerSecondMilli": "Request rate", "languages": "Languages"},
 		Secrets: []Secret{{Path: "secretRef", Keys: []Key{
 			{Key: "apiKey", Label: "API key", When: &When{Path: "type", Values: []string{"opensubtitlescom", "subdl", "subsource"}}},
 			{Key: "username", Label: "Username", When: &When{Path: "type", Values: []string{"opensubtitlescom"}}},
@@ -582,7 +620,7 @@ var kinds = []Kind{
 			{Title: "Search and upgrades", Paths: []string{"search", "upgrade"}, Advanced: true},
 		},
 		Hidden: []string{"sync", "whisper", "selector.matchExpressions"},
-		Labels: map[string]string{"default": "Cluster default", "cutoff": "Cutoff language key", "hiExtension": "Hearing-impaired infix", "providers": "Providers (in order, one per line)", "selector.matchLabels": "Applies to files labelled"},
+		Labels: map[string]string{"default": "Cluster default", "cutoff": "Cutoff language key", "hiExtension": "Hearing-impaired infix", "providers": "Providers", "selector.matchLabels": "Applies to files labelled"},
 	},
 	{
 		ConfigKind: configKind("transcodeprofiles"),
@@ -595,7 +633,7 @@ var kinds = []Kind{
 			{Title: "Resources", Paths: []string{"resources.limits", "resources.requests", "scratch", "activeDeadline", "gpu.count", "gpu.runtimeClassName"}, Advanced: true},
 		},
 		Hidden: []string{"chunking", "ttlSecondsAfterFinished", "gpu.nodeSelector", "gpu.tolerations", "selector.matchExpressions"},
-		Labels: map[string]string{"default": "Cluster default", "maxConcurrent": "Max concurrent jobs", "selector.matchLabels": "Applies to files labelled", "audio.languages": "Keep audio languages", "subtitles.languages": "Keep subtitle languages", "policy.keepCodecs": "Keep codecs (never encoded)"},
+		Labels: map[string]string{"default": "Cluster default", "maxConcurrent": "Max concurrent jobs", "selector.matchLabels": "Applies to files labelled", "audio.languages": "Keep audio languages", "subtitles.languages": "Keep subtitle languages", "policy.keepCodecs": "Keep codecs"},
 		Checks: []string{"policy.keepCodecs"},
 		// A CPU profile schedules no GPU.
 		Only: map[string]*When{"gpu": unless("hardware", "cpu")},
@@ -617,14 +655,14 @@ var kinds = []Kind{
 			{Title: "Stream", Paths: []string{"stream.buffer", "stream.linger", "stream.language"}, Advanced: true},
 		},
 		Labels: map[string]string{
-			"guideURL": "Guide URL (XMLTV)", "channelNumberStart": "First channel number",
-			"dvr.maxChannels": "Channels per Plex DVR", "credentialsRef": "Account", "playlistURL": "Playlist URL (M3U)",
+			"guideURL": "Guide URL", "channelNumberStart": "First channel number",
+			"dvr.maxChannels": "Channels per Plex DVR", "credentialsRef": "Account", "playlistURL": "Playlist URL",
 			"plexGuide.lineup": "Plex lineup id", "plexGuide.enabled": "Channels on Plex's guide",
 			"plexGuide.credentialsRef.name": "Plex token Secret", "plexGuide.credentialsRef.key": "Plex token key",
-			"lineup.enabled": "Lineup numbers and retires channels", "lineup.trim": "Trim from names (one per line)",
-			"lineup.exclude": "Leave out (group or name, one per line)", "lineup.categories": "Categories",
+			"lineup.enabled": "Lineup numbers and retires channels", "lineup.trim": "Trim from names",
+			"lineup.exclude": "Leave out", "lineup.categories": "Categories",
 			"guideSources.plex.credentialsRef.name": "Plex token Secret", "guideSources.plex.credentialsRef.key": "Plex token key",
-			"guideSources.plex.lineups": "Plex lineup ids (one per line)", "guideSources.plex.refresh": "Fetch every",
+			"guideSources.plex.lineups": "Plex lineup ids", "guideSources.plex.refresh": "Fetch every",
 			"guideSources.plex.rate": "Requests per second", "dvr.single": "One Plex DVR for every block",
 		},
 		// The lineup numbers its own channels.

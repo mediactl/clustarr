@@ -788,9 +788,11 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
      and 24 off the foot from 48rem. A toast's lift and the A-Z handle's
      foot read these, never a copy of their arithmetic. rowselect's
      [data-selection-bar] stands on the same two (R4-content-B5): px, as
-     the tab bar, since a bar keeps its geometry at any text size. */
+     the tab bar, since a bar keeps its geometry at any text size. On a
+     phone it stands where the bottom bar does: that bar's token, never a
+     copy of its arithmetic (R6-carried-review-f4f-4). */
   --bulk-bar-h: 52px;
-  --bulk-bar-bottom: calc(var(--tabbar-bottom) + var(--tabbar-h) + var(--bottom-bar-gap));
+  --bulk-bar-bottom: var(--bottom-bar-bottom);
   /* A sheet's bar insets (§4.5.4, Bar): px, bars do not scale with text. */
   --sheet-bar-px: 12px;
   --sheet-bar-end-px: 14px;
@@ -850,24 +852,28 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 }
 /* One foot clearance (style guide §4.6; 2026-12-13, R4-content-B5,
    R4-lens-input-1, R4-carried-review-726-6): --foot-clear is where the
-   highest foot bar showing ends, from the window's foot. Under 48rem the
-   tab bar's top; the bottom bar's (html[data-with-bottom-bar], pageFacts);
-   the library's bulk bar's or a table's selection bar's
-   (html[data-with-bulk-bar], library.js; html[data-with-selection-bar],
-   rowselect.js). From 48rem there is no tab bar: the bottom bar's or the
-   selection bar's top, else 0; from 64rem the bottom bar is in the top row
-   or hidden. Each is the bar's own tokens, never a copy of its literal. A
-   phone's toasts stand 12 above it, and html's scroll-padding reveals a
-   focused control clear of it and of the chrome. A sheet that covers the
-   bars sets it under html[data-with-dialog] (§4.5.4). */
+   highest foot bar showing ends, from the window's foot. On the root:
+   under 48rem the tab bar's top, or the bottom bar's
+   (html[data-with-bottom-bar], pageFacts); from 48rem there is no tab bar,
+   the bottom bar's top, else 0; from 64rem the bottom bar is in the top
+   row or hidden. Each is the bar's own tokens, never a copy of its
+   literal. A phone's toasts stand 12 above it, and html's scroll-padding
+   reveals a focused control clear of it and of the chrome. A sheet that
+   covers the bars sets it under html[data-with-dialog] (§4.5.4).
+   The selection bars lift their readers, never the root (2026-12-14,
+   R6-carried-review-f4f-3): the library's bulk bar and a table's
+   selection bar come and go at every Select (html[data-with-bulk-bar],
+   library.js; html[data-with-selection-bar], rowselect.js), and any change
+   to <html>'s own computed style, a custom property no rule reads
+   included, restyles the document and re-attaches every
+   content-visibility card (4,386 elements on desktop Movies). So the
+   toast viewport takes the bar's top itself (below), and html's
+   scroll-padding clears the highest foot bar any page can show. */
 :root {
   --foot-clear: calc(var(--tabbar-bottom) + var(--tabbar-h));
 }
 html[data-with-bottom-bar] {
   --foot-clear: calc(var(--bottom-bar-bottom) + var(--bottom-bar-h));
-}
-html:is([data-with-bulk-bar], [data-with-selection-bar]) {
-  --foot-clear: calc(var(--bulk-bar-bottom) + var(--bulk-bar-h));
 }
 @media (width >= 48rem) {
   :root {
@@ -876,12 +882,9 @@ html:is([data-with-bulk-bar], [data-with-selection-bar]) {
   html[data-with-bottom-bar] {
     --foot-clear: calc(var(--bottom-bar-bottom) + var(--bottom-bar-h));
   }
-  html:is([data-with-bulk-bar], [data-with-selection-bar]) {
-    --foot-clear: calc(var(--bulk-bar-bottom) + var(--bulk-bar-h));
-  }
 }
 @media (width >= 64rem) {
-  html[data-with-bottom-bar]:not([data-with-bulk-bar], [data-with-selection-bar]) {
+  html[data-with-bottom-bar] {
     --foot-clear: 0px;
   }
 }
@@ -899,10 +902,22 @@ html:is([data-with-bulk-bar], [data-with-selection-bar]) {
    Keyboards; R4-lens-input-1: on a phone Tab put 8 stops under the tab bar
    and Shift+Tab 4 under the navigation row). --chrome-top is the sticky
    chrome's bottom per size class; with the navigation row collapsed
-   (html[data-with-empty-nav-row]) the chrome is the edge's height. */
+   (html[data-with-empty-nav-row]) the chrome is the edge's height. The
+   foot is the highest foot bar any page can show, the selection bars'
+   included, a constant across Select (R6-carried-review-f4f-3). */
 html {
   scroll-padding-top: calc(var(--chrome-top) + 8px);
-  scroll-padding-bottom: calc(var(--foot-clear) + 8px);
+  scroll-padding-bottom: calc(max(var(--foot-clear), calc(var(--bulk-bar-bottom) + var(--bulk-bar-h))) + 8px);
+}
+/* A control in the library's sticky toolbar is in view wherever the page
+   is scrolled: its focus (Tab, a menu's focus return, a test's click) never
+   scrolls the page. The top scroll-padding covers the chrome itself, so
+   Chrome scrolled to bring a focused toolbar control below it: Options'
+   focus at 20,000 moved the page 500 px up, and the reader's place with
+   it (2026-12-14, R6-carried-grids-video-1). A negative scroll margin as
+   tall as that padding puts the control's area under it. */
+#library-page > [data-toolbar] * {
+  scroll-margin-top: calc(-1 * (var(--chrome-top) + 8px));
 }
 html[data-with-empty-nav-row] {
   scroll-padding-top: calc(var(--edge-h) + 8px);
@@ -1521,6 +1536,25 @@ html[data-with-empty-nav-row] {
     bottom: calc(var(--foot-clear) + 12px);
   }
 }
+/* The selection bars lift the toasts, not the root (2026-12-14,
+   R6-carried-review-f4f-3): while the library's bulk bar or a table's
+   selection bar shows, the viewport's own --foot-clear is the bar's top,
+   by the bar's tokens; the two rules above and below read it. Under 48rem
+   a sheet over a selection hides the bars, and the root's (sab) stands.
+   [data-templ-limit] (the viewport's alone) comes first in the compound:
+   Chrome invalidates by that compound's first attribute, so a Select
+   restyles the viewport alone; keyed on [data-slot] it restyled all 4,182
+   elements that carry one (measured, Chromium 148). */
+@media (width < 48rem) {
+  html:is([data-with-bulk-bar], [data-with-selection-bar]):not([data-with-dialog], [data-with-pending-sheet]) [data-templ-limit][data-slot="toast-viewport"] {
+    --foot-clear: calc(var(--bulk-bar-bottom) + var(--bulk-bar-h));
+  }
+}
+@media (width >= 48rem) {
+  html:is([data-with-bulk-bar], [data-with-selection-bar]) [data-templ-limit][data-slot="toast-viewport"] {
+    --foot-clear: calc(var(--bulk-bar-bottom) + var(--bulk-bar-h));
+  }
+}
 /* From 48rem it clears the home indicator (sab + 8) and stands 12 above a
    foot bar showing, never closer than 16 to the edge (2026-12-14,
    R5-lens-bottom-4: phone-land's sat 5 px into the indicator band, the
@@ -1837,6 +1871,13 @@ div:has(
     background: rgba(255, 255, 255, 0.28);
     z-index: 3;
   }
+  /* The grabber strip (the header's top, above the bar) and the bar drag
+     the sheet (sheetdrag.js, §4.5.4 Dragging): the browser pans nothing
+     there. The body keeps its own scrolling. */
+  :is([data-slot="dialog-content"], [data-sheet-pending-frame]) > [data-slot="dialog-header"],
+  [data-sheet-bar] {
+    touch-action: none;
+  }
 }
 /* Under reduced motion every overlay fades in and out instead, over
    --dur-2, at every width (§12): its opacity alone, no slide, rise or
@@ -1882,8 +1923,10 @@ div:has(
    library's bulk bar and a table's selection bar (rowselect.js; it was
    missed, R5-carried-review-00e-2) hide under it, so nothing reads through
    its glass or under its rim (html[data-with-dialog] is views.pageFacts', "Cheap :has";
-   it replaces the guide's body:has() of §4.5.5). */
-html[data-with-dialog] :is([data-tabbar], [data-bottom-bar], [data-bulk-bar], [data-selection-bar]) {
+   it replaces the guide's body:has() of §4.5.5). They come back after the
+   sheet has gone, not as it starts down: modal.js holds
+   html[data-with-leaving-sheet] from the close to its dialog-close (R6-lens-bottom-1). */
+html:is([data-with-dialog], [data-with-leaving-sheet]) :is([data-tabbar], [data-bottom-bar], [data-bulk-bar], [data-selection-bar]) {
   visibility: hidden;
 }
 /* A sheet on its way (style guide §4.5.4, Presenting; views.SheetPending,
@@ -2221,6 +2264,15 @@ html[data-with-pending-sheet] :is([data-tabbar], [data-bottom-bar], [data-bulk-b
      the highest a sheet's top may stand (style guide §4.5.4, Frame). */
   --sheet-foot-r: max(var(--radius-3xl), min(47px, calc(var(--sab) * 100)));
   --sheet-top: calc(var(--sat) + 0.875rem);
+  /* A phone sheet's drag to dismiss (sheetdrag.js; style guide §4.5.4,
+     Dragging; the owner, 2026-12-14): released past the distance or the
+     fraction of its height, whichever is less, or flicked at the velocity
+     (px per ms, over its last 80 ms), it closes; a touch becomes a drag
+     past the slop. Starting values, to be tuned on the owner's iPhone. */
+  --sheet-drag-distance: 140px;
+  --sheet-drag-fraction: 0.35;
+  --sheet-drag-velocity: 0.5;
+  --sheet-drag-slop: 6px;
   --edge-strong: blur(20px) saturate(1.2);
   --edge-soft: blur(6px);
   --edge-tail: 1rem;
@@ -3271,6 +3323,7 @@ button[data-slot="toggle"][data-action="select-toggle"]:focus-visible,
   a[data-season-link],
   a[data-author-link],
   a[data-comic-link],
+  a[data-issue-title],
   a[data-brand],
   [data-links-more],
   [data-select-all],
@@ -3310,6 +3363,7 @@ button[data-slot="toggle"][data-action="select-toggle"]:focus-visible,
   [data-select-all],
   [data-select-row],
   a[data-imageset-source],
+  a[data-issue-title],
   [data-user] [data-slot="item-title"] > a
 ):not(.h-auto)::before {
   content: "";
@@ -3527,6 +3581,14 @@ button[data-slot="toggle"][data-action="select-toggle"]:focus-visible,
    season. On touch the two search circles stand a region apart (36 + 8). */
 .season-header [data-action="set-season-monitored"] {
   z-index: 1;
+}
+/* An issue row's two search circles stand a region apart on touch, as a
+   season's do (R6-carried-content-B4-regression-2): their 44 hit regions
+   never overlap. */
+@media not ((pointer: fine) and (width >= 64rem)) {
+  [data-issue-actions] {
+    column-gap: calc(var(--hit-min) - var(--ctl-h-sm));
+  }
 }
 @media not ((pointer: fine) and (width >= 64rem)) {
   .season-header > [data-slot="item-actions"] {
@@ -5070,6 +5132,11 @@ section[data-section] + section[data-section] {
 [data-clamp][data-expanded] [data-clamp-more] {
   display: none;
 }
+/* "More" hands the focus to the overview's text (shell.js), which is not a
+   control: no ring (R6-item-video-5). */
+[data-clamp] > [tabindex="-1"]:focus {
+  outline: none;
+}
 [data-clamp][data-expanded] [data-overview] {
   display: block;
   -webkit-line-clamp: unset;
@@ -5896,8 +5963,8 @@ html[data-selecting-rows] [data-toolbar-group] {
   display: none;
 }
 /* An open sheet covers the foot bar: its gold Edit no longer glows
-   through the sheet (the designer's round 9). */
-html[data-with-dialog] [data-bottom-bar] {
+   through the sheet (the designer's round 9), nor while it leaves. */
+html:is([data-with-dialog], [data-with-leaving-sheet]) [data-bottom-bar] {
   visibility: hidden;
 }
 [data-selecting] [data-bottom-bar][data-selection-only] {
@@ -6997,11 +7064,13 @@ html[data-with-dialog] [data-bottom-bar] {
    season row does the same for its title link (data-season-open), which
    item-title clips. A :has() on the styled element itself (Cheap :has). */
 [data-settings-list] [data-slot="card"]:has([data-row-open]:focus-visible),
+[data-collection][data-slot="item"]:has([data-row-open]:focus-visible),
 [data-slot="item"].season-header:has([data-season-open]:focus-visible) {
   outline: 2px solid var(--tint);
   outline-offset: -2px;
 }
-.season-header a[data-season-open]:focus-visible {
+.season-header a[data-season-open]:focus-visible,
+[data-collection] a[data-row-open]:focus-visible {
   outline: none;
 }
 /* An Import List's card is its link's (data-card-open): the link covers the
@@ -7298,13 +7367,14 @@ tr[data-dragging],
    §5.10 rule (a) list carries it, as it does every control. */
 /* A season row's searches show under the pointer or the focus where there
    is a pointer to hover with (a touch screen keeps them); a search under
-   way keeps its word. */
+   way keeps its word. Its Monitor bookmark is state, not an action
+   (R6-item-video-4, 2026-12-14): drawn at rest on every tier. */
 @media (hover: hover) and (pointer: fine) {
-  .season-header :is([data-slot="item-actions"] form, form [data-action="set-season-monitored"]:is([data-slot="button"], .group\/button)) {
+  .season-header [data-slot="item-actions"] form {
     opacity: 0;
     transition: opacity var(--dur-2) var(--ease-out);
   }
-  .season-header:is(:hover, :focus-within) :is([data-slot="item-actions"] form, form [data-action="set-season-monitored"]:is([data-slot="button"], .group\/button)) {
+  .season-header:is(:hover, :focus-within) [data-slot="item-actions"] form {
     opacity: 1;
   }
 }
@@ -8402,8 +8472,8 @@ html[data-library-details="shown"] [data-card-details] {
    are a bar's controls at any text size (style guide §4.3; R4-lens-input-6,
    2026-12-13): at 150% they grew with the text and ran over the phone's
    Back circle, and at 200% off the screen's leading edge. Every box is a
-   bar token, as at 100%: the group the bar's height, its menus and Select
-   --bar-btn square (the touch minimum widens a menu to 44), Add the bar's
+   bar token, as at 100%: the group the bar's height, its menus --bar-btn
+   square (the touch minimum widens a menu to 44), Select and Add the bar's
    circle. The wide shell maps --ctl-h itself (the 64rem block). */
 @media (width < 64rem) {
   #library-page > [data-toolbar] {
@@ -8412,17 +8482,20 @@ html[data-library-details="shown"] [data-card-details] {
     --ctl-icon-sm: var(--bar-icon-sm);
     --hit-min: var(--bar-hit);
   }
-  #library-page > [data-toolbar] > [data-slot="toggle"] {
-    height: var(--bar-btn);
-  }
   #library-page > [data-toolbar] > :is([data-slot="button"], .group\/button) {
     width: var(--toolbar-ctl-h);
     height: var(--toolbar-ctl-h);
   }
 }
+/* Select standing alone in the row is a circle of the row, as Add and
+   Back are (2026-12-14, R6-grids-video-1): --toolbar-ctl-h square (40
+   pointer, 44 touch), the vendored toggle's min-width given back. A menu
+   inside the Filter/Sort/Options group stays --bar-btn. */
 #library-page > [data-toolbar] > [data-slot="toggle"] {
-  width: var(--bar-btn);
-  min-width: var(--bar-btn);
+  width: var(--toolbar-ctl-h);
+  min-width: var(--toolbar-ctl-h);
+  height: var(--toolbar-ctl-h);
+  border-radius: 9999px;
 }
 #library-page > [data-toolbar] [data-toolbar-group] [data-slot="menubar-trigger"] {
   width: var(--bar-btn);
@@ -8451,13 +8524,13 @@ html[data-library-details="shown"] [data-card-details] {
   }
 }
 /* The bar's glyphs and paddings at any text size (R5-carried-content-B4-
-   copies): the library's Select toggle is a --bar-btn circle with a
+   copies): the library's Select toggle is a --toolbar-ctl-h circle with a
    --toolbar-glyph-sm (16) glyph centred by px padding (the wide shell's
    --ctl-px padding made it 48 at 150%), prev and next's capsule pads by 2,
    and the wide shell's back capsule by 8 and 14 around a 4 gap, so at 150%
    a 36 control stays 36. */
 #library-page > [data-toolbar] > [data-slot="toggle"][data-action="select-toggle"] {
-  padding-inline: calc((var(--bar-btn) - var(--toolbar-glyph-sm)) / 2);
+  padding: 0 calc((var(--toolbar-ctl-h) - var(--toolbar-glyph-sm)) / 2);
 }
 #library-page > [data-toolbar] > [data-slot="toggle"][data-action="select-toggle"] svg {
   width: var(--toolbar-glyph-sm);
@@ -8997,19 +9070,19 @@ div[data-neighbours] {
   /* A field's edge (style guide 5.3, R4-lens-input-5): its gray fill is 1.2:1 against the
      platter, so with the preference every field takes a 1px inset edge in --label-3 (raised
      above). A refused field's 2px red inset still wins. A focused field keeps the edge and
-     adds the focus halo, never one for the other (R5-carried-review-00e-1: this rule's
+     adds the focus halo, never one for the other (R6-carried-review-f4f-5: only the four controls
+     that get the halo rule below leave the edge rule when focused; a picker field and an unchecked
+     switch keep it and show their own outline; R5-carried-review-00e-1: this rule's
      specificity took the halo away exactly when more contrast was asked for). The edge is the
      field's, never its inner control's: an input group's control and the bottom bar's search,
      inside a capsule with an edge of its own, take none (a bare input[type=search] here drew
      a second edge inside both). */
-  :is(
-      [data-slot="input"],
-      [data-slot="input-group"],
-      [data-slot="textarea"],
-      [data-slot="select-trigger"],
-      [data-picker-field],
-      [data-slot="switch"]:not([data-checked])
-    ):not([aria-invalid="true"], :focus-visible, [data-slot="input-group"] *) {
+  :is([data-slot="input"], [data-slot="input-group"], [data-slot="textarea"], [data-slot="select-trigger"]):not(
+      [aria-invalid="true"],
+      :focus-visible,
+      [data-slot="input-group"] *
+    ),
+  :is([data-picker-field], [data-slot="switch"]:not([data-checked])):not([aria-invalid="true"], [data-slot="input-group"] *) {
     box-shadow: inset 0 0 0 1px var(--label-3);
   }
   :is([data-slot="input"], [data-slot="textarea"], [data-slot="select-trigger"]):not([aria-invalid="true"], [data-slot="input-group"] *):focus-visible,

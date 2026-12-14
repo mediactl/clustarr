@@ -152,22 +152,24 @@
     // "N Selected" at every width, as Channels' and the lists' bars say it
     // (2026-12-14, R5-grids-other-4).
     shownAll("[data-selected-count]").forEach(function (el) {
-      el.textContent = String(selected.size);
+      if (el.textContent !== String(selected.size)) el.textContent = String(selected.size);
     });
     if (!single) deleteSubject(null);
     // Every bulk action waits for a selection: a button by its disabled, a
     // phone "…" row as the menu component draws a disabled item
     // (aria-disabled="true"). The "…" itself (data-bulk-more) is no bulk
     // action: Select All is in it (2026-12-09).
+    // Written only when it changes: render runs at every stream frame and
+    // settle, a fill's included (R6-grids-video-2).
     var none = selected.size === 0;
     shownAll("[data-bulk-action]").forEach(function (el) {
       if (el.getAttribute("role") === "menuitem") {
-        if (none) el.setAttribute("aria-disabled", "true");
-        else el.removeAttribute("aria-disabled");
-      } else {
+        if (none && el.getAttribute("aria-disabled") !== "true") el.setAttribute("aria-disabled", "true");
+        else if (!none && el.hasAttribute("aria-disabled")) el.removeAttribute("aria-disabled");
+      } else if (el.disabled !== none) {
         el.disabled = none;
       }
-      el.toggleAttribute("data-disabled", none);
+      if (el.hasAttribute("data-disabled") !== none) el.toggleAttribute("data-disabled", none);
     });
   }
 
@@ -208,14 +210,54 @@
     shownAll("[data-delete-copy]").forEach(function (el) {
       el.textContent = el.getAttribute(oneCopy ? "data-singular" : "data-plural") || el.textContent;
     });
+    // On a tab of two kinds (data-nouns, "kind one many|...") the alert
+    // names what it deletes, each kind counted in the grid's order and
+    // title-cased: "Delete 1 Author and 1 Book?", the button "Delete 2
+    // Items"; a card's Delete keeps its title and its own kind's noun
+    // (R6-overlay-B5).
+    var kinds = gridKinds();
+    var counts = {}, total = 0;
+    if (kinds.length) {
+      (text ? [single] : Array.from(selected)).forEach(function (it) {
+        var k = (it || "").split("/")[1];
+        counts[k] = (counts[k] || 0) + 1;
+        total++;
+      });
+    }
+    var parts = [];
+    kinds.forEach(function (g) {
+      if (counts[g[0]]) parts.push(counts[g[0]] + " " + titleCase(counts[g[0]] === 1 ? g[1] : g[2]));
+    });
     shownAll("[data-delete-subject]").forEach(function (el) {
       var one = el.getAttribute("data-singular") || "Item", many = el.getAttribute("data-plural") || "Items";
       var n = selected.size;
-      el.textContent = text ? "\u201c" + text + "\u201d" : n + " " + (n === 1 ? one : many);
+      var label = text ? "\u201c" + text + "\u201d" : n + " " + (n === 1 ? one : many);
+      var verb = text ? one : n + " " + (n === 1 ? one : many);
+      if (parts.length) {
+        if (text) {
+          label = "\u201c" + text + "\u201d";
+          verb = titleCase(kinds.filter(function (g) { return counts[g[0]]; })[0][1]);
+        } else {
+          label = parts.join(" and ");
+          verb = parts.length > 1 ? total + " Items" : label;
+        }
+      }
+      el.textContent = label;
       shownAll("[data-delete-verb]").forEach(function (v) {
-        v.textContent = text ? one : n + " " + (n === 1 ? one : many);
+        v.textContent = verb;
       });
     });
+  }
+  // gridKinds are the kinds the tab's grid shows when it has more than one
+  // ([["author","author","authors"], ...], the grid's order), else none.
+  function gridKinds() {
+    var p = page();
+    var el = p && p.querySelector("[data-filter-count][data-nouns]");
+    var spec = el ? el.getAttribute("data-nouns") : "";
+    return spec ? spec.split("|").map(function (x) { return x.split(" "); }) : [];
+  }
+  function titleCase(w) {
+    return w.charAt(0).toUpperCase() + w.slice(1);
   }
 
   document.addEventListener(
@@ -887,8 +929,19 @@
         fresh.push(card);
       }
     });
-    // Before the pending rows' spacer, which stays the grid's last child.
-    if (fresh.length) g.insertBefore(frag, pendingEl(g));
+    // Appended, with the pending rows' spacer taken out and put back after
+    // them, so it stays the grid's last child (2026-12-14, R6-grids-video-2).
+    // An insertion before a sibling restyles the whole grid in Chrome:
+    // with any `~` rule in the sheets the grid's children are "affected by
+    // indirect adjacent rules", and an insertion that has a node after it
+    // marks the parent for a subtree recalc (3,780 elements at 1,296 cards,
+    // 12 for an append), so each slice cost more than the one before.
+    if (fresh.length) {
+      var sp = pendingEl(g);
+      if (sp) sp.remove();
+      g.appendChild(frag);
+      if (sp) g.appendChild(sp);
+    }
     // A card's only htmx is its link's (boosted, preloaded): htmx reads that
     // alone, not the whole card.
     if (window.htmx) {
@@ -1116,18 +1169,31 @@
     fillProgress = true;
     applyManifest();
   }
-  // A view change (a Sort, a Filter: #library-page swapped whole) keeps the
-  // scroll where it is. htmx inserts the new page before it removes the
-  // old, and Chrome's scroll anchoring then kept the card in view by the
-  // new page's height, and the removal clamped it to the short new page's
-  // foot (QA, 2026-12-08: Sort at 800 landed at 5,741 in half the runs on a
-  // phone). No anchoring for the swap; it is back once the page settled.
+  // A view change (a Sort, a Filter: #library-page swapped whole) shows the
+  // new order from its first card (2026-12-14, R6-carried-content-B3-copies:
+  // it kept the scroll, which the short new page clamped, Sort > Year from
+  // 8,000 landing at about 1,970 in an order the reader never saw the top
+  // of). The scroll is 0 once the swap lands, a Back's pending scroll is
+  // dropped, and a place held across a size change lets go. htmx inserts
+  // the new page before it removes the old, and Chrome's scroll anchoring
+  // then kept the card in view by the new page's height (QA, 2026-12-08):
+  // no anchoring for the swap; it is back once the page settled.
   var unanchored = false;
+  var viewTop = false;
   document.addEventListener("htmx:beforeSwap", function (e) {
     var t = e.detail && e.detail.target;
     if (!t || t.id !== "library-page" || !e.detail.shouldSwap) return;
     unanchored = true;
+    viewTop = true;
+    pendingScroll = null;
+    endPlace();
     document.documentElement.style.overflowAnchor = "none";
+  });
+  document.addEventListener("htmx:afterSwap", function () {
+    if (!viewTop) return;
+    viewTop = false;
+    pendingScroll = null;
+    window.scrollTo({ top: 0, left: 0, behavior: "instant" });
   });
   document.addEventListener("htmx:afterSettle", function () {
     if (!unanchored) return;
@@ -1344,23 +1410,55 @@
     }
     if (p.card.parentNode !== p.g) return false;
     var d = p.card.getBoundingClientRect().top - chromeFoot() - p.off;
-    if (Math.abs(d) < 0.5) return false;
+    // Half a pixel is as near as a whole-pixel scroll can put a card laid
+    // out at a 1/64 px offset: at exactly 0.5 the scroll rounded back and
+    // the hold never saw a still frame (it ran to its cap mid-fill).
+    if (Math.abs(d) <= 0.5 + 1e-3) return false;
     window.scrollTo({ top: Math.max(0, window.scrollY + d), left: 0, behavior: "instant" });
     return true;
   }
   // holdPlace puts p back now and holds it from the measure's frame on.
+  // layout: the change raises clustarr:grid-layout (a poster size, the
+  // details), which the hold waits to have handled; a resize raises none.
+  //
+  // The hold ends only when everything that moves the grid after a change
+  // has moved it (2026-12-14, R6-carried-grids-video-1; round 5 ended at
+  // three still frames or 30 frames and missed three later movers): the
+  // menu that made the change is closed and its scroll lock released (the
+  // lock puts its own saved scroll back as it lets go), a grid-layout of
+  // this change has been handled, and the card has stood within half a
+  // pixel of its place under the chrome's foot for PLACE_STILL frames in a
+  // row (content-visibility re-lays a card drawn at the old width a frame
+  // or more later). PLACE_CAP ms at most. The reader's own wheel, touch,
+  // scroll key or scrollbar press ends it at once.
+  var PLACE_STILL = 6;
+  var PLACE_CAP = 2000;
   var placeStill = 0;
-  var placeFrames = 0;
+  var placeSince = 0;
+  var placeLaidOut = true;
   var placeWatching = false;
-  function holdPlace(p) {
+  function holdPlace(p, layout) {
     if (!p) return;
     placeHeld = p;
     placeStill = 0;
-    placeFrames = 0;
+    placeSince = performance.now();
+    placeLaidOut = !layout;
     document.documentElement.style.overflowAnchor = "none";
     putPlace(p);
     measureSoon();
   }
+  // menuHolds: a menu is still open over the page, or a scroll lock still
+  // holds it (the vendored lock's attribute, or the overflow it sets on the
+  // root or the body).
+  function menuHolds() {
+    var d = document.documentElement;
+    if (document.querySelector('[data-slot="menubar-content"][data-open]')) return true;
+    if (d.hasAttribute("data-base-ui-scroll-locked")) return true;
+    return d.style.overflowY === "hidden" || (document.body && document.body.style.overflowY === "hidden");
+  }
+  document.addEventListener("clustarr:grid-layout", function () {
+    if (placeHeld) placeLaidOut = true;
+  });
   function releasePlace() {
     if (!placeHeld || placeWatching) return;
     placeWatching = true;
@@ -1373,7 +1471,8 @@
       return;
     }
     placeStill = putPlace(p) ? 0 : placeStill + 1;
-    if (placeStill >= 3 || ++placeFrames >= 30) {
+    var settled = placeStill >= PLACE_STILL && placeLaidOut && !menuHolds();
+    if (settled || performance.now() - placeSince >= PLACE_CAP) {
       endPlace();
       return;
     }
@@ -1392,9 +1491,20 @@
   ["wheel", "touchmove"].forEach(function (name) {
     window.addEventListener(name, endPlace, { passive: true, capture: true });
   });
+  // A key that moves inside an open menu is the menu's, not a scroll.
   var SCROLL_KEYS = { PageUp: 1, PageDown: 1, Home: 1, End: 1, ArrowUp: 1, ArrowDown: 1, " ": 1 };
   window.addEventListener("keydown", function (e) {
-    if (SCROLL_KEYS[e.key]) endPlace();
+    if (!SCROLL_KEYS[e.key]) return;
+    if (e.target && e.target.closest && e.target.closest('[role="menu"]')) return;
+    endPlace();
+  }, true);
+  // A press on the scrollbar (past the root's client width) or on the A-Z
+  // index scrolls by the reader's hand too.
+  window.addEventListener("pointerdown", function (e) {
+    if (!placeHeld) return;
+    var d = document.documentElement;
+    var t = e.target;
+    if ((t === d && e.clientX >= d.clientWidth) || (t && t.closest && t.closest("[data-jump-bar], [data-jump-scrub]"))) endPlace();
   }, true);
   var placeQueued = false;
   function notePlace() {
@@ -1413,7 +1523,7 @@
     var w = window.innerWidth;
     if (w === placeWidth) return;
     placeWidth = w;
-    holdPlace(placeHeld || place);
+    holdPlace(placeHeld || place, false);
   });
 
   /*
@@ -2089,7 +2199,7 @@
     if (root.getPropertyValue("--library-poster-width") !== width) root.setProperty("--library-poster-width", width);
     if (!cols) root.removeProperty("--library-cols");
     else if (root.getPropertyValue("--library-cols") !== cols) root.setProperty("--library-cols", cols);
-    holdPlace(p);
+    holdPlace(p, changed);
     measureSoon();
     var g = grid();
     if (changed && g) g.dispatchEvent(new CustomEvent("clustarr:grid-layout", { bubbles: true }));
@@ -2105,7 +2215,7 @@
     var p = changed && keep ? readerPlace() : null;
     if (show) d.setAttribute("data-library-details", "shown");
     else d.removeAttribute("data-library-details");
-    holdPlace(p);
+    holdPlace(p, changed);
     measureSoon();
     var g = grid();
     if (changed && g) g.dispatchEvent(new CustomEvent("clustarr:grid-layout", { bubbles: true }));
@@ -2122,6 +2232,12 @@
     if (!group || !e.detail || !e.detail.value) return;
     store(SIZE_KEY, e.detail.value);
     applySize(e.detail.value, true);
+    // A poster size is a choice, and a choice closes its menu, as a menu's
+    // radio item does on macOS and iOS (2026-12-14, R6-carried-content-B3-
+    // copies): the vendored dismissal's own Escape, focus back on Options.
+    // The place's hold waits for the menu and its scroll lock to let go.
+    var item = group.querySelector('[data-poster-size="' + CSS.escape(e.detail.value) + '"]');
+    (item || group).dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
   });
   // Sort and Filter are exclusive choices (2026-12-13, the designer's round
   // 3, R3-lens-input-8): the vendored menubar radio items (menuitemradio,

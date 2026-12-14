@@ -771,14 +771,27 @@ templ addNewButton(tab cards.Tab) {
 	}
 }
 
-// addTitle is the toolbar's Add New's name: what it adds, both of Books'
-// kinds on the Books tab, as its grid shows both (2026-12-14,
-// R5-grids-other-1).
+// addTitle is the toolbar's Add New's name, its title and its aria-label:
+// what it adds, both of Books' kinds on the Books tab, as its grid shows
+// both (2026-12-14, R5-grids-other-1). HIG title case, a verb and a noun,
+// no article and no "new" (2026-12-14, R6-carried-review-f4f-8: Books read
+// "Add an Author or Book" beside every other tab's "Add a new movie").
 func addTitle(tab cards.Tab) string {
-	if tab == cards.TabBooks {
-		return "Add an Author or Book"
+	switch tab {
+	case cards.TabTV:
+		return "Add Series"
+	case cards.TabAnime:
+		return "Add Anime"
+	case cards.TabMusic:
+		return "Add Artist"
+	case cards.TabBooks:
+		return "Add Author or Book"
+	case cards.TabComics:
+		return "Add Comic"
+	case cards.TabAudiobooks:
+		return "Add Audiobook"
 	}
-	return "Add a new " + addLabel(tab)
+	return "Add Movie"
 }
 
 // addLabel is what the tab's Add New adds (2026-11-10 design D1: each tab
@@ -920,7 +933,7 @@ templ selectToggle(disabled bool) {
 	// Select is an icon (style guide §4.5.1, after Music): list-checks,
 	// and list-x while selecting -- the same glass, never a tinted fill
 	// with a dark glyph (owner, 2026-12-08).
-	@toggle.Toggle(toggle.Props{Pressed: utils.Ptr(false), Disabled: disabled, Class: "glass size-9 rounded-full p-0 text-label-1", Attributes: emptyDisabled(templ.Attributes{"data-action": "select-toggle", "data-toolbar-button": true, "aria-label": "Select", "title": "Select"}, disabled)}) {
+	@toggle.Toggle(toggle.Props{Pressed: utils.Ptr(false), Disabled: disabled, Class: "glass size-(--toolbar-ctl-h) rounded-full p-0 text-label-1", Attributes: emptyDisabled(templ.Attributes{"data-action": "select-toggle", "data-toolbar-button": true, "aria-label": "Select", "title": "Select"}, disabled)}) {
 		@icon.Icon("list-checks")(icon.Props{Class: "group-data-selecting/library:hidden"})
 		@icon.Icon("list-x")(icon.Props{Class: "hidden group-data-selecting/library:block"})
 		<span class="sr-only group-data-selecting/library:hidden">Select</span>

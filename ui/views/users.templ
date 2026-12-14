@@ -302,9 +302,13 @@ templ unmanagedRow(u UnmanagedRow) {
 				@subLine(unmanagedSub(u))
 			}
 		}
-		@item.Actions(item.ActionsProps{Class: "ml-auto shrink-0"}) {
-			@button.Button(button.Props{Href: "/plex/users/new?adopt=" + urlQuery(u.Account), Variant: button.VariantSecondary, Size: button.SizeSm, Attributes: templ.Attributes{"data-adopt": u.Account}}) {
-				Manage
+		// Only a row with an account can be adopted: Manage keys on it
+		// (R6-collections-users-1).
+		if u.Account != "" {
+			@item.Actions(item.ActionsProps{Class: "ml-auto shrink-0"}) {
+				@button.Button(button.Props{Href: "/plex/users/new?adopt=" + urlQuery(u.Account), Variant: button.VariantSecondary, Size: button.SizeSm, Attributes: templ.Attributes{"data-adopt": u.Account}}) {
+					Manage
+				}
 			}
 		}
 	}
@@ -356,7 +360,7 @@ templ UserEditorPage(e UserEditor) {
 							@field.Label(field.LabelProps{For: "user-account"}) {
 								Plex username or email
 							}
-							@input.Input(input.Props{ID: "user-account", Name: "account", Value: e.Account, Required: true, Attributes: templ.Attributes{"autocomplete": "off", "spellcheck": "false"}})
+							@input.Input(input.Props{ID: "user-account", Name: "account", Value: e.Account, Required: true, Attributes: templ.Attributes{"autocomplete": "off", "autocapitalize": "none", "autocorrect": "off", "spellcheck": "false"}})
 							@field.Description() {
 								Plex sends them an invitation; they show as Invited until they accept it.
 							}
@@ -366,7 +370,7 @@ templ UserEditorPage(e UserEditor) {
 						@field.Label(field.LabelProps{For: "user-expires"}) {
 							Access until
 						}
-						@input.Input(input.Props{ID: "user-expires", Name: "expires", Type: "date", Value: e.Expires, Class: "max-w-48"})
+						@input.Input(input.Props{ID: "user-expires", Name: "expires", Type: "date", Value: e.Expires})
 						@field.Description() {
 							Left empty, no end. Past it, the share is removed.
 						}
@@ -382,6 +386,9 @@ templ UserEditorPage(e UserEditor) {
 func userEditorTitle(e UserEditor) string {
 	if e.Name == "" {
 		return "Invite User"
+	}
+	if e.Display != "" {
+		return "Edit " + e.Display
 	}
 	return "Edit " + e.Account
 }

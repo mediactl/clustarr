@@ -370,7 +370,7 @@ templ IssueRowView(iss IssueRow) {
 			@statusCell(iss.Status)
 		}
 		@table.Cell(table.CellProps{Class: "py-1"}) {
-			<span class="flex justify-end">
+			<span class="flex justify-end" data-issue-actions>
 				@searchButtons("issue", iss.SearchURL(), iss.InteractiveSearchURL(), iss.ReturnURL())
 			</span>
 		}

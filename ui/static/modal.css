@@ -283,6 +283,8 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 }
 [data-settings-form] [data-section-footer] + [data-section-footer] { margin-top: 0.25rem; }
 [data-settings-form] > [data-slot="card"] > [data-section-footer] { margin-top: 0; }
+/* An Edit sheet's rule for a book (R6-overlay-B5): the sentence under the group, outside it. */
+[data-edit-form] > [data-section-footer] { margin: var(--group-header-gap) 0 0; padding-inline: var(--platter-pad); overflow-wrap: anywhere; }
 
 /* A row list's head (data-rows, data-map; R1-settings-12, 2026-12-08):
    under 30rem of sheet the label has a line of its own and wraps, never
@@ -366,11 +368,11 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 [data-picker-row][hidden] { display: none; }
 /* A Picker with a search field holds one frame while it filters (R3-settings-3, 2026-12-08): a
    phone's stands at the large detent, wider screens' at min(40rem, 100dvh - 4rem); its rows scroll
-   inside the body, and typing never moves the sheet. (It followed its rows: 790 to 176 px tall,
+   inside the body, and typing never moves the sheet. A tabbed Details sheet (R6-overlay-B5) stands at the same height, so a segment change never moves it. (It followed its rows: 790 to 176 px tall,
    the content under it jumping at each key.) The attribute, not a :has() of the search field. */
-[data-slot="dialog-content"][data-sheet="picker"][data-sheet-search] { height: calc(100dvh - var(--sheet-top) - 0.5rem); }
+[data-slot="dialog-content"]:is([data-sheet="picker"][data-sheet-search], [data-episode-modal], [data-album-modal], [data-book-modal], [data-audiobook-modal], [data-issue-modal]) { height: calc(100dvh - var(--sheet-top) - 0.5rem); }
 @media (min-width: 40rem) {
-  [data-slot="dialog-content"][data-sheet="picker"][data-sheet-search] { height: min(40rem, calc(100dvh - 4rem)); }
+  [data-slot="dialog-content"]:is([data-sheet="picker"][data-sheet-search], [data-episode-modal], [data-album-modal], [data-book-modal], [data-audiobook-modal], [data-issue-modal]) { height: min(40rem, calc(100dvh - 4rem)); }
 }
 /* No row left: the empty state in the rows' place, 24 below the search capsule, centred, in
    Footnote --label-2 (Add New's words). */

@@ -142,7 +142,7 @@ func TestAudiobookPageIsTheMoviePageForARecording(t *testing.T) {
 	require.Contains(t, body, `<p data-subtitle class="mt-1 text-2xl text-muted-foreground">The Earthsea Cycle, Book 1</p>`)
 	requireTag(t, body, `data-author-link`, `href="/library/default/author/le-guin"`)
 	require.Contains(t, body, `data-author-link class="font-medium hover:underline">Ursula K. Le Guin</a>`)
-	require.Regexp(t, `data-narrators>.*narrated by .*Rob Inglis`, body)
+	require.Regexp(t, `data-narrators[^>]*>.*narrated by .*Rob Inglis`, body)
 	require.Contains(t, body, `data-series="Earthsea #1"`)
 	require.Contains(t, body, `<span data-runtime>3h 35m</span>`, "the parts' durations, the metadata naming none")
 	require.Contains(t, body, `<time datetime="2010-01-05" title="2010-01-05" data-released>Released Jan 5, 2010</time>`)

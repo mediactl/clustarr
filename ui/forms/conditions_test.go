@@ -250,6 +250,47 @@ func TestARootFoldersFieldsFollowItsKind(t *testing.T) {
 	require.False(t, shownFor(anime.When, "kind", "music"))
 }
 
+// TestARootFoldersAnimeDefaultsAreOptionalPopUps (R6-settings-2, -4): the
+// anime block is optional (no profile, no detection), so its profile is
+// not required and reads None first; its root folder is a pop-up in the
+// same section, offering only root folders of the form's own kind.
+func TestARootFoldersAnimeDefaultsAreOptionalPopUps(t *testing.T) {
+	k := kind(t, "rootfolders")
+	choices := forms.Choices{
+		forms.RefQualityProfiles: {{Value: "anime-web-1080p", Label: "anime-web-1080p", Class: "video"}},
+		forms.RefRootFolders: {
+			{Value: "anime", Label: "anime", Class: "series"},
+			{Value: "anime-movies", Label: "anime-movies", Class: "movie"},
+			{Value: "music", Label: "music", Class: "music"},
+		},
+	}
+	f := forms.Build(k, rootOf(t, k), nil, choices, forms.ModeNew)
+	anime := section(t, f, "Anime")
+	names := make([]string, 0, len(anime.Controls))
+	for _, c := range anime.Controls {
+		names = append(names, c.Name)
+	}
+	require.Equal(t, []string{"defaults.anime.qualityProfileRef", "defaults.anime.rootFolderRef", "defaults.anime.seriesType"}, names)
+
+	qp := control(t, anime, "defaults.anime.qualityProfileRef")
+	require.False(t, qp.Required, "an anime profile is not asked of every video folder")
+	require.Equal(t, forms.NoneLabel, qp.Options[0].Label)
+
+	root := control(t, anime, "defaults.anime.rootFolderRef")
+	require.Equal(t, forms.ControlSelect, root.Type)
+	require.Equal(t, "Anime root folder", root.Label)
+	require.False(t, root.Required)
+	require.Equal(t, forms.Option{Value: "", Label: forms.NoneLabel}, root.Options[0])
+	for _, o := range root.Options[1:] {
+		for _, kind := range []string{"movie", "series", "music"} {
+			require.Equalf(t, o.Class == kind, shownFor(o.When, "kind", kind), "%s for a %s folder", o.Value, kind)
+		}
+	}
+	for _, c := range section(t, f, forms.MoreSettings).Controls {
+		require.NotEqual(t, "defaults.anime.rootFolderRef", c.Name, "the anime root folder is placed in its group")
+	}
+}
+
 func TestEnsureKeepsNoAnimeDefaultsWithoutAProfile(t *testing.T) {
 	k := kind(t, "rootfolders")
 	spec := map[string]any{"defaults": map[string]any{"anime": map[string]any{"seriesType": "anime"}, "monitored": true}}
@@ -366,7 +407,7 @@ func TestAnIndexersTorrentFieldsAndClientsFollowItsProtocol(t *testing.T) {
 		require.Falsef(t, c.When.Holds(libgen), "%s is not Library Genesis's", name)
 		require.Truef(t, c.When.Holds(protocol("", "torrent")), "%s is a torrent definition's", name)
 	}
-	for _, title := range []string{"Credentials", "Seeding", "Generic Newznab/Torznab", "Definition object"} {
+	for _, title := range []string{"Credentials", "Seeding", "Generic Newznab/Torznab", "Custom definition"} {
 		require.Falsef(t, section(t, lf, title).When.Holds(libgen), "the %s section is not Library Genesis's", title)
 	}
 	// A generic upstream is offered torrent and usenet, never direct: that

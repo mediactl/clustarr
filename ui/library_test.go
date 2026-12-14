@@ -24,6 +24,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
 	"regexp"
 	"strings"
 	"testing"
@@ -576,4 +577,128 @@ func TestTheDeleteAlertSpeaksOfOneForACard(t *testing.T) {
 	require.Contains(t, js, `var oneCopy = !!text || selected.size === 1;`)
 	require.Contains(t, js, `shownAll("[data-delete-copy]")`)
 	require.Contains(t, js, `el.getAttribute(oneCopy ? "data-singular" : "data-plural")`)
+}
+
+// cssSelectors are input.css's style rules' selectors, comments dropped,
+// each list split at its top-level commas (an at-rule's prelude is none).
+func cssSelectors(t *testing.T, css string) []string {
+	t.Helper()
+	css = regexp.MustCompile(`(?s)/\*.*?\*/`).ReplaceAllString(css, "")
+	var out []string
+	start := 0
+	for i := range len(css) {
+		switch css[i] {
+		case '}', ';':
+			start = i + 1
+		case '{':
+			pre := strings.TrimSpace(css[start:i])
+			start = i + 1
+			if pre == "" || strings.HasPrefix(pre, "@") {
+				continue
+			}
+			depth := 0
+			last := 0
+			for j := range len(pre) {
+				switch pre[j] {
+				case '(', '[':
+					depth++
+				case ')', ']':
+					depth--
+				case ',':
+					if depth == 0 {
+						out = append(out, strings.TrimSpace(pre[last:j]))
+						last = j + 1
+					}
+				}
+			}
+			out = append(out, strings.TrimSpace(pre[last:]))
+		}
+	}
+	return out
+}
+
+// cssSubject is a selector's last compound: what its rule styles.
+func cssSubject(sel string) string {
+	depth := 0
+	last := 0
+	for j := range len(sel) {
+		switch sel[j] {
+		case '(', '[':
+			depth++
+		case ')', ']':
+			depth--
+		case ' ', '>', '+', '~':
+			if depth == 0 {
+				last = j + 1
+			}
+		}
+	}
+	return strings.TrimSpace(sel[last:])
+}
+
+// Select restyles only the bars (2026-12-14, R6-carried-review-f4f-3; style
+// guide §4.6): html[data-with-bulk-bar] and html[data-with-selection-bar]
+// come and go at every Select, and any change to <html>'s own computed
+// style -- a custom property no rule reads, a non-inherited property --
+// restyles the whole document and re-attaches every content-visibility
+// card (4,386 elements on desktop Movies, 548 with the root rules gone).
+// So no rule whose subject is html or :root is keyed on either fact; the
+// bars lift their readers (the toast viewport, the A-Z scrub) instead, and
+// html's scroll-padding is a constant that clears the highest foot bar.
+// The toast lift's compound names the viewport's own attribute first:
+// Chrome invalidates by a compound's first attribute, and [data-slot]
+// first restyled all 4,182 elements that carry one at each toggle.
+func TestSelectNeverRestylesTheRoot(t *testing.T) {
+	raw, err := os.ReadFile("static/input.css")
+	require.NoError(t, err)
+	css := string(raw)
+	sels := cssSelectors(t, css)
+	require.Greater(t, len(sels), 1000, "the parser reads the sheet")
+	for _, sel := range sels {
+		if !strings.Contains(sel, "data-with-bulk-bar") && !strings.Contains(sel, "data-with-selection-bar") {
+			continue
+		}
+		subj := cssSubject(sel)
+		require.False(t, strings.HasPrefix(subj, "html") || strings.HasPrefix(subj, ":root") || strings.HasPrefix(subj, ":is(html"),
+			"%q sets something on the root at a Select: lift the bar's readers instead", sel)
+		if strings.Contains(subj, "toast-viewport") {
+			require.True(t, strings.HasPrefix(subj, "[data-templ-limit]"), "%q: the viewport's own attribute first, or a Select restyles every [data-slot]", sel)
+		}
+	}
+	require.Contains(t, css, "scroll-padding-bottom: calc(max(var(--foot-clear), calc(var(--bulk-bar-bottom) + var(--bulk-bar-h))) + 8px);")
+	require.Contains(t, css, "--bulk-bar-bottom: var(--bottom-bar-bottom);", "one token: the bulk bar stands where the bottom bar does on a phone")
+	require.Contains(t, css, "@media (width >= 64rem) {\n  html[data-with-bottom-bar] {\n    --foot-clear: 0px;\n  }\n}")
+}
+
+// A slice costs a slice (2026-12-14, R6-grids-video-2): the fill appends
+// its cards and puts the pending rows' spacer back after them, never an
+// insertion before it -- with any `~` rule in the sheets an insertion that
+// has a node after it restyled the whole grid (3,780 elements at 1,296
+// cards, 12 for an append) -- and jump.js places its bar when the grid is
+// whole or the page scrolls, never at every slice. The counts are proved in
+// a browser (rounds/r6/fix-R6-content-B2: fill.js, probe.js).
+func TestLibraryFillAppendsEachSlice(t *testing.T) {
+	srv := ui.NewServer(t.Context(), emptyLibraryOpts(t))
+	lib := staticScript(t, srv.Handler(), "library.js")
+	slice := jsFunction(t, lib, "placeSlice")
+	require.NotContains(t, slice, "insertBefore", "a slice is appended")
+	require.Contains(t, slice, "g.appendChild(frag);\n      if (sp) g.appendChild(sp);", "the spacer stays the grid's last child")
+	jump := staticScript(t, srv.Handler(), "jump.js")
+	placed := from(t, jump, "document.addEventListener('clustarr:cards-placed'")
+	placed = placed[:strings.Index(placed, "\n  });")]
+	require.Contains(t, placed, "if (done) schedule();", "the bar is placed once the grid is whole")
+	require.NotContains(t, strings.ReplaceAll(placed, "if (done) schedule();", ""), "schedule()", "never at every slice")
+
+	// A Sort or a Filter shows the new order from its first card, and a
+	// poster size closes Options (R6-carried-content-B3-copies); the place
+	// a size change holds outlasts the menu and its scroll lock
+	// (R6-carried-grids-video-1).
+	require.Contains(t, lib, "window.scrollTo({ top: 0, left: 0, behavior: \"instant\" });")
+	size := from(t, lib, `var group = e.target.closest && e.target.closest("[data-poster-sizes]");`)
+	require.Contains(t, size[:900], `new KeyboardEvent("keydown", { key: "Escape"`, "a poster size closes its menu")
+	watch := jsFunction(t, lib, "watchPlace")
+	require.Contains(t, watch, "placeStill >= PLACE_STILL && placeLaidOut && !menuHolds()")
+	require.Contains(t, watch, "performance.now() - placeSince >= PLACE_CAP")
+	require.Contains(t, lib, "var PLACE_CAP = 2000;")
+	require.Contains(t, lib, `if (e.target && e.target.closest && e.target.closest('[role="menu"]')) return;`, "a menu's arrows are not a scroll")
 }
