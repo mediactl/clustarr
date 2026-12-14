@@ -117,9 +117,10 @@ func answerVolume(t *testing.T, f *fixture, co *catalogv1alpha1.Comic, task sche
 // volume pack first -- one high-lane task naming the Comic, mirrored in
 // status.volumeSearch -- while its Issues wait; the volume's answer wakes
 // the Comic (S29), is incorporated, and folds into each Issue's
-// lastSearchedAt and lastLiveSearchAt as its search, so the Issue's next
-// search is index-only; and the new leader's ledger rebuilds the volume
-// dispatch in flight.
+// lastSearchedAt as its search, so the Issue's next search is index-only --
+// but not into its lastLiveSearchAt (owner, 2026-12-14: a volume query is
+// the title alone, so a backlog search takes an Issue it did not fill at
+// once); and the new leader's ledger rebuilds the volume dispatch in flight.
 func TestAComicIsSearchedAsAVolumeBeforeItsIssues(t *testing.T) {
 	f := newFixture(t, "rs-volume", looptest.Options{})
 	co := f.comic(t, 3)
@@ -180,7 +181,7 @@ func TestAComicIsSearchedAsAVolumeBeforeItsIssues(t *testing.T) {
 	f.get(t, iss)
 	require.EqualValues(t, 1, iss.Status.SearchAttempts.Count, "the volume's answer is the issue's search, once")
 	require.NotNil(t, iss.Status.LastSearchedAt)
-	require.NotNil(t, iss.Status.LastLiveSearchAt, "the volume asked the indexers: the issue's live search too")
+	require.Nil(t, iss.Status.LastLiveSearchAt, "a volume's answer is no live search of the issue's: the backlog search takes it at once")
 	require.Len(t, searchTasks(t, f.Loop), 1, "no issue search in the same pass: its next is index-only, on its backoff")
 }
 
@@ -269,7 +270,7 @@ func TestAPlannedVolumeSearchIsServedByTheComic(t *testing.T) {
 		f.Pass(t, remediation.KindIssue, f.ns, iss.Name)
 		f.get(t, iss)
 		require.EqualValues(t, 1, iss.Status.SearchAttempts.Count, "the volume's answer is the issue's search")
-		require.NotNil(t, iss.Status.LastLiveSearchAt)
+		require.Nil(t, iss.Status.LastLiveSearchAt, "and no live search of its own")
 		f.Synced(t, iss)
 	}
 	require.Len(t, searchTasks(t, f.Loop), 1)

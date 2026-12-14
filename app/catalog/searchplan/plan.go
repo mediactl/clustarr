@@ -137,6 +137,16 @@ type View struct {
 	// answer newer than the Episode's lastSearchedAt counts once as its
 	// search (§7).
 	SeasonAnsweredAt *metav1.Time
+	// Volume: the season is a Comic's volume and the item its Issue (design
+	// D10). The volume's answer is still the Issue's search, folded as
+	// SeasonAnsweredAt, but never its live search: a season query names the
+	// season and returns its episodes, while a volume query is the title
+	// alone, cut at the search's limit, and says nothing of an issue it did
+	// not return. Hellblazer's (talos, 2026-12-14) returned 100 releases of
+	// a 300-issue run and approved none, and stood as the live search of all
+	// 286 missing issues, which a backlog search then left for seven days.
+	// With no live search recorded, the backlog takes the Issue at once.
+	Volume bool
 	// SeasonPackFirst: an Episode's season passes PackFirst in its Series'
 	// status.seasons (owner, 2026-10-27). Until the Episode has been
 	// searched at all, its video search waits for the automatic season
@@ -266,8 +276,9 @@ func Decide(v View, admit func(durable string, seq int64) dispatch.Decision, pac
 		p.LastSearchedAt = &t
 		p.Attempts = bump(p.Attempts, t)
 		// A season search asks the indexers: it is the Episode's live search
-		// too, and a backlog grant waiting for it is spent.
-		if p.LastLiveSearchAt == nil || t.After(p.LastLiveSearchAt.Time) {
+		// too, and a backlog grant waiting for it is spent. A volume's is
+		// not its Issue's (View.Volume).
+		if !v.Volume && (p.LastLiveSearchAt == nil || t.After(p.LastLiveSearchAt.Time)) {
 			live := t
 			p.LastLiveSearchAt = &live
 		}

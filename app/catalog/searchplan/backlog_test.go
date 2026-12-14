@@ -91,6 +91,46 @@ func TestABacklogGrantIsOneLiveSearchNow(t *testing.T) {
 	})
 }
 
+// TestAVolumeAnswerIsNotTheIssuesLiveSearch: a Comic's volume answer folded
+// into an Issue is its search -- the attempt counts and its backoff starts
+// there, so no search of its own follows in the pass -- but not its live
+// search: the volume query is the title alone, cut at the search's limit,
+// and Hellblazer's (talos, 2026-12-14) stood as the live search of 286
+// issues it returned no release of. An Issue whose own live search ran
+// keeps that time.
+func TestAVolumeAnswerIsNotTheIssuesLiveSearch(t *testing.T) {
+	answered := metav1.NewTime(t0.Add(-10 * time.Minute))
+	t.Run("never searched live", func(t *testing.T) {
+		v := itemView("hellblazer-015", t0)
+		v.Volume, v.SeasonPackFirst = true, true
+		v.SeasonAnsweredAt = &answered
+		p := searchplan.Decide(v, admitAll, func() time.Time { return t0 })
+		require.True(t, p.SeasonFolded)
+		require.EqualValues(t, 1, p.Attempts.Count, "the volume's answer is the issue's search, once")
+		require.Equal(t, answered, *p.LastSearchedAt)
+		require.Nil(t, p.LastLiveSearchAt, "the backlog search reads no live search and takes the issue at once")
+		require.Nil(t, p.Publish, "its next search is on its backoff")
+	})
+	t.Run("searched live before", func(t *testing.T) {
+		own := metav1.NewTime(t0.Add(-40 * 24 * time.Hour))
+		v := searchedView("hellblazer-016")
+		v.Volume = true
+		v.LastLiveSearch = &own
+		v.SeasonAnsweredAt = &answered
+		p := searchplan.Decide(v, admitAll, func() time.Time { return t0 })
+		require.True(t, p.SeasonFolded)
+		require.Equal(t, own, *p.LastLiveSearchAt)
+	})
+	t.Run("an episode's season answer is its live search still", func(t *testing.T) {
+		v := itemView("breaking-bad-s02e03", t0)
+		v.SeasonPackFirst = true
+		v.SeasonAnsweredAt = &answered
+		p := searchplan.Decide(v, admitAll, func() time.Time { return t0 })
+		require.True(t, p.SeasonFolded)
+		require.Equal(t, answered, *p.LastLiveSearchAt)
+	})
+}
+
 // TestASeasonAnswerIsTheEpisodesLiveSearch: a season answer folded into an
 // Episode moves its lastLiveSearchAt too, and spends a grant waiting for it.
 func TestASeasonAnswerIsTheEpisodesLiveSearch(t *testing.T) {

@@ -53,6 +53,19 @@ func TestParseComicAndManga(t *testing.T) {
 		{"a limited series' count", "Hellboy in Hell 01 (of 10) (2013) (Digital)", "Hellboy in Hell", "01", 0, 2013, "", false},
 		{"a number in the series", "Fantastic Four 2099 001 (2019)", "Fantastic Four 2099", "001", 0, 2019, "", false},
 		{"a count in the series", "Batman 3 Jokers 1 (of 3) (2020)", "Batman 3 Jokers", "1", 0, 2020, "", false},
+		// The names an indexer listed for Hellblazer that were not read
+		// (talos, 2026-12-14: 100 of the volume search's 100).
+		{"dots for spaces", "Hellblazer.026.(1990).(digital).(Marika-Empire)", "Hellblazer", "026", 0, 1990, "", false},
+		{"dots, the tags run together", "Hellblazer.014.(1988).(digitalEmpire)", "Hellblazer", "014", 0, 1988, "", false},
+		{
+			"dots, an extension and a reposter", "John.Constantine,.Hellblazer.-.Dead.in.America.002.(2024).(Digital).(Walkabout-Empire).cbz-xpost",
+			"John Constantine, Hellblazer - Dead in America", "002", 0, 2024, "CBZ", false,
+		},
+		{"dots, a series that ends in a number", "Injustice.2.001.(2017).(digital).(Son.of.Ultron-Empire)", "Injustice 2", "001", 0, 2017, "", false},
+		{"a scene name", "DC.Comics.-.Hellblazer.No.117.1997.HYBRID.COMIC.eBook-21A1-xpost", "Hellblazer", "117", 0, 1997, "", false},
+		{"a scene name as another indexer lists it", "DC.Comics-Hellblazer.No.60.1992.HYBRID.COMIC", "Hellblazer", "60", 0, 1992, "", false},
+		{"a scene name, a hyphen in the series", "Marvel.Comics.-.Spider-Man.No.5.1990.RETAIL.COMIC.eBook-GRP", "Spider-Man", "5", 0, 1990, "", false},
+		{"a reposter after the extension", "Saga 001 (2012) (Digital) (Zone-Empire).cbz-xpost", "Saga", "001", 0, 2012, "CBZ", false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -76,6 +89,13 @@ func TestParseComicLeavesYearlessAndCollectedReleases(t *testing.T) {
 		"Batman 001 (Digital) (Zone-Empire)",
 		"Saga Vol. 01 (2012) (Digital)",
 		"Saga (2012) Complete",
+		// A bare year is read only in the scene's own shape, with its "No"
+		// and its COMIC tag; a year between hyphens is the volume's, not
+		// the issue's, and is not read as either.
+		"The.Hellblazer.015.2017.2.covers.digital.Son.of.Ultron-Empire",
+		"Hellblazer - 1988 - 014",
+		"DC.Comics.-.Hellblazer.No.117.1997.RETAIL.EPUB.eBook-GRP",
+		"Saga.Vol.01.(2012).(Digital)",
 	} {
 		_, err := parseComic(title)
 		assert.Error(t, err, title)

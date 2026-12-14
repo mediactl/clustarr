@@ -293,8 +293,10 @@ func (s *Stage) gather(ctx context.Context, item client.Object, v *remediation.I
 		// Its Comic's volume search (design D10): wait for the pending
 		// volume, fold an answered one, and wait for the automatic volume
 		// search before a first live search of its own while the Comic
-		// passes VolumePackFirst.
+		// passes VolumePackFirst. The fold is no live search of the Issue's
+		// (searchplan.View.Volume).
 		sv.SeasonPending, sv.SeasonAnsweredAt, sv.SeasonPackFirst = volumeOf(owner, prof)
+		sv.Volume = true
 	}
 	if ep, ok := item.(*catalogv1alpha1.Episode); ok && owner != nil {
 		// Its Series' season search (Wave S, §7): wait for a pending
