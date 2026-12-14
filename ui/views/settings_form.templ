@@ -1,6 +1,7 @@
 package views
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"strings"
@@ -897,9 +898,10 @@ func cleanHelp(label, help string) string {
 templ rowsControl(c forms.Control, headless bool) {
 	@field.Set(field.SetProps{Class: "gap-0", Attributes: utils.MergeAttributes(rowsAttrs("data-rows", c), templ.Attributes{"data-row-noun": c.Noun})}) {
 		{{ help := cleanHelp(c.Label, c.Help) }}
-		// A record to read hides field help (modal.css), so a list alone
-		// in its section then has no head at all.
-		if !headless || (help != "" && !c.ReadOnly) {
+		// A record to read hides field help (modal.css); in its place the
+		// list says why it has no Add and no Remove and what to do instead,
+		// where Add would stand (2026-12-14, remove ruling).
+		if !headless || help != "" || c.ReadOnly {
 			<div data-rows-head>
 				@field.Content() {
 					if !headless {
@@ -908,6 +910,9 @@ templ rowsControl(c forms.Control, headless bool) {
 						}
 					}
 					@fieldHelp(c)
+					if c.ReadOnly {
+						<p data-rows-locked class="text-footnote text-label-2">{ lockedNote(ctx, c) }</p>
+					}
 				}
 				if !headless && !c.ReadOnly {
 					@addRowButton(c)
@@ -952,18 +957,28 @@ func rowsAttrs(hook string, c forms.Control) templ.Attributes {
 // formRow is one item of a list of objects (R6-owner-tiers): one inset
 // group, no card and no footer. Its first row names it -- its position,
 // then its title field's value, or "New tier" while that is empty
-// (settings.js keeps both live) -- then its fields as the group's rows,
-// and last a full-width destructive "Remove tier" row, none on a record to
-// read. number is "" in the template; settings.js numbers a new row.
+// (settings.js keeps both live) -- with its Remove trailing on that same
+// line (2026-12-14, remove ruling: the action stands beside the name it
+// removes, however tall the item), then its fields as the group's rows.
+// None on a record to read. number is "" in the template; settings.js
+// numbers a new row. The heading is the title alone, so VoiceOver reads
+// "2 · WEB 1080p, heading" and then "Remove tier 2, WEB 1080p, button".
 templ formRow(c forms.Control, controls []forms.Control, number, title string) {
 	<div data-row data-row-group data-row-title-field={ c.TitleField }>
-		<div data-row-head role="heading" aria-level="4">
-			<span data-row-number>{ number }</span>
-			<span aria-hidden="true" data-row-dot>·</span>
-			if title == "" {
-				<span data-row-name data-empty>{ "New " + c.Noun }</span>
-			} else {
-				<span data-row-name>{ title }</span>
+		<div data-row-head>
+			<span data-row-title role="heading" aria-level="4">
+				<span data-row-number>{ number }</span>
+				<span aria-hidden="true" data-row-dot>·</span>
+				if title == "" {
+					<span data-row-name data-empty>{ "New " + c.Noun }</span>
+				} else {
+					<span data-row-name>{ title }</span>
+				}
+			</span>
+			if !c.ReadOnly {
+				@button.Button(button.Props{Type: "button", Variant: button.VariantGhost, Attributes: removeRowAttrs(c, number, title)}) {
+					Remove
+				}
 			}
 		</div>
 		@field.Group(field.GroupProps{Class: "grid"}) {
@@ -971,14 +986,63 @@ templ formRow(c forms.Control, controls []forms.Control, number, title string) {
 				@formControl(rc)
 			}
 		}
-		if !c.ReadOnly {
-			@button.Button(button.Props{Type: "button", Variant: button.VariantGhost, Attributes: templ.Attributes{"data-remove-row": true, "data-row-remove": true}}) {
-				// Sentence case, as every row action and its aria-label
-				// ("Remove tier 2, WEB 1080p"; R6-closeout-tiers-casing).
-				{ "Remove " + c.Noun }
-			}
-		}
 	</div>
+}
+
+// removeRowAttrs are an item's Remove hooks and its name out of context,
+// "Remove tier 2, WEB 1080p" (settings.js renews it as items come and go;
+// a template's has no number yet, so settings.js names it on Add).
+func removeRowAttrs(c forms.Control, number, title string) templ.Attributes {
+	a := templ.Attributes{"data-remove-row": true, "data-row-remove": true}
+	if number != "" {
+		label := "Remove " + c.Noun + " " + number
+		if title != "" {
+			label += ", " + title
+		}
+		a["aria-label"] = label
+	}
+	return a
+}
+
+// lockedNote is a read-only list's sentence, where its Add would stand:
+// why it has no Add and no Remove, and what to do instead ("The tiers of a
+// built-in quality profile cannot be changed. To use other tiers, add a
+// quality profile of your own."). The server refuses every change to a
+// built-in record; the ui has no copy of one to offer.
+func lockedNote(ctx context.Context, c forms.Control) string {
+	what := listWords(c.Label)
+	kind := "record"
+	if slug, _ := ctx.Value(formKindKey{}).(string); slug != "" {
+		if k, ok := forms.Lookup(slug); ok && k.Singular != "" {
+			kind = strings.ToLower(k.Singular)
+		}
+	}
+	return "The " + what + " of a built-in " + kind + " cannot be changed. To use other " + what + ", add " + article(kind) + " " + kind + " of your own."
+}
+
+// listWords is a list's label as words in a sentence: "Size limits" reads
+// "size limits", "Bitrate limits (bytes/s)" "bitrate limits"; an acronym
+// keeps its case.
+func listWords(label string) string {
+	if i := strings.Index(label, " ("); i > 0 {
+		label = label[:i]
+	}
+	label = strings.TrimSpace(label)
+	if len(label) > 1 && label[1] >= 'a' && label[1] <= 'z' {
+		label = strings.ToLower(label[:1]) + label[1:]
+	}
+	if label == "" {
+		return "items"
+	}
+	return label
+}
+
+// article is "a" or "an" before a lowercase noun.
+func article(noun string) string {
+	if noun != "" && strings.ContainsRune("aeiou", rune(noun[0])) {
+		return "an"
+	}
+	return "a"
 }
 
 // rowTitle is what names a row on the server: its title field's value.
