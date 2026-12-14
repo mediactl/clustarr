@@ -120,7 +120,11 @@ func TestABookIsReadAgainstTheBookSearchedFor(t *testing.T) {
 		{name: "another name before the title", id: hallows, title: "Some.One.Harry.Potter.and.the.Deathly.Hallows.Full.Cast.Edition.2026.MP3", refuse: "UnableToParse"},
 		{name: "a title that goes on is another book", id: dune, title: "Frank.Herbert.Dune.Messiah.2007.MP3", refuse: "UnableToParse"},
 		{name: "a number after the title is the sequel", id: dune, title: "Frank Herbert - Dune 2 (2007) [MP3]", refuse: "WrongItem"},
-		{name: "a short title needs its author", id: dune, title: "Dune.2021.Audiobook.MP3", refuse: "UnableToParse"},
+		{name: "a short title needs its author", id: dune, title: "Dune.Audiobook.MP3", refuse: "UnableToParse"},
+		{name: "a short title with another year needs its author", id: dune, title: "Dune.2021.Audiobook.MP3", refuse: "UnableToParse"},
+		{name: "a short title with the item's year", id: dune, title: "Dune.1965.Audiobook.MP3", author: noAuthor},
+		{name: "a short title with the item's year in brackets", id: hobbit, title: "The.Hobbit.Unabr.FLAC.[2020]", author: noAuthor},
+		{name: "a year before a short title is not its year", id: dune, title: "1965.Dune.Audiobook.MP3", refuse: "UnableToParse"},
 		{name: "a short title with its author", id: dune, title: "Frank.Herbert.Dune.2007.Audiobook.MP3", author: "Frank Herbert"},
 		{name: "a one-word title inside a longer one", id: it, title: "Stephen King - It Chapter Two (2019) [MP3]", refuse: "WrongItem"},
 	} {
