@@ -1633,6 +1633,42 @@ recorded here.
   `TestAPackNothingNamesIsRefusedBeforeItIsFetched`. A test that puts a
   job's files in place by hand marks their first articles done, or the
   gate judges nothing.
+- **An unpack the decoder refuses is `missingArticles` when articles of
+  the archive are on no server (2026-12-14, same request; my reading of
+  "fix", not a ruling: it changes what is blocklisted; built and
+  committed, not pushed, not on talos).** An archive still short of
+  articles after every server was asked, with no par2 set that made it
+  whole, is opened all the same, for its checksums to judge (or without
+  them when a few are missing, `fewMissing`). When the decoder refused
+  it, the failure fell through `failureReason` to `writeError`, a local
+  fault: no block, no redownload search, and the same release free again
+  after `LocalFaultHold`. `Picturing.Elizabeth.Her.Life.in.Images` came
+  down twice in forty minutes that way (2026-12-13, 23 articles on no
+  server, no par2 repair, "rardecode: bad file checksum"). `unpackFailure`
+  (client.go) wraps such a failure in `ErrUnrecoverable` unless par2
+  found or made the set whole, the job was stopped, no article is missing
+  inside the archive set (`failedInsideArchive`), or the error is the
+  filesystem's (`localUnpackFault`: a `*fs.PathError` and its kin, no
+  room, a password) -- so a volume that is not found stays `writeError`
+  whatever is missing. Test:
+  `TestAnUnpackThatFailsForMissingArticlesIsTheReleasesFault` (four
+  cases, each condition falsified by a mutant) and `TestLocalUnpackFault`.
+  **The survey behind it** (VictoriaLogs, thirty days to 2026-12-14, 943
+  "usenet download failed" lines with reason `writeError`): 482 "open
+  ...part01.r00" (the stray volume, above), 281 "size differs from its
+  yEnc header" and 123 "scratch file gone", none of either after
+  2026-11-28, and 50 the archive decoder's own: 34 bad file checksum, 7
+  corrupt block header, 6 sevenzip, 2 RAR signature not found, 1
+  unexpected end of archive. Of the 50, 14 had articles still missing on
+  every server (13 checksums, 1 signature) and are the rule above; 24 had
+  every article verified on receipt: the DHD set above, and 23 that stay
+  `writeError` with no cause found (five One Piece episodes of one group
+  on 2026-11-29 among them: the release bad as posted, or the decoder,
+  and nothing here tells which).
+  Since 2026-11-29 the engine has failed `writeError` ten times in all:
+  those five, one `manifest.json.partial: no such file` around a restart
+  (2026-12-08, completed five hours later), Picturing Elizabeth twice,
+  and the two Alaska State Troopers sets.
 - **A file the import ran out of time to judge is retried, never imported
   by name (2026-11-27).** `fileimport.probeVideo` treated every probe
   failure but "not media" as harmless -- "could not probe the file;

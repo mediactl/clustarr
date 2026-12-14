@@ -52,7 +52,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"golang.org/x/time/rate"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"sort"
@@ -61,6 +61,8 @@ import (
 	"sync/atomic"
 	"syscall"
 	"time"
+
+	"golang.org/x/time/rate"
 
 	commonv1alpha1 "github.com/mediactl/clustarr/api/common/v1alpha1"
 	downloadv1alpha1 "github.com/mediactl/clustarr/api/download/v1alpha1"
@@ -689,9 +691,10 @@ type job struct {
 	// the first article has not arrived. Kept in the manifest.
 	sizes []int64
 	// wireNames is each file's name as its poster gave it: the name= of
-	// its first article's yEnc header (fetchFirstArticles), "" until that
-	// article arrives. The NZB's subject is the indexer's account of the
-	// same file and can differ (renameStrayVolumes). Kept in the manifest.
+	// its first article's yEnc header, "" until that article arrives, from
+	// whichever server and by whichever fetch (writeSegment). The NZB's
+	// subject is the indexer's account of the same file and can differ
+	// (renameStrayVolumes). Kept in the manifest.
 	wireNames []string
 	// exhausted marks the failed segments every server has refused: what
 	// the health verdict counts (segment.go, healthVerdict). A segment a
@@ -1250,7 +1253,9 @@ func (j *job) abort(ctx context.Context, err error) {
 // The first three blocklist the release; diskFull and writeError do not
 // (DownloadFailureReason.IsReleaseFault). An archive that fails to extract
 // for a reason other than a password or a write is classed writeError, the
-// conservative side: blocklisting needs evidence against the release.
+// conservative side: blocklisting needs evidence against the release. The
+// articles no server gave are that evidence, when they are inside the
+// archive and nothing made it whole (unpackFailure).
 func failureReason(ctx context.Context, err error) commonv1alpha1.DownloadFailureReason {
 	switch {
 	case errors.Is(err, context.DeadlineExceeded), errors.Is(ctx.Err(), context.DeadlineExceeded):
@@ -1271,6 +1276,48 @@ func failureReason(ctx context.Context, err error) commonv1alpha1.DownloadFailur
 	default:
 		return commonv1alpha1.DownloadFailureWriteError
 	}
+}
+
+// unpackFailure is the error a failed unpack ends the download with.
+//
+// An archive that still lacks articles once every server has been asked,
+// with no par2 set that made it whole, is opened all the same, for its own
+// checksums to judge or, a few articles short, without them (postProcess).
+// When the decoder then refuses it, that is the judgement, and the fault is
+// the release's: [ErrUnrecoverable], which failureReason reads as
+// missingArticles, so the release is blocklisted and the next one searched
+// for. It ended as writeError with every other unpack failure, a local
+// fault: no block, no search, and the same release free to be taken again
+// when the hold on it ran out. On talos fourteen of the fifty decoder
+// failures of thirty days were of this kind, "Picturing Elizabeth Her
+// Life in Images" twice in forty minutes among them (2026-12-13, 23
+// articles on no server, "rardecode: bad file checksum").
+//
+// Left as they were, since nothing there says the release is at fault: a
+// failure that is the filesystem's (localUnpackFault), a stopped job, and
+// any failure of an archive nothing is missing from, or that par2 found or
+// made whole.
+func (j *job) unpackFailure(ctx context.Context, err error, whole bool) error {
+	if whole || ctx.Err() != nil || localUnpackFault(err) || !j.failedInsideArchive() {
+		return err
+	}
+	return fmt.Errorf("%w: %d of %d articles are on no server asked, and the archive does not unpack without them: %w",
+		ErrUnrecoverable, j.failedArticles(), j.nzb.TotalSegments, err)
+}
+
+// localUnpackFault reports an unpack failure that is not the decoder's
+// account of the archive: the filesystem's (a write, a volume that is not
+// where its name says, a full disk), or a password, which has its own
+// reason.
+func localUnpackFault(err error) bool {
+	var (
+		pathErr *fs.PathError
+		linkErr *os.LinkError
+		sysErr  *os.SyscallError
+		errno   syscall.Errno
+	)
+	return errors.As(err, &pathErr) || errors.As(err, &linkErr) || errors.As(err, &sysErr) || errors.As(err, &errno) ||
+		errors.Is(err, fsops.ErrInsufficientSpace) || errors.Is(err, ErrEncrypted)
 }
 
 // waitForPropagation holds a release until its articles have had time to
@@ -1490,7 +1537,7 @@ func (j *job) postProcess(ctx context.Context) error {
 		unpackDir := filepath.Join(j.dir, unpackDirName)
 		res, err := unpackArchives(ctx, content, unpackDir, j.nzb.Password, j.nzb.Files, progress)
 		if err != nil {
-			return err
+			return j.unpackFailure(ctx, err, whole)
 		}
 		if res.Encrypted {
 			return fmt.Errorf("%w: %s", ErrEncrypted, j.name)
