@@ -340,10 +340,39 @@
     var to = open ? document.querySelector("[data-sidebar-hide]") : shown(document.querySelectorAll("#page-body [data-sidebar-show]"));
     if (to) to.focus({ preventScroll: true });
   }
-  (function () {
+  // Back and Forward restore the whole <body> (htmx's history element), the
+  // sidebar with it: the watch follows the sidebar now in the page.
+  var sbWatch = new MutationObserver(syncSidebar), watched = null;
+  function watchSidebar() {
     var sb = sidebarEl();
-    if (sb) new MutationObserver(syncSidebar).observe(sb, { attributes: true, attributeFilter: ["data-state"] });
-  })();
+    if (sb === watched) return;
+    sbWatch.disconnect();
+    watched = sb;
+    if (sb) sbWatch.observe(sb, { attributes: true, attributeFilter: ["data-state"] });
+  }
+  watchSidebar();
+  // A row's navigation saves the page Back will restore before the drawer
+  // closes (at afterSettle, above), so the snapshot carried the hold: the
+  // page's inert, the panel's dialog role, the trigger's aria-expanded. Back
+  // then restored a held page with no drawer to release it, and nothing
+  // could be pressed (R4 hotfix, 2026-12-13). The drawer closes at the save,
+  // at once, so the page saved is the page without it; a restore of a
+  // snapshot saved before this fix sheds the panel's role and the trigger's
+  // state the same way.
+  document.addEventListener("htmx:beforeHistorySave", function () {
+    if (!held) return;
+    hideOverlay(true);
+    syncSidebar();
+  });
+  document.addEventListener("htmx:historyRestore", function () {
+    watchSidebar();
+    var panel = sidebarPanel(), dt = drawerTrigger();
+    if (held || !panel || panel.getAttribute("aria-modal") !== "true") return;
+    ["role", "aria-modal", "aria-label"].forEach(function (n) {
+      panel.removeAttribute(n);
+    });
+    if (dt) dt.setAttribute("aria-expanded", "false");
+  });
 
   // The sidebar follows the width (the designer, R1-content-B1, 2026-12-08:
   // a rotated iPad, a phone turned to landscape or a desktop window narrowed

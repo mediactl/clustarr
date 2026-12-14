@@ -409,3 +409,31 @@ func TestStyleEscapeAndTheHiddenSidebar(t *testing.T) {
 		t.Error("a collapsed sidebar is visibility: hidden once it has slid out (style guide §13)")
 	}
 }
+
+// The tablet drawer's hold never reaches a history snapshot, and the drawer
+// is still modal on a restored page (R4 hotfix, 2026-12-13): htmx saves the
+// whole <body> before a row's navigation closes the drawer, so shell.js
+// closes it at htmx:beforeHistorySave, and a restore replaces the sidebar,
+// so its watch follows the new one. Without them Back from a drawer row
+// left a page that was inert with nothing open, and a later drawer was not
+// modal. The browser proves the behaviour (rounds/r4/hotfix/a4b.js); this
+// holds the two hooks.
+func TestShellDrawerHoldNeverSnapshotted(t *testing.T) {
+	src, err := os.ReadFile(filepath.Join("static", "shell.js"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := string(src)
+	save := strings.Index(s, `"htmx:beforeHistorySave"`)
+	if save < 0 || !strings.Contains(s[save:min(len(s), save+200)], "hideOverlay(true);\n    syncSidebar();") {
+		t.Error("shell.js does not close a held drawer synchronously at htmx:beforeHistorySave")
+	}
+	restore := strings.Index(s, `addEventListener("htmx:historyRestore", function () {
+    watchSidebar();`)
+	if restore < 0 {
+		t.Error("shell.js does not re-watch the sidebar a history restore put in the page")
+	}
+	if strings.Contains(s, "new MutationObserver(syncSidebar).observe(sb") {
+		t.Error("shell.js watches only the sidebar of the first load")
+	}
+}
