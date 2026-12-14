@@ -17,6 +17,7 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 package decision
 
 import (
+	"strconv"
 	"strings"
 
 	common "github.com/mediactl/clustarr/api/common/v1alpha1"
@@ -47,16 +48,23 @@ import (
 //     is the title going on, another reader's production included;
 //   - it names no other author: "by Someone Else" is someone else's book.
 //
-// A name that gives no author at all is the item's only when its title is
-// at least minUnauthoredTitleWords long. A short title is too many books'
-// ("Dune", "It", "Emma"); a long one is one book's, and half of what is
-// posted to usenet's audiobook group names no author ("Harry.Potter.and.
-// the.Deathly.Hallows.[Full-Cast.Edition]"). Mine, flagged to the owner
-// (2026-12-14): Readarr takes no release that names no author; LazyLibrarian
-// takes one whose words are mostly the wanted book's.
+// A name that gives no author at all is the item's when its title is at
+// least minUnauthoredTitleWords long, and a shorter title's when the name
+// carries the item's year after it (owner, 2026-12-14: "Title may match
+// without author but should include year with fewer than three significant
+// words"). A short title is too many books' ("Dune", "It", "Emma"), and
+// the year is what tells a film of that name from another, as it tells
+// this book; a long one is one book's, and half of what is posted to
+// usenet's audiobook group names no author ("Harry.Potter.and.the.
+// Deathly.Hallows.[Full-Cast.Edition]"). The year is the item's own
+// (Identity.Year, the day this production was published): a name carrying
+// another year, or none, does not say which "Dune" it is. Reading the
+// ruling's year as the item's is mine; Readarr takes no release that names
+// no author at all.
 
 // minUnauthoredTitleWords is how many words (titleStopWords aside) a title
-// needs for a name with no author to be read as the item's.
+// needs for a name with neither an author nor the item's year to be read
+// as the item's.
 const minUnauthoredTitleWords = 3
 
 // bookNumberWords are the words that number a book in a name: "Book 4",
@@ -120,7 +128,7 @@ func bookNamed(t Target, title string) *release.ParsedRelease {
 			if !ok {
 				continue
 			}
-			if !named && end-start < minUnauthoredTitleWords {
+			if !named && end-start < minUnauthoredTitleWords && !namesYear(words[end:], t.Identity.Year) {
 				continue
 			}
 			var tags []string
@@ -132,6 +140,21 @@ func bookNamed(t Target, title string) *release.ParsedRelease {
 		}
 	}
 	return best
+}
+
+// namesYear reports whether one of the words after a title is year, the
+// item's: false for an item whose year is not known.
+func namesYear(tail []keyedWord, year int) bool {
+	if year <= 0 {
+		return false
+	}
+	y := strconv.Itoa(year)
+	for _, w := range tail {
+		if w.Text == y {
+			return true
+		}
+	}
+	return false
 }
 
 // wordKey is one word's part of a titleKey: "" for a stop word, which

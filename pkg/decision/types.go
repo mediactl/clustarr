@@ -195,7 +195,9 @@ type Identity struct {
 	// release's parsed year (movieYearRejection, albumYearTolerance,
 	// issueYearTolerance); for a series it is used only to recognise the
 	// "Doctor Who 2005" disambiguated-title form. A book or audiobook
-	// ignores it: editions span decades, and Readarr matches no year either.
+	// ignores it, editions spanning decades (Readarr matches no year
+	// either), but for a name that gives no author and a short title: that
+	// one is the item's only with this year in it (bookNamed).
 	Year int
 	// SecondaryYear is a movie's second provider-sourced year,
 	// status.metadata.secondaryYear: the year a festival premiere and a
