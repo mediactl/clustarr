@@ -875,7 +875,7 @@ templ ChannelRowView(r ChannelRow) {
 		@table.Cell(table.CellProps{Attributes: templ.Attributes{"data-cell": "active", "data-active-cell": true}}) {
 			{{ attrs := channelPost(r, activeVals(r)) }}
 			{{ attrs["hx-trigger"] = "click" }}
-			{{ attrs["aria-label"] = "Active" }}
+			{{ attrs["aria-label"] = "Active: " + r.DisplayName }}
 			if r.LineupOn {
 				{{ attrs["title"] = "Off every DVR, or back to the lineup's rules" }}
 			}

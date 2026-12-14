@@ -247,9 +247,13 @@
     if (preloaded(e) || !id) return false;
     var tpl = document.getElementById(id);
     if (!tpl || tpl.tagName !== "TEMPLATE") return false;
+    if (gone(t)) return goneFailure(e, t);
     holdFrame(t);
     t.replaceChildren(tpl.content.cloneNode(true));
     if (window.htmx) window.htmx.process(t);
+    // Add New's search says "Search Failed" to a screen reader too (its status line, in the page shown).
+    var line = id === "add-search-failed" && (document.getElementById("page-body") || document).querySelector("#add-status");
+    if (line) line.textContent = "Search Failed";
     var err = t.querySelector("[data-form-error]");
     if (err) {
       toTop(err.closest("[data-modal-body]"));
@@ -265,6 +269,21 @@
   // fill here), the sheet takes its present height in px (data-frame-held), so the body scrolls
   // under a bar that stays where it is. Its close and its next open let the frame go.
   var SLOT = "[data-sheet-error], [data-add-error]";
+  // gone: the slot is in a sheet that is no longer open (the person left it while the request was
+  // in flight): its answer is a toast (the designer's ruling R6-add-flow-2, 2026-12-14).
+  function gone(el) {
+    var slot = el && el.closest && el.closest(SLOT);
+    var sheet = slot && slot.closest('[data-slot="dialog-content"]');
+    return !!sheet && !sheet.hasAttribute("data-open");
+  }
+  // goneFailure: the sheet left before the failure came: a toast, and the slot stays empty. The
+  // no-answer sentence is the status's own: "Not allowed." for a 403, else the connection's.
+  function goneFailure(e, slot) {
+    var st = e.detail.xhr ? e.detail.xhr.status : 0;
+    slot.replaceChildren();
+    fail(failTitle(e) || "Not Saved", st === 403 ? "Not allowed." : "Check your connection and try again.");
+    return true;
+  }
   function holdFrame(el) {
     var slot = el && el.closest && el.closest(SLOT);
     var sheet = slot && slot.closest('[data-slot="dialog-content"][data-open]');
@@ -281,6 +300,18 @@
     sheet.style.removeProperty("height");
     sheet.removeAttribute("data-frame-held");
   }
+  document.addEventListener("htmx:beforeSwap", function (e) {
+    var d = e.detail;
+    if (!d || !d.shouldSwap || !gone(d.target)) return;
+    // The refusal the server wrote for a sheet that has left: its reason is the toast's text.
+    var doc = document.createElement("template");
+    doc.innerHTML = d.serverResponse || "";
+    var why = doc.content.querySelector('[data-form-error] [data-slot="alert-description"]');
+    var form = d.target.closest("[data-fail-title]");
+    d.shouldSwap = false;
+    d.target.replaceChildren();
+    fail((form && form.getAttribute("data-fail-title")) || "Not Saved", why ? why.textContent.trim() : "");
+  });
   document.addEventListener("htmx:beforeSwap", function (e) {
     if (e.detail && e.detail.shouldSwap) holdFrame(e.detail.target);
   });
@@ -428,6 +459,81 @@
     var t = e.detail && e.detail.target;
     var refused = !(e.detail && e.detail.successful) || !!(t && t.querySelector && t.querySelector("[data-action-error]"));
     if (refused && els.length) els[0].focus({ preventScroll: true });
+  });
+
+  // The focus stays with the pressed control (the designer's ruling R6-item-video-2, 2026-12-14).
+  // A request that disables or replaces the control that was pressed leaves the focus on <body>, and
+  // the next Tab started from the page's top. At htmx:beforeRequest the focused control is noted (the
+  // request's element, inside it, or the form's submitter), with whether it showed :focus-visible;
+  // when the request ends (answered, refused, no answer) and two frames have passed, it is focused
+  // again if the focus is still on <body>, no layer opened meanwhile and the page did not navigate:
+  // the control itself, else its replacement (the same id, else the form's same name and value or
+  // data-action, else the form's first button), else a menu's trigger. A sheet's requests (modal.js
+  // homes those, and a FormError takes the focus there) and navigations are not noted.
+  var held = new WeakMap();
+  var LAYERS = '[data-slot="dialog-content"][data-open], [data-slot="alert-dialog-content"][data-open], [data-sheet-pending]';
+  function seen(el) { return !!(el && el.getClientRects && el.getClientRects().length && !el.disabled); }
+  function keepFocus(e) {
+    var elt = e.detail && e.detail.elt;
+    var t = e.detail && e.detail.target;
+    var ae = document.activeElement;
+    if (e.defaultPrevented || preloaded(e) || !elt || !elt.closest || !ae || ae === document.body) return;
+    if (isNav(e) || (t && t.closest && t.closest("#modal, [data-sheet-error], [data-add-error]"))) return;
+    if (elt.closest('[data-slot="dialog-content"], [data-slot="alert-dialog-content"], #modal')) return;
+    var rc = e.detail.requestConfig;
+    var ev = rc && rc.triggeringEvent;
+    var sub = ev && ev.submitter;
+    if (!(ae === elt || elt.contains(ae) || ae === sub)) return;
+    var form = ae.form || ae.closest("form");
+    var menu = ae.closest && ae.closest('[role="menu"]');
+    var fv = false;
+    try { fv = ae.matches(":focus-visible"); } catch (_) { /* old engines: no ring */ }
+    held.set(elt, {
+      el: ae, id: ae.id, formId: form ? form.id : "", name: ae.getAttribute("name"), value: ae.getAttribute("value"),
+      action: ae.getAttribute("data-action"), menuId: menu ? menu.id : "", fv: fv,
+      href: location.href, layers: document.querySelectorAll(LAYERS).length,
+    });
+  }
+  function replacement(n) {
+    if (n.el.isConnected && seen(n.el)) return n.el;
+    var scope = document.getElementById("page-body") || document;
+    if (n.menuId) {
+      var trig = scope.querySelector('[aria-controls="' + n.menuId + '"], [data-templ-controls="' + n.menuId + '"]') ||
+        document.querySelector('[aria-controls="' + n.menuId + '"], [data-templ-controls="' + n.menuId + '"]');
+      if (seen(trig)) return trig;
+    }
+    var el = n.id ? scope.querySelector("#" + CSS.escape(n.id)) : null;
+    if (seen(el)) return el;
+    var f = n.formId ? scope.querySelector("#" + CSS.escape(n.formId)) : null;
+    if (!f) return null;
+    var sel = [];
+    if (n.name && n.value !== null) sel.push('[name="' + CSS.escape(n.name) + '"][value="' + CSS.escape(n.value) + '"]');
+    if (n.action) sel.push('[data-action="' + CSS.escape(n.action) + '"]');
+    for (var i = 0; i < sel.length; i++) {
+      var m = f.querySelector(sel[i]);
+      if (seen(m)) return m;
+    }
+    var b = Array.prototype.find.call(f.querySelectorAll("button"), seen);
+    return b || null;
+  }
+  function restoreFocus(e) {
+    var elt = e.detail && e.detail.elt;
+    var n = elt && held.get(elt);
+    if (!n) return;
+    held.delete(elt);
+    requestAnimationFrame(function () {
+      requestAnimationFrame(function () {
+        var ae = document.activeElement;
+        if (ae && ae !== document.body) return;
+        if (location.href !== n.href || document.querySelectorAll(LAYERS).length > n.layers) return;
+        var to = replacement(n);
+        if (to) to.focus({ preventScroll: true, focusVisible: n.fv });
+      });
+    });
+  }
+  document.addEventListener("htmx:beforeRequest", keepFocus);
+  ["htmx:afterRequest", "htmx:sendError", "htmx:timeout", "htmx:abort"].forEach(function (name) {
+    document.addEventListener(name, restoreFocus);
   });
 
   // Presenting a sheet, an alert or a pending frame closes the toasts on screen, through the

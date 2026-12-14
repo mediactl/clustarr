@@ -18,6 +18,7 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 package forms_test
 
 import (
+	"regexp"
 	"strings"
 	"testing"
 
@@ -320,7 +321,14 @@ func TestBuildRendersTheDirectSection(t *testing.T) {
 	direct := section(t, f, "Direct")
 	require.Equal(t, &forms.When{Path: "protocol", Values: []string{"direct"}}, direct.When)
 	require.Equal(t, "3", control(t, direct, "direct.maxActive").Value)
-	require.Equal(t, "Largest file (8Gi)", control(t, direct, "direct.maxFileSize").Label)
+	require.Equal(t, "Largest file", control(t, direct, "direct.maxFileSize").Label)
+	// a default is a placeholder, never in the label; every row has one help line
+	for name, ph := range map[string]string{"direct.maxActive": "2", "direct.maxFileSize": "8Gi", "direct.sourceTimeout": "60s", "direct.stallTimeout": "30m"} {
+		require.Equal(t, ph, control(t, direct, name).Placeholder, name)
+	}
+	for _, c := range direct.Controls {
+		require.NotEmptyf(t, c.Help, "%s has a help line", c.Name)
+	}
 	require.Equal(t, forms.ControlText, control(t, direct, "direct.stallTimeout").Type)
 	engines := section(t, f, "Engines")
 	require.Equal(t, &forms.When{Path: "protocol", Values: []string{"direct"}, Not: true}, engines.When)
@@ -445,6 +453,16 @@ func TestBuildRendersTheTorrentProxy(t *testing.T) {
 	require.Equal(t, "Perform hostname lookup via proxy", control(t, proxy, "torrent.proxy.hostnameLookup").Label)
 	require.Equal(t, "Use proxy for peer connections", control(t, proxy, "torrent.proxy.peerConnections").Label)
 	require.Equal(t, "Proxy UDP traffic", control(t, proxy, "torrent.proxy.udp").Label)
+	// No proxy type is no proxy: its settings are drawn, and host and port
+	// required, only once a type is chosen (R6-settings-1).
+	for _, name := range []string{"torrent.proxy.host", "torrent.proxy.port", "torrent.proxy.secretRef.name", "torrent.proxy.hostnameLookup", "torrent.proxy.dnsServer", "torrent.proxy.peerConnections", "torrent.proxy.udp"} {
+		c := control(t, proxy, name)
+		require.Falsef(t, shownFor(c.When, "torrent.proxy.type", ""), "%s with no proxy", name)
+		require.Truef(t, shownFor(c.When, "torrent.proxy.type", "http"), "%s with an HTTP proxy", name)
+	}
+	require.True(t, control(t, proxy, "torrent.proxy.host").Required)
+	require.True(t, control(t, proxy, "torrent.proxy.port").Required)
+	require.Nil(t, control(t, proxy, "torrent.proxy.type").When, "the type is always drawn")
 	user := control(t, proxy, "__secret.torrent.proxy.secretRef.username")
 	require.False(t, user.Required, "a proxy may take no authentication")
 	require.Equal(t, forms.ControlPassword, control(t, proxy, "__secret.torrent.proxy.secretRef.password").Type)
@@ -487,7 +505,7 @@ func TestBuildRendersTheTorrentStorage(t *testing.T) {
 	require.Equal(t, &forms.When{Path: "protocol", Values: []string{"torrent"}}, storage.When)
 	require.Equal(t, "Publish directory", control(t, storage, "torrent.publishDir").Label)
 	require.Equal(t, "/data/torrents/complete", control(t, storage, "torrent.publishDir").Value)
-	require.Equal(t, "Scratch path (on the data volume)", control(t, storage, "torrent.scratch.path").Label)
+	require.Equal(t, "Scratch path", control(t, storage, "torrent.scratch.path").Label)
 	require.Equal(t, "/data/torrents/incomplete", control(t, storage, "torrent.scratch.path").Value)
 }
 
@@ -591,5 +609,101 @@ func TestHTMLPattern(t *testing.T) {
 		{`abc`, `.*abc.*`},
 	} {
 		require.Equal(t, tc.want, forms.HTMLPattern(tc.in), tc.in)
+	}
+}
+
+// TestRequiredOnlyWhereItsBlockApplies (R6-settings-1, -2) is the census of
+// the controls each kind's form requires, new and edit alike: a field is
+// required only where its block applies -- every object between it and the
+// spec root (or its row) is itself required, or the kind draws it only
+// while its block applies (Kind.Only). Against the census before the rule,
+// a torrent proxy's host and port became conditional on its type; the
+// usenet autoscale limits, the anime defaults' profile, a video quality
+// profile's audio languages and an IPTV provider's Plex guide blocks became
+// optional, as the forms' own Ensure already treated them.
+func TestRequiredOnlyWhereItsBlockApplies(t *testing.T) {
+	want := map[string][]string{
+		"rootfolders":       {"path", "kind"},
+		"qualityprofiles":   {"mediaKind", "cutoff", "tiers.__i__.name", "tiers.__i__.qualities", "sizeLimits.__i__.quality", "bitrateLimits.__i__.resolution"},
+		"metadataproviders": {"type"},
+		"importlists": {
+			"__choice.provider", "kinds", "trakt.listType when __choice.provider=trakt", "mdblist.url when __choice.provider=mdblist",
+			"imdbCSV.configMapRef.name when __choice.provider=imdbCSV", "custom.url when __choice.provider=custom",
+			"arr.baseURL when __choice.provider=arr", "arr.kind when __choice.provider=arr", "defaults.qualityProfileRef", "defaults.rootFolderRef",
+		},
+		"indexers":       {"__choice.source", "baseURL", "generic.protocol when definition=&__choice.source!=libgen"},
+		"indexerproxies": {"type", "host", "port"},
+		"downloadclients": {
+			"protocol", "torrent.proxy.host when torrent.proxy.type!=", "torrent.proxy.port when torrent.proxy.type!=",
+			"usenet.providers.__i__.host", "usenet.providers.__i__.name",
+			"__secret.usenet.providers.__i__.secretRef.username", "__secret.usenet.providers.__i__.secretRef.password",
+			"usenet.connectionPools.__i__.connections", "usenet.connectionPools.__i__.name",
+		},
+		"subtitleproviders": {"type"},
+		"subtitleprofiles":  {"languages.__i__.key", "languages.__i__.language"},
+		"transcodeprofiles": nil,
+		"iptvproviders":     {"filters.__i__.match", "filters.__i__.name", "filters.__i__.type", "lineup.categories.__i__.name"},
+		"iptvchannels":      {"providerRef", "key", "number"},
+	}
+	var census func(cs []forms.Control, out *[]string)
+	census = func(cs []forms.Control, out *[]string) {
+		for _, c := range cs {
+			if c.Required && c.Type != forms.ControlRows {
+				name := c.Name
+				if c.When != nil {
+					name += " when " + c.When.Attr()
+				}
+				*out = append(*out, name)
+			}
+			census(c.Template, out)
+			for _, r := range c.Rows {
+				census(r.Controls, out)
+			}
+		}
+	}
+	for _, k := range forms.Kinds() {
+		for _, mode := range []forms.Mode{forms.ModeNew, forms.ModeEdit} {
+			var got []string
+			for _, s := range forms.Build(k, rootOf(t, k), nil, nil, mode).Sections {
+				census(s.Controls, &got)
+			}
+			require.Equalf(t, want[k.Slug], got, "%s, %s", k.Slug, mode)
+		}
+	}
+}
+
+// TestEveryLabelIsAName (R6-settings-3): a label is a name, optionally
+// followed by a unit in brackets; a default is a placeholder and an
+// explanation the field's help.
+func TestEveryLabelIsAName(t *testing.T) {
+	units := []string{"(%)", "(bytes)", "(bytes/s)", "(cron)"}
+	bracket := regexp.MustCompile(`\([^)]*\)`)
+	for _, k := range forms.Kinds() {
+		for path, label := range k.Labels {
+			for _, b := range bracket.FindAllString(label, -1) {
+				require.Containsf(t, units, b, "%s: %s's label %q", k.Slug, path, label)
+			}
+		}
+	}
+}
+
+// TestAnIndexersCustomDefinitionSaysItOnce (R6-settings-8): one title, one
+// help line, no group footer and no Kubernetes words.
+func TestAnIndexersCustomDefinitionSaysItOnce(t *testing.T) {
+	k := kind(t, "indexers")
+	f := forms.Build(k, rootOf(t, k), nil, nil, forms.ModeNew)
+	s := section(t, f, "Custom definition")
+	require.Empty(t, s.Help)
+	require.Empty(t, s.Footer)
+	c := control(t, s, "definitionRef")
+	require.Equal(t, "Definition name", c.Label)
+	require.Equal(t, "A definition you keep yourself, used in place of a bundled one.", c.Help)
+	for _, k := range forms.Kinds() {
+		for _, sec := range forms.Build(k, rootOf(t, k), nil, nil, forms.ModeNew).Sections {
+			require.NotContains(t, sec.Help+sec.Footer, "cluster object", k.Slug)
+			for _, c := range sec.Controls {
+				require.NotContainsf(t, c.Label+" "+c.Help, "cluster object", "%s: %s", k.Slug, c.Name)
+			}
+		}
 	}
 }

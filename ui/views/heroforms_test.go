@@ -18,6 +18,7 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 package views_test
 
 import (
+	"os"
 	"regexp"
 	"strings"
 	"testing"
@@ -103,4 +104,25 @@ func TestAMenuRowsLabelIsOneSpan(t *testing.T) {
 	html := render(t, views.ItemActions(d, []views.Action{views.ActionRefresh, views.ActionSearch, views.ActionRename, views.ActionDelete}))
 	require.Contains(t, html, `<span class="flex-1">Refresh &amp; Scan</span>`)
 	require.Contains(t, html, `<span class="flex-1">Preview Rename…</span>`)
+}
+
+// A season's Monitor bookmark is state, not an action: no hover-reveal rule
+// that sets opacity 0 may name it (R6-item-video-4, 2026-12-14); "More" hands
+// the focus to the text it reveals (R6-item-video-5); an issue row's title
+// link and search circles answer on a hit region (R6 regression-2).
+func TestSeasonMonitorShownAtRestMoreKeepsFocusIssueRowsHit(t *testing.T) {
+	css, err := os.ReadFile("../static/input.css")
+	require.NoError(t, err)
+	for _, rule := range regexp.MustCompile(`(?s)[^{}]*\{[^{}]*opacity:\s*0;[^{}]*\}`).FindAllString(string(css), -1) {
+		sel := rule[:strings.Index(rule, "{")]
+		if strings.Contains(sel, "season-header") {
+			require.NotContains(t, sel, "set-season-monitored", "a season's Monitor state shows at rest")
+		}
+	}
+	require.Contains(t, string(css), "[data-clamp] > [tabindex=\"-1\"]:focus {\n  outline: none;")
+	require.Contains(t, string(css), "  a[data-imageset-source],\n  a[data-issue-title],\n")
+	require.Contains(t, string(css), "[data-issue-actions] {\n    column-gap: calc(var(--hit-min) - var(--ctl-h-sm));")
+	js, err := os.ReadFile("../static/shell.js")
+	require.NoError(t, err)
+	require.Contains(t, string(js), `text.focus({ preventScroll: true });`)
 }

@@ -672,7 +672,7 @@ func importListSwitch(e ImportListEntry) templ.Component {
 			ID:      "import-list-enabled-" + importListNS(e) + "-" + e.Ref.Name,
 			Checked: &e.Enabled,
 			Attributes: templ.Attributes{
-				"aria-label":        "Enabled",
+				"aria-label":        "Enabled: " + e.Ref.Name,
 				"data-list-enabled": true,
 				"hx-post":           "/import-lists/" + importListNS(e) + "/" + e.Ref.Name + "/enabled",
 				"hx-vals":           hxVals("enabled", fmt.Sprint(!e.Enabled)),

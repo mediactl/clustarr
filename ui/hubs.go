@@ -195,7 +195,7 @@ func (s *Server) collectionHubFlags(pc *pb.PlexCollection, l *pb.PlexHubLayout) 
 	lib := s.libraryTitle(pc.GetLibrary())
 	f := views.HubFlags{
 		Namespace: s.opts.Namespace, Layout: actions.PlexHubLayoutName(lib),
-		Library: lib, Collection: pc.GetId(),
+		Library: lib, Collection: pc.GetId(), Title: collectionTitle(pc),
 	}
 	if v := pc.GetVisibility(); v != nil {
 		f.LibraryRecommended, f.Home, f.FriendsHome = v.GetLibraryRecommended(), v.GetHome(), v.GetFriendsHome()

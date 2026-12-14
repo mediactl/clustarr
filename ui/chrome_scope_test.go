@@ -18,12 +18,16 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 package ui_test
 
 import (
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"regexp"
 	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
+
+	"github.com/mediactl/clustarr/ui"
 )
 
 // TestAKeptTabIsNeverWalkedByTheLensOrTheDashboard (the designer's ruling
@@ -109,4 +113,85 @@ func TestTheSkipLinkIsInsideTheSafeArea(t *testing.T) {
 	require.NotRegexp(t, `focus:top-2|focus:left-2`, string(layout))
 	css := readStatic(t, "static/input.css")
 	require.Contains(t, css, "[data-skip-link]:focus {\n  position: fixed;\n  top: calc(var(--sat) + 0.5rem);\n  left: calc(var(--sal) + 0.5rem);\n  z-index: 75;\n}")
+}
+
+// TestTheChromeReadiesALinkAtItsPress (R6-shell-nav-1, the designer,
+// 2026-12-14): a link a swap brings in is processed by htmx only at settle,
+// 90 to 150 ms later, and a press in between was followed by the browser as
+// a document load. boost.js's window click listener readies an unreadied
+// boostable link (prepareLink, then htmx.process) and goes on as for a
+// readied one; a press another script prevented, a modified or middle click
+// and a link that is not boostable still return before anything is done.
+func TestTheChromeReadiesALinkAtItsPress(t *testing.T) {
+	boost := readStatic(t, "static/boost.js")
+	start := strings.Index(boost, `window.addEventListener("click", function (e) {`)
+	require.Positive(t, start, "the window click listener")
+	end := strings.Index(boost[start:], "\n  });\n")
+	require.Positive(t, end)
+	click := boost[start : start+end]
+	steps := []string{
+		"if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;",
+		`if (a.getAttribute("hx-trigger") !== EVENT) {`,
+		"if (!boostable(a)) return;",
+		"prepareLink(a);",
+		"window.htmx.process(a);",
+		`if (a.hasAttribute("download") || samePage(a)) return;`,
+		"e.preventDefault();",
+		"aim(a);",
+		"window.htmx.trigger(a, EVENT);",
+	}
+	at := 0
+	for _, step := range steps {
+		i := strings.Index(click[at:], step)
+		require.GreaterOrEqual(t, i, 0, "in order: %s", step)
+		at += i + len(step)
+	}
+}
+
+// TestTheChromeLogsNoStreamDrop (R6-guide-console-event, the designer,
+// 2026-12-14): a page's EventSource dropping as a document load leaves it
+// made htmx log the bare Event (htmx-ext-sse's onerror, htmx:sseError).
+// boost.js's console.error drops exactly that shape: one argument, an Event
+// whose target is an EventSource.
+func TestTheChromeLogsNoStreamDrop(t *testing.T) {
+	boost := readStatic(t, "static/boost.js")
+	require.Contains(t, boost, "if (streamDrop(arguments)) return;\n    return consoleError.apply(this, arguments);")
+	require.Contains(t, boost, "var ev = args.length === 1 ? args[0] : null;")
+	require.Contains(t, boost, "ev instanceof Event && ev.target instanceof EventSource;")
+}
+
+// TestTheChromeCapsuleLightsLibraryForALibraryChild (R6-collections-users-2,
+// the designer, 2026-12-14): the tablet's section capsule and the phone's
+// tab bar read one Chrome.litSection, so a Library child (Import Lists,
+// Unmatched, Users, Collections, Hubs) lights Library in both, and a page
+// that names its section still lights it.
+func TestTheChromeCapsuleLightsLibraryForALibraryChild(t *testing.T) {
+	srv := ui.NewServer(t.Context(), ui.Options{})
+	for path, want := range map[string]string{
+		"/import-lists": "/library",
+		"/unmatched":    "/library",
+		"/dashboard":    "/dashboard",
+		"/settings":     "/settings",
+	} {
+		rec := httptest.NewRecorder()
+		srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+		require.Equal(t, http.StatusOK, rec.Code, path)
+		body := rec.Body.String()
+		for _, bar := range []string{`<nav data-toptabs`, `<div id="app-tabbar"`} {
+			i := strings.Index(body, bar)
+			require.Positive(t, i, "%s: %s", path, bar)
+			j := strings.Index(body[i:], "</nav>")
+			require.Positive(t, j)
+			lit := regexp.MustCompile(`<a href="([^"]+)"[^>]*aria-current="page"`).FindAllStringSubmatch(body[i:i+j], -1)
+			if bar == `<div id="app-tabbar"` && want == "/settings" {
+				require.Empty(t, lit, "%s: the tab bar has no Settings", path)
+				continue
+			}
+			require.Len(t, lit, 1, "%s: %s lights one section", path, bar)
+			require.Equal(t, want, lit[0][1], "%s: %s", path, bar)
+		}
+	}
+	layout, err := os.ReadFile("views/layout.templ")
+	require.NoError(t, err)
+	require.Equal(t, 2, strings.Count(string(layout), "if e.Href == c.litSection() {"), "the capsule and the tab bar read litSection")
 }

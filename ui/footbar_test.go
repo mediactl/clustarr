@@ -37,16 +37,18 @@ func TestFocusIsNeverUnderAFootBar(t *testing.T) {
 	require.NoError(t, err)
 	css := string(raw)
 
-	require.Contains(t, css, "html {\n  scroll-padding-top: calc(var(--chrome-top) + 8px);\n  scroll-padding-bottom: calc(var(--foot-clear) + 8px);\n}", "a focused control is revealed clear of the chrome and the foot bars")
+	require.Contains(t, css, "html {\n  scroll-padding-top: calc(var(--chrome-top) + 8px);\n  scroll-padding-bottom: calc(max(var(--foot-clear), calc(var(--bulk-bar-bottom) + var(--bulk-bar-h))) + 8px);\n}", "a focused control is revealed clear of the chrome and the highest foot bar a page can show, a constant across Select")
 	require.Contains(t, css, "html[data-with-empty-nav-row] {\n  scroll-padding-top: calc(var(--edge-h) + 8px);\n}")
 	require.Contains(t, css, ":root {\n  --foot-clear: calc(var(--tabbar-bottom) + var(--tabbar-h));\n}")
-	require.Contains(t, css, "html:is([data-with-bulk-bar], [data-with-selection-bar]) {\n  --foot-clear: calc(var(--bulk-bar-bottom) + var(--bulk-bar-h));\n}")
+	// The selection bars lift their readers, never the root (R6-carried-review-f4f-3).
+	require.Contains(t, css, "html:is([data-with-bulk-bar], [data-with-selection-bar]):not([data-with-dialog], [data-with-pending-sheet]) [data-templ-limit][data-slot=\"toast-viewport\"] {\n    --foot-clear: calc(var(--bulk-bar-bottom) + var(--bulk-bar-h));\n  }")
+	require.Contains(t, css, "html:is([data-with-bulk-bar], [data-with-selection-bar]) [data-templ-limit][data-slot=\"toast-viewport\"] {\n    --foot-clear: calc(var(--bulk-bar-bottom) + var(--bulk-bar-h));\n  }")
 	require.Contains(t, css, "[data-selection-bar] {\n  bottom: var(--bulk-bar-bottom);\n}", "rowselect's bar stands on the bulk bar's tokens")
 	require.Contains(t, css, "[data-selection-bar] > div {\n  height: var(--bulk-bar-h);\n}")
 	// One lift per tier, never one per bar: under 48rem over --foot-clear, and from 48rem the
 	// same lift inside the home indicator's safe area (R5-lens-bottom-4).
 	require.Equal(t, 2, strings.Count(css, `[data-slot="toast-viewport"] {`+"\n    bottom:"), "one toast lift a tier, never one per bar")
-	require.Equal(t, 1, strings.Count(css, "bottom: calc(var(--foot-clear) + 12px);\n  }\n}\n/* From 48rem"), "under 48rem")
+	require.Equal(t, 1, strings.Count(css, "bottom: calc(var(--foot-clear) + 12px);\n  }\n}\n/* The selection bars lift the toasts"), "under 48rem")
 	require.Equal(t, 1, strings.Count(css, "bottom: max(1rem, calc(var(--sab) + 0.5rem), calc(var(--foot-clear) + 12px));"), "from 48rem")
 	require.NotContains(t, css, "3.625rem + 1.5rem", "no copy of a bar's arithmetic")
 

@@ -408,7 +408,7 @@ func (s *Server) handleAddSearch(w http.ResponseWriter, r *http.Request) {
 		s.folderFormDefaults(r.Context(), k, &res)
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	if err := views.AddResults(res).Render(r.Context(), w); err != nil {
+	if err := views.AddAnswer(res).Render(r.Context(), w); err != nil {
 		logging.FromContext(r.Context()).Error("render add results", "err", err)
 	}
 }

@@ -19,6 +19,7 @@ package views
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/mediactl/clustarr/ui/components/badge"
@@ -204,9 +205,9 @@ templ audiobookByline(v AudiobookView) {
 				</span>
 			}
 			if len(v.Narrators) > 0 {
-				<span data-narrators>
+				<span data-narrators title={ strings.Join(v.Narrators, ", ") }>
 					<span class="text-muted-foreground">narrated by </span>
-					<span class="font-medium">{ strings.Join(v.Narrators, ", ") }</span>
+					<span class="font-medium">{ narratorsLine(v.Narrators) }</span>
 				</span>
 			}
 			if v.Series != "" {
@@ -216,6 +217,20 @@ templ audiobookByline(v AudiobookView) {
 			}
 		</div>
 	}
+}
+
+// narratorsLine is the hero's narrators: three at most by name, then
+// "and 13 others" (R6-item-other-6); the details keep the full list.
+func narratorsLine(names []string) string {
+	if len(names) <= 3 {
+		return strings.Join(names, ", ")
+	}
+	rest := len(names) - 3
+	more := " others"
+	if rest == 1 {
+		more = " other"
+	}
+	return strings.Join(names[:3], ", ") + " and " + strconv.Itoa(rest) + more
 }
 
 // abridgedLabel is the recording's abridgement as Audible words it.

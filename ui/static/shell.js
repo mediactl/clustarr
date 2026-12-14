@@ -815,7 +815,16 @@
   document.addEventListener("htmx:historyRestore", arrive);
   document.addEventListener("click", function (e) {
     var more = e.target.closest && e.target.closest("[data-clamp-more]");
-    if (more) more.closest("[data-clamp]").setAttribute("data-expanded", "");
+    if (more) {
+      var clamp = more.closest("[data-clamp]");
+      clamp.setAttribute("data-expanded", "");
+      // The button leaves the page: the text it revealed keeps the focus.
+      var text = clamp.querySelector("[data-overview]");
+      if (text) {
+        text.setAttribute("tabindex", "-1");
+        text.focus({ preventScroll: true });
+      }
+    }
   });
 
   // A segmented filter that does not fit its row becomes a pull-down

@@ -452,7 +452,7 @@ func TestTheLibraryKeepsItsTouchSelectionAndLayoutHooks(t *testing.T) {
 	theme := string(css)
 	require.Contains(t, from(t, theme, "@media (width < 40rem) {\n  [data-library-grid] {")[:200], "grid-template-columns: repeat(var(--library-cols, 3), minmax(0, 1fr));", "a phone's columns are the size's count")
 	require.Contains(t, theme, "\n[data-filter-chip] {\n  overflow: visible;\n}", "a chip's x keeps its 44 (the badge clipped it)")
-	require.Contains(t, theme, "html:is([data-with-bulk-bar], [data-with-selection-bar]) {\n  --foot-clear: calc(var(--bulk-bar-bottom) + var(--bulk-bar-h));\n}", "the foot a toast clears is the selection bar's top, by the bar's tokens")
+	require.Contains(t, theme, "html:is([data-with-bulk-bar], [data-with-selection-bar]) [data-templ-limit][data-slot=\"toast-viewport\"] {\n    --foot-clear: calc(var(--bulk-bar-bottom) + var(--bulk-bar-h));\n  }", "the foot a toast clears is the selection bar's top, by the bar's tokens, on the viewport, never the root")
 	require.Contains(t, from(t, theme, "@media (width < 48rem) {\n  [data-slot=\"toast-viewport\"] {")[:200], "bottom: calc(var(--foot-clear) + 12px);", "a toast stands 12 over the foot bar")
 	require.Contains(t, theme, "\n[data-bulk-bar] {\n  height: var(--bulk-bar-h);\n  bottom: var(--bulk-bar-bottom);\n}", "the bar the toast stands over is where the toast thinks: the same tokens")
 	// The bottom bar's foot is one token, --bottom-bar-bottom, that the bar
