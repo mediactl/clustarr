@@ -293,3 +293,81 @@ func TestDownloadRejectsAnOversizedSubtitleFile(t *testing.T) {
 	require.Error(t, err)
 	require.ErrorIs(t, err, opensubtitlescom.ErrResponseTooLarge)
 }
+
+// errorPage503 is the start of the HTML page the live API answers a request
+// it refuses at its edge with (2026-12-14, talos).
+const errorPage503 = "<!DOCTYPE html>\n<html lang=\"en\">\n\n<head>\n  <meta charset=\"utf-8\" />\n\n" +
+	"  <title>Error 503 - OpenSubtitles.com</title>\n\n  <!-- Dynamic Meta Tags -->\n</head><body></body></html>"
+
+// The live API answers POST /download without an Accept header with its 503
+// HTML page, and with a link given Accept: application/json (or */*, as
+// curl sends); searches it answers either way. Go's client sends no Accept,
+// so from 2026-11-24 to 2026-12-14 no OpenSubtitles download on talos
+// succeeded and each 503 throttled the provider for every worker.
+func TestDownloadAsksForJSON(t *testing.T) {
+	srv := newTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/login":
+			_, _ = w.Write(readFixture(t, "login.json"))
+		case r.URL.Path == "/download" && !strings.Contains(r.Header.Get("Accept"), "application/json"):
+			w.WriteHeader(http.StatusServiceUnavailable)
+			_, _ = w.Write([]byte(errorPage503))
+		case r.URL.Path == "/download":
+			_, _ = w.Write([]byte(`{"link":"http://` + r.Host + `/dl/x","file_name":"x.srt"}`))
+		case r.URL.Path == "/dl/x":
+			_, _ = w.Write([]byte("1\n00:00:01,000 --> 00:00:02,000\nHello.\n"))
+		}
+	})
+	p := opensubtitlescom.New(opensubtitlescom.Config{APIKey: "k", Username: "u", Password: "p", Endpoint: srv.URL})
+
+	raw, _, err := p.Download(context.Background(), subtitles.Candidate{FetchID: "998877"})
+	require.NoError(t, err)
+	assert.Contains(t, string(raw), "Hello.")
+}
+
+// An HTML error page is named in the error by its title, not pasted whole
+// into a subtitle item's lastError.
+func TestAnHTMLErrorPageIsNamedByItsTitle(t *testing.T) {
+	srv := newTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/login":
+			_, _ = w.Write(readFixture(t, "login.json"))
+		case "/download":
+			w.Header().Set("Content-Type", "text/html; charset=UTF-8")
+			w.WriteHeader(http.StatusServiceUnavailable)
+			_, _ = w.Write([]byte(errorPage503))
+		}
+	})
+	p := opensubtitlescom.New(opensubtitlescom.Config{APIKey: "k", Username: "u", Password: "p", Endpoint: srv.URL})
+
+	_, _, err := p.Download(context.Background(), subtitles.Candidate{FetchID: "998877"})
+	var pe *subtitles.ProviderError
+	require.ErrorAs(t, err, &pe)
+	assert.Equal(t, subtitles.KindServiceUnavailable, pe.Kind)
+	assert.Contains(t, err.Error(), "http 503: Error 503 - OpenSubtitles.com")
+	assert.NotContains(t, err.Error(), "<")
+}
+
+// The link /download returns is fetched like any other response: a status
+// other than 200 is an error, never a "subtitle" made of an error page.
+func TestALinkThatFailsIsAnError(t *testing.T) {
+	srv := newTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/login":
+			_, _ = w.Write(readFixture(t, "login.json"))
+		case "/download":
+			_, _ = w.Write([]byte(`{"link":"http://` + r.Host + `/dl/x","file_name":"x.srt"}`))
+		case "/dl/x":
+			w.WriteHeader(http.StatusServiceUnavailable)
+			_, _ = w.Write([]byte(errorPage503))
+		}
+	})
+	p := opensubtitlescom.New(opensubtitlescom.Config{APIKey: "k", Username: "u", Password: "p", Endpoint: srv.URL})
+
+	raw, _, err := p.Download(context.Background(), subtitles.Candidate{FetchID: "998877"})
+	require.Error(t, err)
+	assert.Nil(t, raw)
+	var pe *subtitles.ProviderError
+	require.ErrorAs(t, err, &pe)
+	assert.Equal(t, subtitles.KindServiceUnavailable, pe.Kind)
+}

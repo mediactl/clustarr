@@ -380,6 +380,10 @@ func (p *Provider) loginOnceLocked(ctx context.Context, body []byte) error {
 func (p *Provider) setCommonHeadersLocked(req *http.Request) {
 	req.Header.Set("Api-Key", p.cfg.APIKey)
 	req.Header.Set("Content-Type", "application/json")
+	// The API answers POST /download without an Accept header with its 503
+	// HTML error page (seen 2026-12-14; curl's */* and application/json
+	// both get the link), and Go's client sends none.
+	req.Header.Set("Accept", "application/json")
 	ua := p.cfg.UserAgent
 	if ua == "" {
 		ua = "clustarr v0"
@@ -457,6 +461,11 @@ func statusToProviderError(provider string, resp *http.Response) error {
 		body = body[:maxErrorBodyBytes]
 		msg = string(body) + " ... (truncated)"
 	}
+	if title, ok := htmlTitle(body); ok {
+		// An error page (the API's edge, Cloudflare) is named by its
+		// title, not pasted whole into a subtitle item's lastError.
+		msg = title
+	}
 	pe := &subtitles.ProviderError{Provider: provider, Err: fmt.Errorf("http %d: %s", resp.StatusCode, msg)}
 
 	if ra := resp.Header.Get("Retry-After"); ra != "" {
@@ -492,4 +501,27 @@ func statusToProviderError(provider string, resp *http.Response) error {
 		pe.Kind = subtitles.KindServiceUnavailable
 	}
 	return pe
+}
+
+// htmlTitle reports whether body is an HTML page, and its <title> text (or
+// "an HTML page" when it has none).
+func htmlTitle(body []byte) (string, bool) {
+	s := strings.TrimSpace(string(body))
+	if !strings.HasPrefix(s, "<") {
+		return "", false
+	}
+	lower := strings.ToLower(s)
+	if !strings.HasPrefix(lower, "<!doctype html") && !strings.HasPrefix(lower, "<html") {
+		return "", false
+	}
+	i := strings.Index(lower, "<title>")
+	j := strings.Index(lower, "</title>")
+	if i < 0 || j < i+len("<title>") {
+		return "an HTML page", true
+	}
+	title := strings.Join(strings.Fields(s[i+len("<title>"):j]), " ")
+	if title == "" {
+		return "an HTML page", true
+	}
+	return title, true
 }

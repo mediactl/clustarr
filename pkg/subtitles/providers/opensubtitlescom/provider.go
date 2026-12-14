@@ -315,6 +315,11 @@ func (p *Provider) Download(ctx context.Context, c subtitles.Candidate) ([]byte,
 		return nil, "", fmt.Errorf("subtitles: opensubtitlescom fetch link: %w", err)
 	}
 	defer func() { _ = fileResp.Body.Close() }()
+	if fileResp.StatusCode != http.StatusOK {
+		err := statusToProviderError(p.Name(), fileResp)
+		tracing.RecordError(span, err)
+		return nil, "", err
+	}
 	// Read one byte past the limit so a body exactly at the limit is
 	// accepted while anything larger is detected without ever buffering
 	// more than maxSubtitleBytes+1 bytes.

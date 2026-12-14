@@ -86,3 +86,30 @@ func TestATruncatedStreamIsMalformed(t *testing.T) {
 	_, err = pgs.Decode(bytes.NewReader([]byte("not a stream")))
 	require.ErrorIs(t, err, pgs.ErrMalformed)
 }
+
+// A set placing an object whose defining set the stream lost (an object
+// id no segment defined) is shown without it, as FFmpeg's pgssubdec
+// shows it ("Invalid object id", the set kept): the rest of the track is
+// read. 2026-12-14, talos: eight anime episodes' tracks each had one to
+// three such sets among hundreds, and the OCR read none of them.
+func TestASetPlacingALostObjectIsShownWithoutIt(t *testing.T) {
+	img := image.NewGray(image.Rect(0, 0, 40, 10))
+	for i := range img.Pix {
+		img.Pix[i] = 255
+	}
+	stream := pgstest.Encode([]pgstest.Cue{
+		{Start: time.Second, End: 2 * time.Second, Img: img},
+		{Start: 3 * time.Second, End: 4 * time.Second, X: 100, Y: 900, Img: img, Lost: []uint16{1}},
+		{Start: 5 * time.Second, End: 6 * time.Second, Lost: []uint16{2}},
+		{Start: 7 * time.Second, End: 8 * time.Second, Img: img},
+	})
+	frames, err := pgs.Decode(bytes.NewReader(stream))
+	require.NoError(t, err)
+	require.Len(t, frames, 3, "the set placing only a lost object shows nothing")
+	assert.Equal(t, time.Second, frames[0].Start)
+	assert.Equal(t, 3*time.Second, frames[1].Start)
+	assert.Equal(t, 4*time.Second, frames[1].End)
+	assert.Equal(t, image.Rect(0, 0, 40, 10), frames[1].Img.Bounds(), "the defined object alone")
+	assert.Equal(t, 7*time.Second, frames[2].Start)
+	assert.Equal(t, 8*time.Second, frames[2].End)
+}
