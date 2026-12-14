@@ -335,11 +335,11 @@ func TestAStaleStatusPathRendersTheSameFilePath(t *testing.T) {
 			fresh, err = catalogctx.IssueFilePath(root, comic, c, ".cbz")
 			require.NoError(t, err)
 			if whatIf {
-				assert.True(t, strings.HasPrefix(fresh, "/data/media/comics/What If/"), fresh)
+				assert.True(t, strings.HasPrefix(fresh, "/data/media/comics/What If... (2015)/"), fresh)
 			}
 			comic.Status.Path = oldFolder(t, eng, commonv1.MediaKindComic, root, c)
 			if whatIf {
-				assert.Equal(t, "/data/media/comics/What If...?", comic.Status.Path)
+				assert.Equal(t, "/data/media/comics/What If...? (2015)", comic.Status.Path)
 			}
 			stale, err = catalogctx.IssueFilePath(root, comic, c, ".cbz")
 			require.NoError(t, err)

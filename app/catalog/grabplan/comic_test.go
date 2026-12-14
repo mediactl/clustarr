@@ -182,3 +182,72 @@ func TestAWholeVolumeRanksAsAWholeSeason(t *testing.T) {
 	require.Equal(t, []string{"Saga v01 pack"}, titles(p), "the whole volume outranks the single's score: %+v", p.Decisions)
 	require.Equal(t, []string{"1", "2", "3", "4"}, p.NewEntries[0].Issues)
 }
+
+// volumeAnswer is a volume answer judged as the search agent judges it for
+// the Comic itself (design D10, decision's volumeRejection): the release's
+// series is one of the comic's titles and nothing else is asked, its year
+// least of all. Each release is approved, as each was for every volume of
+// the title on talos.
+func volumeAnswer(t *testing.T, titles ...string) []grabplan.Candidate {
+	t.Helper()
+	o := decision.Options{UserInvoked: true, ProtocolsEnabled: map[string]bool{"torrent": true, "usenet": true}}
+	rec := &schema.SearchRecord{Task: "uid-saga", FinishedAt: now.Add(-time.Minute)}
+	target := decision.Target{
+		Kind: commonv1.MediaKindComic, Key: "uid-saga", Monitored: true, Available: true,
+		Identity: decision.Identity{Titles: []string{"Saga"}, SeasonSearch: true},
+	}
+	for _, title := range titles {
+		ds := decision.EvaluateRelease(context.Background(), target, *comicProfile(t), &catalogue.Catalogue{}, []commonv1.ReleaseInfo{rel(title)}, o)
+		scored := search.RankScored(ds, o, nil, 0)
+		require.Len(t, scored, 1)
+		require.True(t, scored[0].Decision.Approved, "the volume search approves %s: %+v", title, scored[0].Decision.Rejections)
+		rec.Candidates = append(rec.Candidates, scored[0])
+	}
+	return grabplan.FromSeasonRecord(rec, 1, commonv1.GrabSourceSearch)
+}
+
+// TestAVolumeAnswerIsHeldToTheIssuesYear: seven ComicVine volumes are named
+// "Transmetropolitan", each volume's search approved the same releases (the
+// volume rule asks for the title alone), and by issue number alone
+// "Transmetropolitan 04 (1997)" was issue 4 of five of them -- of the 2014
+// French volume, whose issue 4 is dated 2015, six minutes before the 1997
+// series it is an issue of asked (talos, 2026-12-14). A release is an
+// issue's within a year of its cover date, as the per-issue search holds
+// it; an issue with no date takes the release of its number.
+func TestAVolumeAnswerIsHeldToTheIssuesYear(t *testing.T) {
+	dated := func(year int32, nums ...string) []grabplan.Covered {
+		out := issues(nums...)
+		for i := range out {
+			out[i].Year = year
+		}
+		return out
+	}
+	// A release with no year is no candidate: the comic parser reads none
+	// (release's TestParseComicLeavesYearlessAndCollectedReleases).
+	const of2012 = "Saga 004 (2012).cbz"
+	cases := []struct {
+		name    string
+		covered []grabplan.Covered
+		release string
+		want    []string
+	}{
+		{"the issue of that year takes it", dated(2012, "4"), of2012, []string{of2012}},
+		{"an issue dated across the new year takes it", dated(2013, "4"), of2012, []string{of2012}},
+		{"another volume's issue 4, dated years later, does not", dated(2015, "4"), of2012, nil},
+		{"nor one dated years before", dated(1997, "4"), of2012, nil},
+		{"an issue with no date takes it", dated(0, "4"), of2012, []string{of2012}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			cands := volumeAnswer(t, tc.release)
+			require.EqualValues(t, 2012, cands[0].Release.Parsed.Year, "the release's year rides the record")
+			p := grabplan.Decide(comicView(t, tc.covered, cands...))
+			if tc.want == nil {
+				require.Empty(t, titles(p), "%+v", p.Decisions)
+				require.Equal(t, 1, p.Decisions["refused"], "%+v", p.Decisions)
+				return
+			}
+			require.Equal(t, tc.want, titles(p), "%+v", p.Decisions)
+		})
+	}
+}

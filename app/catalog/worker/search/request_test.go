@@ -303,21 +303,31 @@ func TestPaddedIssue(t *testing.T) {
 	}
 }
 
-func TestIssueAsStoredIsAPersonsSecondRequestForAPaddedNumber(t *testing.T) {
+func TestAPersonsIssueSearchAsksForEveryFormOfTheNumber(t *testing.T) {
 	ids := TargetIDs{Title: "Saga", Issue: "1"}
 	req := BuildSearchRequest("ns", commonv1.MediaKindIssue, ids, 100, true, nil, nil)
 	require.Equal(t, "Saga 001", req.Text)
+	texts := func(rs []schema.SearchRequest) []string {
+		out := make([]string, 0, len(rs))
+		for _, r := range rs {
+			require.Equal(t, req.Categories, r.Categories)
+			out = append(out, r.Text)
+		}
+		return out
+	}
 
 	person := schema.SearchTask{UserInvoked: true}
-	more := issueAsStored(req, ids, person)
-	require.Len(t, more, 1)
-	require.Equal(t, "Saga 1", more[0].Text, "for a release named \"Saga #1\"")
-	require.Equal(t, req.Categories, more[0].Categories)
+	require.Equal(t, []string{"Saga 01", "Saga 1"}, texts(issueAsStored(req, ids, person)),
+		"for a release named \"Saga 01 (2012)\" and one named \"Saga #1\"")
+	require.Equal(t, []string{"Saga 14"}, texts(issueAsStored(req, TargetIDs{Title: "Saga", Issue: "14"}, person)),
+		"two digits are the number as stored")
+	require.Equal(t, []string{"Saga 01.5", "Saga 1.5"}, texts(issueAsStored(req, TargetIDs{Title: "Saga", Issue: "1.5"}, person)))
 
-	require.Empty(t, issueAsStored(req, ids, schema.SearchTask{}), "an automatic search asks once")
-	require.Empty(t, issueAsStored(req, ids, schema.SearchTask{UserInvoked: true, IndexOnly: true}), "the index is asked once")
-	require.Empty(t, issueAsStored(req, TargetIDs{Title: "Saga", Issue: "100"}, person), "a number that does not pad")
-	require.Empty(t, issueAsStored(req, TargetIDs{Title: "Saga"}, person), "a volume's search names no issue")
+	require.Empty(t, issueAsStored(req, ids, schema.SearchTask{}), "an automatic search asks once, then in turn (issueFallback)")
+	require.Equal(t, []string{"Saga 01", "Saga 1"}, texts(issueOtherForms(req, ids, schema.SearchTask{})))
+	require.Empty(t, issueOtherForms(req, ids, schema.SearchTask{UserInvoked: true, IndexOnly: true}), "the index is asked once")
+	require.Empty(t, issueOtherForms(req, TargetIDs{Title: "Saga", Issue: "100"}, person), "a number that does not pad")
+	require.Empty(t, issueOtherForms(req, TargetIDs{Title: "Saga"}, person), "a volume's search names no issue")
 }
 
 func TestIssueAlternatesAskUnderEachOfTheComicsOtherTitles(t *testing.T) {

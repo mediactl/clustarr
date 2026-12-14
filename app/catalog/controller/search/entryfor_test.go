@@ -18,6 +18,7 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 package search
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -98,4 +99,45 @@ func TestAPickOfASetIsItsFirstPartsEntry(t *testing.T) {
 	}
 	require.Equal(t, "p1", entryFor(s, m, m, "parts:abc"))
 	require.Equal(t, "p2", entryFor(s, m, m, "p2-guid"), "a part's own GUID is its own entry")
+}
+
+// A pick of a release whose grab of the night before is downloaded, its
+// import held for a person, made nothing: the Search read the old entry as
+// the pick's grab, the ui showed "grabbed", and the person picked
+// "Transmetropolitan 01 (1997)" four times in seven minutes on talos
+// (2026-12-14). Such a pick is reported as refused, naming the grab and
+// where it stands; a grab that is still moving, and the pick's own, are the
+// pick's grab as before.
+func TestAPickOfAReleaseWhoseEarlierGrabIsStuckSaysSo(t *testing.T) {
+	created := time.Date(2026, 12, 14, 12, 56, 32, 0, time.UTC)
+	s := &catalogv1alpha1.Search{Name: "pick", CreationTimestamp: metav1.NewTime(created)}
+	entry := func(phase commonv1.DownloadPhase, grabbed time.Time, imp *catalogv1alpha1.DownloadImportSummary) *catalogv1alpha1.DownloadEntry {
+		return &catalogv1alpha1.DownloadEntry{
+			ID: "transmetropolitan-5f5d527848-ffee93fe2e", Release: catalogv1alpha1.DownloadRelease{GUID: "g"},
+			Phase: phase, GrabbedAt: metav1.NewTime(grabbed), Import: imp,
+		}
+	}
+	before, after := created.Add(-15*time.Hour), created.Add(time.Second)
+	held := &catalogv1alpha1.DownloadImportSummary{
+		Phase: catalogv1alpha1.ImportPhaseHeld, Message: `content root "/data/usenet/complete/comic/x" is not accessible`,
+	}
+
+	got := stuckBefore(s, entry(commonv1.DownloadPhaseCompleted, before, held))
+	require.Equal(t, `the release is already grab transmetropolitan-5f5d527848-ffee93fe2e, downloaded, and its import is held for a person `+
+		`(content root "/data/usenet/complete/comic/x" is not accessible); remove that grab to take the release again`, got)
+
+	failed := entry(commonv1.DownloadPhaseFailed, before, nil)
+	failed.FailureReason = commonv1.DownloadFailureWriteError
+	require.Equal(t, "the release is already grab transmetropolitan-5f5d527848-ffee93fe2e, failed (writeError); remove that grab to take the release again",
+		stuckBefore(s, failed))
+
+	require.Empty(t, stuckBefore(s, entry(commonv1.DownloadPhaseCompleted, after, held)), "the pick's own grab, held since")
+	require.Empty(t, stuckBefore(s, entry(commonv1.DownloadPhaseDownloading, before, nil)), "an earlier grab still downloading is the pick's")
+	require.Empty(t, stuckBefore(s, entry(commonv1.DownloadPhaseCompleted, before,
+		&catalogv1alpha1.DownloadImportSummary{Phase: catalogv1alpha1.ImportPhaseApproved})), "an earlier grab being imported is the pick's")
+
+	long := entry(commonv1.DownloadPhaseCompleted, before, &catalogv1alpha1.DownloadImportSummary{
+		Phase: catalogv1alpha1.ImportPhaseHeld, Message: strings.Repeat("x", 1024),
+	})
+	require.LessOrEqual(t, len(stuckBefore(s, long)), maxGrabError)
 }

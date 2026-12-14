@@ -297,13 +297,13 @@ func TestIssueFilePath(t *testing.T) {
 		comic *catalogv1alpha1.Comic
 		want  string
 	}{
-		{"a normal run", comic("", nil, catalogv1alpha1.ComicSpecialVersionNormal), "/data/comics/Saga/Saga c001.cbz"},
-		{"no special version at all", comic("", nil, ""), "/data/comics/Saga/Saga c001.cbz"},
-		{"volumes as issues name nothing more", comic("", nil, catalogv1alpha1.ComicSpecialVersionVolumeAsIssue), "/data/comics/Saga/Saga c001.cbz"},
-		{"a trade paperback", comic("", nil, catalogv1alpha1.ComicSpecialVersionTPB), "/data/comics/Saga/Saga c001 TPB.cbz"},
-		{"a one-shot", comic("", nil, catalogv1alpha1.ComicSpecialVersionOneShot), "/data/comics/Saga/Saga c001 One-Shot.cbz"},
-		{"a hardcover", comic("", nil, catalogv1alpha1.ComicSpecialVersionHardCover), "/data/comics/Saga/Saga c001 Hard Cover.cbz"},
-		{"an omnibus", comic("", nil, catalogv1alpha1.ComicSpecialVersionOmnibus), "/data/comics/Saga/Saga c001 Omnibus.cbz"},
+		{"a normal run", comic("", nil, catalogv1alpha1.ComicSpecialVersionNormal), "/data/comics/Saga (2012)/Saga c001.cbz"},
+		{"no special version at all", comic("", nil, ""), "/data/comics/Saga (2012)/Saga c001.cbz"},
+		{"volumes as issues name nothing more", comic("", nil, catalogv1alpha1.ComicSpecialVersionVolumeAsIssue), "/data/comics/Saga (2012)/Saga c001.cbz"},
+		{"a trade paperback", comic("", nil, catalogv1alpha1.ComicSpecialVersionTPB), "/data/comics/Saga (2012)/Saga c001 TPB.cbz"},
+		{"a one-shot", comic("", nil, catalogv1alpha1.ComicSpecialVersionOneShot), "/data/comics/Saga (2012)/Saga c001 One-Shot.cbz"},
+		{"a hardcover", comic("", nil, catalogv1alpha1.ComicSpecialVersionHardCover), "/data/comics/Saga (2012)/Saga c001 Hard Cover.cbz"},
+		{"an omnibus", comic("", nil, catalogv1alpha1.ComicSpecialVersionOmnibus), "/data/comics/Saga (2012)/Saga c001 Omnibus.cbz"},
 		{"the comic's spec.folder", comic("", ptr.To("Saga (Image)"), ""), "/data/comics/Saga (Image)/Saga c001.cbz"},
 		{"the comic's resolved path", comic("/data/comics/Saga (2012)", nil, ""), "/data/comics/Saga (2012)/Saga c001.cbz"},
 	} {

@@ -155,6 +155,7 @@ func parsedFacts(d *decision.Decision) schema.ParsedFacts {
 	}
 	if p.Comic != nil {
 		f.Issue = p.Comic.Issue
+		f.Year = int32(p.Comic.Year) //nolint:gosec // a year
 	}
 	f.Coverage = coverageFacts(d.Coverage)
 	return f

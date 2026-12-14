@@ -101,6 +101,10 @@ type Covered struct {
 	Season, Number int32
 	Absolute       *int32
 	Issue          string
+	// Year is an Issue's cover year (its status.date), 0 when unknown: a
+	// volume answer's release is this issue's only within a year of it
+	// (issueFacts).
+	Year int32
 	// Monitored is the item and its container monitored (P2).
 	Monitored bool
 	// Wanted is the item out (aired, released): an automatic grab never

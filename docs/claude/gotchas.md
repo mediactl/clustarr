@@ -1711,40 +1711,61 @@ recorded here.
   those five, one `manifest.json.partial: no such file` around a restart
   (2026-12-08, completed five hours later), Picturing Elizabeth twice,
   and the two Alaska State Troopers sets.
-- **One NZB grabbed by two owners is one transfer, and only the first
-  import finds its files (found 2026-12-14, NOT fixed).** Owner: "Determine
+- **One NZB grabbed by two owners was one transfer, and only the first
+  import found its files (found and fixed 2026-12-14).** Owner: "Determine
   why transmetropolitan issue downloads are unable to import: ... content
   root ".../comic/transmetropolitan-75efcbdabf-047460172e" is not
-  accessible". Three things stack, read on talos:
+  accessible", then "Apply all fixes for transmetropolitan". Three things
+  stacked, read on talos:
   - *Selection.* Seven ComicVine volumes are named "Transmetropolitan"
     (5989 DC 1997, 60 issues; 147240 Urban 2014; 117237 DC 2019; 178909;
     171556; 171558; 38942). A Comic's volume search has no year check
-    (`identityRejection`, D10) and `grabplan.issueFacts` attributes each
+    (`volumeRejection`, D10) and `grabplan.issueFacts` attributed each
     release to the Issue of its number alone, so every volume's answer
     approved the same 51 of 149 releases and "Transmetropolitan 04 (1997)"
-    became issue 4 of five volumes whose issue 4 is dated 2015 or 2020. The
-    per-issue search does check the year (it approved none for them).
-  - *Engine.* `usenet.Client.Add` returns the job whose id, the payload's
-    hash, is the new payload's, whatever name it runs under. The first
+    became issue 4 of five volumes whose issue 4 is dated 2015 or 2020.
+    *Fixed:* the release's year rides its candidate
+    (`schema.ParsedFacts.Year`), the Issue's cover year its coverage
+    (`grabplan.Covered.Year`), and `issueFacts` takes a release for an
+    Issue only when the two agree (`decision.IssueYearAgrees`, a year
+    either way, an unknown year on either side tests nothing), the rule
+    the per-issue search already held.
+  - *Engine.* `usenet.Client.Add` returned the job whose id, the payload's
+    hash, was the new payload's, whatever name it ran under. The first
     owner's job finished and its import moved the file out and removed the
     folder (21:22:52Z); each later owner's add adopted the finished job and
     its record read done, `outputPath` the first owner's folder,
     `startedAt` before its own `grabbedAt`. Its import: files=0, then "is
-    not accessible" four times, then held a day. "Adding it again" adopts
-    the same job again, and nothing removes it: the first owner's remove no
-    longer matches the journal's uid. Four finished comic jobs sat in the
-    engine's scratch the next day with no output.
-  - *Folder.* All seven volumes' path is `/data/media/comics/Transmetropolitan`:
-    an import replaces another volume's file in place (the recycle bin
+    not accessible" four times, then held a day. "Adding it again" adopted
+    the same job again, and nothing removed it. *Fixed:* a payload already
+    running under another Download's name gets a transfer of its own
+    (`nameScopedID`: the payload's hash and the name), its own scratch and
+    its own publish folder; a nameless add, or the same name again, is
+    still the one job. The articles are fetched twice: the first owner's
+    files are its import's to move.
+  - *Folder.* All seven volumes' path was `/data/media/comics/Transmetropolitan`:
+    an import replaced another volume's file in place (the recycle bin
     holds "Transmetropolitan c004-2.cbr"), up to four volumes' MediaFiles
-    name one file, and deleting a volume with its files is refused for the
-    others' (`librarydelete`, five times on 2026-12-13).
-  A person's pick of the same release for the same owner does nothing: its
-  entry id (owner and GUID) is the held entry's, so the plan answers "the
-  release is already a grab of the owner" and the Search's
-  `status.grabbed` names the old entry. How to tell: an entry Completed a
-  second after it was grabbed, `outputPath` under another owner's entry id,
-  and no "usenet download complete" for it.
+    named one file, and deleting a volume with its files was refused for
+    the others' (`librarydelete`, five times on 2026-12-13). *Fixed:* a
+    comic's folder carries its volume's start year (`music-books.md`, "A
+    comic's folder carries the year its volume began").
+  A person's pick of the same release for the same owner did nothing and
+  read "grabbed": the Search controller finds the entry of that GUID
+  (`entryFor`) and names it in `status.grabbed` before the pick is ever
+  sent. *Fixed:* when that entry was grabbed before the Search was made and
+  its import is held, or it failed, the pick's result is an error that
+  says so and says to remove that grab (`stuckBefore`); the ui shows it as
+  a failed grab. How to tell the old shape in a record: an entry Completed
+  a second after it was grabbed, `outputPath` under another owner's entry
+  id, and no "usenet download complete" for it. The owner deleted the six
+  other volumes the same day ("All transmetropolitan "series" besides
+  transmetropolitan-5f5d527848 should be deleted"). The torrent client
+  keeps the key it had: one torrent an info hash, a second owner's add
+  answered with the first's ("already present, not restarted",
+  `pkg/download/torrent` `Add`). Its files stay in place while it seeds,
+  so a second owner's import finds them; what a second owner reads once
+  the first has removed the torrent was read in the code, not tried.
 - **A file the import ran out of time to judge is retried, never imported
   by name (2026-11-27).** `fileimport.probeVideo` treated every probe
   failure but "not media" as harmless -- "could not probe the file;

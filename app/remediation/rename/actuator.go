@@ -97,8 +97,10 @@ type refusal struct {
 
 // New is the rename actuator.
 func New(o Options) *Actuator {
-	return &Actuator{o: o, now: time.Now, refused: map[types.UID]refusal{},
-		waiting: map[string]map[types.NamespacedName]struct{}{}, waitOn: map[types.UID]string{}}
+	return &Actuator{
+		o: o, now: time.Now, refused: map[types.UID]refusal{},
+		waiting: map[string]map[types.NamespacedName]struct{}{}, waitOn: map[types.UID]string{},
+	}
 }
 
 // Name implements remediation.Actuator.
@@ -594,11 +596,22 @@ func (a *Actuator) renameMode(ctx context.Context, c client.Reader, mf *catalogv
 // follows its book as a track follows its album under the Artist's. An
 // audiobook stored directly under the root has no author's folder, and its
 // own bounds the move.
+//
+// An Issue's is the root folder. Its Comic's folder is named by the
+// volume's title and the year it began, and nothing stands between that
+// folder and the root, so when the name changes -- the year arriving, a
+// title corrected -- every file is in a folder beside the one the Comic has
+// now (owner, 2026-12-14: "The comic folder naming needs the year", with
+// fifty-one files in the folder of the title alone). The file goes into the
+// Comic's folder, which the rule above still holds strictly under the root.
 func organizeBound(kind commonv1.MediaKind, container, root string) string {
 	if container == "" || !fsops.StrictlyUnder(container, root) {
 		return ""
 	}
 	container, root = filepath.Clean(container), filepath.Clean(root)
+	if kind == commonv1.MediaKindIssue {
+		return root
+	}
 	if kind != commonv1.MediaKindAudiobook {
 		return container
 	}
@@ -680,7 +693,8 @@ func (a *Actuator) openScanOver(
 //
 // container is the folder of the item that holds a non-video file, which
 // bounds a move under RenameOrganize (design D19; [organizeBound] widens an
-// Audiobook's to its author's folder), read off the walk's
+// Audiobook's to its author's folder and an Issue's to the root), read off
+// the walk's
 // status.path: an Album's Artist's, a Book's Author's -- or the Book's own
 // when it names its own root (a standalone Book's folder, or an author's
 // book stored under another root, whose author folder there is its

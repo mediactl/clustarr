@@ -249,11 +249,83 @@ func TestAddIsIdempotentOnTheDownloadNameAcrossDifferingPayloads(t *testing.T) {
 	_, err = c.FindByName(context.Background(), "nobody")
 	require.ErrorIs(t, err, download.ErrNotFound)
 
-	// A different Download with the same body is still the same transfer:
-	// the payload rule is unchanged.
+	// A different Download with the same body is another transfer
+	// (TestTwoDownloadsOfOnePayloadEachHaveATransfer).
 	id3, err := c.Add(context.Background(), download.AddRequest{Name: "other", Payload: first, Category: "movies", Paused: true})
 	require.NoError(t, err)
-	require.Equal(t, id1, id3)
+	require.NotEqual(t, id1, id3)
+}
+
+// Two library items that each took one release are two Downloads of one
+// payload. The engine keyed a transfer by its payload alone, so the second
+// was handed the first's finished job: "done", at an output folder the
+// first's import had already moved the file out of and removed. Five
+// volumes named "Transmetropolitan" grabbed "Transmetropolitan 04 (1997)" on
+// talos and four of them, the 1997 series among them, were held for a
+// person with "content root ... is not accessible" (2026-12-14).
+func TestTwoDownloadsOfOnePayloadEachHaveATransfer(t *testing.T) {
+	srv := newStubServer(t)
+	body := partPayload(4, 900)
+	nzb := buildNZB(t, srv, "Transmetropolitan 04 (1997)", []fileSpec{{name: "issue.cbr", parts: [][]byte{body}}})
+	root := t.TempDir()
+	cfg := Config{
+		Providers:  []Provider{srv.provider("solo", 2, 1)},
+		ScratchDir: filepath.Join(root, "scratch"), DataDir: filepath.Join(root, "data"), ArticleRetryDelay: -1,
+	}
+	cl, err := New(cfg)
+	require.NoError(t, err)
+	c := cl.(*Client)
+	t.Cleanup(func() { _ = c.Close() }) // a failure must not leave the stub server waiting on its connections
+	ctx := context.Background()
+
+	first, err := c.Add(ctx, download.AddRequest{Name: "volume-2014-04", Payload: nzb, Category: "comic"})
+	require.NoError(t, err)
+	one := waitForTerminal(t, c, first)
+	require.Equal(t, download.StatusCompleted, one.Status, one.Message)
+
+	// The first Download's import moves its file into the library and its
+	// folder goes with it.
+	require.NoError(t, os.RemoveAll(one.OutputPath))
+
+	second, err := c.Add(ctx, download.AddRequest{Name: "series-1997-04", Payload: nzb, Category: "comic"})
+	require.NoError(t, err)
+	require.NotEqual(t, first, second, "the second Download was handed the first's transfer")
+	two := waitForTerminal(t, c, second)
+	require.Equal(t, download.StatusCompleted, two.Status, two.Message)
+	require.NotEqual(t, one.OutputPath, two.OutputPath)
+	got, err := os.ReadFile(filepath.Join(two.OutputPath, "issue.cbr"))
+	require.NoError(t, err, "the second Download has no file of its own")
+	require.Equal(t, body, got)
+
+	// Each is found by its own name, and added again is itself.
+	for name, id := range map[string]string{"volume-2014-04": first, "series-1997-04": second} {
+		it, err := c.FindByName(ctx, name)
+		require.NoError(t, err)
+		require.Equal(t, id, it.ID)
+		again, err := c.Add(ctx, download.AddRequest{Name: name, Payload: nzb, Category: "comic"})
+		require.NoError(t, err)
+		require.Equal(t, id, again)
+	}
+
+	// A restart keeps both, each under its id.
+	require.NoError(t, c.Close())
+	cl, err = New(cfg)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = cl.Close() })
+	items, err := cl.List(ctx)
+	require.NoError(t, err)
+	require.Len(t, items, 2)
+	it, err := cl.(*Client).FindByName(ctx, "series-1997-04")
+	require.NoError(t, err)
+	require.Equal(t, second, it.ID)
+	require.Equal(t, two.OutputPath, it.OutputPath)
+
+	// Removing the first leaves the second's transfer and its files.
+	require.NoError(t, cl.Remove(ctx, first, true))
+	_, err = os.Stat(filepath.Join(two.OutputPath, "issue.cbr"))
+	require.NoError(t, err)
+	_, err = cl.Get(ctx, second)
+	require.NoError(t, err)
 }
 
 // A 430 on a reseller is often a gap that closes: the retry pass at the end

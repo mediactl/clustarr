@@ -351,24 +351,51 @@ func joinQuery(a, b string) string {
 // paddedIssue is an issue number as comic releases print it: three digits
 // before any point or suffix ("Saga 001 (2012) (Digital) (Zone-Empire)",
 // "Amazing Spider-Man 001.1"), which every scene and DCP release follows.
-// A word-matching indexer reads "1" and "001" as different words, so
+// A word-matching indexer reads "1", "01" and "001" as different words, so
 // "Saga 1" found none of them; Mylar asks for "001", "01" and "1" in turn
-// (search.py's cmloopit). A person's search asks for the number as stored
-// too (issueAsStored). Anything that does not start with a digit is left
-// as it is.
+// (search.py's cmloopit), as issueOtherForms does. Anything that does not
+// start with a digit is left as it is.
 func paddedIssue(issue string) string { return naming.PadIssue(issue, 3) }
 
-// issueAsStored is the second request of a person's search for a comic
-// issue whose number pads (paddedIssue): the same search with the number as
-// stored ("Saga 1"), for a release named "Saga #1". Only a person's search
-// asks twice, as tvdbNumbered: every automatic search would otherwise spend
-// two of an indexer's queries.
-func issueAsStored(req schema.SearchRequest, ids TargetIDs, task schema.SearchTask) []schema.SearchRequest {
-	if !task.UserInvoked || task.IndexOnly || req.Kind != commonv1.MediaKindIssue || ids.Issue == "" || paddedIssue(ids.Issue) == ids.Issue {
+// issueOtherForms are the further requests of a search for a comic issue
+// whose number pads (paddedIssue): the same search with the number in two
+// digits and as stored, each form once ("Transmetropolitan 04", then
+// "Transmetropolitan 4"; for issue 14, "Transmetropolitan 14" alone), for
+// the releases that print it so -- "Transmetropolitan 14 (1998) (c2c)",
+// "Saga #1". The index is asked once, and a volume's search names no issue.
+//
+// A person's search asks them all (Worker.handle's more). An automatic one
+// asks them in turn, and only while nothing it has been given is approved
+// (Worker.issueFallback): asked for by three digits alone, the automatic
+// search of nine issues of "Transmetropolitan" found no release night
+// after night where a person's found five for the first one tried (talos,
+// 2026-12-14), and asking every form of every wanted issue each time would
+// spend three of an indexer's queries where one answers.
+func issueOtherForms(req schema.SearchRequest, ids TargetIDs, task schema.SearchTask) []schema.SearchRequest {
+	if task.IndexOnly || req.Kind != commonv1.MediaKindIssue || ids.Issue == "" {
 		return nil
 	}
-	req.Text = joinQuery(queryTitle(ids.Title), ids.Issue)
-	return []schema.SearchRequest{req}
+	seen := map[string]bool{paddedIssue(ids.Issue): true}
+	var out []schema.SearchRequest
+	for _, form := range []string{naming.PadIssue(ids.Issue, 2), ids.Issue} {
+		if seen[form] {
+			continue
+		}
+		seen[form] = true
+		r := req
+		r.Text = joinQuery(queryTitle(ids.Title), form)
+		out = append(out, r)
+	}
+	return out
+}
+
+// issueAsStored are issueOtherForms for a person's search, which asks every
+// form at once; an automatic search asks none of them up front.
+func issueAsStored(req schema.SearchRequest, ids TargetIDs, task schema.SearchTask) []schema.SearchRequest {
+	if !task.UserInvoked {
+		return nil
+	}
+	return issueOtherForms(req, ids, task)
 }
 
 // maxIssueAlternates bounds issueAlternates: each further request is one

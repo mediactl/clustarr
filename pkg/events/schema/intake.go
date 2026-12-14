@@ -76,6 +76,13 @@ type ParsedFacts struct {
 	FullSeason  bool   `json:"fullSeason,omitempty"`
 	MultiSeason bool   `json:"multiSeason,omitempty"`
 	Issue       string `json:"issue,omitempty"`
+	// Year is the year a comic release's title carries, the cover year of
+	// the issue it is; 0 when it names none. The grab planner holds a
+	// volume answer's release to the Issue of its number and of that year
+	// (grabplan's issueFacts): seven volumes named "Transmetropolitan"
+	// each took "Transmetropolitan 04 (1997)" for their own issue 4
+	// (2026-12-14).
+	Year int32 `json:"year,omitempty"`
 	// Coverage is what the release covers in the series' stored numbering,
 	// after its scene mapping (decision.CoverageOf); nil for a non-episode
 	// kind or an unparsed title. Each of its lists holds at most

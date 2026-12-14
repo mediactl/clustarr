@@ -115,6 +115,17 @@ func ItemFolder(root *catalogv1alpha1.RootFolder, kind commonv1.MediaKind, folde
 	if pin, ok := pinnedFolder(folder); ok {
 		return literalFolder(root.Spec.Path, pin)
 	}
+	if kind == commonv1.MediaKindComic && c.Year != 0 {
+		// A comic's folder carries its year ("Transmetropolitan (1997)"),
+		// and the year never makes a folder of a title that names none: a
+		// comic with no title yet is the root, and one whose title cannot
+		// be rendered is the error it was, not a folder "(1997)".
+		bare := c
+		bare.Year = 0
+		if p, err := ItemFolder(root, kind, folder, bare); err != nil || filepath.Clean(p) == filepath.Clean(root.Spec.Path) {
+			return p, err
+		}
+	}
 	rendered, err := EngineFor(root).BuildFolder(kind, c)
 	if err != nil {
 		return "", fmt.Errorf("catalogctx: render %s folder: %w", kind, err)

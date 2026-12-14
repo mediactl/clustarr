@@ -125,14 +125,24 @@ func (d *decider) coverage(c Candidate) []Covered {
 
 // issueFacts are the covered Issues a volume answer's parsed facts name:
 // the one whose number is the release's (decision.IssueNumberKey, so "001"
-// and "1" are one issue). A release naming no issue covers none.
+// and "1" are one issue) and whose cover year the release's is within a
+// year of (decision.IssueYearAgrees, the per-issue search's rule; a year
+// unknown on either side tests nothing). A release naming no issue covers
+// none.
+//
+// The year is what tells one volume's issue 4 from another's when the
+// volumes share a title, which the volume search's own rule cannot: a
+// volume's issues span years (decision's volumeRejection). By number alone,
+// "Transmetropolitan 04 (1997)" was issue 4 of the 2014 French volume, dated
+// 2015, and of three more, and the 1997 series it is an issue of came last
+// to a transfer already imported elsewhere (talos, 2026-12-14).
 func issueFacts(p schema.ParsedFacts, covered []Covered, add func(Covered)) {
 	want := decision.IssueNumberKey(p.Issue)
 	if want == "" {
 		return
 	}
 	for _, it := range covered {
-		if it.Issue != "" && decision.IssueNumberKey(it.Issue) == want {
+		if it.Issue != "" && decision.IssueNumberKey(it.Issue) == want && decision.IssueYearAgrees(int(it.Year), int(p.Year)) {
 			add(it)
 		}
 	}

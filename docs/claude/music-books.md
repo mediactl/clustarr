@@ -744,8 +744,18 @@ Found and fixed, each with a test that fails without it:
   (`search.queryTitle`). "Björk" found no "Bjork-...", "AC/DC" no "AC_DC".
 - **A comic issue is asked for as releases print it**, three digits before
   any point ("Saga 001", "Spider-Man 001.1"); "Saga 1" matched no scene or
-  DCP release on a word-matching indexer or in the release index. A
-  person's search also asks for the number as stored (`issueAsStored`).
+  DCP release on a word-matching indexer or in the release index. The
+  number's other forms, two digits and as stored (`issueOtherForms`), are
+  asked for too: all of them at once by a person's search, and one at a
+  time by an automatic search while nothing it has is approved
+  (`Worker.issueFallback`; 2026-12-14, owner: "It seems like no comic
+  downloads are queueing??"). The 1997 Transmetropolitan's releases print
+  two digits ("Transmetropolitan 14 (1998)"): the nightly search of issues
+  14, 16, 18 and 23 asked "Transmetropolitan 014" and read releases=0, and
+  a person's search of 14 minutes later found five and grabbed one. The
+  fallback costs an indexer up to two more queries for an issue nothing
+  answers, and none for one the first form fills. A form that fails ends
+  the fallback with what the search has.
 - **Not built: structured t=music / t=book queries.** Lidarr and Readarr ask
   an indexer that lists artist/album or author/title under its music or
   book mode by those fields first, then by text when that finds nothing.
@@ -813,6 +823,40 @@ Found and fixed, each with a test that fails without it:
   `catalogctx.Issue`). `{issue}` without a width is the stored number, for
   a template of the user's own. A comic file already named "c1" is a
   rename once its root renames; talos has no comic.
+- **A comic's folder carries the year its volume began** (2026-12-14,
+  owner: "The comic folder naming needs the year"): the preset is
+  `{Comic Series Title}{ (Release Year)}` (`naming.comicFolderTemplate`),
+  "Transmetropolitan (1997)", Mylar's default for a volume's folder.
+  Seven ComicVine volumes are titled "Transmetropolitan" and all seven had
+  one folder (`gotchas.md`, "One NZB grabbed by two owners"). The year
+  never makes a folder of a title that renders none: `ItemFolder` tries
+  the title alone first and answers the root, or its error, as before. A
+  volume whose year has not arrived has the title's folder until it does.
+  A root's own `comicFolder` template and a pinned `spec.folder` are used
+  as written.
+  - **Two years, two meanings** (owner, the same day: "The year in the
+    issue title represents the year *that* issue was released while the
+    folder year represents when the first issue of the series was
+    released"). A release's or a file's year is tested against the
+    Issue's cover date, a year either way (`decision.issueYearTolerance`,
+    `IssueYearAgrees`; grabplan's volume answer since the same day); a
+    folder's year against the volume's start year. The scanner read a
+    file's year as the volume's and so matched "Transmetropolitan 14
+    (1998).cbr" to no 1997 volume: `rescan.MatchIssue` now takes the
+    folder's year for the volume and, when several volumes share the
+    title, the file's year to pick the one with an issue of that number
+    dated within a year (`withIssueOfYear`; all are kept when no year
+    decides, and the file goes to `status.unmatched` as before).
+  - **Files already in the old folder** stay there: the Comic's pass
+    renders `status.path` anew (`item/Comic` raised to 2 for it), new
+    imports go to the folder with the year, and a file is moved only by
+    the rename pass under a root with `renameFiles` and `organizeFolders`.
+    For that, an Issue's organize bound is the root
+    (`rename.organizeBound`): the Comic's folder is the thing renamed and
+    nothing stands between it and the root, the shape that held every
+    audiobook part under D19's own-folder bound. My reading of the
+    owner's line, not a ruling of its own. Root `comics` on talos has
+    neither switch on (2026-12-14); turning them on is the owner's.
 - **Not built: non-video import lists.** A movie or series list may follow
   Trakt, Plex, TMDB, mdblist, StevenLu or an IMDb CSV; an album, book,
   audiobook or comic list only another *arr or clustarr (`spec.arr`).

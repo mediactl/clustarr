@@ -246,9 +246,15 @@ func (r *Reconciler) handlePicks(ctx context.Context, s *catalogv1alpha1.Search)
 				continue
 			}
 			if owner != nil {
-				if id := entryFor(s, owner, item, guid); id != "" {
-					grabbed[guid] = catalogv1alpha1.GrabResult{GUID: guid, DownloadRef: id}
-					r.event(s, "Grabbed", "the release is grab %s on %s", id, owner.GetName())
+				if e := entryOf(s, owner, item, guid); e != nil {
+					if why := stuckBefore(s, e); why != "" {
+						// The release's earlier grab stands where a person
+						// left it: the pick made nothing.
+						grabbed[guid] = catalogv1alpha1.GrabResult{GUID: guid, Error: why}
+						continue
+					}
+					grabbed[guid] = catalogv1alpha1.GrabResult{GUID: guid, DownloadRef: e.ID}
+					r.event(s, "Grabbed", "the release is grab %s on %s", e.ID, owner.GetName())
 					continue
 				}
 			}
@@ -323,6 +329,43 @@ func (r *Reconciler) owner(ctx context.Context, s *catalogv1alpha1.Search) (clie
 // wait for an entry forever (smoke re-verification 2026-10-08, e2e
 // scenario 3).
 func entryFor(s *catalogv1alpha1.Search, owner, item client.Object, guid string) string {
+	if e := entryOf(s, owner, item, guid); e != nil {
+		return e.ID
+	}
+	return ""
+}
+
+// stuckBefore is why a pick of e's release made no grab, "" when e is the
+// pick's grab or one that is still moving: e was grabbed before the Search
+// was made and waits on a person -- its import held, or failed and kept --
+// so the pick is that entry again and nothing is fetched. It read
+// "grabbed" in the ui, and the person picked it again: "Transmetropolitan
+// 01 (1997)" four times in seven minutes on talos, its grab of the night
+// before downloaded and its import held (2026-12-14).
+func stuckBefore(s *catalogv1alpha1.Search, e *catalogv1alpha1.DownloadEntry) string {
+	if !e.GrabbedAt.Before(&s.CreationTimestamp) {
+		return ""
+	}
+	var state string
+	switch {
+	case e.Import != nil && e.Import.Phase == catalogv1alpha1.ImportPhaseHeld:
+		state = "downloaded, and its import is held for a person"
+		if e.Import.Message != "" {
+			state += " (" + e.Import.Message + ")"
+		}
+	case e.Phase == commonv1.DownloadPhaseFailed:
+		state = "failed"
+		if e.FailureReason != "" {
+			state += " (" + string(e.FailureReason) + ")"
+		}
+	default:
+		return ""
+	}
+	return k8s.ClampText(fmt.Sprintf("the release is already grab %s, %s; remove that grab to take the release again", e.ID, state), maxGrabError)
+}
+
+// entryOf is entryFor's entry.
+func entryOf(s *catalogv1alpha1.Search, owner, item client.Object, guid string) *catalogv1alpha1.DownloadEntry {
 	entries := dlindex.Entries(owner)
 	for i := range entries {
 		e := &entries[i]
@@ -335,9 +378,9 @@ func entryFor(s *catalogv1alpha1.Search, owner, item client.Object, guid string)
 		if e.Phase == commonv1.DownloadPhaseBlocklisted && e.GrabbedAt.Before(&s.CreationTimestamp) {
 			continue
 		}
-		return e.ID
+		return e
 	}
-	return ""
+	return nil
 }
 
 // pickMsgID is a pick's intake Msg-Id: scoped by the Search, and by
