@@ -827,6 +827,9 @@ type IptvProvider struct {
 	Device             *TunerDevice         `protobuf:"bytes,16,opt,name=device,proto3" json:"device,omitempty"`
 	Dvr                *DvrSettings         `protobuf:"bytes,17,opt,name=dvr,proto3" json:"dvr,omitempty"`
 	Stream             *StreamSettings      `protobuf:"bytes,18,opt,name=stream,proto3" json:"stream,omitempty"`
+	// extra_guide_urls are further XMLTV guides merged after the guide; only
+	// a channel's explicit epg id reaches them.
+	ExtraGuideUrls []string `protobuf:"bytes,19,rep,name=extra_guide_urls,json=extraGuideUrls,proto3" json:"extra_guide_urls,omitempty"`
 	// state is output only.
 	State         *IptvProviderState     `protobuf:"bytes,40,opt,name=state,proto3" json:"state,omitempty"`
 	CreatedAt     *timestamppb.Timestamp `protobuf:"bytes,50,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
@@ -987,6 +990,13 @@ func (x *IptvProvider) GetDvr() *DvrSettings {
 func (x *IptvProvider) GetStream() *StreamSettings {
 	if x != nil {
 		return x.Stream
+	}
+	return nil
+}
+
+func (x *IptvProvider) GetExtraGuideUrls() []string {
+	if x != nil {
+		return x.ExtraGuideUrls
 	}
 	return nil
 }
@@ -3860,7 +3870,7 @@ const file_clustarr_v1_livetv_proto_rawDesc = "" +
 	"\blanguage\x18\x03 \x01(\tR\blanguage\x12\x1f\n" +
 	"\vuser_agents\x18\x04 \x03(\tR\n" +
 	"userAgentsB\t\n" +
-	"\a_buffer\"\xa1\a\n" +
+	"\a_buffer\"\xcb\a\n" +
 	"\fIptvProvider\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1d\n" +
 	"\aenabled\x18\x02 \x01(\bH\x00R\aenabled\x88\x01\x01\x12\x12\n" +
@@ -3882,7 +3892,8 @@ const file_clustarr_v1_livetv_proto_rawDesc = "" +
 	"\x14channel_number_start\x18\x0f \x01(\x05H\x02R\x12channelNumberStart\x88\x01\x01\x120\n" +
 	"\x06device\x18\x10 \x01(\v2\x18.clustarr.v1.TunerDeviceR\x06device\x12*\n" +
 	"\x03dvr\x18\x11 \x01(\v2\x18.clustarr.v1.DvrSettingsR\x03dvr\x123\n" +
-	"\x06stream\x18\x12 \x01(\v2\x1b.clustarr.v1.StreamSettingsR\x06stream\x124\n" +
+	"\x06stream\x18\x12 \x01(\v2\x1b.clustarr.v1.StreamSettingsR\x06stream\x12(\n" +
+	"\x10extra_guide_urls\x18\x13 \x03(\tR\x0eextraGuideUrls\x124\n" +
 	"\x05state\x18( \x01(\v2\x1e.clustarr.v1.IptvProviderStateR\x05state\x129\n" +
 	"\n" +
 	"created_at\x182 \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\x12\x18\n" +
