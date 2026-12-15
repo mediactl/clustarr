@@ -33,7 +33,8 @@ type SignIn struct {
 	Message, Refused string
 	// Retry offers to ask plex.tv again for a sign-in in progress.
 	Retry bool
-	// Account links a signed-in reader to their account page.
+	// Account is a signed-in reader on an admin's page: the page links
+	// their account page and offers another sign-in.
 	Account bool
 }
 
@@ -74,7 +75,11 @@ templ authShell(title string) {
 
 templ SignInPage(p SignIn) {
 	@authShell("Sign in to clustarr") {
-		<h1 class="text-title-2">Sign in to clustarr</h1>
+		if p.Account {
+			<h1 class="text-title-2">This page is for clustarr's admins</h1>
+		} else {
+			<h1 class="text-title-2">Sign in to clustarr</h1>
+		}
 		if p.Message != "" {
 			<p class="text-muted-foreground" data-auth-message>{ p.Message }</p>
 		}
@@ -83,6 +88,7 @@ templ SignInPage(p SignIn) {
 		}
 		if p.Account {
 			<p><a class="underline" href="/account">Your account and OPDS password</a></p>
+			<p class="text-muted-foreground">Or sign in with another Plex account:</p>
 		}
 		if p.Retry {
 			<a class="underline" href={ templ.SafeURL("/auth/callback") } data-action="auth-retry">Check again</a>

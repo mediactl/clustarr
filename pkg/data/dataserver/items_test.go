@@ -278,6 +278,10 @@ func TestBooksAudiobooksAndComicsAreServedWithTheirFiles(t *testing.T) {
 	require.NoError(t, err)
 	assert.Len(t, all.GetBooks(), 2)
 	assert.Empty(t, all.GetBooks()[0].GetFiles())
+	onDisk, err := r.c.Books.ListBooks(ctx, &pb.ListBooksRequest{HasFile: new(true)})
+	require.NoError(t, err)
+	require.Len(t, onDisk.GetBooks(), 1, "has_file picks the book with a file")
+	assert.Equal(t, b.Name, onDisk.GetBooks()[0].GetId())
 	found, err := r.c.Books.SearchBook(ctx, &pb.SearchBookRequest{Id: "dune"})
 	require.NoError(t, err)
 	assert.Equal(t, commonv1.MediaKindBook, r.search(found.GetSearch()).MediaRef.Kind)
@@ -355,6 +359,15 @@ func TestBooksAudiobooksAndComicsAreServedWithTheirFiles(t *testing.T) {
 	assert.Equal(t, "Chapter 2", issues.GetIssues()[1].GetTitle(), "what the provider says of an issue is the issue's own")
 	require.Len(t, issues.GetIssues()[1].GetFiles(), 1)
 	assert.Equal(t, "/data/media/comics/Saga/Saga 002.cbz", issues.GetIssues()[1].GetFiles()[0].GetPath())
+	// has_file picks the issues on disk, or the ones not (an OPDS feed
+	// lists only what can be read, 2026-12-15 Plex sign-in design §3).
+	held, err := r.c.Issues.ListIssues(ctx, &pb.ListIssuesRequest{Comic: comic.GetId(), HasFile: new(true)})
+	require.NoError(t, err)
+	require.Len(t, held.GetIssues(), 1)
+	assert.Equal(t, "2", held.GetIssues()[0].GetNumber())
+	missing, err := r.c.Issues.ListIssues(ctx, &pb.ListIssuesRequest{Comic: comic.GetId(), HasFile: new(false)})
+	require.NoError(t, err)
+	assert.Len(t, missing.GetIssues(), 2)
 	_, err = r.c.Issues.UpdateIssue(ctx, &pb.UpdateIssueRequest{
 		Issue: &pb.Issue{Id: "saga-10", Monitored: ptr.To(false)}, UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"monitored"}},
 	})

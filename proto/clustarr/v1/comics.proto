@@ -328,6 +328,8 @@ message ListIssuesRequest {
   bool include_total = 11;
   // include_files carries each one's files with it.
   bool include_files = 12;
+  // has_file picks the ones with a file (true) or without (false).
+  optional bool has_file = 13;
 }
 
 message ListIssuesResponse {

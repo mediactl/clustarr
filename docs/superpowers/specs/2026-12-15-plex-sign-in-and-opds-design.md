@@ -207,3 +207,32 @@ href="/opds/pages/{file id}/{pageNumber}" pse:count="N"/>`.
 2. **Admins** are the owner and every `Active` PlexUser with a new `spec.admin`
    (bool, default false; a toggle on the user's edit page).
 3. Sessions: 30 days, re-checked every 15 minutes.
+
+## 8. As built, 2026-12-15
+
+Steps 1 to 4 are built and committed on main; nothing is rolled, and the kind
+proof (step 5) is owed.
+
+- `AccessService.Authorize` (`pkg/data/dataserver/access.go`) answers by account
+  id or login; the owner's username alone grants nothing until
+  PlexSharing `status.ownerID` is known, since an app password is derived
+  from the id.
+- The ui's routes under `--auth-mode=plex` are `/auth/login` (a page with
+  the button; POST starts plex.tv's PIN), `/auth/callback`, `/auth/logout`,
+  `/account` and `/account/password/reset`. A reader on an admin's page
+  is shown their account link, not a refusal.
+- The user editor's save and the sharing defaults' save now name the fields
+  they hold (an update mask): a full replace would have reset
+  `opdsGeneration` and brought a revoked app password back.
+- OPDS (`ui/opds.go`): `/opds`, `/opds/authors`, `/opds/authors/{id}`,
+  `/opds/books` (every book on disk, by title), `/opds/comics`,
+  `/opds/comics/{id}`, `/opds/search?q=`, `/opds/search.xml`,
+  `/opds/files/{file id}` and `/opds/pages/{file id}/{n}`.
+  - **Not built:** the "recent" feeds. No item carries its import time to
+    order by; `/opds/books` takes their place in the root.
+  - `ListBooks` and `ListIssues` gained `has_file`; the authors and comics
+    lists cannot filter on a file count (the store matches by equality), so
+    they list every author and comic with its count of files on disk.
+  - An issue's cover is its provider `cover_url`, else its comic's poster.
+- The chart's `ui.opds.enabled` mounts the media claim at `/data` read-only
+  and passes `--opds-root=/data`.

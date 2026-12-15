@@ -76,7 +76,7 @@ func (s bookService) GetBook(ctx context.Context, req *pb.GetBookRequest) (*pb.B
 }
 
 func (s bookService) ListBooks(ctx context.Context, req *pb.ListBooksRequest) (*pb.ListBooksResponse, error) {
-	out, next, total, err := books.list(ctx, s.Server, req, req.Monitored, req.GetAuthor(), req.GetIncludeFiles())
+	out, next, total, err := books.list(ctx, s.Server, req, req.Monitored, req.GetAuthor(), req.GetIncludeFiles(), hasFile(req.HasFile)...)
 	if err != nil {
 		return nil, err
 	}

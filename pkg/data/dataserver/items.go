@@ -100,11 +100,11 @@ type itemPage interface {
 }
 
 // list reads a page of the items a request picks: the ones called what it
-// asks, monitored or not, of one parent.
+// asks, monitored or not, of one parent, and holding every further match.
 func (k item[T, PT, M]) list(
-	ctx context.Context, s *Server, req itemPage, monitored *bool, parent string, withFiles bool,
+	ctx context.Context, s *Server, req itemPage, monitored *bool, parent string, withFiles bool, where ...data.Match,
 ) (out []M, next string, total int64, err error) {
-	q := data.Query{Namespace: s.namespace}
+	q := data.Query{Namespace: s.namespace, Where: where}
 	if text := req.GetQuery(); text != "" {
 		q.Search, q.SearchPaths = text, k.query
 	}
@@ -234,6 +234,14 @@ func every(names []string, file func(string) *pb.MediaFile) []*pb.MediaFile {
 		}
 	}
 	return out
+}
+
+// hasFile is a list request's has_file as a match: none when it is unset.
+func hasFile(v *bool) []data.Match {
+	if v == nil {
+		return nil
+	}
+	return []data.Match{boolMatch("status.hasFile", *v)}
 }
 
 var (

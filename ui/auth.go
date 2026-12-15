@@ -179,7 +179,7 @@ func (s *Server) authenticate(next http.Handler) http.Handler {
 			w.Header().Set("Cache-Control", "no-store")
 			s.renderUsers(w, r, http.StatusForbidden, views.SignInPage(views.SignIn{
 				Next: localNext(r.URL.RequestURI()), Account: true,
-				Refused: "it may read books and comics over OPDS, and nothing else",
+				Message: "Your Plex account may read books and comics over OPDS.",
 			}))
 			return
 		case need == accessOPDS && !p.Role.Allows(auth.RoleReader):
