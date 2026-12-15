@@ -58,6 +58,14 @@ templ Settings(l SettingsLists) {
 	@Layout("Settings") {
 		<h1 class="mb-(--lead-gap)">Settings</h1>
 		<div class="max-w-(--measure-list) space-y-7" data-settings-sections>
+			if l.Account != "" {
+				<section>
+					<h2 data-group-header>Account</h2>
+					@item.Group(item.GroupProps{Attributes: templ.Attributes{"data-grouped": true, "data-settings-group": "Account"}}) {
+						@accountRow(l.Account)
+					}
+				</section>
+			}
 			for _, g := range settingsGroups {
 				<section>
 					<h2 data-group-header>{ g.Label }</h2>
@@ -75,6 +83,9 @@ templ Settings(l SettingsLists) {
 // SettingsLists are every settings kind's objects, as the data service
 // carries them.
 type SettingsLists struct {
+	// Account is the signed-in Plex account's username (--auth-mode=plex);
+	// empty, as under anonymous, has no Account row.
+	Account string
 	// Namespace is the namespaced kinds' namespace: the data service's.
 	Namespace         string
 	RootFolders       []*pb.RootFolder
@@ -177,6 +188,31 @@ templ settingsRow(slug string, names []string) {
 		}
 		@item.Actions() {
 			<span class="text-subheadline text-label-2 tabular-nums">{ fmt.Sprint(len(names)) }</span>
+			@icon.Icon("chevron-right")(icon.Props{Class: "size-4 text-label-3"})
+		}
+	}
+}
+
+// accountRow opens /account, the signed-in account's page and its OPDS app
+// password, first on Settings as iOS Settings puts the account. The page is
+// the sign-in's own shell, not this one, so the link loads it whole rather
+// than swapping #page-body.
+templ accountRow(username string) {
+	@item.Item(item.Props{Href: "/account", Size: item.SizeSm, Attributes: templ.Attributes{"data-settings-account": true, "hx-boost": "false"}}) {
+		@item.Media() {
+			<span data-icon-tile="blue">
+				@icon.Icon("circle-user-round")()
+			</span>
+		}
+		@item.Content() {
+			@item.Title() {
+				{ username }
+			}
+			@item.Description(item.DescriptionProps{Class: "line-clamp-1"}) {
+				Plex account, OPDS app password, sign out
+			}
+		}
+		@item.Actions() {
 			@icon.Icon("chevron-right")(icon.Props{Class: "size-4 text-label-3"})
 		}
 	}

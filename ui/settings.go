@@ -61,8 +61,12 @@ func (s *Server) handleSettingsKind(w http.ResponseWriter, r *http.Request) {
 // holds.
 func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
+	lists := s.settingsLists(ctx)
+	if p, ok := principalOf(ctx); ok {
+		lists.Account = p.Username
+	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	if err := views.Settings(s.settingsLists(ctx)).Render(ctx, w); err != nil {
+	if err := views.Settings(lists).Render(ctx, w); err != nil {
 		logging.FromContext(ctx).Error("render settings page", "err", err)
 	}
 }
