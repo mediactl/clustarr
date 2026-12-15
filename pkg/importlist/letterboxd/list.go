@@ -29,11 +29,17 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 // What a film's page said is kept in a [Store] between syncs (the import
 // agent keeps it in NATS KV), so after the first sync a list costs its own
 // pages and one page per newly listed film. Every request waits on the
-// caller's [Limiter]: Letterboxd's Cloudflare answers a burst with 429
-// (error 1015, Retry-After about five minutes; seen 2026-12-15 after some
-// fifteen requests in ten minutes). A 429 is waited out once, as long as
-// its Retry-After asks and at most [MaxRetryAfter]; a second one in the
-// same fetch fails it, keeping what the film pages already said.
+// caller's [Limiter]. Letterboxd's Cloudflare answers too many with 429
+// (error 1015, Retry-After about five minutes): on talos, 2026-12-15, the
+// first sync's tenth request did, 45 seconds in at one request each 5
+// seconds. So a 429 is waited out, as long as its Retry-After asks and at
+// most [MaxRetryAfter], and every later request of the sync waits longer
+// besides: 15 seconds after the first, doubling after each, up to
+// [MaxSlowdown]. A sync gives up at its [MaxRateLimitWaits]th 429 or after
+// [MaxSyncDuration], keeping what the film pages already said, so the next
+// sync goes on from there; a sync still lists all of a list or fails, since
+// a film listed without its ids would be keyed apart from the one its ids
+// added.
 package letterboxd
 
 import (
@@ -72,11 +78,31 @@ const (
 
 	// defaultRetryAfter is the wait for a 429 that names none.
 	defaultRetryAfter = 5 * time.Minute
+
+	// MaxRateLimitWaits is how many 429s one sync waits out: the next
+	// fails it.
+	MaxRateLimitWaits = 6
+
+	// firstSlowdown is the extra wait before every request after a sync's
+	// first 429; it doubles after each later one, up to MaxSlowdown.
+	firstSlowdown = 15 * time.Second
+
+	// MaxSlowdown caps that extra wait.
+	MaxSlowdown = 2 * time.Minute
+
+	// MaxSyncDuration bounds one sync's reading: past it the sync fails,
+	// keeping what it read, and the next goes on.
+	MaxSyncDuration = 3 * time.Hour
 )
 
 var (
-	// ErrRateLimited is Letterboxd answering 429 twice running.
+	// ErrRateLimited is Letterboxd answering 429 more often than one sync
+	// waits out.
 	ErrRateLimited = errors.New("importlist/letterboxd: letterboxd is rate limiting this address")
+
+	// ErrOutOfTime is a sync that read for MaxSyncDuration and had films
+	// left to read.
+	ErrOutOfTime = errors.New("importlist/letterboxd: the sync ran out of time")
 
 	// ErrChallenged is Cloudflare's browser check ("Just a moment...") in
 	// place of a page: nothing a client without a browser can pass.
@@ -124,10 +150,12 @@ type List struct {
 	store   Store
 	limiter Limiter
 	sleep   func(ctx context.Context, d time.Duration) error
-	// waited is set once a 429 has been waited out: the next one fails
-	// the fetch. A List serves one fetch (the import agent builds one per
-	// sync).
-	waited bool
+	now     func() time.Time
+	// waits counts the 429s this fetch waited out, and slowdown is the
+	// extra wait before each request since the last. A List serves one
+	// fetch (the import agent builds one per sync).
+	waits    int
+	slowdown time.Duration
 }
 
 // Option configures a List.
@@ -146,7 +174,11 @@ func WithStore(s Store) Option { return func(l *List) { l.store = s } }
 // WithLimiter paces every request. Without one requests are not paced.
 func WithLimiter(lim Limiter) Option { return func(l *List) { l.limiter = lim } }
 
-// WithSleep replaces how a 429's Retry-After is waited out, for tests.
+// WithClock replaces the clock MaxSyncDuration is measured on, for tests.
+func WithClock(now func() time.Time) Option { return func(l *List) { l.now = now } }
+
+// WithSleep replaces how a 429's Retry-After and the slowdown after it are
+// waited out, for tests.
 func WithSleep(f func(ctx context.Context, d time.Duration) error) Option {
 	return func(l *List) { l.sleep = f }
 }
@@ -160,7 +192,7 @@ func New(name string, cfg importlist.LetterboxdConfig, opts ...Option) (*List, e
 	}
 	l := &List{
 		name: name, path: strings.TrimSuffix(u.Path, "/") + "/", base: DefaultBaseURL,
-		client: http.DefaultClient, sleep: sleepCtx,
+		client: http.DefaultClient, sleep: sleepCtx, now: time.Now,
 	}
 	for _, o := range opts {
 		o(l)
@@ -178,6 +210,7 @@ func (l *List) Kind() commonv1.MediaKind { return commonv1.MediaKindMovie }
 func (l *List) Fetch(ctx context.Context) ([]importlist.Item, error) {
 	ctx, span := tracing.Start(ctx, "importlist.letterboxd.fetch")
 	defer span.End()
+	deadline := l.now().Add(MaxSyncDuration)
 
 	entries, err := l.entries(ctx)
 	if err != nil {
@@ -203,9 +236,14 @@ func (l *List) Fetch(ctx context.Context) ([]importlist.Item, error) {
 			films[e.slug] = f
 			continue
 		}
+		if l.now().After(deadline) {
+			fetchErr = fmt.Errorf("%w: read %d films' pages, %d left for the next sync",
+				ErrOutOfTime, read, len(entries)-len(films))
+			break
+		}
 		f, found, err := l.film(ctx, e.slug)
 		if err != nil {
-			fetchErr = err
+			fetchErr = fmt.Errorf("%w (read %d films' pages; the next sync goes on from there)", err, read)
 			break
 		}
 		read++
@@ -350,12 +388,17 @@ func (l *List) film(ctx context.Context, slug string) (f Film, found bool, err e
 	return f, true, nil
 }
 
-// get fetches path on the base URL, paced, waiting out the fetch's first
-// 429.
+// get fetches path on the base URL, paced, waiting out a 429 up to
+// MaxRateLimitWaits times a fetch.
 func (l *List) get(ctx context.Context, path string) (string, int, error) {
 	for {
 		if l.limiter != nil {
 			if err := l.limiter.Wait(ctx); err != nil {
+				return "", 0, err
+			}
+		}
+		if l.slowdown > 0 {
+			if err := l.sleep(ctx, l.slowdown); err != nil {
 				return "", 0, err
 			}
 		}
@@ -378,12 +421,13 @@ func (l *List) get(ctx context.Context, path string) (string, int, error) {
 		}
 		if resp.StatusCode == http.StatusTooManyRequests {
 			wait := retryAfter(resp.Header.Get("Retry-After"))
-			if l.waited {
-				return "", 0, fmt.Errorf("%w: retry after %s", ErrRateLimited, wait)
+			if l.waits >= MaxRateLimitWaits {
+				return "", 0, fmt.Errorf("%w: %d answers of 429, retry after %s", ErrRateLimited, l.waits+1, wait)
 			}
-			logging.FromContext(ctx).InfoContext(ctx, "importlist/letterboxd: rate limited; waiting it out once",
-				"path", path, "wait", wait)
-			l.waited = true
+			l.waits++
+			l.slowdown = min(max(2*l.slowdown, firstSlowdown), MaxSlowdown)
+			logging.FromContext(ctx).InfoContext(ctx, "importlist/letterboxd: rate limited; waiting it out, then slower",
+				"path", path, "wait", wait, "waits", l.waits, "slowdown", l.slowdown)
 			if err := l.sleep(ctx, wait); err != nil {
 				return "", 0, err
 			}
