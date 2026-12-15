@@ -176,6 +176,9 @@ message IptvProvider {
   TunerDevice device = 16;
   DvrSettings dvr = 17;
   StreamSettings stream = 18;
+  // extra_guide_urls are further XMLTV guides merged after the guide; only
+  // a channel's explicit epg id reaches them.
+  repeated string extra_guide_urls = 19;
 
   // state is output only.
   IptvProviderState state = 40;
