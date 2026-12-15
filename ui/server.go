@@ -26,6 +26,7 @@ package ui
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"slices"
@@ -33,6 +34,7 @@ import (
 	"sync"
 	"time"
 
+	plexauth "github.com/mediactl/clustarr/pkg/auth/plex"
 	"github.com/mediactl/clustarr/pkg/data/dataclient"
 	"github.com/mediactl/clustarr/pkg/events"
 	"github.com/mediactl/clustarr/pkg/events/schema"
@@ -66,9 +68,30 @@ type AuthMode string
 // cluster already runs and must never be exposed directly.
 const AuthModeAnonymous AuthMode = "anonymous"
 
+// AuthModePlex signs people in with their plex.tv account
+// (docs/superpowers/specs/2026-12-15-plex-sign-in-and-opds-design.md §2):
+// the server's owner and the PlexUsers marked admin may use every page; a
+// PlexUser whose share allows downloads may read books and comics over
+// OPDS. The Plex provider, invite links, artwork and static files stay
+// open.
+const AuthModePlex AuthMode = "plex"
+
 // authModes is every mode Validate admits, in the order the error lists
 // them.
-var authModes = []AuthMode{AuthModeAnonymous}
+var authModes = []AuthMode{AuthModeAnonymous, AuthModePlex}
+
+// AuthOptions are what --auth-mode=plex needs.
+type AuthOptions struct {
+	// SessionKey signs the session and sign-in cookies; OPDSKey derives
+	// the OPDS app passwords. Each at least 32 bytes, kept across restarts
+	// and replicas (the chart's <fullname>-ui-auth Secret).
+	SessionKey, OPDSKey []byte
+	// Plex is plex.tv's sign-in.
+	Plex *plexauth.Client
+	// Insecure leaves the Secure attribute off the cookies, for a ui
+	// reached over plain HTTP in development.
+	Insecure bool
+}
 
 // authWarning is logged once, at startup, because it is the one thing an
 // operator deploying this service must not miss: under the anonymous mode
@@ -151,6 +174,14 @@ type Options struct {
 	// Options by hand and gets a handler regardless -- which is why the
 	// check sits on the production path and not on construction.
 	AuthMode AuthMode
+
+	// Auth is the plex mode's keys and plex.tv client; nil under anonymous.
+	Auth *AuthOptions
+
+	// OPDSRoot is where the media volume is mounted read-only, the root
+	// every file /opds serves must lie under; empty serves no OPDS
+	// (2026-12-15 design §3).
+	OPDSRoot string
 
 	// Artwork is the object store GET /art (ui/art.go's handleArt) serves
 	// every artwork image from -- B1's events.ObjectStore bound to
@@ -345,6 +376,16 @@ func (o Options) Validate() error {
 		return fmt.Errorf("ui: --auth-mode %q is not a mode this build knows; the modes are %s",
 			string(o.AuthMode), authModeList())
 	}
+	if o.AuthMode == AuthModePlex {
+		switch {
+		case o.Auth == nil || o.Auth.Plex == nil:
+			return errors.New("ui: --auth-mode=plex has no plex.tv client")
+		case len(o.Auth.SessionKey) < 32 || len(o.Auth.OPDSKey) < 32:
+			return errors.New("ui: --auth-mode=plex needs a session key and an OPDS key of at least 32 bytes each")
+		case o.Data == nil:
+			return errors.New("ui: --auth-mode=plex needs the data service (--data-address): it says who may sign in")
+		}
+	}
 	return nil
 }
 
@@ -385,6 +426,10 @@ type Server struct {
 
 	// join serialises and paces joins by invite link (ui/users.go).
 	join joinGate
+
+	// signIn is the plex mode's cookies and plex.tv client; nil under
+	// anonymous (ui/auth.go).
+	signIn *signIn
 }
 
 // NewServer builds a Server from opts and logs [authWarning] through the
@@ -401,7 +446,9 @@ func NewServer(ctx context.Context, opts Options) *Server {
 	if opts.DataReady == nil {
 		opts.DataReady = func() bool { return true }
 	}
-	logging.FromContext(ctx).Warn(authWarning)
+	if opts.AuthMode != AuthModePlex {
+		logging.FromContext(ctx).WarnContext(ctx, authWarning)
+	}
 	if opts.Plex != nil && opts.Plex.ExternalURL == "" {
 		logging.FromContext(ctx).Warn(plexExternalURLWarning)
 	}
@@ -413,6 +460,7 @@ func NewServer(ctx context.Context, opts Options) *Server {
 		searchArt:        newSearchArt(opts.ArtSigningKey),
 		addSearchTimeout: defaultAddSearchTimeout,
 		now:              time.Now,
+		signIn:           newSignIn(opts),
 	}
 	return s
 }
@@ -424,5 +472,5 @@ func NewServer(ctx context.Context, opts Options) *Server {
 // post the ui's actions -- a library delete with files is permanent.
 // Same-origin requests and non-browser clients pass; GETs are untouched.
 func (s *Server) Handler() http.Handler {
-	return http.NewCrossOriginProtection().Handler(refuseWhenStopping(s.withBuild(withShellState(s.routes()))))
+	return http.NewCrossOriginProtection().Handler(refuseWhenStopping(s.withBuild(withShellState(s.authenticate(s.routes())))))
 }

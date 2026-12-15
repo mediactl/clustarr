@@ -1427,11 +1427,25 @@ ui:
   # control-plane node); set it lower to run fewer.
   # The authentication mode (--auth-mode), chosen explicitly: the binary
   # refuses to serve without one, and this default is what makes a Helm
-  # install choose. The only mode is anonymous, which serves every request
-  # without a login, so the Service MUST sit behind ingress authentication
-  # and never be exposed directly (amendment §A3.5).
+  # install choose. anonymous serves every request without a login, so the
+  # Service MUST sit behind ingress authentication and never be exposed
+  # directly (amendment §A3.5). plex signs people in with their plex.tv
+  # account (2026-12-15 Plex sign-in design): the server's owner and the
+  # PlexUsers marked admin use every page, a PlexUser whose share allows
+  # downloads reads books and comics over OPDS with an app password; the
+  # Plex provider, invite links and artwork stay open. Its keys are the
+  # generated <fullname>-ui-auth Secret.
   auth:
     mode: anonymous
+    # plexClientID is the X-Plex-Client-Identifier plex.tv knows this
+    # install by; unset, clustarr-<namespace>-<release>.
+    plexClientID: ""
+  # OPDS (/opds): the books' and comics' feeds, files and comic pages for
+  # reader apps. Mounts the media volume read-only into the ui. Readers
+  # sign in with an app password under auth.mode plex; under anonymous
+  # /opds is as open as every other page.
+  opds:
+    enabled: false
   # The web app's service worker (--service-worker): static files and
   # artwork from the browser's cache, and a page's last copy when the ui
   # cannot be reached. false retires it: /sw.js then unregisters the worker

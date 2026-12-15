@@ -1,0 +1,30 @@
+{{/*
+The keys of the ui's plex sign-in (ui.auth.mode: plex; 2026-12-15 Plex
+sign-in design §2): sessionKey signs the session cookies, opdsKey derives
+every account's OPDS app password, so a new opdsKey resets every reader's.
+Both are shared by every replica, generated once, kept on upgrade by lookup
+and on uninstall by resource-policy.
+*/}}
+{{- if and .Values.ui.enabled (eq .Values.ui.auth.mode "plex") }}
+{{- $name := printf "%s-ui-auth" (include "clustarr.fullname" .) }}
+{{- $existing := lookup "v1" "Secret" .Release.Namespace $name }}
+{{- $data := ($existing.data | default dict) }}
+apiVersion: v1
+kind: Secret
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "clustarr.labels" . | nindent 4 }}
+    app.kubernetes.io/component: ui
+  annotations:
+    helm.sh/resource-policy: keep
+type: Opaque
+data:
+  {{- range $key := list "sessionKey" "opdsKey" }}
+  {{- if index $data $key }}
+  {{ $key }}: {{ index $data $key }}
+  {{- else }}
+  {{ $key }}: {{ randAlphaNum 64 | b64enc }}
+  {{- end }}
+  {{- end }}
+{{- end }}

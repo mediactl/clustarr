@@ -394,7 +394,7 @@ func (s *Server) handleUserEdit(w http.ResponseWriter, r *http.Request) {
 	e := views.UserEditor{
 		Namespace: s.opts.Namespace, Name: u.GetId(), Generation: u.GetGeneration(),
 		Account: u.GetAccount(), Display: userRow(s.opts.Namespace, u).Display, Invite: u.GetInvite(), Expires: dateOf(u.GetExpires()),
-		Share: shareEditor(ps, cloneShare(u.GetShare())),
+		Admin: u.GetAdmin(), Share: shareEditor(ps, cloneShare(u.GetShare())),
 	}
 	s.renderUsers(w, r, http.StatusOK, views.UserEditorPage(e))
 }
@@ -439,9 +439,9 @@ func (s *Server) userForm(r *http.Request) (views.UserEditor, *pb.PlexUser, erro
 	share, se, err := shareFromForm(f, catalogOf(ps), true)
 	e := views.UserEditor{
 		Generation: formGeneration(f), Account: strings.TrimSpace(f.Get("account")),
-		Invite: f.Get("invite"), Expires: f.Get("expires"), Share: se,
+		Invite: f.Get("invite"), Expires: f.Get("expires"), Admin: f.Get("admin") == "1", Share: se,
 	}
-	u := &pb.PlexUser{Account: e.Account, Share: share, Invite: e.Invite}
+	u := &pb.PlexUser{Account: e.Account, Share: share, Invite: e.Invite, Admin: e.Admin}
 	if err == nil {
 		err = actions.ValidPlexAccount(e.Account)
 	}

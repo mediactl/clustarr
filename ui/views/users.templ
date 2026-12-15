@@ -375,6 +375,17 @@ templ UserEditorPage(e UserEditor) {
 							Left empty, no end. Past it, the share is removed.
 						}
 					}
+					@field.Field(field.Props{Orientation: field.OrientationHorizontal}) {
+						@switchcomp.Switch(switchcomp.Props{ID: "user-admin", Name: "admin", Value: "1", DefaultChecked: e.Admin})
+						@field.Content() {
+							@field.Label(field.LabelProps{For: "user-admin"}) {
+								clustarr admin
+							}
+							@field.Description() {
+								Signing in with Plex, they may use all of clustarr, as you do. Without it, a user whose share allows downloads may read books and comics over OPDS.
+							}
+						}
+					}
 				}
 			</section>
 			@ShareSection(e.Share)

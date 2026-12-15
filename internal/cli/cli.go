@@ -141,6 +141,18 @@ const (
 	// from the Secret it creates once (templates/ui-art-signing-key.yaml).
 	EnvArtSigningKey = "CLUSTARR_ART_SIGNING_KEY"
 
+	// EnvUISessionKey and EnvUIOPDSKey hold the keys --auth-mode=plex signs
+	// its cookies with and derives the OPDS app passwords from
+	// (ui.AuthOptions, 2026-12-15 Plex sign-in design §2); environment
+	// variables for the same reason, filled from the chart's
+	// <fullname>-ui-auth Secret.
+	EnvUISessionKey = "CLUSTARR_UI_SESSION_KEY"
+	EnvUIOPDSKey    = "CLUSTARR_UI_OPDS_KEY"
+	// EnvPlexClientID is the default for ui's --plex-client-id.
+	EnvPlexClientID = "CLUSTARR_PLEX_CLIENT_ID"
+	// EnvOPDSRoot is the default for ui's --opds-root.
+	EnvOPDSRoot = "CLUSTARR_OPDS_ROOT"
+
 	// EnvExternalMetricsService is the default for the manager's
 	// --external-metrics-service: the Service fronting the External Metrics
 	// API, named in the serving certificate's SANs and in the APIService's

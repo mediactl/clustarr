@@ -246,3 +246,29 @@ func TestUIWiresTheArtworkPublicURL(t *testing.T) {
 	o := captureUIOptions(t, append(base, "--artwork-public-url=https://flag.example")...)
 	require.Equal(t, "https://flag.example", o.ArtworkPublicURL)
 }
+
+// TestUIReadsTheSignInKeys: --auth-mode=plex's keys come from the
+// environment, its plex.tv client id and OPDS root from flags, and a short
+// key is a startup error (2026-12-15 Plex sign-in design §4).
+func TestUIReadsTheSignInKeys(t *testing.T) {
+	useUnreachableKubeconfig(t)
+	session, opds := strings.Repeat("s", 32), strings.Repeat("o", 32)
+	t.Setenv(cli.EnvUISessionKey, session)
+	t.Setenv(cli.EnvUIOPDSKey, opds)
+	argv := []string{
+		"--bind-address", "127.0.0.1:0", "--auth-mode", "plex", "--data-address", "127.0.0.1:1",
+		"--plex-client-id", "install-1", "--opds-root", "/data",
+	}
+	o := captureUIOptions(t, argv...)
+	require.NoError(t, o.Validate())
+	require.Equal(t, []byte(session), o.Auth.SessionKey)
+	require.Equal(t, []byte(opds), o.Auth.OPDSKey)
+	require.Equal(t, "install-1", o.Auth.Plex.ClientID)
+	require.Equal(t, "/data", o.OPDSRoot)
+
+	t.Setenv(cli.EnvUIOPDSKey, "")
+	require.Error(t, captureUIOptions(t, argv...).Validate(), "plex without an OPDS key is refused")
+	t.Setenv(cli.EnvUIOPDSKey, "short")
+	_, err := runUICommand(t, argv...)
+	require.ErrorContains(t, err, cli.EnvUIOPDSKey)
+}

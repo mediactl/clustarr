@@ -678,13 +678,20 @@
           "type": "object",
           "additionalProperties": false,
           "required": ["mode"],
-          "description": "ui --auth-mode: the authentication mode, chosen explicitly (the binary refuses to serve without one). anonymous serves every request without a login, so the Service must sit behind ingress authentication (design amendment §A3.5).",
+          "description": "ui --auth-mode: the authentication mode, chosen explicitly (the binary refuses to serve without one). anonymous serves every request without a login, so the Service must sit behind ingress authentication (design amendment §A3.5); plex signs people in with their plex.tv account (2026-12-15 Plex sign-in design).",
           "properties": {
             "mode": {
               "type": "string",
-              "enum": ["anonymous"]
-            }
+              "enum": ["anonymous", "plex"]
+            },
+            "plexClientID": {"type": "string", "description": "The X-Plex-Client-Identifier plex.tv knows this install by; empty is clustarr-<namespace>-<release>."}
           }
+        },
+        "opds": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "OPDS (/opds) for reader apps: mounts the media volume read-only into the ui.",
+          "properties": {"enabled": {"type": "boolean"}}
         },
         "automemlimit": {"type": "string", "pattern": "^(0\\.[0-9]+|1(\\.0+)?)$", "description": "AUTOMEMLIMIT: the share of resources.limits.memory the ui takes as its Go memory limit, in place of 0.9."},
         "goGC": {"type": "string", "pattern": "^([1-9][0-9]*|off)$", "description": "GOGC for the ui's collector: a percentage, or off."},
