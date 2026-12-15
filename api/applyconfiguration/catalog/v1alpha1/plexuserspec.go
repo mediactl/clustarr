@@ -38,6 +38,14 @@ type PlexUserSpecApplyConfiguration struct {
 	// Invite is the PlexInvite the user joined by, if any: an invite's uses
 	// are the PlexUsers that name it here.
 	Invite *string `json:"invite,omitempty"`
+	// Admin lets the user sign in to clustarr with the owner's rights while
+	// the share is Active (2026-12-15 Plex sign-in design §2.2). Without it
+	// a user whose share allows downloads may read books and comics over
+	// OPDS, and nothing else.
+	Admin *bool `json:"admin,omitempty"`
+	// OPDSGeneration is the generation of the user's OPDS app password:
+	// raising it revokes every password issued before (design §2.4).
+	OPDSGeneration *int64 `json:"opdsGeneration,omitempty"`
 }
 
 // PlexUserSpecApplyConfiguration constructs a declarative configuration of the PlexUserSpec type for use with
@@ -75,5 +83,21 @@ func (b *PlexUserSpecApplyConfiguration) WithExpires(value v1.Time) *PlexUserSpe
 // If called multiple times, the Invite field is set to the value of the last call.
 func (b *PlexUserSpecApplyConfiguration) WithInvite(value string) *PlexUserSpecApplyConfiguration {
 	b.Invite = &value
+	return b
+}
+
+// WithAdmin sets the Admin field in the declarative configuration to the given value
+// and returns the receiver, so that objects can be built by chaining "With" function invocations.
+// If called multiple times, the Admin field is set to the value of the last call.
+func (b *PlexUserSpecApplyConfiguration) WithAdmin(value bool) *PlexUserSpecApplyConfiguration {
+	b.Admin = &value
+	return b
+}
+
+// WithOPDSGeneration sets the OPDSGeneration field in the declarative configuration to the given value
+// and returns the receiver, so that objects can be built by chaining "With" function invocations.
+// If called multiple times, the OPDSGeneration field is set to the value of the last call.
+func (b *PlexUserSpecApplyConfiguration) WithOPDSGeneration(value int64) *PlexUserSpecApplyConfiguration {
+	b.OPDSGeneration = &value
 	return b
 }

@@ -195,6 +195,19 @@ type PlexUserSpec struct {
 	// +kubebuilder:validation:MaxLength=253
 	// +kubebuilder:validation:XValidation:rule="self == oldSelf",message="invite is immutable"
 	Invite string `json:"invite,omitempty"`
+
+	// Admin lets the user sign in to clustarr with the owner's rights while
+	// the share is Active (2026-12-15 Plex sign-in design §2.2). Without it
+	// a user whose share allows downloads may read books and comics over
+	// OPDS, and nothing else.
+	// +optional
+	Admin bool `json:"admin,omitempty"`
+
+	// OPDSGeneration is the generation of the user's OPDS app password:
+	// raising it revokes every password issued before (design §2.4).
+	// +optional
+	// +kubebuilder:validation:Minimum=0
+	OPDSGeneration int64 `json:"opdsGeneration,omitempty"`
 }
 
 // PlexUserLibrary is a library a share holds, with the content ratings the

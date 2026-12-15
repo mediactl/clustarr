@@ -5114,6 +5114,9 @@ var schemaYAML = typed.YAMLObject(`types:
     - name: defaults
       type:
         namedType: com.github.mediactl.clustarr.api.catalog.v1alpha1.PlexShare
+    - name: opdsGeneration
+      type:
+        scalar: numeric
 - name: com.github.mediactl.clustarr.api.catalog.v1alpha1.PlexSharingStatus
   map:
     fields:
@@ -5140,6 +5143,9 @@ var schemaYAML = typed.YAMLObject(`types:
     - name: owner
       type:
         scalar: string
+    - name: ownerID
+      type:
+        scalar: numeric
     - name: server
       type:
         namedType: com.github.mediactl.clustarr.api.catalog.v1alpha1.PlexServerIdentity
@@ -5248,12 +5254,18 @@ var schemaYAML = typed.YAMLObject(`types:
     - name: account
       type:
         scalar: string
+    - name: admin
+      type:
+        scalar: boolean
     - name: expires
       type:
         namedType: io.k8s.apimachinery.pkg.apis.meta.v1.Time
     - name: invite
       type:
         scalar: string
+    - name: opdsGeneration
+      type:
+        scalar: numeric
     - name: share
       type:
         namedType: com.github.mediactl.clustarr.api.catalog.v1alpha1.PlexShare

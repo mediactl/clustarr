@@ -1,0 +1,58 @@
+// Copyright 2026 The Clustarr Authors.
+//
+// This program is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with this program.  If not, see <https://www.gnu.org/licenses/>.
+syntax = "proto3";
+
+package clustarr.v1;
+
+option go_package = "github.com/mediactl/clustarr/pkg/data/pb;pb";
+
+// AccessService answers what a plex.tv account may do in clustarr
+// (docs/superpowers/specs/2026-12-15-plex-sign-in-and-opds-design.md §2.2):
+// the server's owner and a PlexUser marked admin are admins; an Active
+// PlexUser whose share allows downloads is a reader of books and comics.
+service AccessService {
+  // Authorize is the principal of one account: by its plex.tv id when it
+  // signed in with Plex, or by its login (a username or email) when an OPDS
+  // reader sends one with an app password. An account that may do nothing
+  // has the role ROLE_UNSPECIFIED and a reason; it is not an error.
+  rpc Authorize(AuthorizeRequest) returns (Principal);
+}
+
+message AuthorizeRequest {
+  // plex_account_id is the plex.tv account id; it wins when set.
+  int64 plex_account_id = 1;
+  // login is a plex.tv username or email, compared without case.
+  string login = 2;
+}
+
+enum Role {
+  ROLE_UNSPECIFIED = 0;
+  ROLE_READER = 1;
+  ROLE_ADMIN = 2;
+}
+
+message Principal {
+  Role role = 1;
+  int64 plex_account_id = 2;
+  string username = 3;
+  // opds_generation is the account's OPDS app password generation: the
+  // owner's PlexSharing's, or the PlexUser's.
+  int64 opds_generation = 4;
+  // plex_user is the PlexUser that grants the role, namespace/name; empty
+  // for the owner.
+  string plex_user = 5;
+  // reason says why the role is what it is, in words for a person.
+  string reason = 6;
+}

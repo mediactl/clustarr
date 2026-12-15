@@ -560,19 +560,26 @@ func (c *TV) CancelInvite(ctx context.Context, inv Invite) error {
 	return err
 }
 
-// Owner is the account's username (GET /api/v2/user).
-func (c *TV) Owner(ctx context.Context) (string, error) {
+// OwnerAccount is the account a TV's token belongs to: the server's owner.
+type OwnerAccount struct {
+	ID       int64
+	Username string
+}
+
+// Owner is the token's account, its id and username (GET /api/v2/user).
+func (c *TV) Owner(ctx context.Context) (OwnerAccount, error) {
 	body, err := c.do(ctx, http.MethodGet, "/api/v2/user", nil, nil, "application/json")
 	if err != nil {
-		return "", err
+		return OwnerAccount{}, err
 	}
 	var out struct {
+		ID       int64  `json:"id"`
 		Username string `json:"username"`
 	}
 	if err := json.Unmarshal(body, &out); err != nil {
-		return "", fmt.Errorf("plex.tv: decode owner: %w", err)
+		return OwnerAccount{}, fmt.Errorf("plex.tv: decode owner: %w", err)
 	}
-	return out.Username, nil
+	return OwnerAccount{ID: out.ID, Username: out.Username}, nil
 }
 
 func (c *TV) doJSON(ctx context.Context, method, path string, body any, accept string) ([]byte, error) {
