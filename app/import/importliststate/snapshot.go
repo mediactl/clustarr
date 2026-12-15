@@ -46,3 +46,12 @@ func SnapshotKey(listUID string, chunk int) string {
 	}
 	return key
 }
+
+// LetterboxdFilmsKey is the events.BucketImportList key a Letterboxd list's
+// films are kept at between syncs: what each film's page said, by slug
+// (pkg/importlist/letterboxd.Store). Its first segment is neither
+// "snapshot" nor a three-segment [ItemsKey], and its value has no "list",
+// so the ImportList controller's snapshot watch passes it by.
+func LetterboxdFilmsKey(listUID string) string {
+	return "letterboxd." + events.KVKeyToken(listUID)
+}

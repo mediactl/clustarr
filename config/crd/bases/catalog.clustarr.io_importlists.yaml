@@ -230,6 +230,22 @@ spec:
                 maxItems: 6
                 minItems: 1
                 type: array
+              letterboxd:
+                description: Letterboxd follows a public list or watchlist on letterboxd.com.
+                properties:
+                  url:
+                    description: |-
+                      URL is the list's address: https://letterboxd.com/<user>/list/<slug>/
+                      or https://letterboxd.com/<user>/watchlist/.
+                    maxLength: 512
+                    type: string
+                    x-kubernetes-validations:
+                    - message: 'url is a letterboxd.com list or watchlist: https://letterboxd.com/<user>/list/<slug>/
+                        or https://letterboxd.com/<user>/watchlist/'
+                      rule: self.matches('^https://letterboxd[.]com/[A-Za-z0-9_-]+/(list/[A-Za-z0-9_-]+|watchlist)/?$')
+                required:
+                - url
+                type: object
               libraries:
                 description: |-
                   Libraries sort the films and series the list adds into Movies, TV
@@ -447,11 +463,11 @@ spec:
             type: object
             x-kubernetes-validations:
             - message: exactly one of trakt, plex, tmdb, mdblist, stevenLu, imdbCSV,
-                custom or arr must be set
+                custom, arr or letterboxd must be set
               rule: '(has(self.trakt) ? 1 : 0) + (has(self.plex) ? 1 : 0) + (has(self.tmdb)
                 ? 1 : 0) + (has(self.mdblist) ? 1 : 0) + (has(self.stevenLu) ? 1 :
                 0) + (has(self.imdbCSV) ? 1 : 0) + (has(self.custom) ? 1 : 0) + (has(self.arr)
-                ? 1 : 0) == 1'
+                ? 1 : 0) + (has(self.letterboxd) ? 1 : 0) == 1'
             - message: trakt, plex, tmdb, mdblist and imdbCSV lists yield only movie
                 and series
               rule: '!(has(self.trakt) || has(self.plex) || has(self.tmdb) || has(self.mdblist)
@@ -459,6 +475,8 @@ spec:
                 ''series'')'
             - message: a stevenLu list yields only movie
               rule: '!has(self.stevenLu) || self.kinds.all(k, k == ''movie'')'
+            - message: a letterboxd list yields only movie
+              rule: '!has(self.letterboxd) || self.kinds.all(k, k == ''movie'')'
             - message: 'an arr list yields only its instance''s kinds: radarr movie,
                 sonarr series, lidarr album, readarr book or audiobook, clustarr any'
               rule: '!has(self.arr) || self.kinds.all(k, self.arr.kind == ''clustarr''

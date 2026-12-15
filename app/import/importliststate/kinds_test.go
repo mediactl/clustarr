@@ -49,6 +49,8 @@ func TestUnyieldableKinds(t *testing.T) {
 		},
 		{"stevenLu movie", catalogv1alpha1.ImportListSpec{StevenLu: &catalogv1alpha1.StevenLu{}}, []string{"movie"}, nil},
 		{"stevenLu series", catalogv1alpha1.ImportListSpec{StevenLu: &catalogv1alpha1.StevenLu{}}, []string{"movie", "series"}, []string{"series"}},
+		{"letterboxd movie", catalogv1alpha1.ImportListSpec{Letterboxd: &catalogv1alpha1.LetterboxdList{}}, []string{"movie"}, nil},
+		{"letterboxd series", catalogv1alpha1.ImportListSpec{Letterboxd: &catalogv1alpha1.LetterboxdList{}}, []string{"movie", "series"}, []string{"series"}},
 		{
 			"custom anything",
 			catalogv1alpha1.ImportListSpec{Custom: &catalogv1alpha1.CustomList{}},

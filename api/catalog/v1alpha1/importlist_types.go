@@ -167,6 +167,19 @@ type CustomList struct {
 	Format CustomListFormat `json:"format,omitempty"`
 }
 
+// LetterboxdList follows a public list or watchlist on letterboxd.com. It
+// has no API to read it by (Letterboxd grants its API to no personal
+// project), so the import agent reads the list's own pages, and each film's
+// page once for its TMDB and IMDb ids. It yields films only.
+type LetterboxdList struct {
+	// URL is the list's address: https://letterboxd.com/<user>/list/<slug>/
+	// or https://letterboxd.com/<user>/watchlist/.
+	// +required
+	// +kubebuilder:validation:MaxLength=512
+	// +kubebuilder:validation:XValidation:rule="self.matches('^https://letterboxd[.]com/[A-Za-z0-9_-]+/(list/[A-Za-z0-9_-]+|watchlist)/?$')",message="url is a letterboxd.com list or watchlist: https://letterboxd.com/<user>/list/<slug>/ or https://letterboxd.com/<user>/watchlist/"
+	URL string `json:"url"`
+}
+
 // ArrList follows the library of another *arr instance, including another
 // Clustarr.
 type ArrList struct {
@@ -362,7 +375,7 @@ type DeviceAuth struct {
 
 // ImportListSpec defines the desired state of ImportList.
 //
-// +kubebuilder:validation:XValidation:rule="(has(self.trakt) ? 1 : 0) + (has(self.plex) ? 1 : 0) + (has(self.tmdb) ? 1 : 0) + (has(self.mdblist) ? 1 : 0) + (has(self.stevenLu) ? 1 : 0) + (has(self.imdbCSV) ? 1 : 0) + (has(self.custom) ? 1 : 0) + (has(self.arr) ? 1 : 0) == 1",message="exactly one of trakt, plex, tmdb, mdblist, stevenLu, imdbCSV, custom or arr must be set"
+// +kubebuilder:validation:XValidation:rule="(has(self.trakt) ? 1 : 0) + (has(self.plex) ? 1 : 0) + (has(self.tmdb) ? 1 : 0) + (has(self.mdblist) ? 1 : 0) + (has(self.stevenLu) ? 1 : 0) + (has(self.imdbCSV) ? 1 : 0) + (has(self.custom) ? 1 : 0) + (has(self.arr) ? 1 : 0) + (has(self.letterboxd) ? 1 : 0) == 1",message="exactly one of trakt, plex, tmdb, mdblist, stevenLu, imdbCSV, custom, arr or letterboxd must be set"
 //
 // A list may name only kinds its provider can yield (gap-fix ruling R-10):
 // such a list is refused at admission, not skipped at sync time. The table
@@ -372,6 +385,7 @@ type DeviceAuth struct {
 //
 // +kubebuilder:validation:XValidation:rule="!(has(self.trakt) || has(self.plex) || has(self.tmdb) || has(self.mdblist) || has(self.imdbCSV)) || self.kinds.all(k, k == 'movie' || k == 'series')",message="trakt, plex, tmdb, mdblist and imdbCSV lists yield only movie and series"
 // +kubebuilder:validation:XValidation:rule="!has(self.stevenLu) || self.kinds.all(k, k == 'movie')",message="a stevenLu list yields only movie"
+// +kubebuilder:validation:XValidation:rule="!has(self.letterboxd) || self.kinds.all(k, k == 'movie')",message="a letterboxd list yields only movie"
 // +kubebuilder:validation:XValidation:rule="!has(self.arr) || self.kinds.all(k, self.arr.kind == 'clustarr' || (self.arr.kind == 'radarr' && k == 'movie') || (self.arr.kind == 'sonarr' && k == 'series') || (self.arr.kind == 'lidarr' && k == 'album') || (self.arr.kind == 'readarr' && (k == 'book' || k == 'audiobook')))",message="an arr list yields only its instance's kinds: radarr movie, sonarr series, lidarr album, readarr book or audiobook, clustarr any"
 type ImportListSpec struct {
 	// Kinds are the catalog kinds this list may add.
@@ -432,6 +446,10 @@ type ImportListSpec struct {
 	// Arr follows the library of another *arr instance.
 	// +optional
 	Arr *ArrList `json:"arr,omitempty"`
+
+	// Letterboxd follows a public list or watchlist on letterboxd.com.
+	// +optional
+	Letterboxd *LetterboxdList `json:"letterboxd,omitempty"`
 
 	// Defaults are applied to every catalog item this list adds.
 	// +required

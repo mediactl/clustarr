@@ -136,6 +136,12 @@ message CustomList {
   CustomListFormat format = 2;
 }
 
+// LetterboxdList is a public list or watchlist on letterboxd.com, read
+// from its pages.
+message LetterboxdList {
+  string url = 1;
+}
+
 // AppList is the library of another media manager, read over its API.
 message AppList {
   string base_url = 1;
@@ -194,7 +200,7 @@ message DeviceAuth {
 
 // ImportList adds to the library what a list elsewhere names. It reads one
 // source: the one of trakt, plex, tmdb, mdblist, steven_lu, imdb_csv,
-// custom and arr that is set.
+// custom, arr and letterboxd that is set.
 message ImportList {
   string id = 1;
   // kinds are the kinds of item it adds: "movie", "series", ...
@@ -217,6 +223,7 @@ message ImportList {
   SyncLevel sync_level = 17;
   // libraries route what the list adds per library, over defaults.
   ImportListLibraries libraries = 18;
+  LetterboxdList letterboxd = 19;
 
   // state is output only.
   ImportListState state = 40;

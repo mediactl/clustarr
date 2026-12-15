@@ -221,6 +221,8 @@ func ForKind(kind schema.GroupVersionKind) interface{} {
 		return &catalogv1alpha1.IssueSpecApplyConfiguration{}
 	case v1alpha1.SchemeGroupVersion.WithKind("IssueStatus"):
 		return &catalogv1alpha1.IssueStatusApplyConfiguration{}
+	case v1alpha1.SchemeGroupVersion.WithKind("LetterboxdList"):
+		return &catalogv1alpha1.LetterboxdListApplyConfiguration{}
 	case v1alpha1.SchemeGroupVersion.WithKind("LibraryScan"):
 		return &catalogv1alpha1.LibraryScanApplyConfiguration{}
 	case v1alpha1.SchemeGroupVersion.WithKind("LibraryScanSpec"):

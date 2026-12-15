@@ -35,6 +35,16 @@ func TestConfigValidateExactlyOne(t *testing.T) {
 		"trakt only":   {cfg: importlist.Config{Trakt: &importlist.TraktConfig{ListType: importlist.TraktListTypeWatchlist}}},
 		"plex only":    {cfg: importlist.Config{Plex: &importlist.PlexConfig{}}},
 		"mdblist only": {cfg: importlist.Config{Mdblist: &importlist.MdblistConfig{URL: url}}},
+		"letterboxd only": {cfg: importlist.Config{Letterboxd: &importlist.LetterboxdConfig{
+			URL: "https://letterboxd.com/official/list/top-250-animated-films/",
+		}}},
+		"letterboxd and custom": {
+			cfg: importlist.Config{
+				Letterboxd: &importlist.LetterboxdConfig{URL: "https://letterboxd.com/u/watchlist/"},
+				Custom:     &importlist.CustomConfig{URL: url},
+			},
+			wantErr: importlist.ErrConfigExactlyOne,
+		},
 		"two set": {
 			cfg:     importlist.Config{Plex: &importlist.PlexConfig{}, StevenLu: &importlist.StevenLuConfig{}},
 			wantErr: importlist.ErrConfigExactlyOne,

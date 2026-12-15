@@ -38,6 +38,9 @@ const (
 	minRefreshImdbCSV  = 6 * time.Hour
 	minRefreshArr      = 15 * time.Minute
 	minRefreshStevenLu = 24 * time.Hour
+	// A Letterboxd list is read from its pages, not an API: once a day
+	// is gentle, and its official lists change about monthly.
+	minRefreshLetterboxd = 24 * time.Hour
 
 	// defaultMinRefresh applies if somehow no provider field is set (the
 	// CRD's CEL rule forbids this state from ever being admitted, so this
@@ -79,6 +82,8 @@ func providerMinRefresh(spec catalogImportListSpec) time.Duration {
 		return minRefreshArr
 	case spec.StevenLu:
 		return minRefreshStevenLu
+	case spec.Letterboxd:
+		return minRefreshLetterboxd
 	default:
 		return defaultMinRefresh
 	}
@@ -90,8 +95,8 @@ func providerMinRefresh(spec catalogImportListSpec) time.Duration {
 // or its applyconfigurations, making the clamp and due-time arithmetic
 // testable as plain Go.
 type catalogImportListSpec struct {
-	Trakt, Plex, Tmdb, Mdblist, StevenLu, ImdbCSV, Custom, Arr bool
-	Requested                                                  time.Duration
+	Trakt, Plex, Tmdb, Mdblist, StevenLu, ImdbCSV, Custom, Arr, Letterboxd bool
+	Requested                                                              time.Duration
 }
 
 // effectiveRefreshInterval clamps spec.Requested up to its provider's

@@ -479,6 +479,12 @@ politely (they ask for a UA and ≤ ~1 rps sustained).
   (`watchlist.csv`: `Date, Name, Year, Letterboxd URI`) or scraping `letterboxd.com/{user}/watchlist/`
   (page HTML has `data-film-slug`; the film page has TMDB/IMDb links). Treat as ToS-risky; ship the CSV
   importer first, HTML scraper as opt-in.
+  **Built 2026-12-15** as ImportList `spec.letterboxd.url` (`pkg/importlist/letterboxd`), opt-in per
+  list: a list's page now marks each film `data-item-slug`/`data-item-name` (100 a page, 28 for a
+  watchlist, `<a class="next">` to the next); a film's `<body>` carries `data-tmdb-id`/`data-tmdb-type`
+  (empty for some, e.g. Twin Peaks: The Return) and an IMDb link. Cloudflare challenges `/film/<slug>/json/`
+  and answers bursts with 429 error 1015, Retry-After ~300 s (about 15 requests in 10 min tripped it),
+  so the agent paces 1 request / 5 s and keeps film ids in clustarr-importlist between syncs.
 - **Simkl** (Sonarr): OAuth via `https://simkl.com/oauth/authorize` → servarr proxy; min refresh 6 h.
 - **Another Radarr/Sonarr/Lidarr** (`/api/v3/movie`, `/api/v3/series`, `/api/v1/artist` with `ProfileIds,
   TagIds, RootFolderPaths` filters; min refresh **15 min**) — Clustarr should expose the same shape so
