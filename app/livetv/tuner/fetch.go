@@ -177,7 +177,19 @@ func (t *Tuner) fetchPlaylist(ctx context.Context, p *provider, cfg Config) {
 	// An Xtream panel's stream list names the guide channels its playlist
 	// may not; its failure is no playlist failure.
 	var guideIDs map[string]string
-	if err == nil && !cfg.m3u() {
+	if !cfg.m3u() && panelRefusedPlaylist(err) {
+		// A panel that serves no M3U: its API lists the same live entries,
+		// each with its guide channel already, so no stream list is read
+		// for guide ids.
+		refused := err
+		if pl, sum, err = t.fetchPanelPlaylist(ctx, cfg); err == nil {
+			guideIDs = map[string]string{}
+			logging.FromContext(ctx).InfoContext(ctx, "livetv: the panel refused its playlist; read the live streams from its API", "provider", label(p.key), "refused", cfg.scrub(iptv.RedactError(refused)), "entries", len(pl.Entries))
+		} else {
+			err = fmt.Errorf("%w; from the panel's API: %w", refused, cfg.fetchError(err))
+		}
+	}
+	if err == nil && !cfg.m3u() && guideIDs == nil {
 		var gerr error
 		if guideIDs, gerr = t.fetchGuideIDs(ctx, cfg); gerr != nil {
 			guideIDs = nil
