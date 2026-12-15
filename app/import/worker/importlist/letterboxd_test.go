@@ -114,3 +114,47 @@ func TestASyncSendsInProgressWhileItRuns(t *testing.T) {
 	defer m.mu.Unlock()
 	assert.Equal(t, during, m.n, "no beat after the sync returned")
 }
+
+// Two syncs of one list run one after the other, the second keeping its
+// task alive while it waits; another list's sync does not wait.
+func TestSyncsOfOneListRunOneAtATime(t *testing.T) {
+	w := &Worker{HeartbeatEvery: 5 * time.Millisecond}
+	var mu sync.Mutex
+	running, most := 0, 0
+	step := func() {
+		mu.Lock()
+		running++
+		most = max(most, running)
+		mu.Unlock()
+		time.Sleep(40 * time.Millisecond)
+		mu.Lock()
+		running--
+		mu.Unlock()
+	}
+	first, second := &beats{}, &beats{}
+	var wg sync.WaitGroup
+	wg.Go(func() { assert.NoError(t, w.runSync(t.Context(), first, "list-a", step)) })
+	time.Sleep(5 * time.Millisecond)
+	wg.Go(func() { assert.NoError(t, w.runSync(t.Context(), second, "list-a", step)) })
+	wg.Wait()
+	assert.Equal(t, 1, most, "one sync of a list at a time")
+	assert.GreaterOrEqual(t, second.n, 5, "the waiting copy beats while it waits")
+
+	start := time.Now()
+	wg.Go(func() {
+		assert.NoError(t, w.runSync(t.Context(), &beats{}, "list-a", func() { time.Sleep(40 * time.Millisecond) }))
+	})
+	time.Sleep(5 * time.Millisecond)
+	require.NoError(t, w.runSync(t.Context(), &beats{}, "list-b", func() {}))
+	assert.Less(t, time.Since(start), 30*time.Millisecond, "another list does not wait")
+	wg.Wait()
+
+	ctx, cancel := context.WithCancel(t.Context())
+	wg.Go(func() {
+		assert.NoError(t, w.runSync(t.Context(), &beats{}, "list-a", func() { time.Sleep(40 * time.Millisecond) }))
+	})
+	time.Sleep(5 * time.Millisecond)
+	cancel()
+	require.ErrorIs(t, w.runSync(ctx, &beats{}, "list-a", func() { t.Error("ran after its context ended") }), context.Canceled)
+	wg.Wait()
+}

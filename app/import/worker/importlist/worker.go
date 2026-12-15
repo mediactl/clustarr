@@ -23,6 +23,7 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"golang.org/x/time/rate"
@@ -103,6 +104,10 @@ type Worker struct {
 
 	// Clock is the time source, injected so tests are deterministic.
 	Clock func() time.Time
+
+	// running holds a one-slot channel per list UID, full while a sync of
+	// that list runs in this process.
+	running sync.Map
 }
 
 // The import-list worker's RBAC: reads only (ADR-0019 §9.1). It reads the
@@ -188,7 +193,9 @@ func (w *Worker) Handle(ctx context.Context, m events.Message) error {
 	}
 
 	var snap schema.ListSnapshot
-	w.keepAlive(ctx, m, func() { snap = w.snapshot(ctx, &il) })
+	if err := w.runSync(ctx, m, il.UID, func() { snap = w.snapshot(ctx, &il) }); err != nil {
+		return fmt.Errorf("importlist: wait for the list's running sync: %w", err)
+	}
 	if err := writeSnapshot(ctx, w.Bus.KV(events.BucketImportList), snap); err != nil {
 		return fmt.Errorf("importlist: write snapshot: %w", err)
 	}
@@ -204,6 +211,35 @@ func (w *Worker) Handle(ctx context.Context, m events.Message) error {
 		log.Info("importlist: sync reported", "kinds", len(snap.Kinds), "listed", listed)
 	}
 	return nil
+}
+
+// runSync runs step, a sync of the list uid, once no other sync of that
+// list runs in this process, keeping the task alive while it waits and
+// while it runs. Two copies of one list's sync side by side each read
+// every film's page and both draw Letterboxd's 429 (talos, 2026-12-15: a
+// redelivery and the manager's restart each started one); the second now
+// waits and reads from what the first kept. It fails only when ctx ends
+// first.
+func (w *Worker) runSync(ctx context.Context, m events.Message, uid types.UID, step func()) error {
+	v, _ := w.running.LoadOrStore(uid, make(chan struct{}, 1))
+	slot := v.(chan struct{})
+	var err error
+	w.keepAlive(ctx, m, func() {
+		select {
+		case slot <- struct{}{}:
+		default:
+			logging.FromContext(ctx).InfoContext(ctx, "importlist: a sync of this list is running; this one waits for it")
+			select {
+			case slot <- struct{}{}:
+			case <-ctx.Done():
+				err = ctx.Err()
+				return
+			}
+		}
+		defer func() { <-slot }()
+		step()
+	})
+	return err
 }
 
 // keepAlive runs step, sending InProgress every HeartbeatEvery (or
