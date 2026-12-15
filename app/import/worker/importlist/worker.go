@@ -25,6 +25,7 @@ import (
 	"strings"
 	"time"
 
+	"golang.org/x/time/rate"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -32,6 +33,7 @@ import (
 	catalogv1alpha1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 	"github.com/mediactl/clustarr/pkg/events"
 	"github.com/mediactl/clustarr/pkg/events/schema"
+	"github.com/mediactl/clustarr/pkg/importlist/letterboxd"
 	"github.com/mediactl/clustarr/pkg/k8s"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
 	"github.com/mediactl/clustarr/pkg/obs/tracing"
@@ -40,6 +42,13 @@ import (
 // defaultMetadataTimeout bounds one id-resolve RPC, matching
 // app/import/worker/rescan's own default for the same call.
 const defaultMetadataTimeout = 10 * time.Second
+
+// letterboxdInterval is the pace of every request to letterboxd.com, shared
+// by every Letterboxd list this agent syncs: its Cloudflare answered about
+// fifteen requests in ten minutes with a five-minute 429 (2026-12-15). A
+// list's first sync reads one page per film, 250 films about 21 minutes;
+// the consumer's heartbeat keeps the task.
+const letterboxdInterval = 5 * time.Second
 
 // Worker handles clustarr.work.import.list.* messages: one message is one
 // ImportList's sync, across every catalog kind its spec.kinds names. It
@@ -75,6 +84,10 @@ type Worker struct {
 	// defaultMetadataTimeout.
 	MetadataTimeout time.Duration
 
+	// LetterboxdLimiter paces requests to letterboxd.com across every
+	// sync. Nil means unpaced (tests).
+	LetterboxdLimiter letterboxd.Limiter
+
 	// Clock is the time source, injected so tests are deterministic.
 	Clock func() time.Time
 }
@@ -92,6 +105,7 @@ func NewWorker(c client.Reader, bus events.Bus) *Worker {
 	return &Worker{
 		Client: c, Bus: bus, HTTPClient: http.DefaultClient,
 		MetadataTimeout: defaultMetadataTimeout, Clock: time.Now,
+		LetterboxdLimiter: rate.NewLimiter(rate.Every(letterboxdInterval), 1),
 	}
 }
 

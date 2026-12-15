@@ -1,0 +1,255 @@
+/*
+Copyright 2026 The Clustarr Authors.
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License
+along with this program.  If not, see <https://www.gnu.org/licenses/>.
+*/
+
+package letterboxd_test
+
+import (
+	"context"
+	"maps"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
+	"github.com/mediactl/clustarr/pkg/importlist"
+	"github.com/mediactl/clustarr/pkg/importlist/letterboxd"
+)
+
+// The fixtures are letterboxd.com's own pages (2026-12-15), cut to the
+// markup this package reads: the first two films of "Top 250 Animated
+// Films" page 1 with its pagination, the first film of its last page as
+// page 2, and those three films' pages cut to <body> and the IMDb and
+// TMDB links.
+const (
+	fixtures = "../../../test/data/importlist/letterboxd/"
+	listPath = "/official/list/top-250-animated-films/"
+	listURL  = "https://letterboxd.com" + listPath
+)
+
+// site serves the fixtures as letterboxd.com does, counting each path's
+// requests. A path in tooMany answers 429 (Cloudflare's error 1015) its
+// first n times.
+type site struct {
+	t       *testing.T
+	mu      sync.Mutex
+	hits    map[string]int
+	tooMany map[string]int
+	pages   map[string]string
+}
+
+func newSite(t *testing.T) (*site, *httptest.Server) {
+	t.Helper()
+	s := &site{t: t, hits: map[string]int{}, tooMany: map[string]int{}, pages: map[string]string{
+		listPath:                          "list-page-1.html",
+		listPath + "page/2/":              "list-page-2.html",
+		"/film/grave-of-the-fireflies/":   "film-grave-of-the-fireflies.html",
+		"/film/spirited-away/":            "film-spirited-away.html",
+		"/film/alice-in-wonderland-1951/": "film-alice-in-wonderland-1951.html",
+	}}
+	srv := httptest.NewServer(s)
+	t.Cleanup(srv.Close)
+	return s, srv
+}
+
+func (s *site) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	s.mu.Lock()
+	s.hits[r.URL.Path]++
+	limited := s.tooMany[r.URL.Path] > 0
+	if limited {
+		s.tooMany[r.URL.Path]--
+	}
+	s.mu.Unlock()
+	if limited {
+		w.Header().Set("Retry-After", "294")
+		w.WriteHeader(http.StatusTooManyRequests)
+		_, _ = w.Write([]byte("error code: 1015"))
+		return
+	}
+	name, ok := s.pages[r.URL.Path]
+	if !ok {
+		http.NotFound(w, r)
+		return
+	}
+	b, err := os.ReadFile(fixtures + name)
+	if !assert.NoError(s.t, err) {
+		w.WriteHeader(http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "text/html; charset=UTF-8")
+	_, _ = w.Write(b)
+}
+
+func (s *site) filmHits() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	n := 0
+	for p, c := range s.hits {
+		if strings.HasPrefix(p, "/film/") {
+			n += c
+		}
+	}
+	return n
+}
+
+// memStore is a letterboxd.Store in memory.
+type memStore struct{ films map[string]letterboxd.Film }
+
+func (m *memStore) Load(context.Context) (map[string]letterboxd.Film, error) {
+	return maps.Clone(m.films), nil
+}
+
+func (m *memStore) Save(_ context.Context, films map[string]letterboxd.Film) error {
+	m.films = maps.Clone(films)
+	return nil
+}
+
+// countingLimiter counts the requests it paced.
+type countingLimiter struct{ n int }
+
+func (c *countingLimiter) Wait(context.Context) error { c.n++; return nil }
+
+func newList(t *testing.T, srv *httptest.Server, opts ...letterboxd.Option) *letterboxd.List {
+	t.Helper()
+	l, err := letterboxd.New("top-250-animated-films", importlist.LetterboxdConfig{URL: listURL},
+		append([]letterboxd.Option{letterboxd.WithBaseURL(srv.URL)}, opts...)...)
+	require.NoError(t, err)
+	return l
+}
+
+var wantItems = []importlist.Item{
+	{Title: "Grave of the Fireflies", Year: 1988, ExternalIDs: importlist.ExternalIDs{TMDB: "12477", IMDb: "tt0095327"}},
+	{Title: "Spirited Away", Year: 2001, ExternalIDs: importlist.ExternalIDs{TMDB: "129", IMDb: "tt0245429"}},
+	{Title: "Alice in Wonderland", Year: 1951, ExternalIDs: importlist.ExternalIDs{TMDB: "12092", IMDb: "tt0043274"}},
+}
+
+// A list is read page by page, following each page's next link, and each
+// film's page gives its TMDB and IMDb ids; the list's order is kept.
+func TestAListIsReadPageByPageWithEachFilmsIDs(t *testing.T) {
+	s, srv := newSite(t)
+	lim := &countingLimiter{}
+	l := newList(t, srv, letterboxd.WithLimiter(lim))
+	assert.Equal(t, "top-250-animated-films", l.Name())
+	assert.Equal(t, commonv1.MediaKindMovie, l.Kind())
+
+	items, err := l.Fetch(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, wantItems, items)
+	assert.Equal(t, 1, s.hits[listPath+"page/2/"], "the last page has no next link")
+	assert.Equal(t, 5, lim.n, "every request is paced: two list pages and three films")
+}
+
+// A film's page is read once: a later sync with the same store reads only
+// the list's own pages, and still lists each film with its ids.
+func TestASecondSyncReadsOnlyTheListsPages(t *testing.T) {
+	s, srv := newSite(t)
+	store := &memStore{}
+
+	_, err := newList(t, srv, letterboxd.WithStore(store)).Fetch(t.Context())
+	require.NoError(t, err)
+	require.Equal(t, 3, s.filmHits())
+	require.Len(t, store.films, 3)
+
+	items, err := newList(t, srv, letterboxd.WithStore(store)).Fetch(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, wantItems, items)
+	assert.Equal(t, 3, s.filmHits(), "no film page was read again")
+}
+
+// The store keeps only the films the list names now: one that left the
+// list is not carried forward.
+func TestTheStoreKeepsOnlyTheListsFilms(t *testing.T) {
+	_, srv := newSite(t)
+	store := &memStore{films: map[string]letterboxd.Film{
+		"weathering-with-you": {TMDB: "568160", TMDBType: "movie", IMDb: "tt9426210"},
+	}}
+	_, err := newList(t, srv, letterboxd.WithStore(store)).Fetch(t.Context())
+	require.NoError(t, err)
+	assert.NotContains(t, store.films, "weathering-with-you")
+	assert.Equal(t, letterboxd.Film{TMDB: "129", TMDBType: "movie", IMDb: "tt0245429"}, store.films["spirited-away"])
+}
+
+// Letterboxd's 429 is waited out once, as long as its Retry-After asks,
+// and the page asked again.
+func TestA429IsWaitedOutOnce(t *testing.T) {
+	s, srv := newSite(t)
+	s.tooMany["/film/spirited-away/"] = 1
+	var slept []time.Duration
+	l := newList(t, srv, letterboxd.WithSleep(func(_ context.Context, d time.Duration) error {
+		slept = append(slept, d)
+		return nil
+	}))
+
+	items, err := l.Fetch(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, wantItems, items)
+	assert.Equal(t, []time.Duration{294 * time.Second}, slept)
+}
+
+// A second 429 in one sync fails it, and the films already read are kept
+// for the next.
+func TestASecond429FailsTheSyncAndKeepsWhatWasRead(t *testing.T) {
+	s, srv := newSite(t)
+	s.tooMany["/film/spirited-away/"] = 1
+	s.tooMany["/film/alice-in-wonderland-1951/"] = 1
+	store := &memStore{}
+	l := newList(t, srv, letterboxd.WithStore(store),
+		letterboxd.WithSleep(func(context.Context, time.Duration) error { return nil }))
+
+	items, err := l.Fetch(t.Context())
+	require.ErrorIs(t, err, letterboxd.ErrRateLimited)
+	assert.Nil(t, items, "a failed sync lists nothing, so nothing reads as removed")
+	assert.Contains(t, err.Error(), "4m54s")
+	assert.Equal(t, []string{"grave-of-the-fireflies", "spirited-away"}, sortedKeys(store.films))
+}
+
+// A page that names no film is not an empty list: reading it as one would
+// remove every film the list added.
+func TestAPageWithNoFilmIsNotAList(t *testing.T) {
+	s, srv := newSite(t)
+	s.pages[listPath] = "film-spirited-away.html"
+	_, err := newList(t, srv).Fetch(t.Context())
+	require.ErrorIs(t, err, letterboxd.ErrNotAList)
+}
+
+// A list that answers anything but 200 fails the sync.
+func TestAListThatIsGoneFailsTheSync(t *testing.T) {
+	s, srv := newSite(t)
+	delete(s.pages, listPath)
+	_, err := newList(t, srv).Fetch(t.Context())
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "answered 404")
+}
+
+// A film whose page is gone is still listed, by its name and year alone.
+func TestAFilmWhosePageIsGoneIsListedWithoutIDs(t *testing.T) {
+	s, srv := newSite(t)
+	delete(s.pages, "/film/spirited-away/")
+	items, err := newList(t, srv).Fetch(t.Context())
+	require.NoError(t, err)
+	require.Len(t, items, 3)
+	assert.Equal(t, importlist.Item{Title: "Spirited Away", Year: 2001}, items[1])
+}
+
+func sortedKeys(m map[string]letterboxd.Film) []string { return slices.Sorted(maps.Keys(m)) }

@@ -133,8 +133,9 @@ var (
 	// order, and only these credentials are read: import's provider.go
 	// takes clientID and clientSecret for Trakt (the device flow writes the
 	// tokens itself), token and an optional clientID for Plex, apiKey for
-	// MDBList; TMDB, StevenLu, IMDb CSV, custom and *arr lists need none.
-	importListProviders = []string{"trakt", "plex", "tmdb", "mdblist", "stevenLu", "imdbCSV", "custom", "arr"}
+	// MDBList; TMDB, StevenLu, IMDb CSV, custom, *arr and Letterboxd lists
+	// need none.
+	importListProviders = []string{"trakt", "plex", "tmdb", "mdblist", "stevenLu", "imdbCSV", "custom", "arr", "letterboxd"}
 )
 
 var kinds = []Kind{
@@ -289,6 +290,7 @@ var kinds = []Kind{
 				{Value: "stevenLu", Label: "StevenLu popular movies"},
 				{Value: "imdbCSV", Label: "IMDb CSV (from a config map)"},
 				{Value: "custom", Label: "Custom URL"},
+				{Value: "letterboxd", Label: "Letterboxd list or watchlist"},
 				{Value: "arr", Label: "Another Clustarr or compatible instance"},
 			},
 			ReadOnlyOnEdit: true,
@@ -308,6 +310,7 @@ var kinds = []Kind{
 			{Title: "IMDb CSV", When: whenProvider("imdbCSV"), Paths: []string{"imdbCSV.configMapRef.name"}},
 			{Title: "Custom", When: whenProvider("custom"), Paths: []string{"custom.url", "custom.format"}},
 			{Title: "Other instance", When: whenProvider("arr"), Paths: []string{"arr.baseURL", "arr.kind"}},
+			{Title: "Letterboxd", When: whenProvider("letterboxd"), Help: "A public list or watchlist, read from its pages: films only. The first sync reads each film's page for its TMDB id, one page every 5 seconds (250 films take about 21 minutes); later syncs read only the films new to the list.", Paths: []string{"letterboxd.url"}},
 			{Title: "Credentials", When: whenProvider("trakt", "plex", "mdblist"), Paths: []string{"secretRef"}},
 			{Title: "Defaults", Help: "What an added item gets; a library above sets its own root folder and quality profile.", Paths: []string{
 				"defaults.qualityProfileRef", "defaults.rootFolderRef", "defaults.delayProfileRef", "defaults.monitored", "defaults.monitorNewItems",
@@ -322,7 +325,7 @@ var kinds = []Kind{
 		// kind of item takes.
 		OptionsWhen: map[string]map[string]*When{"kinds": {
 			"movie":     unless("arr.kind", "sonarr", "lidarr", "readarr"),
-			"series":    and(unless("__choice.provider", "stevenLu"), unless("arr.kind", "radarr", "lidarr", "readarr")),
+			"series":    and(unless("__choice.provider", "stevenLu", "letterboxd"), unless("arr.kind", "radarr", "lidarr", "readarr")),
 			"album":     and(whenProvider("custom", "arr"), unless("arr.kind", "radarr", "sonarr", "readarr")),
 			"book":      and(whenProvider("custom", "arr"), unless("arr.kind", "radarr", "sonarr", "lidarr")),
 			"audiobook": and(whenProvider("custom", "arr"), unless("arr.kind", "radarr", "sonarr", "lidarr")),
@@ -335,6 +338,7 @@ var kinds = []Kind{
 			"mdblist.url":                  whenProvider("mdblist"),
 			"imdbCSV.configMapRef.name":    whenProvider("imdbCSV"),
 			"custom.url":                   whenProvider("custom"),
+			"letterboxd.url":               whenProvider("letterboxd"),
 			"arr.baseURL":                  whenProvider("arr"),
 			"arr.kind":                     whenProvider("arr"),
 			"trakt.username":               when("trakt.listType", "watchlist", "list", "collection"),
@@ -359,7 +363,7 @@ var kinds = []Kind{
 		},
 		Labels: map[string]string{
 			"kinds": "Kinds", "imdbCSV.configMapRef.name": "Config map name",
-			"tmdb.listID": "List ID", "tmdb.discover": "Discover parameters", "mdblist.url": "List URL", "custom.url": "List URL", "arr.baseURL": "Base URL",
+			"tmdb.listID": "List ID", "tmdb.discover": "Discover parameters", "mdblist.url": "List URL", "custom.url": "List URL", "letterboxd.url": "List URL", "arr.baseURL": "Base URL",
 			"libraries.movies.enabled": "Add movies", "libraries.movies.rootFolderRef": "Movies root folder", "libraries.movies.qualityProfileRef": "Movies quality profile",
 			"libraries.tv.enabled": "Add TV shows", "libraries.tv.rootFolderRef": "TV Shows root folder", "libraries.tv.qualityProfileRef": "TV Shows quality profile",
 			"libraries.anime.enabled": "Add anime", "libraries.anime.rootFolderRef": "Anime root folder", "libraries.anime.qualityProfileRef": "Anime quality profile",

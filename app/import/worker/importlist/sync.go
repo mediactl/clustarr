@@ -57,7 +57,13 @@ func (w *Worker) snapshot(ctx context.Context, il *catalogv1alpha1.ImportList) s
 		}},
 	}
 	tokens := ReadOnlyTokens{Reader: importliststate.NewTokenReader(w.reader(), il)}
-	opts := ProviderOptions{HTTPClient: w.HTTPClient, TraktBaseURL: w.TraktBaseURL, PlexBaseURL: w.PlexBaseURL}
+	opts := ProviderOptions{
+		HTTPClient: w.HTTPClient, TraktBaseURL: w.TraktBaseURL, PlexBaseURL: w.PlexBaseURL,
+		LetterboxdLimiter: w.LetterboxdLimiter,
+	}
+	if w.Bus != nil {
+		opts.LetterboxdStore = kvFilms{kv: w.Bus.KV(events.BucketImportList), key: importliststate.LetterboxdFilmsKey(string(il.UID))}
+	}
 	var errs []error
 	for _, k := range il.Spec.Kinds {
 		kind := commonv1.MediaKind(k)

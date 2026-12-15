@@ -64,6 +64,8 @@ type ImportListSpecApplyConfiguration struct {
 	Custom *CustomListApplyConfiguration `json:"custom,omitempty"`
 	// Arr follows the library of another *arr instance.
 	Arr *ArrListApplyConfiguration `json:"arr,omitempty"`
+	// Letterboxd follows a public list or watchlist on letterboxd.com.
+	Letterboxd *LetterboxdListApplyConfiguration `json:"letterboxd,omitempty"`
 	// Defaults are applied to every catalog item this list adds.
 	Defaults *ListDefaultsApplyConfiguration `json:"defaults,omitempty"`
 	// Libraries sort the films and series the list adds into Movies, TV
@@ -186,6 +188,14 @@ func (b *ImportListSpecApplyConfiguration) WithCustom(value *CustomListApplyConf
 // If called multiple times, the Arr field is set to the value of the last call.
 func (b *ImportListSpecApplyConfiguration) WithArr(value *ArrListApplyConfiguration) *ImportListSpecApplyConfiguration {
 	b.Arr = value
+	return b
+}
+
+// WithLetterboxd sets the Letterboxd field in the declarative configuration to the given value
+// and returns the receiver, so that objects can be built by chaining "With" function invocations.
+// If called multiple times, the Letterboxd field is set to the value of the last call.
+func (b *ImportListSpecApplyConfiguration) WithLetterboxd(value *LetterboxdListApplyConfiguration) *ImportListSpecApplyConfiguration {
+	b.Letterboxd = value
 	return b
 }
 

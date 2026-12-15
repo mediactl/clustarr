@@ -3053,6 +3053,9 @@ var schemaYAML = typed.YAMLObject(`types:
           elementType:
             scalar: string
           elementRelationship: atomic
+    - name: letterboxd
+      type:
+        namedType: com.github.mediactl.clustarr.api.catalog.v1alpha1.LetterboxdList
     - name: libraries
       type:
         namedType: com.github.mediactl.clustarr.api.catalog.v1alpha1.ListLibraries
@@ -3309,6 +3312,12 @@ var schemaYAML = typed.YAMLObject(`types:
       type:
         scalar: string
     - name: volume
+      type:
+        scalar: string
+- name: com.github.mediactl.clustarr.api.catalog.v1alpha1.LetterboxdList
+  map:
+    fields:
+    - name: url
       type:
         scalar: string
 - name: com.github.mediactl.clustarr.api.catalog.v1alpha1.LibraryScan

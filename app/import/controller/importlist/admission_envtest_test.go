@@ -61,6 +61,9 @@ func TestAdmissionMatchesYieldableKinds(t *testing.T) {
 		"custom": func(s *catalogv1alpha1.ImportListSpec) {
 			s.Custom = &catalogv1alpha1.CustomList{URL: "http://c/l.json"}
 		},
+		"letterboxd": func(s *catalogv1alpha1.ImportListSpec) {
+			s.Letterboxd = &catalogv1alpha1.LetterboxdList{URL: "https://letterboxd.com/official/list/top-250-animated-films/"}
+		},
 	}
 	for _, kind := range []catalogv1alpha1.ArrKind{
 		catalogv1alpha1.ArrKindRadarr, catalogv1alpha1.ArrKindSonarr, catalogv1alpha1.ArrKindLidarr,
@@ -135,6 +138,41 @@ func TestAdmissionRefusesAnAnimeProfileWithoutItsRootFolder(t *testing.T) {
 			}
 			require.Error(t, err)
 			require.Contains(t, err.Error(), "libraries.anime names a quality profile only with its root folder")
+		})
+	}
+}
+
+// A Letterboxd list's url is a list's or a watchlist's page on
+// letterboxd.com: a film's page, another site or a list's own page 2 is
+// refused at admission.
+func TestAdmissionTakesOnlyALetterboxdListsAddress(t *testing.T) {
+	c := requireEnvtest(t)
+	ctx := context.Background()
+	for url, ok := range map[string]bool{
+		"https://letterboxd.com/official/list/top-250-animated-films/":        true,
+		"https://letterboxd.com/official/list/top-250-animated-films":         true,
+		"https://letterboxd.com/dave/watchlist/":                              true,
+		"https://letterboxd.com/film/spirited-away/":                          false,
+		"https://letterboxd.com/official/list/top-250-animated-films/page/2/": false,
+		"http://letterboxd.com/dave/watchlist/":                               false,
+		"https://letterboxdXcom/dave/watchlist/":                              false,
+		"https://mdblist.com/lists/appkins-so3yo0/criterion-collection/json":  false,
+	} {
+		t.Run(url, func(t *testing.T) {
+			il := &catalogv1alpha1.ImportList{
+				Name: "letterboxd-probe", Namespace: "default",
+				Spec: catalogv1alpha1.ImportListSpec{
+					Kinds: []string{"movie"}, Letterboxd: &catalogv1alpha1.LetterboxdList{URL: url},
+					Defaults: catalogv1alpha1.ListDefaults{QualityProfileRef: "q", RootFolderRef: "r"},
+				},
+			}
+			err := c.Create(ctx, il, client.DryRunAll)
+			if ok {
+				require.NoError(t, err)
+				return
+			}
+			require.Error(t, err)
+			require.Contains(t, err.Error(), "url is a letterboxd.com list or watchlist")
 		})
 	}
 }

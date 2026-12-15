@@ -36,6 +36,7 @@ import (
 	"github.com/mediactl/clustarr/pkg/importlist/arr"
 	"github.com/mediactl/clustarr/pkg/importlist/custom"
 	"github.com/mediactl/clustarr/pkg/importlist/imdbcsv"
+	"github.com/mediactl/clustarr/pkg/importlist/letterboxd"
 	"github.com/mediactl/clustarr/pkg/importlist/mdblist"
 	"github.com/mediactl/clustarr/pkg/importlist/plex"
 	"github.com/mediactl/clustarr/pkg/importlist/stevenlu"
@@ -98,6 +99,14 @@ type ProviderOptions struct {
 	// PlexBaseURL overrides Plex Discover's base URL. Empty means the
 	// production service.
 	PlexBaseURL string
+
+	// LetterboxdLimiter paces a Letterboxd list's requests; LetterboxdStore
+	// keeps what its films' pages said between syncs. Either may be nil.
+	LetterboxdLimiter letterboxd.Limiter
+	LetterboxdStore   letterboxd.Store
+
+	// LetterboxdBaseURL overrides letterboxd.com, for tests.
+	LetterboxdBaseURL string
 }
 
 // BuildProvider is pkg/importlist/config.go:112-115's "wiring a Config to a
@@ -223,6 +232,22 @@ func BuildProvider(
 			BaseURL: spec.Arr.BaseURL, Kind: pkgimportlist.ArrKind(spec.Arr.Kind),
 		}
 		return arr.New(name, kind, cfg), nil
+
+	case spec.Letterboxd != nil:
+		if kind != commonv1.MediaKindMovie {
+			return nil, fmt.Errorf("importlist: letterboxd covers movies only: %w", ErrUnsupportedProviderKind)
+		}
+		lbOpts := []letterboxd.Option{letterboxd.WithHTTPClient(httpClient)}
+		if opts.LetterboxdLimiter != nil {
+			lbOpts = append(lbOpts, letterboxd.WithLimiter(opts.LetterboxdLimiter))
+		}
+		if opts.LetterboxdStore != nil {
+			lbOpts = append(lbOpts, letterboxd.WithStore(opts.LetterboxdStore))
+		}
+		if opts.LetterboxdBaseURL != "" {
+			lbOpts = append(lbOpts, letterboxd.WithBaseURL(opts.LetterboxdBaseURL))
+		}
+		return letterboxd.New(name, pkgimportlist.LetterboxdConfig{URL: spec.Letterboxd.URL}, lbOpts...)
 
 	default:
 		// pkg/importlist.Config.Validate and the CRD's own CEL rule both

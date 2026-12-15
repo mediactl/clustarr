@@ -83,6 +83,12 @@ type CustomConfig struct {
 	Format CustomListFormat
 }
 
+// LetterboxdConfig configures a pkg/importlist/letterboxd.List.
+type LetterboxdConfig struct {
+	// URL is the list's or watchlist's address on letterboxd.com.
+	URL string
+}
+
 // ArrKind is the *arr flavour an ArrConfig points at.
 type ArrKind string
 
@@ -114,14 +120,15 @@ type ArrConfig struct {
 // (Phase G/M6), not this package's — this package has no Kubernetes
 // dependency.
 type Config struct {
-	Trakt    *TraktConfig
-	Plex     *PlexConfig
-	Tmdb     *TmdbConfig
-	Mdblist  *MdblistConfig
-	StevenLu *StevenLuConfig
-	ImdbCSV  *ImdbCSVConfig
-	Custom   *CustomConfig
-	Arr      *ArrConfig
+	Trakt      *TraktConfig
+	Plex       *PlexConfig
+	Tmdb       *TmdbConfig
+	Mdblist    *MdblistConfig
+	StevenLu   *StevenLuConfig
+	ImdbCSV    *ImdbCSVConfig
+	Custom     *CustomConfig
+	Arr        *ArrConfig
+	Letterboxd *LetterboxdConfig
 }
 
 // ErrConfigExactlyOne is returned by Config.Validate when zero or more than
@@ -134,6 +141,7 @@ func (c Config) Validate() error {
 	for _, set := range []bool{
 		c.Trakt != nil, c.Plex != nil, c.Tmdb != nil, c.Mdblist != nil,
 		c.StevenLu != nil, c.ImdbCSV != nil, c.Custom != nil, c.Arr != nil,
+		c.Letterboxd != nil,
 	} {
 		if set {
 			n++
