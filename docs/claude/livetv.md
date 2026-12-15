@@ -81,6 +81,15 @@ else 1). An Xtream provider requires two fields:
 
 The tuner fetches three things from the panel:
 - the playlist, `<server>/get.php?username&password&output=ts&type=m3u_plus`;
+  a panel that answers it with a status other than 401/403 has its live
+  playlist read from `player_api.php`'s `get_live_categories` and
+  `get_live_streams` instead (`app/livetv/tuner/panelplaylist.go`, owner,
+  2026-12-14: STRONG8K answers every get.php HTTP 884, empty, whatever the
+  client). Each stream becomes the entry its m3u_plus line would be:
+  tvg-id `epg_channel_id`, group its category's name, URL
+  `/live/<u>/<p>/<id>.ts`, keyed by `m3u.FromEntries` as `Parse` keys. So a
+  channel's key does not depend on how the playlist was read. An empty
+  stream list is a failed fetch;
 - the guide, `xmltv.php`, unless `spec.guideURL` names another XMLTV
   (owner, 2026-10-27: argon-tv reads iptv-epg.org's US guide, 500 MB,
   13,025 channels, programmes with images and categories). `{username}`

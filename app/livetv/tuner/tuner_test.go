@@ -87,6 +87,12 @@ type provider struct {
 	failStreams atomic.Bool
 	// failExtra answers the extra guide (extraGuideURL) 500.
 	failExtra atomic.Bool
+	// refusePlaylist, when not 0, is the status get.php answers with an
+	// empty body: a panel that serves no M3U (STRONG8K's 884).
+	refusePlaylist atomic.Int32
+	// categories is the panel's live category list (player_api.php's
+	// get_live_categories), "[]" unset.
+	categories atomic.Pointer[string]
 }
 
 // extraGuide is an extra guide (spec.extraGuideURLs), served gzipped: x,
@@ -129,9 +135,13 @@ func newProvider(t *testing.T) *provider {
 		// The stream list is counted apart from the account, which shares
 		// its path.
 		streams := r.URL.Path == "/player_api.php" && r.URL.Query().Get("action") == "get_live_streams"
+		categories := r.URL.Path == "/player_api.php" && r.URL.Query().Get("action") == "get_live_categories"
 		hit := r.URL.Path
-		if streams {
+		switch {
+		case streams:
 			hit += "?streams"
+		case categories:
+			hit += "?categories"
 		}
 		c, _ := p.hits.LoadOrStore(hit, new(atomic.Int32))
 		c.(*atomic.Int32).Add(1)
@@ -147,6 +157,10 @@ func newProvider(t *testing.T) *provider {
 			}
 			if p.failPlaylist.Load() {
 				http.Error(w, "down", http.StatusInternalServerError)
+				return
+			}
+			if code := p.refusePlaylist.Load(); code != 0 {
+				w.WriteHeader(int(code))
 				return
 			}
 			if p.emptyPlaylist.Load() {
@@ -199,6 +213,12 @@ func newProvider(t *testing.T) *provider {
 				return
 			}
 			_, _ = w.Write(bytes.ReplaceAll(m3uBody, []byte("http://provider.example"), []byte(p.srv.URL)))
+		case categories:
+			body := "[]"
+			if v := p.categories.Load(); v != nil {
+				body = *v
+			}
+			_, _ = w.Write([]byte(body))
 		case streams:
 			if p.failStreams.Load() {
 				http.Error(w, "down", http.StatusInternalServerError)

@@ -102,6 +102,18 @@ func (c *countingReader) Read(p []byte) (int, error) {
 	return n, err
 }
 
+// FromEntries is a playlist of live entries read some other way than an
+// M3U (an Xtream panel's stream list, when the panel refuses its get.php),
+// each keyed as Parse keys it, so a channel keeps its key whichever way
+// its provider's playlist was read. It fails past MaxEntries, as Parse does.
+func FromEntries(entries []Entry) (Playlist, error) {
+	if len(entries) > MaxEntries {
+		return Playlist{}, ErrTooManyEntries
+	}
+	assignKeys(entries)
+	return Playlist{Entries: entries}, nil
+}
+
 // Parse reads an M3U playlist. It tolerates a BOM, CRLF line ends, unquoted
 // attributes, commas inside quoted values, blank lines and #EXTGRP, and
 // gives every entry its Key: "t:<tvg-id>" when the tvg-id is non-empty,
