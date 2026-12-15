@@ -297,3 +297,31 @@ func TestSignInWithPlex(t *testing.T) {
 	s.handleSignInCallback(w, r)
 	assert.Equal(t, http.StatusBadRequest, w.Code, "no sign-in was started here")
 }
+
+// TestSettingsLeadsToTheAccount: under the plex mode Settings opens with the
+// signed-in account's row, a whole-page link to /account (its own shell, so
+// never a boosted swap); with nobody signed in, as under anonymous, it has
+// none.
+func TestSettingsLeadsToTheAccount(t *testing.T) {
+	s := NewServer(t.Context(), Options{})
+	get := func(ctx context.Context) string {
+		r := httptest.NewRequest(http.MethodGet, "/settings", nil).WithContext(ctx)
+		w := httptest.NewRecorder()
+		s.handleSettings(w, r)
+		require.Equal(t, http.StatusOK, w.Code)
+		return w.Body.String()
+	}
+
+	signedIn := context.WithValue(t.Context(), principalKey{}, principal{auth.Session{AccountID: 1, Username: "boss", Role: auth.RoleAdmin}, false})
+	body := get(signedIn)
+	_, row, found := strings.Cut(body, "data-settings-account")
+	require.True(t, found, "no account row")
+	row, _, _ = strings.Cut(row, "</a>")
+	assert.Contains(t, body, `data-settings-group="Account"`)
+	assert.Contains(t, body, `href="/account"`)
+	assert.Contains(t, row, `hx-boost="false"`)
+	assert.Contains(t, row, "boss")
+	assert.Less(t, strings.Index(body, "data-settings-account"), strings.Index(body, `data-settings-kind="rootfolders"`), "the account comes first")
+
+	assert.NotContains(t, get(t.Context()), "data-settings-account")
+}
