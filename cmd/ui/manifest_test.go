@@ -145,3 +145,48 @@ func TestTheFormerLibraryTitlesReachTheUI(t *testing.T) {
 	require.True(t, former)
 	require.Equal(t, "TV Shows", now)
 }
+
+// TestThePlexSignInAndOPDSReachTheUI (2026-12-15 Plex sign-in design §4):
+// `ui.auth.mode: plex` renders the mode with the two keys from the generated
+// Secret and a client id, and `ui.opds.enabled` the OPDS root on the media
+// volume mounted read-only; the default renders neither.
+func TestThePlexSignInAndOPDSReachTheUI(t *testing.T) {
+	useUnreachableKubeconfig(t)
+	env := func(c corev1.Container) map[string]corev1.EnvVar {
+		out := map[string]corev1.EnvVar{}
+		for _, e := range c.Env {
+			out[e.Name] = e
+		}
+		return out
+	}
+
+	def := installtest.DecodeRendered(t, installtest.RenderChart(t))
+	c := uiContainer(t, uiDeployment(t, def.Deployments))
+	require.NotContains(t, env(c), "CLUSTARR_UI_SESSION_KEY")
+	for _, m := range c.VolumeMounts {
+		require.NotEqual(t, "/data", m.MountPath, "the default ui mounts no media")
+	}
+
+	rendered := installtest.RenderChart(t, "--set", "ui.auth.mode=plex", "--set", "ui.opds.enabled=true")
+	d := uiDeployment(t, installtest.DecodeRendered(t, rendered).Deployments)
+	c = uiContainer(t, d)
+	require.Contains(t, c.Args, "--auth-mode=plex")
+	require.Contains(t, c.Args, "--opds-root=/data")
+	e := env(c)
+	for name, key := range map[string]string{"CLUSTARR_UI_SESSION_KEY": "sessionKey", "CLUSTARR_UI_OPDS_KEY": "opdsKey"} {
+		require.Contains(t, e, name)
+		require.Equal(t, "clustarr-ui-auth", e[name].ValueFrom.SecretKeyRef.Name)
+		require.Equal(t, key, e[name].ValueFrom.SecretKeyRef.Key)
+	}
+	require.NotEmpty(t, e["CLUSTARR_PLEX_CLIENT_ID"].Value)
+	require.Contains(t, c.VolumeMounts, corev1.VolumeMount{Name: "data", MountPath: "/data", ReadOnly: true})
+	var claim *corev1.PersistentVolumeClaimVolumeSource
+	for _, v := range d.Spec.Template.Spec.Volumes {
+		if v.Name == "data" {
+			claim = v.PersistentVolumeClaim
+		}
+	}
+	require.NotNil(t, claim)
+	require.True(t, claim.ReadOnly)
+	require.Contains(t, string(rendered), "name: clustarr-ui-auth", "the keys' Secret is rendered")
+}

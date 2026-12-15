@@ -28,6 +28,7 @@ import (
 	"unicode"
 
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/fieldmaskpb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/mediactl/clustarr/pkg/data/pb"
@@ -109,7 +110,7 @@ func (a *Actions) UpdatePlexUser(ctx context.Context, name string, generation in
 	msg := proto.Clone(u).(*pb.PlexUser)
 	msg.Id, msg.Generation = name, generation
 	_, err := ask(ctx, a, "UpdatePlexUser", plexUserService, func(ctx context.Context, s pb.PlexUserServiceClient) (*pb.PlexUser, error) {
-		return s.UpdatePlexUser(ctx, &pb.UpdatePlexUserRequest{PlexUser: msg})
+		return s.UpdatePlexUser(ctx, &pb.UpdatePlexUserRequest{PlexUser: msg, UpdateMask: &fieldmaskpb.FieldMask{Paths: userEditorFields}})
 	})
 	if err == nil {
 		logging.FromContext(ctx).Info("ui action: Plex user updated", "name", name)
@@ -244,10 +245,55 @@ func (a *Actions) UpdatePlexSharing(ctx context.Context, name string, generation
 	}
 	msg := &pb.PlexSharing{Id: name, Generation: generation, Defaults: defaults}
 	_, err := ask(ctx, a, "UpdatePlexSharing", plexSharingService, func(ctx context.Context, s pb.PlexSharingServiceClient) (*pb.PlexSharing, error) {
-		return s.UpdatePlexSharing(ctx, &pb.UpdatePlexSharingRequest{PlexSharing: msg})
+		return s.UpdatePlexSharing(ctx, &pb.UpdatePlexSharingRequest{PlexSharing: msg, UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"defaults"}}})
 	})
 	if err == nil {
 		logging.FromContext(ctx).Info("ui action: Plex sharing defaults updated", "name", name)
+	}
+	return err
+}
+
+// userEditorFields are the settings the user editor holds: an update from
+// it replaces these and keeps the rest -- the OPDS app password's
+// generation above all, which a reset alone raises (2026-12-15 Plex sign-in
+// design §2.4).
+var userEditorFields = []string{"account", "share", "expires", "invite", "admin"}
+
+// ResetAppPassword raises the OPDS app password generation of the account a
+// sign-in answered for: the PlexUser named "namespace/name", or, with none,
+// the owner's PlexSharing. Every password issued before stops working.
+func (a *Actions) ResetAppPassword(ctx context.Context, plexUser string) error {
+	if plexUser == "" {
+		_, err := ask(ctx, a, "ResetAppPassword", plexSharingService, func(ctx context.Context, s pb.PlexSharingServiceClient) (*pb.PlexSharing, error) {
+			ps, err := s.GetPlexSharing(ctx, &pb.GetPlexSharingRequest{Id: PlexSharingName})
+			if err != nil {
+				return nil, err
+			}
+			msg := &pb.PlexSharing{Id: PlexSharingName, Generation: ps.GetGeneration(), OpdsGeneration: ps.GetOpdsGeneration() + 1}
+			return s.UpdatePlexSharing(ctx, &pb.UpdatePlexSharingRequest{PlexSharing: msg, UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"opds_generation"}}})
+		})
+		if err == nil {
+			logging.FromContext(ctx).InfoContext(ctx, "ui action: the owner's app password reset")
+		}
+		return err
+	}
+	_, name, ok := strings.Cut(plexUser, "/")
+	if !ok {
+		return fmt.Errorf("%w: %q is not namespace/name", ErrInvalid, plexUser)
+	}
+	if err := validName(name); err != nil {
+		return err
+	}
+	_, err := ask(ctx, a, "ResetAppPassword", plexUserService, func(ctx context.Context, s pb.PlexUserServiceClient) (*pb.PlexUser, error) {
+		u, err := s.GetPlexUser(ctx, &pb.GetPlexUserRequest{Id: name})
+		if err != nil {
+			return nil, err
+		}
+		msg := &pb.PlexUser{Id: name, Generation: u.GetGeneration(), OpdsGeneration: u.GetOpdsGeneration() + 1}
+		return s.UpdatePlexUser(ctx, &pb.UpdatePlexUserRequest{PlexUser: msg, UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"opds_generation"}}})
+	})
+	if err == nil {
+		logging.FromContext(ctx).InfoContext(ctx, "ui action: a user's app password reset", "name", name)
 	}
 	return err
 }

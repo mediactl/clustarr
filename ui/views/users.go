@@ -137,8 +137,11 @@ type UserEditor struct {
 	Invite  string
 	// Expires is the end date, yyyy-mm-dd; "" is none.
 	Expires string
-	Share   ShareEditor
-	Error   string
+	// Admin lets the user sign in with the owner's rights (2026-12-15 Plex
+	// sign-in design §2.2).
+	Admin bool
+	Share ShareEditor
+	Error string
 }
 
 // InviteEditor is the editor of a new or existing PlexInvite.

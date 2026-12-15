@@ -28,6 +28,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/mediactl/clustarr/internal/cli"
+	plexauth "github.com/mediactl/clustarr/pkg/auth/plex"
 	"github.com/mediactl/clustarr/pkg/busconn"
 	"github.com/mediactl/clustarr/pkg/events/s3blobs"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
@@ -88,9 +89,10 @@ func NewCommandWith(run RunFunc) *cobra.Command {
 	root, lo, to := cli.NewRoot("ui", "Server-rendered web UI",
 		"ui is the server-rendered web UI (templ + htmx + SSE): it never writes status and\n"+
 			"owns no CRD of its own. Its authentication mode is chosen explicitly with\n"+
-			"--auth-mode and it refuses to serve without one; the only mode, anonymous,\n"+
-			"serves every request without a login and must sit behind ingress\n"+
-			"authentication (design amendment §A3.5).")
+			"--auth-mode and it refuses to serve without one: anonymous serves every\n"+
+			"request without a login and must sit behind ingress authentication (design\n"+
+			"amendment §A3.5); plex signs people in with their plex.tv account and serves\n"+
+			"OPDS readers an app password (2026-12-15 Plex sign-in design).")
 	root.Args = cobra.NoArgs
 	// The ui registers no Prometheus collectors and serves no /metrics
 	// (§3.2): its process setup is the umask alone.
@@ -112,6 +114,8 @@ func NewCommandWith(run RunFunc) *cobra.Command {
 	var metricsURL string
 	var metricsBindAddress string
 	var pprofBindAddress string
+	var plexClientID, opdsRoot string
+	var insecureCookies bool
 
 	fs := root.Flags()
 	fs.StringVar(&bindAddress, "bind-address", ui.DefaultBindAddress,
@@ -124,9 +128,19 @@ func NewCommandWith(run RunFunc) *cobra.Command {
 		"Address net/http/pprof is served on, apart from --bind-address: loopback by default, "+
 			"reached through kubectl port-forward. Empty serves none.")
 	fs.StringVar(&authMode, "auth-mode", "",
-		"Authentication mode, chosen explicitly: ui refuses to serve without one. The only mode is "+
-			"anonymous, which serves every request without a login and must sit behind ingress "+
-			"authentication (design amendment §A3.5).")
+		"Authentication mode, chosen explicitly: ui refuses to serve without one. anonymous serves every "+
+			"request without a login and must sit behind ingress authentication (design amendment §A3.5); "+
+			"plex signs people in with plex.tv: the server's owner and the PlexUsers marked admin use every page, "+
+			"a PlexUser whose share allows downloads reads books and comics over OPDS. plex needs $"+
+			cli.EnvUISessionKey+" and $"+cli.EnvUIOPDSKey+" (32 bytes or more each).")
+	fs.StringVar(&plexClientID, "plex-client-id", cli.EnvOr(cli.EnvPlexClientID, "clustarr"),
+		"The X-Plex-Client-Identifier the plex sign-in names this install with: the same on every replica "+
+			"and restart. Defaults to $"+cli.EnvPlexClientID+".")
+	fs.StringVar(&opdsRoot, "opds-root", cli.EnvOr(cli.EnvOPDSRoot, ""),
+		"Where the media volume is mounted, read-only: /opds serves the books' and comics' files under it. "+
+			"Empty serves no OPDS. Defaults to $"+cli.EnvOPDSRoot+".")
+	fs.BoolVar(&insecureCookies, "insecure-cookies", false,
+		"Leave the Secure attribute off the sign-in cookies, for a ui reached over plain HTTP in development.")
 	fs.StringVar(&natsURL, "nats-url", cli.EnvOr(cli.EnvNATSURL, busconn.DefaultNATSURL),
 		"JetStream endpoint ui reads artwork from (GET /art): one NATS URL or a comma-separated pool. "+
 			"Defaults to $"+cli.EnvNATSURL+". ui never "+
@@ -186,6 +200,14 @@ func NewCommandWith(run RunFunc) *cobra.Command {
 		if err != nil {
 			return err
 		}
+		sessionKey, err := authKey(cli.EnvUISessionKey)
+		if err != nil {
+			return err
+		}
+		opdsKey, err := authKey(cli.EnvUIOPDSKey)
+		if err != nil {
+			return err
+		}
 		pathMappings := make([]trailers.PathMapping, 0, len(plexPathMaps))
 		for _, s := range plexPathMaps {
 			m, err := trailers.ParsePathMapping(s)
@@ -216,27 +238,32 @@ func NewCommandWith(run RunFunc) *cobra.Command {
 			MetricsBindAddress: metricsBindAddress,
 			PprofBindAddress:   pprofBindAddress,
 			AuthMode:           ui.AuthMode(authMode),
-			DataReady:          func() bool { return data == nil || data.Ready() },
-			Actions:            acts,
-			Data:               data,
-			Namespace:          namespace,
-			Artwork:            b.artwork,
-			LiveTV:             b.liveTV,
-			ArtworkPublicURL:   artworkPublicURL,
-			ServiceWorker:      serviceWorker,
-			MetadataSearch:     b.search,
-			MetadataLookup:     b.lookup,
-			PlexExtended:       b.extended,
-			PlexExtras:         b.extras,
-			PlexTrailer:        b.trailer,
-			ArtSigningKey:      signingKey,
-			Plex:               buildPlexOptions(plexProvider, externalURL, plexGUIDs, plexMusicProvider, pathMappings),
-			Metrics:            prom.New(metricsURL),
-			TransferProgress:   b.progress,
-			TranscodeProgress:  b.transcode,
-			ImportDetail:       b.imports,
-			Logging:            *lo,
-			Tracing:            tracing,
+			Auth: &ui.AuthOptions{
+				SessionKey: sessionKey, OPDSKey: opdsKey, Insecure: insecureCookies,
+				Plex: &plexauth.Client{ClientID: plexClientID, Product: "clustarr"},
+			},
+			OPDSRoot:          opdsRoot,
+			DataReady:         func() bool { return data == nil || data.Ready() },
+			Actions:           acts,
+			Data:              data,
+			Namespace:         namespace,
+			Artwork:           b.artwork,
+			LiveTV:            b.liveTV,
+			ArtworkPublicURL:  artworkPublicURL,
+			ServiceWorker:     serviceWorker,
+			MetadataSearch:    b.search,
+			MetadataLookup:    b.lookup,
+			PlexExtended:      b.extended,
+			PlexExtras:        b.extras,
+			PlexTrailer:       b.trailer,
+			ArtSigningKey:     signingKey,
+			Plex:              buildPlexOptions(plexProvider, externalURL, plexGUIDs, plexMusicProvider, pathMappings),
+			Metrics:           prom.New(metricsURL),
+			TransferProgress:  b.progress,
+			TranscodeProgress: b.transcode,
+			ImportDetail:      b.imports,
+			Logging:           *lo,
+			Tracing:           tracing,
 		})
 	}
 	return root

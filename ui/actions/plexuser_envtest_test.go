@@ -92,6 +92,23 @@ func TestThePlexUserKindsAdmitWhatTheUsersPageWrites(t *testing.T) {
 		require.ErrorIs(t, a.UpdatePlexUser(ctx, got.Name, got.Generation, edited), actions.ErrConflict, "a stale generation is refused")
 	})
 
+	// An app password reset raises the generation alone, and a save from the
+	// editor -- which holds no generation -- keeps it (2026-12-15 Plex
+	// sign-in design §2.4): a revoked password never comes back.
+	t.Run("an app password reset outlives an edit", func(t *testing.T) {
+		u, err := a.CreatePlexUser(ctx, &pb.PlexUser{Account: "bob@example.com", Share: full})
+		require.NoError(t, err)
+		require.NoError(t, a.ResetAppPassword(ctx, ns+"/"+u.GetId()))
+		var got catalogv1alpha1.PlexUser
+		require.NoError(t, c.Get(ctx, client.ObjectKey{Namespace: ns, Name: u.GetId()}, &got))
+		assert.EqualValues(t, 1, got.Spec.OPDSGeneration)
+		assert.Equal(t, fullCR, got.Spec.Share, "a reset changes nothing else")
+		require.NoError(t, a.UpdatePlexUser(ctx, got.Name, got.Generation, &pb.PlexUser{Account: "bob@example.com", Share: full, Admin: true}))
+		require.NoError(t, c.Get(ctx, client.ObjectKey{Namespace: ns, Name: u.GetId()}, &got))
+		assert.EqualValues(t, 1, got.Spec.OPDSGeneration, "the editor keeps the generation")
+		assert.True(t, got.Spec.Admin, "the editor sets admin")
+	})
+
 	for name, tc := range map[string]struct {
 		share *pb.PlexShare
 		want  string
@@ -139,5 +156,12 @@ func TestThePlexUserKindsAdmitWhatTheUsersPageWrites(t *testing.T) {
 		require.NoError(t, a.UpdatePlexSharing(ctx, ps.Name, ps.Generation, full))
 		require.NoError(t, c.Get(ctx, client.ObjectKey{Namespace: ns, Name: actions.PlexSharingName}, &ps))
 		assert.Equal(t, fullCR, ps.Spec.Defaults)
+
+		require.NoError(t, a.ResetAppPassword(ctx, ""), "the owner's is the sharing's")
+		require.NoError(t, c.Get(ctx, client.ObjectKey{Namespace: ns, Name: actions.PlexSharingName}, &ps))
+		assert.EqualValues(t, 1, ps.Spec.OPDSGeneration)
+		require.NoError(t, a.UpdatePlexSharing(ctx, ps.Name, ps.Generation, &pb.PlexShare{AllowDownloads: true}))
+		require.NoError(t, c.Get(ctx, client.ObjectKey{Namespace: ns, Name: actions.PlexSharingName}, &ps))
+		assert.EqualValues(t, 1, ps.Spec.OPDSGeneration, "the defaults editor keeps the owner's generation")
 	})
 }

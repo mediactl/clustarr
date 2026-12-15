@@ -431,6 +431,9 @@ spec:
         {{- if eq (toString .Values.ui.serviceWorker) "false" }}
         {{- $uiArgs = append $uiArgs "--service-worker=false" }}
         {{- end }}
+        {{- if .Values.ui.opds.enabled }}
+        {{- $uiArgs = append $uiArgs "--opds-root=/data" }}
+        {{- end }}
         args:
           {{- toYaml $uiArgs | nindent 8 }}
         env:
@@ -480,6 +483,22 @@ spec:
             secretKeyRef:
               name: {{ include "clustarr.fullname" $ }}-ui-art-signing-key
               key: key
+        {{- if eq .Values.ui.auth.mode "plex" }}
+        # The plex sign-in's keys (templates/ui-auth.yaml) and the client id
+        # plex.tv knows this install by, the same on every replica.
+        - name: CLUSTARR_UI_SESSION_KEY
+          valueFrom:
+            secretKeyRef:
+              name: {{ include "clustarr.fullname" $ }}-ui-auth
+              key: sessionKey
+        - name: CLUSTARR_UI_OPDS_KEY
+          valueFrom:
+            secretKeyRef:
+              name: {{ include "clustarr.fullname" $ }}-ui-auth
+              key: opdsKey
+        - name: CLUSTARR_PLEX_CLIENT_ID
+          value: {{ default (printf "clustarr-%s-%s" .Release.Namespace .Release.Name) .Values.ui.auth.plexClientID | quote }}
+        {{- end }}
         ports:
         - name: http
           containerPort: 8080
@@ -509,6 +528,13 @@ spec:
         volumeMounts:
         - name: tmp
           mountPath: /tmp
+        {{- if .Values.ui.opds.enabled }}
+        # OPDS serves the books' and comics' files: the media volume, read
+        # only (2026-12-15 Plex sign-in design §3).
+        - name: data
+          mountPath: /data
+          readOnly: true
+        {{- end }}
         {{- include "clustarr.loggingMount" $ | nindent 8 }}
       {{- with (include "clustarr.placement" (dict "root" $ "values" $uiValues "component" "ui") | trim) }}
       {{- . | nindent 6 }}
@@ -516,5 +542,11 @@ spec:
       volumes:
       - name: tmp
         emptyDir: {}
+      {{- if .Values.ui.opds.enabled }}
+      - name: data
+        persistentVolumeClaim:
+          claimName: {{ $dataClaim }}
+          readOnly: true
+      {{- end }}
       {{- include "clustarr.loggingVolume" $ | nindent 6 }}
 {{- end }}

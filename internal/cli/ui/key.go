@@ -41,3 +41,17 @@ func artSigningKey() ([]byte, error) {
 	}
 	return []byte(v), nil
 }
+
+// authKey returns a --auth-mode=plex key from env, or nil when it is unset
+// (ui.Options.Validate refuses the mode without one); a key too short to
+// sign with is a startup error.
+func authKey(env string) ([]byte, error) {
+	v := os.Getenv(env)
+	if v == "" {
+		return nil, nil
+	}
+	if len(v) < MinArtSigningKeyBytes {
+		return nil, fmt.Errorf("$%s is %d bytes; it must be at least %d", env, len(v), MinArtSigningKeyBytes)
+	}
+	return []byte(v), nil
+}
