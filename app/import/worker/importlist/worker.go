@@ -43,12 +43,21 @@ import (
 // app/import/worker/rescan's own default for the same call.
 const defaultMetadataTimeout = 10 * time.Second
 
+// heartbeatInterval is how often a running sync tells the broker it still
+// holds its task. The consumer's Heartbeat asks only for the fetch's idle
+// heartbeats, and it has no HandlerTimeout for the bus to beat by, so a
+// sync past BackOff[0] (5 minutes) was handed out again while it ran: two
+// syncs of one Letterboxd list side by side, each spending the other's
+// requests (talos, 2026-12-15).
+const heartbeatInterval = 20 * time.Second
+
 // letterboxdInterval is the pace of every request to letterboxd.com, shared
-// by every Letterboxd list this agent syncs: its Cloudflare answered about
-// fifteen requests in ten minutes with a five-minute 429 (2026-12-15). A
-// list's first sync reads one page per film, 250 films about 21 minutes;
-// the consumer's heartbeat keeps the task.
-const letterboxdInterval = 5 * time.Second
+// by every Letterboxd list this agent syncs. At one each 5 seconds its
+// Cloudflare answered the tenth request with a five-minute 429 (talos,
+// 2026-12-15); the reader slows further after each 429. A list's first
+// sync reads one page per film, 250 films an hour or more; keepAlive keeps
+// the task.
+const letterboxdInterval = 15 * time.Second
 
 // Worker handles clustarr.work.import.list.* messages: one message is one
 // ImportList's sync, across every catalog kind its spec.kinds names. It
@@ -83,6 +92,10 @@ type Worker struct {
 	// MetadataTimeout bounds one id-resolve RPC. Zero means
 	// defaultMetadataTimeout.
 	MetadataTimeout time.Duration
+
+	// HeartbeatEvery is how often a running sync sends InProgress; zero
+	// means heartbeatInterval.
+	HeartbeatEvery time.Duration
 
 	// LetterboxdLimiter paces requests to letterboxd.com across every
 	// sync. Nil means unpaced (tests).
@@ -174,7 +187,8 @@ func (w *Worker) Handle(ctx context.Context, m events.Message) error {
 		return nil
 	}
 
-	snap := w.snapshot(ctx, &il)
+	var snap schema.ListSnapshot
+	w.keepAlive(ctx, m, func() { snap = w.snapshot(ctx, &il) })
 	if err := writeSnapshot(ctx, w.Bus.KV(events.BucketImportList), snap); err != nil {
 		return fmt.Errorf("importlist: write snapshot: %w", err)
 	}
@@ -190,4 +204,36 @@ func (w *Worker) Handle(ctx context.Context, m events.Message) error {
 		log.Info("importlist: sync reported", "kinds", len(snap.Kinds), "listed", listed)
 	}
 	return nil
+}
+
+// keepAlive runs step, sending InProgress every HeartbeatEvery (or
+// heartbeatInterval) until it returns. A failed beat is logged: the sync's
+// own outcome decides.
+func (w *Worker) keepAlive(ctx context.Context, m events.Message, step func()) {
+	every := w.HeartbeatEvery
+	if every <= 0 {
+		every = heartbeatInterval
+	}
+	done := make(chan struct{})
+	stopped := make(chan struct{})
+	go func() {
+		defer close(stopped)
+		t := time.NewTicker(every)
+		defer t.Stop()
+		for {
+			select {
+			case <-done:
+				return
+			case <-ctx.Done():
+				return
+			case <-t.C:
+				if err := m.InProgress(ctx); err != nil {
+					logging.FromContext(ctx).WarnContext(ctx, "importlist: a heartbeat during a sync failed", "err", err)
+				}
+			}
+		}
+	}()
+	step()
+	close(done)
+	<-stopped
 }

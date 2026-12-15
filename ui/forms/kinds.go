@@ -310,7 +310,7 @@ var kinds = []Kind{
 			{Title: "IMDb CSV", When: whenProvider("imdbCSV"), Paths: []string{"imdbCSV.configMapRef.name"}},
 			{Title: "Custom", When: whenProvider("custom"), Paths: []string{"custom.url", "custom.format"}},
 			{Title: "Other instance", When: whenProvider("arr"), Paths: []string{"arr.baseURL", "arr.kind"}},
-			{Title: "Letterboxd", When: whenProvider("letterboxd"), Help: "A public list or watchlist, read from its pages: films only. The first sync reads each film's page for its TMDB id, one page every 5 seconds (250 films take about 21 minutes); later syncs read only the films new to the list.", Paths: []string{"letterboxd.url"}},
+			{Title: "Letterboxd", When: whenProvider("letterboxd"), Help: "A public list or watchlist, read from its pages: films only. The first sync reads each film's page for its TMDB id, one page every 15 seconds and slower when Letterboxd asks (250 films take an hour or more, maybe over several syncs); later syncs read only the films new to the list.", Paths: []string{"letterboxd.url"}},
 			{Title: "Credentials", When: whenProvider("trakt", "plex", "mdblist"), Paths: []string{"secretRef"}},
 			{Title: "Defaults", Help: "What an added item gets; a library above sets its own root folder and quality profile.", Paths: []string{
 				"defaults.qualityProfileRef", "defaults.rootFolderRef", "defaults.delayProfileRef", "defaults.monitored", "defaults.monitorNewItems",
