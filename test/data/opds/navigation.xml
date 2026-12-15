@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom" xmlns:dc="http://purl.org/dc/terms/" xmlns:opds="http://opds-spec.org/2010/catalog" xmlns:opensearch="http://a9.com/-/spec/opensearch/1.1/" xmlns:pse="http://vaemendis.net/opds-pse/ns">
+  <id>urn:clustarr:opds:root</id>
+  <title>Clustarr</title>
+  <updated>2026-12-15T10:30:00Z</updated>
+  <icon>/favicon.ico</icon>
+  <link rel="self" type="application/atom+xml;profile=opds-catalog;kind=navigation" href="/opds"></link>
+  <link rel="start" type="application/atom+xml;profile=opds-catalog;kind=navigation" href="/opds"></link>
+  <link rel="search" type="application/opensearchdescription+xml" href="/opds/search.xml" title="Search"></link>
+  <entry>
+    <id>urn:clustarr:opds:comics</id>
+    <title>Comics</title>
+    <updated>2026-12-15T10:30:00Z</updated>
+    <content type="text">Comics &amp; &lt;graphic novels&gt;</content>
+    <link rel="subsection" type="application/atom+xml;profile=opds-catalog;kind=navigation" href="/opds/comics"></link>
+  </entry>
+</feed>

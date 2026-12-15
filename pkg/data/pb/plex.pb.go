@@ -2601,6 +2601,12 @@ type PlexUser struct {
 	Expires *timestamppb.Timestamp `protobuf:"bytes,4,opt,name=expires,proto3" json:"expires,omitempty"`
 	// invite is the invite the user joined by, if any.
 	Invite string `protobuf:"bytes,5,opt,name=invite,proto3" json:"invite,omitempty"`
+	// admin lets the user sign in to clustarr with the owner's rights while
+	// the share is Active (2026-12-15 Plex sign-in design §2.2).
+	Admin bool `protobuf:"varint,6,opt,name=admin,proto3" json:"admin,omitempty"`
+	// opds_generation is the generation of the user's OPDS app password;
+	// raising it revokes every password issued before (design §2.4).
+	OpdsGeneration int64 `protobuf:"varint,7,opt,name=opds_generation,json=opdsGeneration,proto3" json:"opds_generation,omitempty"`
 	// state is output only: the manager's.
 	State         *PlexUserState         `protobuf:"bytes,20,opt,name=state,proto3" json:"state,omitempty"`
 	CreatedAt     *timestamppb.Timestamp `protobuf:"bytes,30,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
@@ -2673,6 +2679,20 @@ func (x *PlexUser) GetInvite() string {
 		return x.Invite
 	}
 	return ""
+}
+
+func (x *PlexUser) GetAdmin() bool {
+	if x != nil {
+		return x.Admin
+	}
+	return false
+}
+
+func (x *PlexUser) GetOpdsGeneration() int64 {
+	if x != nil {
+		return x.OpdsGeneration
+	}
+	return 0
 }
 
 func (x *PlexUser) GetState() *PlexUserState {
@@ -3044,6 +3064,9 @@ type PlexSharing struct {
 	Id    string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
 	// defaults is the share a new user or invite is offered.
 	Defaults *PlexShare `protobuf:"bytes,2,opt,name=defaults,proto3" json:"defaults,omitempty"`
+	// opds_generation is the generation of the owner's OPDS app password
+	// (2026-12-15 Plex sign-in design §2.4).
+	OpdsGeneration int64 `protobuf:"varint,3,opt,name=opds_generation,json=opdsGeneration,proto3" json:"opds_generation,omitempty"`
 	// state is output only: the manager's.
 	State         *PlexSharingState      `protobuf:"bytes,20,opt,name=state,proto3" json:"state,omitempty"`
 	CreatedAt     *timestamppb.Timestamp `protobuf:"bytes,30,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
@@ -3095,6 +3118,13 @@ func (x *PlexSharing) GetDefaults() *PlexShare {
 		return x.Defaults
 	}
 	return nil
+}
+
+func (x *PlexSharing) GetOpdsGeneration() int64 {
+	if x != nil {
+		return x.OpdsGeneration
+	}
+	return 0
 }
 
 func (x *PlexSharing) GetState() *PlexSharingState {
@@ -3373,8 +3403,10 @@ type PlexSharingState struct {
 	Unmanaged          []*PlexUnmanagedUser   `protobuf:"bytes,5,rep,name=unmanaged,proto3" json:"unmanaged,omitempty"`
 	LastSyncedAt       *timestamppb.Timestamp `protobuf:"bytes,6,opt,name=last_synced_at,json=lastSyncedAt,proto3" json:"last_synced_at,omitempty"`
 	Conditions         []*Condition           `protobuf:"bytes,7,rep,name=conditions,proto3" json:"conditions,omitempty"`
-	unknownFields      protoimpl.UnknownFields
-	sizeCache          protoimpl.SizeCache
+	// owner_id is the plex.tv account id of the server's owner.
+	OwnerId       int64 `protobuf:"varint,8,opt,name=owner_id,json=ownerId,proto3" json:"owner_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *PlexSharingState) Reset() {
@@ -3454,6 +3486,13 @@ func (x *PlexSharingState) GetConditions() []*Condition {
 		return x.Conditions
 	}
 	return nil
+}
+
+func (x *PlexSharingState) GetOwnerId() int64 {
+	if x != nil {
+		return x.OwnerId
+	}
+	return 0
 }
 
 type GetPlexUserRequest struct {
@@ -4627,13 +4666,15 @@ const file_clustarr_v1_plex_proto_rawDesc = "" +
 	"\x0fallow_downloads\x18\x02 \x01(\bR\x0eallowDownloads\x12\"\n" +
 	"\rallow_live_tv\x18\x03 \x01(\bR\vallowLiveTv\x12.\n" +
 	"\x13allow_camera_upload\x18\x04 \x01(\bR\x11allowCameraUpload\x12A\n" +
-	"\frestrictions\x18\x05 \x01(\v2\x1d.clustarr.v1.PlexRestrictionsR\frestrictions\"\xd7\x02\n" +
+	"\frestrictions\x18\x05 \x01(\v2\x1d.clustarr.v1.PlexRestrictionsR\frestrictions\"\x96\x03\n" +
 	"\bPlexUser\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x18\n" +
 	"\aaccount\x18\x02 \x01(\tR\aaccount\x12,\n" +
 	"\x05share\x18\x03 \x01(\v2\x16.clustarr.v1.PlexShareR\x05share\x124\n" +
 	"\aexpires\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\aexpires\x12\x16\n" +
-	"\x06invite\x18\x05 \x01(\tR\x06invite\x120\n" +
+	"\x06invite\x18\x05 \x01(\tR\x06invite\x12\x14\n" +
+	"\x05admin\x18\x06 \x01(\bR\x05admin\x12'\n" +
+	"\x0fopds_generation\x18\a \x01(\x03R\x0eopdsGeneration\x120\n" +
 	"\x05state\x18\x14 \x01(\v2\x1a.clustarr.v1.PlexUserStateR\x05state\x129\n" +
 	"\n" +
 	"created_at\x18\x1e \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\x12\x18\n" +
@@ -4679,10 +4720,11 @@ const file_clustarr_v1_plex_proto_rawDesc = "" +
 	"\aversion\x18\x1f \x01(\tR\aversion\x12\x1e\n" +
 	"\n" +
 	"generation\x18  \x01(\x03R\n" +
-	"generation\"\xfb\x01\n" +
+	"generation\"\xa4\x02\n" +
 	"\vPlexSharing\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x122\n" +
-	"\bdefaults\x18\x02 \x01(\v2\x16.clustarr.v1.PlexShareR\bdefaults\x123\n" +
+	"\bdefaults\x18\x02 \x01(\v2\x16.clustarr.v1.PlexShareR\bdefaults\x12'\n" +
+	"\x0fopds_generation\x18\x03 \x01(\x03R\x0eopdsGeneration\x123\n" +
 	"\x05state\x18\x14 \x01(\v2\x1d.clustarr.v1.PlexSharingStateR\x05state\x129\n" +
 	"\n" +
 	"created_at\x18\x1e \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\x12\x18\n" +
@@ -4708,7 +4750,7 @@ const file_clustarr_v1_plex_proto_rawDesc = "" +
 	"\x05thumb\x18\x05 \x01(\tR\x05thumb\x12\x12\n" +
 	"\x04home\x18\x06 \x01(\bR\x04home\x12\x14\n" +
 	"\x05state\x18\a \x01(\tR\x05state\x12,\n" +
-	"\x05share\x18\b \x01(\v2\x16.clustarr.v1.PlexShareR\x05share\"\x82\x03\n" +
+	"\x05share\x18\b \x01(\v2\x16.clustarr.v1.PlexShareR\x05share\"\x9d\x03\n" +
 	"\x10PlexSharingState\x12/\n" +
 	"\x13observed_generation\x18\x01 \x01(\x03R\x12observedGeneration\x127\n" +
 	"\x06server\x18\x02 \x01(\v2\x1f.clustarr.v1.PlexServerIdentityR\x06server\x12\x14\n" +
@@ -4718,7 +4760,8 @@ const file_clustarr_v1_plex_proto_rawDesc = "" +
 	"\x0elast_synced_at\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\flastSyncedAt\x126\n" +
 	"\n" +
 	"conditions\x18\a \x03(\v2\x16.clustarr.v1.ConditionR\n" +
-	"conditions\"$\n" +
+	"conditions\x12\x19\n" +
+	"\bowner_id\x18\b \x01(\x03R\aownerId\"$\n" +
 	"\x12GetPlexUserRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\"R\n" +
 	"\x14ListPlexUsersRequest\x12\x1b\n" +

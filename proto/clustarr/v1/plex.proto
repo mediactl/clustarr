@@ -407,6 +407,12 @@ message PlexUser {
   google.protobuf.Timestamp expires = 4;
   // invite is the invite the user joined by, if any.
   string invite = 5;
+  // admin lets the user sign in to clustarr with the owner's rights while
+  // the share is Active (2026-12-15 Plex sign-in design §2.2).
+  bool admin = 6;
+  // opds_generation is the generation of the user's OPDS app password;
+  // raising it revokes every password issued before (design §2.4).
+  int64 opds_generation = 7;
 
   // state is output only: the manager's.
   PlexUserState state = 20;
@@ -468,6 +474,9 @@ message PlexSharing {
   string id = 1;
   // defaults is the share a new user or invite is offered.
   PlexShare defaults = 2;
+  // opds_generation is the generation of the owner's OPDS app password
+  // (2026-12-15 Plex sign-in design §2.4).
+  int64 opds_generation = 3;
 
   // state is output only: the manager's.
   PlexSharingState state = 20;
@@ -512,6 +521,8 @@ message PlexSharingState {
   repeated PlexUnmanagedUser unmanaged = 5;
   google.protobuf.Timestamp last_synced_at = 6;
   repeated Condition conditions = 7;
+  // owner_id is the plex.tv account id of the server's owner.
+  int64 owner_id = 8;
 }
 
 message GetPlexUserRequest {

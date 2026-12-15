@@ -26,6 +26,10 @@ package v1alpha1
 type PlexSharingSpecApplyConfiguration struct {
 	// Defaults are what a new user or invite starts with in the UI.
 	Defaults *PlexShareApplyConfiguration `json:"defaults,omitempty"`
+	// OPDSGeneration is the generation of the server owner's OPDS app
+	// password: raising it revokes every password issued before
+	// (2026-12-15 Plex sign-in design §2.4).
+	OPDSGeneration *int64 `json:"opdsGeneration,omitempty"`
 }
 
 // PlexSharingSpecApplyConfiguration constructs a declarative configuration of the PlexSharingSpec type for use with
@@ -39,5 +43,13 @@ func PlexSharingSpec() *PlexSharingSpecApplyConfiguration {
 // If called multiple times, the Defaults field is set to the value of the last call.
 func (b *PlexSharingSpecApplyConfiguration) WithDefaults(value *PlexShareApplyConfiguration) *PlexSharingSpecApplyConfiguration {
 	b.Defaults = value
+	return b
+}
+
+// WithOPDSGeneration sets the OPDSGeneration field in the declarative configuration to the given value
+// and returns the receiver, so that objects can be built by chaining "With" function invocations.
+// If called multiple times, the OPDSGeneration field is set to the value of the last call.
+func (b *PlexSharingSpecApplyConfiguration) WithOPDSGeneration(value int64) *PlexSharingSpecApplyConfiguration {
+	b.OPDSGeneration = &value
 	return b
 }

@@ -124,8 +124,10 @@ type Client struct {
 	PlexUsers       pb.PlexUserServiceClient
 	PlexInvites     pb.PlexInviteServiceClient
 	PlexSharings    pb.PlexSharingServiceClient
-	IptvProviders   pb.IptvProviderServiceClient
-	IptvChannels    pb.IptvChannelServiceClient
+	// Access answers what a plex.tv account may do (the ui's sign-in).
+	Access        pb.AccessServiceClient
+	IptvProviders pb.IptvProviderServiceClient
+	IptvChannels  pb.IptvChannelServiceClient
 
 	// Events is the changes of all of the above, as they are made.
 	Events pb.EventServiceClient
@@ -208,6 +210,7 @@ func Dial(target string, o Options) (*Client, error) {
 		PlexUsers:          pb.NewPlexUserServiceClient(conn),
 		PlexInvites:        pb.NewPlexInviteServiceClient(conn),
 		PlexSharings:       pb.NewPlexSharingServiceClient(conn),
+		Access:             pb.NewAccessServiceClient(conn),
 		IptvProviders:      pb.NewIptvProviderServiceClient(conn),
 		IptvChannels:       pb.NewIptvChannelServiceClient(conn),
 		Events:             pb.NewEventServiceClient(conn),

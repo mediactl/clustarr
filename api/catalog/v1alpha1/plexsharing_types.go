@@ -30,6 +30,13 @@ type PlexSharingSpec struct {
 	// Defaults are what a new user or invite starts with in the UI.
 	// +optional
 	Defaults PlexShare `json:"defaults,omitempty"`
+
+	// OPDSGeneration is the generation of the server owner's OPDS app
+	// password: raising it revokes every password issued before
+	// (2026-12-15 Plex sign-in design §2.4).
+	// +optional
+	// +kubebuilder:validation:Minimum=0
+	OPDSGeneration int64 `json:"opdsGeneration,omitempty"`
 }
 
 // PlexServerIdentity is the Plex server shared.
@@ -94,6 +101,11 @@ type PlexSharingStatus struct {
 	// Owner is the plex.tv account that owns the server, by username.
 	// +optional
 	Owner string `json:"owner,omitempty"`
+
+	// OwnerID is the plex.tv account id of the server's owner: who signs
+	// in to clustarr as its admin (2026-12-15 Plex sign-in design §2.2).
+	// +optional
+	OwnerID int64 `json:"ownerID,omitempty"`
 
 	// Libraries are the server's library sections.
 	// +optional

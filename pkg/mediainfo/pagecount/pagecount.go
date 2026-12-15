@@ -69,7 +69,10 @@ func Of(path string) (int32, error) {
 	return 0, ErrNoPageCount
 }
 
-func isPage(name string) bool {
+// IsPage reports whether a comic archive entry is a page: an image that is not
+// a dot-file or a macOS resource fork. PageCount and the page reader (pages)
+// share it, so page N is always one of the entries the count counted.
+func IsPage(name string) bool {
 	base := filepath.Base(name)
 	if strings.HasPrefix(base, ".") || strings.HasPrefix(base, "__MACOSX") || strings.Contains(name, "__MACOSX/") {
 		return false
@@ -85,7 +88,7 @@ func zipPages(path string) (int32, error) {
 	defer r.Close()
 	var n int32
 	for _, f := range r.File {
-		if !f.FileInfo().IsDir() && isPage(f.Name) {
+		if !f.FileInfo().IsDir() && IsPage(f.Name) {
 			n++
 		}
 	}
@@ -107,7 +110,7 @@ func rarPages(path string) (int32, error) {
 		if err != nil {
 			return 0, fmt.Errorf("pagecount: list %s: %w", path, err)
 		}
-		if !h.IsDir && isPage(h.Name) {
+		if !h.IsDir && IsPage(h.Name) {
 			n++
 		}
 	}
@@ -121,7 +124,7 @@ func sevenZipPages(path string) (int32, error) {
 	defer r.Close()
 	var n int32
 	for _, f := range r.File {
-		if !f.FileInfo().IsDir() && isPage(f.Name) {
+		if !f.FileInfo().IsDir() && IsPage(f.Name) {
 			n++
 		}
 	}
@@ -144,7 +147,7 @@ func tarPages(path string) (int32, error) {
 		if err != nil {
 			return 0, fmt.Errorf("pagecount: list %s: %w", path, err)
 		}
-		if h.Typeflag == tar.TypeReg && isPage(h.Name) {
+		if h.Typeflag == tar.TypeReg && IsPage(h.Name) {
 			n++
 		}
 	}

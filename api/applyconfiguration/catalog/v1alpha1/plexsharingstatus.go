@@ -33,6 +33,9 @@ type PlexSharingStatusApplyConfiguration struct {
 	Server             *PlexServerIdentityApplyConfiguration `json:"server,omitempty"`
 	// Owner is the plex.tv account that owns the server, by username.
 	Owner *string `json:"owner,omitempty"`
+	// OwnerID is the plex.tv account id of the server's owner: who signs
+	// in to clustarr as its admin (2026-12-15 Plex sign-in design §2.2).
+	OwnerID *int64 `json:"ownerID,omitempty"`
 	// Libraries are the server's library sections.
 	Libraries []PlexLibraryApplyConfiguration `json:"libraries,omitempty"`
 	// Unmanaged are the server's shares and pending invites no PlexUser
@@ -69,6 +72,14 @@ func (b *PlexSharingStatusApplyConfiguration) WithServer(value *PlexServerIdenti
 // If called multiple times, the Owner field is set to the value of the last call.
 func (b *PlexSharingStatusApplyConfiguration) WithOwner(value string) *PlexSharingStatusApplyConfiguration {
 	b.Owner = &value
+	return b
+}
+
+// WithOwnerID sets the OwnerID field in the declarative configuration to the given value
+// and returns the receiver, so that objects can be built by chaining "With" function invocations.
+// If called multiple times, the OwnerID field is set to the value of the last call.
+func (b *PlexSharingStatusApplyConfiguration) WithOwnerID(value int64) *PlexSharingStatusApplyConfiguration {
+	b.OwnerID = &value
 	return b
 }
 

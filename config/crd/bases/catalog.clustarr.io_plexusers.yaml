@@ -68,6 +68,13 @@ spec:
                 x-kubernetes-validations:
                 - message: account is immutable
                   rule: self == oldSelf
+              admin:
+                description: |-
+                  Admin lets the user sign in to clustarr with the owner's rights while
+                  the share is Active (2026-12-15 Plex sign-in design §2.2). Without it
+                  a user whose share allows downloads may read books and comics over
+                  OPDS, and nothing else.
+                type: boolean
               expires:
                 description: |-
                   Expires ends the share: past it the manager removes it and the user
@@ -83,6 +90,13 @@ spec:
                 x-kubernetes-validations:
                 - message: invite is immutable
                   rule: self == oldSelf
+              opdsGeneration:
+                description: |-
+                  OPDSGeneration is the generation of the user's OPDS app password:
+                  raising it revokes every password issued before (design §2.4).
+                format: int64
+                minimum: 0
+                type: integer
               share:
                 description: Share is what the user sees of the server.
                 properties:
