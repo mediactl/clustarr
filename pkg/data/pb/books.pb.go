@@ -2944,7 +2944,9 @@ type ListBooksRequest struct {
 	// include_total counts every one the filter picks, on every page.
 	IncludeTotal bool `protobuf:"varint,11,opt,name=include_total,json=includeTotal,proto3" json:"include_total,omitempty"`
 	// include_files carries each one's files with it.
-	IncludeFiles  bool `protobuf:"varint,12,opt,name=include_files,json=includeFiles,proto3" json:"include_files,omitempty"`
+	IncludeFiles bool `protobuf:"varint,12,opt,name=include_files,json=includeFiles,proto3" json:"include_files,omitempty"`
+	// has_file picks the ones with a file (true) or without (false).
+	HasFile       *bool `protobuf:"varint,13,opt,name=has_file,json=hasFile,proto3,oneof" json:"has_file,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -3031,6 +3033,13 @@ func (x *ListBooksRequest) GetIncludeTotal() bool {
 func (x *ListBooksRequest) GetIncludeFiles() bool {
 	if x != nil {
 		return x.IncludeFiles
+	}
+	return false
+}
+
+func (x *ListBooksRequest) GetHasFile() bool {
+	if x != nil && x.HasFile != nil {
+		return *x.HasFile
 	}
 	return false
 }
@@ -4318,7 +4327,7 @@ const file_clustarr_v1_books_proto_rawDesc = "" +
 	"\x14SearchAuthorResponse\x12\x16\n" +
 	"\x06search\x18\x01 \x01(\tR\x06search\" \n" +
 	"\x0eGetBookRequest\x12\x0e\n" +
-	"\x02id\x18\x01 \x01(\tR\x02id\"\x97\x02\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\"\xc4\x02\n" +
 	"\x10ListBooksRequest\x12\x1b\n" +
 	"\tpage_size\x18\x01 \x01(\x05R\bpageSize\x12\x1d\n" +
 	"\n" +
@@ -4331,9 +4340,11 @@ const file_clustarr_v1_books_proto_rawDesc = "" +
 	" \x01(\bR\n" +
 	"descending\x12#\n" +
 	"\rinclude_total\x18\v \x01(\bR\fincludeTotal\x12#\n" +
-	"\rinclude_files\x18\f \x01(\bR\fincludeFilesB\f\n" +
+	"\rinclude_files\x18\f \x01(\bR\fincludeFiles\x12\x1e\n" +
+	"\bhas_file\x18\r \x01(\bH\x01R\ahasFile\x88\x01\x01B\f\n" +
 	"\n" +
-	"_monitored\"z\n" +
+	"_monitoredB\v\n" +
+	"\t_has_file\"z\n" +
 	"\x11ListBooksResponse\x12'\n" +
 	"\x05books\x18\x01 \x03(\v2\x11.clustarr.v1.BookR\x05books\x12&\n" +
 	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken\x12\x14\n" +

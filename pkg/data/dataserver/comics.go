@@ -76,7 +76,7 @@ func (s issueService) GetIssue(ctx context.Context, req *pb.GetIssueRequest) (*p
 }
 
 func (s issueService) ListIssues(ctx context.Context, req *pb.ListIssuesRequest) (*pb.ListIssuesResponse, error) {
-	out, next, total, err := issues.list(ctx, s.Server, req, req.Monitored, req.GetComic(), req.GetIncludeFiles())
+	out, next, total, err := issues.list(ctx, s.Server, req, req.Monitored, req.GetComic(), req.GetIncludeFiles(), hasFile(req.HasFile)...)
 	if err != nil {
 		return nil, err
 	}

@@ -112,6 +112,7 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("POST /auth/logout", s.handleSignOut)
 	mux.HandleFunc("GET /account", s.handleAccount)
 	mux.HandleFunc("POST /account/password/reset", s.handleAccountReset)
+	s.opdsRoutes(mux)
 	mux.HandleFunc("GET /join/{code}", s.handleJoin)
 	mux.HandleFunc("POST /join/{code}", s.handleJoinPost)
 	mux.HandleFunc("GET /library/find", s.handleFind)
