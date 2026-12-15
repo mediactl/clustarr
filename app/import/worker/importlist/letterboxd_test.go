@@ -18,8 +18,11 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 package importlist
 
 import (
+	"context"
 	"encoding/json"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/jonboulle/clockwork"
 	"github.com/stretchr/testify/assert"
@@ -79,4 +82,35 @@ func TestALetterboxdListIsBuiltForMoviesOnly(t *testing.T) {
 
 	_, err = BuildProvider(t.Context(), nil, il, commonv1.MediaKindSeries, nil, ProviderOptions{})
 	require.ErrorIs(t, err, ErrUnsupportedProviderKind)
+}
+
+// beats is an events.Message that counts InProgress.
+type beats struct {
+	events.Message
+	mu sync.Mutex
+	n  int
+}
+
+func (b *beats) InProgress(context.Context) error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.n++
+	return nil
+}
+
+// A sync longer than its delivery's deadline keeps its task: the worker
+// sends InProgress while it runs, and none after. Without it a Letterboxd
+// sync was handed out again at BackOff[0] and two ran side by side.
+func TestASyncSendsInProgressWhileItRuns(t *testing.T) {
+	w := &Worker{HeartbeatEvery: 5 * time.Millisecond}
+	m := &beats{}
+	w.keepAlive(t.Context(), m, func() { time.Sleep(60 * time.Millisecond) })
+	m.mu.Lock()
+	during := m.n
+	m.mu.Unlock()
+	assert.GreaterOrEqual(t, during, 5)
+	time.Sleep(20 * time.Millisecond)
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	assert.Equal(t, during, m.n, "no beat after the sync returned")
 }

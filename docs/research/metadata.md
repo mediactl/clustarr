@@ -484,7 +484,9 @@ politely (they ask for a UA and ≤ ~1 rps sustained).
   watchlist, `<a class="next">` to the next); a film's `<body>` carries `data-tmdb-id`/`data-tmdb-type`
   (empty for some, e.g. Twin Peaks: The Return) and an IMDb link. Cloudflare challenges `/film/<slug>/json/`
   and answers bursts with 429 error 1015, Retry-After ~300 s (about 15 requests in 10 min tripped it),
-  so the agent paces 1 request / 5 s and keeps film ids in clustarr-importlist between syncs.
+  so the agent paces 1 request / 5 s and keeps film ids in clustarr-importlist between syncs. From talos that
+  pace drew 429 on the 10th request (45 s in): now 1 / 15 s, waiting out up to six 429s a sync and doubling an
+  extra wait after each (15 s to 2 min), a sync bounded at 3 h; the worker sends InProgress while it syncs.
 - **Simkl** (Sonarr): OAuth via `https://simkl.com/oauth/authorize` → servarr proxy; min refresh 6 h.
 - **Another Radarr/Sonarr/Lidarr** (`/api/v3/movie`, `/api/v3/series`, `/api/v1/artist` with `ProfileIds,
   TagIds, RootFolderPaths` filters; min refresh **15 min**) — Clustarr should expose the same shape so

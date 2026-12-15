@@ -190,9 +190,9 @@ func TestTheStoreKeepsOnlyTheListsFilms(t *testing.T) {
 	assert.Equal(t, letterboxd.Film{TMDB: "129", TMDBType: "movie", IMDb: "tt0245429"}, store.films["spirited-away"])
 }
 
-// Letterboxd's 429 is waited out once, as long as its Retry-After asks,
-// and the page asked again.
-func TestA429IsWaitedOutOnce(t *testing.T) {
+// Letterboxd's 429 is waited out as long as its Retry-After asks, the
+// page asked again, and every later request waits 15 s more.
+func TestA429IsWaitedOutAndLaterRequestsSlowDown(t *testing.T) {
 	s, srv := newSite(t)
 	s.tooMany["/film/spirited-away/"] = 1
 	var slept []time.Duration
@@ -204,24 +204,60 @@ func TestA429IsWaitedOutOnce(t *testing.T) {
 	items, err := l.Fetch(t.Context())
 	require.NoError(t, err)
 	assert.Equal(t, wantItems, items)
-	assert.Equal(t, []time.Duration{294 * time.Second}, slept)
+	assert.Equal(t, []time.Duration{
+		294 * time.Second, 15 * time.Second, // spirited-away waited out, asked again
+		15 * time.Second, // alice
+	}, slept)
 }
 
-// A second 429 in one sync fails it, and the films already read are kept
-// for the next.
-func TestASecond429FailsTheSyncAndKeepsWhatWasRead(t *testing.T) {
+// A sync waits out a run of 429s, slowing down after each: 15 s before
+// every later request after the first, doubling. The one past
+// MaxRateLimitWaits fails it, and the films already read are kept for the
+// next.
+func TestTooMany429sFailTheSyncAndKeepWhatWasRead(t *testing.T) {
 	s, srv := newSite(t)
-	s.tooMany["/film/spirited-away/"] = 1
-	s.tooMany["/film/alice-in-wonderland-1951/"] = 1
+	s.tooMany["/film/spirited-away/"] = 2
+	s.tooMany["/film/alice-in-wonderland-1951/"] = letterboxd.MaxRateLimitWaits
 	store := &memStore{}
+	var slept []time.Duration
 	l := newList(t, srv, letterboxd.WithStore(store),
-		letterboxd.WithSleep(func(context.Context, time.Duration) error { return nil }))
+		letterboxd.WithSleep(func(_ context.Context, d time.Duration) error { slept = append(slept, d); return nil }))
 
 	items, err := l.Fetch(t.Context())
 	require.ErrorIs(t, err, letterboxd.ErrRateLimited)
 	assert.Nil(t, items, "a failed sync lists nothing, so nothing reads as removed")
-	assert.Contains(t, err.Error(), "4m54s")
+	assert.Contains(t, err.Error(), "read 2 films' pages")
 	assert.Equal(t, []string{"grave-of-the-fireflies", "spirited-away"}, sortedKeys(store.films))
+	assert.Equal(t, []time.Duration{
+		294 * time.Second,                   // spirited-away's first 429
+		15 * time.Second, 294 * time.Second, // asked again 15 s slower: its second
+		30 * time.Second,                    // its third ask answers
+		30 * time.Second, 294 * time.Second, // alice's first ask: 429, the slowdown doubles
+		60 * time.Second, 294 * time.Second,
+		120 * time.Second, 294 * time.Second, // capped at 2 minutes
+		120 * time.Second, 294 * time.Second, // the sixth waited out
+		120 * time.Second, // the seventh 429 fails the sync
+	}, slept)
+}
+
+// A sync that has read for MaxSyncDuration stops, keeping what it read.
+func TestASyncThatRunsOutOfTimeKeepsWhatItRead(t *testing.T) {
+	_, srv := newSite(t)
+	store := &memStore{}
+	start := time.Date(2026, 12, 15, 9, 33, 40, 0, time.UTC)
+	calls := 0
+	clock := func() time.Time {
+		calls++
+		if calls > 3 { // the start, then before the first two films
+			return start.Add(letterboxd.MaxSyncDuration + time.Second)
+		}
+		return start
+	}
+	items, err := newList(t, srv, letterboxd.WithStore(store), letterboxd.WithClock(clock)).Fetch(t.Context())
+	require.ErrorIs(t, err, letterboxd.ErrOutOfTime)
+	assert.Nil(t, items)
+	assert.Contains(t, err.Error(), "read 2 films' pages, 1 left")
+	assert.Len(t, store.films, 2)
 }
 
 // A page that names no film is not an empty list: reading it as one would
