@@ -113,15 +113,23 @@ func (s *site) filmHits() int {
 	return n
 }
 
-// memStore is a letterboxd.Store in memory.
-type memStore struct{ films map[string]letterboxd.Film }
+// memStore is a letterboxd.Store in memory that keeps every write's
+// slugs, and refuses a write on a context that is done, as the bus does.
+type memStore struct {
+	films  map[string]letterboxd.Film
+	writes [][]string
+}
 
 func (m *memStore) Load(context.Context) (map[string]letterboxd.Film, error) {
 	return maps.Clone(m.films), nil
 }
 
-func (m *memStore) Save(_ context.Context, films map[string]letterboxd.Film) error {
+func (m *memStore) Save(ctx context.Context, films map[string]letterboxd.Film) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	m.films = maps.Clone(films)
+	m.writes = append(m.writes, sortedKeys(films))
 	return nil
 }
 
@@ -188,6 +196,56 @@ func TestTheStoreKeepsOnlyTheListsFilms(t *testing.T) {
 	require.NoError(t, err)
 	assert.NotContains(t, store.films, "weathering-with-you")
 	assert.Equal(t, letterboxd.Film{TMDB: "129", TMDBType: "movie", IMDb: "tt0245429"}, store.films["spirited-away"])
+}
+
+// A sync writes what it read every SaveEvery films, keeping the films the
+// store had besides; only a sync that read every film's page drops the
+// films no longer listed.
+func TestASyncKeepsWhatItReadAsItGoes(t *testing.T) {
+	_, srv := newSite(t)
+	store := &memStore{films: map[string]letterboxd.Film{
+		"weathering-with-you": {TMDB: "568160", TMDBType: "movie", IMDb: "tt9426210"},
+	}}
+	_, err := newList(t, srv, letterboxd.WithStore(store), letterboxd.WithSaveEvery(1)).Fetch(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, [][]string{
+		{"grave-of-the-fireflies", "weathering-with-you"},
+		{"grave-of-the-fireflies", "spirited-away", "weathering-with-you"},
+		{"alice-in-wonderland-1951", "grave-of-the-fireflies", "spirited-away", "weathering-with-you"},
+		{"alice-in-wonderland-1951", "grave-of-the-fireflies", "spirited-away"}, // the pass is complete
+	}, store.writes)
+}
+
+// cancelAt is a Limiter that cancels the sync at its nth request, as a
+// pod's stop does.
+type cancelAt struct {
+	n      int
+	cancel context.CancelFunc
+}
+
+func (c *cancelAt) Wait(ctx context.Context) error {
+	if c.n--; c.n == 0 {
+		c.cancel()
+	}
+	return ctx.Err()
+}
+
+// A sync cut short (talos, 2026-12-15: a roll stopped the pod 53 minutes
+// in) still keeps the films it read, and the ones the store had.
+func TestASyncCutShortKeepsWhatItRead(t *testing.T) {
+	_, srv := newSite(t)
+	store := &memStore{films: map[string]letterboxd.Film{
+		"weathering-with-you": {TMDB: "568160", TMDBType: "movie", IMDb: "tt9426210"},
+	}}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	// two list pages and two films' pages, then the stop
+	l := newList(t, srv, letterboxd.WithStore(store), letterboxd.WithLimiter(&cancelAt{n: 5, cancel: cancel}))
+
+	items, err := l.Fetch(ctx)
+	require.ErrorIs(t, err, context.Canceled)
+	assert.Nil(t, items)
+	assert.Equal(t, [][]string{{"grave-of-the-fireflies", "spirited-away", "weathering-with-you"}}, store.writes)
 }
 
 // Letterboxd's 429 is waited out as long as its Retry-After asks, the

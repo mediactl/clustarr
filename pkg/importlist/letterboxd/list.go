@@ -36,7 +36,8 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 // most [MaxRetryAfter], and every later request of the sync waits longer
 // besides: 15 seconds after the first, doubling after each, up to
 // [MaxSlowdown]. A sync gives up at its [MaxRateLimitWaits]th 429 or after
-// [MaxSyncDuration], keeping what the film pages already said, so the next
+// [MaxSyncDuration], keeping what the film pages already said (written
+// every [SaveEvery] films too, so a sync cut short keeps it), so the next
 // sync goes on from there; a sync still lists all of a list or fails, since
 // a film listed without its ids would be keyed apart from the one its ids
 // added.
@@ -48,6 +49,7 @@ import (
 	"fmt"
 	"html"
 	"io"
+	"maps"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -89,6 +91,13 @@ const (
 
 	// MaxSlowdown caps that extra wait.
 	MaxSlowdown = 2 * time.Minute
+
+	// SaveEvery is how many films' pages a sync reads between writes of
+	// what it read to its Store.
+	SaveEvery = 10
+
+	// saveTimeout bounds one write to the Store.
+	saveTimeout = 10 * time.Second
 
 	// MaxSyncDuration bounds one sync's reading: past it the sync fails,
 	// keeping what it read, and the next goes on.
@@ -151,6 +160,8 @@ type List struct {
 	limiter Limiter
 	sleep   func(ctx context.Context, d time.Duration) error
 	now     func() time.Time
+	// saveEvery is SaveEvery unless a test sets it.
+	saveEvery int
 	// waits counts the 429s this fetch waited out, and slowdown is the
 	// extra wait before each request since the last. A List serves one
 	// fetch (the import agent builds one per sync).
@@ -174,6 +185,9 @@ func WithStore(s Store) Option { return func(l *List) { l.store = s } }
 // WithLimiter paces every request. Without one requests are not paced.
 func WithLimiter(lim Limiter) Option { return func(l *List) { l.limiter = lim } }
 
+// WithSaveEvery writes to the store every n films' pages, for tests.
+func WithSaveEvery(n int) Option { return func(l *List) { l.saveEvery = max(n, 1) } }
+
 // WithClock replaces the clock MaxSyncDuration is measured on, for tests.
 func WithClock(now func() time.Time) Option { return func(l *List) { l.now = now } }
 
@@ -192,7 +206,7 @@ func New(name string, cfg importlist.LetterboxdConfig, opts ...Option) (*List, e
 	}
 	l := &List{
 		name: name, path: strings.TrimSuffix(u.Path, "/") + "/", base: DefaultBaseURL,
-		client: http.DefaultClient, sleep: sleepCtx, now: time.Now,
+		client: http.DefaultClient, sleep: sleepCtx, now: time.Now, saveEvery: SaveEvery,
 	}
 	for _, o := range opts {
 		o(l)
@@ -229,6 +243,28 @@ func (l *List) Fetch(ctx context.Context) ([]importlist.Item, error) {
 		}
 	}
 	films := make(map[string]Film, len(entries))
+	// keep writes what is known to the store. Until a sync has read every
+	// film's page it keeps the films it had besides (an interrupted pass
+	// shrinks nothing); a complete one keeps the list's films only. It
+	// writes on a context of its own, so a sync cut short by its pod's
+	// stop (talos, 2026-12-15 10:45Z: 53 minutes read, then lost) still
+	// keeps what it read.
+	keep := func(complete bool) {
+		if l.store == nil {
+			return
+		}
+		all := films
+		if !complete {
+			all = maps.Clone(known)
+			maps.Copy(all, films)
+		}
+		sctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), saveTimeout)
+		defer cancel()
+		if err := l.store.Save(sctx, all); err != nil {
+			logging.FromContext(ctx).WarnContext(ctx, "importlist/letterboxd: could not keep the films read; the next sync reads them again",
+				"err", err)
+		}
+	}
 	var fetchErr error
 	read := 0
 	for _, e := range entries {
@@ -250,14 +286,14 @@ func (l *List) Fetch(ctx context.Context) ([]importlist.Item, error) {
 		if found {
 			films[e.slug] = f
 		}
+		if read%l.saveEvery == 0 {
+			keep(false)
+		}
 	}
 	// What was read is kept even when a later page failed: the next sync
 	// goes on from there.
-	if l.store != nil && read > 0 {
-		if err := l.store.Save(ctx, films); err != nil {
-			logging.FromContext(ctx).WarnContext(ctx, "importlist/letterboxd: could not keep the films read; the next sync reads them again",
-				"err", err)
-		}
+	if read > 0 {
+		keep(fetchErr == nil)
 	}
 	if fetchErr != nil {
 		tracing.RecordError(span, fetchErr)
