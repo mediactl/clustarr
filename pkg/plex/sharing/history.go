@@ -69,7 +69,12 @@ type metadataContainer struct {
 			Type      string `json:"type"`
 			Title     string `json:"title"`
 			Year      int32  `json:"year"`
-			Guid      []struct {
+			// PlexGUID is Plex's own guid ("plex://movie/..."). It is named
+			// so the key "guid" lands here: encoding/json matches names
+			// without case when no field matches exactly, and Plex sends
+			// both "guid" (a string) and "Guid" (the provider ids).
+			PlexGUID string `json:"guid"`
+			Guid     []struct {
 				ID string `json:"id"`
 			} `json:"Guid"`
 		} `json:"Metadata"`
