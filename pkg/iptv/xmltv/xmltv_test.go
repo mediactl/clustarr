@@ -293,3 +293,52 @@ func TestADummyBlockIsAnEpisodeOfItsOwn(t *testing.T) {
 	require.NotEmpty(t, block.FindString(out.String()))
 	assert.Equal(t, block.FindString(out.String()), block.FindString(later.String()), "a block keeps its id from one day's guide to the next")
 }
+
+// talos, 2026-12-16: three sources' listings, as they were served. A free
+// channel's guide listed an episode twice at one start, the first with no
+// length; a network's ran a two-hour block an hour into the next; a sports
+// feed's replay ended a minute after the next game began, and listed out
+// of order.
+func TestABuiltChannelGivesEachMomentToOneProgramme(t *testing.T) {
+	at := func(h, m int) string {
+		return from.Add(time.Duration(h)*time.Hour + time.Duration(m)*time.Minute).UTC().Format("20060102150405 +0000")
+	}
+	prog := func(ch string, h1, m1, h2, m2 int, title string) string {
+		return `<programme start="` + at(h1, m1) + `" stop="` + at(h2, m2) + `" channel="` + ch + `"><title>` + title + `</title></programme>`
+	}
+	doc := `<?xml version="1.0" encoding="UTF-8"?><tv>` +
+		`<channel id="vault"><display-name>Vault</display-name></channel>` +
+		`<channel id="trade"><display-name>Trade</display-name></channel>` +
+		`<channel id="acc"><display-name>ACC</display-name></channel>` +
+		prog("vault", 1, 17, 1, 17, "Sketches") + prog("vault", 1, 17, 2, 23, "Sketches") + prog("vault", 2, 23, 3, 0, "Later") +
+		prog("trade", 3, 0, 5, 0, "The Asia Trade") + prog("trade", 4, 0, 6, 0, "The Asia Trade") +
+		prog("acc", 5, 59, 9, 0, "Softball Championship") + prog("acc", 3, 30, 6, 0, "Football Replay") +
+		`</tv>`
+	g, err := xmltv.Parse(strings.NewReader(doc), map[string]bool{"vault": true, "trade": true, "acc": true}, from, from.AddDate(0, 0, 1))
+	require.NoError(t, err)
+	lineup := []xmltv.LineupChannel{
+		{Number: "1", Name: "Vault", Map: &xmltv.Mapping{Guide: "main", ChannelID: "vault"}},
+		{Number: "2", Name: "Trade", Map: &xmltv.Mapping{Guide: "main", ChannelID: "trade"}},
+		{Number: "3", Name: "ACC", Map: &xmltv.Mapping{Guide: "main", ChannelID: "acc"}},
+	}
+	var out bytes.Buffer
+	require.NoError(t, xmltv.BuildGuide(&out, lineup, map[string]xmltv.Guide{"main": g}, from, 1))
+	built, err := xmltv.Parse(bytes.NewReader(out.Bytes()), map[string]bool{"1": true, "2": true, "3": true}, from, from.AddDate(0, 0, 1))
+	require.NoError(t, err)
+	type span struct{ start, stop, title string }
+	spans := func(number string) []span {
+		var s []span
+		for _, p := range built.Programmes[number] {
+			title := string(p.Inner)
+			title = title[strings.Index(title, "<title>")+len("<title>") : strings.Index(title, "</title>")]
+			s = append(s, span{p.Start.UTC().Format("20060102150405 +0000"), p.Stop.UTC().Format("20060102150405 +0000"), title})
+		}
+		return s
+	}
+	assert.Equal(t, []span{{at(1, 17), at(2, 23), "Sketches"}, {at(2, 23), at(3, 0), "Later"}}, spans("1"),
+		"the listing with no length is no programme, and its twin stands alone")
+	assert.Equal(t, []span{{at(3, 0), at(4, 0), "The Asia Trade"}, {at(4, 0), at(6, 0), "The Asia Trade"}}, spans("2"),
+		"a programme ends where the next begins")
+	assert.Equal(t, []span{{at(3, 30), at(5, 59), "Football Replay"}, {at(5, 59), at(9, 0), "Softball Championship"}}, spans("3"),
+		"in start order, the replay cut at the game")
+}

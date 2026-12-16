@@ -684,7 +684,13 @@ Available", "No EVENT Today", "No Data", "To Be Announced" and their like,
 by title; 3,786 of talos's 85,487 programmes, 27 of the 464 on at the
 moment, and 19 channels left with no listing): nothing but the airing
 itself puts a programme in Plex's What's On hubs, so there is no tag to
-take from it instead; every programme
+take from it instead; a channel's listings are one to a moment (`xmltv.tidy`,
+talos 2026-12-16: of 462 channels' week, four episodes were listed twice at
+one start, once with no length, and three ran into the next, an hour of
+Bloomberg's and of the ACC's among them): start order, no listing that ends
+no later than it starts, the first of two at one start, and each ending
+where the next begins; it changed the build's bytes, so `guideBuildVersion`
+is 2; every programme
 says one of `<live/>`, `<new/>` and `<previously-shown/>` (owner,
 2026-11-16: the iOS app badged every What's On listing Live): live is the
 source's or a live event's, new the source's (its `<premiere>` gets the
