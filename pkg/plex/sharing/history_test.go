@@ -50,3 +50,27 @@ func TestSectionIsTheTitleOfTheSectionHoldingAGUID(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, got, "no section holds it")
 }
+
+// Plex answers an item with its own guid as the string "guid" beside the
+// provider ids as the array "Guid" (talos, 2026-12-16: the first pass failed
+// decoding "guid" into the array).
+func TestItemsReadsTheProviderIDsBesidePlexsOwnGUID(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, "/library/metadata/10,20", r.URL.Path)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"MediaContainer":{"size":2,"Metadata":[` +
+			`{"ratingKey":"10","guid":"plex://movie/5d7768ba96b655001fdc0408","type":"movie","title":"Arrival","year":2016,` +
+			`"Guid":[{"id":"imdb://tt2543164"},{"id":"tmdb://329865"},{"id":"tvdb://1047"}]},` +
+			`{"ratingKey":"20","guid":"plex://show/5d9c086c46115600200aa2fe","type":"show","title":"Severance","year":2022,` +
+			`"Guid":[{"id":"tvdb://371980"}]}]}}`))
+	}))
+	defer srv.Close()
+	s := &sharing.Server{BaseURL: srv.URL}
+
+	got, err := s.Items(t.Context(), []string{"10", "20"})
+	require.NoError(t, err)
+	require.Len(t, got, 2)
+	assert.Equal(t, map[string]string{"imdb": "tt2543164", "tmdb": "329865", "tvdb": "1047"}, got[0].Guids)
+	assert.Equal(t, int32(2016), got[0].Year)
+	assert.Equal(t, map[string]string{"tvdb": "371980"}, got[1].Guids)
+}
