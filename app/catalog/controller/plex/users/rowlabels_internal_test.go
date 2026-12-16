@@ -38,6 +38,7 @@ const (
 	rowsBob   = int64(6)
 	rowsHank  = int64(8)
 	rowsCara  = int64(9)
+	rowsGina  = int64(10)
 )
 
 func rowsSharing() *catalogv1alpha1.PlexSharing {
@@ -52,6 +53,14 @@ func rowsPerson(name string, id int64, state catalogv1alpha1.PlexUserState, home
 		Spec: catalogv1alpha1.PlexUserSpec{Account: name},
 	}
 	u.Status.ID, u.Status.State, u.Status.Home = id, state, home
+	return u
+}
+
+// rowsHomeMember is a member of the owner's Plex Home whose PlexUser says
+// so (spec.home), which is the only way one is Active.
+func rowsHomeMember(name string, id int64) *catalogv1alpha1.PlexUser {
+	u := rowsPerson(name, id, catalogv1alpha1.PlexUserActive, true)
+	u.Spec.Home = true
 	return u
 }
 
@@ -72,6 +81,7 @@ func rowsFriends(g *rig) {
 		sharingtest.User{ID: int(rowsBob), Username: "bob", Email: "bob@example.com", Title: "Bob"},
 		sharingtest.User{ID: int(rowsHank), Username: "hank", Email: "hank@example.com", Title: "Hank", Home: true},
 		sharingtest.User{ID: int(rowsCara), Username: "cara", Email: "cara@example.com", Title: "Cara"},
+		sharingtest.User{ID: int(rowsGina), Title: "Gina", Home: true},
 	)
 }
 
@@ -80,8 +90,9 @@ func rowsObjects(extra ...client.Object) []client.Object {
 		rowsSharing(),
 		rowsPerson("alice", rowsAlice, catalogv1alpha1.PlexUserActive, false),
 		rowsPerson("bob", rowsBob, catalogv1alpha1.PlexUserActive, false),
-		rowsPerson("hank", rowsHank, catalogv1alpha1.PlexUserActive, true),
+		rowsHomeMember("hank", rowsHank),
 		rowsPerson("cara", rowsCara, catalogv1alpha1.PlexUserInvited, false),
+		rowsPerson("gina", rowsGina, catalogv1alpha1.PlexUserFailed, true),
 	}, extra...)
 }
 
@@ -129,7 +140,7 @@ func TestAShareExcludesEveryOtherManagedPersonsRowsAndTheOwners(t *testing.T) {
 
 func TestOnlyAManagedPersonsRowsAreLabelledAndSoExcluded(t *testing.T) {
 	g := newRigWith(t, rowsObjects(
-		rowsCollection("hank-recs", "hank"),
+		rowsCollection("gina-recs", "gina"),
 		rowsCollection("cara-recs", "cara"),
 		rowsCollection("both-recs", "alice", "bob"),
 		rowsCollection("stranger-recs", "nobody"),
@@ -138,7 +149,23 @@ func TestOnlyAManagedPersonsRowsAreLabelledAndSoExcluded(t *testing.T) {
 	u := plexUser("alice", catalogv1alpha1.PlexShare{Libraries: []string{"Movies"}})
 	g.pass(t, u)
 	assert.Equal(t, []string{rowLabel(rowsOwner)}, u.Status.ExcludedLabels,
-		"a Home member, an invited person, two people and someone plex.tv does not list have no labels; the owner's is always excluded")
+		"a Home member no PlexUser manages, an invited person, two people and someone plex.tv does not list have no labels; the owner's is always excluded")
+}
+
+func TestAManagedHomeMembersRowsAreLabelledByUsernameOrHomeName(t *testing.T) {
+	g := newRigWith(t, rowsObjects(rowsCollection("hank-recs", "Hank"))...)
+	rowsFriends(g)
+	u := plexUser("alice", catalogv1alpha1.PlexShare{Libraries: []string{"Movies"}})
+	g.pass(t, u)
+	assert.ElementsMatch(t, []string{rowLabel(rowsHank), rowLabel(rowsOwner)}, u.Status.ExcludedLabels,
+		"a member of the Home whose PlexUser is Active is a managed person")
+
+	// A managed member has no username: the collection names it as the
+	// Home does.
+	w := mustLoad(t, g)
+	assert.Equal(t, rowsGina, accountOf(w, rowsOwner, []string{"gina"}))
+	assert.Equal(t, rowsHank, accountOf(w, rowsOwner, []string{"HANK"}))
+	assert.Zero(t, accountOf(w, rowsOwner, []string{"Hank Senior"}))
 }
 
 func TestAUsersOwnExcludedLabelsStayFirstAndTheCapHolds(t *testing.T) {

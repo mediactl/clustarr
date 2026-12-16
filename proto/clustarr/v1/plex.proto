@@ -473,6 +473,10 @@ message PlexUser {
   // opds_generation is the generation of the user's OPDS app password;
   // raising it revokes every password issued before (design §2.4).
   int64 opds_generation = 7;
+  // home says the account is a member of the owner's Plex Home, named by
+  // the name the Home gives it; the manager manages its share and never
+  // invites it.
+  bool home = 8;
 
   // state is output only: the manager's.
   PlexUserState state = 20;

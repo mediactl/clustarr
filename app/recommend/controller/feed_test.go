@@ -56,9 +56,9 @@ import (
 const (
 	ns       = "clustarr-system"
 	owner    = int64(13371337)
-	friend   = int64(886297044)
-	gone     = int64(866316766)
-	homeUser = int64(916759639)
+	friend   = int64(20020001)
+	gone     = int64(20020002)
+	homeUser = int64(20020003)
 	stranger = int64(555)
 
 	plexToken = "the-token"

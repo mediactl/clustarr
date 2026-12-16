@@ -284,6 +284,28 @@ func TestOnlyTheOwnerAndTheManagedAreGivenACollection(t *testing.T) {
 	assert.Equal(t, 5, byName["owners"].Limit)
 }
 
+// A managed member of the owner's Plex Home has no plex.tv username: the
+// PlexUser that declares them (spec.home) makes them a managed person, and
+// a collection names them as the Home does.
+func TestAHomeMemberAPlexUserDeclaresIsGivenACollectionByTheirHomeName(t *testing.T) {
+	const nick = int64(20020009)
+	member := &catalogv1.PlexUser{ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: "nick"}}
+	member.Spec.Account, member.Spec.Home = "Nick", true
+	member.Status.State, member.Status.ID, member.Status.Title, member.Status.Home = catalogv1.PlexUserActive, nick, "Nick", true
+	k := keeperNew(t, member, keeperCollection("nicks", "u-nicks", "nick"))
+	k.plex.play(nick, guidArrival, at(5))
+	require.NoError(t, k.feed.Once(t.Context()))
+	rec := k.record(t, nick)
+	require.True(t, rec.Managed)
+	require.True(t, rec.Home)
+	require.Equal(t, "Nick", rec.Username, "the name the Home gives them stands where a username would")
+
+	declared, err := k.keeper.Declared(t.Context())
+	require.NoError(t, err)
+	require.Len(t, declared, 1)
+	assert.Equal(t, []int64{nick}, declared[0].Accounts)
+}
+
 func TestTheKeeperAppliesTheMembersAloneAsACompleteDeclarationUnderItsManager(t *testing.T) {
 	k := keeperNew(t, keeperCollection("top", "u-top"))
 	k.turn(t, 2)

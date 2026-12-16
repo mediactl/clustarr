@@ -5624,6 +5624,9 @@ var schemaYAML = typed.YAMLObject(`types:
     - name: expires
       type:
         namedType: io.k8s.apimachinery.pkg.apis.meta.v1.Time
+    - name: home
+      type:
+        scalar: boolean
     - name: invite
       type:
         scalar: string

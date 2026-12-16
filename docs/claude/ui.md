@@ -3550,7 +3550,10 @@ the generation; each shared library with the ratings the user sees in it),
 PlexInvites (link, uses of max, state computed from the spec and the users
 that name the invite in `spec.invite`) and PlexSharing's
 `status.unmanaged` (**Manage** opens Invite User filled with the share Plex
-already holds, so a save changes nothing in Plex). With no PlexSharing the
+already holds, so a save changes nothing in Plex; for a member of the
+owner's Plex Home it carries the member's name and `home`, the editor says
+a member is never invited and keeps the flag, and the name may hold spaces:
+2026-12-16). With no PlexSharing the
 page offers **Set up** (`Actions.EnsurePlexSharing`, named `plex`). Every
 read and write is the data service's (`PlexUserService`, `PlexInviteService`,
 `PlexSharingService`; ADR-0028). The

@@ -712,7 +712,7 @@ get no rows and nothing is wanted for them *(call)*, and the owner's and the
 friends' rows stay in the Collections tab for them. Managing them is part of
 phase 3. Once they are managed, their wants download like anyone else's
 (owner, 2026-12-16: "Yes"), inside their content-rating limit as every want
-is (§10).
+is (§10). *(Built 2026-12-16: §18.)*
 
 **Made by the manager.** The agent's picks record lists a family's rows. The
 keeper creates a PlexCollection for every row but Top picks, beside the
@@ -1746,6 +1746,67 @@ next formed. A new panel needs `rows.PanelMinNew` (6) films alike to its
 seed that nothing has claimed, and Top picks (3) and Up next (4) claim
 first: ten unplayed films left three. Eighteen leave nine.
 
+## 18. Members of the owner's Plex Home (2026-12-16)
+
+Owner, 2026-12-16, after asking how a managed Home member named Nick gets
+recommendations: "until you have evidence both the Nick managed user and
+the appkins user have separate recommendations with proper tagged
+filtering".
+
+**What plex.tv holds for one** (read on talos). A managed member of the
+owner's Plex Home is a user with `home="1"` and `restricted="1"`, a title
+and neither a username nor an email, and a share of the server shaped as a
+friend's: `GET /api/v2/shared_servers/{id}` answers the same
+`sharingSettings` (`filterMovies`, `filterTelevision`, `allowSync`, and
+`allowTuners` as a level: 2 for a member with Live TV and the DVR), and a
+member's content-rating limit is a `contentRating=` filter there. So the
+share is brought to a spec by the call a friend's is.
+
+**What was built.**
+
+- `PlexUser.spec.home`: the account is a member of the Home, named as the
+  Home names it. The users controller (`syncHome`) finds the member by the
+  id its status recorded, else by that name among the Home's members (or a
+  member's username or email, for a member with an account of their own),
+  and brings the share to `spec.share` with every other person's row label
+  excluded, as for anyone.
+- What is never done for a member. **It is never invited**: no member of
+  the name, or two, and nothing is sent to plex.tv. **Its share is never
+  removed**: `spec.expires` is refused, and deleting the PlexUser leaves
+  the share as it is. A member Plex Web gave no share of this server is
+  left without one.
+- **A PlexUser without `spec.home` whose account is a Home member's name is
+  refused, not invited.** Before, `account: Nick` matched nobody by
+  username or email and invited whoever holds that username at plex.tv.
+  A PlexUser without `spec.home` whose account is a Home member's username
+  or email is refused as before.
+- `UpdateShare` keeps the Live TV level a share has. `allowLiveTV` is on
+  or off and plex.tv keeps a level; sending 1 for on would have taken the
+  DVR from a member who reads 2.
+- A person's name (`recommend.PersonName`): their plex.tv username, or for
+  a Home member with none the name the Home gives them. The feed writes it
+  on their signals, `spec.recommended.users` names them by it, and the row
+  labels (`rowLabelsOf`) find their account by it. A Home member is
+  managed, and so given rows and a label, when their PlexUser is Active.
+- The data service carries `home` (`PlexUser.home = 8`); the Users page's
+  **Manage** on a Home member's row opens the editor with the member's
+  name and `home`, the editor keeps it, and a member's name may hold
+  spaces.
+
+**What it does not do.**
+
+- **The owner's account sees every person's collections.** Plex restricts
+  a share, and the owner has none. What a declared collection's
+  `spec.visibility` can do is keep a member's rows off the owner's Home
+  (`home: false`, `friendsHome: true`); in the library's Collections tab
+  the owner still sees them.
+- A Home member with no PlexUser still sees everyone's rows, as a share no
+  PlexUser declares does.
+- Two people one name answers to (a friend's username and a member's Home
+  name) are nobody for a collection that names it.
+
+**As built.** Unit-tested with the fake plex.tv (`sharingtest`); as of this
+entry not rolled, and no kind scenario holds a member.
 
 Still to settle: a film finished yesterday reads as class "seen", not
 "watched", because one finish at 0.4 confidence fades under the 0.4 line at

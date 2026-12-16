@@ -96,10 +96,12 @@ type InviteRow struct {
 
 // UnmanagedRow is a Plex user or pending invite no PlexUser declares.
 type UnmanagedRow struct {
-	Display   string
-	Account   string
-	Email     string
-	State     string
+	Display string
+	Account string
+	Email   string
+	State   string
+	// Home is a member of the owner's Plex Home: Account is its title.
+	Home      bool
 	Libraries []string
 	Features  []string
 }
@@ -140,6 +142,9 @@ type UserEditor struct {
 	// Admin lets the user sign in with the owner's rights (2026-12-15 Plex
 	// sign-in design §2.2).
 	Admin bool
+	// Home is a member of the owner's Plex Home, named by the name the Home
+	// gives it; it is carried, never edited.
+	Home  bool
 	Share ShareEditor
 	Error string
 }
@@ -620,4 +625,23 @@ func joinServer(p JoinPage) string {
 		return p.Server
 	}
 	return "Plex"
+}
+
+// adoptHref is the new-user editor prefilled with an unmanaged row's
+// accountLabel is the account field's label: a member of the owner's Plex
+// Home is named as the Home names it, anyone else by username or email.
+func accountLabel(home bool) string {
+	if home {
+		return "Plex Home member"
+	}
+	return "Plex username or email"
+}
+
+// account; a Home member's carries home=1.
+func adoptHref(u UnmanagedRow) string {
+	href := "/plex/users/new?adopt=" + urlQuery(u.Account)
+	if u.Home {
+		href += "&home=1"
+	}
+	return href
 }

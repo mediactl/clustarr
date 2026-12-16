@@ -34,8 +34,8 @@ import (
 // pkg/plex/activity/feed.Page), field for field.
 const page = `{"cursor":"v1063.s29656955.4211","more":true,
 "views":[{"id":1063,"account":1,"guid":"plex://episode/5d9c","type":"episode","show":"plex://show/5d9b","season":2,"episode":7,"viewedAt":1797400000},
-         {"id":1062,"account":916759639,"guid":"plex://movie/5d77/edition/Theatrical","type":"movie","season":-1,"episode":-1,"viewedAt":1797300000,"marked":true}],
-"settings":[{"account":916759639,"guid":"plex://movie/5d77","type":"movie","season":-1,"episode":-1,"rating":9,"ratedAt":1797300100,
+         {"id":1062,"account":20020003,"guid":"plex://movie/5d77/edition/Theatrical","type":"movie","season":-1,"episode":-1,"viewedAt":1797300000,"marked":true}],
+"settings":[{"account":20020003,"guid":"plex://movie/5d77","type":"movie","season":-1,"episode":-1,"rating":9,"ratedAt":1797300100,
              "viewOffset":600000,"duration":7200000,"viewCount":1,"lastViewedAt":1797300000,"changedAt":29656955}],
 "shows":[{"guid":"plex://show/5d9b","seasons":[{"season":0,"episodes":2},{"season":1,"episodes":10,"addedAt":1790600000}]}]}`
 
@@ -48,7 +48,7 @@ func TestActivityAsksForThePageAfterACursorAndReadsIt(t *testing.T) {
 	defer srv.Close()
 	c := &plexpush.Client{BaseURL: srv.URL + "/", Token: func(context.Context) (string, error) { return "secret", nil }}
 
-	got, err := c.Activity(t.Context(), "v1.s2.3", 916759639, 250)
+	got, err := c.Activity(t.Context(), "v1.s2.3", 20020003, 250)
 	require.NoError(t, err)
 	require.Len(t, asked, 1)
 	r := asked[0]
@@ -56,7 +56,7 @@ func TestActivityAsksForThePageAfterACursorAndReadsIt(t *testing.T) {
 	assert.Equal(t, plexpush.ActivityPath, r.URL.Path)
 	assert.Equal(t, "secret", r.Header.Get("X-Plex-Token"))
 	assert.Equal(t, "v1.s2.3", r.URL.Query().Get("after"))
-	assert.Equal(t, "916759639", r.URL.Query().Get("account"))
+	assert.Equal(t, "20020003", r.URL.Query().Get("account"))
 	assert.Equal(t, "250", r.URL.Query().Get("limit"))
 
 	nine := 9.0
@@ -64,10 +64,10 @@ func TestActivityAsksForThePageAfterACursorAndReadsIt(t *testing.T) {
 		Cursor: "v1063.s29656955.4211", More: true,
 		Views: []plexpush.ActivityView{
 			{ID: 1063, Account: 1, GUID: "plex://episode/5d9c", Type: plexpush.ActivityTypeEpisode, Show: "plex://show/5d9b", Season: 2, Episode: 7, ViewedAt: 1797400000},
-			{ID: 1062, Account: 916759639, GUID: "plex://movie/5d77/edition/Theatrical", Type: plexpush.ActivityTypeMovie, Season: -1, Episode: -1, ViewedAt: 1797300000, Marked: true},
+			{ID: 1062, Account: 20020003, GUID: "plex://movie/5d77/edition/Theatrical", Type: plexpush.ActivityTypeMovie, Season: -1, Episode: -1, ViewedAt: 1797300000, Marked: true},
 		},
 		Settings: []plexpush.ActivitySetting{{
-			Account: 916759639, GUID: "plex://movie/5d77", Type: plexpush.ActivityTypeMovie, Season: -1, Episode: -1,
+			Account: 20020003, GUID: "plex://movie/5d77", Type: plexpush.ActivityTypeMovie, Season: -1, Episode: -1,
 			Rating: &nine, RatedAt: 1797300100, ViewOffset: 600000, Duration: 7200000, ViewCount: 1, LastViewedAt: 1797300000, ChangedAt: 29656955,
 		}},
 		Shows: []plexpush.ActivityShow{{GUID: "plex://show/5d9b", Seasons: []plexpush.ActivitySeason{{Season: 0, Episodes: 2}, {Season: 1, Episodes: 10, AddedAt: 1790600000}}}},

@@ -60,6 +60,30 @@ func ValidPlexAccount(account string) error {
 	return nil
 }
 
+// ValidPlexHomeName refuses what the owner's Plex Home names no member:
+// empty, longer than 254, or holding a control character. A Home's name
+// for a member is free text ("Kid Room"), so it may hold spaces.
+func ValidPlexHomeName(name string) error {
+	switch {
+	case strings.TrimSpace(name) == "":
+		return fmt.Errorf("%w: the name the Plex Home gives the member is required", ErrInvalid)
+	case len(name) > 254:
+		return fmt.Errorf("%w: a Plex Home member's name is at most 254 characters", ErrInvalid)
+	case strings.IndexFunc(name, unicode.IsControl) >= 0:
+		return fmt.Errorf("%w: a Plex Home member's name holds no control characters", ErrInvalid)
+	}
+	return nil
+}
+
+// ValidPlexUserAccount is ValidPlexAccount, or ValidPlexHomeName for a
+// member of the owner's Plex Home (home).
+func ValidPlexUserAccount(account string, home bool) error {
+	if home {
+		return ValidPlexHomeName(account)
+	}
+	return ValidPlexAccount(account)
+}
+
 // PlexUserName is a new PlexUser's resource name, from its account.
 func PlexUserName(account string) string {
 	return titleName(account, "user-")
@@ -81,7 +105,7 @@ func JoinUser(invite *pb.PlexInvite, account string, now time.Time) *pb.PlexUser
 
 // CreatePlexUser creates a PlexUser named for its account.
 func (a *Actions) CreatePlexUser(ctx context.Context, u *pb.PlexUser) (*pb.PlexUser, error) {
-	if err := ValidPlexAccount(u.GetAccount()); err != nil {
+	if err := ValidPlexUserAccount(u.GetAccount(), u.GetHome()); err != nil {
 		return nil, err
 	}
 	name := PlexUserName(u.GetAccount())

@@ -70,10 +70,14 @@ type Share struct {
 // User is a row of GET /api/users. Its settings are its share's: plex.tv
 // lists them on the user and in the v2 share alike.
 type User struct {
-	ID                            int
-	Username, Email, Title        string
-	Home                          bool
-	Sync, Camera, Tuners          bool
+	ID                     int
+	Username, Email, Title string
+	Home                   bool
+	Sync, Camera, Tuners   bool
+	// TunerLevel is the share's allowTuners when Tuners is on and it is
+	// more than 1: plex.tv keeps a level there, and a member of the
+	// owner's Plex Home reads 2 (Live TV and the DVR).
+	TunerLevel                    int
 	Movies, Television, MusicTags string
 	Shares                        []Share
 	// SubtitleAdmin is a setting clustarr does not hold: an update must
@@ -320,6 +324,10 @@ func (f *Fake) serve(w http.ResponseWriter, r *http.Request) {
 			u.Sync, u.Camera = flag(in.Settings["allowSync"]), flag(in.Settings["allowCameraUpload"])
 			// plex.tv gives Live TV to Plex Home members alone.
 			u.Tuners = u.Home && flag(in.Settings["allowTuners"])
+			u.TunerLevel = 0
+			if n, ok := in.Settings["allowTuners"].(float64); ok && u.Tuners {
+				u.TunerLevel = int(n)
+			}
 			u.SubtitleAdmin = flag(in.Settings["allowSubtitleAdmin"])
 			u.Movies, _ = in.Settings["filterMovies"].(string)
 			u.Television, _ = in.Settings["filterTelevision"].(string)
@@ -344,7 +352,7 @@ func (f *Fake) serve(w http.ResponseWriter, r *http.Request) {
 		}
 		tuners := 0
 		if u.Tuners {
-			tuners = 1
+			tuners = max(1, u.TunerLevel)
 		}
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(map[string]any{

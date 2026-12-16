@@ -284,11 +284,16 @@ func userRow(namespace string, u *pb.PlexUser) views.UserRow {
 
 func unmanagedRow(u *pb.PlexUnmanagedUser) views.UnmanagedRow {
 	row := views.UnmanagedRow{
-		Display: u.GetTitle(), Account: u.GetUsername(), Email: u.GetEmail(), State: u.GetState(),
+		Display: u.GetTitle(), Account: u.GetUsername(), Email: u.GetEmail(), State: u.GetState(), Home: u.GetHome(),
 		Libraries: u.GetShare().GetLibraries(), Features: views.ShareFeatures(u.GetShare()),
 	}
 	if row.Account == "" {
 		row.Account = u.GetEmail()
+	}
+	if row.Home {
+		// A managed Home member has no username: the Home's name for it is
+		// the account.
+		row.Account = u.GetTitle()
 	}
 	if row.Display == "" {
 		row.Display = row.Account
@@ -350,8 +355,10 @@ func (s *Server) handleUserNew(w http.ResponseWriter, r *http.Request) {
 	// Plex already holds, so saving changes nothing in Plex.
 	if adopt := r.URL.Query().Get("adopt"); adopt != "" && ps != nil {
 		for _, u := range ps.GetState().GetUnmanaged() {
-			if strings.EqualFold(u.GetUsername(), adopt) || strings.EqualFold(u.GetEmail(), adopt) {
-				e.Account = adopt
+			home := r.URL.Query().Get("home") == "1" && u.GetHome()
+			if home && strings.EqualFold(u.GetTitle(), adopt) ||
+				!home && (strings.EqualFold(u.GetUsername(), adopt) || strings.EqualFold(u.GetEmail(), adopt)) {
+				e.Account, e.Home = adopt, home
 				e.Share = shareEditor(ps, cloneShare(u.GetShare()))
 				break
 			}
@@ -394,7 +401,7 @@ func (s *Server) handleUserEdit(w http.ResponseWriter, r *http.Request) {
 	e := views.UserEditor{
 		Namespace: s.opts.Namespace, Name: u.GetId(), Generation: u.GetGeneration(),
 		Account: u.GetAccount(), Display: userRow(s.opts.Namespace, u).Display, Invite: u.GetInvite(), Expires: dateOf(u.GetExpires()),
-		Admin: u.GetAdmin(), Share: shareEditor(ps, cloneShare(u.GetShare())),
+		Admin: u.GetAdmin(), Home: u.GetHome(), Share: shareEditor(ps, cloneShare(u.GetShare())),
 	}
 	s.renderUsers(w, r, http.StatusOK, views.UserEditorPage(e))
 }
@@ -439,11 +446,11 @@ func (s *Server) userForm(r *http.Request) (views.UserEditor, *pb.PlexUser, erro
 	share, se, err := shareFromForm(f, catalogOf(ps), true)
 	e := views.UserEditor{
 		Generation: formGeneration(f), Account: strings.TrimSpace(f.Get("account")),
-		Invite: f.Get("invite"), Expires: f.Get("expires"), Admin: f.Get("admin") == "1", Share: se,
+		Invite: f.Get("invite"), Expires: f.Get("expires"), Admin: f.Get("admin") == "1", Home: f.Get("home") == "1", Share: se,
 	}
-	u := &pb.PlexUser{Account: e.Account, Share: share, Invite: e.Invite, Admin: e.Admin}
+	u := &pb.PlexUser{Account: e.Account, Share: share, Invite: e.Invite, Admin: e.Admin, Home: e.Home}
 	if err == nil {
-		err = actions.ValidPlexAccount(e.Account)
+		err = actions.ValidPlexUserAccount(e.Account, e.Home)
 	}
 	if err == nil {
 		u.Expires, err = endOfDay(e.Expires)

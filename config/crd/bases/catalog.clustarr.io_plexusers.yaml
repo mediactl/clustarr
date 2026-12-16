@@ -61,7 +61,9 @@ spec:
             description: PlexUserSpec is one person's share of the Plex server.
             properties:
               account:
-                description: 'Account is the plex.tv account: its username or email.'
+                description: |-
+                  Account is the plex.tv account: its username or email, or, with
+                  Home, the name the owner's Plex Home gives the member.
                 maxLength: 254
                 minLength: 1
                 type: string
@@ -81,6 +83,20 @@ spec:
                   reads Expired. Absent: no end.
                 format: date-time
                 type: string
+              home:
+                description: |-
+                  Home says the account is a member of the owner's Plex Home, which
+                  Account names as the Home does: a managed member has no username and
+                  no email. The member's share of the server is brought to Share like
+                  anyone's, and that is all: a Home member is never invited, so with
+                  no member of that name nothing is sent to plex.tv; its share is
+                  never removed, by Expires or by deleting the PlexUser; and whether it
+                  is in the Home is Plex's. Without Home an account that is a member
+                  of the Home is refused and nothing about it is changed.
+                type: boolean
+                x-kubernetes-validations:
+                - message: home is immutable
+                  rule: self == oldSelf
               invite:
                 description: |-
                   Invite is the PlexInvite the user joined by, if any: an invite's uses
