@@ -52,14 +52,25 @@ const (
 var now = time.Date(2026, 12, 16, 6, 0, 0, 0, time.UTC)
 
 type plex struct {
-	views []sharing.View
-	items map[string]sharing.Item
-	asked []string
+	views   []sharing.View
+	watched []sharing.View // the owner's, marked as watched included
+	items   map[string]sharing.Item
+	asked   []string
 }
 
 func (p *plex) History(_ context.Context, since time.Time, _ int) ([]sharing.View, error) {
 	var out []sharing.View
 	for _, v := range p.views {
+		if !v.ViewedAt.Before(since) {
+			out = append(out, v)
+		}
+	}
+	return out, nil
+}
+
+func (p *plex) Watched(_ context.Context, since time.Time, _ int) ([]sharing.View, error) {
+	var out []sharing.View
+	for _, v := range p.watched {
 		if !v.ViewedAt.Before(since) {
 			out = append(out, v)
 		}
@@ -207,6 +218,29 @@ func TestAPassWritesEachPersonsHistoryAndTheTitlesTheirWatchingRecommends(t *tes
 	assert.Equal(t, []string{"Interstellar", "Dark"}, titles(theirs.Candidates),
 		"the friend watched Annihilation, though it has no extended document yet")
 	assert.Len(t, theirs.Recent, 3)
+}
+
+// A title the owner marked as watched is in no watch history Plex answers,
+// only in its own watched flags (talos, 2026-12-16: Brazil); it is watched
+// all the same, and never recommended to them.
+func TestWhatTheOwnerMarkedAsWatchedIsWatched(t *testing.T) {
+	p := &plex{
+		views:   []sharing.View{{Account: 1, RatingKey: "10", Type: "movie", ViewedAt: at(3)}},
+		watched: []sharing.View{{RatingKey: "40", Type: "movie", ViewedAt: at(1)}, {RatingKey: "10", Type: "movie", ViewedAt: at(3)}},
+		items: map[string]sharing.Item{
+			"10": {RatingKey: "10", Type: "movie", Title: "Arrival", Year: 2016, Guids: map[string]string{"tmdb": "329865"}},
+			"40": {RatingKey: "40", Type: "movie", Title: "Annihilation", Year: 2018, Guids: map[string]string{"tmdb": "300668"}},
+		},
+	}
+	pass, ext, hist := setup(t, p, movie("arrival", "u-arrival", 329865), movie("annihilation", "u-annihilation", 300668))
+	putDoc(t, ext, commonv1.MediaKindMovie, "u-arrival", extended.Similar{Title: "Annihilation", Year: 2018, TmdbID: 300668})
+
+	require.NoError(t, pass.Once(t.Context()))
+	mine := histories(t, hist)[owner]
+	require.Len(t, mine.Recent, 2, "Arrival from the history, Annihilation marked as watched, each once")
+	assert.Equal(t, "Annihilation", mine.Recent[0].Title, "most recent first")
+	assert.Empty(t, mine.Candidates, "what the owner marked as watched is never recommended to them")
+	assert.Empty(t, histories(t, hist)[friend].Recent, "the owner's watched flags are the owner's alone")
 }
 
 func TestAPersonWithNothingInTheLibraryHasAnEmptyHistory(t *testing.T) {

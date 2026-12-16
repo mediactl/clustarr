@@ -63,6 +63,9 @@ const (
 // Plex is what the pass asks the Plex server.
 type Plex interface {
 	History(ctx context.Context, since time.Time, limit int) ([]sharing.View, error)
+	// Watched is what the token's account, the server owner's, has
+	// watched, marked as watched included, which History leaves out.
+	Watched(ctx context.Context, since time.Time, limit int) ([]sharing.View, error)
 	Items(ctx context.Context, ratingKeys []string) ([]sharing.Item, error)
 }
 
@@ -132,6 +135,16 @@ func (p *Pass) Once(ctx context.Context) (err error) {
 	views, err := p.Plex.History(ctx, now.Add(-Lookback), MaxViews)
 	if err != nil {
 		return fmt.Errorf("recommend: the watch history: %w", err)
+	}
+	if people[ownerLocal] != nil {
+		mine, err := p.Plex.Watched(ctx, now.Add(-Lookback), MaxViews)
+		if err != nil {
+			return fmt.Errorf("recommend: what the owner watched: %w", err)
+		}
+		for _, v := range mine {
+			v.Account = ownerLocal
+			views = append(views, v)
+		}
 	}
 	var keys []string
 	seen := map[string]bool{}
