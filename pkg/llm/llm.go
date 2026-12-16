@@ -57,6 +57,8 @@ type Client struct {
 	// BaseURL is the server's root, without /v1.
 	BaseURL string
 	Model   string
+	// APIKey, when set, is sent as the bearer token.
+	APIKey  string
 	HTTP    *http.Client
 	Limiter *rate.Limiter
 }
@@ -133,6 +135,9 @@ func (c *Client) json(ctx context.Context, req Request, out any) (Usage, error) 
 		return Usage{}, err
 	}
 	hr.Header.Set("Content-Type", "application/json")
+	if c.APIKey != "" {
+		hr.Header.Set("Authorization", "Bearer "+c.APIKey)
+	}
 	hc := c.HTTP
 	if hc == nil {
 		hc = http.DefaultClient

@@ -400,6 +400,67 @@ spec:
                     k8s.io key: those are read as instructions'
                   rule: '!has(self.annotations) || self.annotations.all(k, !k.contains(''clustarr.io/'')
                     && !k.contains(''kubernetes.io/'') && !k.contains(''k8s.io/''))'
+              llm:
+                description: |-
+                  LLM adds the titles a language model answers a prompt with, shown
+                  the watch history of the Plex server's people.
+                properties:
+                  freeform:
+                    description: |-
+                      Freeform lets the model name titles of its own rather than choose
+                      from those the history recommends.
+                    type: boolean
+                  ignoreHistory:
+                    description: IgnoreHistory shows a freeform model only the prompt.
+                    type: boolean
+                  limit:
+                    default: 10
+                    description: Limit is how many titles of each kind the list adds,
+                      best first.
+                    format: int32
+                    maximum: 50
+                    minimum: 1
+                    type: integer
+                  model:
+                    description: Model is the model asked; empty is the import agent's
+                      default.
+                    maxLength: 256
+                    type: string
+                  prompt:
+                    description: |-
+                      Prompt is what the list is for, in a sentence or a few: "cozy
+                      mysteries", "what we should watch on a family night".
+                    maxLength: 4000
+                    minLength: 1
+                    type: string
+                  url:
+                    description: |-
+                      URL is the API server's root, without /v1
+                      ("http://llama-swap.llama-swap.svc.cluster.local:8080"); empty is the
+                      import agent's default.
+                    maxLength: 512
+                    pattern: ^https?://
+                    type: string
+                  users:
+                    description: |-
+                      Users are the plex.tv usernames whose watch history the model is
+                      shown, merged, matched without regard to case; empty is the server
+                      owner's.
+                    items:
+                      maxLength: 128
+                      minLength: 1
+                      type: string
+                    maxItems: 64
+                    type: array
+                    x-kubernetes-list-type: set
+                required:
+                - prompt
+                type: object
+                x-kubernetes-validations:
+                - message: 'ignoreHistory needs freeform: a grounded list chooses
+                    from what the history recommends'
+                  rule: '!has(self.ignoreHistory) || !self.ignoreHistory || (has(self.freeform)
+                    && self.freeform)'
               mdblist:
                 description: Mdblist follows a list hosted on mdblist.com.
                 properties:
@@ -411,32 +472,6 @@ spec:
                 type: object
               plex:
                 description: Plex follows the authenticated user's Plex watchlist.
-                type: object
-              recommendations:
-                description: |-
-                  Recommendations adds what the recommendations engine picked for the
-                  Plex server's people that the library lacks.
-                properties:
-                  top:
-                    default: 3
-                    description: |-
-                      Top is how many of each person's picks of each kind the list adds,
-                      best first.
-                    format: int32
-                    maximum: 12
-                    minimum: 1
-                    type: integer
-                  users:
-                    description: |-
-                      Users are the plex.tv usernames whose picks the list adds, matched
-                      without regard to case; empty adds everyone's.
-                    items:
-                      maxLength: 128
-                      minLength: 1
-                      type: string
-                    maxItems: 64
-                    type: array
-                    x-kubernetes-list-type: set
                 type: object
               refreshInterval:
                 description: |-
@@ -519,12 +554,12 @@ spec:
             type: object
             x-kubernetes-validations:
             - message: exactly one of trakt, plex, tmdb, mdblist, stevenLu, imdbCSV,
-                custom, arr, letterboxd or recommendations must be set
+                custom, arr, letterboxd or llm must be set
               rule: '(has(self.trakt) ? 1 : 0) + (has(self.plex) ? 1 : 0) + (has(self.tmdb)
                 ? 1 : 0) + (has(self.mdblist) ? 1 : 0) + (has(self.stevenLu) ? 1 :
                 0) + (has(self.imdbCSV) ? 1 : 0) + (has(self.custom) ? 1 : 0) + (has(self.arr)
-                ? 1 : 0) + (has(self.letterboxd) ? 1 : 0) + (has(self.recommendations)
-                ? 1 : 0) == 1'
+                ? 1 : 0) + (has(self.letterboxd) ? 1 : 0) + (has(self.llm) ? 1 : 0)
+                == 1'
             - message: trakt, plex, tmdb, mdblist and imdbCSV lists yield only movie
                 and series
               rule: '!(has(self.trakt) || has(self.plex) || has(self.tmdb) || has(self.mdblist)
@@ -534,9 +569,8 @@ spec:
               rule: '!has(self.stevenLu) || self.kinds.all(k, k == ''movie'')'
             - message: a letterboxd list yields only movie
               rule: '!has(self.letterboxd) || self.kinds.all(k, k == ''movie'')'
-            - message: a recommendations list yields only movie and series
-              rule: '!has(self.recommendations) || self.kinds.all(k, k == ''movie''
-                || k == ''series'')'
+            - message: an llm list yields only movie and series
+              rule: '!has(self.llm) || self.kinds.all(k, k == ''movie'' || k == ''series'')'
             - message: a collection holds the list's movies and series, and the list
                 yields neither
               rule: '!has(self.collection) || self.kinds.exists(k, k == ''movie''

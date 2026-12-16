@@ -166,18 +166,11 @@ type Options struct {
 	PlexAPIURL    string
 
 	// RecommendEvery is --recommend-every: the period of the recommendation
-	// pass (the recommendations design, 2026-12-16), which reads
+	// pass (the recommendations design, 2026-12-16, §14), which reads
 	// --plex-server-url's watch history with --plex-token-secret's token and
-	// queues each person's build for the recommend agent. 0 runs none.
+	// writes each person's history for llm lists and recommended
+	// collections, whose keeper runs beside it. 0 runs neither.
 	RecommendEvery time.Duration
-
-	// RecommendCollections is --recommend-collections: keep each person's
-	// picks from the library as "Recommended for <name>" PlexCollections.
-	// RecommendCollectionsPromote is --recommend-collections-promote, where
-	// they are promoted: a comma list of libraryRecommended, home and
-	// friendsHome; empty promotes them nowhere.
-	RecommendCollections        bool
-	RecommendCollectionsPromote string
 
 	// NotifySecret is --notify-secret: the Secret in --namespace whose
 	// NotifySecretKey (--notify-secret-key) holds the webhook's address the
@@ -340,12 +333,6 @@ func (o Options) Validate() error {
 		if strings.TrimSpace(req.value) == "" {
 			errs = append(errs, fmt.Errorf("%s is required", req.flag))
 		}
-	}
-	if _, err := parsePromote(o.RecommendCollectionsPromote); err != nil {
-		errs = append(errs, fmt.Errorf("--recommend-collections-promote: %w", err))
-	}
-	if o.RecommendCollections && o.RecommendEvery <= 0 {
-		errs = append(errs, errors.New("--recommend-collections needs --recommend-every"))
 	}
 	if _, err := notify.ParseRules(o.NotifyRules); err != nil {
 		errs = append(errs, fmt.Errorf("--notify-rule: %w", err))

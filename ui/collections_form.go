@@ -32,13 +32,16 @@ import (
 
 // The Collections editor's form
 // (docs/superpowers/specs/2026-11-10-plex-collections-design.md): general
-// fields by name -- library, title, itemType, kind (smart | normal | tmdb),
+// fields by name -- library, title, itemType, kind (smart | normal | tmdb |
+// recommended),
 // summary, sortTitle -- a TMDB collection's tmdb.id (the number, or its
 // themoviedb.org address); a smart collection's match, sort.field,
 // sort.descending and limit, its top-level rules as rule.<i>.field |
 // operator | value | match, and a group's conditions as
 // rule.<i>.<j>.field | operator | value; a normal collection's members as
-// member.<i>.kind | name; and the presentation: poster.url, background.url,
+// member.<i>.kind | name; a recommended collection's recommended.users (one
+// per line), recommended.prompt, recommended.limit, recommended.url and
+// recommended.model, and never members, which the manager writes; and the presentation: poster.url, background.url,
 // settings.mode, settings.order, visibility.managed and
 // visibility.libraryRecommended | home | friendsHome. Indexes are dense
 // from 0 as the editor renders them; parsing orders them by number all the
@@ -108,7 +111,7 @@ func parseCollectionForm(v url.Values) (*pb.PlexCollection, error) {
 	// order: neither is sent.
 	mode, order := enumOf[pb.PlexCollectionMode](v.Get("settings.mode")), pb.PlexCollectionOrder_PLEX_COLLECTION_ORDER_UNSPECIFIED
 	kind := v.Get("kind")
-	if kind == "normal" || kind == "tmdb" {
+	if kind == "normal" || kind == "tmdb" || kind == "recommended" {
 		order = enumOf[pb.PlexCollectionOrder](v.Get("settings.order"))
 	}
 	if mode != pb.PlexCollectionMode_PLEX_COLLECTION_MODE_UNSPECIFIED || order != pb.PlexCollectionOrder_PLEX_COLLECTION_ORDER_UNSPECIFIED {
@@ -125,6 +128,32 @@ func parseCollectionForm(v url.Values) (*pb.PlexCollection, error) {
 		id, err := parseTMDBCollectionID(v.Get("tmdb.id"))
 		spec.TmdbCollection = &pb.PlexTmdbCollection{Id: id}
 		return spec, err
+	}
+	if kind == "recommended" {
+		// Never members: the manager owns them, and an update that left
+		// them out leaves what it wrote.
+		r := &pb.PlexRecommended{
+			Prompt: strings.TrimSpace(v.Get("recommended.prompt")),
+			Url:    strings.TrimSpace(v.Get("recommended.url")),
+			Model:  strings.TrimSpace(v.Get("recommended.model")),
+		}
+		for u := range strings.SplitSeq(v.Get("recommended.users"), "\n") {
+			if u = strings.TrimSpace(u); u != "" {
+				r.Users = append(r.Users, u)
+			}
+		}
+		if t := spec.GetItemType(); t != pb.PlexItemType_PLEX_ITEM_TYPE_MOVIE && t != pb.PlexItemType_PLEX_ITEM_TYPE_SHOW {
+			return spec, errors.New("itemType: a recommended collection holds movies or shows")
+		}
+		spec.Recommended = r
+		if s := strings.TrimSpace(v.Get("recommended.limit")); s != "" {
+			n, err := strconv.ParseInt(s, 10, 32)
+			if err != nil || n < 1 || n > 100 {
+				return spec, fmt.Errorf("recommended.limit: %q is not a whole number from 1 to 100", s)
+			}
+			r.Limit = int32(n)
+		}
+		return spec, nil
 	}
 	if kind == "normal" {
 		spec.Members = &pb.PlexMembers{}

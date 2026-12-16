@@ -15,10 +15,10 @@ You should have received a copy of the GNU General Public License
 along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-// Package agent is the recommend domain (spec 2026-12-16): it takes one
-// person's candidates from the manager's pass, asks the model to choose and
-// explain among them, and writes the picks to clustarr-recommend under the
-// person's account.
+// Package agent is the recommend domain (spec 2026-12-16, §14): it takes
+// one recommended collection's question from the manager, asks the model
+// to choose and explain among its candidates, and writes the picks to
+// clustarr-recommend under the collection's UID.
 package agent
 
 import (
@@ -26,7 +26,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"slices"
 	"sync"
 	"time"
 
@@ -41,14 +40,17 @@ import (
 	"github.com/mediactl/clustarr/pkg/recommend"
 )
 
-// Builder ranks one person's candidates and writes their picks.
+// Builder answers one collection's question and writes its picks.
 type Builder struct {
 	// KV is clustarr-recommend; the builder is its only writer.
 	KV events.KV
-	// Model asks the model; ModelName is what the picks record as their
-	// ranker.
+	// Model asks the default model, URL's ModelName, which the picks
+	// record as their ranker. NewModel is a question's own model, when it
+	// names a URL or a model (nil asks Model regardless).
 	Model     recommend.Asker
+	URL       string
 	ModelName string
+	NewModel  func(url, model string) recommend.Asker
 	// MaxDeliver is the consumer's: the last delivery writes the fallback
 	// rather than failing.
 	MaxDeliver int
@@ -84,52 +86,58 @@ func (b *Builder) Handle(ctx context.Context, m events.Message) error {
 	return err
 }
 
-// Build ranks each shelf's candidates and writes the picks. A failed
-// ranking fails the build, unless last is set: then that shelf's candidates
-// go out in score order with no reason, so a page is never empty because
-// the model could not be asked.
+// Build has the model choose among the question's candidates and writes
+// the picks. A failed ranking fails the build, unless last is set: then the
+// candidates go out in score order with no reason, so a collection is never
+// empty because the model could not be asked.
 func (b *Builder) Build(ctx context.Context, task recommend.Task, last bool) error {
-	log := logging.FromContext(ctx)
-	out := recommend.Picks{Account: task.Account, Username: task.Username, BuiltAt: b.clock().Now().UTC(), Model: b.ModelName, Inputs: task.Inputs}
-	fellBack := false
-	for _, shelf := range recommend.Shelves {
-		picks, err := b.rank(ctx, task, shelf)
-		switch {
-		case err == nil:
-		case ctx.Err() != nil:
-			return ctx.Err()
-		case last || errors.Is(err, llm.ErrRefused):
-			log.WarnContext(ctx, "recommend: the model could not rank; keeping the candidates in score order",
-				"account", task.Account, "kind", shelf.Kind, "inLibrary", shelf.InLibrary, "err", err)
-			picks, fellBack = recommend.Fallback(task, shelf), true
-		default:
-			metrics.RecommendBuildsTotal.WithLabelValues("failed").Inc()
-			return fmt.Errorf("recommend: rank %s (in the library: %t) for %d: %w", shelf.Kind, shelf.InLibrary, task.Account, err)
-		}
-		out.Picks = append(out.Picks, picks...)
+	log := logging.FromContext(ctx).With("collection", task.Namespace+"/"+task.Name)
+	m, name := b.asker(task)
+	out := recommend.Picks{Collection: task.Collection, BuiltAt: b.clock().Now().UTC(), Model: name, Inputs: task.Inputs}
+	picks, err := b.rank(ctx, m, task.Ask)
+	outcome := "ranked"
+	switch {
+	case err == nil:
+	case ctx.Err() != nil:
+		return ctx.Err()
+	case last || errors.Is(err, llm.ErrRefused):
+		log.WarnContext(ctx, "recommend: the model could not rank; keeping the candidates in score order", "err", err)
+		picks, out.Model, outcome = recommend.Fallback(task.Ask), "", "fallback"
+	default:
+		metrics.RecommendBuildsTotal.WithLabelValues("failed").Inc()
+		return fmt.Errorf("recommend: rank for %s/%s: %w", task.Namespace, task.Name, err)
 	}
-	if fellBack {
-		out.Model = ""
-	}
+	out.Picks = picks
 	data, err := json.Marshal(out)
 	if err == nil {
-		_, err = b.KV.Put(ctx, recommend.AccountKey(task.Account), data)
+		_, err = b.KV.Put(ctx, task.Collection, data)
 	}
 	if err != nil {
 		metrics.RecommendBuildsTotal.WithLabelValues("failed").Inc()
-		return fmt.Errorf("recommend: write the picks for %d: %w", task.Account, err)
-	}
-	outcome := "ranked"
-	if fellBack {
-		outcome = "fallback"
+		return fmt.Errorf("recommend: write the picks for %s/%s: %w", task.Namespace, task.Name, err)
 	}
 	metrics.RecommendBuildsTotal.WithLabelValues(outcome).Inc()
-	log.InfoContext(ctx, "recommend: picks written", "account", task.Account, "picks", len(out.Picks), "outcome", outcome)
+	log.InfoContext(ctx, "recommend: picks written", "picks", len(out.Picks), "outcome", outcome)
 	return nil
 }
 
-func (b *Builder) rank(ctx context.Context, task recommend.Task, shelf recommend.Shelf) ([]recommend.Pick, error) {
-	if !slices.ContainsFunc(task.Candidates, func(c recommend.Candidate) bool { return shelf.Holds(c.Kind, c.InLibrary) }) {
+// asker is the model task names, else the default.
+func (b *Builder) asker(task recommend.Task) (recommend.Asker, string) {
+	if b.NewModel == nil || (task.URL == "" && task.Model == "") {
+		return b.Model, b.ModelName
+	}
+	url, name := task.URL, task.Model
+	if url == "" {
+		url = b.URL
+	}
+	if name == "" {
+		name = b.ModelName
+	}
+	return b.NewModel(url, name), name
+}
+
+func (b *Builder) rank(ctx context.Context, m recommend.Asker, a recommend.Ask) ([]recommend.Pick, error) {
+	if len(a.Candidates) == 0 {
 		return nil, nil
 	}
 	if b.Timeout > 0 {
@@ -138,7 +146,7 @@ func (b *Builder) rank(ctx context.Context, task recommend.Task, shelf recommend
 		defer cancel()
 	}
 	began := b.clock().Now()
-	picks, err := recommend.Rank(ctx, b.Model, task, shelf)
+	picks, err := recommend.Choose(ctx, m, a)
 	outcome := "ok"
 	if err != nil {
 		outcome = "error"

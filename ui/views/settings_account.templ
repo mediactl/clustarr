@@ -50,7 +50,7 @@ type Account struct {
 // there opens its category: in the app's shell, Settings lit and one step
 // back, and drawn as Settings is, groups of rows on a platter. A reader may
 // open no other page of the app, so theirs has the same groups standing
-// alone in the sign-in's shell, as their recommendations do.
+// alone in the sign-in's shell.
 templ SettingsAccount(p Account) {
 	if p.Admin {
 		@Shell(Chrome{Title: "Account", Nav: "/settings", Crumbs: []Crumb{{Label: "Settings", Href: "/settings"}, {Label: "Account"}}}) {
@@ -95,24 +95,6 @@ templ accountGroups(p Account) {
 							} else {
 								You may read books and comics over OPDS.
 							}
-						}
-					}
-				}
-				// An admin's recommendations are a row of the sidebar; a
-				// reader has no sidebar, so this row is their way there.
-				if !p.Admin {
-					@item.Item(item.Props{Href: RecommendedPath, Size: item.SizeSm, Attributes: templ.Attributes{"data-account-recommended": true}}) {
-						@accountTile("orange", "lightbulb")
-						@item.Content() {
-							@item.Title() {
-								Recommended for you
-							}
-							@item.Description(item.DescriptionProps{Class: "line-clamp-1"}) {
-								Chosen from what you watch in Plex
-							}
-						}
-						@item.Actions() {
-							@icon.Icon("chevron-right")(icon.Props{Class: "size-4 text-label-3"})
 						}
 					}
 				}

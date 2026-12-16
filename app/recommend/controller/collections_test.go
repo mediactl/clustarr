@@ -20,36 +20,52 @@ package controller_test
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"strconv"
 	"testing"
+	"time"
 
 	"github.com/jonboulle/clockwork"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
-	clustarrv1 "github.com/mediactl/clustarr/api/clustarr/v1alpha1"
 	"github.com/mediactl/clustarr/app/recommend/controller"
-	"github.com/mediactl/clustarr/pkg/data/lookup"
 	"github.com/mediactl/clustarr/pkg/events"
 	"github.com/mediactl/clustarr/pkg/events/membus"
+	"github.com/mediactl/clustarr/pkg/events/schema"
 	"github.com/mediactl/clustarr/pkg/k8s"
 	"github.com/mediactl/clustarr/pkg/plex/collection"
 	"github.com/mediactl/clustarr/pkg/recommend"
 )
 
-// sections answers each guid's section; err fails every lookup.
-type sections struct {
-	by  map[string]string
-	err error
+// sections answers each guid's section.
+type sections struct{ by map[string]string }
+
+func (s *sections) Section(_ context.Context, guid string) (string, error) { return s.by[guid], nil }
+
+type published struct {
+	subject string
+	env     *events.Envelope
 }
 
-func (s *sections) Section(_ context.Context, guid string) (string, error) {
-	return s.by[guid], s.err
+type recorder struct{ got []published }
+
+func (r *recorder) Publish(_ context.Context, subject string, e *events.Envelope, _ ...events.PublishOption) (events.Receipt, error) {
+	r.got = append(r.got, published{subject, e})
+	return events.Receipt{}, nil
+}
+
+func decode(t *testing.T, p published) recommend.Task {
+	t.Helper()
+	var task schema.RecommendTask
+	require.NoError(t, schema.Decode(p.env.Schema, p.env.Data, &task))
+	return task.Task
 }
 
 func ownedMovie(name string, tmdb int64, plexID string) *catalogv1.Movie {
@@ -58,47 +74,93 @@ func ownedMovie(name string, tmdb int64, plexID string) *catalogv1.Movie {
 	return m
 }
 
-func ownedSeries(name string, tvdb, tmdb int64, plexID string) *catalogv1.Series {
-	s := series(name, types.UID("u-"+name), tvdb, strconv.FormatInt(tmdb, 10))
-	s.Status.Metadata.ExternalIDs["plex"] = plexID
-	return s
+func recommended(name string, uid types.UID, prompt string) *catalogv1.PlexCollection {
+	return &catalogv1.PlexCollection{
+		ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: name, UID: uid},
+		Spec: catalogv1.PlexCollectionSpec{
+			Library: "Movies", Title: "Weeknight", ItemType: catalogv1.PlexItemMovie,
+			Recommended: &catalogv1.PlexRecommended{Prompt: prompt, Limit: 5},
+		},
+	}
 }
 
-func keeper(t *testing.T, plex collection.Sections, objs ...client.Object) (*controller.Collections, client.Client, events.KV) {
+type fixture struct {
+	keeper *controller.Collections
+	client client.Client
+	rec    *recorder
+	clock  *clockwork.FakeClock
+}
+
+func newKeeper(t *testing.T, objs ...client.Object) fixture {
 	t.Helper()
 	scheme, err := k8s.NewScheme()
 	require.NoError(t, err)
-	b := fake.NewClientBuilder().WithScheme(scheme).WithObjects(objs...)
-	b = b.WithIndex(&catalogv1.Movie{}, lookup.External, lookup.Extractor("Movie", lookup.External))
-	b = b.WithIndex(&catalogv1.Series{}, lookup.External, lookup.Extractor("Series", lookup.External))
-	c := b.Build()
-	bus := membus.New(clockwork.NewFakeClockAt(now))
+	c := withIndexes(fake.NewClientBuilder().WithScheme(scheme).WithObjects(objs...)).Build()
+	clock := clockwork.NewFakeClockAt(now)
+	bus := membus.New(clock)
 	require.NoError(t, bus.Ensure(t.Context(), events.Default()))
-	return &controller.Collections{
-		Client: c, Namespace: ns, Picks: bus.KV(events.BucketRecommend), Dismissed: bus.KV(events.BucketRecommendDismissed),
-		Placer: &collection.Placer{Plex: plex}, Visibility: catalogv1.PlexVisibility{LibraryRecommended: true},
-	}, c, bus.KV(events.BucketRecommendDismissed)
-}
-
-func entry(t *testing.T, p recommend.Picks) events.Entry {
-	t.Helper()
-	b, err := json.Marshal(p)
+	hist := bus.KV(events.BucketRecommendHistory)
+	b, err := json.Marshal(recommend.History{
+		Account: owner, Username: "owner", Owner: true, BuiltAt: now,
+		Recent: []recommend.Watched{{Kind: recommend.KindMovie, Title: "Arrival", Year: 2016, TmdbID: 329865, ViewedAt: now}},
+		Candidates: []recommend.Candidate{
+			{Kind: recommend.KindMovie, Title: "Interstellar", TmdbID: 157336, Score: 900},
+			{Kind: recommend.KindMovie, Title: "Contact", TmdbID: 686, InLibrary: true, Score: 800},
+			{Kind: recommend.KindMovie, Title: "Gravity", TmdbID: 49047, InLibrary: true, Score: 700},
+			{Kind: recommend.KindMovie, Title: "Moon", TmdbID: 17431, InLibrary: true, Score: 600},
+			{Kind: recommend.KindSeries, Title: "Dark", TmdbID: 70523, InLibrary: true, Score: 500},
+		},
+	})
 	require.NoError(t, err)
-	return events.Entry{Bucket: events.BucketRecommend, Key: recommend.AccountKey(p.Account), Value: b}
-}
-
-func collections(t *testing.T, c client.Client) map[string]catalogv1.PlexCollection {
-	t.Helper()
-	var l catalogv1.PlexCollectionList
-	require.NoError(t, c.List(t.Context(), &l, client.InNamespace(ns)))
-	out := map[string]catalogv1.PlexCollection{}
-	for _, pc := range l.Items {
-		out[pc.Spec.Library+"/"+string(pc.Spec.ItemType)+"/"+pc.Labels[controller.LabelAccount]] = pc
+	_, err = hist.Put(t.Context(), recommend.AccountKey(owner), b)
+	require.NoError(t, err)
+	rec := &recorder{}
+	plex := &sections{by: map[string]string{
+		"plex://movie/p-contact": "Movies", "plex://movie/p-moon": "Movies", "plex://movie/p-gravity": "Kids",
+	}}
+	return fixture{
+		keeper: &controller.Collections{
+			Client: c, Namespace: ns, History: hist, Picks: bus.KV(events.BucketRecommend), Bus: rec,
+			Placer: &collection.Placer{Plex: plex}, Clock: clock.Now,
+		},
+		client: c, rec: rec, clock: clock,
 	}
-	return out
 }
 
-func members(pc catalogv1.PlexCollection) []string {
+func (f fixture) answer(t *testing.T, uid string, inputs string, names ...string) {
+	t.Helper()
+	picks := recommend.Picks{Collection: uid, BuiltAt: f.clock.Now(), Model: "m", Inputs: inputs}
+	ids := map[string]int64{"Contact": 686, "Moon": 17431, "Gravity": 49047}
+	for i, n := range names {
+		picks.Picks = append(picks.Picks, recommend.Pick{Kind: recommend.KindMovie, Title: n, TmdbID: ids[n], Rank: i + 1})
+	}
+	b, err := json.Marshal(picks)
+	require.NoError(t, err)
+	_, err = f.keeper.Picks.Put(t.Context(), uid, b)
+	require.NoError(t, err)
+}
+
+// edit changes the collection as whoever declared it would. The fake
+// client keeps an apply as a typed object, which clears the spec's
+// non-omitempty fields the keeper never sent (library, itemType); a real
+// server keeps them (TestTheKeeperAppliesOnlyTheMembers), so they are put
+// back first.
+func (f fixture) edit(t *testing.T, name string, change func(*catalogv1.PlexCollection)) {
+	t.Helper()
+	var pc catalogv1.PlexCollection
+	require.NoError(t, f.client.Get(t.Context(), types.NamespacedName{Namespace: ns, Name: name}, &pc))
+	pc.Spec.Library, pc.Spec.ItemType = "Movies", catalogv1.PlexItemMovie
+	change(&pc)
+	require.NoError(t, f.client.Update(t.Context(), &pc))
+}
+
+func (f fixture) members(t *testing.T, name string) []string {
+	t.Helper()
+	var pc catalogv1.PlexCollection
+	require.NoError(t, f.client.Get(t.Context(), types.NamespacedName{Namespace: ns, Name: name}, &pc))
+	if pc.Spec.Members == nil {
+		return nil
+	}
 	var out []string
 	for _, m := range pc.Spec.Members.Items {
 		out = append(out, m.Kind+"/"+m.Name)
@@ -106,74 +168,83 @@ func members(pc catalogv1.PlexCollection) []string {
 	return out
 }
 
-func TestEachPersonsPicksFromTheLibraryAreTheirCollectionInEachSection(t *testing.T) {
-	plex := &sections{by: map[string]string{
-		"plex://movie/5d7768ba96b655001fdc0408": "Movies",
-		"plex://movie/5d776825880197001ec90e1c": "Movies",
-		"plex://show/5d9c086c46115600200aa2fe":  "TV Shows",
-		"plex://show/5d9c08544eefaa001f5daa45":  "Anime",
-	}}
-	other := &catalogv1.PlexCollection{}
-	other.Namespace, other.Name = ns, "someone-elses"
-	other.Labels = map[string]string{clustarrv1.LabelOrigin: clustarrv1.OriginRecommend, controller.LabelAccount: "77"}
-	k, c, dis := keeper(t, plex,
-		ownedMovie("contact-1997", 686, "5d7768ba96b655001fdc0408"),
-		ownedMovie("arrival-2016", 329865, "5d776825880197001ec90e1c"),
-		ownedMovie("no-plex-id", 999, ""),
-		ownedSeries("dark", 334824, 70523, "5d9c086c46115600200aa2fe"),
-		ownedSeries("frieren", 424536, 209867, "5d9c08544eefaa001f5daa45"),
-		other,
+func TestARecommendedCollectionIsAskedOfItsLibrarysCandidatesAndTakesTheAnswerAsMembers(t *testing.T) {
+	f := newKeeper(t,
+		recommended("weeknight", "u-weeknight", "something hopeful"),
+		ownedMovie("contact", 686, "p-contact"), ownedMovie("moon", 17431, "p-moon"), ownedMovie("gravity", 49047, "p-gravity"),
 	)
-	d := recommend.Dismissed{}
-	d.Add(recommend.Key(recommend.KindMovie, 329865))
-	b, err := json.Marshal(d)
-	require.NoError(t, err)
-	_, err = dis.Put(t.Context(), recommend.AccountKey(owner), b)
-	require.NoError(t, err)
+	require.NoError(t, f.keeper.Once(t.Context()))
+	require.Len(t, f.rec.got, 1)
+	task := decode(t, f.rec.got[0])
+	assert.Equal(t, events.WorkRecommendSubject("u-weeknight"), f.rec.got[0].subject)
+	assert.Equal(t, "u-weeknight", task.Collection)
+	assert.Equal(t, "something hopeful", task.Ask.Prompt)
+	assert.True(t, task.Ask.InLibrary)
+	var titles []string
+	for _, c := range task.Ask.Candidates {
+		titles = append(titles, c.Title)
+	}
+	assert.Equal(t, []string{"Contact", "Moon"}, titles,
+		"the owner's movies in the library, in its section: not Interstellar (not held), Gravity (Kids) or Dark (a series)")
+	assert.Equal(t, recommend.Digest(task.Ask, "", ""), task.Inputs)
+	assert.Equal(t, "recommend:u-weeknight:"+task.Inputs[:16], f.rec.got[0].env.ID)
+	assert.Nil(t, f.members(t, "weeknight"), "no answer yet")
 
-	picks := recommend.Picks{Account: owner, Username: "appkins", Picks: []recommend.Pick{
-		{Kind: recommend.KindMovie, Title: "Dune", TmdbID: 438631, Rank: 1},
-		{Kind: recommend.KindMovie, Title: "Contact", TmdbID: 686, InLibrary: true, Rank: 1},
-		{Kind: recommend.KindMovie, Title: "Arrival", TmdbID: 329865, InLibrary: true, Rank: 2},
-		{Kind: recommend.KindMovie, Title: "Not in Plex", TmdbID: 999, InLibrary: true, Rank: 3},
-		{Kind: recommend.KindMovie, Title: "Gone since", TmdbID: 12, InLibrary: true, Rank: 4},
-		{Kind: recommend.KindSeries, Title: "Dark", TmdbID: 70523, InLibrary: true, Rank: 1},
-		{Kind: recommend.KindSeries, Title: "Frieren", TmdbID: 209867, InLibrary: true, Rank: 2},
-	}}
-	require.NoError(t, k.Keep(t.Context(), entry(t, picks)))
+	f.rec.got = nil
+	require.NoError(t, f.keeper.Once(t.Context()))
+	assert.Empty(t, f.rec.got, "the same question is not asked again while the agent works on it")
 
-	got := collections(t, c)
-	require.Len(t, got, 4, "a movie collection, one in each show section, and someone else's")
-	mine := got["Movies/movie/13371337"]
-	assert.Equal(t, []string{"Movie/contact-1997"}, members(mine),
-		"never a title the library lacks, one they dismissed, one Plex does not hold or one gone from the library")
-	assert.Equal(t, "Recommended for appkins", mine.Spec.Title)
-	assert.Equal(t, clustarrv1.OriginRecommend, mine.Labels[clustarrv1.LabelOrigin])
-	require.NotNil(t, mine.Spec.Visibility)
-	assert.True(t, mine.Spec.Visibility.LibraryRecommended)
-	assert.False(t, mine.Spec.Visibility.Home)
-	assert.Equal(t, []string{"Series/dark"}, members(got["TV Shows/show/13371337"]))
-	assert.Equal(t, []string{"Series/frieren"}, members(got["Anime/show/13371337"]))
+	f.answer(t, "u-weeknight", task.Inputs, "Moon", "Contact")
+	f.clock.Advance(2 * time.Hour)
+	require.NoError(t, f.keeper.Once(t.Context()))
+	assert.Empty(t, f.rec.got, "the answer stands")
+	assert.Equal(t, []string{"Movie/moon", "Movie/contact"}, f.members(t, "weeknight"), "the model's order")
 
-	picks.Picks = picks.Picks[:2]
-	require.NoError(t, k.Keep(t.Context(), entry(t, picks)))
-	got = collections(t, c)
-	require.Len(t, got, 2, "the show collections their picks no longer fill are deleted")
-	assert.Contains(t, got, "Movies/movie/13371337")
-	assert.Contains(t, got, "/"+"/77", "another person's collection is theirs")
+	f.edit(t, "weeknight", func(pc *catalogv1.PlexCollection) { pc.Spec.Recommended.Prompt = "something grim" })
+	require.NoError(t, f.keeper.Once(t.Context()))
+	require.Len(t, f.rec.got, 1, "a new prompt is a new question")
+	assert.Equal(t, "something grim", decode(t, f.rec.got[0]).Ask.Prompt)
+	assert.Equal(t, []string{"Movie/moon", "Movie/contact"}, f.members(t, "weeknight"), "the last answer holds meanwhile")
+
+	require.NoError(t, f.client.Delete(t.Context(), recommended("weeknight", "u-weeknight", "")))
+	require.NoError(t, f.keeper.Once(t.Context()))
+	_, err := f.keeper.Picks.Get(t.Context(), "u-weeknight")
+	assert.ErrorIs(t, err, events.ErrKeyNotFound, "a collection's picks go with it")
 }
 
-func TestAPlexOutageDeletesNoCollection(t *testing.T) {
-	plex := &sections{by: map[string]string{"plex://movie/5d7768ba96b655001fdc0408": "Movies"}}
-	k, c, _ := keeper(t, plex, ownedMovie("contact-1997", 686, "5d7768ba96b655001fdc0408"))
-	picks := recommend.Picks{Account: owner, Username: "appkins", Picks: []recommend.Pick{
-		{Kind: recommend.KindMovie, Title: "Contact", TmdbID: 686, InLibrary: true, Rank: 1},
-	}}
-	require.NoError(t, k.Keep(t.Context(), entry(t, picks)))
-	require.Len(t, collections(t, c), 1)
+func TestARecommendedCollectionWhosePeopleHaveNoCandidatesAsksNothingAndHoldsNothing(t *testing.T) {
+	f := newKeeper(t, recommended("kids", "u-kids", ""), ownedMovie("contact", 686, "p-contact"))
+	require.NoError(t, f.keeper.Once(t.Context()))
+	require.Len(t, f.rec.got, 1)
+	f.answer(t, "u-kids", decode(t, f.rec.got[0]).Inputs, "Contact")
+	require.NoError(t, f.keeper.Once(t.Context()))
+	require.Equal(t, []string{"Movie/contact"}, f.members(t, "kids"))
 
-	plex.err = errors.New("plex: 503")
-	k.Placer = &collection.Placer{Plex: plex} // nothing remembered
-	require.Error(t, k.Keep(t.Context(), entry(t, picks)))
-	assert.Len(t, collections(t, c), 1)
+	f.edit(t, "kids", func(pc *catalogv1.PlexCollection) { pc.Spec.Recommended.Users = []string{"nobody"} })
+	f.rec.got = nil
+	require.NoError(t, f.keeper.Once(t.Context()))
+	assert.Empty(t, f.rec.got, "nothing to choose from, nothing asked")
+	assert.Nil(t, f.members(t, "kids"), "the old answer's members are released")
+}
+
+// The keeper's apply names the members alone, so a server keeps whatever
+// else the collection's declaration says, under its own manager.
+func TestTheKeeperAppliesOnlyTheMembers(t *testing.T) {
+	scheme, err := k8s.NewScheme()
+	require.NoError(t, err)
+	var sent []byte
+	c := interceptor.NewClient(withIndexes(fake.NewClientBuilder().WithScheme(scheme).WithObjects(
+		recommended("weeknight", "u-weeknight", ""), ownedMovie("contact", 686, "p-contact"))).Build(),
+		interceptor.Funcs{Apply: func(ctx context.Context, c client.WithWatch, obj runtime.ApplyConfiguration, opts ...client.ApplyOption) error {
+			sent, err = json.Marshal(obj)
+			require.NoError(t, err)
+			return c.Apply(ctx, obj, opts...)
+		}})
+	f := newKeeper(t)
+	f.keeper.Client = c
+	require.NoError(t, f.keeper.Once(t.Context()))
+	f.answer(t, "u-weeknight", decode(t, f.rec.got[0]).Inputs, "Contact")
+	require.NoError(t, f.keeper.Once(t.Context()))
+	assert.JSONEq(t, `{"kind":"PlexCollection","apiVersion":"catalog.clustarr.io/v1alpha1",`+
+		`"metadata":{"name":"weeknight","namespace":"clustarr-system"},"spec":{"members":{"items":[{"kind":"Movie","name":"contact"}]}}}`, string(sent))
 }

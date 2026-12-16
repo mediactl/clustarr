@@ -94,6 +94,11 @@ type Worker struct {
 	// defaultMetadataTimeout.
 	MetadataTimeout time.Duration
 
+	// LLMURL and LLMModel are an llm list's default model: an
+	// OpenAI-compatible server's root, without /v1, and the model asked
+	// there. A list that names neither, with these empty, fails its sync.
+	LLMURL, LLMModel string
+
 	// HeartbeatEvery is how often a running sync sends InProgress; zero
 	// means heartbeatInterval.
 	HeartbeatEvery time.Duration

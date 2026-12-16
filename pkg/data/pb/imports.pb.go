@@ -866,33 +866,47 @@ func (x *LetterboxdList) GetUrl() string {
 	return ""
 }
 
-// RecommendationsList adds what the recommendations engine picked for the
-// Plex server's people that the library lacks: each one's best top picks
-// of each kind, less what they dismissed.
-type RecommendationsList struct {
+// LlmList adds the titles a language model names for a prompt, chosen
+// among those TMDB recommends beside what the users watched, or, when
+// freeform, of its own. The list's secret, when set, holds the API server's
+// bearer token under apiKey.
+type LlmList struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// users are the plex.tv usernames whose picks it adds; empty is
-	// everyone's.
-	Users         []string `protobuf:"bytes,1,rep,name=users,proto3" json:"users,omitempty"`
-	Top           int32    `protobuf:"varint,2,opt,name=top,proto3" json:"top,omitempty"`
+	// prompt is what the list is for, in a sentence or a few.
+	Prompt string `protobuf:"bytes,1,opt,name=prompt,proto3" json:"prompt,omitempty"`
+	// users are the plex.tv usernames whose watch history the model is
+	// shown; empty is the server owner's.
+	Users []string `protobuf:"bytes,2,rep,name=users,proto3" json:"users,omitempty"`
+	// freeform lets the model name titles of its own.
+	Freeform bool `protobuf:"varint,3,opt,name=freeform,proto3" json:"freeform,omitempty"`
+	// ignore_history shows a freeform model only the prompt.
+	IgnoreHistory bool `protobuf:"varint,4,opt,name=ignore_history,json=ignoreHistory,proto3" json:"ignore_history,omitempty"`
+	// limit is how many titles of each kind the list adds, 1 to 50; unset is
+	// 10.
+	Limit int32 `protobuf:"varint,5,opt,name=limit,proto3" json:"limit,omitempty"`
+	// url is the API server's root, without /v1; empty is the import agent's
+	// default.
+	Url string `protobuf:"bytes,6,opt,name=url,proto3" json:"url,omitempty"`
+	// model is the model asked; empty is the import agent's default.
+	Model         string `protobuf:"bytes,7,opt,name=model,proto3" json:"model,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
-func (x *RecommendationsList) Reset() {
-	*x = RecommendationsList{}
+func (x *LlmList) Reset() {
+	*x = LlmList{}
 	mi := &file_clustarr_v1_imports_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
 
-func (x *RecommendationsList) String() string {
+func (x *LlmList) String() string {
 	return protoimpl.X.MessageStringOf(x)
 }
 
-func (*RecommendationsList) ProtoMessage() {}
+func (*LlmList) ProtoMessage() {}
 
-func (x *RecommendationsList) ProtoReflect() protoreflect.Message {
+func (x *LlmList) ProtoReflect() protoreflect.Message {
 	mi := &file_clustarr_v1_imports_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
@@ -904,23 +918,58 @@ func (x *RecommendationsList) ProtoReflect() protoreflect.Message {
 	return mi.MessageOf(x)
 }
 
-// Deprecated: Use RecommendationsList.ProtoReflect.Descriptor instead.
-func (*RecommendationsList) Descriptor() ([]byte, []int) {
+// Deprecated: Use LlmList.ProtoReflect.Descriptor instead.
+func (*LlmList) Descriptor() ([]byte, []int) {
 	return file_clustarr_v1_imports_proto_rawDescGZIP(), []int{8}
 }
 
-func (x *RecommendationsList) GetUsers() []string {
+func (x *LlmList) GetPrompt() string {
+	if x != nil {
+		return x.Prompt
+	}
+	return ""
+}
+
+func (x *LlmList) GetUsers() []string {
 	if x != nil {
 		return x.Users
 	}
 	return nil
 }
 
-func (x *RecommendationsList) GetTop() int32 {
+func (x *LlmList) GetFreeform() bool {
 	if x != nil {
-		return x.Top
+		return x.Freeform
+	}
+	return false
+}
+
+func (x *LlmList) GetIgnoreHistory() bool {
+	if x != nil {
+		return x.IgnoreHistory
+	}
+	return false
+}
+
+func (x *LlmList) GetLimit() int32 {
+	if x != nil {
+		return x.Limit
 	}
 	return 0
+}
+
+func (x *LlmList) GetUrl() string {
+	if x != nil {
+		return x.Url
+	}
+	return ""
+}
+
+func (x *LlmList) GetModel() string {
+	if x != nil {
+		return x.Model
+	}
+	return ""
 }
 
 // ImportListCollection keeps a Plex collection of the list's titles that
@@ -1424,7 +1473,7 @@ func (x *DeviceAuth) GetTokenExpiresAt() *timestamppb.Timestamp {
 
 // ImportList adds to the library what a list elsewhere names. It reads one
 // source: the one of trakt, plex, tmdb, mdblist, steven_lu, imdb_csv,
-// custom, arr, letterboxd and recommendations that is set.
+// custom, arr, letterboxd and llm that is set.
 type ImportList struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	Id    string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
@@ -1447,9 +1496,9 @@ type ImportList struct {
 	Listed    *ListedMetadata     `protobuf:"bytes,16,opt,name=listed,proto3" json:"listed,omitempty"`
 	SyncLevel SyncLevel           `protobuf:"varint,17,opt,name=sync_level,json=syncLevel,proto3,enum=clustarr.v1.SyncLevel" json:"sync_level,omitempty"`
 	// libraries route what the list adds per library, over defaults.
-	Libraries       *ImportListLibraries `protobuf:"bytes,18,opt,name=libraries,proto3" json:"libraries,omitempty"`
-	Letterboxd      *LetterboxdList      `protobuf:"bytes,19,opt,name=letterboxd,proto3" json:"letterboxd,omitempty"`
-	Recommendations *RecommendationsList `protobuf:"bytes,20,opt,name=recommendations,proto3" json:"recommendations,omitempty"`
+	Libraries  *ImportListLibraries `protobuf:"bytes,18,opt,name=libraries,proto3" json:"libraries,omitempty"`
+	Letterboxd *LetterboxdList      `protobuf:"bytes,19,opt,name=letterboxd,proto3" json:"letterboxd,omitempty"`
+	Llm        *LlmList             `protobuf:"bytes,20,opt,name=llm,proto3" json:"llm,omitempty"`
 	// collection keeps a Plex collection of what the list names.
 	Collection *ImportListCollection `protobuf:"bytes,21,opt,name=collection,proto3" json:"collection,omitempty"`
 	// state is output only.
@@ -1623,9 +1672,9 @@ func (x *ImportList) GetLetterboxd() *LetterboxdList {
 	return nil
 }
 
-func (x *ImportList) GetRecommendations() *RecommendationsList {
+func (x *ImportList) GetLlm() *LlmList {
 	if x != nil {
-		return x.Recommendations
+		return x.Llm
 	}
 	return nil
 }
@@ -4098,10 +4147,15 @@ const file_clustarr_v1_imports_proto_rawDesc = "" +
 	"\x03url\x18\x01 \x01(\tR\x03url\x125\n" +
 	"\x06format\x18\x02 \x01(\x0e2\x1d.clustarr.v1.CustomListFormatR\x06format\"\"\n" +
 	"\x0eLetterboxdList\x12\x10\n" +
-	"\x03url\x18\x01 \x01(\tR\x03url\"=\n" +
-	"\x13RecommendationsList\x12\x14\n" +
-	"\x05users\x18\x01 \x03(\tR\x05users\x12\x10\n" +
-	"\x03top\x18\x02 \x01(\x05R\x03top\"\x83\x01\n" +
+	"\x03url\x18\x01 \x01(\tR\x03url\"\xb8\x01\n" +
+	"\aLlmList\x12\x16\n" +
+	"\x06prompt\x18\x01 \x01(\tR\x06prompt\x12\x14\n" +
+	"\x05users\x18\x02 \x03(\tR\x05users\x12\x1a\n" +
+	"\bfreeform\x18\x03 \x01(\bR\bfreeform\x12%\n" +
+	"\x0eignore_history\x18\x04 \x01(\bR\rignoreHistory\x12\x14\n" +
+	"\x05limit\x18\x05 \x01(\x05R\x05limit\x12\x10\n" +
+	"\x03url\x18\x06 \x01(\tR\x03url\x12\x14\n" +
+	"\x05model\x18\a \x01(\tR\x05model\"\x83\x01\n" +
 	"\x14ImportListCollection\x12\x14\n" +
 	"\x05title\x18\x01 \x01(\tR\x05title\x12\x18\n" +
 	"\asummary\x18\x02 \x01(\tR\asummary\x12;\n" +
@@ -4158,7 +4212,7 @@ const file_clustarr_v1_imports_proto_rawDesc = "" +
 	"\x10verification_url\x18\x03 \x01(\tR\x0fverificationUrl\x129\n" +
 	"\n" +
 	"expires_at\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\texpiresAt\x12D\n" +
-	"\x10token_expires_at\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampR\x0etokenExpiresAt\"\xb0\t\n" +
+	"\x10token_expires_at\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampR\x0etokenExpiresAt\"\x8c\t\n" +
 	"\n" +
 	"ImportList\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
@@ -4183,8 +4237,8 @@ const file_clustarr_v1_imports_proto_rawDesc = "" +
 	"\tlibraries\x18\x12 \x01(\v2 .clustarr.v1.ImportListLibrariesR\tlibraries\x12;\n" +
 	"\n" +
 	"letterboxd\x18\x13 \x01(\v2\x1b.clustarr.v1.LetterboxdListR\n" +
-	"letterboxd\x12J\n" +
-	"\x0frecommendations\x18\x14 \x01(\v2 .clustarr.v1.RecommendationsListR\x0frecommendations\x12A\n" +
+	"letterboxd\x12&\n" +
+	"\x03llm\x18\x14 \x01(\v2\x14.clustarr.v1.LlmListR\x03llm\x12A\n" +
 	"\n" +
 	"collection\x18\x15 \x01(\v2!.clustarr.v1.ImportListCollectionR\n" +
 	"collection\x122\n" +
@@ -4507,7 +4561,7 @@ var file_clustarr_v1_imports_proto_goTypes = []any{
 	(*CsvList)(nil),                       // 13: clustarr.v1.CsvList
 	(*CustomList)(nil),                    // 14: clustarr.v1.CustomList
 	(*LetterboxdList)(nil),                // 15: clustarr.v1.LetterboxdList
-	(*RecommendationsList)(nil),           // 16: clustarr.v1.RecommendationsList
+	(*LlmList)(nil),                       // 16: clustarr.v1.LlmList
 	(*ImportListCollection)(nil),          // 17: clustarr.v1.ImportListCollection
 	(*AppList)(nil),                       // 18: clustarr.v1.AppList
 	(*ImportListDefaults)(nil),            // 19: clustarr.v1.ImportListDefaults
@@ -4599,7 +4653,7 @@ var file_clustarr_v1_imports_proto_depIdxs = []int32{
 	0,   // 26: clustarr.v1.ImportList.sync_level:type_name -> clustarr.v1.SyncLevel
 	21,  // 27: clustarr.v1.ImportList.libraries:type_name -> clustarr.v1.ImportListLibraries
 	15,  // 28: clustarr.v1.ImportList.letterboxd:type_name -> clustarr.v1.LetterboxdList
-	16,  // 29: clustarr.v1.ImportList.recommendations:type_name -> clustarr.v1.RecommendationsList
+	16,  // 29: clustarr.v1.ImportList.llm:type_name -> clustarr.v1.LlmList
 	17,  // 30: clustarr.v1.ImportList.collection:type_name -> clustarr.v1.ImportListCollection
 	25,  // 31: clustarr.v1.ImportList.state:type_name -> clustarr.v1.ImportListState
 	72,  // 32: clustarr.v1.ImportList.created_at:type_name -> google.protobuf.Timestamp

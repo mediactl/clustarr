@@ -241,6 +241,8 @@ func ForKind(kind schema.GroupVersionKind) interface{} {
 		return &catalogv1alpha1.ListLibrariesApplyConfiguration{}
 	case v1alpha1.SchemeGroupVersion.WithKind("ListLibrary"):
 		return &catalogv1alpha1.ListLibraryApplyConfiguration{}
+	case v1alpha1.SchemeGroupVersion.WithKind("LLMList"):
+		return &catalogv1alpha1.LLMListApplyConfiguration{}
 	case v1alpha1.SchemeGroupVersion.WithKind("MarkerSegment"):
 		return &catalogv1alpha1.MarkerSegmentApplyConfiguration{}
 	case v1alpha1.SchemeGroupVersion.WithKind("MdbList"):
@@ -341,6 +343,8 @@ func ForKind(kind schema.GroupVersionKind) interface{} {
 		return &catalogv1alpha1.PlexMemberApplyConfiguration{}
 	case v1alpha1.SchemeGroupVersion.WithKind("PlexMembers"):
 		return &catalogv1alpha1.PlexMembersApplyConfiguration{}
+	case v1alpha1.SchemeGroupVersion.WithKind("PlexRecommended"):
+		return &catalogv1alpha1.PlexRecommendedApplyConfiguration{}
 	case v1alpha1.SchemeGroupVersion.WithKind("PlexRestrictions"):
 		return &catalogv1alpha1.PlexRestrictionsApplyConfiguration{}
 	case v1alpha1.SchemeGroupVersion.WithKind("PlexSeasonRef"):
@@ -381,8 +385,6 @@ func ForKind(kind schema.GroupVersionKind) interface{} {
 		return &catalogv1alpha1.RateLimitApplyConfiguration{}
 	case v1alpha1.SchemeGroupVersion.WithKind("Rating"):
 		return &catalogv1alpha1.RatingApplyConfiguration{}
-	case v1alpha1.SchemeGroupVersion.WithKind("RecommendationsList"):
-		return &catalogv1alpha1.RecommendationsListApplyConfiguration{}
 	case v1alpha1.SchemeGroupVersion.WithKind("RecycleBin"):
 		return &catalogv1alpha1.RecycleBinApplyConfiguration{}
 	case v1alpha1.SchemeGroupVersion.WithKind("ReleaseDate"):

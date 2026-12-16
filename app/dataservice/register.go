@@ -41,7 +41,6 @@ import (
 	"github.com/mediactl/clustarr/pkg/k8s"
 	"github.com/mediactl/clustarr/pkg/library"
 	"github.com/mediactl/clustarr/pkg/library/libindex"
-	"github.com/mediactl/clustarr/pkg/recommend"
 )
 
 // What the data service writes, it writes as the manager (ADR-0019: the
@@ -80,9 +79,6 @@ type Options struct {
 	// Namespace is the namespace the install's objects live in: an id on
 	// the wire names an object in it.
 	Namespace string
-	// Recommend is the recommendation buckets once the bus is up
-	// (dataserver.Options.Recommend).
-	Recommend func() *recommend.Store
 }
 
 // RegisterIndexes registers the indexes the Plex provider's lookups read
@@ -145,7 +141,7 @@ func Register(mgr ctrl.Manager, store *library.Store, o Options) error {
 		if err != nil {
 			return fmt.Errorf("data service: listen on %s: %w", o.BindAddress, err)
 		}
-		so := dataserver.Options{Token: o.Token, Namespace: o.Namespace, Secrets: mgr.GetClient(), Recommend: o.Recommend}
+		so := dataserver.Options{Token: o.Token, Namespace: o.Namespace, Secrets: mgr.GetClient()}
 		if store != nil {
 			// Live TV's playlists and guides, as the executor writes them
 			// (the Live TV rows design, 2026-12-03).

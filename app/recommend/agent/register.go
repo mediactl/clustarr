@@ -32,6 +32,7 @@ import (
 	"github.com/mediactl/clustarr/pkg/k8s"
 	"github.com/mediactl/clustarr/pkg/llm"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
+	"github.com/mediactl/clustarr/pkg/recommend"
 )
 
 // rankTimeout bounds one ranking: a cold model load on llama-swap and a
@@ -59,9 +60,13 @@ func Register(_ context.Context, mgr ctrl.Manager, bus events.Bus, o Options) (c
 		return catalogagent.Registration{}, fmt.Errorf("recommend domain: consumer %s missing from topology", events.ConsumerRecommend)
 	}
 	b := &Builder{
-		KV:         bus.KV(events.BucketRecommend),
-		Model:      &llm.Client{BaseURL: o.LLMURL, Model: o.LLMModel, HTTP: &http.Client{Timeout: rankTimeout}},
-		ModelName:  o.LLMModel,
+		KV:        bus.KV(events.BucketRecommend),
+		Model:     &llm.Client{BaseURL: o.LLMURL, Model: o.LLMModel, HTTP: &http.Client{Timeout: rankTimeout}},
+		URL:       o.LLMURL,
+		ModelName: o.LLMModel,
+		NewModel: func(url, model string) recommend.Asker {
+			return &llm.Client{BaseURL: url, Model: model, HTTP: &http.Client{Timeout: rankTimeout}}
+		},
 		MaxDeliver: spec.MaxDeliver,
 		Timeout:    rankTimeout,
 		Clock:      clockwork.NewRealClock(),

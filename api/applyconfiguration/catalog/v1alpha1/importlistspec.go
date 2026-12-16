@@ -66,9 +66,9 @@ type ImportListSpecApplyConfiguration struct {
 	Arr *ArrListApplyConfiguration `json:"arr,omitempty"`
 	// Letterboxd follows a public list or watchlist on letterboxd.com.
 	Letterboxd *LetterboxdListApplyConfiguration `json:"letterboxd,omitempty"`
-	// Recommendations adds what the recommendations engine picked for the
-	// Plex server's people that the library lacks.
-	Recommendations *RecommendationsListApplyConfiguration `json:"recommendations,omitempty"`
+	// LLM adds the titles a language model answers a prompt with, shown
+	// the watch history of the Plex server's people.
+	LLM *LLMListApplyConfiguration `json:"llm,omitempty"`
 	// Defaults are applied to every catalog item this list adds.
 	Defaults *ListDefaultsApplyConfiguration `json:"defaults,omitempty"`
 	// Libraries sort the films and series the list adds into Movies, TV
@@ -205,11 +205,11 @@ func (b *ImportListSpecApplyConfiguration) WithLetterboxd(value *LetterboxdListA
 	return b
 }
 
-// WithRecommendations sets the Recommendations field in the declarative configuration to the given value
+// WithLLM sets the LLM field in the declarative configuration to the given value
 // and returns the receiver, so that objects can be built by chaining "With" function invocations.
-// If called multiple times, the Recommendations field is set to the value of the last call.
-func (b *ImportListSpecApplyConfiguration) WithRecommendations(value *RecommendationsListApplyConfiguration) *ImportListSpecApplyConfiguration {
-	b.Recommendations = value
+// If called multiple times, the LLM field is set to the value of the last call.
+func (b *ImportListSpecApplyConfiguration) WithLLM(value *LLMListApplyConfiguration) *ImportListSpecApplyConfiguration {
+	b.LLM = value
 	return b
 }
 

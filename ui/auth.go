@@ -59,7 +59,7 @@ const (
 	// accessOPDS: a reader or an admin, by session or app password.
 	accessOPDS
 	// accessSignedIn: anyone signed in (their account page, which is one of
-	// Settings' pages, and their recommendations).
+	// Settings' pages).
 	accessSignedIn
 	// accessAdmin: an admin's session.
 	accessAdmin
@@ -87,8 +87,7 @@ func accessFor(path string) access {
 		return accessOpen
 	case path == "/opds" || strings.HasPrefix(path, "/opds/"):
 		return accessOPDS
-	case path == views.AccountPath || strings.HasPrefix(path, views.AccountPath+"/"),
-		path == RecommendedPath || strings.HasPrefix(path, RecommendedPath+"/"):
+	case path == views.AccountPath || strings.HasPrefix(path, views.AccountPath+"/"):
 		return accessSignedIn
 	}
 	for _, p := range openPrefixes {

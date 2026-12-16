@@ -74,8 +74,8 @@ type SignIn struct {
 }
 
 // authShell is the page a person outside the app's shell is shown: the
-// sign-in, and a reader's own pages (their account, SettingsAccount, and
-// their recommendations), who may open no other.
+// sign-in, and a reader's own pages (their account, SettingsAccount), who
+// may open no other.
 func authShell(title string) templ.Component {
 	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
 		templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context

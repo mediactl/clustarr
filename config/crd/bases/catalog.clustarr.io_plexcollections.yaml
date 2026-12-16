@@ -245,6 +245,50 @@ spec:
                 required:
                 - url
                 type: object
+              recommended:
+                description: |-
+                  Recommended makes the collection the library's titles a language
+                  model recommends to the named people from what they watched.
+                properties:
+                  limit:
+                    default: 20
+                    description: Limit is how many titles the collection holds at
+                      most, best first.
+                    format: int32
+                    maximum: 100
+                    minimum: 1
+                    type: integer
+                  model:
+                    description: Model is the model asked; empty is the recommend
+                      agent's default.
+                    maxLength: 256
+                    type: string
+                  prompt:
+                    description: |-
+                      Prompt steers the choice: "lighter things for a weeknight". Absent,
+                      the model picks what they would most enjoy next.
+                    maxLength: 4000
+                    type: string
+                  url:
+                    description: |-
+                      URL is the OpenAI-compatible API server's root, without /v1; empty
+                      is the recommend agent's default.
+                    maxLength: 512
+                    pattern: ^https?://
+                    type: string
+                  users:
+                    description: |-
+                      Users are the plex.tv usernames whose watch history it is chosen
+                      from, merged, matched without regard to case; empty is the server
+                      owner's.
+                    items:
+                      maxLength: 128
+                      minLength: 1
+                      type: string
+                    maxItems: 64
+                    type: array
+                    x-kubernetes-list-type: set
+                type: object
               settings:
                 description: Settings are the collection's mode and order; absent
                   keeps Plex's.
@@ -326,18 +370,23 @@ spec:
             - library
             type: object
             x-kubernetes-validations:
-            - message: a collection is exactly one of smart (filter), normal (members)
-                and a TMDB collection's (tmdbCollection)
-              rule: '(has(self.filter) ? 1 : 0) + (has(self.members) ? 1 : 0) + (has(self.tmdbCollection)
-                ? 1 : 0) == 1'
-            - message: a collection cannot change between smart, normal and a TMDB
-                collection's
-              rule: has(self.filter) == has(oldSelf.filter) && has(self.members) ==
-                has(oldSelf.members) && has(self.tmdbCollection) == has(oldSelf.tmdbCollection)
+            - message: a collection is exactly one of smart (filter), normal (members),
+                a TMDB collection's (tmdbCollection) and recommended, whose members
+                the manager writes
+              rule: '(has(self.filter) ? 1 : 0) + (has(self.tmdbCollection) ? 1 :
+                0) + (has(self.recommended) ? 1 : (has(self.members) ? 1 : 0)) ==
+                1'
+            - message: a collection cannot change between smart, normal, a TMDB collection's
+                and recommended
+              rule: has(self.filter) == has(oldSelf.filter) && has(self.tmdbCollection)
+                == has(oldSelf.tmdbCollection) && has(self.recommended) == has(oldSelf.recommended)
+                && (has(self.recommended) || has(self.members) == has(oldSelf.members))
             - message: a normal collection holds movies or shows
               rule: '!has(self.members) || self.itemType in [''movie'', ''show'']'
             - message: a TMDB collection holds movies
               rule: '!has(self.tmdbCollection) || self.itemType == ''movie'''
+            - message: a recommended collection holds movies or shows
+              rule: '!has(self.recommended) || self.itemType in [''movie'', ''show'']'
             - message: title is required, except on a TMDB collection, which takes
                 TMDB's
               rule: has(self.title) || has(self.tmdbCollection)

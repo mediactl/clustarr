@@ -1073,10 +1073,10 @@ func defaultConsumers() []ConsumerSpec {
 			Dispatched:      true,
 		},
 		{
-			// The recommend agent's durable (spec 2026-12-16): the manager's
-			// daily pass hands it one person's candidates and the agent
-			// answers in clustarr-recommend before it acks. A ranking is one
-			// or two model calls of up to five minutes each, so the handler
+			// The recommend agent's durable (spec 2026-12-16, §14): the
+			// manager hands it one recommended collection's candidates and
+			// the agent answers in clustarr-recommend before it acks. A
+			// ranking is one model call of up to five minutes, so the handler
 			// heartbeats through it. One handler: the model serves one
 			// request at a time. The last delivery writes the candidates in
 			// score order when the model cannot be asked.
@@ -1358,8 +1358,8 @@ func defaultBuckets() []BucketSpec {
 		durable(b(BucketTrailers, 0, "Each Movie's and Series' own trailer record, written by the trailers agent.")),
 		// Durable: picks are rebuilt daily, but a NATS restart would empty
 		// every page until then; dismissals are a person's own record.
-		durable(b(BucketRecommend, 0, "Each person's recommendations, written by the recommend agent.")),
-		durable(b(BucketRecommendDismissed, 0, "Each person's dismissed recommendations, written by the data service.")),
+		durable(b(BucketRecommend, 0, "Each recommended collection's picks, written by the recommend agent.")),
+		durable(b(BucketRecommendHistory, 0, "Each person's watch history and candidates, written by the manager's recommendation pass.")),
 		// Durable: MediUX is asked once per item a week; a memory bucket
 		// would ask the whole library again after every NATS restart.
 		durable(b(BucketMediux, 0, "MediUX's sets per TMDB id, id mappings and the content list, read through by the metadata agent.")),

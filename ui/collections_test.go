@@ -617,7 +617,20 @@ func fullSpecs() []catalogv1.PlexCollectionSpec {
 	smart.Background = &catalogv1.PlexImage{URL: "https://image.tmdb.org/t/p/original/up-bg.jpg"}
 	smart.Settings = &catalogv1.PlexCollectionSettings{Mode: catalogv1.PlexModeShowCollectionAndItems}
 	smart.Visibility = &catalogv1.PlexVisibility{FriendsHome: true}
-	return []catalogv1.PlexCollectionSpec{smart, refGhibli(), refUpCollection()}
+	return []catalogv1.PlexCollectionSpec{smart, refGhibli(), refUpCollection(), refRecommended()}
+}
+
+// refRecommended is a recommended collection's, with the members the
+// manager wrote.
+func refRecommended() catalogv1.PlexCollectionSpec {
+	return catalogv1.PlexCollectionSpec{
+		Library: "Clustarr Movies", Title: "Family night", ItemType: catalogv1.PlexItemMovie,
+		Recommended: &catalogv1.PlexRecommended{
+			Users: []string{"ann", "bo"}, Prompt: "lighter things for a weeknight", Limit: 12,
+			URL: "http://llm.example:8080", Model: "qwen",
+		},
+		Members: &catalogv1.PlexMembers{Items: []catalogv1.PlexMember{{Kind: "Movie", Name: "spirited-away-2001"}}},
+	}
 }
 
 // refUpCollection is a TMDB collection's, with the title left to TMDB.
@@ -659,6 +672,33 @@ func TestCreateATMDBCollection(t *testing.T) {
 	require.Equal(t, http.StatusSeeOther, rec.Code, rec.Body.String())
 	require.NoError(t, c.Get(t.Context(), client.ObjectKey{Namespace: pcolNS, Name: "the-up-collection"}, &got))
 	assert.Equal(t, int64(95051), got.Spec.TMDBCollection.ID)
+}
+
+func TestCreateARecommendedCollectionSendsNoMembers(t *testing.T) {
+	srv, c := collectionsServer(t, nil)
+	form := url.Values{
+		"library": {"Clustarr Movies"}, "itemType": {"movie"}, "kind": {"recommended"}, "title": {"Family night"},
+		"recommended.users": {"ann\n bo \n"}, "recommended.prompt": {"lighter things"}, "recommended.limit": {"12"},
+		// What the editor of another kind posted is not read.
+		"member.0.kind": {"Movie"}, "member.0.name": {"spirited-away-2001"},
+	}
+	rec := post(t, srv, "/library/collections", form)
+	require.Equal(t, http.StatusSeeOther, rec.Code, rec.Body.String())
+	var got catalogv1.PlexCollection
+	require.NoError(t, c.Get(t.Context(), client.ObjectKey{Namespace: pcolNS, Name: "family-night"}, &got))
+	assert.Equal(t, &catalogv1.PlexRecommended{Users: []string{"ann", "bo"}, Prompt: "lighter things", Limit: 12}, got.Spec.Recommended)
+	assert.Nil(t, got.Spec.Members, "the manager writes them")
+	assert.Nil(t, got.Spec.Filter)
+
+	for name, f := range map[string]url.Values{
+		"a limit of 0": {"library": {"Clustarr Movies"}, "itemType": {"movie"}, "kind": {"recommended"}, "title": {"X"}, "recommended.limit": {"0"}},
+		"seasons":      {"library": {"Clustarr TV"}, "itemType": {"season"}, "kind": {"recommended"}, "title": {"X"}},
+		"a long limit": {"library": {"Clustarr Movies"}, "itemType": {"movie"}, "kind": {"recommended"}, "title": {"X"}, "recommended.limit": {"101"}},
+	} {
+		rec := post(t, srv, "/library/collections", f)
+		assert.Equal(t, http.StatusBadRequest, rec.Code, name)
+		assert.Contains(t, rec.Body.String(), "recommended", name)
+	}
 }
 
 func TestATMDBCollectionNeedsAnIDAndHoldsMovies(t *testing.T) {

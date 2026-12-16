@@ -76,7 +76,7 @@ type Options struct {
 	DownloadClient            string // torrent-engine
 	Engine                    string // engines
 	ScratchDir, PublishDir    string // engines
-	LLMURL, LLMModel          string // recommend
+	LLMURL, LLMModel          string // recommend, import
 
 	// Test seams; production leaves them zero. RESTConfig nil reads the
 	// kubeconfig; WrapBus wraps the domain's bus (a recording bus);

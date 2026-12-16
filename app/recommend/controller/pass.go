@@ -16,12 +16,13 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
 // Package controller is the manager's half of recommendations (the
-// recommendations design, 2026-12-16): a pass, on the lease holder, that
-// reads the Plex server's watch history, finds what each person watched
-// in the library, gathers the titles its provider recommends beside each
-// from the extended documents, and hands each person's candidates to the
-// recommend agent as one task; and a keeper that makes each person's picks
-// from the library a "Recommended for <name>" PlexCollection.
+// recommendations design, 2026-12-16, §14): a pass, on the lease holder,
+// that reads the Plex server's watch history, finds what each person
+// watched in the library, gathers the titles its provider recommends beside
+// each from the extended documents, and writes each person's History to
+// clustarr-recommend-history; and a keeper that hands each recommended
+// PlexCollection's question to the recommend agent whenever what it is
+// asked from changes.
 package controller
 
 import (
@@ -38,14 +39,12 @@ import (
 	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
 	"github.com/mediactl/clustarr/pkg/data/lookup"
 	"github.com/mediactl/clustarr/pkg/events"
-	"github.com/mediactl/clustarr/pkg/events/schema"
 	"github.com/mediactl/clustarr/pkg/metadata/extended"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
 	"github.com/mediactl/clustarr/pkg/obs/metrics"
 	"github.com/mediactl/clustarr/pkg/obs/tracing"
 	"github.com/mediactl/clustarr/pkg/plex/sharing"
 	"github.com/mediactl/clustarr/pkg/recommend"
-	"github.com/mediactl/clustarr/pkg/version"
 )
 
 // The pass's reach into the history.
@@ -74,14 +73,10 @@ type Pass struct {
 	// lookup.External index, PlexSharings and PlexUsers.
 	Reader    client.Reader
 	Namespace string
-	// Extended is clustarr-metadata-extended; Dismissed is
-	// clustarr-recommend-dismissed; Picks is clustarr-recommend, read so a
-	// person whose inputs have not changed is not ranked again (nil ranks
-	// everyone every pass).
-	Extended  events.KV
-	Dismissed events.KV
-	Picks     events.KV
-	Bus       events.Publisher
+	// Extended is clustarr-metadata-extended; History is
+	// clustarr-recommend-history, which the pass writes.
+	Extended events.KV
+	History  events.KV
 	// Every is the pass's period.
 	Every time.Duration
 	Clock func() time.Time
@@ -110,6 +105,7 @@ func (p *Pass) Run(ctx context.Context) error {
 type person struct {
 	account  int64
 	username string
+	owner    bool
 	watched  map[string]*recommend.Watched // by item rating key
 }
 
@@ -173,28 +169,19 @@ func (p *Pass) Once(ctx context.Context) (err error) {
 	}
 	log := logging.FromContext(ctx)
 	for _, who := range people {
-		task, err := p.task(ctx, now, who, sources, r)
+		h, err := p.history(ctx, now, who, sources, r)
 		if err != nil {
 			return err
 		}
-		if len(task.Candidates) == 0 {
-			continue
-		}
-		task.Inputs = recommend.Digest(task)
-		stands, err := p.stands(ctx, now, task)
+		b, err := json.Marshal(h)
 		if err != nil {
 			return err
 		}
-		if stands {
-			log.DebugContext(ctx, "recommendations stand", "account", task.Account)
-			continue
+		if _, err := p.History.Put(ctx, recommend.AccountKey(h.Account), b); err != nil {
+			return fmt.Errorf("recommend: the history of %d: %w", h.Account, err)
 		}
-		if err := p.publish(ctx, now, task); err != nil {
-			return err
-		}
-		metrics.RecommendTasksTotal.WithLabelValues().Inc()
-		log.InfoContext(ctx, "recommendation task published", "account", task.Account,
-			"watched", len(task.Recent), "candidates", len(task.Candidates))
+		log.InfoContext(ctx, "recommendation history written", "account", h.Account,
+			"watched", len(h.Recent), "candidates", len(h.Candidates))
 	}
 	return nil
 }
@@ -209,7 +196,7 @@ func (p *Pass) people(ctx context.Context) (map[int64]*person, error) {
 	}
 	for _, s := range sharings.Items {
 		if s.Status.OwnerID != 0 {
-			out[ownerLocal] = &person{account: s.Status.OwnerID, username: s.Status.Owner, watched: map[string]*recommend.Watched{}}
+			out[ownerLocal] = &person{account: s.Status.OwnerID, username: s.Status.Owner, owner: true, watched: map[string]*recommend.Watched{}}
 			break
 		}
 	}
@@ -389,8 +376,10 @@ func seriesTmdb(s *catalogv1.Series) int64 {
 	return 0
 }
 
-// task is who's candidates from the sources of what they watched.
-func (p *Pass) task(ctx context.Context, now time.Time, who *person, sources map[string]source, r *resolver) (recommend.Task, error) {
+// history is who's recent titles and candidates from the sources of what
+// they watched.
+func (p *Pass) history(ctx context.Context, now time.Time, who *person, sources map[string]source, r *resolver) (recommend.History, error) {
+	h := recommend.History{Account: who.account, Username: who.username, Owner: who.owner, BuiltAt: now.UTC()}
 	var (
 		srcs    []recommend.Source
 		watched []recommend.Watched
@@ -404,86 +393,22 @@ func (p *Pass) task(ctx context.Context, now time.Time, who *person, sources map
 		srcs = append(srcs, recommend.Source{Watched: s.watched, Similar: s.similar})
 		watched = append(watched, s.watched)
 	}
-	task := recommend.Task{Account: who.account, Username: who.username}
 	if len(srcs) == 0 {
-		return task, nil
-	}
-	dismissed, err := dismissedOf(ctx, p.Dismissed, who.account)
-	if err != nil {
-		return task, err
+		return h, nil
 	}
 	// Owned is a plain function: the pass asks the index for every
 	// candidate first, so it reads only the map.
 	for _, s := range srcs {
 		for _, sim := range s.Similar {
 			if _, err := r.owns(ctx, s.Watched.Kind, sim.TmdbID); err != nil {
-				return task, err
+				return h, err
 			}
 		}
 	}
 	owned := func(kind recommend.Kind, tmdb int64) bool { return r.owned[recommend.Key(kind, tmdb)] }
-	task.Candidates = recommend.Candidates(now, srcs, owned, dismissed)
-	task.Recent = recommend.Recent(watched)
-	return task, nil
-}
-
-// dismissedOf is the titles account dismissed, read from
-// clustarr-recommend-dismissed.
-func dismissedOf(ctx context.Context, kv events.KV, account int64) (map[string]bool, error) {
-	e, err := kv.Get(ctx, recommend.AccountKey(account))
-	if errors.Is(err, events.ErrKeyNotFound) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, fmt.Errorf("recommend: the dismissals of %d: %w", account, err)
-	}
-	var d recommend.Dismissed
-	if err := json.Unmarshal(e.Value, &d); err != nil {
-		logging.FromContext(ctx).WarnContext(ctx, "undecodable dismissals", "account", account, "err", err)
-		return nil, nil
-	}
-	return d.Set(), nil
-}
-
-// stands says whether the person's last picks still answer task
-// (recommend.Stands): built by the model from the same inputs, recently.
-func (p *Pass) stands(ctx context.Context, now time.Time, task recommend.Task) (bool, error) {
-	if p.Picks == nil {
-		return false, nil
-	}
-	e, err := p.Picks.Get(ctx, recommend.AccountKey(task.Account))
-	if errors.Is(err, events.ErrKeyNotFound) {
-		return false, nil
-	}
-	if err != nil {
-		return false, fmt.Errorf("recommend: the picks of %d: %w", task.Account, err)
-	}
-	var prev recommend.Picks
-	if err := json.Unmarshal(e.Value, &prev); err != nil {
-		return false, nil //nolint:nilerr // an unreadable record is rebuilt
-	}
-	return recommend.Stands(prev, task, now), nil
-}
-
-// publish hands task to the recommend agent. The Msg-Id names the task's
-// inputs, so a second pass with nothing new inside the work stream's
-// duplicate window is a duplicate.
-func (p *Pass) publish(ctx context.Context, now time.Time, task recommend.Task) error {
-	payload := schema.RecommendTask{Task: task}
-	name, data, err := schema.Encode(payload)
-	if err != nil {
-		return err
-	}
-	key := recommend.AccountKey(task.Account)
-	id := "recommend:" + key + ":" + task.Inputs[:min(len(task.Inputs), 16)]
-	env := &events.Envelope{
-		ID: id, Type: "catalog.RecommendTask", Schema: name,
-		Source: "catalog@" + version.String(), Key: key, Time: now, Data: data,
-	}
-	if _, err := p.Bus.Publish(ctx, events.WorkRecommendSubject(key), env, events.WithMsgID(id)); err != nil {
-		return fmt.Errorf("recommend: publish the task of %s: %w", key, err)
-	}
-	return nil
+	h.Candidates = recommend.Candidates(now, srcs, owned)
+	h.Recent = recommend.Recent(watched)
+	return h, nil
 }
 
 func (p *Pass) now() time.Time {

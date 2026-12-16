@@ -54,7 +54,6 @@ import (
 	"github.com/mediactl/clustarr/pkg/obs/logging"
 	"github.com/mediactl/clustarr/pkg/obs/metrics"
 	"github.com/mediactl/clustarr/pkg/obs/tracing"
-	"github.com/mediactl/clustarr/pkg/recommend"
 )
 
 const (
@@ -106,10 +105,6 @@ type Options struct {
 	// Guides reads Live TV's playlists and guides as rows (the Live TV rows
 	// design); with none the guide service is unavailable.
 	Guides *tables.Reader
-	// Recommend is the recommendation buckets once the bus is up (the
-	// recommendations design, 2026-12-16): nil, or a func that answers
-	// nil, leaves the recommendation service unavailable.
-	Recommend func() *recommend.Store
 }
 
 // Server is the typed services over a Layer.
@@ -123,8 +118,6 @@ type Server struct {
 	cards *cardMemo
 	// guides reads Live TV's rows (liveTVGuideService).
 	guides *tables.Reader
-	// recommend is Options.Recommend.
-	recommend func() *recommend.Store
 }
 
 // New is the services over layer.
@@ -133,7 +126,7 @@ func New(layer *data.Layer, o Options) *Server {
 	if now == nil {
 		now = time.Now
 	}
-	return &Server{layer: layer, namespace: o.Namespace, now: now, secrets: o.Secrets, cards: &cardMemo{}, guides: o.Guides, recommend: o.Recommend}
+	return &Server{layer: layer, namespace: o.Namespace, now: now, secrets: o.Secrets, cards: &cardMemo{}, guides: o.Guides}
 }
 
 // NewGRPC is a gRPC server holding the typed services and the standard
@@ -166,7 +159,6 @@ func NewGRPC(layer *data.Layer, o Options) *grpc.Server {
 	pb.RegisterPlexInviteServiceServer(g, plexInviteService{Server: s})
 	pb.RegisterPlexSharingServiceServer(g, plexSharingService{Server: s})
 	pb.RegisterAccessServiceServer(g, accessService{Server: s})
-	pb.RegisterRecommendationServiceServer(g, recommendationService{Server: s})
 	pb.RegisterQualityProfileServiceServer(g, qualityProfileService{Server: s})
 	pb.RegisterDelayProfileServiceServer(g, delayProfileService{Server: s})
 	pb.RegisterTranscodeProfileServiceServer(g, transcodeProfileService{Server: s})

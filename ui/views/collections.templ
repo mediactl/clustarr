@@ -253,6 +253,7 @@ var kindChoices = []Choice{
 	{Key: "smart", Label: "Smart (a filter)"},
 	{Key: "normal", Label: "Normal (chosen items)"},
 	{Key: "tmdb", Label: "TMDB collection"},
+	{Key: "recommended", Label: "Recommended (AI)"},
 }
 
 // choiceLabel is the label of the choice keyed key, the key itself when no
@@ -275,6 +276,8 @@ func editorKind(e CollectionEditor) string {
 	switch {
 	case e.Spec.GetTmdbCollection() != nil:
 		return "tmdb"
+	case e.Spec.GetRecommended() != nil:
+		return "recommended"
 	case e.Spec.GetMembers() != nil:
 		return "normal"
 	}
@@ -697,6 +700,8 @@ templ CollectionEditorForm(e CollectionEditor) {
 					@editorFilter(e)
 				case "tmdb":
 					@editorTMDB(e)
+				case "recommended":
+					@editorRecommended(e)
 				default:
 					@editorMembers(e)
 			}
@@ -991,6 +996,78 @@ templ editorTMDB(e CollectionEditor) {
 			}
 		}
 	</section>
+}
+
+// editorRecommended is a recommended collection's settings: whose history
+// it is chosen from and how. Its members are the manager's, shown here as
+// they stand and never posted.
+templ editorRecommended(e CollectionEditor) {
+	<section class="panel space-y-4 p-4" data-editor-section="recommended">
+		@field.Group() {
+			@field.Field() {
+				@field.Label(field.LabelProps{For: "collection-recommended-users"}) {
+					Plex users
+				}
+				@textarea.Textarea(textarea.Props{ID: "collection-recommended-users", Name: "recommended.users", Value: strings.Join(e.Spec.GetRecommended().GetUsers(), "\n"), Rows: 3, Placeholder: "one per line"})
+				@field.Description() {
+					The plex.tv usernames whose watch history it is chosen from. Left empty, the server owner's.
+				}
+			}
+			@field.Field() {
+				@field.Label(field.LabelProps{For: "collection-recommended-prompt"}) {
+					Prompt
+				}
+				@textarea.Textarea(textarea.Props{ID: "collection-recommended-prompt", Name: "recommended.prompt", Value: e.Spec.GetRecommended().GetPrompt(), Rows: 3})
+				@field.Description() {
+					Steers the choice: "lighter things for a weeknight". Left empty, what they would most enjoy next.
+				}
+			}
+			<div class="grid gap-4 sm:grid-cols-3">
+				@field.Field() {
+					@field.Label(field.LabelProps{For: "collection-recommended-limit"}) {
+						Titles
+					}
+					@input.Input(input.Props{ID: "collection-recommended-limit", Name: "recommended.limit", Type: "number", Value: recommendedLimit(e), Placeholder: "20", Attributes: templ.Attributes{"min": "1", "max": "100", "step": "1", "inputmode": "numeric"}})
+				}
+				@field.Field() {
+					@field.Label(field.LabelProps{For: "collection-recommended-url"}) {
+						API server URL
+					}
+					@input.Input(input.Props{ID: "collection-recommended-url", Name: "recommended.url", Value: e.Spec.GetRecommended().GetUrl(), Placeholder: "the agent's default"})
+				}
+				@field.Field() {
+					@field.Label(field.LabelProps{For: "collection-recommended-model"}) {
+						Model
+					}
+					@input.Input(input.Props{ID: "collection-recommended-model", Name: "recommended.model", Value: e.Spec.GetRecommended().GetModel(), Placeholder: "the agent's default"})
+				}
+			</div>
+			@field.Description() {
+				A language model chooses among the titles TMDB recommends beside what they watched, in this library and not yet watched, whenever their history or these settings change. The manager writes the members; they cannot be edited here.
+			}
+		}
+		if len(e.Members) > 0 {
+			<ul class="space-y-2" data-editor-members-readonly>
+				for _, m := range e.Members {
+					<li class="flex items-center gap-3" data-editor-member={ m.Kind + "/" + m.Name }>
+						@memberPoster(m)
+						<span class="min-w-0 flex-1 truncate">{ memberLabel(m) }</span>
+					</li>
+				}
+			</ul>
+		} else if e.Name != "" {
+			<p class="text-sm text-muted-foreground" data-members-empty>No titles chosen yet.</p>
+		}
+	</section>
+}
+
+// recommendedLimit is the editor's value for a recommended collection's
+// limit: empty while unset, the agent's default.
+func recommendedLimit(e CollectionEditor) string {
+	if e.Spec.GetRecommended().GetLimit() == 0 {
+		return ""
+	}
+	return strconv.FormatInt(int64(e.Spec.GetRecommended().GetLimit()), 10)
 }
 
 // editorMembers is a normal collection's members and the search that adds

@@ -53,6 +53,9 @@ type Options struct {
 	// TraktBaseURL and PlexBaseURL point the list worker's providers
 	// elsewhere (--trakt-base-url, --plex-base-url).
 	TraktBaseURL, PlexBaseURL string
+	// LLMURL and LLMModel are an llm list's default model (--llm-url,
+	// --llm-model); empty leaves every llm list to name its own.
+	LLMURL, LLMModel string
 }
 
 // Register builds the domain's in-process prober, adds the four import

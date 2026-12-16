@@ -94,10 +94,10 @@ func NewCommandWith(run RunFunc) *cobra.Command {
 		"Plex Discover API the import lists' Plex watchlist syncs reach. Empty is Plex's own. "+
 			"Defaults to $"+cli.EnvPlexBaseURL+". Domain import.")
 	fs.StringVar(&d.LLMURL, "llm-url", cli.EnvOr(cli.EnvLLMURL, ""),
-		"OpenAI-compatible server (llama-swap) the recommendations are ranked on: its root, without /v1. "+
-			"Defaults to $"+cli.EnvLLMURL+". Domain recommend.")
+		"OpenAI-compatible server (llama-swap) a recommended collection or an llm list asks by default: its root, without /v1. "+
+			"Defaults to $"+cli.EnvLLMURL+". Domains recommend and import.")
 	fs.StringVar(&d.LLMModel, "llm-model", cli.EnvOr(cli.EnvLLMModel, ""),
-		"Model the recommendations are ranked by. Defaults to $"+cli.EnvLLMModel+". Domain recommend.")
+		"Model a recommended collection or an llm list asks by default. Defaults to $"+cli.EnvLLMModel+". Domains recommend and import.")
 	fs.StringVar(&d.IndexPath, "index-path", cli.EnvOr(cli.EnvIndexPath, d.IndexPath),
 		"SQLite release index file, on the RWO volume. Defaults to $"+cli.EnvIndexPath+". Domain index.")
 	fs.StringVar(&d.IndexDSN, "index-dsn", cli.EnvOr(cli.EnvIndexDSN, d.IndexDSN),

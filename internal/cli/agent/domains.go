@@ -63,6 +63,7 @@ var domains = map[string]registerFunc{
 		return importagent.Register(ctx, mgr, bus, importagent.Options{
 			Options: o.Options, DataDir: o.DataDir,
 			SampleMaxBytes: o.SampleMaxBytes, TraktBaseURL: o.TraktBaseURL, PlexBaseURL: o.PlexBaseURL,
+			LLMURL: o.LLMURL, LLMModel: o.LLMModel,
 		})
 	},
 	"index": func(ctx context.Context, mgr ctrl.Manager, bus events.Bus, o Options) (catalogagent.Registration, error) {
@@ -127,8 +128,8 @@ var domainFlags = map[string][]string{
 	"engine":                {"torrent-engine", "usenet-engine", "direct-engine"},
 	"scratch-dir":           {"torrent-engine", "usenet-engine", "direct-engine"},
 	"publish-dir":           {"usenet-engine", "direct-engine"},
-	"llm-url":               {"recommend"},
-	"llm-model":             {"recommend"},
+	"llm-url":               {"recommend", "import"},
+	"llm-model":             {"recommend", "import"},
 }
 
 // libraryDomains are the domains that read a library kind (ADR-0024): the

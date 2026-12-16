@@ -45,9 +45,9 @@ func TestConfigValidateExactlyOne(t *testing.T) {
 			},
 			wantErr: importlist.ErrConfigExactlyOne,
 		},
-		"recommendations only": {cfg: importlist.Config{Recommendations: &importlist.RecommendationsConfig{Top: 3}}},
-		"recommendations and plex": {
-			cfg:     importlist.Config{Recommendations: &importlist.RecommendationsConfig{}, Plex: &importlist.PlexConfig{}},
+		"llm only": {cfg: importlist.Config{LLM: &importlist.LLMConfig{Prompt: "cozy mysteries", Limit: 3}}},
+		"llm and plex": {
+			cfg:     importlist.Config{LLM: &importlist.LLMConfig{}, Plex: &importlist.PlexConfig{}},
 			wantErr: importlist.ErrConfigExactlyOne,
 		},
 		"two set": {

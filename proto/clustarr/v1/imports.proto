@@ -143,14 +143,28 @@ message LetterboxdList {
   string url = 1;
 }
 
-// RecommendationsList adds what the recommendations engine picked for the
-// Plex server's people that the library lacks: each one's best top picks
-// of each kind, less what they dismissed.
-message RecommendationsList {
-  // users are the plex.tv usernames whose picks it adds; empty is
-  // everyone's.
-  repeated string users = 1;
-  int32 top = 2;
+// LlmList adds the titles a language model names for a prompt, chosen
+// among those TMDB recommends beside what the users watched, or, when
+// freeform, of its own. The list's secret, when set, holds the API server's
+// bearer token under apiKey.
+message LlmList {
+  // prompt is what the list is for, in a sentence or a few.
+  string prompt = 1;
+  // users are the plex.tv usernames whose watch history the model is
+  // shown; empty is the server owner's.
+  repeated string users = 2;
+  // freeform lets the model name titles of its own.
+  bool freeform = 3;
+  // ignore_history shows a freeform model only the prompt.
+  bool ignore_history = 4;
+  // limit is how many titles of each kind the list adds, 1 to 50; unset is
+  // 10.
+  int32 limit = 5;
+  // url is the API server's root, without /v1; empty is the import agent's
+  // default.
+  string url = 6;
+  // model is the model asked; empty is the import agent's default.
+  string model = 7;
 }
 
 // ImportListCollection keeps a Plex collection of the list's titles that
@@ -220,7 +234,7 @@ message DeviceAuth {
 
 // ImportList adds to the library what a list elsewhere names. It reads one
 // source: the one of trakt, plex, tmdb, mdblist, steven_lu, imdb_csv,
-// custom, arr, letterboxd and recommendations that is set.
+// custom, arr, letterboxd and llm that is set.
 message ImportList {
   string id = 1;
   // kinds are the kinds of item it adds: "movie", "series", ...
@@ -244,7 +258,7 @@ message ImportList {
   // libraries route what the list adds per library, over defaults.
   ImportListLibraries libraries = 18;
   LetterboxdList letterboxd = 19;
-  RecommendationsList recommendations = 20;
+  LlmList llm = 20;
   // collection keeps a Plex collection of what the list names.
   ImportListCollection collection = 21;
 

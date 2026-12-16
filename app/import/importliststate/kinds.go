@@ -61,7 +61,7 @@ var videoKinds = []commonv1.MediaKind{commonv1.MediaKindMovie, commonv1.MediaKin
 //     and shows only: movie and series.
 //   - stevenLu is a popular-movies feed: movie.
 //   - letterboxd lists films: movie.
-//   - recommendations are films and shows: movie and series.
+//   - llm answers with films and shows: movie and series.
 //   - arr yields what its instance manages: radarr movie, sonarr series,
 //     lidarr album, readarr book or audiobook (a Readarr instance serves one
 //     or the other), and another Clustarr any kind.
@@ -73,7 +73,7 @@ var videoKinds = []commonv1.MediaKind{commonv1.MediaKindMovie, commonv1.MediaKin
 func YieldableKinds(spec catalogv1alpha1.ImportListSpec) []commonv1.MediaKind {
 	switch {
 	case spec.Trakt != nil, spec.Plex != nil, spec.Tmdb != nil, spec.Mdblist != nil, spec.ImdbCSV != nil,
-		spec.Recommendations != nil:
+		spec.LLM != nil:
 		return videoKinds
 	case spec.StevenLu != nil, spec.Letterboxd != nil:
 		return []commonv1.MediaKind{commonv1.MediaKindMovie}
@@ -135,8 +135,8 @@ func ProviderName(spec catalogv1alpha1.ImportListSpec) string {
 		return "arr (" + string(spec.Arr.Kind) + ")"
 	case spec.Letterboxd != nil:
 		return "letterboxd"
-	case spec.Recommendations != nil:
-		return "recommendations"
+	case spec.LLM != nil:
+		return "llm"
 	default:
 		return "unset"
 	}

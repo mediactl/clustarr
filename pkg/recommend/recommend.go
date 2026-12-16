@@ -15,20 +15,17 @@ You should have received a copy of the GNU General Public License
 along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-// Package recommend builds each Plex user's recommendations
-// (docs/superpowers/specs/2026-12-16-recommendations-design.md): candidates
-// from the provider's "similar" titles of what the person watched, less
-// what they watched and what they dismissed, ranked and explained by a
-// model that may only choose among them. Titles the library lacks are
-// suggestions to add; titles it holds are what the person's "Recommended
-// for" collections in Plex are made of.
+// Package recommend is what recommendations are made of
+// (docs/superpowers/specs/2026-12-16-recommendations-design.md, §14): each
+// Plex user's History, their recent titles and the candidates the
+// provider's "similar" titles of those make, less what they watched; and
+// the Ask a list or a collection puts to a model, which chooses among the
+// candidates (grounded) or names titles of its own (freeform), always
+// with a reason.
 package recommend
 
 import (
-	"fmt"
-	"slices"
 	"strconv"
-	"strings"
 	"time"
 )
 
@@ -40,31 +37,33 @@ const (
 	KindSeries Kind = "series"
 )
 
-// Kinds are the kinds recommended, in the order the page shows them.
+// Kinds are the kinds recommended, in shelf order.
 var Kinds = []Kind{KindMovie, KindSeries}
 
-// Shelf is one list the model ranks: a kind's titles the library lacks, or
-// with InLibrary those it holds.
+// Shelf is one kind of candidate, outside the library or in it: what a
+// person's history keeps MaxCandidates of.
 type Shelf struct {
 	Kind      Kind
 	InLibrary bool
 }
 
-// Shelves are every shelf, in the order a build ranks them.
-var Shelves = []Shelf{
-	{Kind: KindMovie},
-	{Kind: KindSeries},
-	{Kind: KindMovie, InLibrary: true},
-	{Kind: KindSeries, InLibrary: true},
-}
-
-// Holds says whether a candidate or pick of kind and inLibrary is on s.
+// Holds says whether a candidate of kind, in or out of the library, is on s.
 func (s Shelf) Holds(kind Kind, inLibrary bool) bool {
 	return s.Kind == kind && s.InLibrary == inLibrary
 }
 
-// Watched is one title a person watched: a movie, or the series an episode
-// belongs to.
+// Of is the candidates on s, in their order.
+func (s Shelf) Of(cands []Candidate) []Candidate {
+	var out []Candidate
+	for _, c := range cands {
+		if s.Holds(c.Kind, c.InLibrary) {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+// Watched is one title a person watched.
 type Watched struct {
 	Kind     Kind      `json:"kind"`
 	Title    string    `json:"title"`
@@ -93,7 +92,7 @@ type Candidate struct {
 	Score int64 `json:"score"`
 }
 
-// Key is the candidate's identity across builds: what a dismissal names.
+// Key is the candidate's identity: its kind and TMDB id.
 func (c Candidate) Key() string { return Key(c.Kind, c.TmdbID) }
 
 // Key is a title's identity: its kind and TMDB id.
@@ -101,96 +100,83 @@ func Key(kind Kind, tmdbID int64) string {
 	return string(kind) + ":" + strconv.FormatInt(tmdbID, 10)
 }
 
-// AccountKey is a person's key in clustarr-recommend and
-// clustarr-recommend-dismissed: their plex.tv account id.
+// AccountKey is a plex.tv account's key in clustarr-recommend-history.
 func AccountKey(account int64) string { return strconv.FormatInt(account, 10) }
 
-// Task is one person's build: what the manager hands the agent.
-type Task struct {
-	// Account is the person's plex.tv account id.
-	Account  int64  `json:"account"`
+// History is one person's: what the manager's pass writes to
+// clustarr-recommend-history, and every list and collection reads.
+type History struct {
+	Account int64 `json:"account"`
+	// Username is the person's plex.tv username, which a list or a
+	// collection names them by.
 	Username string `json:"username,omitempty"`
-	// Recent are the person's most recently watched distinct titles.
-	Recent     []Watched   `json:"recent"`
+	// Owner is set on the server owner's, whom a list or collection that
+	// names nobody is for.
+	Owner   bool      `json:"owner,omitempty"`
+	BuiltAt time.Time `json:"builtAt"`
+	// Recent are their most recently watched titles, newest first.
+	Recent []Watched `json:"recent"`
+	// Candidates are MaxCandidates of each shelf, best first.
 	Candidates []Candidate `json:"candidates"`
-	// Inputs is the task's Digest, which the agent keeps on the picks it
-	// writes, so the next pass knows whether anything changed.
-	Inputs string `json:"inputs,omitempty"`
 }
 
-// Pick is one recommendation as the page shows it.
+// Ask is one question to the model: up to Limit titles of Kind for the
+// people whose Recent it shows, chosen among Candidates (grounded) or, with
+// none, named by the model (freeform). Prompt, when set, is what they want.
+type Ask struct {
+	Kind Kind `json:"kind"`
+	// InLibrary says the candidates are the library's own, which the
+	// people have not watched.
+	InLibrary  bool        `json:"inLibrary,omitempty"`
+	Prompt     string      `json:"prompt,omitempty"`
+	Recent     []Watched   `json:"recent,omitempty"`
+	Candidates []Candidate `json:"candidates,omitempty"`
+	Limit      int         `json:"limit"`
+}
+
+// Task is a recommended collection's question: what the manager hands the
+// recommend agent, which answers it in clustarr-recommend under
+// Collection.
+type Task struct {
+	// Collection is the PlexCollection's UID; Namespace and Name name it
+	// in logs.
+	Collection string `json:"collection"`
+	Namespace  string `json:"namespace"`
+	Name       string `json:"name"`
+	// URL and Model are the collection's model; empty is the agent's.
+	URL   string `json:"url,omitempty"`
+	Model string `json:"model,omitempty"`
+	Ask   Ask    `json:"ask"`
+	// Inputs is the Digest of what the model is shown.
+	Inputs string `json:"inputs"`
+}
+
+// Pick is one title the model chose or named.
 type Pick struct {
 	Kind   Kind   `json:"kind"`
 	Title  string `json:"title"`
 	Year   int32  `json:"year,omitempty"`
-	TmdbID int64  `json:"tmdbID"`
+	TmdbID int64  `json:"tmdbID,omitempty"`
 	TvdbID int64  `json:"tvdbID,omitempty"`
-	// InLibrary is set on a title the library holds, which the person has
-	// not watched: a member of their "Recommended for" collection.
-	InLibrary bool     `json:"inLibrary,omitempty"`
-	Poster    string   `json:"poster,omitempty"`
-	Reason    string   `json:"reason,omitempty"`
-	Because   []string `json:"because,omitempty"`
-	// Rank is the pick's place on its shelf, from 1.
+	Poster string `json:"poster,omitempty"`
+	Reason string `json:"reason,omitempty"`
+	// Because are the watched titles a grounded pick is recommended beside.
+	Because []string `json:"because,omitempty"`
+	// Rank is the pick's place, from 1.
 	Rank int `json:"rank"`
 }
 
 // Key is the pick's identity.
 func (p Pick) Key() string { return Key(p.Kind, p.TmdbID) }
 
-// Picks is one person's recommendations: what the agent writes.
+// Picks is a collection's answer: what the recommend agent writes.
 type Picks struct {
-	Account int64 `json:"account"`
-	// Username is the person's plex.tv username: what their collections
-	// are titled for.
-	Username string    `json:"username,omitempty"`
-	BuiltAt  time.Time `json:"builtAt"`
-	// Model is the model that ranked them; empty when the model could not
+	Collection string    `json:"collection"`
+	BuiltAt    time.Time `json:"builtAt"`
+	// Model is the model that chose them; empty when the model could not
 	// be asked and the picks are the candidates in score order.
 	Model string `json:"model,omitempty"`
 	Picks []Pick `json:"picks"`
 	// Inputs is the Digest of the task they were built from.
 	Inputs string `json:"inputs,omitempty"`
-}
-
-// Dismissed is one person's dismissed titles, newest last.
-type Dismissed struct {
-	Keys []string `json:"keys"`
-}
-
-// MaxDismissed caps a person's dismissals; the oldest go first.
-const MaxDismissed = 2000
-
-// Add records key as dismissed, once, keeping the newest MaxDismissed.
-func (d *Dismissed) Add(key string) {
-	for i, k := range d.Keys {
-		if k == key {
-			d.Keys = append(d.Keys[:i], d.Keys[i+1:]...)
-			break
-		}
-	}
-	d.Keys = append(d.Keys, key)
-	if n := len(d.Keys) - MaxDismissed; n > 0 {
-		d.Keys = d.Keys[n:]
-	}
-}
-
-// Set is the dismissals as a set.
-func (d *Dismissed) Set() map[string]bool {
-	m := make(map[string]bool, len(d.Keys))
-	for _, k := range d.Keys {
-		m[k] = true
-	}
-	return m
-}
-
-// ParseKey is the kind and TMDB id of a Key; an error for anything Key
-// does not make.
-func ParseKey(key string) (Kind, error) {
-	kind, id, ok := strings.Cut(key, ":")
-	n, err := strconv.ParseInt(id, 10, 64)
-	if !ok || err != nil || n <= 0 || !slices.Contains(Kinds, Kind(kind)) {
-		return "", fmt.Errorf("recommend: %q names no title", key)
-	}
-	return Kind(kind), nil
 }

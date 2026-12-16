@@ -107,13 +107,20 @@ type ArrConfig struct {
 	Kind    ArrKind
 }
 
-// RecommendationsConfig configures a pkg/importlist/picks.List.
-type RecommendationsConfig struct {
-	// Users are the plex.tv usernames whose picks it adds; empty is
-	// everyone's.
-	Users []string
-	// Top is how many of each person's picks of a kind it adds.
-	Top int
+// LLMConfig configures a pkg/importlist/llm.List: the CRD's LLMList, with
+// the model the agent resolved for it.
+type LLMConfig struct {
+	Prompt string
+	// Users are the plex.tv usernames whose history the model is shown;
+	// empty is the server owner's.
+	Users         []string
+	Freeform      bool
+	IgnoreHistory bool
+	// Limit is how many titles of a kind it adds.
+	Limit int
+	// URL and Model name who answers: the list's own or the agent's
+	// defaults.
+	URL, Model string
 }
 
 // Config is a plain-Go mirror of api/catalog/v1alpha1.ImportListSpec's
@@ -138,8 +145,7 @@ type Config struct {
 	Custom     *CustomConfig
 	Arr        *ArrConfig
 	Letterboxd *LetterboxdConfig
-
-	Recommendations *RecommendationsConfig
+	LLM        *LLMConfig
 }
 
 // ErrConfigExactlyOne is returned by Config.Validate when zero or more than
@@ -152,7 +158,7 @@ func (c Config) Validate() error {
 	for _, set := range []bool{
 		c.Trakt != nil, c.Plex != nil, c.Tmdb != nil, c.Mdblist != nil,
 		c.StevenLu != nil, c.ImdbCSV != nil, c.Custom != nil, c.Arr != nil,
-		c.Letterboxd != nil, c.Recommendations != nil,
+		c.Letterboxd != nil, c.LLM != nil,
 	} {
 		if set {
 			n++

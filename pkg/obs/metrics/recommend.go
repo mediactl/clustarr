@@ -18,7 +18,8 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 package metrics
 
 var (
-	// RecommendBuildsTotal counts the recommend agent's builds by outcome:
+	// RecommendBuildsTotal counts the recommend agent's answers to the
+	// recommended collections' questions by outcome:
 	// ranked (the model chose and explained), fallback (the model could not
 	// be asked on the last delivery, so the candidates went out in score
 	// order) or failed (a delivery that will be retried, or a write that
@@ -37,8 +38,8 @@ var (
 		"outcome",
 	)
 	// RecommendPassesTotal counts the manager's recommendation passes by
-	// outcome (ok or failed), and RecommendTasksTotal the builds a pass
-	// queued.
+	// outcome (ok or failed), and RecommendTasksTotal the questions the
+	// recommended collections' keeper queued.
 	RecommendPassesTotal = newCounterVec(
 		"clustarr_recommend_passes_total",
 		"Recommendation passes the manager ran, by outcome.",
@@ -46,6 +47,6 @@ var (
 	)
 	RecommendTasksTotal = newCounterVec(
 		"clustarr_recommend_tasks_total",
-		"Recommendation builds the manager's passes queued.",
+		"Recommended collections' questions the manager queued for the recommend agent.",
 	)
 )
