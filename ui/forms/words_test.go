@@ -36,7 +36,7 @@ var jargon = regexp.MustCompile(`\b[a-z]+[A-Z]\w*|\b[A-Z][a-z]+[A-Z]\w*|§|\bCRD
 // brandNames are the proper nouns with a capital inside them the forms may
 // say; nothing else with one is a label.
 var brandNames = []string{
-	"MusicBrainz", "OpenLibrary", "AniList", "OpenSubtitles", "TRaSH", "IMDb", "TMDB", "TVDB", "iPhone",
+	"MusicBrainz", "ListenBrainz", "OpenLibrary", "AniList", "OpenSubtitles", "TRaSH", "IMDb", "TMDB", "TVDB", "iPhone",
 	"MediUX", "MDBList", "StevenLu", "FlareSolverr", "ComicVine", "OMDb", "SubDL", "SubSource", "TheIntroDB",
 	"BitTorrent", "FFmpeg", "QuickSync", "NVENC", "VobSub",
 }

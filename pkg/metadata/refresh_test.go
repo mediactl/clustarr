@@ -150,8 +150,10 @@ func TestSchemaVersionIsEachKindsOwn(t *testing.T) {
 	const shared = 9
 	require.EqualValues(t, 11, metadata.SchemaVersion(commonv1.MediaKindSeries))
 	require.EqualValues(t, 10, metadata.SchemaVersion(commonv1.MediaKindMovie))
+	require.EqualValues(t, 10, metadata.SchemaVersion(commonv1.MediaKindArtist), "similar artists")
+	require.EqualValues(t, 10, metadata.SchemaVersion(commonv1.MediaKindAuthor), "similar authors")
 	for _, kind := range []commonv1.MediaKind{
-		commonv1.MediaKindArtist, commonv1.MediaKindAlbum, commonv1.MediaKindAuthor,
+		commonv1.MediaKindAlbum,
 		commonv1.MediaKindBook, commonv1.MediaKindAudiobook, commonv1.MediaKindComic,
 	} {
 		require.EqualValues(t, shared, metadata.SchemaVersion(kind), "%s has learned nothing since the kinds parted", kind)

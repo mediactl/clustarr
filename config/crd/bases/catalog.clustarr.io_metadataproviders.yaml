@@ -216,6 +216,7 @@ spec:
                 - plex
                 - mediux
                 - wikipedia
+                - listenbrainz
                 type: string
                 x-kubernetes-validations:
                 - message: type is immutable

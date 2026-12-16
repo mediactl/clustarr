@@ -268,6 +268,11 @@ func stateTTL(kind commonv1.MediaKind, state string) time.Duration {
 //	   Series also gains TMDB's tv recommendations at once, which the
 //	   recommendations draw a person's TV candidates from, instead of at a
 //	   refresh up to 30 days away.
+//	Artist 10, Author 10: an Artist's extended document gains the artists
+//	   ListenBrainz lists as similar and an Author's the authors Audible
+//	   lists as similar (Audnexus), which the recommendations draw a
+//	   person's music and book candidates from (2026-12-16, owner:
+//	   "Continue with ... music + books").
 func SchemaVersion(kind commonv1.MediaKind) int32 {
 	if v, ok := schemaVersions[kind]; ok {
 		return v
@@ -284,6 +289,8 @@ const sharedSchemaVersion int32 = 9
 var schemaVersions = map[commonv1.MediaKind]int32{
 	commonv1.MediaKindSeries: 11,
 	commonv1.MediaKindMovie:  10,
+	commonv1.MediaKindArtist: 10,
+	commonv1.MediaKindAuthor: 10,
 }
 
 // RefreshPurpose is the events.MsgIDForObject purpose of a kind item's

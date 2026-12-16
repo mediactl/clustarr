@@ -307,7 +307,11 @@ with the plan's per-task "Done" notes naming every leftover). The shape:
   carries aliases and the artist credit; keyless `wikipedia` (an artist's or
   author's biography through its Wikidata sitelink when the primary's
   overview is empty) and `audible` (the Add New audiobook search in the
-  root's region) are seeded like the other keyless types; ComicVine pages
+  root's region) are seeded like the other keyless types, and so is
+  `listenbrainz` (2026-12-16, recommendations design §13: an Artist's
+  similar artists by its MBID, 1 request/s, folded in by `enrich`; an
+  Author with no ASIN is found on Audnexus by exact name and its Audible
+  similar authors taken; Artist and Author schema 10); ComicVine pages
   its issues and the fan-out writes each Issue's store date, overview,
   cover, credits and ids; Open Library gives an author's remote ids; an
   Artist's and an Audiobook's extended documents hold members/similar and

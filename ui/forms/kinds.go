@@ -272,7 +272,7 @@ var kinds = []Kind{
 		// localise their answers.
 		Only: map[string]*When{
 			"region":   when("type", "tmdb", "tvdb", "audible", "audnexus"),
-			"language": unless("type", "coverart", "fanart", "animelists", "theintrodb", "mdblist", "omdb", "plex"),
+			"language": unless("type", "coverart", "fanart", "animelists", "theintrodb", "mdblist", "omdb", "plex", "listenbrainz"),
 		},
 		ReadOnlyOnEdit: []string{"type"},
 	},

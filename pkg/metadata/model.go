@@ -574,6 +574,10 @@ type Author struct {
 	Genres  []string `json:"genres,omitempty"`
 	Ratings Ratings  `json:"ratings,omitempty"`
 
+	// Similar are the authors Audible lists as similar (Audnexus), each by
+	// its ASIN; the author's extended document carries them.
+	Similar []SimilarRef `json:"similar,omitempty"`
+
 	Provenance []Provenance `json:"provenance,omitempty"`
 }
 

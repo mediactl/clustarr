@@ -36,7 +36,7 @@ import (
 var valueWords = map[string]string{
 	"tmdb": "TMDB", "imdbcsv": "IMDb CSV", "tvdb": "TVDB", "imdb": "IMDb", "omdb": "OMDb", "mdblist": "MDBList", "comicvine": "ComicVine",
 	"fanart": "Fanart", "opensubtitlescom": "OpenSubtitles.com", "subdl": "SubDL", "subsource": "SubSource",
-	"theintrodb": "TheIntroDB", "mediux": "MediUX", "anilist": "AniList", "musicbrainz": "MusicBrainz",
+	"theintrodb": "TheIntroDB", "mediux": "MediUX", "anilist": "AniList", "musicbrainz": "MusicBrainz", "listenbrainz": "ListenBrainz",
 	"openlibrary": "OpenLibrary", "stevenlu": "StevenLu", "trakt": "Trakt", "plex": "Plex", "http": "HTTP",
 	"https": "HTTPS", "socks4": "SOCKS4", "socks5": "SOCKS5", "flaresolverr": "FlareSolverr", "m3u": "M3U",
 	"xtream": "Xtream", "nzb": "NZB", "ocr": "OCR", "rss": "RSS", "hevc": "HEVC", "hdr": "HDR", "sdr": "SDR",
@@ -51,7 +51,7 @@ var lowerWords = map[string]bool{"and": true, "or": true, "of": true, "in": true
 
 // brands are the proper nouns with a capital inside them a form may name.
 var brands = []string{
-	"MusicBrainz", "OpenLibrary", "AniList", "OpenSubtitles", "TRaSH", "IMDb", "TMDB", "TVDB", "iPhone",
+	"MusicBrainz", "ListenBrainz", "OpenLibrary", "AniList", "OpenSubtitles", "TRaSH", "IMDb", "TMDB", "TVDB", "iPhone",
 	"MediUX", "MDBList", "StevenLu", "FlareSolverr", "ComicVine", "OMDb", "SubDL", "SubSource", "TheIntroDB",
 	"Newznab", "Torznab", "Cardigann", "BitTorrent", "FFmpeg", "QuickSync", "NVENC", "Plex", "Trakt", "VobSub",
 }

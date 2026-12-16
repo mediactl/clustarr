@@ -61,13 +61,16 @@ type Person struct {
 }
 
 // Similar is a title the provider recommends alongside the item: a movie
-// or series by its TMDB or TVDB id, an artist by its MusicBrainz id.
+// or series by its TMDB or TVDB id, an artist by its MusicBrainz id, an
+// author by its Audible ASIN.
 type Similar struct {
 	Title      string `json:"title"`
 	Year       int32  `json:"year,omitempty"`
 	TmdbID     int64  `json:"tmdbID,omitempty"`
 	TvdbID     int64  `json:"tvdbID,omitempty"`
 	MBArtistID string `json:"mbArtistID,omitempty"`
+	// ASIN is an author's Audible ASIN: a similar author.
+	ASIN string `json:"asin,omitempty"`
 	// Poster is the provider's poster URL, which a recommendation card
 	// shows; "" for none.
 	Poster string `json:"poster,omitempty"`
@@ -174,7 +177,7 @@ func fromSimilar(similar []metadata.SimilarRef) []Similar {
 		if len(out) >= MaxSimilar {
 			break
 		}
-		ref := Similar{Title: s.Title, Year: s.Year, MBArtistID: s.IDs[metadata.KeyMBArtist], Poster: s.Poster}
+		ref := Similar{Title: s.Title, Year: s.Year, MBArtistID: s.IDs[metadata.KeyMBArtist], ASIN: s.IDs[metadata.KeyASIN], Poster: s.Poster}
 		ref.TmdbID, _ = strconv.ParseInt(s.IDs[metadata.KeyTMDB], 10, 64)
 		ref.TvdbID, _ = strconv.ParseInt(s.IDs[metadata.KeyTVDB], 10, 64)
 		out = append(out, ref)
@@ -198,6 +201,18 @@ func FromArtist(a *metadata.Artist) Doc {
 			continue
 		}
 		d.Role = append(d.Role, Person{Name: m.Name, Character: m.Job, Job: m.Job, Order: m.Order, Photo: m.ImageURL})
+	}
+	d.Similar = fromSimilar(a.Similar)
+	return d
+}
+
+// FromAuthor is an author's document (owner, 2026-12-16, recommendations
+// design §13): the authors Audible lists as similar under Similar, each by
+// its ASIN. It carries nothing else.
+func FromAuthor(a *metadata.Author) Doc {
+	var d Doc
+	if a == nil {
+		return d
 	}
 	d.Similar = fromSimilar(a.Similar)
 	return d

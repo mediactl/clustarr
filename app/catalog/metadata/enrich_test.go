@@ -845,3 +845,122 @@ func TestEnrichGivesAnArtistWithoutAPosterItsPortrait(t *testing.T) {
 	require.Equal(t, 1, calls, "a registry of portraits alone is still asked")
 	require.Empty(t, doc.Images)
 }
+
+type stubSimilarArtists struct {
+	name  string
+	refs  []pkgmetadata.SimilarRef
+	err   error
+	asked *[]string
+}
+
+func (s stubSimilarArtists) Name() string { return s.name }
+func (s stubSimilarArtists) Capabilities() pkgmetadata.Capabilities {
+	return pkgmetadata.Capabilities{}
+}
+
+func (s stubSimilarArtists) SimilarArtists(_ context.Context, mbid string) ([]pkgmetadata.SimilarRef, error) {
+	if s.asked != nil {
+		*s.asked = append(*s.asked, mbid)
+	}
+	return s.refs, s.err
+}
+
+// An Artist with no similar artists takes the first SimilarArtistsProvider's
+// answer for its MusicBrainz id (owner, 2026-12-16, design §13); a provider
+// that fails is passed over, and when all fail the list stays empty and the
+// refresh goes on. An Artist that has some, or no MusicBrainz id, asks nobody.
+func TestEnrichFillsAnArtistsSimilarArtists(t *testing.T) {
+	const mbid = "a74b1b7f-71a5-4011-9441-d0b5e4122711"
+	nirvana := pkgmetadata.SimilarRef{Title: "Nirvana", IDs: pkgmetadata.ExternalIDs{pkgmetadata.KeyMBArtist: "5b11f4ce-a62d-471e-81fc-a69a8278c7da"}}
+	var asked []string
+	reg := &pkgmetadata.Registry{SimilarArtists: []pkgmetadata.SimilarArtistsProvider{
+		stubSimilarArtists{name: "down", err: errors.New("listenbrainz: 503"), asked: &asked},
+		stubSimilarArtists{name: "listenbrainz", refs: []pkgmetadata.SimilarRef{nirvana}, asked: &asked},
+	}}
+
+	doc := &pkgmetadata.Artist{IDs: pkgmetadata.ExternalIDs{pkgmetadata.KeyMBArtist: mbid}}
+	enrich(context.Background(), reg, commonv1.MediaKindArtist, nil, nil, doc)
+	require.Equal(t, []pkgmetadata.SimilarRef{nirvana}, doc.Similar)
+	require.Equal(t, []string{mbid, mbid}, asked, "the failing provider is passed over")
+
+	asked = nil
+	own := &pkgmetadata.Artist{IDs: pkgmetadata.ExternalIDs{pkgmetadata.KeyMBArtist: mbid}, Similar: []pkgmetadata.SimilarRef{{Title: "Own"}}}
+	enrich(context.Background(), reg, commonv1.MediaKindArtist, nil, nil, own)
+	require.Equal(t, []pkgmetadata.SimilarRef{{Title: "Own"}}, own.Similar)
+	noID := &pkgmetadata.Artist{IDs: pkgmetadata.ExternalIDs{}}
+	enrich(context.Background(), reg, commonv1.MediaKindArtist, nil, nil, noID)
+	require.Empty(t, noID.Similar)
+	require.Empty(t, asked, "a list already there, or no MusicBrainz id, asks nobody")
+
+	allDown := &pkgmetadata.Registry{SimilarArtists: []pkgmetadata.SimilarArtistsProvider{stubSimilarArtists{name: "down", err: errors.New("503")}}}
+	failed := &pkgmetadata.Artist{IDs: pkgmetadata.ExternalIDs{pkgmetadata.KeyMBArtist: mbid}}
+	enrich(context.Background(), allDown, commonv1.MediaKindArtist, nil, nil, failed)
+	require.Empty(t, failed.Similar, "a failure leaves the list empty and never fails the refresh")
+}
+
+// stubAuthorFinder is an AudiobookAuthorProvider that is also an
+// AudiobookAuthorFinder, as the Audnexus client is.
+type stubAuthorFinder struct {
+	asin       string
+	findErr    error
+	record     *pkgmetadata.Author
+	recordErr  error
+	found, got *[]string
+}
+
+func (s stubAuthorFinder) Name() string { return "audnexus" }
+func (s stubAuthorFinder) Capabilities() pkgmetadata.Capabilities {
+	return pkgmetadata.Capabilities{}
+}
+
+func (s stubAuthorFinder) FindAuthor(_ context.Context, name, region string) (string, error) {
+	*s.found = append(*s.found, name+"/"+region)
+	return s.asin, s.findErr
+}
+
+func (s stubAuthorFinder) AudiobookAuthor(_ context.Context, asin, region string) (*pkgmetadata.Author, error) {
+	*s.got = append(*s.got, asin+"/"+region)
+	return s.record, s.recordErr
+}
+
+// An Author with no ASIN and no similar authors is found on Audnexus by
+// name and takes only the Similar of that record: its own ids, name and
+// overview stay as its primary provider gave them. An Audible-keyed author
+// asks nobody, and a failure at either step leaves the list empty.
+func TestEnrichFillsAnAuthorsSimilarAuthorsFromAudnexus(t *testing.T) {
+	jordan := pkgmetadata.SimilarRef{Title: "Robert Jordan", IDs: pkgmetadata.ExternalIDs{pkgmetadata.KeyASIN: "B000AQ0PDQ"}}
+	var found, got []string
+	record := &pkgmetadata.Author{
+		IDs: pkgmetadata.ExternalIDs{pkgmetadata.KeyASIN: "B001IGFHW6"}, Name: "Audible's name", Overview: "Audible's bio",
+		Similar: []pkgmetadata.SimilarRef{jordan},
+	}
+	reg := &pkgmetadata.Registry{AudiobookAuthors: []pkgmetadata.AudiobookAuthorProvider{
+		stubAuthorFinder{asin: "B001IGFHW6", record: record, found: &found, got: &got},
+	}}
+
+	doc := &pkgmetadata.Author{IDs: pkgmetadata.ExternalIDs{"openlibrary": "OL1A"}, Name: "Brandon Sanderson", Overview: "Open Library's bio"}
+	enrich(context.Background(), reg, commonv1.MediaKindAuthor, nil, nil, doc)
+	require.Equal(t, []pkgmetadata.SimilarRef{jordan}, doc.Similar)
+	require.Equal(t, []string{"Brandon Sanderson/us"}, found)
+	require.Equal(t, []string{"B001IGFHW6/us"}, got)
+	require.Equal(t, "Open Library's bio", doc.Overview, "only Similar comes from the second lookup")
+	require.Equal(t, "Brandon Sanderson", doc.Name)
+	require.NotContains(t, doc.IDs, pkgmetadata.KeyASIN, "the author's ids are its own")
+
+	found, got = nil, nil
+	keyed := &pkgmetadata.Author{IDs: pkgmetadata.ExternalIDs{pkgmetadata.KeyASIN: "B001IGFHW6"}, Name: "Brandon Sanderson"}
+	enrich(context.Background(), reg, commonv1.MediaKindAuthor, nil, nil, keyed)
+	require.Empty(t, found)
+	require.Empty(t, got)
+
+	for name, p := range map[string]stubAuthorFinder{
+		"not found":    {asin: "", found: &found, got: &got},
+		"find fails":   {findErr: errors.New("audnexus: 503"), found: &found, got: &got},
+		"record fails": {asin: "B001IGFHW6", recordErr: errors.New("audnexus: 503"), found: &found, got: &got},
+	} {
+		doc := &pkgmetadata.Author{IDs: pkgmetadata.ExternalIDs{"openlibrary": "OL1A"}, Name: "Brandon Sanderson"}
+		enrich(context.Background(), &pkgmetadata.Registry{AudiobookAuthors: []pkgmetadata.AudiobookAuthorProvider{p}},
+			commonv1.MediaKindAuthor, nil, nil, doc)
+		require.Empty(t, doc.Similar, name)
+	}
+}
