@@ -111,7 +111,7 @@ func TestActivityFileRowsShowTheirStateDetailAndFailure(t *testing.T) {
 	requireTag(t, body, `data-file="a"`, `data-state="Searching"`)
 	require.Contains(t, body, `href="/library/media/episode/a"`)
 	require.Contains(t, body, "English · searching · 2h ago")
-	require.Contains(t, body, "NoProfile: no SubtitleProfile")
+	require.Contains(t, body, "no profile: no SubtitleProfile", "a reason reads in words (activityWord), never raw")
 	requireTag(t, body, `data-stat="Searching"`, `data-count="1"`)
 
 	body = getPage(t, srv, "/activity/markers?tab-markers=found")
