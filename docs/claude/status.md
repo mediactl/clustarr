@@ -1016,7 +1016,7 @@ the first history pass wrote two people at 12:09Z); **not on kind**. Record:
 `docs/superpowers/specs/2026-12-16-recommendations-design.md`, §14.
 
 **Plex's configuration as clustarr resources (ADR-0032, 2026-12-16, owner:
-"Yes" to Phase 1): built, not deployed, not on kind.** `PlexServer` (one,
+"Yes" to Phase 1): on talos paused, not on kind.** `PlexServer` (one,
 named `plex`) and `PlexLibrary` (one per library, naming RootFolders) in
 `catalog.clustarr.io`; `app/catalog/controller/plex/server` derives the
 providers, puts one whole declaration to cluster-plex's `/api/v1/config`
@@ -1027,10 +1027,15 @@ is `PlexSharedLibrary` (JSON unchanged). The cluster-plex half (the route, the
 stored declaration, every pod holding the declared preferences, the
 provisioner's plan and refused providers) is in cluster-plex. The ui reads
 both kinds through the data service (`PlexServerService`, `PlexLibraryService`,
-read only) and shows them at `/settings/plex`, Settings' first group. Owed:
-the kind proof, and the talos cutover (CRDs by hand,
-a paused PlexServer plus four PlexLibraries in resources.yaml, read the plan,
-unpause, drop the values keys). Record:
+read only) and shows them at `/settings/plex`, Settings' first group.
+**On talos paused since 2026-12-16 13:56Z** (owner: "Yes, push"): Helm rev
+877, chart 0.6.38 (0.6.37 plus the manager's flag and rights), manager and ui
+sha-3ea41a6, cluster-plex 710348d; the three CRDs applied by hand; PlexServer
+`plex` (paused) and PlexLibraries movies, tv, anime and audio-books by kubectl
+and in cluster-bootstrap's resources.yaml (658758c, local). cluster-plex's
+plan: adopt Movies (section 3), TV Shows (4), Anime (36) and Audio Books (69),
+nothing else. Owed: unpause (the owner's word), then drop `plex.preferences`
+and `plex.libraries` from talos's values; the kind proof. Record:
 `docs/superpowers/specs/2026-12-16-plex-configuration-resources-design.md`.
 
 **Nothing is finished until it is proven end to end on a kind cluster.** Every
