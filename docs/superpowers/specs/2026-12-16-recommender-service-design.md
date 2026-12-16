@@ -1557,9 +1557,9 @@ Each is a short check before the phase that leans on it.
 
 Owner, 2026-12-16: "Begin phase 1 and run implementer agents for phase 2 and
 phase 3 - skip tests until all 3 phases are complete then test all of them
-together". Built in the tree and tested together the same day; not on kind,
-not rolled. Where the build differs from the sections above, this section
-is what the code does.
+together". Built in the tree and tested together the same day, and rolled
+and proved the same evening (§17). Where the build differs from the
+sections above, this section is what the code does.
 
 - **Who is given anything.** Only the owner and people an Active PlexUser
   declares ("managed", `signals.Record.Managed`). A Home member and a share
@@ -1603,11 +1603,152 @@ is what the code does.
   `pkg/plexpush/activity.go`; in cluster-plex `pkg/plex/activity/feed`,
   `cmd/manager/activityfeed.go` and the collections' label sync.
 
-Still not verified, beyond §15: that a share's `label!` exclusion hides a
-collection from that person (the first check on a live Plex); the label
-endpoint's parameters on a real PMS; llama.cpp's parallel tool calls and
-`tool_choice: none` with a schema-bound answer; the agent's memory and the
-catalog pass's unpaced first placement at the library's size; a film
-finished yesterday reads as class "seen", not "watched", because one finish
-at 0.4 confidence fades under the 0.4 line at once (a threshold to settle
-on the replay).
+## 17. On talos and on kind (2026-12-16)
+
+Owner, 2026-12-16: "Commit, push and roll - check live deploy - afterwards,
+do the kind e2e proof".
+
+### 17.1 The roll, and what it showed
+
+cluster-plex `b8e7b76` first (the activity route and the label sync), the
+PlexCollection and PlexUser CRDs by hand, then chart 0.6.39 at Helm rev 882
+on `sha-a6df63d`. Three things were wrong on the live server and are fixed
+in `8046b56da`, which the manager runs since rev 884:
+
+- **A held share was never told of a row label.** The users controller
+  does not ask plex.tv again for a share it holds other than the spec
+  (`NotKept`: plex.tv keeps Live TV off for a friend outside the Home, so
+  such a share never reads as kept). The hold was keyed on the generation
+  and the share observed, so the new label was held too: the PlexUser's
+  `status.excludedLabels` named it and plex.tv had never heard of it. The
+  hold is now of the ask this process last sent: a new label is a new ask,
+  and a new process asks a held share once.
+- **Plex keeps a label with a capital first letter.** `clustarr-rec-<n>`
+  came back `Clustarr-rec-<n>`. cluster-plex compares without regard to
+  case, so nothing looped, but plex.tv's filter is Plex's string: the label
+  is written `Clustarr-rec-<account>` and `IsRowLabel` knows either.
+- **The first turn was chosen from a part of the catalog.** It was
+  published two minutes after the manager started, when the catalog's
+  first pass had written 435 of 1,490 movies. No turn is published until a
+  pass of this process has been through the library (`Catalog.Ready`); what
+  is due stays due. `rebuildVersion` is in the fingerprint of a person's
+  collections, so every shelf was built again once.
+
+### 17.2 What was read on the live server
+
+- The feed's first repair wrote the signals of five accounts; the catalog
+  holds 1,490 movies and 974 series, each with its keywords, people,
+  similar titles and Plex section.
+- A rebuild turn on qwen4-35b-a3b behind llama-swap (32,768 tokens of
+  context) took 196 s and then 154 s, made 4 and then 6 tool calls
+  (`search_library`, `fit_titles`), every one answered, and wrote 19 and
+  then 20 picks: llama.cpp's tool calling works through llama-swap, and so
+  does the answer bound to a schema with `tool_choice: none`.
+- cluster-plex put the label on the Plex collection (the label endpoint's
+  parameters are right), and Plex synced the 20 members.
+- **A share's label exclusion hides a labelled collection.** Signed in as
+  the one person with an Active share, the collection is not listed in
+  the library (42 collections against the owner's 43) and its row is not
+  among the library's hubs, while all 1,457 movies still are: the label is
+  on the collection, not on its members.
+- The agent held 26 MiB idle and 64 MiB after a turn (its limit was raised
+  from the old engine's 35Mi to 512Mi for the roll, to be sized from
+  Goldilocks); the manager 300 MiB.
+
+Not covered there: a member of the owner's Plex Home with no PlexUser has no
+share clustarr keeps, so the three on talos still see the owner's rows;
+the near ask and the rows themselves (the one collection declares
+`rows: 1`); whether the model's tool calls came several to an answer
+(not looked at).
+
+### 17.3 On kind
+
+`TestRecommendedRowsAreChosenForTheirPersonAlone`
+(`test/e2e/recommend_test.go`) passes on the kind rig in 408 s. The
+manager, the recommend agent, NATS, the library store and the metadata
+agent are the real ones; three fixtures stand for what the rig has none of:
+
+- `plex-stub` (`test/fixtures/plex/stub`, `config/e2e/plex-stub.yaml`) is
+  the Plex deployment's API (`/api/v1/activity` and the library posts),
+  plex.tv and the Plex server (`pkg/plex/sharing/sharingtest`'s fake,
+  which gained `Detached`), and Plex's metadata service for a film's Plex
+  id;
+- `llm-stub` (`test/fixtures/llm/stub`, `config/e2e/llm-stub.yaml`) is the
+  model: with tools on it calls `search_library` once and then says it is
+  done; bound to a schema it answers the schema from the schema's own
+  enums (three ids for `shelf_top`, a panel of four for each seed or pool
+  `shelf_near` names);
+- `tmdbstub`'s two families (`family.go`): forty films that exist nowhere
+  else, twenty alike to one another and twenty alike to one another, so a
+  library of twenty-one has neighbours to choose from.
+
+The rig runs the recommend agent (`config/e2e/agent-recommend.yaml`) and
+gives the manager the Plex URLs and two cadences
+(`config/e2e/manager-recommend-e2e-patch.yaml`): `--recommend-every=6h`
+and the new `--recommend-catalog-every=20s` (the catalog pass is every ten
+minutes otherwise, which is most of a scenario).
+
+What it shows, in order:
+
+1. Eighteen Orbit and three Valley films are scanned; each Movie has its
+   file and the Plex id the metadata agent resolved at the `plex`
+   MetadataProvider.
+2. The owner played and rated two Orbit films: the feed reads them from the
+   activity route and writes the owner's signals (account 1, owner,
+   managed, the two films).
+3. The catalog pass writes every film on the server, in section "Movies",
+   with its keywords.
+4. A PlexCollection with `recommended: {limit: 4, rows: 3}` is declared; the
+   scheduler publishes the owner's turn once the catalog is ready.
+5. The agent asks the model with tools on; the model calls `search_library`
+   and the MCP server answers from the catalog (a film by name or, when
+   the ask had named every film the tool found, their count: with fifteen
+   films it read "13 already shown"); the model answers `shelf_top`, and
+   the picks are the collection's members: Movies with files, none of them
+   played.
+6. The collection is labelled `Clustarr-rec-1`.
+7. Two rows form beside it, each a child PlexCollection owned by the
+   declared one and labelled the same: Up next (four films) and "Because
+   you liked Orbit Fixture 02" (four films). The panel was the model's to
+   fill: the near ask's schema named the seed and the model answered a
+   panel for it. No film is in two rows, on Top picks and in a row, or one
+   the owner played.
+8. The friend's PlexUser reports the label excluded, and plex.tv was told:
+   `POST /api/v2/shared_servers/77` with `label!=Clustarr-rec-1`.
+
+What it cannot show is Plex hiding a labelled collection from that share:
+there is no Plex on the rig. That is 17.2's reading.
+
+It was not falsified by reverting production code on the rig. It failed
+three times before it passed, each time for a reason worth keeping:
+
+- **A rig from before ADR-0030 does not start.** The kind cluster was
+  twenty days old and still served Movie, Series, Artist, Author and Comic
+  as CRDs, with 22 objects of old runs; the manager's start guard refused
+  to start, and `hack/e2e.sh` said only "deployment/manager never became
+  ready". `make install` adds and updates CRDs and removes none. The five
+  CRDs were deleted from the rig, and `hack/e2e.sh` now prints the last
+  lines of a workload that is not ready.
+- **Six MetadataProviders made by hand on 2026-11-26** (anilist,
+  animelists, kitsu, listenbrainz, mangadex, theintrodb), which
+  `config/e2e` never declared, pointed at the internet the rig does not
+  reach: every metadata task waited out a 30 s timeout, so fifteen films
+  took seven and a half minutes. They were deleted from the rig.
+- **The scenario's films have fixed TMDB ids**, and a failing scenario
+  tears nothing down, so the run after a failed one found its films
+  already there, under the earlier run's root folder. The scenario first
+  deletes what an earlier run of itself left.
+- An assertion of the test's own was wrong: on a library this small the
+  tool's answer names no film, it counts the ones already shown.
+
+One number the first passing shape taught: with twelve Orbit films only Up
+next formed. A new panel needs `rows.PanelMinNew` (6) films alike to its
+seed that nothing has claimed, and Top picks (3) and Up next (4) claim
+first: ten unplayed films left three. Eighteen leave nine.
+
+
+Still to settle: a film finished yesterday reads as class "seen", not
+"watched", because one finish at 0.4 confidence fades under the 0.4 line at
+once (a threshold to settle on the replay); the catalog pass's first
+placement is unpaced (one Plex lookup a title, about five minutes for
+2,464 titles).

@@ -26,6 +26,11 @@ resources:
 - importlist-stub.yaml
 - iptv-stub.yaml
 - nonvideo-stub.yaml
+# The recommender (2026-12-16): everything Plex-shaped it reaches, the model
+# it asks, and its agent, which config/manager leaves out as optional.
+- plex-stub.yaml
+- llm-stub.yaml
+- agent-recommend.yaml
 - quality-profile.yaml
 - metadata-providers.yaml
 - metrics-reader.yaml
@@ -61,6 +66,10 @@ patches:
     kind: Deployment
     name: agent-import
   path: agent-import-e2e-patch.yaml
+- target:
+    kind: Deployment
+    name: manager
+  path: manager-recommend-e2e-patch.yaml
 - target:
     kind: Deployment
     name: ui

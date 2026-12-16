@@ -178,6 +178,9 @@ func NewCommandWith(run RunFunc) *cobra.Command {
 		"How often the recommendation pass reads --plex-server-url's watch history and writes each person's "+
 			"history for llm import lists and recommended PlexCollections, whose keeper it also runs. 0 runs "+
 			"neither; it needs --plex-server-url.")
+	fs.DurationVar(&d.RecommendCatalogEvery, "recommend-catalog-every", d.RecommendCatalogEvery,
+		"How often the library's titles are written for the recommend agent to choose from: a title that came "+
+			"since the last pass is no candidate until the next. 0 is every 10 minutes.")
 	fs.StringVar(&d.NotifySecret, "notify-secret", d.NotifySecret,
 		"Secret in --namespace whose --notify-secret-key holds the webhook address the notifier posts library "+
 			"events to (a JSON body {kind, namespace, name, event, old, new, version, at}). Empty posts nothing.")

@@ -22,6 +22,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http/httptest"
+	"strconv"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -78,4 +79,44 @@ func TestTheStubsMoviesDecodeThroughTheRealClient(t *testing.T) {
 		assert.Equal(t, want.year, m.Year, id)
 		assert.Equal(t, want.imdb, m.IDs[metadata.KeyIMDb], id)
 	}
+}
+
+// A family movie decodes through the real client with what likeness reads
+// of it: its keywords, genres, director and cast, shared with its family
+// and not with the other.
+func TestAFamilyMovieDecodesWithItsKeywordsAndPeople(t *testing.T) {
+	c, err := tmdb.New("e2e-fixture-key", nil, newStub(t), metadata.NewLimiter(rate.Inf, 1))
+	require.NoError(t, err)
+	get := func(id int64) *metadata.Movie {
+		m, err := c.Movie(context.Background(), strconv.FormatInt(id, 10), "")
+		require.NoError(t, err, id)
+		require.Equal(t, tmdbstub.FamilyTitle(id), m.Title)
+		return m
+	}
+	director := func(m *metadata.Movie) string {
+		for _, p := range m.People {
+			if p.Kind == metadata.PersonDirector {
+				return p.Name
+			}
+		}
+		return ""
+	}
+	a, b := get(tmdbstub.FamilyFirst), get(tmdbstub.FamilyFirst+1)
+	other := get(tmdbstub.FamilyFirst + tmdbstub.FamilySize)
+	assert.Equal(t, "Orbit Fixture 01", a.Title)
+	assert.EqualValues(t, 2001, a.Year)
+	assert.Equal(t, []string{"Science Fiction", "Thriller"}, a.Genres)
+	assert.Contains(t, a.Keywords, "space station")
+	assert.Contains(t, b.Keywords, "space station")
+	assert.NotContains(t, other.Keywords, "space station")
+	assert.Contains(t, a.Keywords, tmdbstub.FamilyTrait(tmdbstub.FamilyFirst))
+	assert.NotEqual(t, a.Keywords, b.Keywords, "neighbours differ by a keyword")
+	assert.Equal(t, a.Keywords, get(tmdbstub.FamilyFirst+tmdbstub.FamilyTraits).Keywords, "and a few members share it")
+	assert.Equal(t, "Ada Fixture", director(a))
+	assert.Equal(t, director(a), director(b))
+	assert.NotEqual(t, director(a), director(other))
+	assert.NotEqual(t, a.IDs[metadata.KeyIMDb], b.IDs[metadata.KeyIMDb])
+
+	_, err = c.Movie(context.Background(), strconv.FormatInt(tmdbstub.FamilyLast+1, 10), "")
+	require.Error(t, err, "an id past the families is unrecorded")
 }

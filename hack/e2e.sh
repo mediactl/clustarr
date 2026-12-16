@@ -43,7 +43,7 @@ KUSTOMIZE="$(go env GOPATH)/bin/kustomize"
 # not start without it), the stubs (a broken fixture image is the cheapest
 # failure), then
 # the Clustarr workloads (config/manager: the manager, six agents, markers,
-# the ui and the Live TV executor). The autoscaled ones keep a replica in e2e
+# the ui and the Live TV executor; config/e2e adds the recommend agent). The autoscaled ones keep a replica in e2e
 # (config/e2e/autoscale-e2e-patch.yaml), so each has a rollout to wait on.
 WORKLOADS=(
   statefulset/seaweedfs
@@ -53,6 +53,8 @@ WORKLOADS=(
   deployment/seeder
   deployment/nntp-stub-a
   deployment/nntp-stub-b
+  deployment/plex-stub
+  deployment/llm-stub
   deployment/manager
   deployment/agent-catalog
   deployment/agent-events
@@ -60,6 +62,7 @@ WORKLOADS=(
   deployment/agent-import
   deployment/agent-index
   deployment/agent-caption
+  deployment/agent-recommend
   deployment/markers
   deployment/ui
   deployment/livetv
@@ -138,10 +141,29 @@ log "waiting for the library store's database"
 kubectl --context "${CONTEXT}" -n "${NAMESPACE}" wait --for=condition=Ready cluster.postgresql.cnpg.io/clustarr-postgres --timeout=600s \
   || die "the library store's Postgres never became ready"
 
+# why_not_ready prints the last lines of each pod of a workload that is not
+# ready, the container that already died first. "never became ready" names no
+# cause, and the cause has been one line away: on 2026-12-16 a rig from
+# before ADR-0030 still served Movie, Series, Artist, Author and Comic as
+# CRDs, so the manager's start guard refused to start and said so only in its
+# own log. (On a rig those five CRDs are deleted, or the cluster is: `make
+# install` adds and updates CRDs and removes none.)
+why_not_ready() {
+  local name="${1##*/}" pod
+  kubectl --context "${CONTEXT}" -n "${NAMESPACE}" get pods --no-headers 2>/dev/null \
+    | awk -v n="${name}-" 'index($1, n) == 1 { split($2, r, "/"); if (r[1] != r[2] || $3 != "Running") print $1 }' \
+    | while read -r pod; do
+        printf -- '--- %s\n' "${pod}" >&2
+        kubectl --context "${CONTEXT}" -n "${NAMESPACE}" logs "${pod}" --all-containers --tail=5 --previous >&2 2>/dev/null \
+          || kubectl --context "${CONTEXT}" -n "${NAMESPACE}" logs "${pod}" --all-containers --tail=5 >&2 2>/dev/null \
+          || true
+      done
+}
+
 log "waiting for every workload in ${NAMESPACE}"
 for workload in "${WORKLOADS[@]}"; do
   kubectl --context "${CONTEXT}" -n "${NAMESPACE}" rollout status "${workload}" --timeout=300s \
-    || die "${workload} never became ready"
+    || { why_not_ready "${workload}"; die "${workload} never became ready"; }
 done
 
 log "waiting for the manager's External Metrics API"

@@ -1040,9 +1040,10 @@ and `plex.libraries` from talos's values; the kind proof. Record:
 
 **The recommender service, phases 1 to 3 (2026-12-16, owner: "Begin phase 1
 and run implementer agents for phase 2 and phase 3 - skip tests until all 3
-phases are complete then test all of them together"): built, not on kind,
-not rolled.** It replaces how a recommended PlexCollection is filled; the
-`llm` import lists are as they were.
+phases are complete then test all of them together"; then "Commit, push and
+roll - check live deploy - afterwards, do the kind e2e proof"): live on
+talos since 2026-12-16, proven on kind the same day.** It replaces how a recommended
+PlexCollection is filled; the `llm` import lists are as they were.
 Phase 1, the feed: cluster-plex answers `GET /api/v1/activity` (what each
 account played, marked and rated after a cursor, out of Plex's own tables,
 with what Plex holds of each show a page names and when each season first
@@ -1082,15 +1083,60 @@ task schema links no tracing again.
 Tested together on 2026-12-16: every touched package under the race
 detector, the cluster-plex route on Plex's schema in a real Postgres, and
 one envtest pass over the CRD rules and the touched controllers; the rules
-were falsified one by one. **Owed:** the kind proof; on a live Plex, that a
-share's label exclusion hides a collection (never proved, and the first
-thing to check); llama.cpp's tool calling with a schema-bound answer; the
-agent's memory at the library's size. A roll is cluster-plex first, then the
-two CRDs by hand, then the chart (`agents.recommend` now also needs
-`manager.plexLibrary`; `agents.recommend.llm.context`), and it adds label
-exclusions to every Active share on plex.tv and makes the owner's present
-recommended collection owner-only. Phase 4 (wants and Something different)
-is not built. Record:
+were falsified one by one.
+On talos (chart 0.6.39): cluster-plex `b8e7b76` first, the two CRDs by hand,
+then Helm rev 882 on `sha-a6df63d` and the manager alone on `sha-8046b56` at
+rev 884. The first roll showed three things, fixed in `8046b56da`. A share
+plex.tv holds other than its spec (`NotKept`: Live TV for a friend outside
+the Home) was never told of a row label, because the hold that stops such a
+share being asked every pass held the label too: the hold is now of the ask
+this process last sent, so a new label, and a new process, ask once. Plex
+keeps a label with a capital first letter, so it is written
+`Clustarr-rec-<account>` and known in either case. And the first turn was
+chosen from the 435 of 1,490 movies the catalog's first pass had written:
+no turn is published until a pass of this process has been through the
+library (`Catalog.Ready`), and every shelf was built again once
+(`rebuildVersion`).
+Read on the live server: the feed wrote five accounts' signals at its first
+repair; the catalog holds 1,490 movies and 974 series; a rebuild turn on
+qwen4-35b-a3b through llama-swap took two and a half to three and a half
+minutes, made 4 and 6 tool calls that all answered (llama.cpp's tool
+calling, and the schema-bound answer with tools off, both work) and wrote
+19 and 20 picks; cluster-plex put the label on the Plex collection; and,
+signed in as the one person with an Active share, the collection and its
+row are not there (42 collections against the owner's 43) while all 1,457
+movies still are: **a share's label exclusion hides a labelled
+collection**. The agent holds 26 to 64 MiB (limit 512Mi, to be sized from
+Goldilocks), the manager 300 MiB.
+**Not covered on talos:** a member of the owner's Plex Home with no PlexUser
+has no share clustarr keeps, so the three there still see the owner's rows;
+the near ask and the rows themselves (the one collection declares
+`rows: 1`).
+**On kind (2026-12-16):** `TestRecommendedRowsAreChosenForTheirPersonAlone`
+(`test/e2e/recommend_test.go`) passes in 408 s on the real manager,
+recommend agent, NATS and library store, with `plex-stub`
+(`test/fixtures/plex/stub`: the Plex deployment's API, plex.tv, the Plex
+server and Plex's metadata service), `llm-stub` (`test/fixtures/llm/stub`: a
+model that calls `search_library` once and answers a schema from its enums)
+and two families of films in `tmdbstub` that are alike to one another. It
+shows the whole path: 21 films scanned, the owner's two plays and ratings
+read by the feed, the catalog written, a turn in which the model calls a
+tool of the agent's MCP server and then answers `shelf_top`, the picks as
+members, the label `Clustarr-rec-1`, Up next and a model-filled "Because
+you liked ..." row as child collections owned by the declared one and
+labelled the same, and plex.tv told to exclude that label on the one other
+person's share. It cannot show Plex hiding the collection (read on talos,
+above). The rig runs the recommend agent and gives the manager
+`--recommend-catalog-every=20s`, a flag this added (0: every ten minutes).
+What the rig itself taught: a kind cluster from before ADR-0030 still
+serves the five declared kinds as CRDs and the manager's start guard
+refuses to start (`make install` removes no CRD; they were deleted from the
+rig, and `hack/e2e.sh` now prints why a workload is not ready); six
+MetadataProviders made by hand on 2026-11-26 with no stub behind them made
+every metadata task wait out a 30 s timeout (deleted from the rig); and a
+scenario whose films have fixed TMDB ids deletes what an earlier failed run
+of itself left before it starts.
+Phase 4 (wants and Something different) is not built. Record:
 `docs/superpowers/specs/2026-12-16-recommender-service-design.md`.
 
 **Nothing is finished until it is proven end to end on a kind cluster.** Every

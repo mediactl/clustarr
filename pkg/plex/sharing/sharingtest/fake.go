@@ -130,8 +130,22 @@ type Fake struct {
 // New is a fake with three libraries -- Movies, TV and Music -- and no users.
 func New(t testing.TB) *Fake {
 	t.Helper()
-	f := &Fake{
-		t: t, Held: map[int][]int{}, Fail: map[string]int{}, Owner: "owner",
+	f := Detached()
+	f.t = t
+	f.tv = httptest.NewServer(f.TVHandler())
+	t.Cleanup(f.tv.Close)
+	f.plex = httptest.NewServer(f.PlexHandler())
+	t.Cleanup(f.plex.Close)
+	return f
+}
+
+// Detached is New's fake belonging to no test and listening nowhere: who
+// makes it serves TVHandler and PlexHandler (test/fixtures/plexstub, the
+// kind rig's plex.tv). A request without the owner's token is refused and
+// reported to nobody.
+func Detached() *Fake {
+	return &Fake{
+		Held: map[int][]int{}, Fail: map[string]int{}, Owner: "owner",
 		Sections: []Section{{10, "1", "Movies", "movie"}, {11, "2", "TV", "show"}, {12, "3", "Music", "artist"}},
 		Libraries: []Library{
 			{Key: "1", Type: "movie", Title: "Movies", Ratings: []string{"G", "PG", "PG-13", "R"}, Labels: []string{"kids"}},
@@ -139,11 +153,17 @@ func New(t testing.TB) *Fake {
 			{Key: "3", Type: "artist", Title: "Music", Labels: []string{"live"}},
 		},
 	}
-	f.tv = httptest.NewServer(http.HandlerFunc(f.serve))
-	t.Cleanup(f.tv.Close)
-	f.plex = httptest.NewServer(http.HandlerFunc(f.servePlexLocked))
-	t.Cleanup(f.plex.Close)
-	return f
+}
+
+// TVHandler answers as plex.tv, PlexHandler as the Plex server.
+func (f *Fake) TVHandler() http.Handler   { return http.HandlerFunc(f.serve) }
+func (f *Fake) PlexHandler() http.Handler { return http.HandlerFunc(f.servePlexLocked) }
+
+// errorf fails the fake's test, when it has one.
+func (f *Fake) errorf(format string, args ...any) {
+	if f.t != nil {
+		f.t.Errorf(format, args...)
+	}
 }
 
 // TVURL is the fake plex.tv's address, PlexURL the fake Plex server's.
@@ -229,12 +249,12 @@ func (f *Fake) serve(w http.ResponseWriter, r *http.Request) {
 	f.Lock()
 	defer f.Unlock()
 	if got := r.Header.Get("X-Plex-Token"); got != Token {
-		f.t.Errorf("%s %s carried token %q, not the owner's", r.Method, r.URL.Path, got)
+		f.errorf("%s %s carried token %q, not the owner's", r.Method, r.URL.Path, got)
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
 	}
 	if r.Header.Get("X-Plex-Client-Identifier") == "" {
-		f.t.Errorf("%s %s carried no X-Plex-Client-Identifier", r.Method, r.URL.Path)
+		f.errorf("%s %s carried no X-Plex-Client-Identifier", r.Method, r.URL.Path)
 	}
 	p := r.URL.Path
 	f.reqs = append(f.reqs, Request{r.Method, p, r.URL.Query(), string(body)})
@@ -387,7 +407,7 @@ func (f *Fake) servePlexLocked(w http.ResponseWriter, r *http.Request) {
 	f.Lock()
 	defer f.Unlock()
 	if got := r.Header.Get("X-Plex-Token"); got != Token {
-		f.t.Errorf("%s %s carried token %q to Plex, not the owner's", r.Method, r.URL.Path, got)
+		f.errorf("%s %s carried token %q to Plex, not the owner's", r.Method, r.URL.Path, got)
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
 	}
@@ -431,7 +451,7 @@ func (f *Fake) servePlex(w http.ResponseWriter, r *http.Request) {
 		for _, l := range f.Libraries {
 			if l.Key == key {
 				if l.Type == "artist" {
-					f.t.Errorf("music has no content ratings to ask: %s", p)
+					f.errorf("music has no content ratings to ask: %s", p)
 				}
 				titles(l.Ratings)
 				return
