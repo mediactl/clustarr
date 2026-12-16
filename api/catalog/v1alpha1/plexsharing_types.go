@@ -31,6 +31,18 @@ type PlexSharingSpec struct {
 	// +optional
 	Defaults PlexShare `json:"defaults,omitempty"`
 
+	// Adopt has every accepted share of the server that no PlexUser
+	// declares given one: a PlexUser stating the share as plex.tv holds
+	// it -- its libraries, none named for a share of every library; its
+	// features; the content ratings and labels it is held to -- and home
+	// for a member of the owner's Plex Home. Nothing about the share
+	// changes by that; it is then kept as any PlexUser's is, which is what
+	// hides other people's recommended rows from it and gives the person
+	// rows of their own. A pending invite is not adopted, nor a share
+	// whose filters the spec cannot state whole (the status says which).
+	// +optional
+	Adopt bool `json:"adopt,omitempty"`
+
 	// OPDSGeneration is the generation of the server owner's OPDS app
 	// password: raising it revokes every password issued before
 	// (2026-12-15 Plex sign-in design §2.4).

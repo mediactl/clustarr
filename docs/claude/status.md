@@ -1200,6 +1200,39 @@ plex.tv keeps what plex.tv keeps, and at rev 888 both shares read all
 libraries again. Not done: the two other members of the Home have no
 PlexUser and see everyone's rows.
 
+**Everyone is given recommendations with nobody declared by hand
+(2026-12-16, owner: "Ensure *all* users have personal recommendations
+automatically").** A read-only review of talos found two lists, both of
+films with `rows: 1`, for two of five people: no show library was
+recommended from, the friend had a PlexUser and no collection, and two
+members of the Home had no PlexUser. Two fields answer it, and no person is
+written anywhere. `PlexCollection.spec.recommended.everyone` makes a
+collection a declaration for each person: the keeper
+(`app/recommend/controller/people.go`) keeps one like it, named
+`<declaration>-<account>` and owned by it, for the owner and for every
+managed person, with `{name}` in its title, sortTitle and summary read as
+the person's name, under the field manager `catalog-recommend-people`; one
+that is not the owner's shows on the Home of the people shared with and
+nowhere else; a collection of the same library and item type declared by
+hand for one person stands in place of theirs; the declaration itself
+holds nothing. `PlexSharing.spec.adopt` has the users controller
+(`app/catalog/controller/plex/users/adopt.go`) create a PlexUser, labelled
+`clustarr.io/origin: adopted`, for every accepted share none declares,
+stating the share as plex.tv holds it (every library as none named, the
+features, the filters less the recommender's own labels, `home` for a
+member of the Home), so that the person is managed and their share can be
+told to exclude everybody else's rows; a share whose filters a PlexUser
+cannot state whole, a pending invite and a name two people answer to are
+left, and the PlexSharing's Synced message says which.
+**What reading the live shares first showed:** one member's share holds a
+Plex restriction profile, 34 content ratings form-encoded
+(`UK%3A+Uc`, `0%2B`), and `sharing.ParseFilter` and `Encode` did not read
+and write that shape: the first sync of that share would have rewritten a
+child's list (`0+` as what Plex reads as "0 "). The codec is Plex's now,
+and an update sends back whatever part of a filter it does not change byte
+for byte (`Filter.EncodeOver`), a `null` filter as `null`. Record: the
+design's §19.
+
 **Nothing is finished until it is proven end to end on a kind cluster.** Every
 phase from C onward lands its milestone's scenarios in `test/e2e` (real CRs,
 real controllers, real NATS, real files under `/data`, in-cluster fixture

@@ -451,7 +451,7 @@ func TestSharingListsTheCatalogAndWhatNoPlexUserDeclares(t *testing.T) {
 	}
 	w := mustLoad(t, g)
 	ps := &catalogv1alpha1.PlexSharing{ObjectMeta: metav1.ObjectMeta{Name: "plex", Namespace: "ns", Generation: 3}}
-	st, v := g.r.judgeSharing(t.Context(), w, nil, ps, claimedBy(w, []catalogv1alpha1.PlexUser{*plexUser("alice", catalogv1alpha1.PlexShare{})}))
+	st, v := g.r.judgeSharing(t.Context(), w, nil, ps, claimedBy(w, []catalogv1alpha1.PlexUser{*plexUser("alice", catalogv1alpha1.PlexShare{})}), adoption{})
 
 	assert.Equal(t, catalogv1alpha1.PlexUserReasonSynced, v.Reason)
 	assert.EqualValues(t, 3, st.ObservedGeneration)

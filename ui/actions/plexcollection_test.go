@@ -185,3 +185,46 @@ func TestPlexCollectionName(t *testing.T) {
 	}
 	assert.NotEqual(t, actions.PlexCollectionName("ポケモン"), actions.PlexCollectionName("東京"))
 }
+
+// A recommended collection's declaration for each person is not on the
+// editor's form: an edit of the collection keeps it.
+func TestUpdatePlexCollectionKeepsWhatTheFormDoesNotShow(t *testing.T) {
+	spec := catalogv1.PlexCollectionSpec{
+		Library: "Clustarr Movies", Title: "For you", ItemType: catalogv1.PlexItemMovie,
+		Recommended: &catalogv1.PlexRecommended{Everyone: true, Rows: 3, Prompt: "old"},
+	}
+	a, c := plexActions(t, &catalogv1.PlexCollection{ObjectMeta: meta("foryou", "clustarr-system"), Spec: spec})
+	bumpGeneration(t, c, "foryou")
+	read := getCollection(t, c, "foryou")
+
+	// The form posts what it shows: no rows, no everyone.
+	edited := spec
+	edited.Title = "For you, edited"
+	edited.Recommended = &catalogv1.PlexRecommended{Prompt: "new"}
+	require.NoError(t, a.UpdatePlexCollection(t.Context(), "foryou", read.Generation, settingsOf(edited)))
+	got := getCollection(t, c, "foryou")
+	assert.Equal(t, "For you, edited", got.Spec.Title)
+	assert.Equal(t, &catalogv1.PlexRecommended{Everyone: true, Rows: 3, Prompt: "new"}, got.Spec.Recommended)
+}
+
+// The Users page's save names the defaults alone: a sharing that adopts
+// the server's shares still does after it, and after an app password reset.
+func TestUpdatePlexSharingKeepsAdopt(t *testing.T) {
+	a, c := plexActions(t, &catalogv1.PlexSharing{ObjectMeta: meta("plex", "clustarr-system"), Spec: catalogv1.PlexSharingSpec{Adopt: true, OPDSGeneration: 2}})
+	key := client.ObjectKey{Namespace: "clustarr-system", Name: "plex"}
+	var ps catalogv1.PlexSharing
+	require.NoError(t, c.Get(t.Context(), key, &ps))
+	ps.Generation = 1 // the apiserver's 1 on create
+	require.NoError(t, c.Update(t.Context(), &ps))
+
+	require.NoError(t, a.UpdatePlexSharing(t.Context(), "plex", 1, &pb.PlexShare{AllowDownloads: true}))
+	require.NoError(t, c.Get(t.Context(), key, &ps))
+	assert.True(t, ps.Spec.Adopt, "adopt survives a defaults save")
+	assert.True(t, ps.Spec.Defaults.AllowDownloads)
+	assert.EqualValues(t, 2, ps.Spec.OPDSGeneration)
+
+	require.NoError(t, a.ResetAppPassword(t.Context(), ""))
+	require.NoError(t, c.Get(t.Context(), key, &ps))
+	assert.True(t, ps.Spec.Adopt, "adopt survives an app password reset")
+	assert.EqualValues(t, 3, ps.Spec.OPDSGeneration)
+}

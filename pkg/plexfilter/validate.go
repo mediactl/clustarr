@@ -88,6 +88,9 @@ func Validate(c *pb.PlexCollection) error {
 		if r.GetLimit() < 0 || r.GetLimit() > 100 {
 			fail("recommended.limit", "is a number from 1 to 100")
 		}
+		if r.GetEveryone() && len(r.GetUsers()) > 0 {
+			fail("recommended.everyone", "names nobody: leave users out")
+		}
 	}
 	if c.GetFilter() != nil {
 		validateFilter(t, c.GetFilter(), fail)

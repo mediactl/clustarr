@@ -135,7 +135,13 @@ What a person sees of the server:
 | `restrictions.movies`, `.television` | `filterMovies`, `filterTelevision`: `allowRatings` (`contentRating`), `excludeRatings` (`contentRating!`), `allowLabels` (`label`), `excludeLabels` (`label!`) |
 | `restrictions.music` | `filterMusic`: labels only (a CEL rule refuses ratings) |
 
-A value holds no `,`, `|` or `=` (Plex's separators).
+A value holds no `,`, `|` or `=` (Plex's separators). On the wire a filter
+is each key as `key=v1%2Cv2`, joined by `|`, each value form-encoded, as
+Plex's own clients write it (a Plex Home restriction profile holds
+`UK%3A+Uc`, `fr%2FTous+publics`, `0%2B`; read on talos, 2026-12-16):
+`sharing.ParseFilter` and `Filter.Encode` read and write that, and an
+update sends back the part of a filter it does not change as plex.tv wrote
+it (`Filter.EncodeOver`).
 
 ### PlexUser
 
@@ -194,6 +200,12 @@ creates it from the Users page's empty state ("Set up"); kubectl or Terraform
 may declare it.
 
 - `spec.defaults`: the PlexShare a new user or invite starts with in the UI.
+- `spec.adopt` (2026-12-16; the recommender service design, §19.3): the
+  manager creates a PlexUser, labelled `clustarr.io/origin: adopted`, for
+  every accepted share that none declares, stating the share as plex.tv
+  holds it, so that every person on the server is managed without one
+  being written for them. A share a PlexUser cannot state whole is left
+  and named in the `Synced` message.
 - `status` (cluster-plex's): `server` (`name`, `machineIdentifier`), `owner`
   (the plex.tv account's username), `libraries` (each section's `key`,
   plex.tv `id`, `title`, `type`, the content ratings and labels its items

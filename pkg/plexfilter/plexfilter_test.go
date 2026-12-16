@@ -246,6 +246,10 @@ func TestValidateRejects(t *testing.T) {
 		{"neither filter, members nor a TMDB collection", func(s *catalogv1.PlexCollectionSpec) {
 			s.Filter = nil
 		}, up, "filter, members, tmdbCollection or recommended"},
+		{"everyone with users", func(s *catalogv1.PlexCollectionSpec) {
+			s.Filter = nil
+			s.Recommended = &catalogv1.PlexRecommended{Everyone: true, Users: []string{"nick"}}
+		}, up, "recommended.everyone"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

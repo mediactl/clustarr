@@ -5201,6 +5201,9 @@ var schemaYAML = typed.YAMLObject(`types:
 - name: com.github.mediactl.clustarr.api.catalog.v1alpha1.PlexRecommended
   map:
     fields:
+    - name: everyone
+      type:
+        scalar: boolean
     - name: limit
       type:
         scalar: numeric
@@ -5475,6 +5478,9 @@ var schemaYAML = typed.YAMLObject(`types:
 - name: com.github.mediactl.clustarr.api.catalog.v1alpha1.PlexSharingSpec
   map:
     fields:
+    - name: adopt
+      type:
+        scalar: boolean
     - name: defaults
       type:
         namedType: com.github.mediactl.clustarr.api.catalog.v1alpha1.PlexShare

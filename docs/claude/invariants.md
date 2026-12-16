@@ -118,7 +118,11 @@ Until the guard lands, review holds the invariant; drop the mark when it does.
   deleted by the keeper, owned by the declared one and labelled
   `clustarr.io/recommend-family` (`catalog-recommend-rows`); and
   `status.recommended`, the rows as they stand, under `catalog-recommend-rows`
-  too. That last is a second status writer on the kind: cluster-plex applies
+  too. A fourth since the design's §19 (2026-12-16): each person's
+  collection of one that says `recommended.everyone`, created and deleted
+  by the keeper, owned by the declaration and labelled
+  `clustarr.io/recommend-everyone`, its labels, owner reference and spec
+  but `members` and `labels` under `catalog-recommend-people`. That last is a second status writer on the kind: cluster-plex applies
   every other status field under `cluster-plex`, and neither names a field
   of the other's, so server-side apply keeps the two apart.
   A `PlexHubLayout`'s status is cluster-plex's the same way (2026-11-16,
@@ -133,7 +137,11 @@ Until the guard lands, review holds the invariant; drop the mark when it does.
   writes their status under `catalog` and PlexUser's finalizer
   (`catalog.clustarr.io/plexuser`), calling plex.tv directly on the owner's
   token in the plex-token Secret (ADR-0027's 2026-12-08 amendment); a
-  `PlexInvite` has no status and no controller. `PlexServer` and
+  `PlexInvite` has no status and no controller. The same controller
+  creates a PlexUser, and nothing else, for a share nobody declared when
+  a PlexSharing says `spec.adopt` (the recommender design's §19.3):
+  labelled `clustarr.io/origin: adopted`, never updated or deleted by it
+  afterwards. `PlexServer` and
   `PlexLibrary` (ADR-0032, 2026-12-16) are the manager's the same way:
   `app/catalog/controller/plex/server` writes their status under `catalog`
   and PlexServer's finalizer (`catalog.clustarr.io/plexserver`), and puts

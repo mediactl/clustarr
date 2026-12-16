@@ -159,11 +159,24 @@ func (c *Collections) keep(ctx context.Context, who map[int64]bool) (err error) 
 	if err != nil {
 		return err
 	}
+	if who == nil {
+		// What is made here is kept from the next pass on: the cache has
+		// not read it back yet.
+		if err := c.everyone(ctx, list.Items, people); err != nil {
+			return err
+		}
+	}
 	live := map[string]bool{}
-	var cols []*catalogv1.PlexCollection
+	var cols, declarations []*catalogv1.PlexCollection
 	for i := range list.Items {
 		pc := &list.Items[i]
 		if pc.Spec.Recommended == nil || pc.DeletionTimestamp != nil {
+			continue
+		}
+		if forEveryone(pc) {
+			// A declaration for each person holds no titles and is asked
+			// for none: an answer under its name is forgotten below.
+			declarations = append(declarations, pc)
 			continue
 		}
 		live[string(pc.UID)] = true
@@ -172,12 +185,17 @@ func (c *Collections) keep(ctx context.Context, who map[int64]bool) (err error) 
 		}
 		cols = append(cols, pc)
 	}
+	var errs []error
 	if who == nil {
 		if err := c.forget(ctx, live); err != nil {
 			return err
 		}
+		for _, pc := range declarations {
+			if err := c.release(ctx, pc); err != nil {
+				errs = append(errs, fmt.Errorf("%s: %w", pc.Name, err))
+			}
+		}
 	}
-	var errs []error
 	for _, pc := range cols {
 		if err := c.Keep(ctx, pc, people); err != nil {
 			errs = append(errs, fmt.Errorf("%s: %w", pc.Name, err))
@@ -200,7 +218,7 @@ func (c *Collections) Declared(ctx context.Context) ([]recommend.Declared, error
 	var out []recommend.Declared
 	for i := range list.Items {
 		pc := &list.Items[i]
-		if pc.Spec.Recommended == nil || pc.DeletionTimestamp != nil {
+		if pc.Spec.Recommended == nil || pc.DeletionTimestamp != nil || forEveryone(pc) {
 			continue
 		}
 		out = append(out, declaredOf(pc, people))

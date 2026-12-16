@@ -26,6 +26,16 @@ package v1alpha1
 type PlexSharingSpecApplyConfiguration struct {
 	// Defaults are what a new user or invite starts with in the UI.
 	Defaults *PlexShareApplyConfiguration `json:"defaults,omitempty"`
+	// Adopt has every accepted share of the server that no PlexUser
+	// declares given one: a PlexUser stating the share as plex.tv holds
+	// it -- its libraries, none named for a share of every library; its
+	// features; the content ratings and labels it is held to -- and home
+	// for a member of the owner's Plex Home. Nothing about the share
+	// changes by that; it is then kept as any PlexUser's is, which is what
+	// hides other people's recommended rows from it and gives the person
+	// rows of their own. A pending invite is not adopted, nor a share
+	// whose filters the spec cannot state whole (the status says which).
+	Adopt *bool `json:"adopt,omitempty"`
 	// OPDSGeneration is the generation of the server owner's OPDS app
 	// password: raising it revokes every password issued before
 	// (2026-12-15 Plex sign-in design §2.4).
@@ -43,6 +53,14 @@ func PlexSharingSpec() *PlexSharingSpecApplyConfiguration {
 // If called multiple times, the Defaults field is set to the value of the last call.
 func (b *PlexSharingSpecApplyConfiguration) WithDefaults(value *PlexShareApplyConfiguration) *PlexSharingSpecApplyConfiguration {
 	b.Defaults = value
+	return b
+}
+
+// WithAdopt sets the Adopt field in the declarative configuration to the given value
+// and returns the receiver, so that objects can be built by chaining "With" function invocations.
+// If called multiple times, the Adopt field is set to the value of the last call.
+func (b *PlexSharingSpecApplyConfiguration) WithAdopt(value bool) *PlexSharingSpecApplyConfiguration {
+	b.Adopt = &value
 	return b
 }
 
