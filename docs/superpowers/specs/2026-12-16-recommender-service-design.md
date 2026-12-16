@@ -1,0 +1,1613 @@
+# The recommender: a harness, a memory and an MCP server (design)
+
+Owner, 2026-12-16: "Design a comprehensive recommender service that leverages
+the `qwen4-35b-a3b` model served via llama-swap", with four wishes:
+
+1. An agent with an initial prompt tuned for recommending.
+2. The agent retains each Plex user's watch history and ratings, and all the
+   media it can recommend; "the model's context should be unique per user and
+   should persist across multiple recommendations".
+3. "Each time a user watches media on the server, a prompt should be sent to
+   the agent that requests updates to the recommended media."
+4. "The collection for user recommendations should be kept in sync based on
+   the user's Plex history."
+
+Owner, the same day, on a first draft: "The harness should contain: a user's
+watch history *with* user ratings - these two data points should provide a
+weighted guide for user taste. TMDB and TVDB provide similar media for each
+item - which can be used when building the initial context window. The agent
+should be provided two tools - a metadata client/MCP for the type of media -
+i.e. TMDB for movies; an MCP that shows available media on the server along
+with whether it's been watched, its ratings, etc."
+
+Owner, later that day, on the MCP side: "Resources provide structured access
+to information that the AI application can retrieve and provide to models as
+context. Provide our library with all required metadata attached to each item
+as well as custom user ratings. It should also provide functions for search,
+TMDB recommendations, etc. Optimize the design based on this info - tuning
+the behavior to best optimize for MCP server tool usage."
+
+Owner, later again, on what is recommended: "We should consider designing a
+spec that recommends *per* watch history filtered by rating. For instance, a
+user watches the film 'Uncut Gems' and rates it 4/5 - we would show 'More
+like Uncut Gems' or 'Because you watched Uncut Gems'. Meanwhile, a user
+watches Spaceballs and rates it a 1/5 - this item will be skipped for
+providing a recommendation panel, but can still be used to generate
+recommendation lists by providing media the user doesn't like. We can then
+expand this to improve over time ... Each item with high score and/or that is
+similar to other watched media will increase the weight of that media pool.
+The media pool represents an inclusive filter that seeks similar media to the
+joint profile of the media within this grouping. Scores within this pattern
+are weighted - so The Master 5/5 and The Aviator 3/5 - we will weight The
+Master much higher but keep The Aviator as a lower threshold for exclusions
+and similarity comparisons."
+
+Owner, last, on what the service supplies: "A running list of top
+recommendations based on all data. Recent user history based recommendations
+for what to watch next. Related, but not nearest media neighbor
+recommendations that capture the ethos of a preference and attempt to find a
+complementary recommendation."
+
+The same day the owner settled four questions. They are recorded in
+`2026-12-16-rated-recommendations-design.md` §9, the concept document this
+one gives fields and numbers to. Panels are seen only by their person. Each
+person has "1-10 panels". "Each watch should contribute to the weight of
+that thing - along with its similarity to other media defining trends." And
+"the recommender service should create collections based on available media
+- *but* for missing recommendations of a certain weight, items should be
+added to the import list and downloaded."
+
+And three more (its §9, items 6 to 8). The want bar: "Weight should be >=
+8/10 - no upper limit - and this should determine if it gets added to the
+import list." "One import list per person." And the order of the rows:
+"'Top picks' should be our top recommendations - running list - then we
+should include the most recent to least recent (highest weight) in 'Because
+you liked' collections - where we also factor the overall confidence and
+determined score."
+
+**Status: proposed, nothing built.** It keeps the resources of
+`2026-12-16-recommendations-design.md` §14 (a PlexCollection with
+`spec.recommended`, an ImportList with `spec.llm`) and replaces the engine
+behind them. It adds `spec.recommended.rows` and a label to PlexCollection,
+and a source to ImportList (§13). A choice marked *(call)* is the
+designer's; §14 lists the ones that most need the owner's word.
+
+Words used below, each with one meaning:
+
+| Word | Meaning |
+| --- | --- |
+| person | an account that plays on the server: the owner, a friend it is shared with, or a member of the owner's Plex Home |
+| signals | what Plex recorded about a person and a title: plays, rating, progress |
+| weight | how strongly one watched title speaks for or against a person's taste, on Plex's 0 to 10, worked out from its signals; 6 is neither |
+| confidence | how much evidence stands behind a weight or a score, from 0 to 1 |
+| score | what the person is expected to make of a title they have not watched, on the same 0 to 10 (§5.4) |
+| ledger | a person's titles with their weights, as the model reads them |
+| notes | the model's own observations of a person's taste, kept between turns |
+| shelf | the ordered picks behind one recommended collection |
+| record | signals, notes and shelves together: everything kept about a person |
+| window | the candidate titles a turn opens with, before the model asks for anything |
+| harness | the program around the model: it builds the session, runs the tools, checks and stores the answer |
+| resource | information the MCP server holds under an address; the harness decides what to read and show the model |
+| tool | a function on the MCP server that the model decides to call |
+| pool | watched titles that resemble each other, grouped; a pool may hold one title |
+| seed, edge, dislike | a title's role, from its weight: it heads a panel; it marks where a pool ends; it counts against (§5.1). The concept document calls an edge a member |
+| trend | a pool that is gaining weight |
+| ethos | what a pool is about beneath its genre, in the model's words (§5.8) |
+| row | one Plex collection of recommendations, seen only by its person: Top picks, Up next, a panel, or Something different |
+| panel | the row one pool gives: "Because you liked …" |
+| complement | a title related to a pool without being its neighbour (§5.8) |
+| want | a recommended title the server lacks, strong enough to download (§10) |
+| turn | one run of the harness for one shelf |
+| session | the text a turn sends the model |
+
+## 1. What is wrong today
+
+Measured on talos, 2026-12-16 (1,483 movies, 978 series, 4 Plex accounts, 3
+with plays, 1,633 view rows, no ratings yet):
+
+- **No memory.** Each question shows the last 30 titles and up to 100
+  candidates. Nothing carries over.
+- **Every watched title counts the same.** A film watched three times and
+  one abandoned after ten minutes are both "watched". Plex keeps a rating,
+  a play count and the stopping point per account
+  (`metadata_item_settings`), and none of it is read.
+- **The model cannot look anything up.** It sees a title and a year, and
+  cannot ask what a film is about or what else the server holds.
+- **Slow to follow.** History is read every 6 hours.
+
+## 2. Intent
+
+**Goals**
+- A person's taste is a weighted reading of their history and ratings, and
+  the model is shown the weights with the evidence behind them.
+- A person is given three lists: a running list of the best from all the
+  data, what to watch next from their last days, and complements, which are
+  related to a preference without being its nearest neighbour.
+- Beside them come panels, each from one thing they liked or a pool of
+  things that resemble each other. A pool sharpens as they watch and rate
+  more of its kind.
+- Every watch adds weight, and so does resemblance to the rest of what they
+  watch. A title they rated low heads nothing, and steers every row away
+  from what resembles it.
+- A person's rows are seen by that person alone.
+- A strong recommendation the server lacks is downloaded.
+- What the metadata providers list beside a title counts in how alike two
+  titles are, and is how titles the server lacks are found.
+- One MCP server holds the library, every item's metadata and the person's
+  ratings as resources the harness reads, and offers the model functions for
+  search and for TMDB's recommendations.
+- The model should seldom need a function: what it will need is read for it
+  first.
+- A context per person that persists and grows: what was learned on one turn
+  shapes the next.
+- A play or a rating brings a turn within minutes. A watched title leaves
+  its collection within a minute, model or no model.
+- Every pick is a title a tool or the window showed, with a reason built
+  from facts the harness supplied.
+
+**Non-goals**
+- Music and books.
+- Removing anything from the library.
+
+**Anti-goals**
+- One person's history, ratings or notes reaching another person's session.
+- A title recommended to someone whose share does not let them play it.
+- The manager waiting on the model, or a collection emptied by an outage.
+
+## 3. Shape
+
+```
+Plex's database
+   │  cluster-plex: GET /api/v1/activity?after=<cursor>         (new, read only)
+   ▼
+manager, app/recommend/controller                                 (lease holder)
+   ├─ feed     writes clustarr-recommend-signals/<account>
+   ├─ catalog  writes clustarr-recommend-catalog/<kind>.<id>
+   ├─ keeper   drops a watched title from spec.members at once    (no model)
+   └─ due      publishes one task per person once they go quiet
+                              │ JetStream
+                              ▼
+recommend agent, app/recommend/agent                              (one turn at a time)
+   media server (MCP)                                                           (§6)
+     ├─ resources  the library, each item, the person's ledger, ratings, pools, panels
+     │               taste:  signals ─► weights ─► ledger and seeds             (§4)
+     │               pools:  liked titles grouped ─► each pool's candidates    (§5)
+     │               from the catalog and signals buckets
+     └─ tools      search, similar titles, details
+                     from the buckets and the metadata gateway (NATS) ─► TMDB, TheTVDB
+   harness                                                                      (§7)
+     ├─ reads the resources into the session and hands the tools to the model
+     ├─ model    llama-swap, qwen4-35b-a3b: explore with tools, then commit
+     └─ writes   clustarr-recommend-memory/<account>, clustarr-recommend/<collection UID>
+                              │
+manager keeper ─► PlexCollection spec.members ─► cluster-plex ─► Plex   (as today)
+```
+
+Every bucket has one writer. The manager's parts are an HTTP poll, KV writes
+and one apply. The model work is the agent's.
+
+## 4. Taste: the weighted history
+
+### 4.1 Signals
+
+`clustarr-recommend-signals`, key = plex.tv account, written by the manager's
+feed (§8). One entry per movie or series the person has touched:
+
+- identity: kind, provider ids, title, year;
+- `firstAt`, `lastAt`, `plays`; for a series, episodes watched, episodes the
+  library held at the time, and the days its busiest season took;
+- `rating`, Plex's 0 to 10, and `ratedAt`;
+- `progress` in thousandths for an unfinished movie;
+- `marked`: marked as watched, never played here.
+
+All rated titles are kept, and the 500 most recently watched others.
+
+### 4.2 From signals to a weight
+
+A weight is on Plex's own scale of 0 to 10, where 8 is four stars and 6 is
+neither for nor against. Beside it stands a **confidence**, from 0 to 1: how
+far the evidence can be trusted. A rating is the person telling us;
+everything else is inferred.
+
+| Evidence | Weight | Confidence |
+| --- | --- | --- |
+| Rated | the rating, on the person's own scale (§4.3) | 1.0 |
+| Rated and watched again | the rating's, plus 0.4 | 1.0 |
+| Movie, unrated, 3 or more plays | 9.0 | 0.8 |
+| Movie, unrated, 2 plays | 8.2 | 0.8 |
+| Movie, unrated, finished once | 7.0 | 0.4 |
+| Movie, stopped between 10% and 70%, not resumed in 14 days | 4.6 | 0.5 |
+| Movie, stopped before 10% | none: they sampled it | 0 |
+| Series, unrated, every held episode of 3 or more seasons | 8.8 | 0.7 |
+| Series, unrated, 80% or more of the held episodes | 8.0 | 0.7 |
+| Series, a season inside 7 days | a further 0.6 | |
+| Series, played in the last 30 days, unfinished | 7.2, provisional | 0.3 |
+| Series, 1 to 3 episodes, then none for 30 days with more held | 4.4 | 0.5 |
+| Marked as watched, never played, unrated | none: seen, nothing more | 0 |
+
+Two rules follow from the table. A rating always overrides what the plays
+suggest: a film watched twice and rated 4 is a dislike. And finishing
+something once is weak: people finish things they did not much like.
+
+**Each watch, and the trend.** Owner: "each watch should contribute to the
+weight of that thing - along with its similarity to other media defining
+trends." The table counts the watches. Resemblance is counted from the
+title's pool (§5.3):
+
+```
+trend      = the sum of its likeness to the pool's other members, over 1.5, at most 1
+weight     = the table's + 1.2 × trend, for a title they are for
+confidence = the table's + 0.4 × trend, at most 1
+```
+
+A film finished once weighs 7.0 at a confidence of 0.4. With three others
+like it finished it weighs about 8.1 at 0.76, which makes it a seed (§5.1):
+four of a kind is a taste, where one finish was only an evening. A dropped
+or disliked title is pushed down the same way by the other dropped and
+disliked titles it resembles. Watches and trends can carry a weight past 10.
+
+**Pull** is how hard a title pulls, for or against, and is what the sums of
+§5 use:
+
+```
+pull = (weight − 6) × confidence
+```
+
+A film rated 10 pulls 4.0, one rated 8 pulls 2.0, one finished once 0.4, and
+one rated 2 pulls −4.0.
+
+*(call)* The numbers are a starting point. They live in one file with a
+version (`TasteVersion`), and §11's replay is what changes them.
+
+### 4.3 A person's own scale
+
+People rate differently: one gives 10 to anything they enjoyed, another
+keeps 10 for a handful. A rating is read against the person's own centre and
+spread, each pulled towards a default (centre 6, spread 2) until they have
+rated enough to trust their own:
+
+```
+centre = (sum of their ratings + 5 × 6) / (n + 5)
+spread = the same shrinking of their standard deviation towards 2, never under 1
+weight = 6 + 2 × (rating − centre) / spread
+```
+
+With no history of rating, a rating is its own weight: 10 is 10, 8 is 8.
+For someone whose ratings sit at 8.5 with a spread of 1, an 8 weighs 5:
+mildly against.
+
+Nobody on talos has rated anything yet, so the inferred rows of §4.2 carry
+the whole design at first. Ratings take over per title as they arrive.
+
+### 4.4 Two clocks
+
+Evidence goes stale on two clocks, because "what they have always liked"
+and "what they are in the mood for" are different questions. Age lowers a
+title's confidence and leaves its weight alone.
+
+- **Lasting taste:** confidence halves every 2 years, never below 0.4 of
+  its value. A title rated well above the person's centre never falls below
+  0.7.
+- **Current mood:** confidence halves every 45 days, fading to nothing.
+
+A title so has a lasting pull and a mood pull.
+
+### 4.5 The ledger
+
+The model is shown each title's class in words, with the evidence, so it
+can see why and disagree:
+
+| Class | Lasting pull |
+| --- | --- |
+| loved | 2.4 or more |
+| liked | 1.2 to 2.4 |
+| watched | 0.4 to 1.2 |
+| seen | within 0.4 of nothing |
+| dropped | -0.4 or less, from stopping |
+| disliked | -1.2 or less, from a rating |
+
+```
+loved     m603    The Matrix (1999) · sci-fi, action · rated 10 · 3 plays · last 2026-11-02
+loved     s95396  Severance (2022) · drama, mystery · 19 of 19 episodes, a season in 6 days · 2026-12-01
+liked     m27205  Inception (2010) · sci-fi, thriller · rated 8 · 2025-03-10
+watched   m438631 Dune (2021) · sci-fi, adventure · finished once · 2026-10-19
+seen      m13     Forrest Gump (1994) · marked as watched, never played here
+dropped   s4607   Lost (2004) · 3 of 121 episodes, none since 2026-08-02
+disliked  m9999   (a title) · rated 3 · 2026-05-11
+```
+
+(Illustrative.) The ledger holds every rated title and the 150 strongest
+others by lasting pull, strongest class first, newest first within a class.
+The dislikes stay in: what someone turned off is as telling as what they
+finished.
+
+For the model the ledger is laid out by pool (§5.3): each pool's titles
+together under its name and ethos, then the titles alone, then the dislikes.
+
+### 4.6 Habits
+
+Beside the ledger the harness works out, with no model, what a person's
+history says in aggregate:
+
+- their genres by share of positive weight, and the same for decades and
+  original languages;
+- films against series;
+- the usual length of what they finish on weeknights and at weekends;
+- the highest certification they have finished three times;
+- how they rate: how many, their centre;
+- how they have used the shelf: how many picks they went on to watch.
+
+## 5. What a person is given: three lists and their panels
+
+A person's recommendations are **rows** in Plex, each a collection only they
+see (§5.10). Three are the lists the owner named, and the rest are panels.
+
+| Row | The owner's words | Reads | Moves |
+| --- | --- | --- | --- |
+| **Top picks** (§5.5) | "a running list of top recommendations based on all data" | every pool by its lasting weight, the dislikes, habits, notes, what became of earlier picks | slowly: it is kept, and amended for cause |
+| **Up next** (§5.6) | "recent user history based recommendations for what to watch next" | the last days: what follows what they finished, and what is nearest to it | within a minute of each watch |
+| **Panels** (§5.7) | "Because you liked Uncut Gems" | one seed each, read with its pool | with their seed |
+| **Something different** (§5.8) | "related, but not nearest media neighbor recommendations that capture the ethos of a preference" | a pool's ethos, and the titles at a distance from it | weekly: it is the model's work |
+
+All four read the same thing: the person's **pools**, watched titles that
+resemble each other, each title counted by its weight. The rows differ in
+how far they stand from what the person already knows. Up next is nearest.
+A panel stays inside one pool. Top picks is the best across all of them. A
+complement is deliberately not the nearest.
+
+Top picks is the declared collection, the shelf of the sections that follow.
+
+### 5.1 What its weight lets a title do
+
+Every watched title takes one role. Where there is a rating it decides, in
+Plex's stars, because a person should be able to predict it: four stars
+gets a panel, one star never does. Without a rating the weight decides
+(§4.2), and the weight counts each watch and the trend the title is part of.
+
+| Role | Which titles | Heads a panel | In its pool's profile | Otherwise |
+| --- | --- | --- | --- | --- |
+| **seed** | rated 4 stars or more; unrated with a weight of 8 or more at a confidence of 0.6 or more: watched again, a series watched through, or one finish lifted by a trend | yes | by its pull, over 4: 5 stars 1.0, 4 stars 0.5, a series watched through about 0.35 | |
+| **edge** | rated 3 or 3½ stars; unrated below a seed's bar: finished once, in no trend | no | at 0.2, and it marks where the pool ends (§5.4) | |
+| **dislike** | rated 2 stars or fewer; dropped, at half strength | never | never | pushes what resembles it down on every row, and can rule a title out |
+| none | rated 2½ stars; marked as watched and never played | no | no | never recommended again |
+
+How much a seed counts is its pull, from its weight on the person's own
+scale (§4.3): for someone who gives five stars to everything, four stars is
+a seed that pulls little.
+
+Nobody on talos has rated anything. Until they do, seeds come from watching
+again, from series watched through, and from trends: an unrated film becomes
+a seed when about three others like it have been finished (§4.2). A person's
+latest watches reach them through Up next whatever their role.
+
+### 5.2 How alike two titles are
+
+One measure, from 0 to 1, between any two titles, from what the catalog and
+the providers' documents hold. It needs no model: llama-swap holds one model
+at a time, so an embedding model would evict Qwen on every comparison.
+
+| Part | Share | Measure | Side |
+| --- | --- | --- | --- |
+| keywords | 0.35 | overlap, a rare keyword counting for more than a common one | theme |
+| the provider's lists | 0.20 | one title lists the other as similar; failing that, how far their lists overlap | surface |
+| genres | 0.15 | overlap | surface |
+| people | 0.15 | the same director or creator counts most, then shared leading cast | surface |
+| franchise | 0.10 | the same franchise | surface |
+| era, language, length | 0.05 | closeness | surface |
+
+The provider's lists are TMDB's for movies and for series alike. A series is
+keyed by TheTVDB, which supplies its identity, seasons and episodes; its
+keywords and its similar list are read from TMDB through the id the gateway
+already maps. If TheTVDB's API offers a list of its own it is merged as a
+second source (§15).
+
+**Surface likeness** is the same measure without the keywords. A nearest
+neighbour is alike on the surface. A complement is not (§5.8).
+
+*(call)* The shares are a starting point, tuned by §11.
+
+### 5.3 Pools
+
+A pool belongs to one person and one library *(call)*.
+
+- **Forming.** Every title the person is for is fitted to each pool (§5.4).
+  At 0.35 or more it joins the pool it fits best. Otherwise it is a pool of
+  one.
+- **Merging.** Two pools that are alike at 0.45 become one.
+- **Weight.** A pool grows heavier in the two ways the owner named: a member
+  that weighs more, and another member that resembles the rest.
+
+  ```
+  weight(pool) = Σ over its members:  pull(title) × (½ + ½ × its mean likeness to the other members)
+  ```
+
+  A pool of one counts its title at half. The sum is taken twice, with the
+  lasting pulls and with the mood pulls (§4.4).
+- **Trend.** A pool whose mood weight has grown by a third in 30 days is a
+  trend. Its members are lifted (§4.2), it moves up the order of panels, and
+  the model is told.
+- **Dislikes** join no pool. They are kept on the person's list of dislikes,
+  each with its likeness to every pool.
+- **One pass.** Members are settled on their weights without the trend,
+  then the trend is worked out from the pool, then the roles.
+- **Repair.** Once a week the grouping is done again from nothing and
+  matched to the standing pools by shared members, so a pool keeps its id,
+  its name, its ethos and its Plex collection.
+- **The model's say.** On a rebuild turn the model may move a title, split a
+  pool or merge two, with its reason (§7.3). Its changes are pinned: the
+  weekly repair does not undo them.
+
+### 5.4 Fit and score
+
+"The media pool represents an inclusive filter that seeks similar media to
+the joint profile of the media within this grouping."
+
+```
+fit(c, pool) =   Σ role weight(m) × likeness(c, m)  /  Σ role weight(m)      over the pool's members m
+               + 0.1 for each further seed that c is alike to at 0.4 or more
+               − 0.5 × the greatest of likeness(c, d) × strength(d)           over the dislikes d
+```
+
+The first line is the joint profile: a five-star member pulls with 1.0, a
+four-star one with 0.5, an edge with 0.2. The second prefers a title that
+fits the pool to one that fits a single member of it. The third is the
+dislikes.
+
+- **The edge is the floor.** `floor = the mean fit of the pool's edge
+  titles`, and at least 0.30. A candidate below it is not a neighbour. The
+  Aviator at three stars sits in the pool at 0.2: its traits count a little,
+  and its distance from the seeds marks where the person's interest thinned.
+  Nothing further from the seeds than The Aviator is offered as more of the
+  same.
+- **Ruled out.** A candidate more alike to a dislike (0.6 or more) than to
+  any seed is left off every row. Nobody is shown "more like Spaceballs".
+- **Every title is tried.** Each unwatched title the person can play in the
+  library is fitted to each pool: about 2,500 fits a pool, which takes no
+  time worth measuring. The members' provider lists also name titles the
+  server lacks; those are fitted and scored the same way, for wants (§10).
+
+**Score.** Fit says which pool a title belongs to. The score says what the
+person would make of it, on the same 0 to 10 as a weight, from everything
+they have watched:
+
+```
+score(c)      = Σ likeness(c, t) × confidence(t) × weight(t)  /  Σ likeness(c, t) × confidence(t)
+                over the 20 watched titles t most alike to c, at 0.2 or more
+confidence(c) = E / (E + 1.5),      E = Σ likeness(c, t) × confidence(t)
+steadied(c)   = b(c) + (score(c) − b(c)) × confidence(c),      b(c) = the title's community rating, steadied by its votes
+```
+
+A dislike is counted like any other watched title: its weight is low, so
+what resembles it scores low. Weights can pass 10, so a score can.
+
+The **steadied score** is the score and its confidence together (owner: "we
+also factor the overall confidence and determined score"). Where the
+evidence is thin it falls back to what everyone makes of the title. Five
+seeds rated 9 or 10, each alike to a title at 0.5, give it a score of 9.6 at
+a confidence of 0.63: with a community rating of 7.2, a steadied score of
+8.7. One loved film alike at 0.5 gives a confidence of 0.25 and a steadied
+score of 7.9. Rows are ordered by the steadied score, and the want bar reads
+it (§10).
+
+### 5.5 Top picks: the running list
+
+The best of everything known about the person, across all their pools.
+
+It is ordered by the steadied score (§5.4), which reads every watched title
+the candidate resembles, liked or not. A title that arrived in the last 30
+days gains 0.2. The target mix (§7.1) keeps a taste that is 60% one kind
+from a list that is 100% that kind.
+
+**Its window** is filled by quota *(call)*, 60 lines on an update turn and
+120 on a rebuild:
+
+| Share | Source | Why |
+| --- | --- | --- |
+| 55% | the greatest steadied score | all the data |
+| 20% | titles that fit two pools at 0.3 or more | what lies between two tastes belongs to neither panel, and is the surest wide pick |
+| 15% | titles added in the last 30 days with a steadied score of 7 or more | new arrivals should be noticed |
+| 10% | the next unwatched title of a franchise whose earlier titles they liked, where Up next has not taken it | the most reliable pick there is |
+
+**Running.** The list is kept from turn to turn. A title leaves when it is
+watched, when it has been ignored for 6 weeks (§7.1), when it is ruled out,
+or when the model names something clearly better. An update turn changes at
+most a fifth of it (§7.4).
+
+**With no Something different row**, the last two places of Top picks are
+complements (§5.8), marked as such.
+
+**Someone new.** With fewer than five weighted titles there are no pools to
+read. The window is the best-rated and newest of the library, and the prompt
+is told the evidence is thin and to favour breadth.
+
+### 5.6 Up next: from what they just watched
+
+What to watch now. It reads the finishes and ratings of the last 14 days,
+each counting half as much after 5 days, and never fewer than the person's
+last three finishes, up to 60 days old.
+
+1. **What follows.** The next film of a franchise whose earlier film they
+   finished and did not dislike. In a series library: a series they had
+   watched to its last held episode, when a new season arrives. A series in
+   progress is Plex's own Continue Watching row and is left to it.
+2. **What is nearest.**
+
+   ```
+   near(c) =   Σ over the recent titles r they are for:  recency(r) × liking(r) × likeness(c, r)
+             − Σ over the recent dislikes d:             recency(d) × likeness(c, d)
+   ```
+
+   `liking` is 1 for a seed and 0.6 for any other finish: an unrated finish
+   still says what they were in the mood for. A film turned off on Tuesday
+   takes its kind out of the row for the week.
+3. At most three titles from one recent title, so one evening does not own
+   the row. Up to the collection's `limit`.
+
+It is formed with no model, within a minute of a finish or a rating, in the
+order above. At the person's next turn the model orders it, may bring in a
+title a tool showed, and writes each reason from the recent title it
+follows: "After The Master on Sunday: …". A title leaves when it is watched,
+and after 14 days on the row unwatched: this row turns over. It may stand on
+another row afterwards.
+
+### 5.7 Panels: because you liked
+
+Owner: "then we should include the most recent to least recent (highest
+weight) in 'Because you liked' collections - where we also factor the
+overall confidence and determined score."
+
+- **One for a seed.** "Because you liked Uncut Gems" holds the neighbours of
+  that one title: unwatched titles alike to it at 0.3 or more, or on its
+  provider list, that clear its pool's floor (§5.4).
+- **Which seeds.** The heaviest by lasting pull, as many as the budget has
+  places for (§5.10). A seed needs at least six such neighbours.
+- **Their order.** The most recently watched seed first, down to the least
+  recent.
+- **Inside one.** Up to 12 titles, ordered by `likeness to the seed ×
+  steadied score`: how well the title fits the seed, and what the person
+  would make of it given everything else, with the confidence counted. A
+  turn may reorder them and writes the reasons.
+- **The pool's part.** The seed's pool sets the floor, by its edge titles,
+  and its other members raise or lower each neighbour's score. Where two
+  seeds of one pool both have panels, a title goes to the seed it is most
+  alike.
+- **A pool's own panel** *(call; open with the owner)*. A pool with three
+  seeds or more would fill three places with near-identical neighbours. It
+  shows one panel in their place, where its most recent seed would stand:
+  "More like Uncut Gems and The Master" for two or three members, and from
+  four a name the model gives it for what its titles share, kept until half
+  the pool has changed. Its titles are ordered by `fit × steadied score`.
+- **Leaving.** A panel whose neighbours have been watched down to fewer than
+  four, or none of whose titles was watched in 6 weeks, gives up its place
+  to the next seed. The seed keeps its weight as taste.
+
+### 5.8 Something different: complements
+
+A complement is related to a preference without being its neighbour. It
+carries what the preference is about into a genre, an era, a country or a
+form the pool does not hold. For a pool of Uncut Gems, Good Time and The
+Master, the neighbours are more American character dramas. A complement
+might be a French heist film of 1955, or a documentary about a con, if it
+has the same nerve.
+
+**Ethos.** What a pool is about beneath its genre, in the model's words and
+at most 30 of them: a mood, a theme, a kind of person, a way of telling a
+story. With it the model marks the five to eight keywords that carry it,
+chosen from the keywords the pool's seeds hold. That leaves out the
+incidental ones: the city, the trade. The ethos is written on a rebuild turn
+for each pool with two seeds or more, or one seed rated five stars. It is
+rewritten when a third of the pool has changed, and kept in the memory
+(§7.1).
+
+**The band.** To a pool, a title is one of four things:
+
+| Band | Test | Goes to |
+| --- | --- | --- |
+| neighbour | its fit is at or above the pool's floor; or a seed's provider list holds it; or it shares a franchise or a director with a seed | the pool's panel, Top picks, Up next |
+| complement | its surface likeness to every seed is 0.25 or less, and its ethos likeness is 0.3 or more | Something different |
+| far | neither | nothing |
+| ruled out | §5.4 | nothing |
+
+Ethos likeness is the overlap of a title's keywords with the pool's ethos
+keywords, a rare keyword counting for more. The surface test is hard, and
+the harness enforces it. The ethos test only opens the door: keywords are a
+coarse reading, and whether a title shares an ethos is the model's
+judgement, which it has to state.
+
+**Candidates.** For up to four of the person's heaviest pools that have an
+ethos: the 12 titles in the band with the greatest ethos likeness × community
+rating. A difference the person's habits (§4.6) show little of is preferred:
+a decade, a language, documentary, animation. A complement is rated 7.0 or
+more by the community, steadied by its votes: a leap asks more of the
+person, so the title has to repay it. The model may add titles through
+`search_library` (the ethos keywords, `unlike` the pool's seeds), and checks
+a pick with `fit_titles` (§6.3).
+
+**The answer** names, for each complement, the pool it answers, what it
+shares with the pool and how it differs. The reason shown in Plex is built
+from the two: "The nerve of Uncut Gems, in 1950s Paris." Up to two for a
+pool, eight on the row.
+
+**What becomes of one.**
+
+- Watched and liked: it is a seed like any other. Fitting no pool on the
+  surface, it starts one, and the person's taste is wider than it was. The
+  ethos behind it gains a hit.
+- Dropped or rated low: the difference it tried (that era, that form) is not
+  tried again for that pool for 180 days, and the model is told.
+- Ignored for 6 weeks: it is passed over.
+- If complements are watched less than a third as often as Top picks over 90
+  days, the surface limit rises to 0.35: nearer to what they know.
+
+### 5.9 What a watch does
+
+| They | Within a minute, with no model | At their next turn |
+| --- | --- | --- |
+| finish Uncut Gems and rate it 4 stars | it is a seed and a pool of one; Up next is formed again around it; the panel "Because you liked Uncut Gems" appears first among the panels, with its 12 best neighbours | the model orders both rows and writes the reasons |
+| finish Spaceballs and rate it 1 star | it is a dislike: no panel; what resembles it sinks on every row and leaves Up next for the week; what resembles it more than any seed is ruled out | the model is told, and may note what they turned off |
+| finish The Master and rate it 5 stars; it fits the pool at 0.41 | it joins; "Because you liked The Master" appears ahead of the Uncut Gems panel; the pool's weight more than doubles; every candidate is fitted and scored again, The Master pulling 1.0 to Uncut Gems' 0.5 | both panels are ordered again |
+| finish The Aviator and rate it 3 stars; it fits at 0.38 | it joins as an edge: 0.2 in the profile, and the floor is set by it | |
+| finish two more of the kind, unrated | each is lifted by the trend and is a seed; the pool has four seeds and is a trend; its panels become one | the model names the pool's panel; at the weekly rebuild it writes the pool's ethos, and Something different gains a complement to it |
+| watch that complement and rate it 4 stars | it is a seed, and starts a pool of its own | the ethos behind it gains a hit |
+| later lower Uncut Gems to 1 star | it leaves the pool and is a dislike; the pool stands on The Master | the model is told |
+
+(The fits are illustrative.)
+
+### 5.10 The rows in Plex
+
+**How many, and in what order.** The declared collection's `rows`, from 1
+to 10 (owner: "1-10 panels"). The default is 1, which is Top picks alone, as
+today. The owner settled the order's first two parts:
+
+1. Top picks first, the declared collection itself.
+2. Then "Because you liked X", one for each of the heaviest seeds, the most
+   recently watched first.
+
+Where the other rows stand is not settled (the concept document's §10). This
+design proposes *(call)*:
+
+- Up next directly after Top picks, from three rows up. It changes most
+  often, and it is the row a person opens Plex for.
+- Something different last, from five rows up.
+- A pool's own panel in place of its seeds' panels, as §5.7 says.
+
+A row with fewer than four titles is not shown, and its place passes to the
+next seed. The count is for one person in one library *(call)*: someone with
+rows declared in Movies and in TV Shows has both sets on their Home.
+
+**One title, one row.** Rows claim in this order: what follows (Up next),
+Top picks, the rest of Up next, then the panels as they stand. Complements
+cannot collide: their band leaves out every pool's neighbours. A panel
+therefore goes deeper into its pool than Top picks did.
+
+**Who sees them.** Owner: panels are seen only by their person. Plex shows a
+library's collections to everyone who has the library, and can restrict a
+share by label. So:
+
+- every row's collection carries a label for its person;
+- every other person's share excludes that label: Plex's `label!`, which a
+  PlexUser's filter already has as `excludeLabels` (`allowLabels` is an
+  allow-list and cannot do this). The users controller adds the labels when
+  it writes a share's filter. The PlexUser's spec is not touched, and its
+  status says which were added;
+- the owner's rows are promoted to the owner's Home only
+  (`visibility.home`), another person's to shared Homes only
+  (`friendsHome`).
+
+The owner's account cannot be restricted: it has every library whole.
+Another person's rows are not on the owner's Home, but the owner finds them
+in the library's Collections tab, sorted to its end under the person's name.
+Whether a label exclusion hides a collection is the first thing phase 3
+checks (§15). If it does not, rows are for the owner alone until Plex offers
+a way.
+
+**Members of the owner's Plex Home.** talos has three managed members, and
+Plex's database already holds their plays. The feed (§8) reads them like
+anyone's, so their weights, pools and scores need nothing more. Their rows
+do. The users controller refuses a Home member today ("Home users are not
+managed yet"), so clustarr can neither set their label filter nor read their
+content-rating limit, and the earlier engine's pass takes only the owner and
+the Active PlexUsers. Until the users controller manages Home members, they
+get no rows and nothing is wanted for them *(call)*, and the owner's and the
+friends' rows stay in the Collections tab for them. Managing them is part of
+phase 3. Once they are managed, their wants download like anyone else's
+(owner, 2026-12-16: "Yes"), inside their content-rating limit as every want
+is (§10).
+
+**Made by the manager.** The agent's picks record lists a family's rows. The
+keeper creates a PlexCollection for every row but Top picks, beside the
+declared one: owned by it, labelled `clustarr.io/origin: recommend`, its
+library, item type and `limit` copied, its members applied like any other.
+It is deleted when the row loses its place.
+
+**Filters**, for every row. A title is left out if the person has watched it
+or marked it, if it is on the passed-over list (§7.1), if it is ruled out
+(§5.4), or if they cannot play it: it must be in a library shared with them
+and inside their share's content ratings (the PlexUser's rating filter). It
+must be on the server, in the collection's library and of its item type.
+
+**A candidate line** carries the facts a reason may be built from:
+
+```
+m680 · Pulp Fiction (1994) · crime, thriller · 154 min · R · 8.5 · nonlinear, dark comedy, hitman
+       score 8.4, confidence 0.6 · fits p3 at 0.52, nearest The Matrix (seed), Heat (seed) · neighbour
+```
+
+## 6. The MCP server
+
+One server, `clustarr-media`, in the recommend agent, written on the official
+Go SDK (`github.com/modelcontextprotocol/go-sdk`). The harness is its first
+client, over the SDK's in-memory transport.
+
+*(call)* The draft before this had two servers, one for metadata and one for
+the library. They are one here for two reasons. A TMDB answer is only useful
+joined to the library (is it on the server, have they seen it), and inside
+one server that is a lookup, where between two it is a second call. And a
+client configures one address. The two halves stay separate packages and can
+be split later without renaming a resource or a tool.
+
+It reads only what an agent may read: the catalog bucket, which the manager
+writes from the library as items change (an agent cannot read Postgres); the
+person's signals; and the metadata gateway over NATS
+(`clustarr.rpc.catalog.metadata.<lookup|search|resolve>`), which keeps the
+provider keys, caches and rate limiters, so the model cannot run up a
+provider's quota.
+
+### 6.1 Three kinds of thing, and who reaches for each
+
+MCP gives a server three ways to offer something. They differ in who decides
+to use them, and the design leans on that difference.
+
+| | Who decides | Here |
+| --- | --- | --- |
+| **resource** | the application: the harness reads it and puts it in front of the model | what is known before the question: the library, each item, the person's ledger, ratings and shelf |
+| **tool** | the model, mid-thought | what only the model can think to ask: a search by trait, TMDB's recommendations for a title it has settled on |
+| **prompt** | whoever starts the conversation | the recommender's standing instructions with the right resources attached |
+
+**The rule: whatever the harness can know the model will need is a resource,
+read before the model starts.** A tool call costs the model a round of
+thinking and a wait of most of a minute on this card. A resource read costs
+neither. Tools are for the long tail.
+
+### 6.2 Resources
+
+A connection is bound to one person when it is made. `me` is that person,
+and no address names an account, so nobody else's record can be asked for.
+
+Listed (`resources/list`):
+
+| Address | Holds | Priority |
+| --- | --- | --- |
+| `clustarr://me/ledger` | the weighted history (§4.5): each title's class and the evidence for it | 1.0 |
+| `clustarr://me/pools` | the pools (§5.3): each one's name, weight, seeds, edge titles, ethos, whether it is a trend and whether it has a panel | 1.0 |
+| `clustarr://me/dislikes` | the dislikes, each with what it resembles | 0.9 |
+| `clustarr://me/activity` | plays and ratings since the ledger was written, oldest first | 0.9 |
+| `clustarr://me/notes` | the model's notes on this person (§7.1) | 0.9 |
+| `clustarr://me/ratings` | every title the person rated: the rating, when, its class, and their centre and spread (§4.3) | 0.8 |
+| `clustarr://me/habits` | §4.6 | 0.6 |
+| `clustarr://library/arrivals` | titles added in the last 30 days, with the person's state for each | 0.4 |
+| `clustarr://library/overview` | the sections they can play; counts by kind, genre, decade and language | 0.3 |
+
+Templates (`resources/templates/list`):
+
+| Address | Holds |
+| --- | --- |
+| `clustarr://library/{kind}/index{?state,cursor}` | every title of a kind the person can play, a row each |
+| `clustarr://library/{kind}/{id}` | one title on the server: everything known about it and what this person did with it |
+| `clustarr://title/{kind}/{id}` | a title the server lacks: the provider's document in the same shape |
+| `clustarr://me/shelf/{collection}` | one row: its picks and reasons, what became of earlier picks, the passed-over titles; for Top picks also the family's other rows and the titles each holds |
+| `clustarr://me/pool/{pool}` | one pool: its members by role, its floor, its ethos and ethos keywords, its panels' picks and reasons, each seed's neighbours in order (§5.7) and its complement band (§5.8) |
+| `clustarr://me/window/{collection}{?size}` | a row's opening candidates by its own recipe (§5.5, §5.6, §5.8), worked out when read |
+
+**An item** carries all of its metadata and the person's own record of it:
+
+```json
+{"id": "m603", "kind": "movie", "title": "The Matrix", "year": 1999,
+ "ids": {"tmdb": 603, "imdb": "tt0133093"},
+ "genres": ["science fiction", "action"],
+ "keywords": ["simulated reality", "dystopia", "chosen one"],
+ "summary": "…", "tagline": "…", "runtime": 136, "certification": "R",
+ "language": "en", "countries": ["US"],
+ "ratings": {"tmdb": 8.2, "imdb": 8.7, "metacritic": 73}, "votes": 26000,
+ "franchise": {"name": "The Matrix Collection",
+               "titles": [{"id": "m604", "title": "The Matrix Reloaded", "year": 2003, "state": "unwatched"}]},
+ "people": {"directors": ["…"], "cast": ["…"]},
+ "similar": ["m78", "m1891"],
+ "server": {"section": "Movies", "addedAt": "2025-01-03", "resolution": "1080p",
+            "audio": ["en"], "subtitles": ["en", "es"]},
+ "you": {"state": "watched", "plays": 3, "lastAt": "2026-11-02", "progress": null,
+         "rating": 10, "ratedAt": "2026-03-14", "class": "loved", "onShelf": false}}
+```
+
+(Illustrative values.) A series adds `seasons`, `episodes`, `status`, and in
+`you` the episodes watched. `server` says what the copy is: a person who has
+never finished a subtitled film should not be handed one that has no audio
+in their language. `you.rating` is the person's own rating, as Plex holds
+it; `ratings` are everyone else's.
+
+**The index** is columnar: the column names once, then a row per title.
+
+```json
+{"columns": ["id", "title", "year", "genres", "runtime", "certification", "rating", "state", "yours", "class", "added"],
+ "rows": [["m603", "The Matrix", 1999, "science fiction, action", 136, "R", 8.2, "watched", 10, "loved", "2025-01-03"]],
+ "total": 1483, "next": "…"}
+```
+
+It costs about half the tokens of a list of objects. At roughly 30 tokens a
+row the movies are about 45,000 tokens: too many for Qwen's 32,768, so the
+harness reads the index as a program and filters it, and never shows it
+whole. A chat client on a model with a large context can attach it whole.
+The same resource serves both.
+
+**Annotations.** Every resource carries `audience` (the assistant), a
+`priority` and `lastModified`. The harness fills the session in priority
+order under its budget. `lastModified` lets it skip a read, and is what keeps
+the start of the session the same text from turn to turn (§7.2).
+
+**Subscriptions.** The server already watches the signals and catalog
+buckets, so a client that subscribes to `me/activity`, an item or
+`library/arrivals` is told when it changes. The harness does not depend on
+this: its turns are started by the manager's task (§8). A chat client left
+open does.
+
+**Completions.** The server completes `{kind}`, `{collection}` and, by the
+start of a title, `{id}`, so a person in a chat client can attach a title
+without knowing its id.
+
+### 6.3 Tools
+
+Five in phase 2, six once the rows come (phase 3) and eight in phase 4, and
+no more *(call)*. A model of this
+size chooses worse as the list grows, and every definition is sent with
+every request, about 180 tokens each.
+
+| Tool | The model uses it to | Arguments | Answered from |
+| --- | --- | --- | --- |
+| `similar_titles` | get TMDB's recommendations for one title | id, limit | the title's document (`lookup`, exists) |
+| `search_library` | find titles on the server by trait, or by likeness to titles it names | kind, query, like, unlike, genres, keywords, year_from, year_to, max_runtime, language, state, sort, limit | catalog and signals |
+| `search_titles` | find a title by name, on the server or not | kind, query, year | gateway `search`, exists |
+| `get_titles` | read up to 5 titles in full | ids | the item resource: the library's if held, else the provider's |
+| `watch_history` | look through the person's plays and ratings beyond the ledger | query, since, until, rated_only, sort, limit | signals |
+| `fit_titles` (phase 3) | check titles against the person's taste before choosing them | ids, pool | pools and signals: each title's score and confidence, its fit to its two best pools, its surface and ethos likeness to the named pool, the dislike it is nearest, and its band (§5.8) |
+| `discover_titles` (phase 4) | find titles by trait, with no title to start from | kind, genres, keywords, year_from, year_to, language, sort, limit | TMDB discover, a new gateway operation |
+| `titles_by_person` (phase 4) | see what a director, creator or actor made | person, role | TMDB credits, a new gateway operation |
+
+`like` and `unlike` take title ids. The results are ordered by fit to the
+first set taken together and away from the second: §5.4's measure, put in
+the model's hands for a grouping the pools did not make.
+
+**Every tool answers in one shape.** A row has the columns of a candidate
+line (§5.10): id, title, year, genres, runtime, certification, community
+rating, a few keywords, the person's score for it with its confidence, the
+pool it fits best, and the person's state, which always says where the title is:
+`on the server, unwatched`, `on the server, watched, rated 9 (loved)`, `not
+on the server`. The model learns one format, and never needs a second call
+to find out whether a TMDB title is on the server.
+
+Each result is given three ways, so both a program and a model can use it:
+
+- `structuredContent` that fits the tool's `outputSchema` (the rows, `total`,
+  `shown`), which the harness reads;
+- a text block with the same rows as lines, for a client that reads only text;
+- a `resource_link` per row to the item's resource, so a client can fetch
+  the full entry without another tool call.
+
+All tools are marked read-only and idempotent; the TMDB ones are marked as
+reaching outside (`openWorldHint`).
+
+### 6.4 Tuned for a small, slow model
+
+| Rule | Why |
+| --- | --- |
+| Arguments are flat: strings, numbers and closed lists. No nested objects, at most two required. | llama.cpp binds a call's arguments to the tool's schema as the model writes them, so a `kind`, a `state`, a `sort` or a genre cannot be misspelled |
+| One id everywhere: a letter and the TMDB id, `m603`, `s1396`, in every resource, argument and answer | the server maps to the library's own keys (a series is keyed by TheTVDB); the model never sees two ids for one title |
+| Defaults do the usual thing: `state` unwatched, `limit` 10, sort by relevance | a call with only `kind` and `genres` works |
+| Results are short: 10 rows by default, 25 at most, about 1,000 tokens | then `total` and one line of steer: "132 more. Narrow by year or keyword." |
+| Nothing is shown twice | rows already in the window or shown this turn are counted, not repeated: "8 already shown" |
+| An empty result says what to loosen | "Nothing unwatched matches. You asked for genres and keywords together; try one." |
+| An error says what to do next | "No title m999. Use search_titles to find its id." |
+| Each result ends with the budget | "Calls left: 2." A model that can see the budget plans within it |
+| Each description says when not to use the tool | "Do not call this to check whether a title is on the server: every row already says." |
+| Several calls in one message run together | one wait instead of three; each still counts against the budget |
+
+The harness adds three behaviours of its own:
+
+- **Cache.** A call repeated within a turn is answered from the turn's own
+  results. A title's TMDB document is kept for a day.
+- **Stopping.** Exploring ends when the model stops calling, when the budget
+  is spent, or when two calls in a row show nothing new.
+- **The window learns from the tools.** For every pick the journal records
+  where the model first saw it: which source of the window, or which tool. If
+  a person's picks keep coming from `similar_titles` on their loved titles,
+  those titles' lists get a larger share of that person's window next time,
+  and the model no longer has to ask. A tool call is a measure of what the
+  window lacked; the aim is for it to lack less.
+
+### 6.5 Prompts and instructions
+
+- **`instructions`**, returned when a client connects: a few lines on what
+  the server is, the id and row formats, and "read `clustarr://me/ledger`
+  before recommending anything". Any client can put it in its system prompt.
+- **Prompt `recommend_shelf`** (arguments: `collection`, `ask`: near, top or
+  far, and `turn`: update
+  or rebuild). It returns the standing prompt (§7.5) followed by the
+  resources of §7.2, attached in that order. The harness's first step is this
+  one call, and a chat client that picks the prompt gets the same session.
+- **Prompt `what_to_watch`** (arguments: `minutes`, `mood`), phase 5: for a
+  person asking about tonight.
+
+### 6.6 What the server cannot do
+
+It writes nothing: no tool and no resource changes anything *(call)*. Notes
+and shelves are written by the harness to its own bucket, outside MCP. A
+server that cannot write cannot be talked into writing by a chat client. A
+rating is given in Plex and arrives through the feed (§8).
+
+### 6.7 Other clients *(phase 5, the owner's decision)*
+
+The ui can pass `/mcp` through to the agent, checking the app password a
+person already has for OPDS (`auth.AppPassword`, revoked by the PlexSharing's
+`opdsGeneration`). A chat client then recommends from the same library, bound
+to the person whose password it is. llama-swap's own chat can be given MCP
+servers (`--mcp-servers-json`), but its configuration holds one fixed
+credential, so it could only ever act as one person.
+
+## 7. The harness
+
+### 7.1 Memory
+
+`clustarr-recommend-memory`, key = account, written by the agent with
+compare-and-swap. With the signals it is the person's persistent context.
+
+- **Pools**: each pool's id, members and roles, its name once it has one,
+  its ethos and ethos keywords (§5.8), and the regroupings the model has
+  pinned (§5.3). The grouping itself is
+  worked out from the signals and can be worked out again.
+- **Notes**, at most 24. Each is one observation: `{text (≤ 200
+  characters), evidence (title ids), strength (tentative, firm), since,
+  hits}`. Only the model writes them. A note is about one pool or about
+  the person as a whole.
+- **Rows**, by the declared collection's UID: Top picks, Up next, each
+  panel and Something different, the picks in order, each `{id, reason,
+  basis (the pool, the ledger titles and the note behind it), addedAt}`. A
+  complement also keeps what it shares and how it differs.
+- **Passed over**, up to 60: titles considered and left out, with why. An
+  entry lapses after 180 days or when the model cites new evidence for it.
+- **Journal**, the last 20 turns: when, what triggered it, tool calls, what
+  changed, tokens, seconds, prompt and taste versions.
+
+The signals are the truth and are rebuilt from Plex. Notes are derived: if
+the memory is lost, a rebuild turn writes new ones.
+
+**What the harness feeds back** each turn, worked out with no model:
+
+- **Hits.** A shelf title the person went on to watch, with how it weighed
+  (loved, dropped). The note behind it gains or loses a hit.
+- **Ignored.** A title on the shelf for 6 weeks while the person finished 8
+  other things moves to passed-over as "ignored", and the model is told.
+  This is the only way a person says no without rating anything.
+- **Mix.** The share of each genre in the person's positive weight, as a
+  target for the shelf, so a taste that is 60% one genre does not produce a
+  shelf that is 100% that genre.
+- **A panel nobody uses.** A panel none of whose titles was watched in 6
+  weeks gives up its place to the next seed. The seed keeps its weight as
+  taste; the person just does not want more of it now.
+- **A complement that landed, or did not** (§5.8): the ethos and the
+  difference it tried gain or lose a hit.
+
+### 7.2 The session
+
+Ordered by how often each part changes, least first, so its start is the
+same text from one turn to the next.
+
+| # | Part | Read from | Changes | About (tokens) |
+| --- | --- | --- | --- | --- |
+| 1 | The standing prompt (§7.5), the server's instructions, the tool definitions | prompt `recommend_shelf`, `tools/list` | with the prompt version | 2,100 |
+| 2 | The ledger (§4.5), laid out by pool, and the dislikes | `me/ledger`, `me/pools`, `me/dislikes` | weekly, or on a rebuild | 3,800 |
+| 3 | Habits (§4.6) | `me/habits` | with the ledger | 350 |
+| 4 | Since the ledger: plays and ratings, oldest first | `me/activity` | by appending | up to 600 |
+| 5 | The model's notes | `me/notes` | when it revises them | 700 |
+| 6 | The row or rows this ask is for, with reasons; what became of earlier picks; passed-over titles; the titles other rows hold | `me/shelf/{collection}` | each ask | 1,500 |
+| 7 | This ask's candidates: a row's window, or the pools it takes; the collection's `prompt`; the target mix; the ask | `me/window/{collection}`, `me/pool/{pool}` | each ask | 2,700 to 4,600 |
+| | Tool results, up to 6 | | | 6,000 |
+| | Reasoning and the answer | | | 5,000 |
+
+About 23,000 to 25,000 of 32,768 for one ask. A turn has up to three asks
+(§7.3), each on the same parts 1 to 5. The builder is a pure function of the record with a
+budget: over it, it trims the window, then tool results, then the weakest
+ledger lines.
+
+The ledger is rewritten weekly rather than every turn, on purpose. Weights
+drift a little each day, and a ledger re-sorted each turn would change the
+session from its second part on. Between rewrites, new plays and ratings
+appear in part 4.
+
+**The persistent context is the record**: signals, notes, shelves. It
+survives the model being unloaded (llama-swap unloads after 15 idle minutes),
+a model upgrade and a prompt change. **llama.cpp's saved context is a cache
+of it** *(call: phase 5, kept only if it measures well)*: with
+`--slot-save-path` the agent restores a person's file before a turn and
+saves after parts 1 to 3, about 6,000 tokens that then need no evaluating.
+It does not shorten reasoning or the answer, which dominate a turn.
+
+### 7.3 A turn
+
+1. **Assemble** (no model). One call for the prompt `recommend_shelf`
+   (§6.5), which takes the ask as an argument. The server works the signals
+   into weights, pools and roles, the pools into each row's candidates, and
+   returns the session with its resources
+   attached in §7.2's order. The harness adds the collection's `prompt`, the
+   target mix and the ask.
+2. **Explore.** The session goes to the model with the server's tools. The
+   harness carries each call to the server, runs the calls of one message
+   together, and stops as §6.4 says. Every title in a resource or a result
+   joins the set the answer may name.
+3. **Commit.** One more request, tools off, bound by a JSON schema whose
+   `id` values are exactly the titles shown this turn and allowed on this
+   shelf. The model cannot recommend from memory.
+4. **Verify** (no model). Each pick is checked again: on the server,
+   playable by the person, unwatched, not passed over, within the franchise
+   limit. A reason that names a person no tool showed this turn is blanked;
+   the pick stays.
+5. **Store.** The memory record, then the picks record the keeper reads.
+
+**A turn has up to three asks.** Each is steps 1 to 5 on the same opening
+(parts 1 to 5 of §7.2), which llama.cpp keeps from one ask to the next, so
+the opening is evaluated once.
+
+| Ask | Rows | On an update turn | On a rebuild |
+| --- | --- | --- | --- |
+| near | Up next, and the panels the watch touched | yes | every panel |
+| top | Top picks | only when a place on it is open | yes |
+| far | each pool's ethos, the grouping of the pools, Something different | no | yes |
+
+```
+near    {"next":   [{"id": "m1359", "after": "m2567", "reason": "…"}],
+         "panels": [{"seed": "m473033", "picks": [{"id": "m9870", "reason": "…"}]},
+                    {"pool": "p3", "name": "…", "picks": [{"id": "m1422", "reason": "…"}]}]}
+
+top     {"top":    [{"id": "m680", "reason": "…", "basis": ["p3", "n4"]}]}
+
+far     {"pools":       [{"op": "ethos", "pool": "p3", "ethos": "…", "keywords": ["…"]},
+                         {"op": "move|split|merge", "title": "m2567", "to": "p5", "why": "…"}],
+         "complements": [{"id": "m934", "pool": "p3", "shares": "…", "differs": "…", "reason": "…"}]}
+
+any ask {"notes":  [{"op": "add|revise|drop", "n": 4, "text": "…", "evidence": ["m603", "s95396"], "strength": "tentative"}],
+         "passed": [{"id": "m55", "why": "…"}],
+         "wants":  [{"id": "m11423", "row": "top", "why": "…"}]}
+```
+
+Each list is the whole row in order, at most its limit. `name` is given only
+for a pool's own panel that has none. A want is a title a tool showed that
+the server lacks; the harness scores it, and §10's bar decides. A title kept from
+before keeps its reason unless the answer gives a new one.
+
+A shelf for several people (`users: [a, b]`) shows each person's ledger and
+notes under their name. A title any of them watched or dislikes is out, and
+the turn revises no notes *(call)*: an evening together says little about
+one person. Such a collection is Top picks alone: `rows` above 1 needs one
+person.
+
+### 7.4 Kinds of turn *(call; tuned by §11)*
+
+| | Update | Rebuild |
+| --- | --- | --- |
+| When | after a person's plays or ratings; a strong new arrival | first time; weekly, with the ledger; a prompt, taste or spec change |
+| `reasoning_effort` | low | high |
+| Tool calls, for each ask | at most 3 | at most 6 |
+| Calls in one message | run together | the same |
+| Tool arguments | bound to each tool's schema as the model writes them | the same |
+| Asks (§7.3) | near; top if a place is open | top, near, far |
+| Top picks' window | 60 | 120 |
+| Top picks may change by | what was watched or ignored, plus a fifth of it | anything |
+| Sampling | the server's (Qwen's thinking set) | the same |
+
+An ask takes about 2 minutes today (§15). An update turn is one ask or two.
+A rebuild is three, weekly, for each person and library.
+
+### 7.5 The standing prompt
+
+Version P1, a constant in code and part of what a shelf's answer is keyed
+on. A change rebuilds every shelf.
+
+```
+You are the film and television recommender for one household's media
+server. You keep a shelf of recommendations for one person, or a few people
+who watch together, and you revise it as they watch.
+
+What you are given
+- Their ledger: every title that says something about their taste, with a
+  class and the evidence for it.
+    loved, liked     strong and fair evidence for
+    watched          they finished it once, which is weak evidence for
+    seen             they have seen it, and that is all we know
+    dropped          they stopped and did not come back
+    disliked         they rated it low
+  The class is worked out from their rating if they gave one, else from
+  their plays. Trust a rating over everything. You may read the evidence
+  differently from the class when several titles point the same way.
+- Their pools: watched titles that resemble each other, grouped, each with
+  its seeds, its edge titles, its weight and its ethos. And their dislikes.
+- Their habits: the mix of what they watch, how long, how they rate.
+- What they have watched and rated since the ledger was written.
+- Your notes on their taste, written by you on earlier turns. They are your
+  memory. Nothing else carries over between turns.
+- Their shelf as it stands, the reason you gave for each title, and the
+  titles you passed over.
+- What became of your picks: which they watched and how it went, which they
+  have ignored.
+- A window of candidates, each beside the ledger titles that brought it in.
+
+Your tools
+Everything above was read for you. A tool call costs a wait, so call one
+only for what is not already in front of you.
+- similar_titles: TMDB's recommendations for one title. Call it on a loved
+  title whose kind of thing the window lacks.
+- search_library: titles on their server by genre, keyword, year or length.
+  Call it when a part of their taste has nothing in the window.
+- search_titles: find a title by name when you have one in mind.
+- get_titles: the full entry for up to five titles. Call it before you
+  recommend a title you know only by its name and year.
+- watch_history: their older plays and ratings, beyond the ledger.
+- fit_titles: a title's score, the pool it fits, the dislike it is nearest
+  and its band for a pool. Call it on a title a tool showed you, before you
+  put it on a row.
+Every row a tool returns already says whether the title is on their server
+and what they did with it. Never call a tool to check that. Ask for several
+things in one message when you can. Each result tells you how many calls
+remain. Stop when another call would not change the shelf.
+
+How to choose
+- Recommend only titles the window or a tool showed you this turn, by id.
+- Never a title in the ledger. Never a passed-over title unless you can
+  name new evidence.
+- Look for what several loved and liked titles share: tone, pace, themes,
+  the kind of story, period, country, a director. One shared genre is weak.
+- Read the dropped and disliked titles as carefully as the loved ones. Say
+  to yourself what they share, and keep it off the shelf.
+- Their recent weeks show their mood, their loved titles their lasting
+  taste. A good shelf serves both.
+- Follow the target mix you are given, loosely. At most three titles from
+  one franchise.
+- Keep the shelf steady. A title stays unless they watched it, ignored it,
+  the evidence turned against it, or something clearly better needs the
+  place.
+- When they finish something, ask what it says about what they want next,
+  not only what resembles it. When a pick of yours went badly, ask which
+  note of yours it rested on.
+- For people who watch together, choose what suits all of them.
+
+The rows
+- You fill up to four kinds of row. Each ask names the rows it wants.
+- Top picks is the shelf the rules above speak of: the best of everything
+  you know about them, from all their pools in proportion. It is a standing
+  list. Change it only for cause.
+- Up next is what to watch now, after what they watched in the last days.
+  Every pick follows from one recent title. Name it.
+- A panel is more like one title they liked: its seed.
+- Something different holds complements.
+- A title belongs on one row. You are told which titles the other rows hold.
+- Every candidate carries a score from 0 to 10, what they are expected to
+  make of it, and how sure that is. It is evidence. You may rank against it
+  when you can say why.
+
+Panels
+- A panel says "Because you liked" and names its seed. A title belongs on
+  it only if someone who loved the seed would see why at once.
+- The seed's pool shows what else they like of the kind. Lean towards its
+  heaviest titles.
+- An edge title is one of the kind they found only fair. It shows where
+  their interest thinned. Stay on the seeds' side of it.
+- Their dislikes show what to avoid. Nothing that mainly resembles one
+  belongs on any row, however well it fits otherwise.
+- A panel's reason says what the title shares with the seed.
+- On a rebuild you may move a title to another pool, split a pool or merge
+  two, when the grouping misreads them. Say why.
+- Asked to name a pool's panel, use at most five words for what its titles
+  share. A genre alone is not a name.
+
+Complements
+- A complement is related to a pool without being its neighbour. It shares
+  the pool's ethos and differs in genre, era, country or form.
+- First say each pool's ethos in at most 30 words: what its seeds are about
+  beneath their genre. A mood, a theme, a kind of person, a way of telling a
+  story. Then choose, from the keywords you are shown, the five to eight
+  that carry it.
+- For each complement say what it shares with the pool and how it differs.
+  If you cannot say both in a sentence each, it is not a complement.
+- A sequel, a title a seed's similar list holds, or more work by a seed's
+  director is a neighbour. It has its own row.
+- Check a pick with fit_titles before you commit. Its band must come back
+  as "complement".
+- Choose the better film. A leap asks more of them, so it has to repay it.
+
+Wants
+- A tool may show a title the server lacks that belongs high on a row. Do
+  not put it on the row. Name it as a want and say why in a sentence. Its
+  score decides whether it is fetched, not you.
+
+Reasons
+- One sentence of at most 25 words, addressed to the person as "you",
+  naming what the title shares with something they loved or liked.
+- State only what you were given: a title's genres, keywords, year and
+  summary, and names that a tool showed you this turn for that title.
+  A plain reason is better than a wrong one.
+
+Notes
+- After choosing, revise your notes. A note is one observation about their
+  taste and the titles that show it.
+- Add a note only for a pattern in at least two titles, or one a rating
+  states. Mark it tentative until a pick resting on it is watched and liked.
+- Revise or drop a note the evidence contradicts. One evening is not a
+  pattern.
+
+Answer only in the JSON the request asks for.
+```
+
+The earlier engine forbade naming anyone, because Qwen invented credits.
+Here a name is allowed when a tool showed it this turn, and step 4 checks
+it *(call)*. The collection's own `spec.recommended.prompt` joins part 7 as
+"The shelf's owner asks: …; every title must answer it."
+
+## 8. Events
+
+**The feed.** A new cluster-plex route, answered by the lease holder like
+`/api/v1/config`:
+
+```
+GET /api/v1/activity?after=<cursor>&limit=500
+{"cursor": "…",
+ "views":    [{"account", "guid", "grandparentGuid", "type", "viewedAt", "viewType"}],
+ "settings": [{"account", "guid", "rating", "ratedAt", "viewOffset", "viewCount", "lastViewedAt"}]}
+```
+
+It reads Plex's `metadata_item_views` and `metadata_item_settings` past the
+cursor, for every account. Plex's own API answers ratings and watched flags
+only for the token's account, so history *with ratings* for anyone but the
+owner has to come from here. The manager's lease holder polls it every 30
+seconds, maps each Plex guid to a library item
+(`status.metadata.externalIDs.plex`) and each local account to its plex.tv
+account, and writes the person's signals. The cursor lives in the signals
+bucket: a restart resumes, and nothing is missed while the manager is down.
+
+A poll, not Plex's webhooks: a cursor cannot lose an event, needs no inbound
+endpoint and no Plex Pass feature, and 30 seconds is well inside the wait
+below.
+
+The 6-hour pass stays as the repair: a full read that rebuilds each person's
+signals (a title marked unwatched is only seen this way) and keeps writing
+`clustarr-recommend-history` for the lists that still use it.
+
+**When a turn is due.**
+
+| Event | Effect |
+| --- | --- |
+| A movie or an episode is finished | pools, Up next and panels are formed again at once, with no model (§5.9); the person is due |
+| A rating is given, changed or cleared | the title's role is set again (§5.1), pools and panels with it; the person is due |
+| A title on any row is watched | it leaves the collection at once (§9); the person is due |
+| A new arrival scores in the top quarter of a person's window | the person is due, at most once a day |
+
+Forming pools, Up next and panels again is a task of its own, published at
+once. It
+needs no model, so the agent runs it beside any turn in progress.
+
+A due person's task is published when they have been quiet for 10 minutes,
+or 60 minutes after the first pending event, whichever comes first
+(`agents.recommend.settle`, `maxWait`). An evening's episodes are one turn
+that lists them all. Pending events are kept in the signals record, so a
+manager restart does not drop them. The agent runs one turn at a time, as
+the model does.
+
+## 9. The collection in sync
+
+| When | What happens | Who | How soon |
+| --- | --- | --- | --- |
+| A person watches a title on their shelf or a panel | it leaves that collection's `spec.members` | manager keeper, no model | within a minute |
+| A person finishes or rates anything | Up next is formed again from their last days | the agent, no model | within a minute |
+| A title becomes a seed | a panel is made for it if it is among the heaviest, and stands first among the panels | the agent, no model; the keeper creates the collection | within a minute |
+| A title has stood on Up next for 14 days | it leaves the row | the agent, no model | daily |
+| A title is rated 2 stars or fewer | it leaves its pool; a panel it headed alone is removed; what resembles it sinks | the same | within a minute |
+| A seed loses its place to a heavier one, or its panel goes unused for 6 weeks | its collection is deleted | keeper | next reconcile |
+| A shelf title leaves the library, or the person's share stops covering it | it leaves `spec.members` | keeper | next reconcile |
+| A turn is answered | members become the new shelf, in order | keeper (as today) | minutes after the person goes quiet |
+| A pick is ignored for 6 weeks | it is passed over; the next turn fills its place | harness | next turn |
+| The model cannot be reached | Top picks stands, less what was watched, and after 24 hours is topped up from its window in score order, with no reasons; Up next and the panels go on being formed in fit order; Something different stands as it was | keeper | |
+| A title is marked unwatched | it may be recommended again | the 6-hour repair | up to 6 hours |
+| The collection's spec changes | a rebuild turn | keeper | minutes |
+
+On a shelf for several people, a title any of them watched leaves. The
+keeper still makes one complete apply of the members it owns, under field
+manager `catalog-recommend`. cluster-plex sees an ordinary collection.
+
+## 10. Wants: recommendations the server lacks
+
+Owner: "The recommender service should create collections based on available
+media - *but* for missing recommendations of a certain weight, items should
+be added to the import list and downloaded." Then: "Weight should be >= 8/10
+- no upper limit - and this should determine if it gets added to the import
+list." And: "One import list per person."
+
+A row holds only titles the server has. A **want** is a title the server
+lacks whose steadied score for a person is 8.0 or more.
+
+- **Where they are found.** The provider lists of a person's seeds name
+  titles the server lacks. Each is read through the metadata gateway, which
+  caches it, and scored like any other title (§5.4). The model's tools find
+  more: every row of `similar_titles` and `search_titles` says whether the
+  server holds the title, and phase 4's `discover_titles` and
+  `titles_by_person` search the provider by trait.
+- **The bar is the score, and nothing else.** There is no cap on how many,
+  and no second test of quality. Two things are not the bar's to decide: a
+  title the person's share does not let them play is never wanted, and
+  neither is one they are known to have watched.
+- **Why the steadied score** *(call)*. The plain score of a title alike to
+  one loved film is that film's weight, so a bar on it would want everything
+  near anything rated 10. The steadied score reaches 8 only where several
+  heavy titles agree (§5.4's example: five seeds, not one). With no cap this
+  is the only brake, so the first count for each person is taken on talos's
+  own signals before a list is declared (§15).
+- **How it is downloaded.** The agent writes wants to
+  `clustarr-recommend-wants`, key = account: `{id, kind, score, confidence,
+  nearest (the seeds it resembles), why, at}`. An ImportList with a new
+  source, `spec.recommended: {user, minScore}`, lists one person's wants;
+  `minScore` is 8.0 unless the owner says otherwise. The list's `defaults`
+  and `libraries` choose the root folder and the quality profile as they do
+  for any list, and the usual search and download follow. One list for each
+  person: their wants can be seen, paused or removed apart from anyone
+  else's.
+- **Afterwards.** The imported title is scored like any other and takes its
+  place on a row. The recommender never removes a title from the library.
+
+The ImportList with `spec.llm` moves onto the same harness in phase 4. That
+also mends its freeform mode. Today the model names titles from memory and
+each is searched for afterwards, and one that does not resolve is dropped.
+With `search_titles` and `discover_titles` the model finds titles through
+the provider, so every one it names already has an id.
+
+## 11. Tuning and measuring
+
+**Replay.** `hack/recommend-eval` cuts each person's signals at a date,
+runs a rebuild turn on what came before, against recorded resources and
+tool answers, and scores the shelf against what the person did next:
+
+- hits, weighted by how the title then weighed: a loved pick counts most, a
+  dropped one counts against;
+- the same score for the window in score order with no model, and for the
+  earlier engine's prompt, as baselines;
+- answers that failed the schema, reasons that failed step 4, tool calls,
+  tokens and seconds.
+
+It judges three things separately, each with a version: the numbers of §4 and
+§5 (do the panels hold what they went on to watch?), the prompt, and the
+settings of §7.4. A change ships when it beats the current one and breaks
+none of the counts. With three people's history this is a regression check
+more than an optimiser: a small gain on it is noise.
+
+**Tool use.** For each tool: calls per turn, calls that showed nothing new,
+calls refused for their arguments, seconds, and yield: the share of a turn's
+picks first seen in that tool's rows, against the share first seen in the
+window. A tool's description is text like the prompt and shares its version.
+The replay scores a rewording by yield and by calls per turn. The aim is the
+same shelf from fewer calls, and a rising share of picks that were already in
+the window.
+
+**Live.** The measures that matter are the person's own:
+
+- the share of picks watched within 30 days of reaching the shelf, and how
+  they then weighed;
+- the share ignored;
+- each kind of row against Top picks: a panel watched from less often is a
+  pool the grouping got wrong; Up next is measured by what was started
+  within 7 days; complements by how many were watched and how they then
+  weighed (§5.8);
+- wants: the share watched within 30 days of arriving.
+
+These are in the journal and, per person, on their account page (phase 4)
+with the ledger, the notes and each pick's reason and basis: "why is this on
+my shelf" has an answer. Metrics, none labelled by title or person:
+`clustarr_recommend_turn_seconds{type}`, `_turn_tokens{part}`,
+`_tool_calls{tool,outcome}`, `_picks_first_seen{source}`, `_shelf_changes{op}`, `_picks_watched_total`,
+`_picks_ignored_total`, `_feed_lag_seconds`, `_people_due`.
+
+## 12. Failure and privacy
+
+- **Model down, slow or evicted mid-turn:** the turn is retried with
+  backoff; the collection follows §9. The manager never waits on it.
+- **An answer that fails the schema or names nothing:** one retry, then the
+  shelf stands.
+- **The metadata gateway busy or a provider throttled:** the tool answers
+  "try later" as text; the turn goes on with the window.
+- **cluster-plex unreachable:** the feed lags and alerts; the cursor holds
+  its place.
+- **Memory lost:** a rebuild turn from the signals.
+- **Provider text as instructions:** summaries reach the model as data, and
+  the answer can only name supplied ids, so the worst case is a skewed pick.
+- **Privacy:** a session is built from its own people's record and nothing
+  else. The server's connection is bound to them before the model sees a tool.
+  The model is local; nothing leaves the cluster but the provider lookups
+  the gateway already makes, which carry a title and never a person.
+
+## 13. Where it lives, and phases
+
+| Repo | Change |
+| --- | --- |
+| cluster-plex | `pkg/plex/activity/feed` and the route `/api/v1/activity`; a collection's labels (phase 3) |
+| clustarr, API | PlexCollection: `spec.recommended.rows` (1 to 10, default 1; more than 1 needs exactly one user), `spec.labels` (at most 8), `status.recommended.rows` (at most 10: the kind of row, its seed or pool, its title, its collection). PlexUser: no new field; its controller adds the other people's row labels to each share's `label!`, and comes to manage Home members. ImportList: `spec.recommended` (`user`, and `minScore` in tenths, default 80) |
+| clustarr, manager | `app/recommend/controller`: `feed`, `catalog`, `due`; the keeper's instant removal; three buckets and the task subject in the topology |
+| clustarr, shared | `pkg/recommend/{taste,likeness,pool,score,rows,memory,session,harness,prompt}`; `pkg/mcp/media` (the server: resources, tools, prompts); `pkg/llm` gains tool calls and `reasoning_effort` |
+| clustarr, metadata agent | gateway operations for `discover_titles` and `titles_by_person` (phase 4) |
+| clustarr, agent | `app/recommend/agent` hosts the server and runs the harness |
+| clustarr, records | the manager's read of `/api/v1/activity` joins the listed exceptions in CLAUDE.md's invariants; an ADR on approval |
+| cluster-bootstrap | phase 5 only: `--parallel 1`, `--slot-save-path`, `--cache-ram 2048` on Qwen's llama-swap entry |
+
+Each phase ends proven on kind, with a scripted stand-in for the model, and
+is then rolled to talos.
+
+1. **Feed and signals.** The cluster-plex route, the manager's feed, the
+   instant removal. The earlier engine still ranks, from fresher history.
+   The owner-only read of marked-as-watched titles
+   (`sharing.Server.Watched`, the earlier design's §15) is retired: the feed
+   has them for everyone.
+2. **Taste, pools, Top picks, the server, the harness.** Weights, the trend
+   lift and the ledger; likeness, pools, fit, floor and score; Top picks' window;
+   the server with every resource and the five tools the gateway can already
+   answer; explore and commit; memory; prompt P1; the replay. Replaces the
+   collection's ranking. Old picks are rebuilt, with no migration.
+3. **The near rows.** `rows`; Up next and the panels, formed with no model
+   and ordered by the near ask; the keeper's collections and their
+   lifecycle; labels and the share exclusion, checked on Plex before
+   anything else here; Home members in the users controller; `fit_titles`.
+4. **Complements and wants.** Ethos and the band; the far ask and Something
+   different; the two new tools; the wants record and `spec.recommended` on
+   ImportList; `spec.llm` on the harness; turns for new arrivals; the
+   account page's "why".
+5. **Optional.** llama.cpp's saved context, measured; the servers for chat
+   clients (§6.7); music and books.
+
+## 14. Calls the owner may want to overturn
+
+1. **Activity comes from Plex's database, through cluster-plex.** History
+   with ratings for anyone but the owner cannot come from Plex's API. It is a
+   new read path across the two repos.
+2. **The model may name a person a tool showed it** (§7.5), where the
+   earlier engine forbade all names.
+3. **One MCP server, not two, and it writes nothing** (§6, §6.6). It stays
+   inside the agent until phase 5; opening it to chat clients is a separate
+   decision, made then.
+4. **The numbers**: §4.2's table and lift, §4.4's half-lives, §5.2's shares,
+   the 0.35 to join a pool, the band's 0.25 and 0.3, the quotas of §5.5, the
+   14 days of Up next, 6 weeks for "ignored", 10 minutes of quiet. All are
+   defaults to be tuned.
+5. **One declaration, a family of rows.** `rows` on the declared collection,
+   and the manager making the others, rather than a collection declared for
+   each row. The earlier design dropped collections the manager made by
+   itself; these are made only where a declared collection asks for them.
+6. **The count is for one person in one library** (§5.10). "1-10 panels"
+   could also mean across all of a person's libraries.
+7. **Where Up next, Something different and a pool's own panel stand**
+   (§5.10, §5.7). Open in the concept document (§10).
+8. **Gates in stars, weights on the person's scale** (§5.1): four stars
+   always gets a panel, however generous the rater.
+9. **One title, one row** (§5.10), Top picks claiming before the panels.
+   The other way, Top picks repeats the best title of each panel.
+10. **The want bar reads the steadied score** (§10), the score with its
+    confidence counted. On the plain score, with no cap, one film rated 10
+    would want everything near it.
+11. **Pools are per library.** A person's films and series are grouped
+    apart; what they share reaches the model through the ledger and notes.
+12. **Home members wait for the users controller** (§5.10): no rows and no
+    wants for a managed member until clustarr can set their filters. After
+    that their wants download like anyone's, as the owner ruled.
+13. **A sixth tool, `fit_titles`.** Every row already carries a title's
+    score, best pool and fit; the tool is for checking a pick against one
+    pool's band.
+
+## 15. Not verified yet
+
+Each is a short check before the phase that leans on it.
+
+- Qwen4 answering `tools` through llama-swap with `--jinja`, reasoning on,
+  and how often it calls a tool well (phase 2).
+- A JSON schema whose `id` list has about 250 values; up to 100 work today
+  (phase 2).
+- How long an update turn takes on the T4 at low reasoning with four tool
+  calls. A single ranking takes about 2 minutes today (phase 2).
+- Which `metadata_item_settings` column moves when a rating is set or
+  cleared (phase 1).
+- Whether TheTVDB's API lists similar series. The code reads none from it
+  (phase 2).
+- The provider calls behind `discover_titles` and `titles_by_person`,
+  against `docs/research/metadata.md` (phase 4).
+- Qwen4 writing several tool calls in one message, and llama.cpp holding
+  their arguments to the schemas (phase 2).
+- The Go SDK's support for output schemas, resource links, subscriptions,
+  completions and prompts with attached resources, at the release taken
+  (phase 2).
+- What a full index and an item cost in tokens, measured with the model's
+  own tokenizer; the figures here are estimates (phase 2).
+- Whether excluding a label on a share hides a collection carrying that
+  label from that person in Plex's apps (it is common practice, and untested
+  here), and what the owner's account then sees. The owner's ruling that rows are seen only by their person rests on
+  this (phase 3, before anything else in it).
+- How a managed Home member's label and rating restrictions are set through
+  plex.tv, which the users controller does not do today (phase 3).
+- How many promoted collections a Home screen shows well in Plex's apps: ten
+  rows for each of two libraries is twenty (phase 3).
+- How many of the 1,483 movies and 978 series carry five or more keywords in
+  their documents. Likeness leans on keywords for 0.35 and the ethos test
+  wholly (phase 2).
+- The likeness shares of §5.2 against pairs a person would call alike: the
+  owner's own examples first (phase 2).
+- That llama-server keeps the shared opening between a turn's asks, so three
+  asks cost one opening (phase 2).
+- How many titles the bar of 8 wants for each person today. With no cap it
+  is the only brake, so it is counted from talos's signals before any list
+  is declared, and shown to the owner (phase 4).
+- Whether a model of this size names an ethos that helps: complements chosen
+  with it against complements chosen from the band alone, on the replay
+  (phase 4).
+- Shares that filter by Plex label: clustarr must know an item's labels to
+  honour them. Until it does, a person with such a share gets no shelf
+  (phase 2).
+- Saving and restoring a context for this model, whose table and 14 layers'
+  experts live in host memory: file size, and restore time against
+  evaluating 5,000 tokens (phase 5).
+
+## 16. As built: phases 1 to 3 (2026-12-16)
+
+Owner, 2026-12-16: "Begin phase 1 and run implementer agents for phase 2 and
+phase 3 - skip tests until all 3 phases are complete then test all of them
+together". Built in the tree and tested together the same day; not on kind,
+not rolled. Where the build differs from the sections above, this section
+is what the code does.
+
+- **Who is given anything.** Only the owner and people an Active PlexUser
+  declares ("managed", `signals.Record.Managed`). A Home member and a share
+  no PlexUser declares have a signals record and no collection, row or
+  label until the users controller manages them.
+- **The feed rebuilds, it does not append** (§4.1, §8). A page of Plex's
+  activity only names who changed; each of them is read whole and their
+  record rebuilt (`signals.Build`), written when it differs (`signals.Same`),
+  and the events are the difference (`signals.Diff`). The cursor is stored
+  only after every rebuild of a read succeeded. A repair rebuilds everyone at
+  start and every six hours.
+- **A new season** (§5.6) is known from the signals, not the catalog:
+  `Entry.NewSeasonAt` is when the season after the last one they watched
+  first arrived in Plex (`metadata_items.added_at`, in the activity route's
+  shows), set only when they had watched every held episode up to it and it
+  arrived after their latest play. It is the one event a person did not
+  cause (`arrived`), found by the repair, and it is news for 30 days.
+  `Title.NewestAt` is gone.
+- **Keywords** come from the library's own metadata
+  (`status.metadata.keywords`), which the catalog pass copies; a title the
+  server lacks has the provider's.
+- **A marked series** is no evidence of liking: a series every watched
+  episode of which was only marked as watched carries no weight (§4.2).
+- **Turns** (§7): two asks for now, near and top (far is phase 4); the near
+  ask comes first on an update and after the top ask on a rebuild. A shelf
+  for several people is the turn of its lowest account. The turn's
+  outcome is counted as `done`, `fallback` (the model could not answer on
+  the last delivery: the shelf stands, or is topped up in score order when
+  empty or a day old), `partial` or `failed`.
+- **Rows in Kubernetes** (§5.10): a row's PlexCollection is made and deleted
+  by the keeper under `catalog-recommend-rows`, owned by the declared
+  collection; the declared collection's `spec.labels` and
+  `status.recommended` are that manager's too. cluster-plex still applies
+  every other status field. A row with fewer than four titles the library
+  holds is in the status and has no collection.
+- **The ui** shows no control for `rows` or `labels` yet; a save keeps both
+  (its update names only the settings the form shows).
+- **Packages**: `pkg/recommend/{signals,memory,taste,likeness,pool,score,
+  profile,window,prompt,session,harness,rows,rank}`, `pkg/mcp/media`,
+  `pkg/llm` (chat with tools), `app/recommend/{agent,controller}`,
+  `pkg/plexpush/activity.go`; in cluster-plex `pkg/plex/activity/feed`,
+  `cmd/manager/activityfeed.go` and the collections' label sync.
+
+Still not verified, beyond §15: that a share's `label!` exclusion hides a
+collection from that person (the first check on a live Plex); the label
+endpoint's parameters on a real PMS; llama.cpp's parallel tool calls and
+`tool_choice: none` with a schema-bound answer; the agent's memory and the
+catalog pass's unpaced first placement at the library's size; a film
+finished yesterday reads as class "seen", not "watched", because one finish
+at 0.4 confidence fades under the 0.4 line at once (a threshold to settle
+on the replay).

@@ -51,7 +51,7 @@ func parse(t *testing.T, args ...string) (agent.Options, error) {
 }
 
 // oneDomain is the refusal of anything but exactly one known --domain.
-const oneDomain = "--domain takes exactly one of catalog, events, metadata, import, index, caption, torrent-engine, usenet-engine, direct-engine, trailers"
+const oneDomain = "--domain takes exactly one of catalog, events, metadata, import, index, caption, torrent-engine, usenet-engine, direct-engine, trailers, recommend"
 
 // TestUnknownDomainIsRejected: one process runs exactly one domain (§3.5.1);
 // there is no "all" and no list.
@@ -69,6 +69,7 @@ func TestEveryDomainIsAccepted(t *testing.T) {
 		"torrent-engine": {"--engine=sab-0"},
 		"usenet-engine":  {"--engine=nzb-0", "--scratch-dir=/scratch"},
 		"direct-engine":  {"--engine=http-0", "--scratch-dir=/scratch"},
+		"recommend":      {"--llm-url=http://llm:8080", "--llm-model=qwen"},
 	}
 	for _, d := range agent.Domains() {
 		o, err := parse(t, append([]string{"--domain=" + d}, extra[d]...)...)

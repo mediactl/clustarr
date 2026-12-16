@@ -25,8 +25,14 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 package recommend
 
 import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
 	"strconv"
 	"time"
+
+	"github.com/mediactl/clustarr/pkg/events"
 )
 
 // Kind is what a title is.
@@ -120,6 +126,9 @@ type History struct {
 	Candidates []Candidate `json:"candidates"`
 }
 
+// MaxLimit is the most titles one Ask may want.
+const MaxLimit = 100
+
 // Ask is one question to the model: up to Limit titles of Kind for the
 // people whose Recent it shows, chosen among Candidates (grounded) or, with
 // none, named by the model (freeform). Prompt, when set, is what they want.
@@ -179,4 +188,54 @@ type Picks struct {
 	Picks []Pick `json:"picks"`
 	// Inputs is the Digest of the task they were built from.
 	Inputs string `json:"inputs,omitempty"`
+	// Account is the person the family of rows is for, their plex.tv
+	// account id; 0 on a collection for several people, which has no rows
+	// beside Top picks (the recommender design, 2026-12-16, §5.10).
+	Account int64 `json:"account,omitempty"`
+	// Rows are the family's rows beside Top picks, in the order Plex
+	// shows them: Up next, the panels, Something different. Picks above is
+	// Top picks, the declared collection's own members.
+	Rows []Row `json:"rows,omitempty"`
+}
+
+// UpdatePicks changes a collection's answer in kv (clustarr-recommend)
+// under its UID by compare-and-swap: fn is given the record as it stands,
+// a zero one with Collection set when there is none, and what it leaves is
+// written. The recommend agent's turn writes Picks and its settling writes
+// Rows, so neither may put the record whole.
+func UpdatePicks(ctx context.Context, kv events.KV, uid string, fn func(*Picks) error) (Picks, error) {
+	for range 5 {
+		var p Picks
+		e, err := kv.Get(ctx, uid)
+		switch {
+		case errors.Is(err, events.ErrKeyNotFound):
+		case err != nil:
+			return p, fmt.Errorf("recommend: the picks of %s: %w", uid, err)
+		default:
+			if json.Unmarshal(e.Value, &p) != nil {
+				p = Picks{}
+			}
+		}
+		p.Collection = uid
+		if err := fn(&p); err != nil {
+			return p, err
+		}
+		b, err := json.Marshal(p)
+		if err != nil {
+			return p, err
+		}
+		if e.Revision == 0 {
+			_, err = kv.Create(ctx, uid, b)
+		} else {
+			_, err = kv.Update(ctx, uid, b, e.Revision)
+		}
+		if errors.Is(err, events.ErrRevisionMismatch) || errors.Is(err, events.ErrKeyExists) {
+			continue
+		}
+		if err != nil {
+			return p, fmt.Errorf("recommend: write the picks of %s: %w", uid, err)
+		}
+		return p, nil
+	}
+	return Picks{}, fmt.Errorf("recommend: the picks of %s kept changing", uid)
 }

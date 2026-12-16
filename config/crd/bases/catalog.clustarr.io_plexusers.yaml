@@ -349,6 +349,17 @@ spec:
                 x-kubernetes-list-type: map
               email:
                 type: string
+              excludedLabels:
+                description: |-
+                  ExcludedLabels are the labels the controller added to the share's
+                  label! beyond its spec: the row labels of the other people who have
+                  recommended collections (the recommender design, 2026-12-16, §5.10).
+                items:
+                  maxLength: 128
+                  type: string
+                maxItems: 64
+                type: array
+                x-kubernetes-list-type: set
               home:
                 description: Home is true for a member of the owner's Plex Home.
                 type: boolean

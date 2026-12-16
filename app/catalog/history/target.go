@@ -189,8 +189,11 @@ var resolvers = map[string]resolver{
 	// item; a removal is of a gone item's trailer and names nothing.
 	schema.TrailerLookTask{}.Schema():   resolveTrailerLookTask,
 	schema.TrailerForgetTask{}.Schema(): resolveTrailerForgetTask,
-	// A recommendation build is one person's, and names no object.
-	schema.RecommendTask{}.Schema(): resolveRecommendTask,
+	// A recommendation build, a person's turn with the model and the
+	// settling of their rows are one person's, and name no object.
+	schema.RecommendTask{}.Schema():       resolveRecommendTask,
+	schema.RecommendTurnTask{}.Schema():   resolveRecommendTask,
+	schema.RecommendSettleTask{}.Schema(): resolveRecommendTask,
 }
 
 // Resolve establishes the CR a domain event or dead-lettered envelope

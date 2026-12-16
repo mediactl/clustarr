@@ -33,82 +33,120 @@ import (
 	catalogac "github.com/mediactl/clustarr/api/applyconfiguration/catalog/v1alpha1"
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 	"github.com/mediactl/clustarr/pkg/events"
-	"github.com/mediactl/clustarr/pkg/events/schema"
 	"github.com/mediactl/clustarr/pkg/k8s"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
-	"github.com/mediactl/clustarr/pkg/obs/metrics"
 	"github.com/mediactl/clustarr/pkg/obs/tracing"
-	"github.com/mediactl/clustarr/pkg/plex/collection"
 	"github.com/mediactl/clustarr/pkg/recommend"
-	"github.com/mediactl/clustarr/pkg/version"
+	"github.com/mediactl/clustarr/pkg/recommend/signals"
 )
 
 const (
 	// keepEvery is how often the keeper looks at the recommended
-	// collections: a new one, or a changed spec, is asked within it.
+	// collections: an answer the agent wrote, or a changed spec, is applied
+	// within it.
 	keepEvery = 2 * time.Minute
-	// askAgainAfter is how long the keeper waits for the recommend agent
-	// before it asks the same question again.
-	askAgainAfter = time.Hour
+	// peopleTTL is how long the keeper trusts its reading of who the
+	// signals' accounts are (a username and whether it is the owner).
+	peopleTTL = 5 * time.Minute
 )
 
-// Collections keeps every recommended PlexCollection (spec.recommended,
-// the recommendations design, 2026-12-16, §14): it asks the recommend agent
-// to choose its members whenever what the model would be shown changes,
-// and applies the agent's answer as the collection's spec.members under its
-// own field manager. A collection's question is its people's merged
-// history: the candidates in the collection's own Plex section, of its item
-// type, that they have not watched.
+// Collections keeps every recommended PlexCollection (spec.recommended, the
+// recommender design, 2026-12-16, §9). It asks no model: the recommend
+// agent's turns write each collection's picks to clustarr-recommend, and
+// the keeper applies them as spec.members under its own field manager, less
+// every title one of the collection's people has touched, so a watched
+// title leaves within a minute whether or not the model has answered. The
+// collection's rows beside Top picks are children.go's.
 type Collections struct {
 	// Client lists and applies PlexCollections, and reads Movies and
 	// Series by the data service's lookup.External index.
 	Client    client.Client
 	Namespace string
-	// History is clustarr-recommend-history; Picks is clustarr-recommend.
-	History events.KV
+	// Signals is clustarr-recommend-signals, which says who the people are
+	// and what each touched; Picks is clustarr-recommend.
+	Signals events.KV
 	Picks   events.KV
-	Bus     events.Publisher
-	// Placer finds the Plex section of each title.
-	Placer *collection.Placer
-	Clock  func() time.Time
+	Clock   func() time.Time
 
 	mu sync.Mutex
-	// asked is each collection's last question, by UID: its inputs and
-	// when it was asked.
-	asked map[string]asked
-	// kept is each collection's last keeping, by UID: what it was kept
-	// from (keptKey) and when. A collection none of that changed for is
-	// not looked at again within askAgainAfter, so a tick costs a read of
-	// each one's picks rather than a library lookup of every candidate.
-	kept map[string]asked
+	// people are the signals' accounts as of peopleAt.
+	people   []signals.Record
+	peopleAt time.Time
+	// touched are the accounts whose collections the next wake keeps.
+	touched map[int64]bool
+	wake    chan struct{}
 }
 
-type asked struct {
-	inputs string
-	at     time.Time
+// Touch wakes the keeper for account's collections: the person's signals
+// changed, so a title they watched must leave them within a minute.
+func (c *Collections) Touch(account int64) {
+	c.mu.Lock()
+	if c.touched == nil {
+		c.touched = map[int64]bool{}
+	}
+	c.touched[account] = true
+	if c.wake == nil {
+		c.wake = make(chan struct{}, 1)
+	}
+	w := c.wake
+	// A person the keeper has not met may be named by a collection: read
+	// the signals' people again.
+	if !slices.ContainsFunc(c.people, func(r signals.Record) bool { return r.Account == account }) {
+		c.people = nil
+	}
+	c.mu.Unlock()
+	select {
+	case w <- struct{}{}:
+	default:
+	}
 }
 
-// Run keeps the collections every keepEvery until ctx ends.
+// Run keeps the collections every keepEvery, and a touched person's at
+// once, until ctx ends.
 func (c *Collections) Run(ctx context.Context) error {
 	ctx = logging.Subsystem(ctx, "recommend.controller")
+	c.mu.Lock()
+	if c.wake == nil {
+		c.wake = make(chan struct{}, 1)
+	}
+	wake := c.wake
+	c.mu.Unlock()
 	t := time.NewTicker(keepEvery)
 	defer t.Stop()
+	log := logging.FromContext(ctx)
+	if err := c.Once(ctx); err != nil && ctx.Err() == nil {
+		log.WarnContext(ctx, "recommend: the recommended collections were not kept", "err", err)
+	}
 	for {
-		if err := c.Once(ctx); err != nil && ctx.Err() == nil {
-			logging.FromContext(ctx).WarnContext(ctx, "recommend: the recommended collections were not kept", "err", err)
-		}
 		select {
 		case <-ctx.Done():
 			return nil
 		case <-t.C:
+			if err := c.Once(ctx); err != nil && ctx.Err() == nil {
+				log.WarnContext(ctx, "recommend: the recommended collections were not kept", "err", err)
+			}
+		case <-wake:
+			c.mu.Lock()
+			who := c.touched
+			c.touched = nil
+			c.mu.Unlock()
+			if err := c.keep(ctx, who); err != nil && ctx.Err() == nil {
+				log.WarnContext(ctx, "recommend: a touched person's collections were not kept", "err", err)
+			}
 		}
 	}
 }
 
 // Once keeps every recommended collection once, and forgets the picks of
 // collections that are gone.
-func (c *Collections) Once(ctx context.Context) (err error) {
-	ctx, span := tracing.Start(ctx, "recommend.collections.Once")
+func (c *Collections) Once(ctx context.Context) error {
+	return c.keep(ctx, nil)
+}
+
+// keep keeps the recommended collections that name one of who, or all of
+// them when who is nil.
+func (c *Collections) keep(ctx context.Context, who map[int64]bool) (err error) {
+	ctx, span := tracing.Start(logging.Subsystem(ctx, "recommend.controller"), "recommend.collections.Once")
 	defer func() {
 		tracing.RecordError(span, err)
 		span.End()
@@ -117,120 +155,175 @@ func (c *Collections) Once(ctx context.Context) (err error) {
 	if err := c.Client.List(ctx, &list, client.InNamespace(c.Namespace)); err != nil {
 		return fmt.Errorf("recommend: PlexCollections: %w", err)
 	}
-	live := map[string]bool{}
-	var cols []*catalogv1.PlexCollection
-	for i := range list.Items {
-		if pc := &list.Items[i]; pc.Spec.Recommended != nil && pc.DeletionTimestamp == nil {
-			cols = append(cols, pc)
-			live[string(pc.UID)] = true
-		}
-	}
-	if err := c.forget(ctx, live); err != nil {
-		return err
-	}
-	if len(cols) == 0 {
-		return nil
-	}
-	hs, err := recommend.Histories(ctx, c.History)
+	people, err := c.peopleNow(ctx)
 	if err != nil {
 		return err
 	}
+	live := map[string]bool{}
+	var cols []*catalogv1.PlexCollection
+	for i := range list.Items {
+		pc := &list.Items[i]
+		if pc.Spec.Recommended == nil || pc.DeletionTimestamp != nil {
+			continue
+		}
+		live[string(pc.UID)] = true
+		if who != nil && !slices.ContainsFunc(accountsOf(pc, people), func(a int64) bool { return who[a] }) {
+			continue
+		}
+		cols = append(cols, pc)
+	}
+	if who == nil {
+		if err := c.forget(ctx, live); err != nil {
+			return err
+		}
+	}
 	var errs []error
 	for _, pc := range cols {
-		if err := c.Keep(ctx, pc, hs); err != nil {
+		if err := c.Keep(ctx, pc, people); err != nil {
 			errs = append(errs, fmt.Errorf("%s: %w", pc.Name, err))
 		}
 	}
 	return errors.Join(errs...)
 }
 
-// Keep asks pc's question when its answer no longer stands, and applies
-// the answer there is as pc's members.
-func (c *Collections) Keep(ctx context.Context, pc *catalogv1.PlexCollection, hs []recommend.History) error {
-	now := c.now()
-	r := pc.Spec.Recommended
-	uid := string(pc.UID)
-	picks, err := c.picks(ctx, uid)
+// Declared is every recommended PlexCollection as the recommend agent needs
+// it, with its people resolved to accounts.
+func (c *Collections) Declared(ctx context.Context) ([]recommend.Declared, error) {
+	var list catalogv1.PlexCollectionList
+	if err := c.Client.List(ctx, &list, client.InNamespace(c.Namespace)); err != nil {
+		return nil, fmt.Errorf("recommend: PlexCollections: %w", err)
+	}
+	people, err := c.peopleNow(ctx)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	key := keptKey(pc, recommend.Of(hs, r.Users), picks)
-	c.mu.Lock()
-	last, ok := c.kept[uid]
-	c.mu.Unlock()
-	if ok && last.inputs == key && now.Sub(last.at) < askAgainAfter {
-		return nil
-	}
-	ask, err := c.ask(ctx, pc, hs)
-	if err != nil {
-		return err
-	}
-	inputs := recommend.Digest(ask, r.URL, r.Model)
-	if len(ask.Candidates) > 0 && (picks == nil || !recommend.Stands(picks.Model, picks.Inputs, picks.BuiltAt, inputs, now)) {
-		if err := c.publish(ctx, now, pc, ask, inputs); err != nil {
-			return err
+	var out []recommend.Declared
+	for i := range list.Items {
+		pc := &list.Items[i]
+		if pc.Spec.Recommended == nil || pc.DeletionTimestamp != nil {
+			continue
 		}
+		out = append(out, declaredOf(pc, people))
 	}
-	var chosen []recommend.Pick
-	if picks != nil && len(ask.Candidates) > 0 {
-		chosen = picks.Picks
-	}
-	if err := c.apply(ctx, pc, chosen); err != nil {
-		return err
-	}
-	c.mu.Lock()
-	if c.kept == nil {
-		c.kept = map[string]asked{}
-	}
-	c.kept[uid] = asked{inputs: key, at: now}
-	c.mu.Unlock()
-	return nil
+	return out, nil
 }
 
-// keptKey is what pc's keeping is made from: pc as it stands (its
-// resourceVersion, which its own members' apply moves too), when each of
-// its people's histories was written, and when its answer was.
-func keptKey(pc *catalogv1.PlexCollection, hs []recommend.History, picks *recommend.Picks) string {
-	var b strings.Builder
-	b.WriteString(pc.ResourceVersion)
-	for _, h := range hs {
-		fmt.Fprintf(&b, "|%d@%d", h.Account, h.BuiltAt.UnixNano())
-	}
-	if picks != nil {
-		fmt.Fprintf(&b, "|picks@%d", picks.BuiltAt.UnixNano())
-	}
-	return b.String()
-}
-
-// ask is pc's question: its people's merged history, and of their
-// candidates those of its item type in its library.
-func (c *Collections) ask(ctx context.Context, pc *catalogv1.PlexCollection, hs []recommend.History) (recommend.Ask, error) {
+// declaredOf is pc as the agent needs it.
+func declaredOf(pc *catalogv1.PlexCollection, people []signals.Record) recommend.Declared {
 	r := pc.Spec.Recommended
 	kind := recommend.KindMovie
 	if pc.Spec.ItemType == catalogv1.PlexItemShow {
 		kind = recommend.KindSeries
 	}
-	recent, cands := recommend.Merge(recommend.Of(hs, r.Users))
-	ask := recommend.AskOf(kind, true, false, r.Prompt, recent, cands, int(r.Limit))
-	in := ask.Candidates[:0:0]
-	for _, cand := range ask.Candidates {
-		obj, err := c.find(ctx, cand.Kind, cand.TmdbID)
-		if err != nil {
-			return ask, err
-		}
-		if obj == nil {
-			continue
-		}
-		at, err := c.Placer.Place(ctx, obj)
-		if err != nil {
-			return ask, fmt.Errorf("recommend: %w", err)
-		}
-		if at.Section == pc.Spec.Library {
-			in = append(in, cand)
+	limit := int(r.Limit)
+	if limit <= 0 || limit > recommend.MaxLimit {
+		limit = recommend.MaxLimit
+	}
+	return recommend.Declared{
+		UID: string(pc.UID), Namespace: pc.Namespace, Name: pc.Name,
+		Section: pc.Spec.Library, Kind: kind, Limit: limit, Rows: rowsOf(pc),
+		Prompt: r.Prompt, URL: r.URL, Model: r.Model,
+		Accounts: accountsOf(pc, people),
+	}
+}
+
+// accountsOf are the accounts pc is for: the people spec.recommended.users
+// names by plex.tv username, without regard to case; naming nobody is the
+// server owner's. Only the managed are given a collection (§5.10): for a
+// member of the owner's Plex Home, or a share no PlexUser declares,
+// clustarr can neither hide other people's rows nor read the content
+// rating they are held to.
+func accountsOf(pc *catalogv1.PlexCollection, people []signals.Record) []int64 {
+	want := map[string]bool{}
+	for _, u := range pc.Spec.Recommended.Users {
+		if u = strings.ToLower(strings.TrimSpace(u)); u != "" {
+			want[u] = true
 		}
 	}
-	ask.Candidates = in
-	return ask, nil
+	var out []int64
+	for _, p := range people {
+		if !p.Owner && !p.Managed {
+			continue
+		}
+		if (len(want) == 0 && p.Owner) || want[strings.ToLower(p.Username)] {
+			out = append(out, p.Account)
+		}
+	}
+	slices.Sort(out)
+	return slices.Compact(out)
+}
+
+// peopleNow is every person the signals know, read at most every peopleTTL.
+func (c *Collections) peopleNow(ctx context.Context) ([]signals.Record, error) {
+	now := c.now()
+	c.mu.Lock()
+	if c.people != nil && now.Sub(c.peopleAt) < peopleTTL {
+		p := c.people
+		c.mu.Unlock()
+		return p, nil
+	}
+	c.mu.Unlock()
+	recs, err := signals.All(ctx, c.Signals)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]signals.Record, len(recs))
+	for i, r := range recs {
+		// Who a person is, not what they watched: the entries are read
+		// again for each keeping.
+		out[i] = signals.Record{Account: r.Account, Local: r.Local, Username: r.Username, Owner: r.Owner, Home: r.Home, Managed: r.Managed}
+	}
+	c.mu.Lock()
+	c.people, c.peopleAt = out, now
+	c.mu.Unlock()
+	return out, nil
+}
+
+// Keep applies pc's picks as its members, less what its people have
+// touched, and keeps its rows.
+func (c *Collections) Keep(ctx context.Context, pc *catalogv1.PlexCollection, people []signals.Record) error {
+	uid := string(pc.UID)
+	picks, err := c.picks(ctx, uid)
+	if err != nil {
+		return err
+	}
+	var chosen []recommend.Pick
+	if picks != nil {
+		touched, err := c.touchedBy(ctx, accountsOf(pc, people))
+		if err != nil {
+			return err
+		}
+		for _, p := range picks.Picks {
+			if !touched[recommend.TitleID(p.Kind, p.TmdbID)] {
+				chosen = append(chosen, p)
+			}
+		}
+	}
+	if err := c.apply(ctx, pc, chosen); err != nil {
+		return err
+	}
+	return c.children(ctx, pc, picks)
+}
+
+// touchedBy are the titles any of accounts has played, marked or rated:
+// the shelf shows none of them.
+func (c *Collections) touchedBy(ctx context.Context, accounts []int64) (map[string]bool, error) {
+	out := map[string]bool{}
+	for _, a := range accounts {
+		rec, ok, err := signals.Read(ctx, c.Signals, a)
+		if err != nil {
+			return nil, err
+		}
+		if !ok {
+			continue
+		}
+		for _, e := range rec.Entries {
+			if e.Touched() {
+				out[e.ID] = true
+			}
+		}
+	}
+	return out, nil
 }
 
 // apply declares chosen, those of them the library still holds, as pc's
@@ -303,49 +396,9 @@ func (c *Collections) picks(ctx context.Context, uid string) (*recommend.Picks, 
 	}
 	var p recommend.Picks
 	if err := json.Unmarshal(e.Value, &p); err != nil {
-		return nil, nil //nolint:nilerr // an unreadable answer is asked again
+		return nil, nil //nolint:nilerr // an unreadable answer is written again by the next turn
 	}
 	return &p, nil
-}
-
-// publish hands pc's question to the recommend agent, once per inputs
-// within askAgainAfter. The Msg-Id names the inputs, so a second keeper
-// inside the work stream's duplicate window is a duplicate.
-func (c *Collections) publish(ctx context.Context, now time.Time, pc *catalogv1.PlexCollection, ask recommend.Ask, inputs string) error {
-	uid := string(pc.UID)
-	c.mu.Lock()
-	last, ok := c.asked[uid]
-	c.mu.Unlock()
-	if ok && last.inputs == inputs && now.Sub(last.at) < askAgainAfter {
-		return nil
-	}
-	r := pc.Spec.Recommended
-	task := recommend.Task{
-		Collection: uid, Namespace: pc.Namespace, Name: pc.Name,
-		URL: r.URL, Model: r.Model, Ask: ask, Inputs: inputs,
-	}
-	name, data, err := schema.Encode(schema.RecommendTask{Task: task})
-	if err != nil {
-		return err
-	}
-	id := "recommend:" + uid + ":" + inputs[:16]
-	env := &events.Envelope{
-		ID: id, Type: "catalog.RecommendTask", Schema: name,
-		Source: "catalog@" + version.String(), Key: uid, Time: now, Data: data,
-	}
-	if _, err := c.Bus.Publish(ctx, events.WorkRecommendSubject(uid), env, events.WithMsgID(id)); err != nil {
-		return fmt.Errorf("recommend: publish the question of %s: %w", pc.Name, err)
-	}
-	c.mu.Lock()
-	if c.asked == nil {
-		c.asked = map[string]asked{}
-	}
-	c.asked[uid] = asked{inputs: inputs, at: now}
-	c.mu.Unlock()
-	metrics.RecommendTasksTotal.WithLabelValues().Inc()
-	logging.FromContext(ctx).InfoContext(ctx, "recommend: collection question published", "collection", pc.Name,
-		"watched", len(ask.Recent), "candidates", len(ask.Candidates))
-	return nil
 }
 
 // forget deletes the picks of collections that are no longer live.
@@ -361,10 +414,6 @@ func (c *Collections) forget(ctx context.Context, live map[string]bool) error {
 		if err := c.Picks.Delete(ctx, k); err != nil && !errors.Is(err, events.ErrKeyNotFound) {
 			return fmt.Errorf("recommend: forget the picks of %s: %w", k, err)
 		}
-		c.mu.Lock()
-		delete(c.asked, k)
-		delete(c.kept, k)
-		c.mu.Unlock()
 	}
 	return nil
 }

@@ -23,6 +23,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"unicode"
 
@@ -95,21 +96,31 @@ func (a *Actions) UpdatePlexCollection(ctx context.Context, name string, generat
 	return err
 }
 
-// recommendedMask is every setting of a recommended collection but its
-// members, which the manager writes: an update that names these leaves
-// them as they stand, where one that named none would clear them.
-var recommendedMask = []string{
-	"library", "title", "item_type", "filter", "sort", "limit", "tmdb_collection", "recommended",
+// editedMask is every setting the editor's form shows. Never named, so an
+// update leaves them as they stand: labels and a recommended collection's
+// rows, which the form does not render (a whole-spec replace would erase
+// them), and a recommended collection's members, which the manager writes.
+var editedMask = []string{
+	"library", "title", "item_type", "filter", "sort", "limit", "tmdb_collection",
 	"summary", "sort_title", "poster", "background", "settings", "visibility",
 }
 
-// updateMaskOf is the settings an update of c writes: all of them, but for
-// a recommended collection, whose members are never the ui's.
+// recommendedParts are the parts of a recommended collection's setting the
+// form shows: every one but rows.
+var recommendedParts = []string{
+	"recommended.users", "recommended.prompt", "recommended.limit", "recommended.url", "recommended.model",
+}
+
+// updateMaskOf is the settings an update of c writes: those the form shows.
+// A recommended collection names its parts but rows and leaves its members
+// (the manager's); any other names members whole, and recommended whole,
+// so a collection that stops being one loses both.
 func updateMaskOf(c *pb.PlexCollection) *fieldmaskpb.FieldMask {
-	if c.GetRecommended() == nil {
-		return nil
+	paths := slices.Clone(editedMask)
+	if c.GetRecommended() != nil {
+		return &fieldmaskpb.FieldMask{Paths: append(paths, recommendedParts...)}
 	}
-	return &fieldmaskpb.FieldMask{Paths: recommendedMask}
+	return &fieldmaskpb.FieldMask{Paths: append(paths, "members", "recommended")}
 }
 
 // DeletePlexCollection deletes a PlexCollection; cluster-plex's finalizer

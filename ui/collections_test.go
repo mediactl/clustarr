@@ -617,7 +617,8 @@ func fullSpecs() []catalogv1.PlexCollectionSpec {
 	smart.Background = &catalogv1.PlexImage{URL: "https://image.tmdb.org/t/p/original/up-bg.jpg"}
 	smart.Settings = &catalogv1.PlexCollectionSettings{Mode: catalogv1.PlexModeShowCollectionAndItems}
 	smart.Visibility = &catalogv1.PlexVisibility{FriendsHome: true}
-	return []catalogv1.PlexCollectionSpec{smart, refGhibli(), refUpCollection(), refRecommended()}
+	smart.Labels = []string{"kids"}
+	return []catalogv1.PlexCollectionSpec{smart, refGhibli(), refUpCollection(), refRecommended(), refRecommendedRows()}
 }
 
 // refRecommended is a recommended collection's, with the members the
@@ -630,6 +631,17 @@ func refRecommended() catalogv1.PlexCollectionSpec {
 			URL: "http://llm.example:8080", Model: "qwen",
 		},
 		Members: &catalogv1.PlexMembers{Items: []catalogv1.PlexMember{{Kind: "Movie", Name: "spirited-away-2001"}}},
+	}
+}
+
+// refRecommendedRows is a recommended collection of one person with more
+// than one row and a label: both are the manager's or the file's, not the
+// form's, and an edit must leave them.
+func refRecommendedRows() catalogv1.PlexCollectionSpec {
+	return catalogv1.PlexCollectionSpec{
+		Library: "Clustarr Movies", Title: "Ann's picks", ItemType: catalogv1.PlexItemMovie,
+		Recommended: &catalogv1.PlexRecommended{Users: []string{"ann"}, Limit: 20, Rows: 3},
+		Labels:      []string{"rec-ann"},
 	}
 }
 

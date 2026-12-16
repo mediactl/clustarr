@@ -77,6 +77,7 @@ type Options struct {
 	Engine                    string // engines
 	ScratchDir, PublishDir    string // engines
 	LLMURL, LLMModel          string // recommend, import
+	LLMContext                int    // recommend
 
 	// Test seams; production leaves them zero. RESTConfig nil reads the
 	// kubeconfig; WrapBus wraps the domain's bus (a recording bus);

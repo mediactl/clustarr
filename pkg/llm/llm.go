@@ -89,7 +89,14 @@ type Usage struct {
 type completion struct {
 	Choices []struct {
 		Message struct {
-			Content string `json:"content"`
+			Content   string `json:"content"`
+			ToolCalls []struct {
+				ID       string `json:"id"`
+				Function struct {
+					Name      string `json:"name"`
+					Arguments string `json:"arguments"`
+				} `json:"function"`
+			} `json:"tool_calls"`
 		} `json:"message"`
 		FinishReason string `json:"finish_reason"`
 	} `json:"choices"`
@@ -108,11 +115,6 @@ func (c *Client) JSON(ctx context.Context, req Request, out any) (Usage, error) 
 }
 
 func (c *Client) json(ctx context.Context, req Request, out any) (Usage, error) {
-	if c.Limiter != nil {
-		if err := c.Limiter.Wait(ctx); err != nil {
-			return Usage{}, err
-		}
-	}
 	body := map[string]any{
 		"model":    c.Model,
 		"messages": req.Messages,
@@ -126,13 +128,36 @@ func (c *Client) json(ctx context.Context, req Request, out any) (Usage, error) 
 	if req.MaxTokens > 0 {
 		body["max_tokens"] = req.MaxTokens
 	}
-	b, err := json.Marshal(body)
+	cmp, err := c.post(ctx, body)
 	if err != nil {
 		return Usage{}, err
 	}
+	ch := cmp.Choices[0]
+	if ch.FinishReason == "length" {
+		return cmp.Usage, fmt.Errorf("%w: cut short at the token limit", ErrBadAnswer)
+	}
+	if err := json.Unmarshal([]byte(ch.Message.Content), out); err != nil {
+		return cmp.Usage, fmt.Errorf("%w: content: %w", ErrBadAnswer, err)
+	}
+	return cmp.Usage, nil
+}
+
+// post sends one chat completions body and reads the first choice of the
+// answer through the cap. Its error is ErrUnavailable, ErrRefused or
+// ErrBadAnswer, or the context's.
+func (c *Client) post(ctx context.Context, body map[string]any) (*completion, error) {
+	if c.Limiter != nil {
+		if err := c.Limiter.Wait(ctx); err != nil {
+			return nil, err
+		}
+	}
+	b, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
 	hr, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(c.BaseURL, "/")+"/v1/chat/completions", bytes.NewReader(b))
 	if err != nil {
-		return Usage{}, err
+		return nil, err
 	}
 	hr.Header.Set("Content-Type", "application/json")
 	if c.APIKey != "" {
@@ -145,39 +170,32 @@ func (c *Client) json(ctx context.Context, req Request, out any) (Usage, error) 
 	resp, err := hc.Do(hr)
 	if err != nil {
 		if ctx.Err() != nil {
-			return Usage{}, ctx.Err()
+			return nil, ctx.Err()
 		}
-		return Usage{}, fmt.Errorf("%w: %w", ErrUnavailable, err)
+		return nil, fmt.Errorf("%w: %w", ErrUnavailable, err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, MaxResponseBytes+1))
 	if err != nil {
-		return Usage{}, fmt.Errorf("%w: read: %w", ErrUnavailable, err)
+		return nil, fmt.Errorf("%w: read: %w", ErrUnavailable, err)
 	}
 	if len(raw) > MaxResponseBytes {
-		return Usage{}, fmt.Errorf("%w: answer over %d bytes", ErrBadAnswer, MaxResponseBytes)
+		return nil, fmt.Errorf("%w: answer over %d bytes", ErrBadAnswer, MaxResponseBytes)
 	}
 	switch {
 	case resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode >= 500:
-		return Usage{}, fmt.Errorf("%w: status %d", ErrUnavailable, resp.StatusCode)
+		return nil, fmt.Errorf("%w: status %d", ErrUnavailable, resp.StatusCode)
 	case resp.StatusCode >= 400:
-		return Usage{}, fmt.Errorf("%w: status %d: %s", ErrRefused, resp.StatusCode, snippet(raw))
+		return nil, fmt.Errorf("%w: status %d: %s", ErrRefused, resp.StatusCode, snippet(raw))
 	}
 	var cmp completion
 	if err := json.Unmarshal(raw, &cmp); err != nil {
-		return Usage{}, fmt.Errorf("%w: %w", ErrBadAnswer, err)
+		return nil, fmt.Errorf("%w: %w", ErrBadAnswer, err)
 	}
 	if len(cmp.Choices) == 0 {
-		return cmp.Usage, fmt.Errorf("%w: no choices", ErrBadAnswer)
+		return nil, fmt.Errorf("%w: no choices", ErrBadAnswer)
 	}
-	ch := cmp.Choices[0]
-	if ch.FinishReason == "length" {
-		return cmp.Usage, fmt.Errorf("%w: cut short at the token limit", ErrBadAnswer)
-	}
-	if err := json.Unmarshal([]byte(ch.Message.Content), out); err != nil {
-		return cmp.Usage, fmt.Errorf("%w: content: %w", ErrBadAnswer, err)
-	}
-	return cmp.Usage, nil
+	return &cmp, nil
 }
 
 // snippet is the start of a refusal's body, for the error.

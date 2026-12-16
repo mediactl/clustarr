@@ -625,7 +625,7 @@
           "type": "object",
           "additionalProperties": false,
           "required": ["enabled", "every", "llm", "resources", "nodeSelector", "tolerations", "affinity"],
-          "description": "Recommendations (the recommendations design, 2026-12-16, §14): the manager's watch-history pass, and the agent that chooses recommended PlexCollections' members on an OpenAI-compatible model, whose llm is also llm import lists' default. Off by default; needs manager.plexUsers and manager.data. One replica.",
+          "description": "Recommendations (the recommender service design, 2026-12-16): the manager's feed of what people watched and rated, its catalog and due pass, and the agent that chooses recommended PlexCollections' members and rows in turns with an OpenAI-compatible model, whose llm is also llm import lists' default. Off by default; needs manager.plexUsers, manager.plexLibrary and manager.data. One replica.",
           "properties": {
             "enabled": { "type": "boolean" },
             "every": { "type": "string", "pattern": "^([0-9]+h)?([0-9]+m)?([0-9]+s)?$", "minLength": 2, "description": "The manager's pass period, a Go duration." },
@@ -635,7 +635,8 @@
               "required": ["url", "model"],
               "properties": {
                 "url": { "type": "string", "minLength": 1, "description": "The server's root, without /v1." },
-                "model": { "type": "string", "minLength": 1 }
+                "model": { "type": "string", "minLength": 1 },
+                "context": { "type": "integer", "minimum": 0, "description": "The context the server gives the model, in tokens; 0 leaves the agent's default (32768)." }
               }
             },
             "resources": { "$ref": "#/$defs/resources" },

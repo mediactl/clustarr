@@ -268,6 +268,15 @@ type PlexUserStatus struct {
 	// +kubebuilder:validation:MaxItems=64
 	Libraries []PlexUserLibrary `json:"libraries,omitempty"`
 
+	// ExcludedLabels are the labels the controller added to the share's
+	// label! beyond its spec: the row labels of the other people who have
+	// recommended collections (the recommender design, 2026-12-16, §5.10).
+	// +optional
+	// +listType=set
+	// +kubebuilder:validation:MaxItems=64
+	// +kubebuilder:validation:items:MaxLength=128
+	ExcludedLabels []string `json:"excludedLabels,omitempty"`
+
 	// Observed is the share as Plex holds it after the last sync.
 	// +optional
 	Observed *PlexShare `json:"observed,omitempty"`

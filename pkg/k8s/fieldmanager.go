@@ -182,6 +182,14 @@ const (
 	// from a person's picks, and deletes the ones their picks no longer name.
 	ManagerCatalogRecommend FieldManager = "catalog-recommend"
 
+	// ManagerCatalogRecommendRows is the keeper's rows (the recommender
+	// design, 2026-12-16, §5.10): it owns the whole spec of each
+	// PlexCollection it makes for a row, the spec.labels of the recommended
+	// collection beside them and that collection's
+	// status.recommended.rows. Apart from ManagerCatalogRecommend so that
+	// each one's apply stays a complete declaration of its own fields.
+	ManagerCatalogRecommendRows FieldManager = "catalog-recommend-rows"
+
 	// ManagerImportCollection keeps an ImportList's spec.collection (the
 	// recommendations design, 2026-12-16, §12): it owns the whole spec, the
 	// labels and the owner reference of each PlexCollection it applies for
@@ -388,6 +396,7 @@ func FieldManagers() []FieldManager {
 		ManagerCatalogNFO,
 		ManagerCatalogBacklog,
 		ManagerCatalogRecommend,
+		ManagerCatalogRecommendRows,
 		ManagerImport,
 		ManagerImportWorker,
 		ManagerImportCollection,

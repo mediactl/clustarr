@@ -41,6 +41,12 @@ type PlexRecommendedApplyConfiguration struct {
 	Prompt *string `json:"prompt,omitempty"`
 	// Limit is how many titles the collection holds at most, best first.
 	Limit *int32 `json:"limit,omitempty"`
+	// Rows is how many rows the person is given: 1 is this collection,
+	// Top picks, alone; more add Up next and "Because you liked ..."
+	// panels, each a collection of its own the manager keeps beside this
+	// one (the recommender design, 2026-12-16, §5.10). More than one row
+	// is for one person.
+	Rows *int32 `json:"rows,omitempty"`
 	// URL is the OpenAI-compatible API server's root, without /v1; empty
 	// is the recommend agent's default.
 	URL *string `json:"url,omitempty"`
@@ -77,6 +83,14 @@ func (b *PlexRecommendedApplyConfiguration) WithPrompt(value string) *PlexRecomm
 // If called multiple times, the Limit field is set to the value of the last call.
 func (b *PlexRecommendedApplyConfiguration) WithLimit(value int32) *PlexRecommendedApplyConfiguration {
 	b.Limit = &value
+	return b
+}
+
+// WithRows sets the Rows field in the declarative configuration to the given value
+// and returns the receiver, so that objects can be built by chaining "With" function invocations.
+// If called multiple times, the Rows field is set to the value of the last call.
+func (b *PlexRecommendedApplyConfiguration) WithRows(value int32) *PlexRecommendedApplyConfiguration {
+	b.Rows = &value
 	return b
 }
 

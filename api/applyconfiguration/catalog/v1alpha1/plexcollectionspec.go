@@ -61,6 +61,11 @@ type PlexCollectionSpecApplyConfiguration struct {
 	// Visibility is where Plex promotes the collection; absent keeps
 	// Plex's.
 	Visibility *PlexVisibilityApplyConfiguration `json:"visibility,omitempty"`
+	// Labels are the Plex labels the collection carries: a person's
+	// share can exclude a label, so a collection carrying one is not seen
+	// by them. cluster-plex adds the labels listed and removes one it
+	// added that is no longer listed; a label put on in Plex stays.
+	Labels []string `json:"labels,omitempty"`
 }
 
 // PlexCollectionSpecApplyConfiguration constructs a declarative configuration of the PlexCollectionSpec type for use with
@@ -186,5 +191,15 @@ func (b *PlexCollectionSpecApplyConfiguration) WithSettings(value *PlexCollectio
 // If called multiple times, the Visibility field is set to the value of the last call.
 func (b *PlexCollectionSpecApplyConfiguration) WithVisibility(value *PlexVisibilityApplyConfiguration) *PlexCollectionSpecApplyConfiguration {
 	b.Visibility = value
+	return b
+}
+
+// WithLabels adds the given value to the Labels field in the declarative configuration
+// and returns the receiver, so that objects can be build by chaining "With" function invocations.
+// If called multiple times, values provided by each call will be appended to the Labels field.
+func (b *PlexCollectionSpecApplyConfiguration) WithLabels(values ...string) *PlexCollectionSpecApplyConfiguration {
+	for i := range values {
+		b.Labels = append(b.Labels, values[i])
+	}
 	return b
 }

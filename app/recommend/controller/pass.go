@@ -16,13 +16,14 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
 // Package controller is the manager's half of recommendations (the
-// recommendations design, 2026-12-16, §14): a pass, on the lease holder,
-// that reads the Plex server's watch history, finds what each person
-// watched in the library, gathers the titles its provider recommends beside
-// each from the extended documents, and writes each person's History to
-// clustarr-recommend-history; and a keeper that hands each recommended
-// PlexCollection's question to the recommend agent whenever what it is
-// asked from changes.
+// recommender design, 2026-12-16, §8 and §13), all of it on the lease
+// holder: a feed that keeps each person's signals in step with Plex's own
+// tables; a catalog of every title the library holds as the recommender
+// knows it; a scheduler that publishes a person's turn with the model once
+// they have been quiet; a keeper that applies what the recommend agent
+// chose as the recommended PlexCollections' members and rows; and a pass
+// that writes each person's History, the earlier engine's record, which an
+// ImportList that asks the model (spec.llm) is still built from.
 package controller
 
 import (
@@ -43,41 +44,33 @@ import (
 	"github.com/mediactl/clustarr/pkg/obs/logging"
 	"github.com/mediactl/clustarr/pkg/obs/metrics"
 	"github.com/mediactl/clustarr/pkg/obs/tracing"
-	"github.com/mediactl/clustarr/pkg/plex/sharing"
 	"github.com/mediactl/clustarr/pkg/recommend"
+	"github.com/mediactl/clustarr/pkg/recommend/signals"
 )
 
-// The pass's reach into the history.
+// The pass's reach into what people watched.
 const (
-	// Lookback is how far back the history is read.
+	// Lookback is how far back a History reaches.
 	Lookback = 365 * 24 * time.Hour
-	// MaxViews caps the views read.
-	MaxViews = 2000
 	// firstAfter is the first pass's delay after the lease is won, so a
-	// manager's start is not also a history read.
+	// manager's start is not also a pass, and the feed has read first.
 	firstAfter = 2 * time.Minute
 	// ownerLocal is the local account id the Plex server gives its owner.
 	ownerLocal = 1
 )
 
-// Plex is what the pass asks the Plex server.
-type Plex interface {
-	History(ctx context.Context, since time.Time, limit int) ([]sharing.View, error)
-	// Watched is what the token's account, the server owner's, has
-	// watched, marked as watched included, which History leaves out.
-	Watched(ctx context.Context, since time.Time, limit int) ([]sharing.View, error)
-	Items(ctx context.Context, ratingKeys []string) ([]sharing.Item, error)
-}
-
-// Pass builds every person's recommendation task.
+// Pass writes every managed person's History from their signals: what
+// they watched in the last Lookback and the titles its provider recommends
+// beside each. It reads nothing of Plex: the feed has.
 type Pass struct {
-	Plex Plex
-	// Reader is the manager's client: Movies and Series by their
-	// lookup.External index, PlexSharings and PlexUsers.
+	// Reader is the manager's client: Movies and Series by name and by
+	// their lookup.External index.
 	Reader    client.Reader
 	Namespace string
-	// Extended is clustarr-metadata-extended; History is
-	// clustarr-recommend-history, which the pass writes.
+	// Signals is clustarr-recommend-signals, Extended
+	// clustarr-metadata-extended; History is clustarr-recommend-history,
+	// which the pass writes.
+	Signals  events.KV
 	Extended events.KV
 	History  events.KV
 	// Every is the pass's period.
@@ -104,14 +97,6 @@ func (p *Pass) Run(ctx context.Context) error {
 	}
 }
 
-// person is one Plex account the pass builds for.
-type person struct {
-	account  int64
-	username string
-	owner    bool
-	watched  map[string]*recommend.Watched // by item rating key
-}
-
 // Once is one pass.
 func (p *Pass) Once(ctx context.Context) (err error) {
 	ctx, span := tracing.Start(ctx, "recommend.pass")
@@ -125,64 +110,17 @@ func (p *Pass) Once(ctx context.Context) (err error) {
 		span.End()
 	}()
 	now := p.now()
-	people, err := p.people(ctx)
+	people, err := signals.All(ctx, p.Signals)
 	if err != nil {
 		return err
 	}
-	if len(people) == 0 {
-		return nil
-	}
-	views, err := p.Plex.History(ctx, now.Add(-Lookback), MaxViews)
-	if err != nil {
-		return fmt.Errorf("recommend: the watch history: %w", err)
-	}
-	if people[ownerLocal] != nil {
-		mine, err := p.Plex.Watched(ctx, now.Add(-Lookback), MaxViews)
-		if err != nil {
-			return fmt.Errorf("recommend: what the owner watched: %w", err)
-		}
-		for _, v := range mine {
-			v.Account = ownerLocal
-			views = append(views, v)
-		}
-	}
-	var keys []string
-	seen := map[string]bool{}
-	for _, v := range views {
-		local := people[localOf(v.Account, people)]
-		if local == nil {
-			continue
-		}
-		key, ok := itemKey(v)
-		if !ok {
-			continue
-		}
-		if w := local.watched[key]; w == nil || v.ViewedAt.After(w.ViewedAt) {
-			local.watched[key] = &recommend.Watched{ViewedAt: v.ViewedAt}
-		}
-		if !seen[key] {
-			seen[key] = true
-			keys = append(keys, key)
-		}
-	}
-	items, err := p.Plex.Items(ctx, keys)
-	if err != nil {
-		return fmt.Errorf("recommend: the watched items: %w", err)
-	}
-	r := &resolver{p: p, owned: map[string]bool{}}
-	sources := map[string]source{}
-	for _, it := range items {
-		s, ok, err := r.source(ctx, it)
-		if err != nil {
-			return err
-		}
-		if ok {
-			sources[it.RatingKey] = s
-		}
-	}
+	src := &sourcer{p: p, similar: map[string][]recommend.Similar{}, owned: map[string]bool{}}
 	log := logging.FromContext(ctx)
 	for _, who := range people {
-		h, err := p.history(ctx, now, who, sources, r)
+		if !who.Owner && !who.Managed {
+			continue
+		}
+		h, err := p.history(ctx, now, who, src)
 		if err != nil {
 			return err
 		}
@@ -199,147 +137,114 @@ func (p *Pass) Once(ctx context.Context) (err error) {
 	return nil
 }
 
-// people are the server's owner and its Active users, by local account
-// id: the owner is 1 on the server, everyone else their plex.tv id.
-func (p *Pass) people(ctx context.Context) (map[int64]*person, error) {
-	out := map[int64]*person{}
-	var sharings catalogv1.PlexSharingList
-	if err := p.Reader.List(ctx, &sharings, client.InNamespace(p.Namespace)); err != nil {
-		return nil, fmt.Errorf("recommend: PlexSharings: %w", err)
-	}
-	for _, s := range sharings.Items {
-		if s.Status.OwnerID != 0 {
-			out[ownerLocal] = &person{account: s.Status.OwnerID, username: s.Status.Owner, owner: true, watched: map[string]*recommend.Watched{}}
-			break
-		}
-	}
-	var users catalogv1.PlexUserList
-	if err := p.Reader.List(ctx, &users, client.InNamespace(p.Namespace)); err != nil {
-		return nil, fmt.Errorf("recommend: PlexUsers: %w", err)
-	}
-	for _, u := range users.Items {
-		if u.Status.State != catalogv1.PlexUserActive || u.Status.ID == 0 || u.Status.ID == ownerLocal {
+// history is who's recent titles and candidates: every title of theirs
+// played, or marked as watched, inside the Lookback is a source.
+func (p *Pass) history(ctx context.Context, now time.Time, who signals.Record, src *sourcer) (recommend.History, error) {
+	h := recommend.History{Account: who.Account, Username: who.Username, Owner: who.Owner, BuiltAt: now.UTC()}
+	var (
+		srcs    []recommend.Source
+		watched []recommend.Watched
+	)
+	for _, e := range who.Entries {
+		// LastAt is their latest play or mark: zero for a title only
+		// started or rated, which is no source.
+		if e.TmdbID == 0 || e.LastAt.IsZero() || now.Sub(e.LastAt) > Lookback {
 			continue
 		}
-		if o := out[ownerLocal]; o != nil && o.account == u.Status.ID {
-			continue
+		similar, err := src.of(ctx, e)
+		if err != nil {
+			return h, err
 		}
-		out[u.Status.ID] = &person{account: u.Status.ID, username: u.Status.Username, watched: map[string]*recommend.Watched{}}
+		w := recommend.Watched{Kind: e.Kind, Title: e.Title, Year: e.Year, TmdbID: e.TmdbID, ViewedAt: e.LastAt}
+		srcs = append(srcs, recommend.Source{Watched: w, Similar: similar})
+		watched = append(watched, w)
 	}
+	if len(srcs) == 0 {
+		return h, nil
+	}
+	// Owned is a plain function: the pass asks the index for every
+	// candidate first, so it reads only the map.
+	for _, s := range srcs {
+		src.owned[recommend.Key(s.Watched.Kind, s.Watched.TmdbID)] = true
+		for _, sim := range s.Similar {
+			if _, err := src.owns(ctx, s.Watched.Kind, sim.TmdbID); err != nil {
+				return h, err
+			}
+		}
+	}
+	owned := func(kind recommend.Kind, tmdb int64) bool { return src.owned[recommend.Key(kind, tmdb)] }
+	h.Candidates = recommend.Candidates(now, srcs, owned)
+	h.Recent = recommend.Recent(watched)
+	return h, nil
+}
+
+// sourcer reads the similar titles of what people watched, once a title in
+// a pass, and remembers what the library owns.
+type sourcer struct {
+	p       *Pass
+	similar map[string][]recommend.Similar
+	owned   map[string]bool
+}
+
+// of is the titles e's provider recommends beside it, from its extended
+// document. A title whose library item is gone, or whose document is not
+// written yet, has none; it still says the person watched it, so it is
+// never recommended to them from the library.
+func (s *sourcer) of(ctx context.Context, e signals.Entry) ([]recommend.Similar, error) {
+	if sim, ok := s.similar[e.ID]; ok {
+		return sim, nil
+	}
+	var (
+		obj   client.Object = &catalogv1.Movie{}
+		mkind               = commonv1.MediaKindMovie
+	)
+	if e.Kind == recommend.KindSeries {
+		obj, mkind = &catalogv1.Series{}, commonv1.MediaKindSeries
+	}
+	var out []recommend.Similar
+	err := s.p.Reader.Get(ctx, client.ObjectKey{Namespace: s.p.Namespace, Name: e.Name}, obj)
+	switch {
+	case client.IgnoreNotFound(err) != nil:
+		return nil, fmt.Errorf("recommend: %s: %w", e.Name, err)
+	case err == nil:
+		doc, derr := s.p.Extended.Get(ctx, extended.Key(mkind, obj.GetUID()))
+		if derr != nil && !errors.Is(derr, events.ErrKeyNotFound) {
+			return nil, fmt.Errorf("recommend: the extended document of %s: %w", e.Name, derr)
+		}
+		if derr == nil {
+			d, uerr := extended.Decode(doc.Value)
+			if uerr != nil {
+				logging.FromContext(ctx).WarnContext(ctx, "undecodable extended document", "item", e.Name, "err", uerr)
+			}
+			for _, sim := range d.Similar {
+				if uerr != nil || sim.TmdbID == 0 {
+					continue
+				}
+				out = append(out, recommend.Similar{Title: sim.Title, Year: sim.Year, TmdbID: sim.TmdbID, TvdbID: sim.TvdbID, Poster: sim.Poster})
+			}
+		}
+	}
+	s.similar[e.ID] = out
 	return out, nil
 }
 
-// localOf is a view's account as people keys it: the owner's own plex.tv
-// id, should the server report it, is the owner's local 1.
-func localOf(account int64, people map[int64]*person) int64 {
-	if o := people[ownerLocal]; o != nil && account == o.account {
-		return ownerLocal
+// owns says whether the library holds kind's tmdb title, asking the index
+// once per title in a pass.
+func (s *sourcer) owns(ctx context.Context, kind recommend.Kind, tmdb int64) (bool, error) {
+	key := recommend.Key(kind, tmdb)
+	if v, ok := s.owned[key]; ok {
+		return v, nil
 	}
-	return account
-}
-
-// itemKey is what a view recommends by: a movie, or an episode's show.
-func itemKey(v sharing.View) (string, bool) {
-	switch v.Type {
-	case "movie":
-		return v.RatingKey, v.RatingKey != ""
-	case "episode":
-		return v.ShowKey, v.ShowKey != ""
+	var list client.ObjectList = &catalogv1.MovieList{}
+	if kind == recommend.KindSeries {
+		list = &catalogv1.SeriesList{}
 	}
-	return "", false
-}
-
-// source is one watched library item and its provider's similar titles.
-type source struct {
-	watched recommend.Watched
-	similar []recommend.Similar
-}
-
-// resolver finds Plex items in the library and remembers what it owns.
-type resolver struct {
-	p     *Pass
-	owned map[string]bool
-}
-
-// source finds it in the library by its provider ids and reads its
-// extended document's similar titles. An item the library does not hold is
-// no source; one whose document is not written yet is a source with no
-// similar titles, which still says the person watched it, so it is never
-// recommended to them from the library.
-func (r *resolver) source(ctx context.Context, it sharing.Item) (source, bool, error) {
-	var (
-		kind  recommend.Kind
-		mkind commonv1.MediaKind
-		obj   client.Object
-		tmdb  int64
-	)
-	tmdb, _ = strconv.ParseInt(it.Guids["tmdb"], 10, 64)
-	switch it.Type {
-	case "movie":
-		kind, mkind = recommend.KindMovie, commonv1.MediaKindMovie
-		if tmdb == 0 {
-			return source{}, false, nil
-		}
-		m, err := r.find(ctx, &catalogv1.MovieList{}, "tmdb", it.Guids["tmdb"])
-		if err != nil || m == nil {
-			return source{}, false, err
-		}
-		obj = m
-	case "show":
-		kind, mkind = recommend.KindSeries, commonv1.MediaKindSeries
-		var s client.Object
-		var err error
-		for _, src := range []string{"tvdb", "tmdb"} {
-			if it.Guids[src] == "" {
-				continue
-			}
-			if s, err = r.find(ctx, &catalogv1.SeriesList{}, src, it.Guids[src]); err != nil {
-				return source{}, false, err
-			}
-			if s != nil {
-				break
-			}
-		}
-		if s == nil {
-			return source{}, false, nil
-		}
-		obj = s
-		if tmdb == 0 {
-			tmdb = seriesTmdb(s.(*catalogv1.Series))
-		}
-		if tmdb == 0 {
-			return source{}, false, nil
-		}
-	default:
-		return source{}, false, nil
-	}
-	r.owned[recommend.Key(kind, tmdb)] = true
-	s := source{watched: recommend.Watched{Kind: kind, Title: it.Title, Year: it.Year, TmdbID: tmdb}}
-	e, err := r.p.Extended.Get(ctx, extended.Key(mkind, obj.GetUID()))
-	if errors.Is(err, events.ErrKeyNotFound) {
-		return s, true, nil
-	}
+	obj, err := find(ctx, s.p.Reader, s.p.Namespace, list, "tmdb", strconv.FormatInt(tmdb, 10))
 	if err != nil {
-		return source{}, false, fmt.Errorf("recommend: the extended document of %s: %w", obj.GetName(), err)
+		return false, err
 	}
-	doc, err := extended.Decode(e.Value)
-	if err != nil {
-		logging.FromContext(ctx).WarnContext(ctx, "undecodable extended document", "item", obj.GetName(), "err", err)
-		return s, true, nil
-	}
-	for _, sim := range doc.Similar {
-		if sim.TmdbID == 0 {
-			continue
-		}
-		s.similar = append(s.similar, recommend.Similar{Title: sim.Title, Year: sim.Year, TmdbID: sim.TmdbID, TvdbID: sim.TvdbID, Poster: sim.Poster})
-	}
-	return s, true, nil
-}
-
-// find is the one item of list's kind the External index holds under
-// src:id; nil for none.
-func (r *resolver) find(ctx context.Context, list client.ObjectList, src, id string) (client.Object, error) {
-	return find(ctx, r.p.Reader, r.p.Namespace, list, src, id)
+	s.owned[key] = obj != nil
+	return obj != nil, nil
 }
 
 // find is the one item of list's kind in namespace the External index
@@ -362,66 +267,12 @@ func find(ctx context.Context, reader client.Reader, namespace string, list clie
 	return nil, nil
 }
 
-// owns says whether the library holds kind's tmdb title, asking the index
-// once per title in a pass.
-func (r *resolver) owns(ctx context.Context, kind recommend.Kind, tmdb int64) (bool, error) {
-	key := recommend.Key(kind, tmdb)
-	if v, ok := r.owned[key]; ok {
-		return v, nil
-	}
-	var list client.ObjectList = &catalogv1.MovieList{}
-	if kind == recommend.KindSeries {
-		list = &catalogv1.SeriesList{}
-	}
-	obj, err := r.find(ctx, list, "tmdb", strconv.FormatInt(tmdb, 10))
-	if err != nil {
-		return false, err
-	}
-	r.owned[key] = obj != nil
-	return obj != nil, nil
-}
-
 func seriesTmdb(s *catalogv1.Series) int64 {
 	if md := s.Status.Metadata; md != nil {
 		id, _ := strconv.ParseInt(md.ExternalIDs["tmdb"], 10, 64)
 		return id
 	}
 	return 0
-}
-
-// history is who's recent titles and candidates from the sources of what
-// they watched.
-func (p *Pass) history(ctx context.Context, now time.Time, who *person, sources map[string]source, r *resolver) (recommend.History, error) {
-	h := recommend.History{Account: who.account, Username: who.username, Owner: who.owner, BuiltAt: now.UTC()}
-	var (
-		srcs    []recommend.Source
-		watched []recommend.Watched
-	)
-	for key, w := range who.watched {
-		s, ok := sources[key]
-		if !ok {
-			continue
-		}
-		s.watched.ViewedAt = w.ViewedAt
-		srcs = append(srcs, recommend.Source{Watched: s.watched, Similar: s.similar})
-		watched = append(watched, s.watched)
-	}
-	if len(srcs) == 0 {
-		return h, nil
-	}
-	// Owned is a plain function: the pass asks the index for every
-	// candidate first, so it reads only the map.
-	for _, s := range srcs {
-		for _, sim := range s.Similar {
-			if _, err := r.owns(ctx, s.Watched.Kind, sim.TmdbID); err != nil {
-				return h, err
-			}
-		}
-	}
-	owned := func(kind recommend.Kind, tmdb int64) bool { return r.owned[recommend.Key(kind, tmdb)] }
-	h.Candidates = recommend.Candidates(now, srcs, owned)
-	h.Recent = recommend.Recent(watched)
-	return h, nil
 }
 
 func (p *Pass) now() time.Time {

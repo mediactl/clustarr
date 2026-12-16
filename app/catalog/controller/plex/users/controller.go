@@ -113,6 +113,7 @@ func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
 		Named("plexusers").
 		Watches(&catalogv1alpha1.PlexUser{}, toPass, changed).
 		Watches(&catalogv1alpha1.PlexSharing{}, toPass, changed).
+		Watches(&catalogv1alpha1.PlexCollection{}, toPass, builder.WithPredicates(recommendedChanged())).
 		WithOptions(controller.Options{ReconciliationTimeout: 5 * time.Minute}).
 		Complete(r)
 }

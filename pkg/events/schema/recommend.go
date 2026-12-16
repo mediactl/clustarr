@@ -29,3 +29,26 @@ type RecommendTask struct {
 
 // Schema implements Payload.
 func (RecommendTask) Schema() string { return "catalog.RecommendTask.v1" }
+
+// RecommendTurnTask is one person's turn with the model (the recommender
+// design, 2026-12-16, §7.3, §8): the manager publishes it once the person
+// has gone quiet after a play or a rating, weekly, and when a collection
+// that names them changes. The agent reads the person's signals and the
+// catalog, runs the turn's asks and answers in clustarr-recommend under
+// each collection's UID.
+type RecommendTurnTask struct {
+	recommend.Turn
+}
+
+// Schema implements Payload.
+func (RecommendTurnTask) Schema() string { return "catalog.RecommendTurnTask.v1" }
+
+// RecommendSettleTask is one person's pools, Up next and panels formed
+// again with no model (the recommender design, 2026-12-16, §5.9, §8),
+// published at once on a play or a rating.
+type RecommendSettleTask struct {
+	recommend.Settle
+}
+
+// Schema implements Payload.
+func (RecommendSettleTask) Schema() string { return "catalog.RecommendSettleTask.v1" }

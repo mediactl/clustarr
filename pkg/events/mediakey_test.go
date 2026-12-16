@@ -119,6 +119,9 @@ func TestForSingleNodeFitsTheMemoryCeiling(t *testing.T) {
 // next reconciles. And the usenet quota counts and the engines' bandwidth
 // budgets (2026-11-28): a block account's count is the only record of what
 // is left of it, and an engine whose budget vanished would run unbounded.
+// And the recommender's three (2026-12-16): a person's memory is the only
+// copy of what they were shown and passed over, the signals bucket holds the
+// feed's cursor, and the catalog is hours of provider reads to place again.
 func TestForSingleNodeKeepsDurableBucketsOnFile(t *testing.T) {
 	durable := map[string]bool{
 		BucketMetadataExtended: true, BucketSegments: true, BucketPlexExtras: true, BucketProbes: true,
@@ -126,7 +129,8 @@ func TestForSingleNodeKeepsDurableBucketsOnFile(t *testing.T) {
 		BucketTransfers: true, BucketEngines: true, BucketImports: true, BucketSearches: true,
 		BucketItemMetadata: true, BucketIndexerHealth: true, BucketImportExclusions: true, BucketReleaseGroups: true,
 		BucketMediux: true, BucketImageSets: true, BucketMALDubs: true, BucketNFO: true,
-		BucketTrailers: true, BucketRecommend: true, BucketRecommendHistory: true, BucketUsenetUsage: true, BucketEngineBudgets: true, BucketLiveTVStatus: true, BucketLiveTVPlans: true,
+		BucketTrailers: true, BucketRecommend: true, BucketRecommendHistory: true,
+		BucketRecommendSignals: true, BucketRecommendCatalog: true, BucketRecommendMemory: true, BucketUsenetUsage: true, BucketEngineBudgets: true, BucketLiveTVStatus: true, BucketLiveTVPlans: true,
 	}
 	for _, b := range Default().ForSingleNode().Buckets {
 		want := StorageMemory

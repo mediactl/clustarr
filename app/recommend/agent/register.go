@@ -31,23 +31,30 @@ import (
 	"github.com/mediactl/clustarr/pkg/events"
 	"github.com/mediactl/clustarr/pkg/k8s"
 	"github.com/mediactl/clustarr/pkg/llm"
+	"github.com/mediactl/clustarr/pkg/mcp/media"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
-	"github.com/mediactl/clustarr/pkg/recommend"
+	"github.com/mediactl/clustarr/pkg/recommend/harness"
+	"github.com/mediactl/clustarr/pkg/recommend/memory"
+	"github.com/mediactl/clustarr/pkg/recommend/profile"
 )
 
-// rankTimeout bounds one ranking: a cold model load on llama-swap and a
-// reasoning model's answer.
+// rankTimeout bounds one request to the model: a cold model load on
+// llama-swap and a reasoning model's answer.
 const rankTimeout = 5 * time.Minute
 
 // Options is the recommend domain's.
 type Options struct {
 	k8s.Options
 	// LLMURL is the OpenAI-compatible server's root (llama-swap's
-	// Service); LLMModel the model it is asked for.
+	// Service); LLMModel the model it is asked for. A collection's own
+	// spec.recommended.url and model override them.
 	LLMURL, LLMModel string
+	// LLMContext is the model's context in tokens; 32768 when zero.
+	LLMContext int
 }
 
-// Register subscribes the recommend domain's consumer.
+// Register subscribes the recommend domain's consumers: a person's turn with
+// the model, and the settling of their pools and rows with none.
 func Register(_ context.Context, mgr ctrl.Manager, bus events.Bus, o Options) (catalogagent.Registration, error) {
 	if bus == nil {
 		return catalogagent.Registration{}, errors.New("recommend domain: Register needs the bus")
@@ -55,33 +62,55 @@ func Register(_ context.Context, mgr ctrl.Manager, bus events.Bus, o Options) (c
 	if o.LLMURL == "" || o.LLMModel == "" {
 		return catalogagent.Registration{}, errors.New("recommend domain: --llm-url and --llm-model are required")
 	}
-	spec, ok := o.BusTopology().Consumer(events.ConsumerRecommend)
+	turnSpec, ok := o.BusTopology().Consumer(events.ConsumerRecommend)
 	if !ok {
 		return catalogagent.Registration{}, fmt.Errorf("recommend domain: consumer %s missing from topology", events.ConsumerRecommend)
 	}
-	b := &Builder{
-		KV:        bus.KV(events.BucketRecommend),
-		Model:     &llm.Client{BaseURL: o.LLMURL, Model: o.LLMModel, HTTP: &http.Client{Timeout: rankTimeout}},
-		URL:       o.LLMURL,
-		ModelName: o.LLMModel,
-		NewModel: func(url, model string) recommend.Asker {
-			return &llm.Client{BaseURL: url, Model: model, HTTP: &http.Client{Timeout: rankTimeout}}
-		},
-		MaxDeliver: spec.MaxDeliver,
-		Timeout:    rankTimeout,
-		Clock:      clockwork.NewRealClock(),
+	settleSpec, ok := o.BusTopology().Consumer(events.ConsumerRecommendSettle)
+	if !ok {
+		return catalogagent.Registration{}, fmt.Errorf("recommend domain: consumer %s missing from topology", events.ConsumerRecommendSettle)
 	}
-	sub := spec.Subscription()
-	if err := mgr.Add(k8s.EveryReplica(func(ctx context.Context) error {
-		stop, err := bus.Subscribe(logging.Subsystem(ctx, "recommend.agent"), sub, b.Handle)
-		if err != nil {
-			return fmt.Errorf("recommend domain: subscribe %s: %w", sub.Durable, err)
+	newModel := func(url, model string) harness.Model {
+		return &llm.Client{BaseURL: url, Model: model, HTTP: &http.Client{Timeout: rankTimeout}}
+	}
+	memKV := bus.KV(events.BucketRecommendMemory)
+	loader := &profile.Loader{
+		Signals: bus.KV(events.BucketRecommendSignals),
+		Catalog: bus.KV(events.BucketRecommendCatalog),
+		Memory:  memKV,
+	}
+	h := &harness.Harness{
+		Model: newModel(o.LLMURL, o.LLMModel), ModelName: o.LLMModel, URL: o.LLMURL, NewModel: newModel,
+		Profiles: loader,
+		Gateway:  &media.BusGateway{Bus: bus},
+		Memory:   memory.Store{KV: memKV},
+		Signals:  bus.KV(events.BucketRecommendSignals),
+		Picks:    bus.KV(events.BucketRecommend),
+		Context:  o.LLMContext,
+	}
+	turns := &Turns{Harness: h, MaxDeliver: turnSpec.MaxDeliver}
+	settler := &Settler{
+		Picks:    bus.KV(events.BucketRecommend),
+		Memory:   memory.Store{KV: memKV},
+		Profiles: loader,
+		Clock:    clockwork.NewRealClock(),
+	}
+
+	for _, c := range []struct {
+		sub    events.Subscription
+		handle events.Handler
+	}{{turnSpec.Subscription(), turns.Handle}, {settleSpec.Subscription(), settler.Handle}} {
+		if err := mgr.Add(k8s.EveryReplica(func(ctx context.Context) error {
+			stop, err := bus.Subscribe(logging.Subsystem(ctx, "recommend.agent"), c.sub, c.handle)
+			if err != nil {
+				return fmt.Errorf("recommend domain: subscribe %s: %w", c.sub.Durable, err)
+			}
+			defer stop()
+			<-ctx.Done()
+			return nil
+		})); err != nil {
+			return catalogagent.Registration{}, fmt.Errorf("recommend domain: add %s consumer: %w", c.sub.Durable, err)
 		}
-		defer stop()
-		<-ctx.Done()
-		return nil
-	})); err != nil {
-		return catalogagent.Registration{}, fmt.Errorf("recommend domain: add %s consumer: %w", sub.Durable, err)
 	}
 	return catalogagent.Registration{}, nil
 }

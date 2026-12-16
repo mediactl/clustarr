@@ -162,7 +162,7 @@ func Domains() []Domain {
 		// clustarr-trailers bucket's only writer.
 		{Name: Trailers, Consumers: []string{events.ConsumerTrailers}},
 		// One replica: the model ranks one person at a time.
-		{Name: Recommend, Consumers: []string{events.ConsumerRecommend}},
+		{Name: Recommend, Consumers: []string{events.ConsumerRecommend, events.ConsumerRecommendSettle}},
 		// A pod per node: an analysis is bound by its node's CPUs and its
 		// reads from /data, so two pods on a node only split them.
 		{Name: Markers, Autoscaled: true, PerNode: true, Consumers: []string{events.ConsumerMarkersAnalyze}},

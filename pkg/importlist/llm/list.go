@@ -38,6 +38,7 @@ import (
 	"github.com/mediactl/clustarr/pkg/obs/tracing"
 	"github.com/mediactl/clustarr/pkg/plex/titles"
 	"github.com/mediactl/clustarr/pkg/recommend"
+	"github.com/mediactl/clustarr/pkg/recommend/rank"
 )
 
 // DefaultLimit is how many titles of a kind a list adds when its config
@@ -74,7 +75,7 @@ type List struct {
 	name      string
 	kind      commonv1.MediaKind
 	cfg       importlist.LLMConfig
-	model     recommend.Asker
+	model     rank.Asker
 	histories Histories
 	search    Search
 	store     Store
@@ -83,7 +84,7 @@ type List struct {
 
 // New is the list of kind, movie or series. store may be nil: every sync
 // then asks the model.
-func New(name string, kind commonv1.MediaKind, cfg importlist.LLMConfig, model recommend.Asker, histories Histories, search Search, store Store) (*List, error) {
+func New(name string, kind commonv1.MediaKind, cfg importlist.LLMConfig, model rank.Asker, histories Histories, search Search, store Store) (*List, error) {
 	if kind != commonv1.MediaKindMovie && kind != commonv1.MediaKindSeries {
 		return nil, fmt.Errorf("llm: %s is not asked for: %w", kind, ErrUnsupportedKind)
 	}
@@ -137,9 +138,9 @@ func (l *List) Fetch(ctx context.Context) (_ []importlist.Item, err error) {
 	}
 	var picks []recommend.Pick
 	if l.cfg.Freeform {
-		picks, err = recommend.Suggest(ctx, l.model, ask)
+		picks, err = rank.Suggest(ctx, l.model, ask)
 	} else {
-		picks, err = recommend.Choose(ctx, l.model, ask)
+		picks, err = rank.Choose(ctx, l.model, ask)
 	}
 	if err != nil {
 		return nil, fmt.Errorf("llm: ask %s: %w", l.cfg.Model, err)
