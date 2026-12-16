@@ -56,6 +56,7 @@ func task() recommend.Task {
 	return recommend.Task{
 		Account:  886297044,
 		Username: "appkins",
+		Inputs:   "digest",
 		Candidates: []recommend.Candidate{
 			{Kind: recommend.KindMovie, Title: "Dune", Year: 2021, TmdbID: 438631},
 			{Kind: recommend.KindMovie, Title: "Annihilation", Year: 2018, TmdbID: 300668},
@@ -93,6 +94,7 @@ func TestABuildWritesEachShelfsRankedPicks(t *testing.T) {
 	p := read(t, kv, 886297044)
 	assert.Equal(t, "gpt-oss-20b", p.Model)
 	assert.Equal(t, "appkins", p.Username, "what the person's collections are titled for")
+	assert.Equal(t, "digest", p.Inputs, "the next pass reads what these were built from")
 	require.Len(t, p.Picks, 4)
 	assert.Equal(t, "Annihilation", p.Picks[0].Title)
 	assert.Equal(t, "Dune", p.Picks[1].Title)

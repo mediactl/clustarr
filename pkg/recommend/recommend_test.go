@@ -231,3 +231,29 @@ func TestTheStoreListsPicksWithoutWhatWasDismissed(t *testing.T) {
 	require.NoError(t, json.Unmarshal(e.Value, &d))
 	assert.Equal(t, []string{"series:70523", "movie:438631"}, d.Keys, "newest last")
 }
+
+func TestADigestChangesWithWhatTheModelIsShownNotWithScoresOrOrder(t *testing.T) {
+	task := recommend.Task{
+		Account: 1, Username: "a",
+		Recent: []recommend.Watched{{Kind: recommend.KindMovie, Title: "Arrival", Year: 2016, TmdbID: 329865, ViewedAt: time.Unix(100, 0)}},
+		Candidates: []recommend.Candidate{
+			{Kind: recommend.KindMovie, Title: "Interstellar", TmdbID: 157336, Because: []string{"Arrival (2016)"}, Score: 900},
+			{Kind: recommend.KindMovie, Title: "Contact", TmdbID: 686, Because: []string{"Arrival (2016)"}, Score: 800},
+		},
+	}
+	d := recommend.Digest(task)
+
+	faded := task
+	faded.Candidates = []recommend.Candidate{task.Candidates[1], task.Candidates[0]}
+	faded.Candidates[0].Score, faded.Candidates[1].Score = 400, 300
+	assert.Equal(t, d, recommend.Digest(faded), "scores fade and reorder; the inputs are the same")
+
+	dismissed := task
+	dismissed.Candidates = task.Candidates[:1]
+	assert.NotEqual(t, d, recommend.Digest(dismissed))
+
+	owned := task
+	owned.Candidates = append([]recommend.Candidate(nil), task.Candidates...)
+	owned.Candidates[0].InLibrary = true
+	assert.NotEqual(t, d, recommend.Digest(owned), "a title the library gained moves shelf")
+}

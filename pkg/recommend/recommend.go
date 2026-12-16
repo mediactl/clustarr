@@ -111,6 +111,9 @@ type Task struct {
 	// Recent are the person's most recently watched distinct titles.
 	Recent     []Watched   `json:"recent"`
 	Candidates []Candidate `json:"candidates"`
+	// Inputs is the task's Digest, which the agent keeps on the picks it
+	// writes, so the next pass knows whether anything changed.
+	Inputs string `json:"inputs,omitempty"`
 }
 
 // Pick is one recommendation as the page shows it.
@@ -143,6 +146,8 @@ type Picks struct {
 	// be asked and the picks are the candidates in score order.
 	Model string `json:"model,omitempty"`
 	Picks []Pick `json:"picks"`
+	// Inputs is the Digest of the task they were built from.
+	Inputs string `json:"inputs,omitempty"`
 }
 
 // Dismissed is one person's dismissed titles, newest last.

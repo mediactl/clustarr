@@ -57,6 +57,7 @@ func addRecommend(mgr ctrl.Manager, bus events.Bus, o Options) error {
 		Namespace: o.Namespace,
 		Extended:  bus.KV(events.BucketMetadataExtended),
 		Dismissed: bus.KV(events.BucketRecommendDismissed),
+		Picks:     bus.KV(events.BucketRecommend),
 		Bus:       bus,
 		Every:     o.RecommendEvery,
 	}
