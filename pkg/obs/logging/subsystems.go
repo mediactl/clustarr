@@ -107,6 +107,8 @@ var Subsystems = []string{
 	"markers",
 	"notify",
 	"onnx",
+	"recommend.agent",
+	"recommend.controller",
 	"remediation",
 	"remediation.adopt",
 	"remediation.artwork",

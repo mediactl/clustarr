@@ -35,6 +35,7 @@ import (
 	usenetagent "github.com/mediactl/clustarr/app/grab/agent/usenet"
 	importagent "github.com/mediactl/clustarr/app/import/agent"
 	indexeragent "github.com/mediactl/clustarr/app/indexer/agent"
+	recommendagent "github.com/mediactl/clustarr/app/recommend/agent"
 	trailersagent "github.com/mediactl/clustarr/app/trailers/agent"
 	"github.com/mediactl/clustarr/pkg/events"
 )
@@ -42,7 +43,7 @@ import (
 // registerFunc is one domain's registration (§4.2.1).
 type registerFunc func(ctx context.Context, mgr ctrl.Manager, bus events.Bus, o Options) (catalogagent.Registration, error)
 
-var domainNames = []string{"catalog", "events", "metadata", "import", "index", "caption", "torrent-engine", "usenet-engine", "direct-engine", "trailers"}
+var domainNames = []string{"catalog", "events", "metadata", "import", "index", "caption", "torrent-engine", "usenet-engine", "direct-engine", "trailers", "recommend"}
 
 // Domains is every --domain value, in §3.5.1's order.
 func Domains() []string { return slices.Clone(domainNames) }
@@ -75,6 +76,9 @@ var domains = map[string]registerFunc{
 	},
 	"trailers": func(ctx context.Context, mgr ctrl.Manager, bus events.Bus, o Options) (catalogagent.Registration, error) {
 		return trailersagent.Register(ctx, mgr, bus, trailersagent.Options{Options: o.Options, DataDir: o.DataDir})
+	},
+	"recommend": func(ctx context.Context, mgr ctrl.Manager, bus events.Bus, o Options) (catalogagent.Registration, error) {
+		return recommendagent.Register(ctx, mgr, bus, recommendagent.Options{Options: o.Options, LLMURL: o.LLMURL, LLMModel: o.LLMModel})
 	},
 	"torrent-engine": func(ctx context.Context, mgr ctrl.Manager, bus events.Bus, o Options) (catalogagent.Registration, error) {
 		client, err := engineClient(o.Engine)
@@ -123,6 +127,8 @@ var domainFlags = map[string][]string{
 	"engine":                {"torrent-engine", "usenet-engine", "direct-engine"},
 	"scratch-dir":           {"torrent-engine", "usenet-engine", "direct-engine"},
 	"publish-dir":           {"usenet-engine", "direct-engine"},
+	"llm-url":               {"recommend"},
+	"llm-model":             {"recommend"},
 }
 
 // libraryDomains are the domains that read a library kind (ADR-0024): the

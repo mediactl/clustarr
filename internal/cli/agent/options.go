@@ -76,6 +76,7 @@ type Options struct {
 	DownloadClient            string // torrent-engine
 	Engine                    string // engines
 	ScratchDir, PublishDir    string // engines
+	LLMURL, LLMModel          string // recommend
 
 	// Test seams; production leaves them zero. RESTConfig nil reads the
 	// kubeconfig; WrapBus wraps the domain's bus (a recording bus);
@@ -113,6 +114,10 @@ func (o Options) Validate() error {
 		}
 	}
 	switch o.Domain {
+	case "recommend":
+		if strings.TrimSpace(o.LLMURL) == "" || strings.TrimSpace(o.LLMModel) == "" {
+			errs = append(errs, errors.New("--domain recommend needs --llm-url and --llm-model"))
+		}
 	case "catalog":
 		if o.LiveSearches < 0 {
 			errs = append(errs, fmt.Errorf("--live-searches must be 0 (no cap) or more, got %d", o.LiveSearches))

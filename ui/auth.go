@@ -58,7 +58,8 @@ const (
 	accessOpen access = iota
 	// accessOPDS: a reader or an admin, by session or app password.
 	accessOPDS
-	// accessSignedIn: anyone signed in (the account page).
+	// accessSignedIn: anyone signed in (the account page, their
+	// recommendations).
 	accessSignedIn
 	// accessAdmin: an admin's session.
 	accessAdmin
@@ -86,7 +87,8 @@ func accessFor(path string) access {
 		return accessOpen
 	case path == "/opds" || strings.HasPrefix(path, "/opds/"):
 		return accessOPDS
-	case path == "/account" || strings.HasPrefix(path, "/account/"):
+	case path == "/account" || strings.HasPrefix(path, "/account/"),
+		path == RecommendedPath || strings.HasPrefix(path, RecommendedPath+"/"):
 		return accessSignedIn
 	}
 	for _, p := range openPrefixes {

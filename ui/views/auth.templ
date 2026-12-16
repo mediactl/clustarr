@@ -115,6 +115,7 @@ templ AccountPage(p Account) {
 		if p.Admin {
 			<p><a class="underline" href="/">Open clustarr</a></p>
 		}
+		<p><a class="underline" href={ templ.SafeURL(RecommendedPath) } data-account-recommended>Your recommendations</a></p>
 		if p.Error != "" {
 			<p class="text-destructive" data-account-error>{ p.Error }</p>
 		}

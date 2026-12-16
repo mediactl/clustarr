@@ -170,6 +170,9 @@ func NewCommandWith(run RunFunc) *cobra.Command {
 	fs.StringVar(&d.PlexTVURL, "plex-tv-url", d.PlexTVURL,
 		"plex.tv, whose sharing API the PlexUser reconciler invites, shares and removes people through, with "+
 			"--plex-token-secret's token.")
+	fs.DurationVar(&d.RecommendEvery, "recommend-every", d.RecommendEvery,
+		"How often the recommendation pass reads --plex-server-url's watch history and queues each person's "+
+			"recommendations for the recommend agent. 0 runs none; it needs --plex-server-url.")
 	fs.StringVar(&d.NotifySecret, "notify-secret", d.NotifySecret,
 		"Secret in --namespace whose --notify-secret-key holds the webhook address the notifier posts library "+
 			"events to (a JSON body {kind, namespace, name, event, old, new, version, at}). Empty posts nothing.")

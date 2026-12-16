@@ -1344,6 +1344,32 @@ agents:
     nodeSelector: {}
     tolerations: []
     affinity: {}
+  # Recommendations for each Plex user (the recommendations design,
+  # 2026-12-16): every `every` the manager reads Plex's watch history and
+  # gathers the titles TMDB recommends beside what each person watched that
+  # the library lacks; this agent has an OpenAI-compatible server rank and
+  # explain them. People see theirs at /recommended in the ui; nothing is
+  # grabbed from there. Off by default; needs manager.plexUsers and
+  # manager.data. One replica; it reads no Kubernetes object.
+  recommend:
+    enabled: false
+    # every is the manager's pass period (a Go duration).
+    every: 24h
+    llm:
+      # url is the server's root, without /v1.
+      url: http://llama-swap.llama-swap.svc.cluster.local:8080
+      model: qwen4-35b-a3b
+    resources:
+      requests:
+        cpu: 10m
+        memory: 48Mi
+      limits:
+        cpu: 500m
+        memory: 256Mi
+    placement: workers
+    nodeSelector: {}
+    tolerations: []
+    affinity: {}
   # Trailers for the Movies and Series Plex's metadata service has none for
   # (ADR-0023). Off by default: it fetches each from the YouTube page TMDB
   # or TheTVDB names, in process (ADR-0026), on image.native. One replica.

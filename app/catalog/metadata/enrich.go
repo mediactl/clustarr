@@ -107,6 +107,9 @@ func enrich(ctx context.Context, reg *pkgmetadata.Registry, kind commonv1.MediaK
 		s.Keywords = extras.Keywords
 		s.Images = withExtraImages(s.Images, extras.Images, s.Language)
 		withExtraCertifications(s, extras)
+		if len(extras.Similar) > 0 {
+			s.Similar = extras.Similar
+		}
 	}
 
 	// An artist's or author's biography when its own provider gave none

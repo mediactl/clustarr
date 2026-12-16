@@ -550,7 +550,7 @@
     "agents": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["catalog", "events", "metadata", "import", "index", "caption", "trailers"],
+      "required": ["catalog", "events", "metadata", "import", "index", "caption", "trailers", "recommend"],
       "properties": {
         "catalog": {
           "allOf": [
@@ -620,6 +620,30 @@
             { "$ref": "#/$defs/agentBlock" },
             { "properties": { "consumerSlots": { "propertyNames": { "enum": ["caption-fetch-high", "caption-fetch-normal"] } } } }
           ]
+        },
+        "recommend": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["enabled", "every", "llm", "resources", "nodeSelector", "tolerations", "affinity"],
+          "description": "Each Plex user's recommendations, ranked by an OpenAI-compatible model (the recommendations design, 2026-12-16). Off by default; needs manager.plexUsers and manager.data. One replica.",
+          "properties": {
+            "enabled": { "type": "boolean" },
+            "every": { "type": "string", "pattern": "^([0-9]+h)?([0-9]+m)?([0-9]+s)?$", "minLength": 2, "description": "The manager's pass period, a Go duration." },
+            "llm": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["url", "model"],
+              "properties": {
+                "url": { "type": "string", "minLength": 1, "description": "The server's root, without /v1." },
+                "model": { "type": "string", "minLength": 1 }
+              }
+            },
+            "resources": { "$ref": "#/$defs/resources" },
+            "placement": { "type": "string", "enum": ["controlPlane", "workers"], "description": "The placement profile this workload takes with placement.enabled (placement.profiles)." },
+            "nodeSelector": { "type": "object" },
+            "tolerations": { "type": "array" },
+            "affinity": { "type": "object" }
+          }
         },
         "trailers": {
           "type": "object",

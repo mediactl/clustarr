@@ -189,6 +189,8 @@ var resolvers = map[string]resolver{
 	// item; a removal is of a gone item's trailer and names nothing.
 	schema.TrailerLookTask{}.Schema():   resolveTrailerLookTask,
 	schema.TrailerForgetTask{}.Schema(): resolveTrailerForgetTask,
+	// A recommendation build is one person's, and names no object.
+	schema.RecommendTask{}.Schema(): resolveRecommendTask,
 }
 
 // Resolve establishes the CR a domain event or dead-lettered envelope
@@ -579,3 +581,5 @@ func resolveTrailerLookTask(key string, data []byte) Target {
 // item no longer exists, so it names no object, and the record's key is not
 // a namespace.
 func resolveTrailerForgetTask(string, []byte) Target { return Target{} }
+
+func resolveRecommendTask(string, []byte) Target { return Target{} }

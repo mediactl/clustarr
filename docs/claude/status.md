@@ -984,6 +984,20 @@ the library schemas' protocol enum) applied on talos, the shared image
 roll, and the two objects. It widens e-books and comics; it does nothing
 for audiobooks. Record: `docs/claude/music-books.md`, "Library Genesis".
 
+**Recommendations from llama-swap (2026-12-16, owner: "Can we create an
+automatic media recommendation engine that connects to our llama-swap
+instance?"; suggest-and-approve, each Plex user, movies/TV/music/books).**
+Phase 1 is built: movies and TV. Each day the manager's pass
+(`--recommend-every`) reads Plex's watch history and gathers what TMDB
+recommends beside each watched title that the library lacks. The `recommend`
+agent domain then has `qwen4-35b-a3b` on llama-swap rank and explain them,
+choosing only from those candidates. Each person sees theirs at
+`/recommended`, where they can add or dismiss. Unit suites pass, and the
+page was checked in a browser. **Not on kind, not rolled**:
+`agents.recommend.enabled` is false. Owed: the kind proof and the shared
+image roll. Music and books are phase 2. Record:
+`docs/superpowers/specs/2026-12-16-recommendations-design.md`, §10.
+
 **Nothing is finished until it is proven end to end on a kind cluster.** Every
 phase from C onward lands its milestone's scenarios in `test/e2e` (real CRs,
 real controllers, real NATS, real files under `/data`, in-cluster fixture

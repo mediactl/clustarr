@@ -107,6 +107,8 @@ const (
 	// test/fixtures/importliststub in a cluster with no egress.
 	EnvTraktBaseURL = "CLUSTARR_TRAKT_BASE_URL"
 	EnvPlexBaseURL  = "CLUSTARR_PLEX_BASE_URL"
+	EnvLLMURL       = "CLUSTARR_LLM_URL"
+	EnvLLMModel     = "CLUSTARR_LLM_MODEL"
 
 	// EnvIntelRenderGroups is the default for --intel-render-groups: the
 	// comma-separated GIDs of the host group owning /dev/dri/renderD* on the

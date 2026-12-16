@@ -93,6 +93,7 @@ func TestAccessFor(t *testing.T) {
 		"/plex/usersx": accessOpen,
 		"/opds":        accessOPDS, "/opds/comics": accessOPDS, "/opdsx": accessAdmin,
 		"/account": accessSignedIn, "/account/password/reset": accessSignedIn,
+		"/recommended": accessSignedIn, "/recommended/dismiss": accessSignedIn, "/recommendedx": accessAdmin,
 	} {
 		assert.Equal(t, want, accessFor(path), path)
 	}
