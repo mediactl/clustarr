@@ -527,9 +527,14 @@ func cmpID(a, b int64) int64 {
 }
 
 // UpdateShare is POST /api/v2/shared_servers/{shareID}: the sections the
-// share holds -- every library, those added later too, when all -- and its
-// settings. The settings plex.tv sent for the share are sent back with
-// Settings' laid over them, so a key Settings does not hold is kept.
+// share holds and its settings, the two keys plex.tv's web client sends.
+// Every library, those added later too, is no section named: plex.tv keeps
+// a share as allLibraries when librarySectionIds is empty and as a list
+// when it is not, whatever else the body says (talos, 2026-12-16: a share
+// sent every section id beside "allLibraries": true read allLibraries
+// false, a list of the four). So all sends none of sectionIDs. The
+// settings plex.tv sent for the share are sent back with Settings' laid
+// over them, so a key Settings does not hold is kept.
 // allowTuners is a level at plex.tv and on or off in Settings: on keeps
 // the level the share has (a member of the owner's Plex Home reads 2,
 // Live TV and the DVR), and is 1 for a share that has none.
@@ -546,8 +551,10 @@ func (c *TV) UpdateShare(ctx context.Context, sh *Share, sectionIDs []int64, all
 	set["filterMovies"] = s.Movies.Encode()
 	set["filterTelevision"] = s.Television.Encode()
 	set["filterMusic"] = s.Music.Encode()
+	if all {
+		sectionIDs = nil
+	}
 	body := map[string]any{
-		"allLibraries":      all,
 		"librarySectionIds": nonNil(sectionIDs),
 		"settings":          set,
 	}

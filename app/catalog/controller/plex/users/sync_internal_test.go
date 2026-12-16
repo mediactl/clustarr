@@ -173,12 +173,10 @@ func TestAnActiveShareIsBroughtToTheSpec(t *testing.T) {
 	require.Len(t, w, 1, "one update of the share: its libraries and settings together")
 	assert.Equal(t, http.MethodPost+" "+shareV2, w[0].Method+" "+w[0].Path)
 	var sent struct {
-		All      bool           `json:"allLibraries"`
 		IDs      []int64        `json:"librarySectionIds"`
 		Settings map[string]any `json:"settings"`
 	}
 	require.NoError(t, json.Unmarshal([]byte(w[0].Body), &sent))
-	assert.False(t, sent.All)
 	assert.ElementsMatch(t, []int64{10, 11}, sent.IDs)
 	assert.Equal(t, true, sent.Settings["allowSync"])
 	assert.EqualValues(t, 0, sent.Settings["allowTuners"])
@@ -208,14 +206,22 @@ func TestNoLibrariesNamedSharesEveryLibraryThoseAddedLaterToo(t *testing.T) {
 	u := plexUser("alice", catalogv1alpha1.PlexShare{})
 	c := g.pass(t, u)
 	assert.Equal(t, "brought plex.tv's share to the spec", c.Message)
+	// Every library is no section named, as plex.tv's web client sends it:
+	// a list of every section is a list, and plex.tv keeps it as one.
 	var sent struct {
-		All bool    `json:"allLibraries"`
 		IDs []int64 `json:"librarySectionIds"`
 	}
 	require.NoError(t, json.Unmarshal([]byte(g.f.Writes()[0].Body), &sent))
-	assert.True(t, sent.All)
-	assert.Equal(t, []int64{10, 11, 12}, sent.IDs)
+	assert.NotNil(t, sent.IDs, "librarySectionIds is sent, and empty")
+	assert.Empty(t, sent.IDs)
 	assert.Equal(t, []string{"Movies", "TV", "Music"}, u.Status.Observed.Libraries)
+	assert.Equal(t, catalogv1alpha1.PlexUserReasonSynced, c.Reason, "plex.tv keeps every library: %s", c.Message)
+
+	// plex.tv holds it as every library: nothing is written again.
+	g.f.Reset()
+	c = g.pass(t, u)
+	assert.Equal(t, "plex.tv holds the share the spec states", c.Message)
+	assert.Empty(t, g.f.Writes())
 }
 
 // Live TV for a friend outside the owner's Plex Home: plex.tv takes the
