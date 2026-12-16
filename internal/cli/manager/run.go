@@ -23,6 +23,7 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"sync/atomic"
 	"time"
 
 	"github.com/nats-io/nats.go"
@@ -80,6 +81,7 @@ import (
 	"github.com/mediactl/clustarr/pkg/obs/logging"
 	"github.com/mediactl/clustarr/pkg/obs/metrics"
 	"github.com/mediactl/clustarr/pkg/presence"
+	"github.com/mediactl/clustarr/pkg/recommend"
 	"github.com/mediactl/clustarr/pkg/release"
 	"github.com/mediactl/clustarr/pkg/segments/fingerprintmeta"
 	"github.com/mediactl/clustarr/pkg/version"
@@ -217,7 +219,13 @@ func Run(ctx context.Context, o Options) error {
 	// The data service (ADR-0028): the manager's own client, byte cache
 	// and index tables on gRPC, for the ui and any other workload, on every
 	// replica.
-	if err := dataservice.Register(mgr, store, dataservice.Options{BindAddress: o.DataBindAddress, Token: os.Getenv(dataservice.EnvToken), Namespace: o.Namespace}); err != nil {
+	// Its recommendations are the bus's buckets, served once step 5 has
+	// connected it: the service listens only when mgr starts, after that.
+	var recommendStore atomic.Pointer[recommend.Store]
+	if err := dataservice.Register(mgr, store, dataservice.Options{
+		BindAddress: o.DataBindAddress, Token: os.Getenv(dataservice.EnvToken),
+		Namespace: o.Namespace, Recommend: recommendStore.Load,
+	}); err != nil {
 		return fmt.Errorf("manager: %w", err)
 	}
 
@@ -237,6 +245,7 @@ func Run(ctx context.Context, o Options) error {
 	// after a decision lands still reach the server. It spends what is left
 	// of the graceful-shutdown timeout, then falls back to Close.
 	defer busconn.ShutdownAfter(ctx, o.ShutdownTimeout(), bus, nc)()
+	recommendStore.Store(&recommend.Store{Picks: bus.KV(events.BucketRecommend), Dismissed: bus.KV(events.BucketRecommendDismissed)})
 
 	// 6. The manager is the only process that creates or updates the
 	// topology (§5.9); the leader keeps it and backstops the dead letters.
@@ -542,6 +551,10 @@ func register(ctx context.Context, mgr ctrl.Manager, bus events.Bus, o Options, 
 	}
 	// The Plex users and the server's sharing, through cluster-plex.
 	if err := addPlexUsers(mgr, o); err != nil {
+		return nil, err
+	}
+	// The recommendation pass, behind the lease.
+	if err := addRecommend(mgr, bus, o); err != nil {
 		return nil, err
 	}
 	type step struct {

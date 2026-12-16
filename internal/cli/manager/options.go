@@ -165,6 +165,12 @@ type Options struct {
 	PlexTVURL     string
 	PlexAPIURL    string
 
+	// RecommendEvery is --recommend-every: the period of the recommendation
+	// pass (the recommendations design, 2026-12-16), which reads
+	// --plex-server-url's watch history with --plex-token-secret's token and
+	// queues each person's build for the recommend agent. 0 runs none.
+	RecommendEvery time.Duration
+
 	// NotifySecret is --notify-secret: the Secret in --namespace whose
 	// NotifySecretKey (--notify-secret-key) holds the webhook's address the
 	// notifier posts library events to (app/notify). Empty, or with no

@@ -59,6 +59,19 @@ type TVDetails struct {
 	// A tv record's images in append_to_response have a movie's shape.
 	*MovieImagesAppend
 	*TVContentRatingsAppend
+	*TVRecommendationsAppend
+}
+
+// TVRecommendationsAppend is recommendations in append_to_response: the
+// shows TMDB recommends beside this one, its first page.
+type TVRecommendationsAppend struct {
+	Recommendations *struct {
+		Results []struct {
+			ID           int64  `json:"id"`
+			Name         string `json:"name"`
+			FirstAirDate string `json:"first_air_date"`
+		} `json:"results"`
+	} `json:"recommendations,omitempty"`
 }
 
 // TVContentRatingsAppend is content_ratings in append_to_response: the

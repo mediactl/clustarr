@@ -407,6 +407,9 @@ type Series struct {
 
 	Images []Image  `json:"images,omitempty"`
 	People []Person `json:"people,omitempty"`
+	// Similar are the shows a provider recommends beside it (TMDB's, by
+	// SeriesExtras), which its extended document carries.
+	Similar []SimilarRef `json:"similar,omitempty"`
 
 	AlternateTitles []AltTitle `json:"alternateTitles,omitempty"`
 

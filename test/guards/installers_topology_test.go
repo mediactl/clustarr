@@ -233,9 +233,9 @@ func TestInstallersRenderTheTopology(t *testing.T) {
 func TestEveryAgentDeploymentRunsOneDomain(t *testing.T) {
 	var want []string
 	for _, d := range agentdomain.Domains() {
-		// The trailers domain is optional (ADR-0023): no default install
-		// runs it.
-		if len(d.Consumers) > 0 && d.Name != agentdomain.Markers && d.Name != agentdomain.Trailers {
+		// The trailers and recommend domains are optional (ADR-0023, the
+		// recommendations design): no default install runs either.
+		if len(d.Consumers) > 0 && d.Name != agentdomain.Markers && d.Name != agentdomain.Trailers && d.Name != agentdomain.Recommend {
 			want = append(want, d.Name)
 		}
 	}

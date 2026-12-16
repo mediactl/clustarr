@@ -1,0 +1,155 @@
+/*
+Copyright 2026 The Clustarr Authors.
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License
+along with this program.  If not, see <https://www.gnu.org/licenses/>.
+*/
+
+package sharing
+
+import (
+	"context"
+	"net/url"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// View is one play in the server's watch history: who watched what, when.
+// RatingKey is the movie's or the episode's; ShowKey is an episode's
+// show's, which a recommendation goes by.
+type View struct {
+	Account   int64
+	RatingKey string
+	ShowKey   string
+	Type      string
+	Title     string
+	ShowTitle string
+	ViewedAt  time.Time
+}
+
+// Item is one library item's ids at its providers, read from its Guid
+// list ("tmdb://603" is Source tmdb, ID 603).
+type Item struct {
+	RatingKey string
+	Type      string
+	Title     string
+	Year      int32
+	Guids     map[string]string
+}
+
+type historyContainer struct {
+	MediaContainer struct {
+		Metadata []struct {
+			AccountID        int64  `json:"accountID"`
+			RatingKey        string `json:"ratingKey"`
+			GrandparentKey   string `json:"grandparentKey"`
+			Type             string `json:"type"`
+			Title            string `json:"title"`
+			GrandparentTitle string `json:"grandparentTitle"`
+			ViewedAt         int64  `json:"viewedAt"`
+		} `json:"Metadata"`
+	} `json:"MediaContainer"`
+}
+
+type metadataContainer struct {
+	MediaContainer struct {
+		Metadata []struct {
+			RatingKey string `json:"ratingKey"`
+			Type      string `json:"type"`
+			Title     string `json:"title"`
+			Year      int32  `json:"year"`
+			Guid      []struct {
+				ID string `json:"id"`
+			} `json:"Guid"`
+		} `json:"Metadata"`
+	} `json:"MediaContainer"`
+}
+
+// MaxHistory caps one History read.
+const MaxHistory = 5000
+
+// History reads the server's watch history of every account since since,
+// newest first, at most limit views (at most MaxHistory).
+func (s *Server) History(ctx context.Context, since time.Time, limit int) ([]View, error) {
+	if limit <= 0 || limit > MaxHistory {
+		limit = MaxHistory
+	}
+	q := url.Values{}
+	q.Set("sort", "viewedAt:desc")
+	q.Set("X-Plex-Container-Start", "0")
+	q.Set("X-Plex-Container-Size", strconv.Itoa(limit))
+	if !since.IsZero() {
+		q.Set("viewedAt>", strconv.FormatInt(since.Unix(), 10))
+	}
+	var c historyContainer
+	if err := s.get(ctx, "/status/sessions/history/all?"+q.Encode(), &c); err != nil {
+		return nil, err
+	}
+	out := make([]View, 0, len(c.MediaContainer.Metadata))
+	for _, m := range c.MediaContainer.Metadata {
+		at := time.Unix(m.ViewedAt, 0)
+		if m.RatingKey == "" || (!since.IsZero() && at.Before(since)) {
+			continue
+		}
+		out = append(out, View{
+			Account:   m.AccountID,
+			RatingKey: m.RatingKey,
+			ShowKey:   ratingKeyOf(m.GrandparentKey),
+			Type:      m.Type,
+			Title:     m.Title,
+			ShowTitle: m.GrandparentTitle,
+			ViewedAt:  at,
+		})
+	}
+	return out, nil
+}
+
+// itemBatch is how many items one Items call asks for at once.
+const itemBatch = 50
+
+// Items reads the items of ratingKeys with their provider ids, asking for
+// itemBatch at once. An item the server no longer holds is left out.
+func (s *Server) Items(ctx context.Context, ratingKeys []string) ([]Item, error) {
+	var out []Item
+	for start := 0; start < len(ratingKeys); start += itemBatch {
+		batch := ratingKeys[start:min(start+itemBatch, len(ratingKeys))]
+		esc := make([]string, len(batch))
+		for i, k := range batch {
+			esc[i] = url.PathEscape(k)
+		}
+		var c metadataContainer
+		if err := s.get(ctx, "/library/metadata/"+strings.Join(esc, ","), &c); err != nil {
+			return nil, err
+		}
+		for _, m := range c.MediaContainer.Metadata {
+			it := Item{RatingKey: m.RatingKey, Type: m.Type, Title: m.Title, Year: m.Year, Guids: map[string]string{}}
+			for _, g := range m.Guid {
+				if src, id, ok := strings.Cut(g.ID, "://"); ok && id != "" {
+					it.Guids[src] = id
+				}
+			}
+			out = append(out, it)
+		}
+	}
+	return out, nil
+}
+
+// ratingKeyOf is the rating key of a "/library/metadata/<key>" path.
+func ratingKeyOf(key string) string {
+	const prefix = "/library/metadata/"
+	if !strings.HasPrefix(key, prefix) {
+		return ""
+	}
+	return strings.TrimPrefix(key, prefix)
+}

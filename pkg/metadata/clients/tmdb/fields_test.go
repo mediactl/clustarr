@@ -52,6 +52,7 @@ func (rec *recorded) client(t *testing.T) *tmdb.Client {
 		"/tv/57243|en-US":     "tv-57243.json",
 		"/tv/298831|en-US":    "tv-298831.json",
 		"/tv/62157|en-US":     "tv-62157.json",
+		"/tv/95396|en-US":     "tv-95396.json",
 	}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		key := r.URL.Path + "|" + r.URL.Query().Get("language")
@@ -274,4 +275,22 @@ func TestAMoviesOwnPosterCarriesItsListedLanguage(t *testing.T) {
 		first[metadata.ImageTypePoster])
 	assert.Equal(t, metadata.Image{Type: metadata.ImageTypeFanart, URL: "https://image.tmdb.org/t/p/original/mMtUybQ6hL24FXo0F3Z4j2KG7kZ.jpg"},
 		first[metadata.ImageTypeFanart])
+}
+
+// A series' recommendations come with its extras, in the same request:
+// the shows TMDB recommends beside it, which the recommendations design
+// (2026-12-16) draws a person's TV candidates from; TheTVDB lists none.
+// Severance, recorded 2026-12-16.
+func TestSeriesExtrasCarryTheTVRecordsRecommendations(t *testing.T) {
+	rec := &recorded{}
+	x, err := rec.client(t).SeriesExtras(context.Background(), metadata.ExternalIDs{metadata.KeyTMDB: "95396"})
+	require.NoError(t, err)
+	assert.Equal(t, []string{"/tv/95396|en-US"}, rec.Requests(), "one request, the one the keywords came in")
+	require.Len(t, x.Similar, 20)
+	assert.Equal(t, metadata.SimilarRef{Title: "Emergence", Year: 2019, IDs: metadata.ExternalIDs{metadata.KeyTMDB: "91962"}}, x.Similar[0])
+	assert.Equal(t, metadata.SimilarRef{Title: "Mr. Mercedes", Year: 2017, IDs: metadata.ExternalIDs{metadata.KeyTMDB: "70485"}}, x.Similar[1])
+
+	x, err = rec.client(t).SeriesExtras(context.Background(), metadata.ExternalIDs{metadata.KeyTMDB: "57243"})
+	require.NoError(t, err)
+	assert.Empty(t, x.Similar, "a record recorded before recommendations were asked for has none")
 }

@@ -393,7 +393,7 @@ func (h *Handler) writeExtended(ctx context.Context, kind commonv1.MediaKind, ta
 		doc = extended.FromPeople(v.People, v.Similar)
 		doc.Collection = extended.FromCollection(v.Collection)
 	case *pkgmetadata.Series:
-		doc = extended.FromPeople(v.People, nil)
+		doc = extended.FromPeople(v.People, v.Similar)
 	case *pkgmetadata.Artist:
 		doc = extended.FromArtist(v)
 	case *pkgmetadata.Audiobook:

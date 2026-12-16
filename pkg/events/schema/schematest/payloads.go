@@ -101,5 +101,6 @@ func Payloads() []schema.Payload {
 		// The trailer tasks (ADR-0028, the data service design §7.2).
 		schema.TrailerLookTask{},
 		schema.TrailerForgetTask{},
+		schema.RecommendTask{},
 	}
 }

@@ -1073,6 +1073,21 @@ func defaultConsumers() []ConsumerSpec {
 			Dispatched:      true,
 		},
 		{
+			// The recommend agent's durable (spec 2026-12-16): the manager's
+			// daily pass hands it one person's candidates and the agent
+			// answers in clustarr-recommend before it acks. A ranking is one
+			// or two model calls of up to five minutes each, so the handler
+			// heartbeats through it. One handler: the model serves one
+			// request at a time. The last delivery writes the candidates in
+			// score order when the model cannot be asked.
+			Name: ConsumerRecommend, Stream: StreamWorkCatalog,
+			Filters: []string{FilterCatalogRecommend},
+			AckWait: 60 * s, MaxDeliver: 3,
+			BackOff:       []time.Duration{5 * m, 30 * m},
+			MaxAckPending: 4,
+			Slots:         1,
+		},
+		{
 			// The renderer role's durable (spec §C.6), same tuning again:
 			// it is not leader-elected and scales by consumer, so the
 			// headroom that matters is per-task retry budget, not
@@ -1341,6 +1356,10 @@ func defaultBuckets() []BucketSpec {
 		// after every NATS restart.
 		durable(b(BucketPlexExtras, 0, "Plex's extras per Plex id, for the Plex provider's extras route.")),
 		durable(b(BucketTrailers, 0, "Each Movie's and Series' own trailer record, written by the trailers agent.")),
+		// Durable: picks are rebuilt daily, but a NATS restart would empty
+		// every page until then; dismissals are a person's own record.
+		durable(b(BucketRecommend, 0, "Each person's recommendations, written by the recommend agent.")),
+		durable(b(BucketRecommendDismissed, 0, "Each person's dismissed recommendations, written by the data service.")),
 		// Durable: MediUX is asked once per item a week; a memory bucket
 		// would ask the whole library again after every NATS restart.
 		durable(b(BucketMediux, 0, "MediUX's sets per TMDB id, id mappings and the content list, read through by the metadata agent.")),

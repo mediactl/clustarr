@@ -657,7 +657,7 @@ func (c *Client) SeriesExtras(ctx context.Context, ids metadata.ExternalIDs) (me
 	}
 	d, err := c.raw.GetTVDetails(id, map[string]string{
 		"language":               c.languageFor(c.region),
-		"append_to_response":     "keywords,images,content_ratings",
+		"append_to_response":     "keywords,images,content_ratings,recommendations",
 		"include_image_language": c.baseLanguage() + ",null",
 	})
 	if err != nil {
@@ -679,6 +679,15 @@ func (c *Client) SeriesExtras(ctx context.Context, ids metadata.ExternalIDs) (me
 				continue
 			}
 			out.Certifications = metadata.MergeCertifications(out.Certifications, []metadata.Certification{{Country: country, Rating: rating}})
+		}
+	}
+	if d.TVRecommendationsAppend != nil && d.Recommendations != nil {
+		for _, r := range d.Recommendations.Results {
+			ref := metadata.SimilarRef{Title: r.Name, IDs: metadata.ExternalIDs{metadata.KeyTMDB: strconv.FormatInt(r.ID, 10)}}
+			if y, ok := parseYear(r.FirstAirDate); ok {
+				ref.Year = y
+			}
+			out.Similar = append(out.Similar, ref)
 		}
 	}
 	if len(out.Certifications) > 0 {

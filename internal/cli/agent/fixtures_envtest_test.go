@@ -116,6 +116,8 @@ func domainOptions(t *testing.T, d string) Options {
 		o.Engine = usenetClient + "-0"
 	case "direct-engine":
 		o.Engine = directClient + "-0"
+	case "recommend":
+		o.LLMURL, o.LLMModel = "http://127.0.0.1:9", "test-model"
 	}
 	return o
 }

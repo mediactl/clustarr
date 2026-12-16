@@ -337,6 +337,9 @@ type SeriesExtras struct {
 	Certifications []Certification
 	Region         string
 	OriginCountry  string
+	// Similar are the shows TMDB recommends beside it (the recommendations
+	// design, 2026-12-16), by TMDB id: TheTVDB lists none.
+	Similar []SimilarRef
 }
 
 // SeriesExtrasProvider supplies a series' extras from TMDB's tv record,
