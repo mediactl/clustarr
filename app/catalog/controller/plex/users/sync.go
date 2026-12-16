@@ -394,9 +394,9 @@ func (r *Reconciler) syncSharing(ctx context.Context, w *sharing.World, ps *cata
 		// at sign-in: neither fails the pass.
 		owner = sharing.OwnerAccount{ID: prev.OwnerID, Username: prev.Owner}
 	}
-	libs := make([]catalogv1alpha1.PlexLibrary, 0, len(w.Catalog))
+	libs := make([]catalogv1alpha1.PlexSharedLibrary, 0, len(w.Catalog))
 	for _, l := range w.Catalog {
-		libs = append(libs, catalogv1alpha1.PlexLibrary{
+		libs = append(libs, catalogv1alpha1.PlexSharedLibrary{
 			Key: l.Key, ID: l.ID, Title: l.Title, Type: l.Type,
 			Ratings: capped(l.Ratings, maxRatings), Labels: capped(l.Labels, maxLabels),
 		})

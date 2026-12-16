@@ -547,6 +547,11 @@ func register(ctx context.Context, mgr ctrl.Manager, bus events.Bus, o Options, 
 	if err := addPlexUsers(mgr, o); err != nil {
 		return nil, err
 	}
+	// The Plex server's settings and libraries (ADR-0032), through
+	// cluster-plex's /api/v1/config.
+	if err := addPlexServer(mgr, o); err != nil {
+		return nil, err
+	}
 	// The recommendation pass, behind the lease.
 	if err := addRecommend(mgr, bus, o); err != nil {
 		return nil, err

@@ -438,7 +438,7 @@ func TestSharingListsTheCatalogAndWhatNoPlexUserDeclares(t *testing.T) {
 	assert.Equal(t, &catalogv1alpha1.PlexServerIdentity{Name: sharingtest.ServerName, MachineIdentifier: sharingtest.Machine}, st.Server)
 	assert.Equal(t, "owner", st.Owner)
 	assert.EqualValues(t, 1, st.OwnerID, "the owner's account id, who signs in as admin")
-	assert.Equal(t, []catalogv1alpha1.PlexLibrary{
+	assert.Equal(t, []catalogv1alpha1.PlexSharedLibrary{
 		{Key: "1", ID: 10, Title: "Movies", Type: "movie", Ratings: []string{"G", "PG", "PG-13", "R"}, Labels: []string{"kids"}},
 		{Key: "2", ID: 11, Title: "TV", Type: "show", Ratings: []string{"TV-14", "TV-MA", "TV-Y"}, Labels: []string{}},
 		{Key: "3", ID: 12, Title: "Music", Type: "artist", Labels: []string{"live"}},

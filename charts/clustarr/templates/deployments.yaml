@@ -65,6 +65,10 @@ creates those at runtime, owned by the object that asked for them.
 {{- $postsLibrary := and $plexLibrary.enabled (or $plexLibrary.url $plex.enabled) }}
 {{- if $postsLibrary }}
 {{- $managerArgs = append $managerArgs (printf "--plex-library-url=%s" (default (printf "http://%s-workers.%s.svc:8080" $plexName .Release.Namespace) $plexLibrary.url)) }}
+{{- /* The PlexServer and PlexLibraries go the same way (ADR-0032); the
+       providers they name are the ui's, as cluster-plex.plex.metadataProviders
+       names them. */}}
+{{- $managerArgs = append $managerArgs (printf "--plex-provider-url=http://%s-ui.%s.svc.cluster.local:8080" .Release.Name .Release.Namespace) }}
 {{- end }}
 {{- /* The Plex users (the plex users design, amended 2026-12-03 and
        2026-12-08): the manager reconciles PlexUsers and PlexSharings,

@@ -128,7 +128,8 @@ Full text and guard tests: `docs/claude/invariants.md`.
   Only the manager ensures the NATS topology (and the object stores' S3
   buckets); subscriptions bind, never create.
   Exceptions: the manager posts the library to cluster-plex (ADR-0027,
-  `app/catalog/controller/plexlibrary`), and reconciles PlexUsers and
+  `app/catalog/controller/plexlibrary`), puts the Plex server's declaration
+  to it (ADR-0032, `app/catalog/controller/plex/server`), and reconciles PlexUsers and
   PlexSharings against plex.tv directly and the server's own API, on the
   owner's token in the plex-token Secret (`app/catalog/controller/plex/users`,
   ADR-0027's amendments of 2026-12-03 and 2026-12-08).

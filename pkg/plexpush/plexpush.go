@@ -391,6 +391,11 @@ func hasPlan(plan json.RawMessage) bool {
 }
 
 func (c *Client) do(ctx context.Context, span, method, p string, in, out any) error {
+	return c.doAt(ctx, span, method, Prefix+p, in, out)
+}
+
+// doAt is do on a path of the receiver's API, from its root.
+func (c *Client) doAt(ctx context.Context, span, method, p string, in, out any) error {
 	ctx, sp := tracing.Start(ctx, span)
 	defer sp.End()
 	var body io.Reader
@@ -405,7 +410,7 @@ func (c *Client) do(ctx context.Context, span, method, p string, in, out any) er
 	if err != nil {
 		return fmt.Errorf("%w: %w: %w", ErrUnavailable, ErrToken, err)
 	}
-	req, err := http.NewRequestWithContext(ctx, method, strings.TrimRight(c.BaseURL, "/")+Prefix+p, body)
+	req, err := http.NewRequestWithContext(ctx, method, strings.TrimRight(c.BaseURL, "/")+p, body)
 	if err != nil {
 		return err
 	}

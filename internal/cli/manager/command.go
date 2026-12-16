@@ -167,6 +167,10 @@ func NewCommandWith(run RunFunc) *cobra.Command {
 		"The Plex server (cluster-plex's Plex Service, http://<name>.<namespace>.svc:32400), asked for its "+
 			"identity and its libraries' content ratings and labels by the PlexUser reconciler. Empty reconciles "+
 			"no PlexUser or PlexSharing.")
+	fs.StringVar(&d.PlexProviderURL, "plex-provider-url", d.PlexProviderURL,
+		"The ui's address as Plex reaches it (http://<release>-ui.<namespace>.svc.cluster.local:8080): clustarr's "+
+			"metadata providers are its /plex/movies and /plex/tv, which the PlexServer reconciler registers for "+
+			"the PlexLibraries on clustarr's agent (ADR-0032). Empty leaves those libraries undeclared.")
 	fs.StringVar(&d.PlexTVURL, "plex-tv-url", d.PlexTVURL,
 		"plex.tv, whose sharing API the PlexUser reconciler invites, shares and removes people through, with "+
 			"--plex-token-secret's token.")

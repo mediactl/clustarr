@@ -123,7 +123,12 @@ Until the guard lands, review holds the invariant; drop the mark when it does.
   writes their status under `catalog` and PlexUser's finalizer
   (`catalog.clustarr.io/plexuser`), calling plex.tv directly on the owner's
   token in the plex-token Secret (ADR-0027's 2026-12-08 amendment); a
-  `PlexInvite` has no status and no controller.
+  `PlexInvite` has no status and no controller. `PlexServer` and
+  `PlexLibrary` (ADR-0032, 2026-12-16) are the manager's the same way:
+  `app/catalog/controller/plex/server` writes their status under `catalog`
+  and PlexServer's finalizer (`catalog.clustarr.io/plexserver`), and puts
+  one whole declaration to cluster-plex's `/api/v1/config`; cluster-plex
+  answers it and reads no resource.
 - **One controller-writer per resource.** The sole exception is `MediaFile`, and
   the split is **spec versus status**, not status versus status, with both
   writers in the manager: `import-worker` creates the resource and owns
@@ -174,7 +179,11 @@ Until the guard lands, review holds the invariant; drop the mark when it does.
   row, and runs no ticker. cluster-plex reads nothing of clustarr's under its
   `source: push`: data for Plex is a field of a posted document, never a
   resource or a table cluster-plex reads, and the guid rules are
-  `plexlibrary`'s alone (the provider's, `ui/plex`). No agent and no ui code
+  `plexlibrary`'s alone (the provider's, `ui/plex`). The Plex server's
+  declaration (ADR-0032) is a second outbound call of the same kind: one
+  `PUT /api/v1/config` through `pkg/plexpush` per PlexServer reconcile (off
+  unless `--plex-library-url`), its answer written to the PlexServer's and
+  PlexLibraries' status. No agent and no ui code
   links `pkg/plexpush`'s client (the ui takes its two provider identifiers). An agent reads Kubernetes through a read-only cache, takes
   its tasks from JetStream and answers in records, on `CLUSTARR_INTAKE` (grab
   candidates, scan observations) and in RPC replies; JetStream's nak and term
