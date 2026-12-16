@@ -28,6 +28,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"golang.org/x/time/rate"
 
@@ -288,6 +289,56 @@ func TestFindMovieWithNoUsableIDReturnsErrUnsupported(t *testing.T) {
 	_, err = c.FindMovie(context.Background(), metadata.ExternalIDs{metadata.KeyMBArtist: "irrelevant"})
 
 	require.ErrorIs(t, err, metadata.ErrUnsupported)
+}
+
+// Resolve answers a movie's TMDB id from its IMDb id (an imdbCSV list
+// names films by IMDb id alone; talos, 2026-12-16), and asks nothing for
+// another kind, a movie that has its TMDB id, or one with no id to find by.
+func TestResolveAnswersAMoviesTMDBIDFromItsIMDbID(t *testing.T) {
+	findBody, err := os.ReadFile("../../../../test/data/metadata/tmdb/find_imdb_tt1375666.json")
+	require.NoError(t, err)
+	notFound, err := os.ReadFile("../../../../test/data/metadata/tmdb/find_imdb_notfound.json")
+	require.NoError(t, err)
+	var asked []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asked = append(asked, r.URL.Path)
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/find/tt1375666":
+			assert.Equal(t, "imdb_id", r.URL.Query().Get("external_source"))
+			_, _ = w.Write(findBody)
+		case "/find/tt9999999":
+			_, _ = w.Write(notFound)
+		default:
+			t.Errorf("unexpected request: %s", r.URL.Path)
+		}
+	}))
+	defer srv.Close()
+	c, err := tmdb.New("test-key", srv.Client(), srv.URL, metadata.NewLimiter(rate.Inf, 1))
+	require.NoError(t, err)
+	ctx := context.Background()
+
+	got, err := c.Resolve(ctx, commonv1.MediaKindMovie, metadata.ExternalIDs{metadata.KeyIMDb: "tt1375666"})
+	require.NoError(t, err)
+	assert.Equal(t, metadata.ExternalIDs{metadata.KeyTMDB: "27205"}, got)
+
+	got, err = c.Resolve(ctx, commonv1.MediaKindMovie, metadata.ExternalIDs{metadata.KeyIMDb: "tt9999999"})
+	require.NoError(t, err, "no movie under the id is no answer, not a failure")
+	assert.Empty(t, got)
+
+	for _, tc := range []struct {
+		kind commonv1.MediaKind
+		ids  metadata.ExternalIDs
+	}{
+		{commonv1.MediaKindSeries, metadata.ExternalIDs{metadata.KeyIMDb: "tt1375666"}},
+		{commonv1.MediaKindMovie, metadata.ExternalIDs{metadata.KeyIMDb: "tt1375666", metadata.KeyTMDB: "27205"}},
+		{commonv1.MediaKindMovie, metadata.ExternalIDs{metadata.KeyMBArtist: "irrelevant"}},
+	} {
+		got, err := c.Resolve(ctx, tc.kind, tc.ids)
+		require.NoError(t, err)
+		assert.Empty(t, got)
+	}
+	assert.Equal(t, []string{"/find/tt1375666", "/find/tt9999999"}, asked, "a series, a movie with its TMDB id and one with no id to find by ask nothing")
 }
 
 func TestMovieRejectsMalformedResponseBodies(t *testing.T) {

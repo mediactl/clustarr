@@ -118,6 +118,15 @@ func BuildRegistryWith(ctx context.Context, c client.Client, providers []catalog
 			reg.Resolvers = append(reg.Resolvers, r)
 		}
 	}
+	// So is a movie provider that resolves (TMDB looks a movie's TMDB id up
+	// by its IMDb id): a Movie is keyed by its TMDB id, and an import list
+	// naming films by IMDb id alone resolved none until it did (talos,
+	// 2026-12-16).
+	for _, m := range reg.Movies {
+		if r, ok := m.(pkgmetadata.IDResolver); ok {
+			reg.Resolvers = append(reg.Resolvers, r)
+		}
+	}
 	return reg, nil
 }
 

@@ -152,13 +152,18 @@ func TestBuildRegistryWiresEveryProviderType(t *testing.T) {
 	require.Equal(t, []string{"audnexus"}, got.audiobooks)
 	require.Equal(t, []string{"comicvine", "mangadex", "metron"}, got.comics, "AniList is never a comic source")
 	require.Equal(t, []string{"coverart", "fanart"}, got.artwork)
-	require.ElementsMatch(t, []string{"metron", "mangadex", "anilist", "kitsu", "animelists", "tvdb"}, got.resolvers)
+	require.ElementsMatch(t, []string{"metron", "mangadex", "anilist", "kitsu", "animelists", "tvdb", "tmdb"}, got.resolvers)
 	require.Equal(t, []string{"hardcover", "metron"}, got.pages, "the two supplementary providers with pages (2026-11-10 design §9.3, §9.4), each the client itself, and no primary")
 	// TheTVDB looks a series' TVDB id up by its IMDb id, last: it fills a gap
 	// the crosswalks leave and never replaces an id they resolve, which an
 	// import list keys its Series by (the owner's MAL list, 2026-10-21).
-	require.Equal(t, "tvdb", got.resolvers[len(got.resolvers)-1])
-	require.Equal(t, reg.Series[0], reg.Resolvers[len(reg.Resolvers)-1], "the series provider's own client")
+	require.Equal(t, "tvdb", got.resolvers[len(got.resolvers)-2])
+	require.Equal(t, reg.Series[0], reg.Resolvers[len(reg.Resolvers)-2], "the series provider's own client")
+	// TMDB looks a movie's TMDB id up by its IMDb id, after them: a Movie is
+	// keyed by its TMDB id, and an imdbCSV list names films by IMDb id alone
+	// (talos, 2026-12-16).
+	require.Equal(t, "tmdb", got.resolvers[len(got.resolvers)-1])
+	require.Equal(t, reg.Movies[0], reg.Resolvers[len(reg.Resolvers)-1], "the movie provider's own client")
 }
 
 // TestBuildRegistryWiresTMDBAsARatingsProviderToo proves the same *tmdb.Client

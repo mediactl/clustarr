@@ -245,15 +245,46 @@ func (c *Client) Movie(ctx context.Context, tmdbID string, region string) (*meta
 
 // FindMovie looks a movie up by external id. A TMDB id delegates to Movie
 // directly; an IMDb or TVDB id goes through TMDB's /find/{external_id}
-// endpoint (external_source=imdb_id or tvdb_id), taking the first
-// movie_results entry and delegating to Movie for the full record. An
+// endpoint (findMovieID), delegating to Movie for the full record. An
 // ExternalIDs carrying none of tmdb/imdb/tvdb is metadata.ErrUnsupported --
 // this client has no other crosswalk to try.
 func (c *Client) FindMovie(ctx context.Context, ids metadata.ExternalIDs) (*metadata.Movie, error) {
 	if tmdbID, ok := ids[metadata.KeyTMDB]; ok {
 		return c.Movie(ctx, tmdbID, "")
 	}
+	tmdbID, err := c.findMovieID(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	return c.Movie(ctx, tmdbID, "")
+}
 
+// Resolve implements metadata.IDResolver: a movie's TMDB id from its IMDb
+// (or TVDB) id, through TMDB's /find. A movie is keyed by its TMDB id, and
+// no other resolver answers it, so a list naming films by IMDb id alone
+// (an imdbCSV list) resolved none of them (talos, 2026-12-16: the Paul
+// Thomas Anderson list, 10 fetched and 0 added). Anything else asks
+// nothing: another kind, a movie that has its TMDB id, or one with neither
+// an IMDb nor a TVDB id. A find with no movie result answers no id.
+func (c *Client) Resolve(ctx context.Context, kind commonv1.MediaKind, ids metadata.ExternalIDs) (metadata.ExternalIDs, error) {
+	if kind != commonv1.MediaKindMovie || ids[metadata.KeyTMDB] != "" {
+		return nil, nil
+	}
+	tmdbID, err := c.findMovieID(ctx, ids)
+	switch {
+	case errors.Is(err, metadata.ErrUnsupported), errors.Is(err, metadata.ErrNotFound):
+		return nil, nil
+	case err != nil:
+		return nil, err
+	}
+	return metadata.ExternalIDs{metadata.KeyTMDB: tmdbID}, nil
+}
+
+// findMovieID is the TMDB id of the movie an IMDb or TVDB id names, by
+// TMDB's /find/{external_id} (external_source=imdb_id or tvdb_id), the
+// first movie_results entry: metadata.ErrUnsupported for neither id,
+// metadata.ErrNotFound for no movie.
+func (c *Client) findMovieID(ctx context.Context, ids metadata.ExternalIDs) (string, error) {
 	var externalID, source string
 	switch {
 	case ids[metadata.KeyIMDb] != "":
@@ -261,7 +292,7 @@ func (c *Client) FindMovie(ctx context.Context, ids metadata.ExternalIDs) (*meta
 	case ids[metadata.KeyTVDB] != "":
 		externalID, source = ids[metadata.KeyTVDB], "tvdb_id"
 	default:
-		return nil, metadata.ErrUnsupported
+		return "", metadata.ErrUnsupported
 	}
 
 	ctx, span := tracing.Start(ctx, "metadata.tmdb.FindMovie")
@@ -270,11 +301,11 @@ func (c *Client) FindMovie(ctx context.Context, ids metadata.ExternalIDs) (*meta
 
 	if err := ctx.Err(); err != nil {
 		tracing.RecordError(span, err)
-		return nil, err
+		return "", err
 	}
 	if err := metadata.Wait(ctx, c.limiter); err != nil {
 		tracing.RecordError(span, err)
-		return nil, err
+		return "", err
 	}
 
 	found, err := c.raw.GetFindByID(externalID, map[string]string{"external_source": source})
@@ -282,16 +313,16 @@ func (c *Client) FindMovie(ctx context.Context, ids metadata.ExternalIDs) (*meta
 		mapped := c.mapError(err)
 		tracing.RecordError(span, mapped)
 		logger.ErrorContext(ctx, "tmdb: find failed", "external_id", externalID, "source", source, "err", mapped)
-		return nil, mapped
+		return "", mapped
 	}
 	if len(found.MovieResults) == 0 {
 		tracing.RecordError(span, metadata.ErrNotFound)
-		return nil, metadata.ErrNotFound
+		return "", metadata.ErrNotFound
 	}
-
-	tmdbID := strconv.FormatInt(found.MovieResults[0].ID, 10)
-	return c.Movie(ctx, tmdbID, "")
+	return strconv.FormatInt(found.MovieResults[0].ID, 10), nil
 }
+
+var _ metadata.IDResolver = (*Client)(nil)
 
 // RatingSources declares which Rating.Source values this client can ever
 // fill (metadata.RatingsProvider), per spec §C.2's table: tmdb, for movies
