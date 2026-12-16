@@ -1,0 +1,25 @@
+# The manager's half of recommendations, against plex-stub.yaml's one
+# Service in its three roles: the Plex server (the PlexUser and PlexSharing
+# reconciler, the section a title is in), plex.tv (the shares) and the Plex
+# deployment's API (the activity feed; the library is posted to it too, as
+# on a cluster with cluster-plex). The token is the plex-token Secret's,
+# --plex-token-secret's default.
+#
+# --recommend-catalog-every: the catalog of candidates is rewritten every
+# ten minutes by default, and a scenario's movies are no candidates until
+# it is; 20 s keeps test/e2e/recommend_test.go inside its budget.
+- op: add
+  path: /spec/template/spec/containers/0/args/-
+  value: --plex-server-url=http://plex-stub.clustarr-system.svc
+- op: add
+  path: /spec/template/spec/containers/0/args/-
+  value: --plex-tv-url=http://plex-stub.clustarr-system.svc
+- op: add
+  path: /spec/template/spec/containers/0/args/-
+  value: --plex-library-url=http://plex-stub.clustarr-system.svc
+- op: add
+  path: /spec/template/spec/containers/0/args/-
+  value: --recommend-every=6h
+- op: add
+  path: /spec/template/spec/containers/0/args/-
+  value: --recommend-catalog-every=20s

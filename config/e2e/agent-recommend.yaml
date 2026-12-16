@@ -1,0 +1,116 @@
+# agent-recommend -- the recommend domain (agent --domain=recommend, the
+# recommender service design, 2026-12-16): a person's turn with the model
+# and the settling of their rows with none. Optional, so it is no row of
+# config/manager; the chart renders it from agents.recommend. One replica,
+# one turn at a time. It reads no Kubernetes object and no library row and
+# mounts no /data: its ServiceAccount is bound to no role. The model is
+# llm-stub.yaml's, and what it reads the manager writes
+# (manager-recommend-e2e-patch.yaml).
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: agent-recommend
+  namespace: clustarr-system
+  labels:
+    app.kubernetes.io/name: clustarr
+    app.kubernetes.io/part-of: clustarr
+    app.kubernetes.io/component: agent-recommend
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: agent-recommend
+  namespace: clustarr-system
+  labels:
+    app.kubernetes.io/name: clustarr
+    app.kubernetes.io/part-of: clustarr
+    app.kubernetes.io/component: agent-recommend
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/component: agent-recommend
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: clustarr
+        app.kubernetes.io/part-of: clustarr
+        app.kubernetes.io/component: agent-recommend
+    spec:
+      serviceAccountName: agent-recommend
+      # The chart's: recommend-build's turn is abandoned at shutdown and
+      # redelivered, so the grace covers the settle consumer alone.
+      terminationGracePeriodSeconds: 85
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: agent-recommend
+          image: ghcr.io/mediactl/clustarr/native:dev
+          imagePullPolicy: IfNotPresent
+          command: ["/usr/bin/agent"]
+          args: ["--domain=recommend", "--llm-url=http://llm-stub.clustarr-system.svc", "--llm-model=e2e"]
+          env:
+            - name: NATS_URL
+              value: nats://nats.clustarr-system.svc:4222
+            - name: CLUSTARR_S3_ENDPOINT
+              value: http://seaweedfs-s3.clustarr-system.svc:8333
+            - name: POD_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            - name: POD_NAMESPACE
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.namespace
+            - name: NODE_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: spec.nodeName
+          ports:
+            - name: metrics
+              containerPort: 8443
+              protocol: TCP
+            - name: health
+              containerPort: 8081
+              protocol: TCP
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: health
+            initialDelaySeconds: 15
+            periodSeconds: 20
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: health
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          resources:
+            requests:
+              cpu: 10m
+              memory: 48Mi
+            limits:
+              cpu: 500m
+              memory: 256Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+            - name: logging
+              mountPath: /etc/clustarr
+              readOnly: true
+      volumes:
+        # readOnlyRootFilesystem: true, so /tmp has to be a volume.
+        - name: tmp
+          emptyDir: {}
+        - name: logging
+          configMap:
+            name: clustarr-logging

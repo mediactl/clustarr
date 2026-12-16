@@ -1,0 +1,570 @@
+//go:build e2e
+
+/*
+Copyright 2026 The Clustarr Authors.
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License
+along with this program.  If not, see <https://www.gnu.org/licenses/>.
+*/
+
+package e2e
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"path"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/require"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	catalogv1alpha1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
+	"github.com/mediactl/clustarr/pkg/busconn"
+	"github.com/mediactl/clustarr/pkg/events"
+	"github.com/mediactl/clustarr/pkg/plex/sharing/sharingtest"
+	"github.com/mediactl/clustarr/pkg/plexpush"
+	"github.com/mediactl/clustarr/pkg/recommend"
+	"github.com/mediactl/clustarr/pkg/recommend/signals"
+	llmstub "github.com/mediactl/clustarr/test/fixtures/llm/stub"
+	plexstub "github.com/mediactl/clustarr/test/fixtures/plex/stub"
+	"github.com/mediactl/clustarr/test/fixtures/tmdbstub"
+)
+
+// The recommender's scenario (the recommender service design, 2026-12-16,
+// phases 1 to 3), on real controllers, a real recommend agent and real
+// NATS, with config/e2e's plex-stub for everything Plex-shaped and llm-stub
+// for the model:
+//
+//   - the library is two of tmdbstub's families: eighteen Orbit films, of
+//     which the owner played and rated two, and three Valley films;
+//   - the manager's feed reads those plays from the Plex deployment's
+//     activity route and writes the owner's signals;
+//   - its catalog pass writes each film as a candidate, in the Plex section
+//     the Plex server holds it in, by the Plex id the metadata agent
+//     resolved;
+//   - a PlexCollection with spec.recommended has the scheduler publish the
+//     owner's turn; the agent takes it with the model, which calls a tool
+//     of the agent's MCP server and then answers the schema;
+//   - the keeper applies the picks as the collection's members, makes a
+//     collection for each row formed beside it and labels them all for the
+//     owner alone;
+//   - and the users controller excludes that label on the share of the one
+//     other person, at plex.tv.
+//
+// What it cannot show is Plex hiding a labelled collection from a share
+// that excludes the label: there is no Plex here. That was read on a live
+// server (docs/claude/status.md).
+const (
+	// recOwnerAccount is the owner's plex.tv id as sharingtest's plex.tv
+	// answers it, and so the account the owner's rows are labelled for.
+	recOwnerAccount = 1
+	recFriendID     = 4242
+	recFriendShare  = 77
+	recFriend       = "e2e-friend"
+	// recSeeds are how many Orbit films the owner played, recOrbit how many
+	// Orbit films the library holds and recValley how many Valley films.
+	recSeeds  = 2
+	recOrbit  = 18
+	recValley = 3
+	// recLimit is the collection's limit and recRows its rows: Top picks
+	// and what forms beside it.
+	recLimit = 4
+	recRows  = 3
+)
+
+func TestRecommendedRowsAreChosenForTheirPersonAlone(t *testing.T) {
+	// Longer than scenarioTimeout: twenty-one films are scanned and probed,
+	// and then four periodic passes take their turn (the feed's 30 s, the
+	// catalog's 20 s, the scheduler's 30 s and the keeper's two minutes,
+	// twice: the members, then the rows).
+	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Minute)
+	defer cancel()
+	requireFixtureService(ctx, t, "plex-stub")
+	requireFixtureService(ctx, t, "llm-stub")
+
+	plexURL, stopPlex := portForwardService(ctx, t, "plex-stub", 80)
+	defer stopPlex()
+	llmURL, stopLLM := portForwardService(ctx, t, "llm-stub", 80)
+	defer stopLLM()
+	natsBase, stopNATS := portForwardService(ctx, t, "nats", 4222)
+	defer stopNATS()
+	bus, nc, err := busconn.Connect(strings.Replace(natsBase, "http://", "nats://", 1), "e2e-recommend")
+	require.NoError(t, err)
+	defer nc.Close()
+	defer func() { _ = bus.Close() }()
+
+	sweepRecommendLeftovers(ctx, t)
+
+	// What an earlier run or scenario left the stubs with is not this one's.
+	stubDo(ctx, t, http.MethodPut, plexURL+"/_stub/users", []sharingtest.User{}, nil)
+	stubDo(ctx, t, http.MethodPut, plexURL+"/_stub/activity", plexpush.ActivityPage{}, nil)
+	stubDo(ctx, t, http.MethodDelete, llmURL+"/_stub/requests", nil, nil)
+	t.Cleanup(func() {
+		c, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		_ = stubTry(c, http.MethodPut, plexURL+"/_stub/users", []sharingtest.User{}, nil)
+		_ = stubTry(c, http.MethodPut, plexURL+"/_stub/activity", plexpush.ActivityPage{}, nil)
+	})
+
+	// ---- the library: twenty-one films with a file each ----
+	var ids []int64
+	for i := range recOrbit {
+		ids = append(ids, tmdbstub.FamilyFirst+int64(i))
+	}
+	for i := range recValley {
+		ids = append(ids, tmdbstub.FamilyFirst+tmdbstub.FamilySize+int64(i))
+	}
+	seeds := ids[:recSeeds]
+	rf := newRootFolder(ctx, t, "e2e-rec-rf", catalogv1alpha1.RootFolderKindMovie, "movies")
+	root := rf.Spec.Path
+	for _, id := range ids {
+		title := tmdbstub.FamilyTitle(id)
+		year := tmdbstub.FamilyYear(id)
+		folder := fmt.Sprintf("%s (%d) {tmdb-%d}", title, year, id)
+		file := fmt.Sprintf("%s.%d.1080p.BluRay.x264-GROUP.mkv", strings.ReplaceAll(title, " ", "."), year)
+		plantMedia(t, hostPath(path.Join(root, folder, file)))
+	}
+	scan := runScan(ctx, t, rf, catalogv1alpha1.ScanModeFull)
+	require.EqualValues(t, len(ids), scan.Status.FilesMatched,
+		"every planted film should have been attributed; unmatched=%+v", scan.Status.Unmatched)
+
+	// The Movies the scan made, by TMDB id, found through their files.
+	movieOf := map[int64]string{}
+	tmdbOf := map[string]int64{}
+	for _, mf := range waitForMediaFileCount(ctx, t, root, len(ids)) {
+		m := requireMovie(ctx, t, mf.Spec.MediaRef.Name)
+		movieOf[m.Spec.TmdbID], tmdbOf[m.Name] = m.Name, m.Spec.TmdbID
+		cleanupUnlessFailed(t, func() { deleteMovieAndWait(t, &m) })
+	}
+	require.Len(t, movieOf, len(ids), "one Movie for each planted film")
+
+	// Each has its file, and the Plex id the metadata agent resolved at
+	// the plex MetadataProvider: the feed finds a play's title by it and
+	// the catalog its Plex section.
+	waitFor(t, ctx, 6*time.Minute, "every film has a file and a Plex id", func(ctx context.Context) (bool, error) {
+		for id, name := range movieOf {
+			var m catalogv1alpha1.Movie
+			if err := k8sClient.Get(ctx, client.ObjectKey{Namespace: Namespace, Name: name}, &m); err != nil {
+				return false, nil //nolint:nilerr // keep polling
+			}
+			if !m.Status.HasFile || m.Status.Metadata == nil {
+				return false, nil
+			}
+			if got, want := "plex://movie/"+m.Status.Metadata.ExternalIDs["plex"], plexstub.MovieGUID(id); got != want {
+				return false, nil
+			}
+		}
+		return true, nil
+	})
+
+	// ---- the people: the owner, and one friend with a share ----
+	stubDo(ctx, t, http.MethodPut, plexURL+"/_stub/users", []sharingtest.User{{
+		ID: recFriendID, Username: recFriend, Email: recFriend + "@example.com", Title: recFriend,
+		Shares: []sharingtest.Share{{ID: recFriendShare, Machine: sharingtest.Machine}},
+	}}, nil)
+	sharing := &catalogv1alpha1.PlexSharing{ObjectMeta: metav1.ObjectMeta{Name: uniqueName("e2e-rec-sharing"), Namespace: Namespace}}
+	require.NoError(t, k8sClient.Create(ctx, sharing))
+	cleanupUnlessFailed(t, func() { _ = k8sClient.Delete(context.Background(), sharing) })
+	friend := &catalogv1alpha1.PlexUser{
+		ObjectMeta: metav1.ObjectMeta{Name: uniqueName("e2e-rec-friend"), Namespace: Namespace},
+		Spec: catalogv1alpha1.PlexUserSpec{
+			Account: recFriend,
+			Share:   catalogv1alpha1.PlexShare{Libraries: []string{"Movies", "TV"}},
+		},
+	}
+	require.NoError(t, k8sClient.Create(ctx, friend))
+	cleanupUnlessFailed(t, func() { _ = k8sClient.Delete(context.Background(), friend) })
+	waitFor(t, ctx, 3*time.Minute, "the PlexSharing names the owner and the friend is Active", func(ctx context.Context) (bool, error) {
+		var s catalogv1alpha1.PlexSharing
+		var u catalogv1alpha1.PlexUser
+		if err := k8sClient.Get(ctx, client.ObjectKeyFromObject(sharing), &s); err != nil {
+			return false, nil //nolint:nilerr // keep polling
+		}
+		if err := k8sClient.Get(ctx, client.ObjectKeyFromObject(friend), &u); err != nil {
+			return false, nil //nolint:nilerr // keep polling
+		}
+		return s.Status.OwnerID == recOwnerAccount && u.Status.State == catalogv1alpha1.PlexUserActive && u.Status.ID == recFriendID, nil
+	}, describePlexUser(client.ObjectKeyFromObject(friend)))
+
+	// ---- what the owner did: played and rated the seeds ----
+	now := time.Now()
+	var page plexpush.ActivityPage
+	for i, id := range seeds {
+		at := now.Add(-time.Duration(48-24*i) * time.Hour).Unix()
+		ten := 10.0
+		page.Views = append(page.Views, plexpush.ActivityView{
+			ID: int64(i + 1), Account: 1, GUID: plexstub.MovieGUID(id), Type: plexpush.ActivityTypeMovie,
+			Season: -1, Episode: -1, ViewedAt: at,
+		})
+		page.Settings = append(page.Settings, plexpush.ActivitySetting{
+			Account: 1, GUID: plexstub.MovieGUID(id), Type: plexpush.ActivityTypeMovie, Season: -1, Episode: -1,
+			Rating: &ten, RatedAt: at, Duration: 6_000_000, ViewCount: 1, LastViewedAt: at, ChangedAt: at,
+		})
+	}
+	stubDo(ctx, t, http.MethodPut, plexURL+"/_stub/activity", page, nil)
+
+	// The feed read it (every 30 s) and wrote the owner's record with both
+	// films as the library's own titles.
+	sig := bus.KV(events.BucketRecommendSignals)
+	waitFor(t, ctx, 3*time.Minute, "the owner's signals hold the two films they played", func(ctx context.Context) (bool, error) {
+		rec, ok, err := signals.Read(ctx, sig, recOwnerAccount)
+		if err != nil || !ok {
+			return false, nil //nolint:nilerr // keep polling
+		}
+		var got []int64
+		for _, e := range rec.Entries {
+			got = append(got, e.TmdbID)
+		}
+		slices.Sort(got)
+		return rec.Owner && rec.Managed && slices.Equal(got, seeds), nil
+	})
+
+	// The catalog pass (every 20 s here) wrote every film as a candidate
+	// on the server, in the section the Plex server answered.
+	cat := bus.KV(events.BucketRecommendCatalog)
+	waitFor(t, ctx, 3*time.Minute, "every film is a candidate in the catalog", func(ctx context.Context) (bool, error) {
+		for _, id := range ids {
+			e, err := cat.Get(ctx, recommend.CatalogKey(recommend.KindMovie, id))
+			if err != nil {
+				return false, nil //nolint:nilerr // keep polling
+			}
+			var title recommend.Title
+			if err := json.Unmarshal(e.Value, &title); err != nil {
+				return false, err
+			}
+			if !title.OnServer || title.Section != "Movies" || !slices.Contains(title.Keywords, tmdbstub.FamilyTrait(id)) {
+				return false, nil
+			}
+		}
+		return true, nil
+	})
+
+	// ---- the collection ----
+	pc := &catalogv1alpha1.PlexCollection{
+		ObjectMeta: metav1.ObjectMeta{Name: uniqueName("e2e-rec"), Namespace: Namespace},
+		Spec: catalogv1alpha1.PlexCollectionSpec{
+			Library: "Movies", ItemType: catalogv1alpha1.PlexItemMovie, Title: "Recommended for the owner",
+			Recommended: &catalogv1alpha1.PlexRecommended{Limit: recLimit, Rows: recRows},
+		},
+	}
+	require.NoError(t, k8sClient.Create(ctx, pc))
+	cleanupUnlessFailed(t, func() { _ = k8sClient.Delete(context.Background(), pc) })
+	label := recommend.RowLabel(recOwnerAccount)
+
+	// The turn: published by the scheduler (every 30 s), taken by the
+	// agent with the model, applied by the keeper (every 2 minutes).
+	var live catalogv1alpha1.PlexCollection
+	waitFor(t, ctx, 8*time.Minute, "the collection has the model's picks as members", func(ctx context.Context) (bool, error) {
+		if err := k8sClient.Get(ctx, client.ObjectKeyFromObject(pc), &live); err != nil {
+			return false, nil //nolint:nilerr // keep polling
+		}
+		return live.Spec.Members != nil && len(live.Spec.Members.Items) > 0 && slices.Contains(live.Spec.Labels, label), nil
+	}, describeRecommended(ctx, bus, client.ObjectKeyFromObject(pc), llmURL))
+
+	// The members are films the owner has not played, each with a file,
+	// and they are what the agent wrote as the picks.
+	require.LessOrEqual(t, len(live.Spec.Members.Items), recLimit)
+	var memberIDs []int64
+	for _, m := range live.Spec.Members.Items {
+		require.Equal(t, "Movie", m.Kind)
+		mv := requireMovie(ctx, t, m.Name)
+		require.True(t, mv.Status.HasFile, "the member %s has no file", m.Name)
+		require.NotContains(t, seeds, mv.Spec.TmdbID, "%s was played by the owner and is recommended to them", m.Name)
+		memberIDs = append(memberIDs, mv.Spec.TmdbID)
+	}
+	picks := readPicks(ctx, t, bus, string(live.UID))
+	var pickIDs []int64
+	for _, p := range picks.Picks {
+		pickIDs = append(pickIDs, p.TmdbID)
+	}
+	require.ElementsMatch(t, pickIDs, memberIDs, "the members are not the picks the agent wrote")
+	require.EqualValues(t, recOwnerAccount, picks.Account)
+	require.Equal(t, []string{label}, live.Spec.Labels, "the collection is labelled for the owner alone")
+
+	// The model was asked as designed: with tools on it called one of the
+	// agent's MCP tools, the tool answered from the catalog the manager
+	// wrote, and then it answered the top ask's schema. The tool's answer
+	// is either a film by name or, when the ask had shown every one it
+	// found already, their count: every film with a file that the owner
+	// has not played.
+	shown := fmt.Sprintf("%d already shown", len(ids)-recSeeds)
+	var asked []llmstub.Entry
+	stubDo(ctx, t, http.MethodGet, llmURL+"/_stub/requests", nil, &asked)
+	var called, answered, committed bool
+	for _, e := range asked {
+		switch {
+		case e.Case == llmstub.CaseExploreCall && strings.HasPrefix(e.ToolCall, "search_library "):
+			called = true
+		case e.Case == llmstub.CaseCommit && e.SchemaName == "shelf_top":
+			committed = true
+		}
+		for _, r := range e.ToolResults {
+			if strings.Contains(r, "Fixture") || strings.Contains(r, shown) {
+				answered = true
+			}
+		}
+	}
+	require.True(t, called, "the model never called search_library: %+v", asked)
+	require.True(t, answered, "no tool result named a film of the library or counted them (%s): %+v", shown, asked)
+	require.True(t, committed, "the model was never asked for the top ask's answer: %+v", asked)
+
+	// ---- the rows beside it ----
+	// Three rows are declared: Top picks, Up next, and one panel. Up next
+	// is what is most alike to what the owner just played; the panel is a
+	// film the owner rated and what is alike to it, which needs
+	// rows.PanelMinNew films nobody has claimed: sixteen Orbit films are
+	// unplayed, fewer Top picks and Up next. The keeper makes each a
+	// collection of its own.
+	var formed []catalogv1alpha1.PlexRecommendedRow
+	waitFor(t, ctx, 5*time.Minute, "Up next and a panel each have a collection of their own", func(ctx context.Context) (bool, error) {
+		if err := k8sClient.Get(ctx, client.ObjectKeyFromObject(pc), &live); err != nil {
+			return false, nil //nolint:nilerr // keep polling
+		}
+		if live.Status.Recommended == nil {
+			return false, nil
+		}
+		formed = formed[:0]
+		var next, panel bool
+		for _, r := range live.Status.Recommended.Rows {
+			if r.Collection == "" {
+				continue
+			}
+			switch recommend.RowKind(r.Kind) {
+			case recommend.RowNext:
+				next = true
+			case recommend.RowSeed, recommend.RowPool:
+				panel = true
+			default:
+				continue
+			}
+			formed = append(formed, r)
+		}
+		return next && panel, nil
+	}, describeRecommended(ctx, bus, client.ObjectKeyFromObject(pc), llmURL))
+	inRow := map[int64]string{}
+	for _, row := range formed {
+		var child catalogv1alpha1.PlexCollection
+		require.NoError(t, k8sClient.Get(ctx, client.ObjectKey{Namespace: Namespace, Name: row.Collection}, &child))
+		require.Equal(t, []string{label}, child.Spec.Labels, "the collection of row %s is labelled for the owner alone", row.Key)
+		require.True(t, slices.ContainsFunc(child.OwnerReferences, func(o metav1.OwnerReference) bool { return o.UID == live.UID }),
+			"the collection of row %s is not owned by the collection it is a row of", row.Key)
+		require.NotNil(t, child.Spec.Members)
+		require.GreaterOrEqual(t, len(child.Spec.Members.Items), recommend.MinRowPicks, "row %s", row.Key)
+		for _, m := range child.Spec.Members.Items {
+			id := tmdbOf[m.Name]
+			require.NotZero(t, id, "row %s holds %s, which is not one of the scenario's films", row.Key, m.Name)
+			require.NotContains(t, seeds, id, "row %s holds a film the owner played", row.Key)
+			require.NotContains(t, memberIDs, id, "row %s holds a film that is on Top picks", row.Key)
+			require.Empty(t, inRow[id], "rows %s and %s both hold %s", row.Key, inRow[id], m.Name)
+			inRow[id] = row.Key
+		}
+		t.Logf("row %s (%s, %q): %d films in %s", row.Key, row.Kind, row.Title, len(child.Spec.Members.Items), child.Name)
+	}
+
+	// The panel was the model's to fill: the near ask's schema named the
+	// film it is for, and the model answered a panel for it.
+	asked = nil
+	stubDo(ctx, t, http.MethodGet, llmURL+"/_stub/requests", nil, &asked)
+	require.True(t, slices.ContainsFunc(asked, func(e llmstub.Entry) bool {
+		return e.Case == llmstub.CaseCommit && e.SchemaName == "shelf_near" &&
+			(strings.Contains(e.Content, `"seed"`) || strings.Contains(e.Content, `"pool"`))
+	}), "the model was never asked to fill a panel: %+v", asked)
+
+	// ---- nobody else sees them ----
+	// The users controller excluded the owner's label on the friend's
+	// share, at plex.tv, for both library types.
+	waitFor(t, ctx, 3*time.Minute, "the friend's share excludes the owner's label", func(ctx context.Context) (bool, error) {
+		var u catalogv1alpha1.PlexUser
+		if err := k8sClient.Get(ctx, client.ObjectKeyFromObject(friend), &u); err != nil {
+			return false, nil //nolint:nilerr // keep polling
+		}
+		return slices.Contains(u.Status.ExcludedLabels, label), nil
+	}, describePlexUser(client.ObjectKeyFromObject(friend)))
+	type write struct {
+		Method string `json:"method"`
+		Path   string `json:"path"`
+		Body   string `json:"body"`
+	}
+	var state struct {
+		Writes        []write `json:"writes"`
+		ActivityReads int     `json:"activityReads"`
+	}
+	stubDo(ctx, t, http.MethodGet, plexURL+"/_stub/state", nil, &state)
+	told := slices.ContainsFunc(state.Writes, func(w write) bool {
+		return w.Method == http.MethodPost && w.Path == fmt.Sprintf("/api/v2/shared_servers/%d", recFriendShare) &&
+			strings.Contains(w.Body, "label!="+label)
+	})
+	require.True(t, told, "plex.tv was never told to exclude %s on the friend's share: %+v", label, state.Writes)
+	require.Positive(t, state.ActivityReads)
+}
+
+// readPicks is the picks the agent wrote for the collection with uid.
+func readPicks(ctx context.Context, t *testing.T, bus events.Bus, uid string) recommend.Picks {
+	t.Helper()
+	e, err := bus.KV(events.BucketRecommend).Get(ctx, uid)
+	require.NoError(t, err, "the picks of collection %s", uid)
+	var p recommend.Picks
+	require.NoError(t, json.Unmarshal(e.Value, &p))
+	return p
+}
+
+// stubDo sends in as JSON to a stub's control route and decodes the answer
+// into out; nil skips either.
+func stubDo(ctx context.Context, t *testing.T, method, url string, in, out any) {
+	t.Helper()
+	require.NoError(t, stubTry(ctx, method, url, in, out), "%s %s", method, url)
+}
+
+func stubTry(ctx context.Context, method, url string, in, out any) error {
+	var body io.Reader
+	if in != nil {
+		b, err := json.Marshal(in)
+		if err != nil {
+			return err
+		}
+		body = bytes.NewReader(b)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, url, body)
+	if err != nil {
+		return err
+	}
+	if in != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	b, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
+	if err != nil {
+		return err
+	}
+	if resp.StatusCode/100 != 2 {
+		return fmt.Errorf("status %d: %s", resp.StatusCode, bytes.TrimSpace(b))
+	}
+	if out == nil {
+		return nil
+	}
+	return json.Unmarshal(b, out)
+}
+
+// describePlexUser prints a PlexUser's status for a failed wait.
+func describePlexUser(key client.ObjectKey) func() string {
+	return func() string {
+		var u catalogv1alpha1.PlexUser
+		if err := k8sClient.Get(context.Background(), key, &u); err != nil {
+			return fmt.Sprintf("PlexUser %s: %v", key.Name, err)
+		}
+		out := fmt.Sprintf("PlexUser %s: state=%s id=%d excludedLabels=%v", key.Name, u.Status.State, u.Status.ID, u.Status.ExcludedLabels)
+		for _, c := range u.Status.Conditions {
+			out += fmt.Sprintf("\n    condition %s=%s reason=%s message=%q", c.Type, c.Status, c.Reason, c.Message)
+		}
+		return out
+	}
+}
+
+// describeRecommended prints what a failed wait on a recommended collection
+// needs: the collection, the picks the agent wrote for it, and what the
+// model was asked.
+func describeRecommended(ctx context.Context, bus events.Bus, key client.ObjectKey, llmURL string) func() string {
+	return func() string {
+		var pc catalogv1alpha1.PlexCollection
+		if err := k8sClient.Get(context.Background(), key, &pc); err != nil {
+			return fmt.Sprintf("PlexCollection %s: %v", key.Name, err)
+		}
+		members := 0
+		if pc.Spec.Members != nil {
+			members = len(pc.Spec.Members.Items)
+		}
+		out := fmt.Sprintf("PlexCollection %s: members=%d labels=%v status.recommended=%+v", key.Name, members, pc.Spec.Labels, pc.Status.Recommended)
+		c, cancel := context.WithTimeout(context.WithoutCancel(ctx), 20*time.Second)
+		defer cancel()
+		switch e, err := bus.KV(events.BucketRecommend).Get(c, string(pc.UID)); {
+		case errors.Is(err, events.ErrKeyNotFound):
+			out += "\n    picks: none written"
+		case err != nil:
+			out += fmt.Sprintf("\n    picks: %v", err)
+		default:
+			out += fmt.Sprintf("\n    picks: %s", e.Value)
+		}
+		var asked []llmstub.Entry
+		if err := stubTry(c, http.MethodGet, llmURL+"/_stub/requests", nil, &asked); err != nil {
+			out += fmt.Sprintf("\n    model requests: %v", err)
+		}
+		for _, e := range asked {
+			out += fmt.Sprintf("\n    model: %s schema=%q tools=%d call=%q results=%d", e.Case, e.SchemaName, len(e.Tools), e.ToolCall, len(e.ToolResults))
+		}
+		return out
+	}
+}
+
+// sweepRecommendLeftovers deletes what an earlier failed run of this
+// scenario left. A failing scenario tears nothing down
+// (cleanupUnlessFailed), and unlike the rest of the suite this one's
+// objects do collide with the next run's: its films carry the fixture
+// family's TMDB ids, so a scan attributes a newly planted file to the
+// Movie that already has the id, under the root folder of the run before;
+// its PlexUser names the one friend; and a recommended collection left
+// behind is given the owner's picks beside the new one (kind, 2026-12-16:
+// the run after a failed one found its films already there).
+func sweepRecommendLeftovers(ctx context.Context, t *testing.T) {
+	t.Helper()
+	left := func(name string) bool { return strings.HasPrefix(name, "e2e-rec-") }
+
+	var cols catalogv1alpha1.PlexCollectionList
+	require.NoError(t, k8sClient.List(ctx, &cols, client.InNamespace(Namespace)))
+	for i := range cols.Items {
+		if left(cols.Items[i].Name) {
+			_ = k8sClient.Delete(ctx, &cols.Items[i])
+		}
+	}
+	var users catalogv1alpha1.PlexUserList
+	require.NoError(t, k8sClient.List(ctx, &users, client.InNamespace(Namespace)))
+	for i := range users.Items {
+		if left(users.Items[i].Name) {
+			_ = k8sClient.Delete(ctx, &users.Items[i])
+		}
+	}
+	var sharings catalogv1alpha1.PlexSharingList
+	require.NoError(t, k8sClient.List(ctx, &sharings, client.InNamespace(Namespace)))
+	for i := range sharings.Items {
+		if left(sharings.Items[i].Name) {
+			_ = k8sClient.Delete(ctx, &sharings.Items[i])
+		}
+	}
+	var roots catalogv1alpha1.RootFolderList
+	require.NoError(t, k8sClient.List(ctx, &roots, client.InNamespace(Namespace)))
+	for i := range roots.Items {
+		if left(roots.Items[i].Name) {
+			_ = k8sClient.Delete(ctx, &roots.Items[i])
+		}
+	}
+	var movies catalogv1alpha1.MovieList
+	require.NoError(t, k8sClient.List(ctx, &movies, client.InNamespace(Namespace)))
+	for i := range movies.Items {
+		if id := movies.Items[i].Spec.TmdbID; id >= tmdbstub.FamilyFirst && id <= tmdbstub.FamilyLast {
+			t.Logf("deleting %s, left with the fixture's TMDB id %d by an earlier run", movies.Items[i].Name, id)
+			deleteMovieAndWait(t, &movies.Items[i])
+		}
+	}
+}

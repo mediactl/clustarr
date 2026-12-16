@@ -177,6 +177,11 @@ type Options struct {
 	// writes each person's history for llm lists and recommended
 	// collections, whose keeper runs beside it. 0 runs neither.
 	RecommendEvery time.Duration
+	// RecommendCatalogEvery is --recommend-catalog-every: the period of the
+	// pass that writes the library's titles for the recommend agent
+	// (controller.CatalogEvery when zero). A title that came since the last
+	// pass is no candidate until the next.
+	RecommendCatalogEvery time.Duration
 
 	// NotifySecret is --notify-secret: the Secret in --namespace whose
 	// NotifySecretKey (--notify-secret-key) holds the webhook's address the

@@ -73,6 +73,7 @@ func addRecommend(mgr ctrl.Manager, bus events.Bus, o Options) error {
 		Extended:  extended,
 		Catalog:   bus.KV(events.BucketRecommendCatalog),
 		Placer:    &collection.Placer{Plex: &sharing.Server{BaseURL: o.PlexServerURL, Token: plexToken(mgr, o)}},
+		Every:     o.RecommendCatalogEvery,
 	}
 	due := &controller.Due{Bus: bus, Signals: sig, Collections: keeper, Keeper: keeper, Ready: catalog.Ready}
 	feed := &controller.Feed{

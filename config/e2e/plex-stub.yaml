@@ -1,0 +1,111 @@
+# The in-cluster fixture for everything Plex-shaped the recommender reaches
+# (test/fixtures/plex/stub), one Service in four roles: plex.tv's sharing
+# API (--plex-tv-url), the Plex server (--plex-server-url), the Plex
+# deployment's own API with its activity route (--plex-library-url), all
+# three set on the manager by manager-recommend-e2e-patch.yaml, and Plex's
+# metadata service, which the plex MetadataProvider below names. Every role
+# but the last takes the token in the plex-token Secret below, which is
+# sharingtest.Token: the manager reads it as --plex-token-secret's default
+# name and the metadata agent through the provider's secretRef.
+#
+# The plex MetadataProvider is what gives a Movie its Plex id
+# (status.metadata.externalIDs.plex), by which the activity feed finds the
+# library's title for a play and the catalog its Plex section. The stub
+# knows every movie by its TMDB id and no show.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: plex-stub
+  namespace: clustarr-system
+  labels:
+    app.kubernetes.io/name: clustarr
+    app.kubernetes.io/part-of: clustarr
+    app.kubernetes.io/component: plex-stub
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/component: plex-stub
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: clustarr
+        app.kubernetes.io/part-of: clustarr
+        app.kubernetes.io/component: plex-stub
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: plex-stub
+          image: ghcr.io/mediactl/clustarr/e2e-fixtures:dev
+          imagePullPolicy: IfNotPresent
+          args: ["plex-stub", "--addr=:8080"]
+          ports:
+            - name: http
+              containerPort: 8080
+              protocol: TCP
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 1
+            periodSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              cpu: 100m
+              memory: 64Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: plex-stub
+  namespace: clustarr-system
+  labels:
+    app.kubernetes.io/name: clustarr
+    app.kubernetes.io/part-of: clustarr
+    app.kubernetes.io/component: plex-stub
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/component: plex-stub
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+      protocol: TCP
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: plex-token
+  namespace: clustarr-system
+stringData:
+  token: owner-token
+---
+apiVersion: catalog.clustarr.io/v1alpha1
+kind: MetadataProvider
+metadata:
+  name: plex
+  namespace: clustarr-system
+spec:
+  type: plex
+  enabled: true
+  secretRef:
+    name: plex-token
+  baseURL: http://plex-stub.clustarr-system.svc
