@@ -68,6 +68,9 @@ type Similar struct {
 	TmdbID     int64  `json:"tmdbID,omitempty"`
 	TvdbID     int64  `json:"tvdbID,omitempty"`
 	MBArtistID string `json:"mbArtistID,omitempty"`
+	// Poster is the provider's poster URL, which a recommendation card
+	// shows; "" for none.
+	Poster string `json:"poster,omitempty"`
 }
 
 // Doc is one item's document.
@@ -171,7 +174,7 @@ func fromSimilar(similar []metadata.SimilarRef) []Similar {
 		if len(out) >= MaxSimilar {
 			break
 		}
-		ref := Similar{Title: s.Title, Year: s.Year, MBArtistID: s.IDs[metadata.KeyMBArtist]}
+		ref := Similar{Title: s.Title, Year: s.Year, MBArtistID: s.IDs[metadata.KeyMBArtist], Poster: s.Poster}
 		ref.TmdbID, _ = strconv.ParseInt(s.IDs[metadata.KeyTMDB], 10, 64)
 		ref.TvdbID, _ = strconv.ParseInt(s.IDs[metadata.KeyTVDB], 10, 64)
 		out = append(out, ref)

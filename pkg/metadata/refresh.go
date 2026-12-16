@@ -262,6 +262,12 @@ func stateTTL(kind commonv1.MediaKind, state string) time.Duration {
 //	   translated to the US television scale (2026-11-27): 210 of 752
 //	   series had no rating, 168 of them anime, where TMDB had a US one
 //	   for 158 and another country's for 45 more.
+//	Series 11, Movie 10: the titles TMDB recommends beside an item carry
+//	   their posters into its extended document, which a recommendation
+//	   card shows (2026-12-16, owner: "Continue with the posters"); a
+//	   Series also gains TMDB's tv recommendations at once, which the
+//	   recommendations draw a person's TV candidates from, instead of at a
+//	   refresh up to 30 days away.
 func SchemaVersion(kind commonv1.MediaKind) int32 {
 	if v, ok := schemaVersions[kind]; ok {
 		return v
@@ -276,7 +282,8 @@ const sharedSchemaVersion int32 = 9
 // schemaVersions is the version of each kind that has moved on from
 // sharedSchemaVersion.
 var schemaVersions = map[commonv1.MediaKind]int32{
-	commonv1.MediaKindSeries: 10,
+	commonv1.MediaKindSeries: 11,
+	commonv1.MediaKindMovie:  10,
 }
 
 // RefreshPurpose is the events.MsgIDForObject purpose of a kind item's

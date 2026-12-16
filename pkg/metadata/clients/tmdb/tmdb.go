@@ -583,6 +583,9 @@ func mapRecommendations(d *rawtmdb.MovieDetails) []metadata.SimilarRef {
 		if y, ok := parseYear(r.ReleaseDate); ok {
 			ref.Year = y
 		}
+		if r.PosterPath != "" {
+			ref.Poster = posterBaseURL + r.PosterPath
+		}
 		out = append(out, ref)
 	}
 	return out
@@ -686,6 +689,9 @@ func (c *Client) SeriesExtras(ctx context.Context, ids metadata.ExternalIDs) (me
 			ref := metadata.SimilarRef{Title: r.Name, IDs: metadata.ExternalIDs{metadata.KeyTMDB: strconv.FormatInt(r.ID, 10)}}
 			if y, ok := parseYear(r.FirstAirDate); ok {
 				ref.Year = y
+			}
+			if r.PosterPath != "" {
+				ref.Poster = posterBaseURL + r.PosterPath
 			}
 			out.Similar = append(out.Similar, ref)
 		}

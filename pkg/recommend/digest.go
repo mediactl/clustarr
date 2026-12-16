@@ -51,7 +51,7 @@ func Digest(t Task) string {
 	cs := slices.Clone(t.Candidates)
 	slices.SortFunc(cs, func(x, y Candidate) int { return strings.Compare(x.Key(), y.Key()) })
 	for _, c := range cs {
-		write("c", c.Key(), strconv.FormatBool(c.InLibrary), c.Title, strconv.Itoa(int(c.Year)), strings.Join(c.Because, "\x1f"))
+		write("c", c.Key(), strconv.FormatBool(c.InLibrary), c.Title, strconv.Itoa(int(c.Year)), c.Poster, strings.Join(c.Because, "\x1f"))
 	}
 	return hex.EncodeToString(h.Sum(nil))
 }

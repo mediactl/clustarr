@@ -70,6 +70,7 @@ type TVRecommendationsAppend struct {
 			ID           int64  `json:"id"`
 			Name         string `json:"name"`
 			FirstAirDate string `json:"first_air_date"`
+			PosterPath   string `json:"poster_path"`
 		} `json:"results"`
 	} `json:"recommendations,omitempty"`
 }

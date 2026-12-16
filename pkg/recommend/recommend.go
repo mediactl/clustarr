@@ -83,6 +83,8 @@ type Candidate struct {
 	TmdbID    int64  `json:"tmdbID"`
 	TvdbID    int64  `json:"tvdbID,omitempty"`
 	InLibrary bool   `json:"inLibrary,omitempty"`
+	// Poster is the provider's poster URL, or "".
+	Poster string `json:"poster,omitempty"`
 	// Because are the watched titles that recommend it, most recent first.
 	Because []string `json:"because"`
 	// Score orders candidates before the model sees them, and is the order
@@ -126,6 +128,7 @@ type Pick struct {
 	// InLibrary is set on a title the library holds, which the person has
 	// not watched: a member of their "Recommended for" collection.
 	InLibrary bool     `json:"inLibrary,omitempty"`
+	Poster    string   `json:"poster,omitempty"`
 	Reason    string   `json:"reason,omitempty"`
 	Because   []string `json:"because,omitempty"`
 	// Rank is the pick's place on its shelf, from 1.

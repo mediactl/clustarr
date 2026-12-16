@@ -140,7 +140,7 @@ func (s Shelf) Of(cands []Candidate) []Candidate {
 
 func pickOf(c Candidate, reason string, rank int) Pick {
 	return Pick{
-		Kind: c.Kind, Title: c.Title, Year: c.Year, TmdbID: c.TmdbID, TvdbID: c.TvdbID, InLibrary: c.InLibrary,
+		Kind: c.Kind, Title: c.Title, Year: c.Year, TmdbID: c.TmdbID, TvdbID: c.TvdbID, InLibrary: c.InLibrary, Poster: c.Poster,
 		Reason: reason, Because: c.Because, Rank: rank,
 	}
 }
