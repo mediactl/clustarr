@@ -312,7 +312,6 @@ func (f *Fake) serve(w http.ResponseWriter, r *http.Request) {
 		}
 		if r.Method == http.MethodPost {
 			var in struct {
-				All      bool           `json:"allLibraries"`
 				IDs      []int          `json:"librarySectionIds"`
 				Settings map[string]any `json:"settings"`
 			}
@@ -320,7 +319,9 @@ func (f *Fake) serve(w http.ResponseWriter, r *http.Request) {
 				http.Error(w, `{"status":400,"error":"Bad Request"}`, http.StatusBadRequest)
 				return
 			}
-			sh.All, f.Held[id] = in.All, in.IDs
+			// plex.tv: no section named is every library, and a list is
+			// a list whatever "allLibraries" the body carries.
+			sh.All, f.Held[id] = len(in.IDs) == 0, in.IDs
 			u.Sync, u.Camera = flag(in.Settings["allowSync"]), flag(in.Settings["allowCameraUpload"])
 			// plex.tv gives Live TV to Plex Home members alone.
 			u.Tuners = u.Home && flag(in.Settings["allowTuners"])

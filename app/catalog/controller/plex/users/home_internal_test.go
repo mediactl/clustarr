@@ -70,11 +70,11 @@ func TestAHomeMemberIsFoundByTheNameTheHomeGivesItAndItsShareBroughtToTheSpec(t 
 	require.Len(t, w, 1, "one update of the member's share, and no invite")
 	assert.Equal(t, http.MethodPost+" "+shareV2, w[0].Method+" "+w[0].Path)
 	var sent struct {
-		All      bool           `json:"allLibraries"`
+		IDs      []int64        `json:"librarySectionIds"`
 		Settings map[string]any `json:"settings"`
 	}
 	require.NoError(t, json.Unmarshal([]byte(w[0].Body), &sent))
-	assert.True(t, sent.All, "no library named is every library")
+	assert.Empty(t, sent.IDs, "no library named is every library: no section is named to plex.tv")
 	assert.Equal(t, "label!=grown-ups", sent.Settings["filterMovies"])
 	assert.Equal(t, true, sent.Settings["allowSync"])
 	assert.EqualValues(t, 2, sent.Settings["allowTuners"],
