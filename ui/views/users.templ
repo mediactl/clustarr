@@ -306,7 +306,7 @@ templ unmanagedRow(u UnmanagedRow) {
 		// (R6-collections-users-1).
 		if u.Account != "" {
 			@item.Actions(item.ActionsProps{Class: "ml-auto shrink-0"}) {
-				@button.Button(button.Props{Href: "/plex/users/new?adopt=" + urlQuery(u.Account), Variant: button.VariantSecondary, Size: button.SizeSm, Attributes: templ.Attributes{"data-adopt": u.Account}}) {
+				@button.Button(button.Props{Href: adoptHref(u), Variant: button.VariantSecondary, Size: button.SizeSm, Attributes: templ.Attributes{"data-adopt": u.Account}}) {
 					Manage
 				}
 			}
@@ -347,6 +347,9 @@ templ UserEditorPage(e UserEditor) {
 		<form id="user-editor" method="post" action={ templ.URL(userEditAction(e)) } class="max-w-3xl space-y-8">
 			<input type="hidden" name="generation" value={ strconv.FormatInt(e.Generation, 10) }/>
 			<input type="hidden" name="invite" value={ e.Invite }/>
+			if e.Home {
+				<input type="hidden" name="home" value="1"/>
+			}
 			@editorError("The user", e.Error)
 			<section class="panel space-y-4 p-4" data-editor-section="account">
 				@field.Group() {
@@ -354,25 +357,37 @@ templ UserEditorPage(e UserEditor) {
 						// An existing user's account never changes: a value, not a box
 						// (R3-overlay-B3). The hidden input keeps it in the post.
 						<input type="hidden" name="account" value={ e.Account }/>
-						@readOnlyRow("Plex username or email", e.Account)
+						@readOnlyRow(accountLabel(e.Home), e.Account)
+						if e.Home {
+							@field.Description() {
+								A member of your Plex Home: never invited, and its share is never removed.
+							}
+						}
 					} else {
 						@field.Field() {
 							@field.Label(field.LabelProps{For: "user-account"}) {
-								Plex username or email
+								{ accountLabel(e.Home) }
 							}
 							@input.Input(input.Props{ID: "user-account", Name: "account", Value: e.Account, Required: true, Attributes: templ.Attributes{"autocomplete": "off", "autocapitalize": "none", "autocorrect": "off", "spellcheck": "false"}})
 							@field.Description() {
-								Plex sends them an invitation; they show as Invited until they accept it.
+								if e.Home {
+									A member of your Plex Home: never invited, and its share is never removed.
+								} else {
+									Plex sends them an invitation; they show as Invited until they accept it.
+								}
 							}
 						}
 					}
-					@field.Field() {
-						@field.Label(field.LabelProps{For: "user-expires"}) {
-							Access until
-						}
-						@input.Input(input.Props{ID: "user-expires", Name: "expires", Type: "date", Value: e.Expires})
-						@field.Description() {
-							Left empty, no end. Past it, the share is removed.
+					if !e.Home {
+						// A Home member's share is never removed, so it has no end.
+						@field.Field() {
+							@field.Label(field.LabelProps{For: "user-expires"}) {
+								Access until
+							}
+							@input.Input(input.Props{ID: "user-expires", Name: "expires", Type: "date", Value: e.Expires})
+							@field.Description() {
+								Left empty, no end. Past it, the share is removed.
+							}
 						}
 					}
 					@field.Field(field.Props{Orientation: field.OrientationHorizontal}) {

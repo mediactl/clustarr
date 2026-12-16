@@ -55,10 +55,11 @@ type Record struct {
 	// Plex server, which is 1 for the server's owner.
 	Account int64 `json:"account"`
 	Local   int64 `json:"local,omitempty"`
-	// Username is their plex.tv username, which a collection names them by.
+	// Username is the name a collection names them by
+	// (recommend.PersonName): their plex.tv username, or the name the
+	// owner's Plex Home gives a member that has none.
 	Username string `json:"username,omitempty"`
-	// Owner is the server's owner; Home a managed member of the owner's
-	// Plex Home.
+	// Owner is the server's owner; Home a member of the owner's Plex Home.
 	Owner bool `json:"owner,omitempty"`
 	Home  bool `json:"home,omitempty"`
 	// Managed says clustarr keeps what they see of the server: the owner,

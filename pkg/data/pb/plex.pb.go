@@ -2878,6 +2878,10 @@ type PlexUser struct {
 	// opds_generation is the generation of the user's OPDS app password;
 	// raising it revokes every password issued before (design §2.4).
 	OpdsGeneration int64 `protobuf:"varint,7,opt,name=opds_generation,json=opdsGeneration,proto3" json:"opds_generation,omitempty"`
+	// home says the account is a member of the owner's Plex Home, named by
+	// the name the Home gives it; the manager manages its share and never
+	// invites it.
+	Home bool `protobuf:"varint,8,opt,name=home,proto3" json:"home,omitempty"`
 	// state is output only: the manager's.
 	State         *PlexUserState         `protobuf:"bytes,20,opt,name=state,proto3" json:"state,omitempty"`
 	CreatedAt     *timestamppb.Timestamp `protobuf:"bytes,30,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
@@ -2964,6 +2968,13 @@ func (x *PlexUser) GetOpdsGeneration() int64 {
 		return x.OpdsGeneration
 	}
 	return 0
+}
+
+func (x *PlexUser) GetHome() bool {
+	if x != nil {
+		return x.Home
+	}
+	return false
 }
 
 func (x *PlexUser) GetState() *PlexUserState {
@@ -5896,7 +5907,7 @@ const file_clustarr_v1_plex_proto_rawDesc = "" +
 	"\x0fallow_downloads\x18\x02 \x01(\bR\x0eallowDownloads\x12\"\n" +
 	"\rallow_live_tv\x18\x03 \x01(\bR\vallowLiveTv\x12.\n" +
 	"\x13allow_camera_upload\x18\x04 \x01(\bR\x11allowCameraUpload\x12A\n" +
-	"\frestrictions\x18\x05 \x01(\v2\x1d.clustarr.v1.PlexRestrictionsR\frestrictions\"\x96\x03\n" +
+	"\frestrictions\x18\x05 \x01(\v2\x1d.clustarr.v1.PlexRestrictionsR\frestrictions\"\xaa\x03\n" +
 	"\bPlexUser\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x18\n" +
 	"\aaccount\x18\x02 \x01(\tR\aaccount\x12,\n" +
@@ -5904,7 +5915,8 @@ const file_clustarr_v1_plex_proto_rawDesc = "" +
 	"\aexpires\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\aexpires\x12\x16\n" +
 	"\x06invite\x18\x05 \x01(\tR\x06invite\x12\x14\n" +
 	"\x05admin\x18\x06 \x01(\bR\x05admin\x12'\n" +
-	"\x0fopds_generation\x18\a \x01(\x03R\x0eopdsGeneration\x120\n" +
+	"\x0fopds_generation\x18\a \x01(\x03R\x0eopdsGeneration\x12\x12\n" +
+	"\x04home\x18\b \x01(\bR\x04home\x120\n" +
 	"\x05state\x18\x14 \x01(\v2\x1a.clustarr.v1.PlexUserStateR\x05state\x129\n" +
 	"\n" +
 	"created_at\x18\x1e \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\x12\x18\n" +

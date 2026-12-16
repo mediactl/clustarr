@@ -299,6 +299,8 @@ by name).
 - Plex sign-in on the join page (the PIN flow) and accepting the share with
   the invitee's token, which proves the account is the invitee's and skips the
   email. It puts a person's Plex token in the ui for a moment.
-- Plex Home (managed) users, `allowTuners`, per-user session limits,
-  notifications, wizarr's onboarding wizard.
+- Per-user session limits, notifications, wizarr's onboarding wizard.
+  (Members of the owner's Plex Home are managed since 2026-12-16 by a
+  PlexUser with `spec.home`: never invited, their share never removed;
+  the 2026-12-16 recommender service design, §18.)
 - Resending an invite without a spec edit.

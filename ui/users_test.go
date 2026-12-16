@@ -337,6 +337,70 @@ func TestManageStartsFromTheShareAPlexUserHas(t *testing.T) {
 	assert.Empty(t, values.Get("share.all"))
 }
 
+// homeSharing is sharing() with a Plex Home member that has no username:
+// the Home's name for it is the title.
+func homeSharing() *catalogv1.PlexSharing {
+	ps := sharing()
+	ps.Status.Unmanaged = append(ps.Status.Unmanaged, catalogv1.PlexUnmanagedUser{
+		ID: 11, Title: "Kiddo", Home: true, State: catalogv1.PlexUserActive,
+		Share: catalogv1.PlexShare{Libraries: []string{"Movies"}},
+	})
+	return ps
+}
+
+func TestManageAHomeMemberCarriesItsTitleAndHome(t *testing.T) {
+	srv, c := usersServer(t, homeSharing())
+	rec := get(t, srv, "/plex/users")
+	require.Equal(t, http.StatusOK, rec.Code)
+	assert.Contains(t, rec.Body.String(), `href="/plex/users/new?adopt=Kiddo&amp;home=1"`)
+	assert.Contains(t, rec.Body.String(), `href="/plex/users/new?adopt=oldfriend"`, "a non-Home row is unchanged")
+
+	rec = get(t, srv, "/plex/users/new?adopt=Kiddo&home=1")
+	require.Equal(t, http.StatusOK, rec.Code)
+	values := formValues(t, rec.Body.String(), "user-editor")
+	assert.Equal(t, "Kiddo", values.Get("account"))
+	assert.Equal(t, "1", values.Get("home"))
+	assert.Equal(t, []string{"Movies"}, values["share.libraries"])
+
+	rec = post(t, srv, "/plex/users", values)
+	require.Equal(t, http.StatusSeeOther, rec.Code, rec.Body.String())
+	var got catalogv1.PlexUser
+	require.NoError(t, c.Get(t.Context(), client.ObjectKey{Namespace: usersNS, Name: actions.PlexUserName("Kiddo")}, &got))
+	assert.True(t, got.Spec.Home)
+
+	// A plain account never gets the flag, with or without the query.
+	rec = get(t, srv, "/plex/users/new?adopt=oldfriend&home=1")
+	require.Equal(t, http.StatusOK, rec.Code)
+	assert.Empty(t, formValues(t, rec.Body.String(), "user-editor").Get("home"))
+}
+
+func TestSavingAUserKeepsHomeAndANewUserIsHomeOnlyWhenPosted(t *testing.T) {
+	srv, c := usersServer(t, sharing(), plexUser("kiddo", catalogv1.PlexUserSpec{Account: "Kiddo", Home: true, Share: fullShare()}))
+	rec := get(t, srv, "/plex/users/"+usersNS+"/kiddo/edit")
+	require.Equal(t, http.StatusOK, rec.Code)
+	values := formValues(t, rec.Body.String(), "user-editor")
+	assert.Equal(t, "1", values.Get("home"), "the editor carries home")
+	assert.Contains(t, rec.Body.String(), "A member of your Plex Home")
+
+	rec = post(t, srv, "/plex/users/"+usersNS+"/kiddo", values)
+	require.Equal(t, http.StatusSeeOther, rec.Code, rec.Body.String())
+	var got catalogv1.PlexUser
+	require.NoError(t, c.Get(t.Context(), client.ObjectKey{Namespace: usersNS, Name: "kiddo"}, &got))
+	assert.True(t, got.Spec.Home, "a save does not erase home")
+
+	values.Del("home")
+	rec = post(t, srv, "/plex/users/"+usersNS+"/kiddo", values)
+	require.Equal(t, http.StatusSeeOther, rec.Code, rec.Body.String())
+	require.NoError(t, c.Get(t.Context(), client.ObjectKey{Namespace: usersNS, Name: "kiddo"}, &got))
+	assert.True(t, got.Spec.Home, "home is immutable: the update mask leaves it alone")
+
+	// A new user posted without home is not a Home member.
+	rec = post(t, srv, "/plex/users", url.Values{"account": {"plainfriend"}, "share.all": {"1"}})
+	require.Equal(t, http.StatusSeeOther, rec.Code, rec.Body.String())
+	require.NoError(t, c.Get(t.Context(), client.ObjectKey{Namespace: usersNS, Name: actions.PlexUserName("plainfriend")}, &got))
+	assert.False(t, got.Spec.Home)
+}
+
 func TestRemoveDeletesThePlexUser(t *testing.T) {
 	srv, c := usersServer(t, sharing(), plexUser("alice", catalogv1.PlexUserSpec{Account: "alice"}))
 	// As the row's Remove button sends it: htmx, into #action-status, from

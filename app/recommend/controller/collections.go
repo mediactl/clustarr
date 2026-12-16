@@ -228,11 +228,13 @@ func declaredOf(pc *catalogv1.PlexCollection, people []signals.Record) recommend
 }
 
 // accountsOf are the accounts pc is for: the people spec.recommended.users
-// names by plex.tv username, without regard to case; naming nobody is the
+// names, without regard to case, by plex.tv username or, for a member of
+// the owner's Plex Home that has none, by the name the Home gives them
+// (recommend.PersonName, as the feed wrote it); naming nobody is the
 // server owner's. Only the managed are given a collection (§5.10): for a
-// member of the owner's Plex Home, or a share no PlexUser declares,
-// clustarr can neither hide other people's rows nor read the content
-// rating they are held to.
+// share no PlexUser declares, a Home member's among them, clustarr can
+// neither hide other people's rows nor read the content rating they are
+// held to.
 func accountsOf(pc *catalogv1.PlexCollection, people []signals.Record) []int64 {
 	want := map[string]bool{}
 	for _, u := range pc.Spec.Recommended.Users {

@@ -346,8 +346,10 @@ func (f *Feed) cursor(ctx context.Context) (string, error) {
 
 // people is who each account on the Plex server is, by its id there: the
 // owner is 1, everyone else their plex.tv id. The owner and every Active
-// PlexUser are managed; a share no PlexUser declares and a member of the
-// owner's Plex Home are known by name alone.
+// PlexUser are managed, a member of the owner's Plex Home among them when
+// a PlexUser declares it (spec.home); a share no PlexUser declares is
+// known by name alone. The name is recommend.PersonName's: a managed Home
+// member has no username and is named as the Home names it.
 func (f *Feed) people(ctx context.Context) (map[int64]identity, error) {
 	out := map[int64]identity{}
 	var sharings catalogv1.PlexSharingList
@@ -363,7 +365,7 @@ func (f *Feed) people(ctx context.Context) (map[int64]identity, error) {
 		out[ownerLocal] = identity{account: owner, username: s.Status.Owner, owner: true, managed: true}
 		for _, u := range s.Status.Unmanaged {
 			if u.ID != 0 && u.ID != owner && u.ID != ownerLocal {
-				out[u.ID] = identity{account: u.ID, username: u.Username, home: u.Home}
+				out[u.ID] = identity{account: u.ID, username: recommend.PersonName(u.Username, u.Title, u.Home), home: u.Home}
 			}
 		}
 		break
@@ -377,7 +379,7 @@ func (f *Feed) people(ctx context.Context) (map[int64]identity, error) {
 		if u.Status.ID == 0 || u.Status.ID == owner || u.Status.ID == ownerLocal {
 			continue
 		}
-		id := identity{account: u.Status.ID, username: u.Status.Username, home: u.Status.Home}
+		id := identity{account: u.Status.ID, username: recommend.PersonName(u.Status.Username, u.Status.Title, u.Status.Home), home: u.Status.Home}
 		if u.Status.State == catalogv1.PlexUserActive {
 			id.managed = true
 			id.access = accessOf(u)

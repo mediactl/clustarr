@@ -28,8 +28,18 @@ import (
 //
 // PlexUserSpec is one person's share of the Plex server.
 type PlexUserSpecApplyConfiguration struct {
-	// Account is the plex.tv account: its username or email.
+	// Account is the plex.tv account: its username or email, or, with
+	// Home, the name the owner's Plex Home gives the member.
 	Account *string `json:"account,omitempty"`
+	// Home says the account is a member of the owner's Plex Home, which
+	// Account names as the Home does: a managed member has no username and
+	// no email. The member's share of the server is brought to Share like
+	// anyone's, and that is all: a Home member is never invited, so with
+	// no member of that name nothing is sent to plex.tv; its share is
+	// never removed, by Expires or by deleting the PlexUser; and whether it
+	// is in the Home is Plex's. Without Home an account that is a member
+	// of the Home is refused and nothing about it is changed.
+	Home *bool `json:"home,omitempty"`
 	// Share is what the user sees of the server.
 	Share *PlexShareApplyConfiguration `json:"share,omitempty"`
 	// Expires ends the share: past it the manager removes it and the user
@@ -59,6 +69,14 @@ func PlexUserSpec() *PlexUserSpecApplyConfiguration {
 // If called multiple times, the Account field is set to the value of the last call.
 func (b *PlexUserSpecApplyConfiguration) WithAccount(value string) *PlexUserSpecApplyConfiguration {
 	b.Account = &value
+	return b
+}
+
+// WithHome sets the Home field in the declarative configuration to the given value
+// and returns the receiver, so that objects can be built by chaining "With" function invocations.
+// If called multiple times, the Home field is set to the value of the last call.
+func (b *PlexUserSpecApplyConfiguration) WithHome(value bool) *PlexUserSpecApplyConfiguration {
+	b.Home = &value
 	return b
 }
 

@@ -174,11 +174,24 @@ type PlexShare struct {
 
 // PlexUserSpec is one person's share of the Plex server.
 type PlexUserSpec struct {
-	// Account is the plex.tv account: its username or email.
+	// Account is the plex.tv account: its username or email, or, with
+	// Home, the name the owner's Plex Home gives the member.
 	// +kubebuilder:validation:MinLength=1
 	// +kubebuilder:validation:MaxLength=254
 	// +kubebuilder:validation:XValidation:rule="self == oldSelf",message="account is immutable"
 	Account string `json:"account"`
+
+	// Home says the account is a member of the owner's Plex Home, which
+	// Account names as the Home does: a managed member has no username and
+	// no email. The member's share of the server is brought to Share like
+	// anyone's, and that is all: a Home member is never invited, so with
+	// no member of that name nothing is sent to plex.tv; its share is
+	// never removed, by Expires or by deleting the PlexUser; and whether it
+	// is in the Home is Plex's. Without Home an account that is a member
+	// of the Home is refused and nothing about it is changed.
+	// +optional
+	// +kubebuilder:validation:XValidation:rule="self == oldSelf",message="home is immutable"
+	Home bool `json:"home,omitempty"`
 
 	// Share is what the user sees of the server.
 	// +optional

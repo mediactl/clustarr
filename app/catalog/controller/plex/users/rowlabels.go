@@ -87,12 +87,12 @@ func (r *Reconciler) rowLabelsOf(ctx context.Context, w *sharing.World, namespac
 		}
 	}
 	// Only managed people are given rows: the owner, and a PlexUser that is
-	// Active. A Plex Home member is not managed today.
+	// Active, a member of the owner's Plex Home among them (spec.home).
 	active := map[int64]bool{}
 	var pus catalogv1alpha1.PlexUserList
 	if err := r.Client.List(ctx, &pus, client.InNamespace(namespace)); err == nil {
 		for _, u := range pus.Items {
-			if u.Status.State == catalogv1alpha1.PlexUserActive && u.Status.ID != 0 && !u.Status.Home {
+			if u.Status.State == catalogv1alpha1.PlexUserActive && u.Status.ID != 0 {
 				active[u.Status.ID] = true
 			}
 		}
@@ -115,8 +115,10 @@ func (r *Reconciler) rowLabelsOf(ctx context.Context, w *sharing.World, namespac
 }
 
 // accountOf is the plex.tv account a recommended collection is for: its
-// one named user, or the owner when it names none; 0 for several people or
-// one plex.tv does not list.
+// one named user (recommend.PersonName: a username, or the name the
+// owner's Plex Home gives a member that has none), or the owner when it
+// names none; 0 for several people, a name two people answer to, or one
+// plex.tv does not list.
 func accountOf(w *sharing.World, owner int64, users []string) int64 {
 	var names []string
 	for _, u := range users {
@@ -128,13 +130,18 @@ func accountOf(w *sharing.World, owner int64, users []string) int64 {
 	case 0:
 		return owner
 	case 1:
+		var found int64
 		if w != nil {
 			for _, u := range w.Users {
-				if strings.ToLower(u.Username) == names[0] {
-					return u.ID
+				if name := recommend.PersonName(u.Username, u.Title, u.Home); name != "" && strings.ToLower(name) == names[0] {
+					if found != 0 {
+						return 0
+					}
+					found = u.ID
 				}
 			}
 		}
+		return found
 	}
 	return 0
 }

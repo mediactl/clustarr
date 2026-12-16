@@ -1139,6 +1139,27 @@ of itself left before it starts.
 Phase 4 (wants and Something different) is not built. Record:
 `docs/superpowers/specs/2026-12-16-recommender-service-design.md`.
 
+**A member of the owner's Plex Home is managed when a PlexUser says it is
+one (2026-12-16, owner: "until you have evidence both the Nick managed user
+and the appkins user have separate recommendations with proper tagged
+filtering").** A managed member has a name and no username, and a share of
+the server shaped as a friend's. `PlexUser.spec.home` names the member as
+the Home does; the users controller brings its share to the spec with every
+other person's row label excluded, and that is all it does: a member is
+never invited (no member of the name, or two, sends nothing), its share is
+never removed (`spec.expires` is refused; deleting the PlexUser leaves the
+share), and a PlexUser without `spec.home` whose account is a member's name
+is refused where it used to invite whoever holds that username at plex.tv.
+An update keeps the Live TV level a share has (a member reads 2, Live TV
+and the DVR). The recommender names a person by `recommend.PersonName`
+(the username, or the Home's name for a member with none), so a member with
+an Active PlexUser is given rows and a label as anyone managed is. The
+owner's account cannot be restricted and sees every person's collections;
+`spec.visibility` can keep them off the owner's Home. The ui's Manage on a
+member's row carries the name and `home`. Record: the design's §18.
+Built and unit-tested; as of this entry not rolled, and no kind scenario
+holds a member.
+
 **Nothing is finished until it is proven end to end on a kind cluster.** Every
 phase from C onward lands its milestone's scenarios in `test/e2e` (real CRs,
 real controllers, real NATS, real files under `/data`, in-cluster fixture

@@ -144,6 +144,39 @@ func (w *World) Match(account string, id int64) (*User, *Invite) {
 	return user, nil
 }
 
+// MatchHome is the member of the owner's Plex Home a name is for: the user
+// of the id a status recorded first, whoever that is now, else the one
+// member the Home gives the name (a managed member has nothing else), or
+// whose username or email it is, case folded. A name two members answer to
+// is nobody's, and ambiguous says so. There is no invite to match: a Home
+// member is never invited.
+func (w *World) MatchHome(name string, id int64) (user *User, ambiguous bool) {
+	name = strings.TrimSpace(name)
+	if id != 0 {
+		for i := range w.Users {
+			if w.Users[i].ID == id {
+				return &w.Users[i], false
+			}
+		}
+	}
+	if name == "" {
+		return nil, false
+	}
+	for i := range w.Users {
+		u := &w.Users[i]
+		if !u.Home {
+			continue
+		}
+		if strings.EqualFold(strings.TrimSpace(u.Title), name) || strings.EqualFold(u.Username, name) || u.Email != "" && strings.EqualFold(u.Email, name) {
+			if user != nil {
+				return nil, true
+			}
+			user = u
+		}
+	}
+	return user, false
+}
+
 // Share is a share as plex.tv holds it -- its sections and settings -- read
 // once a pass, or again after Forget.
 func (w *World) Share(ctx context.Context, shareID int64) (*Share, error) {

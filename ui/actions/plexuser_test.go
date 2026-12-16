@@ -20,6 +20,7 @@ package actions_test
 import (
 	"os"
 	"regexp"
+	"strings"
 	"testing"
 	"time"
 
@@ -79,6 +80,14 @@ func TestPlexUserNameIsAResourceName(t *testing.T) {
 		assert.Empty(t, validation.IsDNS1123Subdomain(name), "%q -> %q", account, name)
 	}
 	assert.Equal(t, "alice-example-com", actions.PlexUserName("alice@example.com"))
+}
+
+func TestAHomeMembersNameMayHoldSpaces(t *testing.T) {
+	for name, ok := range map[string]bool{"Nick": true, "Kid Room": true, "": false, "   ": false, "a\tb": false, strings.Repeat("n", 255): false} {
+		assert.Equal(t, ok, actions.ValidPlexHomeName(name) == nil, "%q", name)
+	}
+	assert.Error(t, actions.ValidPlexUserAccount("Kid Room", false), "an account that is no Home member is a username or email")
+	assert.NoError(t, actions.ValidPlexUserAccount("Kid Room", true))
 }
 
 func TestValidPlexAccount(t *testing.T) {

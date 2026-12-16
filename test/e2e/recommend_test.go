@@ -143,9 +143,14 @@ func TestRecommendedRowsAreChosenForTheirPersonAlone(t *testing.T) {
 		file := fmt.Sprintf("%s.%d.1080p.BluRay.x264-GROUP.mkv", strings.ReplaceAll(title, " ", "."), year)
 		plantMedia(t, hostPath(path.Join(root, folder, file)))
 	}
+	// A scan is Completed when its walk is, and the manager may still be
+	// recording what the walk observed: status.filesMatched is whatever was
+	// recorded by then (the whole suite on one rig: 2 of 21), so what is
+	// asked of the scan is the walk's own answer, and of the files below
+	// that every one is recorded.
 	scan := runScan(ctx, t, rf, catalogv1alpha1.ScanModeFull)
-	require.EqualValues(t, len(ids), scan.Status.FilesMatched,
-		"every planted film should have been attributed; unmatched=%+v", scan.Status.Unmatched)
+	require.EqualValues(t, len(ids), scan.Status.FilesSeen, "the walk should have seen every planted film")
+	require.Empty(t, scan.Status.Unmatched, "every planted film should have been attributed")
 
 	// The Movies the scan made, by TMDB id, found through their files.
 	movieOf := map[int64]string{}

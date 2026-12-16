@@ -84,6 +84,17 @@ func IsRowLabel(label string) bool {
 	return len(label) > len(RowLabelPrefix) && strings.EqualFold(label[:len(RowLabelPrefix)], RowLabelPrefix)
 }
 
+// PersonName is the name a recommended collection names a person by
+// (spec.recommended.users): their plex.tv username, or, for a member of the
+// owner's Plex Home that has none -- a managed member -- the name the Home
+// gives them. Names are compared without regard to case.
+func PersonName(username, title string, home bool) string {
+	if username == "" && home {
+		return strings.TrimSpace(title)
+	}
+	return username
+}
+
 // Declared is one recommended PlexCollection as the recommend agent needs
 // it. The manager reads the resource and names the people; an agent can do
 // neither.

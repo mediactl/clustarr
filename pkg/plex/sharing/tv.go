@@ -461,6 +461,25 @@ func truthy(v any) bool {
 	return false
 }
 
+// level is a sharingSettings value as a number: plex.tv sends allowTuners
+// as one, and a flag reads 0 or 1.
+func level(v any) int {
+	switch x := v.(type) {
+	case float64:
+		return int(x)
+	case json.Number:
+		n, _ := x.Int64()
+		return int(n)
+	case string:
+		n, _ := strconv.Atoi(x)
+		return n
+	}
+	if truthy(v) {
+		return 1
+	}
+	return 0
+}
+
 func text(v any) string {
 	if s, ok := v.(string); ok {
 		return s
@@ -511,12 +530,15 @@ func cmpID(a, b int64) int64 {
 // share holds -- every library, those added later too, when all -- and its
 // settings. The settings plex.tv sent for the share are sent back with
 // Settings' laid over them, so a key Settings does not hold is kept.
+// allowTuners is a level at plex.tv and on or off in Settings: on keeps
+// the level the share has (a member of the owner's Plex Home reads 2,
+// Live TV and the DVR), and is 1 for a share that has none.
 func (c *TV) UpdateShare(ctx context.Context, sh *Share, sectionIDs []int64, all bool, s Settings) error {
 	set := make(map[string]any, len(sh.raw)+6)
 	maps.Copy(set, sh.raw)
 	tuners := 0
 	if s.AllowTuners {
-		tuners = 1
+		tuners = max(1, level(sh.raw["allowTuners"]))
 	}
 	set["allowSync"] = s.AllowSync
 	set["allowCameraUpload"] = s.AllowCameraUpload
