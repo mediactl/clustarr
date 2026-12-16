@@ -120,6 +120,85 @@ func (s *Server) History(ctx context.Context, since time.Time, limit int) ([]Vie
 	return out, nil
 }
 
+type watchedContainer struct {
+	MediaContainer struct {
+		Metadata []struct {
+			RatingKey            string `json:"ratingKey"`
+			GrandparentRatingKey string `json:"grandparentRatingKey"`
+			Type                 string `json:"type"`
+			Title                string `json:"title"`
+			GrandparentTitle     string `json:"grandparentTitle"`
+			LastViewedAt         int64  `json:"lastViewedAt"`
+		} `json:"Metadata"`
+	} `json:"MediaContainer"`
+}
+
+// watchedPage is how many items one Watched request asks a section for.
+const watchedPage = 200
+
+// Watched reads what the token's own account has watched in every movie
+// and show section, last viewed since since: each watched movie and
+// episode, as a View with no Account, at most limit (at most MaxHistory).
+// It is what History leaves out: Plex writes a title marked as watched to
+// the history with a view type /status/sessions/history/all does not
+// answer (talos, 2026-12-16: Brazil, marked watched, was missing from the
+// history and present here), and Plex answers it only for the token's
+// account.
+func (s *Server) Watched(ctx context.Context, since time.Time, limit int) ([]View, error) {
+	if limit <= 0 || limit > MaxHistory {
+		limit = MaxHistory
+	}
+	var c container
+	if err := s.get(ctx, "/library/sections", &c); err != nil {
+		return nil, err
+	}
+	var out []View
+	for _, d := range c.MediaContainer.Directory {
+		var typ string
+		switch d.Type {
+		case "movie":
+			typ = "1"
+		case "show":
+			typ = "4"
+		default:
+			continue
+		}
+		for start := 0; len(out) < limit; start += watchedPage {
+			q := url.Values{}
+			q.Set("type", typ)
+			q.Set("unwatched", "0")
+			q.Set("sort", "lastViewedAt:desc")
+			if !since.IsZero() {
+				q.Set("lastViewedAt>>", strconv.FormatInt(since.Unix(), 10))
+			}
+			q.Set("X-Plex-Container-Start", strconv.Itoa(start))
+			q.Set("X-Plex-Container-Size", strconv.Itoa(min(watchedPage, limit-len(out))))
+			var w watchedContainer
+			if err := s.get(ctx, "/library/sections/"+url.PathEscape(d.Key)+"/all?"+q.Encode(), &w); err != nil {
+				return nil, err
+			}
+			for _, m := range w.MediaContainer.Metadata {
+				at := time.Unix(m.LastViewedAt, 0)
+				if m.RatingKey == "" || m.LastViewedAt == 0 || (!since.IsZero() && at.Before(since)) {
+					continue
+				}
+				out = append(out, View{
+					RatingKey: m.RatingKey,
+					ShowKey:   m.GrandparentRatingKey,
+					Type:      m.Type,
+					Title:     m.Title,
+					ShowTitle: m.GrandparentTitle,
+					ViewedAt:  at,
+				})
+			}
+			if len(w.MediaContainer.Metadata) < watchedPage {
+				break
+			}
+		}
+	}
+	return out, nil
+}
+
 // itemBatch is how many items one Items call asks for at once.
 const itemBatch = 50
 

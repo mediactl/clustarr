@@ -18,9 +18,12 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 package sharing_test
 
 import (
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -73,4 +76,55 @@ func TestItemsReadsTheProviderIDsBesidePlexsOwnGUID(t *testing.T) {
 	assert.Equal(t, map[string]string{"imdb": "tt2543164", "tmdb": "329865", "tvdb": "1047"}, got[0].Guids)
 	assert.Equal(t, int32(2016), got[0].Year)
 	assert.Equal(t, map[string]string{"tvdb": "371980"}, got[1].Guids)
+}
+
+// Watched asks every movie and show section for what the token's account
+// has watched since since, movies and episodes, and pages.
+func TestWatchedReadsEveryMovieAndShowSectionsWatchedTitles(t *testing.T) {
+	since := time.Unix(1797000000, 0)
+	var asked []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Path == "/library/sections" {
+			_, _ = w.Write([]byte(`{"MediaContainer":{"Directory":[{"key":"3","type":"movie"},{"key":"4","type":"show"},{"key":"69","type":"artist"}]}}`))
+			return
+		}
+		q := r.URL.Query()
+		asked = append(asked, r.URL.Path+" type="+q.Get("type")+" start="+q.Get("X-Plex-Container-Start"))
+		assert.Equal(t, "0", q.Get("unwatched"))
+		assert.Equal(t, "1797000000", q.Get("lastViewedAt>>"))
+		switch {
+		case r.URL.Path == "/library/sections/3/all" && q.Get("X-Plex-Container-Start") == "0":
+			// a full page, so the next is asked for
+			var b strings.Builder
+			b.WriteString(`{"MediaContainer":{"Metadata":[`)
+			for i := range 200 {
+				if i > 0 {
+					b.WriteString(",")
+				}
+				fmt.Fprintf(&b, `{"ratingKey":"%d","type":"movie","title":"M%d","lastViewedAt":1797433885}`, 1000+i, i)
+			}
+			b.WriteString(`]}}`)
+			_, _ = w.Write([]byte(b.String()))
+		case r.URL.Path == "/library/sections/3/all":
+			_, _ = w.Write([]byte(`{"MediaContainer":{"Metadata":[{"ratingKey":"32334","type":"movie","title":"Brazil","lastViewedAt":1797433885},{"ratingKey":"9","type":"movie","title":"Old","lastViewedAt":1700000000}]}}`))
+		case r.URL.Path == "/library/sections/4/all":
+			_, _ = w.Write([]byte(`{"MediaContainer":{"Metadata":[{"ratingKey":"700","grandparentRatingKey":"65484","type":"episode","title":"Summer Solstice","grandparentTitle":"Alaska State Troopers","lastViewedAt":1797000100}]}}`))
+		default:
+			t.Errorf("unexpected %s", r.URL)
+		}
+	}))
+	defer srv.Close()
+	s := &sharing.Server{BaseURL: srv.URL}
+
+	got, err := s.Watched(t.Context(), since, 0)
+	require.NoError(t, err)
+	assert.Equal(t, []string{
+		"/library/sections/3/all type=1 start=0",
+		"/library/sections/3/all type=1 start=200",
+		"/library/sections/4/all type=4 start=0",
+	}, asked, "movies and episodes of movie and show sections, never music; a full page asks for the next")
+	require.Len(t, got, 202, "200 + Brazil + the episode; a view before since is left out")
+	assert.Equal(t, sharing.View{RatingKey: "32334", Type: "movie", Title: "Brazil", ViewedAt: time.Unix(1797433885, 0)}, got[200])
+	assert.Equal(t, sharing.View{RatingKey: "700", ShowKey: "65484", Type: "episode", Title: "Summer Solstice", ShowTitle: "Alaska State Troopers", ViewedAt: time.Unix(1797000100, 0)}, got[201])
 }

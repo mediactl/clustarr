@@ -450,3 +450,17 @@ watched, chosen by the model.
 recommendation RPCs, `clustarr-recommend-dismissed`, `pkg/importlist/picks`,
 the chart's `agents.recommend.collections`. The recommend agent stays, as the
 collections' ranker.
+
+## 15. Marked as watched counts (2026-12-16)
+
+Owner, 2026-12-16: "Make marked-as-watched count". Plex writes a title
+marked as watched to its view history with a view type that
+`/status/sessions/history/all` does not answer (talos: Brazil, marked at
+15:11Z, was a row in `metadata_item_views` with `view_type` 1 and was in no
+history read; The Drama, `view_type` 0, was). The pass now also reads, for
+the server owner only, every movie and show section's watched movies and
+episodes since the lookback (`sharing.Server.Watched`:
+`/library/sections/<key>/all?type=1|4&unwatched=0&lastViewedAt>>=<since>`,
+200 a page), and merges them into the owner's views as account 1. Plex
+answers watched flags only for the token's account, so another person's
+marked-as-watched titles still do not count.
