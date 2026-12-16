@@ -67,8 +67,13 @@ import (
 //   - the keeper applies the picks as the collection's members, makes a
 //     collection for each row formed beside it and labels them all for the
 //     owner alone;
-//   - and the users controller excludes that label on the share of the one
-//     other person, at plex.tv.
+//   - the users controller excludes that label on the share of everyone
+//     else, at plex.tv;
+//   - and a member of the owner's Plex Home, which has a name and no
+//     username, is managed by a PlexUser with spec.home: its share is brought
+//     to the spec (never invited, its Live TV level kept), it is given a
+//     collection of its own from what it played, labelled for it alone, and
+//     the friend's share excludes both people's labels.
 //
 // What it cannot show is Plex hiding a labelled collection from a share
 // that excludes the label: there is no Plex here. That was read on a live
@@ -80,6 +85,11 @@ const (
 	recFriendID     = 4242
 	recFriendShare  = 77
 	recFriend       = "e2e-friend"
+	// recMember is a member of the owner's Plex Home as the Home names it:
+	// a name, and no username or email.
+	recMember      = "E2E Kid"
+	recMemberID    = 5151
+	recMemberShare = 88
 	// recSeeds are how many Orbit films the owner played, recOrbit how many
 	// Orbit films the library holds and recValley how many Valley films.
 	recSeeds  = 2
@@ -181,10 +191,14 @@ func TestRecommendedRowsAreChosenForTheirPersonAlone(t *testing.T) {
 		return true, nil
 	})
 
-	// ---- the people: the owner, and one friend with a share ----
+	// ---- the people: the owner, one friend with a share, and a member of
+	// the owner's Plex Home, whose share reads Live TV at level 2 ----
 	stubDo(ctx, t, http.MethodPut, plexURL+"/_stub/users", []sharingtest.User{{
 		ID: recFriendID, Username: recFriend, Email: recFriend + "@example.com", Title: recFriend,
 		Shares: []sharingtest.Share{{ID: recFriendShare, Machine: sharingtest.Machine}},
+	}, {
+		ID: recMemberID, Title: recMember, Home: true, Tuners: true, TunerLevel: 2,
+		Shares: []sharingtest.Share{{ID: recMemberShare, Machine: sharingtest.Machine, All: true}},
 	}}, nil)
 	sharing := &catalogv1alpha1.PlexSharing{ObjectMeta: metav1.ObjectMeta{Name: uniqueName("e2e-rec-sharing"), Namespace: Namespace}}
 	require.NoError(t, k8sClient.Create(ctx, sharing))
@@ -209,8 +223,28 @@ func TestRecommendedRowsAreChosenForTheirPersonAlone(t *testing.T) {
 		}
 		return s.Status.OwnerID == recOwnerAccount && u.Status.State == catalogv1alpha1.PlexUserActive && u.Status.ID == recFriendID, nil
 	}, describePlexUser(client.ObjectKeyFromObject(friend)))
+	// The member is named as the Home names it and found by that name; a
+	// PlexUser without spec.home would have been refused, not invited.
+	member := &catalogv1alpha1.PlexUser{
+		ObjectMeta: metav1.ObjectMeta{Name: uniqueName("e2e-rec-member"), Namespace: Namespace},
+		Spec: catalogv1alpha1.PlexUserSpec{
+			Account: recMember, Home: true,
+			Share: catalogv1alpha1.PlexShare{AllowLiveTV: true},
+		},
+	}
+	require.NoError(t, k8sClient.Create(ctx, member))
+	cleanupUnlessFailed(t, func() { _ = k8sClient.Delete(context.Background(), member) })
+	waitFor(t, ctx, 3*time.Minute, "the Home member is Active by the name the Home gives it", func(ctx context.Context) (bool, error) {
+		var u catalogv1alpha1.PlexUser
+		if err := k8sClient.Get(ctx, client.ObjectKeyFromObject(member), &u); err != nil {
+			return false, nil //nolint:nilerr // keep polling
+		}
+		return u.Status.State == catalogv1alpha1.PlexUserActive && u.Status.ID == recMemberID && u.Status.Home, nil
+	}, describePlexUser(client.ObjectKeyFromObject(member)))
 
-	// ---- what the owner did: played and rated the seeds ----
+	// ---- what the owner did: played and rated the seeds; and the member
+	// played one Valley film ----
+	memberPlayed := ids[recOrbit]
 	now := time.Now()
 	var page plexpush.ActivityPage
 	for i, id := range seeds {
@@ -225,6 +259,14 @@ func TestRecommendedRowsAreChosenForTheirPersonAlone(t *testing.T) {
 			Rating: &ten, RatedAt: at, Duration: 6_000_000, ViewCount: 1, LastViewedAt: at, ChangedAt: at,
 		})
 	}
+	page.Views = append(page.Views, plexpush.ActivityView{
+		ID: int64(len(seeds) + 1), Account: recMemberID, GUID: plexstub.MovieGUID(memberPlayed), Type: plexpush.ActivityTypeMovie,
+		Season: -1, Episode: -1, ViewedAt: now.Add(-12 * time.Hour).Unix(),
+	})
+	page.Settings = append(page.Settings, plexpush.ActivitySetting{
+		Account: recMemberID, GUID: plexstub.MovieGUID(memberPlayed), Type: plexpush.ActivityTypeMovie, Season: -1, Episode: -1,
+		Duration: 6_000_000, ViewCount: 1, LastViewedAt: now.Add(-12 * time.Hour).Unix(), ChangedAt: now.Add(-12 * time.Hour).Unix(),
+	})
 	stubDo(ctx, t, http.MethodPut, plexURL+"/_stub/activity", page, nil)
 
 	// The feed read it (every 30 s) and wrote the owner's record with both
@@ -241,6 +283,16 @@ func TestRecommendedRowsAreChosenForTheirPersonAlone(t *testing.T) {
 		}
 		slices.Sort(got)
 		return rec.Owner && rec.Managed && slices.Equal(got, seeds), nil
+	})
+	// And the member's, under the name the Home gives it: managed, because
+	// its PlexUser is Active.
+	waitFor(t, ctx, 3*time.Minute, "the member's signals hold the film it played, under its Home name", func(ctx context.Context) (bool, error) {
+		rec, ok, err := signals.Read(ctx, sig, recMemberID)
+		if err != nil || !ok {
+			return false, nil //nolint:nilerr // keep polling
+		}
+		return !rec.Owner && rec.Managed && rec.Username == recMember &&
+			len(rec.Entries) == 1 && rec.Entries[0].TmdbID == memberPlayed, nil
 	})
 
 	// The catalog pass (every 20 s here) wrote every film as a candidate
@@ -274,6 +326,18 @@ func TestRecommendedRowsAreChosenForTheirPersonAlone(t *testing.T) {
 	require.NoError(t, k8sClient.Create(ctx, pc))
 	cleanupUnlessFailed(t, func() { _ = k8sClient.Delete(context.Background(), pc) })
 	label := recommend.RowLabel(recOwnerAccount)
+	// And one for the member, named as the Home names it.
+	memberPC := &catalogv1alpha1.PlexCollection{
+		ObjectMeta: metav1.ObjectMeta{Name: uniqueName("e2e-rec-member"), Namespace: Namespace},
+		Spec: catalogv1alpha1.PlexCollectionSpec{
+			Library: "Movies", ItemType: catalogv1alpha1.PlexItemMovie, Title: "Recommended for the member",
+			Recommended: &catalogv1alpha1.PlexRecommended{Limit: recLimit, Rows: 1, Users: []string{recMember}},
+		},
+	}
+	require.NoError(t, k8sClient.Create(ctx, memberPC))
+	cleanupUnlessFailed(t, func() { _ = k8sClient.Delete(context.Background(), memberPC) })
+	memberLabel := recommend.RowLabel(recMemberID)
+	require.NotEqual(t, label, memberLabel)
 
 	// The turn: published by the scheduler (every 30 s), taken by the
 	// agent with the model, applied by the keeper (every 2 minutes).
@@ -394,16 +458,49 @@ func TestRecommendedRowsAreChosenForTheirPersonAlone(t *testing.T) {
 			(strings.Contains(e.Content, `"seed"`) || strings.Contains(e.Content, `"pool"`))
 	}), "the model was never asked to fill a panel: %+v", asked)
 
+	// ---- the member's own collection ----
+	// Chosen in a turn of its own, from what the member played: the film it
+	// played is not recommended to it, the picks are its account's, and
+	// the collection is labelled for it alone.
+	var memberLive catalogv1alpha1.PlexCollection
+	waitFor(t, ctx, 8*time.Minute, "the member's collection has picks of its own as members", func(ctx context.Context) (bool, error) {
+		if err := k8sClient.Get(ctx, client.ObjectKeyFromObject(memberPC), &memberLive); err != nil {
+			return false, nil //nolint:nilerr // keep polling
+		}
+		return memberLive.Spec.Members != nil && len(memberLive.Spec.Members.Items) > 0 &&
+			slices.Contains(memberLive.Spec.Labels, memberLabel), nil
+	}, describeRecommended(ctx, bus, client.ObjectKeyFromObject(memberPC), llmURL))
+	require.Equal(t, []string{memberLabel}, memberLive.Spec.Labels, "the member's collection is labelled for the member alone")
+	memberPicks := readPicks(ctx, t, bus, string(memberLive.UID))
+	require.EqualValues(t, recMemberID, memberPicks.Account)
+	var memberPickIDs, memberMemberIDs []int64
+	for _, p := range memberPicks.Picks {
+		memberPickIDs = append(memberPickIDs, p.TmdbID)
+	}
+	for _, m := range memberLive.Spec.Members.Items {
+		id := tmdbOf[m.Name]
+		require.NotZero(t, id, "the member's collection holds %s, which is not one of the scenario's films", m.Name)
+		memberMemberIDs = append(memberMemberIDs, id)
+	}
+	require.ElementsMatch(t, memberPickIDs, memberMemberIDs, "the member's members are not the picks the agent wrote for it")
+	require.NotContains(t, memberMemberIDs, memberPlayed, "the film the member played is recommended to it")
+	t.Logf("the owner's Top picks %v; the member's %v (it played %d, the owner %v)", memberIDs, memberMemberIDs, memberPlayed, seeds)
+
 	// ---- nobody else sees them ----
-	// The users controller excluded the owner's label on the friend's
-	// share, at plex.tv, for both library types.
-	waitFor(t, ctx, 3*time.Minute, "the friend's share excludes the owner's label", func(ctx context.Context) (bool, error) {
-		var u catalogv1alpha1.PlexUser
+	// The users controller excluded both people's labels on the friend's
+	// share, and the owner's alone on the member's, at plex.tv, for both
+	// library types.
+	waitFor(t, ctx, 3*time.Minute, "the friend's share excludes both labels and the member's the owner's", func(ctx context.Context) (bool, error) {
+		var u, m catalogv1alpha1.PlexUser
 		if err := k8sClient.Get(ctx, client.ObjectKeyFromObject(friend), &u); err != nil {
 			return false, nil //nolint:nilerr // keep polling
 		}
-		return slices.Contains(u.Status.ExcludedLabels, label), nil
-	}, describePlexUser(client.ObjectKeyFromObject(friend)))
+		if err := k8sClient.Get(ctx, client.ObjectKeyFromObject(member), &m); err != nil {
+			return false, nil //nolint:nilerr // keep polling
+		}
+		return slices.Contains(u.Status.ExcludedLabels, label) && slices.Contains(u.Status.ExcludedLabels, memberLabel) &&
+			slices.Equal(m.Status.ExcludedLabels, []string{label}), nil
+	}, describePlexUser(client.ObjectKeyFromObject(friend)), describePlexUser(client.ObjectKeyFromObject(member)))
 	type write struct {
 		Method string `json:"method"`
 		Path   string `json:"path"`
@@ -419,6 +516,30 @@ func TestRecommendedRowsAreChosenForTheirPersonAlone(t *testing.T) {
 			strings.Contains(w.Body, "label!="+label)
 	})
 	require.True(t, told, "plex.tv was never told to exclude %s on the friend's share: %+v", label, state.Writes)
+
+	// The member's share: told to exclude the owner's label and never its
+	// own, its Live TV level kept at 2; and the member was never invited,
+	// nor its share removed.
+	memberShare := fmt.Sprintf("/api/v2/shared_servers/%d", recMemberShare)
+	var toldMember bool
+	for _, w := range state.Writes {
+		if strings.Contains(w.Path, "/invites") || (w.Method == http.MethodPost && strings.HasSuffix(w.Path, "/shared_servers")) {
+			require.NotContains(t, w.Body, recMember, "the member was invited: %s %s", w.Method, w.Path)
+		}
+		if !strings.HasSuffix(w.Path, fmt.Sprintf("/shared_servers/%d", recMemberShare)) {
+			continue
+		}
+		require.NotEqual(t, http.MethodDelete, w.Method, "the member's share was removed")
+		if w.Method != http.MethodPost || w.Path != memberShare {
+			continue
+		}
+		require.NotContains(t, w.Body, memberLabel, "the member's share was told to exclude the member's own label")
+		require.Contains(t, w.Body, `"allowTuners":2`, "the member's Live TV level was not kept")
+		if strings.Contains(w.Body, "label!="+label) {
+			toldMember = true
+		}
+	}
+	require.True(t, toldMember, "plex.tv was never told to exclude %s on the member's share: %+v", label, state.Writes)
 	require.Positive(t, state.ActivityReads)
 }
 

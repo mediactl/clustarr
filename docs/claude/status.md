@@ -1136,6 +1136,24 @@ MetadataProviders made by hand on 2026-11-26 with no stub behind them made
 every metadata task wait out a 30 s timeout (deleted from the rig); and a
 scenario whose films have fixed TMDB ids deletes what an earlier failed run
 of itself left before it starts.
+**With a member of the Home (the same day, 287 s, images built from
+15efa1799):** the plex.tv fixture holds a member with a name, no username
+and Live TV at level 2; a PlexUser with `home: true` reads Active by that
+name, the member's one play is its signals under that name, a second
+collection naming it is filled from a turn of its own (the owner's Top
+picks were three films the owner had not played, the member's three films
+the member had not, two of them the owner's plays) and labelled
+`Clustarr-rec-5151`; the friend's share excludes both labels, the member's
+the owner's alone, with `"allowTuners":2` in the update, no invite and no
+removal. **The whole suite on that rig is not green** (one run, 2026-12-16,
+43 minutes: 25 passed, 17 failed, 3 skipped). Read: the rig's pods reach
+the Internet (`TestTheClusterReachesNoInternet`); `TestIndexerFailureBackoff`
+names a Deployment that no longer exists; `TestLibraryRescan` found its
+film owned by a Movie an earlier failed run left; this scenario asserted
+`status.filesMatched` when the scan was Completed, which is when the walk
+is done and not when the manager has recorded it (2 of 21; the scenario now
+asks for what the walk saw, and passes alone). The other thirteen were not
+diagnosed.
 Phase 4 (wants and Something different) is not built. Record:
 `docs/superpowers/specs/2026-12-16-recommender-service-design.md`.
 
@@ -1157,8 +1175,30 @@ an Active PlexUser is given rows and a label as anyone managed is. The
 owner's account cannot be restricted and sees every person's collections;
 `spec.visibility` can keep them off the owner's Home. The ui's Manage on a
 member's row carries the name and `home`. Record: the design's §18.
-Built and unit-tested; as of this entry not rolled, and no kind scenario
-holds a member.
+**On talos the same day** (Helm rev 886, manager and ui `sha-7a588d6`; the
+PlexUser CRD applied by hand; then rev 888, the manager on `sha-15efa17`):
+one member declared with `home: true` and a share as plex.tv held it, and a
+recommended collection naming the member, on the Home of shared users only
+(`visibility: {friendsHome: true}`). The member's PlexUser read Active by
+its Home name within seconds and plex.tv held the owner's row label
+excluded on its movie and TV filters, Live TV still at level 2. The feed
+rebuilt the member's signals as managed inside 30 s, a turn was published
+once the catalog pass had run, and within eight minutes of being declared
+the collection held 18 films and the member's own label; the friend's
+share excluded both labels before it was filled. Read on the Plex server with each person's
+token: the owner sees both collections (44 in Movies), the member its own
+and not the owner's (43; the owner's answers 404), the friend neither (42;
+both answer 404); the two collections share 2 of their 20 and 18 films.
+**What the roll showed: a share of every library names no section to
+plex.tv.** `UpdateShare` sent every section id beside `"allLibraries":
+true`, plex.tv kept a list, and the member's share went from all libraries
+to the same four listed (the friend's had read so since 2026-12-08, as "the
+libraries" in its `NotKept`). plex.tv's web client sends `settings` and
+`librarySectionIds`, an empty list for "All Libraries" (read in its
+bundle, 4.163.0); `UpdateShare` sends that now (15efa1799), the fake
+plex.tv keeps what plex.tv keeps, and at rev 888 both shares read all
+libraries again. Not done: the two other members of the Home have no
+PlexUser and see everyone's rows.
 
 **Nothing is finished until it is proven end to end on a kind cluster.** Every
 phase from C onward lands its milestone's scenarios in `test/e2e` (real CRs,
