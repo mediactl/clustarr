@@ -252,6 +252,9 @@ func (h *handler) register(mux *http.ServeMux, root rootDef) {
 		mux.HandleFunc("GET "+root.path+"/library/collections/{key}", h.handleCollection(root))
 		mux.HandleFunc("GET "+root.path+"/library/collections/{key}/children", h.handleCollectionChildren(root))
 	}
+	if !root.music {
+		mux.HandleFunc("GET "+root.path+MembersPath, h.handleMembers(root))
+	}
 	if root.tv || root.music {
 		mux.HandleFunc("GET "+root.path+"/library/metadata/{ratingKey}/children", h.handleChildren(root))
 		mux.HandleFunc("GET "+root.path+"/library/metadata/{ratingKey}/grandchildren", h.handleGrandchildren(root))
