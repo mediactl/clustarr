@@ -30,6 +30,10 @@ import (
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
 
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 	"github.com/mediactl/clustarr/pkg/data/mapping"
 	"github.com/mediactl/clustarr/pkg/data/pb"
 )
@@ -44,6 +48,24 @@ var byMask = map[string]bool{
 	"Movies": true, "Series": true, "Downloads": true, "Items": true, "Searches": true, "Files": true, "Events": true,
 	"Artists": true, "Albums": true, "Authors": true, "Books": true, "Audiobooks": true, "Comics": true, "Issues": true,
 	"SettingsForms": true, "Secrets": true, "Library": true, "Activity": true, "Lookup": true, "LiveTVGuide": true, "Access": true,
+}
+
+// readOnlyKinds are the settings kinds the data service only reads
+// (ADR-0032: declared in the cluster), each made for the test as the
+// cluster would hold one.
+var readOnlyKinds = map[string]func() client.Object{
+	"PlexServer": func() client.Object {
+		return &catalogv1.PlexServer{ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: catalogv1.PlexServerName}}
+	},
+	"PlexLibrary": func() client.Object {
+		return &catalogv1.PlexLibrary{
+			ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: "movies"},
+			Spec: catalogv1.PlexLibrarySpec{
+				Title: "Movies", Type: catalogv1.PlexLibraryMovie, Mode: catalogv1.PlexLibraryProjected,
+				Agent: catalogv1.PlexAgentClustarr, Language: "en-US", RootFolderRefs: []string{"movies"},
+			},
+		}
+	},
 }
 
 // call calls a method of a client with a request built by fill.
@@ -115,6 +137,22 @@ func TestEverySettingsServiceAnswersThroughTheStore(t *testing.T) {
 				require.NoError(t, err)
 				assert.Equal(t, "probe", mapping.ID(made))
 				assert.NotEmpty(t, mapping.Version(made))
+			} else if readOnly := readOnlyKinds[kind]; readOnly != nil {
+				// A kind declared in the cluster is read here and never
+				// written: it is made through the manager's client.
+				obj := readOnly()
+				require.NoError(t, r.api.Create(t.Context(), obj))
+				got, err := call(t, client, "Get"+kind, setID(obj.GetName()))
+				require.NoError(t, err)
+				assert.Equal(t, obj.GetName(), mapping.ID(got))
+				listed, err := call(t, client, "List"+plural, nil)
+				require.NoError(t, err)
+				l := listed.ProtoReflect()
+				assert.Equal(t, 1, l.Get(l.Descriptor().Fields().ByNumber(1)).List().Len(), "the list is of this kind's objects, and no other's")
+				for _, verb := range []string{"Update", "Delete"} {
+					assert.False(t, client.MethodByName(verb+kind).IsValid(), "%s is read only", kind)
+				}
+				return
 			} else {
 				require.Equal(t, "LibraryScan", kind)
 				_, err := r.c.RootFolders.CreateRootFolder(t.Context(), &pb.CreateRootFolderRequest{RootFolder: &pb.RootFolder{Id: "root"}})
@@ -162,5 +200,5 @@ func TestEverySettingsServiceAnswersThroughTheStore(t *testing.T) {
 			assert.Equal(t, codes.NotFound, status.Code(err), "%v", err)
 		})
 	}
-	assert.Equal(t, 23, served, "the settings services the client holds")
+	assert.Equal(t, 25, served, "the settings services the client holds")
 }

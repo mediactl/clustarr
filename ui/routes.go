@@ -164,6 +164,7 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("POST /import-lists/{namespace}/{name}/enabled", s.handleSetImportListEnabled)
 	mux.HandleFunc("GET /settings", s.handleSettings)
 	mux.HandleFunc("GET /settings/{kind}", s.handleSettingsKind)
+	mux.HandleFunc("GET /settings/plex", s.handlePlexConfig)
 	mux.HandleFunc("GET /settings/indexer-definition", s.handleSettingsDefinition)
 	// A long choice's Picker sheet (views.ChoicesPath, R1-settings-2).
 	mux.HandleFunc("GET /settings/choices/{kind}/{field}", s.handleSettingsChoices)

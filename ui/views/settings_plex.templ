@@ -1,0 +1,197 @@
+/*
+Copyright 2026 The Clustarr Authors.
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License
+along with this program.  If not, see <https://www.gnu.org/licenses/>.
+*/
+
+package views
+
+import (
+	"github.com/mediactl/clustarr/pkg/data/pb"
+	"github.com/mediactl/clustarr/ui/components/empty"
+	"github.com/mediactl/clustarr/ui/components/icon"
+	"github.com/mediactl/clustarr/ui/components/item"
+	"github.com/mediactl/clustarr/ui/components/utils"
+)
+
+// PlexPath is the Plex server's page, one of Settings' pages (ADR-0032).
+const PlexPath = "/settings/plex"
+
+// PlexConfig is what the Plex page shows: the PlexServer, nil when none is
+// declared, and the PlexLibraries, each with what cluster-plex answered.
+type PlexConfig struct {
+	Server    *pb.PlexServer
+	Libraries []*pb.PlexLibrary
+}
+
+// SettingsPlex is the Plex server's page (ADR-0032): its settings and
+// libraries as declared, and what cluster-plex answered of each. It is read
+// only: they are declared in the cluster (Terraform, kubectl), as the
+// design keeps every setting of Plex's in one audited place. Drawn as
+// Settings is, groups of rows on a platter.
+templ SettingsPlex(p PlexConfig) {
+	@Shell(Chrome{Title: "Plex", Nav: "/settings", Crumbs: []Crumb{{Label: "Settings", Href: "/settings"}, {Label: "Plex"}}}) {
+		<div data-page-header class="mb-(--lead-gap)">
+			<h1>Plex</h1>
+		</div>
+		<div class="max-w-(--measure-list) space-y-7" data-plex-config>
+			if p.Server == nil {
+				@empty.Empty(empty.Props{Class: "border border-dashed py-10", Attributes: templ.Attributes{"data-plex-undeclared": true}}) {
+					@empty.Header() {
+						@empty.Media(empty.MediaProps{Variant: empty.MediaVariantIcon}) {
+							@icon.Icon("server")()
+						}
+						@empty.Title() {
+							Plex is configured by its chart
+						}
+						@empty.Description() {
+							cluster-plex applies its Helm values. Declare a PlexServer named plex, and a PlexLibrary for each library, to configure Plex from clustarr.
+						}
+					}
+				}
+			} else {
+				@plexServerGroups(p.Server)
+			}
+			if len(p.Libraries) > 0 {
+				<section>
+					<h2 data-group-header>Libraries</h2>
+					@item.Group(item.GroupProps{Attributes: templ.Attributes{"data-grouped": true, "data-settings-group": "Libraries"}}) {
+						for _, l := range p.Libraries {
+							@plexLibraryRow(l)
+						}
+					}
+				</section>
+			}
+			if s := p.Server.GetState(); len(s.GetUndeclared()) > 0 {
+				<section class="space-y-3">
+					<h2 data-group-header>Not declared</h2>
+					<p class="mx-(--platter-pad) text-footnote text-label-2" data-section-copy>Plex has these libraries and no PlexLibrary declares them. Nothing is deleted from Plex; remove one in Plex, or declare it.</p>
+					@item.Group(item.GroupProps{Attributes: templ.Attributes{"data-grouped": true, "data-settings-group": "Not declared"}}) {
+						for _, title := range s.GetUndeclared() {
+							@item.Item(item.Props{Size: item.SizeSm, Attributes: templ.Attributes{"data-plex-undeclared-section": title}}) {
+								@accountTile("gray", "folder")
+								@item.Content() {
+									@item.Title() {
+										{ title }
+									}
+								}
+							}
+						}
+					}
+				</section>
+			}
+		</div>
+	}
+}
+
+// plexServerGroups are the server's: where the declaration stands, its
+// settings, the plan while paused, and the metadata providers.
+templ plexServerGroups(srv *pb.PlexServer) {
+	{{ st := plexServerStatus(srv) }}
+	<section>
+		<h2 data-group-header>Server</h2>
+		@item.Group(item.GroupProps{Attributes: templ.Attributes{"data-grouped": true, "data-settings-group": "Server"}}) {
+			@item.Item(item.Props{Size: item.SizeSm, Attributes: templ.Attributes{"data-plex-status": st.Key}}) {
+				@accountTile(st.Tile, st.Glyph)
+				@item.Content() {
+					@item.Title() {
+						{ st.Title }
+					}
+					if st.Detail != "" {
+						@item.Description(item.DescriptionProps{Class: "line-clamp-none"}) {
+							{ st.Detail }
+						}
+					}
+				}
+			}
+			@plexValue("indigo", "tag", "Name", utils.IfElse(srv.GetFriendlyName() != "", srv.GetFriendlyName(), "As Plex has it"), "friendly-name")
+			@plexValue("orange", "bug", "Debug logging", plexOnOff(srv.DebugLogging), "debug-logging")
+			@plexValue("purple", "clock", "Maintenance window", plexWindow(srv.GetMaintenanceWindow()), "maintenance-window")
+			@plexValue("teal", "network", "Local networks", plexList(srv.GetLanNetworks(), "As Plex has them"), "lan-networks")
+		}
+	</section>
+	if plan := srv.GetState().GetPlan(); srv.GetPaused() && len(plan) > 0 {
+		<section class="space-y-3">
+			<h2 data-group-header>Plan</h2>
+			<p class="mx-(--platter-pad) text-footnote text-label-2" data-section-copy>What cluster-plex would do once the PlexServer is no longer paused.</p>
+			@item.Group(item.GroupProps{Attributes: templ.Attributes{"data-grouped": true, "data-settings-group": "Plan"}}) {
+				for _, line := range plan {
+					@item.Item(item.Props{Size: item.SizeSm, Attributes: templ.Attributes{"data-plex-plan": true}}) {
+						@item.Content() {
+							@item.Description(item.DescriptionProps{Class: "line-clamp-none text-label"}) {
+								{ line }
+							}
+						}
+					}
+				}
+			}
+		</section>
+	}
+	if providers := srv.GetState().GetProviders(); len(providers) > 0 {
+		<section>
+			<h2 data-group-header>Metadata providers</h2>
+			@item.Group(item.GroupProps{Attributes: templ.Attributes{"data-grouped": true, "data-settings-group": "Metadata providers"}}) {
+				for _, pr := range providers {
+					@item.Item(item.Props{Size: item.SizeSm, Attributes: templ.Attributes{"data-plex-provider": pr.GetUri(), "data-plex-provider-state": pr.GetState()}}) {
+						@accountTile(utils.IfElse(pr.GetState() == "Refused", "red", "green"), utils.IfElse(pr.GetState() == "Refused", "circle-x", "circle-check"))
+						@item.Content() {
+							@item.Title() {
+								{ utils.IfElse(pr.GetIdentifier() != "", pr.GetIdentifier(), pr.GetUri()) }
+							}
+							@item.Description(item.DescriptionProps{Class: "line-clamp-none break-all"}) {
+								{ plexProviderDetail(pr) }
+							}
+						}
+					}
+				}
+			}
+		</section>
+	}
+}
+
+// plexLibraryRow is one library: its title, what it is, where it stands in
+// Plex and its folders there.
+templ plexLibraryRow(l *pb.PlexLibrary) {
+	{{ st := plexLibraryStatus(l) }}
+	@item.Item(item.Props{Size: item.SizeSm, Attributes: templ.Attributes{"data-plex-library": l.GetId(), "data-plex-library-status": st.Key}}) {
+		@accountTile(st.Tile, plexLibraryGlyph(l.GetType()))
+		@item.Content() {
+			@item.Title() {
+				{ l.GetTitle() }
+			}
+			@item.Description(item.DescriptionProps{Class: "line-clamp-none"}) {
+				{ plexLibrarySummary(l) }
+			}
+			@item.Description(item.DescriptionProps{Class: "line-clamp-none break-all", Attributes: templ.Attributes{"data-plex-library-detail": true}}) {
+				{ st.Detail }
+			}
+		}
+	}
+}
+
+// plexValue is one of the server's settings: its name, and under it the
+// value.
+templ plexValue(tile, glyph, label, value, key string) {
+	@item.Item(item.Props{Size: item.SizeSm, Attributes: templ.Attributes{"data-plex-value": key}}) {
+		@accountTile(tile, glyph)
+		@item.Content() {
+			@item.Title() {
+				{ label }
+			}
+			@item.Description(item.DescriptionProps{Class: "line-clamp-none break-all"}) {
+				{ value }
+			}
+		}
+	}
+}

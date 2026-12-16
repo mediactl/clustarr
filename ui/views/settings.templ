@@ -66,6 +66,14 @@ templ Settings(l SettingsLists) {
 					}
 				</section>
 			}
+			if l.Plex != nil {
+				<section>
+					<h2 data-group-header>Plex</h2>
+					@item.Group(item.GroupProps{Attributes: templ.Attributes{"data-grouped": true, "data-settings-group": "Plex"}}) {
+						@plexRow(*l.Plex)
+					}
+				</section>
+			}
 			for _, g := range settingsGroups {
 				<section>
 					<h2 data-group-header>{ g.Label }</h2>
@@ -86,6 +94,9 @@ type SettingsLists struct {
 	// Account is the signed-in Plex account's username (--auth-mode=plex);
 	// empty, as under anonymous, has no Account row.
 	Account string
+	// Plex is the Plex server's configuration (ADR-0032) for its row; nil
+	// leaves the row out (no data service).
+	Plex *PlexConfig
 	// Namespace is the namespaced kinds' namespace: the data service's.
 	Namespace         string
 	RootFolders       []*pb.RootFolder
@@ -211,6 +222,29 @@ templ accountRow(username string) {
 			}
 			@item.Description(item.DescriptionProps{Class: "line-clamp-1"}) {
 				Plex account, OPDS app password, sign out
+			}
+		}
+		@item.Actions() {
+			@icon.Icon("chevron-right")(icon.Props{Class: "size-4 text-label-3"})
+		}
+	}
+}
+
+// plexRow opens the Plex page (SettingsPlex): the server's settings and
+// libraries as clustarr declares them, and where they stand.
+templ plexRow(p PlexConfig) {
+	@item.Item(item.Props{Href: PlexPath, Size: item.SizeSm, Attributes: templ.Attributes{"data-settings-plex": true}}) {
+		@item.Media() {
+			<span data-icon-tile="orange">
+				@icon.Icon("server")()
+			</span>
+		}
+		@item.Content() {
+			@item.Title() {
+				Plex Server
+			}
+			@item.Description(item.DescriptionProps{Class: "line-clamp-1", Attributes: templ.Attributes{"data-settings-summary": true}}) {
+				{ plexRowSummary(p) }
 			}
 		}
 		@item.Actions() {

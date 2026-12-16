@@ -94,6 +94,14 @@ var (
 	PlexSharings = Kind[catalogv1.PlexSharing, *catalogv1.PlexSharing, *pb.PlexSharing]{
 		GVK: catalogv1.GroupVersion.WithKind("PlexSharing"),
 	}
+	// The Plex server's settings and libraries (ADR-0032): every field by
+	// name; the status of each is the manager's, from cluster-plex's answer.
+	PlexServers = Kind[catalogv1.PlexServer, *catalogv1.PlexServer, *pb.PlexServer]{
+		GVK: catalogv1.GroupVersion.WithKind("PlexServer"),
+	}
+	PlexLibraries = Kind[catalogv1.PlexLibrary, *catalogv1.PlexLibrary, *pb.PlexLibrary]{
+		GVK: catalogv1.GroupVersion.WithKind("PlexLibrary"),
+	}
 )
 
 // HubsResetAt is a reset's request as its annotation carries it: when it

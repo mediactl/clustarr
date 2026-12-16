@@ -192,6 +192,8 @@ func TestEverySettingsKindIsItsMessage(t *testing.T) {
 	held(t, PlexUsers)
 	held(t, PlexInvites)
 	held(t, PlexSharings)
+	held(t, PlexServers)
+	held(t, PlexLibraries)
 	held(t, QualityProfiles)
 	held(t, DelayProfiles)
 	held(t, TranscodeProfiles)

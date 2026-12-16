@@ -158,6 +158,8 @@ func NewGRPC(layer *data.Layer, o Options) *grpc.Server {
 	pb.RegisterPlexUserServiceServer(g, plexUserService{Server: s})
 	pb.RegisterPlexInviteServiceServer(g, plexInviteService{Server: s})
 	pb.RegisterPlexSharingServiceServer(g, plexSharingService{Server: s})
+	pb.RegisterPlexServerServiceServer(g, plexServerService{Server: s})
+	pb.RegisterPlexLibraryServiceServer(g, plexLibraryService{Server: s})
 	pb.RegisterAccessServiceServer(g, accessService{Server: s})
 	pb.RegisterQualityProfileServiceServer(g, qualityProfileService{Server: s})
 	pb.RegisterDelayProfileServiceServer(g, delayProfileService{Server: s})
