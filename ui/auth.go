@@ -58,8 +58,8 @@ const (
 	accessOpen access = iota
 	// accessOPDS: a reader or an admin, by session or app password.
 	accessOPDS
-	// accessSignedIn: anyone signed in (the account page, their
-	// recommendations).
+	// accessSignedIn: anyone signed in (their account page, which is one of
+	// Settings' pages, and their recommendations).
 	accessSignedIn
 	// accessAdmin: an admin's session.
 	accessAdmin
@@ -87,7 +87,7 @@ func accessFor(path string) access {
 		return accessOpen
 	case path == "/opds" || strings.HasPrefix(path, "/opds/"):
 		return accessOPDS
-	case path == "/account" || strings.HasPrefix(path, "/account/"),
+	case path == views.AccountPath || strings.HasPrefix(path, views.AccountPath+"/"),
 		path == RecommendedPath || strings.HasPrefix(path, RecommendedPath+"/"):
 		return accessSignedIn
 	}
@@ -387,7 +387,7 @@ func (s *Server) handleSignInCallback(w http.ResponseWriter, r *http.Request) {
 	logging.FromContext(ctx).InfoContext(ctx, "signed in with Plex", "account", acct.ID, "role", string(role))
 	next := st.Next
 	if role != auth.RoleAdmin {
-		next = "/account"
+		next = views.AccountPath
 	}
 	http.Redirect(w, r, next, http.StatusSeeOther)
 }
@@ -420,7 +420,9 @@ func (s *Server) handleSignOut(w http.ResponseWriter, r *http.Request) {
 	s.renderUsers(w, r, http.StatusOK, views.SignInPage(views.SignIn{Message: "Signed out."}))
 }
 
-// handleAccount is the account page: the OPDS address and app password.
+// handleAccount is the account page, one of Settings' pages
+// (views.SettingsAccount): who is signed in, the OPDS address and app
+// password, and signing out.
 func (s *Server) handleAccount(w http.ResponseWriter, r *http.Request) {
 	s.renderAccount(w, r, http.StatusOK, r.URL.Query().Get("reset") == "1", "")
 }
@@ -429,7 +431,10 @@ func (s *Server) renderAccount(w http.ResponseWriter, r *http.Request, status in
 	w.Header().Set("Cache-Control", "no-store")
 	who, ok := principalOf(r.Context())
 	if !ok || s.signIn == nil {
-		http.Error(w, "the account page needs --auth-mode=plex", http.StatusNotFound)
+		// Under anonymous nobody is signed in and Settings has no Account
+		// row: this is no page, as any other path under Settings no
+		// category has.
+		notFound(w, r)
 		return
 	}
 	p, err := s.opts.Data.Access.Authorize(r.Context(), &pb.AuthorizeRequest{PlexAccountId: who.AccountID})
@@ -445,7 +450,7 @@ func (s *Server) renderAccount(w http.ResponseWriter, r *http.Request, status in
 		Password: auth.AppPassword(s.signIn.opdsKey, p.GetPlexAccountId(), p.GetOpdsGeneration()),
 		Reset:    reset, Error: failed,
 	}
-	s.renderUsers(w, r, status, views.AccountPage(a))
+	s.renderUsers(w, r, status, views.SettingsAccount(a))
 }
 
 // handleAccountReset raises the account's app password generation: every
@@ -465,5 +470,5 @@ func (s *Server) handleAccountReset(w http.ResponseWriter, r *http.Request) {
 		s.renderAccount(w, r, http.StatusServiceUnavailable, false, "The app password could not be reset; try again.")
 		return
 	}
-	http.Redirect(w, r, "/account?reset=1", http.StatusSeeOther)
+	http.Redirect(w, r, views.AccountPath+"?reset=1", http.StatusSeeOther)
 }

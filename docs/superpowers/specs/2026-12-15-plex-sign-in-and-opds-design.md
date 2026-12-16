@@ -274,6 +274,12 @@ proof (step 5) is owed.
   the button; POST starts plex.tv's PIN), `/auth/callback`, `/auth/logout`,
   `/account` and `/account/password/reset`. A reader on an admin's page
   is shown their account link, not a refusal.
+  **Since 2026-12-16** the account page is one of Settings' pages,
+  `/settings/account` and `/settings/account/password/reset` (owner: "Move
+  the account page into a settings page that mirrors other existing
+  settings pages in the UI"); `/account` is no page. An admin's is in the
+  app's shell under Settings; a reader's stands alone
+  (`docs/claude/ui.md`).
 - The user editor's save and the sharing defaults' save now name the fields
   they hold (an update mask): a full replace would have reset
   `opdsGeneration` and brought a revoked app password back.

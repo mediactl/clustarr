@@ -17,11 +17,7 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 package views
 
-import (
-	"github.com/mediactl/clustarr/ui/components/button"
-	"github.com/mediactl/clustarr/ui/components/field"
-	"github.com/mediactl/clustarr/ui/components/input"
-)
+import "github.com/mediactl/clustarr/ui/components/button"
 
 // SignIn is the sign-in page (2026-12-15 Plex sign-in design §2.1): a
 // button that starts plex.tv's sign-in, with a word on why it shows.
@@ -38,21 +34,9 @@ type SignIn struct {
 	Account bool
 }
 
-// Account is the account page: who is signed in and their OPDS app
-// password (design §2.4).
-type Account struct {
-	Username string
-	// Admin is whether the account may use every page.
-	Admin bool
-	// Reader is whether it may read over OPDS (an admin may too).
-	Reader bool
-	// OPDSURL is the catalogue's address; Login and Password the HTTP Basic
-	// credential an OPDS reader sends.
-	OPDSURL, Login, Password string
-	Reset                    bool
-	Error                    string
-}
-
+// authShell is the page a person outside the app's shell is shown: the
+// sign-in, and a reader's own pages (their account, SettingsAccount, and
+// their recommendations), who may open no other.
 templ authShell(title string) {
 	<!DOCTYPE html>
 	<html lang="en" class="dark">
@@ -87,7 +71,7 @@ templ SignInPage(p SignIn) {
 			<p class="text-destructive" data-auth-refused>This Plex account may not use clustarr: { p.Refused }.</p>
 		}
 		if p.Account {
-			<p><a class="underline" href="/account">Your account and OPDS password</a></p>
+			<p><a class="underline" href={ templ.SafeURL(AccountPath) }>Your account and OPDS password</a></p>
 			<p class="text-muted-foreground">Or sign in with another Plex account:</p>
 		}
 		if p.Retry {
@@ -97,64 +81,6 @@ templ SignInPage(p SignIn) {
 			<input type="hidden" name="next" value={ p.Next }/>
 			@button.Button(button.Props{Type: button.TypeSubmit, Class: "w-full", Attributes: templ.Attributes{"data-action": "sign-in"}}) {
 				Sign in with Plex
-			}
-		</form>
-	}
-}
-
-templ AccountPage(p Account) {
-	@authShell("Your clustarr account") {
-		<h1 class="text-title-2">{ p.Username }</h1>
-		<p class="text-muted-foreground" data-account-role>
-			if p.Admin {
-				You may use all of clustarr, and read books and comics over OPDS.
-			} else {
-				You may read books and comics over OPDS.
-			}
-		</p>
-		if p.Admin {
-			<p><a class="underline" href="/">Open clustarr</a></p>
-		}
-		<p><a class="underline" href={ templ.SafeURL(RecommendedPath) } data-account-recommended>Your recommendations</a></p>
-		if p.Error != "" {
-			<p class="text-destructive" data-account-error>{ p.Error }</p>
-		}
-		if p.Reset {
-			<p data-account-reset>Your app password is new: every reader still using the old one must be given this one.</p>
-		}
-		<section class="space-y-4" data-account-opds>
-			<h2 class="text-headline">Books and comics in a reader app</h2>
-			<p class="text-muted-foreground">Add an OPDS catalogue to KOReader, Panels, Chunky or another reader with these. The password is for readers only; it is not your Plex password.</p>
-			@field.Field() {
-				@field.Label(field.LabelProps{For: "opds-url"}) {
-					Catalogue address
-				}
-				@input.Input(input.Props{ID: "opds-url", Value: p.OPDSURL, ReadOnly: true, Attributes: templ.Attributes{"data-copy": "opds-url"}})
-			}
-			@field.Field() {
-				@field.Label(field.LabelProps{For: "opds-login"}) {
-					Username
-				}
-				@input.Input(input.Props{ID: "opds-login", Value: p.Login, ReadOnly: true})
-			}
-			@field.Field() {
-				@field.Label(field.LabelProps{For: "opds-password"}) {
-					App password
-				}
-				@input.Input(input.Props{ID: "opds-password", Value: p.Password, ReadOnly: true, Class: "font-mono"})
-				@field.Description() {
-					Resetting it stops every reader that uses this one.
-				}
-			}
-			<form method="post" action="/account/password/reset">
-				@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantOutline, Attributes: templ.Attributes{"data-action": "reset-app-password"}}) {
-					Reset app password
-				}
-			</form>
-		</section>
-		<form method="post" action="/auth/logout">
-			@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantGhost, Attributes: templ.Attributes{"data-action": "sign-out"}}) {
-				Sign out
 			}
 		</form>
 	}

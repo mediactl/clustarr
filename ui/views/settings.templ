@@ -193,12 +193,13 @@ templ settingsRow(slug string, names []string) {
 	}
 }
 
-// accountRow opens /account, the signed-in account's page and its OPDS app
-// password, first on Settings as iOS Settings puts the account. The page is
-// the sign-in's own shell, not this one, so the link loads it whole rather
-// than swapping #page-body.
+// accountRow opens the signed-in account's page (SettingsAccount: who is
+// signed in, their OPDS app password, signing out), first on Settings as
+// iOS Settings puts the account. It opens as a category's row does, the
+// page swapped in place: only an admin sees Settings, and an admin's
+// account page is in this shell.
 templ accountRow(username string) {
-	@item.Item(item.Props{Href: "/account", Size: item.SizeSm, Attributes: templ.Attributes{"data-settings-account": true, "hx-boost": "false"}}) {
+	@item.Item(item.Props{Href: AccountPath, Size: item.SizeSm, Attributes: templ.Attributes{"data-settings-account": true}}) {
 		@item.Media() {
 			<span data-icon-tile="blue">
 				@icon.Icon("circle-user-round")()

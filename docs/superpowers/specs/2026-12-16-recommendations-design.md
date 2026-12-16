@@ -232,7 +232,8 @@ service and the ui. It is not deployed; `agents.recommend.enabled` is false.
   fills once the bus connects (the service is registered before the bus).
 - **Page.** An admin's page is in the app shell, with a Plex sidebar row
   "Recommended" (`lightbulb`) and Add linking to the Add page's search. A
-  reader's page stands alone like `/account`, which links to it. Dismiss
+  reader's page stands alone like `/account` (`/settings/account` since
+  later that day), which links to it. Dismiss
   is a plain form POST and a redirect. It was checked in a browser against
   the real handler with fake data.
 - **Agent identity.** `agent-recommend` runs on image `native` with a

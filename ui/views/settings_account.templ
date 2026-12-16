@@ -1,0 +1,217 @@
+/*
+Copyright 2026 The Clustarr Authors.
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License
+along with this program.  If not, see <https://www.gnu.org/licenses/>.
+*/
+
+package views
+
+import (
+	"github.com/mediactl/clustarr/ui/components/alert"
+	"github.com/mediactl/clustarr/ui/components/button"
+	"github.com/mediactl/clustarr/ui/components/icon"
+	"github.com/mediactl/clustarr/ui/components/item"
+	"github.com/mediactl/clustarr/ui/components/utils"
+)
+
+// AccountPath is the signed-in account's page under --auth-mode=plex, one
+// of Settings' pages.
+const AccountPath = "/settings/account"
+
+// Account is the account page: who is signed in and their OPDS app
+// password (2026-12-15 Plex sign-in design §2.4).
+type Account struct {
+	Username string
+	// Admin is whether the account may use every page.
+	Admin bool
+	// Reader is whether it may read over OPDS (an admin may too).
+	Reader bool
+	// OPDSURL is the catalogue's address; Login and Password the HTTP Basic
+	// credential an OPDS reader sends.
+	OPDSURL, Login, Password string
+	Reset                    bool
+	Error                    string
+}
+
+// SettingsAccount is the signed-in account's page (owner, 2026-12-16: "Move
+// the account page into a settings page that mirrors other existing
+// settings pages in the UI"). Settings' first row opens it as any row
+// there opens its category: in the app's shell, Settings lit and one step
+// back, and drawn as Settings is, groups of rows on a platter. A reader may
+// open no other page of the app, so theirs has the same groups standing
+// alone in the sign-in's shell, as their recommendations do.
+templ SettingsAccount(p Account) {
+	if p.Admin {
+		@Shell(Chrome{Title: "Account", Nav: "/settings", Crumbs: []Crumb{{Label: "Settings", Href: "/settings"}, {Label: "Account"}}}) {
+			<div data-page-header class="mb-(--lead-gap)">
+				<h1>Account</h1>
+			</div>
+			@accountGroups(p)
+		}
+	} else {
+		@authShell("Your clustarr account") {
+			<h1 class="text-title-2">Account</h1>
+			@accountGroups(p)
+		}
+	}
+}
+
+// accountGroups are the page's groups: who is signed in, what an OPDS
+// reader is given, and signing out. Every action is a plain form post, so
+// each works in the reader's shell, which loads no script.
+templ accountGroups(p Account) {
+	<div class="max-w-(--measure-list) space-y-7" data-account>
+		if p.Error != "" {
+			@alert.Alert(alert.Props{Variant: alert.VariantDestructive, Attributes: templ.Attributes{"data-account-error": true}}) {
+				@icon.Icon("circle-alert")()
+				@alert.Title() {
+					{ p.Error }
+				}
+			}
+		}
+		<section>
+			<h2 data-group-header>Plex account</h2>
+			@item.Group(item.GroupProps{Attributes: templ.Attributes{"data-grouped": true, "data-settings-group": "Plex account"}}) {
+				@item.Item(item.Props{Size: item.SizeSm, Attributes: templ.Attributes{"data-account-user": p.Username}}) {
+					@accountTile("blue", "circle-user-round")
+					@item.Content() {
+						@item.Title() {
+							{ p.Username }
+						}
+						@item.Description(item.DescriptionProps{Class: "line-clamp-none", Attributes: templ.Attributes{"data-account-role": accountRole(p)}}) {
+							if p.Admin {
+								You may use all of clustarr, and read books and comics over OPDS.
+							} else {
+								You may read books and comics over OPDS.
+							}
+						}
+					}
+				}
+				// An admin's recommendations are a row of the sidebar; a
+				// reader has no sidebar, so this row is their way there.
+				if !p.Admin {
+					@item.Item(item.Props{Href: RecommendedPath, Size: item.SizeSm, Attributes: templ.Attributes{"data-account-recommended": true}}) {
+						@accountTile("orange", "lightbulb")
+						@item.Content() {
+							@item.Title() {
+								Recommended for you
+							}
+							@item.Description(item.DescriptionProps{Class: "line-clamp-1"}) {
+								Chosen from what you watch in Plex
+							}
+						}
+						@item.Actions() {
+							@icon.Icon("chevron-right")(icon.Props{Class: "size-4 text-label-3"})
+						}
+					}
+				}
+			}
+		</section>
+		<section class="space-y-3" data-account-opds>
+			<h2 data-group-header>Books and comics in a reader app</h2>
+			<p class="mx-(--platter-pad) text-footnote text-label-2" data-section-copy>Add an OPDS catalogue to KOReader, Panels, Chunky or another reader with these. The password is for readers only; it is not your Plex password.</p>
+			if p.Reset {
+				@alert.Alert(alert.Props{Attributes: templ.Attributes{"data-account-reset": true}}) {
+					@icon.Icon("circle-check")()
+					@alert.Title() {
+						Your app password is new
+					}
+					@alert.Description() {
+						Every reader still using the old one must be given this one.
+					}
+				}
+			}
+			@item.Group(item.GroupProps{Attributes: templ.Attributes{"data-grouped": true, "data-settings-group": "Reader app"}}) {
+				@accountValue("teal", "book-open", "Catalogue address", p.OPDSURL, "opds-url", false)
+				@accountValue("gray", "user", "Username", p.Login, "opds-login", false)
+				@accountValue("green", "key-round", "App password", p.Password, "opds-password", true)
+				@item.Item(item.Props{Size: item.SizeSm, Class: "flex-nowrap"}) {
+					@accountTile("orange", "rotate-ccw")
+					@item.Content() {
+						@item.Title() {
+							Reset app password
+						}
+						@item.Description(item.DescriptionProps{Class: "line-clamp-none"}) {
+							Resetting it stops every reader that uses this one.
+						}
+					}
+					@item.Actions(item.ActionsProps{Class: "shrink-0"}) {
+						<form method="post" action={ templ.SafeURL(AccountPath + "/password/reset") }>
+							@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantSecondary, Size: button.SizeSm, Attributes: templ.Attributes{"data-action": "reset-app-password", "aria-label": "Reset app password"}}) {
+								Reset
+							}
+						</form>
+					}
+				}
+			}
+		</section>
+		<section>
+			@item.Group(item.GroupProps{Attributes: templ.Attributes{"data-grouped": true, "data-settings-group": "Sign out"}}) {
+				@item.Item(item.Props{Size: item.SizeSm, Class: "flex-nowrap"}) {
+					@accountTile("gray", "log-out")
+					@item.Content() {
+						@item.Title() {
+							Sign out of clustarr
+						}
+						@item.Description(item.DescriptionProps{Class: "line-clamp-none"}) {
+							In this browser only. Reader apps keep their app password.
+						}
+					}
+					@item.Actions(item.ActionsProps{Class: "shrink-0"}) {
+						<form method="post" action="/auth/logout">
+							@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantGhost, Size: button.SizeSm, Class: "text-destructive", Attributes: templ.Attributes{"data-action": "sign-out"}}) {
+								Sign Out
+							}
+						</form>
+					}
+				}
+			}
+		</section>
+	</div>
+}
+
+// accountRole names the role the page says in words.
+func accountRole(p Account) string {
+	if p.Admin {
+		return "admin"
+	}
+	return "reader"
+}
+
+// accountTile is a row's glyph on its colour's tile, as Settings draws a
+// category's.
+templ accountTile(tile, glyph string) {
+	@item.Media() {
+		<span data-icon-tile={ tile } aria-hidden="true">
+			@icon.Icon(glyph)()
+		</span>
+	}
+}
+
+// accountValue is one thing a reader app is given: its name, and under it
+// the value as text a press selects whole -- a value, not a box, as an
+// editor's fixed fields are (readOnlyRow).
+templ accountValue(tile, glyph, label, value, key string, mono bool) {
+	@item.Item(item.Props{Size: item.SizeSm, Attributes: templ.Attributes{"data-account-value": key}}) {
+		@accountTile(tile, glyph)
+		@item.Content() {
+			@item.Title() {
+				{ label }
+			}
+			@item.Description(item.DescriptionProps{Class: utils.CN("line-clamp-none break-all select-all", utils.IfElse(mono, "font-mono", ""))}) {
+				{ value }
+			}
+		}
+	}
+}
