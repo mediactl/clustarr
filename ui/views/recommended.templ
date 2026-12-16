@@ -48,7 +48,7 @@ templ recommendedBody(r Recommended) {
 		<p class="text-destructive" data-recommended-error>{ r.Error }</p>
 	}
 	if !r.Built {
-		@emptyState("lightbulb", "Nothing recommended yet", "Recommendations are built once a day from what you watch in Plex. Check back tomorrow.", templ.Attributes{"data-recommended-none": true})
+		@emptyState("lightbulb", "Nothing recommended yet", "Recommendations are built every few hours from what you watch in Plex. Check back later.", templ.Attributes{"data-recommended-none": true})
 	} else if len(r.Movies) == 0 && len(r.Series) == 0 && len(r.InLibrary) == 0 {
 		@emptyState("lightbulb", "Nothing left to recommend", "You have dismissed every title for now. The next build brings new ones.", templ.Attributes{"data-recommended-none": true})
 	} else {
