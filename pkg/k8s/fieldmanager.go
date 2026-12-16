@@ -176,6 +176,12 @@ const (
 	// (docs/superpowers/specs/2026-11-10-backlog-search-design.md).
 	ManagerCatalogBacklog FieldManager = "catalog-backlog"
 
+	// ManagerCatalogRecommend is the recommendations' collection keeper
+	// (the recommendations design, 2026-12-16): it owns the whole spec and
+	// the labels of each "Recommended for <name>" PlexCollection it applies
+	// from a person's picks, and deletes the ones their picks no longer name.
+	ManagerCatalogRecommend FieldManager = "catalog-recommend"
+
 	// ManagerImport is the import controller manager. It owns ImportList,
 	// ImportExclusion and LibraryScan status.
 	ManagerImport FieldManager = "import"
@@ -375,6 +381,7 @@ func FieldManagers() []FieldManager {
 		ManagerCatalogImageSet,
 		ManagerCatalogNFO,
 		ManagerCatalogBacklog,
+		ManagerCatalogRecommend,
 		ManagerImport,
 		ManagerImportWorker,
 		ManagerIndex,

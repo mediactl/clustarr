@@ -40,7 +40,10 @@ type Recommended struct {
 	Model  string
 	Movies []RecommendedTitle
 	Series []RecommendedTitle
-	Error  string
+	// InLibrary are the titles the library holds that the person has not
+	// watched, movies first: their "Recommended for" collections.
+	InLibrary []RecommendedTitle
+	Error     string
 }
 
 // RecommendedTitle is one card.

@@ -18,8 +18,10 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 // Package recommend builds each Plex user's recommendations
 // (docs/superpowers/specs/2026-12-16-recommendations-design.md): candidates
 // from the provider's "similar" titles of what the person watched, less
-// what the library holds and what they dismissed, ranked and explained by a
-// model that may only choose among them.
+// what they watched and what they dismissed, ranked and explained by a
+// model that may only choose among them. Titles the library lacks are
+// suggestions to add; titles it holds are what the person's "Recommended
+// for" collections in Plex are made of.
 package recommend
 
 import (
@@ -41,6 +43,26 @@ const (
 // Kinds are the kinds recommended, in the order the page shows them.
 var Kinds = []Kind{KindMovie, KindSeries}
 
+// Shelf is one list the model ranks: a kind's titles the library lacks, or
+// with InLibrary those it holds.
+type Shelf struct {
+	Kind      Kind
+	InLibrary bool
+}
+
+// Shelves are every shelf, in the order a build ranks them.
+var Shelves = []Shelf{
+	{Kind: KindMovie},
+	{Kind: KindSeries},
+	{Kind: KindMovie, InLibrary: true},
+	{Kind: KindSeries, InLibrary: true},
+}
+
+// Holds says whether a candidate or pick of kind and inLibrary is on s.
+func (s Shelf) Holds(kind Kind, inLibrary bool) bool {
+	return s.Kind == kind && s.InLibrary == inLibrary
+}
+
 // Watched is one title a person watched: a movie, or the series an episode
 // belongs to.
 type Watched struct {
@@ -51,14 +73,16 @@ type Watched struct {
 	ViewedAt time.Time `json:"viewedAt"`
 }
 
-// Candidate is a title the library does not have that a provider
-// recommends beside something the person watched.
+// Candidate is a title a provider recommends beside something the person
+// watched: one the library does not have, or with InLibrary one it holds
+// that they have not watched.
 type Candidate struct {
-	Kind   Kind   `json:"kind"`
-	Title  string `json:"title"`
-	Year   int32  `json:"year,omitempty"`
-	TmdbID int64  `json:"tmdbID"`
-	TvdbID int64  `json:"tvdbID,omitempty"`
+	Kind      Kind   `json:"kind"`
+	Title     string `json:"title"`
+	Year      int32  `json:"year,omitempty"`
+	TmdbID    int64  `json:"tmdbID"`
+	TvdbID    int64  `json:"tvdbID,omitempty"`
+	InLibrary bool   `json:"inLibrary,omitempty"`
 	// Because are the watched titles that recommend it, most recent first.
 	Because []string `json:"because"`
 	// Score orders candidates before the model sees them, and is the order
@@ -91,14 +115,17 @@ type Task struct {
 
 // Pick is one recommendation as the page shows it.
 type Pick struct {
-	Kind    Kind     `json:"kind"`
-	Title   string   `json:"title"`
-	Year    int32    `json:"year,omitempty"`
-	TmdbID  int64    `json:"tmdbID"`
-	TvdbID  int64    `json:"tvdbID,omitempty"`
-	Reason  string   `json:"reason,omitempty"`
-	Because []string `json:"because,omitempty"`
-	// Rank is the pick's place within its kind, from 1.
+	Kind   Kind   `json:"kind"`
+	Title  string `json:"title"`
+	Year   int32  `json:"year,omitempty"`
+	TmdbID int64  `json:"tmdbID"`
+	TvdbID int64  `json:"tvdbID,omitempty"`
+	// InLibrary is set on a title the library holds, which the person has
+	// not watched: a member of their "Recommended for" collection.
+	InLibrary bool     `json:"inLibrary,omitempty"`
+	Reason    string   `json:"reason,omitempty"`
+	Because   []string `json:"because,omitempty"`
+	// Rank is the pick's place on its shelf, from 1.
 	Rank int `json:"rank"`
 }
 
@@ -107,8 +134,11 @@ func (p Pick) Key() string { return Key(p.Kind, p.TmdbID) }
 
 // Picks is one person's recommendations: what the agent writes.
 type Picks struct {
-	Account int64     `json:"account"`
-	BuiltAt time.Time `json:"builtAt"`
+	Account int64 `json:"account"`
+	// Username is the person's plex.tv username: what their collections
+	// are titled for.
+	Username string    `json:"username,omitempty"`
+	BuiltAt  time.Time `json:"builtAt"`
 	// Model is the model that ranked them; empty when the model could not
 	// be asked and the picks are the candidates in score order.
 	Model string `json:"model,omitempty"`

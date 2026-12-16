@@ -158,12 +158,15 @@ func TestAPassHandsEachPersonTheTitlesTheirWatchingRecommends(t *testing.T) {
 			{Account: 1, RatingKey: "10", Type: "movie", ViewedAt: at(3)},
 			{Account: 1, RatingKey: "21", ShowKey: "20", Type: "episode", ViewedAt: at(1)},
 			{Account: friend, RatingKey: "22", ShowKey: "20", Type: "episode", ViewedAt: at(5)},
+			{Account: friend, RatingKey: "10", Type: "movie", ViewedAt: at(6)},
+			{Account: friend, RatingKey: "40", Type: "movie", ViewedAt: at(7)},
 			{Account: gone, RatingKey: "10", Type: "movie", ViewedAt: at(2)},
 			{Account: 1, RatingKey: "30", Type: "movie", ViewedAt: at(400)},
 		},
 		items: map[string]sharing.Item{
 			"10": {RatingKey: "10", Type: "movie", Title: "Arrival", Year: 2016, Guids: map[string]string{"tmdb": "329865", "imdb": "tt2543164"}},
 			"20": {RatingKey: "20", Type: "show", Title: "Severance", Year: 2022, Guids: map[string]string{"tvdb": "371980"}},
+			"40": {RatingKey: "40", Type: "movie", Title: "Annihilation", Year: 2018, Guids: map[string]string{"tmdb": "300668"}},
 		},
 	}
 	pass, rec, ext, _ := setup(t, p,
@@ -179,7 +182,7 @@ func TestAPassHandsEachPersonTheTitlesTheirWatchingRecommends(t *testing.T) {
 
 	require.NoError(t, pass.Once(t.Context()))
 	require.Len(t, rec.got, 2, "the owner and the Active friend; never the removed user")
-	assert.ElementsMatch(t, []string{"10", "20"}, p.asked, "an episode is asked for by its show, a year-old view not at all")
+	assert.ElementsMatch(t, []string{"10", "20", "40"}, p.asked, "an episode is asked for by its show, a year-old view not at all")
 
 	byAccount := map[int64]recommend.Task{}
 	for _, g := range rec.got {
@@ -190,19 +193,25 @@ func TestAPassHandsEachPersonTheTitlesTheirWatchingRecommends(t *testing.T) {
 	}
 	mine := byAccount[owner]
 	assert.Equal(t, "owner", mine.Username)
-	var titles []string
-	for _, c := range mine.Candidates {
-		titles = append(titles, c.Title)
+	titles := func(cs []recommend.Candidate) []string {
+		var out []string
+		for _, c := range cs {
+			out = append(out, c.Title)
+		}
+		return out
 	}
-	assert.Equal(t, []string{"Interstellar", "Dark"}, titles, "Annihilation is in the library")
+	assert.Equal(t, []string{"Interstellar", "Annihilation", "Dark"}, titles(mine.Candidates))
 	assert.Equal(t, []string{"Arrival (2016)"}, mine.Candidates[0].Because)
+	assert.False(t, mine.Candidates[0].InLibrary)
+	assert.True(t, mine.Candidates[1].InLibrary, "Annihilation is in the library, and the owner has not watched it")
 	require.Len(t, mine.Recent, 2)
 	assert.Equal(t, "Severance", mine.Recent[0].Title, "most recent first")
 	assert.Equal(t, int64(95396), mine.Recent[0].TmdbID, "a series' TMDB id from its metadata")
 
 	theirs := byAccount[friend]
-	require.Len(t, theirs.Candidates, 1)
-	assert.Equal(t, "Dark", theirs.Candidates[0].Title)
+	assert.Equal(t, []string{"Interstellar", "Dark"}, titles(theirs.Candidates),
+		"the friend watched Annihilation, though it has no extended document yet")
+	assert.Len(t, theirs.Recent, 3)
 }
 
 func TestAPassLeavesOutWhatAPersonDismissed(t *testing.T) {

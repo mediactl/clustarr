@@ -166,8 +166,11 @@ type Recommendation struct {
 	Reason string `protobuf:"bytes,7,opt,name=reason,proto3" json:"reason,omitempty"`
 	// because are the watched titles that recommend it.
 	Because []string `protobuf:"bytes,8,rep,name=because,proto3" json:"because,omitempty"`
-	// rank is its place within its kind, from 1.
-	Rank          int32 `protobuf:"varint,9,opt,name=rank,proto3" json:"rank,omitempty"`
+	// rank is its place on its shelf (its kind, in the library or not), from 1.
+	Rank int32 `protobuf:"varint,9,opt,name=rank,proto3" json:"rank,omitempty"`
+	// in_library is set on a title the library holds that the person has not
+	// watched: one of their "Recommended for" collection, nothing to add.
+	InLibrary     bool `protobuf:"varint,10,opt,name=in_library,json=inLibrary,proto3" json:"in_library,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -263,6 +266,13 @@ func (x *Recommendation) GetRank() int32 {
 		return x.Rank
 	}
 	return 0
+}
+
+func (x *Recommendation) GetInLibrary() bool {
+	if x != nil {
+		return x.InLibrary
+	}
+	return false
 }
 
 type DismissRecommendationRequest struct {
@@ -364,7 +374,7 @@ const file_clustarr_v1_recommend_proto_rawDesc = "" +
 	"\x05built\x18\x01 \x01(\bR\x05built\x125\n" +
 	"\bbuilt_at\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\abuiltAt\x12\x14\n" +
 	"\x05model\x18\x03 \x01(\tR\x05model\x121\n" +
-	"\x05items\x18\x04 \x03(\v2\x1b.clustarr.v1.RecommendationR\x05items\"\xd8\x01\n" +
+	"\x05items\x18\x04 \x03(\v2\x1b.clustarr.v1.RecommendationR\x05items\"\xf7\x01\n" +
 	"\x0eRecommendation\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x12\n" +
 	"\x04kind\x18\x02 \x01(\tR\x04kind\x12\x14\n" +
@@ -374,7 +384,10 @@ const file_clustarr_v1_recommend_proto_rawDesc = "" +
 	"\atvdb_id\x18\x06 \x01(\x03R\x06tvdbId\x12\x16\n" +
 	"\x06reason\x18\a \x01(\tR\x06reason\x12\x18\n" +
 	"\abecause\x18\b \x03(\tR\abecause\x12\x12\n" +
-	"\x04rank\x18\t \x01(\x05R\x04rank\"X\n" +
+	"\x04rank\x18\t \x01(\x05R\x04rank\x12\x1d\n" +
+	"\n" +
+	"in_library\x18\n" +
+	" \x01(\bR\tinLibrary\"X\n" +
 	"\x1cDismissRecommendationRequest\x12&\n" +
 	"\x0fplex_account_id\x18\x01 \x01(\x03R\rplexAccountId\x12\x10\n" +
 	"\x03key\x18\x02 \x01(\tR\x03key\"\x1f\n" +

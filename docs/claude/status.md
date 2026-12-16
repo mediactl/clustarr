@@ -993,8 +993,10 @@ recommends beside each watched title that the library lacks. The `recommend`
 agent domain then has `qwen4-35b-a3b` on llama-swap rank and explain them,
 choosing only from those candidates. Each person sees theirs at
 `/recommended`, where they can add or dismiss. Unit suites pass, and the
-page was checked in a browser. **Not on kind, not rolled**:
-`agents.recommend.enabled` is false. Owed: the kind proof and the shared
+page was checked in a browser. The same day: in-library picks (unwatched
+titles the library holds) and, with `agents.recommend.collections`, a
+"Recommended for <name>" PlexCollection per person per section (§11).
+**Not on kind, not rolled**: `agents.recommend.enabled` is false. Owed: the kind proof and the shared
 image roll. Music and books are phase 2. Record:
 `docs/superpowers/specs/2026-12-16-recommendations-design.md`, §10.
 

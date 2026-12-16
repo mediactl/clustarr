@@ -54,11 +54,13 @@ func (m *model) JSON(_ context.Context, req llm.Request, out any) (llm.Usage, er
 
 func task() recommend.Task {
 	return recommend.Task{
-		Account: 886297044,
+		Account:  886297044,
+		Username: "appkins",
 		Candidates: []recommend.Candidate{
 			{Kind: recommend.KindMovie, Title: "Dune", Year: 2021, TmdbID: 438631},
 			{Kind: recommend.KindMovie, Title: "Annihilation", Year: 2018, TmdbID: 300668},
 			{Kind: recommend.KindSeries, Title: "Dark", Year: 2017, TmdbID: 70523},
+			{Kind: recommend.KindMovie, Title: "Contact", Year: 1997, TmdbID: 686, InLibrary: true},
 		},
 	}
 }
@@ -81,19 +83,24 @@ func read(t *testing.T, kv events.KV, account int64) recommend.Picks {
 	return p
 }
 
-func TestABuildWritesEachKindsRankedPicks(t *testing.T) {
+func TestABuildWritesEachShelfsRankedPicks(t *testing.T) {
 	b, kv := setup(t, &model{answers: map[string]string{
-		"Dune": `{"picks":[{"id":"c2","reason":"Eerie."},{"id":"c1","reason":"Epic."}]}`,
-		"Dark": `{"picks":[{"id":"c1","reason":"Twisty."}]}`,
+		"Dune":    `{"picks":[{"id":"c2","reason":"Eerie."},{"id":"c1","reason":"Epic."}]}`,
+		"Dark":    `{"picks":[{"id":"c1","reason":"Twisty."}]}`,
+		"Contact": `{"picks":[{"id":"c1","reason":"Quiet wonder."}]}`,
 	}})
 	require.NoError(t, b.Build(t.Context(), task(), false))
 	p := read(t, kv, 886297044)
 	assert.Equal(t, "gpt-oss-20b", p.Model)
-	require.Len(t, p.Picks, 3)
+	assert.Equal(t, "appkins", p.Username, "what the person's collections are titled for")
+	require.Len(t, p.Picks, 4)
 	assert.Equal(t, "Annihilation", p.Picks[0].Title)
 	assert.Equal(t, "Dune", p.Picks[1].Title)
 	assert.Equal(t, recommend.KindSeries, p.Picks[2].Kind)
 	assert.Equal(t, "Twisty.", p.Picks[2].Reason)
+	assert.Equal(t, recommend.Pick{
+		Kind: recommend.KindMovie, Title: "Contact", Year: 1997, TmdbID: 686, InLibrary: true, Reason: "Quiet wonder.", Rank: 1,
+	}, p.Picks[3], "the library's own are ranked on their own shelf")
 }
 
 func TestAModelThatCannotRankIsRetriedThenFallsBack(t *testing.T) {
@@ -105,7 +112,7 @@ func TestAModelThatCannotRankIsRetriedThenFallsBack(t *testing.T) {
 	require.NoError(t, b.Build(t.Context(), task(), true))
 	p := read(t, kv, 886297044)
 	assert.Empty(t, p.Model, "the fallback names no model")
-	require.Len(t, p.Picks, 3)
+	require.Len(t, p.Picks, 4)
 	assert.Equal(t, "Dune", p.Picks[0].Title, "score order")
 	assert.Empty(t, p.Picks[0].Reason)
 }
@@ -113,5 +120,5 @@ func TestAModelThatCannotRankIsRetriedThenFallsBack(t *testing.T) {
 func TestARefusedRequestFallsBackAtOnce(t *testing.T) {
 	b, kv := setup(t, &model{err: llm.ErrRefused})
 	require.NoError(t, b.Build(t.Context(), task(), false), "asking again will not help")
-	assert.Len(t, read(t, kv, 886297044).Picks, 3)
+	assert.Len(t, read(t, kv, 886297044).Picks, 4)
 }

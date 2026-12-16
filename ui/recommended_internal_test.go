@@ -81,6 +81,10 @@ func recommendedServer(t *testing.T) (http.Handler, *fakeRecommendations, sessio
 					Key: recommend.Key(recommend.KindSeries, 70523), Kind: "series", Title: "Dark", Year: 2017, Rank: 1,
 					Because: []string{"Severance (2022)"},
 				},
+				{
+					Key: recommend.Key(recommend.KindMovie, 686), Kind: "movie", Title: "Contact", Year: 1997, Rank: 1,
+					Reason: "Quiet wonder.", InLibrary: true,
+				},
 			},
 		},
 		dismissed: map[int64][]string{},
@@ -124,6 +128,11 @@ func TestTheRecommendedPageLetsAnAdminAdd(t *testing.T) {
 	body := w.Body.String()
 	assert.Contains(t, body, `href="/library/movies/add?q=Interstellar+2014"`)
 	assert.Contains(t, body, `href="/library/tv/add?q=Dark+2017"`)
+	assert.Equal(t, 2, strings.Count(body, `data-action="add-recommendation"`), "nothing to add for a title the library has")
+	_, library, ok := strings.Cut(body, `data-recommended-section="library"`)
+	require.True(t, ok)
+	assert.Contains(t, library, "Contact (1997)")
+	assert.NotContains(t, library, "Interstellar", "the library's own have their section")
 }
 
 func TestARecommendationIsDismissedForItsPersonOnly(t *testing.T) {

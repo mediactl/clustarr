@@ -64,20 +64,36 @@ func TestCandidatesMergeScoreAndDrop(t *testing.T) {
 	for _, c := range got {
 		keys = append(keys, c.Key())
 	}
-	assert.Equal(t, []string{"movie:438631", "movie:300668", "movie:395834", "series:70523"}, keys,
-		"Dune is beside two watched films; the recent Arrival outweighs the old Sicario; movies before series")
+	assert.Equal(t, []string{"movie:438631", "movie:300668", "movie:395834", "movie:1", "series:70523"}, keys,
+		"Dune is beside two watched films; the recent Arrival outweighs the old Sicario; "+
+			"a kind's titles in the library after the rest; movies before series")
 	assert.Equal(t, []string{"Arrival (2016)", "Sicario (2015)"}, got[0].Because, "most recent first")
-	assert.Equal(t, int64(334824), got[3].TvdbID)
+	assert.False(t, got[0].InLibrary)
+	assert.True(t, got[3].InLibrary, "a title the library holds is the library's own candidate, not dropped")
+	assert.Equal(t, int64(334824), got[4].TvdbID)
 	assert.Greater(t, got[0].Score, got[1].Score)
 }
 
-func TestCandidatesCapPerKind(t *testing.T) {
+func TestAWatchedTitleWithNoSimilarIsNeverACandidate(t *testing.T) {
+	arrival := watched(recommend.KindMovie, "Arrival", 2016, 329865, 1)
+	dune := watched(recommend.KindMovie, "Dune", 2021, 438631, 9)
+	got := recommend.Candidates(now, []recommend.Source{
+		{Watched: arrival, Similar: []recommend.Similar{{Title: "Dune", Year: 2021, TmdbID: 438631}, {Title: "Contact", TmdbID: 686}}},
+		{Watched: dune},
+	}, func(recommend.Kind, int64) bool { return true }, nil)
+	require.Len(t, got, 1)
+	assert.Equal(t, "Contact", got[0].Title, "the person watched Dune, though nothing is recommended beside it")
+}
+
+func TestCandidatesCapPerShelf(t *testing.T) {
 	var sims []recommend.Similar
-	for i := range 60 {
+	for i := range 120 {
 		sims = append(sims, recommend.Similar{Title: "T", TmdbID: int64(1000 + i)})
 	}
-	got := recommend.Candidates(now, []recommend.Source{{Watched: watched(recommend.KindMovie, "W", 2000, 1, 0), Similar: sims}}, nil, nil)
-	assert.Len(t, got, recommend.MaxCandidates)
+	owned := func(_ recommend.Kind, id int64) bool { return id%2 == 0 }
+	got := recommend.Candidates(now, []recommend.Source{{Watched: watched(recommend.KindMovie, "W", 2000, 1, 0), Similar: sims}}, owned, nil)
+	assert.Len(t, recommend.Shelf{Kind: recommend.KindMovie}.Of(got), recommend.MaxCandidates)
+	assert.Len(t, recommend.Shelf{Kind: recommend.KindMovie, InLibrary: true}.Of(got), recommend.MaxCandidates)
 }
 
 func TestRecentIsDistinctNewestFirst(t *testing.T) {
@@ -127,13 +143,14 @@ func task() recommend.Task {
 			{Kind: recommend.KindMovie, Title: "Dune", Year: 2021, TmdbID: 438631, Because: []string{"Arrival (2016)"}},
 			{Kind: recommend.KindMovie, Title: "Annihilation", Year: 2018, TmdbID: 300668},
 			{Kind: recommend.KindSeries, Title: "Dark", TmdbID: 70523},
+			{Kind: recommend.KindMovie, Title: "Contact", Year: 1997, TmdbID: 686, InLibrary: true},
 		},
 	}
 }
 
 func TestRankKeepsOnlyCandidatesInTheModelsOrder(t *testing.T) {
 	m := &fakeModel{content: `{"picks":[{"id":"c2","reason":" Eerie. "},{"id":"c9","reason":"invented"},{"id":"c2","reason":"again"},{"id":"c1","reason":"Epic."}]}`}
-	got, err := recommend.Rank(t.Context(), m, task(), recommend.KindMovie)
+	got, err := recommend.Rank(t.Context(), m, task(), recommend.Shelf{Kind: recommend.KindMovie})
 	require.NoError(t, err)
 	require.Len(t, got, 2)
 	assert.Equal(t, "Annihilation", got[0].Title)
@@ -143,20 +160,35 @@ func TestRankKeepsOnlyCandidatesInTheModelsOrder(t *testing.T) {
 	assert.Equal(t, []string{"Arrival (2016)"}, got[1].Because)
 
 	enum := m.got.Schema["properties"].(map[string]any)["picks"].(map[string]any)["items"].(map[string]any)["properties"].(map[string]any)["id"].(map[string]any)["enum"]
-	assert.Equal(t, []any{"c1", "c2"}, enum, "the schema names this kind's candidates alone")
+	assert.Equal(t, []any{"c1", "c2"}, enum, "the schema names this shelf's candidates alone")
 	assert.Contains(t, m.got.Messages[1].Content, "c1: Dune (2021) -- beside Arrival (2016)")
 	assert.NotContains(t, m.got.Messages[1].Content, "Dark")
+	assert.NotContains(t, m.got.Messages[1].Content, "Contact", "the library's own are another shelf")
+	assert.NotContains(t, m.got.Messages[0].Content, "already in the person's library")
+}
+
+func TestRankTheLibrarysOwnSaysSo(t *testing.T) {
+	m := &fakeModel{content: `{"picks":[{"id":"c1","reason":"Quiet wonder."}]}`}
+	got, err := recommend.Rank(t.Context(), m, task(), recommend.Shelf{Kind: recommend.KindMovie, InLibrary: true})
+	require.NoError(t, err)
+	require.Len(t, got, 1)
+	assert.Equal(t, recommend.Pick{
+		Kind: recommend.KindMovie, Title: "Contact", Year: 1997, TmdbID: 686, InLibrary: true, Reason: "Quiet wonder.", Rank: 1,
+	}, got[0])
+	assert.Contains(t, m.got.Messages[0].Content, "already in the person's library and they have not watched it")
+	assert.Contains(t, m.got.Messages[1].Content, "Candidate films in their library")
+	assert.NotContains(t, m.got.Messages[1].Content, "Dune")
 }
 
 func TestRankWithNoCandidateChosenIsABadAnswer(t *testing.T) {
-	_, err := recommend.Rank(t.Context(), &fakeModel{content: `{"picks":[{"id":"c7","reason":"x"}]}`}, task(), recommend.KindMovie)
+	_, err := recommend.Rank(t.Context(), &fakeModel{content: `{"picks":[{"id":"c7","reason":"x"}]}`}, task(), recommend.Shelf{Kind: recommend.KindMovie})
 	require.ErrorIs(t, err, llm.ErrBadAnswer)
-	_, err = recommend.Rank(t.Context(), &fakeModel{err: llm.ErrUnavailable}, task(), recommend.KindMovie)
+	_, err = recommend.Rank(t.Context(), &fakeModel{err: llm.ErrUnavailable}, task(), recommend.Shelf{Kind: recommend.KindMovie})
 	assert.ErrorIs(t, err, llm.ErrUnavailable)
 }
 
 func TestFallbackIsScoreOrderWithoutReasons(t *testing.T) {
-	got := recommend.Fallback(task(), recommend.KindSeries)
+	got := recommend.Fallback(task(), recommend.Shelf{Kind: recommend.KindSeries})
 	require.Len(t, got, 1)
 	assert.Equal(t, recommend.Pick{Kind: recommend.KindSeries, Title: "Dark", TmdbID: 70523, Rank: 1}, got[0])
 }

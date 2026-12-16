@@ -147,6 +147,10 @@ creates those at runtime, owned by the object that asked for them.
 {{- fail "agents.recommend needs manager.plexUsers (the Plex server and token) and manager.data (the data service)" }}
 {{- end }}
 {{- $managerArgs = append $managerArgs (printf "--recommend-every=%s" .every) }}
+{{- if .collections.enabled }}
+{{- $managerArgs = append $managerArgs "--recommend-collections" }}
+{{- $managerArgs = append $managerArgs (printf "--recommend-collections-promote=%s" (join "," .collections.promote)) }}
+{{- end }}
 {{- end }}{{ end }}
 {{- /* Memory (control-plane placement design §5.4.1): pprof to profile it,
        and the cache scoped to the release's namespace. */}}

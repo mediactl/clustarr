@@ -28,7 +28,7 @@ const (
 	// HalfLife is how fast a watch's weight fades: a title watched 60 days
 	// ago counts half as much as one watched today.
 	HalfLife = 60 * 24 * time.Hour
-	// MaxCandidates is how many of each kind the model is shown.
+	// MaxCandidates is how many of each shelf the model is shown.
 	MaxCandidates = 40
 	// MaxRecent is how many recent titles the model is shown.
 	MaxRecent = 30
@@ -45,7 +45,7 @@ type Similar struct {
 }
 
 // Source is a watched title in the library and its provider's similar
-// titles.
+// titles; one with none still says the title was watched.
 type Source struct {
 	Watched Watched
 	Similar []Similar
@@ -55,10 +55,11 @@ type Source struct {
 type Owned func(kind Kind, tmdbID int64) bool
 
 // Candidates merges the similar titles of what a person watched into
-// candidates, dropping what the library holds, what they dismissed and what
-// they watched, scored by how many watched titles recommend each and how
-// recently those were watched; the best MaxCandidates of each kind, best
-// first.
+// candidates, dropping what they dismissed and what they watched, and
+// marking InLibrary what the library holds; each is scored by how many
+// watched titles recommend it and how recently those were watched. The
+// best MaxCandidates of each shelf, in Shelves' kind order with the
+// library's own after the rest of a kind, best first.
 func Candidates(now time.Time, sources []Source, owned Owned, dismissed map[string]bool) []Candidate {
 	watched := map[string]bool{}
 	for _, s := range sources {
@@ -77,12 +78,15 @@ func Candidates(now time.Time, sources []Source, owned Owned, dismissed map[stri
 				continue
 			}
 			k := Key(s.Watched.Kind, sim.TmdbID)
-			if watched[k] || dismissed[k] || (owned != nil && owned(s.Watched.Kind, sim.TmdbID)) {
+			if watched[k] || dismissed[k] {
 				continue
 			}
 			a := byKey[k]
 			if a == nil {
-				a = &acc{c: Candidate{Kind: s.Watched.Kind, Title: strings.TrimSpace(sim.Title), Year: sim.Year, TmdbID: sim.TmdbID, TvdbID: sim.TvdbID}, latest: map[string]time.Time{}}
+				a = &acc{c: Candidate{
+					Kind: s.Watched.Kind, Title: strings.TrimSpace(sim.Title), Year: sim.Year, TmdbID: sim.TmdbID, TvdbID: sim.TvdbID,
+					InLibrary: owned != nil && owned(s.Watched.Kind, sim.TmdbID),
+				}, latest: map[string]time.Time{}}
 				byKey[k] = a
 			}
 			if a.c.TvdbID == 0 {
@@ -123,6 +127,12 @@ func Candidates(now time.Time, sources []Source, owned Owned, dismissed map[stri
 		if x.Kind != y.Kind {
 			return kindOrder(x.Kind) - kindOrder(y.Kind)
 		}
+		if x.InLibrary != y.InLibrary {
+			if y.InLibrary {
+				return -1
+			}
+			return 1
+		}
 		if x.Score != y.Score {
 			if x.Score > y.Score {
 				return -1
@@ -131,7 +141,7 @@ func Candidates(now time.Time, sources []Source, owned Owned, dismissed map[stri
 		}
 		return strings.Compare(x.Key(), y.Key())
 	})
-	return capPerKind(out, MaxCandidates)
+	return capPerShelf(out, MaxCandidates)
 }
 
 // Recent is the person's most recently watched distinct titles, newest
@@ -180,12 +190,13 @@ func kindOrder(k Kind) int {
 	return len(Kinds)
 }
 
-func capPerKind(cs []Candidate, n int) []Candidate {
-	count := map[Kind]int{}
+func capPerShelf(cs []Candidate, n int) []Candidate {
+	count := map[Shelf]int{}
 	out := cs[:0]
 	for _, c := range cs {
-		if count[c.Kind] < n {
-			count[c.Kind]++
+		shelf := Shelf{Kind: c.Kind, InLibrary: c.InLibrary}
+		if count[shelf] < n {
+			count[shelf]++
 			out = append(out, c)
 		}
 	}

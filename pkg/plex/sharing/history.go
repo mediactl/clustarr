@@ -145,6 +145,36 @@ func (s *Server) Items(ctx context.Context, ratingKeys []string) ([]Item, error)
 	return out, nil
 }
 
+type sectionContainer struct {
+	MediaContainer struct {
+		LibrarySectionTitle string `json:"librarySectionTitle"`
+		Metadata            []struct {
+			LibrarySectionTitle string `json:"librarySectionTitle"`
+		} `json:"Metadata"`
+	} `json:"MediaContainer"`
+}
+
+// Section is the title of the library section holding the item Plex knows
+// by guid ("plex://movie/5d776b59ad5437001f79c6f8"), across every section;
+// "" when none holds it.
+func (s *Server) Section(ctx context.Context, guid string) (string, error) {
+	q := url.Values{}
+	q.Set("guid", guid)
+	q.Set("X-Plex-Container-Start", "0")
+	q.Set("X-Plex-Container-Size", "1")
+	var c sectionContainer
+	if err := s.get(ctx, "/library/all?"+q.Encode(), &c); err != nil {
+		return "", err
+	}
+	if len(c.MediaContainer.Metadata) == 0 {
+		return "", nil
+	}
+	if t := c.MediaContainer.Metadata[0].LibrarySectionTitle; t != "" {
+		return t, nil
+	}
+	return c.MediaContainer.LibrarySectionTitle, nil
+}
+
 // ratingKeyOf is the rating key of a "/library/metadata/<key>" path.
 func ratingKeyOf(key string) string {
 	const prefix = "/library/metadata/"

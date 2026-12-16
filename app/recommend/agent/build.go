@@ -26,6 +26,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"sync"
 	"time"
 
@@ -83,27 +84,27 @@ func (b *Builder) Handle(ctx context.Context, m events.Message) error {
 	return err
 }
 
-// Build ranks each kind's candidates and writes the picks. A failed
-// ranking fails the build, unless last is set: then that kind's candidates go
-// out in score order with no reason, so a page is never empty because the
-// model could not be asked.
+// Build ranks each shelf's candidates and writes the picks. A failed
+// ranking fails the build, unless last is set: then that shelf's candidates
+// go out in score order with no reason, so a page is never empty because
+// the model could not be asked.
 func (b *Builder) Build(ctx context.Context, task recommend.Task, last bool) error {
 	log := logging.FromContext(ctx)
-	out := recommend.Picks{Account: task.Account, BuiltAt: b.clock().Now().UTC(), Model: b.ModelName}
+	out := recommend.Picks{Account: task.Account, Username: task.Username, BuiltAt: b.clock().Now().UTC(), Model: b.ModelName}
 	fellBack := false
-	for _, kind := range recommend.Kinds {
-		picks, err := b.rank(ctx, task, kind)
+	for _, shelf := range recommend.Shelves {
+		picks, err := b.rank(ctx, task, shelf)
 		switch {
 		case err == nil:
 		case ctx.Err() != nil:
 			return ctx.Err()
 		case last || errors.Is(err, llm.ErrRefused):
 			log.WarnContext(ctx, "recommend: the model could not rank; keeping the candidates in score order",
-				"account", task.Account, "kind", kind, "err", err)
-			picks, fellBack = recommend.Fallback(task, kind), true
+				"account", task.Account, "kind", shelf.Kind, "inLibrary", shelf.InLibrary, "err", err)
+			picks, fellBack = recommend.Fallback(task, shelf), true
 		default:
 			metrics.RecommendBuildsTotal.WithLabelValues("failed").Inc()
-			return fmt.Errorf("recommend: rank %s for %d: %w", kind, task.Account, err)
+			return fmt.Errorf("recommend: rank %s (in the library: %t) for %d: %w", shelf.Kind, shelf.InLibrary, task.Account, err)
 		}
 		out.Picks = append(out.Picks, picks...)
 	}
@@ -127,15 +128,8 @@ func (b *Builder) Build(ctx context.Context, task recommend.Task, last bool) err
 	return nil
 }
 
-func (b *Builder) rank(ctx context.Context, task recommend.Task, kind recommend.Kind) ([]recommend.Pick, error) {
-	has := false
-	for _, c := range task.Candidates {
-		if c.Kind == kind {
-			has = true
-			break
-		}
-	}
-	if !has {
+func (b *Builder) rank(ctx context.Context, task recommend.Task, shelf recommend.Shelf) ([]recommend.Pick, error) {
+	if !slices.ContainsFunc(task.Candidates, func(c recommend.Candidate) bool { return shelf.Holds(c.Kind, c.InLibrary) }) {
 		return nil, nil
 	}
 	if b.Timeout > 0 {
@@ -144,7 +138,7 @@ func (b *Builder) rank(ctx context.Context, task recommend.Task, kind recommend.
 		defer cancel()
 	}
 	began := b.clock().Now()
-	picks, err := recommend.Rank(ctx, b.Model, task, kind)
+	picks, err := recommend.Rank(ctx, b.Model, task, shelf)
 	outcome := "ok"
 	if err != nil {
 		outcome = "error"

@@ -20,7 +20,8 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 // reads the Plex server's watch history, finds what each person watched
 // in the library, gathers the titles its provider recommends beside each
 // from the extended documents, and hands each person's candidates to the
-// recommend agent as one task.
+// recommend agent as one task; and a keeper that makes each person's picks
+// from the library a "Recommended for <name>" PlexCollection.
 package controller
 
 import (
@@ -249,8 +250,10 @@ type resolver struct {
 }
 
 // source finds it in the library by its provider ids and reads its
-// extended document's similar titles. An item the library does not hold,
-// or whose document is not written yet, is no source.
+// extended document's similar titles. An item the library does not hold is
+// no source; one whose document is not written yet is a source with no
+// similar titles, which still says the person watched it, so it is never
+// recommended to them from the library.
 func (r *resolver) source(ctx context.Context, it sharing.Item) (source, bool, error) {
 	var (
 		kind  recommend.Kind
@@ -298,9 +301,11 @@ func (r *resolver) source(ctx context.Context, it sharing.Item) (source, bool, e
 	default:
 		return source{}, false, nil
 	}
+	r.owned[recommend.Key(kind, tmdb)] = true
+	s := source{watched: recommend.Watched{Kind: kind, Title: it.Title, Year: it.Year, TmdbID: tmdb}}
 	e, err := r.p.Extended.Get(ctx, extended.Key(mkind, obj.GetUID()))
 	if errors.Is(err, events.ErrKeyNotFound) {
-		return source{}, false, nil
+		return s, true, nil
 	}
 	if err != nil {
 		return source{}, false, fmt.Errorf("recommend: the extended document of %s: %w", obj.GetName(), err)
@@ -308,23 +313,27 @@ func (r *resolver) source(ctx context.Context, it sharing.Item) (source, bool, e
 	doc, err := extended.Decode(e.Value)
 	if err != nil {
 		logging.FromContext(ctx).WarnContext(ctx, "undecodable extended document", "item", obj.GetName(), "err", err)
-		return source{}, false, nil
+		return s, true, nil
 	}
-	s := source{watched: recommend.Watched{Kind: kind, Title: it.Title, Year: it.Year, TmdbID: tmdb}}
 	for _, sim := range doc.Similar {
 		if sim.TmdbID == 0 {
 			continue
 		}
 		s.similar = append(s.similar, recommend.Similar{Title: sim.Title, Year: sim.Year, TmdbID: sim.TmdbID, TvdbID: sim.TvdbID})
 	}
-	r.owned[recommend.Key(kind, tmdb)] = true
-	return s, len(s.similar) > 0, nil
+	return s, true, nil
 }
 
 // find is the one item of list's kind the External index holds under
 // src:id; nil for none.
 func (r *resolver) find(ctx context.Context, list client.ObjectList, src, id string) (client.Object, error) {
-	if err := r.p.Reader.List(ctx, list, client.InNamespace(r.p.Namespace),
+	return find(ctx, r.p.Reader, r.p.Namespace, list, src, id)
+}
+
+// find is the one item of list's kind in namespace the External index
+// holds under src:id; nil for none.
+func find(ctx context.Context, reader client.Reader, namespace string, list client.ObjectList, src, id string) (client.Object, error) {
+	if err := reader.List(ctx, list, client.InNamespace(namespace),
 		client.MatchingFields{lookup.External: lookup.ExternalKey(src, id)}); err != nil {
 		return nil, fmt.Errorf("recommend: the library by %s:%s: %w", src, id, err)
 	}
@@ -387,7 +396,7 @@ func (p *Pass) task(ctx context.Context, now time.Time, who *person, sources map
 	if len(srcs) == 0 {
 		return task, nil
 	}
-	dismissed, err := p.dismissed(ctx, who.account)
+	dismissed, err := dismissedOf(ctx, p.Dismissed, who.account)
 	if err != nil {
 		return task, err
 	}
@@ -406,9 +415,10 @@ func (p *Pass) task(ctx context.Context, now time.Time, who *person, sources map
 	return task, nil
 }
 
-// dismissed is the titles account dismissed.
-func (p *Pass) dismissed(ctx context.Context, account int64) (map[string]bool, error) {
-	e, err := p.Dismissed.Get(ctx, recommend.AccountKey(account))
+// dismissedOf is the titles account dismissed, read from
+// clustarr-recommend-dismissed.
+func dismissedOf(ctx context.Context, kv events.KV, account int64) (map[string]bool, error) {
+	e, err := kv.Get(ctx, recommend.AccountKey(account))
 	if errors.Is(err, events.ErrKeyNotFound) {
 		return nil, nil
 	}

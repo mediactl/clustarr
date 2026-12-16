@@ -66,6 +66,7 @@ func (s recommendationService) List(ctx context.Context, req *pb.ListRecommendat
 		out.Items = append(out.Items, &pb.Recommendation{
 			Key: p.Key(), Kind: string(p.Kind), Title: p.Title, Year: p.Year,
 			TmdbId: p.TmdbID, TvdbId: p.TvdbID, Reason: p.Reason, Because: p.Because, Rank: int32(p.Rank), //nolint:gosec // a rank is at most recommend.MaxPicks
+			InLibrary: p.InLibrary,
 		})
 	}
 	return out, nil

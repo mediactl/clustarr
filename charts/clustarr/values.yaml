@@ -1355,6 +1355,14 @@ agents:
     enabled: false
     # every is the manager's pass period (a Go duration).
     every: 24h
+    # collections keeps each person's picks from what the library already
+    # holds (titles they have not watched) as a "Recommended for <name>"
+    # PlexCollection in each section those are in, refreshed with every
+    # build. Every user of a section sees each one. promote lists where
+    # they are promoted: libraryRecommended, home, friendsHome.
+    collections:
+      enabled: false
+      promote: [libraryRecommended]
     llm:
       # url is the server's root, without /v1.
       url: http://llama-swap.llama-swap.svc.cluster.local:8080
