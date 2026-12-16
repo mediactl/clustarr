@@ -21,6 +21,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"strings"
 	"testing"
@@ -37,8 +38,8 @@ import (
 // GET /authors/{asin}?region= (api.audnex.us, recorded 2026-11-10) maps
 // into an Author for Add New's author link (2026-11-10 design D11, §5.4;
 // plan W2b.3 leftover): the ASIN as its id, the biography, the photo as its
-// poster and the genres; Audnexus's similar authors have no field and are
-// left out.
+// poster and the genres, and the authors Audible lists as similar as
+// Similar, each by ASIN.
 func TestAudiobookAuthorMapsTheAuthorRecord(t *testing.T) {
 	body, err := os.ReadFile("../../../../test/data/metadata/audnexus/author_B000AP9A6K.json")
 	require.NoError(t, err)
@@ -65,6 +66,73 @@ func TestAudiobookAuthorMapsTheAuthorRecord(t *testing.T) {
 	}}, a.Images)
 	require.Nil(t, a.Born)
 	require.Empty(t, a.Links)
+	require.Len(t, a.Similar, 8)
+	require.Equal(t, metadata.SimilarRef{Title: "C.S. Lewis", IDs: metadata.ExternalIDs{metadata.KeyASIN: "B000APXBPG"}}, a.Similar[0])
+}
+
+// An entry with no ASIN, and the author itself, are no similar author.
+func TestAudiobookAuthorSkipsSimilarEntriesItCannotKey(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"asin":"B1","name":"Me","similar":[{"asin":"","name":"No ASIN"},{"asin":"B1","name":"Me"},{"asin":"B2","name":" You "}]}`))
+	}))
+	defer srv.Close()
+	c := audnexus.New(srv.Client(), srv.URL, metadata.NewLimiter(rate.Inf, 1))
+
+	a, err := c.AudiobookAuthor(context.Background(), "B1", "us")
+
+	require.NoError(t, err)
+	require.Equal(t, []metadata.SimilarRef{{Title: "You", IDs: metadata.ExternalIDs{metadata.KeyASIN: "B2"}}}, a.Similar)
+}
+
+// GET /authors?name=&region= (recorded 2026-12-16 for Brandon Sanderson)
+// answers the author once per name variant and others whose names merely
+// contain the query: FindAuthor takes the first whose name is the one asked,
+// ignoring case and spacing, and nothing near it.
+func TestFindAuthorTakesTheExactNameOnly(t *testing.T) {
+	body, err := os.ReadFile("../../../../test/data/metadata/audnexus/authors_search_brandon_sanderson.json")
+	require.NoError(t, err)
+	var query url.Values
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, "/authors", r.URL.Path)
+		query = r.URL.Query()
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write(body)
+	}))
+	defer srv.Close()
+	c := audnexus.New(srv.Client(), srv.URL, metadata.NewLimiter(rate.Inf, 1))
+
+	tests := []struct {
+		name, ask, want string
+	}{
+		{"exact", "Brandon Sanderson", "B001IGFHW6"},
+		{"case and spacing", "  brandon   SANDERSON ", "B001IGFHW6"},
+		{"a near name is another author", "Brandon Sander", ""},
+		{"an author the answer lacks", "Nobody Atall", ""},
+		{"no name asks nothing", " ", ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			query = nil
+			got, err := c.FindAuthor(context.Background(), tt.ask, "us")
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, got)
+			if strings.TrimSpace(tt.ask) != "" {
+				assert.Equal(t, "us", query.Get("region"))
+				assert.Equal(t, strings.TrimSpace(tt.ask), query.Get("name"))
+			} else {
+				assert.Nil(t, query, "no request for an empty name")
+			}
+		})
+	}
+}
+
+func TestFindAuthorMapsAFailureOntoTheSentinels(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusTooManyRequests) }))
+	defer srv.Close()
+	c := audnexus.New(srv.Client(), srv.URL, metadata.NewLimiter(rate.Inf, 1))
+	_, err := c.FindAuthor(context.Background(), "Brandon Sanderson", "us")
+	var rl *metadata.RateLimitedError
+	require.ErrorAs(t, err, &rl)
 }
 
 // booksOnly is a book provider that answers every author as its own: the

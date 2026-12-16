@@ -86,7 +86,7 @@ func resolveIDs(ctx context.Context, reg *pkgmetadata.Registry, kind commonv1.Me
 // neither takes artwork; no artwork provider serves those kinds anyway.
 func enrich(ctx context.Context, reg *pkgmetadata.Registry, kind commonv1.MediaKind, specIDs, known pkgmetadata.ExternalIDs, doc any) {
 	if reg == nil || (len(reg.Resolvers) == 0 && len(reg.Artwork) == 0 && len(reg.Extras) == 0 && len(reg.Biographies) == 0 &&
-		len(reg.Pages) == 0 && len(reg.Portraits) == 0) {
+		len(reg.Pages) == 0 && len(reg.Portraits) == 0 && len(reg.SimilarArtists) == 0 && len(reg.AudiobookAuthors) == 0) {
 		return
 	}
 	ctx, span := tracing.Start(ctx, "metadata.enrich")
@@ -125,6 +125,23 @@ func enrich(ctx context.Context, reg *pkgmetadata.Registry, kind commonv1.MediaK
 	case *pkgmetadata.Author:
 		if d.Overview == "" {
 			d.Overview, _ = biography(ctx, reg.Biographies, d.Links)
+		}
+	}
+
+	// The artists or authors similar to an Artist or an Author whose own
+	// provider listed none (owner, 2026-12-16, recommendations design §13):
+	// MusicBrainz has no similar artists, and an Open Library author has no
+	// Audible list. Folded in before the cache write like the biography.
+	switch d := doc.(type) {
+	case *pkgmetadata.Artist:
+		if len(d.Similar) == 0 {
+			d.Similar = similarArtists(ctx, reg.SimilarArtists, (*idsp)[pkgmetadata.KeyMBArtist])
+		}
+	case *pkgmetadata.Author:
+		// An Audible-keyed author (an ASIN) came from Audnexus, whose record
+		// already carries its list: nothing to ask.
+		if len(d.Similar) == 0 && (*idsp)[pkgmetadata.KeyASIN] == "" {
+			d.Similar = similarAuthors(ctx, reg.AudiobookAuthors, d.Name)
 		}
 	}
 
@@ -189,6 +206,83 @@ func enrich(ctx context.Context, reg *pkgmetadata.Registry, kind commonv1.MediaK
 			*imagesp = append(*imagesp, img)
 		}
 	}
+}
+
+// similarAudibleRegion is the Audible marketplace an author is found and
+// read in for its similar authors: the author has no region of its own, and
+// Audnexus's US catalogue is the one that lists every author.
+const similarAudibleRegion = "us"
+
+// similarArtists is the first SimilarArtistsProvider's non-empty answer for
+// the artist with MusicBrainz id mbid. A provider that fails is logged at
+// WARN and skipped: similar artists are an addition to a record, never a
+// condition of having one.
+func similarArtists(ctx context.Context, providers []pkgmetadata.SimilarArtistsProvider, mbid string) []pkgmetadata.SimilarRef {
+	if mbid == "" {
+		return nil
+	}
+	for _, p := range providers {
+		pCtx, span := tracing.Start(ctx, "metadata.SimilarArtistsProvider.SimilarArtists")
+		refs, err := p.SimilarArtists(pCtx, mbid)
+		if err != nil {
+			tracing.RecordError(span, err)
+			span.End()
+			if !errors.Is(err, pkgmetadata.ErrNotFound) {
+				logging.FromContext(ctx).WarnContext(ctx, "metadata: similar artists (non-fatal)", "provider", p.Name(), "mbid", mbid, "err", err)
+			}
+			continue
+		}
+		span.End()
+		if len(refs) > 0 {
+			return refs
+		}
+	}
+	return nil
+}
+
+// similarAuthors is the authors Audible lists as similar to an author an
+// Audible provider does not key: the author is found by exact name (an
+// AudiobookAuthorFinder among the providers) and the Similar of its record
+// taken. A failure is logged at WARN and leaves the list empty. Only
+// Similar is taken from the record; the author's own fields stay as its
+// primary provider gave them.
+func similarAuthors(ctx context.Context, providers []pkgmetadata.AudiobookAuthorProvider, name string) []pkgmetadata.SimilarRef {
+	if strings.TrimSpace(name) == "" {
+		return nil
+	}
+	for _, p := range providers {
+		f, ok := p.(pkgmetadata.AudiobookAuthorFinder)
+		if !ok {
+			continue
+		}
+		fCtx, span := tracing.Start(ctx, "metadata.AudiobookAuthorFinder.FindAuthor")
+		asin, err := f.FindAuthor(fCtx, name, similarAudibleRegion)
+		if err != nil {
+			tracing.RecordError(span, err)
+			span.End()
+			if !errors.Is(err, pkgmetadata.ErrNotFound) {
+				logging.FromContext(ctx).WarnContext(ctx, "metadata: find the Audible author (non-fatal)", "provider", p.Name(), "name", name, "err", err)
+			}
+			continue
+		}
+		span.End()
+		if asin == "" {
+			continue
+		}
+		aCtx, span := tracing.Start(ctx, "metadata.AudiobookAuthorProvider.AudiobookAuthor")
+		au, err := p.AudiobookAuthor(aCtx, asin, similarAudibleRegion)
+		if err != nil {
+			tracing.RecordError(span, err)
+			span.End()
+			logging.FromContext(ctx).WarnContext(ctx, "metadata: similar authors (non-fatal)", "provider", p.Name(), "asin", asin, "err", err)
+			continue
+		}
+		span.End()
+		if au != nil && len(au.Similar) > 0 {
+			return au.Similar
+		}
+	}
+	return nil
 }
 
 // portrait is the first PortraitProvider's answer from links.

@@ -70,6 +70,11 @@ type Registry struct {
 	// answer wins: an Author identified by its ASIN ([Registry.Lookup],
 	// since 2026-12-13) and Add New's author link (2026-11-10 design D11).
 	AudiobookAuthors []AudiobookAuthorProvider
+	// SimilarArtists list the artists similar to an Artist, by its
+	// MusicBrainz id (listenbrainz), first answer wins; the gateway asks
+	// only when the primary provider gave the Artist none, which MusicBrainz
+	// never does (owner, 2026-12-16, design §13).
+	SimilarArtists []SimilarArtistsProvider
 	// Plex supplies Plex's own season and episode ids for a series
 	// (PlexProvider), first answer wins. A plex client is also an
 	// IDResolver, which is how a Movie or Series gets its KeyPlex id.

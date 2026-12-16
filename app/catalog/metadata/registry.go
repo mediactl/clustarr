@@ -44,6 +44,7 @@ import (
 	"github.com/mediactl/clustarr/pkg/metadata/clients/fanart"
 	"github.com/mediactl/clustarr/pkg/metadata/clients/hardcover"
 	"github.com/mediactl/clustarr/pkg/metadata/clients/kitsu"
+	"github.com/mediactl/clustarr/pkg/metadata/clients/listenbrainz"
 	"github.com/mediactl/clustarr/pkg/metadata/clients/mangadex"
 	"github.com/mediactl/clustarr/pkg/metadata/clients/mdblist"
 	"github.com/mediactl/clustarr/pkg/metadata/clients/mediux"
@@ -283,7 +284,8 @@ func isSupplementary(t catalogv1alpha1.MetadataProviderType) bool {
 		catalogv1alpha1.MetadataProviderMDBList, catalogv1alpha1.MetadataProviderOMDb,
 		catalogv1alpha1.MetadataProviderTheIntroDB, catalogv1alpha1.MetadataProviderPlex,
 		catalogv1alpha1.MetadataProviderMediux,
-		catalogv1alpha1.MetadataProviderWikipedia, catalogv1alpha1.MetadataProviderAudible:
+		catalogv1alpha1.MetadataProviderWikipedia, catalogv1alpha1.MetadataProviderAudible,
+		catalogv1alpha1.MetadataProviderListenBrainz:
 		return true
 	default:
 		return false
@@ -306,6 +308,7 @@ func isSupplementary(t catalogv1alpha1.MetadataProviderType) bool {
 //     titles no Comic can be created from.
 //   - mdblist: Ratings.
 //   - plex: Resolvers (a Movie's or Series' plex id) and Plex.
+//   - listenbrainz: SimilarArtists (an Artist's similar artists).
 //
 // Credentials: fanart reads secretRef's "apiKey", and mdblist "apiKey" plus
 // an optional "apiKeySecondary"; hardcover and metron read
@@ -463,6 +466,14 @@ func addSupplementary(ctx context.Context, c client.Client, reg *pkgmetadata.Reg
 		})
 		reg.Biographies = append(reg.Biographies, wp)
 		reg.Portraits = append(reg.Portraits, wp)
+	case catalogv1alpha1.MetadataProviderListenBrainz:
+		// ListenBrainz Labs publishes no limit; one request per artist
+		// refresh is all the gateway asks, so one a second, no burst, is
+		// polite and never the bottleneck.
+		reg.SimilarArtists = append(reg.SimilarArtists, listenbrainz.New(listenbrainz.Config{
+			HTTPClient: httpClient, BaseURL: baseURL(p, listenbrainz.DefaultBaseURL),
+			Limiter: supplementaryLimiter(p, listenbrainz.DefaultRate, listenbrainz.DefaultBurst), UserAgent: ua,
+		}))
 	case catalogv1alpha1.MetadataProviderAudible:
 		reg.AudiobookSearchers = append(reg.AudiobookSearchers, audible.New(audible.Config{
 			HTTPClient: httpClient, BaseURL: baseURL(p, ""),

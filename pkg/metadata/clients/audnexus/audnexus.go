@@ -26,6 +26,7 @@ import (
 	"fmt"
 	"math"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -202,16 +203,62 @@ func (c *Client) AudiobookAuthor(ctx context.Context, asin string, region string
 	return a, nil
 }
 
+// authorHit is one entry of Audnexus's author search (GET
+// /authors?name=&region=, recorded 2026-12-16 into
+// test/data/metadata/audnexus/authors_search_brandon_sanderson.json): the
+// answer repeats an author once per name variant it has, and lists others
+// whose names merely contain the query.
+type authorHit struct {
+	ASIN string `json:"asin"`
+	Name string `json:"name"`
+}
+
+// FindAuthor finds an Audible author's ASIN by name in region: the first
+// hit whose name equals name, ignoring case and runs of spaces, and "" when
+// none does. No fuzzy match: a near name ("Mark Sanderson" for "Brandon
+// Sanderson") is another author, and a wrong author's similar list would
+// recommend the wrong people.
+func (c *Client) FindAuthor(ctx context.Context, name string, region string) (string, error) {
+	ctx, span := tracing.Start(ctx, "metadata.audnexus.FindAuthor")
+	defer span.End()
+	logger := logging.FromContext(ctx)
+
+	want := normalizeName(name)
+	if want == "" {
+		return "", nil
+	}
+	var hits []authorHit
+	path := "/authors?" + url.Values{"name": {strings.TrimSpace(name)}, "region": {region}}.Encode()
+	if err := c.doGet(ctx, path, &hits); err != nil {
+		tracing.RecordError(span, err)
+		logger.ErrorContext(ctx, "audnexus: author search failed", "region", region, "err", err)
+		return "", err
+	}
+	for _, h := range hits {
+		if h.ASIN != "" && normalizeName(h.Name) == want {
+			return h.ASIN, nil
+		}
+	}
+	return "", nil
+}
+
+// normalizeName folds a name for the exact comparison FindAuthor makes.
+func normalizeName(s string) string {
+	return strings.ToLower(strings.Join(strings.Fields(s), " "))
+}
+
 var (
 	_ metadata.AudiobookProvider       = (*Client)(nil)
 	_ metadata.AudiobookAuthorProvider = (*Client)(nil)
+	_ metadata.AudiobookAuthorFinder   = (*Client)(nil)
 )
 
 // mapAuthor converts a raw Audnexus author into the normalized model: the
 // ASIN as its id, the biography as Overview, the photo as its poster (the
 // slot Open Library's author photo takes too) and the genres of type
-// "genre" as Genres. Audnexus's tags and similar authors have no field on
-// Author and are left out.
+// "genre" as Genres. Audnexus's tags have no field on Author and are left
+// out; its similar authors are Similar, each by ASIN, without an entry that
+// has no ASIN or is the author itself.
 func mapAuthor(raw *authorResponse) *metadata.Author {
 	a := &metadata.Author{
 		IDs:      metadata.ExternalIDs{metadata.KeyASIN: raw.ASIN},
@@ -226,6 +273,12 @@ func mapAuthor(raw *authorResponse) *metadata.Author {
 	}
 	if raw.Image != "" {
 		a.Images = []metadata.Image{{Type: metadata.ImageTypePoster, URL: raw.Image}}
+	}
+	for _, s := range raw.Similar {
+		if s.ASIN == "" || s.ASIN == raw.ASIN {
+			continue
+		}
+		a.Similar = append(a.Similar, metadata.SimilarRef{Title: strings.TrimSpace(s.Name), IDs: metadata.ExternalIDs{metadata.KeyASIN: s.ASIN}})
 	}
 	return a
 }

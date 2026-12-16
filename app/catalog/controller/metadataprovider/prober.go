@@ -31,6 +31,7 @@ import (
 	"github.com/mediactl/clustarr/pkg/metadata/clients/audible"
 	"github.com/mediactl/clustarr/pkg/metadata/clients/audnexus"
 	"github.com/mediactl/clustarr/pkg/metadata/clients/comicvine"
+	"github.com/mediactl/clustarr/pkg/metadata/clients/listenbrainz"
 	"github.com/mediactl/clustarr/pkg/metadata/clients/musicbrainz"
 	"github.com/mediactl/clustarr/pkg/metadata/clients/openlibrary"
 	"github.com/mediactl/clustarr/pkg/metadata/clients/tmdb"
@@ -156,6 +157,9 @@ func NewProber(spec catalogv1alpha1.MetadataProviderSpec, secret map[string][]by
 		// 5/5 is plenty for a biography per artist refresh.
 		c := wikipedia.New(wikipedia.Config{HTTPClient: httpClient, WikidataBaseURL: baseURL(spec), WikipediaBaseURL: "", Limiter: limiterFor(spec, 5, 5), UserAgent: spec.ContactUserAgent, Language: spec.Language})
 		return wikipediaProber{c}, nil
+	case catalogv1alpha1.MetadataProviderListenBrainz:
+		c := listenbrainz.New(listenbrainz.Config{HTTPClient: httpClient, BaseURL: baseURL(spec), Limiter: limiterFor(spec, listenbrainz.DefaultRate, listenbrainz.DefaultBurst), UserAgent: spec.ContactUserAgent})
+		return listenbrainzProber{c}, nil
 	case catalogv1alpha1.MetadataProviderAudible:
 		// Audible publishes no limit for its catalog API; 2/4 is what Add
 		// New's typing needs.
@@ -236,6 +240,15 @@ const probeWikidataID = "https://www.wikidata.org/wiki/Q22151"
 
 func (p wikipediaProber) Probe(ctx context.Context) (ProbeResult, error) {
 	_, _, err := p.c.Biography(ctx, []metadata.Link{{Type: wikipedia.LinkWikidata, URL: probeWikidataID}})
+	return ProbeResult{}, err
+}
+
+type listenbrainzProber struct{ c *listenbrainz.Client }
+
+// Probe asks for Radiohead's similar artists (probeMBArtistID): a fixed,
+// stable id with one right answer.
+func (p listenbrainzProber) Probe(ctx context.Context) (ProbeResult, error) {
+	_, err := p.c.SimilarArtists(ctx, probeMBArtistID)
 	return ProbeResult{}, err
 }
 

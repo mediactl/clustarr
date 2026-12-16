@@ -35,7 +35,7 @@ const (
 
 // MetadataProviderType is the upstream metadata service a provider talks to.
 //
-// +kubebuilder:validation:Enum=tmdb;tvdb;musicbrainz;coverart;fanart;openlibrary;hardcover;audnexus;audible;comicvine;metron;mangadex;anilist;kitsu;animelists;mdblist;omdb;theintrodb;plex;mediux;wikipedia
+// +kubebuilder:validation:Enum=tmdb;tvdb;musicbrainz;coverart;fanart;openlibrary;hardcover;audnexus;audible;comicvine;metron;mangadex;anilist;kitsu;animelists;mdblist;omdb;theintrodb;plex;mediux;wikipedia;listenbrainz
 type MetadataProviderType string
 
 // Metadata provider types.
@@ -88,6 +88,11 @@ const (
 	// from the English Wikipedia page its Wikidata or Wikipedia link names
 	// (2026-11-10 design §5.4). Keyless; seeded by default.
 	MetadataProviderWikipedia MetadataProviderType = "wikipedia"
+	// MetadataProviderListenBrainz lists the artists similar to an artist,
+	// by its MusicBrainz id, from ListenBrainz Labs' session-based
+	// similarity (owner, 2026-12-16, recommendations design §13); MusicBrainz
+	// has none. Keyless; seeded by default.
+	MetadataProviderListenBrainz MetadataProviderType = "listenbrainz"
 	// MetadataProviderAudible searches Audible's public catalog by title and
 	// author for Add New's audiobooks (2026-11-10 design §5.6); Audnexus,
 	// keyed by ASIN, answers the rest. Keyless; seeded by default.

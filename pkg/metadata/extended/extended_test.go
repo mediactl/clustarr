@@ -137,6 +137,26 @@ func TestFromArtistFilesMembersAndSimilarArtists(t *testing.T) {
 	assert.Equal(t, extended.Doc{}, extended.FromArtist(nil))
 }
 
+// An author's document files the authors Audible lists as similar, by ASIN,
+// and nothing else; it is written even when empty.
+func TestFromAuthorFilesSimilarAuthorsByASIN(t *testing.T) {
+	a := &metadata.Author{
+		Name:    "Brandon Sanderson",
+		Similar: []metadata.SimilarRef{{Title: "Robert Jordan", IDs: metadata.ExternalIDs{metadata.KeyASIN: "B000AQ0PDQ"}}},
+	}
+	d := extended.FromAuthor(a)
+	require.Equal(t, []extended.Similar{{Title: "Robert Jordan", ASIN: "B000AQ0PDQ"}}, d.Similar)
+	require.Empty(t, d.Role)
+	require.Empty(t, d.Writer)
+
+	for range 100 {
+		a.Similar = append(a.Similar, metadata.SimilarRef{Title: "s"})
+	}
+	assert.Len(t, extended.FromAuthor(a).Similar, extended.MaxSimilar)
+	assert.Equal(t, extended.Doc{}, extended.FromAuthor(&metadata.Author{Name: "No relations"}))
+	assert.Equal(t, extended.Doc{}, extended.FromAuthor(nil))
+}
+
 // An audiobook's document: the narrators as its Role list (Plex shows a
 // Role's Character, so each reads "Narrator"), the authors as its Writer
 // list, in the recording's own order and at the caps.

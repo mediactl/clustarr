@@ -52,6 +52,8 @@ var KeylessTypes = []catalogv1alpha1.MetadataProviderType{
 	// Audible's catalog search for Add New's audiobooks.
 	catalogv1alpha1.MetadataProviderWikipedia,
 	catalogv1alpha1.MetadataProviderAudible,
+	// ListenBrainz's similar artists, for the recommendations (2026-12-16).
+	catalogv1alpha1.MetadataProviderListenBrainz,
 }
 
 // +kubebuilder:rbac:groups=catalog.clustarr.io,resources=metadataproviders,verbs=create

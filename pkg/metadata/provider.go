@@ -210,6 +210,26 @@ type AudiobookAuthorProvider interface {
 	AudiobookAuthor(ctx context.Context, asin string, region string) (*Author, error)
 }
 
+// AudiobookAuthorFinder finds an Audible author's ASIN by name, scoped to a
+// marketplace region (Audnexus's /authors?name=): the exact name only,
+// case- and space-insensitively, "" when no author has it. The gateway uses
+// it to reach the similar authors Audible lists for an author another
+// provider (Open Library) keyed. A separate interface, as
+// AudiobookAuthorProvider is, so every implementer and fake stands as it is.
+type AudiobookAuthorFinder interface {
+	Provider
+	FindAuthor(ctx context.Context, name string, region string) (asin string, err error)
+}
+
+// SimilarArtistsProvider lists the artists similar to one, by its
+// MusicBrainz id, best first (ListenBrainz): each ref carries the title and
+// KeyMBArtist. MusicBrainz has no such list. ErrNotFound when the provider
+// has nothing for the id.
+type SimilarArtistsProvider interface {
+	Provider
+	SimilarArtists(ctx context.Context, mbid string) ([]SimilarRef, error)
+}
+
 // BiographyProvider answers an artist's or author's biography from the
 // links its primary provider carries (a Wikidata or Wikipedia url-rel):
 // the text and the source name recorded in BiographySource. ErrNotFound

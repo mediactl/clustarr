@@ -380,7 +380,7 @@ func audiobookRatings(a *pkgmetadata.Audiobook) pkgmetadata.Ratings {
 // writeExtended replaces the item's extended-metadata document. Like the
 // cache write, a failure is recorded and never fails the task: the record is
 // what the rest of the system depends on, and the next refresh rewrites
-// the document. An Artist's and an Audiobook's documents (2026-11-10 design
+// the document. An Artist's, an Author's and an Audiobook's documents (2026-11-10 design
 // §5.4) are written even when empty, so an earlier refresh's never
 // outlives its item's current provider answer.
 func (h *Handler) writeExtended(ctx context.Context, kind commonv1.MediaKind, target client.Object, result any) {
@@ -396,6 +396,8 @@ func (h *Handler) writeExtended(ctx context.Context, kind commonv1.MediaKind, ta
 		doc = extended.FromPeople(v.People, v.Similar)
 	case *pkgmetadata.Artist:
 		doc = extended.FromArtist(v)
+	case *pkgmetadata.Author:
+		doc = extended.FromAuthor(v)
 	case *pkgmetadata.Audiobook:
 		doc = extended.FromAudiobook(v)
 	default:
