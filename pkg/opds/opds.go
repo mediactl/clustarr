@@ -72,26 +72,37 @@ type Feed struct {
 
 // Entry is a catalog item: a subsection or a publication.
 type Entry struct {
-	ID, Title  string
-	Updated    time.Time
-	Published  *time.Time
-	Authors    []Person
-	Summary    string
-	Content    string // text
-	Language   string // dc:language
-	Publisher  string // dc:publisher
-	Categories []string
-	Links      []Link
+	ID, Title string
+	Updated   time.Time
+	Published *time.Time
+	Authors   []Person
+	Summary   string
+	// Content is text, or HTML when ContentHTML is set: what a reader
+	// shows of an entry beside its summary, as calibre writes a book's
+	// series, rating and tags there.
+	Content     string
+	ContentHTML bool
+	Language    string // dc:language
+	Publisher   string // dc:publisher
+	// Issued is dc:issued, the publication date as the item knows it:
+	// "2006", "2006-01" or "2006-01-02".
+	Issued string
+	// Identifiers are dc:identifier URNs: "urn:isbn:9780008465865".
+	Identifiers []string
+	Categories  []string
+	Links       []Link
 }
 
 // Person is an author.
 type Person struct{ Name, URI string }
 
-// Link is an atom:link. PSECount and PSELastRead are OPDS-PSE's, omitted
-// when 0. A PSE stream link's Href carries the literal {pageNumber} and
-// {maxWidth} placeholders.
+// Link is an atom:link. Length is the size in bytes of what an
+// acquisition link fetches, omitted when 0. PSECount and PSELastRead are
+// OPDS-PSE's, omitted when 0. A PSE stream link's Href carries the literal
+// {pageNumber} and {maxWidth} placeholders.
 type Link struct {
 	Rel, Type, Href, Title string
+	Length                 int64
 	PSECount               int
 	PSELastRead            int
 }
@@ -101,6 +112,7 @@ type xmlLink struct {
 	Type     string `xml:"type,attr,omitempty"`
 	Href     string `xml:"href,attr"`
 	Title    string `xml:"title,attr,omitempty"`
+	Length   int64  `xml:"length,attr,omitempty"`
 	PSECount int    `xml:"pse:count,attr,omitempty"`
 	PSERead  int    `xml:"pse:lastRead,attr,omitempty"`
 }
@@ -120,17 +132,19 @@ type xmlCategory struct {
 }
 
 type xmlEntry struct {
-	ID         string        `xml:"id"`
-	Title      string        `xml:"title"`
-	Updated    string        `xml:"updated"`
-	Published  string        `xml:"published,omitempty"`
-	Authors    []xmlPerson   `xml:"author"`
-	Language   string        `xml:"dc:language,omitempty"`
-	Publisher  string        `xml:"dc:publisher,omitempty"`
-	Categories []xmlCategory `xml:"category"`
-	Summary    *xmlText      `xml:"summary"`
-	Content    *xmlText      `xml:"content"`
-	Links      []xmlLink     `xml:"link"`
+	ID          string        `xml:"id"`
+	Title       string        `xml:"title"`
+	Updated     string        `xml:"updated"`
+	Published   string        `xml:"published,omitempty"`
+	Authors     []xmlPerson   `xml:"author"`
+	Language    string        `xml:"dc:language,omitempty"`
+	Publisher   string        `xml:"dc:publisher,omitempty"`
+	Issued      string        `xml:"dc:issued,omitempty"`
+	Identifiers []string      `xml:"dc:identifier"`
+	Categories  []xmlCategory `xml:"category"`
+	Summary     *xmlText      `xml:"summary"`
+	Content     *xmlText      `xml:"content"`
+	Links       []xmlLink     `xml:"link"`
 }
 
 type xmlFeed struct {
@@ -155,7 +169,7 @@ func ts(t time.Time) string { return t.UTC().Format(time.RFC3339) }
 func links(in []Link) []xmlLink {
 	out := make([]xmlLink, len(in))
 	for i, l := range in {
-		out[i] = xmlLink{Rel: l.Rel, Type: l.Type, Href: l.Href, Title: l.Title, PSECount: l.PSECount, PSERead: l.PSELastRead}
+		out[i] = xmlLink{Rel: l.Rel, Type: l.Type, Href: l.Href, Title: l.Title, Length: l.Length, PSECount: l.PSECount, PSERead: l.PSELastRead}
 	}
 	return out
 }
@@ -170,7 +184,8 @@ func (f *Feed) marshal() xmlFeed {
 	for _, e := range f.Entries {
 		xe := xmlEntry{
 			ID: e.ID, Title: e.Title, Updated: ts(e.Updated),
-			Language: e.Language, Publisher: e.Publisher, Links: links(e.Links),
+			Language: e.Language, Publisher: e.Publisher, Issued: e.Issued, Identifiers: e.Identifiers,
+			Links: links(e.Links),
 		}
 		if e.Published != nil {
 			xe.Published = ts(*e.Published)
@@ -186,6 +201,9 @@ func (f *Feed) marshal() xmlFeed {
 		}
 		if e.Content != "" {
 			xe.Content = &xmlText{Type: "text", Text: e.Content}
+			if e.ContentHTML {
+				xe.Content.Type = "html"
+			}
 		}
 		x.Entries = append(x.Entries, xe)
 	}

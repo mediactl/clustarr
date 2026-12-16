@@ -96,6 +96,116 @@ func (AuthorMonitor) EnumDescriptor() ([]byte, []int) {
 	return file_clustarr_v1_books_proto_rawDescGZIP(), []int{0}
 }
 
+// BookField is what BrowseBooks groups books by.
+type BookField int32
+
+const (
+	// BOOK_FIELD_UNSPECIFIED groups nothing: every book with a file.
+	BookField_BOOK_FIELD_UNSPECIFIED BookField = 0
+	// BOOK_FIELD_SERIES is each series of metadata.series_links.
+	BookField_BOOK_FIELD_SERIES    BookField = 1
+	BookField_BOOK_FIELD_PUBLISHER BookField = 2
+	// BOOK_FIELD_LANGUAGE is metadata.language.
+	BookField_BOOK_FIELD_LANGUAGE BookField = 3
+	// BOOK_FIELD_SUBJECT is metadata.genres and subjects, but a subject that
+	// is a provider's key=value ("nyt:hardcover-fiction=2013-06-09").
+	BookField_BOOK_FIELD_SUBJECT BookField = 4
+)
+
+// Enum value maps for BookField.
+var (
+	BookField_name = map[int32]string{
+		0: "BOOK_FIELD_UNSPECIFIED",
+		1: "BOOK_FIELD_SERIES",
+		2: "BOOK_FIELD_PUBLISHER",
+		3: "BOOK_FIELD_LANGUAGE",
+		4: "BOOK_FIELD_SUBJECT",
+	}
+	BookField_value = map[string]int32{
+		"BOOK_FIELD_UNSPECIFIED": 0,
+		"BOOK_FIELD_SERIES":      1,
+		"BOOK_FIELD_PUBLISHER":   2,
+		"BOOK_FIELD_LANGUAGE":    3,
+		"BOOK_FIELD_SUBJECT":     4,
+	}
+)
+
+func (x BookField) Enum() *BookField {
+	p := new(BookField)
+	*p = x
+	return p
+}
+
+func (x BookField) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (BookField) Descriptor() protoreflect.EnumDescriptor {
+	return file_clustarr_v1_books_proto_enumTypes[1].Descriptor()
+}
+
+func (BookField) Type() protoreflect.EnumType {
+	return &file_clustarr_v1_books_proto_enumTypes[1]
+}
+
+func (x BookField) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use BookField.Descriptor instead.
+func (BookField) EnumDescriptor() ([]byte, []int) {
+	return file_clustarr_v1_books_proto_rawDescGZIP(), []int{1}
+}
+
+// BookOrder is the order BrowseBooks answers books in.
+type BookOrder int32
+
+const (
+	// BOOK_ORDER_UNSPECIFIED is by title.
+	BookOrder_BOOK_ORDER_UNSPECIFIED BookOrder = 0
+	// BOOK_ORDER_ADDED is newest added first.
+	BookOrder_BOOK_ORDER_ADDED BookOrder = 1
+)
+
+// Enum value maps for BookOrder.
+var (
+	BookOrder_name = map[int32]string{
+		0: "BOOK_ORDER_UNSPECIFIED",
+		1: "BOOK_ORDER_ADDED",
+	}
+	BookOrder_value = map[string]int32{
+		"BOOK_ORDER_UNSPECIFIED": 0,
+		"BOOK_ORDER_ADDED":       1,
+	}
+)
+
+func (x BookOrder) Enum() *BookOrder {
+	p := new(BookOrder)
+	*p = x
+	return p
+}
+
+func (x BookOrder) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (BookOrder) Descriptor() protoreflect.EnumDescriptor {
+	return file_clustarr_v1_books_proto_enumTypes[2].Descriptor()
+}
+
+func (BookOrder) Type() protoreflect.EnumType {
+	return &file_clustarr_v1_books_proto_enumTypes[2]
+}
+
+func (x BookOrder) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use BookOrder.Descriptor instead.
+func (BookOrder) EnumDescriptor() ([]byte, []int) {
+	return file_clustarr_v1_books_proto_rawDescGZIP(), []int{2}
+}
+
 // BookMetadataProfile is which of an author's works become books of the
 // library.
 type BookMetadataProfile struct {
@@ -3044,6 +3154,229 @@ func (x *ListBooksRequest) GetHasFile() bool {
 	return false
 }
 
+type BrowseBooksRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Field BookField              `protobuf:"varint,1,opt,name=field,proto3,enum=clustarr.v1.BookField" json:"field,omitempty"`
+	// value picks the books holding it at field. Empty with a field set
+	// answers the field's values instead of books.
+	Value string `protobuf:"bytes,2,opt,name=value,proto3" json:"value,omitempty"`
+	// order is the books' order; a series' books are in their series order
+	// (position, then title) whatever it says.
+	Order     BookOrder `protobuf:"varint,3,opt,name=order,proto3,enum=clustarr.v1.BookOrder" json:"order,omitempty"`
+	PageSize  int32     `protobuf:"varint,4,opt,name=page_size,json=pageSize,proto3" json:"page_size,omitempty"`
+	PageToken string    `protobuf:"bytes,5,opt,name=page_token,json=pageToken,proto3" json:"page_token,omitempty"`
+	// include_files carries each book's files with it.
+	IncludeFiles  bool `protobuf:"varint,6,opt,name=include_files,json=includeFiles,proto3" json:"include_files,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *BrowseBooksRequest) Reset() {
+	*x = BrowseBooksRequest{}
+	mi := &file_clustarr_v1_books_proto_msgTypes[29]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *BrowseBooksRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*BrowseBooksRequest) ProtoMessage() {}
+
+func (x *BrowseBooksRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_clustarr_v1_books_proto_msgTypes[29]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use BrowseBooksRequest.ProtoReflect.Descriptor instead.
+func (*BrowseBooksRequest) Descriptor() ([]byte, []int) {
+	return file_clustarr_v1_books_proto_rawDescGZIP(), []int{29}
+}
+
+func (x *BrowseBooksRequest) GetField() BookField {
+	if x != nil {
+		return x.Field
+	}
+	return BookField_BOOK_FIELD_UNSPECIFIED
+}
+
+func (x *BrowseBooksRequest) GetValue() string {
+	if x != nil {
+		return x.Value
+	}
+	return ""
+}
+
+func (x *BrowseBooksRequest) GetOrder() BookOrder {
+	if x != nil {
+		return x.Order
+	}
+	return BookOrder_BOOK_ORDER_UNSPECIFIED
+}
+
+func (x *BrowseBooksRequest) GetPageSize() int32 {
+	if x != nil {
+		return x.PageSize
+	}
+	return 0
+}
+
+func (x *BrowseBooksRequest) GetPageToken() string {
+	if x != nil {
+		return x.PageToken
+	}
+	return ""
+}
+
+func (x *BrowseBooksRequest) GetIncludeFiles() bool {
+	if x != nil {
+		return x.IncludeFiles
+	}
+	return false
+}
+
+// BookGroup is one value of a field and the books holding it.
+type BookGroup struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Value string                 `protobuf:"bytes,1,opt,name=value,proto3" json:"value,omitempty"`
+	Count int32                  `protobuf:"varint,2,opt,name=count,proto3" json:"count,omitempty"`
+	// first is the group's first book, in its order, without files: the
+	// book whose cover stands for the group.
+	First         *Book `protobuf:"bytes,3,opt,name=first,proto3" json:"first,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *BookGroup) Reset() {
+	*x = BookGroup{}
+	mi := &file_clustarr_v1_books_proto_msgTypes[30]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *BookGroup) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*BookGroup) ProtoMessage() {}
+
+func (x *BookGroup) ProtoReflect() protoreflect.Message {
+	mi := &file_clustarr_v1_books_proto_msgTypes[30]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use BookGroup.ProtoReflect.Descriptor instead.
+func (*BookGroup) Descriptor() ([]byte, []int) {
+	return file_clustarr_v1_books_proto_rawDescGZIP(), []int{30}
+}
+
+func (x *BookGroup) GetValue() string {
+	if x != nil {
+		return x.Value
+	}
+	return ""
+}
+
+func (x *BookGroup) GetCount() int32 {
+	if x != nil {
+		return x.Count
+	}
+	return 0
+}
+
+func (x *BookGroup) GetFirst() *Book {
+	if x != nil {
+		return x.First
+	}
+	return nil
+}
+
+type BrowseBooksResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// groups are a field's values, in their order (a language's tag, the
+	// rest's text, whatever its case); books the books one value picks.
+	Groups        []*BookGroup `protobuf:"bytes,1,rep,name=groups,proto3" json:"groups,omitempty"`
+	Books         []*Book      `protobuf:"bytes,2,rep,name=books,proto3" json:"books,omitempty"`
+	NextPageToken string       `protobuf:"bytes,3,opt,name=next_page_token,json=nextPageToken,proto3" json:"next_page_token,omitempty"`
+	// total is every group or book the request picks.
+	Total         int32 `protobuf:"varint,4,opt,name=total,proto3" json:"total,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *BrowseBooksResponse) Reset() {
+	*x = BrowseBooksResponse{}
+	mi := &file_clustarr_v1_books_proto_msgTypes[31]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *BrowseBooksResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*BrowseBooksResponse) ProtoMessage() {}
+
+func (x *BrowseBooksResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_clustarr_v1_books_proto_msgTypes[31]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use BrowseBooksResponse.ProtoReflect.Descriptor instead.
+func (*BrowseBooksResponse) Descriptor() ([]byte, []int) {
+	return file_clustarr_v1_books_proto_rawDescGZIP(), []int{31}
+}
+
+func (x *BrowseBooksResponse) GetGroups() []*BookGroup {
+	if x != nil {
+		return x.Groups
+	}
+	return nil
+}
+
+func (x *BrowseBooksResponse) GetBooks() []*Book {
+	if x != nil {
+		return x.Books
+	}
+	return nil
+}
+
+func (x *BrowseBooksResponse) GetNextPageToken() string {
+	if x != nil {
+		return x.NextPageToken
+	}
+	return ""
+}
+
+func (x *BrowseBooksResponse) GetTotal() int32 {
+	if x != nil {
+		return x.Total
+	}
+	return 0
+}
+
 type ListBooksResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Books         []*Book                `protobuf:"bytes,1,rep,name=books,proto3" json:"books,omitempty"`
@@ -3055,7 +3388,7 @@ type ListBooksResponse struct {
 
 func (x *ListBooksResponse) Reset() {
 	*x = ListBooksResponse{}
-	mi := &file_clustarr_v1_books_proto_msgTypes[29]
+	mi := &file_clustarr_v1_books_proto_msgTypes[32]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3067,7 +3400,7 @@ func (x *ListBooksResponse) String() string {
 func (*ListBooksResponse) ProtoMessage() {}
 
 func (x *ListBooksResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_books_proto_msgTypes[29]
+	mi := &file_clustarr_v1_books_proto_msgTypes[32]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3080,7 +3413,7 @@ func (x *ListBooksResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListBooksResponse.ProtoReflect.Descriptor instead.
 func (*ListBooksResponse) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_books_proto_rawDescGZIP(), []int{29}
+	return file_clustarr_v1_books_proto_rawDescGZIP(), []int{32}
 }
 
 func (x *ListBooksResponse) GetBooks() []*Book {
@@ -3115,7 +3448,7 @@ type CreateBookRequest struct {
 
 func (x *CreateBookRequest) Reset() {
 	*x = CreateBookRequest{}
-	mi := &file_clustarr_v1_books_proto_msgTypes[30]
+	mi := &file_clustarr_v1_books_proto_msgTypes[33]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3127,7 +3460,7 @@ func (x *CreateBookRequest) String() string {
 func (*CreateBookRequest) ProtoMessage() {}
 
 func (x *CreateBookRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_books_proto_msgTypes[30]
+	mi := &file_clustarr_v1_books_proto_msgTypes[33]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3140,7 +3473,7 @@ func (x *CreateBookRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateBookRequest.ProtoReflect.Descriptor instead.
 func (*CreateBookRequest) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_books_proto_rawDescGZIP(), []int{30}
+	return file_clustarr_v1_books_proto_rawDescGZIP(), []int{33}
 }
 
 func (x *CreateBookRequest) GetBook() *Book {
@@ -3166,7 +3499,7 @@ type UpdateBookRequest struct {
 
 func (x *UpdateBookRequest) Reset() {
 	*x = UpdateBookRequest{}
-	mi := &file_clustarr_v1_books_proto_msgTypes[31]
+	mi := &file_clustarr_v1_books_proto_msgTypes[34]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3178,7 +3511,7 @@ func (x *UpdateBookRequest) String() string {
 func (*UpdateBookRequest) ProtoMessage() {}
 
 func (x *UpdateBookRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_books_proto_msgTypes[31]
+	mi := &file_clustarr_v1_books_proto_msgTypes[34]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3191,7 +3524,7 @@ func (x *UpdateBookRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateBookRequest.ProtoReflect.Descriptor instead.
 func (*UpdateBookRequest) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_books_proto_rawDescGZIP(), []int{31}
+	return file_clustarr_v1_books_proto_rawDescGZIP(), []int{34}
 }
 
 func (x *UpdateBookRequest) GetBook() *Book {
@@ -3221,7 +3554,7 @@ type DeleteBookRequest struct {
 
 func (x *DeleteBookRequest) Reset() {
 	*x = DeleteBookRequest{}
-	mi := &file_clustarr_v1_books_proto_msgTypes[32]
+	mi := &file_clustarr_v1_books_proto_msgTypes[35]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3233,7 +3566,7 @@ func (x *DeleteBookRequest) String() string {
 func (*DeleteBookRequest) ProtoMessage() {}
 
 func (x *DeleteBookRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_books_proto_msgTypes[32]
+	mi := &file_clustarr_v1_books_proto_msgTypes[35]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3246,7 +3579,7 @@ func (x *DeleteBookRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteBookRequest.ProtoReflect.Descriptor instead.
 func (*DeleteBookRequest) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_books_proto_rawDescGZIP(), []int{32}
+	return file_clustarr_v1_books_proto_rawDescGZIP(), []int{35}
 }
 
 func (x *DeleteBookRequest) GetId() string {
@@ -3278,7 +3611,7 @@ type DeleteBookResponse struct {
 
 func (x *DeleteBookResponse) Reset() {
 	*x = DeleteBookResponse{}
-	mi := &file_clustarr_v1_books_proto_msgTypes[33]
+	mi := &file_clustarr_v1_books_proto_msgTypes[36]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3290,7 +3623,7 @@ func (x *DeleteBookResponse) String() string {
 func (*DeleteBookResponse) ProtoMessage() {}
 
 func (x *DeleteBookResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_books_proto_msgTypes[33]
+	mi := &file_clustarr_v1_books_proto_msgTypes[36]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3303,7 +3636,7 @@ func (x *DeleteBookResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteBookResponse.ProtoReflect.Descriptor instead.
 func (*DeleteBookResponse) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_books_proto_rawDescGZIP(), []int{33}
+	return file_clustarr_v1_books_proto_rawDescGZIP(), []int{36}
 }
 
 type RefreshBookMetadataRequest struct {
@@ -3315,7 +3648,7 @@ type RefreshBookMetadataRequest struct {
 
 func (x *RefreshBookMetadataRequest) Reset() {
 	*x = RefreshBookMetadataRequest{}
-	mi := &file_clustarr_v1_books_proto_msgTypes[34]
+	mi := &file_clustarr_v1_books_proto_msgTypes[37]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3327,7 +3660,7 @@ func (x *RefreshBookMetadataRequest) String() string {
 func (*RefreshBookMetadataRequest) ProtoMessage() {}
 
 func (x *RefreshBookMetadataRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_books_proto_msgTypes[34]
+	mi := &file_clustarr_v1_books_proto_msgTypes[37]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3340,7 +3673,7 @@ func (x *RefreshBookMetadataRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RefreshBookMetadataRequest.ProtoReflect.Descriptor instead.
 func (*RefreshBookMetadataRequest) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_books_proto_rawDescGZIP(), []int{34}
+	return file_clustarr_v1_books_proto_rawDescGZIP(), []int{37}
 }
 
 func (x *RefreshBookMetadataRequest) GetId() string {
@@ -3359,7 +3692,7 @@ type SearchBookRequest struct {
 
 func (x *SearchBookRequest) Reset() {
 	*x = SearchBookRequest{}
-	mi := &file_clustarr_v1_books_proto_msgTypes[35]
+	mi := &file_clustarr_v1_books_proto_msgTypes[38]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3371,7 +3704,7 @@ func (x *SearchBookRequest) String() string {
 func (*SearchBookRequest) ProtoMessage() {}
 
 func (x *SearchBookRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_books_proto_msgTypes[35]
+	mi := &file_clustarr_v1_books_proto_msgTypes[38]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3384,7 +3717,7 @@ func (x *SearchBookRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SearchBookRequest.ProtoReflect.Descriptor instead.
 func (*SearchBookRequest) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_books_proto_rawDescGZIP(), []int{35}
+	return file_clustarr_v1_books_proto_rawDescGZIP(), []int{38}
 }
 
 func (x *SearchBookRequest) GetId() string {
@@ -3404,7 +3737,7 @@ type SearchBookResponse struct {
 
 func (x *SearchBookResponse) Reset() {
 	*x = SearchBookResponse{}
-	mi := &file_clustarr_v1_books_proto_msgTypes[36]
+	mi := &file_clustarr_v1_books_proto_msgTypes[39]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3416,7 +3749,7 @@ func (x *SearchBookResponse) String() string {
 func (*SearchBookResponse) ProtoMessage() {}
 
 func (x *SearchBookResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_books_proto_msgTypes[36]
+	mi := &file_clustarr_v1_books_proto_msgTypes[39]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3429,7 +3762,7 @@ func (x *SearchBookResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SearchBookResponse.ProtoReflect.Descriptor instead.
 func (*SearchBookResponse) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_books_proto_rawDescGZIP(), []int{36}
+	return file_clustarr_v1_books_proto_rawDescGZIP(), []int{39}
 }
 
 func (x *SearchBookResponse) GetSearch() string {
@@ -3448,7 +3781,7 @@ type GetAudiobookRequest struct {
 
 func (x *GetAudiobookRequest) Reset() {
 	*x = GetAudiobookRequest{}
-	mi := &file_clustarr_v1_books_proto_msgTypes[37]
+	mi := &file_clustarr_v1_books_proto_msgTypes[40]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3460,7 +3793,7 @@ func (x *GetAudiobookRequest) String() string {
 func (*GetAudiobookRequest) ProtoMessage() {}
 
 func (x *GetAudiobookRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_books_proto_msgTypes[37]
+	mi := &file_clustarr_v1_books_proto_msgTypes[40]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3473,7 +3806,7 @@ func (x *GetAudiobookRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetAudiobookRequest.ProtoReflect.Descriptor instead.
 func (*GetAudiobookRequest) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_books_proto_rawDescGZIP(), []int{37}
+	return file_clustarr_v1_books_proto_rawDescGZIP(), []int{40}
 }
 
 func (x *GetAudiobookRequest) GetId() string {
@@ -3504,7 +3837,7 @@ type ListAudiobooksRequest struct {
 
 func (x *ListAudiobooksRequest) Reset() {
 	*x = ListAudiobooksRequest{}
-	mi := &file_clustarr_v1_books_proto_msgTypes[38]
+	mi := &file_clustarr_v1_books_proto_msgTypes[41]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3516,7 +3849,7 @@ func (x *ListAudiobooksRequest) String() string {
 func (*ListAudiobooksRequest) ProtoMessage() {}
 
 func (x *ListAudiobooksRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_books_proto_msgTypes[38]
+	mi := &file_clustarr_v1_books_proto_msgTypes[41]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3529,7 +3862,7 @@ func (x *ListAudiobooksRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListAudiobooksRequest.ProtoReflect.Descriptor instead.
 func (*ListAudiobooksRequest) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_books_proto_rawDescGZIP(), []int{38}
+	return file_clustarr_v1_books_proto_rawDescGZIP(), []int{41}
 }
 
 func (x *ListAudiobooksRequest) GetPageSize() int32 {
@@ -3599,7 +3932,7 @@ type ListAudiobooksResponse struct {
 
 func (x *ListAudiobooksResponse) Reset() {
 	*x = ListAudiobooksResponse{}
-	mi := &file_clustarr_v1_books_proto_msgTypes[39]
+	mi := &file_clustarr_v1_books_proto_msgTypes[42]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3611,7 +3944,7 @@ func (x *ListAudiobooksResponse) String() string {
 func (*ListAudiobooksResponse) ProtoMessage() {}
 
 func (x *ListAudiobooksResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_books_proto_msgTypes[39]
+	mi := &file_clustarr_v1_books_proto_msgTypes[42]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3624,7 +3957,7 @@ func (x *ListAudiobooksResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListAudiobooksResponse.ProtoReflect.Descriptor instead.
 func (*ListAudiobooksResponse) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_books_proto_rawDescGZIP(), []int{39}
+	return file_clustarr_v1_books_proto_rawDescGZIP(), []int{42}
 }
 
 func (x *ListAudiobooksResponse) GetAudiobooks() []*Audiobook {
@@ -3661,7 +3994,7 @@ type CreateAudiobookRequest struct {
 
 func (x *CreateAudiobookRequest) Reset() {
 	*x = CreateAudiobookRequest{}
-	mi := &file_clustarr_v1_books_proto_msgTypes[40]
+	mi := &file_clustarr_v1_books_proto_msgTypes[43]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3673,7 +4006,7 @@ func (x *CreateAudiobookRequest) String() string {
 func (*CreateAudiobookRequest) ProtoMessage() {}
 
 func (x *CreateAudiobookRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_books_proto_msgTypes[40]
+	mi := &file_clustarr_v1_books_proto_msgTypes[43]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3686,7 +4019,7 @@ func (x *CreateAudiobookRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateAudiobookRequest.ProtoReflect.Descriptor instead.
 func (*CreateAudiobookRequest) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_books_proto_rawDescGZIP(), []int{40}
+	return file_clustarr_v1_books_proto_rawDescGZIP(), []int{43}
 }
 
 func (x *CreateAudiobookRequest) GetAudiobook() *Audiobook {
@@ -3719,7 +4052,7 @@ type UpdateAudiobookRequest struct {
 
 func (x *UpdateAudiobookRequest) Reset() {
 	*x = UpdateAudiobookRequest{}
-	mi := &file_clustarr_v1_books_proto_msgTypes[41]
+	mi := &file_clustarr_v1_books_proto_msgTypes[44]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3731,7 +4064,7 @@ func (x *UpdateAudiobookRequest) String() string {
 func (*UpdateAudiobookRequest) ProtoMessage() {}
 
 func (x *UpdateAudiobookRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_books_proto_msgTypes[41]
+	mi := &file_clustarr_v1_books_proto_msgTypes[44]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3744,7 +4077,7 @@ func (x *UpdateAudiobookRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateAudiobookRequest.ProtoReflect.Descriptor instead.
 func (*UpdateAudiobookRequest) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_books_proto_rawDescGZIP(), []int{41}
+	return file_clustarr_v1_books_proto_rawDescGZIP(), []int{44}
 }
 
 func (x *UpdateAudiobookRequest) GetAudiobook() *Audiobook {
@@ -3774,7 +4107,7 @@ type DeleteAudiobookRequest struct {
 
 func (x *DeleteAudiobookRequest) Reset() {
 	*x = DeleteAudiobookRequest{}
-	mi := &file_clustarr_v1_books_proto_msgTypes[42]
+	mi := &file_clustarr_v1_books_proto_msgTypes[45]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3786,7 +4119,7 @@ func (x *DeleteAudiobookRequest) String() string {
 func (*DeleteAudiobookRequest) ProtoMessage() {}
 
 func (x *DeleteAudiobookRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_books_proto_msgTypes[42]
+	mi := &file_clustarr_v1_books_proto_msgTypes[45]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3799,7 +4132,7 @@ func (x *DeleteAudiobookRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteAudiobookRequest.ProtoReflect.Descriptor instead.
 func (*DeleteAudiobookRequest) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_books_proto_rawDescGZIP(), []int{42}
+	return file_clustarr_v1_books_proto_rawDescGZIP(), []int{45}
 }
 
 func (x *DeleteAudiobookRequest) GetId() string {
@@ -3831,7 +4164,7 @@ type DeleteAudiobookResponse struct {
 
 func (x *DeleteAudiobookResponse) Reset() {
 	*x = DeleteAudiobookResponse{}
-	mi := &file_clustarr_v1_books_proto_msgTypes[43]
+	mi := &file_clustarr_v1_books_proto_msgTypes[46]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3843,7 +4176,7 @@ func (x *DeleteAudiobookResponse) String() string {
 func (*DeleteAudiobookResponse) ProtoMessage() {}
 
 func (x *DeleteAudiobookResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_books_proto_msgTypes[43]
+	mi := &file_clustarr_v1_books_proto_msgTypes[46]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3856,7 +4189,7 @@ func (x *DeleteAudiobookResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteAudiobookResponse.ProtoReflect.Descriptor instead.
 func (*DeleteAudiobookResponse) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_books_proto_rawDescGZIP(), []int{43}
+	return file_clustarr_v1_books_proto_rawDescGZIP(), []int{46}
 }
 
 type RefreshAudiobookMetadataRequest struct {
@@ -3868,7 +4201,7 @@ type RefreshAudiobookMetadataRequest struct {
 
 func (x *RefreshAudiobookMetadataRequest) Reset() {
 	*x = RefreshAudiobookMetadataRequest{}
-	mi := &file_clustarr_v1_books_proto_msgTypes[44]
+	mi := &file_clustarr_v1_books_proto_msgTypes[47]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3880,7 +4213,7 @@ func (x *RefreshAudiobookMetadataRequest) String() string {
 func (*RefreshAudiobookMetadataRequest) ProtoMessage() {}
 
 func (x *RefreshAudiobookMetadataRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_books_proto_msgTypes[44]
+	mi := &file_clustarr_v1_books_proto_msgTypes[47]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3893,7 +4226,7 @@ func (x *RefreshAudiobookMetadataRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RefreshAudiobookMetadataRequest.ProtoReflect.Descriptor instead.
 func (*RefreshAudiobookMetadataRequest) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_books_proto_rawDescGZIP(), []int{44}
+	return file_clustarr_v1_books_proto_rawDescGZIP(), []int{47}
 }
 
 func (x *RefreshAudiobookMetadataRequest) GetId() string {
@@ -3912,7 +4245,7 @@ type SearchAudiobookRequest struct {
 
 func (x *SearchAudiobookRequest) Reset() {
 	*x = SearchAudiobookRequest{}
-	mi := &file_clustarr_v1_books_proto_msgTypes[45]
+	mi := &file_clustarr_v1_books_proto_msgTypes[48]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3924,7 +4257,7 @@ func (x *SearchAudiobookRequest) String() string {
 func (*SearchAudiobookRequest) ProtoMessage() {}
 
 func (x *SearchAudiobookRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_books_proto_msgTypes[45]
+	mi := &file_clustarr_v1_books_proto_msgTypes[48]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3937,7 +4270,7 @@ func (x *SearchAudiobookRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SearchAudiobookRequest.ProtoReflect.Descriptor instead.
 func (*SearchAudiobookRequest) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_books_proto_rawDescGZIP(), []int{45}
+	return file_clustarr_v1_books_proto_rawDescGZIP(), []int{48}
 }
 
 func (x *SearchAudiobookRequest) GetId() string {
@@ -3957,7 +4290,7 @@ type SearchAudiobookResponse struct {
 
 func (x *SearchAudiobookResponse) Reset() {
 	*x = SearchAudiobookResponse{}
-	mi := &file_clustarr_v1_books_proto_msgTypes[46]
+	mi := &file_clustarr_v1_books_proto_msgTypes[49]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3969,7 +4302,7 @@ func (x *SearchAudiobookResponse) String() string {
 func (*SearchAudiobookResponse) ProtoMessage() {}
 
 func (x *SearchAudiobookResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_books_proto_msgTypes[46]
+	mi := &file_clustarr_v1_books_proto_msgTypes[49]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3982,7 +4315,7 @@ func (x *SearchAudiobookResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SearchAudiobookResponse.ProtoReflect.Descriptor instead.
 func (*SearchAudiobookResponse) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_books_proto_rawDescGZIP(), []int{46}
+	return file_clustarr_v1_books_proto_rawDescGZIP(), []int{49}
 }
 
 func (x *SearchAudiobookResponse) GetSearch() string {
@@ -4344,7 +4677,24 @@ const file_clustarr_v1_books_proto_rawDesc = "" +
 	"\bhas_file\x18\r \x01(\bH\x01R\ahasFile\x88\x01\x01B\f\n" +
 	"\n" +
 	"_monitoredB\v\n" +
-	"\t_has_file\"z\n" +
+	"\t_has_file\"\xe7\x01\n" +
+	"\x12BrowseBooksRequest\x12,\n" +
+	"\x05field\x18\x01 \x01(\x0e2\x16.clustarr.v1.BookFieldR\x05field\x12\x14\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value\x12,\n" +
+	"\x05order\x18\x03 \x01(\x0e2\x16.clustarr.v1.BookOrderR\x05order\x12\x1b\n" +
+	"\tpage_size\x18\x04 \x01(\x05R\bpageSize\x12\x1d\n" +
+	"\n" +
+	"page_token\x18\x05 \x01(\tR\tpageToken\x12#\n" +
+	"\rinclude_files\x18\x06 \x01(\bR\fincludeFiles\"`\n" +
+	"\tBookGroup\x12\x14\n" +
+	"\x05value\x18\x01 \x01(\tR\x05value\x12\x14\n" +
+	"\x05count\x18\x02 \x01(\x05R\x05count\x12'\n" +
+	"\x05first\x18\x03 \x01(\v2\x11.clustarr.v1.BookR\x05first\"\xac\x01\n" +
+	"\x13BrowseBooksResponse\x12.\n" +
+	"\x06groups\x18\x01 \x03(\v2\x16.clustarr.v1.BookGroupR\x06groups\x12'\n" +
+	"\x05books\x18\x02 \x03(\v2\x11.clustarr.v1.BookR\x05books\x12&\n" +
+	"\x0fnext_page_token\x18\x03 \x01(\tR\rnextPageToken\x12\x14\n" +
+	"\x05total\x18\x04 \x01(\x05R\x05total\"z\n" +
 	"\x11ListBooksResponse\x12'\n" +
 	"\x05books\x18\x01 \x03(\v2\x11.clustarr.v1.BookR\x05books\x12&\n" +
 	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken\x12\x14\n" +
@@ -4413,7 +4763,16 @@ const file_clustarr_v1_books_proto_rawDesc = "" +
 	"\x15AUTHOR_MONITOR_FUTURE\x10\x02\x12\x1a\n" +
 	"\x16AUTHOR_MONITOR_MISSING\x10\x03\x12\x1b\n" +
 	"\x17AUTHOR_MONITOR_EXISTING\x10\x04\x12\x17\n" +
-	"\x13AUTHOR_MONITOR_NONE\x10\x052\xb3\x04\n" +
+	"\x13AUTHOR_MONITOR_NONE\x10\x05*\x89\x01\n" +
+	"\tBookField\x12\x1a\n" +
+	"\x16BOOK_FIELD_UNSPECIFIED\x10\x00\x12\x15\n" +
+	"\x11BOOK_FIELD_SERIES\x10\x01\x12\x18\n" +
+	"\x14BOOK_FIELD_PUBLISHER\x10\x02\x12\x17\n" +
+	"\x13BOOK_FIELD_LANGUAGE\x10\x03\x12\x16\n" +
+	"\x12BOOK_FIELD_SUBJECT\x10\x04*=\n" +
+	"\tBookOrder\x12\x1a\n" +
+	"\x16BOOK_ORDER_UNSPECIFIED\x10\x00\x12\x14\n" +
+	"\x10BOOK_ORDER_ADDED\x10\x012\xb3\x04\n" +
 	"\rAuthorService\x12?\n" +
 	"\tGetAuthor\x12\x1d.clustarr.v1.GetAuthorRequest\x1a\x13.clustarr.v1.Author\x12P\n" +
 	"\vListAuthors\x12\x1f.clustarr.v1.ListAuthorsRequest\x1a .clustarr.v1.ListAuthorsResponse\x12E\n" +
@@ -4421,10 +4780,11 @@ const file_clustarr_v1_books_proto_rawDesc = "" +
 	"\fUpdateAuthor\x12 .clustarr.v1.UpdateAuthorRequest\x1a\x13.clustarr.v1.Author\x12S\n" +
 	"\fDeleteAuthor\x12 .clustarr.v1.DeleteAuthorRequest\x1a!.clustarr.v1.DeleteAuthorResponse\x12W\n" +
 	"\x15RefreshAuthorMetadata\x12).clustarr.v1.RefreshAuthorMetadataRequest\x1a\x13.clustarr.v1.Author\x12S\n" +
-	"\fSearchAuthor\x12 .clustarr.v1.SearchAuthorRequest\x1a!.clustarr.v1.SearchAuthorResponse2\x87\x04\n" +
+	"\fSearchAuthor\x12 .clustarr.v1.SearchAuthorRequest\x1a!.clustarr.v1.SearchAuthorResponse2\xd9\x04\n" +
 	"\vBookService\x129\n" +
 	"\aGetBook\x12\x1b.clustarr.v1.GetBookRequest\x1a\x11.clustarr.v1.Book\x12J\n" +
-	"\tListBooks\x12\x1d.clustarr.v1.ListBooksRequest\x1a\x1e.clustarr.v1.ListBooksResponse\x12?\n" +
+	"\tListBooks\x12\x1d.clustarr.v1.ListBooksRequest\x1a\x1e.clustarr.v1.ListBooksResponse\x12P\n" +
+	"\vBrowseBooks\x12\x1f.clustarr.v1.BrowseBooksRequest\x1a .clustarr.v1.BrowseBooksResponse\x12?\n" +
 	"\n" +
 	"CreateBook\x12\x1e.clustarr.v1.CreateBookRequest\x1a\x11.clustarr.v1.Book\x12?\n" +
 	"\n" +
@@ -4455,205 +4815,217 @@ func file_clustarr_v1_books_proto_rawDescGZIP() []byte {
 	return file_clustarr_v1_books_proto_rawDescData
 }
 
-var file_clustarr_v1_books_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_clustarr_v1_books_proto_msgTypes = make([]protoimpl.MessageInfo, 50)
+var file_clustarr_v1_books_proto_enumTypes = make([]protoimpl.EnumInfo, 3)
+var file_clustarr_v1_books_proto_msgTypes = make([]protoimpl.MessageInfo, 53)
 var file_clustarr_v1_books_proto_goTypes = []any{
 	(AuthorMonitor)(0),                      // 0: clustarr.v1.AuthorMonitor
-	(*BookMetadataProfile)(nil),             // 1: clustarr.v1.BookMetadataProfile
-	(*AuthorAddOptions)(nil),                // 2: clustarr.v1.AuthorAddOptions
-	(*Author)(nil),                          // 3: clustarr.v1.Author
-	(*AuthorMetadata)(nil),                  // 4: clustarr.v1.AuthorMetadata
-	(*AuthorState)(nil),                     // 5: clustarr.v1.AuthorState
-	(*EditionChoice)(nil),                   // 6: clustarr.v1.EditionChoice
-	(*SeriesLink)(nil),                      // 7: clustarr.v1.SeriesLink
-	(*Edition)(nil),                         // 8: clustarr.v1.Edition
-	(*Book)(nil),                            // 9: clustarr.v1.Book
-	(*BookMetadata)(nil),                    // 10: clustarr.v1.BookMetadata
-	(*BookState)(nil),                       // 11: clustarr.v1.BookState
-	(*AudiobookAddOptions)(nil),             // 12: clustarr.v1.AudiobookAddOptions
-	(*NamedRef)(nil),                        // 13: clustarr.v1.NamedRef
-	(*Chapter)(nil),                         // 14: clustarr.v1.Chapter
-	(*Audiobook)(nil),                       // 15: clustarr.v1.Audiobook
-	(*AudiobookMetadata)(nil),               // 16: clustarr.v1.AudiobookMetadata
-	(*AudiobookState)(nil),                  // 17: clustarr.v1.AudiobookState
-	(*GetAuthorRequest)(nil),                // 18: clustarr.v1.GetAuthorRequest
-	(*ListAuthorsRequest)(nil),              // 19: clustarr.v1.ListAuthorsRequest
-	(*ListAuthorsResponse)(nil),             // 20: clustarr.v1.ListAuthorsResponse
-	(*CreateAuthorRequest)(nil),             // 21: clustarr.v1.CreateAuthorRequest
-	(*UpdateAuthorRequest)(nil),             // 22: clustarr.v1.UpdateAuthorRequest
-	(*DeleteAuthorRequest)(nil),             // 23: clustarr.v1.DeleteAuthorRequest
-	(*DeleteAuthorResponse)(nil),            // 24: clustarr.v1.DeleteAuthorResponse
-	(*RefreshAuthorMetadataRequest)(nil),    // 25: clustarr.v1.RefreshAuthorMetadataRequest
-	(*SearchAuthorRequest)(nil),             // 26: clustarr.v1.SearchAuthorRequest
-	(*SearchAuthorResponse)(nil),            // 27: clustarr.v1.SearchAuthorResponse
-	(*GetBookRequest)(nil),                  // 28: clustarr.v1.GetBookRequest
-	(*ListBooksRequest)(nil),                // 29: clustarr.v1.ListBooksRequest
-	(*ListBooksResponse)(nil),               // 30: clustarr.v1.ListBooksResponse
-	(*CreateBookRequest)(nil),               // 31: clustarr.v1.CreateBookRequest
-	(*UpdateBookRequest)(nil),               // 32: clustarr.v1.UpdateBookRequest
-	(*DeleteBookRequest)(nil),               // 33: clustarr.v1.DeleteBookRequest
-	(*DeleteBookResponse)(nil),              // 34: clustarr.v1.DeleteBookResponse
-	(*RefreshBookMetadataRequest)(nil),      // 35: clustarr.v1.RefreshBookMetadataRequest
-	(*SearchBookRequest)(nil),               // 36: clustarr.v1.SearchBookRequest
-	(*SearchBookResponse)(nil),              // 37: clustarr.v1.SearchBookResponse
-	(*GetAudiobookRequest)(nil),             // 38: clustarr.v1.GetAudiobookRequest
-	(*ListAudiobooksRequest)(nil),           // 39: clustarr.v1.ListAudiobooksRequest
-	(*ListAudiobooksResponse)(nil),          // 40: clustarr.v1.ListAudiobooksResponse
-	(*CreateAudiobookRequest)(nil),          // 41: clustarr.v1.CreateAudiobookRequest
-	(*UpdateAudiobookRequest)(nil),          // 42: clustarr.v1.UpdateAudiobookRequest
-	(*DeleteAudiobookRequest)(nil),          // 43: clustarr.v1.DeleteAudiobookRequest
-	(*DeleteAudiobookResponse)(nil),         // 44: clustarr.v1.DeleteAudiobookResponse
-	(*RefreshAudiobookMetadataRequest)(nil), // 45: clustarr.v1.RefreshAudiobookMetadataRequest
-	(*SearchAudiobookRequest)(nil),          // 46: clustarr.v1.SearchAudiobookRequest
-	(*SearchAudiobookResponse)(nil),         // 47: clustarr.v1.SearchAudiobookResponse
-	nil,                                     // 48: clustarr.v1.AuthorMetadata.ExternalIdsEntry
-	nil,                                     // 49: clustarr.v1.BookMetadata.ExternalIdsEntry
-	nil,                                     // 50: clustarr.v1.AudiobookMetadata.ExternalIdsEntry
-	(MonitorNewChildren)(0),                 // 51: clustarr.v1.MonitorNewChildren
-	(*AddSource)(nil),                       // 52: clustarr.v1.AddSource
-	(*ArtworkOverride)(nil),                 // 53: clustarr.v1.ArtworkOverride
-	(*timestamppb.Timestamp)(nil),           // 54: google.protobuf.Timestamp
-	(*Image)(nil),                           // 55: clustarr.v1.Image
-	(*Rating)(nil),                          // 56: clustarr.v1.Rating
-	(*Link)(nil),                            // 57: clustarr.v1.Link
-	(*Condition)(nil),                       // 58: clustarr.v1.Condition
-	(ContainerPhase)(0),                     // 59: clustarr.v1.ContainerPhase
-	(*NfoState)(nil),                        // 60: clustarr.v1.NfoState
-	(*Artwork)(nil),                         // 61: clustarr.v1.Artwork
-	(*MediaFile)(nil),                       // 62: clustarr.v1.MediaFile
-	(LeafPhase)(0),                          // 63: clustarr.v1.LeafPhase
-	(*Quality)(nil),                         // 64: clustarr.v1.Quality
-	(DownloadPhase)(0),                      // 65: clustarr.v1.DownloadPhase
-	(*Download)(nil),                        // 66: clustarr.v1.Download
-	(*fieldmaskpb.FieldMask)(nil),           // 67: google.protobuf.FieldMask
+	(BookField)(0),                          // 1: clustarr.v1.BookField
+	(BookOrder)(0),                          // 2: clustarr.v1.BookOrder
+	(*BookMetadataProfile)(nil),             // 3: clustarr.v1.BookMetadataProfile
+	(*AuthorAddOptions)(nil),                // 4: clustarr.v1.AuthorAddOptions
+	(*Author)(nil),                          // 5: clustarr.v1.Author
+	(*AuthorMetadata)(nil),                  // 6: clustarr.v1.AuthorMetadata
+	(*AuthorState)(nil),                     // 7: clustarr.v1.AuthorState
+	(*EditionChoice)(nil),                   // 8: clustarr.v1.EditionChoice
+	(*SeriesLink)(nil),                      // 9: clustarr.v1.SeriesLink
+	(*Edition)(nil),                         // 10: clustarr.v1.Edition
+	(*Book)(nil),                            // 11: clustarr.v1.Book
+	(*BookMetadata)(nil),                    // 12: clustarr.v1.BookMetadata
+	(*BookState)(nil),                       // 13: clustarr.v1.BookState
+	(*AudiobookAddOptions)(nil),             // 14: clustarr.v1.AudiobookAddOptions
+	(*NamedRef)(nil),                        // 15: clustarr.v1.NamedRef
+	(*Chapter)(nil),                         // 16: clustarr.v1.Chapter
+	(*Audiobook)(nil),                       // 17: clustarr.v1.Audiobook
+	(*AudiobookMetadata)(nil),               // 18: clustarr.v1.AudiobookMetadata
+	(*AudiobookState)(nil),                  // 19: clustarr.v1.AudiobookState
+	(*GetAuthorRequest)(nil),                // 20: clustarr.v1.GetAuthorRequest
+	(*ListAuthorsRequest)(nil),              // 21: clustarr.v1.ListAuthorsRequest
+	(*ListAuthorsResponse)(nil),             // 22: clustarr.v1.ListAuthorsResponse
+	(*CreateAuthorRequest)(nil),             // 23: clustarr.v1.CreateAuthorRequest
+	(*UpdateAuthorRequest)(nil),             // 24: clustarr.v1.UpdateAuthorRequest
+	(*DeleteAuthorRequest)(nil),             // 25: clustarr.v1.DeleteAuthorRequest
+	(*DeleteAuthorResponse)(nil),            // 26: clustarr.v1.DeleteAuthorResponse
+	(*RefreshAuthorMetadataRequest)(nil),    // 27: clustarr.v1.RefreshAuthorMetadataRequest
+	(*SearchAuthorRequest)(nil),             // 28: clustarr.v1.SearchAuthorRequest
+	(*SearchAuthorResponse)(nil),            // 29: clustarr.v1.SearchAuthorResponse
+	(*GetBookRequest)(nil),                  // 30: clustarr.v1.GetBookRequest
+	(*ListBooksRequest)(nil),                // 31: clustarr.v1.ListBooksRequest
+	(*BrowseBooksRequest)(nil),              // 32: clustarr.v1.BrowseBooksRequest
+	(*BookGroup)(nil),                       // 33: clustarr.v1.BookGroup
+	(*BrowseBooksResponse)(nil),             // 34: clustarr.v1.BrowseBooksResponse
+	(*ListBooksResponse)(nil),               // 35: clustarr.v1.ListBooksResponse
+	(*CreateBookRequest)(nil),               // 36: clustarr.v1.CreateBookRequest
+	(*UpdateBookRequest)(nil),               // 37: clustarr.v1.UpdateBookRequest
+	(*DeleteBookRequest)(nil),               // 38: clustarr.v1.DeleteBookRequest
+	(*DeleteBookResponse)(nil),              // 39: clustarr.v1.DeleteBookResponse
+	(*RefreshBookMetadataRequest)(nil),      // 40: clustarr.v1.RefreshBookMetadataRequest
+	(*SearchBookRequest)(nil),               // 41: clustarr.v1.SearchBookRequest
+	(*SearchBookResponse)(nil),              // 42: clustarr.v1.SearchBookResponse
+	(*GetAudiobookRequest)(nil),             // 43: clustarr.v1.GetAudiobookRequest
+	(*ListAudiobooksRequest)(nil),           // 44: clustarr.v1.ListAudiobooksRequest
+	(*ListAudiobooksResponse)(nil),          // 45: clustarr.v1.ListAudiobooksResponse
+	(*CreateAudiobookRequest)(nil),          // 46: clustarr.v1.CreateAudiobookRequest
+	(*UpdateAudiobookRequest)(nil),          // 47: clustarr.v1.UpdateAudiobookRequest
+	(*DeleteAudiobookRequest)(nil),          // 48: clustarr.v1.DeleteAudiobookRequest
+	(*DeleteAudiobookResponse)(nil),         // 49: clustarr.v1.DeleteAudiobookResponse
+	(*RefreshAudiobookMetadataRequest)(nil), // 50: clustarr.v1.RefreshAudiobookMetadataRequest
+	(*SearchAudiobookRequest)(nil),          // 51: clustarr.v1.SearchAudiobookRequest
+	(*SearchAudiobookResponse)(nil),         // 52: clustarr.v1.SearchAudiobookResponse
+	nil,                                     // 53: clustarr.v1.AuthorMetadata.ExternalIdsEntry
+	nil,                                     // 54: clustarr.v1.BookMetadata.ExternalIdsEntry
+	nil,                                     // 55: clustarr.v1.AudiobookMetadata.ExternalIdsEntry
+	(MonitorNewChildren)(0),                 // 56: clustarr.v1.MonitorNewChildren
+	(*AddSource)(nil),                       // 57: clustarr.v1.AddSource
+	(*ArtworkOverride)(nil),                 // 58: clustarr.v1.ArtworkOverride
+	(*timestamppb.Timestamp)(nil),           // 59: google.protobuf.Timestamp
+	(*Image)(nil),                           // 60: clustarr.v1.Image
+	(*Rating)(nil),                          // 61: clustarr.v1.Rating
+	(*Link)(nil),                            // 62: clustarr.v1.Link
+	(*Condition)(nil),                       // 63: clustarr.v1.Condition
+	(ContainerPhase)(0),                     // 64: clustarr.v1.ContainerPhase
+	(*NfoState)(nil),                        // 65: clustarr.v1.NfoState
+	(*Artwork)(nil),                         // 66: clustarr.v1.Artwork
+	(*MediaFile)(nil),                       // 67: clustarr.v1.MediaFile
+	(LeafPhase)(0),                          // 68: clustarr.v1.LeafPhase
+	(*Quality)(nil),                         // 69: clustarr.v1.Quality
+	(DownloadPhase)(0),                      // 70: clustarr.v1.DownloadPhase
+	(*Download)(nil),                        // 71: clustarr.v1.Download
+	(*fieldmaskpb.FieldMask)(nil),           // 72: google.protobuf.FieldMask
 }
 var file_clustarr_v1_books_proto_depIdxs = []int32{
 	0,   // 0: clustarr.v1.AuthorAddOptions.monitor:type_name -> clustarr.v1.AuthorMonitor
-	51,  // 1: clustarr.v1.Author.monitor_new_items:type_name -> clustarr.v1.MonitorNewChildren
-	1,   // 2: clustarr.v1.Author.metadata_profile:type_name -> clustarr.v1.BookMetadataProfile
-	2,   // 3: clustarr.v1.Author.add_options:type_name -> clustarr.v1.AuthorAddOptions
-	52,  // 4: clustarr.v1.Author.source:type_name -> clustarr.v1.AddSource
-	53,  // 5: clustarr.v1.Author.artwork:type_name -> clustarr.v1.ArtworkOverride
-	4,   // 6: clustarr.v1.Author.metadata:type_name -> clustarr.v1.AuthorMetadata
-	5,   // 7: clustarr.v1.Author.state:type_name -> clustarr.v1.AuthorState
-	54,  // 8: clustarr.v1.Author.created_at:type_name -> google.protobuf.Timestamp
-	48,  // 9: clustarr.v1.AuthorMetadata.external_ids:type_name -> clustarr.v1.AuthorMetadata.ExternalIdsEntry
-	55,  // 10: clustarr.v1.AuthorMetadata.images:type_name -> clustarr.v1.Image
-	56,  // 11: clustarr.v1.AuthorMetadata.ratings:type_name -> clustarr.v1.Rating
-	57,  // 12: clustarr.v1.AuthorMetadata.links:type_name -> clustarr.v1.Link
-	54,  // 13: clustarr.v1.AuthorMetadata.refreshed_at:type_name -> google.protobuf.Timestamp
-	58,  // 14: clustarr.v1.AuthorState.conditions:type_name -> clustarr.v1.Condition
-	59,  // 15: clustarr.v1.AuthorState.phase:type_name -> clustarr.v1.ContainerPhase
-	54,  // 16: clustarr.v1.AuthorState.next_release_date:type_name -> google.protobuf.Timestamp
-	54,  // 17: clustarr.v1.AuthorState.previous_release_date:type_name -> google.protobuf.Timestamp
-	60,  // 18: clustarr.v1.AuthorState.nfo:type_name -> clustarr.v1.NfoState
-	61,  // 19: clustarr.v1.AuthorState.artwork:type_name -> clustarr.v1.Artwork
-	54,  // 20: clustarr.v1.Edition.release_date:type_name -> google.protobuf.Timestamp
-	6,   // 21: clustarr.v1.Book.editions:type_name -> clustarr.v1.EditionChoice
-	53,  // 22: clustarr.v1.Book.artwork:type_name -> clustarr.v1.ArtworkOverride
-	10,  // 23: clustarr.v1.Book.metadata:type_name -> clustarr.v1.BookMetadata
-	62,  // 24: clustarr.v1.Book.files:type_name -> clustarr.v1.MediaFile
-	11,  // 25: clustarr.v1.Book.state:type_name -> clustarr.v1.BookState
-	54,  // 26: clustarr.v1.Book.created_at:type_name -> google.protobuf.Timestamp
-	7,   // 27: clustarr.v1.BookMetadata.series_links:type_name -> clustarr.v1.SeriesLink
-	54,  // 28: clustarr.v1.BookMetadata.release_date:type_name -> google.protobuf.Timestamp
-	8,   // 29: clustarr.v1.BookMetadata.editions:type_name -> clustarr.v1.Edition
-	49,  // 30: clustarr.v1.BookMetadata.external_ids:type_name -> clustarr.v1.BookMetadata.ExternalIdsEntry
-	55,  // 31: clustarr.v1.BookMetadata.images:type_name -> clustarr.v1.Image
-	56,  // 32: clustarr.v1.BookMetadata.ratings:type_name -> clustarr.v1.Rating
-	57,  // 33: clustarr.v1.BookMetadata.links:type_name -> clustarr.v1.Link
-	54,  // 34: clustarr.v1.BookMetadata.refreshed_at:type_name -> google.protobuf.Timestamp
-	58,  // 35: clustarr.v1.BookState.conditions:type_name -> clustarr.v1.Condition
-	63,  // 36: clustarr.v1.BookState.phase:type_name -> clustarr.v1.LeafPhase
-	64,  // 37: clustarr.v1.BookState.file_quality:type_name -> clustarr.v1.Quality
-	65,  // 38: clustarr.v1.BookState.download_phase:type_name -> clustarr.v1.DownloadPhase
-	54,  // 39: clustarr.v1.BookState.last_searched_at:type_name -> google.protobuf.Timestamp
-	54,  // 40: clustarr.v1.BookState.last_live_search_at:type_name -> google.protobuf.Timestamp
-	66,  // 41: clustarr.v1.BookState.downloads:type_name -> clustarr.v1.Download
-	61,  // 42: clustarr.v1.BookState.artwork:type_name -> clustarr.v1.Artwork
-	12,  // 43: clustarr.v1.Audiobook.add_options:type_name -> clustarr.v1.AudiobookAddOptions
-	52,  // 44: clustarr.v1.Audiobook.source:type_name -> clustarr.v1.AddSource
-	53,  // 45: clustarr.v1.Audiobook.artwork:type_name -> clustarr.v1.ArtworkOverride
-	16,  // 46: clustarr.v1.Audiobook.metadata:type_name -> clustarr.v1.AudiobookMetadata
-	62,  // 47: clustarr.v1.Audiobook.files:type_name -> clustarr.v1.MediaFile
-	17,  // 48: clustarr.v1.Audiobook.state:type_name -> clustarr.v1.AudiobookState
-	54,  // 49: clustarr.v1.Audiobook.created_at:type_name -> google.protobuf.Timestamp
-	13,  // 50: clustarr.v1.AudiobookMetadata.authors:type_name -> clustarr.v1.NamedRef
-	7,   // 51: clustarr.v1.AudiobookMetadata.series:type_name -> clustarr.v1.SeriesLink
-	54,  // 52: clustarr.v1.AudiobookMetadata.release_date:type_name -> google.protobuf.Timestamp
-	14,  // 53: clustarr.v1.AudiobookMetadata.chapters:type_name -> clustarr.v1.Chapter
-	50,  // 54: clustarr.v1.AudiobookMetadata.external_ids:type_name -> clustarr.v1.AudiobookMetadata.ExternalIdsEntry
-	55,  // 55: clustarr.v1.AudiobookMetadata.images:type_name -> clustarr.v1.Image
-	56,  // 56: clustarr.v1.AudiobookMetadata.ratings:type_name -> clustarr.v1.Rating
-	54,  // 57: clustarr.v1.AudiobookMetadata.refreshed_at:type_name -> google.protobuf.Timestamp
-	58,  // 58: clustarr.v1.AudiobookState.conditions:type_name -> clustarr.v1.Condition
-	63,  // 59: clustarr.v1.AudiobookState.phase:type_name -> clustarr.v1.LeafPhase
-	64,  // 60: clustarr.v1.AudiobookState.file_quality:type_name -> clustarr.v1.Quality
-	65,  // 61: clustarr.v1.AudiobookState.download_phase:type_name -> clustarr.v1.DownloadPhase
-	54,  // 62: clustarr.v1.AudiobookState.last_searched_at:type_name -> google.protobuf.Timestamp
-	54,  // 63: clustarr.v1.AudiobookState.last_live_search_at:type_name -> google.protobuf.Timestamp
-	60,  // 64: clustarr.v1.AudiobookState.nfo:type_name -> clustarr.v1.NfoState
-	66,  // 65: clustarr.v1.AudiobookState.downloads:type_name -> clustarr.v1.Download
-	61,  // 66: clustarr.v1.AudiobookState.artwork:type_name -> clustarr.v1.Artwork
-	3,   // 67: clustarr.v1.ListAuthorsResponse.authors:type_name -> clustarr.v1.Author
-	3,   // 68: clustarr.v1.CreateAuthorRequest.author:type_name -> clustarr.v1.Author
-	3,   // 69: clustarr.v1.UpdateAuthorRequest.author:type_name -> clustarr.v1.Author
-	67,  // 70: clustarr.v1.UpdateAuthorRequest.update_mask:type_name -> google.protobuf.FieldMask
-	9,   // 71: clustarr.v1.ListBooksResponse.books:type_name -> clustarr.v1.Book
-	9,   // 72: clustarr.v1.CreateBookRequest.book:type_name -> clustarr.v1.Book
-	9,   // 73: clustarr.v1.UpdateBookRequest.book:type_name -> clustarr.v1.Book
-	67,  // 74: clustarr.v1.UpdateBookRequest.update_mask:type_name -> google.protobuf.FieldMask
-	15,  // 75: clustarr.v1.ListAudiobooksResponse.audiobooks:type_name -> clustarr.v1.Audiobook
-	15,  // 76: clustarr.v1.CreateAudiobookRequest.audiobook:type_name -> clustarr.v1.Audiobook
-	15,  // 77: clustarr.v1.UpdateAudiobookRequest.audiobook:type_name -> clustarr.v1.Audiobook
-	67,  // 78: clustarr.v1.UpdateAudiobookRequest.update_mask:type_name -> google.protobuf.FieldMask
-	18,  // 79: clustarr.v1.AuthorService.GetAuthor:input_type -> clustarr.v1.GetAuthorRequest
-	19,  // 80: clustarr.v1.AuthorService.ListAuthors:input_type -> clustarr.v1.ListAuthorsRequest
-	21,  // 81: clustarr.v1.AuthorService.CreateAuthor:input_type -> clustarr.v1.CreateAuthorRequest
-	22,  // 82: clustarr.v1.AuthorService.UpdateAuthor:input_type -> clustarr.v1.UpdateAuthorRequest
-	23,  // 83: clustarr.v1.AuthorService.DeleteAuthor:input_type -> clustarr.v1.DeleteAuthorRequest
-	25,  // 84: clustarr.v1.AuthorService.RefreshAuthorMetadata:input_type -> clustarr.v1.RefreshAuthorMetadataRequest
-	26,  // 85: clustarr.v1.AuthorService.SearchAuthor:input_type -> clustarr.v1.SearchAuthorRequest
-	28,  // 86: clustarr.v1.BookService.GetBook:input_type -> clustarr.v1.GetBookRequest
-	29,  // 87: clustarr.v1.BookService.ListBooks:input_type -> clustarr.v1.ListBooksRequest
-	31,  // 88: clustarr.v1.BookService.CreateBook:input_type -> clustarr.v1.CreateBookRequest
-	32,  // 89: clustarr.v1.BookService.UpdateBook:input_type -> clustarr.v1.UpdateBookRequest
-	33,  // 90: clustarr.v1.BookService.DeleteBook:input_type -> clustarr.v1.DeleteBookRequest
-	35,  // 91: clustarr.v1.BookService.RefreshBookMetadata:input_type -> clustarr.v1.RefreshBookMetadataRequest
-	36,  // 92: clustarr.v1.BookService.SearchBook:input_type -> clustarr.v1.SearchBookRequest
-	38,  // 93: clustarr.v1.AudiobookService.GetAudiobook:input_type -> clustarr.v1.GetAudiobookRequest
-	39,  // 94: clustarr.v1.AudiobookService.ListAudiobooks:input_type -> clustarr.v1.ListAudiobooksRequest
-	41,  // 95: clustarr.v1.AudiobookService.CreateAudiobook:input_type -> clustarr.v1.CreateAudiobookRequest
-	42,  // 96: clustarr.v1.AudiobookService.UpdateAudiobook:input_type -> clustarr.v1.UpdateAudiobookRequest
-	43,  // 97: clustarr.v1.AudiobookService.DeleteAudiobook:input_type -> clustarr.v1.DeleteAudiobookRequest
-	45,  // 98: clustarr.v1.AudiobookService.RefreshAudiobookMetadata:input_type -> clustarr.v1.RefreshAudiobookMetadataRequest
-	46,  // 99: clustarr.v1.AudiobookService.SearchAudiobook:input_type -> clustarr.v1.SearchAudiobookRequest
-	3,   // 100: clustarr.v1.AuthorService.GetAuthor:output_type -> clustarr.v1.Author
-	20,  // 101: clustarr.v1.AuthorService.ListAuthors:output_type -> clustarr.v1.ListAuthorsResponse
-	3,   // 102: clustarr.v1.AuthorService.CreateAuthor:output_type -> clustarr.v1.Author
-	3,   // 103: clustarr.v1.AuthorService.UpdateAuthor:output_type -> clustarr.v1.Author
-	24,  // 104: clustarr.v1.AuthorService.DeleteAuthor:output_type -> clustarr.v1.DeleteAuthorResponse
-	3,   // 105: clustarr.v1.AuthorService.RefreshAuthorMetadata:output_type -> clustarr.v1.Author
-	27,  // 106: clustarr.v1.AuthorService.SearchAuthor:output_type -> clustarr.v1.SearchAuthorResponse
-	9,   // 107: clustarr.v1.BookService.GetBook:output_type -> clustarr.v1.Book
-	30,  // 108: clustarr.v1.BookService.ListBooks:output_type -> clustarr.v1.ListBooksResponse
-	9,   // 109: clustarr.v1.BookService.CreateBook:output_type -> clustarr.v1.Book
-	9,   // 110: clustarr.v1.BookService.UpdateBook:output_type -> clustarr.v1.Book
-	34,  // 111: clustarr.v1.BookService.DeleteBook:output_type -> clustarr.v1.DeleteBookResponse
-	9,   // 112: clustarr.v1.BookService.RefreshBookMetadata:output_type -> clustarr.v1.Book
-	37,  // 113: clustarr.v1.BookService.SearchBook:output_type -> clustarr.v1.SearchBookResponse
-	15,  // 114: clustarr.v1.AudiobookService.GetAudiobook:output_type -> clustarr.v1.Audiobook
-	40,  // 115: clustarr.v1.AudiobookService.ListAudiobooks:output_type -> clustarr.v1.ListAudiobooksResponse
-	15,  // 116: clustarr.v1.AudiobookService.CreateAudiobook:output_type -> clustarr.v1.Audiobook
-	15,  // 117: clustarr.v1.AudiobookService.UpdateAudiobook:output_type -> clustarr.v1.Audiobook
-	44,  // 118: clustarr.v1.AudiobookService.DeleteAudiobook:output_type -> clustarr.v1.DeleteAudiobookResponse
-	15,  // 119: clustarr.v1.AudiobookService.RefreshAudiobookMetadata:output_type -> clustarr.v1.Audiobook
-	47,  // 120: clustarr.v1.AudiobookService.SearchAudiobook:output_type -> clustarr.v1.SearchAudiobookResponse
-	100, // [100:121] is the sub-list for method output_type
-	79,  // [79:100] is the sub-list for method input_type
-	79,  // [79:79] is the sub-list for extension type_name
-	79,  // [79:79] is the sub-list for extension extendee
-	0,   // [0:79] is the sub-list for field type_name
+	56,  // 1: clustarr.v1.Author.monitor_new_items:type_name -> clustarr.v1.MonitorNewChildren
+	3,   // 2: clustarr.v1.Author.metadata_profile:type_name -> clustarr.v1.BookMetadataProfile
+	4,   // 3: clustarr.v1.Author.add_options:type_name -> clustarr.v1.AuthorAddOptions
+	57,  // 4: clustarr.v1.Author.source:type_name -> clustarr.v1.AddSource
+	58,  // 5: clustarr.v1.Author.artwork:type_name -> clustarr.v1.ArtworkOverride
+	6,   // 6: clustarr.v1.Author.metadata:type_name -> clustarr.v1.AuthorMetadata
+	7,   // 7: clustarr.v1.Author.state:type_name -> clustarr.v1.AuthorState
+	59,  // 8: clustarr.v1.Author.created_at:type_name -> google.protobuf.Timestamp
+	53,  // 9: clustarr.v1.AuthorMetadata.external_ids:type_name -> clustarr.v1.AuthorMetadata.ExternalIdsEntry
+	60,  // 10: clustarr.v1.AuthorMetadata.images:type_name -> clustarr.v1.Image
+	61,  // 11: clustarr.v1.AuthorMetadata.ratings:type_name -> clustarr.v1.Rating
+	62,  // 12: clustarr.v1.AuthorMetadata.links:type_name -> clustarr.v1.Link
+	59,  // 13: clustarr.v1.AuthorMetadata.refreshed_at:type_name -> google.protobuf.Timestamp
+	63,  // 14: clustarr.v1.AuthorState.conditions:type_name -> clustarr.v1.Condition
+	64,  // 15: clustarr.v1.AuthorState.phase:type_name -> clustarr.v1.ContainerPhase
+	59,  // 16: clustarr.v1.AuthorState.next_release_date:type_name -> google.protobuf.Timestamp
+	59,  // 17: clustarr.v1.AuthorState.previous_release_date:type_name -> google.protobuf.Timestamp
+	65,  // 18: clustarr.v1.AuthorState.nfo:type_name -> clustarr.v1.NfoState
+	66,  // 19: clustarr.v1.AuthorState.artwork:type_name -> clustarr.v1.Artwork
+	59,  // 20: clustarr.v1.Edition.release_date:type_name -> google.protobuf.Timestamp
+	8,   // 21: clustarr.v1.Book.editions:type_name -> clustarr.v1.EditionChoice
+	58,  // 22: clustarr.v1.Book.artwork:type_name -> clustarr.v1.ArtworkOverride
+	12,  // 23: clustarr.v1.Book.metadata:type_name -> clustarr.v1.BookMetadata
+	67,  // 24: clustarr.v1.Book.files:type_name -> clustarr.v1.MediaFile
+	13,  // 25: clustarr.v1.Book.state:type_name -> clustarr.v1.BookState
+	59,  // 26: clustarr.v1.Book.created_at:type_name -> google.protobuf.Timestamp
+	9,   // 27: clustarr.v1.BookMetadata.series_links:type_name -> clustarr.v1.SeriesLink
+	59,  // 28: clustarr.v1.BookMetadata.release_date:type_name -> google.protobuf.Timestamp
+	10,  // 29: clustarr.v1.BookMetadata.editions:type_name -> clustarr.v1.Edition
+	54,  // 30: clustarr.v1.BookMetadata.external_ids:type_name -> clustarr.v1.BookMetadata.ExternalIdsEntry
+	60,  // 31: clustarr.v1.BookMetadata.images:type_name -> clustarr.v1.Image
+	61,  // 32: clustarr.v1.BookMetadata.ratings:type_name -> clustarr.v1.Rating
+	62,  // 33: clustarr.v1.BookMetadata.links:type_name -> clustarr.v1.Link
+	59,  // 34: clustarr.v1.BookMetadata.refreshed_at:type_name -> google.protobuf.Timestamp
+	63,  // 35: clustarr.v1.BookState.conditions:type_name -> clustarr.v1.Condition
+	68,  // 36: clustarr.v1.BookState.phase:type_name -> clustarr.v1.LeafPhase
+	69,  // 37: clustarr.v1.BookState.file_quality:type_name -> clustarr.v1.Quality
+	70,  // 38: clustarr.v1.BookState.download_phase:type_name -> clustarr.v1.DownloadPhase
+	59,  // 39: clustarr.v1.BookState.last_searched_at:type_name -> google.protobuf.Timestamp
+	59,  // 40: clustarr.v1.BookState.last_live_search_at:type_name -> google.protobuf.Timestamp
+	71,  // 41: clustarr.v1.BookState.downloads:type_name -> clustarr.v1.Download
+	66,  // 42: clustarr.v1.BookState.artwork:type_name -> clustarr.v1.Artwork
+	14,  // 43: clustarr.v1.Audiobook.add_options:type_name -> clustarr.v1.AudiobookAddOptions
+	57,  // 44: clustarr.v1.Audiobook.source:type_name -> clustarr.v1.AddSource
+	58,  // 45: clustarr.v1.Audiobook.artwork:type_name -> clustarr.v1.ArtworkOverride
+	18,  // 46: clustarr.v1.Audiobook.metadata:type_name -> clustarr.v1.AudiobookMetadata
+	67,  // 47: clustarr.v1.Audiobook.files:type_name -> clustarr.v1.MediaFile
+	19,  // 48: clustarr.v1.Audiobook.state:type_name -> clustarr.v1.AudiobookState
+	59,  // 49: clustarr.v1.Audiobook.created_at:type_name -> google.protobuf.Timestamp
+	15,  // 50: clustarr.v1.AudiobookMetadata.authors:type_name -> clustarr.v1.NamedRef
+	9,   // 51: clustarr.v1.AudiobookMetadata.series:type_name -> clustarr.v1.SeriesLink
+	59,  // 52: clustarr.v1.AudiobookMetadata.release_date:type_name -> google.protobuf.Timestamp
+	16,  // 53: clustarr.v1.AudiobookMetadata.chapters:type_name -> clustarr.v1.Chapter
+	55,  // 54: clustarr.v1.AudiobookMetadata.external_ids:type_name -> clustarr.v1.AudiobookMetadata.ExternalIdsEntry
+	60,  // 55: clustarr.v1.AudiobookMetadata.images:type_name -> clustarr.v1.Image
+	61,  // 56: clustarr.v1.AudiobookMetadata.ratings:type_name -> clustarr.v1.Rating
+	59,  // 57: clustarr.v1.AudiobookMetadata.refreshed_at:type_name -> google.protobuf.Timestamp
+	63,  // 58: clustarr.v1.AudiobookState.conditions:type_name -> clustarr.v1.Condition
+	68,  // 59: clustarr.v1.AudiobookState.phase:type_name -> clustarr.v1.LeafPhase
+	69,  // 60: clustarr.v1.AudiobookState.file_quality:type_name -> clustarr.v1.Quality
+	70,  // 61: clustarr.v1.AudiobookState.download_phase:type_name -> clustarr.v1.DownloadPhase
+	59,  // 62: clustarr.v1.AudiobookState.last_searched_at:type_name -> google.protobuf.Timestamp
+	59,  // 63: clustarr.v1.AudiobookState.last_live_search_at:type_name -> google.protobuf.Timestamp
+	65,  // 64: clustarr.v1.AudiobookState.nfo:type_name -> clustarr.v1.NfoState
+	71,  // 65: clustarr.v1.AudiobookState.downloads:type_name -> clustarr.v1.Download
+	66,  // 66: clustarr.v1.AudiobookState.artwork:type_name -> clustarr.v1.Artwork
+	5,   // 67: clustarr.v1.ListAuthorsResponse.authors:type_name -> clustarr.v1.Author
+	5,   // 68: clustarr.v1.CreateAuthorRequest.author:type_name -> clustarr.v1.Author
+	5,   // 69: clustarr.v1.UpdateAuthorRequest.author:type_name -> clustarr.v1.Author
+	72,  // 70: clustarr.v1.UpdateAuthorRequest.update_mask:type_name -> google.protobuf.FieldMask
+	1,   // 71: clustarr.v1.BrowseBooksRequest.field:type_name -> clustarr.v1.BookField
+	2,   // 72: clustarr.v1.BrowseBooksRequest.order:type_name -> clustarr.v1.BookOrder
+	11,  // 73: clustarr.v1.BookGroup.first:type_name -> clustarr.v1.Book
+	33,  // 74: clustarr.v1.BrowseBooksResponse.groups:type_name -> clustarr.v1.BookGroup
+	11,  // 75: clustarr.v1.BrowseBooksResponse.books:type_name -> clustarr.v1.Book
+	11,  // 76: clustarr.v1.ListBooksResponse.books:type_name -> clustarr.v1.Book
+	11,  // 77: clustarr.v1.CreateBookRequest.book:type_name -> clustarr.v1.Book
+	11,  // 78: clustarr.v1.UpdateBookRequest.book:type_name -> clustarr.v1.Book
+	72,  // 79: clustarr.v1.UpdateBookRequest.update_mask:type_name -> google.protobuf.FieldMask
+	17,  // 80: clustarr.v1.ListAudiobooksResponse.audiobooks:type_name -> clustarr.v1.Audiobook
+	17,  // 81: clustarr.v1.CreateAudiobookRequest.audiobook:type_name -> clustarr.v1.Audiobook
+	17,  // 82: clustarr.v1.UpdateAudiobookRequest.audiobook:type_name -> clustarr.v1.Audiobook
+	72,  // 83: clustarr.v1.UpdateAudiobookRequest.update_mask:type_name -> google.protobuf.FieldMask
+	20,  // 84: clustarr.v1.AuthorService.GetAuthor:input_type -> clustarr.v1.GetAuthorRequest
+	21,  // 85: clustarr.v1.AuthorService.ListAuthors:input_type -> clustarr.v1.ListAuthorsRequest
+	23,  // 86: clustarr.v1.AuthorService.CreateAuthor:input_type -> clustarr.v1.CreateAuthorRequest
+	24,  // 87: clustarr.v1.AuthorService.UpdateAuthor:input_type -> clustarr.v1.UpdateAuthorRequest
+	25,  // 88: clustarr.v1.AuthorService.DeleteAuthor:input_type -> clustarr.v1.DeleteAuthorRequest
+	27,  // 89: clustarr.v1.AuthorService.RefreshAuthorMetadata:input_type -> clustarr.v1.RefreshAuthorMetadataRequest
+	28,  // 90: clustarr.v1.AuthorService.SearchAuthor:input_type -> clustarr.v1.SearchAuthorRequest
+	30,  // 91: clustarr.v1.BookService.GetBook:input_type -> clustarr.v1.GetBookRequest
+	31,  // 92: clustarr.v1.BookService.ListBooks:input_type -> clustarr.v1.ListBooksRequest
+	32,  // 93: clustarr.v1.BookService.BrowseBooks:input_type -> clustarr.v1.BrowseBooksRequest
+	36,  // 94: clustarr.v1.BookService.CreateBook:input_type -> clustarr.v1.CreateBookRequest
+	37,  // 95: clustarr.v1.BookService.UpdateBook:input_type -> clustarr.v1.UpdateBookRequest
+	38,  // 96: clustarr.v1.BookService.DeleteBook:input_type -> clustarr.v1.DeleteBookRequest
+	40,  // 97: clustarr.v1.BookService.RefreshBookMetadata:input_type -> clustarr.v1.RefreshBookMetadataRequest
+	41,  // 98: clustarr.v1.BookService.SearchBook:input_type -> clustarr.v1.SearchBookRequest
+	43,  // 99: clustarr.v1.AudiobookService.GetAudiobook:input_type -> clustarr.v1.GetAudiobookRequest
+	44,  // 100: clustarr.v1.AudiobookService.ListAudiobooks:input_type -> clustarr.v1.ListAudiobooksRequest
+	46,  // 101: clustarr.v1.AudiobookService.CreateAudiobook:input_type -> clustarr.v1.CreateAudiobookRequest
+	47,  // 102: clustarr.v1.AudiobookService.UpdateAudiobook:input_type -> clustarr.v1.UpdateAudiobookRequest
+	48,  // 103: clustarr.v1.AudiobookService.DeleteAudiobook:input_type -> clustarr.v1.DeleteAudiobookRequest
+	50,  // 104: clustarr.v1.AudiobookService.RefreshAudiobookMetadata:input_type -> clustarr.v1.RefreshAudiobookMetadataRequest
+	51,  // 105: clustarr.v1.AudiobookService.SearchAudiobook:input_type -> clustarr.v1.SearchAudiobookRequest
+	5,   // 106: clustarr.v1.AuthorService.GetAuthor:output_type -> clustarr.v1.Author
+	22,  // 107: clustarr.v1.AuthorService.ListAuthors:output_type -> clustarr.v1.ListAuthorsResponse
+	5,   // 108: clustarr.v1.AuthorService.CreateAuthor:output_type -> clustarr.v1.Author
+	5,   // 109: clustarr.v1.AuthorService.UpdateAuthor:output_type -> clustarr.v1.Author
+	26,  // 110: clustarr.v1.AuthorService.DeleteAuthor:output_type -> clustarr.v1.DeleteAuthorResponse
+	5,   // 111: clustarr.v1.AuthorService.RefreshAuthorMetadata:output_type -> clustarr.v1.Author
+	29,  // 112: clustarr.v1.AuthorService.SearchAuthor:output_type -> clustarr.v1.SearchAuthorResponse
+	11,  // 113: clustarr.v1.BookService.GetBook:output_type -> clustarr.v1.Book
+	35,  // 114: clustarr.v1.BookService.ListBooks:output_type -> clustarr.v1.ListBooksResponse
+	34,  // 115: clustarr.v1.BookService.BrowseBooks:output_type -> clustarr.v1.BrowseBooksResponse
+	11,  // 116: clustarr.v1.BookService.CreateBook:output_type -> clustarr.v1.Book
+	11,  // 117: clustarr.v1.BookService.UpdateBook:output_type -> clustarr.v1.Book
+	39,  // 118: clustarr.v1.BookService.DeleteBook:output_type -> clustarr.v1.DeleteBookResponse
+	11,  // 119: clustarr.v1.BookService.RefreshBookMetadata:output_type -> clustarr.v1.Book
+	42,  // 120: clustarr.v1.BookService.SearchBook:output_type -> clustarr.v1.SearchBookResponse
+	17,  // 121: clustarr.v1.AudiobookService.GetAudiobook:output_type -> clustarr.v1.Audiobook
+	45,  // 122: clustarr.v1.AudiobookService.ListAudiobooks:output_type -> clustarr.v1.ListAudiobooksResponse
+	17,  // 123: clustarr.v1.AudiobookService.CreateAudiobook:output_type -> clustarr.v1.Audiobook
+	17,  // 124: clustarr.v1.AudiobookService.UpdateAudiobook:output_type -> clustarr.v1.Audiobook
+	49,  // 125: clustarr.v1.AudiobookService.DeleteAudiobook:output_type -> clustarr.v1.DeleteAudiobookResponse
+	17,  // 126: clustarr.v1.AudiobookService.RefreshAudiobookMetadata:output_type -> clustarr.v1.Audiobook
+	52,  // 127: clustarr.v1.AudiobookService.SearchAudiobook:output_type -> clustarr.v1.SearchAudiobookResponse
+	106, // [106:128] is the sub-list for method output_type
+	84,  // [84:106] is the sub-list for method input_type
+	84,  // [84:84] is the sub-list for extension type_name
+	84,  // [84:84] is the sub-list for extension extendee
+	0,   // [0:84] is the sub-list for field type_name
 }
 
 func init() { file_clustarr_v1_books_proto_init() }
@@ -4674,14 +5046,14 @@ func file_clustarr_v1_books_proto_init() {
 	file_clustarr_v1_books_proto_msgTypes[16].OneofWrappers = []any{}
 	file_clustarr_v1_books_proto_msgTypes[18].OneofWrappers = []any{}
 	file_clustarr_v1_books_proto_msgTypes[28].OneofWrappers = []any{}
-	file_clustarr_v1_books_proto_msgTypes[38].OneofWrappers = []any{}
+	file_clustarr_v1_books_proto_msgTypes[41].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_clustarr_v1_books_proto_rawDesc), len(file_clustarr_v1_books_proto_rawDesc)),
-			NumEnums:      1,
-			NumMessages:   50,
+			NumEnums:      3,
+			NumMessages:   53,
 			NumExtensions: 0,
 			NumServices:   3,
 		},

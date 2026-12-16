@@ -48,6 +48,12 @@ service BookService {
   rpc GetBook(GetBookRequest) returns (Book);
   // ListBooks reads them by name, a page at a time.
   rpc ListBooks(ListBooksRequest) returns (ListBooksResponse);
+  // BrowseBooks reads the books with a file as a catalog browses them
+  // (OPDS, as calibre's content server lays one out): the values a field
+  // takes with how many books hold each, or the books holding one value, in
+  // an order. Every book with a file is read whole, as the library tabs
+  // read theirs, and grouped here.
+  rpc BrowseBooks(BrowseBooksRequest) returns (BrowseBooksResponse);
   rpc CreateBook(CreateBookRequest) returns (Book);
   // UpdateBook replaces its settings with the message's, or the ones its
   // mask names.
@@ -471,6 +477,61 @@ message ListBooksRequest {
   bool include_files = 12;
   // has_file picks the ones with a file (true) or without (false).
   optional bool has_file = 13;
+}
+
+// BookField is what BrowseBooks groups books by.
+enum BookField {
+  // BOOK_FIELD_UNSPECIFIED groups nothing: every book with a file.
+  BOOK_FIELD_UNSPECIFIED = 0;
+  // BOOK_FIELD_SERIES is each series of metadata.series_links.
+  BOOK_FIELD_SERIES = 1;
+  BOOK_FIELD_PUBLISHER = 2;
+  // BOOK_FIELD_LANGUAGE is metadata.language.
+  BOOK_FIELD_LANGUAGE = 3;
+  // BOOK_FIELD_SUBJECT is metadata.genres and subjects, but a subject that
+  // is a provider's key=value ("nyt:hardcover-fiction=2013-06-09").
+  BOOK_FIELD_SUBJECT = 4;
+}
+
+// BookOrder is the order BrowseBooks answers books in.
+enum BookOrder {
+  // BOOK_ORDER_UNSPECIFIED is by title.
+  BOOK_ORDER_UNSPECIFIED = 0;
+  // BOOK_ORDER_ADDED is newest added first.
+  BOOK_ORDER_ADDED = 1;
+}
+
+message BrowseBooksRequest {
+  BookField field = 1;
+  // value picks the books holding it at field. Empty with a field set
+  // answers the field's values instead of books.
+  string value = 2;
+  // order is the books' order; a series' books are in their series order
+  // (position, then title) whatever it says.
+  BookOrder order = 3;
+  int32 page_size = 4;
+  string page_token = 5;
+  // include_files carries each book's files with it.
+  bool include_files = 6;
+}
+
+// BookGroup is one value of a field and the books holding it.
+message BookGroup {
+  string value = 1;
+  int32 count = 2;
+  // first is the group's first book, in its order, without files: the
+  // book whose cover stands for the group.
+  Book first = 3;
+}
+
+message BrowseBooksResponse {
+  // groups are a field's values, in their order (a language's tag, the
+  // rest's text, whatever its case); books the books one value picks.
+  repeated BookGroup groups = 1;
+  repeated Book books = 2;
+  string next_page_token = 3;
+  // total is every group or book the request picks.
+  int32 total = 4;
 }
 
 message ListBooksResponse {
