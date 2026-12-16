@@ -165,6 +165,8 @@ rules:
   - libraryscans/status
   - metadataproviders/status
   - overlayprofiles/status
+  - plexlibraries/status
+  - plexservers/status
   - plexsharings/status
   - plexusers/status
   - qualityprofiles/status
@@ -178,9 +180,21 @@ rules:
   - catalog.clustarr.io
   resources:
   - importexclusions/finalizers
+  - plexservers/finalizers
   - plexusers/finalizers
   verbs:
   - update
+- apiGroups:
+  - catalog.clustarr.io
+  resources:
+  - plexlibraries
+  - plexservers
+  verbs:
+  - get
+  - list
+  - patch
+  - update
+  - watch
 - apiGroups:
   - clustarr.io
   resources:

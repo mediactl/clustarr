@@ -19,77 +19,273 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 package v1alpha1
 
+import (
+	internal "github.com/mediactl/clustarr/api/applyconfiguration/catalog/internal"
+	catalogv1alpha1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	types "k8s.io/apimachinery/pkg/types"
+	managedfields "k8s.io/apimachinery/pkg/util/managedfields"
+	v1 "k8s.io/client-go/applyconfigurations/meta/v1"
+)
+
 // PlexLibraryApplyConfiguration represents a declarative configuration of the PlexLibrary type for use
 // with apply.
 //
-// PlexLibrary is one of the server's library sections, with the content
-// ratings and labels its items carry.
+// PlexLibrary is one of the Plex server's libraries, declared in clustarr
+// and applied by cluster-plex (ADR-0032). The manager writes its status.
 type PlexLibraryApplyConfiguration struct {
-	// Key is the section's key on the server.
-	Key *string `json:"key,omitempty"`
-	// ID is the section's id on plex.tv, which a share names.
-	ID    *int64  `json:"id,omitempty"`
-	Title *string `json:"title,omitempty"`
-	// Type is Plex's: movie, show, artist or photo.
-	Type    *string  `json:"type,omitempty"`
-	Ratings []string `json:"ratings,omitempty"`
-	Labels  []string `json:"labels,omitempty"`
+	v1.TypeMetaApplyConfiguration    `json:""`
+	*v1.ObjectMetaApplyConfiguration `json:"metadata,omitempty"`
+	Spec                             *PlexLibrarySpecApplyConfiguration   `json:"spec,omitempty"`
+	Status                           *PlexLibraryStatusApplyConfiguration `json:"status,omitempty"`
 }
 
-// PlexLibraryApplyConfiguration constructs a declarative configuration of the PlexLibrary type for use with
+// PlexLibrary constructs a declarative configuration of the PlexLibrary type for use with
 // apply.
-func PlexLibrary() *PlexLibraryApplyConfiguration {
-	return &PlexLibraryApplyConfiguration{}
-}
-
-// WithKey sets the Key field in the declarative configuration to the given value
-// and returns the receiver, so that objects can be built by chaining "With" function invocations.
-// If called multiple times, the Key field is set to the value of the last call.
-func (b *PlexLibraryApplyConfiguration) WithKey(value string) *PlexLibraryApplyConfiguration {
-	b.Key = &value
+func PlexLibrary(name, namespace string) *PlexLibraryApplyConfiguration {
+	b := &PlexLibraryApplyConfiguration{}
+	b.WithName(name)
+	b.WithNamespace(namespace)
+	b.WithKind("PlexLibrary")
+	b.WithAPIVersion("catalog.clustarr.io/v1alpha1")
 	return b
 }
 
-// WithID sets the ID field in the declarative configuration to the given value
+// ExtractPlexLibraryFrom extracts the applied configuration owned by fieldManager from
+// plexLibrary for the specified subresource. Pass an empty string for subresource to extract
+// the main resource. Common subresources include "status", "scale", etc.
+// plexLibrary must be a unmodified PlexLibrary API object that was retrieved from the Kubernetes API.
+// ExtractPlexLibraryFrom provides a way to perform a extract/modify-in-place/apply workflow.
+// Note that an extracted apply configuration will contain fewer fields than what the fieldManager previously
+// applied if another fieldManager has updated or force applied any of the previously applied fields.
+func ExtractPlexLibraryFrom(plexLibrary *catalogv1alpha1.PlexLibrary, fieldManager string, subresource string) (*PlexLibraryApplyConfiguration, error) {
+	b := &PlexLibraryApplyConfiguration{}
+	err := managedfields.ExtractInto(plexLibrary, internal.Parser().Type("com.github.mediactl.clustarr.api.catalog.v1alpha1.PlexLibrary"), fieldManager, b, subresource)
+	if err != nil {
+		return nil, err
+	}
+	b.WithName(plexLibrary.Name)
+	b.WithNamespace(plexLibrary.Namespace)
+
+	b.WithKind("PlexLibrary")
+	b.WithAPIVersion("catalog.clustarr.io/v1alpha1")
+	return b, nil
+}
+
+// ExtractPlexLibrary extracts the applied configuration owned by fieldManager from
+// plexLibrary. If no managedFields are found in plexLibrary for fieldManager, a
+// PlexLibraryApplyConfiguration is returned with only the Name, Namespace (if applicable),
+// APIVersion and Kind populated. It is possible that no managed fields were found for because other
+// field managers have taken ownership of all the fields previously owned by fieldManager, or because
+// the fieldManager never owned fields any fields.
+// plexLibrary must be a unmodified PlexLibrary API object that was retrieved from the Kubernetes API.
+// ExtractPlexLibrary provides a way to perform a extract/modify-in-place/apply workflow.
+// Note that an extracted apply configuration will contain fewer fields than what the fieldManager previously
+// applied if another fieldManager has updated or force applied any of the previously applied fields.
+func ExtractPlexLibrary(plexLibrary *catalogv1alpha1.PlexLibrary, fieldManager string) (*PlexLibraryApplyConfiguration, error) {
+	return ExtractPlexLibraryFrom(plexLibrary, fieldManager, "")
+}
+
+// ExtractPlexLibraryStatus extracts the applied configuration owned by fieldManager from
+// plexLibrary for the status subresource.
+func ExtractPlexLibraryStatus(plexLibrary *catalogv1alpha1.PlexLibrary, fieldManager string) (*PlexLibraryApplyConfiguration, error) {
+	return ExtractPlexLibraryFrom(plexLibrary, fieldManager, "status")
+}
+
+func (b PlexLibraryApplyConfiguration) IsApplyConfiguration() {}
+
+// WithKind sets the Kind field in the declarative configuration to the given value
 // and returns the receiver, so that objects can be built by chaining "With" function invocations.
-// If called multiple times, the ID field is set to the value of the last call.
-func (b *PlexLibraryApplyConfiguration) WithID(value int64) *PlexLibraryApplyConfiguration {
-	b.ID = &value
+// If called multiple times, the Kind field is set to the value of the last call.
+func (b *PlexLibraryApplyConfiguration) WithKind(value string) *PlexLibraryApplyConfiguration {
+	b.TypeMetaApplyConfiguration.Kind = &value
 	return b
 }
 
-// WithTitle sets the Title field in the declarative configuration to the given value
+// WithAPIVersion sets the APIVersion field in the declarative configuration to the given value
 // and returns the receiver, so that objects can be built by chaining "With" function invocations.
-// If called multiple times, the Title field is set to the value of the last call.
-func (b *PlexLibraryApplyConfiguration) WithTitle(value string) *PlexLibraryApplyConfiguration {
-	b.Title = &value
+// If called multiple times, the APIVersion field is set to the value of the last call.
+func (b *PlexLibraryApplyConfiguration) WithAPIVersion(value string) *PlexLibraryApplyConfiguration {
+	b.TypeMetaApplyConfiguration.APIVersion = &value
 	return b
 }
 
-// WithType sets the Type field in the declarative configuration to the given value
+// WithName sets the Name field in the declarative configuration to the given value
 // and returns the receiver, so that objects can be built by chaining "With" function invocations.
-// If called multiple times, the Type field is set to the value of the last call.
-func (b *PlexLibraryApplyConfiguration) WithType(value string) *PlexLibraryApplyConfiguration {
-	b.Type = &value
+// If called multiple times, the Name field is set to the value of the last call.
+func (b *PlexLibraryApplyConfiguration) WithName(value string) *PlexLibraryApplyConfiguration {
+	b.ensureObjectMetaApplyConfigurationExists()
+	b.ObjectMetaApplyConfiguration.Name = &value
 	return b
 }
 
-// WithRatings adds the given value to the Ratings field in the declarative configuration
+// WithGenerateName sets the GenerateName field in the declarative configuration to the given value
+// and returns the receiver, so that objects can be built by chaining "With" function invocations.
+// If called multiple times, the GenerateName field is set to the value of the last call.
+func (b *PlexLibraryApplyConfiguration) WithGenerateName(value string) *PlexLibraryApplyConfiguration {
+	b.ensureObjectMetaApplyConfigurationExists()
+	b.ObjectMetaApplyConfiguration.GenerateName = &value
+	return b
+}
+
+// WithNamespace sets the Namespace field in the declarative configuration to the given value
+// and returns the receiver, so that objects can be built by chaining "With" function invocations.
+// If called multiple times, the Namespace field is set to the value of the last call.
+func (b *PlexLibraryApplyConfiguration) WithNamespace(value string) *PlexLibraryApplyConfiguration {
+	b.ensureObjectMetaApplyConfigurationExists()
+	b.ObjectMetaApplyConfiguration.Namespace = &value
+	return b
+}
+
+// WithUID sets the UID field in the declarative configuration to the given value
+// and returns the receiver, so that objects can be built by chaining "With" function invocations.
+// If called multiple times, the UID field is set to the value of the last call.
+func (b *PlexLibraryApplyConfiguration) WithUID(value types.UID) *PlexLibraryApplyConfiguration {
+	b.ensureObjectMetaApplyConfigurationExists()
+	b.ObjectMetaApplyConfiguration.UID = &value
+	return b
+}
+
+// WithResourceVersion sets the ResourceVersion field in the declarative configuration to the given value
+// and returns the receiver, so that objects can be built by chaining "With" function invocations.
+// If called multiple times, the ResourceVersion field is set to the value of the last call.
+func (b *PlexLibraryApplyConfiguration) WithResourceVersion(value string) *PlexLibraryApplyConfiguration {
+	b.ensureObjectMetaApplyConfigurationExists()
+	b.ObjectMetaApplyConfiguration.ResourceVersion = &value
+	return b
+}
+
+// WithGeneration sets the Generation field in the declarative configuration to the given value
+// and returns the receiver, so that objects can be built by chaining "With" function invocations.
+// If called multiple times, the Generation field is set to the value of the last call.
+func (b *PlexLibraryApplyConfiguration) WithGeneration(value int64) *PlexLibraryApplyConfiguration {
+	b.ensureObjectMetaApplyConfigurationExists()
+	b.ObjectMetaApplyConfiguration.Generation = &value
+	return b
+}
+
+// WithCreationTimestamp sets the CreationTimestamp field in the declarative configuration to the given value
+// and returns the receiver, so that objects can be built by chaining "With" function invocations.
+// If called multiple times, the CreationTimestamp field is set to the value of the last call.
+func (b *PlexLibraryApplyConfiguration) WithCreationTimestamp(value metav1.Time) *PlexLibraryApplyConfiguration {
+	b.ensureObjectMetaApplyConfigurationExists()
+	b.ObjectMetaApplyConfiguration.CreationTimestamp = &value
+	return b
+}
+
+// WithDeletionTimestamp sets the DeletionTimestamp field in the declarative configuration to the given value
+// and returns the receiver, so that objects can be built by chaining "With" function invocations.
+// If called multiple times, the DeletionTimestamp field is set to the value of the last call.
+func (b *PlexLibraryApplyConfiguration) WithDeletionTimestamp(value metav1.Time) *PlexLibraryApplyConfiguration {
+	b.ensureObjectMetaApplyConfigurationExists()
+	b.ObjectMetaApplyConfiguration.DeletionTimestamp = &value
+	return b
+}
+
+// WithDeletionGracePeriodSeconds sets the DeletionGracePeriodSeconds field in the declarative configuration to the given value
+// and returns the receiver, so that objects can be built by chaining "With" function invocations.
+// If called multiple times, the DeletionGracePeriodSeconds field is set to the value of the last call.
+func (b *PlexLibraryApplyConfiguration) WithDeletionGracePeriodSeconds(value int64) *PlexLibraryApplyConfiguration {
+	b.ensureObjectMetaApplyConfigurationExists()
+	b.ObjectMetaApplyConfiguration.DeletionGracePeriodSeconds = &value
+	return b
+}
+
+// WithLabels puts the entries into the Labels field in the declarative configuration
 // and returns the receiver, so that objects can be build by chaining "With" function invocations.
-// If called multiple times, values provided by each call will be appended to the Ratings field.
-func (b *PlexLibraryApplyConfiguration) WithRatings(values ...string) *PlexLibraryApplyConfiguration {
-	for i := range values {
-		b.Ratings = append(b.Ratings, values[i])
+// If called multiple times, the entries provided by each call will be put on the Labels field,
+// overwriting an existing map entries in Labels field with the same key.
+func (b *PlexLibraryApplyConfiguration) WithLabels(entries map[string]string) *PlexLibraryApplyConfiguration {
+	b.ensureObjectMetaApplyConfigurationExists()
+	if b.ObjectMetaApplyConfiguration.Labels == nil && len(entries) > 0 {
+		b.ObjectMetaApplyConfiguration.Labels = make(map[string]string, len(entries))
+	}
+	for k, v := range entries {
+		b.ObjectMetaApplyConfiguration.Labels[k] = v
 	}
 	return b
 }
 
-// WithLabels adds the given value to the Labels field in the declarative configuration
+// WithAnnotations puts the entries into the Annotations field in the declarative configuration
 // and returns the receiver, so that objects can be build by chaining "With" function invocations.
-// If called multiple times, values provided by each call will be appended to the Labels field.
-func (b *PlexLibraryApplyConfiguration) WithLabels(values ...string) *PlexLibraryApplyConfiguration {
-	for i := range values {
-		b.Labels = append(b.Labels, values[i])
+// If called multiple times, the entries provided by each call will be put on the Annotations field,
+// overwriting an existing map entries in Annotations field with the same key.
+func (b *PlexLibraryApplyConfiguration) WithAnnotations(entries map[string]string) *PlexLibraryApplyConfiguration {
+	b.ensureObjectMetaApplyConfigurationExists()
+	if b.ObjectMetaApplyConfiguration.Annotations == nil && len(entries) > 0 {
+		b.ObjectMetaApplyConfiguration.Annotations = make(map[string]string, len(entries))
+	}
+	for k, v := range entries {
+		b.ObjectMetaApplyConfiguration.Annotations[k] = v
 	}
 	return b
+}
+
+// WithOwnerReferences adds the given value to the OwnerReferences field in the declarative configuration
+// and returns the receiver, so that objects can be build by chaining "With" function invocations.
+// If called multiple times, values provided by each call will be appended to the OwnerReferences field.
+func (b *PlexLibraryApplyConfiguration) WithOwnerReferences(values ...*v1.OwnerReferenceApplyConfiguration) *PlexLibraryApplyConfiguration {
+	b.ensureObjectMetaApplyConfigurationExists()
+	for i := range values {
+		if values[i] == nil {
+			panic("nil value passed to WithOwnerReferences")
+		}
+		b.ObjectMetaApplyConfiguration.OwnerReferences = append(b.ObjectMetaApplyConfiguration.OwnerReferences, *values[i])
+	}
+	return b
+}
+
+// WithFinalizers adds the given value to the Finalizers field in the declarative configuration
+// and returns the receiver, so that objects can be build by chaining "With" function invocations.
+// If called multiple times, values provided by each call will be appended to the Finalizers field.
+func (b *PlexLibraryApplyConfiguration) WithFinalizers(values ...string) *PlexLibraryApplyConfiguration {
+	b.ensureObjectMetaApplyConfigurationExists()
+	for i := range values {
+		b.ObjectMetaApplyConfiguration.Finalizers = append(b.ObjectMetaApplyConfiguration.Finalizers, values[i])
+	}
+	return b
+}
+
+func (b *PlexLibraryApplyConfiguration) ensureObjectMetaApplyConfigurationExists() {
+	if b.ObjectMetaApplyConfiguration == nil {
+		b.ObjectMetaApplyConfiguration = &v1.ObjectMetaApplyConfiguration{}
+	}
+}
+
+// WithSpec sets the Spec field in the declarative configuration to the given value
+// and returns the receiver, so that objects can be built by chaining "With" function invocations.
+// If called multiple times, the Spec field is set to the value of the last call.
+func (b *PlexLibraryApplyConfiguration) WithSpec(value *PlexLibrarySpecApplyConfiguration) *PlexLibraryApplyConfiguration {
+	b.Spec = value
+	return b
+}
+
+// WithStatus sets the Status field in the declarative configuration to the given value
+// and returns the receiver, so that objects can be built by chaining "With" function invocations.
+// If called multiple times, the Status field is set to the value of the last call.
+func (b *PlexLibraryApplyConfiguration) WithStatus(value *PlexLibraryStatusApplyConfiguration) *PlexLibraryApplyConfiguration {
+	b.Status = value
+	return b
+}
+
+// GetKind retrieves the value of the Kind field in the declarative configuration.
+func (b *PlexLibraryApplyConfiguration) GetKind() *string {
+	return b.TypeMetaApplyConfiguration.Kind
+}
+
+// GetAPIVersion retrieves the value of the APIVersion field in the declarative configuration.
+func (b *PlexLibraryApplyConfiguration) GetAPIVersion() *string {
+	return b.TypeMetaApplyConfiguration.APIVersion
+}
+
+// GetName retrieves the value of the Name field in the declarative configuration.
+func (b *PlexLibraryApplyConfiguration) GetName() *string {
+	b.ensureObjectMetaApplyConfigurationExists()
+	return b.ObjectMetaApplyConfiguration.Name
+}
+
+// GetNamespace retrieves the value of the Namespace field in the declarative configuration.
+func (b *PlexLibraryApplyConfiguration) GetNamespace() *string {
+	b.ensureObjectMetaApplyConfigurationExists()
+	return b.ObjectMetaApplyConfiguration.Namespace
 }

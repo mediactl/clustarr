@@ -47,9 +47,9 @@ type PlexServerIdentity struct {
 	MachineIdentifier string `json:"machineIdentifier,omitempty"`
 }
 
-// PlexLibrary is one of the server's library sections, with the content
+// PlexSharedLibrary is one of the server's library sections, with the content
 // ratings and labels its items carry.
-type PlexLibrary struct {
+type PlexSharedLibrary struct {
 	// Key is the section's key on the server.
 	Key string `json:"key"`
 	// ID is the section's id on plex.tv, which a share names.
@@ -111,7 +111,7 @@ type PlexSharingStatus struct {
 	// +optional
 	// +listType=atomic
 	// +kubebuilder:validation:MaxItems=64
-	Libraries []PlexLibrary `json:"libraries,omitempty"`
+	Libraries []PlexSharedLibrary `json:"libraries,omitempty"`
 
 	// Unmanaged are the server's shares and pending invites no PlexUser
 	// declares.

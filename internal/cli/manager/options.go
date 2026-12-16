@@ -164,6 +164,12 @@ type Options struct {
 	PlexServerURL string
 	PlexTVURL     string
 	PlexAPIURL    string
+	// PlexProviderURL is --plex-provider-url: the ui's address as Plex
+	// reaches it, under whose /plex clustarr's metadata providers are
+	// served. The PlexServer reconciler (ADR-0032) registers them there for
+	// the PlexLibraries on clustarr's agent; empty leaves those libraries
+	// out of the declaration.
+	PlexProviderURL string
 
 	// RecommendEvery is --recommend-every: the period of the recommendation
 	// pass (the recommendations design, 2026-12-16, §14), which reads

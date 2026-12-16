@@ -1015,6 +1015,22 @@ later. **LIVE on talos** 2026-12-16 12:07Z (chart 0.6.37, Helm rev 869, sha-23b8
 the first history pass wrote two people at 12:09Z); **not on kind**. Record:
 `docs/superpowers/specs/2026-12-16-recommendations-design.md`, §14.
 
+**Plex's configuration as clustarr resources (ADR-0032, 2026-12-16, owner:
+"Yes" to Phase 1): built, not deployed, not on kind.** `PlexServer` (one,
+named `plex`) and `PlexLibrary` (one per library, naming RootFolders) in
+`catalog.clustarr.io`; `app/catalog/controller/plex/server` derives the
+providers, puts one whole declaration to cluster-plex's `/api/v1/config`
+(`pkg/plexpush/config.go`; a paused PlexServer asks for the plan only) and
+writes both kinds' status from the answer; deleting the PlexServer releases
+the server to the chart's values. The old `PlexLibrary` struct of PlexSharing
+is `PlexSharedLibrary` (JSON unchanged). The cluster-plex half (the route, the
+stored declaration, every pod holding the declared preferences, the
+provisioner's plan and refused providers) is in cluster-plex. Owed: the ui's
+read-only Plex section, the kind proof, and the talos cutover (CRDs by hand,
+a paused PlexServer plus four PlexLibraries in resources.yaml, read the plan,
+unpause, drop the values keys). Record:
+`docs/superpowers/specs/2026-12-16-plex-configuration-resources-design.md`.
+
 **Nothing is finished until it is proven end to end on a kind cluster.** Every
 phase from C onward lands its milestone's scenarios in `test/e2e` (real CRs,
 real controllers, real NATS, real files under `/data`, in-cluster fixture

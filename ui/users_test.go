@@ -57,7 +57,7 @@ func sharing() *catalogv1.PlexSharing {
 		ObjectMeta: metav1.ObjectMeta{Namespace: usersNS, Name: actions.PlexSharingName, Generation: 1},
 		Status: catalogv1.PlexSharingStatus{
 			Server: &catalogv1.PlexServerIdentity{Name: "Clustarr Plex", MachineIdentifier: "abc"},
-			Libraries: []catalogv1.PlexLibrary{
+			Libraries: []catalogv1.PlexSharedLibrary{
 				{Key: "1", ID: 101, Title: "Movies", Type: "movie", Ratings: []string{"G", "PG", "PG-13", "R"}},
 				{Key: "2", ID: 102, Title: "TV Shows", Type: "show", Ratings: []string{"TV-G", "TV-14", "TV-MA"}, Labels: []string{"kids"}},
 				{Key: "3", ID: 103, Title: "Music", Type: "artist"},

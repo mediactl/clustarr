@@ -322,7 +322,7 @@ spec:
                 description: Libraries are the server's library sections.
                 items:
                   description: |-
-                    PlexLibrary is one of the server's library sections, with the content
+                    PlexSharedLibrary is one of the server's library sections, with the content
                     ratings and labels its items carry.
                   properties:
                     id:

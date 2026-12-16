@@ -193,6 +193,8 @@ func ForKind(kind schema.GroupVersionKind) interface{} {
 		return &catalogv1alpha1.GraftStateApplyConfiguration{}
 	case v1alpha1.SchemeGroupVersion.WithKind("HandledNonces"):
 		return &catalogv1alpha1.HandledNoncesApplyConfiguration{}
+	case v1alpha1.SchemeGroupVersion.WithKind("HourWindow"):
+		return &catalogv1alpha1.HourWindowApplyConfiguration{}
 	case v1alpha1.SchemeGroupVersion.WithKind("Image"):
 		return &catalogv1alpha1.ImageApplyConfiguration{}
 	case v1alpha1.SchemeGroupVersion.WithKind("ImageSetSource"):
@@ -339,20 +341,36 @@ func ForKind(kind schema.GroupVersionKind) interface{} {
 		return &catalogv1alpha1.PlexInviteSpecApplyConfiguration{}
 	case v1alpha1.SchemeGroupVersion.WithKind("PlexLibrary"):
 		return &catalogv1alpha1.PlexLibraryApplyConfiguration{}
+	case v1alpha1.SchemeGroupVersion.WithKind("PlexLibrarySettings"):
+		return &catalogv1alpha1.PlexLibrarySettingsApplyConfiguration{}
+	case v1alpha1.SchemeGroupVersion.WithKind("PlexLibrarySpec"):
+		return &catalogv1alpha1.PlexLibrarySpecApplyConfiguration{}
+	case v1alpha1.SchemeGroupVersion.WithKind("PlexLibraryStatus"):
+		return &catalogv1alpha1.PlexLibraryStatusApplyConfiguration{}
 	case v1alpha1.SchemeGroupVersion.WithKind("PlexMember"):
 		return &catalogv1alpha1.PlexMemberApplyConfiguration{}
 	case v1alpha1.SchemeGroupVersion.WithKind("PlexMembers"):
 		return &catalogv1alpha1.PlexMembersApplyConfiguration{}
+	case v1alpha1.SchemeGroupVersion.WithKind("PlexProviderStatus"):
+		return &catalogv1alpha1.PlexProviderStatusApplyConfiguration{}
 	case v1alpha1.SchemeGroupVersion.WithKind("PlexRecommended"):
 		return &catalogv1alpha1.PlexRecommendedApplyConfiguration{}
 	case v1alpha1.SchemeGroupVersion.WithKind("PlexRestrictions"):
 		return &catalogv1alpha1.PlexRestrictionsApplyConfiguration{}
 	case v1alpha1.SchemeGroupVersion.WithKind("PlexSeasonRef"):
 		return &catalogv1alpha1.PlexSeasonRefApplyConfiguration{}
+	case v1alpha1.SchemeGroupVersion.WithKind("PlexServer"):
+		return &catalogv1alpha1.PlexServerApplyConfiguration{}
 	case v1alpha1.SchemeGroupVersion.WithKind("PlexServerIdentity"):
 		return &catalogv1alpha1.PlexServerIdentityApplyConfiguration{}
+	case v1alpha1.SchemeGroupVersion.WithKind("PlexServerSpec"):
+		return &catalogv1alpha1.PlexServerSpecApplyConfiguration{}
+	case v1alpha1.SchemeGroupVersion.WithKind("PlexServerStatus"):
+		return &catalogv1alpha1.PlexServerStatusApplyConfiguration{}
 	case v1alpha1.SchemeGroupVersion.WithKind("PlexShare"):
 		return &catalogv1alpha1.PlexShareApplyConfiguration{}
+	case v1alpha1.SchemeGroupVersion.WithKind("PlexSharedLibrary"):
+		return &catalogv1alpha1.PlexSharedLibraryApplyConfiguration{}
 	case v1alpha1.SchemeGroupVersion.WithKind("PlexSharing"):
 		return &catalogv1alpha1.PlexSharingApplyConfiguration{}
 	case v1alpha1.SchemeGroupVersion.WithKind("PlexSharingSpec"):
