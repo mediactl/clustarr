@@ -19,7 +19,6 @@ package controller_test
 
 import (
 	"context"
-	"encoding/json"
 	"testing"
 	"time"
 
@@ -37,7 +36,6 @@ import (
 	"github.com/mediactl/clustarr/pkg/data/lookup"
 	"github.com/mediactl/clustarr/pkg/events"
 	"github.com/mediactl/clustarr/pkg/events/membus"
-	"github.com/mediactl/clustarr/pkg/events/schema"
 	"github.com/mediactl/clustarr/pkg/k8s"
 	"github.com/mediactl/clustarr/pkg/metadata/extended"
 	"github.com/mediactl/clustarr/pkg/plex/sharing"
@@ -80,18 +78,6 @@ func (p *plex) Items(_ context.Context, keys []string) ([]sharing.Item, error) {
 	return out, nil
 }
 
-type published struct {
-	subject string
-	env     *events.Envelope
-}
-
-type recorder struct{ got []published }
-
-func (r *recorder) Publish(_ context.Context, subject string, e *events.Envelope, _ ...events.PublishOption) (events.Receipt, error) {
-	r.got = append(r.got, published{subject, e})
-	return events.Receipt{}, nil
-}
-
 func movie(name string, uid types.UID, tmdb int64) *catalogv1.Movie {
 	m := &catalogv1.Movie{ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: name, UID: uid}}
 	m.Spec.TmdbID = tmdb
@@ -107,7 +93,7 @@ func series(name string, uid types.UID, tvdb int64, tmdb string) *catalogv1.Seri
 
 func at(days int) time.Time { return now.Add(-time.Duration(days) * 24 * time.Hour) }
 
-func setup(t *testing.T, p *plex, objs ...client.Object) (*controller.Pass, *recorder, events.KV, events.KV) {
+func setup(t *testing.T, p *plex, objs ...client.Object) (*controller.Pass, events.KV, events.KV) {
 	t.Helper()
 	scheme, err := k8s.NewScheme()
 	require.NoError(t, err)
@@ -120,6 +106,19 @@ func setup(t *testing.T, p *plex, objs ...client.Object) (*controller.Pass, *rec
 	b := fake.NewClientBuilder().WithScheme(scheme).
 		WithObjects(append(objs, sharingObj, active, removed)...).
 		WithStatusSubresource(sharingObj, active, removed)
+	b = withIndexes(b)
+	bus := membus.New(clockwork.NewFakeClockAt(now))
+	require.NoError(t, bus.Ensure(t.Context(), events.Default()))
+	ext, hist := bus.KV(events.BucketMetadataExtended), bus.KV(events.BucketRecommendHistory)
+	return &controller.Pass{
+		Plex: p, Reader: b.Build(), Namespace: ns, Extended: ext, History: hist,
+		Every: 24 * time.Hour, Clock: func() time.Time { return now },
+	}, ext, hist
+}
+
+// withIndexes is the data service's lookup.External index on Movies and
+// Series, as the manager's client has it.
+func withIndexes(b *fake.ClientBuilder) *fake.ClientBuilder {
 	for _, kind := range []client.Object{&catalogv1.Movie{}, &catalogv1.Series{}} {
 		k := "Movie"
 		if _, ok := kind.(*catalogv1.Series); ok {
@@ -127,14 +126,7 @@ func setup(t *testing.T, p *plex, objs ...client.Object) (*controller.Pass, *rec
 		}
 		b = b.WithIndex(kind, lookup.External, lookup.Extractor(k, lookup.External))
 	}
-	bus := membus.New(clockwork.NewFakeClockAt(now))
-	require.NoError(t, bus.Ensure(t.Context(), events.Default()))
-	rec := &recorder{}
-	ext, dis := bus.KV(events.BucketMetadataExtended), bus.KV(events.BucketRecommendDismissed)
-	return &controller.Pass{
-		Plex: p, Reader: b.Build(), Namespace: ns, Extended: ext, Dismissed: dis, Picks: bus.KV(events.BucketRecommend), Bus: rec,
-		Every: 24 * time.Hour, Clock: func() time.Time { return now },
-	}, rec, ext, dis
+	return b
 }
 
 func putDoc(t *testing.T, kv events.KV, kind commonv1.MediaKind, uid types.UID, similar ...extended.Similar) {
@@ -145,14 +137,18 @@ func putDoc(t *testing.T, kv events.KV, kind commonv1.MediaKind, uid types.UID, 
 	require.NoError(t, err)
 }
 
-func decode(t *testing.T, p published) recommend.Task {
+func histories(t *testing.T, kv events.KV) map[int64]recommend.History {
 	t.Helper()
-	var task schema.RecommendTask
-	require.NoError(t, schema.Decode(p.env.Schema, p.env.Data, &task))
-	return task.Task
+	hs, err := recommend.Histories(t.Context(), kv)
+	require.NoError(t, err)
+	out := map[int64]recommend.History{}
+	for _, h := range hs {
+		out[h.Account] = h
+	}
+	return out
 }
 
-func TestAPassHandsEachPersonTheTitlesTheirWatchingRecommends(t *testing.T) {
+func TestAPassWritesEachPersonsHistoryAndTheTitlesTheirWatchingRecommends(t *testing.T) {
 	p := &plex{
 		views: []sharing.View{
 			{Account: 1, RatingKey: "10", Type: "movie", ViewedAt: at(3)},
@@ -169,7 +165,7 @@ func TestAPassHandsEachPersonTheTitlesTheirWatchingRecommends(t *testing.T) {
 			"40": {RatingKey: "40", Type: "movie", Title: "Annihilation", Year: 2018, Guids: map[string]string{"tmdb": "300668"}},
 		},
 	}
-	pass, rec, ext, _ := setup(t, p,
+	pass, ext, hist := setup(t, p,
 		movie("arrival", "u-arrival", 329865),
 		movie("annihilation", "u-annihilation", 300668),
 		series("severance", "u-severance", 371980, "95396"),
@@ -181,21 +177,16 @@ func TestAPassHandsEachPersonTheTitlesTheirWatchingRecommends(t *testing.T) {
 		extended.Similar{Title: "Dark", Year: 2017, TmdbID: 70523})
 
 	require.NoError(t, pass.Once(t.Context()))
-	require.Len(t, rec.got, 2, "the owner and the Active friend; never the removed user")
+	byAccount := histories(t, hist)
+	require.Len(t, byAccount, 2, "the owner and the Active friend; never the removed user")
 	assert.ElementsMatch(t, []string{"10", "20", "40"}, p.asked, "an episode is asked for by its show, a year-old view not at all")
-
-	byAccount := map[int64]recommend.Task{}
-	for _, g := range rec.got {
-		task := decode(t, g)
-		byAccount[task.Account] = task
-		assert.Equal(t, events.WorkRecommendSubject(recommend.AccountKey(task.Account)), g.subject)
-		inputs := task.Inputs
-		task.Inputs = ""
-		assert.Equal(t, recommend.Digest(task), inputs, "the task names its inputs")
-		assert.Equal(t, "recommend:"+recommend.AccountKey(task.Account)+":"+inputs[:16], g.env.ID, "one task per person's inputs")
+	for _, h := range byAccount {
+		assert.Equal(t, now, h.BuiltAt)
 	}
 	mine := byAccount[owner]
 	assert.Equal(t, "owner", mine.Username)
+	assert.True(t, mine.Owner, "a list or collection that names nobody is the owner's")
+	assert.False(t, byAccount[friend].Owner)
 	titles := func(cs []recommend.Candidate) []string {
 		var out []string
 		for _, c := range cs {
@@ -218,102 +209,17 @@ func TestAPassHandsEachPersonTheTitlesTheirWatchingRecommends(t *testing.T) {
 	assert.Len(t, theirs.Recent, 3)
 }
 
-func TestAPassLeavesOutWhatAPersonDismissed(t *testing.T) {
-	p := &plex{
-		views: []sharing.View{{Account: 1, RatingKey: "10", Type: "movie", ViewedAt: at(3)}},
-		items: map[string]sharing.Item{
-			"10": {RatingKey: "10", Type: "movie", Title: "Arrival", Year: 2016, Guids: map[string]string{"tmdb": "329865"}},
-		},
-	}
-	pass, rec, ext, dis := setup(t, p, movie("arrival", "u-arrival", 329865))
-	putDoc(t, ext, commonv1.MediaKindMovie, "u-arrival",
-		extended.Similar{Title: "Interstellar", Year: 2014, TmdbID: 157336},
-		extended.Similar{Title: "Contact", Year: 1997, TmdbID: 686})
-	d := recommend.Dismissed{}
-	d.Add(recommend.Key(recommend.KindMovie, 157336))
-	b, err := json.Marshal(d)
-	require.NoError(t, err)
-	_, err = dis.Put(t.Context(), recommend.AccountKey(owner), b)
-	require.NoError(t, err)
-
-	require.NoError(t, pass.Once(t.Context()))
-	require.Len(t, rec.got, 1)
-	task := decode(t, rec.got[0])
-	require.Len(t, task.Candidates, 1)
-	assert.Equal(t, "Contact", task.Candidates[0].Title)
-}
-
-func TestAPassWithNothingToRecommendPublishesNothing(t *testing.T) {
+func TestAPersonWithNothingInTheLibraryHasAnEmptyHistory(t *testing.T) {
 	p := &plex{
 		views: []sharing.View{{Account: 1, RatingKey: "10", Type: "movie", ViewedAt: at(3)}},
 		items: map[string]sharing.Item{
 			"10": {RatingKey: "10", Type: "movie", Title: "Not in the library", Guids: map[string]string{"tmdb": "1"}},
 		},
 	}
-	pass, rec, _, _ := setup(t, p)
+	pass, _, hist := setup(t, p)
 	require.NoError(t, pass.Once(t.Context()))
-	assert.Empty(t, rec.got)
-}
-
-// A person whose last picks the model ranked from the same inputs, within
-// recommend.MaxAge, is not ranked again; one whose picks fell back, are old,
-// or were built from something else is (owner, 2026-12-16: "skip unchanged
-// history for person").
-func TestAPassSkipsAPersonWhoseRankedPicksStillStand(t *testing.T) {
-	p := &plex{
-		views: []sharing.View{
-			{Account: 1, RatingKey: "10", Type: "movie", ViewedAt: at(3)},
-			{Account: friend, RatingKey: "10", Type: "movie", ViewedAt: at(6)},
-		},
-		items: map[string]sharing.Item{
-			"10": {RatingKey: "10", Type: "movie", Title: "Arrival", Year: 2016, Guids: map[string]string{"tmdb": "329865"}},
-		},
-	}
-	pass, rec, ext, _ := setup(t, p, movie("arrival", "u-arrival", 329865))
-	putDoc(t, ext, commonv1.MediaKindMovie, "u-arrival", extended.Similar{Title: "Interstellar", Year: 2014, TmdbID: 157336})
-
-	require.NoError(t, pass.Once(t.Context()))
-	require.Len(t, rec.got, 2)
-	tasks := map[int64]recommend.Task{}
-	for _, g := range rec.got {
-		task := decode(t, g)
-		tasks[task.Account] = task
-	}
-	put := func(account int64, picks recommend.Picks) {
-		t.Helper()
-		b, err := json.Marshal(picks)
-		require.NoError(t, err)
-		_, err = pass.Picks.Put(t.Context(), recommend.AccountKey(account), b)
-		require.NoError(t, err)
-	}
-	accounts := func() []int64 {
-		var out []int64
-		for _, g := range rec.got {
-			out = append(out, decode(t, g).Account)
-		}
-		return out
-	}
-
-	put(owner, recommend.Picks{Account: owner, BuiltAt: now.Add(-time.Hour), Model: "m", Inputs: tasks[owner].Inputs})
-	put(friend, recommend.Picks{Account: friend, BuiltAt: now.Add(-time.Hour), Inputs: tasks[friend].Inputs})
-	rec.got = nil
-	require.NoError(t, pass.Once(t.Context()))
-	assert.Equal(t, []int64{friend}, accounts(), "the owner's ranked picks stand; the friend's fallback is ranked again")
-
-	put(owner, recommend.Picks{Account: owner, BuiltAt: now.Add(-recommend.MaxAge), Model: "m", Inputs: tasks[owner].Inputs})
-	rec.got = nil
-	require.NoError(t, pass.Once(t.Context()))
-	assert.ElementsMatch(t, []int64{owner, friend}, accounts(), "picks MaxAge old are ranked again")
-
-	put(owner, recommend.Picks{Account: owner, BuiltAt: now.Add(-time.Hour), Model: "m", Inputs: tasks[owner].Inputs})
-	rec.got = nil
-	require.NoError(t, pass.Once(t.Context()))
-	assert.Equal(t, []int64{friend}, accounts(), "nothing new: the owner's picks still stand")
-
-	putDoc(t, ext, commonv1.MediaKindMovie, "u-arrival",
-		extended.Similar{Title: "Interstellar", Year: 2014, TmdbID: 157336},
-		extended.Similar{Title: "Contact", Year: 1997, TmdbID: 686})
-	rec.got = nil
-	require.NoError(t, pass.Once(t.Context()))
-	assert.ElementsMatch(t, []int64{owner, friend}, accounts(), "a new candidate changes the owner's inputs")
+	h := histories(t, hist)[owner]
+	assert.Equal(t, owner, h.Account, "written, so a stale history does not outlive what they watch")
+	assert.Empty(t, h.Recent)
+	assert.Empty(t, h.Candidates)
 }

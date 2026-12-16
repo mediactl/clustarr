@@ -141,16 +141,13 @@ creates those at runtime, owned by the object that asked for them.
 {{- end }}
 {{- /* The recommendation pass reads Plex's watch history with the Plex
        users' server and token, and finds titles by the data service's
-       indexes (the recommendations design, 2026-12-16). */}}
+       indexes; the recommended collections' keeper runs beside it (the
+       recommendations design, 2026-12-16, §14). */}}
 {{- with .Values.agents.recommend }}{{ if .enabled }}
 {{- if not (and $reconcilesUsers $.Values.manager.data.enabled) }}
 {{- fail "agents.recommend needs manager.plexUsers (the Plex server and token) and manager.data (the data service)" }}
 {{- end }}
 {{- $managerArgs = append $managerArgs (printf "--recommend-every=%s" .every) }}
-{{- if .collections.enabled }}
-{{- $managerArgs = append $managerArgs "--recommend-collections" }}
-{{- $managerArgs = append $managerArgs (printf "--recommend-collections-promote=%s" (join "," .collections.promote)) }}
-{{- end }}
 {{- end }}{{ end }}
 {{- /* Memory (control-plane placement design §5.4.1): pprof to profile it,
        and the cache scoped to the release's namespace. */}}
@@ -241,9 +238,15 @@ creates those at runtime, owned by the object that asked for them.
       "strategy" (dict "type" "Recreate") "grace" 145 "automemlimit" "0.60" "extraEnv" $readerEnv) }}
 {{- end }}{{ end }}
 {{- with .Values.agents.import }}{{ if .enabled }}
+{{- /* An llm import list asks agents.recommend.llm's model unless it names
+       its own (the recommendations design, §14). */}}
+{{- $importArgs := list "--domain=import" }}
+{{- with $.Values.agents.recommend.llm }}{{ if and .url .model }}
+{{- $importArgs = concat $importArgs (list (printf "--llm-url=%s" .url) (printf "--llm-model=%s" .model)) }}
+{{- end }}{{ end }}
 {{- include "clustarr.workload" (dict
       "root" $ "component" "agent-import" "values" .
-      "image" "native" "command" "/usr/bin/agent" "args" (list "--domain=import")
+      "image" "native" "command" "/usr/bin/agent" "args" $importArgs
       "replicas" .replicas "autoscaled" true "domain" "import" "nodeName" true
       "data" true "index" false "strategy" "" "grace" 85 "automemlimit" "0.60" "extraEnv" $readerEnv) }}
 {{- end }}{{ end }}

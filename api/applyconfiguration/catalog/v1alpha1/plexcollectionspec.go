@@ -45,6 +45,9 @@ type PlexCollectionSpecApplyConfiguration struct {
 	Members *PlexMembersApplyConfiguration `json:"members,omitempty"`
 	// TMDBCollection makes the collection a TMDB collection's.
 	TMDBCollection *PlexTMDBCollectionApplyConfiguration `json:"tmdbCollection,omitempty"`
+	// Recommended makes the collection the library's titles a language
+	// model recommends to the named people from what they watched.
+	Recommended *PlexRecommendedApplyConfiguration `json:"recommended,omitempty"`
 	// Summary is the collection's summary; absent keeps Plex's.
 	Summary *string `json:"summary,omitempty"`
 	// SortTitle is the collection's sort title; absent keeps Plex's.
@@ -127,6 +130,14 @@ func (b *PlexCollectionSpecApplyConfiguration) WithMembers(value *PlexMembersApp
 // If called multiple times, the TMDBCollection field is set to the value of the last call.
 func (b *PlexCollectionSpecApplyConfiguration) WithTMDBCollection(value *PlexTMDBCollectionApplyConfiguration) *PlexCollectionSpecApplyConfiguration {
 	b.TMDBCollection = value
+	return b
+}
+
+// WithRecommended sets the Recommended field in the declarative configuration to the given value
+// and returns the receiver, so that objects can be built by chaining "With" function invocations.
+// If called multiple times, the Recommended field is set to the value of the last call.
+func (b *PlexCollectionSpecApplyConfiguration) WithRecommended(value *PlexRecommendedApplyConfiguration) *PlexCollectionSpecApplyConfiguration {
+	b.Recommended = value
 	return b
 }
 

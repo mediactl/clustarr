@@ -19,10 +19,10 @@ package schema
 
 import "github.com/mediactl/clustarr/pkg/recommend"
 
-// RecommendTask is one person's recommendation build (spec 2026-12-16): the
-// manager's pass hands the recommend agent the person's recent watching and
-// their candidates; the agent ranks them with the model and answers in
-// clustarr-recommend under the account. It names no custom resource.
+// RecommendTask is one recommended collection's question (spec 2026-12-16,
+// §14): the manager hands the recommend agent the people's recent watching
+// and their candidates from the library; the agent has the model choose
+// among them and answers in clustarr-recommend under the collection's UID.
 type RecommendTask struct {
 	recommend.Task
 }

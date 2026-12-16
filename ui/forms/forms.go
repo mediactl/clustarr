@@ -74,6 +74,9 @@ type Kind struct {
 	Secrets []Secret
 	// Refs names the live objects a string field chooses from.
 	Refs map[string]Ref
+	// Multiline are the text paths whose words run to a paragraph: drawn as
+	// a text area, not a line.
+	Multiline []string
 	// ReadOnlyOnEdit are the immutable paths, editable only on a new form.
 	ReadOnlyOnEdit []string
 	// Only shows a field (its path and everything under it) only while its
@@ -275,6 +278,7 @@ type ControlType string
 
 const (
 	ControlText     ControlType = "text"
+	ControlTextarea ControlType = "textarea" // text that runs to a paragraph
 	ControlNumber   ControlType = "number"
 	ControlCheckbox ControlType = "checkbox"
 	ControlSelect   ControlType = "select"
@@ -594,6 +598,9 @@ func (b *builder) emitField(f *schema.Field, name string) []Control {
 		return []Control{c}
 	default:
 		c := b.control(f, name, ControlText)
+		if slices.Contains(b.kind.Multiline, f.Path) {
+			c.Type = ControlTextarea
+		}
 		c.Value = format(b.value(name))
 		if ref, ok := b.kind.Refs[f.Path]; ok {
 			if opts := b.choices[ref]; len(opts) > 0 {

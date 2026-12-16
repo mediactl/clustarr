@@ -434,8 +434,8 @@ func specForClamp(spec catalogv1alpha1.ImportListSpec) catalogImportListSpec {
 		Trakt: spec.Trakt != nil, Plex: spec.Plex != nil, Tmdb: spec.Tmdb != nil,
 		Mdblist: spec.Mdblist != nil, StevenLu: spec.StevenLu != nil, ImdbCSV: spec.ImdbCSV != nil,
 		Custom: spec.Custom != nil, Arr: spec.Arr != nil, Letterboxd: spec.Letterboxd != nil,
-		Recommendations: spec.Recommendations != nil,
-		Requested:       spec.RefreshInterval.Duration,
+		LLM:       spec.LLM != nil,
+		Requested: spec.RefreshInterval.Duration,
 	}
 }
 

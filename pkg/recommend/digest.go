@@ -26,16 +26,16 @@ import (
 	"time"
 )
 
-// MaxAge is how long a person's ranked picks stand while nothing they are
-// built from changes: after it they are ranked again regardless.
+// MaxAge is how long an answer stands while nothing it is built from
+// changes: after it the model is asked again regardless.
 const MaxAge = 7 * 24 * time.Hour
 
-// Digest names what the model is shown of t: the person, what they
-// watched and in what order, and each candidate with what recommends it.
-// It leaves out the scores, which fade with every hour, and the candidates'
-// order, which follows them, so it changes only when the person watches,
-// dismisses or is offered something new.
-func Digest(t Task) string {
+// Digest names what the model is shown by a and who answers it (url and
+// model): the prompt, the recent titles in their order, and each candidate
+// with what recommends it. It leaves out the scores, which fade with every
+// hour, and the candidates' order, which follows them, so it changes only
+// when someone watches something or is offered something new.
+func Digest(a Ask, url, model string) string {
 	h := sha256.New()
 	write := func(fields ...string) {
 		for _, f := range fields {
@@ -44,11 +44,12 @@ func Digest(t Task) string {
 		}
 		h.Write([]byte{'\n'})
 	}
-	write("v1", AccountKey(t.Account), t.Username)
-	for _, w := range t.Recent {
+	write("v2", string(a.Kind), strconv.FormatBool(a.InLibrary), strconv.FormatBool(a.Candidates == nil),
+		strconv.Itoa(a.Limit), a.Prompt, url, model)
+	for _, w := range a.Recent {
 		write("w", string(w.Kind), strconv.FormatInt(w.TmdbID, 10), w.Title, strconv.Itoa(int(w.Year)))
 	}
-	cs := slices.Clone(t.Candidates)
+	cs := slices.Clone(a.Candidates)
 	slices.SortFunc(cs, func(x, y Candidate) int { return strings.Compare(x.Key(), y.Key()) })
 	for _, c := range cs {
 		write("c", c.Key(), strconv.FormatBool(c.InLibrary), c.Title, strconv.Itoa(int(c.Year)), c.Poster, strings.Join(c.Because, "\x1f"))
@@ -56,9 +57,9 @@ func Digest(t Task) string {
 	return hex.EncodeToString(h.Sum(nil))
 }
 
-// Stands says whether prev, a person's last picks, still answer task at
-// now: the model ranked them (a fallback is ranked again), from the same
-// inputs, less than MaxAge ago.
-func Stands(prev Picks, task Task, now time.Time) bool {
-	return prev.Model != "" && prev.Inputs != "" && prev.Inputs == task.Inputs && now.Sub(prev.BuiltAt) < MaxAge
+// Stands says whether an answer the model gave (model) from inputs at
+// builtAt still answers what now digests to: the model chose them (a
+// fallback is asked again), from the same inputs, less than MaxAge ago.
+func Stands(model, inputs string, builtAt time.Time, digest string, now time.Time) bool {
+	return model != "" && inputs != "" && inputs == digest && now.Sub(builtAt) < MaxAge
 }

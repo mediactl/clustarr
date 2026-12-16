@@ -76,6 +76,9 @@ const (
 var prose = map[string]map[string]bool{
 	"iptvchannels":  {"name": true, "group": true},
 	"iptvproviders": {"device.friendlyName": true},
+	// A prompt is a person's words to a model.
+	"importlists":     {"llm.prompt": true},
+	"plexcollections": {"recommended.prompt": true},
 }
 
 // durationSuffixes end the name of a field that holds a Go duration.

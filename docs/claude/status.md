@@ -1000,9 +1000,19 @@ ImportList source `spec.recommendations` (each person's top picks the
 library lacks) and an optional `spec.collection` on any movie or series
 list, kept as Plex collections by the manager (§12; the ImportList CRD
 changed).
-**Not on kind, not rolled**: `agents.recommend.enabled` is false. Owed: the kind proof and the shared
-image roll. Music and books are phase 2. Record:
-`docs/superpowers/specs/2026-12-16-recommendations-design.md`, §10.
+Rolled to talos the same day (chart 0.6.36).
+**Replaced the same day (§14, owner: "Recommendations fall under two
+pre-existing categories: Collections and Import Lists").** The page, Add and
+Dismiss, the per-person ranking and `spec.recommendations` are gone, cold
+turkey. The pass now writes each person's history and candidates to
+`clustarr-recommend-history`. An ImportList `spec.llm` (prompt, users,
+grounded or freeform, limit, url/model, `secretRef` apiKey) is synced by
+the import agent. A PlexCollection `spec.recommended` (users, prompt, limit,
+url/model) has its `spec.members` chosen by the recommend agent and applied
+by the manager under `catalog-recommend`. Similar artists (ListenBrainz) and
+authors (Audnexus) are on the extended documents for music and book lists
+later. **Not on kind, not rolled.** Record:
+`docs/superpowers/specs/2026-12-16-recommendations-design.md`, §14.
 
 **Nothing is finished until it is proven end to end on a kind cluster.** Every
 phase from C onward lands its milestone's scenarios in `test/e2e` (real CRs,

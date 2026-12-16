@@ -137,13 +137,15 @@ message PlexCollection {
   // title is the collection's; empty for its id.
   string title = 3;
   PlexItemType item_type = 4;
-  // A collection is one of a filter, a list of members, or a TMDB
-  // collection.
+  // A collection is one of a filter, a list of members, a TMDB collection
+  // or recommended, whose members the manager writes: members is then
+  // output only.
   PlexFilter filter = 5;
   PlexSort sort = 6;
   optional int32 limit = 7;
   PlexMembers members = 8;
   PlexTmdbCollection tmdb_collection = 9;
+  PlexRecommended recommended = 16;
   // summary and sort_title, when set, are kept in Plex as set, an empty
   // one too; unset leaves Plex's own.
   optional string summary = 10;
@@ -202,6 +204,22 @@ message PlexMembers {
 
 message PlexTmdbCollection {
   int64 id = 1;
+}
+
+// PlexRecommended makes the collection the library's titles a language
+// model recommends to the named people from what they watched.
+message PlexRecommended {
+  // users are the plex.tv usernames whose history it is chosen from; empty
+  // is the server owner's.
+  repeated string users = 1;
+  // prompt steers the choice; empty, what they would most enjoy next.
+  string prompt = 2;
+  // limit is how many titles it holds at most, 1 to 100; unset is 20.
+  int32 limit = 3;
+  // url is the API server's root, without /v1; empty is the agent's default.
+  string url = 4;
+  // model is the model asked; empty is the agent's default.
+  string model = 5;
 }
 
 message PlexImage {

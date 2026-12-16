@@ -61,8 +61,8 @@ func TestAdmissionMatchesYieldableKinds(t *testing.T) {
 		"custom": func(s *catalogv1alpha1.ImportListSpec) {
 			s.Custom = &catalogv1alpha1.CustomList{URL: "http://c/l.json"}
 		},
-		"recommendations": func(s *catalogv1alpha1.ImportListSpec) {
-			s.Recommendations = &catalogv1alpha1.RecommendationsList{}
+		"llm": func(s *catalogv1alpha1.ImportListSpec) {
+			s.LLM = &catalogv1alpha1.LLMList{Prompt: "cozy mysteries"}
 		},
 		"letterboxd": func(s *catalogv1alpha1.ImportListSpec) {
 			s.Letterboxd = &catalogv1alpha1.LetterboxdList{URL: "https://letterboxd.com/official/list/top-250-animated-films/"}
@@ -181,7 +181,8 @@ func TestAdmissionTakesOnlyALetterboxdListsAddress(t *testing.T) {
 }
 
 // A list's collection holds its movies and series: a list that yields
-// neither is refused one, and a recommendations list's top is 1 to 12.
+// neither is refused one; an llm list's limit is 1 to 50, and only a
+// freeform one may ignore the history.
 func TestAdmissionHoldsACollectionToMoviesAndSeries(t *testing.T) {
 	c := requireEnvtest(t)
 	ctx := context.Background()
@@ -190,16 +191,22 @@ func TestAdmissionHoldsACollectionToMoviesAndSeries(t *testing.T) {
 		want string
 	}{
 		"films": {spec: catalogv1alpha1.ImportListSpec{
-			Kinds: []string{"movie"}, Recommendations: &catalogv1alpha1.RecommendationsList{Top: 12},
+			Kinds: []string{"movie"}, LLM: &catalogv1alpha1.LLMList{Prompt: "cozy mysteries", Limit: 50},
 			Collection: &catalogv1alpha1.ListCollection{Title: "Picks"},
 		}},
 		"albums": {spec: catalogv1alpha1.ImportListSpec{
 			Kinds: []string{"album"}, Custom: &catalogv1alpha1.CustomList{URL: "https://example.com/list.json"},
 			Collection: &catalogv1alpha1.ListCollection{},
 		}, want: "a collection holds the list's movies and series"},
-		"too many picks": {spec: catalogv1alpha1.ImportListSpec{
-			Kinds: []string{"series"}, Recommendations: &catalogv1alpha1.RecommendationsList{Top: 13},
-		}, want: "spec.recommendations.top"},
+		"too many titles": {spec: catalogv1alpha1.ImportListSpec{
+			Kinds: []string{"series"}, LLM: &catalogv1alpha1.LLMList{Prompt: "cozy mysteries", Limit: 51},
+		}, want: "spec.llm.limit"},
+		"grounded without history": {spec: catalogv1alpha1.ImportListSpec{
+			Kinds: []string{"movie"}, LLM: &catalogv1alpha1.LLMList{Prompt: "nineties thrillers", IgnoreHistory: true},
+		}, want: "ignoreHistory needs freeform"},
+		"freeform without history": {spec: catalogv1alpha1.ImportListSpec{
+			Kinds: []string{"movie"}, LLM: &catalogv1alpha1.LLMList{Prompt: "nineties thrillers", Freeform: true, IgnoreHistory: true},
+		}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			tc.spec.Defaults = catalogv1alpha1.ListDefaults{QualityProfileRef: "q", RootFolderRef: "r"}

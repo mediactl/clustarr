@@ -180,14 +180,26 @@ type LetterboxdList struct {
 	URL string `json:"url"`
 }
 
-// RecommendationsList adds what the recommendations engine picked for the
-// Plex server's people from what they watched (the recommendations design,
-// 2026-12-16, §12): each person's best picks the library lacks, less what
-// they dismissed. It yields movies and series. Creating one is the owner's
-// approval: a recommendation is never added but through such a list.
-type RecommendationsList struct {
-	// Users are the plex.tv usernames whose picks the list adds, matched
-	// without regard to case; empty adds everyone's.
+// LLMList adds the titles a language model answers a prompt with (the
+// recommendations design, 2026-12-16, §14), shown the watch history of the
+// Plex server's people. Grounded (the default), the model chooses from the
+// titles TMDB recommends beside what they watched that the library lacks,
+// and can name nothing else; freeform, it names titles of its own, and each
+// is looked up by title and year, one that is not found dropped. The model
+// is any OpenAI-compatible chat completions API: secretRef's apiKey, when
+// set, is its bearer token.
+// +kubebuilder:validation:XValidation:rule="!has(self.ignoreHistory) || !self.ignoreHistory || (has(self.freeform) && self.freeform)",message="ignoreHistory needs freeform: a grounded list chooses from what the history recommends"
+type LLMList struct {
+	// Prompt is what the list is for, in a sentence or a few: "cozy
+	// mysteries", "what we should watch on a family night".
+	// +required
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=4000
+	Prompt string `json:"prompt"`
+
+	// Users are the plex.tv usernames whose watch history the model is
+	// shown, merged, matched without regard to case; empty is the server
+	// owner's.
 	// +optional
 	// +listType=set
 	// +kubebuilder:validation:MaxItems=64
@@ -195,13 +207,34 @@ type RecommendationsList struct {
 	// +kubebuilder:validation:items:MaxLength=128
 	Users []string `json:"users,omitempty"`
 
-	// Top is how many of each person's picks of each kind the list adds,
-	// best first.
+	// Freeform lets the model name titles of its own rather than choose
+	// from those the history recommends.
 	// +optional
-	// +kubebuilder:default=3
+	Freeform bool `json:"freeform,omitempty"`
+
+	// IgnoreHistory shows a freeform model only the prompt.
+	// +optional
+	IgnoreHistory bool `json:"ignoreHistory,omitempty"`
+
+	// Limit is how many titles of each kind the list adds, best first.
+	// +optional
+	// +kubebuilder:default=10
 	// +kubebuilder:validation:Minimum=1
-	// +kubebuilder:validation:Maximum=12
-	Top int32 `json:"top,omitempty"`
+	// +kubebuilder:validation:Maximum=50
+	Limit int32 `json:"limit,omitempty"`
+
+	// URL is the API server's root, without /v1
+	// ("http://llama-swap.llama-swap.svc.cluster.local:8080"); empty is the
+	// import agent's default.
+	// +optional
+	// +kubebuilder:validation:MaxLength=512
+	// +kubebuilder:validation:Pattern=`^https?://`
+	URL string `json:"url,omitempty"`
+
+	// Model is the model asked; empty is the import agent's default.
+	// +optional
+	// +kubebuilder:validation:MaxLength=256
+	Model string `json:"model,omitempty"`
 }
 
 // ListCollection keeps a Plex collection of the list's titles that are in
@@ -421,7 +454,7 @@ type DeviceAuth struct {
 
 // ImportListSpec defines the desired state of ImportList.
 //
-// +kubebuilder:validation:XValidation:rule="(has(self.trakt) ? 1 : 0) + (has(self.plex) ? 1 : 0) + (has(self.tmdb) ? 1 : 0) + (has(self.mdblist) ? 1 : 0) + (has(self.stevenLu) ? 1 : 0) + (has(self.imdbCSV) ? 1 : 0) + (has(self.custom) ? 1 : 0) + (has(self.arr) ? 1 : 0) + (has(self.letterboxd) ? 1 : 0) + (has(self.recommendations) ? 1 : 0) == 1",message="exactly one of trakt, plex, tmdb, mdblist, stevenLu, imdbCSV, custom, arr, letterboxd or recommendations must be set"
+// +kubebuilder:validation:XValidation:rule="(has(self.trakt) ? 1 : 0) + (has(self.plex) ? 1 : 0) + (has(self.tmdb) ? 1 : 0) + (has(self.mdblist) ? 1 : 0) + (has(self.stevenLu) ? 1 : 0) + (has(self.imdbCSV) ? 1 : 0) + (has(self.custom) ? 1 : 0) + (has(self.arr) ? 1 : 0) + (has(self.letterboxd) ? 1 : 0) + (has(self.llm) ? 1 : 0) == 1",message="exactly one of trakt, plex, tmdb, mdblist, stevenLu, imdbCSV, custom, arr, letterboxd or llm must be set"
 //
 // A list may name only kinds its provider can yield (gap-fix ruling R-10):
 // such a list is refused at admission, not skipped at sync time. The table
@@ -432,7 +465,7 @@ type DeviceAuth struct {
 // +kubebuilder:validation:XValidation:rule="!(has(self.trakt) || has(self.plex) || has(self.tmdb) || has(self.mdblist) || has(self.imdbCSV)) || self.kinds.all(k, k == 'movie' || k == 'series')",message="trakt, plex, tmdb, mdblist and imdbCSV lists yield only movie and series"
 // +kubebuilder:validation:XValidation:rule="!has(self.stevenLu) || self.kinds.all(k, k == 'movie')",message="a stevenLu list yields only movie"
 // +kubebuilder:validation:XValidation:rule="!has(self.letterboxd) || self.kinds.all(k, k == 'movie')",message="a letterboxd list yields only movie"
-// +kubebuilder:validation:XValidation:rule="!has(self.recommendations) || self.kinds.all(k, k == 'movie' || k == 'series')",message="a recommendations list yields only movie and series"
+// +kubebuilder:validation:XValidation:rule="!has(self.llm) || self.kinds.all(k, k == 'movie' || k == 'series')",message="an llm list yields only movie and series"
 // +kubebuilder:validation:XValidation:rule="!has(self.collection) || self.kinds.exists(k, k == 'movie' || k == 'series')",message="a collection holds the list's movies and series, and the list yields neither"
 // +kubebuilder:validation:XValidation:rule="!has(self.arr) || self.kinds.all(k, self.arr.kind == 'clustarr' || (self.arr.kind == 'radarr' && k == 'movie') || (self.arr.kind == 'sonarr' && k == 'series') || (self.arr.kind == 'lidarr' && k == 'album') || (self.arr.kind == 'readarr' && (k == 'book' || k == 'audiobook')))",message="an arr list yields only its instance's kinds: radarr movie, sonarr series, lidarr album, readarr book or audiobook, clustarr any"
 type ImportListSpec struct {
@@ -499,10 +532,10 @@ type ImportListSpec struct {
 	// +optional
 	Letterboxd *LetterboxdList `json:"letterboxd,omitempty"`
 
-	// Recommendations adds what the recommendations engine picked for the
-	// Plex server's people that the library lacks.
+	// LLM adds the titles a language model answers a prompt with, shown
+	// the watch history of the Plex server's people.
 	// +optional
-	Recommendations *RecommendationsList `json:"recommendations,omitempty"`
+	LLM *LLMList `json:"llm,omitempty"`
 
 	// Defaults are applied to every catalog item this list adds.
 	// +required

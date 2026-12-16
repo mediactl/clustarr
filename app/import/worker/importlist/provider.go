@@ -37,12 +37,13 @@ import (
 	"github.com/mediactl/clustarr/pkg/importlist/custom"
 	"github.com/mediactl/clustarr/pkg/importlist/imdbcsv"
 	"github.com/mediactl/clustarr/pkg/importlist/letterboxd"
+	importllm "github.com/mediactl/clustarr/pkg/importlist/llm"
 	"github.com/mediactl/clustarr/pkg/importlist/mdblist"
-	"github.com/mediactl/clustarr/pkg/importlist/picks"
 	"github.com/mediactl/clustarr/pkg/importlist/plex"
 	"github.com/mediactl/clustarr/pkg/importlist/stevenlu"
 	"github.com/mediactl/clustarr/pkg/importlist/tmdb"
 	"github.com/mediactl/clustarr/pkg/importlist/trakt"
+	"github.com/mediactl/clustarr/pkg/llm"
 )
 
 // readSecret returns ref's data in namespace ns, or an empty map when ref is
@@ -109,9 +110,24 @@ type ProviderOptions struct {
 	// LetterboxdBaseURL overrides letterboxd.com, for tests.
 	LetterboxdBaseURL string
 
-	// Recommendations are the people's picks a recommendations list reads:
-	// clustarr-recommend and clustarr-recommend-dismissed.
-	Recommendations picks.Source
+	// LLM is what an llm list needs: the agent's default model, the
+	// people's histories, the metadata search and a store for its answers;
+	// nil refuses an llm list.
+	LLM *LLMOptions
+}
+
+// LLMOptions are an llm list's, as the agent wires them.
+type LLMOptions struct {
+	// URL and Model are the default model: an OpenAI-compatible server's
+	// root, without /v1, and the model asked there.
+	URL, Model string
+	// HTTP asks the model; it carries the long timeout a cold model load
+	// needs.
+	HTTP      *http.Client
+	Histories importllm.Histories
+	Search    importllm.Search
+	// Store is a list's answer store for kind; nil keeps none.
+	Store func(il *catalogv1alpha1.ImportList, kind commonv1.MediaKind) importllm.Store
 }
 
 // BuildProvider is pkg/importlist/config.go:112-115's "wiring a Config to a
@@ -254,14 +270,41 @@ func BuildProvider(
 		}
 		return letterboxd.New(name, pkgimportlist.LetterboxdConfig{URL: spec.Letterboxd.URL}, lbOpts...)
 
-	case spec.Recommendations != nil:
-		if opts.Recommendations == nil {
-			return nil, errors.New("importlist: a recommendations list reads the bus, which this agent has none of")
+	case spec.LLM != nil:
+		o := opts.LLM
+		if o == nil {
+			return nil, errors.New("importlist: an llm list reads the bus, which this agent has none of")
 		}
-		r := spec.Recommendations
-		list, err := picks.New(name, kind, pkgimportlist.RecommendationsConfig{Users: r.Users, Top: int(r.Top)}, opts.Recommendations)
+		cfg := pkgimportlist.LLMConfig{
+			Prompt: spec.LLM.Prompt, Users: spec.LLM.Users, Freeform: spec.LLM.Freeform,
+			IgnoreHistory: spec.LLM.IgnoreHistory, Limit: int(spec.LLM.Limit),
+			URL: spec.LLM.URL, Model: spec.LLM.Model,
+		}
+		if cfg.URL == "" {
+			cfg.URL = o.URL
+		}
+		if cfg.Model == "" {
+			cfg.Model = o.Model
+		}
+		if cfg.URL == "" || cfg.Model == "" {
+			return nil, errors.New("importlist: an llm list needs a model: set spec.llm.url and spec.llm.model, or the chart's agents.import.llm")
+		}
+		secret, err := readSecret(ctx, c, il.Namespace, spec.SecretRef)
 		if err != nil {
-			return nil, wrapUnsupportedKind(err, picks.ErrUnsupportedKind)
+			return nil, err
+		}
+		hc := o.HTTP
+		if hc == nil {
+			hc = httpClient
+		}
+		model := &llm.Client{BaseURL: cfg.URL, Model: cfg.Model, APIKey: string(secret["apiKey"]), HTTP: hc}
+		var store importllm.Store
+		if o.Store != nil {
+			store = o.Store(il, kind)
+		}
+		list, err := importllm.New(name, kind, cfg, model, o.Histories, o.Search, store)
+		if err != nil {
+			return nil, wrapUnsupportedKind(err, importllm.ErrUnsupportedKind)
 		}
 		return list, nil
 

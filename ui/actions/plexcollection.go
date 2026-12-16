@@ -30,6 +30,7 @@ import (
 	"golang.org/x/text/transform"
 	"golang.org/x/text/unicode/norm"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/fieldmaskpb"
 
 	"github.com/mediactl/clustarr/pkg/data/pb"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
@@ -86,12 +87,29 @@ func (a *Actions) UpdatePlexCollection(ctx context.Context, name string, generat
 	msg := proto.Clone(c).(*pb.PlexCollection)
 	msg.Id, msg.Generation = name, generation
 	_, err := ask(ctx, a, "UpdatePlexCollection", plexCollectionService, func(ctx context.Context, s pb.PlexCollectionServiceClient) (*pb.PlexCollection, error) {
-		return s.UpdatePlexCollection(ctx, &pb.UpdatePlexCollectionRequest{PlexCollection: msg})
+		return s.UpdatePlexCollection(ctx, &pb.UpdatePlexCollectionRequest{PlexCollection: msg, UpdateMask: updateMaskOf(msg)})
 	})
 	if err == nil {
 		logging.FromContext(ctx).Info("ui action: collection updated", "name", name)
 	}
 	return err
+}
+
+// recommendedMask is every setting of a recommended collection but its
+// members, which the manager writes: an update that names these leaves
+// them as they stand, where one that named none would clear them.
+var recommendedMask = []string{
+	"library", "title", "item_type", "filter", "sort", "limit", "tmdb_collection", "recommended",
+	"summary", "sort_title", "poster", "background", "settings", "visibility",
+}
+
+// updateMaskOf is the settings an update of c writes: all of them, but for
+// a recommended collection, whose members are never the ui's.
+func updateMaskOf(c *pb.PlexCollection) *fieldmaskpb.FieldMask {
+	if c.GetRecommended() == nil {
+		return nil
+	}
+	return &fieldmaskpb.FieldMask{Paths: recommendedMask}
 }
 
 // DeletePlexCollection deletes a PlexCollection; cluster-plex's finalizer

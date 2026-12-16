@@ -28,8 +28,9 @@ const (
 	// HalfLife is how fast a watch's weight fades: a title watched 60 days
 	// ago counts half as much as one watched today.
 	HalfLife = 60 * 24 * time.Hour
-	// MaxCandidates is how many of each shelf the model is shown.
-	MaxCandidates = 40
+	// MaxCandidates is how many of each shelf a person's history keeps: a
+	// recommended collection of up to 100 chooses among the library's own.
+	MaxCandidates = 100
 	// MaxRecent is how many recent titles the model is shown.
 	MaxRecent = 30
 	// MaxBecause is how many watched titles a candidate names.
@@ -56,12 +57,12 @@ type Source struct {
 type Owned func(kind Kind, tmdbID int64) bool
 
 // Candidates merges the similar titles of what a person watched into
-// candidates, dropping what they dismissed and what they watched, and
+// candidates, dropping what they watched, and
 // marking InLibrary what the library holds; each is scored by how many
 // watched titles recommend it and how recently those were watched. The
 // best MaxCandidates of each shelf, in Shelves' kind order with the
 // library's own after the rest of a kind, best first.
-func Candidates(now time.Time, sources []Source, owned Owned, dismissed map[string]bool) []Candidate {
+func Candidates(now time.Time, sources []Source, owned Owned) []Candidate {
 	watched := map[string]bool{}
 	for _, s := range sources {
 		watched[Key(s.Watched.Kind, s.Watched.TmdbID)] = true
@@ -79,7 +80,7 @@ func Candidates(now time.Time, sources []Source, owned Owned, dismissed map[stri
 				continue
 			}
 			k := Key(s.Watched.Kind, sim.TmdbID)
-			if watched[k] || dismissed[k] {
+			if watched[k] {
 				continue
 			}
 			a := byKey[k]

@@ -3065,15 +3065,15 @@ var schemaYAML = typed.YAMLObject(`types:
     - name: listed
       type:
         namedType: com.github.mediactl.clustarr.api.catalog.v1alpha1.ListedMetadata
+    - name: llm
+      type:
+        namedType: com.github.mediactl.clustarr.api.catalog.v1alpha1.LLMList
     - name: mdblist
       type:
         namedType: com.github.mediactl.clustarr.api.catalog.v1alpha1.MdbList
     - name: plex
       type:
         namedType: com.github.mediactl.clustarr.api.catalog.v1alpha1.PlexWatchlist
-    - name: recommendations
-      type:
-        namedType: com.github.mediactl.clustarr.api.catalog.v1alpha1.RecommendationsList
     - name: refreshInterval
       type:
         namedType: io.k8s.apimachinery.pkg.apis.meta.v1.Duration
@@ -3320,6 +3320,34 @@ var schemaYAML = typed.YAMLObject(`types:
     - name: volume
       type:
         scalar: string
+- name: com.github.mediactl.clustarr.api.catalog.v1alpha1.LLMList
+  map:
+    fields:
+    - name: freeform
+      type:
+        scalar: boolean
+    - name: ignoreHistory
+      type:
+        scalar: boolean
+    - name: limit
+      type:
+        scalar: numeric
+      default: 10
+    - name: model
+      type:
+        scalar: string
+    - name: prompt
+      type:
+        scalar: string
+    - name: url
+      type:
+        scalar: string
+    - name: users
+      type:
+        list:
+          elementType:
+            scalar: string
+          elementRelationship: associative
 - name: com.github.mediactl.clustarr.api.catalog.v1alpha1.LetterboxdList
   map:
     fields:
@@ -4657,6 +4685,9 @@ var schemaYAML = typed.YAMLObject(`types:
     - name: poster
       type:
         namedType: com.github.mediactl.clustarr.api.catalog.v1alpha1.PlexImage
+    - name: recommended
+      type:
+        namedType: com.github.mediactl.clustarr.api.catalog.v1alpha1.PlexRecommended
     - name: settings
       type:
         namedType: com.github.mediactl.clustarr.api.catalog.v1alpha1.PlexCollectionSettings
@@ -5039,6 +5070,28 @@ var schemaYAML = typed.YAMLObject(`types:
           elementRelationship: atomic
 - name: com.github.mediactl.clustarr.api.catalog.v1alpha1.PlexOperator
   scalar: string
+- name: com.github.mediactl.clustarr.api.catalog.v1alpha1.PlexRecommended
+  map:
+    fields:
+    - name: limit
+      type:
+        scalar: numeric
+      default: 20
+    - name: model
+      type:
+        scalar: string
+    - name: prompt
+      type:
+        scalar: string
+    - name: url
+      type:
+        scalar: string
+    - name: users
+      type:
+        list:
+          elementType:
+            scalar: string
+          elementRelationship: associative
 - name: com.github.mediactl.clustarr.api.catalog.v1alpha1.PlexRestrictions
   map:
     fields:
@@ -5566,19 +5619,6 @@ var schemaYAML = typed.YAMLObject(`types:
         scalar: numeric
 - name: com.github.mediactl.clustarr.api.catalog.v1alpha1.RatingSource
   scalar: string
-- name: com.github.mediactl.clustarr.api.catalog.v1alpha1.RecommendationsList
-  map:
-    fields:
-    - name: top
-      type:
-        scalar: numeric
-      default: 3
-    - name: users
-      type:
-        list:
-          elementType:
-            scalar: string
-          elementRelationship: associative
 - name: com.github.mediactl.clustarr.api.catalog.v1alpha1.RecycleBin
   map:
     fields:

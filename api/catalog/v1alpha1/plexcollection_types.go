@@ -231,6 +231,52 @@ type PlexTMDBCollection struct {
 	ID int64 `json:"id"`
 }
 
+// PlexRecommended makes the collection the titles of the library that a
+// language model recommends to the named people from their watch history
+// (the recommendations design, 2026-12-16, §14): chosen among those TMDB
+// recommends beside what they watched, of the collection's item type, that
+// they have not watched, in the collection's library. The manager has the
+// recommend agent ask the model whenever their history or this spec
+// changes, and writes the answer as the collection's members under its own
+// field manager: declare a recommended collection without members. In
+// Plex it is a normal collection.
+type PlexRecommended struct {
+	// Users are the plex.tv usernames whose watch history it is chosen
+	// from, merged, matched without regard to case; empty is the server
+	// owner's.
+	// +optional
+	// +listType=set
+	// +kubebuilder:validation:MaxItems=64
+	// +kubebuilder:validation:items:MinLength=1
+	// +kubebuilder:validation:items:MaxLength=128
+	Users []string `json:"users,omitempty"`
+
+	// Prompt steers the choice: "lighter things for a weeknight". Absent,
+	// the model picks what they would most enjoy next.
+	// +optional
+	// +kubebuilder:validation:MaxLength=4000
+	Prompt string `json:"prompt,omitempty"`
+
+	// Limit is how many titles the collection holds at most, best first.
+	// +optional
+	// +kubebuilder:default=20
+	// +kubebuilder:validation:Minimum=1
+	// +kubebuilder:validation:Maximum=100
+	Limit int32 `json:"limit,omitempty"`
+
+	// URL is the OpenAI-compatible API server's root, without /v1; empty
+	// is the recommend agent's default.
+	// +optional
+	// +kubebuilder:validation:MaxLength=512
+	// +kubebuilder:validation:Pattern=`^https?://`
+	URL string `json:"url,omitempty"`
+
+	// Model is the model asked; empty is the recommend agent's default.
+	// +optional
+	// +kubebuilder:validation:MaxLength=256
+	Model string `json:"model,omitempty"`
+}
+
 // PlexImage is an image cluster-plex fetches and uploads to Plex: https
 // on a public host, or anything under clustarr UI's own /art/.
 type PlexImage struct {
@@ -257,10 +303,11 @@ type PlexVisibility struct {
 }
 
 // PlexCollectionSpec is a Plex collection.
-// +kubebuilder:validation:XValidation:rule="(has(self.filter) ? 1 : 0) + (has(self.members) ? 1 : 0) + (has(self.tmdbCollection) ? 1 : 0) == 1",message="a collection is exactly one of smart (filter), normal (members) and a TMDB collection's (tmdbCollection)"
-// +kubebuilder:validation:XValidation:rule="has(self.filter) == has(oldSelf.filter) && has(self.members) == has(oldSelf.members) && has(self.tmdbCollection) == has(oldSelf.tmdbCollection)",message="a collection cannot change between smart, normal and a TMDB collection's"
+// +kubebuilder:validation:XValidation:rule="(has(self.filter) ? 1 : 0) + (has(self.tmdbCollection) ? 1 : 0) + (has(self.recommended) ? 1 : (has(self.members) ? 1 : 0)) == 1",message="a collection is exactly one of smart (filter), normal (members), a TMDB collection's (tmdbCollection) and recommended, whose members the manager writes"
+// +kubebuilder:validation:XValidation:rule="has(self.filter) == has(oldSelf.filter) && has(self.tmdbCollection) == has(oldSelf.tmdbCollection) && has(self.recommended) == has(oldSelf.recommended) && (has(self.recommended) || has(self.members) == has(oldSelf.members))",message="a collection cannot change between smart, normal, a TMDB collection's and recommended"
 // +kubebuilder:validation:XValidation:rule="!has(self.members) || self.itemType in ['movie', 'show']",message="a normal collection holds movies or shows"
 // +kubebuilder:validation:XValidation:rule="!has(self.tmdbCollection) || self.itemType == 'movie'",message="a TMDB collection holds movies"
+// +kubebuilder:validation:XValidation:rule="!has(self.recommended) || self.itemType in ['movie', 'show']",message="a recommended collection holds movies or shows"
 // +kubebuilder:validation:XValidation:rule="has(self.title) || has(self.tmdbCollection)",message="title is required, except on a TMDB collection, which takes TMDB's"
 // +kubebuilder:validation:XValidation:rule="(!has(self.sort) && !has(self.limit)) || has(self.filter)",message="sort and limit belong to a smart collection"
 // +kubebuilder:validation:XValidation:rule="!has(self.settings) || !has(self.settings.order) || !has(self.filter)",message="settings.order belongs to a normal or TMDB collection; a smart one is ordered by its sort"
@@ -300,6 +347,11 @@ type PlexCollectionSpec struct {
 	// TMDBCollection makes the collection a TMDB collection's.
 	// +optional
 	TMDBCollection *PlexTMDBCollection `json:"tmdbCollection,omitempty"`
+
+	// Recommended makes the collection the library's titles a language
+	// model recommends to the named people from what they watched.
+	// +optional
+	Recommended *PlexRecommended `json:"recommended,omitempty"`
 
 	// Summary is the collection's summary; absent keeps Plex's.
 	// +optional

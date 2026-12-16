@@ -599,6 +599,12 @@ templ formControl(c forms.Control) {
 				@textarea.Textarea(textarea.Props{ID: controlID(c.Name), Name: c.Name, Value: strings.Join(c.Lines, "\n"), Rows: 3, Placeholder: "one per line", Attributes: entryAttrs(c.Entry)})
 				@fieldHelp(c)
 			}
+		case forms.ControlTextarea:
+			@field.Field(field.Props{Class: "@xl/modal:col-span-2", Attributes: fieldAttrs(c.When)}) {
+				@fieldLabel(c, controlID(c.Name))
+				@textarea.Textarea(textarea.Props{ID: controlID(c.Name), Name: c.Name, Value: c.Value, Rows: 4, Placeholder: c.Placeholder, Attributes: utils.MergeAttributes(entryAttrs(c.Entry), templ.Attributes{"required": c.Required})})
+				@fieldHelp(c)
+			}
 		case forms.ControlCheckbox:
 			// A boolean is a switch (2026-11-28, the Liquid Glass redesign):
 			// its label leading, the switch trailing, and its help under the

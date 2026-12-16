@@ -53,6 +53,7 @@ func newListWorker(c client.Client, api client.Reader, bus events.Bus, o Options
 	w := importlist.NewWorker(c, bus)
 	w.APIReader = api
 	w.TraktBaseURL = o.TraktBaseURL
+	w.LLMURL, w.LLMModel = o.LLMURL, o.LLMModel
 	w.PlexBaseURL = o.PlexBaseURL
 	return w
 }

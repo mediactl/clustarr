@@ -55,3 +55,12 @@ func SnapshotKey(listUID string, chunk int) string {
 func LetterboxdFilmsKey(listUID string) string {
 	return "letterboxd." + events.KVKeyToken(listUID)
 }
+
+// LLMAnswerKey is the events.BucketImportList key an llm list's last answer
+// of kind is kept at (pkg/importlist/llm.Store): "llm-<kind>.<token>". Two
+// segments, the first neither "snapshot" nor a namespace an [ItemsKey]
+// could start with three segments from, and its value has no "list", so
+// the ImportList controller's snapshot watch passes it by.
+func LLMAnswerKey(listUID, kind string) string {
+	return "llm-" + events.KVKeyToken(kind) + "." + events.KVKeyToken(listUID)
+}

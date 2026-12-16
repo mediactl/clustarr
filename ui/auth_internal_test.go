@@ -94,7 +94,7 @@ func TestAccessFor(t *testing.T) {
 		"/opds":        accessOPDS, "/opds/comics": accessOPDS, "/opdsx": accessAdmin,
 		"/settings/account": accessSignedIn, "/settings/account/password/reset": accessSignedIn,
 		"/settings/accountx": accessAdmin, "/settings/rootfolders": accessAdmin, "/account": accessAdmin,
-		"/recommended": accessSignedIn, "/recommended/dismiss": accessSignedIn, "/recommendedx": accessAdmin,
+		"/recommended": accessAdmin,
 	} {
 		assert.Equal(t, want, accessFor(path), path)
 	}
@@ -364,7 +364,6 @@ func TestTheAccountPageIsASettingsPage(t *testing.T) {
 	assert.Contains(t, body, "<title>Account · Clustarr</title>")
 	assert.Contains(t, body, `aria-label="Back to Settings"`, "one step back is Settings")
 	assert.Contains(t, body, `data-account-role="admin"`)
-	assert.NotContains(t, body, "data-account-recommended", "an admin's recommendations are a row of the sidebar")
 	for _, want := range []string{
 		`data-settings-group="Plex account"`, `data-settings-group="Reader app"`, `data-account-user="boss"`,
 		"http://example.com/opds", auth.AppPassword(testOPDSKey, 1, 2),
@@ -382,8 +381,6 @@ func TestTheAccountPageIsASettingsPage(t *testing.T) {
 	assert.NotContains(t, body, `href="/settings"`, "and leads to no page they may not open")
 	assert.Contains(t, body, "data-auth")
 	assert.Contains(t, body, `data-account-role="reader"`)
-	assert.Contains(t, body, `data-account-recommended`)
-	assert.Contains(t, body, `href="/recommended"`)
 	assert.Contains(t, body, `data-settings-group="Reader app"`)
 	assert.Contains(t, body, auth.AppPassword(testOPDSKey, 2, 0))
 	assert.Contains(t, body, `action="/settings/account/password/reset"`)

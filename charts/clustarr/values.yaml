@@ -1344,26 +1344,20 @@ agents:
     nodeSelector: {}
     tolerations: []
     affinity: {}
-  # Recommendations for each Plex user (the recommendations design,
-  # 2026-12-16): every `every` the manager reads Plex's watch history and
-  # gathers the titles TMDB recommends beside what each person watched that
-  # the library lacks; this agent has an OpenAI-compatible server rank and
-  # explain them. People see theirs at /recommended in the ui; nothing is
-  # grabbed from there. Off by default; needs manager.plexUsers and
+  # Recommendations (the recommendations design, 2026-12-16, §14): every
+  # `every` the manager reads Plex's watch history and writes each person's
+  # recent titles and the titles TMDB recommends beside them; an ImportList
+  # with spec.llm asks a model for titles to add from them, and a
+  # PlexCollection with spec.recommended has this agent choose its members
+  # from the library. Off by default; needs manager.plexUsers and
   # manager.data. One replica; it reads no Kubernetes object.
   recommend:
     enabled: false
-    # every is the manager's pass period (a Go duration); each pass re-ranks
-    # everyone on the model (owner, 2026-12-16: "A day is much too long").
+    # every is the manager's pass period (a Go duration).
     every: 6h
-    # collections keeps each person's picks from what the library already
-    # holds (titles they have not watched) as a "Recommended for <name>"
-    # PlexCollection in each section those are in, refreshed with every
-    # build. Every user of a section sees each one. promote lists where
-    # they are promoted: libraryRecommended, home, friendsHome.
-    collections:
-      enabled: false
-      promote: [libraryRecommended]
+    # llm is the OpenAI-compatible model a recommended collection or an
+    # llm import list asks unless it names its own; the import agent gets
+    # it too.
     llm:
       # url is the server's root, without /v1.
       url: http://llama-swap.llama-swap.svc.cluster.local:8080

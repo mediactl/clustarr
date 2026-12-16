@@ -125,8 +125,8 @@ const (
 	// (ADR-0028, the data service design §7.2). It lies inside
 	// FilterWorkCatalog, so the stream is unchanged.
 	FilterCatalogTrailers = "clustarr.work.catalog.trailers.>"
-	// FilterCatalogRecommend is the recommendation builds the manager's
-	// pass queues for the recommend agent (spec 2026-12-16). It lies
+	// FilterCatalogRecommend is the recommended collections' questions the
+	// manager queues for the recommend agent (spec 2026-12-16). It lies
 	// inside FilterWorkCatalog, so the stream is unchanged.
 	FilterCatalogRecommend = "clustarr.work.catalog.recommend.>"
 	// FilterImportRecycle is the recycle-bin sweep the manager queues
@@ -162,8 +162,8 @@ const (
 	// ConsumerTrailers is the trailers agent's: one item's trailer looked
 	// at, or a gone item's removed.
 	ConsumerTrailers = "trailers-look"
-	// ConsumerRecommend is the recommend agent's: one person's
-	// recommendations ranked by the model and written to
+	// ConsumerRecommend is the recommend agent's: one recommended
+	// collection's picks chosen by the model and written to
 	// clustarr-recommend.
 	ConsumerRecommend = "recommend-build"
 	// ConsumerCatalogSegmentsPlan is catalog's; ConsumerMarkersAnalyze
@@ -203,14 +203,16 @@ const (
 	// (pkg/trailers), keyed by kind and uid. The trailers agent is its only
 	// writer; the ui's Plex provider reads it.
 	BucketTrailers = "clustarr-trailers"
-	// BucketRecommend holds each person's recommendations
-	// (pkg/recommend.Picks), keyed by plex.tv account id. The recommend
-	// agent is its only writer; the data service reads it for the ui.
+	// BucketRecommend holds each recommended PlexCollection's picks
+	// (pkg/recommend.Picks), keyed by the collection's UID (the
+	// recommendations design, §14). The recommend agent writes it; the ui's
+	// Plex provider reads it.
 	BucketRecommend = "clustarr-recommend"
-	// BucketRecommendDismissed holds each person's dismissed titles
-	// (pkg/recommend.Dismissed), keyed by plex.tv account id. The data
-	// service is its only writer; the manager's pass reads it.
-	BucketRecommendDismissed = "clustarr-recommend-dismissed"
+	// BucketRecommendHistory holds each person's watch history and
+	// candidates (pkg/recommend.History), keyed by plex.tv account id. The
+	// manager's pass writes it; llm lists and recommended collections read
+	// it.
+	BucketRecommendHistory = "clustarr-recommend-history"
 	// BucketMediux caches MediUX's answers -- a show's or film's sets, the
 	// id mappings and the daily content list -- so a library is matched
 	// with one request per item a week at most
@@ -759,11 +761,11 @@ func WorkTrailerLookSubject(kind, itemUID string) string {
 	return "clustarr.work.catalog.trailers.look." + tok(kind) + "." + tok(itemUID)
 }
 
-// WorkRecommendSubject builds clustarr.work.catalog.recommend.build.<account>:
-// rank one person's candidates (pkg/recommend.Task), consumed by the
-// recommend agent's ConsumerRecommend.
-func WorkRecommendSubject(account string) string {
-	return "clustarr.work.catalog.recommend.build." + tok(account)
+// WorkRecommendSubject builds clustarr.work.catalog.recommend.build.<uid>:
+// choose one recommended collection's members (pkg/recommend.Task),
+// consumed by the recommend agent's ConsumerRecommend.
+func WorkRecommendSubject(collection string) string {
+	return "clustarr.work.catalog.recommend.build." + tok(collection)
 }
 
 // WorkTrailerForgetSubject builds

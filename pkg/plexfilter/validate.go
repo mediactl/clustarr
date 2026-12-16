@@ -60,16 +60,18 @@ func Validate(c *pb.PlexCollection) error {
 	}
 
 	forms := 0
-	for _, has := range []bool{c.GetFilter() != nil, c.GetMembers() != nil, c.GetTmdbCollection() != nil} {
+	// A recommended collection's members are the manager's: it is not a
+	// normal collection for having them.
+	for _, has := range []bool{c.GetFilter() != nil, c.GetMembers() != nil || c.GetRecommended() != nil, c.GetTmdbCollection() != nil} {
 		if has {
 			forms++
 		}
 	}
 	switch {
 	case forms > 1:
-		fail("filter, members and tmdbCollection", "a collection is exactly one of smart (filter), normal (members) and a TMDB collection's (tmdbCollection)")
+		fail("filter, members, tmdbCollection and recommended", "a collection is exactly one of smart (filter), normal (members), a TMDB collection's (tmdbCollection) and recommended")
 	case forms == 0:
-		fail("filter, members or tmdbCollection", "a collection needs a filter, members or a TMDB collection")
+		fail("filter, members, tmdbCollection or recommended", "a collection needs a filter, members, a TMDB collection or recommended")
 	}
 	if tmdb := c.GetTmdbCollection(); tmdb != nil {
 		if tmdb.GetId() < 1 {
@@ -77,6 +79,14 @@ func Validate(c *pb.PlexCollection) error {
 		}
 		if t != pb.PlexItemType_PLEX_ITEM_TYPE_MOVIE {
 			fail("tmdbCollection", "a TMDB collection holds movies, not %ss", Word(t))
+		}
+	}
+	if r := c.GetRecommended(); r != nil {
+		if t != pb.PlexItemType_PLEX_ITEM_TYPE_MOVIE && t != pb.PlexItemType_PLEX_ITEM_TYPE_SHOW {
+			fail("recommended", "a recommended collection holds movies or shows, not %ss", Word(t))
+		}
+		if r.GetLimit() < 0 || r.GetLimit() > 100 {
+			fail("recommended.limit", "is a number from 1 to 100")
 		}
 	}
 	if c.GetFilter() != nil {
@@ -94,7 +104,7 @@ func Validate(c *pb.PlexCollection) error {
 	if c.Limit != nil && c.GetLimit() < 1 {
 		fail("limit", "must be at least 1")
 	}
-	if c.GetMembers() != nil {
+	if c.GetMembers() != nil && c.GetRecommended() == nil {
 		validateMembers(t, c.GetMembers(), fail)
 	}
 	if s := c.GetSettings(); s != nil {

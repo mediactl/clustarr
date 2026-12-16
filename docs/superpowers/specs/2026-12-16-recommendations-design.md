@@ -334,3 +334,119 @@ collection as well".
   untitled collection is dropped.
 - **Rollout.** The ImportList CRD changed and must be applied before a
   manager that writes these fields.
+
+## 13. Phase 2: music, audiobooks, books and comics (2026-12-16)
+
+Owner, 2026-12-16: "Continue with the posters, music + books, skip
+unchanged history for person"; asked which reading signal to use, "Audiobooks
++ OPDS"; told that talos has no Plex music section and no finished
+audiobook listen, "Build all, signals later".
+
+**What is recommended.** People, not titles: musical artists and authors.
+Neither ListenBrainz nor Audible names similar albums or books, only similar
+artists and authors, so a pick is an artist or an author, and "Add" opens
+Add New's artist or author search.
+
+**Similar sources** (each folded into the item's extended document by the
+metadata gateway's `enrich`, before the cache write, like the series'
+TMDB extras):
+- **Artist:** ListenBrainz's similar artists (keyless), by the Artist's
+  MusicBrainz id (`labs.api.listenbrainz.org/similar-artists/json`, the
+  session-based 7,500-day algorithm; verified 2026-12-16: 100 artists with
+  their MBIDs for Radiohead). A new supplementary MetadataProvider type
+  `listenbrainz`, with its own limiter. `extended.Similar.MBArtistID`.
+- **Author:** Audible's similar authors through Audnexus. An Author with an
+  ASIN has them on its own record; an Open Library author is found on
+  Audnexus by name (`/authors?name=`, the exact name only) and its record's
+  list taken. `extended.Similar.ASIN`.
+- Artist schema 10 and Author schema 10 refresh each once.
+
+**What a person read or heard:**
+- **Plex plays** of a track (a music or audiobook section): the track's
+  artist (Plex's grandparent) is found by name, as an Artist first, else an
+  Author. Plex reads both sections through the NFO agent, so no guid joins
+  them.
+- **OPDS downloads** (new): `/opds/files/{id}` and a comic's first page
+  record the file's Book or Issue under the reader's Plex account, through
+  the data service, in `clustarr-recommend-read` (newest 500 per person).
+  A Book counts for its Author; an Issue counts for each library Author named
+  among its writer credits. Comic series are not recommended: no source
+  names a similar comic.
+
+**Picks.** Kinds `artist` and `author`, keyed `artist:<mbid>` and
+`author:<asin>`; shelves for each outside and inside the library. A
+candidate the person heard or read (by library uid) is dropped. The
+"Recommended for" collections and the recommendations import list stay
+movies and TV: Plex knows neither NFO item by a guid clustarr could place.
+
+## 14. Recommendations are an import list and a collection (2026-12-16)
+
+Owner, 2026-12-16: "We don't need a whole new section for recommendations.
+Recommendations fall under two pre-existing categories: Collections and
+Import Lists ... Create an import list type that allows receiving responses
+from an LLM/API from a prompt with history etc; create a collection type that
+adds a Plex collection of recommended existing media. This should be more
+flexible and follow existing patterns." Asked, the owner chose:
+- **Replace** what §4.4 and §§10-12 built: the Recommended page, Add and
+  Dismiss, the per-person ranking task, the `recommendations` list type and
+  the automatic "Recommended for <name>" collections all go, with no
+  migration (cold turkey). `spec.collection` on any list stays.
+- **Both grounded and freeform**, chosen per list.
+- **The model on each resource**: `url`, `model` and the list's `secretRef`,
+  with the chart's default URL and model so most resources set only a prompt.
+
+This section supersedes §4.1's task, §4.2's picks record, §4.4, §11 and §12;
+§5, §13's similar sources and the LLM client stand.
+
+**History** *(call)*. The manager's pass (§4.1) stays, every 6 hours on the
+lease holder, but publishes no task. For each person it writes one record to
+a new KV bucket, `clustarr-recommend-history`, keyed by plex.tv account:
+their username, their recent titles (kind, title, year, ids, newest first)
+and their candidates exactly as §4.1 builds them (each with `inLibrary`,
+`because`, score and poster). Any consumer reads it; none asks Plex. §13's
+music and reading signals land in this record.
+
+**ImportList `spec.llm`** (a new list type, one of the union like `trakt` or
+`custom`), synced by the import agent like every other list:
+- `prompt` (required): what the person wants, e.g. "cozy mysteries".
+- `users`: whose history the model is shown, by plex.tv username; empty is
+  the server owner. Their histories are merged.
+- `freeform`: false (the default) is **grounded**: the model chooses and
+  orders from the candidates the library lacks, and cannot name anything
+  else. True: the model is shown the prompt and the history and names titles
+  of its own; each is resolved through the metadata search RPC by title and
+  year, and one that does not resolve is dropped.
+- `ignoreHistory` (freeform only): the model sees only the prompt ("the best
+  thrillers of the nineties").
+- `limit`: titles per kind per sync (default 10, at most 50).
+- `url`, `model`: empty is the import agent's defaults (the chart's
+  `agents.import.llm`); `secretRef` key `apiKey` is a bearer token.
+- Kinds: movie and series. *(call)* An answer is kept per list and kind with
+  the digest of what the model was shown (§10's skip): an unchanged
+  history and prompt is not asked again within 7 days.
+
+**PlexCollection `spec.recommended`** (a fourth kind of collection beside
+`filter`, `members` and `tmdbCollection`; movie or show; immutable like the
+others): titles **already in the library** that the named people have not
+watched, chosen by the model.
+- `users`, `prompt` (optional: absent is "what they would enjoy next"),
+  `limit` (default 20, at most 100), `url`, `model`, `secretRef`.
+- The manager's keeper builds a ranking task for each such collection
+  whenever its people's history or its spec changes, from their in-library
+  candidates of the collection's kind; the recommend agent ranks it with
+  the prompt and writes the picks to `clustarr-recommend` under the
+  collection's UID.
+- *(call)* The manager writes the answer as the collection's
+  `spec.members`, under its own field manager (server-side apply), the
+  picks it can find in the collection's library, best first; whoever
+  declared the collection never sends `members`. cluster-plex sees a
+  normal collection and needs no change. A collection with `recommended`
+  may carry `members` and may gain or lose them; one whose people have no
+  candidates in its library has none. The candidates the model is shown
+  are only those in the collection's section (`collection.Placer`), so it
+  never chooses a title the collection cannot hold.
+
+**Gone**: `/recommended`, the account page's row, the data service's
+recommendation RPCs, `clustarr-recommend-dismissed`, `pkg/importlist/picks`,
+the chart's `agents.recommend.collections`. The recommend agent stays, as the
+collections' ranker.

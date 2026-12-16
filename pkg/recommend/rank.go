@@ -26,85 +26,71 @@ import (
 	"github.com/mediactl/clustarr/pkg/llm"
 )
 
-const (
-	// MaxPicks is how many of each shelf the page shows.
-	MaxPicks = 12
-	// maxTokens bounds one answer, a reasoning model's reasoning included:
-	// twelve reasons and their reasoning came to about 2,000 tokens on
-	// gpt-oss-20b.
-	maxTokens = 6000
-)
+// MaxLimit is the most titles one Ask may want.
+const MaxLimit = 100
 
 // Asker is the model: llm.Client.JSON.
 type Asker interface {
 	JSON(ctx context.Context, req llm.Request, out any) (llm.Usage, error)
 }
 
-type answer struct {
+// maxTokens bounds one answer, a reasoning model's reasoning included:
+// twelve reasons and their reasoning came to about 2,000 tokens on
+// gpt-oss-20b.
+func maxTokens(limit int) int { return min(4000+250*limit, 28000) }
+
+// limitOf is a's limit, within 1 and MaxLimit.
+func limitOf(a Ask) int { return min(max(a.Limit, 1), MaxLimit) }
+
+type chosen struct {
 	Picks []struct {
 		ID     string `json:"id"`
 		Reason string `json:"reason"`
 	} `json:"picks"`
 }
 
-// Rank asks the model to choose and explain up to MaxPicks of one shelf's
-// candidates for the person, and returns them as picks in its order. Ids
-// the model gives that are not candidates, and repeats, are dropped; the
-// schema allows none, but a server may not hold the model to it.
-func Rank(ctx context.Context, m Asker, task Task, shelf Shelf) ([]Pick, error) {
-	cands := shelf.Of(task.Candidates)
-	if len(cands) == 0 {
+// Choose asks the model to choose and explain up to a.Limit of a's
+// candidates, and returns them as picks in its order. Ids the model gives
+// that are not candidates, and repeats, are dropped; the schema allows
+// none, but a server may not hold the model to it.
+func Choose(ctx context.Context, m Asker, a Ask) ([]Pick, error) {
+	if len(a.Candidates) == 0 {
 		return nil, nil
 	}
-	ids := make([]any, len(cands))
-	byID := make(map[string]Candidate, len(cands))
-	for i, c := range cands {
+	limit := limitOf(a)
+	ids := make([]any, len(a.Candidates))
+	byID := make(map[string]Candidate, len(a.Candidates))
+	for i, c := range a.Candidates {
 		id := "c" + strconv.Itoa(i+1)
 		ids[i] = id
 		byID[id] = c
 	}
 	req := llm.Request{
 		SchemaName: "picks",
-		Schema: map[string]any{
-			"type": "object",
-			"properties": map[string]any{
-				"picks": map[string]any{
-					"type":     "array",
-					"maxItems": MaxPicks,
-					"items": map[string]any{
-						"type": "object",
-						"properties": map[string]any{
-							"id":     map[string]any{"type": "string", "enum": ids},
-							"reason": map[string]any{"type": "string"},
-						},
-						"required":             []any{"id", "reason"},
-						"additionalProperties": false,
-					},
-				},
-			},
-			"required":             []any{"picks"},
-			"additionalProperties": false,
-		},
+		Schema: object("picks", limit, map[string]any{
+			"id":     map[string]any{"type": "string", "enum": ids},
+			"reason": map[string]any{"type": "string"},
+		}, "id", "reason"),
 		Messages: []llm.Message{
-			{Role: "system", Content: systemPrompt(shelf)},
-			{Role: "user", Content: userPrompt(task, shelf, cands)},
+			{Role: "system", Content: systemPrompt(a, true)},
+			{Role: "user", Content: userPrompt(a)},
 		},
-		MaxTokens: maxTokens,
+		MaxTokens: maxTokens(limit),
 	}
-	var a answer
-	if _, err := m.JSON(ctx, req, &a); err != nil {
+	var ans chosen
+	if _, err := m.JSON(ctx, req, &ans); err != nil {
 		return nil, err
 	}
 	var out []Pick
 	seen := map[string]bool{}
-	for _, p := range a.Picks {
+	for _, p := range ans.Picks {
 		c, ok := byID[p.ID]
 		if !ok || seen[p.ID] {
 			continue
 		}
 		seen[p.ID] = true
 		out = append(out, pickOf(c, strings.TrimSpace(p.Reason), len(out)+1))
-		if len(out) == MaxPicks {
+		if len(out) == limit {
 			break
 		}
 	}
@@ -114,33 +100,94 @@ func Rank(ctx context.Context, m Asker, task Task, shelf Shelf) ([]Pick, error) 
 	return out, nil
 }
 
-// Fallback is one shelf's best MaxPicks candidates by score, with no
-// reason: what the page shows when the model cannot be asked.
-func Fallback(task Task, shelf Shelf) []Pick {
+type named struct {
+	Titles []struct {
+		Title  string `json:"title"`
+		Year   int32  `json:"year"`
+		Reason string `json:"reason"`
+	} `json:"titles"`
+}
+
+// Suggest asks the model to name up to a.Limit titles of a.Kind of its
+// own, and returns them as picks with no TMDB id: the caller looks each up
+// by its title and year. Repeats are dropped.
+func Suggest(ctx context.Context, m Asker, a Ask) ([]Pick, error) {
+	limit := limitOf(a)
+	req := llm.Request{
+		SchemaName: "titles",
+		Schema: object("titles", limit, map[string]any{
+			"title":  map[string]any{"type": "string"},
+			"year":   map[string]any{"type": "integer"},
+			"reason": map[string]any{"type": "string"},
+		}, "title", "year", "reason"),
+		Messages: []llm.Message{
+			{Role: "system", Content: systemPrompt(a, false)},
+			{Role: "user", Content: userPrompt(a)},
+		},
+		MaxTokens: maxTokens(limit),
+	}
+	var ans named
+	if _, err := m.JSON(ctx, req, &ans); err != nil {
+		return nil, err
+	}
 	var out []Pick
-	for _, c := range shelf.Of(task.Candidates) {
+	seen := map[string]bool{}
+	for _, t := range ans.Titles {
+		title := strings.TrimSpace(t.Title)
+		k := strings.ToLower(title) + "\x00" + strconv.Itoa(int(t.Year))
+		if title == "" || seen[k] {
+			continue
+		}
+		seen[k] = true
+		out = append(out, Pick{Kind: a.Kind, Title: title, Year: max(t.Year, 0), Reason: strings.TrimSpace(t.Reason), Rank: len(out) + 1})
+		if len(out) == limit {
+			break
+		}
+	}
+	if len(out) == 0 {
+		return nil, fmt.Errorf("%w: no title named", llm.ErrBadAnswer)
+	}
+	return out, nil
+}
+
+// Fallback is a's best a.Limit candidates by score, with no reason: what
+// stands when the model cannot be asked.
+func Fallback(a Ask) []Pick {
+	limit := limitOf(a)
+	var out []Pick
+	for _, c := range a.Candidates {
 		out = append(out, pickOf(c, "", len(out)+1))
-		if len(out) == MaxPicks {
+		if len(out) == limit {
 			break
 		}
 	}
 	return out
 }
 
-// Of is the candidates on s, in their order.
-func (s Shelf) Of(cands []Candidate) []Candidate {
-	var out []Candidate
-	for _, c := range cands {
-		if s.Holds(c.Kind, c.InLibrary) {
-			out = append(out, c)
-		}
+// object is the schema of an answer: {list: [items]}, at most limit.
+func object(list string, limit int, props map[string]any, required ...any) map[string]any {
+	return map[string]any{
+		"type": "object",
+		"properties": map[string]any{
+			list: map[string]any{
+				"type":     "array",
+				"maxItems": limit,
+				"items": map[string]any{
+					"type":                 "object",
+					"properties":           props,
+					"required":             required,
+					"additionalProperties": false,
+				},
+			},
+		},
+		"required":             []any{list},
+		"additionalProperties": false,
 	}
-	return out
 }
 
 func pickOf(c Candidate, reason string, rank int) Pick {
 	return Pick{
-		Kind: c.Kind, Title: c.Title, Year: c.Year, TmdbID: c.TmdbID, TvdbID: c.TvdbID, InLibrary: c.InLibrary, Poster: c.Poster,
+		Kind: c.Kind, Title: c.Title, Year: c.Year, TmdbID: c.TmdbID, TvdbID: c.TvdbID, Poster: c.Poster,
 		Reason: reason, Because: c.Because, Rank: rank,
 	}
 }
@@ -152,38 +199,69 @@ func noun(kind Kind) string {
 	return "films"
 }
 
-func systemPrompt(shelf Shelf) string {
-	own := ""
-	if shelf.InLibrary {
-		own = "Every candidate is already in the person's library and they have not watched it: choose what they " +
-			"would most like to watch next. "
+func systemPrompt(a Ask, grounded bool) string {
+	var b strings.Builder
+	b.WriteString("You recommend " + noun(a.Kind))
+	if len(a.Recent) > 0 {
+		b.WriteString(" from what the people you recommend to have watched")
 	}
-	return "You recommend " + noun(shelf.Kind) + " to one person from their viewing history. " + own +
-		"Choose only from the numbered candidates, by their id. Prefer titles that fit the person's " +
-		"evident tastes across several things they watched, not only one. Give up to " + strconv.Itoa(MaxPicks) +
-		" picks, best first, each with one short sentence on why this person would enjoy it, naming what " +
-		"it shares with what they watched: its tone, themes or kind of story. Never name a director, writer, actor " +
-		"or studio, and state no fact about a title beyond what the lists say: a reason that is wrong is worse " +
-		"than one that is plain. Answer in JSON."
+	b.WriteString(". ")
+	if a.Prompt != "" {
+		b.WriteString("They ask for something particular; every title must answer it. ")
+	}
+	if grounded {
+		if a.InLibrary {
+			b.WriteString("Every candidate is already in their library and they have not watched it: choose what they " +
+				"would most like to watch next. ")
+		}
+		b.WriteString("Choose only from the numbered candidates, by their id. ")
+		if len(a.Recent) > 0 {
+			b.WriteString("Prefer candidates that fit their evident tastes across several things they enjoyed, not only one. ")
+		}
+	} else {
+		b.WriteString("Name real, released " + noun(a.Kind) + " by their original title and first release year. ")
+		if len(a.Recent) > 0 {
+			b.WriteString("Never name one they have watched. ")
+		}
+	}
+	b.WriteString("Give up to " + strconv.Itoa(limitOf(a)) + ", best first, each with one short sentence on why it fits")
+	if len(a.Recent) > 0 {
+		b.WriteString(", naming what it shares with what they enjoyed: its tone, themes or kind of story")
+	}
+	b.WriteString(". Never name a person, nor a studio, and state no fact about a title you are not sure of: a reason " +
+		"that is wrong is worse than one that is plain. Answer in JSON.")
+	return b.String()
 }
 
-func userPrompt(task Task, shelf Shelf, cands []Candidate) string {
+func userPrompt(a Ask) string {
 	var b strings.Builder
-	b.WriteString("Recently watched, newest first:\n")
-	for _, w := range task.Recent {
-		b.WriteString("- ")
-		b.WriteString(label(w))
-		if w.Kind == KindSeries {
-			b.WriteString(" [TV]")
+	if a.Prompt != "" {
+		b.WriteString("What they ask for:\n")
+		b.WriteString(a.Prompt)
+		b.WriteString("\n\n")
+	}
+	if len(a.Recent) > 0 {
+		b.WriteString("Recently watched, newest first:\n")
+		for _, w := range a.Recent {
+			b.WriteString("- ")
+			b.WriteString(label(w))
+			if w.Kind == KindSeries {
+				b.WriteString(" [TV]")
+			}
+			b.WriteByte('\n')
 		}
 		b.WriteByte('\n')
 	}
+	if a.Candidates == nil {
+		fmt.Fprintf(&b, "Name up to %d %s.\n", limitOf(a), noun(a.Kind))
+		return b.String()
+	}
 	where := ""
-	if shelf.InLibrary {
+	if a.InLibrary {
 		where = " in their library"
 	}
-	fmt.Fprintf(&b, "\nCandidate %s%s (id: title, and what it is recommended beside):\n", noun(shelf.Kind), where)
-	for i, c := range cands {
+	fmt.Fprintf(&b, "Candidate %s%s (id: title, and what it is recommended beside):\n", noun(a.Kind), where)
+	for i, c := range a.Candidates {
 		fmt.Fprintf(&b, "c%d: %s", i+1, c.Title)
 		if c.Year > 0 {
 			fmt.Fprintf(&b, " (%d)", c.Year)

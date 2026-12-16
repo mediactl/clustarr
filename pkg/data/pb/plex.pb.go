@@ -384,13 +384,15 @@ type PlexCollection struct {
 	// title is the collection's; empty for its id.
 	Title    string       `protobuf:"bytes,3,opt,name=title,proto3" json:"title,omitempty"`
 	ItemType PlexItemType `protobuf:"varint,4,opt,name=item_type,json=itemType,proto3,enum=clustarr.v1.PlexItemType" json:"item_type,omitempty"`
-	// A collection is one of a filter, a list of members, or a TMDB
-	// collection.
+	// A collection is one of a filter, a list of members, a TMDB collection
+	// or recommended, whose members the manager writes: members is then
+	// output only.
 	Filter         *PlexFilter         `protobuf:"bytes,5,opt,name=filter,proto3" json:"filter,omitempty"`
 	Sort           *PlexSort           `protobuf:"bytes,6,opt,name=sort,proto3" json:"sort,omitempty"`
 	Limit          *int32              `protobuf:"varint,7,opt,name=limit,proto3,oneof" json:"limit,omitempty"`
 	Members        *PlexMembers        `protobuf:"bytes,8,opt,name=members,proto3" json:"members,omitempty"`
 	TmdbCollection *PlexTmdbCollection `protobuf:"bytes,9,opt,name=tmdb_collection,json=tmdbCollection,proto3" json:"tmdb_collection,omitempty"`
+	Recommended    *PlexRecommended    `protobuf:"bytes,16,opt,name=recommended,proto3" json:"recommended,omitempty"`
 	// summary and sort_title, when set, are kept in Plex as set, an empty
 	// one too; unset leaves Plex's own.
 	Summary    *string                 `protobuf:"bytes,10,opt,name=summary,proto3,oneof" json:"summary,omitempty"`
@@ -501,6 +503,13 @@ func (x *PlexCollection) GetMembers() *PlexMembers {
 func (x *PlexCollection) GetTmdbCollection() *PlexTmdbCollection {
 	if x != nil {
 		return x.TmdbCollection
+	}
+	return nil
+}
+
+func (x *PlexCollection) GetRecommended() *PlexRecommended {
+	if x != nil {
+		return x.Recommended
 	}
 	return nil
 }
@@ -958,6 +967,90 @@ func (x *PlexTmdbCollection) GetId() int64 {
 	return 0
 }
 
+// PlexRecommended makes the collection the library's titles a language
+// model recommends to the named people from what they watched.
+type PlexRecommended struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// users are the plex.tv usernames whose history it is chosen from; empty
+	// is the server owner's.
+	Users []string `protobuf:"bytes,1,rep,name=users,proto3" json:"users,omitempty"`
+	// prompt steers the choice; empty, what they would most enjoy next.
+	Prompt string `protobuf:"bytes,2,opt,name=prompt,proto3" json:"prompt,omitempty"`
+	// limit is how many titles it holds at most, 1 to 100; unset is 20.
+	Limit int32 `protobuf:"varint,3,opt,name=limit,proto3" json:"limit,omitempty"`
+	// url is the API server's root, without /v1; empty is the agent's default.
+	Url string `protobuf:"bytes,4,opt,name=url,proto3" json:"url,omitempty"`
+	// model is the model asked; empty is the agent's default.
+	Model         string `protobuf:"bytes,5,opt,name=model,proto3" json:"model,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PlexRecommended) Reset() {
+	*x = PlexRecommended{}
+	mi := &file_clustarr_v1_plex_proto_msgTypes[8]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PlexRecommended) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PlexRecommended) ProtoMessage() {}
+
+func (x *PlexRecommended) ProtoReflect() protoreflect.Message {
+	mi := &file_clustarr_v1_plex_proto_msgTypes[8]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PlexRecommended.ProtoReflect.Descriptor instead.
+func (*PlexRecommended) Descriptor() ([]byte, []int) {
+	return file_clustarr_v1_plex_proto_rawDescGZIP(), []int{8}
+}
+
+func (x *PlexRecommended) GetUsers() []string {
+	if x != nil {
+		return x.Users
+	}
+	return nil
+}
+
+func (x *PlexRecommended) GetPrompt() string {
+	if x != nil {
+		return x.Prompt
+	}
+	return ""
+}
+
+func (x *PlexRecommended) GetLimit() int32 {
+	if x != nil {
+		return x.Limit
+	}
+	return 0
+}
+
+func (x *PlexRecommended) GetUrl() string {
+	if x != nil {
+		return x.Url
+	}
+	return ""
+}
+
+func (x *PlexRecommended) GetModel() string {
+	if x != nil {
+		return x.Model
+	}
+	return ""
+}
+
 type PlexImage struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Url           string                 `protobuf:"bytes,1,opt,name=url,proto3" json:"url,omitempty"`
@@ -967,7 +1060,7 @@ type PlexImage struct {
 
 func (x *PlexImage) Reset() {
 	*x = PlexImage{}
-	mi := &file_clustarr_v1_plex_proto_msgTypes[8]
+	mi := &file_clustarr_v1_plex_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -979,7 +1072,7 @@ func (x *PlexImage) String() string {
 func (*PlexImage) ProtoMessage() {}
 
 func (x *PlexImage) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_plex_proto_msgTypes[8]
+	mi := &file_clustarr_v1_plex_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -992,7 +1085,7 @@ func (x *PlexImage) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PlexImage.ProtoReflect.Descriptor instead.
 func (*PlexImage) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_plex_proto_rawDescGZIP(), []int{8}
+	return file_clustarr_v1_plex_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *PlexImage) GetUrl() string {
@@ -1012,7 +1105,7 @@ type PlexCollectionSettings struct {
 
 func (x *PlexCollectionSettings) Reset() {
 	*x = PlexCollectionSettings{}
-	mi := &file_clustarr_v1_plex_proto_msgTypes[9]
+	mi := &file_clustarr_v1_plex_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1024,7 +1117,7 @@ func (x *PlexCollectionSettings) String() string {
 func (*PlexCollectionSettings) ProtoMessage() {}
 
 func (x *PlexCollectionSettings) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_plex_proto_msgTypes[9]
+	mi := &file_clustarr_v1_plex_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1037,7 +1130,7 @@ func (x *PlexCollectionSettings) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PlexCollectionSettings.ProtoReflect.Descriptor instead.
 func (*PlexCollectionSettings) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_plex_proto_rawDescGZIP(), []int{9}
+	return file_clustarr_v1_plex_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *PlexCollectionSettings) GetMode() PlexCollectionMode {
@@ -1066,7 +1159,7 @@ type PlexVisibility struct {
 
 func (x *PlexVisibility) Reset() {
 	*x = PlexVisibility{}
-	mi := &file_clustarr_v1_plex_proto_msgTypes[10]
+	mi := &file_clustarr_v1_plex_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1078,7 +1171,7 @@ func (x *PlexVisibility) String() string {
 func (*PlexVisibility) ProtoMessage() {}
 
 func (x *PlexVisibility) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_plex_proto_msgTypes[10]
+	mi := &file_clustarr_v1_plex_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1091,7 +1184,7 @@ func (x *PlexVisibility) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PlexVisibility.ProtoReflect.Descriptor instead.
 func (*PlexVisibility) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_plex_proto_rawDescGZIP(), []int{10}
+	return file_clustarr_v1_plex_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *PlexVisibility) GetLibraryRecommended() bool {
@@ -1126,7 +1219,7 @@ type PlexImageState struct {
 
 func (x *PlexImageState) Reset() {
 	*x = PlexImageState{}
-	mi := &file_clustarr_v1_plex_proto_msgTypes[11]
+	mi := &file_clustarr_v1_plex_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1138,7 +1231,7 @@ func (x *PlexImageState) String() string {
 func (*PlexImageState) ProtoMessage() {}
 
 func (x *PlexImageState) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_plex_proto_msgTypes[11]
+	mi := &file_clustarr_v1_plex_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1151,7 +1244,7 @@ func (x *PlexImageState) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PlexImageState.ProtoReflect.Descriptor instead.
 func (*PlexImageState) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_plex_proto_rawDescGZIP(), []int{11}
+	return file_clustarr_v1_plex_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *PlexImageState) GetUrl() string {
@@ -1197,7 +1290,7 @@ type PlexCollectionState struct {
 
 func (x *PlexCollectionState) Reset() {
 	*x = PlexCollectionState{}
-	mi := &file_clustarr_v1_plex_proto_msgTypes[12]
+	mi := &file_clustarr_v1_plex_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1209,7 +1302,7 @@ func (x *PlexCollectionState) String() string {
 func (*PlexCollectionState) ProtoMessage() {}
 
 func (x *PlexCollectionState) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_plex_proto_msgTypes[12]
+	mi := &file_clustarr_v1_plex_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1222,7 +1315,7 @@ func (x *PlexCollectionState) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PlexCollectionState.ProtoReflect.Descriptor instead.
 func (*PlexCollectionState) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_plex_proto_rawDescGZIP(), []int{12}
+	return file_clustarr_v1_plex_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *PlexCollectionState) GetRatingKey() string {
@@ -1304,7 +1397,7 @@ type GetPlexCollectionRequest struct {
 
 func (x *GetPlexCollectionRequest) Reset() {
 	*x = GetPlexCollectionRequest{}
-	mi := &file_clustarr_v1_plex_proto_msgTypes[13]
+	mi := &file_clustarr_v1_plex_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1316,7 +1409,7 @@ func (x *GetPlexCollectionRequest) String() string {
 func (*GetPlexCollectionRequest) ProtoMessage() {}
 
 func (x *GetPlexCollectionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_plex_proto_msgTypes[13]
+	mi := &file_clustarr_v1_plex_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1329,7 +1422,7 @@ func (x *GetPlexCollectionRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetPlexCollectionRequest.ProtoReflect.Descriptor instead.
 func (*GetPlexCollectionRequest) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_plex_proto_rawDescGZIP(), []int{13}
+	return file_clustarr_v1_plex_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *GetPlexCollectionRequest) GetId() string {
@@ -1351,7 +1444,7 @@ type ListPlexCollectionsRequest struct {
 
 func (x *ListPlexCollectionsRequest) Reset() {
 	*x = ListPlexCollectionsRequest{}
-	mi := &file_clustarr_v1_plex_proto_msgTypes[14]
+	mi := &file_clustarr_v1_plex_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1363,7 +1456,7 @@ func (x *ListPlexCollectionsRequest) String() string {
 func (*ListPlexCollectionsRequest) ProtoMessage() {}
 
 func (x *ListPlexCollectionsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_plex_proto_msgTypes[14]
+	mi := &file_clustarr_v1_plex_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1376,7 +1469,7 @@ func (x *ListPlexCollectionsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListPlexCollectionsRequest.ProtoReflect.Descriptor instead.
 func (*ListPlexCollectionsRequest) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_plex_proto_rawDescGZIP(), []int{14}
+	return file_clustarr_v1_plex_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *ListPlexCollectionsRequest) GetPageSize() int32 {
@@ -1410,7 +1503,7 @@ type ListPlexCollectionsResponse struct {
 
 func (x *ListPlexCollectionsResponse) Reset() {
 	*x = ListPlexCollectionsResponse{}
-	mi := &file_clustarr_v1_plex_proto_msgTypes[15]
+	mi := &file_clustarr_v1_plex_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1422,7 +1515,7 @@ func (x *ListPlexCollectionsResponse) String() string {
 func (*ListPlexCollectionsResponse) ProtoMessage() {}
 
 func (x *ListPlexCollectionsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_plex_proto_msgTypes[15]
+	mi := &file_clustarr_v1_plex_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1435,7 +1528,7 @@ func (x *ListPlexCollectionsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListPlexCollectionsResponse.ProtoReflect.Descriptor instead.
 func (*ListPlexCollectionsResponse) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_plex_proto_rawDescGZIP(), []int{15}
+	return file_clustarr_v1_plex_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *ListPlexCollectionsResponse) GetPlexCollections() []*PlexCollection {
@@ -1461,7 +1554,7 @@ type CreatePlexCollectionRequest struct {
 
 func (x *CreatePlexCollectionRequest) Reset() {
 	*x = CreatePlexCollectionRequest{}
-	mi := &file_clustarr_v1_plex_proto_msgTypes[16]
+	mi := &file_clustarr_v1_plex_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1473,7 +1566,7 @@ func (x *CreatePlexCollectionRequest) String() string {
 func (*CreatePlexCollectionRequest) ProtoMessage() {}
 
 func (x *CreatePlexCollectionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_plex_proto_msgTypes[16]
+	mi := &file_clustarr_v1_plex_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1486,7 +1579,7 @@ func (x *CreatePlexCollectionRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreatePlexCollectionRequest.ProtoReflect.Descriptor instead.
 func (*CreatePlexCollectionRequest) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_plex_proto_rawDescGZIP(), []int{16}
+	return file_clustarr_v1_plex_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *CreatePlexCollectionRequest) GetPlexCollection() *PlexCollection {
@@ -1510,7 +1603,7 @@ type UpdatePlexCollectionRequest struct {
 
 func (x *UpdatePlexCollectionRequest) Reset() {
 	*x = UpdatePlexCollectionRequest{}
-	mi := &file_clustarr_v1_plex_proto_msgTypes[17]
+	mi := &file_clustarr_v1_plex_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1522,7 +1615,7 @@ func (x *UpdatePlexCollectionRequest) String() string {
 func (*UpdatePlexCollectionRequest) ProtoMessage() {}
 
 func (x *UpdatePlexCollectionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_plex_proto_msgTypes[17]
+	mi := &file_clustarr_v1_plex_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1535,7 +1628,7 @@ func (x *UpdatePlexCollectionRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdatePlexCollectionRequest.ProtoReflect.Descriptor instead.
 func (*UpdatePlexCollectionRequest) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_plex_proto_rawDescGZIP(), []int{17}
+	return file_clustarr_v1_plex_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *UpdatePlexCollectionRequest) GetPlexCollection() *PlexCollection {
@@ -1561,7 +1654,7 @@ type DeletePlexCollectionRequest struct {
 
 func (x *DeletePlexCollectionRequest) Reset() {
 	*x = DeletePlexCollectionRequest{}
-	mi := &file_clustarr_v1_plex_proto_msgTypes[18]
+	mi := &file_clustarr_v1_plex_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1573,7 +1666,7 @@ func (x *DeletePlexCollectionRequest) String() string {
 func (*DeletePlexCollectionRequest) ProtoMessage() {}
 
 func (x *DeletePlexCollectionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_plex_proto_msgTypes[18]
+	mi := &file_clustarr_v1_plex_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1586,7 +1679,7 @@ func (x *DeletePlexCollectionRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeletePlexCollectionRequest.ProtoReflect.Descriptor instead.
 func (*DeletePlexCollectionRequest) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_plex_proto_rawDescGZIP(), []int{18}
+	return file_clustarr_v1_plex_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *DeletePlexCollectionRequest) GetId() string {
@@ -1604,7 +1697,7 @@ type DeletePlexCollectionResponse struct {
 
 func (x *DeletePlexCollectionResponse) Reset() {
 	*x = DeletePlexCollectionResponse{}
-	mi := &file_clustarr_v1_plex_proto_msgTypes[19]
+	mi := &file_clustarr_v1_plex_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1616,7 +1709,7 @@ func (x *DeletePlexCollectionResponse) String() string {
 func (*DeletePlexCollectionResponse) ProtoMessage() {}
 
 func (x *DeletePlexCollectionResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_plex_proto_msgTypes[19]
+	mi := &file_clustarr_v1_plex_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1629,7 +1722,7 @@ func (x *DeletePlexCollectionResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeletePlexCollectionResponse.ProtoReflect.Descriptor instead.
 func (*DeletePlexCollectionResponse) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_plex_proto_rawDescGZIP(), []int{19}
+	return file_clustarr_v1_plex_proto_rawDescGZIP(), []int{20}
 }
 
 // PlexHubEntry is one row of a layout, in its place: a hub of Plex's own
@@ -1648,7 +1741,7 @@ type PlexHubEntry struct {
 
 func (x *PlexHubEntry) Reset() {
 	*x = PlexHubEntry{}
-	mi := &file_clustarr_v1_plex_proto_msgTypes[20]
+	mi := &file_clustarr_v1_plex_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1660,7 +1753,7 @@ func (x *PlexHubEntry) String() string {
 func (*PlexHubEntry) ProtoMessage() {}
 
 func (x *PlexHubEntry) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_plex_proto_msgTypes[20]
+	mi := &file_clustarr_v1_plex_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1673,7 +1766,7 @@ func (x *PlexHubEntry) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PlexHubEntry.ProtoReflect.Descriptor instead.
 func (*PlexHubEntry) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_plex_proto_rawDescGZIP(), []int{20}
+	return file_clustarr_v1_plex_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *PlexHubEntry) GetIdentifier() string {
@@ -1737,7 +1830,7 @@ type PlexHubLayout struct {
 
 func (x *PlexHubLayout) Reset() {
 	*x = PlexHubLayout{}
-	mi := &file_clustarr_v1_plex_proto_msgTypes[21]
+	mi := &file_clustarr_v1_plex_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1749,7 +1842,7 @@ func (x *PlexHubLayout) String() string {
 func (*PlexHubLayout) ProtoMessage() {}
 
 func (x *PlexHubLayout) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_plex_proto_msgTypes[21]
+	mi := &file_clustarr_v1_plex_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1762,7 +1855,7 @@ func (x *PlexHubLayout) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PlexHubLayout.ProtoReflect.Descriptor instead.
 func (*PlexHubLayout) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_plex_proto_rawDescGZIP(), []int{21}
+	return file_clustarr_v1_plex_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *PlexHubLayout) GetId() string {
@@ -1831,7 +1924,7 @@ type PlexHubState struct {
 
 func (x *PlexHubState) Reset() {
 	*x = PlexHubState{}
-	mi := &file_clustarr_v1_plex_proto_msgTypes[22]
+	mi := &file_clustarr_v1_plex_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1843,7 +1936,7 @@ func (x *PlexHubState) String() string {
 func (*PlexHubState) ProtoMessage() {}
 
 func (x *PlexHubState) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_plex_proto_msgTypes[22]
+	mi := &file_clustarr_v1_plex_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1856,7 +1949,7 @@ func (x *PlexHubState) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PlexHubState.ProtoReflect.Descriptor instead.
 func (*PlexHubState) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_plex_proto_rawDescGZIP(), []int{22}
+	return file_clustarr_v1_plex_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *PlexHubState) GetIdentifier() string {
@@ -1931,7 +2024,7 @@ type PlexHubLayoutState struct {
 
 func (x *PlexHubLayoutState) Reset() {
 	*x = PlexHubLayoutState{}
-	mi := &file_clustarr_v1_plex_proto_msgTypes[23]
+	mi := &file_clustarr_v1_plex_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1943,7 +2036,7 @@ func (x *PlexHubLayoutState) String() string {
 func (*PlexHubLayoutState) ProtoMessage() {}
 
 func (x *PlexHubLayoutState) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_plex_proto_msgTypes[23]
+	mi := &file_clustarr_v1_plex_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1956,7 +2049,7 @@ func (x *PlexHubLayoutState) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PlexHubLayoutState.ProtoReflect.Descriptor instead.
 func (*PlexHubLayoutState) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_plex_proto_rawDescGZIP(), []int{23}
+	return file_clustarr_v1_plex_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *PlexHubLayoutState) GetSectionKey() string {
@@ -2003,7 +2096,7 @@ type GetPlexHubLayoutRequest struct {
 
 func (x *GetPlexHubLayoutRequest) Reset() {
 	*x = GetPlexHubLayoutRequest{}
-	mi := &file_clustarr_v1_plex_proto_msgTypes[24]
+	mi := &file_clustarr_v1_plex_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2015,7 +2108,7 @@ func (x *GetPlexHubLayoutRequest) String() string {
 func (*GetPlexHubLayoutRequest) ProtoMessage() {}
 
 func (x *GetPlexHubLayoutRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_plex_proto_msgTypes[24]
+	mi := &file_clustarr_v1_plex_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2028,7 +2121,7 @@ func (x *GetPlexHubLayoutRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetPlexHubLayoutRequest.ProtoReflect.Descriptor instead.
 func (*GetPlexHubLayoutRequest) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_plex_proto_rawDescGZIP(), []int{24}
+	return file_clustarr_v1_plex_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *GetPlexHubLayoutRequest) GetId() string {
@@ -2049,7 +2142,7 @@ type ListPlexHubLayoutsRequest struct {
 
 func (x *ListPlexHubLayoutsRequest) Reset() {
 	*x = ListPlexHubLayoutsRequest{}
-	mi := &file_clustarr_v1_plex_proto_msgTypes[25]
+	mi := &file_clustarr_v1_plex_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2061,7 +2154,7 @@ func (x *ListPlexHubLayoutsRequest) String() string {
 func (*ListPlexHubLayoutsRequest) ProtoMessage() {}
 
 func (x *ListPlexHubLayoutsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_plex_proto_msgTypes[25]
+	mi := &file_clustarr_v1_plex_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2074,7 +2167,7 @@ func (x *ListPlexHubLayoutsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListPlexHubLayoutsRequest.ProtoReflect.Descriptor instead.
 func (*ListPlexHubLayoutsRequest) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_plex_proto_rawDescGZIP(), []int{25}
+	return file_clustarr_v1_plex_proto_rawDescGZIP(), []int{26}
 }
 
 func (x *ListPlexHubLayoutsRequest) GetPageSize() int32 {
@@ -2108,7 +2201,7 @@ type ListPlexHubLayoutsResponse struct {
 
 func (x *ListPlexHubLayoutsResponse) Reset() {
 	*x = ListPlexHubLayoutsResponse{}
-	mi := &file_clustarr_v1_plex_proto_msgTypes[26]
+	mi := &file_clustarr_v1_plex_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2120,7 +2213,7 @@ func (x *ListPlexHubLayoutsResponse) String() string {
 func (*ListPlexHubLayoutsResponse) ProtoMessage() {}
 
 func (x *ListPlexHubLayoutsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_plex_proto_msgTypes[26]
+	mi := &file_clustarr_v1_plex_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2133,7 +2226,7 @@ func (x *ListPlexHubLayoutsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListPlexHubLayoutsResponse.ProtoReflect.Descriptor instead.
 func (*ListPlexHubLayoutsResponse) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_plex_proto_rawDescGZIP(), []int{26}
+	return file_clustarr_v1_plex_proto_rawDescGZIP(), []int{27}
 }
 
 func (x *ListPlexHubLayoutsResponse) GetPlexHubLayouts() []*PlexHubLayout {
@@ -2159,7 +2252,7 @@ type CreatePlexHubLayoutRequest struct {
 
 func (x *CreatePlexHubLayoutRequest) Reset() {
 	*x = CreatePlexHubLayoutRequest{}
-	mi := &file_clustarr_v1_plex_proto_msgTypes[27]
+	mi := &file_clustarr_v1_plex_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2171,7 +2264,7 @@ func (x *CreatePlexHubLayoutRequest) String() string {
 func (*CreatePlexHubLayoutRequest) ProtoMessage() {}
 
 func (x *CreatePlexHubLayoutRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_plex_proto_msgTypes[27]
+	mi := &file_clustarr_v1_plex_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2184,7 +2277,7 @@ func (x *CreatePlexHubLayoutRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreatePlexHubLayoutRequest.ProtoReflect.Descriptor instead.
 func (*CreatePlexHubLayoutRequest) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_plex_proto_rawDescGZIP(), []int{27}
+	return file_clustarr_v1_plex_proto_rawDescGZIP(), []int{28}
 }
 
 func (x *CreatePlexHubLayoutRequest) GetPlexHubLayout() *PlexHubLayout {
@@ -2204,7 +2297,7 @@ type UpdatePlexHubLayoutRequest struct {
 
 func (x *UpdatePlexHubLayoutRequest) Reset() {
 	*x = UpdatePlexHubLayoutRequest{}
-	mi := &file_clustarr_v1_plex_proto_msgTypes[28]
+	mi := &file_clustarr_v1_plex_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2216,7 +2309,7 @@ func (x *UpdatePlexHubLayoutRequest) String() string {
 func (*UpdatePlexHubLayoutRequest) ProtoMessage() {}
 
 func (x *UpdatePlexHubLayoutRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_plex_proto_msgTypes[28]
+	mi := &file_clustarr_v1_plex_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2229,7 +2322,7 @@ func (x *UpdatePlexHubLayoutRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdatePlexHubLayoutRequest.ProtoReflect.Descriptor instead.
 func (*UpdatePlexHubLayoutRequest) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_plex_proto_rawDescGZIP(), []int{28}
+	return file_clustarr_v1_plex_proto_rawDescGZIP(), []int{29}
 }
 
 func (x *UpdatePlexHubLayoutRequest) GetPlexHubLayout() *PlexHubLayout {
@@ -2255,7 +2348,7 @@ type DeletePlexHubLayoutRequest struct {
 
 func (x *DeletePlexHubLayoutRequest) Reset() {
 	*x = DeletePlexHubLayoutRequest{}
-	mi := &file_clustarr_v1_plex_proto_msgTypes[29]
+	mi := &file_clustarr_v1_plex_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2267,7 +2360,7 @@ func (x *DeletePlexHubLayoutRequest) String() string {
 func (*DeletePlexHubLayoutRequest) ProtoMessage() {}
 
 func (x *DeletePlexHubLayoutRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_plex_proto_msgTypes[29]
+	mi := &file_clustarr_v1_plex_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2280,7 +2373,7 @@ func (x *DeletePlexHubLayoutRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeletePlexHubLayoutRequest.ProtoReflect.Descriptor instead.
 func (*DeletePlexHubLayoutRequest) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_plex_proto_rawDescGZIP(), []int{29}
+	return file_clustarr_v1_plex_proto_rawDescGZIP(), []int{30}
 }
 
 func (x *DeletePlexHubLayoutRequest) GetId() string {
@@ -2298,7 +2391,7 @@ type DeletePlexHubLayoutResponse struct {
 
 func (x *DeletePlexHubLayoutResponse) Reset() {
 	*x = DeletePlexHubLayoutResponse{}
-	mi := &file_clustarr_v1_plex_proto_msgTypes[30]
+	mi := &file_clustarr_v1_plex_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2310,7 +2403,7 @@ func (x *DeletePlexHubLayoutResponse) String() string {
 func (*DeletePlexHubLayoutResponse) ProtoMessage() {}
 
 func (x *DeletePlexHubLayoutResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_plex_proto_msgTypes[30]
+	mi := &file_clustarr_v1_plex_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2323,7 +2416,7 @@ func (x *DeletePlexHubLayoutResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeletePlexHubLayoutResponse.ProtoReflect.Descriptor instead.
 func (*DeletePlexHubLayoutResponse) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_plex_proto_rawDescGZIP(), []int{30}
+	return file_clustarr_v1_plex_proto_rawDescGZIP(), []int{31}
 }
 
 type ResetPlexHubLayoutRequest struct {
@@ -2338,7 +2431,7 @@ type ResetPlexHubLayoutRequest struct {
 
 func (x *ResetPlexHubLayoutRequest) Reset() {
 	*x = ResetPlexHubLayoutRequest{}
-	mi := &file_clustarr_v1_plex_proto_msgTypes[31]
+	mi := &file_clustarr_v1_plex_proto_msgTypes[32]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2350,7 +2443,7 @@ func (x *ResetPlexHubLayoutRequest) String() string {
 func (*ResetPlexHubLayoutRequest) ProtoMessage() {}
 
 func (x *ResetPlexHubLayoutRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_plex_proto_msgTypes[31]
+	mi := &file_clustarr_v1_plex_proto_msgTypes[32]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2363,7 +2456,7 @@ func (x *ResetPlexHubLayoutRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResetPlexHubLayoutRequest.ProtoReflect.Descriptor instead.
 func (*ResetPlexHubLayoutRequest) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_plex_proto_rawDescGZIP(), []int{31}
+	return file_clustarr_v1_plex_proto_rawDescGZIP(), []int{32}
 }
 
 func (x *ResetPlexHubLayoutRequest) GetId() string {
@@ -2394,7 +2487,7 @@ type PlexContentFilter struct {
 
 func (x *PlexContentFilter) Reset() {
 	*x = PlexContentFilter{}
-	mi := &file_clustarr_v1_plex_proto_msgTypes[32]
+	mi := &file_clustarr_v1_plex_proto_msgTypes[33]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2406,7 +2499,7 @@ func (x *PlexContentFilter) String() string {
 func (*PlexContentFilter) ProtoMessage() {}
 
 func (x *PlexContentFilter) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_plex_proto_msgTypes[32]
+	mi := &file_clustarr_v1_plex_proto_msgTypes[33]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2419,7 +2512,7 @@ func (x *PlexContentFilter) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PlexContentFilter.ProtoReflect.Descriptor instead.
 func (*PlexContentFilter) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_plex_proto_rawDescGZIP(), []int{32}
+	return file_clustarr_v1_plex_proto_rawDescGZIP(), []int{33}
 }
 
 func (x *PlexContentFilter) GetAllowRatings() []string {
@@ -2463,7 +2556,7 @@ type PlexRestrictions struct {
 
 func (x *PlexRestrictions) Reset() {
 	*x = PlexRestrictions{}
-	mi := &file_clustarr_v1_plex_proto_msgTypes[33]
+	mi := &file_clustarr_v1_plex_proto_msgTypes[34]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2475,7 +2568,7 @@ func (x *PlexRestrictions) String() string {
 func (*PlexRestrictions) ProtoMessage() {}
 
 func (x *PlexRestrictions) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_plex_proto_msgTypes[33]
+	mi := &file_clustarr_v1_plex_proto_msgTypes[34]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2488,7 +2581,7 @@ func (x *PlexRestrictions) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PlexRestrictions.ProtoReflect.Descriptor instead.
 func (*PlexRestrictions) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_plex_proto_rawDescGZIP(), []int{33}
+	return file_clustarr_v1_plex_proto_rawDescGZIP(), []int{34}
 }
 
 func (x *PlexRestrictions) GetMovies() *PlexContentFilter {
@@ -2527,7 +2620,7 @@ type PlexShare struct {
 
 func (x *PlexShare) Reset() {
 	*x = PlexShare{}
-	mi := &file_clustarr_v1_plex_proto_msgTypes[34]
+	mi := &file_clustarr_v1_plex_proto_msgTypes[35]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2539,7 +2632,7 @@ func (x *PlexShare) String() string {
 func (*PlexShare) ProtoMessage() {}
 
 func (x *PlexShare) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_plex_proto_msgTypes[34]
+	mi := &file_clustarr_v1_plex_proto_msgTypes[35]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2552,7 +2645,7 @@ func (x *PlexShare) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PlexShare.ProtoReflect.Descriptor instead.
 func (*PlexShare) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_plex_proto_rawDescGZIP(), []int{34}
+	return file_clustarr_v1_plex_proto_rawDescGZIP(), []int{35}
 }
 
 func (x *PlexShare) GetLibraries() []string {
@@ -2618,7 +2711,7 @@ type PlexUser struct {
 
 func (x *PlexUser) Reset() {
 	*x = PlexUser{}
-	mi := &file_clustarr_v1_plex_proto_msgTypes[35]
+	mi := &file_clustarr_v1_plex_proto_msgTypes[36]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2630,7 +2723,7 @@ func (x *PlexUser) String() string {
 func (*PlexUser) ProtoMessage() {}
 
 func (x *PlexUser) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_plex_proto_msgTypes[35]
+	mi := &file_clustarr_v1_plex_proto_msgTypes[36]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2643,7 +2736,7 @@ func (x *PlexUser) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PlexUser.ProtoReflect.Descriptor instead.
 func (*PlexUser) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_plex_proto_rawDescGZIP(), []int{35}
+	return file_clustarr_v1_plex_proto_rawDescGZIP(), []int{36}
 }
 
 func (x *PlexUser) GetId() string {
@@ -2736,7 +2829,7 @@ type PlexUserLibrary struct {
 
 func (x *PlexUserLibrary) Reset() {
 	*x = PlexUserLibrary{}
-	mi := &file_clustarr_v1_plex_proto_msgTypes[36]
+	mi := &file_clustarr_v1_plex_proto_msgTypes[37]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2748,7 +2841,7 @@ func (x *PlexUserLibrary) String() string {
 func (*PlexUserLibrary) ProtoMessage() {}
 
 func (x *PlexUserLibrary) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_plex_proto_msgTypes[36]
+	mi := &file_clustarr_v1_plex_proto_msgTypes[37]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2761,7 +2854,7 @@ func (x *PlexUserLibrary) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PlexUserLibrary.ProtoReflect.Descriptor instead.
 func (*PlexUserLibrary) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_plex_proto_rawDescGZIP(), []int{36}
+	return file_clustarr_v1_plex_proto_rawDescGZIP(), []int{37}
 }
 
 func (x *PlexUserLibrary) GetTitle() string {
@@ -2811,7 +2904,7 @@ type PlexUserState struct {
 
 func (x *PlexUserState) Reset() {
 	*x = PlexUserState{}
-	mi := &file_clustarr_v1_plex_proto_msgTypes[37]
+	mi := &file_clustarr_v1_plex_proto_msgTypes[38]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2823,7 +2916,7 @@ func (x *PlexUserState) String() string {
 func (*PlexUserState) ProtoMessage() {}
 
 func (x *PlexUserState) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_plex_proto_msgTypes[37]
+	mi := &file_clustarr_v1_plex_proto_msgTypes[38]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2836,7 +2929,7 @@ func (x *PlexUserState) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PlexUserState.ProtoReflect.Descriptor instead.
 func (*PlexUserState) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_plex_proto_rawDescGZIP(), []int{37}
+	return file_clustarr_v1_plex_proto_rawDescGZIP(), []int{38}
 }
 
 func (x *PlexUserState) GetObservedGeneration() int64 {
@@ -2967,7 +3060,7 @@ type PlexInvite struct {
 
 func (x *PlexInvite) Reset() {
 	*x = PlexInvite{}
-	mi := &file_clustarr_v1_plex_proto_msgTypes[38]
+	mi := &file_clustarr_v1_plex_proto_msgTypes[39]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2979,7 +3072,7 @@ func (x *PlexInvite) String() string {
 func (*PlexInvite) ProtoMessage() {}
 
 func (x *PlexInvite) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_plex_proto_msgTypes[38]
+	mi := &file_clustarr_v1_plex_proto_msgTypes[39]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2992,7 +3085,7 @@ func (x *PlexInvite) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PlexInvite.ProtoReflect.Descriptor instead.
 func (*PlexInvite) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_plex_proto_rawDescGZIP(), []int{38}
+	return file_clustarr_v1_plex_proto_rawDescGZIP(), []int{39}
 }
 
 func (x *PlexInvite) GetId() string {
@@ -3078,7 +3171,7 @@ type PlexSharing struct {
 
 func (x *PlexSharing) Reset() {
 	*x = PlexSharing{}
-	mi := &file_clustarr_v1_plex_proto_msgTypes[39]
+	mi := &file_clustarr_v1_plex_proto_msgTypes[40]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3090,7 +3183,7 @@ func (x *PlexSharing) String() string {
 func (*PlexSharing) ProtoMessage() {}
 
 func (x *PlexSharing) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_plex_proto_msgTypes[39]
+	mi := &file_clustarr_v1_plex_proto_msgTypes[40]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3103,7 +3196,7 @@ func (x *PlexSharing) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PlexSharing.ProtoReflect.Descriptor instead.
 func (*PlexSharing) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_plex_proto_rawDescGZIP(), []int{39}
+	return file_clustarr_v1_plex_proto_rawDescGZIP(), []int{40}
 }
 
 func (x *PlexSharing) GetId() string {
@@ -3165,7 +3258,7 @@ type PlexServerIdentity struct {
 
 func (x *PlexServerIdentity) Reset() {
 	*x = PlexServerIdentity{}
-	mi := &file_clustarr_v1_plex_proto_msgTypes[40]
+	mi := &file_clustarr_v1_plex_proto_msgTypes[41]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3177,7 +3270,7 @@ func (x *PlexServerIdentity) String() string {
 func (*PlexServerIdentity) ProtoMessage() {}
 
 func (x *PlexServerIdentity) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_plex_proto_msgTypes[40]
+	mi := &file_clustarr_v1_plex_proto_msgTypes[41]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3190,7 +3283,7 @@ func (x *PlexServerIdentity) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PlexServerIdentity.ProtoReflect.Descriptor instead.
 func (*PlexServerIdentity) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_plex_proto_rawDescGZIP(), []int{40}
+	return file_clustarr_v1_plex_proto_rawDescGZIP(), []int{41}
 }
 
 func (x *PlexServerIdentity) GetName() string {
@@ -3223,7 +3316,7 @@ type PlexLibrary struct {
 
 func (x *PlexLibrary) Reset() {
 	*x = PlexLibrary{}
-	mi := &file_clustarr_v1_plex_proto_msgTypes[41]
+	mi := &file_clustarr_v1_plex_proto_msgTypes[42]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3235,7 +3328,7 @@ func (x *PlexLibrary) String() string {
 func (*PlexLibrary) ProtoMessage() {}
 
 func (x *PlexLibrary) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_plex_proto_msgTypes[41]
+	mi := &file_clustarr_v1_plex_proto_msgTypes[42]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3248,7 +3341,7 @@ func (x *PlexLibrary) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PlexLibrary.ProtoReflect.Descriptor instead.
 func (*PlexLibrary) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_plex_proto_rawDescGZIP(), []int{41}
+	return file_clustarr_v1_plex_proto_rawDescGZIP(), []int{42}
 }
 
 func (x *PlexLibrary) GetKey() string {
@@ -3310,7 +3403,7 @@ type PlexUnmanagedUser struct {
 
 func (x *PlexUnmanagedUser) Reset() {
 	*x = PlexUnmanagedUser{}
-	mi := &file_clustarr_v1_plex_proto_msgTypes[42]
+	mi := &file_clustarr_v1_plex_proto_msgTypes[43]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3322,7 +3415,7 @@ func (x *PlexUnmanagedUser) String() string {
 func (*PlexUnmanagedUser) ProtoMessage() {}
 
 func (x *PlexUnmanagedUser) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_plex_proto_msgTypes[42]
+	mi := &file_clustarr_v1_plex_proto_msgTypes[43]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3335,7 +3428,7 @@ func (x *PlexUnmanagedUser) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PlexUnmanagedUser.ProtoReflect.Descriptor instead.
 func (*PlexUnmanagedUser) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_plex_proto_rawDescGZIP(), []int{42}
+	return file_clustarr_v1_plex_proto_rawDescGZIP(), []int{43}
 }
 
 func (x *PlexUnmanagedUser) GetId() int64 {
@@ -3411,7 +3504,7 @@ type PlexSharingState struct {
 
 func (x *PlexSharingState) Reset() {
 	*x = PlexSharingState{}
-	mi := &file_clustarr_v1_plex_proto_msgTypes[43]
+	mi := &file_clustarr_v1_plex_proto_msgTypes[44]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3423,7 +3516,7 @@ func (x *PlexSharingState) String() string {
 func (*PlexSharingState) ProtoMessage() {}
 
 func (x *PlexSharingState) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_plex_proto_msgTypes[43]
+	mi := &file_clustarr_v1_plex_proto_msgTypes[44]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3436,7 +3529,7 @@ func (x *PlexSharingState) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PlexSharingState.ProtoReflect.Descriptor instead.
 func (*PlexSharingState) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_plex_proto_rawDescGZIP(), []int{43}
+	return file_clustarr_v1_plex_proto_rawDescGZIP(), []int{44}
 }
 
 func (x *PlexSharingState) GetObservedGeneration() int64 {
@@ -3504,7 +3597,7 @@ type GetPlexUserRequest struct {
 
 func (x *GetPlexUserRequest) Reset() {
 	*x = GetPlexUserRequest{}
-	mi := &file_clustarr_v1_plex_proto_msgTypes[44]
+	mi := &file_clustarr_v1_plex_proto_msgTypes[45]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3516,7 +3609,7 @@ func (x *GetPlexUserRequest) String() string {
 func (*GetPlexUserRequest) ProtoMessage() {}
 
 func (x *GetPlexUserRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_plex_proto_msgTypes[44]
+	mi := &file_clustarr_v1_plex_proto_msgTypes[45]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3529,7 +3622,7 @@ func (x *GetPlexUserRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetPlexUserRequest.ProtoReflect.Descriptor instead.
 func (*GetPlexUserRequest) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_plex_proto_rawDescGZIP(), []int{44}
+	return file_clustarr_v1_plex_proto_rawDescGZIP(), []int{45}
 }
 
 func (x *GetPlexUserRequest) GetId() string {
@@ -3549,7 +3642,7 @@ type ListPlexUsersRequest struct {
 
 func (x *ListPlexUsersRequest) Reset() {
 	*x = ListPlexUsersRequest{}
-	mi := &file_clustarr_v1_plex_proto_msgTypes[45]
+	mi := &file_clustarr_v1_plex_proto_msgTypes[46]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3561,7 +3654,7 @@ func (x *ListPlexUsersRequest) String() string {
 func (*ListPlexUsersRequest) ProtoMessage() {}
 
 func (x *ListPlexUsersRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_plex_proto_msgTypes[45]
+	mi := &file_clustarr_v1_plex_proto_msgTypes[46]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3574,7 +3667,7 @@ func (x *ListPlexUsersRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListPlexUsersRequest.ProtoReflect.Descriptor instead.
 func (*ListPlexUsersRequest) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_plex_proto_rawDescGZIP(), []int{45}
+	return file_clustarr_v1_plex_proto_rawDescGZIP(), []int{46}
 }
 
 func (x *ListPlexUsersRequest) GetPageSize() int32 {
@@ -3601,7 +3694,7 @@ type ListPlexUsersResponse struct {
 
 func (x *ListPlexUsersResponse) Reset() {
 	*x = ListPlexUsersResponse{}
-	mi := &file_clustarr_v1_plex_proto_msgTypes[46]
+	mi := &file_clustarr_v1_plex_proto_msgTypes[47]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3613,7 +3706,7 @@ func (x *ListPlexUsersResponse) String() string {
 func (*ListPlexUsersResponse) ProtoMessage() {}
 
 func (x *ListPlexUsersResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_plex_proto_msgTypes[46]
+	mi := &file_clustarr_v1_plex_proto_msgTypes[47]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3626,7 +3719,7 @@ func (x *ListPlexUsersResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListPlexUsersResponse.ProtoReflect.Descriptor instead.
 func (*ListPlexUsersResponse) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_plex_proto_rawDescGZIP(), []int{46}
+	return file_clustarr_v1_plex_proto_rawDescGZIP(), []int{47}
 }
 
 func (x *ListPlexUsersResponse) GetPlexUsers() []*PlexUser {
@@ -3652,7 +3745,7 @@ type CreatePlexUserRequest struct {
 
 func (x *CreatePlexUserRequest) Reset() {
 	*x = CreatePlexUserRequest{}
-	mi := &file_clustarr_v1_plex_proto_msgTypes[47]
+	mi := &file_clustarr_v1_plex_proto_msgTypes[48]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3664,7 +3757,7 @@ func (x *CreatePlexUserRequest) String() string {
 func (*CreatePlexUserRequest) ProtoMessage() {}
 
 func (x *CreatePlexUserRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_plex_proto_msgTypes[47]
+	mi := &file_clustarr_v1_plex_proto_msgTypes[48]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3677,7 +3770,7 @@ func (x *CreatePlexUserRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreatePlexUserRequest.ProtoReflect.Descriptor instead.
 func (*CreatePlexUserRequest) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_plex_proto_rawDescGZIP(), []int{47}
+	return file_clustarr_v1_plex_proto_rawDescGZIP(), []int{48}
 }
 
 func (x *CreatePlexUserRequest) GetPlexUser() *PlexUser {
@@ -3697,7 +3790,7 @@ type UpdatePlexUserRequest struct {
 
 func (x *UpdatePlexUserRequest) Reset() {
 	*x = UpdatePlexUserRequest{}
-	mi := &file_clustarr_v1_plex_proto_msgTypes[48]
+	mi := &file_clustarr_v1_plex_proto_msgTypes[49]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3709,7 +3802,7 @@ func (x *UpdatePlexUserRequest) String() string {
 func (*UpdatePlexUserRequest) ProtoMessage() {}
 
 func (x *UpdatePlexUserRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_plex_proto_msgTypes[48]
+	mi := &file_clustarr_v1_plex_proto_msgTypes[49]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3722,7 +3815,7 @@ func (x *UpdatePlexUserRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdatePlexUserRequest.ProtoReflect.Descriptor instead.
 func (*UpdatePlexUserRequest) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_plex_proto_rawDescGZIP(), []int{48}
+	return file_clustarr_v1_plex_proto_rawDescGZIP(), []int{49}
 }
 
 func (x *UpdatePlexUserRequest) GetPlexUser() *PlexUser {
@@ -3748,7 +3841,7 @@ type DeletePlexUserRequest struct {
 
 func (x *DeletePlexUserRequest) Reset() {
 	*x = DeletePlexUserRequest{}
-	mi := &file_clustarr_v1_plex_proto_msgTypes[49]
+	mi := &file_clustarr_v1_plex_proto_msgTypes[50]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3760,7 +3853,7 @@ func (x *DeletePlexUserRequest) String() string {
 func (*DeletePlexUserRequest) ProtoMessage() {}
 
 func (x *DeletePlexUserRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_plex_proto_msgTypes[49]
+	mi := &file_clustarr_v1_plex_proto_msgTypes[50]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3773,7 +3866,7 @@ func (x *DeletePlexUserRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeletePlexUserRequest.ProtoReflect.Descriptor instead.
 func (*DeletePlexUserRequest) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_plex_proto_rawDescGZIP(), []int{49}
+	return file_clustarr_v1_plex_proto_rawDescGZIP(), []int{50}
 }
 
 func (x *DeletePlexUserRequest) GetId() string {
@@ -3791,7 +3884,7 @@ type DeletePlexUserResponse struct {
 
 func (x *DeletePlexUserResponse) Reset() {
 	*x = DeletePlexUserResponse{}
-	mi := &file_clustarr_v1_plex_proto_msgTypes[50]
+	mi := &file_clustarr_v1_plex_proto_msgTypes[51]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3803,7 +3896,7 @@ func (x *DeletePlexUserResponse) String() string {
 func (*DeletePlexUserResponse) ProtoMessage() {}
 
 func (x *DeletePlexUserResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_plex_proto_msgTypes[50]
+	mi := &file_clustarr_v1_plex_proto_msgTypes[51]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3816,7 +3909,7 @@ func (x *DeletePlexUserResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeletePlexUserResponse.ProtoReflect.Descriptor instead.
 func (*DeletePlexUserResponse) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_plex_proto_rawDescGZIP(), []int{50}
+	return file_clustarr_v1_plex_proto_rawDescGZIP(), []int{51}
 }
 
 type GetPlexInviteRequest struct {
@@ -3828,7 +3921,7 @@ type GetPlexInviteRequest struct {
 
 func (x *GetPlexInviteRequest) Reset() {
 	*x = GetPlexInviteRequest{}
-	mi := &file_clustarr_v1_plex_proto_msgTypes[51]
+	mi := &file_clustarr_v1_plex_proto_msgTypes[52]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3840,7 +3933,7 @@ func (x *GetPlexInviteRequest) String() string {
 func (*GetPlexInviteRequest) ProtoMessage() {}
 
 func (x *GetPlexInviteRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_plex_proto_msgTypes[51]
+	mi := &file_clustarr_v1_plex_proto_msgTypes[52]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3853,7 +3946,7 @@ func (x *GetPlexInviteRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetPlexInviteRequest.ProtoReflect.Descriptor instead.
 func (*GetPlexInviteRequest) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_plex_proto_rawDescGZIP(), []int{51}
+	return file_clustarr_v1_plex_proto_rawDescGZIP(), []int{52}
 }
 
 func (x *GetPlexInviteRequest) GetId() string {
@@ -3873,7 +3966,7 @@ type ListPlexInvitesRequest struct {
 
 func (x *ListPlexInvitesRequest) Reset() {
 	*x = ListPlexInvitesRequest{}
-	mi := &file_clustarr_v1_plex_proto_msgTypes[52]
+	mi := &file_clustarr_v1_plex_proto_msgTypes[53]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3885,7 +3978,7 @@ func (x *ListPlexInvitesRequest) String() string {
 func (*ListPlexInvitesRequest) ProtoMessage() {}
 
 func (x *ListPlexInvitesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_plex_proto_msgTypes[52]
+	mi := &file_clustarr_v1_plex_proto_msgTypes[53]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3898,7 +3991,7 @@ func (x *ListPlexInvitesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListPlexInvitesRequest.ProtoReflect.Descriptor instead.
 func (*ListPlexInvitesRequest) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_plex_proto_rawDescGZIP(), []int{52}
+	return file_clustarr_v1_plex_proto_rawDescGZIP(), []int{53}
 }
 
 func (x *ListPlexInvitesRequest) GetPageSize() int32 {
@@ -3925,7 +4018,7 @@ type ListPlexInvitesResponse struct {
 
 func (x *ListPlexInvitesResponse) Reset() {
 	*x = ListPlexInvitesResponse{}
-	mi := &file_clustarr_v1_plex_proto_msgTypes[53]
+	mi := &file_clustarr_v1_plex_proto_msgTypes[54]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3937,7 +4030,7 @@ func (x *ListPlexInvitesResponse) String() string {
 func (*ListPlexInvitesResponse) ProtoMessage() {}
 
 func (x *ListPlexInvitesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_plex_proto_msgTypes[53]
+	mi := &file_clustarr_v1_plex_proto_msgTypes[54]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3950,7 +4043,7 @@ func (x *ListPlexInvitesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListPlexInvitesResponse.ProtoReflect.Descriptor instead.
 func (*ListPlexInvitesResponse) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_plex_proto_rawDescGZIP(), []int{53}
+	return file_clustarr_v1_plex_proto_rawDescGZIP(), []int{54}
 }
 
 func (x *ListPlexInvitesResponse) GetPlexInvites() []*PlexInvite {
@@ -3976,7 +4069,7 @@ type CreatePlexInviteRequest struct {
 
 func (x *CreatePlexInviteRequest) Reset() {
 	*x = CreatePlexInviteRequest{}
-	mi := &file_clustarr_v1_plex_proto_msgTypes[54]
+	mi := &file_clustarr_v1_plex_proto_msgTypes[55]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3988,7 +4081,7 @@ func (x *CreatePlexInviteRequest) String() string {
 func (*CreatePlexInviteRequest) ProtoMessage() {}
 
 func (x *CreatePlexInviteRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_plex_proto_msgTypes[54]
+	mi := &file_clustarr_v1_plex_proto_msgTypes[55]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4001,7 +4094,7 @@ func (x *CreatePlexInviteRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreatePlexInviteRequest.ProtoReflect.Descriptor instead.
 func (*CreatePlexInviteRequest) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_plex_proto_rawDescGZIP(), []int{54}
+	return file_clustarr_v1_plex_proto_rawDescGZIP(), []int{55}
 }
 
 func (x *CreatePlexInviteRequest) GetPlexInvite() *PlexInvite {
@@ -4021,7 +4114,7 @@ type UpdatePlexInviteRequest struct {
 
 func (x *UpdatePlexInviteRequest) Reset() {
 	*x = UpdatePlexInviteRequest{}
-	mi := &file_clustarr_v1_plex_proto_msgTypes[55]
+	mi := &file_clustarr_v1_plex_proto_msgTypes[56]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4033,7 +4126,7 @@ func (x *UpdatePlexInviteRequest) String() string {
 func (*UpdatePlexInviteRequest) ProtoMessage() {}
 
 func (x *UpdatePlexInviteRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_plex_proto_msgTypes[55]
+	mi := &file_clustarr_v1_plex_proto_msgTypes[56]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4046,7 +4139,7 @@ func (x *UpdatePlexInviteRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdatePlexInviteRequest.ProtoReflect.Descriptor instead.
 func (*UpdatePlexInviteRequest) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_plex_proto_rawDescGZIP(), []int{55}
+	return file_clustarr_v1_plex_proto_rawDescGZIP(), []int{56}
 }
 
 func (x *UpdatePlexInviteRequest) GetPlexInvite() *PlexInvite {
@@ -4072,7 +4165,7 @@ type DeletePlexInviteRequest struct {
 
 func (x *DeletePlexInviteRequest) Reset() {
 	*x = DeletePlexInviteRequest{}
-	mi := &file_clustarr_v1_plex_proto_msgTypes[56]
+	mi := &file_clustarr_v1_plex_proto_msgTypes[57]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4084,7 +4177,7 @@ func (x *DeletePlexInviteRequest) String() string {
 func (*DeletePlexInviteRequest) ProtoMessage() {}
 
 func (x *DeletePlexInviteRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_plex_proto_msgTypes[56]
+	mi := &file_clustarr_v1_plex_proto_msgTypes[57]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4097,7 +4190,7 @@ func (x *DeletePlexInviteRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeletePlexInviteRequest.ProtoReflect.Descriptor instead.
 func (*DeletePlexInviteRequest) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_plex_proto_rawDescGZIP(), []int{56}
+	return file_clustarr_v1_plex_proto_rawDescGZIP(), []int{57}
 }
 
 func (x *DeletePlexInviteRequest) GetId() string {
@@ -4115,7 +4208,7 @@ type DeletePlexInviteResponse struct {
 
 func (x *DeletePlexInviteResponse) Reset() {
 	*x = DeletePlexInviteResponse{}
-	mi := &file_clustarr_v1_plex_proto_msgTypes[57]
+	mi := &file_clustarr_v1_plex_proto_msgTypes[58]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4127,7 +4220,7 @@ func (x *DeletePlexInviteResponse) String() string {
 func (*DeletePlexInviteResponse) ProtoMessage() {}
 
 func (x *DeletePlexInviteResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_plex_proto_msgTypes[57]
+	mi := &file_clustarr_v1_plex_proto_msgTypes[58]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4140,7 +4233,7 @@ func (x *DeletePlexInviteResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeletePlexInviteResponse.ProtoReflect.Descriptor instead.
 func (*DeletePlexInviteResponse) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_plex_proto_rawDescGZIP(), []int{57}
+	return file_clustarr_v1_plex_proto_rawDescGZIP(), []int{58}
 }
 
 type GetPlexSharingRequest struct {
@@ -4152,7 +4245,7 @@ type GetPlexSharingRequest struct {
 
 func (x *GetPlexSharingRequest) Reset() {
 	*x = GetPlexSharingRequest{}
-	mi := &file_clustarr_v1_plex_proto_msgTypes[58]
+	mi := &file_clustarr_v1_plex_proto_msgTypes[59]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4164,7 +4257,7 @@ func (x *GetPlexSharingRequest) String() string {
 func (*GetPlexSharingRequest) ProtoMessage() {}
 
 func (x *GetPlexSharingRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_plex_proto_msgTypes[58]
+	mi := &file_clustarr_v1_plex_proto_msgTypes[59]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4177,7 +4270,7 @@ func (x *GetPlexSharingRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetPlexSharingRequest.ProtoReflect.Descriptor instead.
 func (*GetPlexSharingRequest) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_plex_proto_rawDescGZIP(), []int{58}
+	return file_clustarr_v1_plex_proto_rawDescGZIP(), []int{59}
 }
 
 func (x *GetPlexSharingRequest) GetId() string {
@@ -4197,7 +4290,7 @@ type ListPlexSharingsRequest struct {
 
 func (x *ListPlexSharingsRequest) Reset() {
 	*x = ListPlexSharingsRequest{}
-	mi := &file_clustarr_v1_plex_proto_msgTypes[59]
+	mi := &file_clustarr_v1_plex_proto_msgTypes[60]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4209,7 +4302,7 @@ func (x *ListPlexSharingsRequest) String() string {
 func (*ListPlexSharingsRequest) ProtoMessage() {}
 
 func (x *ListPlexSharingsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_plex_proto_msgTypes[59]
+	mi := &file_clustarr_v1_plex_proto_msgTypes[60]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4222,7 +4315,7 @@ func (x *ListPlexSharingsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListPlexSharingsRequest.ProtoReflect.Descriptor instead.
 func (*ListPlexSharingsRequest) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_plex_proto_rawDescGZIP(), []int{59}
+	return file_clustarr_v1_plex_proto_rawDescGZIP(), []int{60}
 }
 
 func (x *ListPlexSharingsRequest) GetPageSize() int32 {
@@ -4249,7 +4342,7 @@ type ListPlexSharingsResponse struct {
 
 func (x *ListPlexSharingsResponse) Reset() {
 	*x = ListPlexSharingsResponse{}
-	mi := &file_clustarr_v1_plex_proto_msgTypes[60]
+	mi := &file_clustarr_v1_plex_proto_msgTypes[61]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4261,7 +4354,7 @@ func (x *ListPlexSharingsResponse) String() string {
 func (*ListPlexSharingsResponse) ProtoMessage() {}
 
 func (x *ListPlexSharingsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_plex_proto_msgTypes[60]
+	mi := &file_clustarr_v1_plex_proto_msgTypes[61]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4274,7 +4367,7 @@ func (x *ListPlexSharingsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListPlexSharingsResponse.ProtoReflect.Descriptor instead.
 func (*ListPlexSharingsResponse) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_plex_proto_rawDescGZIP(), []int{60}
+	return file_clustarr_v1_plex_proto_rawDescGZIP(), []int{61}
 }
 
 func (x *ListPlexSharingsResponse) GetPlexSharings() []*PlexSharing {
@@ -4300,7 +4393,7 @@ type CreatePlexSharingRequest struct {
 
 func (x *CreatePlexSharingRequest) Reset() {
 	*x = CreatePlexSharingRequest{}
-	mi := &file_clustarr_v1_plex_proto_msgTypes[61]
+	mi := &file_clustarr_v1_plex_proto_msgTypes[62]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4312,7 +4405,7 @@ func (x *CreatePlexSharingRequest) String() string {
 func (*CreatePlexSharingRequest) ProtoMessage() {}
 
 func (x *CreatePlexSharingRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_plex_proto_msgTypes[61]
+	mi := &file_clustarr_v1_plex_proto_msgTypes[62]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4325,7 +4418,7 @@ func (x *CreatePlexSharingRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreatePlexSharingRequest.ProtoReflect.Descriptor instead.
 func (*CreatePlexSharingRequest) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_plex_proto_rawDescGZIP(), []int{61}
+	return file_clustarr_v1_plex_proto_rawDescGZIP(), []int{62}
 }
 
 func (x *CreatePlexSharingRequest) GetPlexSharing() *PlexSharing {
@@ -4345,7 +4438,7 @@ type UpdatePlexSharingRequest struct {
 
 func (x *UpdatePlexSharingRequest) Reset() {
 	*x = UpdatePlexSharingRequest{}
-	mi := &file_clustarr_v1_plex_proto_msgTypes[62]
+	mi := &file_clustarr_v1_plex_proto_msgTypes[63]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4357,7 +4450,7 @@ func (x *UpdatePlexSharingRequest) String() string {
 func (*UpdatePlexSharingRequest) ProtoMessage() {}
 
 func (x *UpdatePlexSharingRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_plex_proto_msgTypes[62]
+	mi := &file_clustarr_v1_plex_proto_msgTypes[63]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4370,7 +4463,7 @@ func (x *UpdatePlexSharingRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdatePlexSharingRequest.ProtoReflect.Descriptor instead.
 func (*UpdatePlexSharingRequest) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_plex_proto_rawDescGZIP(), []int{62}
+	return file_clustarr_v1_plex_proto_rawDescGZIP(), []int{63}
 }
 
 func (x *UpdatePlexSharingRequest) GetPlexSharing() *PlexSharing {
@@ -4396,7 +4489,7 @@ type DeletePlexSharingRequest struct {
 
 func (x *DeletePlexSharingRequest) Reset() {
 	*x = DeletePlexSharingRequest{}
-	mi := &file_clustarr_v1_plex_proto_msgTypes[63]
+	mi := &file_clustarr_v1_plex_proto_msgTypes[64]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4408,7 +4501,7 @@ func (x *DeletePlexSharingRequest) String() string {
 func (*DeletePlexSharingRequest) ProtoMessage() {}
 
 func (x *DeletePlexSharingRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_plex_proto_msgTypes[63]
+	mi := &file_clustarr_v1_plex_proto_msgTypes[64]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4421,7 +4514,7 @@ func (x *DeletePlexSharingRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeletePlexSharingRequest.ProtoReflect.Descriptor instead.
 func (*DeletePlexSharingRequest) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_plex_proto_rawDescGZIP(), []int{63}
+	return file_clustarr_v1_plex_proto_rawDescGZIP(), []int{64}
 }
 
 func (x *DeletePlexSharingRequest) GetId() string {
@@ -4439,7 +4532,7 @@ type DeletePlexSharingResponse struct {
 
 func (x *DeletePlexSharingResponse) Reset() {
 	*x = DeletePlexSharingResponse{}
-	mi := &file_clustarr_v1_plex_proto_msgTypes[64]
+	mi := &file_clustarr_v1_plex_proto_msgTypes[65]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4451,7 +4544,7 @@ func (x *DeletePlexSharingResponse) String() string {
 func (*DeletePlexSharingResponse) ProtoMessage() {}
 
 func (x *DeletePlexSharingResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_plex_proto_msgTypes[64]
+	mi := &file_clustarr_v1_plex_proto_msgTypes[65]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4464,14 +4557,14 @@ func (x *DeletePlexSharingResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeletePlexSharingResponse.ProtoReflect.Descriptor instead.
 func (*DeletePlexSharingResponse) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_plex_proto_rawDescGZIP(), []int{64}
+	return file_clustarr_v1_plex_proto_rawDescGZIP(), []int{65}
 }
 
 var File_clustarr_v1_plex_proto protoreflect.FileDescriptor
 
 const file_clustarr_v1_plex_proto_rawDesc = "" +
 	"\n" +
-	"\x16clustarr/v1/plex.proto\x12\vclustarr.v1\x1a\x18clustarr/v1/common.proto\x1a\x1egoogle/protobuf/duration.proto\x1a google/protobuf/field_mask.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"\xf8\x06\n" +
+	"\x16clustarr/v1/plex.proto\x12\vclustarr.v1\x1a\x18clustarr/v1/common.proto\x1a\x1egoogle/protobuf/duration.proto\x1a google/protobuf/field_mask.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"\xb8\a\n" +
 	"\x0ePlexCollection\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x18\n" +
 	"\alibrary\x18\x02 \x01(\tR\alibrary\x12\x14\n" +
@@ -4481,7 +4574,8 @@ const file_clustarr_v1_plex_proto_rawDesc = "" +
 	"\x04sort\x18\x06 \x01(\v2\x15.clustarr.v1.PlexSortR\x04sort\x12\x19\n" +
 	"\x05limit\x18\a \x01(\x05H\x00R\x05limit\x88\x01\x01\x122\n" +
 	"\amembers\x18\b \x01(\v2\x18.clustarr.v1.PlexMembersR\amembers\x12H\n" +
-	"\x0ftmdb_collection\x18\t \x01(\v2\x1f.clustarr.v1.PlexTmdbCollectionR\x0etmdbCollection\x12\x1d\n" +
+	"\x0ftmdb_collection\x18\t \x01(\v2\x1f.clustarr.v1.PlexTmdbCollectionR\x0etmdbCollection\x12>\n" +
+	"\vrecommended\x18\x10 \x01(\v2\x1c.clustarr.v1.PlexRecommendedR\vrecommended\x12\x1d\n" +
 	"\asummary\x18\n" +
 	" \x01(\tH\x01R\asummary\x88\x01\x01\x12\"\n" +
 	"\n" +
@@ -4531,7 +4625,13 @@ const file_clustarr_v1_plex_proto_rawDesc = "" +
 	"\vPlexMembers\x12-\n" +
 	"\x05items\x18\x01 \x03(\v2\x17.clustarr.v1.PlexMemberR\x05items\"$\n" +
 	"\x12PlexTmdbCollection\x12\x0e\n" +
-	"\x02id\x18\x01 \x01(\x03R\x02id\"\x1d\n" +
+	"\x02id\x18\x01 \x01(\x03R\x02id\"}\n" +
+	"\x0fPlexRecommended\x12\x14\n" +
+	"\x05users\x18\x01 \x03(\tR\x05users\x12\x16\n" +
+	"\x06prompt\x18\x02 \x01(\tR\x06prompt\x12\x14\n" +
+	"\x05limit\x18\x03 \x01(\x05R\x05limit\x12\x10\n" +
+	"\x03url\x18\x04 \x01(\tR\x03url\x12\x14\n" +
+	"\x05model\x18\x05 \x01(\tR\x05model\"\x1d\n" +
 	"\tPlexImage\x12\x10\n" +
 	"\x03url\x18\x01 \x01(\tR\x03url\"\x85\x01\n" +
 	"\x16PlexCollectionSettings\x123\n" +
@@ -4903,7 +5003,7 @@ func file_clustarr_v1_plex_proto_rawDescGZIP() []byte {
 }
 
 var file_clustarr_v1_plex_proto_enumTypes = make([]protoimpl.EnumInfo, 6)
-var file_clustarr_v1_plex_proto_msgTypes = make([]protoimpl.MessageInfo, 65)
+var file_clustarr_v1_plex_proto_msgTypes = make([]protoimpl.MessageInfo, 66)
 var file_clustarr_v1_plex_proto_goTypes = []any{
 	(PlexItemType)(0),                    // 0: clustarr.v1.PlexItemType
 	(PlexMatch)(0),                       // 1: clustarr.v1.PlexMatch
@@ -4919,67 +5019,68 @@ var file_clustarr_v1_plex_proto_goTypes = []any{
 	(*PlexMember)(nil),                   // 11: clustarr.v1.PlexMember
 	(*PlexMembers)(nil),                  // 12: clustarr.v1.PlexMembers
 	(*PlexTmdbCollection)(nil),           // 13: clustarr.v1.PlexTmdbCollection
-	(*PlexImage)(nil),                    // 14: clustarr.v1.PlexImage
-	(*PlexCollectionSettings)(nil),       // 15: clustarr.v1.PlexCollectionSettings
-	(*PlexVisibility)(nil),               // 16: clustarr.v1.PlexVisibility
-	(*PlexImageState)(nil),               // 17: clustarr.v1.PlexImageState
-	(*PlexCollectionState)(nil),          // 18: clustarr.v1.PlexCollectionState
-	(*GetPlexCollectionRequest)(nil),     // 19: clustarr.v1.GetPlexCollectionRequest
-	(*ListPlexCollectionsRequest)(nil),   // 20: clustarr.v1.ListPlexCollectionsRequest
-	(*ListPlexCollectionsResponse)(nil),  // 21: clustarr.v1.ListPlexCollectionsResponse
-	(*CreatePlexCollectionRequest)(nil),  // 22: clustarr.v1.CreatePlexCollectionRequest
-	(*UpdatePlexCollectionRequest)(nil),  // 23: clustarr.v1.UpdatePlexCollectionRequest
-	(*DeletePlexCollectionRequest)(nil),  // 24: clustarr.v1.DeletePlexCollectionRequest
-	(*DeletePlexCollectionResponse)(nil), // 25: clustarr.v1.DeletePlexCollectionResponse
-	(*PlexHubEntry)(nil),                 // 26: clustarr.v1.PlexHubEntry
-	(*PlexHubLayout)(nil),                // 27: clustarr.v1.PlexHubLayout
-	(*PlexHubState)(nil),                 // 28: clustarr.v1.PlexHubState
-	(*PlexHubLayoutState)(nil),           // 29: clustarr.v1.PlexHubLayoutState
-	(*GetPlexHubLayoutRequest)(nil),      // 30: clustarr.v1.GetPlexHubLayoutRequest
-	(*ListPlexHubLayoutsRequest)(nil),    // 31: clustarr.v1.ListPlexHubLayoutsRequest
-	(*ListPlexHubLayoutsResponse)(nil),   // 32: clustarr.v1.ListPlexHubLayoutsResponse
-	(*CreatePlexHubLayoutRequest)(nil),   // 33: clustarr.v1.CreatePlexHubLayoutRequest
-	(*UpdatePlexHubLayoutRequest)(nil),   // 34: clustarr.v1.UpdatePlexHubLayoutRequest
-	(*DeletePlexHubLayoutRequest)(nil),   // 35: clustarr.v1.DeletePlexHubLayoutRequest
-	(*DeletePlexHubLayoutResponse)(nil),  // 36: clustarr.v1.DeletePlexHubLayoutResponse
-	(*ResetPlexHubLayoutRequest)(nil),    // 37: clustarr.v1.ResetPlexHubLayoutRequest
-	(*PlexContentFilter)(nil),            // 38: clustarr.v1.PlexContentFilter
-	(*PlexRestrictions)(nil),             // 39: clustarr.v1.PlexRestrictions
-	(*PlexShare)(nil),                    // 40: clustarr.v1.PlexShare
-	(*PlexUser)(nil),                     // 41: clustarr.v1.PlexUser
-	(*PlexUserLibrary)(nil),              // 42: clustarr.v1.PlexUserLibrary
-	(*PlexUserState)(nil),                // 43: clustarr.v1.PlexUserState
-	(*PlexInvite)(nil),                   // 44: clustarr.v1.PlexInvite
-	(*PlexSharing)(nil),                  // 45: clustarr.v1.PlexSharing
-	(*PlexServerIdentity)(nil),           // 46: clustarr.v1.PlexServerIdentity
-	(*PlexLibrary)(nil),                  // 47: clustarr.v1.PlexLibrary
-	(*PlexUnmanagedUser)(nil),            // 48: clustarr.v1.PlexUnmanagedUser
-	(*PlexSharingState)(nil),             // 49: clustarr.v1.PlexSharingState
-	(*GetPlexUserRequest)(nil),           // 50: clustarr.v1.GetPlexUserRequest
-	(*ListPlexUsersRequest)(nil),         // 51: clustarr.v1.ListPlexUsersRequest
-	(*ListPlexUsersResponse)(nil),        // 52: clustarr.v1.ListPlexUsersResponse
-	(*CreatePlexUserRequest)(nil),        // 53: clustarr.v1.CreatePlexUserRequest
-	(*UpdatePlexUserRequest)(nil),        // 54: clustarr.v1.UpdatePlexUserRequest
-	(*DeletePlexUserRequest)(nil),        // 55: clustarr.v1.DeletePlexUserRequest
-	(*DeletePlexUserResponse)(nil),       // 56: clustarr.v1.DeletePlexUserResponse
-	(*GetPlexInviteRequest)(nil),         // 57: clustarr.v1.GetPlexInviteRequest
-	(*ListPlexInvitesRequest)(nil),       // 58: clustarr.v1.ListPlexInvitesRequest
-	(*ListPlexInvitesResponse)(nil),      // 59: clustarr.v1.ListPlexInvitesResponse
-	(*CreatePlexInviteRequest)(nil),      // 60: clustarr.v1.CreatePlexInviteRequest
-	(*UpdatePlexInviteRequest)(nil),      // 61: clustarr.v1.UpdatePlexInviteRequest
-	(*DeletePlexInviteRequest)(nil),      // 62: clustarr.v1.DeletePlexInviteRequest
-	(*DeletePlexInviteResponse)(nil),     // 63: clustarr.v1.DeletePlexInviteResponse
-	(*GetPlexSharingRequest)(nil),        // 64: clustarr.v1.GetPlexSharingRequest
-	(*ListPlexSharingsRequest)(nil),      // 65: clustarr.v1.ListPlexSharingsRequest
-	(*ListPlexSharingsResponse)(nil),     // 66: clustarr.v1.ListPlexSharingsResponse
-	(*CreatePlexSharingRequest)(nil),     // 67: clustarr.v1.CreatePlexSharingRequest
-	(*UpdatePlexSharingRequest)(nil),     // 68: clustarr.v1.UpdatePlexSharingRequest
-	(*DeletePlexSharingRequest)(nil),     // 69: clustarr.v1.DeletePlexSharingRequest
-	(*DeletePlexSharingResponse)(nil),    // 70: clustarr.v1.DeletePlexSharingResponse
-	(*timestamppb.Timestamp)(nil),        // 71: google.protobuf.Timestamp
-	(*Condition)(nil),                    // 72: clustarr.v1.Condition
-	(*fieldmaskpb.FieldMask)(nil),        // 73: google.protobuf.FieldMask
-	(*durationpb.Duration)(nil),          // 74: google.protobuf.Duration
+	(*PlexRecommended)(nil),              // 14: clustarr.v1.PlexRecommended
+	(*PlexImage)(nil),                    // 15: clustarr.v1.PlexImage
+	(*PlexCollectionSettings)(nil),       // 16: clustarr.v1.PlexCollectionSettings
+	(*PlexVisibility)(nil),               // 17: clustarr.v1.PlexVisibility
+	(*PlexImageState)(nil),               // 18: clustarr.v1.PlexImageState
+	(*PlexCollectionState)(nil),          // 19: clustarr.v1.PlexCollectionState
+	(*GetPlexCollectionRequest)(nil),     // 20: clustarr.v1.GetPlexCollectionRequest
+	(*ListPlexCollectionsRequest)(nil),   // 21: clustarr.v1.ListPlexCollectionsRequest
+	(*ListPlexCollectionsResponse)(nil),  // 22: clustarr.v1.ListPlexCollectionsResponse
+	(*CreatePlexCollectionRequest)(nil),  // 23: clustarr.v1.CreatePlexCollectionRequest
+	(*UpdatePlexCollectionRequest)(nil),  // 24: clustarr.v1.UpdatePlexCollectionRequest
+	(*DeletePlexCollectionRequest)(nil),  // 25: clustarr.v1.DeletePlexCollectionRequest
+	(*DeletePlexCollectionResponse)(nil), // 26: clustarr.v1.DeletePlexCollectionResponse
+	(*PlexHubEntry)(nil),                 // 27: clustarr.v1.PlexHubEntry
+	(*PlexHubLayout)(nil),                // 28: clustarr.v1.PlexHubLayout
+	(*PlexHubState)(nil),                 // 29: clustarr.v1.PlexHubState
+	(*PlexHubLayoutState)(nil),           // 30: clustarr.v1.PlexHubLayoutState
+	(*GetPlexHubLayoutRequest)(nil),      // 31: clustarr.v1.GetPlexHubLayoutRequest
+	(*ListPlexHubLayoutsRequest)(nil),    // 32: clustarr.v1.ListPlexHubLayoutsRequest
+	(*ListPlexHubLayoutsResponse)(nil),   // 33: clustarr.v1.ListPlexHubLayoutsResponse
+	(*CreatePlexHubLayoutRequest)(nil),   // 34: clustarr.v1.CreatePlexHubLayoutRequest
+	(*UpdatePlexHubLayoutRequest)(nil),   // 35: clustarr.v1.UpdatePlexHubLayoutRequest
+	(*DeletePlexHubLayoutRequest)(nil),   // 36: clustarr.v1.DeletePlexHubLayoutRequest
+	(*DeletePlexHubLayoutResponse)(nil),  // 37: clustarr.v1.DeletePlexHubLayoutResponse
+	(*ResetPlexHubLayoutRequest)(nil),    // 38: clustarr.v1.ResetPlexHubLayoutRequest
+	(*PlexContentFilter)(nil),            // 39: clustarr.v1.PlexContentFilter
+	(*PlexRestrictions)(nil),             // 40: clustarr.v1.PlexRestrictions
+	(*PlexShare)(nil),                    // 41: clustarr.v1.PlexShare
+	(*PlexUser)(nil),                     // 42: clustarr.v1.PlexUser
+	(*PlexUserLibrary)(nil),              // 43: clustarr.v1.PlexUserLibrary
+	(*PlexUserState)(nil),                // 44: clustarr.v1.PlexUserState
+	(*PlexInvite)(nil),                   // 45: clustarr.v1.PlexInvite
+	(*PlexSharing)(nil),                  // 46: clustarr.v1.PlexSharing
+	(*PlexServerIdentity)(nil),           // 47: clustarr.v1.PlexServerIdentity
+	(*PlexLibrary)(nil),                  // 48: clustarr.v1.PlexLibrary
+	(*PlexUnmanagedUser)(nil),            // 49: clustarr.v1.PlexUnmanagedUser
+	(*PlexSharingState)(nil),             // 50: clustarr.v1.PlexSharingState
+	(*GetPlexUserRequest)(nil),           // 51: clustarr.v1.GetPlexUserRequest
+	(*ListPlexUsersRequest)(nil),         // 52: clustarr.v1.ListPlexUsersRequest
+	(*ListPlexUsersResponse)(nil),        // 53: clustarr.v1.ListPlexUsersResponse
+	(*CreatePlexUserRequest)(nil),        // 54: clustarr.v1.CreatePlexUserRequest
+	(*UpdatePlexUserRequest)(nil),        // 55: clustarr.v1.UpdatePlexUserRequest
+	(*DeletePlexUserRequest)(nil),        // 56: clustarr.v1.DeletePlexUserRequest
+	(*DeletePlexUserResponse)(nil),       // 57: clustarr.v1.DeletePlexUserResponse
+	(*GetPlexInviteRequest)(nil),         // 58: clustarr.v1.GetPlexInviteRequest
+	(*ListPlexInvitesRequest)(nil),       // 59: clustarr.v1.ListPlexInvitesRequest
+	(*ListPlexInvitesResponse)(nil),      // 60: clustarr.v1.ListPlexInvitesResponse
+	(*CreatePlexInviteRequest)(nil),      // 61: clustarr.v1.CreatePlexInviteRequest
+	(*UpdatePlexInviteRequest)(nil),      // 62: clustarr.v1.UpdatePlexInviteRequest
+	(*DeletePlexInviteRequest)(nil),      // 63: clustarr.v1.DeletePlexInviteRequest
+	(*DeletePlexInviteResponse)(nil),     // 64: clustarr.v1.DeletePlexInviteResponse
+	(*GetPlexSharingRequest)(nil),        // 65: clustarr.v1.GetPlexSharingRequest
+	(*ListPlexSharingsRequest)(nil),      // 66: clustarr.v1.ListPlexSharingsRequest
+	(*ListPlexSharingsResponse)(nil),     // 67: clustarr.v1.ListPlexSharingsResponse
+	(*CreatePlexSharingRequest)(nil),     // 68: clustarr.v1.CreatePlexSharingRequest
+	(*UpdatePlexSharingRequest)(nil),     // 69: clustarr.v1.UpdatePlexSharingRequest
+	(*DeletePlexSharingRequest)(nil),     // 70: clustarr.v1.DeletePlexSharingRequest
+	(*DeletePlexSharingResponse)(nil),    // 71: clustarr.v1.DeletePlexSharingResponse
+	(*timestamppb.Timestamp)(nil),        // 72: google.protobuf.Timestamp
+	(*Condition)(nil),                    // 73: clustarr.v1.Condition
+	(*fieldmaskpb.FieldMask)(nil),        // 74: google.protobuf.FieldMask
+	(*durationpb.Duration)(nil),          // 75: google.protobuf.Duration
 }
 var file_clustarr_v1_plex_proto_depIdxs = []int32{
 	0,   // 0: clustarr.v1.PlexCollection.item_type:type_name -> clustarr.v1.PlexItemType
@@ -4987,137 +5088,138 @@ var file_clustarr_v1_plex_proto_depIdxs = []int32{
 	10,  // 2: clustarr.v1.PlexCollection.sort:type_name -> clustarr.v1.PlexSort
 	12,  // 3: clustarr.v1.PlexCollection.members:type_name -> clustarr.v1.PlexMembers
 	13,  // 4: clustarr.v1.PlexCollection.tmdb_collection:type_name -> clustarr.v1.PlexTmdbCollection
-	14,  // 5: clustarr.v1.PlexCollection.poster:type_name -> clustarr.v1.PlexImage
-	14,  // 6: clustarr.v1.PlexCollection.background:type_name -> clustarr.v1.PlexImage
-	15,  // 7: clustarr.v1.PlexCollection.settings:type_name -> clustarr.v1.PlexCollectionSettings
-	16,  // 8: clustarr.v1.PlexCollection.visibility:type_name -> clustarr.v1.PlexVisibility
-	18,  // 9: clustarr.v1.PlexCollection.state:type_name -> clustarr.v1.PlexCollectionState
-	71,  // 10: clustarr.v1.PlexCollection.created_at:type_name -> google.protobuf.Timestamp
-	2,   // 11: clustarr.v1.PlexCondition.operator:type_name -> clustarr.v1.PlexOperator
-	2,   // 12: clustarr.v1.PlexFilterRule.operator:type_name -> clustarr.v1.PlexOperator
-	1,   // 13: clustarr.v1.PlexFilterRule.match:type_name -> clustarr.v1.PlexMatch
-	7,   // 14: clustarr.v1.PlexFilterRule.rules:type_name -> clustarr.v1.PlexCondition
-	1,   // 15: clustarr.v1.PlexFilter.match:type_name -> clustarr.v1.PlexMatch
-	8,   // 16: clustarr.v1.PlexFilter.rules:type_name -> clustarr.v1.PlexFilterRule
-	11,  // 17: clustarr.v1.PlexMembers.items:type_name -> clustarr.v1.PlexMember
-	3,   // 18: clustarr.v1.PlexCollectionSettings.mode:type_name -> clustarr.v1.PlexCollectionMode
-	4,   // 19: clustarr.v1.PlexCollectionSettings.order:type_name -> clustarr.v1.PlexCollectionOrder
-	71,  // 20: clustarr.v1.PlexImageState.fetched_at:type_name -> google.protobuf.Timestamp
-	11,  // 21: clustarr.v1.PlexCollectionState.missing:type_name -> clustarr.v1.PlexMember
-	17,  // 22: clustarr.v1.PlexCollectionState.poster:type_name -> clustarr.v1.PlexImageState
-	17,  // 23: clustarr.v1.PlexCollectionState.background:type_name -> clustarr.v1.PlexImageState
-	71,  // 24: clustarr.v1.PlexCollectionState.last_synced_at:type_name -> google.protobuf.Timestamp
-	72,  // 25: clustarr.v1.PlexCollectionState.conditions:type_name -> clustarr.v1.Condition
-	6,   // 26: clustarr.v1.ListPlexCollectionsResponse.plex_collections:type_name -> clustarr.v1.PlexCollection
-	6,   // 27: clustarr.v1.CreatePlexCollectionRequest.plex_collection:type_name -> clustarr.v1.PlexCollection
-	6,   // 28: clustarr.v1.UpdatePlexCollectionRequest.plex_collection:type_name -> clustarr.v1.PlexCollection
-	73,  // 29: clustarr.v1.UpdatePlexCollectionRequest.update_mask:type_name -> google.protobuf.FieldMask
-	26,  // 30: clustarr.v1.PlexHubLayout.hubs:type_name -> clustarr.v1.PlexHubEntry
-	29,  // 31: clustarr.v1.PlexHubLayout.state:type_name -> clustarr.v1.PlexHubLayoutState
-	71,  // 32: clustarr.v1.PlexHubLayout.created_at:type_name -> google.protobuf.Timestamp
-	5,   // 33: clustarr.v1.PlexHubState.kind:type_name -> clustarr.v1.PlexHubKind
-	28,  // 34: clustarr.v1.PlexHubLayoutState.hubs:type_name -> clustarr.v1.PlexHubState
-	72,  // 35: clustarr.v1.PlexHubLayoutState.conditions:type_name -> clustarr.v1.Condition
-	27,  // 36: clustarr.v1.ListPlexHubLayoutsResponse.plex_hub_layouts:type_name -> clustarr.v1.PlexHubLayout
-	27,  // 37: clustarr.v1.CreatePlexHubLayoutRequest.plex_hub_layout:type_name -> clustarr.v1.PlexHubLayout
-	27,  // 38: clustarr.v1.UpdatePlexHubLayoutRequest.plex_hub_layout:type_name -> clustarr.v1.PlexHubLayout
-	73,  // 39: clustarr.v1.UpdatePlexHubLayoutRequest.update_mask:type_name -> google.protobuf.FieldMask
-	38,  // 40: clustarr.v1.PlexRestrictions.movies:type_name -> clustarr.v1.PlexContentFilter
-	38,  // 41: clustarr.v1.PlexRestrictions.television:type_name -> clustarr.v1.PlexContentFilter
-	38,  // 42: clustarr.v1.PlexRestrictions.music:type_name -> clustarr.v1.PlexContentFilter
-	39,  // 43: clustarr.v1.PlexShare.restrictions:type_name -> clustarr.v1.PlexRestrictions
-	40,  // 44: clustarr.v1.PlexUser.share:type_name -> clustarr.v1.PlexShare
-	71,  // 45: clustarr.v1.PlexUser.expires:type_name -> google.protobuf.Timestamp
-	43,  // 46: clustarr.v1.PlexUser.state:type_name -> clustarr.v1.PlexUserState
-	71,  // 47: clustarr.v1.PlexUser.created_at:type_name -> google.protobuf.Timestamp
-	71,  // 48: clustarr.v1.PlexUserState.invited_at:type_name -> google.protobuf.Timestamp
-	71,  // 49: clustarr.v1.PlexUserState.last_seen_at:type_name -> google.protobuf.Timestamp
-	42,  // 50: clustarr.v1.PlexUserState.libraries:type_name -> clustarr.v1.PlexUserLibrary
-	40,  // 51: clustarr.v1.PlexUserState.observed:type_name -> clustarr.v1.PlexShare
-	71,  // 52: clustarr.v1.PlexUserState.last_synced_at:type_name -> google.protobuf.Timestamp
-	72,  // 53: clustarr.v1.PlexUserState.conditions:type_name -> clustarr.v1.Condition
-	40,  // 54: clustarr.v1.PlexInvite.share:type_name -> clustarr.v1.PlexShare
-	71,  // 55: clustarr.v1.PlexInvite.expires:type_name -> google.protobuf.Timestamp
-	74,  // 56: clustarr.v1.PlexInvite.access_duration:type_name -> google.protobuf.Duration
-	71,  // 57: clustarr.v1.PlexInvite.created_at:type_name -> google.protobuf.Timestamp
-	40,  // 58: clustarr.v1.PlexSharing.defaults:type_name -> clustarr.v1.PlexShare
-	49,  // 59: clustarr.v1.PlexSharing.state:type_name -> clustarr.v1.PlexSharingState
-	71,  // 60: clustarr.v1.PlexSharing.created_at:type_name -> google.protobuf.Timestamp
-	40,  // 61: clustarr.v1.PlexUnmanagedUser.share:type_name -> clustarr.v1.PlexShare
-	46,  // 62: clustarr.v1.PlexSharingState.server:type_name -> clustarr.v1.PlexServerIdentity
-	47,  // 63: clustarr.v1.PlexSharingState.libraries:type_name -> clustarr.v1.PlexLibrary
-	48,  // 64: clustarr.v1.PlexSharingState.unmanaged:type_name -> clustarr.v1.PlexUnmanagedUser
-	71,  // 65: clustarr.v1.PlexSharingState.last_synced_at:type_name -> google.protobuf.Timestamp
-	72,  // 66: clustarr.v1.PlexSharingState.conditions:type_name -> clustarr.v1.Condition
-	41,  // 67: clustarr.v1.ListPlexUsersResponse.plex_users:type_name -> clustarr.v1.PlexUser
-	41,  // 68: clustarr.v1.CreatePlexUserRequest.plex_user:type_name -> clustarr.v1.PlexUser
-	41,  // 69: clustarr.v1.UpdatePlexUserRequest.plex_user:type_name -> clustarr.v1.PlexUser
-	73,  // 70: clustarr.v1.UpdatePlexUserRequest.update_mask:type_name -> google.protobuf.FieldMask
-	44,  // 71: clustarr.v1.ListPlexInvitesResponse.plex_invites:type_name -> clustarr.v1.PlexInvite
-	44,  // 72: clustarr.v1.CreatePlexInviteRequest.plex_invite:type_name -> clustarr.v1.PlexInvite
-	44,  // 73: clustarr.v1.UpdatePlexInviteRequest.plex_invite:type_name -> clustarr.v1.PlexInvite
-	73,  // 74: clustarr.v1.UpdatePlexInviteRequest.update_mask:type_name -> google.protobuf.FieldMask
-	45,  // 75: clustarr.v1.ListPlexSharingsResponse.plex_sharings:type_name -> clustarr.v1.PlexSharing
-	45,  // 76: clustarr.v1.CreatePlexSharingRequest.plex_sharing:type_name -> clustarr.v1.PlexSharing
-	45,  // 77: clustarr.v1.UpdatePlexSharingRequest.plex_sharing:type_name -> clustarr.v1.PlexSharing
-	73,  // 78: clustarr.v1.UpdatePlexSharingRequest.update_mask:type_name -> google.protobuf.FieldMask
-	19,  // 79: clustarr.v1.PlexCollectionService.GetPlexCollection:input_type -> clustarr.v1.GetPlexCollectionRequest
-	20,  // 80: clustarr.v1.PlexCollectionService.ListPlexCollections:input_type -> clustarr.v1.ListPlexCollectionsRequest
-	22,  // 81: clustarr.v1.PlexCollectionService.CreatePlexCollection:input_type -> clustarr.v1.CreatePlexCollectionRequest
-	23,  // 82: clustarr.v1.PlexCollectionService.UpdatePlexCollection:input_type -> clustarr.v1.UpdatePlexCollectionRequest
-	24,  // 83: clustarr.v1.PlexCollectionService.DeletePlexCollection:input_type -> clustarr.v1.DeletePlexCollectionRequest
-	30,  // 84: clustarr.v1.PlexHubLayoutService.GetPlexHubLayout:input_type -> clustarr.v1.GetPlexHubLayoutRequest
-	31,  // 85: clustarr.v1.PlexHubLayoutService.ListPlexHubLayouts:input_type -> clustarr.v1.ListPlexHubLayoutsRequest
-	33,  // 86: clustarr.v1.PlexHubLayoutService.CreatePlexHubLayout:input_type -> clustarr.v1.CreatePlexHubLayoutRequest
-	34,  // 87: clustarr.v1.PlexHubLayoutService.UpdatePlexHubLayout:input_type -> clustarr.v1.UpdatePlexHubLayoutRequest
-	35,  // 88: clustarr.v1.PlexHubLayoutService.DeletePlexHubLayout:input_type -> clustarr.v1.DeletePlexHubLayoutRequest
-	37,  // 89: clustarr.v1.PlexHubLayoutService.ResetPlexHubLayout:input_type -> clustarr.v1.ResetPlexHubLayoutRequest
-	50,  // 90: clustarr.v1.PlexUserService.GetPlexUser:input_type -> clustarr.v1.GetPlexUserRequest
-	51,  // 91: clustarr.v1.PlexUserService.ListPlexUsers:input_type -> clustarr.v1.ListPlexUsersRequest
-	53,  // 92: clustarr.v1.PlexUserService.CreatePlexUser:input_type -> clustarr.v1.CreatePlexUserRequest
-	54,  // 93: clustarr.v1.PlexUserService.UpdatePlexUser:input_type -> clustarr.v1.UpdatePlexUserRequest
-	55,  // 94: clustarr.v1.PlexUserService.DeletePlexUser:input_type -> clustarr.v1.DeletePlexUserRequest
-	57,  // 95: clustarr.v1.PlexInviteService.GetPlexInvite:input_type -> clustarr.v1.GetPlexInviteRequest
-	58,  // 96: clustarr.v1.PlexInviteService.ListPlexInvites:input_type -> clustarr.v1.ListPlexInvitesRequest
-	60,  // 97: clustarr.v1.PlexInviteService.CreatePlexInvite:input_type -> clustarr.v1.CreatePlexInviteRequest
-	61,  // 98: clustarr.v1.PlexInviteService.UpdatePlexInvite:input_type -> clustarr.v1.UpdatePlexInviteRequest
-	62,  // 99: clustarr.v1.PlexInviteService.DeletePlexInvite:input_type -> clustarr.v1.DeletePlexInviteRequest
-	64,  // 100: clustarr.v1.PlexSharingService.GetPlexSharing:input_type -> clustarr.v1.GetPlexSharingRequest
-	65,  // 101: clustarr.v1.PlexSharingService.ListPlexSharings:input_type -> clustarr.v1.ListPlexSharingsRequest
-	67,  // 102: clustarr.v1.PlexSharingService.CreatePlexSharing:input_type -> clustarr.v1.CreatePlexSharingRequest
-	68,  // 103: clustarr.v1.PlexSharingService.UpdatePlexSharing:input_type -> clustarr.v1.UpdatePlexSharingRequest
-	69,  // 104: clustarr.v1.PlexSharingService.DeletePlexSharing:input_type -> clustarr.v1.DeletePlexSharingRequest
-	6,   // 105: clustarr.v1.PlexCollectionService.GetPlexCollection:output_type -> clustarr.v1.PlexCollection
-	21,  // 106: clustarr.v1.PlexCollectionService.ListPlexCollections:output_type -> clustarr.v1.ListPlexCollectionsResponse
-	6,   // 107: clustarr.v1.PlexCollectionService.CreatePlexCollection:output_type -> clustarr.v1.PlexCollection
-	6,   // 108: clustarr.v1.PlexCollectionService.UpdatePlexCollection:output_type -> clustarr.v1.PlexCollection
-	25,  // 109: clustarr.v1.PlexCollectionService.DeletePlexCollection:output_type -> clustarr.v1.DeletePlexCollectionResponse
-	27,  // 110: clustarr.v1.PlexHubLayoutService.GetPlexHubLayout:output_type -> clustarr.v1.PlexHubLayout
-	32,  // 111: clustarr.v1.PlexHubLayoutService.ListPlexHubLayouts:output_type -> clustarr.v1.ListPlexHubLayoutsResponse
-	27,  // 112: clustarr.v1.PlexHubLayoutService.CreatePlexHubLayout:output_type -> clustarr.v1.PlexHubLayout
-	27,  // 113: clustarr.v1.PlexHubLayoutService.UpdatePlexHubLayout:output_type -> clustarr.v1.PlexHubLayout
-	36,  // 114: clustarr.v1.PlexHubLayoutService.DeletePlexHubLayout:output_type -> clustarr.v1.DeletePlexHubLayoutResponse
-	27,  // 115: clustarr.v1.PlexHubLayoutService.ResetPlexHubLayout:output_type -> clustarr.v1.PlexHubLayout
-	41,  // 116: clustarr.v1.PlexUserService.GetPlexUser:output_type -> clustarr.v1.PlexUser
-	52,  // 117: clustarr.v1.PlexUserService.ListPlexUsers:output_type -> clustarr.v1.ListPlexUsersResponse
-	41,  // 118: clustarr.v1.PlexUserService.CreatePlexUser:output_type -> clustarr.v1.PlexUser
-	41,  // 119: clustarr.v1.PlexUserService.UpdatePlexUser:output_type -> clustarr.v1.PlexUser
-	56,  // 120: clustarr.v1.PlexUserService.DeletePlexUser:output_type -> clustarr.v1.DeletePlexUserResponse
-	44,  // 121: clustarr.v1.PlexInviteService.GetPlexInvite:output_type -> clustarr.v1.PlexInvite
-	59,  // 122: clustarr.v1.PlexInviteService.ListPlexInvites:output_type -> clustarr.v1.ListPlexInvitesResponse
-	44,  // 123: clustarr.v1.PlexInviteService.CreatePlexInvite:output_type -> clustarr.v1.PlexInvite
-	44,  // 124: clustarr.v1.PlexInviteService.UpdatePlexInvite:output_type -> clustarr.v1.PlexInvite
-	63,  // 125: clustarr.v1.PlexInviteService.DeletePlexInvite:output_type -> clustarr.v1.DeletePlexInviteResponse
-	45,  // 126: clustarr.v1.PlexSharingService.GetPlexSharing:output_type -> clustarr.v1.PlexSharing
-	66,  // 127: clustarr.v1.PlexSharingService.ListPlexSharings:output_type -> clustarr.v1.ListPlexSharingsResponse
-	45,  // 128: clustarr.v1.PlexSharingService.CreatePlexSharing:output_type -> clustarr.v1.PlexSharing
-	45,  // 129: clustarr.v1.PlexSharingService.UpdatePlexSharing:output_type -> clustarr.v1.PlexSharing
-	70,  // 130: clustarr.v1.PlexSharingService.DeletePlexSharing:output_type -> clustarr.v1.DeletePlexSharingResponse
-	105, // [105:131] is the sub-list for method output_type
-	79,  // [79:105] is the sub-list for method input_type
-	79,  // [79:79] is the sub-list for extension type_name
-	79,  // [79:79] is the sub-list for extension extendee
-	0,   // [0:79] is the sub-list for field type_name
+	14,  // 5: clustarr.v1.PlexCollection.recommended:type_name -> clustarr.v1.PlexRecommended
+	15,  // 6: clustarr.v1.PlexCollection.poster:type_name -> clustarr.v1.PlexImage
+	15,  // 7: clustarr.v1.PlexCollection.background:type_name -> clustarr.v1.PlexImage
+	16,  // 8: clustarr.v1.PlexCollection.settings:type_name -> clustarr.v1.PlexCollectionSettings
+	17,  // 9: clustarr.v1.PlexCollection.visibility:type_name -> clustarr.v1.PlexVisibility
+	19,  // 10: clustarr.v1.PlexCollection.state:type_name -> clustarr.v1.PlexCollectionState
+	72,  // 11: clustarr.v1.PlexCollection.created_at:type_name -> google.protobuf.Timestamp
+	2,   // 12: clustarr.v1.PlexCondition.operator:type_name -> clustarr.v1.PlexOperator
+	2,   // 13: clustarr.v1.PlexFilterRule.operator:type_name -> clustarr.v1.PlexOperator
+	1,   // 14: clustarr.v1.PlexFilterRule.match:type_name -> clustarr.v1.PlexMatch
+	7,   // 15: clustarr.v1.PlexFilterRule.rules:type_name -> clustarr.v1.PlexCondition
+	1,   // 16: clustarr.v1.PlexFilter.match:type_name -> clustarr.v1.PlexMatch
+	8,   // 17: clustarr.v1.PlexFilter.rules:type_name -> clustarr.v1.PlexFilterRule
+	11,  // 18: clustarr.v1.PlexMembers.items:type_name -> clustarr.v1.PlexMember
+	3,   // 19: clustarr.v1.PlexCollectionSettings.mode:type_name -> clustarr.v1.PlexCollectionMode
+	4,   // 20: clustarr.v1.PlexCollectionSettings.order:type_name -> clustarr.v1.PlexCollectionOrder
+	72,  // 21: clustarr.v1.PlexImageState.fetched_at:type_name -> google.protobuf.Timestamp
+	11,  // 22: clustarr.v1.PlexCollectionState.missing:type_name -> clustarr.v1.PlexMember
+	18,  // 23: clustarr.v1.PlexCollectionState.poster:type_name -> clustarr.v1.PlexImageState
+	18,  // 24: clustarr.v1.PlexCollectionState.background:type_name -> clustarr.v1.PlexImageState
+	72,  // 25: clustarr.v1.PlexCollectionState.last_synced_at:type_name -> google.protobuf.Timestamp
+	73,  // 26: clustarr.v1.PlexCollectionState.conditions:type_name -> clustarr.v1.Condition
+	6,   // 27: clustarr.v1.ListPlexCollectionsResponse.plex_collections:type_name -> clustarr.v1.PlexCollection
+	6,   // 28: clustarr.v1.CreatePlexCollectionRequest.plex_collection:type_name -> clustarr.v1.PlexCollection
+	6,   // 29: clustarr.v1.UpdatePlexCollectionRequest.plex_collection:type_name -> clustarr.v1.PlexCollection
+	74,  // 30: clustarr.v1.UpdatePlexCollectionRequest.update_mask:type_name -> google.protobuf.FieldMask
+	27,  // 31: clustarr.v1.PlexHubLayout.hubs:type_name -> clustarr.v1.PlexHubEntry
+	30,  // 32: clustarr.v1.PlexHubLayout.state:type_name -> clustarr.v1.PlexHubLayoutState
+	72,  // 33: clustarr.v1.PlexHubLayout.created_at:type_name -> google.protobuf.Timestamp
+	5,   // 34: clustarr.v1.PlexHubState.kind:type_name -> clustarr.v1.PlexHubKind
+	29,  // 35: clustarr.v1.PlexHubLayoutState.hubs:type_name -> clustarr.v1.PlexHubState
+	73,  // 36: clustarr.v1.PlexHubLayoutState.conditions:type_name -> clustarr.v1.Condition
+	28,  // 37: clustarr.v1.ListPlexHubLayoutsResponse.plex_hub_layouts:type_name -> clustarr.v1.PlexHubLayout
+	28,  // 38: clustarr.v1.CreatePlexHubLayoutRequest.plex_hub_layout:type_name -> clustarr.v1.PlexHubLayout
+	28,  // 39: clustarr.v1.UpdatePlexHubLayoutRequest.plex_hub_layout:type_name -> clustarr.v1.PlexHubLayout
+	74,  // 40: clustarr.v1.UpdatePlexHubLayoutRequest.update_mask:type_name -> google.protobuf.FieldMask
+	39,  // 41: clustarr.v1.PlexRestrictions.movies:type_name -> clustarr.v1.PlexContentFilter
+	39,  // 42: clustarr.v1.PlexRestrictions.television:type_name -> clustarr.v1.PlexContentFilter
+	39,  // 43: clustarr.v1.PlexRestrictions.music:type_name -> clustarr.v1.PlexContentFilter
+	40,  // 44: clustarr.v1.PlexShare.restrictions:type_name -> clustarr.v1.PlexRestrictions
+	41,  // 45: clustarr.v1.PlexUser.share:type_name -> clustarr.v1.PlexShare
+	72,  // 46: clustarr.v1.PlexUser.expires:type_name -> google.protobuf.Timestamp
+	44,  // 47: clustarr.v1.PlexUser.state:type_name -> clustarr.v1.PlexUserState
+	72,  // 48: clustarr.v1.PlexUser.created_at:type_name -> google.protobuf.Timestamp
+	72,  // 49: clustarr.v1.PlexUserState.invited_at:type_name -> google.protobuf.Timestamp
+	72,  // 50: clustarr.v1.PlexUserState.last_seen_at:type_name -> google.protobuf.Timestamp
+	43,  // 51: clustarr.v1.PlexUserState.libraries:type_name -> clustarr.v1.PlexUserLibrary
+	41,  // 52: clustarr.v1.PlexUserState.observed:type_name -> clustarr.v1.PlexShare
+	72,  // 53: clustarr.v1.PlexUserState.last_synced_at:type_name -> google.protobuf.Timestamp
+	73,  // 54: clustarr.v1.PlexUserState.conditions:type_name -> clustarr.v1.Condition
+	41,  // 55: clustarr.v1.PlexInvite.share:type_name -> clustarr.v1.PlexShare
+	72,  // 56: clustarr.v1.PlexInvite.expires:type_name -> google.protobuf.Timestamp
+	75,  // 57: clustarr.v1.PlexInvite.access_duration:type_name -> google.protobuf.Duration
+	72,  // 58: clustarr.v1.PlexInvite.created_at:type_name -> google.protobuf.Timestamp
+	41,  // 59: clustarr.v1.PlexSharing.defaults:type_name -> clustarr.v1.PlexShare
+	50,  // 60: clustarr.v1.PlexSharing.state:type_name -> clustarr.v1.PlexSharingState
+	72,  // 61: clustarr.v1.PlexSharing.created_at:type_name -> google.protobuf.Timestamp
+	41,  // 62: clustarr.v1.PlexUnmanagedUser.share:type_name -> clustarr.v1.PlexShare
+	47,  // 63: clustarr.v1.PlexSharingState.server:type_name -> clustarr.v1.PlexServerIdentity
+	48,  // 64: clustarr.v1.PlexSharingState.libraries:type_name -> clustarr.v1.PlexLibrary
+	49,  // 65: clustarr.v1.PlexSharingState.unmanaged:type_name -> clustarr.v1.PlexUnmanagedUser
+	72,  // 66: clustarr.v1.PlexSharingState.last_synced_at:type_name -> google.protobuf.Timestamp
+	73,  // 67: clustarr.v1.PlexSharingState.conditions:type_name -> clustarr.v1.Condition
+	42,  // 68: clustarr.v1.ListPlexUsersResponse.plex_users:type_name -> clustarr.v1.PlexUser
+	42,  // 69: clustarr.v1.CreatePlexUserRequest.plex_user:type_name -> clustarr.v1.PlexUser
+	42,  // 70: clustarr.v1.UpdatePlexUserRequest.plex_user:type_name -> clustarr.v1.PlexUser
+	74,  // 71: clustarr.v1.UpdatePlexUserRequest.update_mask:type_name -> google.protobuf.FieldMask
+	45,  // 72: clustarr.v1.ListPlexInvitesResponse.plex_invites:type_name -> clustarr.v1.PlexInvite
+	45,  // 73: clustarr.v1.CreatePlexInviteRequest.plex_invite:type_name -> clustarr.v1.PlexInvite
+	45,  // 74: clustarr.v1.UpdatePlexInviteRequest.plex_invite:type_name -> clustarr.v1.PlexInvite
+	74,  // 75: clustarr.v1.UpdatePlexInviteRequest.update_mask:type_name -> google.protobuf.FieldMask
+	46,  // 76: clustarr.v1.ListPlexSharingsResponse.plex_sharings:type_name -> clustarr.v1.PlexSharing
+	46,  // 77: clustarr.v1.CreatePlexSharingRequest.plex_sharing:type_name -> clustarr.v1.PlexSharing
+	46,  // 78: clustarr.v1.UpdatePlexSharingRequest.plex_sharing:type_name -> clustarr.v1.PlexSharing
+	74,  // 79: clustarr.v1.UpdatePlexSharingRequest.update_mask:type_name -> google.protobuf.FieldMask
+	20,  // 80: clustarr.v1.PlexCollectionService.GetPlexCollection:input_type -> clustarr.v1.GetPlexCollectionRequest
+	21,  // 81: clustarr.v1.PlexCollectionService.ListPlexCollections:input_type -> clustarr.v1.ListPlexCollectionsRequest
+	23,  // 82: clustarr.v1.PlexCollectionService.CreatePlexCollection:input_type -> clustarr.v1.CreatePlexCollectionRequest
+	24,  // 83: clustarr.v1.PlexCollectionService.UpdatePlexCollection:input_type -> clustarr.v1.UpdatePlexCollectionRequest
+	25,  // 84: clustarr.v1.PlexCollectionService.DeletePlexCollection:input_type -> clustarr.v1.DeletePlexCollectionRequest
+	31,  // 85: clustarr.v1.PlexHubLayoutService.GetPlexHubLayout:input_type -> clustarr.v1.GetPlexHubLayoutRequest
+	32,  // 86: clustarr.v1.PlexHubLayoutService.ListPlexHubLayouts:input_type -> clustarr.v1.ListPlexHubLayoutsRequest
+	34,  // 87: clustarr.v1.PlexHubLayoutService.CreatePlexHubLayout:input_type -> clustarr.v1.CreatePlexHubLayoutRequest
+	35,  // 88: clustarr.v1.PlexHubLayoutService.UpdatePlexHubLayout:input_type -> clustarr.v1.UpdatePlexHubLayoutRequest
+	36,  // 89: clustarr.v1.PlexHubLayoutService.DeletePlexHubLayout:input_type -> clustarr.v1.DeletePlexHubLayoutRequest
+	38,  // 90: clustarr.v1.PlexHubLayoutService.ResetPlexHubLayout:input_type -> clustarr.v1.ResetPlexHubLayoutRequest
+	51,  // 91: clustarr.v1.PlexUserService.GetPlexUser:input_type -> clustarr.v1.GetPlexUserRequest
+	52,  // 92: clustarr.v1.PlexUserService.ListPlexUsers:input_type -> clustarr.v1.ListPlexUsersRequest
+	54,  // 93: clustarr.v1.PlexUserService.CreatePlexUser:input_type -> clustarr.v1.CreatePlexUserRequest
+	55,  // 94: clustarr.v1.PlexUserService.UpdatePlexUser:input_type -> clustarr.v1.UpdatePlexUserRequest
+	56,  // 95: clustarr.v1.PlexUserService.DeletePlexUser:input_type -> clustarr.v1.DeletePlexUserRequest
+	58,  // 96: clustarr.v1.PlexInviteService.GetPlexInvite:input_type -> clustarr.v1.GetPlexInviteRequest
+	59,  // 97: clustarr.v1.PlexInviteService.ListPlexInvites:input_type -> clustarr.v1.ListPlexInvitesRequest
+	61,  // 98: clustarr.v1.PlexInviteService.CreatePlexInvite:input_type -> clustarr.v1.CreatePlexInviteRequest
+	62,  // 99: clustarr.v1.PlexInviteService.UpdatePlexInvite:input_type -> clustarr.v1.UpdatePlexInviteRequest
+	63,  // 100: clustarr.v1.PlexInviteService.DeletePlexInvite:input_type -> clustarr.v1.DeletePlexInviteRequest
+	65,  // 101: clustarr.v1.PlexSharingService.GetPlexSharing:input_type -> clustarr.v1.GetPlexSharingRequest
+	66,  // 102: clustarr.v1.PlexSharingService.ListPlexSharings:input_type -> clustarr.v1.ListPlexSharingsRequest
+	68,  // 103: clustarr.v1.PlexSharingService.CreatePlexSharing:input_type -> clustarr.v1.CreatePlexSharingRequest
+	69,  // 104: clustarr.v1.PlexSharingService.UpdatePlexSharing:input_type -> clustarr.v1.UpdatePlexSharingRequest
+	70,  // 105: clustarr.v1.PlexSharingService.DeletePlexSharing:input_type -> clustarr.v1.DeletePlexSharingRequest
+	6,   // 106: clustarr.v1.PlexCollectionService.GetPlexCollection:output_type -> clustarr.v1.PlexCollection
+	22,  // 107: clustarr.v1.PlexCollectionService.ListPlexCollections:output_type -> clustarr.v1.ListPlexCollectionsResponse
+	6,   // 108: clustarr.v1.PlexCollectionService.CreatePlexCollection:output_type -> clustarr.v1.PlexCollection
+	6,   // 109: clustarr.v1.PlexCollectionService.UpdatePlexCollection:output_type -> clustarr.v1.PlexCollection
+	26,  // 110: clustarr.v1.PlexCollectionService.DeletePlexCollection:output_type -> clustarr.v1.DeletePlexCollectionResponse
+	28,  // 111: clustarr.v1.PlexHubLayoutService.GetPlexHubLayout:output_type -> clustarr.v1.PlexHubLayout
+	33,  // 112: clustarr.v1.PlexHubLayoutService.ListPlexHubLayouts:output_type -> clustarr.v1.ListPlexHubLayoutsResponse
+	28,  // 113: clustarr.v1.PlexHubLayoutService.CreatePlexHubLayout:output_type -> clustarr.v1.PlexHubLayout
+	28,  // 114: clustarr.v1.PlexHubLayoutService.UpdatePlexHubLayout:output_type -> clustarr.v1.PlexHubLayout
+	37,  // 115: clustarr.v1.PlexHubLayoutService.DeletePlexHubLayout:output_type -> clustarr.v1.DeletePlexHubLayoutResponse
+	28,  // 116: clustarr.v1.PlexHubLayoutService.ResetPlexHubLayout:output_type -> clustarr.v1.PlexHubLayout
+	42,  // 117: clustarr.v1.PlexUserService.GetPlexUser:output_type -> clustarr.v1.PlexUser
+	53,  // 118: clustarr.v1.PlexUserService.ListPlexUsers:output_type -> clustarr.v1.ListPlexUsersResponse
+	42,  // 119: clustarr.v1.PlexUserService.CreatePlexUser:output_type -> clustarr.v1.PlexUser
+	42,  // 120: clustarr.v1.PlexUserService.UpdatePlexUser:output_type -> clustarr.v1.PlexUser
+	57,  // 121: clustarr.v1.PlexUserService.DeletePlexUser:output_type -> clustarr.v1.DeletePlexUserResponse
+	45,  // 122: clustarr.v1.PlexInviteService.GetPlexInvite:output_type -> clustarr.v1.PlexInvite
+	60,  // 123: clustarr.v1.PlexInviteService.ListPlexInvites:output_type -> clustarr.v1.ListPlexInvitesResponse
+	45,  // 124: clustarr.v1.PlexInviteService.CreatePlexInvite:output_type -> clustarr.v1.PlexInvite
+	45,  // 125: clustarr.v1.PlexInviteService.UpdatePlexInvite:output_type -> clustarr.v1.PlexInvite
+	64,  // 126: clustarr.v1.PlexInviteService.DeletePlexInvite:output_type -> clustarr.v1.DeletePlexInviteResponse
+	46,  // 127: clustarr.v1.PlexSharingService.GetPlexSharing:output_type -> clustarr.v1.PlexSharing
+	67,  // 128: clustarr.v1.PlexSharingService.ListPlexSharings:output_type -> clustarr.v1.ListPlexSharingsResponse
+	46,  // 129: clustarr.v1.PlexSharingService.CreatePlexSharing:output_type -> clustarr.v1.PlexSharing
+	46,  // 130: clustarr.v1.PlexSharingService.UpdatePlexSharing:output_type -> clustarr.v1.PlexSharing
+	71,  // 131: clustarr.v1.PlexSharingService.DeletePlexSharing:output_type -> clustarr.v1.DeletePlexSharingResponse
+	106, // [106:132] is the sub-list for method output_type
+	80,  // [80:106] is the sub-list for method input_type
+	80,  // [80:80] is the sub-list for extension type_name
+	80,  // [80:80] is the sub-list for extension extendee
+	0,   // [0:80] is the sub-list for field type_name
 }
 
 func init() { file_clustarr_v1_plex_proto_init() }
@@ -5133,7 +5235,7 @@ func file_clustarr_v1_plex_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_clustarr_v1_plex_proto_rawDesc), len(file_clustarr_v1_plex_proto_rawDesc)),
 			NumEnums:      6,
-			NumMessages:   65,
+			NumMessages:   66,
 			NumExtensions: 0,
 			NumServices:   5,
 		},
