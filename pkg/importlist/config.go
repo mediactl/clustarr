@@ -107,6 +107,15 @@ type ArrConfig struct {
 	Kind    ArrKind
 }
 
+// RecommendationsConfig configures a pkg/importlist/picks.List.
+type RecommendationsConfig struct {
+	// Users are the plex.tv usernames whose picks it adds; empty is
+	// everyone's.
+	Users []string
+	// Top is how many of each person's picks of a kind it adds.
+	Top int
+}
+
 // Config is a plain-Go mirror of api/catalog/v1alpha1.ImportListSpec's
 // provider union. Exactly one field must be set; Validate enforces that,
 // mirroring the CRD's XValidation CEL rule.
@@ -129,6 +138,8 @@ type Config struct {
 	Custom     *CustomConfig
 	Arr        *ArrConfig
 	Letterboxd *LetterboxdConfig
+
+	Recommendations *RecommendationsConfig
 }
 
 // ErrConfigExactlyOne is returned by Config.Validate when zero or more than
@@ -141,7 +152,7 @@ func (c Config) Validate() error {
 	for _, set := range []bool{
 		c.Trakt != nil, c.Plex != nil, c.Tmdb != nil, c.Mdblist != nil,
 		c.StevenLu != nil, c.ImdbCSV != nil, c.Custom != nil, c.Arr != nil,
-		c.Letterboxd != nil,
+		c.Letterboxd != nil, c.Recommendations != nil,
 	} {
 		if set {
 			n++

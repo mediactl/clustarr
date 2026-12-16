@@ -38,6 +38,7 @@ import (
 	"github.com/mediactl/clustarr/pkg/events"
 	"github.com/mediactl/clustarr/pkg/events/membus"
 	"github.com/mediactl/clustarr/pkg/k8s"
+	"github.com/mediactl/clustarr/pkg/plex/collection"
 	"github.com/mediactl/clustarr/pkg/recommend"
 )
 
@@ -63,7 +64,7 @@ func ownedSeries(name string, tvdb, tmdb int64, plexID string) *catalogv1.Series
 	return s
 }
 
-func keeper(t *testing.T, plex controller.Sections, objs ...client.Object) (*controller.Collections, client.Client, events.KV) {
+func keeper(t *testing.T, plex collection.Sections, objs ...client.Object) (*controller.Collections, client.Client, events.KV) {
 	t.Helper()
 	scheme, err := k8s.NewScheme()
 	require.NoError(t, err)
@@ -75,7 +76,7 @@ func keeper(t *testing.T, plex controller.Sections, objs ...client.Object) (*con
 	require.NoError(t, bus.Ensure(t.Context(), events.Default()))
 	return &controller.Collections{
 		Client: c, Namespace: ns, Picks: bus.KV(events.BucketRecommend), Dismissed: bus.KV(events.BucketRecommendDismissed),
-		Plex: plex, Visibility: catalogv1.PlexVisibility{LibraryRecommended: true},
+		Placer: &collection.Placer{Plex: plex}, Visibility: catalogv1.PlexVisibility{LibraryRecommended: true},
 	}, c, bus.KV(events.BucketRecommendDismissed)
 }
 
@@ -172,6 +173,7 @@ func TestAPlexOutageDeletesNoCollection(t *testing.T) {
 	require.Len(t, collections(t, c), 1)
 
 	plex.err = errors.New("plex: 503")
+	k.Placer = &collection.Placer{Plex: plex} // nothing remembered
 	require.Error(t, k.Keep(t.Context(), entry(t, picks)))
 	assert.Len(t, collections(t, c), 1)
 }

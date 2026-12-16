@@ -180,6 +180,52 @@ type LetterboxdList struct {
 	URL string `json:"url"`
 }
 
+// RecommendationsList adds what the recommendations engine picked for the
+// Plex server's people from what they watched (the recommendations design,
+// 2026-12-16, §12): each person's best picks the library lacks, less what
+// they dismissed. It yields movies and series. Creating one is the owner's
+// approval: a recommendation is never added but through such a list.
+type RecommendationsList struct {
+	// Users are the plex.tv usernames whose picks the list adds, matched
+	// without regard to case; empty adds everyone's.
+	// +optional
+	// +listType=set
+	// +kubebuilder:validation:MaxItems=64
+	// +kubebuilder:validation:items:MinLength=1
+	// +kubebuilder:validation:items:MaxLength=128
+	Users []string `json:"users,omitempty"`
+
+	// Top is how many of each person's picks of each kind the list adds,
+	// best first.
+	// +optional
+	// +kubebuilder:default=3
+	// +kubebuilder:validation:Minimum=1
+	// +kubebuilder:validation:Maximum=12
+	Top int32 `json:"top,omitempty"`
+}
+
+// ListCollection keeps a Plex collection of the list's titles that are in
+// the library (the recommendations design, 2026-12-16, §12): a normal
+// collection in each Plex section that holds any of them, of that
+// section's, kept by the manager after every sync and deleted with the
+// list or this field. It needs the manager's Plex server
+// (manager.plexUsers).
+type ListCollection struct {
+	// Title is the collection's title in Plex; empty is the list's name.
+	// +optional
+	// +kubebuilder:validation:MaxLength=128
+	Title string `json:"title,omitempty"`
+
+	// Summary is the collection's summary in Plex.
+	// +optional
+	// +kubebuilder:validation:MaxLength=1024
+	Summary string `json:"summary,omitempty"`
+
+	// Visibility is where Plex promotes the collection; absent, nowhere.
+	// +optional
+	Visibility *PlexVisibility `json:"visibility,omitempty"`
+}
+
 // ArrList follows the library of another *arr instance, including another
 // Clustarr.
 type ArrList struct {
@@ -375,7 +421,7 @@ type DeviceAuth struct {
 
 // ImportListSpec defines the desired state of ImportList.
 //
-// +kubebuilder:validation:XValidation:rule="(has(self.trakt) ? 1 : 0) + (has(self.plex) ? 1 : 0) + (has(self.tmdb) ? 1 : 0) + (has(self.mdblist) ? 1 : 0) + (has(self.stevenLu) ? 1 : 0) + (has(self.imdbCSV) ? 1 : 0) + (has(self.custom) ? 1 : 0) + (has(self.arr) ? 1 : 0) + (has(self.letterboxd) ? 1 : 0) == 1",message="exactly one of trakt, plex, tmdb, mdblist, stevenLu, imdbCSV, custom, arr or letterboxd must be set"
+// +kubebuilder:validation:XValidation:rule="(has(self.trakt) ? 1 : 0) + (has(self.plex) ? 1 : 0) + (has(self.tmdb) ? 1 : 0) + (has(self.mdblist) ? 1 : 0) + (has(self.stevenLu) ? 1 : 0) + (has(self.imdbCSV) ? 1 : 0) + (has(self.custom) ? 1 : 0) + (has(self.arr) ? 1 : 0) + (has(self.letterboxd) ? 1 : 0) + (has(self.recommendations) ? 1 : 0) == 1",message="exactly one of trakt, plex, tmdb, mdblist, stevenLu, imdbCSV, custom, arr, letterboxd or recommendations must be set"
 //
 // A list may name only kinds its provider can yield (gap-fix ruling R-10):
 // such a list is refused at admission, not skipped at sync time. The table
@@ -386,6 +432,8 @@ type DeviceAuth struct {
 // +kubebuilder:validation:XValidation:rule="!(has(self.trakt) || has(self.plex) || has(self.tmdb) || has(self.mdblist) || has(self.imdbCSV)) || self.kinds.all(k, k == 'movie' || k == 'series')",message="trakt, plex, tmdb, mdblist and imdbCSV lists yield only movie and series"
 // +kubebuilder:validation:XValidation:rule="!has(self.stevenLu) || self.kinds.all(k, k == 'movie')",message="a stevenLu list yields only movie"
 // +kubebuilder:validation:XValidation:rule="!has(self.letterboxd) || self.kinds.all(k, k == 'movie')",message="a letterboxd list yields only movie"
+// +kubebuilder:validation:XValidation:rule="!has(self.recommendations) || self.kinds.all(k, k == 'movie' || k == 'series')",message="a recommendations list yields only movie and series"
+// +kubebuilder:validation:XValidation:rule="!has(self.collection) || self.kinds.exists(k, k == 'movie' || k == 'series')",message="a collection holds the list's movies and series, and the list yields neither"
 // +kubebuilder:validation:XValidation:rule="!has(self.arr) || self.kinds.all(k, self.arr.kind == 'clustarr' || (self.arr.kind == 'radarr' && k == 'movie') || (self.arr.kind == 'sonarr' && k == 'series') || (self.arr.kind == 'lidarr' && k == 'album') || (self.arr.kind == 'readarr' && (k == 'book' || k == 'audiobook')))",message="an arr list yields only its instance's kinds: radarr movie, sonarr series, lidarr album, readarr book or audiobook, clustarr any"
 type ImportListSpec struct {
 	// Kinds are the catalog kinds this list may add.
@@ -451,6 +499,11 @@ type ImportListSpec struct {
 	// +optional
 	Letterboxd *LetterboxdList `json:"letterboxd,omitempty"`
 
+	// Recommendations adds what the recommendations engine picked for the
+	// Plex server's people that the library lacks.
+	// +optional
+	Recommendations *RecommendationsList `json:"recommendations,omitempty"`
+
 	// Defaults are applied to every catalog item this list adds.
 	// +required
 	Defaults ListDefaults `json:"defaults"`
@@ -465,6 +518,11 @@ type ImportListSpec struct {
 	// taken off when the list no longer names it.
 	// +optional
 	Listed *ListedMetadata `json:"listed,omitempty"`
+
+	// Collection keeps a Plex collection of the list's movies and series
+	// that are in the library, in each section that holds them.
+	// +optional
+	Collection *ListCollection `json:"collection,omitempty"`
 
 	// SyncLevel says what happens to items that have fallen off the list.
 	// +optional

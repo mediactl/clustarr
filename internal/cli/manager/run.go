@@ -557,6 +557,10 @@ func register(ctx context.Context, mgr ctrl.Manager, bus events.Bus, o Options, 
 	if err := addRecommend(mgr, bus, o); err != nil {
 		return nil, err
 	}
+	// The import lists' collections, on the import lists' own cache.
+	if err := addListCollections(mgr, bus, o); err != nil {
+		return nil, err
+	}
 	type step struct {
 		name string
 		add  func() error

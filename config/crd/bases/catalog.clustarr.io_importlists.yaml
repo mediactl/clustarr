@@ -99,6 +99,36 @@ spec:
                 description: AutomaticAdd adds items as they appear; when false the
                   list is only reported.
                 type: boolean
+              collection:
+                description: |-
+                  Collection keeps a Plex collection of the list's movies and series
+                  that are in the library, in each section that holds them.
+                properties:
+                  summary:
+                    description: Summary is the collection's summary in Plex.
+                    maxLength: 1024
+                    type: string
+                  title:
+                    description: Title is the collection's title in Plex; empty is
+                      the list's name.
+                    maxLength: 128
+                    type: string
+                  visibility:
+                    description: Visibility is where Plex promotes the collection;
+                      absent, nowhere.
+                    properties:
+                      friendsHome:
+                        type: boolean
+                      home:
+                        type: boolean
+                      libraryRecommended:
+                        type: boolean
+                    required:
+                    - friendsHome
+                    - home
+                    - libraryRecommended
+                    type: object
+                type: object
               custom:
                 description: Custom follows an arbitrary JSON or RSS feed.
                 properties:
@@ -382,6 +412,32 @@ spec:
               plex:
                 description: Plex follows the authenticated user's Plex watchlist.
                 type: object
+              recommendations:
+                description: |-
+                  Recommendations adds what the recommendations engine picked for the
+                  Plex server's people that the library lacks.
+                properties:
+                  top:
+                    default: 3
+                    description: |-
+                      Top is how many of each person's picks of each kind the list adds,
+                      best first.
+                    format: int32
+                    maximum: 12
+                    minimum: 1
+                    type: integer
+                  users:
+                    description: |-
+                      Users are the plex.tv usernames whose picks the list adds, matched
+                      without regard to case; empty adds everyone's.
+                    items:
+                      maxLength: 128
+                      minLength: 1
+                      type: string
+                    maxItems: 64
+                    type: array
+                    x-kubernetes-list-type: set
+                type: object
               refreshInterval:
                 description: |-
                   RefreshInterval is how often the list is polled. It is clamped up to the
@@ -463,11 +519,12 @@ spec:
             type: object
             x-kubernetes-validations:
             - message: exactly one of trakt, plex, tmdb, mdblist, stevenLu, imdbCSV,
-                custom, arr or letterboxd must be set
+                custom, arr, letterboxd or recommendations must be set
               rule: '(has(self.trakt) ? 1 : 0) + (has(self.plex) ? 1 : 0) + (has(self.tmdb)
                 ? 1 : 0) + (has(self.mdblist) ? 1 : 0) + (has(self.stevenLu) ? 1 :
                 0) + (has(self.imdbCSV) ? 1 : 0) + (has(self.custom) ? 1 : 0) + (has(self.arr)
-                ? 1 : 0) + (has(self.letterboxd) ? 1 : 0) == 1'
+                ? 1 : 0) + (has(self.letterboxd) ? 1 : 0) + (has(self.recommendations)
+                ? 1 : 0) == 1'
             - message: trakt, plex, tmdb, mdblist and imdbCSV lists yield only movie
                 and series
               rule: '!(has(self.trakt) || has(self.plex) || has(self.tmdb) || has(self.mdblist)
@@ -477,6 +534,13 @@ spec:
               rule: '!has(self.stevenLu) || self.kinds.all(k, k == ''movie'')'
             - message: a letterboxd list yields only movie
               rule: '!has(self.letterboxd) || self.kinds.all(k, k == ''movie'')'
+            - message: a recommendations list yields only movie and series
+              rule: '!has(self.recommendations) || self.kinds.all(k, k == ''movie''
+                || k == ''series'')'
+            - message: a collection holds the list's movies and series, and the list
+                yields neither
+              rule: '!has(self.collection) || self.kinds.exists(k, k == ''movie''
+                || k == ''series'')'
             - message: 'an arr list yields only its instance''s kinds: radarr movie,
                 sonarr series, lidarr album, readarr book or audiobook, clustarr any'
               rule: '!has(self.arr) || self.kinds.all(k, self.arr.kind == ''clustarr''

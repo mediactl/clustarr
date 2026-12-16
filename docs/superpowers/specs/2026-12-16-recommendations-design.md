@@ -280,3 +280,50 @@ as well". This section is the in-library half; the import list is §12.
   collection in it; the title says whose it is.
 - **Page.** `/recommended` shows the library picks under "In your library",
   with Dismiss and no Add. This was checked in a browser.
+
+## 12. A recommendations import list, and any list's collection (2026-12-16)
+
+This is the second half of the owner's ruling quoted in §11: "import lists
+from library recommendations. The import list side can optionally be made a
+collection as well".
+
+- **`ImportList.spec.recommendations`** is a new list source.
+  - It takes `users` (plex.tv usernames, matched without regard to case;
+    empty means everyone) and `top` (1 to 12, default 3).
+  - The import agent reads `clustarr-recommend` through
+    `recommend.Store`, so a person's dismissals are left out. It then
+    yields each person's best `top` picks of the kind that are not in the
+    library, with their TMDB (and TVDB) ids (`pkg/importlist/picks`).
+  - A title two people share is yielded once.
+  - The source yields movies and series only. Its minimum refresh is 6 h.
+  - Creating the list is the owner's approval. Nothing else adds a
+    recommendation.
+- **`ImportList.spec.collection`** (`title`, `summary`, `visibility`)
+  works on any list that yields movies or series (a CEL rule).
+  - The manager's `importlist-collection` controller
+    (`app/import/controller/importlist/collection`) reads what each sync
+    remembered (`importliststate.LoadItems`). It gets every remembered
+    object that is in the library and places each in its Plex section.
+  - It applies one normal PlexCollection per section and item type, under
+    field manager `import-collection`. Each collection is titled with the
+    list's name unless `title` is set.
+  - Each collection is labelled `clustarr.io/origin: importlist` and
+    `importlist.clustarr.io/uid`, and is owned by the list, so it goes
+    with the list.
+  - A status write (every sync) wakes the controller, and it also runs
+    every 6 h. Removing the field deletes the collections.
+  - Without `--plex-server-url` it keeps no collection and logs a warning.
+- **Shared code.** `pkg/plex/collection` holds the shared parts:
+  - `Placer` (section by `plex://` guid, found sections remembered for 6 h)
+  - `Group` (members by shelf)
+  - `Name`
+  - `Set.Keep` (apply the declared collections, delete the rest of a
+    labelled set)
+
+  The recommendations keeper (§11) uses it too.
+- **ui.** The ImportList form offers "Recommendations for Plex users" and
+  a "Plex collection" group. In the form, the collection's title is its
+  switch: the visibility checkboxes always decode to an object, so an
+  untitled collection is dropped.
+- **Rollout.** The ImportList CRD changed and must be applied before a
+  manager that writes these fields.

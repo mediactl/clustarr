@@ -231,6 +231,8 @@ func ForKind(kind schema.GroupVersionKind) interface{} {
 		return &catalogv1alpha1.LibraryScanStatusApplyConfiguration{}
 	case v1alpha1.SchemeGroupVersion.WithKind("Link"):
 		return &catalogv1alpha1.LinkApplyConfiguration{}
+	case v1alpha1.SchemeGroupVersion.WithKind("ListCollection"):
+		return &catalogv1alpha1.ListCollectionApplyConfiguration{}
 	case v1alpha1.SchemeGroupVersion.WithKind("ListDefaults"):
 		return &catalogv1alpha1.ListDefaultsApplyConfiguration{}
 	case v1alpha1.SchemeGroupVersion.WithKind("ListedMetadata"):
@@ -379,6 +381,8 @@ func ForKind(kind schema.GroupVersionKind) interface{} {
 		return &catalogv1alpha1.RateLimitApplyConfiguration{}
 	case v1alpha1.SchemeGroupVersion.WithKind("Rating"):
 		return &catalogv1alpha1.RatingApplyConfiguration{}
+	case v1alpha1.SchemeGroupVersion.WithKind("RecommendationsList"):
+		return &catalogv1alpha1.RecommendationsListApplyConfiguration{}
 	case v1alpha1.SchemeGroupVersion.WithKind("RecycleBin"):
 		return &catalogv1alpha1.RecycleBinApplyConfiguration{}
 	case v1alpha1.SchemeGroupVersion.WithKind("ReleaseDate"):

@@ -995,7 +995,11 @@ choosing only from those candidates. Each person sees theirs at
 `/recommended`, where they can add or dismiss. Unit suites pass, and the
 page was checked in a browser. The same day: in-library picks (unwatched
 titles the library holds) and, with `agents.recommend.collections`, a
-"Recommended for <name>" PlexCollection per person per section (§11).
+"Recommended for <name>" PlexCollection per person per section (§11). Also an
+ImportList source `spec.recommendations` (each person's top picks the
+library lacks) and an optional `spec.collection` on any movie or series
+list, kept as Plex collections by the manager (§12; the ImportList CRD
+changed).
 **Not on kind, not rolled**: `agents.recommend.enabled` is false. Owed: the kind proof and the shared
 image roll. Music and books are phase 2. Record:
 `docs/superpowers/specs/2026-12-16-recommendations-design.md`, §10.
