@@ -24,6 +24,7 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
+	"sync/atomic"
 	"time"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -72,7 +73,18 @@ type Catalog struct {
 	// Every is the pass's period (CatalogEvery when zero).
 	Every time.Duration
 	Clock func() time.Time
+
+	// walked is set once a pass of this process has been through the whole
+	// library (Ready).
+	walked atomic.Bool
 }
+
+// Ready is whether a pass of this process has been through the whole
+// library: until then the bucket may hold a part of it (a first start
+// holds none), and a turn chosen from it would be chosen from that part.
+// talos, 2026-12-16: the first turn was published two minutes after the
+// manager started, when the first pass had written 435 of 1,490 movies.
+func (c *Catalog) Ready() bool { return c.walked.Load() }
 
 // Run passes every Every until ctx ends, the first catalogFirstAfter after
 // it starts. A pass that fails is logged and the next is still Every later.
@@ -184,6 +196,9 @@ func (c *Catalog) Once(ctx context.Context) (err error) {
 			deleted++
 		}
 	}
+	// Every title was read, whatever a write or a read of one failed: a
+	// title that fails every pass does not hold every turn back.
+	c.walked.Store(true)
 	metrics.RecommendCatalogTitles.WithLabelValues(string(recommend.KindMovie)).Set(float64(nMovies))
 	metrics.RecommendCatalogTitles.WithLabelValues(string(recommend.KindSeries)).Set(float64(nSeries))
 	logging.FromContext(ctx).InfoContext(ctx, "recommend: catalog pass", "movies", nMovies, "series", nSeries,

@@ -67,20 +67,20 @@ func addRecommend(mgr ctrl.Manager, bus events.Bus, o Options) error {
 		Signals:   sig,
 		Picks:     bus.KV(events.BucketRecommend),
 	}
-	due := &controller.Due{Bus: bus, Signals: sig, Collections: keeper, Keeper: keeper}
-	feed := &controller.Feed{
-		Plex:      &plexpush.Client{BaseURL: o.PlexLibraryURL, Token: plexToken(mgr, o)},
-		Reader:    mgr.GetClient(),
-		Namespace: o.Namespace,
-		Signals:   sig,
-		Notify:    []func(context.Context, int64, []signals.Event){due.Note},
-	}
 	catalog := &controller.Catalog{
 		Reader:    mgr.GetClient(),
 		Namespace: o.Namespace,
 		Extended:  extended,
 		Catalog:   bus.KV(events.BucketRecommendCatalog),
 		Placer:    &collection.Placer{Plex: &sharing.Server{BaseURL: o.PlexServerURL, Token: plexToken(mgr, o)}},
+	}
+	due := &controller.Due{Bus: bus, Signals: sig, Collections: keeper, Keeper: keeper, Ready: catalog.Ready}
+	feed := &controller.Feed{
+		Plex:      &plexpush.Client{BaseURL: o.PlexLibraryURL, Token: plexToken(mgr, o)},
+		Reader:    mgr.GetClient(),
+		Namespace: o.Namespace,
+		Signals:   sig,
+		Notify:    []func(context.Context, int64, []signals.Event){due.Note},
 	}
 	pass := &controller.Pass{
 		Reader:    mgr.GetClient(),

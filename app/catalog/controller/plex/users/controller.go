@@ -31,6 +31,7 @@ import (
 	"context"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
@@ -90,6 +91,11 @@ type Reconciler struct {
 	// Every is how often a pass runs besides on a change; Retry how soon
 	// after Plex or plex.tv did not answer. Defaults 5m and 1m.
 	Every, Retry time.Duration
+
+	// mu guards asked: what this process last asked plex.tv of each share,
+	// by the share's id (syncShare's hold).
+	mu    sync.Mutex
+	asked map[int64]ask
 }
 
 func (r *Reconciler) reader() client.Reader {

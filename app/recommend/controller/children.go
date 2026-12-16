@@ -21,7 +21,6 @@ import (
 	"context"
 	"fmt"
 	"slices"
-	"strings"
 
 	"k8s.io/apimachinery/pkg/api/equality"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -44,9 +43,6 @@ const (
 	// for one of its rows, and LabelRow the row's key.
 	LabelFamily = "clustarr.io/recommend-family"
 	LabelRow    = "clustarr.io/recommend-row"
-
-	// rowLabelPrefix starts every label recommend.RowLabel makes.
-	rowLabelPrefix = "clustarr-rec-"
 )
 
 // rowsOf is how many rows pc's person is given (the recommender design,
@@ -241,7 +237,7 @@ func (c *Collections) labelDeclared(ctx context.Context, pc *catalogv1.PlexColle
 	switch {
 	case label != "" && slices.Contains(pc.Spec.Labels, label):
 		return nil
-	case label == "" && !slices.ContainsFunc(pc.Spec.Labels, func(l string) bool { return strings.HasPrefix(l, rowLabelPrefix) }):
+	case label == "" && !slices.ContainsFunc(pc.Spec.Labels, recommend.IsRowLabel):
 		return nil
 	}
 	spec := catalogac.PlexCollectionSpec()

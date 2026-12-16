@@ -1071,7 +1071,7 @@ Top picks, formed with no model on every change (`pkg/recommend/rows`, the
 the keeper makes a PlexCollection for each row, owned by the declared one,
 and writes `status.recommended`, all under `catalog-recommend-rows`. A row
 is its person's alone: each of their collections carries the label
-`clustarr-rec-<account>` (`spec.labels`, which cluster-plex puts on the
+`Clustarr-rec-<account>` (`spec.labels`, which cluster-plex puts on the
 Plex collection), and the users controller excludes every other person's
 label on each Active share (`status.excludedLabels`). Only the owner and
 Active PlexUsers are given collections.

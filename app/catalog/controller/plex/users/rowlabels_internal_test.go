@@ -19,6 +19,7 @@ package users
 import (
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -205,4 +206,82 @@ func TestAPassIsQueuedWhenTheCollectionsPeopleChange(t *testing.T) {
 	assert.False(t, p.Update(event.UpdateEvent{ObjectOld: mk(one), ObjectNew: mk(rowsMore)}), "the keeper's own writes change no one")
 	assert.False(t, p.Update(event.UpdateEvent{ObjectOld: mk(nil), ObjectNew: mk(nil)}))
 	assert.False(t, p.Generic(event.GenericEvent{Object: mk(one)}))
+}
+
+// lastFilterMovies is filterMovies of the last update plex.tv was sent.
+func lastFilterMovies(t *testing.T, g *rig) string {
+	t.Helper()
+	w := g.f.Writes()
+	require.NotEmpty(t, w)
+	var sent struct {
+		Settings map[string]any `json:"settings"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(w[len(w)-1].Body), &sent))
+	movies, _ := sent.Settings["filterMovies"].(string)
+	return movies
+}
+
+// A share plex.tv keeps other than the spec -- Live TV, for a friend outside
+// the owner's Plex Home -- is not updated every pass, but a row label to
+// exclude is a new thing to ask of it. talos, 2026-12-16: the one share had
+// been held since 2026-12-03, and its status listed a label plex.tv was
+// never sent.
+func TestAHeldShareIsAskedAgainWhenARowLabelIsNewToIt(t *testing.T) {
+	g := newRigWith(t, rowsObjects()...)
+	rowsFriends(g)
+	g.f.Users[0].Shares[0].All = true
+	u := plexUser("alice", catalogv1alpha1.PlexShare{AllowLiveTV: true})
+
+	c := g.pass(t, u)
+	require.Equal(t, catalogv1alpha1.PlexUserReasonNotKept, c.Reason)
+	require.Equal(t, 1, g.f.Count(http.MethodPost, shareV2))
+	g.pass(t, u)
+	require.Equal(t, 1, g.f.Count(http.MethodPost, shareV2), "held: Live TV is not asked every pass")
+	require.Equal(t, []string{rowLabel(rowsOwner)}, u.Status.ExcludedLabels, "the owner's, whatever")
+
+	// Bob is given rows: his label is to be hidden from Alice too.
+	require.NoError(t, g.r.Client.Create(t.Context(), rowsCollection("bob-recs", "bob")))
+	c = g.pass(t, u)
+	assert.Equal(t, 2, g.f.Count(http.MethodPost, shareV2), "the label is asked of a held share")
+	assert.Contains(t, lastFilterMovies(t, g), rowLabel(rowsBob))
+	assert.Contains(t, lastFilterMovies(t, g), rowLabel(rowsOwner))
+	assert.ElementsMatch(t, []string{rowLabel(rowsBob), rowLabel(rowsOwner)}, u.Status.ExcludedLabels)
+	assert.Equal(t, catalogv1alpha1.PlexUserReasonNotKept, c.Reason, "Live TV is still not kept")
+	assert.NotContains(t, c.Message, "restrictions", "plex.tv holds the labels")
+
+	g.pass(t, u)
+	assert.Equal(t, 2, g.f.Count(http.MethodPost, shareV2), "and held again")
+
+	// His collection goes: the label is taken off, one more ask.
+	require.NoError(t, g.r.Client.Delete(t.Context(), rowsCollection("bob-recs", "bob")))
+	g.pass(t, u)
+	assert.Equal(t, 3, g.f.Count(http.MethodPost, shareV2))
+	assert.NotContains(t, lastFilterMovies(t, g), rowLabel(rowsBob))
+}
+
+// The status says what plex.tv holds and that it was not kept, not what it
+// was asked: a status can list a label plex.tv was never sent (the one the
+// build before this wrote on talos). So a new process asks a held share
+// once, then holds it as the last did.
+func TestANewProcessAsksAHeldShareOnce(t *testing.T) {
+	g := newRigWith(t, rowsObjects(rowsCollection("owner-recs"))...)
+	rowsFriends(g)
+	g.f.Users[0].Shares[0].All = true
+	u := plexUser("alice", catalogv1alpha1.PlexShare{AllowLiveTV: true})
+	c := g.pass(t, u)
+	require.Equal(t, catalogv1alpha1.PlexUserReasonNotKept, c.Reason)
+	require.Equal(t, 1, g.f.Count(http.MethodPost, shareV2))
+
+	// plex.tv loses the label (as if it had never been sent) and the status
+	// still lists it, held: what the build before this left.
+	g.f.Users[0].Movies, g.f.Users[0].Television = "", ""
+	u.Status.Observed.Restrictions = nil
+	require.Equal(t, []string{rowLabel(rowsOwner)}, u.Status.ExcludedLabels)
+
+	next := &rig{f: g.f, r: &Reconciler{Client: g.r.Client, Server: g.f.Server(), TV: g.f.TV(), Now: g.r.Now}}
+	next.pass(t, u)
+	assert.Equal(t, 2, g.f.Count(http.MethodPost, shareV2), "a new process asks once")
+	assert.Contains(t, lastFilterMovies(t, g), "label!="+rowLabel(rowsOwner))
+	next.pass(t, u)
+	assert.Equal(t, 2, g.f.Count(http.MethodPost, shareV2), "and then holds")
 }

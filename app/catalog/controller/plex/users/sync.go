@@ -285,7 +285,13 @@ func (r *Reconciler) syncUser(ctx context.Context, w *sharing.World, u *catalogv
 // than it is asked -- Live TV for a friend outside the owner's Plex Home
 // stays off. A share plex.tv kept other than the spec is not updated again
 // while the spec's generation and the share stay as they were after the
-// update: no update is sent every pass for a setting plex.tv will not keep.
+// update and the update would be the one this process sent: no update is
+// sent every pass for a setting plex.tv will not keep, and one is sent when
+// what is asked changed with no new generation -- another person's row
+// label to exclude (the recommender design, §5.10; talos, 2026-12-16: a
+// share held for its Live TV since 2026-12-03 was never told of the label
+// its status listed). The status alone cannot say what was asked, so a new
+// process asks a held share once.
 func (r *Reconciler) syncShare(ctx context.Context, w *sharing.World, st, prev catalogv1alpha1.PlexUserStatus, gen int64,
 	srv *sharing.UserServer, ids []int64, all bool, want sharing.Settings,
 ) (catalogv1alpha1.PlexUserStatus, verdict) {
@@ -295,8 +301,13 @@ func (r *Reconciler) syncShare(ctx context.Context, w *sharing.World, st, prev c
 	}
 	updated := false
 	if !sameLibraries(sh, ids, all) || !sh.Settings.Equal(want) {
-		if obs := observedShare(sh); !askedBefore(prev, gen, obs) {
-			if err := r.TV.UpdateShare(ctx, sh, ids, all, want); err != nil {
+		a := ask{gen: gen, all: all, ids: ids, want: want}
+		if obs := observedShare(sh); !askedBefore(prev, gen, obs) || !r.sent(srv.ID, a) {
+			err := r.TV.UpdateShare(ctx, sh, ids, all, want)
+			if err == nil || sharing.Refused(err) {
+				r.remember(srv.ID, a)
+			}
+			if err != nil {
 				return shareFailed(st, prev, err)
 			}
 			updated = true
@@ -338,6 +349,39 @@ func observedShare(sh *sharing.Share) catalogv1alpha1.PlexShare {
 		titles = append(titles, sec.Title)
 	}
 	return shareOf(capped(titles, maxLibraries), sh.Settings)
+}
+
+// ask is one update of a share as plex.tv was asked it: the spec's
+// generation, its sections and its settings, the row labels among them.
+type ask struct {
+	gen  int64
+	all  bool
+	ids  []int64
+	want sharing.Settings
+}
+
+func (a ask) same(o ask) bool {
+	return a.gen == o.gen && a.all == o.all && (a.all || sameIDs(a.ids, o.ids)) && a.want.Equal(o.want)
+}
+
+// sent is whether a is what this process last asked of the share.
+func (r *Reconciler) sent(share int64, a ask) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	last, ok := r.asked[share]
+	return ok && last.same(a)
+}
+
+// remember records a as what plex.tv was last asked of the share: an
+// update it took or refused, not one that never reached it.
+func (r *Reconciler) remember(share int64, a ask) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.asked == nil {
+		r.asked = map[int64]ask{}
+	}
+	a.ids = slices.Clone(a.ids)
+	r.asked[share] = a
 }
 
 // askedBefore is whether this generation's update was sent already and

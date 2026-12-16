@@ -91,7 +91,11 @@ type Due struct {
 	// Quiet, MaxWait and Weekly override DueQuiet, DueMaxWait and
 	// DueWeekly.
 	Quiet, MaxWait, Weekly time.Duration
-	Clock                  func() time.Time
+	// Ready is whether the catalog a turn chooses from is whole
+	// (Catalog.Ready): no turn is published until it is, and what is due
+	// stays due. Nil is ready.
+	Ready func() bool
+	Clock func() time.Time
 
 	mu sync.Mutex
 	// seen are the due records read this process, by account.
@@ -200,6 +204,9 @@ func (d *Due) Once(ctx context.Context) (err error) {
 		tracing.RecordError(span, err)
 		span.End()
 	}()
+	if d.Ready != nil && !d.Ready() {
+		return nil
+	}
 	declared, err := d.Collections.Declared(ctx)
 	if err != nil {
 		return err
@@ -288,12 +295,20 @@ func (d *Due) collectionsOf(ctx context.Context, account int64) ([]recommend.Dec
 	return out, nil
 }
 
-// fingerprint is what a rebuild is for: the collections as declared.
+// rebuildVersion is part of every fingerprint: raise it when everyone's
+// shelves are to be chosen again from the start at the next pass.
+//
+//	2 (2026-12-16): the first turns on talos were published while the
+//	  catalog's first pass was a third done (Catalog.Ready holds them now).
+const rebuildVersion = 2
+
+// fingerprint is what a rebuild is for: the collections as declared, and
+// rebuildVersion.
 func fingerprint(cols []recommend.Declared) string {
 	cols = slices.Clone(cols)
 	slices.SortFunc(cols, func(a, b recommend.Declared) int { return strings.Compare(a.UID, b.UID) })
 	b, _ := json.Marshal(cols)
-	sum := sha256.Sum256(b)
+	sum := sha256.Sum256(append([]byte("v"+strconv.Itoa(rebuildVersion)+"\n"), b...))
 	return hex.EncodeToString(sum[:8])
 }
 
