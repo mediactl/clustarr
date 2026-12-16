@@ -104,7 +104,9 @@ func (r *Reconciler) rowLabelsOf(ctx context.Context, w *sharing.World, namespac
 	}
 	for i := range cols.Items {
 		pc := &cols.Items[i]
-		if pc.Spec.Recommended == nil || pc.DeletionTimestamp != nil {
+		if pc.Spec.Recommended == nil || pc.DeletionTimestamp != nil || pc.Spec.Recommended.Everyone {
+			// A declaration for each person is nobody's collection: the
+			// keeper makes each person's, and those are read here.
 			continue
 		}
 		if acct := accountOf(w, out.owner, pc.Spec.Recommended.Users); acct != 0 && (acct == out.owner || active[acct]) {

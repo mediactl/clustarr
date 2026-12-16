@@ -190,6 +190,16 @@ const (
 	// each one's apply stays a complete declaration of its own fields.
 	ManagerCatalogRecommendRows FieldManager = "catalog-recommend-rows"
 
+	// ManagerCatalogRecommendPeople is the keeper's collection for each
+	// person of a recommended collection that says everyone (the
+	// recommender design, 2026-12-16, §19): it owns the labels, the owner
+	// reference and the spec of each such PlexCollection but its members
+	// (ManagerCatalogRecommend's) and its labels
+	// (ManagerCatalogRecommendRows'), and deletes the ones whose person is
+	// gone. Apart from both so that each apply stays a complete
+	// declaration of its own fields.
+	ManagerCatalogRecommendPeople FieldManager = "catalog-recommend-people"
+
 	// ManagerImportCollection keeps an ImportList's spec.collection (the
 	// recommendations design, 2026-12-16, §12): it owns the whole spec, the
 	// labels and the owner reference of each PlexCollection it applies for
@@ -397,6 +407,7 @@ func FieldManagers() []FieldManager {
 		ManagerCatalogBacklog,
 		ManagerCatalogRecommend,
 		ManagerCatalogRecommendRows,
+		ManagerCatalogRecommendPeople,
 		ManagerImport,
 		ManagerImportWorker,
 		ManagerImportCollection,

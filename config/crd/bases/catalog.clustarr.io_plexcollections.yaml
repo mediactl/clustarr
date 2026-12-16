@@ -264,6 +264,22 @@ spec:
                   Recommended makes the collection the library's titles a language
                   model recommends to the named people from what they watched.
                 properties:
+                  everyone:
+                    description: |-
+                      Everyone makes this a declaration for each person: the manager keeps
+                      a collection like this one for the server's owner and for every
+                      person the server is shared with that a PlexUser declares, each
+                      chosen from that person's own history and seen by them alone, and
+                      this one holds no titles and is no collection in Plex. A person's
+                      collection takes this spec, with "{name}" in title, sortTitle and
+                      summary read as the person's name; one that is not the owner's is
+                      shown on the Home of the people the server is shared with
+                      (visibility.friendsHome) wherever this one's visibility puts it,
+                      and nowhere else: the owner sees every collection. A collection of
+                      the same library and item type that names one person alone is
+                      theirs in place of this one's (the recommender design, 2026-12-16,
+                      §19).
+                    type: boolean
                   limit:
                     default: 20
                     description: Limit is how many titles the collection holds at
@@ -320,6 +336,9 @@ spec:
                     user'
                   rule: '!has(self.rows) || self.rows <= 1 || !has(self.users) ||
                     size(self.users) <= 1'
+                - message: 'everyone names nobody: leave users out'
+                  rule: '!has(self.everyone) || !self.everyone || !has(self.users)
+                    || size(self.users) == 0'
               settings:
                 description: Settings are the collection's mode and order; absent
                   keeps Plex's.

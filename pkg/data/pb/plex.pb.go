@@ -994,7 +994,11 @@ type PlexRecommended struct {
 	Model string `protobuf:"bytes,5,opt,name=model,proto3" json:"model,omitempty"`
 	// rows is how many rows the person is given, 1 to 10; unset is 1. Not
 	// on the editor's form: its update leaves it.
-	Rows          int32 `protobuf:"varint,6,opt,name=rows,proto3" json:"rows,omitempty"`
+	Rows int32 `protobuf:"varint,6,opt,name=rows,proto3" json:"rows,omitempty"`
+	// everyone makes it a declaration for each person: a collection per
+	// person, from their own history. Not with users. Not on the editor's
+	// form: its update leaves it.
+	Everyone      bool `protobuf:"varint,7,opt,name=everyone,proto3" json:"everyone,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1069,6 +1073,13 @@ func (x *PlexRecommended) GetRows() int32 {
 		return x.Rows
 	}
 	return 0
+}
+
+func (x *PlexRecommended) GetEveryone() bool {
+	if x != nil {
+		return x.Everyone
+	}
+	return false
 }
 
 // PlexRecommendedRow is one of a recommended collection's rows beside the
@@ -3359,6 +3370,9 @@ type PlexSharing struct {
 	// opds_generation is the generation of the owner's OPDS app password
 	// (2026-12-15 Plex sign-in design §2.4).
 	OpdsGeneration int64 `protobuf:"varint,3,opt,name=opds_generation,json=opdsGeneration,proto3" json:"opds_generation,omitempty"`
+	// adopt takes the server's existing shares as the sharing's own. Not on
+	// the Users page: its update leaves it.
+	Adopt bool `protobuf:"varint,4,opt,name=adopt,proto3" json:"adopt,omitempty"`
 	// state is output only: the manager's.
 	State         *PlexSharingState      `protobuf:"bytes,20,opt,name=state,proto3" json:"state,omitempty"`
 	CreatedAt     *timestamppb.Timestamp `protobuf:"bytes,30,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
@@ -3417,6 +3431,13 @@ func (x *PlexSharing) GetOpdsGeneration() int64 {
 		return x.OpdsGeneration
 	}
 	return 0
+}
+
+func (x *PlexSharing) GetAdopt() bool {
+	if x != nil {
+		return x.Adopt
+	}
+	return false
 }
 
 func (x *PlexSharing) GetState() *PlexSharingState {
@@ -5751,14 +5772,15 @@ const file_clustarr_v1_plex_proto_rawDesc = "" +
 	"\vPlexMembers\x12-\n" +
 	"\x05items\x18\x01 \x03(\v2\x17.clustarr.v1.PlexMemberR\x05items\"$\n" +
 	"\x12PlexTmdbCollection\x12\x0e\n" +
-	"\x02id\x18\x01 \x01(\x03R\x02id\"\x91\x01\n" +
+	"\x02id\x18\x01 \x01(\x03R\x02id\"\xad\x01\n" +
 	"\x0fPlexRecommended\x12\x14\n" +
 	"\x05users\x18\x01 \x03(\tR\x05users\x12\x16\n" +
 	"\x06prompt\x18\x02 \x01(\tR\x06prompt\x12\x14\n" +
 	"\x05limit\x18\x03 \x01(\x05R\x05limit\x12\x10\n" +
 	"\x03url\x18\x04 \x01(\tR\x03url\x12\x14\n" +
 	"\x05model\x18\x05 \x01(\tR\x05model\x12\x12\n" +
-	"\x04rows\x18\x06 \x01(\x05R\x04rows\"\xb0\x01\n" +
+	"\x04rows\x18\x06 \x01(\x05R\x04rows\x12\x1a\n" +
+	"\beveryone\x18\a \x01(\bR\beveryone\"\xb0\x01\n" +
 	"\x12PlexRecommendedRow\x12\x12\n" +
 	"\x04kind\x18\x01 \x01(\tR\x04kind\x12\x10\n" +
 	"\x03key\x18\x02 \x01(\tR\x03key\x12\x12\n" +
@@ -5963,11 +5985,12 @@ const file_clustarr_v1_plex_proto_rawDesc = "" +
 	"\aversion\x18\x1f \x01(\tR\aversion\x12\x1e\n" +
 	"\n" +
 	"generation\x18  \x01(\x03R\n" +
-	"generation\"\xa4\x02\n" +
+	"generation\"\xba\x02\n" +
 	"\vPlexSharing\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x122\n" +
 	"\bdefaults\x18\x02 \x01(\v2\x16.clustarr.v1.PlexShareR\bdefaults\x12'\n" +
-	"\x0fopds_generation\x18\x03 \x01(\x03R\x0eopdsGeneration\x123\n" +
+	"\x0fopds_generation\x18\x03 \x01(\x03R\x0eopdsGeneration\x12\x14\n" +
+	"\x05adopt\x18\x04 \x01(\bR\x05adopt\x123\n" +
 	"\x05state\x18\x14 \x01(\v2\x1d.clustarr.v1.PlexSharingStateR\x05state\x129\n" +
 	"\n" +
 	"created_at\x18\x1e \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\x12\x18\n" +

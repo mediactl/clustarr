@@ -1894,3 +1894,170 @@ Still to settle: a film finished yesterday reads as class "seen", not
 once (a threshold to settle on the replay); the catalog pass's first
 placement is unpaced (one Plex lookup a title, about five minutes for
 2,464 titles).
+
+## 19. Everyone, with nobody declared by hand (2026-12-16)
+
+Owner, 2026-12-16: "Continue working on the recommendation engine. Spin up
+a review agent to check the depth/scope of recommendations. Ensure *all*
+users have personal recommendations automatically."
+
+### 19.1 What the review read on talos
+
+A read-only review of the live system, the same evening, with the people
+named by role:
+
+- **Scope: two lists, both of films.** One recommended collection for the
+  owner and one for the one declared member, each of the Movies library
+  with `rows: 1`. The owner's signals hold 48 series and 455 episodes, and
+  the catalog 975 series beside 1,490 movies (386 in Anime and 369 in TV
+  Shows on the server), yet no collection of either show library is
+  declared: nobody is recommended a show. Audio Books cannot be (a
+  recommended collection holds movies or shows).
+- **Depth: Top picks alone.** `rows: 1` forms no Up next and no panel; the
+  near ask has never run on talos. A turn shows the model 60 lines of
+  candidates on an update and 120 on a rebuild, with 3 and 6 tool calls:
+  about a twelfth of the films a person can play, before it explores.
+- **Four of five people are given nothing.** The friend has an Active
+  PlexUser and no collection names it; two members of the Home have no
+  PlexUser, so they are not managed, are given none and see everybody's.
+- **Smaller things.** The declared member's 18 picks carry no `because`
+  (the model named no basis; the owner's 20 all do); the collections'
+  summaries say "Refreshed every few hours", which is not the cadence; the
+  recommend agent restarts with every Helm revision, so a turn's log lines
+  go with its pod.
+
+What follows is the answer to the first and third. The second is one
+field: the declarations on talos say `rows: 3`.
+
+### 19.2 A collection that says everyone
+
+`spec.recommended.everyone: true` makes a recommended PlexCollection a
+declaration for each person rather than a collection: the keeper
+(`app/recommend/controller/people.go`, `Collections.everyone`, the first
+step of every pass that looks at them all) keeps one PlexCollection like it
+for the server's owner and for every managed person, and the declaration
+itself holds no titles, is asked for none and is no collection in Plex
+(cluster-plex makes none of a collection with no members).
+
+- **Whose.** The owner, and every person whose signals record says
+  `managed`: an Active PlexUser, a member of the Home among them (§18). A
+  person with no history is given one too; their first turn is chosen from
+  what they can play.
+- **Its name and labels.** `<declaration>-<plex.tv account>`, owned by the
+  declaration (a controller owner reference, so it goes with it), labelled
+  `clustarr.io/origin: recommend`, `clustarr.io/recommend-everyone:
+  <declaration's UID>` and `clustarr.io/recommend-person: <account>`.
+- **Its spec.** The declaration's library, item type, poster, background,
+  settings, prompt, limit, rows, url and model; its title, sortTitle and
+  summary with `{name}` read as the person's name
+  (`recommend.PersonName`); and `recommended.users: [<that name>]`, so from
+  here on it is a recommended collection like one declared by hand: the
+  scheduler publishes its person's turn, the keeper fills it, labels it
+  `Clustarr-rec-<account>` and makes its rows, and the users controller
+  excludes that label on everybody else's share.
+- **Where it shows.** The owner's is where the declaration's `visibility`
+  says. One that is not the owner's is on the Home of the people the
+  server is shared with (`friendsHome`) whenever the declaration is
+  promoted anywhere, and nowhere else: the owner's Home is the owner's,
+  and the owner sees every collection, so a library's Recommended tab
+  would show the owner everybody's.
+- **A collection declared by hand wins.** A person is given none where a
+  recommended collection of the same library and item type already names
+  them alone (the owner, when it names nobody): that one is theirs.
+- **Two people one name answers to are given none**, as a collection that
+  names them would be both's (§18).
+- **When it goes.** A person who is no longer managed loses theirs at the
+  next pass; a declaration that is deleted takes every one with it; one
+  that stops saying everyone is the owner's own collection again and the
+  ones it made are deleted; and a collection that comes to say everyone
+  gives up the members, the label and the rows it held as one person's,
+  and its answer is forgotten.
+- **Field managers.** The keeper applies a person's collection under
+  `catalog-recommend-people`: its labels, its owner reference and its spec
+  but `members` (`catalog-recommend`) and `labels`
+  (`catalog-recommend-rows`). It is applied only when it does not stand as
+  it should, so the three managers never name one another's fields.
+- **The CRD** refuses `everyone` beside `users` ("everyone names nobody:
+  leave users out"); `pkg/plexfilter.ValidateCollection` says the same for
+  the ui. The ui's form does not show the field and its update leaves it
+  alone (`clustarr.data.v1.PlexRecommended.everyone`, the update mask).
+
+### 19.3 A share nobody declared
+
+Only a managed person is given a collection, because only a share clustarr
+keeps can be told to exclude the other people's labels (§5.10). So "all
+users, automatically" needs every share kept without a PlexUser written
+for it by hand. `PlexSharing.spec.adopt: true` has the users controller
+(`app/catalog/controller/plex/users/adopt.go`, in the pass that already
+reads plex.tv) create a PlexUser for every accepted share of the server
+that none declares, stating the share **as plex.tv holds it**, so that
+being declared changes nothing about it:
+
+- its libraries by title, or none for a share of every library;
+- downloads, camera upload and Live TV as they are;
+- its movie, TV and music filters as they are, less the recommended rows'
+  own labels (`recommend.IsRowLabel`), which are the pass's to add;
+- `home: true` and the name the Home gives it for a member of the owner's
+  Plex Home; the username, else the email, for anyone else.
+
+The PlexUser is labelled `clustarr.io/origin: adopted` and has no owner
+reference: it is a declaration like any other from then on, and whoever
+edits it changes the share. Deleting it is deleting a PlexUser (a friend's
+share is removed; a Home member's is left, §18), and while the PlexSharing
+still says adopt a share that is still there is declared again.
+
+Not declared, and named in the PlexSharing's Synced message with the
+reason: a share whose filters a PlexUser cannot state whole
+(`sharing.Share.Unstated`: a key other than `contentRating`,
+`contentRating!`, `label` and `label!`, or content ratings on music), a
+person whose name is not theirs alone, and one a PlexUser names already. A
+pending invite is nobody's share yet and is neither declared nor reported.
+Adoption itself writes nothing to plex.tv; the first sync of the new
+PlexUser then adds the other people's labels to the share's filters, as it
+does for any PlexUser.
+
+### 19.4 What reading the live shares showed: a filter is form-encoded
+
+Before anything was adopted on talos every share was read at plex.tv. One
+member of the Home is held to a restriction profile, and its share's movie
+and TV filters are a `contentRating` list of 34 values as Plex's own
+clients write them: joined by `%2C`, each value form-encoded
+(`UK%3A+Uc`, `fr%2FTous+publics`, `0%2B`). `sharing.ParseFilter` read a
+value with `url.PathUnescape`, which leaves a `+` a plus, and `Encode`
+wrote values raw: declared and synced as built, that share's list would
+have gone back with `UK:+Uc` for `UK: Uc` and `0+` for what Plex reads as
+"0 ", a child's restrictions rewritten by a change that meant only to add
+a label. The fixtures had ratings like `G%2CPG`, which read and write the
+same either way.
+
+Two changes, each enough alone:
+
+- **The codec is Plex's.** `ParseFilter` reads each value form-encoded and
+  `Encode` writes it so (`url.QueryEscape`), so a list Plex wrote is
+  written back as it was read.
+- **What an update does not change goes back byte for byte.**
+  `Filter.EncodeOver(raw)` is the filter as a share holding `raw` is sent
+  it: `raw` itself when it already says the same, and otherwise each key
+  whose values are unchanged as `raw` writes it. `UpdateShare` sends that,
+  and leaves a filter plex.tv holds as `null` a `null` when nothing is to
+  be in it. Adding a label to a share appends `|label!=...` to whatever
+  Plex wrote and touches nothing else.
+
+### 19.5 What it does not do
+
+- It does not hide a person's rows from the server's owner: the owner
+  sees every collection (§5.10), and with a collection for each person in
+  each library the owner's Collections tabs list them all.
+- A person nobody can be told apart by name gets none, and a share
+  `Unstated` refuses is not managed until somebody declares it.
+- A turn is one person's for all their collections, one ask after
+  another: three libraries are three asks, and the first turns after a
+  declaration for everyone queue behind one another on the one model.
+- A person held to content ratings is offered only titles whose
+  certification in the library is one their share allows
+  (`Access.Plays`); a title with no certification is not offered to them.
+  On talos 1,309 of the 1,457 movies on file and 976 of 978 series carry
+  one.
+- Nothing here chooses differently: the scoring, the window and the asks
+  are §4 to §8's.
+

@@ -32,6 +32,20 @@ package v1alpha1
 // field manager: declare a recommended collection without members. In
 // Plex it is a normal collection.
 type PlexRecommendedApplyConfiguration struct {
+	// Everyone makes this a declaration for each person: the manager keeps
+	// a collection like this one for the server's owner and for every
+	// person the server is shared with that a PlexUser declares, each
+	// chosen from that person's own history and seen by them alone, and
+	// this one holds no titles and is no collection in Plex. A person's
+	// collection takes this spec, with "{name}" in title, sortTitle and
+	// summary read as the person's name; one that is not the owner's is
+	// shown on the Home of the people the server is shared with
+	// (visibility.friendsHome) wherever this one's visibility puts it,
+	// and nowhere else: the owner sees every collection. A collection of
+	// the same library and item type that names one person alone is
+	// theirs in place of this one's (the recommender design, 2026-12-16,
+	// §19).
+	Everyone *bool `json:"everyone,omitempty"`
 	// Users are the plex.tv usernames whose watch history it is chosen
 	// from, merged, matched without regard to case; empty is the server
 	// owner's.
@@ -58,6 +72,14 @@ type PlexRecommendedApplyConfiguration struct {
 // apply.
 func PlexRecommended() *PlexRecommendedApplyConfiguration {
 	return &PlexRecommendedApplyConfiguration{}
+}
+
+// WithEveryone sets the Everyone field in the declarative configuration to the given value
+// and returns the receiver, so that objects can be built by chaining "With" function invocations.
+// If called multiple times, the Everyone field is set to the value of the last call.
+func (b *PlexRecommendedApplyConfiguration) WithEveryone(value bool) *PlexRecommendedApplyConfiguration {
+	b.Everyone = &value
+	return b
 }
 
 // WithUsers adds the given value to the Users field in the declarative configuration

@@ -182,14 +182,14 @@ func TestAManagedHomeMemberIsNotListedAsUnmanaged(t *testing.T) {
 	w := mustLoad(t, g)
 	ps := &catalogv1alpha1.PlexSharing{Name: "plex", Namespace: "ns", Generation: 1}
 
-	st, _ := g.r.judgeSharing(t.Context(), w, nil, ps, claimedBy(w, nil))
+	st, _ := g.r.judgeSharing(t.Context(), w, nil, ps, claimedBy(w, nil), adoption{})
 	require.Len(t, st.Unmanaged, 2)
 
-	st, _ = g.r.judgeSharing(t.Context(), w, nil, ps, claimedBy(w, []catalogv1alpha1.PlexUser{*homeUser("Nick", catalogv1alpha1.PlexShare{})}))
+	st, _ = g.r.judgeSharing(t.Context(), w, nil, ps, claimedBy(w, []catalogv1alpha1.PlexUser{*homeUser("Nick", catalogv1alpha1.PlexShare{})}), adoption{})
 	require.Len(t, st.Unmanaged, 1, "the member a PlexUser with spec.home names is that PlexUser's")
 	assert.Equal(t, "alice", st.Unmanaged[0].Username)
 
-	st, _ = g.r.judgeSharing(t.Context(), w, nil, ps, claimedBy(w, []catalogv1alpha1.PlexUser{*plexUser("Nick", catalogv1alpha1.PlexShare{})}))
+	st, _ = g.r.judgeSharing(t.Context(), w, nil, ps, claimedBy(w, []catalogv1alpha1.PlexUser{*plexUser("Nick", catalogv1alpha1.PlexShare{})}), adoption{})
 	require.Len(t, st.Unmanaged, 2, "a PlexUser without spec.home manages no Home member")
 }
 

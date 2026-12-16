@@ -163,11 +163,15 @@ func (r *Reconciler) Reconcile(ctx context.Context, req reconcile.Request) (ctrl
 		}
 		r.reconcileUser(ctx, client.ObjectKeyFromObject(&users.Items[i]), w, loadErr)
 	}
+	var adopted adoption
+	if w != nil && loadErr == nil && adopts(sharings.Items) {
+		adopted = r.adopt(ctx, w, req.Namespace, users.Items, claimed)
+	}
 	for i := range sharings.Items {
 		if ctx.Err() != nil {
 			return ctrl.Result{}, ctx.Err()
 		}
-		r.reconcileSharing(ctx, &sharings.Items[i], w, loadErr, claimed)
+		r.reconcileSharing(ctx, &sharings.Items[i], w, loadErr, claimed, adopted)
 	}
 	next := cmpDuration(r.Every, defaultEvery)
 	if loadErr != nil {
@@ -267,7 +271,7 @@ func (r *Reconciler) judgeUser(ctx context.Context, w *sharing.World, loadErr er
 }
 
 // judgeSharing is a PlexSharing's new status, whole, and how it ended.
-func (r *Reconciler) judgeSharing(ctx context.Context, w *sharing.World, loadErr error, ps *catalogv1alpha1.PlexSharing, claimed claims) (catalogv1alpha1.PlexSharingStatus, verdict) {
+func (r *Reconciler) judgeSharing(ctx context.Context, w *sharing.World, loadErr error, ps *catalogv1alpha1.PlexSharing, claimed claims, adopted adoption) (catalogv1alpha1.PlexSharingStatus, verdict) {
 	prev := ps.DeepCopy().Status
 	var (
 		st catalogv1alpha1.PlexSharingStatus
@@ -278,6 +282,9 @@ func (r *Reconciler) judgeSharing(ctx context.Context, w *sharing.World, loadErr
 		st.ObservedGeneration = ps.Generation
 	} else {
 		st, v = r.syncSharing(ctx, w, ps, claimed)
+		if note := adopted.note(); note != "" && ps.Spec.Adopt && v.Reason == catalogv1alpha1.PlexUserReasonSynced {
+			v.Message += "; " + note
+		}
 	}
 	now := r.now()
 	if v.Reason != catalogv1alpha1.PlexUserReasonPlexUnavailable {
@@ -289,13 +296,13 @@ func (r *Reconciler) judgeSharing(ctx context.Context, w *sharing.World, loadErr
 }
 
 // reconcileSharing is one PlexSharing's status.
-func (r *Reconciler) reconcileSharing(ctx context.Context, ps *catalogv1alpha1.PlexSharing, w *sharing.World, loadErr error, claimed claims) {
+func (r *Reconciler) reconcileSharing(ctx context.Context, ps *catalogv1alpha1.PlexSharing, w *sharing.World, loadErr error, claimed claims, adopted adoption) {
 	log := logging.FromContext(ctx).With("plexsharing", client.ObjectKeyFromObject(ps))
 	if k8s.IsDeleting(ps) {
 		return
 	}
 	prevCond := syncedOf(ps.Status.Conditions)
-	st, v := r.judgeSharing(ctx, w, loadErr, ps, claimed)
+	st, v := r.judgeSharing(ctx, w, loadErr, ps, claimed, adopted)
 	if err := r.applySharingStatus(ctx, ps, st); err != nil {
 		log.Warn("write the PlexSharing's status", "err", err)
 	}

@@ -240,6 +240,10 @@ message PlexRecommended {
   // rows is how many rows the person is given, 1 to 10; unset is 1. Not
   // on the editor's form: its update leaves it.
   int32 rows = 6;
+  // everyone makes it a declaration for each person: a collection per
+  // person, from their own history. Not with users. Not on the editor's
+  // form: its update leaves it.
+  bool everyone = 7;
 }
 
 // PlexRecommendedRow is one of a recommended collection's rows beside the
@@ -544,6 +548,9 @@ message PlexSharing {
   // opds_generation is the generation of the owner's OPDS app password
   // (2026-12-15 Plex sign-in design §2.4).
   int64 opds_generation = 3;
+  // adopt takes the server's existing shares as the sharing's own. Not on
+  // the Users page: its update leaves it.
+  bool adopt = 4;
 
   // state is output only: the manager's.
   PlexSharingState state = 20;

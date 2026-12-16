@@ -222,8 +222,13 @@ func (c *Collections) keepChild(ctx context.Context, pc *catalogv1.PlexCollectio
 }
 
 func ownedBy(child, parent *catalogv1.PlexCollection) bool {
-	for _, o := range child.OwnerReferences {
-		if o.UID == parent.UID && o.Controller != nil && *o.Controller {
+	return controlledBy(child, string(parent.UID))
+}
+
+// controlledBy says whether the object with uid is pc's controller.
+func controlledBy(pc *catalogv1.PlexCollection, uid string) bool {
+	for _, o := range pc.OwnerReferences {
+		if string(o.UID) == uid && o.Controller != nil && *o.Controller {
 			return true
 		}
 	}
