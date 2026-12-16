@@ -34,11 +34,13 @@ func TestFieldManagersAreTheOnesTheSpecLists(t *testing.T) {
 	// (W4.62); Wave U unbranded every value (U3); catalog-backlog is the
 	// BacklogSearch controller's and catalog-nfo the remediation loop's nfo
 	// stage (2026-11-10), clustarr-livetv-lineup the Live TV lineup
-	// controller (custom guides, 2026-11-10).
+	// controller (custom guides, 2026-11-10), catalog-recommend the
+	// recommendations' collections (2026-12-16).
 	want := []string{
 		"catalog", "catalog-series", "catalog-worker",
 		"catalog-metadata", "catalog-grab", "catalog-fanout",
 		"catalog-artwork", "catalog-classify", "catalog-imageset", "catalog-nfo", "catalog-backlog",
+		"catalog-recommend",
 		"import", "import-worker",
 		"index", "index-worker",
 		"grab",

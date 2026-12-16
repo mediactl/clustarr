@@ -239,3 +239,44 @@ service and the ui. It is not deployed; `agents.recommend.enabled` is false.
   ServiceAccount bound to no role: it reads no Kubernetes object.
 - **Owed:** the kind e2e proof; posters on the cards (the ui has no TMDB
   artwork for a title outside the library); phase 2.
+
+## 11. Collections from the library (2026-12-16)
+
+Owner, 2026-12-16: "We should also allow creating Plex collections based on
+the recommendations", then, choosing "In-library, per person": a
+"Recommended for <name>" collection per person of the unwatched titles the
+library already holds; and "We should allow *both* AI in-library
+recommendation collections as well as import lists from library
+recommendations. The import list side can optionally be made a collection
+as well". This section is the in-library half; the import list is §12.
+
+- **Candidates.** A similar title the library holds is no longer dropped:
+  it is a candidate marked `inLibrary`. Every watched item the library
+  holds is a source, even with no extended document or no similar titles,
+  so what a person watched is never recommended to them from the library.
+  Candidates are capped at 40 per *shelf*: a kind, in the library or not.
+- **Ranking.** The agent ranks four shelves (movies, TV, then each kind's
+  library titles), each its own request. The library shelves' system prompt
+  says every candidate is in the person's library and unwatched by them.
+  Picks carry `inLibrary` and the person's `username`.
+- **Collections.** With `--recommend-collections`, the lease holder watches
+  `clustarr-recommend`. For each person's picks it finds every library pick
+  by its TMDB id (`lookup.External`), reads its Plex id from
+  `status.metadata.externalIDs.plex`, and asks Plex which section holds it
+  (`/library/all?guid=plex://<type>/<id>`, `Server.Section`). It applies one
+  normal PlexCollection per section and item type under field manager
+  `catalog-recommend`. The collection is titled "Recommended for <username>"
+  and labelled `clustarr.io/origin: recommend` and
+  `recommend.clustarr.io/account: <id>`. Its object name hashes the section
+  title. A collection the picks no longer fill is deleted. Dismissed titles
+  leave the collection at once. A Plex error fails that person before any
+  deletion, so an outage never empties a collection. cluster-plex resolves
+  the members through the provider's `/library/members` route (cluster-plex
+  b9c79fa, clustarr 9fabe9ee0).
+- **Visibility.** `--recommend-collections-promote` is a comma list of
+  `libraryRecommended`, `home` and `friendsHome`. The chart default is
+  `agents.recommend.collections: {enabled: false, promote:
+  [libraryRecommended]}`. Every user of a section sees every person's
+  collection in it; the title says whose it is.
+- **Page.** `/recommended` shows the library picks under "In your library",
+  with Dismiss and no Add. This was checked in a browser.

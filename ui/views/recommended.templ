@@ -42,23 +42,26 @@ templ recommendedBody(r Recommended) {
 		} else {
 			<h1 class="text-title-2">Recommended for you</h1>
 		}
-		<p class="text-muted-foreground">Titles the library does not have yet, chosen from what you watch in Plex.</p>
+		<p class="text-muted-foreground">Chosen from what you watch in Plex: titles the library does not have yet, and ones it has that you have not watched.</p>
 	</div>
 	if r.Error != "" {
 		<p class="text-destructive" data-recommended-error>{ r.Error }</p>
 	}
 	if !r.Built {
 		@emptyState("lightbulb", "Nothing recommended yet", "Recommendations are built once a day from what you watch in Plex. Check back tomorrow.", templ.Attributes{"data-recommended-none": true})
-	} else if len(r.Movies) == 0 && len(r.Series) == 0 {
+	} else if len(r.Movies) == 0 && len(r.Series) == 0 && len(r.InLibrary) == 0 {
 		@emptyState("lightbulb", "Nothing left to recommend", "You have dismissed every title for now. The next build brings new ones.", templ.Attributes{"data-recommended-none": true})
 	} else {
 		@recommendedSection("Movies", "movies", r.Movies, r.Admin)
 		@recommendedSection("TV", "series", r.Series, r.Admin)
+		@recommendedSection("In your library", "library", r.InLibrary, false)
 		<p class="mt-6 text-sm text-muted-foreground" data-recommended-footnote>{ r.footnote() }</p>
 	}
 }
 
-templ recommendedSection(heading, key string, titles []RecommendedTitle, admin bool) {
+// recommendedSection is one list of cards; addable ones carry an Add
+// button, which a title the library already has never does.
+templ recommendedSection(heading, key string, titles []RecommendedTitle, addable bool) {
 	if len(titles) > 0 {
 		<section class="mt-6 space-y-3" data-recommended-section={ key }>
 			<h2 class="text-headline">{ heading }</h2>
@@ -79,7 +82,7 @@ templ recommendedSection(heading, key string, titles []RecommendedTitle, admin b
 							}
 						}
 						@item.Actions() {
-							if admin {
+							if addable {
 								@button.Button(button.Props{Href: t.addHref(), Variant: button.VariantOutline, Size: button.SizeSm, Attributes: templ.Attributes{"data-action": "add-recommendation"}}) {
 									Add
 								}

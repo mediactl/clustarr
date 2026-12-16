@@ -173,6 +173,12 @@ func NewCommandWith(run RunFunc) *cobra.Command {
 	fs.DurationVar(&d.RecommendEvery, "recommend-every", d.RecommendEvery,
 		"How often the recommendation pass reads --plex-server-url's watch history and queues each person's "+
 			"recommendations for the recommend agent. 0 runs none; it needs --plex-server-url.")
+	fs.BoolVar(&d.RecommendCollections, "recommend-collections", d.RecommendCollections,
+		"Keep each person's recommendations from the library as a \"Recommended for <name>\" PlexCollection in "+
+			"each section they are in. Needs --recommend-every.")
+	fs.StringVar(&d.RecommendCollectionsPromote, "recommend-collections-promote", d.RecommendCollectionsPromote,
+		"Where the recommendation collections are promoted: a comma list of libraryRecommended, home and "+
+			"friendsHome. Empty promotes them nowhere.")
 	fs.StringVar(&d.NotifySecret, "notify-secret", d.NotifySecret,
 		"Secret in --namespace whose --notify-secret-key holds the webhook address the notifier posts library "+
 			"events to (a JSON body {kind, namespace, name, event, old, new, version, at}). Empty posts nothing.")

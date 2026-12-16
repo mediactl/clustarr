@@ -59,9 +59,12 @@ func (s *Server) renderRecommended(w http.ResponseWriter, r *http.Request, statu
 				Key: it.GetKey(), Kind: it.GetKind(), Title: it.GetTitle(), Year: it.GetYear(),
 				Reason: it.GetReason(), Because: it.GetBecause(),
 			}
-			if t.Kind == "series" {
+			switch {
+			case it.GetInLibrary():
+				v.InLibrary = append(v.InLibrary, t)
+			case t.Kind == "series":
 				v.Series = append(v.Series, t)
-			} else {
+			default:
 				v.Movies = append(v.Movies, t)
 			}
 		}

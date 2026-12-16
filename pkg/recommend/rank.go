@@ -27,7 +27,7 @@ import (
 )
 
 const (
-	// MaxPicks is how many of each kind the page shows.
+	// MaxPicks is how many of each shelf the page shows.
 	MaxPicks = 12
 	// maxTokens bounds one answer, a reasoning model's reasoning included:
 	// twelve reasons and their reasoning came to about 2,000 tokens on
@@ -47,17 +47,12 @@ type answer struct {
 	} `json:"picks"`
 }
 
-// Rank asks the model to choose and explain up to MaxPicks of one kind's
+// Rank asks the model to choose and explain up to MaxPicks of one shelf's
 // candidates for the person, and returns them as picks in its order. Ids
 // the model gives that are not candidates, and repeats, are dropped; the
 // schema allows none, but a server may not hold the model to it.
-func Rank(ctx context.Context, m Asker, task Task, kind Kind) ([]Pick, error) {
-	var cands []Candidate
-	for _, c := range task.Candidates {
-		if c.Kind == kind {
-			cands = append(cands, c)
-		}
-	}
+func Rank(ctx context.Context, m Asker, task Task, shelf Shelf) ([]Pick, error) {
+	cands := shelf.Of(task.Candidates)
 	if len(cands) == 0 {
 		return nil, nil
 	}
@@ -91,8 +86,8 @@ func Rank(ctx context.Context, m Asker, task Task, kind Kind) ([]Pick, error) {
 			"additionalProperties": false,
 		},
 		Messages: []llm.Message{
-			{Role: "system", Content: systemPrompt(kind)},
-			{Role: "user", Content: userPrompt(task, kind, cands)},
+			{Role: "system", Content: systemPrompt(shelf)},
+			{Role: "user", Content: userPrompt(task, shelf, cands)},
 		},
 		MaxTokens: maxTokens,
 	}
@@ -119,16 +114,25 @@ func Rank(ctx context.Context, m Asker, task Task, kind Kind) ([]Pick, error) {
 	return out, nil
 }
 
-// Fallback is one kind's best MaxPicks candidates by score, with no reason:
-// what the page shows when the model cannot be asked.
-func Fallback(task Task, kind Kind) []Pick {
+// Fallback is one shelf's best MaxPicks candidates by score, with no
+// reason: what the page shows when the model cannot be asked.
+func Fallback(task Task, shelf Shelf) []Pick {
 	var out []Pick
-	for _, c := range task.Candidates {
-		if c.Kind == kind {
-			out = append(out, pickOf(c, "", len(out)+1))
-			if len(out) == MaxPicks {
-				break
-			}
+	for _, c := range shelf.Of(task.Candidates) {
+		out = append(out, pickOf(c, "", len(out)+1))
+		if len(out) == MaxPicks {
+			break
+		}
+	}
+	return out
+}
+
+// Of is the candidates on s, in their order.
+func (s Shelf) Of(cands []Candidate) []Candidate {
+	var out []Candidate
+	for _, c := range cands {
+		if s.Holds(c.Kind, c.InLibrary) {
+			out = append(out, c)
 		}
 	}
 	return out
@@ -136,7 +140,7 @@ func Fallback(task Task, kind Kind) []Pick {
 
 func pickOf(c Candidate, reason string, rank int) Pick {
 	return Pick{
-		Kind: c.Kind, Title: c.Title, Year: c.Year, TmdbID: c.TmdbID, TvdbID: c.TvdbID,
+		Kind: c.Kind, Title: c.Title, Year: c.Year, TmdbID: c.TmdbID, TvdbID: c.TvdbID, InLibrary: c.InLibrary,
 		Reason: reason, Because: c.Because, Rank: rank,
 	}
 }
@@ -148,8 +152,13 @@ func noun(kind Kind) string {
 	return "films"
 }
 
-func systemPrompt(kind Kind) string {
-	return "You recommend " + noun(kind) + " to one person from their viewing history. " +
+func systemPrompt(shelf Shelf) string {
+	own := ""
+	if shelf.InLibrary {
+		own = "Every candidate is already in the person's library and they have not watched it: choose what they " +
+			"would most like to watch next. "
+	}
+	return "You recommend " + noun(shelf.Kind) + " to one person from their viewing history. " + own +
 		"Choose only from the numbered candidates, by their id. Prefer titles that fit the person's " +
 		"evident tastes across several things they watched, not only one. Give up to " + strconv.Itoa(MaxPicks) +
 		" picks, best first, each with one short sentence on why this person would enjoy it, naming what " +
@@ -158,7 +167,7 @@ func systemPrompt(kind Kind) string {
 		"than one that is plain. Answer in JSON."
 }
 
-func userPrompt(task Task, kind Kind, cands []Candidate) string {
+func userPrompt(task Task, shelf Shelf, cands []Candidate) string {
 	var b strings.Builder
 	b.WriteString("Recently watched, newest first:\n")
 	for _, w := range task.Recent {
@@ -169,7 +178,11 @@ func userPrompt(task Task, kind Kind, cands []Candidate) string {
 		}
 		b.WriteByte('\n')
 	}
-	fmt.Fprintf(&b, "\nCandidate %s (id: title, and what it is recommended beside):\n", noun(kind))
+	where := ""
+	if shelf.InLibrary {
+		where = " in their library"
+	}
+	fmt.Fprintf(&b, "\nCandidate %s%s (id: title, and what it is recommended beside):\n", noun(shelf.Kind), where)
 	for i, c := range cands {
 		fmt.Fprintf(&b, "c%d: %s", i+1, c.Title)
 		if c.Year > 0 {

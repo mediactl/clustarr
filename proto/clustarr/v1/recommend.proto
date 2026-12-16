@@ -61,8 +61,11 @@ message Recommendation {
   string reason = 7;
   // because are the watched titles that recommend it.
   repeated string because = 8;
-  // rank is its place within its kind, from 1.
+  // rank is its place on its shelf (its kind, in the library or not), from 1.
   int32 rank = 9;
+  // in_library is set on a title the library holds that the person has not
+  // watched: one of their "Recommended for" collection, nothing to add.
+  bool in_library = 10;
 }
 
 message DismissRecommendationRequest {
