@@ -92,7 +92,8 @@ func TestAccessFor(t *testing.T) {
 		"/": accessAdmin, "/library/movies": accessAdmin, "/events/library/movies": accessAdmin, "/settings": accessAdmin,
 		"/plex/usersx": accessOpen,
 		"/opds":        accessOPDS, "/opds/comics": accessOPDS, "/opdsx": accessAdmin,
-		"/account": accessSignedIn, "/account/password/reset": accessSignedIn,
+		"/settings/account": accessSignedIn, "/settings/account/password/reset": accessSignedIn,
+		"/settings/accountx": accessAdmin, "/settings/rootfolders": accessAdmin, "/account": accessAdmin,
 		"/recommended": accessSignedIn, "/recommended/dismiss": accessSignedIn, "/recommendedx": accessAdmin,
 	} {
 		assert.Equal(t, want, accessFor(path), path)
@@ -160,8 +161,10 @@ func TestPlexModeGuardsEachClassOfPath(t *testing.T) {
 		{"opds, a reset app password", "/opds", basicStale, http.StatusUnauthorized},
 		{"opds, another account's app password", "/opds", basicOther, http.StatusUnauthorized},
 		{"opds, an account without a role", "/opds", basicNone, http.StatusUnauthorized},
-		{"the account page, a reader", "/account", readCookie, http.StatusOK},
-		{"the account page, no credential", "/account", none, http.StatusSeeOther},
+		{"the account page, a reader", "/settings/account", readCookie, http.StatusOK},
+		{"the account page, an admin", "/settings/account", adminCookie, http.StatusOK},
+		{"the account page, no credential", "/settings/account", none, http.StatusSeeOther},
+		{"a Settings category, a reader", "/settings/rootfolders", readCookie, http.StatusForbidden},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			r := httptest.NewRequest(http.MethodGet, tc.path, nil)
@@ -279,7 +282,7 @@ func TestSignInWithPlex(t *testing.T) {
 	tokenReady = true
 	w = callback()
 	require.Equal(t, http.StatusSeeOther, w.Code, w.Body.String())
-	assert.Equal(t, "/account", w.Header().Get("Location"), "a reader lands on their account")
+	assert.Equal(t, "/settings/account", w.Header().Get("Location"), "a reader lands on their account")
 	var sess *http.Cookie
 	for _, c := range w.Result().Cookies() {
 		if c.Name == auth.SessionCookie {
@@ -300,9 +303,10 @@ func TestSignInWithPlex(t *testing.T) {
 }
 
 // TestSettingsLeadsToTheAccount: under the plex mode Settings opens with the
-// signed-in account's row, a whole-page link to /account (its own shell, so
-// never a boosted swap); with nobody signed in, as under anonymous, it has
-// none.
+// signed-in account's row, which opens the account's page under Settings as
+// a category's row opens its own (a boosted link, the page swapped in
+// place: until 2026-12-16 the page stood outside the shell and the row
+// loaded it whole); with nobody signed in, as under anonymous, it has none.
 func TestSettingsLeadsToTheAccount(t *testing.T) {
 	s := NewServer(t.Context(), Options{})
 	get := func(ctx context.Context) string {
@@ -319,10 +323,92 @@ func TestSettingsLeadsToTheAccount(t *testing.T) {
 	require.True(t, found, "no account row")
 	row, _, _ = strings.Cut(row, "</a>")
 	assert.Contains(t, body, `data-settings-group="Account"`)
-	assert.Contains(t, body, `href="/account"`)
-	assert.Contains(t, row, `hx-boost="false"`)
+	assert.Contains(t, body, `href="/settings/account"`)
+	assert.NotContains(t, row, "hx-boost", "the row is boosted as every row of Settings is")
 	assert.Contains(t, row, "boss")
 	assert.Less(t, strings.Index(body, "data-settings-account"), strings.Index(body, `data-settings-kind="rootfolders"`), "the account comes first")
 
 	assert.NotContains(t, get(t.Context()), "data-settings-account")
+}
+
+// TestTheAccountPageIsASettingsPage (owner, 2026-12-16: "Move the account
+// page into a settings page that mirrors other existing settings pages"):
+// through the whole handler, /settings/account is an admin's page in the
+// app's shell, Settings lit and one step back, its groups the platters
+// Settings draws; a reader, who may open no other page, gets the same
+// groups standing alone. Both show what an OPDS reader is given and post
+// the reset and the sign-out as plain forms.
+func TestTheAccountPageIsASettingsPage(t *testing.T) {
+	s := plexServer(t, "http://unused.invalid", newAccess())
+	now := time.Now()
+	s.now = func() time.Time { return now }
+	h := s.Handler()
+	cookie := func(id int64, name string, role auth.Role) *http.Cookie {
+		return &http.Cookie{Name: auth.SessionCookie, Value: s.signIn.codec.EncodeSession(
+			auth.Session{AccountID: id, Username: name, Role: role, Issued: now, Checked: now}, auth.SessionTTL)}
+	}
+	serve := func(method, path string, c *http.Cookie) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(method, path, nil)
+		r.AddCookie(c)
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w
+	}
+	admin, reader := cookie(1, "boss", auth.RoleAdmin), cookie(2, "bea", auth.RoleReader)
+
+	w := serve(http.MethodGet, "/settings/account", admin)
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	assert.Equal(t, "no-store", w.Header().Get("Cache-Control"), "a page that shows a password is never kept")
+	body := w.Body.String()
+	assert.Contains(t, body, `id="page-body"`, "an admin's is in the app's shell")
+	assert.Contains(t, body, "<title>Account · Clustarr</title>")
+	assert.Contains(t, body, `aria-label="Back to Settings"`, "one step back is Settings")
+	assert.Contains(t, body, `data-account-role="admin"`)
+	assert.NotContains(t, body, "data-account-recommended", "an admin's recommendations are a row of the sidebar")
+	for _, want := range []string{
+		`data-settings-group="Plex account"`, `data-settings-group="Reader app"`, `data-account-user="boss"`,
+		"http://example.com/opds", auth.AppPassword(testOPDSKey, 1, 2),
+		`action="/settings/account/password/reset"`, `data-action="reset-app-password"`,
+		`action="/auth/logout"`, `data-action="sign-out"`,
+	} {
+		assert.Contains(t, body, want)
+	}
+	assert.Equal(t, 3, strings.Count(body, "data-account-value="), "the address, the username and the app password")
+
+	w = serve(http.MethodGet, "/settings/account", reader)
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	body = w.Body.String()
+	assert.NotContains(t, body, `id="page-body"`, "a reader's stands alone")
+	assert.NotContains(t, body, `href="/settings"`, "and leads to no page they may not open")
+	assert.Contains(t, body, "data-auth")
+	assert.Contains(t, body, `data-account-role="reader"`)
+	assert.Contains(t, body, `data-account-recommended`)
+	assert.Contains(t, body, `href="/recommended"`)
+	assert.Contains(t, body, `data-settings-group="Reader app"`)
+	assert.Contains(t, body, auth.AppPassword(testOPDSKey, 2, 0))
+	assert.Contains(t, body, `action="/settings/account/password/reset"`)
+
+	t.Run("a reset is posted under Settings, and a failed one is said on the page", func(t *testing.T) {
+		// No data service to write through here: the reset fails, and the
+		// page comes back saying so, its password the one that still works.
+		w := serve(http.MethodPost, "/settings/account/password/reset", reader)
+		assert.Equal(t, http.StatusServiceUnavailable, w.Code)
+		assert.Contains(t, w.Body.String(), "data-account-error")
+		assert.Contains(t, w.Body.String(), auth.AppPassword(testOPDSKey, 2, 0))
+		assert.NotContains(t, w.Body.String(), "data-account-reset")
+
+		w = serve(http.MethodGet, "/settings/account?reset=1", reader)
+		assert.Contains(t, w.Body.String(), "data-account-reset", "a reset one says the password is new")
+	})
+
+	t.Run("the old address is no page", func(t *testing.T) {
+		assert.Equal(t, http.StatusNotFound, serve(http.MethodGet, "/account", admin).Code)
+	})
+
+	t.Run("under anonymous there is no account page", func(t *testing.T) {
+		anon := NewServer(t.Context(), Options{}).Handler()
+		w := httptest.NewRecorder()
+		anon.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/settings/account", nil))
+		assert.Equal(t, http.StatusNotFound, w.Code)
+	})
 }

@@ -105,15 +105,16 @@ func (s *Server) routes() http.Handler {
 	// The one page meant for people outside: an invite link. The ingress
 	// exposes /join/ (and /static/) without its authentication.
 	// Signing in with Plex and the account page (ui/auth.go): open, and
-	// for anyone signed in, under --auth-mode=plex.
+	// for anyone signed in, under --auth-mode=plex. The account page is one
+	// of Settings' pages, the one a reader may open too.
 	mux.HandleFunc("GET /auth/login", s.handleSignInPage)
 	mux.HandleFunc("POST /auth/login", s.handleSignIn)
 	mux.HandleFunc("GET /auth/callback", s.handleSignInCallback)
 	mux.HandleFunc("POST /auth/logout", s.handleSignOut)
-	mux.HandleFunc("GET /account", s.handleAccount)
+	mux.HandleFunc("GET "+views.AccountPath, s.handleAccount)
 	mux.HandleFunc("GET "+RecommendedPath, s.handleRecommended)
 	mux.HandleFunc("POST "+RecommendedPath+"/dismiss", s.handleDismissRecommendation)
-	mux.HandleFunc("POST /account/password/reset", s.handleAccountReset)
+	mux.HandleFunc("POST "+views.AccountPath+"/password/reset", s.handleAccountReset)
 	s.opdsRoutes(mux)
 	mux.HandleFunc("GET /join/{code}", s.handleJoin)
 	mux.HandleFunc("POST /join/{code}", s.handleJoinPost)

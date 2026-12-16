@@ -30,7 +30,7 @@ templ RecommendedPage(r Recommended) {
 	} else {
 		@authShell("Recommended for you") {
 			@recommendedBody(r)
-			<p><a class="underline" href="/account">Your account</a></p>
+			<p><a class="underline" href={ templ.SafeURL(AccountPath) }>Your account</a></p>
 		}
 	}
 }
