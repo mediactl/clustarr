@@ -1038,6 +1038,61 @@ nothing else. Owed: unpause (the owner's word), then drop `plex.preferences`
 and `plex.libraries` from talos's values; the kind proof. Record:
 `docs/superpowers/specs/2026-12-16-plex-configuration-resources-design.md`.
 
+**The recommender service, phases 1 to 3 (2026-12-16, owner: "Begin phase 1
+and run implementer agents for phase 2 and phase 3 - skip tests until all 3
+phases are complete then test all of them together"): built, not on kind,
+not rolled.** It replaces how a recommended PlexCollection is filled; the
+`llm` import lists are as they were.
+Phase 1, the feed: cluster-plex answers `GET /api/v1/activity` (what each
+account played, marked and rated after a cursor, out of Plex's own tables,
+with what Plex holds of each show a page names and when each season first
+arrived); the manager's `app/recommend/controller.Feed` reads it every 30 s
+through `pkg/plexpush`, rebuilds the whole signals record of each person a
+page names (`pkg/recommend/signals`, bucket `clustarr-recommend-signals`),
+and tells the due pass what changed; a repair rebuilds everyone at start and
+every six hours, and is what finds a new season of a series someone had
+watched through (`arrived`). The history pass reads the signals records, not
+Plex.
+Phase 2, taste and Top picks: the agent works a person's signals into
+weights, pools and scores with no model (`pkg/recommend/{taste,likeness,
+pool,score,profile,memory}`), and a turn (`pkg/recommend/harness`, tasks on
+`recommend-build`) asks the model, which explores through the in-process
+MCP server `clustarr-media` (`pkg/mcp/media`: resources, six tools, one
+prompt) inside a budget of calls and a window cut to `--llm-context`; every
+pick is checked against what the model was shown. The manager keeps the
+catalog the agent reads (`Catalog`, bucket `clustarr-recommend-catalog`),
+publishes a person's turn once they are quiet (`Due`: 10 minutes quiet, 60
+at most, weekly, and a rebuild when a declaration changes) and applies the
+picks as members (`Collections`).
+Phase 3, rows and who sees them: `spec.recommended.rows` (1 to 10, one user
+when above 1) gives a person Up next and "Because you liked" panels beside
+Top picks, formed with no model on every change (`pkg/recommend/rows`, the
+`recommend-settle` consumer) and ordered by the model in a turn's near ask;
+the keeper makes a PlexCollection for each row, owned by the declared one,
+and writes `status.recommended`, all under `catalog-recommend-rows`. A row
+is its person's alone: each of their collections carries the label
+`clustarr-rec-<account>` (`spec.labels`, which cluster-plex puts on the
+Plex collection), and the users controller excludes every other person's
+label on each Active share (`status.excludedLabels`). Only the owner and
+Active PlexUsers are given collections.
+The data service carries the new fields (`plex.proto`), and the ui's save of
+a collection names only what its form shows, so it keeps `rows` and
+`labels`. `pkg/recommend/rank` holds the import lists' model calls, so the
+task schema links no tracing again.
+Tested together on 2026-12-16: every touched package under the race
+detector, the cluster-plex route on Plex's schema in a real Postgres, and
+one envtest pass over the CRD rules and the touched controllers; the rules
+were falsified one by one. **Owed:** the kind proof; on a live Plex, that a
+share's label exclusion hides a collection (never proved, and the first
+thing to check); llama.cpp's tool calling with a schema-bound answer; the
+agent's memory at the library's size. A roll is cluster-plex first, then the
+two CRDs by hand, then the chart (`agents.recommend` now also needs
+`manager.plexLibrary`; `agents.recommend.llm.context`), and it adds label
+exclusions to every Active share on plex.tv and makes the owner's present
+recommended collection owner-only. Phase 4 (wants and Something different)
+is not built. Record:
+`docs/superpowers/specs/2026-12-16-recommender-service-design.md`.
+
 **Nothing is finished until it is proven end to end on a kind cluster.** Every
 phase from C onward lands its milestone's scenarios in `test/e2e` (real CRs,
 real controllers, real NATS, real files under `/data`, in-cluster fixture

@@ -18,6 +18,7 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 package manager
 
 import (
+	"context"
 	"errors"
 	"fmt"
 
@@ -29,15 +30,20 @@ import (
 	"github.com/mediactl/clustarr/pkg/k8s"
 	"github.com/mediactl/clustarr/pkg/plex/collection"
 	"github.com/mediactl/clustarr/pkg/plex/sharing"
+	"github.com/mediactl/clustarr/pkg/plexpush"
+	"github.com/mediactl/clustarr/pkg/recommend/signals"
 )
 
-// addRecommend registers the recommendation pass and the recommended
-// collections' keeper (the recommendations design, 2026-12-16, §14) on the
-// lease holder: every --recommend-every the pass reads the Plex server's
-// watch history and writes each person's history to
-// clustarr-recommend-history, which llm import lists and the keeper read;
-// the keeper asks the recommend agent to choose each recommended
-// PlexCollection's members and applies its answer.
+// addRecommend registers the manager's half of recommendations (the
+// recommender design, 2026-12-16, §8 and §13) on the lease holder: the feed
+// that keeps each person's signals in step with Plex's own tables, read
+// through the Plex deployment's activity route; the catalog of the
+// library's titles as the recommend agent reads them; the scheduler that
+// publishes a person's turn with the model once they are quiet; the keeper
+// that applies the agent's picks as the recommended PlexCollections'
+// members and rows; and, every --recommend-every, the pass that writes each
+// person's history to clustarr-recommend-history for the import lists that
+// ask the model.
 func addRecommend(mgr ctrl.Manager, bus events.Bus, o Options) error {
 	if o.RecommendEvery <= 0 {
 		return nil
@@ -45,31 +51,58 @@ func addRecommend(mgr ctrl.Manager, bus events.Bus, o Options) error {
 	if o.PlexServerURL == "" || o.PlexTokenSecret == "" {
 		return errors.New("manager: --recommend-every needs --plex-server-url and --plex-token-secret")
 	}
+	if o.PlexLibraryURL == "" {
+		return errors.New("manager: --recommend-every needs --plex-library-url: what people watched is read from the Plex deployment's activity route")
+	}
 	if o.DataBindAddress == k8s.DisabledBindAddress {
 		return errors.New("manager: --recommend-every reads by the data service's lookup indexes, which a disabled --data-bind-address does not register")
 	}
-	plex := &sharing.Server{BaseURL: o.PlexServerURL, Token: plexToken(mgr, o)}
-	p := &controller.Pass{
-		Plex:      plex,
+	var (
+		sig      = bus.KV(events.BucketRecommendSignals)
+		extended = bus.KV(events.BucketMetadataExtended)
+	)
+	keeper := &controller.Collections{
+		Client:    mgr.GetClient(),
+		Namespace: o.Namespace,
+		Signals:   sig,
+		Picks:     bus.KV(events.BucketRecommend),
+	}
+	due := &controller.Due{Bus: bus, Signals: sig, Collections: keeper, Keeper: keeper}
+	feed := &controller.Feed{
+		Plex:      &plexpush.Client{BaseURL: o.PlexLibraryURL, Token: plexToken(mgr, o)},
 		Reader:    mgr.GetClient(),
 		Namespace: o.Namespace,
-		Extended:  bus.KV(events.BucketMetadataExtended),
+		Signals:   sig,
+		Notify:    []func(context.Context, int64, []signals.Event){due.Note},
+	}
+	catalog := &controller.Catalog{
+		Reader:    mgr.GetClient(),
+		Namespace: o.Namespace,
+		Extended:  extended,
+		Catalog:   bus.KV(events.BucketRecommendCatalog),
+		Placer:    &collection.Placer{Plex: &sharing.Server{BaseURL: o.PlexServerURL, Token: plexToken(mgr, o)}},
+	}
+	pass := &controller.Pass{
+		Reader:    mgr.GetClient(),
+		Namespace: o.Namespace,
+		Signals:   sig,
+		Extended:  extended,
 		History:   bus.KV(events.BucketRecommendHistory),
 		Every:     o.RecommendEvery,
 	}
-	if err := mgr.Add(k8s.LeaderOnly(p.Run)); err != nil {
-		return fmt.Errorf("manager: add the recommendation pass: %w", err)
-	}
-	c := &controller.Collections{
-		Client:    mgr.GetClient(),
-		Namespace: o.Namespace,
-		History:   bus.KV(events.BucketRecommendHistory),
-		Picks:     bus.KV(events.BucketRecommend),
-		Bus:       bus,
-		Placer:    &collection.Placer{Plex: plex},
-	}
-	if err := mgr.Add(k8s.LeaderOnly(c.Run)); err != nil {
-		return fmt.Errorf("manager: add the recommended collections: %w", err)
+	for _, r := range []struct {
+		what string
+		run  func(context.Context) error
+	}{
+		{"activity feed", feed.Run},
+		{"recommender's catalog", catalog.Run},
+		{"recommender's scheduler", due.Run},
+		{"recommended collections", keeper.Run},
+		{"recommendation pass", pass.Run},
+	} {
+		if err := mgr.Add(k8s.LeaderOnly(r.run)); err != nil {
+			return fmt.Errorf("manager: add the %s: %w", r.what, err)
+		}
 	}
 	return nil
 }

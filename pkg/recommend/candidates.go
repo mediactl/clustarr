@@ -20,6 +20,7 @@ package recommend
 import (
 	"math"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -207,3 +208,5 @@ func capPerShelf(cs []Candidate, n int) []Candidate {
 	}
 	return out
 }
+
+func itoa(n int32) string { return strconv.FormatInt(int64(n), 10) }

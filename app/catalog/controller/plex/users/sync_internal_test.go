@@ -26,8 +26,11 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	catalogv1alpha1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
+	"github.com/mediactl/clustarr/pkg/k8s"
 	"github.com/mediactl/clustarr/pkg/plex/sharing"
 	"github.com/mediactl/clustarr/pkg/plex/sharing/sharingtest"
 )
@@ -48,8 +51,19 @@ type rig struct {
 
 func newRig(t *testing.T) *rig {
 	t.Helper()
+	return newRigWith(t)
+}
+
+// newRigWith is a rig whose manager client holds objs, which is where the
+// reconciler reads the recommended collections, the sharing and the other
+// PlexUsers.
+func newRigWith(t *testing.T, objs ...client.Object) *rig {
+	t.Helper()
 	f := sharingtest.New(t)
-	return &rig{f: f, r: &Reconciler{Server: f.Server(), TV: f.TV(), Now: func() time.Time { return testNow }}}
+	scheme, err := k8s.NewScheme()
+	require.NoError(t, err)
+	c := fake.NewClientBuilder().WithScheme(scheme).WithObjects(objs...).Build()
+	return &rig{f: f, r: &Reconciler{Client: c, Server: f.Server(), TV: f.TV(), Now: func() time.Time { return testNow }}}
 }
 
 // pass judges u as one reconcile does -- against a fresh read of the fake

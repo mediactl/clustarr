@@ -193,6 +193,20 @@ spec:
                 x-kubernetes-validations:
                 - message: itemType is immutable
                   rule: self == oldSelf
+              labels:
+                description: |-
+                  Labels are the Plex labels the collection carries: a person's
+                  share can exclude a label, so a collection carrying one is not seen
+                  by them. cluster-plex adds the labels listed and removes one it
+                  added that is no longer listed; a label put on in Plex stays.
+                items:
+                  maxLength: 128
+                  minLength: 1
+                  pattern: ^[^,|=]+$
+                  type: string
+                maxItems: 8
+                type: array
+                x-kubernetes-list-type: set
               library:
                 description: Library is the Plex library section, by title.
                 minLength: 1
@@ -269,6 +283,18 @@ spec:
                       the model picks what they would most enjoy next.
                     maxLength: 4000
                     type: string
+                  rows:
+                    default: 1
+                    description: |-
+                      Rows is how many rows the person is given: 1 is this collection,
+                      Top picks, alone; more add Up next and "Because you liked ..."
+                      panels, each a collection of its own the manager keeps beside this
+                      one (the recommender design, 2026-12-16, §5.10). More than one row
+                      is for one person.
+                    format: int32
+                    maximum: 10
+                    minimum: 1
+                    type: integer
                   url:
                     description: |-
                       URL is the OpenAI-compatible API server's root, without /v1; empty
@@ -289,6 +315,11 @@ spec:
                     type: array
                     x-kubernetes-list-type: set
                 type: object
+                x-kubernetes-validations:
+                - message: 'more than one row is for one person: name at most one
+                    user'
+                  rule: '!has(self.rows) || self.rows <= 1 || !has(self.users) ||
+                    size(self.users) <= 1'
               settings:
                 description: Settings are the collection's mode and order; absent
                   keeps Plex's.
@@ -400,7 +431,9 @@ spec:
               rule: '!has(self.members) || self.members.items.all(m, m.kind == (self.itemType
                 == ''movie'' ? ''Movie'' : ''Series''))'
           status:
-            description: PlexCollectionStatus is cluster-plex's, alone.
+            description: |-
+              PlexCollectionStatus is cluster-plex's, but for Recommended, which is the
+              manager's.
             properties:
               adopted:
                 description: Adopted is true when the collection existed before the
@@ -489,6 +522,17 @@ spec:
                 description: ItemCount is Plex's childCount after the last sync.
                 format: int32
                 type: integer
+              labels:
+                description: |-
+                  Labels are the labels cluster-plex keeps on the collection in Plex,
+                  those spec.labels listed at its last sync: one it no longer lists is
+                  taken off.
+                items:
+                  maxLength: 128
+                  type: string
+                maxItems: 8
+                type: array
+                x-kubernetes-list-type: set
               lastSyncedAt:
                 format: date-time
                 type: string
@@ -541,6 +585,60 @@ spec:
               ratingKey:
                 description: RatingKey is the Plex collection this resource holds.
                 type: string
+              recommended:
+                description: |-
+                  Recommended is what the manager's keeper made of a recommended
+                  collection: its rows beside it.
+                properties:
+                  rows:
+                    description: |-
+                      Rows are the family's rows beside the collection, in the order Plex
+                      shows them.
+                    items:
+                      description: |-
+                        PlexRecommendedRow is one of a recommended collection's rows beside the
+                        collection itself, and the collection the manager made for it.
+                      properties:
+                        collection:
+                          description: |-
+                            Collection is the PlexCollection made for the row; empty when the
+                            row has too few titles to be shown.
+                          maxLength: 253
+                          type: string
+                        key:
+                          description: 'Key names the row within its family: "next",
+                            "seed-m603".'
+                          maxLength: 64
+                          type: string
+                        kind:
+                          description: Kind is top, next, seed, pool or far.
+                          maxLength: 16
+                          type: string
+                        pool:
+                          maxLength: 32
+                          type: string
+                        seed:
+                          description: Seed is a seed panel's seed and Pool the pool
+                            a panel reads.
+                          maxLength: 32
+                          type: string
+                        title:
+                          description: Title is the row's title in Plex.
+                          maxLength: 256
+                          type: string
+                        titles:
+                          description: Titles is how many titles the row holds.
+                          format: int32
+                          type: integer
+                      required:
+                      - key
+                      - kind
+                      - title
+                      type: object
+                    maxItems: 10
+                    type: array
+                    x-kubernetes-list-type: atomic
+                type: object
             type: object
         type: object
     served: true

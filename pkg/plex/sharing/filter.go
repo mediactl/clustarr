@@ -48,6 +48,25 @@ func (f *Filter) Empty() bool {
 	return f == nil || len(f.AllowRatings)+len(f.ExcludeRatings)+len(f.AllowLabels)+len(f.ExcludeLabels) == 0
 }
 
+// WithExcluded is f with labels also excluded (label!): the labels f
+// already excludes first, in their order, then the new ones in theirs, at
+// most limit in all (0 for no cap). f itself is not changed. The second
+// result is the labels that were added.
+func (f *Filter) WithExcluded(limit int, labels ...string) (Filter, []string) {
+	out := slices.Clone(f.ExcludeLabels)
+	var added []string
+	for _, l := range labels {
+		if l == "" || slices.Contains(out, l) || limit > 0 && len(out) >= limit {
+			continue
+		}
+		out = append(out, l)
+		added = append(added, l)
+	}
+	c := *f
+	c.ExcludeLabels = out
+	return c, added
+}
+
 // Encode is the filter as plexapi's _filterDictToStr writes it: each key as
 // key=v1%2Cv2, joined by "|". The "%2C" is literal: Plex keeps the string
 // so, and a request carries it URL-encoded once more.
@@ -60,8 +79,10 @@ func (f *Filter) Encode() string {
 		key  string
 		vals []string
 	}{
-		{keyAllowRatings, f.AllowRatings}, {keyExcludeRatings, f.ExcludeRatings},
-		{keyAllowLabels, f.AllowLabels}, {keyExcludeLabels, f.ExcludeLabels},
+		{keyAllowRatings, f.AllowRatings},
+		{keyExcludeRatings, f.ExcludeRatings},
+		{keyAllowLabels, f.AllowLabels},
+		{keyExcludeLabels, f.ExcludeLabels},
 	} {
 		if len(k.vals) > 0 {
 			parts = append(parts, k.key+"="+strings.Join(k.vals, escapedComma))

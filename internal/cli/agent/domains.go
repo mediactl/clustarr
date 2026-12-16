@@ -79,7 +79,7 @@ var domains = map[string]registerFunc{
 		return trailersagent.Register(ctx, mgr, bus, trailersagent.Options{Options: o.Options, DataDir: o.DataDir})
 	},
 	"recommend": func(ctx context.Context, mgr ctrl.Manager, bus events.Bus, o Options) (catalogagent.Registration, error) {
-		return recommendagent.Register(ctx, mgr, bus, recommendagent.Options{Options: o.Options, LLMURL: o.LLMURL, LLMModel: o.LLMModel})
+		return recommendagent.Register(ctx, mgr, bus, recommendagent.Options{Options: o.Options, LLMURL: o.LLMURL, LLMModel: o.LLMModel, LLMContext: o.LLMContext})
 	},
 	"torrent-engine": func(ctx context.Context, mgr ctrl.Manager, bus events.Bus, o Options) (catalogagent.Registration, error) {
 		client, err := engineClient(o.Engine)
@@ -130,6 +130,7 @@ var domainFlags = map[string][]string{
 	"publish-dir":           {"usenet-engine", "direct-engine"},
 	"llm-url":               {"recommend", "import"},
 	"llm-model":             {"recommend", "import"},
+	"llm-context":           {"recommend"},
 }
 
 // libraryDomains are the domains that read a library kind (ADR-0024): the

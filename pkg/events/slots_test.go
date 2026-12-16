@@ -54,6 +54,7 @@ func TestDefaultConsumersCarryTheirSlots(t *testing.T) {
 		events.ConsumerImportNFO:            2,
 		events.ConsumerTrailers:             1,
 		events.ConsumerRecommend:            1,
+		events.ConsumerRecommendSettle:      1,
 		events.ConsumerIndexRSS:             4,
 		events.ConsumerCaptionFetchHigh:     16,
 		events.ConsumerCaptionFetchNormal:   16,

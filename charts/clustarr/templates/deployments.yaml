@@ -143,13 +143,17 @@ creates those at runtime, owned by the object that asked for them.
 {{- if .Values.agents.trailers.enabled }}
 {{- $managerArgs = append $managerArgs "--trailers" }}
 {{- end }}
-{{- /* The recommendation pass reads Plex's watch history with the Plex
-       users' server and token, and finds titles by the data service's
-       indexes; the recommended collections' keeper runs beside it (the
-       recommendations design, 2026-12-16, §14). */}}
+{{- /* The recommender's manager half (the recommender service design,
+       2026-12-16): the feed reads what people watched and rated from
+       cluster-plex's activity route (--plex-library-url, with the Plex
+       users' token), finds titles by the data service's indexes, and the
+       catalog, due pass and collections' keeper run beside it. */}}
 {{- with .Values.agents.recommend }}{{ if .enabled }}
 {{- if not (and $reconcilesUsers $.Values.manager.data.enabled) }}
 {{- fail "agents.recommend needs manager.plexUsers (the Plex server and token) and manager.data (the data service)" }}
+{{- end }}
+{{- if not $postsLibrary }}
+{{- fail "agents.recommend needs manager.plexLibrary (cluster-plex's URL): what people watched is read from its activity route" }}
 {{- end }}
 {{- $managerArgs = append $managerArgs (printf "--recommend-every=%s" .every) }}
 {{- end }}{{ end }}
@@ -297,13 +301,14 @@ creates those at runtime, owned by the object that asked for them.
       "data" true "index" false "strategy" (dict "type" "Recreate") "grace" 85) }}
 {{- end }}{{ end }}
 {{- with .Values.agents.recommend }}{{ if .enabled }}
-{{- /* One, one build at a time: the model is the bottleneck, and the
-       agent is clustarr-recommend's only writer. Reads no Kubernetes
+{{- /* One, one turn at a time: the model is the bottleneck, and the
+       agent is the picks' and the memory's only writer. Reads no Kubernetes
        object and mounts nothing: its ServiceAccount is bound to no role. */}}
 {{- include "clustarr.workload" (dict
       "root" $ "component" "agent-recommend" "values" .
       "image" "native" "command" "/usr/bin/agent"
-      "args" (list "--domain=recommend" (printf "--llm-url=%s" .llm.url) (printf "--llm-model=%s" .llm.model))
+      "args" (concat (list "--domain=recommend" (printf "--llm-url=%s" .llm.url) (printf "--llm-model=%s" .llm.model))
+        (ternary (list (printf "--llm-context=%d" (int (default 0 .llm.context)))) list (gt (int (default 0 .llm.context)) 0)))
       "replicas" 1 "nodeName" true
       "data" false "index" false "strategy" "" "grace" 85) }}
 {{- end }}{{ end }}

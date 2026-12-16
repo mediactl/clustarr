@@ -110,7 +110,17 @@ Until the guard lands, review holds the invariant; drop the mark when it does.
   and its finalizer (`clusterplex.io/plex-collection`) are cluster-plex's,
   written under field manager `cluster-plex` (owner, 2026-11-10, the
   collections design's option A); its spec is the UI's, kubectl's or
-  Terraform's, and clustarr's manager never writes it.
+  Terraform's. The manager writes three things of a PlexCollection, each
+  under its own field manager, and all for `spec.recommended` (the
+  recommender service design, 2026-12-16): `spec.members` of a declared
+  collection (`catalog-recommend`, the keeper in `app/recommend/controller`);
+  the collections it makes for that collection's rows, whole, created and
+  deleted by the keeper, owned by the declared one and labelled
+  `clustarr.io/recommend-family` (`catalog-recommend-rows`); and
+  `status.recommended`, the rows as they stand, under `catalog-recommend-rows`
+  too. That last is a second status writer on the kind: cluster-plex applies
+  every other status field under `cluster-plex`, and neither names a field
+  of the other's, so server-side apply keeps the two apart.
   A `PlexHubLayout`'s status is cluster-plex's the same way (2026-11-16,
   the hub layouts design); it has no finalizer.
   These two are legacy, and no kind joins them (owner, 2026-12-03: "Only
@@ -183,7 +193,15 @@ Until the guard lands, review holds the invariant; drop the mark when it does.
   declaration (ADR-0032) is a second outbound call of the same kind: one
   `PUT /api/v1/config` through `pkg/plexpush` per PlexServer reconcile (off
   unless `--plex-library-url`), its answer written to the PlexServer's and
-  PlexLibraries' status. No agent and no ui code
+  PlexLibraries' status. The recommender's feed (the recommender service
+  design, 2026-12-16; `app/recommend/controller.Feed`, off unless
+  `--recommend-every`) is a third, and the only read: `GET /api/v1/activity`
+  through `pkg/plexpush`, every 30 s, answers what each account played,
+  marked and rated out of Plex's own tables (`metadata_item_views`,
+  `metadata_item_settings`) after a cursor. That is Plex's data, which
+  nothing else holds; the library's data is still posted and never read
+  back. The feed writes no Kubernetes object: a person's signals are a
+  record in `clustarr-recommend-signals`. No agent and no ui code
   links `pkg/plexpush`'s client (the ui takes its two provider identifiers). An agent reads Kubernetes through a read-only cache, takes
   its tasks from JetStream and answers in records, on `CLUSTARR_INTAKE` (grab
   candidates, scan observations) and in RPC replies; JetStream's nak and term

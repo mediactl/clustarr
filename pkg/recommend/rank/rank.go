@@ -15,7 +15,8 @@ You should have received a copy of the GNU General Public License
 along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-package recommend
+// Package rank asks a model to choose or name titles for an Ask.
+package rank
 
 import (
 	"context"
@@ -24,10 +25,8 @@ import (
 	"strings"
 
 	"github.com/mediactl/clustarr/pkg/llm"
+	"github.com/mediactl/clustarr/pkg/recommend"
 )
-
-// MaxLimit is the most titles one Ask may want.
-const MaxLimit = 100
 
 // Asker is the model: llm.Client.JSON.
 type Asker interface {
@@ -39,8 +38,8 @@ type Asker interface {
 // gpt-oss-20b.
 func maxTokens(limit int) int { return min(4000+250*limit, 28000) }
 
-// limitOf is a's limit, within 1 and MaxLimit.
-func limitOf(a Ask) int { return min(max(a.Limit, 1), MaxLimit) }
+// limitOf is a's limit, within 1 and recommend.MaxLimit.
+func limitOf(a recommend.Ask) int { return min(max(a.Limit, 1), recommend.MaxLimit) }
 
 type chosen struct {
 	Picks []struct {
@@ -53,13 +52,13 @@ type chosen struct {
 // candidates, and returns them as picks in its order. Ids the model gives
 // that are not candidates, and repeats, are dropped; the schema allows
 // none, but a server may not hold the model to it.
-func Choose(ctx context.Context, m Asker, a Ask) ([]Pick, error) {
+func Choose(ctx context.Context, m Asker, a recommend.Ask) ([]recommend.Pick, error) {
 	if len(a.Candidates) == 0 {
 		return nil, nil
 	}
 	limit := limitOf(a)
 	ids := make([]any, len(a.Candidates))
-	byID := make(map[string]Candidate, len(a.Candidates))
+	byID := make(map[string]recommend.Candidate, len(a.Candidates))
 	for i, c := range a.Candidates {
 		id := "c" + strconv.Itoa(i+1)
 		ids[i] = id
@@ -81,7 +80,7 @@ func Choose(ctx context.Context, m Asker, a Ask) ([]Pick, error) {
 	if _, err := m.JSON(ctx, req, &ans); err != nil {
 		return nil, err
 	}
-	var out []Pick
+	var out []recommend.Pick
 	seen := map[string]bool{}
 	for _, p := range ans.Picks {
 		c, ok := byID[p.ID]
@@ -111,7 +110,7 @@ type named struct {
 // Suggest asks the model to name up to a.Limit titles of a.Kind of its
 // own, and returns them as picks with no TMDB id: the caller looks each up
 // by its title and year. Repeats are dropped.
-func Suggest(ctx context.Context, m Asker, a Ask) ([]Pick, error) {
+func Suggest(ctx context.Context, m Asker, a recommend.Ask) ([]recommend.Pick, error) {
 	limit := limitOf(a)
 	req := llm.Request{
 		SchemaName: "titles",
@@ -130,7 +129,7 @@ func Suggest(ctx context.Context, m Asker, a Ask) ([]Pick, error) {
 	if _, err := m.JSON(ctx, req, &ans); err != nil {
 		return nil, err
 	}
-	var out []Pick
+	var out []recommend.Pick
 	seen := map[string]bool{}
 	for _, t := range ans.Titles {
 		title := strings.TrimSpace(t.Title)
@@ -139,7 +138,7 @@ func Suggest(ctx context.Context, m Asker, a Ask) ([]Pick, error) {
 			continue
 		}
 		seen[k] = true
-		out = append(out, Pick{Kind: a.Kind, Title: title, Year: max(t.Year, 0), Reason: strings.TrimSpace(t.Reason), Rank: len(out) + 1})
+		out = append(out, recommend.Pick{Kind: a.Kind, Title: title, Year: max(t.Year, 0), Reason: strings.TrimSpace(t.Reason), Rank: len(out) + 1})
 		if len(out) == limit {
 			break
 		}
@@ -152,9 +151,9 @@ func Suggest(ctx context.Context, m Asker, a Ask) ([]Pick, error) {
 
 // Fallback is a's best a.Limit candidates by score, with no reason: what
 // stands when the model cannot be asked.
-func Fallback(a Ask) []Pick {
+func Fallback(a recommend.Ask) []recommend.Pick {
 	limit := limitOf(a)
-	var out []Pick
+	var out []recommend.Pick
 	for _, c := range a.Candidates {
 		out = append(out, pickOf(c, "", len(out)+1))
 		if len(out) == limit {
@@ -185,21 +184,21 @@ func object(list string, limit int, props map[string]any, required ...any) map[s
 	}
 }
 
-func pickOf(c Candidate, reason string, rank int) Pick {
-	return Pick{
+func pickOf(c recommend.Candidate, reason string, rank int) recommend.Pick {
+	return recommend.Pick{
 		Kind: c.Kind, Title: c.Title, Year: c.Year, TmdbID: c.TmdbID, TvdbID: c.TvdbID, Poster: c.Poster,
 		Reason: reason, Because: c.Because, Rank: rank,
 	}
 }
 
-func noun(kind Kind) string {
-	if kind == KindSeries {
+func noun(kind recommend.Kind) string {
+	if kind == recommend.KindSeries {
 		return "TV series"
 	}
 	return "films"
 }
 
-func systemPrompt(a Ask, grounded bool) string {
+func systemPrompt(a recommend.Ask, grounded bool) string {
 	var b strings.Builder
 	b.WriteString("You recommend " + noun(a.Kind))
 	if len(a.Recent) > 0 {
@@ -233,7 +232,7 @@ func systemPrompt(a Ask, grounded bool) string {
 	return b.String()
 }
 
-func userPrompt(a Ask) string {
+func userPrompt(a recommend.Ask) string {
 	var b strings.Builder
 	if a.Prompt != "" {
 		b.WriteString("What they ask for:\n")
@@ -245,7 +244,7 @@ func userPrompt(a Ask) string {
 		for _, w := range a.Recent {
 			b.WriteString("- ")
 			b.WriteString(label(w))
-			if w.Kind == KindSeries {
+			if w.Kind == recommend.KindSeries {
 				b.WriteString(" [TV]")
 			}
 			b.WriteByte('\n')
@@ -275,4 +274,10 @@ func userPrompt(a Ask) string {
 	return b.String()
 }
 
-func itoa(n int32) string { return strconv.FormatInt(int64(n), 10) }
+// label is w as the prompts show it: its title and, when known, its year.
+func label(w recommend.Watched) string {
+	if w.Year > 0 {
+		return w.Title + " (" + strconv.Itoa(int(w.Year)) + ")"
+	}
+	return w.Title
+}

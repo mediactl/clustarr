@@ -52,6 +52,10 @@ type PlexUserStatusApplyConfiguration struct {
 	// Libraries are what the share holds on Plex, each with the content
 	// ratings the user can see in it.
 	Libraries []PlexUserLibraryApplyConfiguration `json:"libraries,omitempty"`
+	// ExcludedLabels are the labels the controller added to the share's
+	// label! beyond its spec: the row labels of the other people who have
+	// recommended collections (the recommender design, 2026-12-16, §5.10).
+	ExcludedLabels []string `json:"excludedLabels,omitempty"`
 	// Observed is the share as Plex holds it after the last sync.
 	Observed     *PlexShareApplyConfiguration         `json:"observed,omitempty"`
 	LastSyncedAt *v1.Time                             `json:"lastSyncedAt,omitempty"`
@@ -161,6 +165,16 @@ func (b *PlexUserStatusApplyConfiguration) WithLibraries(values ...*PlexUserLibr
 			panic("nil value passed to WithLibraries")
 		}
 		b.Libraries = append(b.Libraries, *values[i])
+	}
+	return b
+}
+
+// WithExcludedLabels adds the given value to the ExcludedLabels field in the declarative configuration
+// and returns the receiver, so that objects can be build by chaining "With" function invocations.
+// If called multiple times, values provided by each call will be appended to the ExcludedLabels field.
+func (b *PlexUserStatusApplyConfiguration) WithExcludedLabels(values ...string) *PlexUserStatusApplyConfiguration {
+	for i := range values {
+		b.ExcludedLabels = append(b.ExcludedLabels, values[i])
 	}
 	return b
 }

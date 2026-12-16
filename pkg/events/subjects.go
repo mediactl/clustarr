@@ -129,6 +129,15 @@ const (
 	// manager queues for the recommend agent (spec 2026-12-16). It lies
 	// inside FilterWorkCatalog, so the stream is unchanged.
 	FilterCatalogRecommend = "clustarr.work.catalog.recommend.>"
+	// FilterCatalogRecommendBuild and FilterCatalogRecommendTurn are the
+	// work that waits on the model: a collection's question of the earlier
+	// engine and a person's turn (the recommender design, 2026-12-16, §7).
+	// FilterCatalogRecommendSettle is the work that needs no model: a
+	// person's pools, Up next and panels formed again (§5.9). They split
+	// FilterCatalogRecommend between the recommend agent's two consumers.
+	FilterCatalogRecommendBuild  = "clustarr.work.catalog.recommend.build.>"
+	FilterCatalogRecommendTurn   = "clustarr.work.catalog.recommend.turn.>"
+	FilterCatalogRecommendSettle = "clustarr.work.catalog.recommend.settle.>"
 	// FilterImportRecycle is the recycle-bin sweep the manager queues
 	// (spec 2026-10-06 §3.5.3). It lies inside FilterWorkImport, so the
 	// stream is unchanged.
@@ -166,6 +175,10 @@ const (
 	// collection's picks chosen by the model and written to
 	// clustarr-recommend.
 	ConsumerRecommend = "recommend-build"
+	// ConsumerRecommendSettle is the recommend agent's second: a person's
+	// pools, Up next and panels formed again with no model, beside any turn
+	// in progress (the recommender design, 2026-12-16, §8).
+	ConsumerRecommendSettle = "recommend-settle"
 	// ConsumerCatalogSegmentsPlan is catalog's; ConsumerMarkersAnalyze
 	// is markers-worker's.
 	ConsumerCatalogSegmentsPlan = "catalog-segments-plan"
@@ -213,6 +226,23 @@ const (
 	// manager's pass writes it; llm lists and recommended collections read
 	// it.
 	BucketRecommendHistory = "clustarr-recommend-history"
+	// BucketRecommendSignals holds each person's signals
+	// (pkg/recommend/signals.Record), keyed by plex.tv account id: what they
+	// played, finished, rated and marked, read from Plex's database through
+	// cluster-plex's activity route (the recommender design, 2026-12-16,
+	// §4.1, §8). The manager's feed is its only writer; its cursor and the
+	// due turns are the manager's own keys beside the records.
+	BucketRecommendSignals = "clustarr-recommend-signals"
+	// BucketRecommendCatalog holds every Movie and Series as the recommend
+	// agent needs it (pkg/recommend.Title), keyed <kind>.<tmdb id>: an agent
+	// cannot read the library. The manager's catalog pass is its only
+	// writer (§3, §6).
+	BucketRecommendCatalog = "clustarr-recommend-catalog"
+	// BucketRecommendMemory holds each person's memory
+	// (pkg/recommend/memory), keyed by plex.tv account id: pools, notes,
+	// rows, the passed-over titles and the journal (§7.1). The recommend
+	// agent is its only writer.
+	BucketRecommendMemory = "clustarr-recommend-memory"
 	// BucketMediux caches MediUX's answers -- a show's or film's sets, the
 	// id mappings and the daily content list -- so a library is matched
 	// with one request per item a week at most
@@ -766,6 +796,22 @@ func WorkTrailerLookSubject(kind, itemUID string) string {
 // consumed by the recommend agent's ConsumerRecommend.
 func WorkRecommendSubject(collection string) string {
 	return "clustarr.work.catalog.recommend.build." + tok(collection)
+}
+
+// WorkRecommendTurnSubject builds
+// clustarr.work.catalog.recommend.turn.<account>: one person's turn with
+// the model (schema.RecommendTurnTask), consumed by the recommend agent's
+// ConsumerRecommend.
+func WorkRecommendTurnSubject(account string) string {
+	return "clustarr.work.catalog.recommend.turn." + tok(account)
+}
+
+// WorkRecommendSettleSubject builds
+// clustarr.work.catalog.recommend.settle.<account>: one person's pools, Up
+// next and panels formed again with no model (schema.RecommendSettleTask),
+// consumed by the recommend agent's ConsumerRecommendSettle.
+func WorkRecommendSettleSubject(account string) string {
+	return "clustarr.work.catalog.recommend.settle." + tok(account)
 }
 
 // WorkTrailerForgetSubject builds

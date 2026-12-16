@@ -4684,6 +4684,12 @@ var schemaYAML = typed.YAMLObject(`types:
     - name: itemType
       type:
         namedType: com.github.mediactl.clustarr.api.catalog.v1alpha1.PlexItemType
+    - name: labels
+      type:
+        list:
+          elementType:
+            scalar: string
+          elementRelationship: associative
     - name: library
       type:
         scalar: string
@@ -4743,6 +4749,12 @@ var schemaYAML = typed.YAMLObject(`types:
     - name: itemCount
       type:
         scalar: numeric
+    - name: labels
+      type:
+        list:
+          elementType:
+            scalar: string
+          elementRelationship: associative
     - name: lastSyncedAt
       type:
         namedType: io.k8s.apimachinery.pkg.apis.meta.v1.Time
@@ -4764,6 +4776,9 @@ var schemaYAML = typed.YAMLObject(`types:
     - name: ratingKey
       type:
         scalar: string
+    - name: recommended
+      type:
+        namedType: com.github.mediactl.clustarr.api.catalog.v1alpha1.PlexRecommendedStatus
 - name: com.github.mediactl.clustarr.api.catalog.v1alpha1.PlexCondition
   map:
     fields:
@@ -5196,6 +5211,10 @@ var schemaYAML = typed.YAMLObject(`types:
     - name: prompt
       type:
         scalar: string
+    - name: rows
+      type:
+        scalar: numeric
+      default: 1
     - name: url
       type:
         scalar: string
@@ -5205,6 +5224,39 @@ var schemaYAML = typed.YAMLObject(`types:
           elementType:
             scalar: string
           elementRelationship: associative
+- name: com.github.mediactl.clustarr.api.catalog.v1alpha1.PlexRecommendedRow
+  map:
+    fields:
+    - name: collection
+      type:
+        scalar: string
+    - name: key
+      type:
+        scalar: string
+    - name: kind
+      type:
+        scalar: string
+    - name: pool
+      type:
+        scalar: string
+    - name: seed
+      type:
+        scalar: string
+    - name: title
+      type:
+        scalar: string
+    - name: titles
+      type:
+        scalar: numeric
+- name: com.github.mediactl.clustarr.api.catalog.v1alpha1.PlexRecommendedStatus
+  map:
+    fields:
+    - name: rows
+      type:
+        list:
+          elementType:
+            namedType: com.github.mediactl.clustarr.api.catalog.v1alpha1.PlexRecommendedRow
+          elementRelationship: atomic
 - name: com.github.mediactl.clustarr.api.catalog.v1alpha1.PlexRestrictions
   map:
     fields:
@@ -5597,6 +5649,12 @@ var schemaYAML = typed.YAMLObject(`types:
     - name: email
       type:
         scalar: string
+    - name: excludedLabels
+      type:
+        list:
+          elementType:
+            scalar: string
+          elementRelationship: associative
     - name: home
       type:
         scalar: boolean

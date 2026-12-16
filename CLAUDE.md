@@ -112,7 +112,8 @@ Full text and guard tests: `docs/claude/invariants.md`.
   markers, transcode pods and the Live TV executor write no Kubernetes object; a worker answers in a
   record (`pkg/records`, compare-and-swap) or on the intake streams. Exceptions,
   legacy and closed to new kinds: PlexCollection status + finalizer and
-  PlexHubLayout status are cluster-plex's. cluster-plex manages no other CRD
+  PlexHubLayout status are cluster-plex's (but `status.recommended`, the
+  manager's under `catalog-recommend-rows`). cluster-plex manages no other CRD
   (owner, 2026-12-03): clustarr owns a kind end to end through cluster-plex's API.
 - **One controller-writer per resource.** MediaFile is split spec (import) versus
   status (`catalog`, through the remediation loop), each under its own field manager.
@@ -129,7 +130,9 @@ Full text and guard tests: `docs/claude/invariants.md`.
   buckets); subscriptions bind, never create.
   Exceptions: the manager posts the library to cluster-plex (ADR-0027,
   `app/catalog/controller/plexlibrary`), puts the Plex server's declaration
-  to it (ADR-0032, `app/catalog/controller/plex/server`), and reconciles PlexUsers and
+  to it (ADR-0032, `app/catalog/controller/plex/server`), reads what people
+  played and rated from its activity route (the recommender's feed,
+  `app/recommend/controller`), and reconciles PlexUsers and
   PlexSharings against plex.tv directly and the server's own API, on the
   owner's token in the plex-token Secret (`app/catalog/controller/plex/users`,
   ADR-0027's amendments of 2026-12-03 and 2026-12-08).

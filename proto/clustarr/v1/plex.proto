@@ -160,6 +160,9 @@ message PlexCollection {
   PlexMembers members = 8;
   PlexTmdbCollection tmdb_collection = 9;
   PlexRecommended recommended = 16;
+  // labels are the Plex labels the collection carries (up to 8); a share
+  // can exclude a label. Not on the editor's form: its update leaves them.
+  repeated string labels = 17;
   // summary and sort_title, when set, are kept in Plex as set, an empty
   // one too; unset leaves Plex's own.
   optional string summary = 10;
@@ -234,6 +237,26 @@ message PlexRecommended {
   string url = 4;
   // model is the model asked; empty is the agent's default.
   string model = 5;
+  // rows is how many rows the person is given, 1 to 10; unset is 1. Not
+  // on the editor's form: its update leaves it.
+  int32 rows = 6;
+}
+
+// PlexRecommendedRow is one of a recommended collection's rows beside the
+// collection itself, and the collection the manager made for it.
+message PlexRecommendedRow {
+  string kind = 1;
+  string key = 2;
+  string seed = 3;
+  string pool = 4;
+  string title = 5;
+  string collection = 6;
+  int32 titles = 7;
+}
+
+// PlexRecommendedState is the manager's: the rows beside the collection.
+message PlexRecommendedState {
+  repeated PlexRecommendedRow rows = 1;
 }
 
 message PlexImage {
@@ -273,6 +296,11 @@ message PlexCollectionState {
   PlexImageState background = 8;
   google.protobuf.Timestamp last_synced_at = 9;
   repeated Condition conditions = 10;
+  // labels are the labels cluster-plex keeps on the collection in Plex.
+  repeated string labels = 11;
+  // recommended is what the manager's keeper made of a recommended
+  // collection.
+  PlexRecommendedState recommended = 12;
 }
 
 message GetPlexCollectionRequest {
@@ -480,6 +508,9 @@ message PlexUserState {
   PlexShare observed = 13;
   google.protobuf.Timestamp last_synced_at = 14;
   repeated Condition conditions = 15;
+  // excluded_labels are the labels the controller added to the share's
+  // excluded labels beyond its spec.
+  repeated string excluded_labels = 16;
 }
 
 // PlexInvite is an invitation link to the server.

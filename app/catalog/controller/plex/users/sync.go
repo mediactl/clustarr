@@ -175,6 +175,7 @@ func (r *Reconciler) syncUser(ctx context.Context, w *sharing.World, u *catalogv
 	spec := u.Spec
 	st := prev
 	st.ObservedGeneration = gen
+	st.ExcludedLabels = nil
 	if strings.TrimSpace(spec.Account) == "" {
 		st.State = catalogv1alpha1.PlexUserFailed
 		return st, verdict{Reason: catalogv1alpha1.PlexUserReasonRefused, Message: "spec.account is empty"}
@@ -215,6 +216,13 @@ func (r *Reconciler) syncUser(ctx context.Context, w *sharing.World, u *catalogv
 		return st, verdict{Reason: catalogv1alpha1.PlexUserReasonLibraryNotFound, Message: fmt.Sprintf("the server has no library titled %s (it has %s); nothing was sent to plex.tv", quoted(missing), strings.Join(have, ", "))}
 	}
 	want := settingsOf(spec.Share)
+	// Every other person's rows are hidden from this share, and the
+	// owner's from all of them (the recommender design, §5.10).
+	var account int64
+	if tvu != nil {
+		account = tvu.ID
+	}
+	want, st.ExcludedLabels = withRowLabels(want, r.rowLabelsOf(ctx, w, u.Namespace).excludedFor(account))
 
 	switch {
 	case srv != nil && !srv.Pending:

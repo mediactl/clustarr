@@ -355,6 +355,10 @@ func ForKind(kind schema.GroupVersionKind) interface{} {
 		return &catalogv1alpha1.PlexProviderStatusApplyConfiguration{}
 	case v1alpha1.SchemeGroupVersion.WithKind("PlexRecommended"):
 		return &catalogv1alpha1.PlexRecommendedApplyConfiguration{}
+	case v1alpha1.SchemeGroupVersion.WithKind("PlexRecommendedRow"):
+		return &catalogv1alpha1.PlexRecommendedRowApplyConfiguration{}
+	case v1alpha1.SchemeGroupVersion.WithKind("PlexRecommendedStatus"):
+		return &catalogv1alpha1.PlexRecommendedStatusApplyConfiguration{}
 	case v1alpha1.SchemeGroupVersion.WithKind("PlexRestrictions"):
 		return &catalogv1alpha1.PlexRestrictionsApplyConfiguration{}
 	case v1alpha1.SchemeGroupVersion.WithKind("PlexSeasonRef"):

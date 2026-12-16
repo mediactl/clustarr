@@ -240,6 +240,7 @@ type PlexTMDBCollection struct {
 // changes, and writes the answer as the collection's members under its own
 // field manager: declare a recommended collection without members. In
 // Plex it is a normal collection.
+// +kubebuilder:validation:XValidation:rule="!has(self.rows) || self.rows <= 1 || !has(self.users) || size(self.users) <= 1",message="more than one row is for one person: name at most one user"
 type PlexRecommended struct {
 	// Users are the plex.tv usernames whose watch history it is chosen
 	// from, merged, matched without regard to case; empty is the server
@@ -263,6 +264,17 @@ type PlexRecommended struct {
 	// +kubebuilder:validation:Minimum=1
 	// +kubebuilder:validation:Maximum=100
 	Limit int32 `json:"limit,omitempty"`
+
+	// Rows is how many rows the person is given: 1 is this collection,
+	// Top picks, alone; more add Up next and "Because you liked ..."
+	// panels, each a collection of its own the manager keeps beside this
+	// one (the recommender design, 2026-12-16, §5.10). More than one row
+	// is for one person.
+	// +optional
+	// +kubebuilder:default=1
+	// +kubebuilder:validation:Minimum=1
+	// +kubebuilder:validation:Maximum=10
+	Rows int32 `json:"rows,omitempty"`
 
 	// URL is the OpenAI-compatible API server's root, without /v1; empty
 	// is the recommend agent's default.
@@ -376,6 +388,57 @@ type PlexCollectionSpec struct {
 	// Plex's.
 	// +optional
 	Visibility *PlexVisibility `json:"visibility,omitempty"`
+
+	// Labels are the Plex labels the collection carries: a person's
+	// share can exclude a label, so a collection carrying one is not seen
+	// by them. cluster-plex adds the labels listed and removes one it
+	// added that is no longer listed; a label put on in Plex stays.
+	// +optional
+	// +listType=set
+	// +kubebuilder:validation:MaxItems=8
+	// +kubebuilder:validation:items:MinLength=1
+	// +kubebuilder:validation:items:MaxLength=128
+	// +kubebuilder:validation:items:Pattern=`^[^,|=]+$`
+	Labels []string `json:"labels,omitempty"`
+}
+
+// PlexRecommendedRow is one of a recommended collection's rows beside the
+// collection itself, and the collection the manager made for it.
+type PlexRecommendedRow struct {
+	// Kind is top, next, seed, pool or far.
+	// +kubebuilder:validation:MaxLength=16
+	Kind string `json:"kind"`
+	// Key names the row within its family: "next", "seed-m603".
+	// +kubebuilder:validation:MaxLength=64
+	Key string `json:"key"`
+	// Seed is a seed panel's seed and Pool the pool a panel reads.
+	// +optional
+	// +kubebuilder:validation:MaxLength=32
+	Seed string `json:"seed,omitempty"`
+	// +optional
+	// +kubebuilder:validation:MaxLength=32
+	Pool string `json:"pool,omitempty"`
+	// Title is the row's title in Plex.
+	// +kubebuilder:validation:MaxLength=256
+	Title string `json:"title"`
+	// Collection is the PlexCollection made for the row; empty when the
+	// row has too few titles to be shown.
+	// +optional
+	// +kubebuilder:validation:MaxLength=253
+	Collection string `json:"collection,omitempty"`
+	// Titles is how many titles the row holds.
+	// +optional
+	Titles int32 `json:"titles,omitempty"`
+}
+
+// PlexRecommendedStatus is the manager's, under catalog-recommend-rows.
+type PlexRecommendedStatus struct {
+	// Rows are the family's rows beside the collection, in the order Plex
+	// shows them.
+	// +optional
+	// +listType=atomic
+	// +kubebuilder:validation:MaxItems=10
+	Rows []PlexRecommendedRow `json:"rows,omitempty"`
 }
 
 // PlexImageStatus is the image cluster-plex last uploaded.
@@ -386,7 +449,8 @@ type PlexImageStatus struct {
 	FetchedAt *metav1.Time `json:"fetchedAt,omitempty"`
 }
 
-// PlexCollectionStatus is cluster-plex's, alone.
+// PlexCollectionStatus is cluster-plex's, but for Recommended, which is the
+// manager's.
 type PlexCollectionStatus struct {
 	// +optional
 	ObservedGeneration int64 `json:"observedGeneration,omitempty"`
@@ -427,6 +491,20 @@ type PlexCollectionStatus struct {
 
 	// +optional
 	LastSyncedAt *metav1.Time `json:"lastSyncedAt,omitempty"`
+
+	// Labels are the labels cluster-plex keeps on the collection in Plex,
+	// those spec.labels listed at its last sync: one it no longer lists is
+	// taken off.
+	// +optional
+	// +listType=set
+	// +kubebuilder:validation:MaxItems=8
+	// +kubebuilder:validation:items:MaxLength=128
+	Labels []string `json:"labels,omitempty"`
+
+	// Recommended is what the manager's keeper made of a recommended
+	// collection: its rows beside it.
+	// +optional
+	Recommended *PlexRecommendedStatus `json:"recommended,omitempty"`
 
 	// +optional
 	// +listType=map

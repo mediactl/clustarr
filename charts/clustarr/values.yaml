@@ -1344,16 +1344,18 @@ agents:
     nodeSelector: {}
     tolerations: []
     affinity: {}
-  # Recommendations (the recommendations design, 2026-12-16, §14): every
-  # `every` the manager reads Plex's watch history and writes each person's
-  # recent titles and the titles TMDB recommends beside them; an ImportList
-  # with spec.llm asks a model for titles to add from them, and a
-  # PlexCollection with spec.recommended has this agent choose its members
-  # from the library. Off by default; needs manager.plexUsers and
-  # manager.data. One replica; it reads no Kubernetes object.
+  # Recommendations (the recommender service design, 2026-12-16): the
+  # manager follows what each person watched and rated (cluster-plex's
+  # activity route, every 30 s) and keeps the catalog of candidates; this
+  # agent works out each person's taste and, in turns with a model, chooses
+  # the members and rows of every PlexCollection with spec.recommended.
+  # Every `every` the manager also writes each person's history for an
+  # ImportList with spec.llm. Off by default; needs manager.plexUsers,
+  # manager.plexLibrary and manager.data. One replica; it reads no
+  # Kubernetes object.
   recommend:
     enabled: false
-    # every is the manager's pass period (a Go duration).
+    # every is the period of the manager's history pass (a Go duration).
     every: 6h
     # llm is the OpenAI-compatible model a recommended collection or an
     # llm import list asks unless it names its own; the import agent gets
@@ -1362,6 +1364,10 @@ agents:
       # url is the server's root, without /v1.
       url: http://llama-swap.llama-swap.svc.cluster.local:8080
       model: qwen4-35b-a3b
+      # context is the context the server gives that model, in tokens
+      # (llama-swap's -c): a turn's window of candidates is cut to fit it.
+      # 0 leaves the agent's default, 32768.
+      context: 0
     resources:
       requests:
         cpu: 10m

@@ -27,7 +27,8 @@ import (
 // PlexCollectionStatusApplyConfiguration represents a declarative configuration of the PlexCollectionStatus type for use
 // with apply.
 //
-// PlexCollectionStatus is cluster-plex's, alone.
+// PlexCollectionStatus is cluster-plex's, but for Recommended, which is the
+// manager's.
 type PlexCollectionStatusApplyConfiguration struct {
 	ObservedGeneration *int64 `json:"observedGeneration,omitempty"`
 	// RatingKey is the Plex collection this resource holds.
@@ -46,10 +47,17 @@ type PlexCollectionStatusApplyConfiguration struct {
 	MissingMembers *int32                         `json:"missingMembers,omitempty"`
 	Missing        []PlexMemberApplyConfiguration `json:"missing,omitempty"`
 	// Poster and Background are the images last uploaded.
-	Poster       *PlexImageStatusApplyConfiguration   `json:"poster,omitempty"`
-	Background   *PlexImageStatusApplyConfiguration   `json:"background,omitempty"`
-	LastSyncedAt *v1.Time                             `json:"lastSyncedAt,omitempty"`
-	Conditions   []metav1.ConditionApplyConfiguration `json:"conditions,omitempty"`
+	Poster       *PlexImageStatusApplyConfiguration `json:"poster,omitempty"`
+	Background   *PlexImageStatusApplyConfiguration `json:"background,omitempty"`
+	LastSyncedAt *v1.Time                           `json:"lastSyncedAt,omitempty"`
+	// Labels are the labels cluster-plex keeps on the collection in Plex,
+	// those spec.labels listed at its last sync: one it no longer lists is
+	// taken off.
+	Labels []string `json:"labels,omitempty"`
+	// Recommended is what the manager's keeper made of a recommended
+	// collection: its rows beside it.
+	Recommended *PlexRecommendedStatusApplyConfiguration `json:"recommended,omitempty"`
+	Conditions  []metav1.ConditionApplyConfiguration     `json:"conditions,omitempty"`
 }
 
 // PlexCollectionStatusApplyConfiguration constructs a declarative configuration of the PlexCollectionStatus type for use with
@@ -140,6 +148,24 @@ func (b *PlexCollectionStatusApplyConfiguration) WithBackground(value *PlexImage
 // If called multiple times, the LastSyncedAt field is set to the value of the last call.
 func (b *PlexCollectionStatusApplyConfiguration) WithLastSyncedAt(value v1.Time) *PlexCollectionStatusApplyConfiguration {
 	b.LastSyncedAt = &value
+	return b
+}
+
+// WithLabels adds the given value to the Labels field in the declarative configuration
+// and returns the receiver, so that objects can be build by chaining "With" function invocations.
+// If called multiple times, values provided by each call will be appended to the Labels field.
+func (b *PlexCollectionStatusApplyConfiguration) WithLabels(values ...string) *PlexCollectionStatusApplyConfiguration {
+	for i := range values {
+		b.Labels = append(b.Labels, values[i])
+	}
+	return b
+}
+
+// WithRecommended sets the Recommended field in the declarative configuration to the given value
+// and returns the receiver, so that objects can be built by chaining "With" function invocations.
+// If called multiple times, the Recommended field is set to the value of the last call.
+func (b *PlexCollectionStatusApplyConfiguration) WithRecommended(value *PlexRecommendedStatusApplyConfiguration) *PlexCollectionStatusApplyConfiguration {
+	b.Recommended = value
 	return b
 }
 

@@ -165,6 +165,7 @@ rules:
   - libraryscans/status
   - metadataproviders/status
   - overlayprofiles/status
+  - plexcollections/status
   - plexlibraries/status
   - plexservers/status
   - plexsharings/status

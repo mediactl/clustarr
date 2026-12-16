@@ -98,6 +98,9 @@ func NewCommandWith(run RunFunc) *cobra.Command {
 			"Defaults to $"+cli.EnvLLMURL+". Domains recommend and import.")
 	fs.StringVar(&d.LLMModel, "llm-model", cli.EnvOr(cli.EnvLLMModel, ""),
 		"Model a recommended collection or an llm list asks by default. Defaults to $"+cli.EnvLLMModel+". Domains recommend and import.")
+	fs.IntVar(&d.LLMContext, "llm-context", d.LLMContext,
+		"Context of the model a person's turn is held in, in tokens: what the server gives the model (llama-swap's -c). "+
+			"0 is 32768. Domain recommend.")
 	fs.StringVar(&d.IndexPath, "index-path", cli.EnvOr(cli.EnvIndexPath, d.IndexPath),
 		"SQLite release index file, on the RWO volume. Defaults to $"+cli.EnvIndexPath+". Domain index.")
 	fs.StringVar(&d.IndexDSN, "index-dsn", cli.EnvOr(cli.EnvIndexDSN, d.IndexDSN),

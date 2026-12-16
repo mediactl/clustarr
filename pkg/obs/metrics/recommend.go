@@ -18,35 +18,65 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 package metrics
 
 var (
-	// RecommendBuildsTotal counts the recommend agent's answers to the
-	// recommended collections' questions by outcome:
-	// ranked (the model chose and explained), fallback (the model could not
-	// be asked on the last delivery, so the candidates went out in score
-	// order) or failed (a delivery that will be retried, or a write that
-	// failed).
-	RecommendBuildsTotal = newCounterVec(
-		"clustarr_recommend_builds_total",
-		"Recommendation builds by the recommend agent, by outcome.",
-		"outcome",
-	)
-	// RecommendLLMSeconds is how long one ranking took the model, by how it
-	// ended (ok or error).
-	RecommendLLMSeconds = newHistogramVec(
-		"clustarr_recommend_llm_seconds",
-		"Seconds one model ranking took, by outcome.",
-		[]float64{1, 5, 15, 30, 60, 120, 300},
-		"outcome",
-	)
 	// RecommendPassesTotal counts the manager's recommendation passes by
-	// outcome (ok or failed), and RecommendTasksTotal the questions the
-	// recommended collections' keeper queued.
+	// outcome (ok or failed): each writes every managed person's history, for
+	// the llm import lists, from the signals records.
 	RecommendPassesTotal = newCounterVec(
 		"clustarr_recommend_passes_total",
 		"Recommendation passes the manager ran, by outcome.",
 		"outcome",
 	)
-	RecommendTasksTotal = newCounterVec(
-		"clustarr_recommend_tasks_total",
-		"Recommended collections' questions the manager queued for the recommend agent.",
+
+	// RecommendTurnsTotal counts a person's turns with the model by kind
+	// (update, rebuild) and outcome: done, fallback (the model could not
+	// answer on the last delivery, so a shelf stands or was topped up in
+	// score order), partial (some shelves were made and some not) or failed.
+	RecommendTurnsTotal = newCounterVec(
+		"clustarr_recommend_turns_total",
+		"Recommend turns the agent ran, by kind and outcome.",
+		"kind", "outcome",
+	)
+	// RecommendAskSeconds is how long one ask of a turn took, by ask (top,
+	// near, far).
+	RecommendAskSeconds = newHistogramVec(
+		"clustarr_recommend_ask_seconds",
+		"Seconds one ask of a recommend turn took, by ask.",
+		[]float64{5, 15, 30, 60, 120, 240, 480, 900},
+		"ask",
+	)
+	// RecommendToolCallsTotal counts the model's tool calls by tool and
+	// outcome (ok, cached, refused when over the ask's budget, error).
+	RecommendToolCallsTotal = newCounterVec(
+		"clustarr_recommend_tool_calls_total",
+		"Tool calls the recommend model made, by tool and outcome.",
+		"tool", "outcome",
+	)
+	// RecommendTokensTotal counts tokens the model was sent (prompt) and
+	// wrote (completion).
+	RecommendTokensTotal = newCounterVec(
+		"clustarr_recommend_tokens_total",
+		"Tokens the recommend model read (prompt) and wrote (completion).",
+		"direction",
+	)
+	// RecommendPicksTotal counts verified picks by where the model first saw
+	// them (window, or the tool's name).
+	RecommendPicksTotal = newCounterVec(
+		"clustarr_recommend_picks_total",
+		"Picks the recommend turns kept, by where the model first saw them.",
+		"source",
+	)
+	// RecommendDueTotal counts the tasks the manager published for people:
+	// turn (update or rebuild) and settle.
+	RecommendDueTotal = newCounterVec(
+		"clustarr_recommend_due_total",
+		"Recommend tasks the manager published for people, by kind.",
+		"kind",
+	)
+	// RecommendCatalogTitles is how many titles the catalog pass last
+	// wrote, by kind.
+	RecommendCatalogTitles = newGaugeVec(
+		"clustarr_recommend_catalog_titles",
+		"Titles in the recommend catalog, by kind.",
+		"kind",
 	)
 )

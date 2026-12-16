@@ -1081,9 +1081,21 @@ func defaultConsumers() []ConsumerSpec {
 			// request at a time. The last delivery writes the candidates in
 			// score order when the model cannot be asked.
 			Name: ConsumerRecommend, Stream: StreamWorkCatalog,
-			Filters: []string{FilterCatalogRecommend},
+			Filters: []string{FilterCatalogRecommendBuild, FilterCatalogRecommendTurn},
 			AckWait: 60 * s, MaxDeliver: 3,
 			BackOff:       []time.Duration{5 * m, 30 * m},
+			MaxAckPending: 4,
+			Slots:         1,
+		},
+		{
+			// The recommend agent's second durable (the recommender design,
+			// 2026-12-16, §8): a person's pools, Up next and panels formed
+			// again after a play or a rating. It asks no model, so it has
+			// its own slot and runs beside a turn in progress.
+			Name: ConsumerRecommendSettle, Stream: StreamWorkCatalog,
+			Filters: []string{FilterCatalogRecommendSettle},
+			AckWait: 60 * s, MaxDeliver: 3,
+			BackOff:       []time.Duration{1 * m, 5 * m},
 			MaxAckPending: 4,
 			Slots:         1,
 		},
@@ -1360,6 +1372,13 @@ func defaultBuckets() []BucketSpec {
 		// every page until then; dismissals are a person's own record.
 		durable(b(BucketRecommend, 0, "Each recommended collection's picks, written by the recommend agent.")),
 		durable(b(BucketRecommendHistory, 0, "Each person's watch history and candidates, written by the manager's recommendation pass.")),
+		// Durable: the signals are rebuilt from Plex's database, but the
+		// feed's cursor and the due turns are not; the catalog saves the
+		// agent a wait on the manager after a NATS restart; the memory is a
+		// person's notes, which only a rebuild turn writes again.
+		durable(b(BucketRecommendSignals, 0, "Each person's plays, ratings and marks, written by the manager's activity feed.")),
+		durable(b(BucketRecommendCatalog, 0, "Every Movie and Series as the recommend agent reads it, written by the manager's catalog pass.")),
+		durable(b(BucketRecommendMemory, 0, "Each person's pools, notes and rows, written by the recommend agent.")),
 		// Durable: MediUX is asked once per item a week; a memory bucket
 		// would ask the whole library again after every NATS restart.
 		durable(b(BucketMediux, 0, "MediUX's sets per TMDB id, id mappings and the content list, read through by the metadata agent.")),
