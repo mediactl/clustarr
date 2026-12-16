@@ -224,8 +224,14 @@ service and the ui. It is not deployed; `agents.recommend.enabled` is false.
   them to `Series.Similar`, and a series' extended document carries them.
   Series gain them at their next metadata refresh; nothing re-runs them
   at once.
-- **Task.** Msg-Id `recommend:<account>:<YYYYMMDD>`: a second pass on the
-  same day is a duplicate.
+- **Task.** Msg-Id `recommend:<account>:<digest[:16]>`, where the digest is
+  `recommend.Digest` of what the model is shown (the person, their recent
+  titles, each candidate with its shelf and "because"; not the scores, which
+  fade hourly). The agent keeps it on the picks as `inputs`. A pass skips a
+  person whose picks the model ranked from the same digest less than
+  `recommend.MaxAge` (7 days) ago; a fallback is always ranked again
+  (owner, 2026-12-16: "skip unchanged history for person"). Passes run
+  every 6 h (owner: "A day is much too long").
 - **Store.** `pkg/recommend.Store` reads `clustarr-recommend` and keeps
   dismissals in `clustarr-recommend-dismissed` with a compare-and-swap.
   The data service gets it through an `atomic.Pointer` that the manager

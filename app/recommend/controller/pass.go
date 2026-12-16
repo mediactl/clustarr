@@ -75,9 +75,12 @@ type Pass struct {
 	Reader    client.Reader
 	Namespace string
 	// Extended is clustarr-metadata-extended; Dismissed is
-	// clustarr-recommend-dismissed.
+	// clustarr-recommend-dismissed; Picks is clustarr-recommend, read so a
+	// person whose inputs have not changed is not ranked again (nil ranks
+	// everyone every pass).
 	Extended  events.KV
 	Dismissed events.KV
+	Picks     events.KV
 	Bus       events.Publisher
 	// Every is the pass's period.
 	Every time.Duration
@@ -175,6 +178,15 @@ func (p *Pass) Once(ctx context.Context) (err error) {
 			return err
 		}
 		if len(task.Candidates) == 0 {
+			continue
+		}
+		task.Inputs = recommend.Digest(task)
+		stands, err := p.stands(ctx, now, task)
+		if err != nil {
+			return err
+		}
+		if stands {
+			log.DebugContext(ctx, "recommendations stand", "account", task.Account)
 			continue
 		}
 		if err := p.publish(ctx, now, task); err != nil {
@@ -433,8 +445,29 @@ func dismissedOf(ctx context.Context, kv events.KV, account int64) (map[string]b
 	return d.Set(), nil
 }
 
-// publish hands task to the recommend agent, once per person per day: the
-// Msg-Id names the day, so a second pass on one day is a duplicate.
+// stands says whether the person's last picks still answer task
+// (recommend.Stands): built by the model from the same inputs, recently.
+func (p *Pass) stands(ctx context.Context, now time.Time, task recommend.Task) (bool, error) {
+	if p.Picks == nil {
+		return false, nil
+	}
+	e, err := p.Picks.Get(ctx, recommend.AccountKey(task.Account))
+	if errors.Is(err, events.ErrKeyNotFound) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("recommend: the picks of %d: %w", task.Account, err)
+	}
+	var prev recommend.Picks
+	if err := json.Unmarshal(e.Value, &prev); err != nil {
+		return false, nil //nolint:nilerr // an unreadable record is rebuilt
+	}
+	return recommend.Stands(prev, task, now), nil
+}
+
+// publish hands task to the recommend agent. The Msg-Id names the task's
+// inputs, so a second pass with nothing new inside the work stream's
+// duplicate window is a duplicate.
 func (p *Pass) publish(ctx context.Context, now time.Time, task recommend.Task) error {
 	payload := schema.RecommendTask{Task: task}
 	name, data, err := schema.Encode(payload)
@@ -442,7 +475,7 @@ func (p *Pass) publish(ctx context.Context, now time.Time, task recommend.Task) 
 		return err
 	}
 	key := recommend.AccountKey(task.Account)
-	id := "recommend:" + key + ":" + now.UTC().Format("20060102")
+	id := "recommend:" + key + ":" + task.Inputs[:min(len(task.Inputs), 16)]
 	env := &events.Envelope{
 		ID: id, Type: "catalog.RecommendTask", Schema: name,
 		Source: "catalog@" + version.String(), Key: key, Time: now, Data: data,

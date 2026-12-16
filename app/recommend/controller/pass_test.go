@@ -132,7 +132,7 @@ func setup(t *testing.T, p *plex, objs ...client.Object) (*controller.Pass, *rec
 	rec := &recorder{}
 	ext, dis := bus.KV(events.BucketMetadataExtended), bus.KV(events.BucketRecommendDismissed)
 	return &controller.Pass{
-		Plex: p, Reader: b.Build(), Namespace: ns, Extended: ext, Dismissed: dis, Bus: rec,
+		Plex: p, Reader: b.Build(), Namespace: ns, Extended: ext, Dismissed: dis, Picks: bus.KV(events.BucketRecommend), Bus: rec,
 		Every: 24 * time.Hour, Clock: func() time.Time { return now },
 	}, rec, ext, dis
 }
@@ -189,7 +189,10 @@ func TestAPassHandsEachPersonTheTitlesTheirWatchingRecommends(t *testing.T) {
 		task := decode(t, g)
 		byAccount[task.Account] = task
 		assert.Equal(t, events.WorkRecommendSubject(recommend.AccountKey(task.Account)), g.subject)
-		assert.Equal(t, "recommend:"+recommend.AccountKey(task.Account)+":20261216", g.env.ID, "one task per person per day")
+		inputs := task.Inputs
+		task.Inputs = ""
+		assert.Equal(t, recommend.Digest(task), inputs, "the task names its inputs")
+		assert.Equal(t, "recommend:"+recommend.AccountKey(task.Account)+":"+inputs[:16], g.env.ID, "one task per person's inputs")
 	}
 	mine := byAccount[owner]
 	assert.Equal(t, "owner", mine.Username)
@@ -249,4 +252,67 @@ func TestAPassWithNothingToRecommendPublishesNothing(t *testing.T) {
 	pass, rec, _, _ := setup(t, p)
 	require.NoError(t, pass.Once(t.Context()))
 	assert.Empty(t, rec.got)
+}
+
+// A person whose last picks the model ranked from the same inputs, within
+// recommend.MaxAge, is not ranked again; one whose picks fell back, are old,
+// or were built from something else is (owner, 2026-12-16: "skip unchanged
+// history for person").
+func TestAPassSkipsAPersonWhoseRankedPicksStillStand(t *testing.T) {
+	p := &plex{
+		views: []sharing.View{
+			{Account: 1, RatingKey: "10", Type: "movie", ViewedAt: at(3)},
+			{Account: friend, RatingKey: "10", Type: "movie", ViewedAt: at(6)},
+		},
+		items: map[string]sharing.Item{
+			"10": {RatingKey: "10", Type: "movie", Title: "Arrival", Year: 2016, Guids: map[string]string{"tmdb": "329865"}},
+		},
+	}
+	pass, rec, ext, _ := setup(t, p, movie("arrival", "u-arrival", 329865))
+	putDoc(t, ext, commonv1.MediaKindMovie, "u-arrival", extended.Similar{Title: "Interstellar", Year: 2014, TmdbID: 157336})
+
+	require.NoError(t, pass.Once(t.Context()))
+	require.Len(t, rec.got, 2)
+	tasks := map[int64]recommend.Task{}
+	for _, g := range rec.got {
+		task := decode(t, g)
+		tasks[task.Account] = task
+	}
+	put := func(account int64, picks recommend.Picks) {
+		t.Helper()
+		b, err := json.Marshal(picks)
+		require.NoError(t, err)
+		_, err = pass.Picks.Put(t.Context(), recommend.AccountKey(account), b)
+		require.NoError(t, err)
+	}
+	accounts := func() []int64 {
+		var out []int64
+		for _, g := range rec.got {
+			out = append(out, decode(t, g).Account)
+		}
+		return out
+	}
+
+	put(owner, recommend.Picks{Account: owner, BuiltAt: now.Add(-time.Hour), Model: "m", Inputs: tasks[owner].Inputs})
+	put(friend, recommend.Picks{Account: friend, BuiltAt: now.Add(-time.Hour), Inputs: tasks[friend].Inputs})
+	rec.got = nil
+	require.NoError(t, pass.Once(t.Context()))
+	assert.Equal(t, []int64{friend}, accounts(), "the owner's ranked picks stand; the friend's fallback is ranked again")
+
+	put(owner, recommend.Picks{Account: owner, BuiltAt: now.Add(-recommend.MaxAge), Model: "m", Inputs: tasks[owner].Inputs})
+	rec.got = nil
+	require.NoError(t, pass.Once(t.Context()))
+	assert.ElementsMatch(t, []int64{owner, friend}, accounts(), "picks MaxAge old are ranked again")
+
+	put(owner, recommend.Picks{Account: owner, BuiltAt: now.Add(-time.Hour), Model: "m", Inputs: tasks[owner].Inputs})
+	rec.got = nil
+	require.NoError(t, pass.Once(t.Context()))
+	assert.Equal(t, []int64{friend}, accounts(), "nothing new: the owner's picks still stand")
+
+	putDoc(t, ext, commonv1.MediaKindMovie, "u-arrival",
+		extended.Similar{Title: "Interstellar", Year: 2014, TmdbID: 157336},
+		extended.Similar{Title: "Contact", Year: 1997, TmdbID: 686})
+	rec.got = nil
+	require.NoError(t, pass.Once(t.Context()))
+	assert.ElementsMatch(t, []int64{owner, friend}, accounts(), "a new candidate changes the owner's inputs")
 }

@@ -90,7 +90,7 @@ func (b *Builder) Handle(ctx context.Context, m events.Message) error {
 // the model could not be asked.
 func (b *Builder) Build(ctx context.Context, task recommend.Task, last bool) error {
 	log := logging.FromContext(ctx)
-	out := recommend.Picks{Account: task.Account, Username: task.Username, BuiltAt: b.clock().Now().UTC(), Model: b.ModelName}
+	out := recommend.Picks{Account: task.Account, Username: task.Username, BuiltAt: b.clock().Now().UTC(), Model: b.ModelName, Inputs: task.Inputs}
 	fellBack := false
 	for _, shelf := range recommend.Shelves {
 		picks, err := b.rank(ctx, task, shelf)
