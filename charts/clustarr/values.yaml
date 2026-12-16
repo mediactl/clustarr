@@ -1353,8 +1353,9 @@ agents:
   # manager.data. One replica; it reads no Kubernetes object.
   recommend:
     enabled: false
-    # every is the manager's pass period (a Go duration).
-    every: 24h
+    # every is the manager's pass period (a Go duration); each pass re-ranks
+    # everyone on the model (owner, 2026-12-16: "A day is much too long").
+    every: 6h
     # collections keeps each person's picks from what the library already
     # holds (titles they have not watched) as a "Recommended for <name>"
     # PlexCollection in each section those are in, refreshed with every

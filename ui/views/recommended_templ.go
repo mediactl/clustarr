@@ -172,7 +172,7 @@ func recommendedBody(r Recommended) templ.Component {
 			}
 		}
 		if !r.Built {
-			templ_7745c5c3_Err = emptyState("lightbulb", "Nothing recommended yet", "Recommendations are built once a day from what you watch in Plex. Check back tomorrow.", templ.Attributes{"data-recommended-none": true}).Render(ctx, templ_7745c5c3_Buffer)
+			templ_7745c5c3_Err = emptyState("lightbulb", "Nothing recommended yet", "Recommendations are built every few hours from what you watch in Plex. Check back later.", templ.Attributes{"data-recommended-none": true}).Render(ctx, templ_7745c5c3_Buffer)
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
