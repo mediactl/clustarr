@@ -90,6 +90,7 @@ type Index interface {
 
 	// The object a reference of the namespace names.
 	MovieByName(namespace, name string) (*pb.Movie, bool)
+	SeriesByName(namespace, name string) (*pb.Series, bool)
 	EpisodeByName(namespace, name string) (*pb.Episode, bool)
 	ArtistByName(namespace, name string) (*pb.Artist, bool)
 	AlbumByName(namespace, name string) (*pb.Album, bool)
@@ -432,6 +433,11 @@ func (x *lookupIndex) FilesEndingWith(rel string) []*pb.MediaFile {
 func (x *lookupIndex) MovieByName(namespace, name string) (*pb.Movie, bool) {
 	m := x.byName(namespace, mediakind.Movie, name).GetMovie()
 	return m, m != nil
+}
+
+func (x *lookupIndex) SeriesByName(namespace, name string) (*pb.Series, bool) {
+	s := x.byName(namespace, mediakind.Series, name).GetSeries()
+	return s, s != nil
 }
 
 func (x *lookupIndex) EpisodeByName(namespace, name string) (*pb.Episode, bool) {
