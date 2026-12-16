@@ -641,7 +641,7 @@ func TestTheActiveSwitchIsTheCategoryUnderAnAutomaticLineup(t *testing.T) {
 	srv, c := lineupFixture(t, true, nil)
 	body := get(t, srv, "/livetv/channels").Body.String()
 	switchVals := func(row string) map[string]string {
-		tag := tagWith(t, row, `aria-label="Active"`)
+		tag := tagWith(t, row, `aria-label="Active: `)
 		m := regexp.MustCompile(`hx-vals="([^"]*)"`).FindStringSubmatch(tag)
 		require.NotNil(t, m, tag)
 		var kv map[string]string
