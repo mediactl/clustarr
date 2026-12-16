@@ -278,3 +278,12 @@ func catalogValue(m prometheus.Metric) float64 {
 	}
 	return out.GetGauge().GetValue()
 }
+
+func TestTheCatalogIsReadyOnceAPassHasBeenThroughTheLibrary(t *testing.T) {
+	c := catalogNew(t)
+	assert.False(t, c.pass.Ready(), "a first start holds none of it")
+	// A title Plex cannot place this pass does not hold every turn back.
+	c.sections.fail[guidAnnihilation] = true
+	require.Error(t, c.pass.Once(t.Context()))
+	assert.True(t, c.pass.Ready())
+}

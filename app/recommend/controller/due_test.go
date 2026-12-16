@@ -19,6 +19,10 @@ package controller_test
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"strconv"
 	"testing"
 	"time"
 
@@ -362,4 +366,62 @@ func TestAPlayThatArrivesWhileATurnIsPublishedStaysPending(t *testing.T) {
 	turns = r.bus.turns(t)
 	require.Len(t, turns, 3, "and it was not lost when the first turn cleared what was pending")
 	assert.Equal(t, []string{"finished " + idAnnihilation}, turns[2].Reasons)
+}
+
+// No turn is chosen from a part of the library: nothing is published until
+// the catalog has been through all of it, and what was due is published
+// then. talos, 2026-12-16: the first turn went out two minutes after the
+// manager started, the catalog's first pass a third done.
+func TestNoTurnIsPublishedUntilTheCatalogIsWhole(t *testing.T) {
+	r := dueNew(t)
+	c := catalogNew(t)
+	r.due.Ready = c.pass.Ready
+	require.NoError(t, r.feed.Once(t.Context()))
+	r.watch(t, guidArrival, at(0))
+	r.clock.Advance(controller.DueMaxWait + time.Minute)
+
+	require.NoError(t, r.due.Once(t.Context()))
+	assert.Empty(t, r.bus.turns(t), "the catalog has not been through the library")
+
+	require.NoError(t, c.pass.Once(t.Context()))
+	require.NoError(t, r.due.Once(t.Context()))
+	turns := r.bus.turns(t)
+	require.Len(t, turns, 1)
+	assert.Equal(t, recommend.TurnRebuild, turns[0].Kind)
+	assert.Contains(t, turns[0].Reasons, "finished "+idArrival, "what was due while it waited is in the turn")
+}
+
+// A shelf chosen before rebuildVersion was raised is chosen again once: the
+// record of the build before carries the fingerprint of the declaration
+// alone.
+func TestAShelfOfAnEarlierRebuildVersionIsBuiltAgainOnce(t *testing.T) {
+	r := dueNew(t)
+	require.NoError(t, r.feed.Once(t.Context()))
+	require.NoError(t, r.due.Once(t.Context()))
+	turns := r.bus.turns(t)
+	require.Len(t, turns, 1)
+
+	// The record as the build before this one wrote it.
+	key := "due." + strconv.FormatInt(owner, 10)
+	e, err := r.sig.Get(t.Context(), key)
+	require.NoError(t, err)
+	var rec map[string]any
+	require.NoError(t, json.Unmarshal(e.Value, &rec))
+	b, err := json.Marshal(turns[0].Collections)
+	require.NoError(t, err)
+	sum := sha256.Sum256(b)
+	require.NotEqual(t, hex.EncodeToString(sum[:8]), rec["spec"])
+	rec["spec"] = hex.EncodeToString(sum[:8])
+	b, err = json.Marshal(rec)
+	require.NoError(t, err)
+	_, err = r.sig.Put(t.Context(), key, b)
+	require.NoError(t, err)
+
+	again := r.newDue()
+	require.NoError(t, again.Once(t.Context()))
+	turns = r.bus.turns(t)
+	require.Len(t, turns, 2)
+	assert.Equal(t, recommend.TurnRebuild, turns[1].Kind)
+	require.NoError(t, again.Once(t.Context()))
+	assert.Len(t, r.bus.turns(t), 2, "once")
 }

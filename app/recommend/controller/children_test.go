@@ -33,6 +33,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
+	catalogac "github.com/mediactl/clustarr/api/applyconfiguration/catalog/v1alpha1"
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 	clustarrv1 "github.com/mediactl/clustarr/api/clustarr/v1alpha1"
 	"github.com/mediactl/clustarr/app/recommend/controller"
@@ -184,7 +185,7 @@ func TestEachRowIsACollectionOfItsOwnLabelledForItsPerson(t *testing.T) {
 	kids := r.children(t)
 	require.Len(t, kids, len(rs))
 	label := recommend.RowLabel(owner)
-	assert.Equal(t, fmt.Sprintf("clustarr-rec-%d", owner), label)
+	assert.Equal(t, fmt.Sprintf("Clustarr-rec-%d", owner), label)
 	byName := map[string]catalogv1.PlexCollection{}
 	for _, k := range kids {
 		byName[k.Name] = k
@@ -353,4 +354,33 @@ func TestACollectionOfNoOnePersonHasNoLabelAndOneThatHadLosesIt(t *testing.T) {
 	for _, k := range r.children(t) {
 		assert.Empty(t, k.Spec.Labels)
 	}
+}
+
+// A label made before 2026-12-16 began with a small letter, which Plex kept
+// with a capital: the keeper writes the one form Plex keeps in its place,
+// and still knows the older one for a row label when it is to go.
+func TestALabelOfTheOlderFormIsReplacedAndIsStillKnownForARowLabel(t *testing.T) {
+	r := childrenNew(t, 4, 0)
+	rs := childrenRows(t, 4)
+	older := fmt.Sprintf("clustarr-rec-%d", owner)
+	require.True(t, recommend.IsRowLabel(older))
+	require.True(t, recommend.IsRowLabel(recommend.RowLabel(owner)))
+	require.False(t, recommend.IsRowLabel("by-hand"))
+	put := func() {
+		pc := r.declared(t)
+		_, err := k8s.Apply(t.Context(), r.client, k8s.ManagerCatalogRecommendRows,
+			catalogac.PlexCollection(pc.Name, pc.Namespace).WithSpec(catalogac.PlexCollectionSpec().WithLabels(older)))
+		require.NoError(t, err)
+		require.Equal(t, []string{older}, r.declared(t).Spec.Labels)
+	}
+
+	put()
+	r.answerRows(t, owner, rs)
+	require.NoError(t, r.keeper.Once(t.Context()))
+	assert.Equal(t, []string{recommend.RowLabel(owner)}, r.declared(t).Spec.Labels, "the form Plex keeps, alone")
+
+	put()
+	r.answerRows(t, 0, rs)
+	require.NoError(t, r.keeper.Once(t.Context()))
+	assert.Empty(t, r.declared(t).Spec.Labels, "the older form goes with the person")
 }

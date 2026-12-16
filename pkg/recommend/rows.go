@@ -17,7 +17,10 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 package recommend
 
-import "strconv"
+import (
+	"strconv"
+	"strings"
+)
 
 // RowKind is which of a person's rows a row is (the recommender design,
 // 2026-12-16, §5).
@@ -62,10 +65,23 @@ const MinRowPicks = 4
 // MaxRows is the most rows a declared collection may ask for (§5.10).
 const MaxRows = 10
 
+// RowLabelPrefix starts every label RowLabel makes. Compare it without
+// regard to case: a label made before 2026-12-16 began "clustarr-rec-".
+const RowLabelPrefix = "Clustarr-rec-"
+
 // RowLabel is the Plex label every row of account's carries, which every
-// other person's share excludes (§5.10).
+// other person's share excludes (§5.10). It is written as Plex keeps a
+// label, its first letter a capital (talos, 2026-12-16: "clustarr-rec-N"
+// was put on a collection and Plex held "Clustarr-rec-N"), so the
+// collection's label and a share's label! are one string, whatever Plex
+// makes of case when it compares them.
 func RowLabel(account int64) string {
-	return "clustarr-rec-" + strconv.FormatInt(account, 10)
+	return RowLabelPrefix + strconv.FormatInt(account, 10)
+}
+
+// IsRowLabel is whether label is one RowLabel made, of any account.
+func IsRowLabel(label string) bool {
+	return len(label) > len(RowLabelPrefix) && strings.EqualFold(label[:len(RowLabelPrefix)], RowLabelPrefix)
 }
 
 // Declared is one recommended PlexCollection as the recommend agent needs
