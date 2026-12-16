@@ -33,6 +33,12 @@ MetadataProvider name; the relay below is no longer used by clustarr.
   (`allLibraries`, `librarySectionIds`, `settings`), as plex.tv's web client
   does. The write starts from the settings it read, so a setting clustarr
   does not hold (subtitle admin, the retired channels flag) is kept.
+  **Every library is an empty `librarySectionIds`, and `allLibraries` is
+  not sent (2026-12-16).** plex.tv keeps a share as all libraries when no
+  section is named and as a list otherwise; every section id beside
+  `"allLibraries": true` was kept as a list (talos: a share that read all
+  libraries read the four listed after its first update). The web client
+  posts `settings` and `librarySectionIds` alone, `[]` for "All Libraries".
 - **Live TV** is plex.tv's `allowTuners`. plex.tv keeps it for members of the
   owner's Plex Home alone; for anyone else it stays off.
 - **A write plex.tv does not keep:** the share is re-read after a write; if

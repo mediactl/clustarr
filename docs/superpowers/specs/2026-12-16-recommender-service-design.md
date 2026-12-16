@@ -1719,6 +1719,41 @@ What it shows, in order:
 What it cannot show is Plex hiding a labelled collection from that share:
 there is no Plex on the rig. That is 17.2's reading.
 
+**With a member of the owner's Plex Home (§18; 2026-12-16, 287 s, images
+built from 15efa1799).** The same scenario also holds a member: plex.tv's
+fixture lists a user with a name, no username, `home` and a share of every
+library with Live TV at level 2.
+
+9. A PlexUser with `home: true` and the member's name reads Active by that
+   name, with the member's plex.tv id and `status.home`.
+10. The member played one Valley film: the feed writes its signals under
+    the name the Home gives it, managed and not the owner.
+11. A second PlexCollection, `recommended: {limit: 4, rows: 1, users:
+    [<the member's name>]}`, is filled from a turn of the member's own: the
+    picks are the member's account's, the film it played is not among
+    them, and the collection is labelled `Clustarr-rec-5151` alone. In the
+    run read, the owner's Top picks were three films the owner had not
+    played and the member's three the member had not, two of them the
+    owner's plays.
+12. The friend's PlexUser excludes both labels and the member's the
+    owner's alone; plex.tv was told on the member's share with
+    `label!=Clustarr-rec-1`, never the member's own label, and
+    `"allowTuners":2`; nothing invited the member and nothing removed its
+    share.
+
+Each rule of §18 was falsified in the unit tests over the same fake; the
+scenario's member half was run once and not falsified on the rig.
+
+**The whole suite on the rig is not green** (one run, 2026-12-16, 43
+minutes: 25 passed, 17 failed, 3 skipped). This scenario was one of the
+seventeen: it asserted `status.filesMatched` when the scan was Completed,
+and a scan is Completed when its walk is, with the manager still recording
+what the walk observed (2 of 21 by then). It now asks the scan for what the
+walk saw and the files for being recorded, and passes alone. Of the others:
+the rig's pods reach the Internet, one scenario names a Deployment that no
+longer exists, and one found its film owned by a Movie an earlier failed
+run left; thirteen were not diagnosed.
+
 It was not falsified by reverting production code on the rig. It failed
 three times before it passed, each time for a reason worth keeping:
 
@@ -1805,8 +1840,54 @@ share is brought to a spec by the call a friend's is.
 - Two people one name answers to (a friend's username and a member's Home
   name) are nobody for a collection that names it.
 
-**As built.** Unit-tested with the fake plex.tv (`sharingtest`); as of this
-entry not rolled, and no kind scenario holds a member.
+**On talos (2026-12-16; Helm rev 886, manager and ui `sha-7a588d6`, the
+PlexUser CRD applied by hand; then rev 888, the manager on `sha-15efa17`).**
+One member was declared: a PlexUser with `home: true` and the share plex.tv
+held for it (every library, downloads, Live TV), and a PlexCollection with
+`recommended: {limit: 20, rows: 1, users: [<the member's Home name>]}` and
+`visibility: {home: false, friendsHome: true, libraryRecommended: false}`.
+
+| When (UTC) | What was read |
+| --- | --- |
+| 22:16:13 | the PlexUser is created |
+| 22:16:19 | Active, found by its Home name, `status.home`; plex.tv holds `label!=<the owner's label>` on its movie and TV filters, `allowTuners` still 2, `allowSync` still on |
+| 22:16:30 | the feed rebuilt the member's signals: managed, its Home name as the username, 17 entries |
+| 22:17:57 | the collection is declared |
+| 22:20:58 | the member's turn is published (after the catalog pass of the new process, 22:19:06) |
+| 22:23:09 | the friend's share excludes both labels, the member's the owner's alone |
+| 22:23:48 | the agent wrote 18 picks for the member's account |
+| 22:25 | the collection holds 18 members and the member's label, and Plex has it |
+
+Read on the Plex server with each person's own token:
+
+| As | Collections in Movies | The owner's collection | The member's collection |
+| --- | --- | --- | --- |
+| the owner | 44 | listed, on the library's Recommended tab | listed in the Collections tab; on no Home or Recommended tab of the owner's |
+| the member | 43 | not listed; `GET` by its key answers 404 | listed, on the member's Home, 18 films |
+| the friend | 42 | not listed; 404 | not listed; 404 |
+
+The two collections hold 20 and 18 films and share 2.
+
+**What the roll showed: a share of every library names no section to
+plex.tv.** The member's share read `allLibraries: true` before the first
+update and `false` after it, with the same four libraries listed: the
+update sent every section id beside `"allLibraries": true`, and plex.tv
+keeps a list as a list whatever that key says. The friend's share had read
+so since 2026-12-08 ("plex.tv keeps the libraries ... other than the spec
+states"). plex.tv's web client (app.plex.tv 4.163.0) posts two keys,
+`settings` and `librarySectionIds`; its "All Libraries" checkbox sets the
+list to `[]`, and it updates a share when the list is not empty or all
+libraries is checked, and deletes it otherwise. `UpdateShare` now sends
+that (15efa1799), and `sharingtest`'s plex.tv, which had kept whatever
+`allLibraries` it was sent, keeps what plex.tv keeps. At rev 888 both
+shares read `allLibraries: true` with their filters as they were, and the
+member's PlexUser reads Synced. An invite still names every section (the
+v1 path, not read live); the first sync of the accepted share brings it to
+every library.
+
+Not done: the Home's two other members have no PlexUser, so they get no
+rows and see everyone's; one of them is held to content ratings, which a
+PlexUser for it must state exactly as plex.tv holds them.
 
 Still to settle: a film finished yesterday reads as class "seen", not
 "watched", because one finish at 0.4 confidence fades under the 0.4 line at
