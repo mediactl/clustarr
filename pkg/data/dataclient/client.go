@@ -124,6 +124,9 @@ type Client struct {
 	PlexUsers       pb.PlexUserServiceClient
 	PlexInvites     pb.PlexInviteServiceClient
 	PlexSharings    pb.PlexSharingServiceClient
+	// PlexServers and PlexLibraries are read only (ADR-0032).
+	PlexServers   pb.PlexServerServiceClient
+	PlexLibraries pb.PlexLibraryServiceClient
 	// Access answers what a plex.tv account may do (the ui's sign-in).
 	Access        pb.AccessServiceClient
 	IptvProviders pb.IptvProviderServiceClient
@@ -210,6 +213,8 @@ func Dial(target string, o Options) (*Client, error) {
 		PlexUsers:          pb.NewPlexUserServiceClient(conn),
 		PlexInvites:        pb.NewPlexInviteServiceClient(conn),
 		PlexSharings:       pb.NewPlexSharingServiceClient(conn),
+		PlexServers:        pb.NewPlexServerServiceClient(conn),
+		PlexLibraries:      pb.NewPlexLibraryServiceClient(conn),
 		Access:             pb.NewAccessServiceClient(conn),
 		IptvProviders:      pb.NewIptvProviderServiceClient(conn),
 		IptvChannels:       pb.NewIptvChannelServiceClient(conn),

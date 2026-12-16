@@ -1025,8 +1025,10 @@ writes both kinds' status from the answer; deleting the PlexServer releases
 the server to the chart's values. The old `PlexLibrary` struct of PlexSharing
 is `PlexSharedLibrary` (JSON unchanged). The cluster-plex half (the route, the
 stored declaration, every pod holding the declared preferences, the
-provisioner's plan and refused providers) is in cluster-plex. Owed: the ui's
-read-only Plex section, the kind proof, and the talos cutover (CRDs by hand,
+provisioner's plan and refused providers) is in cluster-plex. The ui reads
+both kinds through the data service (`PlexServerService`, `PlexLibraryService`,
+read only) and shows them at `/settings/plex`, Settings' first group. Owed:
+the kind proof, and the talos cutover (CRDs by hand,
 a paused PlexServer plus four PlexLibraries in resources.yaml, read the plan,
 unpause, drop the values keys). Record:
 `docs/superpowers/specs/2026-12-16-plex-configuration-resources-design.md`.

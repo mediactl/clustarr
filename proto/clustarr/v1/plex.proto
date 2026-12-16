@@ -85,6 +85,20 @@ service PlexSharingService {
   rpc DeletePlexSharing(DeletePlexSharingRequest) returns (DeletePlexSharingResponse);
 }
 
+// PlexServerService is the Plex server's settings as clustarr declares them
+// (ADR-0032): the one PlexServer, named plex. The ui reads it; its state is
+// the manager's, from cluster-plex's answer.
+service PlexServerService {
+  rpc GetPlexServer(GetPlexServerRequest) returns (PlexServer);
+  rpc ListPlexServers(ListPlexServersRequest) returns (ListPlexServersResponse);
+}
+
+// PlexLibraryService is the Plex libraries clustarr declares (ADR-0032).
+service PlexLibraryService {
+  rpc GetPlexLibrary(GetPlexLibraryRequest) returns (PlexLibrary);
+  rpc ListPlexLibraries(ListPlexLibrariesRequest) returns (ListPlexLibrariesResponse);
+}
+
 enum PlexItemType {
   PLEX_ITEM_TYPE_UNSPECIFIED = 0;
   PLEX_ITEM_TYPE_MOVIE = 1;
@@ -508,9 +522,9 @@ message PlexServerIdentity {
   string machine_identifier = 2;
 }
 
-// PlexLibrary is one of the server's libraries, with the content ratings
-// and labels its items carry.
-message PlexLibrary {
+// PlexSharedLibrary is one of the server's libraries as the sharing sees
+// it, with the content ratings and labels its items carry.
+message PlexSharedLibrary {
   string key = 1;
   int64 id = 2;
   string title = 3;
@@ -535,7 +549,7 @@ message PlexSharingState {
   int64 observed_generation = 1;
   PlexServerIdentity server = 2;
   string owner = 3;
-  repeated PlexLibrary libraries = 4;
+  repeated PlexSharedLibrary libraries = 4;
   repeated PlexUnmanagedUser unmanaged = 5;
   google.protobuf.Timestamp last_synced_at = 6;
   repeated Condition conditions = 7;
@@ -611,3 +625,113 @@ message DeletePlexSharingRequest {
   string id = 1;
 }
 message DeletePlexSharingResponse {}
+
+// PlexHourWindow is a window of the day by whole hours, start to end.
+message PlexHourWindow {
+  int32 start_hour = 1;
+  int32 end_hour = 2;
+}
+
+// PlexServer is the Plex server's settings (ADR-0032).
+message PlexServer {
+  string id = 1;
+  // paused asks cluster-plex for the plan only: nothing is applied.
+  bool paused = 2;
+  string friendly_name = 3;
+  optional bool debug_logging = 4;
+  PlexHourWindow maintenance_window = 5;
+  // lan_networks are the CIDRs Plex treats as the local network.
+  repeated string lan_networks = 6;
+
+  // state is output only: the manager's.
+  PlexServerState state = 20;
+  google.protobuf.Timestamp created_at = 30;
+  string version = 31;
+  int64 generation = 32;
+}
+
+// PlexProviderState is a metadata provider as cluster-plex answered it.
+message PlexProviderState {
+  string uri = 1;
+  string identifier = 2;
+  // state is Registered or Refused.
+  string state = 3;
+  string message = 4;
+}
+
+message PlexServerState {
+  int64 observed_generation = 1;
+  // source is what cluster-plex applies: Declared or Values.
+  string source = 2;
+  string declaration_hash = 3;
+  // leader is the pod that answered.
+  string leader = 4;
+  repeated PlexProviderState providers = 5;
+  // plan is what a pass would do, while paused.
+  repeated string plan = 6;
+  // undeclared are Plex's sections no library declares.
+  repeated string undeclared = 7;
+  google.protobuf.Timestamp last_applied_at = 8;
+  repeated Condition conditions = 9;
+}
+
+// PlexLibrarySettings are a library's own settings.
+message PlexLibrarySettings {
+  optional bool season_titles = 1;
+}
+
+// PlexLibrary is one library clustarr declares to Plex (ADR-0032).
+message PlexLibrary {
+  string id = 1;
+  string title = 2;
+  repeated string former_titles = 3;
+  // type is Movie, Show or Music.
+  string type = 4;
+  // mode is Projected or Native.
+  string mode = 5;
+  // agent is Clustarr, PlexMovie, PlexTVSeries, PlexMusic or PlexMusicNFO.
+  string agent = 6;
+  string language = 7;
+  // root_folder_refs name the RootFolders whose paths are its folders.
+  repeated string root_folder_refs = 8;
+  bool switch_agent = 9;
+  PlexLibrarySettings settings = 10;
+
+  // state is output only: the manager's.
+  PlexLibraryState state = 20;
+  google.protobuf.Timestamp created_at = 30;
+  string version = 31;
+  int64 generation = 32;
+}
+
+message PlexLibraryState {
+  int64 observed_generation = 1;
+  string section_key = 2;
+  string agent = 3;
+  repeated string locations = 4;
+  repeated Condition conditions = 5;
+}
+
+message GetPlexServerRequest {
+  string id = 1;
+}
+message ListPlexServersRequest {
+  int32 page_size = 1;
+  string page_token = 2;
+}
+message ListPlexServersResponse {
+  repeated PlexServer plex_servers = 1;
+  string next_page_token = 2;
+}
+
+message GetPlexLibraryRequest {
+  string id = 1;
+}
+message ListPlexLibrariesRequest {
+  int32 page_size = 1;
+  string page_token = 2;
+}
+message ListPlexLibrariesResponse {
+  repeated PlexLibrary plex_libraries = 1;
+  string next_page_token = 2;
+}

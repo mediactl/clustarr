@@ -1392,3 +1392,295 @@ var PlexSharingService_ServiceDesc = grpc.ServiceDesc{
 	Streams:  []grpc.StreamDesc{},
 	Metadata: "clustarr/v1/plex.proto",
 }
+
+const (
+	PlexServerService_GetPlexServer_FullMethodName   = "/clustarr.v1.PlexServerService/GetPlexServer"
+	PlexServerService_ListPlexServers_FullMethodName = "/clustarr.v1.PlexServerService/ListPlexServers"
+)
+
+// PlexServerServiceClient is the client API for PlexServerService service.
+//
+// For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
+//
+// PlexServerService is the Plex server's settings as clustarr declares them
+// (ADR-0032): the one PlexServer, named plex. The ui reads it; its state is
+// the manager's, from cluster-plex's answer.
+type PlexServerServiceClient interface {
+	GetPlexServer(ctx context.Context, in *GetPlexServerRequest, opts ...grpc.CallOption) (*PlexServer, error)
+	ListPlexServers(ctx context.Context, in *ListPlexServersRequest, opts ...grpc.CallOption) (*ListPlexServersResponse, error)
+}
+
+type plexServerServiceClient struct {
+	cc grpc.ClientConnInterface
+}
+
+func NewPlexServerServiceClient(cc grpc.ClientConnInterface) PlexServerServiceClient {
+	return &plexServerServiceClient{cc}
+}
+
+func (c *plexServerServiceClient) GetPlexServer(ctx context.Context, in *GetPlexServerRequest, opts ...grpc.CallOption) (*PlexServer, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(PlexServer)
+	err := c.cc.Invoke(ctx, PlexServerService_GetPlexServer_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *plexServerServiceClient) ListPlexServers(ctx context.Context, in *ListPlexServersRequest, opts ...grpc.CallOption) (*ListPlexServersResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ListPlexServersResponse)
+	err := c.cc.Invoke(ctx, PlexServerService_ListPlexServers_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// PlexServerServiceServer is the server API for PlexServerService service.
+// All implementations must embed UnimplementedPlexServerServiceServer
+// for forward compatibility.
+//
+// PlexServerService is the Plex server's settings as clustarr declares them
+// (ADR-0032): the one PlexServer, named plex. The ui reads it; its state is
+// the manager's, from cluster-plex's answer.
+type PlexServerServiceServer interface {
+	GetPlexServer(context.Context, *GetPlexServerRequest) (*PlexServer, error)
+	ListPlexServers(context.Context, *ListPlexServersRequest) (*ListPlexServersResponse, error)
+	mustEmbedUnimplementedPlexServerServiceServer()
+}
+
+// UnimplementedPlexServerServiceServer must be embedded to have
+// forward compatible implementations.
+//
+// NOTE: this should be embedded by value instead of pointer to avoid a nil
+// pointer dereference when methods are called.
+type UnimplementedPlexServerServiceServer struct{}
+
+func (UnimplementedPlexServerServiceServer) GetPlexServer(context.Context, *GetPlexServerRequest) (*PlexServer, error) {
+	return nil, status.Error(codes.Unimplemented, "method GetPlexServer not implemented")
+}
+func (UnimplementedPlexServerServiceServer) ListPlexServers(context.Context, *ListPlexServersRequest) (*ListPlexServersResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ListPlexServers not implemented")
+}
+func (UnimplementedPlexServerServiceServer) mustEmbedUnimplementedPlexServerServiceServer() {}
+func (UnimplementedPlexServerServiceServer) testEmbeddedByValue()                           {}
+
+// UnsafePlexServerServiceServer may be embedded to opt out of forward compatibility for this service.
+// Use of this interface is not recommended, as added methods to PlexServerServiceServer will
+// result in compilation errors.
+type UnsafePlexServerServiceServer interface {
+	mustEmbedUnimplementedPlexServerServiceServer()
+}
+
+func RegisterPlexServerServiceServer(s grpc.ServiceRegistrar, srv PlexServerServiceServer) {
+	// If the following call panics, it indicates UnimplementedPlexServerServiceServer was
+	// embedded by pointer and is nil.  This will cause panics if an
+	// unimplemented method is ever invoked, so we test this at initialization
+	// time to prevent it from happening at runtime later due to I/O.
+	if t, ok := srv.(interface{ testEmbeddedByValue() }); ok {
+		t.testEmbeddedByValue()
+	}
+	s.RegisterService(&PlexServerService_ServiceDesc, srv)
+}
+
+func _PlexServerService_GetPlexServer_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(GetPlexServerRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(PlexServerServiceServer).GetPlexServer(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: PlexServerService_GetPlexServer_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(PlexServerServiceServer).GetPlexServer(ctx, req.(*GetPlexServerRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _PlexServerService_ListPlexServers_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ListPlexServersRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(PlexServerServiceServer).ListPlexServers(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: PlexServerService_ListPlexServers_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(PlexServerServiceServer).ListPlexServers(ctx, req.(*ListPlexServersRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+// PlexServerService_ServiceDesc is the grpc.ServiceDesc for PlexServerService service.
+// It's only intended for direct use with grpc.RegisterService,
+// and not to be introspected or modified (even as a copy)
+var PlexServerService_ServiceDesc = grpc.ServiceDesc{
+	ServiceName: "clustarr.v1.PlexServerService",
+	HandlerType: (*PlexServerServiceServer)(nil),
+	Methods: []grpc.MethodDesc{
+		{
+			MethodName: "GetPlexServer",
+			Handler:    _PlexServerService_GetPlexServer_Handler,
+		},
+		{
+			MethodName: "ListPlexServers",
+			Handler:    _PlexServerService_ListPlexServers_Handler,
+		},
+	},
+	Streams:  []grpc.StreamDesc{},
+	Metadata: "clustarr/v1/plex.proto",
+}
+
+const (
+	PlexLibraryService_GetPlexLibrary_FullMethodName    = "/clustarr.v1.PlexLibraryService/GetPlexLibrary"
+	PlexLibraryService_ListPlexLibraries_FullMethodName = "/clustarr.v1.PlexLibraryService/ListPlexLibraries"
+)
+
+// PlexLibraryServiceClient is the client API for PlexLibraryService service.
+//
+// For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
+//
+// PlexLibraryService is the Plex libraries clustarr declares (ADR-0032).
+type PlexLibraryServiceClient interface {
+	GetPlexLibrary(ctx context.Context, in *GetPlexLibraryRequest, opts ...grpc.CallOption) (*PlexLibrary, error)
+	ListPlexLibraries(ctx context.Context, in *ListPlexLibrariesRequest, opts ...grpc.CallOption) (*ListPlexLibrariesResponse, error)
+}
+
+type plexLibraryServiceClient struct {
+	cc grpc.ClientConnInterface
+}
+
+func NewPlexLibraryServiceClient(cc grpc.ClientConnInterface) PlexLibraryServiceClient {
+	return &plexLibraryServiceClient{cc}
+}
+
+func (c *plexLibraryServiceClient) GetPlexLibrary(ctx context.Context, in *GetPlexLibraryRequest, opts ...grpc.CallOption) (*PlexLibrary, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(PlexLibrary)
+	err := c.cc.Invoke(ctx, PlexLibraryService_GetPlexLibrary_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *plexLibraryServiceClient) ListPlexLibraries(ctx context.Context, in *ListPlexLibrariesRequest, opts ...grpc.CallOption) (*ListPlexLibrariesResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ListPlexLibrariesResponse)
+	err := c.cc.Invoke(ctx, PlexLibraryService_ListPlexLibraries_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// PlexLibraryServiceServer is the server API for PlexLibraryService service.
+// All implementations must embed UnimplementedPlexLibraryServiceServer
+// for forward compatibility.
+//
+// PlexLibraryService is the Plex libraries clustarr declares (ADR-0032).
+type PlexLibraryServiceServer interface {
+	GetPlexLibrary(context.Context, *GetPlexLibraryRequest) (*PlexLibrary, error)
+	ListPlexLibraries(context.Context, *ListPlexLibrariesRequest) (*ListPlexLibrariesResponse, error)
+	mustEmbedUnimplementedPlexLibraryServiceServer()
+}
+
+// UnimplementedPlexLibraryServiceServer must be embedded to have
+// forward compatible implementations.
+//
+// NOTE: this should be embedded by value instead of pointer to avoid a nil
+// pointer dereference when methods are called.
+type UnimplementedPlexLibraryServiceServer struct{}
+
+func (UnimplementedPlexLibraryServiceServer) GetPlexLibrary(context.Context, *GetPlexLibraryRequest) (*PlexLibrary, error) {
+	return nil, status.Error(codes.Unimplemented, "method GetPlexLibrary not implemented")
+}
+func (UnimplementedPlexLibraryServiceServer) ListPlexLibraries(context.Context, *ListPlexLibrariesRequest) (*ListPlexLibrariesResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ListPlexLibraries not implemented")
+}
+func (UnimplementedPlexLibraryServiceServer) mustEmbedUnimplementedPlexLibraryServiceServer() {}
+func (UnimplementedPlexLibraryServiceServer) testEmbeddedByValue()                            {}
+
+// UnsafePlexLibraryServiceServer may be embedded to opt out of forward compatibility for this service.
+// Use of this interface is not recommended, as added methods to PlexLibraryServiceServer will
+// result in compilation errors.
+type UnsafePlexLibraryServiceServer interface {
+	mustEmbedUnimplementedPlexLibraryServiceServer()
+}
+
+func RegisterPlexLibraryServiceServer(s grpc.ServiceRegistrar, srv PlexLibraryServiceServer) {
+	// If the following call panics, it indicates UnimplementedPlexLibraryServiceServer was
+	// embedded by pointer and is nil.  This will cause panics if an
+	// unimplemented method is ever invoked, so we test this at initialization
+	// time to prevent it from happening at runtime later due to I/O.
+	if t, ok := srv.(interface{ testEmbeddedByValue() }); ok {
+		t.testEmbeddedByValue()
+	}
+	s.RegisterService(&PlexLibraryService_ServiceDesc, srv)
+}
+
+func _PlexLibraryService_GetPlexLibrary_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(GetPlexLibraryRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(PlexLibraryServiceServer).GetPlexLibrary(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: PlexLibraryService_GetPlexLibrary_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(PlexLibraryServiceServer).GetPlexLibrary(ctx, req.(*GetPlexLibraryRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _PlexLibraryService_ListPlexLibraries_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ListPlexLibrariesRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(PlexLibraryServiceServer).ListPlexLibraries(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: PlexLibraryService_ListPlexLibraries_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(PlexLibraryServiceServer).ListPlexLibraries(ctx, req.(*ListPlexLibrariesRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+// PlexLibraryService_ServiceDesc is the grpc.ServiceDesc for PlexLibraryService service.
+// It's only intended for direct use with grpc.RegisterService,
+// and not to be introspected or modified (even as a copy)
+var PlexLibraryService_ServiceDesc = grpc.ServiceDesc{
+	ServiceName: "clustarr.v1.PlexLibraryService",
+	HandlerType: (*PlexLibraryServiceServer)(nil),
+	Methods: []grpc.MethodDesc{
+		{
+			MethodName: "GetPlexLibrary",
+			Handler:    _PlexLibraryService_GetPlexLibrary_Handler,
+		},
+		{
+			MethodName: "ListPlexLibraries",
+			Handler:    _PlexLibraryService_ListPlexLibraries_Handler,
+		},
+	},
+	Streams:  []grpc.StreamDesc{},
+	Metadata: "clustarr/v1/plex.proto",
+}

@@ -65,6 +65,13 @@ func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
 	if p, ok := principalOf(ctx); ok {
 		lists.Account = p.Username
 	}
+	if s.opts.Data != nil {
+		if plex, err := s.plexConfig(ctx); err != nil {
+			logging.FromContext(ctx).WarnContext(ctx, "read the Plex configuration for Settings", "err", err)
+		} else {
+			lists.Plex = &plex
+		}
+	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	if err := views.Settings(lists).Render(ctx, w); err != nil {
 		logging.FromContext(ctx).Error("render settings page", "err", err)
