@@ -1011,7 +1011,8 @@ the import agent. A PlexCollection `spec.recommended` (users, prompt, limit,
 url/model) has its `spec.members` chosen by the recommend agent and applied
 by the manager under `catalog-recommend`. Similar artists (ListenBrainz) and
 authors (Audnexus) are on the extended documents for music and book lists
-later. **Not on kind, not rolled.** Record:
+later. **LIVE on talos** 2026-12-16 12:07Z (chart 0.6.37, Helm rev 869, sha-23b8da1;
+the first history pass wrote two people at 12:09Z); **not on kind**. Record:
 `docs/superpowers/specs/2026-12-16-recommendations-design.md`, §14.
 
 **Nothing is finished until it is proven end to end on a kind cluster.** Every
