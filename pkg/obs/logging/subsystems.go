@@ -69,6 +69,7 @@ var Subsystems = []string{
 	"grab.engine.progress",
 	"grab.engine.report",
 	"grab.torrent.anacrolix",
+	"import.collection",
 	"import.fileimport",
 	"import.importexclusion",
 	"import.importlist",

@@ -3034,6 +3034,9 @@ var schemaYAML = typed.YAMLObject(`types:
       type:
         scalar: boolean
       default: true
+    - name: collection
+      type:
+        namedType: com.github.mediactl.clustarr.api.catalog.v1alpha1.ListCollection
     - name: custom
       type:
         namedType: com.github.mediactl.clustarr.api.catalog.v1alpha1.CustomList
@@ -3068,6 +3071,9 @@ var schemaYAML = typed.YAMLObject(`types:
     - name: plex
       type:
         namedType: com.github.mediactl.clustarr.api.catalog.v1alpha1.PlexWatchlist
+    - name: recommendations
+      type:
+        namedType: com.github.mediactl.clustarr.api.catalog.v1alpha1.RecommendationsList
     - name: refreshInterval
       type:
         namedType: io.k8s.apimachinery.pkg.apis.meta.v1.Duration
@@ -3439,6 +3445,18 @@ var schemaYAML = typed.YAMLObject(`types:
     - name: url
       type:
         scalar: string
+- name: com.github.mediactl.clustarr.api.catalog.v1alpha1.ListCollection
+  map:
+    fields:
+    - name: summary
+      type:
+        scalar: string
+    - name: title
+      type:
+        scalar: string
+    - name: visibility
+      type:
+        namedType: com.github.mediactl.clustarr.api.catalog.v1alpha1.PlexVisibility
 - name: com.github.mediactl.clustarr.api.catalog.v1alpha1.ListDefaults
   map:
     fields:
@@ -5548,6 +5566,19 @@ var schemaYAML = typed.YAMLObject(`types:
         scalar: numeric
 - name: com.github.mediactl.clustarr.api.catalog.v1alpha1.RatingSource
   scalar: string
+- name: com.github.mediactl.clustarr.api.catalog.v1alpha1.RecommendationsList
+  map:
+    fields:
+    - name: top
+      type:
+        scalar: numeric
+      default: 3
+    - name: users
+      type:
+        list:
+          elementType:
+            scalar: string
+          elementRelationship: associative
 - name: com.github.mediactl.clustarr.api.catalog.v1alpha1.RecycleBin
   map:
     fields:

@@ -19,6 +19,7 @@ package clustarr.v1;
 
 import "clustarr/v1/common.proto";
 import "clustarr/v1/movie.proto";
+import "clustarr/v1/plex.proto";
 import "clustarr/v1/series.proto";
 import "google/protobuf/duration.proto";
 import "google/protobuf/field_mask.proto";
@@ -142,6 +143,25 @@ message LetterboxdList {
   string url = 1;
 }
 
+// RecommendationsList adds what the recommendations engine picked for the
+// Plex server's people that the library lacks: each one's best top picks
+// of each kind, less what they dismissed.
+message RecommendationsList {
+  // users are the plex.tv usernames whose picks it adds; empty is
+  // everyone's.
+  repeated string users = 1;
+  int32 top = 2;
+}
+
+// ImportListCollection keeps a Plex collection of the list's titles that
+// are in the library, in each section that holds them.
+message ImportListCollection {
+  // title is the collection's title; empty is the list's name.
+  string title = 1;
+  string summary = 2;
+  PlexVisibility visibility = 3;
+}
+
 // AppList is the library of another media manager, read over its API.
 message AppList {
   string base_url = 1;
@@ -200,7 +220,7 @@ message DeviceAuth {
 
 // ImportList adds to the library what a list elsewhere names. It reads one
 // source: the one of trakt, plex, tmdb, mdblist, steven_lu, imdb_csv,
-// custom, arr and letterboxd that is set.
+// custom, arr, letterboxd and recommendations that is set.
 message ImportList {
   string id = 1;
   // kinds are the kinds of item it adds: "movie", "series", ...
@@ -224,6 +244,9 @@ message ImportList {
   // libraries route what the list adds per library, over defaults.
   ImportListLibraries libraries = 18;
   LetterboxdList letterboxd = 19;
+  RecommendationsList recommendations = 20;
+  // collection keeps a Plex collection of what the list names.
+  ImportListCollection collection = 21;
 
   // state is output only.
   ImportListState state = 40;

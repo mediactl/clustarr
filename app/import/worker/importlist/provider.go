@@ -38,6 +38,7 @@ import (
 	"github.com/mediactl/clustarr/pkg/importlist/imdbcsv"
 	"github.com/mediactl/clustarr/pkg/importlist/letterboxd"
 	"github.com/mediactl/clustarr/pkg/importlist/mdblist"
+	"github.com/mediactl/clustarr/pkg/importlist/picks"
 	"github.com/mediactl/clustarr/pkg/importlist/plex"
 	"github.com/mediactl/clustarr/pkg/importlist/stevenlu"
 	"github.com/mediactl/clustarr/pkg/importlist/tmdb"
@@ -107,6 +108,10 @@ type ProviderOptions struct {
 
 	// LetterboxdBaseURL overrides letterboxd.com, for tests.
 	LetterboxdBaseURL string
+
+	// Recommendations are the people's picks a recommendations list reads:
+	// clustarr-recommend and clustarr-recommend-dismissed.
+	Recommendations picks.Source
 }
 
 // BuildProvider is pkg/importlist/config.go:112-115's "wiring a Config to a
@@ -248,6 +253,17 @@ func BuildProvider(
 			lbOpts = append(lbOpts, letterboxd.WithBaseURL(opts.LetterboxdBaseURL))
 		}
 		return letterboxd.New(name, pkgimportlist.LetterboxdConfig{URL: spec.Letterboxd.URL}, lbOpts...)
+
+	case spec.Recommendations != nil:
+		if opts.Recommendations == nil {
+			return nil, errors.New("importlist: a recommendations list reads the bus, which this agent has none of")
+		}
+		r := spec.Recommendations
+		list, err := picks.New(name, kind, pkgimportlist.RecommendationsConfig{Users: r.Users, Top: int(r.Top)}, opts.Recommendations)
+		if err != nil {
+			return nil, wrapUnsupportedKind(err, picks.ErrUnsupportedKind)
+		}
+		return list, nil
 
 	default:
 		// pkg/importlist.Config.Validate and the CRD's own CEL rule both

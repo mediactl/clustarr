@@ -34,6 +34,7 @@ import (
 	"github.com/mediactl/clustarr/pkg/metadata"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
 	"github.com/mediactl/clustarr/pkg/obs/tracing"
+	"github.com/mediactl/clustarr/pkg/recommend"
 )
 
 // snapshot fetches every kind il.Spec.Kinds names and returns the listed
@@ -63,6 +64,7 @@ func (w *Worker) snapshot(ctx context.Context, il *catalogv1alpha1.ImportList) s
 	}
 	if w.Bus != nil {
 		opts.LetterboxdStore = kvFilms{kv: w.Bus.KV(events.BucketImportList), key: importliststate.LetterboxdFilmsKey(string(il.UID))}
+		opts.Recommendations = &recommend.Store{Picks: w.Bus.KV(events.BucketRecommend), Dismissed: w.Bus.KV(events.BucketRecommendDismissed)}
 	}
 	var errs []error
 	for _, k := range il.Spec.Kinds {

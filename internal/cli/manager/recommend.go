@@ -25,9 +25,11 @@ import (
 	ctrl "sigs.k8s.io/controller-runtime"
 
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
+	listcollection "github.com/mediactl/clustarr/app/import/controller/importlist/collection"
 	"github.com/mediactl/clustarr/app/recommend/controller"
 	"github.com/mediactl/clustarr/pkg/events"
 	"github.com/mediactl/clustarr/pkg/k8s"
+	"github.com/mediactl/clustarr/pkg/plex/collection"
 	"github.com/mediactl/clustarr/pkg/plex/sharing"
 )
 
@@ -73,7 +75,7 @@ func addRecommend(mgr ctrl.Manager, bus events.Bus, o Options) error {
 		Namespace:  o.Namespace,
 		Picks:      bus.KV(events.BucketRecommend),
 		Dismissed:  bus.KV(events.BucketRecommendDismissed),
-		Plex:       plex,
+		Placer:     &collection.Placer{Plex: plex},
 		Visibility: visibility,
 	}
 	if err := mgr.Add(k8s.LeaderOnly(c.Run)); err != nil {
@@ -100,4 +102,19 @@ func parsePromote(list string) (catalogv1.PlexVisibility, error) {
 		}
 	}
 	return v, nil
+}
+
+// addListCollections registers the keeper of every ImportList's
+// spec.collection (the recommendations design, 2026-12-16, §12). Without
+// --plex-server-url and --plex-token-secret it cannot place a title in a
+// Plex section, keeps no collection and says so for each list that asks.
+func addListCollections(mgr ctrl.Manager, bus events.Bus, o Options) error {
+	r := &listcollection.Reconciler{Client: mgr.GetClient(), Items: bus.KV(events.BucketImportList)}
+	if o.PlexServerURL != "" && o.PlexTokenSecret != "" {
+		r.Placer = &collection.Placer{Plex: &sharing.Server{BaseURL: o.PlexServerURL, Token: plexToken(mgr, o)}}
+	}
+	if err := r.SetupWithManager(mgr); err != nil {
+		return fmt.Errorf("manager: add the import lists' collections: %w", err)
+	}
+	return nil
 }

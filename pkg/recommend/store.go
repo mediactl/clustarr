@@ -22,6 +22,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strconv"
 
 	"github.com/mediactl/clustarr/pkg/events"
 )
@@ -64,6 +65,21 @@ func (s *Store) List(ctx context.Context, account int64) (picks Picks, ok bool, 
 	}
 	picks.Picks = kept
 	return picks, true, nil
+}
+
+// People are the accounts with picks built, in key order.
+func (s *Store) People(ctx context.Context) ([]int64, error) {
+	keys, err := s.Picks.Keys(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("recommend: the people with picks: %w", err)
+	}
+	out := make([]int64, 0, len(keys))
+	for _, k := range keys {
+		if n, err := strconv.ParseInt(k, 10, 64); err == nil && n > 0 {
+			out = append(out, n)
+		}
+	}
+	return out, nil
 }
 
 // Dismiss records that account does not want key recommended again.

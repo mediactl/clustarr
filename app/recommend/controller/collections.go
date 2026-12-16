@@ -19,14 +19,11 @@ package controller
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"strconv"
 	"time"
 
-	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	catalogac "github.com/mediactl/clustarr/api/applyconfiguration/catalog/v1alpha1"
@@ -36,6 +33,7 @@ import (
 	"github.com/mediactl/clustarr/pkg/k8s"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
 	"github.com/mediactl/clustarr/pkg/obs/tracing"
+	"github.com/mediactl/clustarr/pkg/plex/collection"
 	"github.com/mediactl/clustarr/pkg/recommend"
 )
 
@@ -46,12 +44,6 @@ const LabelAccount = "recommend.clustarr.io/account"
 // rewatchAfter is how long the keeper waits to watch clustarr-recommend
 // again after a watch ends without its context.
 const rewatchAfter = 30 * time.Second
-
-// Sections is what the keeper asks the Plex server: the title of the
-// section holding an item, by the guid Plex knows it by.
-type Sections interface {
-	Section(ctx context.Context, guid string) (string, error)
-}
 
 // Collections keeps each person's "Recommended for <name>" PlexCollections
 // (the recommendations design, 2026-12-16): the picks the model made for
@@ -70,7 +62,8 @@ type Collections struct {
 	// clustarr-recommend-dismissed, whose titles leave a collection too.
 	Picks     events.KV
 	Dismissed events.KV
-	Plex      Sections
+	// Placer finds the Plex section of each title.
+	Placer *collection.Placer
 	// Visibility is where each collection is promoted.
 	Visibility catalogv1.PlexVisibility
 }
@@ -102,12 +95,6 @@ func (c *Collections) Run(ctx context.Context) error {
 	}
 }
 
-// shelf is one collection: a section's movies or shows.
-type shelf struct {
-	section  string
-	itemType catalogv1.PlexItemType
-}
-
 // Keep applies the collections of the person e is the picks of, and
 // deletes those of theirs it no longer names. A picks entry deleted is no
 // picks. A section that cannot be read fails the whole person before any
@@ -133,52 +120,40 @@ func (c *Collections) Keep(ctx context.Context, e events.Entry) (err error) {
 	if err != nil {
 		return err
 	}
-	members := map[shelf][]*catalogac.PlexMemberApplyConfiguration{}
-	var order []shelf
+	var group collection.Group
 	for _, p := range picks.Picks {
 		if !p.InLibrary || dismissed[p.Key()] {
 			continue
 		}
-		at, name, err := c.locate(ctx, p)
+		obj, err := c.find(ctx, p)
 		if err != nil {
 			return err
 		}
-		if name == "" {
+		if obj == nil {
 			continue
 		}
-		if _, ok := members[at]; !ok {
-			order = append(order, at)
+		at, err := c.Placer.Place(ctx, obj)
+		if err != nil {
+			return fmt.Errorf("recommend: %w", err)
 		}
-		kind := "Movie"
-		if at.itemType == catalogv1.PlexItemShow {
-			kind = "Series"
+		if at.Section == "" {
+			continue
 		}
-		members[at] = append(members[at], catalogac.PlexMember().WithKind(kind).WithName(name))
+		group.Add(at, obj)
 	}
 	acct := recommend.AccountKey(account)
-	keep := map[string]bool{}
-	for _, at := range order {
-		name := collectionName(acct, at)
-		keep[name] = true
-		if _, err := k8s.Apply(ctx, c.Client, k8s.ManagerCatalogRecommend, c.collection(name, acct, picks.Username, at, members[at])); err != nil {
-			return fmt.Errorf("recommend: apply %s: %w", name, err)
-		}
+	var want []*catalogac.PlexCollectionApplyConfiguration
+	for _, at := range group.Shelves() {
+		want = append(want, c.collection(collection.Name("recommended-"+acct, at), acct, picks.Username, at, group.Members(at)))
 	}
-	var have catalogv1.PlexCollectionList
-	if err := c.Client.List(ctx, &have, client.InNamespace(c.Namespace),
-		client.MatchingLabels{clustarrv1.LabelOrigin: clustarrv1.OriginRecommend, LabelAccount: acct}); err != nil {
+	set := collection.Set{
+		Client: c.Client, Namespace: c.Namespace, Manager: k8s.ManagerCatalogRecommend,
+		Labels: map[string]string{clustarrv1.LabelOrigin: clustarrv1.OriginRecommend, LabelAccount: acct},
+	}
+	if err := set.Keep(ctx, want); err != nil {
 		return fmt.Errorf("recommend: the collections of %s: %w", acct, err)
 	}
-	for i := range have.Items {
-		pc := &have.Items[i]
-		if keep[pc.Name] {
-			continue
-		}
-		if err := c.Client.Delete(ctx, pc); err != nil && !apierrors.IsNotFound(err) {
-			return fmt.Errorf("recommend: delete %s: %w", pc.Name, err)
-		}
-	}
-	logging.FromContext(ctx).InfoContext(ctx, "recommend: collections kept", "account", account, "collections", len(order))
+	logging.FromContext(ctx).InfoContext(ctx, "recommend: collections kept", "account", account, "collections", len(want))
 	return nil
 }
 
@@ -188,67 +163,30 @@ func accountOf(key string) (int64, bool) {
 	return account, err == nil && account > 0
 }
 
-// locate is where pick p is in Plex, and the name of its library object;
-// no name for a title the library no longer holds or Plex holds in no
-// section.
-func (c *Collections) locate(ctx context.Context, p recommend.Pick) (shelf, string, error) {
-	var (
-		list     client.ObjectList = &catalogv1.MovieList{}
-		itemType                   = catalogv1.PlexItemMovie
-	)
+// find is the Movie or Series pick p names in the library; nil when the
+// library no longer holds it.
+func (c *Collections) find(ctx context.Context, p recommend.Pick) (client.Object, error) {
+	var list client.ObjectList = &catalogv1.MovieList{}
 	if p.Kind == recommend.KindSeries {
-		list, itemType = &catalogv1.SeriesList{}, catalogv1.PlexItemShow
+		list = &catalogv1.SeriesList{}
 	}
-	obj, err := find(ctx, c.Client, c.Namespace, list, "tmdb", strconv.FormatInt(p.TmdbID, 10))
-	if err != nil || obj == nil {
-		return shelf{}, "", err
-	}
-	plexID := ""
-	switch o := obj.(type) {
-	case *catalogv1.Movie:
-		if md := o.Status.Metadata; md != nil {
-			plexID = md.ExternalIDs["plex"]
-		}
-	case *catalogv1.Series:
-		if md := o.Status.Metadata; md != nil {
-			plexID = md.ExternalIDs["plex"]
-		}
-	}
-	if plexID == "" {
-		return shelf{}, "", nil
-	}
-	section, err := c.Plex.Section(ctx, "plex://"+string(itemType)+"/"+plexID)
-	if err != nil {
-		return shelf{}, "", fmt.Errorf("recommend: the section of %s: %w", obj.GetName(), err)
-	}
-	if section == "" {
-		return shelf{}, "", nil
-	}
-	return shelf{section: section, itemType: itemType}, obj.GetName(), nil
+	return find(ctx, c.Client, c.Namespace, list, "tmdb", strconv.FormatInt(p.TmdbID, 10))
 }
 
 // collection is the whole declaration of one person's collection.
-func (c *Collections) collection(name, account, username string, at shelf, members []*catalogac.PlexMemberApplyConfiguration) *catalogac.PlexCollectionApplyConfiguration {
+func (c *Collections) collection(name, account, username string, at collection.Shelf, members *catalogac.PlexMembersApplyConfiguration) *catalogac.PlexCollectionApplyConfiguration {
 	who := username
 	if who == "" {
 		who = "account " + account
 	}
 	v := c.Visibility
 	return catalogac.PlexCollection(name, c.Namespace).
-		WithLabels(map[string]string{clustarrv1.LabelOrigin: clustarrv1.OriginRecommend, LabelAccount: account}).
 		WithSpec(catalogac.PlexCollectionSpec().
-			WithLibrary(at.section).
+			WithLibrary(at.Section).
 			WithTitle("Recommended for " + who).
-			WithItemType(at.itemType).
-			WithMembers(catalogac.PlexMembers().WithItems(members...)).
+			WithItemType(at.ItemType).
+			WithMembers(members).
 			WithSummary("What " + who + " has not watched yet, chosen from what they watched. Refreshed daily.").
 			WithVisibility(catalogac.PlexVisibility().
 				WithLibraryRecommended(v.LibraryRecommended).WithHome(v.Home).WithFriendsHome(v.FriendsHome)))
-}
-
-// collectionName is the object name of account's collection at: its
-// section is hashed, since a section title need not be a valid name.
-func collectionName(account string, at shelf) string {
-	sum := sha256.Sum256([]byte(at.section))
-	return "recommended-" + account + "-" + string(at.itemType) + "-" + hex.EncodeToString(sum[:4])
 }

@@ -133,9 +133,9 @@ var (
 	// order, and only these credentials are read: import's provider.go
 	// takes clientID and clientSecret for Trakt (the device flow writes the
 	// tokens itself), token and an optional clientID for Plex, apiKey for
-	// MDBList; TMDB, StevenLu, IMDb CSV, custom, *arr and Letterboxd lists
-	// need none.
-	importListProviders = []string{"trakt", "plex", "tmdb", "mdblist", "stevenLu", "imdbCSV", "custom", "arr", "letterboxd"}
+	// MDBList; TMDB, StevenLu, IMDb CSV, custom, *arr, Letterboxd and
+	// recommendations lists need none.
+	importListProviders = []string{"trakt", "plex", "tmdb", "mdblist", "stevenLu", "imdbCSV", "custom", "arr", "letterboxd", "recommendations"}
 )
 
 var kinds = []Kind{
@@ -291,6 +291,7 @@ var kinds = []Kind{
 				{Value: "imdbCSV", Label: "IMDb CSV (from a config map)"},
 				{Value: "custom", Label: "Custom URL"},
 				{Value: "letterboxd", Label: "Letterboxd list or watchlist"},
+				{Value: "recommendations", Label: "Recommendations for Plex users"},
 				{Value: "arr", Label: "Another Clustarr or compatible instance"},
 			},
 			ReadOnlyOnEdit: true,
@@ -311,16 +312,22 @@ var kinds = []Kind{
 			{Title: "Custom", When: whenProvider("custom"), Paths: []string{"custom.url", "custom.format"}},
 			{Title: "Other instance", When: whenProvider("arr"), Paths: []string{"arr.baseURL", "arr.kind"}},
 			{Title: "Letterboxd", When: whenProvider("letterboxd"), Help: "A public list or watchlist, read from its pages: films only. The first sync reads each film's page for its TMDB id, one page every 15 seconds and slower when Letterboxd asks (250 films take an hour or more, maybe over several syncs); later syncs read only the films new to the list.", Paths: []string{"letterboxd.url"}},
+			{Title: "Recommendations", When: whenProvider("recommendations"), Help: "The best picks the recommendations engine made for each Plex user from what they watched, of titles the library lacks, less what they dismissed: films and shows. Creating this list is what adds them.", Paths: []string{"recommendations.users", "recommendations.top"}},
 			{Title: "Credentials", When: whenProvider("trakt", "plex", "mdblist"), Paths: []string{"secretRef"}},
 			{Title: "Defaults", Help: "What an added item gets; a library above sets its own root folder and quality profile.", Paths: []string{
 				"defaults.qualityProfileRef", "defaults.rootFolderRef", "defaults.delayProfileRef", "defaults.monitored", "defaults.monitorNewItems",
 				"defaults.minimumAvailability", "defaults.seriesType", "defaults.seasonFolder", "defaults.searchOnAdd", "defaults.tags",
+			}},
+			{Title: "Plex collection", When: when("kinds", "movie", "series"), Help: "Keeps a Plex collection of the list's films and shows that are in the library, in each library that holds them, after every sync. A title keeps it; clear the title to remove it.", Paths: []string{
+				"collection.title", "collection.summary",
+				"collection.visibility.libraryRecommended", "collection.visibility.home", "collection.visibility.friendsHome",
 			}},
 			{Title: "Listed items", Advanced: true, Help: "What every item the list names carries, whoever added it, until the list no longer names it. A tag is the item's Plex label, so a smart collection filtering on it gathers the list.", Paths: []string{
 				"listed.tags", "listed.labels", "listed.annotations",
 			}},
 		},
 		Checks: []string{"kinds"},
+		Ensure: ensureListCollection,
 		// What a provider can yield (the CRD's own rules), and what each
 		// kind of item takes.
 		OptionsWhen: map[string]map[string]*When{"kinds": {
@@ -363,6 +370,9 @@ var kinds = []Kind{
 		},
 		Labels: map[string]string{
 			"kinds": "Kinds", "imdbCSV.configMapRef.name": "Config map name",
+			"recommendations.users": "Plex users", "recommendations.top": "Picks per person",
+			"collection.title": "Collection title", "collection.summary": "Collection summary",
+			"collection.visibility.libraryRecommended": "Show in the library's Recommended", "collection.visibility.home": "Show on your Home", "collection.visibility.friendsHome": "Show on friends' Home",
 			"tmdb.listID": "List ID", "tmdb.discover": "Discover parameters", "mdblist.url": "List URL", "custom.url": "List URL", "letterboxd.url": "List URL", "arr.baseURL": "Base URL",
 			"libraries.movies.enabled": "Add movies", "libraries.movies.rootFolderRef": "Movies root folder", "libraries.movies.qualityProfileRef": "Movies quality profile",
 			"libraries.tv.enabled": "Add TV shows", "libraries.tv.rootFolderRef": "TV Shows root folder", "libraries.tv.qualityProfileRef": "TV Shows quality profile",
@@ -805,6 +815,19 @@ func shapeIndexerSource(spec map[string]any, value string) {
 		}
 	case indexerSourceTracker:
 		delete(spec, "libgen")
+	}
+}
+
+// ensureListCollection drops an ImportList's collection the form gave no
+// title: the form's title is the collection's switch, since its
+// visibility's checkboxes always decode to an object.
+func ensureListCollection(spec map[string]any) {
+	c, ok := spec["collection"].(map[string]any)
+	if !ok {
+		return
+	}
+	if t, _ := c["title"].(string); strings.TrimSpace(t) == "" {
+		delete(spec, "collection")
 	}
 }
 

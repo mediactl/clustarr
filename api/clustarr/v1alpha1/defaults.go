@@ -47,12 +47,14 @@ const (
 
 // LabelOrigin marks an object a clustarr component created; OriginUI is
 // the ui's value, OriginLineup the lineup controller's, OriginRecommend
-// the recommendations' collections'.
+// the recommendations' collections' and OriginImportList an import list's
+// collections'.
 const (
-	LabelOrigin     = "clustarr.io/origin"
-	OriginUI        = "ui"
-	OriginLineup    = "lineup"
-	OriginRecommend = "recommend"
+	LabelOrigin      = "clustarr.io/origin"
+	OriginUI         = "ui"
+	OriginLineup     = "lineup"
+	OriginRecommend  = "recommend"
+	OriginImportList = "importlist"
 )
 
 // Lineup reasons (custom guides design §5.1).

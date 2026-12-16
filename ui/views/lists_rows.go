@@ -108,8 +108,8 @@ type ImportListEntry struct {
 	Enabled bool
 
 	// SourceType names which of the spec's one-of source fields is set
-	// (trakt, plex, tmdb, mdblist, stevenLu, imdbCSV, custom, arr or
-	// letterboxd), or "" when none is.
+	// (trakt, plex, tmdb, mdblist, stevenLu, imdbCSV, custom, arr,
+	// letterboxd or recommendations), or "" when none is.
 	SourceType string
 
 	// SyncLevel is spec.syncLevel: what happens to items that fell off the
@@ -218,6 +218,8 @@ func importListSourceType(l *pb.ImportList) string {
 		return "arr"
 	case l.GetLetterboxd() != nil:
 		return "letterboxd"
+	case l.GetRecommendations() != nil:
+		return "recommendations"
 	default:
 		return ""
 	}

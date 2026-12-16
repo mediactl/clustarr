@@ -61,6 +61,9 @@ func TestAdmissionMatchesYieldableKinds(t *testing.T) {
 		"custom": func(s *catalogv1alpha1.ImportListSpec) {
 			s.Custom = &catalogv1alpha1.CustomList{URL: "http://c/l.json"}
 		},
+		"recommendations": func(s *catalogv1alpha1.ImportListSpec) {
+			s.Recommendations = &catalogv1alpha1.RecommendationsList{}
+		},
 		"letterboxd": func(s *catalogv1alpha1.ImportListSpec) {
 			s.Letterboxd = &catalogv1alpha1.LetterboxdList{URL: "https://letterboxd.com/official/list/top-250-animated-films/"}
 		},
@@ -173,6 +176,41 @@ func TestAdmissionTakesOnlyALetterboxdListsAddress(t *testing.T) {
 			}
 			require.Error(t, err)
 			require.Contains(t, err.Error(), "url is a letterboxd.com list or watchlist")
+		})
+	}
+}
+
+// A list's collection holds its movies and series: a list that yields
+// neither is refused one, and a recommendations list's top is 1 to 12.
+func TestAdmissionHoldsACollectionToMoviesAndSeries(t *testing.T) {
+	c := requireEnvtest(t)
+	ctx := context.Background()
+	for name, tc := range map[string]struct {
+		spec catalogv1alpha1.ImportListSpec
+		want string
+	}{
+		"films": {spec: catalogv1alpha1.ImportListSpec{
+			Kinds: []string{"movie"}, Recommendations: &catalogv1alpha1.RecommendationsList{Top: 12},
+			Collection: &catalogv1alpha1.ListCollection{Title: "Picks"},
+		}},
+		"albums": {spec: catalogv1alpha1.ImportListSpec{
+			Kinds: []string{"album"}, Custom: &catalogv1alpha1.CustomList{URL: "https://example.com/list.json"},
+			Collection: &catalogv1alpha1.ListCollection{},
+		}, want: "a collection holds the list's movies and series"},
+		"too many picks": {spec: catalogv1alpha1.ImportListSpec{
+			Kinds: []string{"series"}, Recommendations: &catalogv1alpha1.RecommendationsList{Top: 13},
+		}, want: "spec.recommendations.top"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			tc.spec.Defaults = catalogv1alpha1.ListDefaults{QualityProfileRef: "q", RootFolderRef: "r"}
+			il := &catalogv1alpha1.ImportList{Name: "collection-probe", Namespace: "default", Spec: tc.spec}
+			err := c.Create(ctx, il, client.DryRunAll)
+			if tc.want == "" {
+				require.NoError(t, err)
+				return
+			}
+			require.Error(t, err)
+			require.Contains(t, err.Error(), tc.want)
 		})
 	}
 }

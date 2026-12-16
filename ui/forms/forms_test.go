@@ -402,7 +402,7 @@ func TestBuildRendersTheImportListFormWithAProviderChoice(t *testing.T) {
 	for _, o := range choice.Options {
 		values = append(values, o.Value)
 	}
-	require.Equal(t, []string{"trakt", "plex", "tmdb", "mdblist", "stevenLu", "imdbCSV", "custom", "letterboxd", "arr"}, values)
+	require.Equal(t, []string{"trakt", "plex", "tmdb", "mdblist", "stevenLu", "imdbCSV", "custom", "letterboxd", "recommendations", "arr"}, values)
 
 	trakt := section(t, f, "Trakt")
 	require.Equal(t, &forms.When{Path: "__choice.provider", Values: []string{"trakt"}}, trakt.When)
@@ -431,6 +431,25 @@ func TestImportListChoiceShapesTheProvider(t *testing.T) {
 	require.Equal(t, "", k.Choice.Current(map[string]any{}))
 	k.Choice.Shape(spec, "")
 	require.Equal(t, map[string]any{"plex": map[string]any{}, "kinds": []any{"movie"}}, spec, "no choice leaves the spec alone")
+}
+
+// TestAListsCollectionIsKeptOnlyWithATitle: the visibility checkboxes
+// always decode to an object, so the form's collection title is its
+// switch; an untitled one is no collection.
+func TestAListsCollectionIsKeptOnlyWithATitle(t *testing.T) {
+	k := kind(t, "importlists")
+	untitled := map[string]any{"collection": map[string]any{"title": " ", "visibility": map[string]any{"home": false}}}
+	k.Ensure(untitled)
+	require.NotContains(t, untitled, "collection")
+	titled := map[string]any{"collection": map[string]any{"title": "Best of", "visibility": map[string]any{"home": true}}}
+	k.Ensure(titled)
+	require.Contains(t, titled, "collection")
+
+	f := forms.Build(k, rootOf(t, k), map[string]any{"recommendations": map[string]any{"top": int64(5)}}, nil, forms.ModeEdit)
+	require.Equal(t, "recommendations", f.Sections[0].Controls[0].Value, "the stored provider is chosen")
+	recs := section(t, f, "Recommendations")
+	require.Equal(t, "5", control(t, recs, "recommendations.top").Value)
+	require.Equal(t, "Collection title", control(t, section(t, f, "Plex collection"), "collection.title").Label)
 }
 
 // TestBuildRendersTheTorrentProxy: a torrent client's proxy is its own

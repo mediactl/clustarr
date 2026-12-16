@@ -182,6 +182,12 @@ const (
 	// from a person's picks, and deletes the ones their picks no longer name.
 	ManagerCatalogRecommend FieldManager = "catalog-recommend"
 
+	// ManagerImportCollection keeps an ImportList's spec.collection (the
+	// recommendations design, 2026-12-16, §12): it owns the whole spec, the
+	// labels and the owner reference of each PlexCollection it applies for
+	// a list, and deletes the ones the list no longer fills.
+	ManagerImportCollection FieldManager = "import-collection"
+
 	// ManagerImport is the import controller manager. It owns ImportList,
 	// ImportExclusion and LibraryScan status.
 	ManagerImport FieldManager = "import"
@@ -384,6 +390,7 @@ func FieldManagers() []FieldManager {
 		ManagerCatalogRecommend,
 		ManagerImport,
 		ManagerImportWorker,
+		ManagerImportCollection,
 		ManagerIndex,
 		ManagerIndexWorker,
 		ManagerGrab,

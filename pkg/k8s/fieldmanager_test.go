@@ -35,13 +35,14 @@ func TestFieldManagersAreTheOnesTheSpecLists(t *testing.T) {
 	// BacklogSearch controller's and catalog-nfo the remediation loop's nfo
 	// stage (2026-11-10), clustarr-livetv-lineup the Live TV lineup
 	// controller (custom guides, 2026-11-10), catalog-recommend the
-	// recommendations' collections (2026-12-16).
+	// recommendations' collections and import-collection an import list's
+	// (2026-12-16).
 	want := []string{
 		"catalog", "catalog-series", "catalog-worker",
 		"catalog-metadata", "catalog-grab", "catalog-fanout",
 		"catalog-artwork", "catalog-classify", "catalog-imageset", "catalog-nfo", "catalog-backlog",
 		"catalog-recommend",
-		"import", "import-worker",
+		"import", "import-worker", "import-collection",
 		"index", "index-worker",
 		"grab",
 		"transcode", "transcode-pool",
