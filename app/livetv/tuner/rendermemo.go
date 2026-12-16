@@ -46,7 +46,7 @@ import (
 // livetvstore.IndexGuide write for the same inputs, or a provider serves
 // its last guide until the day turns. TestGuideBuildVersionMovesWithItsOutput
 // fails when the bytes move and this has not.
-const guideBuildVersion = 1
+const guideBuildVersion = 2
 
 // RenderObject is the clustarr-livetv object recording a provider's last
 // guide build.

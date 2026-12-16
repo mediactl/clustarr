@@ -362,6 +362,11 @@ func TestGuideBuildVersionMovesWithItsOutput(t *testing.T) {
 				prog("sports", 2, `<title>Premier League Soccer: Arsenal vs. Chelsea</title><desc>Live from London.</desc>`),
 				prog("sports", 3, `<title>SportsCenter</title><episode-num system="xmltv_ns">3.11.</episode-num>`),
 				prog("sports", 4, `<title>SportsCenter</title><previously-shown/>`),
+				// What xmltv's tidy pass changes: a listing with no length at
+				// the start of its twin, and one that runs into the next.
+				{Channel: "sports", Start: from.Add(6 * time.Hour), Stop: from.Add(6 * time.Hour), Inner: []byte(`<title>Golf Central</title>`)},
+				{Channel: "sports", Start: from.Add(6 * time.Hour), Stop: from.Add(8 * time.Hour), Inner: []byte(`<title>Golf Central</title>`)},
+				prog("sports", 7, `<title>College Football Replay</title>`),
 			},
 			"movies": {
 				prog("movies", 1, `<title>Heat</title><date>1995</date><category>Movie</category>`),
@@ -394,7 +399,7 @@ func TestGuideBuildVersionMovesWithItsOutput(t *testing.T) {
 	got := hex.EncodeToString(sum.Sum(nil))
 
 	want := map[int]string{
-		1: "1ae96aae02fe653e39ad82ee5aff8a9c2fe8a140d7fde755cd25af501a88d4c2",
+		2: "4d28ae4411ee64a4bed74f7259975485c3336bb997a750ee4a1655316d37a049",
 	}
 	assert.Equal(t, want[guideBuildVersion], got,
 		"the guide build writes other bytes for the same inputs: raise guideBuildVersion and record its sum here, or every provider serves its last guide until the day turns")

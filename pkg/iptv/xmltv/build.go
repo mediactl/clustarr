@@ -70,7 +70,8 @@ func BuildGuideWith(w io.Writer, lineup []LineupChannel, guides map[string]Guide
 		return start, stop, stop.After(from) && start.Before(to)
 	}
 	// A source's placeholders are no programmes (Filler): each mapped
-	// channel's listings are read once, without them.
+	// channel's listings are read once, without them, and one to a moment
+	// (tidy).
 	listed := map[[2]string][]Programme{}
 	listings := func(c LineupChannel) []Programme {
 		key := [2]string{c.Map.Guide, c.Map.ChannelID}
@@ -81,6 +82,7 @@ func BuildGuideWith(w io.Writer, lineup []LineupChannel, guides map[string]Guide
 					ps = append(ps, p)
 				}
 			}
+			ps = tidy(ps)
 			listed[key] = ps
 		}
 		return ps
