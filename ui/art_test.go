@@ -344,6 +344,15 @@ func TestArtConvertsWebPPerRequestEvenWithAPublicURL(t *testing.T) {
 	require.Equal(t, http.StatusFound, rec.Code)
 	require.Equal(t, events.ArtworkURL("https://s3.example", jpg.Blob), rec.Header().Get("Location"))
 	require.Equal(t, int32(2), store.gets.Load())
+
+	// ?inline, which OPDS covers carry, is answered from here: a reader's
+	// Basic credential would be refused at the public host.
+	rec = getArt(s, "/art/movie/j1/fanart?nowebp=1&inline=1")
+	require.Equal(t, http.StatusOK, rec.Code)
+	require.Empty(t, rec.Header().Get("Location"))
+	require.Equal(t, "jpeg-bytes", rec.Body.String())
+	require.Equal(t, "image/jpeg", rec.Header().Get("Content-Type"))
+	require.Equal(t, int32(3), store.gets.Load())
 }
 
 // TestArtSkipsOverlayForKindsWithoutOverlays: only movie and series posters

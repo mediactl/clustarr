@@ -81,8 +81,9 @@ var validArtTypes = map[string]bool{
 //   - The variant is chosen per request with Info (chooseArt), the ETag and
 //     caching from the chosen object's digest before any byte is read, so a
 //     matching If-None-Match answers 304 with no read of the blob.
-//   - With Options.ArtworkPublicURL set and no WebP conversion asked, the
-//     answer is a 302 to the blob at the public host (events.ArtworkURL). 302,
+//   - With Options.ArtworkPublicURL set, no WebP conversion asked and no
+//     ?inline (cards.ArtInline, which OPDS covers carry), the answer is a
+//     302 to the blob at the public host (events.ArtworkURL). 302,
 //     not 301: the URL without ?v names whatever image is current, so its
 //     target moves when the poster is refreshed, and a permanent redirect
 //     would be kept past that. The Cache-Control the route sets still
@@ -129,7 +130,7 @@ func (s *Server) handleArt(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if !convertsWebP(r, info) {
+	if !convertsWebP(r, info) && r.URL.Query().Get(cards.ArtInline) == "" {
 		if u := events.ArtworkURL(s.opts.ArtworkPublicURL, info.Blob); u != "" {
 			setArtCaching(w, r, info.Digest, etag)
 			w.Header().Set("Location", u)

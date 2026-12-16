@@ -386,6 +386,7 @@ var AuthorService_ServiceDesc = grpc.ServiceDesc{
 const (
 	BookService_GetBook_FullMethodName             = "/clustarr.v1.BookService/GetBook"
 	BookService_ListBooks_FullMethodName           = "/clustarr.v1.BookService/ListBooks"
+	BookService_BrowseBooks_FullMethodName         = "/clustarr.v1.BookService/BrowseBooks"
 	BookService_CreateBook_FullMethodName          = "/clustarr.v1.BookService/CreateBook"
 	BookService_UpdateBook_FullMethodName          = "/clustarr.v1.BookService/UpdateBook"
 	BookService_DeleteBook_FullMethodName          = "/clustarr.v1.BookService/DeleteBook"
@@ -402,6 +403,12 @@ type BookServiceClient interface {
 	GetBook(ctx context.Context, in *GetBookRequest, opts ...grpc.CallOption) (*Book, error)
 	// ListBooks reads them by name, a page at a time.
 	ListBooks(ctx context.Context, in *ListBooksRequest, opts ...grpc.CallOption) (*ListBooksResponse, error)
+	// BrowseBooks reads the books with a file as a catalog browses them
+	// (OPDS, as calibre's content server lays one out): the values a field
+	// takes with how many books hold each, or the books holding one value, in
+	// an order. Every book with a file is read whole, as the library tabs
+	// read theirs, and grouped here.
+	BrowseBooks(ctx context.Context, in *BrowseBooksRequest, opts ...grpc.CallOption) (*BrowseBooksResponse, error)
 	CreateBook(ctx context.Context, in *CreateBookRequest, opts ...grpc.CallOption) (*Book, error)
 	// UpdateBook replaces its settings with the message's, or the ones its
 	// mask names.
@@ -438,6 +445,16 @@ func (c *bookServiceClient) ListBooks(ctx context.Context, in *ListBooksRequest,
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(ListBooksResponse)
 	err := c.cc.Invoke(ctx, BookService_ListBooks_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *bookServiceClient) BrowseBooks(ctx context.Context, in *BrowseBooksRequest, opts ...grpc.CallOption) (*BrowseBooksResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(BrowseBooksResponse)
+	err := c.cc.Invoke(ctx, BookService_BrowseBooks_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -503,6 +520,12 @@ type BookServiceServer interface {
 	GetBook(context.Context, *GetBookRequest) (*Book, error)
 	// ListBooks reads them by name, a page at a time.
 	ListBooks(context.Context, *ListBooksRequest) (*ListBooksResponse, error)
+	// BrowseBooks reads the books with a file as a catalog browses them
+	// (OPDS, as calibre's content server lays one out): the values a field
+	// takes with how many books hold each, or the books holding one value, in
+	// an order. Every book with a file is read whole, as the library tabs
+	// read theirs, and grouped here.
+	BrowseBooks(context.Context, *BrowseBooksRequest) (*BrowseBooksResponse, error)
 	CreateBook(context.Context, *CreateBookRequest) (*Book, error)
 	// UpdateBook replaces its settings with the message's, or the ones its
 	// mask names.
@@ -530,6 +553,9 @@ func (UnimplementedBookServiceServer) GetBook(context.Context, *GetBookRequest) 
 }
 func (UnimplementedBookServiceServer) ListBooks(context.Context, *ListBooksRequest) (*ListBooksResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ListBooks not implemented")
+}
+func (UnimplementedBookServiceServer) BrowseBooks(context.Context, *BrowseBooksRequest) (*BrowseBooksResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method BrowseBooks not implemented")
 }
 func (UnimplementedBookServiceServer) CreateBook(context.Context, *CreateBookRequest) (*Book, error) {
 	return nil, status.Error(codes.Unimplemented, "method CreateBook not implemented")
@@ -599,6 +625,24 @@ func _BookService_ListBooks_Handler(srv interface{}, ctx context.Context, dec fu
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
 		return srv.(BookServiceServer).ListBooks(ctx, req.(*ListBooksRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _BookService_BrowseBooks_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(BrowseBooksRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(BookServiceServer).BrowseBooks(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: BookService_BrowseBooks_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(BookServiceServer).BrowseBooks(ctx, req.(*BrowseBooksRequest))
 	}
 	return interceptor(ctx, in, info, handler)
 }
@@ -707,6 +751,10 @@ var BookService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "ListBooks",
 			Handler:    _BookService_ListBooks_Handler,
+		},
+		{
+			MethodName: "BrowseBooks",
+			Handler:    _BookService_BrowseBooks_Handler,
 		},
 		{
 			MethodName: "CreateBook",

@@ -179,8 +179,8 @@ func TestAComicsFeedListsItsIssuesWithTheirPages(t *testing.T) {
 			assert.Equal(t, "application/vnd.comicbook+zip", l.Type)
 		}
 	}
-	assert.Equal(t, "/opds/files/saga-1-file", links["http://opds-spec.org/acquisition"])
-	assert.Equal(t, "/opds/pages/saga-1-file/{pageNumber}?width={maxWidth}", links["http://vaemendis.net/opds-pse/stream"])
+	assert.Equal(t, "http://example.com/opds/files/saga-1-file", links["http://opds-spec.org/acquisition"])
+	assert.Equal(t, "http://example.com/opds/pages/saga-1-file/{pageNumber}?width={maxWidth}", links["http://vaemendis.net/opds-pse/stream"])
 	assert.Equal(t, "https://covers.example/1.jpg", links["http://opds-spec.org/image"])
 	var next string
 	for _, l := range feed.Links {
@@ -188,7 +188,7 @@ func TestAComicsFeedListsItsIssuesWithTheirPages(t *testing.T) {
 			next = l.Href
 		}
 	}
-	assert.Equal(t, "/opds/comics/saga?page=tok2", next)
+	assert.Equal(t, "http://example.com/opds/comics/saga?page=tok2", next, "every link is absolute")
 }
 
 // TestOPDSServesABooksOrAnIssuesFileUnderTheMount: a file is served with

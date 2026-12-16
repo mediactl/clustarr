@@ -337,6 +337,13 @@ func (r Ref) String() string { return r.Namespace + "/" + r.Name }
 // them (2026-11-03).
 const ArtNoWebP = "nowebp"
 
+// ArtInline is the [ArtPath] query parameter ("&inline=1") asking handleArt
+// for the image's bytes from this host, never a redirect to the object
+// store's public host: an OPDS reader sends its Basic credential with
+// every request, and the store refuses any request carrying an
+// Authorization header (403 for Basic; talos, 2026-12-15).
+const ArtInline = "inline"
+
 // The types of an item's images, as the data service's messages say them
 // (catalogv1.ImageType's values).
 const (

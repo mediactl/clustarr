@@ -177,3 +177,38 @@ func TestMediaType(t *testing.T) {
 		assert.Equal(t, want, MediaType(in), in)
 	}
 }
+
+// A book entry carries what calibre's does: identifiers, the issued date,
+// HTML content and each file's length, under the Dublin Core namespace.
+func TestBookEntryDetailsParseBack(t *testing.T) {
+	f := &Feed{ID: "urn:x", Title: "Books", Updated: time.Date(2026, 12, 15, 0, 0, 0, 0, time.UTC), Entries: []Entry{{
+		ID: "urn:clustarr:book:1", Title: "The Fall of Arthur", Updated: time.Date(2026, 12, 15, 0, 0, 0, 0, time.UTC),
+		Issued: "2013-05-23", Identifiers: []string{"urn:isbn:9780007489947", "urn:openlibrary:OL17062644W"},
+		Content: "<p>SERIES: Arthur [1]</p>", ContentHTML: true,
+		Links: []Link{{Rel: RelAcquisition, Type: "application/epub+zip", Href: "/opds/files/f", Length: 1234567}},
+	}}}
+	var buf bytes.Buffer
+	_, err := f.WriteTo(&buf)
+	require.NoError(t, err)
+	var got struct {
+		Entries []struct {
+			Issued      string   `xml:"http://purl.org/dc/terms/ issued"`
+			Identifiers []string `xml:"http://purl.org/dc/terms/ identifier"`
+			Content     struct {
+				Type string `xml:"type,attr"`
+				Text string `xml:",chardata"`
+			} `xml:"content"`
+			Links []struct {
+				Length int64 `xml:"length,attr"`
+			} `xml:"link"`
+		} `xml:"entry"`
+	}
+	require.NoError(t, xml.Unmarshal(buf.Bytes(), &got))
+	require.Len(t, got.Entries, 1)
+	e := got.Entries[0]
+	assert.Equal(t, "2013-05-23", e.Issued)
+	assert.Equal(t, []string{"urn:isbn:9780007489947", "urn:openlibrary:OL17062644W"}, e.Identifiers)
+	assert.Equal(t, "html", e.Content.Type)
+	assert.Equal(t, "<p>SERIES: Arthur [1]</p>", e.Content.Text)
+	assert.Equal(t, int64(1234567), e.Links[0].Length)
+}

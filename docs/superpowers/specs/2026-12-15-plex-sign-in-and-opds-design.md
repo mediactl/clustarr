@@ -163,6 +163,59 @@ href="/opds/pages/{file id}/{pageNumber}" pse:count="N"/>`.
   ignored (PSE allows it), so the ui never decodes an image.
 - PDF issues and books are downloads only.
 
+### 3.1 The shapes readers are built against (owner, 2026-12-15)
+
+Owner: "Update the OPDS server implementation to properly group comic
+issues by comic series - mirroring the behavior of komga/kavita so that the
+panels reader properly displays series metadata instead of folder icons.
+The same principles should be applied to the books OPDS following best
+practices of a full calibre installment."
+
+- **Why Panels drew folders.** Every series entry already carried a cover,
+  but the `http://opds-spec.org/image` link was a host-relative `/art/...`
+  path and the thumbnail an absolute `s3.appkins.io` URL. Panels has
+  resolved a relative image URL wrongly before (Kavita discussion #2823),
+  and the object store refuses any request carrying an `Authorization`
+  header (403 for Basic, 501 for Bearer; checked on talos), which a reader
+  signed in with Basic sends. So every link is now absolute (the request's
+  own host), and a cover is `/art/...?v=<digest>&nowebp=1&inline=1`:
+  JPEG or PNG, its bytes sent by the ui (`cards.ArtInline`), never a
+  redirect to the store. Plex's and the pages' `/art` links keep the
+  redirect.
+- **Comics as Kavita and Komga serve them (OPDS 1.2).** `/opds/comics` is a
+  navigation feed of series; a series is a `subsection` link of kind
+  navigation (as both servers write it) with its cover, summary (the
+  provider's HTML read as prose), publisher, language, genres, first year
+  (`dc:issued`) and "N issues · publisher · status". Its feed carries the
+  series' cover as `<icon>` and its issues by number, each "Series #N:
+  Title" with its date, summary, credits, "CBZ · 34.2 MB · 24 pages", the
+  file's `length`, its PSE stream, and a cover: the provider's, else the
+  archive's first page (`/opds/pages/{file}/0`), else the series'.
+  OPDS 2's `belongsTo.series` is not written: Panels reads OPDS 1.x only
+  (its guide: OPDS 2 "waiting on ... adoption"), and 1.2 has no series
+  element, the feed's structure being the grouping.
+- **Books as calibre's content server lays them out.** The start offers
+  Newest books (`/opds/books/new`), Books by title (`/opds/books`), Books
+  by author, then by series, publisher, language and subject
+  (`/opds/books/{series,publishers,languages,subjects}` and `/{value}`),
+  a field shown only when some book on disk holds a value of it. A value's
+  entry shows its book count and its first book's cover; a series' books
+  are in series order. A book entry carries its author, `dc:issued`,
+  `urn:isbn:` of the chosen edition as `dc:identifier`, publisher,
+  language, subjects as categories (at most 12, a provider's key=value
+  left out), each file's `length`, and calibre's HTML content block:
+  SERIES [n], RATING in stars, TAGS, PAGES, then the description.
+- **The data service's `BookService.BrowseBooks`** answers these: the books
+  with a file read whole (as the library tabs read theirs) and grouped,
+  ordered and paged in the data service (`pkg/data/dataserver/browse.go`),
+  so the ui computes nothing over the library. "Newest" is the order books
+  were added to the catalog. A ui ahead of a manager without the RPC
+  leaves the field entries off its start; the book feeds need the manager
+  rolled with it.
+- **Open:** no book on talos carries series links or genres yet (158
+  books, 2026-12-15): Books by series appears once the book metadata
+  fills them.
+
 ## 4. Chart and deployment
 
 - `ui.auth.mode: plex`, `ui.auth.plexClientID` (default: the release's UID, so
