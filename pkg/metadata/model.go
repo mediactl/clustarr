@@ -168,6 +168,8 @@ type SimilarRef struct {
 	Title string      `json:"title"`
 	Year  int32       `json:"year,omitempty"`
 	IDs   ExternalIDs `json:"ids,omitempty"`
+	// Poster is the provider's poster URL for it, or "".
+	Poster string `json:"poster,omitempty"`
 }
 
 // SeasonTypeRef names one of a series' episode orderings.

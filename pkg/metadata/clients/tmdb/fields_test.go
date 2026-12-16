@@ -22,6 +22,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strings"
 	"sync"
 	"testing"
 
@@ -139,6 +140,7 @@ func TestMovieMapsTheFullMetadataFields(t *testing.T) {
 	require.Len(t, m.Similar, 20)
 	for _, s := range m.Similar {
 		assert.NotEmpty(t, s.IDs[metadata.KeyTMDB], s.Title)
+		assert.True(t, strings.HasPrefix(s.Poster, "https://image.tmdb.org/t/p/w500/"), "a recommendation card shows %s's poster", s.Title)
 	}
 	assert.Equal(t, []string{"/movie/79120|en-US"}, rec.Requests(),
 		"original language en is the configured one: no second call")
@@ -287,8 +289,8 @@ func TestSeriesExtrasCarryTheTVRecordsRecommendations(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, []string{"/tv/95396|en-US"}, rec.Requests(), "one request, the one the keywords came in")
 	require.Len(t, x.Similar, 20)
-	assert.Equal(t, metadata.SimilarRef{Title: "Emergence", Year: 2019, IDs: metadata.ExternalIDs{metadata.KeyTMDB: "91962"}}, x.Similar[0])
-	assert.Equal(t, metadata.SimilarRef{Title: "Mr. Mercedes", Year: 2017, IDs: metadata.ExternalIDs{metadata.KeyTMDB: "70485"}}, x.Similar[1])
+	assert.Equal(t, metadata.SimilarRef{Title: "Emergence", Year: 2019, IDs: metadata.ExternalIDs{metadata.KeyTMDB: "91962"}, Poster: "https://image.tmdb.org/t/p/w500/xqquBr7LURe9CWTbCkMnvXtsilu.jpg"}, x.Similar[0])
+	assert.Equal(t, metadata.SimilarRef{Title: "Mr. Mercedes", Year: 2017, IDs: metadata.ExternalIDs{metadata.KeyTMDB: "70485"}, Poster: "https://image.tmdb.org/t/p/w500/zZm3LidCf6Edv6yX3WMKo6KwICg.jpg"}, x.Similar[1])
 
 	x, err = rec.client(t).SeriesExtras(context.Background(), metadata.ExternalIDs{metadata.KeyTMDB: "57243"})
 	require.NoError(t, err)

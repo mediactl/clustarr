@@ -46,7 +46,7 @@ func TestCandidatesMergeScoreAndDrop(t *testing.T) {
 	sources := []recommend.Source{
 		{Watched: arrival, Similar: []recommend.Similar{
 			{Title: "Annihilation", Year: 2018, TmdbID: 300668},
-			{Title: "Dune", Year: 2021, TmdbID: 438631},
+			{Title: "Dune", Year: 2021, TmdbID: 438631, Poster: "https://image.tmdb.org/t/p/w500/dune.jpg"},
 			{Title: "Sicario", Year: 2015, TmdbID: 273481}, // watched
 			{Title: "Owned", Year: 2020, TmdbID: 1},        // in the library
 			{Title: "Gone", Year: 2019, TmdbID: 2},         // dismissed
@@ -71,6 +71,9 @@ func TestCandidatesMergeScoreAndDrop(t *testing.T) {
 	assert.False(t, got[0].InLibrary)
 	assert.True(t, got[3].InLibrary, "a title the library holds is the library's own candidate, not dropped")
 	assert.Equal(t, int64(334824), got[4].TvdbID)
+	assert.Equal(t, "https://image.tmdb.org/t/p/w500/dune.jpg", got[0].Poster, "the poster of whichever source names one")
+	assert.Equal(t, "https://image.tmdb.org/t/p/w500/dune.jpg", recommend.Fallback(recommend.Task{Candidates: got}, recommend.Shelf{Kind: recommend.KindMovie})[0].Poster,
+		"a pick keeps its candidate's poster")
 	assert.Greater(t, got[0].Score, got[1].Score)
 }
 

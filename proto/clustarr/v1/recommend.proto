@@ -66,6 +66,9 @@ message Recommendation {
   // in_library is set on a title the library holds that the person has not
   // watched: one of their "Recommended for" collection, nothing to add.
   bool in_library = 10;
+  // poster is the provider's poster URL, or "": the ui serves it through
+  // its own proxy, never to the browser directly.
+  string poster = 11;
 }
 
 message DismissRecommendationRequest {

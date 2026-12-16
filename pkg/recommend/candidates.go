@@ -42,6 +42,7 @@ type Similar struct {
 	Year   int32
 	TmdbID int64
 	TvdbID int64
+	Poster string
 }
 
 // Source is a watched title in the library and its provider's similar
@@ -91,6 +92,9 @@ func Candidates(now time.Time, sources []Source, owned Owned, dismissed map[stri
 			}
 			if a.c.TvdbID == 0 {
 				a.c.TvdbID = sim.TvdbID
+			}
+			if a.c.Poster == "" {
+				a.c.Poster = sim.Poster
 			}
 			name := label(s.Watched)
 			if t, ok := a.latest[name]; !ok || s.Watched.ViewedAt.After(t) {

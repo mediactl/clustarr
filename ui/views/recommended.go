@@ -54,6 +54,8 @@ type RecommendedTitle struct {
 	Year    int32
 	Reason  string
 	Because []string
+	// Poster is the provider's poster through /art/search, or "".
+	Poster string
 }
 
 // label is the title with its year.

@@ -68,6 +68,13 @@ templ recommendedSection(heading, key string, titles []RecommendedTitle, addable
 			@item.Group(item.GroupProps{Class: "gap-3"}) {
 				for _, t := range titles {
 					@item.Item(item.Props{Variant: item.VariantOutline, Attributes: templ.Attributes{"data-recommendation": t.Key}}) {
+						@item.Media(item.MediaProps{Class: "self-start"}) {
+							if t.Poster != "" {
+								<img src={ templ.URL(t.Poster) } data-art-slot={ t.Kind } alt="" loading="lazy" class="aspect-[2/3] w-16 rounded-sm object-cover"/>
+							} else {
+								<div data-art-slot={ t.Kind } data-art-empty class="aspect-[2/3] w-16 rounded-sm"></div>
+							}
+						}
 						@item.Content() {
 							@item.Title() {
 								{ t.label() }
@@ -81,7 +88,7 @@ templ recommendedSection(heading, key string, titles []RecommendedTitle, addable
 								<p class="text-xs text-muted-foreground" data-recommendation-because>{ b }</p>
 							}
 						}
-						@item.Actions() {
+						@item.Actions(item.ActionsProps{Class: "max-sm:basis-full max-sm:justify-end"}) {
 							if addable {
 								@button.Button(button.Props{Href: t.addHref(), Variant: button.VariantOutline, Size: button.SizeSm, Attributes: templ.Attributes{"data-action": "add-recommendation"}}) {
 									Add

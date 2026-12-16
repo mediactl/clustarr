@@ -57,7 +57,7 @@ func (s *Server) renderRecommended(w http.ResponseWriter, r *http.Request, statu
 		for _, it := range list.GetItems() {
 			t := views.RecommendedTitle{
 				Key: it.GetKey(), Kind: it.GetKind(), Title: it.GetTitle(), Year: it.GetYear(),
-				Reason: it.GetReason(), Because: it.GetBecause(),
+				Reason: it.GetReason(), Because: it.GetBecause(), Poster: s.searchArt.URL(it.GetPoster()),
 			}
 			switch {
 			case it.GetInLibrary():

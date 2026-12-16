@@ -331,7 +331,7 @@ func (r *resolver) source(ctx context.Context, it sharing.Item) (source, bool, e
 		if sim.TmdbID == 0 {
 			continue
 		}
-		s.similar = append(s.similar, recommend.Similar{Title: sim.Title, Year: sim.Year, TmdbID: sim.TmdbID, TvdbID: sim.TvdbID})
+		s.similar = append(s.similar, recommend.Similar{Title: sim.Title, Year: sim.Year, TmdbID: sim.TmdbID, TvdbID: sim.TvdbID, Poster: sim.Poster})
 	}
 	return s, true, nil
 }

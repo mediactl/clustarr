@@ -170,7 +170,10 @@ type Recommendation struct {
 	Rank int32 `protobuf:"varint,9,opt,name=rank,proto3" json:"rank,omitempty"`
 	// in_library is set on a title the library holds that the person has not
 	// watched: one of their "Recommended for" collection, nothing to add.
-	InLibrary     bool `protobuf:"varint,10,opt,name=in_library,json=inLibrary,proto3" json:"in_library,omitempty"`
+	InLibrary bool `protobuf:"varint,10,opt,name=in_library,json=inLibrary,proto3" json:"in_library,omitempty"`
+	// poster is the provider's poster URL, or "": the ui serves it through
+	// its own proxy, never to the browser directly.
+	Poster        string `protobuf:"bytes,11,opt,name=poster,proto3" json:"poster,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -275,6 +278,13 @@ func (x *Recommendation) GetInLibrary() bool {
 	return false
 }
 
+func (x *Recommendation) GetPoster() string {
+	if x != nil {
+		return x.Poster
+	}
+	return ""
+}
+
 type DismissRecommendationRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	PlexAccountId int64                  `protobuf:"varint,1,opt,name=plex_account_id,json=plexAccountId,proto3" json:"plex_account_id,omitempty"`
@@ -374,7 +384,7 @@ const file_clustarr_v1_recommend_proto_rawDesc = "" +
 	"\x05built\x18\x01 \x01(\bR\x05built\x125\n" +
 	"\bbuilt_at\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\abuiltAt\x12\x14\n" +
 	"\x05model\x18\x03 \x01(\tR\x05model\x121\n" +
-	"\x05items\x18\x04 \x03(\v2\x1b.clustarr.v1.RecommendationR\x05items\"\xf7\x01\n" +
+	"\x05items\x18\x04 \x03(\v2\x1b.clustarr.v1.RecommendationR\x05items\"\x8f\x02\n" +
 	"\x0eRecommendation\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x12\n" +
 	"\x04kind\x18\x02 \x01(\tR\x04kind\x12\x14\n" +
@@ -387,7 +397,8 @@ const file_clustarr_v1_recommend_proto_rawDesc = "" +
 	"\x04rank\x18\t \x01(\x05R\x04rank\x12\x1d\n" +
 	"\n" +
 	"in_library\x18\n" +
-	" \x01(\bR\tinLibrary\"X\n" +
+	" \x01(\bR\tinLibrary\x12\x16\n" +
+	"\x06poster\x18\v \x01(\tR\x06poster\"X\n" +
 	"\x1cDismissRecommendationRequest\x12&\n" +
 	"\x0fplex_account_id\x18\x01 \x01(\x03R\rplexAccountId\x12\x10\n" +
 	"\x03key\x18\x02 \x01(\tR\x03key\"\x1f\n" +

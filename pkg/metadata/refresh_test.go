@@ -148,9 +148,10 @@ func TestRefreshWakeIsNeverLessThanASecond(t *testing.T) {
 // gateway and one written today as outdated.
 func TestSchemaVersionIsEachKindsOwn(t *testing.T) {
 	const shared = 9
-	require.EqualValues(t, 10, metadata.SchemaVersion(commonv1.MediaKindSeries))
+	require.EqualValues(t, 11, metadata.SchemaVersion(commonv1.MediaKindSeries))
+	require.EqualValues(t, 10, metadata.SchemaVersion(commonv1.MediaKindMovie))
 	for _, kind := range []commonv1.MediaKind{
-		commonv1.MediaKindMovie, commonv1.MediaKindArtist, commonv1.MediaKindAlbum, commonv1.MediaKindAuthor,
+		commonv1.MediaKindArtist, commonv1.MediaKindAlbum, commonv1.MediaKindAuthor,
 		commonv1.MediaKindBook, commonv1.MediaKindAudiobook, commonv1.MediaKindComic,
 	} {
 		require.EqualValues(t, shared, metadata.SchemaVersion(kind), "%s has learned nothing since the kinds parted", kind)
@@ -162,7 +163,7 @@ func TestSchemaVersionIsEachKindsOwn(t *testing.T) {
 	} {
 		require.GreaterOrEqual(t, metadata.SchemaVersion(kind), int32(shared), "%s", kind)
 	}
-	require.Equal(t, "metadata-schema10", metadata.RefreshPurpose(commonv1.MediaKindSeries, true))
+	require.Equal(t, "metadata-schema11", metadata.RefreshPurpose(commonv1.MediaKindSeries, true))
 	require.Equal(t, "metadata-schema9", metadata.RefreshPurpose(commonv1.MediaKindAlbum, true))
 	require.Equal(t, "metadata", metadata.RefreshPurpose(commonv1.MediaKindSeries, false))
 }

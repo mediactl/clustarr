@@ -117,7 +117,7 @@ func TestCacheKeyCarriesTheKindsSchemaVersion(t *testing.T) {
 	for _, kind := range []commonv1.MediaKind{commonv1.MediaKindMovie, commonv1.MediaKindSeries, commonv1.MediaKindAlbum, albumListKind} {
 		assert.Contains(t, cacheKey(kind, ids), ".v"+strconv.Itoa(int(pkgmetadata.SchemaVersion(kind)))+".", "%s", kind)
 	}
-	assert.Equal(t, "series.v10.tmdb=79120", cacheKey(commonv1.MediaKindSeries, ids))
+	assert.Equal(t, "series.v11.tmdb=79120", cacheKey(commonv1.MediaKindSeries, ids))
 	assert.Equal(t, "album.v9.tmdb=79120", cacheKey(commonv1.MediaKindAlbum, ids), "the key the Albums' documents are cached under today")
 }
 

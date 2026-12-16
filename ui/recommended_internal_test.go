@@ -76,6 +76,7 @@ func recommendedServer(t *testing.T) (http.Handler, *fakeRecommendations, sessio
 				{
 					Key: recommend.Key(recommend.KindMovie, 157336), Kind: "movie", Title: "Interstellar", Year: 2014, Rank: 1,
 					Reason: "Vast, serious science fiction.", Because: []string{"Arrival (2016)", "Dune: Part Two (2024)"},
+					Poster: "https://image.tmdb.org/t/p/w500/interstellar.jpg",
 				},
 				{
 					Key: recommend.Key(recommend.KindSeries, 70523), Kind: "series", Title: "Dark", Year: 2017, Rank: 1,
@@ -111,6 +112,9 @@ func TestTheRecommendedPageShowsAReaderTheirOwnPicks(t *testing.T) {
 	assert.Contains(t, body, "Interstellar (2014)")
 	assert.Contains(t, body, "Vast, serious science fiction.")
 	assert.Contains(t, body, "Because you watched Arrival (2016) and Dune: Part Two (2024)")
+	assert.Contains(t, body, `src="/art/search?src=https%3A%2F%2Fimage.tmdb.org%2Ft%2Fp%2Fw500%2Finterstellar.jpg&amp;sig=`,
+		"the poster through the ui's own proxy, never the provider's URL")
+	assert.Contains(t, body, "data-art-empty", "a title with no poster keeps its place with an empty tile")
 	assert.Contains(t, body, `data-recommended-section="series"`)
 	assert.Contains(t, body, "ranked by qwen4-35b-a3b")
 	assert.NotContains(t, body, `data-action="add-recommendation"`, "a reader adds nothing to the library")

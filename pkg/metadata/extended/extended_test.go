@@ -42,7 +42,7 @@ func TestFromPeopleOrdersAndCaps(t *testing.T) {
 	}
 	people = append(people, metadata.Person{Kind: metadata.PersonWriter, Name: "w", Job: "Screenplay"},
 		metadata.Person{Kind: metadata.PersonProducer, Name: "p", Job: "Producer"})
-	similar := []metadata.SimilarRef{{Title: "Badlands", Year: 1973, IDs: metadata.ExternalIDs{"tmdb": "3133"}}}
+	similar := []metadata.SimilarRef{{Title: "Badlands", Year: 1973, IDs: metadata.ExternalIDs{"tmdb": "3133"}, Poster: "https://image.tmdb.org/t/p/w500/b.jpg"}}
 
 	d := extended.FromPeople(people, similar)
 	require.Len(t, d.Role, extended.MaxRole)
@@ -52,7 +52,7 @@ func TestFromPeopleOrdersAndCaps(t *testing.T) {
 	assert.Len(t, d.Director, extended.MaxCrew)
 	assert.Equal(t, "Screenplay", d.Writer[0].Job)
 	assert.Equal(t, "Producer", d.Producer[0].Job)
-	assert.Equal(t, []extended.Similar{{Title: "Badlands", Year: 1973, TmdbID: 3133}}, d.Similar)
+	assert.Equal(t, []extended.Similar{{Title: "Badlands", Year: 1973, TmdbID: 3133, Poster: "https://image.tmdb.org/t/p/w500/b.jpg"}}, d.Similar)
 }
 
 func TestEncodeStaysUnderTheDocumentCap(t *testing.T) {

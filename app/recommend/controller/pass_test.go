@@ -175,7 +175,7 @@ func TestAPassHandsEachPersonTheTitlesTheirWatchingRecommends(t *testing.T) {
 		series("severance", "u-severance", 371980, "95396"),
 	)
 	putDoc(t, ext, commonv1.MediaKindMovie, "u-arrival",
-		extended.Similar{Title: "Interstellar", Year: 2014, TmdbID: 157336},
+		extended.Similar{Title: "Interstellar", Year: 2014, TmdbID: 157336, Poster: "https://image.tmdb.org/t/p/w500/i.jpg"},
 		extended.Similar{Title: "Annihilation", Year: 2018, TmdbID: 300668})
 	putDoc(t, ext, commonv1.MediaKindSeries, "u-severance",
 		extended.Similar{Title: "Dark", Year: 2017, TmdbID: 70523})
@@ -204,6 +204,7 @@ func TestAPassHandsEachPersonTheTitlesTheirWatchingRecommends(t *testing.T) {
 		return out
 	}
 	assert.Equal(t, []string{"Interstellar", "Annihilation", "Dark"}, titles(mine.Candidates))
+	assert.Equal(t, "https://image.tmdb.org/t/p/w500/i.jpg", mine.Candidates[0].Poster, "a candidate carries its document's poster")
 	assert.Equal(t, []string{"Arrival (2016)"}, mine.Candidates[0].Because)
 	assert.False(t, mine.Candidates[0].InLibrary)
 	assert.True(t, mine.Candidates[1].InLibrary, "Annihilation is in the library, and the owner has not watched it")
