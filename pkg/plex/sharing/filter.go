@@ -40,7 +40,8 @@ const (
 	keyExcludeLabels  = "label!"
 )
 
-// escapedComma is how plexapi's _filterDictToStr joins the values of a key.
+// escapedComma joins the values of a key, as plexapi's _filterDictToStr
+// and Plex's own clients write it.
 const escapedComma = "%2C"
 
 // Empty reports a filter that hides nothing.
@@ -67,33 +68,69 @@ func (f *Filter) WithExcluded(limit int, labels ...string) (Filter, []string) {
 	return c, added
 }
 
-// Encode is the filter as plexapi's _filterDictToStr writes it: each key as
-// key=v1%2Cv2, joined by "|". The "%2C" is literal: Plex keeps the string
-// so, and a request carries it URL-encoded once more.
-func (f *Filter) Encode() string {
-	if f == nil {
-		return ""
+// Encode is the filter as Plex's own clients write it: each key as
+// key=v1%2Cv2, joined by "|", each value form-encoded ("UK: Uc" is
+// "UK%3A+Uc", "0+" is "0%2B": the restriction profile of a member of the
+// owner's Plex Home, read on talos, 2026-12-16). The "%2C" is literal: Plex
+// keeps the string so, and a request carries it URL-encoded once more.
+func (f *Filter) Encode() string { return f.EncodeOver("") }
+
+// EncodeOver is the filter as a share that holds raw is sent it: raw
+// itself when raw says the same already, and otherwise Encode's string
+// with every key whose values are raw's written as raw writes them. What
+// an update does not change goes back to plex.tv byte for byte: a share's
+// content ratings are whatever Plex wrote for it, in Plex's encoding, and
+// an update that adds a label is no reason to write them another way.
+func (f *Filter) EncodeOver(raw string) string {
+	var want Filter
+	if f != nil {
+		want = *f
 	}
+	have := ParseFilter(raw)
+	if raw != "" && have.Equal(&want) {
+		return raw
+	}
+	held := rawParts(raw)
 	var parts []string
 	for _, k := range []struct {
-		key  string
-		vals []string
+		key        string
+		vals, have []string
 	}{
-		{keyAllowRatings, f.AllowRatings},
-		{keyExcludeRatings, f.ExcludeRatings},
-		{keyAllowLabels, f.AllowLabels},
-		{keyExcludeLabels, f.ExcludeLabels},
+		{keyAllowRatings, want.AllowRatings, have.AllowRatings},
+		{keyExcludeRatings, want.ExcludeRatings, have.ExcludeRatings},
+		{keyAllowLabels, want.AllowLabels, have.AllowLabels},
+		{keyExcludeLabels, want.ExcludeLabels, have.ExcludeLabels},
 	} {
-		if len(k.vals) > 0 {
-			parts = append(parts, k.key+"="+strings.Join(k.vals, escapedComma))
+		switch part, ok := held[k.key]; {
+		case len(k.vals) == 0:
+		case ok && sameSet(k.vals, k.have):
+			parts = append(parts, part)
+		default:
+			vals := make([]string, len(k.vals))
+			for i, v := range k.vals {
+				vals[i] = url.QueryEscape(v)
+			}
+			parts = append(parts, k.key+"="+strings.Join(vals, escapedComma))
 		}
 	}
 	return strings.Join(parts, "|")
 }
 
+// rawParts are the parts of a filter string as it is written, by key: the
+// last of a key, as ParseFilter reads it.
+func rawParts(raw string) map[string]string {
+	out := map[string]string{}
+	for part := range strings.SplitSeq(raw, "|") {
+		if key, val, ok := strings.Cut(part, "="); ok && val != "" {
+			out[key] = part
+		}
+	}
+	return out
+}
+
 // ParseFilter reads a filter string as Plex holds it. It takes a literal
-// comma or an escaped one between values, and ignores a key it does not
-// know.
+// comma or an escaped one between values, reads each value form-encoded
+// (a "+" is a space, "%2B" a plus), and ignores a key it does not know.
 func ParseFilter(s string) Filter {
 	var f Filter
 	for part := range strings.SplitSeq(s, "|") {
@@ -104,7 +141,7 @@ func ParseFilter(s string) Filter {
 		val = strings.NewReplacer("%2C", ",", "%2c", ",").Replace(val)
 		var vals []string
 		for v := range strings.SplitSeq(val, ",") {
-			if un, err := url.PathUnescape(v); err == nil {
+			if un, err := url.QueryUnescape(v); err == nil {
 				v = un
 			}
 			if v != "" {

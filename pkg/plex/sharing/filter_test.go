@@ -71,3 +71,43 @@ func TestFilterPasses(t *testing.T) {
 		t.Run(name, func(t *testing.T) { assert.Equal(t, tc.want, tc.f.Passes(tc.rating)) })
 	}
 }
+
+// The shape of a Plex Home restriction profile's list as plex.tv holds it
+// (talos, 2026-12-16): the values joined by "%2C", each form-encoded.
+const profileWire = "contentRating=G%2CTV-Y%2Cgb%2FUc%2CUK%3A+Uc%2CFSK+0%2Cfr%2FTous+publics%2C0%2B%2C2"
+
+func TestAFilterPlexWroteIsReadAndWrittenBackAsItWas(t *testing.T) {
+	f := sharing.ParseFilter(profileWire)
+	assert.Equal(t, []string{"G", "TV-Y", "gb/Uc", "UK: Uc", "FSK 0", "fr/Tous publics", "0+", "2"}, f.AllowRatings,
+		"a plus is a space and %2B a plus")
+	assert.Equal(t, profileWire, f.Encode())
+}
+
+func TestAnUpdateSendsBackWhatItLeavesAsTheShareHoldsIt(t *testing.T) {
+	// Not as Encode writes it: another key order, %20 for a space, a
+	// lower-case escape, a literal comma.
+	const held = "label=kids|contentRating=Not%20Rated%2cG,PG"
+	f := sharing.ParseFilter(held)
+	assert.Equal(t, []string{"Not Rated", "G", "PG"}, f.AllowRatings)
+	assert.Equal(t, held, f.EncodeOver(held), "nothing to change: byte for byte")
+
+	reordered := sharing.Filter{AllowRatings: []string{"PG", "G", "Not Rated"}, AllowLabels: []string{"kids"}}
+	assert.Equal(t, held, reordered.EncodeOver(held), "the same values in another order change nothing")
+
+	labelled, _ := f.WithExcluded(0, "Clustarr-rec-9")
+	assert.Equal(t, "contentRating=Not%20Rated%2cG,PG|label=kids|label!=Clustarr-rec-9", labelled.EncodeOver(held),
+		"a label is added beside the ratings as they were written")
+
+	changed := labelled
+	changed.AllowRatings = []string{"G", "Not Rated", "TV-Y7"}
+	assert.Equal(t, "contentRating=G%2CNot+Rated%2CTV-Y7|label=kids|label!=Clustarr-rec-9", changed.EncodeOver(held),
+		"a key that does change is written as Plex writes one")
+
+	var none sharing.Filter
+	assert.Empty(t, none.EncodeOver(held))
+	assert.Equal(t, profileWire+"|label!=Clustarr-rec-9", func() string {
+		p := sharing.ParseFilter(profileWire)
+		p, _ = p.WithExcluded(0, "Clustarr-rec-9")
+		return p.EncodeOver("")
+	}(), "and with nothing held it is Encode")
+}

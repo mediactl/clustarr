@@ -534,7 +534,9 @@ func cmpID(a, b int64) int64 {
 // sent every section id beside "allLibraries": true read allLibraries
 // false, a list of the four). So all sends none of sectionIDs. The
 // settings plex.tv sent for the share are sent back with Settings' laid
-// over them, so a key Settings does not hold is kept.
+// over them, so a key Settings does not hold is kept; and a filter, or the
+// part of one, that Settings leaves as the share has it is sent back as
+// plex.tv wrote it (Filter.EncodeOver).
 // allowTuners is a level at plex.tv and on or off in Settings: on keeps
 // the level the share has (a member of the owner's Plex Home reads 2,
 // Live TV and the DVR), and is 1 for a share that has none.
@@ -548,9 +550,13 @@ func (c *TV) UpdateShare(ctx context.Context, sh *Share, sectionIDs []int64, all
 	set["allowSync"] = s.AllowSync
 	set["allowCameraUpload"] = s.AllowCameraUpload
 	set["allowTuners"] = tuners
-	set["filterMovies"] = s.Movies.Encode()
-	set["filterTelevision"] = s.Television.Encode()
-	set["filterMusic"] = s.Music.Encode()
+	for key, f := range map[string]*Filter{"filterMovies": &s.Movies, "filterTelevision": &s.Television, "filterMusic": &s.Music} {
+		// A filter the update leaves as it is goes back as plex.tv sent
+		// it, a null one as null.
+		if held, isText := sh.raw[key].(string); isText || !f.Empty() {
+			set[key] = f.EncodeOver(held)
+		}
+	}
 	if all {
 		sectionIDs = nil
 	}
