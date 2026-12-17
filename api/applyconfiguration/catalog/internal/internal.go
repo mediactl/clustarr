@@ -4678,6 +4678,9 @@ var schemaYAML = typed.YAMLObject(`types:
     - name: background
       type:
         namedType: com.github.mediactl.clustarr.api.catalog.v1alpha1.PlexImage
+    - name: contentRating
+      type:
+        scalar: string
     - name: filter
       type:
         namedType: com.github.mediactl.clustarr.api.catalog.v1alpha1.PlexFilter
@@ -4744,6 +4747,9 @@ var schemaYAML = typed.YAMLObject(`types:
           keys:
           - type
     - name: content
+      type:
+        scalar: string
+    - name: contentRating
       type:
         scalar: string
     - name: itemCount

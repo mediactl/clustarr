@@ -61,7 +61,7 @@ func rowsOf(pc *catalogv1.PlexCollection) int {
 // (§5.10, "Made by the manager"). pc carries the person's Plex label, and
 // its status lists the rows. A nil picks is an answer not read: nothing is
 // changed.
-func (c *Collections) children(ctx context.Context, pc *catalogv1.PlexCollection, picks *recommend.Picks) error {
+func (c *Collections) children(ctx context.Context, pc *catalogv1.PlexCollection, picks *recommend.Picks, allow [][]string, rating string) error {
 	if picks == nil {
 		return nil
 	}
@@ -93,7 +93,7 @@ func (c *Collections) children(ctx context.Context, pc *catalogv1.PlexCollection
 	}
 	var status []catalogv1.PlexRecommendedRow
 	for i, row := range rows {
-		names, err := c.memberNames(ctx, pc, row)
+		names, certs, err := c.memberNames(ctx, pc, row)
 		if err != nil {
 			return err
 		}
@@ -103,7 +103,7 @@ func (c *Collections) children(ctx context.Context, pc *catalogv1.PlexCollection
 		}
 		if len(names) >= recommend.MinRowPicks && validRowKey(row.Key) {
 			name := pc.Name + "-" + row.Key
-			if err := c.keepChild(ctx, pc, existing[name], name, row, names, rowSortTitle(base, i+1, row), label); err != nil {
+			if err := c.keepChild(ctx, pc, existing[name], name, row, names, rowSortTitle(base, i+1, row), label, contentRatingOf(allow, certs)); err != nil {
 				return err
 			}
 			st.Collection = name
@@ -123,7 +123,7 @@ func (c *Collections) children(ctx context.Context, pc *catalogv1.PlexCollection
 		logging.FromContext(ctx).InfoContext(ctx, "recommend: row collection deleted", "collection", name)
 	}
 
-	if err := c.labelDeclared(ctx, pc, label); err != nil {
+	if err := c.labelDeclared(ctx, pc, label, rating); err != nil {
 		return err
 	}
 	return c.rowsStatus(ctx, pc, status)
@@ -149,30 +149,31 @@ func rowSortTitle(base string, place int, row recommend.Row) string {
 }
 
 // memberNames are the library names of row's titles, at most the
-// collection's limit, in the row's order.
-func (c *Collections) memberNames(ctx context.Context, pc *catalogv1.PlexCollection, row recommend.Row) ([]string, error) {
+// collection's limit, in the row's order, and their certifications.
+func (c *Collections) memberNames(ctx context.Context, pc *catalogv1.PlexCollection, row recommend.Row) ([]string, []string, error) {
 	limit := recommend.MaxLimit
 	if r := pc.Spec.Recommended; r != nil && r.Limit > 0 {
 		limit = int(r.Limit)
 	}
-	var names []string
+	var names, certs []string
 	for _, p := range row.Picks {
 		if len(names) == limit {
 			break
 		}
 		obj, err := c.find(ctx, p.Kind, p.TmdbID)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		if obj != nil && !slices.Contains(names, obj.GetName()) {
 			names = append(names, obj.GetName())
+			certs = append(certs, certification(obj))
 		}
 	}
-	return names, nil
+	return names, certs, nil
 }
 
 // keepChild applies row's collection whole, unless it already stands so.
-func (c *Collections) keepChild(ctx context.Context, pc *catalogv1.PlexCollection, have *catalogv1.PlexCollection, name string, row recommend.Row, names []string, sortTitle, label string) error {
+func (c *Collections) keepChild(ctx context.Context, pc *catalogv1.PlexCollection, have *catalogv1.PlexCollection, name string, row recommend.Row, names []string, sortTitle, label, rating string) error {
 	member := "Movie"
 	if pc.Spec.ItemType == catalogv1.PlexItemShow {
 		member = "Series"
@@ -195,6 +196,9 @@ func (c *Collections) keepChild(ctx context.Context, pc *catalogv1.PlexCollectio
 	}
 	if label != "" {
 		spec.Labels = []string{label}
+	}
+	if rating != "" {
+		spec.ContentRating = &rating
 	}
 	if have != nil && have.DeletionTimestamp == nil && equality.Semantic.DeepEqual(have.Spec, spec) &&
 		have.Labels[LabelRow] == row.Key && ownedBy(have, pc) {
@@ -235,19 +239,36 @@ func controlledBy(pc *catalogv1.PlexCollection, uid string) bool {
 	return false
 }
 
-// labelDeclared puts the person's Plex label on pc, or takes it off when
-// the collection is for no one person: one apply of spec.labels under the
-// rows' own field manager, so the members' apply stays whole.
-func (c *Collections) labelDeclared(ctx context.Context, pc *catalogv1.PlexCollection, label string) error {
+// labelDeclared puts on pc what shows it to its person and to nobody else:
+// the person's Plex label, taken off when the collection is for no one
+// person, and the content rating a person held to a list of ratings is
+// shown a collection by (contentRatingOf), "" for none. One apply of spec.labels
+// and spec.contentRating under the rows' own field manager, so the
+// members' apply stays whole.
+func (c *Collections) labelDeclared(ctx context.Context, pc *catalogv1.PlexCollection, label, rating string) error {
+	var labelled bool
 	switch {
-	case label != "" && slices.Contains(pc.Spec.Labels, label):
-		return nil
-	case label == "" && !slices.ContainsFunc(pc.Spec.Labels, recommend.IsRowLabel):
+	case label != "":
+		labelled = slices.Contains(pc.Spec.Labels, label)
+	default:
+		labelled = !slices.ContainsFunc(pc.Spec.Labels, recommend.IsRowLabel)
+	}
+	var has string
+	if pc.Spec.ContentRating != nil {
+		has = *pc.Spec.ContentRating
+	}
+	// With no rating to give, the apply sends none: one this manager gave
+	// is released, and one somebody else declared is theirs and stays. (The
+	// cache holds no managed fields, so whose it is cannot be read here.)
+	if labelled && rating == has {
 		return nil
 	}
 	spec := catalogac.PlexCollectionSpec()
 	if label != "" {
 		spec.WithLabels(label)
+	}
+	if rating != "" {
+		spec.WithContentRating(rating)
 	}
 	if _, err := k8s.Apply(ctx, c.Client, k8s.ManagerCatalogRecommendRows, catalogac.PlexCollection(pc.Name, pc.Namespace).WithSpec(spec)); err != nil {
 		return fmt.Errorf("recommend: the label of %s: %w", pc.Name, err)

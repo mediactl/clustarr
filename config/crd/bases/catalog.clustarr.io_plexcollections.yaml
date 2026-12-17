@@ -74,6 +74,17 @@ spec:
                 required:
                 - url
                 type: object
+              contentRating:
+                description: |-
+                  ContentRating is the collection's own content rating in Plex ("G",
+                  "TV-G"); absent keeps Plex's, and Plex gives a collection none. A
+                  person whose share lists the ratings they may play is shown only the
+                  collections whose own rating is one of them, whatever their titles
+                  are rated: with none, a collection of nothing but films rated G is
+                  not shown to them at all.
+                maxLength: 64
+                minLength: 1
+                type: string
               filter:
                 description: Filter makes the collection smart.
                 properties:
@@ -536,6 +547,13 @@ spec:
                 description: |-
                   Content is a smart collection's filter as Plex holds it after the
                   last sync.
+                type: string
+              contentRating:
+                description: |-
+                  ContentRating is the content rating cluster-plex keeps on the
+                  collection in Plex, spec.contentRating at its last sync: with none
+                  stated any more it is taken off, if Plex still holds that one.
+                maxLength: 64
                 type: string
               itemCount:
                 description: ItemCount is Plex's childCount after the last sync.

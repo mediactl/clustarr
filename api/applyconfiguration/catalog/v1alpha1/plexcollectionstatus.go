@@ -54,6 +54,10 @@ type PlexCollectionStatusApplyConfiguration struct {
 	// those spec.labels listed at its last sync: one it no longer lists is
 	// taken off.
 	Labels []string `json:"labels,omitempty"`
+	// ContentRating is the content rating cluster-plex keeps on the
+	// collection in Plex, spec.contentRating at its last sync: with none
+	// stated any more it is taken off, if Plex still holds that one.
+	ContentRating *string `json:"contentRating,omitempty"`
 	// Recommended is what the manager's keeper made of a recommended
 	// collection: its rows beside it.
 	Recommended *PlexRecommendedStatusApplyConfiguration `json:"recommended,omitempty"`
@@ -158,6 +162,14 @@ func (b *PlexCollectionStatusApplyConfiguration) WithLabels(values ...string) *P
 	for i := range values {
 		b.Labels = append(b.Labels, values[i])
 	}
+	return b
+}
+
+// WithContentRating sets the ContentRating field in the declarative configuration to the given value
+// and returns the receiver, so that objects can be built by chaining "With" function invocations.
+// If called multiple times, the ContentRating field is set to the value of the last call.
+func (b *PlexCollectionStatusApplyConfiguration) WithContentRating(value string) *PlexCollectionStatusApplyConfiguration {
+	b.ContentRating = &value
 	return b
 }
 
