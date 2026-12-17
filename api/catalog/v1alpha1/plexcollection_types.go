@@ -390,6 +390,17 @@ type PlexCollectionSpec struct {
 	// +optional
 	SortTitle *string `json:"sortTitle,omitempty"`
 
+	// ContentRating is the collection's own content rating in Plex ("G",
+	// "TV-G"); absent keeps Plex's, and Plex gives a collection none. A
+	// person whose share lists the ratings they may play is shown only the
+	// collections whose own rating is one of them, whatever their titles
+	// are rated: with none, a collection of nothing but films rated G is
+	// not shown to them at all.
+	// +optional
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=64
+	ContentRating *string `json:"contentRating,omitempty"`
+
 	// Poster and Background are the collection's images; absent keeps
 	// Plex's.
 	// +optional
@@ -517,6 +528,13 @@ type PlexCollectionStatus struct {
 	// +kubebuilder:validation:MaxItems=8
 	// +kubebuilder:validation:items:MaxLength=128
 	Labels []string `json:"labels,omitempty"`
+
+	// ContentRating is the content rating cluster-plex keeps on the
+	// collection in Plex, spec.contentRating at its last sync: with none
+	// stated any more it is taken off, if Plex still holds that one.
+	// +optional
+	// +kubebuilder:validation:MaxLength=64
+	ContentRating string `json:"contentRating,omitempty"`
 
 	// Recommended is what the manager's keeper made of a recommended
 	// collection: its rows beside it.

@@ -52,6 +52,13 @@ type PlexCollectionSpecApplyConfiguration struct {
 	Summary *string `json:"summary,omitempty"`
 	// SortTitle is the collection's sort title; absent keeps Plex's.
 	SortTitle *string `json:"sortTitle,omitempty"`
+	// ContentRating is the collection's own content rating in Plex ("G",
+	// "TV-G"); absent keeps Plex's, and Plex gives a collection none. A
+	// person whose share lists the ratings they may play is shown only the
+	// collections whose own rating is one of them, whatever their titles
+	// are rated: with none, a collection of nothing but films rated G is
+	// not shown to them at all.
+	ContentRating *string `json:"contentRating,omitempty"`
 	// Poster and Background are the collection's images; absent keeps
 	// Plex's.
 	Poster     *PlexImageApplyConfiguration `json:"poster,omitempty"`
@@ -159,6 +166,14 @@ func (b *PlexCollectionSpecApplyConfiguration) WithSummary(value string) *PlexCo
 // If called multiple times, the SortTitle field is set to the value of the last call.
 func (b *PlexCollectionSpecApplyConfiguration) WithSortTitle(value string) *PlexCollectionSpecApplyConfiguration {
 	b.SortTitle = &value
+	return b
+}
+
+// WithContentRating sets the ContentRating field in the declarative configuration to the given value
+// and returns the receiver, so that objects can be built by chaining "With" function invocations.
+// If called multiple times, the ContentRating field is set to the value of the last call.
+func (b *PlexCollectionSpecApplyConfiguration) WithContentRating(value string) *PlexCollectionSpecApplyConfiguration {
+	b.ContentRating = &value
 	return b
 }
 

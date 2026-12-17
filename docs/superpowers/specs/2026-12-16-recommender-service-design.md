@@ -701,7 +701,11 @@ share by label. So:
   status says which were added;
 - the owner's rows are promoted to the owner's Home only
   (`visibility.home`), another person's to shared Homes only
-  (`friendsHome`).
+  (`friendsHome`);
+- a person whose share lists the content ratings they may play is shown
+  only the collections whose own rating is one of them, and Plex gives a
+  collection none: each collection for such a person carries one,
+  `spec.contentRating` (2026-12-16, §20.5).
 
 The owner's account cannot be restricted: it has every library whole.
 Another person's rows are not on the owner's Home, but the owner finds them
@@ -1470,7 +1474,7 @@ my shelf" has an answer. Metrics, none labelled by title or person:
 | Repo | Change |
 | --- | --- |
 | cluster-plex | `pkg/plex/activity/feed` and the route `/api/v1/activity`; a collection's labels (phase 3) |
-| clustarr, API | PlexCollection: `spec.recommended.rows` (1 to 10, default 1; more than 1 needs exactly one user), `spec.labels` (at most 8), `status.recommended.rows` (at most 10: the kind of row, its seed or pool, its title, its collection). PlexUser: no new field; its controller adds the other people's row labels to each share's `label!`, and comes to manage Home members. ImportList: `spec.recommended` (`user`, and `minScore` in tenths, default 80) |
+| clustarr, API | PlexCollection: `spec.recommended.rows` (1 to 10, default 1; more than 1 needs exactly one user), `spec.labels` (at most 8), `spec.contentRating` and `status.contentRating` (§20.5), `status.recommended.rows` (at most 10: the kind of row, its seed or pool, its title, its collection). PlexUser: no new field; its controller adds the other people's row labels to each share's `label!`, and comes to manage Home members. ImportList: `spec.recommended` (`user`, and `minScore` in tenths, default 80) |
 | clustarr, manager | `app/recommend/controller`: `feed`, `catalog`, `due`; the keeper's instant removal; three buckets and the task subject in the topology |
 | clustarr, shared | `pkg/recommend/{taste,likeness,pool,score,rows,memory,session,harness,prompt}`; `pkg/mcp/media` (the server: resources, tools, prompts); `pkg/llm` gains tool calls and `reasoning_effort` |
 | clustarr, metadata agent | gateway operations for `discover_titles` and `titles_by_person` (phase 4) |
@@ -2242,3 +2246,65 @@ hand. Nor are the rows beside Top picks changed: a title a near answer
 both places and passes over is on its row for that turn and left out
 when the rows are next formed, and the four entries of that kind read on
 talos were each a judgement that the title did not belong.
+
+### 20.5 A person held to content ratings saw none of their rows
+
+Found the same evening, signed in to Plex as each person in turn. Four of
+the five had their own rows on their Home and nobody else's. The fifth, a
+Home member under a restriction profile, was listed no collection in any
+library, and Plex answered 404 for each of the three made for them, though
+every title on them was one the share plays.
+
+Plex reads a share's content-rating filter against a collection's own
+`contentRating`, apart from its titles', and gives a collection none: all
+102 collections on the server had none. An account whose share is a list
+of the ratings it may play is therefore shown no collection at all. Set by
+hand on that person's three (the Movies one to `G`, the two of shows to
+`TV-G`), each was listed to them at once and stood on their Home.
+
+So a collection says its rating:
+
+- **PlexCollection `spec.contentRating`**, optional, the collection's own
+  rating in Plex. Absent keeps Plex's.
+- **The keeper sets it** on a collection for people whose shares list
+  ratings for that kind of library, and on each of its rows: the rating of
+  the first of the collection's titles that every such list holds, in the
+  first list's spelling (the catalog's certification is matched without
+  case, as the profile matches it). A row takes its own titles', since
+  Plex reads each collection apart. It is the rows' manager's field,
+  applied with the label in one apply; a person held to no list is given
+  none, and a rating the keeper gave is released when the list goes. One
+  somebody declared on a collection the keeper gives none is left as it
+  is; on one the keeper does give, the keeper's stands.
+- **cluster-plex writes it** to the Plex collection and locks it, beside
+  the title, the summary and the sort title, and records it in
+  `status.contentRating`. With none stated any more it takes off the one
+  it recorded, if Plex still holds that one, and unlocks the field; a
+  rating somebody set in Plex is never taken off. Both calls were made
+  against talos's server on the owner's own row, with a rating no share
+  there lists: `contentRating.value=TV-MA&contentRating.locked=1` put it
+  on the collection's metadata and in the section's list of collections,
+  and an empty value with `locked=0` took the rating and the lock off.
+
+What this does not settle:
+
+- **Two people under restriction profiles.** A restriction profile blocks
+  an edit of the share's filter (§20.1), so such a person's share excludes
+  nobody's label: what kept other people's rows from this one was only
+  that those rows had no rating. A second such person, whose rows now
+  carry ratings, would be shown to the first wherever their lists meet.
+  talos has one.
+- **A share that only excludes ratings** was not looked at: with no list
+  of what it may play, a collection with no rating is presumably shown,
+  and the keeper gives none.
+- **The rating says nothing of the titles.** Plex filters those by their
+  own ratings as before; the collection's decides only whether the
+  collection is listed.
+
+On talos the three ratings set by hand stand until cluster-plex is rolled
+with its half: it does not write the field today, and so leaves what was
+set alone. The order of a roll: the CRD first (the keeper's apply of a
+field the schema does not hold is refused, and that person's rows with
+it), then the manager and cluster-plex in either order. Until the manager
+states a rating, cluster-plex holds none in its status and so takes none
+off; when it does state one that Plex already holds, nothing is written.

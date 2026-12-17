@@ -5023,6 +5023,11 @@ func (in *PlexCollectionSpec) DeepCopyInto(out *PlexCollectionSpec) {
 		*out = new(string)
 		**out = **in
 	}
+	if in.ContentRating != nil {
+		in, out := &in.ContentRating, &out.ContentRating
+		*out = new(string)
+		**out = **in
+	}
 	if in.Poster != nil {
 		in, out := &in.Poster, &out.Poster
 		*out = new(PlexImage)

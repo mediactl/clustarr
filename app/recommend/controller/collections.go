@@ -289,9 +289,9 @@ func (c *Collections) peopleNow(ctx context.Context) ([]signals.Record, error) {
 	}
 	out := make([]signals.Record, len(recs))
 	for i, r := range recs {
-		// Who a person is, not what they watched: the entries are read
-		// again for each keeping.
-		out[i] = signals.Record{Account: r.Account, Local: r.Local, Username: r.Username, Owner: r.Owner, Home: r.Home, Managed: r.Managed}
+		// Who a person is and what their share lets them play, not what
+		// they watched: the entries are read again for each keeping.
+		out[i] = signals.Record{Account: r.Account, Local: r.Local, Username: r.Username, Owner: r.Owner, Home: r.Home, Managed: r.Managed, Access: r.Access}
 	}
 	c.mu.Lock()
 	c.people, c.peopleAt = out, now
@@ -319,10 +319,90 @@ func (c *Collections) Keep(ctx context.Context, pc *catalogv1.PlexCollection, pe
 			}
 		}
 	}
-	if err := c.apply(ctx, pc, chosen); err != nil {
+	certs, err := c.apply(ctx, pc, chosen)
+	if err != nil {
 		return err
 	}
-	return c.children(ctx, pc, picks)
+	allow := allowed(pc, people)
+	return c.children(ctx, pc, picks, allow, contentRatingOf(allow, certs))
+}
+
+// allowed are the lists of content ratings the people of pc are held to,
+// one for each of them whose share plays only the ratings it lists, in the
+// order of their accounts.
+func allowed(pc *catalogv1.PlexCollection, people []signals.Record) [][]string {
+	lib := "movie"
+	if pc.Spec.ItemType == catalogv1.PlexItemShow {
+		lib = "show"
+	}
+	access := map[int64]*signals.Access{}
+	for _, p := range people {
+		access[p.Account] = p.Access
+	}
+	var out [][]string
+	for _, account := range accountsOf(pc, people) {
+		if a := access[account]; a != nil && len(a.AllowRatings[lib]) > 0 {
+			out = append(out, a.AllowRatings[lib])
+		}
+	}
+	return out
+}
+
+// contentRatingOf is the content rating a collection carries for people held to
+// the lists allow, "" for none of them: the first of certs, its titles'
+// certifications in their order, that every list holds, as the first list
+// spells it. Plex shows a person whose share lists ratings only the
+// collections whose own rating is one of them, and gives a collection
+// none, so without it their own row is not shown to them.
+//
+// talos, 2026-12-16: a Home member under a restriction profile was given
+// three collections of nothing but titles rated G, TV-G and TV-Y, and
+// Plex listed them no collection and answered 404 for their own; with the
+// rating on each they have all three on their Home.
+func contentRatingOf(allow [][]string, certs []string) string {
+	if len(allow) == 0 {
+		return ""
+	}
+	spelt := func(list []string, cert string) (string, bool) {
+		for _, r := range list {
+			if strings.EqualFold(r, cert) {
+				return r, true
+			}
+		}
+		return "", false
+	}
+	for _, cert := range certs {
+		if cert == "" {
+			continue
+		}
+		every := true
+		for _, list := range allow[1:] {
+			if _, ok := spelt(list, cert); !ok {
+				every = false
+				break
+			}
+		}
+		if r, ok := spelt(allow[0], cert); ok && every {
+			return r
+		}
+	}
+	return ""
+}
+
+// certification is the content rating the library holds for a Movie or a
+// Series, the one a share's rating filter is read against (the catalog's).
+func certification(obj client.Object) string {
+	switch o := obj.(type) {
+	case *catalogv1.Movie:
+		if o.Status.Metadata != nil {
+			return o.Status.Metadata.Certification
+		}
+	case *catalogv1.Series:
+		if o.Status.Metadata != nil {
+			return o.Status.Metadata.Certification
+		}
+	}
+	return ""
 }
 
 // touchedBy are the titles any of accounts has played, marked or rated:
@@ -347,8 +427,9 @@ func (c *Collections) touchedBy(ctx context.Context, accounts []int64) (map[stri
 }
 
 // apply declares chosen, those of them the library still holds, as pc's
-// members; none releases them.
-func (c *Collections) apply(ctx context.Context, pc *catalogv1.PlexCollection, chosen []recommend.Pick) error {
+// members; none releases them. It returns the members' certifications, in
+// their order.
+func (c *Collections) apply(ctx context.Context, pc *catalogv1.PlexCollection, chosen []recommend.Pick) ([]string, error) {
 	limit := int(pc.Spec.Recommended.Limit)
 	if limit <= 0 {
 		limit = recommend.MaxLimit
@@ -357,17 +438,18 @@ func (c *Collections) apply(ctx context.Context, pc *catalogv1.PlexCollection, c
 	if pc.Spec.ItemType == catalogv1.PlexItemShow {
 		member = "Series"
 	}
-	var names []string
+	var names, certs []string
 	for _, p := range chosen {
 		if len(names) == limit {
 			break
 		}
 		obj, err := c.find(ctx, p.Kind, p.TmdbID)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		if obj != nil && !slices.Contains(names, obj.GetName()) {
 			names = append(names, obj.GetName())
+			certs = append(certs, certification(obj))
 		}
 	}
 	var have []string
@@ -377,7 +459,7 @@ func (c *Collections) apply(ctx context.Context, pc *catalogv1.PlexCollection, c
 		}
 	}
 	if slices.Equal(names, have) {
-		return nil
+		return certs, nil
 	}
 	spec := catalogac.PlexCollectionSpec()
 	if len(names) > 0 {
@@ -388,10 +470,10 @@ func (c *Collections) apply(ctx context.Context, pc *catalogv1.PlexCollection, c
 		spec.WithMembers(catalogac.PlexMembers().WithItems(items...))
 	}
 	if _, err := k8s.Apply(ctx, c.Client, k8s.ManagerCatalogRecommend, catalogac.PlexCollection(pc.Name, pc.Namespace).WithSpec(spec)); err != nil {
-		return fmt.Errorf("recommend: the members of %s: %w", pc.Name, err)
+		return nil, fmt.Errorf("recommend: the members of %s: %w", pc.Name, err)
 	}
 	logging.FromContext(ctx).InfoContext(ctx, "recommend: collection members kept", "collection", pc.Name, "members", len(names))
-	return nil
+	return certs, nil
 }
 
 // find is the library's Movie or Series of kind with TMDB id tmdb; nil for

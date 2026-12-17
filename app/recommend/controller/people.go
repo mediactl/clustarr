@@ -150,12 +150,12 @@ func (c *Collections) everyone(ctx context.Context, list []catalogv1.PlexCollect
 
 // release takes from pc, a declaration for each person, what the keeper
 // gave it while it was one person's collection: its members, its label,
-// its rows and their status. One that never was is left as it stands.
+// its content rating, its rows and their status. One that never was is left as it stands.
 func (c *Collections) release(ctx context.Context, pc *catalogv1.PlexCollection) error {
-	if err := c.apply(ctx, pc, nil); err != nil {
+	if _, err := c.apply(ctx, pc, nil); err != nil {
 		return err
 	}
-	return c.children(ctx, pc, &recommend.Picks{})
+	return c.children(ctx, pc, &recommend.Picks{}, nil, "")
 }
 
 // personSpec is the collection of t for the person named name: t's spec,
@@ -195,13 +195,14 @@ func personSpec(t *catalogv1.PlexCollection, name string, owner bool) catalogv1.
 }
 
 // keepPerson applies the collection of t for person, unless it already
-// stands so. Its members and its label are the keeper's other managers'.
+// stands so. Its members, its label and its content rating are the
+// keeper's other managers'.
 func (c *Collections) keepPerson(ctx context.Context, t, have *catalogv1.PlexCollection, name string, person signals.Record, personName string) error {
 	spec := personSpec(t, personName, person.Owner)
 	account := strconv.FormatInt(person.Account, 10)
 	if have != nil && have.DeletionTimestamp == nil && ownedBy(have, t) && have.Labels[LabelPerson] == account {
 		got := have.Spec.DeepCopy()
-		got.Members, got.Labels = nil, nil
+		got.Members, got.Labels, got.ContentRating = nil, nil, nil
 		if equality.Semantic.DeepEqual(*got, spec) {
 			return nil
 		}
