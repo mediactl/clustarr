@@ -1010,12 +1010,36 @@ same text from one turn to the next.
 | 6 | The row or rows this ask is for, with reasons; what became of earlier picks; passed-over titles; the titles other rows hold | `me/shelf/{collection}` | each ask | 1,500 |
 | 7 | This ask's candidates: a row's window, or the pools it takes; the collection's `prompt`; the target mix; the ask | `me/window/{collection}`, `me/pool/{pool}` | each ask | 2,700 to 4,600 |
 | | Tool results, up to 6 | | | 6,000 |
-| | Reasoning and the answer | | | 5,000 |
+| | Reasoning and the answer | | | a request's own limit: 4,000 exploring, 8,000 at the commit |
 
 About 23,000 to 25,000 of 32,768 for one ask. A turn has up to three asks
 (§7.3), each on the same parts 1 to 5. The builder is a pure function of the record with a
 budget: over it, it trims the window, then tool results, then the weakest
 ledger lines.
+
+**The budget is in the server's tokens, and each request leaves its own
+limit (2026-12-16, §20).** The table's figures were estimates at four
+characters a token, and the builder first sized a session the same way
+and left 5,000 tokens for an answer. Qwen's tokenizer makes a token of
+2.2 to 3.2 characters of this text (a ledger, a window, a tool's JSON),
+so a session the builder held to be inside its budget was up to 32,298
+tokens at its commit, and llama.cpp ends an answer where the context
+ends: 469 tokens in, `finish_reason: length`. So:
+
+- before every request the session is trimmed to the context less that
+  request's `max_tokens` (`Session.Room`);
+- after every request the session takes the server's own count of the
+  prompt it sent (`usage.prompt_tokens`, which llama.cpp gives whole,
+  cached tokens included) and scales its estimate by it, with 5% over
+  (`Session.Counted`); until the first count it assumes two characters a
+  token; a count that cannot be of the whole prompt is left;
+- the tools' definitions are in the size, since the server counts them.
+
+A request the token limit ends with nothing called or answered is asked
+again with low effort, once: exploring that is ended twice goes on to the
+commit, which chooses from what the session showed, and the commit's
+second try is always the low one. Before, a round of exploring that
+reasoned through its 4,000 tokens was the end of its ask.
 
 The ledger is rewritten weekly rather than every turn, on purpose. Weights
 drift a little each day, and a ledger re-sorted each turn would change the
@@ -2043,7 +2067,42 @@ Two changes, each enough alone:
   be in it. Adding a label to a share appends `|label!=...` to whatever
   Plex wrote and touches nothing else.
 
-### 19.5 What it does not do
+### 19.5 On kind
+
+`TestRecommendedRowsAreChosenForTheirPersonAlone` gained a last part and
+passes in 763 s (images of the commit, `hack/e2e.sh`, the scenario alone).
+plex.tv's stand-in lists a second member of the Home from the start, with
+every library, Live TV at level 2 and a movie filter of one content rating,
+and nobody declares it: the PlexSharing lists it as nobody's and its share
+is never written. Then:
+
+- the PlexSharing is patched to `adopt: true`, and within the wait a
+  PlexUser labelled `adopted` exists for that member alone (the friend and
+  the first member have theirs): `home: true`, no library named, Live TV,
+  `restrictions.movies.allowRatings` the one rating, Active;
+- a PlexCollection with `everyone: true`, title `For {name}` and
+  `visibility.home` is created (the CRD refuses the same with a user
+  named), and the friend and the adopted member, neither of whom has
+  played anything, are each given `<declaration>-<account>`: titled with
+  their name, `users` naming them alone, `friendsHome` its only
+  visibility, owned by the declaration, filled with films of the scenario
+  by a turn of their own account and labelled `Clustarr-rec-<account>`;
+- the owner and the first member, who each have a collection of the
+  library declared by hand, are given no second, and the declaration holds
+  no members and no label;
+- every share then excludes the labels of the three other people and
+  never its own, and every write to the adopted member's share carries its
+  content rating, `"allowTuners":2` and `"librarySectionIds":[]`; it was
+  never invited and its share never removed.
+
+The first run failed before any of that, at the count of films the model
+was shown: a film left in the rig's library by a failed scenario of the
+whole-suite run was a candidate for everyone and was chosen first. The
+scenario's sweep now deletes films that are not its own, since the
+recommender reads the whole library. The new part was not falsified on
+the rig; each rule it shows was, in the unit tests.
+
+### 19.6 What it does not do
 
 - It does not hide a person's rows from the server's owner: the owner
   sees every collection (§5.10), and with a collection for each person in
@@ -2061,3 +2120,51 @@ Two changes, each enough alone:
 - Nothing here chooses differently: the scoring, the window and the asks
   are §4 to §8's.
 
+## 20. Everyone, on talos (2026-12-16)
+
+### 20.1 The roll
+
+The CRDs by hand, then the manager and the ui on `sha-fcb5b24` (Helm rev
+889, 23:47Z); every share read the same as before the roll. The
+PlexSharing was patched to `adopt: true` at 00:10Z and three
+PlexCollections that say everyone were declared at 00:12Z, one each for
+Movies, TV Shows and Anime (`limit: 20`, `rows: 3`, "Recommended … for
+{name}", on the library's Recommended tab for the owner and on Home for
+everyone else).
+
+- **Adoption.** Two PlexUsers labelled `adopted` within 10 s, for the two
+  members of the Home nobody had declared. One is Synced, and its share
+  gained the exclusion of the two row labels that existed and nothing
+  else. The other is a member under a Plex restriction profile, and reads
+  `NotKept`: all 34 of the profile's content ratings were mirrored into
+  the spec, the share is byte for byte what it was, and **plex.tv keeps no
+  filter edit on a share whose member has a restriction profile**: the
+  filters are the profile's. A label cannot be excluded for such a member,
+  so other people's rows cannot be hidden from them by label; in Plex they
+  are hidden anyway, since a restricted member is shown no collection
+  whose items are outside their ratings (that member saw none in any
+  library before or after). To give that member rows of their own, the
+  owner sets their restriction profile to None in Plex and the ratings by
+  hand, which a PlexUser then holds.
+- **The people's collections.** 13 within two minutes: one for each of
+  the five people in TV Shows and in Anime, three in Movies (the owner and
+  one member had a Movies collection declared by hand, which wins).
+
+### 20.2 What failed, and why
+
+Movies were chosen for everyone asked. Of the first show-library asks one
+succeeded and the rest failed with `cut short at the token limit`, top ask
+and near ask alike, and since a turn that fails comes round again with
+all its collections, the same Movies were chosen three times over. The
+agent's log does not say why; llama.cpp's own log does
+(`/logs/stream/upstream` on llama-swap, through the API server's proxy):
+
+| What its log showed | Cause |
+| --- | --- |
+| two requests ended at `n_tokens = 32767, truncated = 1` with 469 tokens written, after one of 30,863 | the commit's prompt was 32,298 tokens: the session was sized at four characters a token and Qwen counts 2.4 (measured with `/tokenize`: a window 2.7, a ledger 2.2, a tool's JSON 3.2), and 5,000 tokens were left for an answer allowed 8,000 |
+| three requests ended at exactly 4,000 tokens written, with room to spare | a round of exploring reasoned to its limit and called nothing, which was the end of its ask |
+
+Why show libraries met it and Movies did not was not measured. §7.2 has
+the fix: the session is held to the server's own count, each request
+leaves its own limit, and a request cut short is asked again with low
+effort.

@@ -20,27 +20,51 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 // parts a person's record makes in the order of how often each changes,
 // least first, so the start is the same text from one turn to the next and
 // llama.cpp keeps it evaluated. Over the budget it trims the window, then
-// the tool results, then the weakest ledger lines. It is a pure function of
-// its parts: it calls nothing and keeps no clock.
+// the tool results, then the weakest ledger lines. Its size is an estimate
+// held to the count the model's server gives back with each answer (Room,
+// Counted). It calls nothing and keeps no clock.
 package session
 
 import (
 	"fmt"
+	"math"
 	"strings"
 
 	"github.com/mediactl/clustarr/pkg/llm"
 )
 
-// The budget's defaults (§7.2): Qwen's 32,768 tokens, less what a turn
-// reserves for the tools' definitions and the model's reasoning and answer.
+// The budget's defaults (§7.2): Qwen's 32,768 tokens, less what the next
+// request's reasoning and answer may take.
 const (
 	DefaultContext = 32768
-	// AnswerReserve is what the model's reasoning and answer may take.
+	// AnswerReserve is what a request's reasoning and answer may take until
+	// Room says what the request's own limit is.
 	AnswerReserve = 5000
 	// CharsPerToken is how tokens are estimated.
 	CharsPerToken = 4
 	// MinWindowEntries is the fewest entries a window is trimmed to.
 	MinWindowEntries = 10
+)
+
+// How an estimate becomes the server's count. A session's text is denser
+// than prose: on talos, 2026-12-16, Qwen's tokenizer made a token of 2.7
+// characters of a window, 2.2 of a ledger and 3.2 of a tool's JSON, so a
+// session estimated at CharsPerToken and inside its budget was 32,298
+// tokens at its commit, and the server ended the answer where the context
+// did, 469 tokens in.
+const (
+	// StartScale is the server's tokens for one estimated until the server
+	// has counted a request of the session's own: 2 characters a token,
+	// denser than any part that was measured.
+	StartScale = 2.0
+	// Slack is held over the server's own count, for what is appended
+	// after a count being denser than what was counted.
+	Slack = 1.05
+	// MinScale and MaxScale bound a count the session believes: outside
+	// them it is not a count of the whole prompt (a server that leaves
+	// out what it had cached), and the scale stands.
+	MinScale = 0.5
+	MaxScale = 4.0
 )
 
 // Tokens estimates a text's tokens at CharsPerToken characters each.
@@ -68,33 +92,75 @@ type Part struct {
 
 // Session is the conversation of one ask.
 type Session struct {
-	// Context is the model's context in tokens; Reserve what is set aside
-	// for the tools' definitions and the answer.
-	Context, Reserve int
+	// Context is the model's context in tokens.
+	Context int
+	// Tools is the estimate of the tools' definitions, which go with every
+	// request and which the server counts with the prompt.
+	Tools int
+	// Answer is what the next request's reasoning and answer may take.
+	Answer int
+	// Scale is the server's tokens for one estimated: StartScale, then what
+	// Counted measured.
+	Scale float64
 
+	// sent is the estimate of what Room last left to be sent.
+	sent   int
 	system string
 	parts  []Part
 	msgs   []llm.ChatMessage
 }
 
-// New is a session of system, which is the standing prompt, and parts. The
-// reserve is AnswerReserve plus tools' definitions' tokens. It trims at
-// once if the parts alone are over.
-func New(context, reserve int, system string, parts []Part) *Session {
+// New is a session of system, which is the standing prompt, and parts;
+// tools is the estimate of the tools' definitions. Nothing is trimmed
+// until Room says what the first request's answer may take.
+func New(context, tools int, system string, parts []Part) *Session {
 	if context <= 0 {
 		context = DefaultContext
 	}
-	s := &Session{Context: context, Reserve: reserve, system: system, parts: append([]Part(nil), parts...)}
-	s.Fit()
-	return s
+	return &Session{
+		Context: context, Tools: tools, Answer: AnswerReserve, Scale: StartScale,
+		system: system, parts: append([]Part(nil), parts...),
+	}
 }
 
-// Budget is the tokens the conversation may take.
-func (s *Session) Budget() int { return s.Context - s.Reserve }
+// Budget is the tokens the conversation may take, as the server counts
+// them: the context less the next request's answer.
+func (s *Session) Budget() int { return s.Context - s.Answer }
 
-// Tokens is the conversation's estimated size now.
+// Room says what the next request's reasoning and answer may take, which is
+// the request's own token limit, and trims the conversation to leave it: a
+// prompt and a limit that are together over the context are an answer the
+// server ends where the context does.
+func (s *Session) Room(answer int) {
+	s.Answer = answer
+	s.Fit()
+	s.sent = s.Estimate()
+}
+
+// Counted is the server's count of the prompt of the request Room was last
+// called for: the tools' definitions, the chat template and every message.
+// The session's scale becomes what the count shows, with Slack over it.
+func (s *Session) Counted(prompt int) {
+	if prompt <= 0 || s.sent <= 0 {
+		return
+	}
+	scale := float64(prompt) / float64(s.sent)
+	if scale < MinScale || scale > MaxScale {
+		return
+	}
+	s.Scale = scale * Slack
+}
+
+// Tokens is the conversation's size as the server counts it: the estimate
+// at the session's scale.
 func (s *Session) Tokens() int {
-	n := Tokens(s.system) + Tokens(s.user())
+	return int(math.Ceil(float64(s.Estimate()) * s.Scale))
+}
+
+// Estimate is the conversation's size at CharsPerToken characters a token,
+// the tools' definitions in.
+func (s *Session) Estimate() int {
+	n := s.Tools + Tokens(s.system) + Tokens(s.user())
 	for _, m := range s.msgs {
 		n += Tokens(m.Content) + 8
 		for _, tc := range m.ToolCalls {

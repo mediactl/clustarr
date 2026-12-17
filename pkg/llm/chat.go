@@ -126,7 +126,8 @@ func (a Answer) Message() ChatMessage {
 }
 
 // Chat sends one step. An answer cut short at the token limit is
-// ErrBadAnswer unless it made tool calls.
+// ErrCutShort, which is an ErrBadAnswer, unless it made tool calls; its
+// Usage is still the server's.
 func (c *Client) Chat(ctx context.Context, req Chat) (Answer, error) {
 	ctx, span := tracing.Start(ctx, "llm.chat.tools")
 	defer span.End()
@@ -187,7 +188,7 @@ func (c *Client) chat(ctx context.Context, req Chat) (Answer, error) {
 		a.ToolCalls = append(a.ToolCalls, ToolCall{ID: id, Name: tc.Function.Name, Arguments: tc.Function.Arguments})
 	}
 	if ch.FinishReason == "length" && len(a.ToolCalls) == 0 {
-		return a, fmt.Errorf("%w: cut short at the token limit", ErrBadAnswer)
+		return a, fmt.Errorf("%w: %w", ErrBadAnswer, ErrCutShort)
 	}
 	return a, nil
 }

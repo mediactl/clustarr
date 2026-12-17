@@ -34,6 +34,7 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
@@ -73,7 +74,16 @@ import (
 //     username, is managed by a PlexUser with spec.home: its share is brought
 //     to the spec (never invited, its Live TV level kept), it is given a
 //     collection of its own from what it played, labelled for it alone, and
-//     the friend's share excludes both people's labels.
+//     the friend's share excludes both people's labels;
+//   - and nobody need declare a person at all (§19): a second member of the
+//     Home, whose share allows films of one rating, is declared by the users
+//     controller as plex.tv holds it once the PlexSharing says adopt, and a
+//     collection that says everyone gives the friend and that member each a
+//     collection of their own, filled in a turn of their own and labelled
+//     for them alone, while the owner and the first member keep the ones
+//     declared by hand; every share then excludes everyone else's labels,
+//     and the adopted one keeps its rating, its Live TV level and every
+//     library.
 //
 // What it cannot show is Plex hiding a labelled collection from a share
 // that excludes the label: there is no Plex here. That was read on a live
@@ -90,6 +100,15 @@ const (
 	recMember      = "E2E Kid"
 	recMemberID    = 5151
 	recMemberShare = 88
+	// recTeen is a second member of the Home, whom nobody declares: every
+	// library, Live TV, and films of one rating alone (the rating
+	// tmdbstub gives every film). Its PlexUser is the users controller's
+	// to make (PlexSharing spec.adopt), named by this name's slug, which
+	// the sweep knows by its prefix.
+	recTeen       = "E2E Rec Teen"
+	recTeenID     = 6161
+	recTeenShare  = 99
+	recTeenRating = "PG-13"
 	// recSeeds are how many Orbit films the owner played, recOrbit how many
 	// Orbit films the library holds and recValley how many Valley films.
 	recSeeds  = 2
@@ -106,7 +125,7 @@ func TestRecommendedRowsAreChosenForTheirPersonAlone(t *testing.T) {
 	// and then four periodic passes take their turn (the feed's 30 s, the
 	// catalog's 20 s, the scheduler's 30 s and the keeper's two minutes,
 	// twice: the members, then the rows).
-	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), 40*time.Minute)
 	defer cancel()
 	requireFixtureService(ctx, t, "plex-stub")
 	requireFixtureService(ctx, t, "llm-stub")
@@ -199,6 +218,10 @@ func TestRecommendedRowsAreChosenForTheirPersonAlone(t *testing.T) {
 	}, {
 		ID: recMemberID, Title: recMember, Home: true, Tuners: true, TunerLevel: 2,
 		Shares: []sharingtest.Share{{ID: recMemberShare, Machine: sharingtest.Machine, All: true}},
+	}, {
+		// Nobody declares this one: spec.adopt does, further down.
+		ID: recTeenID, Title: recTeen, Home: true, Tuners: true, TunerLevel: 2, Movies: "contentRating=" + recTeenRating,
+		Shares: []sharingtest.Share{{ID: recTeenShare, Machine: sharingtest.Machine, All: true}},
 	}}, nil)
 	sharing := &catalogv1alpha1.PlexSharing{ObjectMeta: metav1.ObjectMeta{Name: uniqueName("e2e-rec-sharing"), Namespace: Namespace}}
 	require.NoError(t, k8sClient.Create(ctx, sharing))
@@ -541,6 +564,201 @@ func TestRecommendedRowsAreChosenForTheirPersonAlone(t *testing.T) {
 	}
 	require.True(t, toldMember, "plex.tv was never told to exclude %s on the member's share: %+v", label, state.Writes)
 	require.Positive(t, state.ActivityReads)
+
+	// ---- everyone, with nobody declared by hand (§19) ----
+	// The teen has been on the server all along and is nobody's: listed by
+	// the PlexSharing, its share never written.
+	teenShare := fmt.Sprintf("/api/v2/shared_servers/%d", recTeenShare)
+	for _, w := range state.Writes {
+		require.NotContains(t, w.Path, fmt.Sprintf("/shared_servers/%d", recTeenShare), "the teen's share was written before anybody declared it: %s", w.Method)
+	}
+	var listed catalogv1alpha1.PlexSharing
+	require.NoError(t, k8sClient.Get(ctx, client.ObjectKeyFromObject(sharing), &listed))
+	require.True(t, slices.ContainsFunc(listed.Status.Unmanaged, func(u catalogv1alpha1.PlexUnmanagedUser) bool { return u.ID == recTeenID }),
+		"the PlexSharing does not list the teen as nobody's: %+v", listed.Status.Unmanaged)
+
+	// spec.adopt has the users controller declare it, as plex.tv holds it.
+	adopting := listed.DeepCopy()
+	adopting.Spec.Adopt = true
+	require.NoError(t, k8sClient.Patch(ctx, adopting, client.MergeFrom(&listed)))
+	cleanupUnlessFailed(t, func() {
+		// Before the PlexUser goes, or it is declared again.
+		var s catalogv1alpha1.PlexSharing
+		if err := k8sClient.Get(context.Background(), client.ObjectKeyFromObject(sharing), &s); err == nil {
+			was := s.DeepCopy()
+			s.Spec.Adopt = false
+			_ = k8sClient.Patch(context.Background(), &s, client.MergeFrom(was))
+		}
+		var us catalogv1alpha1.PlexUserList
+		_ = k8sClient.List(context.Background(), &us, client.InNamespace(Namespace), client.MatchingLabels{"clustarr.io/origin": "adopted"})
+		for i := range us.Items {
+			_ = k8sClient.Delete(context.Background(), &us.Items[i])
+		}
+	})
+	var teen catalogv1alpha1.PlexUser
+	waitFor(t, ctx, 3*time.Minute, "the teen has a PlexUser nobody wrote, and it is Active", func(ctx context.Context) (bool, error) {
+		var us catalogv1alpha1.PlexUserList
+		if err := k8sClient.List(ctx, &us, client.InNamespace(Namespace), client.MatchingLabels{"clustarr.io/origin": "adopted"}); err != nil {
+			return false, nil //nolint:nilerr // keep polling
+		}
+		for i := range us.Items {
+			if us.Items[i].Spec.Account == recTeen {
+				teen = us.Items[i]
+				return teen.Status.State == catalogv1alpha1.PlexUserActive && teen.Status.ID == recTeenID, nil
+			}
+		}
+		return false, nil
+	}, func() string {
+		var s catalogv1alpha1.PlexSharing
+		_ = k8sClient.Get(ctx, client.ObjectKeyFromObject(sharing), &s)
+		return fmt.Sprintf("PlexSharing: %+v", s.Status.Conditions)
+	})
+	require.True(t, strings.HasPrefix(teen.Name, "e2e-rec-"), "the adopted PlexUser is named %s", teen.Name)
+	require.True(t, teen.Spec.Home, "a member of the Home is declared as one")
+	require.Empty(t, teen.Spec.Share.Libraries, "a share of every library is declared as one")
+	require.True(t, teen.Spec.Share.AllowLiveTV)
+	require.NotNil(t, teen.Spec.Share.Restrictions)
+	require.NotNil(t, teen.Spec.Share.Restrictions.Movies)
+	require.Equal(t, []string{recTeenRating}, teen.Spec.Share.Restrictions.Movies.AllowRatings, "the rating its share allows is declared with it")
+	require.Empty(t, teen.Spec.Share.Restrictions.Movies.ExcludeLabels)
+	require.Len(t, adoptedUsers(ctx, t), 1, "the friend and the member have a PlexUser already and are not declared twice")
+
+	// A declaration for each person: the friend and the teen have no
+	// collection of this library, the owner and the member each have the
+	// one declared above.
+	everyone := &catalogv1alpha1.PlexCollection{
+		ObjectMeta: metav1.ObjectMeta{Name: uniqueName("e2e-rec-everyone"), Namespace: Namespace},
+		Spec: catalogv1alpha1.PlexCollectionSpec{
+			Library: "Movies", ItemType: catalogv1alpha1.PlexItemMovie, Title: "For {name}",
+			Visibility:  &catalogv1alpha1.PlexVisibility{Home: true},
+			Recommended: &catalogv1alpha1.PlexRecommended{Everyone: true, Limit: recLimit, Rows: 1},
+		},
+	}
+	require.NoError(t, k8sClient.Create(ctx, everyone))
+	cleanupUnlessFailed(t, func() { _ = k8sClient.Delete(context.Background(), everyone) })
+	// The CRD refuses one that says everyone and names somebody.
+	both := everyone.DeepCopy()
+	both.ObjectMeta = metav1.ObjectMeta{Name: uniqueName("e2e-rec-both"), Namespace: Namespace}
+	both.Spec.Recommended.Users = []string{recFriend}
+	err = k8sClient.Create(ctx, both)
+	require.Error(t, err, "a collection for everyone that names somebody was accepted")
+	require.Contains(t, err.Error(), "everyone names nobody")
+
+	persons := map[int64]string{recFriendID: recFriend, recTeenID: recTeen}
+	theirs := map[int64]catalogv1alpha1.PlexCollection{}
+	waitFor(t, ctx, 12*time.Minute, "the friend and the teen each have a collection of their own, filled and labelled for them alone", func(ctx context.Context) (bool, error) {
+		for id := range persons {
+			var c catalogv1alpha1.PlexCollection
+			if err := k8sClient.Get(ctx, client.ObjectKey{Namespace: Namespace, Name: fmt.Sprintf("%s-%d", everyone.Name, id)}, &c); err != nil {
+				return false, nil //nolint:nilerr // keep polling
+			}
+			if c.Spec.Members == nil || len(c.Spec.Members.Items) == 0 || !slices.Contains(c.Spec.Labels, recommend.RowLabel(id)) {
+				return false, nil
+			}
+			theirs[id] = c
+		}
+		return true, nil
+	}, func() string {
+		var cols catalogv1alpha1.PlexCollectionList
+		_ = k8sClient.List(ctx, &cols, client.InNamespace(Namespace))
+		var out []string
+		for _, c := range cols.Items {
+			n := 0
+			if c.Spec.Members != nil {
+				n = len(c.Spec.Members.Items)
+			}
+			out = append(out, fmt.Sprintf("%s title=%q members=%d labels=%v", c.Name, c.Spec.Title, n, c.Spec.Labels))
+		}
+		return strings.Join(out, "\n")
+	})
+	for id, name := range persons {
+		c := theirs[id]
+		require.Equal(t, "For "+name, c.Spec.Title)
+		require.Equal(t, []string{name}, c.Spec.Recommended.Users)
+		require.False(t, c.Spec.Recommended.Everyone)
+		require.Equal(t, []string{recommend.RowLabel(id)}, c.Spec.Labels)
+		require.Equal(t, &catalogv1alpha1.PlexVisibility{FriendsHome: true}, c.Spec.Visibility, "one that is not the owner's is never on the owner's Home")
+		require.True(t, metav1.IsControlledBy(&c, everyone), "%s does not go with its declaration", c.Name)
+		picks := readPicks(ctx, t, bus, string(c.UID))
+		require.EqualValues(t, id, picks.Account)
+		for _, m := range c.Spec.Members.Items {
+			require.NotZero(t, tmdbOf[m.Name], "%s holds %s, which is not one of the scenario's films", c.Name, m.Name)
+		}
+		t.Logf("%s (%q): %d films, labelled %v", c.Name, c.Spec.Title, len(c.Spec.Members.Items), c.Spec.Labels)
+	}
+	// The owner and the member keep the ones declared by hand and are
+	// given no second; the declaration itself holds nothing.
+	for _, id := range []int64{recOwnerAccount, recMemberID} {
+		var c catalogv1alpha1.PlexCollection
+		err := k8sClient.Get(ctx, client.ObjectKey{Namespace: Namespace, Name: fmt.Sprintf("%s-%d", everyone.Name, id)}, &c)
+		require.True(t, apierrors.IsNotFound(err), "account %d was given a second collection of the library: %v", id, err)
+	}
+	var declaration catalogv1alpha1.PlexCollection
+	require.NoError(t, k8sClient.Get(ctx, client.ObjectKeyFromObject(everyone), &declaration))
+	require.Nil(t, declaration.Spec.Members)
+	require.Empty(t, declaration.Spec.Labels)
+
+	// Four people, four labels: each share excludes the other three's and
+	// never its own, and the teen's keeps what it held.
+	labels := map[int64]string{}
+	for _, id := range []int64{recOwnerAccount, recFriendID, recMemberID, recTeenID} {
+		labels[id] = recommend.RowLabel(id)
+	}
+	others := func(id int64) []string {
+		var out []string
+		for other, l := range labels {
+			if other != id {
+				out = append(out, l)
+			}
+		}
+		slices.Sort(out)
+		return out
+	}
+	waitFor(t, ctx, 3*time.Minute, "every share excludes the labels of everyone else", func(ctx context.Context) (bool, error) {
+		for id, key := range map[int64]client.ObjectKey{
+			recFriendID: client.ObjectKeyFromObject(friend), recMemberID: client.ObjectKeyFromObject(member), recTeenID: client.ObjectKeyFromObject(&teen),
+		} {
+			var u catalogv1alpha1.PlexUser
+			if err := k8sClient.Get(ctx, key, &u); err != nil {
+				return false, nil //nolint:nilerr // keep polling
+			}
+			if !slices.Equal(u.Status.ExcludedLabels, others(id)) {
+				return false, nil
+			}
+		}
+		return true, nil
+	}, describePlexUser(client.ObjectKeyFromObject(friend)), describePlexUser(client.ObjectKeyFromObject(member)), describePlexUser(client.ObjectKeyFromObject(&teen)))
+	state.Writes = nil
+	stubDo(ctx, t, http.MethodGet, plexURL+"/_stub/state", nil, &state)
+	var toldTeen bool
+	for _, w := range state.Writes {
+		if strings.Contains(w.Path, "/invites") || (w.Method == http.MethodPost && strings.HasSuffix(w.Path, "/shared_servers")) {
+			require.NotContains(t, w.Body, recTeen, "the teen was invited: %s %s", w.Method, w.Path)
+		}
+		if !strings.HasSuffix(w.Path, fmt.Sprintf("/shared_servers/%d", recTeenShare)) {
+			continue
+		}
+		require.NotEqual(t, http.MethodDelete, w.Method, "the teen's share was removed")
+		if w.Method != http.MethodPost || w.Path != teenShare {
+			continue
+		}
+		require.Contains(t, w.Body, "contentRating="+recTeenRating, "the rating the teen's share allows was not kept")
+		require.Contains(t, w.Body, `"allowTuners":2`, "the teen's Live TV level was not kept")
+		require.Contains(t, w.Body, `"librarySectionIds":[]`, "the teen's share of every library was narrowed")
+		require.NotContains(t, w.Body, labels[recTeenID], "the teen's share was told to exclude the teen's own label")
+		if strings.Contains(w.Body, labels[recOwnerAccount]) && strings.Contains(w.Body, labels[recFriendID]) && strings.Contains(w.Body, labels[recMemberID]) {
+			toldTeen = true
+		}
+	}
+	require.True(t, toldTeen, "plex.tv was never told to exclude everyone else's labels on the teen's share: %+v", state.Writes)
+}
+
+// adoptedUsers are the PlexUsers the users controller declared itself.
+func adoptedUsers(ctx context.Context, t *testing.T) []catalogv1alpha1.PlexUser {
+	t.Helper()
+	var us catalogv1alpha1.PlexUserList
+	require.NoError(t, k8sClient.List(ctx, &us, client.InNamespace(Namespace), client.MatchingLabels{"clustarr.io/origin": "adopted"}))
+	return us.Items
 }
 
 // readPicks is the picks the agent wrote for the collection with uid.
@@ -664,18 +882,20 @@ func sweepRecommendLeftovers(ctx context.Context, t *testing.T) {
 			_ = k8sClient.Delete(ctx, &cols.Items[i])
 		}
 	}
-	var users catalogv1alpha1.PlexUserList
-	require.NoError(t, k8sClient.List(ctx, &users, client.InNamespace(Namespace)))
-	for i := range users.Items {
-		if left(users.Items[i].Name) {
-			_ = k8sClient.Delete(ctx, &users.Items[i])
-		}
-	}
+	// The PlexSharing first: one that adopts would declare a share again
+	// as its PlexUser went.
 	var sharings catalogv1alpha1.PlexSharingList
 	require.NoError(t, k8sClient.List(ctx, &sharings, client.InNamespace(Namespace)))
 	for i := range sharings.Items {
 		if left(sharings.Items[i].Name) {
 			_ = k8sClient.Delete(ctx, &sharings.Items[i])
+		}
+	}
+	var users catalogv1alpha1.PlexUserList
+	require.NoError(t, k8sClient.List(ctx, &users, client.InNamespace(Namespace)))
+	for i := range users.Items {
+		if left(users.Items[i].Name) {
+			_ = k8sClient.Delete(ctx, &users.Items[i])
 		}
 	}
 	var roots catalogv1alpha1.RootFolderList
@@ -691,6 +911,15 @@ func sweepRecommendLeftovers(ctx context.Context, t *testing.T) {
 		if id := movies.Items[i].Spec.TmdbID; id >= tmdbstub.FamilyFirst && id <= tmdbstub.FamilyLast {
 			t.Logf("deleting %s, left with the fixture's TMDB id %d by an earlier run", movies.Items[i].Name, id)
 			deleteMovieAndWait(t, &movies.Items[i])
+			continue
 		}
+		// The recommender reads the whole library, and the scenario counts
+		// what a person is shown and names every film it may be given: a
+		// film another scenario left is a candidate too (kind, 2026-12-16:
+		// one left by a failed scenario of a whole-suite run was shown to
+		// everyone and chosen first).
+		t.Logf("deleting %s (TMDB %d), a film another scenario left: the library is to hold this scenario's alone",
+			movies.Items[i].Name, movies.Items[i].Spec.TmdbID)
+		deleteMovieAndWait(t, &movies.Items[i])
 	}
 }
