@@ -739,6 +739,101 @@ func TestARowTheModelFillsIsLeftAsItChose(t *testing.T) {
 	assert.Equal(t, chosen, got)
 }
 
+// rowIDs are the ids of Top picks as the keeper reads them.
+func rowIDs(p recommend.Picks) []string {
+	var out []string
+	for _, pk := range p.Picks {
+		out = append(out, recommend.TitleID(pk.Kind, pk.TmdbID))
+	}
+	return out
+}
+
+func TestATitleAnAnswerPlacesIsNotPassedOverByIt(t *testing.T) {
+	// The answer talos got: the row's own titles under passed as well, with
+	// how they were ranked, beside a title that was left off.
+	var placed []string
+	var left string
+	r := newRig(t, commitWith(func(req llm.Chat) map[string]any {
+		allowed := allowedIn(t, req)
+		placed, left = slices.Clone(allowed[:4]), allowed[4]
+		out := picksOf(placed, noReason)
+		out["passed"] = []map[string]any{
+			{"id": placed[0], "why": "Promoted to first."},
+			{"id": placed[3], "why": "Relegated: the weakest of the four."},
+			{"id": left, "why": "Not for them."},
+		}
+		return out
+	}))
+	r.watch(t, recommendtest.Account, false, recommendtest.Loved()...)
+	d := recommendtest.Declared(1, 4)
+	require.NoError(t, r.h.Run(t.Context(), turn(recommend.TurnRebuild, d), false))
+
+	picks, ok := r.picksFor(t, d.UID)
+	require.True(t, ok)
+	require.Equal(t, placed, rowIDs(picks))
+	mem := r.memory(t, recommendtest.Account)
+	for _, id := range placed {
+		assert.False(t, mem.IsPassed(id), "%s stands on the row: it is not passed over", id)
+	}
+	assert.True(t, mem.IsPassed(left), "a title left off the row is passed over as the answer said")
+
+	// The next turn may name every title of the row again, and does.
+	first := slices.Clone(placed)
+	require.NoError(t, r.h.Run(t.Context(), turn(recommend.TurnRebuild, d), false))
+	assert.Subset(t, allowedInOrNil(r.m.requests[len(r.m.requests)-1]), first)
+	picks, _ = r.picksFor(t, d.UID)
+	assert.ElementsMatch(t, first, rowIDs(picks))
+}
+
+func TestARowWhoseTitlesAreHeldPassedOverIsAnsweredAgain(t *testing.T) {
+	// A record as talos held it on 2026-12-16: every title of the row
+	// passed over as well, written before a row's titles were kept off the
+	// list.
+	var asked [][]string
+	r := newRig(t, commitWith(func(req llm.Chat) map[string]any {
+		allowed := allowedIn(t, req)
+		asked = append(asked, allowed)
+		if len(asked) == 1 {
+			return picksOf(allowed[:4], noReason)
+		}
+		// The second turn keeps the row, turned round.
+		keep := slices.Clone(asked[0][:4])
+		slices.Reverse(keep)
+		return picksOf(keep, func(int, string) string { return "Still the one." })
+	}))
+	r.watch(t, recommendtest.Account, false, recommendtest.Loved()...)
+	d := recommendtest.Declared(1, 4)
+	require.NoError(t, r.h.Run(t.Context(), turn(recommend.TurnRebuild, d), false))
+	picks, _ := r.picksFor(t, d.UID)
+	row := rowIDs(picks)
+	require.Len(t, row, 4)
+	_, err := memory.Store{KV: r.mem}.Update(t.Context(), recommendtest.Account, func(rec *memory.Record) error {
+		for _, id := range row {
+			rec.Pass(id, "Held, but ranked lower.", r.clock.Now())
+		}
+		return nil
+	})
+	require.NoError(t, err)
+	held := r.memory(t, recommendtest.Account)
+	for _, id := range row {
+		require.True(t, held.IsPassed(id), "the record holds %s on the row and passed over", id)
+	}
+
+	require.NoError(t, r.h.Run(t.Context(), turn(recommend.TurnRebuild, d), false))
+	require.Len(t, asked, 2, "the row is asked about: its titles may be named")
+	assert.Subset(t, asked[1], row, "every title of the row may be named again")
+	picks, _ = r.picksFor(t, d.UID)
+	slices.Reverse(row)
+	assert.Equal(t, row, rowIDs(picks), "the row is the model's answer, not what was left when its titles were refused")
+	for _, pk := range picks.Picks {
+		assert.Equal(t, "Still the one.", pk.Reason)
+	}
+	mem := r.memory(t, recommendtest.Account)
+	for _, id := range row {
+		assert.False(t, mem.IsPassed(id), "%s stands on the row: it is not passed over", id)
+	}
+}
+
 func TestTheTurnIsCountedInTheMetrics(t *testing.T) {
 	turns := func(outcome string) float64 {
 		return value(metrics.RecommendTurnsTotal.WithLabelValues(recommend.TurnRebuild, outcome))

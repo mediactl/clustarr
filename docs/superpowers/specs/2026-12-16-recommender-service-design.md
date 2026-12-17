@@ -981,7 +981,12 @@ compare-and-swap. With the signals it is the person's persistent context.
   basis (the pool, the ledger titles and the note behind it), addedAt}`. A
   complement also keeps what it shares and how it differs.
 - **Passed over**, up to 60: titles considered and left out, with why. An
-  entry lapses after 180 days or when the model cites new evidence for it.
+  entry lapses after 180 days. A title that stands on Top picks is not on
+  the list: one an answer both places and passes over stays on the row,
+  and the entry is dropped (2026-12-16, §20.4). Each ask ends by saying
+  what `passed` is for: a title judged wrong for the person, with why from
+  the evidence, left off every row; never a title that was placed, however
+  low, or one that was only not shown this turn.
 - **Journal**, the last 20 turns: when, what triggered it, tool calls, what
   changed, tokens, seconds, prompt and taste versions.
 
@@ -2201,3 +2206,39 @@ all 20. A place it leaves open stayed open until that person's next
 rebuild, a week on, since an update turn comes only of a play. §5.5 now
 says the row is whole: the open places are filled from the window in
 score order. `rebuildVersion` 3 has everyone's rows chosen again.
+
+### 20.4 A title on the row and passed over
+
+Read from the memory records on talos the same evening, while everyone's
+rows were chosen again. Nothing told the model what an answer's `passed`
+is for, and three kinds of entry were in it:
+
+- titles the same answer had put on Top picks, with how it had ranked
+  them ("Promoted to first", "Held, but ranked lower", "Relegated: ...",
+  "kept as a pick, but ..."): all six of a restricted Home member's TV
+  Shows row, one of another person's;
+- titles a rebuild's window had not shown ("not in the window this turn",
+  "was on the shelf but is ...");
+- titles it had judged wrong for the person, which is what the list is
+  for, and most of each person's.
+
+The harness took each, and a passed-over title is refused for 180 days
+(§7.3 step 4), so the first kind took a title off the row it stood on at
+that person's next turn. It had done so twice, one title each of those
+two people. The restricted member's TV Shows row was past answering at
+all: the share lets that person play eight shows, one was watched, one
+was rightly passed over and the six left were the row, each refused, so
+the ask had nothing it might name and the row stood as it was.
+
+Two changes. A title on Top picks is taken off the passed-over list, on
+the record as a turn reads it and on every write of that row (§7.1), so
+an answer cannot do it again and the records that hold one on both read
+whole at each person's next turn. And each ask says what `passed` is for
+(§7.1).
+
+Not undone: the two titles already off their rows and the entries of the
+second kind stay passed over until they lapse. No record was edited by
+hand. Nor are the rows beside Top picks changed: a title a near answer
+both places and passes over is on its row for that turn and left out
+when the rows are next formed, and the four entries of that kind read on
+talos were each a judgement that the title did not belong.

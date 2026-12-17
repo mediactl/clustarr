@@ -534,6 +534,7 @@ func TestShelfPromptIsTheSessionInItsFixedOrder(t *testing.T) {
 	last, ok := res.Messages[len(res.Messages)-1].Content.(*mcp.TextContent)
 	require.True(t, ok)
 	assert.Contains(t, last.Text, "Ask: top")
+	assert.Contains(t, last.Text, "A title you placed is not passed over", "the ask says what passed is for")
 	assert.Contains(t, last.Text, "This is a rebuild")
 	assert.Contains(t, last.Text, "Target mix")
 
@@ -550,6 +551,7 @@ func TestShelfPromptNearAskAndRefusals(t *testing.T) {
 	require.NoError(t, err)
 	last := near.Messages[len(near.Messages)-1].Content.(*mcp.TextContent)
 	assert.Contains(t, last.Text, "Ask: near")
+	assert.Contains(t, last.Text, "A title you placed is not passed over", "the ask says what passed is for")
 
 	update, err := r.cs.GetPrompt(t.Context(), &mcp.GetPromptParams{Name: "recommend_shelf", Arguments: map[string]string{"collection": "recs"}})
 	require.NoError(t, err)

@@ -137,9 +137,17 @@ func (s *Server) shelfPrompt(ctx context.Context, req *mcp.GetPromptRequest) (*m
 	return &mcp.GetPromptResult{Description: "Top picks for " + d.Name, Messages: msgs}, nil
 }
 
+// passedText says what an answer's passed is for, at the end of each ask.
+//
+// talos, 2026-12-16: with no word on it, answers put under passed the titles
+// they had placed, with how they ranked them ("Promoted to first", "kept as
+// a pick, but ..."), and titles a rebuild's window had not shown ("not in
+// the window this turn"), and each was then refused for 180 days.
+const passedText = " In passed, name only a title you judged wrong for them, with why from the evidence, and leave it off every row. A title you placed is not passed over, however low; nor is one that was only not shown this turn. An empty passed is a good answer."
+
 // askText is the ask of the top row.
 func (s *Server) askText(d recommend.Declared, turn string) string {
-	out := fmt.Sprintf("Ask: top. Fill Top picks for %s with %d titles of kind %s, in order, best first: the row has %d places, and one you leave open is filled without you. Name fewer only when fewer titles that may go on it were shown. Recommend only titles shown above or by a tool this turn.", d.Name, d.Limit, d.Kind, d.Limit)
+	out := fmt.Sprintf("Ask: top. Fill Top picks for %s with %d titles of kind %s, in order, best first: the row has %d places, and one you leave open is filled without you. Name fewer only when fewer titles that may go on it were shown. Recommend only titles shown above or by a tool this turn."+passedText, d.Name, d.Limit, d.Kind, d.Limit)
 	if turn == recommend.TurnRebuild {
 		return out + " This is a rebuild: any title may change."
 	}
@@ -153,7 +161,7 @@ func (s *Server) nearText(d recommend.Declared) string {
 	return fmt.Sprintf("Ask: near. Order each row above, best first, and give every title a reason. You may leave a title out. You may add a title only if a tool showed it to you this turn and it is on the server, unwatched and on no other row; check it with fit_titles first. "+
 		"Each list is the whole row, at most %d titles; a row you leave with fewer than %d stands as it is. "+
 		"For Up next, name in after the recent title each pick follows, and write the reason from it, like: After The Master: ... "+
-		"For a panel, give its seed, and say what each title shares with it. For a pool's own panel give its pool, and a name of at most five words for what its titles share only if it has none. Recommend only titles the rows above or a tool showed this turn.", d.Limit, recommend.MinRowPicks)
+		"For a panel, give its seed, and say what each title shares with it. For a pool's own panel give its pool, and a name of at most five words for what its titles share only if it has none. Recommend only titles the rows above or a tool showed this turn."+passedText, d.Limit, recommend.MinRowPicks)
 }
 
 // mixText is the share of each genre in the person's positive weight, the

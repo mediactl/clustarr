@@ -215,6 +215,21 @@ func (ch *change) apply(r *memory.Record, now time.Time) {
 	if ch.hasTop {
 		r.SetRow(ch.uid, "top", ch.top)
 	}
+	// A title on Top picks is not passed over: the list is of titles left
+	// off the row, and one on both is refused by the next turn, which takes
+	// it off the row it stands on for as long as it stays passed over. This
+	// is made on the record as a turn reads it (newCase) and on every write,
+	// so a record that holds one on both reads whole.
+	//
+	// talos, 2026-12-16: nothing told the model what passed is for, and it
+	// answered a restricted Home member's row of six with all six under
+	// passed as well ("Held ...", "Promoted to first ...", "Relegated ...")
+	// and another person's with one ("kept as a pick, but ..."). That one
+	// left its row on the next turn; the row of six could not be answered at
+	// all, every title its person may play being on it and refused.
+	for _, pk := range r.Rows[ch.uid]["top"] {
+		r.Unpass(pk.ID)
+	}
 	if ch.ledger != "" {
 		r.Ledger, r.LedgerAt = ch.ledger, ch.ledgerAt
 	}
