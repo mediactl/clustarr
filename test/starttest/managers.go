@@ -57,18 +57,19 @@ func StatusManagers(entries []metav1.ManagedFieldsEntry) map[string]bool {
 // k8s.ReadOnly), so their sets are empty. The ui writes only as
 // clustarr-ui.
 var ManagersOf = map[string][]string{
-	"manager":        managerManagers(),
-	"agent-catalog":  {},
-	"agent-events":   {},
-	"agent-metadata": {},
-	"agent-import":   {},
-	"agent-index":    {},
-	"agent-caption":  {},
-	"agent-trailers": {},
-	"grab-engine":    {},
-	"markers":        {},
-	"transcode":      {},
-	"ui":             {string(k8s.ManagerUI)},
+	"manager":         managerManagers(),
+	"agent-catalog":   {},
+	"agent-events":    {},
+	"agent-metadata":  {},
+	"agent-import":    {},
+	"agent-index":     {},
+	"agent-caption":   {},
+	"agent-trailers":  {},
+	"agent-recommend": {},
+	"grab-engine":     {},
+	"markers":         {},
+	"transcode":       {},
+	"ui":              {string(k8s.ManagerUI)},
 }
 
 func managerManagers() []string {
