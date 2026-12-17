@@ -243,7 +243,7 @@ func TestEveryDomainStartsServesProbesAndStopsOnSignal(t *testing.T) {
 		"catalog": "agent-catalog", "events": "agent-events", "metadata": "agent-metadata",
 		"import": "agent-import", "index": "agent-index", "caption": "agent-caption",
 		"torrent-engine": "grab-engine", "usenet-engine": "grab-engine", "direct-engine": "grab-engine",
-		"trailers": "agent-trailers",
+		"trailers": "agent-trailers", "recommend": "agent-recommend",
 	}
 	var identities []string
 	for _, id := range identity {
@@ -295,6 +295,11 @@ func TestEveryDomainStartsServesProbesAndStopsOnSignal(t *testing.T) {
 		}},
 		{domain: "trailers", prepare: func(t *testing.T, o *agent.Options) {
 			o.DataDir = t.TempDir()
+		}},
+		// Its ServiceAccount is bound to no role (starttest.NoRole), and it
+		// asks no model until a turn comes: the address is never dialled.
+		{domain: "recommend", prepare: func(_ *testing.T, o *agent.Options) {
+			o.LLMURL, o.LLMModel = "http://127.0.0.1:9", "start-envtest"
 		}},
 	}
 	var covered []string

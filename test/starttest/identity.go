@@ -41,6 +41,13 @@ import (
 // does not generate.
 const uiRoleFile = "ui_role.yaml"
 
+// NoRole are the identities whose ServiceAccount is bound to no role: the
+// process reads no Kubernetes object, so no ClusterRole is generated for it
+// and it is no name in the Makefile's RBAC_ROLES. The recommend agent is
+// one (the chart's agent-recommend, config/e2e/agent-recommend.yaml): what
+// it reads, the manager writes to NATS.
+var NoRole = map[string]bool{"agent-recommend": true}
+
 // RolesFor names the ClusterRoles an identity runs under. Since the
 // installers wave there is one per identity (spec 2026-10-06 §4.6,
 // §10.2.4): each name in the Makefile's RBAC_ROLES, plus ui's hand-written
@@ -49,6 +56,9 @@ func RolesFor(t testing.TB, identity string) []string {
 	t.Helper()
 	if identity == "ui" {
 		return []string{identity}
+	}
+	if NoRole[identity] {
+		return nil
 	}
 	for _, r := range installtest.RBACRoles(t, installtest.RepoRoot(t)) {
 		if r.Name == identity {
