@@ -139,7 +139,7 @@ func (s *Server) shelfPrompt(ctx context.Context, req *mcp.GetPromptRequest) (*m
 
 // askText is the ask of the top row.
 func (s *Server) askText(d recommend.Declared, turn string) string {
-	out := fmt.Sprintf("Ask: top. Fill Top picks for %s with up to %d titles of kind %s, in order, best first. Recommend only titles shown above or by a tool this turn.", d.Name, d.Limit, d.Kind)
+	out := fmt.Sprintf("Ask: top. Fill Top picks for %s with %d titles of kind %s, in order, best first: the row has %d places, and one you leave open is filled without you. Name fewer only when fewer titles that may go on it were shown. Recommend only titles shown above or by a tool this turn.", d.Name, d.Limit, d.Kind, d.Limit)
 	if turn == recommend.TurnRebuild {
 		return out + " This is a rebuild: any title may change."
 	}

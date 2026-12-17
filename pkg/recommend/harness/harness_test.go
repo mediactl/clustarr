@@ -44,6 +44,7 @@ import (
 	"github.com/mediactl/clustarr/pkg/recommend/profile"
 	"github.com/mediactl/clustarr/pkg/recommend/prompt"
 	"github.com/mediactl/clustarr/pkg/recommend/signals"
+	"github.com/mediactl/clustarr/pkg/recommend/window"
 	"github.com/mediactl/clustarr/test/recommendtest"
 )
 
@@ -404,7 +405,10 @@ func TestThePicksTheModelNamedAreVerifiedWithNoModel(t *testing.T) {
 	require.False(t, slices.Contains(allowedInOrNil(r.m.requests[len(r.m.requests)-1]), notShown))
 	picks, ok := r.picksFor(t, d.UID)
 	require.True(t, ok)
-	require.Len(t, picks.Picks, 3, "the made-up title, the repeat and the watched one are refused")
+	require.Len(t, picks.Picks, 10, "the places the answer left open are filled from the window")
+	for _, pk := range picks.Picks[3:] {
+		assert.Empty(t, pk.Reason, "the made-up title, the repeat and the watched one are refused: the model's picks are the first three")
+	}
 	got := titleNames(picks)
 	t0, _ := recommendtest.Profile(false, nil).Title(shownOnly)
 	assert.Equal(t, t0.Title, got[0])
@@ -446,7 +450,8 @@ func TestAReasonMayNameAPersonOnceGetTitlesGaveThem(t *testing.T) {
 	d := recommendtest.Declared(1, 5)
 	require.NoError(t, r.h.Run(t.Context(), turn(recommend.TurnRebuild, d), true))
 	picks, _ := r.picksFor(t, d.UID)
-	require.Len(t, picks.Picks, 1)
+	require.NotEmpty(t, picks.Picks)
+	assert.Equal(t, recommend.TitleID(picks.Picks[0].Kind, picks.Picks[0].TmdbID), target)
 	assert.Equal(t, "Pacino carries it.", picks.Picks[0].Reason)
 }
 
@@ -619,7 +624,119 @@ func TestNoMoreThanThreeTitlesOfOneFranchiseGoOnAShelf(t *testing.T) {
 	d := recommendtest.Declared(1, 5)
 	require.NoError(t, r.h.Run(t.Context(), turn(recommend.TurnRebuild, d), true))
 	picks, _ := r.picksFor(t, d.UID)
-	assert.Len(t, picks.Picks, harness.MaxPerFranchise)
+	require.Len(t, picks.Picks, 5, "the fourth of the franchise is refused and its place filled")
+	franchises := map[string]int{}
+	p := recommendtest.Profile(false, nil)
+	for i, pk := range picks.Picks {
+		title, ok := p.Title(recommend.TitleID(pk.Kind, pk.TmdbID))
+		require.True(t, ok)
+		franchises[title.Franchise]++
+		if i < harness.MaxPerFranchise {
+			assert.Equal(t, "The scifi Saga 2", title.Franchise, "the model's three come first")
+		}
+	}
+	for f, n := range franchises {
+		assert.LessOrEqual(t, n, harness.MaxPerFranchise, "%s: a place is not filled with a fourth either", f)
+	}
+}
+
+// talos, 2026-12-16: asked for "up to 20", the model named one film for a
+// person who had played nothing, and two shows and one anime for the
+// owner, of windows of 120 candidates: rows of 20 places with one or two
+// titles on them.
+func TestARowTheModelLeavesShortIsFilledFromItsWindowInScoreOrder(t *testing.T) {
+	const limit = 20
+	named := recommendtest.ID("crime", 9)
+	passed := ""
+	r := newRig(t, commitWith(func(req llm.Chat) map[string]any {
+		allowed := allowedIn(t, req)
+		for _, id := range allowed {
+			if id != named {
+				passed = id
+				break
+			}
+		}
+		return map[string]any{
+			"top":    []map[string]any{{"id": named, "reason": "The one they named.", "basis": []string{}}},
+			"notes":  []any{},
+			"passed": []map[string]any{{"id": passed, "why": "Not for them."}},
+		}
+	}))
+	r.watch(t, recommendtest.Account, false, recommendtest.Loved()...)
+	d := recommendtest.Declared(1, limit)
+	require.NoError(t, r.h.Run(t.Context(), turn(recommend.TurnRebuild, d), false))
+
+	picks, ok := r.picksFor(t, d.UID)
+	require.True(t, ok)
+	require.Len(t, picks.Picks, limit, "every place is filled")
+	assert.Equal(t, "qwen", picks.Model, "the model answered: this is no top-up for a model that could not")
+	first := picks.Picks[0]
+	assert.Equal(t, named, recommend.TitleID(first.Kind, first.TmdbID), "what the model named stays first")
+	assert.Equal(t, "The one they named.", first.Reason)
+
+	// The rest are the window's, in its order, less the title this answer
+	// passed over and the fourth of any franchise.
+	p := recommendtest.Profile(false, nil, recommendtest.Loved()...)
+	franchiseOf := func(id string) string {
+		title, ok := p.Title(id)
+		require.True(t, ok, id)
+		return title.Franchise
+	}
+	franchises := map[string]int{franchiseOf(named): 1}
+	var want, capped []string
+	for _, e := range window.Top(p, d.Section, d.Kind, window.RebuildSize, nil).Entries {
+		if e.ID == named || e.ID == passed || len(want) == limit-1 {
+			continue
+		}
+		if franchises[franchiseOf(e.ID)] == harness.MaxPerFranchise {
+			capped = append(capped, e.ID)
+			continue
+		}
+		franchises[franchiseOf(e.ID)]++
+		want = append(want, e.ID)
+	}
+	require.NotEmpty(t, capped, "the window offers a fourth of a franchise within the row's places")
+	var got []string
+	for _, pk := range picks.Picks[1:] {
+		id := recommend.TitleID(pk.Kind, pk.TmdbID)
+		got = append(got, id)
+		assert.Empty(t, pk.Reason, "no model gave a reason for %s", id)
+	}
+	assert.Equal(t, want, got)
+	assert.NotContains(t, got, passed, "a title this answer passed over is not put in")
+	assert.NotContains(t, got, capped[0], "nor a fourth of a franchise")
+	for _, wd := range recommendtest.Loved() {
+		assert.NotContains(t, got, wd.ID, "nor a title they watched")
+	}
+
+	mem := r.memory(t, recommendtest.Account)
+	fills := 0
+	for _, c := range mem.Journal[0].Changed {
+		if strings.HasSuffix(c, " via "+harness.SourceFill) {
+			fills++
+		}
+	}
+	assert.Equal(t, limit-1, fills, "the journal says which places no model chose")
+	assert.Contains(t, mem.Journal[0].Changed, "+"+named+" via window")
+}
+
+func TestARowTheModelFillsIsLeftAsItChose(t *testing.T) {
+	var chosen []string
+	r := newRig(t, commitWith(func(req llm.Chat) map[string]any {
+		allowed := allowedIn(t, req)
+		// Its own order, which is not the window's.
+		chosen = []string{allowed[4], allowed[2], allowed[0], allowed[3], allowed[1]}
+		return picksOf(chosen, noReason)
+	}))
+	r.watch(t, recommendtest.Account, false, recommendtest.Loved()...)
+	d := recommendtest.Declared(1, 5)
+	require.NoError(t, r.h.Run(t.Context(), turn(recommend.TurnRebuild, d), false))
+	picks, _ := r.picksFor(t, d.UID)
+	var got []string
+	for _, pk := range picks.Picks {
+		got = append(got, recommend.TitleID(pk.Kind, pk.TmdbID))
+	}
+	assert.Equal(t, chosen, got)
 }
 
 func TestTheTurnIsCountedInTheMetrics(t *testing.T) {

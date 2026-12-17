@@ -26,6 +26,7 @@ import (
 	"github.com/mediactl/clustarr/pkg/obs/metrics"
 	"github.com/mediactl/clustarr/pkg/recommend"
 	"github.com/mediactl/clustarr/pkg/recommend/memory"
+	"github.com/mediactl/clustarr/pkg/recommend/window"
 )
 
 // applyTop is the top ask's Apply: §7.3 step 4 for each pick, then the
@@ -77,9 +78,9 @@ func applyTop(c *Case, raw json.RawMessage) ([]string, error) {
 	if c.turn.Kind == recommend.TurnUpdate {
 		picks = c.steady(picks)
 	}
-	c.change.top, c.change.hasTop = picks, true
-
 	c.applyCommon(a.commonAnswer, allowed)
+	c.change.top, c.change.hasTop = c.fill(picks), true
+	picks = c.change.top
 
 	// What changed, for the journal: each addition with where the model
 	// first saw it (§6.4), then each title that left.
@@ -87,6 +88,9 @@ func applyTop(c *Case, raw json.RawMessage) ([]string, error) {
 	for _, pk := range picks {
 		if _, ok := standing[pk.ID]; !ok {
 			src := c.shown.Source(pk.ID)
+			if !seen[pk.ID] {
+				src = SourceFill
+			}
 			changed = append(changed, "+"+pk.ID+" via "+src)
 			metrics.RecommendPicksTotal.WithLabelValues(src).Inc()
 		}
@@ -97,6 +101,61 @@ func applyTop(c *Case, raw json.RawMessage) ([]string, error) {
 		}
 	}
 	return changed, nil
+}
+
+// SourceFill is where a pick came from that no model named: the row's own
+// window, to fill a place the answer left open.
+const SourceFill = "fill"
+
+// fill is Top picks with the places the model left open filled from the
+// row's window in score order, with no reasons (§5.5): the row is the best
+// of what is known about the person, the window is that in order, and a
+// place left open is an empty place on their screen. What the model named
+// stays first and in its order. The window holds only what may go on the
+// row (nothing they watched, nothing their share does not let them play);
+// a title passed over before or in this answer and a fourth of a franchise
+// are not put in either.
+//
+// talos, 2026-12-16: asked for "up to 20", the model named one film for a
+// person who had played nothing, and two shows and one anime for the
+// owner, of windows of 120.
+func (c *Case) fill(picks []memory.Pick) []memory.Pick {
+	if len(picks) >= c.d.Limit {
+		return picks
+	}
+	out := slices.Clone(picks)
+	have := map[string]bool{}
+	franchise := map[string]int{}
+	for _, pk := range out {
+		have[pk.ID] = true
+		if t, ok := c.p.Title(pk.ID); ok && t.Franchise != "" {
+			franchise[t.Franchise]++
+		}
+	}
+	passed := map[string]bool{}
+	for _, ps := range c.change.passed {
+		passed[ps.ID] = true
+	}
+	w := window.Top(c.p, c.d.Section, c.d.Kind, window.RebuildSize, func(id string) bool {
+		return c.mem.IsPassed(id) || c.others[id] || passed[id]
+	})
+	for _, e := range w.Entries {
+		if len(out) >= c.d.Limit {
+			break
+		}
+		if have[e.ID] {
+			continue
+		}
+		if t, ok := c.p.Title(e.ID); ok && t.Franchise != "" {
+			if franchise[t.Franchise] >= MaxPerFranchise {
+				continue
+			}
+			franchise[t.Franchise]++
+		}
+		have[e.ID] = true
+		out = append(out, memory.Pick{ID: e.ID, AddedAt: c.now})
+	}
+	return out
 }
 
 // verifyTitle is the pick's title if it may still go on the shelf: shown
