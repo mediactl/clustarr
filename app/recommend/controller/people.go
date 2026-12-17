@@ -155,7 +155,7 @@ func (c *Collections) release(ctx context.Context, pc *catalogv1.PlexCollection)
 	if _, err := c.apply(ctx, pc, nil); err != nil {
 		return err
 	}
-	return c.children(ctx, pc, &recommend.Picks{}, nil, "")
+	return c.children(ctx, pc, &recommend.Picks{}, "", nil, "")
 }
 
 // personSpec is the collection of t for the person named name: t's spec,
