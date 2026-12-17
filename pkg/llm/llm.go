@@ -49,6 +49,10 @@ var (
 	// ErrBadAnswer is an answer that is not the JSON the schema asked for,
 	// or one cut short by the token limit.
 	ErrBadAnswer = errors.New("llm: answer not as asked")
+	// ErrCutShort is an answer the token limit ended before it was whole:
+	// an ErrBadAnswer, and one a caller can ask again for with less
+	// reasoning.
+	ErrCutShort = errors.New("cut short at the token limit")
 )
 
 // Client asks one model. The caller owns pacing: Limiter, when set, is
@@ -134,7 +138,7 @@ func (c *Client) json(ctx context.Context, req Request, out any) (Usage, error) 
 	}
 	ch := cmp.Choices[0]
 	if ch.FinishReason == "length" {
-		return cmp.Usage, fmt.Errorf("%w: cut short at the token limit", ErrBadAnswer)
+		return cmp.Usage, fmt.Errorf("%w: %w", ErrBadAnswer, ErrCutShort)
 	}
 	if err := json.Unmarshal([]byte(ch.Message.Content), out); err != nil {
 		return cmp.Usage, fmt.Errorf("%w: content: %w", ErrBadAnswer, err)

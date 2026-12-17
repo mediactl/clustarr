@@ -662,21 +662,182 @@ func value(m prometheus.Metric) float64 {
 	return out.GetGauge().GetValue()
 }
 
+// cutShort is an answer the token limit ended with nothing called, as
+// llm.Client gives it (TestChatCutShortIsABadAnswerThatSaysSoAndKeepsItsUsage).
+func cutShort(limit int) (llm.Answer, error) {
+	return llm.Answer{FinishReason: "length", Usage: llm.Usage{PromptTokens: 100, CompletionTokens: limit}},
+		fmt.Errorf("%w: %w", llm.ErrBadAnswer, llm.ErrCutShort)
+}
+
+func requestsOf(m *model, choice string) (out []llm.Chat) {
+	for _, q := range m.requests {
+		if q.ToolChoice == choice {
+			out = append(out, q)
+		}
+	}
+	return out
+}
+
 func TestAnAnswerCutShortIsAskedForAgainOnceThenTheShelfStands(t *testing.T) {
 	r := newRig(t, func(_ int, req llm.Chat) (llm.Answer, error) {
 		if req.ToolChoice == "none" {
-			return llm.Answer{}, fmt.Errorf("%w: cut short at the token limit", llm.ErrBadAnswer)
+			return cutShort(req.MaxTokens)
 		}
 		return llm.Answer{}, nil
 	})
 	r.watch(t, recommendtest.Account, false, recommendtest.Loved()...)
 	err := r.h.Run(t.Context(), turn(recommend.TurnRebuild, recommendtest.Declared(1, 5)), false)
 	require.ErrorIs(t, err, llm.ErrBadAnswer)
-	commits := 0
-	for _, q := range r.m.requests {
-		if q.ToolChoice == "none" {
-			commits++
+	commits := requestsOf(r.m, "none")
+	require.Len(t, commits, 2)
+	assert.Equal(t, llm.EffortHigh, commits[0].ReasoningEffort)
+	assert.Equal(t, llm.EffortLow, commits[1].ReasoningEffort, "the second try reasons less, so the answer has the room")
+}
+
+// talos, 2026-12-16: a rebuild's commit reasoned through its 8,000 tokens
+// and the second try, asked the same way, did the same; the shelf was not
+// made and the whole turn came round again.
+func TestAnAnswerCutShortThenWholeWithLowEffortIsTheShelf(t *testing.T) {
+	r := newRig(t, func(_ int, req llm.Chat) (llm.Answer, error) {
+		switch {
+		case req.ToolChoice == "none" && req.ReasoningEffort == llm.EffortHigh:
+			return cutShort(req.MaxTokens)
+		case req.ToolChoice == "none":
+			b, _ := json.Marshal(picksOf(allowedIn(t, req)[:5], noReason))
+			return llm.Answer{Content: string(b), FinishReason: "stop"}, nil
+		}
+		return llm.Answer{FinishReason: "stop"}, nil
+	})
+	r.watch(t, recommendtest.Account, false, recommendtest.Loved()...)
+	d := recommendtest.Declared(1, 5)
+	require.NoError(t, r.h.Run(t.Context(), turn(recommend.TurnRebuild, d), false))
+	picks, ok := r.picksFor(t, d.UID)
+	require.True(t, ok)
+	assert.Len(t, picks.Picks, 5)
+	assert.Equal(t, "qwen", picks.Model, "the model chose them: this is no top-up")
+}
+
+// talos, 2026-12-16: three exploring requests ended at exactly their 4,000
+// tokens with no tool called, and each was the end of its ask.
+func TestAnExploringRequestCutShortIsAskedAgainWithLowEffort(t *testing.T) {
+	crime5 := recommendtest.ID("crime", 5)
+	r := newRig(t, func(n int, req llm.Chat) (llm.Answer, error) {
+		switch {
+		case n == 0:
+			return cutShort(req.MaxTokens)
+		case n == 1:
+			return llm.Answer{ToolCalls: []llm.ToolCall{
+				{ID: "a", Name: "similar_titles", Arguments: fmt.Sprintf(`{"id":%q}`, crime5)},
+			}, FinishReason: "tool_calls"}, nil
+		case req.ToolChoice == "none":
+			b, _ := json.Marshal(picksOf(allowedIn(t, req)[:5], noReason))
+			return llm.Answer{Content: string(b), FinishReason: "stop"}, nil
+		}
+		return llm.Answer{FinishReason: "stop"}, nil
+	})
+	r.watch(t, recommendtest.Account, false, recommendtest.Loved()...)
+	d := recommendtest.Declared(1, 5)
+	require.NoError(t, r.h.Run(t.Context(), turn(recommend.TurnRebuild, d), false))
+
+	explores := requestsOf(r.m, "auto")
+	require.GreaterOrEqual(t, len(explores), 3)
+	assert.Equal(t, llm.EffortHigh, explores[0].ReasoningEffort)
+	assert.Equal(t, llm.EffortLow, explores[1].ReasoningEffort, "asked again, to reason less")
+	assert.Equal(t, explores[0].Messages, explores[1].Messages, "nothing of the answer that was cut short is said back")
+	assert.Equal(t, llm.EffortHigh, explores[2].ReasoningEffort, "the next round is the turn's own effort again")
+	tools := 0
+	for _, m := range explores[2].Messages {
+		if m.Role == llm.RoleTool {
+			tools++
 		}
 	}
-	assert.Equal(t, 2, commits)
+	assert.Equal(t, 1, tools, "the call the second try made ran")
+	picks, ok := r.picksFor(t, d.UID)
+	require.True(t, ok)
+	assert.Len(t, picks.Picks, 5)
+}
+
+func TestExploringCutShortTwiceGoesOnToTheAnswer(t *testing.T) {
+	r := newRig(t, func(_ int, req llm.Chat) (llm.Answer, error) {
+		if req.ToolChoice == "none" {
+			b, _ := json.Marshal(picksOf(allowedIn(t, req)[:5], noReason))
+			return llm.Answer{Content: string(b), FinishReason: "stop"}, nil
+		}
+		return cutShort(req.MaxTokens)
+	})
+	r.watch(t, recommendtest.Account, false, recommendtest.Loved()...)
+	d := recommendtest.Declared(1, 5)
+	require.NoError(t, r.h.Run(t.Context(), turn(recommend.TurnRebuild, d), false), "the model chooses from what the session showed it")
+
+	require.Len(t, requestsOf(r.m, "auto"), 2, "high effort, then low, and no third")
+	require.Len(t, requestsOf(r.m, "none"), 1)
+	picks, ok := r.picksFor(t, d.UID)
+	require.True(t, ok)
+	assert.Len(t, picks.Picks, 5)
+	assert.Equal(t, "qwen", picks.Model)
+}
+
+// tokenizer is a server that makes a token of perToken characters and
+// counts a request as llama.cpp does: the tools' definitions, every
+// message's text and calls, and the chat template's few tokens a message.
+type tokenizer struct{ perToken float64 }
+
+func (k tokenizer) count(req llm.Chat) int {
+	tools, _ := json.Marshal(req.Tools)
+	chars := len(tools)
+	for _, m := range req.Messages {
+		chars += len(m.Content) + 12
+		for _, tc := range m.ToolCalls {
+			chars += len(tc.Name) + len(tc.Arguments) + 12
+		}
+	}
+	return int(float64(chars)/k.perToken) + 1
+}
+
+// talos, 2026-12-16: the session was sized at four characters a token and
+// left 5,000 tokens for an answer the commit was allowed 8,000 of; Qwen
+// counted 2.4 characters a token, a commit's prompt was 32,298 tokens of
+// 32,768, and the server ended both tries of the answer 469 tokens in. A
+// turn is run here against a server that counts as that one does, in a
+// context its session does not fit, and every request's prompt and token
+// limit are within it.
+func TestEveryRequestLeavesItsTokenLimitOfTheContextAsTheServerCounts(t *testing.T) {
+	const context = 20000
+	crime5 := recommendtest.ID("crime", 5)
+	server := tokenizer{perToken: 2.4}
+	var counts []int
+	r := newRig(t, func(n int, req llm.Chat) (llm.Answer, error) {
+		counted := server.count(req)
+		counts = append(counts, counted)
+		assert.LessOrEqual(t, counted+req.MaxTokens, context, "request %d: the prompt and its limit of %d", n, req.MaxTokens)
+		usage := llm.Usage{PromptTokens: counted, CompletionTokens: 50}
+		switch {
+		case n == 0:
+			return llm.Answer{ToolCalls: []llm.ToolCall{
+				{ID: "a", Name: "similar_titles", Arguments: fmt.Sprintf(`{"id":%q}`, crime5)},
+				{ID: "b", Name: "search_library", Arguments: `{"kind":"movie","state":"watched","limit":3}`},
+			}, FinishReason: "tool_calls", Usage: usage}, nil
+		case req.ToolChoice == "none":
+			b, _ := json.Marshal(picksOf(allowedIn(t, req)[:5], noReason))
+			return llm.Answer{Content: string(b), FinishReason: "stop", Usage: usage}, nil
+		}
+		return llm.Answer{FinishReason: "stop", Usage: usage}, nil
+	})
+	r.h.Context = context
+	r.moreFilms(t, 60)
+	r.watch(t, recommendtest.Account, false, recommendtest.Loved()...)
+	d := recommendtest.Declared(1, 5)
+	require.NoError(t, r.h.Run(t.Context(), turn(recommend.TurnRebuild, d), false))
+
+	commits := requestsOf(r.m, "none")
+	require.Len(t, commits, 1)
+	assert.LessOrEqual(t, counts[len(counts)-1], context-harness.CommitTokens)
+	// The test is of a session that had to give: the commit's larger limit
+	// took more of the window than the exploring had.
+	first := requestsOf(r.m, "auto")[0]
+	assert.Contains(t, commits[0].Messages[1].Content, "## me/window/recs", "the window is trimmed, not dropped")
+	assert.Less(t, len(commits[0].Messages[1].Content), len(first.Messages[1].Content))
+	picks, ok := r.picksFor(t, d.UID)
+	require.True(t, ok)
+	assert.Len(t, picks.Picks, 5)
 }

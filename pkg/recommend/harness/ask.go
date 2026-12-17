@@ -209,18 +209,18 @@ func (c *Case) ask(ctx context.Context, ask Ask) error {
 }
 
 // commit asks for the answer with tools off and the schema on (§7.3 step
-// 3): one retry for an answer the schema did not hold, then the shelf stands.
+// 3): one retry for an answer the schema did not hold, then the shelf
+// stands. The retry is with low effort: an answer the token limit ended is
+// most often one whose reasoning left it no room.
 func (c *Case) commit(ctx context.Context, conn *conn, sess *session.Session, ask Ask, allowed []string) (json.RawMessage, error) {
 	sess.Say("Now choose. Answer only in the JSON the request asks for.")
 	var lastErr error
-	for range 2 {
-		ans, err := c.model.Chat(ctx, llm.Chat{
-			Messages: sess.Messages(), Tools: conn.tools, ToolChoice: "none",
-			ReasoningEffort: c.effort(), SchemaName: "shelf_" + ask.Name,
+	for _, effort := range []string{c.effort(), llm.EffortLow} {
+		ans, err := c.send(ctx, sess, llm.Chat{
+			Tools: conn.tools, ToolChoice: "none",
+			ReasoningEffort: effort, SchemaName: "shelf_" + ask.Name,
 			Schema: ask.Schema(c, allowed), MaxTokens: CommitTokens,
 		})
-		c.tokens += ans.Usage.PromptTokens + ans.Usage.CompletionTokens
-		c.count(ans.Usage)
 		if err != nil {
 			if errors.Is(err, llm.ErrBadAnswer) {
 				lastErr = err

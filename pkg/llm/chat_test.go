@@ -140,6 +140,15 @@ func TestChatFailures(t *testing.T) {
 	}
 }
 
+func TestChatCutShortIsABadAnswerThatSaysSoAndKeepsItsUsage(t *testing.T) {
+	c, _ := chatServer(t, 200, `{"choices":[{"finish_reason":"length","message":{"content":""}}],"usage":{"prompt_tokens":1236,"completion_tokens":4000}}`)
+	a, err := c.Chat(t.Context(), llm.Chat{Messages: []llm.ChatMessage{{Role: llm.RoleUser, Content: "u"}}})
+	require.ErrorIs(t, err, llm.ErrCutShort)
+	require.ErrorIs(t, err, llm.ErrBadAnswer, "a caller that knows only a bad answer still retries it")
+	assert.Equal(t, 1236, a.Usage.PromptTokens, "the server's count of the prompt comes with it")
+	assert.Equal(t, 4000, a.Usage.CompletionTokens)
+}
+
 func TestChatCutShortWithCallsStands(t *testing.T) {
 	c, _ := chatServer(t, 200, `{"choices":[{"finish_reason":"length","message":{"tool_calls":[{"id":"a","type":"function","function":{"name":"t","arguments":"{}"}}]}}]}`)
 	a, err := c.Chat(t.Context(), llm.Chat{Messages: []llm.ChatMessage{{Role: llm.RoleUser, Content: "u"}}})

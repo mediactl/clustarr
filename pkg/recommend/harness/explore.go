@@ -20,6 +20,7 @@ package harness
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"sync"
@@ -113,8 +114,43 @@ func (c *Case) assemble(ctx context.Context, cn *conn, ask Ask) (*session.Sessio
 		c.shown.Add(pk.ID, "shelf")
 	}
 	toolsJSON, _ := json.Marshal(cn.tools)
-	reserve := session.AnswerReserve + session.Tokens(string(toolsJSON))
-	return session.New(c.h.Context, reserve, system, parts), nil
+	return session.New(c.h.Context, session.Tokens(string(toolsJSON)), system, parts), nil
+}
+
+// send is one request of the session: room for its answer first, which is
+// the request's token limit, and the server's count of what was sent after,
+// so the session's size is the server's and not a guess (§7.2).
+func (c *Case) send(ctx context.Context, sess *session.Session, req llm.Chat) (llm.Answer, error) {
+	sess.Room(req.MaxTokens)
+	req.Messages = sess.Messages()
+	ans, err := c.model.Chat(ctx, req)
+	c.tokens += ans.Usage.PromptTokens + ans.Usage.CompletionTokens
+	c.count(ans.Usage)
+	sess.Counted(ans.Usage.PromptTokens)
+	return ans, err
+}
+
+// think is one exploring request. One the token limit ends before it has
+// called a tool is asked again with low effort, which reasons less; ended
+// again, it is ErrCutShort.
+func (c *Case) think(ctx context.Context, cn *conn, sess *session.Session) (ans llm.Answer, err error) {
+	for _, effort := range lessEffort(c.effort()) {
+		ans, err = c.send(ctx, sess, llm.Chat{
+			Tools: cn.tools, ToolChoice: "auto", ReasoningEffort: effort, MaxTokens: ExploreTokens,
+		})
+		if !errors.Is(err, llm.ErrCutShort) {
+			break
+		}
+	}
+	return ans, err
+}
+
+// lessEffort is effort, then low effort if that is less.
+func lessEffort(effort string) []string {
+	if effort == llm.EffortLow {
+		return []string{effort}
+	}
+	return []string{effort, llm.EffortLow}
 }
 
 // partName is a resource's address as a heading.
@@ -147,19 +183,21 @@ type toolResult struct {
 // tools. The calls of one message run together; each counts against the
 // ask's budget; a call repeated within the turn is answered from the
 // turn's own results; exploring ends when the model stops calling, the
-// budget is spent, or two calls in a row show nothing new (§6.4).
+// budget is spent, two calls in a row show nothing new (§6.4), or a
+// request is ended twice at its token limit with nothing called.
 func (c *Case) explore(ctx context.Context, cn *conn, sess *session.Session) error {
 	log := logging.FromContext(ctx)
 	left := c.calls()
 	cache := map[string]toolResult{}
 	stale := 0
 	for round := 0; round < c.calls()+3 && left > 0; round++ {
-		ans, err := c.model.Chat(ctx, llm.Chat{
-			Messages: sess.Messages(), Tools: cn.tools, ToolChoice: "auto",
-			ReasoningEffort: c.effort(), MaxTokens: ExploreTokens,
-		})
-		c.tokens += ans.Usage.PromptTokens + ans.Usage.CompletionTokens
-		c.count(ans.Usage)
+		ans, err := c.think(ctx, cn, sess)
+		if errors.Is(err, llm.ErrCutShort) {
+			// The model reasoned to its limit twice and called nothing: it
+			// chooses from what it has been shown.
+			log.InfoContext(ctx, "recommend: exploring ended at the token limit", "collection", c.d.Name, "ask", c.asking, "round", round)
+			return nil
+		}
 		if err != nil {
 			return err
 		}
