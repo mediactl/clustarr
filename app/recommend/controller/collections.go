@@ -324,7 +324,22 @@ func (c *Collections) Keep(ctx context.Context, pc *catalogv1.PlexCollection, pe
 		return err
 	}
 	allow := allowed(pc, people)
-	return c.children(ctx, pc, picks, allow, contentRatingOf(allow, certs))
+	return c.children(ctx, pc, picks, nameOf(picks, people), allow, contentRatingOf(allow, certs))
+}
+
+// nameOf is the name of the one person picks were chosen for, as the feed
+// wrote it (recommend.PersonName), "" when they are for no one person or
+// the signals do not know them.
+func nameOf(picks *recommend.Picks, people []signals.Record) string {
+	if picks == nil || picks.Account == 0 {
+		return ""
+	}
+	for _, p := range people {
+		if p.Account == picks.Account {
+			return p.Username
+		}
+	}
+	return ""
 }
 
 // allowed are the lists of content ratings the people of pc are held to,

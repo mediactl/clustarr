@@ -61,7 +61,7 @@ func rowsOf(pc *catalogv1.PlexCollection) int {
 // (§5.10, "Made by the manager"). pc carries the person's Plex label, and
 // its status lists the rows. A nil picks is an answer not read: nothing is
 // changed.
-func (c *Collections) children(ctx context.Context, pc *catalogv1.PlexCollection, picks *recommend.Picks, allow [][]string, rating string) error {
+func (c *Collections) children(ctx context.Context, pc *catalogv1.PlexCollection, picks *recommend.Picks, who string, allow [][]string, rating string) error {
 	if picks == nil {
 		return nil
 	}
@@ -97,13 +97,15 @@ func (c *Collections) children(ctx context.Context, pc *catalogv1.PlexCollection
 		if err != nil {
 			return err
 		}
+		sortTitle := rowSortTitle(base, i+1, row)
+		row.Title = rowTitle(row.Title, who)
 		st := catalogv1.PlexRecommendedRow{
 			Kind: string(row.Kind), Key: row.Key, Seed: row.Seed, Pool: row.Pool,
 			Title: row.Title, Titles: int32(len(names)), //nolint:gosec // at most the row's limit
 		}
 		if len(names) >= recommend.MinRowPicks && validRowKey(row.Key) {
 			name := pc.Name + "-" + row.Key
-			if err := c.keepChild(ctx, pc, existing[name], name, row, names, rowSortTitle(base, i+1, row), label, contentRatingOf(allow, certs)); err != nil {
+			if err := c.keepChild(ctx, pc, existing[name], name, row, names, sortTitle, label, contentRatingOf(allow, certs)); err != nil {
 				return err
 			}
 			st.Collection = name
@@ -140,6 +142,23 @@ func validRowKey(key string) bool {
 		}
 	}
 	return true
+}
+
+// rowTitle is a row's title in Plex: the row's own, and whose it is.
+// Two people's rows are titled alike (each has an "Up next"), and
+// cluster-plex keeps one PlexCollection of a title in a library: the
+// younger of two changes nothing in Plex. The person's name, which no two
+// managed people share, keeps them apart. A row for no one person keeps
+// its title bare.
+//
+// talos, 2026-12-17: the owner's Up next of TV Shows had read Conflict for
+// seventeen hours, "the older PlexCollection ... holds "Up next" (show) in
+// "TV Shows"": another person's, made five minutes before it.
+func rowTitle(title, who string) string {
+	if who == "" {
+		return title
+	}
+	return title + " (" + who + ")"
 }
 
 // rowSortTitle keeps a family together and in order: the declared

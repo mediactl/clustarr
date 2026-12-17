@@ -731,7 +731,10 @@ is (§10). *(Built 2026-12-16: §18.)*
 keeper creates a PlexCollection for every row but Top picks, beside the
 declared one: owned by it, labelled `clustarr.io/origin: recommend`, its
 library, item type and `limit` copied, its members applied like any other.
-It is deleted when the row loses its place.
+It is deleted when the row loses its place. Its title in Plex is the
+row's with the person's name after it, "Up next (name)": two people's
+rows are titled alike, and cluster-plex keeps one PlexCollection of a
+title in a library (2026-12-17, §20.6).
 
 **Filters**, for every row. A title is left out if the person has watched it
 or marked it, if it is on the passed-over list (§7.1), if it is ruled out
@@ -2159,11 +2162,12 @@ everyone else).
   filter edit on a share whose member has a restriction profile**: the
   filters are the profile's. A label cannot be excluded for such a member,
   so other people's rows cannot be hidden from them by label; in Plex they
-  are hidden anyway, since a restricted member is shown no collection
-  whose items are outside their ratings (that member saw none in any
-  library before or after). To give that member rows of their own, the
-  owner sets their restriction profile to None in Plex and the ratings by
-  hand, which a PlexUser then holds.
+  are hidden anyway, and so were that member's own: they saw no collection
+  in any library before or after. The reason first written here, that
+  Plex hides a collection whose items are outside the ratings, was wrong,
+  and so was the remedy (the owner lifting the profile): Plex reads the
+  collection's own rating, and a collection has none (§20.5, which gives
+  that member their rows with the profile left as it is).
 - **The people's collections.** 13 within two minutes: one for each of
   the five people in TV Shows and in Anime, three in Movies (the owner and
   one member had a Movies collection declared by hand, which wins).
@@ -2308,3 +2312,33 @@ field the schema does not hold is refused, and that person's rows with
 it), then the manager and cluster-plex in either order. Until the manager
 states a rating, cluster-plex holds none in its status and so takes none
 off; when it does state one that Plex already holds, nothing is written.
+
+### 20.6 Two people's rows of one title
+
+Read the next day, 2026-12-17, when every rebuild had been through. Each
+of the five people had Top picks in every library their share holds,
+shown to them and to nobody else (the owner's on the library's tab, the
+others' on Home). One row was not in Plex: the owner's Up next of TV
+Shows, `Conflict` since it was made seventeen hours before,
+
+> the older PlexCollection "…-next" holds "Up next" (show) in "TV Shows";
+> this one changes nothing in Plex
+
+cluster-plex keeps one PlexCollection of a library, item type and title,
+compared without case: the title is how it adopts what Plex already holds,
+and a second resource of the same title is refused whole. Another
+person's Up next of the same library was five minutes older. Until
+everyone had rows no two people did, and a panel for a title two people
+both liked would meet the same refusal.
+
+A row's title in Plex is now the row's own with the person's name after
+it, "Up next (name)", for every person: no two managed people share a
+name (two who do are given no collection, §19). Its sort title, which
+already begins with the declared collection's, is unchanged, and a row
+for no one person keeps its title bare. `status.recommended.rows[].title`
+is the title in Plex. A collection that stands is renamed where it is,
+since cluster-plex finds it by the key it recorded.
+
+The wording is the least that tells them apart, chosen without the owner:
+a person reads their own name on each of their rows, as they do on the
+collection declared for them ("Recommended Shows for {name}").
