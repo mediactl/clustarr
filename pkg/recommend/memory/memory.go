@@ -268,8 +268,8 @@ func (r *Record) Pass(id, why string, at time.Time) {
 	r.CapPassed()
 }
 
-// Unpass takes a title off the passed-over list: the model cited new
-// evidence for it.
+// Unpass takes a title off the passed-over list: it stands on Top picks,
+// which the list is of titles left off.
 func (r *Record) Unpass(id string) {
 	r.Passed = slices.DeleteFunc(r.Passed, func(p Passed) bool { return p.ID == id })
 }
