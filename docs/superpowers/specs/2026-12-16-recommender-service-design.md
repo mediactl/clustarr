@@ -513,6 +513,15 @@ watched, when it has been ignored for 6 weeks (§7.1), when it is ruled out,
 or when the model names something clearly better. An update turn changes at
 most a fifth of it (§7.4).
 
+**Whole (2026-12-16, §20.3).** The row has as many titles as its limit
+when its window has them. The places an answer leaves open are filled from
+the window in score order, with no reasons, after what the model named and
+in the window's order: no title passed over before or in that answer, and
+no fourth of a franchise. The ask says so ("the row has 20 places, and one
+you leave open is filled without you"). The journal marks such a place
+`via fill`, and `clustarr_recommend_picks_total{source="fill"}` counts
+them.
+
 **With no Something different row**, the last two places of Top picks are
 complements (§5.8), marked as such.
 
@@ -2168,3 +2177,27 @@ Why show libraries met it and Movies did not was not measured. §7.2 has
 the fix: the session is held to the server's own count, each request
 leaves its own limit, and a request cut short is asked again with low
 effort.
+
+The fix ran on the recommend agent alone from 01:09Z (`native:sha-d3a3259`
+set on its Deployment by kubectl; the chart's native tag was not moved, so
+a Helm revision puts the agent back on the older image until it is). In
+its first minutes llama.cpp's log showed an exploring request end at its
+4,000 tokens, the same request asked again with low effort answer in
+1,828, and a commit follow: the ask was made. No request was truncated.
+
+One more thing the roll showed: the model's server answers
+`500 Context size has been exceeded` to two requests at once. Its four
+slots share the one context of 32,768 tokens, so the old pod's last
+request and the new pod's first could not both be held. The agent makes
+one request at a time; anything else that asks the same model while a turn
+runs will meet it.
+
+### 20.3 Rows of one and two titles
+
+Asked for "up to 20" titles, the model named one film for a person who
+had played nothing, and two shows and one anime for the owner, each from a
+window of 120 candidates, and for another person with no history named
+all 20. A place it leaves open stayed open until that person's next
+rebuild, a week on, since an update turn comes only of a play. §5.5 now
+says the row is whole: the open places are filled from the window in
+score order. `rebuildVersion` 3 has everyone's rows chosen again.

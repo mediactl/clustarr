@@ -141,7 +141,8 @@ func keeperNew(t *testing.T, objs ...client.Object) *keeperRig {
 
 // turn is one rebuild turn of the harness for every person the collection
 // names, as the agent runs it: the declared collections come from the
-// keeper, the model picks the first n titles its schema allows.
+// keeper, the model picks the first n titles its schema allows, and the
+// harness fills the places that leaves open from the person's window.
 func (k *keeperRig) turn(t *testing.T, n int) {
 	t.Helper()
 	require.NoError(t, k.feed.Once(t.Context()))
@@ -334,12 +335,16 @@ func TestTheKeeperAppliesTheMembersAloneAsACompleteDeclarationUnderItsManager(t 
 	}
 	require.NoError(t, k.keeper.Once(t.Context()))
 	names := k.pickTitles(t, "u-top")
-	require.Len(t, names, 2)
+	require.GreaterOrEqual(t, len(names), 2)
 	got := members()
 	require.Len(t, got, 1)
-	assert.JSONEq(t, fmt.Sprintf(`{"kind":"PlexCollection","apiVersion":"catalog.clustarr.io/v1alpha1",`+
-		`"metadata":{"name":"top","namespace":"clustarr-system"},"spec":{"members":{"items":[{"kind":"Movie","name":%q},{"kind":"Movie","name":%q}]}}}`,
-		names[0], names[1]), string(got[0].body))
+	var items []string
+	for _, name := range names {
+		items = append(items, fmt.Sprintf(`{"kind":"Movie","name":%q}`, name))
+	}
+	assert.JSONEq(t, `{"kind":"PlexCollection","apiVersion":"catalog.clustarr.io/v1alpha1",`+
+		`"metadata":{"name":"top","namespace":"clustarr-system"},"spec":{"members":{"items":[`+strings.Join(items, ",")+`]}}}`,
+		string(got[0].body))
 
 	// Members that already stand are not applied again.
 	require.NoError(t, k.keeper.Once(t.Context()))
@@ -350,7 +355,7 @@ func TestAShelfWhoseAnswerIsGoneReleasesItsMembers(t *testing.T) {
 	k := keeperNew(t, keeperCollection("top", "u-top"))
 	k.turn(t, 2)
 	require.NoError(t, k.keeper.Once(t.Context()))
-	require.Len(t, k.members(t, "top"), 2)
+	require.Equal(t, k.pickTitles(t, "u-top"), k.members(t, "top"))
 
 	require.NoError(t, k.picks.Delete(t.Context(), "u-top"))
 	require.NoError(t, k.keeper.Once(t.Context()))

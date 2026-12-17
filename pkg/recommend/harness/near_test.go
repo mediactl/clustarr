@@ -132,7 +132,7 @@ func TestARebuildAsksTopPicksThenTheRowsAndStoresTheModelsOrderAndReasons(t *tes
 
 	picks, ok := r.picksFor(t, d.UID)
 	require.True(t, ok)
-	require.Len(t, picks.Picks, 5)
+	require.Len(t, picks.Picks, 12, "the model named five and the row's other places are filled")
 	assert.Equal(t, recommendtest.Account, picks.Account)
 	next, ok := nearRowOf(picks, rows.NextKey)
 	require.True(t, ok, "Up next is stored")

@@ -300,7 +300,10 @@ func (d *Due) collectionsOf(ctx context.Context, account int64) ([]recommend.Dec
 //
 //	2 (2026-12-16): the first turns on talos were published while the
 //	  catalog's first pass was a third done (Catalog.Ready holds them now).
-const rebuildVersion = 2
+//	3 (2026-12-16): the first turns for everyone were answered against a
+//	  context the session overran, and Top picks was left as short as the
+//	  model named it: rows of 20 places held one or two titles.
+const rebuildVersion = 3
 
 // fingerprint is what a rebuild is for: the collections as declared, and
 // rebuildVersion.

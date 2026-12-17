@@ -147,7 +147,8 @@ func TestAPersonsCollectionIsFilledAndTheDeclarationIsNot(t *testing.T) {
 	k.turn(t, 2)
 	require.NoError(t, k.keeper.Once(t.Context()))
 
-	assert.Len(t, k.members(t, personOf("for-you", owner)), 2)
+	held := k.members(t, personOf("for-you", owner))
+	assert.GreaterOrEqual(t, len(held), 2)
 	declaration, ok := k.collection(t, "for-you")
 	require.True(t, ok)
 	assert.Nil(t, declaration.Spec.Members, "a declaration for each person holds no titles")
@@ -165,7 +166,7 @@ func TestAPersonsCollectionIsFilledAndTheDeclarationIsNot(t *testing.T) {
 	require.NoError(t, k.keeper.Once(t.Context()))
 	mine, _ := k.collection(t, personOf("for-you", owner))
 	assert.Equal(t, "Tonight, owner", mine.Spec.Title)
-	assert.Len(t, k.members(t, personOf("for-you", owner)), 2, "a change of the declaration takes no titles away")
+	assert.Equal(t, held, k.members(t, personOf("for-you", owner)), "a change of the declaration takes no titles away")
 }
 
 func TestAPersonsCollectionThatStandsIsNotAppliedAgain(t *testing.T) {
@@ -249,7 +250,7 @@ func TestACollectionThatComesToSayEveryoneGivesUpWhatItHeldAsOnePersons(t *testi
 	k.plex.play(plexOwner, guidArrival, at(5))
 	k.turn(t, 2)
 	require.NoError(t, k.keeper.Once(t.Context()))
-	require.Len(t, k.members(t, "top"), 2)
+	require.GreaterOrEqual(t, len(k.members(t, "top")), 2)
 	held, _ := k.collection(t, "top")
 	require.Equal(t, []string{recommend.RowLabel(owner)}, held.Spec.Labels)
 
