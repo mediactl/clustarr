@@ -281,7 +281,11 @@ func weighSeries(e signals.Entry, ev Evidence, now time.Time) Evidence {
 	}
 	if ev.Confidence > 0 && (e.Seasons >= 1 && e.BusiestDays > 0 && e.BusiestDays <= BusySeasonDays) && !ev.Dropped {
 		ev.Weight += BusySeasonLift
-		ev.Basis += ", a season in " + itoa(int(e.BusiestDays)) + " days"
+		if e.BusiestDays == 1 {
+			ev.Basis += ", a season in a day"
+		} else {
+			ev.Basis += ", a season in " + itoa(int(e.BusiestDays)) + " days"
+		}
 	}
 	return ev
 }

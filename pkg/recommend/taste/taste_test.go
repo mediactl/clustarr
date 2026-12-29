@@ -19,6 +19,7 @@ package taste_test
 
 import (
 	"math"
+	"strings"
 	"testing"
 	"time"
 
@@ -439,4 +440,19 @@ func TestHabits(t *testing.T) {
 	assert.Equal(t, 2, h.ShelfWatched) // both were played after being picked
 	assert.Equal(t, "1990s", h.Decades[0].Name)
 	assert.False(t, math.IsNaN(h.Centre))
+}
+
+// TestASeasonWatchedInADayIsSaidSo: the basis is read by the owner on the
+// why page and by the model; one day is "a day", not "1 days".
+func TestASeasonWatchedInADayIsSaidSo(t *testing.T) {
+	const sid = "s1396"
+	show := signals.Item{Kind: recommend.KindSeries, TmdbID: 1396, Title: "A show"}
+	for apart, want := range map[time.Duration]string{
+		time.Hour: ", a season in a day",
+		day:       ", a season in 4 days",
+	} {
+		e := entry(t, show, signals.Input{Plays: eps(sid, 1, 4, ago(200*day), apart, false), Held: held(sid, 1, 4)})
+		ev := taste.Weigh(e, taste.NewScale(nil), now)
+		assert.True(t, strings.HasSuffix(ev.Basis, want), "episodes %s apart: %q", apart, ev.Basis)
+	}
 }
