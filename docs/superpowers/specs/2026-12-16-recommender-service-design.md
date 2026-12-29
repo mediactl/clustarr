@@ -2582,6 +2582,13 @@ with a test that fails without the fix:
    and what the library no longer has (`rows.TrimFar`, `rows.KeepFar`).
 9. Four files lacked the licence header.
 
+**On kind**, 2026-12-29, on images built from the commit:
+`TestRecommendedRowsAreChosenForTheirPersonAlone` passes (677 s) with five
+plays for the person the model is asked about, one for the member and none
+for the two others, who are given the window with no request. Something
+different and the wants have no kind leg yet: the model stub answers no
+far ask, and the metadata stub lists nothing beside a title.
+
 ### 21.8 Not built
 
 - **Embeddings.** Likeness from text embeddings of a title's summary and

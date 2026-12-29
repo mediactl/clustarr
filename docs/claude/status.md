@@ -1331,10 +1331,19 @@ as their taste.
 talos first); whether a want needs evidence (`wants.MinConfidence`) or the
 score alone as §10 says; an embedding model on llama-swap; and the roll of
 cluster-plex `e27faf4`.
-**Not proven on kind:** `TestRecommendedRowsAreChosenForTheirPersonAlone`
-is updated to the five-title rule and not yet run on these images;
-Something different and the wants have no kind leg (the model stub
-answers no far ask and the metadata stub lists nothing beside a title).
+**On kind** (2026-12-29; manager, ui and the recommend agent on images
+built from a clean export of `d12ed49fd`, the test run from that export):
+`TestRecommendedRowsAreChosenForTheirPersonAlone` passes in 677 s with the
+owner's five plays asked about with the model and the member's one play
+and the two people with none given the window with no request. Two runs
+before it failed for reasons of the rig and not of the change: an
+ImportList CRD applied from its raw base lost the `part-of` label the
+suite's gate counts CRDs by, and after a manager restart the metadata
+agent sat silent for six minutes behind two audnexus author lookups that
+another scenario's Authors left behind, so the films' metadata timed out.
+**Not proven on kind:** Something different and the wants have no kind leg
+(the model stub answers no far ask and the metadata stub lists nothing
+beside a title).
 
 **A member of the owner's Plex Home with no share (2026-12-29, built and
 proven on kind, not on talos).** Owner: "Determine why new managed user
