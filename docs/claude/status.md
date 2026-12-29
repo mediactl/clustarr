@@ -1345,8 +1345,8 @@ another scenario's Authors left behind, so the films' metadata timed out.
 (the model stub answers no far ask and the metadata stub lists nothing
 beside a title).
 
-**A member of the owner's Plex Home with no share (2026-12-29, built and
-proven on kind, not on talos).** Owner: "Determine why new managed user
+**A member of the owner's Plex Home with no share (2026-12-29, built,
+proven on kind and live on talos).** Owner: "Determine why new managed user
 accounts have no libraries in the Plex app" and "Why are those users not
 listed in https://clustarr.k8s.appkins.io/plex/users?". Two managed members
 made in Plex Web on 2026-12-28 held no share of the server: Plex Web makes
@@ -1396,12 +1396,17 @@ PlexSharing with `shareHome` and defaults of one library had the member
 declared (origin `home`) and `Active` with one `POST` for that library;
 against the manager of the first commit it fails on the member never
 being declared.
-**Not on talos:** it needs the two CRDs by hand and then the manager and
-the ui on one sha, and `shareHome` set on the PlexSharing after that. The
-two members of 2026-12-28 wait for none of it: the owner had them given a
-share of every library the same day ("Approve ... 3":
-`sharing.TV.CreateShare` run once for each on the owner's token), and the
-live manager adopted both.
+**On talos since 2026-12-29** (owner: "Approve 1, 2 and 3"; one roll
+shared with the recommender's d12ed49fd): the PlexUser, PlexSharing and
+ImportList CRDs by hand, then Helm revision 894 at 23:41Z, the manager,
+the ui and every agent on `sha-b9732a9`, chart 0.6.39 unchanged; then
+`shareHome: true` on PlexSharing `plex` by `kubectl patch`, as `adopt`
+was (its defaults are `{}`: a new member is given every library and no
+extra). No member lacked a share by then, so the live pass has declared
+nobody yet: the two members of 2026-12-28 had been given a share of
+every library the same day ("Approve ... 3": `sharing.TV.CreateShare`
+run once for each on the owner's token), the manager of before adopted
+both, and the owner then set each to three libraries with Live TV.
 
 **Nothing is finished until it is proven end to end on a kind cluster.** Every
 phase from C onward lands its milestone's scenarios in `test/e2e` (real CRs,
