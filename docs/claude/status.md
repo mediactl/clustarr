@@ -1233,6 +1233,47 @@ and an update sends back whatever part of a filter it does not change byte
 for byte (`Filter.EncodeOver`), a `null` filter as `null`. Record: the
 design's §19.
 
+**A member of the owner's Plex Home with no share (2026-12-29, built and
+proven on kind, not on talos).** Owner: "Determine why new managed user
+accounts have no libraries in the Plex app" and "Why are those users not
+listed in https://clustarr.k8s.appkins.io/plex/users?". Two managed members
+made in Plex Web on 2026-12-28 held no share of the server: Plex Web makes
+a member in two requests, the account and then one share for each server
+ticked, and with none ticked there is no share. plex.tv's `/api/users`,
+which was the pass's whole world, lists only the people who hold a share
+of one of the owner's servers, so neither was a PlexUser, a row of
+`status.unmanaged` or anything adoption could declare, and a hand-made
+`home: true` PlexUser would have read "the owner's Plex Home has no member
+named ...". The pass now reads the Home's own list too
+(`GET /api/v2/home/users`, `sharing.TV.ListHome`; an account with no Home
+answers none, plex.tv not answering fails the pass). A member with no
+share that no PlexUser declares is a row of `PlexSharing.status.unmanaged`
+in the new state `Unshared`; the Users page lists it under Other Plex
+users as "No libraries" with **Give Access**, which opens the new-user
+form for that member on the sharing's defaults. A `home: true` PlexUser
+for such a member is given a share (`POST /api/v2/shared_servers` by
+member id, as Plex Web sends it, `sharing.TV.CreateShare`), once a
+generation: a share later taken away in Plex Web reads `Removed` and is
+not made again until the spec changes, and a refusal is not asked again
+within the generation. **Adoption gives nobody libraries**: `adopt: true`
+still declares only accepted shares, so a new member waits for the click;
+a switch that shares with every new member is the owner's to ask for.
+The `Unshared` value is in the PlexUser and PlexSharing CRDs: both are
+applied by hand before the manager that writes it. Record: the Plex users
+design, "A Home member with no share, as built 2026-12-29".
+**On kind** (2026-12-29; manager, ui and plex-stub on images built from a
+clean export of the commit, after the PlexUser and PlexSharing CRDs and
+the PlexCollection one the rig held without `contentRating`):
+`TestAHomeMemberWithNoShareIsListedThenGivenOne` (`test/e2e/plexhome_test.go`)
+passes and, against the manager of before, fails on the member never being
+listed; and by hand in a browser on the rig's ui, **Give Access** and Save
+declared the PlexUser, the stub was sent one `POST /api/v2/shared_servers`
+for the member's id (all libraries, the recommender's label exclusions in
+its filters), the PlexUser read `Active` and the row left the list.
+**Not on talos:** it needs the two CRDs by hand and then the manager and
+the ui on one sha; until then the two members have no libraries unless
+they are given them in Plex Web.
+
 **Nothing is finished until it is proven end to end on a kind cluster.** Every
 phase from C onward lands its milestone's scenarios in `test/e2e` (real CRs,
 real controllers, real NATS, real files under `/data`, in-cluster fixture
