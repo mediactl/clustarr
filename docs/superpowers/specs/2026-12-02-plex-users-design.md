@@ -57,16 +57,46 @@ https://clustarr.k8s.appkins.io/plex/users?", then "Yes, build it".
   and reads `Removed`; one plex.tv refused reads `Refused`; neither is asked
   again until the spec changes. plex.tv not answering is asked again at the
   next pass.
-- **Not built, by choice:** adopting gives nobody a library. `spec.adopt`
-  states shares as plex.tv holds them; granting access stays a person's act
-  (Give Access). A switch that gives every new member the defaults is the
-  owner's to ask for.
+- **Adopting gives nobody a library.** `spec.adopt` states shares as
+  plex.tv holds them; under it alone, granting access stays a person's act
+  (Give Access).
+- **The switch that does: `PlexSharing.spec.shareHome`** (owner, 2026-12-29,
+  asked whether new members should be shared with automatically: "Approve
+  ... 2"). With it the pass declares a PlexUser (label `clustarr.io/origin:
+  home`) for every member of the Home that holds no share and that no
+  PlexUser declares: `home`, the member by the name the Home gives it, and
+  the sharing's `defaults` as its share (`declareHome`, beside adopting).
+  Declaring sends plex.tv nothing; the share is made by that PlexUser's own
+  sync at the next pass, under the once-a-generation rule above. So a share
+  taken away in Plex Web afterwards is not made again while its PlexUser
+  stands (it reads `Removed`, and the member is claimed); deleting that
+  PlexUser has the member declared, and shared with, again, which is how a
+  member is kept without libraries under the switch: leave its PlexUser. A
+  member whose name is not its alone in the Home, or that a PlexUser of
+  another kind already names, is left and named in the `Synced` message
+  ("given no share: ..."). Of several PlexSharings that set it the first by
+  name gives the defaults. Not on the Users page, as `adopt` is not: the
+  page's save names `defaults` alone and leaves both. **Not seen live:** a
+  member under a restriction profile given a share this way; plex.tv, not
+  Plex Web, writes a profile's ratings (the web bundle holds no such list),
+  and keeps no other filter on such a share, so that PlexUser is expected
+  to read `NotKept` as an adopted one does.
+- **Against plex.tv itself (2026-12-29).** The two members were given their
+  shares by `sharing.TV.CreateShare` run by hand on the owner's word
+  ("Approve ... 3"), every library and downloads: plex.tv answered each
+  with the share (ids 44595156 and 44595160, `allLibraries`, four
+  sections), and `/api/users` listed both from then on. The request is the
+  one the manager sends.
 - **Tests:** the fake leaves a Home member with no share out of `/api/users`
   and lists it in `/api/v2/home/users`, as plex.tv does, and makes a share on
   the v2 create. Unit tests over it (each falsified by taking the Home read
   out), the client's wire shapes from talos's answers, an envtest of the
   whole pass on the generated CRDs, the ui test over the data service, and
-  the kind scenario `test/e2e/plexhome_test.go`.
+  the kind scenario `test/e2e/plexhome_test.go`. For `shareHome`: unit tests
+  of the declaring, an envtest of the passes from nothing to a share and
+  through a share taken away and a PlexUser deleted (falsified by taking the
+  declaring out of the pass), the data service's field guard, and a second
+  kind scenario in the same file.
 
 ## Reconciling (the manager), as built 2026-12-08
 
@@ -260,6 +290,10 @@ may declare it.
   holds it, so that every person on the server is managed without one
   being written for them. A share a PlexUser cannot state whole is left
   and named in the `Synced` message.
+- `spec.shareHome` (2026-12-29; "A Home member with no share" above): the
+  manager creates a PlexUser, labelled `clustarr.io/origin: home`, for
+  every member of the owner's Plex Home that holds no share and that none
+  declares, with `home` and `defaults`, and so gives it a share.
 - `status` (cluster-plex's): `server` (`name`, `machineIdentifier`), `owner`
   (the plex.tv account's username), `libraries` (each section's `key`,
   plex.tv `id`, `title`, `type`, the content ratings and labels its items

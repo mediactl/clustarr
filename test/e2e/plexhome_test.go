@@ -62,8 +62,6 @@ func TestAHomeMemberWithNoShareIsListedThenGivenOne(t *testing.T) {
 	defer stopPlex()
 
 	sweepHomeLeftovers(ctx, t)
-	// The stub keeps every request it saw, this scenario's earlier runs
-	// among them: the member's id is this run's own.
 	guestID := int(1_000_000 + time.Now().Unix()%1_000_000)
 	stubDo(ctx, t, http.MethodPut, plexURL+"/_stub/users", []sharingtest.User{{ID: guestID, Title: homeGuest, Home: true}}, nil)
 	t.Cleanup(func() {
@@ -71,24 +69,7 @@ func TestAHomeMemberWithNoShareIsListedThenGivenOne(t *testing.T) {
 		defer cancel()
 		_ = stubTry(c, http.MethodPut, plexURL+"/_stub/users", []sharingtest.User{}, nil)
 	})
-	type write struct {
-		Method string `json:"method"`
-		Path   string `json:"path"`
-		Body   string `json:"body"`
-	}
-	made := func() []write {
-		var state struct {
-			Writes []write `json:"writes"`
-		}
-		stubDo(ctx, t, http.MethodGet, plexURL+"/_stub/state", nil, &state)
-		var out []write
-		for _, w := range state.Writes {
-			if w.Method == http.MethodPost && w.Path == "/api/v2/shared_servers" && strings.Contains(w.Body, fmt.Sprintf(`"invitedId":%d`, guestID)) {
-				out = append(out, w)
-			}
-		}
-		return out
-	}
+	made := func() []homeShare { return homeSharesMade(ctx, t, plexURL, guestID) }
 
 	// ---- listed, and nothing sent ----
 	sharing := &catalogv1alpha1.PlexSharing{
@@ -146,16 +127,9 @@ func TestAHomeMemberWithNoShareIsListedThenGivenOne(t *testing.T) {
 
 	shares := made()
 	require.Len(t, shares, 1, "the share is made once")
-	var sent struct {
-		Machine  string         `json:"machineIdentifier"`
-		Invited  int            `json:"invitedId"`
-		IDs      []int          `json:"librarySectionIds"`
-		Settings map[string]any `json:"settings"`
-	}
-	require.NoError(t, json.Unmarshal([]byte(shares[0].Body), &sent))
-	assert.Equal(t, sharingtest.Machine, sent.Machine)
-	assert.Equal(t, []int{10}, sent.IDs, "Movies, by plex.tv's id of the section")
-	assert.Equal(t, true, sent.Settings["allowSync"])
+	assert.Equal(t, sharingtest.Machine, shares[0].Machine)
+	assert.Equal(t, []int{10}, shares[0].IDs, "Movies, by plex.tv's id of the section")
+	assert.Equal(t, true, shares[0].Settings["allowSync"])
 
 	waitFor(t, ctx, 3*time.Minute, "the PlexSharing lists the member no longer", func(ctx context.Context) (bool, error) {
 		var s catalogv1alpha1.PlexSharing
@@ -165,6 +139,141 @@ func TestAHomeMemberWithNoShareIsListedThenGivenOne(t *testing.T) {
 		return listed(&s) == nil, nil
 	}, describeSharing)
 	assert.Len(t, made(), 1, "and no second share is asked for")
+}
+
+// homeKid is a second such member, for the sharing that shares with the
+// Home: the PlexUser the manager declares for it takes its name from this
+// one, which sweepHomeLeftovers knows by its first letters.
+const homeKid = "E2E Home Kid"
+
+// TestSharingWithTheHomeGivesAMemberWithNoShareOne is a member the owner
+// added to the Plex Home, under a PlexSharing with spec.shareHome: nobody
+// declares it and nobody is asked, and it comes to hold a share.
+//
+//   - the manager declares a PlexUser for the member (origin home) on the
+//     sharing's defaults, one library;
+//   - its share is made, once, by the member's id and with that library,
+//     and the PlexUser reads Active;
+//   - and the PlexSharing lists the member as holding no share no longer.
+func TestSharingWithTheHomeGivesAMemberWithNoShareOne(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), scenarioTimeout)
+	defer cancel()
+	requireFixtureService(ctx, t, "plex-stub")
+	plexURL, stopPlex := portForwardService(ctx, t, "plex-stub", 80)
+	defer stopPlex()
+
+	sweepHomeLeftovers(ctx, t)
+	guestID := int(2_000_000 + time.Now().Unix()%1_000_000)
+	stubDo(ctx, t, http.MethodPut, plexURL+"/_stub/users", []sharingtest.User{{ID: guestID, Title: homeKid, Home: true}}, nil)
+	t.Cleanup(func() {
+		c, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		_ = stubTry(c, http.MethodPut, plexURL+"/_stub/users", []sharingtest.User{}, nil)
+	})
+
+	sharing := &catalogv1alpha1.PlexSharing{
+		Name: uniqueName("e2e-home-sharing"), Namespace: Namespace,
+		Spec: catalogv1alpha1.PlexSharingSpec{
+			ShareHome: true,
+			Defaults:  catalogv1alpha1.PlexShare{Libraries: []string{"Movies"}, AllowDownloads: true},
+		},
+	}
+	require.NoError(t, k8sClient.Create(ctx, sharing))
+	// The sharing first: while it stands, a member whose PlexUser went and
+	// whose share the stub forgot would be declared again.
+	cleanupUnlessFailed(t, func() {
+		c, cancel := context.WithTimeout(context.Background(), time.Minute)
+		defer cancel()
+		_ = k8sClient.Delete(c, sharing)
+		var users catalogv1alpha1.PlexUserList
+		if err := k8sClient.List(c, &users, client.InNamespace(Namespace)); err == nil {
+			for i := range users.Items {
+				if users.Items[i].Spec.Account == homeKid {
+					_ = k8sClient.Delete(c, &users.Items[i])
+				}
+			}
+		}
+	})
+
+	declared := func(ctx context.Context) *catalogv1alpha1.PlexUser {
+		var users catalogv1alpha1.PlexUserList
+		if err := k8sClient.List(ctx, &users, client.InNamespace(Namespace)); err != nil {
+			return nil
+		}
+		i := slices.IndexFunc(users.Items, func(u catalogv1alpha1.PlexUser) bool { return u.Spec.Account == homeKid })
+		if i < 0 {
+			return nil
+		}
+		return &users.Items[i]
+	}
+	waitFor(t, ctx, 3*time.Minute, "the manager declared the member and it holds a share of Movies", func(ctx context.Context) (bool, error) {
+		u := declared(ctx)
+		return u != nil && u.Status.State == catalogv1alpha1.PlexUserActive && u.Status.ID == int64(guestID) &&
+			u.Status.Observed != nil && slices.Equal(u.Status.Observed.Libraries, []string{"Movies"}) && u.Status.Observed.AllowDownloads, nil
+	}, func() string {
+		u := declared(context.Background())
+		if u == nil {
+			var s catalogv1alpha1.PlexSharing
+			_ = k8sClient.Get(context.Background(), client.ObjectKeyFromObject(sharing), &s)
+			return fmt.Sprintf("no PlexUser names %q; PlexSharing %s: unmanaged=%+v conditions=%+v", homeKid, s.Name, s.Status.Unmanaged, s.Status.Conditions)
+		}
+		return fmt.Sprintf("PlexUser %s: spec=%+v status=%+v", u.Name, u.Spec, u.Status)
+	})
+	u := declared(ctx)
+	require.NotNil(t, u)
+	assert.True(t, u.Spec.Home)
+	assert.Equal(t, catalogv1alpha1.PlexShare{Libraries: []string{"Movies"}, AllowDownloads: true}, u.Spec.Share, "the sharing's defaults")
+	assert.Equal(t, "home", u.Labels["clustarr.io/origin"])
+
+	shares := homeSharesMade(ctx, t, plexURL, guestID)
+	require.Len(t, shares, 1, "the share is made once")
+	assert.Equal(t, sharingtest.Machine, shares[0].Machine)
+	assert.Equal(t, []int{10}, shares[0].IDs)
+	assert.Equal(t, true, shares[0].Settings["allowSync"])
+
+	waitFor(t, ctx, 3*time.Minute, "the PlexSharing lists nobody of the Home as holding no share", func(ctx context.Context) (bool, error) {
+		var s catalogv1alpha1.PlexSharing
+		if err := k8sClient.Get(ctx, client.ObjectKeyFromObject(sharing), &s); err != nil {
+			return false, nil //nolint:nilerr // keep polling
+		}
+		return s.Status.ObservedGeneration > 0 && !slices.ContainsFunc(s.Status.Unmanaged, func(u catalogv1alpha1.PlexUnmanagedUser) bool { return u.ID == int64(guestID) }), nil
+	})
+	assert.Len(t, homeSharesMade(ctx, t, plexURL, guestID), 1, "and no second share is asked for")
+}
+
+// homeShare is a request that made a share, as the stub was sent it.
+type homeShare struct {
+	Machine  string         `json:"machineIdentifier"`
+	Invited  int            `json:"invitedId"`
+	IDs      []int          `json:"librarySectionIds"`
+	Settings map[string]any `json:"settings"`
+}
+
+// homeSharesMade are the shares the stub was asked to make for a member.
+// The stub keeps every request it saw, earlier runs' among them: a
+// scenario's member has an id of that run's own.
+func homeSharesMade(ctx context.Context, t *testing.T, plexURL string, member int) []homeShare {
+	t.Helper()
+	var state struct {
+		Writes []struct {
+			Method string `json:"method"`
+			Path   string `json:"path"`
+			Body   string `json:"body"`
+		} `json:"writes"`
+	}
+	stubDo(ctx, t, http.MethodGet, plexURL+"/_stub/state", nil, &state)
+	var out []homeShare
+	for _, w := range state.Writes {
+		if w.Method != http.MethodPost || w.Path != "/api/v2/shared_servers" {
+			continue
+		}
+		var sh homeShare
+		require.NoError(t, json.Unmarshal([]byte(w.Body), &sh))
+		if sh.Invited == member {
+			out = append(out, sh)
+		}
+	}
+	return out
 }
 
 // sweepHomeLeftovers removes what an earlier run of the scenario left: a

@@ -1359,8 +1359,15 @@ member id, as Plex Web sends it, `sharing.TV.CreateShare`), once a
 generation: a share later taken away in Plex Web reads `Removed` and is
 not made again until the spec changes, and a refusal is not asked again
 within the generation. **Adoption gives nobody libraries**: `adopt: true`
-still declares only accepted shares, so a new member waits for the click;
-a switch that shares with every new member is the owner's to ask for.
+still declares only accepted shares, so under it alone a new member waits
+for the click. **`PlexSharing.spec.shareHome`** (owner, the same day,
+"Approve ... 2") is the switch that does not wait: the pass declares a
+`home: true` PlexUser (origin `home`) on the sharing's defaults for every
+member with no share that nobody declares, and that PlexUser's own sync
+makes the share; one whose share is taken away afterwards keeps its
+PlexUser (`Removed`) and is given none again, and deleting that PlexUser
+has the member shared with again. Not on the Users page, as `adopt` is
+not.
 The `Unshared` value is in the PlexUser and PlexSharing CRDs: both are
 applied by hand before the manager that writes it. Record: the Plex users
 design, "A Home member with no share, as built 2026-12-29".

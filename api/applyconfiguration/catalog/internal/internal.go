@@ -5496,6 +5496,9 @@ var schemaYAML = typed.YAMLObject(`types:
     - name: opdsGeneration
       type:
         scalar: numeric
+    - name: shareHome
+      type:
+        scalar: boolean
 - name: com.github.mediactl.clustarr.api.catalog.v1alpha1.PlexSharingStatus
   map:
     fields:

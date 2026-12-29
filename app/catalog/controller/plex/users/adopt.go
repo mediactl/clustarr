@@ -18,6 +18,7 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 package users
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"slices"
@@ -39,12 +40,20 @@ import (
 // for a share nobody had (PlexSharing spec.adopt).
 const OriginAdopted = "adopted"
 
-// adoption is what a pass's adopting came to: the PlexUsers it declared,
-// and the people it left with the reason, as the PlexSharing's condition
-// says them.
+// OriginHome is the clustarr.io/origin of a PlexUser the pass declared for
+// a member of the owner's Plex Home that held no share of the server
+// (PlexSharing spec.shareHome).
+const OriginHome = "home"
+
+// adoption is what a pass's declaring came to: the PlexUsers it declared
+// for shares nobody had (made) and for members of the owner's Plex Home
+// that held none (shared), and the people it left with the reason (left,
+// homeLeft), as the PlexSharing's condition says them.
 type adoption struct {
-	made []string
-	left []string
+	made     []string
+	left     []string
+	shared   []string
+	homeLeft []string
 }
 
 // note is the adoption as a clause of the PlexSharing's message; empty for
@@ -60,12 +69,98 @@ func (a adoption) note() string {
 	return strings.Join(parts, "; ")
 }
 
+// homeNote is what spec.shareHome came to as a clause of the PlexSharing's
+// message; empty for nothing to say.
+func (a adoption) homeNote() string {
+	var parts []string
+	if len(a.shared) > 0 {
+		parts = append(parts, fmt.Sprintf("declared %d of the owner's Plex Home that held no share (%s)", len(a.shared), strings.Join(a.shared, ", ")))
+	}
+	if len(a.homeLeft) > 0 {
+		parts = append(parts, "given no share: "+strings.Join(a.homeLeft, "; "))
+	}
+	return strings.Join(parts, "; ")
+}
+
 // adopts says whether a PlexSharing of the namespace has every share
 // declared (spec.adopt).
 func adopts(sharings []catalogv1alpha1.PlexSharing) bool {
 	return slices.ContainsFunc(sharings, func(ps catalogv1alpha1.PlexSharing) bool {
 		return ps.Spec.Adopt && ps.DeletionTimestamp == nil
 	})
+}
+
+// sharesHome is the PlexSharing of the namespace that has the members of
+// the owner's Plex Home given a share (spec.shareHome), the first by name;
+// nil for none.
+func sharesHome(sharings []catalogv1alpha1.PlexSharing) *catalogv1alpha1.PlexSharing {
+	var out *catalogv1alpha1.PlexSharing
+	for i := range sharings {
+		ps := &sharings[i]
+		if ps.Spec.ShareHome && ps.DeletionTimestamp == nil && (out == nil || ps.Name < out.Name) {
+			out = ps
+		}
+	}
+	return out
+}
+
+// declareHome declares a PlexUser for each member of the owner's Plex Home
+// that holds no share of the server and that no PlexUser declares
+// (PlexSharing spec.shareHome): home, the member by the name the Home
+// gives it, and the sharing's defaults. The share itself is the next
+// pass's to make, as it makes any such PlexUser's, once a generation: so
+// one taken away in Plex Web afterwards is not made again while that
+// PlexUser stands. What it declares it marks claimed, so the pass's
+// PlexSharing does not list it as holding no share. It leaves a member
+// whose name is not its alone in the Home and one a PlexUser already
+// names.
+func (r *Reconciler) declareHome(ctx context.Context, w *sharing.World, ps *catalogv1alpha1.PlexSharing, users []catalogv1alpha1.PlexUser, claimed claims, out *adoption) {
+	log := logging.FromContext(ctx)
+	taken := map[string]bool{}
+	for i := range users {
+		taken[users[i].Name] = true
+	}
+	for _, name := range out.made {
+		taken[name] = true
+	}
+	for i := range w.Users {
+		u := &w.Users[i]
+		if !u.Home || w.ShareOn(u) != nil || claimed.users[u.ID] {
+			continue
+		}
+		account := recommend.PersonName(u.Username, u.Title, true)
+		label := cmp.Or(account, strconv.FormatInt(u.ID, 10))
+		why := ""
+		switch m, ambiguous := w.MatchHome(account, 0); {
+		case account == "" || ambiguous || m == nil || m.ID != u.ID:
+			why = "the Home gives its name to more than one member, or none"
+		case slices.ContainsFunc(users, func(o catalogv1alpha1.PlexUser) bool {
+			return strings.EqualFold(strings.TrimSpace(o.Spec.Account), account)
+		}):
+			why = "a PlexUser names it already"
+		}
+		if why != "" {
+			out.homeLeft = append(out.homeLeft, label+" ("+why+")")
+			continue
+		}
+		pu := &catalogv1alpha1.PlexUser{
+			Namespace: ps.Namespace, Name: adoptedName(account, u.ID, taken),
+			Labels: map[string]string{clustarrv1.LabelOrigin: OriginHome},
+			Spec:   catalogv1alpha1.PlexUserSpec{Account: account, Home: true, Share: *ps.Spec.Defaults.DeepCopy()},
+		}
+		if err := r.Client.Create(ctx, pu); err != nil {
+			if !apierrors.IsAlreadyExists(err) {
+				log.WarnContext(ctx, "declare a Home member that holds no share", "account", u.ID, "err", err)
+			}
+			out.homeLeft = append(out.homeLeft, label+" (the PlexUser was not made: "+string(apierrors.ReasonForError(err))+")")
+			continue
+		}
+		taken[pu.Name] = true
+		claimed.users[u.ID] = true
+		out.shared = append(out.shared, pu.Name)
+		log.InfoContext(ctx, "declared a Home member that held no share", "plexuser", pu.Name, "account", u.ID, "plexsharing", ps.Name)
+		r.event(pu, false, "Declared", "declared for a member of the owner's Plex Home that held no share (PlexSharing spec.shareHome)")
+	}
 }
 
 // adopt declares a PlexUser for each accepted share of the server that no

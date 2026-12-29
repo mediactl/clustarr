@@ -36,6 +36,17 @@ type PlexSharingSpecApplyConfiguration struct {
 	// rows of their own. A pending invite is not adopted, nor a share
 	// whose filters the spec cannot state whole (the status says which).
 	Adopt *bool `json:"adopt,omitempty"`
+	// ShareHome has every member of the owner's Plex Home that holds no
+	// share of the server, and that no PlexUser declares, given one: a
+	// PlexUser with home that names the member and shares Defaults, whose
+	// share is then made as any such PlexUser's is, once. A member whose
+	// share is taken away in Plex Web afterwards keeps its PlexUser, which
+	// reads Removed, and is given none again; deleting that PlexUser has
+	// the member declared, and so shared with, again. A member whose name
+	// in the Home is not its alone is left, and the status says so.
+	// Without it such a member is only listed (status.unmanaged, state
+	// Unshared).
+	ShareHome *bool `json:"shareHome,omitempty"`
 	// OPDSGeneration is the generation of the server owner's OPDS app
 	// password: raising it revokes every password issued before
 	// (2026-12-15 Plex sign-in design §2.4).
@@ -61,6 +72,14 @@ func (b *PlexSharingSpecApplyConfiguration) WithDefaults(value *PlexShareApplyCo
 // If called multiple times, the Adopt field is set to the value of the last call.
 func (b *PlexSharingSpecApplyConfiguration) WithAdopt(value bool) *PlexSharingSpecApplyConfiguration {
 	b.Adopt = &value
+	return b
+}
+
+// WithShareHome sets the ShareHome field in the declarative configuration to the given value
+// and returns the receiver, so that objects can be built by chaining "With" function invocations.
+// If called multiple times, the ShareHome field is set to the value of the last call.
+func (b *PlexSharingSpecApplyConfiguration) WithShareHome(value bool) *PlexSharingSpecApplyConfiguration {
+	b.ShareHome = &value
 	return b
 }
 

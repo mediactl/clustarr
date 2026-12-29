@@ -263,6 +263,19 @@ spec:
                 format: int64
                 minimum: 0
                 type: integer
+              shareHome:
+                description: |-
+                  ShareHome has every member of the owner's Plex Home that holds no
+                  share of the server, and that no PlexUser declares, given one: a
+                  PlexUser with home that names the member and shares Defaults, whose
+                  share is then made as any such PlexUser's is, once. A member whose
+                  share is taken away in Plex Web afterwards keeps its PlexUser, which
+                  reads Removed, and is given none again; deleting that PlexUser has
+                  the member declared, and so shared with, again. A member whose name
+                  in the Home is not its alone is left, and the status says so.
+                  Without it such a member is only listed (status.unmanaged, state
+                  Unshared).
+                type: boolean
             type: object
           status:
             description: PlexSharingStatus is the manager's, alone.

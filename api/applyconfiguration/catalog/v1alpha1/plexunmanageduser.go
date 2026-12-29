@@ -27,7 +27,8 @@ import (
 // with apply.
 //
 // PlexUnmanagedUser is a share or pending invite of the server that no
-// PlexUser declares.
+// PlexUser declares, or a member of the owner's Plex Home that holds no
+// share of it and that no PlexUser declares either.
 type PlexUnmanagedUserApplyConfiguration struct {
 	ID       *int64  `json:"id,omitempty"`
 	Username *string `json:"username,omitempty"`
@@ -35,9 +36,10 @@ type PlexUnmanagedUserApplyConfiguration struct {
 	Email    *string `json:"email,omitempty"`
 	Thumb    *string `json:"thumb,omitempty"`
 	Home     *bool   `json:"home,omitempty"`
-	// State is Invited or Active.
+	// State is Invited or Active, or Unshared for a Home member with no
+	// share of the server.
 	State *catalogv1alpha1.PlexUserState `json:"state,omitempty"`
-	// Share is the share Plex holds for the user.
+	// Share is the share Plex holds for the user; empty when Unshared.
 	Share *PlexShareApplyConfiguration `json:"share,omitempty"`
 }
 

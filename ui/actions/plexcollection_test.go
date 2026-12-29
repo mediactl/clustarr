@@ -208,9 +208,10 @@ func TestUpdatePlexCollectionKeepsWhatTheFormDoesNotShow(t *testing.T) {
 }
 
 // The Users page's save names the defaults alone: a sharing that adopts
-// the server's shares still does after it, and after an app password reset.
+// the server's shares, or shares with the owner's Plex Home, still does
+// after it, and after an app password reset.
 func TestUpdatePlexSharingKeepsAdopt(t *testing.T) {
-	a, c := plexActions(t, &catalogv1.PlexSharing{ObjectMeta: meta("plex", "clustarr-system"), Spec: catalogv1.PlexSharingSpec{Adopt: true, OPDSGeneration: 2}})
+	a, c := plexActions(t, &catalogv1.PlexSharing{ObjectMeta: meta("plex", "clustarr-system"), Spec: catalogv1.PlexSharingSpec{Adopt: true, ShareHome: true, OPDSGeneration: 2}})
 	key := client.ObjectKey{Namespace: "clustarr-system", Name: "plex"}
 	var ps catalogv1.PlexSharing
 	require.NoError(t, c.Get(t.Context(), key, &ps))
@@ -220,11 +221,13 @@ func TestUpdatePlexSharingKeepsAdopt(t *testing.T) {
 	require.NoError(t, a.UpdatePlexSharing(t.Context(), "plex", 1, &pb.PlexShare{AllowDownloads: true}))
 	require.NoError(t, c.Get(t.Context(), key, &ps))
 	assert.True(t, ps.Spec.Adopt, "adopt survives a defaults save")
+	assert.True(t, ps.Spec.ShareHome, "shareHome survives a defaults save")
 	assert.True(t, ps.Spec.Defaults.AllowDownloads)
 	assert.EqualValues(t, 2, ps.Spec.OPDSGeneration)
 
 	require.NoError(t, a.ResetAppPassword(t.Context(), ""))
 	require.NoError(t, c.Get(t.Context(), key, &ps))
 	assert.True(t, ps.Spec.Adopt, "adopt survives an app password reset")
+	assert.True(t, ps.Spec.ShareHome, "shareHome survives an app password reset")
 	assert.EqualValues(t, 3, ps.Spec.OPDSGeneration)
 }

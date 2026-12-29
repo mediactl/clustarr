@@ -29,6 +29,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	catalogv1alpha1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
+	clustarrv1 "github.com/mediactl/clustarr/api/clustarr/v1alpha1"
 	"github.com/mediactl/clustarr/pkg/plex/sharing/sharingtest"
 )
 
@@ -357,6 +358,148 @@ func TestAdoptingDeclaresNoMemberThatHoldsNoShare(t *testing.T) {
 	assert.Empty(t, out.made, "adopting states a share as plex.tv holds it and gives nobody a library: that is a person's to do")
 	assert.Empty(t, out.left)
 	assert.Empty(t, g.f.Writes())
+}
+
+// homeSharing is a PlexSharing that has the Home's members given a share
+// (spec.shareHome): Movies, with downloads.
+func homeSharing() *catalogv1alpha1.PlexSharing {
+	return &catalogv1alpha1.PlexSharing{
+		Name: "plex", Namespace: "ns", Generation: 1,
+		Spec: catalogv1alpha1.PlexSharingSpec{
+			ShareHome: true,
+			Defaults:  catalogv1alpha1.PlexShare{Libraries: []string{"Movies"}, AllowDownloads: true},
+		},
+	}
+}
+
+// declareAll runs the pass's declaring of the Home against a fresh read of
+// the fake, and returns what it came to, the PlexUsers the client now
+// holds and who is claimed.
+func (g *rig) declareAll(t *testing.T, ps *catalogv1alpha1.PlexSharing, have ...catalogv1alpha1.PlexUser) (adoption, map[string]*catalogv1alpha1.PlexUser, claims) {
+	t.Helper()
+	w := mustLoad(t, g)
+	claimed := claimedBy(w, have)
+	var got adoption
+	g.r.declareHome(t.Context(), w, ps, have, claimed, &got)
+	var list catalogv1alpha1.PlexUserList
+	require.NoError(t, g.r.Client.List(t.Context(), &list, client.InNamespace(ps.Namespace)))
+	out := map[string]*catalogv1alpha1.PlexUser{}
+	for i := range list.Items {
+		out[list.Items[i].Name] = &list.Items[i]
+	}
+	return got, out, claimed
+}
+
+func TestSharingWithTheHomeDeclaresAMemberThatHoldsNoShareAndThePassMakesIt(t *testing.T) {
+	g := newRig(t)
+	nick(g.f)
+	fred(g.f)
+	ps := homeSharing()
+
+	got, made, claimed := g.declareAll(t, ps)
+	assert.Equal(t, []string{"fred"}, got.shared, "Nick holds a share: that one is adopting's to declare, as plex.tv holds it")
+	assert.Empty(t, got.homeLeft)
+	require.Len(t, made, 1)
+	u := made["fred"]
+	require.NotNil(t, u)
+	assert.Equal(t, catalogv1alpha1.PlexUserSpec{
+		Account: "Fred", Home: true,
+		Share: catalogv1alpha1.PlexShare{Libraries: []string{"Movies"}, AllowDownloads: true},
+	}, u.Spec, "the member by the name the Home gives it, and the sharing's defaults")
+	assert.Equal(t, OriginHome, u.Labels[clustarrv1.LabelOrigin])
+	assert.True(t, claimed.users[homeFred], "declared, the member is its PlexUser's and listed as nobody's no longer")
+	assert.Empty(t, g.f.Writes(), "declaring sends plex.tv nothing: the share is the PlexUser's pass to make")
+
+	// The PlexUser's own pass makes the share, as it makes any declared
+	// member's.
+	u.Generation = 1
+	c := g.pass(t, u)
+	assert.Equal(t, catalogv1alpha1.PlexUserReasonSynced, c.Reason, c.Message)
+	assert.Equal(t, catalogv1alpha1.PlexUserActive, u.Status.State)
+	shares := madeShares(t, g.f)
+	require.Len(t, shares, 1)
+	assert.EqualValues(t, homeFred, shares[0].Invited)
+	assert.Equal(t, []int64{10}, shares[0].IDs, "Movies alone, as the defaults name it")
+	assert.Equal(t, true, shares[0].Settings["allowSync"])
+
+	// And the next pass declares nobody: the member is claimed and shared.
+	g.f.Reset()
+	got, made, _ = g.declareAll(t, ps, *u)
+	assert.Empty(t, got.shared)
+	assert.Len(t, made, 1)
+	assert.Empty(t, g.f.Writes())
+}
+
+func TestSharingWithTheHomeGivesNothingBackThatWasTakenAway(t *testing.T) {
+	g := newRig(t)
+	fred(g.f)
+	ps := homeSharing()
+	_, made, _ := g.declareAll(t, ps)
+	u := made["fred"]
+	require.NotNil(t, u)
+	u.Generation = 1
+	g.pass(t, u)
+	require.Equal(t, catalogv1alpha1.PlexUserActive, u.Status.State)
+
+	// The owner takes the member's libraries away in Plex Web.
+	g.f.Lock()
+	g.f.Users[0].Shares = nil
+	g.f.Unlock()
+	g.f.Reset()
+	c := g.pass(t, u)
+	require.Equal(t, catalogv1alpha1.PlexUserReasonRemoved, c.Reason)
+
+	got, made, _ := g.declareAll(t, ps, *u)
+	assert.Empty(t, got.shared, "the member's PlexUser stands and says Removed: it is not declared a second time")
+	assert.Empty(t, got.homeLeft)
+	assert.Len(t, made, 1)
+	c = g.pass(t, u)
+	assert.Equal(t, catalogv1alpha1.PlexUserReasonRemoved, c.Reason)
+	assert.Empty(t, g.f.Writes(), "and no share is made again")
+}
+
+func TestSharingWithTheHomeLeavesAMemberWhoseNameIsNotItsAlone(t *testing.T) {
+	g := newRig(t)
+	fred(g.f)
+	g.f.Users = append(g.f.Users, sharingtest.User{ID: 22, Title: "fred", Home: true})
+
+	got, made, _ := g.declareAll(t, homeSharing())
+	assert.Empty(t, got.shared)
+	assert.Empty(t, made, "a PlexUser names a member by its name: two of a name are nobody")
+	assert.Equal(t, []string{
+		"Fred (the Home gives its name to more than one member, or none)",
+		"fred (the Home gives its name to more than one member, or none)",
+	}, got.homeLeft)
+	assert.Empty(t, g.f.Writes())
+}
+
+func TestThePlexSharingSaysWhoOfTheHomeWasDeclaredOnlyWhenItSharesWithIt(t *testing.T) {
+	g := newRig(t)
+	nick(g.f)
+	w := mustLoad(t, g)
+	a := adoption{shared: []string{"fred"}, homeLeft: []string{"Ann (a PlexUser names it already)"}}
+
+	ps := &catalogv1alpha1.PlexSharing{Name: "plex", Namespace: "ns"}
+	_, v := g.r.judgeSharing(t.Context(), w, nil, ps, claimedBy(w, nil), a)
+	assert.NotContains(t, v.Message, "declared")
+	assert.Nil(t, sharesHome([]catalogv1alpha1.PlexSharing{*ps}))
+
+	ps.Spec.ShareHome = true
+	_, v = g.r.judgeSharing(t.Context(), w, nil, ps, claimedBy(w, nil), a)
+	assert.Contains(t, v.Message, "declared 1 of the owner's Plex Home that held no share (fred); given no share: Ann (a PlexUser names it already)")
+
+	// Of two that share with the Home, the first by name is the one whose
+	// defaults a member is given; one being deleted is none.
+	other := *ps
+	other.Name = "another"
+	got := sharesHome([]catalogv1alpha1.PlexSharing{*ps, other})
+	require.NotNil(t, got)
+	assert.Equal(t, "another", got.Name)
+	now := metav1.NewTime(testNow)
+	other.DeletionTimestamp = &now
+	got = sharesHome([]catalogv1alpha1.PlexSharing{*ps, other})
+	require.NotNil(t, got)
+	assert.Equal(t, "plex", got.Name)
 }
 
 func TestNobodyIsInvitedByTheNameOfAHomeMemberWithNoShare(t *testing.T) {

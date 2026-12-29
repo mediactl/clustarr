@@ -44,7 +44,8 @@ type PlexUserStatusApplyConfiguration struct {
 	// Home is true for a member of the owner's Plex Home.
 	Home *bool `json:"home,omitempty"`
 	// InvitedAt and InvitedGeneration are when, and for which generation,
-	// the manager last sent an invite: at most one per generation.
+	// the manager last sent an invite, or made the share of a member of
+	// the owner's Plex Home that held none: at most one per generation.
 	InvitedAt         *v1.Time `json:"invitedAt,omitempty"`
 	InvitedGeneration *int64   `json:"invitedGeneration,omitempty"`
 	// LastSeenAt is when the user last used the server, as plex.tv says.

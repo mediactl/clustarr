@@ -559,6 +559,10 @@ message PlexSharing {
   // adopt takes the server's existing shares as the sharing's own. Not on
   // the Users page: its update leaves it.
   bool adopt = 4;
+  // share_home gives every member of the owner's Plex Home that holds no
+  // share of the server one, on defaults. Not on the Users page: its
+  // update leaves it.
+  bool share_home = 5;
 
   // state is output only: the manager's.
   PlexSharingState state = 20;

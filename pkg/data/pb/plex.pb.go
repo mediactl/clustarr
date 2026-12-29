@@ -3395,6 +3395,10 @@ type PlexSharing struct {
 	// adopt takes the server's existing shares as the sharing's own. Not on
 	// the Users page: its update leaves it.
 	Adopt bool `protobuf:"varint,4,opt,name=adopt,proto3" json:"adopt,omitempty"`
+	// share_home gives every member of the owner's Plex Home that holds no
+	// share of the server one, on defaults. Not on the Users page: its
+	// update leaves it.
+	ShareHome bool `protobuf:"varint,5,opt,name=share_home,json=shareHome,proto3" json:"share_home,omitempty"`
 	// state is output only: the manager's.
 	State         *PlexSharingState      `protobuf:"bytes,20,opt,name=state,proto3" json:"state,omitempty"`
 	CreatedAt     *timestamppb.Timestamp `protobuf:"bytes,30,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
@@ -3458,6 +3462,13 @@ func (x *PlexSharing) GetOpdsGeneration() int64 {
 func (x *PlexSharing) GetAdopt() bool {
 	if x != nil {
 		return x.Adopt
+	}
+	return false
+}
+
+func (x *PlexSharing) GetShareHome() bool {
+	if x != nil {
+		return x.ShareHome
 	}
 	return false
 }
@@ -6010,12 +6021,14 @@ const file_clustarr_v1_plex_proto_rawDesc = "" +
 	"\aversion\x18\x1f \x01(\tR\aversion\x12\x1e\n" +
 	"\n" +
 	"generation\x18  \x01(\x03R\n" +
-	"generation\"\xba\x02\n" +
+	"generation\"\xd9\x02\n" +
 	"\vPlexSharing\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x122\n" +
 	"\bdefaults\x18\x02 \x01(\v2\x16.clustarr.v1.PlexShareR\bdefaults\x12'\n" +
 	"\x0fopds_generation\x18\x03 \x01(\x03R\x0eopdsGeneration\x12\x14\n" +
-	"\x05adopt\x18\x04 \x01(\bR\x05adopt\x123\n" +
+	"\x05adopt\x18\x04 \x01(\bR\x05adopt\x12\x1d\n" +
+	"\n" +
+	"share_home\x18\x05 \x01(\bR\tshareHome\x123\n" +
 	"\x05state\x18\x14 \x01(\v2\x1d.clustarr.v1.PlexSharingStateR\x05state\x129\n" +
 	"\n" +
 	"created_at\x18\x1e \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\x12\x18\n" +

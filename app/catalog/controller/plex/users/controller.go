@@ -164,8 +164,13 @@ func (r *Reconciler) Reconcile(ctx context.Context, req reconcile.Request) (ctrl
 		r.reconcileUser(ctx, client.ObjectKeyFromObject(&users.Items[i]), w, loadErr)
 	}
 	var adopted adoption
-	if w != nil && loadErr == nil && adopts(sharings.Items) {
-		adopted = r.adopt(ctx, w, req.Namespace, users.Items, claimed)
+	if w != nil && loadErr == nil {
+		if adopts(sharings.Items) {
+			adopted = r.adopt(ctx, w, req.Namespace, users.Items, claimed)
+		}
+		if ps := sharesHome(sharings.Items); ps != nil {
+			r.declareHome(ctx, w, ps, users.Items, claimed, &adopted)
+		}
 	}
 	for i := range sharings.Items {
 		if ctx.Err() != nil {
@@ -283,6 +288,9 @@ func (r *Reconciler) judgeSharing(ctx context.Context, w *sharing.World, loadErr
 	} else {
 		st, v = r.syncSharing(ctx, w, ps, claimed)
 		if note := adopted.note(); note != "" && ps.Spec.Adopt && v.Reason == catalogv1alpha1.PlexUserReasonSynced {
+			v.Message += "; " + note
+		}
+		if note := adopted.homeNote(); note != "" && ps.Spec.ShareHome && v.Reason == catalogv1alpha1.PlexUserReasonSynced {
 			v.Message += "; " + note
 		}
 	}

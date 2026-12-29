@@ -39,7 +39,8 @@ type PlexSharingStatusApplyConfiguration struct {
 	// Libraries are the server's library sections.
 	Libraries []PlexSharedLibraryApplyConfiguration `json:"libraries,omitempty"`
 	// Unmanaged are the server's shares and pending invites no PlexUser
-	// declares.
+	// declares, and the members of the owner's Plex Home that hold no
+	// share of it (state Unshared) and are declared by none.
 	Unmanaged    []PlexUnmanagedUserApplyConfiguration `json:"unmanaged,omitempty"`
 	LastSyncedAt *v1.Time                              `json:"lastSyncedAt,omitempty"`
 	Conditions   []metav1.ConditionApplyConfiguration  `json:"conditions,omitempty"`
