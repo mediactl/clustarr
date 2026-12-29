@@ -44,6 +44,9 @@ const (
 	// An llm list asks a model, which on llama-swap may first load it: the
 	// history it is shown changes every 6h with the manager's pass.
 	minRefreshLLM = 6 * time.Hour
+	// A recommended list reads a record the recommend agent rewrites when
+	// a person's signals change: an hour is as often as it is worth asking.
+	minRefreshRecommended = time.Hour
 
 	// defaultMinRefresh applies if somehow no provider field is set (the
 	// CRD's CEL rule forbids this state from ever being admitted, so this
@@ -89,6 +92,8 @@ func providerMinRefresh(spec catalogImportListSpec) time.Duration {
 		return minRefreshLetterboxd
 	case spec.LLM:
 		return minRefreshLLM
+	case spec.Recommended:
+		return minRefreshRecommended
 	default:
 		return defaultMinRefresh
 	}
@@ -100,8 +105,8 @@ func providerMinRefresh(spec catalogImportListSpec) time.Duration {
 // or its applyconfigurations, making the clamp and due-time arithmetic
 // testable as plain Go.
 type catalogImportListSpec struct {
-	Trakt, Plex, Tmdb, Mdblist, StevenLu, ImdbCSV, Custom, Arr, Letterboxd, LLM bool
-	Requested                                                                   time.Duration
+	Trakt, Plex, Tmdb, Mdblist, StevenLu, ImdbCSV, Custom, Arr, Letterboxd, LLM, Recommended bool
+	Requested                                                                                time.Duration
 }
 
 // effectiveRefreshInterval clamps spec.Requested up to its provider's

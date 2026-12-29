@@ -40,6 +40,7 @@ func TestEffectiveRefreshIntervalClampsUpToTheProviderFloor(t *testing.T) {
 		{"stevenLu floor is 24h", catalogImportListSpec{StevenLu: true}, minRefreshStevenLu},
 		{"letterboxd floor is 24h", catalogImportListSpec{Letterboxd: true}, minRefreshLetterboxd},
 		{"llm floor is 6h", catalogImportListSpec{LLM: true}, minRefreshLLM},
+		{"recommended floor is 1h", catalogImportListSpec{Recommended: true}, minRefreshRecommended},
 		{"imdbCSV floor is 6h", catalogImportListSpec{ImdbCSV: true}, minRefreshImdbCSV},
 		{"custom floor is 6h", catalogImportListSpec{Custom: true}, minRefreshCustom},
 		{"arr floor is 15m, the shortest of all eight", catalogImportListSpec{Arr: true}, minRefreshArr},

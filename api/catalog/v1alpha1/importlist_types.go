@@ -237,6 +237,35 @@ type LLMList struct {
 	Model string `json:"model,omitempty"`
 }
 
+// RecommendedList adds the titles the server lacks that the recommender
+// (the recommender design, 2026-12-16, §10) found for one person: those of
+// the catalog, movies and series, that nothing they watched rules out, that
+// their share lets them play and that their taste scores at MinScore or
+// more. The recommend agent keeps the person's wants; this list adds those
+// at the bar, and the usual search and download follow. One list for each
+// person, so their wants can be seen, paused or removed apart from anyone
+// else's. It reads no Secret.
+type RecommendedList struct {
+	// User is the person's name as a PlexCollection's spec.recommended.users
+	// names them: their plex.tv username, or the name the owner's Plex Home
+	// gives a member that has none, matched without regard to case.
+	// +required
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=128
+	// +kubebuilder:validation:Pattern=`\S`
+	User string `json:"user"`
+
+	// MinScore is the lowest steadied score a title is added at, in tenths
+	// of a point: 80 is 8.0, the owner's bar, and there is no upper limit
+	// but the scale's 100. The recommender keeps nothing under 7.0, so a
+	// bar under 70 adds what 70 does.
+	// +optional
+	// +kubebuilder:default=80
+	// +kubebuilder:validation:Minimum=60
+	// +kubebuilder:validation:Maximum=100
+	MinScore int32 `json:"minScore,omitempty"`
+}
+
 // ListCollection keeps a Plex collection of the list's titles that are in
 // the library (the recommendations design, 2026-12-16, §12): a normal
 // collection in each Plex section that holds any of them, of that
@@ -454,7 +483,7 @@ type DeviceAuth struct {
 
 // ImportListSpec defines the desired state of ImportList.
 //
-// +kubebuilder:validation:XValidation:rule="(has(self.trakt) ? 1 : 0) + (has(self.plex) ? 1 : 0) + (has(self.tmdb) ? 1 : 0) + (has(self.mdblist) ? 1 : 0) + (has(self.stevenLu) ? 1 : 0) + (has(self.imdbCSV) ? 1 : 0) + (has(self.custom) ? 1 : 0) + (has(self.arr) ? 1 : 0) + (has(self.letterboxd) ? 1 : 0) + (has(self.llm) ? 1 : 0) == 1",message="exactly one of trakt, plex, tmdb, mdblist, stevenLu, imdbCSV, custom, arr, letterboxd or llm must be set"
+// +kubebuilder:validation:XValidation:rule="(has(self.trakt) ? 1 : 0) + (has(self.plex) ? 1 : 0) + (has(self.tmdb) ? 1 : 0) + (has(self.mdblist) ? 1 : 0) + (has(self.stevenLu) ? 1 : 0) + (has(self.imdbCSV) ? 1 : 0) + (has(self.custom) ? 1 : 0) + (has(self.arr) ? 1 : 0) + (has(self.letterboxd) ? 1 : 0) + (has(self.llm) ? 1 : 0) + (has(self.recommended) ? 1 : 0) == 1",message="exactly one of trakt, plex, tmdb, mdblist, stevenLu, imdbCSV, custom, arr, letterboxd, llm or recommended must be set"
 //
 // A list may name only kinds its provider can yield (gap-fix ruling R-10):
 // such a list is refused at admission, not skipped at sync time. The table
@@ -466,6 +495,8 @@ type DeviceAuth struct {
 // +kubebuilder:validation:XValidation:rule="!has(self.stevenLu) || self.kinds.all(k, k == 'movie')",message="a stevenLu list yields only movie"
 // +kubebuilder:validation:XValidation:rule="!has(self.letterboxd) || self.kinds.all(k, k == 'movie')",message="a letterboxd list yields only movie"
 // +kubebuilder:validation:XValidation:rule="!has(self.llm) || self.kinds.all(k, k == 'movie' || k == 'series')",message="an llm list yields only movie and series"
+// +kubebuilder:validation:XValidation:rule="!has(self.recommended) || self.kinds.all(k, k == 'movie' || k == 'series')",message="a recommended list yields only movie and series"
+// +kubebuilder:validation:XValidation:rule="!(has(self.llm) || has(self.recommended)) || !has(self.syncLevel) || self.syncLevel == 'disabled' || self.syncLevel == 'logOnly'",message="an llm or recommended list only adds: a title leaves it once the library has it, so syncLevel is disabled or logOnly"
 // +kubebuilder:validation:XValidation:rule="!has(self.collection) || self.kinds.exists(k, k == 'movie' || k == 'series')",message="a collection holds the list's movies and series, and the list yields neither"
 // +kubebuilder:validation:XValidation:rule="!has(self.arr) || self.kinds.all(k, self.arr.kind == 'clustarr' || (self.arr.kind == 'radarr' && k == 'movie') || (self.arr.kind == 'sonarr' && k == 'series') || (self.arr.kind == 'lidarr' && k == 'album') || (self.arr.kind == 'readarr' && (k == 'book' || k == 'audiobook')))",message="an arr list yields only its instance's kinds: radarr movie, sonarr series, lidarr album, readarr book or audiobook, clustarr any"
 type ImportListSpec struct {
@@ -537,6 +568,11 @@ type ImportListSpec struct {
 	// +optional
 	LLM *LLMList `json:"llm,omitempty"`
 
+	// Recommended adds the titles the server lacks that the recommender
+	// found for one person, whose taste scores them at the list's bar.
+	// +optional
+	Recommended *RecommendedList `json:"recommended,omitempty"`
+
 	// Defaults are applied to every catalog item this list adds.
 	// +required
 	Defaults ListDefaults `json:"defaults"`
@@ -558,6 +594,8 @@ type ImportListSpec struct {
 	Collection *ListCollection `json:"collection,omitempty"`
 
 	// SyncLevel says what happens to items that have fallen off the list.
+	// An llm or recommended list lists what the library lacks, so a title
+	// falls off it by being downloaded: such a list is disabled or logOnly.
 	// +optional
 	// +kubebuilder:default=logOnly
 	SyncLevel SyncLevel `json:"syncLevel,omitempty"`

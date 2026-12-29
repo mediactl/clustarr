@@ -1379,6 +1379,9 @@ func defaultBuckets() []BucketSpec {
 		durable(b(BucketRecommendSignals, 0, "Each person's plays, ratings and marks, written by the manager's activity feed.")),
 		durable(b(BucketRecommendCatalog, 0, "Every Movie and Series as the recommend agent reads it, written by the manager's catalog pass.")),
 		durable(b(BucketRecommendMemory, 0, "Each person's pools, notes and rows, written by the recommend agent.")),
+		// Durable: the wants are rebuilt on the next settle, but the import
+		// list that downloads them would see an empty list until then.
+		durable(b(BucketRecommendWants, 0, "Each person's wanted titles the server lacks, written by the recommend agent.")),
 		// Durable: MediUX is asked once per item a week; a memory bucket
 		// would ask the whole library again after every NATS restart.
 		durable(b(BucketMediux, 0, "MediUX's sets per TMDB id, id mappings and the content list, read through by the metadata agent.")),

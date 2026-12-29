@@ -33,6 +33,7 @@ import (
 	"github.com/mediactl/clustarr/pkg/k8s"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
 	"github.com/mediactl/clustarr/pkg/recommend"
+	"github.com/mediactl/clustarr/pkg/recommend/rows"
 )
 
 // +kubebuilder:rbac:groups=catalog.clustarr.io,resources=plexcollections,verbs=get;list;watch;create;patch;delete
@@ -71,10 +72,7 @@ func (c *Collections) children(ctx context.Context, pc *catalogv1.PlexCollection
 	}
 	var rows []recommend.Row
 	if rowsOf(pc) > 1 {
-		rows = picks.Rows
-		if n := rowsOf(pc) - 1; len(rows) > n {
-			rows = rows[:n]
-		}
+		rows = rowsFor(pc, picks)
 	}
 
 	var have catalogv1.PlexCollectionList
@@ -129,6 +127,30 @@ func (c *Collections) children(ctx context.Context, pc *catalogv1.PlexCollection
 		return err
 	}
 	return c.rowsStatus(ctx, pc, status)
+}
+
+// rowsFor are the rows beside Top picks the collection is given, in the
+// order Plex shows them: Up next and the panels as the settling formed
+// them, then Something different, last, when the collection asks for
+// rows.FarFromRows rows or more and the row holds recommend.MinRowPicks titles
+// (the library's, which children checks again). The row takes the last
+// place when it stands and the panels give it theirs.
+func rowsFor(pc *catalogv1.PlexCollection, picks *recommend.Picks) []recommend.Row {
+	n := rowsOf(pc) - 1
+	far := picks.Far
+	if rowsOf(pc) < rows.FarFromRows || far == nil || far.Kind != recommend.RowFar || len(far.Picks) < recommend.MinRowPicks {
+		far = nil
+	} else {
+		n--
+	}
+	out := picks.Rows
+	if len(out) > n {
+		out = out[:n]
+	}
+	if far != nil {
+		out = append(slices.Clone(out), *far)
+	}
+	return out
 }
 
 // validRowKey keeps a key that is not a name apart from a collection's.

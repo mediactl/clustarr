@@ -104,6 +104,10 @@ type CollectionEditor struct {
 	// PosterPreview and BackgroundPreview are the images' /art/search
 	// URLs, or "" for a URL on a host the ui will not fetch.
 	PosterPreview, BackgroundPreview string
+	// Why says the collection is recommended, or one of the rows made
+	// beside one: its editor links to the page that says why it holds
+	// what it holds.
+	Why bool
 }
 
 // CollectionMember is a normal collection's member, or a member search's
@@ -118,6 +122,10 @@ type CollectionMember struct {
 
 func collectionEditPath(namespace, name string) string {
 	return "/library/collections/" + namespace + "/" + name + "/edit"
+}
+
+func collectionWhyPath(namespace, name string) string {
+	return "/library/collections/" + namespace + "/" + name + "/why"
 }
 
 func editorAction(e CollectionEditor) string {
@@ -620,6 +628,13 @@ func syncedVariant(synced bool) badge.Variant {
 templ CollectionEditorPage(e CollectionEditor) {
 	@collectionsShell(editorTitle(e)) {
 		<h1 class="mb-6">{ editorTitle(e) }</h1>
+		if e.Why && e.Name != "" {
+			<p class="-mt-3 mb-6">
+				@button.Button(button.Props{Href: collectionWhyPath(e.Namespace, e.Name), Variant: button.VariantOutline, Attributes: templ.Attributes{"data-why-link": true}}) {
+					Why these titles
+				}
+			</p>
+		}
 		@CollectionEditorForm(e)
 		// The value lists are the page's, outside #collection-editor, and
 		// come one at a time as a box first asks (valueAttrs): every editor

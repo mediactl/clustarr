@@ -55,6 +55,9 @@ type change struct {
 	uid string
 	// ignored are the titles left on the shelf, which become passed over.
 	ignored []string
+	// watched counts the titles of Top picks found watched when the turn
+	// opened; ignored (below) are those left on it too long.
+	watched int
 	// hits is each note's gain or loss, by its number.
 	hits map[int]int
 	// top is Top picks, when hasTop.
@@ -63,11 +66,15 @@ type change struct {
 	// fallback says top was filled from the window with no model.
 	fallback bool
 	notes    []noteOp
-	passed   []passedOp
+	// dropNotes says the person's notes are all dropped (a thin person's).
+	dropNotes bool
+	passed    []passedOp
 	// near is each row the model ordered, by row key; poolNames the names it
 	// gave pools' own panels, by pool id.
 	near      map[string]nearRow
 	poolNames map[string]string
+	// far is the far ask's sources and what its answer decided.
+	far *farState
 	// ledger is the ledger text written again, at ledgerAt.
 	ledger   string
 	ledgerAt time.Time
@@ -101,6 +108,7 @@ func (ch *change) feedback(p *profile.Profile, mem memory.Record, d recommend.De
 		switch {
 		case ok && e.Touched():
 			removed = true
+			ch.watched++
 			class := ""
 			if w, has := p.Weight(pk.ID); has {
 				class = string(w.Class)
@@ -175,11 +183,10 @@ func (ch *change) apply(r *memory.Record, now time.Time) {
 		r.Pass(id, "ignored", now)
 	}
 	for n, delta := range ch.hits {
-		for i := range r.Notes {
-			if r.Notes[i].N == n {
-				r.Notes[i].Hits += delta
-			}
-		}
+		r.NoteHit(n, delta)
+	}
+	if ch.dropNotes {
+		r.Notes = nil
 	}
 	for _, op := range ch.notes {
 		switch op.Op {

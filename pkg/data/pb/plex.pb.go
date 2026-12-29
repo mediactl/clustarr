@@ -396,6 +396,10 @@ type PlexCollection struct {
 	// labels are the Plex labels the collection carries (up to 8); a share
 	// can exclude a label. Not on the editor's form: its update leaves them.
 	Labels []string `protobuf:"bytes,17,rep,name=labels,proto3" json:"labels,omitempty"`
+	// content_rating is the collection's own rating: a person whose share
+	// lists the ratings they may play is shown only collections that carry
+	// one of them. Not on the editor's form: its update leaves it.
+	ContentRating *string `protobuf:"bytes,18,opt,name=content_rating,json=contentRating,proto3,oneof" json:"content_rating,omitempty"`
 	// summary and sort_title, when set, are kept in Plex as set, an empty
 	// one too; unset leaves Plex's own.
 	Summary    *string                 `protobuf:"bytes,10,opt,name=summary,proto3,oneof" json:"summary,omitempty"`
@@ -522,6 +526,13 @@ func (x *PlexCollection) GetLabels() []string {
 		return x.Labels
 	}
 	return nil
+}
+
+func (x *PlexCollection) GetContentRating() string {
+	if x != nil && x.ContentRating != nil {
+		return *x.ContentRating
+	}
+	return ""
 }
 
 func (x *PlexCollection) GetSummary() string {
@@ -1458,7 +1469,10 @@ type PlexCollectionState struct {
 	Labels []string `protobuf:"bytes,11,rep,name=labels,proto3" json:"labels,omitempty"`
 	// recommended is what the manager's keeper made of a recommended
 	// collection.
-	Recommended   *PlexRecommendedState `protobuf:"bytes,12,opt,name=recommended,proto3" json:"recommended,omitempty"`
+	Recommended *PlexRecommendedState `protobuf:"bytes,12,opt,name=recommended,proto3" json:"recommended,omitempty"`
+	// content_rating is the rating cluster-plex keeps on the collection in
+	// Plex.
+	ContentRating string `protobuf:"bytes,13,opt,name=content_rating,json=contentRating,proto3" json:"content_rating,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1575,6 +1589,13 @@ func (x *PlexCollectionState) GetRecommended() *PlexRecommendedState {
 		return x.Recommended
 	}
 	return nil
+}
+
+func (x *PlexCollectionState) GetContentRating() string {
+	if x != nil {
+		return x.ContentRating
+	}
+	return ""
 }
 
 type GetPlexCollectionRequest struct {
@@ -3082,7 +3103,8 @@ type PlexUserState struct {
 	state              protoimpl.MessageState `protogen:"open.v1"`
 	ObservedGeneration int64                  `protobuf:"varint,1,opt,name=observed_generation,json=observedGeneration,proto3" json:"observed_generation,omitempty"`
 	// state is where the share stands on plex.tv: Invited, Active, Expired,
-	// Declined, Removed or Failed.
+	// Declined, Removed or Failed; or Unshared, for a member of the owner's
+	// Plex Home that holds no share of the server.
 	State             string                 `protobuf:"bytes,2,opt,name=state,proto3" json:"state,omitempty"`
 	Id                int64                  `protobuf:"varint,3,opt,name=id,proto3" json:"id,omitempty"`
 	Username          string                 `protobuf:"bytes,4,opt,name=username,proto3" json:"username,omitempty"`
@@ -5710,7 +5732,7 @@ var File_clustarr_v1_plex_proto protoreflect.FileDescriptor
 
 const file_clustarr_v1_plex_proto_rawDesc = "" +
 	"\n" +
-	"\x16clustarr/v1/plex.proto\x12\vclustarr.v1\x1a\x18clustarr/v1/common.proto\x1a\x1egoogle/protobuf/duration.proto\x1a google/protobuf/field_mask.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"\xd0\a\n" +
+	"\x16clustarr/v1/plex.proto\x12\vclustarr.v1\x1a\x18clustarr/v1/common.proto\x1a\x1egoogle/protobuf/duration.proto\x1a google/protobuf/field_mask.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"\x8f\b\n" +
 	"\x0ePlexCollection\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x18\n" +
 	"\alibrary\x18\x02 \x01(\tR\alibrary\x12\x14\n" +
@@ -5722,11 +5744,12 @@ const file_clustarr_v1_plex_proto_rawDesc = "" +
 	"\amembers\x18\b \x01(\v2\x18.clustarr.v1.PlexMembersR\amembers\x12H\n" +
 	"\x0ftmdb_collection\x18\t \x01(\v2\x1f.clustarr.v1.PlexTmdbCollectionR\x0etmdbCollection\x12>\n" +
 	"\vrecommended\x18\x10 \x01(\v2\x1c.clustarr.v1.PlexRecommendedR\vrecommended\x12\x16\n" +
-	"\x06labels\x18\x11 \x03(\tR\x06labels\x12\x1d\n" +
+	"\x06labels\x18\x11 \x03(\tR\x06labels\x12*\n" +
+	"\x0econtent_rating\x18\x12 \x01(\tH\x01R\rcontentRating\x88\x01\x01\x12\x1d\n" +
 	"\asummary\x18\n" +
-	" \x01(\tH\x01R\asummary\x88\x01\x01\x12\"\n" +
+	" \x01(\tH\x02R\asummary\x88\x01\x01\x12\"\n" +
 	"\n" +
-	"sort_title\x18\v \x01(\tH\x02R\tsortTitle\x88\x01\x01\x12.\n" +
+	"sort_title\x18\v \x01(\tH\x03R\tsortTitle\x88\x01\x01\x12.\n" +
 	"\x06poster\x18\f \x01(\v2\x16.clustarr.v1.PlexImageR\x06poster\x126\n" +
 	"\n" +
 	"background\x18\r \x01(\v2\x16.clustarr.v1.PlexImageR\n" +
@@ -5742,7 +5765,8 @@ const file_clustarr_v1_plex_proto_rawDesc = "" +
 	"\n" +
 	"generation\x18  \x01(\x03R\n" +
 	"generationB\b\n" +
-	"\x06_limitB\n" +
+	"\x06_limitB\x11\n" +
+	"\x0f_content_ratingB\n" +
 	"\n" +
 	"\b_summaryB\r\n" +
 	"\v_sort_title\"r\n" +
@@ -5806,7 +5830,7 @@ const file_clustarr_v1_plex_proto_rawDesc = "" +
 	"\x03url\x18\x01 \x01(\tR\x03url\x12\x12\n" +
 	"\x04sha1\x18\x02 \x01(\tR\x04sha1\x129\n" +
 	"\n" +
-	"fetched_at\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampR\tfetchedAt\"\xac\x04\n" +
+	"fetched_at\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampR\tfetchedAt\"\xd3\x04\n" +
 	"\x13PlexCollectionState\x12\x1d\n" +
 	"\n" +
 	"rating_key\x18\x01 \x01(\tR\tratingKey\x12\x18\n" +
@@ -5826,7 +5850,8 @@ const file_clustarr_v1_plex_proto_rawDesc = "" +
 	" \x03(\v2\x16.clustarr.v1.ConditionR\n" +
 	"conditions\x12\x16\n" +
 	"\x06labels\x18\v \x03(\tR\x06labels\x12C\n" +
-	"\vrecommended\x18\f \x01(\v2!.clustarr.v1.PlexRecommendedStateR\vrecommended\"*\n" +
+	"\vrecommended\x18\f \x01(\v2!.clustarr.v1.PlexRecommendedStateR\vrecommended\x12%\n" +
+	"\x0econtent_rating\x18\r \x01(\tR\rcontentRating\"*\n" +
 	"\x18GetPlexCollectionRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\"r\n" +
 	"\x1aListPlexCollectionsRequest\x12\x1b\n" +

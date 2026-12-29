@@ -27,7 +27,7 @@ import (
 )
 
 func TestStandingIsTheVersionedSystemPrompt(t *testing.T) {
-	assert.Equal(t, "P1", prompt.Version, "a changed Standing raises the version")
+	assert.Equal(t, "P2", prompt.Version, "a changed Standing raises the version")
 	assert.True(t, strings.HasPrefix(prompt.Standing, "You are the film and television recommender"))
 	assert.True(t, strings.HasSuffix(strings.TrimSpace(prompt.Standing), "Answer only in the JSON the request asks for."))
 	for _, brand := range []string{"Sonarr", "Radarr", "Lidarr"} {

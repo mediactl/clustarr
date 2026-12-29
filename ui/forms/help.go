@@ -161,6 +161,8 @@ var fieldHelp = map[string]map[string]string{
 		"llm.model":                          "The model asked; blank is the import agent's default.",
 		"llm.prompt":                         "What the list is for, in a sentence or a few: \"cozy mysteries\", \"what we should watch on a family night\".",
 		"llm.url":                            "The address of the language model's API server, without /v1; blank is the import agent's default.",
+		"recommended.minScore":               "The lowest score a title is added at, in tenths of a point: 80 is 8.0. The recommender keeps nothing under 70.",
+		"recommended.user":                   "The person's name as a recommended collection names them: their plex.tv username, or the name the owner's Plex Home gives a member that has none.",
 		"llm.users":                          "The plex.tv usernames whose watch history the model is shown, one per line; blank is the server owner's.",
 		"refreshInterval":                    "How often the list is checked.",
 		"syncLevel":                          "What happens to items that have fallen off the list.",

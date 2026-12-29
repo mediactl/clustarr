@@ -61,6 +61,7 @@ import (
 	transcodemanager "github.com/mediactl/clustarr/app/transcode/manager"
 	"github.com/mediactl/clustarr/internal/cli/librarycli"
 	"github.com/mediactl/clustarr/pkg/busconn"
+	"github.com/mediactl/clustarr/pkg/data/dataserver"
 	"github.com/mediactl/clustarr/pkg/dubs"
 	"github.com/mediactl/clustarr/pkg/events"
 	"github.com/mediactl/clustarr/pkg/events/natsbus"
@@ -217,9 +218,10 @@ func Run(ctx context.Context, o Options) error {
 	// The data service (ADR-0028): the manager's own client, byte cache
 	// and index tables on gRPC, for the ui and any other workload, on every
 	// replica.
+	whyBuckets := &dataserver.Recommend{}
 	if err := dataservice.Register(mgr, store, dataservice.Options{
 		BindAddress: o.DataBindAddress, Token: os.Getenv(dataservice.EnvToken),
-		Namespace: o.Namespace,
+		Namespace: o.Namespace, Recommend: whyBuckets,
 	}); err != nil {
 		return fmt.Errorf("manager: %w", err)
 	}
@@ -240,6 +242,13 @@ func Run(ctx context.Context, o Options) error {
 	// after a decision lands still reach the server. It spends what is left
 	// of the graceful-shutdown timeout, then falls back to Close.
 	defer busconn.ShutdownAfter(ctx, o.ShutdownTimeout(), bus, nc)()
+	// The buckets the data service's Why reads (set before mgr.Start, which
+	// runs the service).
+	*whyBuckets = dataserver.Recommend{
+		Memory: bus.KV(events.BucketRecommendMemory), Picks: bus.KV(events.BucketRecommend),
+		Signals: bus.KV(events.BucketRecommendSignals), Catalog: bus.KV(events.BucketRecommendCatalog),
+		Wants: bus.KV(events.BucketRecommendWants),
+	}
 
 	// 6. The manager is the only process that creates or updates the
 	// topology (§5.9); the leader keeps it and backstops the dead letters.

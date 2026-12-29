@@ -27,6 +27,7 @@ import (
 
 	"github.com/mediactl/clustarr/pkg/llm"
 	"github.com/mediactl/clustarr/pkg/recommend"
+	"github.com/mediactl/clustarr/pkg/recommend/memory"
 	"github.com/mediactl/clustarr/pkg/recommend/rows"
 	"github.com/mediactl/clustarr/test/recommendtest"
 )
@@ -220,4 +221,26 @@ func TestNoRowsAreAskedOrStoredForAPersonWhoIsNotManagedOrAsksForTopPicksAlone(t
 			assert.Empty(t, r.memory(t, recommendtest.Account).Rows[d.UID]["next"])
 		})
 	}
+}
+
+// TestANotesHitsAreCountedOnceATurn: every ask of a turn stores, and a note
+// behind a pick they watched and loved gains one hit from the turn, not one
+// from each ask (two would make it firm in a single turn).
+func TestANotesHitsAreCountedOnceATurn(t *testing.T) {
+	m := &nearModel{topN: 5}
+	r := newRig(t, m.script(t))
+	r.watch(t, recommendtest.Account, true, recommendtest.Loved()...)
+	d := recommendtest.Declared(3, 12)
+	_, err := memory.Store{KV: r.mem}.Update(t.Context(), recommendtest.Account, func(rec *memory.Record) error {
+		rec.Notes = []memory.Note{{N: 1, Text: "Loves slow burn crime dramas", Strength: memory.Tentative, Since: recommendtest.Now}}
+		rec.SetRow(d.UID, "top", []memory.Pick{{ID: recommendtest.ID("crime", 0), Basis: []string{"n1"}, AddedAt: recommendtest.Now.Add(-40 * recommendtest.Day)}})
+		return nil
+	})
+	require.NoError(t, err)
+	require.NoError(t, r.h.Run(t.Context(), turn(recommend.TurnRebuild, d), true))
+	require.Equal(t, []string{"shelf_top", "shelf_near"}, m.asked, "two asks, each of which stores")
+	notes := r.memory(t, recommendtest.Account).Notes
+	require.Len(t, notes, 1)
+	assert.Equal(t, 1, notes[0].Hits)
+	assert.Equal(t, memory.Tentative, notes[0].Strength, "one watched pick is one hit")
 }

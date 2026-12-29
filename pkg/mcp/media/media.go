@@ -54,6 +54,9 @@ const (
 	// URIRows is the rows the near ask orders (§7.3): each row's
 	// candidates as window lines.
 	URIRows = "clustarr://me/rows"
+	// URIFar is the sources the far ask answers (§5.8): each with its seeds
+	// and its complement candidates.
+	URIFar = "clustarr://me/far"
 )
 
 // Person is everything the server reads of the one person it is bound to.
@@ -74,6 +77,9 @@ type Person struct {
 	// for. Both are empty on an ask that is not near.
 	Near   []recommend.Row
 	Recent []string
+	// Far are the sources the far ask answers, formed with no model; empty
+	// on an ask that is not far.
+	Far []recommend.FarSource
 	// Declared are the recommended collections that name the person.
 	Declared []recommend.Declared
 }
@@ -329,7 +335,7 @@ func (s *Server) rowOf(t recommend.Title) (Row, string) {
 		State: s.stateOf(t), OnServer: t.OnServer,
 	}
 	if e.Confidence > 0 {
-		sc, cf := e.Score, e.Confidence
+		sc, cf := e.Steadied, e.Confidence
 		r.Score, r.Confidence = &sc, &cf
 	}
 	return r, window.Line(t, e, r.State)

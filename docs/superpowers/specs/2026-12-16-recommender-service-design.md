@@ -2342,3 +2342,255 @@ since cluster-plex finds it by the key it recorded.
 The wording is the least that tells them apart, chosen without the owner:
 a person reads their own name on each of their rows, as they do on the
 collection declared for them ("Recommended Shows for {name}").
+
+## 21. Seven improvements (2026-12-29)
+
+Owner, 2026-12-29: "Identify methods to improve the recommendation
+engine", then of the seven named, "Do 1 then the rest together".
+
+### 21.1 What was read on talos
+
+Twelve days after everyone had rows. Read from the buckets, the agent's
+log and the metrics, and replayed through the packages:
+
+- **The agent had gone back to its first build.** Helm revision 892
+  (2026-12-17, another change's resource sizing) reset the recommend
+  agent's image, set by `kubectl` after §20's fixes, to the chart's native
+  tag: "cut short at the token limit" was in its log again, and a Top picks
+  ask took 184 s at the median, 365 s at the ninetieth percentile.
+- **The order rows are filled in followed everyone's rating.** The steadied
+  score was the score pulled back to the community rating where evidence
+  was thin. A film finished once weighs 7.0, under most titles' rating, so
+  a title alike to three such films stood lower than one alike to nothing.
+  Rank correlation with the community rating: 0.94 to 0.99, and negative
+  with the evidence. Of one person's 60 best films, 52 resembled nothing
+  they had watched. Of the model's picks 19 of 88 were titles it had to
+  search the library for.
+- **Likeness had little to read.** Two related films (Possession and
+  Suspiria, two of Kubrick's) were alike at 0.11 to 0.17, under the 0.2 a
+  watched title counts at. The nearest pairs were made of provider lists
+  (0.18) and genres (0.12); keywords gave 0.04. One person's 33 pools held
+  30 of one title.
+- **Most of what people watched told nothing.** The owner: 117 titles, none
+  rated, 61 only marked as watched, which weighed nothing. A film stopped
+  part way was trusted more (0.5) than one finished (0.4).
+- **Nothing was measured.** 556 picks stood on rows; none had been watched
+  after being picked; no count of it existed, and `hack/recommend-eval`
+  (§11) was not written.
+- **The model was asked where it had nothing to read.** Three people with
+  0, 1 and 4 titles had weekly rebuilds, notes ("Your most-liked film stays
+  the anchor") and reasons made of nothing. Notes stood at their cap of 24,
+  all tentative with no hits, several saying one thing.
+
+### 21.2 What was built
+
+**1. The fixes of §20 on every agent.** The chart's native tag is main's
+(Helm revision 893), so a later revision does not undo them.
+
+**2. The score** (`pkg/recommend/score`). The community rating is where a
+title starts, and the evidence moves it by what the person made of its
+neighbours against Neutral:
+
+    affinity = sum(likeness x confidence x (weight - 6))
+    steadied = b + Gain x affinity / (E + 1.5),  Gain = 2
+
+`Scored.Affinity` is new. A title alike to what they finished stands above
+one alike to nothing; one alike to what they dropped, below. The score is
+not held to 10 (owner, §10: "no upper limit").
+
+**3. More of the record counts** (`pkg/recommend/taste`, version
+`2026-12-29.1`). A title marked as watched and never played is for it a
+little, 6.8 at 0.25, and an edge as a film finished once is (a series only
+when marked through). A film stopped part way is trusted 0.2 and a series
+sampled 0.25. A title they left is of class dropped whatever it counts for,
+so Up next still leaves it alone.
+
+**4. Likeness** (`pkg/recommend/likeness`). Keywords count in full from a
+cosine of 0.3; a shared director is the whole people part; genres are
+weighed by how rare they are in the library, with a smoothing of 3, so one
+common genre is little. Then the measure is read on the library's own
+scale: for a library of 200 titles or more, by kind of pair (two films, two
+series, one of each), sampled pairs give the quantiles and the measure is
+mapped so that the median pair is 0.02, one in ten 0.10, one in a hundred
+0.30 and one in a thousand 0.50. The related pairs above read 0.27 to 0.32.
+Every threshold of §5 (0.2 to count, 0.35 to join a pool, 0.6 to rule out)
+now means a share of the library's pairs.
+
+**The window** (`pkg/recommend/window`). A quarter of Top picks' window is
+held for the titles with the greatest affinity (`alike`), since with a thin
+record the best scored are still the library's best rated. Thin is one
+rule, `window.Thin`: fewer than five watched titles that tell something.
+The thin window is ordered by the steadied score, where it was the rating
+as given (a title three people rated 10 stood first), after the few titles
+the little they watched speaks for.
+
+**5. Measuring.** `hack/recommend-eval` replays the model-free half on
+dumps of the catalog and signals buckets: it hides each title a person is
+for, builds the profile again and places the title among its library's
+candidates. `clustarr_recommend_picks_watched_total{row}` and
+`_picks_ignored_total{row}` count what became of picks, where the Settler
+or a turn finds a pick watched or drops one as ignored. A journal entry is
+its own collection's tokens, seconds and tools, written when it is made;
+the journal keeps 60.
+
+**6. The model where it helps.**
+
+- A thin person gets no model request: the shelf is the window in its
+  order, verified as a pick is, with no reason; their notes are dropped
+  (`harness/thin.go`, outcome `thin`).
+- A week on, a rebuild is published only when the person's signals changed
+  since the last. When only titles arrived, the turn is an update (reason
+  "titles arrived in the library"); with neither, nothing
+  (`clustarr_recommend_due_total{kind="skipped"}`).
+- A basis keeps a title id only if the person has evidence for the title. A
+  reason that names, as the catalog writes it, a title of the library they
+  have no signals for is blanked, unless it is the pick's own franchise.
+- A note whose significant words overlap an existing note of the same pool
+  by 0.6 or more replaces its text instead of being added; a note named in
+  the basis of a pick they then watched gains a hit, and is firm at two.
+- The standing prompt is P2: it says what the score now is.
+
+**7. Phase 4.**
+
+- **Something different** (§5.8): `rows/far.go` is the band (surface at
+  most 0.25 to every seed of the source, likeness at least 0.12 to its best
+  seed, not a neighbour), from at most three sources, a pool or a lone
+  seed; `harness/far.go` is the far ask, which names each source's ethos
+  first and then up to 12 complements with what each shares and how it
+  differs. The row is `Picks.Far`, and the keeper makes its collection last
+  where the declared collection has five rows or more and the row four
+  titles. With no model answer there is no row.
+- **Wants** (§10): `pkg/recommend/wants`, bucket `clustarr-recommend-wants`,
+  written by the Settler with no model. ImportList has the source
+  `spec.recommended: {user, minScore}` (tenths; 80 is 8.0), listed by
+  `pkg/importlist/recommended`.
+- **Why** (§21.5).
+
+Every shelf is chosen again once (`rebuildVersion` 4).
+
+**What needs no model is settled each week and with each rebuild.** Note
+sends a settle only when a person's signals change, so the rows and the
+wants of someone who watches nothing for a month would not follow the
+library. `Due` now publishes one at each week's look, whatever it decides,
+and with every rebuild; the first turn's, or a new version's, is what first
+writes a person's wants. A person who is no longer managed has their wants
+record deleted by their next settle.
+
+### 21.3 Where wants are found
+
+The first count on talos's own signals (§10, §15) showed what the catalog's
+"titles the server lacks" are: 223 library rows waiting for their files,
+which some list had already asked for. A want among them adds nothing. So
+the Settler also looks up a person's **leads**: the titles no catalog row
+holds that the provider lists beside a title they are for, the most voted
+for first (the sum of the listing titles' pull), 40 at a time, through the
+metadata gateway's lookup the turns already use, inside 20 s. Each is
+scored as a catalog title is. The owner had 1,077 leads, another person
+210.
+
+Among the catalog's own, at 8.0: 11 for the owner, 19 for one other
+person, none for the three with little history.
+
+**A recommended list only adds.** A want is a title the library lacks, so
+it leaves the list by being downloaded. A sync level that removes what
+left a list would then delete what the list had just fetched, and an llm
+list has the same shape. Admission refuses either one any level but
+`disabled` and `logOnly`, and the controller holds one that stands from
+before the rule to `logOnly` (`syncLevelOf`). The list's name for a person
+may not be blank, and a blank name matches nobody.
+
+**The bar is held to the hundredth.** The record keeps a score cut to
+0.01, never rounded up, and the floor and the confidence are compared as
+worked out: a title at 7.996 is under a bar of 8.0.
+
+### 21.4 Calls the owner may want to overturn
+
+1. **A want needs evidence** (`wants.MinConfidence` 0.2). §10 says "the bar
+   is the score, and nothing else"; but with no evidence the steadied score
+   is everyone's rating alone, and every well rated title beside something
+   they watched would be fetched for them.
+2. **No list is declared.** The source exists; no ImportList names it. The
+   count of §21.3 with leads is to be read on talos first.
+3. **Gain 2, the anchors of the scale, the alike quarter, 6.8 for a mark.**
+   Chosen by reading what the order then held for people whose taste is
+   plain from their record, not by the replay (§21.6).
+4. **Arrivals are an update's work**, not a rebuild's.
+5. **Pools are still mostly of one title.** On the library's scale 0.35 is
+   rarer than one pair in a hundred. Left as it is: a panel needs one seed,
+   and the far ask reads a lone seed.
+
+### 21.5 The why page
+
+`/library/collections/{namespace}/{name}/why`, linked from the editor of a
+recommended collection and of any of its rows, is what the owner reads to
+see why a title is where it is. It is `clustarr.v1.RecommendService.Why`
+(`pkg/data/dataserver/recommend.go`) over the recommender's own records,
+read and never written: the manager holds the four buckets, the ui asks
+over gRPC as for everything else. `pkg/recommend/why` builds it with no
+I/O.
+
+For each person the collection is for: each row in Plex's order with its
+titles, each with its reason, what it rests on in words (a watched title
+with what they made of it, a pool by its name or its members, a note by
+its text), when it came on the row and where the turn found it; for
+Something different, what it shares and how it differs. Then their notes
+with their strength and hits, the last turns of the journal with what each
+changed and cost, and the first ten of their wants at 8.0 with the watched
+titles nearest each. A person is named as Plex names them; an account id
+is never on the page. A collection nobody recommends says so.
+
+Where a pick was found is the journal's word for it (`+id via source`, or
+`+id on row via source`), said in words by `why.SourceLabel`. The words
+are where the turn first showed the title to the model (the window, the
+row's candidates, the far band, a tool it called) or how it came on the
+row with none (filled in by score; the library's best for a thin person).
+The journal keeps the last 60 turns, so an older pick has no source.
+
+### 21.6 What the replay says, and does not
+
+On talos's dumps (five people, 90 titles hidden, about 1,500 candidates
+each): the steadied score places a hidden title at 44.1% (standard error
+3.3), the community rating alone at 46.0% (3.3); in the first 20, 5 against
+4; in the first 60, 11 each. Chance is 50%. The change is not shown to be
+a gain by this, and cannot be with this much history: the replay is a
+guard against harm. What is shown is narrower: the order no longer runs
+against the evidence, and the head of each window reads as its person's
+taste where it read as the library's best rated.
+
+### 21.7 The review
+
+An independent read of the whole change found nine things, each now fixed
+with a test that fails without the fix:
+
+1. A downloaded want left its list, and a removing sync level would have
+   deleted it (§21.3).
+2. A wants record was rewritten only when its person's signals changed and
+   never deleted (§21.2, the weekly settle).
+3. A note's hits were applied by every ask of a turn, so a note was firm in
+   one turn; they are applied by the first store.
+4. A watched pick of Something different was counted by every settle; it
+   leaves the memory's row when it is counted.
+5. A score of 7.995 or a confidence of 0.195 passed its bar by rounding
+   (§21.3).
+6. A pair that shares only genres and era can read 0.2 or more on the
+   library's scale and is still no evidence: `Subset.Related` leaves it
+   out, which is meant, and its comment now says so.
+7. The week was marked as looked at before an arrivals update was
+   published; a refused publish lost the arrivals for a week.
+8. The Settler forms the rows beside Something different and was not told
+   of it: it now takes off it what another row holds, what they touched
+   and what the library no longer has (`rows.TrimFar`, `rows.KeepFar`).
+9. Four files lacked the licence header.
+
+### 21.8 Not built
+
+- **Embeddings.** Likeness from text embeddings of a title's summary and
+  keywords needs an embedding model; llama-swap serves two chat models and
+  none. The owner's decision.
+- **Series creators.** 6.6% of series have a director and none a
+  franchise; TMDB's `created_by` is parsed and not carried into the
+  extended document. The metadata gateway's to add.
+- **`discover_titles`, `titles_by_person`, `spec.llm` on the harness**
+  (§10, §13 phase 4): the leads of §21.3 do the finding with no model.
+- **A ratings import.** Nobody but one person rates in Plex; a person who
+  rates elsewhere has nothing read from there.

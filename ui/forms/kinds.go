@@ -134,7 +134,7 @@ var (
 	// takes clientID and clientSecret for Trakt (the device flow writes the
 	// tokens itself), token and an optional clientID for Plex, apiKey for
 	// MDBList; TMDB, StevenLu, IMDb CSV, custom, *arr, Letterboxd lists need none, and an LLM list takes an optional apiKey.
-	importListProviders = []string{"trakt", "plex", "tmdb", "mdblist", "stevenLu", "imdbCSV", "custom", "arr", "letterboxd", "llm"}
+	importListProviders = []string{"trakt", "plex", "tmdb", "mdblist", "stevenLu", "imdbCSV", "custom", "arr", "letterboxd", "llm", "recommended"}
 )
 
 var kinds = []Kind{
@@ -291,6 +291,7 @@ var kinds = []Kind{
 				{Value: "custom", Label: "Custom URL"},
 				{Value: "letterboxd", Label: "Letterboxd list or watchlist"},
 				{Value: "llm", Label: "AI (LLM) suggestions"},
+				{Value: "recommended", Label: "Recommended for one person"},
 				{Value: "arr", Label: "Another Clustarr or compatible instance"},
 			},
 			ReadOnlyOnEdit: true,
@@ -312,6 +313,7 @@ var kinds = []Kind{
 			{Title: "Other instance", When: whenProvider("arr"), Paths: []string{"arr.baseURL", "arr.kind"}},
 			{Title: "Letterboxd", When: whenProvider("letterboxd"), Help: "A public list or watchlist, read from its pages: films only. The first sync reads each film's page for its TMDB id, one page every 15 seconds and slower when Letterboxd asks (250 films take an hour or more, maybe over several syncs); later syncs read only the films new to the list.", Paths: []string{"letterboxd.url"}},
 			{Title: "AI (LLM)", When: whenProvider("llm"), Help: "A language model is asked for films and shows that fit the prompt and adds those the library lacks. By default it chooses among what TMDB recommends beside what the users watched; Freeform lets it name titles of its own, and Ignore history shows it only the prompt.", Paths: []string{"llm.prompt", "llm.users", "llm.freeform", "llm.ignoreHistory", "llm.limit", "llm.url", "llm.model"}},
+			{Title: "Recommended", When: whenProvider("recommended"), Help: "The films and shows the server lacks that the recommender found for one person: those their taste scores at the bar or more. One list for each person.", Paths: []string{"recommended.user", "recommended.minScore"}},
 			{Title: "Credentials", When: whenProvider("trakt", "plex", "mdblist", "llm"), Paths: []string{"secretRef"}},
 			{Title: "Defaults", Help: "What an added item gets; a library above sets its own root folder and quality profile.", Paths: []string{
 				"defaults.qualityProfileRef", "defaults.rootFolderRef", "defaults.delayProfileRef", "defaults.monitored", "defaults.monitorNewItems",
@@ -347,6 +349,7 @@ var kinds = []Kind{
 			"custom.url":                   whenProvider("custom"),
 			"letterboxd.url":               whenProvider("letterboxd"),
 			"llm.prompt":                   whenProvider("llm"),
+			"recommended.user":             whenProvider("recommended"),
 			"arr.baseURL":                  whenProvider("arr"),
 			"arr.kind":                     whenProvider("arr"),
 			"trakt.username":               when("trakt.listType", "watchlist", "list", "collection"),

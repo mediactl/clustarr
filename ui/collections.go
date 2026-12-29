@@ -33,6 +33,7 @@ import (
 	"github.com/mediactl/clustarr/pkg/mediakind"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
 	"github.com/mediactl/clustarr/pkg/plexfilter"
+	"github.com/mediactl/clustarr/pkg/recommend"
 	"github.com/mediactl/clustarr/ui/actions"
 	"github.com/mediactl/clustarr/ui/views"
 )
@@ -347,7 +348,33 @@ func (s *Server) handleCollectionEdit(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	s.renderEditorPage(w, r, http.StatusOK, s.editorModel(r.Context(), s.opts.Namespace, pc.GetId(), pc.GetGeneration(), pc, ""))
+	e := s.editorModel(r.Context(), s.opts.Namespace, pc.GetId(), pc.GetGeneration(), pc, "")
+	e.Why = pc.GetRecommended() != nil || slices.ContainsFunc(pc.GetLabels(), recommend.IsRowLabel)
+	s.renderEditorPage(w, r, http.StatusOK, e)
+}
+
+// handleCollectionWhy is GET /library/collections/{namespace}/{name}/why:
+// why a recommended collection, or one of the rows made beside it, holds
+// what it holds, for each person it is for (clustarr.v1.RecommendService).
+func (s *Server) handleCollectionWhy(w http.ResponseWriter, r *http.Request) {
+	if s.opts.Data == nil || s.opts.Data.Recommend == nil || r.PathValue("namespace") != s.opts.Namespace {
+		notFound(w, r)
+		return
+	}
+	ans, err := s.opts.Data.Recommend.Why(r.Context(), &pb.WhyRequest{Id: r.PathValue("name")})
+	if err != nil {
+		if status.Code(err) == codes.NotFound {
+			notFound(w, r)
+			return
+		}
+		logging.FromContext(r.Context()).Error("why a collection holds its titles", "err", err)
+		http.Error(w, "the recommender's records are not available", http.StatusServiceUnavailable)
+		return
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	if err := views.CollectionWhyPage(views.CollectionWhy{Namespace: r.PathValue("namespace"), Name: r.PathValue("name"), Answer: ans}).Render(r.Context(), w); err != nil {
+		logging.FromContext(r.Context()).Error("render the why page", "err", err)
+	}
 }
 
 // handleCollectionEditor answers an editor button: the form as posted,

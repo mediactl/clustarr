@@ -99,6 +99,50 @@ func TestTopFranchiseNextAndArrivals(t *testing.T) {
 	assert.Contains(t, w.IDs(), recommendtest.ID("crime", 20), "a well-scored new arrival is in the window")
 }
 
+// TestTopHoldsPlacesForWhatTheRecordSpeaksFor: a person who finished five
+// crime films, in a library whose crime films everyone rates low. By score
+// alone the window is the other shelves, as it was on talos, 2026-12-29,
+// where a fifth of the model's picks were titles it had to search the
+// library for; the alike quota holds a quarter of the places for the titles
+// most alike to what they watched.
+func TestTopHoldsPlacesForWhatTheRecordSpeaksFor(t *testing.T) {
+	titles := recommendtest.Catalog()
+	for i := range titles {
+		if strings.HasPrefix(titles[i].Title, "crime") {
+			titles[i].Rating = 2
+		} else {
+			titles[i].Rating = 9
+		}
+	}
+	var watched []recommendtest.Watch
+	for n := range 5 {
+		watched = append(watched, recommendtest.Watch{ID: recommendtest.ID("crime", n), DaysAgo: float64(40 - n)})
+	}
+	p := profile.Build(recommendtest.Record(false, titles, watched...), titles, nil, recommendtest.Now)
+	w := window.Top(p, recommendtest.Section, recommend.KindMovie, 20, nil)
+	require.False(t, w.Thin)
+	require.Len(t, w.Entries, 20)
+	alike := 0
+	for _, e := range w.Entries {
+		switch e.Source {
+		case window.SourceScore:
+			assert.False(t, strings.HasPrefix(e.ID, "m1"), "%s: no crime film is among the best scored", e.ID)
+		case window.SourceAlike:
+			alike++
+			assert.True(t, strings.HasPrefix(e.ID, "m1"), "%s: what the record speaks for is crime", e.ID)
+			assert.Positive(t, e.Affinity)
+		}
+	}
+	assert.Equal(t, 5, alike, "a quarter of 20 places")
+
+	// A title nothing they watched resembles has no affinity and takes no
+	// such place: someone with a record that speaks for nothing gets none.
+	none := profile.Build(recommendtest.Record(false, titles), titles, nil, recommendtest.Now)
+	for _, e := range window.Top(none, recommendtest.Section, recommend.KindMovie, 20, nil).Entries {
+		assert.NotEqual(t, window.SourceAlike, e.Source)
+	}
+}
+
 func TestTopThinWindowIsBestRatedAndNewest(t *testing.T) {
 	titles := recommendtest.Catalog()
 	for i := range titles {
@@ -117,6 +161,27 @@ func TestTopThinWindowIsBestRatedAndNewest(t *testing.T) {
 	}
 	assert.Contains(t, w.IDs(), recommendtest.ID("comedy", 9), "the newest title is shown to someone with no evidence")
 	assert.NotContains(t, w.IDs(), recommendtest.ID("crime", 0))
+	// The one film they rated speaks for three places of ten: crime films.
+	for _, e := range w.Entries[:3] {
+		assert.True(t, strings.HasPrefix(e.ID, "m1"), "%s: alike to the crime film they rated 9", e.ID)
+		assert.Positive(t, e.Affinity)
+	}
+}
+
+// TestTopThinWindowReadsARatingByItsVotes: three people rating a film 10 do
+// not make it the library's best.
+func TestTopThinWindowReadsARatingByItsVotes(t *testing.T) {
+	titles := recommendtest.Catalog()
+	few := recommendtest.ID("comedy", 5)
+	for i := range titles {
+		if titles[i].ID == few {
+			titles[i].Rating, titles[i].Votes = 10, 3
+		}
+	}
+	p := profile.Build(recommendtest.Record(false, titles), titles, nil, recommendtest.Now)
+	w := window.Top(p, recommendtest.Section, recommend.KindMovie, 10, nil)
+	require.True(t, w.Thin)
+	assert.NotContains(t, w.IDs(), few)
 }
 
 func TestLineAndHead(t *testing.T) {

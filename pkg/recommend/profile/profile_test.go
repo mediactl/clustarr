@@ -47,21 +47,25 @@ const (
 )
 
 // features is the catalog document of a title of a cluster. Titles of one
-// cluster share every feature, so two of them are alike at
-// 0.35 + 0.15 + 0.6x0.15 + 0.10 + 0.05 = 0.74 (§5.2), and two of different
-// clusters share nothing but the era, the language and the length.
+// cluster share their keywords, director and franchise, so two of them are
+// alike at 0.35 + 0.15 + 0.10 + 0.05 = 0.65 (§5.2: keywords, a director,
+// the franchise, the era), and two of different clusters share nothing but
+// the era, the language and the length. They carry no genre: what a shared
+// genre counts for depends on how common it is in the library, which is
+// the likeness package's to test. The world is under likeness.CalibrateMin
+// titles, so the measure is read as it is, on no scale of the library's.
 func features(cluster string, n int64) recommend.Title {
 	return recommend.Title{
 		ID: recommend.TitleID(recommend.KindMovie, n), Kind: recommend.KindMovie, TmdbID: n,
 		Title: fmt.Sprintf("%s %d", cluster, n), Year: 2000, Language: "en", Runtime: 100,
-		Genres: []string{cluster + "-genre"}, Keywords: []string{cluster + "-a", cluster + "-b", cluster + "-c"},
+		Keywords:  []string{cluster + "-a", cluster + "-b", cluster + "-c"},
 		Directors: []string{cluster + "-director"}, Franchise: cluster + "-collection",
 		Certification: "PG-13", Rating: 7, Votes: 3_000_000,
 		OnServer: true, Section: movies, AddedAt: now.Add(-400 * day),
 	}
 }
 
-const sameCluster = 0.74
+const sameCluster = 0.65
 
 // world is a small library: space (m1..m6), romance (m11..m15), horror
 // (m21..m26), and one anime film.
@@ -146,8 +150,8 @@ func TestBuildPoolsAndWeights(t *testing.T) {
 	assert.Equal(t, recommend.KindMovie, space.Kind)
 	assert.Len(t, romance.Members, 1)
 	assert.InDelta(t, 0.30, space.Floor, 1e-9, "no edges: the least floor")
-	// Space: pulls 2.4833 + 1.6822 + 0.8811 = 5.0466, each x (0.5 + 0.5 x 0.74) = 0.87.
-	assert.InDelta(t, 5.0466*0.87, space.Weight, 0.01)
+	// Space: pulls 2.4833 + 1.6822 + 0.8811 = 5.0466, each x (0.5 + 0.5 x 0.65) = 0.825.
+	assert.InDelta(t, 5.0466*0.825, space.Weight, 0.01)
 	assert.True(t, space.Trend, "everything was watched this week, nothing before")
 
 	assert.Empty(t, p.Pools(anime, recommend.KindMovie))
@@ -182,7 +186,7 @@ func TestCandidates(t *testing.T) {
 		p := profile.Build(record(t, nil, base, 0), world(), nil, now)
 		got := p.Candidates(movies, recommend.KindMovie)
 		// m4..m6 space, m12..m15 romance, m43 the R-rated space film; m21..m26 horror is ruled out
-		// (alike to the dislike at 0.74, to no seed at 0.74... less than any seed's 0.1).
+		// (alike to the dislike at 0.65, to no seed at more than 0.1).
 		assert.ElementsMatch(t, []string{"m4", "m5", "m6", "m12", "m13", "m14", "m15", "m43"}, got)
 		assert.NotContains(t, got, "m1", "watched")
 		assert.NotContains(t, got, "m21", "disliked")
@@ -225,32 +229,42 @@ func TestCandidates(t *testing.T) {
 func TestScoreAndFit(t *testing.T) {
 	p := profile.Build(record(t, nil, base, 0), world(), nil, now)
 
-	// m4 is alike to m1, m2, m3 at 0.74, each at confidence ~1: weights 8.483, 7.682,
-	// 6.881 (the person's own scale). score = their mean 7.682; E = 3 x 0.74 = 2.22;
-	// confidence = 2.22 / 3.72; the community rating is ~7: steadied = 7 + (7.682 - 7) x confidence.
+	// m4 is alike to m1, m2, m3 at 0.65, each at confidence ~1: weights 8.483, 7.682,
+	// 6.881 (the person's own scale). score = their mean 7.682; E = 3 x 0.65 = 1.95;
+	// confidence = 1.95 / 3.45; affinity = 0.65 x (2.483 + 1.682 + 0.881) = 3.280;
+	// the community rating is ~7: steadied = 7 + 2 x 3.280 / 3.45.
 	s := p.Score("m4")
-	conf := 2.22 / 3.72
 	assert.InDelta(t, 7.682, s.Score, 0.01)
-	assert.InDelta(t, conf, s.Confidence, 0.01)
-	assert.InDelta(t, 7+0.682*conf, s.Steadied, 0.01)
+	assert.InDelta(t, 1.95/3.45, s.Confidence, 0.01)
+	assert.InDelta(t, 0.65*5.0466, s.Affinity, 0.01)
+	assert.InDelta(t, 7+2*0.65*5.0466/3.45, s.Steadied, 0.01)
 	assert.Equal(t, s, p.Score("m4"), "a second ask answers the same")
 
-	// One loved romance: E = 0.74, confidence 0.74 / 2.24 = 0.33, steadied 7 + 1.483 x 0.33.
+	// One loved romance: E = 0.65, confidence 0.65 / 2.15, affinity 0.65 x 2.483,
+	// steadied 7 + 2 x 1.614 / 2.15.
 	r := p.Score("m12")
 	assert.InDelta(t, 8.483, r.Score, 0.01)
-	assert.InDelta(t, 0.74/2.24, r.Confidence, 0.01)
-	assert.InDelta(t, 7+1.4833*0.74/2.24, r.Steadied, 0.01)
+	assert.InDelta(t, 0.65/2.15, r.Confidence, 0.01)
+	assert.InDelta(t, 7+2*0.65*2.4833/2.15, r.Steadied, 0.01)
+	assert.Greater(t, s.Steadied, r.Steadied, "three liked neighbours stand above one loved")
 
 	// A title alike to nothing watched but the dislike: the score is low,
-	// the evidence of one rating of 2.
+	// the evidence of one rating of 2, and it stands under everyone's rating:
+	// affinity 0.65 x (2.075 - 6), steadied 7 - 2 x 2.551 / 2.15.
 	h := p.Score("m22")
 	assert.InDelta(t, 2.075, h.Score, 0.01)
-	assert.Less(t, h.Steadied, 7.0)
+	assert.Negative(t, h.Affinity)
+	assert.InDelta(t, 7-2*0.65*3.925/2.15, h.Steadied, 0.01)
+
+	// A title alike to nothing they watched is where everyone's rating puts it.
+	a := p.Score("m31")
+	assert.Zero(t, a.Affinity)
+	assert.InDelta(t, 7.0, a.Steadied, 0.01)
 
 	// A title the catalog does not hold scores nothing.
 	assert.Equal(t, recommend.Scored{}, p.Score("m999"))
 
-	// Fit to the space pool: the joint profile 0.74, two further seeds alike
+	// Fit to the space pool: the joint profile 0.65, two further seeds alike
 	// at 0.4 or more add 0.2, less 0.5 x its likeness to the dislike x strength 1.
 	pools := p.Pools(movies, recommend.KindMovie)
 	space := pools[0]
@@ -270,9 +284,9 @@ func TestRuledOutNeedsLikenessOfPointSix(t *testing.T) {
 	ts = append(ts, h)
 	p := profile.Build(record(t, nil, base, 0), ts, nil, now)
 	// To the dislike (horror): keywords 1.0 x 0.35 + era 0.05 = 0.40.
-	// To the seeds (space): genre 0.15 + director 0.09 + franchise 0.10 + era 0.05 = 0.39.
+	// To the seeds (space): director 0.15 + franchise 0.10 + era 0.05 = 0.30.
 	assert.InDelta(t, 0.40, p.Likeness("m50", "m21"), 1e-9)
-	assert.InDelta(t, 0.39, p.Likeness("m50", "m1"), 1e-9)
+	assert.InDelta(t, 0.30, p.Likeness("m50", "m1"), 1e-9)
 	assert.False(t, p.RuledOut("m50"))
 	assert.True(t, p.RuledOut("m23"))
 }

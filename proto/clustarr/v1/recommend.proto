@@ -1,0 +1,129 @@
+// Copyright 2026 The Clustarr Authors.
+//
+// This program is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with this program.  If not, see <https://www.gnu.org/licenses/>.
+syntax = "proto3";
+
+package clustarr.v1;
+
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/mediactl/clustarr/pkg/data/pb;pb";
+
+// RecommendService answers why a recommended collection holds what it
+// holds: a read of the recommender's own records (its memory, picks,
+// signals, catalog and wants), which are keyed by plex.tv account and so
+// are never a custom resource. It writes nothing, and never says an
+// account id.
+service RecommendService {
+  // Why explains a recommended PlexCollection, or one of the row
+  // collections made beside it, for each person it is for. A collection
+  // that is not recommended, or a person with no record yet, is an empty
+  // answer; a collection that does not exist is NotFound.
+  rpc Why(WhyRequest) returns (WhyResponse);
+}
+
+message WhyRequest {
+  // id is a PlexCollection's name: the Top picks collection, or one of
+  // the collections made for its other rows.
+  string id = 1;
+}
+
+message WhyResponse {
+  // collection is the name of the Top picks collection the id resolved to,
+  // and title its title; recommended says it is one.
+  string collection = 1;
+  string title = 2;
+  bool recommended = 3;
+  // people are the people it is for, by name.
+  repeated WhyPerson people = 4;
+}
+
+message WhyPerson {
+  // name is the person's display name.
+  string name = 1;
+  // has_record says the recommender has a memory of them yet.
+  bool has_record = 2;
+  // rows are their rows in the order Plex shows them.
+  repeated WhyRow rows = 3;
+  repeated WhyNote notes = 4;
+  // turns are the last turns of the journal, the newest first.
+  repeated WhyTurn turns = 5;
+  // wants_total is how many titles the server lacks that they would be
+  // glad of at a score of 8.0 or more; wants are the first of them.
+  int32 wants_total = 6;
+  repeated WhyWant wants = 7;
+}
+
+message WhyRow {
+  // key is the row's key ("top", "next", "far", "seed-m603", "pool-p3").
+  string key = 1;
+  string title = 2;
+  // collection is the PlexCollection made for the row, empty for Top
+  // picks and for a row Plex does not show.
+  string collection = 3;
+  repeated WhyPick picks = 4;
+}
+
+message WhyPick {
+  string title = 1;
+  int32 year = 2;
+  // reason is the sentence the model gave.
+  string reason = 3;
+  repeated WhyBasis basis = 4;
+  // shares and differs are Something different's.
+  string shares = 5;
+  string differs = 6;
+  // added_at is when it was put on the row.
+  google.protobuf.Timestamp added_at = 7;
+  // source is where the model first saw it, from the journal; empty when
+  // the journal no longer holds it.
+  string source = 8;
+}
+
+// WhyBasis is one thing a pick rests on, made readable.
+message WhyBasis {
+  // kind is "title", "pool", "note" or "other".
+  string kind = 1;
+  // text is the title, the pool's name (or its heaviest titles), the
+  // note's text.
+  string text = 2;
+  // detail is what the person did with a title: "rated 9".
+  string detail = 3;
+}
+
+message WhyNote {
+  string text = 1;
+  bool firm = 2;
+  int32 hits = 3;
+  // pool is the name of the pool it is about, empty for the person.
+  string pool = 4;
+}
+
+message WhyTurn {
+  google.protobuf.Timestamp at = 1;
+  string collection = 2;
+  string kind = 3;
+  // outcome is what the turn changed: "+3 -1" or "no change".
+  string outcome = 4;
+  double seconds = 5;
+  int32 tokens = 6;
+}
+
+message WhyWant {
+  string title = 1;
+  int32 year = 2;
+  double score = 3;
+  // nearest are the watched titles it most resembles, by name.
+  repeated string nearest = 4;
+}

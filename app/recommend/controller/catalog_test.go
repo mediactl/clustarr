@@ -260,6 +260,20 @@ func TestATitleNotOnTheServerIsStillInTheCatalog(t *testing.T) {
 	assert.True(t, got.AddedAt.IsZero())
 }
 
+func TestTheCatalogPassSaysWhenTheNewestTitleArrived(t *testing.T) {
+	c := catalogNew(t)
+	assert.True(t, c.pass.Arrived().IsZero(), "unknown before a pass")
+	require.NoError(t, c.pass.Once(t.Context()))
+	var newest time.Time
+	for _, title := range c.titles(t) {
+		if title.OnServer && title.AddedAt.After(newest) {
+			newest = title.AddedAt
+		}
+	}
+	require.False(t, newest.IsZero())
+	assert.True(t, newest.Equal(c.pass.Arrived()))
+}
+
 func TestTheCatalogPassReportsHowManyTitlesItHolds(t *testing.T) {
 	c := catalogNew(t)
 	require.NoError(t, c.pass.Once(t.Context()))

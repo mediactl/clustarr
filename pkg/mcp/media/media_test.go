@@ -560,12 +560,20 @@ func TestShelfPromptNearAskAndRefusals(t *testing.T) {
 
 	for name, args := range map[string]map[string]string{
 		"unknown shelf": {"collection": "nope"},
-		"far":           {"collection": "recs", "ask": "far"},
+		"unknown ask":   {"collection": "recs", "ask": "sideways"},
 		"bad turn":      {"collection": "recs", "turn": "yearly"},
 	} {
 		_, err := r.cs.GetPrompt(t.Context(), &mcp.GetPromptParams{Name: "recommend_shelf", Arguments: args})
 		require.Error(t, err, name)
 	}
+	far, err := r.cs.GetPrompt(t.Context(), &mcp.GetPromptParams{Name: "recommend_shelf", Arguments: map[string]string{"collection": "recs", "ask": "far"}})
+	require.NoError(t, err)
+	farLast := far.Messages[len(far.Messages)-1].Content.(*mcp.TextContent)
+	assert.Contains(t, farLast.Text, "Ask: far")
+	assert.Contains(t, farLast.Text, "first write its ethos", "the ethos comes first")
+	assert.Contains(t, farLast.Text, "without being its neighbour")
+	assert.Contains(t, farLast.Text, "in shares")
+	assert.Contains(t, farLast.Text, "A title you placed is not passed over")
 	list, err := r.cs.ListPrompts(t.Context(), nil)
 	require.NoError(t, err)
 	require.Len(t, list.Prompts, 1)

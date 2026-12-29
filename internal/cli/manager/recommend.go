@@ -75,7 +75,7 @@ func addRecommend(mgr ctrl.Manager, bus events.Bus, o Options) error {
 		Placer:    &collection.Placer{Plex: &sharing.Server{BaseURL: o.PlexServerURL, Token: plexToken(mgr, o)}},
 		Every:     o.RecommendCatalogEvery,
 	}
-	due := &controller.Due{Bus: bus, Signals: sig, Collections: keeper, Keeper: keeper, Ready: catalog.Ready}
+	due := &controller.Due{Bus: bus, Signals: sig, Collections: keeper, Keeper: keeper, Ready: catalog.Ready, Arrived: catalog.Arrived}
 	feed := &controller.Feed{
 		Plex:      &plexpush.Client{BaseURL: o.PlexLibraryURL, Token: plexToken(mgr, o)},
 		Reader:    mgr.GetClient(),

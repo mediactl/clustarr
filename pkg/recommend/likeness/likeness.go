@@ -24,11 +24,21 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 // Pairs are cached up to a bound, and a Subset answers "which of these
 // titles can be alike to this one" through inverted lists, so a score need
 // not compare a candidate with everything the person watched.
+//
+// The shares add up to a raw measure that a library squeezes into its low
+// end: on talos, 2026-12-29, two films a person would call alike with no
+// second thought (two of one director's, two art-house horrors) read 0.11
+// to 0.17, under every bar the design sets, and the likeliest neighbour of a
+// film read 0.39. So the raw measure is read against the library's own
+// pairs (calibrate): what the Index answers says how unusual a resemblance
+// is among the titles it holds, the same for films and for series, and the
+// design's bars (0.2 to count, 0.35 to join a pool) mean what they say.
 package likeness
 
 import (
 	"math"
 	"slices"
+	"sort"
 	"strings"
 	"sync"
 
@@ -48,13 +58,26 @@ const (
 	ShareSurface = ShareLists + ShareGenres + SharePeople + ShareFranchise + ShareEra
 )
 
-// Inside the people part: the same director or creator counts most, then
-// shared leading cast, three of them counting in full.
+// Inside the people part: the same director or creator is the whole of it
+// (two films of one director are alike in whatever else they differ), and
+// failing that the shared leading cast, three of them counting PeopleCast.
 const (
-	PeopleDirector = 0.6
+	PeopleDirector = 1.0
 	PeopleCast     = 0.4
 	CastFull       = 3
 )
+
+// KeywordFull is the keyword cosine at which the theme side counts in full.
+// Two titles tagged by different hands seldom share more than a third of
+// their weighted keywords however alike they are; read plainly, the theme
+// side added 0.04 of its 0.35 to a film's likeliest neighbour.
+const KeywordFull = 0.3
+
+// GenreSmooth is added under the genres' part so that one common genre
+// shared and nothing else ("both are dramas") is little, where two rare
+// genres shared are much: the part is the idf of the genres in common over
+// the idf of all of them plus this.
+const GenreSmooth = 3.0
 
 // Inside the era, language and length part.
 const (
@@ -75,6 +98,59 @@ const ListOverlapCap = 0.8
 // PairCacheMax bounds the pairs an Index remembers.
 const PairCacheMax = 400_000
 
+// How the raw measure is read against the library (calibrate). A raw value
+// at each of CalQuantiles of the library's pairs of one kind becomes the
+// CalValues beside it, straight lines between: half of all pairs are alike
+// under 0.02, nine in ten under 0.1, one in a hundred reaches 0.3 and one
+// in a thousand 0.5. Fewer than CalibrateMin titles of a kind are too few
+// to read a scale from, and the raw measure stands.
+var (
+	CalQuantiles = [...]float64{0.5, 0.9, 0.99, 0.999}
+	CalValues    = [...]float64{0.02, 0.10, 0.30, 0.50}
+)
+
+const (
+	CalibrateMin   = 200
+	CalibratePairs = 40_000
+)
+
+// The kinds of pair a scale is kept for.
+const (
+	pairOther = iota // a title of neither kind: the raw measure
+	pairMovies
+	pairSeries
+	pairCross
+	pairKinds
+)
+
+// scale is a rising line through points, from (0, 0) to (1, 1).
+type scale struct{ xs, ys []float64 }
+
+// at reads v on the scale; a nil scale is the raw measure.
+func (s *scale) at(v float64) float64 {
+	if s == nil || len(s.xs) < 2 {
+		return v
+	}
+	if v <= 0 {
+		return 0
+	}
+	if v >= 1 {
+		return 1
+	}
+	i := sort.SearchFloat64s(s.xs, v)
+	if i <= 0 {
+		return s.ys[0]
+	}
+	if i >= len(s.xs) {
+		return s.ys[len(s.ys)-1]
+	}
+	x0, x1 := s.xs[i-1], s.xs[i]
+	if x1 <= x0 {
+		return s.ys[i]
+	}
+	return s.ys[i-1] + (s.ys[i]-s.ys[i-1])*(v-x0)/(x1-x0)
+}
+
 type doc struct {
 	id        string
 	kw        []int32 // sorted keyword tokens
@@ -88,6 +164,7 @@ type doc struct {
 	lang      int32 // -1 for none
 	year      int32
 	runtime   int32
+	kind      int8 // pairMovies, pairSeries or pairOther
 }
 
 type pair struct{ like, surface float64 }
@@ -97,6 +174,11 @@ type Index struct {
 	docs []doc
 	byID map[string]int32
 	idf  []float64 // by keyword token
+	gidf []float64 // by genre token
+
+	// like and surface are the scales the raw measures are read on, by
+	// kind of pair; nil is the raw measure.
+	like, surface [pairKinds]*scale
 
 	mu    sync.Mutex
 	cache map[uint64]pair
@@ -153,6 +235,12 @@ func New(titles []recommend.Title) *Index {
 			year:      t.Year,
 			runtime:   t.Runtime,
 		}
+		switch t.Kind {
+		case recommend.KindMovie:
+			d.kind = pairMovies
+		case recommend.KindSeries:
+			d.kind = pairSeries
+		}
 		if i, ok := ix.byID[t.ID]; ok {
 			ix.docs[i] = d
 			continue
@@ -160,15 +248,23 @@ func New(titles []recommend.Title) *Index {
 		ix.byID[t.ID] = int32(len(ix.docs))
 		ix.docs = append(ix.docs, d)
 	}
+	gdf := map[int32]int{}
 	for _, d := range ix.docs {
 		for _, k := range d.kw {
 			df[k]++
+		}
+		for _, g := range d.genres {
+			gdf[g]++
 		}
 	}
 	ix.idf = make([]float64, len(kw.m))
 	n := float64(len(ix.docs))
 	for k, c := range df {
 		ix.idf[k] = math.Log(1 + n/float64(c))
+	}
+	ix.gidf = make([]float64, len(gen.m))
+	for g, c := range gdf {
+		ix.gidf[g] = math.Log(1 + n/float64(c))
 	}
 	for i := range ix.docs {
 		var s float64
@@ -177,7 +273,87 @@ func New(titles []recommend.Title) *Index {
 		}
 		ix.docs[i].kwNorm = math.Sqrt(s)
 	}
+	ix.calibrate()
 	return ix
+}
+
+// calibrate reads the library's own pairs to find what the raw measure is
+// worth: for each kind of pair it measures CalibratePairs of them, chosen
+// the same way whatever order the titles came in, and keeps the raw values
+// at CalQuantiles as the scale's points.
+func (ix *Index) calibrate() {
+	byKind := map[int8][]int32{}
+	order := make([]int32, len(ix.docs))
+	for i := range order {
+		order[i] = int32(i)
+	}
+	slices.SortFunc(order, func(a, b int32) int { return strings.Compare(ix.docs[a].id, ix.docs[b].id) })
+	for _, i := range order {
+		if k := ix.docs[i].kind; k != pairOther {
+			byKind[k] = append(byKind[k], i)
+		}
+	}
+	movies, series := byKind[pairMovies], byKind[pairSeries]
+	ix.scaleOf(pairMovies, movies, movies)
+	ix.scaleOf(pairSeries, series, series)
+	ix.scaleOf(pairCross, movies, series)
+}
+
+// scaleOf sets the scales of one kind of pair from pairs of as and bs.
+func (ix *Index) scaleOf(kind int, as, bs []int32) {
+	if len(as) < CalibrateMin || len(bs) < CalibrateMin {
+		return
+	}
+	likes := make([]float64, 0, CalibratePairs)
+	surfaces := make([]float64, 0, CalibratePairs)
+	// A fixed linear congruential sequence: the same titles give the same
+	// scale on every build.
+	state := uint64(0x9E3779B97F4A7C15)
+	next := func(n int) int {
+		state = state*6364136223846793005 + 1442695040888963407
+		return int((state >> 33) % uint64(n))
+	}
+	for len(likes) < CalibratePairs {
+		a, b := as[next(len(as))], bs[next(len(bs))]
+		if a == b {
+			continue
+		}
+		l, s := ix.compute(&ix.docs[a], &ix.docs[b])
+		likes = append(likes, l)
+		surfaces = append(surfaces, s)
+	}
+	ix.like[kind] = scaleFrom(likes)
+	ix.surface[kind] = scaleFrom(surfaces)
+}
+
+// scaleFrom is the scale whose points are the sorted values' CalQuantiles.
+func scaleFrom(vs []float64) *scale {
+	slices.Sort(vs)
+	s := &scale{xs: []float64{0}, ys: []float64{0}}
+	for i, q := range CalQuantiles {
+		x := vs[min(len(vs)-1, int(q*float64(len(vs))))]
+		// A value many pairs share (a library half of whose pairs read the
+		// same) cannot be two points.
+		if x <= s.xs[len(s.xs)-1] || x >= 1 {
+			continue
+		}
+		s.xs = append(s.xs, x)
+		s.ys = append(s.ys, CalValues[i])
+	}
+	s.xs = append(s.xs, 1)
+	s.ys = append(s.ys, 1)
+	return s
+}
+
+// pairKind is the kind of pair two documents make.
+func pairKind(a, b *doc) int {
+	switch {
+	case a.kind == pairOther || b.kind == pairOther:
+		return pairOther
+	case a.kind != b.kind:
+		return pairCross
+	}
+	return int(a.kind)
 }
 
 // Len is how many titles the index holds.
@@ -227,6 +403,8 @@ func (ix *Index) pair(ia, ib int32) (float64, float64) {
 		return p.like, p.surface
 	}
 	l, s := ix.compute(&ix.docs[ia], &ix.docs[ib])
+	k := pairKind(&ix.docs[ia], &ix.docs[ib])
+	l, s = ix.like[k].at(l), ix.surface[k].at(s)
 	ix.mu.Lock()
 	if len(ix.cache) < PairCacheMax {
 		ix.cache[key] = pair{l, s}
@@ -235,10 +413,11 @@ func (ix *Index) pair(ia, ib int32) (float64, float64) {
 	return l, s
 }
 
+// compute is the raw measure of two documents, before the library's scale.
 func (ix *Index) compute(a, b *doc) (like, surface float64) {
-	kw := ix.keywords(a, b)
+	kw := math.Min(1, ix.keywords(a, b)/KeywordFull)
 	sum := ShareLists*lists(a, b) +
-		ShareGenres*jaccard(a.genres, b.genres) +
+		ShareGenres*ix.genres(a, b) +
 		SharePeople*people(a, b) +
 		ShareEra*era(a, b)
 	if a.franchise >= 0 && a.franchise == b.franchise {
@@ -290,10 +469,41 @@ func lists(a, b *doc) float64 {
 	return ListOverlapCap * float64(n) / math.Sqrt(float64(len(a.similar))*float64(len(b.similar)))
 }
 
+// genres is the idf of the genres two titles share over the idf of all
+// their genres and GenreSmooth: a rare genre in common counts for more than
+// a common one, and one common genre alone for little.
+func (ix *Index) genres(a, b *doc) float64 {
+	if len(a.genres) == 0 || len(b.genres) == 0 {
+		return 0
+	}
+	var both, all float64
+	i, j := 0, 0
+	for i < len(a.genres) || j < len(b.genres) {
+		switch {
+		case j >= len(b.genres) || (i < len(a.genres) && a.genres[i] < b.genres[j]):
+			all += ix.gidf[a.genres[i]]
+			i++
+		case i >= len(a.genres) || b.genres[j] < a.genres[i]:
+			all += ix.gidf[b.genres[j]]
+			j++
+		default:
+			w := ix.gidf[a.genres[i]]
+			both += w
+			all += w
+			i++
+			j++
+		}
+	}
+	if both == 0 {
+		return 0
+	}
+	return both / (all + GenreSmooth)
+}
+
 func people(a, b *doc) float64 {
 	var p float64
 	if intersect(a.directors, b.directors) > 0 {
-		p += PeopleDirector
+		return PeopleDirector
 	}
 	// A director who is also in the other's leading cast counts as cast.
 	shared := intersect(a.cast, b.cast) + intersect(a.directors, b.cast) + intersect(a.cast, b.directors)
@@ -332,22 +542,19 @@ func intersect(a, b []int32) int {
 	return n
 }
 
-func jaccard(a, b []int32) float64 {
-	if len(a) == 0 || len(b) == 0 {
-		return 0
-	}
-	n := intersect(a, b)
-	return float64(n) / float64(len(a)+len(b)-n)
-}
-
 func clamp(v float64) float64 { return math.Max(0, math.Min(1, v)) }
 
 // Subset answers, for a title, which members of a fixed set share something
 // with it that could make them alike: a keyword, a person, a franchise, a
 // provider list entry or a mention of one by the other. A pair that shares
-// none of these scores under §5.2's 0.2 bar on genre and era alone, so a
-// score that reads only likenesses of 0.2 or more can look at Related
-// instead of the whole set.
+// none of these has only its genres and era in common. A score that looks
+// at Related instead of the whole set therefore takes no evidence from
+// such a pair, and that is meant: two films of one genre and decade are
+// not evidence of each other, whatever the number says. The number can
+// say 0.2 or more: GenreSmooth holds the raw measure of such a pair low,
+// but in a library large enough to have a scale the measure is read by
+// its place among all pairs (calibrate), and the best of the pairs that
+// share only genres and era stand above the place that reads 0.2.
 type Subset struct {
 	ix      *Index
 	members []string

@@ -77,6 +77,19 @@ type Catalog struct {
 	// walked is set once a pass of this process has been through the whole
 	// library (Ready).
 	walked atomic.Bool
+	// arrived is the newest AddedAt, in Unix nanoseconds, of an on-server
+	// title the last pass wrote; zero before the first pass.
+	arrived atomic.Int64
+}
+
+// Arrived is when the newest title on the server arrived, as the last pass
+// saw it; zero when no pass has been through the library (Due.Arrived).
+func (c *Catalog) Arrived() time.Time {
+	n := c.arrived.Load()
+	if n == 0 {
+		return time.Time{}
+	}
+	return time.Unix(0, n).UTC()
 }
 
 // Ready is whether a pass of this process has been through the whole
@@ -122,8 +135,12 @@ func (c *Catalog) Once(ctx context.Context) (err error) {
 	}
 	want := map[string]bool{}
 	var wrote, same int
+	var newest time.Time
 	var errs []error
 	write := func(t recommend.Title) {
+		if t.OnServer && t.AddedAt.After(newest) {
+			newest = t.AddedAt
+		}
 		key := recommend.CatalogKey(t.Kind, t.TmdbID)
 		want[key] = true
 		b, err := json.Marshal(t)
@@ -199,6 +216,9 @@ func (c *Catalog) Once(ctx context.Context) (err error) {
 	// Every title was read, whatever a write or a read of one failed: a
 	// title that fails every pass does not hold every turn back.
 	c.walked.Store(true)
+	if !newest.IsZero() {
+		c.arrived.Store(newest.UnixNano())
+	}
 	metrics.RecommendCatalogTitles.WithLabelValues(string(recommend.KindMovie)).Set(float64(nMovies))
 	metrics.RecommendCatalogTitles.WithLabelValues(string(recommend.KindSeries)).Set(float64(nSeries))
 	logging.FromContext(ctx).InfoContext(ctx, "recommend: catalog pass", "movies", nMovies, "series", nSeries,

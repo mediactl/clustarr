@@ -473,6 +473,34 @@ spec:
               plex:
                 description: Plex follows the authenticated user's Plex watchlist.
                 type: object
+              recommended:
+                description: |-
+                  Recommended adds the titles the server lacks that the recommender
+                  found for one person, whose taste scores them at the list's bar.
+                properties:
+                  minScore:
+                    default: 80
+                    description: |-
+                      MinScore is the lowest steadied score a title is added at, in tenths
+                      of a point: 80 is 8.0, the owner's bar, and there is no upper limit
+                      but the scale's 100. The recommender keeps nothing under 7.0, so a
+                      bar under 70 adds what 70 does.
+                    format: int32
+                    maximum: 100
+                    minimum: 60
+                    type: integer
+                  user:
+                    description: |-
+                      User is the person's name as a PlexCollection's spec.recommended.users
+                      names them: their plex.tv username, or the name the owner's Plex Home
+                      gives a member that has none, matched without regard to case.
+                    maxLength: 128
+                    minLength: 1
+                    pattern: \S
+                    type: string
+                required:
+                - user
+                type: object
               refreshInterval:
                 description: |-
                   RefreshInterval is how often the list is polled. It is clamped up to the
@@ -499,8 +527,10 @@ spec:
                 type: object
               syncLevel:
                 default: logOnly
-                description: SyncLevel says what happens to items that have fallen
-                  off the list.
+                description: |-
+                  SyncLevel says what happens to items that have fallen off the list.
+                  An llm or recommended list lists what the library lacks, so a title
+                  falls off it by being downloaded: such a list is disabled or logOnly.
                 enum:
                 - disabled
                 - logOnly
@@ -554,12 +584,12 @@ spec:
             type: object
             x-kubernetes-validations:
             - message: exactly one of trakt, plex, tmdb, mdblist, stevenLu, imdbCSV,
-                custom, arr, letterboxd or llm must be set
+                custom, arr, letterboxd, llm or recommended must be set
               rule: '(has(self.trakt) ? 1 : 0) + (has(self.plex) ? 1 : 0) + (has(self.tmdb)
                 ? 1 : 0) + (has(self.mdblist) ? 1 : 0) + (has(self.stevenLu) ? 1 :
                 0) + (has(self.imdbCSV) ? 1 : 0) + (has(self.custom) ? 1 : 0) + (has(self.arr)
                 ? 1 : 0) + (has(self.letterboxd) ? 1 : 0) + (has(self.llm) ? 1 : 0)
-                == 1'
+                + (has(self.recommended) ? 1 : 0) == 1'
             - message: trakt, plex, tmdb, mdblist and imdbCSV lists yield only movie
                 and series
               rule: '!(has(self.trakt) || has(self.plex) || has(self.tmdb) || has(self.mdblist)
@@ -571,6 +601,13 @@ spec:
               rule: '!has(self.letterboxd) || self.kinds.all(k, k == ''movie'')'
             - message: an llm list yields only movie and series
               rule: '!has(self.llm) || self.kinds.all(k, k == ''movie'' || k == ''series'')'
+            - message: a recommended list yields only movie and series
+              rule: '!has(self.recommended) || self.kinds.all(k, k == ''movie'' ||
+                k == ''series'')'
+            - message: 'an llm or recommended list only adds: a title leaves it once
+                the library has it, so syncLevel is disabled or logOnly'
+              rule: '!(has(self.llm) || has(self.recommended)) || !has(self.syncLevel)
+                || self.syncLevel == ''disabled'' || self.syncLevel == ''logOnly'''
             - message: a collection holds the list's movies and series, and the list
                 yields neither
               rule: '!has(self.collection) || self.kinds.exists(k, k == ''movie''

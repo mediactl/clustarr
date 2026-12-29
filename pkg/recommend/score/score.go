@@ -17,8 +17,19 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 // Package score is what a person is expected to make of a title they have
 // not watched (the recommender design, 2026-12-16, §5.4): a score from the
-// watched titles it resembles, the confidence behind it, the two steadied
-// by the title's community rating, and the test for a title ruled out.
+// watched titles it resembles, the confidence behind it, the title's
+// community rating moved by the two, and the test for a title ruled out.
+//
+// The steadied score was first the score pulled back to the community
+// rating where the evidence was thin: b + (score - b) x confidence. A film
+// finished once weighs 7, so a title alike to three of them and rated 8.2 by
+// everyone read lower than one alike to nothing and rated the same, and the
+// more it resembled what the person watched the lower it fell. On talos,
+// 2026-12-29, the order that gave followed the community rating (rank
+// correlation 0.94 to 0.99) and ran against the evidence; of one person's 60
+// best films 52 resembled nothing they had watched. Now the community
+// rating is where a title starts and the evidence moves it by what the
+// person made of its neighbours against Neutral: for, up; against, down.
 package score
 
 import (
@@ -38,6 +49,10 @@ const (
 	ConfidenceHalf = 1.5
 	// RuledOutAt is the likeness to a dislike that can rule a title out.
 	RuledOutAt = 0.6
+	// Gain is how far the evidence moves a title from its community
+	// rating: at full confidence, Gain x (score - Neutral). A person's own
+	// record counts for more than everyone's rating once there is any of it.
+	Gain = 2.0
 )
 
 // The community rating is steadied by its votes with a Bayesian mean:
@@ -74,10 +89,12 @@ type Near struct {
 //
 //	score      = sum(likeness x confidence x weight) / sum(likeness x confidence)
 //	confidence = E / (E + 1.5), E = sum(likeness x confidence)
-//	steadied   = b + (score - b) x confidence
+//	affinity   = sum(likeness x confidence x (weight - Neutral))
+//	steadied   = b + Gain x confidence x (score - Neutral)
+//	           = b + Gain x affinity / (E + 1.5)
 //
-// With nothing near, the score is b, the confidence 0 and the steadied
-// score b.
+// With nothing near, the score is b, the confidence and the affinity 0 and
+// the steadied score b.
 func Compute(near []Near, b float64) recommend.Scored {
 	use := make([]Near, 0, len(near))
 	for _, n := range near {
@@ -89,18 +106,19 @@ func Compute(near []Near, b float64) recommend.Scored {
 	if len(use) > Window {
 		use = use[:Window]
 	}
-	var e, num float64
+	var e, num, aff float64
 	for _, n := range use {
 		w := n.Likeness * n.Confidence
 		e += w
 		num += w * n.Weight
+		aff += w * (n.Weight - recommend.Neutral)
 	}
 	if e <= 0 {
 		return recommend.Scored{Score: b, Steadied: b}
 	}
 	s := num / e
 	c := e / (e + ConfidenceHalf)
-	return recommend.Scored{Score: s, Confidence: c, Steadied: b + (s-b)*c}
+	return recommend.Scored{Score: s, Confidence: c, Affinity: aff, Steadied: b + Gain*aff/(e+ConfidenceHalf)}
 }
 
 // RuledOut says a candidate is more alike to a dislike, at RuledOutAt or

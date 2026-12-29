@@ -402,7 +402,7 @@ func TestBuildRendersTheImportListFormWithAProviderChoice(t *testing.T) {
 	for _, o := range choice.Options {
 		values = append(values, o.Value)
 	}
-	require.Equal(t, []string{"trakt", "plex", "tmdb", "mdblist", "stevenLu", "imdbCSV", "custom", "letterboxd", "llm", "arr"}, values)
+	require.Equal(t, []string{"trakt", "plex", "tmdb", "mdblist", "stevenLu", "imdbCSV", "custom", "letterboxd", "llm", "recommended", "arr"}, values)
 
 	trakt := section(t, f, "Trakt")
 	require.Equal(t, &forms.When{Path: "__choice.provider", Values: []string{"trakt"}}, trakt.When)
@@ -655,7 +655,8 @@ func TestRequiredOnlyWhereItsBlockApplies(t *testing.T) {
 			"__choice.provider", "kinds", "trakt.listType when __choice.provider=trakt", "mdblist.url when __choice.provider=mdblist",
 			"imdbCSV.configMapRef.name when __choice.provider=imdbCSV", "custom.url when __choice.provider=custom",
 			"arr.baseURL when __choice.provider=arr", "arr.kind when __choice.provider=arr",
-			"letterboxd.url when __choice.provider=letterboxd", "llm.prompt when __choice.provider=llm", "defaults.qualityProfileRef", "defaults.rootFolderRef",
+			"letterboxd.url when __choice.provider=letterboxd", "llm.prompt when __choice.provider=llm",
+			"recommended.user when __choice.provider=recommended", "defaults.qualityProfileRef", "defaults.rootFolderRef",
 		},
 		"indexers":       {"__choice.source", "baseURL", "generic.protocol when definition=&__choice.source!=libgen"},
 		"indexerproxies": {"type", "host", "port"},

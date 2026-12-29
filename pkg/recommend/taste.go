@@ -139,11 +139,16 @@ func (p Pool) Seeds() []string {
 // Scored is what a person is expected to make of a title they have not
 // watched (§5.4).
 type Scored struct {
-	// Score is on the 0 to 10 of a weight; Confidence is the evidence
-	// behind it, 0 to 1; Steadied is the two together, the score pulled
-	// back to the title's community rating where the evidence is thin.
+	// Score is on the 0 to 10 of a weight: what the person made of the
+	// watched titles it resembles. Confidence is the evidence behind it, 0
+	// to 1. Affinity is that evidence with its direction, for (above 0) or
+	// against: the sum of likeness x confidence x (weight - Neutral).
+	// Steadied is what rows order by: the title's community rating moved
+	// by the evidence, up where the person is for what it resembles and
+	// down where they are against it.
 	Score      float64 `json:"score"`
 	Confidence float64 `json:"confidence"`
+	Affinity   float64 `json:"affinity,omitempty"`
 	Steadied   float64 `json:"steadied"`
 }
 

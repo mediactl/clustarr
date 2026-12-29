@@ -95,7 +95,13 @@ type Due struct {
 	// (Catalog.Ready): no turn is published until it is, and what is due
 	// stays due. Nil is ready.
 	Ready func() bool
-	Clock func() time.Time
+	// Arrived is when the newest title on the server arrived, as the
+	// catalog pass last wrote it (Catalog.Arrived); zero is unknown, and
+	// counts as no arrival. A week on, a rebuild is published only when
+	// the person's signals changed since the last one; when only titles
+	// arrived, an update is.
+	Arrived func() time.Time
+	Clock   func() time.Time
 
 	mu sync.Mutex
 	// seen are the due records read this process, by account.
@@ -114,6 +120,10 @@ type dueRecord struct {
 	// fingerprint of the collections it was for.
 	LastRebuild time.Time `json:"lastRebuild,omitzero"`
 	Spec        string    `json:"spec,omitempty"`
+	// Checked is when a weekly rebuild was last looked at and left unmade
+	// because nothing had changed: the weekly mark is the later of it and
+	// LastRebuild.
+	Checked time.Time `json:"checked,omitzero"`
 }
 
 func (r *dueRecord) pending() bool { return !r.First.IsZero() }
@@ -163,10 +173,17 @@ func (d *Due) Note(ctx context.Context, account int64, evs []signals.Event) {
 	if len(cols) == 0 {
 		return
 	}
-	id := "recommend-settle:" + strconv.FormatInt(account, 10) + ":" + strconv.FormatInt(latest.UnixNano(), 10)
+	d.settle(ctx, account, cols, latest)
+}
+
+// settle publishes account's settle task, stamped at so one cause is one
+// task. It needs no model; one that is not published is logged and the
+// next cause publishes another.
+func (d *Due) settle(ctx context.Context, account int64, cols []recommend.Declared, at time.Time) {
+	id := "recommend-settle:" + strconv.FormatInt(account, 10) + ":" + strconv.FormatInt(at.UnixNano(), 10)
 	if err := d.publish(ctx, events.WorkRecommendSettleSubject(strconv.FormatInt(account, 10)), "catalog.RecommendSettleTask", id,
 		schema.RecommendSettleTask{Account: account, Collections: cols}); err != nil {
-		log.WarnContext(ctx, "recommend: the settle task was not published", "account", account, "err", err)
+		logging.FromContext(ctx).WarnContext(ctx, "recommend: the settle task was not published", "account", account, "err", err)
 		return
 	}
 	metrics.RecommendDueTotal.WithLabelValues("settle").Inc()
@@ -235,19 +252,54 @@ func (d *Due) person(ctx context.Context, account int64, cols []recommend.Declar
 	}
 	spec := fingerprint(cols)
 	var rebuild string
+	arrivals, week := false, false
 	switch {
 	case rec.LastRebuild.IsZero():
 		rebuild = "first turn"
 	case rec.Spec != spec:
 		rebuild = "a collection changed"
-	case now.Sub(rec.LastRebuild) >= d.weekly():
-		rebuild = "weekly"
+	case now.Sub(laterOf(rec.LastRebuild, rec.Checked)) >= d.weekly():
+		// A week on, the shelf is chosen again only if there is something
+		// new to learn: talos, 2026-12-29, three people with no history had
+		// a weekly turn that cost minutes of GPU for nothing. Titles that
+		// arrived are something new to choose from and nothing to learn:
+		// they are an update's work, whose window holds places for them.
+		learned, err := d.learnedSince(ctx, account, rec.LastRebuild)
+		if err != nil {
+			return err
+		}
+		week = true
+		if learned {
+			rebuild = "weekly"
+			break
+		}
+		if arrivals = d.arrivedSince(laterOf(rec.LastRebuild, rec.Checked)); arrivals {
+			// The week is looked at when the update is out, below: a
+			// publish that fails is tried again on the next pass.
+			break
+		}
+		metrics.RecommendDueTotal.WithLabelValues("skipped").Inc()
+		if err := d.update(ctx, account, func(r *dueRecord) { r.Checked = now }); err != nil {
+			return err
+		}
 	}
-	update := rec.pending() && (now.Sub(rec.Last) >= d.quiet() || now.Sub(rec.First) >= d.maxWait())
+	// What needs no model is worked out again at each week's look and with
+	// each rebuild: the rows and the wants (§10) follow the library and the
+	// provider's lists as well as the person, and a person who watches
+	// nothing for a month is sent no settle by Note. A first turn's, or a
+	// new version's, is what first writes a person's wants.
+	settle := week || rebuild != ""
+	update := arrivals || (rec.pending() && (now.Sub(rec.Last) >= d.quiet() || now.Sub(rec.First) >= d.maxWait()))
 	if rebuild == "" && !update {
+		if settle {
+			d.settle(ctx, account, cols, now)
+		}
 		return nil
 	}
 	turn := recommend.Turn{Account: account, Kind: recommend.TurnUpdate, Collections: cols, Reasons: slices.Clone(rec.Reasons)}
+	if arrivals {
+		turn.Reasons = append(turn.Reasons, ReasonArrivals)
+	}
 	stamp := now
 	if rec.pending() {
 		stamp = rec.First
@@ -264,6 +316,9 @@ func (d *Due) person(ctx context.Context, account int64, cols []recommend.Declar
 	metrics.RecommendDueTotal.WithLabelValues(turn.Kind).Inc()
 	logging.FromContext(ctx).InfoContext(ctx, "recommend: a turn was published", "account", account,
 		"kind", turn.Kind, "reasons", len(turn.Reasons), "collections", len(cols))
+	if settle {
+		d.settle(ctx, account, cols, now)
+	}
 	return d.update(ctx, account, func(r *dueRecord) {
 		// An event that arrived while the task went out stays pending.
 		if r.Last.Equal(rec.Last) {
@@ -277,7 +332,39 @@ func (d *Due) person(ctx context.Context, account int64, cols []recommend.Declar
 		if turn.Kind == recommend.TurnRebuild {
 			r.LastRebuild, r.Spec = now, spec
 		}
+		if arrivals {
+			r.Checked = now
+		}
 	})
+}
+
+// ReasonArrivals is the reason of an update published a week on because
+// titles arrived and nothing else changed.
+const ReasonArrivals = "titles arrived in the library"
+
+// learnedSince says the person's signals record changed after since.
+func (d *Due) learnedSince(ctx context.Context, account int64, since time.Time) (bool, error) {
+	sig, ok, err := signals.Read(ctx, d.Signals, account)
+	if err != nil {
+		return false, err
+	}
+	return ok && sig.ChangedAt.After(since), nil
+}
+
+// arrivedSince says the catalog gained a title on the server after since.
+func (d *Due) arrivedSince(since time.Time) bool {
+	if d.Arrived == nil {
+		return false
+	}
+	at := d.Arrived()
+	return !at.IsZero() && at.After(since)
+}
+
+func laterOf(a, b time.Time) time.Time {
+	if b.After(a) {
+		return b
+	}
+	return a
 }
 
 // collectionsOf are the recommended collections that name account.
@@ -303,7 +390,12 @@ func (d *Due) collectionsOf(ctx context.Context, account int64) ([]recommend.Dec
 //	3 (2026-12-16): the first turns for everyone were answered against a
 //	  context the session overran, and Top picks was left as short as the
 //	  model named it: rows of 20 places held one or two titles.
-const rebuildVersion = 3
+//	4 (2026-12-29): the order rows are filled in changed (the score moves
+//	  with a person's record where it ran against it, likeness is read on
+//	  the library's own scale, a title marked as watched counts), and a
+//	  shelf chosen under the old order would stand until its person's
+//	  record next changed.
+const rebuildVersion = 4
 
 // fingerprint is what a rebuild is for: the collections as declared, and
 // rebuildVersion.

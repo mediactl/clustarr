@@ -1,0 +1,303 @@
+/*
+Copyright 2026 The Clustarr Authors.
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License
+along with this program.  If not, see <https://www.gnu.org/licenses/>.
+*/
+
+package views
+
+import (
+	"fmt"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/mediactl/clustarr/pkg/data/pb"
+	"github.com/mediactl/clustarr/ui/components/button"
+	"github.com/mediactl/clustarr/ui/components/table"
+)
+
+// The "Why these titles" page of a recommended collection
+// (GET /library/collections/{namespace}/{name}/why): for each person the
+// collection is for, their rows and the reason and basis of every pick,
+// the notes the model keeps about them, its last turns and the titles the
+// server lacks that they would be glad of. A view of the recommender's own
+// records through the data service; it writes nothing.
+
+// CollectionWhy is the page.
+type CollectionWhy struct {
+	// Namespace and Name are the collection the page was asked of, which
+	// the editor link goes back to.
+	Namespace, Name string
+	// Answer is the data service's.
+	Answer *pb.WhyResponse
+}
+
+// whyBasisLine is a pick's basis as one muted line: the titles it leans on
+// after "Because:", then each pool and note, "·" between them.
+func whyBasisLine(bs []*pb.WhyBasis) string {
+	var titles, rest []string
+	for _, b := range bs {
+		switch b.GetKind() {
+		case "title":
+			t := b.GetText()
+			if d := b.GetDetail(); d != "" {
+				t += " (" + d + ")"
+			}
+			titles = append(titles, t)
+		case "pool":
+			rest = append(rest, "pool: "+b.GetText())
+		case "note":
+			rest = append(rest, "note: "+b.GetText())
+		default:
+			rest = append(rest, b.GetText())
+		}
+	}
+	var parts []string
+	if len(titles) > 0 {
+		parts = append(parts, "Because: "+strings.Join(titles, ", "))
+	}
+	return strings.Join(append(parts, rest...), " · ")
+}
+
+// whyRowLine is where a pick stands: "on the row since 2 Dec 2026 ·
+// chosen from the row's candidates".
+func whyRowLine(p *pb.WhyPick) string {
+	var parts []string
+	if p.GetAddedAt().IsValid() {
+		parts = append(parts, "on the row since "+p.GetAddedAt().AsTime().UTC().Format("2 Jan 2006"))
+	}
+	if s := p.GetSource(); s != "" {
+		parts = append(parts, s)
+	}
+	return strings.Join(parts, " · ")
+}
+
+// whyTitle is a title with its year.
+func whyTitle(title string, year int32) string {
+	if year > 0 {
+		return title + " (" + strconv.Itoa(int(year)) + ")"
+	}
+	return title
+}
+
+func whyWhen(t *pb.WhyTurn) string {
+	if !t.GetAt().IsValid() {
+		return ""
+	}
+	return t.GetAt().AsTime().UTC().Format("2 Jan 15:04")
+}
+
+func whySeconds(s float64) string {
+	if s <= 0 {
+		return ""
+	}
+	return (time.Duration(s * float64(time.Second))).Round(100 * time.Millisecond).String()
+}
+
+func whyTokens(n int32) string {
+	if n <= 0 {
+		return ""
+	}
+	return strconv.Itoa(int(n))
+}
+
+func whyNoteStrength(n *pb.WhyNote) string {
+	s := "tentative"
+	if n.GetFirm() {
+		s = "firm"
+	}
+	if h := n.GetHits(); h > 0 {
+		s += fmt.Sprintf(", %d hits", h)
+	}
+	return s
+}
+
+func whyNearest(w *pb.WhyWant) string {
+	return strings.Join(w.GetNearest(), ", ")
+}
+
+// CollectionWhyPage is the page.
+templ CollectionWhyPage(v CollectionWhy) {
+	@collectionsShell("Why these titles") {
+		<div class="flex flex-wrap items-center justify-between gap-3">
+			<h1>Why these titles</h1>
+			@button.Button(button.Props{Href: collectionEditPath(v.Namespace, v.Name), Variant: button.VariantOutline}) {
+				Back to the collection
+			}
+		</div>
+		<p class="mb-6 mt-1 text-subheadline text-label-2" data-why-collection>{ v.Answer.GetTitle() }</p>
+		if !v.Answer.GetRecommended() {
+			@emptyNote("This collection is not chosen by the recommender, so there is nothing to explain.", "text-label-2", templ.Attributes{"data-why-none": true})
+		} else if len(v.Answer.GetPeople()) == 0 {
+			@emptyNote("It is for nobody the recommender knows yet.", "text-label-2", templ.Attributes{"data-why-none": true})
+		}
+		for _, p := range v.Answer.GetPeople() {
+			@whyPerson(p)
+		}
+	}
+}
+
+templ whyPerson(p *pb.WhyPerson) {
+	<section class="mb-10 max-w-4xl space-y-6" data-why-person={ p.GetName() }>
+		<h2 data-section-header>{ p.GetName() }</h2>
+		if !p.GetHasRecord() {
+			<p class="text-sm text-muted-foreground" data-why-empty>Nothing chosen for them yet: the recommender has not made its first turn.</p>
+		}
+		for _, r := range p.GetRows() {
+			@whyRow(r)
+		}
+		if len(p.GetNotes()) > 0 {
+			<div data-why-notes>
+				<h3 class="mb-2 text-subheadline font-semibold">Notes</h3>
+				<ul class="space-y-1 text-sm">
+					for _, n := range p.GetNotes() {
+						<li>
+							{ n.GetText() }
+							<span class="text-footnote text-label-2">
+								{ whyNoteStrength(n) }
+								if n.GetPool() != "" {
+									{ " · about " + n.GetPool() }
+								}
+							</span>
+						</li>
+					}
+				</ul>
+			</div>
+		}
+		if len(p.GetTurns()) > 0 {
+			<div data-why-turns>
+				<h3 class="mb-2 text-subheadline font-semibold">Recent turns</h3>
+				<div class="panel overflow-x-auto">
+					@table.Table() {
+						@table.Header() {
+							@table.Row() {
+								@table.Head() {
+									When
+								}
+								@table.Head() {
+									Collection
+								}
+								@table.Head() {
+									Kind
+								}
+								@table.Head() {
+									Outcome
+								}
+								@table.Head(table.HeadProps{Class: "text-right"}) {
+									Time
+								}
+								@table.Head(table.HeadProps{Class: "text-right"}) {
+									Tokens
+								}
+							}
+						}
+						@table.Body() {
+							for _, t := range p.GetTurns() {
+								@table.Row() {
+									@table.Cell(table.CellProps{Class: "whitespace-nowrap"}) {
+										{ whyWhen(t) }
+									}
+									@table.Cell() {
+										{ t.GetCollection() }
+									}
+									@table.Cell() {
+										{ t.GetKind() }
+									}
+									@table.Cell() {
+										{ t.GetOutcome() }
+									}
+									@table.Cell(table.CellProps{Class: "text-right tabular-nums"}) {
+										{ whySeconds(t.GetSeconds()) }
+									}
+									@table.Cell(table.CellProps{Class: "text-right tabular-nums"}) {
+										{ whyTokens(t.GetTokens()) }
+									}
+								}
+							}
+						}
+					}
+				</div>
+			</div>
+		}
+		if p.GetWantsTotal() > 0 {
+			<div data-why-wants>
+				<h3 class="mb-2 text-subheadline font-semibold">Wants</h3>
+				<p class="mb-2 text-footnote text-label-2">
+					{ strconv.Itoa(int(p.GetWantsTotal())) } titles the server lacks that they would be glad of, at 8.0 or more; the first { strconv.Itoa(len(p.GetWants())) }.
+				</p>
+				<div class="panel overflow-x-auto">
+					@table.Table() {
+						@table.Header() {
+							@table.Row() {
+								@table.Head() {
+									Title
+								}
+								@table.Head(table.HeadProps{Class: "text-right"}) {
+									Score
+								}
+								@table.Head() {
+									Nearest watched
+								}
+							}
+						}
+						@table.Body() {
+							for _, w := range p.GetWants() {
+								@table.Row() {
+									@table.Cell() {
+										{ whyTitle(w.GetTitle(), w.GetYear()) }
+									}
+									@table.Cell(table.CellProps{Class: "text-right tabular-nums"}) {
+										{ strconv.FormatFloat(w.GetScore(), 'f', 1, 64) }
+									}
+									@table.Cell(table.CellProps{Class: "whitespace-normal text-label-2"}) {
+										{ whyNearest(w) }
+									}
+								}
+							}
+						}
+					}
+				</div>
+			</div>
+		}
+	</section>
+}
+
+templ whyRow(r *pb.WhyRow) {
+	<div data-why-row={ r.GetKey() }>
+		<h3 class="mb-2 text-subheadline font-semibold">{ r.GetTitle() }</h3>
+		<ol class="panel divide-y divide-border">
+			for _, p := range r.GetPicks() {
+				<li class="space-y-0.5 px-4 py-3" data-why-pick>
+					<p class="font-medium">{ whyTitle(p.GetTitle(), p.GetYear()) }</p>
+					if p.GetReason() != "" {
+						<p class="text-sm">{ p.GetReason() }</p>
+					}
+					if line := whyBasisLine(p.GetBasis()); line != "" {
+						<p class="text-footnote text-label-2" data-why-basis>{ line }</p>
+					}
+					if p.GetShares() != "" {
+						<p class="text-footnote text-label-2" data-why-shares>Shares: { p.GetShares() }</p>
+					}
+					if p.GetDiffers() != "" {
+						<p class="text-footnote text-label-2" data-why-differs>Differs: { p.GetDiffers() }</p>
+					}
+					if line := whyRowLine(p); line != "" {
+						<p class="text-footnote text-label-2">{ line }</p>
+					}
+				</li>
+			}
+		</ol>
+	</div>
+}

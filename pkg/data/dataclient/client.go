@@ -118,6 +118,9 @@ type Client struct {
 	MetadataProviders pb.MetadataProviderServiceClient
 	SubtitleProviders pb.SubtitleProviderServiceClient
 
+	// Recommend answers why a recommended collection holds what it holds.
+	Recommend pb.RecommendServiceClient
+
 	// Plex and Live TV.
 	PlexCollections pb.PlexCollectionServiceClient
 	PlexHubLayouts  pb.PlexHubLayoutServiceClient
@@ -209,6 +212,7 @@ func Dial(target string, o Options) (*Client, error) {
 		MetadataProviders:  pb.NewMetadataProviderServiceClient(conn),
 		SubtitleProviders:  pb.NewSubtitleProviderServiceClient(conn),
 		PlexCollections:    pb.NewPlexCollectionServiceClient(conn),
+		Recommend:          pb.NewRecommendServiceClient(conn),
 		PlexHubLayouts:     pb.NewPlexHubLayoutServiceClient(conn),
 		PlexUsers:          pb.NewPlexUserServiceClient(conn),
 		PlexInvites:        pb.NewPlexInviteServiceClient(conn),

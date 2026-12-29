@@ -73,6 +73,7 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("GET /library/collections/bulk/edit", s.handleCollectionsBulkEdit)
 	mux.HandleFunc("POST /library/collections/bulk", s.handleCollectionsBulk)
 	mux.HandleFunc("GET /library/collections/{namespace}/{name}/edit", s.handleCollectionEdit)
+	mux.HandleFunc("GET /library/collections/{namespace}/{name}/why", s.handleCollectionWhy)
 	mux.HandleFunc("POST /library/collections/editor", s.handleCollectionEditor)
 	mux.HandleFunc("GET /library/collections/members", s.handleCollectionMembers)
 	mux.HandleFunc("GET /library/collections/suggest", s.handleCollectionSuggest)

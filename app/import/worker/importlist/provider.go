@@ -40,6 +40,7 @@ import (
 	importllm "github.com/mediactl/clustarr/pkg/importlist/llm"
 	"github.com/mediactl/clustarr/pkg/importlist/mdblist"
 	"github.com/mediactl/clustarr/pkg/importlist/plex"
+	importrecommended "github.com/mediactl/clustarr/pkg/importlist/recommended"
 	"github.com/mediactl/clustarr/pkg/importlist/stevenlu"
 	"github.com/mediactl/clustarr/pkg/importlist/tmdb"
 	"github.com/mediactl/clustarr/pkg/importlist/trakt"
@@ -114,6 +115,10 @@ type ProviderOptions struct {
 	// people's histories, the metadata search and a store for its answers;
 	// nil refuses an llm list.
 	LLM *LLMOptions
+
+	// Wants reads every person's wants (clustarr-recommend-wants) for a
+	// recommended list; nil refuses one.
+	Wants importrecommended.Wants
 }
 
 // LLMOptions are an llm list's, as the agent wires them.
@@ -305,6 +310,17 @@ func BuildProvider(
 		list, err := importllm.New(name, kind, cfg, model, o.Histories, o.Search, store)
 		if err != nil {
 			return nil, wrapUnsupportedKind(err, importllm.ErrUnsupportedKind)
+		}
+		return list, nil
+
+	case spec.Recommended != nil:
+		if opts.Wants == nil {
+			return nil, errors.New("importlist: a recommended list reads the bus, which this agent has none of")
+		}
+		cfg := pkgimportlist.RecommendedConfig{User: spec.Recommended.User, MinScore: int(spec.Recommended.MinScore)}
+		list, err := importrecommended.New(name, kind, cfg, opts.Wants)
+		if err != nil {
+			return nil, wrapUnsupportedKind(err, importrecommended.ErrUnsupportedKind)
 		}
 		return list, nil
 

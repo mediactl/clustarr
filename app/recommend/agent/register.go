@@ -36,6 +36,7 @@ import (
 	"github.com/mediactl/clustarr/pkg/recommend/harness"
 	"github.com/mediactl/clustarr/pkg/recommend/memory"
 	"github.com/mediactl/clustarr/pkg/recommend/profile"
+	"github.com/mediactl/clustarr/pkg/recommend/wants"
 )
 
 // rankTimeout bounds one request to the model: a cold model load on
@@ -79,10 +80,13 @@ func Register(_ context.Context, mgr ctrl.Manager, bus events.Bus, o Options) (c
 		Catalog: bus.KV(events.BucketRecommendCatalog),
 		Memory:  memKV,
 	}
+	// One gateway for the turns and the settler: a document either looked
+	// up is kept for both.
+	gateway := &media.BusGateway{Bus: bus}
 	h := &harness.Harness{
 		Model: newModel(o.LLMURL, o.LLMModel), ModelName: o.LLMModel, URL: o.LLMURL, NewModel: newModel,
 		Profiles: loader,
-		Gateway:  &media.BusGateway{Bus: bus},
+		Gateway:  gateway,
 		Memory:   memory.Store{KV: memKV},
 		Signals:  bus.KV(events.BucketRecommendSignals),
 		Picks:    bus.KV(events.BucketRecommend),
@@ -94,6 +98,9 @@ func Register(_ context.Context, mgr ctrl.Manager, bus events.Bus, o Options) (c
 		Memory:   memory.Store{KV: memKV},
 		Profiles: loader,
 		Clock:    clockwork.NewRealClock(),
+		Wants:    wants.Store{KV: bus.KV(events.BucketRecommendWants)},
+		Catalog:  loader,
+		Leads:    gateway,
 	}
 
 	for _, c := range []struct {

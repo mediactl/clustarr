@@ -635,13 +635,15 @@ func refRecommended() catalogv1.PlexCollectionSpec {
 }
 
 // refRecommendedRows is a recommended collection of one person with more
-// than one row and a label: both are the manager's or the file's, not the
-// form's, and an edit must leave them.
+// than one row, a label and a content rating: all are the manager's or the
+// file's, not the form's, and an edit must leave them.
 func refRecommendedRows() catalogv1.PlexCollectionSpec {
+	rating := "PG-13"
 	return catalogv1.PlexCollectionSpec{
 		Library: "Clustarr Movies", Title: "Ann's picks", ItemType: catalogv1.PlexItemMovie,
-		Recommended: &catalogv1.PlexRecommended{Users: []string{"ann"}, Limit: 20, Rows: 3},
-		Labels:      []string{"rec-ann"},
+		Recommended:   &catalogv1.PlexRecommended{Users: []string{"ann"}, Limit: 20, Rows: 3},
+		Labels:        []string{"rec-ann"},
+		ContentRating: &rating,
 	}
 }
 

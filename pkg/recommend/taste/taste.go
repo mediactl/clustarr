@@ -40,7 +40,7 @@ import (
 
 // TasteVersion names the table below. Raise it when a number changes: the
 // journal records it with each turn.
-const TasteVersion = "2026-12-16.1"
+const TasteVersion = "2026-12-29.1"
 
 // §4.2's table.
 const (
@@ -57,7 +57,18 @@ const (
 	StopHigh   = 700
 	StopQuiet  = 14 * 24 * time.Hour
 	WeightStop = 4.6
-	ConfStop   = 0.5
+	// A film left part way says little: the evening ended, someone else
+	// was watching, it was finished elsewhere. It was trusted more than a
+	// film finished (0.5 against 0.4), and on talos, 2026-12-29, two
+	// children's films stopped half way put the one the person finished at
+	// the bottom of everything.
+	ConfStop = 0.2
+	// A title marked as watched and never played here was watched
+	// somewhere and thought worth marking: for it, a little (owner,
+	// 2026-12-16: "Make marked-as-watched count"). It weighed nothing, which
+	// left 61 of one person's 117 titles out of their taste.
+	WeightMarked = 6.8
+	ConfMarked   = 0.25
 
 	WeightSeasons3  = 8.8 // every held episode of SeasonsWide or more seasons
 	SeasonsWide     = 3
@@ -70,7 +81,7 @@ const (
 	ConfRecent      = 0.3
 	RecentDays      = 30
 	WeightSampled   = 4.4 // 1 to SampledEpisodes episodes, then none for RecentDays
-	ConfSampled     = 0.5
+	ConfSampled     = 0.25
 	SampledEpisodes = 3
 
 	// A watch of a rated title again adds this to the rating's weight.
@@ -110,7 +121,6 @@ const (
 	PullLoved    = 2.4
 	PullLiked    = 1.2
 	PullWatched  = 0.4
-	PullDropped  = -0.4
 	PullDisliked = -1.2
 )
 
@@ -227,6 +237,7 @@ func weighMovie(e signals.Entry, ev Evidence, now time.Time) Evidence {
 	case e.Plays == 1:
 		ev.Weight, ev.Confidence, ev.Basis = WeightFinishedOne, ConfFinishedOne, "finished once"
 	case e.Marked:
+		ev.Weight, ev.Confidence = WeightMarked, ConfMarked
 		ev.Basis = "marked as watched, never played here"
 	case e.Progress > 0:
 		switch {
@@ -247,7 +258,11 @@ func weighSeries(e signals.Entry, ev Evidence, now time.Time) Evidence {
 	switch {
 	case e.Marked:
 		// Every episode they have seen was marked as watched: watched
-		// somewhere, and no sign here of how they took it.
+		// somewhere. Marked through, it is for it a little, as a film is;
+		// part of it marked says nothing of how they took it.
+		if through {
+			ev.Weight, ev.Confidence = WeightMarked, ConfMarked
+		}
 		ev.Basis = "marked as watched, never played here"
 	case e.Seasons >= SeasonsWide && through:
 		ev.Weight, ev.Confidence = WeightSeasons3, ConfThrough
@@ -402,7 +417,11 @@ func ClassOf(w recommend.Weighted, ev Evidence) recommend.Class {
 		return recommend.ClassWatched
 	case pull <= PullDisliked && ev.Rated:
 		return recommend.ClassDisliked
-	case pull <= PullDropped && ev.Dropped:
+	case ev.Dropped && pull < 0:
+		// A title they left is dropped whatever it counts for: the class
+		// says what happened (Up next reads it to leave a series alone),
+		// the confidence how little it tells. It was a pull of -0.4 or
+		// less, which a stop at ConfStop no longer reaches.
 		return recommend.ClassDropped
 	}
 	return recommend.ClassSeen

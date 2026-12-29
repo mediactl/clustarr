@@ -163,6 +163,10 @@ message PlexCollection {
   // labels are the Plex labels the collection carries (up to 8); a share
   // can exclude a label. Not on the editor's form: its update leaves them.
   repeated string labels = 17;
+  // content_rating is the collection's own rating: a person whose share
+  // lists the ratings they may play is shown only collections that carry
+  // one of them. Not on the editor's form: its update leaves it.
+  optional string content_rating = 18;
   // summary and sort_title, when set, are kept in Plex as set, an empty
   // one too; unset leaves Plex's own.
   optional string summary = 10;
@@ -305,6 +309,9 @@ message PlexCollectionState {
   // recommended is what the manager's keeper made of a recommended
   // collection.
   PlexRecommendedState recommended = 12;
+  // content_rating is the rating cluster-plex keeps on the collection in
+  // Plex.
+  string content_rating = 13;
 }
 
 message GetPlexCollectionRequest {
@@ -500,7 +507,8 @@ message PlexUserLibrary {
 message PlexUserState {
   int64 observed_generation = 1;
   // state is where the share stands on plex.tv: Invited, Active, Expired,
-  // Declined, Removed or Failed.
+  // Declined, Removed or Failed; or Unshared, for a member of the owner's
+  // Plex Home that holds no share of the server.
   string state = 2;
   int64 id = 3;
   string username = 4;

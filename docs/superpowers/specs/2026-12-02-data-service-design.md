@@ -140,6 +140,7 @@ the package"), package `clustarr.v1`, one file per family, generated into `pkg/d
 | `rootfolder.proto`, `imports.proto` | `RootFolderService` (with `ScanRootFolder`); `LibraryScanService`, `ImportListService`, `ImportExclusionService`, `BacklogSearchService` |
 | `profiles.proto`, `providers.proto` | a service each for the quality, delay, transcode, subtitle and overlay profiles; for the metadata and subtitle providers |
 | `plex.proto` | `PlexCollectionService`, `PlexHubLayoutService` (with a reset) |
+| `recommend.proto` | `RecommendService.Why`: a read of the recommender's KV records (memory, picks, signals, catalog, wants) for a recommended collection, per person; no write; `dataserver.Options.Recommend` holds the buckets (the manager fills them once its bus is up) |
 | `livetv.proto` | `IptvProviderService` (refresh, leave to collapse a lineup), `IptvChannelService` |
 | `events.proto` | `EventService.Watch`: typed change events, a `oneof` of the 32 kinds' messages |
 

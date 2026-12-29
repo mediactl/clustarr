@@ -972,6 +972,65 @@ func (x *LlmList) GetModel() string {
 	return ""
 }
 
+// RecommendedList adds the titles the server lacks that the recommender
+// found for one person: those their taste scores at min_score or more.
+type RecommendedList struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// user is the person's name as a collection's recommended users name
+	// them: their plex.tv username, or the name the owner's Plex Home gives a
+	// member that has none.
+	User string `protobuf:"bytes,1,opt,name=user,proto3" json:"user,omitempty"`
+	// min_score is the lowest steadied score a title is added at, in tenths of
+	// a point (80 is 8.0), 60 to 100; unset is 80.
+	MinScore      int32 `protobuf:"varint,2,opt,name=min_score,json=minScore,proto3" json:"min_score,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RecommendedList) Reset() {
+	*x = RecommendedList{}
+	mi := &file_clustarr_v1_imports_proto_msgTypes[9]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RecommendedList) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RecommendedList) ProtoMessage() {}
+
+func (x *RecommendedList) ProtoReflect() protoreflect.Message {
+	mi := &file_clustarr_v1_imports_proto_msgTypes[9]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RecommendedList.ProtoReflect.Descriptor instead.
+func (*RecommendedList) Descriptor() ([]byte, []int) {
+	return file_clustarr_v1_imports_proto_rawDescGZIP(), []int{9}
+}
+
+func (x *RecommendedList) GetUser() string {
+	if x != nil {
+		return x.User
+	}
+	return ""
+}
+
+func (x *RecommendedList) GetMinScore() int32 {
+	if x != nil {
+		return x.MinScore
+	}
+	return 0
+}
+
 // ImportListCollection keeps a Plex collection of the list's titles that
 // are in the library, in each section that holds them.
 type ImportListCollection struct {
@@ -986,7 +1045,7 @@ type ImportListCollection struct {
 
 func (x *ImportListCollection) Reset() {
 	*x = ImportListCollection{}
-	mi := &file_clustarr_v1_imports_proto_msgTypes[9]
+	mi := &file_clustarr_v1_imports_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -998,7 +1057,7 @@ func (x *ImportListCollection) String() string {
 func (*ImportListCollection) ProtoMessage() {}
 
 func (x *ImportListCollection) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_imports_proto_msgTypes[9]
+	mi := &file_clustarr_v1_imports_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1011,7 +1070,7 @@ func (x *ImportListCollection) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ImportListCollection.ProtoReflect.Descriptor instead.
 func (*ImportListCollection) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_imports_proto_rawDescGZIP(), []int{9}
+	return file_clustarr_v1_imports_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *ImportListCollection) GetTitle() string {
@@ -1047,7 +1106,7 @@ type AppList struct {
 
 func (x *AppList) Reset() {
 	*x = AppList{}
-	mi := &file_clustarr_v1_imports_proto_msgTypes[10]
+	mi := &file_clustarr_v1_imports_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1059,7 +1118,7 @@ func (x *AppList) String() string {
 func (*AppList) ProtoMessage() {}
 
 func (x *AppList) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_imports_proto_msgTypes[10]
+	mi := &file_clustarr_v1_imports_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1072,7 +1131,7 @@ func (x *AppList) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AppList.ProtoReflect.Descriptor instead.
 func (*AppList) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_imports_proto_rawDescGZIP(), []int{10}
+	return file_clustarr_v1_imports_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *AppList) GetBaseUrl() string {
@@ -1108,7 +1167,7 @@ type ImportListDefaults struct {
 
 func (x *ImportListDefaults) Reset() {
 	*x = ImportListDefaults{}
-	mi := &file_clustarr_v1_imports_proto_msgTypes[11]
+	mi := &file_clustarr_v1_imports_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1120,7 +1179,7 @@ func (x *ImportListDefaults) String() string {
 func (*ImportListDefaults) ProtoMessage() {}
 
 func (x *ImportListDefaults) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_imports_proto_msgTypes[11]
+	mi := &file_clustarr_v1_imports_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1133,7 +1192,7 @@ func (x *ImportListDefaults) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ImportListDefaults.ProtoReflect.Descriptor instead.
 func (*ImportListDefaults) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_imports_proto_rawDescGZIP(), []int{11}
+	return file_clustarr_v1_imports_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *ImportListDefaults) GetQualityProfile() string {
@@ -1220,7 +1279,7 @@ type ImportListLibrary struct {
 
 func (x *ImportListLibrary) Reset() {
 	*x = ImportListLibrary{}
-	mi := &file_clustarr_v1_imports_proto_msgTypes[12]
+	mi := &file_clustarr_v1_imports_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1232,7 +1291,7 @@ func (x *ImportListLibrary) String() string {
 func (*ImportListLibrary) ProtoMessage() {}
 
 func (x *ImportListLibrary) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_imports_proto_msgTypes[12]
+	mi := &file_clustarr_v1_imports_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1245,7 +1304,7 @@ func (x *ImportListLibrary) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ImportListLibrary.ProtoReflect.Descriptor instead.
 func (*ImportListLibrary) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_imports_proto_rawDescGZIP(), []int{12}
+	return file_clustarr_v1_imports_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *ImportListLibrary) GetEnabled() bool {
@@ -1283,7 +1342,7 @@ type ImportListLibraries struct {
 
 func (x *ImportListLibraries) Reset() {
 	*x = ImportListLibraries{}
-	mi := &file_clustarr_v1_imports_proto_msgTypes[13]
+	mi := &file_clustarr_v1_imports_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1295,7 +1354,7 @@ func (x *ImportListLibraries) String() string {
 func (*ImportListLibraries) ProtoMessage() {}
 
 func (x *ImportListLibraries) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_imports_proto_msgTypes[13]
+	mi := &file_clustarr_v1_imports_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1308,7 +1367,7 @@ func (x *ImportListLibraries) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ImportListLibraries.ProtoReflect.Descriptor instead.
 func (*ImportListLibraries) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_imports_proto_rawDescGZIP(), []int{13}
+	return file_clustarr_v1_imports_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *ImportListLibraries) GetMovies() *ImportListLibrary {
@@ -1345,7 +1404,7 @@ type ListedMetadata struct {
 
 func (x *ListedMetadata) Reset() {
 	*x = ListedMetadata{}
-	mi := &file_clustarr_v1_imports_proto_msgTypes[14]
+	mi := &file_clustarr_v1_imports_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1357,7 +1416,7 @@ func (x *ListedMetadata) String() string {
 func (*ListedMetadata) ProtoMessage() {}
 
 func (x *ListedMetadata) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_imports_proto_msgTypes[14]
+	mi := &file_clustarr_v1_imports_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1370,7 +1429,7 @@ func (x *ListedMetadata) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListedMetadata.ProtoReflect.Descriptor instead.
 func (*ListedMetadata) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_imports_proto_rawDescGZIP(), []int{14}
+	return file_clustarr_v1_imports_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *ListedMetadata) GetTags() []string {
@@ -1408,7 +1467,7 @@ type DeviceAuth struct {
 
 func (x *DeviceAuth) Reset() {
 	*x = DeviceAuth{}
-	mi := &file_clustarr_v1_imports_proto_msgTypes[15]
+	mi := &file_clustarr_v1_imports_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1420,7 +1479,7 @@ func (x *DeviceAuth) String() string {
 func (*DeviceAuth) ProtoMessage() {}
 
 func (x *DeviceAuth) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_imports_proto_msgTypes[15]
+	mi := &file_clustarr_v1_imports_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1433,7 +1492,7 @@ func (x *DeviceAuth) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeviceAuth.ProtoReflect.Descriptor instead.
 func (*DeviceAuth) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_imports_proto_rawDescGZIP(), []int{15}
+	return file_clustarr_v1_imports_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *DeviceAuth) GetState() DeviceAuthState {
@@ -1473,7 +1532,7 @@ func (x *DeviceAuth) GetTokenExpiresAt() *timestamppb.Timestamp {
 
 // ImportList adds to the library what a list elsewhere names. It reads one
 // source: the one of trakt, plex, tmdb, mdblist, steven_lu, imdb_csv,
-// custom, arr, letterboxd and llm that is set.
+// custom, arr, letterboxd, llm and recommended that is set.
 type ImportList struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	Id    string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
@@ -1500,7 +1559,8 @@ type ImportList struct {
 	Letterboxd *LetterboxdList      `protobuf:"bytes,19,opt,name=letterboxd,proto3" json:"letterboxd,omitempty"`
 	Llm        *LlmList             `protobuf:"bytes,20,opt,name=llm,proto3" json:"llm,omitempty"`
 	// collection keeps a Plex collection of what the list names.
-	Collection *ImportListCollection `protobuf:"bytes,21,opt,name=collection,proto3" json:"collection,omitempty"`
+	Collection  *ImportListCollection `protobuf:"bytes,21,opt,name=collection,proto3" json:"collection,omitempty"`
+	Recommended *RecommendedList      `protobuf:"bytes,22,opt,name=recommended,proto3" json:"recommended,omitempty"`
 	// state is output only.
 	State         *ImportListState       `protobuf:"bytes,40,opt,name=state,proto3" json:"state,omitempty"`
 	CreatedAt     *timestamppb.Timestamp `protobuf:"bytes,50,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
@@ -1511,7 +1571,7 @@ type ImportList struct {
 
 func (x *ImportList) Reset() {
 	*x = ImportList{}
-	mi := &file_clustarr_v1_imports_proto_msgTypes[16]
+	mi := &file_clustarr_v1_imports_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1523,7 +1583,7 @@ func (x *ImportList) String() string {
 func (*ImportList) ProtoMessage() {}
 
 func (x *ImportList) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_imports_proto_msgTypes[16]
+	mi := &file_clustarr_v1_imports_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1536,7 +1596,7 @@ func (x *ImportList) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ImportList.ProtoReflect.Descriptor instead.
 func (*ImportList) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_imports_proto_rawDescGZIP(), []int{16}
+	return file_clustarr_v1_imports_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *ImportList) GetId() string {
@@ -1686,6 +1746,13 @@ func (x *ImportList) GetCollection() *ImportListCollection {
 	return nil
 }
 
+func (x *ImportList) GetRecommended() *RecommendedList {
+	if x != nil {
+		return x.Recommended
+	}
+	return nil
+}
+
 func (x *ImportList) GetState() *ImportListState {
 	if x != nil {
 		return x.State
@@ -1724,7 +1791,7 @@ type ImportListState struct {
 
 func (x *ImportListState) Reset() {
 	*x = ImportListState{}
-	mi := &file_clustarr_v1_imports_proto_msgTypes[17]
+	mi := &file_clustarr_v1_imports_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1736,7 +1803,7 @@ func (x *ImportListState) String() string {
 func (*ImportListState) ProtoMessage() {}
 
 func (x *ImportListState) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_imports_proto_msgTypes[17]
+	mi := &file_clustarr_v1_imports_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1749,7 +1816,7 @@ func (x *ImportListState) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ImportListState.ProtoReflect.Descriptor instead.
 func (*ImportListState) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_imports_proto_rawDescGZIP(), []int{17}
+	return file_clustarr_v1_imports_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *ImportListState) GetConditions() []*Condition {
@@ -1835,7 +1902,7 @@ type ImportExclusion struct {
 
 func (x *ImportExclusion) Reset() {
 	*x = ImportExclusion{}
-	mi := &file_clustarr_v1_imports_proto_msgTypes[18]
+	mi := &file_clustarr_v1_imports_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1847,7 +1914,7 @@ func (x *ImportExclusion) String() string {
 func (*ImportExclusion) ProtoMessage() {}
 
 func (x *ImportExclusion) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_imports_proto_msgTypes[18]
+	mi := &file_clustarr_v1_imports_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1860,7 +1927,7 @@ func (x *ImportExclusion) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ImportExclusion.ProtoReflect.Descriptor instead.
 func (*ImportExclusion) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_imports_proto_rawDescGZIP(), []int{18}
+	return file_clustarr_v1_imports_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *ImportExclusion) GetId() string {
@@ -1937,7 +2004,7 @@ type ImportExclusionState struct {
 
 func (x *ImportExclusionState) Reset() {
 	*x = ImportExclusionState{}
-	mi := &file_clustarr_v1_imports_proto_msgTypes[19]
+	mi := &file_clustarr_v1_imports_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1949,7 +2016,7 @@ func (x *ImportExclusionState) String() string {
 func (*ImportExclusionState) ProtoMessage() {}
 
 func (x *ImportExclusionState) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_imports_proto_msgTypes[19]
+	mi := &file_clustarr_v1_imports_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1962,7 +2029,7 @@ func (x *ImportExclusionState) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ImportExclusionState.ProtoReflect.Descriptor instead.
 func (*ImportExclusionState) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_imports_proto_rawDescGZIP(), []int{19}
+	return file_clustarr_v1_imports_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *ImportExclusionState) GetConditions() []*Condition {
@@ -1997,7 +2064,7 @@ type BacklogQueue struct {
 
 func (x *BacklogQueue) Reset() {
 	*x = BacklogQueue{}
-	mi := &file_clustarr_v1_imports_proto_msgTypes[20]
+	mi := &file_clustarr_v1_imports_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2009,7 +2076,7 @@ func (x *BacklogQueue) String() string {
 func (*BacklogQueue) ProtoMessage() {}
 
 func (x *BacklogQueue) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_imports_proto_msgTypes[20]
+	mi := &file_clustarr_v1_imports_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2022,7 +2089,7 @@ func (x *BacklogQueue) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BacklogQueue.ProtoReflect.Descriptor instead.
 func (*BacklogQueue) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_imports_proto_rawDescGZIP(), []int{20}
+	return file_clustarr_v1_imports_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *BacklogQueue) GetPerCycle() int32 {
@@ -2061,7 +2128,7 @@ type BacklogSearch struct {
 
 func (x *BacklogSearch) Reset() {
 	*x = BacklogSearch{}
-	mi := &file_clustarr_v1_imports_proto_msgTypes[21]
+	mi := &file_clustarr_v1_imports_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2073,7 +2140,7 @@ func (x *BacklogSearch) String() string {
 func (*BacklogSearch) ProtoMessage() {}
 
 func (x *BacklogSearch) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_imports_proto_msgTypes[21]
+	mi := &file_clustarr_v1_imports_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2086,7 +2153,7 @@ func (x *BacklogSearch) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BacklogSearch.ProtoReflect.Descriptor instead.
 func (*BacklogSearch) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_imports_proto_rawDescGZIP(), []int{21}
+	return file_clustarr_v1_imports_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *BacklogSearch) GetId() string {
@@ -2177,7 +2244,7 @@ type BacklogQueueState struct {
 
 func (x *BacklogQueueState) Reset() {
 	*x = BacklogQueueState{}
-	mi := &file_clustarr_v1_imports_proto_msgTypes[22]
+	mi := &file_clustarr_v1_imports_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2189,7 +2256,7 @@ func (x *BacklogQueueState) String() string {
 func (*BacklogQueueState) ProtoMessage() {}
 
 func (x *BacklogQueueState) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_imports_proto_msgTypes[22]
+	mi := &file_clustarr_v1_imports_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2202,7 +2269,7 @@ func (x *BacklogQueueState) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BacklogQueueState.ProtoReflect.Descriptor instead.
 func (*BacklogQueueState) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_imports_proto_rawDescGZIP(), []int{22}
+	return file_clustarr_v1_imports_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *BacklogQueueState) GetCandidates() int32 {
@@ -2241,7 +2308,7 @@ type BacklogSearchUnit struct {
 
 func (x *BacklogSearchUnit) Reset() {
 	*x = BacklogSearchUnit{}
-	mi := &file_clustarr_v1_imports_proto_msgTypes[23]
+	mi := &file_clustarr_v1_imports_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2253,7 +2320,7 @@ func (x *BacklogSearchUnit) String() string {
 func (*BacklogSearchUnit) ProtoMessage() {}
 
 func (x *BacklogSearchUnit) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_imports_proto_msgTypes[23]
+	mi := &file_clustarr_v1_imports_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2266,7 +2333,7 @@ func (x *BacklogSearchUnit) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BacklogSearchUnit.ProtoReflect.Descriptor instead.
 func (*BacklogSearchUnit) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_imports_proto_rawDescGZIP(), []int{23}
+	return file_clustarr_v1_imports_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *BacklogSearchUnit) GetKind() MediaKind {
@@ -2321,7 +2388,7 @@ type BacklogIndexer struct {
 
 func (x *BacklogIndexer) Reset() {
 	*x = BacklogIndexer{}
-	mi := &file_clustarr_v1_imports_proto_msgTypes[24]
+	mi := &file_clustarr_v1_imports_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2333,7 +2400,7 @@ func (x *BacklogIndexer) String() string {
 func (*BacklogIndexer) ProtoMessage() {}
 
 func (x *BacklogIndexer) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_imports_proto_msgTypes[24]
+	mi := &file_clustarr_v1_imports_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2346,7 +2413,7 @@ func (x *BacklogIndexer) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BacklogIndexer.ProtoReflect.Descriptor instead.
 func (*BacklogIndexer) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_imports_proto_rawDescGZIP(), []int{24}
+	return file_clustarr_v1_imports_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *BacklogIndexer) GetName() string {
@@ -2381,7 +2448,7 @@ type BacklogSearchState struct {
 
 func (x *BacklogSearchState) Reset() {
 	*x = BacklogSearchState{}
-	mi := &file_clustarr_v1_imports_proto_msgTypes[25]
+	mi := &file_clustarr_v1_imports_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2393,7 +2460,7 @@ func (x *BacklogSearchState) String() string {
 func (*BacklogSearchState) ProtoMessage() {}
 
 func (x *BacklogSearchState) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_imports_proto_msgTypes[25]
+	mi := &file_clustarr_v1_imports_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2406,7 +2473,7 @@ func (x *BacklogSearchState) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BacklogSearchState.ProtoReflect.Descriptor instead.
 func (*BacklogSearchState) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_imports_proto_rawDescGZIP(), []int{25}
+	return file_clustarr_v1_imports_proto_rawDescGZIP(), []int{26}
 }
 
 func (x *BacklogSearchState) GetConditions() []*Condition {
@@ -2490,7 +2557,7 @@ type RenamedFile struct {
 
 func (x *RenamedFile) Reset() {
 	*x = RenamedFile{}
-	mi := &file_clustarr_v1_imports_proto_msgTypes[26]
+	mi := &file_clustarr_v1_imports_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2502,7 +2569,7 @@ func (x *RenamedFile) String() string {
 func (*RenamedFile) ProtoMessage() {}
 
 func (x *RenamedFile) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_imports_proto_msgTypes[26]
+	mi := &file_clustarr_v1_imports_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2515,7 +2582,7 @@ func (x *RenamedFile) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RenamedFile.ProtoReflect.Descriptor instead.
 func (*RenamedFile) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_imports_proto_rawDescGZIP(), []int{26}
+	return file_clustarr_v1_imports_proto_rawDescGZIP(), []int{27}
 }
 
 func (x *RenamedFile) GetFrom() string {
@@ -2553,7 +2620,7 @@ type UnmatchedFile struct {
 
 func (x *UnmatchedFile) Reset() {
 	*x = UnmatchedFile{}
-	mi := &file_clustarr_v1_imports_proto_msgTypes[27]
+	mi := &file_clustarr_v1_imports_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2565,7 +2632,7 @@ func (x *UnmatchedFile) String() string {
 func (*UnmatchedFile) ProtoMessage() {}
 
 func (x *UnmatchedFile) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_imports_proto_msgTypes[27]
+	mi := &file_clustarr_v1_imports_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2578,7 +2645,7 @@ func (x *UnmatchedFile) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UnmatchedFile.ProtoReflect.Descriptor instead.
 func (*UnmatchedFile) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_imports_proto_rawDescGZIP(), []int{27}
+	return file_clustarr_v1_imports_proto_rawDescGZIP(), []int{28}
 }
 
 func (x *UnmatchedFile) GetPath() string {
@@ -2637,7 +2704,7 @@ type LibraryScan struct {
 
 func (x *LibraryScan) Reset() {
 	*x = LibraryScan{}
-	mi := &file_clustarr_v1_imports_proto_msgTypes[28]
+	mi := &file_clustarr_v1_imports_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2649,7 +2716,7 @@ func (x *LibraryScan) String() string {
 func (*LibraryScan) ProtoMessage() {}
 
 func (x *LibraryScan) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_imports_proto_msgTypes[28]
+	mi := &file_clustarr_v1_imports_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2662,7 +2729,7 @@ func (x *LibraryScan) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LibraryScan.ProtoReflect.Descriptor instead.
 func (*LibraryScan) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_imports_proto_rawDescGZIP(), []int{28}
+	return file_clustarr_v1_imports_proto_rawDescGZIP(), []int{29}
 }
 
 func (x *LibraryScan) GetId() string {
@@ -2755,7 +2822,7 @@ type LibraryScanState struct {
 
 func (x *LibraryScanState) Reset() {
 	*x = LibraryScanState{}
-	mi := &file_clustarr_v1_imports_proto_msgTypes[29]
+	mi := &file_clustarr_v1_imports_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2767,7 +2834,7 @@ func (x *LibraryScanState) String() string {
 func (*LibraryScanState) ProtoMessage() {}
 
 func (x *LibraryScanState) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_imports_proto_msgTypes[29]
+	mi := &file_clustarr_v1_imports_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2780,7 +2847,7 @@ func (x *LibraryScanState) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LibraryScanState.ProtoReflect.Descriptor instead.
 func (*LibraryScanState) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_imports_proto_rawDescGZIP(), []int{29}
+	return file_clustarr_v1_imports_proto_rawDescGZIP(), []int{30}
 }
 
 func (x *LibraryScanState) GetPhase() ScanPhase {
@@ -2876,7 +2943,7 @@ type GetImportListRequest struct {
 
 func (x *GetImportListRequest) Reset() {
 	*x = GetImportListRequest{}
-	mi := &file_clustarr_v1_imports_proto_msgTypes[30]
+	mi := &file_clustarr_v1_imports_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2888,7 +2955,7 @@ func (x *GetImportListRequest) String() string {
 func (*GetImportListRequest) ProtoMessage() {}
 
 func (x *GetImportListRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_imports_proto_msgTypes[30]
+	mi := &file_clustarr_v1_imports_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2901,7 +2968,7 @@ func (x *GetImportListRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetImportListRequest.ProtoReflect.Descriptor instead.
 func (*GetImportListRequest) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_imports_proto_rawDescGZIP(), []int{30}
+	return file_clustarr_v1_imports_proto_rawDescGZIP(), []int{31}
 }
 
 func (x *GetImportListRequest) GetId() string {
@@ -2921,7 +2988,7 @@ type ListImportListsRequest struct {
 
 func (x *ListImportListsRequest) Reset() {
 	*x = ListImportListsRequest{}
-	mi := &file_clustarr_v1_imports_proto_msgTypes[31]
+	mi := &file_clustarr_v1_imports_proto_msgTypes[32]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2933,7 +3000,7 @@ func (x *ListImportListsRequest) String() string {
 func (*ListImportListsRequest) ProtoMessage() {}
 
 func (x *ListImportListsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_imports_proto_msgTypes[31]
+	mi := &file_clustarr_v1_imports_proto_msgTypes[32]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2946,7 +3013,7 @@ func (x *ListImportListsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListImportListsRequest.ProtoReflect.Descriptor instead.
 func (*ListImportListsRequest) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_imports_proto_rawDescGZIP(), []int{31}
+	return file_clustarr_v1_imports_proto_rawDescGZIP(), []int{32}
 }
 
 func (x *ListImportListsRequest) GetPageSize() int32 {
@@ -2973,7 +3040,7 @@ type ListImportListsResponse struct {
 
 func (x *ListImportListsResponse) Reset() {
 	*x = ListImportListsResponse{}
-	mi := &file_clustarr_v1_imports_proto_msgTypes[32]
+	mi := &file_clustarr_v1_imports_proto_msgTypes[33]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2985,7 +3052,7 @@ func (x *ListImportListsResponse) String() string {
 func (*ListImportListsResponse) ProtoMessage() {}
 
 func (x *ListImportListsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_imports_proto_msgTypes[32]
+	mi := &file_clustarr_v1_imports_proto_msgTypes[33]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2998,7 +3065,7 @@ func (x *ListImportListsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListImportListsResponse.ProtoReflect.Descriptor instead.
 func (*ListImportListsResponse) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_imports_proto_rawDescGZIP(), []int{32}
+	return file_clustarr_v1_imports_proto_rawDescGZIP(), []int{33}
 }
 
 func (x *ListImportListsResponse) GetImportLists() []*ImportList {
@@ -3028,7 +3095,7 @@ type CreateImportListRequest struct {
 
 func (x *CreateImportListRequest) Reset() {
 	*x = CreateImportListRequest{}
-	mi := &file_clustarr_v1_imports_proto_msgTypes[33]
+	mi := &file_clustarr_v1_imports_proto_msgTypes[34]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3040,7 +3107,7 @@ func (x *CreateImportListRequest) String() string {
 func (*CreateImportListRequest) ProtoMessage() {}
 
 func (x *CreateImportListRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_imports_proto_msgTypes[33]
+	mi := &file_clustarr_v1_imports_proto_msgTypes[34]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3053,7 +3120,7 @@ func (x *CreateImportListRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateImportListRequest.ProtoReflect.Descriptor instead.
 func (*CreateImportListRequest) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_imports_proto_rawDescGZIP(), []int{33}
+	return file_clustarr_v1_imports_proto_rawDescGZIP(), []int{34}
 }
 
 func (x *CreateImportListRequest) GetImportList() *ImportList {
@@ -3089,7 +3156,7 @@ type UpdateImportListRequest struct {
 
 func (x *UpdateImportListRequest) Reset() {
 	*x = UpdateImportListRequest{}
-	mi := &file_clustarr_v1_imports_proto_msgTypes[34]
+	mi := &file_clustarr_v1_imports_proto_msgTypes[35]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3101,7 +3168,7 @@ func (x *UpdateImportListRequest) String() string {
 func (*UpdateImportListRequest) ProtoMessage() {}
 
 func (x *UpdateImportListRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_imports_proto_msgTypes[34]
+	mi := &file_clustarr_v1_imports_proto_msgTypes[35]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3114,7 +3181,7 @@ func (x *UpdateImportListRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateImportListRequest.ProtoReflect.Descriptor instead.
 func (*UpdateImportListRequest) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_imports_proto_rawDescGZIP(), []int{34}
+	return file_clustarr_v1_imports_proto_rawDescGZIP(), []int{35}
 }
 
 func (x *UpdateImportListRequest) GetImportList() *ImportList {
@@ -3147,7 +3214,7 @@ type DeleteImportListRequest struct {
 
 func (x *DeleteImportListRequest) Reset() {
 	*x = DeleteImportListRequest{}
-	mi := &file_clustarr_v1_imports_proto_msgTypes[35]
+	mi := &file_clustarr_v1_imports_proto_msgTypes[36]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3159,7 +3226,7 @@ func (x *DeleteImportListRequest) String() string {
 func (*DeleteImportListRequest) ProtoMessage() {}
 
 func (x *DeleteImportListRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_imports_proto_msgTypes[35]
+	mi := &file_clustarr_v1_imports_proto_msgTypes[36]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3172,7 +3239,7 @@ func (x *DeleteImportListRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteImportListRequest.ProtoReflect.Descriptor instead.
 func (*DeleteImportListRequest) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_imports_proto_rawDescGZIP(), []int{35}
+	return file_clustarr_v1_imports_proto_rawDescGZIP(), []int{36}
 }
 
 func (x *DeleteImportListRequest) GetId() string {
@@ -3190,7 +3257,7 @@ type DeleteImportListResponse struct {
 
 func (x *DeleteImportListResponse) Reset() {
 	*x = DeleteImportListResponse{}
-	mi := &file_clustarr_v1_imports_proto_msgTypes[36]
+	mi := &file_clustarr_v1_imports_proto_msgTypes[37]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3202,7 +3269,7 @@ func (x *DeleteImportListResponse) String() string {
 func (*DeleteImportListResponse) ProtoMessage() {}
 
 func (x *DeleteImportListResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_imports_proto_msgTypes[36]
+	mi := &file_clustarr_v1_imports_proto_msgTypes[37]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3215,7 +3282,7 @@ func (x *DeleteImportListResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteImportListResponse.ProtoReflect.Descriptor instead.
 func (*DeleteImportListResponse) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_imports_proto_rawDescGZIP(), []int{36}
+	return file_clustarr_v1_imports_proto_rawDescGZIP(), []int{37}
 }
 
 type GetImportExclusionRequest struct {
@@ -3227,7 +3294,7 @@ type GetImportExclusionRequest struct {
 
 func (x *GetImportExclusionRequest) Reset() {
 	*x = GetImportExclusionRequest{}
-	mi := &file_clustarr_v1_imports_proto_msgTypes[37]
+	mi := &file_clustarr_v1_imports_proto_msgTypes[38]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3239,7 +3306,7 @@ func (x *GetImportExclusionRequest) String() string {
 func (*GetImportExclusionRequest) ProtoMessage() {}
 
 func (x *GetImportExclusionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_imports_proto_msgTypes[37]
+	mi := &file_clustarr_v1_imports_proto_msgTypes[38]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3252,7 +3319,7 @@ func (x *GetImportExclusionRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetImportExclusionRequest.ProtoReflect.Descriptor instead.
 func (*GetImportExclusionRequest) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_imports_proto_rawDescGZIP(), []int{37}
+	return file_clustarr_v1_imports_proto_rawDescGZIP(), []int{38}
 }
 
 func (x *GetImportExclusionRequest) GetId() string {
@@ -3272,7 +3339,7 @@ type ListImportExclusionsRequest struct {
 
 func (x *ListImportExclusionsRequest) Reset() {
 	*x = ListImportExclusionsRequest{}
-	mi := &file_clustarr_v1_imports_proto_msgTypes[38]
+	mi := &file_clustarr_v1_imports_proto_msgTypes[39]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3284,7 +3351,7 @@ func (x *ListImportExclusionsRequest) String() string {
 func (*ListImportExclusionsRequest) ProtoMessage() {}
 
 func (x *ListImportExclusionsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_imports_proto_msgTypes[38]
+	mi := &file_clustarr_v1_imports_proto_msgTypes[39]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3297,7 +3364,7 @@ func (x *ListImportExclusionsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListImportExclusionsRequest.ProtoReflect.Descriptor instead.
 func (*ListImportExclusionsRequest) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_imports_proto_rawDescGZIP(), []int{38}
+	return file_clustarr_v1_imports_proto_rawDescGZIP(), []int{39}
 }
 
 func (x *ListImportExclusionsRequest) GetPageSize() int32 {
@@ -3324,7 +3391,7 @@ type ListImportExclusionsResponse struct {
 
 func (x *ListImportExclusionsResponse) Reset() {
 	*x = ListImportExclusionsResponse{}
-	mi := &file_clustarr_v1_imports_proto_msgTypes[39]
+	mi := &file_clustarr_v1_imports_proto_msgTypes[40]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3336,7 +3403,7 @@ func (x *ListImportExclusionsResponse) String() string {
 func (*ListImportExclusionsResponse) ProtoMessage() {}
 
 func (x *ListImportExclusionsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_imports_proto_msgTypes[39]
+	mi := &file_clustarr_v1_imports_proto_msgTypes[40]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3349,7 +3416,7 @@ func (x *ListImportExclusionsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListImportExclusionsResponse.ProtoReflect.Descriptor instead.
 func (*ListImportExclusionsResponse) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_imports_proto_rawDescGZIP(), []int{39}
+	return file_clustarr_v1_imports_proto_rawDescGZIP(), []int{40}
 }
 
 func (x *ListImportExclusionsResponse) GetImportExclusions() []*ImportExclusion {
@@ -3376,7 +3443,7 @@ type CreateImportExclusionRequest struct {
 
 func (x *CreateImportExclusionRequest) Reset() {
 	*x = CreateImportExclusionRequest{}
-	mi := &file_clustarr_v1_imports_proto_msgTypes[40]
+	mi := &file_clustarr_v1_imports_proto_msgTypes[41]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3388,7 +3455,7 @@ func (x *CreateImportExclusionRequest) String() string {
 func (*CreateImportExclusionRequest) ProtoMessage() {}
 
 func (x *CreateImportExclusionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_imports_proto_msgTypes[40]
+	mi := &file_clustarr_v1_imports_proto_msgTypes[41]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3401,7 +3468,7 @@ func (x *CreateImportExclusionRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateImportExclusionRequest.ProtoReflect.Descriptor instead.
 func (*CreateImportExclusionRequest) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_imports_proto_rawDescGZIP(), []int{40}
+	return file_clustarr_v1_imports_proto_rawDescGZIP(), []int{41}
 }
 
 func (x *CreateImportExclusionRequest) GetImportExclusion() *ImportExclusion {
@@ -3427,7 +3494,7 @@ type UpdateImportExclusionRequest struct {
 
 func (x *UpdateImportExclusionRequest) Reset() {
 	*x = UpdateImportExclusionRequest{}
-	mi := &file_clustarr_v1_imports_proto_msgTypes[41]
+	mi := &file_clustarr_v1_imports_proto_msgTypes[42]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3439,7 +3506,7 @@ func (x *UpdateImportExclusionRequest) String() string {
 func (*UpdateImportExclusionRequest) ProtoMessage() {}
 
 func (x *UpdateImportExclusionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_imports_proto_msgTypes[41]
+	mi := &file_clustarr_v1_imports_proto_msgTypes[42]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3452,7 +3519,7 @@ func (x *UpdateImportExclusionRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateImportExclusionRequest.ProtoReflect.Descriptor instead.
 func (*UpdateImportExclusionRequest) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_imports_proto_rawDescGZIP(), []int{41}
+	return file_clustarr_v1_imports_proto_rawDescGZIP(), []int{42}
 }
 
 func (x *UpdateImportExclusionRequest) GetImportExclusion() *ImportExclusion {
@@ -3478,7 +3545,7 @@ type DeleteImportExclusionRequest struct {
 
 func (x *DeleteImportExclusionRequest) Reset() {
 	*x = DeleteImportExclusionRequest{}
-	mi := &file_clustarr_v1_imports_proto_msgTypes[42]
+	mi := &file_clustarr_v1_imports_proto_msgTypes[43]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3490,7 +3557,7 @@ func (x *DeleteImportExclusionRequest) String() string {
 func (*DeleteImportExclusionRequest) ProtoMessage() {}
 
 func (x *DeleteImportExclusionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_imports_proto_msgTypes[42]
+	mi := &file_clustarr_v1_imports_proto_msgTypes[43]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3503,7 +3570,7 @@ func (x *DeleteImportExclusionRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteImportExclusionRequest.ProtoReflect.Descriptor instead.
 func (*DeleteImportExclusionRequest) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_imports_proto_rawDescGZIP(), []int{42}
+	return file_clustarr_v1_imports_proto_rawDescGZIP(), []int{43}
 }
 
 func (x *DeleteImportExclusionRequest) GetId() string {
@@ -3521,7 +3588,7 @@ type DeleteImportExclusionResponse struct {
 
 func (x *DeleteImportExclusionResponse) Reset() {
 	*x = DeleteImportExclusionResponse{}
-	mi := &file_clustarr_v1_imports_proto_msgTypes[43]
+	mi := &file_clustarr_v1_imports_proto_msgTypes[44]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3533,7 +3600,7 @@ func (x *DeleteImportExclusionResponse) String() string {
 func (*DeleteImportExclusionResponse) ProtoMessage() {}
 
 func (x *DeleteImportExclusionResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_imports_proto_msgTypes[43]
+	mi := &file_clustarr_v1_imports_proto_msgTypes[44]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3546,7 +3613,7 @@ func (x *DeleteImportExclusionResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteImportExclusionResponse.ProtoReflect.Descriptor instead.
 func (*DeleteImportExclusionResponse) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_imports_proto_rawDescGZIP(), []int{43}
+	return file_clustarr_v1_imports_proto_rawDescGZIP(), []int{44}
 }
 
 type GetBacklogSearchRequest struct {
@@ -3558,7 +3625,7 @@ type GetBacklogSearchRequest struct {
 
 func (x *GetBacklogSearchRequest) Reset() {
 	*x = GetBacklogSearchRequest{}
-	mi := &file_clustarr_v1_imports_proto_msgTypes[44]
+	mi := &file_clustarr_v1_imports_proto_msgTypes[45]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3570,7 +3637,7 @@ func (x *GetBacklogSearchRequest) String() string {
 func (*GetBacklogSearchRequest) ProtoMessage() {}
 
 func (x *GetBacklogSearchRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_imports_proto_msgTypes[44]
+	mi := &file_clustarr_v1_imports_proto_msgTypes[45]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3583,7 +3650,7 @@ func (x *GetBacklogSearchRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetBacklogSearchRequest.ProtoReflect.Descriptor instead.
 func (*GetBacklogSearchRequest) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_imports_proto_rawDescGZIP(), []int{44}
+	return file_clustarr_v1_imports_proto_rawDescGZIP(), []int{45}
 }
 
 func (x *GetBacklogSearchRequest) GetId() string {
@@ -3603,7 +3670,7 @@ type ListBacklogSearchesRequest struct {
 
 func (x *ListBacklogSearchesRequest) Reset() {
 	*x = ListBacklogSearchesRequest{}
-	mi := &file_clustarr_v1_imports_proto_msgTypes[45]
+	mi := &file_clustarr_v1_imports_proto_msgTypes[46]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3615,7 +3682,7 @@ func (x *ListBacklogSearchesRequest) String() string {
 func (*ListBacklogSearchesRequest) ProtoMessage() {}
 
 func (x *ListBacklogSearchesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_imports_proto_msgTypes[45]
+	mi := &file_clustarr_v1_imports_proto_msgTypes[46]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3628,7 +3695,7 @@ func (x *ListBacklogSearchesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListBacklogSearchesRequest.ProtoReflect.Descriptor instead.
 func (*ListBacklogSearchesRequest) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_imports_proto_rawDescGZIP(), []int{45}
+	return file_clustarr_v1_imports_proto_rawDescGZIP(), []int{46}
 }
 
 func (x *ListBacklogSearchesRequest) GetPageSize() int32 {
@@ -3655,7 +3722,7 @@ type ListBacklogSearchesResponse struct {
 
 func (x *ListBacklogSearchesResponse) Reset() {
 	*x = ListBacklogSearchesResponse{}
-	mi := &file_clustarr_v1_imports_proto_msgTypes[46]
+	mi := &file_clustarr_v1_imports_proto_msgTypes[47]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3667,7 +3734,7 @@ func (x *ListBacklogSearchesResponse) String() string {
 func (*ListBacklogSearchesResponse) ProtoMessage() {}
 
 func (x *ListBacklogSearchesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_imports_proto_msgTypes[46]
+	mi := &file_clustarr_v1_imports_proto_msgTypes[47]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3680,7 +3747,7 @@ func (x *ListBacklogSearchesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListBacklogSearchesResponse.ProtoReflect.Descriptor instead.
 func (*ListBacklogSearchesResponse) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_imports_proto_rawDescGZIP(), []int{46}
+	return file_clustarr_v1_imports_proto_rawDescGZIP(), []int{47}
 }
 
 func (x *ListBacklogSearchesResponse) GetBacklogSearches() []*BacklogSearch {
@@ -3707,7 +3774,7 @@ type CreateBacklogSearchRequest struct {
 
 func (x *CreateBacklogSearchRequest) Reset() {
 	*x = CreateBacklogSearchRequest{}
-	mi := &file_clustarr_v1_imports_proto_msgTypes[47]
+	mi := &file_clustarr_v1_imports_proto_msgTypes[48]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3719,7 +3786,7 @@ func (x *CreateBacklogSearchRequest) String() string {
 func (*CreateBacklogSearchRequest) ProtoMessage() {}
 
 func (x *CreateBacklogSearchRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_imports_proto_msgTypes[47]
+	mi := &file_clustarr_v1_imports_proto_msgTypes[48]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3732,7 +3799,7 @@ func (x *CreateBacklogSearchRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateBacklogSearchRequest.ProtoReflect.Descriptor instead.
 func (*CreateBacklogSearchRequest) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_imports_proto_rawDescGZIP(), []int{47}
+	return file_clustarr_v1_imports_proto_rawDescGZIP(), []int{48}
 }
 
 func (x *CreateBacklogSearchRequest) GetBacklogSearch() *BacklogSearch {
@@ -3758,7 +3825,7 @@ type UpdateBacklogSearchRequest struct {
 
 func (x *UpdateBacklogSearchRequest) Reset() {
 	*x = UpdateBacklogSearchRequest{}
-	mi := &file_clustarr_v1_imports_proto_msgTypes[48]
+	mi := &file_clustarr_v1_imports_proto_msgTypes[49]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3770,7 +3837,7 @@ func (x *UpdateBacklogSearchRequest) String() string {
 func (*UpdateBacklogSearchRequest) ProtoMessage() {}
 
 func (x *UpdateBacklogSearchRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_imports_proto_msgTypes[48]
+	mi := &file_clustarr_v1_imports_proto_msgTypes[49]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3783,7 +3850,7 @@ func (x *UpdateBacklogSearchRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateBacklogSearchRequest.ProtoReflect.Descriptor instead.
 func (*UpdateBacklogSearchRequest) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_imports_proto_rawDescGZIP(), []int{48}
+	return file_clustarr_v1_imports_proto_rawDescGZIP(), []int{49}
 }
 
 func (x *UpdateBacklogSearchRequest) GetBacklogSearch() *BacklogSearch {
@@ -3809,7 +3876,7 @@ type DeleteBacklogSearchRequest struct {
 
 func (x *DeleteBacklogSearchRequest) Reset() {
 	*x = DeleteBacklogSearchRequest{}
-	mi := &file_clustarr_v1_imports_proto_msgTypes[49]
+	mi := &file_clustarr_v1_imports_proto_msgTypes[50]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3821,7 +3888,7 @@ func (x *DeleteBacklogSearchRequest) String() string {
 func (*DeleteBacklogSearchRequest) ProtoMessage() {}
 
 func (x *DeleteBacklogSearchRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_imports_proto_msgTypes[49]
+	mi := &file_clustarr_v1_imports_proto_msgTypes[50]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3834,7 +3901,7 @@ func (x *DeleteBacklogSearchRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteBacklogSearchRequest.ProtoReflect.Descriptor instead.
 func (*DeleteBacklogSearchRequest) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_imports_proto_rawDescGZIP(), []int{49}
+	return file_clustarr_v1_imports_proto_rawDescGZIP(), []int{50}
 }
 
 func (x *DeleteBacklogSearchRequest) GetId() string {
@@ -3852,7 +3919,7 @@ type DeleteBacklogSearchResponse struct {
 
 func (x *DeleteBacklogSearchResponse) Reset() {
 	*x = DeleteBacklogSearchResponse{}
-	mi := &file_clustarr_v1_imports_proto_msgTypes[50]
+	mi := &file_clustarr_v1_imports_proto_msgTypes[51]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3864,7 +3931,7 @@ func (x *DeleteBacklogSearchResponse) String() string {
 func (*DeleteBacklogSearchResponse) ProtoMessage() {}
 
 func (x *DeleteBacklogSearchResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_imports_proto_msgTypes[50]
+	mi := &file_clustarr_v1_imports_proto_msgTypes[51]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3877,7 +3944,7 @@ func (x *DeleteBacklogSearchResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteBacklogSearchResponse.ProtoReflect.Descriptor instead.
 func (*DeleteBacklogSearchResponse) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_imports_proto_rawDescGZIP(), []int{50}
+	return file_clustarr_v1_imports_proto_rawDescGZIP(), []int{51}
 }
 
 type GetLibraryScanRequest struct {
@@ -3889,7 +3956,7 @@ type GetLibraryScanRequest struct {
 
 func (x *GetLibraryScanRequest) Reset() {
 	*x = GetLibraryScanRequest{}
-	mi := &file_clustarr_v1_imports_proto_msgTypes[51]
+	mi := &file_clustarr_v1_imports_proto_msgTypes[52]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3901,7 +3968,7 @@ func (x *GetLibraryScanRequest) String() string {
 func (*GetLibraryScanRequest) ProtoMessage() {}
 
 func (x *GetLibraryScanRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_imports_proto_msgTypes[51]
+	mi := &file_clustarr_v1_imports_proto_msgTypes[52]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3914,7 +3981,7 @@ func (x *GetLibraryScanRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetLibraryScanRequest.ProtoReflect.Descriptor instead.
 func (*GetLibraryScanRequest) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_imports_proto_rawDescGZIP(), []int{51}
+	return file_clustarr_v1_imports_proto_rawDescGZIP(), []int{52}
 }
 
 func (x *GetLibraryScanRequest) GetId() string {
@@ -3936,7 +4003,7 @@ type ListLibraryScansRequest struct {
 
 func (x *ListLibraryScansRequest) Reset() {
 	*x = ListLibraryScansRequest{}
-	mi := &file_clustarr_v1_imports_proto_msgTypes[52]
+	mi := &file_clustarr_v1_imports_proto_msgTypes[53]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3948,7 +4015,7 @@ func (x *ListLibraryScansRequest) String() string {
 func (*ListLibraryScansRequest) ProtoMessage() {}
 
 func (x *ListLibraryScansRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_imports_proto_msgTypes[52]
+	mi := &file_clustarr_v1_imports_proto_msgTypes[53]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3961,7 +4028,7 @@ func (x *ListLibraryScansRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListLibraryScansRequest.ProtoReflect.Descriptor instead.
 func (*ListLibraryScansRequest) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_imports_proto_rawDescGZIP(), []int{52}
+	return file_clustarr_v1_imports_proto_rawDescGZIP(), []int{53}
 }
 
 func (x *ListLibraryScansRequest) GetPageSize() int32 {
@@ -3995,7 +4062,7 @@ type ListLibraryScansResponse struct {
 
 func (x *ListLibraryScansResponse) Reset() {
 	*x = ListLibraryScansResponse{}
-	mi := &file_clustarr_v1_imports_proto_msgTypes[53]
+	mi := &file_clustarr_v1_imports_proto_msgTypes[54]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4007,7 +4074,7 @@ func (x *ListLibraryScansResponse) String() string {
 func (*ListLibraryScansResponse) ProtoMessage() {}
 
 func (x *ListLibraryScansResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_imports_proto_msgTypes[53]
+	mi := &file_clustarr_v1_imports_proto_msgTypes[54]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4020,7 +4087,7 @@ func (x *ListLibraryScansResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListLibraryScansResponse.ProtoReflect.Descriptor instead.
 func (*ListLibraryScansResponse) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_imports_proto_rawDescGZIP(), []int{53}
+	return file_clustarr_v1_imports_proto_rawDescGZIP(), []int{54}
 }
 
 func (x *ListLibraryScansResponse) GetLibraryScans() []*LibraryScan {
@@ -4046,7 +4113,7 @@ type DeleteLibraryScanRequest struct {
 
 func (x *DeleteLibraryScanRequest) Reset() {
 	*x = DeleteLibraryScanRequest{}
-	mi := &file_clustarr_v1_imports_proto_msgTypes[54]
+	mi := &file_clustarr_v1_imports_proto_msgTypes[55]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4058,7 +4125,7 @@ func (x *DeleteLibraryScanRequest) String() string {
 func (*DeleteLibraryScanRequest) ProtoMessage() {}
 
 func (x *DeleteLibraryScanRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_imports_proto_msgTypes[54]
+	mi := &file_clustarr_v1_imports_proto_msgTypes[55]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4071,7 +4138,7 @@ func (x *DeleteLibraryScanRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteLibraryScanRequest.ProtoReflect.Descriptor instead.
 func (*DeleteLibraryScanRequest) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_imports_proto_rawDescGZIP(), []int{54}
+	return file_clustarr_v1_imports_proto_rawDescGZIP(), []int{55}
 }
 
 func (x *DeleteLibraryScanRequest) GetId() string {
@@ -4089,7 +4156,7 @@ type DeleteLibraryScanResponse struct {
 
 func (x *DeleteLibraryScanResponse) Reset() {
 	*x = DeleteLibraryScanResponse{}
-	mi := &file_clustarr_v1_imports_proto_msgTypes[55]
+	mi := &file_clustarr_v1_imports_proto_msgTypes[56]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4101,7 +4168,7 @@ func (x *DeleteLibraryScanResponse) String() string {
 func (*DeleteLibraryScanResponse) ProtoMessage() {}
 
 func (x *DeleteLibraryScanResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_clustarr_v1_imports_proto_msgTypes[55]
+	mi := &file_clustarr_v1_imports_proto_msgTypes[56]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4114,7 +4181,7 @@ func (x *DeleteLibraryScanResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteLibraryScanResponse.ProtoReflect.Descriptor instead.
 func (*DeleteLibraryScanResponse) Descriptor() ([]byte, []int) {
-	return file_clustarr_v1_imports_proto_rawDescGZIP(), []int{55}
+	return file_clustarr_v1_imports_proto_rawDescGZIP(), []int{56}
 }
 
 var File_clustarr_v1_imports_proto protoreflect.FileDescriptor
@@ -4155,7 +4222,10 @@ const file_clustarr_v1_imports_proto_rawDesc = "" +
 	"\x0eignore_history\x18\x04 \x01(\bR\rignoreHistory\x12\x14\n" +
 	"\x05limit\x18\x05 \x01(\x05R\x05limit\x12\x10\n" +
 	"\x03url\x18\x06 \x01(\tR\x03url\x12\x14\n" +
-	"\x05model\x18\a \x01(\tR\x05model\"\x83\x01\n" +
+	"\x05model\x18\a \x01(\tR\x05model\"B\n" +
+	"\x0fRecommendedList\x12\x12\n" +
+	"\x04user\x18\x01 \x01(\tR\x04user\x12\x1b\n" +
+	"\tmin_score\x18\x02 \x01(\x05R\bminScore\"\x83\x01\n" +
 	"\x14ImportListCollection\x12\x14\n" +
 	"\x05title\x18\x01 \x01(\tR\x05title\x12\x18\n" +
 	"\asummary\x18\x02 \x01(\tR\asummary\x12;\n" +
@@ -4212,7 +4282,7 @@ const file_clustarr_v1_imports_proto_rawDesc = "" +
 	"\x10verification_url\x18\x03 \x01(\tR\x0fverificationUrl\x129\n" +
 	"\n" +
 	"expires_at\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\texpiresAt\x12D\n" +
-	"\x10token_expires_at\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampR\x0etokenExpiresAt\"\x8c\t\n" +
+	"\x10token_expires_at\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampR\x0etokenExpiresAt\"\xcc\t\n" +
 	"\n" +
 	"ImportList\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
@@ -4241,7 +4311,8 @@ const file_clustarr_v1_imports_proto_rawDesc = "" +
 	"\x03llm\x18\x14 \x01(\v2\x14.clustarr.v1.LlmListR\x03llm\x12A\n" +
 	"\n" +
 	"collection\x18\x15 \x01(\v2!.clustarr.v1.ImportListCollectionR\n" +
-	"collection\x122\n" +
+	"collection\x12>\n" +
+	"\vrecommended\x18\x16 \x01(\v2\x1c.clustarr.v1.RecommendedListR\vrecommended\x122\n" +
 	"\x05state\x18( \x01(\v2\x1c.clustarr.v1.ImportListStateR\x05state\x129\n" +
 	"\n" +
 	"created_at\x182 \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\x12\x18\n" +
@@ -4543,7 +4614,7 @@ func file_clustarr_v1_imports_proto_rawDescGZIP() []byte {
 }
 
 var file_clustarr_v1_imports_proto_enumTypes = make([]protoimpl.EnumInfo, 8)
-var file_clustarr_v1_imports_proto_msgTypes = make([]protoimpl.MessageInfo, 60)
+var file_clustarr_v1_imports_proto_msgTypes = make([]protoimpl.MessageInfo, 61)
 var file_clustarr_v1_imports_proto_goTypes = []any{
 	(SyncLevel)(0),                        // 0: clustarr.v1.SyncLevel
 	(TraktListType)(0),                    // 1: clustarr.v1.TraktListType
@@ -4562,84 +4633,85 @@ var file_clustarr_v1_imports_proto_goTypes = []any{
 	(*CustomList)(nil),                    // 14: clustarr.v1.CustomList
 	(*LetterboxdList)(nil),                // 15: clustarr.v1.LetterboxdList
 	(*LlmList)(nil),                       // 16: clustarr.v1.LlmList
-	(*ImportListCollection)(nil),          // 17: clustarr.v1.ImportListCollection
-	(*AppList)(nil),                       // 18: clustarr.v1.AppList
-	(*ImportListDefaults)(nil),            // 19: clustarr.v1.ImportListDefaults
-	(*ImportListLibrary)(nil),             // 20: clustarr.v1.ImportListLibrary
-	(*ImportListLibraries)(nil),           // 21: clustarr.v1.ImportListLibraries
-	(*ListedMetadata)(nil),                // 22: clustarr.v1.ListedMetadata
-	(*DeviceAuth)(nil),                    // 23: clustarr.v1.DeviceAuth
-	(*ImportList)(nil),                    // 24: clustarr.v1.ImportList
-	(*ImportListState)(nil),               // 25: clustarr.v1.ImportListState
-	(*ImportExclusion)(nil),               // 26: clustarr.v1.ImportExclusion
-	(*ImportExclusionState)(nil),          // 27: clustarr.v1.ImportExclusionState
-	(*BacklogQueue)(nil),                  // 28: clustarr.v1.BacklogQueue
-	(*BacklogSearch)(nil),                 // 29: clustarr.v1.BacklogSearch
-	(*BacklogQueueState)(nil),             // 30: clustarr.v1.BacklogQueueState
-	(*BacklogSearchUnit)(nil),             // 31: clustarr.v1.BacklogSearchUnit
-	(*BacklogIndexer)(nil),                // 32: clustarr.v1.BacklogIndexer
-	(*BacklogSearchState)(nil),            // 33: clustarr.v1.BacklogSearchState
-	(*RenamedFile)(nil),                   // 34: clustarr.v1.RenamedFile
-	(*UnmatchedFile)(nil),                 // 35: clustarr.v1.UnmatchedFile
-	(*LibraryScan)(nil),                   // 36: clustarr.v1.LibraryScan
-	(*LibraryScanState)(nil),              // 37: clustarr.v1.LibraryScanState
-	(*GetImportListRequest)(nil),          // 38: clustarr.v1.GetImportListRequest
-	(*ListImportListsRequest)(nil),        // 39: clustarr.v1.ListImportListsRequest
-	(*ListImportListsResponse)(nil),       // 40: clustarr.v1.ListImportListsResponse
-	(*CreateImportListRequest)(nil),       // 41: clustarr.v1.CreateImportListRequest
-	(*UpdateImportListRequest)(nil),       // 42: clustarr.v1.UpdateImportListRequest
-	(*DeleteImportListRequest)(nil),       // 43: clustarr.v1.DeleteImportListRequest
-	(*DeleteImportListResponse)(nil),      // 44: clustarr.v1.DeleteImportListResponse
-	(*GetImportExclusionRequest)(nil),     // 45: clustarr.v1.GetImportExclusionRequest
-	(*ListImportExclusionsRequest)(nil),   // 46: clustarr.v1.ListImportExclusionsRequest
-	(*ListImportExclusionsResponse)(nil),  // 47: clustarr.v1.ListImportExclusionsResponse
-	(*CreateImportExclusionRequest)(nil),  // 48: clustarr.v1.CreateImportExclusionRequest
-	(*UpdateImportExclusionRequest)(nil),  // 49: clustarr.v1.UpdateImportExclusionRequest
-	(*DeleteImportExclusionRequest)(nil),  // 50: clustarr.v1.DeleteImportExclusionRequest
-	(*DeleteImportExclusionResponse)(nil), // 51: clustarr.v1.DeleteImportExclusionResponse
-	(*GetBacklogSearchRequest)(nil),       // 52: clustarr.v1.GetBacklogSearchRequest
-	(*ListBacklogSearchesRequest)(nil),    // 53: clustarr.v1.ListBacklogSearchesRequest
-	(*ListBacklogSearchesResponse)(nil),   // 54: clustarr.v1.ListBacklogSearchesResponse
-	(*CreateBacklogSearchRequest)(nil),    // 55: clustarr.v1.CreateBacklogSearchRequest
-	(*UpdateBacklogSearchRequest)(nil),    // 56: clustarr.v1.UpdateBacklogSearchRequest
-	(*DeleteBacklogSearchRequest)(nil),    // 57: clustarr.v1.DeleteBacklogSearchRequest
-	(*DeleteBacklogSearchResponse)(nil),   // 58: clustarr.v1.DeleteBacklogSearchResponse
-	(*GetLibraryScanRequest)(nil),         // 59: clustarr.v1.GetLibraryScanRequest
-	(*ListLibraryScansRequest)(nil),       // 60: clustarr.v1.ListLibraryScansRequest
-	(*ListLibraryScansResponse)(nil),      // 61: clustarr.v1.ListLibraryScansResponse
-	(*DeleteLibraryScanRequest)(nil),      // 62: clustarr.v1.DeleteLibraryScanRequest
-	(*DeleteLibraryScanResponse)(nil),     // 63: clustarr.v1.DeleteLibraryScanResponse
-	nil,                                   // 64: clustarr.v1.TmdbList.DiscoverEntry
-	nil,                                   // 65: clustarr.v1.ListedMetadata.LabelsEntry
-	nil,                                   // 66: clustarr.v1.ListedMetadata.AnnotationsEntry
-	nil,                                   // 67: clustarr.v1.ImportExclusion.ExternalIdsEntry
-	(*PlexVisibility)(nil),                // 68: clustarr.v1.PlexVisibility
-	(MonitorNewItems)(0),                  // 69: clustarr.v1.MonitorNewItems
-	(MinimumAvailability)(0),              // 70: clustarr.v1.MinimumAvailability
-	(SeriesType)(0),                       // 71: clustarr.v1.SeriesType
-	(*timestamppb.Timestamp)(nil),         // 72: google.protobuf.Timestamp
-	(*durationpb.Duration)(nil),           // 73: google.protobuf.Duration
-	(*Condition)(nil),                     // 74: clustarr.v1.Condition
-	(MediaKind)(0),                        // 75: clustarr.v1.MediaKind
-	(*fieldmaskpb.FieldMask)(nil),         // 76: google.protobuf.FieldMask
+	(*RecommendedList)(nil),               // 17: clustarr.v1.RecommendedList
+	(*ImportListCollection)(nil),          // 18: clustarr.v1.ImportListCollection
+	(*AppList)(nil),                       // 19: clustarr.v1.AppList
+	(*ImportListDefaults)(nil),            // 20: clustarr.v1.ImportListDefaults
+	(*ImportListLibrary)(nil),             // 21: clustarr.v1.ImportListLibrary
+	(*ImportListLibraries)(nil),           // 22: clustarr.v1.ImportListLibraries
+	(*ListedMetadata)(nil),                // 23: clustarr.v1.ListedMetadata
+	(*DeviceAuth)(nil),                    // 24: clustarr.v1.DeviceAuth
+	(*ImportList)(nil),                    // 25: clustarr.v1.ImportList
+	(*ImportListState)(nil),               // 26: clustarr.v1.ImportListState
+	(*ImportExclusion)(nil),               // 27: clustarr.v1.ImportExclusion
+	(*ImportExclusionState)(nil),          // 28: clustarr.v1.ImportExclusionState
+	(*BacklogQueue)(nil),                  // 29: clustarr.v1.BacklogQueue
+	(*BacklogSearch)(nil),                 // 30: clustarr.v1.BacklogSearch
+	(*BacklogQueueState)(nil),             // 31: clustarr.v1.BacklogQueueState
+	(*BacklogSearchUnit)(nil),             // 32: clustarr.v1.BacklogSearchUnit
+	(*BacklogIndexer)(nil),                // 33: clustarr.v1.BacklogIndexer
+	(*BacklogSearchState)(nil),            // 34: clustarr.v1.BacklogSearchState
+	(*RenamedFile)(nil),                   // 35: clustarr.v1.RenamedFile
+	(*UnmatchedFile)(nil),                 // 36: clustarr.v1.UnmatchedFile
+	(*LibraryScan)(nil),                   // 37: clustarr.v1.LibraryScan
+	(*LibraryScanState)(nil),              // 38: clustarr.v1.LibraryScanState
+	(*GetImportListRequest)(nil),          // 39: clustarr.v1.GetImportListRequest
+	(*ListImportListsRequest)(nil),        // 40: clustarr.v1.ListImportListsRequest
+	(*ListImportListsResponse)(nil),       // 41: clustarr.v1.ListImportListsResponse
+	(*CreateImportListRequest)(nil),       // 42: clustarr.v1.CreateImportListRequest
+	(*UpdateImportListRequest)(nil),       // 43: clustarr.v1.UpdateImportListRequest
+	(*DeleteImportListRequest)(nil),       // 44: clustarr.v1.DeleteImportListRequest
+	(*DeleteImportListResponse)(nil),      // 45: clustarr.v1.DeleteImportListResponse
+	(*GetImportExclusionRequest)(nil),     // 46: clustarr.v1.GetImportExclusionRequest
+	(*ListImportExclusionsRequest)(nil),   // 47: clustarr.v1.ListImportExclusionsRequest
+	(*ListImportExclusionsResponse)(nil),  // 48: clustarr.v1.ListImportExclusionsResponse
+	(*CreateImportExclusionRequest)(nil),  // 49: clustarr.v1.CreateImportExclusionRequest
+	(*UpdateImportExclusionRequest)(nil),  // 50: clustarr.v1.UpdateImportExclusionRequest
+	(*DeleteImportExclusionRequest)(nil),  // 51: clustarr.v1.DeleteImportExclusionRequest
+	(*DeleteImportExclusionResponse)(nil), // 52: clustarr.v1.DeleteImportExclusionResponse
+	(*GetBacklogSearchRequest)(nil),       // 53: clustarr.v1.GetBacklogSearchRequest
+	(*ListBacklogSearchesRequest)(nil),    // 54: clustarr.v1.ListBacklogSearchesRequest
+	(*ListBacklogSearchesResponse)(nil),   // 55: clustarr.v1.ListBacklogSearchesResponse
+	(*CreateBacklogSearchRequest)(nil),    // 56: clustarr.v1.CreateBacklogSearchRequest
+	(*UpdateBacklogSearchRequest)(nil),    // 57: clustarr.v1.UpdateBacklogSearchRequest
+	(*DeleteBacklogSearchRequest)(nil),    // 58: clustarr.v1.DeleteBacklogSearchRequest
+	(*DeleteBacklogSearchResponse)(nil),   // 59: clustarr.v1.DeleteBacklogSearchResponse
+	(*GetLibraryScanRequest)(nil),         // 60: clustarr.v1.GetLibraryScanRequest
+	(*ListLibraryScansRequest)(nil),       // 61: clustarr.v1.ListLibraryScansRequest
+	(*ListLibraryScansResponse)(nil),      // 62: clustarr.v1.ListLibraryScansResponse
+	(*DeleteLibraryScanRequest)(nil),      // 63: clustarr.v1.DeleteLibraryScanRequest
+	(*DeleteLibraryScanResponse)(nil),     // 64: clustarr.v1.DeleteLibraryScanResponse
+	nil,                                   // 65: clustarr.v1.TmdbList.DiscoverEntry
+	nil,                                   // 66: clustarr.v1.ListedMetadata.LabelsEntry
+	nil,                                   // 67: clustarr.v1.ListedMetadata.AnnotationsEntry
+	nil,                                   // 68: clustarr.v1.ImportExclusion.ExternalIdsEntry
+	(*PlexVisibility)(nil),                // 69: clustarr.v1.PlexVisibility
+	(MonitorNewItems)(0),                  // 70: clustarr.v1.MonitorNewItems
+	(MinimumAvailability)(0),              // 71: clustarr.v1.MinimumAvailability
+	(SeriesType)(0),                       // 72: clustarr.v1.SeriesType
+	(*timestamppb.Timestamp)(nil),         // 73: google.protobuf.Timestamp
+	(*durationpb.Duration)(nil),           // 74: google.protobuf.Duration
+	(*Condition)(nil),                     // 75: clustarr.v1.Condition
+	(MediaKind)(0),                        // 76: clustarr.v1.MediaKind
+	(*fieldmaskpb.FieldMask)(nil),         // 77: google.protobuf.FieldMask
 }
 var file_clustarr_v1_imports_proto_depIdxs = []int32{
 	1,   // 0: clustarr.v1.TraktList.list_type:type_name -> clustarr.v1.TraktListType
-	64,  // 1: clustarr.v1.TmdbList.discover:type_name -> clustarr.v1.TmdbList.DiscoverEntry
+	65,  // 1: clustarr.v1.TmdbList.discover:type_name -> clustarr.v1.TmdbList.DiscoverEntry
 	2,   // 2: clustarr.v1.CustomList.format:type_name -> clustarr.v1.CustomListFormat
-	68,  // 3: clustarr.v1.ImportListCollection.visibility:type_name -> clustarr.v1.PlexVisibility
-	69,  // 4: clustarr.v1.ImportListDefaults.monitor_new_items:type_name -> clustarr.v1.MonitorNewItems
-	70,  // 5: clustarr.v1.ImportListDefaults.minimum_availability:type_name -> clustarr.v1.MinimumAvailability
-	71,  // 6: clustarr.v1.ImportListDefaults.series_type:type_name -> clustarr.v1.SeriesType
-	20,  // 7: clustarr.v1.ImportListLibraries.movies:type_name -> clustarr.v1.ImportListLibrary
-	20,  // 8: clustarr.v1.ImportListLibraries.tv:type_name -> clustarr.v1.ImportListLibrary
-	20,  // 9: clustarr.v1.ImportListLibraries.anime:type_name -> clustarr.v1.ImportListLibrary
-	65,  // 10: clustarr.v1.ListedMetadata.labels:type_name -> clustarr.v1.ListedMetadata.LabelsEntry
-	66,  // 11: clustarr.v1.ListedMetadata.annotations:type_name -> clustarr.v1.ListedMetadata.AnnotationsEntry
+	69,  // 3: clustarr.v1.ImportListCollection.visibility:type_name -> clustarr.v1.PlexVisibility
+	70,  // 4: clustarr.v1.ImportListDefaults.monitor_new_items:type_name -> clustarr.v1.MonitorNewItems
+	71,  // 5: clustarr.v1.ImportListDefaults.minimum_availability:type_name -> clustarr.v1.MinimumAvailability
+	72,  // 6: clustarr.v1.ImportListDefaults.series_type:type_name -> clustarr.v1.SeriesType
+	21,  // 7: clustarr.v1.ImportListLibraries.movies:type_name -> clustarr.v1.ImportListLibrary
+	21,  // 8: clustarr.v1.ImportListLibraries.tv:type_name -> clustarr.v1.ImportListLibrary
+	21,  // 9: clustarr.v1.ImportListLibraries.anime:type_name -> clustarr.v1.ImportListLibrary
+	66,  // 10: clustarr.v1.ListedMetadata.labels:type_name -> clustarr.v1.ListedMetadata.LabelsEntry
+	67,  // 11: clustarr.v1.ListedMetadata.annotations:type_name -> clustarr.v1.ListedMetadata.AnnotationsEntry
 	3,   // 12: clustarr.v1.DeviceAuth.state:type_name -> clustarr.v1.DeviceAuthState
-	72,  // 13: clustarr.v1.DeviceAuth.expires_at:type_name -> google.protobuf.Timestamp
-	72,  // 14: clustarr.v1.DeviceAuth.token_expires_at:type_name -> google.protobuf.Timestamp
-	73,  // 15: clustarr.v1.ImportList.refresh_interval:type_name -> google.protobuf.Duration
+	73,  // 13: clustarr.v1.DeviceAuth.expires_at:type_name -> google.protobuf.Timestamp
+	73,  // 14: clustarr.v1.DeviceAuth.token_expires_at:type_name -> google.protobuf.Timestamp
+	74,  // 15: clustarr.v1.ImportList.refresh_interval:type_name -> google.protobuf.Duration
 	8,   // 16: clustarr.v1.ImportList.trakt:type_name -> clustarr.v1.TraktList
 	9,   // 17: clustarr.v1.ImportList.plex:type_name -> clustarr.v1.PlexWatchlist
 	10,  // 18: clustarr.v1.ImportList.tmdb:type_name -> clustarr.v1.TmdbList
@@ -4647,109 +4719,110 @@ var file_clustarr_v1_imports_proto_depIdxs = []int32{
 	12,  // 20: clustarr.v1.ImportList.steven_lu:type_name -> clustarr.v1.StevenLuList
 	13,  // 21: clustarr.v1.ImportList.imdb_csv:type_name -> clustarr.v1.CsvList
 	14,  // 22: clustarr.v1.ImportList.custom:type_name -> clustarr.v1.CustomList
-	18,  // 23: clustarr.v1.ImportList.arr:type_name -> clustarr.v1.AppList
-	19,  // 24: clustarr.v1.ImportList.defaults:type_name -> clustarr.v1.ImportListDefaults
-	22,  // 25: clustarr.v1.ImportList.listed:type_name -> clustarr.v1.ListedMetadata
+	19,  // 23: clustarr.v1.ImportList.arr:type_name -> clustarr.v1.AppList
+	20,  // 24: clustarr.v1.ImportList.defaults:type_name -> clustarr.v1.ImportListDefaults
+	23,  // 25: clustarr.v1.ImportList.listed:type_name -> clustarr.v1.ListedMetadata
 	0,   // 26: clustarr.v1.ImportList.sync_level:type_name -> clustarr.v1.SyncLevel
-	21,  // 27: clustarr.v1.ImportList.libraries:type_name -> clustarr.v1.ImportListLibraries
+	22,  // 27: clustarr.v1.ImportList.libraries:type_name -> clustarr.v1.ImportListLibraries
 	15,  // 28: clustarr.v1.ImportList.letterboxd:type_name -> clustarr.v1.LetterboxdList
 	16,  // 29: clustarr.v1.ImportList.llm:type_name -> clustarr.v1.LlmList
-	17,  // 30: clustarr.v1.ImportList.collection:type_name -> clustarr.v1.ImportListCollection
-	25,  // 31: clustarr.v1.ImportList.state:type_name -> clustarr.v1.ImportListState
-	72,  // 32: clustarr.v1.ImportList.created_at:type_name -> google.protobuf.Timestamp
-	74,  // 33: clustarr.v1.ImportListState.conditions:type_name -> clustarr.v1.Condition
-	72,  // 34: clustarr.v1.ImportListState.last_sync_at:type_name -> google.protobuf.Timestamp
-	72,  // 35: clustarr.v1.ImportListState.next_sync_at:type_name -> google.protobuf.Timestamp
-	23,  // 36: clustarr.v1.ImportListState.auth:type_name -> clustarr.v1.DeviceAuth
-	4,   // 37: clustarr.v1.ImportExclusion.kind:type_name -> clustarr.v1.ExclusionKind
-	67,  // 38: clustarr.v1.ImportExclusion.external_ids:type_name -> clustarr.v1.ImportExclusion.ExternalIdsEntry
-	27,  // 39: clustarr.v1.ImportExclusion.state:type_name -> clustarr.v1.ImportExclusionState
-	72,  // 40: clustarr.v1.ImportExclusion.created_at:type_name -> google.protobuf.Timestamp
-	74,  // 41: clustarr.v1.ImportExclusionState.conditions:type_name -> clustarr.v1.Condition
-	72,  // 42: clustarr.v1.ImportExclusionState.last_matched_at:type_name -> google.protobuf.Timestamp
-	73,  // 43: clustarr.v1.BacklogQueue.cooldown:type_name -> google.protobuf.Duration
-	73,  // 44: clustarr.v1.BacklogSearch.interval:type_name -> google.protobuf.Duration
-	28,  // 45: clustarr.v1.BacklogSearch.missing:type_name -> clustarr.v1.BacklogQueue
-	28,  // 46: clustarr.v1.BacklogSearch.cutoff_unmet:type_name -> clustarr.v1.BacklogQueue
-	75,  // 47: clustarr.v1.BacklogSearch.kinds:type_name -> clustarr.v1.MediaKind
-	33,  // 48: clustarr.v1.BacklogSearch.state:type_name -> clustarr.v1.BacklogSearchState
-	72,  // 49: clustarr.v1.BacklogSearch.created_at:type_name -> google.protobuf.Timestamp
-	72,  // 50: clustarr.v1.BacklogQueueState.oldest_live_search_at:type_name -> google.protobuf.Timestamp
-	75,  // 51: clustarr.v1.BacklogSearchUnit.kind:type_name -> clustarr.v1.MediaKind
-	72,  // 52: clustarr.v1.BacklogSearchUnit.at:type_name -> google.protobuf.Timestamp
-	74,  // 53: clustarr.v1.BacklogSearchState.conditions:type_name -> clustarr.v1.Condition
-	72,  // 54: clustarr.v1.BacklogSearchState.last_cycle_at:type_name -> google.protobuf.Timestamp
-	72,  // 55: clustarr.v1.BacklogSearchState.next_cycle_at:type_name -> google.protobuf.Timestamp
-	30,  // 56: clustarr.v1.BacklogSearchState.missing:type_name -> clustarr.v1.BacklogQueueState
-	30,  // 57: clustarr.v1.BacklogSearchState.cutoff_unmet:type_name -> clustarr.v1.BacklogQueueState
-	31,  // 58: clustarr.v1.BacklogSearchState.recent:type_name -> clustarr.v1.BacklogSearchUnit
-	72,  // 59: clustarr.v1.BacklogSearchState.search_changed_at:type_name -> google.protobuf.Timestamp
-	32,  // 60: clustarr.v1.BacklogSearchState.indexers:type_name -> clustarr.v1.BacklogIndexer
-	72,  // 61: clustarr.v1.UnmatchedFile.seen_at:type_name -> google.protobuf.Timestamp
-	5,   // 62: clustarr.v1.LibraryScan.mode:type_name -> clustarr.v1.ScanMode
-	7,   // 63: clustarr.v1.LibraryScan.rename:type_name -> clustarr.v1.ScanRename
-	37,  // 64: clustarr.v1.LibraryScan.state:type_name -> clustarr.v1.LibraryScanState
-	72,  // 65: clustarr.v1.LibraryScan.created_at:type_name -> google.protobuf.Timestamp
-	6,   // 66: clustarr.v1.LibraryScanState.phase:type_name -> clustarr.v1.ScanPhase
-	72,  // 67: clustarr.v1.LibraryScanState.started_at:type_name -> google.protobuf.Timestamp
-	72,  // 68: clustarr.v1.LibraryScanState.finished_at:type_name -> google.protobuf.Timestamp
-	35,  // 69: clustarr.v1.LibraryScanState.unmatched:type_name -> clustarr.v1.UnmatchedFile
-	34,  // 70: clustarr.v1.LibraryScanState.renamed:type_name -> clustarr.v1.RenamedFile
-	74,  // 71: clustarr.v1.LibraryScanState.conditions:type_name -> clustarr.v1.Condition
-	24,  // 72: clustarr.v1.ListImportListsResponse.import_lists:type_name -> clustarr.v1.ImportList
-	24,  // 73: clustarr.v1.CreateImportListRequest.import_list:type_name -> clustarr.v1.ImportList
-	24,  // 74: clustarr.v1.UpdateImportListRequest.import_list:type_name -> clustarr.v1.ImportList
-	76,  // 75: clustarr.v1.UpdateImportListRequest.update_mask:type_name -> google.protobuf.FieldMask
-	26,  // 76: clustarr.v1.ListImportExclusionsResponse.import_exclusions:type_name -> clustarr.v1.ImportExclusion
-	26,  // 77: clustarr.v1.CreateImportExclusionRequest.import_exclusion:type_name -> clustarr.v1.ImportExclusion
-	26,  // 78: clustarr.v1.UpdateImportExclusionRequest.import_exclusion:type_name -> clustarr.v1.ImportExclusion
-	76,  // 79: clustarr.v1.UpdateImportExclusionRequest.update_mask:type_name -> google.protobuf.FieldMask
-	29,  // 80: clustarr.v1.ListBacklogSearchesResponse.backlog_searches:type_name -> clustarr.v1.BacklogSearch
-	29,  // 81: clustarr.v1.CreateBacklogSearchRequest.backlog_search:type_name -> clustarr.v1.BacklogSearch
-	29,  // 82: clustarr.v1.UpdateBacklogSearchRequest.backlog_search:type_name -> clustarr.v1.BacklogSearch
-	76,  // 83: clustarr.v1.UpdateBacklogSearchRequest.update_mask:type_name -> google.protobuf.FieldMask
-	36,  // 84: clustarr.v1.ListLibraryScansResponse.library_scans:type_name -> clustarr.v1.LibraryScan
-	38,  // 85: clustarr.v1.ImportListService.GetImportList:input_type -> clustarr.v1.GetImportListRequest
-	39,  // 86: clustarr.v1.ImportListService.ListImportLists:input_type -> clustarr.v1.ListImportListsRequest
-	41,  // 87: clustarr.v1.ImportListService.CreateImportList:input_type -> clustarr.v1.CreateImportListRequest
-	42,  // 88: clustarr.v1.ImportListService.UpdateImportList:input_type -> clustarr.v1.UpdateImportListRequest
-	43,  // 89: clustarr.v1.ImportListService.DeleteImportList:input_type -> clustarr.v1.DeleteImportListRequest
-	45,  // 90: clustarr.v1.ImportExclusionService.GetImportExclusion:input_type -> clustarr.v1.GetImportExclusionRequest
-	46,  // 91: clustarr.v1.ImportExclusionService.ListImportExclusions:input_type -> clustarr.v1.ListImportExclusionsRequest
-	48,  // 92: clustarr.v1.ImportExclusionService.CreateImportExclusion:input_type -> clustarr.v1.CreateImportExclusionRequest
-	49,  // 93: clustarr.v1.ImportExclusionService.UpdateImportExclusion:input_type -> clustarr.v1.UpdateImportExclusionRequest
-	50,  // 94: clustarr.v1.ImportExclusionService.DeleteImportExclusion:input_type -> clustarr.v1.DeleteImportExclusionRequest
-	52,  // 95: clustarr.v1.BacklogSearchService.GetBacklogSearch:input_type -> clustarr.v1.GetBacklogSearchRequest
-	53,  // 96: clustarr.v1.BacklogSearchService.ListBacklogSearches:input_type -> clustarr.v1.ListBacklogSearchesRequest
-	55,  // 97: clustarr.v1.BacklogSearchService.CreateBacklogSearch:input_type -> clustarr.v1.CreateBacklogSearchRequest
-	56,  // 98: clustarr.v1.BacklogSearchService.UpdateBacklogSearch:input_type -> clustarr.v1.UpdateBacklogSearchRequest
-	57,  // 99: clustarr.v1.BacklogSearchService.DeleteBacklogSearch:input_type -> clustarr.v1.DeleteBacklogSearchRequest
-	59,  // 100: clustarr.v1.LibraryScanService.GetLibraryScan:input_type -> clustarr.v1.GetLibraryScanRequest
-	60,  // 101: clustarr.v1.LibraryScanService.ListLibraryScans:input_type -> clustarr.v1.ListLibraryScansRequest
-	62,  // 102: clustarr.v1.LibraryScanService.DeleteLibraryScan:input_type -> clustarr.v1.DeleteLibraryScanRequest
-	24,  // 103: clustarr.v1.ImportListService.GetImportList:output_type -> clustarr.v1.ImportList
-	40,  // 104: clustarr.v1.ImportListService.ListImportLists:output_type -> clustarr.v1.ListImportListsResponse
-	24,  // 105: clustarr.v1.ImportListService.CreateImportList:output_type -> clustarr.v1.ImportList
-	24,  // 106: clustarr.v1.ImportListService.UpdateImportList:output_type -> clustarr.v1.ImportList
-	44,  // 107: clustarr.v1.ImportListService.DeleteImportList:output_type -> clustarr.v1.DeleteImportListResponse
-	26,  // 108: clustarr.v1.ImportExclusionService.GetImportExclusion:output_type -> clustarr.v1.ImportExclusion
-	47,  // 109: clustarr.v1.ImportExclusionService.ListImportExclusions:output_type -> clustarr.v1.ListImportExclusionsResponse
-	26,  // 110: clustarr.v1.ImportExclusionService.CreateImportExclusion:output_type -> clustarr.v1.ImportExclusion
-	26,  // 111: clustarr.v1.ImportExclusionService.UpdateImportExclusion:output_type -> clustarr.v1.ImportExclusion
-	51,  // 112: clustarr.v1.ImportExclusionService.DeleteImportExclusion:output_type -> clustarr.v1.DeleteImportExclusionResponse
-	29,  // 113: clustarr.v1.BacklogSearchService.GetBacklogSearch:output_type -> clustarr.v1.BacklogSearch
-	54,  // 114: clustarr.v1.BacklogSearchService.ListBacklogSearches:output_type -> clustarr.v1.ListBacklogSearchesResponse
-	29,  // 115: clustarr.v1.BacklogSearchService.CreateBacklogSearch:output_type -> clustarr.v1.BacklogSearch
-	29,  // 116: clustarr.v1.BacklogSearchService.UpdateBacklogSearch:output_type -> clustarr.v1.BacklogSearch
-	58,  // 117: clustarr.v1.BacklogSearchService.DeleteBacklogSearch:output_type -> clustarr.v1.DeleteBacklogSearchResponse
-	36,  // 118: clustarr.v1.LibraryScanService.GetLibraryScan:output_type -> clustarr.v1.LibraryScan
-	61,  // 119: clustarr.v1.LibraryScanService.ListLibraryScans:output_type -> clustarr.v1.ListLibraryScansResponse
-	63,  // 120: clustarr.v1.LibraryScanService.DeleteLibraryScan:output_type -> clustarr.v1.DeleteLibraryScanResponse
-	103, // [103:121] is the sub-list for method output_type
-	85,  // [85:103] is the sub-list for method input_type
-	85,  // [85:85] is the sub-list for extension type_name
-	85,  // [85:85] is the sub-list for extension extendee
-	0,   // [0:85] is the sub-list for field type_name
+	18,  // 30: clustarr.v1.ImportList.collection:type_name -> clustarr.v1.ImportListCollection
+	17,  // 31: clustarr.v1.ImportList.recommended:type_name -> clustarr.v1.RecommendedList
+	26,  // 32: clustarr.v1.ImportList.state:type_name -> clustarr.v1.ImportListState
+	73,  // 33: clustarr.v1.ImportList.created_at:type_name -> google.protobuf.Timestamp
+	75,  // 34: clustarr.v1.ImportListState.conditions:type_name -> clustarr.v1.Condition
+	73,  // 35: clustarr.v1.ImportListState.last_sync_at:type_name -> google.protobuf.Timestamp
+	73,  // 36: clustarr.v1.ImportListState.next_sync_at:type_name -> google.protobuf.Timestamp
+	24,  // 37: clustarr.v1.ImportListState.auth:type_name -> clustarr.v1.DeviceAuth
+	4,   // 38: clustarr.v1.ImportExclusion.kind:type_name -> clustarr.v1.ExclusionKind
+	68,  // 39: clustarr.v1.ImportExclusion.external_ids:type_name -> clustarr.v1.ImportExclusion.ExternalIdsEntry
+	28,  // 40: clustarr.v1.ImportExclusion.state:type_name -> clustarr.v1.ImportExclusionState
+	73,  // 41: clustarr.v1.ImportExclusion.created_at:type_name -> google.protobuf.Timestamp
+	75,  // 42: clustarr.v1.ImportExclusionState.conditions:type_name -> clustarr.v1.Condition
+	73,  // 43: clustarr.v1.ImportExclusionState.last_matched_at:type_name -> google.protobuf.Timestamp
+	74,  // 44: clustarr.v1.BacklogQueue.cooldown:type_name -> google.protobuf.Duration
+	74,  // 45: clustarr.v1.BacklogSearch.interval:type_name -> google.protobuf.Duration
+	29,  // 46: clustarr.v1.BacklogSearch.missing:type_name -> clustarr.v1.BacklogQueue
+	29,  // 47: clustarr.v1.BacklogSearch.cutoff_unmet:type_name -> clustarr.v1.BacklogQueue
+	76,  // 48: clustarr.v1.BacklogSearch.kinds:type_name -> clustarr.v1.MediaKind
+	34,  // 49: clustarr.v1.BacklogSearch.state:type_name -> clustarr.v1.BacklogSearchState
+	73,  // 50: clustarr.v1.BacklogSearch.created_at:type_name -> google.protobuf.Timestamp
+	73,  // 51: clustarr.v1.BacklogQueueState.oldest_live_search_at:type_name -> google.protobuf.Timestamp
+	76,  // 52: clustarr.v1.BacklogSearchUnit.kind:type_name -> clustarr.v1.MediaKind
+	73,  // 53: clustarr.v1.BacklogSearchUnit.at:type_name -> google.protobuf.Timestamp
+	75,  // 54: clustarr.v1.BacklogSearchState.conditions:type_name -> clustarr.v1.Condition
+	73,  // 55: clustarr.v1.BacklogSearchState.last_cycle_at:type_name -> google.protobuf.Timestamp
+	73,  // 56: clustarr.v1.BacklogSearchState.next_cycle_at:type_name -> google.protobuf.Timestamp
+	31,  // 57: clustarr.v1.BacklogSearchState.missing:type_name -> clustarr.v1.BacklogQueueState
+	31,  // 58: clustarr.v1.BacklogSearchState.cutoff_unmet:type_name -> clustarr.v1.BacklogQueueState
+	32,  // 59: clustarr.v1.BacklogSearchState.recent:type_name -> clustarr.v1.BacklogSearchUnit
+	73,  // 60: clustarr.v1.BacklogSearchState.search_changed_at:type_name -> google.protobuf.Timestamp
+	33,  // 61: clustarr.v1.BacklogSearchState.indexers:type_name -> clustarr.v1.BacklogIndexer
+	73,  // 62: clustarr.v1.UnmatchedFile.seen_at:type_name -> google.protobuf.Timestamp
+	5,   // 63: clustarr.v1.LibraryScan.mode:type_name -> clustarr.v1.ScanMode
+	7,   // 64: clustarr.v1.LibraryScan.rename:type_name -> clustarr.v1.ScanRename
+	38,  // 65: clustarr.v1.LibraryScan.state:type_name -> clustarr.v1.LibraryScanState
+	73,  // 66: clustarr.v1.LibraryScan.created_at:type_name -> google.protobuf.Timestamp
+	6,   // 67: clustarr.v1.LibraryScanState.phase:type_name -> clustarr.v1.ScanPhase
+	73,  // 68: clustarr.v1.LibraryScanState.started_at:type_name -> google.protobuf.Timestamp
+	73,  // 69: clustarr.v1.LibraryScanState.finished_at:type_name -> google.protobuf.Timestamp
+	36,  // 70: clustarr.v1.LibraryScanState.unmatched:type_name -> clustarr.v1.UnmatchedFile
+	35,  // 71: clustarr.v1.LibraryScanState.renamed:type_name -> clustarr.v1.RenamedFile
+	75,  // 72: clustarr.v1.LibraryScanState.conditions:type_name -> clustarr.v1.Condition
+	25,  // 73: clustarr.v1.ListImportListsResponse.import_lists:type_name -> clustarr.v1.ImportList
+	25,  // 74: clustarr.v1.CreateImportListRequest.import_list:type_name -> clustarr.v1.ImportList
+	25,  // 75: clustarr.v1.UpdateImportListRequest.import_list:type_name -> clustarr.v1.ImportList
+	77,  // 76: clustarr.v1.UpdateImportListRequest.update_mask:type_name -> google.protobuf.FieldMask
+	27,  // 77: clustarr.v1.ListImportExclusionsResponse.import_exclusions:type_name -> clustarr.v1.ImportExclusion
+	27,  // 78: clustarr.v1.CreateImportExclusionRequest.import_exclusion:type_name -> clustarr.v1.ImportExclusion
+	27,  // 79: clustarr.v1.UpdateImportExclusionRequest.import_exclusion:type_name -> clustarr.v1.ImportExclusion
+	77,  // 80: clustarr.v1.UpdateImportExclusionRequest.update_mask:type_name -> google.protobuf.FieldMask
+	30,  // 81: clustarr.v1.ListBacklogSearchesResponse.backlog_searches:type_name -> clustarr.v1.BacklogSearch
+	30,  // 82: clustarr.v1.CreateBacklogSearchRequest.backlog_search:type_name -> clustarr.v1.BacklogSearch
+	30,  // 83: clustarr.v1.UpdateBacklogSearchRequest.backlog_search:type_name -> clustarr.v1.BacklogSearch
+	77,  // 84: clustarr.v1.UpdateBacklogSearchRequest.update_mask:type_name -> google.protobuf.FieldMask
+	37,  // 85: clustarr.v1.ListLibraryScansResponse.library_scans:type_name -> clustarr.v1.LibraryScan
+	39,  // 86: clustarr.v1.ImportListService.GetImportList:input_type -> clustarr.v1.GetImportListRequest
+	40,  // 87: clustarr.v1.ImportListService.ListImportLists:input_type -> clustarr.v1.ListImportListsRequest
+	42,  // 88: clustarr.v1.ImportListService.CreateImportList:input_type -> clustarr.v1.CreateImportListRequest
+	43,  // 89: clustarr.v1.ImportListService.UpdateImportList:input_type -> clustarr.v1.UpdateImportListRequest
+	44,  // 90: clustarr.v1.ImportListService.DeleteImportList:input_type -> clustarr.v1.DeleteImportListRequest
+	46,  // 91: clustarr.v1.ImportExclusionService.GetImportExclusion:input_type -> clustarr.v1.GetImportExclusionRequest
+	47,  // 92: clustarr.v1.ImportExclusionService.ListImportExclusions:input_type -> clustarr.v1.ListImportExclusionsRequest
+	49,  // 93: clustarr.v1.ImportExclusionService.CreateImportExclusion:input_type -> clustarr.v1.CreateImportExclusionRequest
+	50,  // 94: clustarr.v1.ImportExclusionService.UpdateImportExclusion:input_type -> clustarr.v1.UpdateImportExclusionRequest
+	51,  // 95: clustarr.v1.ImportExclusionService.DeleteImportExclusion:input_type -> clustarr.v1.DeleteImportExclusionRequest
+	53,  // 96: clustarr.v1.BacklogSearchService.GetBacklogSearch:input_type -> clustarr.v1.GetBacklogSearchRequest
+	54,  // 97: clustarr.v1.BacklogSearchService.ListBacklogSearches:input_type -> clustarr.v1.ListBacklogSearchesRequest
+	56,  // 98: clustarr.v1.BacklogSearchService.CreateBacklogSearch:input_type -> clustarr.v1.CreateBacklogSearchRequest
+	57,  // 99: clustarr.v1.BacklogSearchService.UpdateBacklogSearch:input_type -> clustarr.v1.UpdateBacklogSearchRequest
+	58,  // 100: clustarr.v1.BacklogSearchService.DeleteBacklogSearch:input_type -> clustarr.v1.DeleteBacklogSearchRequest
+	60,  // 101: clustarr.v1.LibraryScanService.GetLibraryScan:input_type -> clustarr.v1.GetLibraryScanRequest
+	61,  // 102: clustarr.v1.LibraryScanService.ListLibraryScans:input_type -> clustarr.v1.ListLibraryScansRequest
+	63,  // 103: clustarr.v1.LibraryScanService.DeleteLibraryScan:input_type -> clustarr.v1.DeleteLibraryScanRequest
+	25,  // 104: clustarr.v1.ImportListService.GetImportList:output_type -> clustarr.v1.ImportList
+	41,  // 105: clustarr.v1.ImportListService.ListImportLists:output_type -> clustarr.v1.ListImportListsResponse
+	25,  // 106: clustarr.v1.ImportListService.CreateImportList:output_type -> clustarr.v1.ImportList
+	25,  // 107: clustarr.v1.ImportListService.UpdateImportList:output_type -> clustarr.v1.ImportList
+	45,  // 108: clustarr.v1.ImportListService.DeleteImportList:output_type -> clustarr.v1.DeleteImportListResponse
+	27,  // 109: clustarr.v1.ImportExclusionService.GetImportExclusion:output_type -> clustarr.v1.ImportExclusion
+	48,  // 110: clustarr.v1.ImportExclusionService.ListImportExclusions:output_type -> clustarr.v1.ListImportExclusionsResponse
+	27,  // 111: clustarr.v1.ImportExclusionService.CreateImportExclusion:output_type -> clustarr.v1.ImportExclusion
+	27,  // 112: clustarr.v1.ImportExclusionService.UpdateImportExclusion:output_type -> clustarr.v1.ImportExclusion
+	52,  // 113: clustarr.v1.ImportExclusionService.DeleteImportExclusion:output_type -> clustarr.v1.DeleteImportExclusionResponse
+	30,  // 114: clustarr.v1.BacklogSearchService.GetBacklogSearch:output_type -> clustarr.v1.BacklogSearch
+	55,  // 115: clustarr.v1.BacklogSearchService.ListBacklogSearches:output_type -> clustarr.v1.ListBacklogSearchesResponse
+	30,  // 116: clustarr.v1.BacklogSearchService.CreateBacklogSearch:output_type -> clustarr.v1.BacklogSearch
+	30,  // 117: clustarr.v1.BacklogSearchService.UpdateBacklogSearch:output_type -> clustarr.v1.BacklogSearch
+	59,  // 118: clustarr.v1.BacklogSearchService.DeleteBacklogSearch:output_type -> clustarr.v1.DeleteBacklogSearchResponse
+	37,  // 119: clustarr.v1.LibraryScanService.GetLibraryScan:output_type -> clustarr.v1.LibraryScan
+	62,  // 120: clustarr.v1.LibraryScanService.ListLibraryScans:output_type -> clustarr.v1.ListLibraryScansResponse
+	64,  // 121: clustarr.v1.LibraryScanService.DeleteLibraryScan:output_type -> clustarr.v1.DeleteLibraryScanResponse
+	104, // [104:122] is the sub-list for method output_type
+	86,  // [86:104] is the sub-list for method input_type
+	86,  // [86:86] is the sub-list for extension type_name
+	86,  // [86:86] is the sub-list for extension extendee
+	0,   // [0:86] is the sub-list for field type_name
 }
 
 func init() { file_clustarr_v1_imports_proto_init() }
@@ -4762,20 +4835,20 @@ func file_clustarr_v1_imports_proto_init() {
 	file_clustarr_v1_plex_proto_init()
 	file_clustarr_v1_series_proto_init()
 	file_clustarr_v1_imports_proto_msgTypes[2].OneofWrappers = []any{}
-	file_clustarr_v1_imports_proto_msgTypes[11].OneofWrappers = []any{}
 	file_clustarr_v1_imports_proto_msgTypes[12].OneofWrappers = []any{}
-	file_clustarr_v1_imports_proto_msgTypes[16].OneofWrappers = []any{}
-	file_clustarr_v1_imports_proto_msgTypes[20].OneofWrappers = []any{}
+	file_clustarr_v1_imports_proto_msgTypes[13].OneofWrappers = []any{}
+	file_clustarr_v1_imports_proto_msgTypes[17].OneofWrappers = []any{}
 	file_clustarr_v1_imports_proto_msgTypes[21].OneofWrappers = []any{}
-	file_clustarr_v1_imports_proto_msgTypes[23].OneofWrappers = []any{}
-	file_clustarr_v1_imports_proto_msgTypes[28].OneofWrappers = []any{}
+	file_clustarr_v1_imports_proto_msgTypes[22].OneofWrappers = []any{}
+	file_clustarr_v1_imports_proto_msgTypes[24].OneofWrappers = []any{}
+	file_clustarr_v1_imports_proto_msgTypes[29].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_clustarr_v1_imports_proto_rawDesc), len(file_clustarr_v1_imports_proto_rawDesc)),
 			NumEnums:      8,
-			NumMessages:   60,
+			NumMessages:   61,
 			NumExtensions: 0,
 			NumServices:   4,
 		},

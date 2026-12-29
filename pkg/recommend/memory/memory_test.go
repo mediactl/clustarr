@@ -116,7 +116,7 @@ func TestUpdateAppliesTheCaps(t *testing.T) {
 		for i := range 30 {
 			r.Notes = append(r.Notes, memory.Note{N: i + 1, Text: strings.Repeat("é", 300), Strength: memory.Tentative, Since: now})
 		}
-		for i := range 25 {
+		for i := range memory.MaxJournal + 5 {
 			r.Journal = append(r.Journal, memory.Turn{At: now.Add(time.Duration(i) * time.Minute), Kind: "update"})
 		}
 		r.Passed = append(r.Passed, memory.Passed{ID: "m1", At: time.Now().Add(-200 * day)})
@@ -129,14 +129,14 @@ func TestUpdateAppliesTheCaps(t *testing.T) {
 		assert.LessOrEqual(t, len([]rune(n.Text)), memory.MaxNoteText)
 	}
 	assert.Empty(t, rec.Passed, "an entry of 200 days has lapsed")
-	// The last 20 turns are kept, the oldest 5 dropped.
+	// The last MaxJournal turns are kept, the oldest 5 dropped.
 	assert.Equal(t, now.Add(5*time.Minute), rec.Journal[0].At)
 }
 
 func TestNotes(t *testing.T) {
 	var r memory.Record
 	for i := range 24 {
-		r.AddNote(memory.Note{Text: fmt.Sprintf("tentative %d", i), Strength: memory.Tentative, Since: now.Add(time.Duration(i) * time.Hour)}, now)
+		r.AddNote(memory.Note{Text: "tentative " + strings.Repeat(string(rune('a'+i)), 4), Strength: memory.Tentative, Since: now.Add(time.Duration(i) * time.Hour)}, now)
 	}
 	firm := r.AddNote(memory.Note{Text: "firm one", Strength: memory.Firm, Hits: 0}, now)
 	assert.Len(t, r.Notes, memory.MaxNotes)
@@ -146,8 +146,8 @@ func TestNotes(t *testing.T) {
 	for _, n := range r.Notes {
 		texts[n.Text] = true
 	}
-	assert.False(t, texts["tentative 0"])
-	assert.True(t, texts["tentative 1"])
+	assert.False(t, texts["tentative aaaa"])
+	assert.True(t, texts["tentative bbbb"])
 	assert.True(t, texts["firm one"])
 
 	// A note with hits outlives one without, at the same strength.
@@ -226,4 +226,76 @@ func TestRowsAndPins(t *testing.T) {
 	}
 	assert.Len(t, r.Pins, memory.MaxPins)
 	assert.Equal(t, "m5", r.Pins[0].Title, "the oldest pins go")
+}
+
+func TestAddNoteMergesNearDuplicates(t *testing.T) {
+	older := now.Add(-48 * time.Hour)
+	tests := []struct {
+		name      string
+		existing  memory.Note
+		added     memory.Note
+		wantNotes int
+		wantText  string
+	}{
+		{
+			"the same words reworded replace the text",
+			memory.Note{N: 1, Text: "Loves slow burn crime dramas set in Scandinavia", Strength: memory.Tentative, Since: older, Hits: 2},
+			memory.Note{Text: "Scandinavia crime dramas, slow burn, are loved", Strength: memory.Firm},
+			1, "Scandinavia crime dramas, slow burn, are loved",
+		},
+		{
+			"a different thing is a new note",
+			memory.Note{N: 1, Text: "Loves slow burn crime dramas set in Scandinavia", Strength: memory.Tentative, Since: older},
+			memory.Note{Text: "Avoids anything with clowns"},
+			2, "Avoids anything with clowns",
+		},
+		{
+			"the same words in another pool are a new note",
+			memory.Note{N: 1, Text: "Loves slow burn crime dramas", Pool: "p1", Strength: memory.Tentative, Since: older},
+			memory.Note{Text: "Loves slow burn crime dramas", Pool: "p2"},
+			2, "Loves slow burn crime dramas",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			r := memory.Record{Notes: []memory.Note{tt.existing}}
+			got := r.AddNote(tt.added, now)
+			require.Len(t, r.Notes, tt.wantNotes)
+			assert.Equal(t, tt.wantText, got.Text)
+		})
+	}
+
+	// A merged note keeps the older Since, the greater Hits and the
+	// stronger strength, and its number.
+	r := memory.Record{Notes: []memory.Note{{N: 3, Text: "Loves slow burn crime dramas", Strength: memory.Firm, Since: older, Hits: 2}}}
+	got := r.AddNote(memory.Note{Text: "slow burn crime dramas loved", Strength: memory.Tentative, Hits: 1}, now)
+	assert.Equal(t, 3, got.N)
+	assert.Equal(t, older, got.Since)
+	assert.Equal(t, 2, got.Hits)
+	assert.Equal(t, memory.Firm, got.Strength)
+}
+
+func TestMergeNotesFoldsExistingDuplicates(t *testing.T) {
+	r := memory.Record{Notes: []memory.Note{
+		{N: 1, Text: "Loves slow burn crime dramas", Strength: memory.Tentative, Since: now.Add(-3 * time.Hour)},
+		{N: 2, Text: "Avoids anything with clowns", Strength: memory.Tentative, Since: now},
+		{N: 3, Text: "Slow burn crime dramas are loved", Strength: memory.Tentative, Since: now.Add(-time.Hour), Hits: 1},
+		{N: 4, Text: "slow burn crime dramas loved most", Strength: memory.Firm, Since: now},
+	}}
+	assert.Equal(t, 2, r.MergeNotes())
+	require.Len(t, r.Notes, 2)
+	assert.Equal(t, 1, r.Notes[0].N)
+	assert.Equal(t, "slow burn crime dramas loved most", r.Notes[0].Text)
+	assert.Equal(t, memory.Firm, r.Notes[0].Strength)
+	assert.Equal(t, 1, r.Notes[0].Hits)
+	assert.Equal(t, now.Add(-3*time.Hour), r.Notes[0].Since)
+	assert.Equal(t, 0, r.MergeNotes(), "merging is idempotent")
+}
+
+func TestNoteHitMakesAFirmNoteAtTwo(t *testing.T) {
+	r := memory.Record{Notes: []memory.Note{{N: 1, Text: "x", Strength: memory.Tentative}}}
+	r.NoteHit(1, 1)
+	assert.Equal(t, memory.Tentative, r.Notes[0].Strength)
+	r.NoteHit(1, 1)
+	assert.Equal(t, memory.Firm, r.Notes[0].Strength)
 }

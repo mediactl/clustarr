@@ -56,7 +56,9 @@ import (
 // for the model:
 //
 //   - the library is two of tmdbstub's families: eighteen Orbit films, of
-//     which the owner played and rated two, and three Valley films;
+//     which the owner played and rated five (fewer than window.ThinTitles
+//     that tell something and the owner's shelf would be the window, with
+//     no model asked: 2026-12-29), and three Valley films;
 //   - the manager's feed reads those plays from the Plex deployment's
 //     activity route and writes the owner's signals;
 //   - its catalog pass writes each film as a candidate, in the Plex section
@@ -111,7 +113,10 @@ const (
 	recTeenRating = "PG-13"
 	// recSeeds are how many Orbit films the owner played, recOrbit how many
 	// Orbit films the library holds and recValley how many Valley films.
-	recSeeds  = 2
+	// The owner is asked about with the model, which takes window.ThinTitles
+	// titles that tell something; the member, with one play, and the two
+	// people with none are given the window as it stands.
+	recSeeds  = 5
 	recOrbit  = 18
 	recValley = 3
 	// recLimit is the collection's limit and recRows its rows: Top picks
@@ -271,7 +276,7 @@ func TestRecommendedRowsAreChosenForTheirPersonAlone(t *testing.T) {
 	now := time.Now()
 	var page plexpush.ActivityPage
 	for i, id := range seeds {
-		at := now.Add(-time.Duration(48-24*i) * time.Hour).Unix()
+		at := now.Add(-time.Duration(24*(recSeeds-i)) * time.Hour).Unix()
 		ten := 10.0
 		page.Views = append(page.Views, plexpush.ActivityView{
 			ID: int64(i + 1), Account: 1, GUID: plexstub.MovieGUID(id), Type: plexpush.ActivityTypeMovie,
@@ -423,7 +428,7 @@ func TestRecommendedRowsAreChosenForTheirPersonAlone(t *testing.T) {
 	// Three rows are declared: Top picks, Up next, and one panel. Up next
 	// is what is most alike to what the owner just played; the panel is a
 	// film the owner rated and what is alike to it, which needs
-	// rows.PanelMinNew films nobody has claimed: sixteen Orbit films are
+	// rows.PanelMinNew films nobody has claimed: thirteen Orbit films are
 	// unplayed, fewer Top picks and Up next. The keeper makes each a
 	// collection of its own.
 	var formed []catalogv1alpha1.PlexRecommendedRow

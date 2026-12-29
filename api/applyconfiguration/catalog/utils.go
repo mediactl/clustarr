@@ -407,6 +407,8 @@ func ForKind(kind schema.GroupVersionKind) interface{} {
 		return &catalogv1alpha1.RateLimitApplyConfiguration{}
 	case v1alpha1.SchemeGroupVersion.WithKind("Rating"):
 		return &catalogv1alpha1.RatingApplyConfiguration{}
+	case v1alpha1.SchemeGroupVersion.WithKind("RecommendedList"):
+		return &catalogv1alpha1.RecommendedListApplyConfiguration{}
 	case v1alpha1.SchemeGroupVersion.WithKind("RecycleBin"):
 		return &catalogv1alpha1.RecycleBinApplyConfiguration{}
 	case v1alpha1.SchemeGroupVersion.WithKind("ReleaseDate"):

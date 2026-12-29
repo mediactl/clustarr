@@ -37,6 +37,8 @@ import (
 	"github.com/mediactl/clustarr/pkg/data"
 	"github.com/mediactl/clustarr/pkg/data/dataclient"
 	"github.com/mediactl/clustarr/pkg/data/dataserver"
+	"github.com/mediactl/clustarr/pkg/events"
+	"github.com/mediactl/clustarr/pkg/events/membus"
 	"github.com/mediactl/clustarr/pkg/iptv/tables"
 )
 
@@ -52,6 +54,9 @@ type Options struct {
 	Layer func(*data.Options)
 	// Guides reads Live TV's rows (pkg/iptv/tables); nil serves none.
 	Guides *tables.Reader
+	// Recommend is the recommender's buckets (RecommendService.Why); nil
+	// serves none.
+	Recommend *dataserver.Recommend
 }
 
 // Serve serves the data service over c, the manager's client as the test
@@ -108,10 +113,27 @@ func serve(t testing.TB, c client.Client, o Options, lis net.Listener) {
 	go func() { _ = layer.Start(ctx) }()
 	served := make(chan error, 1)
 	go func() {
-		served <- dataserver.Serve(ctx, lis, layer, dataserver.Options{Namespace: o.Namespace, Now: o.Now, Secrets: c, Guides: o.Guides})
+		served <- dataserver.Serve(ctx, lis, layer, dataserver.Options{Namespace: o.Namespace, Now: o.Now, Secrets: c, Guides: o.Guides, Recommend: o.Recommend})
 	}()
 	t.Cleanup(func() {
 		cancel()
 		_ = <-served
 	})
+}
+
+// RecommendBuckets are the recommender's buckets on an in-memory bus, empty,
+// for Options.Recommend: a test writes into them through the recommender's
+// own stores (pkg/recommend/memory, wants, signals) and reads them back
+// through RecommendService.Why.
+func RecommendBuckets(t testing.TB) *dataserver.Recommend {
+	t.Helper()
+	bus := membus.New(nil)
+	if err := bus.Ensure(context.Background(), events.Default()); err != nil {
+		t.Fatalf("datatest: the recommender's buckets: %v", err)
+	}
+	return &dataserver.Recommend{
+		Memory: bus.KV(events.BucketRecommendMemory), Picks: bus.KV(events.BucketRecommend),
+		Signals: bus.KV(events.BucketRecommendSignals), Catalog: bus.KV(events.BucketRecommendCatalog),
+		Wants: bus.KV(events.BucketRecommendWants),
+	}
 }

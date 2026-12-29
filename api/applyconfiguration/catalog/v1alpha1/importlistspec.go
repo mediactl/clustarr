@@ -69,6 +69,9 @@ type ImportListSpecApplyConfiguration struct {
 	// LLM adds the titles a language model answers a prompt with, shown
 	// the watch history of the Plex server's people.
 	LLM *LLMListApplyConfiguration `json:"llm,omitempty"`
+	// Recommended adds the titles the server lacks that the recommender
+	// found for one person, whose taste scores them at the list's bar.
+	Recommended *RecommendedListApplyConfiguration `json:"recommended,omitempty"`
 	// Defaults are applied to every catalog item this list adds.
 	Defaults *ListDefaultsApplyConfiguration `json:"defaults,omitempty"`
 	// Libraries sort the films and series the list adds into Movies, TV
@@ -82,6 +85,8 @@ type ImportListSpecApplyConfiguration struct {
 	// that are in the library, in each section that holds them.
 	Collection *ListCollectionApplyConfiguration `json:"collection,omitempty"`
 	// SyncLevel says what happens to items that have fallen off the list.
+	// An llm or recommended list lists what the library lacks, so a title
+	// falls off it by being downloaded: such a list is disabled or logOnly.
 	SyncLevel *catalogv1alpha1.SyncLevel `json:"syncLevel,omitempty"`
 }
 
@@ -210,6 +215,14 @@ func (b *ImportListSpecApplyConfiguration) WithLetterboxd(value *LetterboxdListA
 // If called multiple times, the LLM field is set to the value of the last call.
 func (b *ImportListSpecApplyConfiguration) WithLLM(value *LLMListApplyConfiguration) *ImportListSpecApplyConfiguration {
 	b.LLM = value
+	return b
+}
+
+// WithRecommended sets the Recommended field in the declarative configuration to the given value
+// and returns the receiver, so that objects can be built by chaining "With" function invocations.
+// If called multiple times, the Recommended field is set to the value of the last call.
+func (b *ImportListSpecApplyConfiguration) WithRecommended(value *RecommendedListApplyConfiguration) *ImportListSpecApplyConfiguration {
+	b.Recommended = value
 	return b
 }
 

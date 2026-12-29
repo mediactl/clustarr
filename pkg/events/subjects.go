@@ -243,6 +243,11 @@ const (
 	// rows, the passed-over titles and the journal (§7.1). The recommend
 	// agent is its only writer.
 	BucketRecommendMemory = "clustarr-recommend-memory"
+	// BucketRecommendWants holds each person's wants
+	// (pkg/recommend/wants), the titles the server lacks that their taste
+	// scores high, keyed by plex.tv account id (§10). The recommend agent
+	// is its only writer; an ImportList with spec.recommended reads it.
+	BucketRecommendWants = "clustarr-recommend-wants"
 	// BucketMediux caches MediUX's answers -- a show's or film's sets, the
 	// id mappings and the daily content list -- so a library is matched
 	// with one request per item a week at most

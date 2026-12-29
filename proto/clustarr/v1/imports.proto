@@ -167,6 +167,18 @@ message LlmList {
   string model = 7;
 }
 
+// RecommendedList adds the titles the server lacks that the recommender
+// found for one person: those their taste scores at min_score or more.
+message RecommendedList {
+  // user is the person's name as a collection's recommended users name
+  // them: their plex.tv username, or the name the owner's Plex Home gives a
+  // member that has none.
+  string user = 1;
+  // min_score is the lowest steadied score a title is added at, in tenths of
+  // a point (80 is 8.0), 60 to 100; unset is 80.
+  int32 min_score = 2;
+}
+
 // ImportListCollection keeps a Plex collection of the list's titles that
 // are in the library, in each section that holds them.
 message ImportListCollection {
@@ -234,7 +246,7 @@ message DeviceAuth {
 
 // ImportList adds to the library what a list elsewhere names. It reads one
 // source: the one of trakt, plex, tmdb, mdblist, steven_lu, imdb_csv,
-// custom, arr, letterboxd and llm that is set.
+// custom, arr, letterboxd, llm and recommended that is set.
 message ImportList {
   string id = 1;
   // kinds are the kinds of item it adds: "movie", "series", ...
@@ -261,6 +273,7 @@ message ImportList {
   LlmList llm = 20;
   // collection keeps a Plex collection of what the list names.
   ImportListCollection collection = 21;
+  RecommendedList recommended = 22;
 
   // state is output only.
   ImportListState state = 40;

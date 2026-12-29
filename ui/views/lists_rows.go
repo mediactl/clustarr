@@ -220,6 +220,8 @@ func importListSourceType(l *pb.ImportList) string {
 		return "letterboxd"
 	case l.GetLlm() != nil:
 		return "llm"
+	case l.GetRecommended() != nil:
+		return "recommended"
 	default:
 		return ""
 	}

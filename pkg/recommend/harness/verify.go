@@ -22,6 +22,8 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/mediactl/clustarr/pkg/obs/metrics"
 	"github.com/mediactl/clustarr/pkg/recommend"
@@ -202,11 +204,92 @@ func (c *Case) cleanReason(id, reason string) string {
 			}
 		}
 	}
+	// A reason may not say they like what the record does not show them
+	// near: it names no other title of the library that they have no
+	// signals for, unless it is of the pick's own franchise. A title is
+	// named when it stands as the catalog writes it, capitals and all:
+	// "about time" in a sentence is not the film About Time.
+	var franchise string
+	if t, ok := c.p.Title(id); ok {
+		franchise = t.Franchise
+	}
+	for _, n := range c.unknownTitles() {
+		if n.id == id || (franchise != "" && n.franchise == franchise) {
+			continue
+		}
+		if namesWhole(reason, n.name) {
+			return ""
+		}
+	}
 	return reason
 }
 
-// cleanBasis keeps what a basis may hold: pool ids, note numbers and title
-// ids.
+// namedTitle is a title of the shelf's library the person has no signals
+// entry for, which a reason may not name.
+type namedTitle struct {
+	id, name, franchise string
+}
+
+// unknownTitles are the catalog titles of the shelf's library that the
+// person has no signals entry for and whose names are long enough to be
+// found in a sentence without a false hit: more than one word, or one of
+// eight letters or more. It is made once for the case.
+func (c *Case) unknownTitles() []namedTitle {
+	if c.unknown != nil {
+		return c.unknown
+	}
+	rec := c.p.Record()
+	out := []namedTitle{}
+	for _, t := range c.p.Titles(c.d.Section, c.d.Kind) {
+		name := strings.TrimSpace(t.Title)
+		if name == "" {
+			continue
+		}
+		if len(strings.Fields(name)) < 2 {
+			letters := 0
+			for _, r := range name {
+				if unicode.IsLetter(r) {
+					letters++
+				}
+			}
+			if letters < 8 {
+				continue
+			}
+		}
+		id := recommend.TitleID(t.Kind, t.TmdbID)
+		if _, ok := rec.Entry(id); ok {
+			continue
+		}
+		out = append(out, namedTitle{id: id, name: name, franchise: t.Franchise})
+	}
+	c.unknown = out
+	return out
+}
+
+// namesWhole says text holds name as whole words.
+func namesWhole(text, name string) bool {
+	for from := 0; ; {
+		i := strings.Index(text[from:], name)
+		if i < 0 {
+			return false
+		}
+		i += from
+		end := i + len(name)
+		before, _ := utf8.DecodeLastRuneInString(text[:i])
+		after, _ := utf8.DecodeRuneInString(text[end:])
+		if (i == 0 || !isWordRune(before)) && (end == len(text) || !isWordRune(after)) {
+			return true
+		}
+		from = i + 1
+	}
+}
+
+func isWordRune(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) }
+
+// cleanBasis keeps what a basis may hold: pool ids, note numbers and the ids
+// of titles the person has evidence for (a weight with confidence): a basis
+// that names a title they never watched claims a liking the record does not
+// show.
 func (c *Case) cleanBasis(basis []string) []string {
 	var out []string
 	for _, b := range basis {
@@ -215,7 +298,9 @@ func (c *Case) cleanBasis(basis []string) []string {
 			continue
 		}
 		if _, _, ok := recommend.ParseTitleID(b); ok {
-			out = append(out, b)
+			if w, has := c.p.Weight(b); has && w.Confidence > 0 {
+				out = append(out, b)
+			}
 		}
 	}
 	return out

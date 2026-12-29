@@ -107,7 +107,8 @@ func TestWeighTable(t *testing.T) {
 			in: signals.Input{Standings: []signals.Standing{
 				{ID: fid, Offset: 400, Length: 1000, LastAt: ago(20 * day)},
 			}},
-			weight: 4.6, conf: 0.5, dropped: true,
+			// Left part way says little: trusted less than a film finished.
+			weight: 4.6, conf: 0.2, dropped: true,
 		},
 		{
 			name: "film, stopped at 40% yesterday: not yet a drop",
@@ -124,9 +125,11 @@ func TestWeighTable(t *testing.T) {
 			}},
 		},
 		{
-			name: "film, marked as watched, never played",
-			it:   film,
-			in:   signals.Input{Plays: []signals.Play{{ID: fid, At: ago(30 * day), Marked: true}}},
+			// Watched somewhere and thought worth marking: for it, a little.
+			name:   "film, marked as watched, never played",
+			it:     film,
+			in:     signals.Input{Plays: []signals.Play{{ID: fid, At: ago(30 * day), Marked: true}}},
+			weight: 6.8, conf: 0.25,
 		},
 		{
 			// Every held episode of 3 seasons, each season over more than a week.
@@ -165,13 +168,21 @@ func TestWeighTable(t *testing.T) {
 				Plays: eps(sid, 1, 2, ago(45*day), day, false),
 				Held:  map[string]map[int32]int32{sid: {1: 10}},
 			},
-			weight: 4.4, conf: 0.5, dropped: true,
+			weight: 4.4, conf: 0.25, dropped: true,
 		},
 		{
-			// A series marked through is not weighed as watched through.
-			name: "series, every episode marked as watched",
+			// A series marked through is not weighed as watched through (8.8
+			// at 0.7): it is for it a little, as a marked film is.
+			name:   "series, every episode marked as watched",
+			it:     show,
+			in:     signals.Input{Plays: eps(sid, 3, 4, ago(200*day), 0, true), Held: held(sid, 3, 4)},
+			weight: 6.8, conf: 0.25,
+		},
+		{
+			// Two of ten marked: they saw some of it somewhere, which says nothing.
+			name: "series, a few episodes marked as watched",
 			it:   show,
-			in:   signals.Input{Plays: eps(sid, 3, 4, ago(200*day), 0, true), Held: held(sid, 3, 4)},
+			in:   signals.Input{Plays: eps(sid, 1, 2, ago(200*day), 0, true), Held: map[string]map[int32]int32{sid: {1: 10}}},
 		},
 	}
 	for _, tt := range tests {
@@ -301,8 +312,9 @@ func TestClassesAndRoles(t *testing.T) {
 		{"finished once", signals.Input{Plays: plays(fid, 1, now)}, recommend.ClassWatched, recommend.RoleEdge, 0.2},
 		// 8.2 at 0.8: pull 1.76 liked, a seed at weight 8+ and confidence 0.6+.
 		{"watched twice", signals.Input{Plays: plays(fid, 2, now)}, recommend.ClassLiked, recommend.RoleSeed, 1.76 / 4},
-		{"marked as watched", signals.Input{Plays: []signals.Play{{ID: fid, At: now, Marked: true}}}, recommend.ClassSeen, recommend.RoleNone, 0},
-		// 4.6 at 0.5: pull -0.7 is a drop, a dislike at half strength.
+		// 6.8 at 0.25: pull 0.2 is under watched; marked is an edge, as finished once is.
+		{"marked as watched", signals.Input{Plays: []signals.Play{{ID: fid, At: now, Marked: true}}}, recommend.ClassSeen, recommend.RoleEdge, 0.2},
+		// 4.6 at 0.2: pull -0.28; a title they left is a drop whatever it counts for.
 		{
 			"stopped part way",
 			signals.Input{Standings: []signals.Standing{{ID: fid, Offset: 400, Length: 1000, LastAt: ago(20 * day)}}},
@@ -351,10 +363,22 @@ func TestTrendLift(t *testing.T) {
 	}}), sc, now)
 	dl := taste.Lift(drop, 1)
 	near(t, 3.4, dl.Weight)
-	near(t, 0.9, dl.Confidence)
+	near(t, 0.6, dl.Confidence)
+
+	// A film marked as watched among three they liked is lifted as a film
+	// finished is, to the seed's bar and no further (8.0 at 0.65); short of
+	// a full trend it stays an edge.
+	marked := entry(t, film, signals.Input{Plays: []signals.Play{{ID: fid, At: ago(day), Marked: true}}})
+	ml := taste.Lift(taste.Weigh(marked, sc, now), 1)
+	near(t, 8.0, ml.Weight)
+	near(t, 0.65, ml.Confidence)
+	assert.Equal(t, recommend.RoleEdge, taste.Settle(marked, taste.Lift(taste.Weigh(marked, sc, now), 0.9), 0.9, sc, now).Role)
 
 	// No evidence, nothing to lift.
-	none := taste.Weigh(entry(t, film, signals.Input{Plays: []signals.Play{{ID: fid, At: ago(day), Marked: true}}}), sc, now)
+	none := taste.Weigh(entry(t, film, signals.Input{Standings: []signals.Standing{
+		{ID: fid, Offset: 50, Length: 1000, LastAt: ago(30 * day)},
+	}}), sc, now)
+	assert.False(t, none.Has())
 	assert.Equal(t, none, taste.Lift(none, 1))
 }
 

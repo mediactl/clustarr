@@ -24,12 +24,15 @@ import (
 	"time"
 
 	"github.com/jonboulle/clockwork"
+	"github.com/prometheus/client_golang/prometheus"
+	dto "github.com/prometheus/client_model/go"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/mediactl/clustarr/app/recommend/agent"
 	"github.com/mediactl/clustarr/pkg/events"
 	"github.com/mediactl/clustarr/pkg/events/membus"
+	"github.com/mediactl/clustarr/pkg/obs/metrics"
 	"github.com/mediactl/clustarr/pkg/recommend"
 	"github.com/mediactl/clustarr/pkg/recommend/memory"
 	"github.com/mediactl/clustarr/pkg/recommend/profile"
@@ -241,4 +244,99 @@ func TestASettleAfterAWatchDropsTheTitleWithNoModelAndKeepsTheModelsOrder(t *tes
 	assert.Equal(t, kept, got[:len(kept)], "the model's titles come first")
 	assert.NotContains(t, got, chosen[1])
 	assert.Equal(t, "model "+kept[0], second.Rows[0].Picks[0].Reason)
+}
+
+func counterValue(t *testing.T, c prometheus.Counter) float64 {
+	t.Helper()
+	var out dto.Metric
+	require.NoError(t, c.Write(&out))
+	return out.GetCounter().GetValue()
+}
+
+// TestASettleHoldsSomethingDifferentToItsOwn: the settler forms the rows
+// beside it and was not told of it, so it takes off it what one of those
+// rows now holds and what they watched, counts the watch once, and keeps
+// the memory's row in step.
+func TestASettleHoldsSomethingDifferentToItsOwn(t *testing.T) {
+	r := settleNew(t, true, rt.Loved()...)
+	r.answer(t, "uid-top", settleTop(t)...)
+	require.NoError(t, r.settler.Settle(t.Context(), settleTask(3, rt.Account)))
+	first, _ := r.read(t, "uid-top")
+	require.NotEmpty(t, first.Rows)
+
+	held := map[string]bool{}
+	for _, p := range first.Picks {
+		held[recommend.TitleID(p.Kind, p.TmdbID)] = true
+	}
+	for _, row := range first.Rows {
+		for _, p := range row.Picks {
+			held[recommend.TitleID(p.Kind, p.TmdbID)] = true
+		}
+	}
+	prof := rt.Profile(true, nil, rt.Loved()...)
+	// Comedies: nothing this person watches forms a row of them.
+	var free []recommend.Title
+	for i := 5; len(free) < 5; i++ {
+		ti, ok := prof.Title(rt.ID("comedy", i))
+		require.True(t, ok)
+		if !held[ti.ID] && !prof.Seen(ti.ID) {
+			free = append(free, ti)
+		}
+	}
+	onRow := first.Rows[0].Picks[0]
+	far := recommend.Row{Kind: recommend.RowFar, Key: recommend.FarKey, Title: "Something different", Picks: []recommend.Pick{onRow}}
+	mem := []memory.Pick{{ID: recommend.TitleID(onRow.Kind, onRow.TmdbID), AddedAt: rt.Now}}
+	for _, ti := range free {
+		far.Picks = append(far.Picks, recommend.Pick{Kind: ti.Kind, Title: ti.Title, TmdbID: ti.TmdbID, Reason: "far"})
+		mem = append(mem, memory.Pick{ID: ti.ID, Reason: "far", AddedAt: rt.Now})
+	}
+	_, err := recommend.UpdatePicks(t.Context(), r.picks, "uid-top", func(p *recommend.Picks) error {
+		p.Far = &far
+		return nil
+	})
+	require.NoError(t, err)
+	_, err = r.memory.Update(t.Context(), rt.Account, func(m *memory.Record) error {
+		m.SetRow("uid-top", recommend.FarKey, mem)
+		return nil
+	})
+	require.NoError(t, err)
+
+	// They watch one of its titles, and think little of it: a comedy they
+	// liked would put the others on Up next, which takes them from here.
+	ws := append(rt.Loved(), rt.Watch{ID: free[0].ID, DaysAgo: 0.5, Rating: 2})
+	r.settler.Profiles = settleProfiles{rt.Profile(true, nil, ws...)}
+	counted := counterValue(t, metrics.RecommendPicksWatchedTotal.WithLabelValues("far"))
+	require.NoError(t, r.settler.Settle(t.Context(), settleTask(3, rt.Account)))
+
+	want := []string{free[1].ID, free[2].ID, free[3].ID, free[4].ID}
+	got, _ := r.read(t, "uid-top")
+	require.NotNil(t, got.Far, "four titles of its own are still a row")
+	var ids []string
+	for i, p := range got.Far.Picks {
+		ids = append(ids, recommend.TitleID(p.Kind, p.TmdbID))
+		assert.Equal(t, i+1, p.Rank)
+	}
+	assert.Equal(t, want, ids, "less the title Up next holds and the one they watched")
+	rec, _, err := r.memory.Read(t.Context(), rt.Account)
+	require.NoError(t, err)
+	var kept []string
+	for _, p := range rec.Rows["uid-top"][recommend.FarKey] {
+		kept = append(kept, p.ID)
+	}
+	assert.Equal(t, want, kept, "and the memory's row is the picks record's")
+	assert.InDelta(t, counted+1, counterValue(t, metrics.RecommendPicksWatchedTotal.WithLabelValues("far")), 1e-9)
+
+	require.NoError(t, r.settler.Settle(t.Context(), settleTask(3, rt.Account)))
+	assert.InDelta(t, counted+1, counterValue(t, metrics.RecommendPicksWatchedTotal.WithLabelValues("far")), 1e-9,
+		"the watch is counted by one settle")
+
+	// A second watch leaves three: no row.
+	ws = append(ws, rt.Watch{ID: free[1].ID, DaysAgo: 0.2, Rating: 2})
+	r.settler.Profiles = settleProfiles{rt.Profile(true, nil, ws...)}
+	require.NoError(t, r.settler.Settle(t.Context(), settleTask(3, rt.Account)))
+	got, _ = r.read(t, "uid-top")
+	assert.Nil(t, got.Far)
+	rec, _, err = r.memory.Read(t.Context(), rt.Account)
+	require.NoError(t, err)
+	assert.NotContains(t, rec.Rows["uid-top"], recommend.FarKey)
 }

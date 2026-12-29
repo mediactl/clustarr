@@ -30,7 +30,8 @@ var (
 	// RecommendTurnsTotal counts a person's turns with the model by kind
 	// (update, rebuild) and outcome: done, fallback (the model could not
 	// answer on the last delivery, so a shelf stands or was topped up in
-	// score order), partial (some shelves were made and some not) or failed.
+	// score order), thin (the person has too little history for the model:
+	// every shelf is the row's own window, no request made), partial (some shelves were made and some not) or failed.
 	RecommendTurnsTotal = newCounterVec(
 		"clustarr_recommend_turns_total",
 		"Recommend turns the agent ran, by kind and outcome.",
@@ -65,8 +66,24 @@ var (
 		"Picks the recommend turns kept, by where the model first saw them.",
 		"source",
 	)
+	// RecommendPicksWatchedTotal counts the titles that stood on a person's
+	// row and were found watched, and removed, by row (top, next, panel,
+	// far).
+	RecommendPicksWatchedTotal = newCounterVec(
+		"clustarr_recommend_picks_watched_total",
+		"Picks found watched and taken off their row, by row.",
+		"row",
+	)
+	// RecommendPicksIgnoredTotal counts the picks that left a row as ignored
+	// (on it for six weeks while the person finished other things), by row.
+	RecommendPicksIgnoredTotal = newCounterVec(
+		"clustarr_recommend_picks_ignored_total",
+		"Picks that left their row as ignored, by row.",
+		"row",
+	)
 	// RecommendDueTotal counts the tasks the manager published for people:
-	// turn (update or rebuild) and settle.
+	// turn (update or rebuild), settle, and skipped (a weekly rebuild left
+	// unmade because nothing changed).
 	RecommendDueTotal = newCounterVec(
 		"clustarr_recommend_due_total",
 		"Recommend tasks the manager published for people, by kind.",

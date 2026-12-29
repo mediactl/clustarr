@@ -3083,6 +3083,9 @@ var schemaYAML = typed.YAMLObject(`types:
     - name: plex
       type:
         namedType: com.github.mediactl.clustarr.api.catalog.v1alpha1.PlexWatchlist
+    - name: recommended
+      type:
+        namedType: com.github.mediactl.clustarr.api.catalog.v1alpha1.RecommendedList
     - name: refreshInterval
       type:
         namedType: io.k8s.apimachinery.pkg.apis.meta.v1.Duration
@@ -5933,6 +5936,16 @@ var schemaYAML = typed.YAMLObject(`types:
         scalar: numeric
 - name: com.github.mediactl.clustarr.api.catalog.v1alpha1.RatingSource
   scalar: string
+- name: com.github.mediactl.clustarr.api.catalog.v1alpha1.RecommendedList
+  map:
+    fields:
+    - name: minScore
+      type:
+        scalar: numeric
+      default: 80
+    - name: user
+      type:
+        scalar: string
 - name: com.github.mediactl.clustarr.api.catalog.v1alpha1.RecycleBin
   map:
     fields:

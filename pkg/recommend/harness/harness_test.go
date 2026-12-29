@@ -573,18 +573,16 @@ func allowedInOrNil(req llm.Chat) []string {
 	return enum.([]string)
 }
 
-func TestAPersonWithNoSignalsGetsTheLibrarysBestAndNewest(t *testing.T) {
-	r := newRig(t, commitWith(func(req llm.Chat) map[string]any {
-		ids := allowedIn(t, req)
-		return picksOf([]string{ids[0], ids[20], ids[40], ids[55], ids[30]}, noReason)
-	}))
+func TestAPersonWithNoSignalsGetsTheLibrarysBestAndNewestAndNoModelRequest(t *testing.T) {
+	r := newRig(t, func(int, llm.Chat) (llm.Answer, error) {
+		return llm.Answer{}, errors.New("a person with nothing to read must not be asked about")
+	})
 	d := recommendtest.Declared(1, 5)
 	require.NoError(t, r.h.Run(t.Context(), turn(recommend.TurnRebuild, d), true))
 	picks, ok := r.picksFor(t, d.UID)
 	require.True(t, ok)
 	assert.Len(t, picks.Picks, 5)
-	user := r.m.requests[0].Messages[1].Content
-	assert.Contains(t, user, "me/window/recs")
+	assert.Empty(t, r.m.requests)
 }
 
 func TestATurnOfUnknownKindIsDiscarded(t *testing.T) {

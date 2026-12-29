@@ -105,6 +105,9 @@ type Options struct {
 	// Guides reads Live TV's playlists and guides as rows (the Live TV rows
 	// design); with none the guide service is unavailable.
 	Guides *tables.Reader
+	// Recommend is the recommender's buckets, which RecommendService.Why
+	// reads; with none it answers Unavailable.
+	Recommend *Recommend
 }
 
 // Server is the typed services over a Layer.
@@ -118,6 +121,8 @@ type Server struct {
 	cards *cardMemo
 	// guides reads Live TV's rows (liveTVGuideService).
 	guides *tables.Reader
+	// recommend is Options.Recommend.
+	recommend *Recommend
 }
 
 // New is the services over layer.
@@ -126,7 +131,7 @@ func New(layer *data.Layer, o Options) *Server {
 	if now == nil {
 		now = time.Now
 	}
-	return &Server{layer: layer, namespace: o.Namespace, now: now, secrets: o.Secrets, cards: &cardMemo{}, guides: o.Guides}
+	return &Server{layer: layer, namespace: o.Namespace, now: now, secrets: o.Secrets, cards: &cardMemo{}, guides: o.Guides, recommend: o.Recommend}
 }
 
 // NewGRPC is a gRPC server holding the typed services and the standard
@@ -154,6 +159,7 @@ func NewGRPC(layer *data.Layer, o Options) *grpc.Server {
 	pb.RegisterSeriesServiceServer(g, seriesService{Server: s})
 	pb.RegisterRootFolderServiceServer(g, rootFolderService{Server: s})
 	pb.RegisterPlexCollectionServiceServer(g, plexCollectionService{Server: s})
+	pb.RegisterRecommendServiceServer(g, recommendService{Server: s})
 	pb.RegisterPlexHubLayoutServiceServer(g, plexHubLayoutService{Server: s})
 	pb.RegisterPlexUserServiceServer(g, plexUserService{Server: s})
 	pb.RegisterPlexInviteServiceServer(g, plexInviteService{Server: s})

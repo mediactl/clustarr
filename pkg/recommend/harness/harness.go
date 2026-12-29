@@ -133,6 +133,7 @@ func (h *Harness) Run(ctx context.Context, turn recommend.Turn, last bool) (err 
 	var (
 		made  int
 		stood bool
+		thin  bool
 	)
 	defer func() {
 		tracing.RecordError(span, err)
@@ -145,6 +146,8 @@ func (h *Harness) Run(ctx context.Context, turn recommend.Turn, last bool) (err 
 			outcome = "failed"
 		case stood:
 			outcome = "fallback"
+		case thin:
+			outcome = "thin"
 		}
 		metrics.RecommendTurnsTotal.WithLabelValues(turn.Kind, outcome).Inc()
 	}()
@@ -170,6 +173,8 @@ func (h *Harness) Run(ctx context.Context, turn recommend.Turn, last bool) (err 
 			errs = append(errs, fmt.Errorf("%s: %w", d.Name, err))
 			continue
 		}
+		c.thin = Thin(p)
+		thin = thin || c.thin
 		if err := c.run(ctx); err != nil {
 			if ctx.Err() != nil {
 				return ctx.Err()
@@ -214,8 +219,18 @@ type Case struct {
 	// tools, tokens and began are the turn's journal.
 	tools, tokens int
 	began         time.Time
-	candidates    map[string]bool
+	// journaled* are the totals the last journal entry of the collection
+	// had, so the next carries only what happened since; counted says what
+	// Top picks lost to watching was counted.
+	journaledAt                     time.Time
+	journaledTools, journaledTokens int
+	counted                         bool
+	candidates                      map[string]bool
 
+	// unknown is unknownTitles, made on first use.
+	unknown []namedTitle
+	// thin says the person has too little history to be asked about.
+	thin bool
 	// stood says the model could not answer on the last delivery: the shelf
 	// was stored as it stands, or topped up from its window.
 	stood bool
@@ -301,12 +316,18 @@ func (c *Case) person() media.Person {
 			p.Near, p.Recent = plan.askedRows(), plan.res.Recent
 		}
 	}
+	if c.asking == media.AskFar {
+		p.Far = c.farSources()
+	}
 	return p
 }
 
 // run makes each ask the turn calls for, in order, and stores what they
 // decided.
 func (c *Case) run(ctx context.Context) error {
+	if c.thin {
+		return c.runThin(ctx)
+	}
 	var errs []error
 	asked := 0
 	for _, ask := range Asks {

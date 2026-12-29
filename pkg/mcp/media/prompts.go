@@ -28,13 +28,14 @@ import (
 
 	"github.com/mediactl/clustarr/pkg/recommend"
 	"github.com/mediactl/clustarr/pkg/recommend/prompt"
+	"github.com/mediactl/clustarr/pkg/recommend/rows"
 	"github.com/mediactl/clustarr/pkg/recommend/window"
 )
 
 // PromptShelf is the prompt that assembles a turn's session (§6.5).
 const PromptShelf = "recommend_shelf"
 
-// The asks of a turn (§7.3). AskNear and AskTop are built.
+// The asks of a turn (§7.3). AskNear, AskTop and AskFar are built.
 const (
 	AskNear = "near"
 	AskTop  = "top"
@@ -51,7 +52,7 @@ func (s *Server) addPrompts() {
 		Description: "The standing prompt followed by the resources of a turn's session, in the order that keeps its start the same from turn to turn.",
 		Arguments: []*mcp.PromptArgument{
 			{Name: "collection", Description: "the shelf's name", Required: true},
-			{Name: "ask", Description: "near, top or far; far is not built", Required: false},
+			{Name: "ask", Description: "near, top or far", Required: false},
 			{Name: "turn", Description: "update or rebuild", Required: false},
 		},
 	}, s.shelfPrompt)
@@ -68,8 +69,8 @@ func (s *Server) shelfPrompt(ctx context.Context, req *mcp.GetPromptRequest) (*m
 		return nil, advise("No shelf %q. The shelves are: %s.", args["collection"], s.shelfNames())
 	}
 	ask := cmp.Or(args["ask"], AskTop)
-	if ask != AskTop && ask != AskNear {
-		return nil, advise("The %s ask is not built yet. Use near or top.", ask)
+	if ask != AskTop && ask != AskNear && ask != AskFar {
+		return nil, advise("There is no %s ask. Use near, top or far.", ask)
 	}
 	turn := cmp.Or(args["turn"], recommend.TurnUpdate)
 	if turn != recommend.TurnUpdate && turn != recommend.TurnRebuild {
@@ -123,6 +124,15 @@ func (s *Server) shelfPrompt(ctx context.Context, req *mcp.GetPromptRequest) (*m
 		embed(URIRows, "text/plain", t, 0.9)
 		text(s.nearText(d))
 		return &mcp.GetPromptResult{Description: "Rows beside Top picks for " + d.Name, Messages: msgs}, nil
+	}
+	if ask == AskFar {
+		t, err := s.farText(ctx)
+		if err != nil {
+			return nil, err
+		}
+		embed(URIFar, "text/plain", t, 0.9)
+		text(s.farAskText(d, rows.FarSize))
+		return &mcp.GetPromptResult{Description: "Something different for " + d.Name, Messages: msgs}, nil
 	}
 	embed(fmt.Sprintf("clustarr://me/window/%s?size=%d", d.Name, size), "text/plain", s.windowText(d, size), 0.9)
 	var tail []string

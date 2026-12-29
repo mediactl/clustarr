@@ -313,8 +313,7 @@ func (r *Reconciler) diffKind(
 			"listed", len(included))
 	}
 
-	decisions, err := pkgimportlist.ApplySyncLevel(
-		pkgimportlist.SyncLevel(il.Spec.SyncLevel), included, existingItems)
+	decisions, err := pkgimportlist.ApplySyncLevel(syncLevelOf(il), included, existingItems)
 	if err != nil {
 		return kindResult{
 			fetched: fetched, added: added, excluded: excludedCount,
@@ -561,4 +560,18 @@ func (r *Reconciler) publishSynced(
 	if _, err := r.Bus.Publish(ctx, events.CatalogImportListSyncedSubject(string(il.UID)), env); err != nil {
 		logging.FromContext(ctx).Warn("importlist: publish history event failed", "err", err)
 	}
+}
+
+// syncLevelOf is the level a list's sync is applied at: its own, but for an
+// llm or recommended list, which is held to logging. Such a list holds
+// what the library lacks: a title falls off it by being downloaded, and a
+// level that removes what fell off would delete what the list had just
+// fetched. Admission refuses one; an object from before the rule is held
+// here.
+func syncLevelOf(il *catalogv1alpha1.ImportList) pkgimportlist.SyncLevel {
+	level := pkgimportlist.SyncLevel(il.Spec.SyncLevel)
+	if (il.Spec.LLM != nil || il.Spec.Recommended != nil) && level != pkgimportlist.SyncLevelDisabled {
+		return pkgimportlist.SyncLevelLogOnly
+	}
+	return level
 }

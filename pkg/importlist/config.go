@@ -123,6 +123,17 @@ type LLMConfig struct {
 	URL, Model string
 }
 
+// RecommendedConfig configures a pkg/importlist/recommended.List: the CRD's
+// RecommendedList.
+type RecommendedConfig struct {
+	// User is the person's name (recommend.PersonName), matched without
+	// regard to case.
+	User string
+	// MinScore is the lowest steadied score a title is added at, in tenths
+	// of a point; 0 is 80.
+	MinScore int
+}
+
 // Config is a plain-Go mirror of api/catalog/v1alpha1.ImportListSpec's
 // provider union. Exactly one field must be set; Validate enforces that,
 // mirroring the CRD's XValidation CEL rule.
@@ -136,16 +147,17 @@ type LLMConfig struct {
 // (Phase G/M6), not this package's — this package has no Kubernetes
 // dependency.
 type Config struct {
-	Trakt      *TraktConfig
-	Plex       *PlexConfig
-	Tmdb       *TmdbConfig
-	Mdblist    *MdblistConfig
-	StevenLu   *StevenLuConfig
-	ImdbCSV    *ImdbCSVConfig
-	Custom     *CustomConfig
-	Arr        *ArrConfig
-	Letterboxd *LetterboxdConfig
-	LLM        *LLMConfig
+	Trakt       *TraktConfig
+	Plex        *PlexConfig
+	Tmdb        *TmdbConfig
+	Mdblist     *MdblistConfig
+	StevenLu    *StevenLuConfig
+	ImdbCSV     *ImdbCSVConfig
+	Custom      *CustomConfig
+	Arr         *ArrConfig
+	Letterboxd  *LetterboxdConfig
+	LLM         *LLMConfig
+	Recommended *RecommendedConfig
 }
 
 // ErrConfigExactlyOne is returned by Config.Validate when zero or more than
@@ -158,7 +170,7 @@ func (c Config) Validate() error {
 	for _, set := range []bool{
 		c.Trakt != nil, c.Plex != nil, c.Tmdb != nil, c.Mdblist != nil,
 		c.StevenLu != nil, c.ImdbCSV != nil, c.Custom != nil, c.Arr != nil,
-		c.Letterboxd != nil, c.LLM != nil,
+		c.Letterboxd != nil, c.LLM != nil, c.Recommended != nil,
 	} {
 		if set {
 			n++

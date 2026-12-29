@@ -196,6 +196,11 @@ type Picks struct {
 	// shows them: Up next, the panels, Something different. Picks above is
 	// Top picks, the declared collection's own members.
 	Rows []Row `json:"rows,omitempty"`
+	// Far is Something different (§5.8), the model's alone: a turn's far
+	// ask writes it, while the turn's near ask and the settling write Rows
+	// whole and so cannot carry it. The keeper shows it last, from
+	// rows.FarFromRows rows.
+	Far *Row `json:"far,omitempty"`
 }
 
 // UpdatePicks changes a collection's answer in kv (clustarr-recommend)

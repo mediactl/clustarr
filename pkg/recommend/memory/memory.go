@@ -36,6 +36,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/mediactl/clustarr/pkg/events"
@@ -52,8 +53,15 @@ const (
 	MaxPassed = 60
 	// PassedLapse is how long a passed-over title stays passed over.
 	PassedLapse = 180 * 24 * time.Hour
-	// MaxJournal is how many turns the journal keeps.
-	MaxJournal = 20
+	// MaxJournal is how many turns the journal keeps: one entry for each
+	// collection of a turn, so 60 covers about a fortnight of a person's
+	// turns.
+	MaxJournal = 60
+	// NoteLikeness is the Jaccard likeness of two notes' significant words
+	// from which they are one note said twice.
+	NoteLikeness = 0.6
+	// FirmHits is how many hits make a note firm.
+	FirmHits = 2
 	// MaxPins is the most regroupings the model may have pinned.
 	MaxPins = 60
 	// MaxRowPicks is the most picks kept for one row.
@@ -169,10 +177,13 @@ type Passed struct {
 
 // Turn is one entry of the journal.
 type Turn struct {
-	At      time.Time `json:"at"`
-	Kind    string    `json:"kind"`
-	Reasons []string  `json:"reasons,omitempty"`
-	// Tools counts the tool calls the turn made.
+	At   time.Time `json:"at"`
+	Kind string    `json:"kind"`
+	// Collection is the name of the declared collection the entry is for:
+	// a turn writes one entry for each.
+	Collection string   `json:"collection,omitempty"`
+	Reasons    []string `json:"reasons,omitempty"`
+	// Tools counts the tool calls the collection's asks made.
 	Tools     int      `json:"tools,omitempty"`
 	Changed   []string `json:"changed,omitempty"`
 	Tokens    int      `json:"tokens,omitempty"`
@@ -214,13 +225,11 @@ func ClipNote(s string) string {
 
 // AddNote adds a note, numbering it past every number given, and makes room
 // when the person has MaxNotes: the weakest, then oldest, tentative note
-// goes first. It returns the note as kept.
+// goes first. A note that says what a note of the same pool already says
+// (NoteLikeness of significant words) replaces that note's text instead,
+// keeping its number and its older Since, its greater Hits and its
+// stronger strength. It returns the note as kept.
 func (r *Record) AddNote(n Note, now time.Time) Note {
-	top := 0
-	for _, x := range r.Notes {
-		top = max(top, x.N)
-	}
-	n.N = top + 1
 	n.Text = ClipNote(n.Text)
 	if n.Strength != Firm {
 		n.Strength = Tentative
@@ -228,9 +237,112 @@ func (r *Record) AddNote(n Note, now time.Time) Note {
 	if n.Since.IsZero() {
 		n.Since = now
 	}
+	words := noteWords(n.Text)
+	for i := range r.Notes {
+		if r.Notes[i].Pool == n.Pool && alike(noteWords(r.Notes[i].Text), words) {
+			mergeNote(&r.Notes[i], n)
+			return r.Notes[i]
+		}
+	}
+	top := 0
+	for _, x := range r.Notes {
+		top = max(top, x.N)
+	}
+	n.N = top + 1
 	r.Notes = append(r.Notes, n)
 	r.CapNotes()
 	return n
+}
+
+// MergeNotes merges the notes of one pool that say nearly the same thing
+// (AddNote's rule) into the earliest of them, the later text replacing the
+// earlier. It reports how many notes it merged away.
+func (r *Record) MergeNotes() int {
+	merged := 0
+	var out []Note
+	var words [][]string
+	for _, n := range r.Notes {
+		w := noteWords(n.Text)
+		into := -1
+		for i := range out {
+			if out[i].Pool == n.Pool && alike(words[i], w) {
+				into = i
+				break
+			}
+		}
+		if into < 0 {
+			out = append(out, n)
+			words = append(words, w)
+			continue
+		}
+		mergeNote(&out[into], n)
+		words[into] = w
+		merged++
+	}
+	if merged > 0 {
+		r.Notes = out
+	}
+	return merged
+}
+
+// mergeNote folds n into old: n's text, old's number and the older Since,
+// the greater Hits, the stronger strength and both notes' evidence.
+func mergeNote(old *Note, n Note) {
+	if n.Text != "" {
+		old.Text = n.Text
+	}
+	if !n.Since.IsZero() && (old.Since.IsZero() || n.Since.Before(old.Since)) {
+		old.Since = n.Since
+	}
+	old.Hits = max(old.Hits, n.Hits)
+	if n.Strength == Firm {
+		old.Strength = Firm
+	}
+	for _, e := range n.Evidence {
+		if !slices.Contains(old.Evidence, e) && len(old.Evidence) < 6 {
+			old.Evidence = append(old.Evidence, e)
+		}
+	}
+}
+
+// NoteHit adds delta to note n's hits; a note with FirmHits or more is firm.
+func (r *Record) NoteHit(n, delta int) {
+	for i := range r.Notes {
+		if r.Notes[i].N != n {
+			continue
+		}
+		r.Notes[i].Hits += delta
+		if r.Notes[i].Hits >= FirmHits {
+			r.Notes[i].Strength = Firm
+		}
+	}
+}
+
+// noteWords are a note's significant words: lowercased, four letters or
+// more, each once.
+func noteWords(s string) []string {
+	var out []string
+	for _, w := range strings.FieldsFunc(strings.ToLower(s), func(r rune) bool { return !unicode.IsLetter(r) }) {
+		if utf8.RuneCountInString(w) >= 4 && !slices.Contains(out, w) {
+			out = append(out, w)
+		}
+	}
+	return out
+}
+
+// alike says two notes' words overlap with a Jaccard likeness of
+// NoteLikeness or more.
+func alike(a, b []string) bool {
+	if len(a) == 0 || len(b) == 0 {
+		return false
+	}
+	both := 0
+	for _, w := range a {
+		if slices.Contains(b, w) {
+			both++
+		}
+	}
+	return float64(both)/float64(len(a)+len(b)-both) >= NoteLikeness
 }
 
 // CapNotes keeps at most MaxNotes, dropping tentative notes before firm

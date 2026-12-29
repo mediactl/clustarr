@@ -40,11 +40,19 @@ const (
 )
 
 // The quotas of Top picks' window (§5.5), shares of its size: the greatest
-// steadied score, titles that fit two pools, new arrivals and the next
-// title of a franchise. Whatever a source cannot fill, the score fills.
+// steadied score, the titles most alike to what the person is for, titles
+// that fit two pools, new arrivals and the next title of a franchise.
+// Whatever a source cannot fill, the score fills.
+//
+// The alike share is the window's own hold on the person's record: the
+// score starts from everyone's rating, and with a thin record the best of
+// it are the library's best rated, which resemble nothing the person
+// watched. On talos, 2026-12-29, a fifth of the model's picks were titles
+// it had to search the library for, and those were the alike ones.
 const (
-	ShareScore     = 0.55
-	ShareBetween   = 0.20
+	ShareScore     = 0.35
+	ShareAlike     = 0.25
+	ShareBetween   = 0.15
 	ShareArrival   = 0.15
 	ShareFranchise = 0.10
 )
@@ -68,6 +76,7 @@ const (
 // source the model saw it in (§6.4).
 const (
 	SourceScore     = "score"
+	SourceAlike     = "alike"
 	SourceBetween   = "between"
 	SourceArrival   = "arrival"
 	SourceFranchise = "franchise"
@@ -120,7 +129,7 @@ func Top(t recommend.Taste, section string, kind recommend.Kind, size int, skip 
 		}
 	}
 	w := Window{}
-	if len(t.Watched()) < ThinTitles {
+	if Thin(t) {
 		w.Thin = true
 		w.Entries = thin(t, cands, size)
 		return w
@@ -199,6 +208,20 @@ func Top(t recommend.Taste, section string, kind recommend.Kind, size int, skip 
 			add(r, SourceArrival)
 		}
 	}
+	// The titles the person's record speaks for most: the greatest
+	// affinity, which is none for a title nothing they watched resembles.
+	alike := slices.Clone(all)
+	slices.SortStableFunc(alike, func(a, b ranked) int {
+		return cmp.Or(cmp.Compare(b.Affinity, a.Affinity), strings.Compare(a.ID, b.ID))
+	})
+	for _, r := range alike {
+		if countOf(w, SourceAlike) >= quota(ShareAlike) || r.Affinity <= 0 {
+			break
+		}
+		if !taken[r.ID] {
+			add(r, SourceAlike)
+		}
+	}
 	// The greatest steadied score fills the rest, so a source that came up
 	// short does not leave the window short.
 	for _, r := range all {
@@ -245,34 +268,66 @@ func likedFranchises(t recommend.Taste) map[string]bool {
 	return out
 }
 
+// Thin says the person has too little evidence for pools (§5.5): fewer
+// than ThinTitles of the titles they watched tell anything (a weight with a
+// confidence). A title only sampled, or a series with a few episodes marked
+// as watched, is watched and tells nothing.
+func Thin(t recommend.Taste) bool {
+	n := 0
+	for _, w := range t.Watched() {
+		if w.Confidence > 0 {
+			n++
+		}
+	}
+	return n < ThinTitles
+}
+
 // thin is the window of someone with too little evidence: the best-rated
-// and newest of the library, half each (§5.5).
+// and newest of the library, half each (§5.5), after the few titles the
+// little they watched speaks for, which take the alike share first. Best
+// rated is by the steadied score, so by everyone's rating steadied by its
+// votes (it was the rating as given, and a title three people rated 10
+// stood first) moved by what evidence there is.
 func thin(t recommend.Taste, cands []string, size int) []Entry {
 	type item struct {
 		id    string
 		title recommend.Title
+		sc    recommend.Scored
 	}
 	var items []item
 	for _, id := range cands {
 		if title, ok := t.Title(id); ok {
-			items = append(items, item{id, title})
+			items = append(items, item{id, title, t.Score(id)})
 		}
 	}
 	byRating := slices.Clone(items)
 	slices.SortStableFunc(byRating, func(a, b item) int {
-		return cmp.Or(cmp.Compare(b.title.Rating, a.title.Rating), strings.Compare(a.id, b.id))
+		return cmp.Or(cmp.Compare(b.sc.Steadied, a.sc.Steadied), strings.Compare(a.id, b.id))
 	})
 	byNew := slices.Clone(items)
 	slices.SortStableFunc(byNew, func(a, b item) int {
 		return cmp.Or(b.title.AddedAt.Compare(a.title.AddedAt), strings.Compare(a.id, b.id))
 	})
+	byAlike := slices.Clone(items)
+	slices.SortStableFunc(byAlike, func(a, b item) int {
+		return cmp.Or(cmp.Compare(b.sc.Affinity, a.sc.Affinity), strings.Compare(a.id, b.id))
+	})
 	var out []Entry
 	seen := map[string]bool{}
+	add := func(it item) {
+		seen[it.id] = true
+		out = append(out, Entry{ID: it.id, Source: SourceThin, Scored: it.sc})
+	}
+	for _, it := range byAlike {
+		if len(out) >= int(float64(size)*ShareAlike+0.5) || it.sc.Affinity <= 0 {
+			break
+		}
+		add(it)
+	}
 	for i := 0; len(out) < size && (i < len(byRating) || i < len(byNew)); i++ {
 		for _, list := range [][]item{byRating, byNew} {
 			if i < len(list) && !seen[list[i].id] && len(out) < size {
-				seen[list[i].id] = true
-				out = append(out, Entry{ID: list[i].id, Source: SourceThin, Scored: t.Score(list[i].id)})
+				add(list[i])
 			}
 		}
 	}
@@ -351,7 +406,7 @@ func Line(title recommend.Title, e Entry, note string) string {
 	b.WriteString(Head(title))
 	var facts []string
 	if e.Confidence > 0 {
-		facts = append(facts, fmt.Sprintf("score %.1f, confidence %.1f", e.Score, e.Confidence))
+		facts = append(facts, fmt.Sprintf("score %.1f, confidence %.1f", e.Steadied, e.Confidence))
 	}
 	if e.Pool != "" {
 		fit := fmt.Sprintf("fits %s at %.2f", e.Pool, e.Fit)

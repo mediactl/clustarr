@@ -1227,11 +1227,114 @@ left, and the PlexSharing's Synced message says which.
 **What reading the live shares first showed:** one member's share holds a
 Plex restriction profile, 34 content ratings form-encoded
 (`UK%3A+Uc`, `0%2B`), and `sharing.ParseFilter` and `Encode` did not read
-and write that shape: the first sync of that share would have rewritten a
-child's list (`0+` as what Plex reads as "0 "). The codec is Plex's now,
+and write that shape: the first sync of that share would have rewritten
+that list (`0+` as what Plex reads as "0 "). The codec is Plex's now,
 and an update sends back whatever part of a filter it does not change byte
 for byte (`Filter.EncodeOver`), a `null` filter as `null`. Record: the
 design's §19.
+**On talos the same night** (the design's §20): the two CRDs by hand, the
+manager and the ui on `sha-fcb5b24` at Helm rev 889, `adopt: true` on the
+PlexSharing and three collections that say everyone (Movies, TV Shows,
+Anime; `limit: 20`, `rows: 3`). Two PlexUsers were adopted inside 10 s and
+13 collections made inside two minutes, one for each of five people in
+each library less the two a hand-declared collection stands for. Four
+things the roll showed, each fixed and pushed:
+- **A session sized by the model's own count** (`d3a325926`). Show
+  libraries' asks ended `cut short at the token limit`: the session was
+  sized at four characters a token and Qwen counts 2.4, so a commit's
+  prompt was 32,298 of the server's 32,768 tokens. The session is held to
+  what the server's `/tokenize` counts, each request leaves its own answer
+  limit, and one cut short is asked again with low effort. Read in
+  llama.cpp's log, which llama-swap serves at `/logs/stream/upstream`.
+- **Top picks is whole** (`f2e6de145`, manager at rev 891). Asked for up
+  to 20, the model named one or two; the places it leaves open are filled
+  from the row's window in score order, and `rebuildVersion` 3 had
+  everyone's rows chosen again.
+- **A title on Top picks is not passed over** (`d77f38348`). Answers
+  listed under `passed` the titles they had just placed, and a passed-over
+  title is refused for 180 days: a restricted member's row of six was
+  refused whole. The record is healed as it is read, and each ask says
+  what `passed` is for.
+- **A person held to content ratings saw none of their rows**
+  (`1f87578ed`, cluster-plex `e27faf4`). Plex reads a share's rating list
+  against the collection's own `contentRating`, and a collection has none.
+  `PlexCollection.spec.contentRating` is stated by the keeper for such a
+  person (the first of the collection's titles every list holds) and
+  written to Plex by cluster-plex, which records it in
+  `status.contentRating` and takes off only what it put on.
+The recommend agent ran each fix from an image set on its Deployment by
+kubectl (`native:sha-d77f383` since 01:54Z; the chart's native tag was not
+moved, so a Helm revision puts it back on `sha-a6df63d`).
+**On kind:** `TestRecommendedRowsAreChosenForTheirPersonAlone` passes in
+763 s on images built from `d77f38348`. The content-rating change is not
+on that rig: its Plex stub knows no share's rating filter.
+**Read on talos at 03:05Z, signed in to Plex as each of the five people**
+(the table of each person's rows was not kept with this record). Each of
+the four with an ordinary share has the other four's labels
+excluded and is shown their own rows on Home and nobody else's anywhere;
+the owner's are on each library's Recommended tab, and the owner, whose
+account cannot be restricted, finds the others' in the Collections list
+only. The member under a restriction profile is shown their three rows on
+Home and no other collection.
+**Not rolled, and what stands in its place:** the keeper's half of the
+content rating (the manager is `sha-f2e6de1`) and cluster-plex's (the Plex
+pods are `b8e7b76`; a roll of them is the owner's to call). The CRD is
+applied (03:01Z), so a manager from main starts clean. Until both run,
+the restricted member's three collections carry a rating set by hand
+through the Plex API (`G` on Movies, `TV-G` on the two of shows), which a
+collection Plex makes afresh will not have.
+**Open:** on rows chosen again the model named few of the 20 and the fill
+supplied the rest, and whether that is the
+trimmed session or its judgement was not separated; a turn that fails
+redoes all of that person's collections; two people under restriction
+profiles would see each other's rated rows where their lists meet (their
+shares take no label exclusion); titles passed over before the fix as
+"not in the window" stay refused until they lapse; the model's server
+answers 500 to two requests at once (seen at each agent pod switch).
+
+**The recommender read again and seven things changed (2026-12-29, built,
+not rolled).** Owner: "Identify methods to improve the recommendation
+engine", then "Do 1 then the rest together". What was read on talos first
+(the design's §21.1): the agent had been put back on `sha-a6df63d` by Helm
+rev 892, so the token, fill and passed-over fixes above were not running;
+the score ordered a library by its community rating whatever the person
+had watched; most pools were of one title; three of five people had too
+little history for a turn to mean anything and were given one weekly; and
+nothing counted whether a pick was ever watched.
+- **1, rolled:** the chart's native tag moved to main's (`sha-23140d1`,
+  Helm rev 893), so the recommend agent keeps those fixes across a
+  revision.
+- **2 to 7, built** (the design's §21.2): the score starts at the
+  community rating and is moved by what the person made of the title's
+  neighbours; a mark and a film stopped part way count for a little;
+  likeness is read on the library's own scale; a quarter of the window is
+  held for what the record speaks for; a thin person's shelf asks no
+  model, and a week with nothing learned asks none either;
+  `hack/recommend-eval` replays the model-free half on dumps, and picks
+  watched and ignored are counted by row; Something different, each
+  person's wants (bucket `clustarr-recommend-wants`, ImportList source
+  `spec.recommended`) and the why page
+  (`/library/collections/{namespace}/{name}/why`) are phase 4.
+- **A review of the whole change** found nine things, each fixed with a
+  test that fails without it (§21.7). The one that mattered: a wanted
+  title leaves its list by being downloaded, so a list that removes what
+  left it would have deleted what it fetched; admission now refuses an llm
+  or recommended list any sync level but `disabled` and `logOnly`.
+**What the replay says** (§21.6): on five people's dumps the new order
+places a hidden title no better than the community rating does, within
+the error; with this much history it can guard against harm and cannot
+show a gain. What is shown is that the head of each person's window reads
+as their taste.
+**The owner's to decide:** no ImportList names `spec.recommended` yet (at
+8.0 the catalog's own titles give the owner 11 wants and one other person
+19; the provider's lists beside what they love add leads to be counted on
+talos first); whether a want needs evidence (`wants.MinConfidence`) or the
+score alone as §10 says; an embedding model on llama-swap; and the roll of
+cluster-plex `e27faf4`.
+**Not proven on kind:** `TestRecommendedRowsAreChosenForTheirPersonAlone`
+is updated to the five-title rule and not yet run on these images;
+Something different and the wants have no kind leg (the model stub
+answers no far ask and the metadata stub lists nothing beside a title).
 
 **A member of the owner's Plex Home with no share (2026-12-29, built and
 proven on kind, not on talos).** Owner: "Determine why new managed user

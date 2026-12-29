@@ -22,6 +22,8 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
+	"slices"
 	"strconv"
 	"testing"
 	"time"
@@ -54,6 +56,8 @@ type dueBus struct {
 	// during, when set, runs once as a turn is being published: the moment
 	// a play can arrive between the decision and the record.
 	during func()
+	// refuse, when set, is the bus refusing a turn.
+	refuse error
 }
 
 func (b *dueBus) Publish(ctx context.Context, subject string, e *events.Envelope, opts ...events.PublishOption) (events.Receipt, error) {
@@ -61,6 +65,9 @@ func (b *dueBus) Publish(ctx context.Context, subject string, e *events.Envelope
 		f := b.during
 		b.during = nil
 		f()
+	}
+	if b.refuse != nil && e.Schema == (schema.RecommendTurnTask{}).Schema() {
+		return events.Receipt{}, b.refuse
 	}
 	rc, err := b.inner.Publish(ctx, subject, e, opts...)
 	b.sent = append(b.sent, dueSent{subject, e, events.ResolvePublishOptions(e, opts).MsgID, rc.Duplicate})
@@ -79,6 +86,18 @@ func (b *dueBus) turns(t *testing.T) []recommend.Turn {
 		out = append(out, task.Turn)
 	}
 	return out
+}
+
+// lastTurn is the last turn task published.
+func (b *dueBus) lastTurn(t *testing.T) dueSent {
+	t.Helper()
+	for _, s := range slices.Backward(b.sent) {
+		if s.env.Schema == (schema.RecommendTurnTask{}).Schema() {
+			return s
+		}
+	}
+	require.Fail(t, "no turn was published")
+	return dueSent{}
 }
 
 func (b *dueBus) settles(t *testing.T) []recommend.Settle {
@@ -257,16 +276,49 @@ func TestARebuildIsDueWeeklyAndWhenACollectionChanges(t *testing.T) {
 	require.NoError(t, r.feed.Once(t.Context()))
 	require.NoError(t, r.due.Once(t.Context()))
 	require.Len(t, r.bus.turns(t), 1)
+	require.Len(t, r.bus.settles(t), 1, "a rebuild's settle is what first works out what needs no model")
 
 	r.clock.Advance(controller.DueWeekly - time.Minute)
 	require.NoError(t, r.due.Once(t.Context()))
 	assert.Len(t, r.bus.turns(t), 1)
+	assert.Len(t, r.bus.settles(t), 1)
+	// A week on, with nothing changed: no rebuild, and the mark moves on.
+	// What needs no model is settled again: the library is not the
+	// person, and it moved.
+	skipped := dueSkipped()
+	r.clock.Advance(time.Minute)
+	require.NoError(t, r.due.Once(t.Context()))
+	require.Len(t, r.bus.turns(t), 1, "nothing changed in a week")
+	assert.InDelta(t, skipped+1, dueSkipped(), 1e-9)
+	settles := r.bus.settles(t)
+	require.Len(t, settles, 2, "the week's settle")
+	assert.Equal(t, owner, settles[1].Account)
+	require.Len(t, settles[1].Collections, 1)
+	r.clock.Advance(controller.DueWeekly - time.Minute)
+	require.NoError(t, r.due.Once(t.Context()))
+	require.Len(t, r.bus.turns(t), 1)
+	assert.InDelta(t, skipped+1, dueSkipped(), 1e-9, "it is not looked at again before the next mark")
+	assert.Len(t, r.bus.settles(t), 2)
+	// A title arrived on the server since the mark: something new to choose
+	// from and nothing to learn, so the turn is an update, once.
+	arrived := r.clock.Now().Add(-time.Hour)
+	r.due.Arrived = func() time.Time { return arrived }
 	r.clock.Advance(time.Minute)
 	require.NoError(t, r.due.Once(t.Context()))
 	turns := r.bus.turns(t)
 	require.Len(t, turns, 2)
-	assert.Equal(t, recommend.TurnRebuild, turns[1].Kind)
-	assert.Equal(t, []string{"weekly"}, turns[1].Reasons)
+	assert.Equal(t, recommend.TurnUpdate, turns[1].Kind)
+	assert.Equal(t, []string{controller.ReasonArrivals}, turns[1].Reasons)
+	assert.InDelta(t, skipped+1, dueSkipped(), 1e-9, "an update for arrivals is not a skip")
+	assert.Len(t, r.bus.settles(t), 3, "and it is a week's look: settled")
+	require.NoError(t, r.due.Once(t.Context()))
+	assert.Len(t, r.bus.turns(t), 2, "and the mark moved on")
+	assert.Len(t, r.bus.settles(t), 3)
+	// The same arrival a week later is no news.
+	r.clock.Advance(controller.DueWeekly)
+	require.NoError(t, r.due.Once(t.Context()))
+	assert.Len(t, r.bus.turns(t), 2)
+	assert.InDelta(t, skipped+2, dueSkipped(), 1e-9)
 
 	// The owner changes the collection's steer.
 	var pc catalogv1.PlexCollection
@@ -315,7 +367,7 @@ func TestTheTurnsMsgIDIsStableSoTheBusDropsARepublish(t *testing.T) {
 	r := dueNew(t)
 	require.NoError(t, r.feed.Once(t.Context()))
 	require.NoError(t, r.due.Once(t.Context()))
-	first := r.bus.sent[len(r.bus.sent)-1]
+	first := r.bus.lastTurn(t)
 	assert.Contains(t, first.id, "recommend-turn:13371337:rebuild:")
 	assert.False(t, first.dup)
 
@@ -324,7 +376,7 @@ func TestTheTurnsMsgIDIsStableSoTheBusDropsARepublish(t *testing.T) {
 	require.NoError(t, r.sig.Delete(t.Context(), "due.13371337"))
 	require.NoError(t, r.newDue().Once(t.Context()))
 	require.Len(t, r.bus.turns(t), 2)
-	second := r.bus.sent[len(r.bus.sent)-1]
+	second := r.bus.lastTurn(t)
 	assert.Equal(t, first.id, second.id)
 	assert.True(t, second.dup)
 }
@@ -340,7 +392,35 @@ func TestTheTasksPublishedAreCounted(t *testing.T) {
 	require.NoError(t, r.due.Once(t.Context()))
 	assert.InDelta(t, rebuilds+1, count("rebuild"), 1e-9)
 	assert.InDelta(t, updates+1, count("update"), 1e-9)
-	assert.InDelta(t, settles+1, count("settle"), 1e-9)
+	assert.InDelta(t, settles+2, count("settle"), 1e-9, "the first turn's and the play's")
+}
+
+// TestAnArrivalsUpdateTheBusRefusesIsTriedAgain: the week is marked looked
+// at when the update is out, not before, or a refused publish would lose
+// the arrivals until the week after.
+func TestAnArrivalsUpdateTheBusRefusesIsTriedAgain(t *testing.T) {
+	r := dueNew(t)
+	require.NoError(t, r.feed.Once(t.Context()))
+	require.NoError(t, r.due.Once(t.Context()))
+	require.Len(t, r.bus.turns(t), 1)
+
+	r.clock.Advance(controller.DueWeekly)
+	arrived := r.clock.Now().Add(-time.Hour)
+	r.due.Arrived = func() time.Time { return arrived }
+	r.bus.refuse = errors.New("the bus is down")
+	require.Error(t, r.due.Once(t.Context()))
+	require.Len(t, r.bus.turns(t), 1)
+	assert.Len(t, r.bus.settles(t), 1, "no settle for a turn that did not go out")
+
+	r.bus.refuse = nil
+	r.clock.Advance(time.Minute)
+	require.NoError(t, r.due.Once(t.Context()))
+	turns := r.bus.turns(t)
+	require.Len(t, turns, 2, "the next pass publishes it")
+	assert.Equal(t, recommend.TurnUpdate, turns[1].Kind)
+	assert.Equal(t, []string{controller.ReasonArrivals}, turns[1].Reasons)
+	require.NoError(t, r.due.Once(t.Context()))
+	assert.Len(t, r.bus.turns(t), 2, "once")
 }
 
 func TestAPlayThatArrivesWhileATurnIsPublishedStaysPending(t *testing.T) {
@@ -424,4 +504,25 @@ func TestAShelfOfAnEarlierRebuildVersionIsBuiltAgainOnce(t *testing.T) {
 	assert.Equal(t, recommend.TurnRebuild, turns[1].Kind)
 	require.NoError(t, again.Once(t.Context()))
 	assert.Len(t, r.bus.turns(t), 2, "once")
+}
+
+func dueSkipped() float64 { return catalogValue(metrics.RecommendDueTotal.WithLabelValues("skipped")) }
+
+func TestAWeeklyRebuildIsMadeWhenThePersonsSignalsChanged(t *testing.T) {
+	r := dueNew(t)
+	require.NoError(t, r.feed.Once(t.Context()))
+	require.NoError(t, r.due.Once(t.Context()))
+	require.Len(t, r.bus.turns(t), 1)
+	r.clock.Advance(time.Hour)
+	evs := r.watch(t, guidArrival, r.clock.Now())
+	r.due.Note(t.Context(), owner, evs)
+	r.clock.Advance(controller.DueQuiet + time.Minute)
+	require.NoError(t, r.due.Once(t.Context()))
+	require.Len(t, r.bus.turns(t), 2, "their update turn")
+	r.clock.Advance(controller.DueWeekly)
+	require.NoError(t, r.due.Once(t.Context()))
+	turns := r.bus.turns(t)
+	require.Len(t, turns, 3)
+	assert.Equal(t, recommend.TurnRebuild, turns[2].Kind)
+	assert.Contains(t, turns[2].Reasons, "weekly")
 }

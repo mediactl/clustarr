@@ -51,12 +51,12 @@ type Ask struct {
 }
 
 // Asks are the asks the harness knows, in the order a turn makes them.
-// far is added here when it is built.
+// far comes last: it is formed from what the other rows hold.
 //
 // near comes before top on an update turn, since an update's Up next must
 // not wait on a shelf that may not change, and after it on a rebuild, which
 // settles the shelf first so the rows are formed without its titles (§7.3).
-var Asks = []Ask{nearBefore, topAsk, nearAfter}
+var Asks = []Ask{nearBefore, topAsk, nearAfter, farAsk}
 
 var topAsk = Ask{
 	Name: media.AskTop,

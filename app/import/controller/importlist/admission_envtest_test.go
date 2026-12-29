@@ -64,6 +64,9 @@ func TestAdmissionMatchesYieldableKinds(t *testing.T) {
 		"llm": func(s *catalogv1alpha1.ImportListSpec) {
 			s.LLM = &catalogv1alpha1.LLMList{Prompt: "cozy mysteries"}
 		},
+		"recommended": func(s *catalogv1alpha1.ImportListSpec) {
+			s.Recommended = &catalogv1alpha1.RecommendedList{User: "ann"}
+		},
 		"letterboxd": func(s *catalogv1alpha1.ImportListSpec) {
 			s.Letterboxd = &catalogv1alpha1.LetterboxdList{URL: "https://letterboxd.com/official/list/top-250-animated-films/"}
 		},
@@ -204,6 +207,50 @@ func TestAdmissionHoldsACollectionToMoviesAndSeries(t *testing.T) {
 		"grounded without history": {spec: catalogv1alpha1.ImportListSpec{
 			Kinds: []string{"movie"}, LLM: &catalogv1alpha1.LLMList{Prompt: "nineties thrillers", IgnoreHistory: true},
 		}, want: "ignoreHistory needs freeform"},
+		"recommended at the owner's bar": {spec: catalogv1alpha1.ImportListSpec{
+			Kinds: []string{"movie", "series"}, Recommended: &catalogv1alpha1.RecommendedList{User: "ann", MinScore: 80},
+		}},
+		"recommended under the lowest bar": {spec: catalogv1alpha1.ImportListSpec{
+			Kinds: []string{"movie"}, Recommended: &catalogv1alpha1.RecommendedList{User: "ann", MinScore: 59},
+		}, want: "spec.recommended.minScore"},
+		"recommended past the scale": {spec: catalogv1alpha1.ImportListSpec{
+			Kinds: []string{"movie"}, Recommended: &catalogv1alpha1.RecommendedList{User: "ann", MinScore: 101},
+		}, want: "spec.recommended.minScore"},
+		"recommended names no one": {spec: catalogv1alpha1.ImportListSpec{
+			Kinds: []string{"movie"}, Recommended: &catalogv1alpha1.RecommendedList{},
+		}, want: "spec.recommended.user"},
+		"recommended with an album": {spec: catalogv1alpha1.ImportListSpec{
+			Kinds: []string{"album"}, Recommended: &catalogv1alpha1.RecommendedList{User: "ann"},
+		}, want: "a recommended list yields only movie and series"},
+		"recommended names a blank": {spec: catalogv1alpha1.ImportListSpec{
+			Kinds: []string{"movie"}, Recommended: &catalogv1alpha1.RecommendedList{User: "  "},
+		}, want: "spec.recommended.user"},
+		// A title leaves such a list by being downloaded: a level that
+		// removes what left would delete what the list had fetched.
+		"recommended that deletes what left it": {spec: catalogv1alpha1.ImportListSpec{
+			Kinds: []string{"movie"}, Recommended: &catalogv1alpha1.RecommendedList{User: "ann"},
+			SyncLevel: catalogv1alpha1.SyncLevelRemoveAndDelete,
+		}, want: "syncLevel is disabled or logOnly"},
+		"recommended that unmonitors what left it": {spec: catalogv1alpha1.ImportListSpec{
+			Kinds: []string{"movie"}, Recommended: &catalogv1alpha1.RecommendedList{User: "ann"},
+			SyncLevel: catalogv1alpha1.SyncLevelKeepAndUnmonitor,
+		}, want: "syncLevel is disabled or logOnly"},
+		"llm that removes what left it": {spec: catalogv1alpha1.ImportListSpec{
+			Kinds: []string{"movie"}, LLM: &catalogv1alpha1.LLMList{Prompt: "cozy mysteries"},
+			SyncLevel: catalogv1alpha1.SyncLevelRemoveAndKeep,
+		}, want: "syncLevel is disabled or logOnly"},
+		"recommended that logs": {spec: catalogv1alpha1.ImportListSpec{
+			Kinds: []string{"movie"}, Recommended: &catalogv1alpha1.RecommendedList{User: "ann"},
+			SyncLevel: catalogv1alpha1.SyncLevelLogOnly,
+		}},
+		"recommended with the sync off": {spec: catalogv1alpha1.ImportListSpec{
+			Kinds: []string{"movie"}, Recommended: &catalogv1alpha1.RecommendedList{User: "ann"},
+			SyncLevel: catalogv1alpha1.SyncLevelDisabled,
+		}},
+		"a custom list may remove": {spec: catalogv1alpha1.ImportListSpec{
+			Kinds: []string{"movie"}, Custom: &catalogv1alpha1.CustomList{URL: "https://example.com/list.json"},
+			SyncLevel: catalogv1alpha1.SyncLevelRemoveAndDelete,
+		}},
 		"freeform without history": {spec: catalogv1alpha1.ImportListSpec{
 			Kinds: []string{"movie"}, LLM: &catalogv1alpha1.LLMList{Prompt: "nineties thrillers", Freeform: true, IgnoreHistory: true},
 		}},

@@ -47,7 +47,7 @@ import (
 var byMask = map[string]bool{
 	"Movies": true, "Series": true, "Downloads": true, "Items": true, "Searches": true, "Files": true, "Events": true,
 	"Artists": true, "Albums": true, "Authors": true, "Books": true, "Audiobooks": true, "Comics": true, "Issues": true,
-	"SettingsForms": true, "Secrets": true, "Library": true, "Activity": true, "Lookup": true, "LiveTVGuide": true, "Access": true,
+	"SettingsForms": true, "Secrets": true, "Library": true, "Activity": true, "Lookup": true, "LiveTVGuide": true, "Access": true, "Recommend": true,
 }
 
 // readOnlyKinds are the settings kinds the data service only reads
