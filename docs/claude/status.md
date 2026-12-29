@@ -1389,9 +1389,19 @@ listed; and by hand in a browser on the rig's ui, **Give Access** and Save
 declared the PlexUser, the stub was sent one `POST /api/v2/shared_servers`
 for the member's id (all libraries, the recommender's label exclusions in
 its filters), the PlexUser read `Active` and the row left the list.
+`TestSharingWithTheHomeGivesAMemberWithNoShareOne` (the same file; the
+manager on an image built from a clean export of the `shareHome` commit,
+the PlexSharing CRD applied as kustomize renders it) passes too: a
+PlexSharing with `shareHome` and defaults of one library had the member
+declared (origin `home`) and `Active` with one `POST` for that library;
+against the manager of the first commit it fails on the member never
+being declared.
 **Not on talos:** it needs the two CRDs by hand and then the manager and
-the ui on one sha; until then the two members have no libraries unless
-they are given them in Plex Web.
+the ui on one sha, and `shareHome` set on the PlexSharing after that. The
+two members of 2026-12-28 wait for none of it: the owner had them given a
+share of every library the same day ("Approve ... 3":
+`sharing.TV.CreateShare` run once for each on the owner's token), and the
+live manager adopted both.
 
 **Nothing is finished until it is proven end to end on a kind cluster.** Every
 phase from C onward lands its milestone's scenarios in `test/e2e` (real CRs,
