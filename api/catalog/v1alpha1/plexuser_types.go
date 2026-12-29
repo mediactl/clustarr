@@ -43,7 +43,7 @@ const (
 )
 
 // PlexUserState is where a PlexUser's share stands on plex.tv.
-// +kubebuilder:validation:Enum=Invited;Active;Expired;Declined;Removed;Failed
+// +kubebuilder:validation:Enum=Invited;Active;Expired;Declined;Removed;Failed;Unshared
 type PlexUserState string
 
 const (
@@ -61,6 +61,11 @@ const (
 	PlexUserRemoved PlexUserState = "Removed"
 	// PlexUserFailed: plex.tv refused; the Synced condition says why.
 	PlexUserFailed PlexUserState = "Failed"
+	// PlexUserUnshared: a member of the owner's Plex Home that holds no
+	// share of the server, so the Plex apps show it no library. It is a
+	// PlexSharing's word for a member no PlexUser declares (status.unmanaged);
+	// a PlexUser with spec.home that names one is given a share.
+	PlexUserUnshared PlexUserState = "Unshared"
 )
 
 // The Synced condition's reasons. Synced, Invited and Expired read True;
@@ -184,11 +189,13 @@ type PlexUserSpec struct {
 	// Home says the account is a member of the owner's Plex Home, which
 	// Account names as the Home does: a managed member has no username and
 	// no email. The member's share of the server is brought to Share like
-	// anyone's, and that is all: a Home member is never invited, so with
-	// no member of that name nothing is sent to plex.tv; its share is
-	// never removed, by Expires or by deleting the PlexUser; and whether it
-	// is in the Home is Plex's. Without Home an account that is a member
-	// of the Home is refused and nothing about it is changed.
+	// anyone's, and a member that holds none is given one, once a
+	// generation: a share that is later taken away in Plex Web is not made
+	// again until the spec changes. That is all: a Home member is never
+	// invited, so with no member of that name nothing is sent to plex.tv;
+	// its share is never removed, by Expires or by deleting the PlexUser;
+	// and whether it is in the Home is Plex's. Without Home an account that
+	// is a member of the Home is refused and nothing about it is changed.
 	// +optional
 	// +kubebuilder:validation:XValidation:rule="self == oldSelf",message="home is immutable"
 	Home bool `json:"home,omitempty"`
@@ -264,7 +271,8 @@ type PlexUserStatus struct {
 	Home bool `json:"home,omitempty"`
 
 	// InvitedAt and InvitedGeneration are when, and for which generation,
-	// the manager last sent an invite: at most one per generation.
+	// the manager last sent an invite, or made the share of a member of
+	// the owner's Plex Home that held none: at most one per generation.
 	// +optional
 	InvitedAt *metav1.Time `json:"invitedAt,omitempty"`
 	// +optional

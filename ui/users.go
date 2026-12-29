@@ -359,7 +359,11 @@ func (s *Server) handleUserNew(w http.ResponseWriter, r *http.Request) {
 			if home && strings.EqualFold(u.GetTitle(), adopt) ||
 				!home && (strings.EqualFold(u.GetUsername(), adopt) || strings.EqualFold(u.GetEmail(), adopt)) {
 				e.Account, e.Home = adopt, home
-				e.Share = shareEditor(ps, cloneShare(u.GetShare()))
+				// A Home member with no share has none to start from: it
+				// is given the defaults a new user starts with.
+				if !unmanagedRow(u).Unshared() {
+					e.Share = shareEditor(ps, cloneShare(u.GetShare()))
+				}
 				break
 			}
 		}

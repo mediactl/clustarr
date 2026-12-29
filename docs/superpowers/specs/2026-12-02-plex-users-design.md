@@ -14,6 +14,60 @@ was reverted in 24857e1). "Reconciling (the manager), as built 2026-12-03"
 replaces it. The kinds, the data service's three services and the Users page
 are live on talos since 2026-12-03 (rev 352).
 
+## A Home member with no share, as built 2026-12-29
+
+The owner, 2026-12-29: "Determine why new managed user accounts have no
+libraries in the Plex app", then "Why are those users not listed in
+https://clustarr.k8s.appkins.io/plex/users?", then "Yes, build it".
+
+- **What was found on talos.** Two members made in the owner's Plex Home on
+  2026-12-28 held no share of the server: plex.tv's list of the server's
+  shares had four, none theirs, so the Plex apps showed them no library.
+  Plex Web makes a managed member in two requests, the account and then one
+  share for each server ticked; with none ticked no share is made, and a
+  Plex app's "add profile" has no library step at all.
+- **Why clustarr did not see them.** `GET /api/users`, the pass's whole
+  reading of people, names only those who hold a share of one of the owner's
+  servers. A member with none is on the Home's own list alone (`GET
+  /api/v2/home/users`), which nothing read: adoption skipped them, the
+  PlexSharing counted them nowhere, and a hand-made PlexUser with `home`
+  would have read "the Home has no member named ...".
+- **The Home's members are read** (`sharing.TV.ListHome`, in `sharing.Load`):
+  every member the users list leaves out is added to the pass's users as a
+  Home member with no server. The owner is nobody's user. An account with
+  no Home (a 4xx that is not 401, 408 or 429) has no members; plex.tv not
+  answering fails the pass as any other read does.
+- **Listed.** A member with no share of the server that no PlexUser declares
+  is a row of PlexSharing's `status.unmanaged` with state `Unshared` (a new
+  value of `PlexUserState`), and the Synced message counts them. The Users
+  page shows the row under Other Plex users with the badge "No libraries"
+  and **Give Access**, which opens the new-user editor on the member's name
+  with `home` and the sharing's defaults (the member has no share to start
+  from).
+- **Given a share.** A PlexUser with `spec.home` that names such a member has
+  the share made (`sharing.TV.CreateShare`): `POST /api/v2/shared_servers`
+  with `machineIdentifier`, `invitedId`, `librarySectionIds` (`[]` for every
+  library) and `settings`, the request Plex Web sends when it makes a
+  managed member with a server ticked (its bundle, 4.163.0). A Home member
+  accepts nothing, so the share is held at once; it is then read and judged
+  as any share is. This replaces "a member Plex Web gave no share is left
+  without one". Still never invited, and the share still never removed.
+- **Once a generation** (`status.invitedGeneration`), as an invite: a share
+  this generation's sync held and that is gone was taken away in Plex Web
+  and reads `Removed`; one plex.tv refused reads `Refused`; neither is asked
+  again until the spec changes. plex.tv not answering is asked again at the
+  next pass.
+- **Not built, by choice:** adopting gives nobody a library. `spec.adopt`
+  states shares as plex.tv holds them; granting access stays a person's act
+  (Give Access). A switch that gives every new member the defaults is the
+  owner's to ask for.
+- **Tests:** the fake leaves a Home member with no share out of `/api/users`
+  and lists it in `/api/v2/home/users`, as plex.tv does, and makes a share on
+  the v2 create. Unit tests over it (each falsified by taking the Home read
+  out), the client's wire shapes from talos's answers, an envtest of the
+  whole pass on the generated CRDs, the ui test over the data service, and
+  the kind scenario `test/e2e/plexhome_test.go`.
+
 ## Reconciling (the manager), as built 2026-12-08
 
 The owner (2026-12-08) chose the other way to plex.tv: "Direct, shared

@@ -3553,7 +3553,10 @@ that name the invite in `spec.invite`) and PlexSharing's
 already holds, so a save changes nothing in Plex; for a member of the
 owner's Plex Home it carries the member's name and `home`, the editor says
 a member is never invited and keeps the flag, and the name may hold spaces:
-2026-12-16). With no PlexSharing the
+2026-12-16; a member of the Home with no share of the server is a row of
+state `Unshared`, drawn with the badge "No libraries" and **Give Access**
+in place of Manage, which opens the editor on the sharing's defaults since
+the member has no share to start from: 2026-12-29). With no PlexSharing the
 page offers **Set up** (`Actions.EnsurePlexSharing`, named `plex`). Every
 read and write is the data service's (`PlexUserService`, `PlexInviteService`,
 `PlexSharingService`; ADR-0028). The

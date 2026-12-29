@@ -31,6 +31,14 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 // sections, an invite and a removal stay on the v1 calls, which plex.tv
 // still answers.
 //
+// A member of the owner's Plex Home is given its share by the v2 call too
+// (POST /api/v2/shared_servers with the member's id, CreateShare), and the
+// Home's members are read from GET /api/v2/home/users (ListHome): the v1
+// list of users names only the people who hold a share of one of the
+// owner's servers, so a member with none is in no other answer (owner's
+// talos, 2026-12-29: two members made the day before were on no list
+// clustarr read, and had no libraries).
+//
 // It holds no Kubernetes type and writes nothing but what a caller asks of
 // plex.tv.
 package sharing
@@ -341,6 +349,47 @@ func (c *TV) ListUsers(ctx context.Context) ([]User, error) {
 	return out, nil
 }
 
+// HomeMember is a member of the owner's Plex Home, as the Home lists it.
+type HomeMember struct {
+	ID int64
+	// Title is the name the Home gives the member; a managed member has
+	// no Username and no Email.
+	Title, Username, Email, Thumb string
+	// Admin is the Home's owner.
+	Admin bool
+}
+
+// ListHome is GET /api/v2/home/users: every member of the owner's Plex
+// Home, the owner among them. An account with no Home is no member: a 4xx
+// that says the request is not one plex.tv answers reads as none.
+func (c *TV) ListHome(ctx context.Context) ([]HomeMember, error) {
+	body, err := c.do(ctx, http.MethodGet, "/api/v2/home/users", nil, nil, "application/json")
+	if err != nil {
+		if Refused(err) || errors.Is(err, ErrNotFound) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	var in struct {
+		Users []struct {
+			ID       int64  `json:"id"`
+			Title    string `json:"title"`
+			Username string `json:"username"`
+			Email    string `json:"email"`
+			Thumb    string `json:"thumb"`
+			Admin    bool   `json:"admin"`
+		} `json:"users"`
+	}
+	if err := json.Unmarshal(body, &in); err != nil {
+		return nil, fmt.Errorf("plex.tv: decode the Home's members: %w", err)
+	}
+	out := make([]HomeMember, 0, len(in.Users))
+	for _, u := range in.Users {
+		out = append(out, HomeMember{ID: u.ID, Title: u.Title, Username: u.Username, Email: u.Email, Thumb: u.Thumb, Admin: u.Admin})
+	}
+	return out, nil
+}
+
 // ListPendingInvites is GET /api/invites/requested: the invites the owner
 // sent, to every server of theirs.
 func (c *TV) ListPendingInvites(ctx context.Context) ([]Invite, error) {
@@ -498,12 +547,18 @@ func (c *TV) Share(ctx context.Context, shareID int64) (*Share, error) {
 	if err := json.Unmarshal(body, &in); err != nil {
 		return nil, fmt.Errorf("plex.tv: decode share %d: %w", shareID, err)
 	}
+	return in.share(shareID), nil
+}
+
+// share is the answer as a Share; id is the share asked for, which names
+// it when the answer does not.
+func (in shareJSON) share(id int64) *Share {
 	set := in.SharingSettings
 	if set == nil {
 		set = map[string]any{}
 	}
 	sh := &Share{
-		ID: cmpID(in.ID, shareID), AllLibraries: in.AllLibraries, Home: in.Invited.Home, raw: set,
+		ID: cmpID(in.ID, id), AllLibraries: in.AllLibraries, Home: in.Invited.Home, raw: set,
 		Settings: Settings{
 			AllowSync: truthy(set["allowSync"]), AllowCameraUpload: truthy(set["allowCameraUpload"]), AllowTuners: truthy(set["allowTuners"]),
 			Movies: ParseFilter(text(set["filterMovies"])), Television: ParseFilter(text(set["filterTelevision"])), Music: ParseFilter(text(set["filterMusic"])),
@@ -516,7 +571,7 @@ func (c *TV) Share(ctx context.Context, shareID int64) (*Share, error) {
 		}
 		sh.Sections = append(sh.Sections, Section{ID: l.ID, Key: strings.Trim(string(l.Key), `"`), Title: l.Title, Type: t, Shared: true})
 	}
-	return sh, nil
+	return sh
 }
 
 func cmpID(a, b int64) int64 {
@@ -570,6 +625,53 @@ func (c *TV) UpdateShare(ctx context.Context, sh *Share, sectionIDs []int64, all
 
 func sharePathV2(shareID int64) string {
 	return "/api/v2/shared_servers/" + strconv.FormatInt(shareID, 10)
+}
+
+// CreateShare is POST /api/v2/shared_servers: a share of the server for a
+// person plex.tv knows by id, as Plex Web makes one for a member of the
+// owner's Plex Home (its bundle, 4.163.0: machineIdentifier, invitedId,
+// librarySectionIds and settings, the settings every key a new share
+// starts with). Such a share is held at once: a Home member accepts
+// nothing. Every library is no section named, as in UpdateShare. Live TV
+// asked for is level 1, as UpdateShare gives a share that has none. The
+// answer is the share as plex.tv made it; a caller reads it again before
+// judging it, since plex.tv can keep less than it is asked.
+func (c *TV) CreateShare(ctx context.Context, machineID string, invitedID int64, sectionIDs []int64, all bool, s Settings) (*Share, error) {
+	tuners := 0
+	if s.AllowTuners {
+		tuners = 1
+	}
+	if all {
+		sectionIDs = nil
+	}
+	body := map[string]any{
+		"machineIdentifier": machineID,
+		"invitedId":         invitedID,
+		"librarySectionIds": nonNil(sectionIDs),
+		"settings": map[string]any{
+			"allowSync":          s.AllowSync,
+			"allowCameraUpload":  s.AllowCameraUpload,
+			"allowChannels":      false,
+			"allowSubtitleAdmin": false,
+			"allowTuners":        tuners,
+			"filterMovies":       s.Movies.Encode(),
+			"filterTelevision":   s.Television.Encode(),
+			"filterMusic":        s.Music.Encode(),
+			"filterPhotos":       "",
+		},
+	}
+	answer, err := c.doJSON(ctx, http.MethodPost, "/api/v2/shared_servers", body, "application/json")
+	if err != nil {
+		return nil, err
+	}
+	var in shareJSON
+	if err := json.Unmarshal(answer, &in); err != nil {
+		return nil, fmt.Errorf("plex.tv: decode the share made for %d: %w", invitedID, err)
+	}
+	if in.ID == 0 {
+		return nil, fmt.Errorf("plex.tv: the share made for %d has no id", invitedID)
+	}
+	return in.share(in.ID), nil
 }
 
 func nonNil(ids []int64) []int64 {

@@ -120,7 +120,13 @@ templ Users(p UsersPage) {
 				if len(p.Unmanaged) > 0 {
 					<section data-users-section="unmanaged" class="space-y-3">
 						<h2 data-group-header>Other Plex users</h2>
-						<p class="mx-(--platter-pad) text-footnote text-label-2" data-section-copy>Shared in Plex, not here. Manage brings one here with the share it has.</p>
+						<p class="mx-(--platter-pad) text-footnote text-label-2" data-section-copy>
+							Shared in Plex, not here. Manage brings one here with the share it has.
+							if anyUnshared(p.Unmanaged) {
+								{ " " }
+								A member of your Plex Home with no libraries sees none in Plex: Give Access shares them.
+							}
+						</p>
 						@item.Group(item.GroupProps{Attributes: templ.Attributes{"data-grouped": true}}) {
 							for _, u := range p.Unmanaged {
 								@unmanagedRow(u)
@@ -294,8 +300,8 @@ templ unmanagedRow(u UnmanagedRow) {
 		@item.Content() {
 			@item.Title() {
 				{ u.Display }
-				@badge.Badge(badge.Props{Variant: stateVariant(u.State)}) {
-					{ u.State }
+				@badge.Badge(badge.Props{Variant: stateVariant(u.State), Attributes: templ.Attributes{"data-unmanaged-state": u.State}}) {
+					{ unmanagedStateLabel(u) }
 				}
 			}
 			@item.Description() {
@@ -307,7 +313,7 @@ templ unmanagedRow(u UnmanagedRow) {
 		if u.Account != "" {
 			@item.Actions(item.ActionsProps{Class: "ml-auto shrink-0"}) {
 				@button.Button(button.Props{Href: adoptHref(u), Variant: button.VariantSecondary, Size: button.SizeSm, Attributes: templ.Attributes{"data-adopt": u.Account}}) {
-					Manage
+					{ adoptLabel(u) }
 				}
 			}
 		}
@@ -371,7 +377,7 @@ templ UserEditorPage(e UserEditor) {
 							@input.Input(input.Props{ID: "user-account", Name: "account", Value: e.Account, Required: true, Attributes: templ.Attributes{"autocomplete": "off", "autocapitalize": "none", "autocorrect": "off", "spellcheck": "false"}})
 							@field.Description() {
 								if e.Home {
-									A member of your Plex Home: never invited, and its share is never removed.
+									A member of your Plex Home: never invited, and its share is never removed. One with no libraries yet is given this share.
 								} else {
 									Plex sends them an invitation; they show as Invited until they accept it.
 								}

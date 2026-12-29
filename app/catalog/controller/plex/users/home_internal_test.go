@@ -162,15 +162,211 @@ func TestAHomeMembersShareIsNeverRemoved(t *testing.T) {
 	assert.Empty(t, g.f.Writes(), "nor is it removed with its PlexUser")
 }
 
-func TestAHomeMemberWithNoShareOfThisServerIsLeftWithoutOne(t *testing.T) {
+// homeFred is a member the owner added to the Plex Home from a Plex app:
+// a name and nothing else. It holds no share of a server, so plex.tv's list
+// of users has no row of it and only the Home's own list names it (owner's
+// talos, 2026-12-29).
+const homeFred = 21
+
+const createShare = "/api/v2/shared_servers"
+
+func fred(f *sharingtest.Fake) {
+	f.Users = append(f.Users, sharingtest.User{ID: homeFred, Title: "Fred", Home: true})
+}
+
+// madeShare is the request that made a share, as plex.tv was sent it.
+type madeShare struct {
+	Machine  string         `json:"machineIdentifier"`
+	Invited  int64          `json:"invitedId"`
+	IDs      []int64        `json:"librarySectionIds"`
+	Settings map[string]any `json:"settings"`
+}
+
+func madeShares(t *testing.T, f *sharingtest.Fake) []madeShare {
+	t.Helper()
+	var out []madeShare
+	for _, w := range f.Writes() {
+		if w.Method == http.MethodPost && w.Path == createShare {
+			var m madeShare
+			require.NoError(t, json.Unmarshal([]byte(w.Body), &m))
+			out = append(out, m)
+		}
+	}
+	return out
+}
+
+func TestAHomeMemberWithNoShareOfTheServerIsGivenOne(t *testing.T) {
 	g := newRig(t)
-	g.f.Users = []sharingtest.User{{ID: homeNick, Title: "Nick", Home: true}}
-	u := homeUser("Nick", catalogv1alpha1.PlexShare{})
+	fred(g.f)
+	w := mustLoad(t, g)
+	m, several := w.MatchHome("Fred", 0)
+	require.NotNil(t, m, "the member is read from the Home's own list: plex.tv's list of users has no row of one with no share")
+	require.False(t, several)
+	require.Nil(t, w.ShareOn(m))
+
+	u := homeUser("Fred", catalogv1alpha1.PlexShare{
+		AllowDownloads: true, AllowLiveTV: true,
+		Restrictions: &catalogv1alpha1.PlexRestrictions{Movies: &catalogv1alpha1.PlexContentFilter{ExcludeLabels: []string{"grown-ups"}}},
+	})
+	c := g.pass(t, u)
+	assert.Equal(t, catalogv1alpha1.PlexUserReasonSynced, c.Reason, c.Message)
+	assert.Equal(t, "gave Fred a share of "+sharingtest.ServerName, c.Message)
+	assert.Equal(t, catalogv1alpha1.PlexUserActive, u.Status.State)
+	assert.EqualValues(t, homeFred, u.Status.ID)
+	assert.True(t, u.Status.Home)
+	assert.EqualValues(t, 1, u.Status.InvitedGeneration)
+	require.NotNil(t, u.Status.Observed)
+	assert.Equal(t, []string{"Movies", "TV", "Music"}, u.Status.Observed.Libraries)
+	assert.True(t, u.Status.Observed.AllowDownloads)
+	assert.True(t, u.Status.Observed.AllowLiveTV)
+	assert.Len(t, u.Status.Libraries, 3)
+
+	made := madeShares(t, g.f)
+	require.Len(t, made, 1)
+	assert.Equal(t, sharingtest.Machine, made[0].Machine)
+	assert.EqualValues(t, homeFred, made[0].Invited, "the member is named by its id: it has no username and no email to invite")
+	assert.Empty(t, made[0].IDs, "no library named is every library: no section is named to plex.tv")
+	assert.Equal(t, true, made[0].Settings["allowSync"])
+	assert.EqualValues(t, 1, made[0].Settings["allowTuners"])
+	assert.Equal(t, "label!=grown-ups", made[0].Settings["filterMovies"])
+	assert.Zero(t, g.f.Count(http.MethodPost, invitePath), "a Home member is never invited")
+	assert.Len(t, g.f.Writes(), 1, "plex.tv kept what the share was made with: nothing more is sent")
+
+	// The next pass reads the share plex.tv now lists and changes nothing.
+	g.f.Reset()
+	c = g.pass(t, u)
+	assert.Equal(t, catalogv1alpha1.PlexUserReasonSynced, c.Reason, c.Message)
+	assert.Equal(t, catalogv1alpha1.PlexUserActive, u.Status.State)
+	assert.Empty(t, g.f.Writes())
+}
+
+func TestAHomeMembersNewShareHoldsTheLibrariesTheSpecNames(t *testing.T) {
+	g := newRig(t)
+	fred(g.f)
+	u := homeUser("Fred", catalogv1alpha1.PlexShare{Libraries: []string{"TV"}})
+	c := g.pass(t, u)
+	assert.Equal(t, catalogv1alpha1.PlexUserReasonSynced, c.Reason, c.Message)
+	made := madeShares(t, g.f)
+	require.Len(t, made, 1)
+	assert.Equal(t, []int64{11}, made[0].IDs)
+	require.NotNil(t, u.Status.Observed)
+	assert.Equal(t, []string{"TV"}, u.Status.Observed.Libraries)
+
+	// A library the server has none of sends nothing.
+	g2 := newRig(t)
+	fred(g2.f)
+	u2 := homeUser("Fred", catalogv1alpha1.PlexShare{Libraries: []string{"Cartoons"}})
+	c = g2.pass(t, u2)
+	assert.Equal(t, catalogv1alpha1.PlexUserReasonLibraryNotFound, c.Reason)
+	assert.Empty(t, g2.f.Writes())
+}
+
+func TestAHomeMembersShareTakenAwayInPlexWebIsNotMadeAgain(t *testing.T) {
+	g := newRig(t)
+	fred(g.f)
+	u := homeUser("Fred", catalogv1alpha1.PlexShare{})
+	g.pass(t, u)
+	require.Equal(t, catalogv1alpha1.PlexUserActive, u.Status.State)
+
+	// The owner takes the member's libraries away in Plex Web.
+	g.f.Lock()
+	g.f.Users[0].Shares = nil
+	g.f.Unlock()
+	g.f.Reset()
+	c := g.pass(t, u)
+	assert.Equal(t, catalogv1alpha1.PlexUserReasonRemoved, c.Reason)
+	assert.Equal(t, catalogv1alpha1.PlexUserRemoved, u.Status.State)
+	assert.Nil(t, u.Status.Observed)
+	c = g.pass(t, u)
+	assert.Equal(t, catalogv1alpha1.PlexUserReasonRemoved, c.Reason)
+	assert.Empty(t, g.f.Writes(), "what a person took away is not given back by the next pass")
+
+	// A change of the spec asks again.
+	u.Generation = 2
+	c = g.pass(t, u)
+	assert.Equal(t, catalogv1alpha1.PlexUserReasonSynced, c.Reason, c.Message)
+	assert.Equal(t, catalogv1alpha1.PlexUserActive, u.Status.State)
+	assert.Len(t, madeShares(t, g.f), 1)
+}
+
+func TestAShareForAHomeMemberPlexRefusesIsAskedOnceAGeneration(t *testing.T) {
+	g := newRig(t)
+	fred(g.f)
+	g.f.Fail[http.MethodPost+" "+createShare] = http.StatusUnprocessableEntity
+	u := homeUser("Fred", catalogv1alpha1.PlexShare{})
 	c := g.pass(t, u)
 	assert.Equal(t, catalogv1alpha1.PlexUserReasonRefused, c.Reason)
-	assert.Contains(t, c.Message, "no share")
-	assert.EqualValues(t, homeNick, u.Status.ID)
+	assert.Contains(t, c.Message, "plex.tv refused the share")
+	assert.Equal(t, catalogv1alpha1.PlexUserFailed, u.Status.State)
+	first := c.Message
+
+	c = g.pass(t, u)
+	assert.Equal(t, catalogv1alpha1.PlexUserReasonRefused, c.Reason)
+	assert.Equal(t, first, c.Message, "the refusal stays as plex.tv worded it")
+	assert.Equal(t, 1, g.f.Count(http.MethodPost, createShare), "a share plex.tv refused is not asked again until the spec changes")
+
+	// plex.tv not answering says nothing of the request: it is asked again.
+	g2 := newRig(t)
+	fred(g2.f)
+	g2.f.Fail[http.MethodPost+" "+createShare] = http.StatusBadGateway
+	u2 := homeUser("Fred", catalogv1alpha1.PlexShare{})
+	c = g2.pass(t, u2)
+	assert.Equal(t, catalogv1alpha1.PlexUserReasonPlexUnavailable, c.Reason)
+	g2.pass(t, u2)
+	assert.Equal(t, 2, g2.f.Count(http.MethodPost, createShare))
+	delete(g2.f.Fail, http.MethodPost+" "+createShare)
+	c = g2.pass(t, u2)
+	assert.Equal(t, catalogv1alpha1.PlexUserReasonSynced, c.Reason, c.Message)
+	assert.Equal(t, catalogv1alpha1.PlexUserActive, u2.Status.State)
+}
+
+func TestAHomeMemberWithNoShareIsListedUntilAPlexUserDeclaresIt(t *testing.T) {
+	g := newRig(t)
+	nick(g.f)
+	fred(g.f)
+	w := mustLoad(t, g)
+	ps := &catalogv1alpha1.PlexSharing{Name: "plex", Namespace: "ns", Generation: 1}
+
+	st, v := g.r.judgeSharing(t.Context(), w, nil, ps, claimedBy(w, nil), adoption{})
+	require.Len(t, st.Unmanaged, 2)
+	assert.Equal(t, "Fred", st.Unmanaged[0].Title)
+	assert.Equal(t, catalogv1alpha1.PlexUserUnshared, st.Unmanaged[0].State)
+	assert.True(t, st.Unmanaged[0].Home)
+	assert.EqualValues(t, homeFred, st.Unmanaged[0].ID)
+	assert.Empty(t, st.Unmanaged[0].Share.Libraries)
+	assert.Equal(t, catalogv1alpha1.PlexUserActive, st.Unmanaged[1].State, "Nick holds a share")
+	assert.Contains(t, v.Message, "1 users")
+	assert.Contains(t, v.Message, "1 of the owner's Plex Home hold no share of it")
+
+	// Declared, the member is its PlexUser's.
+	st, _ = g.r.judgeSharing(t.Context(), w, nil, ps, claimedBy(w, []catalogv1alpha1.PlexUser{*homeUser("Fred", catalogv1alpha1.PlexShare{})}), adoption{})
+	require.Len(t, st.Unmanaged, 1)
+	assert.Equal(t, "Nick", st.Unmanaged[0].Title)
+
+	// The owner is a member of the Home and nobody's user.
+	for _, u := range w.Users {
+		assert.NotEqualValues(t, sharingtest.OwnerID, u.ID)
+	}
+}
+
+func TestAdoptingDeclaresNoMemberThatHoldsNoShare(t *testing.T) {
+	g := newRig(t)
+	fred(g.f)
+	w := mustLoad(t, g)
+	out := g.r.adopt(t.Context(), w, "ns", nil, claimedBy(w, nil))
+	assert.Empty(t, out.made, "adopting states a share as plex.tv holds it and gives nobody a library: that is a person's to do")
+	assert.Empty(t, out.left)
 	assert.Empty(t, g.f.Writes())
+}
+
+func TestNobodyIsInvitedByTheNameOfAHomeMemberWithNoShare(t *testing.T) {
+	g := newRig(t)
+	fred(g.f)
+	u := plexUser("Fred", catalogv1alpha1.PlexShare{})
+	c := g.pass(t, u)
+	assert.Equal(t, catalogv1alpha1.PlexUserReasonRefused, c.Reason)
+	assert.Contains(t, c.Message, "spec.home")
+	assert.Empty(t, g.f.Writes(), "an invite to \"Fred\" would go to whoever holds that username at plex.tv")
 }
 
 func TestAManagedHomeMemberIsNotListedAsUnmanaged(t *testing.T) {

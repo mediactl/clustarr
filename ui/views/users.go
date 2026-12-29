@@ -94,7 +94,9 @@ type InviteRow struct {
 	State           string
 }
 
-// UnmanagedRow is a Plex user or pending invite no PlexUser declares.
+// UnmanagedRow is a Plex user or pending invite no PlexUser declares, or a
+// member of the owner's Plex Home that holds no share of the server (State
+// Unshared): the Plex apps show such a member no library.
 type UnmanagedRow struct {
 	Display string
 	Account string
@@ -421,9 +423,40 @@ func userSub(u UserRow) []subPart {
 	return out
 }
 
+// Unshared reports a member of the owner's Plex Home with no share of the
+// server.
+func (u UnmanagedRow) Unshared() bool { return u.State == stateUnshared }
+
+// unmanagedStateLabel is an unmanaged row's badge: the state, and for a
+// Home member with no share what that means to the person.
+func unmanagedStateLabel(u UnmanagedRow) string {
+	if u.Unshared() {
+		return "No libraries"
+	}
+	return u.State
+}
+
+// adoptLabel is what an unmanaged row's button does: Manage declares the
+// share Plex holds, and a Home member with none is given one.
+func adoptLabel(u UnmanagedRow) string {
+	if u.Unshared() {
+		return "Give Access"
+	}
+	return "Manage"
+}
+
+// anyUnshared reports a Home member with no share among the rows.
+func anyUnshared(rows []UnmanagedRow) bool {
+	return slices.ContainsFunc(rows, UnmanagedRow.Unshared)
+}
+
 // unmanagedSub is a Plex user's secondary line: the account, the libraries
-// shared, the features, those that exist.
+// shared, the features, those that exist. A Home member with no share has
+// none of them: the line says where the member is and what it sees.
 func unmanagedSub(u UnmanagedRow) []subPart {
+	if u.Unshared() {
+		return []subPart{{Text: "In your Plex Home"}, {Text: "sees no library in Plex"}}
+	}
 	var out []subPart
 	if u.Account != "" {
 		out = append(out, subPart{Text: u.Account})
@@ -484,6 +517,9 @@ const (
 	stateActive  = "Active"
 	stateInvited = "Invited"
 	stateFailed  = "Failed"
+	// stateUnshared is PlexSharing's word for a member of the owner's Plex
+	// Home with no share of the server.
+	stateUnshared = "Unshared"
 	// InviteActive, InviteExpired and InviteUsedUp are an invite's states:
 	// computed from its settings and how many joined by it.
 	InviteActive  = "Active"

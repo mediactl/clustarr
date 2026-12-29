@@ -65,8 +65,10 @@ func TestThePassOwnsStatusAndTheFinalizer(t *testing.T) {
 	require.NoError(t, c.Create(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: ns}}))
 
 	f := sharingtest.New(t)
-	f.Users = []sharingtest.User{{ID: 5, Username: "alice", Email: "alice@example.com",
-		Shares: []sharingtest.Share{{ID: 77, Machine: sharingtest.Machine}}}}
+	f.Users = []sharingtest.User{{
+		ID: 5, Username: "alice", Email: "alice@example.com",
+		Shares: []sharingtest.Share{{ID: 77, Machine: sharingtest.Machine}},
+	}}
 	f.Held[77] = []int{10}
 	now := time.Date(2026, 12, 3, 9, 0, 0, 0, time.UTC)
 	r := &users.Reconciler{Client: c, Server: f.Server(), TV: f.TV(), Now: func() time.Time { return now }}
@@ -122,4 +124,100 @@ func TestThePassOwnsStatusAndTheFinalizer(t *testing.T) {
 	pass()
 	assert.Equal(t, 1, f.Count(http.MethodDelete, "/api/servers/"+sharingtest.Machine+"/shared_servers/77"))
 	assert.True(t, apierrors.IsNotFound(c.Get(ctx, client.ObjectKeyFromObject(u), &got)), "the PlexUser is gone")
+}
+
+// TestThePassListsAHomeMemberWithNoShareAndGivesADeclaredOneAShare runs the
+// pass against an apiserver holding the generated CRDs and a plex.tv whose
+// list of users has no row of a member of the owner's Plex Home with no
+// share (owner's talos, 2026-12-29): the PlexSharing lists the member as
+// Unshared, which the CRD's schema must take; a PlexUser with spec.home
+// that names it has the share made, by the member's id; and deleting that
+// PlexUser leaves the share, as any Home member's.
+func TestThePassListsAHomeMemberWithNoShareAndGivesADeclaredOneAShare(t *testing.T) {
+	if os.Getenv("KUBEBUILDER_ASSETS") == "" {
+		t.Skip("KUBEBUILDER_ASSETS is unset; run via `make test`")
+	}
+	const base = "../../../../../config/crd/bases/"
+	env := &envtest.Environment{CRDInstallOptions: envtest.CRDInstallOptions{Paths: []string{
+		base + "catalog.clustarr.io_plexusers.yaml",
+		base + "catalog.clustarr.io_plexsharings.yaml",
+		base + "catalog.clustarr.io_plexcollections.yaml",
+	}}, ErrorIfCRDPathMissing: true}
+	cfg, err := env.Start()
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, env.Stop()) })
+	c, err := librarytest.NewClient(cfg, client.Options{Scheme: k8s.MustNewScheme()})
+	require.NoError(t, err)
+	ctx := t.Context()
+
+	const ns = "plex"
+	require.NoError(t, c.Create(ctx, &corev1.Namespace{Name: ns}))
+	f := sharingtest.New(t)
+	f.Users = []sharingtest.User{{ID: 21, Title: "Fred", Home: true}}
+	now := time.Date(2026, 12, 29, 22, 0, 0, 0, time.UTC)
+	r := &users.Reconciler{Client: c, Server: f.Server(), TV: f.TV(), Now: func() time.Time { return now }}
+	pass := func() {
+		t.Helper()
+		_, err := r.Reconcile(ctx, reconcile.Request{NamespacedName: types.NamespacedName{Namespace: ns, Name: "plex-sharing"}})
+		require.NoError(t, err)
+	}
+	const made = "/api/v2/shared_servers"
+
+	// Adopting is on, as on talos: it declares the shares plex.tv holds and
+	// gives nobody a library.
+	require.NoError(t, c.Create(ctx, &catalogv1alpha1.PlexSharing{
+		Name: "plex", Namespace: ns,
+		Spec: catalogv1alpha1.PlexSharingSpec{Adopt: true},
+	}))
+	pass()
+	var ps catalogv1alpha1.PlexSharing
+	require.NoError(t, c.Get(ctx, client.ObjectKey{Namespace: ns, Name: "plex"}, &ps))
+	require.Len(t, ps.Status.Unmanaged, 1, "the member is listed: %+v", ps.Status.Conditions)
+	assert.Equal(t, catalogv1alpha1.PlexUserUnshared, ps.Status.Unmanaged[0].State)
+	assert.Equal(t, "Fred", ps.Status.Unmanaged[0].Title)
+	assert.True(t, ps.Status.Unmanaged[0].Home)
+	require.Len(t, ps.Status.Conditions, 1)
+	assert.Contains(t, ps.Status.Conditions[0].Message, "1 of the owner's Plex Home hold no share of it")
+	assert.Empty(t, f.Writes(), "nothing is sent to plex.tv for a member nobody declared")
+	var declared catalogv1alpha1.PlexUserList
+	require.NoError(t, c.List(ctx, &declared, client.InNamespace(ns)))
+	assert.Empty(t, declared.Items, "adopting declares no member that holds no share")
+
+	// Give Access: the ui creates this PlexUser.
+	u := &catalogv1alpha1.PlexUser{
+		Name: "fred", Namespace: ns,
+		Spec: catalogv1alpha1.PlexUserSpec{Account: "Fred", Home: true, Share: catalogv1alpha1.PlexShare{AllowDownloads: true}},
+	}
+	require.NoError(t, c.Create(ctx, u))
+	pass()
+	assert.Equal(t, 1, f.Count(http.MethodPost, made), "the share is made once")
+	var got catalogv1alpha1.PlexUser
+	require.NoError(t, c.Get(ctx, client.ObjectKeyFromObject(u), &got))
+	assert.Equal(t, catalogv1alpha1.PlexUserActive, got.Status.State)
+	assert.EqualValues(t, 21, got.Status.ID)
+	assert.True(t, got.Status.Home)
+	require.NotNil(t, got.Status.Observed)
+	assert.Equal(t, []string{"Movies", "TV", "Music"}, got.Status.Observed.Libraries)
+	assert.True(t, got.Status.Observed.AllowDownloads)
+	assert.Equal(t, got.Generation, got.Status.InvitedGeneration)
+	require.NoError(t, c.Get(ctx, client.ObjectKey{Namespace: ns, Name: "plex"}, &ps))
+	assert.Empty(t, ps.Status.Unmanaged, "Fred is the PlexUser's")
+	assert.NotContains(t, ps.Status.Conditions[0].Message, "hold no share")
+
+	// A second pass reads the share plex.tv lists now and sends nothing.
+	f.Reset()
+	pass()
+	assert.Empty(t, f.Writes())
+	require.NoError(t, c.Get(ctx, client.ObjectKeyFromObject(u), &got))
+	assert.Equal(t, catalogv1alpha1.PlexUserActive, got.Status.State)
+
+	// Deleted: the PlexUser goes, the member's share stays.
+	require.NoError(t, c.Delete(ctx, &got))
+	pass()
+	assert.True(t, apierrors.IsNotFound(c.Get(ctx, client.ObjectKeyFromObject(u), &got)), "the PlexUser is gone")
+	assert.Empty(t, f.Writes(), "a Home member's share is never removed")
+	f.Lock()
+	held := len(f.Users[0].Shares)
+	f.Unlock()
+	assert.Equal(t, 1, held)
 }

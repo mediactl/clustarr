@@ -374,6 +374,54 @@ func TestManageAHomeMemberCarriesItsTitleAndHome(t *testing.T) {
 	assert.Empty(t, formValues(t, rec.Body.String(), "user-editor").Get("home"))
 }
 
+// A member the owner added to the Plex Home from a Plex app holds no share
+// of the server, and the Plex apps show it no library (owner's talos,
+// 2026-12-29). The manager lists it as Unshared; the page says so, and
+// Give Access opens the editor on the share a new user starts with, since
+// the member has none to start from.
+func TestAHomeMemberWithNoLibrariesIsListedAndGivenTheDefaultShare(t *testing.T) {
+	ps := homeSharing()
+	ps.Spec.Defaults = catalogv1.PlexShare{Libraries: []string{"Movies"}, AllowDownloads: true}
+	ps.Status.Unmanaged = append(ps.Status.Unmanaged, catalogv1.PlexUnmanagedUser{
+		ID: 21, Title: "Fred", Home: true, State: catalogv1.PlexUserUnshared,
+	})
+	srv, c := usersServer(t, ps)
+	rec := get(t, srv, "/plex/users")
+	require.Equal(t, http.StatusOK, rec.Code)
+	page := rec.Body.String()
+	assert.Contains(t, page, `data-unmanaged="Fred"`)
+	assert.Contains(t, page, `data-unmanaged-state="Unshared"`)
+	assert.Contains(t, page, "No libraries")
+	assert.Contains(t, page, "sees no library in Plex")
+	assert.Contains(t, page, "Give Access")
+	assert.Contains(t, page, `href="/plex/users/new?adopt=Fred&amp;home=1"`)
+	assert.Contains(t, page, "A member of your Plex Home with no libraries sees none in Plex")
+	assert.Contains(t, page, `data-unmanaged-state="Active"`, "a row with a share reads as it did")
+
+	rec = get(t, srv, "/plex/users/new?adopt=Fred&home=1")
+	require.Equal(t, http.StatusOK, rec.Code)
+	values := formValues(t, rec.Body.String(), "user-editor")
+	assert.Equal(t, "Fred", values.Get("account"))
+	assert.Equal(t, "1", values.Get("home"))
+	assert.Equal(t, []string{"Movies"}, values["share.libraries"], "the defaults, not the nothing the member holds")
+	assert.Equal(t, "1", values.Get("share.allowDownloads"))
+
+	rec = post(t, srv, "/plex/users", values)
+	require.Equal(t, http.StatusSeeOther, rec.Code, rec.Body.String())
+	var got catalogv1.PlexUser
+	require.NoError(t, c.Get(t.Context(), client.ObjectKey{Namespace: usersNS, Name: actions.PlexUserName("Fred")}, &got))
+	assert.True(t, got.Spec.Home)
+	assert.Equal(t, "Fred", got.Spec.Account)
+	assert.Equal(t, []string{"Movies"}, got.Spec.Share.Libraries)
+	assert.True(t, got.Spec.Share.AllowDownloads)
+
+	// With nobody unshared the section says nothing of it.
+	srv, _ = usersServer(t, homeSharing())
+	rec = get(t, srv, "/plex/users")
+	assert.NotContains(t, rec.Body.String(), "sees none in Plex")
+	assert.NotContains(t, rec.Body.String(), "Give Access")
+}
+
 func TestSavingAUserKeepsHomeAndANewUserIsHomeOnlyWhenPosted(t *testing.T) {
 	srv, c := usersServer(t, sharing(), plexUser("kiddo", catalogv1.PlexUserSpec{Account: "Kiddo", Home: true, Share: fullShare()}))
 	rec := get(t, srv, "/plex/users/"+usersNS+"/kiddo/edit")

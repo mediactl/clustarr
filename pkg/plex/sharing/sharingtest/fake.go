@@ -48,6 +48,8 @@ const (
 	ServerName = "talos"
 	// Token is the owner's plex.tv token: every request must carry it.
 	Token = "owner-token"
+	// OwnerID is the owner's plex.tv account id.
+	OwnerID = 1
 )
 
 // Section is a section plex.tv lists for the server.
@@ -127,6 +129,8 @@ type Fake struct {
 	// PostAddsInvite makes an invite POST show up as a pending invite.
 	PostAddsInvite bool
 	reqs           []Request
+	// nextShare numbers the shares a create makes, from 9001.
+	nextShare int
 
 	tv, plex *httptest.Server
 }
@@ -194,6 +198,61 @@ func (f *Fake) share(id int) (*User, *Share) {
 		}
 	}
 	return nil, nil
+}
+
+// keep is a share's sections and settings as plex.tv keeps them of what a
+// create or an update asks. The caller holds the lock.
+func (f *Fake) keep(u *User, sh *Share, ids []int, settings map[string]any) {
+	// plex.tv: no section named is every library, and a list is a list
+	// whatever "allLibraries" the body carries.
+	sh.All, f.Held[sh.ID] = len(ids) == 0, ids
+	u.Sync, u.Camera = flag(settings["allowSync"]), flag(settings["allowCameraUpload"])
+	// plex.tv gives Live TV to Plex Home members alone.
+	u.Tuners = u.Home && flag(settings["allowTuners"])
+	u.TunerLevel = 0
+	if n, ok := settings["allowTuners"].(float64); ok && u.Tuners {
+		u.TunerLevel = int(n)
+	}
+	u.SubtitleAdmin = flag(settings["allowSubtitleAdmin"])
+	u.Movies, _ = settings["filterMovies"].(string)
+	u.Television, _ = settings["filterTelevision"].(string)
+	u.MusicTags, _ = settings["filterMusic"].(string)
+}
+
+// shareJSON is a share as plex.tv's v2 API answers it. The caller holds
+// the lock.
+func (f *Fake) shareJSON(u *User, sh *Share) map[string]any {
+	type lib struct {
+		ID    int    `json:"id"`
+		Key   int    `json:"key"`
+		Title string `json:"title"`
+		Type  string `json:"type"`
+	}
+	libs := []lib{}
+	for _, sec := range f.Sections {
+		held := sh.All
+		for _, h := range f.Held[sh.ID] {
+			held = held || h == sec.ID
+		}
+		if held {
+			key, _ := strconv.Atoi(sec.Key)
+			libs = append(libs, lib{sec.ID, key, sec.Title, sec.Type})
+		}
+	}
+	tuners := 0
+	if u.Tuners {
+		tuners = max(1, u.TunerLevel)
+	}
+	return map[string]any{
+		"id": sh.ID, "invitedId": u.ID, "machineIdentifier": sh.Machine, "accepted": !sh.Pending, "allLibraries": sh.All,
+		"invited": map[string]any{"id": u.ID, "username": u.Username, "home": u.Home},
+		"sharingSettings": map[string]any{
+			"allowChannels": false, "allowSync": u.Sync, "allowCameraUpload": u.Camera, "allowSubtitleAdmin": u.SubtitleAdmin,
+			"allowTuners": tuners, "filterMovies": u.Movies, "filterTelevision": u.Television, "filterMusic": u.MusicTags,
+			"filterPhotos": nil, "filterAll": nil,
+		},
+		"libraries": libs,
+	}
 }
 
 func flag(v any) bool {
@@ -272,6 +331,13 @@ func (f *Fake) serve(w http.ResponseWriter, r *http.Request) {
 		var b strings.Builder
 		b.WriteString(`<?xml version="1.0" encoding="UTF-8"?><MediaContainer friendlyName="myPlex" identifier="com.plexapp.plugins.myplex" size="1">`)
 		for _, u := range f.Users {
+			if u.Home && len(u.Shares) == 0 {
+				// plex.tv: the list is of the people who hold a share of
+				// one of the owner's servers, and a member of the Home
+				// with none is on the Home's own list alone (talos,
+				// 2026-12-29: two such members were in no row of it).
+				continue
+			}
 			fmt.Fprintf(&b, `<User id="%d" title="%s" username="%s" email="%s" thumb="https://plex.tv/users/x/avatar" protected="0" home="%s" allowTuners="%s" allowSync="%s" allowCameraUpload="%s" allowChannels="0" allowSubtitleAdmin="%s" filterAll="" filterMovies="%s" filterMusic="%s" filterPhotos="" filterTelevision="%s" restricted="0">`,
 				u.ID, u.Title, u.Username, u.Email, b01(u.Home), b01(u.Tuners), b01(u.Sync), b01(u.Camera), b01(u.SubtitleAdmin), u.Movies, u.MusicTags, u.Television)
 			for _, s := range u.Shares {
@@ -301,6 +367,75 @@ func (f *Fake) serve(w http.ResponseWriter, r *http.Request) {
 		}
 		b.WriteString(`</Server></MediaContainer>`)
 		_, _ = io.WriteString(w, b.String())
+	case r.Method == http.MethodGet && p == "/api/v2/home/users":
+		// The owner's Plex Home: the owner, then every member, those with
+		// no share of a server too.
+		type member struct {
+			ID       int     `json:"id"`
+			Title    string  `json:"title"`
+			Username *string `json:"username"`
+			Thumb    string  `json:"thumb"`
+			Admin    bool    `json:"admin"`
+			Guest    bool    `json:"guest"`
+			// Restricted is a managed member: one with no account of its own.
+			Restricted bool `json:"restricted"`
+		}
+		members := []member{{ID: OwnerID, Title: f.Owner, Username: &f.Owner, Admin: true}}
+		for _, u := range f.Users {
+			if !u.Home {
+				continue
+			}
+			m := member{ID: u.ID, Title: u.Title, Thumb: "https://plex.tv/users/x/avatar", Restricted: u.Username == ""}
+			if u.Username != "" {
+				name := u.Username
+				m.Username = &name
+			}
+			members = append(members, m)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{"id": 1, "name": f.Owner + "'s home", "guestEnabled": false, "subscription": true, "users": members})
+	case r.Method == http.MethodPost && p == "/api/v2/shared_servers":
+		// A share made for a person by id, as Plex Web makes a Home
+		// member's: held at once by a member of the Home, pending for
+		// anyone else.
+		var in struct {
+			Machine  string         `json:"machineIdentifier"`
+			Invited  int            `json:"invitedId"`
+			IDs      []int          `json:"librarySectionIds"`
+			Settings map[string]any `json:"settings"`
+		}
+		if err := json.Unmarshal(body, &in); err != nil || in.Settings == nil || in.IDs == nil {
+			http.Error(w, `{"status":400,"error":"Bad Request"}`, http.StatusBadRequest)
+			return
+		}
+		var u *User
+		for i := range f.Users {
+			if f.Users[i].ID == in.Invited {
+				u = &f.Users[i]
+			}
+		}
+		if u == nil || in.Machine != Machine {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = io.WriteString(w, `{"status":404,"error":"Not Found"}`)
+			return
+		}
+		for _, s := range u.Shares {
+			if s.Machine == Machine {
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusUnprocessableEntity)
+				_, _ = io.WriteString(w, `{"errors":[{"code":1016,"message":"The server is shared with this user already","status":422}]}`)
+				return
+			}
+		}
+		f.nextShare++
+		id := 9000 + f.nextShare
+		u.Shares = append(u.Shares, Share{ID: id, Machine: Machine, Pending: !u.Home})
+		sh := &u.Shares[len(u.Shares)-1]
+		f.keep(u, sh, in.IDs, in.Settings)
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusCreated)
+		_ = json.NewEncoder(w).Encode(f.shareJSON(u, sh))
 	case (r.Method == http.MethodGet || r.Method == http.MethodPost) && strings.HasPrefix(p, "/api/v2/shared_servers/"):
 		id, _ := strconv.Atoi(strings.TrimPrefix(p, "/api/v2/shared_servers/"))
 		u, sh := f.share(id)
@@ -319,53 +454,10 @@ func (f *Fake) serve(w http.ResponseWriter, r *http.Request) {
 				http.Error(w, `{"status":400,"error":"Bad Request"}`, http.StatusBadRequest)
 				return
 			}
-			// plex.tv: no section named is every library, and a list is
-			// a list whatever "allLibraries" the body carries.
-			sh.All, f.Held[id] = len(in.IDs) == 0, in.IDs
-			u.Sync, u.Camera = flag(in.Settings["allowSync"]), flag(in.Settings["allowCameraUpload"])
-			// plex.tv gives Live TV to Plex Home members alone.
-			u.Tuners = u.Home && flag(in.Settings["allowTuners"])
-			u.TunerLevel = 0
-			if n, ok := in.Settings["allowTuners"].(float64); ok && u.Tuners {
-				u.TunerLevel = int(n)
-			}
-			u.SubtitleAdmin = flag(in.Settings["allowSubtitleAdmin"])
-			u.Movies, _ = in.Settings["filterMovies"].(string)
-			u.Television, _ = in.Settings["filterTelevision"].(string)
-			u.MusicTags, _ = in.Settings["filterMusic"].(string)
-		}
-		type lib struct {
-			ID    int    `json:"id"`
-			Key   int    `json:"key"`
-			Title string `json:"title"`
-			Type  string `json:"type"`
-		}
-		libs := []lib{}
-		for _, sec := range f.Sections {
-			held := sh.All
-			for _, h := range f.Held[id] {
-				held = held || h == sec.ID
-			}
-			if held {
-				key, _ := strconv.Atoi(sec.Key)
-				libs = append(libs, lib{sec.ID, key, sec.Title, sec.Type})
-			}
-		}
-		tuners := 0
-		if u.Tuners {
-			tuners = max(1, u.TunerLevel)
+			f.keep(u, sh, in.IDs, in.Settings)
 		}
 		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]any{
-			"id": id, "invitedId": u.ID, "machineIdentifier": sh.Machine, "accepted": true, "allLibraries": sh.All,
-			"invited": map[string]any{"id": u.ID, "username": u.Username, "home": u.Home},
-			"sharingSettings": map[string]any{
-				"allowChannels": false, "allowSync": u.Sync, "allowCameraUpload": u.Camera, "allowSubtitleAdmin": u.SubtitleAdmin,
-				"allowTuners": tuners, "filterMovies": u.Movies, "filterTelevision": u.Television, "filterMusic": u.MusicTags,
-				"filterPhotos": nil, "filterAll": nil,
-			},
-			"libraries": libs,
-		})
+		_ = json.NewEncoder(w).Encode(f.shareJSON(u, sh))
 	case r.Method == http.MethodPut && strings.HasPrefix(p, "/api/v2/sharings/"):
 		// plex.tv no longer takes python-plexapi's update of a friend.
 		w.Header().Set("Content-Type", "application/json")
@@ -373,7 +465,7 @@ func (f *Fake) serve(w http.ResponseWriter, r *http.Request) {
 		_, _ = io.WriteString(w, `{"status":404,"error":"Not Found"}`)
 	case r.Method == http.MethodGet && p == "/api/v2/user":
 		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]any{"username": f.Owner, "id": 1})
+		_ = json.NewEncoder(w).Encode(map[string]any{"username": f.Owner, "id": OwnerID})
 	case r.Method == http.MethodPost && p == "/api/servers/"+Machine+"/shared_servers":
 		if f.PostAddsInvite {
 			var in struct {

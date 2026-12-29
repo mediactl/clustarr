@@ -81,7 +81,8 @@ type PlexSharedLibrary struct {
 }
 
 // PlexUnmanagedUser is a share or pending invite of the server that no
-// PlexUser declares.
+// PlexUser declares, or a member of the owner's Plex Home that holds no
+// share of it and that no PlexUser declares either.
 type PlexUnmanagedUser struct {
 	// +optional
 	ID int64 `json:"id,omitempty"`
@@ -95,9 +96,10 @@ type PlexUnmanagedUser struct {
 	Thumb string `json:"thumb,omitempty"`
 	// +optional
 	Home bool `json:"home,omitempty"`
-	// State is Invited or Active.
+	// State is Invited or Active, or Unshared for a Home member with no
+	// share of the server.
 	State PlexUserState `json:"state"`
-	// Share is the share Plex holds for the user.
+	// Share is the share Plex holds for the user; empty when Unshared.
 	// +optional
 	Share PlexShare `json:"share,omitempty"`
 }
@@ -126,7 +128,8 @@ type PlexSharingStatus struct {
 	Libraries []PlexSharedLibrary `json:"libraries,omitempty"`
 
 	// Unmanaged are the server's shares and pending invites no PlexUser
-	// declares.
+	// declares, and the members of the owner's Plex Home that hold no
+	// share of it (state Unshared) and are declared by none.
 	// +optional
 	// +listType=atomic
 	// +kubebuilder:validation:MaxItems=200

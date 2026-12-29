@@ -394,11 +394,13 @@ spec:
               unmanaged:
                 description: |-
                   Unmanaged are the server's shares and pending invites no PlexUser
-                  declares.
+                  declares, and the members of the owner's Plex Home that hold no
+                  share of it (state Unshared) and are declared by none.
                 items:
                   description: |-
                     PlexUnmanagedUser is a share or pending invite of the server that no
-                    PlexUser declares.
+                    PlexUser declares, or a member of the owner's Plex Home that holds no
+                    share of it and that no PlexUser declares either.
                   properties:
                     email:
                       type: string
@@ -408,7 +410,8 @@ spec:
                       format: int64
                       type: integer
                     share:
-                      description: Share is the share Plex holds for the user.
+                      description: Share is the share Plex holds for the user; empty
+                        when Unshared.
                       properties:
                         allowCameraUpload:
                           description: |-
@@ -592,7 +595,9 @@ spec:
                               && !has(self.music.excludeRatings))'
                       type: object
                     state:
-                      description: State is Invited or Active.
+                      description: |-
+                        State is Invited or Active, or Unshared for a Home member with no
+                        share of the server.
                       enum:
                       - Invited
                       - Active
@@ -600,6 +605,7 @@ spec:
                       - Declined
                       - Removed
                       - Failed
+                      - Unshared
                       type: string
                     thumb:
                       type: string

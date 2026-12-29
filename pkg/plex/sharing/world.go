@@ -35,7 +35,11 @@ type World struct {
 	Catalog []Library
 	// Sections are the server's sections as plex.tv lists them.
 	Sections []Section
-	Users    []User
+	// Users are the people who hold a share of one of the owner's servers,
+	// as plex.tv lists them, and after them the members of the owner's
+	// Plex Home that hold none: a member with no share of this server is
+	// one ShareOn answers nil for.
+	Users []User
 	// Invites are the pending invites to this server.
 	Invites []Invite
 
@@ -45,7 +49,8 @@ type World struct {
 }
 
 // Load reads Plex and plex.tv for a pass: the identity, the catalog and
-// plex.tv's ids for its sections, the users and the pending invites.
+// plex.tv's ids for its sections, the users, the members of the owner's
+// Plex Home and the pending invites.
 func Load(ctx context.Context, server *Server, tv *TV) (*World, error) {
 	w := &World{tv: tv, shares: map[int64]*Share{}}
 	var err error
@@ -68,6 +73,11 @@ func Load(ctx context.Context, server *Server, tv *TV) (*World, error) {
 	if w.Users, err = tv.ListUsers(ctx); err != nil {
 		return nil, fmt.Errorf("list plex.tv users: %w", err)
 	}
+	home, err := tv.ListHome(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("list the members of the owner's Plex Home: %w", err)
+	}
+	w.Users = withHome(w.Users, home)
 	all, err := tv.ListPendingInvites(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("list plex.tv invites: %w", err)
@@ -78,6 +88,21 @@ func Load(ctx context.Context, server *Server, tv *TV) (*World, error) {
 		}
 	}
 	return w, nil
+}
+
+// withHome is users with the members of the owner's Plex Home plex.tv's
+// list of users left out: the list names the people who hold a share of
+// one of the owner's servers, so a member with none is on the Home's list
+// alone. Each is added as a Home member with no server; the owner is
+// nobody's user, and a member the list names stays as it names them.
+func withHome(users []User, home []HomeMember) []User {
+	for _, m := range home {
+		if m.Admin || m.ID == 0 || slices.ContainsFunc(users, func(u User) bool { return u.ID == m.ID }) {
+			continue
+		}
+		users = append(users, User{ID: m.ID, Title: m.Title, Username: m.Username, Email: m.Email, Thumb: m.Thumb, Home: true})
+	}
+	return users
 }
 
 // invitesThisServer is whether a pending invite is to this server. The

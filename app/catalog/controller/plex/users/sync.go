@@ -30,6 +30,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	catalogv1alpha1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
+	"github.com/mediactl/clustarr/pkg/obs/logging"
 	"github.com/mediactl/clustarr/pkg/plex/sharing"
 )
 
@@ -305,8 +306,11 @@ func libraryNotFound(w *sharing.World, missing []string) verdict {
 // what is never done. The member is found by the name the Home gives it
 // (a managed member has no username) and is never invited: with no member
 // of the name, or two, nothing is sent to plex.tv. Its share is never
-// removed, so spec.expires is refused, and a member Plex Web gave no share
-// of this server is left without one.
+// removed, so spec.expires is refused. A member that holds no share of the
+// server is given one (shareHome): the Plex apps add a member to the Home
+// with no library, and Plex Web makes the share in a request of its own,
+// which it leaves out when no library is ticked (owner's talos,
+// 2026-12-29: two members made the day before had none).
 func (r *Reconciler) syncHome(ctx context.Context, w *sharing.World, u *catalogv1alpha1.PlexUser, st, prev catalogv1alpha1.PlexUserStatus) (catalogv1alpha1.PlexUserStatus, verdict) {
 	spec := u.Spec
 	name := strings.TrimSpace(spec.Account)
@@ -332,16 +336,78 @@ func (r *Reconciler) syncHome(ctx context.Context, w *sharing.World, u *catalogv
 		return refused(fmt.Sprintf("%s is not a member of the owner's Plex Home; nothing about it is changed", name))
 	case spec.Expires != nil:
 		return refused("spec.expires is set and a Home member's share is never removed: clear it; nothing about the member is changed")
-	case srv == nil || srv.Pending:
-		return refused(fmt.Sprintf("%s has no share of %s, and a Home member is never invited: Plex Web gives it one (Settings, Users & Sharing)", name, w.Server.Name))
+	case srv != nil && srv.Pending:
+		return refused(fmt.Sprintf("%s's share of %s is not accepted yet; nothing about it is changed", name, w.Server.Name))
 	}
 	ids, missing := w.Resolve(spec.Share.Libraries)
 	if len(missing) > 0 {
 		return st, libraryNotFound(w, missing)
 	}
+	all := len(spec.Share.Libraries) == 0
 	var want sharing.Settings
 	want, st.ExcludedLabels = withRowLabels(settingsOf(spec.Share), r.rowLabelsOf(ctx, w, u.Namespace).excludedFor(tvu.ID))
-	return r.syncShare(ctx, w, st, prev, u.Generation, srv, ids, len(spec.Share.Libraries) == 0, want)
+	if srv != nil {
+		return r.syncShare(ctx, w, st, prev, u.Generation, srv, ids, all, want)
+	}
+	srv, st, v := r.shareHome(ctx, w, st, prev, u.Generation, tvu, ids, all, want)
+	if srv == nil {
+		return st, v
+	}
+	st, v = r.syncShare(ctx, w, st, prev, u.Generation, srv, ids, all, want)
+	if v.Reason == catalogv1alpha1.PlexUserReasonSynced {
+		v.Message = fmt.Sprintf("gave %s a share of %s", name, w.Server.Name)
+	}
+	return st, v
+}
+
+// shareHome gives a member of the owner's Plex Home that holds no share of
+// the server one, by the member's id: the spec's libraries and settings,
+// held at once, since a Home member accepts nothing. It answers the share
+// made, for syncShare to read and judge, or nil with the status and the
+// verdict the sync ends on.
+//
+// One is made once a generation (status.invitedGeneration), as an invite is
+// sent: a share this generation's sync held and that is gone was taken
+// away in Plex Web, and is not made again until the spec changes; nor is
+// one plex.tv refused. A failure that says nothing of the request (plex.tv
+// down, a 429) is asked again at the next pass.
+func (r *Reconciler) shareHome(ctx context.Context, w *sharing.World, st, prev catalogv1alpha1.PlexUserStatus, gen int64,
+	tvu *sharing.User, ids []int64, all bool, want sharing.Settings,
+) (*sharing.UserServer, catalogv1alpha1.PlexUserStatus, verdict) {
+	st.Libraries, st.Observed = nil, nil
+	if prev.ObservedGeneration == gen {
+		switch prev.State {
+		case catalogv1alpha1.PlexUserActive, catalogv1alpha1.PlexUserRemoved:
+			st.State = catalogv1alpha1.PlexUserRemoved
+			return nil, st, verdict{Reason: catalogv1alpha1.PlexUserReasonRemoved, Message: "the share is gone from plex.tv (it was taken away in Plex Web); none is made again until the spec changes"}
+		case catalogv1alpha1.PlexUserFailed:
+			if prev.InvitedGeneration == gen {
+				st.State = catalogv1alpha1.PlexUserFailed
+				msg := "plex.tv refused the share"
+				if c := syncedOf(prev.Conditions); c != nil && c.Reason == catalogv1alpha1.PlexUserReasonRefused && c.Message != "" {
+					msg = c.Message
+				}
+				return nil, st, verdict{Reason: catalogv1alpha1.PlexUserReasonRefused, Message: msg}
+			}
+		}
+	}
+	made, err := r.TV.CreateShare(ctx, w.Server.MachineID, tvu.ID, ids, all, want)
+	now := metav1.NewTime(r.now().UTC())
+	switch {
+	case err == nil:
+		st.InvitedAt, st.InvitedGeneration = &now, gen
+		logging.FromContext(ctx).InfoContext(ctx, "gave a Home member a share of the server", "account", tvu.ID, "share", made.ID, "everyLibrary", all)
+		// The pass's snapshot was read before the share was made: the
+		// member holds it for the rest of the pass, so the PlexSharing
+		// does not count the member among those with none.
+		tvu.Servers = append(tvu.Servers, sharing.UserServer{ID: made.ID, Name: w.Server.Name, MachineIdentifier: w.Server.MachineID, AllLibraries: all})
+		return &tvu.Servers[len(tvu.Servers)-1], st, verdict{}
+	case sharing.Refused(err):
+		st.State, st.InvitedAt, st.InvitedGeneration = catalogv1alpha1.PlexUserFailed, &now, gen
+		return nil, st, verdict{Reason: catalogv1alpha1.PlexUserReasonRefused, Message: "plex.tv refused the share: " + err.Error()}
+	}
+	st, v := unavailable(prev, err)
+	return nil, st, v
 }
 
 // syncShare is an accepted share brought to the spec: its sections and its
@@ -522,9 +588,20 @@ func (r *Reconciler) syncSharing(ctx context.Context, w *sharing.World, ps *cata
 		})
 	}
 	var unmanaged []catalogv1alpha1.PlexUnmanagedUser
+	unshared := 0
 	for i := range w.Users {
 		u := &w.Users[i]
 		srv := w.ShareOn(u)
+		if srv == nil && u.Home {
+			// A member of the owner's Plex Home with no share of the
+			// server: the Plex apps show it no library, and nothing else
+			// plex.tv answers names it.
+			unshared++
+			if !claimed.users[u.ID] {
+				unmanaged = append(unmanaged, catalogv1alpha1.PlexUnmanagedUser{ID: u.ID, Username: u.Username, Title: u.Title, Email: u.Email, Thumb: u.Thumb, Home: true, State: catalogv1alpha1.PlexUserUnshared})
+			}
+			continue
+		}
 		if srv == nil || claimed.users[u.ID] {
 			continue
 		}
@@ -554,13 +631,17 @@ func (r *Reconciler) syncSharing(ctx context.Context, w *sharing.World, ps *cata
 		})
 	}
 	slices.SortFunc(unmanaged, func(a, b catalogv1alpha1.PlexUnmanagedUser) int {
-		return cmp.Or(strings.Compare(strings.ToLower(cmp.Or(a.Username, a.Email)), strings.ToLower(cmp.Or(b.Username, b.Email))), cmp.Compare(a.ID, b.ID))
+		// A managed member of the Home has a title and nothing else.
+		return cmp.Or(strings.Compare(strings.ToLower(cmp.Or(a.Username, a.Email, a.Title)), strings.ToLower(cmp.Or(b.Username, b.Email, b.Title))), cmp.Compare(a.ID, b.ID))
 	})
 	st.Server = &catalogv1alpha1.PlexServerIdentity{Name: w.Server.Name, MachineIdentifier: w.Server.MachineID}
 	st.Owner, st.OwnerID = owner.Username, owner.ID
 	st.Libraries = capped(libs, maxLibraries)
 	st.Unmanaged = capped(unmanaged, maxUnmanaged)
-	msg := fmt.Sprintf("read %d libraries, %d users and %d pending invites of %q", len(libs), len(w.Users), len(w.Invites), w.Server.Name)
+	msg := fmt.Sprintf("read %d libraries, %d users and %d pending invites of %q", len(libs), len(w.Users)-unshared, len(w.Invites), w.Server.Name)
+	if unshared > 0 {
+		msg += fmt.Sprintf("; %d of the owner's Plex Home hold no share of it", unshared)
+	}
 	return st, verdict{Reason: catalogv1alpha1.PlexUserReasonSynced, Message: msg}
 }
 
