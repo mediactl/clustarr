@@ -1600,7 +1600,9 @@ answer to a real protected profile: no member of the owner's Home has a
 PIN, so the 403 (code 1041) is other clients' record, and the reader reads
 any 403 to a switch as the PIN's. A Movie and a Series at every cap grow
 2,131 bytes (`TestMediaFileAtEveryCapFitsTheBudget` failed for both
-before, on their status).
+before, on their status). **On talos** (Helm revision 900): the list's
+scheduled sync of 2026-12-30 20:23Z read three items, two films and a
+series, each saying which member asked.
 
 **A Plex list may follow its Home's managed members (2026-12-30, built,
 proven on kind and live on talos).** Owner: "Investigate, design and
@@ -2278,3 +2280,67 @@ Built, and proven on a throwaway kind cluster; not deployed.
   before the chart is, or the reference is optional with nothing waiting
   for a Secret that is not the Cluster's own.
 
+
+**Personal collections (2026-12-30; owner: "I need you to greatly enhance the
+quality of suggestions, collections and hubs"; design
+`docs/superpowers/specs/2026-12-30-personal-collections-design.md`, §8 for what
+was built and where it differs).** Built, on main in both repos (clustarr
+d44ea2d40 to 42273c731, cluster-plex 4dc6407 and bc5e5e4); **not deployed**:
+talos runs the earlier code. In short: no recommended collection for a person
+with too little evidence (three titles played, rated, marked or on a Plex
+watchlist, or a declared like that four titles match), every pick has a reason
+in the person, a person has a declared profile (likes and avoids act; sex,
+region and politics are context the model reads and move no score), a
+collection of members may be a smart collection in Plex so every person's can
+share one title, a collection's topics are labels a person's avoids exclude,
+and the Collections page shows a library's recommender collections as one
+entry. Learned tailoring (design §7) is not built. Kind proof owed.
+- **Deploy order.** The CRDs by hand first (`kubectl apply --server-side`:
+  PlexCollection, PlexUser, PlexSharing). Then cluster-plex 4dc6407 or later
+  (it must know `members.smart` before any spec carries it). Then the
+  manager, ui and agents together. Only then the three declarations for
+  everyone lose `{name}` from their titles and gain `recommended.smart` with
+  `sort: random` (`unwatched: true`).
+- **No rollback once smart.** From the moment a declaration is smart with no
+  `{name}`, neither repo is rolled back before `{name}` is put back and every
+  child is normal again: an older cluster-plex or manager makes normal
+  collections of one title, and Plex joins their members (everyone's picks in
+  everyone's list). The CRD's `status.labels` cap (now 24) is not lowered
+  while any status holds more than 8.
+- **What the manager's roll does by itself**, before any declaration
+  changes: a person below the evidence loses their recommended collection
+  (deleted, its Plex collection with it by the finalizer), once the catalog's
+  first pass has been through the library (until then nothing is made or
+  deleted); everyone is chosen again once (rebuild version 5, a turn of the
+  model for each listed person); an own-account Plex watchlist list now also
+  reads plex.tv's account once a sync, so its items say who asked (a title the
+  list adds then shows "Requested by" the owner) once the import agent has
+  rolled.
+- **A verification pass before any roll found five defects, none seen
+  live.** Three in the keeper (403eaeca5), fixed in 7fc1f1a29: a manager
+  start whose first catalog pass ended while the keeper kept had every
+  collection that names people applied with no members ("not read" was read
+  as "no evidence"); a signals record that could not be read made its person
+  "gone" and their collection was deleted; a title the first pass after a
+  start could not place counted as not on the server, so a person whose
+  evidence it was fell below the bar. With them, a catalog pass that finds
+  the server empty or half gone no longer replaces the index, and (1fa5bff89,
+  found by the kind run) a person whose signals changed has their evidence
+  read again at once, not five minutes on. The fourth is the users
+  controller's (c7f272e15), fixed in 3f0f73bf2: a pass plex.tv did not
+  answer recorded the generation as observed and kept the new spec's share
+  digest beside the old generation, so the next pass took a share edit for a
+  profile edit (a share edited while plex.tv was down and then gone was
+  never offered again). The fifth is cluster-plex's (4dc6407: every normal
+  members collection read twice a sync), fixed there in 3a87795.
+  **No manager built from c7f272e15 up to and not including 3f0f73bf2 is
+  rolled.** The rule the fix makes is in
+  `docs/claude/invariants.md` ("The keeper never reads 'not read' as 'no
+  evidence'").
+- **Proof.** cluster-plex's live test against a real Plex on the rig (two
+  smart collections of one title stay apart, a film and a show library); hub
+  promotion is not testable there. The kind rig, on a build from before the
+  fixes: a person with no plays waits with their evidence and has no
+  collection, and three films on a Home watchlist list a managed member
+  while a friend still waits. The scenario's later steps and a whole run on
+  the fixed build are owed.
