@@ -21,6 +21,7 @@ import (
 	"github.com/mediactl/clustarr/ui/components/alert"
 	"github.com/mediactl/clustarr/ui/components/button"
 	"github.com/mediactl/clustarr/ui/components/icon"
+	"github.com/mediactl/clustarr/ui/components/input"
 	"github.com/mediactl/clustarr/ui/components/item"
 	"github.com/mediactl/clustarr/ui/components/utils"
 )
@@ -33,6 +34,13 @@ const AccountPath = "/settings/account"
 // password (2026-12-15 Plex sign-in design §2.4).
 type Account struct {
 	Username string
+	// Title is the name the account shows on plex.tv, when the manager
+	// has read one; Thumb its profile image, through /art/search.
+	Title, Thumb string
+	// Owner is the Plex server's owner, the one account whose image can be
+	// changed here: the manager holds the owner's token and nobody
+	// else's. ImageChanged says an image was just uploaded.
+	Owner, ImageChanged bool
 	// Admin is whether the account may use every page.
 	Admin bool
 	// Reader is whether it may read over OPDS (an admin may too).
@@ -80,21 +88,60 @@ templ accountGroups(p Account) {
 				}
 			}
 		}
+		if p.ImageChanged {
+			@alert.Alert(alert.Props{Attributes: templ.Attributes{"data-account-image-changed": true}}) {
+				@icon.Icon("circle-check")()
+				@alert.Title() {
+					Your profile image is new
+				}
+				@alert.Description() {
+					Plex apps show it the next time they read your account.
+				}
+			}
+		}
 		<section>
 			<h2 data-group-header>Plex account</h2>
 			@item.Group(item.GroupProps{Attributes: templ.Attributes{"data-grouped": true, "data-settings-group": "Plex account"}}) {
 				@item.Item(item.Props{Size: item.SizeSm, Attributes: templ.Attributes{"data-account-user": p.Username}}) {
-					@accountTile("blue", "circle-user-round")
+					@item.Media() {
+						@avatar(accountName(p), p.Thumb)
+					}
 					@item.Content() {
 						@item.Title() {
-							{ p.Username }
+							{ accountName(p) }
 						}
 						@item.Description(item.DescriptionProps{Class: "line-clamp-none", Attributes: templ.Attributes{"data-account-role": accountRole(p)}}) {
+							if p.Title != "" && p.Title != p.Username {
+								{ p.Username + " · " }
+							}
 							if p.Admin {
 								You may use all of clustarr, and read books and comics over OPDS.
 							} else {
 								You may read books and comics over OPDS.
 							}
+						}
+					}
+				}
+				@item.Item(item.Props{Size: item.SizeSm, Class: "flex-wrap", Attributes: templ.Attributes{"data-account-image": accountImage(p)}}) {
+					@accountTile("purple", "image")
+					@item.Content() {
+						@item.Title() {
+							Profile image
+						}
+						@item.Description(item.DescriptionProps{Class: "line-clamp-none"}) {
+							if p.Owner {
+								Yours on Plex, everywhere it shows. A PNG or a JPEG: the square at its centre is used.
+							} else {
+								Yours on Plex. Change it in your account at plex.tv.
+							}
+						}
+						if p.Owner {
+							<form method="post" action={ templ.SafeURL(AccountPath + "/avatar") } enctype="multipart/form-data" class="mt-2 flex flex-wrap items-center gap-2" data-account-image-form>
+								@input.Input(input.Props{Type: "file", Name: "image", Required: true, Accept: "image/png,image/jpeg", Class: "w-auto max-w-full", Attributes: templ.Attributes{"aria-label": "Profile image"}})
+								@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantSecondary, Size: button.SizeSm, Attributes: templ.Attributes{"data-action": "upload-image"}}) {
+									Upload
+								}
+							</form>
 						}
 					}
 				}
@@ -161,6 +208,23 @@ templ accountGroups(p Account) {
 			}
 		</section>
 	</div>
+}
+
+// accountName is the name the account goes by: the one it shows on
+// plex.tv, else its username.
+func accountName(p Account) string {
+	if p.Title != "" {
+		return p.Title
+	}
+	return p.Username
+}
+
+// accountImage says whether the image can be changed on the page.
+func accountImage(p Account) string {
+	if p.Owner {
+		return "owner"
+	}
+	return "plex"
 }
 
 // accountRole names the role the page says in words.

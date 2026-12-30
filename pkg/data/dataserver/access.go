@@ -71,6 +71,7 @@ func (s accessService) Authorize(ctx context.Context, req *pb.AuthorizeRequest) 
 		owner = &pb.Principal{
 			Role: pb.Role_ROLE_ADMIN, PlexAccountId: ps.Status.OwnerID, Username: ps.Status.Owner,
 			OpdsGeneration: ps.Spec.OPDSGeneration, Reason: "the Plex server's owner",
+			Title: ps.Status.OwnerTitle, Thumb: ps.Status.OwnerThumb,
 		}
 		return false
 	}); err != nil {
@@ -104,6 +105,7 @@ func principalOf(u *catalogv1alpha1.PlexUser) *pb.Principal {
 	p := &pb.Principal{
 		PlexAccountId: u.Status.ID, Username: u.Status.Username, OpdsGeneration: u.Spec.OPDSGeneration,
 		PlexUser: u.Namespace + "/" + u.Name,
+		Title:    u.Status.Title, Thumb: u.Status.Thumb,
 	}
 	switch {
 	case u.Status.ID == 0:

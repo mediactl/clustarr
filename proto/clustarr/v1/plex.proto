@@ -83,6 +83,12 @@ service PlexSharingService {
   rpc CreatePlexSharing(CreatePlexSharingRequest) returns (PlexSharing);
   rpc UpdatePlexSharing(UpdatePlexSharingRequest) returns (PlexSharing);
   rpc DeletePlexSharing(DeletePlexSharingRequest) returns (DeletePlexSharingResponse);
+  // SetPlexAvatar sets a profile image on plex.tv, on the owner's token:
+  // the owner's own, or a managed member's of the owner's Plex Home. It
+  // writes no object: the image's new address is in the PlexSharing's or
+  // the PlexUser's state once the manager has read plex.tv again, which
+  // this asks it to do at once.
+  rpc SetPlexAvatar(SetPlexAvatarRequest) returns (SetPlexAvatarResponse);
 }
 
 // PlexServerService is the Plex server's settings as clustarr declares them
@@ -617,7 +623,21 @@ message PlexSharingState {
   repeated Condition conditions = 7;
   // owner_id is the plex.tv account id of the server's owner.
   int64 owner_id = 8;
+  // owner_title is the name the owner's account shows, and owner_thumb
+  // its profile image's address on plex.tv.
+  string owner_title = 9;
+  string owner_thumb = 10;
 }
+
+message SetPlexAvatarRequest {
+  // plex_user is the PlexUser whose profile image is set: a managed member
+  // of the owner's Plex Home, the only accounts whose image is the owner's
+  // to set. Empty sets the owner's own.
+  string plex_user = 1;
+  // image is a PNG or a JPEG.
+  bytes image = 2;
+}
+message SetPlexAvatarResponse {}
 
 message GetPlexUserRequest {
   string id = 1;

@@ -283,6 +283,30 @@ func (a *Actions) UpdatePlexSharing(ctx context.Context, name string, generation
 // design §2.4).
 var userEditorFields = []string{"account", "share", "expires", "invite", "admin"}
 
+// SetPlexAvatar sets a profile image on plex.tv: the owner's own when
+// plexUser is empty, else that of the PlexUser named, which must be a
+// managed member of the owner's Plex Home (plex.tv lets the owner set no
+// other account's). It is no spec patch and writes no object: the data
+// service has the manager send the image to plex.tv on the owner's token,
+// and the image's new address is in the PlexSharing's or the PlexUser's
+// state once the manager has read plex.tv again. image is a PNG or a JPEG.
+func (a *Actions) SetPlexAvatar(ctx context.Context, plexUser string, image []byte) error {
+	if len(image) == 0 {
+		return fmt.Errorf("%w: choose an image", ErrInvalid)
+	}
+	if _, name, ok := strings.Cut(plexUser, "/"); ok {
+		plexUser = name
+	}
+	_, err := ask(ctx, a, "SetPlexAvatar", plexSharingService, func(ctx context.Context, c pb.PlexSharingServiceClient) (*pb.SetPlexAvatarResponse, error) {
+		return c.SetPlexAvatar(ctx, &pb.SetPlexAvatarRequest{PlexUser: plexUser, Image: image})
+	})
+	if err != nil {
+		return err
+	}
+	logging.FromContext(ctx).Info("ui action: Plex profile image set", "plexUser", plexUser, "bytes", len(image))
+	return nil
+}
+
 // ResetAppPassword raises the OPDS app password generation of the account a
 // sign-in answered for: the PlexUser named "namespace/name", or, with none,
 // the owner's PlexSharing. Every password issued before stops working.

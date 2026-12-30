@@ -108,6 +108,10 @@ type Options struct {
 	// Recommend is the recommender's buckets, which RecommendService.Why
 	// reads; with none it answers Unavailable.
 	Recommend *Recommend
+	// PlexAccounts is plex.tv on the owner's token, which
+	// PlexSharingService.SetPlexAvatar asks; with none, or one that sets no
+	// image, the call is refused.
+	PlexAccounts *PlexAccounts
 }
 
 // Server is the typed services over a Layer.
@@ -119,6 +123,8 @@ type Server struct {
 	// cards is the library's cards by their items' versions
 	// (libraryService).
 	cards *cardMemo
+	// plexAccounts is plex.tv on the owner's token (SetPlexAvatar).
+	plexAccounts *PlexAccounts
 	// guides reads Live TV's rows (liveTVGuideService).
 	guides *tables.Reader
 	// recommend is Options.Recommend.
@@ -131,7 +137,7 @@ func New(layer *data.Layer, o Options) *Server {
 	if now == nil {
 		now = time.Now
 	}
-	return &Server{layer: layer, namespace: o.Namespace, now: now, secrets: o.Secrets, cards: &cardMemo{}, guides: o.Guides, recommend: o.Recommend}
+	return &Server{layer: layer, namespace: o.Namespace, now: now, secrets: o.Secrets, cards: &cardMemo{}, guides: o.Guides, recommend: o.Recommend, plexAccounts: o.PlexAccounts}
 }
 
 // NewGRPC is a gRPC server holding the typed services and the standard

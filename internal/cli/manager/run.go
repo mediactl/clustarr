@@ -223,9 +223,12 @@ func Run(ctx context.Context, o Options) error {
 	// and index tables on gRPC, for the ui and any other workload, on every
 	// replica.
 	whyBuckets := &dataserver.Recommend{}
+	// plex.tv for the service's SetPlexAvatar: the Plex users reconciler,
+	// which addPlexUsers puts here before mgr.Start runs the service.
+	o.plexAccounts = &dataserver.PlexAccounts{}
 	if err := dataservice.Register(mgr, store, dataservice.Options{
 		BindAddress: o.DataBindAddress, Token: os.Getenv(dataservice.EnvToken),
-		Namespace: o.Namespace, Recommend: whyBuckets,
+		Namespace: o.Namespace, Recommend: whyBuckets, PlexAccounts: o.plexAccounts,
 	}); err != nil {
 		return fmt.Errorf("manager: %w", err)
 	}

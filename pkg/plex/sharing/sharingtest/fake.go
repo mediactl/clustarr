@@ -27,10 +27,14 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 package sharingtest
 
 import (
+	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
 	"io"
+	"mime"
+	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -85,6 +89,26 @@ type User struct {
 	// SubtitleAdmin is a setting clustarr does not hold: an update must
 	// send it back as it was.
 	SubtitleAdmin bool
+	// Thumb is the profile image's address; empty reads as DefaultThumb.
+	Thumb string
+}
+
+// DefaultThumb is the profile image of a user that names none.
+const DefaultThumb = "https://plex.tv/users/x/avatar"
+
+func (u User) thumb() string {
+	if u.Thumb == "" {
+		return DefaultThumb
+	}
+	return u.Thumb
+}
+
+// Avatar is a profile image the fake was sent (PUT /api/v2/user).
+type Avatar struct {
+	// UserID is the managed Home member it is for; 0 is the owner's own.
+	UserID      int
+	ContentType string
+	Image       []byte
 }
 
 // Invite is a row of GET /api/invites/requested.
@@ -119,8 +143,12 @@ type Fake struct {
 	Sections []Section
 	// Held are the section ids a share holds, by share id.
 	Held map[int][]int
-	// Owner is GET /api/v2/user's username.
-	Owner     string
+	// Owner is GET /api/v2/user's username, OwnerTitle the name the
+	// account shows (the username when empty) and OwnerThumb its profile
+	// image.
+	Owner, OwnerTitle, OwnerThumb string
+	// Avatars are the profile images sent, in order.
+	Avatars   []Avatar
 	Libraries []Library
 	// PlexDown makes the server answer 503.
 	PlexDown bool
@@ -300,6 +328,38 @@ func (f *Fake) Reset() {
 	f.reqs = nil
 }
 
+// avatarOf reads a profile image's form: the image and whom it is for.
+func avatarOf(contentType string, body []byte) (Avatar, error) {
+	kind, params, err := mime.ParseMediaType(contentType)
+	if err != nil || kind != "multipart/form-data" {
+		return Avatar{}, fmt.Errorf("the body is %q, not multipart/form-data", contentType)
+	}
+	form, err := multipart.NewReader(bytes.NewReader(body), params["boundary"]).ReadForm(8 << 20)
+	if err != nil {
+		return Avatar{}, err
+	}
+	files := form.File["avatar"]
+	if len(files) != 1 {
+		return Avatar{}, fmt.Errorf("the form carries %d avatar parts, not one", len(files))
+	}
+	in, err := files[0].Open()
+	if err != nil {
+		return Avatar{}, err
+	}
+	defer func() { _ = in.Close() }()
+	image, err := io.ReadAll(in)
+	if err != nil {
+		return Avatar{}, err
+	}
+	a := Avatar{ContentType: files[0].Header.Get("Content-Type"), Image: image}
+	if ids := form.Value["userId"]; len(ids) > 0 {
+		if a.UserID, err = strconv.Atoi(ids[0]); err != nil {
+			return Avatar{}, fmt.Errorf("userId %q: %w", ids[0], err)
+		}
+	}
+	return a, nil
+}
+
 func b01(b bool) string {
 	if b {
 		return "1"
@@ -338,8 +398,8 @@ func (f *Fake) serve(w http.ResponseWriter, r *http.Request) {
 				// 2026-12-29: two such members were in no row of it).
 				continue
 			}
-			fmt.Fprintf(&b, `<User id="%d" title="%s" username="%s" email="%s" thumb="https://plex.tv/users/x/avatar" protected="0" home="%s" allowTuners="%s" allowSync="%s" allowCameraUpload="%s" allowChannels="0" allowSubtitleAdmin="%s" filterAll="" filterMovies="%s" filterMusic="%s" filterPhotos="" filterTelevision="%s" restricted="0">`,
-				u.ID, u.Title, u.Username, u.Email, b01(u.Home), b01(u.Tuners), b01(u.Sync), b01(u.Camera), b01(u.SubtitleAdmin), u.Movies, u.MusicTags, u.Television)
+			fmt.Fprintf(&b, `<User id="%d" title="%s" username="%s" email="%s" thumb="%s" protected="0" home="%s" allowTuners="%s" allowSync="%s" allowCameraUpload="%s" allowChannels="0" allowSubtitleAdmin="%s" filterAll="" filterMovies="%s" filterMusic="%s" filterPhotos="" filterTelevision="%s" restricted="0">`,
+				u.ID, u.Title, u.Username, u.Email, strings.ReplaceAll(u.thumb(), "&", "&amp;"), b01(u.Home), b01(u.Tuners), b01(u.Sync), b01(u.Camera), b01(u.SubtitleAdmin), u.Movies, u.MusicTags, u.Television)
 			for _, s := range u.Shares {
 				fmt.Fprintf(&b, `<Server id="%d" serverId="99" machineIdentifier="%s" name="x" lastSeenAt="%d" numLibraries="2" allLibraries="%s" owned="1" pending="%s"/>`, s.ID, s.Machine, s.LastSeen, b01(s.All), b01(s.Pending))
 			}
@@ -380,12 +440,12 @@ func (f *Fake) serve(w http.ResponseWriter, r *http.Request) {
 			// Restricted is a managed member: one with no account of its own.
 			Restricted bool `json:"restricted"`
 		}
-		members := []member{{ID: OwnerID, Title: f.Owner, Username: &f.Owner, Admin: true}}
+		members := []member{{ID: OwnerID, Title: cmp.Or(f.OwnerTitle, f.Owner), Username: &f.Owner, Thumb: f.OwnerThumb, Admin: true}}
 		for _, u := range f.Users {
 			if !u.Home {
 				continue
 			}
-			m := member{ID: u.ID, Title: u.Title, Thumb: "https://plex.tv/users/x/avatar", Restricted: u.Username == ""}
+			m := member{ID: u.ID, Title: u.Title, Thumb: u.thumb(), Restricted: u.Username == ""}
 			if u.Username != "" {
 				name := u.Username
 				m.Username = &name
@@ -465,7 +525,41 @@ func (f *Fake) serve(w http.ResponseWriter, r *http.Request) {
 		_, _ = io.WriteString(w, `{"status":404,"error":"Not Found"}`)
 	case r.Method == http.MethodGet && p == "/api/v2/user":
 		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]any{"username": f.Owner, "id": OwnerID})
+		_ = json.NewEncoder(w).Encode(map[string]any{"username": f.Owner, "id": OwnerID, "title": cmp.Or(f.OwnerTitle, f.Owner), "thumb": f.OwnerThumb})
+	case r.Method == http.MethodPut && p == "/api/v2/user":
+		// A profile image, as Plex Web sends one: the part "avatar", and
+		// "userId" for a managed member of the Home. The image's new
+		// address is the account's next read's.
+		a, err := avatarOf(r.Header.Get("Content-Type"), body)
+		if err != nil {
+			f.errorf("PUT /api/v2/user: %v", err)
+			http.Error(w, `{"status":400,"error":"Bad Request"}`, http.StatusBadRequest)
+			return
+		}
+		at := fmt.Sprintf("?c=%d", len(f.Avatars)+1)
+		if a.UserID == 0 {
+			f.OwnerThumb = fmt.Sprintf("https://plex.tv/users/%d/avatar%s", OwnerID, at)
+		} else {
+			var u *User
+			for i := range f.Users {
+				if f.Users[i].ID == a.UserID && f.Users[i].Home && f.Users[i].Username == "" {
+					u = &f.Users[i]
+				}
+			}
+			if u == nil {
+				// Only a managed member's image is the owner's to set.
+				// What plex.tv answers anyone else's id with was not
+				// seen: the fake refuses it.
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusUnprocessableEntity)
+				_, _ = io.WriteString(w, `{"errors":[{"code":1000,"message":"Invalid user","status":422}]}`)
+				return
+			}
+			u.Thumb = fmt.Sprintf("https://plex.tv/users/%d/avatar%s", u.ID, at)
+		}
+		f.Avatars = append(f.Avatars, a)
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{"username": f.Owner, "id": OwnerID, "thumb": f.OwnerThumb})
 	case r.Method == http.MethodPost && p == "/api/servers/"+Machine+"/shared_servers":
 		if f.PostAddsInvite {
 			var in struct {

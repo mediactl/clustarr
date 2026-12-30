@@ -7552,6 +7552,47 @@ a:not([data-slot], .glass, [class*="rounded"], [data-tabbar] a, [data-toptabs] a
   height: 1rem;
   stroke-width: var(--symbol-semibold);
 }
+/* A Plex account's profile image (ui/avatar.go), round as Plex draws one,
+   at a tile's size so a row's text starts where every row's does. It lies
+   over the name's initial on a tile, which shows until the image has
+   loaded and stays when there is none or it does not load. */
+[data-avatar] {
+  position: relative;
+  display: block;
+  width: 1.75rem;
+  height: 1.75rem;
+}
+[data-avatar] > [data-icon-tile] {
+  border-radius: 50%;
+}
+[data-avatar] > img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  object-fit: cover;
+}
+/* The managed members of the owner's Plex Home are the owner's: each row
+   under the owner's starts where the owner's name does (owner, 2026-12-30),
+   and the hairline over it with its own name. */
+[data-grouped] > [data-slot="item"][data-user-member] {
+  padding-inline-start: calc(var(--platter-pad) + 1.75rem + var(--row-gap));
+}
+[data-grouped] > [data-slot="item"][data-user-member]:not(:last-child)::after {
+  left: calc(var(--platter-pad) + 2 * (1.75rem + var(--row-gap)));
+}
+/* The account page's profile image row is as tall as its form: its tile
+   keeps to the title's line, as a taller row's does (style guide §7.1). */
+[data-settings-group] [data-account-image="owner"] > [data-slot="item-media"] {
+  align-self: flex-start;
+  translate: 0 0.125rem;
+}
+/* Change Image is a form around a label: it sits in a row's actions as a
+   button does. */
+[data-avatar-form] {
+  display: contents;
+}
 /* A user's card under 40rem (R3-content-B5, users-8): its actions (Edit,
    Remove...) take a row of their own under the name and the email, at the
    name's leading edge (the tile and the row's gap before it), each 44 tall;

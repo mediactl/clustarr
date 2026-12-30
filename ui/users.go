@@ -18,6 +18,7 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 package ui
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -196,16 +197,42 @@ func (s *Server) usersPage(r *http.Request) views.UsersPage {
 		if at := st.GetLastSyncedAt(); at != nil {
 			p.LastSynced = at.AsTime().UTC().Format("2006-01-02 15:04 UTC")
 		}
+		if st.GetOwnerId() != 0 {
+			// The owner is known: the managed members of the owner's Plex
+			// Home are listed under the owner's row.
+			p.Owner = &views.OwnerRow{
+				Display: cmp.Or(st.GetOwnerTitle(), st.GetOwner()), Account: st.GetOwner(),
+				Thumb: s.searchArt.URL(st.GetOwnerThumb()),
+			}
+		}
 		for _, u := range st.GetUnmanaged() {
-			p.Unmanaged = append(p.Unmanaged, unmanagedRow(u))
+			row := unmanagedRow(u)
+			row.Thumb = s.searchArt.URL(u.GetThumb())
+			if row.Managed && p.Owner != nil {
+				row.Nested = true
+				p.Owner.Undeclared = append(p.Owner.Undeclared, row)
+				continue
+			}
+			p.Unmanaged = append(p.Unmanaged, row)
 		}
 	}
 	for _, u := range users {
-		p.Users = append(p.Users, userRow(s.opts.Namespace, u))
+		row := userRow(s.opts.Namespace, u)
+		row.Thumb = s.searchArt.URL(u.GetState().GetThumb())
+		if row.Managed && p.Owner != nil {
+			row.Nested = true
+			p.Owner.Members = append(p.Owner.Members, row)
+			continue
+		}
+		p.Users = append(p.Users, row)
 	}
-	slices.SortFunc(p.Users, func(a, b views.UserRow) int {
+	byName := func(a, b views.UserRow) int {
 		return strings.Compare(strings.ToLower(a.Display), strings.ToLower(b.Display))
-	})
+	}
+	slices.SortFunc(p.Users, byName)
+	if p.Owner != nil {
+		slices.SortFunc(p.Owner.Members, byName)
+	}
 	uses := inviteUses(users)
 	base := requestBase(r)
 	now := s.clock()
@@ -257,6 +284,7 @@ func userRow(namespace string, u *pb.PlexUser) views.UserRow {
 		Expires:      dateOf(u.GetExpires()),
 		LastSeen:     dateOf(st.GetLastSeenAt()),
 		Invite:       u.GetInvite(),
+		Managed:      managedMember(st.GetId(), st.GetHome(), st.GetUsername(), st.GetEmail()),
 	}
 	switch {
 	case st.GetTitle() != "":
@@ -282,10 +310,19 @@ func userRow(namespace string, u *pb.PlexUser) views.UserRow {
 	return row
 }
 
+// managedMember is whether an account plex.tv reported is a managed member
+// of the owner's Plex Home: a member with no username and no email, one
+// the owner made, which has no sign-in of its own (the data service's
+// ManagedMember, which holds a profile image's upload to the same).
+func managedMember(id int64, home bool, username, email string) bool {
+	return id != 0 && home && username == "" && email == ""
+}
+
 func unmanagedRow(u *pb.PlexUnmanagedUser) views.UnmanagedRow {
 	row := views.UnmanagedRow{
 		Display: u.GetTitle(), Account: u.GetUsername(), Email: u.GetEmail(), State: u.GetState(), Home: u.GetHome(),
 		Libraries: u.GetShare().GetLibraries(), Features: views.ShareFeatures(u.GetShare()),
+		Managed: managedMember(u.GetId(), u.GetHome(), u.GetUsername(), u.GetEmail()),
 	}
 	if row.Account == "" {
 		row.Account = u.GetEmail()

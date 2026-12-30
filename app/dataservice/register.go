@@ -84,6 +84,11 @@ type Options struct {
 	// bus is connected after the service is registered, so the caller fills
 	// it before the manager starts; empty, Why answers Unavailable.
 	Recommend *dataserver.Recommend
+	// PlexAccounts is plex.tv on the owner's token for
+	// PlexSharingService.SetPlexAvatar: the Plex users reconciler, which is
+	// registered after the service, so the caller fills it before the
+	// manager starts; empty, the call is refused.
+	PlexAccounts *dataserver.PlexAccounts
 }
 
 // RegisterIndexes registers the indexes the Plex provider's lookups read
@@ -146,7 +151,7 @@ func Register(mgr ctrl.Manager, store *library.Store, o Options) error {
 		if err != nil {
 			return fmt.Errorf("data service: listen on %s: %w", o.BindAddress, err)
 		}
-		so := dataserver.Options{Token: o.Token, Namespace: o.Namespace, Secrets: mgr.GetClient(), Recommend: o.Recommend}
+		so := dataserver.Options{Token: o.Token, Namespace: o.Namespace, Secrets: mgr.GetClient(), Recommend: o.Recommend, PlexAccounts: o.PlexAccounts}
 		if store != nil {
 			// Live TV's playlists and guides, as the executor writes them
 			// (the Live TV rows design, 2026-12-03).

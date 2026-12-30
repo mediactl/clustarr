@@ -69,7 +69,11 @@ const (
 // programme the tuner built from Plex's guide grids carries Plex's own
 // images (the custom-guides design §5.7): stills, posters and backdrops on
 // metadata-static.plex.tv, and provider-static.plex.tv's, which the TV
-// Guide's programme dialog shows.
+// Guide's programme dialog shows. A Plex account's profile image is at
+// plex.tv (https://plex.tv/users/<id>/avatar?c=<time>), which redirects
+// to a drawn initial at plex.tv/avatars/ or to the image the account set
+// at assets.plex.tv (seen 2026-12-30): the Users page and the account page
+// show it (ui/avatar.go).
 var searchArtHosts = map[string]bool{
 	"image.tmdb.org":          true,
 	"artworks.thetvdb.com":    true,
@@ -85,6 +89,8 @@ var searchArtHosts = map[string]bool{
 	"uploads.mangadex.org":    true,
 	"metadata-static.plex.tv": true,
 	"provider-static.plex.tv": true,
+	"plex.tv":                 true,
+	"assets.plex.tv":          true,
 }
 
 var errSearchArtRefused = errors.New("ui: search art: refused")

@@ -32,6 +32,7 @@ import (
 	"github.com/mediactl/clustarr/ui/components/item"
 	selectcomp "github.com/mediactl/clustarr/ui/components/select"
 	switchcomp "github.com/mediactl/clustarr/ui/components/switch"
+	"github.com/mediactl/clustarr/ui/components/utils"
 )
 
 // The Users page (docs/superpowers/specs/2026-12-02-plex-users-design.md):
@@ -95,8 +96,24 @@ templ Users(p UsersPage) {
 				</p>
 				<section data-users-section="users" class="space-y-3">
 					<h2 data-group-header>Users</h2>
+					if p.Owner != nil {
+						@item.Group(item.GroupProps{Attributes: templ.Attributes{"data-grouped": true, "data-owner-group": true}}) {
+							@ownerRow(*p.Owner)
+							for _, u := range p.Owner.Members {
+								@userRow(u)
+							}
+							for _, u := range p.Owner.Undeclared {
+								@unmanagedRow(u)
+							}
+						}
+						if anyUnshared(p.Owner.Undeclared) {
+							<p class="mx-(--platter-pad) text-footnote text-label-2" data-section-copy>
+								A member of your Plex Home with no libraries sees none in Plex: Give Access shares them.
+							</p>
+						}
+					}
 					if len(p.Users) == 0 {
-						@emptyNote("No users yet. Invite one by their Plex account, or send an invite link.", "", templ.Attributes{"data-users-empty": true})
+						@emptyNote(usersEmptyNote(p), "", templ.Attributes{"data-users-empty": true})
 					} else {
 						@item.Group(item.GroupProps{Attributes: templ.Attributes{"data-grouped": true}}) {
 							for _, u := range p.Users {
@@ -139,9 +156,74 @@ templ Users(p UsersPage) {
 	}
 }
 
-templ userInitial(name string) {
-	@item.Media() {
+// avatar is an account's profile image over its name's initial on a tile:
+// the tile shows until the image has loaded, and stays when there is none
+// or it does not load.
+templ avatar(name, thumb string) {
+	<span data-avatar>
 		<span data-icon-tile="indigo" aria-hidden="true" class="font-semibold">{ initial(name) }</span>
+		if thumb != "" {
+			<img src={ thumb } alt="" loading="lazy" decoding="async"/>
+		}
+	</span>
+}
+
+templ userAvatar(name, thumb string) {
+	@item.Media() {
+		@avatar(name, thumb)
+	}
+}
+
+// changeImage is a row's Change Image: a file chooser that posts the image
+// chosen at once (ui/avatar.go). plexUser is the PlexUser whose image it
+// is, a managed member of the owner's Plex Home; empty is the owner's own.
+// The control is a label dressed as the row's other buttons, since only a
+// label opens a file chooser without script.
+templ changeImage(name, plexUser string) {
+	<form
+		data-avatar-form
+		method="post"
+		action={ templ.SafeURL(UserAvatarPath) }
+		enctype="multipart/form-data"
+		hx-post={ UserAvatarPath }
+		hx-encoding="multipart/form-data"
+		hx-trigger="change"
+		hx-target="#action-status"
+		hx-swap="innerHTML"
+		hx-disabled-elt="find input[type=file]"
+	>
+		<input type="hidden" name="user" value={ plexUser }/>
+		<input type="hidden" name="return" value={ UsersPath }/>
+		<label
+			data-slot="button"
+			data-action="change-image"
+			class={ utils.CN(button.Variants(button.Props{Variant: button.VariantGhost, Size: button.SizeSm}), "cursor-pointer has-focus-visible:ring-[3px] has-focus-visible:ring-ring/50 has-disabled:pointer-events-none has-disabled:opacity-50") }
+		>
+			Change Image
+			<input type="file" name="image" accept="image/png,image/jpeg" class="sr-only" aria-label={ changeImageLabel(name) }/>
+		</label>
+	</form>
+}
+
+// ownerRow is the Plex server's owner, the account the managed members
+// under it belong to.
+templ ownerRow(o OwnerRow) {
+	@item.Item(item.Props{Class: "flex-wrap sm:flex-nowrap items-start", Attributes: templ.Attributes{"data-user": "owner", "data-owner": o.Account}}) {
+		@userAvatar(o.Display, o.Thumb)
+		@item.Content() {
+			@item.Title() {
+				{ o.Display }
+				@badge.Badge(badge.Props{Variant: badge.VariantSecondary, Attributes: templ.Attributes{"data-owner-badge": true}}) {
+					Owner
+				}
+			}
+			@item.Description() {
+				@subLine(ownerSub(o))
+			}
+		}
+		@item.Actions(item.ActionsProps{Class: "ml-auto shrink-0 gap-1", Attributes: templ.Attributes{"data-user-actions": true}}) {
+			@changeImage(o.Display, "")
+		}
 	}
 }
 
@@ -159,8 +241,8 @@ templ subLine(parts []subPart) {
 }
 
 templ userRow(u UserRow) {
-	@item.Item(item.Props{Class: "flex-wrap sm:flex-nowrap items-start", Attributes: templ.Attributes{"data-user": u.Namespace + "/" + u.Name}}) {
-		@userInitial(u.Display)
+	@item.Item(item.Props{Class: "flex-wrap sm:flex-nowrap items-start", Attributes: templ.Attributes{"data-user": u.Namespace + "/" + u.Name, "data-user-member": u.Nested}}) {
+		@userAvatar(u.Display, u.Thumb)
 		@item.Content() {
 			@item.Title() {
 				<a href={ templ.URL(UsersPath + "/" + u.Namespace + "/" + u.Name + "/edit") }>{ u.Display }</a>
@@ -216,6 +298,9 @@ templ userRow(u UserRow) {
 		@item.Actions(item.ActionsProps{Class: "ml-auto shrink-0 gap-1", Attributes: templ.Attributes{"data-user-actions": true}}) {
 			@button.Button(button.Props{Href: UsersPath + "/" + u.Namespace + "/" + u.Name + "/edit", Variant: button.VariantGhost, Size: button.SizeSm}) {
 				Edit
+			}
+			if u.Managed {
+				@changeImage(u.Display, u.Name)
 			}
 			@button.Button(button.Props{Type: button.TypeButton, Variant: button.VariantGhost, Size: button.SizeSm, Class: "text-destructive", Attributes: templ.Attributes{
 				"hx-post":             UsersPath + "/" + u.Namespace + "/" + u.Name + "/delete",
@@ -295,8 +380,8 @@ templ inviteRow(r InviteRow) {
 }
 
 templ unmanagedRow(u UnmanagedRow) {
-	@item.Item(item.Props{Class: "flex-nowrap", Attributes: templ.Attributes{"data-unmanaged": u.Account}}) {
-		@userInitial(u.Display)
+	@item.Item(item.Props{Class: "flex-nowrap", Attributes: templ.Attributes{"data-unmanaged": u.Account, "data-user-member": u.Nested}}) {
+		@userAvatar(u.Display, u.Thumb)
 		@item.Content() {
 			@item.Title() {
 				{ u.Display }

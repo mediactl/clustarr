@@ -52,7 +52,9 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"mime/multipart"
 	"net/http"
+	"net/textproto"
 	"net/url"
 	"strconv"
 	"strings"
@@ -796,9 +798,13 @@ func (c *TV) CancelInvite(ctx context.Context, inv Invite) error {
 type OwnerAccount struct {
 	ID       int64
 	Username string
+	// Title is the name the account shows, and Thumb its profile image's
+	// address at plex.tv.
+	Title, Thumb string
 }
 
-// Owner is the token's account, its id and username (GET /api/v2/user).
+// Owner is the token's account: its id, its username, the name it shows
+// and its profile image (GET /api/v2/user).
 func (c *TV) Owner(ctx context.Context) (OwnerAccount, error) {
 	body, err := c.do(ctx, http.MethodGet, "/api/v2/user", nil, nil, "application/json")
 	if err != nil {
@@ -807,11 +813,64 @@ func (c *TV) Owner(ctx context.Context) (OwnerAccount, error) {
 	var out struct {
 		ID       int64  `json:"id"`
 		Username string `json:"username"`
+		Title    string `json:"title"`
+		Thumb    string `json:"thumb"`
 	}
 	if err := json.Unmarshal(body, &out); err != nil {
 		return OwnerAccount{}, fmt.Errorf("plex.tv: decode owner: %w", err)
 	}
-	return OwnerAccount{ID: out.ID, Username: out.Username}, nil
+	return OwnerAccount{ID: out.ID, Username: out.Username, Title: out.Title, Thumb: out.Thumb}, nil
+}
+
+// MaxAvatarBytes is the largest profile image SetAvatar sends: Plex Web
+// sends a PNG of at most 1024 pixels a side, which this holds several
+// times over.
+const MaxAvatarBytes = 4 << 20
+
+// ErrAvatar is an image SetAvatar does not send: empty, larger than
+// MaxAvatarBytes, or neither a PNG nor a JPEG.
+var ErrAvatar = errors.New("plex.tv: not a profile image")
+
+// SetAvatar sets a profile image as Plex Web does (seen in its 4.163.0
+// bundle, 2026-12-30): PUT /api/v2/user as multipart/form-data, the image
+// in the part "avatar". member is the id of a managed member of the
+// owner's Plex Home, sent as "userId"; 0 sets the image of the token's own
+// account. An account with a sign-in of its own that is not the token's
+// has no image anyone else can set. image is a PNG or a JPEG of at most
+// MaxAvatarBytes; plex.tv answers the image's new address only in the
+// account's next read (Owner, ListHome), as Plex Web reads it.
+func (c *TV) SetAvatar(ctx context.Context, member int64, image []byte) error {
+	if len(image) == 0 || len(image) > MaxAvatarBytes {
+		return fmt.Errorf("%w: %d bytes", ErrAvatar, len(image))
+	}
+	name, kind := "avatar.png", http.DetectContentType(image)
+	switch kind {
+	case "image/png":
+	case "image/jpeg":
+		name = "avatar.jpg"
+	default:
+		return fmt.Errorf("%w: it is %s, neither a PNG nor a JPEG", ErrAvatar, kind)
+	}
+	var b bytes.Buffer
+	form := multipart.NewWriter(&b)
+	head := textproto.MIMEHeader{}
+	head.Set("Content-Disposition", `form-data; name="avatar"; filename="`+name+`"`)
+	head.Set("Content-Type", kind)
+	part, err := form.CreatePart(head)
+	if err == nil {
+		_, err = part.Write(image)
+	}
+	if err == nil && member != 0 {
+		err = form.WriteField("userId", strconv.FormatInt(member, 10))
+	}
+	if err == nil {
+		err = form.Close()
+	}
+	if err != nil {
+		return fmt.Errorf("plex.tv: write a profile image's form: %w", err)
+	}
+	_, err = c.send(ctx, http.MethodPut, "/api/v2/user", nil, &b, form.FormDataContentType(), "application/json")
+	return err
 }
 
 func (c *TV) doJSON(ctx context.Context, method, path string, body any, accept string) ([]byte, error) {
@@ -822,8 +881,14 @@ func (c *TV) doJSON(ctx context.Context, method, path string, body any, accept s
 	return c.do(ctx, method, path, nil, bytes.NewReader(b), accept)
 }
 
-// do makes one request of plex.tv and returns the body of a 2xx answer.
-func (c *TV) do(ctx context.Context, method, path string, q url.Values, body io.Reader, accept string) (_ []byte, err error) {
+// do makes one request of plex.tv, its body JSON when it has one, and
+// returns the body of a 2xx answer.
+func (c *TV) do(ctx context.Context, method, path string, q url.Values, body io.Reader, accept string) ([]byte, error) {
+	return c.send(ctx, method, path, q, body, "application/json", accept)
+}
+
+// send is do for a body of any content type.
+func (c *TV) send(ctx context.Context, method, path string, q url.Values, body io.Reader, contentType, accept string) (_ []byte, err error) {
 	ctx, span := tracing.Start(ctx, "plextv."+method)
 	defer func() {
 		if err != nil {
@@ -858,7 +923,7 @@ func (c *TV) do(ctx context.Context, method, path string, q url.Values, body io.
 		req.Header.Set("X-Plex-Token", t)
 	}
 	if body != nil {
-		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Content-Type", contentType)
 	}
 	hc := c.HTTP
 	if hc == nil {

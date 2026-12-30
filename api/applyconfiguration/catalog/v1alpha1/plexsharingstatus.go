@@ -36,6 +36,10 @@ type PlexSharingStatusApplyConfiguration struct {
 	// OwnerID is the plex.tv account id of the server's owner: who signs
 	// in to clustarr as its admin (2026-12-15 Plex sign-in design §2.2).
 	OwnerID *int64 `json:"ownerID,omitempty"`
+	// OwnerTitle is the name the owner's account shows on plex.tv, and
+	// OwnerThumb its profile image's address there.
+	OwnerTitle *string `json:"ownerTitle,omitempty"`
+	OwnerThumb *string `json:"ownerThumb,omitempty"`
 	// Libraries are the server's library sections.
 	Libraries []PlexSharedLibraryApplyConfiguration `json:"libraries,omitempty"`
 	// Unmanaged are the server's shares and pending invites no PlexUser
@@ -81,6 +85,22 @@ func (b *PlexSharingStatusApplyConfiguration) WithOwner(value string) *PlexShari
 // If called multiple times, the OwnerID field is set to the value of the last call.
 func (b *PlexSharingStatusApplyConfiguration) WithOwnerID(value int64) *PlexSharingStatusApplyConfiguration {
 	b.OwnerID = &value
+	return b
+}
+
+// WithOwnerTitle sets the OwnerTitle field in the declarative configuration to the given value
+// and returns the receiver, so that objects can be built by chaining "With" function invocations.
+// If called multiple times, the OwnerTitle field is set to the value of the last call.
+func (b *PlexSharingStatusApplyConfiguration) WithOwnerTitle(value string) *PlexSharingStatusApplyConfiguration {
+	b.OwnerTitle = &value
+	return b
+}
+
+// WithOwnerThumb sets the OwnerThumb field in the declarative configuration to the given value
+// and returns the receiver, so that objects can be built by chaining "With" function invocations.
+// If called multiple times, the OwnerThumb field is set to the value of the last call.
+func (b *PlexSharingStatusApplyConfiguration) WithOwnerThumb(value string) *PlexSharingStatusApplyConfiguration {
+	b.OwnerThumb = &value
 	return b
 }
 

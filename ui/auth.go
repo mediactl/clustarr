@@ -423,10 +423,19 @@ func (s *Server) handleSignOut(w http.ResponseWriter, r *http.Request) {
 // (views.SettingsAccount): who is signed in, the OPDS address and app
 // password, and signing out.
 func (s *Server) handleAccount(w http.ResponseWriter, r *http.Request) {
-	s.renderAccount(w, r, http.StatusOK, r.URL.Query().Get("reset") == "1", "")
+	q := r.URL.Query()
+	s.renderAccount(w, r, http.StatusOK, accountNote{Reset: q.Get("reset") == "1", Image: q.Get("image") == "1"})
 }
 
-func (s *Server) renderAccount(w http.ResponseWriter, r *http.Request, status int, reset bool, failed string) {
+// accountNote is what the account page says of the action that led to it:
+// the app password was reset, the profile image was changed, or what
+// failed.
+type accountNote struct {
+	Reset, Image bool
+	Error        string
+}
+
+func (s *Server) renderAccount(w http.ResponseWriter, r *http.Request, status int, note accountNote) {
 	w.Header().Set("Cache-Control", "no-store")
 	who, ok := principalOf(r.Context())
 	if !ok || s.signIn == nil {
@@ -444,10 +453,11 @@ func (s *Server) renderAccount(w http.ResponseWriter, r *http.Request, status in
 	}
 	role := roleOf(p)
 	a := views.Account{
-		Username: p.GetUsername(), Admin: role == auth.RoleAdmin, Reader: role.Allows(auth.RoleReader),
+		Username: p.GetUsername(), Title: p.GetTitle(), Admin: role == auth.RoleAdmin, Reader: role.Allows(auth.RoleReader),
+		Thumb: s.searchArt.URL(p.GetThumb()), Owner: isOwner(p),
 		OPDSURL: externalBase(r) + "/opds", Login: p.GetUsername(),
 		Password: auth.AppPassword(s.signIn.opdsKey, p.GetPlexAccountId(), p.GetOpdsGeneration()),
-		Reset:    reset, Error: failed,
+		Reset:    note.Reset, ImageChanged: note.Image, Error: note.Error,
 	}
 	s.renderUsers(w, r, status, views.SettingsAccount(a))
 }
@@ -466,7 +476,7 @@ func (s *Server) handleAccountReset(w http.ResponseWriter, r *http.Request) {
 	}
 	if err != nil {
 		logging.FromContext(r.Context()).ErrorContext(r.Context(), "reset an app password", "err", err)
-		s.renderAccount(w, r, http.StatusServiceUnavailable, false, "The app password could not be reset; try again.")
+		s.renderAccount(w, r, http.StatusServiceUnavailable, accountNote{Error: "The app password could not be reset; try again."})
 		return
 	}
 	http.Redirect(w, r, views.AccountPath+"?reset=1", http.StatusSeeOther)

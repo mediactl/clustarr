@@ -18,10 +18,18 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 package dataserver
 
 import (
+	"cmp"
 	"context"
+	"errors"
+	"net/http"
 
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+
+	catalogv1alpha1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 	"github.com/mediactl/clustarr/pkg/data/mapping"
 	"github.com/mediactl/clustarr/pkg/data/pb"
+	"github.com/mediactl/clustarr/pkg/plex/sharing"
 )
 
 // The Plex users, invites and sharing (the 2026-12-02 plex users design):
@@ -121,4 +129,67 @@ func (s plexSharingService) UpdatePlexSharing(ctx context.Context, req *pb.Updat
 
 func (s plexSharingService) DeletePlexSharing(ctx context.Context, req *pb.DeletePlexSharingRequest) (*pb.DeletePlexSharingResponse, error) {
 	return &pb.DeletePlexSharingResponse{}, plexSharings.remove(ctx, s.Server, req.GetId())
+}
+
+// PlexAccounts is plex.tv as the owner's token reaches it, for what the
+// service asks of it. It is the manager's Plex users reconciler, which
+// makes every other call of plex.tv: the caller fills it before the service
+// runs.
+type PlexAccounts struct {
+	// SetAvatar sets a profile image: the owner's own when member is 0,
+	// else that of the managed member of the owner's Plex Home with that
+	// plex.tv id, and asks for namespace's statuses to be read again. nil
+	// where the manager reconciles no Plex users.
+	SetAvatar func(ctx context.Context, namespace string, member int64, image []byte) error
+}
+
+// SetPlexAvatar sets a profile image on plex.tv. The owner's own needs
+// only that a PlexSharing has read who the owner is; a PlexUser's needs the
+// account to be a managed member of the owner's Plex Home, since plex.tv
+// lets the owner set no other account's image: one with a sign-in of its
+// own sets it at plex.tv.
+func (s plexSharingService) SetPlexAvatar(ctx context.Context, req *pb.SetPlexAvatarRequest) (*pb.SetPlexAvatarResponse, error) {
+	if s.plexAccounts == nil || s.plexAccounts.SetAvatar == nil {
+		return nil, status.Error(codes.FailedPrecondition, "the manager reconciles no Plex users, so it has no way to plex.tv")
+	}
+	image := req.GetImage()
+	switch kind := http.DetectContentType(image); {
+	case len(image) == 0:
+		return nil, status.Error(codes.InvalidArgument, "the request carries no image")
+	case len(image) > sharing.MaxAvatarBytes:
+		return nil, status.Errorf(codes.InvalidArgument, "the image is %d bytes, more than the %d a profile image may be", len(image), sharing.MaxAvatarBytes)
+	case kind != "image/png" && kind != "image/jpeg":
+		return nil, status.Errorf(codes.InvalidArgument, "the image is %s, neither a PNG nor a JPEG", kind)
+	}
+	var member int64
+	if id := req.GetPlexUser(); id != "" {
+		var u catalogv1alpha1.PlexUser
+		if err := s.read(ctx, plexUsers.GVK, id, &u); err != nil {
+			return nil, refusal(err)
+		}
+		switch st := u.Status; {
+		case st.ID == 0:
+			return nil, status.Errorf(codes.FailedPrecondition, "plex.tv has not yet reported %s's account", u.Spec.Account)
+		case !ManagedMember(&u):
+			return nil, status.Errorf(codes.FailedPrecondition, "%s has a Plex account of their own, whose image only they can set, at plex.tv", cmp.Or(st.Title, st.Username, u.Spec.Account))
+		}
+		member = u.Status.ID
+	}
+	if err := s.plexAccounts.SetAvatar(ctx, s.namespace, member, image); err != nil {
+		if errors.Is(err, sharing.ErrAvatar) {
+			return nil, status.Error(codes.InvalidArgument, err.Error())
+		}
+		// Not Unavailable: the service answered, plex.tv did not.
+		return nil, status.Errorf(codes.Unknown, "plex.tv did not take the image: %v", err)
+	}
+	return &pb.SetPlexAvatarResponse{}, nil
+}
+
+// ManagedMember reports whether a PlexUser is a managed member of the
+// owner's Plex Home as plex.tv last reported it: a member with no
+// username and no email, one the owner made, which has no sign-in of its
+// own.
+func ManagedMember(u *catalogv1alpha1.PlexUser) bool {
+	st := u.Status
+	return st.ID != 0 && st.Home && st.Username == "" && st.Email == ""
 }

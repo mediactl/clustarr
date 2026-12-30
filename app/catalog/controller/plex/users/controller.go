@@ -47,6 +47,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/handler"
 	"sigs.k8s.io/controller-runtime/pkg/predicate"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
+	"sigs.k8s.io/controller-runtime/pkg/source"
 
 	catalogac "github.com/mediactl/clustarr/api/applyconfiguration/catalog/v1alpha1"
 	catalogv1alpha1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
@@ -96,6 +97,9 @@ type Reconciler struct {
 	// by the share's id (syncShare's hold).
 	mu    sync.Mutex
 	asked map[int64]ask
+
+	// again is where a pass is asked for out of turn (Again).
+	again chan event.GenericEvent
 }
 
 func (r *Reconciler) reader() client.Reader {
@@ -115,8 +119,10 @@ func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
 		return e.ObjectOld.GetGeneration() != e.ObjectNew.GetGeneration() ||
 			e.ObjectOld.GetDeletionTimestamp().IsZero() && !e.ObjectNew.GetDeletionTimestamp().IsZero()
 	}})
+	r.again = make(chan event.GenericEvent, againBuffer)
 	return ctrl.NewControllerManagedBy(mgr).
 		Named("plexusers").
+		WatchesRawSource(source.Channel(r.again, toPass)).
 		Watches(&catalogv1alpha1.PlexUser{}, toPass, changed).
 		Watches(&catalogv1alpha1.PlexSharing{}, toPass, changed).
 		Watches(&catalogv1alpha1.PlexCollection{}, toPass, builder.WithPredicates(recommendedChanged())).

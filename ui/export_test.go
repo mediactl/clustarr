@@ -42,3 +42,7 @@ func SetArtReadTimeoutForTest(t interface{ Cleanup(func()) }, d time.Duration) {
 	artReadTimeout = d
 	t.Cleanup(func() { artReadTimeout = prev })
 }
+
+// SetAvatarWaitForTest shortens how long a profile image's upload waits
+// for the manager to have read the image's new address.
+func SetAvatarWaitForTest(s *Server, d time.Duration) { s.avatarWait = d }

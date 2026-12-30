@@ -423,6 +423,9 @@ type Server struct {
 
 	// now is the clock the Live TV pages read; time.Now outside tests.
 	now func() time.Time
+	// avatarWait is how long a profile image's upload waits for the
+	// manager to have read its new address; zero is avatarWait's default.
+	avatarWait time.Duration
 
 	// join serialises and paces joins by invite link (ui/users.go).
 	join joinGate

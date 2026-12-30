@@ -45,9 +45,28 @@ type UsersPage struct {
 	SyncReason     string
 	SyncMessage    string
 	LastSynced     string
-	Users          []UserRow
-	Invites        []InviteRow
-	Unmanaged      []UnmanagedRow
+	// Owner is the server's owner once the manager has read who that is,
+	// with the managed members of the owner's Plex Home under it; Users
+	// and Unmanaged are then everyone else. nil before, and the members
+	// are among Users and Unmanaged.
+	Owner     *OwnerRow
+	Users     []UserRow
+	Invites   []InviteRow
+	Unmanaged []UnmanagedRow
+}
+
+// OwnerRow is the Plex server's owner: the account whose token the manager
+// holds, and the one the managed members of its Plex Home belong to (owner,
+// 2026-12-30: "Managed users should be listed under the owner account").
+type OwnerRow struct {
+	// Display is the name the account shows, Account its username.
+	Display, Account string
+	// Thumb is the profile image, through /art/search; empty for none.
+	Thumb string
+	// Members are the managed members a PlexUser declares, Undeclared
+	// those none does.
+	Members    []UserRow
+	Undeclared []UnmanagedRow
 }
 
 // UserRow is one PlexUser.
@@ -68,6 +87,12 @@ type UserRow struct {
 	Expires      string
 	LastSeen     string
 	Invite       string
+	// Thumb is the profile image, through /art/search; empty for none.
+	Thumb string
+	// Managed is a managed member of the owner's Plex Home, an account
+	// with no sign-in of its own: its image is the owner's to change.
+	// Nested is one drawn under the owner's row.
+	Managed, Nested bool
 }
 
 // UserLibrary is a library a user is shared, with the ratings the user can
@@ -106,6 +131,11 @@ type UnmanagedRow struct {
 	Home      bool
 	Libraries []string
 	Features  []string
+	// Thumb is the profile image, through /art/search; empty for none.
+	Thumb string
+	// Managed is a managed member of the owner's Plex Home; Nested one
+	// drawn under the owner's row.
+	Managed, Nested bool
 }
 
 // CatalogLibrary is one of the server's libraries as PlexSharing reports
@@ -642,6 +672,33 @@ func initial(name string) string {
 }
 
 func urlQuery(s string) string { return url.QueryEscape(s) }
+
+// UserAvatarPath is where the Users page posts a profile image.
+const UserAvatarPath = UsersPath + "/avatar"
+
+// ownerSub is the owner's secondary line: the username when the name shown
+// is another, and what the account is.
+func ownerSub(o OwnerRow) []subPart {
+	var out []subPart
+	if o.Account != "" && o.Account != o.Display {
+		out = append(out, subPart{Text: o.Account})
+	}
+	return append(out, subPart{Text: "Owns the Plex server"})
+}
+
+// usersEmptyNote is what the Users list says with no row: with the owner
+// above it, nobody else.
+func usersEmptyNote(p UsersPage) string {
+	if p.Owner != nil {
+		return "No other users yet. Invite one by their Plex account, or send an invite link."
+	}
+	return "No users yet. Invite one by their Plex account, or send an invite link."
+}
+
+// changeImageLabel names a row's image control for who it changes.
+func changeImageLabel(name string) string {
+	return "Change " + name + "’s profile image"
+}
 
 // slug is s as an element id's part: letters and digits, the rest dashes.
 func slug(s string) string {

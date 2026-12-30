@@ -134,6 +134,13 @@ type PlexSharingStatus struct {
 	// +optional
 	OwnerID int64 `json:"ownerID,omitempty"`
 
+	// OwnerTitle is the name the owner's account shows on plex.tv, and
+	// OwnerThumb its profile image's address there.
+	// +optional
+	OwnerTitle string `json:"ownerTitle,omitempty"`
+	// +optional
+	OwnerThumb string `json:"ownerThumb,omitempty"`
+
 	// Libraries are the server's library sections.
 	// +optional
 	// +listType=atomic

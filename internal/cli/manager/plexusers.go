@@ -75,5 +75,10 @@ func addPlexUsers(mgr ctrl.Manager, o Options) error {
 	if err := r.SetupWithManager(mgr); err != nil {
 		return fmt.Errorf("manager: plexusers: %w", err)
 	}
+	if o.plexAccounts != nil {
+		// The data service's way to plex.tv (SetPlexAvatar): the
+		// reconciler's, so the image's new address is read at once.
+		o.plexAccounts.SetAvatar = r.SetAvatar
+	}
 	return nil
 }

@@ -5536,6 +5536,12 @@ var schemaYAML = typed.YAMLObject(`types:
     - name: ownerID
       type:
         scalar: numeric
+    - name: ownerThumb
+      type:
+        scalar: string
+    - name: ownerTitle
+      type:
+        scalar: string
     - name: server
       type:
         namedType: com.github.mediactl.clustarr.api.catalog.v1alpha1.PlexServerIdentity

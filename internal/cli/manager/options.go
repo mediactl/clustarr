@@ -54,6 +54,7 @@ import (
 	"github.com/mediactl/clustarr/app/transcode/controller/pool"
 	"github.com/mediactl/clustarr/app/transcode/graftplan"
 	transcodemanager "github.com/mediactl/clustarr/app/transcode/manager"
+	"github.com/mediactl/clustarr/pkg/data/dataserver"
 	"github.com/mediactl/clustarr/pkg/k8s"
 	"github.com/mediactl/clustarr/pkg/library"
 	"github.com/mediactl/clustarr/pkg/library/cacheguard"
@@ -274,6 +275,9 @@ type Options struct {
 	progress *readwrite.Progress
 	// libraryStore is the store itself, for what a start reads of its rows.
 	libraryStore *library.Store
+	// plexAccounts is the data service's way to plex.tv, which the Plex
+	// users reconciler fills when it is registered (addPlexUsers).
+	plexAccounts *dataserver.PlexAccounts
 	// triggers, when set, is told the remediation loop's registered trigger
 	// names (a test's).
 	triggers func([]string)

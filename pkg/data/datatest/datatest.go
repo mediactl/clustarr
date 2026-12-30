@@ -57,6 +57,9 @@ type Options struct {
 	// Recommend is the recommender's buckets (RecommendService.Why); nil
 	// serves none.
 	Recommend *dataserver.Recommend
+	// PlexAccounts is plex.tv on the owner's token
+	// (PlexSharingService.SetPlexAvatar); nil serves none.
+	PlexAccounts *dataserver.PlexAccounts
 }
 
 // Serve serves the data service over c, the manager's client as the test
@@ -113,7 +116,7 @@ func serve(t testing.TB, c client.Client, o Options, lis net.Listener) {
 	go func() { _ = layer.Start(ctx) }()
 	served := make(chan error, 1)
 	go func() {
-		served <- dataserver.Serve(ctx, lis, layer, dataserver.Options{Namespace: o.Namespace, Now: o.Now, Secrets: c, Guides: o.Guides, Recommend: o.Recommend})
+		served <- dataserver.Serve(ctx, lis, layer, dataserver.Options{Namespace: o.Namespace, Now: o.Now, Secrets: c, Guides: o.Guides, Recommend: o.Recommend, PlexAccounts: o.PlexAccounts})
 	}()
 	t.Cleanup(func() {
 		cancel()

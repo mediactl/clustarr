@@ -18,6 +18,10 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 package users_test
 
 import (
+	"bytes"
+	"context"
+	"image"
+	"image/png"
 	"net/http"
 	"os"
 	"slices"
@@ -30,8 +34,11 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
+	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/config"
 	"sigs.k8s.io/controller-runtime/pkg/envtest"
+	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	catalogv1alpha1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
@@ -329,4 +336,100 @@ func TestSharingWithTheHomeGivesAMemberThatHoldsNoShareOne(t *testing.T) {
 	require.NoError(t, c.Get(ctx, fred, &got))
 	assert.Equal(t, catalogv1alpha1.PlexUserActive, got.Status.State)
 	assert.Equal(t, 1, f.Count(http.MethodPost, made))
+}
+
+// TestAProfileImageSetIsInTheStatusesWithoutWaitingATurn runs the
+// reconciler under a manager, as cmd/manager does, with a turn an hour
+// long: a profile image set through it (the data service's SetPlexAvatar)
+// has its new address in the PlexSharing's status.ownerThumb and the
+// managed member's status.thumb at once, which only a pass asked for out
+// of turn can have written. It also holds the generated CRD to the
+// owner's name and image.
+func TestAProfileImageSetIsInTheStatusesWithoutWaitingATurn(t *testing.T) {
+	if os.Getenv("KUBEBUILDER_ASSETS") == "" {
+		t.Skip("KUBEBUILDER_ASSETS is unset; run via `make test`")
+	}
+	const base = "../../../../../config/crd/bases/"
+	env := &envtest.Environment{CRDInstallOptions: envtest.CRDInstallOptions{Paths: []string{
+		base + "catalog.clustarr.io_plexusers.yaml",
+		base + "catalog.clustarr.io_plexsharings.yaml",
+		base + "catalog.clustarr.io_plexcollections.yaml",
+	}}, ErrorIfCRDPathMissing: true}
+	cfg, err := env.Start()
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, env.Stop()) })
+	ctx := t.Context()
+	mgr, err := librarytest.NewManager(cfg, ctrl.Options{
+		Scheme:                 k8s.MustNewScheme(),
+		Metrics:                metricsserver.Options{BindAddress: "0"},
+		HealthProbeBindAddress: "0",
+		Controller:             config.Controller{SkipNameValidation: new(true)},
+	})
+	require.NoError(t, err)
+
+	f := sharingtest.New(t)
+	f.OwnerTitle = "The Owner"
+	f.Users = []sharingtest.User{{
+		ID: 31, Title: "Kid", Home: true,
+		Shares: []sharingtest.Share{{ID: 77, Machine: sharingtest.Machine, All: true}},
+	}}
+	r := &users.Reconciler{
+		Client: mgr.GetClient(), Reader: mgr.GetAPIReader(), Server: f.Server(), TV: f.TV(),
+		Now: time.Now, Every: time.Hour, Retry: time.Hour,
+	}
+	require.NoError(t, r.SetupWithManager(mgr))
+	mgrCtx, stopMgr := context.WithCancel(ctx)
+	stopped := make(chan error, 1)
+	go func() { stopped <- mgr.Start(mgrCtx) }()
+	t.Cleanup(func() {
+		stopMgr()
+		require.NoError(t, <-stopped)
+	})
+	require.True(t, mgr.GetCache().WaitForCacheSync(ctx), "the cache never synced")
+	c := mgr.GetAPIReader()
+
+	const ns = "plex-avatar"
+	require.NoError(t, mgr.GetClient().Create(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: ns}}))
+	kid := &catalogv1alpha1.PlexUser{
+		ObjectMeta: metav1.ObjectMeta{Name: "kid", Namespace: ns},
+		Spec:       catalogv1alpha1.PlexUserSpec{Account: "Kid", Home: true},
+	}
+	require.NoError(t, mgr.GetClient().Create(ctx, kid))
+	require.NoError(t, mgr.GetClient().Create(ctx, &catalogv1alpha1.PlexSharing{ObjectMeta: metav1.ObjectMeta{Name: "plex", Namespace: ns}}))
+
+	read := func() (catalogv1alpha1.PlexSharingStatus, catalogv1alpha1.PlexUserStatus) {
+		var ps catalogv1alpha1.PlexSharing
+		var u catalogv1alpha1.PlexUser
+		if c.Get(ctx, client.ObjectKey{Namespace: ns, Name: "plex"}, &ps) != nil || c.Get(ctx, client.ObjectKeyFromObject(kid), &u) != nil {
+			return catalogv1alpha1.PlexSharingStatus{}, catalogv1alpha1.PlexUserStatus{}
+		}
+		return ps.Status, u.Status
+	}
+	// The pass their creation asks for: the owner as plex.tv names it, and
+	// the member with the image it had.
+	require.Eventually(t, func() bool {
+		ps, u := read()
+		return ps.OwnerID == sharingtest.OwnerID && u.ID == 31
+	}, 30*time.Second, 100*time.Millisecond)
+	ps, u := read()
+	assert.Equal(t, "The Owner", ps.OwnerTitle)
+	assert.Empty(t, ps.OwnerThumb, "the owner has set none")
+	assert.Equal(t, sharingtest.DefaultThumb, u.Thumb)
+
+	var img bytes.Buffer
+	require.NoError(t, png.Encode(&img, image.NewRGBA(image.Rect(0, 0, 4, 4))))
+	require.NoError(t, r.SetAvatar(ctx, ns, 0, img.Bytes()))
+	require.NoError(t, r.SetAvatar(ctx, ns, 31, img.Bytes()))
+	f.Lock()
+	ownerThumb, kidThumb := f.OwnerThumb, f.Users[0].Thumb
+	f.Unlock()
+	require.NotEmpty(t, ownerThumb)
+	require.NotEqual(t, sharingtest.DefaultThumb, kidThumb)
+
+	// An hour's turn is far off: only the pass SetAvatar asked for writes
+	// these.
+	assert.Eventually(t, func() bool {
+		ps, u := read()
+		return ps.OwnerThumb == ownerThumb && u.Thumb == kidThumb
+	}, 20*time.Second, 100*time.Millisecond, "the image's new address is read at once")
 }

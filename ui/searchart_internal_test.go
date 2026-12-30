@@ -265,3 +265,23 @@ func TestSearchArtServesAMediUXImageSignedBeforeItsMove(t *testing.T) {
 		require.Equal(t, []string{now}, asked, signed)
 	}
 }
+
+// TestSearchArtFetchesAPlexProfileImage: a Plex account's image is at
+// plex.tv, which redirects to a drawn initial of its own or to the image
+// the account set, at assets.plex.tv (seen 2026-12-30). The Users page and
+// the account page sign the first; the hop to either is followed, over
+// https, and to nowhere else.
+func TestSearchArtFetchesAPlexProfileImage(t *testing.T) {
+	a := newSearchArt(nil)
+	require.NotEmpty(t, a.URL("https://plex.tv/users/abc/avatar?c=1798640724"))
+	require.Empty(t, a.URL("https://app.plex.tv/users/abc/avatar"), "plex.tv, not every host under it")
+	hop := func(to string) error {
+		u, err := url.Parse(to)
+		require.NoError(t, err)
+		return a.checkRedirect(&http.Request{URL: u}, []*http.Request{{}})
+	}
+	require.NoError(t, hop("https://plex.tv/avatars/8C8165/43/3"))
+	require.NoError(t, hop("https://assets.plex.tv/avatars/1234.?1792586235"))
+	require.ErrorIs(t, hop("http://assets.plex.tv/avatars/1234"), errSearchArtRefused)
+	require.ErrorIs(t, hop("https://example.com/avatar.png"), errSearchArtRefused)
+}

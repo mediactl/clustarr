@@ -151,7 +151,11 @@ type Principal struct {
 	// for the owner.
 	PlexUser string `protobuf:"bytes,5,opt,name=plex_user,json=plexUser,proto3" json:"plex_user,omitempty"`
 	// reason says why the role is what it is, in words for a person.
-	Reason        string `protobuf:"bytes,6,opt,name=reason,proto3" json:"reason,omitempty"`
+	Reason string `protobuf:"bytes,6,opt,name=reason,proto3" json:"reason,omitempty"`
+	// title is the name the account shows on plex.tv and thumb its profile
+	// image's address there, as the manager last read them.
+	Title         string `protobuf:"bytes,7,opt,name=title,proto3" json:"title,omitempty"`
+	Thumb         string `protobuf:"bytes,8,opt,name=thumb,proto3" json:"thumb,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -228,6 +232,20 @@ func (x *Principal) GetReason() string {
 	return ""
 }
 
+func (x *Principal) GetTitle() string {
+	if x != nil {
+		return x.Title
+	}
+	return ""
+}
+
+func (x *Principal) GetThumb() string {
+	if x != nil {
+		return x.Thumb
+	}
+	return ""
+}
+
 var File_clustarr_v1_access_proto protoreflect.FileDescriptor
 
 const file_clustarr_v1_access_proto_rawDesc = "" +
@@ -235,14 +253,16 @@ const file_clustarr_v1_access_proto_rawDesc = "" +
 	"\x18clustarr/v1/access.proto\x12\vclustarr.v1\"P\n" +
 	"\x10AuthorizeRequest\x12&\n" +
 	"\x0fplex_account_id\x18\x01 \x01(\x03R\rplexAccountId\x12\x14\n" +
-	"\x05login\x18\x02 \x01(\tR\x05login\"\xd4\x01\n" +
+	"\x05login\x18\x02 \x01(\tR\x05login\"\x80\x02\n" +
 	"\tPrincipal\x12%\n" +
 	"\x04role\x18\x01 \x01(\x0e2\x11.clustarr.v1.RoleR\x04role\x12&\n" +
 	"\x0fplex_account_id\x18\x02 \x01(\x03R\rplexAccountId\x12\x1a\n" +
 	"\busername\x18\x03 \x01(\tR\busername\x12'\n" +
 	"\x0fopds_generation\x18\x04 \x01(\x03R\x0eopdsGeneration\x12\x1b\n" +
 	"\tplex_user\x18\x05 \x01(\tR\bplexUser\x12\x16\n" +
-	"\x06reason\x18\x06 \x01(\tR\x06reason*=\n" +
+	"\x06reason\x18\x06 \x01(\tR\x06reason\x12\x14\n" +
+	"\x05title\x18\a \x01(\tR\x05title\x12\x14\n" +
+	"\x05thumb\x18\b \x01(\tR\x05thumb*=\n" +
 	"\x04Role\x12\x14\n" +
 	"\x10ROLE_UNSPECIFIED\x10\x00\x12\x0f\n" +
 	"\vROLE_READER\x10\x01\x12\x0e\n" +

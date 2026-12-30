@@ -55,4 +55,8 @@ message Principal {
   string plex_user = 5;
   // reason says why the role is what it is, in words for a person.
   string reason = 6;
+  // title is the name the account shows on plex.tv and thumb its profile
+  // image's address there, as the manager last read them.
+  string title = 7;
+  string thumb = 8;
 }

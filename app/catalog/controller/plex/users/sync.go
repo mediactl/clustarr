@@ -578,7 +578,7 @@ func (r *Reconciler) syncSharing(ctx context.Context, w *sharing.World, ps *cata
 	if err != nil || owner.ID == 0 {
 		// The owner's name is a label and the id only identifies the owner
 		// at sign-in: neither fails the pass.
-		owner = sharing.OwnerAccount{ID: prev.OwnerID, Username: prev.Owner}
+		owner = sharing.OwnerAccount{ID: prev.OwnerID, Username: prev.Owner, Title: prev.OwnerTitle, Thumb: prev.OwnerThumb}
 	}
 	libs := make([]catalogv1alpha1.PlexSharedLibrary, 0, len(w.Catalog))
 	for _, l := range w.Catalog {
@@ -636,6 +636,7 @@ func (r *Reconciler) syncSharing(ctx context.Context, w *sharing.World, ps *cata
 	})
 	st.Server = &catalogv1alpha1.PlexServerIdentity{Name: w.Server.Name, MachineIdentifier: w.Server.MachineID}
 	st.Owner, st.OwnerID = owner.Username, owner.ID
+	st.OwnerTitle, st.OwnerThumb = owner.Title, owner.Thumb
 	st.Libraries = capped(libs, maxLibraries)
 	st.Unmanaged = capped(unmanaged, maxUnmanaged)
 	msg := fmt.Sprintf("read %d libraries, %d users and %d pending invites of %q", len(libs), len(w.Users)-unshared, len(w.Invites), w.Server.Name)

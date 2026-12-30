@@ -1137,6 +1137,7 @@ const (
 	PlexSharingService_CreatePlexSharing_FullMethodName = "/clustarr.v1.PlexSharingService/CreatePlexSharing"
 	PlexSharingService_UpdatePlexSharing_FullMethodName = "/clustarr.v1.PlexSharingService/UpdatePlexSharing"
 	PlexSharingService_DeletePlexSharing_FullMethodName = "/clustarr.v1.PlexSharingService/DeletePlexSharing"
+	PlexSharingService_SetPlexAvatar_FullMethodName     = "/clustarr.v1.PlexSharingService/SetPlexAvatar"
 )
 
 // PlexSharingServiceClient is the client API for PlexSharingService service.
@@ -1152,6 +1153,12 @@ type PlexSharingServiceClient interface {
 	CreatePlexSharing(ctx context.Context, in *CreatePlexSharingRequest, opts ...grpc.CallOption) (*PlexSharing, error)
 	UpdatePlexSharing(ctx context.Context, in *UpdatePlexSharingRequest, opts ...grpc.CallOption) (*PlexSharing, error)
 	DeletePlexSharing(ctx context.Context, in *DeletePlexSharingRequest, opts ...grpc.CallOption) (*DeletePlexSharingResponse, error)
+	// SetPlexAvatar sets a profile image on plex.tv, on the owner's token:
+	// the owner's own, or a managed member's of the owner's Plex Home. It
+	// writes no object: the image's new address is in the PlexSharing's or
+	// the PlexUser's state once the manager has read plex.tv again, which
+	// this asks it to do at once.
+	SetPlexAvatar(ctx context.Context, in *SetPlexAvatarRequest, opts ...grpc.CallOption) (*SetPlexAvatarResponse, error)
 }
 
 type plexSharingServiceClient struct {
@@ -1212,6 +1219,16 @@ func (c *plexSharingServiceClient) DeletePlexSharing(ctx context.Context, in *De
 	return out, nil
 }
 
+func (c *plexSharingServiceClient) SetPlexAvatar(ctx context.Context, in *SetPlexAvatarRequest, opts ...grpc.CallOption) (*SetPlexAvatarResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(SetPlexAvatarResponse)
+	err := c.cc.Invoke(ctx, PlexSharingService_SetPlexAvatar_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // PlexSharingServiceServer is the server API for PlexSharingService service.
 // All implementations must embed UnimplementedPlexSharingServiceServer
 // for forward compatibility.
@@ -1225,6 +1242,12 @@ type PlexSharingServiceServer interface {
 	CreatePlexSharing(context.Context, *CreatePlexSharingRequest) (*PlexSharing, error)
 	UpdatePlexSharing(context.Context, *UpdatePlexSharingRequest) (*PlexSharing, error)
 	DeletePlexSharing(context.Context, *DeletePlexSharingRequest) (*DeletePlexSharingResponse, error)
+	// SetPlexAvatar sets a profile image on plex.tv, on the owner's token:
+	// the owner's own, or a managed member's of the owner's Plex Home. It
+	// writes no object: the image's new address is in the PlexSharing's or
+	// the PlexUser's state once the manager has read plex.tv again, which
+	// this asks it to do at once.
+	SetPlexAvatar(context.Context, *SetPlexAvatarRequest) (*SetPlexAvatarResponse, error)
 	mustEmbedUnimplementedPlexSharingServiceServer()
 }
 
@@ -1249,6 +1272,9 @@ func (UnimplementedPlexSharingServiceServer) UpdatePlexSharing(context.Context, 
 }
 func (UnimplementedPlexSharingServiceServer) DeletePlexSharing(context.Context, *DeletePlexSharingRequest) (*DeletePlexSharingResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method DeletePlexSharing not implemented")
+}
+func (UnimplementedPlexSharingServiceServer) SetPlexAvatar(context.Context, *SetPlexAvatarRequest) (*SetPlexAvatarResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method SetPlexAvatar not implemented")
 }
 func (UnimplementedPlexSharingServiceServer) mustEmbedUnimplementedPlexSharingServiceServer() {}
 func (UnimplementedPlexSharingServiceServer) testEmbeddedByValue()                            {}
@@ -1361,6 +1387,24 @@ func _PlexSharingService_DeletePlexSharing_Handler(srv interface{}, ctx context.
 	return interceptor(ctx, in, info, handler)
 }
 
+func _PlexSharingService_SetPlexAvatar_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(SetPlexAvatarRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(PlexSharingServiceServer).SetPlexAvatar(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: PlexSharingService_SetPlexAvatar_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(PlexSharingServiceServer).SetPlexAvatar(ctx, req.(*SetPlexAvatarRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // PlexSharingService_ServiceDesc is the grpc.ServiceDesc for PlexSharingService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -1387,6 +1431,10 @@ var PlexSharingService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "DeletePlexSharing",
 			Handler:    _PlexSharingService_DeletePlexSharing_Handler,
+		},
+		{
+			MethodName: "SetPlexAvatar",
+			Handler:    _PlexSharingService_SetPlexAvatar_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},
