@@ -341,6 +341,67 @@ func TestResolveAnswersAMoviesTMDBIDFromItsIMDbID(t *testing.T) {
 	assert.Equal(t, []string{"/find/tt1375666", "/find/tt9999999"}, asked, "a series, a movie with its TMDB id and one with no id to find by ask nothing")
 }
 
+// A series named by its TMDB id alone is given its TheTVDB id, which is
+// what a series is keyed by, and its IMDb id: the answer is TMDB's own for
+// tv 1399, recorded 2026-12-30. A show TMDB lists no TheTVDB id for is
+// given its IMDb id alone (that answer is written here: TMDB says null for
+// an id it does not hold, as the recorded one does for others).
+func TestResolveAnswersASeriesTVDBIDFromItsTMDBID(t *testing.T) {
+	recorded, err := os.ReadFile("../../../../test/data/metadata/tmdb/tv-1399-external-ids.json")
+	require.NoError(t, err)
+	var asked []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asked = append(asked, r.URL.Path)
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/tv/1399/external_ids":
+			_, _ = w.Write(recorded)
+		case "/tv/77/external_ids":
+			_, _ = w.Write([]byte(`{"id":77,"imdb_id":"tt0000077","tvdb_id":null,"tvrage_id":null}`))
+		case "/tv/78/external_ids":
+			_, _ = w.Write([]byte(`{"id":78,"imdb_id":null,"tvdb_id":null}`))
+		case "/tv/404/external_ids":
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = w.Write([]byte(`{"success":false,"status_code":34,"status_message":"The resource you requested could not be found."}`))
+		default:
+			t.Errorf("unexpected request: %s", r.URL.Path)
+		}
+	}))
+	defer srv.Close()
+	c, err := tmdb.New("test-key", srv.Client(), srv.URL, metadata.NewLimiter(rate.Inf, 1))
+	require.NoError(t, err)
+	ctx := context.Background()
+
+	got, err := c.Resolve(ctx, commonv1.MediaKindSeries, metadata.ExternalIDs{metadata.KeyTMDB: "1399"})
+	require.NoError(t, err)
+	assert.Equal(t, metadata.ExternalIDs{metadata.KeyTVDB: "121361", metadata.KeyIMDb: "tt0944947"}, got)
+
+	got, err = c.Resolve(ctx, commonv1.MediaKindSeries, metadata.ExternalIDs{metadata.KeyTMDB: "77"})
+	require.NoError(t, err)
+	assert.Equal(t, metadata.ExternalIDs{metadata.KeyIMDb: "tt0000077"}, got, "no TheTVDB id at TMDB is none answered, and the IMDb id still is")
+
+	got, err = c.Resolve(ctx, commonv1.MediaKindSeries, metadata.ExternalIDs{metadata.KeyTMDB: "78"})
+	require.NoError(t, err)
+	assert.Empty(t, got)
+
+	got, err = c.Resolve(ctx, commonv1.MediaKindSeries, metadata.ExternalIDs{metadata.KeyTMDB: "404"})
+	require.NoError(t, err, "a show TMDB does not hold is no answer, not a failure")
+	assert.Empty(t, got)
+
+	for _, ids := range []metadata.ExternalIDs{
+		{metadata.KeyTMDB: "1399", metadata.KeyTVDB: "121361"},
+		{metadata.KeyIMDb: "tt0944947"},
+		{metadata.KeyTMDB: "not a number"},
+		{},
+	} {
+		got, err := c.Resolve(ctx, commonv1.MediaKindSeries, ids)
+		require.NoError(t, err)
+		assert.Empty(t, got, "%v", ids)
+	}
+	assert.Equal(t, []string{"/tv/1399/external_ids", "/tv/77/external_ids", "/tv/78/external_ids", "/tv/404/external_ids"}, asked,
+		"a series that has its TheTVDB id and one with no TMDB id ask nothing")
+}
+
 func TestMovieRejectsMalformedResponseBodies(t *testing.T) {
 	tests := []struct {
 		name string

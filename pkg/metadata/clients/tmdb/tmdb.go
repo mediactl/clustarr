@@ -266,7 +266,12 @@ func (c *Client) FindMovie(ctx context.Context, ids metadata.ExternalIDs) (*meta
 // Thomas Anderson list, 10 fetched and 0 added). Anything else asks
 // nothing: another kind, a movie that has its TMDB id, or one with neither
 // an IMDb nor a TVDB id. A find with no movie result answers no id.
+//
+// And a series' TheTVDB id from its TMDB id (resolveSeries).
 func (c *Client) Resolve(ctx context.Context, kind commonv1.MediaKind, ids metadata.ExternalIDs) (metadata.ExternalIDs, error) {
+	if kind == commonv1.MediaKindSeries {
+		return c.resolveSeries(ctx, ids)
+	}
 	if kind != commonv1.MediaKindMovie || ids[metadata.KeyTMDB] != "" {
 		return nil, nil
 	}
@@ -278,6 +283,50 @@ func (c *Client) Resolve(ctx context.Context, kind commonv1.MediaKind, ids metad
 		return nil, err
 	}
 	return metadata.ExternalIDs{metadata.KeyTMDB: tmdbID}, nil
+}
+
+// resolveSeries answers a series' TheTVDB id, and its IMDb id, from its
+// TMDB id, through TMDB's /tv/{id}/external_ids. A series is keyed by its
+// TheTVDB id, and no other resolver answers it from a TMDB id: TheTVDB's
+// resolves from an IMDb id only. So a series named by its TMDB id alone
+// could not be looked up at all, and that is how a provider's list of the
+// shows beside one names them: the recommender found no series outside the
+// library to want, only films (talos, 2026-12-30: 70 series wanted between
+// two people, every one a library row already waiting for its files). The
+// IMDb id is answered too, for TheTVDB's resolver where TMDB lists no
+// TheTVDB id. Anything else asks nothing: a series that has its TheTVDB id,
+// or one with no TMDB id. A show TMDB does not hold answers no id.
+func (c *Client) resolveSeries(ctx context.Context, ids metadata.ExternalIDs) (metadata.ExternalIDs, error) {
+	if ids[metadata.KeyTVDB] != "" {
+		return nil, nil
+	}
+	id, err := strconv.Atoi(ids[metadata.KeyTMDB])
+	if err != nil || id <= 0 {
+		return nil, nil
+	}
+	ctx, span := tracing.Start(ctx, "metadata.tmdb.SeriesExternalIDs")
+	defer span.End()
+	if err := metadata.Wait(ctx, c.limiter); err != nil {
+		tracing.RecordError(span, err)
+		return nil, err
+	}
+	got, err := c.raw.GetTVExternalIDs(id, nil)
+	if err != nil {
+		mapped := c.mapError(err)
+		if errors.Is(mapped, metadata.ErrNotFound) {
+			return nil, nil
+		}
+		tracing.RecordError(span, mapped)
+		return nil, mapped
+	}
+	out := metadata.ExternalIDs{}
+	if got.TVDBID > 0 {
+		out[metadata.KeyTVDB] = strconv.FormatInt(got.TVDBID, 10)
+	}
+	if got.IMDbID != "" {
+		out[metadata.KeyIMDb] = got.IMDbID
+	}
+	return out, nil
 }
 
 // findMovieID is the TMDB id of the movie an IMDb or TVDB id names, by

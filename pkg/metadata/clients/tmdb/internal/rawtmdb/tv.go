@@ -119,6 +119,27 @@ func (c *Client) GetTVDetails(id int, urlOptions map[string]string) (*TVDetails,
 	return &tvDetails, nil
 }
 
+// TVExternalIDs are the ids other services know a TV show by. TMDB answers
+// more than these; a show another service does not list has null there,
+// which reads as the zero value.
+type TVExternalIDs struct {
+	ID     int64  `json:"id"`
+	IMDbID string `json:"imdb_id"`
+	TVDBID int64  `json:"tvdb_id"`
+}
+
+// GetTVExternalIDs gets the external ids of a TV show.
+//
+// https://developer.themoviedb.org/reference/tv-series-external-ids
+func (c *Client) GetTVExternalIDs(id int, urlOptions map[string]string) (*TVExternalIDs, error) {
+	tmdbURL := fmt.Sprintf("%s%s%d/external_ids?api_key=%s%s", baseURL, tvURL, id, c.apiKey, c.fmtOptions(urlOptions))
+	ids := TVExternalIDs{}
+	if err := c.get(tmdbURL, &ids); err != nil {
+		return nil, err
+	}
+	return &ids, nil
+}
+
 // Videos is the videos TMDB lists for a movie or a TV show.
 type Videos struct {
 	ID      int64 `json:"id"`
