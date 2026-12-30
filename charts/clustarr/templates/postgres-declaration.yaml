@@ -59,7 +59,10 @@ chart's own> "secrets" <Secrets of the chart's own>).
 
 values.cluster is laid over spec key by key, a list replacing a list.
 values.roles and values.databases are specs; each is wrapped as the
-declaration's {spec: ...}.
+declaration's {spec: ...}. values.externalSecrets, when enabled, is the
+declaration's externalSecrets: the Secrets, the chart's own among them, are
+then made by External Secrets from a Password generator, and not by the
+binary.
 */}}
 {{- define "clustarr.declaration" -}}
 {{- $values := .values | default dict -}}
@@ -83,6 +86,15 @@ declaration's {spec: ...}.
 {{- with $databases }}{{ $_ := set $declaration "databases" . }}{{ end -}}
 {{- with $needs }}{{ $_ := set $declaration "needs" . }}{{ end -}}
 {{- with $secrets }}{{ $_ := set $declaration "secrets" . }}{{ end -}}
+{{- with $values.externalSecrets -}}
+{{- if .enabled -}}
+{{- $generator := dict "metadata" (dict "name" (.generator.name | default (printf "%s-password" $.name))) -}}
+{{- if .generator.create }}{{ $_ := set $generator "spec" (.generator.spec | default dict) }}{{ end -}}
+{{- $external := dict "generator" $generator -}}
+{{- with .spec }}{{ $_ := set $external "spec" . }}{{ end -}}
+{{- $_ := set $declaration "externalSecrets" $external -}}
+{{- end -}}
+{{- end -}}
 {{- toYaml $declaration -}}
 {{- end -}}
 
@@ -180,6 +192,27 @@ rules:
   - get
   - list
   - patch
+{{- if or .Values.postgres.cnpg.externalSecrets.enabled .Values.plexDatabase.cnpg.externalSecrets.enabled }}
+# The password Secrets made by External Secrets
+# (postgres.cnpg.externalSecrets): the Password generator and an
+# ExternalSecret for each, applied and read like the resources above.
+- apiGroups:
+  - external-secrets.io
+  resources:
+  - externalsecrets
+  verbs:
+  - create
+  - get
+  - patch
+- apiGroups:
+  - generators.external-secrets.io
+  resources:
+  - passwords
+  verbs:
+  - create
+  - get
+  - patch
+{{- end }}
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding

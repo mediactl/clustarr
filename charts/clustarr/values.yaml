@@ -774,6 +774,53 @@ postgres:
     # does. A Secret that is already there is never written, whoever made
     # it: leave one out to bring your own.
     secrets: []
+    # Those Secrets -- the ones listed above and the filers' -- made by
+    # External Secrets and not by the manager
+    # (cloudnative-pg.io/docs/1.31/cncf-projects/external-secrets): the
+    # manager declares a Password generator and, for each Secret, an
+    # ExternalSecret of the Secret's name, whose template holds the keys
+    # the manager's own Secret would. The manager's pod waits for each to be
+    # synced before the manager starts. It needs External Secrets in the
+    # cluster, yours or this chart's (external-secrets.enabled, below); with
+    # this chart's, a first install is still one step, since the manager
+    # offers the declaration again until the operator takes it.
+    #
+    # A Secret that is there already, with no ExternalSecret of its name,
+    # is left as it is and gets none: External Secrets writes a generated
+    # password over whatever a Secret holds, and the role's password would
+    # change under the pods that hold the old one. So turning this on for
+    # an install that has its Secrets changes nothing until a Secret is
+    # deleted (then restart what reads it).
+    externalSecrets:
+      enabled: false
+      generator:
+        # The Password generator's name; empty is the Cluster's name with
+        # -password after it.
+        name: ""
+        # false names a generator that is in the namespace already, and
+        # declares none.
+        create: true
+        # Its spec (generators.external-secrets.io/v1alpha1, Password),
+        # verbatim. No symbols by default, as the manager's own passwords
+        # have none; a generator that has them is fine, the address in a
+        # Secret's uri is escaped.
+        spec:
+          length: 40
+          digits: 8
+          symbols: 0
+          noUpper: false
+          allowRepeat: true
+      # Further fields of every ExternalSecret's spec
+      # (external-secrets.io/v1), verbatim: target.creationPolicy
+      # (CreateOrMerge when unset), further keys of target.template.data.
+      # With neither refreshPolicy nor refreshInterval here a password is
+      # made once (refreshPolicy: CreatedOnce). To rotate:
+      #   spec:
+      #     refreshInterval: 24h
+      # CloudNativePG then sets the role's new password as it changes, and
+      # nothing restarts a pod that read the old one from its environment:
+      # rotate only roles whose clients read the Secret at each connection.
+      spec: {}
     # The declaring container's, in the manager's pod: it applies a few
     # objects and polls.
     resources:
@@ -851,6 +898,18 @@ plexDatabase:
     databases: []
     needs: []
     secrets: []
+    externalSecrets:
+      enabled: false
+      generator:
+        name: ""
+        create: true
+        spec:
+          length: 40
+          digits: 8
+          symbols: 0
+          noUpper: false
+          allowRepeat: true
+      spec: {}
 
 # Plex (cluster-plex's chart, a dependency; its own values.yaml documents
 # every key). Each value below that names one of this release's resources is
@@ -988,6 +1047,17 @@ cluster-plex:
 # add postgres.enabled=true in a second `helm upgrade` (see README.md's
 # "Postgres release index" section for the exact commands).
 cloudnative-pg:
+  enabled: false
+
+# External Secrets (external-secrets.io), the operator that makes the
+# password Secrets of a declared database when
+# postgres.cnpg.externalSecrets.enabled is set. Like the operator above,
+# most clusters that have it install it once, cluster-wide; enable this only
+# when this chart should install it too. See Chart.yaml for the pinned
+# version. Turning it on makes no ExternalSecret by itself, and it needs no
+# ordering: what the manager declares is offered again until the operator
+# this installs is up. Every further key here is the subchart's own.
+external-secrets:
   enabled: false
 
 # --------------------------------------------------------------------------

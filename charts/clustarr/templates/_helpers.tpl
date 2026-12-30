@@ -267,6 +267,9 @@ this chart renders the Cluster (templates/plex-db.yaml).
 {{- if and .Values.postgres.cnpg.enabled (not (or .Values.postgres.enabled .Values.library.cluster)) -}}
 {{- fail "postgres.cnpg.enabled has the manager declare the Cluster this chart would render, and with library.cluster=false and postgres.enabled=false there is none: set library.cluster=true, or leave postgres.cnpg.enabled off for a Postgres this chart does not run." -}}
 {{- end -}}
+{{- if and .Values.postgres.cnpg.externalSecrets.enabled (not .Values.postgres.cnpg.enabled) -}}
+{{- fail "postgres.cnpg.externalSecrets.enabled has External Secrets make the password Secrets of the database the manager declares, and with postgres.cnpg.enabled=false the manager declares none: set postgres.cnpg.enabled=true. This chart renders no ExternalSecret itself." -}}
+{{- end -}}
 {{- if and $rendersCluster (index .Values "cloudnative-pg" "enabled") .Release.IsInstall -}}
 {{- fail "library.cluster (the library store's CloudNativePG Cluster, on by default), postgres.enabled or cluster-plex.enabled cannot be set with cloudnative-pg.enabled on a first `helm install`: CNPG's admission webhook fails closed until the operator this chart would install is Ready. Install the operator first (cloudnative-pg.enabled=true with library.cluster=false, --wait), then upgrade with library.cluster=true. With CloudNativePG already running in the cluster, leave cloudnative-pg.enabled=false and there is nothing to order. Or set postgres.cnpg.enabled=true (and cluster-plex.postgres.cnpg.enabled=true with cluster-plex): the databases are then declared by the manager once the operator answers, in one install." -}}
 {{- end -}}

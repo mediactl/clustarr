@@ -50,6 +50,21 @@ dependencies:
   version: 0.29.1
   repository: https://cloudnative-pg.github.io/charts
   condition: cloudnative-pg.enabled
+# External Secrets: the operator that makes the password Secrets of a
+# declared database when postgres.cnpg.externalSecrets.enabled says so
+# (ADR-0033; cloudnative-pg.io/docs/1.31/cncf-projects/external-secrets).
+# Off by default and independent of that key, as cloudnative-pg is of
+# postgres.enabled: most clusters that have it install it once,
+# cluster-wide -- set external-secrets.enabled=true only when this chart
+# should install it too.
+#
+# Pinned to 2.15.0 (External Secrets 2.15.0, 2026-11-10), the newest release
+# at least two weeks old on 2026-12-30 (`helm search repo
+# external-secrets/external-secrets --versions`).
+- name: external-secrets
+  version: 2.15.0
+  repository: https://charts.external-secrets.io
+  condition: external-secrets.enabled
 # SeaweedFS: the S3 the object stores keep their bytes in (ADR-0029). Only
 # its S3 API is used -- three masters, volume servers and filers, the S3
 # gateway in the filers -- sized to the minimum in values.yaml. Disable it

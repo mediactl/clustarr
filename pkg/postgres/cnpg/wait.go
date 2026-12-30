@@ -75,6 +75,7 @@ func (c Client) pending(ctx context.Context, d Settled) (out []string, unread er
 		out = append(out, lines...)
 		unread = errors.Join(unread, err)
 	}
+	add(c.unsynced(ctx, d.Declaration))
 	for _, r := range d.Roles {
 		add(c.unapplied(ctx, KindDatabaseRole, d.roleObject(r)))
 	}

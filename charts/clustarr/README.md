@@ -25,7 +25,7 @@ upstream `nats` chart (clustered R3, config reloader,
 | Object storage | Three control-plane nodes for the bundled SeaweedFS, or an S3 of your own. See [Object storage](#object-storage). |
 
 The chart declares conditional dependencies (`nats`, `cloudnative-pg`,
-`seaweedfs`, `cluster-plex`); `helm dependency build charts/clustarr` must run
+`external-secrets`, `seaweedfs`, `cluster-plex`); `helm dependency build charts/clustarr` must run
 before `lint`/`template`/`install`, even with all left at their defaults, because
 Helm checks that every declared dependency is present under `charts/`
 regardless of whether its `condition` is true.
@@ -35,6 +35,7 @@ regardless of whether its `condition` is true.
 ```sh
 helm repo add nats https://nats-io.github.io/k8s/helm/charts/
 helm repo add cloudnative-pg https://cloudnative-pg.github.io/charts
+helm repo add external-secrets https://charts.external-secrets.io
 helm repo add seaweedfs https://seaweedfs.github.io/seaweedfs/helm
 helm dependency build charts/clustarr
 
@@ -638,6 +639,10 @@ template.
 | `postgres.cluster.storage.size`/`.storageClass` | The `Cluster`'s own PVC. | `5Gi`, `""` |
 | `postgres.existingSecret` | An existing Secret (key `uri`) to use instead of the one CNPG's `bootstrap.initdb` creates. Setting it also stops the chart rendering its own `Cluster`. | `""` |
 | `cloudnative-pg.enabled` | Install the CloudNativePG operator as a chart dependency. Most clusters install it once, cluster-wide, instead -- leave this `false` and set only `postgres.enabled=true` in that case. | `false` |
+| `postgres.cnpg.externalSecrets.enabled` | With `postgres.cnpg.enabled`: the password Secrets of the declared database (the filers' and every one in `postgres.cnpg.secrets`) are made by [External Secrets](https://external-secrets.io/) and not by the manager. The manager declares a `Password` generator and an `ExternalSecret` for each Secret, as [CloudNativePG documents](https://cloudnative-pg.io/docs/1.31/cncf-projects/external-secrets/), and its pod waits for each to be synced. The chart renders neither, so one install can bring the operator and use it. A Secret that is already there, with no `ExternalSecret` of its name, is left as it is: delete it to have it made again, then restart what reads it. `plexDatabase.cnpg.externalSecrets` is the same for Plex's database. | `false` |
+| `postgres.cnpg.externalSecrets.generator` | The generator: `name` (empty is the Cluster's name with `-password`), `create` (`false` names one that is in the namespace already) and `spec`, the `Password` generator's own, verbatim. | 40 characters, 8 digits, no symbols |
+| `postgres.cnpg.externalSecrets.spec` | Further fields of every `ExternalSecret`'s spec, verbatim. Empty, a password is made once (`refreshPolicy: CreatedOnce`). `refreshInterval: 24h` rotates it: CloudNativePG sets the role's new password, and nothing restarts a pod that read the old one from its environment. | `{}` |
+| `external-secrets.enabled` | Install the External Secrets operator as a chart dependency. Like CloudNativePG, most clusters that have it install it once, cluster-wide -- leave this `false` then. It needs no ordering with `postgres.cnpg.externalSecrets.enabled`: what the manager declares is offered again until the operator is up. | `false` |
 | `autoscaling.enabled` | The manager scales the queue-driven workloads through its own External Metrics API. See [Autoscaling](#autoscaling). | `true` |
 | `metrics.secure` | Serve the manager's and every agent's metrics on `:8443` over HTTPS. `false` passes `--metrics-secure=false` and serves plain HTTP, for a scraper that cannot speak TLS to a pod (Grafana Alloy's `discovery.kubelet` scrapes every declared port over http); the `ServiceMonitor`s then scrape http with no token. Anyone who can reach a pod can read its metrics then. | `true` |
 | `metrics.serviceMonitor.enabled` | Create `ServiceMonitor`s (needs the Prometheus Operator CRDs). | `false` |

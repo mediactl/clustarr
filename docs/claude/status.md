@@ -1837,3 +1837,44 @@ be "GitHub Actions" for its deploy job to pass, and was set so on 2026-12-30
 against the CRDs with kubectl-validate (by hand, not a standing check). The
 book names no site for Library Genesis (ADR-0031). The workflow's first run
 on GitHub is the one the push of this entry's commit starts.
+
+**Passwords of a declared database made by External Secrets (2026-12-30;
+owner: "Add support for external secrets for generating the postgres database
+role passwords", "an optional dependency that can be toggled on and defaults
+to off", "we should also manage these manifests from an init container
+similar to the cnpg manifests").** Built on the declared database (ADR-0033,
+`pkg/postgres/cnpg`), proven on a throwaway kind cluster with both operators,
+not rolled to talos. A declaration may say `externalSecrets`
+(`postgres.cnpg.externalSecrets.enabled`, and `plexDatabase.cnpg`'s): each of
+its `secrets` is then an `ExternalSecret` of the Secret's name drawing from a
+`Password` generator, both applied by `manager postgres declare` with the
+Cluster and waited on with it, shaped as CloudNativePG's page has them
+(cloudnative-pg.io/docs/1.31/cncf-projects/external-secrets). The chart
+renders neither, so an install that brings External Secrets itself
+(`external-secrets.enabled`, chart 2.15.0, off by default) is one step. Three
+rules worth knowing before touching `pkg/postgres/cnpg/external.go`:
+
+- **A Secret that is there with no ExternalSecret of its name is kept, and
+  gets none.** External Secrets writes a generated password over whatever a
+  Secret holds on its first sync, even with `refreshPolicy: CreatedOnce` (its
+  controller refreshes while `status.syncedResourceVersion` is empty; read at
+  v2.15.0). Turning the key on for a live install therefore changes nothing
+  until a Secret is deleted, and then what reads it must be restarted.
+- **A password is made once unless the values say otherwise**
+  (`refreshPolicy: CreatedOnce`, `creationPolicy: CreateOrMerge`, so the
+  Secret has no owner and outlives its ExternalSecret). `spec.refreshInterval`
+  rotates it and CloudNativePG follows by the `cnpg.io/reload` label (checked
+  on kind at 30 s), but the filers and the manager read a password from their
+  environment at start and nothing restarts them.
+- **The template is built from `Password.data`**, the function that fills a
+  Secret made without External Secrets, so the two cannot drift
+  (`TestAnExternalSecretsTemplateIsTheSecretMadeHere`); the password in `uri`
+  is percent-encoded in the template, so a generator may have symbols.
+
+The kind check, 2026-12-30: `manager postgres declare` started against a
+cluster with neither operator, was refused by a resource not served and then
+by a webhook not answering, and went on by itself once both were installed
+from the vendored charts; `clustarr_ro` (a DatabaseRole) and `seaweedfs` (a
+role of the Cluster's own list) each logged in through the generated `uri`,
+with `/` and `@` in the password. Not yet done: the chart's own install on the
+e2e rig with `external-secrets.enabled`.

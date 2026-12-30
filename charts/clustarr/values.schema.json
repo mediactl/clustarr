@@ -193,6 +193,7 @@
             "databases": { "type": "array", "items": { "type": "object", "required": ["name"] }, "description": "Databases, each a Database's spec less its cluster." },
             "needs": { "type": "array", "items": { "$ref": "#/$defs/declaredNeed" }, "description": "What code needs to find in a database; places only what is not there yet." },
             "secrets": { "type": "array", "items": { "$ref": "#/$defs/declaredSecret" }, "description": "Password Secrets made when there is none of the name; never written after." },
+            "externalSecrets": { "$ref": "#/$defs/declaredExternalSecrets" },
             "resources": { "$ref": "#/$defs/resources", "description": "The declaring container's, in the manager's pod." }
           }
         }
@@ -200,6 +201,12 @@
     },
     "cloudnative-pg": {
       "type": "object",
+      "required": ["enabled"],
+      "properties": { "enabled": { "type": "boolean" } }
+    },
+    "external-secrets": {
+      "type": "object",
+      "description": "The external-secrets subchart: the operator that makes a declared database's password Secrets (postgres.cnpg.externalSecrets). Its own values pass through.",
       "required": ["enabled"],
       "properties": { "enabled": { "type": "boolean" } }
     },
@@ -222,7 +229,8 @@
             "roles": { "type": "array", "items": { "type": "object", "required": ["name"] }, "description": "Roles, each a DatabaseRole's spec less its cluster." },
             "databases": { "type": "array", "items": { "type": "object", "required": ["name"] }, "description": "Databases, each a Database's spec less its cluster." },
             "needs": { "type": "array", "items": { "$ref": "#/$defs/declaredNeed" }, "description": "What code needs to find in a database; places only what is not there yet." },
-            "secrets": { "type": "array", "items": { "$ref": "#/$defs/declaredSecret" }, "description": "Password Secrets made when there is none of the name; never written after." }
+            "secrets": { "type": "array", "items": { "$ref": "#/$defs/declaredSecret" }, "description": "Password Secrets made when there is none of the name; never written after." },
+            "externalSecrets": { "$ref": "#/$defs/declaredExternalSecrets" }
           }
         },
         "instances": { "type": "integer", "minimum": 1 },
@@ -852,6 +860,25 @@
   },
 
   "$defs": {
+    "declaredExternalSecrets": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["enabled"],
+      "description": "The declaration's password Secrets made by External Secrets: a Password generator and an ExternalSecret for each Secret, declared by the manager.",
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "generator": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "name": { "type": "string", "description": "Empty is the Cluster's name with -password after it." },
+            "create": { "type": "boolean", "description": "false names a generator that is there already." },
+            "spec": { "type": "object", "description": "The Password generator's spec (generators.external-secrets.io/v1alpha1), verbatim." }
+          }
+        },
+        "spec": { "type": "object", "description": "Further fields of every ExternalSecret's spec (external-secrets.io/v1), verbatim." }
+      }
+    },
     "declaredNeed": {
       "type": "object",
       "additionalProperties": false,

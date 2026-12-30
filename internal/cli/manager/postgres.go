@@ -103,7 +103,9 @@ func newPostgresCommand(lo *logging.Options, to *tracing.Options) *cobra.Command
 		Use:   "declare",
 		Short: "Apply the declaration and wait until CloudNativePG has made it",
 		Long: "declare applies the declaration's Cluster, DatabaseRole and Database resources by\n" +
-			"server-side apply, makes the password Secrets it names that are not there, and\n" +
+			"server-side apply, makes the password Secrets it names that are not there (or, where\n" +
+			"the file says externalSecrets, declares a Password generator and an ExternalSecret for\n" +
+			"each and has External Secrets make them), and\n" +
 			"returns once every role and database reads applied. To what the file says it adds\n" +
 			"what the manager's code needs: its database, and the schemas its migrations write.\n\n" +
 			"It is laid over what is there. An object that declares a role or a database already\n" +

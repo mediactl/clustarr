@@ -82,7 +82,8 @@ func newAPI(t *testing.T) api {
 	}
 	apiOnce.Do(func() {
 		env := &envtest.Environment{
-			CRDs: installtest.CloudNativePGCRDs(t, cnpg.KindCluster, cnpg.KindDatabaseRole, cnpg.KindDatabase),
+			CRDs: append(installtest.CloudNativePGCRDs(t, cnpg.KindCluster, cnpg.KindDatabaseRole, cnpg.KindDatabase),
+				installtest.ExternalSecretsCRDs(t, cnpg.KindExternalSecret, cnpg.KindPassword)...),
 		}
 		cfg, err := env.Start()
 		require.NoError(t, err, "start envtest")

@@ -39,6 +39,9 @@ var resources = map[string]schema.GroupVersionResource{
 	KindCluster:      {Group: Group, Version: Version, Resource: "clusters"},
 	KindDatabaseRole: {Group: Group, Version: Version, Resource: "databaseroles"},
 	KindDatabase:     {Group: Group, Version: Version, Resource: "databases"},
+
+	KindExternalSecret: {Group: ExternalSecretsGroup, Version: ExternalSecretsVersion, Resource: "externalsecrets"},
+	KindPassword:       {Group: GeneratorsGroup, Version: GeneratorsVersion, Resource: "passwords"},
 }
 
 // Objects are the resources s declares in namespace, in the order they are
@@ -46,7 +49,7 @@ var resources = map[string]schema.GroupVersionResource{
 // The operator makes them in whatever order it can (a database waits for
 // its owner), so the order is only what a reader expects.
 func (s Settled) Objects(namespace string) []*unstructured.Unstructured {
-	var out []*unstructured.Unstructured
+	out := s.external(namespace)
 	if cluster := s.cluster(namespace); cluster != nil {
 		out = append(out, cluster)
 	}

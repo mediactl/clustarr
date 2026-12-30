@@ -111,10 +111,8 @@ func (c Client) Declare(ctx context.Context, d Declaration) (Settled, error) {
 	if _, err := d.Settle(live); err != nil {
 		return Settled{}, err
 	}
-	for _, p := range d.Secrets {
-		if err := c.ensurePassword(ctx, d, p); err != nil {
-			return Settled{}, err
-		}
+	if err := c.passwords(ctx, d); err != nil {
+		return Settled{}, err
 	}
 	if cluster := first.cluster(c.Namespace); cluster != nil {
 		if err := c.apply(ctx, cluster, c.manager()); err != nil {
@@ -235,9 +233,9 @@ func (c Client) apply(ctx context.Context, obj *unstructured.Unstructured, manag
 		if !notThereYet(err) {
 			return fmt.Errorf("cnpg: apply %s %s: %w", obj.GetKind(), obj.GetName(), err)
 		}
-		said.say("CloudNativePG does not take the declaration yet", "kind", obj.GetKind(), "name", obj.GetName(), "err", err.Error())
+		said.say(operator(obj.GetKind())+" does not take the declaration yet", "kind", obj.GetKind(), "name", obj.GetName(), "err", err.Error())
 		if ended := sleep(ctx, c.every()); ended != nil {
-			return fmt.Errorf("cnpg: apply %s %s: %w, and CloudNativePG had not taken it: %w", obj.GetKind(), obj.GetName(), ended, err)
+			return fmt.Errorf("cnpg: apply %s %s: %w, and %s had not taken it: %w", obj.GetKind(), obj.GetName(), ended, operator(obj.GetKind()), err)
 		}
 	}
 }

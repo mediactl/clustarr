@@ -26,6 +26,7 @@ cd clustarr
 
 helm repo add nats https://nats-io.github.io/k8s/helm/charts/
 helm repo add cloudnative-pg https://cloudnative-pg.github.io/charts
+helm repo add external-secrets https://charts.external-secrets.io
 helm repo add seaweedfs https://seaweedfs.github.io/seaweedfs/helm
 helm dependency build charts/clustarr
 
