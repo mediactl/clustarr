@@ -1328,8 +1328,14 @@ show a gain. What is shown is that the head of each person's window reads
 as their taste.
 **The owner's to decide:** no ImportList names `spec.recommended` yet (the
 counts on talos are below); whether a want needs evidence
-(`wants.MinConfidence`) or the score alone as §10 says; an embedding model
-on llama-swap; and the roll of cluster-plex `e27faf4`.
+(`wants.MinConfidence`) or the score alone as §10 says; and an embedding
+model on llama-swap. The roll of cluster-plex `e27faf4` was among them and
+is done: it went to talos with the cloud catalogue's roll of 2026-12-30
+(below), and after it the three collections of the member held to content
+ratings read `status.contentRating` as their specs state (G, TV-G and TV-Y,
+each on that share's list), the shows row's rating, set by hand on
+2026-12-17, put back from TV-G to the spec's TV-Y. That is read from the
+resources; nobody signed in as that account to look.
 **On kind** (2026-12-29; manager, ui and the recommend agent on images
 built from a clean export of `d12ed49fd`, the test run from that export):
 `TestRecommendedRowsAreChosenForTheirPersonAlone` passes in 677 s with the
