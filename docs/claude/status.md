@@ -1650,7 +1650,8 @@ managed member's Watchlist**: the owner's and the friends' are the two
 read, so a title a member adds is not asked for yet.
 
 **A managed account is shown of the cloud what its share allows
-(cluster-plex d9a1110 and b46bdbb, 2026-12-30; pushed, not on talos).**
+(cluster-plex d9a1110 and b46bdbb, 2026-12-30; on talos since 04:32Z
+that day in cluster-plex 3f6094d, Helm revision 897).**
 Owner, 2026-12-30: "We should filter the results based on the content
 rating settings for a managed user". plex.tv's list of the tokens with
 access holds each share's filters (`settings.filterAll`, `filterMovies`,
@@ -1666,16 +1667,31 @@ none is not shown: on talos Plex showed that account 75 of 1470 films,
 exactly those rated on its list). A title whose rating the cloud does not
 give is not added (`clusterplex_search_titles_withheld_total`: rating,
 unrated, unread, label). `plex.discoverSearch.restrictionProfiles` is
-gone with it (chart 0.6.18, not published): the account under a profile
+gone with it (chart 0.6.18, published): the account under a profile
 gains what its profile allows, and an account plex.tv does not list gains
 nothing under `everyone` either. **Shown read-only against talos before
 any roll**, the committed code run on the workstation with the live
 server's answers, plex.tv's lists and the cloud: of ten searches the
 account under the Younger Kid profile gained 18 titles, every one rated
 G, TV-G or TV-Y; 47 were withheld for their rating, 10 for having none
-and 20 because the cloud gives their page to an account alone. On talos
-that account gains no cloud title until the three Plex pods take the new
-image (a restart, the owner's word).
+and 20 because the cloud gives their page to an account alone.
+**On talos since 2026-12-30 04:32Z** (owner, to the hub-layout session:
+"Deploy all now", one restart of the three Plex pods for both changes):
+cluster-plex 3f6094d on the Plex pods (by kubectl, 04:30-04:32Z) and on
+plex-proxy (Helm revision 897, 04:35:28Z). The Helm run took the
+`discoverSearch` lines out of `plex-config` as every one does; they were
+put back one second after the revision read deployed, without
+`restrictionProfiles`, and talos's values say the same. Shown on each
+pod afterwards, by the token plex.tv lists for each caller: the owner and
+a friend were answered what Plex answers, a managed account with no
+profile the library's titles and the cloud's, and the account under the
+Younger Kid profile only titles rated G, TV-G or TV-Y (nothing for a
+search whose cloud titles are PG-13 and TV-MA). **A manager reads the
+config file again only when a search arrives**: after a Helm run a pod's
+log can read `plex.discoverSearch changed` to off for minutes after the
+lines are back, and the first search switches it and is itself answered
+in add. Until a clustarr chart carries cluster-plex 0.6.17 or later the
+lines are by hand; the next one takes 0.6.18.
 **Friends gain nothing from the rule, so `accounts` stays `managed`**
 (owner, 2026-12-30: "Determine whether there's value in supporting cloud
 search results for friend accounts"): a full account's app asks the cloud
