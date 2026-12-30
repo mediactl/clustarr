@@ -122,11 +122,22 @@ func (s *Server) hubLibrary(l *pb.PlexHubLayout, name, title string, collections
 		titles[pc.GetId()] = collectionTitle(pc)
 	}
 	shown := map[string]bool{}
+	grouped := false
 	for _, r := range actions.HubRows(l) {
 		row := views.HubRow{
 			Key: r.Ref.Key(), Title: r.Title, Collection: r.Kind == pb.PlexHubKind_PLEX_HUB_KIND_COLLECTION,
 			Listed: r.Listed, InPlex: r.InPlex,
 			LibraryRecommended: r.LibraryRecommended, Home: r.Home, FriendsHome: r.FriendsHome,
+		}
+		if r.Ref == (actions.HubRef{Recommended: true}) {
+			grouped = true
+			row.Group, row.Title = true, s.recommendedHubTitle(l.GetLibrary(), collections)
+			for _, m := range r.Members {
+				shown[m.Collection] = true
+				row.Members = append(row.Members, views.HubMember{
+					Title: m.Title, LibraryRecommended: m.LibraryRecommended, Home: m.Home, FriendsHome: m.FriendsHome,
+				})
+			}
 		}
 		if r.Ref.Collection != "" {
 			shown[r.Ref.Collection] = true
@@ -138,15 +149,57 @@ func (s *Server) hubLibrary(l *pb.PlexHubLayout, name, title string, collections
 		}
 		v.Rows = append(v.Rows, row)
 	}
+	// A recommended collection is the recommended hub's, and is offered as
+	// that hub, once, while no row is it yet.
+	recommended := false
 	for _, pc := range collections {
-		if s.libraryTitle(pc.GetLibrary()) == l.GetLibrary() && !shown[pc.GetId()] {
+		switch {
+		case s.libraryTitle(pc.GetLibrary()) != l.GetLibrary():
+		case pc.GetRecommended() != nil:
+			recommended = true
+		case !shown[pc.GetId()]:
 			v.Addable = append(v.Addable, views.Choice{Key: pc.GetId(), Label: collectionTitle(pc)})
 		}
+	}
+	if recommended && !grouped {
+		v.Addable = append(v.Addable, views.Choice{
+			Key: actions.HubRef{Recommended: true}.Key(), Label: s.recommendedHubTitle(l.GetLibrary(), collections),
+		})
 	}
 	slices.SortFunc(v.Addable, func(a, b views.Choice) int {
 		return strings.Compare(strings.ToLower(a.Label), strings.ToLower(b.Label))
 	})
 	return v
+}
+
+// namePlaceholder is what a recommended collection for everyone writes
+// where a person's name goes (app/recommend/controller).
+const namePlaceholder = "{name}"
+
+// recommendedHubTitle is what the library's one hub of recommended
+// collections is called (owner, 2026-12-29: "Recommended Movies",
+// "Recommended Shows"): the title of the library's declaration for
+// everyone up to its "{name}", without the "for" that leads to it
+// ("Recommended Shows for {name}" is "Recommended Shows"); else
+// "Recommended" and the library's title.
+func (s *Server) recommendedHubTitle(library string, collections []*pb.PlexCollection) string {
+	var declared *pb.PlexCollection
+	for _, pc := range collections {
+		if pc.GetRecommended().GetEveryone() && s.libraryTitle(pc.GetLibrary()) == library &&
+			(declared == nil || pc.GetId() < declared.GetId()) {
+			declared = pc
+		}
+	}
+	if head, _, ok := strings.Cut(declared.GetTitle(), namePlaceholder); ok {
+		head = strings.TrimSpace(head)
+		if len(head) > 4 && strings.EqualFold(head[len(head)-4:], " for") {
+			head = strings.TrimSpace(head[:len(head)-4])
+		}
+		if head != "" {
+			return head
+		}
+	}
+	return actions.RecommendedHubTitle + " " + library
 }
 
 func (s *Server) hubsPage(ctx context.Context) views.HubsPage {
@@ -247,6 +300,12 @@ func parseHubEdit(v url.Values) (actions.HubEdit, error) {
 			if v.Get("collection") == "" {
 				return e, fmt.Errorf("%w: choose a collection to add", actions.ErrInvalid)
 			}
+			// The picker's choice is a PlexCollection's name, or the
+			// recommended hub's key, which no name is.
+			if ref, err := actions.ParseHubRef(v.Get("collection")); err == nil && ref.Recommended {
+				e.Ref = ref
+				return e, nil
+			}
 			e.Ref = actions.HubRef{Collection: v.Get("collection")}
 			return e, nil
 		}
@@ -274,13 +333,16 @@ func parseHubEdit(v url.Values) (actions.HubEdit, error) {
 	return e, nil
 }
 
-func hubEditDone(op actions.HubOp) string {
-	switch op {
+func hubEditDone(e actions.HubEdit) string {
+	switch e.Op {
 	case actions.HubEnsure:
 		return "Hubs managed"
 	case actions.HubMove:
 		return "Hub moved"
 	case actions.HubAdd:
+		if e.Ref.Recommended {
+			return "Recommended hub listed"
+		}
 		return "Collection added as a hub"
 	case actions.HubRemove:
 		return "Hub no longer listed"
@@ -307,7 +369,7 @@ func (s *Server) handleHubEdit(w http.ResponseWriter, r *http.Request) {
 			err = errors.New("the layout was made or edited meanwhile: try again")
 		}
 	}
-	done := hubEditDone(e.Op)
+	done := hubEditDone(e)
 	if err != nil || !cardAction(r) {
 		s.finishActionWith(w, r, err, done)
 		return

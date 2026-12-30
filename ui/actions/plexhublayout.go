@@ -115,10 +115,18 @@ func LayoutInert(l *pb.PlexHubLayout) string {
 // its fields is set.
 type HubRef struct {
 	Identifier, Collection, CollectionTitle string
+	// Recommended is the library's one hub of recommended collections
+	// (the entry's recommended): every collection of the recommender's,
+	// laid out as one.
+	Recommended bool
 }
 
+// recommendedKey is [HubRef.Key] of the recommended hub.
+const recommendedKey = "group:recommended"
+
 // Key is the ref as one string a form posts: "id:<identifier>",
-// "col:<PlexCollection name>" or "title:<collection title>".
+// "col:<PlexCollection name>", "title:<collection title>" or
+// "group:recommended".
 func (r HubRef) Key() string {
 	switch {
 	case r.Identifier != "":
@@ -127,12 +135,17 @@ func (r HubRef) Key() string {
 		return "col:" + r.Collection
 	case r.CollectionTitle != "":
 		return "title:" + r.CollectionTitle
+	case r.Recommended:
+		return recommendedKey
 	}
 	return ""
 }
 
 // ParseHubRef reads a [HubRef.Key].
 func ParseHubRef(key string) (HubRef, error) {
+	if key == recommendedKey {
+		return HubRef{Recommended: true}, nil
+	}
 	kind, value, ok := strings.Cut(key, ":")
 	if ok && value != "" {
 		switch kind {
@@ -149,7 +162,10 @@ func ParseHubRef(key string) (HubRef, error) {
 
 // HubRefOf is the ref of a spec entry.
 func HubRefOf(e *pb.PlexHubEntry) HubRef {
-	return HubRef{Identifier: e.GetIdentifier(), Collection: e.GetCollection(), CollectionTitle: e.GetCollectionTitle()}
+	return HubRef{
+		Identifier: e.GetIdentifier(), Collection: e.GetCollection(), CollectionTitle: e.GetCollectionTitle(),
+		Recommended: e.GetRecommended(),
+	}
 }
 
 // statusRef is the ref a hub Plex reports is listed under: a built-in hub
@@ -191,11 +207,28 @@ type HubRow struct {
 	InPlex bool
 
 	LibraryRecommended, Home, FriendsHome bool
+
+	// Members are, on the recommended hub (Ref.Recommended), the hubs it
+	// stands for as Plex reports them, in Plex's order. Its own three
+	// flags are false: each member is shown where its collection says.
+	Members []HubMember
 }
+
+// HubMember is one of the hubs the recommended hub stands for: its
+// PlexCollection, its title and where Plex shows it.
+type HubMember struct {
+	Collection, Title                     string
+	LibraryRecommended, Home, FriendsHome bool
+}
+
+// RecommendedHubTitle is the recommended hub's title where nothing names
+// it better; a page that knows the library gives it the library's.
+const RecommendedHubTitle = "Recommended"
 
 func (r HubRow) entry() *pb.PlexHubEntry {
 	return &pb.PlexHubEntry{
 		Identifier: r.Ref.Identifier, Collection: r.Ref.Collection, CollectionTitle: r.Ref.CollectionTitle,
+		Recommended:        r.Ref.Recommended,
 		LibraryRecommended: r.LibraryRecommended, Home: r.Home, FriendsHome: r.FriendsHome,
 	}
 }
@@ -205,6 +238,11 @@ func (r HubRow) entry() *pb.PlexHubEntry {
 // (status.hubs) that it does not list, in Plex's order. The first
 // len(spec.hubs) rows are the spec's entries, index for index. A nil
 // layout has none.
+//
+// The recommender's hubs (a status hub's recommended) are one row, the
+// recommended hub, whatever their number: where the layout's recommended
+// entry is, or, unlisted, where Plex has the first of them. One that an
+// entry of its own names is that entry's row and not among them.
 func HubRows(l *pb.PlexHubLayout) []HubRow {
 	if l == nil {
 		return nil
@@ -212,10 +250,21 @@ func HubRows(l *pb.PlexHubLayout) []HubRow {
 	status := l.GetState().GetHubs()
 	rows := make([]HubRow, 0, len(l.GetHubs())+len(status))
 	taken := make([]bool, len(status))
+	group := -1
 	for _, e := range l.GetHubs() {
 		row := HubRow{
 			Ref: HubRefOf(e), Listed: true, Kind: pb.PlexHubKind_PLEX_HUB_KIND_COLLECTION,
 			LibraryRecommended: e.GetLibraryRecommended(), Home: e.GetHome(), FriendsHome: e.GetFriendsHome(),
+		}
+		if row.Ref.Recommended && row.Ref.Key() == recommendedKey {
+			// Its members are what no other entry takes: found once every
+			// entry has taken its own.
+			row.Title, row.LibraryRecommended, row.Home, row.FriendsHome = RecommendedHubTitle, false, false, false
+			if group < 0 {
+				group = len(rows)
+			}
+			rows = append(rows, row)
+			continue
 		}
 		row.Title = cmpOr(e.GetIdentifier(), e.GetCollection(), e.GetCollectionTitle())
 		if e.GetIdentifier() != "" {
@@ -233,8 +282,34 @@ func HubRows(l *pb.PlexHubLayout) []HubRow {
 		}
 		rows = append(rows, row)
 	}
+	// members takes every recommender's hub no row has taken yet.
+	members := func() []HubMember {
+		var out []HubMember
+		for i, h := range status {
+			if taken[i] || !h.GetRecommended() {
+				continue
+			}
+			taken[i] = true
+			out = append(out, HubMember{
+				Collection: h.GetCollection(), Title: cmpOr(h.GetTitle(), h.GetCollection(), h.GetIdentifier()),
+				LibraryRecommended: h.GetLibraryRecommended(), Home: h.GetHome(), FriendsHome: h.GetFriendsHome(),
+			})
+		}
+		return out
+	}
+	if group >= 0 {
+		rows[group].Members = members()
+		rows[group].InPlex = len(rows[group].Members) > 0
+	}
 	for i, h := range status {
 		if taken[i] {
+			continue
+		}
+		if h.GetRecommended() {
+			rows = append(rows, HubRow{
+				Ref: HubRef{Recommended: true}, Title: RecommendedHubTitle, Kind: pb.PlexHubKind_PLEX_HUB_KIND_COLLECTION,
+				InPlex: true, Members: members(),
+			})
 			continue
 		}
 		rows = append(rows, HubRow{
@@ -263,12 +338,15 @@ const (
 	HubEnsure HubOp = "ensure"
 	// HubSetFlag turns one of a hub's three flags on or off. A collection
 	// (HubRef.Collection) Plex shows no hub for yet is added last, with
-	// that flag alone.
+	// that flag alone; one the recommended hub stands for is added last
+	// as an entry of its own, carrying where Plex shows it. The
+	// recommended hub itself has no flag to set.
 	HubSetFlag HubOp = "flag"
 	// HubMove moves a hub to the position To of [HubRows].
 	HubMove HubOp = "move"
 	// HubAdd lists a PlexCollection as a hub: where Plex already shows
-	// it, else last, on Library Recommended.
+	// it, else last, on Library Recommended. It lists the recommended hub
+	// too: where its row is, else last.
 	HubAdd HubOp = "add"
 	// HubRemove drops an entry from spec.hubs; the hub itself stays
 	// Plex's, in Plex's order after the listed ones.
@@ -329,16 +407,34 @@ func EditHubs(l *pb.PlexHubLayout, e HubEdit) ([]*pb.PlexHubEntry, error) {
 	if e.Op != HubEnsure && e.Ref.Key() == "" {
 		return nil, fmt.Errorf("%w: no hub named", ErrInvalid)
 	}
+	// own is an entry of its own for the collection e names, which no row
+	// is: one the recommended hub stands for keeps where Plex shows it.
+	own := func(fresh *pb.PlexHubEntry) *pb.PlexHubEntry {
+		for _, r := range rows {
+			for _, m := range r.Members {
+				if m.Collection == e.Ref.Collection {
+					return &pb.PlexHubEntry{
+						Collection:         m.Collection,
+						LibraryRecommended: m.LibraryRecommended, Home: m.Home, FriendsHome: m.FriendsHome,
+					}
+				}
+			}
+		}
+		return fresh
+	}
 
 	switch e.Op {
 	case HubEnsure:
 	case HubSetFlag:
+		if e.Ref.Recommended {
+			return nil, fmt.Errorf("%w: the recommended hub has a place only: each of its collections is shown where its own visibility says", ErrInvalid)
+		}
 		if at < 0 {
 			if e.Ref.Collection == "" {
 				return nil, fmt.Errorf("%w: the library has no hub %q", ErrInvalid, e.Ref.Key())
 			}
 			through(len(rows) - 1)
-			hubs = append(hubs, &pb.PlexHubEntry{Collection: e.Ref.Collection})
+			hubs = append(hubs, own(&pb.PlexHubEntry{Collection: e.Ref.Collection}))
 			at = len(hubs) - 1
 		}
 		through(at)
@@ -355,15 +451,19 @@ func EditHubs(l *pb.PlexHubLayout, e HubEdit) ([]*pb.PlexHubEntry, error) {
 		hubs = append(hubs[:at:at], hubs[at+1:]...)
 		hubs = slices.Insert(hubs, to, moved)
 	case HubAdd:
-		if e.Ref.Collection == "" {
-			return nil, fmt.Errorf("%w: only a collection is added as a hub", ErrInvalid)
+		if e.Ref.Collection == "" && !e.Ref.Recommended {
+			return nil, fmt.Errorf("%w: only a collection or the recommended hub is added as a hub", ErrInvalid)
 		}
 		if at >= 0 {
 			through(at)
 			break
 		}
 		through(len(rows) - 1)
-		hubs = append(hubs, &pb.PlexHubEntry{Collection: e.Ref.Collection, LibraryRecommended: true})
+		if e.Ref.Recommended {
+			hubs = append(hubs, &pb.PlexHubEntry{Recommended: true})
+			break
+		}
+		hubs = append(hubs, own(&pb.PlexHubEntry{Collection: e.Ref.Collection, LibraryRecommended: true}))
 	case HubRemove:
 		if at < 0 || at >= len(hubs) {
 			return nil, fmt.Errorf("%w: the layout does not list %q", ErrInvalid, e.Ref.Key())

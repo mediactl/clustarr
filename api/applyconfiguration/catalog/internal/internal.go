@@ -4884,6 +4884,9 @@ var schemaYAML = typed.YAMLObject(`types:
     - name: libraryRecommended
       type:
         scalar: boolean
+    - name: recommended
+      type:
+        scalar: boolean
 - name: com.github.mediactl.clustarr.api.catalog.v1alpha1.PlexHubKind
   scalar: string
 - name: com.github.mediactl.clustarr.api.catalog.v1alpha1.PlexHubLayout
@@ -4984,6 +4987,9 @@ var schemaYAML = typed.YAMLObject(`types:
     - name: ratingKey
       type:
         scalar: string
+    - name: recommended
+      type:
+        scalar: boolean
     - name: title
       type:
         scalar: string

@@ -356,7 +356,8 @@ enum PlexHubKind {
 }
 
 // PlexHubEntry is one row of a layout, in its place: a hub of Plex's own
-// by its identifier, or a collection by its id or its title.
+// by its identifier, a collection by its id or its title, or every
+// recommended collection of the library as one (recommended).
 message PlexHubEntry {
   string identifier = 1;
   string collection = 2;
@@ -364,6 +365,10 @@ message PlexHubEntry {
   bool library_recommended = 4;
   bool home = 5;
   bool friends_home = 6;
+  // recommended makes the row the library's one hub of recommended
+  // collections: each person's and its rows, in this place, each shown
+  // where its own collection says. The three switches are off with it.
+  bool recommended = 7;
 }
 
 message PlexHubLayout {
@@ -391,6 +396,9 @@ message PlexHubState {
   bool library_recommended = 6;
   bool home = 7;
   bool friends_home = 8;
+  // recommended says the row's collection is one of the recommender's,
+  // which a layout's recommended row stands for.
+  bool recommended = 9;
 }
 
 message PlexHubLayoutState {

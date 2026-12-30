@@ -192,3 +192,85 @@ client, and the handlers; the CRD's CEL rules were validated offline only.
 Open: the chart's cluster-plex dependency version; a browser pass of the
 page (the out-of-band row swap, the select and the alert dialog); a
 `pkg/crdcheck` envtest of the CEL rules in the final envtest run.
+
+## 6. The recommended entry: one hub for a library's recommended collections (2026-12-30)
+
+Owner, 2026-12-29: "Can we manage the position on home for *all*
+recommended and apply to each collection instead of adding entries for each
+generated recommended collection?", then "Go ahead with the new field as
+well as the recommended placement for recommended. The result should be a
+combined \"Hub\" for each library i.e \"Recommended Movies\",
+\"Recommended Shows\", etc". The recommender (its design, 2026-12-16)
+keeps a collection a person and a row, and they come and go with every
+turn; an entry a collection would be dozens of entries that are wrong by
+the next day. cluster-plex's half is its design's §8.
+
+**How "a combined Hub" was read.** Plex has no hub that holds other hubs: a
+hub is one collection's row. So the combined hub is one entry in the layout
+and one row on the Hubs page, titled for the library; behind it stand all
+of the library's recommended collections, kept together at that place. A
+collection's title in Plex is unchanged, and a person still sees only their
+own rows (each row's label and visibility are the recommender's).
+
+**The contract.** `spec.hubs[]` gains `recommended` (bool). An entry is
+exactly one of `identifier`, `collection`, `collectionTitle` and
+`recommended: true`; the recommended entry's three booleans are false (it
+gives a place only: each collection behind it is shown where its own
+`spec.visibility` says, which the recommender keeps per person); a layout
+holds it at most once. Three CEL rules say so, and
+`TestPlexHubLayoutEntryCEL` (`pkg/crdcheck`, an envtest) holds them:
+twelve layouts, nine refused each with its rule's message.
+`status.hubs[]` gains `recommended`: cluster-plex marks every recommender's
+hub, listed or not. The data service carries both (`plex.proto`:
+`PlexHubEntry.recommended = 7`, `PlexHubState.recommended = 9`).
+
+**Which collections, and their order** are cluster-plex's (its §8): every
+PlexCollection of the library with `spec.recommended`, and every row
+collection (label `clustarr.io/recommend-family`), that holds a Plex
+collection with a hub; each person's own, oldest first, then its rows as
+`status.recommended.rows` orders them. One named by a `collection` entry of
+its own is that entry's.
+
+**The ui** (`ui/actions/plexhublayout.go`, `ui/hubs.go`,
+`ui/views/hubs.templ`). `HubRows` folds every status hub marked
+`recommended`, and not taken by an entry of its own, into one row (key
+`group:recommended`): at the layout's recommended entry when it has one,
+else where the first of them stands in Plex's order, shown "Plex's own" as
+any unlisted hub. The row's title is the library's declaration for
+everyone up to its `{name}` ("Recommended Shows for {name}" reads
+"Recommended Shows"), else "Recommended" and the library's title
+(`Server.recommendedHubTitle`). It has no switches: its three cells are one
+that says each row shows where its own collection says, and "Show rows"
+opens a sheet of the collections behind it with where each shows. Moving
+it writes one `{recommended: true}` entry (an unlisted one is materialised
+first, as any hub is); removing it leaves the collections in Plex's order;
+"Add collection" offers it once, while no row is it, and offers none of the
+recommender's collections one by one. A switch on one of those collections
+(the Collections page) still gives that collection an entry of its own,
+with Plex's flags, as it did before: it then leaves the group.
+
+**As built.** `api/catalog/v1alpha1/plexhublayout_types.go`, the CRD and
+apply configurations, `proto/clustarr/v1/plex.proto` and `pkg/data/pb`,
+the three ui files and the sample
+(`config/samples/catalog_v1alpha1_plexhublayout_movies.yaml`). Tests, each
+falsified: `ui/actions` TestTheRecommendersHubsAreOneRow,
+TestMovingTheRecommendedHubListsOneEntryAndNoCollection,
+TestTheRecommendedHubHasNoSwitch,
+TestASwitchOnOneOfTheRecommendedHubsCollectionsGivesItAnEntryOfItsOwn,
+TestAddAndRemoveTheRecommendedHub; `ui`
+TestTheHubsPageShowsTheRecommendedCollectionsAsOneHub,
+TestMovingTheRecommendedHubWritesOneEntry,
+TestTheRecommendedHubIsOfferedWhileNoRowIsIt; `pkg/crdcheck`
+TestPlexHubLayoutEntryCEL (which closes §5's open envtest of the CEL
+rules for this kind's entry). Seen in headless Chromium on the preview rig
+(`ui/preview_harness_test.go`: a real API server admitting the layouts, the
+data service and the ui in process) over three libraries: listed second
+(Movies), unlisted (TV Shows) and a hand-declared collection with no
+declaration for everyone (Anime, the fallback title).
+
+**Order of a roll.** The CRD first (server-side apply refuses a status
+field the schema does not declare), then cluster-plex, then the layouts'
+entry; the ui and the manager's data service in any order after the CRD.
+An older cluster-plex skips the entry with `InvalidEntry` and applies the
+rest; an older ui shows the entry as a row without a name.
+

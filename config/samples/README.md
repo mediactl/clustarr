@@ -63,7 +63,9 @@ to the design.
 
 `catalog_v1alpha1_plexhublayout_movies.yaml` is a library's hub layout
 (`docs/superpowers/specs/2026-11-16-plex-hub-layouts-design.md`): the order
-of the Movies library's hubs and where each shows. It is not in
+of the Movies library's hubs and where each shows, with the one
+`recommended: true` entry that places every recommended collection of the
+library together. It is not in
 `kustomization.yaml` either: applying it reorders a real library's
 Recommended tab and Home. A layout has no finalizer, so deleting one
 changes nothing in Plex. `TestThePlexHubLayoutSampleDecodes` (`ui/actions`)

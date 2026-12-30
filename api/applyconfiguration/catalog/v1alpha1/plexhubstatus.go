@@ -39,10 +39,15 @@ type PlexHubStatusApplyConfiguration struct {
 	// when a resource does.
 	Collection *string `json:"collection,omitempty"`
 	// RatingKey is the Plex collection's, for a collection hub.
-	RatingKey          *string `json:"ratingKey,omitempty"`
-	LibraryRecommended *bool   `json:"libraryRecommended,omitempty"`
-	Home               *bool   `json:"home,omitempty"`
-	FriendsHome        *bool   `json:"friendsHome,omitempty"`
+	RatingKey *string `json:"ratingKey,omitempty"`
+	// Recommended says the hub's collection is one of the recommender's,
+	// which a layout's recommended entry stands for, whether the layout
+	// has that entry or not: a page shows them as the one hub they are
+	// laid out as.
+	Recommended        *bool `json:"recommended,omitempty"`
+	LibraryRecommended *bool `json:"libraryRecommended,omitempty"`
+	Home               *bool `json:"home,omitempty"`
+	FriendsHome        *bool `json:"friendsHome,omitempty"`
 }
 
 // PlexHubStatusApplyConfiguration constructs a declarative configuration of the PlexHubStatus type for use with
@@ -88,6 +93,14 @@ func (b *PlexHubStatusApplyConfiguration) WithCollection(value string) *PlexHubS
 // If called multiple times, the RatingKey field is set to the value of the last call.
 func (b *PlexHubStatusApplyConfiguration) WithRatingKey(value string) *PlexHubStatusApplyConfiguration {
 	b.RatingKey = &value
+	return b
+}
+
+// WithRecommended sets the Recommended field in the declarative configuration to the given value
+// and returns the receiver, so that objects can be built by chaining "With" function invocations.
+// If called multiple times, the Recommended field is set to the value of the last call.
+func (b *PlexHubStatusApplyConfiguration) WithRecommended(value bool) *PlexHubStatusApplyConfiguration {
+	b.Recommended = &value
 	return b
 }
 

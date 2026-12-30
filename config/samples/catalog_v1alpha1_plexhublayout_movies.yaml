@@ -22,6 +22,17 @@ spec:
       libraryRecommended: true
       home: true
       friendsHome: true
+    # The library's recommended collections, all of them, as one hub in the
+    # layout: every collection the recommender keeps for this library (each
+    # person's own, then its rows) stands here, in that order, however many
+    # there are and whoever they are for. It gives a place only: each of
+    # those collections is shown where its own spec.visibility says, so the
+    # three are false. Listed once; a collection named by an entry of its
+    # own is that entry's.
+    - recommended: true
+      libraryRecommended: false
+      home: false
+      friendsHome: false
     # A PlexCollection of this namespace, by name: it gets a hub if it has
     # none, and takes its visibility from here, not from its own
     # spec.visibility.

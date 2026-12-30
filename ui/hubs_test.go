@@ -74,7 +74,9 @@ func getHubLayout(t *testing.T, c client.Client, name string) catalogv1.PlexHubL
 func hubKeys(hubs []catalogv1.PlexHubEntry) []string {
 	out := make([]string, 0, len(hubs))
 	for _, h := range hubs {
-		out = append(out, actions.HubRef{Identifier: h.Identifier, Collection: h.Collection, CollectionTitle: h.CollectionTitle}.Key())
+		out = append(out, actions.HubRef{
+			Identifier: h.Identifier, Collection: h.Collection, CollectionTitle: h.CollectionTitle, Recommended: h.Recommended,
+		}.Key())
 	}
 	return out
 }
@@ -468,4 +470,131 @@ func TestACollectionUnderAFormerTitleIsItsLibrarys(t *testing.T) {
 	assert.Contains(t, up, `&#34;library&#34;:&#34;Movies&#34;`, "the switch posts the library's title now")
 	assert.NotContains(t, up, "Clustarr Movies")
 	assert.NotContains(t, coll, "clustarr-movies")
+}
+
+// recommendedMovies are the recommender's collections of Clustarr Movies:
+// the declaration for everyone, one person's own made from it, that
+// person's row, and one declared by hand.
+func recommendedMovies() []client.Object {
+	of := func(name, title string, r *catalogv1.PlexRecommended) *catalogv1.PlexCollection {
+		spec := catalogv1.PlexCollectionSpec{Library: "Clustarr Movies", Title: title, ItemType: catalogv1.PlexItemMovie, Recommended: r}
+		if r == nil {
+			spec.Members = &catalogv1.PlexMembers{}
+		}
+		return plexCollection(name, spec)
+	}
+	return []client.Object{
+		of("recommended-movies", "Recommended Movies for {name}", &catalogv1.PlexRecommended{Everyone: true, Limit: 20, Rows: 3}),
+		of("recommended-movies-1", "Recommended Movies for A", &catalogv1.PlexRecommended{Users: []string{"a"}, Limit: 20, Rows: 3}),
+		of("recommended-movies-1-next", "Up next (A)", nil),
+		of("recommended-for-b", "Recommended for B", &catalogv1.PlexRecommended{Users: []string{"b"}, Limit: 20}),
+	}
+}
+
+// recommendedLayout is the Movies layout with the recommender's hubs as
+// cluster-plex reports them: marked, each shown where its collection says.
+func recommendedLayout(spec []catalogv1.PlexHubEntry) *catalogv1.PlexHubLayout {
+	l := moviesLayout(spec)
+	rec := func(rk, name, title string, lib, home, friends bool) catalogv1.PlexHubStatus {
+		return catalogv1.PlexHubStatus{
+			Identifier: "custom.collection.1." + rk, Title: title, Kind: catalogv1.PlexHubCollection,
+			Collection: name, RatingKey: rk, Recommended: true,
+			LibraryRecommended: lib, Home: home, FriendsHome: friends,
+		}
+	}
+	l.Status.Hubs = append(l.Status.Hubs,
+		rec("90", "recommended-movies-1", "Recommended Movies for A", true, true, false),
+		rec("91", "recommended-movies-1-next", "Up next (A)", true, true, false),
+		rec("92", "recommended-for-b", "Recommended for B", false, false, true),
+	)
+	return l
+}
+
+func TestTheHubsPageShowsTheRecommendedCollectionsAsOneHub(t *testing.T) {
+	srv, _ := hubsServer(t, append(recommendedMovies(), recommendedLayout(nil), plexCollection("up", refUP()), plexCollection("ghibli", refGhibli()))...)
+
+	body := get(t, srv, "/library/hubs").Body.String()
+	require.Equal(t, 1, strings.Count(body, `data-hub="group:recommended"`), "one row, whatever their number")
+	row := body[strings.Index(body, `data-hub="group:recommended"`):]
+	row = row[:strings.Index(row, "</tr>")]
+	assert.Contains(t, row, `data-rm-title="Recommended Movies"`, "named for the library by its declaration, without the person")
+	assert.Contains(t, row, "Recommendations · 3 rows")
+	assert.Contains(t, row, `data-hub-group-where`)
+	assert.NotContains(t, row, `data-hub-flag`, "it has a place and no switch")
+	assert.Contains(t, row, `data-hub-handle`, "and is moved as any row is")
+	for _, gone := range []string{`data-hub="col:recommended-movies-1"`, `data-hub="col:recommended-movies-1-next"`, `data-hub="col:recommended-for-b"`} {
+		assert.NotContains(t, body, gone)
+	}
+	// The picker offers none of them, nor the declaration, as a hub of its own.
+	assert.Contains(t, body, "Studio Ghibli Essentials")
+	for _, title := range []string{"Recommended Movies for A", "Recommended for B", "Recommended Movies for {name}", "Up next (A)"} {
+		assert.NotContains(t, body, title)
+	}
+
+	// Its sheet says what it stands for, and where each shows.
+	req := httptest.NewRequest(http.MethodGet, "/library/hubs/clustarr-system/clustarr-movies/hub?hub="+url.QueryEscape("group:recommended"), nil)
+	req.Header.Set("HX-Request", "true")
+	rec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, req)
+	require.Equal(t, http.StatusOK, rec.Code)
+	sheet := rec.Body.String()
+	requireTag(t, sheet, `data-hub-sheet="group:recommended"`)
+	assert.Contains(t, sheet, `data-hub-group-sheet`)
+	assert.NotContains(t, sheet, `data-hub-flag`)
+	for _, want := range []string{"Recommended Movies for A", "Up next (A)", "Recommended for B", "Recommended · Home", "Friends"} {
+		assert.Contains(t, sheet, want)
+	}
+}
+
+func TestMovingTheRecommendedHubWritesOneEntry(t *testing.T) {
+	srv, c := hubsServer(t, append(recommendedMovies(), recommendedLayout(nil))...)
+	path := "/library/hubs/clustarr-system/clustarr-movies/edit"
+	rec := postHTMX(t, srv, path, url.Values{"library": {"Clustarr Movies"}, "op": {"move"}, "hub": {"group:recommended"}, "to": {"1"}})
+	require.Contains(t, rec.Body.String(), `data-action-status="ok"`, rec.Body.String())
+	hubs := getHubLayout(t, c, "clustarr-movies").Spec.Hubs
+	assert.Equal(t, []string{"id:movie.recentlyreleased", "group:recommended", "id:movie.genre", "col:up", "title:A24"}, hubKeys(hubs))
+	assert.Equal(t, catalogv1.PlexHubEntry{Recommended: true}, hubs[1])
+	assert.Equal(t, 1, strings.Count(rec.Body.String(), `data-hub="group:recommended"`), "the rows are drawn again with it in its place")
+
+	rec = postHTMX(t, srv, path, url.Values{"library": {"Clustarr Movies"}, "op": {"flag"}, "hub": {"group:recommended"}, "flag": {"home"}, "on": {"true"}})
+	assert.Contains(t, rec.Body.String(), `data-action-error="invalid"`, "it has no switch")
+	assert.Equal(t, hubs, getHubLayout(t, c, "clustarr-movies").Spec.Hubs)
+}
+
+func TestTheRecommendedHubIsOfferedWhileNoRowIsIt(t *testing.T) {
+	// Plex reports none of them yet: the picker offers the hub, once.
+	byHand := plexCollection("recommended-tv-b", catalogv1.PlexCollectionSpec{
+		Library: "Clustarr TV", Title: "Recommended for B", ItemType: catalogv1.PlexItemShow,
+		Recommended: &catalogv1.PlexRecommended{Users: []string{"b"}},
+	})
+	tv := &catalogv1.PlexHubLayout{
+		ObjectMeta: metav1.ObjectMeta{Namespace: pcolNS, Name: "clustarr-tv", Generation: 1},
+		Spec:       catalogv1.PlexHubLayoutSpec{Library: "Clustarr TV"},
+		Status: catalogv1.PlexHubLayoutStatus{ObservedGeneration: 1, Hubs: []catalogv1.PlexHubStatus{
+			{Identifier: "tv.recentlyadded", Title: "Recently Added TV", Kind: catalogv1.PlexHubBuiltin, LibraryRecommended: true},
+		}},
+	}
+	srv, c := hubsServer(t, append(recommendedMovies(), moviesLayout(nil), tv, byHand)...)
+	body := get(t, srv, "/library/hubs").Body.String()
+	assert.NotContains(t, body, `data-hub="group:recommended"`)
+	cut := strings.Index(body, `data-hub-library="Clustarr TV"`)
+	inMovies, inTV := body[strings.Index(body, `data-hub-library="Clustarr Movies"`):cut], body[cut:]
+	assert.Contains(t, inMovies, "group:recommended", "the Movies picker offers it")
+	assert.Contains(t, inMovies, "Recommended Movies")
+	assert.NotContains(t, inMovies, "Recommended Movies for", "and none of its collections")
+	assert.Contains(t, inTV, "group:recommended")
+	assert.Contains(t, inTV, "Recommended Clustarr TV", "a library with no declaration for everyone names it by its title")
+
+	rec := post(t, srv, "/library/hubs/clustarr-system/clustarr-movies/edit", url.Values{
+		"library": {"Clustarr Movies"}, "op": {"add"}, "collection": {"group:recommended"}, "return": {"/library/hubs"},
+	})
+	require.Equal(t, http.StatusSeeOther, rec.Code, rec.Body.String())
+	hubs := getHubLayout(t, c, "clustarr-movies").Spec.Hubs
+	require.Len(t, hubs, 5)
+	assert.Equal(t, catalogv1.PlexHubEntry{Recommended: true}, hubs[4])
+
+	body = get(t, srv, "/library/hubs").Body.String()
+	assert.Equal(t, 1, strings.Count(body, `data-hub="group:recommended"`), "listed, it is a row")
+	movies := body[strings.Index(body, `data-hub-library="Clustarr Movies"`):strings.Index(body, `data-hub-library="Clustarr TV"`)]
+	assert.Contains(t, movies, "Recommendations · None in Plex yet")
 }

@@ -3195,6 +3195,31 @@ The chart's Plex libraries are `Movies` and `TV Shows` since then, with
 cluster-plex chart that reads the key. Built 2026-11-16, not deployed, not
 seen in a browser, and not yet run against cluster-plex's half.
 
+**A library's recommended collections are one hub** (owner, 2026-12-29:
+"Can we manage the position on home for *all* recommended and apply to each
+collection instead of adding entries for each generated recommended
+collection?", then "The result should be a combined \"Hub\" for each
+library i.e \"Recommended Movies\", \"Recommended Shows\", etc"; the
+hub-layouts design's §6, cluster-plex's §8). A `spec.hubs` entry may be
+`recommended: true` instead of a name: it stands for every recommender
+collection of the library (each person's own, then its rows), gives a
+place only (its three booleans are false; each collection keeps its own
+`spec.visibility`) and is listed once. cluster-plex marks every
+recommender's hub `status.hubs[].recommended`, and `actions.HubRows` folds
+those into one row, key `group:recommended`, at the entry or, unlisted,
+where the first stands in Plex. On the Hubs page the row is titled from
+the library's declaration for everyone ("Recommended Shows for {name}"
+reads "Recommended Shows"; else "Recommended <library>",
+`Server.recommendedHubTitle`), has one cell in place of three switches and
+a "Show rows" sheet (`hubGroupSheet`) of the collections behind it. Move,
+remove and add are one entry's; `HubSetFlag` on it is refused; a switch on
+one of its collections from the Collections page gives that collection an
+entry of its own, which takes it out of the group. Never offer a
+recommender's collection in "Add collection": they come and go with every
+turn. Tests in `ui/actions/plexhublayout_test.go`, `ui/hubs_test.go` and
+`pkg/crdcheck/plexhublayout_cel_test.go` (each falsified); seen in
+headless Chromium on the preview rig, 2026-12-30.
+
 **A stale layout can be deleted, and none is made under a former title**
 (owner, 2026-12-03: "Why does it keep coming back?", then "I want it").
 PlexHubLayout `clustarr-movies` (library "Clustarr Movies") was made by a

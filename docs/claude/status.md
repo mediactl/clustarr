@@ -1460,6 +1460,33 @@ and each of the four loses cluster-plex's finalizer until cluster-plex's
 next apply. A server dry run of that patch was admitted for the four and
 changed no declared field; `terraform validate` passes.
 
+**A library's recommended collections are one hub in its layout
+(2026-12-30, built; not pushed, not on talos).** Owner: "Can we manage the
+position on home for *all* recommended and apply to each collection instead
+of adding entries for each generated recommended collection?", then "Go
+ahead with the new field as well as the recommended placement for
+recommended. The result should be a combined \"Hub\" for each library i.e
+\"Recommended Movies\", \"Recommended Shows\", etc". A PlexHubLayout
+entry `recommended: true` stands for every recommender collection of the
+library and gives them their place; each keeps its own visibility. Plex has
+no hub of hubs, so the combined hub is one entry and one row on the Hubs
+page ("Recommended Movies", "Recommended Shows", "Recommended Anime"); a
+collection's title in Plex is unchanged. Records: the hub-layouts design's
+§6, cluster-plex's hub-layout design §8, `docs/claude/ui.md`. Commits:
+clustarr "PlexHubLayout: the entry `recommended: true`", cluster-plex
+`3f6094d` (local). Proven: the three CEL rules on an envtest API server
+(`TestPlexHubLayoutEntryCEL`), the Hubs page in headless Chromium on the
+preview rig (one row a library, the sheet, a move writing one entry),
+cluster-plex's placement against its fake PMS. **Not proven: a real Plex.**
+The kind rig runs no cluster-plex and hub writes need a claimed server, so
+the first real moves are talos's. Owed for talos, in this order: the CRD by
+hand, cluster-plex (a restart of the three Plex pods; main also holds the
+managed-accounts session's unrolled `d9a1110` and `b46bdbb`, which the owner
+has not approved), the ui and the manager's data service, then
+`{recommended: true}` second, after Recently Added, in the `movies`,
+`tv-shows` and `anime` layouts. Those three layouts are kubectl-made and not
+in Terraform.
+
 **A member of the owner's Plex Home with no share (2026-12-29, built,
 proven on kind and live on talos).** Owner: "Determine why new managed user
 accounts have no libraries in the Plex app" and "Why are those users not

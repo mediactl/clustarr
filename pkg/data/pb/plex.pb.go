@@ -1936,7 +1936,8 @@ func (*DeletePlexCollectionResponse) Descriptor() ([]byte, []int) {
 }
 
 // PlexHubEntry is one row of a layout, in its place: a hub of Plex's own
-// by its identifier, or a collection by its id or its title.
+// by its identifier, a collection by its id or its title, or every
+// recommended collection of the library as one (recommended).
 type PlexHubEntry struct {
 	state              protoimpl.MessageState `protogen:"open.v1"`
 	Identifier         string                 `protobuf:"bytes,1,opt,name=identifier,proto3" json:"identifier,omitempty"`
@@ -1945,8 +1946,12 @@ type PlexHubEntry struct {
 	LibraryRecommended bool                   `protobuf:"varint,4,opt,name=library_recommended,json=libraryRecommended,proto3" json:"library_recommended,omitempty"`
 	Home               bool                   `protobuf:"varint,5,opt,name=home,proto3" json:"home,omitempty"`
 	FriendsHome        bool                   `protobuf:"varint,6,opt,name=friends_home,json=friendsHome,proto3" json:"friends_home,omitempty"`
-	unknownFields      protoimpl.UnknownFields
-	sizeCache          protoimpl.SizeCache
+	// recommended makes the row the library's one hub of recommended
+	// collections: each person's and its rows, in this place, each shown
+	// where its own collection says. The three switches are off with it.
+	Recommended   bool `protobuf:"varint,7,opt,name=recommended,proto3" json:"recommended,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *PlexHubEntry) Reset() {
@@ -2017,6 +2022,13 @@ func (x *PlexHubEntry) GetHome() bool {
 func (x *PlexHubEntry) GetFriendsHome() bool {
 	if x != nil {
 		return x.FriendsHome
+	}
+	return false
+}
+
+func (x *PlexHubEntry) GetRecommended() bool {
+	if x != nil {
+		return x.Recommended
 	}
 	return false
 }
@@ -2128,8 +2140,11 @@ type PlexHubState struct {
 	LibraryRecommended bool                   `protobuf:"varint,6,opt,name=library_recommended,json=libraryRecommended,proto3" json:"library_recommended,omitempty"`
 	Home               bool                   `protobuf:"varint,7,opt,name=home,proto3" json:"home,omitempty"`
 	FriendsHome        bool                   `protobuf:"varint,8,opt,name=friends_home,json=friendsHome,proto3" json:"friends_home,omitempty"`
-	unknownFields      protoimpl.UnknownFields
-	sizeCache          protoimpl.SizeCache
+	// recommended says the row's collection is one of the recommender's,
+	// which a layout's recommended row stands for.
+	Recommended   bool `protobuf:"varint,9,opt,name=recommended,proto3" json:"recommended,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *PlexHubState) Reset() {
@@ -2214,6 +2229,13 @@ func (x *PlexHubState) GetHome() bool {
 func (x *PlexHubState) GetFriendsHome() bool {
 	if x != nil {
 		return x.FriendsHome
+	}
+	return false
+}
+
+func (x *PlexHubState) GetRecommended() bool {
+	if x != nil {
+		return x.Recommended
 	}
 	return false
 }
@@ -5881,7 +5903,7 @@ const file_clustarr_v1_plex_proto_rawDesc = "" +
 	"updateMask\"-\n" +
 	"\x1bDeletePlexCollectionRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\"\x1e\n" +
-	"\x1cDeletePlexCollectionResponse\"\xe1\x01\n" +
+	"\x1cDeletePlexCollectionResponse\"\x83\x02\n" +
 	"\fPlexHubEntry\x12\x1e\n" +
 	"\n" +
 	"identifier\x18\x01 \x01(\tR\n" +
@@ -5892,7 +5914,8 @@ const file_clustarr_v1_plex_proto_rawDesc = "" +
 	"\x10collection_title\x18\x03 \x01(\tR\x0fcollectionTitle\x12/\n" +
 	"\x13library_recommended\x18\x04 \x01(\bR\x12libraryRecommended\x12\x12\n" +
 	"\x04home\x18\x05 \x01(\bR\x04home\x12!\n" +
-	"\ffriends_home\x18\x06 \x01(\bR\vfriendsHome\"\x94\x02\n" +
+	"\ffriends_home\x18\x06 \x01(\bR\vfriendsHome\x12 \n" +
+	"\vrecommended\x18\a \x01(\bR\vrecommended\"\x94\x02\n" +
 	"\rPlexHubLayout\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x18\n" +
 	"\alibrary\x18\x02 \x01(\tR\alibrary\x12-\n" +
@@ -5903,7 +5926,7 @@ const file_clustarr_v1_plex_proto_rawDesc = "" +
 	"\aversion\x18\x1f \x01(\tR\aversion\x12\x1e\n" +
 	"\n" +
 	"generation\x18  \x01(\x03R\n" +
-	"generation\"\x99\x02\n" +
+	"generation\"\xbb\x02\n" +
 	"\fPlexHubState\x12\x1e\n" +
 	"\n" +
 	"identifier\x18\x01 \x01(\tR\n" +
@@ -5917,7 +5940,8 @@ const file_clustarr_v1_plex_proto_rawDesc = "" +
 	"rating_key\x18\x05 \x01(\tR\tratingKey\x12/\n" +
 	"\x13library_recommended\x18\x06 \x01(\bR\x12libraryRecommended\x12\x12\n" +
 	"\x04home\x18\a \x01(\bR\x04home\x12!\n" +
-	"\ffriends_home\x18\b \x01(\bR\vfriendsHome\"\xea\x01\n" +
+	"\ffriends_home\x18\b \x01(\bR\vfriendsHome\x12 \n" +
+	"\vrecommended\x18\t \x01(\bR\vrecommended\"\xea\x01\n" +
 	"\x12PlexHubLayoutState\x12\x1f\n" +
 	"\vsection_key\x18\x01 \x01(\tR\n" +
 	"sectionKey\x12#\n" +

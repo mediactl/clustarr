@@ -2666,3 +2666,11 @@ Two things it showed wrong are fixed in the tree and not rolled:
    TMDB id alone may now resolve too: two items on talos fail for want of a
    TheTVDB id at every sync.
 2. **"a season in 1 days"** is "a season in a day".
+
+**Their place among a library's hubs (2026-12-30).** The collections of
+§5.10 come and go with every turn, so a PlexHubLayout does not name them:
+its one entry `recommended: true` stands for all of a library's (each
+person's own, then its rows in `status.recommended.rows` order) and gives
+them their place, while each keeps the visibility this design gives it.
+The hub-layouts design's §6 and cluster-plex's hub-layout design §8 have
+it; built, not on talos.

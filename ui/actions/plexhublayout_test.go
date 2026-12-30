@@ -78,6 +78,7 @@ func plain(entries []*pb.PlexHubEntry) []catalogv1.PlexHubEntry {
 	for _, e := range entries {
 		out = append(out, catalogv1.PlexHubEntry{
 			Identifier: e.GetIdentifier(), Collection: e.GetCollection(), CollectionTitle: e.GetCollectionTitle(),
+			Recommended:        e.GetRecommended(),
 			LibraryRecommended: e.GetLibraryRecommended(), Home: e.GetHome(), FriendsHome: e.GetFriendsHome(),
 		})
 	}
@@ -128,12 +129,12 @@ func TestHubRowsOfNoLayout(t *testing.T) {
 }
 
 func TestHubRefKeysRoundTrip(t *testing.T) {
-	for _, r := range []actions.HubRef{{Identifier: "movie.genre"}, {Collection: "pixar"}, {CollectionTitle: "A24: the films"}} {
+	for _, r := range []actions.HubRef{{Identifier: "movie.genre"}, {Collection: "pixar"}, {CollectionTitle: "A24: the films"}, {Recommended: true}} {
 		got, err := actions.ParseHubRef(r.Key())
 		require.NoError(t, err)
 		assert.Equal(t, r, got)
 	}
-	for _, bad := range []string{"", "movie.genre", "id:", "nope:x"} {
+	for _, bad := range []string{"", "movie.genre", "id:", "nope:x", "group:", "group:other"} {
 		_, err := actions.ParseHubRef(bad)
 		assert.ErrorIs(t, err, actions.ErrInvalid, bad)
 	}
@@ -362,11 +363,16 @@ func TestThePlexHubLayoutSampleDecodes(t *testing.T) {
 				set++
 			}
 		}
+		if h.Recommended {
+			set++
+			assert.False(t, h.LibraryRecommended || h.Home || h.FriendsHome, "the recommended entry gives a place only: %+v", h)
+		}
 		assert.Equal(t, 1, set, "%+v", h)
-		key := actions.HubRefOf(&pb.PlexHubEntry{Identifier: h.Identifier, Collection: h.Collection, CollectionTitle: h.CollectionTitle}).Key()
+		key := actions.HubRefOf(&pb.PlexHubEntry{Identifier: h.Identifier, Collection: h.Collection, CollectionTitle: h.CollectionTitle, Recommended: h.Recommended}).Key()
 		assert.False(t, seen[key], key)
 		seen[key] = true
 	}
+	assert.True(t, seen[actions.HubRef{Recommended: true}.Key()], "the sample shows the recommended entry")
 	msg := msgOf(&l)
 	_, err = actions.EditHubs(msg, actions.HubEdit{Op: actions.HubMove, Ref: actions.HubRefOf(msg.GetHubs()[0]), To: 1})
 	assert.NoError(t, err)
@@ -468,4 +474,132 @@ func TestAFormerLibraryTitleIsNeverLaidOut(t *testing.T) {
 
 	_, err = a.EditPlexHubLayout(t.Context(), "movies", "Movies", actions.HubEdit{Op: actions.HubEnsure})
 	require.NoError(t, err, "the library's own title is laid out")
+}
+
+// recommendedHubs is plexHubs with the recommender's hubs after them, as
+// Plex has them until a layout places them: one person's own and its row,
+// each on the owner's Home, and another person's, on shared Homes.
+func recommendedHubs() []catalogv1.PlexHubStatus {
+	rec := func(rk, name, title string, lib, home, friends bool) catalogv1.PlexHubStatus {
+		return catalogv1.PlexHubStatus{
+			Identifier: "custom.collection.1." + rk, Title: title, Kind: catalogv1.PlexHubCollection,
+			Collection: name, RatingKey: rk, Recommended: true,
+			LibraryRecommended: lib, Home: home, FriendsHome: friends,
+		}
+	}
+	return append(plexHubs(),
+		rec("90", "recommended-movies-1", "Recommended Movies for A", true, true, false),
+		rec("91", "recommended-movies-1-next", "Up next (A)", true, true, false),
+		rec("92", "recommended-movies-2", "Recommended Movies for B", false, false, true),
+	)
+}
+
+func rowKeys(rows []actions.HubRow) []string {
+	keys := make([]string, 0, len(rows))
+	for _, r := range rows {
+		keys = append(keys, r.Ref.Key())
+	}
+	return keys
+}
+
+func TestTheRecommendersHubsAreOneRow(t *testing.T) {
+	// Unlisted: one row where Plex has the first of them.
+	rows := actions.HubRows(msgOf(hubLayout(nil, recommendedHubs())))
+	assert.Equal(t, []string{"id:movie.recentlyreleased", "id:movie.genre", "col:pixar", "title:A24", "id:movie.seasonal", "group:recommended"}, rowKeys(rows))
+	group := rows[5]
+	assert.False(t, group.Listed)
+	assert.True(t, group.InPlex)
+	assert.Equal(t, [3]bool{}, [3]bool{group.LibraryRecommended, group.Home, group.FriendsHome}, "it has a place and no flag")
+	assert.Equal(t, []actions.HubMember{
+		{Collection: "recommended-movies-1", Title: "Recommended Movies for A", LibraryRecommended: true, Home: true},
+		{Collection: "recommended-movies-1-next", Title: "Up next (A)", LibraryRecommended: true, Home: true},
+		{Collection: "recommended-movies-2", Title: "Recommended Movies for B", FriendsHome: true},
+	}, group.Members, "each of its hubs as Plex shows it")
+
+	// Listed: where its entry is. One an entry of its own names, before
+	// or after, is that entry's row.
+	rows = actions.HubRows(msgOf(hubLayout([]catalogv1.PlexHubEntry{
+		{Identifier: "movie.genre"},
+		{Recommended: true},
+		{Collection: "recommended-movies-2", LibraryRecommended: true},
+	}, recommendedHubs())))
+	assert.Equal(t, []string{
+		"id:movie.genre", "group:recommended", "col:recommended-movies-2",
+		"id:movie.recentlyreleased", "col:pixar", "title:A24", "id:movie.seasonal",
+	}, rowKeys(rows))
+	assert.True(t, rows[1].Listed)
+	require.Len(t, rows[1].Members, 2)
+	assert.Equal(t, "Up next (A)", rows[1].Members[1].Title)
+	assert.Equal(t, "Recommended Movies for B", rows[2].Title)
+	assert.True(t, rows[2].LibraryRecommended, "its own entry's flags")
+
+	// Listed before any of them is in Plex.
+	rows = actions.HubRows(msgOf(hubLayout([]catalogv1.PlexHubEntry{{Recommended: true}}, plexHubs())))
+	assert.Equal(t, "group:recommended", rows[0].Ref.Key())
+	assert.False(t, rows[0].InPlex)
+	assert.Empty(t, rows[0].Members)
+}
+
+func TestMovingTheRecommendedHubListsOneEntryAndNoCollection(t *testing.T) {
+	l := hubLayout(nil, recommendedHubs())
+	got, err := actions.EditHubs(msgOf(l), actions.HubEdit{Op: actions.HubMove, Ref: actions.HubRef{Recommended: true}, To: 1})
+	require.NoError(t, err)
+	assert.Equal(t, []string{
+		"id:movie.recentlyreleased", "group:recommended", "id:movie.genre", "col:pixar", "title:A24", "id:movie.seasonal",
+	}, refs(got), "every row up to it is listed, and its three hubs are one entry")
+	assert.Equal(t, catalogv1.PlexHubEntry{Recommended: true}, plain(got)[1], "which says where nothing shows: each collection says its own")
+
+	// A hub moved past it lists it the same way.
+	got, err = actions.EditHubs(msgOf(hubLayout([]catalogv1.PlexHubEntry{{Recommended: true}}, recommendedHubs())),
+		actions.HubEdit{Op: actions.HubMove, Ref: actions.HubRef{Collection: "pixar"}, To: 0})
+	require.NoError(t, err)
+	assert.Equal(t, []string{"col:pixar", "group:recommended", "id:movie.recentlyreleased", "id:movie.genre"}, refs(got))
+}
+
+func TestTheRecommendedHubHasNoSwitch(t *testing.T) {
+	l := hubLayout([]catalogv1.PlexHubEntry{{Recommended: true}}, recommendedHubs())
+	_, err := actions.EditHubs(msgOf(l), actions.HubEdit{Op: actions.HubSetFlag, Ref: actions.HubRef{Recommended: true}, Flag: actions.HubFlagHome, On: true})
+	assert.ErrorIs(t, err, actions.ErrInvalid)
+}
+
+func TestASwitchOnOneOfTheRecommendedHubsCollectionsGivesItAnEntryOfItsOwn(t *testing.T) {
+	l := hubLayout([]catalogv1.PlexHubEntry{{Recommended: true}}, recommendedHubs())
+	got, err := actions.EditHubs(msgOf(l), actions.HubEdit{
+		Op: actions.HubSetFlag, Ref: actions.HubRef{Collection: "recommended-movies-2"}, Flag: actions.HubFlagLibraryRecommended, On: true,
+	})
+	require.NoError(t, err)
+	assert.Equal(t, []string{
+		"group:recommended", "id:movie.recentlyreleased", "id:movie.genre", "col:pixar", "title:A24", "id:movie.seasonal",
+		"col:recommended-movies-2",
+	}, refs(got))
+	assert.Equal(t, catalogv1.PlexHubEntry{Collection: "recommended-movies-2", LibraryRecommended: true, FriendsHome: true}, plain(got)[6],
+		"it keeps where Plex shows it, and the switch changes that flag alone")
+
+	// And is no longer one of the hub's.
+	l.Spec.Hubs = plain(got)
+	rows := actions.HubRows(msgOf(l))
+	require.Len(t, rows[0].Members, 2)
+	assert.Equal(t, "col:recommended-movies-2", rows[6].Ref.Key())
+}
+
+func TestAddAndRemoveTheRecommendedHub(t *testing.T) {
+	// With none of its hubs in Plex yet it is listed last.
+	l := hubLayout([]catalogv1.PlexHubEntry{{Identifier: "movie.genre"}}, plexHubs())
+	got, err := actions.EditHubs(msgOf(l), actions.HubEdit{Op: actions.HubAdd, Ref: actions.HubRef{Recommended: true}})
+	require.NoError(t, err)
+	assert.Equal(t, []string{"id:movie.genre", "id:movie.recentlyreleased", "col:pixar", "title:A24", "id:movie.seasonal", "group:recommended"}, refs(got))
+	assert.Equal(t, catalogv1.PlexHubEntry{Recommended: true}, plain(got)[5])
+
+	// Where Plex shows them already, it is listed there.
+	l = hubLayout([]catalogv1.PlexHubEntry{{Identifier: "movie.seasonal", FriendsHome: true}}, recommendedHubs())
+	got, err = actions.EditHubs(msgOf(l), actions.HubEdit{Op: actions.HubAdd, Ref: actions.HubRef{Recommended: true}})
+	require.NoError(t, err)
+	assert.Equal(t, "group:recommended", refs(got)[len(got)-1])
+	assert.Len(t, got, 6)
+
+	l.Spec.Hubs = plain(got)
+	got, err = actions.EditHubs(msgOf(l), actions.HubEdit{Op: actions.HubRemove, Ref: actions.HubRef{Recommended: true}})
+	require.NoError(t, err)
+	assert.NotContains(t, refs(got), "group:recommended")
+	assert.Len(t, got, 5)
 }

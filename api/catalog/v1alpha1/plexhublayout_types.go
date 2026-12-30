@@ -59,9 +59,10 @@ const (
 )
 
 // PlexHubEntry is one hub of a layout: exactly one of Identifier,
-// Collection and CollectionTitle names it, and the three booleans say
-// where Plex shows it. All three are always sent.
-// +kubebuilder:validation:XValidation:rule="(has(self.identifier) ? 1 : 0) + (has(self.collection) ? 1 : 0) + (has(self.collectionTitle) ? 1 : 0) == 1",message="a hub is exactly one of identifier, collection and collectionTitle"
+// Collection, CollectionTitle and Recommended names it, and the three
+// booleans say where Plex shows it. All three are always sent.
+// +kubebuilder:validation:XValidation:rule="(has(self.identifier) ? 1 : 0) + (has(self.collection) ? 1 : 0) + (has(self.collectionTitle) ? 1 : 0) + ((has(self.recommended) && self.recommended) ? 1 : 0) == 1",message="a hub is exactly one of identifier, collection, collectionTitle and recommended"
+// +kubebuilder:validation:XValidation:rule="!has(self.recommended) || !self.recommended || (!self.libraryRecommended && !self.home && !self.friendsHome)",message="the recommended entry gives a place only: each of its collections is shown where its own spec.visibility says"
 type PlexHubEntry struct {
 	// Identifier names one of Plex's built-in hubs by its identifier:
 	// "movie.recentlyreleased", "tv.toprated".
@@ -85,6 +86,22 @@ type PlexHubEntry struct {
 	// +kubebuilder:validation:MinLength=1
 	// +kubebuilder:validation:MaxLength=256
 	CollectionTitle string `json:"collectionTitle,omitempty"`
+
+	// Recommended makes the entry the library's one hub of recommended
+	// collections (owner, 2026-12-29: "a combined Hub for each library"):
+	// it stands for every collection of the library that is the
+	// recommender's -- each person's own, declared by hand or made from a
+	// declaration for everyone, and the collections of its rows --
+	// however many there are when cluster-plex looks, so a person or a row
+	// that comes or goes needs no edit here. It gives them their place, as
+	// a block: a person's own, then its rows in the recommender's order,
+	// person after person. It gives nothing else: each is shown where its
+	// own PlexCollection's spec.visibility says (the owner's on the
+	// owner's Home, anybody else's on shared Homes), so the three booleans
+	// are false here. A collection an entry of its own names is that
+	// entry's, and is not one of these.
+	// +optional
+	Recommended bool `json:"recommended,omitempty"`
 
 	// LibraryRecommended shows the hub on the library's Recommended tab.
 	LibraryRecommended bool `json:"libraryRecommended"`
@@ -112,6 +129,7 @@ type PlexHubLayoutSpec struct {
 	// +kubebuilder:validation:XValidation:rule="self.all(h, !has(h.identifier) || self.exists_one(o, has(o.identifier) && o.identifier == h.identifier))",message="a built-in hub is listed once"
 	// +kubebuilder:validation:XValidation:rule="self.all(h, !has(h.collection) || self.exists_one(o, has(o.collection) && o.collection == h.collection))",message="a collection is listed once"
 	// +kubebuilder:validation:XValidation:rule="self.all(h, !has(h.collectionTitle) || self.exists_one(o, has(o.collectionTitle) && o.collectionTitle == h.collectionTitle))",message="a collection title is listed once"
+	// +kubebuilder:validation:XValidation:rule="self.filter(h, has(h.recommended) && h.recommended).size() <= 1",message="the recommended collections are listed once"
 	Hubs []PlexHubEntry `json:"hubs,omitempty"`
 }
 
@@ -137,6 +155,13 @@ type PlexHubStatus struct {
 	// RatingKey is the Plex collection's, for a collection hub.
 	// +optional
 	RatingKey string `json:"ratingKey,omitempty"`
+
+	// Recommended says the hub's collection is one of the recommender's,
+	// which a layout's recommended entry stands for, whether the layout
+	// has that entry or not: a page shows them as the one hub they are
+	// laid out as.
+	// +optional
+	Recommended bool `json:"recommended,omitempty"`
 
 	LibraryRecommended bool `json:"libraryRecommended"`
 	Home               bool `json:"home"`

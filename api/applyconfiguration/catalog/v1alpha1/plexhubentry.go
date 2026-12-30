@@ -23,8 +23,8 @@ package v1alpha1
 // with apply.
 //
 // PlexHubEntry is one hub of a layout: exactly one of Identifier,
-// Collection and CollectionTitle names it, and the three booleans say
-// where Plex shows it. All three are always sent.
+// Collection, CollectionTitle and Recommended names it, and the three
+// booleans say where Plex shows it. All three are always sent.
 type PlexHubEntryApplyConfiguration struct {
 	// Identifier names one of Plex's built-in hubs by its identifier:
 	// "movie.recentlyreleased", "tv.toprated".
@@ -37,6 +37,20 @@ type PlexHubEntryApplyConfiguration struct {
 	// CollectionTitle names a Plex collection no resource manages, by its
 	// title in the library.
 	CollectionTitle *string `json:"collectionTitle,omitempty"`
+	// Recommended makes the entry the library's one hub of recommended
+	// collections (owner, 2026-12-29: "a combined Hub for each library"):
+	// it stands for every collection of the library that is the
+	// recommender's -- each person's own, declared by hand or made from a
+	// declaration for everyone, and the collections of its rows --
+	// however many there are when cluster-plex looks, so a person or a row
+	// that comes or goes needs no edit here. It gives them their place, as
+	// a block: a person's own, then its rows in the recommender's order,
+	// person after person. It gives nothing else: each is shown where its
+	// own PlexCollection's spec.visibility says (the owner's on the
+	// owner's Home, anybody else's on shared Homes), so the three booleans
+	// are false here. A collection an entry of its own names is that
+	// entry's, and is not one of these.
+	Recommended *bool `json:"recommended,omitempty"`
 	// LibraryRecommended shows the hub on the library's Recommended tab.
 	LibraryRecommended *bool `json:"libraryRecommended,omitempty"`
 	// Home shows the hub on the server owner's Home.
@@ -72,6 +86,14 @@ func (b *PlexHubEntryApplyConfiguration) WithCollection(value string) *PlexHubEn
 // If called multiple times, the CollectionTitle field is set to the value of the last call.
 func (b *PlexHubEntryApplyConfiguration) WithCollectionTitle(value string) *PlexHubEntryApplyConfiguration {
 	b.CollectionTitle = &value
+	return b
+}
+
+// WithRecommended sets the Recommended field in the declarative configuration to the given value
+// and returns the receiver, so that objects can be built by chaining "With" function invocations.
+// If called multiple times, the Recommended field is set to the value of the last call.
+func (b *PlexHubEntryApplyConfiguration) WithRecommended(value bool) *PlexHubEntryApplyConfiguration {
+	b.Recommended = &value
 	return b
 }
 

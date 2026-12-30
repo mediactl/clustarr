@@ -81,6 +81,22 @@ type HubRow struct {
 	// Plex reports.
 	Listed, InPlex                        bool
 	LibraryRecommended, Home, FriendsHome bool
+	// Group is true for the library's one hub of recommended collections
+	// (the layout's recommended entry): it has a place and no switches,
+	// and Members are the hubs Plex shows for it, each where its own
+	// collection says.
+	Group   bool
+	Members []HubMember
+}
+
+// HubMember is one of the hubs the recommended hub stands for.
+type HubMember struct {
+	Title                                 string
+	LibraryRecommended, Home, FriendsHome bool
+}
+
+func (m HubMember) where() string {
+	return hubWhere(HubRow{LibraryRecommended: m.LibraryRecommended, Home: m.Home, FriendsHome: m.FriendsHome})
 }
 
 // HubFlags are a collection's three switches on the Collections page.
@@ -189,6 +205,22 @@ func HubSheetFlagsID(namespace, name, key string) string {
 
 // hubKind is what a hub is, and whose its place is, in words.
 func hubKind(l HubLibrary, r HubRow) string {
+	if r.Group {
+		kind := "Recommendations"
+		switch n := len(r.Members); {
+		case n == 1:
+			kind += " · 1 row"
+		case n > 1:
+			kind += " · " + strconv.Itoa(n) + " rows"
+		}
+		switch {
+		case !r.Listed:
+			kind += " · Plex's own"
+		case !r.InPlex && l.Reported:
+			kind += " · None in Plex yet"
+		}
+		return kind
+	}
 	kind := "Built-in"
 	if r.Collection {
 		kind = "Collection"
@@ -204,6 +236,9 @@ func hubKind(l HubLibrary, r HubRow) string {
 
 // hubWhere is where a hub shows, a phone row's summary.
 func hubWhere(r HubRow) string {
+	if r.Group {
+		return "Each row's own"
+	}
 	var on []string
 	if r.LibraryRecommended {
 		on = append(on, "Recommended")
@@ -439,6 +474,15 @@ templ hubRow(l HubLibrary, r HubRow, i int) {
 			<div data-hub-kind class="text-footnote text-label-2">
 				{ hubKind(l, r) }
 				<span class="@xl/table:hidden">{ " · " + hubWhere(r) }</span>
+				if r.Group && len(r.Members) > 0 {
+					// A phone's row opens the sheet itself; here its rows are one click away.
+					<a
+						data-hub-members
+						class="relative ml-1 text-tint @max-xl/table:hidden"
+						href={ templ.SafeURL(HubSheetPath(l.Namespace, l.Name, r.Key)) }
+						data-modal-open
+					>Show rows</a>
+				}
 			</div>
 			// A phone's row opens the hub's sheet.
 			<a
@@ -449,14 +493,21 @@ templ hubRow(l HubLibrary, r HubRow, i int) {
 				aria-label={ "Where " + r.Title + " shows" }
 			></a>
 		}
-		@table.Cell(table.CellProps{Class: "w-40 min-w-40 px-2 text-center @max-xl/table:hidden"}) {
-			@switchcomp.Switch(switchcomp.Props{Checked: &r.LibraryRecommended, Size: switchcomp.SizeSm, Attributes: hubFlagSwitch(l, r, "libraryRecommended", "Library Recommended", r.LibraryRecommended)})
-		}
-		@table.Cell(table.CellProps{Class: "w-40 min-w-40 px-2 text-center @max-xl/table:hidden"}) {
-			@switchcomp.Switch(switchcomp.Props{Checked: &r.Home, Size: switchcomp.SizeSm, Attributes: hubFlagSwitch(l, r, "home", "Home", r.Home)})
-		}
-		@table.Cell(table.CellProps{Class: "w-40 min-w-40 px-2 text-center @max-xl/table:hidden"}) {
-			@switchcomp.Switch(switchcomp.Props{Checked: &r.FriendsHome, Size: switchcomp.SizeSm, Attributes: hubFlagSwitch(l, r, "friendsHome", "Friends' Home", r.FriendsHome)})
+		if r.Group {
+			// The recommended hub has a place and no switches.
+			@table.Cell(table.CellProps{Class: "px-2 text-center text-footnote text-label-2 @max-xl/table:hidden", Attributes: templ.Attributes{"colspan": "3", "data-hub-group-where": true}}) {
+				Each row shows where its own collection says
+			}
+		} else {
+			@table.Cell(table.CellProps{Class: "w-40 min-w-40 px-2 text-center @max-xl/table:hidden"}) {
+				@switchcomp.Switch(switchcomp.Props{Checked: &r.LibraryRecommended, Size: switchcomp.SizeSm, Attributes: hubFlagSwitch(l, r, "libraryRecommended", "Library Recommended", r.LibraryRecommended)})
+			}
+			@table.Cell(table.CellProps{Class: "w-40 min-w-40 px-2 text-center @max-xl/table:hidden"}) {
+				@switchcomp.Switch(switchcomp.Props{Checked: &r.Home, Size: switchcomp.SizeSm, Attributes: hubFlagSwitch(l, r, "home", "Home", r.Home)})
+			}
+			@table.Cell(table.CellProps{Class: "w-40 min-w-40 px-2 text-center @max-xl/table:hidden"}) {
+				@switchcomp.Switch(switchcomp.Props{Checked: &r.FriendsHome, Size: switchcomp.SizeSm, Attributes: hubFlagSwitch(l, r, "friendsHome", "Friends' Home", r.FriendsHome)})
+			}
 		}
 		@table.Cell(table.CellProps{Class: "w-px pl-0 @xl/table:hidden", Attributes: templ.Attributes{"data-edit-hide": true}}) {
 			@icon.Icon("chevron-right")(icon.Props{Class: "size-4 text-label-3"})
@@ -479,8 +530,31 @@ func hubRemove(l HubLibrary, r HubRow) templ.Attributes {
 // one switch a row.
 templ HubSheet(l HubLibrary, r HubRow) {
 	@FormDialog(FormDialogProps{Title: r.Title, Description: hubKind(l, r), Size: FormDialogSm, HideSubmit: true, Attributes: templ.Attributes{"data-hub-sheet": r.Key}}) {
-		@HubSheetFlags(l, r, false)
+		if r.Group {
+			@hubGroupSheet(r)
+		} else {
+			@HubSheetFlags(l, r, false)
+		}
 	}
+}
+
+// hubGroupSheet is the recommended hub's sheet: what it stands for, and
+// where each of its rows shows. It has no switch.
+templ hubGroupSheet(r HubRow) {
+	<div data-hub-group-sheet>
+		if len(r.Members) > 0 {
+			<h3 data-group-header>Rows</h3>
+			<div data-sheet-rows>
+				for _, m := range r.Members {
+					<div data-sheet-row class="flex items-center justify-between gap-3">
+						<span class="min-w-0 wrap-anywhere">{ m.Title }</span>
+						<span class="shrink-0 text-footnote text-label-2">{ m.where() }</span>
+					</div>
+				}
+			</div>
+		}
+		<p data-sheet-note>Every recommended collection of this library, kept together in this place. Each row shows where its own collection says.</p>
+	</div>
 }
 
 // HubSheetFlags are a hub's switches in its sheet.
