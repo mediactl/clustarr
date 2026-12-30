@@ -55,6 +55,16 @@ const (
 	Gain = 2.0
 )
 
+// What a person's declared profile adds to a title's steadied score
+// (the personal collections design, 2026-12-30, §4.1, §4.3): a like the title
+// matches, and a title of the years the person was eight to twenty-five.
+const (
+	LikeLift  = 0.6
+	YouthLift = 0.2
+	YouthFrom = 8
+	YouthTo   = 25
+)
+
 // The community rating is steadied by its votes with a Bayesian mean:
 // (votes x rating + RatingPriorVotes x RatingPriorMean) / (votes +
 // RatingPriorVotes). The design names no formula; these are the usual
@@ -119,6 +129,19 @@ func Compute(near []Near, b float64) recommend.Scored {
 	s := num / e
 	c := e / (e + ConfidenceHalf)
 	return recommend.Scored{Score: s, Confidence: c, Affinity: aff, Steadied: b + Gain*aff/(e+ConfidenceHalf)}
+}
+
+// Lift adds a declared like's and a youth's lift to the steadied score only:
+// the score, the confidence and the affinity are what the record says, and a
+// like is not a record.
+func Lift(s recommend.Scored, liked, youth bool) recommend.Scored {
+	if liked {
+		s.Steadied += LikeLift
+	}
+	if youth {
+		s.Steadied += YouthLift
+	}
+	return s
 }
 
 // RuledOut says a candidate is more alike to a dislike, at RuledOutAt or

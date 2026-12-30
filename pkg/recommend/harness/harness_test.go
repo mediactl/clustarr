@@ -573,7 +573,7 @@ func allowedInOrNil(req llm.Chat) []string {
 	return enum.([]string)
 }
 
-func TestAPersonWithNoSignalsGetsTheLibrarysBestAndNewestAndNoModelRequest(t *testing.T) {
+func TestAPersonWithNoSignalsGetsNoPicksAndNoModelRequest(t *testing.T) {
 	r := newRig(t, func(int, llm.Chat) (llm.Answer, error) {
 		return llm.Answer{}, errors.New("a person with nothing to read must not be asked about")
 	})
@@ -581,7 +581,7 @@ func TestAPersonWithNoSignalsGetsTheLibrarysBestAndNewestAndNoModelRequest(t *te
 	require.NoError(t, r.h.Run(t.Context(), turn(recommend.TurnRebuild, d), true))
 	picks, ok := r.picksFor(t, d.UID)
 	require.True(t, ok)
-	assert.Len(t, picks.Picks, 5)
+	assert.Empty(t, picks.Picks, "the library's best rated is no reason in a person with an empty record")
 	assert.Empty(t, r.m.requests)
 }
 

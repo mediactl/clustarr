@@ -40,7 +40,7 @@ import (
 
 // TasteVersion names the table below. Raise it when a number changes: the
 // journal records it with each turn.
-const TasteVersion = "2026-12-29.1"
+const TasteVersion = "2026-12-30.1"
 
 // §4.2's table.
 const (
@@ -50,6 +50,10 @@ const (
 	ConfPlays2        = 0.8
 	WeightFinishedOne = 7.0
 	ConfFinishedOne   = 0.4
+	// A title on their watchlist, never touched, weighs as a film finished
+	// once: it says what they would like to see, which is a little.
+	WeightWanted = WeightFinishedOne
+	ConfWanted   = ConfFinishedOne
 
 	// A film stopped between StopLow and StopHigh (thousandths) and not
 	// resumed in StopQuiet is a drop.
@@ -198,6 +202,9 @@ type Evidence struct {
 	Provisional bool
 	// Again: a rated title watched again.
 	Again bool
+	// Wanted: the title is on their watchlist and the entry says nothing
+	// else; it has class wanted and no role.
+	Wanted bool
 	// Basis is a short phrase for the ledger: "rated 8", "finished once".
 	Basis string
 	// At is when the evidence was last added to.
@@ -223,9 +230,18 @@ func Weigh(e signals.Entry, sc Scale, now time.Time) Evidence {
 		return ev
 	}
 	if e.Kind == recommend.KindSeries {
-		return weighSeries(e, ev, now)
+		ev = weighSeries(e, ev, now)
+	} else {
+		ev = weighMovie(e, ev, now)
 	}
-	return weighMovie(e, ev, now)
+	if !ev.Has() && e.Wanted {
+		ev.Weight, ev.Confidence, ev.Wanted = WeightWanted, ConfWanted, true
+		ev.Basis = "on their watchlist"
+		if ev.At.IsZero() {
+			ev.At = e.WantedAt
+		}
+	}
+	return ev
 }
 
 func weighMovie(e signals.Entry, ev Evidence, now time.Time) Evidence {
@@ -411,6 +427,9 @@ func ClassOf(w recommend.Weighted, ev Evidence) recommend.Class {
 	if !ev.Has() {
 		return recommend.ClassSeen
 	}
+	if ev.Wanted {
+		return recommend.ClassWanted
+	}
 	pull := w.Pull()
 	switch {
 	case pull >= PullLoved:
@@ -444,7 +463,7 @@ func RoleOf(w recommend.Weighted, ev Evidence) recommend.Role {
 		}
 		return recommend.RoleNone
 	}
-	if !ev.Has() {
+	if !ev.Has() || ev.Wanted {
 		return recommend.RoleNone
 	}
 	switch {

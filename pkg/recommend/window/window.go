@@ -124,6 +124,13 @@ func Top(t recommend.Taste, section string, kind recommend.Kind, size int, skip 
 	}
 	var cands []string
 	for _, id := range t.Candidates(section, kind) {
+		// A title is on Top picks only for a reason in the person (the
+		// personal collections design, 2026-12-30, §4.1): their record
+		// speaks for it or one of their likes does. The library's best
+		// rated is no reason.
+		if !t.Reasoned(id) {
+			continue
+		}
 		if skip == nil || !skip(id) {
 			cands = append(cands, id)
 		}
@@ -271,46 +278,43 @@ func likedFranchises(t recommend.Taste) map[string]bool {
 // Thin says the person has too little evidence for pools (§5.5): fewer
 // than ThinTitles of the titles they watched tell anything (a weight with a
 // confidence). A title only sampled, or a series with a few episodes marked
-// as watched, is watched and tells nothing.
+// as watched, is watched and tells nothing, and a title on their watchlist
+// is wanted, not watched: it moves scores but makes no pool.
 func Thin(t recommend.Taste) bool {
 	n := 0
 	for _, w := range t.Watched() {
-		if w.Confidence > 0 {
+		if w.Confidence > 0 && w.Class != recommend.ClassWanted {
 			n++
 		}
 	}
 	return n < ThinTitles
 }
 
-// thin is the window of someone with too little evidence: the best-rated
-// and newest of the library, half each (§5.5), after the few titles the
-// little they watched speaks for, which take the alike share first. Best
-// rated is by the steadied score, so by everyone's rating steadied by its
-// votes (it was the rating as given, and a title three people rated 10
-// stood first) moved by what evidence there is.
+// thin is the window of someone with too little evidence: only titles with
+// a reason in the person (cands are those), the ones their record speaks for
+// first, taking the alike share, then the rest by steadied score (so by
+// everyone's rating steadied by its votes, moved by what evidence there is
+// and by the person's declared likes). It was the library's best rated and
+// newest, half each: a person with nothing in their record was handed the
+// library's top, which is no reason (talos, 2026-12-29).
 func thin(t recommend.Taste, cands []string, size int) []Entry {
 	type item struct {
-		id    string
-		title recommend.Title
-		sc    recommend.Scored
+		id string
+		sc recommend.Scored
 	}
 	var items []item
 	for _, id := range cands {
-		if title, ok := t.Title(id); ok {
-			items = append(items, item{id, title, t.Score(id)})
+		if _, ok := t.Title(id); ok {
+			items = append(items, item{id, t.Score(id)})
 		}
 	}
-	byRating := slices.Clone(items)
-	slices.SortStableFunc(byRating, func(a, b item) int {
-		return cmp.Or(cmp.Compare(b.sc.Steadied, a.sc.Steadied), strings.Compare(a.id, b.id))
-	})
-	byNew := slices.Clone(items)
-	slices.SortStableFunc(byNew, func(a, b item) int {
-		return cmp.Or(b.title.AddedAt.Compare(a.title.AddedAt), strings.Compare(a.id, b.id))
-	})
 	byAlike := slices.Clone(items)
 	slices.SortStableFunc(byAlike, func(a, b item) int {
 		return cmp.Or(cmp.Compare(b.sc.Affinity, a.sc.Affinity), strings.Compare(a.id, b.id))
+	})
+	byScore := slices.Clone(items)
+	slices.SortStableFunc(byScore, func(a, b item) int {
+		return cmp.Or(cmp.Compare(b.sc.Steadied, a.sc.Steadied), strings.Compare(a.id, b.id))
 	})
 	var out []Entry
 	seen := map[string]bool{}
@@ -324,11 +328,12 @@ func thin(t recommend.Taste, cands []string, size int) []Entry {
 		}
 		add(it)
 	}
-	for i := 0; len(out) < size && (i < len(byRating) || i < len(byNew)); i++ {
-		for _, list := range [][]item{byRating, byNew} {
-			if i < len(list) && !seen[list[i].id] && len(out) < size {
-				add(list[i])
-			}
+	for _, it := range byScore {
+		if len(out) >= size {
+			break
+		}
+		if !seen[it.id] {
+			add(it)
 		}
 	}
 	return out

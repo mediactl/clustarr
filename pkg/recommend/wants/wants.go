@@ -41,6 +41,7 @@ import (
 	"github.com/mediactl/clustarr/pkg/events"
 	"github.com/mediactl/clustarr/pkg/recommend"
 	"github.com/mediactl/clustarr/pkg/recommend/signals"
+	"github.com/mediactl/clustarr/pkg/recommend/topics"
 )
 
 const (
@@ -66,7 +67,7 @@ const (
 	MaxNearest = 3
 	// Version is raised when the way wants are worked out changes, so the
 	// record is written again for everyone though no signal changed.
-	Version = 1
+	Version = 2
 )
 
 // Key is account's key in clustarr-recommend-wants.
@@ -243,6 +244,11 @@ func Work(t recommend.Taste, rec signals.Record, titles []recommend.Title, prev 
 		if t.RuledOut(ti.ID) {
 			continue
 		}
+		// Nothing they avoid, and only what has a reason in them: a want
+		// is a title they would be glad of.
+		if avoids(rec, ti) || !t.Reasoned(ti.ID) {
+			continue
+		}
 		at, ok := was[ti.ID]
 		if !ok {
 			at = now.UTC()
@@ -264,6 +270,12 @@ func Work(t recommend.Taste, rec signals.Record, titles []recommend.Title, prev 
 		out.Wants = out.Wants[:Max]
 	}
 	return out
+}
+
+// avoids says one of the person's declared avoids matches the title's genres
+// or keywords.
+func avoids(rec signals.Record, t recommend.Title) bool {
+	return rec.Profile != nil && len(topics.Matching(rec.Profile.Avoids, t.Genres, t.Keywords)) > 0
 }
 
 // nearest is the MaxNearest watched titles most alike to id.

@@ -54,7 +54,7 @@ func applyTop(c *Case, raw json.RawMessage) ([]string, error) {
 		if len(picks) >= c.d.Limit {
 			break
 		}
-		t, ok := c.verifyTitle(in.ID, allowed, seen)
+		t, ok := c.verifyTop(in.ID, allowed, seen)
 		if !ok {
 			continue
 		}
@@ -173,6 +173,18 @@ func (c *Case) verifyTitle(id string, allowed, seen map[string]bool) (recommend.
 		return recommend.Title{}, false
 	}
 	return t, true
+}
+
+// verifyTop is verifyTitle for Top picks, which also refuses a title with no
+// reason in the person: their record does not speak for it and none of their
+// declared likes matches it (the personal collections design, 2026-12-30,
+// §4.1). Up next and the panels are reasoned by construction and Something
+// different is far from the person by definition, so they use verifyTitle.
+func (c *Case) verifyTop(id string, allowed, seen map[string]bool) (recommend.Title, bool) {
+	if !c.p.Reasoned(id) {
+		return recommend.Title{}, false
+	}
+	return c.verifyTitle(id, allowed, seen)
 }
 
 // cleanReason holds a reason to its length and blanks one that names a

@@ -128,7 +128,7 @@ func (p *Profile) weigh(now time.Time) {
 	}
 	p.scale = taste.NewScale(ratings)
 	for _, e := range p.rec.Entries {
-		if e.ID == "" || !e.Touched() {
+		if e.ID == "" || !e.Evidence() {
 			continue
 		}
 		if _, dup := p.st[e.ID]; dup {
@@ -496,7 +496,7 @@ func (p *Profile) Score(id string) recommend.Scored {
 		}
 		near = append(near, score.Near{Likeness: l, Weight: st.w.Weight, Confidence: st.w.Lasting})
 	}
-	s = score.Compute(near, score.Community(t.Rating, t.Votes))
+	s = score.Lift(score.Compute(near, score.Community(t.Rating, t.Votes)), p.likes(t), p.youth(t))
 	p.mu.Lock()
 	p.scores[id] = s
 	p.mu.Unlock()
@@ -539,7 +539,7 @@ func (p *Profile) Candidates(section string, kind recommend.Kind) []string {
 		if !p.rec.Access.Plays(t.Kind, t.Section, t.Certification) {
 			continue
 		}
-		if p.RuledOut(t.ID) {
+		if p.RuledOut(t.ID) || p.Avoided(t) {
 			continue
 		}
 		c = append(c, t.ID)

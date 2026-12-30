@@ -22,6 +22,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 
+	"github.com/mediactl/clustarr/pkg/recommend"
 	"github.com/mediactl/clustarr/pkg/recommend/score"
 )
 
@@ -171,4 +172,22 @@ func TestRuledOut(t *testing.T) {
 		})
 	}
 	assert.False(t, score.RuledOut("c", like(map[string]float64{"d": 1}), nil, []string{"s1"}), "no dislikes")
+}
+
+func TestLiftAddsToTheSteadiedScoreOnly(t *testing.T) {
+	in := recommend.Scored{Score: 7, Confidence: 0.5, Affinity: 2, Steadied: 7.5}
+	for _, tt := range []struct {
+		liked, youth bool
+		want         float64
+	}{
+		{false, false, 7.5},
+		{true, false, 7.5 + score.LikeLift},
+		{false, true, 7.5 + score.YouthLift},
+		{true, true, 7.5 + score.LikeLift + score.YouthLift},
+	} {
+		got := score.Lift(in, tt.liked, tt.youth)
+		assert.InDelta(t, tt.want, got.Steadied, 1e-9)
+		got.Steadied = in.Steadied
+		assert.Equal(t, in, got, "only the steadied score moves")
+	}
 }

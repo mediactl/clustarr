@@ -34,8 +34,7 @@ import (
 func Thin(p *profile.Profile) bool { return window.Thin(p) }
 
 // runThin is a collection's turn for a thin person: no request is made to
-// the model. The shelf is the row's own window in its order (the library's
-// best rated and newest), cut to the limit, with no reason and no basis;
+// the model. The shelf is the row's own window in its order (reasoned titles only), cut to the limit, with no reason and no basis;
 // every title is verified as a model's pick is. The notes the person has
 // are dropped, having been written from nothing, and none is added.
 func (c *Case) runThin(ctx context.Context) error {
@@ -57,7 +56,7 @@ func (c *Case) runThin(ctx context.Context) error {
 		if len(picks) >= c.d.Limit {
 			break
 		}
-		t, ok := c.verifyTitle(e.ID, allowed, seen)
+		t, ok := c.verifyTop(e.ID, allowed, seen)
 		if !ok {
 			continue
 		}
