@@ -78,7 +78,8 @@ clustarr has:
      2026-12-08), a list a release may change. A request goes to the mirror that answered
      last, then to each of the others: a timeout, a refusal, a challenge, a server error or
      a page that is not the site's own moves on.
-   - **Dead and seized domains are known and never asked by default**
+   - **Dead and seized domains are known and never asked by default** (removed by the
+     amendment of 2026-12-30, below: the list went with the addresses)
      (`libgen.RetiredDomains`): the shelf.xh family and its download hosts, parked
      domains, and the domains taken from the project. A seized domain serves whatever its
      holder chooses; it is not a mirror.
@@ -176,7 +177,8 @@ person configures them, and the tree holds no address of the site. This replaces
   or fails, leaves it. So a mirror outlives the base URL that named it, and a new manager
   that finds the base URL down asks what the status kept. The cost: a site that drops the
   line from its page is asked on the last list read, until the spec names its mirrors.
-- **`libgen.RetiredDomains` is unchanged**: known, and still asked by nothing.
+- **`libgen.RetiredDomains` is unchanged**: known, and still asked by nothing. (Removed
+  by the amendment of 2026-12-30, below.)
 - **Guard tests:** `pkg/libgen/mirrors_test.go` (the home page as served on 2026-12-29,
   its hosts replaced one for one, `test/data/libgen/home.html`; a client with no mirror
   asks no one), `TestLibgenMirrors` and `TestLibgenFoundMirrors` (`app/indexer/clients`),
@@ -186,3 +188,28 @@ person configures them, and the tree holds no address of the site. This replaces
   (`IndexerState.mirrors`) and no page of the ui shows it yet
   (`kubectl get indexer <name> -o jsonpath='{.status.mirrors}'`). The Indexer CRD has a
   new status field, so it is applied before a manager built from this is rolled.
+
+## Amendment, 2026-12-30: the site's addresses are placeholders, here and in the history
+
+Owner, 2026-12-29, after the first history rewrite left them in place: "Re-perform the
+history rewrite with the libgen changes". The amendment above took the addresses out of
+what a release does; this one takes them out of what the repository says.
+
+- **No address of the site is written anywhere in the tree or its history**: not in a
+  record, a comment, a test or a saved page. `shelf.x?` stands for the site's name under
+  one top-level domain, one letter a domain and the same letter everywhere (`shelf.xa` is
+  the mirror this record called the family's first, `shelf.xh` the older family that went
+  dark in December 2024); `shelfexample.onion` for its onion address. `site-a.example` to
+  `site-n.example` stand for the other hosts the site's pages link: its former download
+  hosts and the other libraries and trackers in its menus. The feature keeps its name: a
+  person who wants the indexer types the address, as the amendment above decided.
+- **The saved pages under `test/data/libgen/` are the pages as served with the hosts
+  replaced**, one for one, so every parser test reads what it read before. Hosts of public
+  reference sites the pages link (library catalogues, a wiki, a CDN) are as they were.
+- **`libgen.RetiredDomains` and `libgen.Retired` are removed.** A list of the site's dead
+  domains is a list of its addresses, nothing in the tree ever asked it, and a list of
+  placeholders can refuse nothing. A dead domain is passed over as any mirror that does
+  not answer is; a seized one is refused by the check that a page is the site's own. In
+  the history the list reads as placeholders.
+- **The history was rewritten a second time for it**, with the first rewrite's rules and
+  these together (`docs/claude/gotchas.md`, "Every commit id changed on 2026-12-30").

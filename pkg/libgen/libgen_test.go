@@ -162,11 +162,11 @@ func TestDownloadLinkPatternFindsTheKeyedAddress(t *testing.T) {
 	assert.Equal(t, "https://shelf.xa/ads.php?md5="+md5, DownloadPage("https://shelf.xa", strings.ToUpper(md5)))
 }
 
-func TestNormalizeMirrorAndRetired(t *testing.T) {
+func TestNormalizeMirror(t *testing.T) {
 	for in, want := range map[string]string{
 		"shelf.xa":                    "https://shelf.xa",
 		"https://shelf.xc/":           "https://shelf.xc",
-		"http://localhost:8080/x.php":  "http://localhost:8080",
+		"http://localhost:8080/x.php": "http://localhost:8080",
 		" https://shelf.xb/index.php": "https://shelf.xb", //nolint:gocritic // the leading space is the case: a pasted address is trimmed
 	} {
 		got, err := NormalizeMirror(in)
@@ -175,9 +175,6 @@ func TestNormalizeMirrorAndRetired(t *testing.T) {
 	}
 	_, err := NormalizeMirror("ftp://shelf.xa")
 	require.Error(t, err)
-	assert.True(t, Retired("https://site-j.example"))
-	assert.True(t, Retired("download.site-j.example"))
-	assert.False(t, Retired("shelf.xa"))
 }
 
 // site serves the fixtures as a mirror does.

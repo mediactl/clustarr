@@ -1286,8 +1286,12 @@ Found and fixed, each with a test that fails without it:
     not read. A found mirror is only ever the base URL's own name under
     another top-level domain, over https (`libgen.Alternative`), so a page
     cannot send the client to an address or another site. A probe that
-    reads no list leaves the one kept. `libgen.DefaultMirrors` is gone;
-    `libgen.RetiredDomains` is unchanged: known, asked by nothing. A mirror
+    reads no list leaves the one kept. `libgen.DefaultMirrors` is gone, and
+    so is `libgen.RetiredDomains` (2026-12-30, ADR-0031's second amendment):
+    no address of the site is written in the tree or its history, and the
+    records, tests and saved pages name its hosts by placeholders
+    (`shelf.x?` for the site under one top-level domain, `site-?.example`
+    for the other hosts its pages link). A mirror
     that times out, refuses, challenges or serves another site's page is
     passed over; the one that answered last is asked first.
   - **A release** is one file: GUID `md5:<md5>`, link the first mirror's

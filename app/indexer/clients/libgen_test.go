@@ -483,12 +483,12 @@ func TestApplyRateLimitPacesEveryLibgenMirror(t *testing.T) {
 
 	// A mirror the site named is paced as one the spec names.
 	found := indexv1alpha1.IndexerSpec{
-		BaseURL: "https://shelf.xc", Libgen: &indexv1alpha1.LibgenSpec{}, RequestDelay: &metav1.Duration{},
+		BaseURL: "https://shelf.xd", Libgen: &indexv1alpha1.LibgenSpec{}, RequestDelay: &metav1.Duration{},
 	}
-	assert.True(t, lim.Allow("shelf.xa"))
-	assert.False(t, lim.Allow("shelf.xa"), "before the Indexer's pace is written")
-	idxclients.ApplyRateLimit(found, []string{"https://shelf.xa"}, nil, lim, 0)
+	assert.True(t, lim.Allow("shelf.xe"))
+	assert.False(t, lim.Allow("shelf.xe"), "before the Indexer's pace is written")
+	idxclients.ApplyRateLimit(found, []string{"https://shelf.xe"}, nil, lim, 0)
 	for i := range 3 {
-		assert.True(t, lim.Allow("shelf.xa"), "request %d", i)
+		assert.True(t, lim.Allow("shelf.xe"), "request %d", i)
 	}
 }

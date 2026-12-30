@@ -16,7 +16,7 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
 // Package libgen is a client of the Library Genesis catalogue as the family
-// of sites that outlived the shelf.xh one serves it (ADR-0031): a file
+// of sites that outlived the first one serves it (ADR-0031): a file
 // search over the site's own search page and JSON interface, and the
 // address of a file's download page on each mirror.
 //
@@ -35,12 +35,6 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 // others in order: a timeout, a refusal, a challenge, a server error or a
 // page that is not the site's own moves on to the next ([ErrUnavailable]
 // when none is left).
-//
-// [RetiredDomains] are the domains this client must not be pointed at
-// without thought: the older shelf.xh family
-// (shelf.xh, shelf.xi, shelf.xj) and its download hosts, dead since
-// December 2024, and the domains taken from the project since, which now
-// answer for whoever holds them.
 //
 // # What it reads
 //
@@ -71,18 +65,6 @@ import (
 
 	"github.com/mediactl/clustarr/pkg/redact"
 )
-
-// RetiredDomains are the Library Genesis domains that no longer serve the
-// catalogue: dead, parked, or taken from the project.
-var RetiredDomains = []string{
-	// The shelf.xh family and its download hosts: unreachable since
-	// December 2024.
-	"shelf.xh", "shelf.xi", "shelf.xj", "shelf.xg", "shelf.xk", "shelf.xz",
-	// Parked.
-	"shelf.xf",
-	// Taken from the project: they answer for whoever holds them now.
-	"site-j.example", "shelf.xl", "shelf.xm", "site-k.example",
-}
 
 // Topic is one collection of the catalogue.
 type Topic string
@@ -220,26 +202,6 @@ func NormalizeMirror(raw string) (string, error) {
 		return "", fmt.Errorf("libgen: mirror %q is not http or https", raw)
 	}
 	return u.Scheme + "://" + strings.ToLower(u.Host), nil
-}
-
-// Retired reports whether mirror's host is one of RetiredDomains or under
-// one.
-func Retired(mirror string) bool {
-	origin, err := NormalizeMirror(mirror)
-	if err != nil {
-		return false
-	}
-	u, err := url.Parse(origin)
-	if err != nil {
-		return false
-	}
-	host := u.Hostname()
-	for _, d := range RetiredDomains {
-		if host == d || strings.HasSuffix(host, "."+d) {
-			return true
-		}
-	}
-	return false
 }
 
 // each asks every mirror in turn for path (with its query) and hands the
