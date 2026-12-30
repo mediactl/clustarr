@@ -2151,7 +2151,10 @@ PlexSharing was patched to `adopt: true` at 00:10Z and three
 PlexCollections that say everyone were declared at 00:12Z, one each for
 Movies, TV Shows and Anime (`limit: 20`, `rows: 3`, "Recommended … for
 {name}", on the library's Recommended tab for the owner and on Home for
-everyone else).
+everyone else). Since 2026-12-30 02:48Z the three, and the owner's Movies
+collection declared by hand, say `visibility.home: true` as well, and the
+owner's rows are on the owner's Home (owner, 2026-12-29: "Patch the four";
+the status record has what was read).
 
 - **Adoption.** Two PlexUsers labelled `adopted` within 10 s, for the two
   members of the Home nobody had declared. One is Synced, and its share

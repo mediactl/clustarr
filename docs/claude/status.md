@@ -1422,6 +1422,43 @@ stand at 13.0.
 The why page was read in a browser against the live data service for the
 owner's shows (rows, bases, sources in words, notes, recent turns, wants);
 the season wording was its one fault.
+**The owner's rows were off the owner's Home, and are on it (2026-12-30).**
+Owner: "Determine why recommendations are turned off for the owner user's
+Plex account", then "Patch the four as well as update the terraform code
+(but do not plan/apply)". Nothing in the recommender was off: the owner's
+turn of 00:10Z had written its picks and their six collections read Synced.
+What was off was Plex's Home switch, the one for the owner's own Home
+(`visibility.home`), on each of the six, because the declarations said
+`home: false`: `recommended-for-appkins` (Movies, declared by hand on
+2026-12-16 for the library's Recommended tab alone) and the three that say
+everyone (2026-12-17, "on the library's Recommended tab for the owner and
+on Home for everyone else"). Neither was the owner's word, and the design's
+§5.10 has the owner's rows on the owner's Home. The keeper gives the
+owner's collection its declaration's visibility whole and anybody else's
+`friendsHome` alone (`personSpec`), and a row takes its collection's, so
+one field on four resources decided it. The four were patched to
+`visibility.home: true` by kubectl at 02:48Z. The keeper carried it to the
+owner's five collections of the two declarations inside four minutes,
+cluster-plex wrote it ("put back what Plex held differently: visibility"),
+and Plex's own `/hubs/sections/<n>/manage`, read with the owner's token at
+02:54Z, has Home on for the six (Movies one, TV Shows two, Anime three) and
+for no other person's recommended row. Not read: the owner's Home in a Plex
+client. The six stand at the end of each library's hub order, after the
+rows its PlexHubLayout declares, since no layout names them.
+**In Terraform, not planned and not applied:** cluster-bootstrap `bbb9d02`
+(local) gives the module the kind `plexcollections` and declares the four
+in `clustarr/resources.yaml` as talos holds them. A reconciling
+ClusterResourceSet patches from the live object to the declared one
+(`client.MergeFrom(current)`, cluster-api 1.15,
+`clusterresourceset_scope.go`), so **what a declaration leaves out is
+removed at every re-apply of the set**. The hand-declared collection
+therefore declares the label the manager gives it (`Clustarr-rec-<account>`;
+`labelDeclared` leaves a label that is there alone); its members are not
+declared and are removed until the keeper's next pass, and Plex keeps its
+items meanwhile (cluster-plex's `syncMembers` never empties a collection);
+and each of the four loses cluster-plex's finalizer until cluster-plex's
+next apply. A server dry run of that patch was admitted for the four and
+changed no declared field; `terraform validate` passes.
 
 **A member of the owner's Plex Home with no share (2026-12-29, built,
 proven on kind and live on talos).** Owner: "Determine why new managed user
