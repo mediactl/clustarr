@@ -1539,9 +1539,23 @@ PlexCollection of a title in a library (`firstHolder` in
 `pkg/plex/collections/controller.go`; `find` adopts by title): with one
 title for everyone, every person's collection but the oldest of a library
 would read Conflict and change nothing in Plex, which is what `rowTitle`
-puts a row's owner in its title to avoid (talos, 2026-12-17). It needs
-cluster-plex to tell the recommender's collections apart by something other
-than their title first; put to the owner.
+puts a row's owner in its title to avoid (talos, 2026-12-17). Put to the
+owner, who said "Check Plex first, then build". **Checked, and it cannot be
+done with the collections as they are: the rule is Plex's.** On the shared
+rig's unclaimed PMS 1.43.5.11079, in a throwaway library of four matched
+films, two normal collections made under one title came back as two rating
+keys over one list of members (each listed the other's films), and a rename
+to a title another holds was a 409. One title for everyone would make every
+person's picks one list. Nothing was built for it, the three `everyone`
+declarations keep `{name}` in their titles, and they must (never patch it
+out). cluster-plex `d516c1c` keeps the check as a live test
+(`TestLiveANormalCollectionIsItsTitle`, run only with
+`CLUSTERPLEX_TEST_PMS_URL`) and says so beside its one-holder rule. What
+does stay apart: two smart collections of one title, and a smart filter
+may name films by a comma list of guids; Plex shows those in its own sort
+order, not the recommender's ranking. A recommended collection as a filter
+and not as members is a different design; the owner's to decide, not built.
+The rig was left as found (the library deleted, its files removed).
 
 **A member of the owner's Plex Home with no share (2026-12-29, built,
 proven on kind and live on talos).** Owner: "Determine why new managed user

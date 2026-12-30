@@ -205,11 +205,18 @@ keeps a collection a person and a row, and they come and go with every
 turn; an entry a collection would be dozens of entries that are wrong by
 the next day. cluster-plex's half is its design's §8.
 
-**The titles in Plex are open.** The owner, asked on 2026-12-30, also
-wants each person's own collection to read "Recommended Movies" in Plex.
-Not done: cluster-plex keeps one PlexCollection of a title in a library, so
-one title for everyone would leave every person's but the oldest in
-Conflict (`docs/claude/status.md` has it).
+**The titles in Plex stay as they are.** The owner, asked on 2026-12-30,
+also wanted each person's own collection to read "Recommended Movies" in
+Plex, and, told that cluster-plex keeps one PlexCollection of a title in a
+library, said "Check Plex first, then build". The check (a real PMS
+1.43.5; cluster-plex's `TestLiveANormalCollectionIsItsTitle`) found the
+rule is Plex's: two normal collections of one title in a library share one
+list of members, and a rename to a held title is refused. So a declaration
+for `everyone` keeps `{name}` in its title, and the one name a library's
+recommendations have in common is this row's on the Hubs page. Two smart
+collections of one title do stay apart, at the cost of the ranking (Plex
+sorts a filter's films itself); that would be another kind of recommended
+collection and was not built (`docs/claude/status.md` has the check).
 
 **How "a combined Hub" was read.** Plex has no hub that holds other hubs: a
 hub is one collection's row. So the combined hub is one entry in the layout
