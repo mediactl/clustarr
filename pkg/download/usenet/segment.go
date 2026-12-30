@@ -1042,8 +1042,11 @@ func (j *job) runBatch(ctx context.Context, targets []*os.File, b batch) error {
 	}
 	if j.noteAnswers(server, asked, refused) {
 		// The server does not hold the post: the transfer leaves it, and
-		// the gate judges what the next one answers.
-		return j.leaveServer(ctx, server)
+		// the gate judges what the next one answers. A leave that forgot
+		// the judgement (leave.go) left no server: the gate judges now.
+		if err := j.leaveServer(ctx, server); err != nil || j.lacks(server) {
+			return err
+		}
 	}
 	err = j.healthGate(ctx)
 	if errors.Is(err, errTurnLost) {

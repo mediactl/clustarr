@@ -710,12 +710,15 @@ type job struct {
 	// lacking are the primaries this transfer found not to hold its post,
 	// askedOn and refusedOn what its workers asked each for and were
 	// refused, and requeue the articles a server it left refused, which the
-	// next primary is asked for (leave.go). Guarded by mu; none is kept in
-	// the manifest.
-	lacking   map[string]bool
-	askedOn   map[string]int
-	refusedOn map[string]int
-	requeue   []seg
+	// next primary is asked for (leave.go). leaveSpent is the judgement
+	// forgotten for good: every primary was left and the transfer had
+	// fetched more than it was refused. Guarded by mu; none is kept in the
+	// manifest, so a restart judges again, once.
+	lacking    map[string]bool
+	askedOn    map[string]int
+	refusedOn  map[string]int
+	requeue    []seg
+	leaveSpent bool
 
 	paused atomic.Bool
 	rate   rateMeter

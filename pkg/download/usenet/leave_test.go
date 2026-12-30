@@ -19,6 +19,8 @@ package usenet
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -117,6 +119,87 @@ func TestATransferLeavesAPrimaryThatDoesNotHoldThePost(t *testing.T) {
 		require.Equal(t, download.StatusCompleted, it.Status, "message: %s", it.Message)
 		assert.Equal(t, 48, backup.servedTotal(), "the backup fills the head")
 		assert.Equal(t, parts-48, first.servedTotal()+second.servedTotal())
+	})
+	t.Run("a resumed post whose tail is on no server ends", func(t *testing.T) {
+		// talos, 2026-12-30: two downloads resumed by the engine's restart
+		// had fetched most of their post before its tail was taken down.
+		// Each primary refused all it was asked and was left; with the last
+		// left and more fetched than refused, the judgement was forgotten,
+		// the refused articles waited for a next round, and that round left
+		// every primary again. Neither ended in 18 hours: 135 connections
+		// held at 0 B/s, every other download waiting for one.
+		// A tail of thousands, on as many connections as talos gives a
+		// transfer: after the judgement is forgotten, more than a sample's
+		// worth of refused articles still waits for the next round.
+		const parts, head = 6000, 4000
+		first, second, third, backup := newStubServer(t), newStubServer(t), newStubServer(t), newStubServer(t)
+		payloads := make([][]byte, parts)
+		for i := range payloads {
+			payloads[i] = partPayload(byte(i+1), 64)
+		}
+		// With par2 enough for the tail, as a release on talos has: the
+		// health floor is what ends it, not a set that could never repair.
+		recovery := make([][]byte, parts-head+parts/10)
+		for i := range recovery {
+			recovery[i] = partPayload(byte(i+7), 64)
+		}
+		nzb := buildNZB(t, first, "Tailless", []fileSpec{
+			{name: "episode.mkv", parts: payloads},
+			{name: "episode.par2", parts: [][]byte{partPayload(3, 64)}},
+			{name: "episode.vol000+2600.par2", parts: recovery},
+		})
+		second.mirror(first)
+		third.mirror(first)
+		backup.mirror(first)
+		tail := make([]int, 0, parts-head)
+		for i := head; i < parts; i++ {
+			tail = append(tail, i)
+		}
+		refuseParts(tail, first, second, third, backup)
+		bp := backup.provider("bonus", 2, 4)
+		bp.Backup = true
+		root := t.TempDir()
+		cfg := Config{
+			// Three primaries, as talos has (frugal, newsdemon, easynews).
+			Providers: []Provider{first.provider("first", 20, 1), second.provider("second", 20, 2), third.provider("third", 20, 3), bp},
+			Ledger:    NewLocalLedger(), HealthAction: downloadv1alpha1.HealthActionDelete,
+			ScratchDir: filepath.Join(root, "scratch"), DataDir: filepath.Join(root, "data"),
+			ArticleRetryDelay: -1,
+		}
+
+		seed, err := New(cfg)
+		require.NoError(t, err)
+		parsed, err := parseNZB(nzb, defaultMaxNZBBytes)
+		require.NoError(t, err)
+		dir := filepath.Join(cfg.ScratchDir, "default", parsed.ID)
+		require.NoError(t, os.MkdirAll(dir, 0o755))
+		require.NoError(t, os.WriteFile(filepath.Join(dir, nzbName), nzb, 0o644))
+		j := seed.(*Client).newJob(parsed.ID, "Tailless", "default", dir, parsed)
+		j.status = download.StatusDownloading
+		// The head and the par2 are on disk from before the restart: all the
+		// resumed transfer has left to ask for is the tail no server holds.
+		for i := range head {
+			j.done[0].set(i)
+		}
+		for fi := 1; fi < len(parsed.Files); fi++ {
+			for si := range parsed.Files[fi].Segments {
+				j.done[fi].set(si)
+			}
+		}
+		require.NoError(t, j.checkpoint())
+		require.NoError(t, seed.Close())
+
+		resumed, err := New(cfg)
+		require.NoError(t, err)
+		t.Cleanup(func() { _ = resumed.Close() })
+		it := waitForTerminal(t, resumed, parsed.ID)
+		require.Equal(t, download.StatusFailed, it.Status, "message: %s", it.Message)
+		assert.Equal(t, commonv1alpha1.DownloadFailureMissingArticles, it.FailureReason)
+		// Each server is asked for the tail about once more after its
+		// sample (the retry, the chase), not round after round.
+		for name, s := range map[string]*stubServer{"first": first, "second": second, "third": third, "backup": backup} {
+			assert.LessOrEqual(t, s.askedTotal(), 2*(parts-head), "%s was asked for %d articles of a %d-article tail", name, s.askedTotal(), parts-head)
+		}
 	})
 	t.Run("a primary that holds the post with holes is not left for them", func(t *testing.T) {
 		// One article in twenty: far under the half that says the post is

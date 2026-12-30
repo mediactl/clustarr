@@ -49,6 +49,17 @@ import (
 // in the time three samples take. When it has fetched more than that, the
 // post is there with holes: the judgement is forgotten and the failures are
 // the chase's and the health floor's, as before.
+//
+// Forgotten for the rest of the job, and what waited for a next primary is
+// failed (owner, 2026-12-30: "determine what's happening with the usenet
+// engine"). The judgement was only reset: two downloads the engine's
+// restart resumed on talos had fetched most of their post before its tail
+// was taken down, so all they had left to ask for was refused everywhere.
+// The next batch's sample left a primary again, the leave moved the
+// failures back into the requeue where the health floor does not count
+// them, and the round of requeued articles never emptied. Neither ended in
+// 18 hours, holding 135 connections at 0 B/s while every other download
+// waited for one.
 
 // lackSample is how many articles a transfer's workers have asked a primary
 // for before the share it refused says the post is not there.
@@ -95,7 +106,7 @@ func (j *job) holdingPrimaries() []string {
 func (j *job) noteAnswers(server string, asked, refused int) bool {
 	j.mu.Lock()
 	defer j.mu.Unlock()
-	if asked == 0 || j.healthOverride || j.lacking[server] {
+	if asked == 0 || j.healthOverride || j.leaveSpent || j.lacking[server] {
 		return false
 	}
 	if j.askedOn == nil {
@@ -206,10 +217,20 @@ func (j *job) leaveServer(ctx context.Context, server string) error {
 			refused, asked, server, fetched, j.nzb.TotalSegments), last)
 	}
 	// More was fetched than refused: the post is on the primaries, with
-	// holes. The judgement is forgotten (holdingPrimaries takes any of them
-	// again), and the failures stand for the chase and the health floor.
+	// holes. The judgement is forgotten for the rest of the job
+	// (holdingPrimaries takes any of them again), and the failures stand for
+	// the chase and the health floor: what waited for a next primary has
+	// been refused by every one, so it fails now rather than in another
+	// round.
 	j.mu.Lock()
 	j.lacking, j.askedOn, j.refusedOn = nil, nil, nil
+	j.leaveSpent = true
+	for _, sg := range j.requeue {
+		if !j.done[sg.fi].has(sg.si) {
+			j.failedSegs[sg.fi].set(sg.si)
+		}
+	}
+	j.requeue = nil
 	j.mu.Unlock()
 	return nil
 }
