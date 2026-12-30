@@ -37,7 +37,11 @@ func TestFieldManagersAreTheOnesTheSpecLists(t *testing.T) {
 	// controller (custom guides, 2026-11-10), catalog-recommend the
 	// recommendations' collections, catalog-recommend-rows their rows,
 	// catalog-recommend-people each person's collection of one that says
-	// everyone, and import-collection an import list's (2026-12-16).
+	// everyone, and import-collection an import list's (2026-12-16);
+	// clustarr-postgres is `manager postgres declare`, which applies the
+	// CloudNativePG objects of an install's declaration, and
+	// clustarr-postgres-adopted the attributes a role it adopts had
+	// (ADR-0033, 2026-12-30).
 	want := []string{
 		"catalog", "catalog-series", "catalog-worker",
 		"catalog-metadata", "catalog-grab", "catalog-fanout",
@@ -50,6 +54,7 @@ func TestFieldManagersAreTheOnesTheSpecLists(t *testing.T) {
 		"caption",
 		"clustarr-dlq-projector", "clustarr-ui", "clustarr-autoscale",
 		"clustarr-livetv", "clustarr-livetv-channel", "clustarr-livetv-endpoint", "clustarr-livetv-lineup",
+		"clustarr-postgres", "clustarr-postgres-adopted",
 	}
 	got := FieldManagers()
 	if len(got) != len(want) {

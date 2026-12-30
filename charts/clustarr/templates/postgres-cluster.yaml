@@ -34,23 +34,14 @@ DSN under key "uri" -- what templates/deployments.yaml's agent-index env reads
 by default (postgres.existingSecret overrides the Secret name for a Postgres
 CNPG did not create).
 */}}
-{{- /* The Cluster is rendered for the library store (ADR-0024), which every
-       install has, and holds the release index too when postgres.enabled
-       puts it there. library.cluster=false leaves it out for an install
-       whose library is an outside Postgres and whose index is SQLite. */}}
-{{- if or .Values.postgres.enabled .Values.library.cluster }}
-apiVersion: postgresql.cnpg.io/v1
-kind: Cluster
-metadata:
-  name: {{ include "clustarr.fullname" . }}-postgres
-  labels:
-    {{- include "clustarr.labels" . | nindent 4 }}
-    app.kubernetes.io/component: postgres
-  annotations:
-    # Keep the database when the release goes away, exactly like pvc.yaml's
-    # /data claim -- deleting a Postgres-backed release index should take
-    # more than `helm uninstall`.
-    helm.sh/resource-policy: keep
+{{/*
+clustarr.postgresClusterSpec is that Cluster's spec, from postgres.cluster:
+what this file renders as an object, and what templates/postgres-declaration.yaml
+hands the manager to declare when postgres.cnpg.enabled (ADR-0033). One
+definition, so the Cluster the manager declares is the one the chart
+rendered before it.
+*/}}
+{{- define "clustarr.postgresClusterSpec" -}}
 {{- $sizing := dict "placement" .Values.postgres.cluster.placement }}
 {{- if hasKey .Values.postgres.cluster "instances" }}{{ $_ := set $sizing "replicas" .Values.postgres.cluster.instances }}{{ end }}
 {{- $instances := include "clustarr.placementReplicas" (dict "root" $ "values" $sizing "component" "postgres.cluster" "default" 1) | int }}
@@ -78,52 +69,75 @@ metadata:
 {{- $_ := set $parameters "idle_in_transaction_session_timeout" (toString .) }}
 {{- end }}
 {{- end }}
-spec:
-  instances: {{ $instances }}
-  {{- with (.Values.postgres.cluster.primaryUpdateMethod | default (ternary "switchover" "" $replicated)) }}
-  primaryUpdateStrategy: unsupervised
-  primaryUpdateMethod: {{ . }}
+instances: {{ $instances }}
+{{- with (.Values.postgres.cluster.primaryUpdateMethod | default (ternary "switchover" "" $replicated)) }}
+primaryUpdateStrategy: unsupervised
+primaryUpdateMethod: {{ . }}
+{{- end }}
+{{- with (include "clustarr.cnpgAffinity" (dict "root" $ "values" .Values.postgres.cluster) | trim) }}
+{{- . | nindent 0 }}
+{{- end }}
+{{- if or $parameters (and $replicated $synchronous) }}
+postgresql:
+  {{- if and $replicated $synchronous }}
+  synchronous:
+    {{- toYaml $synchronous | nindent 4 }}
   {{- end }}
-  {{- with (include "clustarr.cnpgAffinity" (dict "root" $ "values" .Values.postgres.cluster) | trim) }}
-  {{- . | nindent 2 }}
-  {{- end }}
-  {{- if or $parameters (and $replicated $synchronous) }}
-  postgresql:
-    {{- if and $replicated $synchronous }}
-    synchronous:
-      {{- toYaml $synchronous | nindent 6 }}
-    {{- end }}
-    {{- with $parameters }}
-    parameters:
-      {{- range $k, $v := . }}
-      {{ $k }}: {{ $v | quote }}
-      {{- end }}
+  {{- with $parameters }}
+  parameters:
+    {{- range $k, $v := . }}
+    {{ $k }}: {{ $v | quote }}
     {{- end }}
   {{- end }}
-  {{- with .Values.postgres.cluster.resources }}
-  resources:
+{{- end }}
+{{- with .Values.postgres.cluster.resources }}
+resources:
+  {{- toYaml . | nindent 2 }}
+{{- end }}
+storage:
+  size: {{ .Values.postgres.cluster.storage.size | quote }}
+  {{- with .Values.postgres.cluster.storage.storageClass }}
+  storageClass: {{ . }}
+  {{- end }}
+{{- /* The roles the operator names, and the SeaweedFS filers' own
+       (templates/seaweedfs-filer-store.yaml): a Cluster that already
+       exists never runs bootstrap.initdb again, so the role and its
+       database are declared, not bootstrapped. */}}
+{{- $roles := .Values.postgres.cluster.managedRoles | default list }}
+{{- if .Values.seaweedfs.enabled }}
+{{- $roles = append $roles (include "clustarr.seaweedfsFilerRole" . | fromYaml) }}
+{{- end }}
+{{- with $roles }}
+managed:
+  roles:
     {{- toYaml . | nindent 4 }}
-  {{- end }}
-  storage:
-    size: {{ .Values.postgres.cluster.storage.size | quote }}
-    {{- with .Values.postgres.cluster.storage.storageClass }}
-    storageClass: {{ . }}
-    {{- end }}
-  {{- /* The roles the operator names, and the SeaweedFS filers' own
-         (templates/seaweedfs-filer-store.yaml): a Cluster that already
-         exists never runs bootstrap.initdb again, so the role and its
-         database are declared, not bootstrapped. */}}
-  {{- $roles := .Values.postgres.cluster.managedRoles | default list }}
-  {{- if .Values.seaweedfs.enabled }}
-  {{- $roles = append $roles (include "clustarr.seaweedfsFilerRole" . | fromYaml) }}
-  {{- end }}
-  {{- with $roles }}
-  managed:
-    roles:
-      {{- toYaml . | nindent 6 }}
-  {{- end }}
-  bootstrap:
-    initdb:
-      database: clustarr
-      owner: clustarr
+{{- end }}
+bootstrap:
+  initdb:
+    database: clustarr
+    owner: clustarr
+{{- end -}}
+
+{{- /* The Cluster is rendered for the library store (ADR-0024), which every
+       install has, and holds the release index too when postgres.enabled
+       puts it there. library.cluster=false leaves it out for an install
+       whose library is an outside Postgres and whose index is SQLite. */}}
+{{- /* With postgres.cnpg.enabled the manager declares it (ADR-0033,
+       templates/postgres-declaration.yaml) and this chart renders no
+       CloudNativePG object. */}}
+{{- if and (or .Values.postgres.enabled .Values.library.cluster) (not .Values.postgres.cnpg.enabled) }}
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: {{ include "clustarr.fullname" . }}-postgres
+  labels:
+    {{- include "clustarr.labels" . | nindent 4 }}
+    app.kubernetes.io/component: postgres
+  annotations:
+    # Keep the database when the release goes away, exactly like pvc.yaml's
+    # /data claim -- deleting a Postgres-backed release index should take
+    # more than `helm uninstall`.
+    helm.sh/resource-policy: keep
+spec:
+  {{- include "clustarr.postgresClusterSpec" . | trim | nindent 2 }}
 {{- end }}

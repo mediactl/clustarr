@@ -1,0 +1,199 @@
+{{/*
+The databases declared to CloudNativePG by the manager's binary, not by
+this chart (ADR-0033). With postgres.cnpg.enabled the chart renders no
+postgresql.cnpg.io object for the library store's Cluster: it renders the
+declaration below, a ConfigMap, and the manager's pod runs `manager
+postgres declare` on it before the manager starts
+(templates/deployments.yaml). With cluster-plex.postgres.cnpg.enabled the
+same holds for Plex's database, declared from a second file of the same
+ConfigMap by a second run in the same pod; cluster-plex itself touches no
+CloudNativePG object, and its bootstrap waits for the schemas and
+extensions instead of making them.
+
+A declaration is pkg/postgres/cnpg's: the Cluster's spec, every role as a
+DatabaseRole's spec, every database as a Database's spec (its schemas and
+extensions with it), what code needs of a database (needs), and the
+password Secrets to make when they are absent. To the manager's own the
+binary adds what its code needs -- its database, and the schemas its
+migrations write -- so this file holds only what an operator chooses.
+
+What that buys over a rendered Cluster:
+  - A first install that also installs the operator is one step. A rendered
+    Cluster is refused by the operator's webhook until the operator is up
+    (clustarr.validate); a declaration is offered again until it is taken.
+  - No password is drawn by a template. The filers' Secret was kept across
+    upgrades by `lookup`, which a `helm template` or a dry run cannot do;
+    the manager makes it once and never writes it again.
+  - Roles, databases, schemas and extensions are resources of their own,
+    which the manager waits on before it starts: a role its migration grants
+    to is there, or the pod says which is not.
+
+An install that moves to it keeps its databases, and nothing in them is
+changed by the move. The declaration names the Cluster and the filers'
+Database as this chart named them and gives them the spec it rendered
+(clustarr.postgresClusterSpec), so the manager's apply takes over the
+objects where they stand; they stay when the chart stops rendering them
+(helm.sh/resource-policy: keep). A database or role that was made with no
+object of its own -- by the Cluster's bootstrap, by the application's own
+statements, by hand -- is read from PostgreSQL first and gets an object
+that says what it already is (pkg/postgres/cnpg, Declaration.Settle).
+*/}}
+
+{{/*
+clustarr.declaredLabels are the labels on what a declaration makes: who it
+belongs to and nothing that changes with a chart version, so a new chart
+rewrites no Cluster's metadata.
+*/}}
+{{- define "clustarr.declaredLabels" -}}
+app.kubernetes.io/name: {{ include "clustarr.name" . }}
+app.kubernetes.io/instance: {{ .Release.Name }}
+app.kubernetes.io/part-of: clustarr
+{{- end -}}
+
+{{/*
+clustarr.declaration is one declaration as YAML. Call with (dict "root" $
+"name" <the Cluster's name> "component" <its component label> "spec" <its
+spec> "values" <the .cnpg values: cluster, roles, databases, needs,
+secrets> "databases" <databases of the chart's own> "needs" <needs of the
+chart's own> "secrets" <Secrets of the chart's own>).
+
+values.cluster is laid over spec key by key, a list replacing a list.
+values.roles and values.databases are specs; each is wrapped as the
+declaration's {spec: ...}.
+*/}}
+{{- define "clustarr.declaration" -}}
+{{- $values := .values | default dict -}}
+{{- $spec := mergeOverwrite (deepCopy .spec) (deepCopy ($values.cluster | default dict)) -}}
+{{- $roles := list -}}
+{{- range $values.roles -}}
+{{- $roles = append $roles (dict "spec" .) -}}
+{{- end -}}
+{{- $databases := .databases | default list -}}
+{{- range $values.databases -}}
+{{- $databases = append $databases (dict "spec" .) -}}
+{{- end -}}
+{{- $needs := concat (.needs | default list) ($values.needs | default list) -}}
+{{- $secrets := concat (.secrets | default list) ($values.secrets | default list) -}}
+{{- $declaration := dict
+      "labels" (include "clustarr.declaredLabels" .root | fromYaml)
+      "cluster" (dict
+        "metadata" (dict "name" .name "labels" (dict "app.kubernetes.io/component" .component))
+        "spec" $spec) -}}
+{{- with $roles }}{{ $_ := set $declaration "roles" . }}{{ end -}}
+{{- with $databases }}{{ $_ := set $declaration "databases" . }}{{ end -}}
+{{- with $needs }}{{ $_ := set $declaration "needs" . }}{{ end -}}
+{{- with $secrets }}{{ $_ := set $declaration "secrets" . }}{{ end -}}
+{{- toYaml $declaration -}}
+{{- end -}}
+
+{{/*
+clustarr.postgresDeclaration is the manager's: the library store's Cluster,
+and with SeaweedFS the filers' database and the Secret their role's
+password is in (templates/seaweedfs-filer-store.yaml says what they are;
+the role itself is in the Cluster's spec, as the chart always rendered it).
+*/}}
+{{- define "clustarr.postgresDeclaration" -}}
+{{- $fullname := include "clustarr.fullname" . -}}
+{{- $databases := list -}}
+{{- $secrets := list -}}
+{{- if .Values.seaweedfs.enabled -}}
+{{- $filer := dict "app.kubernetes.io/component" "seaweedfs-filer-store" -}}
+{{- $databases = append $databases (dict
+      "metadata" (dict "name" (printf "%s-seaweedfs" $fullname) "labels" $filer)
+      "spec" (dict "name" "seaweedfs" "owner" "seaweedfs" "databaseReclaimPolicy" "retain"
+                   "encoding" "UTF8" "localeCType" "C" "localeCollate" "C")) -}}
+{{- $secrets = append $secrets (dict "name" (include "clustarr.seaweedfsFilerSecret" .) "role" "seaweedfs" "labels" $filer) -}}
+{{- end -}}
+{{- include "clustarr.declaration" (dict "root" . "name" (printf "%s-postgres" $fullname) "component" "postgres"
+      "spec" (include "clustarr.postgresClusterSpec" . | trim | fromYaml) "values" .Values.postgres.cnpg
+      "databases" $databases "secrets" $secrets) -}}
+{{- end -}}
+
+{{/*
+clustarr.plexDatabaseDeclaration is Plex's database, as
+templates/plex-db.yaml rendered its Cluster, with what cluster-plex's code
+needs of it: the schema Plex's tables are in (cluster-plex.postgres.schema),
+the ones its fuzzy matching and its own tables are in, and the extensions
+its queries use (cluster-plex, pkg/plex/bootstrap). A need places only what
+is not there: a database cluster-plex made for itself keeps every schema
+and extension where it is.
+*/}}
+{{- define "clustarr.plexDatabaseDeclaration" -}}
+{{- $plex := index .Values "cluster-plex" -}}
+{{- $schema := dig "postgres" "schema" "plex" $plex -}}
+{{- $need := dict
+      "database" (dig "postgres" "database" "plex" $plex)
+      "owner" (dig "postgres" "user" "plex" $plex)
+      "schemas" (list $schema "plex_fuzzy" "clusterplex")
+      "extensions" (list
+        (dict "name" "pg_trgm" "schema" $schema)
+        (dict "name" "unaccent" "schema" $schema)
+        (dict "name" "fuzzystrmatch" "schema" "plex_fuzzy")) -}}
+{{- include "clustarr.declaration" (dict "root" . "name" (printf "%s-plex-db" .Release.Name) "component" "plex-db"
+      "spec" (include "clustarr.plexDatabaseSpec" . | trim | fromYaml) "values" .Values.plexDatabase.cnpg
+      "needs" (list $need)) -}}
+{{- end -}}
+
+{{- $own := and .Values.postgres.cnpg.enabled (or .Values.postgres.enabled .Values.library.cluster) }}
+{{- $plexs := and (index .Values "cluster-plex" "enabled") (include "clustarr.plexDatabaseDeclared" .) }}
+{{- if or $own $plexs }}
+{{- $fullname := include "clustarr.fullname" . }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $fullname }}-postgres-declaration
+  labels:
+    {{- include "clustarr.labels" . | nindent 4 }}
+    app.kubernetes.io/component: postgres
+data:
+  {{- if $own }}
+  postgres.yaml: |
+    {{- include "clustarr.postgresDeclaration" . | nindent 4 }}
+  {{- end }}
+  {{- if $plexs }}
+  plex-db.yaml: |
+    {{- include "clustarr.plexDatabaseDeclaration" . | nindent 4 }}
+  {{- end }}
+---
+# What `manager postgres declare` needs beyond the manager's own role: to
+# apply and read the three CloudNativePG resources of a declaration, and to
+# list the roles and databases already declared, in this namespace alone.
+# The Secrets it makes, and the one it reads a server's address from, are
+# within the manager's role already.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ $fullname }}-manager-postgres
+  labels:
+    {{- include "clustarr.labels" . | nindent 4 }}
+    app.kubernetes.io/component: manager
+rules:
+- apiGroups:
+  - postgresql.cnpg.io
+  resources:
+  - clusters
+  - databaseroles
+  - databases
+  verbs:
+  - create
+  - get
+  - list
+  - patch
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ $fullname }}-manager-postgres
+  labels:
+    {{- include "clustarr.labels" . | nindent 4 }}
+    app.kubernetes.io/component: manager
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ $fullname }}-manager-postgres
+subjects:
+- kind: ServiceAccount
+  name: {{ $fullname }}-manager
+  namespace: {{ .Release.Namespace }}
+{{- end }}

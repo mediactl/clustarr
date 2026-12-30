@@ -106,6 +106,7 @@ var Subsystems = []string{
 	"logging",
 	"maintenance.objectstores",
 	"manager",
+	"manager.postgres",
 	"markers",
 	"notify",
 	"onnx",

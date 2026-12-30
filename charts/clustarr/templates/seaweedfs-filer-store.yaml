@@ -41,7 +41,11 @@ passwordSecret:
   name: {{ include "clustarr.seaweedfsFilerSecret" . }}
 {{- end -}}
 
-{{- if and .Values.seaweedfs.enabled (or .Values.postgres.enabled .Values.library.cluster) }}
+{{- /* With postgres.cnpg.enabled the manager makes both (ADR-0033): the
+       Database as this one is written, under the same name, and the Secret
+       when there is none of its name
+       (templates/postgres-declaration.yaml). */}}
+{{- if and .Values.seaweedfs.enabled (or .Values.postgres.enabled .Values.library.cluster) (not .Values.postgres.cnpg.enabled) }}
 {{- $secret := include "clustarr.seaweedfsFilerSecret" . }}
 {{- $existing := lookup "v1" "Secret" .Release.Namespace $secret }}
 apiVersion: v1

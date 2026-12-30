@@ -353,6 +353,22 @@ const (
 	// IPTVChannel.status.lineup. A person's spec.name, group, logo, epg,
 	// language and category are never in its applies.
 	ManagerLiveTVLineup FieldManager = "clustarr-livetv-lineup"
+
+	// ManagerPostgres is `manager postgres declare` (ADR-0033): the
+	// CloudNativePG Cluster, DatabaseRole and Database resources of the
+	// install's own PostgreSQL, applied whole from the declaration file
+	// before the manager starts. It forces, which is how a Cluster the
+	// chart rendered before is taken over.
+	ManagerPostgres FieldManager = "clustarr-postgres"
+
+	// ManagerPostgresAdopted is the same command, once per role: a role
+	// PostgreSQL held with no DatabaseRole of its own gets one that states
+	// every attribute the role had, under this manager, before the
+	// declaration's own apply. CloudNativePG sets what a DatabaseRole
+	// leaves out to its default; these fields are what keeps an adopted
+	// role as it was, and ManagerPostgres never owns them unless the file
+	// states them.
+	ManagerPostgresAdopted FieldManager = "clustarr-postgres-adopted"
 )
 
 // DefaultFieldOwner is the field manager controller-runtime records for a
@@ -424,6 +440,8 @@ func FieldManagers() []FieldManager {
 		ManagerLiveTVChannel,
 		ManagerLiveTVEndpoint,
 		ManagerLiveTVLineup,
+		ManagerPostgres,
+		ManagerPostgresAdopted,
 	}
 }
 

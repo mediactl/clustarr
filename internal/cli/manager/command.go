@@ -286,6 +286,6 @@ func NewCommandWith(run RunFunc) *cobra.Command {
 		}
 		return run(cmd.Context(), o)
 	}
-	root.AddCommand(newLibraryCommand(), newPlexCommand())
+	root.AddCommand(newLibraryCommand(), newPlexCommand(), newPostgresCommand(lo, to))
 	return root
 }

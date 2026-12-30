@@ -37,6 +37,11 @@ const EnvDSN = "CLUSTARR_LIVETV_DSN"
 // migrationLock keeps two migrations from interleaving.
 const migrationLock = 0x6c69766574760a // "livetv"
 
+// PostgresSchema is the schema [Migrate] makes and keeps its tables in. It
+// is named for who declares it ahead of the migration (pkg/postgres/cnpg):
+// the statements below write it out.
+const PostgresSchema = "livetv"
+
 const ddl = `
 CREATE SCHEMA IF NOT EXISTS livetv;
 -- One row per provider and kind: what the rows of that kind were made from.

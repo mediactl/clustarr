@@ -691,6 +691,97 @@ postgres:
   # automatically for the "clustarr" database's "clustarr" owner role. Set
   # this to point the index agent at a Postgres CNPG did not create.
   existingSecret: ""
+  # The database declared by the manager, not rendered by this chart
+  # (ADR-0033). Off, the chart renders the Cluster above as a CloudNativePG
+  # object of the release. On, the chart renders none: it hands the manager
+  # a declaration -- the same Cluster, from postgres.cluster above, and what
+  # is listed here -- and the manager's pod applies it before the manager
+  # starts (`manager postgres declare`), then waits until CloudNativePG has
+  # made the primary, every role and every database. The manager adds its
+  # own database and the schemas its migrations write.
+  #
+  # A first install that also installs the operator (cloudnative-pg.enabled)
+  # is then one step: the declaration is offered again until the operator
+  # takes it.
+  #
+  # An install that turns this on keeps its databases, and nothing in them
+  # is changed by it. The declaration is laid over what is there:
+  #   - A Cluster, Database or DatabaseRole that exists already is the
+  #     object applied to, whoever made it (this chart, kubectl, Terraform)
+  #     and, for a database or role, whatever the object is called. The
+  #     objects the chart made stay when it stops rendering them.
+  #   - A database or role PostgreSQL holds with no object of its own (the
+  #     Cluster's bootstrap made it, or the application, or a person) gets
+  #     one. The manager reads the server first, by the address in the
+  #     Secret its own clients use: an adopted role's object records every
+  #     attribute the role has, so none goes back to a default; a schema or
+  #     extension the code needs that is there already stays where it is,
+  #     under the owner it has; and the object that adopts a database may
+  #     not declare it, or anything in it, absent.
+  # Nothing is ever deleted by a declaration; what is taken out of it stays
+  # where it is, in Kubernetes and in PostgreSQL.
+  cnpg:
+    enabled: false
+    # Any further field of the Cluster's spec (postgresql.cnpg.io/v1),
+    # verbatim, laid over what postgres.cluster produces key by key; a list
+    # here replaces the list. For what postgres.cluster has no key for:
+    #   cluster:
+    #     imageName: ghcr.io/cloudnative-pg/postgresql:18.6-system-trixie
+    #     backup: {...}
+    #     monitoring: {enablePodMonitor: true}
+    cluster: {}
+    # Roles, each the spec of a DatabaseRole (name, login, connectionLimit,
+    # inRoles, passwordSecret, ...) less its cluster. The library store's
+    # read-only role, with a password the manager makes:
+    #   roles:
+    #   - name: clustarr_ro
+    #     login: true
+    #     passwordSecret: {name: clustarr-postgres-ro}
+    #   secrets:
+    #   - {name: clustarr-postgres-ro, role: clustarr_ro, database: clustarr}
+    # and then library.readOnly: {role: clustarr_ro, existingSecret:
+    # clustarr-postgres-ro}. A role must not also be in
+    # postgres.cluster.managedRoles: the Cluster's own list wins, and the
+    # DatabaseRole is never applied.
+    roles: []
+    # Databases beside the manager's own, each the spec of a Database (name,
+    # owner, schemas, extensions, ...) less its cluster. What an entry
+    # states is done to the database: an extension given a schema is moved
+    # there, and one whose ensure is absent is dropped. An entry named
+    # clustarr adds to the manager's own database. An extension, as
+    # CloudNativePG's own example enables one:
+    #   databases:
+    #   - name: reports
+    #     owner: clustarr_ro
+    #     extensions:
+    #     - {name: bloom, ensure: present}
+    databases: []
+    # What code needs to find in a database, which is less than a spec: the
+    # database, the role that owns it, schemas and extensions. A schema or
+    # extension that is there meets the need where it is; only one that is
+    # missing is made, as written here. The manager's own need (its
+    # database, the schemas its migrations write) is added by the binary.
+    #   needs:
+    #   - database: clustarr
+    #     owner: clustarr
+    #     extensions:
+    #     - {name: pg_trgm, schema: public}
+    needs: []
+    # Password Secrets the manager makes when there is none of the name
+    # (kubernetes.io/basic-auth: username and password, which is what a
+    # role's passwordSecret reads). With a database, the Secret also holds
+    # host, port, dbname and uri, as the Cluster's own application Secret
+    # does. A Secret that is already there is never written, whoever made
+    # it: leave one out to bring your own.
+    secrets: []
+    # The declaring container's, in the manager's pod: it applies a few
+    # objects and polls.
+    resources:
+      requests:
+        cpu: 10m
+        memory: 32Mi
+      limits:
+        memory: 128Mi
 
 # Plex's library database, for cluster-plex below: a CloudNativePG Cluster
 # named <release>-plex-db (database and owner "plex"), rendered when
@@ -750,6 +841,16 @@ plexDatabase:
     work_mem: 16MB
     maintenance_work_mem: 128MB
     jit: "off"
+  # What is declared with this Cluster when the manager declares Plex's
+  # database (cluster-plex.postgres.cnpg.enabled, below; postgres.cnpg says
+  # what each key takes). The chart adds what cluster-plex's code needs: the
+  # plex database, its schemas and the extensions its queries use.
+  cnpg:
+    cluster: {}
+    roles: []
+    databases: []
+    needs: []
+    secrets: []
 
 # Plex (cluster-plex's chart, a dependency; its own values.yaml documents
 # every key). Each value below that names one of this release's resources is
@@ -765,6 +866,18 @@ cluster-plex:
     passwordSecret:
       name: '{{ .Release.Name }}-plex-db-app'
       key: password
+    # Plex's database declared by the manager, not rendered by this chart
+    # (ADR-0033, as postgres.cnpg is for the manager's own): set enabled,
+    # and templates/plex-db.yaml's Cluster becomes a declaration the
+    # manager's pod applies before the manager starts, with the schemas and
+    # extensions cluster-plex's code needs. cluster-plex reads the same
+    # switch: its bootstrap then waits for those schemas and extensions and
+    # creates none itself, and it touches no CloudNativePG object. Needs a
+    # cluster-plex chart that has postgres.cnpg.enabled (0.6.19 or later);
+    # an older one ignores the switch and creates what is missing itself,
+    # which the declaration then finds and leaves where it is.
+    cnpg:
+      enabled: false
   storage:
     media:
       # storage.data.existingClaim when you bring your own.

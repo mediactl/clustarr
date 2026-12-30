@@ -207,6 +207,58 @@ creates those at runtime, owned by the object that asked for them.
 {{- end }}
 {{- end }}
 {{- end }}
+{{- /* The databases declared by the manager (ADR-0033): `manager postgres
+       declare` runs first in the manager's pod, once for each declaration
+       templates/postgres-declaration.yaml renders, and ends when
+       CloudNativePG has made the Cluster's primary, the roles and the
+       databases. A Cluster that was there before is asked what it holds,
+       by the address in the Secret its clients use, so that what was made
+       without an object of its own is declared as it is. The manager's
+       own container then waits, as before, only for the Secret its
+       address is in. The declarations' checksum is on the pod, so a
+       change to one starts the manager again and is declared. */}}
+{{- $managerInit := list }}
+{{- $managerPodAnnotations := dict }}
+{{- $declared := list }}
+{{- if and .Values.postgres.cnpg.enabled (or .Values.postgres.enabled .Values.library.cluster) }}
+{{- $declared = append $declared (dict
+      "name" "postgres" "file" "postgres.yaml" "args" list
+      "secret" (default (printf "%s-postgres-app" $fullname) .Values.library.existingSecret)
+      "key" (default "uri" .Values.library.secretKey)
+      "sum" (include "clustarr.postgresDeclaration" .)) }}
+{{- end }}
+{{- if and (index .Values "cluster-plex" "enabled") (include "clustarr.plexDatabaseDeclared" .) }}
+{{- /* Plex's Cluster holds no database of the manager's: its file says
+       what cluster-plex needs of it. */}}
+{{- $declared = append $declared (dict
+      "name" "plex-db" "file" "plex-db.yaml" "args" (list "--database=")
+      "secret" (printf "%s-plex-db-app" .Release.Name) "key" "uri"
+      "sum" (include "clustarr.plexDatabaseDeclaration" .)) }}
+{{- end }}
+{{- if $declared }}
+{{- $managerVolumes = append $managerVolumes (dict "name" "postgres-declaration" "configMap" (dict "name" (printf "%s-postgres-declaration" $fullname))) }}
+{{- $sums := list }}
+{{- range $declared }}
+{{- $sums = append $sums .sum }}
+{{- $managerInit = append $managerInit (dict
+      "name" .name
+      "image" (include "clustarr.image" (dict "root" $ "which" "clustarr"))
+      "imagePullPolicy" $.Values.image.pullPolicy
+      "command" (list "/usr/bin/manager")
+      "args" (concat
+        (list "postgres" "declare" (printf "--file=/etc/clustarr-postgres/%s" .file)
+              (printf "--address-secret=%s" .secret) (printf "--address-key=%s" .key))
+        .args)
+      "env" (list (dict "name" "POD_NAMESPACE" "valueFrom" (dict "fieldRef" (dict "fieldPath" "metadata.namespace"))))
+      "resources" $.Values.postgres.cnpg.resources
+      "securityContext" $.Values.securityContext
+      "volumeMounts" (concat
+        (list (dict "name" "postgres-declaration" "mountPath" "/etc/clustarr-postgres" "readOnly" true)
+              (dict "name" "tmp" "mountPath" "/tmp"))
+        (include "clustarr.loggingMount" $ | fromYamlArray))) }}
+{{- end }}
+{{- $_ := set $managerPodAnnotations "checksum/postgres-declaration" (join "\n" $sums | sha256sum) }}
+{{- end }}
 {{- /* The library store (ADR-0024): the manager's address, and the roles it
        grants. */}}
 {{- $managerEnv = concat $managerEnv (include "clustarr.libraryEnv" (dict "root" $ "who" "manager") | fromYamlArray) }}
@@ -220,6 +272,7 @@ creates those at runtime, owned by the object that asked for them.
       "strategy" (dict "type" "RollingUpdate" "rollingUpdate" (ternary (dict "maxSurge" 0 "maxUnavailable" 1) (dict "maxSurge" 1 "maxUnavailable" 0) (eq (include "clustarr.onePerNode" (dict "root" $ "values" .Values.manager)) "true")))
       "grace" 85
       "extraPorts" $managerPorts "extraEnv" $managerEnv
+      "initContainers" $managerInit "podAnnotations" $managerPodAnnotations
       "extraVolumeMounts" $managerMounts "extraVolumes" $managerVolumes) }}
 {{- /* Every agent: grace is the longest AckWait it drains plus 25 s
        (spec §3.5.6); NODE_NAME feeds its presence report. */}}

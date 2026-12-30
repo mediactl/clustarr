@@ -180,7 +180,22 @@
             }
           }
         },
-        "existingSecret": { "type": "string" }
+        "existingSecret": { "type": "string" },
+        "cnpg": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["enabled"],
+          "description": "The database declared to CloudNativePG by the manager, not rendered by this chart (ADR-0033).",
+          "properties": {
+            "enabled": { "type": "boolean" },
+            "cluster": { "type": "object", "description": "Further fields of the Cluster's spec (postgresql.cnpg.io/v1), verbatim, laid over what the named keys produce; a list replaces the list." },
+            "roles": { "type": "array", "items": { "type": "object", "required": ["name"] }, "description": "Roles, each a DatabaseRole's spec less its cluster." },
+            "databases": { "type": "array", "items": { "type": "object", "required": ["name"] }, "description": "Databases, each a Database's spec less its cluster." },
+            "needs": { "type": "array", "items": { "$ref": "#/$defs/declaredNeed" }, "description": "What code needs to find in a database; places only what is not there yet." },
+            "secrets": { "type": "array", "items": { "$ref": "#/$defs/declaredSecret" }, "description": "Password Secrets made when there is none of the name; never written after." },
+            "resources": { "$ref": "#/$defs/resources", "description": "The declaring container's, in the manager's pod." }
+          }
+        }
       }
     },
     "cloudnative-pg": {
@@ -198,6 +213,18 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "cnpg": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "What is declared with Plex's Cluster when the manager declares Plex's database (cluster-plex.postgres.cnpg.enabled).",
+          "properties": {
+            "cluster": { "type": "object", "description": "Further fields of the Cluster's spec (postgresql.cnpg.io/v1), verbatim, laid over what the named keys produce; a list replaces the list." },
+            "roles": { "type": "array", "items": { "type": "object", "required": ["name"] }, "description": "Roles, each a DatabaseRole's spec less its cluster." },
+            "databases": { "type": "array", "items": { "type": "object", "required": ["name"] }, "description": "Databases, each a Database's spec less its cluster." },
+            "needs": { "type": "array", "items": { "$ref": "#/$defs/declaredNeed" }, "description": "What code needs to find in a database; places only what is not there yet." },
+            "secrets": { "type": "array", "items": { "$ref": "#/$defs/declaredSecret" }, "description": "Password Secrets made when there is none of the name; never written after." }
+          }
+        },
         "instances": { "type": "integer", "minimum": 1 },
         "placement": { "type": "string", "enum": ["controlPlane", "workers"], "description": "The placement profile this Cluster takes with placement.enabled (placement.profiles)." },
         "synchronous": {
@@ -825,6 +852,39 @@
   },
 
   "$defs": {
+    "declaredNeed": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["database", "owner"],
+      "properties": {
+        "database": { "type": "string", "minLength": 1 },
+        "owner": { "type": "string", "minLength": 1, "description": "The role the code connects as: the owner of what is made." },
+        "schemas": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+        "extensions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["name"],
+            "properties": {
+              "name": { "type": "string", "minLength": 1 },
+              "schema": { "type": "string", "description": "Where the extension is installed when it is not there yet." }
+            }
+          }
+        }
+      }
+    },
+    "declaredSecret": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "role"],
+      "properties": {
+        "name": { "type": "string", "minLength": 1 },
+        "role": { "type": "string", "minLength": 1 },
+        "database": { "type": "string", "description": "Adds host, port, dbname and uri for this database." },
+        "labels": { "type": "object", "additionalProperties": { "type": "string" } }
+      }
+    },
     "libraryRole": {
       "type": "object",
       "additionalProperties": false,

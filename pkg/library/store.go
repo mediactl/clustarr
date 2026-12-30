@@ -202,6 +202,11 @@ func (s *Store) Schemas() Schemas { return s.schemas }
 // starting together do not race the DDL.
 const migrationLock = 0x636c7573746172 // "clustar"
 
+// PostgresSchema is the schema a migration makes and keeps every table of
+// the store in. It is named for who declares it ahead of the migration
+// (pkg/postgres/cnpg): the statements below write it out.
+const PostgresSchema = "library"
+
 const baseDDL = `
 CREATE SCHEMA IF NOT EXISTS library;
 -- One row per kind: the kind's sequence, and the floor below which its
