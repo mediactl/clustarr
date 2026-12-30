@@ -1520,6 +1520,40 @@ rig is unclaimed; the add itself was shown there). **clustarr reads no
 managed member's Watchlist**: the owner's and the friends' are the two
 read, so a title a member adds is not asked for yet.
 
+**A managed account is shown of the cloud what its share allows
+(cluster-plex d9a1110 and b46bdbb, 2026-12-30; pushed, not on talos).**
+Owner, 2026-12-30: "We should filter the results based on the content
+rating settings for a managed user". plex.tv's list of the tokens with
+access holds each share's filters (`settings.filterAll`, `filterMovies`,
+`filterTelevision`), and writes a restriction profile there as the
+content ratings it allows (the Younger Kid profile: `contentRating=G,
+TV-G,TV-Y,...` and their equivalents abroad, 34 values). The cloud's
+search says no title's rating; its page of one title does, with no token,
+for the titles it has a public page of. So for an account whose share
+names ratings the proxy reads each title's rating there (kept a day) and
+adds a title only when the share allows it, by the rule Plex holds the
+library's own titles to (under a list of allowed ratings a title with
+none is not shown: on talos Plex showed that account 75 of 1470 films,
+exactly those rated on its list). A title whose rating the cloud does not
+give is not added (`clusterplex_search_titles_withheld_total`: rating,
+unrated, unread, label). `plex.discoverSearch.restrictionProfiles` is
+gone with it (chart 0.6.18, not published): the account under a profile
+gains what its profile allows, and an account plex.tv does not list gains
+nothing under `everyone` either. **Shown read-only against talos before
+any roll**, the committed code run on the workstation with the live
+server's answers, plex.tv's lists and the cloud: of ten searches the
+account under the Younger Kid profile gained 18 titles, every one rated
+G, TV-G or TV-Y; 47 were withheld for their rating, 10 for having none
+and 20 because the cloud gives their page to an account alone. On talos
+that account gains no cloud title until the three Plex pods take the new
+image (a restart, the owner's word).
+**Friends gain nothing from the rule, so `accounts` stays `managed`**
+(owner, 2026-12-30: "Determine whether there's value in supporting cloud
+search results for friend accounts"): a full account's app asks the cloud
+itself, and with the cloud's titles also put into the server's answer
+Plex Web showed the same results, since it merges the two by guid; a
+friend's own Watchlist is one clustarr already reads.
+
 **Nothing is finished until it is proven end to end on a kind cluster.** Every
 phase from C onward lands its milestone's scenarios in `test/e2e` (real CRs,
 real controllers, real NATS, real files under `/data`, in-cluster fixture
