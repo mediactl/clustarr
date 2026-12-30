@@ -2123,6 +2123,13 @@ sessions beneath it (the three Postgres ones and 7ab80ecb5) that the owner had
 told another session to hold; `git log origin/main..HEAD` is read before
 every push now, and a commit there that is another session's is asked about.
 The Postgres session's kind proof, owed when this was written, is the entry
-"Databases declared to CloudNativePG" above. Owed: Foundation,
-Dickinson and Night Is Short, Walk On Girl take their logo and poster at
-their failures' next retry (about 18:50Z to 19:49Z).
+"Databases declared to CloudNativePG" above. **The three items have their
+art (17:00Z), none of them by the retry:** Foundation's poster came at
+16:06Z from MediUX image set 29964, applied in the ui (a poster of its own,
+so no logo is drawn on it), and the failure entries that held the rest back
+were taken out of the three metadata records by hand on the owner's word
+("Force the logo refresh", then "do the same for Dickinson and Night Is
+Short"): Foundation's logo at 16:57Z (1277x122), Dickinson's and Night Is
+Short, Walk On Girl's poster and logo at 16:59Z (logos 1280x458 and
+1279x219, each drawn on its poster). How, and what it does not license:
+`docs/claude/music-books.md`, "An image over 8000 pixels on a side".

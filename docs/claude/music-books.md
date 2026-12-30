@@ -474,7 +474,19 @@ with the plan's per-task "Done" notes naming every leftover). The shape:
   (`docs/claude/status.md`). The row was not edited: a hand `UPDATE` is
   refused by the rule, and the poster's failure rests on the poster's URL,
   not the logo's, so it is asked again six hours after it failed whatever
-  the row says.
+  the row says. **What lifts a failure's wait before its six hours**
+  (2026-12-30, all three items): a source of another URL, which is what an
+  image set applied in the ui gives a poster (Foundation's came so at
+  16:06Z, from MediUX set 29964); or the failure's entry gone from the
+  item's record in `clustarr-item-metadata`, whose change wakes the item
+  (S25) so the fetch is planned at once. The second was done by hand for
+  the three, on the owner's word each time ("Force the logo refresh", "do
+  the same for Dickinson and Night Is Short"): the record read, only its
+  `artworkFailures` cut from the bytes, written back with `nats kv update`
+  at the revision read, so a record that moved meanwhile refuses the write
+  (it did once, under the image set). It is a hand write to a record the
+  metadata agent owns, so it is the owner's to ask for, not a routine
+  repair; there is no action for it in the ui.
 - **Plex reads music metadata from NFO files, not a provider** (ADR-0022,
   D12, D13): every PMS build through 1.43.5.11079 refuses a custom provider
   declaring artist/album/track (types 8, 9, 10: HTTP 400 "The provider
