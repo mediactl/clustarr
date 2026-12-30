@@ -551,7 +551,8 @@ library:
   # service pages for the ui. A Secret and key (empty is the manager's) and
   # the role it connects as, which the manager grants the livetv schema's
   # writes when it migrates (empty grants nothing: the address is then the
-  # manager's own).
+  # manager's own). The executor's pod requires the Secret: it does not
+  # start until the Secret is there.
   livetv:
     existingSecret: ""
     secretKey: ""
@@ -699,6 +700,15 @@ postgres:
   # starts (`manager postgres declare`), then waits until CloudNativePG has
   # made the primary, every role and every database. The manager adds its
   # own database and the schemas its migrations write.
+  #
+  # The same step waits for the manager's address: it ends only when the
+  # Secret the manager reads it from (library.existingSecret and secretKey,
+  # else the Cluster's own application Secret, key uri) holds one, whoever
+  # writes it -- the operator, External Secrets (externalSecrets below), a
+  # password of secrets below. The manager's reference to that Secret is
+  # therefore optional in its pod, here and only here: every other workload
+  # that reads a database's Secret requires it, and the kubelet holds its
+  # container until the Secret is there.
   #
   # A first install that also installs the operator (cloudnative-pg.enabled)
   # is then one step: the declaration is offered again until the operator

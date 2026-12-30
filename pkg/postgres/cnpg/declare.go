@@ -61,6 +61,11 @@ type Client struct {
 	// before a declaration is laid over it; nil is enough for a
 	// declaration that makes its Cluster, the first time.
 	Postgres Connect
+	// Address names the Secret key the Cluster's clients take its address
+	// from. [Client.Wait] ends only when the key holds one, so a process
+	// started after the wait finds its address there; the zero value
+	// waits for no Secret.
+	Address SecretKey
 	// Namespace is where everything a declaration names is.
 	Namespace string
 	// Manager is the field manager the resources are applied under;
@@ -75,6 +80,11 @@ type Client struct {
 	// not there for yet, and between two looks at what is waited for;
 	// zero is five seconds.
 	Every time.Duration
+}
+
+// SecretKey names one key of a Secret in a [Client]'s namespace.
+type SecretKey struct {
+	Name, Key string
 }
 
 // Declare lays d over what is there ([Declaration.Settle]) and applies it:

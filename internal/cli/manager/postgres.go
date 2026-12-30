@@ -59,11 +59,18 @@ type postgresOptions struct {
 	Database, Owner string
 	// AddressSecret and AddressKey name the Secret key holding an address
 	// of the Cluster's server, read when a Cluster that was there before
-	// is asked what it holds.
+	// is asked what it holds. A declare ends only once the key holds one:
+	// the manager's own container takes its address from it, by a
+	// reference the chart marks optional, so nothing else would hold the
+	// manager until the Secret is written.
 	AddressSecret, AddressKey string
 	// Timeout ends a declare that has waited that long; zero waits for as
 	// long as it takes.
 	Timeout time.Duration
+	// Every is the pause between two looks at what is waited for. A test
+	// seam: production leaves it zero, which is the declarer's own five
+	// seconds.
+	Every time.Duration
 	// RESTConfig is the cluster a test declares to; nil is the process's
 	// own.
 	RESTConfig *rest.Config
@@ -106,7 +113,8 @@ func newPostgresCommand(lo *logging.Options, to *tracing.Options) *cobra.Command
 			"server-side apply, makes the password Secrets it names that are not there (or, where\n" +
 			"the file says externalSecrets, declares a Password generator and an ExternalSecret for\n" +
 			"each and has External Secrets make them), and\n" +
-			"returns once every role and database reads applied. To what the file says it adds\n" +
+			"returns once every role and database reads applied and the key --address-secret names\n" +
+			"holds an address. To what the file says it adds\n" +
 			"what the manager's code needs: its database, and the schemas its migrations write.\n\n" +
 			"A Cluster it makes is given the manager's schema as init SQL: the migrations written\n" +
 			"down, kept in a ConfigMap and named by bootstrap.initdb.postInitApplicationSQLRefs, so\n" +
@@ -132,7 +140,8 @@ func newPostgresCommand(lo *logging.Options, to *tracing.Options) *cobra.Command
 		"Give up after this long. Zero waits for as long as it takes, which is what an init container wants.")
 	declare.Flags().StringVar(&o.AddressSecret, "address-secret", "",
 		"Secret holding an address of the Cluster's server, which a Cluster that was there before this run is asked "+
-			"what it holds with. Any role that can log in will do. Empty declares only over a Cluster this run makes.")
+			"what it holds with. Any role that can log in will do. The declare ends only once the Secret's key holds "+
+			"an address, whoever writes it. Empty declares only over a Cluster this run makes, and waits for no Secret.")
 	declare.Flags().StringVar(&o.AddressKey, "address-key", o.AddressKey,
 		"Key of --address-secret holding the address, as a URL or a keyword string.")
 
@@ -259,9 +268,11 @@ func runPostgresDeclare(ctx context.Context, lo logging.Options, to tracing.Opti
 		Manager:   string(k8s.ManagerPostgres),
 		Adopter:   string(k8s.ManagerPostgresAdopted),
 		Log:       logging.FromContext(ctx),
+		Every:     o.Every,
 	}
 	if o.AddressSecret != "" {
 		c.Postgres = postgresConnect(core, o.Namespace, o.AddressSecret, o.AddressKey)
+		c.Address = cnpg.SecretKey{Name: o.AddressSecret, Key: o.AddressKey}
 	}
 	settled, err := c.Declare(ctx, d)
 	if err != nil {

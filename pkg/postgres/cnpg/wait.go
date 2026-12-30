@@ -31,8 +31,10 @@ import (
 // Wait returns once the operator has made what d, a declaration
 // [Client.Declare] applied, declares: the Cluster has
 // a primary, and every role and database reads applied at the generation
-// that was declared. Until then it says what it waits for, the operator's
-// own message with it, and looks again; it ends with ctx.
+// that was declared; and, when the Client names one, once the Secret key
+// the Cluster's clients take its address from holds one ([Client.Address]).
+// Until then it says what it waits for, the operator's own message with
+// it, and looks again; it ends with ctx.
 //
 // It does not wait for the Cluster to be healthy. A Cluster of three with
 // an instance down is not Ready and serves all the same, and a process that
@@ -76,6 +78,7 @@ func (c Client) pending(ctx context.Context, d Settled) (out []string, unread er
 		unread = errors.Join(unread, err)
 	}
 	add(c.unsynced(ctx, d.Declaration))
+	add(c.noAddress(ctx))
 	for _, r := range d.Roles {
 		add(c.unapplied(ctx, KindDatabaseRole, d.roleObject(r)))
 	}
@@ -83,6 +86,33 @@ func (c Client) pending(ctx context.Context, d Settled) (out []string, unread er
 		add(c.unapplied(ctx, KindDatabase, d.databaseObject(db)))
 	}
 	return out, unread
+}
+
+// noAddress is the line for [Client.Address] while its Secret is not there
+// or its key holds nothing. Whoever writes the Secret (the operator, for a
+// Cluster's own application Secret; External Secrets; a declaration's own
+// password), the process that starts after the wait reads its address from
+// that key, and a container whose reference to it is optional is started
+// with no address when the key is not there: the kubelet does not hold it.
+// The line never holds what the key holds.
+func (c Client) noAddress(ctx context.Context) ([]string, error) {
+	a := c.Address
+	if a.Name == "" {
+		return nil, nil
+	}
+	if c.Secrets == nil {
+		return nil, fmt.Errorf("cnpg: secret %s: the client reaches no Secrets", a.Name)
+	}
+	got, err := c.Secrets.Secrets(c.Namespace).Get(ctx, a.Name, metav1.GetOptions{})
+	switch {
+	case apierrors.IsNotFound(err):
+		return []string{fmt.Sprintf("Secret %s: not found (the address is read from its key %s)", a.Name, a.Key)}, nil
+	case err != nil:
+		return nil, fmt.Errorf("cnpg: secret %s: %w", a.Name, err)
+	case len(got.Data[a.Key]) == 0:
+		return []string{fmt.Sprintf("Secret %s: no key %s yet", a.Name, a.Key)}, nil
+	}
+	return nil, nil
 }
 
 // noPrimary is the one line that says cluster has no primary to connect

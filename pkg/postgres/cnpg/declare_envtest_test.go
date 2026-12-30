@@ -487,6 +487,59 @@ func TestWaitReturnsWhenTheOperatorHasMadeEverything(t *testing.T) {
 	require.NoError(t, waited(changed))
 }
 
+// The process started after the wait takes its address from a Secret, by a
+// reference the chart marks optional (owner, 2026-12-30), so the kubelet
+// does not hold it: the wait does, until the Secret is there and its key
+// holds an address, whoever writes it.
+func TestWaitHoldsUntilTheAddressIsInItsSecret(t *testing.T) {
+	a := newAPI(t)
+	c := a.namespace(t, "wait-address")
+	c.Address = cnpg.SecretKey{Name: "clustarr-postgres-app", Key: "uri"}
+	d, err := c.Declare(context.Background(), parse(t, whole).With(need))
+	require.NoError(t, err)
+	waited := func() error {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		return c.Wait(ctx, d)
+	}
+
+	// The operator has made everything it is asked for, and has not
+	// written the Cluster's application Secret.
+	a.operate(t, gvrCluster, c.Namespace, "clustarr-postgres", map[string]any{"currentPrimary": "clustarr-postgres-1"})
+	a.operate(t, gvrRole, c.Namespace, "clustarr-postgres-clustarr-ro", map[string]any{"applied": true})
+	a.operate(t, gvrDatabase, c.Namespace, "clustarr-seaweedfs", map[string]any{"applied": true})
+	a.operate(t, gvrDatabase, c.Namespace, "clustarr-postgres-clustarr", map[string]any{"applied": true})
+	err = waited()
+	require.ErrorIs(t, err, context.DeadlineExceeded)
+	assert.Contains(t, err.Error(), "Secret clustarr-postgres-app: not found")
+	assert.NotContains(t, err.Error(), "Cluster clustarr-postgres:")
+	assert.NotContains(t, err.Error(), "Database")
+
+	// A Secret of the name that holds a password and no address: what a
+	// role's password Secret is before the address is laid in it.
+	secrets := a.core.CoreV1().Secrets(c.Namespace)
+	made, err := secrets.Create(context.Background(), &corev1.Secret{
+		Name: "clustarr-postgres-app",
+		Data: map[string][]byte{"username": []byte("clustarr"), "password": []byte("not-to-be-said"), "uri": nil},
+	}, metav1.CreateOptions{})
+	require.NoError(t, err)
+	err = waited()
+	require.ErrorIs(t, err, context.DeadlineExceeded)
+	assert.Contains(t, err.Error(), "Secret clustarr-postgres-app: no key uri yet")
+	assert.NotContains(t, err.Error(), "not-to-be-said")
+
+	// The address is written: the wait is over.
+	made.Data["uri"] = []byte("postgresql://clustarr:not-to-be-said@clustarr-postgres-rw:5432/clustarr")
+	_, err = secrets.Update(context.Background(), made, metav1.UpdateOptions{})
+	require.NoError(t, err)
+	require.NoError(t, waited())
+
+	// A client that names no Secret waits for none, as before.
+	c.Address = cnpg.SecretKey{}
+	require.NoError(t, secrets.Delete(context.Background(), "clustarr-postgres-app", metav1.DeleteOptions{}))
+	require.NoError(t, waited())
+}
+
 // A Cluster that is somebody else's may hold anything, so nothing is
 // declared in it before it can be asked: Declare waits for it, and says so.
 func TestDeclareWaitsForAClusterThatIsSomebodyElses(t *testing.T) {

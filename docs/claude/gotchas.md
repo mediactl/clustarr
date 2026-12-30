@@ -3650,6 +3650,22 @@ recorded here.
   nothing. `helm upgrade --force-conflicts` is the way back, and changes
   nothing in either database (kind, 2026-12-30). The objects a declare made
   (`DatabaseRole`, `Database`, the init SQL ConfigMap) stay either way.
+- **A Secret a container's environment names is looked for when that
+  container starts, not when the pod does; a Secret a volume names holds the
+  whole pod.** A required `secretKeyRef` on the main container never stopped
+  an init container: the init containers run, and the main one then waits in
+  `CreateContainerConfigError` until the Secret is there. A Secret volume is
+  mounted before the first init container, so a missing one (`FailedMount`)
+  stops them all. `optional: true` starts the container without the
+  variable, and the environment is read once: a container that started
+  without it has none until its next restart. So an optional reference is
+  safe only where something else waits for the Secret first. The manager's
+  `CLUSTARR_LIBRARY_DSN` is optional where its own pod declares the database
+  (2026-12-30), because `manager postgres declare` ends only when the key
+  `--address-secret` names holds an address; a manager that starts without
+  one exits ("the library store has no address") and is started again. Every
+  other reference to a database's Secret is required, the Live TV
+  executor's since the same day (`TestOnlyTheDeclaringManagerMayStartBeforeItsDatabasesSecret`).
 - **envtest's client is rate limited at 5 requests a second.** A test that
   polls an envtest API server every few milliseconds fails with "client rate
   limiter Wait returned an error"; set `cfg.QPS = -1` on its rest config.

@@ -766,6 +766,16 @@ clustarr.libraryEnv is the library store's connection for one workload
 is manager, ui or readOnly -- falling back to the manager's, which falls
 back to the rendered Cluster's app Secret. The manager also gets the role
 names it grants when it migrates.
+
+The reference is required, so the kubelet holds a container until the
+Secret is there, with one exception: the manager's, where the manager's pod
+declares the database (postgres.cnpg.enabled, ADR-0033; owner, 2026-12-30).
+There the declaring init container is what waits: it ends only when this
+Secret's key holds an address (--address-secret, the same Secret and key),
+whoever writes it -- the operator, External Secrets, the declaration's own
+password -- and the manager starts after it. Optional nowhere else: a pod
+with no such init container that started without its address would run
+without one until its next restart, since the environment is read once.
 */}}
 {{- define "clustarr.libraryEnv" -}}
 {{- $root := .root -}}
@@ -777,7 +787,11 @@ names it grants when it migrates.
 {{- $name = default $name $own.existingSecret -}}
 {{- $key = default $key $own.secretKey -}}
 {{- end -}}
-{{- $env := list (dict "name" "CLUSTARR_LIBRARY_DSN" "valueFrom" (dict "secretKeyRef" (dict "name" $name "key" $key))) -}}
+{{- $ref := dict "name" $name "key" $key -}}
+{{- if and (eq .who "manager") $root.Values.postgres.cnpg.enabled (or $root.Values.postgres.enabled $lib.cluster) -}}
+{{- $_ := set $ref "optional" true -}}
+{{- end -}}
+{{- $env := list (dict "name" "CLUSTARR_LIBRARY_DSN" "valueFrom" (dict "secretKeyRef" $ref)) -}}
 {{- if eq .who "manager" -}}
 {{- with ($lib.ui | default dict).role -}}
 {{- $env = append $env (dict "name" "CLUSTARR_LIBRARY_UI_ROLE" "value" .) -}}
@@ -796,14 +810,17 @@ names it grants when it migrates.
 clustarr.livetvDBEnv is the Live TV executor's database address (the Live
 TV rows design, 2026-12-03): CLUSTARR_LIVETV_DSN from library.livetv's
 Secret, falling back to the manager's, which falls back to the rendered
-Cluster's app Secret; optional, so an install with no database runs the
-executor without rows.
+Cluster's app Secret. Required, as every address but the declaring
+manager's is (clustarr.libraryEnv; owner, 2026-12-30): it was optional
+until then, and an executor started before the Secret was written -- a
+first install, a password External Secrets had not made yet -- ran without
+rows until its next restart. Every install has the Secret this falls back
+to, since the manager cannot start without it.
 */}}
 {{- define "clustarr.livetvDBEnv" -}}
 {{- $lib := .root.Values.library -}}
 {{- $own := $lib.livetv | default dict -}}
 {{- $name := default (default (printf "%s-postgres-app" (include "clustarr.fullname" .root)) $lib.existingSecret) $own.existingSecret -}}
 {{- $key := default (default "uri" $lib.secretKey) $own.secretKey -}}
-{{- /* optional: an install with no database starts the executor, which then writes no rows */ -}}
-{{- toYaml (list (dict "name" "CLUSTARR_LIVETV_DSN" "valueFrom" (dict "secretKeyRef" (dict "name" $name "key" $key "optional" true)))) -}}
+{{- toYaml (list (dict "name" "CLUSTARR_LIVETV_DSN" "valueFrom" (dict "secretKeyRef" (dict "name" $name "key" $key)))) -}}
 {{- end -}}

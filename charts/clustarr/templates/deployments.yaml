@@ -214,9 +214,12 @@ creates those at runtime, owned by the object that asked for them.
        databases. A Cluster that was there before is asked what it holds,
        by the address in the Secret its clients use, so that what was made
        without an object of its own is declared as it is. The manager's
-       own container then waits, as before, only for the Secret its
-       address is in. The declarations' checksum is on the pod, so a
-       change to one starts the manager again and is declared. */}}
+       own declare also ends only when that Secret's key holds an
+       address, and the manager's reference to it is optional
+       (clustarr.libraryEnv): the init container is what holds the
+       manager until its address is there, not the kubelet. The
+       declarations' checksum is on the pod, so a change to one starts
+       the manager again and is declared. */}}
 {{- $managerInit := list }}
 {{- $managerPodAnnotations := dict }}
 {{- $declared := list }}

@@ -2204,3 +2204,77 @@ database was altered but one comment, and no Postgres instance restarted.
 - cluster-bootstrap 9e5e2a5 (local, `feat/tinkerbell-v1alpha2`): the 22 lines
   and `chart_version`, on HEAD by a temporary index; its file still differs
   from live where 705c3f9 left it and in revision 901's native tag.
+
+**The declaring manager's address is an optional reference, and the declare
+waits for it (2026-12-30; owner: "Do this for the postgresql credentials
+provided to clustarr's manager - this way the init container can populate
+the external secret and wait for the secret before the container runs. For
+other deployments that need the postgresql password, we should not set the
+ref as optional - in order to block them running until they can connect").**
+Built, and proven on a throwaway kind cluster; not deployed.
+
+- **The chart.** `CLUSTARR_LIBRARY_DSN` on the manager is `optional: true`
+  where the manager's own pod declares the database (`postgres.cnpg.enabled`),
+  and required as before where the chart renders the Cluster or only Plex's
+  database is declared: there no init container waits for it, so the kubelet
+  still does. Every other reference to a database's Secret is required: the
+  agents', the index agent's, the filers', Plex's, and now the Live TV
+  executor's `CLUSTARR_LIVETV_DSN`, which was optional since 2026-12-03 "so
+  an install with no database runs the executor without rows". No install
+  is without that Secret (the manager cannot start without it), and an
+  executor started before it was written ran without rows until its next
+  restart.
+- **The declare.** `manager postgres declare` ends only when the key
+  `--address-secret` and `--address-key` name holds an address
+  (`cnpg.Client.Address`, a line in what `Wait` waits for: "Secret x: not
+  found (the address is read from its key uri)", "Secret x: no key uri
+  yet"). The chart gives it the Secret and key
+  the manager reads, so with the reference optional the init container is
+  what holds the manager. Before, the wait covered the primary, the roles,
+  the databases and the ExternalSecrets, and the kubelet covered the
+  manager's own Secret.
+- **What it changes in practice.** A required reference on the main container
+  never held the init containers (`docs/claude/gotchas.md`), so nothing that
+  ran before runs differently. What differs is who reports a missing Secret:
+  the init container's log line and `Init:0/1`, where it was
+  `CreateContainerConfigError` on the manager. A Secret deleted under a
+  running pod shows at the manager's next start as an exit with "the library
+  store has no address", restarted with back-off.
+- **Guards.** `TestOnlyTheDeclaringManagerMayStartBeforeItsDatabasesSecret`
+  (every reference to a database's Secret in a render of every consumer,
+  the three modes, and that the declare's flags name what the manager reads
+  under a Secret and key of the installer's own);
+  `TestWaitHoldsUntilTheAddressIsInItsSecret` (envtest);
+  `TestPostgresDeclareEndsOnlyWhenTheAddressIsInTheSecretItsFlagsName` (the
+  command itself through a first install against an API server, the test in
+  the operator's place). Each fails with its change taken out.
+- **Kind** (a private cluster of its own kubeconfig, deleted after; the
+  manager's binary HEAD with this change in the image of the PINs build,
+  native of the same build; a first install in one `helm install` with the
+  operator, `postgres.cnpg.enabled`, and the manager's address in a Secret
+  and key of the installer's own that nobody had written,
+  `library.existingSecret: pg-manager`, `secretKey: dsn`). The init
+  container declared the Cluster and both databases, and once the operator
+  had made them went on waiting for "Secret pg-manager: not found"; the
+  manager's container was not started (`Init:0/1`), and the four library
+  agents and the Live TV executor waited in `CreateContainerConfigError`
+  (`secret "pg-manager" not found`). A Secret of the name without the key:
+  "no key dsn yet", nothing started. The key written at 18:06:02Z (the
+  address the operator's own Secret holds): the declaration made at
+  18:06:07Z, the manager started at 18:06:09Z with no restart ("the library
+  store's schema came with the database; nothing is migrated", the lease a
+  second later), the agents and the executor between 18:06:05Z and
+  18:06:08Z, none restarted. A second run over the Cluster that was there,
+  the key taken out and the manager's pod deleted: `Init:0/1`, "waiting to
+  read what PostgreSQL holds ... the address in Secret pg-manager: it has
+  no key dsn"; the key back, the manager up four seconds later, no restart.
+  Not ready on that cluster for its own reason: the import and caption
+  agents' `data` check (a root-owned hostPath for `/data`). Helm's
+  post-install bucket hook ran out of its five minutes while the install
+  was held on purpose.
+- **On talos** it arrives with the next chart cut from these commits: the
+  manager's and the executor's pod templates change, which a chart version
+  does to every pod anyway. The image must be from this commit or later
+  before the chart is, or the reference is optional with nothing waiting
+  for a Secret that is not the Cluster's own.
+
