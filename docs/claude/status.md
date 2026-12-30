@@ -1883,6 +1883,102 @@ against the CRDs with kubectl-validate (by hand, not a standing check). The
 book names no site for Library Genesis (ADR-0031). The workflow's first run
 on GitHub is the one the push of this entry's commit starts.
 
+**Databases declared to CloudNativePG (ADR-0033, 2026-12-30; owner: "Design
+and implement a clean method to deploy the Postgresql dbs for clustarr and
+cluster-plex via cloudnative pg CRDs. The work should *not* be done in helm,
+but rather toggled to enabled in helm", "if the DB or DB role was created
+without cnpg CRDs - we should manage those with CRDs *without* data loss",
+"ensure that we move from running postgresql for the db schema directly from
+the go startup code").** Built, and proven on a throwaway kind cluster with
+CloudNativePG 1.30.1; not turned on on talos, where every `postgres.cnpg`
+switch is off. `postgres.cnpg.enabled` and `cluster-plex.postgres.cnpg.enabled`
+(both off by default) take the two `Cluster`s and the filers' `Database` out
+of the chart: it renders one ConfigMap (`<fullname>-postgres-declaration`),
+and two init containers of the manager's pod run `manager postgres declare`
+over it (`pkg/postgres/cnpg`; design
+`docs/superpowers/specs/2026-12-30-postgres-declared-to-cnpg-design.md`). A
+declare applies the Cluster, a `DatabaseRole` per role and a `Database` per
+database, with its schemas and extensions in its spec, and waits for them. A
+database the Cluster creates is created with its schema in it: the manager's
+migrations written down (`pkg/postgres/script`, ConfigMap
+`<cluster>-<database>-init-sql`) and cluster-plex's six scripts (its chart
+from 0.6.19) are the Cluster's
+`bootstrap.initdb.postInitApplicationSQLRefs`, each schema's revision is its
+comment, and a start that finds its own revision sends no schema
+(`--postgres-init-sql`; cluster-plex's `--postgres-cnpg`). Over a Cluster that
+is there nothing is created: a role or database Postgres holds is adopted
+with the attributes it has (a second field manager,
+`clustarr-postgres-adopted`), no init SQL is added, and the migration in Go
+stays the upgrade path.
+
+The kind run: one node, this tree's chart with cluster-plex 0.6.19 in place
+of the vendored 0.4.1, `cluster-plex.plex.replicas=1`, NATS as one server,
+`log_statement=ddl` on both servers.
+
+- **A first install, one `helm install` with the operator as the chart's
+  dependency.** The `postgres` init container made the filers' password, was
+  refused while the operator was not up ("CloudNativePG does not take the
+  declaration yet") and was taken 61 s later; both Clusters healthy, three
+  `Database`s applied. The manager logged "the library store's schema came
+  with the database; nothing is migrated" and the server logged no statement
+  of the manager's role at all. `library` and `livetv` read the revisions
+  talos's migrated schemas do (`af569349...`, `8d88bc70...`), 44 and 5 tables,
+  all the role's. Plex's Cluster ran the six scripts in initdb, with the two
+  warnings the loader itself logs; its catalog, owners and seed rows are
+  those of a database cluster-plex's own load made on the same server (967
+  lines alike), the `clusterplex` schema the `Database` adds beside, and a
+  declared start sent it nothing. Three declares left both Clusters at
+  generation 1.
+- **Adoption, in talos's shape.** The operator on its own, the chart with both
+  switches off (Helm's Clusters and `Database`, each `helm.sh/resource-policy:
+  keep`), the manager's own migration, Plex's schema loaded by an undeclared
+  start. Then by hand: a role with a password, a connection limit, an expiry
+  and a membership; a database of that role's with 1000 rows and `bloom`;
+  `pg_trgm` in `public`; 500 rows beside the 228 the manager had written; a
+  role and 351 rows on Plex's server; and `livetv`'s revision cleared, as an
+  older build leaves it. One `helm upgrade` with both switches on, the two
+  hand-made roles and the database named in the values by name alone. After
+  it both Clusters were the same object (UID, generation, the spec byte for
+  byte), on the same pods (no restart, the same postmaster start time and
+  system identifier) and volumes, and the filers' Secret was not written;
+  every role had its attributes, password verifier and memberships; every
+  table of the five databases held its rows as before (one,
+  `library.ix_state`, rewritten by the running manager at the same count);
+  and `pg_dumpall --schema-only` differed by the `livetv` comment and an
+  empty `clusterplex` schema. All the two servers logged in the switch: an
+  `ALTER ROLE` restating what each adopted role had (no `PASSWORD`), `ALTER
+  DATABASE ... OWNER TO` the owner each had, `CREATE SCHEMA "clusterplex"
+  AUTHORIZATION "plex"`, and the manager's `livetv` migration (`IF NOT
+  EXISTS`) with its comment. A declared cluster-plex start over the adopted
+  database changed no row and wrote the revision; the next sent nothing. A
+  second declare of both adopted nothing, and neither server logged a
+  statement.
+- **Off again.** `helm upgrade` with both switches off is refused by Helm 4
+  (`conflict with "clustarr-postgres": .spec.managed.roles`: the declarer
+  owns that list), after it has already rolled the manager back to the pod
+  that migrates, which ran as before. With `--force-conflicts` it goes
+  through and nothing differs; the `DatabaseRole` and `Database` objects a
+  declare made stay, since nothing deletes them.
+
+Worth knowing before the next run: a one-step first install wants a `helm
+--timeout` over the default 5 min (the bucket hook waits for the filer, which
+waits for its database; the release read "failed" and the Job completed
+after); the chart ships no CRD, so a bare cluster needs `kustomize build
+config/crd | kubectl apply --server-side -f -` before the manager starts; one
+node needs `nats.config.cluster.enabled=false`. Not proven: a Plex pod itself
+on a declared database (kind has no Plex image: `InitDeclaredSchema` was run
+by hand over the same database), more than one instance, talos. Not done: the
+subchart pin. This chart vendors cluster-plex 0.4.1, which ships no init SQL,
+so until a chart from 0.6.19 is vendored Plex's first pod loads the schema as
+it does today; the newer chart refuses this chart's `cluster-plex` defaults
+(three Plex pods with Live TV), so the bump is its own change. Commits, by
+subject: "postgres: the manager may declare its databases to CloudNativePG
+itself", "postgres: a database the manager declares is created with its
+schema in it", "postgres: a revision the server refuses does not fail a
+migration", "postgres: Plex's database is created with its tables"; in
+cluster-plex "postgres: the library database may be declared to CloudNativePG"
+(chart 0.6.19, not pushed).
+
 **Passwords of a declared database made by External Secrets (2026-12-30;
 owner: "Add support for external secrets for generating the postgres database
 role passwords", "an optional dependency that can be toggled on and defaults
@@ -2026,6 +2122,7 @@ this session's push of ea1fd5601 at 15:28Z published four commits of other
 sessions beneath it (the three Postgres ones and 7ab80ecb5) that the owner had
 told another session to hold; `git log origin/main..HEAD` is read before
 every push now, and a commit there that is another session's is asked about.
-Owed: the Postgres session's kind proof, for the record; Foundation,
+The Postgres session's kind proof, owed when this was written, is the entry
+"Databases declared to CloudNativePG" above. Owed: Foundation,
 Dickinson and Night Is Short, Walk On Girl take their logo and poster at
 their failures' next retry (about 18:50Z to 19:49Z).

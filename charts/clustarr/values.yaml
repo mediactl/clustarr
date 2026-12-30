@@ -720,6 +720,11 @@ postgres:
   #     not declare it, or anything in it, absent.
   # Nothing is ever deleted by a declaration; what is taken out of it stays
   # where it is, in Kubernetes and in PostgreSQL.
+  #
+  # Turned off again, the chart renders the Cluster again, over the one that
+  # is there. Helm 4 must be told --force-conflicts for that upgrade: the
+  # declaration owns the Cluster's managed roles by then, and Helm refuses to
+  # take them back unasked. Nothing in a database changes either way.
   cnpg:
     enabled: false
     # Any further field of the Cluster's spec (postgresql.cnpg.io/v1),

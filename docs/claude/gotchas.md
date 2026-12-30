@@ -3589,3 +3589,67 @@ recorded here.
   name that resolves inward is refused too); a test against `httptest`
   sets `Config.AllowPrivate`. With `HTTPS_PROXY` set the dial is to the
   proxy and the guard stands aside.
+- **A `DatabaseRole` that adopts a role sets every attribute to the manifest's
+  (ADR-0033, 2026-12-30).** CloudNativePG alters an existing role to what the
+  object says, and an omitted attribute is its default: a role adopted by
+  `{name: x}` loses `LOGIN` and its connection limit. So `pkg/postgres/cnpg`
+  reads the role first and writes every attribute it has, under a second field
+  manager (`clustarr-postgres-adopted`): the declaring apply does not send
+  them, and one field manager's apply releases what it stops sending. Never
+  fold the two managers into one. A role in the Cluster's own
+  `spec.managed.roles` is the Cluster's; a `DatabaseRole` beside it is never
+  applied by the operator.
+- **CloudNativePG init SQL runs once, as one batch, as the superuser.** A file
+  of `bootstrap.initdb.postInitApplicationSQLRefs` is run when the operator
+  creates the database and never again: not on a Cluster that exists, not
+  when the ConfigMap changes. One `Exec` a file, so one failing statement
+  fails initdb and there is no Cluster; what it makes is the superuser's
+  unless the script does `SET ROLE` (the declarer wraps its own scripts in
+  one); and the files share a session, so a `SET` in one is still set in the
+  next. That is why the declare adds refs only to a Cluster it is about to
+  create (`foldInit`), and why the migration in Go stays: it is the upgrade.
+- **A schema's revision is its comment.** `library`, `livetv` (and `plex`, by
+  cluster-plex) carry `clustarr.io/schema-revision=<hash>` as `COMMENT ON
+  SCHEMA`, written by the init SQL's last statement and by every migration. A
+  manager started with `--postgres-init-sql` that finds its own sends no
+  schema statement. Commenting one of those schemas by hand only costs that
+  start a migration; the comment is written under a savepoint
+  (`script.MarkIn`), since a role that does not own the schema cannot write
+  it and must still be able to migrate.
+- **A statement a recorded migration executes takes no arguments.**
+  `pkg/postgres/script.Record` runs the migration against a driver that holds
+  nothing and keeps what it executes; an `Exec` with arguments is refused,
+  because a script has nowhere to put them. A new statement in
+  `Store.schema` or the Live TV `ddl` is inlined, never parameterised.
+- **An unknown field in a server-side apply answers a bare HTTP 500.** The
+  API server cannot build the typed patch of an object whose field the CRD
+  does not declare, and answers 500 with no reason, where an admission
+  webhook that cannot be called answers 500 with the reason `InternalError`.
+  `manager postgres declare` tells them apart by that (`notThereYet`): the
+  second is an operator that is not up yet and is offered again, the first is
+  a misspelt key in `postgres.cnpg.cluster` and fails the init container at
+  once. A change that retries every 500 turns a typo into a pod that waits
+  for ever.
+- **Helm keeps a database it stops rendering only because the live object
+  says so.** Turning `postgres.cnpg.enabled` on takes the `Cluster` out of
+  the release; Helm reads `helm.sh/resource-policy: keep` from the live
+  object and leaves it, and the operator would otherwise delete the instances
+  and their volumes. The chart has rendered that annotation since 2026-09-24
+  (Plex's since 2026-10-08, the filers' `Database` since 2026-12-03) and
+  talos's three objects carry it (read 2026-12-30). Check it on any install
+  before the switch: `kubectl get clusters.postgresql.cnpg.io -o
+  jsonpath='{..annotations.helm\.sh/resource-policy}'`.
+- **Turning `postgres.cnpg.enabled` off again is refused by Helm 4 unless it
+  is forced.** `manager postgres declare` applies the Cluster with forced
+  ownership, and the one field whose value it does not share with Helm's
+  render is the atomic list `.spec.managed.roles` (the live list holds the
+  operator's defaults, a render does not), so that list is the declarer's
+  alone. A later `helm upgrade` that renders the Cluster again fails with
+  `conflict with "clustarr-postgres": .spec.managed.roles`, having applied
+  what sorts before it (the manager's Deployment among it): Helm undoes
+  nothing. `helm upgrade --force-conflicts` is the way back, and changes
+  nothing in either database (kind, 2026-12-30). The objects a declare made
+  (`DatabaseRole`, `Database`, the init SQL ConfigMap) stay either way.
+- **envtest's client is rate limited at 5 requests a second.** A test that
+  polls an envtest API server every few milliseconds fails with "client rate
+  limiter Wait returned an error"; set `cfg.QPS = -1` on its rest config.
