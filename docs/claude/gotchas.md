@@ -369,35 +369,42 @@ recorded here.
   other's throwaway worktree, invalidating its falsification runs. Keep
   scratch files under your own subdirectory, name worktrees uniquely, and
   never push from a task.
-- **Every commit id changed on 2026-12-30 (UTC): the history was rewritten**
-  (owner, 2026-12-29: "Ensure the documentation follows Github's TOS", then
-  "perform the history change"). The IPTV providers' names, a panel host and
-  two addresses were replaced by the placeholders of `docs/claude/livetv.md`'s
-  note in every file, commit message and path of every commit, and all 46
-  branches and 26 tags on GitHub were force-pushed in one atomic push. What
-  follows from it:
+- **Every commit id changed on 2026-12-30 (UTC): the history was rewritten,
+  twice** (owner, 2026-12-29: "Ensure the documentation follows Github's
+  TOS", "perform the history change", then "Re-perform the history rewrite
+  with the libgen changes"). The first pass replaced the IPTV providers'
+  names, a panel host and two addresses by the placeholders of
+  `docs/claude/livetv.md`'s note, in every file, commit message and path of
+  every commit. The second replaced the Library Genesis addresses, and the
+  hosts its saved pages link, by the placeholders of ADR-0031's second
+  amendment: that changed the 116 commits from the feature's first
+  (2026-12-08) on, and four branches. Each pass force-pushed GitHub's 46
+  branches and 26 tags in one atomic push. What follows from it:
   - A commit id written down before that day (in these records, a memory, a
     report, another repository) names a commit of the old history and
-    resolves to nothing. Find the commit by subject (`git log --grep`).
+    resolves to nothing; so does one from the hours between the two passes
+    if its commit came after the feature's first. Find the commit by subject
+    (`git log --grep`).
   - An image tag `sha-<short>` from before that day still names its image in
     the registry, and no commit. A `deployed/<date>-<short>` tag keeps its
     name and points at the rewritten commit.
-  - Ids cited inside commit messages were carried over to the new ids
-    (338 of 373; the rest cite a commit that came later in the walk), and a
-    `sha-<short>` there was left as it is. Ids cited inside files were not
-    touched.
+  - Ids cited inside commit messages were carried over to the new ids (in
+    the first pass 338 of 373; the rest cite a commit that came later in the
+    walk), and a `sha-<short>` there was left as it is. Ids cited inside
+    files were not touched.
   - The old-to-new map is on the owner's workstation, not in the tree:
-    `~/.cache/clustarr-scrub/commit-map-2026-12-30.txt` (GitHub's 3,925
-    commits) and `real/local-commit-map.txt` beside it (40 commits only this
-    checkout had), with the filter (`run-filter.py`, `expressions.txt`) and
+    `~/.cache/clustarr-scrub/commit-map-2026-12-30.txt`, every id of either
+    earlier history beside the id its commit has now (4,084 lines, the 40
+    commits only this checkout had among them). Beside it are the filter
+    (`run-filter.py`; `expressions-2.txt` holds both passes' rules) and
     `replay-local.py`, which carried this checkout's 43 local branches over
-    without touching the index or a working file.
+    each time without touching the index or a working file.
   - A clone, a branch, a stash or a patch series made before that day is on
     the old history. Never push one and never merge one in: either puts the
     old commits back on GitHub. Redo its commits on the new `main`. This
     checkout's `refs/backup/` and `refs/agents/` refs were left on the old
     history; they are local and are never pushed.
-  - GitHub serves an old commit by its id, and keeps `refs/pull/1` to `5` on
+  - GitHub serves an old commit by its id, and keeps `refs/pull/1` to `4` on
     the old history, until its support removes them at the owner's request.
 - **Never run `go get` or `go mod tidy` from parallel agents.** They corrupt
   `go.mod`. Add every dependency serially up front, then tell workers not to touch
