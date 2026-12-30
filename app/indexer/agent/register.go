@@ -35,6 +35,7 @@ import (
 	"github.com/mediactl/clustarr/pkg/events"
 	"github.com/mediactl/clustarr/pkg/k8s"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
+	"github.com/mediactl/clustarr/pkg/postgres"
 	"github.com/mediactl/clustarr/pkg/relindex"
 )
 
@@ -73,8 +74,9 @@ const (
 // Options is what the index domain's Register takes.
 type Options struct {
 	k8s.Options
-	IndexPath          string // SQLite release index; ignored when IndexDSN is set
+	IndexPath          string // SQLite release index; ignored when IndexDSN or IndexDSNFile is set
 	IndexDSN           string // Postgres DSN; selects relindex.OpenPostgres
+	IndexDSNFile       string // a file holding the DSN, read for every connection; selects Postgres too
 	FacadeBindAddress  string // "0" disables the facade
 	FacadeAPIKeySecret string // Secret in Namespace holding the facade's keys
 }
@@ -88,7 +90,7 @@ func Register(ctx context.Context, mgr ctrl.Manager, bus events.Bus, o Options) 
 	if bus == nil {
 		return catalogagent.Registration{}, errors.New("index domain: Register needs the bus")
 	}
-	if o.IndexDSN == "" && o.IndexPath == "" {
+	if o.IndexDSN == "" && o.IndexDSNFile == "" && o.IndexPath == "" {
 		return catalogagent.Registration{}, errors.New("index domain: an index path or a DSN is required")
 	}
 	facade := o.FacadeBindAddress != k8s.DisabledBindAddress
@@ -144,12 +146,14 @@ func Register(ctx context.Context, mgr ctrl.Manager, bus events.Bus, o Options) 
 // cheap periodic probe can restate without writing to the index every
 // few seconds.
 //
-// A non-empty IndexDSN selects Postgres and IndexPath is ignored (spec
-// §A.3); empty keeps SQLite, the default.
+// A non-empty IndexDSN or IndexDSNFile selects Postgres and IndexPath is
+// ignored (spec §A.3); with neither it is SQLite, the default. The file's
+// address is read for every connection (postgres.From), IndexDSN's
+// standing while the file holds none.
 func openStore(ctx context.Context, o Options) (relindex.Store, io.Closer, error) {
-	if o.IndexDSN != "" {
+	if at := postgres.From(o.IndexDSN, o.IndexDSNFile); at != nil {
 		logging.FromContext(ctx).Info("index: release index on Postgres; --index-path ignored")
-		store, closer, err := relindex.OpenPostgres(ctx, o.IndexDSN)
+		store, closer, err := relindex.OpenPostgresAt(ctx, at)
 		if err != nil {
 			return nil, nil, fmt.Errorf("index: open the release index at the configured --index-dsn: %w", err)
 		}

@@ -69,7 +69,8 @@ var domains = map[string]registerFunc{
 	"index": func(ctx context.Context, mgr ctrl.Manager, bus events.Bus, o Options) (catalogagent.Registration, error) {
 		return indexeragent.Register(ctx, mgr, bus, indexeragent.Options{
 			Options: o.Options, IndexPath: o.IndexPath,
-			IndexDSN: o.IndexDSN, FacadeBindAddress: o.FacadeBindAddress, FacadeAPIKeySecret: o.FacadeAPIKeySecret,
+			IndexDSN: o.IndexDSN, IndexDSNFile: o.IndexDSNFile,
+			FacadeBindAddress: o.FacadeBindAddress, FacadeAPIKeySecret: o.FacadeAPIKeySecret,
 		})
 	},
 	"caption": func(ctx context.Context, mgr ctrl.Manager, bus events.Bus, o Options) (catalogagent.Registration, error) {

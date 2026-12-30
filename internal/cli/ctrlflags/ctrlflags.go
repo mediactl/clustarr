@@ -95,6 +95,10 @@ func bind(fs *pflag.FlagSet, manager bool) *k8s.Options {
 	fs.StringVar(&o.LibraryDSN, "library-dsn", o.LibraryDSN,
 		"Postgres address of the library store, which holds the kinds a controller creates. "+
 			"It carries a password: prefer $"+library.EnvDSN+", which is read when this is empty.")
+	fs.StringVar(&o.LibraryDSNFile, "library-dsn-file", o.LibraryDSNFile,
+		"A file holding the library store's address (the Secret's key, mounted), read for every connection "+
+			"so a rotated password is followed with no restart; --library-dsn stands while the file holds none. "+
+			"$"+library.EnvDSNFile+" is read when this is empty.")
 
 	fs.DurationVar(&o.GracefulShutdownTimeout, "graceful-shutdown-timeout", o.GracefulShutdownTimeout,
 		"How long to let runnables drain on SIGTERM before the manager returns.")

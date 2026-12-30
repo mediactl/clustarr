@@ -272,7 +272,13 @@ creates those at runtime, owned by the object that asked for them.
 {{- /* The library store (ADR-0024): the manager's address, and the roles it
        grants. */}}
 {{- $managerEnv = concat $managerEnv (include "clustarr.libraryEnv" (dict "root" $ "who" "manager") | fromYamlArray) }}
+{{- $managerMounts = concat $managerMounts (include "clustarr.libraryMounts" (dict "root" $ "who" "manager") | fromYamlArray) }}
+{{- $managerVolumes = concat $managerVolumes (include "clustarr.libraryVolumes" (dict "root" $ "who" "manager") | fromYamlArray) }}
+{{- /* The readers': the same address as a file beside the variable, read
+       for every connection (clustarr.libraryEnv). */}}
 {{- $readerEnv := include "clustarr.libraryEnv" (dict "root" $ "who" "readOnly") | fromYamlArray }}
+{{- $readerMounts := include "clustarr.libraryMounts" (dict "root" $ "who" "readOnly") | fromYamlArray }}
+{{- $readerVolumes := include "clustarr.libraryVolumes" (dict "root" $ "who" "readOnly") | fromYamlArray }}
 {{- include "clustarr.workload" (dict
       "root" $ "component" "manager" "values" .Values.manager
       "image" "clustarr" "command" "/usr/bin/manager" "args" $managerArgs
@@ -291,14 +297,16 @@ creates those at runtime, owned by the object that asked for them.
       "root" $ "component" "agent-catalog" "values" .
       "image" "native" "command" "/usr/bin/agent" "args" (list "--domain=catalog")
       "replicas" .replicas "autoscaled" true "domain" "catalog" "nodeName" true
-      "data" false "index" false "strategy" "" "grace" 145 "extraEnv" $readerEnv) }}
+      "data" false "index" false "strategy" "" "grace" 145 "extraEnv" $readerEnv
+      "extraVolumeMounts" $readerMounts "extraVolumes" $readerVolumes) }}
 {{- end }}{{ end }}
 {{- with .Values.agents.events }}{{ if .enabled }}
 {{- include "clustarr.workload" (dict
       "root" $ "component" "agent-events" "values" .
       "image" "native" "command" "/usr/bin/agent" "args" (list "--domain=events")
       "replicas" .replicas "autoscaled" true "domain" "events" "nodeName" true
-      "data" false "index" false "strategy" "" "grace" 55 "extraEnv" $readerEnv) }}
+      "data" false "index" false "strategy" "" "grace" 55 "extraEnv" $readerEnv
+      "extraVolumeMounts" $readerMounts "extraVolumes" $readerVolumes) }}
 {{- end }}{{ end }}
 {{- with .Values.agents.metadata }}{{ if .enabled }}
 {{- /* Exactly one, Recreate: in-process provider limiters (ADR-0007). */}}
@@ -306,7 +314,8 @@ creates those at runtime, owned by the object that asked for them.
       "root" $ "component" "agent-metadata" "values" .
       "image" "native" "command" "/usr/bin/agent" "args" (list "--domain=metadata")
       "replicas" 1 "nodeName" true "data" false "index" false
-      "strategy" (dict "type" "Recreate") "grace" 145 "automemlimit" "0.60" "extraEnv" $readerEnv) }}
+      "strategy" (dict "type" "Recreate") "grace" 145 "automemlimit" "0.60" "extraEnv" $readerEnv
+      "extraVolumeMounts" $readerMounts "extraVolumes" $readerVolumes) }}
 {{- end }}{{ end }}
 {{- with .Values.agents.import }}{{ if .enabled }}
 {{- /* An llm import list asks agents.recommend.llm's model unless it names
@@ -319,7 +328,8 @@ creates those at runtime, owned by the object that asked for them.
       "root" $ "component" "agent-import" "values" .
       "image" "native" "command" "/usr/bin/agent" "args" $importArgs
       "replicas" .replicas "autoscaled" true "domain" "import" "nodeName" true
-      "data" true "index" false "strategy" "" "grace" 85 "automemlimit" "0.60" "extraEnv" $readerEnv) }}
+      "data" true "index" false "strategy" "" "grace" 85 "automemlimit" "0.60" "extraEnv" $readerEnv
+      "extraVolumeMounts" $readerMounts "extraVolumes" $readerVolumes) }}
 {{- end }}{{ end }}
 {{- with .Values.agents.index }}{{ if .enabled }}
 {{- $indexEnv := list
@@ -327,11 +337,20 @@ creates those at runtime, owned by the object that asked for them.
       (dict "name" "CLUSTARR_FACADE_API_KEY_SECRET" "value" $facadeSecret) }}
 {{- /* Postgres-backed release index (ADR-0010): CLUSTARR_INDEX_DSN points the
        agent at the CNPG Cluster's app Secret and no PVC is mounted;
-       CLUSTARR_INDEX_PATH is then logged and ignored. */}}
+       CLUSTARR_INDEX_PATH is then logged and ignored. The key is mounted
+       as a file too, which CLUSTARR_INDEX_DSN_FILE names and the agent
+       reads for every connection, as the library store's readers do
+       (clustarr.libraryEnv). */}}
+{{- $indexMounts := list }}
+{{- $indexVolumes := list }}
 {{- if $.Values.postgres.enabled }}
-{{- $indexEnv = append $indexEnv (dict "name" "CLUSTARR_INDEX_DSN" "valueFrom" (dict "secretKeyRef" (dict
-      "name" (default (printf "%s-postgres-app" $fullname) $.Values.postgres.existingSecret)
-      "key" "uri"))) }}
+{{- $indexAt := dict "name" "index" "key" "uri"
+      "secret" (default (printf "%s-postgres-app" $fullname) $.Values.postgres.existingSecret) }}
+{{- $indexEnv = concat $indexEnv (list
+      (dict "name" "CLUSTARR_INDEX_DSN" "valueFrom" (dict "secretKeyRef" (dict "name" $indexAt.secret "key" $indexAt.key)))
+      (dict "name" "CLUSTARR_INDEX_DSN_FILE" "value" (include "clustarr.addressFile" $indexAt))) }}
+{{- $indexMounts = include "clustarr.addressMount" $indexAt | fromYamlArray }}
+{{- $indexVolumes = include "clustarr.addressVolume" $indexAt | fromYamlArray }}
 {{- end }}
 {{- /* Exactly one, Recreate under both engines: the RPC responders, the
        facade and the per-host limiter are one process (R4 amendment), and
@@ -344,7 +363,7 @@ creates those at runtime, owned by the object that asked for them.
       "serviceType" .facade.service.type
       "extraPorts" (list (dict "name" "http" "containerPort" 8080))
       "extraServicePorts" (list (dict "name" "http" "port" .facade.service.port "targetPort" "http"))
-      "extraEnv" $indexEnv) }}
+      "extraEnv" $indexEnv "extraVolumeMounts" $indexMounts "extraVolumes" $indexVolumes) }}
 {{- end }}{{ end }}
 {{- with .Values.agents.caption }}{{ if .enabled }}
 {{- include "clustarr.workload" (dict

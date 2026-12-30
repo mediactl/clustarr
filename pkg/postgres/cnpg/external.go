@@ -83,7 +83,10 @@ type ExternalSecrets struct {
 	// neither refreshPolicy nor refreshInterval a password is made once
 	// (refreshPolicy: CreatedOnce): nothing restarts a process that read
 	// the Secret when it started, so a password that changes on a schedule
-	// locks such a process out at its next connection.
+	// locks such a process out at its next connection. clustarr's own
+	// processes are not such ones (they read their address's file for every
+	// connection, postgres.OpenAt); the SeaweedFS filers are, and their
+	// Secret's ExternalSecret has this Spec too.
 	Spec map[string]any `json:"spec,omitempty"`
 }
 

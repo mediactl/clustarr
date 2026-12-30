@@ -196,8 +196,8 @@ func run(args []string, getenv func(string) string) int {
 	// 2026-12-03), when the executor has a database: written as it stores
 	// the objects, read by the data service a page at a time.
 	var rows *tables.Writer
-	if dsn := getenv(tables.EnvDSN); dsn != "" {
-		db, err := postgres.Open(dsn, postgres.Options{Name: "clustarr-livetv", MaxConns: 4})
+	if at := postgres.From(getenv(tables.EnvDSN), getenv(tables.EnvDSNFile)); at != nil {
+		db, err := postgres.OpenAt(at, postgres.Options{Name: "clustarr-livetv", MaxConns: 4})
 		if err != nil {
 			log.ErrorContext(ctx, "the Live TV database", "err", err)
 			return exitMisconfigured

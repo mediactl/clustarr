@@ -96,6 +96,10 @@ resetting it, and it cannot wait for the operator.
   stood, no instance restarted (`docs/claude/status.md`, "Helm revision 902").
 - The External Secrets and cert-manager options for a declared database (2026-12-30)
   are built on this declaration; `docs/claude/status.md` has them.
+- A password that changes is followed by clustarr's own processes with no restart
+  (2026-12-30): each reads its Secret's key as a mounted file for every connection it
+  opens (`pkg/postgres`, `Address` and `Dialer`). The filers and Plex are not followed.
+  `docs/claude/status.md`, "A rotated password is followed with no restart".
 
 ## Alternatives considered
 

@@ -109,6 +109,10 @@ func NewCommandWith(run RunFunc) *cobra.Command {
 	fs.StringVar(&d.IndexDSN, "index-dsn", cli.EnvOr(cli.EnvIndexDSN, d.IndexDSN),
 		"Postgres DSN for the release index. Non-empty selects Postgres and ignores --index-path. "+
 			"Defaults to $"+cli.EnvIndexDSN+". Domain index.")
+	fs.StringVar(&d.IndexDSNFile, "index-dsn-file", cli.EnvOr(cli.EnvIndexDSNFile, d.IndexDSNFile),
+		"A file holding the release index's Postgres DSN, read for every connection so a rotated password is followed "+
+			"with no restart; --index-dsn stands while the file holds none. Non-empty selects Postgres. "+
+			"Defaults to $"+cli.EnvIndexDSNFile+". Domain index.")
 	fs.StringVar(&d.FacadeBindAddress, "facade-bind-address", cli.EnvOr(cli.EnvFacadeBindAddress, d.FacadeBindAddress),
 		`Address the Torznab facade binds to. "0" disables it. Defaults to $`+cli.EnvFacadeBindAddress+". Domain index.")
 	fs.StringVar(&d.FacadeAPIKeySecret, "facade-api-key-secret",

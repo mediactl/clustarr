@@ -35,7 +35,7 @@ const wantDSN = "postgres://clustarr:secret@postgres.example:5432/clustarr?sslmo
 // asserts the flags' compiled-in defaults rather than the caller's shell.
 func clearIndexEnv(t *testing.T) {
 	t.Helper()
-	for _, k := range []string{cli.EnvIndexPath, cli.EnvIndexDSN, cli.EnvFacadeBindAddress, cli.EnvFacadeAPIKeySecret} {
+	for _, k := range []string{cli.EnvIndexPath, cli.EnvIndexDSN, cli.EnvIndexDSNFile, cli.EnvFacadeBindAddress, cli.EnvFacadeAPIKeySecret} {
 		t.Setenv(k, "")
 	}
 }
@@ -121,5 +121,26 @@ func TestIndexDSNEmptyKeepsSQLite(t *testing.T) {
 	require.NotEmpty(t, o.IndexPath, "IndexPath must still default when IndexDSN is empty")
 
 	_, err = parse(t, "--domain=index", "--index-path=")
-	require.ErrorContains(t, err, "--index-path is required unless --index-dsn is set")
+	require.ErrorContains(t, err, "--index-path is required unless --index-dsn or --index-dsn-file is set")
+}
+
+// TestIndexDSNFileReachesTheIndexDomain: the DSN as a file -- the Secret's
+// key, mounted, which the agent reads for every connection so that a
+// rotated password is followed with no restart -- is a flag and an
+// environment default as the DSN is, and selects Postgres on its own:
+// --index-path may be empty under it.
+func TestIndexDSNFileReachesTheIndexDomain(t *testing.T) {
+	const file = "/var/run/secrets/clustarr/index/address"
+	clearIndexEnv(t)
+	o, err := parse(t, "--domain=index", "--index-dsn-file", file, "--index-path=")
+	require.NoError(t, err, "--index-path may be empty under a DSN file")
+	assert.Equal(t, file, o.IndexDSNFile)
+	assert.Empty(t, o.IndexDSN)
+
+	t.Setenv(cli.EnvIndexDSNFile, file)
+	t.Setenv(cli.EnvIndexDSN, wantDSN)
+	o, err = parse(t, "--domain=index")
+	require.NoError(t, err)
+	assert.Equal(t, file, o.IndexDSNFile, "--index-dsn-file did not default from $%s", cli.EnvIndexDSNFile)
+	assert.Equal(t, wantDSN, o.IndexDSN, "the DSN beside it stands while the file holds none")
 }

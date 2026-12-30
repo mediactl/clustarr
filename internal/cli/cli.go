@@ -55,6 +55,14 @@ const (
 	// is ignored (spec §A.3); empty keeps SQLite, the default.
 	EnvIndexDSN = "CLUSTARR_INDEX_DSN"
 
+	// EnvIndexDSNFile is the path of a file holding that DSN (the Secret's
+	// key, mounted), the default for --index-dsn-file: the index agent
+	// reads the address there for every connection it opens, so a password
+	// that is rotated is followed with no restart, and --index-dsn's
+	// address stands while the file holds none. Non-empty selects Postgres
+	// as --index-dsn does.
+	EnvIndexDSNFile = "CLUSTARR_INDEX_DSN_FILE"
+
 	// EnvFacadeBindAddress is the address the index agent's Torznab facade
 	// binds, the default for --facade-bind-address.
 	EnvFacadeBindAddress = "CLUSTARR_FACADE_BIND_ADDRESS"

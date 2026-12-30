@@ -24,7 +24,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/jackc/pgx/v5"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 
 	"github.com/mediactl/clustarr/pkg/obs/logging"
@@ -278,7 +277,7 @@ func (s *Store) listen() {
 }
 
 func (s *Store) listenOnce(ctx context.Context, connected func()) error {
-	conn, err := pgx.ConnectConfig(ctx, s.listenCfg.Copy())
+	conn, err := s.listener.Connect(ctx)
 	if err != nil {
 		return err
 	}

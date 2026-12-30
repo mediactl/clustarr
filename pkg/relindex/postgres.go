@@ -61,10 +61,18 @@ type pgStore struct {
 // this package does not rely on that alone -- it simply never has occasion
 // to write dsn into a string.
 func OpenPostgres(ctx context.Context, dsn string) (Store, io.Closer, error) {
+	return OpenPostgresAt(ctx, postgres.Fixed(dsn))
+}
+
+// OpenPostgresAt is [OpenPostgres] for a database whose address may change
+// while the index is open (postgres.Address): each connection the pool
+// opens is made with what at answers then, so a password that is rotated
+// is followed with no restart. No error quotes the address here either.
+func OpenPostgresAt(ctx context.Context, at postgres.Address) (Store, io.Closer, error) {
 	// Bounded like the SQLite store's pool, and kept open (pkg/postgres):
 	// database/sql's own pool was unbounded and closed all but two of its
 	// connections the moment they were put back.
-	db, err := postgres.Open(dsn, postgres.Options{Name: "clustarr-relindex", MaxConns: 8})
+	db, err := postgres.OpenAt(at, postgres.Options{Name: "clustarr-relindex", MaxConns: 8})
 	if err != nil {
 		return nil, nil, fmt.Errorf("relindex: postgres: open: %w", err)
 	}

@@ -256,6 +256,26 @@ that does not exist yet.
 - **An outside Postgres**: `library.cluster=false` and
   `library.existingSecret` naming a Secret with its address under
   `library.secretKey`. The role needs to create a schema.
+- **A rotated password** is followed with no restart, by clustarr's own
+  processes: the manager, the catalog, events, import, metadata and index
+  agents and the Live TV executor. Each has the Secret its address comes from
+  mounted as a file beside the variable (`CLUSTARR_LIBRARY_DSN_FILE`,
+  `CLUSTARR_INDEX_DSN_FILE`, `CLUSTARR_LIVETV_DSN_FILE`, under
+  `/var/run/secrets/clustarr/`) and reads it for every connection it opens,
+  so whoever changes the role's password need only write the new address into
+  that Secret's key. The server has the new password first: on a kind
+  cluster CloudNativePG set it within a second of the Secret changing, and
+  the kubelet rewrote the file 86 to 89 seconds later. In between, the
+  connections a process holds stay open (Postgres asks a session for its
+  password once), and a new one waits for the file to change -- two minutes
+  at most, or its caller's own deadline, after which it is refused -- and is
+  made with what the file holds then. Should the file change before the
+  server does, a connection is made with the address that last worked. A
+  Secret that holds a password the server never takes costs that wait once;
+  connections after it are refused at once. The variable alone is still
+  enough for a process run by hand. The SeaweedFS filers and Plex read a
+  password from their environment and are not followed: restart them after
+  theirs changes.
 
 ## Postgres release index
 
@@ -263,8 +283,9 @@ that does not exist yet.
 FTS5 database on the `storage.index` PVC above (ADR-0003). Set
 `postgres.enabled=true` to run the release index on a
 [CloudNativePG](https://cloudnative-pg.io/) `Cluster` instead (ADR-0010):
-`agent-index` gets `CLUSTARR_INDEX_DSN` from a Secret rather than a volume and
-the `storage.index` PVC is not rendered. It still runs exactly one replica
+`agent-index` gets `CLUSTARR_INDEX_DSN` from a Secret rather than a volume
+(and the Secret's key as a file, `CLUSTARR_INDEX_DSN_FILE`, read for every
+connection) and the `storage.index` PVC is not rendered. It still runs exactly one replica
 with strategy `Recreate`: its search RPC, RSS polls, Torznab facade and
 per-host rate limiter are one process (spec 2026-10-06, R4 amendment; ADR-0018's
 refinement of ADR-0010), so a second replica would pace every tracker twice.
@@ -646,7 +667,7 @@ template.
 | `cluster-plex.postgres.cnpg.enabled` | The same for Plex's database (`plexDatabase`, with `plexDatabase.cnpg` for its `cluster`, `roles`, `databases`, `needs`, `secrets`): clustarr's manager declares it from a second init container, with the schemas and extensions cluster-plex needs, and cluster-plex waits for them instead of creating them. With a cluster-plex chart from 0.6.19 the database is created with Plex's tables in it, from the init SQL that chart ships. | `false` |
 | `postgres.cnpg.externalSecrets.enabled` | With `postgres.cnpg.enabled`: the password Secrets of the declared database (the filers' and every one in `postgres.cnpg.secrets`) are made by [External Secrets](https://external-secrets.io/) and not by the manager. The manager declares a `Password` generator and an `ExternalSecret` for each Secret, as [CloudNativePG documents](https://cloudnative-pg.io/docs/1.31/cncf-projects/external-secrets/), and its pod waits for each to be synced. The chart renders neither, so one install can bring the operator and use it. A Secret that is already there, with no `ExternalSecret` of its name, is left as it is: delete it to have it made again, then restart what reads it. `plexDatabase.cnpg.externalSecrets` is the same for Plex's database. | `false` |
 | `postgres.cnpg.externalSecrets.generator` | The generator: `name` (empty is the Cluster's name with `-password`), `create` (`false` names one that is in the namespace already) and `spec`, the `Password` generator's own, verbatim. | 40 characters, 8 digits, no symbols |
-| `postgres.cnpg.externalSecrets.spec` | Further fields of every `ExternalSecret`'s spec, verbatim. Empty, a password is made once (`refreshPolicy: CreatedOnce`). `refreshInterval: 24h` rotates it: CloudNativePG sets the role's new password, and nothing restarts a pod that read the old one from its environment. | `{}` |
+| `postgres.cnpg.externalSecrets.spec` | Further fields of every `ExternalSecret`'s spec, verbatim. Empty, a password is made once (`refreshPolicy: CreatedOnce`). `refreshInterval: 24h` rotates it: CloudNativePG sets the role's new password, and clustarr's own processes follow it with no restart ("A rotated password" under The library store). It is one spec for every `ExternalSecret` of the declaration, the SeaweedFS filers' among them, and the filers read their password from the environment once: with `seaweedfs.enabled`, a rotation locks them out at their next connection until they are restarted. | `{}` |
 | `postgres.cnpg.certManager.enabled` | With `postgres.cnpg.enabled`: the Cluster's server certificate is issued by [cert-manager](https://cert-manager.io/) and not made by CloudNativePG, as [its certificates page](https://cloudnative-pg.io/docs/1.31/certificates/) describes. The manager declares the `Certificate`, waits until it is issued, and only then declares the Cluster, whose `spec.certificates` names the Secret. The chart renders none of it and does not install cert-manager. `plexDatabase.cnpg.certManager` is the same for Plex's database. | `false` |
 | `postgres.cnpg.certManager.issuerRef` | `name`, `kind` (`Issuer` or `ClusterIssuer`) and `group` of an issuer that is there already. It must put `ca.crt` in what it issues, which an ACME issuer does not. With no `name` the manager declares the issuers too: a self-signed `Issuer` and an authority of the Cluster's own. | no name, `Issuer`, `cert-manager.io` |
 | `postgres.cnpg.certManager.server.spec` | Further fields of the server `Certificate`'s spec, verbatim (`duration`, `renewBefore`, `privateKey`). `dnsNames` are added to the names of the Cluster's three Services. | `{}` |

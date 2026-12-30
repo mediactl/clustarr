@@ -37,26 +37,37 @@ import (
 	"github.com/mediactl/clustarr/pkg/library/cacheguard"
 	"github.com/mediactl/clustarr/pkg/library/ctrlwire"
 	"github.com/mediactl/clustarr/pkg/library/libindex"
+	"github.com/mediactl/clustarr/pkg/postgres"
 )
 
-// Address is the library store's address: --library-dsn, else
-// $CLUSTARR_LIBRARY_DSN. The address carries a password, so the flag has no
-// default: one would print in --help.
-func Address(o k8s.Options) string {
-	if dsn := strings.TrimSpace(o.LibraryDSN); dsn != "" {
-		return dsn
+// Address is the library store's address, nil with none: --library-dsn,
+// else $CLUSTARR_LIBRARY_DSN, and the file that holds it,
+// --library-dsn-file, else $CLUSTARR_LIBRARY_DSN_FILE. With a file the
+// address is read there for every connection (postgres.From), so a
+// password that is rotated is followed with no restart, and the first
+// stands while the file holds none. The address carries a password, so
+// neither flag has a default: one would print in --help.
+func Address(o k8s.Options) postgres.Address {
+	dsn := strings.TrimSpace(o.LibraryDSN)
+	if dsn == "" {
+		dsn = os.Getenv(library.EnvDSN)
 	}
-	return strings.TrimSpace(os.Getenv(library.EnvDSN))
+	file := strings.TrimSpace(o.LibraryDSNFile)
+	if file == "" {
+		file = os.Getenv(library.EnvDSNFile)
+	}
+	return postgres.From(dsn, file)
 }
 
 // Open connects to the library store. Migrating is the manager's: it alone
 // creates the schema; every other process opens what it made.
 func Open(ctx context.Context, o k8s.Options, lo library.Options) (*library.Store, error) {
-	dsn := Address(o)
-	if dsn == "" {
-		return nil, errors.New("the library store has no address: set --library-dsn or $" + library.EnvDSN)
+	at := Address(o)
+	if at == nil {
+		return nil, errors.New("the library store has no address: set --library-dsn or $" + library.EnvDSN +
+			", or --library-dsn-file or $" + library.EnvDSNFile)
 	}
-	return library.Open(ctx, dsn, lo)
+	return library.OpenAt(ctx, at, lo)
 }
 
 // WireReadOnly points an agent's manager at the library store: its REST

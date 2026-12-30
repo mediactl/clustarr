@@ -72,6 +72,7 @@ type Options struct {
 	TraktBaseURL, PlexBaseURL string // import
 	PlexTVBaseURL             string // import
 	IndexPath, IndexDSN       string // index
+	IndexDSNFile              string // index
 	FacadeBindAddress         string // index
 	FacadeAPIKeySecret        string // index
 	DownloadClient            string // torrent-engine
@@ -146,8 +147,8 @@ func (o Options) Validate() error {
 		if o.FacadeBindAddress != k8s.DisabledBindAddress && (o.FacadeAPIKeySecret == "" || o.Namespace == "") {
 			errs = append(errs, errors.New("the Torznab facade fails closed: it needs --facade-api-key-secret and --namespace, or --facade-bind-address=0"))
 		}
-		if o.IndexPath == "" && o.IndexDSN == "" {
-			errs = append(errs, errors.New("--index-path is required unless --index-dsn is set"))
+		if o.IndexPath == "" && o.IndexDSN == "" && o.IndexDSNFile == "" {
+			errs = append(errs, errors.New("--index-path is required unless --index-dsn or --index-dsn-file is set"))
 		}
 	}
 	if err := o.Options.Validate(); err != nil {

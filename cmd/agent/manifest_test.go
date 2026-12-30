@@ -142,8 +142,11 @@ func TestInstallerArgsParseAsTheirDomain(t *testing.T) {
 					assert.NotEmpty(t, got.FacadeAPIKeySecret)
 					if strings.Contains(name, "postgres") {
 						assert.NotEmpty(t, got.IndexDSN, "the Postgres index reaches --index-dsn from the CNPG Secret")
+						assert.Equal(t, "/var/run/secrets/clustarr/index/address", got.IndexDSNFile,
+							"and --index-dsn-file, the same key mounted, which follows a rotated password")
 					} else {
 						assert.Empty(t, got.IndexDSN, "SQLite unless Postgres is enabled")
+						assert.Empty(t, got.IndexDSNFile)
 					}
 				case "import", "caption":
 					assert.Equal(t, "/data", got.DataDir)

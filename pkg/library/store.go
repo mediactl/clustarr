@@ -49,12 +49,12 @@ import (
 // Store is the library database.
 type Store struct {
 	db *sql.DB
-	// listenCfg is the feed's listener's connection settings, outside the
-	// pool.
-	listenCfg *pgx.ConnConfig
-	schemas   Schemas
-	now       func() time.Time
-	observer  Observer
+	// listener makes the feed's listener's connection, outside the pool
+	// and at the address the pool's are made at.
+	listener *postgres.Dialer
+	schemas  Schemas
+	now      func() time.Time
+	observer Observer
 
 	// closing ends with the store: the feed's listener runs under it.
 	closing context.Context
@@ -77,6 +77,13 @@ type Store struct {
 // environment and never defaulted into a flag, whose default would print in
 // --help.
 const EnvDSN = "CLUSTARR_LIBRARY_DSN"
+
+// EnvDSNFile names the environment variable holding the path of a file
+// that holds the store's address: the Secret's key, mounted. A process
+// given it reads the address there for every connection it opens
+// (postgres.File), so a password that is rotated is followed with no
+// restart, and EnvDSN's address stands while the file holds none.
+const EnvDSNFile = "CLUSTARR_LIBRARY_DSN_FILE"
 
 // DefaultPollInterval is a watcher's fallback read of the feed: what bounds
 // a change's delay when its notification is lost.
@@ -148,8 +155,15 @@ func feedName(name string) string {
 	return name + "-feed"
 }
 
-// Open connects to the library database.
+// Open connects to the library database at dsn.
 func Open(ctx context.Context, dsn string, o Options) (*Store, error) {
+	return OpenAt(ctx, postgres.Fixed(dsn), o)
+}
+
+// OpenAt is [Open] for a database whose address may change while the store
+// is open (postgres.Address): the pool's connections and the feed's
+// listener's are each made with what at answers then.
+func OpenAt(ctx context.Context, at postgres.Address, o Options) (*Store, error) {
 	if o.Lazy && o.Migrate {
 		return nil, errors.New("library: open: a migration needs the connection, so it cannot be lazy")
 	}
@@ -166,16 +180,16 @@ func Open(ctx context.Context, dsn string, o Options) (*Store, error) {
 	}
 	// The pool keeps every connection it opened until it idles (pkg/postgres):
 	// a statement is prepared and planned once per connection.
-	db, err := postgres.Open(dsn, postgres.Options{Name: o.Name, MaxConns: maxConns})
+	db, err := postgres.OpenAt(at, postgres.Options{Name: o.Name, MaxConns: maxConns})
 	if err != nil {
 		return nil, fmt.Errorf("library: open: %w", err)
 	}
-	listen, err := postgres.Config(dsn, feedName(o.Name))
+	listen, err := postgres.NewDialer(at, feedName(o.Name))
 	if err != nil {
 		_ = db.Close()
 		return nil, fmt.Errorf("library: open: %w", err)
 	}
-	s := &Store{db: db, listenCfg: listen, schemas: schemas, now: time.Now, observer: o.Observer}
+	s := &Store{db: db, listener: listen, schemas: schemas, now: time.Now, observer: o.Observer}
 	// The store outlives the context it was opened under; Close ends it.
 	s.closing, s.close = context.WithCancel(context.WithoutCancel(ctx))
 	if o.Lazy {

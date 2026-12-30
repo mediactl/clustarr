@@ -42,6 +42,11 @@ import (
 // restart. So one reference is optional, the manager's where its own pod
 // declares the database, because there the declaring init container ends
 // only when that Secret's key holds an address.
+//
+// A database's address is also a file in the pod, the same Secret's key as
+// a volume (TestEveryDatabaseAddressIsAlsoAFile): a volume is a reference
+// as the variable is, held by the kubelet when required, so each is in the
+// list below and optional exactly where its variable is.
 
 // secretRef is one container's reference to a Secret.
 type secretRef struct {
@@ -85,7 +90,12 @@ func secretRefs(t *testing.T, out []byte) []secretRef {
 		}
 		for _, v := range pod.Spec.Volumes {
 			if v.Secret != nil {
-				refs = append(refs, secretRef{o.GetName(), "", v.Name, v.Secret.SecretName, "", optional(v.Secret.Optional)})
+				// A volume of one key reads that key, as a variable does.
+				key := ""
+				if len(v.Secret.Items) == 1 {
+					key = v.Secret.Items[0].Key
+				}
+				refs = append(refs, secretRef{o.GetName(), "", v.Name, v.Secret.SecretName, key, optional(v.Secret.Optional)})
 			}
 			if v.Projected == nil {
 				continue
@@ -146,13 +156,21 @@ func TestOnlyTheDeclaringManagerMayStartBeforeItsDatabasesSecret(t *testing.T) {
 		sort.Strings(optional)
 		return all, optional
 	}
+	// A line with no container is a volume of the pod's.
 	every := []string{
+		"clustarr-agent-catalog/ library-address <- pg-ro/uri",
 		"clustarr-agent-catalog/agent-catalog CLUSTARR_LIBRARY_DSN <- pg-ro/uri",
+		"clustarr-agent-events/ library-address <- pg-ro/uri",
 		"clustarr-agent-events/agent-events CLUSTARR_LIBRARY_DSN <- pg-ro/uri",
+		"clustarr-agent-import/ library-address <- pg-ro/uri",
 		"clustarr-agent-import/agent-import CLUSTARR_LIBRARY_DSN <- pg-ro/uri",
+		"clustarr-agent-index/ index-address <- clustarr-postgres-app/uri",
 		"clustarr-agent-index/agent-index CLUSTARR_INDEX_DSN <- clustarr-postgres-app/uri",
+		"clustarr-agent-metadata/ library-address <- pg-ro/uri",
 		"clustarr-agent-metadata/agent-metadata CLUSTARR_LIBRARY_DSN <- pg-ro/uri",
+		"clustarr-livetv/ livetv-address <- pg-livetv/uri",
 		"clustarr-livetv/livetv CLUSTARR_LIVETV_DSN <- pg-livetv/uri",
+		"clustarr-manager/ library-address <- clustarr-postgres-app/uri",
 		"clustarr-manager/manager CLUSTARR_LIBRARY_DSN <- clustarr-postgres-app/uri",
 		"clustarr-seaweedfs-filer/seaweedfs WEED_POSTGRES2_PASSWORD <- clustarr-seaweedfs-filer-store/password",
 		"plex/plex CLUSTERPLEX_POSTGRES_PASSWORD <- clustarr-plex-db-app/password",
@@ -166,8 +184,13 @@ func TestOnlyTheDeclaringManagerMayStartBeforeItsDatabasesSecret(t *testing.T) {
 		// that waits, so the kubelet holds every one of them.
 		"rendered by the chart": {args: whole},
 		"declared by the manager": {
-			args:     declaredOn(whole...),
-			optional: []string{"clustarr-manager/manager CLUSTARR_LIBRARY_DSN <- clustarr-postgres-app/uri"},
+			args: declaredOn(whole...),
+			// Its address twice over: a required volume would hold the
+			// pod before the init container that has the Secret made.
+			optional: []string{
+				"clustarr-manager/ library-address <- clustarr-postgres-app/uri",
+				"clustarr-manager/manager CLUSTARR_LIBRARY_DSN <- clustarr-postgres-app/uri",
+			},
 		},
 		// Plex's database alone is declared: the manager's pod declares
 		// it, and nothing in that pod waits for the manager's own.
@@ -185,13 +208,19 @@ func TestOnlyTheDeclaringManagerMayStartBeforeItsDatabasesSecret(t *testing.T) {
 	// optional reference is safe only while the two are one.
 	out := installtest.RenderChart(t, declaredOn("--set", "library.existingSecret=pg-manager", "--set", "library.secretKey=dsn")...)
 	var read *corev1.SecretKeySelector
+	var mounted string
 	for _, r := range secretRefs(t, out) {
 		if r.Workload == "clustarr-manager" && r.Var == "CLUSTARR_LIBRARY_DSN" {
 			read = &corev1.SecretKeySelector{LocalObjectReference: corev1.LocalObjectReference{Name: r.Secret}, Key: r.Key}
 			assert.True(t, r.Optional)
 		}
+		if r.Workload == "clustarr-manager" && r.Var == "library-address" {
+			mounted = r.Secret + "/" + r.Key
+			assert.True(t, r.Optional)
+		}
 	}
 	require.NotNil(t, read)
+	assert.Equal(t, "pg-manager/dsn", mounted, "the file the manager reads is that key too")
 	assert.Equal(t, []string{"--address-secret=" + read.Name, "--address-key=" + read.Key}, declareArgs(t, out, "postgres.yaml"))
 	assert.Equal(t, "pg-manager/dsn", read.Name+"/"+read.Key)
 }

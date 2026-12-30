@@ -776,8 +776,19 @@ whoever writes it -- the operator, External Secrets, the declaration's own
 password -- and the manager starts after it. Optional nowhere else: a pod
 with no such init container that started without its address would run
 without one until its next restart, since the environment is read once.
+
+The same key is mounted as a file (clustarr.libraryVolumes,
+clustarr.libraryMounts), and CLUSTARR_LIBRARY_DSN_FILE names it: the
+process reads its address there for every connection it opens, so a
+password that is rotated -- External Secrets on a refreshInterval, a
+person -- is followed with no restart (owner, 2026-12-30). The kubelet
+rewrites a mounted Secret within a minute or so of its change; the
+environment variable is what the Secret held when the container started,
+and stands only while the file holds nothing, which is the declaring
+manager's first minute: its volume is optional as its reference is, so it
+is mounted empty before the init container has had the Secret made.
 */}}
-{{- define "clustarr.libraryEnv" -}}
+{{- define "clustarr.librarySecret" -}}
 {{- $root := .root -}}
 {{- $lib := $root.Values.library -}}
 {{- $name := default (printf "%s-postgres-app" (include "clustarr.fullname" $root)) $lib.existingSecret -}}
@@ -787,11 +798,32 @@ without one until its next restart, since the environment is read once.
 {{- $name = default $name $own.existingSecret -}}
 {{- $key = default $key $own.secretKey -}}
 {{- end -}}
-{{- $ref := dict "name" $name "key" $key -}}
+{{- $at := dict "name" (default "library" .as) "secret" $name "key" $key -}}
 {{- if and (eq .who "manager") $root.Values.postgres.cnpg.enabled (or $root.Values.postgres.enabled $lib.cluster) -}}
+{{- $_ := set $at "optional" true -}}
+{{- end -}}
+{{- toYaml $at -}}
+{{- end -}}
+
+{{- define "clustarr.libraryVolumes" -}}
+{{- include "clustarr.addressVolume" (include "clustarr.librarySecret" . | fromYaml) -}}
+{{- end -}}
+
+{{- define "clustarr.libraryMounts" -}}
+{{- include "clustarr.addressMount" (include "clustarr.librarySecret" . | fromYaml) -}}
+{{- end -}}
+
+{{- define "clustarr.libraryEnv" -}}
+{{- $root := .root -}}
+{{- $lib := $root.Values.library -}}
+{{- $at := include "clustarr.librarySecret" . | fromYaml -}}
+{{- $ref := dict "name" $at.secret "key" $at.key -}}
+{{- if $at.optional -}}
 {{- $_ := set $ref "optional" true -}}
 {{- end -}}
-{{- $env := list (dict "name" "CLUSTARR_LIBRARY_DSN" "valueFrom" (dict "secretKeyRef" $ref)) -}}
+{{- $env := list
+      (dict "name" "CLUSTARR_LIBRARY_DSN" "valueFrom" (dict "secretKeyRef" $ref))
+      (dict "name" "CLUSTARR_LIBRARY_DSN_FILE" "value" (include "clustarr.addressFile" $at)) -}}
 {{- if eq .who "manager" -}}
 {{- with ($lib.ui | default dict).role -}}
 {{- $env = append $env (dict "name" "CLUSTARR_LIBRARY_UI_ROLE" "value" .) -}}
@@ -816,11 +848,53 @@ until then, and an executor started before the Secret was written -- a
 first install, a password External Secrets had not made yet -- ran without
 rows until its next restart. Every install has the Secret this falls back
 to, since the manager cannot start without it.
+
+The key is mounted as a file too (clustarr.livetvDBVolumes,
+clustarr.livetvDBMounts), named by CLUSTARR_LIVETV_DSN_FILE and read for
+every connection, as the library store's is (clustarr.libraryEnv).
 */}}
+{{- define "clustarr.livetvDBSecret" -}}
+{{- include "clustarr.librarySecret" (dict "root" .root "who" "livetv" "as" "livetv") -}}
+{{- end -}}
+
 {{- define "clustarr.livetvDBEnv" -}}
-{{- $lib := .root.Values.library -}}
-{{- $own := $lib.livetv | default dict -}}
-{{- $name := default (default (printf "%s-postgres-app" (include "clustarr.fullname" .root)) $lib.existingSecret) $own.existingSecret -}}
-{{- $key := default (default "uri" $lib.secretKey) $own.secretKey -}}
-{{- toYaml (list (dict "name" "CLUSTARR_LIVETV_DSN" "valueFrom" (dict "secretKeyRef" (dict "name" $name "key" $key)))) -}}
+{{- $at := include "clustarr.livetvDBSecret" . | fromYaml -}}
+{{- toYaml (list
+      (dict "name" "CLUSTARR_LIVETV_DSN" "valueFrom" (dict "secretKeyRef" (dict "name" $at.secret "key" $at.key)))
+      (dict "name" "CLUSTARR_LIVETV_DSN_FILE" "value" (include "clustarr.addressFile" $at))) -}}
+{{- end -}}
+
+{{- define "clustarr.livetvDBVolumes" -}}
+{{- include "clustarr.addressVolume" (include "clustarr.livetvDBSecret" . | fromYaml) -}}
+{{- end -}}
+
+{{- define "clustarr.livetvDBMounts" -}}
+{{- include "clustarr.addressMount" (include "clustarr.livetvDBSecret" . | fromYaml) -}}
+{{- end -}}
+
+{{/*
+A database's address as a file: one key of a Secret, mounted, which the
+kubelet rewrites when the Secret changes and a process reads for every
+connection it opens (pkg/postgres, File). Each takes
+(dict "name" <library, index or livetv> "secret" <the Secret> "key" <its
+key> "optional" <true where the pod may start before the Secret>):
+clustarr.addressFile is the file's path, clustarr.addressVolume the pod's
+volume and clustarr.addressMount the container's mount, the last two as
+lists of one. The volume is the whole directory, never a subPath: a
+subPath mount is not rewritten.
+*/}}
+{{- define "clustarr.addressFile" -}}
+/var/run/secrets/clustarr/{{ .name }}/address
+{{- end -}}
+
+{{- define "clustarr.addressVolume" -}}
+{{- $secret := dict "secretName" .secret "items" (list (dict "key" .key "path" "address")) -}}
+{{- if .optional -}}
+{{- $_ := set $secret "optional" true -}}
+{{- end -}}
+{{- toYaml (list (dict "name" (printf "%s-address" .name) "secret" $secret)) -}}
+{{- end -}}
+
+{{- define "clustarr.addressMount" -}}
+{{- toYaml (list (dict "name" (printf "%s-address" .name) "mountPath" (printf "/var/run/secrets/clustarr/%s" .name) "readOnly" true)) -}}
 {{- end -}}

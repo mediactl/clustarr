@@ -35,6 +35,12 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 // up to 285 MB apiece (2026-11-18). So a connection here caches at most
 // StatementCache statements and is closed after Lifetime, whatever it
 // holds.
+//
+// A pool asks where its database is for every connection it opens
+// ([Address], [Dialer]): a process given its address as a file -- a
+// Secret's key, mounted -- follows a password that is rotated with no
+// restart, the connections it holds staying open and each new one made
+// with what the file holds then.
 package postgres
 
 import (
@@ -49,7 +55,6 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
-	"github.com/jackc/pgx/v5/stdlib"
 )
 
 const (
@@ -108,7 +113,15 @@ func Config(dsn, name string) (*pgx.ConnConfig, error) {
 // Open answers a pool of connections to dsn under the policy. Like
 // sql.Open it connects to nothing: the first use does.
 func Open(dsn string, o Options) (*sql.DB, error) {
-	cfg, err := Config(dsn, o.Name)
+	return OpenAt(Fixed(dsn), o)
+}
+
+// OpenAt is [Open] for a database whose address may change while the pool
+// is open: every connection the pool opens is made with what at answers
+// then ([Dialer]). The address is read once here, so one that is not there
+// or does not parse fails the open.
+func OpenAt(at Address, o Options) (*sql.DB, error) {
+	d, err := NewDialer(at, o.Name)
 	if err != nil {
 		return nil, err
 	}
@@ -116,7 +129,7 @@ func Open(dsn string, o Options) (*sql.DB, error) {
 	if n <= 0 {
 		n = DefaultMaxConns
 	}
-	db := stdlib.OpenDB(*cfg)
+	db := sql.OpenDB(connector{d: d})
 	db.SetMaxOpenConns(n)
 	// database/sql's own default keeps two idle, and closes every other
 	// connection the moment it is put back.

@@ -71,6 +71,7 @@ kubectl wait --for=condition=Available deployment/cnpg-controller-manager \
 What the component does: adds the `Cluster`, and a strategic-merge patch
 (`config/postgres/agent-index-patch.yaml`) on the `agent-index` Deployment that
 adds `CLUSTARR_INDEX_DSN` (from the Secret CNPG's `bootstrap.initdb` creates,
-`clustarr-postgres-app`, key `uri`) and removes the local SQLite volume and
-volume mount. The agent stays one replica with strategy `Recreate`: its RPC
+`clustarr-postgres-app`, key `uri`), mounts the same key as a file the agent
+reads for every connection (`CLUSTARR_INDEX_DSN_FILE`, so a rotated password
+needs no restart) and removes the local SQLite volume and volume mount. The agent stays one replica with strategy `Recreate`: its RPC
 responders, facade and per-host limiter are one process.

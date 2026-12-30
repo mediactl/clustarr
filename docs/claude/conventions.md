@@ -92,9 +92,17 @@ recorded here.
   unmapped when the copy ends (2026-11-03: four 64 MiB Go buffers per copy,
   a sidecar's too, were most of a transcode pool worker's ~290 MiB heap).
 
-- **Every Postgres pool is opened through `pkg/postgres`** (`postgres.Open`,
-  or `postgres.Config` for a single connection such as the feed's
-  listener), never `sql.Open("pgx", ...)` with settings of its own. It keeps
+- **Every Postgres pool is opened through `pkg/postgres`** (`postgres.OpenAt`
+  on a `postgres.Address`, `postgres.Open` for an address that cannot
+  change, and a `postgres.Dialer` for a single connection such as the feed's
+  listener), never `sql.Open("pgx", ...)` with settings of its own.
+  **A process is given its database as a variable and as a file**
+  (`CLUSTARR_*_DSN` and `CLUSTARR_*_DSN_FILE`, `postgres.From`): the file is
+  its Secret's key, mounted whole and never by `subPath`, read for every
+  connection, so a rotated password needs no restart (`docs/claude/status.md`,
+  "A rotated password is followed with no restart"). A new process that reads
+  a database's Secret gets both, and `TestEveryDatabaseAddressIsAlsoAFile`
+  holds the installers to it. A pool keeps
   every connection it opened until it idles 5 minutes, closes it after
   30 minutes, caches 128 statements per connection and names it
   (`application_name`). Measured on talos 2026-12-08: the library store's

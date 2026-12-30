@@ -72,6 +72,12 @@ spec:
                 secretKeyRef:
                   name: clustarr-postgres-app
                   key: uri
+            # The same key as a file (the library-address volume), read for
+            # every connection the process opens: a password that is
+            # rotated is followed with no restart, and the variable above
+            # stands while the file holds nothing.
+            - name: CLUSTARR_LIBRARY_DSN_FILE
+              value: /var/run/secrets/clustarr/library/address
             - name: POD_NAME
               valueFrom:
                 fieldRef:
@@ -129,6 +135,9 @@ spec:
             - name: logging
               mountPath: /etc/clustarr
               readOnly: true
+            - name: library-address
+              mountPath: /var/run/secrets/clustarr/library
+              readOnly: true
       volumes:
         # readOnlyRootFilesystem: true, so /tmp has to be a volume.
         - name: tmp
@@ -136,3 +145,12 @@ spec:
         - name: logging
           configMap:
             name: clustarr-logging
+        # The library store's address, rewritten by the kubelet when the
+        # Secret changes. The whole directory is mounted, never a subPath,
+        # which is not rewritten.
+        - name: library-address
+          secret:
+            secretName: clustarr-postgres-app
+            items:
+              - key: uri
+                path: address

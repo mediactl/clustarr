@@ -125,6 +125,10 @@ type Options struct {
 	// LibraryDSN is the library store's Postgres address (ADR-0024); empty
 	// reads $CLUSTARR_LIBRARY_DSN (LibraryAddress).
 	LibraryDSN string
+	// LibraryDSNFile is a file holding that address, read for every
+	// connection; empty reads $CLUSTARR_LIBRARY_DSN_FILE. LibraryDSN's
+	// address stands while the file holds none.
+	LibraryDSNFile string
 
 	// BusSingleNode collapses the topology to one replica. §12 runs NATS R3
 	// in a cluster and R1 on kind; a stream asking for three replicas on a

@@ -2008,8 +2008,10 @@ rules worth knowing before touching `pkg/postgres/cnpg/external.go`:
   (`refreshPolicy: CreatedOnce`, `creationPolicy: CreateOrMerge`, so the
   Secret has no owner and outlives its ExternalSecret). `spec.refreshInterval`
   rotates it and CloudNativePG follows by the `cnpg.io/reload` label (checked
-  on kind at 30 s), but the filers and the manager read a password from their
-  environment at start and nothing restarts them.
+  on kind at 30 s), but the filers read a password from their environment at
+  start and nothing restarts them. clustarr's own processes follow one since
+  the record "A rotated password is followed with no restart", below; the
+  one `spec` is still every ExternalSecret's, the filers' among them.
 - **The template is built from `Password.data`**, the function that fills a
   Secret made without External Secrets, so the two cannot drift
   (`TestAnExternalSecretsTemplateIsTheSecretMadeHere`); the password in `uri`
@@ -2280,6 +2282,77 @@ Built, and proven on a throwaway kind cluster; not deployed.
   before the chart is, or the reference is optional with nothing waiting
   for a Secret that is not the Cluster's own.
 
+**A rotated password is followed with no restart (2026-12-30; owner: "How
+would I set up clustarr to properly reload on changes to a generated external
+secrets password?", then of the three ways offered, "Implement this option:
+Read the password at each connection (no restart)").** Built, not rolled;
+the processes are proven against a real Postgres and the cluster's half on
+kind, each alone (below).
+
+- **What was wrong.** Every process read its database's address once, from a
+  variable a `secretKeyRef` filled when the container started, and a pool
+  closes a connection after 30 minutes (`pkg/postgres`): a role whose
+  password changed locked each process out within the half hour, for good.
+- **The address is asked for every connection.** `postgres.Address` is where a
+  database is as that stands now: `Fixed` (a flag, the environment), `File`
+  (a mounted Secret's key, with the variable standing while the file holds
+  nothing) and `From(dsn, file)`, which is what a binary calls.
+  `postgres.OpenAt` is a pool whose every connection a `postgres.Dialer`
+  makes, and the library feed's `LISTEN` connection is the same Dialer's
+  (`pkg/library/store.go`, `feed.go`). An open session is never touched:
+  Postgres asks for a password when a session starts and not again.
+- **Who has it.** The manager and the agents catalog, events, import and
+  metadata (`CLUSTARR_LIBRARY_DSN_FILE`, `--library-dsn-file`), the index agent
+  (`CLUSTARR_INDEX_DSN_FILE`, `--index-dsn-file`) and the Live TV executor
+  (`CLUSTARR_LIVETV_DSN_FILE`). The chart and kustomize mount the Secret each
+  already read, its one key as `address` under
+  `/var/run/secrets/clustarr/<library|index|livetv>/`, the whole directory
+  (a `subPath` mount is never rewritten), optional exactly where the
+  variable's reference is: the declaring manager's. The variable stays: an
+  optional volume is mounted empty when its Secret is made after the pod, and
+  the variable is read when the container starts, after the init container
+  has the Secret made.
+- **The order is the server first, by a minute and a half.** Measured on the
+  kind rig in a namespace of its own (CloudNativePG, a managed role and a pod
+  with the chart's volume, two rotations): the role took its new password
+  within 1 s of the Secret changing and the kubelet rewrote the file 86 s and
+  89 s later (sync period 1 m). The optional volume, mounted before its
+  Secret was made, was filled 45 s after. The Cluster's own application
+  Secret (`<cluster>-app`) is followed the same: it carries `cnpg.io/reload`,
+  and the role had a changed `password` at once.
+- **So a refused connection waits for the file.** When the server refuses the
+  address (SQLSTATE 28P01 or 28000) and the address can change, the
+  connection re-reads it each second and is made with what it holds once it
+  differs, for at most two minutes from the first refusal or until its
+  caller's deadline, then fails as refused. A Secret that holds a password
+  the server never takes costs that wait once; every connection after it
+  fails at once, until the address changes or one is made. A fixed address
+  is never waited for. Should the file change first, the connection is made
+  with the settings of the last one that worked. No log line or error of
+  any of it quotes an address. The loop is a row of the ticker guard.
+- **What does not follow.** The SeaweedFS filers (`WEED_POSTGRES2_PASSWORD`)
+  and Plex (cluster-plex, its own password and its `CLUSTARR_LIBRARY_DSN`)
+  read the environment once. `postgres.cnpg.externalSecrets.spec` is one spec
+  for every ExternalSecret of a declaration, the filers' among them, so a
+  `refreshInterval` there locks the filers out; the chart's values and README
+  say so. Open, the owner's: a way to rotate some of a declaration's Secrets
+  and not others. Plex following its own password is the owner's next ask
+  (2026-12-30: "Do this", of the shim reading the password's file), built in
+  cluster-plex and plex-postgresql and no part of this change.
+- **Guards.** `TestAPoolFollowsARotatedPasswordWithNoRestart` and
+  `TestAnAddressRefusedForGoodCostsTheWaitOnce` (`pkg/postgres`, a real
+  server, both orders, a fixed pool as the control),
+  `TestAStoreFollowsItsSecretThroughARotation` (`internal/cli/librarycli`:
+  the store as a binary opens it, its sessions killed after the rotation, the
+  pool and the feed's listener back), `TestEveryDatabaseAddressIsAlsoAFile`
+  (`test/guards`: every `*_DSN` from a Secret has its file, mount and volume,
+  in the chart's three shapes and in kustomize). Each was watched failing
+  with its rule taken out.
+- **Not done.** No clustarr process has been through a rotation in a
+  cluster: the rig was a peer's that day, so the processes and the cluster's
+  half were proven apart. The proof owed is the rig's: change the role's
+  password in its Secret, end the role's sessions, and see all seven back
+  with no restart.
 
 **Personal collections (2026-12-30; owner: "I need you to greatly enhance the
 quality of suggestions, collections and hubs"; design

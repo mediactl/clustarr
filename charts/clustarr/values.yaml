@@ -823,7 +823,8 @@ postgres:
     # password over whatever a Secret holds, and the role's password would
     # change under the pods that hold the old one. So turning this on for
     # an install that has its Secrets changes nothing until a Secret is
-    # deleted (then restart what reads it).
+    # deleted (then restart what read it from its environment: the filers;
+    # clustarr's own processes follow a Secret they are given, see spec).
     externalSecrets:
       enabled: false
       generator:
@@ -850,9 +851,28 @@ postgres:
       # made once (refreshPolicy: CreatedOnce). To rotate:
       #   spec:
       #     refreshInterval: 24h
-      # CloudNativePG then sets the role's new password as it changes, and
-      # nothing restarts a pod that read the old one from its environment:
-      # rotate only roles whose clients read the Secret at each connection.
+      # CloudNativePG then sets the role's new password as it changes.
+      #
+      # clustarr's own processes follow it with no restart (the manager,
+      # the catalog, events, import, metadata and index agents and the
+      # Live TV executor): each has the Secret it is given an address from
+      # (library.existingSecret and its readOnly and livetv, the release
+      # index's) mounted as a file beside the variable, named in
+      # CLUSTARR_LIBRARY_DSN_FILE, CLUSTARR_INDEX_DSN_FILE or
+      # CLUSTARR_LIVETV_DSN_FILE, and reads it for every connection it
+      # opens. The server has the new password first: CloudNativePG set it
+      # within a second on a kind cluster, where the kubelet rewrote the
+      # file a minute and a half later. Until then the connections that
+      # are open stay as they are, and a new one waits for the file to
+      # change (two minutes at most, or its caller's own deadline) and is
+      # made with what it holds then. Should the file change first, a
+      # connection is made with the address that last worked.
+      #
+      # Nothing else follows one: the SeaweedFS filers read their password
+      # from the environment, once. This spec is every ExternalSecret's of
+      # the declaration, the filers' among them, so with seaweedfs.enabled
+      # a refreshInterval here changes the filers' password too and they
+      # are refused at their next connection, until they are restarted.
       spec: {}
     # The Cluster's certificates issued by cert-manager, in place of the
     # ones CloudNativePG makes for itself (cloudnative-pg.io/docs/1.31/

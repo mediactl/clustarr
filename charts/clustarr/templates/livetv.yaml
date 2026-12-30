@@ -156,6 +156,7 @@ spec:
         - name: tmp
           mountPath: /tmp
         {{- include "clustarr.loggingMount" . | nindent 8 }}
+        {{- include "clustarr.livetvDBMounts" (dict "root" .) | nindent 8 }}
       {{- with (include "clustarr.placement" (dict "root" $ "values" .Values.livetv "component" "livetv") | trim) }}
       {{- . | nindent 6 }}
       {{- end }}
@@ -164,4 +165,5 @@ spec:
       - name: tmp
         emptyDir: {}
       {{- include "clustarr.loggingVolume" . | nindent 6 }}
+      {{- include "clustarr.livetvDBVolumes" (dict "root" .) | nindent 6 }}
 {{- end }}

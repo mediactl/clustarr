@@ -6,7 +6,10 @@
 # CLUSTARR_INDEX_DSN is added (CLUSTARR_INDEX_PATH stays: the agent logs and
 # ignores it once a DSN is set) from Secret "clustarr-postgres-app", which
 # CNPG's bootstrap.initdb creates for cluster.yaml's "clustarr-postgres"
-# Cluster (key "uri"). $patch: delete removes the index volumeMount and the
+# Cluster (key "uri"). The same key is mounted as a file, which
+# CLUSTARR_INDEX_DSN_FILE names and the agent reads for every connection it
+# opens, so a password that is rotated is followed with no restart.
+# $patch: delete removes the index volumeMount and the
 # volume: there is no PVC to mount under Postgres. The strategy stays
 # Recreate and the replicas 1: the index agent is one process under both
 # engines (its RPC responders, facade and per-host limiter; spec 2026-10-06
@@ -26,10 +29,21 @@ spec:
             secretKeyRef:
               name: clustarr-postgres-app
               key: uri
+        - name: CLUSTARR_INDEX_DSN_FILE
+          value: /var/run/secrets/clustarr/index/address
         volumeMounts:
         # volumeMounts' merge key is mountPath, not name.
         - mountPath: /var/lib/clustarr/index
           $patch: delete
+        - name: index-address
+          mountPath: /var/run/secrets/clustarr/index
+          readOnly: true
       volumes:
       - name: index
         $patch: delete
+      - name: index-address
+        secret:
+          secretName: clustarr-postgres-app
+          items:
+          - key: uri
+            path: address

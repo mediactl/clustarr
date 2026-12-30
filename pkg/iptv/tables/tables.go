@@ -38,6 +38,13 @@ import (
 // address (its role writes the livetv schema alone).
 const EnvDSN = "CLUSTARR_LIVETV_DSN"
 
+// EnvDSNFile names the environment variable holding the path of a file
+// that holds that address (the Secret's key, mounted): the executor reads
+// it there for every connection it opens (postgres.File), so a password
+// that is rotated is followed with no restart, EnvDSN's address standing
+// while the file holds none.
+const EnvDSNFile = "CLUSTARR_LIVETV_DSN_FILE"
+
 // migrationLock keeps two migrations from interleaving.
 const migrationLock = 0x6c69766574760a // "livetv"
 
