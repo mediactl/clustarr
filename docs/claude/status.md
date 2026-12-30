@@ -1557,6 +1557,51 @@ order, not the recommender's ranking. A recommended collection as a filter
 and not as members is a different design; the owner's to decide, not built.
 The rig was left as found (the library deleted, its files removed).
 
+**A Plex Home list reads a member behind a PIN and says who asked
+(2026-12-30, built and proven on the kind rig; not on talos: the push and
+the roll wait for the owner's word).** Owner, on the two things the Home watchlists change left
+unbuilt: "Build it". Design: §8 of
+`docs/superpowers/specs/2026-12-30-plex-home-watchlists-design.md`.
+**The PIN** is in the list's own Secret under `pins` (`Robin: 1234`, one
+entry a member, on lines or with commas between, or a JSON object;
+`plex.ParsePINs`), sent in the query of the profile switch for a member the
+Home lists as protected and for nobody else (`sharing.TV.SwitchHome(ctx,
+uuid, pin)`); none held stops the fetch before any switch
+(`ErrProtected`), a switch plex.tv answers 403 is the PIN's refusal
+(`ErrPIN`), and no error, log line or status carries a PIN
+(`sharing.TV.do` drops the address a client's own error names; a refused
+switch's error leaves plex.tv's words out). **Who asked** is
+`spec.source.requestedBy` on what the list adds (`commonv1.AddSource`, a
+set of at most 16 names): the Home reader names the members on each merged
+title, the snapshot carries it (`schema.ListedItem.requestedBy`), the
+controller declares it at every sync (`addSource`), so it follows the
+watchlists, and the item's page lists it under Requested By. No CRD of a
+settings kind changed (the six library schemas under `pkg/library/schemas`
+did, and the data service's `AddSource`). **Proven:** the unit suites,
+seventeen faults each failing one; `TestAHomeListsFilmsSayWhoAskedAtEverySync`
+on envtest (worker and controller against the stub: four films naming
+their members, the names released when the list read one member, a wrong
+PIN failing with the member named and nothing changed); the built reader
+against the real plex.tv, read-only (two films and a show, each naming its
+one member); the page and the form in a browser; and the kind rig
+(`TestImportListPlexHomeMembersWatchlists`, three legs: every managed
+member read with the Secret's PIN, four Movies added each naming its
+members in `spec.source.requestedBy`, and the list failing with the
+member's name when the Secret holds no PIN; manager, import agent and stub
+on images built from a clean copy of the change, the rig put back after).
+**Found by the kind run and fixed with it:** a list made 1 ms before its
+task reached the agent was read as gone from the agent's cache and its task
+discarded, leaving it without a sync until the next interval; the list
+worker asks the apiserver before it discards
+(`TestAListTheCacheHasNotSeenIsReadFromTheAPIServer`; the note is in
+`docs/claude/gotchas.md`, with the scan worker's same read, left as it
+is). **Not seen:** plex.tv's
+answer to a real protected profile: no member of the owner's Home has a
+PIN, so the 403 (code 1041) is other clients' record, and the reader reads
+any 403 to a switch as the PIN's. A Movie and a Series at every cap grow
+2,131 bytes (`TestMediaFileAtEveryCapFitsTheBudget` failed for both
+before, on their status).
+
 **A Plex list may follow its Home's managed members (2026-12-30, built,
 proven on kind and live on talos).** Owner: "Investigate, design and
 implement a method to properly retrieve managed plex user watchlists for

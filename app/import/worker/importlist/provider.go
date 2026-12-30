@@ -215,7 +215,12 @@ func BuildProvider(
 			if opts.PlexTVBaseURL != "" {
 				plexOpts = append(plexOpts, plex.WithTVBaseURL(opts.PlexTVBaseURL))
 			}
-			cfg := pkgimportlist.PlexConfig{Managed: true, Members: spec.Plex.Members}
+			// The Secret's pins are the members' behind a PIN, by name.
+			pins, err := plex.ParsePINs(string(secret["pins"]))
+			if err != nil {
+				return nil, err
+			}
+			cfg := pkgimportlist.PlexConfig{Managed: true, Members: spec.Plex.Members, PINs: pins}
 			home, err := plex.NewHome(name, kind, cfg, token, plexOpts...)
 			if err != nil {
 				return nil, wrapUnsupportedKind(err, plex.ErrUnsupportedKind)

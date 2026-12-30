@@ -23,6 +23,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -244,7 +245,7 @@ func movieSpecFor(
 		WithAddOptions(catalogac.MovieAddOptions().
 			WithSearchForMovie(resolveBool(defaults.SearchOnAdd, true)).
 			WithAddMethod(catalogv1alpha1.MovieAddMethodList)).
-		WithSource(commonv1.AddSource{ImportListRef: listName})
+		WithSource(addSource(listName, item))
 	if defaults.MinimumAvailability != "" {
 		spec = spec.WithMinimumAvailability(defaults.MinimumAvailability)
 	}
@@ -255,6 +256,30 @@ func movieSpecFor(
 		spec = spec.WithTags(defaults.Tags...)
 	}
 	return spec
+}
+
+// addSource is the source a list declares on an item it adds: itself, and
+// the people whose list the item was on where the provider says
+// (item.RequestedBy; a Plex Home's managed members). The names are trimmed
+// to what the field takes -- no empty name, none twice, at most
+// commonv1.MaxRequestedBy of at most commonv1.MaxRequestedByNameLength
+// characters -- so a name the schema would refuse never keeps a title from
+// being added.
+func addSource(listName string, item importlist.Item) commonv1.AddSource {
+	src := commonv1.AddSource{ImportListRef: listName}
+	seen := map[string]bool{}
+	for _, name := range item.RequestedBy {
+		name = strings.TrimSpace(name)
+		if r := []rune(name); len(r) > commonv1.MaxRequestedByNameLength {
+			name = strings.TrimSpace(string(r[:commonv1.MaxRequestedByNameLength]))
+		}
+		if name == "" || seen[name] || len(src.RequestedBy) == commonv1.MaxRequestedBy {
+			continue
+		}
+		seen[name] = true
+		src.RequestedBy = append(src.RequestedBy, name)
+	}
+	return src
 }
 
 // applySeries is applyMovie's series counterpart, and a compare-and-swap
@@ -328,7 +353,7 @@ func seriesSpecFor(
 			// all of its seasons (owner, 2026-10-27).
 			WithMonitor(catalogv1alpha1.SeriesMonitorUnmonitorSpecials).
 			WithSearchForMissing(resolveBool(defaults.SearchOnAdd, true))).
-		WithSource(commonv1.AddSource{ImportListRef: listName})
+		WithSource(addSource(listName, item))
 	if defaults.SeriesType != "" {
 		spec = spec.WithSeriesType(defaults.SeriesType)
 	}

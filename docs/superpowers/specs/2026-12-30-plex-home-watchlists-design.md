@@ -99,8 +99,9 @@ spec:
   two managed members share (`ErrAmbiguousMember`), a named member with an
   account of their own (`ErrNotManaged`: their watchlist is their own
   token's, or a friend's), and anyone the list would read who is behind a
-  PIN (`ErrProtected`). A member behind a PIN that the list does not name
-  is not in its way. A list holds no PIN.
+  PIN the list's Secret holds none for (`ErrProtected`; §8.1, which
+  replaced "a list holds no PIN"). A member behind a PIN that the list does
+  not name is not in its way.
 - **A Home with no managed member is an empty list**, not an error.
 - **The token is asked for under an identifier of the list's own**
   (`clustarr-watchlists`, `plex.HomeClientID`), so it is no token a Plex
@@ -161,13 +162,119 @@ spec:
 
 ## 7. Not built
 
-- **A PIN.** A list cannot read a member behind one; it says so and names
-  the member. Holding PINs in a Secret is the way if it is ever wanted.
-- **Who asked.** A merged list does not record which member a title came
-  from; a list that names one member does, by being that member's.
 - **Friends by the community API.** `accounts` leaves room for a third
   word; friends' watchlists stay on the RSS feed.
 - **A member's content rating.** A list adds what a member watchlisted
   whatever its rating; what a restricted member can find to watchlist is
   already narrowed by cluster-plex's search filter, and what they can play
   by their share.
+- **Who asked, on a title the list did not add.** A film that was in the
+  library before a member watchlisted it keeps its own source (§8.2).
+- **Per-member folders or profiles from one list.** A list that names one
+  member is that member's, as before.
+
+## 8. PINs and who asked (2026-12-30)
+
+Owner, on the two things §7 first listed as not built: "Build it".
+
+### 8.1 A member behind a PIN
+
+- **Where the PIN lives.** In the list's own Secret (`spec.secretRef`),
+  under `pins`: one entry a member, `Robin: 1234` or `Robin=1234`, on lines
+  or on one line with commas or semicolons between, a `#` line passed
+  over; or a JSON object of names to PINs, each PIN a string so a leading
+  zero stays. Names are the Home's, matched as `members` are. The agent
+  reads that Secret already (the token), so nothing new is granted, and the
+  settings form writes it as it writes the token (**Member PINs**, a
+  password field shown for `accounts: managed`). Considered and left: a
+  Secret key a member (a key cannot hold a name with a space) and a second
+  Secret named in the spec (another reference to grant and to watch).
+- **What a PIN is.** Plex's four digits. An entry that is not a name and
+  four digits, and a member named twice, refuse the list before anything
+  is asked (`ErrPINs`); the error names the entry by its place and its
+  member and never repeats what stood for a PIN.
+- **The switch.** `POST /api/v2/home/users/<uuid>/switch?pin=<pin>`: the
+  query is where a Plex app puts it and the only place plex.tv is known to
+  read it (python-plexapi's `switchHomeUser`). It is sent for a member the
+  Home lists as `protected` and for nobody else: a PIN held for a member
+  with none, or for a name the Home has no member of, is not sent.
+- **Refusals.** A protected member the Secret holds no PIN for stops the
+  fetch before any switch (`ErrProtected`, as before, now saying where the
+  PIN goes). A switch plex.tv answers 403 is the PIN's refusal (`ErrPIN`);
+  the fetch fails and names the member. plex.tv is recorded by other
+  clients as answering a missing or wrong PIN `403` with code `1041`
+  ("Invalid PIN"); **no member of the owner's Home has a PIN, so that
+  answer has not been seen here**, and the reader does not depend on the
+  code: any 403 to a switch is read as the PIN's.
+- **No PIN in a log, a trace or status.** An error of a switch carries the
+  method and the path, never the query: `sharing.TV.do` drops the address
+  a Go client puts in its own error, and a refused switch's error leaves
+  out what plex.tv wrote back. The agent's HTTP client records no request
+  address in a span.
+- **A wrong PIN is asked again at every sync** (once a kind, every six
+  hours by default). Whether plex.tv locks a profile after wrong PINs is
+  not known; the list's `lastError` says which member's to correct.
+
+### 8.2 Who asked
+
+- **On the title.** `spec.source.requestedBy` on an item an ImportList
+  adds (`commonv1.AddSource`, so every kind that has a source carries the
+  field; Movie and Series are the two a list writes): the names of the
+  Home's members whose watchlists hold it, in the Home's order, at most 16
+  of at most 128 characters, a set. The controller trims to that, so a name
+  the schema would refuse never keeps a title from being added.
+- **The path.** `importlist.Item.RequestedBy` (the Home reader, as it
+  merges) → `schema.ListedItem.requestedBy` (the snapshot) → the
+  controller's item → `addSource` in `movieSpecFor` / `seriesSpecFor`. It
+  is no part of an item's key.
+- **Kept current.** The list declares the source of what it added at every
+  sync, under its one field manager, so a member who adds the title later
+  is named then, and one who drops it, or whom the list stops reading, is
+  released. A title that leaves the list keeps what was last written.
+- **Not on a title the list did not add.** One that was in the library
+  already, by hand, by a scan or by another list, is not this list's to
+  change and gains no names.
+- **Where it shows.** The data service's `AddSource.requested_by`; the
+  item's page lists them in Information under **Requested By**, for a film
+  and a show. No other list fills it: one account's list is that account's.
+- **Cost.** A Movie and a Series at every cap grow 2,131 bytes; both were
+  already over `TestMediaFileAtEveryCapFitsTheBudget`'s ceilings for their
+  status before this.
+
+### 8.3 Proven
+
+- Unit: the reader against a stand-in for plex.tv and Discover (a PIN sent
+  only with its member's switch; the wrong one, none, and one held for
+  another member refused; the names on a merged title), `ParsePINs`, the
+  switch's query and its errors, `addSource` and its caps, the mapping and
+  the page. Seventeen faults put in the code one at a time each failed a
+  test.
+- Envtest (`TestAHomeListsFilmsSayWhoAskedAtEverySync`): the worker and the
+  controller against the stub: four films added naming their members, the
+  names released when the list came to read one member, and a wrong PIN
+  failing the sync with the member named, no PIN in `lastError`, nothing
+  changed.
+- The real plex.tv, read-only, on the owner's token: the built reader read
+  the Home's watchlists and named the member on each title (two films and
+  a show, each asked for by one member).
+- In a browser (the preview rig): **Requested By** on a film's and a
+  show's page and absent from a film no such list added; **Member PINs**
+  shown only for a list of managed members, and saved into the list's
+  Secret under `pins`.
+- On the kind rig (`TestImportListPlexHomeMembersWatchlists`, the manager,
+  the import agent and the stub on images built from a clean copy of this
+  change, the rig put back after): every managed member read with the
+  Secret's PIN (four titles); a list that adds made four Movies, each
+  naming its members in `spec.source.requestedBy` (two members on the two
+  films two watchlists hold); and the same list without the PIN failed with
+  the member's name in `lastError`.
+
+The first kind run found two things. A film another scenario's list had
+left on the rig was counted as there, not added, and got no names, which is
+the rule of 8.2 at work: the scenario now removes its own four films before
+it counts. And the first list never synced: it was made 1 ms before its
+task reached the agent, whose cache did not hold it yet, so the worker
+called it gone and discarded the task. The worker now asks the apiserver
+before it does (`app/import/worker/importlist/worker.go`,
+`TestAListTheCacheHasNotSeenIsReadFromTheAPIServer`); the record is in
+`docs/claude/gotchas.md`.

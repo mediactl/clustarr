@@ -133,12 +133,17 @@ func TestPlexWatchlistMoviesAndShows(t *testing.T) {
 func TestPlexHomeMembersWatchlists(t *testing.T) {
 	srv := httptest.NewServer(NewHandler(recordedDir, discardLogger()))
 	defer srv.Close()
-	home := func(kind commonv1.MediaKind, members ...string) []string {
+	pins := map[string]string{"Jo": HomeMemberPIN}
+	fetch := func(kind commonv1.MediaKind, pins map[string]string, members ...string) ([]importlist.Item, error) {
 		t.Helper()
-		l, err := plex.NewHome("plex-home", kind, importlist.PlexConfig{Managed: true, Members: members}, "tok",
+		l, err := plex.NewHome("plex-home", kind, importlist.PlexConfig{Managed: true, Members: members, PINs: pins}, "tok",
 			plex.WithBaseURL(srv.URL), plex.WithTVBaseURL(srv.URL))
 		require.NoError(t, err)
-		items, err := l.Fetch(t.Context())
+		return l.Fetch(t.Context())
+	}
+	home := func(kind commonv1.MediaKind, members ...string) []string {
+		t.Helper()
+		items, err := fetch(kind, pins, members...)
 		require.NoError(t, err)
 		var titles []string
 		for _, it := range items {
@@ -146,9 +151,20 @@ func TestPlexHomeMembersWatchlists(t *testing.T) {
 		}
 		return titles
 	}
-	require.Equal(t, []string{"Dune", "Paddington 2", "Coco"}, home(commonv1.MediaKindMovie))
+	require.Equal(t, []string{"Dune", "Paddington 2", "Coco", "Up"}, home(commonv1.MediaKindMovie))
 	require.Equal(t, []string{"Bluey"}, home(commonv1.MediaKindSeries), "a member with no show watchlisted answers none")
 	require.Equal(t, []string{"Dune", "Coco"}, home(commonv1.MediaKindMovie, "sam"))
+
+	// Jo is behind a PIN: read with it, refused without it and with
+	// another, and each film says whose watchlists hold it.
+	items, err := fetch(commonv1.MediaKindMovie, pins)
+	require.NoError(t, err)
+	require.Equal(t, [][]string{{"Robin", "Sam"}, {"Robin"}, {"Sam", "Jo"}, {"Jo"}},
+		[][]string{items[0].RequestedBy, items[1].RequestedBy, items[2].RequestedBy, items[3].RequestedBy})
+	_, err = fetch(commonv1.MediaKindMovie, nil)
+	require.ErrorIs(t, err, plex.ErrProtected)
+	_, err = fetch(commonv1.MediaKindMovie, map[string]string{"Jo": "0000"})
+	require.ErrorIs(t, err, plex.ErrPIN)
 
 	l, err := plex.NewHome("plex-home", commonv1.MediaKindMovie, importlist.PlexConfig{Managed: true, Members: []string{"Alex"}}, "tok",
 		plex.WithBaseURL(srv.URL), plex.WithTVBaseURL(srv.URL))

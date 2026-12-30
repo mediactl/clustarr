@@ -3319,7 +3319,11 @@ func (x *ArtworkOverride) GetUrl() string {
 type AddSource struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// import_list is the id of the ImportList that added it.
-	ImportList    string `protobuf:"bytes,1,opt,name=import_list,json=importList,proto3" json:"import_list,omitempty"`
+	ImportList string `protobuf:"bytes,1,opt,name=import_list,json=importList,proto3" json:"import_list,omitempty"`
+	// requested_by names the people whose list the item was on at the list's
+	// last sync: the members of a Plex Home whose watchlists hold it, for a
+	// list that follows the Home's managed members; empty for any other.
+	RequestedBy   []string `protobuf:"bytes,2,rep,name=requested_by,json=requestedBy,proto3" json:"requested_by,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -3359,6 +3363,13 @@ func (x *AddSource) GetImportList() string {
 		return x.ImportList
 	}
 	return ""
+}
+
+func (x *AddSource) GetRequestedBy() []string {
+	if x != nil {
+		return x.RequestedBy
+	}
+	return nil
 }
 
 // ReleaseDate is one release of a film in one country.
@@ -4480,10 +4491,11 @@ const file_clustarr_v1_common_proto_rawDesc = "" +
 	"\x03url\x18\x02 \x01(\tR\x03url\"7\n" +
 	"\x0fArtworkOverride\x12\x12\n" +
 	"\x04type\x18\x01 \x01(\tR\x04type\x12\x10\n" +
-	"\x03url\x18\x02 \x01(\tR\x03url\",\n" +
+	"\x03url\x18\x02 \x01(\tR\x03url\"O\n" +
 	"\tAddSource\x12\x1f\n" +
 	"\vimport_list\x18\x01 \x01(\tR\n" +
-	"importList\"\x91\x01\n" +
+	"importList\x12!\n" +
+	"\frequested_by\x18\x02 \x03(\tR\vrequestedBy\"\x91\x01\n" +
 	"\vReleaseDate\x12\x18\n" +
 	"\acountry\x18\x01 \x01(\tR\acountry\x12\x12\n" +
 	"\x04type\x18\x02 \x01(\x05R\x04type\x12.\n" +

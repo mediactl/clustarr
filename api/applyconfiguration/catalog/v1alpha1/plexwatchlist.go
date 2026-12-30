@@ -32,9 +32,12 @@ import (
 // has no sign-in and no token of its own, and Plex lists its watchlist to
 // nobody else, so the import agent asks plex.tv for each member's token on
 // the list's (the profile switch a Plex app makes, which plex.tv answers a
-// member of the Home for any other that has no PIN) and reads the watchlist
-// with it; the token is kept nowhere. A member behind a PIN cannot be
-// switched to, and a list that would read one fails and names it.
+// member of the Home for any other) and reads the watchlist with it; the
+// token is kept nowhere. A member behind a PIN is switched to with the PIN
+// the same Secret holds for it under pins (`name: 1234`, one entry a
+// member, on lines or with commas between); with none there, or one
+// plex.tv refuses, the list fails and names the member. An item such a
+// list adds says whose watchlists hold it (its spec.source.requestedBy).
 type PlexWatchlistApplyConfiguration struct {
 	// Accounts is whose watchlists the list follows: own (the default) is
 	// the token's account's, managed is those of the managed members of the

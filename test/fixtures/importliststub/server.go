@@ -290,6 +290,10 @@ func (s *Server) handlePlexWatchlist(w http.ResponseWriter, r *http.Request) {
 // knows whose watchlist a request is for.
 const homeMemberTokenPrefix = "home-member-"
 
+// HomeMemberPIN is the PIN of every member home_users.json marks protected:
+// a switch to one answers only the request whose query's pin is this.
+const HomeMemberPIN = "4321"
+
 // plexUUID is a plex.tv account uuid: sixteen hex digits.
 var plexUUID = regexp.MustCompile(`^[0-9a-f]{16}$`)
 
@@ -316,8 +320,8 @@ func plexAsked(w http.ResponseWriter, r *http.Request) bool {
 }
 
 // handlePlexHome is sharing.TV.Home's target, GET /api/v2/home/users: the
-// recorded Home of an owner, two managed members and a member with an
-// account of their own (home_users.json).
+// recorded Home of an owner, two managed members, a member with an account
+// of their own and a managed member behind a PIN (home_users.json).
 func (s *Server) handlePlexHome(w http.ResponseWriter, r *http.Request) {
 	if !plexAsked(w, r) {
 		return
@@ -328,7 +332,11 @@ func (s *Server) handlePlexHome(w http.ResponseWriter, r *http.Request) {
 // handlePlexHomeSwitch is sharing.TV.SwitchHome's target,
 // POST /api/v2/home/users/<uuid>/switch: 201 with the member's account and
 // a token for it, 404 (code 1002) for a uuid home_users.json has no member
-// of, as plex.tv answers.
+// of, as plex.tv answers. A member the recording marks protected is
+// answered only with HomeMemberPIN in the query's pin, where a Plex app
+// puts it; without it, 403 (code 1041), as other clients record plex.tv's
+// answer to a missing or wrong PIN (no member of the Home this was recorded
+// from had one).
 func (s *Server) handlePlexHomeSwitch(w http.ResponseWriter, r *http.Request) {
 	if !plexAsked(w, r) {
 		return
@@ -350,6 +358,10 @@ func (s *Server) handlePlexHomeSwitch(w http.ResponseWriter, r *http.Request) {
 	for _, u := range home.Users {
 		if u["uuid"] != uuid {
 			continue
+		}
+		if u["protected"] == true && r.URL.Query().Get("pin") != HomeMemberPIN {
+			plexRefusal(w, http.StatusForbidden, 1041, "Invalid PIN")
+			return
 		}
 		u["authToken"] = homeMemberTokenPrefix + uuid
 		u["home"], u["homeAdmin"] = true, u["admin"]

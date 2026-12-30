@@ -483,7 +483,7 @@ func (in *ArtistSpec) DeepCopyInto(out *ArtistSpec) {
 	if in.Source != nil {
 		in, out := &in.Source, &out.Source
 		*out = new(commonv1alpha1.AddSource)
-		**out = **in
+		(*in).DeepCopyInto(*out)
 	}
 	if in.Artwork != nil {
 		in, out := &in.Artwork, &out.Artwork
@@ -857,7 +857,7 @@ func (in *AudiobookSpec) DeepCopyInto(out *AudiobookSpec) {
 	if in.Source != nil {
 		in, out := &in.Source, &out.Source
 		*out = new(commonv1alpha1.AddSource)
-		**out = **in
+		(*in).DeepCopyInto(*out)
 	}
 	if in.Artwork != nil {
 		in, out := &in.Artwork, &out.Artwork
@@ -1121,7 +1121,7 @@ func (in *AuthorSpec) DeepCopyInto(out *AuthorSpec) {
 	if in.Source != nil {
 		in, out := &in.Source, &out.Source
 		*out = new(commonv1alpha1.AddSource)
-		**out = **in
+		(*in).DeepCopyInto(*out)
 	}
 	if in.Artwork != nil {
 		in, out := &in.Artwork, &out.Artwork
@@ -2002,7 +2002,7 @@ func (in *ComicSpec) DeepCopyInto(out *ComicSpec) {
 	if in.AddSource != nil {
 		in, out := &in.AddSource, &out.AddSource
 		*out = new(commonv1alpha1.AddSource)
-		**out = **in
+		(*in).DeepCopyInto(*out)
 	}
 	if in.Artwork != nil {
 		in, out := &in.Artwork, &out.Artwork
@@ -4398,7 +4398,7 @@ func (in *MovieSpec) DeepCopyInto(out *MovieSpec) {
 	if in.Source != nil {
 		in, out := &in.Source, &out.Source
 		*out = new(commonv1alpha1.AddSource)
-		**out = **in
+		(*in).DeepCopyInto(*out)
 	}
 	if in.Artwork != nil {
 		in, out := &in.Artwork, &out.Artwork
@@ -7447,7 +7447,7 @@ func (in *SeriesSpec) DeepCopyInto(out *SeriesSpec) {
 	if in.Source != nil {
 		in, out := &in.Source, &out.Source
 		*out = new(commonv1alpha1.AddSource)
-		**out = **in
+		(*in).DeepCopyInto(*out)
 	}
 	if in.Artwork != nil {
 		in, out := &in.Artwork, &out.Artwork

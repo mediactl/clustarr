@@ -7393,6 +7393,12 @@ var schemaYAML = typed.YAMLObject(`types:
     - name: importListRef
       type:
         scalar: string
+    - name: requestedBy
+      type:
+        list:
+          elementType:
+            scalar: string
+          elementRelationship: associative
 - name: com.github.mediactl.clustarr.api.common.v1alpha1.Attempts
   map:
     fields:

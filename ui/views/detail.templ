@@ -382,7 +382,12 @@ type Detail struct {
 	Genres        []string
 	Language      string
 	Network       string
-	Path          string
+	// RequestedBy names the people whose list the item was on when the
+	// import list that added it last read it (spec.source.requestedBy: the
+	// members of a Plex Home whose watchlists hold it); nil for an item no
+	// such list added.
+	RequestedBy []string
+	Path        string
 	// SharedFolder is the folder of the container the item lives in and
 	// leaves standing -- an album's artist's (librarydelete's Target.Keep)
 	// -- or "" for a kind with a folder of its own: the delete dialog names
@@ -1087,6 +1092,11 @@ templ informationSection(d Detail) {
 			if d.Network != "" {
 				@fact("network", "Network") {
 					{ d.Network }
+				}
+			}
+			if len(d.RequestedBy) > 0 {
+				@fact("requested-by", "Requested By") {
+					{ strings.Join(d.RequestedBy, ", ") }
 				}
 			}
 		</dl>

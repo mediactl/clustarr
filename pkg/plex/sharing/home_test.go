@@ -95,16 +95,16 @@ func TestAProfileSwitchAnswersTheMembersTokenAsTheAdministratorAsks(t *testing.T
 		_, _ = io.WriteString(w, switchWire)
 	})
 	tv.ClientID = "a-device"
-	token, err := tv.SwitchHome(t.Context(), "bbbbbbbbbbbbbbbb")
+	token, err := tv.SwitchHome(t.Context(), "bbbbbbbbbbbbbbbb", "")
 	require.NoError(t, err)
 	assert.Equal(t, "member-token-0000001", token)
 	assert.Equal(t, []string{"POST /api/v2/home/users/bbbbbbbbbbbbbbbb/switch t a-device"}, asked,
 		"asked on the administrator's token, under the identifier the member's token is then kept by")
 
 	// An answer for another member, or one with no token, is no token.
-	_, err = tv.SwitchHome(t.Context(), "cccccccccccccccc")
+	_, err = tv.SwitchHome(t.Context(), "cccccccccccccccc", "")
 	require.Error(t, err)
-	_, err = tv.SwitchHome(t.Context(), "")
+	_, err = tv.SwitchHome(t.Context(), "", "")
 	require.Error(t, err, "no member asked for")
 }
 
@@ -113,7 +113,7 @@ func TestAProfileSwitchPlexRefusesIsAnError(t *testing.T) {
 		tv := tvOf(t, func(w http.ResponseWriter, _ *http.Request) {
 			http.Error(w, `{"errors":[{"code":1041,"message":"x"}]}`, code)
 		})
-		token, err := tv.SwitchHome(t.Context(), "bbbbbbbbbbbbbbbb")
+		token, err := tv.SwitchHome(t.Context(), "bbbbbbbbbbbbbbbb", "")
 		require.Error(t, err, "%d", code)
 		assert.Empty(t, token)
 	}
@@ -121,8 +121,58 @@ func TestAProfileSwitchPlexRefusesIsAnError(t *testing.T) {
 		w.WriteHeader(http.StatusCreated)
 		_, _ = io.WriteString(w, `{"id":800000002,"uuid":"bbbbbbbbbbbbbbbb"}`)
 	})
-	_, err := tv.SwitchHome(t.Context(), "bbbbbbbbbbbbbbbb")
+	_, err := tv.SwitchHome(t.Context(), "bbbbbbbbbbbbbbbb", "")
 	require.Error(t, err, "an answer with no token")
+}
+
+// A member behind a PIN is switched to with the PIN in the query, where a
+// Plex app puts it (python-plexapi's switchHomeUser), and with none when
+// the member has none.
+func TestAProfileSwitchSendsAMembersPINInTheQueryAndNoneWithoutOne(t *testing.T) {
+	var queries []string
+	tv := tvOf(t, func(w http.ResponseWriter, r *http.Request) {
+		queries = append(queries, r.URL.RawQuery)
+		body, _ := io.ReadAll(r.Body)
+		assert.Empty(t, body, "the PIN is the query's, not a body's")
+		w.WriteHeader(http.StatusCreated)
+		_, _ = io.WriteString(w, switchWire)
+	})
+	token, err := tv.SwitchHome(t.Context(), "bbbbbbbbbbbbbbbb", "0420")
+	require.NoError(t, err)
+	assert.Equal(t, "member-token-0000001", token)
+	_, err = tv.SwitchHome(t.Context(), "bbbbbbbbbbbbbbbb", "")
+	require.NoError(t, err)
+	assert.Equal(t, []string{"pin=0420", ""}, queries)
+}
+
+// plex.tv's 403 to a switch is the PIN's refusal, and neither that error
+// nor one of a request that never arrived repeats the PIN or what plex.tv
+// wrote back: an error goes to a log and to the list's status.
+func TestARefusedPINIsErrPINAndNoErrorOfASwitchRepeatsThePIN(t *testing.T) {
+	tv := tvOf(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = io.WriteString(w, `{"errors":[{"code":1041,"message":"Invalid PIN `+r.URL.Query().Get("pin")+`","status":403}]}`)
+	})
+	_, err := tv.SwitchHome(t.Context(), "bbbbbbbbbbbbbbbb", "7391")
+	require.ErrorIs(t, err, sharing.ErrPIN)
+	assert.NotContains(t, err.Error(), "7391")
+	assert.Contains(t, err.Error(), "1041", "the code plex.tv named is kept")
+
+	_, err = tv.SwitchHome(t.Context(), "bbbbbbbbbbbbbbbb", "")
+	require.ErrorIs(t, err, sharing.ErrPIN, "a member behind a PIN asked for with none")
+
+	// A server that is gone: the client's own error names the address
+	// asked, query and all.
+	gone := httptest.NewServer(http.NotFoundHandler())
+	gone.Close()
+	down := &sharing.TV{BaseURL: gone.URL, Token: func(context.Context) (string, error) { return "t", nil }}
+	_, err = down.SwitchHome(t.Context(), "bbbbbbbbbbbbbbbb", "7391")
+	require.Error(t, err)
+	require.NotErrorIs(t, err, sharing.ErrPIN)
+	assert.NotContains(t, err.Error(), "7391")
+	assert.NotContains(t, err.Error(), "pin=")
+	assert.Contains(t, err.Error(), "/api/v2/home/users/bbbbbbbbbbbbbbbb/switch", "which request it was")
 }
 
 func TestAnAccountWithNoHomeHasNoMembersAndPlexNotAnsweringIsAnError(t *testing.T) {

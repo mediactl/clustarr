@@ -128,6 +128,7 @@ func (w *Worker) snapshotKind(
 	for _, item := range fetched {
 		li := schema.ListedItem{
 			IDs: map[string]string(importliststate.ToMetadataExternalIDs(item.ExternalIDs)), Title: item.Title, Year: item.Year,
+			RequestedBy: item.RequestedBy,
 		}
 		if len(li.IDs) == 0 {
 			li.IDs = nil

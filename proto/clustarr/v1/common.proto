@@ -512,6 +512,10 @@ message ArtworkOverride {
 message AddSource {
   // import_list is the id of the ImportList that added it.
   string import_list = 1;
+  // requested_by names the people whose list the item was on at the list's
+  // last sync: the members of a Plex Home whose watchlists hold it, for a
+  // list that follows the Home's managed members; empty for any other.
+  repeated string requested_by = 2;
 }
 
 // ReleaseDate is one release of a film in one country.

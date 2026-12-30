@@ -85,10 +85,30 @@ type Attempts struct {
 	Count int32 `json:"count,omitempty"`
 }
 
+// What AddSource.requestedBy holds at most, which its writer trims to: the
+// markers on the field repeat them.
+const (
+	MaxRequestedBy           = 16
+	MaxRequestedByNameLength = 128
+)
+
 // AddSource records how a catalog item came to exist.
 type AddSource struct {
 	// ImportListRef is the name of the ImportList that added the item. Empty
 	// means the item was added manually.
 	// +optional
 	ImportListRef string `json:"importListRef,omitempty"`
+
+	// RequestedBy names the people whose list the item was on when the
+	// ImportList last read it: for a list of a Plex Home's managed members
+	// (spec.plex.accounts: managed), the members whose watchlists hold it,
+	// by the names the Home gives them. The list writes it at every sync,
+	// so a member who adds the title later is named then and one who drops
+	// it is not. Empty for a list that is one account's or nobody's.
+	// +optional
+	// +listType=set
+	// +kubebuilder:validation:MaxItems=16
+	// +kubebuilder:validation:items:MinLength=1
+	// +kubebuilder:validation:items:MaxLength=128
+	RequestedBy []string `json:"requestedBy,omitempty"`
 }

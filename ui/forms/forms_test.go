@@ -413,6 +413,11 @@ func TestBuildRendersTheImportListFormWithAProviderChoice(t *testing.T) {
 	require.Equal(t, forms.ControlPassword, clientID.Type)
 	require.Equal(t, &forms.When{Path: "__choice.provider", Values: []string{"trakt", "plex"}}, clientID.When)
 	require.Equal(t, &forms.When{Path: "__choice.provider", Values: []string{"plex"}}, control(t, creds, "__secret.secretRef.token").When)
+	// A Plex Home member's PIN is asked for only by a list of the Home's
+	// managed members, and typed like any other secret.
+	pins := control(t, creds, "__secret.secretRef.pins")
+	require.Equal(t, forms.ControlPassword, pins.Type)
+	require.Equal(t, "__choice.provider=plex&plex.accounts=managed", pins.When.Attr())
 	defaults := section(t, f, "Defaults")
 	rootFolder := control(t, defaults, "defaults.rootFolderRef")
 	require.Equal(t, forms.ControlSelect, rootFolder.Type, "a root folder picker from live RootFolders")

@@ -427,6 +427,23 @@ recorded here.
   landed inside another's `lookupAlbums` commit. Harmless there, but it means
   a shared file should have one owner per wave, or be committed immediately
   after each edit.
+- **A task can reach an agent before the agent's cache holds its object
+  (2026-12-30).** The manager publishes a new object's first task as soon as
+  it sees the object, and the agent's own watch may deliver that object a
+  moment later: a cached `Get` then says NotFound for something that exists.
+  Seen on the kind rig: an ImportList made 1 ms before its task was read as
+  "list no longer exists" by `app/import/worker/importlist`, the task was
+  dead-lettered, and the list sat with a `DeadLettered` condition and no
+  sync until its next interval (six hours by default). The list worker now
+  asks the apiserver (`Worker.APIReader`) before it discards, and an
+  apiserver that cannot answer leaves the task to be delivered again
+  (`TestAListTheCacheHasNotSeenIsReadFromTheAPIServer`); the search worker
+  rides the same thing out with one retry (`missingObject`,
+  `cacheWarmRetry`). The scan worker still discards on its cache's NotFound
+  alone for a LibraryScan (`app/import/worker/rescan/worker.go`); it has not
+  been seen to fail and was left as it is. A worker that reads a task's
+  object from the cache takes one of the two ways before it calls the
+  object gone.
 - **A NATS KV key must match `^[-/_=\.a-zA-Z0-9]+$`, and nothing in the Go
   types enforces it.** Build every key through `events.KVKeyToken`; its
   escaping is injective on purpose, because a sanitiser that maps every

@@ -139,6 +139,7 @@ func (r *Reconciler) diffKind(
 		item := pkgimportlist.Item{
 			Title: li.Title, Year: li.Year,
 			ExternalIDs: importliststate.FromMetadataExternalIDs(metadata.ExternalIDs(li.IDs)),
+			RequestedBy: li.RequestedBy,
 		}
 		listed = append(listed, item)
 		if _, seen := byListedKey[item.Key()]; !seen {

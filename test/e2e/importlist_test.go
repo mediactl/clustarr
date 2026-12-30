@@ -68,6 +68,7 @@ package e2e
 
 import (
 	"context"
+	"fmt"
 	"testing"
 	"time"
 
@@ -75,7 +76,6 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	catalogv1alpha1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
@@ -168,6 +168,22 @@ func findMovieByTmdbID(ctx context.Context, t *testing.T, id int64) *catalogv1al
 		}
 	}
 	return nil
+}
+
+// removeMovieByTmdbID deletes the Movie with spec.tmdbID == id in Namespace,
+// if there is one, and waits until it is gone: a scenario that counts what
+// its list adds starts without the films another scenario left behind.
+func removeMovieByTmdbID(ctx context.Context, t *testing.T, id int64) {
+	t.Helper()
+	m := findMovieByTmdbID(ctx, t, id)
+	if m == nil {
+		return
+	}
+	require.NoError(t, client.IgnoreNotFound(k8sClient.Delete(ctx, m)))
+	waitFor(t, ctx, importListSyncTimeout, fmt.Sprintf("Movie %s (tmdb %d) to be gone", m.Name, id), func(ctx context.Context) (bool, error) {
+		err := k8sClient.Get(ctx, client.ObjectKeyFromObject(m), &catalogv1alpha1.Movie{})
+		return apierrors.IsNotFound(err), nil
+	})
 }
 
 // TestImportListMDBListExclusionCreationAndRerun is scenario 9's mdblist leg
@@ -322,36 +338,94 @@ func TestImportListPlexWatchlistCRDAccepted(t *testing.T) {
 // managed members (the Home watchlists design, 2026-12-30): the import
 // agent asks the stub, as plex.tv, for the Home and a token for each
 // managed member, and reads each one's watchlist with it. The recorded
-// Home (test/data/importlist/plex/home_users.json) has two managed members
-// who hold three films between them, one of them twice, and neither of
-// those is on the watchlist the list's own token answers.
-func TestImportListPlexHomeMembersWatchlists(t *testing.T) {
+// Home (test/data/importlist/plex/home_users.json) has three managed
+// members, one of them behind a PIN, who hold four films between them, two
+// of them twice, and none of those is on the watchlist the list's own
+// token answers.
+func TestImportListPlexHomeMembersWatchlists(scenario *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), scenarioTimeout)
 	defer cancel()
-	rf := newRootFolder(ctx, t, "e2e9-plexhome-rf", catalogv1alpha1.RootFolderKindMovie, "movies")
+	rf := newRootFolder(ctx, scenario, "e2e9-plexhome-rf", catalogv1alpha1.RootFolderKindMovie, "movies")
 
-	sec := &corev1.Secret{
-		ObjectMeta: metav1.ObjectMeta{Name: uniqueName("e2e9-plexhome-creds"), Namespace: Namespace},
-		StringData: map[string]string{"token": "e2e-fixture-token"},
+	secret := func(t *testing.T, prefix, pins string) string {
+		t.Helper()
+		data := map[string]string{"token": "e2e-fixture-token"}
+		if pins != "" {
+			data["pins"] = pins
+		}
+		sec := &corev1.Secret{Name: uniqueName(prefix), Namespace: Namespace, StringData: data}
+		require.NoError(t, k8sClient.Create(ctx, sec))
+		cleanupUnlessFailed(t, func() { _ = k8sClient.Delete(context.Background(), sec) })
+		return sec.Name
 	}
-	require.NoError(t, k8sClient.Create(ctx, sec))
-	cleanupUnlessFailed(t, func() { _ = k8sClient.Delete(context.Background(), sec) })
-
-	il := &catalogv1alpha1.ImportList{
-		ObjectMeta: metav1.ObjectMeta{Name: uniqueName("e2e9-plexhome"), Namespace: Namespace},
-		Spec: catalogv1alpha1.ImportListSpec{
-			Kinds:        []string{"movie"},
-			AutomaticAdd: ptr.To(false),
-			SecretRef:    &corev1.LocalObjectReference{Name: sec.Name},
-			Plex:         &catalogv1alpha1.PlexWatchlist{Accounts: catalogv1alpha1.PlexAccountsManaged},
-			Defaults:     catalogv1alpha1.ListDefaults{QualityProfileRef: QualityProfileName, RootFolderRef: rf.Name},
-		},
+	list := func(t *testing.T, prefix, secretName string, add bool) *catalogv1alpha1.ImportList {
+		t.Helper()
+		il := &catalogv1alpha1.ImportList{
+			Name: uniqueName(prefix), Namespace: Namespace,
+			Spec: catalogv1alpha1.ImportListSpec{
+				Kinds:        []string{"movie"},
+				AutomaticAdd: new(add),
+				SecretRef:    &corev1.LocalObjectReference{Name: secretName},
+				Plex:         &catalogv1alpha1.PlexWatchlist{Accounts: catalogv1alpha1.PlexAccountsManaged},
+				// What is added is neither monitored nor searched for: the
+				// scenario is about who asked.
+				Defaults: catalogv1alpha1.ListDefaults{
+					QualityProfileRef: QualityProfileName, RootFolderRef: rf.Name,
+					Monitored: new(false), SearchOnAdd: new(false),
+				},
+			},
+		}
+		require.NoError(t, k8sClient.Create(ctx, il))
+		cleanupUnlessFailed(t, func() { _ = k8sClient.Delete(context.Background(), il) })
+		return il
 	}
-	require.NoError(t, k8sClient.Create(ctx, il))
-	cleanupUnlessFailed(t, func() { _ = k8sClient.Delete(context.Background(), il) })
+	// importliststub.HomeMemberPIN: the PIN of the recorded Home's
+	// protected member.
+	const pins = "Jo: 4321"
 
-	live := waitForImportListSynced(ctx, t, il)
-	require.Empty(t, live.Status.LastError, "the sync of the Home's managed members reported an error")
-	require.EqualValues(t, 3, live.Status.ItemCount,
-		"the two managed members hold Dune (both), Paddington 2 and Coco: three titles, and none of the list's own account's")
+	scenario.Run("every managed member is read, the one behind a PIN with the Secret's PIN", func(t *testing.T) {
+		live := waitForImportListSynced(ctx, t, list(t, "e2e9-plexhome", secret(t, "e2e9-plexhome-creds", pins), false))
+		require.Empty(t, live.Status.LastError, "the sync of the Home's managed members reported an error")
+		require.EqualValues(t, 4, live.Status.ItemCount,
+			"the three managed members hold Dune and Coco (two of them each), Paddington 2 and Up: four titles, and none of the list's own account's")
+	})
+
+	scenario.Run("a film the list adds says whose watchlists hold it", func(t *testing.T) {
+		// The four films are this scenario's own. A Movie another scenario's
+		// list left behind (the Plex watchlist's Dune) is not this list's to
+		// name anyone on, and is not counted as added: seen on the rig,
+		// 2026-12-30, as three added of four.
+		films := map[int64][]string{438631: {"Robin", "Sam"}, 346648: {"Robin"}, 354912: {"Sam", "Jo"}, 14160: {"Jo"}}
+		for tmdbID := range films {
+			removeMovieByTmdbID(ctx, t, tmdbID)
+		}
+		il := list(t, "e2e9-plexhome-adds", secret(t, "e2e9-plexhome-adds-creds", pins), true)
+		live := waitForImportListSynced(ctx, t, il)
+		require.Empty(t, live.Status.LastError)
+		require.EqualValues(t, 4, live.Status.AddedCount)
+		for tmdbID, want := range films {
+			m := findMovieByTmdbID(ctx, t, tmdbID)
+			require.NotNil(t, m, "no Movie for tmdb %d", tmdbID)
+			cleanupUnlessFailed(t, func() { _ = k8sClient.Delete(context.Background(), m) })
+			require.NotNil(t, m.Spec.Source, m.Name)
+			require.Equal(t, il.Name, m.Spec.Source.ImportListRef, m.Name)
+			require.Equal(t, want, m.Spec.Source.RequestedBy, m.Name)
+		}
+	})
+
+	scenario.Run("without the PIN the list fails and names the member", func(t *testing.T) {
+		il := list(t, "e2e9-plexhome-nopin", secret(t, "e2e9-plexhome-nopin-creds", ""), false)
+		var lastError string
+		waitFor(t, ctx, importListSyncTimeout, "ImportList "+il.Name+" to report its sync's error", func(ctx context.Context) (bool, error) {
+			var live catalogv1alpha1.ImportList
+			if err := k8sClient.Get(ctx, client.ObjectKeyFromObject(il), &live); err != nil {
+				//nolint:nilerr // keep polling
+				return false, nil
+			}
+			lastError = live.Status.LastError
+			return lastError != "", nil
+		})
+		require.Contains(t, lastError, `"Jo"`)
+		require.Contains(t, lastError, "behind a PIN")
+	})
 }

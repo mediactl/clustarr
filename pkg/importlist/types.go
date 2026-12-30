@@ -58,6 +58,13 @@ type Item struct {
 	// ListDefaults; the controller fills the gap.
 	Monitored         *bool
 	QualityProfileRef *string
+
+	// RequestedBy names the people whose list the item was on, for a
+	// provider that merges several people's (a Plex Home's managed
+	// members, by the names the Home gives them), in the order it read
+	// them. Nil for a list that is one account's or nobody's. It is no
+	// part of the item's Key.
+	RequestedBy []string `json:"RequestedBy,omitempty"`
 }
 
 // ImportList fetches the current contents of one remote list.

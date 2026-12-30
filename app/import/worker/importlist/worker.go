@@ -179,7 +179,18 @@ func (w *Worker) Handle(ctx context.Context, m events.Message) error {
 	ctx = logging.NewContext(ctx, log)
 
 	var il catalogv1alpha1.ImportList
-	if err := w.Client.Get(ctx, types.NamespacedName{Namespace: ns, Name: name}, &il); err != nil {
+	key := types.NamespacedName{Namespace: ns, Name: name}
+	err := w.Client.Get(ctx, key, &il)
+	if apierrors.IsNotFound(err) && w.APIReader != nil {
+		// The cache has not always seen a list made a moment ago: the
+		// manager publishes a new list's first task as soon as it sees the
+		// list, and that task can arrive before the agent's own watch
+		// does. A discard here would cost the list its first sync and
+		// leave it waiting a whole interval, so the apiserver says whether
+		// the list is gone.
+		err = w.APIReader.Get(ctx, key, &il)
+	}
+	if err != nil {
 		if apierrors.IsNotFound(err) {
 			return events.Discard("importlist: list no longer exists", err)
 		}

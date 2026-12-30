@@ -156,6 +156,7 @@ func hasFolder(kind mediakind.Kind) bool {
 
 func fillMovie(d *views.Detail, m *pb.Movie) {
 	d.Path = m.GetState().GetPath()
+	d.RequestedBy = m.GetSource().GetRequestedBy()
 	if m.GetTmdbId() > 0 {
 		d.Links = append(d.Links, views.Link{Label: "TMDB", Href: fmt.Sprintf("https://www.themoviedb.org/movie/%d", m.GetTmdbId()), Provider: views.ProviderTMDB})
 	}
@@ -175,6 +176,7 @@ func fillMovie(d *views.Detail, m *pb.Movie) {
 
 func fillSeries(d *views.Detail, sr *pb.Series) {
 	d.Path = sr.GetState().GetPath()
+	d.RequestedBy = sr.GetSource().GetRequestedBy()
 	if sr.GetTvdbId() > 0 {
 		d.Links = append(d.Links, views.Link{Label: "TVDB", Href: fmt.Sprintf("https://thetvdb.com/dereferrer/series/%d", sr.GetTvdbId()), Provider: views.ProviderTVDB})
 	}

@@ -51,6 +51,10 @@ type PlexConfig struct {
 	// Members names the managed members followed, by the Home's name for
 	// each, matched without regard to case; empty is every one.
 	Members []string
+	// PINs are the profile PINs of the members behind one, by the Home's
+	// name for each (plex.ParsePINs reads them from the list's Secret). A
+	// member behind a PIN that has none here stops the fetch.
+	PINs map[string]string
 }
 
 // TmdbConfig configures a pkg/importlist/tmdb.List.

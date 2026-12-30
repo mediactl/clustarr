@@ -59,6 +59,10 @@ type ListedItem struct {
 	// anime (metadata.SeriesIsAnime). Nil when the list does not sort, or
 	// the gateway did not answer, so the series is not added this sync.
 	Anime *bool `json:"anime,omitempty"`
+	// RequestedBy names the people whose list the item was on, for a
+	// provider that merges several people's (importlist.Item.RequestedBy):
+	// the controller writes it to the added item's spec.source.
+	RequestedBy []string `json:"requestedBy,omitempty"`
 }
 
 // RecycleFilesTask asks the import domain to move named files into a

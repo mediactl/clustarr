@@ -74,8 +74,13 @@ spec:
   person their own root folder, quality profile or collection, make a list that names only them.
 - The import agent asks plex.tv for each member's token at every sync, the way the profile picker
   of a Plex app does, and stores it nowhere.
-- A member behind a PIN cannot be read. A list that would read one fails and names the member:
-  take the PIN off in Plex, or name the other members in `members`.
+- A member behind a PIN is read with the PIN you put in the list's Secret under `pins`: one entry
+  a member, `Robin: 1234`, on lines or with commas between (or a JSON object of names to PINs,
+  each PIN a string). Without one the sync fails and names the member; so does a PIN plex.tv
+  refuses. No PIN is ever written to a log or to the list's status.
+- A film or show the list adds says who asked: its page lists the members under **Requested By**
+  (`spec.source.requestedBy`), kept current at every sync while the list holds the title. A title
+  that was already in the library is left as it was.
 - A member with a Plex account of their own is not a managed member. Their watchlist is read by a
   list on their own token.
 

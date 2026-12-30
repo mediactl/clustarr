@@ -29,6 +29,7 @@ import (
 
 	catalogv1alpha1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
+	pkgimportlist "github.com/mediactl/clustarr/pkg/importlist"
 	"github.com/mediactl/clustarr/pkg/importlist/plex"
 	"github.com/mediactl/clustarr/test/fixtures/importliststub"
 )
@@ -43,7 +44,7 @@ func TestAPlexListOfManagedMembersIsBuiltOnTheListsTokenAndBothHosts(t *testing.
 	t.Cleanup(stub.Close)
 	secret := &corev1.Secret{
 		Name: "plex-token", Namespace: "clustarr-system",
-		Data: map[string][]byte{"token": []byte("the-owners-token")},
+		Data: map[string][]byte{"token": []byte("the-owners-token"), "pins": []byte("Jo: " + importliststub.HomeMemberPIN)},
 	}
 	reader := fake.NewClientBuilder().WithObjects(secret).Build()
 	opts := ProviderOptions{PlexBaseURL: stub.URL, PlexTVBaseURL: stub.URL}
@@ -71,7 +72,9 @@ func TestAPlexListOfManagedMembersIsBuiltOnTheListsTokenAndBothHosts(t *testing.
 	for _, it := range items {
 		titles = append(titles, it.Title)
 	}
-	assert.Equal(t, []string{"Dune", "Paddington 2", "Coco"}, titles)
+	assert.Equal(t, []string{"Dune", "Paddington 2", "Coco", "Up"}, titles,
+		"the member behind a PIN is read too, with the PIN the Secret holds under pins")
+	assert.Equal(t, []string{"Sam", "Jo"}, items[2].RequestedBy, "a title says whose watchlists hold it")
 
 	named := &catalogv1alpha1.PlexWatchlist{Accounts: catalogv1alpha1.PlexAccountsManaged, Members: []string{"Robin"}}
 	p, err = BuildProvider(t.Context(), reader, list(named), commonv1.MediaKindMovie, nil, opts)
@@ -82,6 +85,30 @@ func TestAPlexListOfManagedMembersIsBuiltOnTheListsTokenAndBothHosts(t *testing.
 
 	_, err = BuildProvider(t.Context(), reader, list(named), commonv1.MediaKindAlbum, nil, opts)
 	require.ErrorIs(t, err, ErrUnsupportedProviderKind)
+
+	// The Secret's pins are read as the list is built: without Jo's the
+	// fetch stops at Jo, with another plex.tv refuses it, and pins that do
+	// not read are refused before anything is asked.
+	everyone := list(&catalogv1alpha1.PlexWatchlist{Accounts: catalogv1alpha1.PlexAccountsManaged})
+	with := func(pins string) (pkgimportlist.ImportList, error) {
+		data := map[string][]byte{"token": []byte("the-owners-token")}
+		if pins != "" {
+			data["pins"] = []byte(pins)
+		}
+		c := fake.NewClientBuilder().WithObjects(&corev1.Secret{Name: "plex-token", Namespace: "clustarr-system", Data: data}).Build()
+		return BuildProvider(t.Context(), c, everyone, commonv1.MediaKindMovie, nil, opts)
+	}
+	p, err = with("")
+	require.NoError(t, err)
+	_, err = p.Fetch(t.Context())
+	require.ErrorIs(t, err, plex.ErrProtected)
+	p, err = with("Jo: 0000")
+	require.NoError(t, err)
+	_, err = p.Fetch(t.Context())
+	require.ErrorIs(t, err, plex.ErrPIN)
+	assert.NotContains(t, err.Error(), "0000")
+	_, err = with("0000")
+	require.ErrorIs(t, err, plex.ErrPINs)
 
 	// With no token there is nobody to ask as.
 	empty := fake.NewClientBuilder().WithObjects(&corev1.Secret{Name: "plex-token", Namespace: "clustarr-system"}).Build()

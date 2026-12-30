@@ -49,6 +49,7 @@ func TestAMovieMapsToItsMessage(t *testing.T) {
 			TmdbID: 949, Monitored: ptr.To(true), MinimumAvailability: catalogv1.MinimumAvailabilityReleased, AvailabilityDelayDays: 3,
 			QualityProfileRef: "hd", RootFolderRef: "movies", DelayProfileRef: ptr.To("patient"), Folder: ptr.To("Heat (1995)"),
 			Region: "US", Tags: []string{"crime"},
+			Source: &commonv1.AddSource{ImportListRef: "home-watchlists", RequestedBy: []string{"Robin", "Sam"}},
 		},
 		Status: catalogv1.MovieStatus{
 			Phase: catalogv1.MoviePhaseImported, Available: true, Path: "/data/media/movies/Heat (1995)", HasFile: true, CutoffMet: true,
@@ -97,6 +98,8 @@ func TestAMovieMapsToItsMessage(t *testing.T) {
 	assert.True(t, added.Time.Equal(got.GetCreatedAt().AsTime()))
 	assert.Equal(t, "uid-heat", got.GetUid())
 	assert.Nil(t, got.TranscodeProfile, "a setting no one set is not set")
+	assert.Equal(t, "home-watchlists", got.GetSource().GetImportList())
+	assert.Equal(t, []string{"Robin", "Sam"}, got.GetSource().GetRequestedBy(), "who asked, for a list of a Plex Home's members")
 	// What the provider said.
 	md := got.GetMetadata()
 	assert.Equal(t, "Heat", md.GetTitle())

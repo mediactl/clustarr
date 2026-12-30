@@ -418,6 +418,10 @@ func (c *TV) Home(ctx context.Context) ([]HomeMember, error) {
 	return out, nil
 }
 
+// ErrPIN is a profile switch plex.tv refused for the member's PIN: none was
+// sent for a member behind one, or the one sent is not the member's.
+var ErrPIN = errors.New("plex.tv: the member's PIN was refused")
+
 // SwitchHome is POST /api/v2/home/users/<uuid>/switch: the token plex.tv
 // gives one member of a Home for another, the call a Plex app's profile
 // picker makes. The token is the member's on this TV's ClientID: asked
@@ -428,12 +432,30 @@ func (c *TV) Home(ctx context.Context) ([]HomeMember, error) {
 // of the Home, managed ones too, and not only its administrator. It
 // answers 404 for a uuid the Home has none of, 400 with no
 // X-Plex-Client-Identifier and 401 for a token it does not know.
-func (c *TV) SwitchHome(ctx context.Context, uuid string) (string, error) {
+//
+// pin is the PIN of a member behind one (HomeMember.Protected), empty for
+// any other. It goes where a Plex app puts it, the query's pin, which is
+// the only place plex.tv is known to read it (python-plexapi's
+// switchHomeUser). plex.tv answers a switch without the PIN it needs, or
+// with another, 403 (code 1041, as other clients record it; no member of
+// the Home this was probed on had a PIN): ErrPIN, for any 403. No error of
+// a switch carries the query or the answer's text.
+func (c *TV) SwitchHome(ctx context.Context, uuid, pin string) (string, error) {
 	if uuid == "" {
 		return "", errors.New("plex.tv: a profile switch needs the member's uuid")
 	}
-	body, err := c.do(ctx, http.MethodPost, "/api/v2/home/users/"+url.PathEscape(uuid)+"/switch", nil, nil, "application/json")
+	var q url.Values
+	if pin != "" {
+		q = url.Values{"pin": {pin}}
+	}
+	body, err := c.do(ctx, http.MethodPost, "/api/v2/home/users/"+url.PathEscape(uuid)+"/switch", q, nil, "application/json")
 	if err != nil {
+		var se *StatusError
+		if errors.As(err, &se) && se.Status == http.StatusForbidden {
+			// The answer's own words are left out: nothing says plex.tv
+			// never repeats what it was sent.
+			return "", fmt.Errorf("%w (plex.tv answered %d, code %d)", ErrPIN, se.Status, errorCode(se.Body))
+		}
 		return "", err
 	}
 	var out struct {
@@ -447,6 +469,20 @@ func (c *TV) SwitchHome(ctx context.Context, uuid string) (string, error) {
 		return "", errors.New("plex.tv: the profile switch answered no token for the member asked")
 	}
 	return out.AuthToken, nil
+}
+
+// errorCode is the code of the first error a plex.tv v2 answer names
+// ({"errors":[{"code":1041,...}]}), 0 when it names none.
+func errorCode(body string) int {
+	var out struct {
+		Errors []struct {
+			Code int `json:"code"`
+		} `json:"errors"`
+	}
+	if json.Unmarshal([]byte(body), &out) != nil || len(out.Errors) == 0 {
+		return 0
+	}
+	return out.Errors[0].Code
 }
 
 // ListPendingInvites is GET /api/invites/requested: the invites the owner
@@ -830,6 +866,12 @@ func (c *TV) do(ctx context.Context, method, path string, q url.Values, body io.
 	}
 	resp, err := hc.Do(req)
 	if err != nil {
+		// A client's error names the whole address, query and all, and a
+		// query may hold a secret (a profile switch's PIN): the method and
+		// path say which request it was.
+		if ue, ok := errors.AsType[*url.Error](err); ok {
+			err = ue.Err
+		}
 		return nil, fmt.Errorf("plex.tv %s %s: %w", method, path, err)
 	}
 	defer func() { _ = resp.Body.Close() }()

@@ -377,6 +377,21 @@ spec:
                       ImportListRef is the name of the ImportList that added the item. Empty
                       means the item was added manually.
                     type: string
+                  requestedBy:
+                    description: |-
+                      RequestedBy names the people whose list the item was on when the
+                      ImportList last read it: for a list of a Plex Home's managed members
+                      (spec.plex.accounts: managed), the members whose watchlists hold it,
+                      by the names the Home gives them. The list writes it at every sync,
+                      so a member who adds the title later is named then and one who drops
+                      it is not. Empty for a list that is one account's or nobody's.
+                    items:
+                      maxLength: 128
+                      minLength: 1
+                      type: string
+                    maxItems: 16
+                    type: array
+                    x-kubernetes-list-type: set
                 type: object
               subtitleProfileRef:
                 description: SubtitleProfileRef pins a SubtitleProfile.

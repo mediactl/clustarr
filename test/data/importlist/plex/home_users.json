@@ -12,6 +12,9 @@
       "restrictionProfile": "little_kid", "admin": false, "guest": false, "protected": false },
     { "id": 300000004, "uuid": "d4d4d4d4d4d4d4d4", "title": "Alex", "username": "alex", "email": "alex@example.com", "friendlyName": "Alex",
       "thumb": "https://plex.tv/users/d4d4d4d4d4d4d4d4/avatar?c=4", "hasPassword": true, "restricted": false, "updatedAt": 1791398001,
-      "restrictionProfile": null, "admin": false, "guest": false, "protected": false }
+      "restrictionProfile": null, "admin": false, "guest": false, "protected": false },
+    { "id": 800000005, "uuid": "e5e5e5e5e5e5e5e5", "title": "Jo", "username": "", "email": "", "friendlyName": "Jo",
+      "thumb": "https://plex.tv/users/e5e5e5e5e5e5e5e5/avatar?c=5", "hasPassword": false, "restricted": true, "updatedAt": 1798500000,
+      "restrictionProfile": "older_kid", "admin": false, "guest": false, "protected": true }
   ]
 }
