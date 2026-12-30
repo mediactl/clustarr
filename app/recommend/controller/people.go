@@ -66,7 +66,7 @@ func forEveryone(pc *catalogv1.PlexCollection) bool {
 // same library and item type names them alone already (the owner, when it
 // names nobody): that one is theirs. Two people one name answers to are
 // given none, as a collection that names them would be both's.
-func (c *Collections) everyone(ctx context.Context, list []catalogv1.PlexCollection, people []signals.Record) (map[string]bool, error) {
+func (c *Collections) everyone(ctx context.Context, list []catalogv1.PlexCollection, people []signals.Record, g *gate) (map[string]bool, error) {
 	// deleted are the names of the collections deleted here: the list the
 	// caller holds still has them.
 	deleted := map[string]bool{}
@@ -113,11 +113,11 @@ func (c *Collections) everyone(ctx context.Context, list []catalogv1.PlexCollect
 		}
 		// A person is given a collection when they have a list: the
 		// evidence gate (the personal collections design, §4.1). While the
-		// catalog has not been through the library the gate is unknown,
-		// and nothing is made and nothing deleted: evidence read from no
-		// index reads as none, and a manager restart would delete
-		// everyone's.
-		known := c.gateKnown()
+		// catalog has not been through the library, or the reading of the
+		// people is not whole, the gate is unknown, and nothing is made
+		// and nothing deleted: evidence read from no index reads as none,
+		// and a manager restart would delete everyone's.
+		known := g != nil && g.known
 		var standing []catalogv1.PlexRecommendedPerson
 		for _, p := range people {
 			name := strings.TrimSpace(p.Username)
@@ -126,7 +126,7 @@ func (c *Collections) everyone(ctx context.Context, list []catalogv1.PlexCollect
 				continue
 			}
 			child := t.Name + "-" + strconv.FormatInt(p.Account, 10)
-			evidence, liked, listed, gate := c.listed(p, t.Spec.Library, t.Spec.ItemType)
+			evidence, liked, listed, gate := g.listed(p, t.Spec.Library, t.Spec.ItemType)
 			if gate && !listed {
 				// Waiting: what they have is not made, and what stood goes
 				// with the rest of existing.
@@ -193,15 +193,19 @@ func (c *Collections) everyone(ctx context.Context, list []catalogv1.PlexCollect
 
 // standing is where each person a collection names stands (the personal
 // collections design, §4.1), and whether any of them has a list; known is
-// false while the gate cannot be read.
-func (c *Collections) standing(pc *catalogv1.PlexCollection, people []signals.Record, accounts []int64) (out []catalogv1.PlexRecommendedPerson, anyListed, known bool) {
-	known = c.gateKnown()
-	if !known {
+// false when the reading cannot say it of every one of them, and then the
+// collection is kept as it would be were all of them listed and nothing
+// is said of its people.
+func (g *gate) standing(pc *catalogv1.PlexCollection, people []signals.Record, accounts []int64) (out []catalogv1.PlexRecommendedPerson, anyListed, known bool) {
+	if g == nil || !g.known {
 		return nil, false, false
 	}
 	for _, a := range accounts {
 		p := recordOf(people, a)
-		evidence, liked, listed, _ := c.listed(p, pc.Spec.Library, pc.Spec.ItemType)
+		evidence, liked, listed, sure := g.listed(p, pc.Spec.Library, pc.Spec.ItemType)
+		if !sure {
+			return nil, false, false
+		}
 		st := catalogv1.PlexRecommendedPerson{Name: strings.TrimSpace(p.Username), Account: a, State: catalogv1.PlexRecommendedWaiting, Evidence: evidence, Liked: liked}
 		if listed {
 			st.State, anyListed = catalogv1.PlexRecommendedListed, true
@@ -215,8 +219,8 @@ func (c *Collections) standing(pc *catalogv1.PlexCollection, people []signals.Re
 // them is for, each Listed one holding picks titles. A collection that is
 // a person's own, made by a declaration for everyone, says nothing: the
 // declaration says it.
-func (c *Collections) peopleStatus(ctx context.Context, pc *catalogv1.PlexCollection, standing []catalogv1.PlexRecommendedPerson, picks int) error {
-	if pc.Labels[LabelEveryone] != "" || standing == nil && !c.gateKnown() {
+func (c *Collections) peopleStatus(ctx context.Context, pc *catalogv1.PlexCollection, standing []catalogv1.PlexRecommendedPerson, known bool, picks int) error {
+	if pc.Labels[LabelEveryone] != "" || !known {
 		return nil
 	}
 	out := slices.Clone(standing)

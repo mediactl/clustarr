@@ -24,6 +24,8 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
+	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -85,11 +87,27 @@ type Catalog struct {
 	// that read every title and failed none replaces it, one that failed
 	// part way leaves the one before (Indexed, Place, Liked).
 	index atomic.Pointer[catalogIndex]
+	// shrunk counts the passes in a row whose index was refused for
+	// holding under half the titles of the one that stands.
+	shrunk atomic.Int32
 }
+
+// shrunkPasses is how many passes in a row may find under half the titles
+// the index holds before the index is replaced all the same: a server that
+// lost a library has lost it, one that is starting has not.
+const shrunkPasses = 3
 
 // catalogIndex is every on-server title of one complete pass, by TitleID.
 type catalogIndex struct {
 	titles map[string]indexedTitle
+	// unplaced are the titles whose read failed in the pass and that no
+	// earlier pass placed: whether they are on the server, and where, is
+	// not known.
+	unplaced map[string]bool
+	// liked remembers Liked's answers: the index never changes, and the
+	// keeper asks the same of it for every person at every keeping.
+	likedMu sync.Mutex
+	liked   map[string]int
 }
 
 // indexedTitle is what the keeper asks of a title: where it is, what kind,
@@ -126,13 +144,33 @@ func (c *Catalog) Liked(section string, kind recommend.Kind, likes []string) int
 	if idx == nil || len(likes) == 0 {
 		return 0
 	}
-	var n int
+	key := section + "\x00" + string(kind) + "\x00" + strings.Join(likes, "\x00")
+	idx.likedMu.Lock()
+	n, ok := idx.liked[key]
+	idx.likedMu.Unlock()
+	if ok {
+		return n
+	}
 	for _, t := range idx.titles {
 		if t.section == section && t.kind == kind && len(topics.Matching(likes, t.genres, t.keywords)) > 0 {
 			n++
 		}
 	}
+	idx.likedMu.Lock()
+	if idx.liked == nil {
+		idx.liked = map[string]int{}
+	}
+	idx.liked[key] = n
+	idx.likedMu.Unlock()
 	return n
+}
+
+// Unplaced says the last pass could not read the title id and no earlier
+// pass had placed it: it may be on the server, and a person it is evidence
+// for is not said to have none.
+func (c *Catalog) Unplaced(id string) bool {
+	idx := c.index.Load()
+	return idx != nil && idx.unplaced[id]
 }
 
 // Arrived is when the newest title on the server arrived, as the last pass
@@ -299,22 +337,64 @@ func maxIndexFailures(listed int) int {
 
 // storeIndex replaces the index with what this pass found, when the pass
 // listed the library and few titles failed; a title that failed keeps the
-// entry the previous index had for it, and with none is absent (no
-// evidence). A pass with more failures leaves the previous index.
+// entry the previous index had for it, and with none is unplaced: where it
+// is, is not known, and the keeper does not count it as no evidence (the
+// first pass after a start has no previous index to carry). A pass with
+// more failures leaves the previous index, and so does one where a title
+// failed before its id was known and no index stands: whose evidence that
+// title is cannot be said.
+//
+// A pass that found no title on the server makes no index, and one that
+// found under half of what the index holds is refused shrunkPasses-1 times
+// running: Plex answers "no section holds it" for every title while it
+// starts, and an index of that would read as nobody having evidence, so
+// every person's collection would be deleted.
 func (c *Catalog) storeIndex(ctx context.Context, indexed map[string]indexedTitle, failed []string, listed int) {
 	if len(failed) > maxIndexFailures(listed) {
 		logging.FromContext(ctx).WarnContext(ctx, "recommend: the catalog index was not replaced: too many titles failed",
 			"failed", len(failed), "allowed", maxIndexFailures(listed), "titles", listed)
 		return
 	}
-	if prev := c.index.Load(); prev != nil {
-		for _, id := range failed {
-			if t, ok := prev.titles[id]; ok && id != "" {
+	prev := c.index.Load()
+	unplaced := map[string]bool{}
+	for _, id := range failed {
+		if id == "" {
+			if prev == nil {
+				logging.FromContext(ctx).WarnContext(ctx, "recommend: no catalog index yet: a title failed before its id was read",
+					"failed", len(failed), "titles", listed)
+				return
+			}
+			continue
+		}
+		if prev != nil {
+			if t, ok := prev.titles[id]; ok {
 				indexed[id] = t
+				continue
+			}
+			if !prev.unplaced[id] {
+				// The index stood through passes that read the title, and
+				// it was not on the server then.
+				continue
 			}
 		}
+		unplaced[id] = true
 	}
-	c.index.Store(&catalogIndex{titles: indexed})
+	if len(indexed) == 0 {
+		logging.FromContext(ctx).WarnContext(ctx, "recommend: the catalog index was not replaced: no title is on the server", "titles", listed)
+		return
+	}
+	if prev != nil && len(indexed)*2 < len(prev.titles) {
+		if n := c.shrunk.Add(1); n < shrunkPasses {
+			logging.FromContext(ctx).WarnContext(ctx, "recommend: the catalog index was not replaced: under half its titles are on the server",
+				"onServer", len(indexed), "indexed", len(prev.titles), "passes", n)
+			return
+		}
+	}
+	c.shrunk.Store(0)
+	if len(unplaced) > 0 {
+		logging.FromContext(ctx).InfoContext(ctx, "recommend: the catalog index holds titles it could not place", "unplaced", len(unplaced))
+	}
+	c.index.Store(&catalogIndex{titles: indexed, unplaced: unplaced})
 }
 
 // have is the bucket's entries by key, read once.

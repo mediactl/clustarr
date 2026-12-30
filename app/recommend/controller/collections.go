@@ -73,15 +73,16 @@ type Collections struct {
 	// collection.
 	Library Library
 
-	mu sync.Mutex
-	// people are the signals' accounts as of peopleAt.
+	// readMu is held through a reading of the people: two readers never
+	// store over one another, the older reading last.
+	readMu sync.Mutex
+	mu     sync.Mutex
+	// people are the signals' accounts as of peopleAt, and gate is what
+	// that reading knew of their evidence: the two are one reading, handed
+	// out together, and a keeping asks nothing of a later one.
 	people   []signals.Record
 	peopleAt time.Time
-	// evidence is, for each account, how many titles of each library and
-	// kind they touched or want, read with the people; evidenceOK says it
-	// was read through an indexed Library.
-	evidence   map[int64]map[place]int32
-	evidenceOK bool
+	gate     *gate
 	// touched are the accounts whose collections the next wake keeps.
 	touched map[int64]bool
 	wake    chan struct{}
@@ -96,6 +97,9 @@ type Library interface {
 	// Liked is how many on-server titles of section and kind match one of
 	// likes.
 	Liked(section string, kind recommend.Kind, likes []string) int
+	// Unplaced says the last pass could not read the title and no pass
+	// has placed it: it may be on the server.
+	Unplaced(id string) bool
 }
 
 // place is a Plex library and what kind of title it holds.
@@ -112,29 +116,55 @@ func kindOf(t catalogv1.PlexItemType) recommend.Kind {
 	return recommend.KindMovie
 }
 
-// gateKnown says the keeper can read a person's evidence: the catalog has
-// been through the whole library.
-func (c *Collections) gateKnown() bool {
+// indexed says the catalog has been through the whole library: a reading
+// of the people taken now can count their evidence.
+func (c *Collections) indexed() bool {
 	return c.Library != nil && c.Library.Indexed()
+}
+
+// gate is what one reading of the signals knew of people's evidence. It is
+// read with the people and handed out with them: whoever asks whether a
+// person is listed asks the reading that named the person, never the
+// catalog as it is a moment later (a pass that ends between the reading
+// and the question would turn "not read" into "no evidence", and every
+// collection that names people would be emptied).
+type gate struct {
+	// indexed says the reading counted evidence through an indexed
+	// Library; known, that it also read every record.
+	indexed, known bool
+	// evidence is, for each account of the reading, how many titles of
+	// each library and kind they touched or want.
+	evidence map[int64]map[place]int32
+	// unsure are the accounts with evidence on a title the index could not
+	// place: they may have more than was counted.
+	unsure  map[int64]bool
+	library Library
 }
 
 // listed says whether p has a collection of library and itemType (§4.1 of
 // the personal collections design): at least recommend.MinEvidence titles
 // of it touched or wanted, or a declared like that recommend.MinLiked
-// on-server titles of it match. known is false while the gate cannot be
-// read, and then nothing is made and nothing is deleted.
-func (c *Collections) listed(p signals.Record, library string, itemType catalogv1.PlexItemType) (evidence int32, liked, listed, known bool) {
-	c.mu.Lock()
-	ok := c.evidenceOK
-	evidence = c.evidence[p.Account][place{library, kindOf(itemType)}]
-	c.mu.Unlock()
-	if !ok || !c.gateKnown() {
+// on-server titles of it match. known is false when the reading cannot
+// say: it went through no index, it could not read every record, it did
+// not hold p, or p is below the bar with evidence on a title the index
+// could not place. Then nothing is made and nothing is deleted.
+func (g *gate) listed(p signals.Record, library string, itemType catalogv1.PlexItemType) (evidence int32, liked, listed, known bool) {
+	if g == nil || !g.known {
 		return 0, false, false, false
 	}
-	if p.Profile != nil && len(p.Profile.Likes) > 0 {
-		liked = c.Library.Liked(library, kindOf(itemType), p.Profile.Likes) >= recommend.MinLiked
+	counts, ok := g.evidence[p.Account]
+	if !ok {
+		return 0, false, false, false
 	}
-	return evidence, liked, evidence >= recommend.MinEvidence || liked, true
+	evidence = counts[place{library, kindOf(itemType)}]
+	if p.Profile != nil && len(p.Profile.Likes) > 0 {
+		liked = g.library.Liked(library, kindOf(itemType), p.Profile.Likes) >= recommend.MinLiked
+	}
+	listed = evidence >= recommend.MinEvidence || liked
+	if !listed && g.unsure[p.Account] {
+		return evidence, liked, false, false
+	}
+	return evidence, liked, listed, true
 }
 
 // Touch wakes the keeper for account's collections: the person's signals
@@ -215,11 +245,11 @@ func (c *Collections) keep(ctx context.Context, who map[int64]bool) (err error) 
 	if err := c.Client.List(ctx, &list, client.InNamespace(c.Namespace)); err != nil {
 		return fmt.Errorf("recommend: PlexCollections: %w", err)
 	}
-	people, err := c.peopleNow(ctx)
+	people, g, err := c.peopleNow(ctx)
 	if err != nil {
 		return err
 	}
-	if !c.gateKnown() {
+	if !g.known {
 		var declared int
 		for i := range list.Items {
 			if list.Items[i].Spec.Recommended != nil {
@@ -233,7 +263,7 @@ func (c *Collections) keep(ctx context.Context, who map[int64]bool) (err error) 
 	if who == nil {
 		// What is made here is kept from the next pass on: the cache has
 		// not read it back yet.
-		if deleted, err = c.everyone(ctx, list.Items, people); err != nil {
+		if deleted, err = c.everyone(ctx, list.Items, people, g); err != nil {
 			return err
 		}
 	}
@@ -268,7 +298,7 @@ func (c *Collections) keep(ctx context.Context, who map[int64]bool) (err error) 
 		}
 	}
 	for _, pc := range cols {
-		if err := c.Keep(ctx, pc, people); err != nil {
+		if err := c.Keep(ctx, pc, people, g); err != nil {
 			errs = append(errs, fmt.Errorf("%s: %w", pc.Name, err))
 		}
 	}
@@ -282,7 +312,7 @@ func (c *Collections) Declared(ctx context.Context) ([]recommend.Declared, error
 	if err := c.Client.List(ctx, &list, client.InNamespace(c.Namespace)); err != nil {
 		return nil, fmt.Errorf("recommend: PlexCollections: %w", err)
 	}
-	people, err := c.peopleNow(ctx)
+	people, g, err := c.peopleNow(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -293,16 +323,14 @@ func (c *Collections) Declared(ctx context.Context) ([]recommend.Declared, error
 			continue
 		}
 		d := declaredOf(pc, people)
-		if c.gateKnown() {
-			// A person with no list is chosen nothing for; a collection of
-			// nobody is none.
-			d.Accounts = slices.DeleteFunc(d.Accounts, func(a int64) bool {
-				_, _, listed, known := c.listed(recordOf(people, a), pc.Spec.Library, pc.Spec.ItemType)
-				return known && !listed
-			})
-			if len(d.Accounts) == 0 && len(accountsOf(pc, people)) > 0 {
-				continue
-			}
+		// A person with no list is chosen nothing for; a collection of
+		// nobody is none. A person the reading cannot say it of stays.
+		d.Accounts = slices.DeleteFunc(d.Accounts, func(a int64) bool {
+			_, _, listed, known := g.listed(recordOf(people, a), pc.Spec.Library, pc.Spec.ItemType)
+			return known && !listed
+		})
+		if len(d.Accounts) == 0 && len(accountsOf(pc, people)) > 0 {
+			continue
 		}
 		out = append(out, d)
 	}
@@ -367,25 +395,34 @@ func recordOf(people []signals.Record, account int64) signals.Record {
 	return signals.Record{Account: account}
 }
 
-// peopleNow is every person the signals know, read at most every peopleTTL.
-func (c *Collections) peopleNow(ctx context.Context) ([]signals.Record, error) {
+// peopleNow is every person the signals know and what that reading knew of
+// their evidence, read at most every peopleTTL; a reading taken before the
+// catalog was through the library is taken again once it is. A record that
+// cannot be read fails the reading; one that does not decode leaves the
+// gate unknown: who a collection is for is not all known, and a person the
+// reading does not name is not a person who is gone.
+func (c *Collections) peopleNow(ctx context.Context) ([]signals.Record, *gate, error) {
+	c.readMu.Lock()
+	defer c.readMu.Unlock()
 	now := c.now()
 	c.mu.Lock()
-	if c.people != nil && now.Sub(c.peopleAt) < peopleTTL && (c.evidenceOK || !c.gateKnown()) {
-		p := c.people
-		c.mu.Unlock()
-		return p, nil
-	}
+	people, g, at := c.people, c.gate, c.peopleAt
 	c.mu.Unlock()
-	recs, err := signals.All(ctx, c.Signals)
+	if people != nil && g != nil && now.Sub(at) < peopleTTL && (g.indexed || !c.indexed()) {
+		return people, g, nil
+	}
+	lib := c.Library
+	indexed := c.indexed()
+	recs, undecodable, err := signals.AllCounted(ctx, c.Signals)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	known := c.gateKnown()
-	var evidence map[int64]map[place]int32
-	if known {
-		evidence = map[int64]map[place]int32{}
+	if undecodable > 0 {
+		logging.FromContext(ctx).WarnContext(ctx, "recommend: signals records do not decode: nobody's collection is made or deleted until they do",
+			"records", undecodable)
 	}
+	g = &gate{indexed: indexed, known: indexed && undecodable == 0, library: lib}
+	evidence, unsure := map[int64]map[place]int32{}, map[int64]bool{}
 	out := make([]signals.Record, len(recs))
 	for i, r := range recs {
 		// Who a person is, what their share lets them play and what they
@@ -393,7 +430,7 @@ func (c *Collections) peopleNow(ctx context.Context) ([]signals.Record, error) {
 		// each keeping. What they touched or want is counted by library
 		// and kind, through the catalog's index.
 		out[i] = signals.Record{Account: r.Account, Local: r.Local, Username: r.Username, Owner: r.Owner, Home: r.Home, Managed: r.Managed, Access: r.Access, Profile: r.Profile}
-		if !known {
+		if !indexed {
 			continue
 		}
 		counts := map[place]int32{}
@@ -401,21 +438,24 @@ func (c *Collections) peopleNow(ctx context.Context) ([]signals.Record, error) {
 			if !e.Evidence() {
 				continue
 			}
-			if section, kind, ok := c.Library.Place(e.ID); ok {
+			if section, kind, ok := lib.Place(e.ID); ok {
 				counts[place{section, kind}]++
+			} else if lib.Unplaced(e.ID) {
+				unsure[r.Account] = true
 			}
 		}
 		evidence[r.Account] = counts
 	}
+	g.evidence, g.unsure = evidence, unsure
 	c.mu.Lock()
-	c.people, c.peopleAt, c.evidence, c.evidenceOK = out, now, evidence, known
+	c.people, c.peopleAt, c.gate = out, now, g
 	c.mu.Unlock()
-	return out, nil
+	return out, g, nil
 }
 
 // Keep applies pc's picks as its members, less what its people have
 // touched, and keeps its rows.
-func (c *Collections) Keep(ctx context.Context, pc *catalogv1.PlexCollection, people []signals.Record) error {
+func (c *Collections) Keep(ctx context.Context, pc *catalogv1.PlexCollection, people []signals.Record, g *gate) error {
 	uid := string(pc.UID)
 	picks, err := c.picks(ctx, uid)
 	if err != nil {
@@ -425,7 +465,7 @@ func (c *Collections) Keep(ctx context.Context, pc *catalogv1.PlexCollection, pe
 	// collection holds nothing and its rows are none, and the person's row
 	// label stays on it, so what Plex still holds is shown to nobody else.
 	accounts := accountsOf(pc, people)
-	standing, anyListed, known := c.standing(pc, people, accounts)
+	standing, anyListed, known := g.standing(pc, people, accounts)
 	if len(accounts) > 0 && known && !anyListed {
 		if _, err := c.apply(ctx, pc, nil); err != nil {
 			return err
@@ -437,7 +477,7 @@ func (c *Collections) Keep(ctx context.Context, pc *catalogv1.PlexCollection, pe
 		if err := c.children(ctx, pc, held, nameOf(held, people), nil, ""); err != nil {
 			return err
 		}
-		return c.peopleStatus(ctx, pc, standing, 0)
+		return c.peopleStatus(ctx, pc, standing, known, 0)
 	}
 	var chosen []recommend.Pick
 	if picks != nil {
@@ -459,7 +499,7 @@ func (c *Collections) Keep(ctx context.Context, pc *catalogv1.PlexCollection, pe
 	if err := c.children(ctx, pc, picks, nameOf(picks, people), allow, contentRatingOf(allow, certs)); err != nil {
 		return err
 	}
-	return c.peopleStatus(ctx, pc, standing, len(certs))
+	return c.peopleStatus(ctx, pc, standing, known, len(certs))
 }
 
 // nameOf is the name of the one person picks were chosen for, as the feed

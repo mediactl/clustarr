@@ -241,34 +241,49 @@ func Read(ctx context.Context, kv events.KV, account int64) (Record, bool, error
 	}
 	var r Record
 	if err := json.Unmarshal(e.Value, &r); err != nil {
-		return Record{}, false, fmt.Errorf("signals: the record of %d: %w", account, err)
+		return Record{}, false, fmt.Errorf("signals: the record of %d: %w: %w", account, ErrUndecodable, err)
 	}
 	return r, true, nil
 }
 
-// All is every person's record in kv, by account. A record that does not
-// read is skipped: the feed's next rebuild writes it again.
+// ErrUndecodable is a record that was read and is not one: the feed's next
+// rebuild writes it again. It is not a read that failed.
+var ErrUndecodable = errors.New("not a signals record")
+
+// All is every person's record in kv, by account, as AllCounted reads
+// them, for a caller that makes nothing of a record that is missing.
 func All(ctx context.Context, kv events.KV) ([]Record, error) {
+	out, _, err := AllCounted(ctx, kv)
+	return out, err
+}
+
+// AllCounted is every person's record in kv, by account, and how many were
+// there and are no record (ErrUndecodable: skipped, the feed's next rebuild
+// writes them again). A record whose read fails, fails the whole reading:
+// a caller that took the person for gone would delete what is theirs, as
+// the keeper of people's collections would.
+func AllCounted(ctx context.Context, kv events.KV) (records []Record, undecodable int, err error) {
 	keys, err := kv.Keys(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("signals: the records: %w", err)
+		return nil, 0, fmt.Errorf("signals: the records: %w", err)
 	}
 	slices.Sort(keys)
-	var out []Record
 	for _, k := range keys {
 		account, err := strconv.ParseInt(k, 10, 64)
 		if err != nil || account <= 0 {
 			continue
 		}
 		r, ok, err := Read(ctx, kv, account)
-		if err != nil {
-			continue
-		}
-		if ok {
-			out = append(out, r)
+		switch {
+		case errors.Is(err, ErrUndecodable):
+			undecodable++
+		case err != nil:
+			return nil, 0, err
+		case ok:
+			records = append(records, r)
 		}
 	}
-	return out, nil
+	return records, undecodable, nil
 }
 
 // Evidence says the entry counts toward a person's evidence: touched or

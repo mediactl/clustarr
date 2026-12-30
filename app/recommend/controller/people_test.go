@@ -383,10 +383,6 @@ func TestAPersonWithNoEvidenceIsWaitingAndOneWithEvidenceIsListed(t *testing.T) 
 	k.plex.play(plexOwner, keeperFilms[1].guid, at(1))
 	require.NoError(t, k.feed.Once(t.Context()))
 	k.clock.Advance(6 * time.Minute) // past the keeper's reading of who the people are
-	for _, e := range k.record(t, owner).Entries {
-		sec, kd, ok := k.cat.Place(e.ID)
-		t.Logf("DBG %s %v %s %s %v", e.ID, e.Evidence(), sec, kd, ok)
-	}
 	require.NoError(t, k.keeper.Once(t.Context()))
 	_, ok = k.collection(t, personOf("for-you", owner))
 	assert.True(t, ok, "three titles of the library list them")
