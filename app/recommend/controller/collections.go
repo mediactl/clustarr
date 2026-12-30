@@ -179,11 +179,11 @@ func (c *Collections) Touch(account int64) {
 		c.wake = make(chan struct{}, 1)
 	}
 	w := c.wake
-	// A person the keeper has not met may be named by a collection: read
-	// the signals' people again.
-	if !slices.ContainsFunc(c.people, func(r signals.Record) bool { return r.Account == account }) {
-		c.people = nil
-	}
+	// Their signals changed: who they are to a collection may have (a
+	// person the keeper has not met), and what they have as evidence has.
+	// The reading is taken again, or a person a play has just listed would
+	// wait out peopleTTL below the bar.
+	c.people = nil
 	c.mu.Unlock()
 	select {
 	case w <- struct{}{}:

@@ -245,3 +245,23 @@ func TestAPassThatFindsTheServerEmptyOrHalfGoneDoesNotReplaceTheIndex(t *testing
 	_, _, ok := k.cat.Place(arrival)
 	assert.False(t, ok, "the third pass is believed")
 }
+
+// A person whose signals changed is read again at once: the play that
+// lists them does not wait out the keeper's reading of the people.
+func TestATouchedPersonsEvidenceIsReadAgain(t *testing.T) {
+	k := keeperNew(t, keeperCollection("top", "u-top"))
+	for i, guid := range []string{guidArrival, guidAnnihilation} {
+		k.plex.play(plexOwner, guid, at(5+i))
+	}
+	require.NoError(t, k.feed.Once(t.Context()))
+	k.gate(t)
+	k.answer(t, "u-top", owner, []int64{tmdbRonin, tmdbCollateral, tmdbThief, tmdbManhunter})
+	require.NoError(t, k.keeper.Once(t.Context()))
+	require.Empty(t, k.members(t, "top"), "two titles: no list")
+
+	k.plex.play(plexOwner, keeperFilms[0].guid, at(1))
+	require.NoError(t, k.feed.Once(t.Context()))
+	k.keeper.Touch(owner) // as the due pass does for a person whose signals changed
+	require.NoError(t, k.keeper.Once(t.Context()))
+	assert.Len(t, k.members(t, "top"), 4, "the third title lists them, with no wait")
+}
