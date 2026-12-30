@@ -168,6 +168,36 @@ func TestFetchOneDrawsTheLogoAtTheBottomCentreOfATextlessPoster(t *testing.T) {
 	assert.Less(t, lumaAt(img, 20, 740), lumaAt(img, 20, 600), "deeper at the bottom edge")
 }
 
+// A title logo over MaxImageDimension is drawn from the narrower rendition
+// its host serves, where it failed the poster's fetch (owner, 2026-12-30):
+// Foundation's first logo was 8790 pixels wide, and the series had no
+// poster.
+func TestFetchOneDrawsTheSizedRenditionOfATitleLogoWiderThan8000Pixels(t *testing.T) {
+	fx := newFixture(t)
+	fx.servesSizedRenditions(t)
+	poster := fx.srv.serve("/textless.png", "image/png", encodePNG(t, flat(1000, 1500, grey)))
+	logo := fx.srv.serve("/t/p/original/logo.png", "image/png", pngBytes(t, 8790, 1, color.Black))
+	// 1280x320 with 64 pixels of padding: 1152x192 of ink, 6:1.
+	fx.srv.serve("/t/p/w1280/logo.png", "image/png", encodePNG(t, wordmark(1280, 320, 64, red)))
+	src := titledSource(logo, nil, poster)
+	_, err := fx.fetchTitled(src)
+	require.NoError(t, err)
+
+	assert.Equal(t, 1, fx.srv.hitsFor("/t/p/w1280/logo.png"))
+	img, info := fx.decoded(t)
+	assert.Equal(t, image.Rect(0, 0, 500, 750), img.Bounds())
+	assert.Equal(t, "true", info.Metadata[events.ArtworkMetaKeyTitled])
+	assert.Equal(t, src.TitleMark(), info.Metadata[events.ArtworkMetaKeyTitle])
+
+	// The ink is 78% of 500 wide (390) and a sixth as tall (65), centred,
+	// its bottom edge 5% (37) above the poster's: x 55..445, y 648..713.
+	assert.True(t, isRedAt(img, 250, 680), "the logo's centre")
+	assert.True(t, isRedAt(img, 70, 680), "its left end")
+	assert.True(t, isRedAt(img, 430, 680), "its right end")
+	assert.False(t, isRedAt(img, 40, 680), "left of the logo")
+	assert.False(t, isRedAt(img, 460, 680), "right of the logo")
+}
+
 // A poster listed without a language may carry a title all the same (TMDB's
 // first for Your Name): the detector reads each in order, a poster with
 // text or one that cannot be had is passed over, and the first without text

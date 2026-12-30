@@ -254,6 +254,66 @@ func TestFetchOneRejectsAnImageWiderThan8000Pixels(t *testing.T) {
 	assertFailedFetchKeepsPrevious(t, fx, bad, "too large")
 }
 
+// servesSizedRenditions names the image server as a host that serves an
+// original narrower too, as TMDB does.
+func (fx *fixture) servesSizedRenditions(t *testing.T) {
+	t.Helper()
+	u, err := url.Parse(fx.srv.URL)
+	require.NoError(t, err)
+	fx.f.SizedRenditionHosts = []string{u.Host}
+}
+
+// An image over MaxImageDimension from a host that serves it narrower is
+// stored as that rendition, under the URL the plan named (owner, 2026-12-30:
+// "tmdb images have the ability to be resized via url like: replace original
+// with "w500""; 1280 wide, the box Plex asks for a logo in): TMDB's first
+// logo for Foundation was 8790 pixels wide, and the series had no logo.
+func TestFetchOneStoresTheSizedRenditionOfAnImageWiderThan8000Pixels(t *testing.T) {
+	fx := newFixture(t)
+	fx.servesSizedRenditions(t)
+	wide := fx.srv.serve("/t/p/original/logo.png", "image/png", pngBytes(t, 8790, 1, color.Black))
+	small := pngBytes(t, 1280, 122, color.Black)
+	fx.srv.serve("/t/p/w1280/logo.png", "image/png", small)
+
+	require.NoError(t, fx.fetch(catalogv1alpha1.ImageTypeLogo, wide))
+
+	assert.Equal(t, 1, fx.srv.hitsFor("/t/p/w1280/logo.png"))
+	info, err := fx.store.Info(fx.ctx, fx.key(catalogv1alpha1.ImageTypeLogo))
+	require.NoError(t, err)
+	assert.Equal(t, digestOf(small), info.Digest)
+	assert.Equal(t, wide, info.Headers[artwork.HeaderSourceURL],
+		"the object names the provider's image, so the plan finds it unchanged")
+}
+
+// The rendition is asked for once: one that is too large itself, a path
+// that names no original and a rendition its host does not have each fail
+// the fetch, and the previous object stands.
+func TestFetchOneRefusesAnOversizedImageWithNoRenditionToTake(t *testing.T) {
+	wide := pngBytes(t, 9000, 1, color.Black)
+	tests := map[string]struct {
+		path      string
+		rendition []byte
+		want      string
+		asked     int
+	}{
+		"the rendition is too large as well": {path: "/t/p/original/wide.png", rendition: wide, want: "too large", asked: 1},
+		"the path names no original":         {path: "/t/p/full/wide.png", want: "too large"},
+		"the host has no such rendition":     {path: "/t/p/original/wide.png", want: "404", asked: 1},
+	}
+	for name, tc := range tests {
+		t.Run(name, func(t *testing.T) {
+			fx := newFixture(t)
+			fx.servesSizedRenditions(t)
+			bad := fx.srv.serve(tc.path, "image/png", wide)
+			if tc.rendition != nil {
+				fx.srv.serve("/t/p/w1280/wide.png", "image/png", tc.rendition)
+			}
+			assertFailedFetchKeepsPrevious(t, fx, bad, tc.want)
+			assert.Equal(t, tc.asked, fx.srv.hitsFor("/t/p/w1280/wide.png"))
+		})
+	}
+}
+
 func TestFetchOneRejectsAServerError(t *testing.T) {
 	fx := newFixture(t)
 	bad := fx.srv.serveStatus("/down.png", http.StatusInternalServerError)

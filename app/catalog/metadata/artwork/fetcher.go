@@ -59,7 +59,8 @@ const MaxImageBytes = events.ArtworkMaxImageBytes
 // MaxImageDimension is the largest width or height, in pixels, an original
 // may have (spec §B.4). image.DecodeConfig reads only the header, so the
 // check costs nothing and a decompression bomb is refused before anyone
-// decodes it.
+// decodes it. A wider or taller image from a host that serves a narrower
+// rendition of it is fetched as that instead (DefaultSizedRenditionHosts).
 const MaxImageDimension = 8000
 
 // The headers every original carries, and only these (spec §B.2). The
@@ -83,7 +84,8 @@ var (
 	// detector: a poster that may carry a title is not given a second one.
 	ErrNoTextDetector = errors.New("no text detector to read the poster with")
 
-	// ErrImageTooLarge is an image wider or taller than MaxImageDimension.
+	// ErrImageTooLarge is an image wider or taller than MaxImageDimension
+	// whose host serves no narrower rendition of it.
 	ErrImageTooLarge = errors.New("too large")
 
 	// ErrStore is the object store failing a Put, SetMeta or Delete: a
@@ -105,6 +107,26 @@ var acceptedContentTypes = map[string]bool{
 // /t/p/original/<file>.png is the same logo rasterized 2000 px wide
 // (verified 2026-10-05).
 var DefaultSVGRenditionHosts = []string{"image.tmdb.org"}
+
+// DefaultSizedRenditionHosts are the hosts known to serve an image at a
+// width named in its path: TMDB, whose /t/p/original/<file> is the same
+// image at /t/p/<SizedRendition>/<file> (owner, 2026-12-30: "tmdb images
+// have the ability to be resized via url like: replace original with
+// "w500""; verified that day on the three logos, 8790, 8029 and 8165 pixels
+// wide, whose items had neither a logo nor -- a titled poster needing its
+// logo -- a poster).
+var DefaultSizedRenditionHosts = []string{"image.tmdb.org"}
+
+// SizedRendition is the path segment of the rendition an image over
+// MaxImageDimension is fetched as: 1280 pixels wide, the box Plex for iOS
+// asks for an item's logo in (1280x1280, the compact posters design
+// §5.4.1; owner, 2026-12-30: "What is the correct logo size for plex?").
+// TMDB lists no logo size over w500 and serves w780, w1280 and w1920 of one
+// all the same (verified 2026-12-30: 1277x122 and 1280x458; w2000 is a 400).
+const SizedRendition = "w1280"
+
+// sizedOriginal is the path segment SizedRendition replaces.
+const sizedOriginal = "/original/"
 
 // DefaultCoverArtHosts are the hosts serving the Cover Art Archive's images,
 // each original /release/<mbid>/<id>.<ext> beside its JPEG renditions
@@ -152,6 +174,12 @@ type Fetcher struct {
 	// from them is stored as: the store keeps only JPEG, PNG and WebP. Nil
 	// is DefaultSVGRenditionHosts.
 	SVGRenditionHosts []string
+
+	// SizedRenditionHosts are the image hosts that serve a narrower
+	// rendition of each original (sizedRendition), which is what an image
+	// over MaxImageDimension from them is stored as. Nil is
+	// DefaultSizedRenditionHosts.
+	SizedRenditionHosts []string
 
 	// CoverArtHosts are the hosts whose original covers are fetched as their
 	// 1200-pixel rendition (coverRendition); nil is DefaultCoverArtHosts.
@@ -468,12 +496,17 @@ func (f *Fetcher) fetchTitled(ctx context.Context, key string, ref catalogartwor
 
 // fetchImage fetches the image at raw and validates it (spec §B.4 steps
 // 1-2): its body, its decoded size and the Content-Type it is stored
-// under.
+// under. An image wider or taller than MaxImageDimension is the narrower
+// rendition its host serves of it (sizedRendition), when it serves one:
+// what the caller stores or draws is then that rendition, never the image
+// at raw.
 func (f *Fetcher) fetchImage(ctx context.Context, raw string) ([]byte, image.Config, string, error) {
 	u, err := url.Parse(raw)
 	if err != nil || !catalogartwork.Fetchable(raw) {
 		return nil, image.Config{}, "", errors.New("not an absolute http(s) URL")
 	}
+	// at is where the body came from: u, or its PNG rendition.
+	at := u
 	body, contentType, err := f.getCover(ctx, u)
 	if contentType == svgContentType {
 		// Converted by its host: the same image as a PNG, at .png.
@@ -484,6 +517,7 @@ func (f *Fetcher) fetchImage(ctx context.Context, raw string) ([]byte, image.Con
 		if body, contentType, err = f.get(ctx, png); contentType == svgContentType {
 			return nil, image.Config{}, "", fmt.Errorf("%w: an SVG whose PNG rendition is an SVG too", ErrNotAnImage)
 		}
+		at = png
 	}
 	if err != nil {
 		return nil, image.Config{}, "", err
@@ -502,6 +536,11 @@ func (f *Fetcher) fetchImage(ctx context.Context, raw string) ([]byte, image.Con
 		return nil, image.Config{}, "", fmt.Errorf("%w: a %s body served as %s", ErrNotAnImage, format, contentType)
 	}
 	if cfg.Width > MaxImageDimension || cfg.Height > MaxImageDimension {
+		// The rendition's own path names a width, so it has none itself:
+		// one that is too large as well is refused below, not asked again.
+		if small, ok := f.sizedRendition(at); ok {
+			return f.fetchImage(ctx, small.String())
+		}
 		return nil, image.Config{}, "", fmt.Errorf("%w: %s is %dx%d, more than %d pixels on a side",
 			ErrImageTooLarge, format, cfg.Width, cfg.Height, MaxImageDimension)
 	}
@@ -616,6 +655,24 @@ func (f *Fetcher) pngRendition(u *url.URL) (*url.URL, bool) {
 	png.Path = u.Path[:len(u.Path)-len(".svg")] + ".png"
 	png.RawPath = ""
 	return &png, true
+}
+
+// sizedRendition is the narrower rendition its host serves of the original
+// at u -- the same path with SizedRendition where it says "original" -- for
+// a host in SizedRenditionHosts. false for another host, and for a path
+// that names no original: a rendition has none of its own.
+func (f *Fetcher) sizedRendition(u *url.URL) (*url.URL, bool) {
+	hosts := f.SizedRenditionHosts
+	if hosts == nil {
+		hosts = DefaultSizedRenditionHosts
+	}
+	if !slices.Contains(hosts, strings.ToLower(u.Host)) || strings.Count(u.Path, sizedOriginal) != 1 {
+		return nil, false
+	}
+	small := *u
+	small.Path = strings.Replace(u.Path, sizedOriginal, "/"+SizedRendition+"/", 1)
+	small.RawPath = ""
+	return &small, true
 }
 
 // NewHostSlots returns a Fetcher.Slots under which the named hosts share

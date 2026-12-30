@@ -437,6 +437,36 @@ with the plan's per-task "Done" notes naming every leftover). The shape:
   (`catalogartwork.FitVersion`), and the item key's plan fetches an
   original without the current one again (`Object.Unfit`), so the first
   deploy, or a raised version, refits the store as items are next planned.
+- **An image over 8000 pixels on a side is taken as its host's narrower
+  rendition, where the host serves one** (owner, 2026-12-30: "In these
+  events, can we resize the logo and serve it from s3?", then "Actually,
+  tmdb images have the ability to be resized via url like: replace original
+  with "w500""). The fetcher refuses an original wider or taller than
+  `MaxImageDimension` before it decodes it, and a titled poster whose logo
+  cannot be fetched is not drawn, so on talos Foundation (logo 8790x840),
+  Dickinson (8029x2872) and Night Is Short, Walk On Girl (8165x1398) had
+  neither a logo nor a poster since they were added: TMDB's first English
+  logo for each is over the limit, the plan names the same one every six
+  hours, and each item's metadata record carried "the title logo: too
+  large" (three of 2,475 series and movies, read 2026-12-30). Now
+  `fetchImage` asks a host in `DefaultSizedRenditionHosts` (image.tmdb.org)
+  for the same path with `w1280` where it says `original`
+  (`Fetcher.sizedRendition`, `SizedRendition`) and stores or draws that.
+  1280 wide because that is the box Plex asks for a logo in (owner, the
+  same day: "What is the correct logo size for plex?"; Plex's provider
+  documentation names no size, and Plex for iOS asks for a show's
+  `clearLogo` to fit 1280x1280 as PNG, the compact posters design §5.4.1,
+  the one client measured); TMDB lists no logo size over `w500` and serves
+  `w780`, `w1280` and `w1920` of one all the same (`w2000` is a 400), so a
+  day it stops is a failed fetch that keeps what is stored. The object still names
+  the URL the plan named, as an SVG's PNG rendition does, so the plan finds
+  it unchanged. Asked once: a rendition too large itself, a path that names
+  no original and another host are refused as before. Nothing is decoded to
+  scale it here -- the metadata agent's memory is small -- so an oversized
+  image from TheTVDB or fanart.tv is still refused (none on talos). An item
+  heals at its failure's next retry, at most six hours after the metadata
+  agent runs the build. Built and proven against TMDB with the real fetcher
+  (Foundation: logo stored 1277x122, poster drawn 500x735); not rolled.
 - **Plex reads music metadata from NFO files, not a provider** (ADR-0022,
   D12, D13): every PMS build through 1.43.5.11079 refuses a custom provider
   declaring artist/album/track (types 8, 9, 10: HTTP 400 "The provider
