@@ -267,6 +267,9 @@ this chart renders the Cluster (templates/plex-db.yaml).
 {{- if and .Values.postgres.cnpg.enabled (not (or .Values.postgres.enabled .Values.library.cluster)) -}}
 {{- fail "postgres.cnpg.enabled has the manager declare the Cluster this chart would render, and with library.cluster=false and postgres.enabled=false there is none: set library.cluster=true, or leave postgres.cnpg.enabled off for a Postgres this chart does not run." -}}
 {{- end -}}
+{{- if and .Values.postgres.cnpg.certManager.enabled (not .Values.postgres.cnpg.enabled) -}}
+{{- fail "postgres.cnpg.certManager.enabled has cert-manager issue the certificates of the Cluster the manager declares, and with postgres.cnpg.enabled=false the manager declares none: set postgres.cnpg.enabled=true. This chart renders no Certificate itself; for a Cluster it renders, name Secrets of your own in postgres.cluster." -}}
+{{- end -}}
 {{- if and .Values.postgres.cnpg.externalSecrets.enabled (not .Values.postgres.cnpg.enabled) -}}
 {{- fail "postgres.cnpg.externalSecrets.enabled has External Secrets make the password Secrets of the database the manager declares, and with postgres.cnpg.enabled=false the manager declares none: set postgres.cnpg.enabled=true. This chart renders no ExternalSecret itself." -}}
 {{- end -}}

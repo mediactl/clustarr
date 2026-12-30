@@ -194,6 +194,7 @@
             "needs": { "type": "array", "items": { "$ref": "#/$defs/declaredNeed" }, "description": "What code needs to find in a database; places only what is not there yet." },
             "secrets": { "type": "array", "items": { "$ref": "#/$defs/declaredSecret" }, "description": "Password Secrets made when there is none of the name; never written after." },
             "externalSecrets": { "$ref": "#/$defs/declaredExternalSecrets" },
+            "certManager": { "$ref": "#/$defs/declaredCertManager" },
             "resources": { "$ref": "#/$defs/resources", "description": "The declaring container's, in the manager's pod." }
           }
         }
@@ -230,7 +231,8 @@
             "databases": { "type": "array", "items": { "type": "object", "required": ["name"] }, "description": "Databases, each a Database's spec less its cluster." },
             "needs": { "type": "array", "items": { "$ref": "#/$defs/declaredNeed" }, "description": "What code needs to find in a database; places only what is not there yet." },
             "secrets": { "type": "array", "items": { "$ref": "#/$defs/declaredSecret" }, "description": "Password Secrets made when there is none of the name; never written after." },
-            "externalSecrets": { "$ref": "#/$defs/declaredExternalSecrets" }
+            "externalSecrets": { "$ref": "#/$defs/declaredExternalSecrets" },
+            "certManager": { "$ref": "#/$defs/declaredCertManager" }
           }
         },
         "instances": { "type": "integer", "minimum": 1 },
@@ -860,6 +862,40 @@
   },
 
   "$defs": {
+    "declaredCertManager": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["enabled"],
+      "description": "The Cluster's certificates issued by cert-manager: a Certificate for the server, and the issuers unless one is named, declared by the manager before the Cluster.",
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "issuerRef": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "An Issuer or ClusterIssuer that is there already. With no name the manager declares a self-signed authority of the Cluster's own.",
+          "properties": {
+            "name": { "type": "string" },
+            "kind": { "type": "string", "description": "Issuer or ClusterIssuer for cert-manager's own group; an external issuer's kind with its group." },
+            "group": { "type": "string" }
+          }
+        },
+        "server": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "spec": { "type": "object", "description": "Further fields of the server Certificate's spec (cert-manager.io/v1), verbatim; dnsNames are added to the Services' names." }
+          }
+        },
+        "client": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": { "type": "boolean", "description": "The replicas' client certificate from cert-manager too." },
+            "spec": { "type": "object", "description": "Further fields of the client Certificate's spec, verbatim." }
+          }
+        }
+      }
+    },
     "declaredExternalSecrets": {
       "type": "object",
       "additionalProperties": false,

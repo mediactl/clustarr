@@ -110,6 +110,7 @@ func (d Declaration) Settle(live Live) (Settled, error) {
 	foldNeeds(&out, live, &errs)
 	settleRoles(&out, live, &errs)
 	settleDatabases(&out, live, &errs)
+	certify(&out, live, &errs)
 	if err := errors.Join(errs...); err != nil {
 		return Settled{}, fmt.Errorf("cnpg: the declaration: %w", err)
 	}

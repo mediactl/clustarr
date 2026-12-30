@@ -76,6 +76,9 @@ type Declaration struct {
 	// ExternalSecrets, when set, has External Secrets make those Secrets,
 	// and no password is drawn here.
 	ExternalSecrets *ExternalSecrets `json:"externalSecrets,omitempty"`
+	// CertManager, when set, has cert-manager issue the Cluster's
+	// certificates, which the Cluster then names.
+	CertManager *CertManager `json:"certManager,omitempty"`
 }
 
 // Object is one resource of the declaration: its name and labels, and its
@@ -261,6 +264,7 @@ func (d Declaration) validate() error {
 		claim("Secret", p.Name, "role "+p.Role)
 	}
 	errs = append(errs, d.ExternalSecrets.validate(d)...)
+	errs = append(errs, d.CertManager.validate(d)...)
 	if err := errors.Join(errs...); err != nil {
 		return fmt.Errorf("cnpg: the declaration: %w", err)
 	}
@@ -305,6 +309,7 @@ func (d Declaration) clone() Declaration {
 		Secrets: slices.Clone(d.Secrets),
 
 		ExternalSecrets: d.ExternalSecrets.clone(),
+		CertManager:     d.CertManager.clone(),
 	}
 	for _, n := range d.Needs {
 		out.Needs = append(out.Needs, n.clone())

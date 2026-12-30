@@ -1923,3 +1923,78 @@ from the vendored charts; `clustarr_ro` (a DatabaseRole) and `seaweedfs` (a
 role of the Cluster's own list) each logged in through the generated `uri`,
 with `/` and `@` in the password. Not yet done: the chart's own install on the
 e2e rig with `external-secrets.enabled`.
+
+**A declared Cluster's certificates issued by cert-manager (2026-12-30;
+owner: "Allow a helm chart toggle for cert manager in the cnpg section with
+the ability to specify existing cluster issuer or issuer. The init container
+should then be responsible for either creating both the issuer and/or the
+certificate - certificate is required in this mode").** Built and committed,
+not rolled to talos. A declaration may say `certManager`
+(`postgres.cnpg.certManager.enabled`, and `plexDatabase.cnpg`'s):
+`manager postgres declare` then applies a `Certificate` for the Cluster's
+server, waits until cert-manager has issued it, and only then applies the
+Cluster, in whose `spec.certificates` it has written the Secret as both
+`serverTLSSecret` and `serverCASecret`
+(cloudnative-pg.io/docs/1.31/certificates, "User-provided certificates
+mode"). The chart renders none of it and does not install cert-manager.
+`pkg/postgres/cnpg/certificates.go`; guards in
+`test/guards/postgres_cert_manager_test.go`; cert-manager's CRDs for the
+envtests are in `test/data/certmanager` (v1.21.3, gzipped, since there is no
+vendored chart to read them from).
+
+- **The issuer is named or made.** `certManager.issuerRef` names an `Issuer`
+  or a `ClusterIssuer` that is there, and nothing but the certificate is
+  declared. With no name the binary declares the chain of CloudNativePG's own
+  sample: a self-signed `Issuer` (`<cluster>-selfsigned`), an authority
+  (`<cluster>-server-ca`, ECDSA P-384, ten years: cert-manager's default of 90
+  days would have every verifying client re-trust it each season) and the
+  `Issuer` that signs with it. A ClusterIssuer is never made: the declaring
+  Role is namespaced.
+- **The certificate is always declared in this mode**, named
+  `<cluster>-server-cert`, with the names of the Cluster's three Services
+  (bare, with the namespace, with `.svc`), `usages: [server auth]` and the
+  `cnpg.io/reload` label on its Secret through `secretTemplate`, without which
+  CloudNativePG does not reload a renewed certificate. `server.spec` is laid
+  under those: its `dnsNames` are added (the name with the cluster's domain
+  is not known to the binary and goes there), its `issuerRef` and
+  `secretName` are not taken.
+- **The replicas' certificate is opt-in** (`certManager.client.enabled`):
+  `<cluster>-client-cert`, common name `streaming_replica`, written as
+  `replicationTLSSecret` and `clientCASecret`. With no issuer named it has an
+  authority of its own (`<cluster>-client-ca`). With one named, that issuer's
+  authority becomes the one PostgreSQL trusts for every client certificate,
+  so whoever it issues to can log in as the role a certificate's common name
+  says: the values say to name only an issuer that is the Cluster's own.
+- **The issuer must give `ca.crt`.** CloudNativePG verifies by the authority
+  in the Secret, and an ACME issuer puts none there: the pod waits and says
+  so (`its Secret has no ca.crt ... an ACME issuer gives none`).
+- **Why a certificate is not issued is read from its request.** cert-manager
+  says "Issuing certificate as Secret does not exist" on the Certificate and
+  the reason (an issuer not found, a refusal) on the `CertificateRequest`, so
+  the line the pod logs carries both; the Role may `list` certificaterequests
+  for that and nothing else.
+- **A Cluster that was there is given the certificate too**, without waiting
+  for a first issue it already had, and the log says once what its clients
+  then need: one that verifies the server (`sslmode=verify-ca` or
+  `verify-full`) must trust the new Secret's `ca.crt`. This chart's own pods
+  do not verify. The file may not also set the keys under
+  `cluster.spec.certificates` (refused, since server-side apply with Force
+  would co-own them silently); `serverAltDNSNames` there is kept.
+
+The kind check, 2026-12-30, on a throwaway cluster with the declare run as a
+Job under the chart's own ServiceAccount, ClusterRole and Role: started with
+neither operator installed, it waited ("cert-manager does not take the
+declaration yet"), declared three Issuers and four Certificates once
+cert-manager v1.21.3 was there, and applied the Cluster only after "issued";
+the second instance streamed as `/CN=streaming_replica` issued by
+`clustarr-postgres-client-ca` (`pg_stat_ssl`), and `openssl s_client
+-starttls postgres -verify_hostname clustarr-postgres-rw.proof.svc` verified
+against the Secret's `ca.crt`. Plex's Cluster, made first with CloudNativePG's
+own certificates, was then handed to a `ClusterIssuer` that did not exist yet:
+the Job waited, went on when the issuer was made, and the server presented
+the new certificate with no restart of its pod. A misspelt Issuer read
+`Issuing certificate as Secret does not exist (Referenced "Issuer" not found:
+issuer.cert-manager.io "mispelt-ca" not found)`. A second run over both
+changed nothing. Not yet done: the chart's own install on the e2e rig with the
+key on, and a renewal watched through (cert-manager's default leaf is 90 days,
+renewed at 60).

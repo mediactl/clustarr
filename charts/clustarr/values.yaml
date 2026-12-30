@@ -839,6 +839,61 @@ postgres:
       # nothing restarts a pod that read the old one from its environment:
       # rotate only roles whose clients read the Secret at each connection.
       spec: {}
+    # The Cluster's certificates issued by cert-manager, in place of the
+    # ones CloudNativePG makes for itself (cloudnative-pg.io/docs/1.31/
+    # certificates, "User-provided certificates mode"). The manager
+    # declares a Certificate for the server -- always, in this mode -- and
+    # the issuers it is asked of unless issuerRef names one, waits until
+    # cert-manager has issued it, and only then declares the Cluster, whose
+    # spec.certificates names the Secret as both serverTLSSecret and
+    # serverCASecret. The chart renders none of it. It needs cert-manager in
+    # the cluster; this chart does not install it.
+    #
+    # Turned on for a Cluster that is there, the server's certificate and
+    # the authority that signed it change, once, when the new one is
+    # issued: a client that verifies the server (sslmode=verify-ca or
+    # verify-full) must be given the new ca.crt, from the Secret
+    # <the Cluster's name>-server-cert. This chart's own pods do not verify.
+    certManager:
+      enabled: false
+      # An Issuer or ClusterIssuer that is there already, which every
+      # certificate is asked of:
+      #   issuerRef: {name: internal-ca, kind: ClusterIssuer}
+      # It must give its authority's certificate with what it issues
+      # (ca.crt in the Secret), which CloudNativePG verifies by: a CA or
+      # Vault issuer does, an ACME one (Let's Encrypt) does not, and the
+      # manager's pod then waits and says so.
+      #
+      # With no name the manager declares the issuers too, as
+      # CloudNativePG's sample has them: a self-signed Issuer, and from it
+      # an authority of the Cluster's own (valid ten years) and the Issuer
+      # that signs with it.
+      issuerRef:
+        name: ""
+        kind: Issuer
+        group: cert-manager.io
+      # The server's certificate. spec is further fields of the
+      # Certificate's spec (cert-manager.io/v1), verbatim: duration,
+      # renewBefore, privateKey. dnsNames here are added to the Cluster's
+      # Services' names (<cluster>-rw, -r and -ro, each bare, with the
+      # namespace, and with .svc): add the name with your cluster's domain
+      # for a client that says it, and a load balancer's.
+      #   server:
+      #     spec:
+      #       dnsNames: [clustarr-postgres-rw.clustarr-system.svc.cluster.local]
+      server:
+        spec: {}
+      # The certificate the Cluster's replicas connect to its primary with
+      # (common name streaming_replica), from cert-manager too; off, it
+      # stays CloudNativePG's own. Its authority becomes the one PostgreSQL
+      # trusts for every client certificate. With no issuerRef that is an
+      # authority made for this alone. With an issuerRef it is that
+      # issuer's: whoever it gives a certificate to can then connect as the
+      # role the certificate's common name says, so name only an issuer
+      # that is this Cluster's own.
+      client:
+        enabled: false
+        spec: {}
     # The declaring container's, in the manager's pod: it applies a few
     # objects and polls.
     resources:
@@ -928,6 +983,17 @@ plexDatabase:
           noUpper: false
           allowRepeat: true
       spec: {}
+    certManager:
+      enabled: false
+      issuerRef:
+        name: ""
+        kind: Issuer
+        group: cert-manager.io
+      server:
+        spec: {}
+      client:
+        enabled: false
+        spec: {}
 
 # Plex (cluster-plex's chart, a dependency; its own values.yaml documents
 # every key). Each value below that names one of this release's resources is

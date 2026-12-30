@@ -323,15 +323,7 @@ func (c Client) unsynced(ctx context.Context, d Declaration) ([]string, error) {
 // synced reports whether External Secrets has made obj's Secret: its Ready
 // condition is true. With it comes the condition's message.
 func synced(obj *unstructured.Unstructured) (bool, string) {
-	conditions, _, _ := unstructured.NestedSlice(obj.Object, "status", "conditions")
-	for _, c := range conditions {
-		condition, ok := c.(map[string]any)
-		if !ok || text(condition, "type") != "Ready" {
-			continue
-		}
-		return text(condition, "status") == string(metav1.ConditionTrue), text(condition, "message")
-	}
-	return false, ""
+	return conditionTrue(obj, "Ready")
 }
 
 // operator names who takes an object of kind, for a wait's line.
@@ -339,6 +331,8 @@ func operator(kind string) string {
 	switch kind {
 	case KindExternalSecret, KindPassword:
 		return "External Secrets"
+	case KindCertificate, KindIssuer:
+		return "cert-manager"
 	case KindConfigMap:
 		return "the API server"
 	}

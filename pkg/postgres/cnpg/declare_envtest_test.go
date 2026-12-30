@@ -21,6 +21,7 @@ import (
 	"context"
 	"net/url"
 	"os"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -84,8 +85,9 @@ func newAPI(t *testing.T) api {
 	}
 	apiOnce.Do(func() {
 		env := &envtest.Environment{
-			CRDs: append(installtest.CloudNativePGCRDs(t, cnpg.KindCluster, cnpg.KindDatabaseRole, cnpg.KindDatabase),
-				installtest.ExternalSecretsCRDs(t, cnpg.KindExternalSecret, cnpg.KindPassword)...),
+			CRDs: slices.Concat(installtest.CloudNativePGCRDs(t, cnpg.KindCluster, cnpg.KindDatabaseRole, cnpg.KindDatabase),
+				installtest.ExternalSecretsCRDs(t, cnpg.KindExternalSecret, cnpg.KindPassword),
+				installtest.CertManagerCRDs(t, cnpg.KindCertificate, cnpg.KindIssuer, "CertificateRequest")),
 		}
 		cfg, err := env.Start()
 		require.NoError(t, err, "start envtest")

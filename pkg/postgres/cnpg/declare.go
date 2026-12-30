@@ -115,6 +115,11 @@ func (c Client) Declare(ctx context.Context, d Declaration) (Settled, error) {
 	if err := c.passwords(ctx, d); err != nil {
 		return Settled{}, err
 	}
+	// Before the Cluster that names them: one that names a Secret that is
+	// not there cannot be reconciled.
+	if err := c.certificates(ctx, d, live); err != nil {
+		return Settled{}, err
+	}
 	// Before the Cluster that reads them: its first instance waits for a
 	// ConfigMap that is not there, and this way it never has to.
 	for _, obj := range over.scripts(c.Namespace) {

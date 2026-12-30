@@ -112,6 +112,10 @@ func newPostgresCommand(lo *logging.Options, to *tracing.Options) *cobra.Command
 			"down, kept in a ConfigMap and named by bootstrap.initdb.postInitApplicationSQLRefs, so\n" +
 			"the operator creates the database with the schema in it. A Cluster that was there\n" +
 			"before is not given it, and the manager migrates that one as it always did.\n\n" +
+			"Where the file says certManager, the Cluster's server certificate is cert-manager's to\n" +
+			"issue: declare applies a Certificate for it, and the Issuers it is asked of unless the\n" +
+			"file names an Issuer or ClusterIssuer that is there, waits until it is issued, and only\n" +
+			"then applies the Cluster, whose spec.certificates names the Secret.\n\n" +
 			"It is laid over what is there. An object that declares a role or a database already\n" +
 			"is the one applied to, whoever made it. A Cluster that was there before is asked what\n" +
 			"it holds: a role or database it holds with no object of its own gets one that changes\n" +

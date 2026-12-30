@@ -62,7 +62,10 @@ values.roles and values.databases are specs; each is wrapped as the
 declaration's {spec: ...}. values.externalSecrets, when enabled, is the
 declaration's externalSecrets: the Secrets, the chart's own among them, are
 then made by External Secrets from a Password generator, and not by the
-binary.
+binary. values.certManager, when enabled, is the declaration's certManager:
+the Cluster's server certificate (and its replicas' client certificate, when
+asked for) is then cert-manager's to issue, from the issuer named or from
+ones the binary declares.
 */}}
 {{- define "clustarr.declaration" -}}
 {{- $values := .values | default dict -}}
@@ -93,6 +96,19 @@ binary.
 {{- $external := dict "generator" $generator -}}
 {{- with .spec }}{{ $_ := set $external "spec" . }}{{ end -}}
 {{- $_ := set $declaration "externalSecrets" $external -}}
+{{- end -}}
+{{- end -}}
+{{- with $values.certManager -}}
+{{- if .enabled -}}
+{{- $certManager := dict -}}
+{{- with .issuerRef -}}
+{{- if .name }}{{ $_ := set $certManager "issuerRef" (dict "name" .name "kind" (.kind | default "Issuer") "group" (.group | default "cert-manager.io")) }}{{ end -}}
+{{- end -}}
+{{- with (.server | default dict).spec }}{{ $_ := set $certManager "server" (dict "spec" .) }}{{ end -}}
+{{- with .client -}}
+{{- if .enabled }}{{ $_ := set $certManager "client" (ternary (dict "spec" .spec) dict (not (empty .spec))) }}{{ end -}}
+{{- end -}}
+{{- $_ := set $declaration "certManager" $certManager -}}
 {{- end -}}
 {{- end -}}
 {{- toYaml $declaration -}}
@@ -224,6 +240,28 @@ rules:
   - create
   - get
   - patch
+{{- end }}
+{{- if or .Values.postgres.cnpg.certManager.enabled .Values.plexDatabase.cnpg.certManager.enabled }}
+# The Cluster's certificates issued by cert-manager
+# (postgres.cnpg.certManager): the Certificates and the Issuers of the
+# Cluster's own. A ClusterIssuer is only ever named. The requests are read
+# for the reason a certificate is not issued yet, which is where
+# cert-manager says that an issuer is not there or refused.
+- apiGroups:
+  - cert-manager.io
+  resources:
+  - certificates
+  - issuers
+  verbs:
+  - create
+  - get
+  - patch
+- apiGroups:
+  - cert-manager.io
+  resources:
+  - certificaterequests
+  verbs:
+  - list
 {{- end }}
 ---
 apiVersion: rbac.authorization.k8s.io/v1
