@@ -1558,9 +1558,9 @@ and not as members is a different design; the owner's to decide, not built.
 The rig was left as found (the library deleted, its files removed).
 
 **A Plex Home list reads a member behind a PIN and says who asked
-(2026-12-30, built and proven on the kind rig; not on talos: the push and
-the roll wait for the owner's word).** Owner, on the two things the Home watchlists change left
-unbuilt: "Build it". Design: §8 of
+(2026-12-30, built, proven on the kind rig, and on talos since Helm
+revision 900 at 15:54Z, the roll its own entry below records).** Owner, on
+the two things the Home watchlists change left unbuilt: "Build it". Design: §8 of
 `docs/superpowers/specs/2026-12-30-plex-home-watchlists-design.md`.
 **The PIN** is in the list's own Secret under `pins` (`Robin: 1234`, one
 entry a member, on lines or with commas between, or a JSON object;
