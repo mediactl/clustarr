@@ -92,6 +92,8 @@ resetting it, and it cannot wait for the operator.
 - Proven on a kind cluster with the operator itself, a first install and the
   adoption of a Helm-made install that held data (2026-12-30): `docs/claude/status.md`,
   "Databases declared to CloudNativePG".
+- talos has run it since Helm revision 902 (2026-12-30): both Clusters adopted as they
+  stood, no instance restarted (`docs/claude/status.md`, "Helm revision 902").
 - The External Secrets and cert-manager options for a declared database (2026-12-30)
   are built on this declaration; `docs/claude/status.md` has them.
 

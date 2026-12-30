@@ -1889,9 +1889,9 @@ cluster-plex via cloudnative pg CRDs. The work should *not* be done in helm,
 but rather toggled to enabled in helm", "if the DB or DB role was created
 without cnpg CRDs - we should manage those with CRDs *without* data loss",
 "ensure that we move from running postgresql for the db schema directly from
-the go startup code").** Built, and proven on a throwaway kind cluster with
-CloudNativePG 1.30.1; not turned on on talos, where every `postgres.cnpg`
-switch is off. `postgres.cnpg.enabled` and `cluster-plex.postgres.cnpg.enabled`
+the go startup code").** Built, proven on a throwaway kind cluster with
+CloudNativePG 1.30.1, and on on talos since Helm revision 902 (2026-12-30
+17:15Z; the entry of that name below). `postgres.cnpg.enabled` and `cluster-plex.postgres.cnpg.enabled`
 (both off by default) take the two `Cluster`s and the filers' `Database` out
 of the chart: it renders one ConfigMap (`<fullname>-postgres-declaration`),
 and two init containers of the manager's pod run `manager postgres declare`
@@ -1967,7 +1967,8 @@ after); the chart ships no CRD, so a bare cluster needs `kustomize build
 config/crd | kubectl apply --server-side -f -` before the manager starts; one
 node needs `nats.config.cluster.enabled=false`. Not proven: a Plex pod itself
 on a declared database (kind has no Plex image: `InitDeclaredSchema` was run
-by hand over the same database), more than one instance, talos. Not done: the
+by hand over the same database), more than one instance, talos (all three
+since, at revision 902). Not done: the
 subchart pin. This chart vendors cluster-plex 0.4.1, which ships no init SQL,
 so until a chart from 0.6.19 is vendored Plex's first pod loads the schema as
 it does today; the newer chart refuses this chart's `cluster-plex` defaults
@@ -2133,3 +2134,73 @@ Short"): Foundation's logo at 16:57Z (1277x122), Dickinson's and Night Is
 Short, Walk On Girl's poster and logo at 16:59Z (logos 1280x458 and
 1279x219, each drawn on its poster). How, and what it does not license:
 `docs/claude/music-books.md`, "An image over 8000 pixels on a side".
+
+**Helm revision 902 (2026-12-30 17:15Z): the databases are declared to
+CloudNativePG on talos, on chart 0.6.40** (owner, told what the switch does
+and that the Plex pods restart: "Yes, push and deploy"). Both switches on
+(`postgres.cnpg.enabled`, `cluster-plex.postgres.cnpg.enabled`),
+`cluster-plex.image.tag` `"49230e1"` (3f6094d plus the declared database; a
+test file and docs are all else between them); manager and ui stay on
+sha-782242b, native on sha-5614f11, livetv on sha-ab0182f. Nothing in either
+database was altered but one comment, and no Postgres instance restarted.
+
+- **The charts.** cluster-plex 0.6.19 is its main at 49230e1. clustarr 0.6.40
+  is the published 0.6.39 with only what the six Postgres commits changed
+  under `charts/clustarr` (three-way merged where the published chart is not
+  the repository's) and the cluster-plex dependency at 0.6.19, external-secrets
+  2.15.0 vendored and off. **The published chart is not the repository's
+  chart**, and a chart cut from `charts/clustarr` as it stands would do two
+  things nobody has asked for: its `postgres.cluster.parameters` defaults
+  (`shared_buffers` and the rest, 2026-12-08, built and never rolled) restart
+  every instance of the library's Cluster, and its `manager.plexUsers` keys
+  drop `--plex-api-url`. Cut the next one the same way: the published chart
+  untarred, plus the commits' own changes.
+- **Read before anything was written.** The package rendered with the live
+  valuesTemplate against revision 901's stored manifest: the two Clusters, the
+  filers' Database and Secret leave the release (each `resource-policy: keep`,
+  on the live object and in the stored manifest), the declaration, the init
+  SQL ConfigMap and the declaring Role join, the manager gets its two init
+  containers, Plex its switch and image, `plex-config` its `discoverSearch`,
+  and every object the chart label. Then `manager postgres declare` itself
+  was run from the workstation against talos with every apply a server-side
+  dry run (a hand-run test over the command's own code, the catalogs read
+  through a port-forward): both Clusters no-ops (generation 6 and 9, spec,
+  labels and annotations as they were), one label on the filers' Database, and
+  two new Databases, `clustarr-postgres-clustarr` (schemas `library`, `livetv`)
+  and `clustarr-plex-db-plex` (three schemas, three extensions, each where it
+  is). The harness and the capture scripts are in `~/.cache/clustarr-cnpg/`.
+- **The run.** The proxy patched at 17:15:23Z (version and values in one
+  patch). The declares were through in 11 s, 17:15:32 to 17:15:43Z ("the
+  declaration is made", `adopted: 0`, each database "exists with no Database
+  of its own" and is adopted). The manager logged "the library store's schema
+  came with the database; nothing is migrated" at 17:15:44Z and held the lease
+  at 17:16:03Z. plex-2 was Ready 40 s after its start: over a schema with no
+  revision it prepared as it always did (63 tables, the functions file) and
+  wrote `clusterplex/schema-revision=87d1500a...`; plex-1 and plex-0 logged
+  "PostgreSQL schema came with the database; nothing is loaded". The three
+  were on the new image by 17:18:40Z. Helm read "Upgrade complete" on the
+  first try, every workload full.
+- **After, against a capture taken before.** Both Clusters the same objects
+  (UID, generation, spec), the same nine pods at the same restart counts, the
+  same postmaster start times and system identifiers, the same volumes; every
+  role's attributes and password verifier, every membership and database
+  owner as before; `pg_dumpall --schema-only` of the library's server byte
+  for byte the same, and of Plex's the same but for the comment on schema
+  `plex`. The Secrets of the two databases and the filers' were not written.
+  The cloud search rule answers on the new pods (a managed account the
+  library and the cloud, a restricted one nothing outside its list, the owner
+  and a friend Plex's own answer).
+- **`plex.discoverSearch` is the chart's now.** cluster-plex 0.6.19 renders it
+  from the values, which held it since revision 897; it had been missing
+  from `plex-config` since revision 901, whose Helm run nobody followed with
+  the re-add. `~/.cache/clustarr-plexhome/readd_search.py` is no longer to be
+  run after a Helm run (as it was written it would have added a second
+  section, a duplicate key; it now says there is nothing to do).
+- **Back.** Both switches off again in the valuesTemplate has Helm render
+  the Clusters again. The proxy's Helm applies server side
+  (`helm:Apply` on the Clusters) with `upgrade.force: false`: if it is
+  refused on `.spec.managed.roles` as kind's was, the proxy needs conflicts
+  forced, or the declarer's ownership released first. Not tried on talos.
+- cluster-bootstrap 9e5e2a5 (local, `feat/tinkerbell-v1alpha2`): the 22 lines
+  and `chart_version`, on HEAD by a temporary index; its file still differs
+  from live where 705c3f9 left it and in revision 901's native tag.
