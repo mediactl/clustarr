@@ -142,8 +142,8 @@ The tuner fetches three things from the panel:
   iptv-epg.org's source word (`withoutSource`; owner, 2026-12-14: "US - Big
   Ten Network" is `BigTen.us`, so BIG TEN NETWORK matched neither key); a
   source is one word of letters, digits and `+` before " - ", so "Beach TV -
-  Key West" is a name. The fold was `Squash`, renamed `LooseKey` because
-  the brand gate forbids the word. A single-show channel of another
+  Key West" is a name. The fold is `LooseKey`; its first name held a word
+  the brand gate forbids. A single-show channel of another
   service (CINEMANIA's Bar Rescue against Pluto's) would read the other's
   episodes: such a channel is pinned with `spec.epg.dummy`;
 - the extra guides, `spec.extraGuideURLs` (owner, 2026-12-14: iptv-epg.org's
