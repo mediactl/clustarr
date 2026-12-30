@@ -2358,8 +2358,10 @@ kind, each alone (below).
 quality of suggestions, collections and hubs"; design
 `docs/superpowers/specs/2026-12-30-personal-collections-design.md`, §8 for what
 was built and where it differs).** Built, on main in both repos (clustarr
-d44ea2d40 to 42273c731, cluster-plex 4dc6407 and bc5e5e4); **not deployed**:
-talos runs the earlier code. In short: no recommended collection for a person
+d44ea2d40 to d3eb0e759, cluster-plex 4dc6407 to 3a87795), and **live on talos
+since 2026-12-30 21:12Z** (Helm rev 903: cluster-plex 3a87795; manager, ui and
+native sha-d3eb0e7; chart 0.6.40 unchanged), the four declarations smart
+since 21:18Z and 21:22Z ("The roll" below). In short: no recommended collection for a person
 with too little evidence (three titles played, rated, marked or on a Plex
 watchlist, or a declared like that four titles match), every pick has a reason
 in the person, a person has a declared profile (likes and avoids act; sex,
@@ -2389,6 +2391,46 @@ entry. Learned tailoring (design §7) is not built. Kind proof owed.
   reads plex.tv's account once a sync, so its items say who asked (a title the
   list adds then shows "Requested by" the owner) once the import agent has
   rolled.
+- **The roll (rev 903, 2026-12-30; owner: "Commit, push, deploy", "deploy to
+  talos").** Four CRDs by hand first, the bases that differed from talos:
+  PlexCollection, PlexUser, PlexSharing, MetadataProvider. The
+  HelmChartProxy's values by kubectl at 21:08:57Z, four tag lines; the
+  manager had its lease at 21:09:22Z, the Plex pods went one at a time and
+  rev 903 was deployed at 21:12:40Z. What it did, in order:
+  - The keeper waited ("people's collections wait for a complete catalog
+    pass", seven people) until the first pass at 21:13:34Z (1493 films, 979
+    series). That pass failed on one title's section read, the Plex pods
+    just back; the index was kept with the title unplaced, and the gate
+    (7fc1f1a29) decided for nobody it could have counted for.
+  - At 21:15:22Z it deleted the 14 collections of the four people below the
+    evidence, in the three libraries, and cluster-plex deleted their Plex
+    collections (15, one row with them). The counts were checked against
+    the signals records: 0 to 2 titles a library each. What stood: the
+    owner's Shows and Anime, one friend's Movies (evidence 4) and the
+    owner's hand-declared Movies. Two listed people were chosen again
+    (rebuild version 5), picks written within ten minutes.
+  - At 21:18:03Z the three declarations for everyone went smart by kubectl
+    (title with no `{name}`, `recommended.smart.unwatched`, `sort: random`);
+    every child and row was smart and Synced within three and a half
+    minutes, each a new collection in Plex. At 21:22:42Z
+    `recommended-for-appkins` took the same title and shape.
+  - **Seen in Plex, and not provable before talos: a smart collection is
+    promoted like any other.** Movies holds two smart collections titled
+    "Recommended Movies", the owner's and a friend's, each with its own
+    twenty members (39 distinct, as declared) and its own label; each
+    library's Recommended tab has its family at positions 1 to 3 after
+    Recently Added, and the owner's Home has them too.
+  - Left as it is: the owner's Home has two rows titled "Up next" (Shows and
+    Anime), since a smart row's title names nobody and no library. A person
+    who is not the owner has theirs on shared Homes only, as before.
+  - cluster-bootstrap carries both in local commits (4b31837 the values,
+    2ef646c the declarations; no plan or apply). Its values file still
+    lacks the ui hostname `clustarr.k8s.appkins.io` the live values hold.
+  - The roll also carried other sessions' commits to the same images
+    (MediUX's REST API, libgen's pages, the apply text guard, Home members
+    on the users page). Seen once after it: "catalog-imageset is
+    unattended: 16 pending" twice in the dispatch ledger while the metadata
+    agent composed 165 image sets in twenty minutes; not followed further.
 - **A verification pass before any roll found five defects, none seen
   live.** Three in the keeper (403eaeca5), fixed in 7fc1f1a29: a manager
   start whose first catalog pass ended while the keeper kept had every
@@ -2405,7 +2447,11 @@ entry. Learned tailoring (design §7) is not built. Kind proof owed.
   digest beside the old generation, so the next pass took a share edit for a
   profile edit (a share edited while plex.tv was down and then gone was
   never offered again). The fifth is cluster-plex's (4dc6407: every normal
-  members collection read twice a sync), fixed there in 3a87795.
+  members collection read twice a sync), fixed there in 3a87795. A sixth
+  came from the kind run and is fixed in d3eb0e759: a person with little
+  history is asked nothing of the model, so their turn wrote Top picks and
+  no rows until they next did something; a turn that ends now settles the
+  rows.
   **No manager built from c7f272e15 up to and not including 3f0f73bf2 is
   rolled.** The rule the fix makes is in
   `docs/claude/invariants.md` ("The keeper never reads 'not read' as 'no
@@ -2416,4 +2462,6 @@ entry. Learned tailoring (design §7) is not built. Kind proof owed.
   fixes: a person with no plays waits with their evidence and has no
   collection, and three films on a Home watchlist list a managed member
   while a friend still waits. The scenario's later steps and a whole run on
-  the fixed build are owed.
+  the fixed build are owed. talos (above): the evidence rule on real
+  people, smart families of one title in three libraries, two people's in
+  one library, and their hubs.

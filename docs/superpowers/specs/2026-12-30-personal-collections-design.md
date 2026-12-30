@@ -386,3 +386,15 @@ smart without `{name}`: an older cluster-plex, or an older manager, makes
 normal collections of one title and Plex joins their members. The way back is
 `{name}` in the titles, every child normal again, then the roll. The CRD's
 `status.labels` cap is not lowered while any status holds more than 8.
+
+**Rolled 2026-12-30** (Helm rev 903 at 21:12Z: cluster-plex 3a87795; manager,
+ui and native sha-d3eb0e7), the three declarations and the owner's
+hand-declared Movies smart from 21:18Z. The record of what the roll did is
+`docs/claude/status.md`, "Personal collections", "The roll". Two things it
+settled that nothing before it could: Plex promotes a smart collection of
+members to a library's Recommended tab and to Home like any other
+collection, and two people's smart collections of one title in one library
+stand apart there with their own members and labels. One thing it showed
+that the design did not weigh: on a Home that carries two libraries'
+families, two rows are titled "Up next", since a smart row's title names
+nobody and no library.
