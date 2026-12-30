@@ -65,6 +65,7 @@ func (s *Server) addResources() {
 	ledgerAt := func() time.Time { return cmp0(s.p.Memory.LedgerAt, now()) }
 	lst := []listed{
 		{URILedger, "ledger", "The ledger", "Every title that says something about their taste, with a class and the evidence for it.", 1.0, ledgerAt, s.ledgerText},
+		{URIProfile, "profile", "Profile", "What they said about themselves: birth year, sex, region, politics, likes, avoids and notes, in one paragraph. Context for the order of what is eligible, never a reason.", 0.9, func() time.Time { return cmp0(s.p.Signals.ChangedAt, now()) }, s.profileText},
 		{URIPools, "pools", "Pools", "Watched titles that resemble each other, grouped: each pool's name, weight, seeds, edge titles and ethos.", 1.0, ledgerAt, s.poolsText},
 		{URIDislikes, "dislikes", "Dislikes", "What they turned off, each with what it resembles.", 0.9, ledgerAt, s.dislikesText},
 		{URIActivity, "activity", "Activity since the ledger", "Plays and ratings since the ledger was written, oldest first.", 0.9, func() time.Time { return cmp0(s.p.Signals.ChangedAt, now()) }, s.activityText},

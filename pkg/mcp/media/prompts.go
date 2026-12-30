@@ -59,7 +59,7 @@ func (s *Server) addPrompts() {
 }
 
 // shelfPrompt returns the session of §7.2: the standing prompt and the
-// server's instructions, then the ledger and pools and dislikes, the habits,
+// server's instructions, then the ledger, the profile, the pools and dislikes, the habits,
 // the activity, the notes, the shelf, and this ask's candidates, the
 // collection's prompt, the target mix and the ask.
 func (s *Server) shelfPrompt(ctx context.Context, req *mcp.GetPromptRequest) (*mcp.GetPromptResult, error) {
@@ -101,6 +101,7 @@ func (s *Server) shelfPrompt(ctx context.Context, req *mcp.GetPromptRequest) (*m
 		text func(context.Context) (string, error)
 	}{
 		{URILedger, 1.0, s.ledgerText},
+		{URIProfile, 0.9, s.profileText},
 		{URIPools, 1.0, s.poolsText},
 		{URIDislikes, 0.9, s.dislikesText},
 		{URIHabits, 0.6, s.habitsText},

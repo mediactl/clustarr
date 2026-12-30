@@ -188,7 +188,7 @@ func TestResourcesAreListedWithPrioritiesAndAllRead(t *testing.T) {
 		got[x.URI] = x
 	}
 	for _, uri := range []string{
-		media.URILedger, media.URIPools, media.URIDislikes, media.URIActivity, media.URINotes,
+		media.URILedger, media.URIProfile, media.URIPools, media.URIDislikes, media.URIActivity, media.URINotes,
 		media.URIRatings, media.URIHabits, media.URIArrivals, media.URIOverview, media.URIRows,
 	} {
 		x, ok := got[uri]
@@ -528,7 +528,7 @@ func TestShelfPromptIsTheSessionInItsFixedOrder(t *testing.T) {
 		require.NotNil(t, er.Annotations)
 	}
 	assert.Equal(t, []string{
-		media.URILedger, media.URIPools, media.URIDislikes, media.URIHabits, media.URIActivity, media.URINotes,
+		media.URILedger, media.URIProfile, media.URIPools, media.URIDislikes, media.URIHabits, media.URIActivity, media.URINotes,
 		"clustarr://me/shelf/recs", "clustarr://me/window/recs?size=120",
 	}, uris, "the part that changes least comes first, so llama.cpp keeps its start")
 	last, ok := res.Messages[len(res.Messages)-1].Content.(*mcp.TextContent)

@@ -42,7 +42,10 @@ const (
 // The URIs of the resources (§6.2). A connection is bound to one person, so
 // no address names an account.
 const (
-	URILedger   = "clustarr://me/ledger"
+	URILedger = "clustarr://me/ledger"
+	// URIProfile is what was declared about the person, as one
+	// paragraph, or that they declared nothing.
+	URIProfile  = "clustarr://me/profile"
 	URIPools    = "clustarr://me/pools"
 	URIDislikes = "clustarr://me/dislikes"
 	URIActivity = "clustarr://me/activity"

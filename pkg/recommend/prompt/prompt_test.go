@@ -27,10 +27,23 @@ import (
 )
 
 func TestStandingIsTheVersionedSystemPrompt(t *testing.T) {
-	assert.Equal(t, "P2", prompt.Version, "a changed Standing raises the version")
+	assert.Equal(t, "P3", prompt.Version, "a changed Standing raises the version")
 	assert.True(t, strings.HasPrefix(prompt.Standing, "You are the film and television recommender"))
 	assert.True(t, strings.HasSuffix(strings.TrimSpace(prompt.Standing), "Answer only in the JSON the request asks for."))
 	for _, brand := range []string{"Sonarr", "Radarr", "Lidarr"} {
 		assert.NotContains(t, prompt.Standing, brand)
+	}
+}
+
+func TestStandingTellsTheModelWhatToDoWithAProfile(t *testing.T) {
+	flat := strings.Join(strings.Fields(prompt.Standing), " ")
+	for _, want := range []string{
+		"What they like is what they are for",
+		"What they avoid is never shown to you",
+		"Their birth year, sex, region and politics are context for the order of what is already eligible: never a reason to choose or refuse a title, and never named, or hinted at, in a reason",
+		"wanted on their watchlist, not yet watched",
+		"Their profile: one paragraph",
+	} {
+		assert.Contains(t, flat, want)
 	}
 }
