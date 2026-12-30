@@ -397,6 +397,8 @@ func ForKind(kind schema.GroupVersionKind) interface{} {
 		return &catalogv1alpha1.PlexUserStatusApplyConfiguration{}
 	case v1alpha1.SchemeGroupVersion.WithKind("PlexVisibility"):
 		return &catalogv1alpha1.PlexVisibilityApplyConfiguration{}
+	case v1alpha1.SchemeGroupVersion.WithKind("PlexWatchlist"):
+		return &catalogv1alpha1.PlexWatchlistApplyConfiguration{}
 	case v1alpha1.SchemeGroupVersion.WithKind("QualityProfile"):
 		return &catalogv1alpha1.QualityProfileApplyConfiguration{}
 	case v1alpha1.SchemeGroupVersion.WithKind("QualityProfileSpec"):

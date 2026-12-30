@@ -471,8 +471,38 @@ spec:
                 - url
                 type: object
               plex:
-                description: Plex follows the authenticated user's Plex watchlist.
+                description: |-
+                  Plex follows Plex watchlists on the secretRef's token: the token's
+                  own account's, or those of the managed members of its Plex Home.
+                properties:
+                  accounts:
+                    description: |-
+                      Accounts is whose watchlists the list follows: own (the default) is
+                      the token's account's, managed is those of the managed members of the
+                      token's Plex Home, merged into one list.
+                    enum:
+                    - own
+                    - managed
+                    type: string
+                  members:
+                    description: |-
+                      Members names the managed members whose watchlists are followed, by
+                      the name the Plex Home gives each, matched without regard to case;
+                      empty is every managed member, those the Home gains later included.
+                      A name the Home has no managed member of fails the list.
+                    items:
+                      maxLength: 128
+                      minLength: 1
+                      type: string
+                    maxItems: 64
+                    type: array
+                    x-kubernetes-list-type: set
                 type: object
+                x-kubernetes-validations:
+                - message: 'members names managed members of the Plex Home: it needs
+                    accounts: managed'
+                  rule: '!has(self.members) || size(self.members) == 0 || (has(self.accounts)
+                    && self.accounts == ''managed'')'
               recommended:
                 description: |-
                   Recommended adds the titles the server lacks that the recommender

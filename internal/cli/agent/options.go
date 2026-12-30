@@ -70,6 +70,7 @@ type Options struct {
 	DataDir                   string // import, caption, engines
 	SampleMaxBytes            int64  // import
 	TraktBaseURL, PlexBaseURL string // import
+	PlexTVBaseURL             string // import
 	IndexPath, IndexDSN       string // index
 	FacadeBindAddress         string // index
 	FacadeAPIKeySecret        string // index

@@ -1,0 +1,9 @@
+{
+  "MediaContainer": {
+    "librarySectionID": "watchlist", "librarySectionTitle": "Watchlist", "offset": 0, "totalSize": 1, "identifier": "tv.plex.provider.discover", "size": 1,
+    "Metadata": [
+      { "ratingKey": "5d9c09190aaccd001f8f3d08", "guid": "plex://show/5d9c09190aaccd001f8f3d08", "type": "show", "title": "Bluey", "year": 2018,
+        "Guid": [ { "id": "imdb://tt7678620" }, { "id": "tmdb://82728" }, { "id": "tvdb://353546" } ] }
+    ]
+  }
+}

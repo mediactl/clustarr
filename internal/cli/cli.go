@@ -102,13 +102,16 @@ const (
 
 	// EnvTraktBaseURL and EnvPlexBaseURL point the Trakt and Plex import-list
 	// providers at another host, the defaults for --trakt-base-url and
-	// --plex-base-url. No shipped manifest sets them -- empty is each
+	// --plex-base-url; EnvPlexTVBaseURL does the same for plex.tv itself,
+	// which a Plex list of a Home's managed members asks (--plex-tv-base-url).
+	// No shipped manifest sets them -- empty is each
 	// provider's public API -- but config/e2e does, to reach
 	// test/fixtures/importliststub in a cluster with no egress.
-	EnvTraktBaseURL = "CLUSTARR_TRAKT_BASE_URL"
-	EnvPlexBaseURL  = "CLUSTARR_PLEX_BASE_URL"
-	EnvLLMURL       = "CLUSTARR_LLM_URL"
-	EnvLLMModel     = "CLUSTARR_LLM_MODEL"
+	EnvTraktBaseURL  = "CLUSTARR_TRAKT_BASE_URL"
+	EnvPlexBaseURL   = "CLUSTARR_PLEX_BASE_URL"
+	EnvPlexTVBaseURL = "CLUSTARR_PLEX_TV_BASE_URL"
+	EnvLLMURL        = "CLUSTARR_LLM_URL"
+	EnvLLMModel      = "CLUSTARR_LLM_MODEL"
 
 	// EnvIntelRenderGroups is the default for --intel-render-groups: the
 	// comma-separated GIDs of the host group owning /dev/dri/renderD* on the

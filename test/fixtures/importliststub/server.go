@@ -17,7 +17,8 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 // Package importliststub serves three of pkg/importlist's providers from
 // one process: Trakt's OAuth device-code flow plus watchlist (pkg/importlist/
-// trakt), the Plex Discover watchlist (pkg/importlist/plex) and an
+// trakt), the Plex Discover watchlist and the Plex Home a list of its
+// managed members asks plex.tv for (pkg/importlist/plex) and an
 // mdblist.com list export (pkg/importlist/mdblist). Every route and JSON
 // shape below is read straight off those packages' own request-building code
 // and their existing recorded fixtures under test/data/importlist/ -- see
@@ -50,6 +51,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 )
@@ -98,8 +100,11 @@ func NewHandler(recordedDir string, logger *slog.Logger) http.Handler {
 	mux.HandleFunc("GET /users/{username}/watchlist/movies", s.handleTraktWatchlist("watchlist_movies.json"))
 	mux.HandleFunc("GET /users/{username}/watchlist/shows", s.handleTraktWatchlist("watchlist_shows.json"))
 
-	// Plex.
+	// Plex: Discover's watchlist, and plex.tv's Home for a list of its
+	// managed members (pkg/importlist/plex.Home).
 	mux.HandleFunc("GET /library/sections/watchlist/all", s.handlePlexWatchlist)
+	mux.HandleFunc("GET /api/v2/home/users", s.handlePlexHome)
+	mux.HandleFunc("POST /api/v2/home/users/{uuid}/switch", s.handlePlexHomeSwitch)
 
 	// mdblist.
 	mux.HandleFunc("GET /mdblist/list.json", s.handleMdblist)
@@ -242,11 +247,35 @@ func (s *Server) handleTraktWatchlist(recordedFile string) http.HandlerFunc {
 // list on the first page (start=0) and an empty MediaContainer on any later
 // page, which is enough for plex.Watchlist.Fetch's own "stop once a page
 // comes back shorter than requested" loop to terminate after one request.
+//
+// A token handlePlexHomeSwitch gave is its member's: that member's own
+// recorded watchlist is answered (home_<uuid>_movies.json or _series.json),
+// and an empty one for a member with no recording of the kind, as Discover
+// answers a member who has watchlisted nothing.
 func (s *Server) handlePlexWatchlist(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
-	if q.Get("X-Plex-Container-Start") != "" && q.Get("X-Plex-Container-Start") != "0" {
+	empty := func() {
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"MediaContainer":{"size":0,"Metadata":[]}}`))
+		_, _ = w.Write([]byte(`{"MediaContainer":{"size":0,"totalSize":0,"Metadata":[]}}`))
+	}
+	if q.Get("X-Plex-Container-Start") != "" && q.Get("X-Plex-Container-Start") != "0" {
+		empty()
+		return
+	}
+	if uuid, ok := strings.CutPrefix(q.Get("X-Plex-Token"), homeMemberTokenPrefix); ok {
+		if !plexUUID.MatchString(uuid) {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		file := "home_" + uuid + "_movies.json"
+		if q.Get("type") == "2" {
+			file = "home_" + uuid + "_series.json"
+		}
+		if _, err := os.Stat(filepath.Join(s.recordedDir, "plex", file)); err != nil {
+			empty()
+			return
+		}
+		s.serveRecorded(w, "plex", file)
 		return
 	}
 	file := "watchlist_page1.json" // type=1, movie
@@ -254,6 +283,82 @@ func (s *Server) handlePlexWatchlist(w http.ResponseWriter, r *http.Request) {
 		file = "watchlist_series_page1.json"
 	}
 	s.serveRecorded(w, "plex", file)
+}
+
+// homeMemberTokenPrefix starts the token handlePlexHomeSwitch answers for a
+// member: the rest is the member's uuid, which is how handlePlexWatchlist
+// knows whose watchlist a request is for.
+const homeMemberTokenPrefix = "home-member-"
+
+// plexUUID is a plex.tv account uuid: sixteen hex digits.
+var plexUUID = regexp.MustCompile(`^[0-9a-f]{16}$`)
+
+// plexRefusal answers as plex.tv refuses a v2 call (recorded 2026-12-30):
+// {"errors":[{"code","message","status"}]}.
+func plexRefusal(w http.ResponseWriter, status, code int, message string) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(map[string]any{"errors": []map[string]any{{"code": code, "message": message, "status": status}}})
+}
+
+// plexAsked is plex.tv's own two demands of a v2 call: a client identifier
+// (400, code 1000) and a token (401, code 1001). Any token is taken.
+func plexAsked(w http.ResponseWriter, r *http.Request) bool {
+	if r.Header.Get("X-Plex-Client-Identifier") == "" {
+		plexRefusal(w, http.StatusBadRequest, 1000, "X-Plex-Client-Identifier is missing")
+		return false
+	}
+	if r.Header.Get("X-Plex-Token") == "" {
+		plexRefusal(w, http.StatusUnauthorized, 1001, "User could not be authenticated")
+		return false
+	}
+	return true
+}
+
+// handlePlexHome is sharing.TV.Home's target, GET /api/v2/home/users: the
+// recorded Home of an owner, two managed members and a member with an
+// account of their own (home_users.json).
+func (s *Server) handlePlexHome(w http.ResponseWriter, r *http.Request) {
+	if !plexAsked(w, r) {
+		return
+	}
+	s.serveRecorded(w, "plex", "home_users.json")
+}
+
+// handlePlexHomeSwitch is sharing.TV.SwitchHome's target,
+// POST /api/v2/home/users/<uuid>/switch: 201 with the member's account and
+// a token for it, 404 (code 1002) for a uuid home_users.json has no member
+// of, as plex.tv answers.
+func (s *Server) handlePlexHomeSwitch(w http.ResponseWriter, r *http.Request) {
+	if !plexAsked(w, r) {
+		return
+	}
+	b, err := os.ReadFile(filepath.Join(s.recordedDir, "plex", "home_users.json"))
+	if err != nil {
+		s.logger.ErrorContext(r.Context(), "importliststub: recorded fixture missing", "provider", "plex", "path", "home_users.json", "err", err)
+		http.Error(w, "fixture not found", http.StatusNotFound)
+		return
+	}
+	var home struct {
+		Users []map[string]any `json:"users"`
+	}
+	if err := json.Unmarshal(b, &home); err != nil {
+		http.Error(w, "fixture unreadable", http.StatusInternalServerError)
+		return
+	}
+	uuid := r.PathValue("uuid")
+	for _, u := range home.Users {
+		if u["uuid"] != uuid {
+			continue
+		}
+		u["authToken"] = homeMemberTokenPrefix + uuid
+		u["home"], u["homeAdmin"] = true, u["admin"]
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusCreated)
+		_ = json.NewEncoder(w).Encode(u)
+		return
+	}
+	plexRefusal(w, http.StatusNotFound, 1002, "The requested resource or endpoint could not be found")
 }
 
 // handleMdblist is the one endpoint MdbList.URL (a required, fully

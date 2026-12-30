@@ -261,6 +261,59 @@ func (DeviceAuthState) EnumDescriptor() ([]byte, []int) {
 	return file_clustarr_v1_imports_proto_rawDescGZIP(), []int{3}
 }
 
+// PlexAccounts says whose watchlists a Plex list follows.
+type PlexAccounts int32
+
+const (
+	PlexAccounts_PLEX_ACCOUNTS_UNSPECIFIED PlexAccounts = 0
+	// own is the watchlist of the account the list's token is.
+	PlexAccounts_PLEX_ACCOUNTS_OWN PlexAccounts = 1
+	// managed is the watchlists of the managed members of the token's Plex
+	// Home.
+	PlexAccounts_PLEX_ACCOUNTS_MANAGED PlexAccounts = 2
+)
+
+// Enum value maps for PlexAccounts.
+var (
+	PlexAccounts_name = map[int32]string{
+		0: "PLEX_ACCOUNTS_UNSPECIFIED",
+		1: "PLEX_ACCOUNTS_OWN",
+		2: "PLEX_ACCOUNTS_MANAGED",
+	}
+	PlexAccounts_value = map[string]int32{
+		"PLEX_ACCOUNTS_UNSPECIFIED": 0,
+		"PLEX_ACCOUNTS_OWN":         1,
+		"PLEX_ACCOUNTS_MANAGED":     2,
+	}
+)
+
+func (x PlexAccounts) Enum() *PlexAccounts {
+	p := new(PlexAccounts)
+	*p = x
+	return p
+}
+
+func (x PlexAccounts) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (PlexAccounts) Descriptor() protoreflect.EnumDescriptor {
+	return file_clustarr_v1_imports_proto_enumTypes[4].Descriptor()
+}
+
+func (PlexAccounts) Type() protoreflect.EnumType {
+	return &file_clustarr_v1_imports_proto_enumTypes[4]
+}
+
+func (x PlexAccounts) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use PlexAccounts.Descriptor instead.
+func (PlexAccounts) EnumDescriptor() ([]byte, []int) {
+	return file_clustarr_v1_imports_proto_rawDescGZIP(), []int{4}
+}
+
 type ExclusionKind int32
 
 const (
@@ -312,11 +365,11 @@ func (x ExclusionKind) String() string {
 }
 
 func (ExclusionKind) Descriptor() protoreflect.EnumDescriptor {
-	return file_clustarr_v1_imports_proto_enumTypes[4].Descriptor()
+	return file_clustarr_v1_imports_proto_enumTypes[5].Descriptor()
 }
 
 func (ExclusionKind) Type() protoreflect.EnumType {
-	return &file_clustarr_v1_imports_proto_enumTypes[4]
+	return &file_clustarr_v1_imports_proto_enumTypes[5]
 }
 
 func (x ExclusionKind) Number() protoreflect.EnumNumber {
@@ -325,7 +378,7 @@ func (x ExclusionKind) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use ExclusionKind.Descriptor instead.
 func (ExclusionKind) EnumDescriptor() ([]byte, []int) {
-	return file_clustarr_v1_imports_proto_rawDescGZIP(), []int{4}
+	return file_clustarr_v1_imports_proto_rawDescGZIP(), []int{5}
 }
 
 type ScanMode int32
@@ -361,11 +414,11 @@ func (x ScanMode) String() string {
 }
 
 func (ScanMode) Descriptor() protoreflect.EnumDescriptor {
-	return file_clustarr_v1_imports_proto_enumTypes[5].Descriptor()
+	return file_clustarr_v1_imports_proto_enumTypes[6].Descriptor()
 }
 
 func (ScanMode) Type() protoreflect.EnumType {
-	return &file_clustarr_v1_imports_proto_enumTypes[5]
+	return &file_clustarr_v1_imports_proto_enumTypes[6]
 }
 
 func (x ScanMode) Number() protoreflect.EnumNumber {
@@ -374,7 +427,7 @@ func (x ScanMode) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use ScanMode.Descriptor instead.
 func (ScanMode) EnumDescriptor() ([]byte, []int) {
-	return file_clustarr_v1_imports_proto_rawDescGZIP(), []int{5}
+	return file_clustarr_v1_imports_proto_rawDescGZIP(), []int{6}
 }
 
 type ScanPhase int32
@@ -416,11 +469,11 @@ func (x ScanPhase) String() string {
 }
 
 func (ScanPhase) Descriptor() protoreflect.EnumDescriptor {
-	return file_clustarr_v1_imports_proto_enumTypes[6].Descriptor()
+	return file_clustarr_v1_imports_proto_enumTypes[7].Descriptor()
 }
 
 func (ScanPhase) Type() protoreflect.EnumType {
-	return &file_clustarr_v1_imports_proto_enumTypes[6]
+	return &file_clustarr_v1_imports_proto_enumTypes[7]
 }
 
 func (x ScanPhase) Number() protoreflect.EnumNumber {
@@ -429,7 +482,7 @@ func (x ScanPhase) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use ScanPhase.Descriptor instead.
 func (ScanPhase) EnumDescriptor() ([]byte, []int) {
-	return file_clustarr_v1_imports_proto_rawDescGZIP(), []int{6}
+	return file_clustarr_v1_imports_proto_rawDescGZIP(), []int{7}
 }
 
 // ScanRename is whether a scan renames the files it finds to the root
@@ -470,11 +523,11 @@ func (x ScanRename) String() string {
 }
 
 func (ScanRename) Descriptor() protoreflect.EnumDescriptor {
-	return file_clustarr_v1_imports_proto_enumTypes[7].Descriptor()
+	return file_clustarr_v1_imports_proto_enumTypes[8].Descriptor()
 }
 
 func (ScanRename) Type() protoreflect.EnumType {
-	return &file_clustarr_v1_imports_proto_enumTypes[7]
+	return &file_clustarr_v1_imports_proto_enumTypes[8]
 }
 
 func (x ScanRename) Number() protoreflect.EnumNumber {
@@ -483,7 +536,7 @@ func (x ScanRename) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use ScanRename.Descriptor instead.
 func (ScanRename) EnumDescriptor() ([]byte, []int) {
-	return file_clustarr_v1_imports_proto_rawDescGZIP(), []int{7}
+	return file_clustarr_v1_imports_proto_rawDescGZIP(), []int{8}
 }
 
 type TraktList struct {
@@ -554,8 +607,15 @@ func (x *TraktList) GetLimit() int32 {
 	return 0
 }
 
+// PlexWatchlist follows Plex watchlists on the list's token: the token's
+// own account's, or those of the managed members of its Plex Home.
 type PlexWatchlist struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// accounts is whose watchlists the list follows; unset is own.
+	Accounts PlexAccounts `protobuf:"varint,1,opt,name=accounts,proto3,enum=clustarr.v1.PlexAccounts" json:"accounts,omitempty"`
+	// members names the managed members followed, by the name the Plex Home
+	// gives each; empty is every managed member.
+	Members       []string `protobuf:"bytes,2,rep,name=members,proto3" json:"members,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -588,6 +648,20 @@ func (x *PlexWatchlist) ProtoReflect() protoreflect.Message {
 // Deprecated: Use PlexWatchlist.ProtoReflect.Descriptor instead.
 func (*PlexWatchlist) Descriptor() ([]byte, []int) {
 	return file_clustarr_v1_imports_proto_rawDescGZIP(), []int{1}
+}
+
+func (x *PlexWatchlist) GetAccounts() PlexAccounts {
+	if x != nil {
+		return x.Accounts
+	}
+	return PlexAccounts_PLEX_ACCOUNTS_UNSPECIFIED
+}
+
+func (x *PlexWatchlist) GetMembers() []string {
+	if x != nil {
+		return x.Members
+	}
+	return nil
 }
 
 type TmdbList struct {
@@ -4193,8 +4267,10 @@ const file_clustarr_v1_imports_proto_rawDesc = "" +
 	"\tlist_type\x18\x01 \x01(\x0e2\x1a.clustarr.v1.TraktListTypeR\blistType\x12\x1a\n" +
 	"\busername\x18\x02 \x01(\tR\busername\x12\x1b\n" +
 	"\tlist_slug\x18\x03 \x01(\tR\blistSlug\x12\x14\n" +
-	"\x05limit\x18\x04 \x01(\x05R\x05limit\"\x0f\n" +
-	"\rPlexWatchlist\"\xb2\x01\n" +
+	"\x05limit\x18\x04 \x01(\x05R\x05limit\"`\n" +
+	"\rPlexWatchlist\x125\n" +
+	"\baccounts\x18\x01 \x01(\x0e2\x19.clustarr.v1.PlexAccountsR\baccounts\x12\x18\n" +
+	"\amembers\x18\x02 \x03(\tR\amembers\"\xb2\x01\n" +
 	"\bTmdbList\x12\x1c\n" +
 	"\alist_id\x18\x01 \x01(\tH\x00R\x06listId\x88\x01\x01\x12?\n" +
 	"\bdiscover\x18\x02 \x03(\v2#.clustarr.v1.TmdbList.DiscoverEntryR\bdiscover\x1a;\n" +
@@ -4551,7 +4627,11 @@ const file_clustarr_v1_imports_proto_rawDesc = "" +
 	"\x16DEVICE_AUTH_STATE_NONE\x10\x01\x12\x1d\n" +
 	"\x19DEVICE_AUTH_STATE_PENDING\x10\x02\x12 \n" +
 	"\x1cDEVICE_AUTH_STATE_AUTHORIZED\x10\x03\x12\x1d\n" +
-	"\x19DEVICE_AUTH_STATE_EXPIRED\x10\x04*\x85\x02\n" +
+	"\x19DEVICE_AUTH_STATE_EXPIRED\x10\x04*_\n" +
+	"\fPlexAccounts\x12\x1d\n" +
+	"\x19PLEX_ACCOUNTS_UNSPECIFIED\x10\x00\x12\x15\n" +
+	"\x11PLEX_ACCOUNTS_OWN\x10\x01\x12\x19\n" +
+	"\x15PLEX_ACCOUNTS_MANAGED\x10\x02*\x85\x02\n" +
 	"\rExclusionKind\x12\x1e\n" +
 	"\x1aEXCLUSION_KIND_UNSPECIFIED\x10\x00\x12\x18\n" +
 	"\x14EXCLUSION_KIND_MOVIE\x10\x01\x12\x19\n" +
@@ -4613,216 +4693,218 @@ func file_clustarr_v1_imports_proto_rawDescGZIP() []byte {
 	return file_clustarr_v1_imports_proto_rawDescData
 }
 
-var file_clustarr_v1_imports_proto_enumTypes = make([]protoimpl.EnumInfo, 8)
+var file_clustarr_v1_imports_proto_enumTypes = make([]protoimpl.EnumInfo, 9)
 var file_clustarr_v1_imports_proto_msgTypes = make([]protoimpl.MessageInfo, 61)
 var file_clustarr_v1_imports_proto_goTypes = []any{
 	(SyncLevel)(0),                        // 0: clustarr.v1.SyncLevel
 	(TraktListType)(0),                    // 1: clustarr.v1.TraktListType
 	(CustomListFormat)(0),                 // 2: clustarr.v1.CustomListFormat
 	(DeviceAuthState)(0),                  // 3: clustarr.v1.DeviceAuthState
-	(ExclusionKind)(0),                    // 4: clustarr.v1.ExclusionKind
-	(ScanMode)(0),                         // 5: clustarr.v1.ScanMode
-	(ScanPhase)(0),                        // 6: clustarr.v1.ScanPhase
-	(ScanRename)(0),                       // 7: clustarr.v1.ScanRename
-	(*TraktList)(nil),                     // 8: clustarr.v1.TraktList
-	(*PlexWatchlist)(nil),                 // 9: clustarr.v1.PlexWatchlist
-	(*TmdbList)(nil),                      // 10: clustarr.v1.TmdbList
-	(*MdbList)(nil),                       // 11: clustarr.v1.MdbList
-	(*StevenLuList)(nil),                  // 12: clustarr.v1.StevenLuList
-	(*CsvList)(nil),                       // 13: clustarr.v1.CsvList
-	(*CustomList)(nil),                    // 14: clustarr.v1.CustomList
-	(*LetterboxdList)(nil),                // 15: clustarr.v1.LetterboxdList
-	(*LlmList)(nil),                       // 16: clustarr.v1.LlmList
-	(*RecommendedList)(nil),               // 17: clustarr.v1.RecommendedList
-	(*ImportListCollection)(nil),          // 18: clustarr.v1.ImportListCollection
-	(*AppList)(nil),                       // 19: clustarr.v1.AppList
-	(*ImportListDefaults)(nil),            // 20: clustarr.v1.ImportListDefaults
-	(*ImportListLibrary)(nil),             // 21: clustarr.v1.ImportListLibrary
-	(*ImportListLibraries)(nil),           // 22: clustarr.v1.ImportListLibraries
-	(*ListedMetadata)(nil),                // 23: clustarr.v1.ListedMetadata
-	(*DeviceAuth)(nil),                    // 24: clustarr.v1.DeviceAuth
-	(*ImportList)(nil),                    // 25: clustarr.v1.ImportList
-	(*ImportListState)(nil),               // 26: clustarr.v1.ImportListState
-	(*ImportExclusion)(nil),               // 27: clustarr.v1.ImportExclusion
-	(*ImportExclusionState)(nil),          // 28: clustarr.v1.ImportExclusionState
-	(*BacklogQueue)(nil),                  // 29: clustarr.v1.BacklogQueue
-	(*BacklogSearch)(nil),                 // 30: clustarr.v1.BacklogSearch
-	(*BacklogQueueState)(nil),             // 31: clustarr.v1.BacklogQueueState
-	(*BacklogSearchUnit)(nil),             // 32: clustarr.v1.BacklogSearchUnit
-	(*BacklogIndexer)(nil),                // 33: clustarr.v1.BacklogIndexer
-	(*BacklogSearchState)(nil),            // 34: clustarr.v1.BacklogSearchState
-	(*RenamedFile)(nil),                   // 35: clustarr.v1.RenamedFile
-	(*UnmatchedFile)(nil),                 // 36: clustarr.v1.UnmatchedFile
-	(*LibraryScan)(nil),                   // 37: clustarr.v1.LibraryScan
-	(*LibraryScanState)(nil),              // 38: clustarr.v1.LibraryScanState
-	(*GetImportListRequest)(nil),          // 39: clustarr.v1.GetImportListRequest
-	(*ListImportListsRequest)(nil),        // 40: clustarr.v1.ListImportListsRequest
-	(*ListImportListsResponse)(nil),       // 41: clustarr.v1.ListImportListsResponse
-	(*CreateImportListRequest)(nil),       // 42: clustarr.v1.CreateImportListRequest
-	(*UpdateImportListRequest)(nil),       // 43: clustarr.v1.UpdateImportListRequest
-	(*DeleteImportListRequest)(nil),       // 44: clustarr.v1.DeleteImportListRequest
-	(*DeleteImportListResponse)(nil),      // 45: clustarr.v1.DeleteImportListResponse
-	(*GetImportExclusionRequest)(nil),     // 46: clustarr.v1.GetImportExclusionRequest
-	(*ListImportExclusionsRequest)(nil),   // 47: clustarr.v1.ListImportExclusionsRequest
-	(*ListImportExclusionsResponse)(nil),  // 48: clustarr.v1.ListImportExclusionsResponse
-	(*CreateImportExclusionRequest)(nil),  // 49: clustarr.v1.CreateImportExclusionRequest
-	(*UpdateImportExclusionRequest)(nil),  // 50: clustarr.v1.UpdateImportExclusionRequest
-	(*DeleteImportExclusionRequest)(nil),  // 51: clustarr.v1.DeleteImportExclusionRequest
-	(*DeleteImportExclusionResponse)(nil), // 52: clustarr.v1.DeleteImportExclusionResponse
-	(*GetBacklogSearchRequest)(nil),       // 53: clustarr.v1.GetBacklogSearchRequest
-	(*ListBacklogSearchesRequest)(nil),    // 54: clustarr.v1.ListBacklogSearchesRequest
-	(*ListBacklogSearchesResponse)(nil),   // 55: clustarr.v1.ListBacklogSearchesResponse
-	(*CreateBacklogSearchRequest)(nil),    // 56: clustarr.v1.CreateBacklogSearchRequest
-	(*UpdateBacklogSearchRequest)(nil),    // 57: clustarr.v1.UpdateBacklogSearchRequest
-	(*DeleteBacklogSearchRequest)(nil),    // 58: clustarr.v1.DeleteBacklogSearchRequest
-	(*DeleteBacklogSearchResponse)(nil),   // 59: clustarr.v1.DeleteBacklogSearchResponse
-	(*GetLibraryScanRequest)(nil),         // 60: clustarr.v1.GetLibraryScanRequest
-	(*ListLibraryScansRequest)(nil),       // 61: clustarr.v1.ListLibraryScansRequest
-	(*ListLibraryScansResponse)(nil),      // 62: clustarr.v1.ListLibraryScansResponse
-	(*DeleteLibraryScanRequest)(nil),      // 63: clustarr.v1.DeleteLibraryScanRequest
-	(*DeleteLibraryScanResponse)(nil),     // 64: clustarr.v1.DeleteLibraryScanResponse
-	nil,                                   // 65: clustarr.v1.TmdbList.DiscoverEntry
-	nil,                                   // 66: clustarr.v1.ListedMetadata.LabelsEntry
-	nil,                                   // 67: clustarr.v1.ListedMetadata.AnnotationsEntry
-	nil,                                   // 68: clustarr.v1.ImportExclusion.ExternalIdsEntry
-	(*PlexVisibility)(nil),                // 69: clustarr.v1.PlexVisibility
-	(MonitorNewItems)(0),                  // 70: clustarr.v1.MonitorNewItems
-	(MinimumAvailability)(0),              // 71: clustarr.v1.MinimumAvailability
-	(SeriesType)(0),                       // 72: clustarr.v1.SeriesType
-	(*timestamppb.Timestamp)(nil),         // 73: google.protobuf.Timestamp
-	(*durationpb.Duration)(nil),           // 74: google.protobuf.Duration
-	(*Condition)(nil),                     // 75: clustarr.v1.Condition
-	(MediaKind)(0),                        // 76: clustarr.v1.MediaKind
-	(*fieldmaskpb.FieldMask)(nil),         // 77: google.protobuf.FieldMask
+	(PlexAccounts)(0),                     // 4: clustarr.v1.PlexAccounts
+	(ExclusionKind)(0),                    // 5: clustarr.v1.ExclusionKind
+	(ScanMode)(0),                         // 6: clustarr.v1.ScanMode
+	(ScanPhase)(0),                        // 7: clustarr.v1.ScanPhase
+	(ScanRename)(0),                       // 8: clustarr.v1.ScanRename
+	(*TraktList)(nil),                     // 9: clustarr.v1.TraktList
+	(*PlexWatchlist)(nil),                 // 10: clustarr.v1.PlexWatchlist
+	(*TmdbList)(nil),                      // 11: clustarr.v1.TmdbList
+	(*MdbList)(nil),                       // 12: clustarr.v1.MdbList
+	(*StevenLuList)(nil),                  // 13: clustarr.v1.StevenLuList
+	(*CsvList)(nil),                       // 14: clustarr.v1.CsvList
+	(*CustomList)(nil),                    // 15: clustarr.v1.CustomList
+	(*LetterboxdList)(nil),                // 16: clustarr.v1.LetterboxdList
+	(*LlmList)(nil),                       // 17: clustarr.v1.LlmList
+	(*RecommendedList)(nil),               // 18: clustarr.v1.RecommendedList
+	(*ImportListCollection)(nil),          // 19: clustarr.v1.ImportListCollection
+	(*AppList)(nil),                       // 20: clustarr.v1.AppList
+	(*ImportListDefaults)(nil),            // 21: clustarr.v1.ImportListDefaults
+	(*ImportListLibrary)(nil),             // 22: clustarr.v1.ImportListLibrary
+	(*ImportListLibraries)(nil),           // 23: clustarr.v1.ImportListLibraries
+	(*ListedMetadata)(nil),                // 24: clustarr.v1.ListedMetadata
+	(*DeviceAuth)(nil),                    // 25: clustarr.v1.DeviceAuth
+	(*ImportList)(nil),                    // 26: clustarr.v1.ImportList
+	(*ImportListState)(nil),               // 27: clustarr.v1.ImportListState
+	(*ImportExclusion)(nil),               // 28: clustarr.v1.ImportExclusion
+	(*ImportExclusionState)(nil),          // 29: clustarr.v1.ImportExclusionState
+	(*BacklogQueue)(nil),                  // 30: clustarr.v1.BacklogQueue
+	(*BacklogSearch)(nil),                 // 31: clustarr.v1.BacklogSearch
+	(*BacklogQueueState)(nil),             // 32: clustarr.v1.BacklogQueueState
+	(*BacklogSearchUnit)(nil),             // 33: clustarr.v1.BacklogSearchUnit
+	(*BacklogIndexer)(nil),                // 34: clustarr.v1.BacklogIndexer
+	(*BacklogSearchState)(nil),            // 35: clustarr.v1.BacklogSearchState
+	(*RenamedFile)(nil),                   // 36: clustarr.v1.RenamedFile
+	(*UnmatchedFile)(nil),                 // 37: clustarr.v1.UnmatchedFile
+	(*LibraryScan)(nil),                   // 38: clustarr.v1.LibraryScan
+	(*LibraryScanState)(nil),              // 39: clustarr.v1.LibraryScanState
+	(*GetImportListRequest)(nil),          // 40: clustarr.v1.GetImportListRequest
+	(*ListImportListsRequest)(nil),        // 41: clustarr.v1.ListImportListsRequest
+	(*ListImportListsResponse)(nil),       // 42: clustarr.v1.ListImportListsResponse
+	(*CreateImportListRequest)(nil),       // 43: clustarr.v1.CreateImportListRequest
+	(*UpdateImportListRequest)(nil),       // 44: clustarr.v1.UpdateImportListRequest
+	(*DeleteImportListRequest)(nil),       // 45: clustarr.v1.DeleteImportListRequest
+	(*DeleteImportListResponse)(nil),      // 46: clustarr.v1.DeleteImportListResponse
+	(*GetImportExclusionRequest)(nil),     // 47: clustarr.v1.GetImportExclusionRequest
+	(*ListImportExclusionsRequest)(nil),   // 48: clustarr.v1.ListImportExclusionsRequest
+	(*ListImportExclusionsResponse)(nil),  // 49: clustarr.v1.ListImportExclusionsResponse
+	(*CreateImportExclusionRequest)(nil),  // 50: clustarr.v1.CreateImportExclusionRequest
+	(*UpdateImportExclusionRequest)(nil),  // 51: clustarr.v1.UpdateImportExclusionRequest
+	(*DeleteImportExclusionRequest)(nil),  // 52: clustarr.v1.DeleteImportExclusionRequest
+	(*DeleteImportExclusionResponse)(nil), // 53: clustarr.v1.DeleteImportExclusionResponse
+	(*GetBacklogSearchRequest)(nil),       // 54: clustarr.v1.GetBacklogSearchRequest
+	(*ListBacklogSearchesRequest)(nil),    // 55: clustarr.v1.ListBacklogSearchesRequest
+	(*ListBacklogSearchesResponse)(nil),   // 56: clustarr.v1.ListBacklogSearchesResponse
+	(*CreateBacklogSearchRequest)(nil),    // 57: clustarr.v1.CreateBacklogSearchRequest
+	(*UpdateBacklogSearchRequest)(nil),    // 58: clustarr.v1.UpdateBacklogSearchRequest
+	(*DeleteBacklogSearchRequest)(nil),    // 59: clustarr.v1.DeleteBacklogSearchRequest
+	(*DeleteBacklogSearchResponse)(nil),   // 60: clustarr.v1.DeleteBacklogSearchResponse
+	(*GetLibraryScanRequest)(nil),         // 61: clustarr.v1.GetLibraryScanRequest
+	(*ListLibraryScansRequest)(nil),       // 62: clustarr.v1.ListLibraryScansRequest
+	(*ListLibraryScansResponse)(nil),      // 63: clustarr.v1.ListLibraryScansResponse
+	(*DeleteLibraryScanRequest)(nil),      // 64: clustarr.v1.DeleteLibraryScanRequest
+	(*DeleteLibraryScanResponse)(nil),     // 65: clustarr.v1.DeleteLibraryScanResponse
+	nil,                                   // 66: clustarr.v1.TmdbList.DiscoverEntry
+	nil,                                   // 67: clustarr.v1.ListedMetadata.LabelsEntry
+	nil,                                   // 68: clustarr.v1.ListedMetadata.AnnotationsEntry
+	nil,                                   // 69: clustarr.v1.ImportExclusion.ExternalIdsEntry
+	(*PlexVisibility)(nil),                // 70: clustarr.v1.PlexVisibility
+	(MonitorNewItems)(0),                  // 71: clustarr.v1.MonitorNewItems
+	(MinimumAvailability)(0),              // 72: clustarr.v1.MinimumAvailability
+	(SeriesType)(0),                       // 73: clustarr.v1.SeriesType
+	(*timestamppb.Timestamp)(nil),         // 74: google.protobuf.Timestamp
+	(*durationpb.Duration)(nil),           // 75: google.protobuf.Duration
+	(*Condition)(nil),                     // 76: clustarr.v1.Condition
+	(MediaKind)(0),                        // 77: clustarr.v1.MediaKind
+	(*fieldmaskpb.FieldMask)(nil),         // 78: google.protobuf.FieldMask
 }
 var file_clustarr_v1_imports_proto_depIdxs = []int32{
 	1,   // 0: clustarr.v1.TraktList.list_type:type_name -> clustarr.v1.TraktListType
-	65,  // 1: clustarr.v1.TmdbList.discover:type_name -> clustarr.v1.TmdbList.DiscoverEntry
-	2,   // 2: clustarr.v1.CustomList.format:type_name -> clustarr.v1.CustomListFormat
-	69,  // 3: clustarr.v1.ImportListCollection.visibility:type_name -> clustarr.v1.PlexVisibility
-	70,  // 4: clustarr.v1.ImportListDefaults.monitor_new_items:type_name -> clustarr.v1.MonitorNewItems
-	71,  // 5: clustarr.v1.ImportListDefaults.minimum_availability:type_name -> clustarr.v1.MinimumAvailability
-	72,  // 6: clustarr.v1.ImportListDefaults.series_type:type_name -> clustarr.v1.SeriesType
-	21,  // 7: clustarr.v1.ImportListLibraries.movies:type_name -> clustarr.v1.ImportListLibrary
-	21,  // 8: clustarr.v1.ImportListLibraries.tv:type_name -> clustarr.v1.ImportListLibrary
-	21,  // 9: clustarr.v1.ImportListLibraries.anime:type_name -> clustarr.v1.ImportListLibrary
-	66,  // 10: clustarr.v1.ListedMetadata.labels:type_name -> clustarr.v1.ListedMetadata.LabelsEntry
-	67,  // 11: clustarr.v1.ListedMetadata.annotations:type_name -> clustarr.v1.ListedMetadata.AnnotationsEntry
-	3,   // 12: clustarr.v1.DeviceAuth.state:type_name -> clustarr.v1.DeviceAuthState
-	73,  // 13: clustarr.v1.DeviceAuth.expires_at:type_name -> google.protobuf.Timestamp
-	73,  // 14: clustarr.v1.DeviceAuth.token_expires_at:type_name -> google.protobuf.Timestamp
-	74,  // 15: clustarr.v1.ImportList.refresh_interval:type_name -> google.protobuf.Duration
-	8,   // 16: clustarr.v1.ImportList.trakt:type_name -> clustarr.v1.TraktList
-	9,   // 17: clustarr.v1.ImportList.plex:type_name -> clustarr.v1.PlexWatchlist
-	10,  // 18: clustarr.v1.ImportList.tmdb:type_name -> clustarr.v1.TmdbList
-	11,  // 19: clustarr.v1.ImportList.mdblist:type_name -> clustarr.v1.MdbList
-	12,  // 20: clustarr.v1.ImportList.steven_lu:type_name -> clustarr.v1.StevenLuList
-	13,  // 21: clustarr.v1.ImportList.imdb_csv:type_name -> clustarr.v1.CsvList
-	14,  // 22: clustarr.v1.ImportList.custom:type_name -> clustarr.v1.CustomList
-	19,  // 23: clustarr.v1.ImportList.arr:type_name -> clustarr.v1.AppList
-	20,  // 24: clustarr.v1.ImportList.defaults:type_name -> clustarr.v1.ImportListDefaults
-	23,  // 25: clustarr.v1.ImportList.listed:type_name -> clustarr.v1.ListedMetadata
-	0,   // 26: clustarr.v1.ImportList.sync_level:type_name -> clustarr.v1.SyncLevel
-	22,  // 27: clustarr.v1.ImportList.libraries:type_name -> clustarr.v1.ImportListLibraries
-	15,  // 28: clustarr.v1.ImportList.letterboxd:type_name -> clustarr.v1.LetterboxdList
-	16,  // 29: clustarr.v1.ImportList.llm:type_name -> clustarr.v1.LlmList
-	18,  // 30: clustarr.v1.ImportList.collection:type_name -> clustarr.v1.ImportListCollection
-	17,  // 31: clustarr.v1.ImportList.recommended:type_name -> clustarr.v1.RecommendedList
-	26,  // 32: clustarr.v1.ImportList.state:type_name -> clustarr.v1.ImportListState
-	73,  // 33: clustarr.v1.ImportList.created_at:type_name -> google.protobuf.Timestamp
-	75,  // 34: clustarr.v1.ImportListState.conditions:type_name -> clustarr.v1.Condition
-	73,  // 35: clustarr.v1.ImportListState.last_sync_at:type_name -> google.protobuf.Timestamp
-	73,  // 36: clustarr.v1.ImportListState.next_sync_at:type_name -> google.protobuf.Timestamp
-	24,  // 37: clustarr.v1.ImportListState.auth:type_name -> clustarr.v1.DeviceAuth
-	4,   // 38: clustarr.v1.ImportExclusion.kind:type_name -> clustarr.v1.ExclusionKind
-	68,  // 39: clustarr.v1.ImportExclusion.external_ids:type_name -> clustarr.v1.ImportExclusion.ExternalIdsEntry
-	28,  // 40: clustarr.v1.ImportExclusion.state:type_name -> clustarr.v1.ImportExclusionState
-	73,  // 41: clustarr.v1.ImportExclusion.created_at:type_name -> google.protobuf.Timestamp
-	75,  // 42: clustarr.v1.ImportExclusionState.conditions:type_name -> clustarr.v1.Condition
-	73,  // 43: clustarr.v1.ImportExclusionState.last_matched_at:type_name -> google.protobuf.Timestamp
-	74,  // 44: clustarr.v1.BacklogQueue.cooldown:type_name -> google.protobuf.Duration
-	74,  // 45: clustarr.v1.BacklogSearch.interval:type_name -> google.protobuf.Duration
-	29,  // 46: clustarr.v1.BacklogSearch.missing:type_name -> clustarr.v1.BacklogQueue
-	29,  // 47: clustarr.v1.BacklogSearch.cutoff_unmet:type_name -> clustarr.v1.BacklogQueue
-	76,  // 48: clustarr.v1.BacklogSearch.kinds:type_name -> clustarr.v1.MediaKind
-	34,  // 49: clustarr.v1.BacklogSearch.state:type_name -> clustarr.v1.BacklogSearchState
-	73,  // 50: clustarr.v1.BacklogSearch.created_at:type_name -> google.protobuf.Timestamp
-	73,  // 51: clustarr.v1.BacklogQueueState.oldest_live_search_at:type_name -> google.protobuf.Timestamp
-	76,  // 52: clustarr.v1.BacklogSearchUnit.kind:type_name -> clustarr.v1.MediaKind
-	73,  // 53: clustarr.v1.BacklogSearchUnit.at:type_name -> google.protobuf.Timestamp
-	75,  // 54: clustarr.v1.BacklogSearchState.conditions:type_name -> clustarr.v1.Condition
-	73,  // 55: clustarr.v1.BacklogSearchState.last_cycle_at:type_name -> google.protobuf.Timestamp
-	73,  // 56: clustarr.v1.BacklogSearchState.next_cycle_at:type_name -> google.protobuf.Timestamp
-	31,  // 57: clustarr.v1.BacklogSearchState.missing:type_name -> clustarr.v1.BacklogQueueState
-	31,  // 58: clustarr.v1.BacklogSearchState.cutoff_unmet:type_name -> clustarr.v1.BacklogQueueState
-	32,  // 59: clustarr.v1.BacklogSearchState.recent:type_name -> clustarr.v1.BacklogSearchUnit
-	73,  // 60: clustarr.v1.BacklogSearchState.search_changed_at:type_name -> google.protobuf.Timestamp
-	33,  // 61: clustarr.v1.BacklogSearchState.indexers:type_name -> clustarr.v1.BacklogIndexer
-	73,  // 62: clustarr.v1.UnmatchedFile.seen_at:type_name -> google.protobuf.Timestamp
-	5,   // 63: clustarr.v1.LibraryScan.mode:type_name -> clustarr.v1.ScanMode
-	7,   // 64: clustarr.v1.LibraryScan.rename:type_name -> clustarr.v1.ScanRename
-	38,  // 65: clustarr.v1.LibraryScan.state:type_name -> clustarr.v1.LibraryScanState
-	73,  // 66: clustarr.v1.LibraryScan.created_at:type_name -> google.protobuf.Timestamp
-	6,   // 67: clustarr.v1.LibraryScanState.phase:type_name -> clustarr.v1.ScanPhase
-	73,  // 68: clustarr.v1.LibraryScanState.started_at:type_name -> google.protobuf.Timestamp
-	73,  // 69: clustarr.v1.LibraryScanState.finished_at:type_name -> google.protobuf.Timestamp
-	36,  // 70: clustarr.v1.LibraryScanState.unmatched:type_name -> clustarr.v1.UnmatchedFile
-	35,  // 71: clustarr.v1.LibraryScanState.renamed:type_name -> clustarr.v1.RenamedFile
-	75,  // 72: clustarr.v1.LibraryScanState.conditions:type_name -> clustarr.v1.Condition
-	25,  // 73: clustarr.v1.ListImportListsResponse.import_lists:type_name -> clustarr.v1.ImportList
-	25,  // 74: clustarr.v1.CreateImportListRequest.import_list:type_name -> clustarr.v1.ImportList
-	25,  // 75: clustarr.v1.UpdateImportListRequest.import_list:type_name -> clustarr.v1.ImportList
-	77,  // 76: clustarr.v1.UpdateImportListRequest.update_mask:type_name -> google.protobuf.FieldMask
-	27,  // 77: clustarr.v1.ListImportExclusionsResponse.import_exclusions:type_name -> clustarr.v1.ImportExclusion
-	27,  // 78: clustarr.v1.CreateImportExclusionRequest.import_exclusion:type_name -> clustarr.v1.ImportExclusion
-	27,  // 79: clustarr.v1.UpdateImportExclusionRequest.import_exclusion:type_name -> clustarr.v1.ImportExclusion
-	77,  // 80: clustarr.v1.UpdateImportExclusionRequest.update_mask:type_name -> google.protobuf.FieldMask
-	30,  // 81: clustarr.v1.ListBacklogSearchesResponse.backlog_searches:type_name -> clustarr.v1.BacklogSearch
-	30,  // 82: clustarr.v1.CreateBacklogSearchRequest.backlog_search:type_name -> clustarr.v1.BacklogSearch
-	30,  // 83: clustarr.v1.UpdateBacklogSearchRequest.backlog_search:type_name -> clustarr.v1.BacklogSearch
-	77,  // 84: clustarr.v1.UpdateBacklogSearchRequest.update_mask:type_name -> google.protobuf.FieldMask
-	37,  // 85: clustarr.v1.ListLibraryScansResponse.library_scans:type_name -> clustarr.v1.LibraryScan
-	39,  // 86: clustarr.v1.ImportListService.GetImportList:input_type -> clustarr.v1.GetImportListRequest
-	40,  // 87: clustarr.v1.ImportListService.ListImportLists:input_type -> clustarr.v1.ListImportListsRequest
-	42,  // 88: clustarr.v1.ImportListService.CreateImportList:input_type -> clustarr.v1.CreateImportListRequest
-	43,  // 89: clustarr.v1.ImportListService.UpdateImportList:input_type -> clustarr.v1.UpdateImportListRequest
-	44,  // 90: clustarr.v1.ImportListService.DeleteImportList:input_type -> clustarr.v1.DeleteImportListRequest
-	46,  // 91: clustarr.v1.ImportExclusionService.GetImportExclusion:input_type -> clustarr.v1.GetImportExclusionRequest
-	47,  // 92: clustarr.v1.ImportExclusionService.ListImportExclusions:input_type -> clustarr.v1.ListImportExclusionsRequest
-	49,  // 93: clustarr.v1.ImportExclusionService.CreateImportExclusion:input_type -> clustarr.v1.CreateImportExclusionRequest
-	50,  // 94: clustarr.v1.ImportExclusionService.UpdateImportExclusion:input_type -> clustarr.v1.UpdateImportExclusionRequest
-	51,  // 95: clustarr.v1.ImportExclusionService.DeleteImportExclusion:input_type -> clustarr.v1.DeleteImportExclusionRequest
-	53,  // 96: clustarr.v1.BacklogSearchService.GetBacklogSearch:input_type -> clustarr.v1.GetBacklogSearchRequest
-	54,  // 97: clustarr.v1.BacklogSearchService.ListBacklogSearches:input_type -> clustarr.v1.ListBacklogSearchesRequest
-	56,  // 98: clustarr.v1.BacklogSearchService.CreateBacklogSearch:input_type -> clustarr.v1.CreateBacklogSearchRequest
-	57,  // 99: clustarr.v1.BacklogSearchService.UpdateBacklogSearch:input_type -> clustarr.v1.UpdateBacklogSearchRequest
-	58,  // 100: clustarr.v1.BacklogSearchService.DeleteBacklogSearch:input_type -> clustarr.v1.DeleteBacklogSearchRequest
-	60,  // 101: clustarr.v1.LibraryScanService.GetLibraryScan:input_type -> clustarr.v1.GetLibraryScanRequest
-	61,  // 102: clustarr.v1.LibraryScanService.ListLibraryScans:input_type -> clustarr.v1.ListLibraryScansRequest
-	63,  // 103: clustarr.v1.LibraryScanService.DeleteLibraryScan:input_type -> clustarr.v1.DeleteLibraryScanRequest
-	25,  // 104: clustarr.v1.ImportListService.GetImportList:output_type -> clustarr.v1.ImportList
-	41,  // 105: clustarr.v1.ImportListService.ListImportLists:output_type -> clustarr.v1.ListImportListsResponse
-	25,  // 106: clustarr.v1.ImportListService.CreateImportList:output_type -> clustarr.v1.ImportList
-	25,  // 107: clustarr.v1.ImportListService.UpdateImportList:output_type -> clustarr.v1.ImportList
-	45,  // 108: clustarr.v1.ImportListService.DeleteImportList:output_type -> clustarr.v1.DeleteImportListResponse
-	27,  // 109: clustarr.v1.ImportExclusionService.GetImportExclusion:output_type -> clustarr.v1.ImportExclusion
-	48,  // 110: clustarr.v1.ImportExclusionService.ListImportExclusions:output_type -> clustarr.v1.ListImportExclusionsResponse
-	27,  // 111: clustarr.v1.ImportExclusionService.CreateImportExclusion:output_type -> clustarr.v1.ImportExclusion
-	27,  // 112: clustarr.v1.ImportExclusionService.UpdateImportExclusion:output_type -> clustarr.v1.ImportExclusion
-	52,  // 113: clustarr.v1.ImportExclusionService.DeleteImportExclusion:output_type -> clustarr.v1.DeleteImportExclusionResponse
-	30,  // 114: clustarr.v1.BacklogSearchService.GetBacklogSearch:output_type -> clustarr.v1.BacklogSearch
-	55,  // 115: clustarr.v1.BacklogSearchService.ListBacklogSearches:output_type -> clustarr.v1.ListBacklogSearchesResponse
-	30,  // 116: clustarr.v1.BacklogSearchService.CreateBacklogSearch:output_type -> clustarr.v1.BacklogSearch
-	30,  // 117: clustarr.v1.BacklogSearchService.UpdateBacklogSearch:output_type -> clustarr.v1.BacklogSearch
-	59,  // 118: clustarr.v1.BacklogSearchService.DeleteBacklogSearch:output_type -> clustarr.v1.DeleteBacklogSearchResponse
-	37,  // 119: clustarr.v1.LibraryScanService.GetLibraryScan:output_type -> clustarr.v1.LibraryScan
-	62,  // 120: clustarr.v1.LibraryScanService.ListLibraryScans:output_type -> clustarr.v1.ListLibraryScansResponse
-	64,  // 121: clustarr.v1.LibraryScanService.DeleteLibraryScan:output_type -> clustarr.v1.DeleteLibraryScanResponse
-	104, // [104:122] is the sub-list for method output_type
-	86,  // [86:104] is the sub-list for method input_type
-	86,  // [86:86] is the sub-list for extension type_name
-	86,  // [86:86] is the sub-list for extension extendee
-	0,   // [0:86] is the sub-list for field type_name
+	4,   // 1: clustarr.v1.PlexWatchlist.accounts:type_name -> clustarr.v1.PlexAccounts
+	66,  // 2: clustarr.v1.TmdbList.discover:type_name -> clustarr.v1.TmdbList.DiscoverEntry
+	2,   // 3: clustarr.v1.CustomList.format:type_name -> clustarr.v1.CustomListFormat
+	70,  // 4: clustarr.v1.ImportListCollection.visibility:type_name -> clustarr.v1.PlexVisibility
+	71,  // 5: clustarr.v1.ImportListDefaults.monitor_new_items:type_name -> clustarr.v1.MonitorNewItems
+	72,  // 6: clustarr.v1.ImportListDefaults.minimum_availability:type_name -> clustarr.v1.MinimumAvailability
+	73,  // 7: clustarr.v1.ImportListDefaults.series_type:type_name -> clustarr.v1.SeriesType
+	22,  // 8: clustarr.v1.ImportListLibraries.movies:type_name -> clustarr.v1.ImportListLibrary
+	22,  // 9: clustarr.v1.ImportListLibraries.tv:type_name -> clustarr.v1.ImportListLibrary
+	22,  // 10: clustarr.v1.ImportListLibraries.anime:type_name -> clustarr.v1.ImportListLibrary
+	67,  // 11: clustarr.v1.ListedMetadata.labels:type_name -> clustarr.v1.ListedMetadata.LabelsEntry
+	68,  // 12: clustarr.v1.ListedMetadata.annotations:type_name -> clustarr.v1.ListedMetadata.AnnotationsEntry
+	3,   // 13: clustarr.v1.DeviceAuth.state:type_name -> clustarr.v1.DeviceAuthState
+	74,  // 14: clustarr.v1.DeviceAuth.expires_at:type_name -> google.protobuf.Timestamp
+	74,  // 15: clustarr.v1.DeviceAuth.token_expires_at:type_name -> google.protobuf.Timestamp
+	75,  // 16: clustarr.v1.ImportList.refresh_interval:type_name -> google.protobuf.Duration
+	9,   // 17: clustarr.v1.ImportList.trakt:type_name -> clustarr.v1.TraktList
+	10,  // 18: clustarr.v1.ImportList.plex:type_name -> clustarr.v1.PlexWatchlist
+	11,  // 19: clustarr.v1.ImportList.tmdb:type_name -> clustarr.v1.TmdbList
+	12,  // 20: clustarr.v1.ImportList.mdblist:type_name -> clustarr.v1.MdbList
+	13,  // 21: clustarr.v1.ImportList.steven_lu:type_name -> clustarr.v1.StevenLuList
+	14,  // 22: clustarr.v1.ImportList.imdb_csv:type_name -> clustarr.v1.CsvList
+	15,  // 23: clustarr.v1.ImportList.custom:type_name -> clustarr.v1.CustomList
+	20,  // 24: clustarr.v1.ImportList.arr:type_name -> clustarr.v1.AppList
+	21,  // 25: clustarr.v1.ImportList.defaults:type_name -> clustarr.v1.ImportListDefaults
+	24,  // 26: clustarr.v1.ImportList.listed:type_name -> clustarr.v1.ListedMetadata
+	0,   // 27: clustarr.v1.ImportList.sync_level:type_name -> clustarr.v1.SyncLevel
+	23,  // 28: clustarr.v1.ImportList.libraries:type_name -> clustarr.v1.ImportListLibraries
+	16,  // 29: clustarr.v1.ImportList.letterboxd:type_name -> clustarr.v1.LetterboxdList
+	17,  // 30: clustarr.v1.ImportList.llm:type_name -> clustarr.v1.LlmList
+	19,  // 31: clustarr.v1.ImportList.collection:type_name -> clustarr.v1.ImportListCollection
+	18,  // 32: clustarr.v1.ImportList.recommended:type_name -> clustarr.v1.RecommendedList
+	27,  // 33: clustarr.v1.ImportList.state:type_name -> clustarr.v1.ImportListState
+	74,  // 34: clustarr.v1.ImportList.created_at:type_name -> google.protobuf.Timestamp
+	76,  // 35: clustarr.v1.ImportListState.conditions:type_name -> clustarr.v1.Condition
+	74,  // 36: clustarr.v1.ImportListState.last_sync_at:type_name -> google.protobuf.Timestamp
+	74,  // 37: clustarr.v1.ImportListState.next_sync_at:type_name -> google.protobuf.Timestamp
+	25,  // 38: clustarr.v1.ImportListState.auth:type_name -> clustarr.v1.DeviceAuth
+	5,   // 39: clustarr.v1.ImportExclusion.kind:type_name -> clustarr.v1.ExclusionKind
+	69,  // 40: clustarr.v1.ImportExclusion.external_ids:type_name -> clustarr.v1.ImportExclusion.ExternalIdsEntry
+	29,  // 41: clustarr.v1.ImportExclusion.state:type_name -> clustarr.v1.ImportExclusionState
+	74,  // 42: clustarr.v1.ImportExclusion.created_at:type_name -> google.protobuf.Timestamp
+	76,  // 43: clustarr.v1.ImportExclusionState.conditions:type_name -> clustarr.v1.Condition
+	74,  // 44: clustarr.v1.ImportExclusionState.last_matched_at:type_name -> google.protobuf.Timestamp
+	75,  // 45: clustarr.v1.BacklogQueue.cooldown:type_name -> google.protobuf.Duration
+	75,  // 46: clustarr.v1.BacklogSearch.interval:type_name -> google.protobuf.Duration
+	30,  // 47: clustarr.v1.BacklogSearch.missing:type_name -> clustarr.v1.BacklogQueue
+	30,  // 48: clustarr.v1.BacklogSearch.cutoff_unmet:type_name -> clustarr.v1.BacklogQueue
+	77,  // 49: clustarr.v1.BacklogSearch.kinds:type_name -> clustarr.v1.MediaKind
+	35,  // 50: clustarr.v1.BacklogSearch.state:type_name -> clustarr.v1.BacklogSearchState
+	74,  // 51: clustarr.v1.BacklogSearch.created_at:type_name -> google.protobuf.Timestamp
+	74,  // 52: clustarr.v1.BacklogQueueState.oldest_live_search_at:type_name -> google.protobuf.Timestamp
+	77,  // 53: clustarr.v1.BacklogSearchUnit.kind:type_name -> clustarr.v1.MediaKind
+	74,  // 54: clustarr.v1.BacklogSearchUnit.at:type_name -> google.protobuf.Timestamp
+	76,  // 55: clustarr.v1.BacklogSearchState.conditions:type_name -> clustarr.v1.Condition
+	74,  // 56: clustarr.v1.BacklogSearchState.last_cycle_at:type_name -> google.protobuf.Timestamp
+	74,  // 57: clustarr.v1.BacklogSearchState.next_cycle_at:type_name -> google.protobuf.Timestamp
+	32,  // 58: clustarr.v1.BacklogSearchState.missing:type_name -> clustarr.v1.BacklogQueueState
+	32,  // 59: clustarr.v1.BacklogSearchState.cutoff_unmet:type_name -> clustarr.v1.BacklogQueueState
+	33,  // 60: clustarr.v1.BacklogSearchState.recent:type_name -> clustarr.v1.BacklogSearchUnit
+	74,  // 61: clustarr.v1.BacklogSearchState.search_changed_at:type_name -> google.protobuf.Timestamp
+	34,  // 62: clustarr.v1.BacklogSearchState.indexers:type_name -> clustarr.v1.BacklogIndexer
+	74,  // 63: clustarr.v1.UnmatchedFile.seen_at:type_name -> google.protobuf.Timestamp
+	6,   // 64: clustarr.v1.LibraryScan.mode:type_name -> clustarr.v1.ScanMode
+	8,   // 65: clustarr.v1.LibraryScan.rename:type_name -> clustarr.v1.ScanRename
+	39,  // 66: clustarr.v1.LibraryScan.state:type_name -> clustarr.v1.LibraryScanState
+	74,  // 67: clustarr.v1.LibraryScan.created_at:type_name -> google.protobuf.Timestamp
+	7,   // 68: clustarr.v1.LibraryScanState.phase:type_name -> clustarr.v1.ScanPhase
+	74,  // 69: clustarr.v1.LibraryScanState.started_at:type_name -> google.protobuf.Timestamp
+	74,  // 70: clustarr.v1.LibraryScanState.finished_at:type_name -> google.protobuf.Timestamp
+	37,  // 71: clustarr.v1.LibraryScanState.unmatched:type_name -> clustarr.v1.UnmatchedFile
+	36,  // 72: clustarr.v1.LibraryScanState.renamed:type_name -> clustarr.v1.RenamedFile
+	76,  // 73: clustarr.v1.LibraryScanState.conditions:type_name -> clustarr.v1.Condition
+	26,  // 74: clustarr.v1.ListImportListsResponse.import_lists:type_name -> clustarr.v1.ImportList
+	26,  // 75: clustarr.v1.CreateImportListRequest.import_list:type_name -> clustarr.v1.ImportList
+	26,  // 76: clustarr.v1.UpdateImportListRequest.import_list:type_name -> clustarr.v1.ImportList
+	78,  // 77: clustarr.v1.UpdateImportListRequest.update_mask:type_name -> google.protobuf.FieldMask
+	28,  // 78: clustarr.v1.ListImportExclusionsResponse.import_exclusions:type_name -> clustarr.v1.ImportExclusion
+	28,  // 79: clustarr.v1.CreateImportExclusionRequest.import_exclusion:type_name -> clustarr.v1.ImportExclusion
+	28,  // 80: clustarr.v1.UpdateImportExclusionRequest.import_exclusion:type_name -> clustarr.v1.ImportExclusion
+	78,  // 81: clustarr.v1.UpdateImportExclusionRequest.update_mask:type_name -> google.protobuf.FieldMask
+	31,  // 82: clustarr.v1.ListBacklogSearchesResponse.backlog_searches:type_name -> clustarr.v1.BacklogSearch
+	31,  // 83: clustarr.v1.CreateBacklogSearchRequest.backlog_search:type_name -> clustarr.v1.BacklogSearch
+	31,  // 84: clustarr.v1.UpdateBacklogSearchRequest.backlog_search:type_name -> clustarr.v1.BacklogSearch
+	78,  // 85: clustarr.v1.UpdateBacklogSearchRequest.update_mask:type_name -> google.protobuf.FieldMask
+	38,  // 86: clustarr.v1.ListLibraryScansResponse.library_scans:type_name -> clustarr.v1.LibraryScan
+	40,  // 87: clustarr.v1.ImportListService.GetImportList:input_type -> clustarr.v1.GetImportListRequest
+	41,  // 88: clustarr.v1.ImportListService.ListImportLists:input_type -> clustarr.v1.ListImportListsRequest
+	43,  // 89: clustarr.v1.ImportListService.CreateImportList:input_type -> clustarr.v1.CreateImportListRequest
+	44,  // 90: clustarr.v1.ImportListService.UpdateImportList:input_type -> clustarr.v1.UpdateImportListRequest
+	45,  // 91: clustarr.v1.ImportListService.DeleteImportList:input_type -> clustarr.v1.DeleteImportListRequest
+	47,  // 92: clustarr.v1.ImportExclusionService.GetImportExclusion:input_type -> clustarr.v1.GetImportExclusionRequest
+	48,  // 93: clustarr.v1.ImportExclusionService.ListImportExclusions:input_type -> clustarr.v1.ListImportExclusionsRequest
+	50,  // 94: clustarr.v1.ImportExclusionService.CreateImportExclusion:input_type -> clustarr.v1.CreateImportExclusionRequest
+	51,  // 95: clustarr.v1.ImportExclusionService.UpdateImportExclusion:input_type -> clustarr.v1.UpdateImportExclusionRequest
+	52,  // 96: clustarr.v1.ImportExclusionService.DeleteImportExclusion:input_type -> clustarr.v1.DeleteImportExclusionRequest
+	54,  // 97: clustarr.v1.BacklogSearchService.GetBacklogSearch:input_type -> clustarr.v1.GetBacklogSearchRequest
+	55,  // 98: clustarr.v1.BacklogSearchService.ListBacklogSearches:input_type -> clustarr.v1.ListBacklogSearchesRequest
+	57,  // 99: clustarr.v1.BacklogSearchService.CreateBacklogSearch:input_type -> clustarr.v1.CreateBacklogSearchRequest
+	58,  // 100: clustarr.v1.BacklogSearchService.UpdateBacklogSearch:input_type -> clustarr.v1.UpdateBacklogSearchRequest
+	59,  // 101: clustarr.v1.BacklogSearchService.DeleteBacklogSearch:input_type -> clustarr.v1.DeleteBacklogSearchRequest
+	61,  // 102: clustarr.v1.LibraryScanService.GetLibraryScan:input_type -> clustarr.v1.GetLibraryScanRequest
+	62,  // 103: clustarr.v1.LibraryScanService.ListLibraryScans:input_type -> clustarr.v1.ListLibraryScansRequest
+	64,  // 104: clustarr.v1.LibraryScanService.DeleteLibraryScan:input_type -> clustarr.v1.DeleteLibraryScanRequest
+	26,  // 105: clustarr.v1.ImportListService.GetImportList:output_type -> clustarr.v1.ImportList
+	42,  // 106: clustarr.v1.ImportListService.ListImportLists:output_type -> clustarr.v1.ListImportListsResponse
+	26,  // 107: clustarr.v1.ImportListService.CreateImportList:output_type -> clustarr.v1.ImportList
+	26,  // 108: clustarr.v1.ImportListService.UpdateImportList:output_type -> clustarr.v1.ImportList
+	46,  // 109: clustarr.v1.ImportListService.DeleteImportList:output_type -> clustarr.v1.DeleteImportListResponse
+	28,  // 110: clustarr.v1.ImportExclusionService.GetImportExclusion:output_type -> clustarr.v1.ImportExclusion
+	49,  // 111: clustarr.v1.ImportExclusionService.ListImportExclusions:output_type -> clustarr.v1.ListImportExclusionsResponse
+	28,  // 112: clustarr.v1.ImportExclusionService.CreateImportExclusion:output_type -> clustarr.v1.ImportExclusion
+	28,  // 113: clustarr.v1.ImportExclusionService.UpdateImportExclusion:output_type -> clustarr.v1.ImportExclusion
+	53,  // 114: clustarr.v1.ImportExclusionService.DeleteImportExclusion:output_type -> clustarr.v1.DeleteImportExclusionResponse
+	31,  // 115: clustarr.v1.BacklogSearchService.GetBacklogSearch:output_type -> clustarr.v1.BacklogSearch
+	56,  // 116: clustarr.v1.BacklogSearchService.ListBacklogSearches:output_type -> clustarr.v1.ListBacklogSearchesResponse
+	31,  // 117: clustarr.v1.BacklogSearchService.CreateBacklogSearch:output_type -> clustarr.v1.BacklogSearch
+	31,  // 118: clustarr.v1.BacklogSearchService.UpdateBacklogSearch:output_type -> clustarr.v1.BacklogSearch
+	60,  // 119: clustarr.v1.BacklogSearchService.DeleteBacklogSearch:output_type -> clustarr.v1.DeleteBacklogSearchResponse
+	38,  // 120: clustarr.v1.LibraryScanService.GetLibraryScan:output_type -> clustarr.v1.LibraryScan
+	63,  // 121: clustarr.v1.LibraryScanService.ListLibraryScans:output_type -> clustarr.v1.ListLibraryScansResponse
+	65,  // 122: clustarr.v1.LibraryScanService.DeleteLibraryScan:output_type -> clustarr.v1.DeleteLibraryScanResponse
+	105, // [105:123] is the sub-list for method output_type
+	87,  // [87:105] is the sub-list for method input_type
+	87,  // [87:87] is the sub-list for extension type_name
+	87,  // [87:87] is the sub-list for extension extendee
+	0,   // [0:87] is the sub-list for field type_name
 }
 
 func init() { file_clustarr_v1_imports_proto_init() }
@@ -4847,7 +4929,7 @@ func file_clustarr_v1_imports_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_clustarr_v1_imports_proto_rawDesc), len(file_clustarr_v1_imports_proto_rawDesc)),
-			NumEnums:      8,
+			NumEnums:      9,
 			NumMessages:   61,
 			NumExtensions: 0,
 			NumServices:   4,

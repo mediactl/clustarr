@@ -433,6 +433,26 @@ func TestImportListChoiceShapesTheProvider(t *testing.T) {
 	require.Equal(t, map[string]any{"plex": map[string]any{}, "kinds": []any{"movie"}}, spec, "no choice leaves the spec alone")
 }
 
+// A Plex list's member names are its Home's managed members': turned back
+// to its own account, the hidden field still posts the names it held, and
+// they go with the choice (the CRD refuses names without managed).
+func TestAPlexListKeepsItsMembersOnlyWhileItFollowsManagedMembers(t *testing.T) {
+	k := kind(t, "importlists")
+	managed := map[string]any{"plex": map[string]any{"accounts": "managed", "members": []any{"Robin"}}}
+	k.Choice.Shape(managed, "plex")
+	require.Equal(t, map[string]any{"plex": map[string]any{"accounts": "managed", "members": []any{"Robin"}}}, managed)
+
+	for _, plex := range []map[string]any{
+		{"accounts": "own", "members": []any{"Robin"}},
+		{"members": []any{"Robin"}},
+	} {
+		spec := map[string]any{"plex": plex}
+		k.Choice.Shape(spec, "plex")
+		got, _ := spec["plex"].(map[string]any)
+		require.NotContains(t, got, "members", "%v", plex)
+	}
+}
+
 // TestAListsCollectionIsKeptOnlyWithATitle: the visibility checkboxes
 // always decode to an object, so the form's collection title is its
 // switch; an untitled one is no collection.

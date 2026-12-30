@@ -118,9 +118,47 @@ type TraktList struct {
 	Limit int32 `json:"limit,omitempty"`
 }
 
-// PlexWatchlist follows the authenticated user's Plex watchlist. It has no
-// settings of its own; credentials come from the list's secretRef.
-type PlexWatchlist struct{}
+// PlexAccounts says whose watchlists a Plex list follows.
+// +kubebuilder:validation:Enum=own;managed
+type PlexAccounts string
+
+// Whose watchlists a Plex list follows.
+const (
+	// PlexAccountsOwn is the watchlist of the account the list's token is.
+	PlexAccountsOwn PlexAccounts = "own"
+	// PlexAccountsManaged is the watchlists of the managed members of the
+	// Plex Home the token's account is of.
+	PlexAccountsManaged PlexAccounts = "managed"
+)
+
+// PlexWatchlist follows Plex watchlists on the token in the list's
+// secretRef: the token's own account's, or those of the managed members of
+// its Plex Home (the Home watchlists design, 2026-12-30). A managed member
+// has no sign-in and no token of its own, and Plex lists its watchlist to
+// nobody else, so the import agent asks plex.tv for each member's token on
+// the list's (the profile switch a Plex app makes, which plex.tv answers a
+// member of the Home for any other that has no PIN) and reads the watchlist
+// with it; the token is kept nowhere. A member behind a PIN cannot be
+// switched to, and a list that would read one fails and names it.
+// +kubebuilder:validation:XValidation:rule="!has(self.members) || size(self.members) == 0 || (has(self.accounts) && self.accounts == 'managed')",message="members names managed members of the Plex Home: it needs accounts: managed"
+type PlexWatchlist struct {
+	// Accounts is whose watchlists the list follows: own (the default) is
+	// the token's account's, managed is those of the managed members of the
+	// token's Plex Home, merged into one list.
+	// +optional
+	Accounts PlexAccounts `json:"accounts,omitempty"`
+
+	// Members names the managed members whose watchlists are followed, by
+	// the name the Plex Home gives each, matched without regard to case;
+	// empty is every managed member, those the Home gains later included.
+	// A name the Home has no managed member of fails the list.
+	// +optional
+	// +listType=set
+	// +kubebuilder:validation:MaxItems=64
+	// +kubebuilder:validation:items:MinLength=1
+	// +kubebuilder:validation:items:MaxLength=128
+	Members []string `json:"members,omitempty"`
+}
 
 // TmdbList follows a TMDB list or a TMDB discover query.
 type TmdbList struct {
@@ -531,7 +569,8 @@ type ImportListSpec struct {
 	// +optional
 	Trakt *TraktList `json:"trakt,omitempty"`
 
-	// Plex follows the authenticated user's Plex watchlist.
+	// Plex follows Plex watchlists on the secretRef's token: the token's
+	// own account's, or those of the managed members of its Plex Home.
 	// +optional
 	Plex *PlexWatchlist `json:"plex,omitempty"`
 

@@ -1,0 +1,17 @@
+{
+  "id": 5400000, "name": "Owner's home", "guestUserID": null, "guestUserUUID": null, "guestEnabled": false, "subscription": true,
+  "users": [
+    { "id": 300000001, "uuid": "a1a1a1a1a1a1a1a1", "title": "Owner", "username": "owner", "email": "owner@example.com", "friendlyName": "Owner",
+      "thumb": "https://plex.tv/users/a1a1a1a1a1a1a1a1/avatar?c=1", "hasPassword": true, "restricted": false, "updatedAt": 1700000000,
+      "restrictionProfile": null, "admin": true, "guest": false, "protected": false, "subscription": { "state": "active", "type": "plexpass" } },
+    { "id": 800000002, "uuid": "b2b2b2b2b2b2b2b2", "title": "Robin", "username": "", "email": "", "friendlyName": "Robin",
+      "thumb": "https://plex.tv/users/b2b2b2b2b2b2b2b2/avatar?c=2", "hasPassword": false, "restricted": true, "updatedAt": 1798429602,
+      "restrictionProfile": null, "admin": false, "guest": false, "protected": false },
+    { "id": 800000003, "uuid": "c3c3c3c3c3c3c3c3", "title": "Sam", "username": "", "email": "", "friendlyName": "Sam",
+      "thumb": "https://plex.tv/users/c3c3c3c3c3c3c3c3/avatar?c=3", "hasPassword": false, "restricted": true, "updatedAt": 1795735585,
+      "restrictionProfile": "little_kid", "admin": false, "guest": false, "protected": false },
+    { "id": 300000004, "uuid": "d4d4d4d4d4d4d4d4", "title": "Alex", "username": "alex", "email": "alex@example.com", "friendlyName": "Alex",
+      "thumb": "https://plex.tv/users/d4d4d4d4d4d4d4d4/avatar?c=4", "hasPassword": true, "restricted": false, "updatedAt": 1791398001,
+      "restrictionProfile": null, "admin": false, "guest": false, "protected": false }
+  ]
+}

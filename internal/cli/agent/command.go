@@ -93,6 +93,9 @@ func NewCommandWith(run RunFunc) *cobra.Command {
 	fs.StringVar(&d.PlexBaseURL, "plex-base-url", cli.EnvOr(cli.EnvPlexBaseURL, ""),
 		"Plex Discover API the import lists' Plex watchlist syncs reach. Empty is Plex's own. "+
 			"Defaults to $"+cli.EnvPlexBaseURL+". Domain import.")
+	fs.StringVar(&d.PlexTVBaseURL, "plex-tv-base-url", cli.EnvOr(cli.EnvPlexTVBaseURL, ""),
+		"plex.tv, which a Plex import list of a Home's managed members asks for the members and their tokens. "+
+			"Empty is https://plex.tv. Defaults to $"+cli.EnvPlexTVBaseURL+". Domain import.")
 	fs.StringVar(&d.LLMURL, "llm-url", cli.EnvOr(cli.EnvLLMURL, ""),
 		"OpenAI-compatible server (llama-swap) a recommended collection or an llm list asks by default: its root, without /v1. "+
 			"Defaults to $"+cli.EnvLLMURL+". Domains recommend and import.")

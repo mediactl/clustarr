@@ -1557,6 +1557,39 @@ order, not the recommender's ranking. A recommended collection as a filter
 and not as members is a different design; the owner's to decide, not built.
 The rig was left as found (the library deleted, its files removed).
 
+**A Plex list may follow its Home's managed members (2026-12-30, built and
+proven on kind; not pushed, not on talos).** Owner: "Investigate, design and
+implement a method to properly retrieve managed plex user watchlists for
+importing in clustarr". Design and the probe's results:
+`docs/superpowers/specs/2026-12-30-plex-home-watchlists-design.md`. What
+was found on the owner's token, read-only: a managed member's watchlist
+answers nothing but the member's own token (the community API that reads a
+friend's says `User not found`; the friends RSS feed leaves it out), and
+plex.tv gives that token by the profile switch
+(`POST /api/v2/home/users/<uuid>/switch`), the same one each time from one
+client identifier, the owner's token untouched, the member's PIN the only
+gate. Built: `ImportList.spec.plex.{accounts: own|managed, members}`;
+`pkg/importlist/plex.Home` (the Home listed, a token asked for each managed
+member under `clustarr-watchlists`, each watchlist read, the titles merged;
+anything that stops one member fails the fetch, and a member behind a PIN
+is refused by name); `sharing.TV.Home` and `SwitchHome`; the agent's
+`--plex-tv-base-url`; the proto and the form. **Proven:** the built reader
+against the real plex.tv returned the one film a managed member of the four
+holds; the unit suites (seven faults put in the reader each failed them);
+the CRD's rules on envtest (falsified); `TestImportListPlexHomeMembersWatchlists`
+on kind with the import agent and the stub on images built from the commit's
+tree alone (the two members read, three titles counted), the rig put back
+after; the form in a browser, where a list turned back to its own account
+was refused until `shapeImportListProvider` dropped the hidden names.
+**Owed:** the push, then on talos the ImportList CRD by hand, the import
+agent (native image) for the reader and the manager and ui for the form's
+two fields, and a list declared (`plex: {accounts: managed}` on the
+`plex-token` Secret, beside `plex-watchlist`); the kind rig's importlists
+CRD already follows this change. Not built: a PIN, and which member a
+title of a merged list came from. Not this change's:
+`TestMediaFileAtEveryCapFitsTheBudget` (Movie, Series, Album over budget)
+and three guard tests fail on the tree as it stood.
+
 **A member of the owner's Plex Home with no share (2026-12-29, built,
 proven on kind and live on talos).** Owner: "Determine why new managed user
 accounts have no libraries in the Plex app" and "Why are those users not

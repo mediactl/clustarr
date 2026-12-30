@@ -50,9 +50,10 @@ type Options struct {
 	// SampleMaxBytes is the video size floor both the rescan and the import
 	// workers apply (fsops.IsSuspectedSample); 0 disables it.
 	SampleMaxBytes int64
-	// TraktBaseURL and PlexBaseURL point the list worker's providers
-	// elsewhere (--trakt-base-url, --plex-base-url).
-	TraktBaseURL, PlexBaseURL string
+	// TraktBaseURL, PlexBaseURL and PlexTVBaseURL point the list worker's
+	// providers elsewhere (--trakt-base-url, --plex-base-url,
+	// --plex-tv-base-url).
+	TraktBaseURL, PlexBaseURL, PlexTVBaseURL string
 	// LLMURL and LLMModel are an llm list's default model (--llm-url,
 	// --llm-model); empty leaves every llm list to name its own.
 	LLMURL, LLMModel string

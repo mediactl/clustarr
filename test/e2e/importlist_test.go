@@ -75,6 +75,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	catalogv1alpha1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
@@ -315,4 +316,42 @@ func TestImportListPlexWatchlistCRDAccepted(t *testing.T) {
 	require.Empty(t, live.Status.LastError, "the Plex sync reported an error")
 	require.GreaterOrEqual(t, live.Status.ItemCount, int32(1),
 		"the Plex watchlist fixture holds movies; the sync fetched nothing")
+}
+
+// TestImportListPlexHomeMembersWatchlists is a Plex list of the Home's
+// managed members (the Home watchlists design, 2026-12-30): the import
+// agent asks the stub, as plex.tv, for the Home and a token for each
+// managed member, and reads each one's watchlist with it. The recorded
+// Home (test/data/importlist/plex/home_users.json) has two managed members
+// who hold three films between them, one of them twice, and neither of
+// those is on the watchlist the list's own token answers.
+func TestImportListPlexHomeMembersWatchlists(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), scenarioTimeout)
+	defer cancel()
+	rf := newRootFolder(ctx, t, "e2e9-plexhome-rf", catalogv1alpha1.RootFolderKindMovie, "movies")
+
+	sec := &corev1.Secret{
+		ObjectMeta: metav1.ObjectMeta{Name: uniqueName("e2e9-plexhome-creds"), Namespace: Namespace},
+		StringData: map[string]string{"token": "e2e-fixture-token"},
+	}
+	require.NoError(t, k8sClient.Create(ctx, sec))
+	cleanupUnlessFailed(t, func() { _ = k8sClient.Delete(context.Background(), sec) })
+
+	il := &catalogv1alpha1.ImportList{
+		ObjectMeta: metav1.ObjectMeta{Name: uniqueName("e2e9-plexhome"), Namespace: Namespace},
+		Spec: catalogv1alpha1.ImportListSpec{
+			Kinds:        []string{"movie"},
+			AutomaticAdd: ptr.To(false),
+			SecretRef:    &corev1.LocalObjectReference{Name: sec.Name},
+			Plex:         &catalogv1alpha1.PlexWatchlist{Accounts: catalogv1alpha1.PlexAccountsManaged},
+			Defaults:     catalogv1alpha1.ListDefaults{QualityProfileRef: QualityProfileName, RootFolderRef: rf.Name},
+		},
+	}
+	require.NoError(t, k8sClient.Create(ctx, il))
+	cleanupUnlessFailed(t, func() { _ = k8sClient.Delete(context.Background(), il) })
+
+	live := waitForImportListSynced(ctx, t, il)
+	require.Empty(t, live.Status.LastError, "the sync of the Home's managed members reported an error")
+	require.EqualValues(t, 3, live.Status.ItemCount,
+		"the two managed members hold Dune (both), Paddington 2 and Coco: three titles, and none of the list's own account's")
 }

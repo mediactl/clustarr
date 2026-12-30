@@ -4624,6 +4624,8 @@ var schemaYAML = typed.YAMLObject(`types:
     - name: group
       type:
         scalar: numeric
+- name: com.github.mediactl.clustarr.api.catalog.v1alpha1.PlexAccounts
+  scalar: string
 - name: com.github.mediactl.clustarr.api.catalog.v1alpha1.PlexAgent
   scalar: string
 - name: com.github.mediactl.clustarr.api.catalog.v1alpha1.PlexCollection
@@ -5738,16 +5740,16 @@ var schemaYAML = typed.YAMLObject(`types:
         scalar: boolean
 - name: com.github.mediactl.clustarr.api.catalog.v1alpha1.PlexWatchlist
   map:
-    elementType:
-      scalar: untyped
-      list:
-        elementType:
-          namedType: __untyped_atomic_
-        elementRelationship: atomic
-      map:
-        elementType:
-          namedType: __untyped_deduced_
-        elementRelationship: separable
+    fields:
+    - name: accounts
+      type:
+        namedType: com.github.mediactl.clustarr.api.catalog.v1alpha1.PlexAccounts
+    - name: members
+      type:
+        list:
+          elementType:
+            scalar: string
+          elementRelationship: associative
 - name: com.github.mediactl.clustarr.api.catalog.v1alpha1.PreferredProtocol
   scalar: string
 - name: com.github.mediactl.clustarr.api.catalog.v1alpha1.ProfileMediaKind

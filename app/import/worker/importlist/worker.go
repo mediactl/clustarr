@@ -85,10 +85,12 @@ type Worker struct {
 	// Nil means http.DefaultClient.
 	HTTPClient *http.Client
 
-	// TraktBaseURL and PlexBaseURL override the Trakt API and Plex Discover
-	// hosts (ProviderOptions). Empty means production.
-	TraktBaseURL string
-	PlexBaseURL  string
+	// TraktBaseURL, PlexBaseURL and PlexTVBaseURL override the Trakt API,
+	// Plex Discover and plex.tv hosts (ProviderOptions). Empty means
+	// production.
+	TraktBaseURL  string
+	PlexBaseURL   string
+	PlexTVBaseURL string
 
 	// MetadataTimeout bounds one id-resolve RPC. Zero means
 	// defaultMetadataTimeout.

@@ -41,9 +41,17 @@ type TraktConfig struct {
 	Limit    int32
 }
 
-// PlexConfig configures a pkg/importlist/plex.Watchlist. It has no settings
-// of its own; credentials come from the ImportList's secretRef.
-type PlexConfig struct{}
+// PlexConfig configures a pkg/importlist/plex list: the CRD's PlexWatchlist.
+// Credentials come from the ImportList's secretRef.
+type PlexConfig struct {
+	// Managed follows the watchlists of the managed members of the token's
+	// Plex Home (pkg/importlist/plex.Home), not the token's own
+	// (plex.Watchlist).
+	Managed bool
+	// Members names the managed members followed, by the Home's name for
+	// each, matched without regard to case; empty is every one.
+	Members []string
+}
 
 // TmdbConfig configures a pkg/importlist/tmdb.List.
 type TmdbConfig struct {

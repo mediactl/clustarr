@@ -161,6 +161,8 @@ var fieldHelp = map[string]map[string]string{
 		"llm.model":                          "The model asked; blank is the import agent's default.",
 		"llm.prompt":                         "What the list is for, in a sentence or a few: \"cozy mysteries\", \"what we should watch on a family night\".",
 		"llm.url":                            "The address of the language model's API server, without /v1; blank is the import agent's default.",
+		"plex.accounts":                      "Your own watchlist, or those of your Plex Home's managed members: the profiles with no sign-in of their own.",
+		"plex.members":                       "The managed members to follow, by the name your Plex Home gives each, one per line; blank is every managed member, new ones included.",
 		"recommended.minScore":               "The lowest score a title is added at, in tenths of a point: 80 is 8.0. The recommender keeps nothing under 70.",
 		"recommended.user":                   "The person's name as a recommended collection names them: their plex.tv username, or the name the owner's Plex Home gives a member that has none.",
 		"llm.users":                          "The plex.tv usernames whose watch history the model is shown, one per line; blank is the server owner's.",
@@ -274,7 +276,8 @@ var fieldHelp = map[string]map[string]string{
 // value).
 var enumLabels = map[string]map[string]map[string]string{
 	"importlists": {
-		"arr.kind": {"radarr": "Movies", "sonarr": "Series", "lidarr": "Music", "readarr": "Books", "clustarr": "Clustarr"},
+		"arr.kind":      {"radarr": "Movies", "sonarr": "Series", "lidarr": "Music", "readarr": "Books", "clustarr": "Clustarr"},
+		"plex.accounts": {"own": "My own", "managed": "My Plex Home's managed members"},
 	},
 	"qualityprofiles": {
 		"scoreSet": {"default": "Standard", "anime-radarr": "Anime (Movies)", "anime-sonarr": "Anime (Series)"},

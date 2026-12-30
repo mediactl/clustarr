@@ -34,7 +34,7 @@ Exactly one source is set.
 | Field | Follows | Yields | Notes |
 | --- | --- | --- | --- |
 | `trakt` | A Trakt watchlist, user list, collection, or the popular or trending lists | movie, series | `listType`, with `username` and `listSlug` for a user's list. The Secret holds `clientID` and `clientSecret`. |
-| `plex` | The authenticated account's Plex watchlist | movie, series | The Secret holds `token`. |
+| `plex` | The Plex watchlist of the token's account, or of the managed members of its Plex Home | movie, series | The Secret holds `token`. See [Plex Home members](#plex-home-members). |
 | `tmdb` | A TMDB list (`listID`) or discover query (`discover`) | movie, series | |
 | `mdblist` | A list on mdblist.com (`url`) | movie, series | The Secret holds `apiKey`. |
 | `letterboxd` | A public list or watchlist on letterboxd.com (`url`) | movie | |
@@ -49,6 +49,37 @@ Exactly one source is set.
 `comic`. A source that cannot yield a kind you name is refused when you apply the resource. Only
 an `arr` list adds albums, books, audiobooks or comics: the other sources are lists of films and
 series.
+
+### Plex Home members
+
+A managed member of your Plex Home (a profile with no sign-in of its own) has a watchlist, and no
+token of its own to read it with. A Plex list that sets `accounts: managed` reads those watchlists
+on your token instead of your own:
+
+```yaml
+spec:
+  kinds: [movie, series]
+  secretRef:
+    name: plex-token            # key: token, the Home owner's
+  plex:
+    accounts: managed           # own (the default) or managed
+    members: [Robin]            # optional: only these members
+```
+
+- With no `members`, every managed member is read, including one you add to the Home later. The
+  Home's guest profile is left out unless you name it.
+- `members` names profiles as the Home shows them, in any case. A name the Home has no managed
+  member of fails the sync and says which.
+- The watchlists are merged into one list: a title two members want is added once. To give one
+  person their own root folder, quality profile or collection, make a list that names only them.
+- The import agent asks plex.tv for each member's token at every sync, the way the profile picker
+  of a Plex app does, and stores it nowhere.
+- A member behind a PIN cannot be read. A list that would read one fails and names the member:
+  take the PIN off in Plex, or name the other members in `members`.
+- A member with a Plex account of their own is not a managed member. Their watchlist is read by a
+  list on their own token.
+
+Your own watchlist stays a list of its own (`plex: {}`).
 
 ## What is added, and where
 

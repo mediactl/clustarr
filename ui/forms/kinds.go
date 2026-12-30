@@ -306,6 +306,7 @@ var kinds = []Kind{
 			}},
 			{Title: "List", Paths: []string{"kinds", "enabled", "refreshInterval", "syncLevel", "automaticAdd"}},
 			{Title: "Trakt", When: whenProvider("trakt"), Paths: []string{"trakt.listType", "trakt.username", "trakt.listSlug", "trakt.limit"}},
+			{Title: "Plex watchlist", When: whenProvider("plex"), Help: "Whose watchlists the list follows, on the token below. Your own is the token's account. Managed members are the profiles of your Plex Home that have no sign-in: the list asks plex.tv for each one's token, as the profile picker of a Plex app does, and reads them all into one list. Name members to follow only those; a member behind a PIN cannot be read.", Paths: []string{"plex.accounts", "plex.members"}},
 			{Title: "TMDB", When: whenProvider("tmdb"), Paths: []string{"tmdb.listID", "tmdb.discover"}},
 			{Title: "MDBList", When: whenProvider("mdblist"), Paths: []string{"mdblist.url"}},
 			{Title: "IMDb CSV", When: whenProvider("imdbCSV"), Paths: []string{"imdbCSV.configMapRef.name"}},
@@ -350,6 +351,7 @@ var kinds = []Kind{
 			"letterboxd.url":               whenProvider("letterboxd"),
 			"llm.prompt":                   whenProvider("llm"),
 			"recommended.user":             whenProvider("recommended"),
+			"plex.members":                 when("plex.accounts", "managed"),
 			"arr.baseURL":                  whenProvider("arr"),
 			"arr.kind":                     whenProvider("arr"),
 			"trakt.username":               when("trakt.listType", "watchlist", "list", "collection"),
@@ -374,6 +376,7 @@ var kinds = []Kind{
 		},
 		Labels: map[string]string{
 			"kinds": "Kinds", "imdbCSV.configMapRef.name": "Config map name",
+			"plex.accounts": "Whose watchlists", "plex.members": "Managed members",
 			"llm.prompt": "Prompt", "llm.users": "Plex users", "llm.freeform": "Freeform", "llm.ignoreHistory": "Ignore history",
 			"llm.limit": "Titles of each kind", "llm.url": "API server URL", "llm.model": "Model",
 			"collection.title": "Collection title", "collection.summary": "Collection summary",
@@ -845,7 +848,11 @@ func importListProvider(spec map[string]any) string {
 
 // shapeImportListProvider shapes a decoded spec to the chosen provider:
 // the others are dropped (a hidden section's stale inputs included) and
-// the chosen one exists, as the empty object Plex and StevenLu are.
+// the chosen one exists, as the empty object Plex and StevenLu are. A Plex
+// list keeps the members it names only while it follows its Home's managed
+// members: the field is hidden for a list of its own account, a hidden
+// field still posts what it held, and the CRD refuses names without
+// managed.
 func shapeImportListProvider(spec map[string]any, value string) {
 	if !slices.Contains(importListProviders, value) {
 		return
@@ -855,7 +862,12 @@ func shapeImportListProvider(spec map[string]any, value string) {
 			delete(spec, p)
 		}
 	}
-	if _, ok := spec[value].(map[string]any); !ok {
-		spec[value] = map[string]any{}
+	chosen, ok := spec[value].(map[string]any)
+	if !ok {
+		chosen = map[string]any{}
+		spec[value] = chosen
+	}
+	if value == "plex" && chosen["accounts"] != "managed" {
+		delete(chosen, "members")
 	}
 }

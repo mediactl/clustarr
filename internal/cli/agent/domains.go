@@ -62,7 +62,7 @@ var domains = map[string]registerFunc{
 	"import": func(ctx context.Context, mgr ctrl.Manager, bus events.Bus, o Options) (catalogagent.Registration, error) {
 		return importagent.Register(ctx, mgr, bus, importagent.Options{
 			Options: o.Options, DataDir: o.DataDir,
-			SampleMaxBytes: o.SampleMaxBytes, TraktBaseURL: o.TraktBaseURL, PlexBaseURL: o.PlexBaseURL,
+			SampleMaxBytes: o.SampleMaxBytes, TraktBaseURL: o.TraktBaseURL, PlexBaseURL: o.PlexBaseURL, PlexTVBaseURL: o.PlexTVBaseURL,
 			LLMURL: o.LLMURL, LLMModel: o.LLMModel,
 		})
 	},
@@ -120,6 +120,7 @@ var domainFlags = map[string][]string{
 	"sample-max-bytes":      {"import"},
 	"trakt-base-url":        {"import"},
 	"plex-base-url":         {"import"},
+	"plex-tv-base-url":      {"import"},
 	"index-path":            {"index"},
 	"index-dsn":             {"index"},
 	"facade-bind-address":   {"index"},

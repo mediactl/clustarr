@@ -45,6 +45,7 @@ var (
 		catalogv1.TraktListTypeWatchlist, catalogv1.TraktListTypeList, catalogv1.TraktListTypeCollection,
 		catalogv1.TraktListTypePopular, catalogv1.TraktListTypeTrending)
 	_ = enum[catalogv1.CustomListFormat, pb.CustomListFormat](catalogv1.CustomListFormatJSON, catalogv1.CustomListFormatRSS)
+	_ = enum[catalogv1.PlexAccounts, pb.PlexAccounts](catalogv1.PlexAccountsOwn, catalogv1.PlexAccountsManaged)
 	_ = enum[catalogv1.DeviceAuthState, pb.DeviceAuthState](
 		catalogv1.DeviceAuthStateNone, catalogv1.DeviceAuthStatePending, catalogv1.DeviceAuthStateAuthorized, catalogv1.DeviceAuthStateExpired)
 	_ = enum[catalogv1.ExclusionKind, pb.ExclusionKind](

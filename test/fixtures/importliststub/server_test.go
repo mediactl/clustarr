@@ -126,6 +126,37 @@ func TestPlexWatchlistMoviesAndShows(t *testing.T) {
 	require.Len(t, items, 1)
 }
 
+// TestPlexHomeMembersWatchlists drives the fixture with the real
+// pkg/importlist/plex.Home: the Home's two managed members are switched to
+// and read, the film both hold is listed once, and the owner's own
+// watchlist and the member with an account of their own are left alone.
+func TestPlexHomeMembersWatchlists(t *testing.T) {
+	srv := httptest.NewServer(NewHandler(recordedDir, discardLogger()))
+	defer srv.Close()
+	home := func(kind commonv1.MediaKind, members ...string) []string {
+		t.Helper()
+		l, err := plex.NewHome("plex-home", kind, importlist.PlexConfig{Managed: true, Members: members}, "tok",
+			plex.WithBaseURL(srv.URL), plex.WithTVBaseURL(srv.URL))
+		require.NoError(t, err)
+		items, err := l.Fetch(t.Context())
+		require.NoError(t, err)
+		var titles []string
+		for _, it := range items {
+			titles = append(titles, it.Title)
+		}
+		return titles
+	}
+	require.Equal(t, []string{"Dune", "Paddington 2", "Coco"}, home(commonv1.MediaKindMovie))
+	require.Equal(t, []string{"Bluey"}, home(commonv1.MediaKindSeries), "a member with no show watchlisted answers none")
+	require.Equal(t, []string{"Dune", "Coco"}, home(commonv1.MediaKindMovie, "sam"))
+
+	l, err := plex.NewHome("plex-home", commonv1.MediaKindMovie, importlist.PlexConfig{Managed: true, Members: []string{"Alex"}}, "tok",
+		plex.WithBaseURL(srv.URL), plex.WithTVBaseURL(srv.URL))
+	require.NoError(t, err)
+	_, err = l.Fetch(t.Context())
+	require.ErrorIs(t, err, plex.ErrNotManaged)
+}
+
 // TestMdblist drives the fixture with the real pkg/importlist/mdblist.List,
 // including its mediatype filter -- proving a movie-kind List sees only
 // "The Matrix" and a series-kind List sees only "Breaking Bad" from the

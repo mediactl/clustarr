@@ -113,7 +113,25 @@ message TraktList {
   int32 limit = 4;
 }
 
-message PlexWatchlist {}
+// PlexAccounts says whose watchlists a Plex list follows.
+enum PlexAccounts {
+  PLEX_ACCOUNTS_UNSPECIFIED = 0;
+  // own is the watchlist of the account the list's token is.
+  PLEX_ACCOUNTS_OWN = 1;
+  // managed is the watchlists of the managed members of the token's Plex
+  // Home.
+  PLEX_ACCOUNTS_MANAGED = 2;
+}
+
+// PlexWatchlist follows Plex watchlists on the list's token: the token's
+// own account's, or those of the managed members of its Plex Home.
+message PlexWatchlist {
+  // accounts is whose watchlists the list follows; unset is own.
+  PlexAccounts accounts = 1;
+  // members names the managed members followed, by the name the Plex Home
+  // gives each; empty is every managed member.
+  repeated string members = 2;
+}
 
 message TmdbList {
   optional string list_id = 1;

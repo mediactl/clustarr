@@ -103,6 +103,11 @@ type ProviderOptions struct {
 	// production service.
 	PlexBaseURL string
 
+	// PlexTVBaseURL overrides plex.tv's base URL, which a Plex list of a
+	// Home's managed members asks for the members and their tokens. Empty
+	// means plex.tv.
+	PlexTVBaseURL string
+
 	// LetterboxdLimiter paces a Letterboxd list's requests; LetterboxdStore
 	// keeps what its films' pages said between syncs. Either may be nil.
 	LetterboxdLimiter letterboxd.Limiter
@@ -203,6 +208,19 @@ func BuildProvider(
 		plexOpts := []plex.Option{plex.WithHTTPClient(httpClient)}
 		if opts.PlexBaseURL != "" {
 			plexOpts = append(plexOpts, plex.WithBaseURL(opts.PlexBaseURL))
+		}
+		if spec.Plex.Accounts == catalogv1alpha1.PlexAccountsManaged {
+			// The token is the Home's administrator's; each member's own is
+			// asked of plex.tv at the fetch and kept nowhere.
+			if opts.PlexTVBaseURL != "" {
+				plexOpts = append(plexOpts, plex.WithTVBaseURL(opts.PlexTVBaseURL))
+			}
+			cfg := pkgimportlist.PlexConfig{Managed: true, Members: spec.Plex.Members}
+			home, err := plex.NewHome(name, kind, cfg, token, plexOpts...)
+			if err != nil {
+				return nil, wrapUnsupportedKind(err, plex.ErrUnsupportedKind)
+			}
+			return home, nil
 		}
 		list, err := plex.New(name, kind, token, clientID, plexOpts...)
 		if err != nil {

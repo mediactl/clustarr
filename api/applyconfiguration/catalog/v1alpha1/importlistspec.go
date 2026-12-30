@@ -50,8 +50,9 @@ type ImportListSpecApplyConfiguration struct {
 	SecretRef *corev1.LocalObjectReference `json:"secretRef,omitempty"`
 	// Trakt follows a list on Trakt.
 	Trakt *TraktListApplyConfiguration `json:"trakt,omitempty"`
-	// Plex follows the authenticated user's Plex watchlist.
-	Plex *catalogv1alpha1.PlexWatchlist `json:"plex,omitempty"`
+	// Plex follows Plex watchlists on the secretRef's token: the token's
+	// own account's, or those of the managed members of its Plex Home.
+	Plex *PlexWatchlistApplyConfiguration `json:"plex,omitempty"`
 	// Tmdb follows a TMDB list or discover query.
 	Tmdb *TmdbListApplyConfiguration `json:"tmdb,omitempty"`
 	// Mdblist follows a list hosted on mdblist.com.
@@ -149,8 +150,8 @@ func (b *ImportListSpecApplyConfiguration) WithTrakt(value *TraktListApplyConfig
 // WithPlex sets the Plex field in the declarative configuration to the given value
 // and returns the receiver, so that objects can be built by chaining "With" function invocations.
 // If called multiple times, the Plex field is set to the value of the last call.
-func (b *ImportListSpecApplyConfiguration) WithPlex(value catalogv1alpha1.PlexWatchlist) *ImportListSpecApplyConfiguration {
-	b.Plex = &value
+func (b *ImportListSpecApplyConfiguration) WithPlex(value *PlexWatchlistApplyConfiguration) *ImportListSpecApplyConfiguration {
+	b.Plex = value
 	return b
 }
 

@@ -15,8 +15,9 @@ You should have received a copy of the GNU General Public License
 along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-// Package plex is a pkg/importlist provider for the authenticated user's
-// Plex Discover watchlist.
+// Package plex is a pkg/importlist provider for Plex Discover watchlists:
+// the authenticated user's (Watchlist), and those of the managed members of
+// the user's Plex Home (Home).
 package plex
 
 import (
@@ -49,13 +50,18 @@ var ErrUnsupportedKind = errors.New("importlist/plex: kind must be movie or seri
 type Option func(*options)
 
 type options struct {
-	baseURL  string
-	client   *http.Client
-	pageSize int32
+	baseURL   string
+	tvBaseURL string
+	client    *http.Client
+	pageSize  int32
 }
 
 // WithBaseURL overrides the Plex Discover base URL, for tests.
 func WithBaseURL(u string) Option { return func(o *options) { o.baseURL = u } }
+
+// WithTVBaseURL overrides plex.tv's base URL, which a Home asks for its
+// members and their tokens, for tests.
+func WithTVBaseURL(u string) Option { return func(o *options) { o.tvBaseURL = u } }
 
 // WithHTTPClient overrides the *http.Client used for requests.
 func WithHTTPClient(c *http.Client) Option { return func(o *options) { o.client = c } }

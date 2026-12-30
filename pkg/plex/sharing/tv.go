@@ -352,32 +352,57 @@ func (c *TV) ListUsers(ctx context.Context) ([]User, error) {
 // HomeMember is a member of the owner's Plex Home, as the Home lists it.
 type HomeMember struct {
 	ID int64
+	// UUID is the member's other id at plex.tv, the one a profile switch
+	// is asked by (SwitchHome).
+	UUID string
 	// Title is the name the Home gives the member; a managed member has
 	// no Username and no Email.
 	Title, Username, Email, Thumb string
 	// Admin is the Home's owner.
 	Admin bool
+	// Managed is a member the Home's owner made, with no sign-in of its
+	// own (plex.tv's "restricted"). Guest is the Home's guest profile,
+	// which is managed and is no person.
+	Managed, Guest bool
+	// Protected is a member behind a PIN: a profile switch to it needs the
+	// PIN.
+	Protected bool
 }
 
 // ListHome is GET /api/v2/home/users: every member of the owner's Plex
 // Home, the owner among them. An account with no Home is no member: a 4xx
 // that says the request is not one plex.tv answers reads as none.
 func (c *TV) ListHome(ctx context.Context) ([]HomeMember, error) {
-	body, err := c.do(ctx, http.MethodGet, "/api/v2/home/users", nil, nil, "application/json")
+	out, err := c.Home(ctx)
 	if err != nil {
 		if Refused(err) || errors.Is(err, ErrNotFound) {
 			return nil, nil
 		}
 		return nil, err
 	}
+	return out, nil
+}
+
+// Home is ListHome that keeps plex.tv's refusal: a caller for whom "no
+// Home" and "not answered" must not read alike (a watchlist that reads as
+// empty is one every title fell off).
+func (c *TV) Home(ctx context.Context) ([]HomeMember, error) {
+	body, err := c.do(ctx, http.MethodGet, "/api/v2/home/users", nil, nil, "application/json")
+	if err != nil {
+		return nil, err
+	}
 	var in struct {
 		Users []struct {
-			ID       int64  `json:"id"`
-			Title    string `json:"title"`
-			Username string `json:"username"`
-			Email    string `json:"email"`
-			Thumb    string `json:"thumb"`
-			Admin    bool   `json:"admin"`
+			ID         int64  `json:"id"`
+			UUID       string `json:"uuid"`
+			Title      string `json:"title"`
+			Username   string `json:"username"`
+			Email      string `json:"email"`
+			Thumb      string `json:"thumb"`
+			Admin      bool   `json:"admin"`
+			Restricted bool   `json:"restricted"`
+			Guest      bool   `json:"guest"`
+			Protected  bool   `json:"protected"`
 		} `json:"users"`
 	}
 	if err := json.Unmarshal(body, &in); err != nil {
@@ -385,9 +410,43 @@ func (c *TV) ListHome(ctx context.Context) ([]HomeMember, error) {
 	}
 	out := make([]HomeMember, 0, len(in.Users))
 	for _, u := range in.Users {
-		out = append(out, HomeMember{ID: u.ID, Title: u.Title, Username: u.Username, Email: u.Email, Thumb: u.Thumb, Admin: u.Admin})
+		out = append(out, HomeMember{
+			ID: u.ID, UUID: u.UUID, Title: u.Title, Username: u.Username, Email: u.Email, Thumb: u.Thumb,
+			Admin: u.Admin, Managed: u.Restricted, Guest: u.Guest, Protected: u.Protected,
+		})
 	}
 	return out, nil
+}
+
+// SwitchHome is POST /api/v2/home/users/<uuid>/switch: the token plex.tv
+// gives one member of a Home for another, the call a Plex app's profile
+// picker makes. The token is the member's on this TV's ClientID: asked
+// again from the same ClientID, plex.tv answers the same one, and the
+// asking token stays good (plex.tv, 2026-12-30). A managed member has no
+// other token, and nothing else reads what Plex keeps for it alone (its
+// watchlist). The member's PIN is the one gate: plex.tv answers any member
+// of the Home, managed ones too, and not only its administrator. It
+// answers 404 for a uuid the Home has none of, 400 with no
+// X-Plex-Client-Identifier and 401 for a token it does not know.
+func (c *TV) SwitchHome(ctx context.Context, uuid string) (string, error) {
+	if uuid == "" {
+		return "", errors.New("plex.tv: a profile switch needs the member's uuid")
+	}
+	body, err := c.do(ctx, http.MethodPost, "/api/v2/home/users/"+url.PathEscape(uuid)+"/switch", nil, nil, "application/json")
+	if err != nil {
+		return "", err
+	}
+	var out struct {
+		UUID      string `json:"uuid"`
+		AuthToken string `json:"authToken"`
+	}
+	if err := json.Unmarshal(body, &out); err != nil {
+		return "", fmt.Errorf("plex.tv: decode the profile switch: %w", err)
+	}
+	if out.AuthToken == "" || out.UUID != uuid {
+		return "", errors.New("plex.tv: the profile switch answered no token for the member asked")
+	}
+	return out.AuthToken, nil
 }
 
 // ListPendingInvites is GET /api/invites/requested: the invites the owner

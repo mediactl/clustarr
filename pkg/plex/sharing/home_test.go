@@ -60,9 +60,69 @@ func TestTheHomesMembersAreReadFromItsOwnList(t *testing.T) {
 	got, err := tv.ListHome(t.Context())
 	require.NoError(t, err)
 	require.Len(t, got, 3)
-	assert.Equal(t, sharing.HomeMember{ID: 300000001, Title: "Owner", Username: "owner", Email: "owner@example.com", Thumb: "https://plex.tv/users/aaaaaaaaaaaaaaaa/avatar?c=1", Admin: true}, got[0])
-	assert.Equal(t, sharing.HomeMember{ID: 900000003, Title: "Guest", Thumb: "https://plex.tv/users/cccccccccccccccc/avatar?c=3"}, got[2],
+	assert.Equal(t, sharing.HomeMember{ID: 300000001, UUID: "aaaaaaaaaaaaaaaa", Title: "Owner", Username: "owner", Email: "owner@example.com", Thumb: "https://plex.tv/users/aaaaaaaaaaaaaaaa/avatar?c=1", Admin: true}, got[0])
+	assert.Equal(t, sharing.HomeMember{ID: 900000003, UUID: "cccccccccccccccc", Title: "Guest", Thumb: "https://plex.tv/users/cccccccccccccccc/avatar?c=3", Managed: true}, got[2],
 		"a managed member has a name and neither a username nor an email")
+}
+
+// Home is the same list for a caller that must tell "no Home" from "not
+// answered": every refusal is its error, where ListHome reads some as none.
+func TestHomeKeepsEveryRefusalThatListHomeReadsAsNoMembers(t *testing.T) {
+	for _, code := range []int{http.StatusNotFound, http.StatusBadRequest, http.StatusForbidden, http.StatusUnauthorized, http.StatusBadGateway} {
+		tv := tvOf(t, func(w http.ResponseWriter, _ *http.Request) { http.Error(w, `{"errors":[]}`, code) })
+		_, err := tv.Home(t.Context())
+		require.Error(t, err, "%d", code)
+	}
+}
+
+// switchWire is POST /api/v2/home/users/<uuid>/switch as plex.tv answered
+// the Home's administrator for a managed member (talos, 2026-12-30: 201,
+// the member's whole account; the ids, names and token are changed and the
+// fields nothing reads left out).
+const switchWire = `{"id":800000002,"uuid":"bbbbbbbbbbbbbbbb","username":"","title":"Kid","email":"","friendlyName":"Kid","hasPassword":false,` +
+	`"authToken":"member-token-0000001","home":true,"homeAdmin":false,"homeSize":3,"restricted":true,"restrictionProfile":"little_kid","protected":false,"guest":false}`
+
+func TestAProfileSwitchAnswersTheMembersTokenAsTheAdministratorAsks(t *testing.T) {
+	var asked []string
+	tv := tvOf(t, func(w http.ResponseWriter, r *http.Request) {
+		asked = append(asked, r.Method+" "+r.URL.Path+" "+r.Header.Get("X-Plex-Token")+" "+r.Header.Get("X-Plex-Client-Identifier"))
+		if r.Method != http.MethodPost || r.URL.Path != "/api/v2/home/users/bbbbbbbbbbbbbbbb/switch" {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusCreated)
+		_, _ = io.WriteString(w, switchWire)
+	})
+	tv.ClientID = "a-device"
+	token, err := tv.SwitchHome(t.Context(), "bbbbbbbbbbbbbbbb")
+	require.NoError(t, err)
+	assert.Equal(t, "member-token-0000001", token)
+	assert.Equal(t, []string{"POST /api/v2/home/users/bbbbbbbbbbbbbbbb/switch t a-device"}, asked,
+		"asked on the administrator's token, under the identifier the member's token is then kept by")
+
+	// An answer for another member, or one with no token, is no token.
+	_, err = tv.SwitchHome(t.Context(), "cccccccccccccccc")
+	require.Error(t, err)
+	_, err = tv.SwitchHome(t.Context(), "")
+	require.Error(t, err, "no member asked for")
+}
+
+func TestAProfileSwitchPlexRefusesIsAnError(t *testing.T) {
+	for _, code := range []int{http.StatusUnauthorized, http.StatusForbidden, http.StatusBadGateway} {
+		tv := tvOf(t, func(w http.ResponseWriter, _ *http.Request) {
+			http.Error(w, `{"errors":[{"code":1041,"message":"x"}]}`, code)
+		})
+		token, err := tv.SwitchHome(t.Context(), "bbbbbbbbbbbbbbbb")
+		require.Error(t, err, "%d", code)
+		assert.Empty(t, token)
+	}
+	tv := tvOf(t, func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusCreated)
+		_, _ = io.WriteString(w, `{"id":800000002,"uuid":"bbbbbbbbbbbbbbbb"}`)
+	})
+	_, err := tv.SwitchHome(t.Context(), "bbbbbbbbbbbbbbbb")
+	require.Error(t, err, "an answer with no token")
 }
 
 func TestAnAccountWithNoHomeHasNoMembersAndPlexNotAnsweringIsAnError(t *testing.T) {
