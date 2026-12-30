@@ -209,13 +209,28 @@ type PlexMember struct {
 	Name string `json:"name"`
 }
 
+// PlexSmart keeps a collection of listed members in Plex as a smart
+// collection whose filter names exactly those items (the personal
+// collections design, 2026-12-30, §4.4): Plex orders it by spec.sort.
+type PlexSmart struct {
+	// Unwatched shows whoever looks only what they have not watched: a
+	// film not played through, a series with an episode left.
+	// +optional
+	Unwatched bool `json:"unwatched,omitempty"`
+}
+
 // PlexMembers are a normal collection's members. An object, so that a
 // selector can join Items later (the design's computed collections).
+// +kubebuilder:validation:XValidation:rule="!has(self.smart) || size(self.items) <= 200",message="a smart collection of members names at most 200"
 type PlexMembers struct {
 	// +listType=atomic
 	// +kubebuilder:validation:MinItems=1
 	// +kubebuilder:validation:MaxItems=1000
 	Items []PlexMember `json:"items"`
+
+	// Smart keeps the members in Plex as a smart collection of them.
+	// +optional
+	Smart *PlexSmart `json:"smart,omitempty"`
 }
 
 // PlexTMDBCollection makes the collection a TMDB collection's: its members
@@ -304,6 +319,13 @@ type PlexRecommended struct {
 	// +optional
 	// +kubebuilder:validation:MaxLength=256
 	Model string `json:"model,omitempty"`
+
+	// Smart has the manager keep each collection it makes of this one, and
+	// their rows, as smart collections of their members (members.smart),
+	// ordered by spec.sort. A title for everyone then needs no "{name}",
+	// and the rows' titles name nobody.
+	// +optional
+	Smart *PlexSmart `json:"smart,omitempty"`
 }
 
 // PlexImage is an image cluster-plex fetches and uploads to Plex: https
@@ -338,8 +360,11 @@ type PlexVisibility struct {
 // +kubebuilder:validation:XValidation:rule="!has(self.tmdbCollection) || self.itemType == 'movie'",message="a TMDB collection holds movies"
 // +kubebuilder:validation:XValidation:rule="!has(self.recommended) || self.itemType in ['movie', 'show']",message="a recommended collection holds movies or shows"
 // +kubebuilder:validation:XValidation:rule="has(self.title) || has(self.tmdbCollection)",message="title is required, except on a TMDB collection, which takes TMDB's"
-// +kubebuilder:validation:XValidation:rule="(!has(self.sort) && !has(self.limit)) || has(self.filter)",message="sort and limit belong to a smart collection"
-// +kubebuilder:validation:XValidation:rule="!has(self.settings) || !has(self.settings.order) || !has(self.filter)",message="settings.order belongs to a normal or TMDB collection; a smart one is ordered by its sort"
+// +kubebuilder:validation:XValidation:rule="!has(self.limit) || has(self.filter)",message="limit belongs to a smart collection's filter"
+// +kubebuilder:validation:XValidation:rule="!has(self.sort) || has(self.filter) || (has(self.members) && has(self.members.smart)) || (has(self.recommended) && has(self.recommended.smart))",message="sort belongs to a smart collection: a filter, members.smart or recommended.smart"
+// +kubebuilder:validation:XValidation:rule="!has(self.settings) || !has(self.settings.order) || (!has(self.filter) && !(has(self.members) && has(self.members.smart)) && !(has(self.recommended) && has(self.recommended.smart)))",message="settings.order belongs to a normal or TMDB collection; a smart one is ordered by its sort"
+// +kubebuilder:validation:XValidation:rule="!has(self.recommended) || !has(self.topics)",message="a recommended collection is chosen for its person and carries no topics"
+// +kubebuilder:validation:XValidation:rule="!has(self.recommended) || !has(self.recommended.everyone) || !self.recommended.everyone || has(self.recommended.smart) || (has(self.title) && self.title.contains('{name}'))",message="a collection for everyone whose title has no {name} must be smart: two normal collections of one title are one in Plex"
 // +kubebuilder:validation:XValidation:rule="!has(self.members) || self.members.items.all(m, m.kind == (self.itemType == 'movie' ? 'Movie' : 'Series'))",message="a movie collection's members are Movies, a show collection's Series"
 type PlexCollectionSpec struct {
 	// Library is the Plex library section, by title.
@@ -428,6 +453,18 @@ type PlexCollectionSpec struct {
 	// +kubebuilder:validation:items:MaxLength=128
 	// +kubebuilder:validation:items:Pattern=`^[^,|=]+$`
 	Labels []string `json:"labels,omitempty"`
+
+	// Topics say what the collection is about ("westerns", "horror"):
+	// cluster-plex labels it Clustarr-topic-<slug> for each, and a person
+	// whose profile avoids one is not shown it. Not on a recommended
+	// collection.
+	// +optional
+	// +listType=set
+	// +kubebuilder:validation:MaxItems=16
+	// +kubebuilder:validation:items:MinLength=1
+	// +kubebuilder:validation:items:MaxLength=64
+	// +kubebuilder:validation:items:Pattern=`^[^,|=]*[\p{L}\p{N}][^,|=]*$`
+	Topics []string `json:"topics,omitempty"`
 }
 
 // PlexRecommendedRow is one of a recommended collection's rows beside the
@@ -467,6 +504,50 @@ type PlexRecommendedStatus struct {
 	// +listType=atomic
 	// +kubebuilder:validation:MaxItems=10
 	Rows []PlexRecommendedRow `json:"rows,omitempty"`
+
+	// People are the people it is for, listed or waiting.
+	// +optional
+	// +listType=atomic
+	// +kubebuilder:validation:MaxItems=100
+	People []PlexRecommendedPerson `json:"people,omitempty"`
+}
+
+// PlexRecommendedPersonState says whether a person has their collection.
+// +kubebuilder:validation:Enum=Listed;Waiting
+type PlexRecommendedPersonState string
+
+const (
+	PlexRecommendedListed  PlexRecommendedPersonState = "Listed"
+	PlexRecommendedWaiting PlexRecommendedPersonState = "Waiting"
+)
+
+// PlexRecommendedPerson is one person a recommended collection is for, and
+// why they have a list or are waiting (the personal collections design,
+// §4.1). The manager's, under catalog-recommend-people.
+type PlexRecommendedPerson struct {
+	// Name is the person as a recommended collection names them
+	// (recommend.PersonName).
+	// +kubebuilder:validation:MaxLength=128
+	Name    string                     `json:"name"`
+	Account int64                      `json:"account"`
+	State   PlexRecommendedPersonState `json:"state"`
+	// Evidence is how many titles of the library, of the item type, they
+	// played, finished, rated, marked, are part way through or want.
+	// +optional
+	Evidence int32 `json:"evidence,omitempty"`
+	// Liked says a declared like of theirs matches recommend.MinLiked
+	// titles of the library or more.
+	// +optional
+	Liked bool `json:"liked,omitempty"`
+	// Picks is how many titles their collection holds; under
+	// recommend.MinRowPicks it holds none.
+	// +optional
+	Picks int32 `json:"picks,omitempty"`
+	// Collection is the PlexCollection made for them by a declaration for
+	// everyone; empty while they wait, and on a collection that names them.
+	// +optional
+	// +kubebuilder:validation:MaxLength=253
+	Collection string `json:"collection,omitempty"`
 }
 
 // PlexImageStatus is the image cluster-plex last uploaded.
@@ -520,12 +601,12 @@ type PlexCollectionStatus struct {
 	// +optional
 	LastSyncedAt *metav1.Time `json:"lastSyncedAt,omitempty"`
 
-	// Labels are the labels cluster-plex keeps on the collection in Plex,
-	// those spec.labels listed at its last sync: one it no longer lists is
-	// taken off.
+	// Labels are the labels cluster-plex keeps on the collection in Plex:
+	// spec.labels and the topic labels (Clustarr-topic-<slug>) at its last
+	// sync; one it no longer lists is taken off.
 	// +optional
 	// +listType=set
-	// +kubebuilder:validation:MaxItems=8
+	// +kubebuilder:validation:MaxItems=24
 	// +kubebuilder:validation:items:MaxLength=128
 	Labels []string `json:"labels,omitempty"`
 

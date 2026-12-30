@@ -351,10 +351,14 @@ func ForKind(kind schema.GroupVersionKind) interface{} {
 		return &catalogv1alpha1.PlexMemberApplyConfiguration{}
 	case v1alpha1.SchemeGroupVersion.WithKind("PlexMembers"):
 		return &catalogv1alpha1.PlexMembersApplyConfiguration{}
+	case v1alpha1.SchemeGroupVersion.WithKind("PlexPersonProfile"):
+		return &catalogv1alpha1.PlexPersonProfileApplyConfiguration{}
 	case v1alpha1.SchemeGroupVersion.WithKind("PlexProviderStatus"):
 		return &catalogv1alpha1.PlexProviderStatusApplyConfiguration{}
 	case v1alpha1.SchemeGroupVersion.WithKind("PlexRecommended"):
 		return &catalogv1alpha1.PlexRecommendedApplyConfiguration{}
+	case v1alpha1.SchemeGroupVersion.WithKind("PlexRecommendedPerson"):
+		return &catalogv1alpha1.PlexRecommendedPersonApplyConfiguration{}
 	case v1alpha1.SchemeGroupVersion.WithKind("PlexRecommendedRow"):
 		return &catalogv1alpha1.PlexRecommendedRowApplyConfiguration{}
 	case v1alpha1.SchemeGroupVersion.WithKind("PlexRecommendedStatus"):
@@ -381,6 +385,8 @@ func ForKind(kind schema.GroupVersionKind) interface{} {
 		return &catalogv1alpha1.PlexSharingSpecApplyConfiguration{}
 	case v1alpha1.SchemeGroupVersion.WithKind("PlexSharingStatus"):
 		return &catalogv1alpha1.PlexSharingStatusApplyConfiguration{}
+	case v1alpha1.SchemeGroupVersion.WithKind("PlexSmart"):
+		return &catalogv1alpha1.PlexSmartApplyConfiguration{}
 	case v1alpha1.SchemeGroupVersion.WithKind("PlexSort"):
 		return &catalogv1alpha1.PlexSortApplyConfiguration{}
 	case v1alpha1.SchemeGroupVersion.WithKind("PlexTMDBCollection"):

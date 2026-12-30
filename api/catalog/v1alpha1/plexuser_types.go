@@ -228,6 +228,56 @@ type PlexUserSpec struct {
 	// +optional
 	// +kubebuilder:validation:Minimum=0
 	OPDSGeneration int64 `json:"opdsGeneration,omitempty"`
+
+	// Profile is what the person declares about themselves for the
+	// recommender.
+	// +optional
+	Profile *PlexPersonProfile `json:"profile,omitempty"`
+}
+
+// PlexPersonProfile is what a person declares about themselves for the
+// recommender (the personal collections design, 2026-12-30, §4.3). It is
+// never logged, never a metric label, and leaves the cluster nowhere.
+type PlexPersonProfile struct {
+	// BirthYear lifts titles of their younger years a little.
+	// +optional
+	// +kubebuilder:validation:Minimum=1900
+	// +kubebuilder:validation:Maximum=2100
+	BirthYear int32 `json:"birthYear,omitempty"`
+	// Sex, Region and Politics are context the model reads. They rule
+	// nothing out and hide nothing.
+	// +optional
+	// +kubebuilder:validation:MaxLength=64
+	Sex string `json:"sex,omitempty"`
+	// +optional
+	// +kubebuilder:validation:MaxLength=128
+	Region string `json:"region,omitempty"`
+	// +optional
+	// +kubebuilder:validation:MaxLength=128
+	Politics string `json:"politics,omitempty"`
+	// Likes are topics they are for: a lift in the score, evidence for a
+	// library whose titles match, and what the model reads.
+	// +optional
+	// +listType=set
+	// +kubebuilder:validation:MaxItems=32
+	// +kubebuilder:validation:items:MinLength=1
+	// +kubebuilder:validation:items:MaxLength=64
+	// +kubebuilder:validation:items:Pattern=`^[^,|=]*[\p{L}\p{N}][^,|=]*$`
+	Likes []string `json:"likes,omitempty"`
+	// Avoids are topics never recommended to them; a collection of a topic
+	// they avoid is hidden from them (not from the owner, nor from a member
+	// under a Plex restriction profile).
+	// +optional
+	// +listType=set
+	// +kubebuilder:validation:MaxItems=32
+	// +kubebuilder:validation:items:MinLength=1
+	// +kubebuilder:validation:items:MaxLength=64
+	// +kubebuilder:validation:items:Pattern=`^[^,|=]*[\p{L}\p{N}][^,|=]*$`
+	Avoids []string `json:"avoids,omitempty"`
+	// Notes are free text the model reads.
+	// +optional
+	// +kubebuilder:validation:MaxLength=1000
+	Notes string `json:"notes,omitempty"`
 }
 
 // PlexUserLibrary is a library a share holds, with the content ratings the
@@ -297,6 +347,14 @@ type PlexUserStatus struct {
 	// +kubebuilder:validation:MaxItems=64
 	// +kubebuilder:validation:items:MaxLength=128
 	ExcludedLabels []string `json:"excludedLabels,omitempty"`
+
+	// ShareHash is the digest of what an invite, or a Home member's share,
+	// is sent for (account, home, share, expires, invite) at the last
+	// sync: a new generation with the same digest (a profile, admin or
+	// OPDS edit) sends nothing again.
+	// +optional
+	// +kubebuilder:validation:MaxLength=64
+	ShareHash string `json:"shareHash,omitempty"`
 
 	// Observed is the share as Plex holds it after the last sync.
 	// +optional

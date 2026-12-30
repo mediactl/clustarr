@@ -73,6 +73,11 @@ type PlexCollectionSpecApplyConfiguration struct {
 	// by them. cluster-plex adds the labels listed and removes one it
 	// added that is no longer listed; a label put on in Plex stays.
 	Labels []string `json:"labels,omitempty"`
+	// Topics say what the collection is about ("westerns", "horror"):
+	// cluster-plex labels it Clustarr-topic-<slug> for each, and a person
+	// whose profile avoids one is not shown it. Not on a recommended
+	// collection.
+	Topics []string `json:"topics,omitempty"`
 }
 
 // PlexCollectionSpecApplyConfiguration constructs a declarative configuration of the PlexCollectionSpec type for use with
@@ -215,6 +220,16 @@ func (b *PlexCollectionSpecApplyConfiguration) WithVisibility(value *PlexVisibil
 func (b *PlexCollectionSpecApplyConfiguration) WithLabels(values ...string) *PlexCollectionSpecApplyConfiguration {
 	for i := range values {
 		b.Labels = append(b.Labels, values[i])
+	}
+	return b
+}
+
+// WithTopics adds the given value to the Topics field in the declarative configuration
+// and returns the receiver, so that objects can be build by chaining "With" function invocations.
+// If called multiple times, values provided by each call will be appended to the Topics field.
+func (b *PlexCollectionSpecApplyConfiguration) WithTopics(values ...string) *PlexCollectionSpecApplyConfiguration {
+	for i := range values {
+		b.Topics = append(b.Topics, values[i])
 	}
 	return b
 }

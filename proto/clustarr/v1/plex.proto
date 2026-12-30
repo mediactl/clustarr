@@ -173,6 +173,9 @@ message PlexCollection {
   // lists the ratings they may play is shown only collections that carry
   // one of them. Not on the editor's form: its update leaves it.
   optional string content_rating = 18;
+  // topics say what the collection is about; cluster-plex labels it for
+  // each. Not on a recommended collection.
+  repeated string topics = 19;
   // summary and sort_title, when set, are kept in Plex as set, an empty
   // one too; unset leaves Plex's own.
   optional string summary = 10;
@@ -225,8 +228,14 @@ message PlexMember {
   string name = 2;
 }
 
+// PlexSmart keeps listed members in Plex as a smart collection of them.
+message PlexSmart {
+  bool unwatched = 1;
+}
+
 message PlexMembers {
   repeated PlexMember items = 1;
+  PlexSmart smart = 2;
 }
 
 message PlexTmdbCollection {
@@ -254,6 +263,9 @@ message PlexRecommended {
   // person, from their own history. Not with users. Not on the editor's
   // form: its update leaves it.
   bool everyone = 7;
+  // smart has each collection made of this one kept as a smart collection
+  // of its members.
+  PlexSmart smart = 8;
 }
 
 // PlexRecommendedRow is one of a recommended collection's rows beside the
@@ -271,6 +283,30 @@ message PlexRecommendedRow {
 // PlexRecommendedState is the manager's: the rows beside the collection.
 message PlexRecommendedState {
   repeated PlexRecommendedRow rows = 1;
+  repeated PlexRecommendedPerson people = 2;
+}
+
+// PlexRecommendedPerson is one person a recommended collection is for.
+message PlexRecommendedPerson {
+  string name = 1;
+  int64 account = 2;
+  string state = 3;
+  int32 evidence = 4;
+  bool liked = 5;
+  int32 picks = 6;
+  string collection = 7;
+}
+
+// PlexPersonProfile is what a person declares about themselves for the
+// recommender.
+message PlexPersonProfile {
+  int32 birth_year = 1;
+  string sex = 2;
+  string region = 3;
+  string politics = 4;
+  repeated string likes = 5;
+  repeated string avoids = 6;
+  string notes = 7;
 }
 
 message PlexImage {
@@ -502,6 +538,9 @@ message PlexUser {
   // the name the Home gives it; the manager manages its share and never
   // invites it.
   bool home = 8;
+  // profile is what the person declares about themselves for the
+  // recommender.
+  PlexPersonProfile profile = 9;
 
   // state is output only: the manager's.
   PlexUserState state = 20;
@@ -541,6 +580,9 @@ message PlexUserState {
   // excluded_labels are the labels the controller added to the share's
   // excluded labels beyond its spec.
   repeated string excluded_labels = 16;
+  // share_hash is the digest of what an invite or a Home member's share is
+  // sent for, at the last sync.
+  string share_hash = 17;
 }
 
 // PlexInvite is an invitation link to the server.
@@ -577,6 +619,8 @@ message PlexSharing {
   // share of the server one, on defaults. Not on the Users page: its
   // update leaves it.
   bool share_home = 5;
+  // owner_profile is the server owner's profile.
+  PlexPersonProfile owner_profile = 6;
 
   // state is output only: the manager's.
   PlexSharingState state = 20;

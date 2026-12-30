@@ -196,7 +196,8 @@ const (
 	// reference and the spec of each such PlexCollection but its members
 	// (ManagerCatalogRecommend's) and its labels
 	// (ManagerCatalogRecommendRows'), and deletes the ones whose person is
-	// gone. Apart from both so that each apply stays a complete
+	// gone, and status.recommended.people of the collections it keeps
+	// people's standing on. Apart from both so that each apply stays a complete
 	// declaration of its own fields.
 	ManagerCatalogRecommendPeople FieldManager = "catalog-recommend-people"
 

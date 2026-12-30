@@ -42,6 +42,11 @@ import (
 // watched; every rated one is kept.
 const MaxUnrated = 500
 
+// MaxWanted is how many wanted-only entries (wanted, never touched) a
+// record keeps, the most recently wanted; they never count toward
+// MaxUnrated.
+const MaxWanted = 200
+
 // CursorKey is the feed's cursor in the bucket, beside the records. A
 // record's key is all digits, so no account collides with it.
 const CursorKey = "feed.cursor"
@@ -73,6 +78,9 @@ type Record struct {
 	ChangedAt time.Time `json:"changedAt"`
 	// Access is what they may play; nil is everything, as for the owner.
 	Access *Access `json:"access,omitempty"`
+	// Profile is what they declared about themselves (PlexUser
+	// spec.profile; the owner's PlexSharing spec.ownerProfile); nil for none.
+	Profile *recommend.PersonProfile `json:"profile,omitempty"`
 	// Entries are the titles they touched, most recently touched first.
 	Entries []Entry `json:"entries"`
 }
@@ -144,6 +152,10 @@ type Entry struct {
 	// Marked says they marked it as watched and never played it here: for
 	// a series, that every episode they have seen was marked.
 	Marked bool `json:"marked,omitempty"`
+	// Wanted says the title is on one of their Plex watchlists, as an
+	// import list last read it; WantedAt is when the feed first saw it so.
+	Wanted   bool      `json:"wanted,omitempty"`
+	WantedAt time.Time `json:"wantedAt,omitzero"`
 
 	// A series: Plays are its episodes' plays, Episodes the distinct
 	// episodes they watched or marked, Held the episodes Plex held when
@@ -174,6 +186,8 @@ const (
 	Unrated = "unrated"
 	// Marked is a title marked as watched.
 	Marked = "marked"
+	// Wanted is a title put on their watchlist.
+	Wanted = "wanted"
 	// Stopped is a film left part way.
 	Stopped = "stopped"
 	// Arrived is a new season of a series they had watched to its end
@@ -255,4 +269,19 @@ func All(ctx context.Context, kv events.KV) ([]Record, error) {
 		}
 	}
 	return out, nil
+}
+
+// Evidence says the entry counts toward a person's evidence: touched or
+// wanted.
+func (e Entry) Evidence() bool { return e.Touched() || e.Wanted }
+
+// EvidenceIn counts the record's evidence entries for which in is true.
+func (r *Record) EvidenceIn(in func(id string) bool) int {
+	n := 0
+	for _, e := range r.Entries {
+		if e.Evidence() && in(e.ID) {
+			n++
+		}
+	}
+	return n
 }

@@ -26,6 +26,8 @@ package v1alpha1
 // selector can join Items later (the design's computed collections).
 type PlexMembersApplyConfiguration struct {
 	Items []PlexMemberApplyConfiguration `json:"items,omitempty"`
+	// Smart keeps the members in Plex as a smart collection of them.
+	Smart *PlexSmartApplyConfiguration `json:"smart,omitempty"`
 }
 
 // PlexMembersApplyConfiguration constructs a declarative configuration of the PlexMembers type for use with
@@ -44,5 +46,13 @@ func (b *PlexMembersApplyConfiguration) WithItems(values ...*PlexMemberApplyConf
 		}
 		b.Items = append(b.Items, *values[i])
 	}
+	return b
+}
+
+// WithSmart sets the Smart field in the declarative configuration to the given value
+// and returns the receiver, so that objects can be built by chaining "With" function invocations.
+// If called multiple times, the Smart field is set to the value of the last call.
+func (b *PlexMembersApplyConfiguration) WithSmart(value *PlexSmartApplyConfiguration) *PlexMembersApplyConfiguration {
+	b.Smart = value
 	return b
 }

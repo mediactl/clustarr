@@ -58,6 +58,9 @@ type PlexUserSpecApplyConfiguration struct {
 	// OPDSGeneration is the generation of the user's OPDS app password:
 	// raising it revokes every password issued before (design §2.4).
 	OPDSGeneration *int64 `json:"opdsGeneration,omitempty"`
+	// Profile is what the person declares about themselves for the
+	// recommender.
+	Profile *PlexPersonProfileApplyConfiguration `json:"profile,omitempty"`
 }
 
 // PlexUserSpecApplyConfiguration constructs a declarative configuration of the PlexUserSpec type for use with
@@ -119,5 +122,13 @@ func (b *PlexUserSpecApplyConfiguration) WithAdmin(value bool) *PlexUserSpecAppl
 // If called multiple times, the OPDSGeneration field is set to the value of the last call.
 func (b *PlexUserSpecApplyConfiguration) WithOPDSGeneration(value int64) *PlexUserSpecApplyConfiguration {
 	b.OPDSGeneration = &value
+	return b
+}
+
+// WithProfile sets the Profile field in the declarative configuration to the given value
+// and returns the receiver, so that objects can be built by chaining "With" function invocations.
+// If called multiple times, the Profile field is set to the value of the last call.
+func (b *PlexUserSpecApplyConfiguration) WithProfile(value *PlexPersonProfileApplyConfiguration) *PlexUserSpecApplyConfiguration {
+	b.Profile = value
 	return b
 }

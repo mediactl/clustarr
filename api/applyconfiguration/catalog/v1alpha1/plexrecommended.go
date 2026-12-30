@@ -66,6 +66,11 @@ type PlexRecommendedApplyConfiguration struct {
 	URL *string `json:"url,omitempty"`
 	// Model is the model asked; empty is the recommend agent's default.
 	Model *string `json:"model,omitempty"`
+	// Smart has the manager keep each collection it makes of this one, and
+	// their rows, as smart collections of their members (members.smart),
+	// ordered by spec.sort. A title for everyone then needs no "{name}",
+	// and the rows' titles name nobody.
+	Smart *PlexSmartApplyConfiguration `json:"smart,omitempty"`
 }
 
 // PlexRecommendedApplyConfiguration constructs a declarative configuration of the PlexRecommended type for use with
@@ -129,5 +134,13 @@ func (b *PlexRecommendedApplyConfiguration) WithURL(value string) *PlexRecommend
 // If called multiple times, the Model field is set to the value of the last call.
 func (b *PlexRecommendedApplyConfiguration) WithModel(value string) *PlexRecommendedApplyConfiguration {
 	b.Model = &value
+	return b
+}
+
+// WithSmart sets the Smart field in the declarative configuration to the given value
+// and returns the receiver, so that objects can be built by chaining "With" function invocations.
+// If called multiple times, the Smart field is set to the value of the last call.
+func (b *PlexRecommendedApplyConfiguration) WithSmart(value *PlexSmartApplyConfiguration) *PlexRecommendedApplyConfiguration {
+	b.Smart = value
 	return b
 }

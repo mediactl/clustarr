@@ -57,6 +57,11 @@ type PlexUserStatusApplyConfiguration struct {
 	// label! beyond its spec: the row labels of the other people who have
 	// recommended collections (the recommender design, 2026-12-16, §5.10).
 	ExcludedLabels []string `json:"excludedLabels,omitempty"`
+	// ShareHash is the digest of what an invite, or a Home member's share,
+	// is sent for (account, home, share, expires, invite) at the last
+	// sync: a new generation with the same digest (a profile, admin or
+	// OPDS edit) sends nothing again.
+	ShareHash *string `json:"shareHash,omitempty"`
 	// Observed is the share as Plex holds it after the last sync.
 	Observed     *PlexShareApplyConfiguration         `json:"observed,omitempty"`
 	LastSyncedAt *v1.Time                             `json:"lastSyncedAt,omitempty"`
@@ -177,6 +182,14 @@ func (b *PlexUserStatusApplyConfiguration) WithExcludedLabels(values ...string) 
 	for i := range values {
 		b.ExcludedLabels = append(b.ExcludedLabels, values[i])
 	}
+	return b
+}
+
+// WithShareHash sets the ShareHash field in the declarative configuration to the given value
+// and returns the receiver, so that objects can be built by chaining "With" function invocations.
+// If called multiple times, the ShareHash field is set to the value of the last call.
+func (b *PlexUserStatusApplyConfiguration) WithShareHash(value string) *PlexUserStatusApplyConfiguration {
+	b.ShareHash = &value
 	return b
 }
 

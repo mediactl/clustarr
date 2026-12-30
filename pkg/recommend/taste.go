@@ -30,6 +30,10 @@ const (
 	ClassSeen     Class = "seen"
 	ClassDropped  Class = "dropped"
 	ClassDisliked Class = "disliked"
+	// ClassWanted is a title on their watchlist they have not touched: it
+	// is weighed as a film finished once at 0.4 and has no role (the
+	// personal collections design, 2026-12-30, §4.1).
+	ClassWanted Class = "wanted"
 )
 
 // Role is what its weight lets a watched title do (§5.1).
@@ -195,4 +199,8 @@ type Taste interface {
 	Score(id string) Scored
 	// RuledOut says a title is more alike to a dislike than to any seed.
 	RuledOut(id string) bool
+	// Reasoned says a title has a reason in the person (§4.1): their record
+	// moves its score up (Scored.Affinity > 0), or it matches one of their
+	// declared likes (topics.Match on its genres and keywords).
+	Reasoned(id string) bool
 }

@@ -263,6 +263,59 @@ spec:
                 format: int64
                 minimum: 0
                 type: integer
+              ownerProfile:
+                description: |-
+                  OwnerProfile is the server owner's profile, as a PlexUser's
+                  spec.profile.
+                properties:
+                  avoids:
+                    description: |-
+                      Avoids are topics never recommended to them; a collection of a topic
+                      they avoid is hidden from them (not from the owner, nor from a member
+                      under a Plex restriction profile).
+                    items:
+                      maxLength: 64
+                      minLength: 1
+                      pattern: ^[^,|=]*[\p{L}\p{N}][^,|=]*$
+                      type: string
+                    maxItems: 32
+                    type: array
+                    x-kubernetes-list-type: set
+                  birthYear:
+                    description: BirthYear lifts titles of their younger years a little.
+                    format: int32
+                    maximum: 2100
+                    minimum: 1900
+                    type: integer
+                  likes:
+                    description: |-
+                      Likes are topics they are for: a lift in the score, evidence for a
+                      library whose titles match, and what the model reads.
+                    items:
+                      maxLength: 64
+                      minLength: 1
+                      pattern: ^[^,|=]*[\p{L}\p{N}][^,|=]*$
+                      type: string
+                    maxItems: 32
+                    type: array
+                    x-kubernetes-list-type: set
+                  notes:
+                    description: Notes are free text the model reads.
+                    maxLength: 1000
+                    type: string
+                  politics:
+                    maxLength: 128
+                    type: string
+                  region:
+                    maxLength: 128
+                    type: string
+                  sex:
+                    description: |-
+                      Sex, Region and Politics are context the model reads. They rule
+                      nothing out and hide nothing.
+                    maxLength: 64
+                    type: string
+                type: object
               shareHome:
                 description: |-
                   ShareHome has every member of the owner's Plex Home that holds no

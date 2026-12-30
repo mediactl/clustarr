@@ -95,6 +95,9 @@ type Input struct {
 	// Arrived is when Plex first held an episode of each of those seasons;
 	// a season it does not name arrived at no known time.
 	Arrived map[string]map[int32]time.Time
+	// Wanted are the titles on their watchlists, by TitleID, each with when
+	// it was first seen there; its Items carry each one.
+	Wanted map[string]time.Time
 }
 
 // episode is one episode of a series a person has seen.

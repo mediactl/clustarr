@@ -50,9 +50,9 @@ type PlexCollectionStatusApplyConfiguration struct {
 	Poster       *PlexImageStatusApplyConfiguration `json:"poster,omitempty"`
 	Background   *PlexImageStatusApplyConfiguration `json:"background,omitempty"`
 	LastSyncedAt *v1.Time                           `json:"lastSyncedAt,omitempty"`
-	// Labels are the labels cluster-plex keeps on the collection in Plex,
-	// those spec.labels listed at its last sync: one it no longer lists is
-	// taken off.
+	// Labels are the labels cluster-plex keeps on the collection in Plex:
+	// spec.labels and the topic labels (Clustarr-topic-<slug>) at its last
+	// sync; one it no longer lists is taken off.
 	Labels []string `json:"labels,omitempty"`
 	// ContentRating is the content rating cluster-plex keeps on the
 	// collection in Plex, spec.contentRating at its last sync: with none

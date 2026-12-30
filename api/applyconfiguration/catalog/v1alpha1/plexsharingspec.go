@@ -47,6 +47,9 @@ type PlexSharingSpecApplyConfiguration struct {
 	// Without it such a member is only listed (status.unmanaged, state
 	// Unshared).
 	ShareHome *bool `json:"shareHome,omitempty"`
+	// OwnerProfile is the server owner's profile, as a PlexUser's
+	// spec.profile.
+	OwnerProfile *PlexPersonProfileApplyConfiguration `json:"ownerProfile,omitempty"`
 	// OPDSGeneration is the generation of the server owner's OPDS app
 	// password: raising it revokes every password issued before
 	// (2026-12-15 Plex sign-in design §2.4).
@@ -80,6 +83,14 @@ func (b *PlexSharingSpecApplyConfiguration) WithAdopt(value bool) *PlexSharingSp
 // If called multiple times, the ShareHome field is set to the value of the last call.
 func (b *PlexSharingSpecApplyConfiguration) WithShareHome(value bool) *PlexSharingSpecApplyConfiguration {
 	b.ShareHome = &value
+	return b
+}
+
+// WithOwnerProfile sets the OwnerProfile field in the declarative configuration to the given value
+// and returns the receiver, so that objects can be built by chaining "With" function invocations.
+// If called multiple times, the OwnerProfile field is set to the value of the last call.
+func (b *PlexSharingSpecApplyConfiguration) WithOwnerProfile(value *PlexPersonProfileApplyConfiguration) *PlexSharingSpecApplyConfiguration {
+	b.OwnerProfile = value
 	return b
 }
 

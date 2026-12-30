@@ -27,6 +27,8 @@ type PlexRecommendedStatusApplyConfiguration struct {
 	// Rows are the family's rows beside the collection, in the order Plex
 	// shows them.
 	Rows []PlexRecommendedRowApplyConfiguration `json:"rows,omitempty"`
+	// People are the people it is for, listed or waiting.
+	People []PlexRecommendedPersonApplyConfiguration `json:"people,omitempty"`
 }
 
 // PlexRecommendedStatusApplyConfiguration constructs a declarative configuration of the PlexRecommendedStatus type for use with
@@ -44,6 +46,19 @@ func (b *PlexRecommendedStatusApplyConfiguration) WithRows(values ...*PlexRecomm
 			panic("nil value passed to WithRows")
 		}
 		b.Rows = append(b.Rows, *values[i])
+	}
+	return b
+}
+
+// WithPeople adds the given value to the People field in the declarative configuration
+// and returns the receiver, so that objects can be build by chaining "With" function invocations.
+// If called multiple times, values provided by each call will be appended to the People field.
+func (b *PlexRecommendedStatusApplyConfiguration) WithPeople(values ...*PlexRecommendedPersonApplyConfiguration) *PlexRecommendedStatusApplyConfiguration {
+	for i := range values {
+		if values[i] == nil {
+			panic("nil value passed to WithPeople")
+		}
+		b.People = append(b.People, *values[i])
 	}
 	return b
 }

@@ -256,9 +256,22 @@ spec:
                     minItems: 1
                     type: array
                     x-kubernetes-list-type: atomic
+                  smart:
+                    description: Smart keeps the members in Plex as a smart collection
+                      of them.
+                    properties:
+                      unwatched:
+                        description: |-
+                          Unwatched shows whoever looks only what they have not watched: a
+                          film not played through, a series with an episode left.
+                        type: boolean
+                    type: object
                 required:
                 - items
                 type: object
+                x-kubernetes-validations:
+                - message: a smart collection of members names at most 200
+                  rule: '!has(self.smart) || size(self.items) <= 200'
               poster:
                 description: |-
                   Poster and Background are the collection's images; absent keeps
@@ -322,6 +335,19 @@ spec:
                     maximum: 10
                     minimum: 1
                     type: integer
+                  smart:
+                    description: |-
+                      Smart has the manager keep each collection it makes of this one, and
+                      their rows, as smart collections of their members (members.smart),
+                      ordered by spec.sort. A title for everyone then needs no "{name}",
+                      and the rows' titles name nobody.
+                    properties:
+                      unwatched:
+                        description: |-
+                          Unwatched shows whoever looks only what they have not watched: a
+                          film not played through, a series with an episode left.
+                        type: boolean
+                    type: object
                   url:
                     description: |-
                       URL is the OpenAI-compatible API server's root, without /v1; empty
@@ -410,6 +436,20 @@ spec:
                 required:
                 - id
                 type: object
+              topics:
+                description: |-
+                  Topics say what the collection is about ("westerns", "horror"):
+                  cluster-plex labels it Clustarr-topic-<slug> for each, and a person
+                  whose profile avoids one is not shown it. Not on a recommended
+                  collection.
+                items:
+                  maxLength: 64
+                  minLength: 1
+                  pattern: ^[^,|=]*[\p{L}\p{N}][^,|=]*$
+                  type: string
+                maxItems: 16
+                type: array
+                x-kubernetes-list-type: set
               visibility:
                 description: |-
                   Visibility is where Plex promotes the collection; absent keeps
@@ -451,11 +491,25 @@ spec:
             - message: title is required, except on a TMDB collection, which takes
                 TMDB's
               rule: has(self.title) || has(self.tmdbCollection)
-            - message: sort and limit belong to a smart collection
-              rule: (!has(self.sort) && !has(self.limit)) || has(self.filter)
+            - message: limit belongs to a smart collection's filter
+              rule: '!has(self.limit) || has(self.filter)'
+            - message: 'sort belongs to a smart collection: a filter, members.smart
+                or recommended.smart'
+              rule: '!has(self.sort) || has(self.filter) || (has(self.members) &&
+                has(self.members.smart)) || (has(self.recommended) && has(self.recommended.smart))'
             - message: settings.order belongs to a normal or TMDB collection; a smart
                 one is ordered by its sort
-              rule: '!has(self.settings) || !has(self.settings.order) || !has(self.filter)'
+              rule: '!has(self.settings) || !has(self.settings.order) || (!has(self.filter)
+                && !(has(self.members) && has(self.members.smart)) && !(has(self.recommended)
+                && has(self.recommended.smart)))'
+            - message: a recommended collection is chosen for its person and carries
+                no topics
+              rule: '!has(self.recommended) || !has(self.topics)'
+            - message: 'a collection for everyone whose title has no {name} must be
+                smart: two normal collections of one title are one in Plex'
+              rule: '!has(self.recommended) || !has(self.recommended.everyone) ||
+                !self.recommended.everyone || has(self.recommended.smart) || (has(self.title)
+                && self.title.contains(''{name}''))'
             - message: a movie collection's members are Movies, a show collection's
                 Series
               rule: '!has(self.members) || self.members.items.all(m, m.kind == (self.itemType
@@ -561,13 +615,13 @@ spec:
                 type: integer
               labels:
                 description: |-
-                  Labels are the labels cluster-plex keeps on the collection in Plex,
-                  those spec.labels listed at its last sync: one it no longer lists is
-                  taken off.
+                  Labels are the labels cluster-plex keeps on the collection in Plex:
+                  spec.labels and the topic labels (Clustarr-topic-<slug>) at its last
+                  sync; one it no longer lists is taken off.
                 items:
                   maxLength: 128
                   type: string
-                maxItems: 8
+                maxItems: 24
                 type: array
                 x-kubernetes-list-type: set
               lastSyncedAt:
@@ -627,6 +681,61 @@ spec:
                   Recommended is what the manager's keeper made of a recommended
                   collection: its rows beside it.
                 properties:
+                  people:
+                    description: People are the people it is for, listed or waiting.
+                    items:
+                      description: |-
+                        PlexRecommendedPerson is one person a recommended collection is for, and
+                        why they have a list or are waiting (the personal collections design,
+                        §4.1). The manager's, under catalog-recommend-people.
+                      properties:
+                        account:
+                          format: int64
+                          type: integer
+                        collection:
+                          description: |-
+                            Collection is the PlexCollection made for them by a declaration for
+                            everyone; empty while they wait, and on a collection that names them.
+                          maxLength: 253
+                          type: string
+                        evidence:
+                          description: |-
+                            Evidence is how many titles of the library, of the item type, they
+                            played, finished, rated, marked, are part way through or want.
+                          format: int32
+                          type: integer
+                        liked:
+                          description: |-
+                            Liked says a declared like of theirs matches recommend.MinLiked
+                            titles of the library or more.
+                          type: boolean
+                        name:
+                          description: |-
+                            Name is the person as a recommended collection names them
+                            (recommend.PersonName).
+                          maxLength: 128
+                          type: string
+                        picks:
+                          description: |-
+                            Picks is how many titles their collection holds; under
+                            recommend.MinRowPicks it holds none.
+                          format: int32
+                          type: integer
+                        state:
+                          description: PlexRecommendedPersonState says whether a person
+                            has their collection.
+                          enum:
+                          - Listed
+                          - Waiting
+                          type: string
+                      required:
+                      - account
+                      - name
+                      - state
+                      type: object
+                    maxItems: 100
+                    type: array
+                    x-kubernetes-list-type: atomic
                   rows:
                     description: |-
                       Rows are the family's rows beside the collection, in the order Plex

@@ -56,6 +56,11 @@ type PlexSharingSpec struct {
 	// +optional
 	ShareHome bool `json:"shareHome,omitempty"`
 
+	// OwnerProfile is the server owner's profile, as a PlexUser's
+	// spec.profile.
+	// +optional
+	OwnerProfile *PlexPersonProfile `json:"ownerProfile,omitempty"`
+
 	// OPDSGeneration is the generation of the server owner's OPDS app
 	// password: raising it revokes every password issued before
 	// (2026-12-15 Plex sign-in design §2.4).

@@ -4731,6 +4731,12 @@ var schemaYAML = typed.YAMLObject(`types:
     - name: tmdbCollection
       type:
         namedType: com.github.mediactl.clustarr.api.catalog.v1alpha1.PlexTMDBCollection
+    - name: topics
+      type:
+        list:
+          elementType:
+            scalar: string
+          elementRelationship: associative
     - name: visibility
       type:
         namedType: com.github.mediactl.clustarr.api.catalog.v1alpha1.PlexVisibility
@@ -5196,8 +5202,41 @@ var schemaYAML = typed.YAMLObject(`types:
           elementType:
             namedType: com.github.mediactl.clustarr.api.catalog.v1alpha1.PlexMember
           elementRelationship: atomic
+    - name: smart
+      type:
+        namedType: com.github.mediactl.clustarr.api.catalog.v1alpha1.PlexSmart
 - name: com.github.mediactl.clustarr.api.catalog.v1alpha1.PlexOperator
   scalar: string
+- name: com.github.mediactl.clustarr.api.catalog.v1alpha1.PlexPersonProfile
+  map:
+    fields:
+    - name: avoids
+      type:
+        list:
+          elementType:
+            scalar: string
+          elementRelationship: associative
+    - name: birthYear
+      type:
+        scalar: numeric
+    - name: likes
+      type:
+        list:
+          elementType:
+            scalar: string
+          elementRelationship: associative
+    - name: notes
+      type:
+        scalar: string
+    - name: politics
+      type:
+        scalar: string
+    - name: region
+      type:
+        scalar: string
+    - name: sex
+      type:
+        scalar: string
 - name: com.github.mediactl.clustarr.api.catalog.v1alpha1.PlexProviderState
   scalar: string
 - name: com.github.mediactl.clustarr.api.catalog.v1alpha1.PlexProviderStatus
@@ -5235,6 +5274,9 @@ var schemaYAML = typed.YAMLObject(`types:
       type:
         scalar: numeric
       default: 1
+    - name: smart
+      type:
+        namedType: com.github.mediactl.clustarr.api.catalog.v1alpha1.PlexSmart
     - name: url
       type:
         scalar: string
@@ -5244,6 +5286,32 @@ var schemaYAML = typed.YAMLObject(`types:
           elementType:
             scalar: string
           elementRelationship: associative
+- name: com.github.mediactl.clustarr.api.catalog.v1alpha1.PlexRecommendedPerson
+  map:
+    fields:
+    - name: account
+      type:
+        scalar: numeric
+    - name: collection
+      type:
+        scalar: string
+    - name: evidence
+      type:
+        scalar: numeric
+    - name: liked
+      type:
+        scalar: boolean
+    - name: name
+      type:
+        scalar: string
+    - name: picks
+      type:
+        scalar: numeric
+    - name: state
+      type:
+        namedType: com.github.mediactl.clustarr.api.catalog.v1alpha1.PlexRecommendedPersonState
+- name: com.github.mediactl.clustarr.api.catalog.v1alpha1.PlexRecommendedPersonState
+  scalar: string
 - name: com.github.mediactl.clustarr.api.catalog.v1alpha1.PlexRecommendedRow
   map:
     fields:
@@ -5271,6 +5339,12 @@ var schemaYAML = typed.YAMLObject(`types:
 - name: com.github.mediactl.clustarr.api.catalog.v1alpha1.PlexRecommendedStatus
   map:
     fields:
+    - name: people
+      type:
+        list:
+          elementType:
+            namedType: com.github.mediactl.clustarr.api.catalog.v1alpha1.PlexRecommendedPerson
+          elementRelationship: atomic
     - name: rows
       type:
         list:
@@ -5504,6 +5578,9 @@ var schemaYAML = typed.YAMLObject(`types:
     - name: opdsGeneration
       type:
         scalar: numeric
+    - name: ownerProfile
+      type:
+        namedType: com.github.mediactl.clustarr.api.catalog.v1alpha1.PlexPersonProfile
     - name: shareHome
       type:
         scalar: boolean
@@ -5551,6 +5628,12 @@ var schemaYAML = typed.YAMLObject(`types:
           elementType:
             namedType: com.github.mediactl.clustarr.api.catalog.v1alpha1.PlexUnmanagedUser
           elementRelationship: atomic
+- name: com.github.mediactl.clustarr.api.catalog.v1alpha1.PlexSmart
+  map:
+    fields:
+    - name: unwatched
+      type:
+        scalar: boolean
 - name: com.github.mediactl.clustarr.api.catalog.v1alpha1.PlexSort
   map:
     fields:
@@ -5665,6 +5748,9 @@ var schemaYAML = typed.YAMLObject(`types:
     - name: opdsGeneration
       type:
         scalar: numeric
+    - name: profile
+      type:
+        namedType: com.github.mediactl.clustarr.api.catalog.v1alpha1.PlexPersonProfile
     - name: share
       type:
         namedType: com.github.mediactl.clustarr.api.catalog.v1alpha1.PlexShare
@@ -5720,6 +5806,9 @@ var schemaYAML = typed.YAMLObject(`types:
     - name: observedGeneration
       type:
         scalar: numeric
+    - name: shareHash
+      type:
+        scalar: string
     - name: state
       type:
         namedType: com.github.mediactl.clustarr.api.catalog.v1alpha1.PlexUserState
