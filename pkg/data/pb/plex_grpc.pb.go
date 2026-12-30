@@ -1132,12 +1132,13 @@ var PlexInviteService_ServiceDesc = grpc.ServiceDesc{
 }
 
 const (
-	PlexSharingService_GetPlexSharing_FullMethodName    = "/clustarr.v1.PlexSharingService/GetPlexSharing"
-	PlexSharingService_ListPlexSharings_FullMethodName  = "/clustarr.v1.PlexSharingService/ListPlexSharings"
-	PlexSharingService_CreatePlexSharing_FullMethodName = "/clustarr.v1.PlexSharingService/CreatePlexSharing"
-	PlexSharingService_UpdatePlexSharing_FullMethodName = "/clustarr.v1.PlexSharingService/UpdatePlexSharing"
-	PlexSharingService_DeletePlexSharing_FullMethodName = "/clustarr.v1.PlexSharingService/DeletePlexSharing"
-	PlexSharingService_SetPlexAvatar_FullMethodName     = "/clustarr.v1.PlexSharingService/SetPlexAvatar"
+	PlexSharingService_GetPlexSharing_FullMethodName       = "/clustarr.v1.PlexSharingService/GetPlexSharing"
+	PlexSharingService_ListPlexSharings_FullMethodName     = "/clustarr.v1.PlexSharingService/ListPlexSharings"
+	PlexSharingService_CreatePlexSharing_FullMethodName    = "/clustarr.v1.PlexSharingService/CreatePlexSharing"
+	PlexSharingService_UpdatePlexSharing_FullMethodName    = "/clustarr.v1.PlexSharingService/UpdatePlexSharing"
+	PlexSharingService_DeletePlexSharing_FullMethodName    = "/clustarr.v1.PlexSharingService/DeletePlexSharing"
+	PlexSharingService_SetPlexAvatar_FullMethodName        = "/clustarr.v1.PlexSharingService/SetPlexAvatar"
+	PlexSharingService_CreatePlexHomeMember_FullMethodName = "/clustarr.v1.PlexSharingService/CreatePlexHomeMember"
 )
 
 // PlexSharingServiceClient is the client API for PlexSharingService service.
@@ -1159,6 +1160,12 @@ type PlexSharingServiceClient interface {
 	// the PlexUser's state once the manager has read plex.tv again, which
 	// this asks it to do at once.
 	SetPlexAvatar(ctx context.Context, in *SetPlexAvatarRequest, opts ...grpc.CallOption) (*SetPlexAvatarResponse, error)
+	// CreatePlexHomeMember makes a managed member of the owner's Plex Home on
+	// plex.tv, on the owner's token: a profile with no Plex account of its
+	// own. It writes no object: a PlexUser that declares the member (home) is
+	// the caller's to create, and the member is in the PlexSharing's state
+	// once the manager has read plex.tv again, which this asks it to do at once.
+	CreatePlexHomeMember(ctx context.Context, in *CreatePlexHomeMemberRequest, opts ...grpc.CallOption) (*CreatePlexHomeMemberResponse, error)
 }
 
 type plexSharingServiceClient struct {
@@ -1229,6 +1236,16 @@ func (c *plexSharingServiceClient) SetPlexAvatar(ctx context.Context, in *SetPle
 	return out, nil
 }
 
+func (c *plexSharingServiceClient) CreatePlexHomeMember(ctx context.Context, in *CreatePlexHomeMemberRequest, opts ...grpc.CallOption) (*CreatePlexHomeMemberResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(CreatePlexHomeMemberResponse)
+	err := c.cc.Invoke(ctx, PlexSharingService_CreatePlexHomeMember_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // PlexSharingServiceServer is the server API for PlexSharingService service.
 // All implementations must embed UnimplementedPlexSharingServiceServer
 // for forward compatibility.
@@ -1248,6 +1265,12 @@ type PlexSharingServiceServer interface {
 	// the PlexUser's state once the manager has read plex.tv again, which
 	// this asks it to do at once.
 	SetPlexAvatar(context.Context, *SetPlexAvatarRequest) (*SetPlexAvatarResponse, error)
+	// CreatePlexHomeMember makes a managed member of the owner's Plex Home on
+	// plex.tv, on the owner's token: a profile with no Plex account of its
+	// own. It writes no object: a PlexUser that declares the member (home) is
+	// the caller's to create, and the member is in the PlexSharing's state
+	// once the manager has read plex.tv again, which this asks it to do at once.
+	CreatePlexHomeMember(context.Context, *CreatePlexHomeMemberRequest) (*CreatePlexHomeMemberResponse, error)
 	mustEmbedUnimplementedPlexSharingServiceServer()
 }
 
@@ -1275,6 +1298,9 @@ func (UnimplementedPlexSharingServiceServer) DeletePlexSharing(context.Context, 
 }
 func (UnimplementedPlexSharingServiceServer) SetPlexAvatar(context.Context, *SetPlexAvatarRequest) (*SetPlexAvatarResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method SetPlexAvatar not implemented")
+}
+func (UnimplementedPlexSharingServiceServer) CreatePlexHomeMember(context.Context, *CreatePlexHomeMemberRequest) (*CreatePlexHomeMemberResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method CreatePlexHomeMember not implemented")
 }
 func (UnimplementedPlexSharingServiceServer) mustEmbedUnimplementedPlexSharingServiceServer() {}
 func (UnimplementedPlexSharingServiceServer) testEmbeddedByValue()                            {}
@@ -1405,6 +1431,24 @@ func _PlexSharingService_SetPlexAvatar_Handler(srv interface{}, ctx context.Cont
 	return interceptor(ctx, in, info, handler)
 }
 
+func _PlexSharingService_CreatePlexHomeMember_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(CreatePlexHomeMemberRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(PlexSharingServiceServer).CreatePlexHomeMember(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: PlexSharingService_CreatePlexHomeMember_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(PlexSharingServiceServer).CreatePlexHomeMember(ctx, req.(*CreatePlexHomeMemberRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // PlexSharingService_ServiceDesc is the grpc.ServiceDesc for PlexSharingService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -1435,6 +1479,10 @@ var PlexSharingService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "SetPlexAvatar",
 			Handler:    _PlexSharingService_SetPlexAvatar_Handler,
+		},
+		{
+			MethodName: "CreatePlexHomeMember",
+			Handler:    _PlexSharingService_CreatePlexHomeMember_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

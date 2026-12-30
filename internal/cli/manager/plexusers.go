@@ -79,6 +79,7 @@ func addPlexUsers(mgr ctrl.Manager, o Options) error {
 		// The data service's way to plex.tv (SetPlexAvatar): the
 		// reconciler's, so the image's new address is read at once.
 		o.plexAccounts.SetAvatar = r.SetAvatar
+		o.plexAccounts.CreateManaged = r.CreateManaged
 	}
 	return nil
 }

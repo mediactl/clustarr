@@ -241,3 +241,68 @@ func TestAShareIsMadeForAPersonByIDAsPlexWebMakesOne(t *testing.T) {
 	_, err = tv.CreateShare(t.Context(), "mach", 900000003, nil, true, want)
 	require.Error(t, err)
 }
+
+// createdWire is POST /api/v2/home/users/restricted's answer as the fields
+// Plex Web reads are shaped (its 4.163.0 bundle; the values are made up).
+const createdWire = `{"id":800000200,"uuid":"dddddddddddddddd","title":"Ava","friendlyName":"Ava","username":null,"email":null,` +
+	`"thumb":"https://plex.tv/users/dddddddddddddddd/avatar?c=4","restricted":true,"restrictionProfile":"teen","home":true,"protected":false}`
+
+func TestAManagedMemberIsMadeAsPlexWebMakesOne(t *testing.T) {
+	type seen struct {
+		method, path, body, client string
+		query                      map[string][]string
+	}
+	var got []seen
+	tv := tvOf(t, func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		got = append(got, seen{r.Method, r.URL.Path, string(b), r.Header.Get("X-Plex-Client-Identifier"), r.URL.Query()})
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusCreated)
+		_, _ = io.WriteString(w, createdWire)
+	})
+	m, err := tv.CreateManaged(t.Context(), "Ava", sharing.ProfileTeen)
+	require.NoError(t, err)
+	assert.Equal(t, sharing.HomeMember{ID: 800000200, UUID: "dddddddddddddddd", Title: "Ava", Thumb: "https://plex.tv/users/dddddddddddddddd/avatar?c=4", Managed: true}, m)
+	require.Len(t, got, 1)
+	assert.Equal(t, http.MethodPost, got[0].method)
+	assert.Equal(t, "/api/v2/home/users/restricted", got[0].path)
+	assert.Equal(t, []string{"Ava"}, got[0].query["friendlyName"], "the parameters are in the query")
+	assert.Equal(t, []string{"teen"}, got[0].query["restrictionProfile"])
+	assert.Empty(t, got[0].body)
+	assert.NotEmpty(t, got[0].client)
+
+	// Unrestricted sends no profile at all.
+	_, err = tv.CreateManaged(t.Context(), "Ben", "")
+	require.NoError(t, err)
+	require.Len(t, got, 2)
+	assert.NotContains(t, got[1].query, "restrictionProfile")
+	assert.Equal(t, []string{"Ben"}, got[1].query["friendlyName"])
+}
+
+func TestAManagedMemberIsNotAskedForWithNoNameOrAnUnknownProfile(t *testing.T) {
+	calls := 0
+	tv := tvOf(t, func(http.ResponseWriter, *http.Request) { calls++ })
+	_, err := tv.CreateManaged(t.Context(), "", "")
+	require.Error(t, err)
+	_, err = tv.CreateManaged(t.Context(), "Ava", "toddler")
+	require.Error(t, err)
+	assert.Zero(t, calls)
+	assert.True(t, sharing.ValidRestrictionProfile(""))
+	assert.True(t, sharing.ValidRestrictionProfile(sharing.ProfileYoungerKid))
+	assert.True(t, sharing.ValidRestrictionProfile(sharing.ProfileOlderKid))
+	assert.False(t, sharing.ValidRestrictionProfile("Teen"))
+}
+
+// The call is not idempotent: an answer that is a success but unreadable is
+// one, so a caller never retries into a second member.
+func TestAManagedMemberMadeIsMadeWhateverTheAnswerSays(t *testing.T) {
+	for _, body := range []string{"", "not json", `{"title":"x"}`} {
+		tv := tvOf(t, func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, body) })
+		m, err := tv.CreateManaged(t.Context(), "Ava", "")
+		require.NoError(t, err, body)
+		assert.Equal(t, sharing.HomeMember{Title: "Ava", Managed: true}, m, body)
+	}
+	tv := tvOf(t, func(w http.ResponseWriter, _ *http.Request) { http.Error(w, "no", http.StatusUnprocessableEntity) })
+	_, err := tv.CreateManaged(t.Context(), "Ava", "")
+	require.Error(t, err)
+}

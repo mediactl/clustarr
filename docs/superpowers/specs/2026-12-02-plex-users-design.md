@@ -14,6 +14,40 @@ was reverted in 24857e1). "Reconciling (the manager), as built 2026-12-03"
 replaces it. The kinds, the data service's three services and the Users page
 are live on talos since 2026-12-03 (rev 352).
 
+## Add Managed User, as built 2026-12-30
+
+The owner, 2026-12-30: "the user page does not have an option to add managed
+users - only to manage existing ones. We should be able to add managed users
+from this page".
+
+A managed member is made on plex.tv and declared in one save. Nothing new is
+declared for it: the PlexUser is the same `home: true` user Give Access
+makes, so the reconciler's Home path (below) shares with it as with any
+member. What is new is the one call that makes the member:
+
+- **plex.tv** (`sharing.TV.CreateManaged`): `POST
+  /api/v2/home/users/restricted`, parameters in the query string, empty
+  body: `friendlyName`, and `restrictionProfile` (`little_kid`, `older_kid`,
+  `teen`) only when one is chosen. Read from Plex Web 4.163.0's bundle; the
+  answer's `id` is the member's. A 2xx with no id is still a member made.
+- **The manager** (`Reconciler.CreateManaged`): reads the Home first and
+  answers `sharing.ErrMemberExists` for a name it already has, in any case,
+  with nothing sent (the call is not idempotent, and plex.tv's own answer to
+  a second member of a name was not seen); a Home that cannot be read makes
+  nothing. Then it asks for its pass out of turn, as SetAvatar does.
+- **The data service**: `PlexSharingService.CreatePlexHomeMember` (name,
+  restriction_profile) answers the member's id and title; `AlreadyExists`
+  for a name the Home has. It writes no object.
+- **The ui**: `POST /plex/users/managed` validates everything first, makes
+  the member, then creates the PlexUser. A restriction profile with hand-set
+  restrictions is refused: plex.tv derives a profiled member's filters and
+  keeps no edit (`NotKept`, see the 2026-12-16 record).
+
+Not built: deleting a Home member (Remove deletes the PlexUser and its
+share; the member stays in the Home, under the owner's row with Give
+Access), renaming one, changing its restriction profile, a PIN. Not proven
+against plex.tv itself.
+
 ## A Home member with no share, as built 2026-12-29
 
 The owner, 2026-12-29: "Determine why new managed user accounts have no

@@ -91,6 +91,9 @@ type User struct {
 	SubtitleAdmin bool
 	// Thumb is the profile image's address; empty reads as DefaultThumb.
 	Thumb string
+	// RestrictionProfile is the profile a managed member was made under
+	// (POST /api/v2/home/users/restricted); empty is none.
+	RestrictionProfile string
 }
 
 // DefaultThumb is the profile image of a user that names none.
@@ -454,6 +457,32 @@ func (f *Fake) serve(w http.ResponseWriter, r *http.Request) {
 		}
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(map[string]any{"id": 1, "name": f.Owner + "'s home", "guestEnabled": false, "subscription": true, "users": members})
+	case r.Method == http.MethodPost && p == "/api/v2/home/users/restricted":
+		// A managed member made as Plex Web makes one: the parameters in
+		// the query. A name the Home already has is not refused (plex.tv
+		// is not known to), so a caller's own guard is what a test proves.
+		name := r.URL.Query().Get("friendlyName")
+		if name == "" {
+			http.Error(w, `{"errors":[{"code":1000,"message":"friendlyName is required","status":400}]}`, http.StatusBadRequest)
+			return
+		}
+		profile := r.URL.Query().Get("restrictionProfile")
+		id := 800000100
+		for _, u := range f.Users {
+			id = max(id, u.ID+1)
+		}
+		f.Users = append(f.Users, User{ID: id, Title: name, Home: true, RestrictionProfile: profile})
+		var prof any
+		if profile != "" {
+			prof = profile
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusCreated)
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"id": id, "uuid": fmt.Sprintf("%016x", id), "title": name, "friendlyName": name,
+			"username": nil, "email": nil, "thumb": DefaultThumb, "restricted": true,
+			"restrictionProfile": prof, "home": true, "protected": false,
+		})
 	case r.Method == http.MethodPost && p == "/api/v2/shared_servers":
 		// A share made for a person by id, as Plex Web makes a Home
 		// member's: held at once by a member of the Home, pending for

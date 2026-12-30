@@ -45,6 +45,7 @@ package sharing
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"encoding/xml"
@@ -871,6 +872,74 @@ func (c *TV) SetAvatar(ctx context.Context, member int64, image []byte) error {
 	}
 	_, err = c.send(ctx, http.MethodPut, "/api/v2/user", nil, &b, form.FormDataContentType(), "application/json")
 	return err
+}
+
+// The restriction profiles plex.tv gives a managed member of a Home
+// ("Younger Kid", "Older Kid" and "Teen" in Plex Web); a member with none
+// is unrestricted.
+const (
+	ProfileYoungerKid = "little_kid"
+	ProfileOlderKid   = "older_kid"
+	ProfileTeen       = "teen"
+)
+
+// ValidRestrictionProfile reports whether p is no profile (empty) or one
+// of the three plex.tv has.
+func ValidRestrictionProfile(p string) bool {
+	switch p {
+	case "", ProfileYoungerKid, ProfileOlderKid, ProfileTeen:
+		return true
+	}
+	return false
+}
+
+// ErrMemberExists is a managed member CreateManaged's caller refused to
+// make because the Home has a member of that name. plex.tv's own answer
+// for a name its Home already has was not seen.
+var ErrMemberExists = errors.New("plex.tv: the Plex Home has a member of that name")
+
+// CreateManaged makes a managed member of the owner's Plex Home: a profile
+// with no Plex account of its own. Wire shape read from Plex Web 4.163.0's
+// own bundle (2026-12-30): POST /api/v2/home/users/restricted with the
+// parameters in the query string and an empty body, friendlyName and,
+// only when a restriction profile is chosen, restrictionProfile (Plex Web
+// sends none for "unrestricted"). Plex Web reads the new member's id from
+// the answer. profile is empty or one of the Profile constants.
+//
+// A 2xx answer whose body does not decode, or names no id, is still a
+// success and answers a member with the name alone: the call is not
+// idempotent, so a caller that retried would make a second member, and the
+// Home's next read has this one.
+func (c *TV) CreateManaged(ctx context.Context, name, profile string) (HomeMember, error) {
+	if name == "" {
+		return HomeMember{}, errors.New("plex.tv: a managed member needs a name")
+	}
+	if !ValidRestrictionProfile(profile) {
+		return HomeMember{}, errors.New("plex.tv: not a restriction profile")
+	}
+	q := url.Values{"friendlyName": {name}}
+	if profile != "" {
+		q.Set("restrictionProfile", profile)
+	}
+	body, err := c.do(ctx, http.MethodPost, "/api/v2/home/users/restricted", q, nil, "application/json")
+	if err != nil {
+		return HomeMember{}, err
+	}
+	var in struct {
+		ID           int64  `json:"id"`
+		UUID         string `json:"uuid"`
+		Title        string `json:"title"`
+		FriendlyName string `json:"friendlyName"`
+		Thumb        string `json:"thumb"`
+		Protected    bool   `json:"protected"`
+	}
+	if err := json.Unmarshal(body, &in); err != nil || in.ID == 0 {
+		return HomeMember{Title: name, Managed: true}, nil //nolint:nilerr // made, whatever the answer says
+	}
+	return HomeMember{
+		ID: in.ID, UUID: in.UUID, Title: cmp.Or(in.Title, in.FriendlyName, name),
+		Thumb: in.Thumb, Managed: true, Protected: in.Protected,
+	}, nil
 }
 
 func (c *TV) doJSON(ctx context.Context, method, path string, body any, accept string) ([]byte, error) {

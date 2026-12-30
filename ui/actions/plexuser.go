@@ -326,6 +326,27 @@ func (a *Actions) SetPlexAvatar(ctx context.Context, plexUser string, image []by
 	return nil
 }
 
+// CreatePlexHomeMember makes a managed member of the owner's Plex Home on
+// plex.tv: a profile with no Plex account of its own, under a restriction
+// profile (little_kid, older_kid, teen) or none when profile is empty. It
+// writes no object: the data service has the manager ask plex.tv on the
+// owner's token, and declaring the member is a PlexUser's (home) to create.
+// A name the Home has is [ErrConflict].
+func (a *Actions) CreatePlexHomeMember(ctx context.Context, name, profile string) error {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return fmt.Errorf("%w: name the member", ErrInvalid)
+	}
+	_, err := ask(ctx, a, "CreatePlexHomeMember", plexSharingService, func(ctx context.Context, c pb.PlexSharingServiceClient) (*pb.CreatePlexHomeMemberResponse, error) {
+		return c.CreatePlexHomeMember(ctx, &pb.CreatePlexHomeMemberRequest{Name: name, RestrictionProfile: profile})
+	})
+	if err != nil {
+		return err
+	}
+	logging.FromContext(ctx).InfoContext(ctx, "ui action: Plex Home member created")
+	return nil
+}
+
 // ResetAppPassword raises the OPDS app password generation of the account a
 // sign-in answered for: the PlexUser named "namespace/name", or, with none,
 // the owner's PlexSharing. Every password issued before stops working.

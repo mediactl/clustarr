@@ -89,6 +89,12 @@ service PlexSharingService {
   // the PlexUser's state once the manager has read plex.tv again, which
   // this asks it to do at once.
   rpc SetPlexAvatar(SetPlexAvatarRequest) returns (SetPlexAvatarResponse);
+  // CreatePlexHomeMember makes a managed member of the owner's Plex Home on
+  // plex.tv, on the owner's token: a profile with no Plex account of its
+  // own. It writes no object: a PlexUser that declares the member (home) is
+  // the caller's to create, and the member is in the PlexSharing's state
+  // once the manager has read plex.tv again, which this asks it to do at once.
+  rpc CreatePlexHomeMember(CreatePlexHomeMemberRequest) returns (CreatePlexHomeMemberResponse);
 }
 
 // PlexServerService is the Plex server's settings as clustarr declares them
@@ -682,6 +688,20 @@ message SetPlexAvatarRequest {
   bytes image = 2;
 }
 message SetPlexAvatarResponse {}
+
+message CreatePlexHomeMemberRequest {
+  // name is the member's name in the Home.
+  string name = 1;
+  // restriction_profile is empty for none, else little_kid, older_kid or
+  // teen.
+  string restriction_profile = 2;
+}
+message CreatePlexHomeMemberResponse {
+  // id is the member's plex.tv id; 0 when plex.tv's answer named none (the
+  // member is made all the same).
+  int64 id = 1;
+  string title = 2;
+}
 
 message GetPlexUserRequest {
   string id = 1;

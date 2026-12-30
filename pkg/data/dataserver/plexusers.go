@@ -22,6 +22,9 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -141,6 +144,11 @@ type PlexAccounts struct {
 	// plex.tv id, and asks for namespace's statuses to be read again. nil
 	// where the manager reconciles no Plex users.
 	SetAvatar func(ctx context.Context, namespace string, member int64, image []byte) error
+	// CreateManaged makes a managed member of the owner's Plex Home with a
+	// restriction profile (empty for none) and asks for namespace's statuses
+	// to be read again. It answers sharing.ErrMemberExists for a name the
+	// Home has. nil where the manager reconciles no Plex users.
+	CreateManaged func(ctx context.Context, namespace, name, profile string) (sharing.HomeMember, error)
 }
 
 // SetPlexAvatar sets a profile image on plex.tv. The owner's own needs
@@ -183,6 +191,34 @@ func (s plexSharingService) SetPlexAvatar(ctx context.Context, req *pb.SetPlexAv
 		return nil, status.Errorf(codes.Unknown, "plex.tv did not take the image: %v", err)
 	}
 	return &pb.SetPlexAvatarResponse{}, nil
+}
+
+// CreatePlexHomeMember makes a managed member of the owner's Plex Home on
+// plex.tv. It writes no object: a PlexUser that declares the member is the
+// caller's to create.
+func (s plexSharingService) CreatePlexHomeMember(ctx context.Context, req *pb.CreatePlexHomeMemberRequest) (*pb.CreatePlexHomeMemberResponse, error) {
+	if s.plexAccounts == nil || s.plexAccounts.CreateManaged == nil {
+		return nil, status.Error(codes.FailedPrecondition, "the manager reconciles no Plex users, so it has no way to plex.tv")
+	}
+	name, profile := strings.TrimSpace(req.GetName()), req.GetRestrictionProfile()
+	switch {
+	case name == "":
+		return nil, status.Error(codes.InvalidArgument, "the member has no name")
+	case utf8.RuneCountInString(name) > 254:
+		return nil, status.Error(codes.InvalidArgument, "the name is longer than 254 characters")
+	case strings.IndexFunc(name, unicode.IsControl) >= 0:
+		return nil, status.Error(codes.InvalidArgument, "the name holds a control character")
+	case !sharing.ValidRestrictionProfile(profile):
+		return nil, status.Errorf(codes.InvalidArgument, "the restriction profile is none of %s, %s and %s", sharing.ProfileYoungerKid, sharing.ProfileOlderKid, sharing.ProfileTeen)
+	}
+	m, err := s.plexAccounts.CreateManaged(ctx, s.namespace, name, profile)
+	if err != nil {
+		if errors.Is(err, sharing.ErrMemberExists) {
+			return nil, status.Errorf(codes.AlreadyExists, "the Plex Home already has a member named %s", name)
+		}
+		return nil, status.Errorf(codes.Unknown, "plex.tv did not make the member: %v", err)
+	}
+	return &pb.CreatePlexHomeMemberResponse{Id: m.ID, Title: m.Title}, nil
 }
 
 // ManagedMember reports whether a PlexUser is a managed member of the
