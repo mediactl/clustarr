@@ -1998,3 +1998,34 @@ issuer.cert-manager.io "mispelt-ca" not found)`. A second run over both
 changed nothing. Not yet done: the chart's own install on the e2e rig with the
 key on, and a renewal watched through (cert-manager's default leaf is 90 days,
 renewed at 60).
+
+**Helm revision 900 (2026-12-30 15:54Z): the manager, the ui and native on
+sha-782242b** (owner: "Push and deploy", then, told that the Postgres
+declaration commits were not yet proven on kind and that an earlier answer to
+another session had been "Hold until Postgres is proven": "Roll everything
+now"). Chart 0.6.39 unchanged, no CRD (`config/crd/bases` does not differ from
+026214dab), every `postgres.cnpg` switch off. It carries the artwork fetcher's
+narrower rendition (ea1fd5601, `docs/claude/music-books.md`), an import list's
+Plex Home member PINs and `spec.source.requestedBy` (7ab80ecb5) and the
+Postgres declaration commits (1146f2727, 4651b95d6, 44503e5ec, c75032d88),
+whose one act on an install like this is the manager's at start: `COMMENT ON
+SCHEMA` with the schema's revision, inside the migration's transaction. The
+manager's role (`clustarr`) owns both schemas, read before the roll; the new
+manager logged "the library store is migrated" at 15:54:15Z, took the lease
+at 15:54:26Z with no warning or error, and `library` and `livetv` now read
+`clustarr.io/schema-revision=af569349...` and `...=8d88bc70...`. No pod in
+`clustarr-system` was left on sha-026214d; `clustarr-livetv` (sha-ab0182f) and
+the Plex pods were not touched; `plex.discoverSearch` was put back with
+`readd_search.py apply`. **The new valuesTemplate was built from the live
+one, with the three tag lines alone changed**, not from cluster-bootstrap's
+file: that file (HEAD 705c3f9) no longer lists `clustarr.k8s.appkins.io`
+under `ui.httpRoute.hostnames`, which is live, so the file as it stands would
+take the internal name off the ui's route; cluster-bootstrap b6c4279 (local)
+moves the three tags and says so. **A push that should have asked first:**
+this session's push of ea1fd5601 at 15:28Z published four commits of other
+sessions beneath it (the three Postgres ones and 7ab80ecb5) that the owner had
+told another session to hold; `git log origin/main..HEAD` is read before
+every push now, and a commit there that is another session's is asked about.
+Owed: the Postgres session's kind proof, for the record; Foundation,
+Dickinson and Night Is Short, Walk On Girl take their logo and poster at
+their failures' next retry (about 18:50Z to 19:49Z).
