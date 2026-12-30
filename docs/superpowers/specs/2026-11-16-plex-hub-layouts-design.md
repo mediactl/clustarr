@@ -285,3 +285,8 @@ are and 8, 7 and 8 moves (order only) with the entry second in Movies, TV
 Shows and Anime. `docs/claude/status.md` has what the two rolls carry
 besides this.
 
+**On kind (2026-12-30).** The clustarr half on the CI image
+(`sha-db7a746`): the page's one row and a move writing one entry, through
+the chart's ui and data service. The status was written by hand in
+cluster-plex's stead, which the rig does not run.
+

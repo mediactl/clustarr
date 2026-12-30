@@ -1487,7 +1487,14 @@ they are it writes nothing in sections 3, 4 and 36 and marks 8, 7 and 8
 hubs in status, so the image alone moves nothing; with the entry second it
 makes 8, 7 and 8 moves, order only, no visibility write, and the
 recommender's hubs stand at places 1 to 8 (1 to 7 for TV Shows) in one
-block after Recently Added. **On talos:** the PlexHubLayout CRD was applied
+block after Recently Added. **On kind (04:25Z), clustarr's half:** the
+kind rig's manager and ui on the CI image `sha-db7a746`, the CRD as
+kustomize renders it, a layout whose status marks two hubs as cluster-plex
+would (the rig runs none, so that status was written by hand): the Hubs
+page read one row, "Recommended Movies"; a move of it through the ui's own
+route wrote one `{recommended: true}` entry second through the data service
+and the page then listed it there. The objects were deleted and the rig put
+back on its own image. **On talos:** the PlexHubLayout CRD was applied
 by hand at 03:50Z (raw base, `clustarr-deploy`, `--force-conflicts` for
 `.spec.versions`; generation 2, the three layouts still Synced), and a
 server dry run admits the entry second in each layout and refuses one with
