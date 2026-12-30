@@ -178,8 +178,32 @@ type UserEditor struct {
 	// gives it; it is carried, never edited.
 	Home  bool
 	Share ShareEditor
-	Error string
+	// Profile is what they declare about themselves for the recommender.
+	Profile ProfileForm
+	Error   string
 }
+
+// ProfileForm is the profile section's fields as the form holds them: text,
+// so a value that is refused is drawn again as it was typed. Likes and
+// Avoids hold one topic a line. It is a person's own: nothing that holds
+// one is logged, or put in a URL.
+type ProfileForm struct {
+	BirthYear, Sex, Region, Politics, Likes, Avoids, Notes string
+}
+
+// OwnerProfileEditor is the editor of the server owner's profile
+// (PlexSharing spec.ownerProfile): the profile section alone.
+type OwnerProfileEditor struct {
+	Namespace, Name string
+	Generation      int64
+	// Display is the owner's name as the Users list shows it.
+	Display string
+	Profile ProfileForm
+	Error   string
+}
+
+// OwnerProfilePath is the owner's profile editor, and where it saves.
+const OwnerProfilePath = UsersPath + "/owner/profile"
 
 // InviteEditor is the editor of a new or existing PlexInvite.
 type InviteEditor struct {

@@ -29,6 +29,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/a-h/templ"
 	"golang.org/x/time/rate"
@@ -443,6 +445,7 @@ func (s *Server) handleUserEdit(w http.ResponseWriter, r *http.Request) {
 		Namespace: s.opts.Namespace, Name: u.GetId(), Generation: u.GetGeneration(),
 		Account: u.GetAccount(), Display: userRow(s.opts.Namespace, u).Display, Invite: u.GetInvite(), Expires: dateOf(u.GetExpires()),
 		Admin: u.GetAdmin(), Home: u.GetHome(), Share: shareEditor(ps, cloneShare(u.GetShare())),
+		Profile: profileToForm(u.GetProfile()),
 	}
 	s.renderUsers(w, r, http.StatusOK, views.UserEditorPage(e))
 }
@@ -490,6 +493,9 @@ func (s *Server) userForm(r *http.Request) (views.UserEditor, *pb.PlexUser, erro
 		Invite: f.Get("invite"), Expires: f.Get("expires"), Admin: f.Get("admin") == "1", Home: f.Get("home") == "1", Share: se,
 	}
 	u := &pb.PlexUser{Account: e.Account, Share: share, Invite: e.Invite, Admin: e.Admin, Home: e.Home}
+	var perr error
+	e.Profile, u.Profile, perr = profileFromForm(f)
+	err = errors.Join(err, perr)
 	if err == nil {
 		err = actions.ValidPlexUserAccount(e.Account, e.Home)
 	}
@@ -497,6 +503,143 @@ func (s *Server) userForm(r *http.Request) (views.UserEditor, *pb.PlexUser, erro
 		u.Expires, err = endOfDay(e.Expires)
 	}
 	return e, u, err
+}
+
+// The limits of a profile's fields (api PlexPersonProfile): checked here so
+// a refusal names the field, never the value a person typed.
+const (
+	profileMaxSex     = 64
+	profileMaxRegion  = 128
+	profileMaxPolitic = 128
+	profileMaxTopics  = 32
+	profileMaxTopic   = 64
+	profileMaxNotes   = 1000
+)
+
+// profileToForm is a profile's fields as the form holds them.
+func profileToForm(p *pb.PlexPersonProfile) views.ProfileForm {
+	f := views.ProfileForm{
+		Sex: p.GetSex(), Region: p.GetRegion(), Politics: p.GetPolitics(), Notes: p.GetNotes(),
+		Likes: strings.Join(p.GetLikes(), "\n"), Avoids: strings.Join(p.GetAvoids(), "\n"),
+	}
+	if p.GetBirthYear() != 0 {
+		f.BirthYear = strconv.Itoa(int(p.GetBirthYear()))
+	}
+	return f
+}
+
+// profileFromForm reads the profile section (profile.*) of a posted form:
+// the fields as typed, for the redraw of a refused save, and the profile
+// they make, nil when every one is empty (a save of that clears it). An
+// error names a field and its limit, never a value.
+func profileFromForm(f url.Values) (views.ProfileForm, *pb.PlexPersonProfile, error) {
+	form := views.ProfileForm{
+		BirthYear: strings.TrimSpace(f.Get("profile.birthYear")), Sex: strings.TrimSpace(f.Get("profile.sex")),
+		Region: strings.TrimSpace(f.Get("profile.region")), Politics: strings.TrimSpace(f.Get("profile.politics")),
+		Likes: f.Get("profile.likes"), Avoids: f.Get("profile.avoids"), Notes: strings.TrimSpace(f.Get("profile.notes")),
+	}
+	p := &pb.PlexPersonProfile{Sex: form.Sex, Region: form.Region, Politics: form.Politics, Notes: form.Notes}
+	var errs []error
+	if form.BirthYear != "" {
+		n, err := strconv.Atoi(form.BirthYear)
+		if err != nil || n < 1900 || n > 2100 {
+			errs = append(errs, errors.New("the birth year is a whole year from 1900 to 2100"))
+		}
+		p.BirthYear = int32(n)
+	}
+	for _, c := range []struct {
+		label string
+		got   string
+		max   int
+	}{{"Sex", form.Sex, profileMaxSex}, {"Region", form.Region, profileMaxRegion}, {"Politics", form.Politics, profileMaxPolitic}, {"Notes", form.Notes, profileMaxNotes}} {
+		if utf8.RuneCountInString(c.got) > c.max {
+			errs = append(errs, fmt.Errorf("%s is at most %d characters", strings.ToLower(c.label), c.max))
+		}
+	}
+	for _, t := range []struct {
+		label string
+		raw   string
+		into  *[]string
+	}{{"Likes", form.Likes, &p.Likes}, {"Avoids", form.Avoids, &p.Avoids}} {
+		*t.into = formTopics(t.raw)
+		if len(*t.into) > profileMaxTopics {
+			errs = append(errs, fmt.Errorf("%s are at most %d topics", strings.ToLower(t.label), profileMaxTopics))
+		}
+		for _, topic := range *t.into {
+			if !validProfileTopic(topic) {
+				errs = append(errs, fmt.Errorf("a topic in %s is a word or phrase of up to %d characters with a letter or digit in it, and no | or =", strings.ToLower(t.label), profileMaxTopic))
+				break
+			}
+		}
+	}
+	if err := errors.Join(errs...); err != nil {
+		return form, p, err
+	}
+	if proto.Equal(p, &pb.PlexPersonProfile{}) {
+		return form, nil, nil
+	}
+	return form, p, nil
+}
+
+// validProfileTopic is a topic the CRD takes: up to 64 characters, a letter
+// or digit among them, none of | = (a comma parts two topics, so none is
+// left).
+func validProfileTopic(t string) bool {
+	return utf8.RuneCountInString(t) <= profileMaxTopic && !strings.ContainsAny(t, "|=,") &&
+		strings.IndexFunc(t, func(r rune) bool { return unicode.IsLetter(r) || unicode.IsNumber(r) }) >= 0
+}
+
+// handleOwnerProfile is the editor of the server owner's profile
+// (PlexSharing spec.ownerProfile), once the manager has read who the owner
+// is.
+func (s *Server) handleOwnerProfile(w http.ResponseWriter, r *http.Request) {
+	ps, err := s.plexSharing(r.Context())
+	if err != nil {
+		logging.FromContext(r.Context()).ErrorContext(r.Context(), "read Plex sharing", "err", err)
+	}
+	if ps == nil || ps.GetState().GetOwnerId() == 0 {
+		notFound(w, r)
+		return
+	}
+	e := views.OwnerProfileEditor{
+		Namespace: s.opts.Namespace, Name: ps.GetId(), Generation: ps.GetGeneration(),
+		Display: ownerDisplay(ps), Profile: profileToForm(ps.GetOwnerProfile()),
+	}
+	s.renderUsers(w, r, http.StatusOK, views.OwnerProfileEditorPage(e))
+}
+
+// ownerDisplay is the owner's name as the Users list shows it.
+func ownerDisplay(ps *pb.PlexSharing) string {
+	return cmp.Or(ps.GetState().GetOwnerTitle(), ps.GetState().GetOwner())
+}
+
+// handleOwnerProfileSave saves the owner's profile alone.
+func (s *Server) handleOwnerProfileSave(w http.ResponseWriter, r *http.Request) {
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	ps, err := s.plexSharing(r.Context())
+	if err != nil {
+		logging.FromContext(r.Context()).ErrorContext(r.Context(), "read Plex sharing", "err", err)
+	}
+	if ps == nil || ps.GetState().GetOwnerId() == 0 {
+		notFound(w, r)
+		return
+	}
+	e := views.OwnerProfileEditor{Namespace: s.opts.Namespace, Name: ps.GetId(), Generation: formGeneration(r.PostForm), Display: ownerDisplay(ps)}
+	var profile *pb.PlexPersonProfile
+	e.Profile, profile, err = profileFromForm(r.PostForm)
+	if err == nil {
+		err = s.opts.Actions.UpdatePlexOwnerProfile(r.Context(), ps.GetId(), e.Generation, profile)
+		err = editedMeanwhile(err, "profile")
+	}
+	if err != nil {
+		e.Error = err.Error()
+		s.renderUsers(w, r, http.StatusBadRequest, views.OwnerProfileEditorPage(e))
+		return
+	}
+	http.Redirect(w, r, views.UsersPath, http.StatusSeeOther)
 }
 
 // endOfDay is the last second of a yyyy-mm-dd date, in UTC; nil for "".

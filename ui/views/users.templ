@@ -32,6 +32,7 @@ import (
 	"github.com/mediactl/clustarr/ui/components/item"
 	selectcomp "github.com/mediactl/clustarr/ui/components/select"
 	switchcomp "github.com/mediactl/clustarr/ui/components/switch"
+	"github.com/mediactl/clustarr/ui/components/textarea"
 	"github.com/mediactl/clustarr/ui/components/utils"
 )
 
@@ -222,6 +223,9 @@ templ ownerRow(o OwnerRow) {
 			}
 		}
 		@item.Actions(item.ActionsProps{Class: "ml-auto shrink-0 gap-1", Attributes: templ.Attributes{"data-user-actions": true}}) {
+			@button.Button(button.Props{Href: OwnerProfilePath, Variant: button.VariantGhost, Size: button.SizeSm, Attributes: templ.Attributes{"data-action": "edit-profile", "aria-label": "Edit " + o.Display + "’s profile"}}) {
+				Profile
+			}
 			@changeImage(o.Display, "")
 		}
 	}
@@ -494,10 +498,99 @@ templ UserEditorPage(e UserEditor) {
 					}
 				}
 			</section>
+			@profileSection(e.Profile)
 			@ShareSection(e.Share)
 			@editorButtons(UsersPath)
 		</form>
 	}
+}
+
+// OwnerProfileEditorPage is the editor of the server owner's profile: the
+// section of a user's editor, saved to the PlexSharing, which has no other
+// field here.
+templ OwnerProfileEditorPage(e OwnerProfileEditor) {
+	@usersShell("Profile of " + e.Display) {
+		<h1 class="mb-6">Profile of { e.Display }</h1>
+		<form id="owner-profile-editor" method="post" action={ templ.URL(OwnerProfilePath) } class="max-w-3xl space-y-8">
+			<input type="hidden" name="generation" value={ strconv.FormatInt(e.Generation, 10) }/>
+			@editorError("The profile", e.Error)
+			@profileSection(e.Profile)
+			@editorButtons(UsersPath)
+		</form>
+	}
+}
+
+// profileSection is what a person declares about themselves for the
+// recommender (the personal collections design, 2026-12-30, §4.3), the
+// same in a user's editor and the owner's. Every field is optional; the
+// whole section empty clears the profile. Sex, region and politics rule
+// nothing out: only avoids hide, and the help says so. The fields post in
+// the form's body, never in a URL.
+templ profileSection(p ProfileForm) {
+	<section class="panel space-y-4 p-4" data-editor-section="profile">
+		<div>
+			<h2 class="text-headline">Profile</h2>
+			<p class="text-subheadline text-label-2">What the recommender may know about them. Everything here is optional.</p>
+		</div>
+		@field.Group() {
+			<div class="grid gap-4 sm:grid-cols-3">
+				@field.Field() {
+					@field.Label(field.LabelProps{For: "profile-birthYear"}) {
+						Birth year
+					}
+					@input.Input(input.Props{ID: "profile-birthYear", Name: "profile.birthYear", Type: "number", Value: p.BirthYear, Attributes: templ.Attributes{"min": "1900", "max": "2100", "step": "1", "inputmode": "numeric", "autocomplete": "off"}})
+				}
+				@field.Field() {
+					@field.Label(field.LabelProps{For: "profile-sex"}) {
+						Sex
+					}
+					@input.Input(input.Props{ID: "profile-sex", Name: "profile.sex", Value: p.Sex, Attributes: templ.Attributes{"maxlength": "64", "autocomplete": "off"}})
+				}
+				@field.Field() {
+					@field.Label(field.LabelProps{For: "profile-region"}) {
+						Region
+					}
+					@input.Input(input.Props{ID: "profile-region", Name: "profile.region", Value: p.Region, Attributes: templ.Attributes{"maxlength": "128", "autocomplete": "off"}})
+				}
+			</div>
+			@field.Field() {
+				@field.Label(field.LabelProps{For: "profile-politics"}) {
+					Politics
+				}
+				@input.Input(input.Props{ID: "profile-politics", Name: "profile.politics", Value: p.Politics, Attributes: templ.Attributes{"maxlength": "128", "autocomplete": "off"}})
+				@field.Description(field.DescriptionProps{Attributes: templ.Attributes{"data-profile-context": true}}) {
+					Birth year lifts titles of their younger years a little. Sex, region and politics are context the recommender's model reads; they hide nothing and rule nothing out.
+				}
+			}
+			@field.Field() {
+				@field.Label(field.LabelProps{For: "profile-likes"}) {
+					Likes
+				}
+				@textarea.Textarea(textarea.Props{ID: "profile-likes", Name: "profile.likes", Value: p.Likes, Rows: 3, Placeholder: "one per line: westerns, heist films", Attributes: templ.Attributes{"autocomplete": "off"}})
+				@field.Description() {
+					Topics they are for, at most 32: they lift the titles that match, and are evidence for a library that has enough of them.
+				}
+			}
+			@field.Field() {
+				@field.Label(field.LabelProps{For: "profile-avoids"}) {
+					Avoids
+				}
+				@textarea.Textarea(textarea.Props{ID: "profile-avoids", Name: "profile.avoids", Value: p.Avoids, Rows: 3, Placeholder: "one per line: horror", Attributes: templ.Attributes{"autocomplete": "off"}})
+				@field.Description(field.DescriptionProps{Attributes: templ.Attributes{"data-profile-avoids": true}}) {
+					At most 32. A collection of one of these topics is hidden from them, and titles of one are kept out of their recommendations. The owner is never filtered, nor is a member under a Plex restriction profile.
+				}
+			}
+			@field.Field() {
+				@field.Label(field.LabelProps{For: "profile-notes"}) {
+					Notes
+				}
+				@textarea.Textarea(textarea.Props{ID: "profile-notes", Name: "profile.notes", Value: p.Notes, Rows: 4, Attributes: templ.Attributes{"maxlength": "1000", "autocomplete": "off"}})
+				@field.Description() {
+					Free text the recommender's model reads, up to 1000 characters.
+				}
+			}
+		}
+	</section>
 }
 
 func userEditorTitle(e UserEditor) string {

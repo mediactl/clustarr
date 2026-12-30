@@ -100,21 +100,26 @@ func (a *Actions) UpdatePlexCollection(ctx context.Context, name string, generat
 // update leaves them as they stand: labels and a recommended collection's
 // rows, which the form does not render (a whole-spec replace would erase
 // them), and a recommended collection's members, which the manager writes.
+// Topics are the form's on every collection; a recommended one is refused
+// them, so naming them there only clears what cannot be.
 var editedMask = []string{
 	"library", "title", "item_type", "filter", "sort", "limit", "tmdb_collection",
-	"summary", "sort_title", "poster", "background", "settings", "visibility",
+	"summary", "sort_title", "poster", "background", "settings", "visibility", "topics",
 }
 
 // recommendedParts are the parts of a recommended collection's setting the
-// form shows: every one but rows.
+// form shows: every one but rows and everyone, and smart whole (the switch
+// and its unwatched).
 var recommendedParts = []string{
 	"recommended.users", "recommended.prompt", "recommended.limit", "recommended.url", "recommended.model",
+	"recommended.smart",
 }
 
 // updateMaskOf is the settings an update of c writes: those the form shows.
 // A recommended collection names its parts but rows and leaves its members
-// (the manager's); any other names members whole, and recommended whole,
-// so a collection that stops being one loses both.
+// (the manager's); any other names members whole -- so members.smart, which
+// the form shows beside them, is written with them and never erased --
+// and recommended whole, so a collection that stops being one loses both.
 func updateMaskOf(c *pb.PlexCollection) *fieldmaskpb.FieldMask {
 	paths := slices.Clone(editedMask)
 	if c.GetRecommended() != nil {

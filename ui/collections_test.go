@@ -618,7 +618,31 @@ func fullSpecs() []catalogv1.PlexCollectionSpec {
 	smart.Settings = &catalogv1.PlexCollectionSettings{Mode: catalogv1.PlexModeShowCollectionAndItems}
 	smart.Visibility = &catalogv1.PlexVisibility{FriendsHome: true}
 	smart.Labels = []string{"kids"}
-	return []catalogv1.PlexCollectionSpec{smart, refGhibli(), refUpCollection(), refRecommended(), refRecommendedRows()}
+	smart.Topics = []string{"documentaries", "Up series"}
+	return []catalogv1.PlexCollectionSpec{smart, refGhibli(), refUpCollection(), refRecommended(), refRecommendedRows(), refGhibliSmart(), refRecommendedSmart()}
+}
+
+// refGhibliSmart is a normal collection kept in Plex as a smart collection
+// of its members: its smart, unwatched and sort, and a topic, all the form's.
+func refGhibliSmart() catalogv1.PlexCollectionSpec {
+	c := refGhibli()
+	c.Title = "Ghibli smart"
+	c.Settings = &catalogv1.PlexCollectionSettings{Mode: catalogv1.PlexModeHideItems}
+	c.Members.Smart = &catalogv1.PlexSmart{Unwatched: true}
+	c.Sort = &catalogv1.PlexSort{Field: "random"}
+	c.Topics = []string{"animation"}
+	return c
+}
+
+// refRecommendedSmart is a declaration for everyone whose collections are
+// smart, under one title: its smart, unwatched and sort are the form's, its
+// rows and everyone are not.
+func refRecommendedSmart() catalogv1.PlexCollectionSpec {
+	return catalogv1.PlexCollectionSpec{
+		Library: "Clustarr Movies", Title: "Recommended Movies", ItemType: catalogv1.PlexItemMovie,
+		Recommended: &catalogv1.PlexRecommended{Everyone: true, Limit: 20, Rows: 3, Smart: &catalogv1.PlexSmart{Unwatched: true}},
+		Sort:        &catalogv1.PlexSort{Field: "random", Descending: true},
+	}
 }
 
 // refRecommended is a recommended collection's, with the members the

@@ -95,10 +95,14 @@ func Validate(c *pb.PlexCollection) error {
 	if c.GetFilter() != nil {
 		validateFilter(t, c.GetFilter(), fail)
 	}
-	if c.GetFilter() == nil && c.GetSort() != nil {
-		fail("sort", "belongs to a smart collection")
+	// A collection of members written as a smart one (members.smart,
+	// recommended.smart) is ordered by its sort as a filter's is, and takes
+	// no order of a normal collection (the CRD's rules, 2026-12-30).
+	smart := c.GetFilter() != nil || c.GetMembers().GetSmart() != nil || c.GetRecommended().GetSmart() != nil
+	if !smart && c.GetSort() != nil {
+		fail("sort", "belongs to a smart collection: a filter, members.smart or recommended.smart")
 	}
-	if c.GetFilter() != nil && c.GetSort() != nil && !slices.ContainsFunc(Sorts(t), func(s Sort) bool { return s.Key == c.GetSort().GetField() }) {
+	if smart && c.GetSort() != nil && !slices.ContainsFunc(Sorts(t), func(s Sort) bool { return s.Key == c.GetSort().GetField() }) {
 		fail("sort.field", "a %s collection sorts by none of %q", Word(t), c.GetSort().GetField())
 	}
 	if c.GetFilter() == nil && c.Limit != nil {
@@ -121,7 +125,7 @@ func Validate(c *pb.PlexCollection) error {
 		switch s.GetOrder() {
 		case pb.PlexCollectionOrder_PLEX_COLLECTION_ORDER_UNSPECIFIED:
 		case pb.PlexCollectionOrder_PLEX_COLLECTION_ORDER_RELEASE_DATE, pb.PlexCollectionOrder_PLEX_COLLECTION_ORDER_ALPHABETICAL:
-			if c.GetFilter() != nil {
+			if smart {
 				fail("settings.order", "belongs to a normal or TMDB collection; a smart one is ordered by its sort")
 			}
 		default:

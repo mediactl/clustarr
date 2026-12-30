@@ -30,6 +30,7 @@ import (
 	"github.com/mediactl/clustarr/ui/components/badge"
 	"github.com/mediactl/clustarr/ui/components/button"
 	"github.com/mediactl/clustarr/ui/components/checkbox"
+	"github.com/mediactl/clustarr/ui/components/collapsible"
 	"github.com/mediactl/clustarr/ui/components/field"
 	"github.com/mediactl/clustarr/ui/components/icon"
 	"github.com/mediactl/clustarr/ui/components/input"
@@ -59,6 +60,92 @@ type CollectionsPage struct {
 type CollectionLibrary struct {
 	Title string
 	Rows  []CollectionRow
+	// Recommended is the library's recommender collections as one entry,
+	// titled as the Hubs page titles its hub; nil when there are none.
+	Recommended *RecommendedGroup
+}
+
+// RecommendedGroup is the one entry a library's recommender collections
+// are (the personal collections design, 2026-12-30, §4.6): it opens to the
+// declarations, each person they are for, their collection and its rows.
+type RecommendedGroup struct {
+	// Title is the Hubs page's title of the library's one recommended hub.
+	Title        string
+	Declarations []RecommendedDeclaration
+	// Others are recommender collections no declaration's state names (a
+	// row whose declaration the manager has not read yet).
+	Others []CollectionRow
+	// People and Waiting count the people the declarations are for and
+	// those who wait; Collections every collection the entry holds,
+	// Unsynced those out of step with Plex.
+	People, Waiting, Collections, Unsynced int
+}
+
+// RecommendedDeclaration is a recommended collection no other's state
+// names: for everyone, or for people it names.
+type RecommendedDeclaration struct {
+	Row CollectionRow
+	// Who is "Everyone", the people it names, or the server's owner.
+	Who   string
+	Smart bool
+	// People are those it is for, and Rows its own rows (a declaration
+	// that names people keeps them itself).
+	People []RecommendedPerson
+	Rows   []RecommendedLine
+}
+
+// RecommendedPerson is one person a declaration is for. Status is why they
+// wait or what their list holds ("Waiting: 1 of 3 titles of evidence");
+// Collection is their own collection, nil while they wait or when the
+// declaration is theirs.
+type RecommendedPerson struct {
+	Name, Status string
+	Waiting      bool
+	Collection   *CollectionRow
+	Rows         []RecommendedLine
+}
+
+// RecommendedLine is one of a collection's rows beside it ("Up next"): its
+// collection when the page holds it.
+type RecommendedLine struct {
+	Title      string
+	Titles     int32
+	Collection *CollectionRow
+}
+
+// declaredFor says who a declaration is for: "For everyone", "For Ann, Bob".
+// says is what the page says of a declaration: who it is for and, when its
+// collections are smart ones of one title, that.
+func (d RecommendedDeclaration) says() string {
+	if d.Smart {
+		return declaredFor(d.Who) + " · Smart"
+	}
+	return declaredFor(d.Who)
+}
+
+func declaredFor(who string) string {
+	switch who {
+	case "Everyone":
+		return "For everyone"
+	case "The server's owner":
+		return "For the server's owner"
+	}
+	return "For " + who
+}
+
+// summary is the entry's description line: who it holds and who waits.
+func (g RecommendedGroup) summary() string {
+	var parts []string
+	if g.People > 0 {
+		parts = append(parts, countOf(g.People, "person", "people"))
+		if g.Waiting > 0 {
+			parts = append(parts, strconv.Itoa(g.Waiting)+" waiting")
+		}
+	}
+	if n := len(g.Declarations); n > 0 {
+		parts = append(parts, countOf(n, "declaration", "declarations"))
+	}
+	return strings.Join(parts, " · ")
 }
 
 // CollectionRow is one collection in the list.
@@ -523,14 +610,209 @@ templ CollectionsList(p CollectionsPage) {
 						<span data-chevron-cell></span>
 					</div>
 				</div>
-				@item.Group(item.GroupProps{Attributes: templ.Attributes{"data-grouped": true}}) {
-					for _, r := range lib.Rows {
-						@collectionRow(r)
+				if lib.Recommended != nil {
+					@recommendedEntry(lib.Recommended)
+				}
+				if len(lib.Rows) > 0 {
+					@item.Group(item.GroupProps{Attributes: templ.Attributes{"data-grouped": true}}) {
+						for _, r := range lib.Rows {
+							@collectionRow(r)
+						}
 					}
 				}
 			</section>
 		}
 	</div>
+}
+
+// recommendedEntry is a library's recommender collections as one entry,
+// titled as the Hubs page titles its hub (owner, 2026-12-30: "Recommended
+// collections should appear like they do in Hubs ... representing every
+// user's personal recommended collection"). A disclosure: closed it is one
+// row of the platter, open it lists each declaration, the people it is for
+// and their collections and rows. It is no row of the list's selection: the
+// manager makes and deletes these with every turn, and they are edited one
+// at a time.
+templ recommendedEntry(g *RecommendedGroup) {
+	@collapsible.Collapsible(collapsible.Props{Class: "mb-3", Attributes: templ.Attributes{"data-collection-recommended": g.Title}}) {
+		@item.Group(item.GroupProps{Attributes: templ.Attributes{"data-grouped": true}}) {
+			@item.Item(item.Props{Class: "flex-nowrap"}) {
+				@item.Media() {
+					<span data-icon-tile="indigo">
+						@icon.Icon("sparkles")()
+					</span>
+				}
+				@item.Content() {
+					@item.Title() {
+						<button type="button" data-disclosure data-recommended-open class="flex items-center gap-1 text-left after:absolute after:inset-0" { disclosureTrigger(ctx)... }>
+							{ g.Title }
+							@icon.Icon("chevron-right")(icon.Props{Class: "size-4 text-label-3"})
+						</button>
+					}
+					@item.Description(item.DescriptionProps{Class: "line-clamp-1", Attributes: templ.Attributes{"data-recommended-summary": true}}) {
+						{ g.summary() }
+					}
+				}
+				@item.Actions(item.ActionsProps{Class: "ml-auto shrink-0 gap-3"}) {
+					// The columns of the rows below, empty: it has no switch.
+					<span class="max-lg:hidden" data-collection-hub>
+						<span data-hub-cell></span>
+						<span data-hub-cell></span>
+						<span data-hub-cell></span>
+					</span>
+					<span data-count-cell class="text-subheadline text-label-2 tabular-nums" data-recommended-count>
+						{ countOf(g.Collections, "collection", "collections") }
+					</span>
+					<span data-sync-cell>
+						if g.Unsynced > 0 {
+							<span data-synced="OutOfStep" title={ countOf(g.Unsynced, "collection", "collections") + " not as Plex has it" } class={ syncTone(false) }>
+								@icon.Icon("triangle-alert")(icon.Props{Class: "size-4.5"})
+								<span class="sr-only">Out of step with Plex</span>
+							</span>
+						}
+					</span>
+					<span data-chevron-cell></span>
+				}
+			}
+		}
+		@collapsible.Content(collapsible.ContentProps{Class: "mt-3 space-y-3", Attributes: templ.Attributes{"data-recommended-body": true}}) {
+			for _, d := range g.Declarations {
+				@recommendedDeclaration(d)
+			}
+			if len(g.Others) > 0 {
+				<div data-recommended-others>
+					<h3 data-group-header>Other</h3>
+					@item.Group(item.GroupProps{Attributes: templ.Attributes{"data-grouped": true}}) {
+						for _, r := range g.Others {
+							@recommendedCollection(r, "")
+						}
+					}
+				</div>
+			}
+		}
+	}
+}
+
+// recommendedDeclaration is one declaration's platter: the declaration,
+// then each person it is for, then the rows it keeps itself.
+templ recommendedDeclaration(d RecommendedDeclaration) {
+	<div data-recommended-declaration={ d.Row.Name }>
+		@item.Group(item.GroupProps{Attributes: templ.Attributes{"data-grouped": true}}) {
+			@recommendedCollection(d.Row, d.says())
+			for _, p := range d.People {
+				@recommendedPerson(p)
+			}
+			for _, l := range d.Rows {
+				@recommendedLine(l)
+			}
+		}
+	</div>
+}
+
+// recommendedCollection is a recommender collection as a row that opens its
+// editor; who, when given, says who a declaration is for.
+templ recommendedCollection(r CollectionRow, who string) {
+	@item.Item(item.Props{Class: "flex-nowrap", Attributes: templ.Attributes{"data-collection-row": r.Namespace + "/" + r.Name}}) {
+		@item.Media() {
+			<span data-icon-tile="indigo">
+				@icon.Icon("layers")()
+			</span>
+		}
+		@item.Content() {
+			@item.Title() {
+				<a href={ templ.URL(collectionEditPath(r.Namespace, r.Name)) } data-row-open class="after:absolute after:inset-0">{ r.Title }</a>
+			}
+			@item.Description(item.DescriptionProps{Class: "line-clamp-1"}) {
+				if who != "" {
+					<span data-recommended-who>{ who }</span>
+				} else {
+					{ r.Reading }
+				}
+			}
+		}
+		@item.Actions(item.ActionsProps{Class: "ml-auto shrink-0 gap-3"}) {
+			@recommendedCount(r)
+			@icon.Icon("chevron-right")(icon.Props{Class: "size-4 text-label-3"})
+		}
+	}
+}
+
+// recommendedCount is a collection's item count and, when it is out of step
+// with Plex, the sign of it.
+templ recommendedCount(r CollectionRow) {
+	<span data-count-cell class="text-subheadline text-label-2 tabular-nums" data-collection-items>
+		if r.Items > 0 {
+			{ countOf(int(r.Items), "item", "items") }
+		}
+	</span>
+	<span data-sync-cell>
+		if r.Reason != "" && !r.Synced {
+			<span data-synced={ r.Reason } title={ syncTitle(r) } class={ syncTone(r.Synced) }>
+				@icon.Icon("triangle-alert")(icon.Props{Class: "size-4.5"})
+				<span class="sr-only">{ r.Reason }</span>
+			</span>
+		}
+	</span>
+}
+
+// recommendedPerson is a person a declaration is for, under it: their name
+// and where they stand, their collection when they have one.
+templ recommendedPerson(p RecommendedPerson) {
+	@item.Item(item.Props{Class: "flex-nowrap", Attributes: templ.Attributes{"data-recommended-nested": "1", "data-recommended-person": p.Name, "data-waiting": p.Waiting}}) {
+		@userAvatar(p.Name, "")
+		@item.Content() {
+			@item.Title() {
+				if p.Collection != nil {
+					<a href={ templ.URL(collectionEditPath(p.Collection.Namespace, p.Collection.Name)) } data-row-open class="after:absolute after:inset-0">{ p.Name }</a>
+				} else {
+					{ p.Name }
+				}
+			}
+			if p.Status != "" {
+				@item.Description(item.DescriptionProps{Class: "line-clamp-2", Attributes: templ.Attributes{"data-person-status": true}}) {
+					{ p.Status }
+				}
+			}
+		}
+		if p.Collection != nil {
+			@item.Actions(item.ActionsProps{Class: "ml-auto shrink-0 gap-3"}) {
+				@recommendedCount(*p.Collection)
+				@icon.Icon("chevron-right")(icon.Props{Class: "size-4 text-label-3"})
+			}
+		}
+	}
+	for _, l := range p.Rows {
+		@recommendedLine(l)
+	}
+}
+
+// recommendedLine is one of a collection's rows beside it, under it.
+templ recommendedLine(l RecommendedLine) {
+	@item.Item(item.Props{Class: "flex-nowrap", Attributes: templ.Attributes{"data-recommended-nested": "2", "data-recommended-line": l.Title}}) {
+		@item.Content() {
+			@item.Title() {
+				if l.Collection != nil {
+					<a href={ templ.URL(collectionEditPath(l.Collection.Namespace, l.Collection.Name)) } data-row-open class="after:absolute after:inset-0">{ l.Title }</a>
+				} else {
+					{ l.Title }
+				}
+			}
+		}
+		@item.Actions(item.ActionsProps{Class: "ml-auto shrink-0 gap-3"}) {
+			if l.Collection != nil {
+				@recommendedCount(*l.Collection)
+				@icon.Icon("chevron-right")(icon.Props{Class: "size-4 text-label-3"})
+			} else {
+				<span data-count-cell class="text-subheadline text-label-2 tabular-nums">
+					if l.Titles > 0 {
+						{ countOf(int(l.Titles), "title", "titles") }
+					}
+				</span>
+				<span data-sync-cell></span>
+				<span data-chevron-cell></span>
+			}
+		}
+	}
 }
 
 // collectionRow is one collection: its poster, title and reading, its
@@ -690,7 +972,7 @@ templ CollectionEditorForm(e CollectionEditor) {
 		<div
 			class="space-y-8"
 			hx-post="/library/collections/editor?op=refresh"
-			hx-trigger="change[target.name==='itemType'||target.name==='kind'||target.name==='visibility.managed'||target.name.endsWith('.field')||target.name.endsWith('.url')]"
+			hx-trigger="change[target.name==='itemType'||target.name==='kind'||target.name==='visibility.managed'||target.name==='members.smart'||target.name==='recommended.smart'||target.name.endsWith('.field')||target.name.endsWith('.url')]"
 			hx-vals="js:{focus: window.event && window.event.target ? window.event.target.name : ''}"
 			hx-target="#collection-editor"
 			hx-swap="outerHTML"
@@ -717,8 +999,10 @@ templ CollectionEditorForm(e CollectionEditor) {
 					@editorTMDB(e)
 				case "recommended":
 					@editorRecommended(e)
+					@editorSmart(e)
 				default:
 					@editorMembers(e)
+					@editorSmart(e)
 			}
 			@editorImages(e)
 			@editorSettings(e)
@@ -843,6 +1127,20 @@ templ editorGeneral(e CollectionEditor) {
 					Sort title
 				}
 				@input.Input(input.Props{ID: "collection-sortTitle", Name: "sortTitle", Value: strValue(e.Spec.SortTitle)})
+			}
+			// A recommended collection is for its person and is refused
+			// topics (the CRD): it would be hidden from them by their own
+			// avoid.
+			if editorKind(e) != "recommended" {
+				@field.Field() {
+					@field.Label(field.LabelProps{For: "collection-topics"}) {
+						Topics
+					}
+					@textarea.Textarea(textarea.Props{ID: "collection-topics", Name: "topics", Value: strings.Join(e.Spec.GetTopics(), "\n"), Rows: 2, Placeholder: "one per line: westerns, horror"})
+					@field.Description() {
+						What the collection is about, at most 16. A person whose profile avoids a topic is not shown the collection; the owner, and a member under a Plex restriction profile, always are.
+					}
+				}
 			}
 		}
 	</section>
@@ -1019,13 +1317,25 @@ templ editorTMDB(e CollectionEditor) {
 templ editorRecommended(e CollectionEditor) {
 	<section class="panel space-y-4 p-4" data-editor-section="recommended">
 		@field.Group() {
-			@field.Field() {
-				@field.Label(field.LabelProps{For: "collection-recommended-users"}) {
-					Plex users
+			if e.Spec.GetRecommended().GetEveryone() {
+				// A declaration for everyone names nobody: who it lists and
+				// who waits is the Collections page's.
+				@field.Field(field.Props{Attributes: templ.Attributes{"data-recommended-everyone": true}}) {
+					<input type="hidden" name="recommended.everyone" value="1"/>
+					@readOnlyRow("For", "Everyone")
+					@field.Description() {
+						Each person gets a collection of their own once there is enough to go on: three titles of this library they watched, rated or put on a watchlist, or a like in their profile that titles here match. The Collections page says who is listed and who waits.
+					}
 				}
-				@textarea.Textarea(textarea.Props{ID: "collection-recommended-users", Name: "recommended.users", Value: strings.Join(e.Spec.GetRecommended().GetUsers(), "\n"), Rows: 3, Placeholder: "one per line"})
-				@field.Description() {
-					The plex.tv usernames whose watch history it is chosen from. Left empty, the server owner's.
+			} else {
+				@field.Field() {
+					@field.Label(field.LabelProps{For: "collection-recommended-users"}) {
+						Plex users
+					}
+					@textarea.Textarea(textarea.Props{ID: "collection-recommended-users", Name: "recommended.users", Value: strings.Join(e.Spec.GetRecommended().GetUsers(), "\n"), Rows: 3, Placeholder: "one per line"})
+					@field.Description() {
+						The plex.tv usernames whose watch history it is chosen from. Left empty, the server owner's.
+					}
 				}
 			}
 			@field.Field() {
@@ -1174,6 +1484,114 @@ templ CollectionMemberHits(q string, hits []CollectionMember) {
 	}
 }
 
+// smartOn is whether the collection keeps its listed members in Plex as a
+// smart collection (members.smart, recommended.smart).
+func smartOn(e CollectionEditor) bool {
+	return e.Spec.GetMembers().GetSmart() != nil || e.Spec.GetRecommended().GetSmart() != nil
+}
+
+// smartPrefix is where the form names a collection's smart switch: the
+// members' for a normal collection, the declaration's for a recommended one.
+func smartPrefix(e CollectionEditor) string {
+	if editorKind(e) == "recommended" {
+		return "recommended"
+	}
+	return "members"
+}
+
+func smartUnwatched(e CollectionEditor) bool {
+	if editorKind(e) == "recommended" {
+		return e.Spec.GetRecommended().GetSmart().GetUnwatched()
+	}
+	return e.Spec.GetMembers().GetSmart().GetUnwatched()
+}
+
+// smartSortChoices are the item type's sort keys, random first (it is what
+// a smart collection of picks is for), and Plex's own last; a stored key
+// the type does not list is kept, as sortChoices keeps it.
+func smartSortChoices(e CollectionEditor) []Choice {
+	var out []Choice
+	listed := false
+	for _, s := range plexfilter.Sorts(e.Spec.GetItemType()) {
+		c := Choice{Key: s.Key, Label: s.Title}
+		listed = listed || e.Spec.Sort != nil && s.Key == e.Spec.Sort.Field
+		if s.Key == "random" {
+			out = append([]Choice{c}, out...)
+			continue
+		}
+		out = append(out, c)
+	}
+	if e.Spec.Sort != nil && !listed {
+		out = append(out, Choice{Key: e.Spec.Sort.Field, Label: e.Spec.Sort.Field})
+	}
+	return append(out, Choice{Key: keepPlex, Label: "Plex's own"})
+}
+
+// namesAPerson is whether the title has a {name} to drop.
+func namesAPerson(e CollectionEditor) bool {
+	return strings.Contains(e.Spec.GetTitle(), "{name}")
+}
+
+// editorSmart is the Smart switch of a normal or a recommended collection
+// and, while it is on, what it takes: Unwatched, and the sort that orders
+// it. A normal collection's is shown so that a save never erases it. A
+// declaration for everyone with a {name} in its title becomes one title
+// for all once smart (two people's collections of one title are one in
+// Plex otherwise), so it offers to drop the {name}; a refusal is the CRD's,
+// shown as it says.
+templ editorSmart(e CollectionEditor) {
+	<section class="panel space-y-4 p-4" data-editor-section="smart">
+		@field.Field(field.Props{Orientation: field.OrientationHorizontal}) {
+			@switchcomp.Switch(switchcomp.Props{ID: "collection-smart", Name: smartPrefix(e) + ".smart", Value: "1", DefaultChecked: smartOn(e)})
+			@field.Content() {
+				@field.Label(field.LabelProps{For: "collection-smart"}) {
+					Smart collection
+				}
+				@field.Description() {
+					Plex keeps the members as a smart collection that names exactly them, ordered by the sort below, up to 200 members.
+				}
+			}
+		}
+		if smartOn(e) {
+			@field.Field(field.Props{Orientation: field.OrientationHorizontal}) {
+				@switchcomp.Switch(switchcomp.Props{ID: "collection-smart-unwatched", Name: smartPrefix(e) + ".smart.unwatched", Value: "1", DefaultChecked: smartUnwatched(e)})
+				@field.Content() {
+					@field.Label(field.LabelProps{For: "collection-smart-unwatched"}) {
+						Unwatched
+					}
+					@field.Description() {
+						Whoever looks sees only what they have not watched: a film not played through, a series with an episode left.
+					}
+				}
+			}
+			<div class="grid gap-4 sm:grid-cols-[1fr_auto] sm:items-end">
+				@field.Field() {
+					@field.Label(field.LabelProps{For: "collection-sort"}) {
+						Sort by
+					}
+					@editorSelect("collection-sort", "sort.field", "Sort by", smartSortChoices(e), sortField(e), false)
+				}
+				@field.Field(field.Props{Orientation: field.OrientationHorizontal}) {
+					@checkbox.Checkbox(checkbox.Props{ID: "collection-sort-desc", Name: "sort.descending", Value: "1", DefaultChecked: e.Spec.GetSort().GetDescending()})
+					@field.Label(field.LabelProps{For: "collection-sort-desc"}) {
+						Descending
+					}
+				}
+			</div>
+			if editorKind(e) == "recommended" && e.Spec.GetRecommended().GetEveryone() && namesAPerson(e) {
+				<div data-smart-drop-name class="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border p-3">
+					<p class="min-w-0 flex-1 text-sm text-muted-foreground">
+						A smart collection for everyone is one title in Plex: with { "{name}" } in it, each person's collection would be named for them, and the rows beside it too. Drop { "{name}" } to give them all one title.
+					</p>
+					@button.Button(button.Props{Type: button.TypeButton, Variant: button.VariantOutline, Size: button.SizeSm, Attributes: editorOpAttrs("drop-name", "", "Drop {name} from the title")}) {
+						Drop { "{name}" }
+					}
+				</div>
+			}
+		}
+	</section>
+}
+
 templ editorImages(e CollectionEditor) {
 	<section class="panel grid gap-4 p-4 sm:grid-cols-2" data-editor-section="images">
 		@editorImage("poster", "Poster", imageURL(e.Spec.Poster), e.PosterPreview, "aspect-[2/3] w-32")
@@ -1215,7 +1633,7 @@ templ editorSettings(e CollectionEditor) {
 				}
 				@editorSelect("collection-mode", "settings.mode", "Collection mode", modeChoices, settingsMode(e), false)
 			}
-			if editorKind(e) != "smart" {
+			if editorKind(e) != "smart" && !smartOn(e) {
 				@field.Field() {
 					@field.Label() {
 						Collection order

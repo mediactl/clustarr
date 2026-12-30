@@ -95,6 +95,8 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("GET /plex/users/defaults", s.handleDefaults)
 	mux.HandleFunc("POST /plex/users/defaults", s.handleDefaultsSave)
 	mux.HandleFunc("POST /plex/users/avatar", s.handleUserAvatar)
+	mux.HandleFunc("GET /plex/users/owner/profile", s.handleOwnerProfile)
+	mux.HandleFunc("POST /plex/users/owner/profile", s.handleOwnerProfileSave)
 	mux.HandleFunc("GET /plex/users/{namespace}/{name}/edit", s.handleUserEdit)
 	mux.HandleFunc("POST /plex/users/{namespace}/{name}", s.handleUserUpdate)
 	mux.HandleFunc("POST /plex/users/{namespace}/{name}/delete", s.handleUserDelete)

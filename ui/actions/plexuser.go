@@ -280,8 +280,27 @@ func (a *Actions) UpdatePlexSharing(ctx context.Context, name string, generation
 // userEditorFields are the settings the user editor holds: an update from
 // it replaces these and keeps the rest -- the OPDS app password's
 // generation above all, which a reset alone raises (2026-12-15 Plex sign-in
-// design §2.4).
-var userEditorFields = []string{"account", "share", "expires", "invite", "admin"}
+// design §2.4). The profile is the editor's whole section: a save that sent
+// none clears it.
+var userEditorFields = []string{"account", "share", "expires", "invite", "admin", "profile"}
+
+// UpdatePlexOwnerProfile replaces what is declared about the server's owner
+// for the recommender (PlexSharing spec.ownerProfile), held to the
+// generation the editor read; nil clears it. Nothing else of the sharing is
+// written, and the profile is never logged.
+func (a *Actions) UpdatePlexOwnerProfile(ctx context.Context, name string, generation int64, profile *pb.PlexPersonProfile) error {
+	if err := heldUpdate(name, generation); err != nil {
+		return err
+	}
+	msg := &pb.PlexSharing{Id: name, Generation: generation, OwnerProfile: profile}
+	_, err := ask(ctx, a, "UpdatePlexOwnerProfile", plexSharingService, func(ctx context.Context, s pb.PlexSharingServiceClient) (*pb.PlexSharing, error) {
+		return s.UpdatePlexSharing(ctx, &pb.UpdatePlexSharingRequest{PlexSharing: msg, UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"owner_profile"}}})
+	})
+	if err == nil {
+		logging.FromContext(ctx).InfoContext(ctx, "ui action: Plex owner profile updated", "name", name)
+	}
+	return err
+}
 
 // SetPlexAvatar sets a profile image on plex.tv: the owner's own when
 // plexUser is empty, else that of the PlexUser named, which must be a

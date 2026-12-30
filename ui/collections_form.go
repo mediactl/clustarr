@@ -111,8 +111,14 @@ func parseCollectionForm(v url.Values) (*pb.PlexCollection, error) {
 	// order: neither is sent.
 	mode, order := enumOf[pb.PlexCollectionMode](v.Get("settings.mode")), pb.PlexCollectionOrder_PLEX_COLLECTION_ORDER_UNSPECIFIED
 	kind := v.Get("kind")
-	if kind == "normal" || kind == "tmdb" || kind == "recommended" {
+	// A smart collection of members is ordered by its sort, never by an
+	// order (the CRD refuses both).
+	smartMembers := (kind == "normal" && formBool(v.Get("members.smart"))) || (kind == "recommended" && formBool(v.Get("recommended.smart")))
+	if (kind == "normal" || kind == "tmdb" || kind == "recommended") && !smartMembers {
 		order = enumOf[pb.PlexCollectionOrder](v.Get("settings.order"))
+	}
+	if kind != "recommended" {
+		spec.Topics = formTopics(v.Get("topics"))
 	}
 	if mode != pb.PlexCollectionMode_PLEX_COLLECTION_MODE_UNSPECIFIED || order != pb.PlexCollectionOrder_PLEX_COLLECTION_ORDER_UNSPECIFIED {
 		spec.Settings = &pb.PlexCollectionSettings{Mode: mode, Order: order}
@@ -133,7 +139,11 @@ func parseCollectionForm(v url.Values) (*pb.PlexCollection, error) {
 		// Never members: the manager owns them, and an update that left
 		// them out leaves what it wrote.
 		r := &pb.PlexRecommended{
-			Prompt: strings.TrimSpace(v.Get("recommended.prompt")),
+			// Everyone is never written from the form (the update's mask
+			// leaves it): the editor carries it so a redraw still knows whom
+			// the declaration is for.
+			Everyone: formBool(v.Get("recommended.everyone")),
+			Prompt:   strings.TrimSpace(v.Get("recommended.prompt")),
 			Url:    strings.TrimSpace(v.Get("recommended.url")),
 			Model:  strings.TrimSpace(v.Get("recommended.model")),
 		}
@@ -146,6 +156,12 @@ func parseCollectionForm(v url.Values) (*pb.PlexCollection, error) {
 			return spec, errors.New("itemType: a recommended collection holds movies or shows")
 		}
 		spec.Recommended = r
+		if smartMembers {
+			r.Smart = &pb.PlexSmart{Unwatched: formBool(v.Get("recommended.smart.unwatched"))}
+			if err := parseSort(v, spec); err != nil {
+				return spec, err
+			}
+		}
 		if s := strings.TrimSpace(v.Get("recommended.limit")); s != "" {
 			n, err := strconv.ParseInt(s, 10, 32)
 			if err != nil || n < 1 || n > 100 {
@@ -161,6 +177,12 @@ func parseCollectionForm(v url.Values) (*pb.PlexCollection, error) {
 			p := fmt.Sprintf("member.%d.", i)
 			if name := strings.TrimSpace(v.Get(p + "name")); name != "" {
 				spec.Members.Items = append(spec.Members.Items, &pb.PlexMember{Kind: v.Get(p + "kind"), Name: name})
+			}
+		}
+		if smartMembers {
+			spec.Members.Smart = &pb.PlexSmart{Unwatched: formBool(v.Get("members.smart.unwatched"))}
+			if err := parseSort(v, spec); err != nil {
+				return spec, err
 			}
 		}
 		return spec, nil
@@ -188,12 +210,8 @@ func parseCollectionForm(v url.Values) (*pb.PlexCollection, error) {
 		})
 	}
 	spec.Filter = f
-	switch field := strings.TrimSpace(v.Get("sort.field")); {
-	case field != "" && field != "keep":
-		spec.Sort = &pb.PlexSort{Field: field, Descending: formBool(v.Get("sort.descending"))}
-	case formBool(v.Get("sort.descending")):
-		// Plex's own sort is left alone, direction included.
-		return spec, errors.New("sort.descending: choose a sort to sort descending, or leave the sort to Plex")
+	if err := parseSort(v, spec); err != nil {
+		return spec, err
 	}
 	if s := strings.TrimSpace(v.Get("limit")); s != "" {
 		n, err := strconv.ParseInt(s, 10, 32)
@@ -204,6 +222,49 @@ func parseCollectionForm(v url.Values) (*pb.PlexCollection, error) {
 		spec.Limit = &l
 	}
 	return spec, nil
+}
+
+// parseSort reads sort.field and sort.descending into spec.Sort: "keep"
+// or none leaves Plex's own, direction included.
+func parseSort(v url.Values, spec *pb.PlexCollection) error {
+	switch field := strings.TrimSpace(v.Get("sort.field")); {
+	case field != "" && field != "keep":
+		spec.Sort = &pb.PlexSort{Field: field, Descending: formBool(v.Get("sort.descending"))}
+	case formBool(v.Get("sort.descending")):
+		return errors.New("sort.descending: choose a sort to sort descending, or leave the sort to Plex")
+	}
+	return nil
+}
+
+// formTopics reads a topics field: one per line, a comma also parting two
+// (the CRD allows none in a topic), blanks dropped, each once.
+func formTopics(raw string) []string {
+	var out []string
+	for line := range strings.SplitSeq(raw, "\n") {
+		for t := range strings.SplitSeq(line, ",") {
+			if t = strings.TrimSpace(t); t != "" && !slices.Contains(out, t) {
+				out = append(out, t)
+			}
+		}
+	}
+	return out
+}
+
+// dropName is a declaration's title without its {name}: "Recommended
+// Movies for {name}" is "Recommended Movies". It reports whether the title
+// had one; a title that is no more than the placeholder is left as it is.
+func dropName(title string) (string, bool) {
+	if !strings.Contains(title, namePlaceholder) {
+		return title, false
+	}
+	if head, _, _ := strings.Cut(title, namePlaceholder); strings.TrimSpace(head) != "" {
+		return hubHead(head), true
+	}
+	rest := strings.Join(strings.Fields(strings.ReplaceAll(title, namePlaceholder, "")), " ")
+	if rest == "" {
+		return title, false
+	}
+	return rest, true
 }
 
 // formIndexes are the distinct numbers k in keys prefix+"<k>.", in order.
@@ -245,13 +306,21 @@ func blankCondition(t pb.PlexItemType) *pb.PlexCondition {
 // editorOp changes the collection as one of the editor's buttons asks:
 // add-rule (at "" for the top level, "<i>" for group i), add-group, remove
 // (at "<i>" or "<i>.<j>"), add-member (at "<Kind>/<name>", once),
-// remove-member (at "<i>"), clear-image (at poster or background), or
+// remove-member (at "<i>"), clear-image (at poster or background), drop-name
+// (the title without its {name}), or
 // refresh, which only settles each condition's operator on one its field
 // takes after a field changed.
 func editorOp(spec *pb.PlexCollection, op, at string) error {
 	switch op {
 	case "add-member", "remove-member":
 		return memberOp(spec, op, at)
+	case "drop-name":
+		title, ok := dropName(spec.GetTitle())
+		if !ok {
+			return fmt.Errorf("%w: no {name} in the title", errEditorOp)
+		}
+		spec.Title = title
+		return nil
 	case "clear-image":
 		switch at {
 		case "poster":

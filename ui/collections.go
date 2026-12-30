@@ -18,11 +18,13 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 package ui
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 
 	"google.golang.org/grpc/codes"
@@ -91,8 +93,7 @@ func (s *Server) collectionsPage(ctx context.Context) views.CollectionsPage {
 		logging.FromContext(ctx).Error("list hub layouts", "err", err)
 	}
 	hubs := hubLayouts(layouts)
-	byLibrary := map[string][]views.CollectionRow{}
-	for _, pc := range items {
+	rowOf := func(pc *pb.PlexCollection) views.CollectionRow {
 		row := views.CollectionRow{
 			Namespace: s.opts.Namespace, Name: pc.GetId(), Title: collectionTitle(pc),
 			Reading: plexfilter.Describe(pc), Items: pc.GetState().GetItemCount(),
@@ -104,18 +105,189 @@ func (s *Server) collectionsPage(ctx context.Context) views.CollectionsPage {
 		if c := conditionOf(pc.GetState().GetConditions(), conditionSynced); c != nil {
 			row.Reason, row.Message, row.Synced = c.GetReason(), c.GetMessage(), c.GetStatus() == pb.ConditionStatus_CONDITION_STATUS_TRUE
 		}
+		return row
+	}
+	// The recommender's collections of a library are one entry, as the Hubs
+	// page folds them into one hub (owner, 2026-12-30: "Recommended
+	// collections should appear like they do in Hubs").
+	children := recommenderChildren(items)
+	byLibrary := map[string][]views.CollectionRow{}
+	recommended := map[string][]*pb.PlexCollection{}
+	for _, pc := range items {
 		lib := s.libraryTitle(pc.GetLibrary())
-		byLibrary[lib] = append(byLibrary[lib], row)
+		if isRecommenderCollection(pc, children) {
+			recommended[lib] = append(recommended[lib], pc)
+			if _, ok := byLibrary[lib]; !ok {
+				byLibrary[lib] = nil
+			}
+			continue
+		}
+		byLibrary[lib] = append(byLibrary[lib], rowOf(pc))
 	}
 	var p views.CollectionsPage
 	for lib, rows := range byLibrary {
 		slices.SortFunc(rows, func(a, b views.CollectionRow) int {
 			return strings.Compare(strings.ToLower(a.Title), strings.ToLower(b.Title))
 		})
-		p.Libraries = append(p.Libraries, views.CollectionLibrary{Title: lib, Rows: rows})
+		l := views.CollectionLibrary{Title: lib, Rows: rows}
+		if recs := recommended[lib]; len(recs) > 0 {
+			l.Recommended = recommendedGroup(s.recommendedHubTitle(lib, items), recs, rowOf)
+		}
+		p.Libraries = append(p.Libraries, l)
 	}
 	slices.SortFunc(p.Libraries, func(a, b views.CollectionLibrary) int { return strings.Compare(a.Title, b.Title) })
 	return p
+}
+
+// recommenderChildren are the collections a recommender collection's state
+// names: each person's collection and each row the manager made beside one.
+func recommenderChildren(items []*pb.PlexCollection) map[string]bool {
+	out := map[string]bool{}
+	for _, pc := range items {
+		for _, p := range pc.GetState().GetRecommended().GetPeople() {
+			if p.GetCollection() != "" {
+				out[p.GetCollection()] = true
+			}
+		}
+		for _, r := range pc.GetState().GetRecommended().GetRows() {
+			if r.GetCollection() != "" {
+				out[r.GetCollection()] = true
+			}
+		}
+	}
+	return out
+}
+
+// isRecommenderCollection is whether pc is the recommender's: a recommended
+// collection, one a recommended collection's state names, or one carrying a
+// person's row label.
+func isRecommenderCollection(pc *pb.PlexCollection, children map[string]bool) bool {
+	return pc.GetRecommended() != nil || children[pc.GetId()] ||
+		slices.ContainsFunc(slices.Concat(pc.GetLabels(), pc.GetState().GetLabels()), recommend.IsRowLabel)
+}
+
+// recommendedGroup is the one entry a library's recommender collections
+// are: its declarations (a collection no other's state names), each with
+// the people it is for, their collections and their rows; and what none
+// names. rowOf is the list's row of a collection.
+func recommendedGroup(title string, recs []*pb.PlexCollection, rowOf func(*pb.PlexCollection) views.CollectionRow) *views.RecommendedGroup {
+	children := recommenderChildren(recs)
+	byID := make(map[string]*pb.PlexCollection, len(recs))
+	for _, pc := range recs {
+		byID[pc.GetId()] = pc
+	}
+	g := &views.RecommendedGroup{Title: title}
+	used := map[string]bool{}
+	note := func(r views.CollectionRow) views.CollectionRow {
+		used[r.Name] = true
+		if r.Reason != "" && !r.Synced {
+			g.Unsynced++
+		}
+		return r
+	}
+	rowsOf := func(pc *pb.PlexCollection) []views.RecommendedLine {
+		var out []views.RecommendedLine
+		for _, r := range pc.GetState().GetRecommended().GetRows() {
+			line := views.RecommendedLine{Title: r.GetTitle(), Titles: r.GetTitles()}
+			if c := byID[r.GetCollection()]; c != nil {
+				row := note(rowOf(c))
+				line.Collection = &row
+				line.Title = cmp.Or(line.Title, row.Title)
+			}
+			if line.Title != "" {
+				out = append(out, line)
+			}
+		}
+		return out
+	}
+	var decls []*pb.PlexCollection
+	for _, pc := range recs {
+		if pc.GetRecommended() != nil && !children[pc.GetId()] {
+			decls = append(decls, pc)
+		}
+	}
+	slices.SortFunc(decls, func(a, b *pb.PlexCollection) int {
+		if c := strings.Compare(strings.ToLower(collectionTitle(a)), strings.ToLower(collectionTitle(b))); c != 0 {
+			return c
+		}
+		return strings.Compare(a.GetId(), b.GetId())
+	})
+	for _, d := range decls {
+		r := d.GetRecommended()
+		decl := views.RecommendedDeclaration{
+			Row: note(rowOf(d)), Who: recommendedWho(r), Smart: r.GetSmart() != nil, Rows: rowsOf(d),
+		}
+		for _, p := range d.GetState().GetRecommended().GetPeople() {
+			person := views.RecommendedPerson{Name: p.GetName(), Waiting: p.GetState() == personWaiting}
+			person.Status = personStatus(p)
+			if c := byID[p.GetCollection()]; c != nil {
+				row := note(rowOf(c))
+				person.Collection = &row
+				person.Rows = rowsOf(c)
+			}
+			decl.People = append(decl.People, person)
+			g.People++
+			if person.Waiting {
+				g.Waiting++
+			}
+		}
+		slices.SortStableFunc(decl.People, func(a, b views.RecommendedPerson) int {
+			return strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name))
+		})
+		g.Declarations = append(g.Declarations, decl)
+	}
+	for _, pc := range recs {
+		if !used[pc.GetId()] {
+			g.Others = append(g.Others, note(rowOf(pc)))
+		}
+	}
+	slices.SortFunc(g.Others, func(a, b views.CollectionRow) int {
+		return strings.Compare(strings.ToLower(a.Title), strings.ToLower(b.Title))
+	})
+	g.Collections = len(used)
+	return g
+}
+
+// The states the manager's keeper gives a person a recommended collection
+// is for (api PlexRecommendedPersonState).
+const (
+	personWaiting = "Waiting"
+	personListed  = "Listed"
+)
+
+// personStatus is what the page says of a person a recommended collection
+// is for: why they wait, or what their list holds. Nothing here is theirs
+// to hide: a count, never a title or a profile value.
+func personStatus(p *pb.PlexRecommendedPerson) string {
+	switch p.GetState() {
+	case personWaiting:
+		return fmt.Sprintf("Waiting: %d of %d titles of evidence", p.GetEvidence(), recommend.MinEvidence)
+	case personListed:
+		if p.GetPicks() < recommend.MinRowPicks {
+			return "Listed, too few titles that suit them"
+		}
+		return "Listed: " + countOf(int(p.GetPicks()), "title", "titles")
+	}
+	return ""
+}
+
+// countOf is "1 title", "2 titles".
+func countOf(n int, one, many string) string {
+	if n == 1 {
+		return "1 " + one
+	}
+	return strconv.Itoa(n) + " " + many
+}
+
+// recommendedWho is who a declaration is for.
+func recommendedWho(r *pb.PlexRecommended) string {
+	switch {
+	case r.GetEveryone():
+		return "Everyone"
+	case len(r.GetUsers()) > 0:
+		return strings.Join(r.GetUsers(), ", ")
+	}
+	return "The server's owner"
 }
 
 // collectionTitle is the title the page lists a collection under: its
@@ -396,6 +568,9 @@ func (s *Server) handleCollectionEditor(w http.ResponseWriter, r *http.Request) 
 		c := blankCondition(spec.GetItemType())
 		spec.Filter.Rules = []*pb.PlexFilterRule{{Field: c.GetField(), Operator: c.GetOperator()}}
 	}
+	if op == "refresh" {
+		smartJustOn(spec, r.PostForm.Get("focus"))
+	}
 	why := ""
 	if perr != nil {
 		why = perr.Error()
@@ -438,6 +613,24 @@ func (s *Server) savedSpec(r *http.Request) (*pb.PlexCollection, error) {
 		}
 	}
 	return spec, plexfilter.Validate(spec)
+}
+
+// smartJustOn gives a collection whose Smart switch was the control just
+// changed, and is now on, what the personal collections design starts one
+// with (2026-12-30): shuffled, and a recommended one showing only what
+// whoever looks has not watched. Both stay the form's to change: a sort
+// already chosen is left, and so is every later redraw.
+func smartJustOn(spec *pb.PlexCollection, changed string) {
+	if spec.GetSort() != nil {
+		return
+	}
+	switch {
+	case changed == "recommended.smart" && spec.GetRecommended().GetSmart() != nil:
+		spec.Recommended.Smart.Unwatched = true
+		spec.Sort = &pb.PlexSort{Field: "random"}
+	case changed == "members.smart" && spec.GetMembers().GetSmart() != nil:
+		spec.Sort = &pb.PlexSort{Field: "random"}
+	}
 }
 
 func (s *Server) handleCollectionCreate(w http.ResponseWriter, r *http.Request) {

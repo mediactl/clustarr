@@ -180,7 +180,9 @@ const namePlaceholder = "{name}"
 // collections is called (owner, 2026-12-29: "Recommended Movies",
 // "Recommended Shows"): the title of the library's declaration for
 // everyone up to its "{name}", without the "for" that leads to it
-// ("Recommended Shows for {name}" is "Recommended Shows"); else
+// ("Recommended Shows for {name}" is "Recommended Shows"); a declaration
+// whose title has no {name} is the title itself (the personal collections
+// design, 2026-12-30: one title for everyone's smart collections); else
 // "Recommended" and the library's title.
 func (s *Server) recommendedHubTitle(library string, collections []*pb.PlexCollection) string {
 	var declared *pb.PlexCollection
@@ -190,16 +192,25 @@ func (s *Server) recommendedHubTitle(library string, collections []*pb.PlexColle
 			declared = pc
 		}
 	}
-	if head, _, ok := strings.Cut(declared.GetTitle(), namePlaceholder); ok {
-		head = strings.TrimSpace(head)
-		if len(head) > 4 && strings.EqualFold(head[len(head)-4:], " for") {
-			head = strings.TrimSpace(head[:len(head)-4])
-		}
-		if head != "" {
+	title := declared.GetTitle()
+	if head, _, ok := strings.Cut(title, namePlaceholder); ok {
+		if head = hubHead(head); head != "" {
 			return head
 		}
+	} else if t := strings.TrimSpace(title); t != "" {
+		return t
 	}
 	return actions.RecommendedHubTitle + " " + library
+}
+
+// hubHead is the part of a declaration's title before its {name}, trimmed,
+// without the "for" that leads to the name.
+func hubHead(head string) string {
+	head = strings.TrimSpace(head)
+	if len(head) > 4 && strings.EqualFold(head[len(head)-4:], " for") {
+		head = strings.TrimSpace(head[:len(head)-4])
+	}
+	return head
 }
 
 func (s *Server) hubsPage(ctx context.Context) views.HubsPage {

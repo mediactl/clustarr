@@ -7415,10 +7415,10 @@ tr[data-dragging],
   --tracking: var(--ls-footnote);
   color: var(--label-2);
 }
-:is([data-collection], [data-collection-heads]) [data-collection-hub] {
+:is([data-collection], [data-collection-heads], [data-collection-recommended]) [data-collection-hub] {
   gap: 0.75rem;
 }
-:is([data-collection], [data-collection-heads]) [data-hub-cell] {
+:is([data-collection], [data-collection-heads], [data-collection-recommended]) [data-hub-cell] {
   width: 3.25rem;
   justify-content: center;
   text-align: center;
@@ -7426,11 +7426,11 @@ tr[data-dragging],
 [data-collection] [data-hub-flag-label] {
   display: none;
 }
-:is([data-collection], [data-collection-heads]) [data-count-cell] {
+:is([data-collection], [data-collection-heads], [data-collection-recommended]) [data-count-cell] {
   width: 5.5rem;
   text-align: right;
 }
-:is([data-collection], [data-collection-heads]) [data-sync-cell] {
+:is([data-collection], [data-collection-heads], [data-collection-recommended]) [data-sync-cell] {
   display: inline-flex;
   width: 18px;
 }
@@ -7438,7 +7438,7 @@ tr[data-dragging],
   display: inline-flex;
   width: 2rem;
 }
-[data-collection-heads] [data-chevron-cell] {
+:is([data-collection-heads], [data-collection-recommended]) [data-chevron-cell] {
   width: 1rem;
 }
 @media (width < 64rem) {
@@ -7447,7 +7447,7 @@ tr[data-dragging],
   }
 }
 @media (width < 48rem) {
-  :is([data-collection], [data-collection-heads]) :is([data-count-cell], [data-sync-cell]) {
+  :is([data-collection], [data-collection-heads], [data-collection-recommended]) :is([data-count-cell], [data-sync-cell]) {
     display: none;
   }
 }
@@ -7580,6 +7580,23 @@ a:not([data-slot], .glass, [class*="rounded"], [data-tabbar] a, [data-toptabs] a
   padding-inline-start: calc(var(--platter-pad) + 1.75rem + var(--row-gap));
 }
 [data-grouped] > [data-slot="item"][data-user-member]:not(:last-child)::after {
+  left: calc(var(--platter-pad) + 2 * (1.75rem + var(--row-gap)));
+}
+/* A library's recommended entry, opened (Collections): a declaration's
+   people start where the declaration's name does, as an owner's members do,
+   and each person's rows one step further in. */
+[data-collection-recommended] [data-recommended-count] {
+  width: auto;
+  min-width: 5.5rem;
+  white-space: nowrap;
+}
+[data-grouped] > [data-slot="item"][data-recommended-nested="1"] {
+  padding-inline-start: calc(var(--platter-pad) + 1.75rem + var(--row-gap));
+}
+[data-grouped] > [data-slot="item"][data-recommended-nested="2"] {
+  padding-inline-start: calc(var(--platter-pad) + 2 * (1.75rem + var(--row-gap)));
+}
+[data-grouped] > [data-slot="item"][data-recommended-nested]:not(:last-child)::after {
   left: calc(var(--platter-pad) + 2 * (1.75rem + var(--row-gap)));
 }
 /* The account page's profile image row is as tall as its form: its tile

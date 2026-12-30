@@ -262,6 +262,52 @@ func TestValidateRejects(t *testing.T) {
 	}
 }
 
+// A sort belongs to a smart filter and, as the CRD says, to a collection of
+// members written as a smart one (members.smart, recommended.smart): those
+// take a sort the item type has and no order of a normal collection, and a
+// collection that is not smart still takes no sort.
+func TestASmartCollectionOfMembersTakesASort(t *testing.T) {
+	members := func() *pb.PlexCollection {
+		return &pb.PlexCollection{
+			Library: "Movies", Title: "Ghibli", ItemType: pb.PlexItemType_PLEX_ITEM_TYPE_MOVIE,
+			Members: &pb.PlexMembers{Items: []*pb.PlexMember{{Kind: "Movie", Name: "up-2009"}}, Smart: &pb.PlexSmart{}},
+			Sort:    &pb.PlexSort{Field: "random"},
+		}
+	}
+	recommended := func() *pb.PlexCollection {
+		return &pb.PlexCollection{
+			Library: "Movies", Title: "Recommended Movies", ItemType: pb.PlexItemType_PLEX_ITEM_TYPE_MOVIE,
+			Recommended: &pb.PlexRecommended{Everyone: true, Smart: &pb.PlexSmart{Unwatched: true}},
+			Sort:        &pb.PlexSort{Field: "random"},
+		}
+	}
+	for name, spec := range map[string]func() *pb.PlexCollection{"members": members, "recommended": recommended} {
+		t.Run(name, func(t *testing.T) {
+			require.NoError(t, plexfilter.Validate(spec()))
+
+			c := spec()
+			c.Sort.Field = "nonesuch"
+			require.ErrorContains(t, plexfilter.Validate(c), "sorts by none of")
+
+			c = spec()
+			c.Settings = &pb.PlexCollectionSettings{Order: pb.PlexCollectionOrder_PLEX_COLLECTION_ORDER_ALPHABETICAL}
+			require.ErrorContains(t, plexfilter.Validate(c), "settings.order: belongs to a normal or TMDB collection")
+
+			c = spec()
+			if c.GetMembers() != nil {
+				c.Members.Smart = nil
+			} else {
+				c.Recommended.Smart = nil
+				c.Title = "Recommended Movies for {name}"
+			}
+			require.ErrorContains(t, plexfilter.Validate(c), "sort: belongs to a smart collection")
+			c.Settings = &pb.PlexCollectionSettings{Order: pb.PlexCollectionOrder_PLEX_COLLECTION_ORDER_ALPHABETICAL}
+			c.Sort = nil
+			require.NoError(t, plexfilter.Validate(c), "a normal collection keeps its order")
+		})
+	}
+}
+
 func TestDescribe(t *testing.T) {
 	assert.Equal(t, `Audio Language is en and Genre is Anime`, plexfilter.Describe(msg(animeDubbed())))
 	assert.Equal(t, `Network is Netflix`, plexfilter.Describe(msg(netflix())))
