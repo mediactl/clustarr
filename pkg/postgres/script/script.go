@@ -97,6 +97,41 @@ func Mark(schema, revision string) string {
 	return `COMMENT ON SCHEMA ` + pgx.Identifier{schema}.Sanitize() + ` IS '` + markPrefix + revision + `'`
 }
 
+// ErrNotMarked is a revision the server would not take.
+var ErrNotMarked = errors.New("the schema's revision was not written")
+
+// Execer is the transaction [MarkIn] writes in: a *sql.Tx.
+type Execer interface {
+	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
+}
+
+// MarkIn writes revision on schema in tx, whose statements have just made
+// the schema whole.
+//
+// The revision is a note for a later start, and a migration that is
+// otherwise done must not fail for it: a role that may create in a schema
+// somebody else owns migrates there, and cannot comment on it. So the
+// statement runs under a savepoint. A refusal undoes that statement alone,
+// leaves tx as it was, and is returned as [ErrNotMarked]; what it costs is
+// that a start told to trust the revision ([Marked]) migrates instead, as
+// every start did before there was one. Any other error is tx's own.
+func MarkIn(ctx context.Context, tx Execer, schema, revision string) error {
+	const savepoint = "clustarr_schema_revision"
+	if _, err := tx.ExecContext(ctx, `SAVEPOINT `+savepoint); err != nil {
+		return fmt.Errorf("write the revision of schema %s: %w", schema, err)
+	}
+	if _, refused := tx.ExecContext(ctx, Mark(schema, revision)); refused != nil {
+		if _, err := tx.ExecContext(ctx, `ROLLBACK TO SAVEPOINT `+savepoint); err != nil {
+			return fmt.Errorf("write the revision of schema %s: %w", schema, errors.Join(refused, err))
+		}
+		return fmt.Errorf("%w on %s: %w", ErrNotMarked, schema, refused)
+	}
+	if _, err := tx.ExecContext(ctx, `RELEASE SAVEPOINT `+savepoint); err != nil {
+		return fmt.Errorf("write the revision of schema %s: %w", schema, err)
+	}
+	return nil
+}
+
 // Querier is the read [Marked] makes: a *sql.DB, *sql.Conn or *sql.Tx.
 type Querier interface {
 	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row

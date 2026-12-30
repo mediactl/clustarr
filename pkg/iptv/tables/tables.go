@@ -25,10 +25,12 @@ package tables
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/mediactl/clustarr/pkg/obs/logging"
 	"github.com/mediactl/clustarr/pkg/postgres/script"
 )
 
@@ -168,7 +170,11 @@ func migrate(ctx context.Context, db *sql.DB, writer string, scripted bool) erro
 		if _, err := tx.ExecContext(ctx, ddl); err != nil {
 			return fmt.Errorf("livetv tables: migrate: %w", err)
 		}
-		if _, err := tx.ExecContext(ctx, script.Mark(PostgresSchema, Revision())); err != nil {
+		if err := script.MarkIn(ctx, tx, PostgresSchema, Revision()); errors.Is(err, script.ErrNotMarked) {
+			// The tables are migrated all the same; a start that trusts
+			// the revision (Scripted) migrates them again.
+			logging.FromContext(ctx).WarnContext(ctx, "the Live TV tables are migrated and their schema holds no revision", "err", err)
+		} else if err != nil {
 			return fmt.Errorf("livetv tables: migrate: %w", err)
 		}
 	}

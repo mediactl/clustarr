@@ -19,6 +19,7 @@ package tables_test
 
 import (
 	"database/sql"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -76,4 +77,36 @@ func TestTheScriptMakesWhatMigrateMakesAndAScriptedStartLeavesIt(t *testing.T) {
 	drop(empty)
 	require.NoError(t, tables.Scripted(ctx, empty, ""))
 	assert.False(t, has(empty))
+}
+
+// The executor's role need not own the livetv schema: one that may create
+// in it migrated there before there was a revision, and must not fail now
+// for a comment it may not write.
+func TestMigrateInASchemaItsRoleDoesNotOwn(t *testing.T) {
+	dsn := librarytest.Start(t).DSN(t)
+	admin, err := sql.Open("pgx", dsn)
+	require.NoError(t, err)
+	defer func() { _ = admin.Close() }()
+	ctx := t.Context()
+	for _, stmt := range []string{
+		`CREATE ROLE livetv_guest LOGIN PASSWORD 'guest'`,
+		`CREATE SCHEMA livetv`,
+		`GRANT CREATE, USAGE ON SCHEMA livetv TO livetv_guest`,
+		`DO $$ BEGIN EXECUTE format('GRANT CREATE ON DATABASE %I TO livetv_guest', current_database()); END $$`,
+	} {
+		_, err = admin.ExecContext(ctx, stmt)
+		require.NoError(t, err, stmt)
+	}
+	guest, err := sql.Open("pgx", strings.Replace(dsn, "postgres:postgres@", "livetv_guest:guest@", 1))
+	require.NoError(t, err)
+	defer func() { _ = guest.Close() }()
+
+	require.NoError(t, tables.Migrate(ctx, guest, ""))
+	require.NoError(t, tables.Scripted(ctx, guest, ""))
+	var there bool
+	require.NoError(t, admin.QueryRowContext(ctx, `SELECT to_regclass('livetv.programme_window') IS NOT NULL`).Scan(&there))
+	assert.True(t, there, "the tables are migrated")
+	var comment sql.NullString
+	require.NoError(t, admin.QueryRowContext(ctx, `SELECT obj_description('livetv'::regnamespace)`).Scan(&comment))
+	assert.False(t, comment.Valid, "and their schema holds no revision: %q", comment.String)
 }

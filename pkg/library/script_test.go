@@ -19,6 +19,7 @@ package library_test
 
 import (
 	"database/sql"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -164,4 +165,36 @@ func TestAScriptedStartMigratesOnlyWhatIsNotThisBuildsSchema(t *testing.T) {
 		require.NoError(t, err)
 		assert.True(t, marked, "and marked as this build's")
 	})
+}
+
+// The store's role need not own its schema: one that may create in it
+// migrated there before there was a revision, and its start must not fail
+// now for a comment it may not write. The schema is migrated and holds no
+// revision, so a scripted start migrates it too.
+func TestAStoreMigratesInASchemaItsRoleDoesNotOwn(t *testing.T) {
+	pg := librarytest.Start(t)
+	dsn := pg.DSN(t)
+	db := open(t, dsn)
+	ctx := t.Context()
+	for _, stmt := range []string{
+		`CREATE ROLE library_guest LOGIN PASSWORD 'guest'`,
+		`CREATE SCHEMA library`,
+		`GRANT CREATE, USAGE ON SCHEMA library TO library_guest`,
+		`DO $$ BEGIN EXECUTE format('GRANT CREATE ON DATABASE %I TO library_guest', current_database()); END $$`,
+	} {
+		_, err := db.ExecContext(ctx, stmt)
+		require.NoError(t, err, stmt)
+	}
+	guest := strings.Replace(dsn, "postgres:postgres@", "library_guest:guest@", 1)
+	require.NotEqual(t, dsn, guest)
+
+	for _, scripted := range []bool{false, true} {
+		st, err := library.Open(ctx, guest, library.Options{Migrate: true, Scripted: scripted})
+		require.NoError(t, err, "scripted=%v", scripted)
+		require.NoError(t, st.Close())
+	}
+	assert.NotEmpty(t, headRows(t, db), "the schema is migrated")
+	var comment sql.NullString
+	require.NoError(t, db.QueryRowContext(ctx, `SELECT obj_description('library'::regnamespace)`).Scan(&comment))
+	assert.False(t, comment.Valid, "and holds no revision: %q", comment.String)
 }

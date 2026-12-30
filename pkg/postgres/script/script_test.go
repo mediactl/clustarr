@@ -162,3 +162,61 @@ func TestAScriptMakesWhatItsMigrationMakesAndMarksIt(t *testing.T) {
 	require.NoError(t, err)
 	assert.False(t, marked)
 }
+
+// A role that may create in a schema somebody else owns migrates there, and
+// cannot comment on it. The revision is a note for a later start: refused,
+// it must cost that start a migration and not this one its transaction.
+func TestARevisionTheServerRefusesDoesNotFailItsTransaction(t *testing.T) {
+	db, err := sql.Open("pgx", librarytest.Start(t).DSN(t))
+	require.NoError(t, err)
+	defer func() { _ = db.Close() }()
+	ctx := t.Context()
+	for _, stmt := range []string{
+		`CREATE ROLE script_guest`,
+		`CREATE SCHEMA app`,
+		`GRANT CREATE, USAGE ON SCHEMA app TO script_guest`,
+	} {
+		_, err = db.ExecContext(ctx, stmt)
+		require.NoError(t, err, stmt)
+	}
+	has := func(table string) bool {
+		var there bool
+		require.NoError(t, db.QueryRowContext(ctx, `SELECT to_regclass($1) IS NOT NULL`, table).Scan(&there))
+		return there
+	}
+
+	tx, err := db.BeginTx(ctx, nil)
+	require.NoError(t, err)
+	defer func() { _ = tx.Rollback() }()
+	for _, stmt := range []string{`SET LOCAL ROLE script_guest`, `CREATE TABLE app.before (id bigint)`} {
+		_, err = tx.ExecContext(ctx, stmt)
+		require.NoError(t, err, stmt)
+	}
+	err = script.MarkIn(ctx, tx, "app", "a-revision")
+	require.ErrorIs(t, err, script.ErrNotMarked)
+	require.ErrorContains(t, err, "must be owner of schema app", "the refusal says why")
+	// A statement that failed outside a savepoint would have ended the
+	// transaction here: "current transaction is aborted".
+	_, err = tx.ExecContext(ctx, `CREATE TABLE app.after (id bigint)`)
+	require.NoError(t, err)
+	require.NoError(t, tx.Commit())
+	assert.True(t, has("app.before"), "what the transaction made before the revision is kept")
+	assert.True(t, has("app.after"))
+	marked, err := script.Marked(ctx, db, "app", "a-revision")
+	require.NoError(t, err)
+	assert.False(t, marked)
+
+	// The schema's owner's revision is taken, and the transaction is the
+	// caller's still.
+	tx, err = db.BeginTx(ctx, nil)
+	require.NoError(t, err)
+	defer func() { _ = tx.Rollback() }()
+	require.NoError(t, script.MarkIn(ctx, tx, "app", "a-revision"))
+	marked, err = script.Marked(ctx, db, "app", "a-revision")
+	require.NoError(t, err)
+	assert.False(t, marked, "a revision is the transaction's until it commits")
+	require.NoError(t, tx.Commit())
+	marked, err = script.Marked(ctx, db, "app", "a-revision")
+	require.NoError(t, err)
+	assert.True(t, marked)
+}

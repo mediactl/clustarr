@@ -440,7 +440,11 @@ func (s *Store) migrate(ctx context.Context, scripted bool, uiRole, readRole str
 		if err := s.schema(ctx, tx); err != nil {
 			return err
 		}
-		if _, err := tx.ExecContext(ctx, script.Mark(PostgresSchema, revision)); err != nil {
+		if err := script.MarkIn(ctx, tx, PostgresSchema, revision); errors.Is(err, script.ErrNotMarked) {
+			// The schema is migrated all the same; a start that trusts
+			// the revision (Options.Scripted) migrates it again.
+			logging.FromContext(ctx).WarnContext(ctx, "the library store's schema is migrated and holds no revision", "err", err)
+		} else if err != nil {
 			return fmt.Errorf("library: migrate: %w", err)
 		}
 	}
