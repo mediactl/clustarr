@@ -95,6 +95,20 @@ func FamilyTrait(id int64) string {
 	return fmt.Sprintf("fixture trait %d", int(id-FamilyFirst)%FamilySize%FamilyTraits)
 }
 
+// FamilyListed are the movies the provider lists beside the family movie id
+// (TMDB's recommendations): the family's last two for its first, and none
+// for any other. A person's wants are found among what is listed beside
+// what they watched and no library row holds (the recommender's leads), and
+// the scenario's library stops short of a family's last two. One movie
+// alone has a list, so no two share one and the likeness of the library's
+// own movies to one another is what it was without it.
+func FamilyListed(id int64) []int64 {
+	if FamilyTitle(id) == "" || int(id-FamilyFirst)%FamilySize != 0 {
+		return nil
+	}
+	return []int64{id + FamilySize - 2, id + FamilySize - 1}
+}
+
 // FamilyYear is the year of the family movie id, 0 for an id outside the
 // families.
 func FamilyYear(id int64) int {
@@ -142,8 +156,20 @@ func serveFamily(fallback http.HandlerFunc) http.HandlerFunc {
 			cast = append(cast, role{ID: 5000 + 100*(n/FamilySize) + k, Name: name, Character: "Lead", Order: k})
 		}
 		cast = append(cast, role{ID: 6000 + n, Name: fmt.Sprintf("Guest Fixture %02d", n), Character: "Guest", Order: len(f.cast)})
+		listed := []any{}
+		for _, other := range FamilyListed(id) {
+			name := FamilyTitle(other)
+			listed = append(listed, map[string]any{
+				"id": other, "title": name, "original_title": name, "original_language": "en",
+				"release_date": fmt.Sprintf("%d-03-01", FamilyYear(other)), "adult": false, "video": false,
+				"vote_average": 7.0 + float64(int(other-FamilyFirst)%FamilySize%10)/10, "vote_count": 1000,
+			})
+		}
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(map[string]any{
+			"recommendations": map[string]any{
+				"page": 1, "results": listed, "total_pages": 1, "total_results": len(listed),
+			},
 			"id": id, "title": title, "original_title": title, "original_language": "en",
 			"overview": "A fixture-owned movie of the " + f.name + " family, which exists only inside the Clustarr " +
 				"end-to-end suite so that the recommender has titles alike to one another to choose from.",

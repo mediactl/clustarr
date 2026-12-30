@@ -313,8 +313,6 @@ func (s Store) Read(ctx context.Context, account int64) (Record, bool, error) {
 	return r, true, nil
 }
 
-// All is every person's record. A record that does not read is skipped:
-// the recommend agent's next settle writes it again.
 // Delete removes account's record; none is no error.
 func (s Store) Delete(ctx context.Context, account int64) error {
 	if err := s.KV.Delete(ctx, Key(account)); err != nil && !errors.Is(err, events.ErrKeyNotFound) {
@@ -323,6 +321,8 @@ func (s Store) Delete(ctx context.Context, account int64) error {
 	return nil
 }
 
+// All is every person's record. A record that does not read is skipped:
+// the recommend agent's next settle writes it again.
 func (s Store) All(ctx context.Context) ([]Record, error) {
 	keys, err := s.KV.Keys(ctx)
 	if err != nil {

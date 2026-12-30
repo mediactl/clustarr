@@ -120,3 +120,33 @@ func TestAFamilyMovieDecodesWithItsKeywordsAndPeople(t *testing.T) {
 	_, err = c.Movie(context.Background(), strconv.FormatInt(tmdbstub.FamilyLast+1, 10), "")
 	require.Error(t, err, "an id past the families is unrecorded")
 }
+
+// A family's first movie has its last two listed beside it, which the real
+// client reads as its similar titles; no other movie has a list. The
+// recommender finds a person's wants among what is listed beside what they
+// watched.
+func TestAFamilysFirstMovieListsItsLastTwoBesideIt(t *testing.T) {
+	c, err := tmdb.New("e2e-fixture-key", nil, newStub(t), metadata.NewLimiter(rate.Inf, 1))
+	require.NoError(t, err)
+	listed := func(id int64) []string {
+		m, err := c.Movie(context.Background(), strconv.FormatInt(id, 10), "")
+		require.NoError(t, err, id)
+		var out []string
+		for _, s := range m.Similar {
+			out = append(out, s.IDs[metadata.KeyTMDB]+" "+s.Title)
+		}
+		return out
+	}
+	for _, first := range []int64{tmdbstub.FamilyFirst, tmdbstub.FamilyFirst + tmdbstub.FamilySize} {
+		want := tmdbstub.FamilyListed(first)
+		require.Equal(t, []int64{first + tmdbstub.FamilySize - 2, first + tmdbstub.FamilySize - 1}, want)
+		var said []string
+		for _, id := range want {
+			said = append(said, strconv.FormatInt(id, 10)+" "+tmdbstub.FamilyTitle(id))
+		}
+		assert.Equal(t, said, listed(first))
+		assert.Empty(t, listed(first+1), "one movie of a family has a list")
+		assert.Empty(t, listed(want[0]), "a listed movie lists none")
+	}
+	assert.Empty(t, tmdbstub.FamilyListed(tmdbstub.FamilyLast+1))
+}

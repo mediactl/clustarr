@@ -45,6 +45,7 @@ import (
 	"github.com/mediactl/clustarr/pkg/plexpush"
 	"github.com/mediactl/clustarr/pkg/recommend"
 	"github.com/mediactl/clustarr/pkg/recommend/signals"
+	"github.com/mediactl/clustarr/pkg/recommend/wants"
 	llmstub "github.com/mediactl/clustarr/test/fixtures/llm/stub"
 	plexstub "github.com/mediactl/clustarr/test/fixtures/plex/stub"
 	"github.com/mediactl/clustarr/test/fixtures/tmdbstub"
@@ -85,7 +86,15 @@ import (
 //     for them alone, while the owner and the first member keep the ones
 //     declared by hand; every share then excludes everyone else's labels,
 //     and the adopted one keeps its rating, its Live TV level and every
-//     library.
+//     library;
+//   - and the owner's wants (§21.3): tmdbstub lists the Orbit family's last
+//     two films beside its first, which the owner played, and the library
+//     stops short of them; the settle published with the owner's rebuild
+//     looks them up through the metadata agent, scores them and keeps them
+//     in clustarr-recommend-wants with no model asked, and an ImportList
+//     that names the owner under spec.recommended has the import agent read
+//     that record and the manager make a Movie for each want on the list's
+//     defaults, and for nothing else.
 //
 // What it cannot show is Plex hiding a labelled collection from a share
 // that excludes the label: there is no Plex here. That was read on a live
@@ -147,6 +156,10 @@ func TestRecommendedRowsAreChosenForTheirPersonAlone(t *testing.T) {
 	defer func() { _ = bus.Close() }()
 
 	sweepRecommendLeftovers(ctx, t)
+	// Nor are an earlier run's wants this one's: the owner's record is the
+	// settler's to write again, from this run's plays.
+	wanted := wants.Store{KV: bus.KV(events.BucketRecommendWants)}
+	require.NoError(t, wanted.Delete(ctx, recOwnerAccount))
 
 	// What an earlier run or scenario left the stubs with is not this one's.
 	stubDo(ctx, t, http.MethodPut, plexURL+"/_stub/users", []sharingtest.User{}, nil)
@@ -486,6 +499,37 @@ func TestRecommendedRowsAreChosenForTheirPersonAlone(t *testing.T) {
 			(strings.Contains(e.Content, `"seed"`) || strings.Contains(e.Content, `"pool"`))
 	}), "the model was never asked to fill a panel: %+v", asked)
 
+	// ---- the owner's wants ----
+	// The settle published with the owner's rebuild looked up what the
+	// provider lists beside the films they are for and no library row
+	// holds: the Orbit family's last two, listed beside the first film the
+	// owner played and stopped short of by the library. It scored each as
+	// it scores a film of the library's and kept what the owner's record
+	// speaks for. No model is asked for any of it.
+	leads := tmdbstub.FamilyListed(seeds[0])
+	require.NotEmpty(t, leads, "the first film the owner played has films listed beside it")
+	for _, id := range leads {
+		require.NotContains(t, ids, id, "a film listed beside the owner's is in the library: it would be no lead")
+	}
+	var owned wants.Record
+	waitFor(t, ctx, 5*time.Minute, "the owner's wants hold a film the provider lists beside one they played", func(ctx context.Context) (bool, error) {
+		rec, ok, err := wanted.Read(ctx, recOwnerAccount)
+		if err != nil || !ok {
+			return false, nil //nolint:nilerr // keep polling
+		}
+		owned = rec
+		return slices.ContainsFunc(rec.Wants, func(w wants.Want) bool {
+			return w.Kind == recommend.KindMovie && slices.Contains(leads, w.TmdbID)
+		}), nil
+	}, func() string { return fmt.Sprintf("the owner's wants: %+v", owned) })
+	require.NotEmpty(t, strings.TrimSpace(owned.Username), "the owner's wants name nobody an ImportList could name")
+	for _, w := range owned.Wants {
+		require.NotContains(t, ids, w.TmdbID, "%s is wanted and the library holds it", w.Title)
+		require.GreaterOrEqual(t, w.Score, wants.Floor, "%s is kept under the floor", w.Title)
+		require.GreaterOrEqual(t, w.Confidence, wants.MinConfidence, "%s is wanted on no evidence", w.Title)
+		t.Logf("the owner wants %s (TMDB %d) at %.2f, confidence %.2f", w.Title, w.TmdbID, w.Score, w.Confidence)
+	}
+
 	// ---- the member's own collection ----
 	// Chosen in a turn of its own, from what the member played: the film it
 	// played is not recommended to it, the picks are its account's, and
@@ -756,6 +800,61 @@ func TestRecommendedRowsAreChosenForTheirPersonAlone(t *testing.T) {
 		}
 	}
 	require.True(t, toldTeen, "plex.tv was never told to exclude everyone else's labels on the teen's share: %+v", state.Writes)
+
+	// ---- the owner's wants are an import list's ----
+	// One list for the owner, at the lowest bar the recommender keeps
+	// anything at (what a bar passes is pkg/importlist/recommended's own
+	// tests'): the import agent reads the owner's record, and the manager
+	// makes a Movie on the list's defaults for each want and for nothing
+	// else. Last, because it adds to the library every turn above reads.
+	owned, kept, err := wanted.Read(ctx, recOwnerAccount)
+	require.NoError(t, err)
+	require.True(t, kept, "the owner's wants are gone")
+	var wantIDs []int64
+	for _, w := range owned.Wants {
+		if w.Kind == recommend.KindMovie {
+			wantIDs = append(wantIDs, w.TmdbID)
+		}
+	}
+	require.True(t, slices.ContainsFunc(wantIDs, func(id int64) bool { return slices.Contains(leads, id) }),
+		"the owner's wants no longer hold a film listed beside one they played: %+v", owned.Wants)
+	for _, id := range wantIDs {
+		require.Nil(t, findMovieByTmdbID(ctx, t, id), "a Movie for the want %d exists before any list named the owner", id)
+	}
+	il := &catalogv1alpha1.ImportList{
+		ObjectMeta: metav1.ObjectMeta{Name: uniqueName("e2e-rec-wants"), Namespace: Namespace},
+		Spec: catalogv1alpha1.ImportListSpec{
+			Kinds:       []string{"movie"},
+			Recommended: &catalogv1alpha1.RecommendedList{User: strings.ToUpper(owned.Username), MinScore: 70},
+			Defaults:    catalogv1alpha1.ListDefaults{QualityProfileRef: QualityProfileName, RootFolderRef: rf.Name},
+		},
+	}
+	require.NoError(t, k8sClient.Create(ctx, il))
+	cleanupUnlessFailed(t, func() { _ = k8sClient.Delete(context.Background(), il) })
+	synced := waitForImportListSynced(ctx, t, il)
+	require.Empty(t, synced.Status.LastError, "the owner's list reported an error")
+	require.EqualValues(t, len(wantIDs), synced.Status.ItemCount, "the list holds the owner's wanted films and nothing else")
+	require.EqualValues(t, len(wantIDs), synced.Status.AddedCount, "every wanted film is added, once")
+	for _, id := range wantIDs {
+		m := findMovieByTmdbID(ctx, t, id)
+		require.NotNil(t, m, "the owner's list made no Movie for the want %d", id)
+		cleanupUnlessFailed(t, func() { deleteMovieAndWait(t, m) })
+		require.Equal(t, rf.Name, m.Spec.RootFolderRef)
+		require.Equal(t, QualityProfileName, m.Spec.QualityProfileRef)
+		require.NotNil(t, m.Spec.Monitored)
+		require.True(t, *m.Spec.Monitored, "a wanted film is to be searched for")
+	}
+	var all catalogv1alpha1.MovieList
+	require.NoError(t, k8sClient.List(ctx, &all, client.InNamespace(Namespace)))
+	for i := range all.Items {
+		id := all.Items[i].Spec.TmdbID
+		if id < tmdbstub.FamilyFirst || id > tmdbstub.FamilyLast {
+			continue
+		}
+		require.True(t, slices.Contains(ids, id) || slices.Contains(wantIDs, id),
+			"%s (TMDB %d) is neither one of the scenario's films nor a want of the owner's", all.Items[i].Name, id)
+	}
+	t.Logf("the owner's list %s added %v", il.Name, wantIDs)
 }
 
 // adoptedUsers are the PlexUsers the users controller declared itself.
@@ -901,6 +1000,15 @@ func sweepRecommendLeftovers(ctx context.Context, t *testing.T) {
 	for i := range users.Items {
 		if left(users.Items[i].Name) {
 			_ = k8sClient.Delete(ctx, &users.Items[i])
+		}
+	}
+	// A list of an earlier run would add the owner's wants again as the
+	// films below went.
+	var lists catalogv1alpha1.ImportListList
+	require.NoError(t, k8sClient.List(ctx, &lists, client.InNamespace(Namespace)))
+	for i := range lists.Items {
+		if left(lists.Items[i].Name) {
+			_ = k8sClient.Delete(ctx, &lists.Items[i])
 		}
 	}
 	var roots catalogv1alpha1.RootFolderList
