@@ -103,6 +103,7 @@ func NewHandler(recordedDir string, logger *slog.Logger) http.Handler {
 	// Plex: Discover's watchlist, and plex.tv's Home for a list of its
 	// managed members (pkg/importlist/plex.Home).
 	mux.HandleFunc("GET /library/sections/watchlist/all", s.handlePlexWatchlist)
+	mux.HandleFunc("GET /api/v2/user", s.handlePlexUser)
 	mux.HandleFunc("GET /api/v2/home/users", s.handlePlexHome)
 	mux.HandleFunc("POST /api/v2/home/users/{uuid}/switch", s.handlePlexHomeSwitch)
 
@@ -267,6 +268,10 @@ func (s *Server) handlePlexWatchlist(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(http.StatusUnauthorized)
 			return
 		}
+		if uuid == personalMemberUUID {
+			servePersonalWatchlist(w, q.Get("type"))
+			return
+		}
 		file := "home_" + uuid + "_movies.json"
 		if q.Get("type") == "2" {
 			file = "home_" + uuid + "_series.json"
@@ -326,6 +331,10 @@ func (s *Server) handlePlexHome(w http.ResponseWriter, r *http.Request) {
 	if !plexAsked(w, r) {
 		return
 	}
+	if r.Header.Get("X-Plex-Token") == PersonalToken {
+		servePersonalHome(w)
+		return
+	}
 	s.serveRecorded(w, "plex", "home_users.json")
 }
 
@@ -339,6 +348,10 @@ func (s *Server) handlePlexHome(w http.ResponseWriter, r *http.Request) {
 // from had one).
 func (s *Server) handlePlexHomeSwitch(w http.ResponseWriter, r *http.Request) {
 	if !plexAsked(w, r) {
+		return
+	}
+	if r.Header.Get("X-Plex-Token") == PersonalToken {
+		s.switchPersonal(w, r.PathValue("uuid"))
 		return
 	}
 	b, err := os.ReadFile(filepath.Join(s.recordedDir, "plex", "home_users.json"))

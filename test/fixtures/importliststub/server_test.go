@@ -22,6 +22,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -31,6 +32,7 @@ import (
 	"github.com/mediactl/clustarr/pkg/importlist/mdblist"
 	"github.com/mediactl/clustarr/pkg/importlist/plex"
 	"github.com/mediactl/clustarr/pkg/importlist/trakt"
+	"github.com/mediactl/clustarr/test/fixtures/tmdbstub"
 )
 
 const recordedDir = "../../data/importlist"
@@ -171,6 +173,52 @@ func TestPlexHomeMembersWatchlists(t *testing.T) {
 	require.NoError(t, err)
 	_, err = l.Fetch(t.Context())
 	require.ErrorIs(t, err, plex.ErrNotManaged)
+}
+
+// TestPlexOwnWatchlistNamesItsAccount drives the fixture with an own
+// watchlist that asks whose account the token is (plex.WithOwnName): every
+// item names the recorded Home's owner.
+func TestPlexOwnWatchlistNamesItsAccount(t *testing.T) {
+	srv := httptest.NewServer(NewHandler(recordedDir, discardLogger()))
+	defer srv.Close()
+
+	l, err := plex.New("plex-own", commonv1.MediaKindMovie, "tok", "client-id",
+		plex.WithBaseURL(srv.URL), plex.WithTVBaseURL(srv.URL), plex.WithOwnName())
+	require.NoError(t, err)
+	items, err := l.Fetch(t.Context())
+	require.NoError(t, err)
+	require.Len(t, items, 2)
+	for _, it := range items {
+		require.Equal(t, []string{"owner"}, it.RequestedBy, it.Title)
+	}
+}
+
+// TestPlexPersonalHome drives the fixture with the real plex.Home and the
+// personal token: one managed member, named as the Home names it, whose
+// watchlist is the fixture family's films; any other token is the recorded
+// Home's.
+func TestPlexPersonalHome(t *testing.T) {
+	srv := httptest.NewServer(NewHandler(recordedDir, discardLogger()))
+	defer srv.Close()
+
+	l, err := plex.NewHome("plex-home", commonv1.MediaKindMovie, importlist.PlexConfig{Managed: true}, PersonalToken,
+		plex.WithBaseURL(srv.URL), plex.WithTVBaseURL(srv.URL))
+	require.NoError(t, err)
+	items, err := l.Fetch(t.Context())
+	require.NoError(t, err)
+	require.Len(t, items, len(PersonalWatchlist))
+	for i, it := range items {
+		require.Equal(t, []string{PersonalMember}, it.RequestedBy)
+		require.Equal(t, strconv.FormatInt(PersonalWatchlist[i], 10), it.ExternalIDs.TMDB)
+		require.Equal(t, tmdbstub.FamilyTitle(PersonalWatchlist[i]), it.Title)
+	}
+
+	other, err := plex.NewHome("plex-home", commonv1.MediaKindMovie, importlist.PlexConfig{Managed: true, PINs: map[string]string{"Jo": HomeMemberPIN}}, "tok",
+		plex.WithBaseURL(srv.URL), plex.WithTVBaseURL(srv.URL))
+	require.NoError(t, err)
+	items, err = other.Fetch(t.Context())
+	require.NoError(t, err)
+	require.Len(t, items, 4, "the recorded Home's four films")
 }
 
 // TestMdblist drives the fixture with the real pkg/importlist/mdblist.List,

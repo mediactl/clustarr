@@ -46,6 +46,7 @@ import (
 	"github.com/mediactl/clustarr/pkg/recommend"
 	"github.com/mediactl/clustarr/pkg/recommend/signals"
 	"github.com/mediactl/clustarr/pkg/recommend/wants"
+	"github.com/mediactl/clustarr/test/fixtures/importliststub"
 	llmstub "github.com/mediactl/clustarr/test/fixtures/llm/stub"
 	plexstub "github.com/mediactl/clustarr/test/fixtures/plex/stub"
 	"github.com/mediactl/clustarr/test/fixtures/tmdbstub"
@@ -59,7 +60,8 @@ import (
 //   - the library is two of tmdbstub's families: eighteen Orbit films, of
 //     which the owner played and rated five (fewer than window.ThinTitles
 //     that tell something and the owner's shelf would be the window, with
-//     no model asked: 2026-12-29), and three Valley films;
+//     no model asked: 2026-12-29), and three Valley films (the member's
+//     plays are three more Orbit films: a person needs evidence, §4.1);
 //   - the manager's feed reads those plays from the Plex deployment's
 //     activity route and writes the owner's signals;
 //   - its catalog pass writes each film as a candidate, in the Plex section
@@ -81,12 +83,18 @@ import (
 //   - and nobody need declare a person at all (§19): a second member of the
 //     Home, whose share allows films of one rating, is declared by the users
 //     controller as plex.tv holds it once the PlexSharing says adopt, and a
-//     collection that says everyone gives the friend and that member each a
+//     collection that says everyone gives a person with evidence a
 //     collection of their own, filled in a turn of their own and labelled
 //     for them alone, while the owner and the first member keep the ones
-//     declared by hand; every share then excludes everyone else's labels,
-//     and the adopted one keeps its rating, its Live TV level and every
-//     library;
+//     declared by hand; the friend and the teen have played nothing and
+//     wait (status.recommended.people says so, with their evidence), and
+//     the teen is given a list once a Home watchlist holds three of the
+//     library's films for them; every share then excludes the labels of
+//     everyone else with a collection, and the adopted one keeps its
+//     rating, its Live TV level and every library;
+//   - the rest of the personal collections' scenario (personal_test.go,
+//     which this one runs): a declaration with no {name} that is smart,
+//     a topic and an avoid, and a profile edit that invites nobody;
 //   - and the owner's wants (§21.3): tmdbstub lists the Orbit family's last
 //     two films beside its first, which the owner played, and the library
 //     stops short of them; the settle published with the owner's rebuild
@@ -120,14 +128,20 @@ const (
 	recTeenID     = 6161
 	recTeenShare  = 99
 	recTeenRating = "PG-13"
+	// recNotHeld is a film's TMDB id that no fixture library holds.
+	recNotHeld = 999001
 	// recSeeds are how many Orbit films the owner played, recOrbit how many
 	// Orbit films the library holds and recValley how many Valley films.
 	// The owner is asked about with the model, which takes window.ThinTitles
-	// titles that tell something; the member, with one play, and the two
-	// people with none are given the window as it stands.
-	recSeeds  = 5
-	recOrbit  = 18
-	recValley = 3
+	// titles that tell something; the member, who played recMemberPlays
+	// Orbit films (the evidence a person needs, recommend.MinEvidence; one
+	// Valley film used to do, when everybody was given a list), is given the
+	// reasoned window. The friend and the teen have played nothing, and are
+	// waiting (the personal collections design, 2026-12-30).
+	recSeeds       = 5
+	recMemberPlays = 3
+	recOrbit       = 18
+	recValley      = 3
 	// recLimit is the collection's limit and recRows its rows: Top picks
 	// and what forms beside it.
 	recLimit = 4
@@ -139,7 +153,7 @@ func TestRecommendedRowsAreChosenForTheirPersonAlone(t *testing.T) {
 	// and then four periodic passes take their turn (the feed's 30 s, the
 	// catalog's 20 s, the scheduler's 30 s and the keeper's two minutes,
 	// twice: the members, then the rows).
-	ctx, cancel := context.WithTimeout(context.Background(), 40*time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), 75*time.Minute)
 	defer cancel()
 	requireFixtureService(ctx, t, "plex-stub")
 	requireFixtureService(ctx, t, "llm-stub")
@@ -156,6 +170,7 @@ func TestRecommendedRowsAreChosenForTheirPersonAlone(t *testing.T) {
 	defer func() { _ = bus.Close() }()
 
 	sweepRecommendLeftovers(ctx, t)
+	sweepPersonalLeftovers(ctx, t)
 	// Nor are an earlier run's wants this one's: the owner's record is the
 	// settler's to write again, from this run's plays.
 	wanted := wants.Store{KV: bus.KV(events.BucketRecommendWants)}
@@ -165,6 +180,15 @@ func TestRecommendedRowsAreChosenForTheirPersonAlone(t *testing.T) {
 	stubDo(ctx, t, http.MethodPut, plexURL+"/_stub/users", []sharingtest.User{}, nil)
 	stubDo(ctx, t, http.MethodPut, plexURL+"/_stub/activity", plexpush.ActivityPage{}, nil)
 	stubDo(ctx, t, http.MethodDelete, llmURL+"/_stub/requests", nil, nil)
+	// The Plex stub keeps every write it was ever sent and has no way to
+	// forget them: on a rig whose stub outlives a run, an earlier run's
+	// writes name the same shares. Only those after this point are this
+	// run's.
+	var before struct {
+		Writes []json.RawMessage `json:"writes"`
+	}
+	stubDo(ctx, t, http.MethodGet, plexURL+"/_stub/state", nil, &before)
+	writesBefore := len(before.Writes)
 	t.Cleanup(func() {
 		c, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
@@ -284,8 +308,8 @@ func TestRecommendedRowsAreChosenForTheirPersonAlone(t *testing.T) {
 	}, describePlexUser(client.ObjectKeyFromObject(member)))
 
 	// ---- what the owner did: played and rated the seeds; and the member
-	// played one Valley film ----
-	memberPlayed := ids[recOrbit]
+	// played three Orbit films ----
+	memberPlays := ids[recSeeds : recSeeds+recMemberPlays]
 	now := time.Now()
 	var page plexpush.ActivityPage
 	for i, id := range seeds {
@@ -300,14 +324,29 @@ func TestRecommendedRowsAreChosenForTheirPersonAlone(t *testing.T) {
 			Rating: &ten, RatedAt: at, Duration: 6_000_000, ViewCount: 1, LastViewedAt: at, ChangedAt: at,
 		})
 	}
-	page.Views = append(page.Views, plexpush.ActivityView{
-		ID: int64(len(seeds) + 1), Account: recMemberID, GUID: plexstub.MovieGUID(memberPlayed), Type: plexpush.ActivityTypeMovie,
-		Season: -1, Episode: -1, ViewedAt: now.Add(-12 * time.Hour).Unix(),
-	})
-	page.Settings = append(page.Settings, plexpush.ActivitySetting{
-		Account: recMemberID, GUID: plexstub.MovieGUID(memberPlayed), Type: plexpush.ActivityTypeMovie, Season: -1, Episode: -1,
-		Duration: 6_000_000, ViewCount: 1, LastViewedAt: now.Add(-12 * time.Hour).Unix(), ChangedAt: now.Add(-12 * time.Hour).Unix(),
-	})
+	for i, id := range memberPlays {
+		at := now.Add(-time.Duration(12+i) * time.Hour).Unix()
+		page.Views = append(page.Views, plexpush.ActivityView{
+			ID: int64(len(seeds) + 1 + i), Account: recMemberID, GUID: plexstub.MovieGUID(id), Type: plexpush.ActivityTypeMovie,
+			Season: -1, Episode: -1, ViewedAt: at,
+		})
+		page.Settings = append(page.Settings, plexpush.ActivitySetting{
+			Account: recMemberID, GUID: plexstub.MovieGUID(id), Type: plexpush.ActivityTypeMovie, Season: -1, Episode: -1,
+			Duration: 6_000_000, ViewCount: 1, LastViewedAt: at, ChangedAt: at,
+		})
+	}
+	// The friend and the teen played nothing. A rig that ran this scenario
+	// before may hold what they played in it still: the feed reads a
+	// person again when a row names them, and the plays this stub no
+	// longer answers name nobody (a record is whole again at the feed's
+	// repair, hours on). A mark on a film the library does not hold names
+	// them and is evidence of nothing.
+	for _, account := range []int64{recFriendID, recTeenID} {
+		page.Settings = append(page.Settings, plexpush.ActivitySetting{
+			Account: account, GUID: plexstub.MovieGUID(recNotHeld), Type: plexpush.ActivityTypeMovie, Season: -1, Episode: -1,
+			Duration: 6_000_000, ChangedAt: now.Unix(),
+		})
+	}
 	stubDo(ctx, t, http.MethodPut, plexURL+"/_stub/activity", page, nil)
 
 	// The feed read it (every 30 s) and wrote the owner's record with both
@@ -327,13 +366,17 @@ func TestRecommendedRowsAreChosenForTheirPersonAlone(t *testing.T) {
 	})
 	// And the member's, under the name the Home gives it: managed, because
 	// its PlexUser is Active.
-	waitFor(t, ctx, 3*time.Minute, "the member's signals hold the film it played, under its Home name", func(ctx context.Context) (bool, error) {
+	waitFor(t, ctx, 3*time.Minute, "the member's signals hold the films it played, under its Home name", func(ctx context.Context) (bool, error) {
 		rec, ok, err := signals.Read(ctx, sig, recMemberID)
 		if err != nil || !ok {
 			return false, nil //nolint:nilerr // keep polling
 		}
-		return !rec.Owner && rec.Managed && rec.Username == recMember &&
-			len(rec.Entries) == 1 && rec.Entries[0].TmdbID == memberPlayed, nil
+		var got []int64
+		for _, e := range rec.Entries {
+			got = append(got, e.TmdbID)
+		}
+		slices.Sort(got)
+		return !rec.Owner && rec.Managed && rec.Username == recMember && slices.Equal(got, memberPlays), nil
 	})
 
 	// The catalog pass (every 20 s here) wrote every film as a candidate
@@ -555,8 +598,10 @@ func TestRecommendedRowsAreChosenForTheirPersonAlone(t *testing.T) {
 		memberMemberIDs = append(memberMemberIDs, id)
 	}
 	require.ElementsMatch(t, memberPickIDs, memberMemberIDs, "the member's members are not the picks the agent wrote for it")
-	require.NotContains(t, memberMemberIDs, memberPlayed, "the film the member played is recommended to it")
-	t.Logf("the owner's Top picks %v; the member's %v (it played %d, the owner %v)", memberIDs, memberMemberIDs, memberPlayed, seeds)
+	for _, id := range memberPlays {
+		require.NotContains(t, memberMemberIDs, id, "a film the member played is recommended to it")
+	}
+	t.Logf("the owner's Top picks %v; the member's %v (it played %v, the owner %v)", memberIDs, memberMemberIDs, memberPlays, seeds)
 
 	// ---- nobody else sees them ----
 	// The users controller excluded both people's labels on the friend's
@@ -583,6 +628,7 @@ func TestRecommendedRowsAreChosenForTheirPersonAlone(t *testing.T) {
 		ActivityReads int     `json:"activityReads"`
 	}
 	stubDo(ctx, t, http.MethodGet, plexURL+"/_stub/state", nil, &state)
+	state.Writes = state.Writes[min(writesBefore, len(state.Writes)):]
 	told := slices.ContainsFunc(state.Writes, func(w write) bool {
 		return w.Method == http.MethodPost && w.Path == fmt.Sprintf("/api/v2/shared_servers/%d", recFriendShare) &&
 			strings.Contains(w.Body, "label!="+label)
@@ -693,53 +739,115 @@ func TestRecommendedRowsAreChosenForTheirPersonAlone(t *testing.T) {
 	require.Error(t, err, "a collection for everyone that names somebody was accepted")
 	require.Contains(t, err.Error(), "everyone names nobody")
 
-	persons := map[int64]string{recFriendID: recFriend, recTeenID: recTeen}
-	theirs := map[int64]catalogv1alpha1.PlexCollection{}
-	waitFor(t, ctx, 12*time.Minute, "the friend and the teen each have a collection of their own, filled and labelled for them alone", func(ctx context.Context) (bool, error) {
-		for id := range persons {
+	// ---- no list without evidence (the personal collections design, §4.1) ----
+	// The friend and the teen played nothing and hold nothing on a
+	// watchlist: the declaration makes them no collection, and says it is
+	// waiting for them and on how much. (They used to be given one, filled
+	// with the window of the library's best-rated and newest films: that
+	// assertion is changed.)
+	parent := t
+	step := func(name string, f func(t *testing.T)) {
+		t.Helper()
+		if !t.Run(name, f) {
+			t.FailNow()
+		}
+	}
+	childOf := func(decl *catalogv1alpha1.PlexCollection, account int64) client.ObjectKey {
+		return client.ObjectKey{Namespace: Namespace, Name: fmt.Sprintf("%s-%d", decl.Name, account)}
+	}
+	standingOf := func(decl *catalogv1alpha1.PlexCollection) map[int64]catalogv1alpha1.PlexRecommendedPerson {
+		var d catalogv1alpha1.PlexCollection
+		if err := k8sClient.Get(context.Background(), client.ObjectKeyFromObject(decl), &d); err != nil || d.Status.Recommended == nil {
+			return nil
+		}
+		out := map[int64]catalogv1alpha1.PlexRecommendedPerson{}
+		for _, p := range d.Status.Recommended.People {
+			out[p.Account] = p
+		}
+		return out
+	}
+	describeStanding := func(decl *catalogv1alpha1.PlexCollection) func() string {
+		return func() string { return fmt.Sprintf("status.recommended.people of %s: %+v", decl.Name, standingOf(decl)) }
+	}
+	step("a person with no plays is waiting, with their evidence, and has no collection", func(t *testing.T) {
+		t.Helper()
+		waitFor(t, ctx, 8*time.Minute, "the declaration says the friend and the teen are waiting", func(ctx context.Context) (bool, error) {
+			got := standingOf(everyone)
+			return got[recFriendID].State == catalogv1alpha1.PlexRecommendedWaiting &&
+				got[recTeenID].State == catalogv1alpha1.PlexRecommendedWaiting, nil
+		}, describeStanding(everyone))
+		// The owner and the member have a collection declared by hand and
+		// are not the declaration's people. (Not "exactly these two": a rig
+		// that outlives a run keeps the signals records of other scenarios'
+		// people, and the declaration is for them too.)
+		got := standingOf(everyone)
+		require.NotContains(t, got, int64(recOwnerAccount), "the owner has a collection declared by hand")
+		require.NotContains(t, got, int64(recMemberID), "the member has a collection declared by hand")
+		for _, id := range []int64{recFriendID, recTeenID} {
+			require.Zero(t, got[id].Evidence, "account %d has no plays and no watchlist", id)
+			require.Empty(t, got[id].Collection)
+			require.Zero(t, got[id].Picks)
+			require.Equal(t, map[int64]string{recFriendID: recFriend, recTeenID: recTeen}[id], got[id].Name)
+			err := k8sClient.Get(ctx, childOf(everyone, id), &catalogv1alpha1.PlexCollection{})
+			require.True(t, apierrors.IsNotFound(err), "account %d was given a collection with no evidence: %v", id, err)
+		}
+	})
+
+	// A Home watchlist of three of the library's films is evidence: the
+	// import list of the teen's Home (importliststub's personal Home) keeps
+	// them in clustarr-importlist, naming the teen on each, and the feed
+	// reads them into the teen's signals.
+	var theirs catalogv1alpha1.PlexCollection
+	step("three films on a Home watchlist give the teen a list, and the friend still waits", func(t *testing.T) {
+		t.Helper()
+		list := newPersonalHomeList(ctx, parent, rf.Name)
+		synced := waitForImportListSynced(ctx, t, list)
+		require.Empty(t, synced.Status.LastError, "the sync of the Home's managed members reported an error")
+		require.EqualValues(t, len(importliststub.PersonalWatchlist), synced.Status.ItemCount)
+
+		waitFor(t, ctx, 12*time.Minute, "the teen has a collection of their own, filled and labelled for them alone", func(ctx context.Context) (bool, error) {
 			var c catalogv1alpha1.PlexCollection
-			if err := k8sClient.Get(ctx, client.ObjectKey{Namespace: Namespace, Name: fmt.Sprintf("%s-%d", everyone.Name, id)}, &c); err != nil {
+			if err := k8sClient.Get(ctx, childOf(everyone, recTeenID), &c); err != nil {
 				return false, nil //nolint:nilerr // keep polling
 			}
-			if c.Spec.Members == nil || len(c.Spec.Members.Items) == 0 || !slices.Contains(c.Spec.Labels, recommend.RowLabel(id)) {
+			if c.Spec.Members == nil || len(c.Spec.Members.Items) == 0 || !slices.Contains(c.Spec.Labels, recommend.RowLabel(recTeenID)) {
 				return false, nil
 			}
-			theirs[id] = c
-		}
-		return true, nil
-	}, func() string {
-		var cols catalogv1alpha1.PlexCollectionList
-		_ = k8sClient.List(ctx, &cols, client.InNamespace(Namespace))
-		var out []string
-		for _, c := range cols.Items {
-			n := 0
-			if c.Spec.Members != nil {
-				n = len(c.Spec.Members.Items)
-			}
-			out = append(out, fmt.Sprintf("%s title=%q members=%d labels=%v", c.Name, c.Spec.Title, n, c.Spec.Labels))
-		}
-		return strings.Join(out, "\n")
-	})
-	for id, name := range persons {
-		c := theirs[id]
-		require.Equal(t, "For "+name, c.Spec.Title)
-		require.Equal(t, []string{name}, c.Spec.Recommended.Users)
+			theirs = c
+			return true, nil
+		}, describeStanding(everyone))
+		c := theirs
+		require.Equal(t, "For "+recTeen, c.Spec.Title)
+		require.Equal(t, []string{recTeen}, c.Spec.Recommended.Users)
 		require.False(t, c.Spec.Recommended.Everyone)
-		require.Equal(t, []string{recommend.RowLabel(id)}, c.Spec.Labels)
+		require.Equal(t, []string{recommend.RowLabel(recTeenID)}, c.Spec.Labels)
 		require.Equal(t, &catalogv1alpha1.PlexVisibility{FriendsHome: true}, c.Spec.Visibility, "one that is not the owner's is never on the owner's Home")
 		require.True(t, metav1.IsControlledBy(&c, everyone), "%s does not go with its declaration", c.Name)
 		picks := readPicks(ctx, t, bus, string(c.UID))
-		require.EqualValues(t, id, picks.Account)
+		require.EqualValues(t, recTeenID, picks.Account)
 		for _, m := range c.Spec.Members.Items {
-			require.NotZero(t, tmdbOf[m.Name], "%s holds %s, which is not one of the scenario's films", c.Name, m.Name)
+			id := tmdbOf[m.Name]
+			require.NotZero(t, id, "%s holds %s, which is not one of the scenario's films", c.Name, m.Name)
+			require.NotContains(t, importliststub.PersonalWatchlist, id, "%s is on the teen's watchlist already", m.Name)
 		}
 		t.Logf("%s (%q): %d films, labelled %v", c.Name, c.Spec.Title, len(c.Spec.Members.Items), c.Spec.Labels)
-	}
+
+		waitFor(t, ctx, 5*time.Minute, "the declaration says the teen is listed on their evidence and the friend waits", func(ctx context.Context) (bool, error) {
+			got := standingOf(everyone)
+			return got[recTeenID].State == catalogv1alpha1.PlexRecommendedListed && got[recTeenID].Collection == c.Name &&
+				got[recFriendID].State == catalogv1alpha1.PlexRecommendedWaiting, nil
+		}, describeStanding(everyone))
+		got := standingOf(everyone)
+		require.GreaterOrEqual(t, got[recTeenID].Evidence, int32(recommend.MinEvidence), "the three films are the teen's evidence")
+		require.Zero(t, got[recFriendID].Evidence)
+		err := k8sClient.Get(ctx, childOf(everyone, recFriendID), &catalogv1alpha1.PlexCollection{})
+		require.True(t, apierrors.IsNotFound(err), "the friend was given a collection with no evidence: %v", err)
+	})
 	// The owner and the member keep the ones declared by hand and are
 	// given no second; the declaration itself holds nothing.
 	for _, id := range []int64{recOwnerAccount, recMemberID} {
 		var c catalogv1alpha1.PlexCollection
-		err := k8sClient.Get(ctx, client.ObjectKey{Namespace: Namespace, Name: fmt.Sprintf("%s-%d", everyone.Name, id)}, &c)
+		err := k8sClient.Get(ctx, childOf(everyone, id), &c)
 		require.True(t, apierrors.IsNotFound(err), "account %d was given a second collection of the library: %v", id, err)
 	}
 	var declaration catalogv1alpha1.PlexCollection
@@ -747,10 +855,11 @@ func TestRecommendedRowsAreChosenForTheirPersonAlone(t *testing.T) {
 	require.Nil(t, declaration.Spec.Members)
 	require.Empty(t, declaration.Spec.Labels)
 
-	// Four people, four labels: each share excludes the other three's and
-	// never its own, and the teen's keeps what it held.
+	// Three people have a collection, three labels (the friend, who waits,
+	// has none): each share excludes the other people's and never its own,
+	// and the teen's keeps what it held.
 	labels := map[int64]string{}
-	for _, id := range []int64{recOwnerAccount, recFriendID, recMemberID, recTeenID} {
+	for _, id := range []int64{recOwnerAccount, recMemberID, recTeenID} {
 		labels[id] = recommend.RowLabel(id)
 	}
 	others := func(id int64) []string {
@@ -763,7 +872,7 @@ func TestRecommendedRowsAreChosenForTheirPersonAlone(t *testing.T) {
 		slices.Sort(out)
 		return out
 	}
-	waitFor(t, ctx, 3*time.Minute, "every share excludes the labels of everyone else", func(ctx context.Context) (bool, error) {
+	waitFor(t, ctx, 3*time.Minute, "every share excludes the labels of everyone else who has a collection", func(ctx context.Context) (bool, error) {
 		for id, key := range map[int64]client.ObjectKey{
 			recFriendID: client.ObjectKeyFromObject(friend), recMemberID: client.ObjectKeyFromObject(member), recTeenID: client.ObjectKeyFromObject(&teen),
 		} {
@@ -779,6 +888,7 @@ func TestRecommendedRowsAreChosenForTheirPersonAlone(t *testing.T) {
 	}, describePlexUser(client.ObjectKeyFromObject(friend)), describePlexUser(client.ObjectKeyFromObject(member)), describePlexUser(client.ObjectKeyFromObject(&teen)))
 	state.Writes = nil
 	stubDo(ctx, t, http.MethodGet, plexURL+"/_stub/state", nil, &state)
+	state.Writes = state.Writes[min(writesBefore, len(state.Writes)):]
 	var toldTeen bool
 	for _, w := range state.Writes {
 		if strings.Contains(w.Path, "/invites") || (w.Method == http.MethodPost && strings.HasSuffix(w.Path, "/shared_servers")) {
@@ -795,11 +905,21 @@ func TestRecommendedRowsAreChosenForTheirPersonAlone(t *testing.T) {
 		require.Contains(t, w.Body, `"allowTuners":2`, "the teen's Live TV level was not kept")
 		require.Contains(t, w.Body, `"librarySectionIds":[]`, "the teen's share of every library was narrowed")
 		require.NotContains(t, w.Body, labels[recTeenID], "the teen's share was told to exclude the teen's own label")
-		if strings.Contains(w.Body, labels[recOwnerAccount]) && strings.Contains(w.Body, labels[recFriendID]) && strings.Contains(w.Body, labels[recMemberID]) {
+		if strings.Contains(w.Body, labels[recOwnerAccount]) && strings.Contains(w.Body, labels[recMemberID]) {
 			toldTeen = true
 		}
 	}
 	require.True(t, toldTeen, "plex.tv was never told to exclude everyone else's labels on the teen's share: %+v", state.Writes)
+
+	// ---- the rest of the personal collections' scenario (personal_test.go) ----
+	// Before the wants, which add to the library every turn above reads.
+	personal := &personalScenario{
+		ctx: ctx, plexURL: plexURL, writesBefore: writesBefore, ids: ids, tmdbOf: tmdbOf, movieOf: movieOf, page: &page,
+		everyone: everyone, friend: friend, member: member,
+	}
+	step("a smart declaration with no {name} gives two people one title, and their rows are smart and name nobody", personal.smartFamily)
+	step("a topic and a member who avoids it: the share excludes the topic's label", personal.topicExclusion)
+	step("a profile edit on a person who declined sends no invite", personal.declinedProfileEdit)
 
 	// ---- the owner's wants are an import list's ----
 	// One list for the owner, at the lowest bar the recommender keeps
