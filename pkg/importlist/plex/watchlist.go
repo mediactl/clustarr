@@ -32,6 +32,7 @@ import (
 	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
 	"github.com/mediactl/clustarr/pkg/importlist"
 	"github.com/mediactl/clustarr/pkg/obs/tracing"
+	"github.com/mediactl/clustarr/pkg/plex/sharing"
 	"github.com/mediactl/clustarr/pkg/redact"
 )
 
@@ -54,6 +55,7 @@ type options struct {
 	tvBaseURL string
 	client    *http.Client
 	pageSize  int32
+	ownName   bool
 }
 
 // WithBaseURL overrides the Plex Discover base URL, for tests.
@@ -68,6 +70,13 @@ func WithHTTPClient(c *http.Client) Option { return func(o *options) { o.client 
 
 // WithPageSize overrides how many items are requested per page.
 func WithPageSize(n int32) Option { return func(o *options) { o.pageSize = n } }
+
+// WithOwnName makes a Watchlist ask plex.tv whose account its token is, once
+// a Fetch, and name that account on every item (importlist.Item.RequestedBy:
+// the username, or the name the account shows when it has none). A read
+// that fails is the Fetch's failure. A Home names its own members and does not
+// use it.
+func WithOwnName() Option { return func(o *options) { o.ownName = true } }
 
 // Watchlist fetches the authenticated user's Plex Discover watchlist for a
 // single catalog kind.
@@ -116,6 +125,14 @@ func (w *Watchlist) Fetch(ctx context.Context) ([]importlist.Item, error) {
 	ctx, span := tracing.Start(ctx, "importlist.plex.fetch")
 	defer span.End()
 
+	who := ""
+	if w.opts.ownName {
+		var err error
+		if who, err = w.ownName(ctx); err != nil {
+			tracing.RecordError(span, err)
+			return nil, err
+		}
+	}
 	var items []importlist.Item
 	start := int32(0)
 	for {
@@ -126,10 +143,39 @@ func (w *Watchlist) Fetch(ctx context.Context) ([]importlist.Item, error) {
 		}
 		items = append(items, page...)
 		if int32(len(page)) < w.opts.pageSize {
-			return items, nil
+			break
 		}
 		start += w.opts.pageSize
 	}
+	if who != "" {
+		for i := range items {
+			items[i].RequestedBy = []string{who}
+		}
+	}
+	return items, nil
+}
+
+// ownName is the name the token's account goes by: its username, or the
+// name it shows when it has none.
+func (w *Watchlist) ownName(ctx context.Context) (string, error) {
+	clientID := w.clientID
+	if clientID == "" {
+		clientID = HomeClientID
+	}
+	tv := &sharing.TV{
+		BaseURL:  w.opts.tvBaseURL,
+		Token:    func(context.Context) (string, error) { return w.token, nil },
+		ClientID: clientID,
+		HTTP:     w.opts.client,
+	}
+	acct, err := tv.Owner(ctx)
+	if err != nil {
+		return "", fmt.Errorf("importlist/plex: the watchlist's account: %w", err)
+	}
+	if who := strings.TrimSpace(acct.Username); who != "" {
+		return who, nil
+	}
+	return strings.TrimSpace(acct.Title), nil
 }
 
 func (w *Watchlist) fetchPage(ctx context.Context, start int32) ([]importlist.Item, error) {

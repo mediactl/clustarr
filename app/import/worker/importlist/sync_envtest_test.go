@@ -134,6 +134,12 @@ func TestHandleSendsPlexAndTraktToTheirBaseURLOverrides(t *testing.T) {
 	var plexHits, traktHits atomic.Int32
 	plexSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		plexHits.Add(1)
+		if r.URL.Path == "/api/v2/user" {
+			// plex.tv: whose account the token is, which an own list names
+			// on every item.
+			_, _ = w.Write([]byte(`{"id":1,"username":"robin","title":"Robin"}`))
+			return
+		}
 		b, err := os.ReadFile("../../../../test/data/importlist/plex/watchlist_page1.json")
 		if err != nil {
 			w.WriteHeader(http.StatusInternalServerError)
@@ -186,7 +192,7 @@ func TestHandleSendsPlexAndTraktToTheirBaseURLOverrides(t *testing.T) {
 		pkgimportlist.Token{AccessToken: "access-tok", ExpiresAt: time.Now().Add(24 * time.Hour)}))
 
 	w := worker.NewWorker(c, bus)
-	w.PlexBaseURL, w.TraktBaseURL = plexSrv.URL, traktSrv.URL
+	w.PlexBaseURL, w.PlexTVBaseURL, w.TraktBaseURL = plexSrv.URL, plexSrv.URL, traktSrv.URL
 	syncList(t, ctx, c, bus, w, plexList)
 	syncList(t, ctx, c, bus, w, traktList)
 

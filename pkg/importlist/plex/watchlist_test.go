@@ -151,3 +151,72 @@ func TestFetchAsksForJSON(t *testing.T) {
 	require.NoError(t, err)
 	assert.NotEmpty(t, items)
 }
+
+func TestWithOwnNameNamesTheTokensAccountOnEveryItem(t *testing.T) {
+	tests := []struct {
+		name  string
+		user  string
+		who   []string
+		other bool
+	}{
+		{name: "the username", user: `{"id":1,"username":"robin","title":"Robin R."}`, who: []string{"robin"}},
+		{name: "the shown name when there is no username", user: `{"id":2,"username":"","title":" Jo "}`, who: []string{"Jo"}},
+		{name: "without the option, nobody", user: `{"id":1,"username":"robin"}`, who: nil, other: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			userAsked := 0
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/api/v2/user" {
+					userAsked++
+					assert.Equal(t, "tok", r.Header.Get("X-Plex-Token"))
+					_, _ = w.Write([]byte(tt.user))
+					return
+				}
+				start, _ := strconv.Atoi(r.URL.Query().Get("X-Plex-Container-Start"))
+				fixture := "../../../test/data/importlist/plex/watchlist_page1.json"
+				if start != 0 {
+					fixture = "../../../test/data/importlist/plex/watchlist_page2.json"
+				}
+				b, err := os.ReadFile(fixture)
+				assert.NoError(t, err)
+				_, _ = w.Write(b)
+			}))
+			defer srv.Close()
+			opts := []plex.Option{plex.WithBaseURL(srv.URL), plex.WithTVBaseURL(srv.URL), plex.WithPageSize(2)}
+			if !tt.other {
+				opts = append(opts, plex.WithOwnName())
+			}
+			w, err := plex.New("plex-watchlist", commonv1.MediaKindMovie, "tok", "client-1", opts...)
+			require.NoError(t, err)
+			items, err := w.Fetch(t.Context())
+			require.NoError(t, err)
+			require.Len(t, items, 3, "both pages")
+			for _, it := range items {
+				assert.Equal(t, tt.who, it.RequestedBy, it.Title)
+			}
+			if tt.other {
+				assert.Zero(t, userAsked)
+			} else {
+				assert.Equal(t, 1, userAsked, "the account is asked once a Fetch, not a page")
+			}
+		})
+	}
+}
+
+func TestWithOwnNameFailsTheFetchWhenTheAccountIsNotRead(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/v2/user" {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		t.Error("the watchlist was asked for although the account was not read")
+	}))
+	defer srv.Close()
+	w, err := plex.New("plex-watchlist", commonv1.MediaKindMovie, "tok", "client-1", plex.WithBaseURL(srv.URL), plex.WithTVBaseURL(srv.URL), plex.WithOwnName())
+	require.NoError(t, err)
+	items, err := w.Fetch(t.Context())
+	require.Error(t, err)
+	assert.Nil(t, items)
+	assert.NotContains(t, err.Error(), "tok")
+}

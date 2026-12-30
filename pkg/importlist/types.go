@@ -59,11 +59,12 @@ type Item struct {
 	Monitored         *bool
 	QualityProfileRef *string
 
-	// RequestedBy names the people whose list the item was on, for a
-	// provider that merges several people's (a Plex Home's managed
-	// members, by the names the Home gives them), in the order it read
-	// them. Nil for a list that is one account's or nobody's. It is no
-	// part of the item's Key.
+	// RequestedBy names the people whose list the item was on, in the
+	// order it read them: for a provider that merges several people's, a
+	// Plex Home's managed members by the names the Home gives them; for a
+	// Plex list of one account's own watchlist, that account (its
+	// username, or the name it shows when it has none). Nil for a list
+	// that is nobody's. It is no part of the item's Key.
 	RequestedBy []string `json:"RequestedBy,omitempty"`
 }
 

@@ -103,9 +103,9 @@ type ProviderOptions struct {
 	// production service.
 	PlexBaseURL string
 
-	// PlexTVBaseURL overrides plex.tv's base URL, which a Plex list of a
-	// Home's managed members asks for the members and their tokens. Empty
-	// means plex.tv.
+	// PlexTVBaseURL overrides plex.tv's base URL, which a Plex list asks
+	// whose account its token is (an own list) or for the Home's members
+	// and their tokens (a list of managed members). Empty means plex.tv.
 	PlexTVBaseURL string
 
 	// LetterboxdLimiter paces a Letterboxd list's requests; LetterboxdStore
@@ -226,6 +226,12 @@ func BuildProvider(
 				return nil, wrapUnsupportedKind(err, plex.ErrUnsupportedKind)
 			}
 			return home, nil
+		}
+		// The token's own watchlist is one account's: say whose, so the
+		// recommender can tell what that person wants.
+		plexOpts = append(plexOpts, plex.WithOwnName())
+		if opts.PlexTVBaseURL != "" {
+			plexOpts = append(plexOpts, plex.WithTVBaseURL(opts.PlexTVBaseURL))
 		}
 		list, err := plex.New(name, kind, token, clientID, plexOpts...)
 		if err != nil {

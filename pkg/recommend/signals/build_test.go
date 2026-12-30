@@ -704,3 +704,108 @@ func TestAccessPlays(t *testing.T) {
 		assert.Equal(t, tt.want, a.Plays(tt.kind, tt.section, tt.cert), "%s %s %q", tt.kind, tt.section, tt.cert)
 	}
 }
+
+// wantedFilms is n films nobody played, all on a watchlist, the first the
+// most recently wanted.
+func wantedFilms(n int, in *signals.Input) {
+	if in.Wanted == nil {
+		in.Wanted = map[string]time.Time{}
+	}
+	for i := range n {
+		it := signals.Item{Kind: recommend.KindMovie, Name: fmt.Sprintf("want-%d", i), TmdbID: int64(100000 + i), Title: "Wanted"}
+		in.Items[it.ID()] = it
+		in.Wanted[it.ID()] = ago(time.Duration(i+1) * time.Hour)
+	}
+}
+
+func TestBuildWanted(t *testing.T) {
+	in := signals.Input{
+		Items:  items(film, show),
+		Plays:  []signals.Play{{ID: film.ID(), At: ago(day)}},
+		Wanted: map[string]time.Time{film.ID(): ago(2 * day), show.ID(): ago(time.Hour)},
+	}
+	rec := signals.Build(signals.Record{Account: 7}, in, now)
+	require.Len(t, rec.Entries, 2)
+
+	played, only := rec.Entries[0], rec.Entries[1]
+	assert.Equal(t, film.ID(), played.ID, "a touched title comes first")
+	assert.True(t, played.Wanted, "a title they played and want is wanted")
+	assert.Equal(t, ago(2*day), played.WantedAt)
+	assert.Equal(t, int32(1), played.Plays)
+
+	assert.Equal(t, show.ID(), only.ID)
+	assert.True(t, only.Wanted)
+	assert.False(t, only.Touched(), "a wanted-only title is not touched")
+	assert.True(t, only.Evidence())
+	assert.Equal(t, "Breaking Bad", only.Title)
+	assert.Equal(t, int64(81189), only.TvdbID)
+
+	// A title no Item names has no entry: the library does not hold it.
+	in.Wanted["movie:999"] = ago(time.Hour)
+	assert.Len(t, signals.Build(signals.Record{Account: 7}, in, now).Entries, 2)
+}
+
+func TestBuildWantedCapNeverEvictsTouched(t *testing.T) {
+	in := signals.Input{Items: map[string]signals.Item{}}
+	for i := range signals.MaxUnrated {
+		it := signals.Item{Kind: recommend.KindMovie, Name: fmt.Sprintf("film-%d", i), TmdbID: int64(i + 1), Title: "Film"}
+		in.Items[it.ID()] = it
+		in.Plays = append(in.Plays, signals.Play{ID: it.ID(), At: ago(time.Duration(i+10) * day)})
+	}
+	wantedFilms(signals.MaxWanted+30, &in)
+
+	rec := signals.Build(signals.Record{Account: 7}, in, now)
+	touched, wanted := 0, 0
+	for _, e := range rec.Entries {
+		if e.Touched() {
+			touched++
+		} else if e.Wanted {
+			wanted++
+		}
+	}
+	assert.Equal(t, signals.MaxUnrated, touched, "wanted-only titles evict no touched one")
+	assert.Equal(t, signals.MaxWanted, wanted)
+	last := rec.Entries[len(rec.Entries)-1]
+	assert.Equal(t, ago(time.Duration(signals.MaxWanted)*time.Hour), last.WantedAt,
+		"the most recently wanted are kept, the 30 oldest dropped")
+	assert.False(t, last.Touched(), "wanted-only entries follow the touched ones")
+}
+
+func TestDiffWantedOnce(t *testing.T) {
+	in := signals.Input{Items: items(film, show), Plays: []signals.Play{{ID: film.ID(), At: ago(day)}}}
+	before := signals.Build(signals.Record{Account: 7}, in, ago(time.Hour))
+
+	in.Wanted = map[string]time.Time{film.ID(): ago(30 * time.Minute), show.ID(): ago(20 * time.Minute)}
+	after := signals.Build(signals.Record{Account: 7}, in, now)
+	assert.ElementsMatch(t, []signals.Event{
+		{At: ago(30 * time.Minute), ID: film.ID(), What: signals.Wanted},
+		{At: ago(20 * time.Minute), ID: show.ID(), What: signals.Wanted},
+	}, signals.Diff(before, after))
+	assert.False(t, signals.Same(before, after))
+
+	again := signals.Build(signals.Record{Account: 7}, in, now.Add(time.Hour))
+	assert.Empty(t, signals.Diff(after, again), "and not again")
+	assert.True(t, signals.Same(after, again))
+
+	// A title leaving the list clears its flag and says nothing.
+	delete(in.Wanted, show.ID())
+	gone := signals.Build(signals.Record{Account: 7}, in, now.Add(2*time.Hour))
+	assert.Empty(t, signals.Diff(again, gone))
+	assert.False(t, signals.Same(again, gone))
+	_, ok := gone.Entry(show.ID())
+	assert.False(t, ok)
+}
+
+func TestSameComparesProfile(t *testing.T) {
+	a := signals.Record{Account: 7, Profile: &recommend.PersonProfile{Likes: []string{"Westerns"}}}
+	same := signals.Record{Account: 7, Profile: &recommend.PersonProfile{Likes: []string{"Westerns"}}}
+	other := signals.Record{Account: 7, Profile: &recommend.PersonProfile{Likes: []string{"Westerns"}, Avoids: []string{"Horror"}}}
+	none := signals.Record{Account: 7}
+	empty := signals.Record{Account: 7, Profile: &recommend.PersonProfile{}}
+
+	assert.True(t, signals.Same(a, same))
+	assert.False(t, signals.Same(a, other))
+	assert.False(t, signals.Same(a, none))
+	assert.True(t, signals.Same(none, empty), "no profile and an empty one say the same")
+	assert.Empty(t, signals.Diff(a, other), "a profile edit has no events")
+}

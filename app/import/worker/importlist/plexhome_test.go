@@ -19,6 +19,7 @@ package importlist
 
 import (
 	"log/slog"
+	"net/http"
 	"net/http/httptest"
 	"testing"
 
@@ -114,4 +115,37 @@ func TestAPlexListOfManagedMembersIsBuiltOnTheListsTokenAndBothHosts(t *testing.
 	empty := fake.NewClientBuilder().WithObjects(&corev1.Secret{Name: "plex-token", Namespace: "clustarr-system"}).Build()
 	_, err = BuildProvider(t.Context(), empty, list(named), commonv1.MediaKindMovie, nil, opts)
 	require.Error(t, err)
+}
+
+// A list of the token's own watchlist names that account on every item it
+// reads, and a list of managed members names the members: the recommender
+// matches the names to its people.
+func TestAnOwnPlexListNamesTheTokensAccountOnEveryItem(t *testing.T) {
+	inner := importliststub.NewHandler("../../../../test/data/importlist", slog.New(slog.DiscardHandler))
+	stub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/v2/user" {
+			assert.Equal(t, "the-owners-token", r.Header.Get("X-Plex-Token"))
+			_, _ = w.Write([]byte(`{"id":1,"username":"robin","title":"Robin R."}`))
+			return
+		}
+		inner.ServeHTTP(w, r)
+	}))
+	t.Cleanup(stub.Close)
+	reader := fake.NewClientBuilder().WithObjects(&corev1.Secret{
+		Name: "plex-token", Namespace: "clustarr-system", Data: map[string][]byte{"token": []byte("the-owners-token")},
+	}).Build()
+	list := &catalogv1alpha1.ImportList{
+		Name: "plex", Namespace: "clustarr-system",
+		Spec: catalogv1alpha1.ImportListSpec{
+			Kinds: []string{"movie"}, SecretRef: &corev1.LocalObjectReference{Name: "plex-token"}, Plex: &catalogv1alpha1.PlexWatchlist{},
+		},
+	}
+	p, err := BuildProvider(t.Context(), reader, list, commonv1.MediaKindMovie, nil, ProviderOptions{PlexBaseURL: stub.URL, PlexTVBaseURL: stub.URL})
+	require.NoError(t, err)
+	items, err := p.Fetch(t.Context())
+	require.NoError(t, err)
+	require.NotEmpty(t, items)
+	for _, it := range items {
+		assert.Equal(t, []string{"robin"}, it.RequestedBy, it.Title)
+	}
 }

@@ -211,8 +211,14 @@ func Build(who Record, in Input, now time.Time) Record {
 		}
 	}
 
+	// A wanted title the library holds has an entry, touched or not.
+	for id := range in.Wanted {
+		get(id)
+	}
+
 	out := who
 	out.Entries = make([]Entry, 0, len(work))
+	var wantedOnly []Entry
 	for id, w := range work {
 		e := Entry{
 			ID: id, Kind: w.item.Kind, Name: w.item.Name, TmdbID: w.item.TmdbID, TvdbID: w.item.TvdbID,
@@ -227,8 +233,19 @@ func Build(who Record, in Input, now time.Time) Record {
 		if !e.Rated {
 			e.Rating, e.RatedAt = 0, time.Time{}
 		}
-		if e.Touched() {
+		if at, ok := in.Wanted[id]; ok {
+			e.Wanted, e.WantedAt = true, at.UTC()
+		}
+		switch {
+		case e.Touched():
 			out.Entries = append(out.Entries, e)
+		case e.Wanted:
+			// Only what the title is and when it was wanted: nothing was
+			// played, so nothing of a series' holdings is kept either.
+			wantedOnly = append(wantedOnly, Entry{
+				ID: id, Kind: e.Kind, Name: e.Name, TmdbID: e.TmdbID, TvdbID: e.TvdbID,
+				Title: e.Title, Year: e.Year, Wanted: true, WantedAt: e.WantedAt,
+			})
 		}
 	}
 	slices.SortFunc(out.Entries, func(a, b Entry) int {
@@ -245,6 +262,15 @@ func Build(who Record, in Input, now time.Time) Record {
 		unrated++
 		return unrated > MaxUnrated
 	})
+	// Wanted-only entries follow the touched ones, the most recently
+	// wanted first, and are capped on their own.
+	slices.SortFunc(wantedOnly, func(a, b Entry) int {
+		if c := b.WantedAt.Compare(a.WantedAt); c != 0 {
+			return c
+		}
+		return cmp.Compare(a.ID, b.ID)
+	})
+	out.Entries = append(out.Entries, wantedOnly[:min(len(wantedOnly), MaxWanted)]...)
 	out.BuiltAt = now.UTC()
 	return out
 }
@@ -374,7 +400,20 @@ func Same(a, b Record) bool {
 	if !sameAccess(a.Access, b.Access) {
 		return false
 	}
+	if !sameProfile(a.Profile, b.Profile) {
+		return false
+	}
 	return slices.EqualFunc(a.Entries, b.Entries, sameEntry)
+}
+
+// sameProfile compares two profiles by what they say; nil and an empty
+// one say the same.
+func sameProfile(a, b *recommend.PersonProfile) bool {
+	if a.Empty() || b.Empty() {
+		return a.Empty() == b.Empty()
+	}
+	return a.BirthYear == b.BirthYear && a.Sex == b.Sex && a.Region == b.Region && a.Politics == b.Politics &&
+		a.Notes == b.Notes && slices.Equal(a.Likes, b.Likes) && slices.Equal(a.Avoids, b.Avoids)
 }
 
 func sameEntry(a, b Entry) bool {
@@ -383,7 +422,7 @@ func sameEntry(a, b Entry) bool {
 		a.Plays == b.Plays && a.Rated == b.Rated && a.Rating == b.Rating && a.RatedAt.Equal(b.RatedAt) &&
 		a.Progress == b.Progress && a.ProgressAt.Equal(b.ProgressAt) && a.Marked == b.Marked &&
 		a.Episodes == b.Episodes && a.Held == b.Held && a.Seasons == b.Seasons && a.BusiestDays == b.BusiestDays &&
-		a.NewSeasonAt.Equal(b.NewSeasonAt)
+		a.NewSeasonAt.Equal(b.NewSeasonAt) && a.Wanted == b.Wanted && a.WantedAt.Equal(b.WantedAt)
 }
 
 func sameAccess(a, b *Access) bool {
@@ -430,6 +469,13 @@ func Diff(before, after Record) []Event {
 		case o.Rated && !n.Rated:
 			add(after.BuiltAt, n.ID, Unrated, 0)
 		}
+		if n.Wanted && !o.Wanted {
+			add(n.WantedAt, n.ID, Wanted, 0)
+		}
+		if o.Touched() && !n.Touched() {
+			// Unmarked, with nothing else left of it.
+			add(after.BuiltAt, n.ID, Cleared, 0)
+		}
 		if n.Kind == recommend.KindSeries {
 			switch {
 			case n.Plays > o.Plays:
@@ -461,13 +507,14 @@ func Diff(before, after Record) []Event {
 	var floor time.Time
 	unrated := 0
 	for _, n := range after.Entries {
-		if !n.Rated {
+		if n.Touched() && !n.Rated {
 			unrated++
 			floor = n.touchedAt()
 		}
 	}
 	for _, o := range before.Entries {
-		if now[o.ID] {
+		if now[o.ID] || !o.Touched() {
+			// A title only wanted that left the list says nothing.
 			continue
 		}
 		if !o.Rated && unrated >= MaxUnrated && !o.touchedAt().After(floor) {
