@@ -254,7 +254,8 @@ func (x *GenericIndexer) GetApiPath() string {
 type LibgenIndexer struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// mirrors are the other domains asked after base_url, each
-	// "https://host"; none means every mirror known.
+	// "https://host"; none means the alternative domains the site's own
+	// home page lists.
 	Mirrors       []string `protobuf:"bytes,1,rep,name=mirrors,proto3" json:"mirrors,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -846,8 +847,12 @@ type IndexerState struct {
 	LastRssNewCount  int32                  `protobuf:"varint,13,opt,name=last_rss_new_count,json=lastRssNewCount,proto3" json:"last_rss_new_count,omitempty"`
 	IndexedReleases  int64                  `protobuf:"varint,14,opt,name=indexed_releases,json=indexedReleases,proto3" json:"indexed_releases,omitempty"`
 	SessionSecret    string                 `protobuf:"bytes,15,opt,name=session_secret,json=sessionSecret,proto3" json:"session_secret,omitempty"`
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
+	// mirrors are the domains a Library Genesis indexer that names none
+	// found its site served under, each "https://host": the alternative
+	// domains the site's home page lists.
+	Mirrors       []string `protobuf:"bytes,16,rep,name=mirrors,proto3" json:"mirrors,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *IndexerState) Reset() {
@@ -983,6 +988,13 @@ func (x *IndexerState) GetSessionSecret() string {
 		return x.SessionSecret
 	}
 	return ""
+}
+
+func (x *IndexerState) GetMirrors() []string {
+	if x != nil {
+		return x.Mirrors
+	}
+	return nil
 }
 
 // IndexerDefinition is a site's definition, added to the bundled ones or
@@ -2535,7 +2547,7 @@ const file_clustarr_v1_indexers_proto_rawDesc = "" +
 	"\n" +
 	"ModesEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12-\n" +
-	"\x05value\x18\x02 \x01(\v2\x17.clustarr.v1.StringListR\x05value:\x028\x01\"\xef\x05\n" +
+	"\x05value\x18\x02 \x01(\v2\x17.clustarr.v1.StringListR\x05value:\x028\x01\"\x89\x06\n" +
 	"\fIndexerState\x126\n" +
 	"\n" +
 	"conditions\x18\x01 \x03(\v2\x16.clustarr.v1.ConditionR\n" +
@@ -2554,7 +2566,8 @@ const file_clustarr_v1_indexers_proto_rawDesc = "" +
 	"\vlast_rss_at\x18\f \x01(\v2\x1a.google.protobuf.TimestampR\tlastRssAt\x12+\n" +
 	"\x12last_rss_new_count\x18\r \x01(\x05R\x0flastRssNewCount\x12)\n" +
 	"\x10indexed_releases\x18\x0e \x01(\x03R\x0findexedReleases\x12%\n" +
-	"\x0esession_secret\x18\x0f \x01(\tR\rsessionSecret\"\xf5\x01\n" +
+	"\x0esession_secret\x18\x0f \x01(\tR\rsessionSecret\x12\x18\n" +
+	"\amirrors\x18\x10 \x03(\tR\amirrors\"\xf5\x01\n" +
 	"\x11IndexerDefinition\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04yaml\x18\x02 \x01(\tR\x04yaml\x12\x1f\n" +

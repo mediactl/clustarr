@@ -41,6 +41,13 @@ import (
 // own (idxclients.LibgenCaps), written once a mirror has answered, so Ready
 // means what it means for any indexer: it was reached, and a search may ask
 // it. The tail is the shared finish.
+//
+// The probe is also where the mirrors come from when the spec names none
+// (owner, 2026-12-29): the page it reads is the site's home page, which
+// lists the site's alternative domains, and what it lists is kept in
+// status.mirrors -- for this pass's successors, and for the index agent,
+// which builds its client and its manifests from the same Indexer. No
+// mirror is named in this tree.
 func (r *Reconciler) reconcileLibgen(
 	ctx context.Context,
 	idx *indexv1alpha1.Indexer,
@@ -54,13 +61,13 @@ func (r *Reconciler) reconcileLibgen(
 
 	idx.Status.Protocol = idxclients.ProtocolFor(idxclients.SourceLibgen, idx.Spec)
 	idx.Status.Privacy = idxclients.PrivacyFor(idxclients.SourceLibgen, nil)
-	idxclients.ApplyRateLimit(idx.Spec, nil, r.Limiters, 0)
+	idxclients.ApplyRateLimit(idx.Spec, idx.Status.Mirrors, nil, r.Limiters, 0)
 
 	transport, err := idxclients.ResolveProxy(ctx, r.Client, idx)
 	if err != nil {
 		return r.proxyUnavailable(ctx, idx, conditions, err)
 	}
-	lc, err := idxclients.BuildLibgen(idx.Spec, r.Limiters, transport)
+	lc, err := idxclients.BuildLibgen(idx.Spec, idx.Status.Mirrors, r.Limiters, transport)
 	if err != nil {
 		// A base URL or a mirror that is no address: only an edit fixes it.
 		tracing.RecordError(span, err)
@@ -76,7 +83,7 @@ func (r *Reconciler) reconcileLibgen(
 	if r.shouldProbe(idx.UID, idx.Generation, idx.Status.Caps != nil, now) {
 		probed = true
 		start := time.Now()
-		mirror, perr := lc.Probe(ctx)
+		mirror, alternatives, perr := lc.Probe(ctx)
 		// "caps" is the label the generic probe uses: the same check, of
 		// the same kind of thing. `indexer` is the object name.
 		metrics.IndexerQueryDuration.WithLabelValues(idx.Name, "caps").Observe(time.Since(start).Seconds())
@@ -86,7 +93,9 @@ func (r *Reconciler) reconcileLibgen(
 			caps := idxclients.LibgenCaps()
 			idx.Status.Caps = &caps
 			r.markProbed(idx.UID, idx.Generation, now)
-			log.DebugContext(ctx, "libgen: a mirror answered", "mirror", redact.Host(mirror))
+			idx.Status.Mirrors = idxclients.LibgenFoundMirrors(idx.Spec, idx.Status.Mirrors, mirror, alternatives)
+			log.DebugContext(ctx, "libgen: a mirror answered",
+				"mirror", redact.Host(mirror), "listed", len(alternatives), "mirrors", len(idx.Status.Mirrors))
 		} else {
 			// A failed probe leaves the caps where they are, as the
 			// generic path does: every mirror down for an hour is not the

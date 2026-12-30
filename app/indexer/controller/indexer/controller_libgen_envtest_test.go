@@ -22,6 +22,8 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 
@@ -102,6 +104,7 @@ func TestALibgenIndexerIsReadyOnceAMirrorAnswers(t *testing.T) {
 		subs = append(subs, s.ID)
 	}
 	require.ElementsMatch(t, []int32{7020, 7030}, subs)
+	require.Empty(t, got.Status.Mirrors, "the spec names its mirrors: none is found")
 }
 
 // With every mirror down the indexer is not Ready and says why; nothing is
@@ -135,6 +138,105 @@ func TestALibgenIndexerWithNoMirrorAnsweringIsNotReady(t *testing.T) {
 	require.False(t, k8s.IsConditionTrue(got.Status.Conditions, indexv1alpha1.IndexerConditionReady))
 	require.Equal(t, commonv1alpha1.ProtocolDirect, got.Status.Protocol, "the protocol is the spec's, not the probe's")
 	require.Nil(t, got.Status.Caps, "no mirror has answered yet")
+}
+
+// siteDomains answers for the placeholder domains of the home-page fixture
+// (shelf.xa to shelf.xg, test/data/libgen/home.html) as their DNS and
+// their servers would. The reconciler builds its client as production does,
+// with no transport of its own, so the stand-in is the process's default
+// transport, put back when the test ends; every other host goes where it
+// went. A domain in down answers 502. It returns the domains asked.
+func siteDomains(t *testing.T, down *sync.Map) *sync.Map {
+	t.Helper()
+	next := http.DefaultTransport
+	asked := &sync.Map{}
+	page := readFixture(t, "../../../../test/data/libgen/home.html")
+	http.DefaultTransport = roundTrip(func(r *http.Request) (*http.Response, error) {
+		host := r.URL.Hostname()
+		if !strings.HasPrefix(host, "shelf.x") {
+			return next.RoundTrip(r)
+		}
+		asked.Store(host, true)
+		rec := httptest.NewRecorder()
+		switch _, isDown := down.Load(host); {
+		case isDown:
+			http.Error(rec, "bad gateway", http.StatusBadGateway)
+		case r.URL.Path != "/index.php":
+			http.NotFound(rec, r)
+		default:
+			rec.Header().Set("Content-Type", "text/html; charset=utf-8")
+			_, _ = io.WriteString(rec, page)
+		}
+		return rec.Result(), nil
+	})
+	t.Cleanup(func() { http.DefaultTransport = next })
+	return asked
+}
+
+type roundTrip func(*http.Request) (*http.Response, error)
+
+func (f roundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+// An Indexer that names no mirrors asks the ones its site names (owner,
+// 2026-12-29): the probe reads the site's home page, the alternative
+// domains it lists are kept in status.mirrors, and they are what a later
+// pass asks when the base URL no longer answers -- a new manager included,
+// which has nothing but the status to go on. Naming the mirrors in the
+// spec releases what was found. No domain is named in the tree: the test's
+// are the fixture's.
+func TestALibgenIndexerAsksTheMirrorsItsSiteNames(t *testing.T) {
+	ctx := context.Background()
+	c := newTestClient(t)
+	ns := newNamespace(t, ctx, c, "idx-libgen-found")
+	down := &sync.Map{}
+	asked := siteDomains(t, down)
+
+	require.NoError(t, c.Create(ctx, &indexv1alpha1.Indexer{
+		Name: "libgen", Namespace: ns,
+		Spec: indexv1alpha1.IndexerSpec{BaseURL: "https://shelf.xc", Libgen: &indexv1alpha1.LibgenSpec{}},
+	}))
+	name := types.NamespacedName{Namespace: ns, Name: "libgen"}
+	siteNames := []string{"https://shelf.xa", "https://shelf.xb", "https://shelf.xd", "https://shelf.xe"}
+
+	r, _ := newReconciler(t, c)
+	_, err := reconcileOnce(t, r, name)
+	require.NoError(t, err)
+	got := mustGet(t, c, name)
+	require.True(t, k8s.IsConditionTrue(got.Status.Conditions, indexv1alpha1.IndexerConditionReady),
+		"conditions: %+v", got.Status.Conditions)
+	require.Equal(t, siteNames, got.Status.Mirrors,
+		"the page's live domains in its order, without the base URL and the two it strikes through")
+	_, askedOther := asked.Load("shelf.xa")
+	require.False(t, askedOther, "the base URL answered: no other mirror is asked")
+
+	// The base URL and the first mirror stop answering, and the manager is
+	// a new one: it asks the mirrors the status kept.
+	down.Store("shelf.xc", true)
+	down.Store("shelf.xa", true)
+	r, _ = newReconciler(t, c)
+	_, err = reconcileOnce(t, r, name)
+	require.NoError(t, err)
+	got = mustGet(t, c, name)
+	require.True(t, k8s.IsConditionTrue(got.Status.Conditions, indexv1alpha1.IndexerConditionReady),
+		"a mirror the site named answered: conditions: %+v", got.Status.Conditions)
+	_, askedSecond := asked.Load("shelf.xb")
+	require.True(t, askedSecond, "the second mirror the site named was never asked")
+	require.Equal(t, siteNames, got.Status.Mirrors, "the list is the page's still, whichever mirror served it")
+
+	// The spec names its mirrors, one that is down: it is the whole list.
+	// What the site named is released, probe or no probe, and is not asked
+	// in the named mirror's place.
+	asked.Clear()
+	got.Spec.Libgen.Mirrors = []string{"https://shelf.xa"}
+	require.NoError(t, c.Update(ctx, &got))
+	_, err = reconcileOnce(t, r, name)
+	require.NoError(t, err)
+	got = mustGet(t, c, name)
+	require.False(t, k8s.IsConditionTrue(got.Status.Conditions, indexv1alpha1.IndexerConditionReady),
+		"neither the base URL nor the mirror the spec names answers")
+	require.Empty(t, got.Status.Mirrors)
+	_, askedSecond = asked.Load("shelf.xb")
+	require.False(t, askedSecond, "a mirror the site named was asked after the spec named its own")
 }
 
 // The CRD admits Library Genesis as a source of its own and beside no

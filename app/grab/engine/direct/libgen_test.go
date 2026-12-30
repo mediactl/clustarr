@@ -175,7 +175,7 @@ func firstListedMD5(t *testing.T) string {
 		http.NotFound(w, r)
 	}))
 	defer srv.Close()
-	c, err := idxclients.BuildLibgen(indexv1alpha1.IndexerSpec{BaseURL: srv.URL, Libgen: &indexv1alpha1.LibgenSpec{Mirrors: []string{srv.URL}}}, nil, nil)
+	c, err := idxclients.BuildLibgen(indexv1alpha1.IndexerSpec{BaseURL: srv.URL, Libgen: &indexv1alpha1.LibgenSpec{Mirrors: []string{srv.URL}}}, nil, nil, nil)
 	require.NoError(t, err)
 	rels, err := c.Search(context.Background(), torznab.Query{Type: torznab.ModeSearch, Q: "Andy Weir Project Hail Mary"})
 	require.NoError(t, err)
@@ -205,7 +205,7 @@ func TestALibgenBookIsFetchedFromTheMirrorThatAnswers(t *testing.T) {
 	}
 
 	// The search, on the first mirror.
-	lc, err := idxclients.BuildLibgen(idx.Spec, nil, nil)
+	lc, err := idxclients.BuildLibgen(idx.Spec, idx.Status.Mirrors, nil, nil)
 	require.NoError(t, err)
 	rels, err := lc.Search(ctx, torznab.Query{
 		Type: torznab.ModeSearch, Q: "Andy Weir Project Hail Mary",

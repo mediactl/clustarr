@@ -39,7 +39,7 @@ type IndexerSpecApplyConfiguration struct {
 	// Libgen makes the indexer a search of Library Genesis.
 	Libgen *LibgenSpecApplyConfiguration `json:"libgen,omitempty"`
 	// BaseURL is the indexer's base URL. For spec.libgen it is the mirror
-	// asked first, "https://shelf.xa".
+	// asked first, and the one whose home page names the others.
 	BaseURL *string `json:"baseURL,omitempty"`
 	// Enabled turns the indexer on or off without deleting it.
 	Enabled *bool `json:"enabled,omitempty"`

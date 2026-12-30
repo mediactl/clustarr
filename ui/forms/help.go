@@ -186,7 +186,7 @@ var fieldHelp = map[string]map[string]string{
 		"enableInteractiveSearch":   "Let interactive searches use this indexer.",
 		"enableRss":                 "Check this indexer for new releases on a schedule.",
 		"generic.apiPath":           "The path of the API under the base address.",
-		"libgen.mirrors":            "Asked in turn after the base URL; empty means every known mirror.",
+		"libgen.mirrors":            "Asked in turn after the base URL. Leave empty to ask the alternative domains the base URL's own page lists.",
 		"limits.grabLimit":          "The most grabs allowed in each period.",
 		"limits.queryLimit":         "The most searches allowed in each period.",
 		"minimumSeeders":            "The fewest seeders a torrent may have to be considered; 0 allows releases with none.",

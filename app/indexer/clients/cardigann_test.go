@@ -229,7 +229,7 @@ func TestTheBucketFollowsTheDefinitionsSiteLink(t *testing.T) {
 	require.Equal(t, "new-tracker.example", eng.RateKey)
 
 	lim := ratelimit.New(ratelimit.Config{})
-	ApplyRateLimit(spec, def, lim, 0)
+	ApplyRateLimit(spec, nil, def, lim, 0)
 	require.True(t, lim.Allow("new-tracker.example"))
 	require.False(t, lim.Allow("new-tracker.example"), "the SiteLink host was not paced")
 
@@ -242,7 +242,7 @@ func TestTheBucketFollowsTheDefinitionsSiteLink(t *testing.T) {
 func TestApplyRateLimitIsRaisedToTheDefinitionsDelay(t *testing.T) {
 	lim := ratelimit.New(ratelimit.Config{})
 	spec := indexv1alpha1.IndexerSpec{BaseURL: "https://t.example", RequestDelay: &metav1.Duration{Duration: 0}}
-	ApplyRateLimit(spec, nil, lim, DefinitionDelay(5))
+	ApplyRateLimit(spec, nil, nil, lim, DefinitionDelay(5))
 	key := ratelimit.HostKey(spec.BaseURL)
 	require.True(t, lim.Allow(key))
 	require.False(t, lim.Allow(key), "a definition's 5s requestDelay did not pace a 0s spec")

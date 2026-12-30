@@ -78,7 +78,8 @@ message GenericIndexer {
 // catalogue, whose releases are direct downloads (ADR-0031).
 message LibgenIndexer {
   // mirrors are the other domains asked after base_url, each
-  // "https://host"; none means every mirror known.
+  // "https://host"; none means the alternative domains the site's own
+  // home page lists.
   repeated string mirrors = 1;
 }
 
@@ -172,6 +173,10 @@ message IndexerState {
   int32 last_rss_new_count = 13;
   int64 indexed_releases = 14;
   string session_secret = 15;
+  // mirrors are the domains a Library Genesis indexer that names none
+  // found its site served under, each "https://host": the alternative
+  // domains the site's home page lists.
+  repeated string mirrors = 16;
 }
 
 enum DefinitionType {

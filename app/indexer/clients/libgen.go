@@ -24,6 +24,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode"
@@ -61,43 +62,94 @@ var _ Client = (*LibgenClient)(nil)
 const libgenPageSize = 100
 
 // LibgenMirrors is the mirrors a spec.libgen Indexer asks, in order:
-// spec.baseURL, then spec.libgen.mirrors, or with none every mirror
-// pkg/libgen knows. A mirror named twice is asked once.
-func LibgenMirrors(spec indexv1alpha1.IndexerSpec) ([]string, error) {
+// spec.baseURL, then spec.libgen.mirrors, or with none the ones the site
+// itself named -- found, the Indexer's status.mirrors (LibgenFoundMirrors).
+// Nothing here or in pkg/libgen names a mirror of its own (owner,
+// 2026-12-29). A mirror named twice is asked once.
+//
+// A found mirror is asked only while the base URL's own page could have
+// named it (libgen.Alternative): status is not what sends the client
+// somewhere, and a base URL edited to another site's does not go on asking
+// the old one's domains.
+func LibgenMirrors(spec indexv1alpha1.IndexerSpec, found []string) ([]string, error) {
 	first, err := libgen.NormalizeMirror(spec.BaseURL)
 	if err != nil {
 		return nil, fmt.Errorf("indexer: spec.baseURL: %w", err)
 	}
 	out := []string{first}
-	rest := libgen.DefaultMirrors
 	if spec.Libgen != nil && len(spec.Libgen.Mirrors) > 0 {
-		rest = spec.Libgen.Mirrors
+		for _, raw := range spec.Libgen.Mirrors {
+			m, err := libgen.NormalizeMirror(raw)
+			if err != nil {
+				return nil, fmt.Errorf("indexer: spec.libgen.mirrors: %w", err)
+			}
+			if !slices.Contains(out, m) {
+				out = append(out, m)
+			}
+		}
+		return out, nil
 	}
-	for _, raw := range rest {
-		m, err := libgen.NormalizeMirror(raw)
-		if err != nil {
-			return nil, fmt.Errorf("indexer: spec.libgen.mirrors: %w", err)
+	for _, raw := range found {
+		if !libgen.Alternative(first, raw) {
+			continue
 		}
-		dup := false
-		for _, have := range out {
-			dup = dup || have == m
-		}
-		if !dup {
+		if m, err := libgen.NormalizeMirror(raw); err == nil && !slices.Contains(out, m) {
 			out = append(out, m)
 		}
 	}
 	return out, nil
 }
 
+// LibgenFoundMirrors is a spec.libgen Indexer's status.mirrors: the
+// domains its site names, other than spec.baseURL. had is the list there
+// is; mirror answered a probe and its home page listed alternatives
+// (LibgenClient.Probe), both empty for a pass that probed nothing.
+//
+// A page that lists domains replaces the list, the mirror that served it
+// kept in: it answered. A page that lists none -- the line gone from the
+// markup, or a probe not made -- leaves the list there is, so a mirror
+// outlives the base URL that named it. And the list is nothing at all for
+// a spec that names its own mirrors or is not spec.libgen, and holds only
+// what the base URL of this spec could have named, so an edit releases
+// what an earlier spec found.
+func LibgenFoundMirrors(spec indexv1alpha1.IndexerSpec, had []string, mirror string, alternatives []string) []string {
+	if spec.Libgen == nil || len(spec.Libgen.Mirrors) > 0 {
+		return nil
+	}
+	base, err := libgen.NormalizeMirror(spec.BaseURL)
+	if err != nil {
+		return nil
+	}
+	list := had
+	if len(alternatives) > 0 {
+		list = append(slices.Clone(alternatives), mirror)
+	}
+	var out []string
+	for _, raw := range list {
+		if !libgen.Alternative(base, raw) {
+			continue
+		}
+		m, err := libgen.NormalizeMirror(raw)
+		if err != nil || m == base || slices.Contains(out, m) || len(out) == libgen.MaxAlternatives {
+			continue
+		}
+		out = append(out, m)
+	}
+	return out
+}
+
 // BuildLibgen assembles the catalogue client for one spec.libgen Indexer:
-// its mirrors, spec.timeout a mirror, spec.proxyRef's route (transport, nil
-// for none) and the caller's limiter, waited on a mirror's host before each
-// request to it ([ApplyRateLimit] writes each host's pace).
-func BuildLibgen(spec indexv1alpha1.IndexerSpec, lim *ratelimit.Limiter, transport http.RoundTripper) (*LibgenClient, error) {
+// its mirrors (found is the Indexer's status.mirrors, see LibgenMirrors),
+// spec.timeout a mirror, spec.proxyRef's route (transport, nil for none)
+// and the caller's limiter, waited on a mirror's host before each request
+// to it ([ApplyRateLimit] writes each host's pace).
+func BuildLibgen(
+	spec indexv1alpha1.IndexerSpec, found []string, lim *ratelimit.Limiter, transport http.RoundTripper,
+) (*LibgenClient, error) {
 	if spec.Libgen == nil {
 		return nil, errors.New("indexer: spec.libgen is not set")
 	}
-	mirrors, err := LibgenMirrors(spec)
+	mirrors, err := LibgenMirrors(spec, found)
 	if err != nil {
 		return nil, err
 	}
@@ -113,9 +165,13 @@ func BuildLibgen(spec indexv1alpha1.IndexerSpec, lim *ratelimit.Limiter, transpo
 	return &LibgenClient{lg: lg}, nil
 }
 
-// Probe asks the mirrors in turn for the site's search page and returns the
-// one that served it: the reachability check behind the Indexer's Ready.
-func (c *LibgenClient) Probe(ctx context.Context) (string, error) { return c.lg.Probe(ctx) }
+// Probe asks the mirrors in turn for the site's home page and returns the
+// one that served it, and the alternative domains that page lists: the
+// reachability check behind the Indexer's Ready, and where its
+// status.mirrors come from (LibgenFoundMirrors).
+func (c *LibgenClient) Probe(ctx context.Context) (mirror string, alternatives []string, err error) {
+	return c.lg.Probe(ctx)
+}
 
 // LibgenCaps is what a spec.libgen Indexer can be asked: a text search, of
 // ebooks and comics. The site advertises nothing, so the caps are stated
@@ -401,7 +457,7 @@ func LibgenLink(mirror, md5, name string, size int64) string {
 // spec.libgen Indexer: LibgenManifest, encoded as the direct engine reads
 // it.
 func EncodedLibgenManifest(idx *indexv1alpha1.Indexer, guid, rawURL string) ([]byte, error) {
-	m, err := LibgenManifest(idx.Spec, guid, rawURL)
+	m, err := LibgenManifest(idx.Spec, idx.Status.Mirrors, guid, rawURL)
 	if err != nil {
 		return nil, err
 	}
@@ -417,12 +473,13 @@ var ErrNotLibgenRelease = errors.New("indexer: not a Library Genesis release")
 // and a source a mirror -- its download page, and the pattern that finds on
 // it the link the mirror hands out for this one download. It asks the site
 // nothing: the mirrors are asked by the engine, at the moment of the
-// download, in the Indexer's order.
+// download, in the Indexer's order: found is its status.mirrors, as
+// LibgenMirrors reads it.
 //
 // guid and rawURL are the release's, as LibgenGUID and LibgenLink wrote
 // them; the MD5 is read from the GUID, or from the link's query for a
 // release that came with another.
-func LibgenManifest(spec indexv1alpha1.IndexerSpec, guid, rawURL string) (manifest.Manifest, error) {
+func LibgenManifest(spec indexv1alpha1.IndexerSpec, found []string, guid, rawURL string) (manifest.Manifest, error) {
 	u, err := url.Parse(rawURL)
 	if err != nil {
 		return manifest.Manifest{}, fmt.Errorf("%w: its link does not parse", ErrNotLibgenRelease)
@@ -446,7 +503,7 @@ func LibgenManifest(spec indexv1alpha1.IndexerSpec, guid, rawURL string) (manife
 	if size < 0 {
 		size = 0
 	}
-	mirrors, err := LibgenMirrors(spec)
+	mirrors, err := LibgenMirrors(spec, found)
 	if err != nil {
 		return manifest.Manifest{}, err
 	}

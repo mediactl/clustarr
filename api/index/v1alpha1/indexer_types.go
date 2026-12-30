@@ -72,9 +72,11 @@ type GenericNewznab struct {
 // from it needs a DownloadClient of that protocol.
 type LibgenSpec struct {
 	// Mirrors are the other domains the catalogue is served under, asked in
-	// order after spec.baseURL, each "https://host". Unset means every
-	// mirror Clustarr knows to be alive (pkg/libgen.DefaultMirrors), a list
-	// a release may change; set, it replaces that list.
+	// order after spec.baseURL, each "https://host". Unset means the ones
+	// the site itself names: the alternative domains the home page of
+	// spec.baseURL lists, read at each reachability probe and kept in
+	// status.mirrors. Clustarr carries no list of its own. Set, it is the
+	// whole list, and nothing the site names is asked.
 	// +optional
 	// +listType=set
 	// +kubebuilder:validation:MaxItems=16
@@ -120,7 +122,7 @@ type IndexerSpec struct {
 	Libgen *LibgenSpec `json:"libgen,omitempty"`
 
 	// BaseURL is the indexer's base URL. For spec.libgen it is the mirror
-	// asked first, "https://shelf.xa".
+	// asked first, and the one whose home page names the others.
 	// +required
 	BaseURL string `json:"baseURL"`
 
@@ -370,6 +372,19 @@ type IndexerStatus struct {
 	// SessionSecretRef names the Secret holding the indexer's login session.
 	// +optional
 	SessionSecretRef string `json:"sessionSecretRef,omitempty"`
+
+	// Mirrors are the domains a spec.libgen Indexer found its catalogue
+	// served under: the alternative domains the site's own home page lists,
+	// each "https://host", read at the reachability probe. They are asked
+	// in order after spec.baseURL while spec.libgen.mirrors is unset, and
+	// kept until a probe reads the list again, so a mirror outlives the
+	// base URL that named it. Empty for every other source, and once
+	// spec.libgen.mirrors is set.
+	// +optional
+	// +listType=atomic
+	// +kubebuilder:validation:MaxItems=16
+	// +kubebuilder:validation:items:MaxLength=261
+	Mirrors []string `json:"mirrors,omitempty"`
 }
 
 // +kubebuilder:object:root=true

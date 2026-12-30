@@ -353,8 +353,8 @@ func TestAnIndexersSourceShapesItsSpec(t *testing.T) {
 	k.Choice.Shape(spec, "libgen")
 	k.Ensure(spec)
 	require.Equal(t, map[string]any{
-		"libgen": map[string]any{}, "baseURL": "https://shelf.xa", "priority": int64(30), "downloadClientRef": "direct",
-	}, spec)
+		"libgen": map[string]any{}, "priority": int64(30), "downloadClientRef": "direct",
+	}, spec, "and no base URL of the form's own: the address is the person's to give")
 
 	spec = map[string]any{"libgen": map[string]any{"mirrors": []any{"https://shelf.xc"}}, "baseURL": "https://shelf.xb"}
 	k.Choice.Shape(spec, "libgen")

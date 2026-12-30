@@ -112,6 +112,11 @@ import (
 // queriesInWindow and grabsInWindow are sent on every apply, as the rings'
 // projection the caller resolved or, when a ring could not be read, as they
 // stand: a pass that cannot read the bus must not release them.
+//
+// mirrors is sent while a spec.libgen Indexer has found any and omitted
+// with none, which releases it: that is the spec's doing (another source,
+// or spec.libgen.mirrors set), never a probe's, since a probe that reads
+// no list leaves the one there is (indexer.reconcileLibgen).
 func ControllerFields(st indexv1alpha1.IndexerStatus) *indexac.IndexerStatusApplyConfiguration {
 	ac := indexac.IndexerStatus().
 		WithObservedGeneration(st.ObservedGeneration).
@@ -124,6 +129,9 @@ func ControllerFields(st indexv1alpha1.IndexerStatus) *indexac.IndexerStatusAppl
 	}
 	if st.Caps != nil {
 		ac = ac.WithCaps(capsAC(st.Caps))
+	}
+	if len(st.Mirrors) > 0 {
+		ac = ac.WithMirrors(st.Mirrors...)
 	}
 	return ac
 }

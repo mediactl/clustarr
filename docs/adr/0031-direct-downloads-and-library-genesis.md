@@ -71,7 +71,8 @@ clustarr has:
 5. **Library Genesis is an Indexer source of its own, `spec.libgen`**, the fourth beside
    `definition`, `definitionRef` and `generic` (exactly one may be set). Its client is
    `pkg/libgen`; its adapter is `app/indexer/clients/libgen.go`.
-   - **Mirrors.** `spec.baseURL` is the mirror asked first. `spec.libgen.mirrors` are the
+   - **Mirrors** (replaced by the amendment of 2026-12-29, below: the tree names no
+     mirror). `spec.baseURL` is the mirror asked first. `spec.libgen.mirrors` are the
      others, asked in order; unset means every mirror of the shelf.xa family known to
      answer (`libgen.DefaultMirrors`: shelf.xa, .xc, .xb, .xd, .xe, .xo, probed
      2026-12-08), a list a release may change. A request goes to the mirror that answered
@@ -137,3 +138,51 @@ clustarr has:
 - Archives (zip, rar) are not offered and not unpacked.
 - No other direct source (Anna's Archive, Z-Library, a plain HTTP index). The manifest and
   the engine were shaped so that one is an indexer adapter.
+
+## Amendment, 2026-12-29: no mirror is named in the tree; the site names its own
+
+Owner, 2026-12-29, on how a public repository should carry this indexer: "we should
+follow option A - but we should also attempt to retrieve mirrors from
+https://${baseurl}/mirrors or other known urls when none are provided". Option A was the
+way LazyLibrarian carries the same indexer: the client and the feature stay, off until a
+person configures them, and the tree holds no address of the site. This replaces the
+"Mirrors" decision above and the consequence "The default mirror list ages".
+
+- **`libgen.DefaultMirrors` is gone.** `pkg/libgen` and `app/indexer/clients` name no
+  mirror, and a `libgen.Client` given none has no one to ask (`ErrNoMirrors`). The
+  settings form presets no base URL and names none in its help: `spec.baseURL` is the
+  person's to give, as a tracker's is.
+- **With `spec.libgen.mirrors` unset, the mirrors are the ones the site names.** The
+  site's home page (`/index.php`, the page the reachability probe already reads) carries
+  a line "alternative domains:" of links to the domains it is served under, the dead ones
+  struck through. `libgen.AlternativeDomains` reads it and `Client.Probe` returns it; the
+  Indexer controller keeps it in a new `status.mirrors` (at most 16), and
+  `idxclients.LibgenMirrors` is `spec.baseURL`, then `spec.libgen.mirrors`, or with none
+  `status.mirrors`. The index agent builds its client, its pace and its manifests from
+  the same Indexer, so a file is fetched from a found mirror too. Set,
+  `spec.libgen.mirrors` is the whole list and `status.mirrors` is released.
+- **`/mirrors` is not that list.** The page the owner named exists (`/mirrors`, also
+  `/mirrors.php`; 311 rows on 2026-12-29) and is the site's table of the links a file is
+  offered under -- its own `get.php`, torrents, IPFS gateways, other sites' pages -- not
+  of its domains. It is not read. The home page is the "other known url".
+- **A page is not trusted to send the client anywhere** (`libgen.Alternative`). A found
+  mirror is an https origin with no port, path, query or account, whose host is the base
+  URL's own but for the top-level domain. An address, a host of the cluster or another
+  site's name on the page is not a mirror, and a base URL that is an address finds none.
+  The rule is held again when the list is read from status, so a base URL edited to
+  another site's asks none of the old one's domains.
+- **The list is kept, not derived each time.** A probe whose page lists domains replaces
+  `status.mirrors`, the mirror that served the page kept in; a probe that reads no list,
+  or fails, leaves it. So a mirror outlives the base URL that named it, and a new manager
+  that finds the base URL down asks what the status kept. The cost: a site that drops the
+  line from its page is asked on the last list read, until the spec names its mirrors.
+- **`libgen.RetiredDomains` is unchanged**: known, and still asked by nothing.
+- **Guard tests:** `pkg/libgen/mirrors_test.go` (the home page as served on 2026-12-29,
+  its hosts replaced one for one, `test/data/libgen/home.html`; a client with no mirror
+  asks no one), `TestLibgenMirrors` and `TestLibgenFoundMirrors` (`app/indexer/clients`),
+  and the envtest `TestALibgenIndexerAsksTheMirrorsItsSiteNames`: found, asked by a new
+  manager with the base URL down, released when the spec names its own.
+- **Not done:** the kind proof, as above. The data service carries `status.mirrors`
+  (`IndexerState.mirrors`) and no page of the ui shows it yet
+  (`kubectl get indexer <name> -o jsonpath='{.status.mirrors}'`). The Indexer CRD has a
+  new status field, so it is applied before a manager built from this is rolled.

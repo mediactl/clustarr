@@ -288,6 +288,11 @@ func (r *Reconciler) Reconcile(ctx context.Context, req reconcile.Request) (res 
 	// are already there instead of releasing them.
 	idx.Status.ObservedGeneration = idx.Generation
 	idx.Status.SessionSecretRef = idxclients.SessionSecretName(idx.Name)
+	// status.mirrors is a spec.libgen Indexer's that names no mirrors of
+	// its own, for the base URL it has now: an edit that names them, moves
+	// the base URL to another site or changes the source releases what was
+	// found, on every path. A pass that probes nothing keeps the rest.
+	idx.Status.Mirrors = idxclients.LibgenFoundMirrors(idx.Spec, idx.Status.Mirrors, "", nil)
 	// queriesInWindow and grabsInWindow too, on every path: they are this
 	// manager's, projected from the rings at this instant, early returns
 	// included.
@@ -334,7 +339,7 @@ func (r *Reconciler) Reconcile(ctx context.Context, req reconcile.Request) (res 
 	// fan-out, the RSS poll and the download verb only Wait on the same
 	// *ratelimit.Limiter. It used to live inside BuildClient, which
 	// ClientCache now shares -- see ApplyRateLimit.
-	idxclients.ApplyRateLimit(idx.Spec, nil, r.Limiters, 0)
+	idxclients.ApplyRateLimit(idx.Spec, nil, nil, r.Limiters, 0)
 
 	transport, err := idxclients.ResolveProxy(ctx, r.Client, &idx)
 	if err != nil {

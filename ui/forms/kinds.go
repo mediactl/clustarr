@@ -412,7 +412,7 @@ var kinds = []Kind{
 		},
 		Groups: []Group{
 			{Title: "Indexer", Paths: []string{"definition", "baseURL", "enabled", "priority", "downloadClientRef", "proxyRef", "tags"}},
-			{Title: "Library Genesis", When: whenLibgen, Help: "The library is one catalogue served under several domains that come and go. Set the base URL above to the mirror to ask first, https://shelf.xa; the others are asked in turn when it does not answer. Its releases are files fetched over HTTP, so a grab needs a download client of protocol direct.", Paths: []string{"libgen.mirrors"}},
+			{Title: "Library Genesis", When: whenLibgen, Help: "The library is one catalogue served under several domains that come and go. Set the base URL above to the domain to ask first. With no mirrors listed here, the alternative domains that site's own page names are asked in turn when it does not answer. Its releases are files fetched over HTTP, so a grab needs a download client of protocol direct.", Paths: []string{"libgen.mirrors"}},
 			{Title: "Generic Newznab/Torznab", Help: "For an upstream with no definition.", Paths: []string{"generic.protocol", "generic.apiPath"}, When: and(when("definition", ""), notLibgen)},
 			{Title: "Credentials", Help: "The Secret the indexer's credentials are kept in: a generic upstream's API key here, a definition's own under Definition.", When: notLibgen, Paths: []string{"secretRef"}},
 			{Title: "Search", Paths: []string{"enableRss", "enableAutomaticSearch", "enableInteractiveSearch", "rssInterval", "categories", "animeCategories", "animeOnly", "animeStandardFormatSearch", "minimumSeeders"}},
@@ -788,8 +788,6 @@ func whenProvider(values ...string) *When {
 const (
 	indexerSourceTracker = "tracker"
 	indexerSourceLibgen  = "libgen"
-	// libgenBaseURL is the mirror a new Library Genesis indexer asks first.
-	libgenBaseURL = "https://shelf.xa"
 )
 
 // indexerSource is the source a stored Indexer spec carries: Library
@@ -804,8 +802,9 @@ func indexerSource(spec map[string]any) string {
 
 // shapeIndexerSource shapes a decoded spec to the chosen source. Library
 // Genesis is the libgen sub-object and nothing of a tracker's: no
-// definition, no generic upstream, no credentials, no seeding; with no base
-// URL given it is the mirror asked first. A tracker has no libgen.
+// definition, no generic upstream, no credentials, no seeding. Its base URL
+// is the person's to give, as a tracker's is: the form names no site's
+// address (owner, 2026-12-29). A tracker has no libgen.
 func shapeIndexerSource(spec map[string]any, value string) {
 	switch value {
 	case indexerSourceLibgen:
@@ -814,9 +813,6 @@ func shapeIndexerSource(spec map[string]any, value string) {
 		}
 		if _, ok := spec["libgen"].(map[string]any); !ok {
 			spec["libgen"] = map[string]any{}
-		}
-		if u, _ := spec["baseURL"].(string); strings.TrimSpace(u) == "" {
-			spec["baseURL"] = libgenBaseURL
 		}
 	case indexerSourceTracker:
 		delete(spec, "libgen")

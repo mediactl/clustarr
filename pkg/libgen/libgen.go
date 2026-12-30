@@ -15,22 +15,21 @@ You should have received a copy of the GNU General Public License
 along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-// Package libgen is a client of the Library Genesis catalogue as the
-// shelf.xa family of sites serves it (ADR-0031): a file search over the
-// site's own search page and JSON interface, and the address of a file's
-// download page on each mirror.
+// Package libgen is a client of the Library Genesis catalogue as the family
+// of sites that outlived the shelf.xh one serves it (ADR-0031): a file
+// search over the site's own search page and JSON interface, and the
+// address of a file's download page on each mirror.
 //
 // # Mirrors
 //
 // The catalogue is one database behind several domains, and domains come
 // and go: a client that knows one of them stops working the day it does.
-// [DefaultMirrors] is every domain of the family known to answer, in the
-// order to ask them (probed 2026-12-08):
-//
-//	shelf.xa, shelf.xc   plain nginx, no challenge
-//	shelf.xb, shelf.xd   behind Cloudflare, answered a plain client
-//	shelf.xe              listed as up by the mirror monitors
-//	shelf.xo              answers a plain client with a challenge (shelf.xp redirects to it)
+// This package names none to ask. The caller gives the mirrors
+// ([Client.Mirrors]), and the site says which others it is served under:
+// its home page carries a line of its alternative domains, the dead ones
+// struck through, which [AlternativeDomains] reads and [Client.Probe]
+// returns beside the mirror that answered (owner, 2026-12-29: the list a
+// release carried is gone, and the mirrors are the ones the site names).
 //
 // A request goes to the mirror that answered last, then to each of the
 // others in order: a timeout, a refusal, a challenge, a server error or a
@@ -38,7 +37,7 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 // when none is left).
 //
 // [RetiredDomains] are the domains this client must not be pointed at
-// without thought, and never is by default: the older shelf.xh family
+// without thought: the older shelf.xh family
 // (shelf.xh, shelf.xi, shelf.xj) and its download hosts, dead since
 // December 2024, and the domains taken from the project since, which now
 // answer for whoever holds them.
@@ -73,20 +72,8 @@ import (
 	"github.com/mediactl/clustarr/pkg/redact"
 )
 
-// DefaultMirrors is every domain of the shelf.xa family known to answer,
-// in the order to ask them.
-var DefaultMirrors = []string{
-	"https://shelf.xa",
-	"https://shelf.xc",
-	"https://shelf.xb",
-	"https://shelf.xd",
-	"https://shelf.xe",
-	"https://shelf.xo",
-}
-
 // RetiredDomains are the Library Genesis domains that no longer serve the
-// catalogue: dead, parked, or taken from the project. None is in
-// DefaultMirrors.
+// catalogue: dead, parked, or taken from the project.
 var RetiredDomains = []string{
 	// The shelf.xh family and its download hosts: unreachable since
 	// December 2024.
@@ -148,11 +135,11 @@ const (
 	DefaultUserAgent = "Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0"
 )
 
-// Client asks the catalogue's mirrors. The zero value asks DefaultMirrors
-// with http.DefaultClient; it is safe for concurrent use.
+// Client asks the catalogue's mirrors. The zero value has none to ask
+// ([ErrNoMirrors]); it is safe for concurrent use.
 type Client struct {
-	// Mirrors are the sites to ask, in order, each an origin such as
-	// "https://shelf.xa". Empty means DefaultMirrors.
+	// Mirrors are the sites to ask, in order, each an origin
+	// ("https://host"). The package knows no mirror of its own.
 	Mirrors []string
 
 	// HTTP is the client every request goes through; nil means
@@ -177,12 +164,8 @@ type Client struct {
 // MirrorList is the mirrors the client asks, normalised, in its configured
 // order.
 func (c *Client) MirrorList() []string {
-	list := c.Mirrors
-	if len(list) == 0 {
-		list = DefaultMirrors
-	}
-	out := make([]string, 0, len(list))
-	for _, m := range list {
+	out := make([]string, 0, len(c.Mirrors))
+	for _, m := range c.Mirrors {
 		origin, err := NormalizeMirror(m)
 		if err != nil || contains(out, origin) {
 			continue
@@ -218,9 +201,9 @@ func contains(list []string, s string) bool {
 	return slices.Contains(list, s)
 }
 
-// NormalizeMirror reads a mirror as its origin: "shelf.xa",
-// "https://shelf.xa/" and "https://shelf.xa/index.php" are all
-// "https://shelf.xa". A bare host is https.
+// NormalizeMirror reads a mirror as its origin: "host", "https://host/"
+// and "https://host/index.php" are all "https://host". A bare host is
+// https.
 func NormalizeMirror(raw string) (string, error) {
 	s := strings.TrimSpace(raw)
 	if s == "" {
@@ -351,15 +334,23 @@ func (c *Client) get(ctx context.Context, rawURL string, limit int64) ([]byte, e
 	return body, nil
 }
 
-// Probe asks the mirrors for the site's search page and returns the one
-// that served it: the client's reachability check.
-func (c *Client) Probe(ctx context.Context) (string, error) {
-	return c.each(ctx, "/index.php", maxPageBytes, func(_ string, body []byte) error {
+// Probe asks the mirrors for the site's home page and returns the one that
+// served it, and the alternative domains that page lists
+// ([AlternativeDomains]; none when it lists none): the client's
+// reachability check, and how a caller learns the site's other mirrors
+// without this package naming one.
+func (c *Client) Probe(ctx context.Context) (mirror string, alternatives []string, err error) {
+	mirror, err = c.each(ctx, "/index.php", maxPageBytes, func(m string, body []byte) error {
 		if !isSitePage(body) {
 			return errNotTheSite
 		}
+		alternatives = AlternativeDomains(body, m)
 		return nil
 	})
+	if err != nil {
+		return "", nil, err
+	}
+	return mirror, alternatives, nil
 }
 
 // DownloadPage is the address of a file's download page on a mirror: the

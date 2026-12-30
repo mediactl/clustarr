@@ -30,9 +30,11 @@ package v1alpha1
 // from it needs a DownloadClient of that protocol.
 type LibgenSpecApplyConfiguration struct {
 	// Mirrors are the other domains the catalogue is served under, asked in
-	// order after spec.baseURL, each "https://host". Unset means every
-	// mirror Clustarr knows to be alive (pkg/libgen.DefaultMirrors), a list
-	// a release may change; set, it replaces that list.
+	// order after spec.baseURL, each "https://host". Unset means the ones
+	// the site itself names: the alternative domains the home page of
+	// spec.baseURL lists, read at each reachability probe and kept in
+	// status.mirrors. Clustarr carries no list of its own. Set, it is the
+	// whole list, and nothing the site names is asked.
 	Mirrors []string `json:"mirrors,omitempty"`
 }
 

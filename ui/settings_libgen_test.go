@@ -71,6 +71,7 @@ func TestALibgenIndexerAndItsDirectClientAreCreatedFromTheirForms(t *testing.T) 
 	rec = post(t, srv, "/settings/new/indexers", url.Values{
 		"__name": {"libgen"}, "__choice.source": {"libgen"}, "enabled": {"true"}, "priority": {"25"},
 		"downloadClientRef": {"http"},
+		"baseURL":           {"https://shelf.xa"},
 		"libgen.mirrors":    {"https://shelf.xc\nhttps://shelf.xb\n"},
 		// a tracker's fields left in the form are not a Library Genesis indexer's
 		"definition": {"1337x"}, "generic.protocol": {"usenet"}, "minimumSeeders": {"5"},
@@ -80,7 +81,7 @@ func TestALibgenIndexerAndItsDirectClientAreCreatedFromTheirForms(t *testing.T) 
 	require.NoError(t, c.Get(ctx, types.NamespacedName{Namespace: "media", Name: "libgen"}, &idx))
 	require.NotNil(t, idx.Spec.Libgen)
 	require.Equal(t, []string{"https://shelf.xc", "https://shelf.xb"}, idx.Spec.Libgen.Mirrors)
-	require.Equal(t, "https://shelf.xa", idx.Spec.BaseURL, "no base URL typed: the mirror asked first")
+	require.Equal(t, "https://shelf.xa", idx.Spec.BaseURL, "the address typed: the form has none of its own")
 	require.Nil(t, idx.Spec.Definition)
 	require.Nil(t, idx.Spec.DefinitionRef)
 	require.Nil(t, idx.Spec.Generic)

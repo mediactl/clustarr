@@ -88,7 +88,7 @@ func libgenSpec(mirrors ...string) indexv1alpha1.IndexerSpec {
 func libgenSearch(t *testing.T, page string, q torznab.Query) []torznab.Release {
 	t.Helper()
 	srv := libgenSite(t, page, nil)
-	c, err := idxclients.BuildLibgen(libgenSpec(srv.URL), nil, nil)
+	c, err := idxclients.BuildLibgen(libgenSpec(srv.URL), nil, nil, nil)
 	require.NoError(t, err)
 	rels, err := c.Search(context.Background(), q)
 	require.NoError(t, err)
@@ -273,7 +273,7 @@ func TestLibgenOffersNothingTheImporterCouldNotRead(t *testing.T) {
 	// The library's audiobooks are archives of MP3s.
 	var hits atomic.Int32
 	srv := libgenSite(t, "search-audiobook.html", &hits)
-	c, err := idxclients.BuildLibgen(libgenSpec(srv.URL), nil, nil)
+	c, err := idxclients.BuildLibgen(libgenSpec(srv.URL), nil, nil, nil)
 	require.NoError(t, err)
 
 	rels, err := c.Search(context.Background(), torznab.Query{Type: torznab.ModeSearch, Q: "harry potter audiobook"})
@@ -309,25 +309,87 @@ func TestLibgenCapsPassTheSearchGates(t *testing.T) {
 	assert.False(t, served[int32(newznab.CatAudioAudiobook)], "an audiobook search does not ask the library")
 }
 
+// The x? top-level domains stand for the site's: ISO 3166's user-assigned
+// codes, which are no country's and no top-level domain (pkg/libgen's
+// home.html fixture).
 func TestLibgenMirrors(t *testing.T) {
-	t.Run("every known mirror follows the base URL", func(t *testing.T) {
-		got, err := idxclients.LibgenMirrors(indexv1alpha1.IndexerSpec{BaseURL: "https://shelf.xc/", Libgen: &indexv1alpha1.LibgenSpec{}})
+	unnamed := indexv1alpha1.IndexerSpec{BaseURL: "https://shelf.xc/", Libgen: &indexv1alpha1.LibgenSpec{}}
+	t.Run("with none named and none found, the base URL alone", func(t *testing.T) {
+		got, err := idxclients.LibgenMirrors(unnamed, nil)
 		require.NoError(t, err)
-		require.Len(t, got, len(libgen.DefaultMirrors), "the base URL is one of them, asked once")
-		assert.Equal(t, "https://shelf.xc", got[0])
-		assert.ElementsMatch(t, libgen.DefaultMirrors, got)
+		assert.Equal(t, []string{"https://shelf.xc"}, got, "no mirror is named in this tree")
 	})
-	t.Run("spec.libgen.mirrors replaces the list", func(t *testing.T) {
-		got, err := idxclients.LibgenMirrors(indexv1alpha1.IndexerSpec{
-			BaseURL: "https://shelf.xa",
-			Libgen:  &indexv1alpha1.LibgenSpec{Mirrors: []string{"https://mirror.example/", "https://shelf.xa"}},
+	t.Run("the mirrors the site named follow the base URL", func(t *testing.T) {
+		got, err := idxclients.LibgenMirrors(unnamed, []string{"https://shelf.xa", "https://shelf.xc", "https://shelf.xb"})
+		require.NoError(t, err)
+		assert.Equal(t, []string{"https://shelf.xc", "https://shelf.xa", "https://shelf.xb"}, got, "the base URL asked once")
+	})
+	t.Run("a found mirror the base URL's page could not have named is not asked", func(t *testing.T) {
+		got, err := idxclients.LibgenMirrors(unnamed, []string{
+			"https://other.xa", "http://shelf.xa", "https://10.0.0.1", "https://kubernetes.default.svc", "shelf.xb", "https://shelf.xd",
 		})
 		require.NoError(t, err)
-		assert.Equal(t, []string{"https://shelf.xa", "https://mirror.example"}, got)
+		assert.Equal(t, []string{"https://shelf.xc", "https://shelf.xd"}, got)
+	})
+	t.Run("spec.libgen.mirrors is the whole list", func(t *testing.T) {
+		got, err := idxclients.LibgenMirrors(indexv1alpha1.IndexerSpec{
+			BaseURL: "https://shelf.xc",
+			Libgen:  &indexv1alpha1.LibgenSpec{Mirrors: []string{"https://mirror.example/", "https://shelf.xc"}},
+		}, []string{"https://shelf.xa"})
+		require.NoError(t, err)
+		assert.Equal(t, []string{"https://shelf.xc", "https://mirror.example"}, got, "what the site named is not asked")
 	})
 	t.Run("a base URL that is no address", func(t *testing.T) {
-		_, err := idxclients.LibgenMirrors(indexv1alpha1.IndexerSpec{BaseURL: "ftp://shelf.xa", Libgen: &indexv1alpha1.LibgenSpec{}})
+		_, err := idxclients.LibgenMirrors(indexv1alpha1.IndexerSpec{BaseURL: "ftp://shelf.xc", Libgen: &indexv1alpha1.LibgenSpec{}}, nil)
 		require.Error(t, err)
+	})
+}
+
+func TestLibgenFoundMirrors(t *testing.T) {
+	unnamed := indexv1alpha1.IndexerSpec{BaseURL: "https://shelf.xc", Libgen: &indexv1alpha1.LibgenSpec{}}
+	page := []string{"https://shelf.xa", "https://shelf.xb", "https://shelf.xc", "https://shelf.xd"}
+	had := []string{"https://shelf.xa", "https://shelf.xe"}
+	for name, tc := range map[string]struct {
+		spec         indexv1alpha1.IndexerSpec
+		had          []string
+		mirror       string
+		alternatives []string
+		want         []string
+	}{
+		"the page's list, without the base URL": {unnamed, nil, "https://shelf.xc", page, []string{"https://shelf.xa", "https://shelf.xb", "https://shelf.xd"}},
+		"the page's list replaces the one there is": {
+			unnamed, had, "https://shelf.xc", page, []string{"https://shelf.xa", "https://shelf.xb", "https://shelf.xd"},
+		},
+		"the mirror that answered is kept, listed or not": {
+			unnamed, had, "https://shelf.xe", page, []string{"https://shelf.xa", "https://shelf.xb", "https://shelf.xd", "https://shelf.xe"},
+		},
+		"a page that lists none leaves the list there is": {unnamed, had, "https://shelf.xc", nil, had},
+		"a pass that probed nothing leaves it":            {unnamed, had, "", nil, had},
+		"a spec that names its mirrors has none found": {
+			indexv1alpha1.IndexerSpec{BaseURL: "https://shelf.xc", Libgen: &indexv1alpha1.LibgenSpec{Mirrors: []string{"https://shelf.xa"}}},
+			had, "https://shelf.xc", page, nil,
+		},
+		"another source has none": {
+			indexv1alpha1.IndexerSpec{BaseURL: "https://shelf.xc", Generic: &indexv1alpha1.GenericNewznab{}}, had, "", nil, nil,
+		},
+		"a base URL moved to another site keeps none of the old one's": {
+			indexv1alpha1.IndexerSpec{BaseURL: "https://books.example", Libgen: &indexv1alpha1.LibgenSpec{}}, had, "", nil, nil,
+		},
+		"a base URL that is an address finds none": {
+			indexv1alpha1.IndexerSpec{BaseURL: "http://127.0.0.1:8080", Libgen: &indexv1alpha1.LibgenSpec{}},
+			nil, "http://127.0.0.1:8080", page, nil,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			assert.Equal(t, tc.want, idxclients.LibgenFoundMirrors(tc.spec, tc.had, tc.mirror, tc.alternatives))
+		})
+	}
+	t.Run("no more than the status holds", func(t *testing.T) {
+		var many []string
+		for a := 'a'; a <= 'z'; a++ {
+			many = append(many, "https://shelf.q"+string(a))
+		}
+		assert.Len(t, idxclients.LibgenFoundMirrors(unnamed, nil, "https://shelf.xc", many), libgen.MaxAlternatives)
 	})
 }
 
@@ -339,7 +401,7 @@ func TestLibgenManifestNamesTheFileAndEveryMirror(t *testing.T) {
 	md5 := strings.TrimPrefix(rel.GUID, "md5:")
 	spec := libgenSpec("https://shelf.xa", "https://shelf.xc")
 
-	m, err := idxclients.LibgenManifest(spec, rel.GUID, rel.DownloadURL)
+	m, err := idxclients.LibgenManifest(spec, nil, rel.GUID, rel.DownloadURL)
 	require.NoError(t, err)
 	require.NoError(t, m.Validate())
 	assert.Equal(t, "Andy Weir - Project Hail Mary (2021).epub", m.Name)
@@ -358,10 +420,24 @@ func TestLibgenManifestNamesTheFileAndEveryMirror(t *testing.T) {
 
 	t.Run("an exact size rides in the link", func(t *testing.T) {
 		link := idxclients.LibgenLink("https://shelf.xa", md5, "a book.epub", 1234567)
-		m, err := idxclients.LibgenManifest(spec, rel.GUID, link)
+		m, err := idxclients.LibgenManifest(spec, nil, rel.GUID, link)
 		require.NoError(t, err)
 		assert.EqualValues(t, 1234567, m.SizeBytes)
 		assert.Equal(t, "a book.epub", m.Name)
+	})
+	t.Run("a mirror the site named is a source too", func(t *testing.T) {
+		idx := &indexv1alpha1.Indexer{
+			Spec:   indexv1alpha1.IndexerSpec{BaseURL: "https://shelf.xc", Libgen: &indexv1alpha1.LibgenSpec{}},
+			Status: indexv1alpha1.IndexerStatus{Mirrors: []string{"https://shelf.xa"}},
+		}
+		b, err := idxclients.EncodedLibgenManifest(idx, rel.GUID, idxclients.LibgenLink("https://shelf.xc", md5, "a book.epub", 0))
+		require.NoError(t, err)
+		m, err := manifest.Decode(b)
+		require.NoError(t, err)
+		assert.Equal(t, []manifest.Source{
+			{URL: "https://shelf.xc/ads.php?md5=" + md5, Link: libgen.DownloadLinkPattern(md5)},
+			{URL: "https://shelf.xa/ads.php?md5=" + md5, Link: libgen.DownloadLinkPattern(md5)},
+		}, m.Sources, "the file can be fetched from it when the base URL does not answer")
 	})
 	t.Run("a release of another indexer", func(t *testing.T) {
 		for _, c := range []struct{ guid, link string }{
@@ -369,7 +445,7 @@ func TestLibgenManifestNamesTheFileAndEveryMirror(t *testing.T) {
 			{rel.GUID, "https://shelf.xa/ads.php?md5=" + md5},                       // names no file
 			{rel.GUID, "https://shelf.xa/ads.php?md5=" + md5 + "#name=..%2Fescape"}, // no path element
 		} {
-			_, err := idxclients.LibgenManifest(spec, c.guid, c.link)
+			_, err := idxclients.LibgenManifest(spec, nil, c.guid, c.link)
 			require.ErrorIs(t, err, idxclients.ErrNotLibgenRelease, c.link)
 		}
 	})
@@ -396,7 +472,7 @@ func TestApplyRateLimitPacesEveryLibgenMirror(t *testing.T) {
 	lim := ratelimit.New(idxclients.DefaultLimiterConfig())
 	spec := libgenSpec("https://shelf.xa", "https://shelf.xc")
 	spec.RequestDelay = &metav1.Duration{} // 0s: do not pace
-	idxclients.ApplyRateLimit(spec, nil, lim, 0)
+	idxclients.ApplyRateLimit(spec, nil, nil, lim, 0)
 	for _, host := range []string{"shelf.xa", "shelf.xc"} {
 		for i := range 3 {
 			assert.True(t, lim.Allow(host), "%s, request %d", host, i)
@@ -404,4 +480,15 @@ func TestApplyRateLimitPacesEveryLibgenMirror(t *testing.T) {
 	}
 	assert.True(t, lim.Allow("another.example"))
 	assert.False(t, lim.Allow("another.example"), "a host with no pace of its own reads the default")
+
+	// A mirror the site named is paced as one the spec names.
+	found := indexv1alpha1.IndexerSpec{
+		BaseURL: "https://shelf.xc", Libgen: &indexv1alpha1.LibgenSpec{}, RequestDelay: &metav1.Duration{},
+	}
+	assert.True(t, lim.Allow("shelf.xa"))
+	assert.False(t, lim.Allow("shelf.xa"), "before the Indexer's pace is written")
+	idxclients.ApplyRateLimit(found, []string{"https://shelf.xa"}, nil, lim, 0)
+	for i := range 3 {
+		assert.True(t, lim.Allow("shelf.xa"), "request %d", i)
+	}
 }

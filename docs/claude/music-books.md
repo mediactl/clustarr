@@ -1271,12 +1271,25 @@ Found and fixed, each with a test that fails without it:
     fourth source, `controller_libgen.go`), `pkg/download/direct` and its
     `manifest` (the transfer), `app/grab/{engine,agent}/direct` (agent
     domain `direct-engine`), `DownloadClient.spec.direct`.
-  - **Mirrors.** `spec.baseURL` is asked first; `spec.libgen.mirrors`
-    replaces the rest, unset is `libgen.DefaultMirrors` (shelf.xa, .xc,
-    .xb, .xd, .xe, .xo: each answered on 2026-12-08). The dead and seized
-    domains are `libgen.RetiredDomains`: known, never asked. A mirror that
-    times out, refuses, challenges or serves another site's page is passed
-    over; the one that answered last is asked first.
+  - **Mirrors: the tree names none (owner, 2026-12-29: "we should follow
+    option A - but we should also attempt to retrieve mirrors from
+    https://${baseurl}/mirrors or other known urls when none are
+    provided"; ADR-0031's amendment of that date).** `spec.baseURL` is the
+    person's to give and is asked first; the form presets none.
+    `spec.libgen.mirrors`, set, is the whole rest. Unset, the rest is what
+    the site names: the "alternative domains:" line of its home page (the
+    page the probe reads; struck-through domains are dead and left out),
+    read by `libgen.AlternativeDomains`, kept by the controller in
+    `status.mirrors` and read from there by the manager and the index
+    agent (`idxclients.LibgenMirrors`, `LibgenFoundMirrors`). `/mirrors`
+    exists but lists a file's download links, not the site's domains: it is
+    not read. A found mirror is only ever the base URL's own name under
+    another top-level domain, over https (`libgen.Alternative`), so a page
+    cannot send the client to an address or another site. A probe that
+    reads no list leaves the one kept. `libgen.DefaultMirrors` is gone;
+    `libgen.RetiredDomains` is unchanged: known, asked by nothing. A mirror
+    that times out, refuses, challenges or serves another site's page is
+    passed over; the one that answered last is asked first.
   - **A release** is one file: GUID `md5:<md5>`, link the first mirror's
     `ads.php?md5=` page with `#name=...&size=...` (a fragment, so no site
     sees it). The engine asks the index agent for the payload
@@ -1291,8 +1304,8 @@ Found and fixed, each with a test that fails without it:
     contributors': an author cell holding the title is common.
   - **Only the importer's formats** (`fsops.MediaExtensions`): epub, mobi,
     azw, azw3, pdf, fb2, djvu; cbz, cbr, cb7, cbt, pdf for a comic.
-  - **To use it**: an Indexer of source "Library Genesis" (base URL
-    `https://shelf.xa`) whose download client is a DownloadClient of
+  - **To use it**: an Indexer of source "Library Genesis", its base URL
+    typed by the person, whose download client is a DownloadClient of
     protocol `direct`; both from Settings. Without an enabled direct client
     an automatic search rejects its releases as "protocol disabled".
   - **Tests:** `pkg/libgen` (fixtures under `test/data/libgen/`, saved from

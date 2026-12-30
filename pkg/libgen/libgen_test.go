@@ -178,9 +178,6 @@ func TestNormalizeMirrorAndRetired(t *testing.T) {
 	assert.True(t, Retired("https://site-j.example"))
 	assert.True(t, Retired("download.site-j.example"))
 	assert.False(t, Retired("shelf.xa"))
-	for _, m := range DefaultMirrors {
-		assert.False(t, Retired(m), m)
-	}
 }
 
 // site serves the fixtures as a mirror does.
@@ -193,7 +190,7 @@ func site(t *testing.T, hits *atomic.Int32) *httptest.Server {
 		switch r.URL.Path {
 		case "/index.php":
 			if r.URL.Query().Get("req") == "" {
-				_, _ = w.Write(fixture(t, "search-empty.html"))
+				_, _ = w.Write(fixture(t, "home.html"))
 				return
 			}
 			_, _ = w.Write(fixture(t, "search-books.html"))
@@ -310,7 +307,8 @@ func TestLookup(t *testing.T) {
 
 func TestProbe(t *testing.T) {
 	good := site(t, nil)
-	m, err := (&Client{Mirrors: []string{"http://127.0.0.1:1", good.URL}, Timeout: 2 * time.Second}).Probe(context.Background())
+	m, found, err := (&Client{Mirrors: []string{"http://127.0.0.1:1", good.URL}, Timeout: 2 * time.Second}).Probe(context.Background())
 	require.NoError(t, err)
 	assert.Equal(t, good.URL, m)
+	assert.Empty(t, found, "a mirror asked by its address has no name another domain could share")
 }

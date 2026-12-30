@@ -468,6 +468,12 @@ var schemaYAML = typed.YAMLObject(`types:
     - name: lastRssNewCount
       type:
         scalar: numeric
+    - name: mirrors
+      type:
+        list:
+          elementType:
+            scalar: string
+          elementRelationship: atomic
     - name: observedGeneration
       type:
         scalar: numeric

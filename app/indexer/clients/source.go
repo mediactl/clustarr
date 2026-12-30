@@ -281,7 +281,7 @@ func rpsFor(delay metav1.Duration) float64 {
 // def is the Indexer's Cardigann definition, or nil for spec.generic: see
 // [rateKey] for why it moves the key.
 func ApplyRateLimit(
-	spec indexv1alpha1.IndexerSpec, def *cardigann.Definition, lim *ratelimit.Limiter, floor time.Duration,
+	spec indexv1alpha1.IndexerSpec, found []string, def *cardigann.Definition, lim *ratelimit.Limiter, floor time.Duration,
 ) {
 	if lim == nil {
 		return
@@ -293,8 +293,9 @@ func ApplyRateLimit(
 	cfg := ratelimit.Config{RPS: rpsFor(delay), Burst: 1}
 	if spec.Libgen != nil {
 		// Every mirror is a host of its own, paced alike: the client asks
-		// the next one when the first does not answer.
-		if mirrors, err := LibgenMirrors(spec); err == nil {
+		// the next one when the first does not answer. found is the
+		// Indexer's status.mirrors, the ones the site named.
+		if mirrors, err := LibgenMirrors(spec, found); err == nil {
 			for _, m := range mirrors {
 				lim.SetConfig(ratelimit.HostKey(m), cfg)
 			}

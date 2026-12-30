@@ -983,6 +983,15 @@ CRDs (`indexers`, `downloadclients`, `searches`, `indexerdefinitions`, and
 the library schemas' protocol enum) applied on talos, the shared image
 roll, and the two objects. It widens e-books and comics; it does nothing
 for audiobooks. Record: `docs/claude/music-books.md`, "Library Genesis".
+**Amended 2026-12-29 (owner: "we should follow option A - but we should
+also attempt to retrieve mirrors from https://${baseurl}/mirrors or other
+known urls when none are provided").** The tree names no mirror any more:
+`libgen.DefaultMirrors` and the form's preset base URL are gone, and an
+Indexer that names no mirrors asks the alternative domains its base URL's
+home page lists, kept in a new `status.mirrors` (ADR-0031's amendment; the
+site's `/mirrors` page lists download links, not domains, and is not
+read). Unit and envtest suites pass. Still not on kind and not rolled; the
+`indexers` CRD owed above now carries the new status field too.
 
 **Recommendations from llama-swap (2026-12-16, owner: "Can we create an
 automatic media recommendation engine that connects to our llama-swap

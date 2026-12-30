@@ -96,7 +96,7 @@ func (r *Reconciler) reconcileDefinition(
 		return r.patch(ctx, idx, conditions, ctrl.Result{RequeueAfter: reprobeInterval})
 	}
 
-	idxclients.ApplyRateLimit(idx.Spec, def, r.Limiters, idxclients.DefinitionDelay(def.RequestDelay))
+	idxclients.ApplyRateLimit(idx.Spec, nil, def, r.Limiters, idxclients.DefinitionDelay(def.RequestDelay))
 
 	transport, err := idxclients.ResolveProxy(ctx, r.Client, idx)
 	if err != nil {

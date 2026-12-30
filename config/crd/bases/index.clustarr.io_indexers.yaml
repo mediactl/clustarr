@@ -83,7 +83,7 @@ spec:
               baseURL:
                 description: |-
                   BaseURL is the indexer's base URL. For spec.libgen it is the mirror
-                  asked first, "https://shelf.xa".
+                  asked first, and the one whose home page names the others.
                 type: string
               categories:
                 description: Categories are the Newznab category ids to search.
@@ -152,9 +152,11 @@ spec:
                   mirrors:
                     description: |-
                       Mirrors are the other domains the catalogue is served under, asked in
-                      order after spec.baseURL, each "https://host". Unset means every
-                      mirror Clustarr knows to be alive (pkg/libgen.DefaultMirrors), a list
-                      a release may change; set, it replaces that list.
+                      order after spec.baseURL, each "https://host". Unset means the ones
+                      the site itself names: the alternative domains the home page of
+                      spec.baseURL lists, read at each reachability probe and kept in
+                      status.mirrors. Clustarr carries no list of its own. Set, it is the
+                      whole list, and nothing the site names is asked.
                     items:
                       maxLength: 253
                       pattern: ^https?://[^/\s?#]+/?$
@@ -476,6 +478,21 @@ spec:
                   poll returned.
                 format: int32
                 type: integer
+              mirrors:
+                description: |-
+                  Mirrors are the domains a spec.libgen Indexer found its catalogue
+                  served under: the alternative domains the site's own home page lists,
+                  each "https://host", read at the reachability probe. They are asked
+                  in order after spec.baseURL while spec.libgen.mirrors is unset, and
+                  kept until a probe reads the list again, so a mirror outlives the
+                  base URL that named it. Empty for every other source, and once
+                  spec.libgen.mirrors is set.
+                items:
+                  maxLength: 261
+                  type: string
+                maxItems: 16
+                type: array
+                x-kubernetes-list-type: atomic
               observedGeneration:
                 description: ObservedGeneration is the most recent generation observed
                   by the controller.

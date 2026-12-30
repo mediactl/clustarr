@@ -174,7 +174,7 @@ func (cc *ClientCache) ApplyRateLimit(idx *indexv1alpha1.Indexer, def *cardigann
 	if last, ok := cc.applied[idx.UID]; ok && idx.Generation < last {
 		return false
 	}
-	idxclients.ApplyRateLimit(idx.Spec, def, cc.limiters, floor)
+	idxclients.ApplyRateLimit(idx.Spec, idx.Status.Mirrors, def, cc.limiters, floor)
 	cc.applied[idx.UID] = idx.Generation
 	return true
 }
@@ -305,7 +305,7 @@ func buildWireClientFor(
 		if err != nil {
 			return nil, err
 		}
-		lc, err := idxclients.BuildLibgen(idx.Spec, lim, transport)
+		lc, err := idxclients.BuildLibgen(idx.Spec, idx.Status.Mirrors, lim, transport)
 		if err != nil {
 			return nil, err // not `return lc, err`: see the generic branch
 		}
