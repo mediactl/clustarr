@@ -466,7 +466,18 @@ with the plan's per-task "Done" notes naming every leftover). The shape:
   image from TheTVDB or fanart.tv is still refused (none on talos). An item
   heals at its failure's next retry, at most six hours after the metadata
   agent runs the build. Built and proven against TMDB with the real fetcher
-  (Foundation: logo stored 1277x122, poster drawn 500x735); not rolled.
+  (Foundation: logo stored 1277x122, poster drawn 500x735). **On talos since
+  2026-12-30 15:35Z on the metadata agent alone** (owner, asked whether to
+  edit Foundation's row by hand, roll the agent or wait: "Roll the metadata
+  agent"): `clustarr-agent-metadata` on `native:sha-ea1fd56` by `kubectl set
+  image`, every other workload left on sha-026214d, which the release's
+  values still name, so a Helm run before the next native bump puts the
+  agent back. That tag is not cleared for the manager or the ui: it holds
+  the Postgres declaration commits, which wait on their own proof (an agent
+  opens the store without `Migrate`, so the metadata agent does not run
+  them). The row was not edited: a hand `UPDATE` is refused by the rule,
+  and the poster's failure rests on the poster's URL, not the logo's, so it
+  is asked again six hours after it failed whatever the row says.
 - **Plex reads music metadata from NFO files, not a provider** (ADR-0022,
   D12, D13): every PMS build through 1.43.5.11079 refuses a custom provider
   declaring artist/album/track (types 8, 9, 10: HTTP 400 "The provider
