@@ -2187,7 +2187,7 @@ set fills keeps the providers' images. Every reader takes the owner's
 set's poster and background are stored as custom originals) and the item
 page's "Images" fact (pasted set, else "MediUX set <title> by <creator>"
 and how many more sets filled it, linked to the anchor's
-`mediux.pro/sets/<id>` page, built from the set id, never from `status.imageSet.url`, which held AURA's `mediux.io/<kind>-set/<id>` until 2026-11-04 and which mediux.io no longer serves; the pin form accepts both shapes). A set cached as JSON must round-trip: `ShowSet` and `File` have
+`mediux.io/sets/<id>` page (`mediux.pro/sets/<id>` until 2026-12-30), built from the set id, never from `status.imageSet.url`, which held AURA's `mediux.io/<kind>-set/<id>` until 2026-11-04 and which mediux.io no longer serves; the pin form accepts both shapes). A set cached as JSON must round-trip: `ShowSet` and `File` have
 `MarshalJSON` writing the wire's nested shape their decoders read, without
 which every cached set came back poster-only and the second choice was never
 the first's. The proxy allowlist has `images.mediux.io` too, the host the
@@ -2203,6 +2203,50 @@ when its shape is known (its seasons and the specials, each season's
 episode count). A MediUX limit longer than five minutes defers the record and acks,
 and the stage republishes the task at the reset (`Decision.Resume`,
 `MsgIDForImageSetAt`), as the markers worker does.
+
+**MediUX moved to mediux.io (seen 2026-12-30; owner: "Ensure url_logo is
+preserved - we also need to fix mediux links \"images.mediux.io\" are now
+\"img.mediux.io\"").** More than a host changed, all checked live that day:
+`images.mediux.io` no longer resolves and `api.mediux.pro` answers 502; an
+image is `https://img.mediux.io/assets/jpg/<id>.jpg` (its JPG copy) or
+`/assets/original/<id>.<extension>`, and the old path `/assets/<id>?key=jpg`
+is a 403 on the new host; asset ids were kept; a set's page is
+`https://mediux.io/sets/<id>` (AURA's `SetPageURL`; `mediux.pro/sets/<id>`
+redirects to the front page; the page itself sits behind a Cloudflare
+challenge and was not opened); the API is a new REST one at
+`https://api.mediux.io` (docs.mediux.io/api, anonymous), and the Directus
+GraphQL endpoint is gone. What was done:
+
+- **A link is rewritten where it is fetched, never where it is stored**
+  (`metadata.MediUXAssetURL`): the artwork fetcher and the ui's `/art/search`
+  proxy ask it first, so a link in a spec or a status, a set the provider
+  chose, and a signed URL Plex stored for a season's poster or a titlecard
+  all answer again, and nothing stored is fetched again for the change. A
+  link that asked for the original gets the JPG copy: an original's address
+  needs its extension, which only the API tells. The proxy's allowlist has
+  `img.mediux.io` and keeps the two retired hosts, since signed URLs name
+  them.
+- **The export is a Kometa metadata file now** (`https://api.mediux.io/show-set/<id>.yaml`):
+  entries under `metadata:`, keyed `show-<tmdb>-set-<id>`, the item in
+  `match.mapping_id` (TheTVDB for a show, TMDB for a film; `null` where
+  MediUX has no TheTVDB id, and then the entry stands only as a document's
+  one entry). `pkg/imageset` reads it and the older shape, and what it
+  writes into `spec.artwork` is the current address.
+- **`url_logo` is the item's logo** (`ImageTypeLogo` in `spec.artwork`,
+  which the fetcher already took as a logo override). `url_square_art` is
+  not read: no image type is square art. Two real exports are in
+  `test/data/imageset`; neither has a logo, and none was found to record.
+- **The item page links `mediux.io/sets/<id>`**, and the pin field takes
+  that, the two older pages and the export's own URL.
+- **Not done: the provider's client** (`pkg/metadata/clients/mediux`) still
+  speaks the retired GraphQL API, so the automatic choice of sets fails for
+  every item until it is ported to the REST API (lookup by external id,
+  `/shows/<id>/sets`, `/show-set/<id>`, the indexes in place of
+  `content_ids`); what an item was given before the move stays in
+  `status.imageSet` and its images answer through the rewrite. "MediUX has
+  no logos" above is no longer true of the new API (slots `logo`,
+  `squareArt`), which the port should take up.
+
 A season named by TheTVDB ("Book 1: Water", "Steel Ball Run";
 2026-10-21) is titled by that name in Plex instead of "Season N", and on
 the series page beside its label: `/series/{id}/extended` carries each

@@ -62,7 +62,7 @@ func TestImageSetDialogAppliesASetToASeries(t *testing.T) {
 	require.Equal(t, http.StatusSeeOther, rec.Code, rec.Body.String())
 	require.NoError(t, c.Get(t.Context(), types.NamespacedName{Namespace: "default", Name: "nerve"}, &m))
 	require.Equal(t, []catalogv1.ArtworkOverride{
-		{Type: catalogv1.ImageTypePoster, URL: "https://api.mediux.pro/assets/3cec73e6-4f43-4b49-b7b4-2ca132b8e49a"},
+		{Type: catalogv1.ImageTypePoster, URL: "https://img.mediux.io/assets/jpg/3cec73e6-4f43-4b49-b7b4-2ca132b8e49a.jpg"},
 		{Type: catalogv1.ImageTypeLogo, URL: "https://example.org/logo.png"},
 	}, m.Spec.Artwork, "the set's poster, the logo kept")
 
@@ -90,10 +90,10 @@ func TestImageSetDialogWritesASeriesSeasonsAndEpisodes(t *testing.T) {
 	require.Equal(t, http.StatusSeeOther, rec.Code, rec.Body.String())
 	require.NoError(t, c.Get(t.Context(), types.NamespacedName{Namespace: "default", Name: "andor"}, &sr))
 	one := int32(1)
-	require.Equal(t, []catalogv1.ArtworkOverride{{Type: catalogv1.ImageTypePoster, URL: "https://api.mediux.pro/assets/3cec73e6-4f43-4b49-b7b4-2ca132b8e49a"}}, sr.Spec.Artwork)
+	require.Equal(t, []catalogv1.ArtworkOverride{{Type: catalogv1.ImageTypePoster, URL: "https://img.mediux.io/assets/jpg/3cec73e6-4f43-4b49-b7b4-2ca132b8e49a.jpg"}}, sr.Spec.Artwork)
 	require.Equal(t, []catalogv1.SeasonArtworkOverride{
-		{Season: 1, Type: catalogv1.ImageTypePoster, URL: "https://api.mediux.pro/assets/4aa6df5a-66a7-411b-83fb-960a449f44e0"},
-		{Season: 1, Episode: &one, Type: catalogv1.ImageTypeScreenshot, URL: "https://api.mediux.pro/assets/a0e12102-0983-4eb9-993f-5f8bf49ee7b8"},
+		{Season: 1, Type: catalogv1.ImageTypePoster, URL: "https://img.mediux.io/assets/jpg/4aa6df5a-66a7-411b-83fb-960a449f44e0.jpg"},
+		{Season: 1, Episode: &one, Type: catalogv1.ImageTypeScreenshot, URL: "https://img.mediux.io/assets/jpg/a0e12102-0983-4eb9-993f-5f8bf49ee7b8.jpg"},
 		{Season: 1, Episode: &two, Type: catalogv1.ImageTypeScreenshot, URL: "https://theposterdb.com/api/assets/e2"},
 	}, sr.Spec.SeasonArtwork, "the set's season poster replaces the old one; episode 2's thumbnail, which the set leaves alone, is kept")
 }

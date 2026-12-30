@@ -28,6 +28,8 @@ func TestParseSetIDReadsAnIdOrASetURL(t *testing.T) {
 	for in, want := range map[string]string{
 		"": "", " 41471 ": "41471", "https://mediux.pro/sets/41471": "41471", "mediux.pro/sets/38985/": "38985",
 		"https://www.mediux.pro/sets/41471?tab=yaml": "41471",
+		"https://mediux.io/sets/41471":               "41471", "mediux.io/sets/41471/": "41471",
+		"https://api.mediux.io/show-set/41471.yaml": "41471", "https://api.mediux.io/movie-set/28860.yaml": "28860",
 		// The links the item page shows since 2026-10-27, AURA's.
 		"https://mediux.io/show-set/41471": "41471", "mediux.io/movie-set/59100/": "59100", "https://mediux.io/collection-set/2133#x": "2133",
 	} {

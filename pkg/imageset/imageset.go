@@ -17,21 +17,36 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 // Package imageset parses Kometa's image-files YAML -- what MediUX and
 // ThePosterDB export for a show or a film -- into artwork overrides
-// (docs/superpowers/specs/2026-10-21-image-sets-design.md):
+// (docs/superpowers/specs/2026-10-21-image-sets-design.md). MediUX's export
+// (docs.mediux.io/api/guides/yaml-export; https://api.mediux.io/show-set/<id>.yaml,
+// read 2026-12-30) is a Kometa metadata file:
 //
-//	384541:
-//	  url_poster: https://api.mediux.pro/assets/<uuid>
-//	  url_background: https://api.mediux.pro/assets/<uuid>
-//	  seasons:
-//	    1:
-//	      url_poster: https://api.mediux.pro/assets/<uuid>
-//	      episodes:
-//	        1:
-//	          url_poster: https://api.mediux.pro/assets/<uuid>
+//	metadata:
+//	  show-105248-set-41471:
+//	    run_definition: "show"
+//	    match:
+//	      mapping_id: 384541
+//	    url_poster: "https://img.mediux.io/assets/jpg/<uuid>.jpg"
+//	    url_background: "https://img.mediux.io/assets/jpg/<uuid>.jpg"
+//	    url_logo: "https://img.mediux.io/assets/..."
+//	    seasons:
+//	      1:
+//	        url_poster: "https://img.mediux.io/assets/jpg/<uuid>.jpg"
+//	        episodes:
+//	          1:
+//	            url_poster: "https://img.mediux.io/assets/jpg/<uuid>.jpg"
 //
-// The top-level keys are the items' provider ids (TheTVDB for a show, TMDB
-// for a film), as numbers or strings. tpdb_poster and tpdb_background name
-// a ThePosterDB asset by id, which is https://theposterdb.com/api/assets/<id>.
+// An entry is for the item match.mapping_id names: its TheTVDB id for a
+// show, its TMDB id for a film. Until MediUX's move to mediux.io the export
+// had no metadata key and no match: the entries were the top-level keys, each
+// the item's provider id itself, and the links were
+// https://api.mediux.pro/assets/<uuid>. Both shapes are read, and a link to
+// an address MediUX retired is kept as the one it serves now
+// (metadata.MediUXAssetURL).
+//
+// url_logo is the item's logo. tpdb_poster and tpdb_background name a
+// ThePosterDB asset by id, which is https://theposterdb.com/api/assets/<id>.
+// url_square_art is not read: no image type here is square art.
 package imageset
 
 import (
@@ -45,6 +60,7 @@ import (
 	"sigs.k8s.io/yaml"
 
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
+	"github.com/mediactl/clustarr/pkg/metadata"
 )
 
 // ErrNoEntries is a set that names no item.
@@ -52,9 +68,10 @@ var ErrNoEntries = errors.New("imageset: no entries")
 
 // Entry is one item's images in a set.
 type Entry struct {
-	// ID is the top-level key: the item's provider id as written.
+	// ID is the item's provider id as written: match.mapping_id where the
+	// entry has one, else the entry's key.
 	ID string
-	// Artwork is the item's own poster and background.
+	// Artwork is the item's own poster, background and logo.
 	Artwork []catalogv1.ArtworkOverride
 	// SeasonArtwork is the seasons' posters and backgrounds and the
 	// episodes' thumbnails, in season then episode order.
@@ -86,6 +103,11 @@ type rawImages struct {
 	TPDBBackground text `json:"tpdb_background"`
 }
 
+// rawMatch is how a Kometa metadata entry names its item.
+type rawMatch struct {
+	MappingID text `json:"mapping_id"`
+}
+
 type rawEpisode struct {
 	rawImages
 }
@@ -97,24 +119,51 @@ type rawSeason struct {
 
 type rawEntry struct {
 	rawImages
+	// URLLogo is the item's logo; a season or an episode has none.
+	URLLogo text                 `json:"url_logo"`
+	Match   rawMatch             `json:"match"`
 	Seasons map[string]rawSeason `json:"seasons"`
+}
+
+// entries are the document's entries by key: those under its metadata key
+// when it has one, as a Kometa metadata file does, else its top-level keys.
+func entries(doc string) (map[string]rawEntry, error) {
+	var file struct {
+		Metadata map[string]rawEntry `json:"metadata"`
+	}
+	// A document whose metadata is not a map of entries is not a metadata
+	// file, and is read as the older shape, which says what is wrong.
+	if err := yaml.Unmarshal([]byte(doc), &file); err == nil && len(file.Metadata) > 0 {
+		return file.Metadata, nil
+	}
+	var raw map[string]rawEntry
+	if err := yaml.Unmarshal([]byte(doc), &raw); err != nil {
+		return nil, err
+	}
+	return raw, nil
 }
 
 // Parse reads a set's YAML. An entry with no image at all is left out; a
 // set with none is ErrNoEntries. Entries come back sorted by id.
 func Parse(text string) ([]Entry, error) {
-	var raw map[string]rawEntry
-	if err := yaml.Unmarshal([]byte(text), &raw); err != nil {
+	raw, err := entries(text)
+	if err != nil {
 		return nil, fmt.Errorf("imageset: %w", err)
 	}
 	var out []Entry
 	for id, re := range raw {
 		e := Entry{ID: strings.TrimSpace(id)}
+		if mapped := strings.TrimSpace(string(re.Match.MappingID)); mapped != "" {
+			e.ID = mapped
+		}
 		if u := re.poster(); u != "" {
 			e.Artwork = append(e.Artwork, catalogv1.ArtworkOverride{Type: catalogv1.ImageTypePoster, URL: u})
 		}
 		if u := re.background(); u != "" {
 			e.Artwork = append(e.Artwork, catalogv1.ArtworkOverride{Type: catalogv1.ImageTypeFanart, URL: u})
+		}
+		if u := pick(string(re.URLLogo), ""); u != "" {
+			e.Artwork = append(e.Artwork, catalogv1.ArtworkOverride{Type: catalogv1.ImageTypeLogo, URL: u})
 		}
 		for _, sn := range sortedKeys(re.Seasons) {
 			season, err := number(sn)
@@ -169,9 +218,11 @@ func (r rawImages) background() string {
 	return pick(string(r.URLBackground), string(r.TPDBBackground))
 }
 
-// pick is url when given, else ThePosterDB's asset URL for id, else "".
+// pick is url when given, as MediUX serves it now where it names an asset
+// at an address MediUX retired, else ThePosterDB's asset URL for id, else "".
 func pick(url, tpdbID string) string {
 	if u := strings.TrimSpace(url); u != "" {
+		u, _ = metadata.MediUXAssetURL(u)
 		return u
 	}
 	if id := strings.TrimSpace(tpdbID); id != "" {

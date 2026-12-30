@@ -62,11 +62,13 @@ func (s *Server) handleImageSet(w http.ResponseWriter, r *http.Request) {
 }
 
 // setURLRE is a MediUX set's page, as the dialog accepts it beside a bare
-// id: https://mediux.pro/sets/<id>, the page the item page links, or
-// https://mediux.io/<kind>-set/<id>, AURA's shape, which the item page
-// linked until 2026-11-04 and which still turns up pasted though mediux.io
-// no longer serves it.
-var setURLRE = regexp.MustCompile(`^(?:https?://)?(?:www\.)?(?:mediux\.pro/sets|mediux\.io/(?:show|movie|collection)-set)/([0-9]+)/?(?:[?#].*)?$`)
+// id: https://mediux.io/sets/<id>, the page the item page links, or one of
+// the shapes it had before and that still turn up pasted:
+// https://mediux.pro/sets/<id> (until MediUX's move to mediux.io, seen
+// 2026-12-30) and https://mediux.io/<kind>-set/<id> (AURA's, until
+// 2026-11-04), which is also the path of the set's YAML export on
+// api.mediux.io, with .yaml.
+var setURLRE = regexp.MustCompile(`^(?:https?://)?(?:www\.)?(?:mediux\.(?:io|pro)/sets|(?:api\.)?mediux\.io/(?:show|movie|collection)-set)/([0-9]+)(?:\.yaml)?/?(?:[?#].*)?$`)
 
 // ParseSetID reads a MediUX set id from s: the id itself, or the set's page
 // URL; "" for an empty s. Anything else is an error.

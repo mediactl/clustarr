@@ -28,6 +28,7 @@ import (
 	"image/color"
 	"image/jpeg"
 	"image/png"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -578,4 +579,39 @@ func TestFetchOneWaitingForASlotHonoursTheContext(t *testing.T) {
 		catalogartwork.Source{URL: url, Kind: catalogv1alpha1.ArtworkSourceProvider})
 	require.ErrorIs(t, err, context.DeadlineExceeded)
 	assert.Zero(t, fx.srv.hitsFor("/poster.png"), "no request while every slot is held")
+}
+
+// roundTrip answers every request itself, so a test can see which address
+// a fetch asked without that host existing.
+type roundTrip func(*http.Request) (*http.Response, error)
+
+func (f roundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+// MediUX moved to mediux.io on new addresses and kept its assets' ids
+// (2026-12-30): an item whose source is a link to a host it retired has the
+// image fetched from the one that serves it now, and keeps the source it
+// had, so nothing that is stored is fetched again for the change.
+func TestFetchOneAsksMediUXsImageHostForALinkToARetiredOne(t *testing.T) {
+	fx := newFixture(t)
+	body := jpegBytes(t, 4, 6)
+	var asked []string
+	fx.f.HTTP = &http.Client{Transport: roundTrip(func(r *http.Request) (*http.Response, error) {
+		asked = append(asked, r.URL.String())
+		if r.URL.Host != "img.mediux.io" {
+			return nil, errors.New("no such host")
+		}
+		return &http.Response{
+			StatusCode: http.StatusOK, Header: http.Header{"Content-Type": {"image/jpeg"}},
+			Body: io.NopCloser(bytes.NewReader(body)), Request: r,
+		}, nil
+	})}
+	const stored = "https://images.mediux.io/assets/ea39f814-5cc8-4f3b-91dc-891e4c681cf3?v=20261016195509&key=jpg"
+	require.NoError(t, fx.f.FetchOne(fx.ctx, fx.ref, catalogv1alpha1.ImageTypePoster,
+		catalogartwork.Source{URL: stored, Kind: catalogv1alpha1.ArtworkSourceCustom}))
+	assert.Equal(t, []string{"https://img.mediux.io/assets/jpg/ea39f814-5cc8-4f3b-91dc-891e4c681cf3.jpg"}, asked)
+
+	info, err := fx.store.Info(fx.ctx, fx.key(catalogv1alpha1.ImageTypePoster))
+	require.NoError(t, err)
+	assert.Equal(t, digestOf(body), info.Digest)
+	assert.Equal(t, stored, info.Headers[artwork.HeaderSourceURL], "the source the item names, which the plan compares")
 }

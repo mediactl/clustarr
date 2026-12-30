@@ -19,6 +19,9 @@ package metadata
 
 import (
 	"context"
+	"net/url"
+	"regexp"
+	"strings"
 	"time"
 
 	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
@@ -91,15 +94,62 @@ type ImageSet struct {
 	Sets   []ImageSetSource
 }
 
-// MediUXSetURL is a set's page on MediUX, https://mediux.pro/sets/<id>, the
-// same path for a show, movie or collection set. It lives here, not in the
-// mediux client, so the ui can build an item page's link from the set id
-// without linking the client (test/guards' R6: cmd/ui links no provider
-// client). Until 2026-11-04 the stored link was AURA's
-// https://mediux.io/<kind>-set/<id>, which mediux.io no longer serves, so a
-// reader builds the link from the id rather than trusting a stored one.
+// MediUXSetURL is a set's page on MediUX, https://mediux.io/sets/<id>, the
+// same path for a show, movie or collection set (AURA's SetPageURL, read
+// 2026-12-30). It lives here, not in the mediux client, so the ui can build
+// an item page's link from the set id without linking the client
+// (test/guards' R6: cmd/ui links no provider client). The page has moved
+// twice: AURA's https://mediux.io/<kind>-set/<id> until 2026-11-04, then
+// https://mediux.pro/sets/<id>, which since MediUX's move to mediux.io
+// redirects to the site's front page (checked 2026-12-30). So a reader
+// builds the link from the id rather than trusting a stored one.
 func MediUXSetURL(id string) string {
-	return "https://mediux.pro/sets/" + id
+	return "https://mediux.io/sets/" + id
+}
+
+// MediUXImageHost is the host MediUX serves every image from since its
+// move to mediux.io (docs.mediux.io/api/guides/image-urls, read
+// 2026-12-30): images.mediux.io, which the provider's chosen sets linked,
+// no longer resolves, and api.mediux.pro, which the YAML export linked,
+// answers 502.
+const MediUXImageHost = "img.mediux.io"
+
+// mediuxAsset is the path an asset had on the two hosts MediUX retired,
+// /assets/<id>, the id a UUID that the move kept.
+var mediuxAsset = regexp.MustCompile(`^/assets/([0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12})/?$`)
+
+// MediUXAssetURL is where the MediUX image raw names is served now, and
+// whether raw named one at an address that is not: a link to
+// images.mediux.io/assets/<id> or api.mediux.pro/assets/<id>, whatever its
+// query, or that path on the new host (what changing only the host name
+// gives, which the new host refuses), is the asset's JPG copy,
+// https://img.mediux.io/assets/jpg/<id>.jpg. Any other URL is returned as
+// it was, with false.
+//
+// The JPG copy is the one rendition whose address needs nothing but the id:
+// an original's has its file extension, which only the API tells
+// (https://img.mediux.io/assets/original/<id>.<extension>). It is what the
+// old links' key=jpg asked for; a link that asked for the original gets the
+// copy too, which is what MediUX's own YAML export links now.
+//
+// Links are not rewritten where they are stored: every reader that fetches
+// one (the artwork fetcher, the ui's image proxy) asks this first, so a
+// link kept in a spec, a status or a URL Plex stored keeps working.
+func MediUXAssetURL(raw string) (string, bool) {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") {
+		return raw, false
+	}
+	switch strings.ToLower(u.Hostname()) {
+	case "images.mediux.io", "api.mediux.pro", MediUXImageHost:
+	default:
+		return raw, false
+	}
+	m := mediuxAsset.FindStringSubmatch(u.Path)
+	if m == nil {
+		return raw, false
+	}
+	return "https://" + MediUXImageHost + "/assets/jpg/" + strings.ToLower(m[1]) + ".jpg", true
 }
 
 // ImageSetProvider composes an item's images from its image sets

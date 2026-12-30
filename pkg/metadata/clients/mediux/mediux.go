@@ -21,6 +21,15 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 // use it, recorded live on 2026-10-22 with the shared testing token
 // (test/data/metadata/mediux).
 //
+// 2026-12-30: MediUX has retired this API. It moved to mediux.io with a
+// REST API of its own (https://api.mediux.io, docs.mediux.io/api, read
+// anonymously) and an image host (https://img.mediux.io);
+// images.mediux.io no longer resolves and api.mediux.pro answers 502, so
+// every request this client makes fails until it is ported to the new API.
+// What still holds of the notes below is a file's id: the move kept it, and
+// metadata.MediUXAssetURL turns a link this client built into the address
+// the image has now, wherever one is fetched.
+//
 //   - The endpoint is <BaseURL>/graphql with a personal bearer token;
 //     https://images.mediux.io takes the shared token, https://api.mediux.pro
 //     answers "Invalid user credentials." to it.
@@ -670,11 +679,10 @@ type Policy struct {
 	Episodes map[int32]int32
 }
 
-// SetURL is a set's page on MediUX, https://mediux.pro/sets/<id>, the
-// same path for a show, movie or collection set. Until 2026-11-04 it was
-// AURA's https://mediux.io/<kind>-set/<id>; mediux.io answers a Cloudflare
-// tunnel error now (owner, 2026-11-04), so every stored link of that shape
-// is dead, and the item page derives its link from the id (ui.imageSetNote)
+// SetURL is a set's page on MediUX, https://mediux.io/sets/<id>, the same
+// path for a show, movie or collection set. The page has moved twice
+// (metadata.MediUXSetURL has the history), so every stored link may be
+// dead, and the item page derives its link from the id (ui.imageSetNote)
 // rather than trusting a stored one. The shape is metadata.MediUXSetURL's,
 // which the ui reads without linking this client.
 func SetURL(id string) string {

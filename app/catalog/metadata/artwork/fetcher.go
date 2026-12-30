@@ -501,8 +501,16 @@ func (f *Fetcher) fetchTitled(ctx context.Context, key string, ref catalogartwor
 // what the caller stores or draws is then that rendition, never the image
 // at raw.
 func (f *Fetcher) fetchImage(ctx context.Context, raw string) ([]byte, image.Config, string, error) {
+	if !catalogartwork.Fetchable(raw) {
+		return nil, image.Config{}, "", errors.New("not an absolute http(s) URL")
+	}
+	// A MediUX image at an address MediUX retired (2026-12-30:
+	// images.mediux.io no longer resolves, api.mediux.pro answers 502) is
+	// fetched from the host that serves it now. The source an item keeps is
+	// not rewritten, so nothing that is stored is fetched again for it.
+	raw, _ = pkgmetadata.MediUXAssetURL(raw)
 	u, err := url.Parse(raw)
-	if err != nil || !catalogartwork.Fetchable(raw) {
+	if err != nil {
 		return nil, image.Config{}, "", errors.New("not an absolute http(s) URL")
 	}
 	// at is where the body came from: u, or its PNG rendition.

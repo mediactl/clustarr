@@ -77,15 +77,15 @@ templ imageSetSheet(d Detail, trigger templ.Component) {
 			<h3 data-sheet-group-header>Image Set</h3>
 			<div data-sheet-group>
 				@textarea.Textarea(textarea.Props{ID: "imageset-yaml-" + name, Name: "yaml", Rows: 10,
-					Placeholder: "384541:\n  url_poster: https://api.mediux.pro/assets/…\n  seasons:\n    1:\n      url_poster: …\n      episodes:\n        1:\n          url_poster: …",
+					Placeholder: "metadata:\n  show-105248-set-41471:\n    match:\n      mapping_id: 384541\n    url_poster: https://img.mediux.io/assets/jpg/….jpg\n    url_logo: …\n    seasons:\n      1:\n        url_poster: …\n        episodes:\n          1:\n            url_poster: …",
 					Class:       "font-mono text-xs"})
 			</div>
 			<p data-sheet-note>
-				A set from MediUX or ThePosterDB, as Kometa image-files YAML. Its poster and background replace the item's;
+				A set from MediUX or ThePosterDB, as Kometa image-files YAML. Its poster, background and logo replace the item's;
 				if d.Item.Kind == mediakind.Series {
 					each season's poster and each episode's thumbnail replace theirs;
 				}
-				images on other hosts than api.mediux.pro and theposterdb.com are not shown.
+				images on other hosts than img.mediux.io and theposterdb.com are not shown.
 			</p>
 			<h3 data-sheet-group-header>MediUX</h3>
 			<div data-sheet-group data-imageset-policy-form>
@@ -100,7 +100,7 @@ templ imageSetSheet(d Detail, trigger templ.Component) {
 						Pinned Set
 					}
 					@input.Input(input.Props{ID: "imageset-pin-" + name, Name: "set", Value: d.ImageSetPinned,
-						Placeholder: "41471 or https://mediux.pro/sets/41471", Attributes: templ.Attributes{"data-imageset-pin": true}})
+						Placeholder: "41471 or https://mediux.io/sets/41471", Attributes: templ.Attributes{"data-imageset-pin": true}})
 				}
 			</div>
 			<p data-sheet-note>A pasted set always wins over MediUX's choice.</p>

@@ -33,6 +33,7 @@ import (
 
 	lru "github.com/hashicorp/golang-lru/v2"
 
+	"github.com/mediactl/clustarr/pkg/metadata"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
 )
 
@@ -50,9 +51,12 @@ const (
 // searchArtHosts are the only hosts /art/search fetches from: the image
 // hosts of the providers Add New searches -- TMDB, TVDB, MusicBrainz's
 // Cover Art Archive and Open Library -- the image-set hosts a Series'
-// spec.seasonArtwork or status.imageSet names: MediUX's two asset hosts
-// (api.mediux.pro, which the YAML export links; images.mediux.io, which
-// the mediux provider's chosen sets link, spec 2026-10-22) and ThePosterDB
+// spec.seasonArtwork or status.imageSet names: MediUX's image host
+// (img.mediux.io) and the two it retired when it moved to mediux.io, which
+// a link signed or stored before the move still names and which is fetched
+// from the new host (api.mediux.pro, which the YAML export linked;
+// images.mediux.io, which the mediux provider's chosen sets linked, spec
+// 2026-10-22; metadata.MediUXAssetURL) and ThePosterDB
 // (docs/superpowers/specs/2026-10-21-image-sets-design.md) -- and the hosts
 // the music and audiobook roots' `sourced` match results name
 // (2026-11-10 design §7.4): fanart.tv's asset host, where an artist's
@@ -73,6 +77,7 @@ var searchArtHosts = map[string]bool{
 	"covers.openlibrary.org":  true,
 	"api.mediux.pro":          true,
 	"images.mediux.io":        true,
+	metadata.MediUXImageHost:  true,
 	"theposterdb.com":         true,
 	"assets.fanart.tv":        true,
 	"m.media-amazon.com":      true,
@@ -190,7 +195,12 @@ func (a *searchArt) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *searchArt) fetch(ctx context.Context, src string) (cachedArt, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, src, nil)
+	// A MediUX image at an address MediUX retired is asked of the host that
+	// serves it now. src stays what was signed: Plex keeps the URLs the
+	// provider handed it, and a season's poster signed before the move must
+	// go on answering.
+	at, _ := metadata.MediUXAssetURL(src)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, at, nil)
 	if err != nil {
 		return cachedArt{}, err
 	}

@@ -225,11 +225,10 @@ func imageSetNote(pasted bool, set *pb.ImageSetStatus) *views.ImageSetNote {
 
 // imageSetHref is the set's page. A mediux set's is built from its id
 // (metadata.MediUXSetURL; the ui links no provider client, test/guards' R6),
-// never read from the item's own record of it: until 2026-11-04
-// the agent recorded AURA's https://mediux.io/<kind>-set/<id>, which
-// mediux.io no longer serves (a Cloudflare tunnel error; owner), and an
-// item keeps that link until the stage next reconsiders it. Any other
-// provider's link is the stored one.
+// never read from the item's own record of it: the page has moved twice
+// (2026-11-04 and 2026-12-30), and an item keeps the link the agent
+// recorded until the stage next reconsiders it. Any other provider's link
+// is the stored one.
 func imageSetHref(set *pb.ImageSetStatus) string {
 	if set.GetProvider() == "mediux" || set.GetProvider() == "" {
 		return metadata.MediUXSetURL(set.GetSetId())

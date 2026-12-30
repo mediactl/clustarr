@@ -268,12 +268,12 @@ func imageSetSheet(d Detail, trigger templ.Component) templ.Component {
 				return templ_7745c5c3_Err
 			}
 			templ_7745c5c3_Err = textarea.Textarea(textarea.Props{ID: "imageset-yaml-" + name, Name: "yaml", Rows: 10,
-				Placeholder: "384541:\n  url_poster: https://api.mediux.pro/assets/…\n  seasons:\n    1:\n      url_poster: …\n      episodes:\n        1:\n          url_poster: …",
+				Placeholder: "metadata:\n  show-105248-set-41471:\n    match:\n      mapping_id: 384541\n    url_poster: https://img.mediux.io/assets/jpg/….jpg\n    url_logo: …\n    seasons:\n      1:\n        url_poster: …\n        episodes:\n          1:\n            url_poster: …",
 				Class:       "font-mono text-xs"}).Render(ctx, templ_7745c5c3_Buffer)
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 7, "</div><p data-sheet-note>A set from MediUX or ThePosterDB, as Kometa image-files YAML. Its poster and background replace the item's; ")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 7, "</div><p data-sheet-note>A set from MediUX or ThePosterDB, as Kometa image-files YAML. Its poster, background and logo replace the item's; ")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
@@ -283,7 +283,7 @@ func imageSetSheet(d Detail, trigger templ.Component) templ.Component {
 					return templ_7745c5c3_Err
 				}
 			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 9, "images on other hosts than api.mediux.pro and theposterdb.com are not shown.</p><h3 data-sheet-group-header>MediUX</h3><div data-sheet-group data-imageset-policy-form>")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 9, "images on other hosts than img.mediux.io and theposterdb.com are not shown.</p><h3 data-sheet-group-header>MediUX</h3><div data-sheet-group data-imageset-policy-form>")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
@@ -366,7 +366,7 @@ func imageSetSheet(d Detail, trigger templ.Component) templ.Component {
 					return templ_7745c5c3_Err
 				}
 				templ_7745c5c3_Err = input.Input(input.Props{ID: "imageset-pin-" + name, Name: "set", Value: d.ImageSetPinned,
-					Placeholder: "41471 or https://mediux.pro/sets/41471", Attributes: templ.Attributes{"data-imageset-pin": true}}).Render(ctx, templ_7745c5c3_Buffer)
+					Placeholder: "41471 or https://mediux.io/sets/41471", Attributes: templ.Attributes{"data-imageset-pin": true}}).Render(ctx, templ_7745c5c3_Buffer)
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}

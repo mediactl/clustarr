@@ -19,6 +19,8 @@ package ui
 
 import (
 	"bytes"
+	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -226,4 +228,40 @@ func TestSearchArtSandboxesWhatItServes(t *testing.T) {
 	require.Contains(t, csp, "sandbox")
 	require.Contains(t, csp, "default-src 'none'")
 	require.Equal(t, "nosniff", rec.Header().Get("X-Content-Type-Options"))
+}
+
+type roundTrip func(*http.Request) (*http.Response, error)
+
+func (f roundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+// A season's poster from a MediUX set is fetched when Plex asks for it,
+// from the URL the provider signed and Plex stored. MediUX moved to
+// mediux.io on new addresses (2026-12-30): a URL signed for a host it
+// retired still answers, with the image from the host that serves it now.
+func TestSearchArtServesAMediUXImageSignedBeforeItsMove(t *testing.T) {
+	jpg := []byte("\xff\xd8\xff\xe0fake")
+	var asked []string
+	a := newSearchArt(nil)
+	a.client = &http.Client{CheckRedirect: a.checkRedirect, Transport: roundTrip(func(r *http.Request) (*http.Response, error) {
+		asked = append(asked, r.URL.String())
+		if r.URL.Host != "img.mediux.io" {
+			return nil, errors.New("no such host")
+		}
+		return &http.Response{
+			StatusCode: http.StatusOK, Header: http.Header{"Content-Type": {"image/jpeg"}},
+			Body: io.NopCloser(bytes.NewReader(jpg)), Request: r,
+		}, nil
+	})}
+	const now = "https://img.mediux.io/assets/jpg/aac49b70-9c8e-4eab-838b-4e6e1ead8cc3.jpg"
+	for _, signed := range []string{
+		"https://images.mediux.io/assets/aac49b70-9c8e-4eab-838b-4e6e1ead8cc3?v=20261016195509&key=jpg",
+		"https://api.mediux.pro/assets/aac49b70-9c8e-4eab-838b-4e6e1ead8cc3",
+		now,
+	} {
+		asked = nil
+		rec := serveSearchArt(a, a.URL(signed))
+		require.Equal(t, http.StatusOK, rec.Code, signed)
+		require.Equal(t, jpg, rec.Body.Bytes(), signed)
+		require.Equal(t, []string{now}, asked, signed)
+	}
 }
