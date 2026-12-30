@@ -41,6 +41,9 @@ type Lookup interface {
 	ShowTMDB(ctx context.Context, tvdbID string) (string, error)
 	ShowSets(ctx context.Context, tmdbID string) (*mediux.Show, error)
 	MovieSets(ctx context.Context, tmdbID string) (*mediux.Movie, error)
+	// CollectionSets is a collection's list of sets, by MediUX's id of
+	// the collection (a film's CollectionID).
+	CollectionSets(ctx context.Context, id string) (*mediux.Collection, error)
 }
 
 var _ Lookup = (*mediuxcache.Cache)(nil)
@@ -155,7 +158,9 @@ func (s *Source) movie(ctx context.Context, q metadata.ImageSetQuery) (*metadata
 		case err != nil:
 			return nil, err
 		default:
-			m = got
+			if m, err = s.ranked(ctx, got); err != nil {
+				return nil, err
+			}
 		}
 	} else if q.SetID == "" {
 		return nil, fmt.Errorf("mediux: a movie needs a TMDB id: %w", metadata.ErrNotFound)
@@ -184,6 +189,25 @@ func (s *Source) movie(ctx context.Context, q metadata.ImageSetQuery) (*metadata
 	return s.answer(c, lost), nil
 }
 
+// ranked is m with its collection sets as the collection's list has them:
+// a film's own routes say whose each of those images is, and the list how
+// often each set was taken, which is what ranks them. The list is one
+// request for every film of the collection (the cache keeps it); a
+// collection MediUX has no list for leaves the sets as they came.
+func (s *Source) ranked(ctx context.Context, m *mediux.Movie) (*mediux.Movie, error) {
+	if m == nil || m.CollectionID == "" || len(m.CollectionSets) == 0 {
+		return m, nil
+	}
+	col, err := s.Lookup.CollectionSets(ctx, m.CollectionID)
+	switch {
+	case errors.Is(err, metadata.ErrNotFound):
+		return m, nil
+	case err != nil:
+		return nil, err
+	}
+	return m.WithCollection(col), nil
+}
+
 // answer is a composition as the provider's answer; lost is a pin MediUX
 // did not find, which the reason names.
 func (s *Source) answer(c *mediux.Composition, lost string) *metadata.ImageSet {
@@ -192,12 +216,14 @@ func (s *Source) answer(c *mediux.Composition, lost string) *metadata.ImageSet {
 		URL: mediux.SetURL(c.Anchor.ID), UpdatedAt: c.Anchor.Updated, Reason: c.Reason + lostNote(lost),
 	}
 	for _, p := range c.Picks {
-		img := metadata.ImageSetImage{URL: s.Client.ImageURL(p.File), SetID: p.Set, Season: p.Slot.Season, Episode: p.Slot.Episode}
+		img := metadata.ImageSetImage{URL: s.Client.ImageURL(p.File, p.Slot.Kind), SetID: p.Set, Season: p.Slot.Season, Episode: p.Slot.Episode}
 		switch p.Slot.Kind {
 		case mediux.SlotPoster:
 			img.Type, img.Scope = string(catalogv1.ImageTypePoster), metadata.ImageScopeItem
 		case mediux.SlotBackdrop:
 			img.Type, img.Scope = string(catalogv1.ImageTypeFanart), metadata.ImageScopeItem
+		case mediux.SlotLogo:
+			img.Type, img.Scope = string(catalogv1.ImageTypeLogo), metadata.ImageScopeItem
 		case mediux.SlotSeasonPoster:
 			img.Type, img.Scope = string(catalogv1.ImageTypePoster), metadata.ImageScopeSeason
 		case mediux.SlotTitlecard:

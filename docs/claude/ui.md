@@ -2238,14 +2238,92 @@ GraphQL endpoint is gone. What was done:
   `test/data/imageset`; neither has a logo, and none was found to record.
 - **The item page links `mediux.io/sets/<id>`**, and the pin field takes
   that, the two older pages and the export's own URL.
-- **Not done: the provider's client** (`pkg/metadata/clients/mediux`) still
-  speaks the retired GraphQL API, so the automatic choice of sets fails for
-  every item until it is ported to the REST API (lookup by external id,
-  `/shows/<id>/sets`, `/show-set/<id>`, the indexes in place of
-  `content_ids`); what an item was given before the move stays in
-  `status.imageSet` and its images answer through the rewrite. "MediUX has
-  no logos" above is no longer true of the new API (slots `logo`,
-  `squareArt`), which the port should take up.
+- The provider's client was ported the same day: the next record.
+
+**The mediux provider speaks MediUX's REST API (2026-12-30; owner:
+"Investigate and fix the mediux api usage"). Built and proven against the
+live API from a workstation; not rolled.** What was wrong: the client spoke
+the Directus GraphQL endpoint, which went with the move. On talos the
+provider has been not Ready since 2026-12-07T15:37Z (`POST
+https://images.mediux.io/graphql`: no such host) and no item's
+`status.imageSet.checkedAt` is later than that day; 286 of 981 series and
+643 of 1,494 movies keep the set they had. What the record of 2026-10-22
+above says that no longer holds: the token, the `content_ids` list,
+`popularity`, `mediux.ErrQuery` and "MediUX has no logos".
+
+- **The API** (docs.mediux.io/api; `https://docs.mediux.io/llms-full.txt`
+  is the whole of it as text): every route an anonymous `GET` with no query
+  string, the answer under `data`, a failure as `{"data":null,"error":{code,
+  message}}`. The client sends no credentials: a `secretRef` on the provider
+  is accepted and not read, the settings form no longer asks for a token, and
+  `mediux.ErrNoToken` is gone.
+- **A title is looked up by its provider id, never assumed.**
+  `/shows/tvdb/<id>`, `/shows/tmdb/<id>` and `/movies/tmdb/<id>` answer 302
+  to the title's own route (`/shows/<MediUX id>`), or 404, which is the whole
+  of "MediUX has nothing for this item" and is kept a day. MediUX's id
+  equalled the TMDB id in every probe, and its documentation still calls it
+  MediUX's own, so the client reads it from the answer. The `content_ids`
+  list is not replaced: the indexes (`/shows`, 34 chunks; `/movies`, 186)
+  would be 220 requests a day for what one lookup per item answers.
+- **What an item costs.** A series: the lookup, `/shows/<id>/sets` (heads
+  only: id, title, creator, `downloadCount`), `/shows/<id>/assets` (every
+  poster, backdrop and logo with the set it belongs to) and
+  `/seasons/<id>/assets` once per season (season posters and titlecards), so
+  the count follows the seasons, not the sets. A film: the lookup, its sets
+  and its assets, which carry its images in its collection's sets too, and
+  once per collection `/collections/<id>/sets` (kept a week, shared by the
+  collection's films) for those sets' titles and download counts
+  (`Movie.WithCollection`). A pinned set alone is one request
+  (`/show-set/<id>`, `/movie-set/<id>`). A series found by its TheTVDB id is
+  read twice the first time (the id, then its sets); the mapping is kept for
+  good.
+- **Ranking.** The popularity rank went with the old API: a set's
+  `downloadCount` breaks the ties it broke. An image's language is a code
+  (`en`), so the provider's `spec.language` is the policy's default as it
+  stands, and `spec.mediux.languages` takes a code or, as before, the
+  language's English name (`sameLanguage`).
+- **A set's logo is the item's logo** (slot `logo`, `ImageTypeLogo` in
+  `status.imageSet.artwork`, below the owner's `spec.artwork`), fetched at
+  its original's address, since MediUX makes a JPG copy of posters and
+  backdrops only. An SVG logo is left out (the fetcher renders SVG from
+  TMDB's host alone), and so is an image of no set (`"set": null`: a loose
+  upload, nobody's choice). Rare in practice: of eleven titles asked that
+  day one had a logo, and it was of no set. `thumb` and `squareArt` are not
+  read; no image type is either. As with a pasted set's `url_logo`, the
+  logo drawn on a titled poster stays the provider's.
+- **Limits.** MediUX publishes one: the same URL more than five times in ten
+  seconds is a 429 with `Retry-After: 10`. A 429 with no `Retry-After` is
+  the network edge's and is waited out ten minutes (`mediux.RateLimitWait`),
+  which the worker defers the record for. 410 (removed) and 422 (not on
+  MediUX) are `ErrNotFound`. The default is one request a second, burst
+  five (`spec.rateLimit` overrides), one limiter per agent process. A
+  redirect is followed within the API's host only when the client follows
+  it itself; net/http's own following is not narrowed.
+- **The cache's keys are new** (`v2/sets/show/<tmdb>`, `v2/sets/movie/<tmdb>`,
+  `v2/sets/collection/<MediUX id>`; `ids/show/<tvdb>` is unchanged): a set
+  list the retired client wrote would decode into today's types as sets
+  with no images, so it is never read. `clustarr-mediux` has no TTL, so
+  talos's 2,060 old set lists and its `content/all` stay until deleted: at
+  the roll, `nats kv ls clustarr-mediux`, then `nats kv del` every key that
+  begins `sets-2f`, and `content/all` (10 MiB; nothing reads them).
+- **Tests are on what MediUX answered** (`test/data/metadata/mediux`, its
+  README the list; `pkg/metadata/clients/mediux/recorded` serves the files
+  by path, answers the lookups 302 and fails a test whose client sends a
+  query string, another method or an `Authorization` header). Composition,
+  cache, source, the agent's registry and the manager's prober all run on
+  the real client over it.
+- **At the roll** (the worker is the metadata agent's, the probe the
+  manager's, the form the ui's): the provider turns Ready and source S33
+  enqueues every Movie and Series, all of them due since none was checked
+  after 2026-12-07; some 2,500 items at one request a second is hours, not
+  minutes. An item whose set stands gets the same images at their new
+  addresses (`https://img.mediux.io/assets/jpg/<id>.jpg` where the status
+  held `images.mediux.io/assets/<id>?key=jpg`), and a changed source URL is
+  a fetch (`PlanFetch`'s `moved`) and a new address for Plex, so every
+  set-supplied poster and background is fetched once more and every season
+  poster and titlecard is asked for again as Plex refreshes; nothing was
+  added to hold the old text in place (cold turkey). The `mediux` Secret
+  and the provider's `secretRef` can go from the declaration whenever.
 
 A season named by TheTVDB ("Book 1: Water", "Steel Ball Run";
 2026-10-21) is titled by that name in Plex instead of "Season N", and on
@@ -3799,3 +3877,9 @@ relative time still re-sends the grid once a minute; left as it is.
 **A Plex list may follow its Home's managed members (2026-12-30; the Home watchlists design, owner: "Investigate, design and implement a method to properly retrieve managed plex user watchlists for importing in clustarr").** `spec.plex` is no longer empty: `accounts: own|managed` (unset is own, and no default is written into a list that says nothing) and `members`, the managed members read by the Home's name for each, empty for every one. The form's "Plex watchlist" group draws both: "Whose watchlists" ("My own", "My Plex Home's managed members"; its unset choice reads None as every optional choice does) and "Managed members", one per line, drawn only for managed (`Only`). **A hidden field still posts what it held** (settings.js disables only a hidden section's required inputs), and the CRD refuses names without managed, so a list turned back to its own account was refused with the names it had: `shapeImportListProvider` drops `plex.members` unless accounts is managed (`TestAPlexListKeepsItsMembersOnlyWhileItFollowsManagedMembers`; found in the browser, 2026-12-30). Checked in a browser on the preview rig: a new list saved `{accounts: managed, members: [...]}`, an edit to "My own" saved `{accounts: own}`, and None saved `{}`. What the list does is the import agent's (`pkg/importlist/plex.Home`): it reads nothing through the ui.
 
 **Member PINs and Requested By (2026-12-30; owner: "Build it").** A list of a Plex Home's managed members takes each PIN-protected member's PIN in its own Secret under `pins`: the form's Credentials group gains **Member PINs**, a password field like the token's, drawn only for provider Plex with "Whose watchlists" on managed members (`and(whenProvider("plex"), when("plex.accounts", "managed"))`), its help giving the form (`Robin: 1234`, commas between). An item such a list added says who asked: `views.Detail.RequestedBy` from the data service's `source.requested_by`, a row **Requested By** in the page's Information for a film and a show (`data-fact="requested-by"`), absent when nobody is named (`TestAnItemAHomeListAddedSaysWhoAsked`). Checked in a browser on the preview rig: the row on a film and a show, none on a film another list added; the PINs field hidden until both choices are made, hidden again on "My own", and a save writing `pins` into the list's Secret.
+
+**The owner's row, profile images and Change Image (2026-12-30; owner: "Managed users should be listed under the owner account in the UI", "Managed users and the logged in user should display the profile image and allow updates to the profile images").** The Users page's list opens with the Plex server's owner, once the manager has read who that is (`PlexSharing` `status.ownerID`, with the new `status.ownerTitle` and `status.ownerThumb` from plex.tv's `GET /api/v2/user`), on a platter of its own with the managed members of the owner's Plex Home under it, each row starting where the owner's name does (`[data-user-member]`): a member a PlexUser declares and one none does alike. A managed member is a Home member plex.tv reports with an id, no username and no email (`ui.managedMember`, the data service's `ManagedMember`); a Home member with an account of their own stays in the list below, with everyone else. Before the owner is read there is no owner's row and the lists are as they were. Every row and the account page's first row show the account's image over its initial's tile (`views.avatar`, `[data-avatar]`, round): the tile shows until the image loads and stays when there is none. The image is `/art/search` of the address the manager read, so the browser loads no plex.tv address (ADR-0011); the proxy's allowlist gained `plex.tv` and `assets.plex.tv` (an avatar is `https://plex.tv/users/<id>/avatar?c=<time>`, which redirects to a drawn initial at `plex.tv/avatars/` or to the account's own image at `assets.plex.tv`, seen 2026-12-30).
+
+Change Image (`views.changeImage`: a label dressed as a button around a file input, posted by htmx on `change` as multipart, `POST /plex/users/avatar`) is on the owner's row and a declared managed member's, and the account page has a plain form for it (`POST /settings/account/avatar`, the owner only). Those two are the only images the owner's token can set at plex.tv, and the owner's is the only token kept: a friend's, and a Home member's with their own account, is shown and the page points them at plex.tv. The ui makes the upload the square PNG Plex Web sends (`ui/avatar.go` `squareAvatar`: the centre square, upright by the JPEG's EXIF orientation, at most 1024 a side; a source over 32 megapixels or 24 MB is refused) and asks `PlexSharingService.SetPlexAvatar`, the first ui write that is neither a spec patch nor a create: it writes no object. The data service resolves a PlexUser to the member's plex.tv id from its status and refuses any that is no managed member; the manager's Plex users reconciler sends `PUT /api/v2/user` as multipart (`avatar`, and `userId` for a member; read from Plex Web 4.163.0's bundle) and asks for its pass out of turn (`Reconciler.Again`, a channel source), so the new address is in the statuses in seconds, not at the next five-minute turn. On a replica that does not hold the lease the ask is dropped and the turn's pass answers. The upload's answer waits up to 8 s for that address (`avatarWait`) so the page it redraws shows the new image.
+
+Deploy order: `status.ownerTitle` and `status.ownerThumb` are in the PlexSharing CRD, and a status apply that names a field the installed CRD lacks is refused whole, so the CRD is applied before the manager is rolled. Not proven: an upload against plex.tv itself (every test is against `sharingtest`'s fake, which reads the form as a server does; the request's shape is Plex Web's own), so whether plex.tv changes the `c=` of an avatar's address on a new image is an inference from its being the account's update time; if it does not, the ui shows the old image for up to an hour (the proxy's cache and `max-age`). No crop chooser: the centre square is used.

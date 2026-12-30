@@ -52,7 +52,7 @@ type ImageSetStatusApplyConfiguration struct {
 	// Message is why the last check failed, when it did; the images of the
 	// check before stand.
 	Message *string `json:"message,omitempty"`
-	// Artwork is the item's poster and background from the set, as
+	// Artwork is the item's poster, background and logo from the set, as
 	// spec.artwork would name them.
 	Artwork []ArtworkOverrideApplyConfiguration `json:"artwork,omitempty"`
 	// SeasonArtwork is a series' season posters and episode thumbnails from

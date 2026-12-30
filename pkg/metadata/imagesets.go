@@ -46,7 +46,7 @@ type ImageSetQuery struct {
 
 // Image scopes: what an ImageSetImage is an image of.
 const (
-	ImageScopeItem    = ""        // the item's own poster or background
+	ImageScopeItem    = ""        // the item's own poster, background or logo
 	ImageScopeSeason  = "season"  // a season's poster, specials (0) included
 	ImageScopeEpisode = "episode" // an episode's thumbnail
 )
@@ -55,7 +55,7 @@ const (
 // a season's (Season) or an episode's (Season and Episode), by Scope --
 // a specials poster is season 0's, never the item's.
 type ImageSetImage struct {
-	// Type is the catalog image type: poster, fanart or screenshot.
+	// Type is the catalog image type: poster, fanart, logo or screenshot.
 	Type    string
 	Scope   string
 	Season  int32

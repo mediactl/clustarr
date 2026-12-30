@@ -271,3 +271,34 @@ func TestThePlexProbePingsWithTheToken(t *testing.T) {
 		t.Error("a plex provider without secretRef key token was accepted")
 	}
 }
+
+// A mediux provider is probed by MediUX's /config route and takes no
+// secret: its API has been anonymous since it moved to api.mediux.io
+// (2026-12-30), and a provider that still names the retired API's token
+// Secret is probed without it.
+func TestTheMediuxProbeTakesNoSecret(t *testing.T) {
+	var paths []string
+	var authorization string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		paths, authorization = append(paths, r.URL.Path), r.Header.Get("Authorization")
+		_, _ = w.Write([]byte(`{"data":{"images":{}}}`))
+	}))
+	defer srv.Close()
+	spec := catalogv1alpha1.MetadataProviderSpec{Type: catalogv1alpha1.MetadataProviderMediux, BaseURL: &srv.URL}
+	for name, secret := range map[string]map[string][]byte{
+		"no secret":               nil,
+		"the retired API's token": {catalogv1alpha1.MetadataSecretKeyToken: []byte("tok")},
+	} {
+		paths, authorization = nil, ""
+		p, err := NewProber(spec, secret, srv.Client())
+		if err != nil {
+			t.Fatalf("%s: NewProber: %v", name, err)
+		}
+		if _, err := p.Probe(context.Background()); err != nil {
+			t.Fatalf("%s: Probe: %v", name, err)
+		}
+		if len(paths) != 1 || paths[0] != "/config" || authorization != "" {
+			t.Errorf("%s: probe asked %v with authorization %q, want /config alone and none", name, paths, authorization)
+		}
+	}
+}

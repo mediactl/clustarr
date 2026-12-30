@@ -250,7 +250,7 @@ var kinds = []Kind{
 		Help: "A source of titles, artwork and ratings.",
 		Groups: []Group{
 			{Title: "Provider", Footer: "The type cannot change once created. A new or changed provider is used once the metadata agent restarts.", Paths: []string{"type", "enabled", "priority", "baseURL", "language", "region", "contactUserAgent"}},
-			{Title: "Credentials", When: when("type", "tmdb", "tvdb", "comicvine", "fanart", "mdblist", "omdb", "theintrodb", "hardcover", "metron", "plex", "mediux"), Paths: []string{"secretRef"}},
+			{Title: "Credentials", When: when("type", "tmdb", "tvdb", "comicvine", "fanart", "mdblist", "omdb", "theintrodb", "hardcover", "metron", "plex"), Paths: []string{"secretRef"}},
 			{Title: "MediUX", Help: "How an item's image sets are chosen.", When: when("type", "mediux"), Paths: []string{"mediux.preferredCreators", "mediux.languages", "mediux.quality", "mediux.refresh"}},
 			{Title: "Rate limit", Paths: []string{"rateLimit.requestsPerSecond", "rateLimit.burst", "rateLimit.perDay"}, Advanced: true},
 			{Title: "Cache", Paths: []string{"cacheTTL"}, Advanced: true},
@@ -265,7 +265,7 @@ var kinds = []Kind{
 			{Key: "apiKeySecondary", Label: "Second API key", Help: "Spent once the first key's daily quota is out.", When: when("type", "mdblist")},
 			{Key: "pin", Label: "PIN", Help: "TVDB subscriber PIN, if any.", When: when("type", "tvdb")},
 			{Key: "bearer", Label: "Bearer token", When: when("type", "hardcover", "metron")},
-			{Key: "token", Label: "Token", Help: "A Plex account token, or a MediUX bearer token.", When: when("type", "plex", "mediux")},
+			{Key: "token", Label: "Token", Help: "A Plex account token.", When: when("type", "plex")},
 		}}},
 		// A region and a language are read only by the providers that
 		// localise their answers.

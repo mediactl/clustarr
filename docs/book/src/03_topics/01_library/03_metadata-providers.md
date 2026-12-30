@@ -47,7 +47,7 @@ spec:
 | `omdb` | Ratings only; the type is accepted but not implemented yet | `apiKey` |
 | `theintrodb` | Skip segments per file | none; an optional `apiKey` raises its limits |
 | `plex` | Resolves items to their ids in Plex's own metadata service | `token`, a Plex account token |
-| `mediux` | Chooses an image set for each movie and series | `token`, a MediUX token |
+| `mediux` | Chooses an image set for each movie and series | none |
 | `wikipedia` | Artist and author biographies | none |
 | `listenbrainz` | Similar artists | none |
 
@@ -99,7 +99,7 @@ id. `spec.mediux` is its policy:
 | Field | Meaning |
 | --- | --- |
 | `preferredCreators` | MediUX usernames whose sets win, in order |
-| `languages` | Image languages to prefer, as MediUX names them, in order |
+| `languages` | Image languages to prefer, by code (`en`), in order; the provider's language when unset |
 | `quality` | `optimized` (the default) or `original` |
 | `refresh` | How often an item's choice is reconsidered; 7 days when unset |
 

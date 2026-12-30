@@ -146,13 +146,11 @@ func buildSupplementary(spec catalogv1alpha1.MetadataProviderSpec, secret map[st
 		}
 		return &supplementary{resolver: c, plex: c, ping: c.Ping}, nil
 	case catalogv1alpha1.MetadataProviderMediux:
-		c, err := mediux.New(mediux.Config{
+		// Keyless since MediUX's move to mediux.io (2026-12-30): its public
+		// API is read anonymously, and a secretRef still named is not read.
+		c := mediux.New(mediux.Config{
 			HTTPClient: httpClient, BaseURL: baseURL(spec), Limiter: limiterFor(spec, mediux.DefaultRate, mediux.DefaultBurst), UserAgent: ua,
-			Token: string(secret[catalogv1alpha1.MetadataSecretKeyToken]),
 		})
-		if err != nil {
-			return nil, fmt.Errorf("mediux requires secretRef key %s: %w", catalogv1alpha1.MetadataSecretKeyToken, err)
-		}
 		return &supplementary{ping: c.Ping}, nil
 	case catalogv1alpha1.MetadataProviderOMDb:
 		// Ruling R5 (spec §C.3): the CRD enum member and secretRef shape

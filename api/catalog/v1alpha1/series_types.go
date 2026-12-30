@@ -506,7 +506,7 @@ type SeriesSpec struct {
 	ImageSet ImageSetMode `json:"imageSet,omitempty"`
 
 	// ImageSetID pins the MediUX set the provider applies, by its id
-	// (the number in https://mediux.pro/sets/<id>), instead of the one it
+	// (the number in https://mediux.io/sets/<id>), instead of the one it
 	// would choose; unset chooses.
 	// +optional
 	// +kubebuilder:validation:MaxLength=64

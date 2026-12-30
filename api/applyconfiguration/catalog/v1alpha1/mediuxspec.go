@@ -31,9 +31,11 @@ import (
 type MediuxSpecApplyConfiguration struct {
 	// PreferredCreators are MediUX usernames whose sets win, in order.
 	PreferredCreators []string `json:"preferredCreators,omitempty"`
-	// Languages are the image languages to prefer, as MediUX names them
-	// ("English"), in order; unset prefers the provider's language. A set
-	// whose poster is in one outranks a set whose is not.
+	// Languages are the image languages to prefer, as MediUX names them,
+	// by code ("en"), in order; a language's English name ("English"),
+	// which MediUX named them by until 2026-12, is read as its code. Unset
+	// prefers the provider's language. A set whose poster is in one
+	// outranks a set whose is not.
 	Languages []string `json:"languages,omitempty"`
 	// Quality is the rendering the set's URLs name; optimized when unset.
 	Quality *catalogv1alpha1.ImageQuality `json:"quality,omitempty"`

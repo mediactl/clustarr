@@ -24,6 +24,9 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"golang.org/x/text/language"
+	"golang.org/x/text/language/display"
 )
 
 // Composed sets (owner, 2026-10-27: "find all image types by combining
@@ -40,6 +43,7 @@ type SlotKind string
 const (
 	SlotPoster       SlotKind = "poster"       // the item's own poster
 	SlotBackdrop     SlotKind = "backdrop"     // the item's own background
+	SlotLogo         SlotKind = "logo"         // the item's own logo
 	SlotSeasonPoster SlotKind = "seasonPoster" // a season's poster, specials (0) included
 	SlotTitlecard    SlotKind = "titlecard"    // an episode's thumbnail
 )
@@ -69,10 +73,11 @@ type SetRef struct {
 	Creator string
 	Kind    SetKind
 	Updated time.Time
-	// Popularity is MediUX's rank of the set among the item's sets of its
-	// kind: 1 is the most popular (popularity_global grows with it); nil
-	// when MediUX has not ranked it yet.
-	Popularity *int
+	// Downloads is how often the set was taken, MediUX's downloadCount:
+	// its only measure of a set since its move (2026-12-30), which before
+	// ranked an item's sets (1 the most popular). 0 for a collection set
+	// whose list was not asked for.
+	Downloads int
 }
 
 // SetUse is a set and how many of the item's images it supplied.
@@ -95,8 +100,8 @@ type Composition struct {
 	// Sets are the sets that supplied an image: the anchor first, then by
 	// images supplied.
 	Sets []SetUse
-	// Picks are the images: the poster, the backdrop, the season posters
-	// by season, the titlecards by season and episode.
+	// Picks are the images: the poster, the backdrop, the logo, the season
+	// posters by season, the titlecards by season and episode.
 	Picks  []Pick
 	Reason string
 }
@@ -154,14 +159,24 @@ func (c *candidate) firstCardLanguage(season int32) string {
 	return c.files[best].Language
 }
 
+// item puts a set's own images -- its poster, backdrop and logo -- into c.
+// A logo MediUX holds as an SVG is left out: it has no JPEG copy, and the
+// artwork fetcher reads an SVG only from a host that renders it as a PNG.
+func (c *candidate) item(poster, backdrop, logo *File) {
+	if poster != nil {
+		c.files[Slot{Kind: SlotPoster}] = *poster
+	}
+	if backdrop != nil {
+		c.files[Slot{Kind: SlotBackdrop}] = *backdrop
+	}
+	if logo != nil && !strings.EqualFold(logo.Extension, "svg") {
+		c.files[Slot{Kind: SlotLogo}] = *logo
+	}
+}
+
 func showCandidate(s *ShowSet, order int) *candidate {
-	c := &candidate{ref: SetRef{ID: s.ID, Title: s.Title, Creator: s.Creator.Username, Kind: SetShow, Updated: s.Updated, Popularity: s.Popularity}, files: map[Slot]File{}, order: order}
-	if len(s.Poster) > 0 {
-		c.files[Slot{Kind: SlotPoster}] = s.Poster[0]
-	}
-	if len(s.Backdrop) > 0 {
-		c.files[Slot{Kind: SlotBackdrop}] = s.Backdrop[0]
-	}
+	c := &candidate{ref: SetRef{ID: s.ID, Title: s.Title, Creator: s.Creator.Username, Kind: SetShow, Updated: s.Updated, Downloads: s.Downloads}, files: map[Slot]File{}, order: order}
+	c.item(s.Poster, s.Backdrop, s.Logo)
 	for _, sp := range s.SeasonPosters {
 		k := Slot{Kind: SlotSeasonPoster, Season: sp.Season}
 		if !c.has(k) && sp.Season >= 0 {
@@ -178,13 +193,8 @@ func showCandidate(s *ShowSet, order int) *candidate {
 }
 
 func movieCandidate(s *MovieSet, kind SetKind, order int) *candidate {
-	c := &candidate{ref: SetRef{ID: s.ID, Title: s.Title, Creator: s.Creator.Username, Kind: kind, Updated: s.Updated, Popularity: s.Popularity}, files: map[Slot]File{}, order: order}
-	if len(s.Poster) > 0 {
-		c.files[Slot{Kind: SlotPoster}] = s.Poster[0]
-	}
-	if len(s.Backdrop) > 0 {
-		c.files[Slot{Kind: SlotBackdrop}] = s.Backdrop[0]
-	}
+	c := &candidate{ref: SetRef{ID: s.ID, Title: s.Title, Creator: s.Creator.Username, Kind: kind, Updated: s.Updated, Downloads: s.Downloads}, files: map[Slot]File{}, order: order}
+	c.item(s.Poster, s.Backdrop, s.Logo)
 	return c
 }
 
@@ -375,11 +385,7 @@ func (p Policy) why(c *candidate, pinned string) string {
 	if len(p.Seasons) > 0 {
 		seasons = fmt.Sprintf("%d of %d season posters", c.seasonPosters(p), len(p.Seasons))
 	}
-	rank := "unranked"
-	if c.ref.Popularity != nil {
-		rank = fmt.Sprintf("popularity %d", *c.ref.Popularity)
-	}
-	why = append(why, fmt.Sprintf("%s, %d titlecards, %s", seasons, c.cards(nil), rank))
+	why = append(why, fmt.Sprintf("%s, %d titlecards, %d downloads", seasons, c.cards(nil), c.ref.Downloads))
 	return strings.Join(why, "; ")
 }
 
@@ -420,11 +426,36 @@ func (p Policy) languageScore(lang string) int {
 	switch {
 	case len(p.Languages) == 0 || lang == "":
 		return 1
-	case slices.ContainsFunc(p.Languages, func(l string) bool { return strings.EqualFold(l, lang) }):
+	case slices.ContainsFunc(p.Languages, func(l string) bool { return sameLanguage(l, lang) }):
 		return 2
 	default:
 		return 0
 	}
+}
+
+// sameLanguage reports whether want, a policy's language, is have, an
+// image's: the same code ("en", and "en-US" by its language), or want the
+// English name of have's ("English"), which is how MediUX named an image's
+// language until its move and how a policy written then names one.
+func sameLanguage(want, have string) bool {
+	want, have = strings.TrimSpace(want), strings.TrimSpace(have)
+	if want == "" || have == "" {
+		return false
+	}
+	if strings.EqualFold(want, have) {
+		return true
+	}
+	h, err := language.Parse(have)
+	if err != nil {
+		return false
+	}
+	hb, _ := h.Base()
+	if w, err := language.Parse(want); err == nil {
+		if wb, conf := w.Base(); conf != language.No && wb == hb {
+			return true
+		}
+	}
+	return strings.EqualFold(want, display.English.Languages().Name(language.Make(hb.String())))
 }
 
 func having(cands []*candidate, s Slot) []*candidate {
@@ -444,14 +475,8 @@ func sameCreator(a, b *candidate) bool {
 // kindScore puts a set made for the item over a collection's.
 func kindScore(c *candidate) int { return bit(c.ref.Kind != SetCollection) }
 
-// popScore turns MediUX's rank into a score: rank 1 highest, unranked
-// lowest.
-func popScore(c *candidate) int {
-	if c.ref.Popularity == nil || *c.ref.Popularity < 1 {
-		return 0
-	}
-	return max(1, 1<<20-*c.ref.Popularity)
-}
+// popScore is how often a set was taken: the more, the better.
+func popScore(c *candidate) int { return max(0, c.ref.Downloads) }
 
 func updated(c *candidate) int { return int(c.ref.Updated.Unix() / 60) }
 
@@ -462,9 +487,9 @@ func bit(v bool) int {
 	return 0
 }
 
-// compareSlots orders the poster, the backdrop, the season posters by
-// season, then the titlecards by season and episode.
+// compareSlots orders the poster, the backdrop, the logo, the season
+// posters by season, then the titlecards by season and episode.
 func compareSlots(a, b Slot) int {
-	rank := map[SlotKind]int{SlotPoster: 0, SlotBackdrop: 1, SlotSeasonPoster: 2, SlotTitlecard: 3}
+	rank := map[SlotKind]int{SlotPoster: 0, SlotBackdrop: 1, SlotLogo: 2, SlotSeasonPoster: 3, SlotTitlecard: 4}
 	return cmp.Or(cmp.Compare(rank[a.Kind], rank[b.Kind]), cmp.Compare(a.Season, b.Season), cmp.Compare(a.Episode, b.Episode))
 }

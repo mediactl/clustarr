@@ -309,7 +309,7 @@ type ImageSetStatus struct {
 	// +kubebuilder:validation:MaxLength=512
 	Message string `json:"message,omitempty"`
 
-	// Artwork is the item's poster and background from the set, as
+	// Artwork is the item's poster, background and logo from the set, as
 	// spec.artwork would name them.
 	// +optional
 	// +kubebuilder:validation:MaxItems=9

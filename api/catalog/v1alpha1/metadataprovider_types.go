@@ -77,11 +77,11 @@ const (
 	// MetadataProviderMediux chooses an image set from MediUX for every
 	// Movie and Series with a TMDB id
 	// (docs/superpowers/specs/2026-10-22-mediux-image-sets-automation-design.md):
-	// the set's poster and background, season posters and episode
+	// the set's poster, background and logo, season posters and episode
 	// thumbnails land in the item's status.imageSet, below the owner's
-	// spec.artwork and spec.seasonArtwork. Takes secretRef key token, a
-	// MediUX personal (or the shared testing) bearer token; spec.mediux
-	// is its policy.
+	// spec.artwork and spec.seasonArtwork. Keyless since MediUX moved to
+	// api.mediux.io (2026-12-30): a secretRef is accepted and not read.
+	// spec.mediux is its policy.
 	MetadataProviderMediux MetadataProviderType = "mediux"
 
 	// MetadataProviderWikipedia reads an artist's or author's biography
@@ -121,9 +121,11 @@ type MediuxSpec struct {
 	// +kubebuilder:validation:MaxItems=32
 	PreferredCreators []string `json:"preferredCreators,omitempty"`
 
-	// Languages are the image languages to prefer, as MediUX names them
-	// ("English"), in order; unset prefers the provider's language. A set
-	// whose poster is in one outranks a set whose is not.
+	// Languages are the image languages to prefer, as MediUX names them,
+	// by code ("en"), in order; a language's English name ("English"),
+	// which MediUX named them by until 2026-12, is read as its code. Unset
+	// prefers the provider's language. A set whose poster is in one
+	// outranks a set whose is not.
 	// +optional
 	// +kubebuilder:validation:MaxItems=16
 	Languages []string `json:"languages,omitempty"`
@@ -150,7 +152,7 @@ const (
 	MetadataSecretKeyPin     = "pin"
 	MetadataSecretKeyBearer  = "bearer"
 	// MetadataSecretKeyToken is a bearer token: a Plex account token for
-	// plex, a MediUX personal token for mediux.
+	// plex.
 	MetadataSecretKeyToken = "token"
 )
 

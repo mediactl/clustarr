@@ -16,35 +16,45 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
 // Package mediux is a client for MediUX's image sets
-// (docs/superpowers/specs/2026-10-22-mediux-image-sets-automation-design.md):
-// a Directus GraphQL endpoint, as the MediUX team's AURA and Mediux-Posters
-// use it, recorded live on 2026-10-22 with the shared testing token
-// (test/data/metadata/mediux).
+// (docs/superpowers/specs/2026-10-22-mediux-image-sets-automation-design.md)
+// over its public REST API, https://api.mediux.io (docs.mediux.io/api; the
+// whole documentation is one text file at docs.mediux.io/llms-full.txt),
+// read on 2026-12-30 and recorded live that day (test/data/metadata/mediux).
+// Until then this client spoke the Directus GraphQL endpoint MediUX retired
+// when it moved to mediux.io: images.mediux.io stopped resolving on
+// 2026-12-07 and no set was chosen for any item from that day to the port.
 //
-// 2026-12-30: MediUX has retired this API. It moved to mediux.io with a
-// REST API of its own (https://api.mediux.io, docs.mediux.io/api, read
-// anonymously) and an image host (https://img.mediux.io);
-// images.mediux.io no longer resolves and api.mediux.pro answers 502, so
-// every request this client makes fails until it is ported to the new API.
-// What still holds of the notes below is a file's id: the move kept it, and
-// metadata.MediUXAssetURL turns a link this client built into the address
-// the image has now, wherever one is fetched.
+//   - Every route is an anonymous GET: no account, key or token, no query
+//     string. A result is under "data"; a failure has "data": null and an
+//     "error" with a code.
+//   - A title has an id of MediUX's own, and its providers' ids in
+//     externalIds. A title is found by a provider's id at
+//     /{shows,movies}/{tmdb,tvdb}/<id>, which answers 302 to the title
+//     (or 404): the id in that answer is the one every other route takes.
+//     It has been the TMDB id for every show and film asked, but the
+//     documentation does not say so and this client does not assume it.
+//   - /{shows,movies}/<id>/sets lists a title's sets without their images
+//     (title, creator, downloadCount); /{shows,movies}/<id>/assets lists
+//     its own images of every set (posters, backdrops, logos), each naming
+//     its set; /seasons/<id>/assets lists a season's posters and its
+//     episodes' titlecards the same way. So a show costs the lookup, two
+//     requests and one per season, however many sets it has, where asking
+//     set by set (/show-set/<id>, which has everything of one set) would
+//     cost one per set. A film's assets include its images in collection
+//     sets; /collections/<id>/sets says how often each of those was taken.
+//   - An image is an id and its original's extension. It is served from
+//     https://img.mediux.io: /assets/jpg/<id>.jpg is a JPEG copy fitted to
+//     its slot's box (a poster within 1000x1500),
+//     /assets/original/<id>.<extension> the file as uploaded. A logo has
+//     no JPEG copy. The copies can be switched off (/config,
+//     images.areas.assets.jpg), which this client does not ask about: the
+//     artwork fetcher's failure would say so.
+//   - MediUX no longer ranks a set; it counts its downloads.
+//   - Asking for one URL more than five times in ten seconds is a 429 with
+//     Retry-After; a 429 without it is the network edge's, to be waited out
+//     for ten minutes at least (RateLimitWait).
 //
-//   - The endpoint is <BaseURL>/graphql with a personal bearer token;
-//     https://images.mediux.io takes the shared token, https://api.mediux.pro
-//     answers "Invalid user credentials." to it.
-//   - A show's or film's id is its TMDB id; shows carry tvdb_id, and
-//     shows(filter: {tvdb_id}) maps a TheTVDB id to one.
-//   - A set's images are Directus files: id, modified_on and src, which is
-//     the file's versioned path ("/<id>?v=20240112193259"). The image is
-//     <BaseURL>/assets<src>, anonymously, with &key=jpg for a compressed
-//     JPEG (378 KB for a 509 KB WebP original), &key=thumb for an AVIF
-//     thumbnail.
-//   - content_ids lists every TMDB id that has a set (17,134 on
-//     2026-10-22), so a library can be matched without a query per item.
-//
-// The caller owns the rate limiter (Config.Limiter), as every client; no
-// limit is published, so the provider defaults to a conservative one.
+// The caller owns the rate limiter (Config.Limiter), as every client.
 package mediux
 
 import (
@@ -53,6 +63,8 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -60,31 +72,36 @@ import (
 
 	"github.com/mediactl/clustarr/pkg/metadata"
 	"github.com/mediactl/clustarr/pkg/metadata/clients/httpjson"
-	"github.com/mediactl/clustarr/pkg/obs/logging"
 	"github.com/mediactl/clustarr/pkg/obs/tracing"
 )
 
-// DefaultBaseURL is the host AURA posts to, and the one the shared token
-// is good for.
-const DefaultBaseURL = "https://images.mediux.io"
-
-// ErrNoToken is New without a token.
-var ErrNoToken = errors.New("mediux: a token is required")
+// DefaultBaseURL is MediUX's API.
+const DefaultBaseURL = "https://api.mediux.io"
 
 // DefaultRate and DefaultBurst are the limit a caller should give this
-// client with no spec.rateLimit: MediUX publishes none, so half a request a
-// second (30 a minute) with a burst of five is the conservative choice, and
-// the cache in front of it asks for an item once a week at most.
+// client with no spec.rateLimit. MediUX publishes one limit, on a URL asked
+// again (five times in ten seconds), and asks for low concurrency; this
+// client asks for one URL at a time and for none more than twice in an
+// answer (a series found by its TheTVDB id is read once for the id and
+// once for its sets, the first time only), so a request a second with a
+// burst of five is well inside both (a lookup's redirect, which net/http
+// follows, is a second request on the one wait, to another URL), and the
+// cache in front of it asks for an item once a week at most.
 const (
-	DefaultRate  rate.Limit = 0.5
+	DefaultRate  rate.Limit = 1
 	DefaultBurst int        = 5
 )
+
+// RateLimitWait is how long a 429 that names no Retry-After is waited out:
+// it comes from the network edge, and MediUX asks for ten minutes at least.
+const RateLimitWait = 10 * time.Minute
 
 // Quality is which rendering of an image a set's URLs name.
 type Quality string
 
 const (
-	// QualityOptimized is AURA's "optimized": a compressed JPEG (key=jpg).
+	// QualityOptimized is MediUX's JPEG copy of an image, fitted to its
+	// slot's box.
 	QualityOptimized Quality = "optimized"
 	// QualityOriginal is the file the creator uploaded.
 	QualityOriginal Quality = "original"
@@ -97,8 +114,6 @@ type Config struct {
 	BaseURL   string
 	Limiter   *rate.Limiter
 	UserAgent string
-	// Token is the personal bearer token.
-	Token string
 	// Quality is the rendering a set's URLs name; optimized when empty.
 	Quality Quality
 }
@@ -107,15 +122,11 @@ type Config struct {
 type Client struct {
 	h       *httpjson.Client
 	baseURL string
-	token   string
 	quality Quality
 }
 
-// New makes a Client; a token is required.
-func New(cfg Config) (*Client, error) {
-	if strings.TrimSpace(cfg.Token) == "" {
-		return nil, ErrNoToken
-	}
+// New makes a Client. MediUX's public API takes no credentials.
+func New(cfg Config) *Client {
 	base := strings.TrimRight(cfg.BaseURL, "/")
 	if base == "" {
 		base = DefaultBaseURL
@@ -126,57 +137,21 @@ func New(cfg Config) (*Client, error) {
 	}
 	return &Client{
 		h:       &httpjson.Client{Provider: "mediux", HTTP: cfg.HTTPClient, Limiter: cfg.Limiter, UserAgent: cfg.UserAgent, MaxBody: 16 << 20},
-		baseURL: base, token: strings.TrimSpace(cfg.Token), quality: q,
-	}, nil
+		baseURL: base, quality: q,
+	}
 }
 
 // Name is the provider's name.
 func (c *Client) Name() string { return "mediux" }
 
-// File is one Directus file of a set.
+// File is one image of a set: its id, its original's file extension, the
+// code of its language ("en") and when it last changed. Its JSON is the
+// cache's (mediuxcache), not MediUX's.
 type File struct {
-	ID         string    `json:"id"`
-	ModifiedOn time.Time `json:"modified_on"`
-	// Src is the file's versioned path, "/<id>?v=<stamp>".
-	Src      string `json:"src"`
-	Language string `json:"-"`
-}
-
-// UnmarshalJSON reads the language's display name into Language.
-func (f *File) UnmarshalJSON(b []byte) error {
-	type raw struct {
-		ID         string    `json:"id"`
-		ModifiedOn time.Time `json:"modified_on"`
-		Src        string    `json:"src"`
-		Language   *struct {
-			DisplayName string `json:"display_name"`
-		} `json:"language"`
-	}
-	var r raw
-	if err := json.Unmarshal(b, &r); err != nil {
-		return err
-	}
-	f.ID, f.ModifiedOn, f.Src = r.ID, r.ModifiedOn, r.Src
-	if r.Language != nil {
-		f.Language = r.Language.DisplayName
-	}
-	return nil
-}
-
-// MarshalJSON writes the wire shape UnmarshalJSON reads, so a File cached
-// as JSON comes back whole (the language as {display_name}).
-func (f File) MarshalJSON() ([]byte, error) {
-	return json.Marshal(f.raw())
-}
-
-func (f File) raw() rawFile {
-	r := rawFile{ID: f.ID, ModifiedOn: f.ModifiedOn, Src: f.Src}
-	if f.Language != "" {
-		r.Language = &struct {
-			DisplayName string `json:"display_name"`
-		}{DisplayName: f.Language}
-	}
-	return r
+	ID        string    `json:"id"`
+	Extension string    `json:"extension,omitempty"`
+	Language  string    `json:"language,omitempty"`
+	Updated   time.Time `json:"updatedAt"`
 }
 
 // Creator is a set's maker.
@@ -184,492 +159,670 @@ type Creator struct {
 	Username string `json:"username"`
 }
 
-// ShowSet is one show's set.
+// ShowSet is one show's set. A set holds one image a slot.
 type ShowSet struct {
-	ID               string    `json:"id"`
-	Title            string    `json:"set_title"`
-	Creator          Creator   `json:"user_created"`
-	Created          time.Time `json:"date_created"`
-	Updated          time.Time `json:"date_updated"`
-	Popularity       *int      `json:"popularity"`
-	PopularityGlobal *int      `json:"popularity_global"`
-	Poster           []File    `json:"show_poster"`
-	Backdrop         []File    `json:"show_backdrop"`
-	// SeasonPosters and Titlecards are read and written by the set's own
-	// (Un)MarshalJSON, in the wire's nested shape.
-	SeasonPosters []SeasonPoster `json:"-"`
-	Titlecards    []Titlecard    `json:"-"`
+	ID      string    `json:"id"`
+	Title   string    `json:"title,omitempty"`
+	Creator Creator   `json:"creator"`
+	Created time.Time `json:"createdAt"`
+	Updated time.Time `json:"updatedAt"`
+	// Downloads is how often the set was taken, MediUX's downloadCount.
+	Downloads     int            `json:"downloads,omitempty"`
+	Poster        *File          `json:"poster,omitempty"`
+	Backdrop      *File          `json:"backdrop,omitempty"`
+	Logo          *File          `json:"logo,omitempty"`
+	SeasonPosters []SeasonPoster `json:"seasonPosters,omitempty"`
+	Titlecards    []Titlecard    `json:"titlecards,omitempty"`
 }
 
 // SeasonPoster is a season's poster in a set.
 type SeasonPoster struct {
 	File
-	Season int32
+	Season int32 `json:"season"`
 }
 
 // Titlecard is an episode's thumbnail in a set.
 type Titlecard struct {
 	File
-	Season  int32
-	Episode int32
-}
-
-// rawFile is a File as the wire has it, without File's own UnmarshalJSON,
-// so an embedding struct is decoded field by field (a promoted
-// UnmarshalJSON would decode the whole object as a File).
-type rawFile struct {
-	ID         string    `json:"id"`
-	ModifiedOn time.Time `json:"modified_on"`
-	Src        string    `json:"src"`
-	Language   *struct {
-		DisplayName string `json:"display_name"`
-	} `json:"language"`
-}
-
-func (r rawFile) file() File {
-	f := File{ID: r.ID, ModifiedOn: r.ModifiedOn, Src: r.Src}
-	if r.Language != nil {
-		f.Language = r.Language.DisplayName
-	}
-	return f
-}
-
-func (s *ShowSet) UnmarshalJSON(b []byte) error {
-	type alias ShowSet
-	var r struct {
-		alias
-		SeasonPosters []struct {
-			rawFile
-			Season struct {
-				Number int32 `json:"season_number"`
-			} `json:"season"`
-		} `json:"season_posters"`
-		Titlecards []struct {
-			rawFile
-			Episode struct {
-				Number int32 `json:"episode_number"`
-				Season struct {
-					Number int32 `json:"season_number"`
-				} `json:"season_id"`
-			} `json:"episode"`
-		} `json:"titlecards"`
-	}
-	if err := json.Unmarshal(b, &r); err != nil {
-		return err
-	}
-	*s = ShowSet(r.alias)
-	for _, p := range r.SeasonPosters {
-		s.SeasonPosters = append(s.SeasonPosters, SeasonPoster{File: p.file(), Season: p.Season.Number})
-	}
-	for _, t := range r.Titlecards {
-		s.Titlecards = append(s.Titlecards, Titlecard{File: t.file(), Season: t.Episode.Season.Number, Episode: t.Episode.Number})
-	}
-	return nil
-}
-
-// MarshalJSON writes the wire shape UnmarshalJSON reads -- season posters
-// under season_posters with their season, titlecards under titlecards with
-// their episode and season -- so a set cached as JSON (mediuxcache) comes
-// back with its seasons and episodes, which the choice's completeness
-// terms score. Before this, a cached set round-tripped as poster-only and
-// the second choice for a series was never the first's (2026-10-22).
-func (s ShowSet) MarshalJSON() ([]byte, error) {
-	type alias ShowSet
-	type seasonRef struct {
-		Number int32 `json:"season_number"`
-	}
-	type poster struct {
-		rawFile
-		Season seasonRef `json:"season"`
-	}
-	type card struct {
-		rawFile
-		Episode struct {
-			Number int32     `json:"episode_number"`
-			Season seasonRef `json:"season_id"`
-		} `json:"episode"`
-	}
-	out := struct {
-		alias
-		SeasonPosters []poster `json:"season_posters"`
-		Titlecards    []card   `json:"titlecards"`
-	}{alias: alias(s)}
-	out.alias.SeasonPosters, out.alias.Titlecards = nil, nil
-	for _, p := range s.SeasonPosters {
-		out.SeasonPosters = append(out.SeasonPosters, poster{rawFile: p.raw(), Season: seasonRef{Number: p.Season}})
-	}
-	for _, t := range s.Titlecards {
-		c := card{rawFile: t.raw()}
-		c.Episode.Number, c.Episode.Season = t.Episode, seasonRef{Number: t.Season}
-		out.Titlecards = append(out.Titlecards, c)
-	}
-	return json.Marshal(out)
+	Season  int32 `json:"season"`
+	Episode int32 `json:"episode"`
 }
 
 // Show is a show as MediUX records it, with its sets.
 type Show struct {
-	ID     string    `json:"id"` // the TMDB id
-	Title  string    `json:"title"`
-	TVDBID string    `json:"tvdb_id"`
-	IMDBID string    `json:"imdb_id"`
-	Sets   []ShowSet `json:"show_sets"`
+	// ID is MediUX's own id of the show, which its routes take.
+	ID     string    `json:"id"`
+	Title  string    `json:"title,omitempty"`
+	TMDBID string    `json:"tmdbID,omitempty"`
+	TVDBID string    `json:"tvdbID,omitempty"`
+	IMDBID string    `json:"imdbID,omitempty"`
+	Sets   []ShowSet `json:"sets,omitempty"`
 }
 
-// MovieSet is one film's set.
+// MovieSet is one film's set, or a collection set's images of one film.
 type MovieSet struct {
-	ID               string    `json:"id"`
-	Title            string    `json:"set_title"`
-	Creator          Creator   `json:"user_created"`
-	Created          time.Time `json:"date_created"`
-	Updated          time.Time `json:"date_updated"`
-	Popularity       *int      `json:"popularity"`
-	PopularityGlobal *int      `json:"popularity_global"`
-	Poster           []File    `json:"movie_poster"`
-	Backdrop         []File    `json:"movie_backdrop"`
+	ID        string    `json:"id"`
+	Title     string    `json:"title,omitempty"`
+	Creator   Creator   `json:"creator"`
+	Created   time.Time `json:"createdAt"`
+	Updated   time.Time `json:"updatedAt"`
+	Downloads int       `json:"downloads,omitempty"`
+	Poster    *File     `json:"poster,omitempty"`
+	Backdrop  *File     `json:"backdrop,omitempty"`
+	Logo      *File     `json:"logo,omitempty"`
 }
 
 // Movie is a film as MediUX records it, with its sets.
 type Movie struct {
-	ID     string     `json:"id"` // the TMDB id
-	Title  string     `json:"title"`
-	TVDBID string     `json:"tvdb_id"`
-	IMDBID string     `json:"imdb_id"`
-	Sets   []MovieSet `json:"movie_sets"`
+	// ID is MediUX's own id of the film, which its routes take.
+	ID     string     `json:"id"`
+	Title  string     `json:"title,omitempty"`
+	TMDBID string     `json:"tmdbID,omitempty"`
+	IMDBID string     `json:"imdbID,omitempty"`
+	Sets   []MovieSet `json:"sets,omitempty"`
+	// CollectionID is MediUX's id of the collection the film belongs to,
+	// "" for a film in none.
+	CollectionID string `json:"collectionID,omitempty"`
 	// CollectionSets are the collection sets' images of this film, one
-	// entry per collection set (its id, title, creator and rank, the
-	// film's poster and backdrop in it), from MovieSets' second query.
-	// The key is the cache's own, not the wire's.
+	// entry per collection set, in the order MediUX lists the images. The
+	// film's own routes say whose each is and no more: WithCollection adds
+	// a set's title and downloads from the collection's list.
 	CollectionSets []MovieSet `json:"collectionSets,omitempty"`
 }
 
-// CollectionSet is one collection's set.
+// CollectionSet is one collection's set, as the collection's list has it:
+// without its images.
 type CollectionSet struct {
-	ID         string    `json:"id"`
-	Title      string    `json:"set_title"`
-	Creator    Creator   `json:"user_created"`
-	Updated    time.Time `json:"date_updated"`
-	Popularity *int      `json:"popularity"`
-	Poster     []File    `json:"collection_poster"`
-	Backdrop   []File    `json:"collection_backdrop"`
+	ID        string    `json:"id"`
+	Title     string    `json:"title,omitempty"`
+	Creator   Creator   `json:"creator"`
+	Created   time.Time `json:"createdAt"`
+	Updated   time.Time `json:"updatedAt"`
+	Downloads int       `json:"downloads,omitempty"`
 }
 
-// Collection is a TMDB collection as MediUX records it, with its sets.
+// Collection is a collection as MediUX records it, with its sets.
 type Collection struct {
+	// ID is MediUX's own id of the collection.
 	ID   string          `json:"id"`
-	Name string          `json:"collection_name"`
-	Sets []CollectionSet `json:"collection_sets"`
+	Sets []CollectionSet `json:"sets,omitempty"`
 }
 
-// ContentIDs is every TMDB id MediUX has a set for, by kind.
-type ContentIDs struct {
-	Movies map[string]bool
-	Shows  map[string]bool
+// WithCollection is m with each of its collection sets given the title,
+// dates and downloads col's list has for it; m itself is not changed. A set
+// the list does not name stays as the film's images described it.
+func (m *Movie) WithCollection(col *Collection) *Movie {
+	if m == nil || col == nil || len(m.CollectionSets) == 0 {
+		return m
+	}
+	by := make(map[string]CollectionSet, len(col.Sets))
+	for _, s := range col.Sets {
+		by[s.ID] = s
+	}
+	out := *m
+	out.CollectionSets = make([]MovieSet, len(m.CollectionSets))
+	for i, s := range m.CollectionSets {
+		if l, ok := by[s.ID]; ok {
+			s.Title, s.Downloads, s.Created, s.Updated = l.Title, l.Downloads, l.Created, l.Updated
+			if l.Creator.Username != "" {
+				s.Creator = l.Creator
+			}
+		}
+		out.CollectionSets[i] = s
+	}
+	return &out
 }
 
+// The wire's shapes, as recorded on 2026-12-30.
+
+// wireID is an id as MediUX writes one: a number for a title or a set.
+type wireID int64
+
+func (i wireID) String() string { return strconv.FormatInt(int64(i), 10) }
+
+type wireUser struct {
+	Username string `json:"username"`
+}
+
+// wireImage is an image: of a set route, where the slot it fills says what
+// it is, or of an assets route, where Set and Creator say whose.
+type wireImage struct {
+	ID        string    `json:"id"`
+	Extension string    `json:"extension"`
+	Language  string    `json:"language"`
+	UpdatedAt time.Time `json:"updatedAt"`
+	Set       *struct {
+		Kind string `json:"kind"`
+		ID   wireID `json:"id"`
+	} `json:"set"`
+	Creator *wireUser `json:"creator"`
+}
+
+func (i *wireImage) file() *File {
+	if i == nil || i.ID == "" {
+		return nil
+	}
+	return &File{ID: i.ID, Extension: strings.ToLower(strings.TrimPrefix(i.Extension, ".")), Language: i.Language, Updated: i.UpdatedAt}
+}
+
+// A set's kind, as an image names it.
 const (
-	queryShowByTVDB = `query($tvdb: String!) { shows(filter: { tvdb_id: { _eq: $tvdb } }) { id tvdb_id title } }`
-	fileFields      = `{ id modified_on src language { display_name } }`
-	showSetFields   = `id set_title user_created { username } date_created date_updated popularity popularity_global ` +
-		`show_poster ` + fileFields + ` show_backdrop ` + fileFields + ` ` +
-		`season_posters(filter: { season: { season_number: { _nnull: true } } }) { id modified_on src language { display_name } season { season_number } } ` +
-		`titlecards(filter: { episode: { episode_number: { _nnull: true } season_id: { season_number: { _nnull: true } } } }) { id modified_on src language { display_name } episode { episode_number season_id { season_number } } }`
-	queryShowSets = `query($tmdb: ID!) { shows_by_id(id: $tmdb) { id title tvdb_id imdb_id ` +
-		`show_sets(filter: { _or: [ { show_poster: { id: { _nnull: true } } } { show_backdrop: { id: { _nnull: true } } } { season_posters: { id: { _nnull: true } } } { titlecards: { id: { _nnull: true } } } ] }) { ` + showSetFields + ` } } }`
-	queryShowSet   = `query($id: ID!) { show_sets_by_id(id: $id) { ` + showSetFields + ` } }`
-	movieSetFields = `id set_title user_created { username } date_created date_updated popularity popularity_global movie_poster ` + fileFields + ` movie_backdrop ` + fileFields
-	queryMovieSets = `query($tmdb: ID!) { movies_by_id(id: $tmdb) { id title tvdb_id imdb_id movie_sets { ` + movieSetFields + ` } } }`
-	queryMovieSet  = `query($id: ID!) { movie_sets_by_id(id: $id) { ` + movieSetFields + ` } }`
-	queryCollSets  = `query($id: ID!) { collections_by_id(id: $id) { id collection_name collection_sets { id set_title user_created { username } date_updated popularity collection_poster ` + fileFields + ` collection_backdrop ` + fileFields + ` } } }`
-	queryContent   = `{ content_ids(limit: -1) { id type } }`
-	// queryFilmCollectionImages is a film's images in collection sets,
-	// AURA's shape (a film's posters and backdrops with collection_set);
-	// not recorded live, so MovieSets survives a schema error from it.
-	collectionSetRef          = `collection_set { id set_title user_created { username } date_created date_updated popularity }`
-	queryFilmCollectionImages = `query($tmdb: ID!) { movies_by_id(id: $tmdb) { id ` +
-		`posters(filter: { collection_set: { id: { _nnull: true } } }) { id modified_on src language { display_name } ` + collectionSetRef + ` } ` +
-		`backdrops(filter: { collection_set: { id: { _nnull: true } } }) { id modified_on src language { display_name } ` + collectionSetRef + ` } } }`
+	wireShowSet       = "showSet"
+	wireMovieSet      = "movieSet"
+	wireCollectionSet = "collectionSet"
 )
 
-// ErrQuery is a GraphQL error MediUX answered that is neither an auth
-// failure nor a limit: a query it cannot run as written.
-var ErrQuery = errors.New("mediux: query refused")
-
-// graphQLError classes a GraphQL error: one naming the credentials is
-// ErrAuth, any other ErrQuery.
-func graphQLError(msg, code string) error {
-	if code == "INVALID_CREDENTIALS" || code == "TOKEN_EXPIRED" || code == "FORBIDDEN" {
-		return fmt.Errorf("mediux: %s: %w", msg, metadata.ErrAuth)
+// in reports whether the image is of a set of kind, and that set's id. An
+// image of no set -- one a creator added by itself -- is of none.
+func (i *wireImage) in(kind string) (string, bool) {
+	if i.Set == nil || i.Set.Kind != kind || i.Set.ID <= 0 || i.ID == "" {
+		return "", false
 	}
-	return fmt.Errorf("%w: %s (%s)", ErrQuery, msg, code)
+	return i.Set.ID.String(), true
+}
+
+// wireSet is a set as a title's list has it, and the head of a set route.
+type wireSet struct {
+	ID            wireID    `json:"id"`
+	Title         string    `json:"title"`
+	Creator       wireUser  `json:"creator"`
+	DownloadCount int       `json:"downloadCount"`
+	CreatedAt     time.Time `json:"createdAt"`
+	UpdatedAt     time.Time `json:"updatedAt"`
+}
+
+type wireExternalIDs struct {
+	TMDB *string `json:"tmdb"`
+	TVDB *string `json:"tvdb"`
+	IMDB *string `json:"imdb"`
+}
+
+func text(s *string) string {
+	if s == nil {
+		return ""
+	}
+	return strings.TrimSpace(*s)
+}
+
+// wireTitle is what this client reads of a show or a film.
+type wireTitle struct {
+	ID          wireID          `json:"id"`
+	Title       string          `json:"title"`
+	ExternalIDs wireExternalIDs `json:"externalIds"`
+	Seasons     []struct {
+		ID     wireID `json:"id"`
+		Number int32  `json:"seasonNumber"`
+	} `json:"seasons"`
+	Collection *struct {
+		ID wireID `json:"id"`
+	} `json:"collection"`
+}
+
+// wireAssets is a show's or a film's own images of every set.
+type wireAssets struct {
+	Posters   []wireImage `json:"posters"`
+	Backdrops []wireImage `json:"backdrops"`
+	Logos     []wireImage `json:"logos"`
+}
+
+// wireSeasonAssets is a season's images of every set.
+type wireSeasonAssets struct {
+	Posters  []wireImage `json:"posters"`
+	Episodes []struct {
+		Number     int32       `json:"episodeNumber"`
+		Titlecards []wireImage `json:"titlecards"`
+	} `json:"episodes"`
+}
+
+// isID reports whether s is an id a route takes: digits. Anything else is
+// a 400 from MediUX, and nothing it could have.
+func isID(s string) bool {
+	if s == "" || len(s) > 18 {
+		return false
+	}
+	for _, r := range s {
+		if r < '0' || r > '9' {
+			return false
+		}
+	}
+	return true
+}
+
+// title is the show or film of family ("shows", "movies") that provider
+// ("tmdb", "tvdb") numbers key, or ErrNotFound: the lookup route's 302,
+// followed.
+func (c *Client) title(ctx context.Context, family, provider, key string) (*wireTitle, error) {
+	if !isID(key) {
+		return nil, fmt.Errorf("mediux: %q is no %s id: %w", key, provider, metadata.ErrNotFound)
+	}
+	var t wireTitle
+	if err := c.get(ctx, "/"+family+"/"+provider+"/"+key, &t); err != nil {
+		return nil, err
+	}
+	if t.ID <= 0 {
+		return nil, fmt.Errorf("mediux: %s %s %s: %w: a title with no id", family, provider, key, metadata.ErrDecode)
+	}
+	return &t, nil
 }
 
 // ShowByTVDB is the TMDB id of the show TheTVDB numbers tvdbID, or
-// ErrNotFound.
+// ErrNotFound: for a show MediUX does not have, and for one it has no
+// TMDB id for, which ShowSets could not ask for.
 func (c *Client) ShowByTVDB(ctx context.Context, tvdbID string) (string, error) {
 	ctx, span := tracing.Start(ctx, "metadata.mediux.ShowByTVDB")
 	defer span.End()
-	var out struct {
-		Shows []struct {
-			ID string `json:"id"`
-		} `json:"shows"`
-	}
-	if err := c.query(ctx, queryShowByTVDB, map[string]any{"tvdb": tvdbID}, &out); err != nil {
+	t, err := c.title(ctx, "shows", "tvdb", tvdbID)
+	if err != nil {
 		tracing.RecordError(span, err)
 		return "", err
 	}
-	if len(out.Shows) == 0 || out.Shows[0].ID == "" {
-		return "", fmt.Errorf("mediux: no show for tvdb %s: %w", tvdbID, metadata.ErrNotFound)
+	tmdb := text(t.ExternalIDs.TMDB)
+	if tmdb == "" {
+		return "", fmt.Errorf("mediux: show %s (tvdb %s) has no TMDB id: %w", t.ID, tvdbID, metadata.ErrNotFound)
 	}
-	return out.Shows[0].ID, nil
+	return tmdb, nil
 }
 
-// ShowSets is the show tmdbID with every set that has at least one image,
-// or ErrNotFound for a show MediUX does not have.
+// ShowSets is the show tmdbID with every set that has an image, or
+// ErrNotFound for a show MediUX does not have or has no set for.
 func (c *Client) ShowSets(ctx context.Context, tmdbID string) (*Show, error) {
 	ctx, span := tracing.Start(ctx, "metadata.mediux.ShowSets")
 	defer span.End()
-	var out struct {
-		Show *Show `json:"shows_by_id"`
-	}
-	if err := c.query(ctx, queryShowSets, map[string]any{"tmdb": tmdbID}, &out); err != nil {
+	show, err := c.showSets(ctx, tmdbID)
+	if err != nil {
 		tracing.RecordError(span, err)
 		return nil, err
 	}
-	if out.Show == nil || out.Show.ID == "" {
-		return nil, fmt.Errorf("mediux: no show %s: %w", tmdbID, metadata.ErrNotFound)
-	}
-	return out.Show, nil
+	return show, nil
 }
 
-// ShowSet is one set by id, or ErrNotFound.
+func (c *Client) showSets(ctx context.Context, tmdbID string) (*Show, error) {
+	t, err := c.title(ctx, "shows", "tmdb", tmdbID)
+	if err != nil {
+		return nil, err
+	}
+	id := t.ID.String()
+	var list []wireSet
+	if err := c.get(ctx, "/shows/"+id+"/sets", &list); err != nil {
+		return nil, err
+	}
+	if len(list) == 0 {
+		// Its other routes then have only the images of no set.
+		return nil, fmt.Errorf("mediux: show %s has no sets: %w", tmdbID, metadata.ErrNotFound)
+	}
+	sets := newSets(list)
+	var own wireAssets
+	if err := c.get(ctx, "/shows/"+id+"/assets", &own); err != nil {
+		return nil, err
+	}
+	for i := range own.Posters {
+		if s := sets.of(&own.Posters[i], wireShowSet); s != nil && s.Poster == nil {
+			s.Poster = own.Posters[i].file()
+		}
+	}
+	for i := range own.Backdrops {
+		if s := sets.of(&own.Backdrops[i], wireShowSet); s != nil && s.Backdrop == nil {
+			s.Backdrop = own.Backdrops[i].file()
+		}
+	}
+	for i := range own.Logos {
+		if s := sets.of(&own.Logos[i], wireShowSet); s != nil && s.Logo == nil {
+			s.Logo = own.Logos[i].file()
+		}
+	}
+	for _, season := range t.Seasons {
+		if season.ID <= 0 {
+			continue
+		}
+		var a wireSeasonAssets
+		err := c.get(ctx, "/seasons/"+season.ID.String()+"/assets", &a)
+		switch {
+		case isNotFound(err):
+			continue // a season MediUX lists and has nothing for
+		case err != nil:
+			return nil, err
+		}
+		for i := range a.Posters {
+			if s := sets.of(&a.Posters[i], wireShowSet); s != nil {
+				s.SeasonPosters = append(s.SeasonPosters, SeasonPoster{File: *a.Posters[i].file(), Season: season.Number})
+			}
+		}
+		for _, ep := range a.Episodes {
+			for i := range ep.Titlecards {
+				if s := sets.of(&ep.Titlecards[i], wireShowSet); s != nil {
+					s.Titlecards = append(s.Titlecards, Titlecard{File: *ep.Titlecards[i].file(), Season: season.Number, Episode: ep.Number})
+				}
+			}
+		}
+	}
+	show := &Show{
+		ID: id, Title: t.Title, TMDBID: text(t.ExternalIDs.TMDB), TVDBID: text(t.ExternalIDs.TVDB), IMDBID: text(t.ExternalIDs.IMDB),
+	}
+	for _, s := range sets.order {
+		if s.Poster != nil || s.Backdrop != nil || s.Logo != nil || len(s.SeasonPosters) > 0 || len(s.Titlecards) > 0 {
+			show.Sets = append(show.Sets, *s)
+		}
+	}
+	if len(show.Sets) == 0 {
+		return nil, fmt.Errorf("mediux: none of show %s's %d sets has an image: %w", tmdbID, len(list), metadata.ErrNotFound)
+	}
+	return show, nil
+}
+
+// showSets is a show's sets being filled from its images.
+type showSets struct {
+	by    map[string]*ShowSet
+	order []*ShowSet
+}
+
+func newSets(list []wireSet) *showSets {
+	s := &showSets{by: make(map[string]*ShowSet, len(list))}
+	for _, l := range list {
+		if l.ID <= 0 {
+			continue
+		}
+		set := &ShowSet{ID: l.ID.String(), Title: l.Title, Creator: Creator{Username: l.Creator.Username}, Created: l.CreatedAt, Updated: l.UpdatedAt, Downloads: l.DownloadCount}
+		if _, dup := s.by[set.ID]; !dup {
+			s.by[set.ID] = set
+			s.order = append(s.order, set)
+		}
+	}
+	return s
+}
+
+// of is the set img is an image of, nil for an image of no set of kind. A
+// set the list did not name is kept by what its image says of it.
+func (s *showSets) of(img *wireImage, kind string) *ShowSet {
+	id, ok := img.in(kind)
+	if !ok {
+		return nil
+	}
+	if set, ok := s.by[id]; ok {
+		return set
+	}
+	set := &ShowSet{ID: id, Updated: img.UpdatedAt}
+	if img.Creator != nil {
+		set.Creator.Username = img.Creator.Username
+	}
+	s.by[id] = set
+	s.order = append(s.order, set)
+	return set
+}
+
+// ShowSet is one show set by id, or ErrNotFound.
 func (c *Client) ShowSet(ctx context.Context, id string) (*ShowSet, error) {
 	ctx, span := tracing.Start(ctx, "metadata.mediux.ShowSet")
 	defer span.End()
-	var out struct {
-		Set *ShowSet `json:"show_sets_by_id"`
+	if !isID(id) {
+		return nil, fmt.Errorf("mediux: %q is no set id: %w", id, metadata.ErrNotFound)
 	}
-	if err := c.query(ctx, queryShowSet, map[string]any{"id": id}, &out); err != nil {
+	var out struct {
+		wireSet
+		Show *struct {
+			Poster   *wireImage `json:"poster"`
+			Backdrop *wireImage `json:"backdrop"`
+			Logo     *wireImage `json:"logo"`
+			Seasons  []struct {
+				Number   int32      `json:"seasonNumber"`
+				Poster   *wireImage `json:"poster"`
+				Episodes []struct {
+					Number    int32      `json:"episodeNumber"`
+					Titlecard *wireImage `json:"titlecard"`
+				} `json:"episodes"`
+			} `json:"seasons"`
+		} `json:"show"`
+	}
+	if err := c.get(ctx, "/show-set/"+id, &out); err != nil {
 		tracing.RecordError(span, err)
 		return nil, err
 	}
-	if out.Set == nil || out.Set.ID == "" {
-		return nil, fmt.Errorf("mediux: no set %s: %w", id, metadata.ErrNotFound)
+	if out.ID <= 0 || out.Show == nil {
+		return nil, fmt.Errorf("mediux: no show set %s: %w", id, metadata.ErrNotFound)
 	}
-	return out.Set, nil
+	set := &ShowSet{
+		ID: out.ID.String(), Title: out.Title, Creator: Creator{Username: out.Creator.Username}, Created: out.CreatedAt, Updated: out.UpdatedAt, Downloads: out.DownloadCount,
+		Poster: out.Show.Poster.file(), Backdrop: out.Show.Backdrop.file(), Logo: out.Show.Logo.file(),
+	}
+	for _, season := range out.Show.Seasons {
+		if f := season.Poster.file(); f != nil {
+			set.SeasonPosters = append(set.SeasonPosters, SeasonPoster{File: *f, Season: season.Number})
+		}
+		for _, ep := range season.Episodes {
+			if f := ep.Titlecard.file(); f != nil {
+				set.Titlecards = append(set.Titlecards, Titlecard{File: *f, Season: season.Number, Episode: ep.Number})
+			}
+		}
+	}
+	return set, nil
 }
 
-// MovieSets is the film tmdbID with its sets, or ErrNotFound.
+// MovieSets is the film tmdbID with its sets and the collection sets'
+// images of it, or ErrNotFound for a film MediUX does not have or has no
+// set's image of.
 func (c *Client) MovieSets(ctx context.Context, tmdbID string) (*Movie, error) {
 	ctx, span := tracing.Start(ctx, "metadata.mediux.MovieSets")
 	defer span.End()
-	var out struct {
-		Movie *Movie `json:"movies_by_id"`
-	}
-	if err := c.query(ctx, queryMovieSets, map[string]any{"tmdb": tmdbID}, &out); err != nil {
+	m, err := c.movieSets(ctx, tmdbID)
+	if err != nil {
 		tracing.RecordError(span, err)
 		return nil, err
 	}
-	if out.Movie == nil || out.Movie.ID == "" {
-		return nil, fmt.Errorf("mediux: no movie %s: %w", tmdbID, metadata.ErrNotFound)
-	}
-	sets, err := c.filmCollectionSets(ctx, tmdbID)
-	switch {
-	case errors.Is(err, ErrQuery):
-		// The film keeps its own sets; the second query was never
-		// recorded live, and a schema MediUX changed must not cost them.
-		logging.FromContext(ctx).WarnContext(ctx, "mediux: a film's collection-set images could not be asked for; using its movie sets alone", "tmdb", tmdbID, "err", err)
-	case err != nil:
-		tracing.RecordError(span, err)
-		return nil, err
-	}
-	out.Movie.CollectionSets = sets
-	return out.Movie, nil
+	return m, nil
 }
 
-// filmCollectionSets is the collection sets' images of the film tmdbID,
-// grouped by set in the order MediUX lists them.
-func (c *Client) filmCollectionSets(ctx context.Context, tmdbID string) ([]MovieSet, error) {
-	type file struct {
-		rawFile
-		Set *struct {
-			ID         string    `json:"id"`
-			Title      string    `json:"set_title"`
-			Creator    Creator   `json:"user_created"`
-			Created    time.Time `json:"date_created"`
-			Updated    time.Time `json:"date_updated"`
-			Popularity *int      `json:"popularity"`
-		} `json:"collection_set"`
-	}
-	var out struct {
-		Movie *struct {
-			Posters   []file `json:"posters"`
-			Backdrops []file `json:"backdrops"`
-		} `json:"movies_by_id"`
-	}
-	if err := c.query(ctx, queryFilmCollectionImages, map[string]any{"tmdb": tmdbID}, &out); err != nil {
+func (c *Client) movieSets(ctx context.Context, tmdbID string) (*Movie, error) {
+	t, err := c.title(ctx, "movies", "tmdb", tmdbID)
+	if err != nil {
 		return nil, err
 	}
-	if out.Movie == nil {
-		return nil, nil
+	id := t.ID.String()
+	var list []wireSet
+	if err := c.get(ctx, "/movies/"+id+"/sets", &list); err != nil {
+		return nil, err
 	}
-	var sets []MovieSet
-	at := map[string]int{}
-	add := func(f file, backdrop bool) {
-		if f.Set == nil || f.Set.ID == "" {
-			return
+	// A film with no set of its own is still asked for its images: the
+	// collection sets' are listed there and nowhere else of the film's.
+	var own wireAssets
+	if err := c.get(ctx, "/movies/"+id+"/assets", &own); err != nil {
+		return nil, err
+	}
+	m := &Movie{ID: id, Title: t.Title, TMDBID: text(t.ExternalIDs.TMDB), IMDBID: text(t.ExternalIDs.IMDB)}
+	if t.Collection != nil && t.Collection.ID > 0 {
+		m.CollectionID = t.Collection.ID.String()
+	}
+	// Both kinds are filled as show sets are, a film's set being a show
+	// set's item slots.
+	sets, collection := newSets(list), newSets(nil)
+	fill := func(images []wireImage, slot func(*ShowSet) **File) {
+		for i := range images {
+			s := sets.of(&images[i], wireMovieSet)
+			if s == nil {
+				s = collection.of(&images[i], wireCollectionSet)
+			}
+			if s != nil && *slot(s) == nil {
+				*slot(s) = images[i].file()
+			}
 		}
-		i, ok := at[f.Set.ID]
-		if !ok {
-			i = len(sets)
-			at[f.Set.ID] = i
-			sets = append(sets, MovieSet{ID: f.Set.ID, Title: f.Set.Title, Creator: f.Set.Creator, Created: f.Set.Created, Updated: f.Set.Updated, Popularity: f.Set.Popularity})
+	}
+	fill(own.Posters, func(s *ShowSet) **File { return &s.Poster })
+	fill(own.Backdrops, func(s *ShowSet) **File { return &s.Backdrop })
+	fill(own.Logos, func(s *ShowSet) **File { return &s.Logo })
+	movieSet := func(s *ShowSet) (MovieSet, bool) {
+		return MovieSet{
+			ID: s.ID, Title: s.Title, Creator: s.Creator, Created: s.Created, Updated: s.Updated, Downloads: s.Downloads,
+			Poster: s.Poster, Backdrop: s.Backdrop, Logo: s.Logo,
+		}, s.Poster != nil || s.Backdrop != nil || s.Logo != nil
+	}
+	for _, s := range sets.order {
+		if set, ok := movieSet(s); ok {
+			m.Sets = append(m.Sets, set)
 		}
-		if backdrop {
-			sets[i].Backdrop = append(sets[i].Backdrop, f.file())
-		} else {
-			sets[i].Poster = append(sets[i].Poster, f.file())
+	}
+	for _, s := range collection.order {
+		if set, ok := movieSet(s); ok {
+			m.CollectionSets = append(m.CollectionSets, set)
 		}
 	}
-	for _, f := range out.Movie.Posters {
-		add(f, false)
+	if len(m.Sets) == 0 && len(m.CollectionSets) == 0 {
+		return nil, fmt.Errorf("mediux: no set has an image of movie %s: %w", tmdbID, metadata.ErrNotFound)
 	}
-	for _, f := range out.Movie.Backdrops {
-		add(f, true)
-	}
-	return sets, nil
+	return m, nil
 }
 
 // MovieSet is one film set by id, or ErrNotFound.
 func (c *Client) MovieSet(ctx context.Context, id string) (*MovieSet, error) {
 	ctx, span := tracing.Start(ctx, "metadata.mediux.MovieSet")
 	defer span.End()
-	var out struct {
-		Set *MovieSet `json:"movie_sets_by_id"`
+	if !isID(id) {
+		return nil, fmt.Errorf("mediux: %q is no set id: %w", id, metadata.ErrNotFound)
 	}
-	if err := c.query(ctx, queryMovieSet, map[string]any{"id": id}, &out); err != nil {
+	var out struct {
+		wireSet
+		Movie *struct {
+			Poster   *wireImage `json:"poster"`
+			Backdrop *wireImage `json:"backdrop"`
+			Logo     *wireImage `json:"logo"`
+		} `json:"movie"`
+	}
+	if err := c.get(ctx, "/movie-set/"+id, &out); err != nil {
 		tracing.RecordError(span, err)
 		return nil, err
 	}
-	if out.Set == nil || out.Set.ID == "" {
+	if out.ID <= 0 || out.Movie == nil {
 		return nil, fmt.Errorf("mediux: no movie set %s: %w", id, metadata.ErrNotFound)
 	}
-	return out.Set, nil
+	return &MovieSet{
+		ID: out.ID.String(), Title: out.Title, Creator: Creator{Username: out.Creator.Username}, Created: out.CreatedAt, Updated: out.UpdatedAt, Downloads: out.DownloadCount,
+		Poster: out.Movie.Poster.file(), Backdrop: out.Movie.Backdrop.file(), Logo: out.Movie.Logo.file(),
+	}, nil
 }
 
-// CollectionSets is the TMDB collection tmdbID with its sets, or ErrNotFound.
-func (c *Client) CollectionSets(ctx context.Context, tmdbID string) (*Collection, error) {
+// CollectionSets is the collection id -- MediUX's own id of it, a Movie's
+// CollectionID -- with its sets as its list has them, or ErrNotFound.
+func (c *Client) CollectionSets(ctx context.Context, id string) (*Collection, error) {
 	ctx, span := tracing.Start(ctx, "metadata.mediux.CollectionSets")
 	defer span.End()
-	var out struct {
-		Collection *Collection `json:"collections_by_id"`
+	if !isID(id) {
+		return nil, fmt.Errorf("mediux: %q is no collection id: %w", id, metadata.ErrNotFound)
 	}
-	if err := c.query(ctx, queryCollSets, map[string]any{"id": tmdbID}, &out); err != nil {
+	var list []wireSet
+	if err := c.get(ctx, "/collections/"+id+"/sets", &list); err != nil {
 		tracing.RecordError(span, err)
 		return nil, err
 	}
-	if out.Collection == nil || out.Collection.ID == "" {
-		return nil, fmt.Errorf("mediux: no collection %s: %w", tmdbID, metadata.ErrNotFound)
-	}
-	return out.Collection, nil
-}
-
-// ContentIDs is every TMDB id MediUX has a set for: one request that
-// answers "is there anything for this item?" for a whole library.
-func (c *Client) ContentIDs(ctx context.Context) (*ContentIDs, error) {
-	ctx, span := tracing.Start(ctx, "metadata.mediux.ContentIDs")
-	defer span.End()
-	var out struct {
-		IDs []struct {
-			ID   string `json:"id"`
-			Type string `json:"type"`
-		} `json:"content_ids"`
-	}
-	if err := c.query(ctx, queryContent, nil, &out); err != nil {
-		tracing.RecordError(span, err)
-		return nil, err
-	}
-	ids := &ContentIDs{Movies: map[string]bool{}, Shows: map[string]bool{}}
-	for _, e := range out.IDs {
-		switch e.Type {
-		case "movie":
-			ids.Movies[e.ID] = true
-		case "show":
-			ids.Shows[e.ID] = true
+	col := &Collection{ID: id}
+	for _, l := range list {
+		if l.ID > 0 {
+			col.Sets = append(col.Sets, CollectionSet{ID: l.ID.String(), Title: l.Title, Creator: Creator{Username: l.Creator.Username}, Created: l.CreatedAt, Updated: l.UpdatedAt, Downloads: l.DownloadCount})
 		}
 	}
-	return ids, nil
+	return col, nil
 }
 
-// query posts one GraphQL query and decodes its data. A GraphQL error
-// naming invalid credentials is ErrAuth; any other is reported as it came.
-func (c *Client) query(ctx context.Context, q string, vars map[string]any, out any) error {
-	body, err := json.Marshal(map[string]any{"query": q, "variables": vars})
-	if err != nil {
-		return fmt.Errorf("mediux: encode query: %w", err)
-	}
-	h := http.Header{"Authorization": {"Bearer " + c.token}, "Content-Type": {"application/json"}}
-	resp, err := c.h.Do(ctx, httpjson.Request{Method: http.MethodPost, URL: c.baseURL + "/graphql", Header: h, Body: body})
-	if err != nil {
-		return err
-	}
-	var envelope struct {
-		Data   json.RawMessage `json:"data"`
-		Errors []struct {
-			Message    string `json:"message"`
-			Extensions struct {
-				Code string `json:"code"`
-			} `json:"extensions"`
-		} `json:"errors"`
-	}
-	// Directus answers a query it cannot validate with 400 and its
-	// errors, which say more than the status: read them first.
-	if resp.StatusCode == http.StatusBadRequest && json.Unmarshal(resp.Body, &envelope) == nil && len(envelope.Errors) > 0 {
-		return graphQLError(envelope.Errors[0].Message, envelope.Errors[0].Extensions.Code)
-	}
-	if err := c.h.Check(resp, c.baseURL+"/graphql"); err != nil {
-		return err
-	}
-	if err := c.h.Decode(resp.Body, &envelope); err != nil {
-		return err
-	}
-	if len(envelope.Errors) > 0 {
-		return graphQLError(envelope.Errors[0].Message, envelope.Errors[0].Extensions.Code)
-	}
-	if len(envelope.Data) == 0 {
-		return fmt.Errorf("mediux: %w: no data", metadata.ErrDecode)
-	}
-	return c.h.Decode(envelope.Data, out)
-}
+// redirects is how many redirects get follows itself, for an HTTP client
+// that follows none: a lookup is one.
+const redirects = 3
 
-// ImageURL is the URL a set's file is fetched from at the client's
-// quality: <BaseURL>/assets<src>, plus &key=jpg for optimized.
-func (c *Client) ImageURL(f File) string {
-	return ImageURL(c.baseURL, f, c.quality)
-}
-
-// ImageURL is Client.ImageURL for a base URL and quality.
-func ImageURL(baseURL string, f File, q Quality) string {
-	src := f.Src
-	if src == "" {
-		src = "/" + f.ID + "?v=" + f.ModifiedOn.UTC().Format("20060102150405")
-	}
-	u := strings.TrimRight(baseURL, "/") + "/assets" + src
-	if q != QualityOriginal {
-		if strings.Contains(u, "?") {
-			u += "&key=jpg"
-		} else {
-			u += "?key=jpg"
+// get asks for path and decodes what its answer has under "data". A lookup
+// answers 302 to the title's own route, which net/http follows by default;
+// an HTTP client that does not is followed here, within the API's host.
+func (c *Client) get(ctx context.Context, path string, out any) error {
+	at := c.baseURL + path
+	for hop := 0; ; hop++ {
+		resp, err := c.h.Do(ctx, httpjson.Request{Method: http.MethodGet, URL: at, Header: http.Header{"Accept": {"application/json"}}})
+		if err != nil {
+			return err
 		}
+		if resp.StatusCode >= 300 && resp.StatusCode < 400 && resp.StatusCode != http.StatusNotModified {
+			next, err := c.redirect(at, resp.Header.Get("Location"))
+			if err != nil || hop >= redirects {
+				return &httpjson.StatusError{Provider: "mediux", Code: resp.StatusCode, Path: httpjson.Redact(at)}
+			}
+			at = next
+			continue
+		}
+		if err := c.check(resp, at); err != nil {
+			return err
+		}
+		var envelope struct {
+			Data json.RawMessage `json:"data"`
+		}
+		if err := c.h.Decode(resp.Body, &envelope); err != nil {
+			return err
+		}
+		if len(envelope.Data) == 0 || string(envelope.Data) == "null" {
+			return fmt.Errorf("mediux: %s: %w: no data", httpjson.Redact(at), metadata.ErrDecode)
+		}
+		return c.h.Decode(envelope.Data, out)
 	}
-	return u
+}
+
+// redirect is where a redirect from at to location leads, refused when it
+// leaves the API's host.
+func (c *Client) redirect(at, location string) (string, error) {
+	from, err := url.Parse(at)
+	if err != nil {
+		return "", err
+	}
+	to, err := from.Parse(location)
+	if err != nil || location == "" {
+		return "", fmt.Errorf("mediux: a redirect to %q", location)
+	}
+	if to.Scheme != from.Scheme || to.Host != from.Host {
+		return "", fmt.Errorf("mediux: a redirect off %s", from.Host)
+	}
+	return to.String(), nil
+}
+
+// check maps a status as every client does, with MediUX's own: a title or
+// set that was removed (410) or is not on MediUX (422) is ErrNotFound, and
+// a 429 that names no wait is waited out RateLimitWait.
+func (c *Client) check(resp *httpjson.Response, at string) error {
+	switch resp.StatusCode {
+	case http.StatusGone, http.StatusUnprocessableEntity:
+		return fmt.Errorf("mediux: status %d for %s: %w", resp.StatusCode, httpjson.Redact(at), metadata.ErrNotFound)
+	case http.StatusTooManyRequests:
+		wait := httpjson.ParseRetryAfter(resp.Header.Get("Retry-After"), time.Now())
+		if wait <= 0 {
+			wait = RateLimitWait
+		}
+		return &metadata.RateLimitedError{Provider: "mediux", RetryAfter: wait}
+	}
+	return c.h.Check(resp, at)
+}
+
+// isNotFound reports an answer that MediUX has nothing at a path.
+func isNotFound(err error) bool {
+	return err != nil && errors.Is(err, metadata.ErrNotFound)
+}
+
+// ImageURL is the URL a set's file of slot kind is fetched from at the
+// client's quality.
+func (c *Client) ImageURL(f File, kind SlotKind) string {
+	return ImageURL(f, kind, c.quality)
+}
+
+// ImageURL is where f, an image of slot kind, is fetched from at quality
+// q: MediUX's JPEG copy of it, or the original for QualityOriginal and for
+// a logo, which has no copy. An original's address has its extension, so a
+// file that names none is its copy's whatever was asked.
+func ImageURL(f File, kind SlotKind, q Quality) string {
+	base := "https://" + metadata.MediUXImageHost + "/assets/"
+	id := strings.ToLower(f.ID)
+	if ext := strings.ToLower(strings.TrimPrefix(f.Extension, ".")); ext != "" && (q == QualityOriginal || kind == SlotLogo) {
+		return base + "original/" + id + "." + ext
+	}
+	return base + "jpg/" + id + ".jpg"
 }
 
 // Policy is how a composition ranks an item's sets.
 type Policy struct {
 	// PreferredCreators are usernames whose sets win, earlier first.
 	PreferredCreators []string
-	// Languages are image languages to prefer, as MediUX displays them
-	// ("English"); a set whose poster is in one outranks one whose is not.
+	// Languages are image languages to prefer: a language's code, as
+	// MediUX names one ("en"), or its English name ("English"), which is
+	// what MediUX named one by until its move. A set whose poster is in
+	// one outranks one whose is not.
 	Languages []string
 	// Seasons are the series' season numbers; a set with a poster for each
 	// is complete.
@@ -689,17 +842,13 @@ func SetURL(id string) string {
 	return metadata.MediUXSetURL(id)
 }
 
-// Ping proves the token is accepted: the smallest query the API answers
-// only to a bearer it knows.
+// Ping proves the API answers: its configuration, the one route that is
+// about no title. There are no credentials to prove.
 func (c *Client) Ping(ctx context.Context) error {
 	ctx, span := tracing.Start(ctx, "metadata.mediux.Ping")
 	defer span.End()
-	var out struct {
-		IDs []struct {
-			ID string `json:"id"`
-		} `json:"content_ids"`
-	}
-	if err := c.query(ctx, queryPing, nil, &out); err != nil {
+	var out json.RawMessage
+	if err := c.get(ctx, "/config", &out); err != nil {
 		tracing.RecordError(span, err)
 		return err
 	}
@@ -711,5 +860,3 @@ func (c *Client) Ping(ctx context.Context) error {
 func (c *Client) Capabilities() metadata.Capabilities {
 	return metadata.Capabilities{LookupBy: []string{metadata.KeyTMDB, metadata.KeyTVDB}, Artwork: true}
 }
-
-const queryPing = `{ content_ids(limit: 1) { id } }`

@@ -25,8 +25,6 @@ import (
 	"sort"
 	"strings"
 
-	"golang.org/x/text/language"
-	"golang.org/x/text/language/display"
 	"golang.org/x/time/rate"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/types"
@@ -418,15 +416,9 @@ func addSupplementary(ctx context.Context, c client.Client, reg *pkgmetadata.Reg
 		reg.Resolvers = append(reg.Resolvers, cl)
 		reg.Plex = append(reg.Plex, cl)
 	case catalogv1alpha1.MetadataProviderMediux:
-		tok, err := secretValue(ctx, c, p, catalogv1alpha1.MetadataSecretKeyToken)
-		if err != nil {
-			return err
-		}
-		src, err := mediuxSource(p, httpClient, ua, tok, deps.MediuxKV)
-		if err != nil {
-			return fmt.Errorf("metadata: build mediux client for %s/%s: %w", p.Namespace, p.Name, err)
-		}
-		reg.ImageSets = append(reg.ImageSets, src)
+		// Keyless since MediUX's move to mediux.io: a secretRef the
+		// provider still names is not read.
+		reg.ImageSets = append(reg.ImageSets, mediuxSource(p, httpClient, ua, deps.MediuxKV))
 	case catalogv1alpha1.MetadataProviderTheIntroDB:
 		key, err := optionalSecretValue(ctx, c, p, catalogv1alpha1.MetadataSecretKeyAPIKey)
 		if err != nil {
@@ -546,7 +538,7 @@ func secretValue(ctx context.Context, c client.Client, p catalogv1alpha1.Metadat
 // spec.mediux's quality, read through the clustarr-mediux cache when kv is
 // given, choosing by spec.mediux's creators and languages (the provider's
 // language when it names none).
-func mediuxSource(p catalogv1alpha1.MetadataProvider, httpClient *http.Client, ua, token string, kv events.KV) (*mediuxsets.Source, error) {
+func mediuxSource(p catalogv1alpha1.MetadataProvider, httpClient *http.Client, ua string, kv events.KV) *mediuxsets.Source {
 	policy := mediux.Policy{}
 	quality := mediux.QualityOptimized
 	if m := p.Spec.Mediux; m != nil {
@@ -556,27 +548,16 @@ func mediuxSource(p catalogv1alpha1.MetadataProvider, httpClient *http.Client, u
 		}
 	}
 	if len(policy.Languages) == 0 && p.Spec.Language != "" {
-		policy.Languages = []string{languageName(p.Spec.Language)}
+		// MediUX names an image's language by its code since its move.
+		policy.Languages = []string{p.Spec.Language}
 	}
-	cl, err := mediux.New(mediux.Config{
+	cl := mediux.New(mediux.Config{
 		HTTPClient: httpClient, BaseURL: baseURL(p, mediux.DefaultBaseURL),
-		Limiter: supplementaryLimiter(p, mediux.DefaultRate, mediux.DefaultBurst), UserAgent: ua, Token: token, Quality: quality,
+		Limiter: supplementaryLimiter(p, mediux.DefaultRate, mediux.DefaultBurst), UserAgent: ua, Quality: quality,
 	})
-	if err != nil {
-		return nil, err
-	}
 	src := &mediuxsets.Source{Client: cl, Lookup: mediuxsets.Direct{Client: cl}, Policy: policy}
 	if kv != nil {
 		src.Lookup = &mediuxcache.Cache{KV: kv, Lookup: cl}
 	}
-	return src, nil
-}
-
-// languageName is a BCP-47 code as MediUX displays the language
-// ("English"), for the languages it names; the code itself otherwise.
-func languageName(code string) string {
-	if n := display.English.Languages().Name(language.Make(code)); n != "" && n != "Unknown language" {
-		return n
-	}
-	return code
+	return src
 }

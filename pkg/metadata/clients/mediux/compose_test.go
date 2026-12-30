@@ -19,26 +19,28 @@ package mediux_test
 
 import (
 	"context"
-	"encoding/json"
+	"slices"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
 	"github.com/mediactl/clustarr/pkg/metadata/clients/mediux"
 )
 
-// edgerunners is the recorded show: 14 sets, four without a show poster,
+// edgerunners is the recorded show: 14 sets, three without a show poster,
 // two of titlecards alone.
 func edgerunners(t *testing.T) []mediux.ShowSet {
 	t.Helper()
-	c, _, _ := recorded(t)
+	c, _ := api(t)
 	show, err := c.ShowSets(context.Background(), "105248")
 	require.NoError(t, err)
 	return show.Sets
 }
 
 // series is the policy for Edgerunners as the catalog has it: two
-// seasons of ten episodes, images in English.
+// seasons of ten episodes, images in English -- named as a policy written
+// before MediUX's move names it, where the images say "en".
 func series() mediux.Policy {
 	return mediux.Policy{Languages: []string{"English"}, Seasons: []int32{1, 2}, Episodes: map[int32]int32{1: 10, 2: 10}}
 }
@@ -60,7 +62,11 @@ func cards(season int32, n int32) []mediux.Slot {
 	return out
 }
 
+// day is when the tests' own sets were last changed.
+var day = time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+
 var (
+	logo     = mediux.Slot{Kind: mediux.SlotLogo}
 	poster   = mediux.Slot{Kind: mediux.SlotPoster}
 	backdrop = mediux.Slot{Kind: mediux.SlotBackdrop}
 	season1  = mediux.Slot{Kind: mediux.SlotSeasonPoster, Season: 1}
@@ -95,12 +101,24 @@ func TestASlotTheAnchorLacksIsFilledFromAnotherSet(t *testing.T) {
 // A season's titlecards follow the anchor's creator, and an episode the
 // creator has no card for takes one from the set that covers the season;
 // a backdrop the anchor's creator never made comes from the most complete
-// poster set with one (sharivari's, over creshaytions' more popular set,
-// which has one season poster to its two).
+// poster set with one (sharivari's, over creshaytions', which has one
+// season poster to its two).
+//
+// RandalPink87's set is cut back here to what it was when this was first
+// recorded (2026-10-22): season 2's first three episodes. By 2026-12-30 it
+// had all ten, and no recorded set has a season in part.
 func TestASeasonsTitlecardsFillTheirGapsFromOneSet(t *testing.T) {
 	p := series()
 	p.PreferredCreators = []string{"RandalPink87"}
-	c := mediux.ComposeShow(edgerunners(t), p, "")
+	sets := edgerunners(t)
+	for i := range sets {
+		if sets[i].ID == "38985" {
+			require.Len(t, sets[i].Titlecards, 20)
+			sets[i].Titlecards = slices.DeleteFunc(sets[i].Titlecards, func(c mediux.Titlecard) bool { return c.Season == 2 && c.Episode > 3 })
+			require.Len(t, sets[i].Titlecards, 13)
+		}
+	}
+	c := mediux.ComposeShow(sets, p, "")
 	require.NotNil(t, c)
 	require.Equal(t, "38985", c.Anchor.ID)
 	got := from(c)
@@ -121,22 +139,66 @@ func TestASeasonsTitlecardsFillTheirGapsFromOneSet(t *testing.T) {
 	require.Contains(t, c.Reason, "preferred creator RandalPink87")
 }
 
-// MediUX's popularity is a rank: 1 is the most popular set. Of two
-// poster-only sets, Ludacris' (10th, popularity_global 5916) anchors over
-// sharivari's (11th, 6342) -- the first cut took the higher number, the
-// less popular.
-func TestPopularityIsARankAndOneIsTheMostPopular(t *testing.T) {
-	var keep []mediux.ShowSet
-	for _, s := range edgerunners(t) {
-		if s.ID == "29735" || s.ID == "41472" {
-			keep = append(keep, s)
-		}
-	}
-	require.Len(t, keep, 2)
-	c := mediux.ComposeShow(keep, mediux.Policy{Languages: []string{"English"}}, "")
+// Of two sets alike in everything else, the one taken more often anchors:
+// both are a poster alone, in English, and sharivari's was downloaded twice
+// to Ludacris' once. MediUX ranked a set until its move (1 the most
+// popular) and counts its downloads since.
+func TestTheSetTakenMoreOftenAnchors(t *testing.T) {
+	keep := only(t, "29735", "41472")
+	require.Equal(t, []int{1, 2}, []int{keep[0].Downloads, keep[1].Downloads})
+	c := mediux.ComposeShow(keep, mediux.Policy{Languages: []string{"en"}}, "")
 	require.NotNil(t, c)
+	require.Equal(t, "41472", c.Anchor.ID)
+	require.Equal(t, map[mediux.Slot]string{poster: "41472"}, from(c))
+	require.Contains(t, c.Reason, "2 downloads")
+
+	// The counts the other way round, and nothing else changed.
+	keep[0].Downloads, keep[1].Downloads = 2, 1
+	c = mediux.ComposeShow(keep, mediux.Policy{Languages: []string{"en"}}, "")
 	require.Equal(t, "29735", c.Anchor.ID)
-	require.Equal(t, map[mediux.Slot]string{poster: "29735"}, from(c))
+}
+
+// A policy's language is an image's when it is its code, a tag of its
+// language, or its English name -- how MediUX named a language until its
+// move, and how a provider written then names one.
+func TestAPolicysLanguageIsACodeOrItsEnglishName(t *testing.T) {
+	german := mediux.ShowSet{ID: "1", Creator: mediux.Creator{Username: "a"}, Downloads: 100, Poster: &mediux.File{ID: "de", Language: "de"}}
+	english := mediux.ShowSet{ID: "2", Creator: mediux.Creator{Username: "b"}, Downloads: 1, Poster: &mediux.File{ID: "en", Language: "en"}}
+	sets := []mediux.ShowSet{german, english}
+	for want, anchor := range map[string]string{
+		"en": "2", "EN": "2", "en-US": "2", "English": "2", "english": "2",
+		"de": "1", "German": "1", "de-AT": "1",
+		"fr": "1", "Klingon": "1", "": "1", // neither's: the set taken more often
+	} {
+		c := mediux.ComposeShow(sets, mediux.Policy{Languages: []string{want}}, "")
+		require.NotNil(t, c)
+		require.Equal(t, anchor, c.Anchor.ID, "a policy of %q", want)
+	}
+}
+
+// A set's logo is the item's, and follows the poster: the set that gives
+// the poster gives its logo, and a set with a logo alone still gives it.
+// A logo MediUX holds as an SVG is not offered: it has no JPEG copy and
+// the artwork fetcher reads an SVG only from a host that renders it.
+func TestASetsLogoFollowsThePosterAndAnSVGIsLeftOut(t *testing.T) {
+	a := mediux.ShowSet{ID: "1", Creator: mediux.Creator{Username: "a"}, Downloads: 9, Poster: &mediux.File{ID: "p1"}, Logo: &mediux.File{ID: "l1", Extension: "png"}}
+	b := mediux.ShowSet{ID: "2", Creator: mediux.Creator{Username: "b"}, Downloads: 99, Logo: &mediux.File{ID: "l2", Extension: "png"}}
+	c := mediux.ComposeShow([]mediux.ShowSet{a, b}, mediux.Policy{}, "")
+	require.NotNil(t, c)
+	require.Equal(t, map[mediux.Slot]string{poster: "1", logo: "1"}, from(c), "the poster's set over the one taken more often")
+	require.Equal(t, []mediux.SlotKind{mediux.SlotPoster, mediux.SlotLogo}, []mediux.SlotKind{c.Picks[0].Slot.Kind, c.Picks[1].Slot.Kind})
+
+	a.Logo = nil
+	c = mediux.ComposeShow([]mediux.ShowSet{a, b}, mediux.Policy{}, "")
+	require.Equal(t, map[mediux.Slot]string{poster: "1", logo: "2"}, from(c))
+
+	b.Logo.Extension = "SVG"
+	c = mediux.ComposeShow([]mediux.ShowSet{a, b}, mediux.Policy{}, "")
+	require.Equal(t, map[mediux.Slot]string{poster: "1"}, from(c))
+	require.Nil(t, mediux.ComposeShow([]mediux.ShowSet{b}, mediux.Policy{}, ""), "a set of an SVG logo alone has nothing to give")
+
+	film := &mediux.Movie{Sets: []mediux.MovieSet{{ID: "3", Creator: mediux.Creator{Username: "c"}, Poster: &mediux.File{ID: "p3"}, Logo: &mediux.File{ID: "l3", Extension: "png"}}}}
+	require.Equal(t, map[mediux.Slot]string{poster: "3", logo: "3"}, from(mediux.ComposeMovie(film, mediux.Policy{}, "")))
 }
 
 // With no series shape to measure against, a set is as complete as its
@@ -182,10 +244,11 @@ func TestAPinnedSetAnchorsAndTheOthersFillItsGaps(t *testing.T) {
 
 // A specials poster is season 0's, never the show's own.
 func TestASpecialsPosterIsASeasonsPoster(t *testing.T) {
-	var sets []mediux.ShowSet
-	require.NoError(t, json.Unmarshal([]byte(`[{"id":"1","set_title":"A","user_created":{"username":"a"},"date_updated":"2026-01-01T00:00:00Z",
-		"show_poster":[{"id":"p","modified_on":"2026-01-01T00:00:00Z","src":"/p?v=1"}],
-		"season_posters":[{"id":"s0","modified_on":"2026-01-01T00:00:00Z","src":"/s0?v=1","season":{"season_number":0}}]}]`), &sets))
+	sets := []mediux.ShowSet{{
+		ID: "1", Title: "A", Creator: mediux.Creator{Username: "a"}, Updated: day,
+		Poster:        &mediux.File{ID: "p"},
+		SeasonPosters: []mediux.SeasonPoster{{File: mediux.File{ID: "s0"}, Season: 0}},
+	}}
 	c := mediux.ComposeShow(sets, mediux.Policy{}, "")
 	require.NotNil(t, c)
 	got := map[mediux.Slot]string{}
@@ -213,10 +276,10 @@ func TestSetsWithoutAPosterStillSupplyTheirImages(t *testing.T) {
 	require.Nil(t, mediux.ComposeShow(nil, series(), ""))
 }
 
-// A film's most complete set anchors: sexten's 59100 has the only
-// backdrop, so it supplies both images though CmdrRiker's is ranked 1.
+// A film's most complete set anchors: of the two with a backdrop, sexten's
+// 59100 was taken more often than r3draid3r04's, and supplies both images.
 func TestAFilmsMostCompleteSetAnchors(t *testing.T) {
-	c, _, _ := recorded(t)
+	c, _ := api(t)
 	m, err := c.MovieSets(context.Background(), "328387")
 	require.NoError(t, err)
 	comp := mediux.ComposeMovie(m, mediux.Policy{Languages: []string{"English"}}, "")
@@ -231,13 +294,14 @@ func TestAFilmsMostCompleteSetAnchors(t *testing.T) {
 // backdrop is the more complete and anchors; with both equally complete,
 // the film's own set wins.
 func TestACollectionSetsImagesOfAFilmJoinItsSets(t *testing.T) {
-	var m mediux.Movie
-	require.NoError(t, json.Unmarshal([]byte(`{"id":"1","title":"F",
-		"movie_sets":[{"id":"m1","set_title":"F","user_created":{"username":"a"},"popularity":1,"date_updated":"2026-01-01T00:00:00Z",
-			"movie_poster":[{"id":"mp","modified_on":"2026-01-01T00:00:00Z","src":"/mp?v=1"}]}],
-		"collectionSets":[{"id":"c1","set_title":"F Collection","user_created":{"username":"b"},"popularity":1,"date_updated":"2026-01-01T00:00:00Z",
-			"movie_poster":[{"id":"cp","modified_on":"2026-01-01T00:00:00Z","src":"/cp?v=1"}],
-			"movie_backdrop":[{"id":"cb","modified_on":"2026-01-01T00:00:00Z","src":"/cb?v=1"}]}]}`), &m))
+	m := mediux.Movie{
+		ID: "1", Title: "F",
+		Sets: []mediux.MovieSet{{ID: "m1", Title: "F", Creator: mediux.Creator{Username: "a"}, Downloads: 1, Updated: day, Poster: &mediux.File{ID: "mp"}}},
+		CollectionSets: []mediux.MovieSet{{
+			ID: "c1", Title: "F Collection", Creator: mediux.Creator{Username: "b"}, Downloads: 1, Updated: day,
+			Poster: &mediux.File{ID: "cp"}, Backdrop: &mediux.File{ID: "cb"},
+		}},
+	}
 	c := mediux.ComposeMovie(&m, mediux.Policy{}, "")
 	require.NotNil(t, c)
 	require.Equal(t, "c1", c.Anchor.ID)
@@ -332,9 +396,9 @@ func TestOnlyTheSeriesSlotsAreFilled(t *testing.T) {
 	_, s2 := got[season2]
 	require.False(t, s2)
 
-	// 61226 (unranked) and 41471 (popularity 2) both have season 1's ten
-	// cards; given ten more past the end, the unranked set would lead on
-	// the raw count.
+	// 61226 (493 downloads) and 41471 (1,640) both have season 1's ten
+	// cards; given ten more past the end, the set taken less often would
+	// lead on the raw count.
 	long := only(t, "61226")[0]
 	for _, tc := range long.Titlecards {
 		if tc.Season == 1 {

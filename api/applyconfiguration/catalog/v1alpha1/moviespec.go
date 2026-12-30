@@ -76,7 +76,7 @@ type MovieSpecApplyConfiguration struct {
 	// one either way.
 	ImageSet *catalogv1alpha1.ImageSetMode `json:"imageSet,omitempty"`
 	// ImageSetID pins the MediUX set the provider applies, by its id
-	// (the number in https://mediux.pro/sets/<id>), instead of the one it
+	// (the number in https://mediux.io/sets/<id>), instead of the one it
 	// would choose; unset chooses.
 	ImageSetID *string `json:"imageSetID,omitempty"`
 }

@@ -759,3 +759,41 @@ func TestAnIndexersCustomDefinitionSaysItOnce(t *testing.T) {
 		}
 	}
 }
+
+// MediUX's API has taken no credentials since it moved to api.mediux.io
+// (2026-12-30): a mediux provider's form offers neither the Secret nor a
+// key in it, as a keyless provider's does, while a plex provider's still
+// asks for its token.
+func TestAMediuxProviderIsOfferedNoCredentials(t *testing.T) {
+	k, ok := forms.Lookup("metadataproviders")
+	require.True(t, ok)
+	offered := func(typ string) (section bool, keys []string) {
+		values := func(path string) []string {
+			if path == "type" {
+				return []string{typ}
+			}
+			return nil
+		}
+		for _, g := range k.Groups {
+			if g.Title == "Credentials" {
+				section = g.When.Holds(values)
+			}
+		}
+		for _, s := range k.Secrets {
+			for _, key := range s.Keys {
+				if key.When.Holds(values) {
+					keys = append(keys, key.Key)
+				}
+			}
+		}
+		return section, keys
+	}
+	section, keys := offered("plex")
+	require.True(t, section)
+	require.Equal(t, []string{"token"}, keys)
+	for _, typ := range []string{"mediux", "openlibrary"} {
+		section, keys = offered(typ)
+		require.False(t, section, typ)
+		require.Empty(t, keys, typ)
+	}
+}

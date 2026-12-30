@@ -33,6 +33,7 @@ import (
 	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
 	"github.com/mediactl/clustarr/pkg/k8s"
 	pkgmetadata "github.com/mediactl/clustarr/pkg/metadata"
+	"github.com/mediactl/clustarr/pkg/metadata/clients/mediux/recorded"
 )
 
 func enabled() *bool { b := true; return &b }
@@ -516,4 +517,28 @@ func TestBuildRegistryWiresHardcoverAsARatingsProvider(t *testing.T) {
 	require.Equal(t, "hardcover", reg.Ratings[0].Name())
 	require.Equal(t, []string{pkgmetadata.RatingSourceHardcover}, reg.Ratings[0].RatingSources(commonv1.MediaKindBook))
 	require.Empty(t, reg.Ratings[0].RatingSources(commonv1.MediaKindMovie))
+}
+
+// A mediux provider is wired as the image-set source with no credentials:
+// MediUX's API has taken none since it moved to api.mediux.io (2026-12-30).
+// The provider below is talos's, whose secretRef names the token the retired
+// API took; there is no such Secret here, and the source is built and
+// answers all the same, preferring images in the provider's language.
+func TestBuildRegistryWiresMediuxWithNoCredentials(t *testing.T) {
+	srv := recorded.New(t, "../../../test/data/metadata/mediux")
+	c := fake.NewClientBuilder().WithScheme(k8s.MustNewScheme()).Build()
+	reg, err := BuildRegistry(context.Background(), c, []catalogv1alpha1.MetadataProvider{{
+		ObjectMeta: metav1.ObjectMeta{Name: "mediux", Namespace: "clustarr"},
+		Spec: catalogv1alpha1.MetadataProviderSpec{
+			Type: catalogv1alpha1.MetadataProviderMediux, Enabled: enabled(), BaseURL: &srv.URL,
+			Language: "en", Region: "US", SecretRef: &corev1.LocalObjectReference{Name: "mediux"},
+		},
+	}}, srv.Client())
+	require.NoError(t, err)
+	require.Len(t, reg.ImageSets, 1)
+	set, err := reg.ImageSets[0].ImageSet(context.Background(), pkgmetadata.ImageSetQuery{Kind: commonv1.MediaKindSeries, TVDBID: "384541"})
+	require.NoError(t, err)
+	require.Equal(t, "41471", set.SetID)
+	require.Contains(t, set.Reason, "poster in en")
+	require.Len(t, set.Images, 24)
 }

@@ -366,6 +366,23 @@ a time.
 `spec.seasonArtwork` first, then the composed `status.imageSet`, then the
 providers' images (TMDB, TheTVDB, fanart.tv by priority).
 
+*As built, 2026-12-30 (owner: "Investigate and fix the mediux api usage").*
+MediUX moved to mediux.io and retired the GraphQL API this design's client
+spoke; from 2026-12-07 the provider answered nothing. The client speaks the
+REST API at `https://api.mediux.io` now, and of this document these no
+longer hold: the bearer token (the API is anonymous; a `secretRef` is
+accepted and not read), the `content_ids` list (a title is looked up by its
+TMDB or TheTVDB id, a 404 being "nothing here"), the popularity rank (a
+set's download count stands in), languages by English name (codes, the
+names still read), the image host and the `key=jpg` preset
+(`https://img.mediux.io/assets/jpg/<id>.jpg`, or
+`/assets/original/<id>.<extension>`), the second query for a film's
+collection sets (the film's own images name them; the collection's list
+ranks them) and "no logos" (a set's logo is taken). The choice itself,
+slot by slot around an anchor, the cache's lifetimes, the records and who
+writes what are as built above. The whole record: `docs/claude/ui.md`, "The
+mediux provider speaks MediUX's REST API".
+
 ## Sources
 
 - Kometa MediUX guide: https://kometa.wiki/en/latest/kometa/guides/mediux/
