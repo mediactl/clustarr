@@ -88,7 +88,7 @@ type provider struct {
 	// failExtra answers the extra guide (extraGuideURL) 500.
 	failExtra atomic.Bool
 	// refusePlaylist, when not 0, is the status get.php answers with an
-	// empty body: a panel that serves no M3U (ACME2's 884).
+	// empty body: a panel that serves no M3U (one answers 884).
 	refusePlaylist atomic.Int32
 	// categories is the panel's live category list (player_api.php's
 	// get_live_categories), "[]" unset.

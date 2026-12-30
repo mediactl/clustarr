@@ -6,6 +6,16 @@ recorded here.
 
 ## Live TV
 
+**The provider names in the records are placeholders (2026-12-29).** `acme-tv` is the
+first IPTV provider the owner used and `iptv.example` its panel's host; "the second
+provider" is the one that replaced it on 2026-12-14; `203.0.113.19` and `.90` stand for
+the first one's addresses. The real names were replaced across the tree -- records,
+comments, fixtures, the example -- on the owner's word ("Ensure the documentation
+follows Github's TOS", then "Fix the identified issues 1-3"): a public record that
+names a reseller and its server points a reader at them. Two files were renamed with
+them: `docs/examples/iptvprovider-lineup.yaml` and
+`test/data/plexguide/acme-channels.json`. Write a new record with these names.
+
 IPTV for Plex, as xTeVe does it (2026-10-07,
 `docs/superpowers/specs/2026-10-07-iptv-live-tv-design.md`, phase 1;
 amended 2026-10-20 by `2026-10-20-iptv-xtream-ranges-design.md`).
@@ -84,7 +94,7 @@ The tuner fetches three things from the panel:
   a panel that answers it with a status other than 401/403 has its live
   playlist read from `player_api.php`'s `get_live_categories` and
   `get_live_streams` instead (`app/livetv/tuner/panelplaylist.go`, owner,
-  2026-12-14: ACME2 answers every get.php HTTP 884, empty, whatever the
+  2026-12-14: the second provider's panel answers every get.php HTTP 884, empty, whatever the
   client). Each stream becomes the entry its m3u_plus line would be:
   tvg-id `epg_channel_id`, group its category's name, URL
   `/live/<u>/<p>/<id>.ts`, keyed by `m3u.FromEntries` as `Parse` keys. So a

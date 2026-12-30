@@ -40,11 +40,11 @@ import (
 // carry a credential or a query is refused.
 func TestAServerIsHTTPSUnlessItSaysOtherwise(t *testing.T) {
 	for in, want := range map[string]string{
-		"iptv.example":                   "https://iptv.example",
-		" iptv.example/ ":                "https://iptv.example",
-		"iptv.example:8080":              "https://iptv.example:8080",
-		"http://iptv.example":            "http://iptv.example",
-		"http://iptv.example:80/":        "http://iptv.example:80",
+		"iptv.example":                 "https://iptv.example",
+		" iptv.example/ ":              "https://iptv.example",
+		"iptv.example:8080":            "https://iptv.example:8080",
+		"http://iptv.example":          "http://iptv.example",
+		"http://iptv.example:80/":      "http://iptv.example:80",
 		"https://panel.example/xtream": "https://panel.example/xtream",
 	} {
 		got, err := NormalizeServer(in)

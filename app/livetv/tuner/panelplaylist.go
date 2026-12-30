@@ -32,7 +32,7 @@ import (
 	"github.com/mediactl/clustarr/pkg/iptv/m3u"
 )
 
-// maxCategoriesBytes caps the panel's live category list: ACME2's is
+// maxCategoriesBytes caps the panel's live category list: one panel's is
 // 82 KB for 921 categories (2026-12-14).
 const maxCategoriesBytes = 16 << 20
 
@@ -45,7 +45,7 @@ var (
 
 // panelRefusedPlaylist reports a get.php the panel answered with a status
 // other than a refusal of the credentials. Some panels serve no M3U at all
-// and answer its every request at once, whatever the client: ACME2
+// and answer its every request at once, whatever the client: one
 // answers HTTP 884 with an empty body (2026-12-14) while its player_api.php
 // lists every live stream and its streams play.
 func panelRefusedPlaylist(err error) bool {

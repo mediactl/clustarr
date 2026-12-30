@@ -58,10 +58,10 @@ func refusingPanel(t *testing.T, code int32) *provider {
 	return p
 }
 
-// TestAPanelThatRefusesItsPlaylistIsReadFromItsAPI: ACME2 answers every
+// TestAPanelThatRefusesItsPlaylistIsReadFromItsAPI: one panel answers every
 // get.php with HTTP 884 and an empty body, whatever the client, while its
-// player_api.php lists 57,432 live streams that play (owner, 2026-12-14:
-// "Set up the ACME2 based iptv provider"). The tuner reads the live
+// player_api.php lists 57,432 live streams that play (owner, 2026-12-14,
+// asking for a second IPTV provider on such a panel). The tuner reads the live
 // playlist from the API instead, and it is the playlist get.php would have
 // given: the same channels under the same keys, mapped to the same guide,
 // the same blocks, and a stream that plays from /live/.

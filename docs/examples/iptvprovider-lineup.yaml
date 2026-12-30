@@ -1,4 +1,6 @@
 # An IPTVProvider with a custom lineup: acme-tv on talos, 2026-11-10.
+# acme-tv and iptv.example are placeholders for the provider and its server:
+# use a service you are licensed to watch.
 apiVersion: clustarr.io/v1alpha1
 kind: IPTVProvider
 metadata:

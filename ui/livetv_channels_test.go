@@ -191,15 +191,15 @@ func TestChannelsPageListsChannelsByNumberWithTheirResolvedFields(t *testing.T) 
 func TestChannelsFiltersNarrowTheTable(t *testing.T) {
 	srv, _ := channelsFixture(t)
 	for q, want := range map[string][]string{
-		"q=espn":                         {"acme-tv-espn"},
-		"q=101":                          {"acme-tv-hbo"},
-		"group=USA%3A+NEWS":              {"acme-tv-cnn"},
-		"state=inactive":                 {"acme-tv-hbo"},
-		"state=active":                   {"acme-tv-espn", "acme-tv-cnn", "acme-tv-gone"},
-		"noguide=1":                      {"acme-tv-cnn", "acme-tv-gone", "acme-tv-hbo"},
-		"nologo=1":                       {"acme-tv-gone", "acme-tv-hbo"},
+		"q=espn":                        {"acme-tv-espn"},
+		"q=101":                         {"acme-tv-hbo"},
+		"group=USA%3A+NEWS":             {"acme-tv-cnn"},
+		"state=inactive":                {"acme-tv-hbo"},
+		"state=active":                  {"acme-tv-espn", "acme-tv-cnn", "acme-tv-gone"},
+		"noguide=1":                     {"acme-tv-cnn", "acme-tv-gone", "acme-tv-hbo"},
+		"nologo=1":                      {"acme-tv-gone", "acme-tv-hbo"},
 		"provider=media%2Facme-tv&q=cn": {"acme-tv-cnn"},
-		"provider=media%2Fother":         nil,
+		"provider=media%2Fother":        nil,
 	} {
 		body := get(t, srv, "/livetv/channels/table?"+q).Body.String()
 		assert.Equal(t, want, channelRowIDs(body), q)
