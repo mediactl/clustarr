@@ -19,6 +19,7 @@ package controller_test
 
 import (
 	"context"
+	"encoding/json"
 	"strconv"
 	"testing"
 	"time"
@@ -37,6 +38,7 @@ import (
 	"github.com/mediactl/clustarr/pkg/events"
 	"github.com/mediactl/clustarr/pkg/k8s"
 	"github.com/mediactl/clustarr/pkg/recommend"
+	"github.com/mediactl/clustarr/pkg/recommend/signals"
 )
 
 // forEveryone is a recommended PlexCollection of the Movies library that
@@ -59,11 +61,27 @@ func personOf(declaration string, account int64) string {
 	return declaration + "-" + strconv.FormatInt(account, 10)
 }
 
-// known has the feed write a record of each person the fixture holds.
+// known has the feed write a record of each person the fixture holds, the
+// owner and the friend each with recommend.MinEvidence plays of the Movies
+// library, and has the catalog pass index the library for the keeper's
+// evidence gate.
 func (k *keeperRig) known(t *testing.T) {
 	t.Helper()
-	k.plex.play(plexOwner, guidArrival, at(5))
+	for _, account := range []int64{plexOwner, friend} {
+		for i, guid := range []string{guidArrival, guidAnnihilation, keeperFilms[0].guid} {
+			k.plex.play(account, guid, at(5+i))
+		}
+	}
 	require.NoError(t, k.feed.Once(t.Context()))
+	k.gate(t)
+}
+
+// gate has the keeper read evidence through the catalog's index: one
+// complete pass of the catalog.
+func (k *keeperRig) gate(t *testing.T) {
+	t.Helper()
+	require.NoError(t, k.cat.Once(t.Context()))
+	k.keeper.Library = k.cat
 }
 
 func (k *keeperRig) collection(t *testing.T, name string) (catalogv1.PlexCollection, bool) {
@@ -144,7 +162,7 @@ func TestAPersonsCollectionIsFilledAndTheDeclarationIsNot(t *testing.T) {
 	k.known(t)
 	require.NoError(t, k.keeper.Once(t.Context()))
 	k.uids(t)
-	k.turn(t, 2)
+	k.turn(t, 4)
 	require.NoError(t, k.keeper.Once(t.Context()))
 
 	held := k.members(t, personOf("for-you", owner))
@@ -173,7 +191,7 @@ func TestAPersonsCollectionThatStandsIsNotAppliedAgain(t *testing.T) {
 	k := keeperNew(t, forEveryone("for-you", "u-for-you"))
 	k.known(t)
 	applies := 0
-	k.keeper.Client = interceptor.NewClient(k.client.(client.WithWatch), interceptor.Funcs{
+	k.keeper.Client = interceptor.NewClient(statusAsApply(k.client.(client.WithWatch)), interceptor.Funcs{
 		Apply: func(ctx context.Context, c client.WithWatch, obj runtime.ApplyConfiguration, opts ...client.ApplyOption) error {
 			ao := &client.ApplyOptions{}
 			ao.ApplyOptions(opts)
@@ -247,8 +265,11 @@ func TestTwoPeopleOneNameAnswersToAreGivenNone(t *testing.T) {
 
 func TestACollectionThatComesToSayEveryoneGivesUpWhatItHeldAsOnePersons(t *testing.T) {
 	k := keeperNew(t, keeperCollection("top", "u-top"))
-	k.plex.play(plexOwner, guidArrival, at(5))
-	k.turn(t, 2)
+	for i, guid := range []string{guidArrival, guidAnnihilation, keeperFilms[0].guid} {
+		k.plex.play(plexOwner, guid, at(5+i))
+	}
+	k.keeper.Library = k.cat
+	k.turn(t, 4)
 	require.NoError(t, k.keeper.Once(t.Context()))
 	require.GreaterOrEqual(t, len(k.members(t, "top")), 2)
 	held, _ := k.collection(t, "top")
@@ -288,4 +309,392 @@ func TestADeclarationThatNoLongerSaysEveryoneKeepsNoneOfThePeoplesCollections(t 
 	require.Len(t, declared, 1)
 	assert.Equal(t, "for-you", declared[0].Name)
 	assert.Equal(t, []int64{owner}, declared[0].Accounts, "it is the owner's own, as any that names nobody")
+}
+
+// Picks of the keeper's library by TMDB id: the films nobody has played.
+const (
+	tmdbRonin, tmdbCollateral, tmdbThief, tmdbManhunter = 8195, 1538, 11, 12
+)
+
+// answer is the agent's answer for the collection with uid: the films with
+// the TMDB ids as its picks, and rows beside them.
+func (k *keeperRig) answer(t *testing.T, uid string, account int64, tmdb []int64, rows ...recommend.Row) {
+	t.Helper()
+	_, err := recommend.UpdatePicks(t.Context(), k.picks, uid, func(p *recommend.Picks) error {
+		p.BuiltAt, p.Model, p.Account, p.Rows = now, "m", account, rows
+		p.Picks = filmPicks(tmdb...)
+		return nil
+	})
+	require.NoError(t, err)
+}
+
+func filmPicks(tmdb ...int64) []recommend.Pick {
+	var out []recommend.Pick
+	for i, id := range tmdb {
+		out = append(out, recommend.Pick{Kind: recommend.KindMovie, TmdbID: id, Rank: i + 1})
+	}
+	return out
+}
+
+// declare gives the person's record the profile the users controller and the
+// feed will carry there.
+func (k *keeperRig) declare(t *testing.T, account int64, profile recommend.PersonProfile) {
+	t.Helper()
+	rec := k.record(t, account)
+	rec.Profile = &profile
+	b, err := json.Marshal(rec)
+	require.NoError(t, err)
+	_, err = k.sig.Put(t.Context(), signals.Key(account), b)
+	require.NoError(t, err)
+}
+
+func (k *keeperRig) people(t *testing.T, name string) []catalogv1.PlexRecommendedPerson {
+	t.Helper()
+	pc, ok := k.collection(t, name)
+	require.True(t, ok)
+	if pc.Status.Recommended == nil {
+		return nil
+	}
+	return pc.Status.Recommended.People
+}
+
+func TestAPersonWithNoEvidenceIsWaitingAndOneWithEvidenceIsListed(t *testing.T) {
+	k := keeperNew(t, forEveryone("for-you", "u-for-you"))
+	for i, guid := range []string{guidArrival, guidAnnihilation, keeperFilms[0].guid} {
+		k.plex.play(plexOwner, guid, at(5+i))
+	}
+	// The friend played three films too, one of them in another library:
+	// two count here.
+	k.sections.by[keeperFilms[0].guid] = "Anime"
+	for i, guid := range []string{guidArrival, guidAnnihilation} {
+		k.plex.play(friend, guid, at(5+i))
+	}
+	k.plex.play(friend, keeperFilms[0].guid, at(8))
+	require.NoError(t, k.feed.Once(t.Context()))
+	k.gate(t)
+	require.NoError(t, k.keeper.Once(t.Context()))
+
+	_, ok := k.collection(t, personOf("for-you", friend))
+	assert.False(t, ok, "two titles of the library, and a third in another library: no evidence enough")
+	_, ok = k.collection(t, personOf("for-you", owner))
+	assert.False(t, ok, "the heat the owner played is in the other library too: two titles of this one")
+
+	// The owner plays a third film of the Movies library.
+	k.plex.play(plexOwner, keeperFilms[1].guid, at(1))
+	require.NoError(t, k.feed.Once(t.Context()))
+	k.clock.Advance(6 * time.Minute) // past the keeper's reading of who the people are
+	for _, e := range k.record(t, owner).Entries {
+		sec, kd, ok := k.cat.Place(e.ID)
+		t.Logf("DBG %s %v %s %s %v", e.ID, e.Evidence(), sec, kd, ok)
+	}
+	require.NoError(t, k.keeper.Once(t.Context()))
+	_, ok = k.collection(t, personOf("for-you", owner))
+	assert.True(t, ok, "three titles of the library list them")
+	_, ok = k.collection(t, personOf("for-you", friend))
+	assert.False(t, ok)
+
+	assert.Equal(t, []catalogv1.PlexRecommendedPerson{
+		{Name: "owner", Account: owner, State: catalogv1.PlexRecommendedListed, Evidence: 3, Collection: personOf("for-you", owner)},
+		{Name: "friend", Account: friend, State: catalogv1.PlexRecommendedWaiting, Evidence: 2},
+	}, k.people(t, "for-you"), "the declaration says who has a list and who waits, and for what")
+}
+
+func TestALikeTheLibraryMatchesListsAPersonWithNoPlays(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		westerns int
+		listed   bool
+	}{
+		{"four titles match", 4, true},
+		{"three do not", 3, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			k := keeperNew(t, forEveryone("for-you", "u-for-you"))
+			for i, f := range keeperFilms[:tc.westerns] {
+				var m catalogv1.Movie
+				require.NoError(t, k.client.Get(t.Context(), types.NamespacedName{Namespace: ns, Name: f.name}, &m))
+				m.Status.Metadata.Genres = []string{"Western"}
+				require.NoError(t, k.client.Update(t.Context(), &m))
+				_ = i
+			}
+			// A person who has played one film of another library.
+			k.sections.by[guidSeverance] = "TV Shows"
+			k.plex.play(friend, guidSeverance, at(5))
+			k.plex.play(plexOwner, guidArrival, at(5))
+			require.NoError(t, k.feed.Once(t.Context()))
+			k.declare(t, friend, recommend.PersonProfile{Likes: []string{"Westerns"}})
+			k.gate(t)
+			require.NoError(t, k.keeper.Once(t.Context()))
+
+			_, ok := k.collection(t, personOf("for-you", friend))
+			assert.Equal(t, tc.listed, ok)
+			var friendStanding catalogv1.PlexRecommendedPerson
+			for _, p := range k.people(t, "for-you") {
+				if p.Account == friend {
+					friendStanding = p
+				}
+			}
+			assert.Equal(t, tc.listed, friendStanding.Liked)
+		})
+	}
+}
+
+// What the keeper cannot read it does not act on: evidence read from no
+// index, or from half of one, reads as none, and a manager restart would
+// delete everyone's collection.
+func TestWhileTheCatalogHasNotBeenThroughTheLibraryTheKeeperNeitherMakesNorDeletes(t *testing.T) {
+	failing := func(k *keeperRig) *controller.Catalog {
+		sections := catalogSections{by: map[string]string{guidArrival: "Movies", guidAnnihilation: "Movies", guidSeverance: "TV Shows"}, fail: map[string]bool{}}
+		for _, f := range keeperFilms {
+			sections.by[f.guid] = "Movies"
+		}
+		for guid := range sections.by { // Plex is down: more than a pass may fail and still say where titles are
+			sections.fail[guid] = true
+		}
+		return k.catalog(sections)
+	}
+	for _, tc := range []struct {
+		name    string
+		library func(k *keeperRig) controller.Library
+	}{
+		{"no catalog at all", func(*keeperRig) controller.Library { return nil }},
+		{"a catalog that has not run", func(k *keeperRig) controller.Library { return k.catalog(k.sections) }},
+		{"a first pass that failed on most titles", func(k *keeperRig) controller.Library {
+			c := failing(k)
+			require.Error(t, c.Once(t.Context()), "a title Plex could not place")
+			require.True(t, c.Ready(), "the pass was through the library, as the scheduler reads it")
+			return c
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			other := forEveryone("also", "u-also")
+			other.Spec.Title = "Also for {name}"
+			k := keeperNew(t, forEveryone("for-you", "u-for-you"))
+			k.known(t)
+			require.NoError(t, k.keeper.Once(t.Context()))
+			for _, who := range []int64{owner, friend} {
+				_, ok := k.collection(t, personOf("for-you", who))
+				require.True(t, ok)
+			}
+			require.NoError(t, k.client.Create(t.Context(), other))
+
+			// The manager restarts: the library is not indexed, and what
+			// the feed wrote may not be read yet.
+			restarted := &controller.Collections{Client: statusAsApply(k.client.(client.WithWatch)), Namespace: ns, Signals: k.sig, Picks: k.picks, Clock: k.clock.Now, Library: tc.library(k)}
+			keys, err := k.sig.Keys(t.Context())
+			require.NoError(t, err)
+			for _, key := range keys {
+				require.NoError(t, k.sig.Delete(t.Context(), key))
+			}
+			require.NoError(t, restarted.Once(t.Context()))
+
+			for _, who := range []int64{owner, friend} {
+				_, ok := k.collection(t, personOf("for-you", who))
+				assert.True(t, ok, "the collection of %d stands", who)
+				_, ok = k.collection(t, personOf("also", who))
+				assert.False(t, ok, "and none is made")
+			}
+		})
+	}
+}
+
+// A pass that fails after a complete one leaves the index of the complete
+// one: what it saw stands.
+func TestAPassThatFailsAfterACompleteOneLeavesItsIndex(t *testing.T) {
+	k := keeperNew(t, forEveryone("for-you", "u-for-you"))
+	k.known(t)
+	require.True(t, k.cat.Indexed())
+	_, _, ok := k.cat.Place(recommend.TitleID(recommend.KindMovie, 329865))
+	require.True(t, ok)
+
+	k.sections.fail[guidAnnihilation] = true
+	k.clock.Advance(7 * time.Hour) // past what the Placer remembers
+	require.Error(t, k.cat.Once(t.Context()))
+	assert.True(t, k.cat.Indexed())
+	_, _, ok = k.cat.Place(recommend.TitleID(recommend.KindMovie, 300668))
+	assert.True(t, ok, "Annihilation is where the last complete pass put it")
+
+	require.NoError(t, k.keeper.Once(t.Context()))
+	_, ok = k.collection(t, personOf("for-you", owner))
+	assert.True(t, ok)
+}
+
+func TestFewerPicksThanARowHoldsAreNoMembersAndAOnePersonsCollectionKeepsItsLabel(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		tmdb []int64
+		held int
+	}{
+		{"three", []int64{tmdbRonin, tmdbCollateral, tmdbThief}, 0},
+		{"four", []int64{tmdbRonin, tmdbCollateral, tmdbThief, tmdbManhunter}, 4},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			k := keeperNew(t, keeperCollection("top", "u-top"))
+			for i, guid := range []string{guidArrival, guidAnnihilation, keeperFilms[0].guid} {
+				k.plex.play(plexOwner, guid, at(5+i))
+			}
+			require.NoError(t, k.feed.Once(t.Context()))
+			k.gate(t)
+			k.answer(t, "u-top", owner, tc.tmdb)
+			require.NoError(t, k.keeper.Once(t.Context()))
+			assert.Len(t, k.members(t, "top"), tc.held)
+			pc, _ := k.collection(t, "top")
+			assert.Equal(t, []string{recommend.RowLabel(owner)}, pc.Spec.Labels, "its person's label stays whatever it holds")
+		})
+	}
+}
+
+func TestACollectionOfSomeoneWithNoListHoldsNothingAndKeepsTheLabel(t *testing.T) {
+	k := keeperNew(t, keeperCollection("top", "u-top"))
+	k.plex.play(plexOwner, guidArrival, at(5)) // one title: no list
+	require.NoError(t, k.feed.Once(t.Context()))
+	// What it held, as the keeper made it before there was a gate.
+	k.answer(t, "u-top", owner, []int64{tmdbRonin, tmdbCollateral, tmdbThief, tmdbManhunter})
+	require.NoError(t, k.keeper.Once(t.Context()))
+	require.Len(t, k.members(t, "top"), 4)
+
+	k.gate(t)
+	k.clock.Advance(6 * time.Minute) // past the keeper's reading of who the people are
+	require.NoError(t, k.keeper.Once(t.Context()))
+	assert.Empty(t, k.members(t, "top"), "no evidence, no members, though the agent answered")
+	got, _ := k.collection(t, "top")
+	assert.Equal(t, []string{recommend.RowLabel(owner)}, got.Spec.Labels, "what Plex still holds is shown to nobody else")
+	assert.Equal(t, []catalogv1.PlexRecommendedPerson{{Name: "owner", Account: owner, State: catalogv1.PlexRecommendedWaiting, Evidence: 1}}, k.people(t, "top"))
+}
+
+func TestTheAgentIsDeclaredNoCollectionForAPersonWithNoList(t *testing.T) {
+	both := keeperCollection("both", "u-both", "owner", "friend")
+	friends := keeperCollection("friends", "u-friends", "friend")
+	k := keeperNew(t, both, friends)
+	for i, guid := range []string{guidArrival, guidAnnihilation, keeperFilms[0].guid} {
+		k.plex.play(plexOwner, guid, at(5+i))
+	}
+	k.plex.play(friend, guidArrival, at(5))
+	require.NoError(t, k.feed.Once(t.Context()))
+
+	declared, err := k.keeper.Declared(t.Context())
+	require.NoError(t, err)
+	assert.Len(t, declared, 2, "while the gate is unknown nobody is left out")
+
+	k.gate(t)
+	k.clock.Advance(6 * time.Minute)
+	declared, err = k.keeper.Declared(t.Context())
+	require.NoError(t, err)
+	accounts := map[string][]int64{}
+	for _, d := range declared {
+		accounts[d.Name] = d.Accounts
+	}
+	assert.Equal(t, map[string][]int64{"both": {owner}}, accounts, "a collection of nobody is left out, so the scheduler publishes nothing for it")
+}
+
+func TestThePeoplesStatusIsWrittenOnlyWhenItChanges(t *testing.T) {
+	k := keeperNew(t, forEveryone("for-you", "u-for-you"))
+	k.known(t)
+	var written []string
+	k.keeper.Client = interceptor.NewClient(statusAsApply(k.client.(client.WithWatch)), interceptor.Funcs{
+		SubResourceApply: func(ctx context.Context, c client.Client, sub string, obj runtime.ApplyConfiguration, opts ...client.SubResourceApplyOption) error {
+			ao := &client.SubResourceApplyOptions{}
+			ao.ApplyOpts(opts)
+			written = append(written, ao.FieldManager)
+			return c.SubResource(sub).Apply(ctx, obj, opts...)
+		},
+	})
+	require.NoError(t, k.keeper.Once(t.Context()))
+	count := func() (n int) {
+		for _, m := range written {
+			if m == string(k8s.ManagerCatalogRecommendPeople) {
+				n++
+			}
+		}
+		return n
+	}
+	require.Equal(t, 1, count(), "one write of both people")
+	require.NoError(t, k.keeper.Once(t.Context()))
+	require.NoError(t, k.keeper.Once(t.Context()))
+	assert.Equal(t, 1, count(), "what it already says is not written again")
+
+	// A pick lands: the owner's collection holds four titles.
+	k.uids(t)
+	k.answer(t, "u-"+personOf("for-you", owner), owner, []int64{tmdbRonin, tmdbCollateral, tmdbThief, tmdbManhunter})
+	require.NoError(t, k.keeper.Once(t.Context()))
+	require.NoError(t, k.keeper.Once(t.Context()))
+	assert.Equal(t, 2, count())
+	var picks int32
+	for _, p := range k.people(t, "for-you") {
+		if p.Account == owner {
+			picks = p.Picks
+		}
+	}
+	assert.EqualValues(t, 4, picks, "the picks the cache has of their collection")
+}
+
+// A declaration that says smart is one title for everyone: each person's
+// collection and each of their rows is smart in the same apply that names
+// its titles, or two people's of one title would be one list in Plex.
+func smartDeclaration() *catalogv1.PlexCollection {
+	d := forEveryone("for-you", "u-for-you")
+	d.Spec.Title, d.Spec.Summary, d.Spec.SortTitle = "Recommended Movies", nil, nil
+	d.Spec.Recommended.Smart = &catalogv1.PlexSmart{Unwatched: true}
+	d.Spec.Sort = &catalogv1.PlexSort{Field: "random"}
+	return d
+}
+
+func upNext() recommend.Row {
+	return recommend.Row{Kind: recommend.RowNext, Key: "next", Title: "Up next", Picks: filmPicks(tmdbRonin, tmdbCollateral, tmdbThief, tmdbManhunter)}
+}
+
+func TestASmartFamilyIsOneTitleForEveryoneAndItsRowsAreSmartToo(t *testing.T) {
+	k := keeperNew(t, smartDeclaration())
+	k.known(t)
+	require.NoError(t, k.keeper.Once(t.Context()))
+	k.uids(t)
+	for _, who := range []int64{owner, friend} {
+		k.answer(t, "u-"+personOf("for-you", who), who, []int64{tmdbRonin, tmdbCollateral, tmdbThief, tmdbManhunter, 949}, upNext())
+	}
+	require.NoError(t, k.keeper.Once(t.Context()))
+
+	for _, who := range []int64{owner, friend} {
+		child, ok := k.collection(t, personOf("for-you", who))
+		require.True(t, ok)
+		assert.Equal(t, "Recommended Movies", child.Spec.Title, "the same title for everyone")
+		assert.Equal(t, &catalogv1.PlexSort{Field: "random"}, child.Spec.Sort)
+		assert.Equal(t, &catalogv1.PlexSmart{Unwatched: true}, child.Spec.Recommended.Smart)
+		require.NotNil(t, child.Spec.Members)
+		assert.Equal(t, &catalogv1.PlexSmart{Unwatched: true}, child.Spec.Members.Smart, "members and smart in one apply")
+		assert.GreaterOrEqual(t, len(child.Spec.Members.Items), recommend.MinRowPicks)
+
+		row, ok := k.collection(t, personOf("for-you", who)+"-next")
+		require.True(t, ok, "the row is made")
+		assert.Equal(t, "Up next", row.Spec.Title, "a row names nobody")
+		assert.Equal(t, &catalogv1.PlexSort{Field: "random"}, row.Spec.Sort)
+		require.NotNil(t, row.Spec.Members)
+		assert.Equal(t, &catalogv1.PlexSmart{Unwatched: true}, row.Spec.Members.Smart)
+		assert.Equal(t, []string{recommend.RowLabel(who)}, row.Spec.Labels, "and is shown to its person by a label")
+	}
+}
+
+// A normal collection of members that has the keeper's picks stands when a
+// declaration comes to say smart: the comparison that decides "nothing
+// changed" sees the smart setting too.
+func TestAPersonsMembersStandingAsNormalAreAppliedAgainWhenTheDeclarationSaysSmart(t *testing.T) {
+	k := keeperNew(t, forEveryone("for-you", "u-for-you"))
+	k.known(t)
+	require.NoError(t, k.keeper.Once(t.Context()))
+	k.uids(t)
+	k.answer(t, "u-"+personOf("for-you", owner), owner, []int64{tmdbRonin, tmdbCollateral, tmdbThief, tmdbManhunter, 949})
+	require.NoError(t, k.keeper.Once(t.Context()))
+	mine, _ := k.collection(t, personOf("for-you", owner))
+	require.NotNil(t, mine.Spec.Members)
+	require.Nil(t, mine.Spec.Members.Smart)
+
+	declaration, _ := k.collection(t, "for-you")
+	declaration.Spec.Recommended.Smart = &catalogv1.PlexSmart{}
+	declaration.Spec.Sort = &catalogv1.PlexSort{Field: "random"}
+	require.NoError(t, k.client.Update(t.Context(), &declaration))
+	require.NoError(t, k.keeper.Once(t.Context())) // the person's spec says smart
+	require.NoError(t, k.keeper.Once(t.Context())) // and now its members do
+	mine, _ = k.collection(t, personOf("for-you", owner))
+	assert.Equal(t, &catalogv1.PlexSmart{}, mine.Spec.Recommended.Smart)
+	assert.Equal(t, &catalogv1.PlexSort{Field: "random"}, mine.Spec.Sort)
+	assert.Equal(t, &catalogv1.PlexSmart{}, mine.Spec.Members.Smart)
 }

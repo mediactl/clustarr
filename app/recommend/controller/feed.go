@@ -19,6 +19,8 @@ package controller
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -32,6 +34,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
+	"github.com/mediactl/clustarr/app/import/importliststate"
 	"github.com/mediactl/clustarr/pkg/data/lookup"
 	"github.com/mediactl/clustarr/pkg/events"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
@@ -80,6 +83,11 @@ type Feed struct {
 	Namespace string
 	// Signals is clustarr-recommend-signals.
 	Signals events.KV
+	// Lists is clustarr-importlist, where the ImportList controller keeps
+	// every title each list read (importliststate); the feed reads the
+	// lists of Plex watchlists from it to learn what each person wants.
+	// Nil reads no watchlists.
+	Lists events.KV
 	// Notify are told what a rebuild found a person did, by their plex.tv
 	// account; never with no events.
 	Notify []func(ctx context.Context, account int64, evs []signals.Event)
@@ -93,6 +101,9 @@ type Feed struct {
 	repaired time.Time
 	who      map[int64]identity
 	misses   map[string]bool
+	// wantedWas is the fingerprint of the titles each record was last
+	// built with as wanted, by local account; none is "".
+	wantedWas map[int64]string
 }
 
 // identity is who an account on the Plex server is.
@@ -103,6 +114,9 @@ type identity struct {
 	home     bool
 	managed  bool
 	access   *signals.Access
+	// profile is what they declared about themselves; nil for none. It is
+	// never logged.
+	profile *recommend.PersonProfile
 }
 
 func (a identity) same(b identity) bool {
@@ -113,7 +127,7 @@ func (a identity) same(b identity) bool {
 func (a identity) record(local int64) signals.Record {
 	return signals.Record{
 		Account: a.account, Local: local, Username: a.username,
-		Owner: a.owner, Home: a.home, Managed: a.managed, Access: a.access,
+		Owner: a.owner, Home: a.home, Managed: a.managed, Access: a.access, Profile: a.profile,
 	}
 }
 
@@ -186,8 +200,14 @@ func (f *Feed) Once(ctx context.Context) (err error) {
 	if err != nil {
 		return err
 	}
+	res := &resolver{f: f, items: map[string]signals.Item{}, movies: map[string]string{}, shows: map[string]string{}, episodes: map[string]episodeOf{}}
+	wanted, err := f.wanted(ctx, people, res)
+	if err != nil {
+		return err
+	}
 	// Who to rebuild: the accounts the rows name; anyone whose identity is
-	// not what their record was written with; and at a repair everyone.
+	// not what their record was written with; anyone whose watchlists
+	// changed; and at a repair everyone.
 	due := map[int64]bool{}
 	for _, v := range read.views {
 		due[v.Account] = true
@@ -200,6 +220,11 @@ func (f *Feed) Once(ctx context.Context) (err error) {
 			due[local] = true
 		}
 	}
+	for local := range people {
+		if f.wantedWas[local] != wantedPrint(wanted[local]) {
+			due[local] = true
+		}
+	}
 	if len(due) == 0 {
 		return nil
 	}
@@ -207,7 +232,6 @@ func (f *Feed) Once(ctx context.Context) (err error) {
 	if repair {
 		outcome = "repaired"
 	}
-	res := &resolver{f: f, items: map[string]signals.Item{}, movies: map[string]string{}, shows: map[string]string{}, episodes: map[string]episodeOf{}}
 	for _, local := range slices.Sorted(maps.Keys(due)) {
 		id, ok := people[local]
 		if !ok {
@@ -226,13 +250,17 @@ func (f *Feed) Once(ctx context.Context) (err error) {
 				return err
 			}
 		}
-		if err := f.rebuild(ctx, local, id, own, res, now); err != nil {
+		if err := f.rebuild(ctx, local, id, own, wanted[local], res, now); err != nil {
 			return err
 		}
 		if f.who == nil {
 			f.who = map[int64]identity{}
 		}
 		f.who[local] = id
+		if f.wantedWas == nil {
+			f.wantedWas = map[int64]string{}
+		}
+		f.wantedWas[local] = wantedPrint(wanted[local])
 	}
 	if repair {
 		f.repaired = now
@@ -291,18 +319,29 @@ func (a activity) of(account int64) activity {
 
 // rebuild writes local's record from their whole activity, when it
 // differs from the one held, and tells Notify what changed.
-func (f *Feed) rebuild(ctx context.Context, local int64, id identity, own activity, res *resolver, now time.Time) error {
+func (f *Feed) rebuild(ctx context.Context, local int64, id identity, own activity, wanted map[string]bool, res *resolver, now time.Time) error {
 	in, err := res.input(ctx, own)
 	if err != nil {
 		return err
 	}
-	rec := signals.Build(id.record(local), in, now)
 	old, had, err := signals.Read(ctx, f.Signals, id.account)
 	if err != nil {
 		// A record that does not read is written again.
 		logging.FromContext(ctx).WarnContext(ctx, "recommend: a signals record did not read and is rebuilt", "account", id.account, "err", err)
 		old, had = signals.Record{}, false
 	}
+	// A title wanted already is wanted since it was first seen so; one
+	// newly on a list, since now.
+	if len(wanted) > 0 {
+		in.Wanted = make(map[string]time.Time, len(wanted))
+		for tid := range wanted {
+			in.Wanted[tid] = now.UTC()
+			if e, ok := old.Entry(tid); ok && e.Wanted && !e.WantedAt.IsZero() {
+				in.Wanted[tid] = e.WantedAt
+			}
+		}
+	}
+	rec := signals.Build(id.record(local), in, now)
 	if had && signals.Same(old, rec) {
 		return nil
 	}
@@ -362,7 +401,7 @@ func (f *Feed) people(ctx context.Context) (map[int64]identity, error) {
 			continue
 		}
 		owner = s.Status.OwnerID
-		out[ownerLocal] = identity{account: owner, username: s.Status.Owner, owner: true, managed: true}
+		out[ownerLocal] = identity{account: owner, username: s.Status.Owner, owner: true, managed: true, profile: profileOf(s.Spec.OwnerProfile)}
 		for _, u := range s.Status.Unmanaged {
 			if u.ID != 0 && u.ID != owner && u.ID != ownerLocal {
 				out[u.ID] = identity{account: u.ID, username: recommend.PersonName(u.Username, u.Title, u.Home), home: u.Home}
@@ -383,10 +422,113 @@ func (f *Feed) people(ctx context.Context) (map[int64]identity, error) {
 		if u.Status.State == catalogv1.PlexUserActive {
 			id.managed = true
 			id.access = accessOf(u)
+			id.profile = profileOf(u.Spec.Profile)
 		}
 		out[u.Status.ID] = id
 	}
 	return out, nil
+}
+
+// profileOf is what a person declared as the recommender reads it: every
+// text trimmed, a topic list without blanks; nil when nothing is stated.
+func profileOf(p *catalogv1.PlexPersonProfile) *recommend.PersonProfile {
+	if p == nil {
+		return nil
+	}
+	trim := func(in []string) []string {
+		var out []string
+		for _, s := range in {
+			if s = strings.TrimSpace(s); s != "" {
+				out = append(out, s)
+			}
+		}
+		return out
+	}
+	out := &recommend.PersonProfile{
+		BirthYear: p.BirthYear, Sex: strings.TrimSpace(p.Sex), Region: strings.TrimSpace(p.Region),
+		Politics: strings.TrimSpace(p.Politics), Likes: trim(p.Likes), Avoids: trim(p.Avoids),
+		Notes: strings.TrimSpace(p.Notes),
+	}
+	if out.Empty() {
+		return nil
+	}
+	return out
+}
+
+// wanted is the titles on each person's Plex watchlists, by local account:
+// every ImportList that follows Plex watchlists keeps what it read in
+// clustarr-importlist, added to the library or not, and names on each
+// title whose watchlist held it (Item.RequestedBy). A name is matched to a
+// person by their username; one nobody bears, or two people do, is left
+// out. A title the library does not hold is left out: nothing can be
+// recommended of it.
+func (f *Feed) wanted(ctx context.Context, people map[int64]identity, res *resolver) (map[int64]map[string]bool, error) {
+	if f.Lists == nil {
+		return nil, nil
+	}
+	owners := map[string]int64{}
+	for local, p := range people {
+		name := strings.ToLower(strings.TrimSpace(p.username))
+		if name == "" {
+			continue
+		}
+		if _, dup := owners[name]; dup {
+			owners[name] = 0
+			continue
+		}
+		owners[name] = local
+	}
+	var lists catalogv1.ImportListList
+	if err := f.Reader.List(ctx, &lists, client.InNamespace(f.Namespace)); err != nil {
+		return nil, fmt.Errorf("recommend: ImportLists: %w", err)
+	}
+	out := map[int64]map[string]bool{}
+	for i := range lists.Items {
+		il := &lists.Items[i]
+		if il.Spec.Plex == nil || !il.DeletionTimestamp.IsZero() {
+			continue
+		}
+		for _, kind := range []string{"movie", "series"} {
+			stored, _, err := importliststate.LoadItems(ctx, f.Lists, il.Namespace, il.Name, kind)
+			if err != nil {
+				return nil, err
+			}
+			for _, it := range stored {
+				var who []int64
+				for _, name := range it.Item.RequestedBy {
+					if local := owners[strings.ToLower(strings.TrimSpace(name))]; local != 0 && !slices.Contains(who, local) {
+						who = append(who, local)
+					}
+				}
+				if len(who) == 0 || it.ObjectName == "" {
+					continue
+				}
+				id, err := res.listed(ctx, it.ObjectKind, it.ObjectName)
+				if err != nil {
+					return nil, err
+				}
+				if id == "" {
+					continue
+				}
+				for _, local := range who {
+					if out[local] == nil {
+						out[local] = map[string]bool{}
+					}
+					out[local][id] = true
+				}
+			}
+		}
+	}
+	return out, nil
+}
+
+// wantedPrint is a set of wanted titles as one string: "" for none.
+func wantedPrint(set map[string]bool) string {
+	if len(set) == 0 {
+		return ""
+	}
+	sum := sha256.Sum256([]byte(strings.Join(slices.Sorted(maps.Keys(set)), ",")))
+	return hex.EncodeToString(sum[:8])
 }
 
 // accessOf is what an Active PlexUser's share lets them play: the share
@@ -431,6 +573,8 @@ type resolver struct {
 	movies   map[string]string
 	shows    map[string]string
 	episodes map[string]episodeOf
+	// listing is a title an import list kept, by kind and name.
+	listing map[string]string
 }
 
 // episodeOf is an episode the library holds, found by Plex's id for it.
@@ -556,6 +700,38 @@ func (r *resolver) show(ctx context.Context, id string) (string, error) {
 		title = r.keep(seriesItem(&list.Items[0]))
 	}
 	r.shows[id] = title
+	return title, nil
+}
+
+// listed is the title id of the Movie or Series an import list kept under
+// name; "" for one the library does not hold now, or with no TMDB id.
+func (r *resolver) listed(ctx context.Context, kind, name string) (string, error) {
+	key := kind + "/" + name
+	if t, ok := r.listing[key]; ok {
+		return t, nil
+	}
+	title := ""
+	var err error
+	key2 := client.ObjectKey{Namespace: r.f.Namespace, Name: name}
+	switch kind {
+	case "movie":
+		var m catalogv1.Movie
+		if err = r.f.Reader.Get(ctx, key2, &m); err == nil {
+			title = r.keep(movieItem(&m))
+		}
+	case "series":
+		var s catalogv1.Series
+		if err = r.f.Reader.Get(ctx, key2, &s); err == nil {
+			title = r.keep(seriesItem(&s))
+		}
+	}
+	if err != nil && client.IgnoreNotFound(err) != nil {
+		return "", fmt.Errorf("recommend: the %s %s an import list kept: %w", kind, name, err)
+	}
+	if r.listing == nil {
+		r.listing = map[string]string{}
+	}
+	r.listing[key] = title
 	return title, nil
 }
 

@@ -526,3 +526,63 @@ func TestAWeeklyRebuildIsMadeWhenThePersonsSignalsChanged(t *testing.T) {
 	assert.Equal(t, recommend.TurnRebuild, turns[2].Kind)
 	assert.Contains(t, turns[2].Reasons, "weekly")
 }
+
+// putProfile is the feed's write of a person's declared profile onto their
+// record, with nothing else changed.
+func (r *dueRig) putProfile(t *testing.T, p *recommend.PersonProfile) {
+	t.Helper()
+	rec, ok, err := signals.Read(t.Context(), r.sig, owner)
+	require.NoError(t, err)
+	require.True(t, ok)
+	rec.Profile = p
+	b, err := json.Marshal(rec)
+	require.NoError(t, err)
+	_, err = r.sig.Put(t.Context(), signals.Key(owner), b)
+	require.NoError(t, err)
+}
+
+func TestAChangedProfileIsARebuildAndTheSameProfileIsNot(t *testing.T) {
+	r := dueNew(t)
+	require.NoError(t, r.feed.Once(t.Context()))
+	require.NoError(t, r.due.Once(t.Context()))
+	require.Len(t, r.bus.turns(t), 1)
+
+	r.putProfile(t, &recommend.PersonProfile{Likes: []string{"Westerns", "Noir"}})
+	require.NoError(t, r.due.Once(t.Context()))
+	turns := r.bus.turns(t)
+	require.Len(t, turns, 2)
+	assert.Equal(t, recommend.TurnRebuild, turns[1].Kind)
+	assert.Equal(t, []string{"the person's profile changed"}, turns[1].Reasons)
+	require.NoError(t, r.due.Once(t.Context()))
+	assert.Len(t, r.bus.turns(t), 2, "the digest was kept with the rebuild")
+
+	// The same profile as the feed writes it again, topics in another order
+	// and padded: no rebuild, even for a Due with no memory.
+	r.putProfile(t, &recommend.PersonProfile{Likes: []string{" Noir", "Westerns "}})
+	require.NoError(t, r.newDue().Once(t.Context()))
+	assert.Len(t, r.bus.turns(t), 2)
+
+	// Their profile is taken away.
+	r.putProfile(t, nil)
+	require.NoError(t, r.due.Once(t.Context()))
+	turns = r.bus.turns(t)
+	require.Len(t, turns, 3)
+	assert.Equal(t, []string{"the person's profile changed"}, turns[2].Reasons)
+
+	// The record holds the digest, never the profile.
+	e, err := r.sig.Get(t.Context(), "due."+strconv.FormatInt(owner, 10))
+	require.NoError(t, err)
+	assert.NotContains(t, string(e.Value), "Westerns")
+}
+
+func TestAFirstTurnForAPersonWithAProfileIsOneRebuildNotTwo(t *testing.T) {
+	r := dueNew(t)
+	require.NoError(t, r.feed.Once(t.Context()))
+	r.putProfile(t, &recommend.PersonProfile{Likes: []string{"Noir"}})
+	require.NoError(t, r.due.Once(t.Context()))
+	turns := r.bus.turns(t)
+	require.Len(t, turns, 1)
+	assert.Equal(t, []string{"first turn"}, turns[0].Reasons)
+	require.NoError(t, r.due.Once(t.Context()))
+	assert.Len(t, r.bus.turns(t), 1)
+}

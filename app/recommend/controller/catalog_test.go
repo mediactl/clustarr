@@ -21,6 +21,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -29,7 +30,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
@@ -300,4 +303,94 @@ func TestTheCatalogIsReadyOnceAPassHasBeenThroughTheLibrary(t *testing.T) {
 	c.sections.fail[guidAnnihilation] = true
 	require.Error(t, c.pass.Once(t.Context()))
 	assert.True(t, c.pass.Ready())
+}
+
+// indexRig is a catalog pass over twelve more films beside the fixture's
+// three, to say how few failures a pass that replaces the index allows.
+func indexRig(t *testing.T) (*catalogRig, []string) {
+	t.Helper()
+	c := catalogNew(t)
+	var guids []string
+	for i := range 12 {
+		name := fmt.Sprintf("x%d", i)
+		guid := fmt.Sprintf("plex://movie/x%d", i)
+		m := known(movie(name, types.UID("u-"+name), int64(5000+i)), guid, name, 2000)
+		m.Status.HasFile = true
+		require.NoError(t, c.client.Create(t.Context(), m))
+		c.sections.by[guid] = "Movies"
+		guids = append(guids, guid)
+	}
+	return c, guids
+}
+
+func placed(c *catalogRig, i int) bool {
+	_, _, ok := c.pass.Place(recommend.TitleID(recommend.KindMovie, int64(5000+i)))
+	return ok
+}
+
+// again lets the Placer ask Plex again, as it does after its TTL.
+func (c *catalogRig) again() { c.clock.Advance(7 * time.Hour) }
+
+func (c *catalogRig) drop(t *testing.T, i int) {
+	t.Helper()
+	var m catalogv1.Movie
+	require.NoError(t, c.client.Get(t.Context(), types.NamespacedName{Namespace: ns, Name: fmt.Sprintf("x%d", i)}, &m))
+	require.NoError(t, c.client.Delete(t.Context(), &m))
+}
+
+func TestOneTitleThatFailsDoesNotHoldTheIndexBack(t *testing.T) {
+	t.Run("with no index before it, the title is absent", func(t *testing.T) {
+		c, guids := indexRig(t)
+		c.sections.fail[guids[0]] = true
+		require.Error(t, c.pass.Once(t.Context()))
+		require.True(t, c.pass.Indexed(), "one in fifteen failed: the index is stored")
+		assert.False(t, placed(c, 0), "and the one that failed is no evidence")
+		assert.True(t, placed(c, 1))
+	})
+	t.Run("with one before it, the title keeps its entry and the rest is new", func(t *testing.T) {
+		c, guids := indexRig(t)
+		require.NoError(t, c.pass.Once(t.Context()))
+		require.True(t, placed(c, 0))
+		c.again()
+		c.sections.fail[guids[0]] = true
+		c.drop(t, 1)
+		require.Error(t, c.pass.Once(t.Context()))
+		assert.True(t, placed(c, 0), "carried over from the pass before")
+		assert.False(t, placed(c, 1), "while a title the library lost is gone: this pass's index replaced the old")
+	})
+}
+
+func TestAPassWithManyFailuresLeavesTheIndexItHad(t *testing.T) {
+	c, guids := indexRig(t)
+	require.NoError(t, c.pass.Once(t.Context()))
+	c.again()
+	for _, g := range guids[:5] { // more than 3, the most a pass of fifteen titles may fail
+		c.sections.fail[g] = true
+	}
+	c.drop(t, 7)
+	require.Error(t, c.pass.Once(t.Context()))
+	assert.True(t, c.pass.Indexed())
+	assert.True(t, placed(c, 7), "the previous index stands: Plex was down")
+	assert.True(t, placed(c, 0))
+
+	fresh, guids := indexRig(t)
+	for _, g := range guids[:5] {
+		fresh.sections.fail[g] = true
+	}
+	require.Error(t, fresh.pass.Once(t.Context()))
+	assert.False(t, fresh.pass.Indexed(), "and with none before it, none is stored")
+}
+
+func TestAPassWhoseListingFailedStoresNoIndex(t *testing.T) {
+	c, _ := indexRig(t)
+	c.pass.Reader = interceptor.NewClient(c.client.(client.WithWatch), interceptor.Funcs{
+		List: func(ctx context.Context, cl client.WithWatch, list client.ObjectList, opts ...client.ListOption) error {
+			if _, ok := list.(*catalogv1.SeriesList); ok {
+				return errors.New("the apiserver is down")
+			}
+			return cl.List(ctx, list, opts...)
+		},
+	})
+	require.Error(t, c.pass.Once(t.Context()))
+	assert.False(t, c.pass.Indexed())
 }

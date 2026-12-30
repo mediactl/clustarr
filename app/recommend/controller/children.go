@@ -89,6 +89,14 @@ func (c *Collections) children(ctx context.Context, pc *catalogv1.PlexCollection
 	if pc.Spec.SortTitle != nil && *pc.Spec.SortTitle != "" {
 		base = *pc.Spec.SortTitle
 	}
+	// A smart family is titled alike for everyone, and so is each of its
+	// rows (two people's "Up next"): Plex keeps a smart collection of
+	// members apart by its filter, and merges two normal ones of one
+	// title, so a row is smart too and names nobody.
+	smart := pc.Spec.Recommended != nil && pc.Spec.Recommended.Smart != nil
+	if smart {
+		who = ""
+	}
 	var status []catalogv1.PlexRecommendedRow
 	for i, row := range rows {
 		names, certs, err := c.memberNames(ctx, pc, row)
@@ -231,6 +239,16 @@ func (c *Collections) keepChild(ctx context.Context, pc *catalogv1.PlexCollectio
 		SortTitle:  &sortTitle,
 		Settings:   pc.Spec.Settings,
 		Visibility: pc.Spec.Visibility,
+	}
+	if r := pc.Spec.Recommended; r != nil && r.Smart != nil {
+		// The same apply as the members: a row is never, for a moment, a
+		// normal collection of a title another person's shares.
+		smart := *r.Smart
+		spec.Members.Smart = &smart
+		if pc.Spec.Sort != nil {
+			sort := *pc.Spec.Sort
+			spec.Sort = &sort
+		}
 	}
 	if row.Summary != "" {
 		spec.Summary = &row.Summary

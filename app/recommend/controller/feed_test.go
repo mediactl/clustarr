@@ -43,10 +43,12 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
+	"github.com/mediactl/clustarr/app/import/importliststate"
 	"github.com/mediactl/clustarr/app/recommend/controller"
 	"github.com/mediactl/clustarr/pkg/data/lookup"
 	"github.com/mediactl/clustarr/pkg/events"
 	"github.com/mediactl/clustarr/pkg/events/membus"
+	"github.com/mediactl/clustarr/pkg/importlist"
 	"github.com/mediactl/clustarr/pkg/k8s"
 	"github.com/mediactl/clustarr/pkg/plexpush"
 	"github.com/mediactl/clustarr/pkg/recommend"
@@ -829,4 +831,162 @@ func TestPagesAreReadToTheEnd(t *testing.T) {
 	assert.Equal(t, int32(9), sev.Held)
 	assert.Equal(t, []string{idArrival}, ids(r.record(t, friend)))
 	assert.Equal(t, "v9.s2.2", r.cursor(t))
+}
+
+// plexList is an ImportList of Plex watchlists, managed members' or the
+// token's own.
+func plexList(name string, managed bool) *catalogv1.ImportList {
+	il := &catalogv1.ImportList{}
+	il.Namespace, il.Name = ns, name
+	il.Spec.Plex = &catalogv1.PlexWatchlist{}
+	if managed {
+		il.Spec.Plex.Accounts = catalogv1.PlexAccountsManaged
+	}
+	return il
+}
+
+// kept stores what an ImportList controller keeps of one list and kind, as
+// its diff writes it: each title with the library object it became (or,
+// with automaticAdd off, would have) and the names whose lists held it.
+func (r *rig) kept(t *testing.T, list, kind string, items ...importliststate.StoredItem) {
+	t.Helper()
+	kv := r.bus.KV(events.BucketImportList)
+	_, rev, err := importliststate.LoadItems(t.Context(), kv, ns, list, kind)
+	require.NoError(t, err)
+	require.NoError(t, importliststate.SaveItems(t.Context(), kv, ns, list, kind, rev, items))
+}
+
+func stored(kind, object string, by ...string) importliststate.StoredItem {
+	return importliststate.StoredItem{
+		Item: importlist.Item{Title: object, RequestedBy: by}, ObjectKind: kind, ObjectName: object, ListedOnly: true,
+	}
+}
+
+func wantedOf(rec signals.Record) []string {
+	var out []string
+	for _, e := range rec.Entries {
+		if e.Wanted {
+			out = append(out, e.ID)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+func TestWhatPeopleWantIsWhatTheirWatchlistsHoldOfTheLibrary(t *testing.T) {
+	objs := people()
+	// A second account the server knows as "Friend": two people bear it.
+	twin := &catalogv1.PlexUser{}
+	twin.Namespace, twin.Name = ns, "twin"
+	twin.Status.State, twin.Status.ID, twin.Status.Username = catalogv1.PlexUserRemoved, 20020009, "FRIEND"
+	other := &catalogv1.ImportList{}
+	other.Namespace, other.Name = ns, "trakt"
+	r := newRig(t, append(append(library(), objs...), twin, plexList("plex-owner", false), plexList("plex-home", true),
+		other)...)
+	r.feed.Lists = r.bus.KV(events.BucketImportList)
+	r.plex.play(1, guidArrival, at(3))
+	// The owner's own list: a film they played and a series, a title the
+	// library does not hold, and a name nobody bears. The Home's: a film
+	// of the member's, and two names that are no one's alone.
+	r.kept(t, "plex-owner", "movie", stored("movie", "arrival", "owner"), stored("movie", "ghost", "owner"),
+		stored("movie", "annihilation", "nobody"))
+	r.kept(t, "plex-owner", "series", stored("series", "severance", " Owner "))
+	r.kept(t, "plex-home", "movie", stored("movie", "annihilation", "violet"), stored("movie", "arrival", "friend"))
+	// Another kind of list names nobody's wants.
+	r.kept(t, "trakt", "movie", stored("movie", "annihilation", "owner"))
+
+	require.NoError(t, r.feed.Once(t.Context()))
+
+	mine := r.record(t, owner)
+	assert.Equal(t, []string{idArrival, idSeverance}, wantedOf(mine), "held titles of their own list, whatever the case of the name")
+	played, _ := mine.Entry(idArrival)
+	assert.Equal(t, int32(1), played.Plays, "a title they played and want is both")
+	only, _ := mine.Entry(idSeverance)
+	assert.False(t, only.Touched())
+	assert.Equal(t, now, only.WantedAt)
+	assert.Equal(t, "Severance", only.Title)
+
+	assert.Equal(t, []string{idAnnihilation}, wantedOf(r.record(t, homeUser)), "a Home member's title, by the name the Home gives")
+	assert.Empty(t, wantedOf(r.record(t, friend)), "a name two people bear is ignored")
+	assert.Empty(t, wantedOf(r.record(t, gone)))
+	for _, evs := range r.told {
+		if evs.account == owner {
+			assert.Contains(t, what(evs.events), "wanted "+idSeverance)
+		}
+	}
+
+	// Later: one title stays, one leaves the list and another is put on
+	// it. Nothing was played, so no row of Plex's named anyone: the lists
+	// alone make them due.
+	r.clock.Advance(time.Hour)
+	r.told = nil
+	r.kept(t, "plex-owner", "series", stored("series", "severance", "owner"))
+	r.kept(t, "plex-owner", "movie", stored("movie", "annihilation", "owner"))
+	require.NoError(t, r.feed.Once(t.Context()))
+	mine = r.record(t, owner)
+	assert.Equal(t, []string{idAnnihilation, idSeverance}, wantedOf(mine))
+	assert.NotContains(t, ids(mine), "m-ghost")
+	kept, _ := mine.Entry(idSeverance)
+	assert.Equal(t, now, kept.WantedAt, "wanted since it was first seen on the list")
+	added, _ := mine.Entry(idAnnihilation)
+	assert.Equal(t, now.Add(time.Hour), added.WantedAt)
+	require.Len(t, r.told, 1)
+	assert.Equal(t, []string{"wanted " + idAnnihilation}, what(r.told[0].events))
+	arrival, ok := mine.Entry(idArrival)
+	require.True(t, ok)
+	assert.False(t, arrival.Wanted, "a title leaving the list clears the flag; the play stays")
+	assert.Equal(t, int32(1), arrival.Plays)
+
+	// Nothing changed: nothing is written.
+	rev := r.revision(t, signals.Key(owner))
+	r.clock.Advance(time.Minute)
+	require.NoError(t, r.feed.Once(t.Context()))
+	assert.Equal(t, rev, r.revision(t, signals.Key(owner)))
+
+	// The list emptied: the owner's wants are gone, though nothing was
+	// played.
+	r.kept(t, "plex-owner", "series")
+	r.kept(t, "plex-owner", "movie")
+	require.NoError(t, r.feed.Once(t.Context()))
+	assert.Empty(t, wantedOf(r.record(t, owner)))
+	assert.Equal(t, []string{idArrival}, ids(r.record(t, owner)))
+}
+
+func TestAPeoplesProfileIsOnTheirRecordWhileTheyAreManaged(t *testing.T) {
+	objs := people()
+	objs[0].(*catalogv1.PlexSharing).Spec.OwnerProfile = &catalogv1.PlexPersonProfile{
+		BirthYear: 1980, Likes: []string{" Westerns ", ""}, Avoids: []string{"Horror"}, Notes: " likes slow films ",
+	}
+	objs[1].(*catalogv1.PlexUser).Spec.Profile = &catalogv1.PlexPersonProfile{Region: "Norway"}
+	objs[2].(*catalogv1.PlexUser).Spec.Profile = &catalogv1.PlexPersonProfile{Region: "Elsewhere"}
+	r := newRig(t, append(library(), objs...)...)
+	require.NoError(t, r.feed.Once(t.Context()))
+
+	assert.Equal(t, &recommend.PersonProfile{
+		BirthYear: 1980, Likes: []string{"Westerns"}, Avoids: []string{"Horror"}, Notes: "likes slow films",
+	}, r.record(t, owner).Profile, "the owner's, trimmed, from the PlexSharing")
+	assert.Equal(t, &recommend.PersonProfile{Region: "Norway"}, r.record(t, friend).Profile, "an Active PlexUser's")
+	assert.Nil(t, r.record(t, gone).Profile, "a PlexUser that is not Active has none read")
+	assert.Nil(t, r.record(t, homeUser).Profile)
+
+	// An edit rewrites the record and tells nobody anything.
+	before := r.record(t, friend)
+	r.told = nil
+	var u catalogv1.PlexUser
+	require.NoError(t, r.client.Get(t.Context(), types.NamespacedName{Namespace: ns, Name: "friend"}, &u))
+	u.Spec.Profile.Avoids = []string{"Musicals"}
+	require.NoError(t, r.client.Update(t.Context(), &u))
+	r.clock.Advance(time.Minute)
+	require.NoError(t, r.feed.Once(t.Context()))
+	after := r.record(t, friend)
+	assert.Equal(t, []string{"Musicals"}, after.Profile.Avoids)
+	assert.Empty(t, r.told, "what they declared is no event")
+	assert.Equal(t, before.ChangedAt, after.ChangedAt)
+
+	// Removing it clears it.
+	u.Spec.Profile = nil
+	require.NoError(t, r.client.Update(t.Context(), &u))
+	r.clock.Advance(time.Minute)
+	require.NoError(t, r.feed.Once(t.Context()))
+	assert.Nil(t, r.record(t, friend).Profile)
 }

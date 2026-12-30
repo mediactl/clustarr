@@ -40,6 +40,7 @@ import (
 	"github.com/mediactl/clustarr/pkg/obs/tracing"
 	"github.com/mediactl/clustarr/pkg/plex/collection"
 	"github.com/mediactl/clustarr/pkg/recommend"
+	"github.com/mediactl/clustarr/pkg/recommend/topics"
 )
 
 // CatalogEvery is the catalog pass's default period, and catalogFirstAfter
@@ -80,6 +81,58 @@ type Catalog struct {
 	// arrived is the newest AddedAt, in Unix nanoseconds, of an on-server
 	// title the last pass wrote; zero before the first pass.
 	arrived atomic.Int64
+	// index is what the last complete pass found on the server: a pass
+	// that read every title and failed none replaces it, one that failed
+	// part way leaves the one before (Indexed, Place, Liked).
+	index atomic.Pointer[catalogIndex]
+}
+
+// catalogIndex is every on-server title of one complete pass, by TitleID.
+type catalogIndex struct {
+	titles map[string]indexedTitle
+}
+
+// indexedTitle is what the keeper asks of a title: where it is, what kind,
+// and what it is about.
+type indexedTitle struct {
+	section  string
+	kind     recommend.Kind
+	genres   []string
+	keywords []string
+}
+
+// Indexed says a complete pass of this process has been through the
+// library, so Place and Liked answer from the whole of it. Until then the
+// keeper neither makes nor deletes a person's collection: evidence read
+// from no index, or half of one, reads as none, and a manager restart
+// would delete everyone's.
+func (c *Catalog) Indexed() bool { return c.index.Load() != nil }
+
+// Place is the Plex section and kind of the on-server title id, as the
+// last complete pass saw it; false for a title not on the server, or none.
+func (c *Catalog) Place(id string) (string, recommend.Kind, bool) {
+	idx := c.index.Load()
+	if idx == nil {
+		return "", "", false
+	}
+	t, ok := idx.titles[id]
+	return t.section, t.kind, ok
+}
+
+// Liked is how many on-server titles of section and kind match at least
+// one of likes (topics.Matching on their genres and keywords).
+func (c *Catalog) Liked(section string, kind recommend.Kind, likes []string) int {
+	idx := c.index.Load()
+	if idx == nil || len(likes) == 0 {
+		return 0
+	}
+	var n int
+	for _, t := range idx.titles {
+		if t.section == section && t.kind == kind && len(topics.Matching(likes, t.genres, t.keywords)) > 0 {
+			n++
+		}
+	}
+	return n
 }
 
 // Arrived is when the newest title on the server arrived, as the last pass
@@ -137,7 +190,14 @@ func (c *Catalog) Once(ctx context.Context) (err error) {
 	var wrote, same int
 	var newest time.Time
 	var errs []error
+	// failed are the TitleIDs of the titles whose read failed this pass
+	// ("" for one that failed before its id was known).
+	var failed []string
+	indexed := map[string]indexedTitle{}
 	write := func(t recommend.Title) {
+		if t.OnServer {
+			indexed[t.ID] = indexedTitle{section: t.Section, kind: t.Kind, genres: t.Genres, keywords: t.Keywords}
+		}
 		if t.OnServer && t.AddedAt.After(newest) {
 			newest = t.AddedAt
 		}
@@ -172,6 +232,7 @@ func (c *Catalog) Once(ctx context.Context) (err error) {
 		t, ok, err := c.movie(ctx, m)
 		if err != nil {
 			errs = append(errs, err)
+			failed = append(failed, t.ID)
 			continue
 		}
 		if ok {
@@ -191,6 +252,7 @@ func (c *Catalog) Once(ctx context.Context) (err error) {
 		t, ok, err := c.series(ctx, s)
 		if err != nil {
 			errs = append(errs, err)
+			failed = append(failed, t.ID)
 			continue
 		}
 		if ok {
@@ -216,6 +278,7 @@ func (c *Catalog) Once(ctx context.Context) (err error) {
 	// Every title was read, whatever a write or a read of one failed: a
 	// title that fails every pass does not hold every turn back.
 	c.walked.Store(true)
+	c.storeIndex(ctx, indexed, failed, nMovies+nSeries+len(failed))
 	if !newest.IsZero() {
 		c.arrived.Store(newest.UnixNano())
 	}
@@ -224,6 +287,34 @@ func (c *Catalog) Once(ctx context.Context) (err error) {
 	logging.FromContext(ctx).InfoContext(ctx, "recommend: catalog pass", "movies", nMovies, "series", nSeries,
 		"written", wrote, "unchanged", same, "deleted", deleted)
 	return errors.Join(errs...)
+}
+
+// maxIndexFailures is how many titles of listed may fail to be read in a
+// pass that still replaces the index: the larger of 3 and one in a hundred.
+// More is an outage (Plex down during a roll), and the previous index
+// stands.
+func maxIndexFailures(listed int) int {
+	return max(3, listed/100)
+}
+
+// storeIndex replaces the index with what this pass found, when the pass
+// listed the library and few titles failed; a title that failed keeps the
+// entry the previous index had for it, and with none is absent (no
+// evidence). A pass with more failures leaves the previous index.
+func (c *Catalog) storeIndex(ctx context.Context, indexed map[string]indexedTitle, failed []string, listed int) {
+	if len(failed) > maxIndexFailures(listed) {
+		logging.FromContext(ctx).WarnContext(ctx, "recommend: the catalog index was not replaced: too many titles failed",
+			"failed", len(failed), "allowed", maxIndexFailures(listed), "titles", listed)
+		return
+	}
+	if prev := c.index.Load(); prev != nil {
+		for _, id := range failed {
+			if t, ok := prev.titles[id]; ok && id != "" {
+				indexed[id] = t
+			}
+		}
+	}
+	c.index.Store(&catalogIndex{titles: indexed})
 }
 
 // have is the bucket's entries by key, read once.

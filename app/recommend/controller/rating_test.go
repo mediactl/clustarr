@@ -64,7 +64,7 @@ func TestACollectionOfAPersonHeldToRatingsCarriesARatingTheyMayPlay(t *testing.T
 	k := keeperNew(t, keeperCollection("top", "u-top"), keeperCollection("friends", "u-friends", "friend"))
 	// The catalog spells a certification its own way; the share's is Plex's.
 	certify(t, k.client, map[string]string{
-		"arrival": "pg-13", "heat": "pg-13", "ronin": "pg-13", "collateral": "R", "annihilation": "R",
+		"arrival": "pg-13", "heat": "pg-13", "ronin": "pg-13", "thief": "pg-13", "manhunter": "pg-13", "collateral": "R", "annihilation": "R",
 	})
 	k.plex.play(plexOwner, guidAnnihilation, at(9))
 	k.plex.play(friend, guidAnnihilation, at(9))
@@ -74,7 +74,7 @@ func TestACollectionOfAPersonHeldToRatingsCarriesARatingTheyMayPlay(t *testing.T
 	members := k.members(t, "friends")
 	require.NotEmpty(t, members)
 	for _, m := range members {
-		assert.Contains(t, []string{"arrival", "heat", "ronin"}, m, "the turn chose only what the share plays")
+		assert.Contains(t, []string{"arrival", "heat", "ronin", "thief", "manhunter"}, m, "the turn chose only what the share plays")
 	}
 	theirs, _ := k.collection(t, "friends")
 	assert.Equal(t, "PG-13", ratingOn(theirs), "the first title's rating, as the share's list spells it")
@@ -115,7 +115,7 @@ func TestACollectionOfTwoPeopleHeldToRatingsCarriesOneBothMayPlay(t *testing.T) 
 	second.Status.State, second.Status.ID, second.Status.Username = catalogv1.PlexUserActive, cousin, "cousin"
 	k := keeperNew(t, second, keeperCollection("both", "u-both", "friend", "cousin"))
 	certify(t, k.client, map[string]string{
-		"arrival": "PG-13", "heat": "PG", "ronin": "PG", "collateral": "G", "annihilation": "R",
+		"arrival": "PG-13", "heat": "PG", "ronin": "PG", "collateral": "G", "annihilation": "R", "thief": "PG", "manhunter": "PG",
 	})
 	k.plex.play(friend, guidAnnihilation, at(9))
 	k.plex.play(cousin, guidAnnihilation, at(9))

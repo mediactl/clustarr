@@ -60,6 +60,8 @@ var keeperFilms = []struct {
 	{"heat", "plex://movie/aaa3", 949, 1995},
 	{"ronin", "plex://movie/aaa4", 8195, 1998},
 	{"collateral", "plex://movie/aaa5", 1538, 2004},
+	{"thief", "plex://movie/aaa6", 11, 1981},
+	{"manhunter", "plex://movie/aaa7", 12, 1986},
 }
 
 func keeperLibrary() []client.Object {
@@ -68,12 +70,16 @@ func keeperLibrary() []client.Object {
 		if m, ok := o.(*catalogv1.Movie); ok {
 			m.Status.Metadata.ExternalIDs["tmdb"] = strconv.FormatInt(m.Spec.TmdbID, 10)
 			m.Status.HasFile = true
+			// What the films have in common is what a person who played one
+			// has a reason to be shown another for.
+			m.Status.Metadata.Genres, m.Status.Metadata.Keywords = []string{"Thriller"}, []string{"heist"}
 		}
 	}
 	for _, f := range keeperFilms {
 		m := known(movie(f.name, types.UID("u-"+f.name), f.tmdb), f.guid, f.name, f.year)
 		m.Status.Metadata.ExternalIDs["tmdb"] = strconv.FormatInt(f.tmdb, 10)
 		m.Status.HasFile = true
+		m.Status.Metadata.Genres, m.Status.Metadata.Keywords = []string{"Thriller"}, []string{"heist"}
 		objs = append(objs, m)
 	}
 	return objs
@@ -117,26 +123,35 @@ type keeperRig struct {
 	*rig
 	keeper *controller.Collections
 	cat    *controller.Catalog
-	picks  events.KV
-	mem    events.KV
+	// sections is where Plex holds each film; a test moves one.
+	sections catalogSections
+	picks    events.KV
+	mem      events.KV
 }
 
 func keeperNew(t *testing.T, objs ...client.Object) *keeperRig {
 	t.Helper()
 	r := newRig(t, append(append(keeperLibrary(), people()...), objs...)...)
 	k := &keeperRig{rig: r, picks: r.bus.KV(events.BucketRecommend), mem: r.bus.KV(events.BucketRecommendMemory)}
-	k.keeper = &controller.Collections{Client: r.client, Namespace: ns, Signals: r.sig, Picks: k.picks, Clock: r.clock.Now}
+	k.keeper = &controller.Collections{Client: statusAsApply(r.client.(client.WithWatch)), Namespace: ns, Signals: r.sig, Picks: k.picks, Clock: r.clock.Now}
 	sections := catalogSections{by: map[string]string{
 		guidArrival: "Movies", guidAnnihilation: "Movies", guidSeverance: "TV Shows",
-	}}
+	}, fail: map[string]bool{}}
 	for _, f := range keeperFilms {
 		sections.by[f.guid] = "Movies"
 	}
-	k.cat = &controller.Catalog{
-		Reader: r.client, Namespace: ns, Extended: r.bus.KV(events.BucketMetadataExtended), Catalog: r.bus.KV(events.BucketRecommendCatalog),
-		Placer: &collection.Placer{Plex: sections, Clock: r.clock.Now}, Clock: r.clock.Now,
-	}
+	k.sections = sections
+	k.cat = k.catalog(sections)
 	return k
+}
+
+// catalog is a catalog pass over the library, Plex answering as sections
+// says.
+func (k *keeperRig) catalog(sections catalogSections) *controller.Catalog {
+	return &controller.Catalog{
+		Reader: k.client, Namespace: ns, Extended: k.bus.KV(events.BucketMetadataExtended), Catalog: k.bus.KV(events.BucketRecommendCatalog),
+		Placer: &collection.Placer{Plex: sections, Clock: k.clock.Now}, Clock: k.clock.Now,
+	}
 }
 
 // turn is one rebuild turn of the harness for every person the collection
@@ -208,9 +223,9 @@ func (k *keeperRig) pickTitles(t *testing.T, uid string) []string {
 func TestTheKeeperAppliesTheAgentsPicksAsMembersAndAWatchedTitleLeavesWithinOneTouch(t *testing.T) {
 	k := keeperNew(t, keeperCollection("top", "u-top"))
 	k.plex.play(plexOwner, guidArrival, at(3))
-	k.turn(t, 4)
+	k.turn(t, 5)
 	picked := k.pickTitles(t, "u-top")
-	require.Len(t, picked, 4)
+	require.Len(t, picked, 5)
 	assert.NotContains(t, picked, "Arrival", "what the owner watched is not picked")
 
 	require.NoError(t, k.keeper.Once(t.Context()))
@@ -230,12 +245,12 @@ func TestTheKeeperAppliesTheAgentsPicksAsMembersAndAWatchedTitleLeavesWithinOneT
 	done := make(chan struct{})
 	go func() { _ = k.keeper.Run(ctx); close(done) }()
 	t.Cleanup(func() { cancel(); <-done })
-	require.Eventually(t, func() bool { return len(k.members(t, "top")) == 4 }, 5*time.Second, 5*time.Millisecond)
+	require.Eventually(t, func() bool { return len(k.members(t, "top")) == 5 }, 5*time.Second, 5*time.Millisecond)
 
 	k.plex.play(plexOwner, guid, now)
 	require.NoError(t, k.feed.Once(t.Context()))
 	k.keeper.Touch(owner)
-	require.Eventually(t, func() bool { return len(k.members(t, "top")) == 3 }, 5*time.Second, 5*time.Millisecond,
+	require.Eventually(t, func() bool { return len(k.members(t, "top")) == 4 }, 5*time.Second, 5*time.Millisecond,
 		"the watched title left on that Touch, with no new answer from the model")
 	assert.NotContains(t, k.members(t, "top"), first)
 	assert.Equal(t, picked[1:], k.members(t, "top"))
@@ -309,13 +324,14 @@ func TestAHomeMemberAPlexUserDeclaresIsGivenACollectionByTheirHomeName(t *testin
 
 func TestTheKeeperAppliesTheMembersAloneAsACompleteDeclarationUnderItsManager(t *testing.T) {
 	k := keeperNew(t, keeperCollection("top", "u-top"))
-	k.turn(t, 2)
+	k.plex.play(plexOwner, guidArrival, at(3))
+	k.turn(t, 4)
 	type applied struct {
 		manager string
 		body    []byte
 	}
 	var sent []applied
-	k.keeper.Client = interceptor.NewClient(k.client.(client.WithWatch), interceptor.Funcs{
+	k.keeper.Client = interceptor.NewClient(statusAsApply(k.client.(client.WithWatch)), interceptor.Funcs{
 		Apply: func(ctx context.Context, c client.WithWatch, obj runtime.ApplyConfiguration, opts ...client.ApplyOption) error {
 			b, err := json.Marshal(obj)
 			require.NoError(t, err)
@@ -335,7 +351,7 @@ func TestTheKeeperAppliesTheMembersAloneAsACompleteDeclarationUnderItsManager(t 
 	}
 	require.NoError(t, k.keeper.Once(t.Context()))
 	names := k.pickTitles(t, "u-top")
-	require.GreaterOrEqual(t, len(names), 2)
+	require.GreaterOrEqual(t, len(names), recommend.MinRowPicks)
 	got := members()
 	require.Len(t, got, 1)
 	var items []string
@@ -353,7 +369,7 @@ func TestTheKeeperAppliesTheMembersAloneAsACompleteDeclarationUnderItsManager(t 
 
 func TestAShelfWhoseAnswerIsGoneReleasesItsMembers(t *testing.T) {
 	k := keeperNew(t, keeperCollection("top", "u-top"))
-	k.turn(t, 2)
+	k.turn(t, 4)
 	require.NoError(t, k.keeper.Once(t.Context()))
 	require.Equal(t, k.pickTitles(t, "u-top"), k.members(t, "top"))
 
@@ -364,11 +380,78 @@ func TestAShelfWhoseAnswerIsGoneReleasesItsMembers(t *testing.T) {
 
 func TestATitleTheLibraryNoLongerHoldsIsLeftOffTheShelf(t *testing.T) {
 	k := keeperNew(t, keeperCollection("top", "u-top"))
-	k.turn(t, 3)
+	k.plex.play(plexOwner, guidArrival, at(3))
+	k.turn(t, 5)
 	picked := k.pickTitles(t, "u-top")
 	var gone catalogv1.Movie
 	require.NoError(t, k.client.Get(t.Context(), types.NamespacedName{Namespace: ns, Name: picked[0]}, &gone))
 	require.NoError(t, k.client.Delete(t.Context(), &gone))
 	require.NoError(t, k.keeper.Once(t.Context()))
 	assert.Equal(t, picked[1:], k.members(t, "top"))
+}
+
+// statusAsApply is c with the status subresource's apply made a write of
+// the status field the manager owns: the rig's fake client does not hold
+// PlexCollection's status apart (newRig builds it for the feed's kinds), and
+// the keeper writes the people's status and the rows' there. The people's
+// manager owns status.recommended.people and the rows' manager
+// status.recommended.rows.
+func statusAsApply(c client.WithWatch) client.WithWatch {
+	return interceptor.NewClient(c, interceptor.Funcs{
+		// The fake client reads an apply that names no library or item
+		// type (the members' alone, the label's alone) as one that blanks
+		// them, which an apiserver does not: put them back.
+		Apply: func(ctx context.Context, c client.WithWatch, obj runtime.ApplyConfiguration, opts ...client.ApplyOption) error {
+			b, err := json.Marshal(obj)
+			if err != nil {
+				return err
+			}
+			var in catalogv1.PlexCollection
+			if json.Unmarshal(b, &in) != nil || in.Kind != "PlexCollection" {
+				return c.Apply(ctx, obj, opts...)
+			}
+			var before catalogv1.PlexCollection
+			found := c.Get(ctx, client.ObjectKeyFromObject(&in), &before) == nil
+			if err := c.Apply(ctx, obj, opts...); err != nil {
+				return err
+			}
+			var after catalogv1.PlexCollection
+			if found && in.Spec.Library == "" && c.Get(ctx, client.ObjectKeyFromObject(&in), &after) == nil && after.Spec.Library == "" {
+				orig := after.DeepCopy()
+				after.Spec.Library, after.Spec.ItemType = before.Spec.Library, before.Spec.ItemType
+				return c.Patch(ctx, &after, client.MergeFrom(orig))
+			}
+			return nil
+		},
+		SubResourceApply: func(ctx context.Context, c client.Client, _ string, obj runtime.ApplyConfiguration, opts ...client.SubResourceApplyOption) error {
+			ao := &client.SubResourceApplyOptions{}
+			ao.ApplyOpts(opts)
+			b, err := json.Marshal(obj)
+			if err != nil {
+				return err
+			}
+			var in catalogv1.PlexCollection
+			if err := json.Unmarshal(b, &in); err != nil {
+				return err
+			}
+			var cur catalogv1.PlexCollection
+			if err := c.Get(ctx, client.ObjectKeyFromObject(&in), &cur); err != nil {
+				return err
+			}
+			orig := cur.DeepCopy()
+			if cur.Status.Recommended == nil {
+				cur.Status.Recommended = &catalogv1.PlexRecommendedStatus{}
+			}
+			var sent catalogv1.PlexRecommendedStatus
+			if in.Status.Recommended != nil {
+				sent = *in.Status.Recommended
+			}
+			if ao.FieldManager == string(k8s.ManagerCatalogRecommendPeople) {
+				cur.Status.Recommended.People = sent.People
+			} else {
+				cur.Status.Recommended.Rows = sent.Rows
+			}
+			return c.Patch(ctx, &cur, client.MergeFrom(orig))
+		},
+	})
 }

@@ -120,6 +120,10 @@ type dueRecord struct {
 	// fingerprint of the collections it was for.
 	LastRebuild time.Time `json:"lastRebuild,omitzero"`
 	Spec        string    `json:"spec,omitempty"`
+	// Profile is the digest of the person's declared profile
+	// (recommend.ProfileDigest) the last rebuild was made under; "" for
+	// none. It is a digest and never the profile.
+	Profile string `json:"profile,omitempty"`
 	// Checked is when a weekly rebuild was last looked at and left unmade
 	// because nothing had changed: the weekly mark is the later of it and
 	// LastRebuild.
@@ -251,6 +255,14 @@ func (d *Due) person(ctx context.Context, account int64, cols []recommend.Declar
 		return err
 	}
 	spec := fingerprint(cols)
+	// The profile the person declares, as the feed last wrote it to their
+	// record; a person with no record yet keeps the digest they had.
+	profile := rec.Profile
+	if sig, ok, err := signals.Read(ctx, d.Signals, account); err != nil {
+		return err
+	} else if ok {
+		profile = recommend.ProfileDigest(sig.Profile)
+	}
 	var rebuild string
 	arrivals, week := false, false
 	switch {
@@ -258,6 +270,10 @@ func (d *Due) person(ctx context.Context, account int64, cols []recommend.Declar
 		rebuild = "first turn"
 	case rec.Spec != spec:
 		rebuild = "a collection changed"
+	case profile != rec.Profile:
+		// Nothing they did changed, so no event woke this: what they
+		// declared did (§4.3). Their first turn is not one of these.
+		rebuild = "the person's profile changed"
 	case now.Sub(laterOf(rec.LastRebuild, rec.Checked)) >= d.weekly():
 		// A week on, the shelf is chosen again only if there is something
 		// new to learn: talos, 2026-12-29, three people with no history had
@@ -330,7 +346,7 @@ func (d *Due) person(ctx context.Context, account int64, cols []recommend.Declar
 			r.First = r.Last
 		}
 		if turn.Kind == recommend.TurnRebuild {
-			r.LastRebuild, r.Spec = now, spec
+			r.LastRebuild, r.Spec, r.Profile = now, spec, profile
 		}
 		if arrivals {
 			r.Checked = now
@@ -395,7 +411,11 @@ func (d *Due) collectionsOf(ctx context.Context, account int64) ([]recommend.Dec
 //	  the library's own scale, a title marked as watched counts), and a
 //	  shelf chosen under the old order would stand until its person's
 //	  record next changed.
-const rebuildVersion = 4
+//	5 (2026-12-30): evidence, watchlists, profiles and the reason gate: a
+//	  person's collections are made only from what they touched or want,
+//	  and a title needs a reason in them, so every shelf is chosen again
+//	  once under the new rules.
+const rebuildVersion = 5
 
 // fingerprint is what a rebuild is for: the collections as declared, and
 // rebuildVersion.
