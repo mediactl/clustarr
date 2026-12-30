@@ -205,6 +205,12 @@ keeps a collection a person and a row, and they come and go with every
 turn; an entry a collection would be dozens of entries that are wrong by
 the next day. cluster-plex's half is its design's §8.
 
+**The titles in Plex are open.** The owner, asked on 2026-12-30, also
+wants each person's own collection to read "Recommended Movies" in Plex.
+Not done: cluster-plex keeps one PlexCollection of a title in a library, so
+one title for everyone would leave every person's but the oldest in
+Conflict (`docs/claude/status.md` has it).
+
 **How "a combined Hub" was read.** Plex has no hub that holds other hubs: a
 hub is one collection's row. So the combined hub is one entry in the layout
 and one row on the Hubs page, titled for the library; behind it stand all
@@ -277,12 +283,17 @@ entry as a row without a name, and any edit of that layout from the Hubs or
 Collections page writes the entry back without it, which the CRD refuses.
 So no layout takes the entry before the ui and manager are rolled.
 
-**On talos (2026-12-30).** The CRD is applied (03:50Z); both commits are
-pushed; nothing is rolled and no layout holds the entry. A read-only run of
+**On talos (2026-12-30), live at Helm revision 897.** The CRD at 03:50Z,
+the Plex pods on cluster-plex `3f6094d` at 04:30Z, the manager and ui on
+`sha-db7a746` at 04:35Z, and the entry second in `movies`, `tv-shows` and
+`anime` at 04:36Z: each read "applied to Plex: order" within six seconds,
+and Plex's own managed-hub lists have the recommender's hubs in one block
+at places 1 to 7, 1 to 7 and 1 to 8 after Recently Added, every hub's
+visibility as its collection's. Before the roll, a read-only run of
 cluster-plex's new sync over talos's layouts, collections and Plex's hub
 lists, its writes kept in memory, made no write with the layouts as they
 are and 8, 7 and 8 moves (order only) with the entry second in Movies, TV
-Shows and Anime. `docs/claude/status.md` has what the two rolls carry
+Shows and Anime. `docs/claude/status.md` has what the two rolls carried
 besides this.
 
 **On kind (2026-12-30).** The clustarr half on the CI image

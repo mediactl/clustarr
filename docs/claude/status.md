@@ -1461,8 +1461,8 @@ next apply. A server dry run of that patch was admitted for the four and
 changed no declared field; `terraform validate` passes.
 
 **A library's recommended collections are one hub in its layout
-(2026-12-30, built and pushed; the CRD on talos, nothing rolled, no layout
-patched).** Owner: "Can we manage the
+(2026-12-30, built, proven on kind for clustarr's half, and live on talos
+at Helm revision 897).** Owner: "Can we manage the
 position on home for *all* recommended and apply to each collection instead
 of adding entries for each generated recommended collection?", then "Go
 ahead with the new field as well as the recommended placement for
@@ -1498,23 +1498,50 @@ back on its own image. **On talos:** the PlexHubLayout CRD was applied
 by hand at 03:50Z (raw base, `clustarr-deploy`, `--force-conflicts` for
 `.spec.versions`; generation 2, the three layouts still Synced), and a
 server dry run admits the entry second in each layout and refuses one with
-`home: true`. **Owed, and waiting on the owner's word because neither roll
-is this work alone:** (1) cluster-plex `3f6094d`: a restart of the three
-Plex pods, which cuts streams, and main also holds the managed-accounts
-session's `d9a1110` and `b46bdbb` (the content-rating filter of the cloud
-search), which the owner has not approved; that session's order is Plex
-pods by `kubectl set image sts/plex`, then the HelmChartProxy patch, then
-its re-add of `plex.discoverSearch` to `plex-config`. (2) clustarr's ui and
-manager (the data service) at `sha-db7a746` or later: the head also carries
-the libgen change (`fb04a7407`, which needs the Indexer CRD on talos first;
-`kubectl diff` shows `indexers` and `iptvproviders` drifting from the tree),
-the series TMDB to TheTVDB resolver and the "a season in a day" wording.
-The ui and manager go before the layouts are patched: the old data service
-does not know the field, so an edit of a layout that holds the entry from
-the old Hubs or Collections page would write the entry back without it and
-be refused. (3) `{recommended: true}` second, after Recently Added, in the
-`movies`, `tv-shows` and `anime` layouts, which are kubectl-made and not in
-Terraform.
+`home: true`. **Rolled (owner, 2026-12-30, asked what the two rolls carry: "Deploy
+all now").** Indexer and IPTVProvider CRDs by hand at 04:29Z (the head's
+manager is built against them; both changes are a status list and
+descriptions). `kubectl set image sts/plex` to cluster-plex `3f6094d` at
+04:29:35Z while `plex.discoverSearch` stood in `plex-config`; the three
+pods Ready by 04:32:54Z, each logging the search line once with mode add,
+and the layouts' status marking 8, 8 and 7 hubs with nothing moved, as the
+read-only run said. Then one HelmChartProxy patch (04:34:47Z; revision 897
+deployed 04:35:30Z): cluster-plex tag `3f6094d`, `image.ui` and
+`image.clustarr` `sha-db7a746`, and the managed-accounts session's edit of
+the discoverSearch comment (the `restrictionProfiles` line gone); the
+values differ from revision 896's in those four keys alone. That image of
+cluster-plex also carries that session's content-rating filter of the cloud
+search (`d9a1110`, `b46bdbb`), which the owner's answer covered; it put its
+section back in `plex-config` after the Helm run. What the revision
+restarted: the manager, the ui, plex-proxy, and the eight agent Deployments
+on their own image (`native:sha-b9732a9`), since the pod templates'
+`app.kubernetes.io/version` label follows `image.clustarr.tag`; not the
+Plex pods (set already), the engines, the Live TV executor or markers.
+Manager and ui came up with no error logged. **The layouts:** `movies`,
+`tv-shows` and `anime` took `{recommended: true}` at `/spec/hubs/1` at
+04:36:17Z (a JSON patch that tests entry 0 is Recently Added); all three
+read "applied to Plex: order" within six seconds. Plex's own
+`/hubs/sections/{3,4,36}/manage`, read with the owner's token: Recently
+Added first, the recommender's hubs at places 1 to 7, 1 to 7 and 1 to 8 in
+one block (a person's own, then its rows), the next built-in hub after
+them, and no hub's visibility differing from its collection's
+`spec.visibility`. Not seen: a Plex client, and the Hubs page on talos (it
+is behind the sign-in; the same image showed the row on kind).
+cluster-bootstrap `410757a` (local) has the three tags. The three layouts
+are kubectl-made and not in Terraform. **`recommended-for-nick` is gone**
+(owner: "Remove it"; the managed profile it named no longer exists):
+deleted at 04:36:06Z, and cluster-plex deleted Plex's collection (ratingKey
+72080). **Not done: the titles.** Asked how "a combined Hub" was read, the
+owner chose "Also retitle in Plex" (each person's own collection to read
+"Recommended Movies", "Recommended Shows", "Recommended Anime"). The
+declarations' titles were left as they are, because cluster-plex keeps one
+PlexCollection of a title in a library (`firstHolder` in
+`pkg/plex/collections/controller.go`; `find` adopts by title): with one
+title for everyone, every person's collection but the oldest of a library
+would read Conflict and change nothing in Plex, which is what `rowTitle`
+puts a row's owner in its title to avoid (talos, 2026-12-17). It needs
+cluster-plex to tell the recommender's collections apart by something other
+than their title first; put to the owner.
 
 **A member of the owner's Plex Home with no share (2026-12-29, built,
 proven on kind and live on talos).** Owner: "Determine why new managed user
