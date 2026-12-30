@@ -282,11 +282,55 @@ func TestAHomeMembersShareTakenAwayInPlexWebIsNotMadeAgain(t *testing.T) {
 	assert.Equal(t, catalogv1alpha1.PlexUserReasonRemoved, c.Reason)
 	assert.Empty(t, g.f.Writes(), "what a person took away is not given back by the next pass")
 
-	// A change of the spec asks again.
+	// A change of the share asks again.
 	u.Generation = 2
+	u.Spec.Share.AllowDownloads = true
 	c = g.pass(t, u)
 	assert.Equal(t, catalogv1alpha1.PlexUserReasonSynced, c.Reason, c.Message)
 	assert.Equal(t, catalogv1alpha1.PlexUserActive, u.Status.State)
+	assert.Len(t, madeShares(t, g.f), 1)
+}
+
+// An edit that changes nothing a share is made for -- a profile, admin or
+// OPDS edit -- is a new generation and asks nothing of plex.tv.
+func TestAProfileEditMakesNoShareAgainForAMemberWhoTookItAway(t *testing.T) {
+	g := newRig(t)
+	fred(g.f)
+	u := homeUser("Fred", catalogv1alpha1.PlexShare{})
+	g.pass(t, u)
+	g.f.Lock()
+	g.f.Users[0].Shares = nil
+	g.f.Unlock()
+	g.f.Reset()
+	require.Equal(t, catalogv1alpha1.PlexUserReasonRemoved, g.pass(t, u).Reason)
+
+	for gen, edit := range []func(){
+		func() { u.Spec.Profile = &catalogv1alpha1.PlexPersonProfile{Likes: []string{"westerns"}} },
+		func() { u.Spec.Admin = true },
+		func() { u.Spec.OPDSGeneration = 3 },
+	} {
+		edit()
+		u.Generation = int64(gen + 2)
+		c := g.pass(t, u)
+		assert.Equal(t, catalogv1alpha1.PlexUserReasonRemoved, c.Reason, "edit %d: %s", gen, c.Message)
+		assert.Equal(t, catalogv1alpha1.PlexUserRemoved, u.Status.State)
+		assert.EqualValues(t, gen+2, u.Status.ObservedGeneration)
+	}
+	assert.Empty(t, madeShares(t, g.f), "no share is made again")
+
+	// A status written before shareHash existed asks nothing either on its
+	// first pass, and has the hash after it.
+	u.Status.ShareHash = ""
+	c := g.pass(t, u)
+	assert.Equal(t, catalogv1alpha1.PlexUserReasonRemoved, c.Reason, c.Message)
+	assert.NotEmpty(t, u.Status.ShareHash)
+	assert.Empty(t, madeShares(t, g.f))
+
+	// A real edit of the share still makes one.
+	u.Generation++
+	u.Spec.Share.AllowDownloads = true
+	c = g.pass(t, u)
+	assert.Equal(t, catalogv1alpha1.PlexUserReasonSynced, c.Reason, c.Message)
 	assert.Len(t, madeShares(t, g.f), 1)
 }
 

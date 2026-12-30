@@ -125,7 +125,7 @@ func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
 		WatchesRawSource(source.Channel(r.again, toPass)).
 		Watches(&catalogv1alpha1.PlexUser{}, toPass, changed).
 		Watches(&catalogv1alpha1.PlexSharing{}, toPass, changed).
-		Watches(&catalogv1alpha1.PlexCollection{}, toPass, builder.WithPredicates(recommendedChanged())).
+		Watches(&catalogv1alpha1.PlexCollection{}, toPass, builder.WithPredicates(collectionsChanged())).
 		WithOptions(controller.Options{ReconciliationTimeout: 5 * time.Minute}).
 		Complete(r)
 }

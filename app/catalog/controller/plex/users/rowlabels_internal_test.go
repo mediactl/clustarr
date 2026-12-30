@@ -24,12 +24,15 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/event"
 
 	catalogv1alpha1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
+	"github.com/mediactl/clustarr/pkg/plex/sharing"
 	"github.com/mediactl/clustarr/pkg/plex/sharing/sharingtest"
 	"github.com/mediactl/clustarr/pkg/recommend"
+	"github.com/mediactl/clustarr/pkg/recommend/topics"
 )
 
 const (
@@ -209,16 +212,16 @@ func TestARowLabelIsGivenToTheOwnerWhenACollectionNamesNoOne(t *testing.T) {
 	l := g.r.rowLabelsOf(t.Context(), mustLoad(t, g), "ns")
 	assert.Equal(t, rowsOwner, l.owner)
 	assert.Equal(t, map[int64]string{rowsOwner: rowLabel(rowsOwner)}, l.people)
-	assert.Equal(t, []string{rowLabel(rowsOwner)}, l.excludedFor(rowsAlice))
-	assert.Empty(t, l.excludedFor(rowsOwner), "the owner's own share carries no label of the owner's")
-	assert.Equal(t, []string{rowLabel(rowsOwner)}, l.excludedFor(0), "an invite not yet accepted excludes them all")
+	assert.Equal(t, []string{rowLabel(rowsOwner)}, l.excludedFor(rowsAlice, nil))
+	assert.Empty(t, l.excludedFor(rowsOwner, nil), "the owner's own share carries no label of the owner's")
+	assert.Equal(t, []string{rowLabel(rowsOwner)}, l.excludedFor(0, nil), "an invite not yet accepted excludes them all")
 }
 
 func TestAPassIsQueuedWhenTheCollectionsPeopleChange(t *testing.T) {
 	mk := func(rec *catalogv1alpha1.PlexRecommended) *catalogv1alpha1.PlexCollection {
 		return &catalogv1alpha1.PlexCollection{Spec: catalogv1alpha1.PlexCollectionSpec{Recommended: rec}}
 	}
-	p := recommendedChanged()
+	p := collectionsChanged()
 	one := &catalogv1alpha1.PlexRecommended{Users: []string{"bob"}}
 	two := &catalogv1alpha1.PlexRecommended{Users: []string{"bob", "alice"}}
 	rowsMore := &catalogv1alpha1.PlexRecommended{Users: []string{"bob"}, Rows: 6}
@@ -233,6 +236,101 @@ func TestAPassIsQueuedWhenTheCollectionsPeopleChange(t *testing.T) {
 	assert.False(t, p.Update(event.UpdateEvent{ObjectOld: mk(one), ObjectNew: mk(rowsMore)}), "the keeper's own writes change no one")
 	assert.False(t, p.Update(event.UpdateEvent{ObjectOld: mk(nil), ObjectNew: mk(nil)}))
 	assert.False(t, p.Generic(event.GenericEvent{Object: mk(one)}))
+}
+
+func TestAPassIsQueuedWhenACollectionsTopicsChange(t *testing.T) {
+	mk := func(topics ...string) *catalogv1alpha1.PlexCollection {
+		return &catalogv1alpha1.PlexCollection{Spec: catalogv1alpha1.PlexCollectionSpec{Topics: topics}}
+	}
+	p := collectionsChanged()
+	assert.True(t, p.Create(event.CreateEvent{Object: mk("horror")}), "a collection with topics is made")
+	assert.False(t, p.Create(event.CreateEvent{Object: mk()}), "one with neither topics nor people")
+	assert.True(t, p.Delete(event.DeleteEvent{Object: mk("horror")}))
+	assert.False(t, p.Delete(event.DeleteEvent{Object: mk()}))
+	assert.True(t, p.Update(event.UpdateEvent{ObjectOld: mk(), ObjectNew: mk("horror")}), "a topic added")
+	assert.True(t, p.Update(event.UpdateEvent{ObjectOld: mk("horror"), ObjectNew: mk()}), "a topic taken away")
+	assert.True(t, p.Update(event.UpdateEvent{ObjectOld: mk("horror"), ObjectNew: mk("horror", "westerns")}))
+	assert.False(t, p.Update(event.UpdateEvent{ObjectOld: mk("horror"), ObjectNew: mk("horror")}), "nothing changed")
+}
+
+// topicsCollection is a curated collection about topics, which is what a
+// person's avoid can hide.
+func topicsCollection(name string, topics ...string) *catalogv1alpha1.PlexCollection {
+	return &catalogv1alpha1.PlexCollection{
+		Name: name, Namespace: "ns",
+		Spec: catalogv1alpha1.PlexCollectionSpec{Library: "Movies", Title: name, ItemType: catalogv1alpha1.PlexItemMovie, Topics: topics},
+	}
+}
+
+func avoiding(u *catalogv1alpha1.PlexUser, avoids ...string) *catalogv1alpha1.PlexUser {
+	u.Spec.Profile = &catalogv1alpha1.PlexPersonProfile{Avoids: avoids}
+	return u
+}
+
+func TestAnAvoidedTopicOfALiveCollectionIsExcludedOnMoviesAndTV(t *testing.T) {
+	gone := topicsCollection("gone", "westerns")
+	now := metav1.Now()
+	gone.DeletionTimestamp = &now
+	gone.Finalizers = []string{"test"}
+	g := newRigWith(t, rowsObjects(topicsCollection("scary", "horror"), gone)...)
+	rowsFriends(g)
+	u := avoiding(plexUser("alice", catalogv1alpha1.PlexShare{Libraries: []string{"Movies", "TV"}}), "Horror", "Westerns", "Musicals", "horror")
+	g.pass(t, u)
+
+	label := topics.Label("horror")
+	assert.Equal(t, "Clustarr-topic-horror", label)
+	movies, tv := rowsSent(t, g)
+	assert.Contains(t, movies, label)
+	assert.Contains(t, tv, label)
+	assert.NotContains(t, movies, topics.Label("westerns"), "a collection being deleted hides nothing")
+	assert.NotContains(t, movies, topics.Label("musicals"), "no collection declares it")
+	assert.Equal(t, []string{rowLabel(rowsOwner), label}, u.Status.ExcludedLabels)
+}
+
+func TestTheOwnersShareIsNeverGivenATopicExclusion(t *testing.T) {
+	l := rowLabels{owner: rowsOwner, people: map[int64]string{}, topics: map[string]bool{"horror": true}}
+	assert.Empty(t, l.excludedFor(rowsOwner, []string{"horror"}))
+	assert.Equal(t, []string{"Clustarr-topic-horror"}, l.excludedFor(rowsAlice, []string{"horror"})[1:])
+}
+
+func TestTopicLabelsAreSortedAndDeduplicatedAfterTheRowLabels(t *testing.T) {
+	l := rowLabels{
+		owner: rowsOwner, people: map[int64]string{rowsBob: rowLabel(rowsBob)},
+		topics: map[string]bool{"horror": true, "scififantasy": true, "western": true},
+	}
+	got := l.excludedFor(rowsAlice, []string{"Western", "Sci-Fi & Fantasy", "Horror", "horror", "HORROR"})
+	assert.Equal(t, []string{
+		rowLabel(rowsOwner), rowLabel(rowsBob),
+		"Clustarr-topic-horror", "Clustarr-topic-scififantasy", "Clustarr-topic-western",
+	}, got)
+	assert.Equal(t, []string{rowLabel(rowsOwner), rowLabel(rowsBob)}, l.excludedFor(rowsAlice, nil))
+}
+
+// A person who has a share's whole cap of labels in row labels has no room
+// for a topic's: it is the topic that is dropped.
+func TestRowLabelsComeBeforeTopicLabelsUnderTheCap(t *testing.T) {
+	people := map[int64]string{}
+	for i := range int64(64) {
+		people[100+i] = rowLabel(100 + i)
+	}
+	l := rowLabels{owner: rowsOwner, people: people, topics: map[string]bool{"horror": true}}
+	want := l.excludedFor(rowsAlice, []string{"horror"})
+	require.Len(t, want, 66, "64 people and the owner, then the topic")
+
+	var set sharing.Settings
+	set, added := withRowLabels(set, want)
+	assert.Len(t, set.Movies.ExcludeLabels, maxExcludedLabels)
+	assert.NotContains(t, added, "Clustarr-topic-horror")
+	assert.NotContains(t, set.Movies.ExcludeLabels, "Clustarr-topic-horror")
+
+	// With one place free, the topic label takes it.
+	l.people = map[int64]string{}
+	for i := range int64(62) {
+		l.people[100+i] = rowLabel(100 + i)
+	}
+	set, _ = withRowLabels(sharing.Settings{}, l.excludedFor(rowsAlice, []string{"horror"}))
+	assert.Len(t, set.Movies.ExcludeLabels, maxExcludedLabels)
+	assert.Equal(t, "Clustarr-topic-horror", set.Movies.ExcludeLabels[63])
 }
 
 // lastFilterMovies is filterMovies of the last update plex.tv was sent.

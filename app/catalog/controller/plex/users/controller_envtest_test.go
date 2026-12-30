@@ -25,6 +25,7 @@ import (
 	"net/http"
 	"os"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -432,4 +433,97 @@ func TestAProfileImageSetIsInTheStatusesWithoutWaitingATurn(t *testing.T) {
 		ps, u := read()
 		return ps.OwnerThumb == ownerThumb && u.Thumb == kidThumb
 	}, 20*time.Second, 100*time.Millisecond, "the image's new address is read at once")
+}
+
+// TestATopicAddedToACollectionReachesASharesExcludedLabels runs the
+// reconciler under a manager with a turn an hour long: a person whose
+// profile avoids "horror" has the topic's label on their share at plex.tv
+// once a PlexCollection declares it, and not before, though no PlexUser
+// changed. Only the collection watch (a topic made or changed) can have
+// asked for the pass.
+func TestATopicAddedToACollectionReachesASharesExcludedLabels(t *testing.T) {
+	if os.Getenv("KUBEBUILDER_ASSETS") == "" {
+		t.Skip("KUBEBUILDER_ASSETS is unset; run via `make test`")
+	}
+	const base = "../../../../../config/crd/bases/"
+	env := &envtest.Environment{CRDInstallOptions: envtest.CRDInstallOptions{Paths: []string{
+		base + "catalog.clustarr.io_plexusers.yaml",
+		base + "catalog.clustarr.io_plexsharings.yaml",
+		base + "catalog.clustarr.io_plexcollections.yaml",
+	}}, ErrorIfCRDPathMissing: true}
+	cfg, err := env.Start()
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, env.Stop()) })
+	ctx := t.Context()
+	mgr, err := librarytest.NewManager(cfg, ctrl.Options{
+		Scheme:                 k8s.MustNewScheme(),
+		Metrics:                metricsserver.Options{BindAddress: "0"},
+		HealthProbeBindAddress: "0",
+		Controller:             config.Controller{SkipNameValidation: new(true)},
+	})
+	require.NoError(t, err)
+
+	f := sharingtest.New(t)
+	f.Users = []sharingtest.User{{
+		ID: 5, Username: "alice", Email: "alice@example.com", Title: "Alice",
+		Shares: []sharingtest.Share{{ID: 77, Machine: sharingtest.Machine, All: true}},
+	}}
+	r := &users.Reconciler{
+		Client: mgr.GetClient(), Reader: mgr.GetAPIReader(), Server: f.Server(), TV: f.TV(),
+		Now: time.Now, Every: time.Hour, Retry: time.Hour,
+	}
+	require.NoError(t, r.SetupWithManager(mgr))
+	mgrCtx, stopMgr := context.WithCancel(ctx)
+	stopped := make(chan error, 1)
+	go func() { stopped <- mgr.Start(mgrCtx) }()
+	t.Cleanup(func() {
+		stopMgr()
+		require.NoError(t, <-stopped)
+	})
+	require.True(t, mgr.GetCache().WaitForCacheSync(ctx), "the cache never synced")
+	c := mgr.GetAPIReader()
+
+	const ns = "plex-topics"
+	const label = "Clustarr-topic-horror"
+	require.NoError(t, mgr.GetClient().Create(ctx, &corev1.Namespace{Name: ns}))
+	require.NoError(t, mgr.GetClient().Create(ctx, &catalogv1alpha1.PlexSharing{Name: "plex", Namespace: ns}))
+	alice := &catalogv1alpha1.PlexUser{
+		Name: "alice", Namespace: ns,
+		Spec: catalogv1alpha1.PlexUserSpec{
+			Account: "alice",
+			Profile: &catalogv1alpha1.PlexPersonProfile{Avoids: []string{"Horror"}},
+		},
+	}
+	require.NoError(t, mgr.GetClient().Create(ctx, alice))
+	sentLabel := func() bool {
+		for _, w := range f.Writes() {
+			if strings.Contains(w.Body, label) {
+				return true
+			}
+		}
+		return false
+	}
+	state := func() catalogv1alpha1.PlexUserStatus {
+		var u catalogv1alpha1.PlexUser
+		if c.Get(ctx, client.ObjectKeyFromObject(alice), &u) != nil {
+			return catalogv1alpha1.PlexUserStatus{}
+		}
+		return u.Status
+	}
+	require.Eventually(t, func() bool { return state().State == catalogv1alpha1.PlexUserActive }, 30*time.Second, 100*time.Millisecond)
+	assert.NotEmpty(t, state().ShareHash)
+	assert.False(t, sentLabel(), "no collection declares the topic yet")
+	assert.NotContains(t, state().ExcludedLabels, label)
+
+	col := &catalogv1alpha1.PlexCollection{
+		Name: "scary", Namespace: ns,
+		Spec: catalogv1alpha1.PlexCollectionSpec{
+			Library: "Movies", Title: "Scary", ItemType: catalogv1alpha1.PlexItemMovie,
+			Topics:  []string{"horror"},
+			Members: &catalogv1alpha1.PlexMembers{Items: []catalogv1alpha1.PlexMember{{Kind: "Movie", Name: "scream"}}},
+		},
+	}
+	require.NoError(t, mgr.GetClient().Create(ctx, col))
+	require.Eventually(t, sentLabel, 30*time.Second, 100*time.Millisecond, "the label reaches plex.tv's share")
+	assert.Eventually(t, func() bool { return slices.Contains(state().ExcludedLabels, label) }, 20*time.Second, 100*time.Millisecond)
 }

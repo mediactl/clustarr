@@ -30,6 +30,7 @@ import (
 	"github.com/mediactl/clustarr/pkg/obs/logging"
 	"github.com/mediactl/clustarr/pkg/plex/sharing"
 	"github.com/mediactl/clustarr/pkg/recommend"
+	"github.com/mediactl/clustarr/pkg/recommend/topics"
 )
 
 // +kubebuilder:rbac:groups=catalog.clustarr.io,resources=plexcollections,verbs=get;list;watch
@@ -37,21 +38,25 @@ import (
 // maxExcludedLabels is the CRD's cap on one filter's excludeLabels.
 const maxExcludedLabels = 64
 
-// recommendedChanged queues a pass when a recommended PlexCollection is
-// made or deleted, or the people it is for change: the labels a share
-// excludes follow them. The keeper's own writes (members, rows) leave the
-// people alone and queue nothing.
-func recommendedChanged() predicate.Funcs {
-	recommended := func(o client.Object) bool {
+// collectionsChanged queues a pass when a recommended PlexCollection is
+// made or deleted, or the people it is for change, and when a collection's
+// topics are made, changed or deleted: the labels a share excludes follow
+// them. The keeper's own writes (members, rows) leave both alone and queue
+// nothing.
+func collectionsChanged() predicate.Funcs {
+	relevant := func(o client.Object) bool {
 		pc, ok := o.(*catalogv1alpha1.PlexCollection)
-		return ok && pc.Spec.Recommended != nil
+		return ok && (pc.Spec.Recommended != nil || len(pc.Spec.Topics) > 0)
 	}
 	return predicate.Funcs{
-		CreateFunc:  func(e event.CreateEvent) bool { return recommended(e.Object) },
-		DeleteFunc:  func(e event.DeleteEvent) bool { return recommended(e.Object) },
+		CreateFunc:  func(e event.CreateEvent) bool { return relevant(e.Object) },
+		DeleteFunc:  func(e event.DeleteEvent) bool { return relevant(e.Object) },
 		GenericFunc: func(event.GenericEvent) bool { return false },
 		UpdateFunc: func(e event.UpdateEvent) bool {
 			o, n := e.ObjectOld.(*catalogv1alpha1.PlexCollection), e.ObjectNew.(*catalogv1alpha1.PlexCollection)
+			if !slices.Equal(o.Spec.Topics, n.Spec.Topics) {
+				return true
+			}
 			switch {
 			case o.Spec.Recommended == nil && n.Spec.Recommended == nil:
 				return false
@@ -70,13 +75,17 @@ func recommendedChanged() predicate.Funcs {
 type rowLabels struct {
 	owner  int64
 	people map[int64]string
+	// topics are the slugs of every topic a live PlexCollection declares:
+	// an avoid is excluded only where it hides something (the personal
+	// collections design, 2026-12-30, §4.5).
+	topics map[string]bool
 }
 
 // rowLabelsOf reads the namespace's recommended collections and the server
 // owner. A read that fails is logged and reads as none: a share is then
 // updated without the labels, and again at the next pass.
 func (r *Reconciler) rowLabelsOf(ctx context.Context, w *sharing.World, namespace string) rowLabels {
-	out := rowLabels{people: map[int64]string{}}
+	out := rowLabels{people: map[int64]string{}, topics: map[string]bool{}}
 	var sharings catalogv1alpha1.PlexSharingList
 	if err := r.Client.List(ctx, &sharings, client.InNamespace(namespace)); err == nil {
 		for _, s := range sharings.Items {
@@ -104,6 +113,13 @@ func (r *Reconciler) rowLabelsOf(ctx context.Context, w *sharing.World, namespac
 	}
 	for i := range cols.Items {
 		pc := &cols.Items[i]
+		if pc.DeletionTimestamp == nil {
+			for _, t := range pc.Spec.Topics {
+				if slug := topics.Slug(t); slug != "" {
+					out.topics[slug] = true
+				}
+			}
+		}
 		if pc.Spec.Recommended == nil || pc.DeletionTimestamp != nil || pc.Spec.Recommended.Everyone {
 			// A declaration for each person is nobody's collection: the
 			// keeper makes each person's, and those are read here.
@@ -149,9 +165,14 @@ func accountOf(w *sharing.World, owner int64, users []string) int64 {
 }
 
 // excludedFor are the labels the share of account must exclude: every
-// other person's, and the owner's. An account of 0 (an invite not yet
-// accepted) excludes them all, and is corrected at its first sync.
-func (l rowLabels) excludedFor(account int64) []string {
+// other person's row label, and the owner's, sorted; then the topic label
+// of every avoid some live collection declares as a topic, sorted. An
+// account of 0 (an invite not yet accepted) excludes every row label, and
+// is corrected at its first sync. The server's owner is never given a
+// topic exclusion: their share cannot be filtered, and their view is whole.
+// Row labels come first, so that under the cap of 64 it is a topic label
+// that is dropped.
+func (l rowLabels) excludedFor(account int64, avoids []string) []string {
 	var out []string
 	if l.owner != 0 && l.owner != account {
 		out = append(out, recommend.RowLabel(l.owner))
@@ -162,7 +183,28 @@ func (l rowLabels) excludedFor(account int64) []string {
 		}
 	}
 	slices.Sort(out)
-	return out
+	if l.owner != 0 && l.owner == account {
+		return out
+	}
+	var topicLabels []string
+	for _, a := range avoids {
+		label := topics.Label(a)
+		if label == "" || !l.topics[topics.Slug(a)] ||
+			slices.ContainsFunc(topicLabels, func(x string) bool { return strings.EqualFold(x, label) }) {
+			continue
+		}
+		topicLabels = append(topicLabels, label)
+	}
+	slices.Sort(topicLabels)
+	return append(out, topicLabels...)
+}
+
+// avoidsOf are the topics a PlexUser's profile avoids; none without one.
+func avoidsOf(u *catalogv1alpha1.PlexUser) []string {
+	if u.Spec.Profile == nil {
+		return nil
+	}
+	return u.Spec.Profile.Avoids
 }
 
 // withRowLabels adds the labels a share excludes to its movie and TV

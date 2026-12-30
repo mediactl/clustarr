@@ -20,6 +20,9 @@ package users
 import (
 	"cmp"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -166,6 +169,41 @@ func userLibraries(w *sharing.World, held []sharing.Section, r *catalogv1alpha1.
 
 func (r *Reconciler) now() time.Time { return r.Now() }
 
+// shareHash is the digest of what an invite, or a Home member's share, is
+// sent for: the account, whether it is a Home member, the share, when it
+// expires and the invite it joined by. A profile, admin or OPDS edit moves
+// the generation and not this.
+func shareHash(spec catalogv1alpha1.PlexUserSpec) string {
+	b, _ := json.Marshal(struct {
+		Account string                    `json:"account"`
+		Home    bool                      `json:"home"`
+		Share   catalogv1alpha1.PlexShare `json:"share"`
+		Expires *metav1.Time              `json:"expires,omitempty"`
+		Invite  string                    `json:"invite"`
+	}{spec.Account, spec.Home, spec.Share, spec.Expires, spec.Invite})
+	sum := sha256.Sum256(b)
+	return hex.EncodeToString(sum[:8])
+}
+
+// rebased is prev as the generation guards (an invite once a generation,
+// a Home member's share once a generation) must read it: when the new
+// generation was reached by an edit that changed nothing an invite is sent
+// for (the hash is the one the last sync recorded), the last generation's
+// state carries over to it, so that a Declined or Removed person is not
+// invited, and a Home member not shared, again for a profile edit. A
+// status with no hash (written before the field) is left as it is: the
+// first pass after an upgrade changes nothing.
+func rebased(prev catalogv1alpha1.PlexUserStatus, hash string, gen int64) catalogv1alpha1.PlexUserStatus {
+	if prev.ShareHash == "" || prev.ShareHash != hash || prev.ObservedGeneration == gen {
+		return prev
+	}
+	if prev.InvitedGeneration == prev.ObservedGeneration {
+		prev.InvitedGeneration = gen
+	}
+	prev.ObservedGeneration = gen
+	return prev
+}
+
 // syncUser brings one PlexUser's share to its spec and returns its new
 // status. At most one invite is sent per generation
 // (status.invitedGeneration); a share no PlexUser declares is never touched,
@@ -174,9 +212,12 @@ func (r *Reconciler) syncUser(ctx context.Context, w *sharing.World, u *catalogv
 	prev := u.DeepCopy().Status
 	gen := u.Generation
 	spec := u.Spec
+	hash := shareHash(spec)
+	prev = rebased(prev, hash, gen)
 	st := prev
 	st.ObservedGeneration = gen
 	st.ExcludedLabels = nil
+	st.ShareHash = hash
 	if strings.TrimSpace(spec.Account) == "" {
 		st.State = catalogv1alpha1.PlexUserFailed
 		return st, verdict{Reason: catalogv1alpha1.PlexUserReasonRefused, Message: "spec.account is empty"}
@@ -233,7 +274,7 @@ func (r *Reconciler) syncUser(ctx context.Context, w *sharing.World, u *catalogv
 	if tvu != nil {
 		account = tvu.ID
 	}
-	want, st.ExcludedLabels = withRowLabels(want, r.rowLabelsOf(ctx, w, u.Namespace).excludedFor(account))
+	want, st.ExcludedLabels = withRowLabels(want, r.rowLabelsOf(ctx, w, u.Namespace).excludedFor(account, avoidsOf(u)))
 
 	switch {
 	case srv != nil && !srv.Pending:
@@ -345,7 +386,7 @@ func (r *Reconciler) syncHome(ctx context.Context, w *sharing.World, u *catalogv
 	}
 	all := len(spec.Share.Libraries) == 0
 	var want sharing.Settings
-	want, st.ExcludedLabels = withRowLabels(settingsOf(spec.Share), r.rowLabelsOf(ctx, w, u.Namespace).excludedFor(tvu.ID))
+	want, st.ExcludedLabels = withRowLabels(settingsOf(spec.Share), r.rowLabelsOf(ctx, w, u.Namespace).excludedFor(tvu.ID, avoidsOf(u)))
 	if srv != nil {
 		return r.syncShare(ctx, w, st, prev, u.Generation, srv, ids, all, want)
 	}

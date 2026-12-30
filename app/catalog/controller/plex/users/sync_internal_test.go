@@ -122,10 +122,73 @@ func TestAnInviteIsSentOncePerGeneration(t *testing.T) {
 	assert.Equal(t, catalogv1alpha1.PlexUserReasonDeclined, c.Reason)
 	assert.Equal(t, 1, g.f.Count(http.MethodPost, invitePath))
 
-	// A spec change is a new generation, which may be invited again.
+	// A change of what the invite is for is a new generation, which may be
+	// invited again.
 	u.Generation = 2
+	u.Spec.Share.Libraries = []string{"Movies"}
 	g.pass(t, u)
 	assert.Equal(t, 2, g.f.Count(http.MethodPost, invitePath))
+}
+
+// An edit of the profile, of admin or of the OPDS generation is a new
+// generation and is no reason to ask a person who declined, or was removed,
+// to join again; an edit of the share, the expiry, the invite or the account
+// is. (Risk 4 of the personal collections plan.)
+func TestAProfileEditInvitesNobodyAgainAndAShareEditDoes(t *testing.T) {
+	g := newRig(t)
+	u := plexUser("bob@example.com", catalogv1alpha1.PlexShare{})
+	require.Equal(t, catalogv1alpha1.PlexUserReasonInvited, g.pass(t, u).Reason)
+	require.Equal(t, catalogv1alpha1.PlexUserReasonDeclined, g.pass(t, u).Reason)
+	hash := u.Status.ShareHash
+	require.NotEmpty(t, hash)
+
+	for i, edit := range []func(){
+		func() { u.Spec.Profile = &catalogv1alpha1.PlexPersonProfile{Avoids: []string{"horror"}} },
+		func() { u.Spec.Admin = true },
+		func() { u.Spec.OPDSGeneration = 2 },
+	} {
+		edit()
+		u.Generation = int64(i + 2)
+		c := g.pass(t, u)
+		assert.Equal(t, catalogv1alpha1.PlexUserReasonDeclined, c.Reason, "edit %d: %s", i, c.Message)
+		assert.EqualValues(t, i+2, u.Status.ObservedGeneration)
+		assert.Equal(t, hash, u.Status.ShareHash)
+	}
+	assert.Equal(t, 1, g.f.Count(http.MethodPost, invitePath), "no invite for an edit that changes none")
+
+	// An existing status that has no hash yet: the first pass after an
+	// upgrade invites nobody, in the generation it had or a later one.
+	u.Status.ShareHash = ""
+	assert.Equal(t, catalogv1alpha1.PlexUserReasonDeclined, g.pass(t, u).Reason)
+	assert.Equal(t, hash, u.Status.ShareHash)
+	assert.Equal(t, 1, g.f.Count(http.MethodPost, invitePath))
+
+	// Each of what an invite is sent for still asks.
+	for i, edit := range []func(){
+		func() { u.Spec.Share.AllowDownloads = true },
+		func() { u.Spec.Share.Libraries = []string{"Movies"} },
+		func() { exp := metav1.NewTime(testNow.Add(time.Hour)); u.Spec.Expires = &exp },
+	} {
+		edit()
+		u.Generation += 10
+		g.pass(t, u)
+		assert.Equal(t, 2+i, g.f.Count(http.MethodPost, invitePath), "share edit %d invites again", i)
+		assert.NotEqual(t, hash, u.Status.ShareHash)
+		hash = u.Status.ShareHash
+		g.pass(t, u) // declined again
+	}
+}
+
+// A refused invite stays refused over a profile edit.
+func TestAProfileEditDoesNotRetryARefusedInvite(t *testing.T) {
+	g := newRig(t)
+	g.f.Fail[http.MethodPost+" "+invitePath] = http.StatusBadRequest
+	u := plexUser("nobody", catalogv1alpha1.PlexShare{})
+	require.Equal(t, catalogv1alpha1.PlexUserReasonRefused, g.pass(t, u).Reason)
+	u.Spec.Profile = &catalogv1alpha1.PlexPersonProfile{Notes: "x"}
+	u.Generation = 2
+	assert.Equal(t, catalogv1alpha1.PlexUserReasonRefused, g.pass(t, u).Reason)
+	assert.Equal(t, 1, g.f.Count(http.MethodPost, invitePath))
 }
 
 func TestAPendingInviteIsInvitedAndNotEdited(t *testing.T) {
