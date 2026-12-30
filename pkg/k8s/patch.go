@@ -63,6 +63,9 @@ type ApplyConfiguration interface {
 // ac is round-tripped: the apiserver's response is decoded back into it, so on
 // success ac holds the accepted configuration.
 //
+// A character in ac's strings that the apiserver would refuse the whole
+// apply for is replaced with U+FFFD first, in ac itself (patch_text.go).
+//
 // The generic parameter exists so callers keep their concrete type:
 //
 //	movie := catalogac.Movie(name, ns).WithStatus(...)
@@ -83,6 +86,7 @@ func PatchStatus[T ApplyConfiguration](
 	if err := validateApplyConfiguration(ac); err != nil {
 		return ac, err
 	}
+	cleanApply(ac)
 
 	all := make([]client.SubResourceApplyOption, 0, len(opts)+2)
 	all = append(all, client.FieldOwner(fm.String()), client.ForceOwnership)
@@ -116,6 +120,7 @@ func Apply[T ApplyConfiguration](
 	if err := validateApplyConfiguration(ac); err != nil {
 		return ac, err
 	}
+	cleanApply(ac)
 
 	all := make([]client.ApplyOption, 0, len(opts)+2)
 	all = append(all, client.FieldOwner(fm.String()), client.ForceOwnership)

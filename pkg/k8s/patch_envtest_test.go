@@ -244,6 +244,53 @@ func TestPatchStatusReleasesItsOwnFieldsOnly(t *testing.T) {
 	}
 }
 
+// TestPatchStatusWritesTextTheApiserverRefuses is the 2026-12-30 failure: a
+// Search's results held a release title with U+0092, the apiserver refused
+// the whole apply ("yaml: control characters are not allowed"), and the
+// Search read Running for good. Search is a custom resource, so the apply
+// is read by the apiserver's own decoder here; the character is replaced
+// and everything else lands.
+func TestPatchStatusWritesTextTheApiserverRefuses(t *testing.T) {
+	ctx := context.Background()
+	c := newTestClient(t)
+	const ns, name = "patchtext", "the-idiot-abc1234567"
+
+	if err := c.Create(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: ns}}); err != nil && !isAlreadyExists(err) {
+		t.Fatalf("create namespace: %v", err)
+	}
+	query := "the idiot"
+	if err := c.Create(ctx, &catalogv1alpha1.Search{
+		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: ns},
+		Spec:       catalogv1alpha1.SearchSpec{Query: &query},
+	}); err != nil {
+		t.Fatalf("create Search: %v", err)
+	}
+
+	const refused = "release title \"Why We Aren\u0092t Done With Him Yet\" matches none of the item's titles"
+	ac := catalogac.Search(name, ns).WithStatus(
+		catalogac.SearchStatus().
+			WithPhase(catalogv1alpha1.SearchPhaseCompleted).
+			WithIndexerOutcomes(
+				catalogac.IndexerOutcome().WithName("usenet").WithState(catalogv1alpha1.IndexerOutcomeError).WithError(refused),
+			),
+	)
+	if _, err := k8s.PatchStatus(ctx, c, k8s.ManagerCatalogWorker, ac); err != nil {
+		t.Fatalf("PatchStatus: %v", err)
+	}
+
+	var got catalogv1alpha1.Search
+	if err := c.Get(ctx, types.NamespacedName{Namespace: ns, Name: name}, &got); err != nil {
+		t.Fatalf("get: %v", err)
+	}
+	if got.Status.Phase != catalogv1alpha1.SearchPhaseCompleted {
+		t.Errorf("phase = %q, want Completed", got.Status.Phase)
+	}
+	const want = "release title \"Why We Aren\uFFFDt Done With Him Yet\" matches none of the item's titles"
+	if len(got.Status.IndexerOutcomes) != 1 || got.Status.IndexerOutcomes[0].Error != want {
+		t.Errorf("outcomes = %+v, want the one error with U+FFFD for U+0092", got.Status.IndexerOutcomes)
+	}
+}
+
 func TestPatchStatusRejectsBadInput(t *testing.T) {
 	ctx := context.Background()
 	c := newTestClient(t)

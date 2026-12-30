@@ -52,6 +52,7 @@ func PatchStatusUnstructured(ctx context.Context, c client.Client, fm FieldManag
 	case u.GetName() == "":
 		return nil, fmt.Errorf("k8s: unstructured status has no name")
 	}
+	cleanUnstructured(u)
 	ac := client.ApplyConfigurationFromUnstructured(u)
 	if err := c.Status().Apply(ctx, ac, client.FieldOwner(fm.String()), client.ForceOwnership); err != nil {
 		return nil, fmt.Errorf("k8s: apply %s/%s status as %q: %w", u.GetNamespace(), u.GetName(), fm, err)

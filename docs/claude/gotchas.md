@@ -187,6 +187,28 @@ recorded here.
   field Y" test that does not deliberately drop the co-owner reports a false
   pass — which is how the rollup release above survived three reviews.
 
+  - **An apply is JSON the apiserver reads as YAML, and one character can
+    refuse it for good (2026-12-30).** controller-runtime sends an apply as
+    `encoding/json` under the YAML content type. JSON escapes everything
+    below U+0020, which YAML reads back; it writes the delete character,
+    the C1 controls (U+0080 to U+009F, but U+0085) and U+FFFE/U+FFFF as
+    they are, and YAML's reader refuses the document: `error decoding
+    patch: error converting YAML to JSON: yaml: control characters are not
+    allowed`. The whole apply fails, on every retry. Seen on talos: a
+    usenet release titled with U+0092 (a Windows-1252 apostrophe read as
+    Latin-1) among a Search's 184 results, so the Search read Running with
+    a decided answer in its record and the ui listed nothing; the only sign
+    is the manager's `Reconciler error`. Any status text from outside can
+    do it (a title, an indexer's error, a file's name), so the cure is at
+    the seam: `pkg/k8s.PatchStatus`, `Apply` and `PatchStatusUnstructured`
+    replace each such character with U+FFFD in the configuration before
+    sending it (`patch_text.go`; a configuration with none is not touched).
+    `TestRefusedRuneIsWhatTheDecoderRefuses` holds the rule against
+    `sigs.k8s.io/yaml` itself and `TestPatchStatusWritesTextTheApiserverRefuses`
+    against an apiserver. A library kind's row never had the failure
+    (Postgres takes the characters); it is cleaned all the same. Not done:
+    reading a C1 control as the Windows-1252 character it was, so such a
+    title shows U+FFFD where its apostrophe is.
   - **A sibling controller never got the fix its siblings did.** Movie and
     Series gained `reassertKnownStatus`; `mediafile`, built in the same wave,
     kept both partial early returns *and* a second unconditional status apply
