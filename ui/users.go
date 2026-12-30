@@ -426,6 +426,105 @@ func (s *Server) handleUserCreate(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, views.UsersPath, http.StatusSeeOther)
 }
 
+// handleManagedUserNew is Add Managed User (the owner, 2026-12-30: "We
+// should be able to add managed users from this page"): a member of the
+// owner's Plex Home with no Plex account of its own, made on plex.tv and
+// declared here in one save. It starts from the share a new user starts
+// with.
+func (s *Server) handleManagedUserNew(w http.ResponseWriter, r *http.Request) {
+	ps, share := s.defaultShare(r.Context())
+	e := views.UserEditor{Managed: true, Home: true, Restriction: views.RestrictionNone, Share: shareEditor(ps, share)}
+	s.renderUsers(w, r, http.StatusOK, views.UserEditorPage(e))
+}
+
+// restrictionProfile is the restriction profile a form's choice names to
+// plex.tv: none for None, as Plex Web sends none.
+func restrictionProfile(choice string) (string, error) {
+	if choice == "" || choice == views.RestrictionNone {
+		return "", nil
+	}
+	for _, c := range views.RestrictionProfileChoices {
+		if c.Key == choice {
+			return choice, nil
+		}
+	}
+	return "", errors.New("the restriction profile is none Plex has")
+}
+
+// handleManagedUserCreate makes the member, then declares it. Everything
+// that can be refused without plex.tv is checked first, the PlexUser's own
+// name being free among them: once plex.tv has made the member nothing
+// here takes it back, and a second member of the name is a second profile
+// in every Plex app. The manager refuses a name the Home already has. A
+// member made whose PlexUser was then not saved is in the list under the
+// owner, where Give Access declares it, and the page says so.
+func (s *Server) handleManagedUserCreate(w http.ResponseWriter, r *http.Request) {
+	e, u, err := s.userForm(r)
+	e.Managed, e.Home, e.Admin, e.Invite, e.Expires = true, true, false, "", ""
+	e.Restriction = r.PostForm.Get("restriction")
+	if u != nil {
+		u.Home, u.Admin, u.Invite, u.Expires = true, false, "", nil
+	}
+	if err == nil {
+		err = actions.ValidPlexUserAccount(e.Account, true)
+	}
+	var profile string
+	if err == nil {
+		profile, err = restrictionProfile(e.Restriction)
+	}
+	if err == nil && profile != "" && u.GetShare().GetRestrictions() != nil {
+		// plex.tv derives a profiled member's filters from the profile and
+		// keeps no edit of them: such a PlexUser would read NotKept for good.
+		err = errors.New("under a restriction profile Plex sets the restrictions itself and keeps none from here: clear Restrictions, or choose None and set the ratings by hand")
+	}
+	if err == nil {
+		err = s.plexUserFree(r.Context(), e.Account)
+	}
+	made := false
+	if err == nil {
+		err = s.opts.Actions.CreatePlexHomeMember(r.Context(), e.Account, profile)
+		switch {
+		case errors.Is(err, actions.ErrConflict):
+			err = fmt.Errorf("your Plex Home already has a member named %s: give them access from the Users list instead", e.Account)
+		case err == nil:
+			made = true
+		}
+	}
+	if err == nil {
+		if _, err = s.opts.Actions.CreatePlexUser(r.Context(), u); err != nil {
+			err = fmt.Errorf("%s is in your Plex Home now, but their libraries were not saved: %w. They are in the Users list under your account, where Give Access finishes this", e.Account, err)
+		}
+	}
+	if err != nil {
+		e.Error = err.Error()
+		status := http.StatusBadRequest
+		if made {
+			// Not the form's fault: the member stands, and a second save
+			// would be refused for its name.
+			status = http.StatusBadGateway
+		}
+		s.renderUsers(w, r, status, views.UserEditorPage(e))
+		return
+	}
+	http.Redirect(w, r, views.UsersPath, http.StatusSeeOther)
+}
+
+// plexUserFree refuses an account a PlexUser already declares: the name a
+// new PlexUser of it would take is taken.
+func (s *Server) plexUserFree(ctx context.Context, account string) error {
+	if s.opts.Data == nil {
+		return nil
+	}
+	_, err := s.opts.Data.PlexUsers.GetPlexUser(ctx, &pb.GetPlexUserRequest{Id: actions.PlexUserName(account)})
+	switch {
+	case err == nil:
+		return fmt.Errorf("%s is a user already: edit that user instead", account)
+	case status.Code(err) == codes.NotFound:
+		return nil
+	}
+	return err
+}
+
 func (s *Server) handleUserEdit(w http.ResponseWriter, r *http.Request) {
 	if s.opts.Data == nil || r.PathValue("namespace") != s.opts.Namespace {
 		notFound(w, r)

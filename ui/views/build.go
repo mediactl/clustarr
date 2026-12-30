@@ -66,11 +66,13 @@ func staticURL(ctx context.Context, name string) string {
 // before library.js keeps the page (both at htmx:beforeSwap).
 // sheetdrag.js is right after modal.js (R6-overlay-B3): a phone sheet's drag
 // closes it by the word modal.js answers for every dismissal.
+// pullrefresh.js (2026-12-30) is after both: a pull never starts under a
+// sheet, and it asks for the page through feedback.js's #page-refresh.
 var headScripts = []string{
 	"boost.js", "lens.js", "jump.js", "find.js", "settings.js", "library.js", "navcache.js", "art.js", "portals.js",
 	"livetv.js", "listselect.js", "dashboard.js", "confirm.js", "shell.js",
 	"feedback.js", "rowselect.js", "rowmenu.js", "actionbar.js", "hubs.js", "parallax.js", "glass.js",
-	"modal.js", "sheetdrag.js", "pwa.js",
+	"modal.js", "sheetdrag.js", "pullrefresh.js", "pwa.js",
 }
 
 // headLibraries are htmx and its extensions, loaded before the page is

@@ -32,6 +32,7 @@ import (
 	"github.com/mediactl/clustarr/ui/components/icon"
 	"github.com/mediactl/clustarr/ui/components/kbd"
 	"github.com/mediactl/clustarr/ui/components/sidebar"
+	"github.com/mediactl/clustarr/ui/components/spinner"
 	"github.com/mediactl/clustarr/ui/components/toast"
 	"github.com/mediactl/clustarr/ui/components/utils"
 )
@@ -620,7 +621,8 @@ templ shellPage(c Chrome, f shellFacts) {
 				}
 			}
 			@tabBar(c)
-			<div id="page-refresh" hidden hx-get="" hx-trigger="page-changed from:body delay:350ms" hx-target="#page-body" hx-select="#page-body" hx-swap="outerHTML"></div>
+			<div id="page-refresh" hidden hx-get="" hx-trigger="page-changed from:body delay:350ms, pull-refresh" hx-target="#page-body" hx-select="#page-body" hx-swap="outerHTML" data-fail-title="Not Refreshed"></div>
+			@pullRefresh()
 			@toast.Toaster()
 			<div id="modal"></div>
 			<template id="sheet-pending">@SheetPending()</template>
@@ -818,6 +820,17 @@ templ tabBar(c Chrome) {
 // be seen.
 templ actionStatusRegion() {
 	<div id="action-status" aria-live="polite" class="fixed top-[calc(env(safe-area-inset-top)+0.75rem)] left-1/2 z-[60] w-max max-w-[90vw] -translate-x-1/2 empty:hidden"></div>
+}
+
+// pullRefresh is the spinner a pull at a page's top shows in the gap it
+// opens under the navigation row (ui/static/pullrefresh.js; style guide
+// §4.3, Pull to refresh): outside #page-body, so a redraw of the page
+// leaves it spinning. Hidden from assistive technology until a refresh is
+// under way, when it reads "Refreshing".
+templ pullRefresh() {
+	<div id="pull-refresh" hidden aria-hidden="true">
+		@spinner.Spinner(spinner.Props{Class: "size-6", Attributes: templ.Attributes{"aria-label": "Refreshing"}})
+	</div>
 }
 
 // keptBanner says the page is a kept copy (html[data-kept], which the

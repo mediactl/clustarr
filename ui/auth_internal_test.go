@@ -89,6 +89,7 @@ func TestAccessFor(t *testing.T) {
 		"/healthz": accessOpen, "/static/app.css": accessOpen, "/join/abc": accessOpen, "/art/movie/u/poster": accessOpen,
 		"/auth/login": accessOpen, "/plex/movies": accessOpen, "/plex/library/metadata/x": accessOpen, "/sw.js": accessOpen,
 		"/plex/users": accessAdmin, "/plex/users/ns/a/edit": accessAdmin, "/plex/invites/new": accessAdmin, "/plex/share": accessAdmin,
+		"/plex/users/managed": accessAdmin, "/plex/users/managed/new": accessAdmin,
 		"/": accessAdmin, "/library/movies": accessAdmin, "/events/library/movies": accessAdmin, "/settings": accessAdmin,
 		"/plex/usersx": accessOpen,
 		"/opds":        accessOPDS, "/opds/comics": accessOPDS, "/opdsx": accessAdmin,

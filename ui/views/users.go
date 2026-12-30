@@ -176,11 +176,52 @@ type UserEditor struct {
 	Admin bool
 	// Home is a member of the owner's Plex Home, named by the name the Home
 	// gives it; it is carried, never edited.
-	Home  bool
-	Share ShareEditor
+	Home bool
+	// Managed is Add Managed User: the member does not exist yet, and
+	// saving makes it in the owner's Plex Home before it is declared.
+	// Restriction is the restriction profile chosen for it, a key of
+	// RestrictionProfileChoices.
+	Managed     bool
+	Restriction string
+	Share       ShareEditor
 	// Profile is what they declare about themselves for the recommender.
 	Profile ProfileForm
 	Error   string
+}
+
+// ManagedUserNewPath is Add Managed User's page, ManagedUserPath where it
+// posts.
+const (
+	ManagedUserPath    = UsersPath + "/managed"
+	ManagedUserNewPath = ManagedUserPath + "/new"
+)
+
+// RestrictionNone is the choice of no restriction profile: plex.tv is sent
+// none for it, as Plex Web sends none for "unrestricted".
+const RestrictionNone = "none"
+
+// RestrictionProfileChoices are the restriction profiles a managed member
+// of a Plex Home is made under, by plex.tv's own identifiers and Plex
+// Web's own names (its 4.163.0 bundle, 2026-12-30), after none.
+var RestrictionProfileChoices = []Choice{
+	{Key: RestrictionNone, Label: "None"},
+	{Key: "little_kid", Label: "Younger Kid"},
+	{Key: "older_kid", Label: "Older Kid"},
+	{Key: "teen", Label: "Teen"},
+}
+
+// addsManaged is the editor of a managed member that does not exist yet.
+func (e UserEditor) addsManaged() bool { return e.Managed && e.Name == "" }
+
+// managedRestriction is the restriction profile the select shows: the one
+// chosen, None before any is.
+func managedRestriction(e UserEditor) string {
+	for _, c := range RestrictionProfileChoices {
+		if c.Key == e.Restriction {
+			return c.Key
+		}
+	}
+	return RestrictionNone
 }
 
 // ProfileForm is the profile section's fields as the form holds them: text,
@@ -464,9 +505,17 @@ func userSub(u UserRow) []subPart {
 			out = append(out, subPart{Text: text, Attrs: attrs})
 		}
 	}
-	add(u.Account, nil)
-	if u.Email != u.Account {
-		add(u.Email, nil)
+	// A managed member's account is the name the row already shows: the
+	// line says what it is instead (the designer, 2026-12-30, "Fred ·
+	// Fred"), which is also what tells it from an account of its own once
+	// a phone's rows are not indented.
+	if u.Managed {
+		add("Managed", templ.Attributes{"data-user-managed": true})
+	} else {
+		add(u.Account, nil)
+		if u.Email != u.Account {
+			add(u.Email, nil)
+		}
 	}
 	if u.Expires != "" {
 		add("until "+u.Expires, templ.Attributes{"data-user-expires": true})
@@ -609,6 +658,9 @@ func usesLabel(r InviteRow) string {
 }
 
 func userEditAction(e UserEditor) string {
+	if e.addsManaged() {
+		return ManagedUserPath
+	}
 	if e.Name == "" {
 		return UsersPath
 	}
@@ -685,6 +737,86 @@ func countOf(n int, one, many string) string {
 		return "1 " + one
 	}
 	return thousands(n) + " " + many
+}
+
+// userEditHref is a user's editor, inviteEditHref an invite link's.
+func userEditHref(u UserRow) string {
+	return UsersPath + "/" + u.Namespace + "/" + u.Name + "/edit"
+}
+
+func inviteEditHref(r InviteRow) string {
+	return "/plex/invites/" + r.Namespace + "/" + r.Name + "/edit"
+}
+
+// userShareLine is a user's share in words, the line a phone's row shows
+// where a wider one has the feature badges and the libraries' disclosure
+// (the designer, 2026-12-30: one badge a row there, the state): "3
+// libraries · Downloads · Live TV".
+func userShareLine(u UserRow) string {
+	parts := []string{"All libraries"}
+	if !u.AllLibraries {
+		parts[0] = libraryCount(len(u.Libraries))
+	}
+	return strings.Join(append(parts, u.Features...), " · ")
+}
+
+// restrictionListed is how many ratings or labels a restriction's line
+// names before it counts the rest.
+const restrictionListed = 3
+
+// restrictionLine is one line of a share's restrictions as a row shows
+// it: Short on the row, Full in its title for a pointer and in the editor.
+type restrictionLine struct{ Short, Full string }
+
+// restrictionLines are ShareRestrictions' lines as a row shows them (the
+// designer, 2026-12-30): the library types under one rule share a line
+// ("Movies, TV: only G, TV-G, TV-Y and 37 more"), and a list longer than
+// restrictionListed and one more names its first restrictionListed and
+// counts the rest. A younger kid's profile lists some forty ratings twice;
+// the editor has every one of them.
+func restrictionLines(lines []string) []restrictionLine {
+	type rule struct {
+		labels []string
+		text   string
+	}
+	var rules []rule
+	for _, l := range lines {
+		label, text, ok := strings.Cut(l, ": ")
+		if !ok {
+			rules = append(rules, rule{text: l})
+			continue
+		}
+		at := slices.IndexFunc(rules, func(r rule) bool { return len(r.labels) > 0 && r.text == text })
+		if at < 0 {
+			rules = append(rules, rule{labels: []string{label}, text: text})
+			continue
+		}
+		rules[at].labels = append(rules[at].labels, label)
+	}
+	out := make([]restrictionLine, 0, len(rules))
+	for _, r := range rules {
+		prefix := ""
+		if len(r.labels) > 0 {
+			prefix = strings.Join(r.labels, ", ") + ": "
+		}
+		parts := strings.Split(r.text, "; ")
+		short := make([]string, len(parts))
+		for i, part := range parts {
+			short[i] = shortList(part)
+		}
+		out = append(out, restrictionLine{Short: prefix + strings.Join(short, "; "), Full: prefix + r.text})
+	}
+	return out
+}
+
+// shortList is a clause of a restriction ("only G, PG, R") with a long
+// list cut to its first restrictionListed and a count.
+func shortList(clause string) string {
+	items := strings.Split(clause, ", ")
+	if len(items) <= restrictionListed+1 {
+		return clause
+	}
+	return strings.Join(items[:restrictionListed], ", ") + " and " + strconv.Itoa(len(items)-restrictionListed) + " more"
 }
 
 // initial is a name's first letter, upper-cased, for an avatar tile.

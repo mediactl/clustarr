@@ -916,6 +916,65 @@ html {
   scroll-padding-top: var(--scroll-pad-top);
   scroll-padding-bottom: var(--scroll-pad-bottom);
 }
+/* Pull to refresh (the owner, 2026-12-30; style guide §4.3, Pull to
+   refresh; ui/static/pullrefresh.js). The root never rubber-bands: iOS
+   dragged the whole document, the navigation row with it, off the fixed
+   backdrop and showed the canvas above it. At every width, since a
+   trackpad's bounce bares the same edge. On a coarse pointer a pull at a
+   page's top opens a gap under the navigation row instead (a spacer, so
+   the content moves by layout and no fixed or sticky bar's ancestor is
+   transformed) and the spinner stands in it: 24, --label-2, no glass,
+   under the chrome's layers. It fades in and turns with the pull, takes
+   one pulse when the pull is far enough to refresh, and spins while the
+   page is asked for again. */
+html,
+body {
+  overscroll-behavior-y: none;
+}
+[data-pull-space] {
+  flex: none;
+  height: 0;
+  pointer-events: none;
+}
+#pull-refresh {
+  position: fixed;
+  top: 0;
+  left: 50%;
+  z-index: 20;
+  width: 1.5rem;
+  height: 1.5rem;
+  margin-left: -0.75rem;
+  color: var(--label-2);
+  opacity: 0;
+  pointer-events: none;
+}
+#pull-refresh[hidden] {
+  display: none;
+}
+#pull-refresh > [data-slot="spinner"] {
+  display: block;
+  width: 100%;
+  height: 100%;
+  animation: none;
+  rotate: var(--pull-turn, 0deg);
+}
+#pull-refresh[data-refreshing] > [data-slot="spinner"] {
+  animation: var(--animate-spin);
+  rotate: none;
+}
+#pull-refresh[data-armed]:not([data-refreshing]) {
+  animation: pull-armed var(--dur-3) var(--ease-spring);
+}
+@keyframes pull-armed {
+  50% {
+    scale: 1.1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #pull-refresh[data-armed]:not([data-refreshing]) {
+    animation: none;
+  }
+}
 /* A control in the library's sticky toolbar is in view wherever the page
    is scrolled: its focus (Tab, a menu's focus return, a test's click) never
    scrolls the page. The top scroll-padding covers the chrome itself, so
@@ -7573,6 +7632,12 @@ a:not([data-slot], .glass, [class*="rounded"], [data-tabbar] a, [data-toptabs] a
   border-radius: 50%;
   object-fit: cover;
 }
+/* The image is its own artwork slot (art.js), so a failed one draws
+   nothing; it has no fill of its own, or the initial would be covered
+   while it loads and after it fails. */
+[data-avatar] > img[data-art-slot] {
+  background-color: transparent;
+}
 /* The managed members of the owner's Plex Home are the owner's: each row
    under the owner's starts where the owner's name does (owner, 2026-12-30),
    and the hairline over it with its own name. */
@@ -7610,33 +7675,98 @@ a:not([data-slot], .glass, [class*="rounded"], [data-tabbar] a, [data-toptabs] a
 [data-avatar-form] {
   display: contents;
 }
-/* A user's card under 40rem (R3-content-B5, users-8): its actions (Edit,
-   Remove...) take a row of their own under the name and the email, at the
-   name's leading edge (the tile and the row's gap before it), each 44 tall;
-   the name keeps one line and the email is cut at the card's width alone. */
+/* The Users page's rows (the owner and the designer, 2026-12-30; style
+   guide §7.1, Users). A wide row keeps its own buttons, its feature
+   badges and its libraries' disclosure. Under 40rem three text buttons
+   ran off the card (Remove… ended 25 px past it on a 402 px phone), so a
+   phone's row is an iOS list row: one target that opens the editor (the
+   name's link covers the row), then the "…" that opens the list's one row
+   menu (rowmenu.js) and the chevron of a row that opens something. Its
+   text is the name and the state, then one line each, cut at the row's
+   width: who it is, the share in words, a restriction. The buttons stay
+   in the row, undrawn: the menu presses them, so an action has one
+   implementation. A managed member starts where the owner does there (40
+   px were spent on the indent): the owner's platter is what groups them,
+   and "Managed" on the member's line says the rest. */
+[data-user-more],
+[data-user-share] {
+  display: none;
+}
 @media (width < 40rem) {
-  [data-user] {
-    flex-wrap: wrap;
+  :is([data-user], [data-invite]) {
+    flex-wrap: nowrap;
   }
-  [data-user] > [data-slot="item-content"] {
+  :is([data-user], [data-invite]) > [data-slot="item-content"] {
     min-width: 0;
   }
-  [data-user] [data-slot="item-title"] > a {
-    white-space: nowrap;
+  :is([data-user], [data-invite]) > [data-user-actions],
+  [data-user] :is([data-user-features], [data-user-libraries]),
+  [data-invite] [data-invite-link] {
+    display: none;
   }
-  [data-user] [data-slot="item-description"] {
-    display: block;
+  /* The avatar is no target of its own: a tap on it is the row's. */
+  :is([data-user], [data-invite]) > [data-slot="item-media"] {
+    pointer-events: none;
+  }
+  :is([data-user], [data-invite]) [data-slot="item-title"] {
+    flex-wrap: nowrap;
+    min-width: 0;
+  }
+  :is([data-user], [data-invite]) [data-slot="item-title"] > a {
+    position: static;
+    min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  [data-user] > [data-user-actions] {
-    flex-basis: 100%;
-    margin-inline-start: calc(1.75rem + var(--row-gap));
-    justify-content: flex-start;
+  :is([data-user], [data-invite]) [data-slot="item-title"] > a::before {
+    content: none;
   }
-  [data-user] > [data-user-actions] > :is([data-slot="button"], .group\/button) {
-    min-height: var(--hit-min);
+  :is([data-user], [data-invite]) [data-slot="item-title"] > a::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+  }
+  :is([data-user], [data-invite]):has([data-slot="item-title"] > a:active) {
+    background: var(--pressed);
+  }
+  :is([data-user], [data-invite]) [data-slot="item-title"] > [data-slot="badge"] {
+    flex: none;
+  }
+  :is([data-user], [data-invite]) :is([data-slot="item-description"], [data-user-share], [data-user-restriction], [data-invite-share]) {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: var(--fs-footnote);
+    line-height: var(--lh-footnote);
+    --tracking: var(--ls-footnote);
+    color: var(--label-2);
+  }
+  [data-user-more] {
+    position: relative;
+    z-index: 1;
+    display: inline-flex;
+    flex: none;
+    align-self: center;
+    align-items: center;
+    gap: 0.5rem;
+  }
+  [data-user-more] > [data-rm-more] {
+    width: var(--ctl-h-sm);
+    height: var(--ctl-h-sm);
+    border-radius: 9999px;
+    color: var(--label-2);
+  }
+  /* The chevron is the row's, not a control: a tap on it is the row's. */
+  [data-user-more] > svg {
+    pointer-events: none;
+  }
+  [data-grouped] > [data-slot="item"][data-user-member] {
+    padding-inline-start: var(--platter-pad);
+  }
+  [data-grouped] > [data-slot="item"][data-user-member]:not(:last-child)::after {
+    left: calc(var(--platter-pad) + 1.75rem + var(--row-gap));
   }
 }
 /* The small tile (style guide §6.3): 20 at radius 5, a 12 glyph, beside a

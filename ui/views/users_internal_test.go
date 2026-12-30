@@ -100,3 +100,49 @@ func TestDownloadHeadline(t *testing.T) {
 		})
 	}
 }
+
+// A row's restrictions (the designer, 2026-12-30): the library types under
+// one rule share a line, and a long list names its first three and counts
+// the rest. Full is every word of it, for a pointer's title.
+func TestRestrictionLinesMergeTypesUnderOneRuleAndCountALongList(t *testing.T) {
+	kid := "only G, TV-G, TV-Y, TV-Y7, PG"
+	got := restrictionLines([]string{"Movies: " + kid, "TV: " + kid, "Music: only labelled family, kids"})
+	assert.Equal(t, []restrictionLine{
+		{Short: "Movies, TV: only G, TV-G, TV-Y and 2 more", Full: "Movies, TV: " + kid},
+		{Short: "Music: only labelled family, kids", Full: "Music: only labelled family, kids"},
+	}, got)
+
+	// Each clause of a rule is cut by itself; a list one over the limit is
+	// shorter whole than counted.
+	got = restrictionLines([]string{"TV: hides TV-MA, TV-14, R, NC-17, X; hides labelled private", "Movies: only G, PG, PG-13, R"})
+	assert.Equal(t, []restrictionLine{
+		{Short: "TV: hides TV-MA, TV-14, R and 2 more; hides labelled private", Full: "TV: hides TV-MA, TV-14, R, NC-17, X; hides labelled private"},
+		{Short: "Movies: only G, PG, PG-13, R", Full: "Movies: only G, PG, PG-13, R"},
+	}, got)
+	assert.Empty(t, restrictionLines(nil))
+}
+
+// A phone's row says the share in words where a wider one has badges.
+func TestUserShareLine(t *testing.T) {
+	assert.Equal(t, "All libraries", userShareLine(UserRow{AllLibraries: true}))
+	assert.Equal(t, "All libraries · Downloads · Live TV", userShareLine(UserRow{AllLibraries: true, Features: []string{"Downloads", "Live TV"}}))
+	assert.Equal(t, "2 libraries · Downloads", userShareLine(UserRow{Libraries: []UserLibrary{{Title: "Movies"}, {Title: "TV"}}, Features: []string{"Downloads"}}))
+	assert.Equal(t, "1 library", userShareLine(UserRow{Libraries: []UserLibrary{{Title: "Movies"}}}))
+}
+
+// Add Managed User is its own editor: its title, where it posts, and the
+// profile its select shows.
+func TestTheManagedEditorIsItsOwn(t *testing.T) {
+	e := UserEditor{Managed: true, Home: true}
+	assert.True(t, e.addsManaged())
+	assert.Equal(t, "Add Managed User", userEditorTitle(e))
+	assert.Equal(t, ManagedUserPath, userEditAction(e))
+	assert.Equal(t, RestrictionNone, managedRestriction(e), "none until one is chosen")
+	e.Restriction = "teen"
+	assert.Equal(t, "teen", managedRestriction(e))
+	e.Restriction = "adult"
+	assert.Equal(t, RestrictionNone, managedRestriction(e), "what Plex has not is none")
+	// An existing managed member's editor is the ordinary one.
+	assert.False(t, UserEditor{Managed: true, Name: "kid"}.addsManaged())
+	assert.Equal(t, "Invite Plex User", userEditorTitle(UserEditor{}))
+}
