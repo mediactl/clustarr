@@ -1471,6 +1471,49 @@ every library the same day ("Approve ... 3": `sharing.TV.CreateShare`
 run once for each on the owner's token), the manager of before adopted
 both, and the owner then set each to three libraries with Live TV.
 
+**The cloud catalogue in a managed account's search (cluster-plex,
+2026-12-30).** Plex gives a managed account of a Plex Home no Discover
+source and no cloud search, by its own design, so such a person cannot
+find a title the library lacks to put on their Watchlist. cluster-plex's
+in-pod proxy (`pkg/plex/search`; `plex.discoverSearch`: `mode`
+off|observe|add, `accounts` managed|everyone, `restrictionProfiles`)
+answers a managed account's `GET /library/search` asked in JSON with
+Plex's own answer and the titles of Plex's cloud catalogue, asked with no
+token, that the caller's library lacks; such a title opens Plex's own
+Discover page, which offers Add to Watchlist. Whose a token is comes from
+plex.tv's list of the tokens with access to the server and the Home's
+members, read by the plex.tv lease holder through the relay
+(`pkg/plex/accounts`). The owner on every device, a friend and a managed
+account under a restriction profile are left to Plex;
+`restrictionProfiles: true` takes the last in (the cloud's titles carry
+no content rating; leaving them out is the building session's reading of
+"Only managed accounts", not the owner's word). Once a manager started
+with a mode other than off it follows the three lines in its config file
+with no restart. Record: cluster-plex `docs/configuration.md`, "The cloud
+catalogue in a search".
+**On talos since 2026-12-30** (owner: "1. Yes", "Only managed accounts",
+"Deploy now"): cluster-plex `1f40df2` on the three Plex pods (by kubectl,
+one at a time, 02:07-02:10Z) and on plex-proxy (Helm revision 896,
+02:12:56Z; chart 0.6.39 unchanged), and with it a collection's own
+content rating (cluster-plex e27faf4). **`plex.discoverSearch` (add,
+managed) is in the `plex-config` ConfigMap by hand**: chart 0.6.39
+carries cluster-plex chart 0.6.16, which does not render it. cluster-plex
+chart 0.6.17 is published and talos's values already hold the key, so the
+next clustarr chart takes 0.6.17. Until then every Helm run takes the
+three lines out, and every search is left to Plex again within seconds:
+put them back after one (no restart); a Plex pod that starts without them
+stays off until it next restarts. Shown on each pod after the roll, by
+the token plex.tv lists for each kind of caller: a managed account with
+no restriction profile was answered the library's titles and the cloud's;
+the owner's token, another of the owner's devices, a friend and the
+account under a restriction profile were answered what Plex answers. Not
+proven: the Apple TV, iOS and Android apps (whether they ask
+`/library/search` in JSON; `clusterplex_search_requests_total` by
+platform, route and result says), and the account gate on kind (the Plex
+rig is unclaimed; the add itself was shown there). **clustarr reads no
+managed member's Watchlist**: the owner's and the friends' are the two
+read, so a title a member adds is not asked for yet.
+
 **Nothing is finished until it is proven end to end on a kind cluster.** Every
 phase from C onward lands its milestone's scenarios in `test/e2e` (real CRs,
 real controllers, real NATS, real files under `/data`, in-cluster fixture
