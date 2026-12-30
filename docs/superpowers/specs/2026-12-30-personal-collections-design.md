@@ -202,3 +202,187 @@ already keeps, and the users controller excludes a label per hidden
 collection, within the cap, with the reason shown on the person's page. It
 needs a new read of cluster-plex by the manager, which the invariants must
 name.
+
+## 8. As built (2026-12-30)
+
+Built on main in clustarr (d44ea2d40, c7f272e15, 19edce1fa, b2f5dc21d,
+83ece1acd, 403eaeca5, 42273c731) and cluster-plex (4dc6407, bc5e5e4). **Not
+deployed**: talos runs the earlier code. §5's order holds, with the additions
+in "On talos" below. Where the build differs from §1 to §7 it is said here;
+the sections above are left as they were designed.
+
+### 8.1 What was built, by section
+
+- **§4.1 Evidence.** `recommend.MinEvidence` is 3, `MinRowPicks` 4. The keeper
+  (`app/recommend/controller/people.go`, `collections.go`) makes a person's
+  recommended collection only when they are listed, and writes who is listed
+  and who waits to `status.recommended.people` (name, account, `Listed` or
+  `Waiting`, evidence, liked, picks). A person below the evidence gets none
+  from a declaration for everyone (one already made is deleted, its rows
+  with it); a collection that names them holds no members, and nor does a
+  list of fewer than four picks. Every pick has a reason in the person:
+  `Taste.Reasoned` gates Top picks, the thin window, the top-up of a short
+  answer, the verification of a model's answer and wants. The thin list's
+  turn of best-rated and newest titles is gone. A person with nothing in
+  their record gets no picks and no request to the model.
+- **§4.2 Watchlists.** `signals.Entry.Wanted` and `WantedAt`, built in
+  `signals.Build` (`Input.Wanted`); `Diff` says `wanted` once. The feed
+  (`app/recommend/controller/feed.go`) reads the import lists' stored items.
+  An own-account Plex watchlist list now asks plex.tv whose account the token
+  is and names it on every item (`pkg/importlist/plex/watchlist.go`); a read
+  of the account that fails is the fetch's failure.
+- **§4.3 Profile.** `PlexPersonProfile` on `PlexUser.spec.profile` and
+  `PlexSharing.spec.ownerProfile`; `pkg/recommend/topics` (slug, label,
+  built-in table). Avoids rule titles out of every row and wants list; likes
+  lift the matching titles and are evidence; a birth year lifts the titles of
+  the person's younger years, a little. The model reads the profile as one
+  bounded paragraph, the media server's resource `clustarr://me/profile`,
+  after the ledger in the shelf prompt, kept by the session's trimming
+  (`pkg/mcp/media/profile.go`, `pkg/recommend/prompt`); the standing prompt
+  tells it how to read it. A changed profile is a rebuild.
+- **§4.4 Shared titles.** `spec.members.smart` and `spec.recommended.smart`
+  (`unwatched`, with the spec's `sort`), admitted by CEL
+  (`pkg/crdcheck/personal_cel_test.go`). A declaration that says
+  `recommended.smart` has each person's collection and each row written as a
+  smart collection of its members with the declaration's sort, the rows named
+  for nobody, so all may share a title. cluster-plex (4dc6407) keeps such a
+  collection as a smart collection of the members' GUIDs, ordered by the
+  sort, with `unwatched` when asked; a filter of no members is never written
+  and the collection is withdrawn; a collection that changes form is deleted
+  and made again. cluster-plex bc5e5e4: the hub layout skips a recommender
+  collection that has no ratingKey, and refuses a named entry for one alone.
+- **§4.5 Tailored collections.** `spec.topics` (16) become labels
+  `Clustarr-topic-<slug>` on the collection in cluster-plex. The users
+  controller (`app/catalog/controller/plex/users/rowlabels.go`) excludes one
+  per avoid on every library kind's filter, after the row labels, under the
+  cap of 64; the owner is never filtered; a change of a collection's topics
+  queues the people.
+- **§4.6 The ui.** The Collections page folds a library's recommender
+  collections into one entry titled by the Hubs page's function
+  (`recommendedHubTitle`); the entry opens to each declaration, the people it
+  is for (with "Waiting: n of 3 titles of evidence" or "Listed: n titles"),
+  each person's collection and its rows. The editor has Topics, the Smart
+  switch with Unwatched and the sort, and offers to drop `{name}`. The user
+  editor and the owner's row have a Profile (the owner's saved alone, mask
+  `owner_profile`). `pkg/plexfilter.Validate` takes a sort on a collection of
+  members written as smart.
+
+### 8.2 Where the build differs from the design
+
+1. **The declaration shares the title.** cluster-plex's first-holder rule
+   skips a declaration for everyone (it is never a collection in Plex) and
+   skips the pair when both of a title are smart of members.
+2. **The form is read as smart before the members are.** The person's spec
+   is applied by `catalog-recommend-people` and its members by
+   `catalog-recommend`, in two applies; cluster-plex reads the form as smart
+   when `members.smart` is set or the spec is recommended with
+   `recommended.smart` (`Spec.SmartMembers()`), so no reading in between sees
+   a normal collection under the shared title.
+3. **Rows are smart too.** Two people's "Up next" under one title would be
+   one member list; a row of a smart family carries `members.smart` and the
+   family's sort in the apply that writes its members.
+4. **A profile edit does not re-invite.** An edit bumps the generation, and
+   the users controller invites once a generation. `status.shareHash`, the
+   digest of what an invite or a Home member's share is sent for (account,
+   home, share, expires, invite), lets a new generation with the same digest
+   keep the last generation's invite state; a status without a digest is left
+   as it was.
+5. **Evidence is counted through an index the catalog pass keeps.** A signals
+   entry has no Plex section, so the catalog's pass keeps the last complete
+   pass's titles in memory (`Place`, `Liked`, `Unplaced`). The keeper reads
+   the people and what is known of their evidence as one reading (the `gate`
+   in `collections.go`), and a keeping asks only that reading, never the
+   catalog as it is a moment later. What the reading cannot say is "not
+   known", and then nothing is made and nothing is deleted: no pass has been
+   through the library (a restart would read zero evidence and delete
+   everyone's); a signals record is there and does not decode (a read that
+   fails, fails the keeping); a person is below the bar with evidence on a
+   title the first pass after a start could not place. A pass that fails more
+   than the larger of 3 and one in a hundred of its titles leaves the index it
+   had, and a few failing titles keep their last place. A pass that finds no
+   title on the server makes no index, and one that finds under half of what
+   the index holds is refused twice running: Plex answers "no section holds
+   it" for every title while it starts.
+6. **Watchlists come from the import lists' stored items**
+   (`clustarr-importlist`, `importliststate.LoadItems`), not from
+   `spec.source.requestedBy` on library rows, which is missing on items a list
+   did not add.
+7. **The profile rides the signals record**, and `Due` keeps its digest
+   (`recommend.ProfileDigest`) in the due record and publishes a rebuild
+   ("the person's profile changed") when it moves. `rebuildVersion` is 5, so
+   everyone is chosen again once.
+8. **What "a reason" covers.** The gate applies to Top picks (so the thin
+   path, the top-up and the verification of a model's answer inherit it) and
+   to wants. Up next and panels are reasoned by construction. Something
+   different (far) is exempt and still passes avoids.
+9. **A wanted title** weighs as a film finished once, at lower confidence,
+   with class `wanted` and no role: it moves the score of what resembles it,
+   joins no pool, heads no panel and is never a candidate itself (it is on
+   their list). Wanted-only entries are capped on their own
+   (`signals.MaxWanted`, 200), apart from the cap on unrated titles. A title
+   on a watchlist is not watched: it does not count toward "thin".
+10. **Topics are refused on a recommended collection** (CEL): a person's own
+    collection would be hidden from them by their own avoid.
+11. **`status.labels` is capped at 24** (spec labels 8, topic labels 16); it
+    was 8.
+12. **An avoid's label is excluded only where it hides something**: for an
+    avoid whose slug is the slug of a topic some live PlexCollection declares.
+13. **The like path's threshold** is `recommend.MinLiked` (= `MinRowPicks`,
+    4) on-server titles of the library and item type that match, since fewer
+    could not fill a list.
+14. **Not made, in Plex.** A smart collection with no member Plex holds is
+    deleted; a normal recommended collection keeps its last items (cluster-plex
+    never empties one). A gated person's collection keeps that person's row
+    label, so nothing Plex still holds is shown to anyone else.
+15. **The ui's rules** (docs/claude/ui.md, "The recommender's collections are
+    one entry") are the design's §4.6 made exact: a person's line is a count,
+    never a title or a profile value.
+
+### 8.3 Not built
+
+- **Learned tailoring (§7).** Not built, for three reasons: one person has
+  real history, Plex cannot filter the owner, and it needs a new manager read
+  of cluster-plex, which the invariants would have to name first.
+- **Sex, region and politics move no score.** They are text the model reads
+  (and never names in a reason); they change no candidate, no score and no
+  label. Notes likewise. Only likes, avoids and the birth year act on
+  anything.
+- Not rolled, not deployed, and the declarations are unchanged on talos.
+
+### 8.4 What was proven where
+
+- Unit suites per rule, envtests for the share hash and the admission rules
+  (`TestPersonalCollectionsCEL`), and the ui in a browser against a made-up
+  library at desktop and phone width.
+- cluster-plex's half: its live tests against a real Plex on the rig
+  (PMS 1.43.5.11079), `TestLiveSmartCollectionsOfMembersShareATitle`: two
+  smart collections of one title stay apart, each with its own label and
+  content rating, on a film library and a show library, 100 GUIDs in one
+  filter. Hub promotion is not testable there: the rig's Plex is unclaimed
+  and has no hub management route.
+- A read-only verification pass over the commits, before any roll, found
+  five defects, none seen live; all are fixed (clustarr 7fc1f1a29, 1fa5bff89,
+  3f0f73bf2; cluster-plex 3a87795). Three were the keeper's: §8.2, 5 says
+  what it now does when its reading is incomplete. The record is
+  `docs/claude/status.md`, "Personal collections".
+- The kind rig, `TestRecommendedRowsAreChosenForTheirPersonAlone` with the
+  personal scenario's steps: on a build from before the fixes, a person with
+  no plays waits with their evidence and has no collection, and three films
+  on a Home watchlist give a managed member a list while a friend still
+  waits. The steps after those (a smart family of one title, topics, the
+  profile) and a whole run on the fixed build were still owed when talos was
+  rolled on the owner's word (2026-12-30: "Commit, push, deploy").
+
+### 8.5 On talos
+
+Deploy in §5's order: the three CRDs by hand (`kubectl apply --server-side`),
+cluster-plex 4dc6407 or later, then the manager, ui and agents together; only
+then the declarations. The manager's roll acts at once, before any
+declaration changes: people below the evidence lose their recommended
+collections (deleted, with their Plex collections), once the catalog's first
+pass is Ready, and everyone is chosen again once (rebuild version 5, one turn
+of the model a listed person). **Not to be rolled back** once a declaration is
+smart without `{name}`: an older cluster-plex, or an older manager, makes
+normal collections of one title and Plex joins their members. The way back is
+`{name}` in the titles, every child normal again, then the roll. The CRD's
+`status.labels` cap is not lowered while any status holds more than 8.

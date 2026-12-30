@@ -367,3 +367,64 @@ Until the guard lands, review holds the invariant; drop the mark when it does.
   OverlayProfile controller compares `status.overlay` and cannot see it.
   The compact digest carries `RenderVersion` as well as its own version.
 
+- **A recommended declaration's `status.recommended.people` is the keeper's
+  people manager's** (`k8s.ManagerCatalogRecommendPeople`, field manager
+  `catalog-recommend-people`; personal collections design, 2026-12-30). It
+  says, for each person, `Listed` or `Waiting` with a count of evidence, of
+  liked titles and of picks, and it is written only when it changes. The
+  same manager owns each person's collection's spec but its members
+  (`catalog-recommend`'s) and its labels (`catalog-recommend-rows`'s): one
+  apply per manager per reconcile, each a complete declaration of its own
+  fields. The status holds counts and names, never a title or a profile
+  value. Guard: `TestThePeoplesStatusIsWrittenOnlyWhenItChanges`.
+- **The keeper never reads "not read" as "no evidence".** It reads the people
+  and what is known of their evidence as one reading (the `gate`,
+  `app/recommend/controller/collections.go`), and a keeping asks only that
+  reading, never `Catalog.Indexed` again as it goes. While the reading cannot
+  say where a person stands, nothing of theirs is made, emptied or deleted:
+  no complete catalog pass has been through the library, a signals record
+  does not decode (a read that fails, fails the keeping:
+  `signals.AllCounted`), or the person is below the bar with evidence on a
+  title the index could not place (`Catalog.Unplaced`). The index is not
+  replaced by a pass with many failures, by one that found no title on the
+  server, or (twice running) by one that found under half of what it holds.
+  A new caller that deletes or empties on a person's absence or on a count
+  of zero must take the gate, not a second look. Guards:
+  `TestWhileTheCatalogHasNotBeenThroughTheLibraryTheKeeperNeitherMakesNorDeletes`,
+  `TestAPassWithManyFailuresLeavesTheIndexItHad`,
+  `TestACatalogPassThatEndsDuringAKeepingEmptiesNothing`,
+  `TestARecordThatDoesNotDecodeIsNotAPersonWhoIsGone`,
+  `TestARecordThatCannotBeReadFailsTheKeeping`,
+  `TestATitleTheFirstPassCouldNotPlaceIsNotMissingEvidence`,
+  `TestAPassThatFindsTheServerEmptyOrHalfGoneDoesNotReplaceTheIndex`.
+- **A topic is a Plex label `Clustarr-topic-<slug>`, written by cluster-plex,
+  and its slug is computed in two repos that must agree.** The slug is the
+  lower-cased topic with only its letters and digits
+  (`pkg/recommend/topics.Slug`, `Label`; cluster-plex
+  `pkg/plex/collections/topics.go`). The users controller excludes the label
+  of each avoid whose slug is the slug of a topic a live PlexCollection
+  declares, after the row labels, under the cap of 64; a recommended
+  collection takes no topics (CRD rule). A change to either function changes
+  what a share hides. Guards: `TestSlugAndLabel` and `TestMatch` here;
+  `TestTopicLabelIsClustarrsLabelByteForByte` there;
+  `TestAnAvoidedTopicOfALiveCollectionIsExcludedOnMoviesAndTV`,
+  `TestTheOwnersShareIsNeverGivenATopicExclusion`.
+- **A person's profile is never logged, never a span attribute, never a
+  metric label and never in a status.** It is in the signals record
+  (the manager's feed writes it) and on the person's PlexUser or the owner's
+  PlexSharing, and the recommend agent reads the record; a due record keeps
+  its digest only (`recommend.ProfileDigest`). **Sex, region, politics and
+  notes are read by the model alone**: they change no score, no candidate
+  set and no label (`TestTheDeclaredFieldsOfAnotherKindMoveNothing`). Only
+  likes, avoids and the birth year act on anything. Guards:
+  `TestNoProfileFieldIsLogged` (the media server's profile resource),
+  `TestAProfileIsInNoLogLineNoAddressAndNoRefusal` (the ui),
+  `TestOnlyWhatWasDeclaredIsTold`. No test holds the span, metric and status
+  halves: `TestNoProfileInASpanMetricOrStatus`†.
+- **The recommender's feed reads the import lists' items and writes nothing
+  to them.** It reads `clustarr-importlist` (`events.BucketImportList`, the
+  ImportList controller's remembered items) through
+  `importliststate.LoadItems` for every ImportList with `spec.plex`, and
+  takes who asked from each item's `requestedBy`; the watchlist titles it
+  finds go into a person's signals record as wanted. Guard:
+  `TestWhatPeopleWantIsWhatTheirWatchlistsHoldOfTheLibrary`.

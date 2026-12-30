@@ -28,8 +28,9 @@ var (
 		"outcome",
 	)
 	// RecommendSignalEventsTotal counts what the feed found people did, by
-	// what: played, finished, rated, unrated, marked, stopped or cleared, and
-	// arrived, a new season of a series they had watched through.
+	// what: played, finished, rated, unrated, marked, stopped or cleared;
+	// arrived, a new season of a series they had watched through; and
+	// wanted, a title newly on their Plex watchlist.
 	RecommendSignalEventsTotal = newCounterVec(
 		"clustarr_recommend_signal_events_total",
 		"Things the recommender's feed found a person did, by what.",

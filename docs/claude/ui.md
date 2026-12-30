@@ -3342,6 +3342,60 @@ turn. Tests in `ui/actions/plexhublayout_test.go`, `ui/hubs_test.go` and
 `pkg/crdcheck/plexhublayout_cel_test.go` (each falsified); seen in
 headless Chromium on the preview rig, 2026-12-30.
 
+**The recommender's collections are one entry on the Collections page, and a
+person has a profile (2026-12-30, owner: "Recommended collections should appear
+like they do in Hubs - like Recommended Anime etc. - representing every user's
+personal recommended collection"; personal collections design §4.6 and §8).**
+Built and seen in a browser against a made-up library at desktop and phone
+width (`ui/collections.go`, `ui/collections_form.go`, `ui/users.go`). Rules a
+later change keeps:
+- **One entry a library.** A library's recommender collections (a declaration,
+  the collections a declaration's state names, and any carrying a person's row
+  label: `isRecommenderCollection`) are folded out of the list into one entry
+  (`recommendedGroup`) titled by `Server.recommendedHubTitle`, the function the
+  Hubs page titles its hub with; never a second title function. It opens to
+  each declaration, who it is for, the people it is for and each person's
+  collection with its rows. A collection no declaration's state names stays in
+  the entry (`Others`), so nothing disappears. A library with none has no entry.
+  A declaration whose title has no `{name}` is titled by the title itself.
+- **A person's line is a count.** `personStatus`: "Waiting: n of 3 titles of
+  evidence", "Listed: n titles", "Listed, too few titles that suit them" (under
+  `recommend.MinRowPicks`). It never carries a title they watched, a watchlist
+  title or a profile value. Guard: `TestWhatThePageSaysOfAPerson`.
+- **The editor's masks** (`collections_form.go`): `topics` is the form's on
+  every kind but recommended (a recommended collection is refused topics by
+  the CRD, so naming them there only clears what cannot be);
+  `recommended.smart` is named whole (the switch and its unwatched); a normal
+  collection's `members` is named whole, so `members.smart` is written with
+  it and never erased; `recommended.everyone` is carried by the form so a
+  redraw knows whom the declaration is for and is never written (the update's
+  mask leaves it). A declaration for everyone says so in place of the box of
+  users, and offers "drop {name}" (`drop-name`, `dropName`) once it is smart.
+  `pkg/plexfilter.Validate` takes a sort on a collection of members written
+  as smart and refuses a sort on any other that is not a filter.
+- **A Smart switch just turned on starts shuffled** (`smartJustOn`, only on
+  the `refresh` redraw whose `focus` is `recommended.smart` or
+  `members.smart`, and only when no sort is chosen): `random`, and on a
+  recommended declaration `unwatched` too. Both stay the form's to change; a
+  later redraw never resets them.
+- **The profile** is the user editor's whole `profile` field (a save that
+  sends none clears it, `userEditorFields`); the owner's is PlexSharing
+  `spec.ownerProfile`, saved alone by `Actions.UpdatePlexOwnerProfile` with the
+  mask `owner_profile` at `/plex/users/owner/profile`, never with the rest of
+  the sharing. The page says that sex, region and politics are context the
+  model reads and hide nothing, and that avoids hide collections of a topic
+  and keep its titles out.
+- **A refusal names a field and its limit, never what was typed**
+  (`profileFromForm`: "notes is at most 1000 characters"). A profile is in no
+  log line, address or refusal: `TestAProfileIsInNoLogLineNoAddressAndNoRefusal`.
+- **The ui is dark only.**
+- Other guards: `TestTheCollectionsPageFoldsTheRecommenderIntoOneEntryTitledAsTheHubs`,
+  `TestARecommenderCollectionNoStateNamesStaysInItsEntry`,
+  `TestTurningSmartOnStartsShuffledAndUnwatched`,
+  `TestSavingARecommendedDeclarationWritesItsSmartAndLeavesTheManagers`,
+  `TestUpdatePlexOwnerProfileWritesTheProfileAlone`,
+  `TestTheUserEditorRoundTripsAndEditsTheProfile`.
+
 **A stale layout can be deleted, and none is made under a former title**
 (owner, 2026-12-03: "Why does it keep coming back?", then "I want it").
 PlexHubLayout `clustarr-movies` (library "Clustarr Movies") was made by a
