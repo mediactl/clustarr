@@ -76,7 +76,7 @@ type turnRig struct {
 	mem   memory.Store
 }
 
-func turnNew(t *testing.T, model *turnModel) *turnRig {
+func turnNew(t *testing.T, model *turnModel, settle ...func(context.Context, recommend.Settle) error) *turnRig {
 	t.Helper()
 	r := &turnRig{clock: clockwork.NewFakeClockAt(rt.Now), model: model}
 	r.bus = membus.New(r.clock)
@@ -90,6 +90,9 @@ func turnNew(t *testing.T, model *turnModel) *turnRig {
 	spec, ok := events.Default().Consumer(events.ConsumerRecommend)
 	require.True(t, ok)
 	turns := &agent.Turns{Harness: h, MaxDeliver: spec.MaxDeliver}
+	if len(settle) > 0 {
+		turns.Settle = settle[0]
+	}
 	stop, err := r.bus.Subscribe(t.Context(), spec.Subscription(), turns.Handle)
 	require.NoError(t, err)
 	t.Cleanup(stop)
@@ -204,4 +207,65 @@ func TestAModelThatIsDownIsRetriedAndTheLastDeliveryTopsTheShelfUp(t *testing.T)
 	assert.Len(t, p.Picks, 2)
 	assert.Empty(t, p.Model)
 	assert.Equal(t, spec.MaxDeliver, r.model.calls, "one ask of the model for each delivery")
+}
+
+// settles records what a turn asked to be settled, and fails as told.
+type settles struct {
+	mu   sync.Mutex
+	got  []recommend.Settle
+	fail error
+}
+
+func (s *settles) settle(_ context.Context, task recommend.Settle) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.got = append(s.got, task)
+	return s.fail
+}
+
+func (s *settles) seen() []recommend.Settle {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]recommend.Settle(nil), s.got...)
+}
+
+// A turn settles the person's rows when it ends: the settle the manager
+// publishes beside a rebuild runs before there is an answer to form them
+// from, and a turn that asks no model forms none. A settle that fails is
+// not the turn's failure: the model is not asked again for it.
+func TestATurnThatEndsSettlesThePersonsRows(t *testing.T) {
+	st := &settles{fail: errors.New("the rows could not be formed")}
+	r := turnNew(t, &turnModel{}, st.settle)
+	task := turnTask(recommend.TurnRebuild)
+	r.publish(t, task)
+	require.Eventually(t, func() bool {
+		r.clock.Advance(time.Second)
+		return len(st.seen()) == 1
+	}, 5*time.Second, 10*time.Millisecond)
+	p, ok := r.read(rt.Declared(1, 2).UID)
+	require.True(t, ok, "the answer is written before the rows are formed from it")
+	assert.Len(t, p.Picks, 2)
+	assert.Equal(t, []recommend.Settle{{Account: rt.Account, Collections: task.Collections}}, st.seen())
+
+	r.clock.Advance(time.Hour)
+	time.Sleep(50 * time.Millisecond)
+	r.model.mu.Lock()
+	defer r.model.mu.Unlock()
+	assert.Equal(t, 2, r.model.calls, "the turn is not delivered again for the settle's failure")
+	assert.Len(t, st.seen(), 1)
+}
+
+// A turn that fails settles nothing: there is no answer to form rows from.
+func TestATurnThatFailsSettlesNothing(t *testing.T) {
+	st := &settles{}
+	r := turnNew(t, &turnModel{err: fmt.Errorf("%w: down", llm.ErrUnavailable)}, st.settle)
+	r.publish(t, turnTask(recommend.TurnRebuild))
+	require.Eventually(t, func() bool {
+		r.clock.Advance(time.Second)
+		r.model.mu.Lock()
+		defer r.model.mu.Unlock()
+		return r.model.calls >= 1
+	}, 5*time.Second, 5*time.Millisecond)
+	time.Sleep(50 * time.Millisecond)
+	assert.Empty(t, st.seen())
 }

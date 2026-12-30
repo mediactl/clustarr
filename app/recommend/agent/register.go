@@ -102,6 +102,7 @@ func Register(_ context.Context, mgr ctrl.Manager, bus events.Bus, o Options) (c
 		Catalog:  loader,
 		Leads:    gateway,
 	}
+	turns.Settle = settler.Settle
 
 	for _, c := range []struct {
 		sub    events.Subscription

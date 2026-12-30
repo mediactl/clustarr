@@ -32,6 +32,7 @@ import (
 	"github.com/mediactl/clustarr/pkg/events/schema"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
 	"github.com/mediactl/clustarr/pkg/obs/tracing"
+	"github.com/mediactl/clustarr/pkg/recommend"
 	"github.com/mediactl/clustarr/pkg/recommend/harness"
 )
 
@@ -41,6 +42,13 @@ type Turns struct {
 	// MaxDeliver is the consumer's: the last delivery tops the shelf up
 	// rather than failing (§9).
 	MaxDeliver int
+	// Settle forms the person's rows once a turn has run (Settler.Settle
+	// in production; nil forms none). The settle the manager publishes
+	// beside a rebuild runs before there is an answer to form rows from,
+	// and a turn that asks no model (a person with little history) writes
+	// Top picks and no rows: without this such a person's rows waited for
+	// the next thing they did.
+	Settle func(ctx context.Context, task recommend.Settle) error
 
 	mu sync.Mutex
 }
@@ -69,6 +77,13 @@ func (t *Turns) Handle(ctx context.Context, m events.Message) error {
 	last := t.MaxDeliver > 0 && m.Attempt() >= uint64(t.MaxDeliver)
 	err := t.Harness.Run(ctx, task.Turn, last)
 	tracing.RecordError(span, err)
+	if err == nil && t.Settle != nil {
+		// The turn is done whatever the settle says: a failure here is
+		// not the model asked again, and the next settle forms the rows.
+		if serr := t.Settle(ctx, recommend.Settle{Account: task.Account, Collections: task.Collections}); serr != nil {
+			logging.FromContext(ctx).WarnContext(ctx, "recommend: the rows were not formed after the turn", "account", task.Account, "err", serr)
+		}
+	}
 	return err
 }
 
