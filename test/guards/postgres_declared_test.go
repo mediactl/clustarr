@@ -27,6 +27,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	appsv1 "k8s.io/api/apps/v1"
+	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 
@@ -166,6 +167,20 @@ func TestTheManagerDeclaresTheObjectsTheChartRendered(t *testing.T) {
 				if !assert.NotNil(t, is, "%s was rendered by the chart and is not declared: a second object for the same database", key) {
 					continue
 				}
+				// What a first install is given beside the chart's spec:
+				// the manager's schema as init SQL, on its own Cluster.
+				// (A Cluster that is there is not given it: pkg/postgres/cnpg,
+				// TestDeclareOverAClusterMadeWithoutInitSQLGivesItNone.)
+				refs, given, _ := unstructured.NestedMap(is.Object, "spec", "bootstrap", "initdb", "postInitApplicationSQLRefs")
+				if key == "Cluster/clustarr-postgres" {
+					assert.Equal(t, map[string]any{"configMapRefs": []any{
+						map[string]any{"name": "clustarr-postgres-clustarr-init-sql", "key": "library.sql"},
+						map[string]any{"name": "clustarr-postgres-clustarr-init-sql", "key": "livetv.sql"},
+					}}, refs)
+				} else {
+					assert.False(t, given, "%s is given no init SQL by the manager", key)
+				}
+				unstructured.RemoveNestedField(is.Object, "spec", "bootstrap", "initdb", "postInitApplicationSQLRefs")
 				assert.Equal(t, was.Object["spec"], is.Object["spec"], "%s is declared with another spec than the chart rendered", key)
 			}
 		})
@@ -235,11 +250,31 @@ func TestADeclaredInstallRunsTheDeclarationBeforeTheManager(t *testing.T) {
 	role := object(t, out, "Role", "clustarr-manager-postgres")
 	require.NotNil(t, role)
 	rules, _, _ := unstructured.NestedSlice(role.Object, "rules")
-	assert.Equal(t, []any{map[string]any{
-		"apiGroups": []any{cnpg.Group},
-		"resources": []any{"clusters", "databaseroles", "databases"},
-		"verbs":     []any{"create", "get", "list", "patch"},
-	}}, rules, "apply needs create and patch, the wait get, the look at what is declared already list; nothing is watched or deleted")
+	assert.Equal(t, []any{
+		map[string]any{
+			"apiGroups": []any{cnpg.Group},
+			"resources": []any{"clusters", "databaseroles", "databases"},
+			"verbs":     []any{"create", "get", "list", "patch"},
+		},
+		// The manager's schema as init SQL, kept for its own Cluster.
+		map[string]any{
+			"apiGroups": []any{""},
+			"resources": []any{"configmaps"},
+			"verbs":     []any{"create", "get", "patch"},
+		},
+	}, rules, "apply needs create and patch, the wait get, the look at what is declared already list; nothing is watched or deleted")
+
+	// The manager is told its schema may have come with the database, and
+	// only where it declares that database's Cluster.
+	initSQL := func(c corev1.Container) string {
+		for _, e := range c.Env {
+			if e.Name == "CLUSTARR_POSTGRES_INIT_SQL" {
+				return e.Value
+			}
+		}
+		return ""
+	}
+	assert.Equal(t, "true", initSQL(main), "the manager would send the schema to a database that came with it")
 	binding := object(t, out, "RoleBinding", "clustarr-manager-postgres")
 	require.NotNil(t, binding)
 	subjects, _, _ := unstructured.NestedSlice(binding.Object, "subjects")
@@ -263,6 +298,9 @@ func TestADeclaredInstallRunsTheDeclarationBeforeTheManager(t *testing.T) {
 	offDep := object(t, off, "Deployment", "clustarr-manager")
 	_, has, _ := unstructured.NestedSlice(offDep.Object, "spec", "template", "spec", "initContainers")
 	assert.False(t, has)
+	var offD appsv1.Deployment
+	require.NoError(t, runtime.DefaultUnstructuredConverter.FromUnstructured(offDep.Object, &offD))
+	assert.Empty(t, initSQL(offD.Spec.Template.Spec.Containers[0]), "a start migrates every time where the chart renders the Cluster")
 }
 
 func TestADeclarationTakesWhatTheOperatorListsBesideTheCluster(t *testing.T) {

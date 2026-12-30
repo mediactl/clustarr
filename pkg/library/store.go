@@ -43,6 +43,7 @@ import (
 	"github.com/mediactl/clustarr/pkg/obs/logging"
 	"github.com/mediactl/clustarr/pkg/obs/metrics"
 	"github.com/mediactl/clustarr/pkg/postgres"
+	"github.com/mediactl/clustarr/pkg/postgres/script"
 )
 
 // Store is the library database.
@@ -65,6 +66,10 @@ type Store struct {
 
 	// order is what the manager's wiring tells the feed's readers (H1).
 	order hooks
+
+	// scripting is set on the store [Script] writes the schema down with:
+	// it has no database, and what it sends is not a migration to report.
+	scripting bool
 }
 
 // EnvDSN names the environment variable holding the store's Postgres
@@ -97,6 +102,15 @@ type Options struct {
 	// Migrate creates the schema, the tables and the triggers. Only the
 	// manager's role may: every other process opens what the manager made.
 	Migrate bool
+	// Scripted says the schema may have come with the database: made by
+	// [Script], which a CloudNativePG Cluster runs when it creates the
+	// database (pkg/postgres/cnpg). With Migrate, a database that holds
+	// this build's schema ([Revision]) is then sent no schema statement,
+	// only the grants; one that does not -- an older build's, or a
+	// database nobody ran the script in -- is migrated as it is without
+	// Scripted. Without it every start sends the migration, which is how a
+	// schema someone altered by hand is put right.
+	Scripted bool
 	// Lazy opens without connecting: the first read connects, and a watcher
 	// retries until the database answers. The ui opens so, because it
 	// starts whether or not the database is up yet and must fill its pages
@@ -172,7 +186,7 @@ func Open(ctx context.Context, dsn string, o Options) (*Store, error) {
 		return nil, fmt.Errorf("library: connect: %w", err)
 	}
 	if o.Migrate {
-		if err := s.migrate(ctx, o.UIRole, o.ReadRole); err != nil {
+		if err := s.migrate(ctx, o.Scripted, o.UIRole, o.ReadRole); err != nil {
 			_ = s.Close()
 			return nil, err
 		}
@@ -399,8 +413,15 @@ CREATE OR REPLACE TRIGGER stamp BEFORE INSERT OR UPDATE OR DELETE ON library.%[1
 	FOR EACH ROW EXECUTE FUNCTION library.stamp('%[2]s');
 `
 
-func (s *Store) migrate(ctx context.Context, uiRole, readRole string) error {
+// migrate makes the store's schema and grants the roles their share of it,
+// in one transaction under the migration lock. With scripted, a database
+// that holds this build's schema already is sent the grants alone.
+func (s *Store) migrate(ctx context.Context, scripted bool, uiRole, readRole string) error {
 	start := time.Now()
+	revision, err := Revision(s.schemas)
+	if err != nil {
+		return err
+	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("library: migrate: %w", err)
@@ -409,6 +430,45 @@ func (s *Store) migrate(ctx context.Context, uiRole, readRole string) error {
 	if _, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock($1)`, int64(migrationLock)); err != nil {
 		return fmt.Errorf("library: migrate: %w", err)
 	}
+	made := false
+	if scripted {
+		if made, err = script.Marked(ctx, tx, PostgresSchema, revision); err != nil {
+			return fmt.Errorf("library: migrate: %w", err)
+		}
+	}
+	if !made {
+		if err := s.schema(ctx, tx); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, script.Mark(PostgresSchema, revision)); err != nil {
+			return fmt.Errorf("library: migrate: %w", err)
+		}
+	}
+	for _, g := range []struct {
+		role  string
+		write bool
+	}{{readRole, false}, {uiRole, true}} {
+		if err := s.grant(ctx, tx, g.role, g.write); err != nil {
+			return err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("library: migrate: %w", err)
+	}
+	if made {
+		logging.FromContext(ctx).InfoContext(ctx, "the library store's schema came with the database; nothing is migrated", "revision", revision)
+		return nil
+	}
+	// A start that makes an index builds it here, with writes to its table
+	// held: how long says whether one did.
+	logging.FromContext(ctx).InfoContext(ctx, "the library store is migrated", "seconds", time.Since(start).Seconds(), "revision", revision)
+	return nil
+}
+
+// schema sends what the store's schema lacks of the registry's: on a
+// database that holds none of it, all of it, which is what [Script] writes
+// down. Every statement it executes takes no argument, for that reason.
+func (s *Store) schema(ctx context.Context, tx *sql.Tx) error {
 	if _, err := tx.ExecContext(ctx, baseDDL); err != nil {
 		return fmt.Errorf("library: migrate: %w", err)
 	}
@@ -461,20 +521,6 @@ func (s *Store) migrate(ctx context.Context, uiRole, readRole string) error {
 			return fmt.Errorf("library: migrate %s: index %s: %w", sch.GVK.Kind, sch.OwnersIndexName(), err)
 		}
 	}
-	for _, g := range []struct {
-		role  string
-		write bool
-	}{{readRole, false}, {uiRole, true}} {
-		if err := s.grant(ctx, tx, g.role, g.write); err != nil {
-			return err
-		}
-	}
-	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("library: migrate: %w", err)
-	}
-	// A start that makes an index builds it here, with writes to its table
-	// held: how long says whether one did.
-	logging.FromContext(ctx).Info("the library store is migrated", "seconds", time.Since(start).Seconds())
 	return nil
 }
 

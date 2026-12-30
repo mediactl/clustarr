@@ -28,6 +28,8 @@ import (
 	"fmt"
 
 	"github.com/jackc/pgx/v5"
+
+	"github.com/mediactl/clustarr/pkg/postgres/script"
 )
 
 // EnvDSN names the environment variable holding the executor's Postgres
@@ -125,6 +127,29 @@ const (
 // executor's role, when it exists -- the writes it makes: the manager
 // migrates, as it migrates the library store.
 func Migrate(ctx context.Context, db *sql.DB, writer string) error {
+	return migrate(ctx, db, writer, false)
+}
+
+// Scripted is [Migrate] for a database the schema may have come with, made
+// by [Script] when a CloudNativePG Cluster created the database
+// (pkg/postgres/cnpg): one that holds this build's schema ([Revision]) is
+// sent the grant alone, and any other is migrated.
+func Scripted(ctx context.Context, db *sql.DB, writer string) error {
+	return migrate(ctx, db, writer, true)
+}
+
+// Script is the SQL that makes the livetv schema in a database that holds
+// none of it: what [Migrate] sends, and then the schema's [Revision]. It
+// grants nothing; a start of the manager does.
+func Script() string {
+	return script.Text([]string{ddl, script.Mark(PostgresSchema, Revision())})
+}
+
+// Revision names the schema this build makes: the hash of its statements,
+// which a migration writes as the comment of the livetv schema.
+func Revision() string { return script.Revision([]string{ddl}) }
+
+func migrate(ctx context.Context, db *sql.DB, writer string, scripted bool) error {
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("livetv tables: migrate: %w", err)
@@ -133,8 +158,19 @@ func Migrate(ctx context.Context, db *sql.DB, writer string) error {
 	if _, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock($1)`, migrationLock); err != nil {
 		return fmt.Errorf("livetv tables: migrate: %w", err)
 	}
-	if _, err := tx.ExecContext(ctx, ddl); err != nil {
-		return fmt.Errorf("livetv tables: migrate: %w", err)
+	made := false
+	if scripted {
+		if made, err = script.Marked(ctx, tx, PostgresSchema, Revision()); err != nil {
+			return fmt.Errorf("livetv tables: migrate: %w", err)
+		}
+	}
+	if !made {
+		if _, err := tx.ExecContext(ctx, ddl); err != nil {
+			return fmt.Errorf("livetv tables: migrate: %w", err)
+		}
+		if _, err := tx.ExecContext(ctx, script.Mark(PostgresSchema, Revision())); err != nil {
+			return fmt.Errorf("livetv tables: migrate: %w", err)
+		}
 	}
 	if writer != "" {
 		var exists bool

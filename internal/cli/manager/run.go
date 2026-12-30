@@ -131,7 +131,7 @@ func Run(ctx context.Context, o Options) error {
 	}
 	// The library store (ADR-0024): the manager alone creates its schema,
 	// and its mapper, cache and client are pointed at it before it is built.
-	store, err := librarycli.Open(ctx, o.Options, library.Options{Migrate: true, MaxConns: library.ManagerMaxConns, UIRole: o.LibraryUIRole, ReadRole: o.LibraryReadRole, Name: "clustarr-manager"})
+	store, err := librarycli.Open(ctx, o.Options, library.Options{Migrate: true, Scripted: o.PostgresInitSQL, MaxConns: library.ManagerMaxConns, UIRole: o.LibraryUIRole, ReadRole: o.LibraryReadRole, Name: "clustarr-manager"})
 	// No ownership observer: the table (pkg/library/ownership) is held in
 	// the test suites by the strict observer (test/librarytest); in
 	// production it would cost every write inside its row lock (the
@@ -149,7 +149,11 @@ func Run(ctx context.Context, o Options) error {
 	// 2026-12-03): the executor writes them, the data service pages them,
 	// and the manager makes their schema, as it makes the library's.
 	if store != nil {
-		if err := tables.Migrate(ctx, store.DB(), o.LiveTVRole); err != nil {
+		migrate := tables.Migrate
+		if o.PostgresInitSQL {
+			migrate = tables.Scripted
+		}
+		if err := migrate(ctx, store.DB(), o.LiveTVRole); err != nil {
 			return fmt.Errorf("manager: %w", err)
 		}
 	}

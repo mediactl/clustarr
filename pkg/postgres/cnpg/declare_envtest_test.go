@@ -52,6 +52,8 @@ var (
 	gvrCluster  = schema.GroupVersionResource{Group: cnpg.Group, Version: cnpg.Version, Resource: "clusters"}
 	gvrRole     = schema.GroupVersionResource{Group: cnpg.Group, Version: cnpg.Version, Resource: "databaseroles"}
 	gvrDatabase = schema.GroupVersionResource{Group: cnpg.Group, Version: cnpg.Version, Resource: "databases"}
+
+	gvrConfigMap = schema.GroupVersionResource{Version: "v1", Resource: "configmaps"}
 )
 
 type api struct {
@@ -501,6 +503,8 @@ func TestDeclareWaitsForAClusterThatIsSomebodyElses(t *testing.T) {
 
 func resourceOf(obj *unstructured.Unstructured) schema.GroupVersionResource {
 	switch obj.GetKind() {
+	case cnpg.KindConfigMap:
+		return gvrConfigMap
 	case cnpg.KindCluster:
 		return gvrCluster
 	case cnpg.KindDatabaseRole:

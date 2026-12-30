@@ -538,7 +538,7 @@ func (s *Store) migrateTyped(ctx context.Context, tx *sql.Tx, sch *Schema) error
 	}
 	if len(clauses) > 0 {
 		stmt := `ALTER TABLE library.` + sch.Table + ` ` + strings.Join(clauses, `, `)
-		if alterHook != nil {
+		if alterHook != nil && !s.scripting {
 			alterHook(sch.Table, stmt)
 		}
 		start := time.Now()

@@ -172,7 +172,9 @@ data:
 # apply and read the three CloudNativePG resources of a declaration, and to
 # list the roles and databases already declared, in this namespace alone.
 # The Secrets it makes, and the one it reads a server's address from, are
-# within the manager's role already.
+# within the manager's role already. For its own Cluster it also keeps the
+# manager's schema as init SQL in a ConfigMap, which the Cluster's bootstrap
+# names (postInitApplicationSQLRefs).
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
@@ -192,6 +194,16 @@ rules:
   - get
   - list
   - patch
+{{- if $own }}
+- apiGroups:
+  - ""
+  resources:
+  - configmaps
+  verbs:
+  - create
+  - get
+  - patch
+{{- end }}
 {{- if or .Values.postgres.cnpg.externalSecrets.enabled .Values.plexDatabase.cnpg.externalSecrets.enabled }}
 # The password Secrets made by External Secrets
 # (postgres.cnpg.externalSecrets): the Password generator and an

@@ -81,6 +81,10 @@ type Settled struct {
 	// once, before the declaration and under a field manager of its own,
 	// an Adopted object keeps what the file does not state.
 	Adopted []Object
+	// Scripts are the init SQL the declarer keeps for the Cluster it
+	// makes: by ConfigMap, each key's script as it is run. Every one is
+	// referenced by the Cluster's bootstrap.
+	Scripts map[string]map[string]string
 	// Notes say, a line each, what settling found that a person reading
 	// the log would want to know.
 	Notes []string
@@ -139,6 +143,7 @@ func foldNeeds(s *Settled, live Live, errs *[]error) {
 			}
 		}
 	}
+	foldInit(s, live, needs, errs)
 	for _, n := range needs {
 		held, _ := live.database(n.Database)
 		at := slices.IndexFunc(s.Databases, func(o Object) bool { return text(o.Spec, "name") == n.Database })
@@ -183,6 +188,107 @@ func foldNeeds(s *Settled, live Live, errs *[]error) {
 			spec["extensions"] = add(spec["extensions"], ext)
 		}
 	}
+}
+
+// foldInit puts each need's init SQL on the bootstrap of the Cluster the
+// declaration makes, after whatever the file's own bootstrap lists, and
+// keeps the scripts the declarer is to write.
+//
+// Only a Cluster that is not there yet is given a reference: the operator
+// runs init SQL when it creates the database and never after, so one added
+// to a Cluster that exists would state something that did not happen. A
+// reference a Cluster was made with is stated again on every later apply,
+// since a field this declaration stopped stating would be taken off the
+// Cluster, and its script is kept as this build writes it, for the day the
+// Cluster is made again.
+func foldInit(s *Settled, live Live, needs []Need, errs *[]error) {
+	cluster := s.Cluster.Metadata.Name
+	for _, n := range needs {
+		if len(n.Init) == 0 {
+			continue
+		}
+		for i, sc := range n.Init {
+			if err := sc.validate(); err != nil {
+				*errs = append(*errs, fmt.Errorf("the need of database %s: init[%d]: %w", n.Database, i, err))
+				return
+			}
+		}
+		initdb, _ := nested(s.Cluster.Spec, "bootstrap", "initdb")
+		into, _ := initdb.(map[string]any)
+		switch {
+		case s.Cluster.Spec == nil:
+			note(s, "database %s: its init SQL is not run, since Cluster %s is not this declaration's to make; what needs the schema makes it", n.Database, cluster)
+			continue
+		case into == nil || text(into, "database") != n.Database:
+			note(s, "database %s: its init SQL is not run, since Cluster %s is not initialised with that database (bootstrap.initdb.database); what needs the schema makes it", n.Database, cluster)
+			continue
+		}
+		var left []string
+		for _, sc := range n.Init {
+			list, name := "configMapRefs", sc.ConfigMap
+			switch {
+			case sc.Secret != "":
+				list, name = "secretRefs", sc.Secret
+			case sc.SQL != "":
+				name = ScriptsName(cluster, n.Database)
+			}
+			ref := map[string]any{"name": name, "key": sc.Key}
+			if live.Cluster != nil {
+				was, _ := nested(live.Cluster, "bootstrap", "initdb", "postInitApplicationSQLRefs", list)
+				if !refers(was, ref) {
+					left = append(left, name+"/"+sc.Key)
+					continue
+				}
+			}
+			refs, _ := into["postInitApplicationSQLRefs"].(map[string]any)
+			if refs == nil {
+				refs = map[string]any{}
+				into["postInitApplicationSQLRefs"] = refs
+			}
+			if !refers(refs[list], ref) {
+				refs[list] = add(refs[list], ref)
+			}
+			if sc.SQL != "" {
+				if s.Scripts == nil {
+					s.Scripts = map[string]map[string]string{}
+				}
+				if s.Scripts[name] == nil {
+					s.Scripts[name] = map[string]string{}
+				}
+				s.Scripts[name][sc.Key] = asOwner(n.Owner, sc.SQL)
+			}
+		}
+		if len(left) > 0 {
+			note(s, "database %s: Cluster %s was made without its init SQL (%s), which is not run now; what needs the schema makes it",
+				n.Database, cluster, strings.Join(left, ", "))
+		}
+	}
+}
+
+// ScriptsName is the ConfigMap the declarer keeps the init SQL of database
+// in, for the Cluster called cluster.
+func ScriptsName(cluster, database string) string {
+	return ObjectName(cluster, database) + "-init-sql"
+}
+
+// asOwner is sql run as owner. CloudNativePG runs init SQL as the
+// superuser, and what the superuser makes would be the superuser's: the
+// code that connects as owner could then not alter its own tables.
+func asOwner(owner, sql string) string {
+	role := `"` + strings.ReplaceAll(owner, `"`, `""`) + `"`
+	return "SET ROLE " + role + ";\n" + strings.TrimRight(sql, "\n") + "\nRESET ROLE;\n"
+}
+
+// refers reports whether list, a decoded list of references, has ref's
+// name and key.
+func refers(list any, ref map[string]any) bool {
+	items, _ := list.([]any)
+	for _, it := range items {
+		if m, ok := it.(map[string]any); ok && text(m, "name") == text(ref, "name") && text(m, "key") == text(ref, "key") {
+			return true
+		}
+	}
+	return false
 }
 
 func settleRoles(s *Settled, live Live, errs *[]error) {

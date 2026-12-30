@@ -98,8 +98,7 @@ type Client struct {
 // returned. A declaration that cannot be settled is refused before anything
 // is written.
 func (c Client) Declare(ctx context.Context, d Declaration) (Settled, error) {
-	first, err := d.Settle(Live{})
-	if err != nil {
+	if _, err := d.Settle(Live{}); err != nil {
 		return Settled{}, err
 	}
 	live, err := c.look(ctx, d.Cluster.Metadata.Name)
@@ -107,14 +106,23 @@ func (c Client) Declare(ctx context.Context, d Declaration) (Settled, error) {
 		return Settled{}, err
 	}
 	// Over the objects alone: what is refused for them is refused here,
-	// with nothing applied yet.
-	if _, err := d.Settle(live); err != nil {
+	// with nothing applied yet. The Cluster is this one's, since what its
+	// bootstrap says depends on whether it was there.
+	over, err := d.Settle(live)
+	if err != nil {
 		return Settled{}, err
 	}
 	if err := c.passwords(ctx, d); err != nil {
 		return Settled{}, err
 	}
-	if cluster := first.cluster(c.Namespace); cluster != nil {
+	// Before the Cluster that reads them: its first instance waits for a
+	// ConfigMap that is not there, and this way it never has to.
+	for _, obj := range over.scripts(c.Namespace) {
+		if err := c.apply(ctx, obj, c.manager()); err != nil {
+			return Settled{}, err
+		}
+	}
+	if cluster := over.cluster(c.Namespace); cluster != nil {
 		if err := c.apply(ctx, cluster, c.manager()); err != nil {
 			return Settled{}, err
 		}
@@ -203,20 +211,28 @@ func (c Client) held(ctx context.Context, cluster string, a asks) (*Held, error)
 			"nothing is declared over a server that was not looked at", cluster)
 	}
 	said := newSayer(c.info)
+	waits := "a first look"
 	for {
-		waits, err := c.noPrimary(ctx, cluster)
-		if err == nil && len(waits) == 0 {
-			var held *Held
-			if held, err = hold(ctx, c.Postgres, a); err == nil {
+		lines, err := c.noPrimary(ctx, cluster)
+		switch {
+		case ctx.Err() != nil:
+			// A look that ctx cut short says less than the one before it.
+		case err != nil:
+			waits = err.Error()
+		case len(lines) > 0:
+			waits = lines[0]
+		default:
+			held, err := hold(ctx, c.Postgres, a)
+			if err == nil {
 				return held, nil
 			}
+			if ctx.Err() == nil {
+				waits = err.Error()
+			}
 		}
-		if err != nil {
-			waits = []string{err.Error()}
-		}
-		said.say("waiting to read what PostgreSQL holds", "for", waits[0])
+		said.say("waiting to read what PostgreSQL holds", "for", waits)
 		if ended := sleep(ctx, c.every()); ended != nil {
-			return nil, fmt.Errorf("cnpg: read what Cluster %s holds: %w: %s", cluster, ended, waits[0])
+			return nil, fmt.Errorf("cnpg: read what Cluster %s holds: %w: %s", cluster, ended, waits)
 		}
 	}
 }

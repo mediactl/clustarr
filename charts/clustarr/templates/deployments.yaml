@@ -259,6 +259,13 @@ creates those at runtime, owned by the object that asked for them.
 {{- end }}
 {{- $_ := set $managerPodAnnotations "checksum/postgres-declaration" (join "\n" $sums | sha256sum) }}
 {{- end }}
+{{- /* A Cluster the manager declares for itself creates its database with
+       the manager's schema in it (the init SQL `postgres declare` keeps),
+       so a start sends the schema only to a database that does not hold
+       this build's. */}}
+{{- if and .Values.postgres.cnpg.enabled (or .Values.postgres.enabled .Values.library.cluster) }}
+{{- $managerEnv = append $managerEnv (dict "name" "CLUSTARR_POSTGRES_INIT_SQL" "value" "true") }}
+{{- end }}
 {{- /* The library store (ADR-0024): the manager's address, and the roles it
        grants. */}}
 {{- $managerEnv = concat $managerEnv (include "clustarr.libraryEnv" (dict "root" $ "who" "manager") | fromYamlArray) }}

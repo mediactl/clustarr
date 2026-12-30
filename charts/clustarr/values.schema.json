@@ -898,6 +898,21 @@
               "schema": { "type": "string", "description": "Where the extension is installed when it is not there yet." }
             }
           }
+        },
+        "init": {
+          "type": "array",
+          "description": "SQL the Cluster runs once in the database when it creates it (bootstrap.initdb.postInitApplicationSQLRefs).",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["key"],
+            "properties": {
+              "key": { "type": "string", "minLength": 1 },
+              "sql": { "type": "string", "description": "The script itself: kept in a ConfigMap by the manager and run as the need's owner." },
+              "configMap": { "type": "string", "description": "A ConfigMap somebody else keeps, whose key is the script." },
+              "secret": { "type": "string", "description": "A Secret somebody else keeps, whose key is the script." }
+            }
+          }
         }
       }
     },

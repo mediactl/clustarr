@@ -88,6 +88,11 @@ func NewCommandWith(run RunFunc) *cobra.Command {
 	fs.StringVar(&d.LiveTVRole, "livetv-db-role", cli.EnvOr("CLUSTARR_LIVETV_DB_ROLE", d.LiveTVRole),
 		"Database role the Live TV executor connects as to write its playlists' and guides' rows: granted the "+
 			"livetv schema's writes. Empty grants nothing. Defaults to $CLUSTARR_LIVETV_DB_ROLE.")
+	fs.BoolVar(&d.PostgresInitSQL, "postgres-init-sql", cli.EnvBoolOr("CLUSTARR_POSTGRES_INIT_SQL", d.PostgresInitSQL),
+		"The database's schemas may have come with it, made by the init SQL its CloudNativePG Cluster ran "+
+			"(`manager postgres declare`): a database that holds this build's schemas is sent no schema statement, only "+
+			"the grants, and any other is migrated. Without it every start sends the migration. "+
+			"Defaults to $CLUSTARR_POSTGRES_INIT_SQL.")
 	fs.StringVar(&d.DataClaim, "data-claim", cli.EnvOr(cli.EnvDataClaim, d.DataClaim),
 		"RWX PersistentVolumeClaim the engines and the transcode pools mount at --data-dir. "+
 			"Defaults to $"+cli.EnvDataClaim+".")

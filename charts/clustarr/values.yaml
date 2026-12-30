@@ -766,6 +766,24 @@ postgres:
     #     owner: clustarr
     #     extensions:
     #     - {name: pg_trgm, schema: public}
+    # A need may also carry init SQL: scripts the Cluster runs in the
+    # database when it creates it, as CloudNativePG's own
+    # bootstrap.initdb.postInitApplicationSQLRefs. The manager's schema is
+    # declared so by the binary (its migrations written down, kept in the
+    # ConfigMap <cluster>-<database>-init-sql), which is why a declared
+    # install's manager starts with CLUSTARR_POSTGRES_INIT_SQL and sends no
+    # schema to a database that came with it. A script is one of: sql (kept
+    # by the manager, run as the owner), or a configMap or secret somebody
+    # else keeps (run as the superuser, so it sets its own role):
+    #     init:
+    #     - {key: seed.sql, sql: "INSERT INTO ..."}
+    #     - {configMap: my-sql, key: tables.sql}
+    #     - {secret: my-secret-sql, key: secret.sql}
+    # Init SQL runs only in the database the Cluster is initialised with,
+    # only when the Cluster is created, and all of it or the Cluster does not
+    # come up: a Cluster that is there is never given it, and the manager
+    # migrates that one as it always did. A reference of your own may equally
+    # be written in cluster.bootstrap.initdb.postInitApplicationSQLRefs above.
     needs: []
     # Password Secrets the manager makes when there is none of the name
     # (kubernetes.io/basic-auth: username and password, which is what a

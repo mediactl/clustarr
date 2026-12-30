@@ -336,8 +336,11 @@ func synced(obj *unstructured.Unstructured) (bool, string) {
 
 // operator names who takes an object of kind, for a wait's line.
 func operator(kind string) string {
-	if kind == KindExternalSecret || kind == KindPassword {
+	switch kind {
+	case KindExternalSecret, KindPassword:
 		return "External Secrets"
+	case KindConfigMap:
+		return "the API server"
 	}
 	return "CloudNativePG"
 }

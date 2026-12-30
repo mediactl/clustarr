@@ -110,6 +110,13 @@ type Options struct {
 	// grants the livetv schema's writes when it migrates it (the Live TV rows
 	// design, 2026-12-03). Empty grants nothing.
 	LiveTVRole string
+	// PostgresInitSQL says the schemas may have come with the database: made
+	// by the init SQL its CloudNativePG Cluster ran when it created it
+	// (`manager postgres declare`, ADR-0033). A start then sends no schema
+	// statement to a database that holds this build's library and livetv
+	// schemas, only the grants, and migrates one that does not: an older
+	// build's, or a database made before the init SQL was declared.
+	PostgresInitSQL bool
 	// EngineServiceAccount is the ServiceAccount the engine pods run as.
 	EngineServiceAccount string
 	// EngineMemoryLimitTorrent and EngineMemoryLimitUsenet are the memory

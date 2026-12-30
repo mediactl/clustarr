@@ -108,6 +108,10 @@ func newPostgresCommand(lo *logging.Options, to *tracing.Options) *cobra.Command
 			"each and has External Secrets make them), and\n" +
 			"returns once every role and database reads applied. To what the file says it adds\n" +
 			"what the manager's code needs: its database, and the schemas its migrations write.\n\n" +
+			"A Cluster it makes is given the manager's schema as init SQL: the migrations written\n" +
+			"down, kept in a ConfigMap and named by bootstrap.initdb.postInitApplicationSQLRefs, so\n" +
+			"the operator creates the database with the schema in it. A Cluster that was there\n" +
+			"before is not given it, and the manager migrates that one as it always did.\n\n" +
 			"It is laid over what is there. An object that declares a role or a database already\n" +
 			"is the one applied to, whoever made it. A Cluster that was there before is asked what\n" +
 			"it holds: a role or database it holds with no object of its own gets one that changes\n" +
@@ -141,15 +145,26 @@ func newPostgresCommand(lo *logging.Options, to *tracing.Options) *cobra.Command
 }
 
 // managerNeed is what the manager's code needs of its database: the
-// schemas its two migrations make (pkg/library and pkg/iptv/tables). The
-// release index's tables are in the public schema, which every database
-// has.
-func managerNeed(database, owner string) cnpg.Need {
+// schemas its two migrations make (pkg/library and pkg/iptv/tables), and,
+// as init SQL, those migrations written down, so that a Cluster made for
+// the manager creates its database with the schema in it and the manager's
+// start sends none (--postgres-init-sql). The release index's tables are in
+// the public schema, which every database has, and are the index agent's to
+// make: its own version table already tells it when there is nothing to do.
+func managerNeed(database, owner string) (cnpg.Need, error) {
+	store, err := library.Script(nil)
+	if err != nil {
+		return cnpg.Need{}, err
+	}
 	return cnpg.Need{
 		Database: database,
 		Owner:    owner,
 		Schemas:  []string{library.PostgresSchema, tables.PostgresSchema},
-	}
+		Init: []cnpg.Script{
+			{Key: "library.sql", SQL: store},
+			{Key: "livetv.sql", SQL: tables.Script()},
+		},
+	}, nil
 }
 
 // postgresDeclaration is the file's declaration with the manager's needs
@@ -166,7 +181,11 @@ func postgresDeclaration(o postgresOptions) (cnpg.Declaration, error) {
 		return cnpg.Declaration{}, fmt.Errorf("manager postgres: %w", err)
 	}
 	if o.Database != "" {
-		d = d.With(managerNeed(o.Database, o.Owner))
+		need, err := managerNeed(o.Database, o.Owner)
+		if err != nil {
+			return cnpg.Declaration{}, fmt.Errorf("manager postgres: %w", err)
+		}
+		d = d.With(need)
 	}
 	if _, err := d.Settle(cnpg.Live{}); err != nil {
 		return cnpg.Declaration{}, fmt.Errorf("manager postgres: %w", err)

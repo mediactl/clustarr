@@ -127,6 +127,50 @@ type Need struct {
 	Schemas []string `json:"schemas,omitempty"`
 	// Extensions are installed in the database.
 	Extensions []Extension `json:"extensions,omitempty"`
+	// Init is SQL the Cluster runs in the database when it creates it, in
+	// this order: the schema the code would otherwise make with its first
+	// statements. See [Script] for when it runs and when it cannot.
+	Init []Script `json:"init,omitempty"`
+}
+
+// Script is SQL a Cluster runs once in its application database, as
+// CloudNativePG runs any bootstrap.initdb.postInitApplicationSQLRefs entry:
+// when it creates the database, as the superuser, the whole of it as one
+// batch that either all happens or leaves no Cluster.
+//
+// That is the only time it runs. A Cluster that was there before the script
+// was declared never runs it, and a script that changes later is not run
+// again, so it is the schema of a new install and never an upgrade: the code
+// that needs the schema must still be able to make it, and to tell that it
+// need not.
+//
+// A Script is one of three things. With SQL it is the script itself, and the
+// declarer keeps it in a ConfigMap of its own under Key, run as the need's
+// owner so that what it makes is the owner's. With ConfigMap or Secret it is
+// Key of an object somebody else keeps, run as CloudNativePG runs it: as the
+// superuser, so it sets its own role.
+type Script struct {
+	Key       string `json:"key"`
+	ConfigMap string `json:"configMap,omitempty"`
+	Secret    string `json:"secret,omitempty"`
+	SQL       string `json:"sql,omitempty"`
+}
+
+// validate says what makes s no script.
+func (s Script) validate() error {
+	given := 0
+	for _, v := range []string{s.ConfigMap, s.Secret, s.SQL} {
+		if v != "" {
+			given++
+		}
+	}
+	switch {
+	case s.Key == "":
+		return errors.New("key is empty")
+	case given != 1:
+		return errors.New("one of sql, configMap and secret is needed, and only one")
+	}
+	return nil
 }
 
 // Extension is an extension a [Need] names, and the schema its objects go
@@ -277,6 +321,7 @@ func (d Declaration) clone() Declaration {
 func (n Need) clone() Need {
 	n.Schemas = slices.Clone(n.Schemas)
 	n.Extensions = slices.Clone(n.Extensions)
+	n.Init = slices.Clone(n.Init)
 	return n
 }
 
