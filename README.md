@@ -479,6 +479,9 @@ docs/                 specs, ADRs, research, runbooks and the topic records
 
 ## Documentation
 
+- **[The documentation site](https://mediactl.github.io/clustarr/)**: the book under
+  [docs/book](docs/book/), with the concepts, installation, a page for each feature, operations
+  and the API reference generated from the types. `make book-serve` previews it locally.
 - **[Design spec](docs/superpowers/specs/2026-09-18-clustarr-design.md)** and its
   **[amendment](docs/superpowers/specs/2026-09-18-clustarr-design-amendment-1.md)**: the design of
   record for API shapes, controller contracts and the subject grammar. Where the two disagree, the

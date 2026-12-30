@@ -1,0 +1,11 @@
+# crd-ref-docs configuration for the book's API reference
+# (docs/book/Makefile, target `generate`).
+processor:
+  # A List type says nothing its item does not.
+  ignoreTypes:
+    - "List$"
+  ignoreFields:
+    - "TypeMeta$"
+render:
+  # The Kubernetes version core types (ObjectMeta, LabelSelector, ...) link to.
+  kubernetesVersion: "1.37"

@@ -228,6 +228,18 @@ lint: ## Run golangci-lint.
 tidy: ## Tidy go.mod.
 	go mod tidy
 
+# The documentation book (docs/book, an mdBook published to GitHub Pages by
+# .github/workflows/docs.yml). Its tools are pinned in hack/book-tools.sh and
+# installed into GOBIN/book-tools on first use; docs/book/Makefile has the
+# rest of its targets.
+.PHONY: book
+book: ## Build the documentation book into docs/book/book and check its pages and links.
+	$(MAKE) -C docs/book build
+
+.PHONY: book-serve
+book-serve: ## Serve the documentation book on http://localhost:3000, rebuilding as pages change.
+	$(MAKE) -C docs/book serve
+
 ##@ Build
 
 .PHONY: cardigann-bundle

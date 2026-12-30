@@ -110,6 +110,7 @@ make run-dev       # manager, ui and one agent per domain against your kubeconfi
 make cardigann-bundle  # re-pack .data/Definitions into app/indexer/bundle/embedded/definitions.zip
 make kind-up       # local cluster with NATS, then: make install deploy (make kind-load for the images)
 make e2e           # end-to-end suite against that kind cluster (test/e2e, tag e2e)
+make book book-serve   # the documentation book (docs/book, mdBook): build and check it, or serve it on :3000
 ```
 
 Tools live in `$(go env GOPATH)/bin`: `controller-gen` v0.22.0, `setup-envtest`,

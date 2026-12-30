@@ -1,0 +1,17 @@
+# The built site.
+/book/
+
+# Written by `mdbook-mermaid install` and copied from ui/static at build time.
+/mermaid.min.js
+/mermaid-init.js
+/theme/favicon.svg
+/theme/favicon.png
+
+# Pages the Makefile generates (its `generate` target): the API reference from
+# api/, and the records that live elsewhere in the tree.
+/src/03_topics/07_operations/04_autoscaling.md
+/src/03_topics/07_operations/05_gpu-nodes.md
+/src/05_reference/01_api/*.clustarr.io.md
+/src/05_reference/01_api/clustarr.io.md
+/src/05_reference/03_observability.md
+/src/05_reference/04_architecture-decisions.md

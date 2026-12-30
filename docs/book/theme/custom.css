@@ -1,0 +1,16 @@
+/* The API reference's and the values' tables are wider than a page of prose. */
+:root {
+    --content-max-width: 900px;
+}
+
+/* A wide table scrolls inside the page instead of pushing the page wider. */
+.content table {
+    display: block;
+    overflow-x: auto;
+    max-width: 100%;
+}
+
+.content table td,
+.content table th {
+    vertical-align: top;
+}

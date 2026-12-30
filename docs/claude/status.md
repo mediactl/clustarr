@@ -1763,3 +1763,26 @@ and the on-demand audit could not begin (it waits for a queue under 250); cluste
 collections resolver (`pkg/plex/collections/resolver.go`) still reads Movie and Series
 custom resources and takes the now-unserved resource's NotFound as an absent member (no
 talos collection names members yet: 59 smart, 1 TMDB).
+
+**The documentation book (2026-12-30; owner: "add comprehensive clustarr
+docs as well as pages actions", after kubernetes-sigs/cluster-api-operator's
+site, then "Use the github cli to enable pages, then commit + push").** `docs/book` is an mdBook: the
+concepts, installation, a page for each feature, operations, the developer
+pages and a reference, 55 hand-written pages listed in `src/SUMMARY.md`
+(mdBook builds only what that file names; `check.sh` fails the build on a page
+it leaves out and on a relative link or heading anchor that leads nowhere).
+What would drift is generated and not committed (`generate.sh`): the API
+reference from `api/` by crd-ref-docs, and `docs/autoscaling.md`,
+`docs/gpu-nodes.md`, `docs/observability.md` and the ADR index copied in with
+their links rewritten; `charts/clustarr/values.yaml` and `config/samples/` are
+included in place. The tools are pinned in `hack/book-tools.sh` (mdBook and
+mdbook-mermaid as checksummed release binaries, crd-ref-docs by `go install`)
+and land in `$(go env GOPATH)/bin/book-tools`. `make book` builds and checks,
+`make book-serve` previews. `.github/workflows/docs.yml` builds on a pull
+request and deploys a push to `main` to GitHub Pages
+(`https://mediactl.github.io/clustarr/`); the repository's Pages source must
+be "GitHub Actions" for its deploy job to pass, and was set so on 2026-12-30
+(`gh api -X POST repos/mediactl/clustarr/pages -f build_type=workflow`). Every manifest in the pages was validated once
+against the CRDs with kubectl-validate (by hand, not a standing check). The
+book names no site for Library Genesis (ADR-0031). The workflow's first run
+on GitHub is the one the push of this entry's commit starts.

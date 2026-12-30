@@ -1,0 +1,111 @@
+# Builds the documentation book (docs/book, an mdBook) and publishes it to
+# GitHub Pages: https://mediactl.github.io/clustarr/.
+#
+# `make -C docs/book build` is the whole build, the same one `make book` runs
+# locally: hack/book-tools.sh installs the pinned mdbook and mdbook-mermaid
+# release binaries (checked against their sha256) and builds crd-ref-docs,
+# docs/book/generate.sh writes the API reference from api/ and copies the
+# records the book takes from the rest of the tree, mdbook builds the site, and
+# docs/book/check.sh fails on a page the summary does not list or a link that
+# leads nowhere.
+#
+# A pull request builds and checks the book and publishes nothing. A push to
+# main, or a run by hand on main, also uploads the site and deploys it. The
+# paths below are the book and every source a generated or included page is
+# built from; a change elsewhere cannot change the site.
+#
+# The repository's Pages source must be "GitHub Actions" (Settings > Pages):
+# the deploy job fails until it is.
+name: Docs
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - docs/book/**
+      - docs/autoscaling.md
+      - docs/gpu-nodes.md
+      - docs/observability.md
+      - docs/adr/README.md
+      - api/**
+      - charts/clustarr/values.yaml
+      - config/samples/**
+      - ui/static/icons/app-icon.svg
+      - ui/static/icons/icon-192.png
+      - hack/book-tools.sh
+      - .github/workflows/docs.yml
+  pull_request:
+    branches: [main]
+    paths:
+      - docs/book/**
+      - docs/autoscaling.md
+      - docs/gpu-nodes.md
+      - docs/observability.md
+      - docs/adr/README.md
+      - api/**
+      - charts/clustarr/values.yaml
+      - config/samples/**
+      - ui/static/icons/app-icon.svg
+      - ui/static/icons/icon-192.png
+      - hack/book-tools.sh
+      - .github/workflows/docs.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One run per ref. A pull request's older run is cancelled by its newer one; a
+# deployment is never cancelled half way, and the next waits its turn.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    name: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        id: go
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+
+      # crd-ref-docs is built with this Go, so the Go version is part of the key.
+      - name: Book tools cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/go/bin/book-tools
+          key: book-tools-${{ runner.os }}-${{ runner.arch }}-go${{ steps.go.outputs.go-version }}-${{ hashFiles('hack/book-tools.sh') }}
+
+      - name: Build and check the book
+        run: make -C docs/book build
+
+      - name: Upload the site
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: docs/book/book
+
+  deploy:
+    name: deploy
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      pages: write      # to deploy to Pages
+      id-token: write   # to prove the deployment comes from this workflow
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
