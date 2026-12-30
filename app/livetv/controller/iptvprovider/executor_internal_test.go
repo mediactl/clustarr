@@ -43,6 +43,7 @@ type recordTuner struct {
 func (r *recordTuner) Snapshot(types.NamespacedName) (livetvstatus.Snapshot, bool) {
 	return r.rec.Snapshot, r.ok
 }
+
 func (r *recordTuner) Record(types.NamespacedName) (livetvstatus.Record, bool) { return r.rec, r.ok }
 
 // TestTheExecutorIsReportedDownOnlyAfterItsGrace (the plan's review focus

@@ -324,7 +324,8 @@ func Changes[T client.Object](t testing.TB, cfg *rest.Config, scheme *runtime.Sc
 	head, err := st.Head(ctx, sch)
 	require.NoError(t, err)
 	out := make(chan T, 1024)
-	f := &libfeed.Follower{Store: st, Schema: sch, Consumer: "test-changes", Poll: 50 * time.Millisecond,
+	f := &libfeed.Follower{
+		Store: st, Schema: sch, Consumer: "test-changes", Poll: 50 * time.Millisecond,
 		Handle: func(ctx context.Context, changes []library.Change, _ int64) error {
 			for _, c := range changes {
 				if c.Op == 'D' || (namespace != "" && c.Namespace != namespace) {

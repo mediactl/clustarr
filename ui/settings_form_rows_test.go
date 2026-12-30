@@ -203,8 +203,10 @@ func TestSettingsListStyleAndScript(t *testing.T) {
 	require.NotContains(t, css, "[data-rows-head] > [data-slot=\"field-content\"] { flex: 1 0 100%", "Add never takes a line of its own")
 	require.NotContains(t, css, "[data-row-group] > [data-row-remove]", "Remove is no row of its own under the fields")
 	js := readStatic(t, "static/settings.js")
-	for _, want := range []string{"data-row-number", "data-row-title-field", "data-row-noun", "getAttribute('data-add-row')",
-		"[data-row-head] > [data-row-title]", "after.focus({ preventScroll: true })"} {
+	for _, want := range []string{
+		"data-row-number", "data-row-title-field", "data-row-noun", "getAttribute('data-add-row')",
+		"[data-row-head] > [data-row-title]", "after.focus({ preventScroll: true })",
+	} {
 		require.Contains(t, js, want)
 	}
 }

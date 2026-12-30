@@ -35,8 +35,10 @@ import (
 // A dry run only looks; a file that stops waiting is no longer woken.
 func TestAWaitingRenameIsWokenWhenItsTargetFrees(t *testing.T) {
 	a := New(Options{})
-	waiter := &catalogv1alpha1.MediaFile{ObjectMeta: metav1.ObjectMeta{Namespace: "media", Name: "waiter", UID: "u-waiter"},
-		Spec: catalogv1alpha1.MediaFileSpec{Path: "/data/tv/Show/Season 01/old.mkv"}}
+	waiter := &catalogv1alpha1.MediaFile{
+		ObjectMeta: metav1.ObjectMeta{Namespace: "media", Name: "waiter", UID: "u-waiter"},
+		Spec:       catalogv1alpha1.MediaFileSpec{Path: "/data/tv/Show/Season 01/old.mkv"},
+	}
 	how := renameAs{}
 	a.remember(waiter, how, time.Now())
 	a.waitFor(waiter, "/data/tv/Show/Season 01/Show - S01E01.mkv")

@@ -80,8 +80,10 @@ func TestAProvidersC1RuneInAMovieIsScrubbedBeforeTheApply(t *testing.T) {
 		name := map[bool]string{false: "movie-unscrubbed", true: "movie-scrubbed"}[scrub]
 		m := newMovie(t, ctx, c, "scrubns", name, 27205)
 		rh := newRecordHarness(t)
-		h := &metadata.Handler{Client: c, Reader: c, Cache: noopCache{}, Records: rh.records,
-			Registry: &pkgmetadata.Registry{Movies: []pkgmetadata.MovieProvider{cl}}}
+		h := &metadata.Handler{
+			Client: c, Reader: c, Cache: noopCache{}, Records: rh.records,
+			Registry: &pkgmetadata.Registry{Movies: []pkgmetadata.MovieProvider{cl}},
+		}
 		require.NoError(t, h.Handle(ctx, taskMessage(t, commonv1.MediaKindMovie, "scrubns", name)))
 		rec := rh.answered(t, m)
 		require.Contains(t, string(rec.Metadata), c1, "the gateway's answer carries the raw C1 rune")
@@ -125,8 +127,10 @@ func TestAProvidersC1RuneInABookIsScrubbedBeforeTheApply(t *testing.T) {
 			Subjects: []string{"Fant" + c1 + "asy"},
 		}
 		rh := newRecordHarness(t)
-		h := &metadata.Handler{Client: c, Reader: c, Cache: noopCache{}, Records: rh.records,
-			Registry: &pkgmetadata.Registry{Books: []pkgmetadata.BookProvider{stubBookProvider{book: doc}}}}
+		h := &metadata.Handler{
+			Client: c, Reader: c, Cache: noopCache{}, Records: rh.records,
+			Registry: &pkgmetadata.Registry{Books: []pkgmetadata.BookProvider{stubBookProvider{book: doc}}},
+		}
 		require.NoError(t, h.Handle(ctx, taskMessage(t, commonv1.MediaKindBook, "scrubns", name)))
 		rec := rh.answered(t, b)
 		require.Contains(t, string(rec.Metadata), c1, "the gateway's answer carries the raw C1 rune")

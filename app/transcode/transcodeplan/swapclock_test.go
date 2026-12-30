@@ -38,8 +38,10 @@ func TestTheSwapIsTimedByTheManagersClock(t *testing.T) {
 	at := func(d time.Duration) *metav1.Time { m := metav1.NewTime(took.Add(d)); return &m }
 	tag := Tag("hevc", "h1")
 	block := func(since, finished *metav1.Time) *catalogv1alpha1.TranscodeState {
-		return &catalogv1alpha1.TranscodeState{Phase: catalogv1alpha1.TranscodePhaseSwapping, Profile: "hevc", ProfileHash: "h1",
-			SwappingSince: since, FinishedAt: finished}
+		return &catalogv1alpha1.TranscodeState{
+			Phase: catalogv1alpha1.TranscodePhaseSwapping, Profile: "hevc", ProfileHash: "h1",
+			SwappingSince: since, FinishedAt: finished,
+		}
 	}
 	probed := func(d time.Duration, profile string) *catalogv1alpha1.MediaFileStatus {
 		return &catalogv1alpha1.MediaFileStatus{ProbedAt: at(d), MediaInfo: &commonv1.MediaInfo{TranscodeProfile: profile}}

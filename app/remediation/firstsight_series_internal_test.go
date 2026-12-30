@@ -46,7 +46,8 @@ func seriesWatchRig(t *testing.T) (*library.Store, *library.Schema, *wakeLog, fu
 	st := librarytest.Start(t).Store(t, nil)
 	sch := createRow(t, st, "Series", &catalogv1alpha1.Series{
 		ObjectMeta: metav1.ObjectMeta{Namespace: "default", Name: "show"},
-		Spec:       catalogv1alpha1.SeriesSpec{TvdbID: 7, Monitored: ptr.To(true)}})
+		Spec:       catalogv1alpha1.SeriesSpec{TvdbID: 7, Monitored: ptr.To(true)},
+	})
 
 	var w rollup.Watch
 	for _, c := range (&episode.Reconciler{}).Watches() {

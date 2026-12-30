@@ -149,7 +149,8 @@ func RunDeletes(ctx context.Context, o DeleteOptions) error {
 func firstSweep(ctx context.Context, o DeleteOptions, log interface {
 	Info(string, ...any)
 	Error(string, ...any)
-}) (int64, bool) {
+},
+) (int64, bool) {
 	for {
 		head, err := o.Store.Head(ctx, o.Schema)
 		if err == nil {

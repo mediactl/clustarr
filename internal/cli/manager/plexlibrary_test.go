@@ -52,6 +52,7 @@ func (p *postedTo) DeleteFile(context.Context, string) (int, bool, error) { retu
 func (p *postedTo) PutItems(context.Context, []plexpush.Item) (plexpush.ItemsResult, error) {
 	return plexpush.ItemsResult{}, nil
 }
+
 func (p *postedTo) Sync(context.Context, []plexpush.SyncFile, bool) (plexpush.SyncResult, error) {
 	return plexpush.SyncResult{}, nil
 }

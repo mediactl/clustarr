@@ -64,8 +64,10 @@ func TestAFilesDeleteRemovesItsSegmentRecord(t *testing.T) {
 		return ok
 	}, 10*time.Second, 10*time.Millisecond, "the first start's sweep records a position")
 
-	mf := &catalogv1alpha1.MediaFile{ObjectMeta: metav1.ObjectMeta{Namespace: "media", Name: "heat-file"},
-		Spec: catalogv1alpha1.MediaFileSpec{MediaRef: commonv1.MediaRef{Kind: commonv1.MediaKindMovie, Name: "heat"}, Path: "/m/heat.mkv"}}
+	mf := &catalogv1alpha1.MediaFile{
+		ObjectMeta: metav1.ObjectMeta{Namespace: "media", Name: "heat-file"},
+		Spec:       catalogv1alpha1.MediaFileSpec{MediaRef: commonv1.MediaRef{Kind: commonv1.MediaKindMovie, Name: "heat"}, Path: "/m/heat.mkv"},
+	}
 	require.NoError(t, c.Create(ctx, mf))
 	key := events.KVKeyToken(string(mf.UID))
 	_, err := kv.Put(ctx, key, []byte(`{"file":{"uid":"`+string(mf.UID)+`"}}`))

@@ -296,8 +296,10 @@ func TestAnEpisodeIsRefreshedAndASeriesFilesFollowItsChain(t *testing.T) {
 	update(t, c, e1, func() { e1.Status.Overview = "It begins." })
 	p.Passed(plexlibrary.KindEpisode, "media", "s01e01")
 	eventually(t, func() bool { return len(px.Items()) == 2 }, "the episode's refresh")
-	assert.Equal(t, plexpush.Item{Type: "episode", Refresh: true,
-		GUIDs: []string{"plex://episode/" + episodePlexID, "tv.plex.agents.custom.clustarr.tv://episode/uid-e1"}}, px.Items()[1])
+	assert.Equal(t, plexpush.Item{
+		Type: "episode", Refresh: true,
+		GUIDs: []string{"plex://episode/" + episodePlexID, "tv.plex.agents.custom.clustarr.tv://episode/uid-e1"},
+	}, px.Items()[1])
 
 	// The show is tagged: a label, which every file's chain carries.
 	update(t, c, s, func() { s.Spec.Tags = []string{"watchlist"} })

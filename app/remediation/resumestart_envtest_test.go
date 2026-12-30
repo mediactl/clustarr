@@ -82,8 +82,10 @@ const markerLabel = "test.clustarr.io/marker"
 
 func newResumeRig(t *testing.T) *resumeRig {
 	e := remediationtest.Start(t)
-	return &resumeRig{t: t, e: e, store: librarytest.For(t, e.Config), ctx: t.Context(), passed: map[string]int{},
-		done: map[string]int{}, seen: map[string][]string{}}
+	return &resumeRig{
+		t: t, e: e, store: librarytest.For(t, e.Config), ctx: t.Context(), passed: map[string]int{},
+		done: map[string]int{}, seen: map[string][]string{},
+	}
 }
 
 // file is a MediaFile import made, in ns.
@@ -638,8 +640,10 @@ func TestAStartWhoseReckoningFailsPassesEveryKey(t *testing.T) {
 					WHERE kind = 'MediaFile' AND namespace = $1 AND name = $2`, ns, files[0].Name)
 				require.NoError(t, err)
 			}
-			_, _, _ = r.runWith(runOpts{mode: remediation.StartResume, flushEvery: 20 * time.Millisecond, flushAtStop: true,
-				start: func(s remediation.StartReader) remediation.StartReader { tc.start.StartReader = s; return tc.start }})
+			_, _, _ = r.runWith(runOpts{
+				mode: remediation.StartResume, flushEvery: 20 * time.Millisecond, flushAtStop: true,
+				start: func(s remediation.StartReader) remediation.StartReader { tc.start.StartReader = s; return tc.start },
+			})
 			for _, nn := range files {
 				require.Eventually(t, func() bool { return r.passes(nn.Name) > before[nn.Name] }, 3*time.Minute, 100*time.Millisecond,
 					"the fallen-back start never passed %s", nn.Name)

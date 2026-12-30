@@ -73,8 +73,10 @@ func TestABacklogCycleDecodesOnlyItsPicks(t *testing.T) {
 		name := fmt.Sprintf("show-%03d", i)
 		require.NoError(t, writer.Create(ctx, &catalogv1alpha1.Episode{
 			ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: name},
-			Spec: catalogv1alpha1.EpisodeSpec{SeriesRef: "show", SeasonNumber: int32(1 + i/20), EpisodeNumber: int32(1 + i%20),
-				Monitored: ptr.To(true)},
+			Spec: catalogv1alpha1.EpisodeSpec{
+				SeriesRef: "show", SeasonNumber: int32(1 + i/20), EpisodeNumber: int32(1 + i%20),
+				Monitored: ptr.To(true),
+			},
 		}))
 		// The oldest last live search is the highest-numbered episode's.
 		_, err := k8s.PatchStatus(ctx, writer, k8s.ManagerCatalog, catalogac.Episode(name, ns).WithStatus(catalogac.EpisodeStatus().

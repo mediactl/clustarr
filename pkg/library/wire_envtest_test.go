@@ -283,8 +283,10 @@ func TestAManagerReadsALibraryKindWithNoInformer(t *testing.T) {
 
 	c := mgr.GetClient()
 	for _, name := range []string{"saga-1", "saga-2"} {
-		require.NoError(t, c.Create(ctx, &catalogv1.Issue{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "default"},
-			Spec: catalogv1.IssueSpec{ComicRef: "saga", Number: "1", CalculatedNumberCentis: 100}}))
+		require.NoError(t, c.Create(ctx, &catalogv1.Issue{
+			ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "default"},
+			Spec:       catalogv1.IssueSpec{ComicRef: "saga", Number: "1", CalculatedNumberCentis: 100},
+		}))
 	}
 	var got catalogv1.Issue
 	require.NoError(t, c.Get(ctx, types.NamespacedName{Namespace: "default", Name: "saga-1"}, &got), "a read by key")

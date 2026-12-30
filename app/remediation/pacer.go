@@ -172,8 +172,10 @@ func NewPacer(r PacerReader, period time.Duration, fanOut *FanOut) *Pacer {
 	if period <= 0 {
 		period = DefaultAuditPeriod
 	}
-	return &Pacer{reader: r, period: period, fanOut: fanOut, recent: map[Key]time.Time{}, versionsByKey: PlannersVersions(),
-		audits: map[Key]auditRelease{}, stuck: map[Key]time.Time{}}
+	return &Pacer{
+		reader: r, period: period, fanOut: fanOut, recent: map[Key]time.Time{}, versionsByKey: PlannersVersions(),
+		audits: map[Key]auditRelease{}, stuck: map[Key]time.Time{},
+	}
 }
 
 // auditRelease is the audit lane's account of one key.

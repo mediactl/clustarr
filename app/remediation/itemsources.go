@@ -60,17 +60,23 @@ func (ir *ItemReconciler) sources(mgr ctrl.Manager) ([]Source, error) {
 	out = append(out,
 		// S24 answers an update by what moved between the old object and
 		// the new: a replay, which has no old object, names every child.
-		Source{Name: "S24/Series", Object: &catalogv1alpha1.Series{}, Handler: containerWakes(c, KindSeries), Replay: ContainerChildren(c, KindSeries),
-			Projections: containerProjections(KindSeries), Feed: containerFeed(c, KindSeries)},
-		Source{Name: "S24/Comic", Object: &catalogv1alpha1.Comic{}, Handler: containerWakes(c, KindComic), Replay: ContainerChildren(c, KindComic),
-			Projections: containerProjections(KindComic), Feed: containerFeed(c, KindComic)},
+		Source{
+			Name: "S24/Series", Object: &catalogv1alpha1.Series{}, Handler: containerWakes(c, KindSeries), Replay: ContainerChildren(c, KindSeries),
+			Projections: containerProjections(KindSeries), Feed: containerFeed(c, KindSeries),
+		},
+		Source{
+			Name: "S24/Comic", Object: &catalogv1alpha1.Comic{}, Handler: containerWakes(c, KindComic), Replay: ContainerChildren(c, KindComic),
+			Projections: containerProjections(KindComic), Feed: containerFeed(c, KindComic),
+		},
 	)
 	for _, kind := range []KeyKind{KindMovie, KindSeries, KindAlbum, KindBook, KindAudiobook, KindComic} {
 		obj, _ := newItemObject(kind)
 		// The owner itself is the one key an intent can name.
 		projs, feed := intentFeed(kind)
-		out = append(out, Source{Name: "intent/" + string(kind), Object: obj, Handler: intentWakes(kind), Replay: ReplaySelf(kind),
-			Feed: feed, Projections: projs})
+		out = append(out, Source{
+			Name: "intent/" + string(kind), Object: obj, Handler: intentWakes(kind), Replay: ReplaySelf(kind),
+			Feed: feed, Projections: projs,
+		})
 	}
 	if ir.Inbox != nil {
 		out = append(out, Source{Name: "S30", Raw: &chanSource[schema.ItemRef]{

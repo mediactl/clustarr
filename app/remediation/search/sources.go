@@ -91,8 +91,10 @@ func (s *Stage) Sources(ctrl.Manager) ([]remediation.Source, error) {
 		// wakes its Issues at low priority.
 		// It answers an update by the volume search's move: a replay names
 		// every Issue.
-		{Name: "S33/Comic", Object: &catalogv1alpha1.Comic{}, Handler: volumeWakes(s.o.Reader), Replay: comicIssues(s.o.Reader),
-			Projections: volumeProjections(), Feed: volumeFeed(s.o.Reader)},
+		{
+			Name: "S33/Comic", Object: &catalogv1alpha1.Comic{}, Handler: volumeWakes(s.o.Reader), Replay: comicIssues(s.o.Reader),
+			Projections: volumeProjections(), Feed: volumeFeed(s.o.Reader),
+		},
 	}
 	// S32: a searchable item's own status write that moves what this stage
 	// reads of it wakes it (wantedWakes).
@@ -109,8 +111,10 @@ func (s *Stage) Sources(ctrl.Manager) ([]remediation.Source, error) {
 	} {
 		// The item itself is the one key S32 can name.
 		projs, feed := wantedFeed(w.kind, s.o.Clock)
-		out = append(out, remediation.Source{Name: "S32/" + string(w.kind), Object: w.obj, Handler: wantedWakes(w.kind, s.o.Clock), Replay: remediation.ReplaySelf(w.kind),
-			Feed: feed, Projections: projs})
+		out = append(out, remediation.Source{
+			Name: "S32/" + string(w.kind), Object: w.obj, Handler: wantedWakes(w.kind, s.o.Clock), Replay: remediation.ReplaySelf(w.kind),
+			Feed: feed, Projections: projs,
+		})
 	}
 	return out, nil
 }

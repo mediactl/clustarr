@@ -161,8 +161,10 @@ func TestAPlansKeysAreCountedByReason(t *testing.T) {
 	done := make(chan struct{})
 	require.NoError(t, planSource{w: w, keys: w.planned, fanOut: func() *FanOut { return nil }, done: done}.Start(t.Context(), q))
 	key := func(name string) Key { return Key{Kind: KindEpisode, Namespace: "media", Name: name} }
-	w.planned <- map[Key]string{key("a"): reasonChange, key("b"): reasonChange, key("c"): reasonResource, key("d"): reasonUnrecorded,
-		key("e"): reasonUnrecorded, key("f"): reasonUnrecorded}
+	w.planned <- map[Key]string{
+		key("a"): reasonChange, key("b"): reasonChange, key("c"): reasonResource, key("d"): reasonUnrecorded,
+		key("e"): reasonUnrecorded, key("f"): reasonUnrecorded,
+	}
 	select {
 	case <-done:
 	case <-time.After(2 * time.Second):

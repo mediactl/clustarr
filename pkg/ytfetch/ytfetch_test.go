@@ -229,8 +229,10 @@ func TestPickTakesWhatAnMP4HoldsWithoutAReencode(t *testing.T) {
 		return out
 	}
 	picture := func(itag, height, bitrate int) youtube.Format {
-		return youtube.Format{ItagNo: itag, MimeType: `video/mp4; codecs="avc1.640028"`, Height: height, Bitrate: bitrate,
-			URL: fmt.Sprintf("https://rr1---sn-fixture.googlevideo.com/videoplayback?itag=%d", itag)}
+		return youtube.Format{
+			ItagNo: itag, MimeType: `video/mp4; codecs="avc1.640028"`, Height: height, Bitrate: bitrate,
+			URL: fmt.Sprintf("https://rr1---sn-fixture.googlevideo.com/videoplayback?itag=%d", itag),
+		}
 	}
 	track := func(f youtube.Format, id string, isDefault bool) youtube.Format {
 		f.AudioTrack = &struct {

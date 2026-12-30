@@ -92,8 +92,10 @@ func TestTheLeavesPlanTheSameUntilTheirDueTime(t *testing.T) {
 	})
 
 	t.Run("Albums", func(t *testing.T) {
-		a := &catalogv1alpha1.Artist{ObjectMeta: metav1.ObjectMeta{Name: "leaf-artist", Namespace: ns},
-			Spec: catalogv1alpha1.ArtistSpec{MusicBrainzID: "a74b1b7f-71a5-4011-9441-d0b5e4122712", QualityProfileRef: profile, RootFolderRef: "music"}}
+		a := &catalogv1alpha1.Artist{
+			ObjectMeta: metav1.ObjectMeta{Name: "leaf-artist", Namespace: ns},
+			Spec:       catalogv1alpha1.ArtistSpec{MusicBrainzID: "a74b1b7f-71a5-4011-9441-d0b5e4122712", QualityProfileRef: profile, RootFolderRef: "music"},
+		}
 		require.NoError(t, l.API.Create(l.Ctx, a))
 		l.Synced(t, a)
 		for i, tc := range []struct {
@@ -101,8 +103,10 @@ func TestTheLeavesPlanTheSameUntilTheirDueTime(t *testing.T) {
 			release time.Time
 		}{{"released long ago", now.Add(-400 * day)}, {"released in three days", now.Add(3 * day)}} {
 			t.Run(tc.name, func(t *testing.T) {
-				al := &catalogv1alpha1.Album{ObjectMeta: metav1.ObjectMeta{Name: "leaf-album-" + strconv.Itoa(i), Namespace: ns},
-					Spec: catalogv1alpha1.AlbumSpec{ArtistRef: a.Name, ReleaseGroupID: "b1392450-e666-3926-a536-22c65f834433", QualityProfileRef: new(profile)}}
+				al := &catalogv1alpha1.Album{
+					ObjectMeta: metav1.ObjectMeta{Name: "leaf-album-" + strconv.Itoa(i), Namespace: ns},
+					Spec:       catalogv1alpha1.AlbumSpec{ArtistRef: a.Name, ReleaseGroupID: "b1392450-e666-3926-a536-22c65f834433", QualityProfileRef: new(profile)},
+				}
 				al.Spec.ReleaseGroupID = al.Spec.ReleaseGroupID[:35] + strconv.Itoa(i)
 				require.NoError(t, l.API.Create(l.Ctx, al))
 				l.Synced(t, al)
@@ -116,8 +120,10 @@ func TestTheLeavesPlanTheSameUntilTheirDueTime(t *testing.T) {
 	})
 
 	t.Run("Issues", func(t *testing.T) {
-		c := &catalogv1alpha1.Comic{ObjectMeta: metav1.ObjectMeta{Name: "leaf-comic", Namespace: ns},
-			Spec: catalogv1alpha1.ComicSpec{Source: catalogv1alpha1.ComicSourceComicVine, SourceID: "4050-2", QualityProfileRef: profile, RootFolderRef: "comics"}}
+		c := &catalogv1alpha1.Comic{
+			ObjectMeta: metav1.ObjectMeta{Name: "leaf-comic", Namespace: ns},
+			Spec:       catalogv1alpha1.ComicSpec{Source: catalogv1alpha1.ComicSourceComicVine, SourceID: "4050-2", QualityProfileRef: profile, RootFolderRef: "comics"},
+		}
 		require.NoError(t, l.API.Create(l.Ctx, c))
 		l.Synced(t, c)
 		for i, tc := range []struct {
@@ -125,8 +131,10 @@ func TestTheLeavesPlanTheSameUntilTheirDueTime(t *testing.T) {
 			cover time.Time
 		}{{"on sale long ago", now.Add(-400 * day)}, {"on sale in three days", now.Add(3 * day)}} {
 			t.Run(tc.name, func(t *testing.T) {
-				iss := &catalogv1alpha1.Issue{ObjectMeta: metav1.ObjectMeta{Name: "leaf-issue-" + strconv.Itoa(i), Namespace: ns},
-					Spec: catalogv1alpha1.IssueSpec{ComicRef: c.Name, Number: strconv.Itoa(i + 1), CalculatedNumberCentis: int32(100 * (i + 1))}}
+				iss := &catalogv1alpha1.Issue{
+					ObjectMeta: metav1.ObjectMeta{Name: "leaf-issue-" + strconv.Itoa(i), Namespace: ns},
+					Spec:       catalogv1alpha1.IssueSpec{ComicRef: c.Name, Number: strconv.Itoa(i + 1), CalculatedNumberCentis: int32(100 * (i + 1))},
+				}
 				require.NoError(t, l.API.Create(l.Ctx, iss))
 				l.Synced(t, iss)
 				seed(t, l, iss, k8s.ManagerCatalogFanout, map[string]any{"title": "An Issue", "date": stamp(tc.cover)})

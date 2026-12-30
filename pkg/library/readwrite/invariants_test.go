@@ -138,8 +138,10 @@ func TestEachInvariantFindsItsDrift(t *testing.T) {
 func TestEveryInvariantReadsByIndex(t *testing.T) {
 	st := librarytest.Start(t).Store(t, nil)
 	ctx := t.Context()
-	for _, reason := range []string{readwrite.InvariantIndexOrphan, readwrite.InvariantProgressOrphan, readwrite.InvariantOwedOrphan,
-		readwrite.InvariantMediaRefDangling, readwrite.InvariantDuplicatePath, readwrite.InvariantIndexStale, readwrite.InvariantProgressMissing} {
+	for _, reason := range []string{
+		readwrite.InvariantIndexOrphan, readwrite.InvariantProgressOrphan, readwrite.InvariantOwedOrphan,
+		readwrite.InvariantMediaRefDangling, readwrite.InvariantDuplicatePath, readwrite.InvariantIndexStale, readwrite.InvariantProgressMissing,
+	} {
 		queries, err := readwrite.InvariantQueries(st.Schemas(), reason, invariantIx, 100)
 		require.NoError(t, err)
 		require.NotEmpty(t, queries, reason)

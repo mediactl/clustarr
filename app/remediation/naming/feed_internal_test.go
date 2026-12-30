@@ -66,7 +66,8 @@ func TestNamingSourcesOnTheFiveKindsWakeWhatTheirWatchesDid(t *testing.T) {
 	sc := fake.NewClientBuilder().WithScheme(k8s.MustNewScheme()).WithObjects(
 		&catalogv1alpha1.Episode{ObjectMeta: nvMeta("wire-s01e01"), Spec: catalogv1alpha1.EpisodeSpec{SeriesRef: "wire"}},
 		&catalogv1alpha1.MediaFile{ObjectMeta: nvMeta("wire-file"), Spec: catalogv1alpha1.MediaFileSpec{
-			MediaRef: commonv1.MediaRef{Kind: commonv1.MediaKindEpisode, Name: "wire-s01e01"}, Path: "/data/wire"}},
+			MediaRef: commonv1.MediaRef{Kind: commonv1.MediaKindEpisode, Name: "wire-s01e01"}, Path: "/data/wire",
+		}},
 	).WithIndex(&catalogv1alpha1.MediaFile{}, mfindex.Item, mfindex.Extract).
 		WithIndex(&catalogv1alpha1.Episode{}, series.EpisodeBySeriesRefIndex, func(o client.Object) []string {
 			return []string{o.(*catalogv1alpha1.Episode).Spec.SeriesRef}
@@ -146,8 +147,10 @@ func TestNamingSourcesOnTheFiveKindsWakeWhatTheirWatchesDid(t *testing.T) {
 				if pass {
 					src.Handler.Update(ctx, event.TypedUpdateEvent[client.Object]{ObjectOld: r.old, ObjectNew: r.n}, iq)
 				}
-				e := libfeed.Event{Type: watch.Modified, Key: types.NamespacedName{Namespace: r.n.GetNamespace(), Name: r.n.GetName()},
-					Object: r.n, Changed: map[string]bool{}, Previous: map[string]string{}}
+				e := libfeed.Event{
+					Type: watch.Modified, Key: types.NamespacedName{Namespace: r.n.GetNamespace(), Name: r.n.GetName()},
+					Object: r.n, Changed: map[string]bool{}, Previous: map[string]string{},
+				}
 				for _, p := range projs {
 					if p.Of(r.old) != p.Of(r.n) {
 						e.Changed[p.Name] = true

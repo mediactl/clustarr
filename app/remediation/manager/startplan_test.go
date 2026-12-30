@@ -59,8 +59,10 @@ func newPlanRig(t *testing.T) *planRig {
 	st := librarytest.Start(t).Store(t, nil)
 	inner := fake.NewClientBuilder().WithScheme(k8s.MustNewScheme()).Build()
 	p := &readwrite.Progress{DB: st.DB(), Now: func() time.Time { return time.Date(2026, 12, 2, 12, 0, 0, 0, time.UTC) }}
-	return &planRig{t: t, ctx: t.Context(), st: st, c: readwrite.NewClient(inner, st, false, k8s.DefaultFieldOwner), p: p,
-		reader: remediationmanager.StoreStart(p, st)}
+	return &planRig{
+		t: t, ctx: t.Context(), st: st, c: readwrite.NewClient(inner, st, false, k8s.DefaultFieldOwner), p: p,
+		reader: remediationmanager.StoreStart(p, st),
+	}
 }
 
 func fileKey(name string) remediation.Key {

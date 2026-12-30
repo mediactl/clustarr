@@ -205,7 +205,6 @@ func TestAListBySelectorReadsTheRowsItAnswersWith(t *testing.T) {
 			} else {
 				assert.GreaterOrEqual(t, read, len(want))
 			}
-
 		})
 	}
 }

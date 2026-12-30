@@ -40,8 +40,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/mediactl/clustarr/pkg/daily"
 	"k8s.io/apimachinery/pkg/types"
+
+	"github.com/mediactl/clustarr/pkg/daily"
 )
 
 // Key is what decides a fan-out's outcome besides the provider's list: the

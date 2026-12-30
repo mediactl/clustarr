@@ -52,6 +52,7 @@ func (q *prioLog) AddWithOpts(o priorityqueue.AddOpts, ks ...Key) {
 		q.prio = append(q.prio, ptr.Deref(o.Priority, 0))
 	}
 }
+
 func (q *prioLog) priorities() []int {
 	q.mu.Lock()
 	defer q.mu.Unlock()
@@ -67,8 +68,10 @@ func (q *prioLog) priorities() []int {
 // annotation at PriorityUser.
 func TestTheFirstMediaFileWritesAfterAStartWakeAtTheirOwnPriority(t *testing.T) {
 	st := librarytest.Start(t).Store(t, nil)
-	sch := createRow(t, st, "MediaFile", &catalogv1alpha1.MediaFile{ObjectMeta: metav1.ObjectMeta{Namespace: "default", Name: "f"},
-		Spec: catalogv1alpha1.MediaFileSpec{Path: "/data/f.mkv", MediaRef: commonv1.MediaRef{Kind: commonv1.MediaKindMovie, Name: "film"}}})
+	sch := createRow(t, st, "MediaFile", &catalogv1alpha1.MediaFile{
+		ObjectMeta: metav1.ObjectMeta{Namespace: "default", Name: "f"},
+		Spec:       catalogv1alpha1.MediaFileSpec{Path: "/data/f.mkv", MediaRef: commonv1.MediaRef{Kind: commonv1.MediaKindMovie, Name: "film"}},
+	})
 	projs, feed := mediaFileFeed(nil, nil)
 	pq := &prioLog{}
 	seen := followFrom(t, st, sch, func() client.Object { return &catalogv1alpha1.MediaFile{} }, projs,

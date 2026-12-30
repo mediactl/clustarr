@@ -105,14 +105,18 @@ func followFrom(t *testing.T, st *library.Store, sch *library.Schema, newObj fun
 // taken for a create.
 func TestTheFirstEpisodeChangeAfterAStartWakes(t *testing.T) {
 	st := librarytest.Start(t).Store(t, nil)
-	sch := createRow(t, st, "Episode", &catalogv1alpha1.Episode{ObjectMeta: metav1.ObjectMeta{Namespace: "default", Name: "show-s01e01"},
-		Spec: catalogv1alpha1.EpisodeSpec{SeriesRef: "show", SeasonNumber: 1, EpisodeNumber: 1, Monitored: ptr.To(true)}})
+	sch := createRow(t, st, "Episode", &catalogv1alpha1.Episode{
+		ObjectMeta: metav1.ObjectMeta{Namespace: "default", Name: "show-s01e01"},
+		Spec:       catalogv1alpha1.EpisodeSpec{SeriesRef: "show", SeasonNumber: 1, EpisodeNumber: 1, Monitored: ptr.To(true)},
+	})
 
-	w := rollup.Watch{Object: &catalogv1alpha1.Episode{},
+	w := rollup.Watch{
+		Object: &catalogv1alpha1.Episode{},
 		Map: func(_ context.Context, o client.Object) []reconcile.Request {
 			return []reconcile.Request{{NamespacedName: types.NamespacedName{Namespace: o.GetNamespace(), Name: o.GetName()}}}
 		},
-		Predicates: []predicate.Predicate{k8s.UpdateOf(func(o client.Object) bool { return ptr.Deref(o.(*catalogv1alpha1.Episode).Spec.Monitored, true) })}}
+		Predicates: []predicate.Predicate{k8s.UpdateOf(func(o client.Object) bool { return ptr.Deref(o.(*catalogv1alpha1.Episode).Spec.Monitored, true) })},
+	}
 	projs, feed, err := feedOf("Episode/monitored", watchHandler(KindEpisode, w), w.Predicates, nil, nil)
 	require.NoError(t, err)
 	q := &wakeLog{}
@@ -139,13 +143,17 @@ func TestTheFirstEpisodeChangeAfterAStartWakes(t *testing.T) {
 // the ~28k Episodes written once after a start.)
 func TestTheFirstUnrelatedEpisodeWriteAfterAStartWakesNothing(t *testing.T) {
 	st := librarytest.Start(t).Store(t, nil)
-	sch := createRow(t, st, "Episode", &catalogv1alpha1.Episode{ObjectMeta: metav1.ObjectMeta{Namespace: "default", Name: "show-s01e01"},
-		Spec: catalogv1alpha1.EpisodeSpec{SeriesRef: "show", SeasonNumber: 1, EpisodeNumber: 1, Monitored: ptr.To(true)}})
-	w := rollup.Watch{Object: &catalogv1alpha1.Episode{},
+	sch := createRow(t, st, "Episode", &catalogv1alpha1.Episode{
+		ObjectMeta: metav1.ObjectMeta{Namespace: "default", Name: "show-s01e01"},
+		Spec:       catalogv1alpha1.EpisodeSpec{SeriesRef: "show", SeasonNumber: 1, EpisodeNumber: 1, Monitored: ptr.To(true)},
+	})
+	w := rollup.Watch{
+		Object: &catalogv1alpha1.Episode{},
 		Map: func(_ context.Context, o client.Object) []reconcile.Request {
 			return []reconcile.Request{{NamespacedName: types.NamespacedName{Namespace: o.GetNamespace(), Name: o.GetName()}}}
 		},
-		Predicates: []predicate.Predicate{k8s.UpdateOf(func(o client.Object) bool { return ptr.Deref(o.(*catalogv1alpha1.Episode).Spec.Monitored, true) })}}
+		Predicates: []predicate.Predicate{k8s.UpdateOf(func(o client.Object) bool { return ptr.Deref(o.(*catalogv1alpha1.Episode).Spec.Monitored, true) })},
+	}
 	projs, feed, err := feedOf("Episode/monitored", watchHandler(KindEpisode, w), w.Predicates, nil, nil)
 	require.NoError(t, err)
 	q := &wakeLog{}

@@ -107,10 +107,12 @@ WHERE o.version <= st.indexed AND (v.version IS NULL OR v.version < o.version) L
 				continue
 			}
 			prefix := strings.ToLower(kind) + "/"
-			out = append(out, InvariantQuery{"MediaFile", `SELECT DISTINCT x.namespace, x.name FROM ` + qualified(mediaFile.IxTable()) + ` x
+			out = append(out, InvariantQuery{
+				"MediaFile", `SELECT DISTINCT x.namespace, x.name FROM ` + qualified(mediaFile.IxTable()) + ` x
 WHERE x.ix = $1 AND x.value >= $2 AND x.value < $3
 AND NOT EXISTS (SELECT 1 FROM ` + t + ` o WHERE o.namespace = x.namespace AND o.name = substr(x.value, $4)) LIMIT $5`,
-				[]any{ix.Item, prefix, strings.TrimSuffix(prefix, "/") + "0", len(prefix) + 1, limit}})
+				[]any{ix.Item, prefix, strings.TrimSuffix(prefix, "/") + "0", len(prefix) + 1, limit},
+			})
 		case InvariantDuplicatePath:
 			if sch != mediaFile {
 				continue

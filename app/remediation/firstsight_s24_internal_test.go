@@ -43,8 +43,10 @@ func TestTheFirstCoverageChangeAfterAStartWakesTheCoveredEpisode(t *testing.T) {
 	st := librarytest.Start(t).Store(t, nil)
 	sch := createRow(t, st, "Series", &catalogv1alpha1.Series{ObjectMeta: metav1.ObjectMeta{Namespace: "default", Name: "wire"}, Spec: catalogv1alpha1.SeriesSpec{TvdbID: 7}})
 
-	ep := &catalogv1alpha1.Episode{ObjectMeta: metav1.ObjectMeta{Namespace: "default", Name: "wire-11"},
-		Spec: catalogv1alpha1.EpisodeSpec{SeriesRef: "wire", SeasonNumber: 1, EpisodeNumber: 1}}
+	ep := &catalogv1alpha1.Episode{
+		ObjectMeta: metav1.ObjectMeta{Namespace: "default", Name: "wire-11"},
+		Spec:       catalogv1alpha1.EpisodeSpec{SeriesRef: "wire", SeasonNumber: 1, EpisodeNumber: 1},
+	}
 	c := fake.NewClientBuilder().WithScheme(k8s.MustNewScheme()).
 		WithIndex(&catalogv1alpha1.Episode{}, series.EpisodeBySeriesRefIndex, func(o client.Object) []string {
 			return []string{o.(*catalogv1alpha1.Episode).Spec.SeriesRef}

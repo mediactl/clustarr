@@ -189,16 +189,24 @@ func TestAFileHoldingTwoEpisodesIsOnBoth(t *testing.T) {
 	assert.Empty(t, first.Key)
 	assert.Equal(t, "ja", first.OriginalLanguage)
 	assert.Equal(t, []plexpush.Node{
-		{Type: "show", ID: "uid-show", GUID: "plex://show/" + showPlexID, PriorGUID: "tv.plex.agents.custom.clustarr.tv://show/uid-show",
-			Title: "A Show", Year: 2010, AddedAt: added, Labels: []string{"anime"}},
-		{Type: "season", ID: "uid-show-s01", GUID: "plex://season/" + seasonPlexID, PriorGUID: "tv.plex.agents.custom.clustarr.tv://season/uid-show-s01",
-			Title: "Season 1", Index: 1, AddedAt: added},
-		{Type: "episode", ID: "uid-e1", GUID: "plex://episode/" + episodePlexID, PriorGUID: "tv.plex.agents.custom.clustarr.tv://episode/uid-e1",
-			Title: "Pilot", Index: 1, AddedAt: added},
+		{
+			Type: "show", ID: "uid-show", GUID: "plex://show/" + showPlexID, PriorGUID: "tv.plex.agents.custom.clustarr.tv://show/uid-show",
+			Title: "A Show", Year: 2010, AddedAt: added, Labels: []string{"anime"},
+		},
+		{
+			Type: "season", ID: "uid-show-s01", GUID: "plex://season/" + seasonPlexID, PriorGUID: "tv.plex.agents.custom.clustarr.tv://season/uid-show-s01",
+			Title: "Season 1", Index: 1, AddedAt: added,
+		},
+		{
+			Type: "episode", ID: "uid-e1", GUID: "plex://episode/" + episodePlexID, PriorGUID: "tv.plex.agents.custom.clustarr.tv://episode/uid-e1",
+			Title: "Pilot", Index: 1, AddedAt: added,
+		},
 	}, first.Chain)
 	assert.Equal(t, "s01e02", second.Key)
-	assert.Equal(t, plexpush.Node{Type: "episode", ID: "uid-e2", GUID: "tv.plex.agents.custom.clustarr.tv://episode/uid-e2",
-		Title: "Episode 2", Index: 2, AddedAt: added}, second.Chain[2])
+	assert.Equal(t, plexpush.Node{
+		Type: "episode", ID: "uid-e2", GUID: "tv.plex.agents.custom.clustarr.tv://episode/uid-e2",
+		Title: "Episode 2", Index: 2, AddedAt: added,
+	}, second.Chain[2])
 	assert.Equal(t, first.Chain[0], second.Chain[0], "one show")
 }
 

@@ -71,7 +71,8 @@ func TestTheFourRoutes(t *testing.T) {
 	ctx := context.Background()
 
 	doc := plexpush.File{Path: "/data/media/movies/Heat (1995)/Heat.mkv", Items: []plexpush.FileItem{{Chain: []plexpush.Node{
-		{Type: plexpush.TypeMovie, ID: "m1", GUID: "plex://movie/5d77", Title: "Heat"}}}}}.Stamp()
+		{Type: plexpush.TypeMovie, ID: "m1", GUID: "plex://movie/5d77", Title: "Heat"},
+	}}}}.Stamp()
 	file, err := c.PutFile(ctx, "uid-f1", doc)
 	require.NoError(t, err)
 	require.Equal(t, plexpush.FileResult{Section: "1", Applied: 2, Removed: 1, SyncWanted: true}, file)

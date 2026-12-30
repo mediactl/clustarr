@@ -139,8 +139,10 @@ func TestARedeliveredAdvisoryWaitsForItsPass(t *testing.T) {
 	delivery := func(n uint64) *beatingMessage {
 		adv, err := json.Marshal(advisory{Stream: "work", Consumer: "catalog-search-normal", StreamSeq: 7, Deliveries: n})
 		require.NoError(t, err)
-		return &beatingMessage{advisoryMessage: advisoryMessage{subject: events.SubjectNakAdvisoryPrefix + ".work.catalog-search-normal",
-			env: &events.Envelope{Data: adv}}}
+		return &beatingMessage{advisoryMessage: advisoryMessage{
+			subject: events.SubjectNakAdvisoryPrefix + ".work.catalog-search-normal",
+			env:     &events.Envelope{Data: adv},
+		}}
 	}
 	book := dispatch.NewDeliveryBook()
 	book.SettleKinds("Movie")

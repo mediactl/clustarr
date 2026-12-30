@@ -48,6 +48,7 @@ func (q *requests) Add(r reconcile.Request) {
 	q.names = append(q.names, r.Name)
 	q.mu.Unlock()
 }
+
 func (q *requests) got() []string {
 	q.mu.Lock()
 	defer q.mu.Unlock()

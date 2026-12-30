@@ -15,7 +15,6 @@ You should have received a copy of the GNU General Public License
 along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-
 package downloadclient
 
 import (
@@ -52,8 +51,10 @@ func TestAnEngineWhoseDeploymentCannotGoRunsOnAsIt(t *testing.T) {
 		Spec:       downloadv1alpha1.DownloadClientSpec{Protocol: commonv1alpha1.ProtocolUsenet},
 	}
 	name := engineWorkloadName(dc.Name)
-	dep := &appsv1.Deployment{ObjectMeta: metav1.ObjectMeta{Namespace: "media", Name: name},
-		Status: appsv1.DeploymentStatus{Replicas: 1, ReadyReplicas: 1}}
+	dep := &appsv1.Deployment{
+		ObjectMeta: metav1.ObjectMeta{Namespace: "media", Name: name},
+		Status:     appsv1.DeploymentStatus{Replicas: 1, ReadyReplicas: 1},
+	}
 	deletes := 0
 	c := fake.NewClientBuilder().WithScheme(k8s.MustNewScheme()).WithObjects(dep).WithStatusSubresource(dep).
 		WithInterceptorFuncs(interceptor.Funcs{Delete: func(context.Context, client.WithWatch, client.Object, ...client.DeleteOption) error {

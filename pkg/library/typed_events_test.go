@@ -244,8 +244,10 @@ func TestAnEventNameThatIsNoSubjectTokenDoesNotBuild(t *testing.T) {
 		"upper":  {[]library.TypedColumn{col("a", "status.transcode.phase", "Phase")}, "kebab"},
 		"dotted": {[]library.TypedColumn{col("a", "status.transcode.phase", "a.b")}, "kebab"},
 		"edge":   {[]library.TypedColumn{col("a", "status.transcode.phase", "a-")}, "kebab"},
-		"twice": {[]library.TypedColumn{col("a", "status.transcode.phase", "phase"),
-			col("b", "status.subtitles.phase", "phase")}, "another column"},
+		"twice": {[]library.TypedColumn{
+			col("a", "status.transcode.phase", "phase"),
+			col("b", "status.subtitles.phase", "phase"),
+		}, "another column"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, err := sch.WithTypedForTest(c.cols)

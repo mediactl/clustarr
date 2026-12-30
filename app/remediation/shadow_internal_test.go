@@ -81,6 +81,7 @@ func (s *recordedStart) Due(_ context.Context, until time.Time) ([]Key, error) {
 	s.mu.Unlock()
 	return s.due, nil
 }
+
 func (s *recordedStart) RowsSince(_ context.Context, kind string, floor int64) ([]types.NamespacedName, []int64, error) {
 	s.mu.Lock()
 	if s.asked == nil {
@@ -120,7 +121,9 @@ func (s *recordedStart) AllKeys(context.Context, string) ([]types.NamespacedName
 func (s *recordedStart) RowsGone(_ context.Context, kind string) ([]types.NamespacedName, error) {
 	return s.gone[kind], nil
 }
+
 func (s *recordedStart) Head(_ context.Context, kind string) (int64, error) { return s.head[kind], nil }
+
 func (s *recordedStart) Refs(_ context.Context, kind, _, name string) ([]Key, error) {
 	return s.refs[kind+"/"+name], nil
 }
@@ -129,13 +132,17 @@ func (s *recordedStart) HasDue(_ context.Context, k Key) (bool, error) { return 
 func (s *recordedStart) DueOf(_ context.Context, k Key) (time.Time, error) {
 	return s.dueOf[k], nil
 }
+
 func (s *recordedStart) Handled(_ context.Context, kind string) (map[types.NamespacedName]string, error) {
 	return s.handled[kind], nil
 }
+
 func (s *recordedStart) Passed(_ context.Context, kind string) (map[types.NamespacedName]struct{}, error) {
 	return s.passed[kind], nil
 }
+
 func (s *recordedStart) PassedAt(context.Context, Key) (time.Time, error) { return time.Time{}, nil }
+
 func (s *recordedStart) Unrecorded(_ context.Context, kind string) ([]types.NamespacedName, error) {
 	return s.unrecorded[kind], s.fail
 }
@@ -855,8 +862,25 @@ func TestOnlyAnEffectThatLeavesTheProcessIsAWrite(t *testing.T) {
 		"a book was added to those a start rebuilds: say here where its rebuild is, and that it reads only status")
 	assert.Empty(t, toldBook(GrantSearch{}), "the backlog's grants are rebuilt by nothing: telling them is a write")
 	assert.Empty(t, toldBook(CountGrab{}), "the grab counts are rebuilt by nothing: telling them is a write")
-	for _, e := range []any{RecordWrite{}, Publish{}, Withdraw{}, History{}, CreateGraftJob{}, DeleteGraftJob{}, EnsureFinalizer{}, RemoveFinalizer{},
-		DispatchPublish{}, RPC{}, SafeRemove{}, ApplyMediaFileSpec{}, DeleteObject{}, SettleCandidate{}, GrantSearch{}, CountGrab{}, ApplyObject{}} {
+	for _, e := range []any{
+		RecordWrite{},
+		Publish{},
+		Withdraw{},
+		History{},
+		CreateGraftJob{},
+		DeleteGraftJob{},
+		EnsureFinalizer{},
+		RemoveFinalizer{},
+		DispatchPublish{},
+		RPC{},
+		SafeRemove{},
+		ApplyMediaFileSpec{},
+		DeleteObject{},
+		SettleCandidate{},
+		GrantSearch{},
+		CountGrab{},
+		ApplyObject{},
+	} {
 		assert.True(t, leavesProcess(e), "%T changes something outside the process and was not counted as a write", e)
 	}
 	assert.False(t, anyLeavesProcess([]any{DispatchAnswered{}, Observation{}}))

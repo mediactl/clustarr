@@ -139,6 +139,7 @@ func (p *seenProgress) Passed(k remediation.Key, _ uint64, pass remediation.Pass
 	p.passed[k] = pass.UID
 	p.mu.Unlock()
 }
+
 func (p *seenProgress) Owe(trigger string, keys ...remediation.Key) {
 	p.mu.Lock()
 	for _, k := range keys {
@@ -146,16 +147,19 @@ func (p *seenProgress) Owe(trigger string, keys ...remediation.Key) {
 	}
 	p.mu.Unlock()
 }
+
 func (p *seenProgress) Handled(kind, _, name, rv string) {
 	p.mu.Lock()
 	p.handled[kind+"/"+name] = rv
 	p.mu.Unlock()
 }
+
 func (p *seenProgress) Named(kind, _, name string, keys []remediation.Key) {
 	p.mu.Lock()
 	p.named[kind+"/"+name] = keys
 	p.mu.Unlock()
 }
+
 func (p *seenProgress) Floor(source, _ string, floor int64) {
 	p.mu.Lock()
 	p.floors[source] = max(p.floors[source], floor)

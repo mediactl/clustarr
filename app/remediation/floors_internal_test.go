@@ -114,6 +114,7 @@ func (p *recordedProgress) Owe(trigger string, keys ...Key) {
 func (p *recordedProgress) Handled(kind, _, name, rv string) {
 	p.say("handled %s/%s %s", kind, name, rv)
 }
+
 func (p *recordedProgress) Named(kind, _, name string, keys []Key) {
 	names := make([]string, 0, len(keys))
 	for _, k := range keys {
@@ -121,6 +122,7 @@ func (p *recordedProgress) Named(kind, _, name string, keys []Key) {
 	}
 	p.say("named %s/%s %v", kind, name, names)
 }
+
 func (p *recordedProgress) Floor(source, created string, floor int64) {
 	if created != "" {
 		source += "@" + created

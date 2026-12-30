@@ -97,8 +97,10 @@ func TestAnotherProvidersRecordIsNoEvidence(t *testing.T) {
 	rec := livetvstatus.Record{
 		RecordHeader: schema.RecordHeader{Item: &schema.ItemRef{Kind: "IPTVProvider", Ref: schema.Ref{Namespace: "media", Name: "news", UID: "uid-before"}}},
 		PlanError:    "Secret media/account does not exist",
-		Snapshot: livetvstatus.Snapshot{PlaylistFetched: true, Plan: "plan-1",
-			Blocks: []livetvstatus.BlockState{{Start: "1001", DeviceID: dev, LineupHash: "aa"}}},
+		Snapshot: livetvstatus.Snapshot{
+			PlaylistFetched: true, Plan: "plan-1",
+			Blocks: []livetvstatus.BlockState{{Start: "1001", DeviceID: dev, LineupHash: "aa"}},
+		},
 	}
 	planned := clustarrv1.BlockStatus{Start: "1001", First: "1001", Last: "1001", Channels: 1, DeviceID: dev, GuidePath: BlockGuidePath}
 	pl := plan{blocks: []clustarrv1.BlockStatus{planned}, planned: "plan-1"}

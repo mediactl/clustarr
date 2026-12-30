@@ -60,24 +60,34 @@ func TestTheOtherKindsPlanTheSameUntilTheirDueTime(t *testing.T) {
 		doc  map[string]any
 	}{
 		{remediation.KindBook, func(name string) client.Object {
-			return &catalogv1alpha1.Book{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: ns},
-				Spec: catalogv1alpha1.BookSpec{WorkID: "OL1W", QualityProfileRef: new(profile), RootFolderRef: new("books")}}
+			return &catalogv1alpha1.Book{
+				ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: ns},
+				Spec:       catalogv1alpha1.BookSpec{WorkID: "OL1W", QualityProfileRef: new(profile), RootFolderRef: new("books")},
+			}
 		}, map[string]any{"title": "The Hobbit", "schemaVersion": metadata.SchemaVersion(commonv1.MediaKindBook)}},
 		{remediation.KindAudiobook, func(name string) client.Object {
-			return &catalogv1alpha1.Audiobook{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: ns},
-				Spec: catalogv1alpha1.AudiobookSpec{ASIN: "B000000001", QualityProfileRef: profile, RootFolderRef: "audiobooks"}}
+			return &catalogv1alpha1.Audiobook{
+				ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: ns},
+				Spec:       catalogv1alpha1.AudiobookSpec{ASIN: "B000000001", QualityProfileRef: profile, RootFolderRef: "audiobooks"},
+			}
 		}, map[string]any{"title": "Guards! Guards!", "schemaVersion": metadata.SchemaVersion(commonv1.MediaKindAudiobook)}},
 		{remediation.KindComic, func(name string) client.Object {
-			return &catalogv1alpha1.Comic{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: ns},
-				Spec: catalogv1alpha1.ComicSpec{Source: catalogv1alpha1.ComicSourceComicVine, SourceID: "4050-1", QualityProfileRef: profile, RootFolderRef: "comics"}}
+			return &catalogv1alpha1.Comic{
+				ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: ns},
+				Spec:       catalogv1alpha1.ComicSpec{Source: catalogv1alpha1.ComicSourceComicVine, SourceID: "4050-1", QualityProfileRef: profile, RootFolderRef: "comics"},
+			}
 		}, map[string]any{"title": "Saga", "schemaVersion": metadata.SchemaVersion(commonv1.MediaKindComic)}},
 		{remediation.KindArtist, func(name string) client.Object {
-			return &catalogv1alpha1.Artist{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: ns},
-				Spec: catalogv1alpha1.ArtistSpec{MusicBrainzID: "a74b1b7f-71a5-4011-9441-d0b5e4122711", QualityProfileRef: profile, RootFolderRef: "music"}}
+			return &catalogv1alpha1.Artist{
+				ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: ns},
+				Spec:       catalogv1alpha1.ArtistSpec{MusicBrainzID: "a74b1b7f-71a5-4011-9441-d0b5e4122711", QualityProfileRef: profile, RootFolderRef: "music"},
+			}
 		}, map[string]any{"name": "Radiohead", "schemaVersion": metadata.SchemaVersion(commonv1.MediaKindArtist)}},
 		{remediation.KindAuthor, func(name string) client.Object {
-			return &catalogv1alpha1.Author{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: ns},
-				Spec: catalogv1alpha1.AuthorSpec{OpenLibraryID: "OL26320A", QualityProfileRef: profile, RootFolderRef: "books"}}
+			return &catalogv1alpha1.Author{
+				ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: ns},
+				Spec:       catalogv1alpha1.AuthorSpec{OpenLibraryID: "OL26320A", QualityProfileRef: profile, RootFolderRef: "books"},
+			}
 		}, map[string]any{"name": "J. R. R. Tolkien", "schemaVersion": metadata.SchemaVersion(commonv1.MediaKindAuthor)}},
 	}
 	for _, k := range kinds {
@@ -111,8 +121,10 @@ func TestTheOtherKindsPlanTheSameUntilTheirDueTime(t *testing.T) {
 	// the date was named by nothing, so a new release went unsearched until
 	// something else woke the item).
 	t.Run("Book released in three days", func(t *testing.T) {
-		b := &catalogv1alpha1.Book{ObjectMeta: metav1.ObjectMeta{Name: "book-unreleased", Namespace: ns},
-			Spec: catalogv1alpha1.BookSpec{WorkID: "OL2W", QualityProfileRef: new(profile), RootFolderRef: new("books")}}
+		b := &catalogv1alpha1.Book{
+			ObjectMeta: metav1.ObjectMeta{Name: "book-unreleased", Namespace: ns},
+			Spec:       catalogv1alpha1.BookSpec{WorkID: "OL2W", QualityProfileRef: new(profile), RootFolderRef: new("books")},
+		}
 		require.NoError(t, l.API.Create(l.Ctx, b))
 		l.Synced(t, b)
 		release := l.Clock.Now().Add(3 * 24 * time.Hour)

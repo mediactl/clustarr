@@ -129,34 +129,76 @@ func TestScale(t *testing.T) {
 		want     int32
 		draining *int32
 	}{
-		{"waiters and every engine full adds one",
-			scaleInput{current: 1, min: 1, max: 4, waiting: 5, pinned: map[int32]int{0: 8}, capacity: cap8, ready: true}, 2, nil},
-		{"a free slot adds none: the waiters are about to be assigned",
-			scaleInput{current: 1, min: 1, max: 4, waiting: 5, pinned: map[int32]int{0: 7}, capacity: cap8, ready: true}, 1, nil},
-		{"none is added while one is starting",
-			scaleInput{current: 2, min: 1, max: 4, waiting: 5, pinned: map[int32]int{0: 8, 1: 2}, capacity: cap8, ready: false}, 2, nil},
-		{"the maximum holds",
-			scaleInput{current: 2, min: 1, max: 2, waiting: 5, pinned: map[int32]int{0: 8, 1: 2}, capacity: cap8, ready: true}, 2, nil},
-		{"waiters take a draining ordinal back before another is added",
-			scaleInput{current: 2, min: 1, max: 4, waiting: 1, pinned: map[int32]int{0: 8, 1: 0}, capacity: cap8, ready: true, draining: &one}, 2, nil},
-		{"nothing waits and the rest can carry it all: the highest ordinal drains",
-			scaleInput{current: 2, min: 1, max: 4, pinned: map[int32]int{0: 3, 1: 2}, capacity: cap8, ready: true}, 2, &one},
-		{"more is pinned than the rest can carry: nothing drains",
-			scaleInput{current: 2, min: 1, max: 4, pinned: map[int32]int{0: 8, 1: 2}, capacity: cap8, ready: true}, 2, nil},
-		{"a draining ordinal that still holds something stays",
-			scaleInput{current: 2, min: 1, max: 4, pinned: map[int32]int{0: 3}, capacity: cap8, ready: true, draining: &one, idleFor: 0}, 2, &one},
-		{"a draining ordinal idle for the grace is removed",
-			scaleInput{current: 2, min: 1, max: 4, pinned: map[int32]int{0: 3}, capacity: cap8, ready: true, draining: &one, idleFor: drainIdle}, 1, nil},
-		{"the minimum holds",
-			scaleInput{current: 1, min: 1, max: 4, pinned: map[int32]int{}, capacity: cap8, ready: true}, 1, nil},
-		{"a minimum of zero drains the last engine of an idle client",
-			scaleInput{current: 1, min: 0, max: 4, pinned: map[int32]int{}, capacity: cap8, ready: true}, 1, &zero},
-		{"and removes it",
-			scaleInput{current: 1, min: 0, max: 4, pinned: map[int32]int{}, capacity: cap8, ready: true, draining: &zero, idleFor: time.Hour}, 0, nil},
-		{"a waiter starts the first engine of a client at none",
-			scaleInput{current: 0, min: 0, max: 4, waiting: 1, pinned: map[int32]int{}, capacity: cap8, ready: true}, 1, nil},
-		{"a count outside the bounds is brought inside them",
-			scaleInput{current: 5, min: 1, max: 3, pinned: map[int32]int{}, capacity: cap8, ready: true}, 3, nil},
+		{
+			"waiters and every engine full adds one",
+			scaleInput{current: 1, min: 1, max: 4, waiting: 5, pinned: map[int32]int{0: 8}, capacity: cap8, ready: true},
+			2, nil,
+		},
+		{
+			"a free slot adds none: the waiters are about to be assigned",
+			scaleInput{current: 1, min: 1, max: 4, waiting: 5, pinned: map[int32]int{0: 7}, capacity: cap8, ready: true},
+			1, nil,
+		},
+		{
+			"none is added while one is starting",
+			scaleInput{current: 2, min: 1, max: 4, waiting: 5, pinned: map[int32]int{0: 8, 1: 2}, capacity: cap8, ready: false},
+			2, nil,
+		},
+		{
+			"the maximum holds",
+			scaleInput{current: 2, min: 1, max: 2, waiting: 5, pinned: map[int32]int{0: 8, 1: 2}, capacity: cap8, ready: true},
+			2, nil,
+		},
+		{
+			"waiters take a draining ordinal back before another is added",
+			scaleInput{current: 2, min: 1, max: 4, waiting: 1, pinned: map[int32]int{0: 8, 1: 0}, capacity: cap8, ready: true, draining: &one},
+			2, nil,
+		},
+		{
+			"nothing waits and the rest can carry it all: the highest ordinal drains",
+			scaleInput{current: 2, min: 1, max: 4, pinned: map[int32]int{0: 3, 1: 2}, capacity: cap8, ready: true},
+			2, &one,
+		},
+		{
+			"more is pinned than the rest can carry: nothing drains",
+			scaleInput{current: 2, min: 1, max: 4, pinned: map[int32]int{0: 8, 1: 2}, capacity: cap8, ready: true},
+			2, nil,
+		},
+		{
+			"a draining ordinal that still holds something stays",
+			scaleInput{current: 2, min: 1, max: 4, pinned: map[int32]int{0: 3}, capacity: cap8, ready: true, draining: &one, idleFor: 0},
+			2, &one,
+		},
+		{
+			"a draining ordinal idle for the grace is removed",
+			scaleInput{current: 2, min: 1, max: 4, pinned: map[int32]int{0: 3}, capacity: cap8, ready: true, draining: &one, idleFor: drainIdle},
+			1, nil,
+		},
+		{
+			"the minimum holds",
+			scaleInput{current: 1, min: 1, max: 4, pinned: map[int32]int{}, capacity: cap8, ready: true},
+			1, nil,
+		},
+		{
+			"a minimum of zero drains the last engine of an idle client",
+			scaleInput{current: 1, min: 0, max: 4, pinned: map[int32]int{}, capacity: cap8, ready: true},
+			1, &zero,
+		},
+		{
+			"and removes it",
+			scaleInput{current: 1, min: 0, max: 4, pinned: map[int32]int{}, capacity: cap8, ready: true, draining: &zero, idleFor: time.Hour},
+			0, nil,
+		},
+		{
+			"a waiter starts the first engine of a client at none",
+			scaleInput{current: 0, min: 0, max: 4, waiting: 1, pinned: map[int32]int{}, capacity: cap8, ready: true},
+			1, nil,
+		},
+		{
+			"a count outside the bounds is brought inside them",
+			scaleInput{current: 5, min: 1, max: 3, pinned: map[int32]int{}, capacity: cap8, ready: true},
+			3, nil,
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			got, draining := scale(tc.in)

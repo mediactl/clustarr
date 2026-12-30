@@ -84,8 +84,10 @@ func newQueryRig(t *testing.T) *queryRig {
 	require.NoError(t, catalogv1.AddToScheme(scheme))
 	reg := &libindex.Registry{}
 	reg.Register(issueKind, "shelf", 1, shelf)
-	r := &queryRig{t: t, store: st, sch: st.Schemas().For(issueKind), cache: bytecache.New(1 << 20),
-		indexer: &libindex.Indexer{Store: st, Scheme: scheme, Registry: reg, Poll: 20 * time.Millisecond}}
+	r := &queryRig{
+		t: t, store: st, sch: st.Schemas().For(issueKind), cache: bytecache.New(1 << 20),
+		indexer: &libindex.Indexer{Store: st, Scheme: scheme, Registry: reg, Poll: 20 * time.Millisecond},
+	}
 	q := &library.Query{
 		Bytes: r.cache,
 		Index: func(gvk schema.GroupVersionKind, name string) (func(client.Object) []string, bool) {
@@ -384,7 +386,8 @@ func TestAWokenPassReadsItsChange(t *testing.T) {
 	cache.Arm("Issue") // its follower lags: no invalidator runs
 	inner := fake.NewClientBuilder().WithScheme(scheme).Build()
 	c := readwrite.NewClient(inner, st, true, "clustarr")
-	c.WithQuery(&library.Query{Bytes: cache,
+	c.WithQuery(&library.Query{
+		Bytes: cache,
 		Index: func(gvk schema.GroupVersionKind, name string) (func(client.Object) []string, bool) {
 			fn, ok := reg.Registered(gvk)[name]
 			return fn, ok

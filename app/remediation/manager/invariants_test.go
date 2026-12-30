@@ -29,7 +29,9 @@ import (
 // TestTheLoopsInvariantsAreTheStores (C4): every reason the loop's closed
 // list runs is one the store answers, by the same name.
 func TestTheLoopsInvariantsAreTheStores(t *testing.T) {
-	store := []string{readwrite.InvariantIndexOrphan, readwrite.InvariantProgressOrphan, readwrite.InvariantOwedOrphan,
-		readwrite.InvariantMediaRefDangling, readwrite.InvariantDuplicatePath, readwrite.InvariantIndexStale, readwrite.InvariantProgressMissing}
+	store := []string{
+		readwrite.InvariantIndexOrphan, readwrite.InvariantProgressOrphan, readwrite.InvariantOwedOrphan,
+		readwrite.InvariantMediaRefDangling, readwrite.InvariantDuplicatePath, readwrite.InvariantIndexStale, readwrite.InvariantProgressMissing,
+	}
 	assert.ElementsMatch(t, store, remediation.InvariantReasons())
 }

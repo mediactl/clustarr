@@ -114,8 +114,10 @@ func newListingHarness(t *testing.T, prov *batchingProvider, docs pkgmetadata.Ca
 	stop, err := metadata.ServeRPC(h.bus, reg, docs, listings)
 	require.NoError(t, err)
 	t.Cleanup(stop)
-	return listingHarness{recordHarness: h, prov: prov, listings: listings, clock: clock,
-		group: borderWars().IDs[pkgmetadata.KeyMBReleaseGroup]}
+	return listingHarness{
+		recordHarness: h, prov: prov, listings: listings, clock: clock,
+		group: borderWars().IDs[pkgmetadata.KeyMBReleaseGroup],
+	}
 }
 
 // ask is an Album's track-listing request for group, naming artist ("" for
@@ -183,8 +185,10 @@ func TestAListingOutlivesTheRefreshsDocument(t *testing.T) {
 		Spec:       catalogv1alpha1.AlbumSpec{ArtistRef: "berner", ReleaseGroupID: borderWars().IDs[pkgmetadata.KeyMBReleaseGroup]},
 	}
 	c := fake.NewClientBuilder().WithScheme(k8s.MustNewScheme()).WithObjects(alb).WithStatusSubresource(alb).Build()
-	handler := &metadata.Handler{Client: c, Reader: c, Cache: docs, Listings: listings, Records: h.records,
-		Extended: h.bus.KV(events.BucketMetadataExtended), Registry: reg}
+	handler := &metadata.Handler{
+		Client: c, Reader: c, Cache: docs, Listings: listings, Records: h.records,
+		Extended: h.bus.KV(events.BucketMetadataExtended), Registry: reg,
+	}
 	lh := listingHarness{recordHarness: h, prov: prov, listings: listings, clock: clock, group: alb.Spec.ReleaseGroupID}
 
 	h.handle(t, handler, commonv1.MediaKindAlbum, "nv", "border-wars")

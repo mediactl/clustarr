@@ -230,25 +230,34 @@ func TestTheDataServicesPagesUseTheirTypedIndexes(t *testing.T) {
 	parent := func(path, v string) fields.Selector { return fields.OneTermEqualSelector(path, v) }
 	pages := map[string]page{
 		"album of an artist": {"Album", "album_t_artist_release", library.RowQuery{
-			Fields: parent("spec.artistRef", "artist7"), OrderBy: []library.RowOrder{{Path: "status.metadata.releaseDate"}}, Limit: 50}},
+			Fields: parent("spec.artistRef", "artist7"), OrderBy: []library.RowOrder{{Path: "status.metadata.releaseDate"}}, Limit: 50,
+		}},
 		"books by title": {"Book", "book_t_title_page", library.RowQuery{
-			OrderBy: []library.RowOrder{{Path: "status.metadata.title"}}, Limit: 50}},
+			OrderBy: []library.RowOrder{{Path: "status.metadata.title"}}, Limit: 50,
+		}},
 		"audiobooks by title": {"Audiobook", "audiobook_t_title_page", library.RowQuery{
-			OrderBy: []library.RowOrder{{Path: "status.metadata.title"}}, Limit: 50}},
+			OrderBy: []library.RowOrder{{Path: "status.metadata.title"}}, Limit: 50,
+		}},
 		"issues of a comic": {"Issue", "issue_t_comic_number", library.RowQuery{
-			Fields: parent("spec.comicRef", "comic7"), OrderBy: []library.RowOrder{{Path: "spec.calculatedNumberCentis", Numeric: true}}, Limit: 50}},
+			Fields: parent("spec.comicRef", "comic7"), OrderBy: []library.RowOrder{{Path: "spec.calculatedNumberCentis", Numeric: true}}, Limit: 50,
+		}},
 		"episodes of a series": {"Episode", "episode_t_series_order", library.RowQuery{
 			Fields:  parent("spec.seriesRef", "series7"),
-			OrderBy: []library.RowOrder{{Path: "spec.seasonNumber", Numeric: true}, {Path: "spec.episodeNumber", Numeric: true}}, Limit: 50}},
+			OrderBy: []library.RowOrder{{Path: "spec.seasonNumber", Numeric: true}, {Path: "spec.episodeNumber", Numeric: true}}, Limit: 50,
+		}},
 		"books with no author": {"Book", "book_t_author_ref", library.RowQuery{
-			Where: []library.RowMatch{{Path: "spec.authorRef", OrAbsent: true}}}},
+			Where: []library.RowMatch{{Path: "spec.authorRef", OrAbsent: true}},
+		}},
 		"books tab, ordered": {"Book", "book_t_", library.RowQuery{
 			Where:   []library.RowMatch{{Path: "spec.authorRef", OrAbsent: true}},
-			OrderBy: []library.RowOrder{{Path: "status.metadata.title"}}, Limit: 50}},
+			OrderBy: []library.RowOrder{{Path: "status.metadata.title"}}, Limit: 50,
+		}},
 		"activity transcodes": {"MediaFile", "mediafile_t_transcode_phase", library.RowQuery{
-			Where: []library.RowMatch{{Path: "status.transcode.phase", Values: []string{"Running", "Failed", "Queued"}}}}},
+			Where: []library.RowMatch{{Path: "status.transcode.phase", Values: []string{"Running", "Failed", "Queued"}}},
+		}},
 		"activity succeeded count": {"MediaFile", "mediafile_t_transcode_phase", library.RowQuery{
-			Where: []library.RowMatch{{Path: "status.transcode.phase", Values: []string{"Succeeded"}}}}},
+			Where: []library.RowMatch{{Path: "status.transcode.phase", Values: []string{"Succeeded"}}},
+		}},
 	}
 	for name, p := range pages {
 		t.Run(name, func(t *testing.T) {

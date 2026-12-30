@@ -63,8 +63,11 @@ func TestMainGoSequencesComposeAsServerSideApply(t *testing.T) {
 	inner := fake.NewClientBuilder().WithScheme(k8s.MustNewScheme()).Build()
 	c := readwrite.NewClient(inner, st, false, k8s.DefaultFieldOwner)
 	shares := [][3]string{
-		{"MediaFile", "import-worker", "main"}, {"MediaFile", "catalog", "main"}, {"MediaFile", "catalog", "status"},
-		{"Episode", "catalog-series", "main"}, {"Episode", "clustarr-ui", "main"},
+		{"MediaFile", "import-worker", "main"},
+		{"MediaFile", "catalog", "main"},
+		{"MediaFile", "catalog", "status"},
+		{"Episode", "catalog-series", "main"},
+		{"Episode", "clustarr-ui", "main"},
 	}
 	bad := func() float64 {
 		var n float64
@@ -126,8 +129,10 @@ func TestMainGoSequencesComposeAsServerSideApply(t *testing.T) {
 	status("p3", "", "hevc")
 	main(nil)
 
-	ep := &catalogv1alpha1.Episode{ObjectMeta: metav1.ObjectMeta{Name: "s01e01", Namespace: ns},
-		Spec: catalogv1alpha1.EpisodeSpec{SeriesRef: "heat-series", SeasonNumber: 1, EpisodeNumber: 1}}
+	ep := &catalogv1alpha1.Episode{
+		ObjectMeta: metav1.ObjectMeta{Name: "s01e01", Namespace: ns},
+		Spec:       catalogv1alpha1.EpisodeSpec{SeriesRef: "heat-series", SeasonNumber: 1, EpisodeNumber: 1},
+	}
 	require.NoError(t, c.Create(ctx, ep))
 	for _, w := range []struct{ manager, patch string }{
 		{"catalog-series", `{"spec":{"monitored":false}}`}, // the Series' first fan-out

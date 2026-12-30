@@ -341,8 +341,13 @@ func (g *writeGen) matching(pattern string) string {
 		{strings.Repeat("a", 64), strings.Repeat("b", 64)},
 		{strings.Repeat("a", 32), strings.Repeat("b", 32)},
 		{"0b7f6a2e-8f4c-4d1e-9a57-2c1d3e4f5a6b", "1b7f6a2e-8f4c-4d1e-9a57-2c1d3e4f5a6b"},
-		{"a", "b"}, {"a-1", "b-2"}, {"1", "2"}, {"tt0000001", "tt0000002"},
-		{"en", "fr"}, {"eng", "fra"}, {"A", "B"},
+		{"a", "b"},
+		{"a-1", "b-2"},
+		{"1", "2"},
+		{"tt0000001", "tt0000002"},
+		{"en", "fr"},
+		{"eng", "fra"},
+		{"A", "B"},
 	}
 	for _, sh := range shapes {
 		v := sh[g.rng.IntN(len(sh))]

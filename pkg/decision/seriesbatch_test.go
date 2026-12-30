@@ -142,11 +142,16 @@ func lupinScene() ([]decision.SceneMapping, []decision.SceneSeasonName) {
 		}
 	}
 	names := []decision.SceneSeasonName{
-		{Title: "Lupin III: Part 1", Season: 1}, {Title: "Lupin III: Part 2", Season: 2},
+		{Title: "Lupin III: Part 1", Season: 1},
+		{Title: "Lupin III: Part 2", Season: 2},
 		{Title: "Lupin the Third: Part 3", Season: 3},
-		{Title: "Lupin III (2015)", Season: 4}, {Title: "Lupin the 3rd Part 4", Season: 4}, {Title: "Lupin the Third (2015)", Season: 4},
-		{Title: "Lupin III: Part 5", Season: 5}, {Title: "Lupin the 3rd Part 5", Season: 5},
-		{Title: "Lupin the Third"}, {Title: "Lupin III"},
+		{Title: "Lupin III (2015)", Season: 4},
+		{Title: "Lupin the 3rd Part 4", Season: 4},
+		{Title: "Lupin the Third (2015)", Season: 4},
+		{Title: "Lupin III: Part 5", Season: 5},
+		{Title: "Lupin the 3rd Part 5", Season: 5},
+		{Title: "Lupin the Third"},
+		{Title: "Lupin III"},
 	}
 	return rows, names
 }

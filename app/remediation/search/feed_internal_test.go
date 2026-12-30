@@ -53,8 +53,10 @@ func TestTheWantedFeedWakesWhatTheWatchDid(t *testing.T) {
 	now := time.Date(2026, 12, 2, 12, 0, 0, 0, time.UTC)
 	clock := func() time.Time { return now }
 	ep := func(phase catalogv1alpha1.EpisodePhase, monitored bool) client.Object {
-		return &catalogv1alpha1.Episode{ObjectMeta: metav1.ObjectMeta{Namespace: "media", Name: "e1"},
-			Spec: catalogv1alpha1.EpisodeSpec{SeriesRef: "show", Monitored: ptr.To(monitored)}, Status: catalogv1alpha1.EpisodeStatus{Phase: phase}}
+		return &catalogv1alpha1.Episode{
+			ObjectMeta: metav1.ObjectMeta{Namespace: "media", Name: "e1"},
+			Spec:       catalogv1alpha1.EpisodeSpec{SeriesRef: "show", Monitored: ptr.To(monitored)}, Status: catalogv1alpha1.EpisodeStatus{Phase: phase},
+		}
 	}
 	h := wantedWakes(remediation.KindEpisode, clock)
 	projs, feed := wantedFeed(remediation.KindEpisode, clock)
@@ -83,17 +85,23 @@ func TestTheWantedFeedWakesWhatTheWatchDid(t *testing.T) {
 func TestTheVolumeFeedWakesWhatTheWatchDid(t *testing.T) {
 	var issues []client.Object
 	for _, n := range []string{"1", "2"} {
-		issues = append(issues, &catalogv1alpha1.Issue{ObjectMeta: metav1.ObjectMeta{Namespace: "media", Name: "saga-" + n},
-			Spec: catalogv1alpha1.IssueSpec{ComicRef: "saga", Number: n}})
+		issues = append(issues, &catalogv1alpha1.Issue{
+			ObjectMeta: metav1.ObjectMeta{Namespace: "media", Name: "saga-" + n},
+			Spec:       catalogv1alpha1.IssueSpec{ComicRef: "saga", Number: n},
+		})
 	}
 	r := fake.NewClientBuilder().WithScheme(k8s.MustNewScheme()).
 		WithIndex(&catalogv1alpha1.Issue{}, comic.IssueByComicRefIndex, func(o client.Object) []string {
 			return []string{o.(*catalogv1alpha1.Issue).Spec.ComicRef}
 		}).WithObjects(issues...).Build()
 	volume := func(phase catalogv1alpha1.SeasonSearchPhase, observed int64) client.Object {
-		return &catalogv1alpha1.Comic{ObjectMeta: metav1.ObjectMeta{Namespace: "media", Name: "saga"},
-			Status: catalogv1alpha1.ComicStatus{ObservedGeneration: observed,
-				VolumeSearch: &catalogv1alpha1.SeasonSearchState{Seasons: []catalogv1alpha1.SeasonSearchSeason{{Number: 1, Phase: phase}}}}}
+		return &catalogv1alpha1.Comic{
+			ObjectMeta: metav1.ObjectMeta{Namespace: "media", Name: "saga"},
+			Status: catalogv1alpha1.ComicStatus{
+				ObservedGeneration: observed,
+				VolumeSearch:       &catalogv1alpha1.SeasonSearchState{Seasons: []catalogv1alpha1.SeasonSearchSeason{{Number: 1, Phase: phase}}},
+			},
+		}
 	}
 	h := volumeWakes(r)
 	projs, feed := volumeProjections(), volumeFeed(r)

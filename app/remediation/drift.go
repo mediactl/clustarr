@@ -140,8 +140,10 @@ func countAuditDrift(ctx context.Context, k Key, triggers []string, planner stri
 	}
 	since := sinceStart(at.started, at.lastPass)
 	metrics.AuditDriftTotal.WithLabelValues(string(k.Kind), planner, reason, since).Inc()
-	args := []any{"kind", k.Kind, "namespace", k.Namespace, "name", k.Name, "planner", planner, "reason", reason, "fields", fields,
-		"triggers", triggers, "sinceStart", since, "fix", driftReasons[reason]}
+	args := []any{
+		"kind", k.Kind, "namespace", k.Namespace, "name", k.Name, "planner", planner, "reason", reason, "fields", fields,
+		"triggers", triggers, "sinceStart", since, "fix", driftReasons[reason],
+	}
 	if !at.started.IsZero() {
 		// The miss's cost: how long the key waited after the start for the
 		// audit to reach it.

@@ -83,8 +83,10 @@ func TestAnAuditPassChecksTheObjectsIndexRows(t *testing.T) {
 		require.NoError(t, err)
 		_, err = st.DB().ExecContext(ctx, `DELETE FROM library.issue_ix; DELETE FROM library.issue_ixv`)
 		require.NoError(t, err)
-		require.NoError(t, st.PutIndex(ctx, sch, term.Epoch, []library.IndexRow{{Namespace: "media", Name: "saga-1", Version: at,
-			Values: map[string][]string{"comic": {"saga"}, "monitored": {"true"}}}}, nil, at))
+		require.NoError(t, st.PutIndex(ctx, sch, term.Epoch, []library.IndexRow{{
+			Namespace: "media", Name: "saga-1", Version: at,
+			Values: map[string][]string{"comic": {"saga"}, "monitored": {"true"}},
+		}}, nil, at))
 	}
 	check := StoreIndexCheck(st, reg, k8s.MustNewScheme())
 	c0, m0 := driftCount(t, "Issue", "comic"), driftCount(t, "Issue", "monitored")

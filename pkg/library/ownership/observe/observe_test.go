@@ -180,8 +180,10 @@ func TestARetiredWritersKeyIsNoViolationOfAnother(t *testing.T) {
 			value(t, metrics.LibraryOwnershipDivergences.WithLabelValues("MediaFile", "catalog", "main"))
 	}
 	before := bad()
-	_, err := st.Apply(ctx, mediaFileApply(map[string]any{"path": "/a.mkv", "sizeBytes": int64(1), "modTime": "2026-12-01T00:00:00Z",
-		"mediaRef": map[string]any{"kind": "movie", "name": "heat"}}), "import-worker", false, true)
+	_, err := st.Apply(ctx, mediaFileApply(map[string]any{
+		"path": "/a.mkv", "sizeBytes": int64(1), "modTime": "2026-12-01T00:00:00Z",
+		"mediaRef": map[string]any{"kind": "movie", "name": "heat"},
+	}), "import-worker", false, true)
 	require.NoError(t, err)
 	_, err = st.Patch(ctx, sch, "media", "heat", []byte(`{"metadata":{"annotations":{"transcode.clustarr.io/retry":"n1"}}}`), "kubectl-annotate", false)
 	require.NoError(t, err)

@@ -49,8 +49,10 @@ func TestManagerCacheOptions(t *testing.T) {
 	for _, obj := range opts.Client.Cache.DisableFor {
 		disabled = append(disabled, fmt.Sprintf("%T", obj))
 	}
-	assert.ElementsMatch(t, []string{"*v1.Secret", "*v1.ConfigMap", "*v1alpha1.Album", "*v1alpha1.Audiobook", "*v1alpha1.Book",
-		"*v1alpha1.Episode", "*v1alpha1.Issue", "*v1alpha1.MediaFile"}, disabled,
+	assert.ElementsMatch(t, []string{
+		"*v1.Secret", "*v1.ConfigMap", "*v1alpha1.Album", "*v1alpha1.Audiobook", "*v1alpha1.Book",
+		"*v1alpha1.Episode", "*v1alpha1.Issue", "*v1alpha1.MediaFile",
+	}, disabled,
 		"the library kinds are never read from the cache (the ADR-0025 batch, E5)")
 
 	// The transcode Jobs by their label, and the livetv Service's

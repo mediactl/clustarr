@@ -61,11 +61,15 @@ func newStoreReap(t *testing.T) *storeReap {
 	fx.ctx = t.Context()
 	st := librarytest.Start(t).Store(t, nil)
 	c := readwrite.NewClient(fake.NewClientBuilder().WithScheme(k8s.MustNewScheme()).Build(), st, false, string(k8s.DefaultFieldOwner))
-	al := &catalogv1alpha1.Album{ObjectMeta: metav1.ObjectMeta{Namespace: "music", Name: "ok-computer"},
-		Spec: catalogv1alpha1.AlbumSpec{ArtistRef: "radiohead", Monitored: ptr.To(true)}}
+	al := &catalogv1alpha1.Album{
+		ObjectMeta: metav1.ObjectMeta{Namespace: "music", Name: "ok-computer"},
+		Spec:       catalogv1alpha1.AlbumSpec{ArtistRef: "radiohead", Monitored: ptr.To(true)},
+	}
 	require.NoError(t, c.Create(fx.ctx, al))
-	r := &storeReap{reapFixture: fx, st: st, sch: st.Schemas().For(catalogv1alpha1.GroupVersion.WithKind("Album")), c: c,
-		positions: &readwrite.Progress{DB: st.DB()}, uid: al.UID}
+	r := &storeReap{
+		reapFixture: fx, st: st, sch: st.Schemas().For(catalogv1alpha1.GroupVersion.WithKind("Album")), c: c,
+		positions: &readwrite.Progress{DB: st.DB()}, uid: al.UID,
+	}
 	for _, v := range []string{events.ArtworkVariantOriginal, events.ArtworkVariantCompact} {
 		r.objects = append(r.objects, fx.put(t, commonv1.MediaKindAlbum, al.UID, "poster", v))
 	}
@@ -164,8 +168,10 @@ func TestADeleteInItsGraceSurvivesARestart(t *testing.T) {
 		10*time.Second, 10*time.Millisecond)
 	seq := r.deleteAlbum(t)
 	// Another write moves the feed's cursor past the delete.
-	require.NoError(t, r.c.Create(r.ctx, &catalogv1alpha1.Album{ObjectMeta: metav1.ObjectMeta{Namespace: "music", Name: "kid-a"},
-		Spec: catalogv1alpha1.AlbumSpec{ArtistRef: "radiohead", Monitored: ptr.To(true)}}))
+	require.NoError(t, r.c.Create(r.ctx, &catalogv1alpha1.Album{
+		ObjectMeta: metav1.ObjectMeta{Namespace: "music", Name: "kid-a"},
+		Spec:       catalogv1alpha1.AlbumSpec{ArtistRef: "radiohead", Monitored: ptr.To(true)},
+	}))
 	// Record after record, well inside the grace, while the follow reads
 	// past the delete: the position never passes it.
 	require.Never(t, func() bool {

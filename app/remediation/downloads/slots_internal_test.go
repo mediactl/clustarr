@@ -151,11 +151,13 @@ func TestSlotsAfterWakesTheNextWaitersAndTheClient(t *testing.T) {
 	late := lifecycle.Client{Name: "sab", Protocol: commonv1.ProtocolUsenet, Enabled: true, Replicas: 1, LateBinding: true, MaxActive: 2}
 	ow := owner{ref: schema.ItemRef{Kind: "Movie", Ref: schema.Ref{Namespace: "media", Name: "heat"}}}
 
-	v := &lifecycle.View{Now: now, Clients: []lifecycle.Client{late}, Intents: lifecycle.ParseIntents(nil),
+	v := &lifecycle.View{
+		Now: now, Clients: []lifecycle.Client{late}, Intents: lifecycle.ParseIntents(nil),
 		Stored: []catalogv1alpha1.DownloadEntry{
 			slotEntry("held", "sab", "sab-0", commonv1.DownloadPhaseDownloading, now),
 			slotEntry("pend", "sab", "", pending, now.Add(-time.Minute)),
-		}}
+		},
+	}
 	done := slotEntry("held", "sab", "sab-0", commonv1.DownloadPhaseCompleted, now)
 	plan := lifecycle.Plan{Entries: []catalogv1alpha1.DownloadEntry{
 		done,

@@ -38,8 +38,10 @@ var (
 )
 
 func obj(kind string, content map[string]any) *unstructured.Unstructured {
-	o := map[string]any{"apiVersion": "catalog.clustarr.io/v1alpha1", "kind": kind,
-		"metadata": map[string]any{"name": "x", "namespace": "media"}}
+	o := map[string]any{
+		"apiVersion": "catalog.clustarr.io/v1alpha1", "kind": kind,
+		"metadata": map[string]any{"name": "x", "namespace": "media"},
+	}
 	for k, v := range content {
 		if k == "metadata" {
 			for mk, mv := range v.(map[string]any) {
@@ -72,8 +74,10 @@ func TestAnExclusiveApplyReleasesWhatItLeavesOut(t *testing.T) {
 	live := obj("Episode", map[string]any{"status": map[string]any{
 		"phase": "Wanted", "hasFile": false, "title": "Pilot", "lastSearchedAt": "2026-12-01T00:00:00Z",
 	}})
-	out, _, refused := compose(t, "Episode", live, nil, ownership.Write{Op: ownership.OpApply, Share: catalogStatus,
-		Body: obj("Episode", map[string]any{"status": map[string]any{"phase": "Missing"}}).Object})
+	out, _, refused := compose(t, "Episode", live, nil, ownership.Write{
+		Op: ownership.OpApply, Share: catalogStatus,
+		Body: obj("Episode", map[string]any{"status": map[string]any{"phase": "Missing"}}).Object,
+	})
 	assert.Empty(t, refused)
 	assert.Equal(t, map[string]any{"phase": "Missing", "title": "Pilot", "lastSearchedAt": "2026-12-01T00:00:00Z"}, out.Object["status"],
 		"hasFile, catalog's and left out, goes; the series' title and grab's time stay")
@@ -86,8 +90,10 @@ func TestAnApplyReleasesOnlyItsOwnLeavesInsideAnothersSubtree(t *testing.T) {
 	live := obj("Album", map[string]any{"status": map[string]any{
 		"phase": "Wanted", "metadata": map[string]any{"title": "OK Computer", "selectedReleaseID": "r1"},
 	}})
-	out, _, refused := compose(t, "Album", live, nil, ownership.Write{Op: ownership.OpApply, Share: catalogStatus,
-		Body: obj("Album", map[string]any{"status": map[string]any{"phase": "Wanted"}}).Object})
+	out, _, refused := compose(t, "Album", live, nil, ownership.Write{
+		Op: ownership.OpApply, Share: catalogStatus,
+		Body: obj("Album", map[string]any{"status": map[string]any{"phase": "Wanted"}}).Object,
+	})
 	assert.Empty(t, refused)
 	assert.Equal(t, map[string]any{"phase": "Wanted", "metadata": map[string]any{"title": "OK Computer"}}, out.Object["status"])
 }
@@ -101,8 +107,10 @@ func TestTwoSubresourcesOfOneManagerKeepEachOthersFields(t *testing.T) {
 		"spec":     map[string]any{"path": "/a.mkv", "sourceSizeBytes": int64(9)},
 		"status":   map[string]any{"probeHash": "p1", "conditions": []any{}},
 	})
-	out, _, refused := compose(t, "MediaFile", live, ownership.Holders{"spec.path": {importWorker}}, ownership.Write{Op: ownership.OpApply, Share: catalogStatus,
-		Body: obj("MediaFile", map[string]any{"status": map[string]any{"probeHash": "p2"}}).Object})
+	out, _, refused := compose(t, "MediaFile", live, ownership.Holders{"spec.path": {importWorker}}, ownership.Write{
+		Op: ownership.OpApply, Share: catalogStatus,
+		Body: obj("MediaFile", map[string]any{"status": map[string]any{"probeHash": "p2"}}).Object,
+	})
 	assert.Empty(t, refused)
 	assert.Equal(t, map[string]any{"probeHash": "p2"}, out.Object["status"])
 	v, ok := field(t, out, "spec", "sourceSizeBytes")
@@ -111,8 +119,10 @@ func TestTwoSubresourcesOfOneManagerKeepEachOthersFields(t *testing.T) {
 	_, ok = field(t, out, "metadata", "labels", "catalog.clustarr.io/hdr")
 	assert.True(t, ok, "and its labels")
 
-	out, _, refused = compose(t, "MediaFile", out, ownership.Holders{"spec.path": {importWorker}}, ownership.Write{Op: ownership.OpApply, Share: catalogMain,
-		Body: obj("MediaFile", map[string]any{"metadata": map[string]any{"labels": map[string]any{"catalog.clustarr.io/hdr": "true"}}}).Object})
+	out, _, refused = compose(t, "MediaFile", out, ownership.Holders{"spec.path": {importWorker}}, ownership.Write{
+		Op: ownership.OpApply, Share: catalogMain,
+		Body: obj("MediaFile", map[string]any{"metadata": map[string]any{"labels": map[string]any{"catalog.clustarr.io/hdr": "true"}}}).Object,
+	})
 	assert.Empty(t, refused)
 	assert.Equal(t, map[string]any{"probeHash": "p2"}, out.Object["status"], "the main apply keeps status")
 	_, ok = field(t, out, "spec", "sourceSizeBytes")
@@ -141,7 +151,8 @@ func TestASharedFieldFollowsItsHolders(t *testing.T) {
 	assert.Equal(t, "/b.mp4", v)
 
 	rescan := ownership.Write{Op: ownership.OpApply, Share: importWorker, Body: obj("MediaFile", map[string]any{"spec": map[string]any{
-		"path": "/b.mp4", "mediaRef": map[string]any{"kind": "Movie", "name": "heat"}}}).Object}
+		"path": "/b.mp4", "mediaRef": map[string]any{"kind": "Movie", "name": "heat"},
+	}}).Object}
 	out, h, _ = compose(t, "MediaFile", out, h, rescan)
 	assert.ElementsMatch(t, []ownership.Share{importWorker, catalogMain}, h["spec.path"], "import observes the same value and joins")
 
@@ -152,7 +163,8 @@ func TestASharedFieldFollowsItsHolders(t *testing.T) {
 	assert.Equal(t, "/b.mp4", v, "and the field stays while a holder is left")
 
 	gone := ownership.Write{Op: ownership.OpApply, Share: importWorker, Body: obj("MediaFile", map[string]any{"spec": map[string]any{
-		"mediaRef": map[string]any{"kind": "Movie", "name": "heat"}}}).Object}
+		"mediaRef": map[string]any{"kind": "Movie", "name": "heat"},
+	}}).Object}
 	out, h, _ = compose(t, "MediaFile", out, h, gone)
 	_, ok := field(t, out, "spec", "path")
 	assert.False(t, ok, "the last holder's omission clears it")
@@ -177,9 +189,12 @@ func TestAMergePatchTakesASharedFieldAlone(t *testing.T) {
 // leaves every other key.
 func TestAKeyedApplyReplacesItsPrefixesKeys(t *testing.T) {
 	live := obj("MediaFile", map[string]any{"metadata": map[string]any{"labels": map[string]any{
-		"catalog.clustarr.io/hdr": "false", "catalog.clustarr.io/kind": "movie", "mine": "x"}}})
-	out, _, refused := compose(t, "MediaFile", live, nil, ownership.Write{Op: ownership.OpApply, Share: catalogMain,
-		Body: obj("MediaFile", map[string]any{"metadata": map[string]any{"labels": map[string]any{"catalog.clustarr.io/hdr": "true"}}}).Object})
+		"catalog.clustarr.io/hdr": "false", "catalog.clustarr.io/kind": "movie", "mine": "x",
+	}}})
+	out, _, refused := compose(t, "MediaFile", live, nil, ownership.Write{
+		Op: ownership.OpApply, Share: catalogMain,
+		Body: obj("MediaFile", map[string]any{"metadata": map[string]any{"labels": map[string]any{"catalog.clustarr.io/hdr": "true"}}}).Object,
+	})
 	assert.Empty(t, refused)
 	assert.Equal(t, map[string]string{"catalog.clustarr.io/hdr": "true", "mine": "x"}, out.GetLabels())
 }
@@ -189,24 +204,33 @@ func TestAKeyedApplyReplacesItsPrefixesKeys(t *testing.T) {
 // is the person's alone.
 func TestAMergePatchOfAnnotationsNamesKeys(t *testing.T) {
 	live := obj("Album", map[string]any{"metadata": map[string]any{"annotations": map[string]any{
-		"clustarr.io/refresh-metadata": "n1", "other": "y"}}})
-	out, _, refused := compose(t, "Album", live, nil, ownership.Write{Op: ownership.OpMergePatch, Share: owner,
-		Body: map[string]any{"metadata": map[string]any{"annotations": map[string]any{"clustarr.io/refresh-metadata": nil}}}})
+		"clustarr.io/refresh-metadata": "n1", "other": "y",
+	}}})
+	out, _, refused := compose(t, "Album", live, nil, ownership.Write{
+		Op: ownership.OpMergePatch, Share: owner,
+		Body: map[string]any{"metadata": map[string]any{"annotations": map[string]any{"clustarr.io/refresh-metadata": nil}}},
+	})
 	assert.Empty(t, refused, "the default owner consumes the person's refresh")
 	assert.Equal(t, map[string]string{"other": "y"}, out.GetAnnotations())
 
-	_, _, refused = compose(t, "Album", live, nil, ownership.Write{Op: ownership.OpMergePatch, Share: owner,
-		Body: map[string]any{"metadata": map[string]any{"annotations": map[string]any{"clustarr.io/refresh-metadata": "n2"}}}})
+	_, _, refused = compose(t, "Album", live, nil, ownership.Write{
+		Op: ownership.OpMergePatch, Share: owner,
+		Body: map[string]any{"metadata": map[string]any{"annotations": map[string]any{"clustarr.io/refresh-metadata": "n2"}}},
+	})
 	require.Len(t, refused, 1, "a consumer may not set the key")
 	assert.Equal(t, "metadata.annotations[clustarr.io/refresh-metadata]", refused[0].Path)
 
 	mf := obj("MediaFile", map[string]any{"metadata": map[string]any{"annotations": map[string]any{"transcode.clustarr.io/retry": "n1"}}})
-	_, _, refused = compose(t, "MediaFile", mf, nil, ownership.Write{Op: ownership.OpMergePatch, Share: owner,
-		Body: map[string]any{"metadata": map[string]any{"annotations": map[string]any{"transcode.clustarr.io/retry": nil}}}})
+	_, _, refused = compose(t, "MediaFile", mf, nil, ownership.Write{
+		Op: ownership.OpMergePatch, Share: owner,
+		Body: map[string]any{"metadata": map[string]any{"annotations": map[string]any{"transcode.clustarr.io/retry": nil}}},
+	})
 	require.Len(t, refused, 1, "a transcode intent has no consumer: its handled nonce is recorded in status")
 
-	_, _, refused = compose(t, "MediaFile", mf, nil, ownership.Write{Op: ownership.OpMergePatch, Share: ui,
-		Body: map[string]any{"metadata": map[string]any{"annotations": map[string]any{"someone.example/new": "x"}}}})
+	_, _, refused = compose(t, "MediaFile", mf, nil, ownership.Write{
+		Op: ownership.OpMergePatch, Share: ui,
+		Body: map[string]any{"metadata": map[string]any{"annotations": map[string]any{"someone.example/new": "x"}}},
+	})
 	require.Len(t, refused, 1, "a key no rule names is refused, the ui's write included")
 }
 
@@ -256,8 +280,10 @@ func TestAnUpdateIsJudgedOnWhatItChanges(t *testing.T) {
 // composes.
 func TestAWriteOutsideItsShareIsRefusedAndTheRestComposes(t *testing.T) {
 	live := obj("Episode", map[string]any{"status": map[string]any{"phase": "Wanted", "lastSearchedAt": "a"}})
-	out, _, refused := compose(t, "Episode", live, nil, ownership.Write{Op: ownership.OpApply, Share: grabStatus,
-		Body: obj("Episode", map[string]any{"status": map[string]any{"phase": "Missing", "lastSearchedAt": "b"}}).Object})
+	out, _, refused := compose(t, "Episode", live, nil, ownership.Write{
+		Op: ownership.OpApply, Share: grabStatus,
+		Body: obj("Episode", map[string]any{"status": map[string]any{"phase": "Missing", "lastSearchedAt": "b"}}).Object,
+	})
 	require.Len(t, refused, 1)
 	assert.Equal(t, ownership.NotOwner{Kind: "Episode", Share: grabStatus, Path: "status.phase"}, refused[0])
 	assert.Equal(t, map[string]any{"phase": "Wanted", "lastSearchedAt": "b"}, out.Object["status"])
@@ -276,8 +302,10 @@ func TestComposeNeverDefaults(t *testing.T) {
 // subresource does.
 func TestAStatusWriteIgnoresTheRestOfTheObject(t *testing.T) {
 	live := obj("Episode", map[string]any{"spec": map[string]any{"monitored": true}, "status": map[string]any{"phase": "Wanted"}})
-	out, _, refused := compose(t, "Episode", live, nil, ownership.Write{Op: ownership.OpApply, Share: catalogStatus,
-		Body: obj("Episode", map[string]any{"spec": map[string]any{"monitored": false}, "status": map[string]any{"phase": "Missing"}}).Object})
+	out, _, refused := compose(t, "Episode", live, nil, ownership.Write{
+		Op: ownership.OpApply, Share: catalogStatus,
+		Body: obj("Episode", map[string]any{"spec": map[string]any{"monitored": false}, "status": map[string]any{"phase": "Missing"}}).Object,
+	})
 	assert.Empty(t, refused)
 	v, _ := field(t, out, "spec", "monitored")
 	assert.Equal(t, true, v)

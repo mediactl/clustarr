@@ -156,8 +156,10 @@ func TestAChangedIndexRebuildsAloneWhileTheOthersKeepTheirRows(t *testing.T) {
 	term, err := st.IndexStart(ctx, sch)
 	require.NoError(t, err)
 	require.NoError(t, st.ResetIndexes(ctx, sch, term.Epoch, map[string]int{"kept": 1, "changed": 1, "dropped": 1}, nil))
-	require.NoError(t, st.PutIndex(ctx, sch, term.Epoch, []library.IndexRow{{Namespace: "media", Name: "x", Version: 3,
-		Values: map[string][]string{"kept": {"k"}, "changed": {"c"}, "dropped": {"d"}}}}, nil, 3))
+	require.NoError(t, st.PutIndex(ctx, sch, term.Epoch, []library.IndexRow{{
+		Namespace: "media", Name: "x", Version: 3,
+		Values: map[string][]string{"kept": {"k"}, "changed": {"c"}, "dropped": {"d"}},
+	}}, nil, 3))
 	require.NoError(t, st.IndexesBuilt(ctx, sch, term.Epoch, []string{"kept", "changed", "dropped"}))
 
 	require.NoError(t, st.ResetIndexes(ctx, sch, term.Epoch, map[string]int{"changed": 2}, []string{"dropped"}))
@@ -168,8 +170,10 @@ func TestAChangedIndexRebuildsAloneWhileTheOthersKeepTheirRows(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, map[string]library.IndexVersion{"kept": {Version: 1}, "changed": {Version: 2, Rebuilding: true}}, versions)
 
-	require.NoError(t, st.PutIndex(ctx, sch, term.Epoch, []library.IndexRow{{Namespace: "media", Name: "x", Version: 3,
-		Values: map[string][]string{"changed": {"c2"}}}}, []string{"changed"}, 0))
+	require.NoError(t, st.PutIndex(ctx, sch, term.Epoch, []library.IndexRow{{
+		Namespace: "media", Name: "x", Version: 3,
+		Values: map[string][]string{"changed": {"c2"}},
+	}}, []string{"changed"}, 0))
 	assert.Len(t, indexKeys(t, st, sch, "kept", "k"), 1, "a rebuild writes only its own index's rows")
 	assert.Len(t, indexKeys(t, st, sch, "changed", "c2"), 1)
 	indexed, _, err := st.IndexState(ctx, sch)

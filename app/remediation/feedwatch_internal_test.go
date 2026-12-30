@@ -76,8 +76,10 @@ type transition struct {
 // informer's handler woke, the old parent included.
 func TestAFeedWakesWhatTheWatchDid(t *testing.T) {
 	file := func(gen int64, mutate func(*catalogv1alpha1.MediaFile)) client.Object {
-		mf := &catalogv1alpha1.MediaFile{ObjectMeta: metav1.ObjectMeta{Namespace: "media", Name: "heat-file", Generation: gen},
-			Spec: catalogv1alpha1.MediaFileSpec{MediaRef: commonv1.MediaRef{Kind: commonv1.MediaKindMovie, Name: "heat"}, Path: "/m/heat.mkv"}}
+		mf := &catalogv1alpha1.MediaFile{
+			ObjectMeta: metav1.ObjectMeta{Namespace: "media", Name: "heat-file", Generation: gen},
+			Spec:       catalogv1alpha1.MediaFileSpec{MediaRef: commonv1.MediaRef{Kind: commonv1.MediaKindMovie, Name: "heat"}, Path: "/m/heat.mkv"},
+		}
 		if mutate != nil {
 			mutate(mf)
 		}
@@ -134,8 +136,10 @@ func TestAFeedWakesWhatTheWatchDid(t *testing.T) {
 		pr, _ := k8s.ProjectorOf([]predicate.Predicate{tier})
 		projs, feed := mapFeed("own/Episode", h, pr)
 		ep := func(series, tier, other string) client.Object {
-			return &catalogv1alpha1.Episode{ObjectMeta: metav1.ObjectMeta{Namespace: "media", Name: "e1",
-				Labels: map[string]string{"series": series, "tier": tier, "other": other}}}
+			return &catalogv1alpha1.Episode{ObjectMeta: metav1.ObjectMeta{
+				Namespace: "media", Name: "e1",
+				Labels: map[string]string{"series": series, "tier": tier, "other": other},
+			}}
 		}
 		for _, tc := range []transition{
 			{"created", watch.Added, nil, ep("show", "a", "")},
@@ -178,8 +182,10 @@ func TestAFeedWakesWhatTheWatchDid(t *testing.T) {
 // update that moved the value wakes the map's keys.
 func TestAnUpdatesOnlyWatchWakesNothingForACreateOrADelete(t *testing.T) {
 	series := func(profile string, labels map[string]string) client.Object {
-		return &catalogv1alpha1.Series{ObjectMeta: metav1.ObjectMeta{Namespace: "tv", Name: "show", Labels: labels},
-			Spec: catalogv1alpha1.SeriesSpec{QualityProfileRef: profile}}
+		return &catalogv1alpha1.Series{
+			ObjectMeta: metav1.ObjectMeta{Namespace: "tv", Name: "show", Labels: labels},
+			Spec:       catalogv1alpha1.SeriesSpec{QualityProfileRef: profile},
+		}
 	}
 	mapper := newMapHandler(func(_ context.Context, o client.Object) []Key {
 		return []Key{{Kind: KindEpisode, Namespace: o.GetNamespace(), Name: o.GetName() + "-s01e01"}}

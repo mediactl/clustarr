@@ -87,7 +87,8 @@ func TestTheFiveKindsPagesUseTheirTypedIndexes(t *testing.T) {
 		"movies in a phase": {"Movie", "movie_t_phase", library.RowQuery{Where: []library.RowMatch{{Path: "status.phase", Values: []string{"Wanted"}}}}},
 		"movies of a root":  {"Movie", "movie_t_root_folder_ref", library.RowQuery{Where: []library.RowMatch{{Path: "spec.rootFolderRef", Values: []string{"r1"}}}}},
 		"movies of a profile": {"Movie", "movie_t_quality_profile_ref", library.RowQuery{
-			Where: []library.RowMatch{{Path: "spec.qualityProfileRef", Values: []string{"q1"}}}}},
+			Where: []library.RowMatch{{Path: "spec.qualityProfileRef", Values: []string{"q1"}}},
+		}},
 		"movie by tmdb id":     {"Movie", "movie_sel_", library.RowQuery{Fields: sel("spec.tmdbID", "77")}},
 		"movie downloading":    {"Movie", "movie_t_download_phase", library.RowQuery{Fields: sel("status.downloadPhase", "Downloading")}},
 		"series by title":      {"Series", "series_t_sort_page", library.RowQuery{OrderBy: []library.RowOrder{{Path: "status.metadata.sortTitle"}}, Limit: 50}},

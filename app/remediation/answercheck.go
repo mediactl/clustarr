@@ -119,9 +119,11 @@ func (w *wakeTable) checkAnswer(ctx context.Context, k Key, info *passInfo, trig
 		metrics.RemediationAnswerChecksTotal.WithLabelValues(bucket, "taken").Inc()
 	case took:
 		metrics.RemediationAnswerChecksTotal.WithLabelValues(bucket, "stalled").Inc()
-		args := []any{"kind", string(k.Kind), "namespace", k.Namespace, "name", k.Name, "source", c.source,
+		args := []any{
+			"kind", string(k.Kind), "namespace", k.Namespace, "name", k.Name, "source", c.source,
 			"answeredAt", c.at.UTC().Format(time.RFC3339), "waited", now.Sub(c.at).Round(time.Second).String(),
-			"fields", strings.Join(info.fields, " ")}
+			"fields", strings.Join(info.fields, " "),
+		}
 		for i, p := range c.trail {
 			args = append(args, "pass"+strconv.Itoa(i), p.String(c.at))
 		}

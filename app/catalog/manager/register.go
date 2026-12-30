@@ -361,8 +361,10 @@ func registerControllers(mgr ctrl.Manager, bus events.Bus, o Options) error {
 	// first start's whole sweep reads mfindex.UID, which the remediation
 	// step registers in this same manager.
 	if o.Library != nil {
-		sweeper := &segmentplan.Sweeper{KV: bus.KV(events.BucketSegments), Reader: c,
-			Library: o.Library, Positions: &readwrite.Progress{DB: o.Library.DB()}}
+		sweeper := &segmentplan.Sweeper{
+			KV: bus.KV(events.BucketSegments), Reader: c,
+			Library: o.Library, Positions: &readwrite.Progress{DB: o.Library.DB()},
+		}
 		if err := mgr.Add(k8s.LeaderOnly(sweeper.Run)); err != nil {
 			return fmt.Errorf("catalog: segments sweeper: %w", err)
 		}

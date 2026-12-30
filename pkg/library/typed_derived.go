@@ -123,24 +123,38 @@ const sqlTranscodeSince = `CASE WHEN jsonb_typeof(status #> '{transcode}') = 'ob
 var derivedColumns = map[string]func(extreme string) []DerivedColumn{
 	"MediaFile": func(extreme string) []DerivedColumn {
 		return []DerivedColumn{
-			{Name: "probed", Path: "derived.probed", Type: TypeBoolean, Index: IndexNone,
-				Reads: []string{"status.probeHash"}, Expr: sqlProbed},
-			{Name: "markers_state", Path: "derived.markersState", Type: TypeText, Index: IndexBtree,
+			{
+				Name: "probed", Path: "derived.probed", Type: TypeBoolean, Index: IndexNone,
+				Reads: []string{"status.probeHash"}, Expr: sqlProbed,
+			},
+			{
+				Name: "markers_state", Path: "derived.markersState", Type: TypeText, Index: IndexBtree,
 				Reads: []string{"status.probeHash", "spec.mediaRef.kind", "status.markers", "status.markers.segments", "status.markers.result", "status.markers.analysis.result"},
-				Expr:  sqlMarkersState},
-			{Name: "markers_since", Path: "derived.markersSince", Type: TypeText, Index: IndexNone,
+				Expr:  sqlMarkersState,
+			},
+			{
+				Name: "markers_since", Path: "derived.markersSince", Type: TypeText, Index: IndexNone,
 				Reads: []string{"status.probeHash", "spec.mediaRef.kind", "status.markers", "status.markers.fetchedAt", "status.markers.analysis.analyzedAt", "metadata.creationTimestamp"},
-				Expr:  sqlMarkersSince},
-			{Name: "subtitles_list", Path: "derived.subtitlesList", Type: TypeText, Index: IndexBtree,
+				Expr:  sqlMarkersSince,
+			},
+			{
+				Name: "subtitles_list", Path: "derived.subtitlesList", Type: TypeText, Index: IndexBtree,
 				Reads: []string{"status.subtitles", "status.subtitles.phase", "status.subtitles.items.state"},
-				Expr:  sqlSubtitlesList},
-			{Name: "subtitles_since", Path: "derived.subtitlesSince", Type: TypeText, Index: IndexNone,
-				Reads: []string{"status.subtitles.phase", "status.subtitles.items.state", "status.subtitles.items.attempts.latest",
-					"status.subtitles.items.nextSearchAt", "status.subtitles.items.downloadedAt", "status.subtitles.items.dispatch.dispatchedAt", "metadata.creationTimestamp"},
-				Expr: sqlSubtitlesSince(extreme)},
-			{Name: "transcode_since", Path: "derived.transcodeSince", Type: TypeText, Index: IndexNone,
+				Expr:  sqlSubtitlesList,
+			},
+			{
+				Name: "subtitles_since", Path: "derived.subtitlesSince", Type: TypeText, Index: IndexNone,
+				Reads: []string{
+					"status.subtitles.phase", "status.subtitles.items.state", "status.subtitles.items.attempts.latest",
+					"status.subtitles.items.nextSearchAt", "status.subtitles.items.downloadedAt", "status.subtitles.items.dispatch.dispatchedAt", "metadata.creationTimestamp",
+				},
+				Expr: sqlSubtitlesSince(extreme),
+			},
+			{
+				Name: "transcode_since", Path: "derived.transcodeSince", Type: TypeText, Index: IndexNone,
 				Reads: []string{"status.transcode", "status.transcode.phase", "status.transcode.startedAt", "status.transcode.plannedAt", "status.transcode.finishedAt"},
-				Expr:  sqlTranscodeSince},
+				Expr:  sqlTranscodeSince,
+			},
 		}
 	},
 }

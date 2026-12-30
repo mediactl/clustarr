@@ -128,8 +128,10 @@ func New(o Options) (*View, error) {
 	}
 	v := &View{o: o, kinds: map[schema.GroupVersionKind]*kind{}}
 	for _, sch := range o.Store.Schemas().Sorted() {
-		v.kinds[sch.GVK] = &kind{sch: sch, gvk: sch.GVK, extract: map[string]client.IndexerFunc{}, synced: make(chan struct{}),
-			objs: map[types.NamespacedName]held{}, ix: map[string]map[string]map[types.NamespacedName]struct{}{}}
+		v.kinds[sch.GVK] = &kind{
+			sch: sch, gvk: sch.GVK, extract: map[string]client.IndexerFunc{}, synced: make(chan struct{}),
+			objs: map[types.NamespacedName]held{}, ix: map[string]map[string]map[types.NamespacedName]struct{}{},
+		}
 	}
 	for _, ix := range o.Indexes {
 		gvk, err := apiutil.GVKForObject(ix.Object, o.Scheme)

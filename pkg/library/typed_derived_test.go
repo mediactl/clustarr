@@ -252,8 +252,10 @@ func TestDerivedColumnsAreWhatPkgDataActivityDerives(t *testing.T) {
 		}
 	}
 	// The seed reaches every list: a rule left unexercised would pass vacuously.
-	for _, b := range []string{"markers/pending", "markers/found", "markers/none", "markers/error", "subtitles/searching",
-		"subtitles/failed", "subtitles/wanted", "subtitles/satisfied", "transcode/listed"} {
+	for _, b := range []string{
+		"markers/pending", "markers/found", "markers/none", "markers/error", "subtitles/searching",
+		"subtitles/failed", "subtitles/wanted", "subtitles/satisfied", "transcode/listed",
+	} {
 		assert.Greater(t, branches[b], 20, b)
 	}
 }
