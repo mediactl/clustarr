@@ -269,8 +269,19 @@ data service and the ui in process) over three libraries: listed second
 declaration for everyone (Anime, the fallback title).
 
 **Order of a roll.** The CRD first (server-side apply refuses a status
-field the schema does not declare), then cluster-plex, then the layouts'
-entry; the ui and the manager's data service in any order after the CRD.
-An older cluster-plex skips the entry with `InvalidEntry` and applies the
-rest; an older ui shows the entry as a row without a name.
+field the schema does not declare), then cluster-plex and the ui with the
+manager's data service in either order, and the layouts' entry last. An
+older cluster-plex skips the entry with `InvalidEntry` and applies the
+rest. An older ui and data service do not know the field: they show the
+entry as a row without a name, and any edit of that layout from the Hubs or
+Collections page writes the entry back without it, which the CRD refuses.
+So no layout takes the entry before the ui and manager are rolled.
+
+**On talos (2026-12-30).** The CRD is applied (03:50Z); both commits are
+pushed; nothing is rolled and no layout holds the entry. A read-only run of
+cluster-plex's new sync over talos's layouts, collections and Plex's hub
+lists, its writes kept in memory, made no write with the layouts as they
+are and 8, 7 and 8 moves (order only) with the entry second in Movies, TV
+Shows and Anime. `docs/claude/status.md` has what the two rolls carry
+besides this.
 

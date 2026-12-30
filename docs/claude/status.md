@@ -1461,7 +1461,8 @@ next apply. A server dry run of that patch was admitted for the four and
 changed no declared field; `terraform validate` passes.
 
 **A library's recommended collections are one hub in its layout
-(2026-12-30, built; not pushed, not on talos).** Owner: "Can we manage the
+(2026-12-30, built and pushed; the CRD on talos, nothing rolled, no layout
+patched).** Owner: "Can we manage the
 position on home for *all* recommended and apply to each collection instead
 of adding entries for each generated recommended collection?", then "Go
 ahead with the new field as well as the recommended placement for
@@ -1474,18 +1475,39 @@ page ("Recommended Movies", "Recommended Shows", "Recommended Anime"); a
 collection's title in Plex is unchanged. Records: the hub-layouts design's
 §6, cluster-plex's hub-layout design §8, `docs/claude/ui.md`. Commits:
 clustarr "PlexHubLayout: the entry `recommended: true`", cluster-plex
-`3f6094d` (local). Proven: the three CEL rules on an envtest API server
+`3f6094d`, both pushed at 03:51Z. Proven: the three CEL rules on an envtest API server
 (`TestPlexHubLayoutEntryCEL`), the Hubs page in headless Chromium on the
 preview rig (one row a library, the sheet, a move writing one entry),
-cluster-plex's placement against its fake PMS. **Not proven: a real Plex.**
-The kind rig runs no cluster-plex and hub writes need a claimed server, so
-the first real moves are talos's. Owed for talos, in this order: the CRD by
-hand, cluster-plex (a restart of the three Plex pods; main also holds the
-managed-accounts session's unrolled `d9a1110` and `b46bdbb`, which the owner
-has not approved), the ui and the manager's data service, then
-`{recommended: true}` second, after Recently Added, in the `movies`,
-`tv-shows` and `anime` layouts. Those three layouts are kubectl-made and not
-in Terraform.
+cluster-plex's placement against its fake PMS. **Not proven: a write to a
+real Plex.** The kind rig runs no cluster-plex and hub writes need a claimed
+server, so the first real moves are talos's. The nearest thing, read-only:
+`3f6094d`'s hub sync run against talos's own layouts, collections and Plex's
+hub lists with every write kept in memory (03:55Z). With the layouts as
+they are it writes nothing in sections 3, 4 and 36 and marks 8, 7 and 8
+hubs in status, so the image alone moves nothing; with the entry second it
+makes 8, 7 and 8 moves, order only, no visibility write, and the
+recommender's hubs stand at places 1 to 8 (1 to 7 for TV Shows) in one
+block after Recently Added. **On talos:** the PlexHubLayout CRD was applied
+by hand at 03:50Z (raw base, `clustarr-deploy`, `--force-conflicts` for
+`.spec.versions`; generation 2, the three layouts still Synced), and a
+server dry run admits the entry second in each layout and refuses one with
+`home: true`. **Owed, and waiting on the owner's word because neither roll
+is this work alone:** (1) cluster-plex `3f6094d`: a restart of the three
+Plex pods, which cuts streams, and main also holds the managed-accounts
+session's `d9a1110` and `b46bdbb` (the content-rating filter of the cloud
+search), which the owner has not approved; that session's order is Plex
+pods by `kubectl set image sts/plex`, then the HelmChartProxy patch, then
+its re-add of `plex.discoverSearch` to `plex-config`. (2) clustarr's ui and
+manager (the data service) at `sha-db7a746` or later: the head also carries
+the libgen change (`fb04a7407`, which needs the Indexer CRD on talos first;
+`kubectl diff` shows `indexers` and `iptvproviders` drifting from the tree),
+the series TMDB to TheTVDB resolver and the "a season in a day" wording.
+The ui and manager go before the layouts are patched: the old data service
+does not know the field, so an edit of a layout that holds the entry from
+the old Hubs or Collections page would write the entry back without it and
+be refused. (3) `{recommended: true}` second, after Recently Added, in the
+`movies`, `tv-shows` and `anime` layouts, which are kubectl-made and not in
+Terraform.
 
 **A member of the owner's Plex Home with no share (2026-12-29, built,
 proven on kind and live on talos).** Owner: "Determine why new managed user
