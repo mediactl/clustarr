@@ -145,6 +145,16 @@ the ones its fuzzy matching and its own tables are in, and the extensions
 its queries use (cluster-plex, pkg/plex/bootstrap). A need places only what
 is not there: a database cluster-plex made for itself keeps every schema
 and extension where it is.
+
+Its tables come with the database when cluster-plex's chart ships them as
+init SQL (from its 0.6.19: files/postgres-init-sql, rendered by that chart
+as the ConfigMap its cluster-plex.postgresInitSQL names, under the same
+switch and for the schema "plex" alone). The need then names each file, in
+the files' order, and the manager lays them into the bootstrap of a Cluster
+it makes (postInitApplicationSQLRefs); cluster-plex's first pod finds its
+schema's revision and loads nothing. An older cluster-plex chart ships
+none, and a Cluster that is already there is never given any: Plex's first
+pod loads the schema then, as it always did.
 */}}
 {{- define "clustarr.plexDatabaseDeclaration" -}}
 {{- $plex := index .Values "cluster-plex" -}}
@@ -157,6 +167,19 @@ and extension where it is.
         (dict "name" "pg_trgm" "schema" $schema)
         (dict "name" "unaccent" "schema" $schema)
         (dict "name" "fuzzystrmatch" "schema" "plex_fuzzy")) -}}
+{{- with index (.Subcharts | default dict) "cluster-plex" -}}
+{{- $scripts := .Files.Glob "files/postgres-init-sql/*.sql" -}}
+{{- if $scripts -}}
+{{- $name := include "cluster-plex.postgresInitSQL" . -}}
+{{- if $name -}}
+{{- $init := list -}}
+{{- range $path, $_ := $scripts -}}
+{{- $init = append $init (dict "configMap" $name "key" (base $path)) -}}
+{{- end -}}
+{{- $_ := set $need "init" $init -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
 {{- include "clustarr.declaration" (dict "root" . "name" (printf "%s-plex-db" .Release.Name) "component" "plex-db"
       "spec" (include "clustarr.plexDatabaseSpec" . | trim | fromYaml) "values" .Values.plexDatabase.cnpg
       "needs" (list $need)) -}}
