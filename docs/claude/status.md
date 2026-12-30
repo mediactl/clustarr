@@ -1293,7 +1293,8 @@ shares take no label exclusion); titles passed over before the fix as
 answers 500 to two requests at once (seen at each agent pod switch).
 
 **The recommender read again and seven things changed (2026-12-29, built,
-not rolled).** Owner: "Identify methods to improve the recommendation
+proven on kind for its rows and its wants, on talos since that night).**
+Owner: "Identify methods to improve the recommendation
 engine", then "Do 1 then the rest together". What was read on talos first
 (the design's §21.1): the agent had been put back on `sha-a6df63d` by Helm
 rev 892, so the token, fill and passed-over fixes above were not running;
@@ -1325,12 +1326,10 @@ places a hidden title no better than the community rating does, within
 the error; with this much history it can guard against harm and cannot
 show a gain. What is shown is that the head of each person's window reads
 as their taste.
-**The owner's to decide:** no ImportList names `spec.recommended` yet (at
-8.0 the catalog's own titles give the owner 11 wants and one other person
-19; the provider's lists beside what they love add leads to be counted on
-talos first); whether a want needs evidence (`wants.MinConfidence`) or the
-score alone as §10 says; an embedding model on llama-swap; and the roll of
-cluster-plex `e27faf4`.
+**The owner's to decide:** no ImportList names `spec.recommended` yet (the
+counts on talos are below); whether a want needs evidence
+(`wants.MinConfidence`) or the score alone as §10 says; an embedding model
+on llama-swap; and the roll of cluster-plex `e27faf4`.
 **On kind** (2026-12-29; manager, ui and the recommend agent on images
 built from a clean export of `d12ed49fd`, the test run from that export):
 `TestRecommendedRowsAreChosenForTheirPersonAlone` passes in 677 s with the
@@ -1341,9 +1340,73 @@ ImportList CRD applied from its raw base lost the `part-of` label the
 suite's gate counts CRDs by, and after a manager restart the metadata
 agent sat silent for six minutes behind two audnexus author lookups that
 another scenario's Authors left behind, so the films' metadata timed out.
-**Not proven on kind:** Something different and the wants have no kind leg
-(the model stub answers no far ask and the metadata stub lists nothing
-beside a title).
+**On kind, the wants** (2026-12-30; the manager and the recommend and
+import agents on the images of `d12ed49fd`, the test from the tree): the
+same scenario has a wants leg and passes with it in 767 s. tmdb-stub lists
+the Orbit family's last two films beside its first, which the owner played
+and the library stops short of; the settle published with the owner's
+rebuild looked both up through the metadata agent and kept them in
+`clustarr-recommend-wants` (confidence 0.68) with no model asked; and an
+ImportList naming the owner under `spec.recommended`, in the other case and
+at a bar of 7.0, had the import agent read that record and the manager make
+a Movie for each on the list's defaults, and for no other film. Against the
+tmdb-stub of before it fails on the owner's wants being empty. A rig kept
+from an earlier run holds the films' documents in `clustarr-metadata-cache`
+and in the metadata agent's memory: the keys `movie.v10.tmdb=9002*` were
+deleted and the agent restarted before the stub's new answer was read. And
+the run straight after that restart failed where one did on 2026-12-29, at
+"every film has a file and a Plex id" with 14 of 21 done: for some minutes
+after it starts the rig's metadata agent works through marker lookups to
+`api.theintrodb.org`, which the rig's `e2e-no-internet` policy leaves to
+time out one at a time (45 in the first minute). That, and not the audnexus
+lookups named above, is the likelier cause of the earlier failure too. Ten
+minutes after a restart the scenario passes.
+**Not proven on kind:** Something different has no kind leg. The model stub
+answers no far ask, and the band needs titles that share an ethos with what
+a person watched and little of its surface: a third fixture family, which
+the scenario's library does not have.
+**On talos since 2026-12-29** (Helm rev 894 on `sha-b9732a9`, one roll
+shared with the Plex Home member's fix below, the recommend agent's memory
+limit 77Mi to 128Mi in it): the manager made `clustarr-recommend-wants` and
+at 23:43:55Z published a rebuild and a settle for each of seven people.
+Five whose records are thin were given their shelves with no request to the
+model, each person's three libraries inside a second (outcome `thin`). The
+two with a record took 26 and 35 minutes for three libraries each, an ask
+four to eight minutes; one ask's exploring was ended at its token budget and
+it answered all the same, and none was cut short. The round was over in 61
+minutes and about 0.93 million tokens (the weekly rebuild of five people on
+2026-12-24 took 100 minutes). The agent was not restarted; its working set
+peaked at about 80Mi (its Go heap under 65 MiB), which the old limit would
+not have held. No row of Something different was formed, because no collection
+on talos has the five rows it starts at (`rows.FarFromRows`).
+**The wants on talos, read 2026-12-30 00:30Z.** Two people have any. At 8.0
+the owner has 24 (18 films no list has asked for, 6 series that are library
+rows already waiting for their files; the first settle, with 30 of the 40
+leads answered inside its 20 s, had 11) and one other person 36 (17 films,
+19 series already waiting); nobody else has one. So two lists at 8.0 would
+add about 35 films and no series, and the count moves with each settle. The
+highest score is 9.7. The steadied score is an order and is not held to 10:
+on kind, where five films are rated 10 and are much alike, the two wants
+stand at 13.0.
+**Found on talos after the roll, fixed in the tree and not rolled:**
+- **No series outside the library could be looked up.** A provider's list
+  names a show by its TMDB id; a series is keyed by its TheTVDB id; and no
+  resolver answered one from the other (TMDB's resolved films only,
+  TheTVDB's resolves from an IMDb id). `rpc.catalog.metadata.resolve` for a
+  series by TMDB id answered its Plex id and nothing else, so the
+  recommender's gateway refused every such series: the tools since phase 1,
+  and now the leads, which is why every series wanted is a row already
+  waiting. The TMDB client's resolver now answers a series' TheTVDB and
+  IMDb ids from `/tv/{id}/external_ids` (the test's answer is TMDB's own,
+  recorded). It serves import lists too: an item that names a show by its
+  TMDB id alone, which resolved to nothing, may now be added. On talos two
+  list items fail for want of a TheTVDB id at every sync (34 warnings in
+  the seven days before).
+- **"a season in 1 days"** on the why page and in the prompt is "a season
+  in a day".
+The why page was read in a browser against the live data service for the
+owner's shows (rows, bases, sources in words, notes, recent turns, wants);
+the season wording was its one fault.
 
 **A member of the owner's Plex Home with no share (2026-12-29, built,
 proven on kind and live on talos).** Owner: "Determine why new managed user

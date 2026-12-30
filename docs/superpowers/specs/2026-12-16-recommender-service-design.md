@@ -2489,7 +2489,8 @@ scored as a catalog title is. The owner had 1,077 leads, another person
 210.
 
 Among the catalog's own, at 8.0: 11 for the owner, 19 for one other
-person, none for the three with little history.
+person, none for the three with little history. With leads, on talos after
+the roll: §21.9.
 
 **A recommended list only adds.** A want is a title the library lacks, so
 it leaves the list by being downloaded. A sync level that removes what
@@ -2518,6 +2519,13 @@ worked out: a title at 7.996 is under a bar of 8.0.
 5. **Pools are still mostly of one title.** On the library's scale 0.35 is
    rarer than one pair in a hundred. Left as it is: a panel needs one seed,
    and the far ask reads a lone seed.
+6. **The steadied score is not held to 10.** It is an order: the community
+   rating moved by Gain x confidence x (score - 6), so a person who rates
+   what they watch 10 and has much of it alike to a title takes that title
+   past the scale (13.0 for both wants of the kind scenario; 9.7 is the
+   highest on talos). A bar is passed all the same, and the owner's has no
+   upper limit; held to 10, the titles a person is most surely for would tie
+   at the top of their window.
 
 ### 21.5 The why page
 
@@ -2585,9 +2593,20 @@ with a test that fails without the fix:
 **On kind**, 2026-12-29, on images built from the commit:
 `TestRecommendedRowsAreChosenForTheirPersonAlone` passes (677 s) with five
 plays for the person the model is asked about, one for the member and none
-for the two others, who are given the window with no request. Something
-different and the wants have no kind leg yet: the model stub answers no
-far ask, and the metadata stub lists nothing beside a title.
+for the two others, who are given the window with no request.
+
+**The wants on kind**, 2026-12-30: the scenario has a wants leg and passes
+with it (767 s). The metadata stub lists the Orbit family's last two films
+beside its first, which the owner played and the library stops short of
+(one film alone has a list, so no two share one and the likeness of the
+library's own films is what it was). The settle published with the owner's
+rebuild keeps both as wants with no model asked; an ImportList that names
+the owner under `spec.recommended`, in the other case and at the floor, has
+the import agent read the record and the manager make a Movie for each on
+the list's defaults, and for no other film. Against the stub of before it
+fails on the owner's wants being empty. Something different has no kind leg
+yet: the model stub answers no far ask, and the band needs a third family
+of films that shares an ethos with the first and little of its surface.
 
 ### 21.8 Not built
 
@@ -2601,3 +2620,46 @@ far ask, and the metadata stub lists nothing beside a title.
   (§10, §13 phase 4): the leads of §21.3 do the finding with no model.
 - **A ratings import.** Nobody but one person rates in Plex; a person who
   rates elsewhere has nothing read from there.
+
+### 21.9 On talos (2026-12-29 and 30)
+
+Rolled 2026-12-29 at Helm revision 894 on `sha-b9732a9`, with the recommend
+agent's memory limit raised from 77Mi to 128Mi. The manager made
+`clustarr-recommend-wants` and published a rebuild and a settle for each of
+seven people at 23:43:55Z.
+
+- **Thin records ask no model.** Five people's shelves, three libraries
+  each, were written inside a second with no request (outcome `thin`).
+- **A person with a record.** Two people; their three libraries took 26 and
+  35 minutes, an ask four to eight minutes. One ask's exploring was ended
+  at its token budget and it answered all the same; none was cut short.
+- **The round** of seven people was over in 61 minutes and about 0.93
+  million tokens. The weekly rebuild of five people on 2026-12-24 took 100
+  minutes.
+- **Memory.** The agent's working set peaked at about 80Mi and its Go heap
+  under 65 MiB; it was not restarted. The limit of before would not have
+  held it.
+- **Something different** was formed for nobody: no collection on talos has
+  the five rows it starts at.
+- **Wants**, read 2026-12-30 00:30Z. Two people have any. At 8.0 the owner
+  has 24 (18 films no list has asked for, 6 series already library rows
+  waiting for files) and one other person 36 (17 films, 19 series already
+  waiting). The owner's first settle had 11: 30 of the 40 leads answered
+  inside the 20 s, and the next settle found the rest cached. So the count
+  moves from one settle to the next while leads are still being learned.
+- **The why page** was read in a browser against the live data service for
+  the owner's shows and held up, but for one wording.
+
+Two things it showed wrong are fixed in the tree and not rolled:
+
+1. **No series outside the library could be looked up.** A provider's list
+   names a show by its TMDB id, a series is keyed by its TheTVDB id, and no
+   resolver answered one from the other, so the gateway of §6 refused
+   every such series: `similar_titles` and `get_titles` since phase 1, and
+   now the leads. Every series wanted on talos was a row already waiting,
+   and no new one. The TMDB client's resolver now answers a series'
+   TheTVDB and IMDb ids from `/tv/{id}/external_ids`. It is the metadata
+   gateway's resolver, so an import list's item that names a show by its
+   TMDB id alone may now resolve too: two items on talos fail for want of a
+   TheTVDB id at every sync.
+2. **"a season in 1 days"** is "a season in a day".
