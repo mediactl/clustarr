@@ -3666,6 +3666,29 @@ recorded here.
   one exits ("the library store has no address") and is started again. Every
   other reference to a database's Secret is required, the Live TV
   executor's since the same day (`TestOnlyTheDeclaringManagerMayStartBeforeItsDatabasesSecret`).
+- **The Atlas operator cannot manage the library schema without Atlas Pro
+  (tried 2026-12-30, atlas v1.4.10, on a network with no way out).**
+  CloudNativePG makes no table, and pairing it with Atlas's `AtlasSchema` and
+  `AtlasMigration` is a walkthrough on CloudNativePG's blog (2025-05-14), not
+  its documentation. Without a login Atlas manages tables, indexes, foreign
+  keys, enums and comments; functions, triggers, sequences, views and
+  extensions are for logged-in users (a paid plan after a 30-day trial, its
+  token in the cluster), the operator is not in the Apache-2.0 community
+  build, and it runs a dev database pod of its own to work a plan out. The
+  library schema is 44 tables, 92 indexes, 11 functions and 20 triggers
+  (`stamp`, the `events_<kind>` outbox), and `mediafile`'s generated columns
+  call one of the functions (`library.items_extreme_*`). So `atlas schema
+  apply --to library.sql` stops at the first function ("functions and
+  procedures are available to logged-in users only"); `schema inspect` of a
+  database the script made reads the tables and indexes and skips the rest;
+  and what it read cannot be replayed on its dev database ("function
+  library.items_extreme_... does not exist"), so the tables cannot be its
+  alone either. The Live TV schema, five plain tables, is the only one it
+  takes. A script is also not a desired state: the `INSERT INTO
+  library.head` rows never reach a database through `AtlasSchema`. Plex's
+  database is PMS's own to alter as it runs. The schema is made as before:
+  init SQL when the Cluster is created, the manager's migration after
+  (ADR-0033).
 - **envtest's client is rate limited at 5 requests a second.** A test that
   polls an envtest API server every few milliseconds fails with "client rate
   limiter Wait returned an error"; set `cfg.QPS = -1` on its rest config.
