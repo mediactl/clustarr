@@ -1557,8 +1557,8 @@ order, not the recommender's ranking. A recommended collection as a filter
 and not as members is a different design; the owner's to decide, not built.
 The rig was left as found (the library deleted, its files removed).
 
-**A Plex list may follow its Home's managed members (2026-12-30, built and
-proven on kind; not pushed, not on talos).** Owner: "Investigate, design and
+**A Plex list may follow its Home's managed members (2026-12-30, built,
+proven on kind and live on talos).** Owner: "Investigate, design and
 implement a method to properly retrieve managed plex user watchlists for
 importing in clustarr". Design and the probe's results:
 `docs/superpowers/specs/2026-12-30-plex-home-watchlists-design.md`. What
@@ -1581,11 +1581,29 @@ on kind with the import agent and the stub on images built from the commit's
 tree alone (the two members read, three titles counted), the rig put back
 after; the form in a browser, where a list turned back to its own account
 was refused until `shapeImportListProvider` dropped the hidden names.
-**Owed:** the push, then on talos the ImportList CRD by hand, the import
-agent (native image) for the reader and the manager and ui for the form's
-two fields, and a list declared (`plex: {accounts: managed}` on the
-`plex-token` Secret, beside `plex-watchlist`); the kind rig's importlists
-CRD already follows this change. Not built: a PIN, and which member a
+**Live on talos (2026-12-30; owner: "Push and deploy all", then "One list,
+everyone"):** pushed; the ImportList CRD by hand; Helm revision 899
+(13:38Z) by the HelmChartProxy's `image.clustarr`, `image.ui` and
+`image.native` tags on `sha-026214d`, chart 0.6.39 unchanged. It restarted
+the manager, the ui, the eight agents and the two engines (markers is at
+no replicas); the three Plex pods kept their start times; the manager
+logged no error after. `plex.discoverSearch` was put back in `plex-config`
+after the run (revision 898, 13:16Z and not this work's, had removed it
+and nothing had put it back). The native image brings the agents two
+things for the first time: the series TMDB-to-TheTVDB resolver (c55795a2f)
+and the Library Genesis mirror lookup (4ccb91a6f; no Indexer on talos
+declares `spec.libgen`, so nothing asks). The list: `plex-home-watchlist`,
+movie and series, `plex: {accounts: managed}` on the `plex-token` Secret,
+no member named so a member made later is covered, automatic add, the
+folders and profiles of `plex-watchlist`; applied by kubectl under
+`clustarr-deploy` once the import agent was on the image, and declared in
+cluster-bootstrap's `clustarr/resources.yaml` with the three tags (5775d09,
+local, unapplied). Its first sync (13:40:05Z) read one title and added one
+Movie, `lastError` empty; that film's file was already under the movies
+root, so the row took the file 86 s later and nothing was grabbed. It
+syncs every 6 h. **Owed:** a managed member adding a title on a device and
+the next sync requesting it. The kind rig's importlists CRD already
+follows this change. Not built: a PIN, and which member a
 title of a merged list came from. Not this change's:
 `TestMediaFileAtEveryCapFitsTheBudget` (Movie, Series, Album over budget)
 and three guard tests fail on the tree as it stood.

@@ -149,9 +149,15 @@ spec:
   was refused, the hidden names still posted, which
   `shapeImportListProvider` now drops; then `{accounts: own}` and `{}`
   saved.
-- **Not on talos.** It needs the ImportList CRD applied by hand, the import
-  agent's image (the reader), the manager's and the ui's (the form and the
-  data service's two fields), and a list declared.
+- **On talos** (2026-12-30, owner: "Push and deploy all" and "One list,
+  everyone"): the ImportList CRD by hand, then Helm revision 899 with the
+  manager, the ui and the native image on `sha-026214d`, then the list
+  `plex-home-watchlist` (movie and series, `plex: {accounts: managed}`, no
+  member named, adding automatically, the folders and profiles of
+  `plex-watchlist`). Its first sync read one title and added one film with
+  no error. The list is declared after the import agent rolled, never
+  before: an agent older than this change ignores `accounts` and reads the
+  token's own watchlist under the list's name.
 
 ## 7. Not built
 
