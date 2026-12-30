@@ -367,6 +367,146 @@ func TestAFailedUpdateKeepsTheShareAndReadsTheLastUse(t *testing.T) {
 	assert.True(t, u.Status.Observed.AllowDownloads)
 }
 
+// A sync plex.tv did not answer records neither the generation nor the
+// share of the spec it could not bring there, whichever request went
+// unanswered and however often: the status keeps both, and the generation
+// the invite was sent in, as the last sync that got through recorded them.
+// The condition alone is of the generation the sync was tried for.
+func TestAnUnansweredSyncRecordsTheGenerationAndTheShareOfTheLastThatGotThrough(t *testing.T) {
+	profile := func(u *catalogv1alpha1.PlexUser) {
+		u.Spec.Profile = &catalogv1alpha1.PlexPersonProfile{Notes: "x"}
+	}
+	share := func(u *catalogv1alpha1.PlexUser) { u.Spec.Share.AllowDownloads = true }
+	for name, tc := range map[string]struct {
+		edit func(u *catalogv1alpha1.PlexUser)
+		// fail is the request plex.tv does not answer.
+		fail string
+		// later is how long after the first sync the edit is synced.
+		later time.Duration
+		// then is how the sync ends once plex.tv answers.
+		then string
+	}{
+		"a profile edit and the read of the share": {
+			profile, http.MethodGet + " " + shareV2, 0, catalogv1alpha1.PlexUserReasonSynced,
+		},
+		"a share edit and the read of the share": {
+			share, http.MethodGet + " " + shareV2, 0, catalogv1alpha1.PlexUserReasonSynced,
+		},
+		"a share edit and the update of the share": {
+			share, http.MethodPost + " " + shareV2, 0, catalogv1alpha1.PlexUserReasonSynced,
+		},
+		"a profile edit and the removal of an expired share": {
+			profile, http.MethodDelete + " " + sharePath, 2 * time.Hour, catalogv1alpha1.PlexUserReasonExpired,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			g := newRig(t)
+			u := plexUser("alice@example.com", catalogv1alpha1.PlexShare{Libraries: []string{"Movies"}})
+			expires := metav1.NewTime(testNow.Add(time.Hour))
+			u.Spec.Expires = &expires
+			// She is invited, and accepts: the invite and the share are of
+			// one generation.
+			require.Equal(t, catalogv1alpha1.PlexUserReasonInvited, g.pass(t, u).Reason)
+			alice(g.f, false)
+			require.Equal(t, catalogv1alpha1.PlexUserReasonSynced, g.pass(t, u).Reason)
+			was := u.Status.DeepCopy()
+			require.EqualValues(t, 1, was.ObservedGeneration)
+			require.EqualValues(t, 1, was.InvitedGeneration)
+			require.NotEmpty(t, was.ShareHash)
+
+			tc.edit(u)
+			u.Generation = 2
+			g.r.Now = func() time.Time { return testNow.Add(tc.later) }
+			g.f.Fail[tc.fail] = http.StatusBadGateway
+			for pass := range 2 {
+				c := g.pass(t, u)
+				require.Equal(t, catalogv1alpha1.PlexUserReasonPlexUnavailable, c.Reason, c.Message)
+				assert.EqualValues(t, 2, c.ObservedGeneration, "pass %d: the condition is of the generation that was tried", pass)
+				assert.Equal(t, was.ObservedGeneration, u.Status.ObservedGeneration, "pass %d: plex.tv was not brought to generation 2", pass)
+				assert.Equal(t, was.ShareHash, u.Status.ShareHash, "pass %d", pass)
+				assert.Equal(t, was.InvitedGeneration, u.Status.InvitedGeneration, "pass %d", pass)
+				assert.Equal(t, was.State, u.Status.State, "pass %d", pass)
+			}
+
+			delete(g.f.Fail, tc.fail)
+			c := g.pass(t, u)
+			assert.Equal(t, tc.then, c.Reason, c.Message)
+			assert.EqualValues(t, 2, u.Status.ObservedGeneration)
+			assert.Equal(t, shareHash(u.Spec), u.Status.ShareHash)
+			assert.Equal(t, 1, g.f.Count(http.MethodPost, invitePath), "nobody is invited again")
+		})
+	}
+}
+
+// A share edited while plex.tv did not answer, and gone before it did, is
+// offered again: the edit is a generation plex.tv was never asked in. (The
+// failed pass recorded the edit's hash beside the generation before it,
+// which the next pass read as an edit of the profile carried over from that
+// generation: "none is sent again until the spec changes", for a spec that
+// had.) An edit of the profile through the same outage still invites nobody.
+func TestAShareEditedWhilePlexTVDidNotAnswerAndThenGoneIsOfferedAgain(t *testing.T) {
+	for name, tc := range map[string]struct {
+		edit    func(u *catalogv1alpha1.PlexUser)
+		fail    string
+		want    string
+		invites int
+	}{
+		"the share": {
+			func(u *catalogv1alpha1.PlexUser) { u.Spec.Share.AllowDownloads = true },
+			http.MethodPost + " " + shareV2, catalogv1alpha1.PlexUserReasonInvited, 1,
+		},
+		"the profile": {
+			func(u *catalogv1alpha1.PlexUser) { u.Spec.Profile = &catalogv1alpha1.PlexPersonProfile{Notes: "x"} },
+			http.MethodGet + " " + shareV2, catalogv1alpha1.PlexUserReasonRemoved, 0,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			g := newRig(t)
+			alice(g.f, false)
+			u := plexUser("alice", catalogv1alpha1.PlexShare{Libraries: []string{"Movies"}})
+			require.Equal(t, catalogv1alpha1.PlexUserReasonSynced, g.pass(t, u).Reason)
+
+			tc.edit(u)
+			u.Generation = 2
+			g.f.Fail[tc.fail] = http.StatusBadGateway
+			require.Equal(t, catalogv1alpha1.PlexUserReasonPlexUnavailable, g.pass(t, u).Reason)
+
+			// She leaves the server before plex.tv answers again.
+			delete(g.f.Fail, tc.fail)
+			g.f.Users[0].Shares = nil
+			c := g.pass(t, u)
+			assert.Equal(t, tc.want, c.Reason, c.Message)
+			assert.Equal(t, tc.invites, g.f.Count(http.MethodPost, invitePath))
+			assert.EqualValues(t, 2, u.Status.ObservedGeneration)
+		})
+	}
+}
+
+// An account whose first sync failed on the read of the share it held, and
+// that left before the next, is invited: nothing was sent for it yet. (The
+// failed pass left the spec's hash in a status of no generation, and the
+// next took the invite for sent in this one: Declined, "the invite sent
+// for this generation is gone", with none ever sent.)
+func TestAnAccountWhoseFirstSyncFailedIsNotTakenForInvited(t *testing.T) {
+	g := newRig(t)
+	alice(g.f, false)
+	u := plexUser("alice", catalogv1alpha1.PlexShare{Libraries: []string{"Movies"}})
+	g.f.Fail[http.MethodGet+" "+shareV2] = http.StatusBadGateway
+	c := g.pass(t, u)
+	require.Equal(t, catalogv1alpha1.PlexUserReasonPlexUnavailable, c.Reason, c.Message)
+	assert.Zero(t, u.Status.ObservedGeneration)
+	assert.Empty(t, u.Status.ShareHash)
+	assert.Zero(t, u.Status.InvitedGeneration)
+	assert.EqualValues(t, 5, u.Status.ID, "the account is this pass's read")
+
+	delete(g.f.Fail, http.MethodGet+" "+shareV2)
+	g.f.Users[0].Shares = nil
+	c = g.pass(t, u)
+	assert.Equal(t, catalogv1alpha1.PlexUserReasonInvited, c.Reason, c.Message)
+	assert.Equal(t, 1, g.f.Count(http.MethodPost, invitePath))
+	assert.EqualValues(t, 1, u.Status.InvitedGeneration)
+}
+
 func TestAnExpiredUserLosesTheShareOrTheInvite(t *testing.T) {
 	past := metav1.NewTime(testNow.Add(-time.Hour))
 	for name, tc := range map[string]struct {

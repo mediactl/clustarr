@@ -50,6 +50,11 @@ const (
 type verdict struct {
 	Reason  string
 	Message string
+	// failed is a sync that did not get through: Plex or plex.tv did not
+	// answer, or plex.tv did not take the share's update. Its status says
+	// of the generation and of the share what the last sync that did get
+	// through recorded (asRecorded).
+	failed bool
 }
 
 // healthy is a reason that reads Synced=True.
@@ -80,7 +85,7 @@ func epoch(sec int64) *metav1.Time {
 // the last one recorded, kept, and the condition that says so. A field left
 // out of the apply would be released.
 func unavailable(prev catalogv1alpha1.PlexUserStatus, err error) (catalogv1alpha1.PlexUserStatus, verdict) {
-	return prev, verdict{Reason: catalogv1alpha1.PlexUserReasonPlexUnavailable, Message: err.Error()}
+	return prev, verdict{Reason: catalogv1alpha1.PlexUserReasonPlexUnavailable, Message: err.Error(), failed: true}
 }
 
 // shareFailed is the status of a sync whose read of the share, or update of
@@ -94,7 +99,28 @@ func shareFailed(st, prev catalogv1alpha1.PlexUserStatus, err error) (catalogv1a
 	if sharing.Refused(err) {
 		reason = catalogv1alpha1.PlexUserReasonRefused
 	}
-	return st, verdict{Reason: reason, Message: err.Error()}
+	return st, verdict{Reason: reason, Message: err.Error(), failed: true}
+}
+
+// asRecorded is st, the status of a sync that did not get through, saying
+// of the generation and of the share what the last sync that did get
+// through recorded (last): its observed generation and its share hash, and
+// its invited generation unless this pass sent the invite or made the share
+// itself. prev is last as the generation guards read it (rebased), and is
+// what a failed pass must not write. A status that held the hash of a share
+// edit beside the generation before it read, at the next pass, as that edit
+// carried over from a generation plex.tv was never asked in: a share edited
+// while plex.tv did not answer and then gone was never offered again
+// ("none is sent again until the spec changes"), and an account whose first
+// sync failed on the share's read was Declined with no invite ever sent.
+// And one that held the new generation said a profile edit had been synced
+// in a pass plex.tv never answered.
+func asRecorded(st, prev, last catalogv1alpha1.PlexUserStatus) catalogv1alpha1.PlexUserStatus {
+	st.ObservedGeneration, st.ShareHash = last.ObservedGeneration, last.ShareHash
+	if st.InvitedGeneration == prev.InvitedGeneration {
+		st.InvitedGeneration = last.InvitedGeneration
+	}
+	return st
 }
 
 // filterOf is a PlexContentFilter as plex.tv's filter.
@@ -207,13 +233,24 @@ func rebased(prev catalogv1alpha1.PlexUserStatus, hash string, gen int64) catalo
 // syncUser brings one PlexUser's share to its spec and returns its new
 // status. At most one invite is sent per generation
 // (status.invitedGeneration); a share no PlexUser declares is never touched,
-// because this reads one user at a time.
+// because this reads one user at a time. A sync that did not get through
+// moves neither the generation nor the share hash the status records.
 func (r *Reconciler) syncUser(ctx context.Context, w *sharing.World, u *catalogv1alpha1.PlexUser) (catalogv1alpha1.PlexUserStatus, verdict) {
-	prev := u.DeepCopy().Status
+	last := u.DeepCopy().Status
+	hash := shareHash(u.Spec)
+	prev := rebased(last, hash, u.Generation)
+	st, v := r.syncFrom(ctx, w, u, prev, hash)
+	if v.failed {
+		st = asRecorded(st, prev, last)
+	}
+	return st, v
+}
+
+// syncFrom is syncUser's pass from prev, the last status as the generation
+// guards read it (rebased); hash is the spec's share hash.
+func (r *Reconciler) syncFrom(ctx context.Context, w *sharing.World, u *catalogv1alpha1.PlexUser, prev catalogv1alpha1.PlexUserStatus, hash string) (catalogv1alpha1.PlexUserStatus, verdict) {
 	gen := u.Generation
 	spec := u.Spec
-	hash := shareHash(spec)
-	prev = rebased(prev, hash, gen)
 	st := prev
 	st.ObservedGeneration = gen
 	st.ExcludedLabels = nil

@@ -365,6 +365,67 @@ func TestAShareForAHomeMemberPlexRefusesIsAskedOnceAGeneration(t *testing.T) {
 	assert.Equal(t, catalogv1alpha1.PlexUserActive, u2.Status.State)
 }
 
+// A share plex.tv made for a Home member and then did not let be read is
+// made once. The pass that made it records that it did
+// (status.invitedGeneration) and nothing more of the generation: neither it
+// nor the spec's share was synced. The next pass reads the share plex.tv
+// lists.
+func TestAHomeMembersShareMadeAndNotReadIsMadeOnce(t *testing.T) {
+	g := newRig(t)
+	fred(g.f)
+	// The fake numbers the shares it makes from 9001.
+	read := http.MethodGet + " " + createShare + "/9001"
+	g.f.Fail[read] = http.StatusBadGateway
+	u := homeUser("Fred", catalogv1alpha1.PlexShare{})
+	c := g.pass(t, u)
+	require.Equal(t, catalogv1alpha1.PlexUserReasonPlexUnavailable, c.Reason, c.Message)
+	require.Len(t, madeShares(t, g.f), 1)
+	assert.EqualValues(t, 1, u.Status.InvitedGeneration, "the pass made the share")
+	assert.NotNil(t, u.Status.InvitedAt)
+	assert.Zero(t, u.Status.ObservedGeneration)
+	assert.Empty(t, u.Status.ShareHash)
+
+	delete(g.f.Fail, read)
+	c = g.pass(t, u)
+	assert.Equal(t, catalogv1alpha1.PlexUserReasonSynced, c.Reason, c.Message)
+	assert.Equal(t, catalogv1alpha1.PlexUserActive, u.Status.State)
+	assert.EqualValues(t, 1, u.Status.ObservedGeneration)
+	assert.Equal(t, shareHash(u.Spec), u.Status.ShareHash)
+	assert.Len(t, madeShares(t, g.f), 1)
+}
+
+// An edit of a Home member's profile that plex.tv did not answer moves
+// neither generation of the status: the share was made in generation 1 and
+// last synced in it. Taken away in Plex Web before plex.tv answers, it is
+// still not made again for an edit of the profile.
+func TestAHomeMembersProfileEditPlexTVDidNotAnswerMovesNoGeneration(t *testing.T) {
+	g := newRig(t)
+	fred(g.f)
+	u := homeUser("Fred", catalogv1alpha1.PlexShare{})
+	require.Equal(t, catalogv1alpha1.PlexUserReasonSynced, g.pass(t, u).Reason)
+	was := u.Status.DeepCopy()
+	require.EqualValues(t, 1, was.ObservedGeneration)
+	require.EqualValues(t, 1, was.InvitedGeneration)
+
+	u.Spec.Profile = &catalogv1alpha1.PlexPersonProfile{Notes: "x"}
+	u.Generation = 2
+	read := http.MethodGet + " " + createShare + "/9001"
+	g.f.Fail[read] = http.StatusBadGateway
+	c := g.pass(t, u)
+	require.Equal(t, catalogv1alpha1.PlexUserReasonPlexUnavailable, c.Reason, c.Message)
+	assert.EqualValues(t, 1, u.Status.ObservedGeneration, "plex.tv was not asked anything of generation 2")
+	assert.EqualValues(t, 1, u.Status.InvitedGeneration, "the share was made in generation 1")
+	assert.Equal(t, was.ShareHash, u.Status.ShareHash)
+	assert.Equal(t, was.InvitedAt, u.Status.InvitedAt)
+
+	delete(g.f.Fail, read)
+	g.f.Users[len(g.f.Users)-1].Shares = nil
+	c = g.pass(t, u)
+	assert.Equal(t, catalogv1alpha1.PlexUserReasonRemoved, c.Reason, c.Message)
+	assert.EqualValues(t, 2, u.Status.ObservedGeneration)
+	assert.Len(t, madeShares(t, g.f), 1, "a profile edit makes no share again")
+}
+
 func TestAHomeMemberWithNoShareIsListedUntilAPlexUserDeclaresIt(t *testing.T) {
 	g := newRig(t)
 	nick(g.f)
