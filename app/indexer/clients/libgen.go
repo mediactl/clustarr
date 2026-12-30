@@ -58,8 +58,10 @@ type LibgenClient struct {
 
 var _ Client = (*LibgenClient)(nil)
 
-// libgenPageSize is the catalogue's largest page, and the one asked for.
-const libgenPageSize = 100
+// libgenPageSize is how many files one query asks the catalogue for. The
+// site lists libgen.PageRows of them a page, so a query is up to four
+// requests for pages and one for their details, each behind the limiter.
+const libgenPageSize = libgen.MaxPerPage
 
 // LibgenMirrors is the mirrors a spec.libgen Indexer asks, in order:
 // spec.baseURL, then spec.libgen.mirrors, or with none the ones the site

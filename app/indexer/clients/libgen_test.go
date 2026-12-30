@@ -215,6 +215,61 @@ func TestLibgenBookReleasesAreDecidedAsAnyRelease(t *testing.T) {
 	assert.Empty(t, approved(decide(t, rels, "ebook", other)), "another book by the author is not this one")
 }
 
+// The site lists 25 files a page whatever is asked: a query reads the pages
+// that hold its hundred, and a file past the first page is offered and
+// decided as any other. The pages are the three the site served for this
+// query on 2026-12-30.
+func TestLibgenOffersTheFilesPastTheSitesFirstPage(t *testing.T) {
+	var asked []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/index.php" {
+			http.NotFound(w, r)
+			return
+		}
+		n := r.URL.Query().Get("page")
+		if n == "" {
+			n = "1"
+		}
+		asked = append(asked, n)
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		_, _ = w.Write(libgenPage(t, "search-pages-"+n+".html"))
+	}))
+	t.Cleanup(srv.Close)
+	c, err := idxclients.BuildLibgen(libgenSpec(srv.URL), nil, nil, nil)
+	require.NoError(t, err)
+	rels, err := c.Search(context.Background(), torznab.Query{
+		Type: torznab.ModeSearch, Q: "Fyodor Dostoyevsky The Idiot", Categories: bookCategories, Limit: 100,
+	})
+	require.NoError(t, err)
+	assert.Equal(t, []string{"1", "2", "3"}, asked)
+
+	first, err := (&libgen.Client{Mirrors: []string{srv.URL}}).Search(context.Background(),
+		libgen.Query{Text: "Fyodor Dostoyevsky The Idiot", PerPage: libgen.PageRows})
+	require.NoError(t, err)
+	onFirst := map[string]bool{}
+	for _, f := range first {
+		onFirst[idxclients.LibgenGUID(f.MD5)] = true
+	}
+	require.Len(t, onFirst, libgen.PageRows)
+
+	book := decision.Target{Kind: commonv1.MediaKindBook, Monitored: true, Available: true, Identity: decision.Identity{
+		Titles: []string{"The Idiot"}, Creators: []string{"Fyodor Dostoyevsky", "Dostoyevsky, Fyodor"},
+	}}
+	var past, pastApproved int
+	for _, d := range decide(t, rels, "ebook", book) {
+		if onFirst[d.Release.GUID] {
+			continue
+		}
+		past++
+		if d.Approved {
+			pastApproved++
+		}
+	}
+	assert.Greater(t, len(rels), past, "the first page's files are offered too")
+	assert.Positive(t, past, "files past the first page are offered")
+	assert.Positive(t, pastApproved, "and one of them is the book")
+}
+
 // The catalogue's rows are its contributors': an author cell holding the
 // title, a title cell holding a whole series. The identity check every
 // release meets is what keeps such a row from being taken for the book.

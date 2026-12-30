@@ -1362,8 +1362,51 @@ Found and fixed, each with a test that fails without it:
     typed by the person, whose download client is a DownloadClient of
     protocol `direct`; both from Settings. Without an enabled direct client
     an automatic search rejects its releases as "protocol disabled".
+  - **On talos since 2026-12-30** (the owner made the Indexer and the
+    `direct` DownloadClient in the ui; image sha-782242b). What the first
+    hour showed, and what was built for it the same day (owner: "build the
+    control-character fix and the paging"; not rolled):
+    - **The site lists 25 files a page whatever `res` asks** (the pages
+      saved on 2026-12-08 already showed it; four mirrors did on 12-30),
+      while the client asked for 100 and read one page. `libgen.Search`
+      now reads the site's pages that hold a query's 100
+      (`libgen.PageRows`, `res=25` sent so the page numbers mean what it
+      counts by), one request apiece behind the limiter, to the last page
+      the page's own paginator names. Only the first page has to come: a
+      later one that fails, or that the caller's deadline leaves no time
+      for (`timeFor`: twice the slowest page so far), leaves the pages
+      read as the answer, details included. A query is so up to five
+      requests; at the Indexer's 2 s `requestDelay` about 10 s on a quick
+      mirror.
+    - **Science and technical rows come before fiction.** A title alone
+      ("Crime and Punishment": 801 files) returns other books for its
+      first hundred too; the author's name in the query is what finds a
+      novel, and the fan-out's `<author> <title>` request sends it. Asking
+      the two collections apart was not built.
+    - **A standalone Book finds nothing, by design**: no author to ask by
+      or to hold a release against (`identity.Book`). The same book under
+      its Author is found.
+    - **A mirror that hangs used to cost the whole query**: the client's
+      timeout a mirror and the fan-out's deadline for the indexer are both
+      `spec.timeout` (30 s), so the first mirror spent all of it, nothing
+      failed over, and each such query was the indexer's failure
+      (`context deadline exceeded`, class timeout; three of them put the
+      Indexer in backoff at level 2 within twenty minutes). `shelf.xa`,
+      the base URL typed, took 13 s to over 100 s a search that day from
+      two unrelated addresses while `shelf.xb`, `.xd` and `.xe` took 1 to
+      6 s; no answer of any mirror was a refusal (no 429, no 503, no
+      challenge), so it is the host's own slowness and not a rate limit.
+      `libgen.Client.get` now gives a mirror at most half of what is left
+      of the caller's deadline while other mirrors are still to ask; the
+      one that answers is asked first from then on. Until that is rolled,
+      a quick mirror as the base URL is the cure.
+    - **A non-browser User-Agent gets a page titled "Welcome to nginx!"**
+      from the site, status 200: a hand probe with curl needs a browser's
+      User-Agent or it reads as the site being gone. The client sends one.
   - **Tests:** `pkg/libgen` (fixtures under `test/data/libgen/`, saved from
     the live site), `app/indexer/clients/libgen_test.go` (search through
     the real decision), `app/grab/engine/direct/libgen_test.go` (search to
     a published file across stub mirrors), `pkg/download/direct`,
     `controller_libgen_envtest_test.go`, `ui/settings_libgen_test.go`.
+    `search-pages-1..3.html` are the three pages one query filled on
+    2026-12-30, each under its page number.

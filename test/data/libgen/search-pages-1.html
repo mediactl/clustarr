@@ -1,0 +1,929 @@
+﻿<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<html xmlns="http://www.w3.org/1999/xhtml">
+<head>
+	<meta http-equiv="Content-Type" content="text/html; charset=utf-8" />
+	<META HTTP-EQUIV="CACHE-CONTROL" CONTENT="max-age=604800, must-revalidate">
+	<meta name="rating" content="general">
+	<!--<link href="/rss/index.php" rel="alternate" type="application/rss+xml" title="News" />-->
+	<link rel="shortcut icon" href="/img/favicon.ico" type="image/x-icon">
+	<title>Library Genesis</title>
+		
+	<!--[if IE 6]>
+	
+	<![endif]-->
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@4.5.3/dist/css/bootstrap.min.css">	
+	
+<link href="/css/font.min.css" rel="stylesheet">	
+
+
+	<link rel="stylesheet" href="/css/dark-mode.css">
+	
+<link rel="stylesheet" type="text/css" href="../css/paginator3000.css" />
+
+
+
+
+
+</head>
+<body>    
+<nav class="navbar navbar-expand-md navbar-dark bg-secondary  mb-1">
+  
+   <a class="navbar-brand" href="/index.php">
+    <img src="/img/logo.png"  height="30" alt="">
+  </a>
+  <button class="navbar-toggler" type="button" data-toggle="collapse" data-target="#navbarCollapse" aria-controls="navbarCollapse" aria-expanded="false" aria-label="Toggle navigation">
+    <span class="navbar-toggler-icon"></span>
+  </button>
+  <div class="collapse navbar-collapse" id="navbarCollapse">
+    <ul class="navbar-nav mr-auto">
+      <li class="nav-item active">
+        <a class="nav-link" href="/community/app.php/article/news">NEWS <span class="sr-only">(current)</span></a>
+      </li>
+      <li class="nav-item active">
+        <a class="nav-link" href="/community/">FORUM <span class="sr-only">(current)</span></a>
+      </li>
+	
+      <li class="nav-item dropdown">
+<a class="btn btn-secondary dropdown-toggle" href="/community/ucp.php?mode=login" role="button" id="dropdownMenuLink"  aria-haspopup="true" aria-expanded="false">
+          LOGIN
+        </a>
+        <div class="dropdown-menu" aria-labelledby="dropdown01">    
+          <a class="dropdown-item" href="/community/ucp.php?mode=register">Register</a>
+        </div>
+      </li>
+      <li class="nav-item dropdown">
+        <a class="btn btn-secondary dropdown-toggle" href="#" role="button" id="dropdownMenuLink"  aria-haspopup="true" aria-expanded="false">
+          DOWNLOAD
+        </a>
+        <div class="dropdown-menu" aria-labelledby="dropdown01">      
+
+          <a class="dropdown-item" href="/mirrors.php">Mirrors</a>
+          <a class="dropdown-item" href="http://shelfexample.onion/">TOR</a>
+
+	<div class="dropdown-divider"></div>
+         <h6 class="dropdown-header">P2P</h6>
+          <a class="dropdown-item" href="/torrents/">Torrents</a>
+          <a class="dropdown-item" href="https://site-o.example/ATor/trends/">Torrents status</a>
+          <a class="dropdown-item" href="/nzb/">Usenet (*.nzb)</a>
+          <a class="dropdown-item" href="/soft/">Soft</a>
+	<!--https://site-m.example/libgen-stats-table.php-->
+
+
+
+
+	<div class="dropdown-divider"></div>
+         <h6 class="dropdown-header">DB Dumps</h6>
+          <a class="dropdown-item" href="/dirlist.php?dir=dbdumps">Libgen</a>
+          <a class="dropdown-item" href="http://shelf.xh/dbdumps/">shelf.xh (gen.site-i.example)</a>
+
+	<!--<div class="dropdown-divider"></div>
+ 	 <a class="dropdown-item" href="/magz0/">Unsorted magz</a>
+ 	 <a class="dropdown-item" href="/fict0/">Unsorted fiction</a>
+
+	 <a class="dropdown-item" href="/comics4/">Unsorted comics</a>
+        </div>-->
+
+      </li>
+
+      <li class="nav-item dropdown">
+        <a class="btn btn-secondary dropdown-toggle" href="librarian.php" role="button" id="dropdownMenuLink"  aria-haspopup="true" aria-expanded="false">
+          UPLOAD
+        </a>
+        <div class="dropdown-menu" aria-labelledby="dropdown01">  
+          <a class="dropdown-item" href="ftp://ftp.shelf.xc/upload/">FTP</a> 
+        </div>
+      </li>
+
+      <li class="nav-item dropdown">
+        <a class="btn btn-secondary dropdown-toggle" href="/index.php?req=fmode:last&topics1=all" role="button" id="dropdownMenuLink"  aria-haspopup="true" aria-expanded="false">
+          LAST
+        </a>
+
+        <div class="dropdown-menu" aria-labelledby="dropdown01">
+	<a class="dropdown-item" href="/index.php?req=fmode:last&topics1=all"><b>Files</b></a>
+
+          <a class="dropdown-item" href="/index.php?req=fmode:last&topics%5B%5D=l">Libgen</a>
+          <a class="dropdown-item" href="/index.php?req=fmode:last&topics%5B%5D=a">Scientific Articles</a> 
+          <a class="dropdown-item" href="/index.php?req=fmode:last&topics%5B%5D=f">Fiction</a> 
+          <a class="dropdown-item" href="/index.php?req=fmode:last&topics%5B%5D=c">Comics</a> 
+          <a class="dropdown-item" href="/index.php?req=fmode:last&topics%5B%5D=m">Magazines</a> 
+          <a class="dropdown-item" href="/index.php?req=fmode:last&topics%5B%5D=s">Standards</a> 
+          <a class="dropdown-item" href="/index.php?req=fmode:last&topics%5B%5D=r">Fiction RUS</a>
+	<div class="dropdown-divider"></div>
+          <a class="dropdown-item" href="/index.php?req=mode:last&curtab=e">Editions</a> 
+          <a class="dropdown-item" href="/index.php?req=mode:last&curtab=s">Series</a>
+          <a class="dropdown-item" href="/index.php?req=mode:last&curtab=p">Publishers</a> 
+        <!--  <a class="dropdown-item" href="/index.php?req=mode:last&curtab=f">Files</a> -->
+          <a class="dropdown-item" href="/index.php?req=mode:last&curtab=a">Authors</a> 
+          <a class="dropdown-item" href="/index.php?req=mode:last&curtab=w">Works</a>
+
+
+  
+        </div>
+
+
+      </li>
+
+      <li class="nav-item dropdown">
+        <a class="btn btn-secondary dropdown-toggle" href="#" role="button" id="dropdownMenuLink"  aria-haspopup="true" aria-expanded="false">
+          OTHERS
+        </a>
+
+        <div class="dropdown-menu" aria-labelledby="dropdown01">  
+          <a class="dropdown-item" href="json.php">API</a> 
+          <a class="dropdown-item" href="rss.php">RSS</a> 
+          <a class="dropdown-item" href="top.php">Top 100 users</a> 
+          <a class="dropdown-item" href="stat.php">Stats</a>
+
+	<a class="dropdown-item" href="topics.php">Topics</a>
+
+          <a class="dropdown-item" href="batchsearchindex.php">Batch search</a>  
+          <a class="dropdown-item" href="biblioservice.php">Bibliographic services</a>
+          <a class="dropdown-item" href="https://site-n.example/software:libgen_desktop">Libgen librarian for desktop</a>
+
+
+          <a class="dropdown-item" href="/code/">Source (PHP)</a>
+          <a class="dropdown-item" href="/soft/">LG soft</a>
+          <!--<a class="dropdown-item" href="/import/">Import local files in LG format</a>-->
+          <a class="dropdown-item" href="https://site-b.example/fulltext/">Full text search</a>
+
+
+
+        </div>
+      </li>
+
+
+
+     <!-- <li class="nav-item dropdown">
+        <a class="btn btn-secondary dropdown-toggle" href="topics.php" role="button" id="dropdownMenuLink"  aria-haspopup="true" aria-expanded="false">
+          Topics
+        </a>
+      </li>
+-->
+
+      <li class="nav-item dropdown">
+        <a class="btn btn-secondary dropdown-toggle" href="#" role="button" id="dropdownMenuLink"  aria-haspopup="true" aria-expanded="false">
+          LINKS
+        </a>
+
+        <div class="dropdown-menu" aria-labelledby="dropdown01">  
+
+
+          
+          <a class="dropdown-item" href="http://site-c.example">Sci-hub</a> 
+          <a class="dropdown-item" href="http://site-g.example">site-g.example</a>
+
+          <a class="dropdown-item" href="http://nlr.ru/rlin/Periodika_rus.php">РНБ</a>
+          <a class="dropdown-item" href="http://rsl.ru/">РГБ</a>
+          <a class="dropdown-item" href="http://loc.gov/">LOC</a>
+          <a class="dropdown-item" href="https://comicvine.gamespot.com/">ComicVine</a>
+          <a class="dropdown-item" href="http://cyberleninka.ru/">Cyberleninka</a>
+          <a class="dropdown-item" href="http://site-i.example/">site-i.example</a>
+          <a class="dropdown-item" href="http://site-f.example/">site-f.example</a>
+          <a class="dropdown-item" href="http://goodreads.com/">Goodreads.com</a>
+          <a class="dropdown-item" href="http://worldcat.org/">Worldcat.org</a>
+          <a class="dropdown-item" href="https://wiki.archiveteam.org/">Archive team</a>
+          <a class="dropdown-item" href="https://www.reddit.com/r/libgen/">Reddit</a>
+          <a class="dropdown-item" href="http://site-a.example/">Anna's Archive.gd</a>
+	  <a  class="dropdown-item" href="http://site-a.example/">Anna's Archive.gl</a>
+	  <a class="dropdown-item" href="http://site-a.example/">Anna's Archive.pk</a>
+          <a class="dropdown-item" href="https://site-d.example/">Welib</a>
+          <a class="dropdown-item" href="https://site-h.example/">The Shadow Library Uptime Monitor</a>
+
+        </div>
+
+      </li>
+
+
+      <li class="nav-item dropdown">
+        <a class="btn btn-secondary" href="index.php?req=mode:req&curtab=e" role="button" id="dropdownMenuLink"  aria-haspopup="true" aria-expanded="false">
+          WANTED
+        </a>
+      </li>
+
+    </ul>
+  </div>
+
+  <div class="nav-link">
+
+    <div class="custom-control custom-switch">
+      <input type="checkbox" class="custom-control-input" id="darkSwitch">
+      <label class="custom-control-label" for="darkSwitch">🌓</label>
+    </div>
+    
+  </div>
+   <a class="navbar-brand" href="setlang.php?columns%5B%5D=t&columns%5B%5D=a&columns%5B%5D=s&columns%5B%5D=i&filesuns=all&objects%5B%5D=f&req=Fyodor+Dostoyevsky+The+Idiot&res=25&topics%5B%5D=l&topics%5B%5D=f&lang=ru">RU</a>
+</nav>
+<form class="card p-2 needs-validation" novalidate id="formlibgen" action="index.php" enctype="multipart/form-data" METHOD="GET">
+<div class="input-group mb-3" >
+	<input autofocus type="text" class="form-control" placeholder="Input value" name="req" aria-label="input text" aria-describedby="button-addon2" value="Fyodor Dostoyevsky The Idiot" required>
+	<div class="input-group-append">
+	<button class="btn btn-outline-secondary"  id="button-addon2" type="submit">&nbsp;&nbsp;&nbsp;&nbsp;&#128269;&nbsp;&nbsp;&nbsp;&nbsp;</button>
+	</div>
+
+	<div class="invalid-feedback">Input value</div>
+</div>
+
+<div class="container-fluid">
+	<div class="row">
+		<div class="col-8">	
+			<div class="d-block" id="topic">
+				<strong>Search in fields:</strong>
+				<input type="checkbox" checked class="column-input" id="colt" name="columns[]" value="t">
+				<label class="column-label" for="coltitle">Title</label>
+				<input type="checkbox" checked class="column-input" id="cola" name="columns[]" value="a">
+				<label class="column-label" for="colauthor">Author(s)</label>
+				<input type="checkbox" checked class="column-input" id="cols" name="columns[]" value="s">
+				<label class="column-label" for="colseries">Series</label>
+				<input type="checkbox"  class="column-input" id="coly" name="columns[]" value="y">
+				<label class="column-label" for="colyear">Year</label>
+				<input type="checkbox"  class="column-input" id="colp" name="columns[]" value="p">
+				<label class="column-label" for="colpublisher">Publisher</label>
+				<input type="checkbox" checked class="column-input" id="coli" name="columns[]" value="i">
+				<label class="column-label" for="colisbn">ISBN</label>
+	  		</div>
+	
+	  		<div class="d-block" id="object">
+				<strong>Search in objects:</strong>
+				<input type="checkbox" checked class="column-input" id="objf" name="objects[]" value="f">
+				<label class="column-label" for="objf">Files</label>
+				<input type="checkbox"  class="column-input" id="obje" name="objects[]" value="e">
+				<label class="column-label" for="obje">Editions</label>
+				<input type="checkbox"  class="column-input" id="objs" name="objects[]" value="s">
+				<label class="column-label" for="objs">Series</label>
+				<input type="checkbox"  class="column-input" id="obja" name="objects[]" value="a">
+				<label class="column-label" for="obja">Authors</label>
+				<input type="checkbox"  class="column-input" id="objp" name="objects[]" value="p">
+				<label class="column-label" for="objp">Publishers</label>
+				<input type="checkbox"  class="column-input" id="objw" name="objects[]" value="w">
+				<label class="column-label" for="objw">Works</label>
+			</div>
+			<div class="d-block" id="column">
+				<strong>Search in topics :</strong>
+				<input type="checkbox" checked class="column-input" id="topl" name="topics[]" value="l" >
+				<label class="column-label" for="topl">Libgen</label>
+				<input type="checkbox"  class="column-input" id="topc" name="topics[]" value="c" >
+				<label class="column-label" for="topc">Comics</label>
+				<input type="checkbox" checked class="column-input" id="topf" name="topics[]" value="f" >
+				<label class="column-label" for="topf">Fiction</label>
+				<input type="checkbox"  class="column-input" id="topa" name="topics[]" value="a" >
+				<label class="column-label" for="topa">Scientific Articles</label>
+				<input type="checkbox"  class="column-input" id="topm" name="topics[]" value="m" >
+				<label class="column-label" for="topm">Magazines</label>
+				<input type="checkbox"  class="column-input" id="topr" name="topics[]" value="r" >
+				<label class="column-label" for="topr">Fiction RUS</label>
+				<input type="checkbox"  class="column-input" id="tops" name="topics[]" value="s" >
+				<label class="column-label" for="tops">Standards</label>
+			</div>
+ 		</div>
+		<div class="col-4">
+
+			<!--<div >
+				<strong>Results per page:</strong>
+
+				<div class="custom-control custom-radio custom-control-inline">
+				<input type="radio" id="res25" name="res" class="custom-control-input" value="25" checked>
+				<label class="custom-control-label" for="res25">25</label>
+				</div>
+				<div class="custom-control custom-radio custom-control-inline">
+				<input type="radio" id="res50" name="res" class="custom-control-input" value="50" >
+				<label class="custom-control-label" for="res50">50</label>
+				</div>
+				<div class="custom-control custom-radio custom-control-inline">
+				<input type="radio" id="res100" name="res" class="custom-control-input" value="100" >
+				<label class="custom-control-label" for="res100">100</label>
+
+				</div>
+ 			</div>
+			-->
+			<div class="d-block">
+				<table><tr><td>
+					<div class="custom-control custom-switch">
+						<input type="checkbox" class="custom-control-input" id="covers" name="covers" >
+						<label class="custom-control-label" for="covers"><strong>Show Covers</strong></label>
+						
+					</div>
+					</td><td> 
+					<div class="custom-control custom-switch">
+						<input type="checkbox" class="custom-control-input" id="showch" name="showch" >
+						<label class="custom-control-label" for="showch"><strong>Show chapters</strong></label>
+						
+					</div>
+				</td></tr></table>
+
+ 			</div>
+
+			<div class="d-block">
+
+				<div class="custom-control custom-switch">
+					<input type="checkbox" class="custom-control-input" id="gmode" name="gmode" >
+					<label class="custom-control-label" for="gmode" ><strong>Google mode <a href="#" data-toggle="modal" data-target="#googlemodemodal">?</a></strong></label>
+					
+					
+				</div>
+ 			</div>
+
+			<div >
+
+
+				<strong>Seach in files:</strong>
+
+				<div class="custom-control custom-radio custom-control-inline">
+				<input type="radio" id="all" name="filesuns" class="custom-control-input" value="all" checked>
+				<label class="custom-control-label" for="all">All</label>
+				</div>
+				<div class="custom-control custom-radio custom-control-inline">
+				<input type="radio" id="sort" name="filesuns" class="custom-control-input" value="sort" >
+				<label class="custom-control-label" for="sort">Only sorted</label>
+				</div>
+				<div class="custom-control custom-radio custom-control-inline">
+				<input type="radio" id="unsort" name="filesuns" class="custom-control-input" value="unsort" >
+				<label class="custom-control-label" for="unsort">Only uns.</label>
+				</div>
+
+
+
+ 			</div>
+
+ 		</div>
+	</div>
+</div>
+</form><ul class="nav nav-tabs "><li class="nav-item">
+ <a class="nav-link active " href="/index.php?columns%5B%5D=t&columns%5B%5D=a&columns%5B%5D=s&columns%5B%5D=i&filesuns=all&objects%5B%5D=f&req=Fyodor+Dostoyevsky+The+Idiot&res=25&topics%5B%5D=l&topics%5B%5D=f&curtab=f">Files <span class="badge badge-primary">74</span></a>
+</li><li class="nav-item">
+ <a class="nav-link  " href="/index.php?columns%5B%5D=t&columns%5B%5D=a&columns%5B%5D=s&columns%5B%5D=i&filesuns=all&objects%5B%5D=f&req=Fyodor+Dostoyevsky+The+Idiot&res=25&topics%5B%5D=l&topics%5B%5D=f&curtab=e">Editions</a>
+</li><li class="nav-item">
+ <a class="nav-link  " href="/index.php?columns%5B%5D=t&columns%5B%5D=a&columns%5B%5D=s&columns%5B%5D=i&filesuns=all&objects%5B%5D=f&req=Fyodor+Dostoyevsky+The+Idiot&res=25&topics%5B%5D=l&topics%5B%5D=f&curtab=s">Series</a>
+</li><li class="nav-item">
+ <a class="nav-link  " href="/index.php?columns%5B%5D=t&columns%5B%5D=a&columns%5B%5D=s&columns%5B%5D=i&filesuns=all&objects%5B%5D=f&req=Fyodor+Dostoyevsky+The+Idiot&res=25&topics%5B%5D=l&topics%5B%5D=f&curtab=a">Authors</a>
+</li><li class="nav-item">
+ <a class="nav-link  " href="/index.php?columns%5B%5D=t&columns%5B%5D=a&columns%5B%5D=s&columns%5B%5D=i&filesuns=all&objects%5B%5D=f&req=Fyodor+Dostoyevsky+The+Idiot&res=25&topics%5B%5D=l&topics%5B%5D=f&curtab=p">Publishers</a>
+</li><li class="nav-item">
+ <a class="nav-link  " href="/index.php?columns%5B%5D=t&columns%5B%5D=a&columns%5B%5D=s&columns%5B%5D=i&filesuns=all&objects%5B%5D=f&req=Fyodor+Dostoyevsky+The+Idiot&res=25&topics%5B%5D=l&topics%5B%5D=f&curtab=w">Works</a>
+</li><li class="navbar-right" style="float: right !important;"><a class="nav-link" href="/json.php?object=f&ids=91602218,91605392,98184225,99610000,99896127,100105947,100154442,100155138,100813323,102579701,105337835,108110246,111892499,112309372,112309374,112717011,112768606,112768712,113232116,113233063,113251869,113251914,113914860,113914862,114288421,114529308,114673814,114904735,114904736,115073998,115073999,115074000,115074001,115074002,115291824,115704653,115705624,115742549,115760010,93478674,98574399,99707809,99813822,99879950,99895766,99900777,99902282,99905757,99926941,100730943,100732155,100754594,101125461,101281743,102290308,102481292,102481293,103952345,104888651,105108661,105267266,105268618,107860452,112309373,112706871,113145349,113145362,113233319,113251871,113506122,113839237,113913673,114530979,114952071"><font color="black">JSON</font></a></li> </ul><div style="text-align: center;" class="paginator" id="paginator_example_top"></div><script type="text/javascript">paginator_example_top = new Paginator("paginator_example_top", 3, 25, 1, "/index.php?columns%5B%5D=t&columns%5B%5D=a&columns%5B%5D=s&columns%5B%5D=i&filesuns=all&objects%5B%5D=f&req=Fyodor+Dostoyevsky+The+Idiot&res=25&topics%5B%5D=l&topics%5B%5D=f&curtab=f&order=&ordermode=desc&filesuns=all&page=" );</script><table class="table  table-striped" id="tablelibgen"><thead><tr>
+
+<th scope="col" class="first_col"><nobr>
+ID <a href="/index.php?columns%5B%5D=t&columns%5B%5D=a&columns%5B%5D=s&columns%5B%5D=i&filesuns=all&objects%5B%5D=f&req=Fyodor+Dostoyevsky+The+Idiot&res=25&topics%5B%5D=l&topics%5B%5D=f&curtab=f&order=f_id&ordermode=asc">&#8597</a> 
+Time add. <a href="/index.php?columns%5B%5D=t&columns%5B%5D=a&columns%5B%5D=s&columns%5B%5D=i&filesuns=all&objects%5B%5D=f&req=Fyodor+Dostoyevsky+The+Idiot&res=25&topics%5B%5D=l&topics%5B%5D=f&curtab=f&order=time_added&ordermode=asc">&#8597</a> 
+Title <a href="/index.php?columns%5B%5D=t&columns%5B%5D=a&columns%5B%5D=s&columns%5B%5D=i&filesuns=all&objects%5B%5D=f&req=Fyodor+Dostoyevsky+The+Idiot&res=25&topics%5B%5D=l&topics%5B%5D=f&curtab=f&order=title&ordermode=asc">&#8597</a> 
+Series <a href="/index.php?columns%5B%5D=t&columns%5B%5D=a&columns%5B%5D=s&columns%5B%5D=i&filesuns=all&objects%5B%5D=f&req=Fyodor+Dostoyevsky+The+Idiot&res=25&topics%5B%5D=l&topics%5B%5D=f&curtab=f&order=series&ordermode=asc">&#8597</a></nobr></th>
+<th scope="col"><nobr>Author(s) <a href="/index.php?columns%5B%5D=t&columns%5B%5D=a&columns%5B%5D=s&columns%5B%5D=i&filesuns=all&objects%5B%5D=f&req=Fyodor+Dostoyevsky+The+Idiot&res=25&topics%5B%5D=l&topics%5B%5D=f&curtab=f&order=author&ordermode=asc">&#8597</a></nobr></th>
+<th scope="col"><nobr>Publisher <a href="/index.php?columns%5B%5D=t&columns%5B%5D=a&columns%5B%5D=s&columns%5B%5D=i&filesuns=all&objects%5B%5D=f&req=Fyodor+Dostoyevsky+The+Idiot&res=25&topics%5B%5D=l&topics%5B%5D=f&curtab=f&order=publisher&ordermode=asc">&#8597</a></nobr></th>
+<th scope="col"><nobr>Year <a href="/index.php?columns%5B%5D=t&columns%5B%5D=a&columns%5B%5D=s&columns%5B%5D=i&filesuns=all&objects%5B%5D=f&req=Fyodor+Dostoyevsky+The+Idiot&res=25&topics%5B%5D=l&topics%5B%5D=f&curtab=f&order=year&ordermode=asc">&#8597</a></nobr></th>
+<th scope="col">Language</th>
+<th scope="col">Pages</th>
+<th scope="col"><nobr>Size  <a href="/index.php?columns%5B%5D=t&columns%5B%5D=a&columns%5B%5D=s&columns%5B%5D=i&filesuns=all&objects%5B%5D=f&req=Fyodor+Dostoyevsky+The+Idiot&res=25&topics%5B%5D=l&topics%5B%5D=f&curtab=f&order=filesize&ordermode=asc">&#8597</a></nobr></th>
+<th scope="col"><nobr>Ext. <a href="/index.php?columns%5B%5D=t&columns%5B%5D=a&columns%5B%5D=s&columns%5B%5D=i&filesuns=all&objects%5B%5D=f&req=Fyodor+Dostoyevsky+The+Idiot&res=25&topics%5B%5D=l&topics%5B%5D=f&curtab=f&order=extension&ordermode=asc">&#8597</a></nobr></th>
+<th scope="col">Mirrors</th>
+</tr></thead><tbody><tr>
+
+<td><b>Webster's German Thesaurus Edition</b><br><a data-toggle="tooltip" data-placement="right" data-html="true" title="Add/Edit : 2011-06-04/2021-09-30; ID: 91602218<br>_163562.ab1d8e7f15922dcb1abd137ca857af0e" href="edition.php?id=136286757">The Idiot <i></i></a><br><a data-toggle="tooltip" data-placement="right" data-html="true" title="Add/Edit : 2011-06-04/2021-09-30; ID: 91602218<br>_163562.ab1d8e7f15922dcb1abd137ca857af0e" href="edition.php?id=136286757"><i><font color="green"> 0497257645; 1423776275; 9780497257644; 9781423776277</font></a></i> 
+<nobr><span class="badge badge-primary"><a data-toggle="tooltip" data-placement="bottom" data-html="true" title="Book">b</a></span> 
+<span class="badge badge-secondary"">l 509490</span></nobr>
+
+</td>
+<td>Fyodor Dostoyevsky</td>
+<td></td>
+<td><nobr>2006</nobr></td>
+<td>English</td>
+<td>723 / 722</td>
+<td><nobr><a href="/file.php?id=91602218">5 MB</a></nobr></td>
+<td>pdf</td>
+<td><nobr><a data-toggle="tooltip" data-placement="bottom" data-html="true" title="libgen" href="/ads.php?md5=ab1d8e7f15922dcb1abd137ca857af0e"><span class="badge badge-primary">1</span></a> <a data-toggle="tooltip" data-placement="bottom" data-html="true" title="shelf.xs" href="https://shelf.xs/book/ab1d8e7f15922dcb1abd137ca857af0e?utm_source=shelf.xa"><span class="badge badge-primary">2</span></a> <a data-toggle="tooltip" data-placement="bottom" data-html="true" title="shelf.xq" href="https://shelf.xq/book/ab1d8e7f15922dcb1abd137ca857af0e?utm_source=shelf.xa"><span class="badge badge-primary">4</span></a> <a data-toggle="tooltip" data-placement="bottom" data-html="true" title="site-e.example" href="https://site-e.example/book/ab1d8e7f15922dcb1abd137ca857af0e?utm_source=shelf.xa"><span class="badge badge-primary">5</span></a> </nobr></td>
+</tr><tr>
+
+<td><a data-toggle="tooltip" data-placement="right" data-html="true" title="Add/Edit : 2011-06-04/2021-09-30; ID: 91605392<br>_14543.a7ce2e30ddbd5ea34034bda769ffb35b" href="edition.php?id=136290072">The Idiot (Dover Giant Thrift Editions) <i></i></a><br><a data-toggle="tooltip" data-placement="right" data-html="true" title="Add/Edit : 2011-06-04/2021-09-30; ID: 91605392<br>_14543.a7ce2e30ddbd5ea34034bda769ffb35b" href="edition.php?id=136290072"><i><font color="green"> 0486432130; 9780486432137</font></a></i> 
+<nobr><span class="badge badge-primary"><a data-toggle="tooltip" data-placement="bottom" data-html="true" title="Book">b</a></span> 
+<span class="badge badge-secondary"">l 512805</span></nobr>
+
+</td>
+<td>Fyodor Dostoyevsky</td>
+<td></td>
+<td><nobr>2003</nobr></td>
+<td>English</td>
+<td>1149 / 544</td>
+<td><nobr><a href="/file.php?id=91605392">3 MB</a></nobr></td>
+<td>pdf</td>
+<td><nobr><a data-toggle="tooltip" data-placement="bottom" data-html="true" title="libgen" href="/ads.php?md5=a7ce2e30ddbd5ea34034bda769ffb35b"><span class="badge badge-primary">1</span></a> <a data-toggle="tooltip" data-placement="bottom" data-html="true" title="shelf.xs" href="https://shelf.xs/book/a7ce2e30ddbd5ea34034bda769ffb35b?utm_source=shelf.xa"><span class="badge badge-primary">2</span></a> <a data-toggle="tooltip" data-placement="bottom" data-html="true" title="shelf.xq" href="https://shelf.xq/book/a7ce2e30ddbd5ea34034bda769ffb35b?utm_source=shelf.xa"><span class="badge badge-primary">4</span></a> <a data-toggle="tooltip" data-placement="bottom" data-html="true" title="site-e.example" href="https://site-e.example/book/a7ce2e30ddbd5ea34034bda769ffb35b?utm_source=shelf.xa"><span class="badge badge-primary">5</span></a> </nobr></td>
+</tr><tr>
+
+<td><b>World Classics</b><br><a data-toggle="tooltip" data-placement="right" data-html="true" title="Add/Edit : 2022-11-27/2022-11-30; ID: 98184225<br>TheIdiot_9781910558799_2031788" href="edition.php?id=142663503">Идиот (The Idiot) <i>New</i></a><br><a data-toggle="tooltip" data-placement="right" data-html="true" title="Add/Edit : 2022-11-27/2022-11-30; ID: 98184225<br>TheIdiot_9781910558799_2031788" href="edition.php?id=142663503"><i><font color="green"> 1910558796; 9781910558799</font></a></i> 
+<nobr><span class="badge badge-primary"><a data-toggle="tooltip" data-placement="bottom" data-html="true" title="Book">b</a></span> 
+<span class="badge badge-secondary"">f 3647195</span></nobr>
+
+</td>
+<td>Fyodor Dostoyevsky</td>
+<td>Interactive Media</td>
+<td><nobr>2014</nobr></td>
+<td>Russian</td>
+<td>0</td>
+<td><nobr><a href="/file.php?id=98184225">1 MB</a></nobr></td>
+<td>epub</td>
+<td><a data-toggle="tooltip" data-placement="bottom" data-html="true" title="libgen" href="/ads.php?md5=ddf3048d648e7db5450d3d18aef5f342"><span class="badge badge-primary">1</span></a> <a data-toggle="tooltip" data-placement="bottom" data-html="true" title="Randombook" href="https://site-e.example/book/ddf3048d648e7db5450d3d18aef5f342?utm_source=shelf.xa"><span class="badge badge-primary">2</span></a> <a data-toggle="tooltip" data-placement="bottom" data-html="true" title="shelf.xq" href="https://shelf.xq/book/ddf3048d648e7db5450d3d18aef5f342?utm_source=shelf.xa"><span class="badge badge-primary">4</span></a> <a data-toggle="tooltip" data-placement="bottom" data-html="true" title="shelf.xr" href="https://shelf.xr/book/ddf3048d648e7db5450d3d18aef5f342?utm_source=shelf.xa"><span class="badge badge-primary">5</span></a> </td>
+</tr><tr>
+
+<td><a data-toggle="tooltip" data-placement="right" data-html="true" title="Add/Edit : 2023-07-11/2023-07-14; ID: 99610000<br>Fyodor Dostoyevsky - The Idiot" href="edition.php?id=143360017">The Idiot <i></i></a> 
+<nobr><span class="badge badge-primary"><a data-toggle="tooltip" data-placement="bottom" data-html="true" title="Book">b</a></span> 
+<span class="badge badge-secondary"">f 4322242</span></nobr>
+
+</td>
+<td>Fyodor Dostoyevsky</td>
+<td></td>
+<td><nobr></nobr></td>
+<td>English</td>
+<td>15</td>
+<td><nobr><a href="/file.php?id=99610000">590 kB</a></nobr></td>
+<td>epub</td>
+<td><a data-toggle="tooltip" data-placement="bottom" data-html="true" title="libgen" href="/ads.php?md5=fcfa9e22071eef5bc6a1cd34dac852da"><span class="badge badge-primary">1</span></a> <a data-toggle="tooltip" data-placement="bottom" data-html="true" title="Randombook" href="https://site-e.example/book/fcfa9e22071eef5bc6a1cd34dac852da?utm_source=shelf.xa"><span class="badge badge-primary">2</span></a> <a data-toggle="tooltip" data-placement="bottom" data-html="true" title="shelf.xq" href="https://shelf.xq/book/fcfa9e22071eef5bc6a1cd34dac852da?utm_source=shelf.xa"><span class="badge badge-primary">4</span></a> <a data-toggle="tooltip" data-placement="bottom" data-html="true" title="shelf.xr" href="https://shelf.xr/book/fcfa9e22071eef5bc6a1cd34dac852da?utm_source=shelf.xa"><span class="badge badge-primary">5</span></a> </td>
+</tr><tr>
+
+<td><a data-toggle="tooltip" data-placement="right" data-html="true" title="Add/Edit : 2023-07-11/2023-07-15; ID: 99896127<br>Fyodor Dostoyevsky - The Idiot (2002, )" href="edition.php?id=143646144">The Idiot <i></i></a> 
+<nobr><span class="badge badge-primary"><a data-toggle="tooltip" data-placement="bottom" data-html="true" title="Book">b</a></span> 
+<span class="badge badge-secondary"">f 4549680</span></nobr>
+
+</td>
+<td>Fyodor Dostoyevsky</td>
+<td></td>
+<td><nobr>2002</nobr></td>
+<td>English</td>
+<td>1149</td>
+<td><nobr><a href="/file.php?id=99896127">3 MB</a></nobr></td>
+<td>pdf</td>
+<td><a data-toggle="tooltip" data-placement="bottom" data-html="true" title="libgen" href="/ads.php?md5=dc4cb31b1f3bd9fd2421cd354c5a2bc6"><span class="badge badge-primary">1</span></a> <a data-toggle="tooltip" data-placement="bottom" data-html="true" title="Randombook" href="https://site-e.example/book/dc4cb31b1f3bd9fd2421cd354c5a2bc6?utm_source=shelf.xa"><span class="badge badge-primary">2</span></a> <a data-toggle="tooltip" data-placement="bottom" data-html="true" title="shelf.xq" href="https://shelf.xq/book/dc4cb31b1f3bd9fd2421cd354c5a2bc6?utm_source=shelf.xa"><span class="badge badge-primary">4</span></a> <a data-toggle="tooltip" data-placement="bottom" data-html="true" title="shelf.xr" href="https://shelf.xr/book/dc4cb31b1f3bd9fd2421cd354c5a2bc6?utm_source=shelf.xa"><span class="badge badge-primary">5</span></a> </td>
+</tr><tr>
+
+<td><a data-toggle="tooltip" data-placement="right" data-html="true" title="Add/Edit : 2023-07-11/2023-07-15; ID: 100105947<br>Fyodor Dostoyevsky - The Idiot (Munsey&#039;s)" href="edition.php?id=143855973">The Idiot <i></i></a> 
+<nobr><span class="badge badge-primary"><a data-toggle="tooltip" data-placement="bottom" data-html="true" title="Book">b</a></span> 
+<span class="badge badge-secondary"">f 4694147</span></nobr>
+
+</td>
+<td>Fyodor Dostoyevsky</td>
+<td>Munsey's</td>
+<td><nobr></nobr></td>
+<td>English</td>
+<td>64</td>
+<td><nobr><a href="/file.php?id=100105947">665 kB</a></nobr></td>
+<td>epub</td>
+<td><a data-toggle="tooltip" data-placement="bottom" data-html="true" title="libgen" href="/ads.php?md5=574869871fd04570cdf9118bae68c3f5"><span class="badge badge-primary">1</span></a> <a data-toggle="tooltip" data-placement="bottom" data-html="true" title="Randombook" href="https://site-e.example/book/574869871fd04570cdf9118bae68c3f5?utm_source=shelf.xa"><span class="badge badge-primary">2</span></a> <a data-toggle="tooltip" data-placement="bottom" data-html="true" title="shelf.xq" href="https://shelf.xq/book/574869871fd04570cdf9118bae68c3f5?utm_source=shelf.xa"><span class="badge badge-primary">4</span></a> <a data-toggle="tooltip" data-placement="bottom" data-html="true" title="shelf.xr" href="https://shelf.xr/book/574869871fd04570cdf9118bae68c3f5?utm_source=shelf.xa"><span class="badge badge-primary">5</span></a> </td>
+</tr><tr>
+
+<td><a data-toggle="tooltip" data-placement="right" data-html="true" title="Add/Edit : 2023-07-11/2023-07-11; ID: 100154442<br>Fyodor Dostoyevsky - The Idiot" href="edition.php?id=143904474">The Idiot <i></i></a> 
+<nobr><span class="badge badge-primary"><a data-toggle="tooltip" data-placement="bottom" data-html="true" title="Book">b</a></span> 
+<span class="badge badge-secondary"">f 4726419</span></nobr>
+
+</td>
+<td>Fyodor Dostoyevsky</td>
+<td></td>
+<td><nobr></nobr></td>
+<td>English</td>
+<td>0</td>
+<td><nobr><a href="/file.php?id=100154442">510 kB</a></nobr></td>
+<td>lit</td>
+<td><a data-toggle="tooltip" data-placement="bottom" data-html="true" title="libgen" href="/ads.php?md5=6d33be03ba08ecca50a8171e51ccb00f"><span class="badge badge-primary">1</span></a> <a data-toggle="tooltip" data-placement="bottom" data-html="true" title="Randombook" href="https://site-e.example/book/6d33be03ba08ecca50a8171e51ccb00f?utm_source=shelf.xa"><span class="badge badge-primary">2</span></a> <a data-toggle="tooltip" data-placement="bottom" data-html="true" title="shelf.xq" href="https://shelf.xq/book/6d33be03ba08ecca50a8171e51ccb00f?utm_source=shelf.xa"><span class="badge badge-primary">4</span></a> <a data-toggle="tooltip" data-placement="bottom" data-html="true" title="shelf.xr" href="https://shelf.xr/book/6d33be03ba08ecca50a8171e51ccb00f?utm_source=shelf.xa"><span class="badge badge-primary">5</span></a> </td>
+</tr><tr>
+
+<td><a data-toggle="tooltip" data-placement="right" data-html="true" title="Add/Edit : 2023-07-11/2023-07-11; ID: 100155138<br>Fyodor Dostoyevsky - The Idiot" href="edition.php?id=143905170">The Idiot <i></i></a> 
+<nobr><span class="badge badge-primary"><a data-toggle="tooltip" data-placement="bottom" data-html="true" title="Book">b</a></span> 
+<span class="badge badge-secondary"">f 4726921</span></nobr>
+
+</td>
+<td>Fyodor Dostoyevsky</td>
+<td></td>
+<td><nobr></nobr></td>
+<td>English</td>
+<td>0</td>
+<td><nobr><a href="/file.php?id=100155138">1 MB</a></nobr></td>
+<td>rtf</td>
+<td><a data-toggle="tooltip" data-placement="bottom" data-html="true" title="libgen" href="/ads.php?md5=6e5ccc9ad0ecc4a68dd6f8e7df4fe571"><span class="badge badge-primary">1</span></a> <a data-toggle="tooltip" data-placement="bottom" data-html="true" title="Randombook" href="https://site-e.example/book/6e5ccc9ad0ecc4a68dd6f8e7df4fe571?utm_source=shelf.xa"><span class="badge badge-primary">2</span></a> <a data-toggle="tooltip" data-placement="bottom" data-html="true" title="shelf.xq" href="https://shelf.xq/book/6e5ccc9ad0ecc4a68dd6f8e7df4fe571?utm_source=shelf.xa"><span class="badge badge-primary">4</span></a> <a data-toggle="tooltip" data-placement="bottom" data-html="true" title="shelf.xr" href="https://shelf.xr/book/6e5ccc9ad0ecc4a68dd6f8e7df4fe571?utm_source=shelf.xa"><span class="badge badge-primary">5</span></a> </td>
+</tr><tr>
+
+<td><a data-toggle="tooltip" data-placement="right" data-html="true" title="Add/Edit : 2023-07-12/2023-07-17; ID: 100813323<br>Henry; Olga Carlisle Fyodor Dostoyevsky [Fyodor Dostoyevsky, Henry; Olga Carlisle] - The Idiot: Translated by Henry and Olga Carlisle (Signet) (2010, Penguin Group (USA))" href="edition.php?id=144563990">The Idiot: Translated by Henry and Olga Carlisle (Signet) <i></i></a><br><a data-toggle="tooltip" data-placement="right" data-html="true" title="Add/Edit : 2023-07-12/2023-07-17; ID: 100813323<br>Henry; Olga Carlisle Fyodor Dostoyevsky [Fyodor Dostoyevsky, Henry; Olga Carlisle] - The Idiot: Translated by Henry and Olga Carlisle (Signet) (2010, Penguin Group (USA))" href="edition.php?id=144563990"><i><font color="green"> 1101433051; 9781101433058</font></a></i> 
+<nobr><span class="badge badge-primary"><a data-toggle="tooltip" data-placement="bottom" data-html="true" title="Book">b</a></span> 
+<span class="badge badge-secondary"">f 5237422</span></nobr>
+
+</td>
+<td>Fyodor Dostoyevsky, Henry; Olga Carlisle</td>
+<td>Penguin Group (USA)</td>
+<td><nobr>2010</nobr></td>
+<td>English</td>
+<td>0</td>
+<td><nobr><a href="/file.php?id=100813323">1 MB</a></nobr></td>
+<td>mobi</td>
+<td><a data-toggle="tooltip" data-placement="bottom" data-html="true" title="libgen" href="/ads.php?md5=2bc31ed89f966fcbf58b4a753896d192"><span class="badge badge-primary">1</span></a> <a data-toggle="tooltip" data-placement="bottom" data-html="true" title="Randombook" href="https://site-e.example/book/2bc31ed89f966fcbf58b4a753896d192?utm_source=shelf.xa"><span class="badge badge-primary">2</span></a> <a data-toggle="tooltip" data-placement="bottom" data-html="true" title="shelf.xq" href="https://shelf.xq/book/2bc31ed89f966fcbf58b4a753896d192?utm_source=shelf.xa"><span class="badge badge-primary">4</span></a> <a data-toggle="tooltip" data-placement="bottom" data-html="true" title="shelf.xr" href="https://shelf.xr/book/2bc31ed89f966fcbf58b4a753896d192?utm_source=shelf.xa"><span class="badge badge-primary">5</span></a> </td>
+</tr><tr>
+
+<td><a data-toggle="tooltip" data-placement="right" data-html="true" title="Add/Edit : 2023-07-13/2023-07-20; ID: 102579701<br>Fyodor Dostoyevsky - The Idiot (2002, )" href="edition.php?id=146330417">The Idiot <i></i></a> 
+<nobr><span class="badge badge-primary"><a data-toggle="tooltip" data-placement="bottom" data-html="true" title="Book">b</a></span> 
+<span class="badge badge-secondary"">f 6484297</span></nobr>
+
+</td>
+<td>Fyodor Dostoyevsky</td>
+<td></td>
+<td><nobr>2002</nobr></td>
+<td>English</td>
+<td>1149</td>
+<td><nobr><a href="/file.php?id=102579701">2 MB</a></nobr></td>
+<td>pdf</td>
+<td><a data-toggle="tooltip" data-placement="bottom" data-html="true" title="libgen" href="/ads.php?md5=c5f13080f4d6e764b67b78141a63268a"><span class="badge badge-primary">1</span></a> <a data-toggle="tooltip" data-placement="bottom" data-html="true" title="Randombook" href="https://site-e.example/book/c5f13080f4d6e764b67b78141a63268a?utm_source=shelf.xa"><span class="badge badge-primary">2</span></a> <a data-toggle="tooltip" data-placement="bottom" data-html="true" title="shelf.xq" href="https://shelf.xq/book/c5f13080f4d6e764b67b78141a63268a?utm_source=shelf.xa"><span class="badge badge-primary">4</span></a> <a data-toggle="tooltip" data-placement="bottom" data-html="true" title="shelf.xr" href="https://shelf.xr/book/c5f13080f4d6e764b67b78141a63268a?utm_source=shelf.xa"><span class="badge badge-primary">5</span></a> </td>
+</tr><tr>
+
+<td><a data-toggle="tooltip" data-placement="right" data-html="true" title="Add/Edit : 2024-07-21/2024-09-01; ID: 105337835<br>The-Idiot-Fyodor-Dostoyevsky" href="edition.php?id=148625203">The Idiot <i></i></a><br><a data-toggle="tooltip" data-placement="right" data-html="true" title="Add/Edit : 2024-07-21/2024-09-01; ID: 105337835<br>The-Idiot-Fyodor-Dostoyevsky" href="edition.php?id=148625203"><i><font color="green"> 014044792X; 9780140447927</font></a></i> 
+<nobr><span class="badge badge-primary"><a data-toggle="tooltip" data-placement="bottom" data-html="true" title="Book">b</a></span> 
+<span class="badge badge-secondary"">f 7108763</span></nobr>
+
+</td>
+<td>Fyodor Dostoyevsky</td>
+<td></td>
+<td><nobr>2002</nobr></td>
+<td>English</td>
+<td>0 / 768</td>
+<td><nobr><a href="/file.php?id=105337835">1 MB</a></nobr></td>
+<td>epub</td>
+<td><a data-toggle="tooltip" data-placement="bottom" data-html="true" title="libgen" href="/ads.php?md5=2e74b238d3336141c3ba241586ef6097"><span class="badge badge-primary">1</span></a> <a data-toggle="tooltip" data-placement="bottom" data-html="true" title="Randombook" href="https://site-e.example/book/2e74b238d3336141c3ba241586ef6097?utm_source=shelf.xa"><span class="badge badge-primary">2</span></a> <a data-toggle="tooltip" data-placement="bottom" data-html="true" title="shelf.xq" href="https://shelf.xq/book/2e74b238d3336141c3ba241586ef6097?utm_source=shelf.xa"><span class="badge badge-primary">4</span></a> <a data-toggle="tooltip" data-placement="bottom" data-html="true" title="shelf.xr" href="https://shelf.xr/book/2e74b238d3336141c3ba241586ef6097?utm_source=shelf.xa"><span class="badge badge-primary">5</span></a> </td>
+</tr><tr>
+
+<td><a data-toggle="tooltip" data-placement="right" data-html="true" title="Add/Edit : 2025-05-17/2025-06-08; ID: 108110246<br>The Idiot - Fyodor Dostoyevsky" href="edition.php?id=151204498">The Idiot <i></i></a><br><a data-toggle="tooltip" data-placement="right" data-html="true" title="Add/Edit : 2025-05-17/2025-06-08; ID: 108110246<br>The Idiot - Fyodor Dostoyevsky" href="edition.php?id=151204498"><i><font color="green"> 1443426547; 9781443426541</font></a></i> 
+<nobr><span class="badge badge-primary"><a data-toggle="tooltip" data-placement="bottom" data-html="true" title="Book">b</a></span> 
+<span class="badge badge-secondary"">f 7702058</span></nobr>
+
+</td>
+<td>Fyodor Dostoyevsky</td>
+<td>HarperCollins Canada</td>
+<td><nobr>2014</nobr></td>
+<td>English</td>
+<td>0</td>
+<td><nobr><a href="/file.php?id=108110246">697 kB</a></nobr></td>
+<td>epub</td>
+<td><a data-toggle="tooltip" data-placement="bottom" data-html="true" title="libgen" href="/ads.php?md5=d46760970a38c2e1af66811a240dd42b"><span class="badge badge-primary">1</span></a> <a data-toggle="tooltip" data-placement="bottom" data-html="true" title="Randombook" href="https://site-e.example/book/d46760970a38c2e1af66811a240dd42b?utm_source=shelf.xa"><span class="badge badge-primary">2</span></a> <a data-toggle="tooltip" data-placement="bottom" data-html="true" title="shelf.xq" href="https://shelf.xq/book/d46760970a38c2e1af66811a240dd42b?utm_source=shelf.xa"><span class="badge badge-primary">4</span></a> <a data-toggle="tooltip" data-placement="bottom" data-html="true" title="shelf.xr" href="https://shelf.xr/book/d46760970a38c2e1af66811a240dd42b?utm_source=shelf.xa"><span class="badge badge-primary">5</span></a> </td>
+</tr><tr>
+
+<td><a data-toggle="tooltip" data-placement="right" data-html="true" title="Add/Edit : 2025-11-09/2025-11-09; ID: 111892499<br>Idiot, The - Fyodor Dostoyevsky" href="edition.php?id=157691096">The Idiot <i></i></a><br><a data-toggle="tooltip" data-placement="right" data-html="true" title="Add/Edit : 2025-11-09/2025-11-09; ID: 111892499<br>Idiot, The - Fyodor Dostoyevsky" href="edition.php?id=157691096"><i><font color="green"> 9780141906331</font></a></i> 
+<nobr><span class="badge badge-primary"><a data-toggle="tooltip" data-placement="bottom" data-html="true" title="Book">b</a></span> 
+<span class="badge badge-secondary"">l 6772545</span></nobr>
+
+</td>
+<td>Fyodor Dostoyevsky </td>
+<td>Penguin Books</td>
+<td><nobr>2004</nobr></td>
+<td>English</td>
+<td>0</td>
+<td><nobr><a href="/file.php?id=111892499">3 MB</a></nobr></td>
+<td>epub</td>
+<td><nobr><a data-toggle="tooltip" data-placement="bottom" data-html="true" title="libgen" href="/ads.php?md5=5323821a59120d5ae3f3b08a487d49db"><span class="badge badge-primary">1</span></a> <a data-toggle="tooltip" data-placement="bottom" data-html="true" title="shelf.xs" href="https://shelf.xs/book/5323821a59120d5ae3f3b08a487d49db?utm_source=shelf.xa"><span class="badge badge-primary">2</span></a> <a data-toggle="tooltip" data-placement="bottom" data-html="true" title="shelf.xq" href="https://shelf.xq/book/5323821a59120d5ae3f3b08a487d49db?utm_source=shelf.xa"><span class="badge badge-primary">4</span></a> <a data-toggle="tooltip" data-placement="bottom" data-html="true" title="site-e.example" href="https://site-e.example/book/5323821a59120d5ae3f3b08a487d49db?utm_source=shelf.xa"><span class="badge badge-primary">5</span></a> </nobr></td>
+</tr><tr>
+
+<td><b>Penguin Classics</b><br><a data-toggle="tooltip" data-placement="right" data-html="true" title="Add/Edit : 2026-01-11/2026-01-11; ID: 112309372<br>Fyodor Dostoyevsky - The Idiot (2004, Penguin Books Ltd)" href="edition.php?id=204957906">The Idiot <i></i></a> 
+<nobr><span class="badge badge-primary"><a data-toggle="tooltip" data-placement="bottom" data-html="true" title="Book">b</a></span> 
+<span class="badge badge-secondary"">l 6928690</span></nobr>
+
+</td>
+<td>Fyodor Dostoyevsky</td>
+<td>Penguin Books Ltd</td>
+<td><nobr>2004</nobr></td>
+<td>English</td>
+<td>0</td>
+<td><nobr><a href="/file.php?id=112309372">1 MB</a></nobr></td>
+<td>azw3</td>
+<td><nobr><a data-toggle="tooltip" data-placement="bottom" data-html="true" title="libgen" href="/ads.php?md5=dd788774de20550fded35d59e896e815"><span class="badge badge-primary">1</span></a> <a data-toggle="tooltip" data-placement="bottom" data-html="true" title="shelf.xs" href="https://shelf.xs/book/dd788774de20550fded35d59e896e815?utm_source=shelf.xa"><span class="badge badge-primary">2</span></a> <a data-toggle="tooltip" data-placement="bottom" data-html="true" title="shelf.xq" href="https://shelf.xq/book/dd788774de20550fded35d59e896e815?utm_source=shelf.xa"><span class="badge badge-primary">4</span></a> <a data-toggle="tooltip" data-placement="bottom" data-html="true" title="site-e.example" href="https://site-e.example/book/dd788774de20550fded35d59e896e815?utm_source=shelf.xa"><span class="badge badge-primary">5</span></a> </nobr></td>
+</tr><tr>
+
+<td><b>Penguin Classics</b><br><a data-toggle="tooltip" data-placement="right" data-html="true" title="Add/Edit : 2026-01-11/2026-01-11; ID: 112309374<br>Fyodor Dostoyevsky - The Idiot (2004, Penguin Books Ltd)" href="edition.php?id=204957908">The Idiot <i></i></a> 
+<nobr><span class="badge badge-primary"><a data-toggle="tooltip" data-placement="bottom" data-html="true" title="Book">b</a></span> 
+<span class="badge badge-secondary"">l 6928691</span></nobr>
+
+</td>
+<td>Fyodor Dostoyevsky</td>
+<td>Penguin Books Ltd</td>
+<td><nobr>2004</nobr></td>
+<td>English</td>
+<td>0</td>
+<td><nobr><a href="/file.php?id=112309374">1 MB</a></nobr></td>
+<td>mobi</td>
+<td><nobr><a data-toggle="tooltip" data-placement="bottom" data-html="true" title="libgen" href="/ads.php?md5=e1fae6c0b4a0975fb5859fbecb6320d4"><span class="badge badge-primary">1</span></a> <a data-toggle="tooltip" data-placement="bottom" data-html="true" title="shelf.xs" href="https://shelf.xs/book/e1fae6c0b4a0975fb5859fbecb6320d4?utm_source=shelf.xa"><span class="badge badge-primary">2</span></a> <a data-toggle="tooltip" data-placement="bottom" data-html="true" title="shelf.xq" href="https://shelf.xq/book/e1fae6c0b4a0975fb5859fbecb6320d4?utm_source=shelf.xa"><span class="badge badge-primary">4</span></a> <a data-toggle="tooltip" data-placement="bottom" data-html="true" title="site-e.example" href="https://site-e.example/book/e1fae6c0b4a0975fb5859fbecb6320d4?utm_source=shelf.xa"><span class="badge badge-primary">5</span></a> </nobr></td>
+</tr><tr>
+
+<td><a data-toggle="tooltip" data-placement="right" data-html="true" title="Add/Edit : 2026-01-11/2026-01-11; ID: 112717011<br>Fyodor Dostoyevsky - The Idiot (2008, Oxford University Press)" href="edition.php?id=205365557">The Idiot <i></i></a><br><a data-toggle="tooltip" data-placement="right" data-html="true" title="Add/Edit : 2026-01-11/2026-01-11; ID: 112717011<br>Fyodor Dostoyevsky - The Idiot (2008, Oxford University Press)" href="edition.php?id=205365557"><i><font color="green"> 0199536392; 9780199536399</font></a></i> 
+<nobr><span class="badge badge-primary"><a data-toggle="tooltip" data-placement="bottom" data-html="true" title="Book">b</a></span> 
+<span class="badge badge-secondary"">f 8198461</span></nobr>
+
+</td>
+<td>Fyodor Dostoyevsky</td>
+<td>Oxford University Press</td>
+<td><nobr>2008</nobr></td>
+<td>English</td>
+<td>0</td>
+<td><nobr><a href="/file.php?id=112717011">954 kB</a></nobr></td>
+<td>azw3</td>
+<td><a data-toggle="tooltip" data-placement="bottom" data-html="true" title="libgen" href="/ads.php?md5=14cc0671ee07149916833b4b6a09ae81"><span class="badge badge-primary">1</span></a> <a data-toggle="tooltip" data-placement="bottom" data-html="true" title="Randombook" href="https://site-e.example/book/14cc0671ee07149916833b4b6a09ae81?utm_source=shelf.xa"><span class="badge badge-primary">2</span></a> <a data-toggle="tooltip" data-placement="bottom" data-html="true" title="shelf.xq" href="https://shelf.xq/book/14cc0671ee07149916833b4b6a09ae81?utm_source=shelf.xa"><span class="badge badge-primary">4</span></a> <a data-toggle="tooltip" data-placement="bottom" data-html="true" title="shelf.xr" href="https://shelf.xr/book/14cc0671ee07149916833b4b6a09ae81?utm_source=shelf.xa"><span class="badge badge-primary">5</span></a> </td>
+</tr><tr>
+
+<td><a data-toggle="tooltip" data-placement="right" data-html="true" title="Add/Edit : 2026-01-12/2026-01-12; ID: 112768606<br>Fyodor Dostoyevsky - The Idiot" href="edition.php?id=205417182">The Idiot <i></i></a> 
+<nobr><span class="badge badge-primary"><a data-toggle="tooltip" data-placement="bottom" data-html="true" title="Book">b</a></span> 
+<span class="badge badge-secondary"">f 8233867</span></nobr>
+
+</td>
+<td>Fyodor Dostoyevsky</td>
+<td></td>
+<td><nobr></nobr></td>
+<td>English</td>
+<td>1149</td>
+<td><nobr><a href="/file.php?id=112768606">3 MB</a></nobr></td>
+<td>pdf</td>
+<td><a data-toggle="tooltip" data-placement="bottom" data-html="true" title="libgen" href="/ads.php?md5=d8ebca89a4e68b53e29dab7feb00b0ed"><span class="badge badge-primary">1</span></a> <a data-toggle="tooltip" data-placement="bottom" data-html="true" title="Randombook" href="https://site-e.example/book/d8ebca89a4e68b53e29dab7feb00b0ed?utm_source=shelf.xa"><span class="badge badge-primary">2</span></a> <a data-toggle="tooltip" data-placement="bottom" data-html="true" title="shelf.xq" href="https://shelf.xq/book/d8ebca89a4e68b53e29dab7feb00b0ed?utm_source=shelf.xa"><span class="badge badge-primary">4</span></a> <a data-toggle="tooltip" data-placement="bottom" data-html="true" title="shelf.xr" href="https://shelf.xr/book/d8ebca89a4e68b53e29dab7feb00b0ed?utm_source=shelf.xa"><span class="badge badge-primary">5</span></a> </td>
+</tr><tr>
+
+<td><a data-toggle="tooltip" data-placement="right" data-html="true" title="Add/Edit : 2026-01-12/2026-01-12; ID: 112768712<br>Fyodor Dostoyevsky - The Idiot" href="edition.php?id=205417288">The Idiot <i></i></a> 
+<nobr><span class="badge badge-primary"><a data-toggle="tooltip" data-placement="bottom" data-html="true" title="Book">b</a></span> 
+<span class="badge badge-secondary"">f 8233920</span></nobr>
+
+</td>
+<td>Fyodor Dostoyevsky</td>
+<td></td>
+<td><nobr></nobr></td>
+<td>English</td>
+<td>1149</td>
+<td><nobr><a href="/file.php?id=112768712">3 MB</a></nobr></td>
+<td>pdf</td>
+<td><a data-toggle="tooltip" data-placement="bottom" data-html="true" title="libgen" href="/ads.php?md5=fbe331f2885545c6d51b72187d1b2ac6"><span class="badge badge-primary">1</span></a> <a data-toggle="tooltip" data-placement="bottom" data-html="true" title="Randombook" href="https://site-e.example/book/fbe331f2885545c6d51b72187d1b2ac6?utm_source=shelf.xa"><span class="badge badge-primary">2</span></a> <a data-toggle="tooltip" data-placement="bottom" data-html="true" title="shelf.xq" href="https://shelf.xq/book/fbe331f2885545c6d51b72187d1b2ac6?utm_source=shelf.xa"><span class="badge badge-primary">4</span></a> <a data-toggle="tooltip" data-placement="bottom" data-html="true" title="shelf.xr" href="https://shelf.xr/book/fbe331f2885545c6d51b72187d1b2ac6?utm_source=shelf.xa"><span class="badge badge-primary">5</span></a> </td>
+</tr><tr>
+
+<td><a data-toggle="tooltip" data-placement="right" data-html="true" title="Add/Edit : 2026-01-13/2026-01-13; ID: 113232116<br>Fyodor Dostoyevsky - The Idiot" href="edition.php?id=205880668">The Idiot <i></i></a> 
+<nobr><span class="badge badge-primary"><a data-toggle="tooltip" data-placement="bottom" data-html="true" title="Book">b</a></span> 
+<span class="badge badge-secondary"">f 8562718</span></nobr>
+
+</td>
+<td>Fyodor Dostoyevsky</td>
+<td></td>
+<td><nobr></nobr></td>
+<td>English</td>
+<td>0</td>
+<td><nobr><a href="/file.php?id=113232116">529 kB</a></nobr></td>
+<td>epub</td>
+<td><a data-toggle="tooltip" data-placement="bottom" data-html="true" title="libgen" href="/ads.php?md5=2d874cf3ed60e9dfd0b27fcf66a3b068"><span class="badge badge-primary">1</span></a> <a data-toggle="tooltip" data-placement="bottom" data-html="true" title="Randombook" href="https://site-e.example/book/2d874cf3ed60e9dfd0b27fcf66a3b068?utm_source=shelf.xa"><span class="badge badge-primary">2</span></a> <a data-toggle="tooltip" data-placement="bottom" data-html="true" title="shelf.xq" href="https://shelf.xq/book/2d874cf3ed60e9dfd0b27fcf66a3b068?utm_source=shelf.xa"><span class="badge badge-primary">4</span></a> <a data-toggle="tooltip" data-placement="bottom" data-html="true" title="shelf.xr" href="https://shelf.xr/book/2d874cf3ed60e9dfd0b27fcf66a3b068?utm_source=shelf.xa"><span class="badge badge-primary">5</span></a> </td>
+</tr><tr>
+
+<td><a data-toggle="tooltip" data-placement="right" data-html="true" title="Add/Edit : 2026-01-13/2026-01-13; ID: 113233063<br>Fyodor Dostoyevsky - The Idiot" href="edition.php?id=205881615">The Idiot <i></i></a> 
+<nobr><span class="badge badge-primary"><a data-toggle="tooltip" data-placement="bottom" data-html="true" title="Book">b</a></span> 
+<span class="badge badge-secondary"">f 8563500</span></nobr>
+
+</td>
+<td>Fyodor Dostoyevsky</td>
+<td></td>
+<td><nobr></nobr></td>
+<td>English</td>
+<td>0</td>
+<td><nobr><a href="/file.php?id=113233063">529 kB</a></nobr></td>
+<td>epub</td>
+<td><a data-toggle="tooltip" data-placement="bottom" data-html="true" title="libgen" href="/ads.php?md5=2177efa1c77a6d6439b16ef0b78000f9"><span class="badge badge-primary">1</span></a> <a data-toggle="tooltip" data-placement="bottom" data-html="true" title="Randombook" href="https://site-e.example/book/2177efa1c77a6d6439b16ef0b78000f9?utm_source=shelf.xa"><span class="badge badge-primary">2</span></a> <a data-toggle="tooltip" data-placement="bottom" data-html="true" title="shelf.xq" href="https://shelf.xq/book/2177efa1c77a6d6439b16ef0b78000f9?utm_source=shelf.xa"><span class="badge badge-primary">4</span></a> <a data-toggle="tooltip" data-placement="bottom" data-html="true" title="shelf.xr" href="https://shelf.xr/book/2177efa1c77a6d6439b16ef0b78000f9?utm_source=shelf.xa"><span class="badge badge-primary">5</span></a> </td>
+</tr><tr>
+
+<td><a data-toggle="tooltip" data-placement="right" data-html="true" title="Add/Edit : 2026-01-13/2026-01-13; ID: 113251869<br>Fyodor Dostoyevsky - The Idiot (2001, )" href="edition.php?id=205900440">The Idiot <i></i></a> 
+<nobr><span class="badge badge-primary"><a data-toggle="tooltip" data-placement="bottom" data-html="true" title="Book">b</a></span> 
+<span class="badge badge-secondary"">f 8576894</span></nobr>
+
+</td>
+<td>Fyodor Dostoyevsky</td>
+<td></td>
+<td><nobr>2001</nobr></td>
+<td>English</td>
+<td>0</td>
+<td><nobr><a href="/file.php?id=113251869">2 MB</a></nobr></td>
+<td>mobi</td>
+<td><a data-toggle="tooltip" data-placement="bottom" data-html="true" title="libgen" href="/ads.php?md5=1e868509f29428eab6b762c301154230"><span class="badge badge-primary">1</span></a> <a data-toggle="tooltip" data-placement="bottom" data-html="true" title="Randombook" href="https://site-e.example/book/1e868509f29428eab6b762c301154230?utm_source=shelf.xa"><span class="badge badge-primary">2</span></a> <a data-toggle="tooltip" data-placement="bottom" data-html="true" title="shelf.xq" href="https://shelf.xq/book/1e868509f29428eab6b762c301154230?utm_source=shelf.xa"><span class="badge badge-primary">4</span></a> <a data-toggle="tooltip" data-placement="bottom" data-html="true" title="shelf.xr" href="https://shelf.xr/book/1e868509f29428eab6b762c301154230?utm_source=shelf.xa"><span class="badge badge-primary">5</span></a> </td>
+</tr><tr>
+
+<td><a data-toggle="tooltip" data-placement="right" data-html="true" title="Add/Edit : 2026-01-13/2026-01-13; ID: 113251914<br>Fyodor Dostoyevsky - The Idiot (2001, )" href="edition.php?id=205900485">The Idiot <i></i></a> 
+<nobr><span class="badge badge-primary"><a data-toggle="tooltip" data-placement="bottom" data-html="true" title="Book">b</a></span> 
+<span class="badge badge-secondary"">f 8576939</span></nobr>
+
+</td>
+<td>Fyodor Dostoyevsky</td>
+<td></td>
+<td><nobr>2001</nobr></td>
+<td>English</td>
+<td>0</td>
+<td><nobr><a href="/file.php?id=113251914">887 kB</a></nobr></td>
+<td>azw3</td>
+<td><a data-toggle="tooltip" data-placement="bottom" data-html="true" title="libgen" href="/ads.php?md5=0e80ba95e72779b82e3c9fa9052aa96d"><span class="badge badge-primary">1</span></a> <a data-toggle="tooltip" data-placement="bottom" data-html="true" title="Randombook" href="https://site-e.example/book/0e80ba95e72779b82e3c9fa9052aa96d?utm_source=shelf.xa"><span class="badge badge-primary">2</span></a> <a data-toggle="tooltip" data-placement="bottom" data-html="true" title="shelf.xq" href="https://shelf.xq/book/0e80ba95e72779b82e3c9fa9052aa96d?utm_source=shelf.xa"><span class="badge badge-primary">4</span></a> <a data-toggle="tooltip" data-placement="bottom" data-html="true" title="shelf.xr" href="https://shelf.xr/book/0e80ba95e72779b82e3c9fa9052aa96d?utm_source=shelf.xa"><span class="badge badge-primary">5</span></a> </td>
+</tr><tr>
+
+<td><a data-toggle="tooltip" data-placement="right" data-html="true" title="Add/Edit : 2026-01-15/2026-01-15; ID: 113914860<br>Fyodor Dostoyevsky - The Idiot (2020, Amazon Classics)" href="edition.php?id=206563455">The Idiot <i></i></a> 
+<nobr><span class="badge badge-primary"><a data-toggle="tooltip" data-placement="bottom" data-html="true" title="Book">b</a></span> 
+<span class="badge badge-secondary"">f 9074666</span></nobr>
+
+</td>
+<td>Fyodor Dostoyevsky</td>
+<td>Amazon Classics</td>
+<td><nobr>2020</nobr></td>
+<td>English</td>
+<td>0</td>
+<td><nobr><a href="/file.php?id=113914860">2 MB</a></nobr></td>
+<td>azw3</td>
+<td><a data-toggle="tooltip" data-placement="bottom" data-html="true" title="libgen" href="/ads.php?md5=16db94366bff25441682d9e106ebf197"><span class="badge badge-primary">1</span></a> <a data-toggle="tooltip" data-placement="bottom" data-html="true" title="Randombook" href="https://site-e.example/book/16db94366bff25441682d9e106ebf197?utm_source=shelf.xa"><span class="badge badge-primary">2</span></a> <a data-toggle="tooltip" data-placement="bottom" data-html="true" title="shelf.xq" href="https://shelf.xq/book/16db94366bff25441682d9e106ebf197?utm_source=shelf.xa"><span class="badge badge-primary">4</span></a> <a data-toggle="tooltip" data-placement="bottom" data-html="true" title="shelf.xr" href="https://shelf.xr/book/16db94366bff25441682d9e106ebf197?utm_source=shelf.xa"><span class="badge badge-primary">5</span></a> </td>
+</tr><tr>
+
+<td><a data-toggle="tooltip" data-placement="right" data-html="true" title="Add/Edit : 2026-01-15/2026-01-15; ID: 113914862<br>Fyodor Dostoyevsky - The Idiot (2020, Amazon Classics)" href="edition.php?id=206563457">The Idiot <i></i></a> 
+<nobr><span class="badge badge-primary"><a data-toggle="tooltip" data-placement="bottom" data-html="true" title="Book">b</a></span> 
+<span class="badge badge-secondary"">f 9074667</span></nobr>
+
+</td>
+<td>Fyodor Dostoyevsky</td>
+<td>Amazon Classics</td>
+<td><nobr>2020</nobr></td>
+<td>English</td>
+<td>0</td>
+<td><nobr><a href="/file.php?id=113914862">2 MB</a></nobr></td>
+<td>mobi</td>
+<td><a data-toggle="tooltip" data-placement="bottom" data-html="true" title="libgen" href="/ads.php?md5=56b33856b03ccfe6d46ae656cf4b9810"><span class="badge badge-primary">1</span></a> <a data-toggle="tooltip" data-placement="bottom" data-html="true" title="Randombook" href="https://site-e.example/book/56b33856b03ccfe6d46ae656cf4b9810?utm_source=shelf.xa"><span class="badge badge-primary">2</span></a> <a data-toggle="tooltip" data-placement="bottom" data-html="true" title="shelf.xq" href="https://shelf.xq/book/56b33856b03ccfe6d46ae656cf4b9810?utm_source=shelf.xa"><span class="badge badge-primary">4</span></a> <a data-toggle="tooltip" data-placement="bottom" data-html="true" title="shelf.xr" href="https://shelf.xr/book/56b33856b03ccfe6d46ae656cf4b9810?utm_source=shelf.xa"><span class="badge badge-primary">5</span></a> </td>
+</tr><tr>
+
+<td><a data-toggle="tooltip" data-placement="right" data-html="true" title="Add/Edit : 2026-01-16/2026-01-16; ID: 114288421<br>Fyodor Dostoyevsky - The Idiot (ManyBooks.net)" href="edition.php?id=206936974">The Idiot <i></i></a> 
+<nobr><span class="badge badge-primary"><a data-toggle="tooltip" data-placement="bottom" data-html="true" title="Book">b</a></span> 
+<span class="badge badge-secondary"">f 9367829</span></nobr>
+
+</td>
+<td>Fyodor Dostoyevsky</td>
+<td>ManyBooks.net</td>
+<td><nobr></nobr></td>
+<td>English</td>
+<td>0</td>
+<td><nobr><a href="/file.php?id=114288421">543 kB</a></nobr></td>
+<td>epub</td>
+<td><a data-toggle="tooltip" data-placement="bottom" data-html="true" title="libgen" href="/ads.php?md5=c67361e2c0e0bd7c1fd49a3f87787c64"><span class="badge badge-primary">1</span></a> <a data-toggle="tooltip" data-placement="bottom" data-html="true" title="Randombook" href="https://site-e.example/book/c67361e2c0e0bd7c1fd49a3f87787c64?utm_source=shelf.xa"><span class="badge badge-primary">2</span></a> <a data-toggle="tooltip" data-placement="bottom" data-html="true" title="shelf.xq" href="https://shelf.xq/book/c67361e2c0e0bd7c1fd49a3f87787c64?utm_source=shelf.xa"><span class="badge badge-primary">4</span></a> <a data-toggle="tooltip" data-placement="bottom" data-html="true" title="shelf.xr" href="https://shelf.xr/book/c67361e2c0e0bd7c1fd49a3f87787c64?utm_source=shelf.xa"><span class="badge badge-primary">5</span></a> </td>
+</tr></tbody></table><table>
+  <tr>
+    <td>
+
+
+</td>
+    <td>
+
+
+</td>
+  </tr> 
+</table><div style="text-align: center;" class="paginator" id="paginator_example_bottom"></div><script type="text/javascript">paginator_example_bottom = new Paginator("paginator_example_bottom", 3, 25, 1, "/index.php?columns%5B%5D=t&columns%5B%5D=a&columns%5B%5D=s&columns%5B%5D=i&filesuns=all&objects%5B%5D=f&req=Fyodor+Dostoyevsky+The+Idiot&res=25&topics%5B%5D=l&topics%5B%5D=f&curtab=f&order=&ordermode=desc&filesuns=all&page=" );</script><div class="modal fade text-dark" id="googlemodemodal" tabindex="-1" aria-labelledby="googlemodemodalLabel" aria-hidden="true">
+  <div class="modal-dialog modal-lg">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title" id="googlemodemodalLabel">Google mode</h5>
+        <button type="button" class="close" data-dismiss="modal" aria-label="Close">
+          <span aria-hidden="true">&times;</span>
+        </button>
+      </div>
+      <div class="modal-body">
+        
+By default, the search searches for a set of marked fields containing all the words specified in the query in no particular order<br>
+Advanced search mode (Google mode), allows you to set more precise search terms:<br>
+- Quotes: "" - search exactly for the phrase as it is written in the database<br>
+- Mask: * (min 3 chars)- search by part of a word<br>
+- Excluding words: - (minus) - does not display records containing this word, also, these conditions can be combined.<br>
+Example:<br>
+"Physics and Chemistry" Basi * -technology<br>
+means the title of the book contains the exact phrase "Physics and Chemistry", contains the word starting with Basi and does not contain the word technology.<br>
+You can also search for a specific field or view mode that is not displayed for selection in the interface, syntax: field_name:value<br>
+List of add. fields:<br>
+For the Files tab:<br>
+<i>md5</i><br>
+<i>tth</i><br>
+<i>sha1</i><br>
+<i>sha256</i><br>
+<i>crc32</i><br>
+<i>edonkey</i><br>
+<i>doi</i><br>
+
+View modes:<br>
+<i>mode:last</i> - last added entries (for a given object - series, authors, editions, etc.)<br>
+<br>
+<i>fmode:last</i> - last added files (for the given repository)<br>
+<br>
+Add. fields for object "editions" and "files":<br>
+<i>issuevolume</i> - periodical volume<br>
+<i>issuesid</i> - serial ID of the periodical<br>
+<i>issuenumber</i> - the number (within the volume) of the periodical<br>
+<i>issuetnumber</i> is the gross number of the periodical<br>
+<i>issueynumber</i> - intra-annual issue of the periodical<br>
+<i>year</i> - year<br>
+<i>publisherid</i> - Publisher ID<br>
+<i>authorid</i> - Author's ID<br>
+<i>lang</i> - three-letter language code (ISO 639)<br>
+<i>fsize</i> - filesize (MBytes), for example: fsize&gt;10, fsize&lt;20, fsize=15<br>
+<i>ext</i> - File extenstion <br>
+<i>booktopicid</i> - ID of the classifier for books<br>
+<i>tags</i> - Теги (издание, работы, серия)<br>
+<br>
+Add. fields for object "series"<br>
+<i>comtopicid</i> - ID of the classifier for comics<br>
+<i>smtopicid</i> - ID of the classifier for scientific journals<br>
+<i>magtopicid</i> - ID of the classifier for magazines<br>
+<i>issn</i> - ISSN
+
+      </div>
+    </div>
+  </div>
+</div><nav class="navbar sticky-bottom navbar-expand-sm navbar-dark bg-secondary">
+  <div class="collapse navbar-collapse" id="navbarCollapse">
+    <ul class="navbar-nav mr-auto">
+      <li class="nav-item">
+	    <a class="nav-link" href="#" data-toggle="modal" data-target="#dmcamodal">DMCA</a>
+      </li>
+      <li class="nav-item">
+	    <a class="nav-link" href="#" data-toggle="modal" data-target="#aboutmodal">ABOUT</a>
+      </li>
+      <li class="nav-item">
+	    <a class="nav-link" href="#" data-toggle="modal" data-target="#donatemodal" >DONATE</a>
+      </li>
+	
+    </ul>
+	<span class="navbar-text">Users online 4722</span>
+  </div>
+</nav>
+
+<!-- Modal Donate -->
+<div class="modal fade text-dark" id="donatemodal" tabindex="-1" aria-labelledby="donatemodalLabel" aria-hidden="true">
+  <div class="modal-dialog">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title" id="donatemodalLabel">Donate</h5>
+        <button type="button" class="close" data-dismiss="modal" aria-label="Close">
+          <span aria-hidden="true">&times;</span>
+        </button>
+      </div>
+      <div class="modal-body">
+        <a href="bitcoin://bc1qlv9lwa5vncm2jjrxyhddfcvu0z3u5vn0s9672r">Bitcoin</a>
+	<br>
+        <a href="monero:48WhyKv4D9x53SyDFNYuMsHsDzuHXEcht4mWoFtXtE3k4KZ3A7goi3CQWBQQZ3A8PSK7CpwnAFKLnfGiZTAbEpcaCQCghvN">Monero</a>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Modal About -->
+<div class="modal fade text-dark" id="aboutmodal" tabindex="-1" aria-labelledby="aboutmodalLabel" aria-hidden="true">
+  <div class="modal-dialog modal-lg">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title" id="aboutmodalLabel">About</h5>
+        <button type="button" class="close" data-dismiss="modal" aria-label="Close">
+          <span aria-hidden="true">&times;</span>
+        </button>
+      </div>
+      <div class="modal-body">
+
+
+<div id="about">
+The Library Genesis aggregator is a community aiming at collecting and cataloging items descriptions for the most part of scientific, 
+scientific and technical directions, as well as file metadata. In addition to the descriptions, 
+the aggregator contains only links to third-party resources hosted by users. 
+All information posted on the website is collected from publicly available public Internet resources and is intended solely for informational purposes.  
+</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Modal DMCA -->
+<div class="modal fade text-dark" id="dmcamodal" tabindex="-1" aria-labelledby="dmcamodalLabel" aria-hidden="true">
+  <div class="modal-dialog modal-lg">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title" id="dmcamodalLabel">About</h5>
+        <button type="button" class="close" data-dismiss="modal" aria-label="Close">
+          <span aria-hidden="true">&times;</span>
+        </button>
+      </div>
+      <div class="modal-body">
+
+<div id="dmca">
+Library Genesis - aggregator items is a website that collects and organizes online items from users. 
+Item aggregation is done for fact-finding purposes, and website Library Genesis respects the rights of copyright holders and respect dcma.
+
+     Removing Content From Library Genesis / DMCA Policy
+     Library Genesis respects the intellectual property of others.
+</div>
+
+    <div class="dmca">
+     If you believe that your copyrighted work has been copied in a way that constitutes copyright infringement and is accessible on this site, you may notify our copyright agent, as set forth in the Digital Millennium Copyright Act of 1998 (DMCA). For your complaint to be valid under the DMCA, you must provide the following information when providing notice of the claimed copyright infringement:
+</div>
+    <div class="dmca">
+     * A physical or electronic signature of a person authorized to act on behalf of the copyright owner Identification of the copyrighted work claimed to have been infringed <br />
+     * Identification of the material that is claimed to be infringing or to be the subject of the infringing activity and that is to be removed <br />
+     * Information reasonably sufficient to permit the service provider to contact the complaining party, such as an address, telephone number, and, if available, an electronic mail address <br />
+     * A statement that the complaining party "in good faith believes that use of the material in the manner complained of is not authorized by the copyright owner, its agent, or law" <br />
+     * A statement that the "information in the notification is accurate", and "under penalty of perjury, the complaining party is authorized to act on behalf of the owner of an exclusive right that is allegedly infringed" <br />
+     The above information must be submitted as a written, faxed or emailed notification to the following Designated Agent: <a href="/cdn-cgi/l/email-protection" class="__cf_email__" data-cfemail="7019111e0a1c19123000021f041f1e1d11191c5e131f1d">[email&#160;protected]</a>. Appeals will be reviewed within 72 hours.</div>
+
+
+      </div>
+    </div>
+  </div>
+</div>
+
+
+	
+	
+	
+	
+	
+
+</body>
+</html>

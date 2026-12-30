@@ -32,8 +32,14 @@ import (
 	"github.com/PuerkitoBio/goquery"
 )
 
-// MaxPerPage is the most files the site lists on one page.
+// MaxPerPage is the most files one Search returns.
 const MaxPerPage = 100
+
+// PageRows is the number of files the site lists on a page of results. Its
+// form offers 25, 50 and 100 and it serves 25 whichever is asked (the pages
+// saved on 2026-12-08 show it, and four mirrors did on 2026-12-30), so a
+// Search for more reads the pages that hold them.
+const PageRows = 25
 
 // Query is one file search.
 type Query struct {
@@ -46,10 +52,12 @@ type Query struct {
 	// fiction, the two that hold books.
 	Topics []Topic
 
-	// Page is the page of results, from 1; 0 means 1.
+	// Page is the page of results, from 1; 0 means 1. A page is PerPage
+	// files, not the site's own page of PageRows.
 	Page int
 
-	// PerPage is 25, 50 or 100; anything else means 100.
+	// PerPage is how many files a page of results holds: 25, 50 or 100;
+	// anything else means 100.
 	PerPage int
 }
 
@@ -109,37 +117,79 @@ func isSitePage(body []byte) bool {
 // Search returns the files q finds, the page of them q asks for. The size,
 // extension, file name and date come from the JSON interface when it
 // answers.
+//
+// A page of q is read from as many of the site's pages as hold it
+// (PageRows each), one request apiece, until the site's last. Only the
+// first has to come: a later one no mirror serves, or one the caller's
+// deadline leaves no time for, leaves the pages read as the answer, and so
+// does a deadline that passes before the details are read.
 func (c *Client) Search(ctx context.Context, q Query) ([]File, error) {
 	if strings.TrimSpace(q.Text) == "" {
 		return nil, nil
 	}
-	var files []File
-	mirror, err := c.each(ctx, searchPath(q), maxPageBytes, func(_ string, body []byte) error {
-		if !isSitePage(body) {
-			return errNotTheSite
+	sitePages := perPage(q.PerPage) / PageRows
+	first := (max(q.Page, 1)-1)*sitePages + 1
+	var (
+		files   []File
+		seen    = map[int64]bool{}
+		mirror  string
+		slowest time.Duration
+	)
+	for n := first; n < first+sitePages; n++ {
+		if n > first && !timeFor(ctx, slowest) {
+			break
 		}
-		parsed, err := parseSearch(body)
+		started := time.Now()
+		var pg resultPage
+		m, err := c.each(ctx, searchPath(q, n), maxPageBytes, func(_ string, body []byte) error {
+			if !isSitePage(body) {
+				return errNotTheSite
+			}
+			parsed, err := parsePage(body)
+			if err != nil {
+				return err
+			}
+			pg = parsed
+			return nil
+		})
 		if err != nil {
-			return err
+			if n == first || errors.Is(err, context.Canceled) {
+				return nil, err
+			}
+			break
 		}
-		files = parsed
-		return nil
-	})
-	if err != nil {
-		return nil, err
+		slowest = max(slowest, time.Since(started))
+		mirror = m
+		// A file is listed once: a row added between two requests moves
+		// the ones after it onto the next page.
+		for _, f := range pg.files {
+			if !seen[f.ID] {
+				seen[f.ID] = true
+				files = append(files, f)
+			}
+		}
+		if pg.rows < PageRows || (pg.pages > 0 && n >= pg.pages) {
+			break
+		}
 	}
 	if len(files) == 0 {
 		return nil, nil
 	}
-	// The enrichment is asked of the mirror that answered, once: the page
-	// alone is a complete answer, only rounder.
+	if err := ctx.Err(); err != nil {
+		if errors.Is(err, context.Canceled) {
+			return nil, err
+		}
+		return files, nil
+	}
+	// The enrichment is asked of the mirror that answered last, once: the
+	// pages alone are a complete answer, only rounder.
 	ids := make([]string, 0, len(files))
 	for _, f := range files {
 		ids = append(ids, strconv.FormatInt(f.ID, 10))
 	}
-	body, err := c.get(ctx, mirror+"/json.php?object=f&ids="+strings.Join(ids, ",")+"&fields="+fileFields, maxJSONBytes)
+	body, err := c.get(ctx, mirror+"/json.php?object=f&ids="+strings.Join(ids, ",")+"&fields="+fileFields, maxJSONBytes, false)
 	if err != nil {
-		if ctx.Err() != nil {
+		if errors.Is(ctx.Err(), context.Canceled) {
 			return nil, ctx.Err()
 		}
 		return files, nil
@@ -154,6 +204,23 @@ func (c *Client) Search(ctx context.Context, q Query) ([]File, error) {
 		}
 	}
 	return files, nil
+}
+
+// perPage is the page size a query asks for: 25, 50 or MaxPerPage.
+func perPage(n int) int {
+	if n != 25 && n != 50 && n != MaxPerPage {
+		return MaxPerPage
+	}
+	return n
+}
+
+// timeFor reports whether the caller's deadline leaves time for one more
+// of the site's pages and the details after it, going by the slowest page
+// so far (its wait for the caller's rate limit included). A context with
+// no deadline always has.
+func timeFor(ctx context.Context, slowest time.Duration) bool {
+	deadline, ok := ctx.Deadline()
+	return !ok || time.Until(deadline) > 2*slowest
 }
 
 // Lookup returns the file with the checksum md5, from the JSON interface
@@ -185,8 +252,10 @@ func (c *Client) Lookup(ctx context.Context, md5 string) (File, error) {
 // fileFields are the JSON interface's fields a search reads.
 const fileFields = "md5,filesize,extension,locator,time_added"
 
-// searchPath is the search page's path and query for q.
-func searchPath(q Query) string {
+// searchPath is the path and query of the site's page number page (from 1)
+// of what q finds. It asks for PageRows a page, the size the site serves
+// whatever is asked, so that the page numbers mean what Search counts by.
+func searchPath(q Query, page int) string {
 	v := url.Values{}
 	v.Set("req", strings.TrimSpace(q.Text))
 	for _, col := range []string{"t", "a", "s", "i"} {
@@ -202,14 +271,10 @@ func searchPath(q Query) string {
 			v.Add("topics[]", string(t))
 		}
 	}
-	per := q.PerPage
-	if per != 25 && per != 50 && per != MaxPerPage {
-		per = MaxPerPage
-	}
-	v.Set("res", strconv.Itoa(per))
+	v.Set("res", strconv.Itoa(PageRows))
 	v.Set("filesuns", "all")
-	if q.Page > 1 {
-		v.Set("page", strconv.Itoa(q.Page))
+	if page > 1 {
+		v.Set("page", strconv.Itoa(page))
 	}
 	return "/index.php?" + v.Encode()
 }
@@ -224,31 +289,57 @@ var (
 	spacesRE   = regexp.MustCompile(`\s+`)
 	isbnRE     = regexp.MustCompile(`\b[0-9]{9}[0-9Xx]\b|\b97[89][0-9]{10}\b`)
 	topicTagRE = regexp.MustCompile(`^([a-z])\s+\d+$`)
+	// paginatorRE reads the page's own count of its pages, the first number
+	// of `new Paginator("paginator_example_top", 3, 25, 1, ...)`.
+	paginatorRE = regexp.MustCompile(`new Paginator\(\s*"[^"]*"\s*,\s*(\d+)\s*,`)
 )
 
 // searchColumns is the number of cells in a result row: the title cell,
 // authors, publisher, year, language, pages, size, extension, mirrors.
 const searchColumns = 9
 
+// resultPage is one of the site's pages of results.
+type resultPage struct {
+	// files are the rows that name a file.
+	files []File
+	// rows is the number of result rows on the page, the ones that name no
+	// file included: fewer than PageRows is the last page.
+	rows int
+	// pages is the page's own count of the pages of results, 0 when it
+	// carries none.
+	pages int
+}
+
 // parseSearch reads the result table of a search page. A page with no table
 // is a search that found nothing.
 func parseSearch(body []byte) ([]File, error) {
+	pg, err := parsePage(body)
+	return pg.files, err
+}
+
+// parsePage reads a search page: its result table, and how many pages the
+// site says the results fill.
+func parsePage(body []byte) (resultPage, error) {
 	doc, err := goquery.NewDocumentFromReader(bytes.NewReader(body))
 	if err != nil {
-		return nil, fmt.Errorf("the page does not parse: %w", err)
+		return resultPage{}, fmt.Errorf("the page does not parse: %w", err)
 	}
-	var out []File
+	var pg resultPage
 	doc.Find("table#tablelibgen tbody tr").Each(func(_ int, tr *goquery.Selection) {
 		cells := tr.ChildrenFiltered("td")
 		if cells.Length() < searchColumns {
 			return
 		}
+		pg.rows++
 		f, ok := parseRow(cells)
 		if ok {
-			out = append(out, f)
+			pg.files = append(pg.files, f)
 		}
 	})
-	return out, nil
+	if m := paginatorRE.FindSubmatch(body); m != nil {
+		pg.pages, _ = strconv.Atoi(string(m[1]))
+	}
+	return pg, nil
 }
 
 // parseRow reads one result row; ok is false for a row with no checksum or

@@ -213,8 +213,8 @@ func (c *Client) each(ctx context.Context, path string, limit int64, accept func
 		return "", err
 	}
 	var failures []string
-	for _, m := range mirrors {
-		body, err := c.get(ctx, m+path, limit)
+	for i, m := range mirrors {
+		body, err := c.get(ctx, m+path, limit, i < len(mirrors)-1)
 		if err == nil {
 			err = accept(m, body)
 		}
@@ -240,8 +240,13 @@ func (c *Client) each(ctx context.Context, path string, limit int64, accept func
 	return "", fmt.Errorf("%w: %s", ErrUnavailable, strings.Join(failures, "; "))
 }
 
-// get reads one address through the cap.
-func (c *Client) get(ctx context.Context, rawURL string, limit int64) ([]byte, error) {
+// get reads one address through the cap. others says other mirrors are
+// still to be asked the same thing: the request then gets no more than half
+// of what is left of the caller's deadline, so that a mirror which hangs
+// leaves the next one time to answer. Without it a caller whose deadline is
+// the client's own Timeout (the search fan-out's is: both are the Indexer's
+// spec.timeout) spends all of it on the first mirror and never fails over.
+func (c *Client) get(ctx context.Context, rawURL string, limit int64, others bool) ([]byte, error) {
 	host := redact.Host(rawURL)
 	if c.Wait != nil {
 		if err := c.Wait(ctx, host); err != nil {
@@ -251,6 +256,11 @@ func (c *Client) get(ctx context.Context, rawURL string, limit int64) ([]byte, e
 	timeout := c.Timeout
 	if timeout <= 0 {
 		timeout = DefaultTimeout
+	}
+	if deadline, ok := ctx.Deadline(); ok && others {
+		if half := time.Until(deadline) / 2; half < timeout {
+			timeout = half.Round(100 * time.Millisecond)
+		}
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()

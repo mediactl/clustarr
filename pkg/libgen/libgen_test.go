@@ -24,6 +24,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -285,9 +286,203 @@ func TestSearchKeepsThePageWhenTheDetailsFail(t *testing.T) {
 }
 
 func TestSearchPath(t *testing.T) {
-	p := searchPath(Query{Text: " Andy Weir  Project Hail Mary ", Topics: []Topic{TopicFiction, "zz", TopicComics}, Page: 3, PerPage: 7})
-	assert.Equal(t, "/index.php?columns%5B%5D=t&columns%5B%5D=a&columns%5B%5D=s&columns%5B%5D=i&filesuns=all&objects%5B%5D=f&page=3&req=Andy+Weir++Project+Hail+Mary&res=100&topics%5B%5D=f&topics%5B%5D=c", p)
-	assert.Contains(t, searchPath(Query{Text: "x"}), "topics%5B%5D=l&topics%5B%5D=f")
+	p := searchPath(Query{Text: " Andy Weir  Project Hail Mary ", Topics: []Topic{TopicFiction, "zz", TopicComics}, PerPage: 7}, 3)
+	assert.Equal(t, "/index.php?columns%5B%5D=t&columns%5B%5D=a&columns%5B%5D=s&columns%5B%5D=i&filesuns=all&objects%5B%5D=f&page=3&req=Andy+Weir++Project+Hail+Mary&res=25&topics%5B%5D=f&topics%5B%5D=c", p)
+	first := searchPath(Query{Text: "x"}, 1)
+	assert.Contains(t, first, "topics%5B%5D=l&topics%5B%5D=f")
+	assert.NotContains(t, first, "page=")
+}
+
+// paged serves the three pages the site listed for one query on 2026-12-30
+// (shelf.xb: 25, 25 and 24 files of 74), each under its page number, and
+// counts the requests for each. broken, when set, answers for a page first.
+func paged(t *testing.T, pages *[5]atomic.Int32, details *atomic.Int32, broken func(page int, w http.ResponseWriter, r *http.Request) bool) *httptest.Server {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/index.php":
+			n := 1
+			if p := r.URL.Query().Get("page"); p != "" {
+				n, _ = strconv.Atoi(p)
+			}
+			if n < 1 || n > 3 {
+				t.Errorf("asked for page %d of 3", n)
+				http.NotFound(w, r)
+				return
+			}
+			pages[n].Add(1)
+			if broken != nil && broken(n, w, r) {
+				return
+			}
+			_, _ = w.Write(fixture(t, "search-pages-"+strconv.Itoa(n)+".html"))
+		case "/json.php":
+			if details != nil {
+				details.Add(1)
+			}
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte("[]"))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+func TestParsePageReadsTheSitesCountOfItsPages(t *testing.T) {
+	for n, rows := range map[int]int{1: 25, 2: 25, 3: 24} {
+		pg, err := parsePage(fixture(t, "search-pages-"+strconv.Itoa(n)+".html"))
+		require.NoError(t, err)
+		assert.Equal(t, rows, pg.rows, "page %d", n)
+		assert.Len(t, pg.files, rows, "page %d", n)
+		assert.Equal(t, 3, pg.pages, "page %d", n)
+	}
+	empty, err := parsePage(fixture(t, "search-empty.html"))
+	require.NoError(t, err)
+	assert.Zero(t, empty.rows)
+	assert.Zero(t, empty.pages)
+}
+
+// The site serves 25 files a page whatever is asked, so a search for 100
+// reads the pages that hold them and stops at the site's last.
+func TestSearchReadsTheSitesPagesToItsLast(t *testing.T) {
+	var pages [5]atomic.Int32
+	var details atomic.Int32
+	c := &Client{Mirrors: []string{paged(t, &pages, &details, nil).URL}}
+	files, err := c.Search(context.Background(), Query{Text: "Fyodor Dostoyevsky The Idiot"})
+	require.NoError(t, err)
+	require.Len(t, files, 74)
+	ids := map[int64]bool{}
+	for _, f := range files {
+		ids[f.ID] = true
+	}
+	assert.Len(t, ids, 74, "every file once")
+	for n := 1; n <= 3; n++ {
+		assert.Equal(t, int32(1), pages[n].Load(), "page %d", n)
+	}
+	assert.Equal(t, int32(1), details.Load(), "the details are asked once, for every page's files")
+
+	// The first page's files come first, as the site orders them.
+	one, err := parsePage(fixture(t, "search-pages-1.html"))
+	require.NoError(t, err)
+	assert.Equal(t, one.files[0].MD5, files[0].MD5)
+	assert.Equal(t, one.files[24].MD5, files[24].MD5)
+}
+
+func TestSearchReadsOnlyThePagesAskedFor(t *testing.T) {
+	var pages [5]atomic.Int32
+	c := &Client{Mirrors: []string{paged(t, &pages, nil, nil).URL}}
+
+	files, err := c.Search(context.Background(), Query{Text: "idiot", PerPage: 50})
+	require.NoError(t, err)
+	assert.Len(t, files, 50)
+	assert.Equal(t, []int32{1, 1, 0}, []int32{pages[1].Load(), pages[2].Load(), pages[3].Load()})
+
+	// The second page of 50 is the site's third and fourth; it has three.
+	files, err = c.Search(context.Background(), Query{Text: "idiot", PerPage: 50, Page: 2})
+	require.NoError(t, err)
+	assert.Len(t, files, 24)
+	assert.Equal(t, []int32{1, 1, 1}, []int32{pages[1].Load(), pages[2].Load(), pages[3].Load()})
+
+	files, err = c.Search(context.Background(), Query{Text: "idiot", PerPage: 25, Page: 2})
+	require.NoError(t, err)
+	assert.Len(t, files, 25)
+	assert.Equal(t, []int32{1, 2, 1}, []int32{pages[1].Load(), pages[2].Load(), pages[3].Load()})
+}
+
+func TestSearchKeepsThePagesReadWhenALaterOneFails(t *testing.T) {
+	var pages [5]atomic.Int32
+	srv := paged(t, &pages, nil, func(page int, w http.ResponseWriter, _ *http.Request) bool {
+		if page < 2 {
+			return false
+		}
+		http.Error(w, "bad gateway", http.StatusBadGateway)
+		return true
+	})
+	files, err := (&Client{Mirrors: []string{srv.URL}}).Search(context.Background(), Query{Text: "idiot"})
+	require.NoError(t, err)
+	assert.Len(t, files, 25)
+	assert.Equal(t, int32(1), pages[2].Load())
+	assert.Zero(t, pages[3].Load(), "nothing is asked past the page that did not come")
+}
+
+// A page that hangs until the caller's deadline costs the pages after it,
+// not the ones read: before, the deadline was the whole search's error.
+func TestSearchKeepsThePagesReadWhenTheDeadlinePasses(t *testing.T) {
+	var pages [5]atomic.Int32
+	var details atomic.Int32
+	srv := paged(t, &pages, &details, func(page int, _ http.ResponseWriter, r *http.Request) bool {
+		if page < 2 {
+			return false
+		}
+		<-r.Context().Done()
+		return true
+	})
+	ctx, cancel := context.WithTimeout(context.Background(), 400*time.Millisecond)
+	defer cancel()
+	files, err := (&Client{Mirrors: []string{srv.URL}}).Search(ctx, Query{Text: "idiot"})
+	require.NoError(t, err)
+	assert.Len(t, files, 25)
+	assert.False(t, files[0].SizeExact)
+	assert.Zero(t, details.Load(), "no request is sent once the deadline has passed")
+
+	// A caller that went away is told so, whatever was read.
+	ctx2, cancel2 := context.WithCancel(context.Background())
+	srv2 := paged(t, &pages, nil, func(page int, _ http.ResponseWriter, r *http.Request) bool {
+		if page < 2 {
+			return false
+		}
+		cancel2()
+		<-r.Context().Done()
+		return true
+	})
+	_, err = (&Client{Mirrors: []string{srv2.URL}}).Search(ctx2, Query{Text: "idiot"})
+	require.ErrorIs(t, err, context.Canceled)
+}
+
+// With a deadline too near for another page and the details after it, the
+// search stops at what it has and still reads the details.
+func TestSearchStopsPagingWhenTheDeadlineLeavesNoTime(t *testing.T) {
+	var pages [5]atomic.Int32
+	var details atomic.Int32
+	srv := paged(t, &pages, &details, func(int, http.ResponseWriter, *http.Request) bool {
+		time.Sleep(250 * time.Millisecond)
+		return false
+	})
+	ctx, cancel := context.WithTimeout(context.Background(), 900*time.Millisecond)
+	defer cancel()
+	files, err := (&Client{Mirrors: []string{srv.URL}}).Search(ctx, Query{Text: "idiot"})
+	require.NoError(t, err)
+	assert.Len(t, files, 50, "two pages of 250 ms fit; a third and the details would not")
+	assert.Zero(t, pages[3].Load())
+	assert.Equal(t, int32(1), details.Load())
+}
+
+// The first mirror hangs. The caller's deadline is the client's own timeout
+// (as the search fan-out's is), and the next mirror still gets its turn.
+func TestSearchFailsOverFromAMirrorThatHangsInsideTheDeadline(t *testing.T) {
+	var hungHits atomic.Int32
+	hung := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		hungHits.Add(1)
+		<-r.Context().Done()
+	}))
+	t.Cleanup(hung.Close)
+	var goodHits atomic.Int32
+	good := site(t, &goodHits)
+
+	c := &Client{Mirrors: []string{hung.URL, good.URL}, Timeout: 2 * time.Second}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	files, err := c.Search(ctx, Query{Text: "Harry Potter Chamber of Secrets"})
+	require.NoError(t, err)
+	require.Len(t, files, 12)
+	assert.Equal(t, int32(1), hungHits.Load())
+	assert.Equal(t, int32(2), goodHits.Load(), "the page, and the details after it")
+
+	// The mirror that answered is asked first from then on.
+	_, err = c.Search(context.Background(), Query{Text: "again"})
+	require.NoError(t, err)
+	assert.Equal(t, int32(1), hungHits.Load())
 }
 
 func TestLookup(t *testing.T) {
