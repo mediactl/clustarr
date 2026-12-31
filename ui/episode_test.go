@@ -398,10 +398,12 @@ func TestInteractiveSearchOpensTheModalOnAPollingPanel(t *testing.T) {
 	require.Len(t, list.Items, before+1, "only the form post's Search; none for an unknown episode")
 }
 
-// An answered search's panel lists the releases in rank order with
-// Sonarr's columns and verdicts, says how the indexers fared, shows the
-// reported grab, asks before a permanently rejected one, and stops
-// polling. A running search polls; an expired one says so and stops.
+// An answered search's panel lists the releases in rank order with their
+// verdicts, says how the indexers fared, shows the reported grab, asks
+// before a permanently rejected one, and stops polling. A rejection is a
+// line under its release that a press opens, never a tooltip: a phone has
+// no pointer to rest on one. A running search polls; an expired one says
+// so and stops.
 func TestSearchPanelListsTheRankedResultsAndStopsPollingOnceSettled(t *testing.T) {
 	srv, _ := episodeFixture(t)
 	rec := getPath(t, srv, "/searches/default/andor-s01e02-abc12", true)
@@ -409,7 +411,7 @@ func TestSearchPanelListsTheRankedResultsAndStopsPollingOnceSettled(t *testing.T
 	panel := rec.Body.String()
 	require.NotContains(t, panel, "<html")
 	require.NotContains(t, panel, "hx-trigger", "a settled search stops polling")
-	require.Contains(t, panel, "4 results from 2 indexers (1 failed or timed out)")
+	require.Contains(t, panel, "4 results from 2 indexers, 1 failed")
 
 	at := func(guid string) int { return strings.Index(panel, `data-release="`+guid+`"`) }
 	require.Less(t, at("guid-best"), at("guid-grabbed"))
@@ -419,10 +421,21 @@ func TestSearchPanelListsTheRankedResultsAndStopsPollingOnceSettled(t *testing.T
 	requireTag(t, panel, `data-release="guid-best"`, `data-approved="true"`, `data-grab=""`)
 	requireTag(t, panel, `data-release="guid-grabbed"`, `data-grab="grabbed"`)
 	requireTag(t, panel, `data-release="guid-rejected"`, `data-approved="false"`)
-	require.Contains(t, panel, `title="Quality: HDTV-720p is not wanted in profile"`)
-	require.Contains(t, panel, `title="Queue: an equal release is already queued (temporary)"`)
-	require.Contains(t, panel, "hx-confirm=\"This release was rejected:\nQuality: HDTV-720p is not wanted in profile")
+	require.NotContains(t, panel[:at("guid-rejected")], `data-row-line`, "an approved release carries no line, nor the frame of one")
+	rejected := panel[at("guid-rejected"):at("guid-queued")]
+	line := requireTag(t, rejected, `data-rejection-kind="permanent"`, `data-row-line`, `data-rejections="1"`, `data-closed`)
+	require.NotContains(t, line, `title=`, "the reasons are in the row, not in a tooltip")
+	require.Contains(t, rejected, `<span data-reason>Quality: HDTV-720p is not wanted in profile</span>`)
+	queued := panel[at("guid-queued"):]
+	requireTag(t, queued, `data-rejection-kind="temporary"`, `data-row-line`, `data-rejections="1"`)
+	require.Contains(t, queued, `<span data-reason>Queue: an equal release is already queued (temporary)</span>`)
+	// The alert names the release and gives each reason a line of its own.
+	requireTag(t, rejected, `hx-confirm="Andor.S01E02.720p.HDTV-LOL`+"\n\n"+`Quality: HDTV-720p is not wanted in profile"`,
+		`data-confirm-title="Download rejected release?"`, `data-confirm-action="Download Anyway"`)
 	require.Equal(t, 1, strings.Count(panel, "hx-confirm="), "only the permanent rejection asks first")
+	// What a release's download control says, by the state of its grab.
+	requireTag(t, panel[at("guid-best"):at("guid-grabbed")], `data-action="grab-release"`, `aria-label="Download"`)
+	requireTag(t, panel[at("guid-grabbed"):at("guid-rejected")], `data-grab-state="grabbed"`, `aria-label="Download requested"`)
 	require.Contains(t, panel, "2 days")
 	require.Contains(t, panel, "1.00 GiB")
 
@@ -475,12 +488,14 @@ func TestGrabReleaseRequestsTheGrabAndPollsForItsOutcome(t *testing.T) {
 
 // One panel serves every kind (2026-11-10 design §9.2-§9.5; C1): the
 // shared /searches route draws a Search's results in the columns of its
-// kind -- Sonarr's for a movie, an episode or a series (no
-// data-release-columns, so the video modals' markup is what it was), music
-// for an album, the audiobook's for an audiobook, and the format columns
-// for a book or an issue -- and its grab route answers in the same columns,
-// so a poll or a grab never swaps a kind's columns for the video ones. A
-// Search for a kind the panel does not know draws the video columns.
+// kind -- the video ones for a movie, an episode or a series (no
+// data-release-columns), music for an album, the audiobook's for an
+// audiobook, and the format columns for a book or an issue -- and its grab
+// route answers in the same columns, so a poll or a grab never swaps a
+// kind's columns for the video ones. A Search for a kind the panel does not
+// know draws the video columns. The title leads in every kind and takes the
+// width the others leave (2026-12-30): the indexer and the protocol share
+// the Source column.
 func TestTheSharedSearchPanelDrawsEachKindsColumns(t *testing.T) {
 	srv, c := episodeFixture(t)
 	for _, kind := range []mediakind.Kind{
@@ -504,13 +519,12 @@ func TestTheSharedSearchPanelDrawsEachKindsColumns(t *testing.T) {
 		mediakind.Book: "format", mediakind.Issue: "format",
 	}
 	heads := map[string][]string{
-		"":          {"Source", "Age", "Title", "Indexer", "Size", "Peers", "Languages", "Quality", "Score"},
-		"music":     {"Source", "Title", "Quality", "Size", "Age", "Indexer", "Peers", "Score"},
-		"audiobook": {"Source", "Title", "Format", "Bitrate", "Size", "Age", "Indexer", "Peers", "Score"},
-		"format":    {"Source", "Age", "Title", "Format", "Indexer", "Size", "Peers", "Score"},
+		"":          {"Title", "Quality", "Languages", "Size", "Age", "Source", "Peers", "Score"},
+		"music":     {"Title", "Quality", "Size", "Age", "Source", "Peers", "Score"},
+		"audiobook": {"Title", "Format", "Bitrate", "Size", "Age", "Source", "Peers", "Score"},
+		"format":    {"Title", "Format", "Size", "Age", "Source", "Peers", "Score"},
 	}
-	// headAt is where a column head sits in the header row, -1 for none;
-	// the video table's heads carry a trailing space, the others' none.
+	// headAt is where a column head sits in the header row.
 	headAt := func(headRow, head string) int {
 		return regexp.MustCompile(`>` + head + `\s*</th>`).FindStringIndex(headRow)[0]
 	}
@@ -537,7 +551,7 @@ func TestTheSharedSearchPanelDrawsEachKindsColumns(t *testing.T) {
 					require.Less(t, headAt(headRow, heads[want][i-1]), headAt(headRow, head), "%s: column order", kind)
 				}
 			}
-			for _, other := range []string{"Languages", "Quality", "Format", "Bitrate"} {
+			for _, other := range []string{"Languages", "Quality", "Format", "Bitrate", "Indexer"} {
 				if !slices.Contains(heads[want], other) {
 					require.False(t, hasHead(headRow, other), "%s: not a %q column", kind, want)
 				}

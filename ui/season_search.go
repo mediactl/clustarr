@@ -20,6 +20,7 @@ package ui
 import (
 	"fmt"
 	"net/http"
+	"net/url"
 	"strconv"
 	"time"
 
@@ -118,6 +119,31 @@ func withFilter(p views.SearchPanel, filter string) views.SearchPanel {
 		p.Filter = "packs"
 	}
 	return p
+}
+
+// withView is p as a request asks to see it: under a season search's
+// filter (withFilter), and with the band of releases for other titles open
+// under ?others=open. The panel's poll, filter and grab URLs carry both
+// (views.SearchPanel.PollURL), since each swaps the whole panel: a grab
+// made inside the band answers with the band still open.
+func withView(p views.SearchPanel, q url.Values) views.SearchPanel {
+	p = withFilter(p, q.Get("filter"))
+	p.Others = q.Get("others") == "open"
+	return p
+}
+
+// viewQuery is the part of a query that is the panel's view: the filter
+// and the open band. A grab without htmx redirects to the panel's page
+// under it, so the page it lands on is the one the button was pressed in.
+func viewQuery(q url.Values) string {
+	v := url.Values{}
+	if f := q.Get("filter"); f == "all" || f == "packs" {
+		v.Set("filter", f)
+	}
+	if q.Get("others") == "open" {
+		v.Set("others", "open")
+	}
+	return v.Encode()
 }
 
 // seasonSearchBadge is a season's search badge from the Series' season

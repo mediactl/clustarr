@@ -312,7 +312,7 @@ func TestAudiobookInteractiveSearchOpensTheModalOnTheSharedPanel(t *testing.T) {
 // The shared /searches route answers an audiobook's Search under the
 // audiobook's columns -- Format, Bitrate (estimated from the size over the
 // audiobook's runtime, read from the Audiobook since the Search carries
-// none), Size, Age, Indexer, Peers, Score -- with the download button
+// none, and marked as an estimate), Size, Age, Source, Peers, Score -- with the download button
 // posting to the shared grab route, which answers the same columns with the
 // grab requested; anyone but htmx gets the panel's page, a Search that is
 // gone says so, and the audiobook's own panel and grab routes are gone.
@@ -329,20 +329,22 @@ func TestTheSharedPanelDrawsAnAudiobooksColumnsThroughPollAndGrab(t *testing.T) 
 	requireTag(t, body, `data-release-table`, `data-release-columns="audiobook"`)
 
 	heads := body[indexOf(body, `data-release-table`):indexOf(body, `data-release="m4b-1"`)]
-	for _, label := range []string{">Format<", ">Bitrate<", ">Size<", ">Age<", ">Indexer<", ">Peers<", ">Score<"} {
+	for _, label := range []string{">Title<", ">Format<", ">Bitrate<", ">Size<", ">Age<", ">Source<", ">Peers<", ">Score<"} {
 		require.Contains(t, heads, label)
 	}
+	require.Less(t, indexOf(heads, ">Title<"), indexOf(heads, ">Format<"))
 	require.Less(t, indexOf(heads, ">Format<"), indexOf(heads, ">Bitrate<"))
 	require.Less(t, indexOf(heads, ">Bitrate<"), indexOf(heads, ">Size<"))
 	require.Less(t, indexOf(heads, ">Size<"), indexOf(heads, ">Age<"))
-	require.Less(t, indexOf(heads, ">Age<"), indexOf(heads, ">Indexer<"))
-	require.Less(t, indexOf(heads, ">Indexer<"), indexOf(heads, ">Peers<"))
+	require.Less(t, indexOf(heads, ">Age<"), indexOf(heads, ">Source<"))
+	require.Less(t, indexOf(heads, ">Source<"), indexOf(heads, ">Peers<"))
 	require.Less(t, indexOf(heads, ">Peers<"), indexOf(heads, ">Score<"))
-	require.NotContains(t, heads, ">Languages<", "Sonarr's columns are not the audiobook's")
+	require.NotContains(t, heads, ">Languages<", "the video columns are not the audiobook's")
 
 	m4b := body[indexOf(body, `data-release="m4b-1"`):indexOf(body, `data-release="mp3-2"`)]
-	require.Regexp(t, `data-cell="format">.*>M4B<`, oneLine(m4b))
-	require.Regexp(t, `data-cell="bitrate"[^>]*>195 kbps<`, m4b, "300 MiB over 3h 35m, the parts' durations")
+	require.Regexp(t, `data-cell="format"[^>]*>.*>M4B<`, oneLine(m4b))
+	require.Regexp(t, `data-cell="bitrate"[^>]*>≈ 195 kbps<`, m4b, "300 MiB over 3h 35m, the parts' durations")
+	require.Regexp(t, `data-fact="bitrate"[^>]*>≈ 195 kbps<`, m4b, "and on the list row's line")
 	require.Contains(t, m4b, ">300.00 MiB<")
 	require.Contains(t, m4b, ">3 days<")
 	require.Contains(t, m4b, ">nzbgeek<")
@@ -355,7 +357,7 @@ func TestTheSharedPanelDrawsAnAudiobooksColumnsThroughPollAndGrab(t *testing.T) 
 	after := rec.Body.String()
 	requireTag(t, after, `data-release="m4b-1"`, `data-grab="requested"`)
 	require.Contains(t, after, `data-release-columns="audiobook"`, "the grab answers the audiobook's columns")
-	require.Regexp(t, `data-cell="bitrate"[^>]*>195 kbps<`, after, "and the runtime it estimates from")
+	require.Regexp(t, `data-cell="bitrate"[^>]*>≈ 195 kbps<`, after, "and the runtime it estimates from")
 	requireTag(t, after, `data-search-panel="earthsea-ab-abc12"`, `hx-get="`+panelURL+`"`, `hx-trigger="load delay:2s"`) // a requested grab keeps the panel polling
 	var search catalogv1.Search
 	require.NoError(t, c.Get(t.Context(), types.NamespacedName{Namespace: "default", Name: "earthsea-ab-abc12"}, &search))

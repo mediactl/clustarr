@@ -123,8 +123,9 @@ func (s *Server) handleSearchPanel(w http.ResponseWriter, r *http.Request) {
 	var p views.SearchPanel
 	switch {
 	case found:
-		// A season search lists season packs unless ?filter=all (Wave S).
-		p = withFilter(s.searchPanelFor(r.Context(), ns, search, time.Now()), r.URL.Query().Get("filter"))
+		// A season search lists season packs unless ?filter=all (Wave S);
+		// the band of other titles is open under ?others=open.
+		p = withView(s.searchPanelFor(r.Context(), ns, search, time.Now()), r.URL.Query())
 	case away:
 		p = views.SearchPanel{Namespace: ns, Name: name, Poll: true}
 	default:
@@ -170,10 +171,14 @@ func (s *Server) handleGrabRelease(w http.ResponseWriter, r *http.Request) {
 			s.finishAction(w, r, err)
 			return
 		}
-		http.Redirect(w, r, searchPanelURL(ns, search), http.StatusSeeOther)
+		target := searchPanelURL(ns, search)
+		if q := viewQuery(r.URL.Query()); q != "" {
+			target += "?" + q
+		}
+		http.Redirect(w, r, target, http.StatusSeeOther)
 		return
 	}
-	p := withFilter(s.searchPanelFor(r.Context(), ns, search, time.Now()), r.URL.Query().Get("filter"))
+	p := withView(s.searchPanelFor(r.Context(), ns, search, time.Now()), r.URL.Query())
 	if err != nil {
 		p.Error = failureOf(r, err)
 	}
@@ -346,7 +351,7 @@ func releaseRow(rd *pb.Release, now time.Time) views.ReleaseRow {
 	row := views.ReleaseRow{
 		GUID: rd.GetGuid(), Protocol: lower(rd.GetProtocol()), Title: rd.GetTitle(), InfoURL: rd.GetInfoUrl(),
 		Indexer: rd.GetIndexerName(), Size: rd.GetSizeBytes(), Languages: rd.GetLanguages(),
-		Quality: qualityLabel(rd.GetQuality(), rd.GetRevision()), Score: rd.GetFormatScore(), Formats: rd.GetMatchedFormats(),
+		Quality: qualityLabel(rd.GetQuality(), rd.GetRevision()), Group: rd.GetReleaseGroup(), Score: rd.GetFormatScore(), Formats: rd.GetMatchedFormats(),
 		RankScore: rd.GetScore(),
 		Approved:  rd.GetApproved(), Override: permanentlyRejected(rd),
 		CoversSeason: rd.GetCoversSeason() || rd.GetReleaseType() == pb.ReleaseType_RELEASE_TYPE_SEASON_PACK,

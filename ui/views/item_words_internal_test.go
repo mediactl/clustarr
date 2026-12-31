@@ -22,6 +22,7 @@ import (
 	"context"
 	"io"
 	"regexp"
+	"strings"
 	"testing"
 
 	"github.com/a-h/templ"
@@ -100,9 +101,12 @@ func TestAddNewSearchesAPersonByName(t *testing.T) {
 
 // A closed disclosure's trigger names its panel, and the panel is in the
 // document under that id (2026-12-14, R5-carried-review-00e-7): an
-// artist's Manage list, a settings section's header and an interactive
-// search's other titles, each on its first, closed render. The episode's
-// carries data-disclosure, so boost.js names it again after a close.
+// artist's Manage list, a settings section's header and the line of
+// reasons under a release an interactive search rejected, each on its
+// first, closed render. The line carries data-disclosure, so boost.js names
+// it again after a close. A search's other titles are not one: the band is
+// a link that asks the server for the panel with it open (2026-12-30), and
+// names a panel only while one is drawn.
 func TestAClosedDisclosureNamesItsPanel(t *testing.T) {
 	html := func(c templ.Component) string {
 		var b bytes.Buffer
@@ -124,7 +128,15 @@ func TestAClosedDisclosureNamesItsPanel(t *testing.T) {
 		)), w)
 	})
 	resolves("settings section", html(section))
-	panel := html(SearchPanelView(SearchPanel{Name: "s1", Phase: "Answered", Results: []ReleaseRow{{Title: "Other.Show.S01E01", OtherTitle: true}}}))
-	resolves("other titles", panel)
-	require.Regexp(t, `<button[^>]*data-disclosure[^>]*>|<button[^>]*aria-controls="other-titles-s1"[^>]*data-disclosure`, panel)
+	rows := []ReleaseRow{
+		{GUID: "g1", Title: "Show.S01E01.720p", Rejections: []string{"Quality: not wanted"}, Override: true},
+		{GUID: "g2", Title: "Other.Show.S01E01", OtherTitle: true},
+	}
+	panel := html(SearchPanelView(SearchPanel{Name: "s1", Phase: "Answered", Results: rows}))
+	resolves("a rejection's line", panel)
+	require.Regexp(t, `<button[^>]*aria-controls="`+lineID("rej", "g1")+`"[^>]*data-disclosure|<button[^>]*data-disclosure[^>]*aria-controls="`+lineID("rej", "g1")+`"`, panel)
+	require.Equal(t, 1, strings.Count(panel, "aria-controls="), "the closed band of other titles names no panel")
+	open := html(SearchPanelView(SearchPanel{Name: "s1", Phase: "Answered", Results: rows, Others: true}))
+	require.Regexp(t, `<a[^>]*aria-controls="other-titles-s1-rows"`, open)
+	require.Contains(t, open, `id="other-titles-s1-rows"`)
 }

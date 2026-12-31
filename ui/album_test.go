@@ -451,9 +451,11 @@ func TestAlbumDetailsServesTheModalToHTMXAndAPageOtherwise(t *testing.T) {
 // The interactive search creates a Search for the album that grabs nothing
 // and answers the album's search modal over the shared panel, which polls
 // the shared /searches route (so one panel serves every kind) and draws
-// Lidarr's columns for an album's Search: Quality, Size, Age, Indexer,
-// Peers and Score, grabbed through the shared grab route, which answers the
-// same columns. The album's own panel and grab routes are gone. A form post
+// the music columns for an album's Search: Title, Quality, Size, Age,
+// Source, Peers and Score, grabbed through the shared grab route, which
+// answers the same columns. A release named "Artist - Album [Quality]" is
+// drawn as the album with the artist on a line of its own, the quality
+// left to its badge and the whole name kept in the title attribute. The album's own panel and grab routes are gone. A form post
 // lands on the panel's page; an unknown album creates nothing.
 func TestAlbumInteractiveSearchOpensLidarrsColumnsThroughTheSharedPanel(t *testing.T) {
 	srv, c := musicFixture(t)
@@ -491,7 +493,7 @@ func TestAlbumInteractiveSearchOpensLidarrsColumnsThroughTheSharedPanel(t *testi
 	require.Contains(t, results, "2 results from 1 indexer")
 	table := requireTag(t, results, `data-release-table`, `data-release-columns="music"`)
 	require.NotEmpty(t, table)
-	for _, head := range []string{">Quality<", ">Size<", ">Age<", ">Indexer<", ">Peers<", ">Score<"} {
+	for _, head := range []string{">Title<", ">Quality<", ">Size<", ">Age<", ">Source<", ">Peers<", ">Score<"} {
 		require.Contains(t, results, head, head)
 	}
 	require.NotContains(t, results, ">Languages<", "no language column for music")
@@ -501,9 +503,13 @@ func TestAlbumInteractiveSearchOpensLidarrsColumnsThroughTheSharedPanel(t *testi
 	require.Regexp(t, `data-cell="quality"[^>]*>[\s\S]*?>MP3-320<`, results)
 	require.Contains(t, results, "900.00 MiB")
 	require.Contains(t, results, "2 days")
+	flac := results[indexOf(results, `data-release="guid-flac"`):indexOf(results, `data-release="guid-mp3"`)]
+	require.Regexp(t, `data-release-title[^>]*title="Pink Floyd - Wish You Were Here \(1975\) \[FLAC 24bit\]"[^>]*>Wish You Were Here \(1975\)<`, flac)
+	require.Regexp(t, `data-release-by[^>]*>Pink Floyd<`, flac)
 	require.Contains(t, results, `data-rejections="1"`)
 	require.Contains(t, results, `hx-post="/searches/default/wish-answered/grab"`, "the download button grabs through the shared route")
-	require.Contains(t, results, `hx-confirm="This release was rejected:`, "a permanent rejection asks first")
+	require.Contains(t, results, `data-confirm-title="Download rejected release?"`, "a permanent rejection asks first")
+	require.Equal(t, 1, strings.Count(results, "hx-confirm="))
 
 	grab := postForm(t, srv, "/searches/default/wish-answered/grab", url.Values{"guid": {"guid-flac"}}, true)
 	require.Equal(t, http.StatusOK, grab.Code)

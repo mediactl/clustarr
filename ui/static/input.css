@@ -4707,6 +4707,380 @@ select[data-segment-select]:focus-visible {
   }
 }
 
+/* --- Interactive search: the releases (search_tables.templ) --------------- */
+/* Style guide §7.2, "The releases of an interactive search" (the owner and
+   the designer, 2026-12-30). The panel is the container its releases answer
+   to -- its own width, never the viewport's or the pointer's: one panel
+   stands in a phone's sheet (327-354 wide), a tablet's (754), a desktop
+   sheet (1104) and on its own page (370-1280). Under 64rem a release is a
+   list row; from there a table of fixed columns whose name column takes the
+   rest, never under 24rem (the fixed columns are 40rem in the middle tier
+   and 51.5rem from 76rem). The defect this replaces: the name's cell alone
+   could wrap, at any character (break-all), in an auto-layout table of
+   nowrap cells, so the others kept their widths, the name was squeezed to
+   two letters a line and the table still scrolled sideways. */
+[data-search-panel] {
+  container: releases / inline-size;
+}
+/* The platter rounds its rows' fills; nothing in it scrolls sideways. Its
+   radius is the page platter's, and a sheet's inside a sheet (§7.1). */
+[data-release-platter] {
+  overflow: hidden;
+}
+[data-slot="dialog-content"] [data-release-platter] {
+  border-radius: var(--radius-lg);
+}
+[data-release-platter] [data-slot="table-container"] {
+  overflow: hidden;
+}
+/* A release's name (role map: Release name). The owner, on the phone's
+   list: "too large", and "cleanest with minimal info in the title" -- so
+   Footnote 600 there, and the name is what its other lines do not say
+   (displayName). It is never clamped: what is left of a scene name is its
+   source and codec. It breaks at the <wbr> after each "." and "_"
+   (titleBreaks); anywhere is the fallback for a run with neither. */
+[data-release-title] {
+  display: block;
+  font-size: var(--fs-footnote);
+  line-height: var(--lh-footnote);
+  --tracking: var(--ls-footnote);
+  font-weight: 600;
+  color: var(--label-1);
+  overflow-wrap: anywhere;
+}
+/* The link is the name alone, never the row (the row's other targets are
+   its rejection line and its download control). It wraps, so its region is
+   its padding (§5.10 d): an inline box's block padding moves nothing. The
+   region takes the row's top padding and the rest below, so it never meets
+   the rejection line's, which takes the bottom padding. It keeps the
+   label's colour: a hundred tinted names would drown the action. */
+a[data-release-link] {
+  position: relative;
+  padding-block: var(--row-py) max(0px, var(--hit-min) - 1lh - var(--row-py));
+  color: inherit;
+}
+a[data-release-link] > svg {
+  display: inline;
+  width: 0.75rem;
+  height: 0.75rem;
+  margin-inline-start: 0.25rem;
+  vertical-align: -0.0625rem;
+  color: var(--label-2);
+}
+@media (hover: hover) and (pointer: fine) {
+  a[data-release-link]:hover {
+    text-decoration: underline;
+  }
+}
+a[data-release-link]:focus-visible {
+  outline: 2px solid var(--tint);
+  outline-offset: 2px;
+  border-radius: var(--radius-xs);
+}
+/* The lines under the name: the author or artist (Footnote, one line,
+   cut); then the facts a release is chosen by, as badges (the owner: "the
+   source, the download type, the size, the release group, the format, and
+   the score"; "it might look better to use shadcn-templ's badge
+   component") on two lines, what it is and where it is from; the
+   secondary facts follow those as gray Footnote text for as long as the
+   line has room, " · " between two. A line breaks between two facts and
+   never inside one. */
+[data-releases] td[data-cell="title"] > * + * {
+  margin-block-start: 0.1875rem;
+}
+:is([data-release-by], [data-release-line]) {
+  font-size: var(--fs-footnote);
+  line-height: var(--lh-footnote);
+  --tracking: var(--ls-footnote);
+  font-weight: 400;
+  color: var(--label-2);
+}
+[data-release-by] {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+[data-release-line] {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.375rem;
+  overflow-wrap: anywhere;
+}
+[data-release-line] > [data-fact] {
+  min-width: 0;
+}
+[data-release-line] > [data-fact]:not([data-slot="badge"]):not(:last-child)::after {
+  content: "·";
+  margin-inline-start: 0.375rem;
+}
+/* A row's rejections, and a failed grab's reason: the vendored trace (the
+   owner: "on one line with the icon and cut off - with the ability to
+   click it to view the full text"). One Footnote line in the secondary
+   label, its glyph 12; a press opens every reason beneath it, one a line.
+   Not red (often every row is rejected, and red is a failed grab's): the
+   glyph is the verdict, tinted only for a reason that stands. */
+[data-row-lines] {
+  gap: 0.1875rem;
+}
+[data-row-lines] :is([data-slot="trace-line"], [data-slot="trace-collapsible-content-inner"]) {
+  font-size: var(--fs-footnote);
+  line-height: var(--lh-footnote);
+  --tracking: var(--ls-footnote);
+  font-weight: 400;
+  color: var(--label-2);
+}
+[data-row-lines] [data-slot="trace-line"] {
+  gap: 0.25rem;
+}
+[data-row-lines] [data-slot="trace-line"][data-status="error"] {
+  color: var(--status-fail);
+}
+[data-row-lines] [data-slot="trace-icon"] {
+  width: 0.75rem;
+  height: 0.75rem;
+}
+[data-row-lines] [data-slot="trace-icon"] svg {
+  width: 0.75rem;
+  height: 0.75rem;
+}
+[data-row-lines] [data-rejection-kind="permanent"] [data-slot="trace-line"] > [data-slot="trace-icon"] {
+  color: var(--status-warn);
+}
+[data-row-lines] [data-slot="trace-collapsible-trigger"] {
+  position: relative;
+  color: var(--label-2);
+}
+[data-row-lines] [data-slot="trace-collapsible-trigger"]:focus-visible {
+  outline: 2px solid var(--tint);
+  outline-offset: 2px;
+  box-shadow: none;
+}
+/* The reasons beneath start where the line's text does (the glyph, then
+   its gap), under the trace's own rule. */
+[data-row-lines] [data-slot="trace-collapsible-content-inner"] {
+  margin: 0.1875rem 0 0 calc(0.375rem - var(--hairline) / 2);
+  padding: 0 0 0 calc(0.625rem - var(--hairline) / 2);
+  border-inline-start: var(--hairline) solid var(--separator-strong, var(--separator));
+}
+[data-row-lines] [data-reason] {
+  display: block;
+  overflow-wrap: anywhere;
+}
+[data-row-lines] [data-grab-error] [data-slot="trace-collapsible-content-inner"] {
+  color: var(--status-fail);
+}
+/* Its region (§5.10): the row's last line takes the row's bottom padding
+   and reaches up to the tier's minimum, over the facts, never as far as the
+   name's. A row with both lines (a rejected release whose grab failed) is
+   the exception: the first reaches up from its own foot, the last is its
+   own height and the padding under it. Both stop before the download
+   control, which is another cell. */
+[data-row-lines] [data-slot="trace-collapsible-trigger"]::before {
+  content: "";
+  position: absolute;
+  inset-inline: 0;
+  bottom: calc(-1 * var(--row-py));
+  height: max(100% + var(--row-py), var(--hit-min));
+}
+[data-row-lines] > [data-row-line]:not(:last-child) > [data-slot="trace-collapsible-trigger"]::before {
+  bottom: 0;
+  height: max(100%, var(--hit-min));
+}
+[data-row-lines] > [data-row-line] + [data-row-line] > [data-slot="trace-collapsible-trigger"]::before {
+  height: calc(100% + var(--row-py));
+}
+/* The download control's four states stand in one place: the button, the
+   spinner, the check, the button again after a failure. */
+[data-releases] td[data-cell="grab"] > [data-grab-state] {
+  display: inline-grid;
+  place-items: center;
+  width: var(--ctl-h-sm);
+  height: var(--ctl-h-sm);
+}
+/* The source column: the indexer, its protocol's badge beneath. */
+[data-release-indexer] {
+  display: block;
+  margin-block-end: 0.1875rem;
+}
+/* The band of releases for other titles: a full-width row of the row
+   family's height, Body, its chevron turned while its rows are below. */
+[data-other-titles-toggle] {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--row-gap);
+  min-height: var(--row-min);
+  padding: var(--row-py) var(--platter-pad);
+  font-size: var(--fs-body);
+  line-height: var(--lh-body);
+  --tracking: var(--ls-body);
+  color: var(--label-1);
+}
+[data-other-titles-toggle] > svg {
+  flex: none;
+  color: var(--label-3);
+}
+[data-other-titles-toggle][aria-expanded="true"] > svg {
+  rotate: 90deg;
+}
+[data-other-titles][data-open] > [data-other-titles-toggle] {
+  box-shadow: inset 0 calc(-1 * var(--hairline)) 0 var(--separator);
+}
+@media (hover: hover) and (pointer: fine) {
+  [data-other-titles-toggle]:hover {
+    background-color: var(--hover);
+  }
+}
+[data-other-titles-toggle]:active {
+  background-color: var(--pressed);
+}
+[data-other-titles-toggle]:focus-visible {
+  outline: 2px solid var(--tint);
+  outline-offset: -2px;
+  border-radius: inherit;
+}
+/* The list: no column heads to read (they stay for a screen reader, the
+   name's and the download's, which are the row's two cells), the name and
+   its lines, then the download control in a 44 slot of its own, centred on
+   the row. The slot reaches into the trailing inset, so the drawn control
+   ends where the platter's inset does. The table's one line under the name
+   is not the list's. */
+@container releases (width < 64rem) {
+  [data-releases],
+  [data-releases] > [data-slot="table-body"] {
+    display: block;
+  }
+  [data-releases] > [data-slot="table-header"] {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  [data-releases] > [data-slot="table-header"] th:not([data-col="title"], [data-col="grab"]) {
+    display: none;
+  }
+  [data-releases] > [data-slot="table-body"] > tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) var(--hit-touch);
+    column-gap: var(--row-gap);
+    align-items: center;
+    min-height: var(--row-min);
+    padding-block: var(--row-py);
+    padding-inline: var(--platter-pad) calc(var(--platter-pad) - (var(--hit-touch) - var(--ctl-h-sm)) / 2);
+  }
+  [data-releases] > [data-slot="table-body"] > tr > td {
+    display: none;
+    height: auto;
+    padding: 0;
+  }
+  [data-releases] > [data-slot="table-body"] > tr > td[data-cell="title"] {
+    display: block;
+    grid-column: 1;
+    min-width: 0;
+    white-space: normal;
+  }
+  [data-releases] > [data-slot="table-body"] > tr > td[data-cell="grab"] {
+    display: grid;
+    grid-column: 2;
+    place-items: center;
+    width: var(--hit-touch);
+    height: var(--hit-touch);
+  }
+  [data-release-line="under"] {
+    display: none;
+  }
+}
+/* A season search's filter is the row's width on a phone, two equal
+   segments. */
+@container releases (width < 40rem) {
+  [data-search-panel] > [data-season-filter] {
+    display: flex;
+    width: 100%;
+  }
+  [data-search-panel] > [data-season-filter] > * {
+    flex: 1 1 0;
+  }
+}
+/* The table: fixed layout, so no cell's contents can take the name's
+   width, and nothing scrolls sideways. A cell is Subheadline and may wrap:
+   the format or quality, the size, the source and the score in the primary
+   label, the rest in the secondary. Every cell starts on the name's first
+   line, the download control centred on the row. There is room for the
+   name at Subheadline 500 here. */
+@container releases (width >= 64rem) {
+  [data-releases] {
+    table-layout: fixed;
+  }
+  [data-releases] th:is([data-col="quality"], [data-col="format"]) {
+    width: 8.75rem;
+  }
+  [data-releases] th:is([data-col="languages"], [data-col="bitrate"], [data-col="size"], [data-col="age"]) {
+    width: 6.5rem;
+  }
+  [data-releases] th:is([data-col="source"], [data-col="score"]) {
+    width: 7rem;
+  }
+  [data-releases] th[data-col="peers"] {
+    width: 5rem;
+  }
+  [data-releases] th[data-col="grab"] {
+    width: 4.25rem;
+  }
+  [data-releases] :is(th, td):not(:first-child, :last-child) {
+    padding-inline: 0.75rem;
+  }
+  [data-releases] > [data-slot="table-body"] > tr > td {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    vertical-align: top;
+    font-size: var(--fs-subheadline);
+    line-height: var(--lh-subheadline);
+    --tracking: var(--ls-subheadline);
+    color: var(--label-2);
+  }
+  [data-releases] > [data-slot="table-body"] > tr > td:is([data-cell="quality"], [data-cell="format"], [data-cell="size"], [data-cell="source"], [data-cell="score"]) {
+    color: var(--label-1);
+  }
+  [data-releases] > [data-slot="table-body"] > tr > td[data-cell="grab"] {
+    padding-inline: 0;
+    padding-block: 0;
+    text-align: center;
+    vertical-align: middle;
+  }
+  [data-release-title] {
+    font-size: var(--fs-subheadline);
+    line-height: var(--lh-subheadline);
+    --tracking: var(--ls-subheadline);
+    font-weight: 500;
+  }
+  /* Its columns say what the list's lines do. What has no column stays
+     under the name, on one line: the release group and the posted parts. */
+  :is([data-release-line="what"], [data-release-line="where"]) {
+    display: none;
+  }
+}
+/* From 76rem Age and Peers are columns, and leave the line under the name;
+   a line with nothing else is not drawn. */
+@container releases (width >= 76rem) {
+  [data-release-line="under"]:not([data-has-fixed]),
+  [data-release-line="under"] > :is([data-fact="age"], [data-fact="peers"]) {
+    display: none;
+  }
+  [data-release-line="under"] > [data-fact][data-fixed-last]:not(:last-child)::after {
+    content: none;
+  }
+}
+/* The middle tier (a desktop's sheet): Age and Peers are not columns. */
+@container releases (width >= 64rem) and (width < 76rem) {
+  [data-releases] :is(th[data-col="age"], th[data-col="peers"], td[data-cell="age"], td[data-cell="peers"]) {
+    display: none;
+  }
+}
+
 /* --- An item's action row (detail.templ ItemActions) ---------------------- */
 /* One line that never wraps: the primary action a labelled prominent
    capsule, the interactive search a clear-glass circle, the rest in the

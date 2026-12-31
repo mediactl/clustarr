@@ -936,13 +936,21 @@
   const components = [];
 
   // A portaled subtree lives as long as its declaration site (portal owner),
-  // like React unmounts a portal with the component that rendered it.
+  // like React unmounts a portal with the component that rendered it. An
+  // owner declares one portal node: a re-render that puts a new one in its
+  // place (a morph that keeps the owner) unmounts the one portaled before.
   function mounted(el) {
     if (!el.isConnected) return false;
     for (let node = el; node; node = node.parentElement) {
-      if (node._templPortalOwner && !mounted(node._templPortalOwner)) return false;
+      const owner = node._templPortalOwner;
+      if (owner && (!mounted(owner) || replaced(node, owner))) return false;
     }
     return true;
+  }
+
+  function replaced(node, owner) {
+    const declared = owner.querySelector(":scope > [data-base-ui-portal]");
+    return !!declared && declared !== node;
   }
 
   function sync(component) {
@@ -3506,6 +3514,9 @@
     // Measured as soon as the close is requested, before the ending style
     // applies, so an interrupted open closes from its current size.
     setDimensions(panel, prefix, getDimensions(panel));
+    // Compute that size now: the ending style comes in the next frame, before
+    // the browser would, and nothing transitions from auto.
+    void panel.offsetHeight;
   }
 
   window.templ = window.templ || {};
@@ -7992,8 +8003,10 @@ window.templ.chart = {
 (function () {
   "use strict";
 
-  const ROOT = '[data-slot="collapsible"]';
-  const PANEL = '[data-slot="collapsible-content"]';
+  // A component built on Collapsible passes a slot of its own ending in the
+  // part's name, like trace-collapsible.
+  const ROOT = '[data-slot$="collapsible"]';
+  const PANEL = '[data-slot$="collapsible-content"]';
 
   function panelFor(trigger) {
     return document.getElementById(trigger.getAttribute("data-templ-controls") || "");
@@ -8004,7 +8017,7 @@ window.templ.chart = {
   // collapsible without a panel still has its own trigger slot.
   function isTrigger(el) {
     const panel = panelFor(el);
-    return panel ? panel.matches(PANEL) : el.matches('[data-slot="collapsible-trigger"]');
+    return panel ? panel.matches(PANEL) : el.matches('[data-slot$="collapsible-trigger"]');
   }
 
   function triggerOf(target) {
@@ -8015,10 +8028,9 @@ window.templ.chart = {
   // Base UI's CollapsiblePanel exposes its size as these variables.
   const VARS = "--collapsible-panel";
 
-  // apply renders the root's open state on the root, its triggers and its
-  // panel. The root and the triggers render the transition status with the
-  // panel.
-  function apply(root, isOpen) {
+  // render writes the root's open state on the root and its triggers and
+  // returns its panel and the parts that render the transition status with it.
+  function render(root, isOpen) {
     const own = (el) => el.closest(ROOT) === root;
     root.toggleAttribute("data-open", isOpen);
     root.toggleAttribute("data-closed", !isOpen);
@@ -8033,9 +8045,29 @@ window.templ.chart = {
     // The trigger's mapping renders data-panel-open, not data-open.
     const shared = { parts: [root], styleParts: triggers };
     const panel = [...root.querySelectorAll(PANEL)].find(own);
+    return { panel, triggers, shared };
+  }
+
+  // A panel without keepMounted unmounts its children when it closed, so the
+  // collapsibles in it that own their state start from their default again.
+  function unmountChildren(panel) {
+    if (panel.hasAttribute("data-templ-keep-mounted")) return;
+    for (const nested of panel.querySelectorAll(PANEL)) {
+      const root = nested.closest(ROOT);
+      const isOpen = nested._templDefaultOpen;
+      if (isOpen === undefined || root.hasAttribute("data-templ-open")) continue;
+      const { shared } = render(root, isOpen);
+      window.templ.transition.reset({ parts: [nested, root], styleParts: shared.styleParts }, isOpen);
+      nested.hidden = !isOpen;
+      window.templ.collapsiblePanel.mount(nested, VARS, isOpen);
+    }
+  }
+
+  function apply(root, isOpen) {
+    const { panel, triggers, shared } = render(root, isOpen);
     if (panel) {
       if (isOpen) window.templ.collapsiblePanel.open(panel, VARS, shared);
-      else window.templ.collapsiblePanel.close(panel, VARS, null, shared);
+      else window.templ.collapsiblePanel.close(panel, VARS, () => unmountChildren(panel), shared);
       return;
     }
     if (isOpen) {
@@ -8073,7 +8105,10 @@ window.templ.chart = {
   });
 
   window.templ.lifecycle.register(PANEL, {
-    init: (panel) => window.templ.collapsiblePanel.mount(panel, VARS, !panel.hidden),
+    init(panel) {
+      panel._templDefaultOpen = !panel.hidden;
+      window.templ.collapsiblePanel.mount(panel, VARS, !panel.hidden);
+    },
   });
 
   // The owner's API: setOpen is the pendant of the open prop a page renders

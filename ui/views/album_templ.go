@@ -1991,7 +1991,7 @@ func AlbumSearchTab(d AlbumDetail) templ.Component {
 // AlbumSearchModal is the album's interactive search (design §9.2):
 // "Interactive Search - Artist - Album" over the shared panel
 // (SearchPanelView), which draws Lidarr's columns for an album's Search
-// (musicReleaseTable) and polls and grabs through the shared /searches
+// (releaseColumns) and polls and grabs through the shared /searches
 // routes, in a modal swapped into the page's #album-modal, opening as it
 // lands. The panel sits in #album-search-body, so the details modal's
 // Interactive Search button (searchTab's hx-select) takes it too.

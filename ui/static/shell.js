@@ -827,6 +827,39 @@
     }
   });
 
+  // A row's line that opens (an interactive search's rejections, a failed
+  // grab's reason: the vendored trace, style guide §7.2). The search panel
+  // swaps itself whole while a grab's outcome is awaited, and the server
+  // renders every line closed, so the ones a person opened are kept here
+  // and opened again once the new panel has settled. They go when no panel
+  // is left.
+  var openLines = {};
+  // A line is known by its panel's id: the vendored collapsible gives its
+  // root none.
+  function linePanel(line) {
+    return line.querySelector('[data-slot$="collapsible-content"]');
+  }
+  document.addEventListener("collapsible-open-change", function (e) {
+    var line = e.target;
+    if (!line || !line.matches || !line.matches("[data-row-line]")) return;
+    var panel = linePanel(line);
+    if (!panel || !panel.id) return;
+    if (e.detail && e.detail.open) openLines[panel.id] = true;
+    else delete openLines[panel.id];
+  });
+  document.addEventListener("htmx:afterSettle", function () {
+    if (!document.querySelector("[data-search-panel]")) {
+      openLines = {};
+      return;
+    }
+    if (!(window.templ && window.templ.collapsible)) return;
+    Object.keys(openLines).forEach(function (id) {
+      var panel = document.getElementById(id);
+      var line = panel && panel.closest("[data-row-line]");
+      if (line && !line.hasAttribute("data-open")) window.templ.collapsible.setOpen(line, true);
+    });
+  });
+
   // A segmented filter that does not fit its row becomes a pull-down
   // (2026-11-28, the designer's round 2: a clipped "Ski…" or a hidden
   // Failed reads as broken): a native select of the same segments, which a

@@ -2108,7 +2108,7 @@ func audiobookSummary(v AudiobookView) templ.Component {
 // audiobookSearchTab is the modal's Search tab, searchTab's for kind
 // audiobook: the two searches as large buttons, or, once an interactive
 // search runs, the shared panel in their place, which draws the
-// audiobook's columns for an audiobook's Search (audiobookReleaseTable,
+// audiobook's columns for an audiobook's Search (releaseColumns,
 // its bitrate estimated from SearchPanel.RuntimeMinutes) and polls and
 // grabs through the shared /searches routes. #audiobook-search-body is
 // what the tab's Interactive Search button swaps, selected out of the

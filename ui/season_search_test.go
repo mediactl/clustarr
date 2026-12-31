@@ -192,15 +192,34 @@ func TestTheSeasonButtonsPostToTheirRoutes(t *testing.T) {
 // TestThePanelCollapsesOtherTitles: every results panel lists the item's
 // approved and rejected releases, then the last status.otherTitles
 // results -- releases for other titles -- collapsed under "N releases for
-// other titles", each keeping its download button (S10, §3.4).
+// other titles", each keeping its download button (S10, §3.4). Whether
+// the band is open is the request's to say (?others=open), not the page's:
+// the panel swaps itself whole every two seconds while its search runs,
+// and a band the page had opened would shut under the reader. Closed, the
+// band is a link to the panel with it open and draws no row.
 func TestThePanelCollapsesOtherTitles(t *testing.T) {
 	srv, _ := seasonSearchFixture(t)
-	panel := getPath(t, srv, "/searches/default/andor-s01e02-ghi56", true).Body.String()
-	require.Contains(t, panel, "2 results (and 2 for other titles) from 1 indexer")
+	const base = "/searches/default/andor-s01e02-ghi56"
+	closed := getPath(t, srv, base, true).Body.String()
+	require.Contains(t, closed, "2 results from 1 indexer", "the summary counts the item's own releases; the band counts the rest")
+	requireTag(t, closed, `data-other-titles="2"`)
+	toggle := requireTag(t, closed, `data-other-titles-toggle`, `aria-expanded="false"`,
+		`href="`+base+`?others=open"`, `hx-get="`+base+`?others=open"`, `hx-target="closest [data-search-panel]"`)
+	require.NotContains(t, toggle, "aria-controls", "a closed band draws no panel to name")
+	require.NotContains(t, closed, `-rows"`)
+	require.NotContains(t, closed, `data-release="guid-other-1"`, "a closed band draws no row")
+	require.Equal(t, 2, strings.Count(closed, `name="guid"`))
+	require.Contains(t, closed, `hx-post="`+base+`/grab"`)
 
+	panel := getPath(t, srv, base+"?others=open", true).Body.String()
 	band := strings.Index(panel, `data-other-titles="2"`)
 	require.Positive(t, band, "the other titles are collapsed in one band")
 	require.Contains(t, panel[band:], "2 releases for other titles")
+	requireTag(t, panel, `data-other-titles="2"`, `data-open`)
+	requireTag(t, panel, `data-other-titles-toggle`, `aria-expanded="true"`, `href="`+base+`"`, `hx-get="`+base+`"`,
+		`aria-controls="other-titles-andor-s01e02-ghi56-rows"`)
+	require.Contains(t, panel, `id="other-titles-andor-s01e02-ghi56-rows"`)
+	require.Equal(t, 4, strings.Count(panel, `hx-post="`+base+`/grab?others=open"`), "a grab answers with the band as it stood")
 	at := func(guid string) int { return strings.Index(panel, `data-release="`+guid+`"`) }
 	for _, guid := range []string{"guid-mine", "guid-mine-rejected"} {
 		require.Less(t, at(guid), band, "%s is the item's own, listed above the band", guid)
@@ -237,9 +256,26 @@ func TestTheSeasonPanelDefaultsToPacks(t *testing.T) {
 	for _, guid := range []string{"guid-pack", "guid-single", "guid-rejected-pack"} {
 		require.Contains(t, all, `data-release="`+guid+`"`)
 	}
-	band := strings.Index(all, `data-other-titles="1"`)
+	require.Positive(t, strings.Index(all, `data-other-titles="1"`))
+	require.NotContains(t, all, `data-release="guid-other-pack"`, "the band is closed until asked for")
+	// The filter and the band keep each other: each one's links carry the
+	// other's state, and so does a grab.
+	requireTag(t, all, `data-other-titles-toggle`, `hx-get="/searches/default/andor-s1-abc12?filter=all&amp;others=open"`)
+	open := getPath(t, srv, "/searches/default/andor-s1-abc12?filter=all&others=open", true).Body.String()
+	requireTag(t, open, `data-search-panel="andor-s1-abc12"`, `data-search-filter="all"`)
+	band := strings.Index(open, `data-other-titles="1"`)
 	require.Positive(t, band)
-	require.Greater(t, strings.Index(all, `data-release="guid-other-pack"`), band)
+	require.Greater(t, strings.Index(open, `data-release="guid-other-pack"`), band)
+	requireTag(t, open, `data-filter="packs"`, `hx-get="/searches/default/andor-s1-abc12?filter=packs&amp;others=open"`)
+	requireTag(t, open, `data-other-titles-toggle`, `hx-get="/searches/default/andor-s1-abc12?filter=all"`)
+	require.Contains(t, open, `hx-post="/searches/default/andor-s1-abc12/grab?filter=all&amp;others=open"`)
+	grabbed := postForm(t, srv, "/searches/default/andor-s1-abc12/grab?filter=all&others=open", url.Values{"guid": {"guid-other-pack"}}, true).Body.String()
+	requireTag(t, grabbed, `data-search-panel="andor-s1-abc12"`, `data-search-filter="all"`,
+		`hx-get="/searches/default/andor-s1-abc12?filter=all&amp;others=open"`, `hx-trigger="load delay:2s"`)
+	requireTag(t, grabbed, `data-release="guid-other-pack"`, `data-grab="requested"`)
+	plain := postForm(t, srv, "/searches/default/andor-s1-abc12/grab?filter=all&others=open", url.Values{"guid": {"guid-pack"}}, false)
+	require.Equal(t, http.StatusSeeOther, plain.Code)
+	require.Equal(t, "/searches/default/andor-s1-abc12?filter=all&others=open", plain.Header().Get("Location"))
 
 	episode := getPath(t, srv, "/searches/default/andor-s01e02-ghi56?filter=packs", true).Body.String()
 	requireTag(t, episode, `data-search-panel="andor-s01e02-ghi56"`, `data-search-filter=""`)

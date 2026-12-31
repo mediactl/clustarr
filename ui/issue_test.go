@@ -203,8 +203,8 @@ func TestIssueInteractiveSearchOpensTheModalInComicColumns(t *testing.T) {
 		`hx-get="/searches/default/`+created.Name+`"`, `hx-trigger="load delay:2s"`, `hx-swap="outerHTML"`)
 	require.Contains(t, body, "Searching indexers")
 
-	// The shared route, for the search already answered: Mylar's columns,
-	// the format badge, no polling once settled.
+	// The shared route, for the search already answered: the format
+	// columns, the format badge, no polling once settled.
 	panelURL := "/searches/default/saga-004.0-abc12"
 	rec = getPath(t, srv, panelURL, true)
 	require.Equal(t, http.StatusOK, rec.Code)
@@ -214,19 +214,20 @@ func TestIssueInteractiveSearchOpensTheModalInComicColumns(t *testing.T) {
 	require.NotContains(t, tag, "hx-get", "a settled search stops polling")
 	require.Contains(t, panel, "2 results from 1 indexer")
 	requireTag(t, panel, `data-release-table`, `data-release-columns="format"`)
-	for _, head := range []string{">Source<", ">Age<", ">Title<", ">Format<", ">Indexer<", ">Size<", ">Peers<", ">Score<"} {
+	for _, head := range []string{">Title<", ">Format<", ">Size<", ">Age<", ">Source<", ">Peers<", ">Score<"} {
 		require.Contains(t, panel, head)
 	}
-	require.NotContains(t, panel, ">Languages<", "comic columns, not Sonarr's")
+	require.NotContains(t, panel, ">Languages<", "comic columns, not the video ones")
 	require.NotContains(t, panel, ">Quality<")
 	requireTag(t, panel, `data-release="guid-best"`, `data-approved="true"`, `data-grab=""`)
 	require.Regexp(t, `data-format="CBZ"[^>]*>[\s\S]*?>CBZ<`, panel)
 	requireTag(t, panel, `data-release="guid-pdf"`, `data-approved="false"`)
 	require.Contains(t, panel, "40.00 MiB")
 	require.Less(t, strings.Index(panel, `data-release="guid-best"`), strings.Index(panel, `data-release="guid-pdf"`), "ranked order")
-	requireTag(t, panel, `data-rejections="1"`, `title="Quality: PDF is not wanted in profile"`)
+	requireTag(t, panel, `data-rejections="1"`, `data-rejection-kind="permanent"`, `data-row-line`)
+	require.Contains(t, panel, `<span data-reason>Quality: PDF is not wanted in profile</span>`)
 	require.Contains(t, panel, `hx-post="`+panelURL+`/grab"`, "the download button grabs through the shared route")
-	require.Contains(t, panel, `hx-confirm="This release was rejected:`)
+	require.Contains(t, panel, `hx-confirm="Saga 004 (2012) (Digital).pdf`+"\n\n"+`Quality: PDF is not wanted in profile"`)
 
 	// A form post lands on the panel's page, in the same columns.
 	page := getPath(t, srv, panelURL, false)

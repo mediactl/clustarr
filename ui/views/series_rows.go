@@ -19,6 +19,7 @@ package views
 
 import (
 	"fmt"
+	"net/url"
 	"strings"
 
 	"github.com/mediactl/clustarr/pkg/mediakind"
@@ -406,6 +407,12 @@ type SearchPanel struct {
 	// each release's bitrate from with the release's size
 	// (audiobookBitrate); 0, and unused, for every other kind.
 	RuntimeMinutes int32
+	// Others is whether the band of releases for other titles is open
+	// (?others=open). It is the panel's own state and not the browser's:
+	// a poll, a filter and a grab each swap the whole panel, so every one
+	// of their URLs carries it (query) and a grab made inside the band
+	// answers with the band still open.
+	Others bool
 }
 
 // Columns names the release table the panel draws for its Kind
@@ -436,17 +443,38 @@ func (p SearchPanel) Pending() bool {
 // URL is the panel's own route: the panel to htmx, a page otherwise.
 func (p SearchPanel) URL() string { return fmt.Sprintf("/searches/%s/%s", p.Namespace, p.Name) }
 
-// PollURL is the route the panel asks again at: its URL, with a season
-// search's filter.
-func (p SearchPanel) PollURL() string {
-	if p.Season && p.Filter != "" {
-		return p.FilterURL(p.Filter)
+// query is the panel's view as a query string: a season search's filter
+// and the open band of other titles; "" for neither.
+func (p SearchPanel) query(filter string, others bool) string {
+	v := url.Values{}
+	if p.Season && filter != "" {
+		v.Set("filter", filter)
 	}
-	return p.URL()
+	if others {
+		v.Set("others", "open")
+	}
+	if len(v) == 0 {
+		return ""
+	}
+	return "?" + v.Encode()
 }
 
-// FilterURL is a season search's panel under filter ("packs" or "all").
-func (p SearchPanel) FilterURL(filter string) string { return p.URL() + "?filter=" + filter }
+// PollURL is the route the panel asks again at: its URL, with a season
+// search's filter and the open band.
+func (p SearchPanel) PollURL() string { return p.URL() + p.query(p.Filter, p.Others) }
+
+// FilterURL is a season search's panel under filter ("packs" or "all"),
+// the band as it is.
+func (p SearchPanel) FilterURL(filter string) string {
+	if p.Others {
+		return p.URL() + "?filter=" + filter + "&others=open"
+	}
+	return p.URL() + "?filter=" + filter
+}
+
+// OthersURL is the panel with the band of other titles opened, or closed
+// when it is open: what the band's row asks for.
+func (p SearchPanel) OthersURL() string { return p.URL() + p.query(p.Filter, !p.Others) }
 
 // PacksOnly is whether the panel lists season packs alone.
 func (p SearchPanel) PacksOnly() bool { return p.Season && p.Filter == "packs" }
@@ -481,13 +509,8 @@ func (p SearchPanel) OtherRows() []ReleaseRow {
 }
 
 // GrabURL is the download button's action, keeping a season search's
-// filter.
-func (p SearchPanel) GrabURL() string {
-	if p.Season && p.Filter != "" {
-		return p.URL() + "/grab?filter=" + p.Filter
-	}
-	return p.URL() + "/grab"
-}
+// filter and the open band.
+func (p SearchPanel) GrabURL() string { return p.URL() + "/grab" + p.query(p.Filter, p.Others) }
 
 // ReleaseRow is one interactive search result, Sonarr's columns: source,
 // age, title, indexer, size, peers, languages, quality, score, rejections
@@ -505,7 +528,10 @@ type ReleaseRow struct {
 	Peers     string
 	Languages []string
 	Quality   string
-	Score     int32
+	// Group is the release group the parser read from the name, "" for a
+	// release with none (our direct indexer's books).
+	Group string
+	Score int32
 	// RankScore is the result's rank score (ReleaseDecision.score), which
 	// orders the results, and ScoreParts what it is made of; 0 on a result
 	// recorded before it, which shows Score alone.
