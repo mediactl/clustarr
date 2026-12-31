@@ -35,16 +35,23 @@ type History struct {
 // section and kind, and likes their declared likes. A title of another kind,
 // or one the model does not hold, is not a positive; History counts the
 // positives the model holds and every negative of the library's kind.
+//
+// The engine's three sets (the recommendation engine design, section 5.1):
+// positive is loved, liked, watched or wanted, and also a title the ledger
+// calls seen that they finished or marked as watched and have not rated, so
+// that a play counts however far the ledger's confidence in it has faded;
+// negative is disliked or dropped; everything else is read. A positive counts
+// once, whatever its age.
 func (l *Library) PersonFrom(watched []recommend.Weighted, candidates, likes []string) (Person, History) {
 	p := Person{Candidates: make([]bool, l.Len())}
 	var h History
 	for _, w := range watched {
-		switch w.Class {
-		case recommend.ClassLoved, recommend.ClassLiked, recommend.ClassWatched, recommend.ClassWanted:
+		switch {
+		case positive(w):
 			if i, ok := l.Position(w.ID); ok {
 				p.Positives = append(p.Positives, i)
 			}
-		case recommend.ClassDisliked, recommend.ClassDropped:
+		case w.Class == recommend.ClassDisliked || w.Class == recommend.ClassDropped:
 			if kind, _, ok := recommend.ParseTitleID(w.ID); ok && kind == l.kind {
 				h.Negative++
 			}
@@ -70,4 +77,14 @@ func (l *Library) PersonFrom(watched []recommend.Weighted, candidates, likes []s
 		}
 	}
 	return p, h
+}
+
+func positive(w recommend.Weighted) bool {
+	switch w.Class {
+	case recommend.ClassLoved, recommend.ClassLiked, recommend.ClassWatched, recommend.ClassWanted:
+		return true
+	case recommend.ClassSeen:
+		return w.Finished && !w.Rated
+	}
+	return false
 }

@@ -399,12 +399,19 @@ signals. The engine takes three sets from it:
 
 | Set | Classes | Use |
 | --- | --- | --- |
-| Positive | loved, liked, watched, wanted | Folded into the crowd model; the count is the person's history length |
-| Read | seen | Never recommended; tells nothing |
+| Positive | loved, liked, watched, wanted; and a title finished or marked watched with no rating, whatever its weight has faded to | Folded into the crowd model; the count is the person's history length |
+| Read | everything else that is seen: a rated title its stars leave neutral, a play that stopped | Never recommended; tells nothing |
 | Negative | disliked, dropped | Never recommended; rules out what resembles it, as today (`Taste.RuledOut`) |
 
 A positive title counts once, whatever its weight (call). That is what was
-measured. Graded weights and folding negatives in with a negative weight
+measured. The ledger lets an unrated play fade to `seen` within the hour,
+which is right for a panel's seed and would have left a household that
+rarely rates with no history at all here, so the engine reads the
+ledger's own mark of a finished title (a film played or marked; a series
+with four fifths of its held episodes watched) beside the class
+(`source.PersonFrom`, 2026-12-31). A rated title goes by its class alone:
+the play never overrides the rating. A finished play still seeds no
+"Because you liked" panel. Graded weights and folding negatives in with a negative weight
 are experiments for the harness (§9), not defaults.
 
 ### 5.2 Sources
@@ -870,7 +877,7 @@ waits behind an ask.
   "account": 0, "library": "Movies", "kind": "movie",
   "builtAt": "2026-12-30T00:00:00Z",
   "model": "1798675200000", "encoder": "facts",
-  "config": "9f2c...", "signals": 412,
+  "config": "9f2c...", "signals": 412, "source": "join",
   "history": {"positive": 37, "withRow": 31, "negative": 4},
   "entries": [
     {"id": "m0001", "rank": 1, "score": 0.93, "confidence": 0.7,
@@ -881,8 +888,12 @@ waits behind an ask.
 }
 ```
 
-About 50 KB at 200 entries. A collection's `Picks` record keeps its shape
-and its readers; a pick gains `score` and `parts`.
+About 55 KB at 200 entries. `source` is what ordered the list: `join`, or
+under the evidence gate `declared`, `arrivals` or `popular`, whose entries
+carry the prior and no `because`. A library's name goes into the key
+through the bus's key token, since a name may hold a space. A
+collection's `Picks` record keeps its shape and its readers; a pick gains
+`score` and `parts`.
 
 **Reading.** `pkg/recommend/serve` is the one filter between a list and
 anyone who shows it: it drops what the person has touched since the list's

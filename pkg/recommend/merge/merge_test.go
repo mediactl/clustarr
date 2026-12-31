@@ -184,6 +184,22 @@ func TestJoin(t *testing.T) {
 		in.Fallback = []float32{0, 0, 0.2, -1, 0.9, 0}
 		assert.Equal(t, []int32{C, A}, m.Order(in, s, nil))
 	})
+	t.Run("a fallback's entries say nothing of the join", func(t *testing.T) {
+		// A positive the crowd and the content table both speak for.
+		in := person(6, []int{0}, A, B, C)
+		joined := m.List(in, s)
+		require.NotEmpty(t, joined[0].Because)
+		require.Positive(t, joined[0].Parts.Crowd)
+		in.Fallback = []float32{0, 0, 0.2, 0.3, 0.9, 0}
+		got := m.List(in, s)
+		require.Len(t, got, 3)
+		for _, e := range got {
+			assert.Equal(t, Parts{Prior: e.Parts.Prior}, e.Parts, e.ID)
+			assert.Equal(t, []Because{}, e.Because, e.ID)
+			assert.Zero(t, e.Evidence, e.ID)
+			assert.Zero(t, e.Confidence, e.ID)
+		}
+	})
 }
 
 func wide(in []float32) []float64 {

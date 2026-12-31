@@ -63,7 +63,10 @@ const (
 
 func round(v float64, places float64) float64 { return math.Round(v*places) / places }
 
-// List is Order with what section 5.6 keeps of each title.
+// List is Order with what section 5.6 keeps of each title. A title of a
+// Fallback list was placed by that order and not by the join, so it says only
+// its score, its prior and its public likes: no crowd or content part, no
+// because and no evidence.
 func (m *Merger) List(in Input, s *Scratch) []Entry {
 	o := &m.opts
 	s.order = m.Order(in, s, s.order)
@@ -75,18 +78,19 @@ func (m *Merger) List(in Input, s *Scratch) []Entry {
 		i := int(p)
 		e := &out[at]
 		*e = Entry{
-			ID:    m.lib.TitleID(i),
-			Rank:  at + 1,
-			Score: round(float64(s.scores[i]), valuePlaces),
-			Parts: Parts{
-				Crowd:   round(float64(s.crowd[i]), valuePlaces),
-				Ease:    int(v.EaseRank[i]),
-				Walk:    int(v.WalkRank[i]),
-				Content: round(float64(s.content[i]), valuePlaces),
-				Prior:   round(float64(m.lib.PriorValue(i)), valuePlaces),
-			},
+			ID:      m.lib.TitleID(i),
+			Rank:    at + 1,
+			Score:   round(float64(s.scores[i]), valuePlaces),
+			Parts:   Parts{Prior: round(float64(m.lib.PriorValue(i)), valuePlaces)},
 			Because: []Because{},
 			Support: model.Likes(i),
+		}
+		if in.Fallback == nil {
+			e.Parts.Crowd, e.Parts.Content = round(float64(s.crowd[i]), valuePlaces), round(float64(s.content[i]), valuePlaces)
+			e.Parts.Ease, e.Parts.Walk = int(v.EaseRank[i]), int(v.WalkRank[i])
+		}
+		if in.Fallback != nil {
+			continue
 		}
 		// The crowd carries a title whose scaled value is above 0 and content
 		// any other. One content has no term for, and the crowd has a value

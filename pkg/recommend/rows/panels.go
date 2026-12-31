@@ -193,6 +193,10 @@ func (b *builder) units() []*unit {
 		if len(seeds) == 0 {
 			continue
 		}
+		if b.listed != nil {
+			out = append(out, b.listedUnits(p, seeds)...)
+			continue
+		}
 		if len(seeds) >= PoolPanelFrom {
 			out = append(out, b.poolUnit(p, seeds))
 			continue

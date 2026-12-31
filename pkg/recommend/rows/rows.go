@@ -151,11 +151,12 @@ func Slots(rows int) (next bool, panels int, far bool) {
 }
 
 // Make forms the rows.
-func Make(in Input) Result {
-	if !in.Managed {
-		return Result{}
-	}
-	b := &builder{in: in, claimed: map[string]bool{}, left: map[string]time.Time{}}
+func Make(in Input) Result { return form(in, nil) }
+
+// newBuilder is what a forming starts from: the limit, what still rests, what
+// is claimed and the candidates. l is the person's list, nil for none.
+func newBuilder(in Input, l *listed) *builder {
+	b := &builder{in: in, listed: l, claimed: map[string]bool{}, left: map[string]time.Time{}}
 	d := in.Declared
 	b.kind = d.Kind
 	b.limit = d.Limit
@@ -176,8 +177,15 @@ func Make(in Input) Result {
 	if in.Passed != nil {
 		b.candidates = slices.DeleteFunc(slices.Clone(b.candidates), in.Passed)
 	}
+	return b
+}
 
-	wantNext, panels, _ := Slots(d.Rows)
+func form(in Input, l *listed) Result {
+	if !in.Managed {
+		return Result{}
+	}
+	b := newBuilder(in, l)
+	wantNext, panels, _ := Slots(in.Declared.Rows)
 	var out []recommend.Row
 	// Up next claims first: what follows, then Top picks (already claimed
 	// above) and the rest of Up next, then the panels.
@@ -214,6 +222,9 @@ type builder struct {
 	claimed    map[string]bool
 	left       map[string]time.Time
 	recent     []string
+	// listed is the person's list the rows are cut from; nil forms them by
+	// likeness alone.
+	listed *listed
 }
 
 // dropped says the model dropped title id from row key lately.
@@ -235,10 +246,14 @@ func (b *builder) pick(id, reason string) (recommend.Pick, bool) {
 	if !ok || ti.TmdbID <= 0 {
 		return recommend.Pick{}, false
 	}
-	return recommend.Pick{
+	p := recommend.Pick{
 		Kind: ti.Kind, Title: ti.Title, Year: ti.Year, TmdbID: ti.TmdbID, TvdbID: ti.TvdbID,
 		Poster: ti.Poster, Reason: reason,
-	}, true
+	}
+	if b.listed != nil {
+		b.listed.score(&p)
+	}
+	return p, true
 }
 
 // name is a title's name for a row's title or a reason.

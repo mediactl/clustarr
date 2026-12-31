@@ -173,6 +173,21 @@ type Pick struct {
 	Because []string `json:"because,omitempty"`
 	// Rank is the pick's place, from 1.
 	Rank int `json:"rank"`
+	// Score and Parts are what the person's list kept of the title (the
+	// recommendation engine design, section 7); absent on a pick that came
+	// from no list.
+	Score float64 `json:"score,omitempty"`
+	Parts *Parts  `json:"parts,omitempty"`
+}
+
+// Parts are each source's scaled value and each crowd table's rank, as
+// pkg/recommend/merge's Parts, which converts to it.
+type Parts struct {
+	Crowd   float64 `json:"crowd"`
+	Ease    int     `json:"ease"`
+	Walk    int     `json:"walk"`
+	Content float64 `json:"content"`
+	Prior   float64 `json:"prior"`
 }
 
 // Key is the pick's identity.

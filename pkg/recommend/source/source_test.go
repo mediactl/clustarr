@@ -232,6 +232,20 @@ func TestPersonFromAndTheFallbacks(t *testing.T) {
 	assert.Nil(t, p.Declared)
 }
 
+// A finished play or a mark is a positive once the ledger's weight has faded
+// to seen; a rating speaks alone, and a title not finished is read.
+func TestPersonFromAFadedPlayIsAPositive(t *testing.T) {
+	l := NewLibrary(model(t, 4, nil), recommend.KindMovie, films(4), time.Time{})
+	p, h := l.PersonFrom([]recommend.Weighted{
+		{ID: "m1", Class: recommend.ClassSeen, Finished: true},
+		{ID: "m2", Class: recommend.ClassSeen, Finished: true, Rated: true},
+		{ID: "m3", Class: recommend.ClassSeen},
+		{ID: "m4", Class: recommend.ClassDropped, Finished: true},
+	}, nil, nil)
+	assert.Equal(t, []int{0}, p.Positives)
+	assert.Equal(t, History{Positive: 1, WithRow: 1, Negative: 1}, h)
+}
+
 func TestDeclaredMasks(t *testing.T) {
 	titles := films(3)
 	titles[0].Rating, titles[1].Rating = 6, 8
