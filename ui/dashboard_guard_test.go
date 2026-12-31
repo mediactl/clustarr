@@ -60,7 +60,7 @@ func TestDashboardRulesStandInTheSources(t *testing.T) {
 	require.Contains(t, js, "from.replaceChildren.apply(from, Array.prototype.slice.call(to.childNodes));")
 	require.Contains(t, js, `if (root.hasAttribute("data-pending-tabs")) return;`)
 	require.Contains(t, js, `document.cookie = "clustarr_dash="`)
-	require.Contains(t, css, "[data-dashboard-skeleton] {\n  animation-iteration-count: var(--art-pulse-runs, 15);")
+	require.Contains(t, css, "[data-dashboard-skeleton] {\n  animation-delay: var(--art-pulse-wait, 1s);\n  animation-iteration-count: var(--art-pulse-runs, 15);")
 
 	// Every tab names its panel, and the Range group is one tab stop.
 	require.Contains(t, js, "nameTabs")

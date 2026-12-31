@@ -8570,9 +8570,12 @@ a:not([data-slot], .glass, [class*="rounded"], [data-tabbar] a, [data-toptabs] a
   flex-shrink: 0;
 }
 /* The Dashboard's frame (2026-12-31): its skeletons are the app's Skeleton,
-   pulsing at most as long as an artwork's (a wait nothing ends goes still)
-   and still under Reduce Motion. */
+   still for the first second as an artwork's is (an answer that lands within
+   it never pulses; the designer, on the built frame: a dozen blocks pulsing
+   at once is not calm), then pulsing at most as long as an artwork's (a wait
+   nothing ends goes still), and still under Reduce Motion. */
 [data-dashboard-skeleton] {
+  animation-delay: var(--art-pulse-wait, 1s);
   animation-iteration-count: var(--art-pulse-runs, 15);
 }
 /* A frame's four Transcodes tabs on a phone leave their counts out: with them
@@ -8675,6 +8678,9 @@ a:not([data-slot], .glass, [class*="rounded"], [data-tabbar] a, [data-toptabs] a
      at most this many times: a slot whose mark was missed, or whose image
      never answers, stops in 30 s. */
   --art-pulse-runs: 15;
+  /* How long a placeholder stands still before it pulses (art.js waits the
+     same second for an image). A wait, not a motion: no --dur step fits. */
+  --art-pulse-wait: 1s;
   --art-glyph-film: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect width='18' height='18' x='3' y='3' rx='2'/%3E%3Cpath d='M7 3v18'/%3E%3Cpath d='M3 7.5h4'/%3E%3Cpath d='M3 12h18'/%3E%3Cpath d='M3 16.5h4'/%3E%3Cpath d='M17 3v18'/%3E%3Cpath d='M17 7.5h4'/%3E%3Cpath d='M17 16.5h4'/%3E%3C/svg%3E");
   --art-glyph-tv: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m17 2-5 5-5-5'/%3E%3Crect width='20' height='15' x='2' y='7' rx='2'/%3E%3C/svg%3E");
   --art-glyph-person: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='8' r='5'/%3E%3Cpath d='M20 21a8 8 0 0 0-16 0'/%3E%3C/svg%3E");
