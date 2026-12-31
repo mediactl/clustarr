@@ -597,7 +597,8 @@ func (d *decider) finishRemoval(e *catalogv1alpha1.DownloadEntry) bool {
 
 // terminal runs Failed and Blocklisted: the block's confirmation, the
 // transfer's removal, the redownload search it owes (R25) and the
-// quarantine, then the drop.
+// quarantine, then the drop. An owner being deleted waits only for the
+// confirmation and the removal.
 func (d *decider) terminal(e *catalogv1alpha1.DownloadEntry, rec *schema.TransferRecord) bool {
 	if d.unblocked != nil && d.unblocked(e) {
 		e.Block = nil
@@ -611,13 +612,19 @@ func (d *decider) terminal(e *catalogv1alpha1.DownloadEntry, rec *schema.Transfe
 	if e.Phase == commonv1.DownloadPhaseBlocklisted && e.Block != nil {
 		confirmed = d.confirmBlock(e)
 	}
-	keep := d.redownload(e)
+	// An owner being deleted grabs nothing more, so it owes no search and its
+	// entries need stand as no tombstone: each hold below kept its finalizer
+	// on, for up to RefusedHold.
+	keep := !d.v.Deleting && d.redownload(e)
 	if !d.transferGone(e, rec) {
 		d.owe(e)
 		return true
 	}
 	if !confirmed || keep {
 		return true
+	}
+	if d.v.Deleting {
+		return d.finishRemoval(e)
 	}
 	if e.Phase == commonv1.DownloadPhaseBlocklisted && e.Block != nil && e.Block.ConfirmedAt != nil {
 		// A full list keeps the tombstone only while an answer from before

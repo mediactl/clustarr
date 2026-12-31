@@ -349,6 +349,59 @@ func blocklisted(confirmedAt *time.Time) (catalogv1alpha1.DownloadEntry, lifecyc
 	return e, removedRecord(e)
 }
 
+// TestADeletedOwnersFinishedEntryStandsAsNoTombstone: an owner being deleted
+// grabs nothing more, so its Failed and Blocklisted entries owe no search and
+// are held only for the block's confirmation and the transfer's removal. Each
+// tombstone's hold kept the finalizer on: a deleted Movie stood for the whole
+// BlockQuarantine, and up to RefusedHold after a refused release (kind,
+// 2026-12-31).
+func TestADeletedOwnersFinishedEntryStandsAsNoTombstone(t *testing.T) {
+	recent := now.Add(-time.Minute)
+	failed := func(reason commonv1.DownloadFailureReason) func() lifecycle.View {
+		return func() lifecycle.View {
+			e, _ := blocklisted(nil)
+			e.Phase, e.FailureReason, e.Block = commonv1.DownloadPhaseFailed, reason, nil
+			e.FailedAt = ptr.To(metav1.NewTime(recent))
+			return view([]catalogv1alpha1.DownloadEntry{e}, removedRecord(e))
+		}
+	}
+	for name, build := range map[string]func() lifecycle.View{
+		"a block inside its quarantine, the search not done": func() lifecycle.View {
+			e, tr := blocklisted(&recent)
+			e.FailedAt = ptr.To(metav1.NewTime(recent))
+			return view([]catalogv1alpha1.DownloadEntry{e}, tr)
+		},
+		"a refused release": failed(commonv1.DownloadFailureReleaseRefused),
+		"a local fault":     failed(commonv1.DownloadFailureWriteError),
+	} {
+		t.Run(name, func(t *testing.T) {
+			require.NotNil(t, only(lifecycle.Decide(build())), "held while its owner stands")
+			v := build()
+			v.Deleting = true
+			p := lifecycle.Decide(v)
+			assert.Empty(t, p.Entries)
+			assert.Empty(t, p.Redownloads)
+			assert.False(t, *p.Finalizer)
+		})
+	}
+	t.Run("an unconfirmed block is still owed", func(t *testing.T) {
+		e, tr := blocklisted(nil)
+		v := view([]catalogv1alpha1.DownloadEntry{e}, tr)
+		v.Deleting = true
+		p := lifecycle.Decide(v)
+		require.NotNil(t, only(p))
+		assert.Len(t, p.Blocks, 1)
+	})
+	t.Run("a transfer still present is removed first", func(t *testing.T) {
+		e, _ := blocklisted(&recent)
+		v := view([]catalogv1alpha1.DownloadEntry{e}, record(e, seq0, commonv1.DownloadStageTransferring))
+		v.Deleting = true
+		p := lifecycle.Decide(v)
+		require.NotNil(t, only(p))
+		assert.True(t, *p.Finalizer)
+	})
+}
+
 // TestABlocklistedEntryIsDroppedOnlyAfterConfirmationAndQuarantine: a
 // Blocklisted entry stays as a tombstone until the release index confirmed
 // its block at its seq, and then BlockQuarantine more (§6.14).
