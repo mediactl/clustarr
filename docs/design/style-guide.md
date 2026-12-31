@@ -334,6 +334,8 @@ Each UI role uses one style. A view **MUST** use this mapping; the theme rules o
 - **Build:** `ui/static/pullrefresh.js`, after sheetdrag.js; the shell's `views.pullRefresh`. Guard: `TestTheShellRefreshesInPlaceOnAPull`.
 - **The listener is passive** (2026-12-31): the root's `overscroll-behavior-y` holds the page, so a scroll that starts at the top does not wait for script. A device on which the page moves all the same gets the blocking listener for the session and the build. Guard: `TestAPullsTouchListenerIsPassiveUntilThePageMoves`.
 
+**A tap answered from the kept copy** (the owner, 2026-12-31: "Answer taps from the kept copy"). A repeat visit to a library tab, an item's or season's page, a Settings list, the Dashboard or an Activity queue shows the copy the worker keeps at once; the fresh answer is morphed in behind it, with no spinner, no fade, no banner and no change of scroll. Nothing is redrawn under a reader who has pressed anything, opened a sheet, menu or popup, selected, or typed. The offline banner says "kept copy" only when the fresh answer cannot be had. A new page is eligible only by a line in `KEPT_FIRST` (`ui/sw.js`) with its age bound and the reason its first paint may be old; a page with a query, a search, the Guide and anything account-bound is not.
+
 ### 4.4 The wide shell's content top row (width ≥ 64rem: landscape iPad and desktop)
 
 The model is Apple Music on iPadOS 26 in landscape. A glass search capsule sits at the content's leading edge, aligned with the sidebar's top, with a segmented scope control beside it, all on one line.

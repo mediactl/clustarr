@@ -30,8 +30,8 @@ import (
 
 // The web app's service worker (owner, 2026-12-02; until then the ui had
 // none, "live data that a cache would only serve stale"). It keeps what
-// does not go stale and never answers live data from a cache while the ui
-// can be reached:
+// does not go stale, and answers live data from a cache while the ui can be
+// reached in one case only, a tap on a page it keeps:
 //
 //   - the static files, by the digest of their bytes, fetched once at
 //     install and answered from the cache after;
@@ -40,14 +40,21 @@ import (
 //   - each document as it was last shown, answered only when the ui cannot
 //     be reached (the request fails, or the ingress answers 502 to 504),
 //     marked a kept copy (html[data-kept], views.keptBanner), which sends
-//     no action; and /offline when no copy of the page is kept.
+//     no action; and /offline when no copy of the page is kept;
+//   - a boosted link's page body (HX-Boosted: a tap) of a page it keeps,
+//     first and at once (2026-12-31), marked Clustarr-Stale; pwa.js then
+//     asks for it anew and morphs the answer in. Only the paths sw.js names
+//     (KEPT_FIRST), each under its own age, never a path with a query, never
+//     one kept before the last write, and no page across a sign-in or a
+//     build.
 //
-// It answers nothing else. An htmx request passes untouched: a URL answers
-// htmx a fragment and a navigation the whole page, and a cache holding
-// both answers one for the other (Turbo's worker skips its frame requests
-// for the same reason). So do the event streams, which a worker that
-// proxied them would hold open after their page left, and every request
-// that is not a GET: an action is never queued for later.
+// It answers nothing else. Every other htmx request passes untouched: a URL
+// answers htmx a fragment and a navigation the whole page, and a cache
+// holding both answers one for the other (Turbo's worker skips its frame
+// requests for the same reason). So do the event streams, which a worker
+// that proxied them would hold open after their page left, and every
+// request that is not a GET, which it only notes: an action is never
+// queued for later.
 //
 // The ui has no login of its own (--auth-mode anonymous, behind the
 // ingress's): the worker keeps a response only when it carries this

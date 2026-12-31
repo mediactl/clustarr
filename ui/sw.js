@@ -6,8 +6,13 @@
 //   /static/*          the cache, filled at install; else the network
 //   /art/*?v=          the cache; else the network, kept when immutable
 //   a navigation       the network; a kept copy only when that fails
-//   a page for htmx    the same, from a cache of its own
-//   anything else      not touched (other htmx requests, streams, writes)
+//   a page for htmx    a boosted link's: the kept copy first where the page
+//                      may be shown old (KEPT_FIRST), marked so pwa.js asks
+//                      for the fresh one; else the network, a kept copy only
+//                      when that fails, from a cache of its own
+//   anything else      not touched (other htmx requests, streams, writes;
+//                      a write is only noted, so no page kept before it is
+//                      answered first)
 "use strict";
 
 const STATIC = "static-" + BUILD;
@@ -21,6 +26,47 @@ const BUILD_HEADER = "Clustarr-Build";
 const KEPT_AT = "X-Kept-At";
 // A kept page body says so to pwa.js, which marks the document as kept.
 const KEPT_HEADER = "Clustarr-Kept";
+// One answered first, before the network was asked, says so instead (when it
+// was kept): pwa.js shows it, asks for the page again and morphs the answer
+// in (2026-12-31).
+const STALE_HEADER = "Clustarr-Stale";
+// On a kept page body: when the request that brought it was sent, and that a
+// preload brought it.
+const SENT_AT = "X-Sent-At";
+const PRELOADED = "X-Preloaded";
+// Where the worker notes the last write, kept past a restart of the worker.
+const META = "meta-" + BUILD;
+const WRITTEN = "/written";
+
+// A preload's answer this young is the page, not an old copy of it: it was
+// asked for by the press that shows it.
+const PRELOAD_FRESH = 10 * 1000;
+// A write is seen in the pages a moment after it is made (the ui's cache
+// trails it by a watch event): a page asked for this soon after one may
+// still be the old one.
+const SETTLE = 5 * 1000;
+
+// The pages that may be shown from the kept copy first, by path, and how old
+// that copy may be. A path with a query is never one (a search, a filter, a
+// tab or a page number), nor is any path not named here: its first paint is
+// the network's. Why each:
+//   a library tab    its live stream sends the manifest at once and corrects
+//                    every card, the order and the count; a day.
+//   an item's page,  its states and files move as it downloads; the fresh
+//   a season's       page is morphed in; an hour.
+//   Settings' lists  change when a person changes them, and a write here
+//                    forgets them; a day. Not the account page (no-store).
+//   the dashboard    its shell and tiles; an hour.
+//   Activity         a queue: five minutes, then only the network will do.
+const HOUR = 60 * 60 * 1000;
+const KEPT_FIRST = [
+  [/^\/library\/(movies|tv|anime|music|books|comics|audiobooks)$/, 24 * HOUR],
+  [/^\/library\/[^/]+\/(movie|series|episode|artist|album|author|book|audiobook|comic|issue)\/[^/]+$/, HOUR],
+  [/^\/library\/[^/]+\/series\/[^/]+\/seasons\/[0-9]+$/, HOUR],
+  [/^\/settings(\/(?!account$)[^/]+)?$/, 24 * HOUR],
+  [/^\/dashboard$/, HOUR],
+  [/^\/activity\/[^/]+$/, HOUR / 12],
+];
 
 // Every file is fetched past the HTTP cache and kept only when this build
 // answered it: during a roll another build's replica answers a digest's
@@ -44,7 +90,7 @@ async function install() {
 // The caches of other builds go: their documents name static files this
 // worker does not hold.
 async function activate() {
-  const keep = [STATIC, PAGES, BODIES, ART];
+  const keep = [STATIC, PAGES, BODIES, ART, META];
   for (const name of await caches.keys()) {
     if (!keep.includes(name)) await caches.delete(name);
   }
@@ -57,9 +103,21 @@ self.addEventListener("activate", (e) => e.waitUntil(activate()));
 
 self.addEventListener("fetch", (e) => {
   const req = e.request;
-  if (req.method !== "GET") return;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
+  if (req.method !== "GET") {
+    // Never answered here: only noted. Signing in or out drops every kept
+    // page; any other write ages them. A library grid's cards are read
+    // by POST (library.js), which writes nothing.
+    if (url.pathname.startsWith("/auth/")) e.waitUntil(forget());
+    else if (req.method !== "HEAD" && !/^\/library\/[^/]+\/cards$/.test(url.pathname)) e.waitUntil(markWritten());
+    return;
+  }
+  // The sign-in pages: whoever comes back from them may be somebody else.
+  if (url.pathname.startsWith("/auth/")) {
+    e.waitUntil(forget());
+    return;
+  }
   if (req.mode === "navigate") {
     e.respondWith(page(e, url));
     return;
@@ -135,7 +193,19 @@ async function page(e, url) {
 // document it began with until these were (2026-12-02). The kept one
 // carries every header of the answer (htmx reads HX-Push-Url and its kin
 // from them) and when it was kept.
+//
+// A boosted link's (a tap; navcache.js and htmx's preload ask the same way)
+// is answered from the kept copy first where keptFirst allows. A redraw of
+// the page shown (#page-refresh, pwa.js's revalidation among them) is not
+// boosted and always goes to the network.
 async function body(e, url) {
+  const headers = e.request.headers;
+  if (headers.get("HX-Boosted") === "true") {
+    const first = await keptFirst(url);
+    if (first) return first;
+  }
+  const sent = Date.now();
+  const mine = epoch;
   let res;
   try {
     res = await fetch(e.request);
@@ -145,17 +215,89 @@ async function body(e, url) {
     return (await keptBody(url)) || Response.error();
   }
   if (res.status >= 502 && res.status <= 504) return (await keptBody(url)) || res;
-  if (storable(res, url)) e.waitUntil(keepBody(url, res.clone()));
+  // No longer signed in, or not allowed: nothing kept is this reader's.
+  if (signedOut(res)) {
+    e.waitUntil(forget());
+    return res;
+  }
+  const build = res.headers.get(BUILD_HEADER);
+  if (build && build !== BUILD) e.waitUntil(forgetBodies());
+  else if (storable(res, url)) e.waitUntil(keepBody(url, res.clone(), sent, headers.get("HX-Preloaded") === "true", mine));
   return res;
 }
 
-async function keepBody(url, res) {
+function signedOut(res) {
+  if (res.status === 401 || res.status === 403) return true;
+  if ((res.headers.get("HX-Redirect") || "").startsWith("/auth/")) return true;
+  return !!res.redirected && new URL(res.url).pathname.startsWith("/auth/");
+}
+
+function maxAge(url) {
+  if (url.search) return 0;
+  const rule = KEPT_FIRST.find(([path]) => path.test(url.pathname));
+  return rule ? rule[1] : 0;
+}
+
+// The kept copy as a first answer, or null: an eligible path, young enough,
+// and asked for after the last write had settled.
+async function keptFirst(url) {
+  const max = maxAge(url);
+  if (!max) return null;
+  const res = await keptBody(url);
+  if (!res) return null;
+  const sent = Number(res.headers.get(SENT_AT));
+  const age = Date.now() - sent;
+  const written = await writtenAt();
+  if (!sent || !(age < max) || (written && sent < written + SETTLE)) return null;
+  const headers = new Headers(res.headers);
+  const at = headers.get(KEPT_HEADER);
+  const fresh = headers.has(PRELOADED) && age < PRELOAD_FRESH;
+  headers.delete(KEPT_HEADER);
+  headers.delete(SENT_AT);
+  headers.delete(PRELOADED);
+  if (!fresh) headers.set(STALE_HEADER, at);
+  return new Response(await res.text(), { status: 200, headers });
+}
+
+// The last write seen, in memory and in META: the browser stops an idle
+// worker, and the page the write staled is still kept.
+let written = null;
+async function writtenAt() {
+  if (written === null) {
+    const res = await (await caches.open(META)).match(WRITTEN);
+    const at = res ? Number(await res.text()) : 0;
+    written = Math.max(written || 0, at);
+  }
+  return written;
+}
+async function markWritten() {
+  written = Date.now();
+  await (await caches.open(META)).put(WRITTEN, new Response(String(written)));
+}
+
+// forget drops every kept page, documents and bodies: nothing kept for one
+// sign-in is shown to another. forgetBodies drops the bodies alone. An
+// answer still on its way when either runs is not kept (epoch).
+let epoch = 0;
+async function forget() {
+  epoch++;
+  await Promise.all([caches.delete(PAGES), caches.delete(BODIES)]);
+}
+async function forgetBodies() {
+  epoch++;
+  await caches.delete(BODIES);
+}
+
+async function keepBody(url, res, sent, preloaded, mine) {
   const headers = new Headers(res.headers);
   headers.delete("Vary");
   headers.set(KEPT_HEADER, new Date().toISOString());
+  headers.set(SENT_AT, String(sent));
+  if (preloaded) headers.set(PRELOADED, "1");
   const html = await res.text();
   if (!html.trim() || (isDocument(html) && !whole(html))) return;
   const cache = await caches.open(BODIES);
+  if (mine !== epoch) return;
   await cache.put(url.pathname + url.search, new Response(html, { status: 200, headers }));
   await trim(cache, MAX_BODIES);
 }
