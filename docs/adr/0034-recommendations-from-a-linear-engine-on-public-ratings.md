@@ -1,6 +1,6 @@
 # ADR-0034: A person's recommendations are made by a linear item-to-item engine in Go, trained on public ratings, and the language model only reorders a prepared packet
 
-**Status:** Proposed, 2026-12-30, on the owner's request ("a system that produces highly
+**Status:** Accepted, 2026-12-31 (proposed 2026-12-30), on the owner's request ("a system that produces highly
 accurate and predictive media recommendations without AI - but in a higher quantity -
 along with additional metadata that will be useful to the LLM for fine tuning the final
 result"; then, approving the research's plan: "Write the design, as well as taking
@@ -16,8 +16,9 @@ embeddings": every method is measured and kept in
 `docs/superpowers/specs/2026-12-30-recommendation-engine-vectors.md`. Amended the same
 day on the owner's ruling once that record was read, "Add dense vectors to the plan":
 decision 11 now turns the embedded card on for a library whose kind has no dataset;
-films and pgvector are as they were. Nothing is built. The owner
-has not yet read the decisions below; §13 of the design lists the ones that are theirs. Design record: `docs/superpowers/specs/2026-12-30-recommendation-engine-design.md`.
+films and pgvector are as they were. Phases 0 to 4 are built since 2026-12-31
+("Continue and do all phases"); what is deployed is in `docs/claude/status.md`, and
+§13 of the design lists the decisions still the owner's. Design record: `docs/superpowers/specs/2026-12-30-recommendation-engine-design.md`.
 
 ## Context
 

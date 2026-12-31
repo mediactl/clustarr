@@ -2753,29 +2753,35 @@ has no URL (`pkg/inference/ask`). The recommend agent and the due pass
 by hand before the manager that reads it.
 
 
-**The recommendation engine, designed and measured, not built (2026-12-30
-and 12-31; owner: "a system that produces highly accurate and predictive
-media recommendations without AI - but in a higher quantity"; ADR-0034,
-Proposed; design `docs/superpowers/specs/2026-12-30-recommendation-engine-design.md`,
-vector record `2026-12-30-recommendation-engine-vectors.md`).** Nothing of
-it is in the tree's code. The recommender of 2026-12-16 is what runs.
+**The recommendation engine: phases 0 to 4 built (2026-12-31; owner:
+"a system that produces highly accurate and predictive media
+recommendations without AI - but in a higher quantity", then "Continue and
+do all phases"; ADR-0034, design
+`docs/superpowers/specs/2026-12-30-recommendation-engine-design.md`, vector
+record `2026-12-30-recommendation-engine-vectors.md`, phase 4's note
+`2026-12-31-recommendation-engine-phase4.md`; each has its "as built").**
 
-- **Decided on paper**: a crowd model from public ratings (RP3beta and
-  EASE, one flat file a library), joined by scaled score to a content
-  table and a vote-count prior; the language model only nudges a packet
-  of 25. The design's §13 lists the calls that are the owner's.
-- **Measured before anything is built**, on the Movies library with a
-  throwaway program outside the tree: the design's §2, and every vector
-  method of the owner's sketches and two other models' reviews in the
-  vector record. For films nothing with a vector in it moves a list.
-- **Ruled, 2026-12-31** ("Add dense vectors to the plan"): the embedded
-  card is the content encoder of a library whose kind has no dataset
-  (the design's §6.3, phase 2b); films stay on the catalog's facts.
-- **Open with the owner**: a rail asked for in words, a search by
-  description and films speaking for series; pgvector (the vector
-  record's §14 has the order and what each takes); TMDB's terms on any
-  model reading its content (the design's §13, item 7), to settle before
-  phase 2b reaches talos. The model host's `Model` has no embedding role
-  yet, which phase 2b asks of ADR-0035's design.
-- **Next, on the owner's word**: phase 0, `pkg/recommend/measure` and
-  `hack/recommend-eval public`, which changes nothing a person sees.
+- **What runs where**: the manager asks for the ratings and for a training
+  (`app/recommend/controller`), the recommend agent downloads MovieLens 32M,
+  trains, holds the models and settles people's lists
+  (`app/recommend/agent`); `pkg/recommend/{linear,list,serve,packet}` are the
+  model, the list, the neighbours and the language model's short ask.
+- **On talos since 2026-12-31**: phases 0, 1, 2 (the Movies lists are in the
+  engine's order, from 31,994,642 ratings) and 2b's code, off. **Not on
+  talos**: phases 3 and 4, the per-person crowd gate (`ee28e7b28`: two people
+  with no liked film were given most-voted picks) and the fix for a playing
+  film settling its person every half minute (`0276c0e09`).
+- **Films only take the crowd** (owner, 2026-12-31: "let's start with movies
+  and move on to series and anime later"): `list.Orders` asks for an entry
+  the crowd places for that person. Do not widen it without the owner.
+- **Measured and left out**: an engine-made Something different (nDCG .054
+  against most-voted's .176); `hack/recommend-eval -experiment different`.
+- **Limits that hold a library from walking**: at most five new films a
+  person a week from the crowd (`MaxNewCrowd`; the owner has been asked and
+  has not answered), and the wants' own bars.
+- **Rolling it**: the recommend agent with or before the manager, which asks
+  again for a model whose leads file it lacks. The training with its leads
+  takes 190 MB of the agent's 1 GiB.
+- **Open with the owner**: TMDB's terms on a model reading its text, before
+  the cards encoder is turned on; pgvector; the old exploring turn's code;
+  phase 5's list (the table at the end of phase 4's note).
