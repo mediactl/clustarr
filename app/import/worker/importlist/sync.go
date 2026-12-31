@@ -60,6 +60,7 @@ func (w *Worker) snapshot(ctx context.Context, il *catalogv1alpha1.ImportList) s
 	tokens := ReadOnlyTokens{Reader: importliststate.NewTokenReader(w.reader(), il)}
 	opts := ProviderOptions{
 		HTTPClient: w.HTTPClient, TraktBaseURL: w.TraktBaseURL, PlexBaseURL: w.PlexBaseURL, PlexTVBaseURL: w.PlexTVBaseURL,
+		PlexTokens:        &w.plexTokens,
 		LetterboxdLimiter: w.LetterboxdLimiter,
 	}
 	if w.Bus != nil {

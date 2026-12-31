@@ -1558,7 +1558,7 @@ and not as members is a different design; the owner's to decide, not built.
 The rig was left as found (the library deleted, its files removed).
 
 **A Plex watchlist that changed is synced at the next poll (2026-12-31,
-built and tested, not rolled).** Owner: "Can we create a
+on talos since revision 917, sha-20ed892).** Owner: "Can we create a
 reconciler/service loop that keeps tokens for all managed users and
 periodically calls the watchlist endpoint (every couple of minutes maybe)".
 Plex announces a watchlist change nowhere (not on the server's event stream,
@@ -1570,6 +1570,10 @@ watchlist with the last ETag (304 and no body when unchanged), on tokens kept
 in memory; a different answer syncs that list at once
 (`pkg/importlist/plex.Watch`, `app/import/worker/importlist/watch.go`).
 Design: §9 of `docs/superpowers/specs/2026-12-30-plex-home-watchlists-design.md`.
+At the roll plex.tv answered the Home list's first sync 429: a sync switched to
+every member again for each kind. The syncs and the watch now share one store
+of members' tokens (`plex.Tokens`), so a member is switched to once and again
+only when Discover refuses the token. That fix is built and tested, not rolled.
 **Proven:** unit tests (seven faults each failing one), the worker's and the
 agent's envtest suites, and the built `Watch` against the real Plex: the owner
 and four managed members, one profile switch each, then 304s only. **Not

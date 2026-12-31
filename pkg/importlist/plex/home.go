@@ -71,8 +71,8 @@ var (
 // out (plex.tv, 2026-12-30). What does answer is the member's own token on
 // the watchlist a Watchlist reads, and plex.tv gives a member of the Home
 // that token by the profile switch a Plex app makes
-// (sharing.TV.SwitchHome). A Home asks for it at every fetch and keeps it
-// nowhere; a Watch, which looks every few minutes, keeps its own in memory.
+// (sharing.TV.SwitchHome). It is kept in memory alone and asked for again
+// only when Discover refuses it (Tokens).
 //
 // A member behind a PIN is switched to with the PIN the list holds for it
 // (importlist.PlexConfig.PINs, the list's Secret); without one the fetch
@@ -83,6 +83,7 @@ type Home struct {
 	kind    commonv1.MediaKind
 	members []string
 	pins    map[string]string
+	token   string
 	tv      *sharing.TV
 	opts    options
 }
@@ -98,13 +99,16 @@ func NewHome(name string, kind commonv1.MediaKind, cfg importlist.PlexConfig, to
 	for _, apply := range opts {
 		apply(&o)
 	}
+	if o.tokens == nil {
+		o.tokens = &Tokens{}
+	}
 	tv := &sharing.TV{
 		BaseURL:  o.tvBaseURL,
 		Token:    func(context.Context) (string, error) { return token, nil },
 		ClientID: HomeClientID,
 		HTTP:     o.client,
 	}
-	return &Home{name: name, kind: kind, members: cfg.Members, pins: cfg.PINs, tv: tv, opts: o}, nil
+	return &Home{name: name, kind: kind, members: cfg.Members, pins: cfg.PINs, token: token, tv: tv, opts: o}, nil
 }
 
 // Name implements importlist.ImportList.
@@ -140,14 +144,17 @@ func (h *Home) fetch(ctx context.Context) ([]importlist.Item, error) {
 	var out []importlist.Item
 	at := map[string]int{}
 	for _, m := range read {
-		token, err := switchTo(ctx, h.tv, m, h.pins)
+		var items []importlist.Item
+		err := h.opts.tokens.use(ctx, h.tv, h.token, m, h.pins, func(token string) error {
+			w := &Watchlist{name: h.name, kind: h.kind, token: token, clientID: HomeClientID, opts: h.opts}
+			var err error
+			if items, err = w.Fetch(ctx); err != nil {
+				return fmt.Errorf("importlist/plex: the watchlist of the Plex Home's member %q: %w", m.Title, err)
+			}
+			return nil
+		})
 		if err != nil {
 			return nil, err
-		}
-		w := &Watchlist{name: h.name, kind: h.kind, token: token, clientID: HomeClientID, opts: h.opts}
-		items, err := w.Fetch(ctx)
-		if err != nil {
-			return nil, fmt.Errorf("importlist/plex: the watchlist of the Plex Home's member %q: %w", m.Title, err)
 		}
 		who := strings.TrimSpace(m.Title)
 		for _, it := range items {

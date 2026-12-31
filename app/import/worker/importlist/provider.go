@@ -108,6 +108,10 @@ type ProviderOptions struct {
 	// and their tokens (a list of managed members). Empty means plex.tv.
 	PlexTVBaseURL string
 
+	// PlexTokens keeps the tokens of a Plex Home's members between syncs.
+	// Nil keeps them for one fetch.
+	PlexTokens *plex.Tokens
+
 	// LetterboxdLimiter paces a Letterboxd list's requests; LetterboxdStore
 	// keeps what its films' pages said between syncs. Either may be nil.
 	LetterboxdLimiter letterboxd.Limiter
@@ -211,9 +215,12 @@ func BuildProvider(
 		}
 		if spec.Plex.Accounts == catalogv1alpha1.PlexAccountsManaged {
 			// The token is the Home's administrator's; each member's own is
-			// asked of plex.tv at the fetch and kept nowhere.
+			// asked of plex.tv and kept in memory alone.
 			if opts.PlexTVBaseURL != "" {
 				plexOpts = append(plexOpts, plex.WithTVBaseURL(opts.PlexTVBaseURL))
+			}
+			if opts.PlexTokens != nil {
+				plexOpts = append(plexOpts, plex.WithTokens(opts.PlexTokens))
 			}
 			// The Secret's pins are the members' behind a PIN, by name.
 			pins, err := plex.ParsePINs(string(secret["pins"]))

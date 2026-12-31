@@ -49,13 +49,14 @@ import (
 // done. No task and no schedule has a part in it.
 func TestAWatchedPlexListIsSyncedWhenAMembersWatchlistChanges(t *testing.T) {
 	films := []int{438631}
-	var reads int
+	var reads, switches int
 	var broken bool
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/v2/home/users", func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write([]byte(`{"users":[{"id":1,"uuid":"o","title":"Owner","admin":true},{"id":2,"uuid":"s","title":"Sam","restricted":true}]}`))
 	})
 	mux.HandleFunc("POST /api/v2/home/users/s/switch", func(w http.ResponseWriter, _ *http.Request) {
+		switches++
 		w.WriteHeader(http.StatusCreated)
 		_, _ = w.Write([]byte(`{"uuid":"s","authToken":"sams"}`))
 	})
@@ -137,6 +138,7 @@ func TestAWatchedPlexListIsSyncedWhenAMembersWatchlistChanges(t *testing.T) {
 	round()
 	assert.Empty(t, snapshot().Error)
 	assert.Len(t, snapshot().Kinds[0].Items, 3, "the failed sync is tried again in the next round")
+	assert.Equal(t, 1, switches, "the syncs read on the token the watch keeps")
 	round()
 	assert.Equal(t, 4, reads)
 	assert.Len(t, seen, 1, "a disabled list is not watched")

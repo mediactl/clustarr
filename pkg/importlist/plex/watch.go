@@ -44,9 +44,6 @@ const (
 	maxHeadBytes = 64 << 10
 )
 
-// errTokenRefused is a token Discover no longer takes.
-var errTokenRefused = errors.New("importlist/plex: Discover refused the token")
-
 // Watch tells whether the watchlists a Plex list reads have changed, without
 // reading them. Plex announces a change to a watchlist nowhere a server or a
 // third party can listen (2026-12-31: not on the media server's event
@@ -54,9 +51,8 @@ var errTokenRefused = errors.New("importlist/plex: Discover refused the token")
 // newest title's key and the list's length, with the validator of the last
 // answer, which an unchanged watchlist answers 304 with no body.
 //
-// It keeps, in memory alone, a token for each managed member it looks as,
-// and asks plex.tv for one again only when Discover refuses it. It is not
-// safe for concurrent use.
+// A managed member's token is kept (Tokens). A Watch is not safe for
+// concurrent use.
 type Watch struct {
 	cfg      importlist.PlexConfig
 	token    string
@@ -73,7 +69,6 @@ type Watch struct {
 // own account.
 type account struct {
 	member *sharing.HomeMember
-	token  string
 	etag   string
 	head   string
 }
@@ -85,6 +80,9 @@ func NewWatch(cfg importlist.PlexConfig, token, clientID string, opts ...Option)
 	o := options{baseURL: defaultBaseURL, client: http.DefaultClient}
 	for _, apply := range opts {
 		apply(&o)
+	}
+	if o.tokens == nil {
+		o.tokens = &Tokens{}
 	}
 	if cfg.Managed || clientID == "" {
 		clientID = HomeClientID
@@ -131,12 +129,12 @@ func (w *Watch) look(ctx context.Context) (string, error) {
 	return hex.EncodeToString(sum.Sum(nil)), nil
 }
 
-// readAccounts settles whose watchlists are looked at, keeping the token and
-// the last answer of every member the Home still has.
+// readAccounts settles whose watchlists are looked at, keeping the last
+// answer of every member the Home still has.
 func (w *Watch) readAccounts(ctx context.Context) error {
 	if !w.cfg.Managed {
 		if w.accounts == nil {
-			w.accounts = []*account{{token: w.token}}
+			w.accounts = []*account{{}}
 		}
 		return nil
 	}
@@ -172,21 +170,11 @@ func (w *Watch) readAccounts(ctx context.Context) error {
 // asked for again, once.
 func (w *Watch) lookAt(ctx context.Context, a *account) error {
 	if a.member == nil {
-		return w.head(ctx, a)
+		return w.head(ctx, a, w.token)
 	}
-	if a.token != "" {
-		err := w.head(ctx, a)
-		if !errors.Is(err, errTokenRefused) {
-			return w.named(a, err)
-		}
-		a.token = ""
-	}
-	token, err := switchTo(ctx, w.tv, *a.member, w.cfg.PINs)
-	if err != nil {
-		return err
-	}
-	a.token = token
-	return w.named(a, w.head(ctx, a))
+	return w.opts.tokens.use(ctx, w.tv, w.token, *a.member, w.cfg.PINs, func(token string) error {
+		return w.named(a, w.head(ctx, a, token))
+	})
 }
 
 func (w *Watch) named(a *account, err error) error {
@@ -198,7 +186,7 @@ func (w *Watch) named(a *account, err error) error {
 
 // head asks for a's newest title and its watchlist's length, both kinds
 // together. The token goes in a header: nothing here has it in an address.
-func (w *Watch) head(ctx context.Context, a *account) error {
+func (w *Watch) head(ctx context.Context, a *account, token string) error {
 	q := url.Values{
 		"X-Plex-Container-Start": {"0"},
 		"X-Plex-Container-Size":  {"1"},
@@ -212,7 +200,7 @@ func (w *Watch) head(ctx context.Context, a *account) error {
 		return redact.Err(err)
 	}
 	req.Header.Set("Accept", "application/json")
-	req.Header.Set("X-Plex-Token", a.token)
+	req.Header.Set("X-Plex-Token", token)
 	req.Header.Set("X-Plex-Client-Identifier", w.clientID)
 	if a.etag != "" {
 		req.Header.Set("If-None-Match", a.etag)

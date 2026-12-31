@@ -261,7 +261,7 @@ func (w *Worker) buildWatch(ctx context.Context, il *catalogv1alpha1.ImportList,
 			return err
 		}
 	}
-	var opts []plex.Option
+	opts := []plex.Option{plex.WithTokens(&w.plexTokens)}
 	if w.HTTPClient != nil {
 		opts = append(opts, plex.WithHTTPClient(w.HTTPClient))
 	}
