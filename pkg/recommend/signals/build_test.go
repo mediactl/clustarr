@@ -563,7 +563,7 @@ func TestDiff(t *testing.T) {
 		{
 			name:   "a film that is playing says nothing at each look",
 			before: rec(f(func(e *signals.Entry) { e.Progress, e.ProgressAt = 100, ago(time.Minute) })),
-			after:  rec(f(func(e *signals.Entry) { e.Progress, e.ProgressAt = 105, ago(30 * time.Second) })),
+			after:  rec(f(func(e *signals.Entry) { e.Progress, e.ProgressAt = 105, ago(30*time.Second) })),
 		},
 		{
 			name:   "an episode played",
