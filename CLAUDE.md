@@ -187,7 +187,7 @@ In full, with the guard tests: `docs/claude/conventions.md`.
 
 Pre-alpha, and it reconciles: one `cmd/manager`, one `cmd/agent` per domain,
 `cmd/ui`, `cmd/livetv`, `cmd/markers`, `cmd/transcode`; live on the owner's talos cluster
-(`cmd/model` is built and proven on kind only).
+(`cmd/model` is proven on kind; on talos its one Model is asleep, never woken).
 History, what is deployed versus only built, and what is next: `docs/claude/status.md`.
 **Nothing is finished until it is proven end to end on a kind cluster** (`test/e2e`,
 `hack/e2e.sh`); unit, envtest and integration suites do not substitute for it.

@@ -2673,9 +2673,12 @@ the holds.
 **The model host's engine (2026-12-31; owner: "implement the go based
 llama-cpp server as specified"; ADR-0036; design §14, which is its as-built
 record and the list of what is not verified).** Built and proven on kind;
-**not serving on talos** (the Model CRD is applied there and chart 0.6.42
-carries `models.enabled`; the roll is the Recommendation Engine session's
-proxy patch). A Model's pod runs
+**on talos since 2026-12-31, asleep** (owner: "Roll now"; Helm revision
+916, chart 0.6.42, `sha-aa90db0`): the Model `qwen4-35b-a3b` exists with no
+pod and no weights downloaded, made with `kubectl` and not in
+cluster-bootstrap, whose re-apply would reset the mode set in the ui. Never
+woken there: nothing has run on the T4, and the recommender still asks
+llama-swap. The Live TV executor stayed at `sha-e899a42`. A Model's pod runs
 `cmd/model`, the seventh binary: clustarr's own server over llama.cpp,
 called through `github.com/hybridgroup/yzma` with no cgo
 (`pkg/inference/{engine,embed,llama,chat,grammar,hub,server}`), in an image of
