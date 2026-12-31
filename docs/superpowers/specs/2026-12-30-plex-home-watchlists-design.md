@@ -320,8 +320,9 @@ list's length (`X-Plex-Container-Size=1`, newest first, both kinds) is about
 - The schedule (6 h at the least) goes on beside it.
 
 It is in the agent and not a reconciler: agents make the calls to
-providers (ADR-0019), and the import agent runs all the time. No flag or
-chart value changed.
+providers (ADR-0019). The import agent was scaled to zero when its queues
+were empty, which would have ended the watch: its domain now keeps one
+replica (`pkg/agentdomain`). No flag or chart value changed.
 
 ### 9.3 Friends, and feeds
 

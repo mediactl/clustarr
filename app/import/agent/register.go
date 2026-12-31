@@ -119,7 +119,7 @@ func Register(ctx context.Context, mgr ctrl.Manager, bus events.Bus, o Options) 
 		{events.ConsumerImportList, lists.Handle, "import.importlist"},
 		// The recycle-bin sweep (spec 2026-10-06 §3.5.3): the manager queues
 		// one task every 6 h on import-recycle, so this domain has no
-		// timer and can scale to zero. fileimport.RecycleSweeper (task X7a
+		// timer for it. fileimport.RecycleSweeper (task X7a
 		// built it) is the one consumer of RootFolder.spec.recycleBin.
 		// cleanupDays, emptying each bin of the dated folders past
 		// retention. It reads and deletes under /data, so it runs here in

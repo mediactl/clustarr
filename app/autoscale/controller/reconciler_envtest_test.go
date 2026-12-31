@@ -215,7 +215,7 @@ func TestReconcilerBuildsTheHPA(t *testing.T) {
 	imp := deployment(ns, "agent-import", agentdomain.Import, nil)
 	require.NoError(t, c.Create(ctx, imp))
 	hpa := waitHPA(t, c, ns, "agent-import", func(h *autoscalingv2.HorizontalPodAutoscaler) bool { return h.Spec.MaxReplicas == 2 })
-	assert.Equal(t, int32(0), *hpa.Spec.MinReplicas)
+	assert.Equal(t, int32(1), *hpa.Spec.MinReplicas)
 	assert.Equal(t, map[string]string{
 		events.ConsumerImportScan: "4", events.ConsumerImportList: "2", events.ConsumerImportFile: "4",
 		events.ConsumerImportRecycle: "1", events.ConsumerImportProbeHigh: "4", events.ConsumerImportProbeLow: "4",

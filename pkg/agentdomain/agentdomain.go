@@ -141,7 +141,10 @@ func Domains() []Domain {
 		}},
 		// The R3 probe queue's two lanes ride with the import consumers: a
 		// ProbeVersion raise's backlog scales the import domain out.
-		{Name: Import, Autoscaled: true, Consumers: []string{
+		// One replica always runs: the watch of the import lists
+		// (app/import/worker/importlist.Worker.Watch) asks Plex every few
+		// seconds, which no consumer's lag wakes a pod for.
+		{Name: Import, Autoscaled: true, MinReplicas: 1, Consumers: []string{
 			events.ConsumerImportScan, events.ConsumerImportFile, events.ConsumerImportList,
 			events.ConsumerImportRecycle, events.ConsumerImportNFO,
 			events.ConsumerImportProbeHigh, events.ConsumerImportProbeLow,
