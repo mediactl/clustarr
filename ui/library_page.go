@@ -60,7 +60,7 @@ func (s *Server) queryLibrary(ctx context.Context, view libraryView, more func(*
 }
 
 // handleLibrary renders a tab's Library page in the view its query names
-// (libraryView): its leading cards, the manifest of the rest, the A-Z bar,
+// (libraryView): its leading cards, an empty root for each of the rest, the A-Z bar,
 // plus the toolbar's single "Rescan", live when a root folder of the tab's
 // kinds exists (rootFoldersOf, narrowed by rootFoldersFor).
 func (s *Server) handleLibrary(w http.ResponseWriter, r *http.Request) {
@@ -79,9 +79,9 @@ func (s *Server) handleLibrary(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ns := s.opts.Namespace
-	page := views.LibraryPage{Cards: views.CardsOf(ns, resp.GetCards()), Kept: int(resp.GetKept())}
+	page := views.LibraryPage{Namespace: ns, Cards: views.CardsOf(ns, resp.GetCards()), Kept: int(resp.GetKept())}
 	if page.Kept > len(page.Cards) {
-		page.Manifest = views.LibraryManifest(ns, resp.GetManifest(), int(resp.GetTotal()))
+		page.Rest = views.Blanks(ns, resp.GetManifest(), page.Cards)
 	}
 	// The bar means nothing under any order but the title's, A to Z.
 	var bar []views.Jump

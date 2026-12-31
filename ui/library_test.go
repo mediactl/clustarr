@@ -668,19 +668,20 @@ func TestSelectNeverRestylesTheRoot(t *testing.T) {
 	require.Contains(t, css, "@media (width >= 64rem) {\n  html[data-with-bottom-bar] {\n    --foot-clear: 0px;\n  }\n}")
 }
 
-// A slice costs a slice (2026-12-14, R6-grids-video-2): the fill appends
-// its cards and puts the pending rows' spacer back after them, never an
-// insertion before it -- with any `~` rule in the sheets an insertion that
-// has a node after it restyled the whole grid (3,780 elements at 1,296
-// cards, 12 for an append) -- and jump.js places its bar when the grid is
-// whole or the page scrolls, never at every slice. The counts are proved in
-// a browser (rounds/r6/fix-R6-content-B2: fill.js, probe.js).
-func TestLibraryFillAppendsEachSlice(t *testing.T) {
+// A filled card restyles itself alone (2026-12-14, R6-grids-video-2, and
+// 2026-12-31): a card's insides are appended into its own root in one
+// fragment and no root is added or moved by a fill -- with any `~` rule in
+// the sheets an insertion that has a node after it restyles its parent's
+// whole subtree -- and jump.js places its bar once the cards in view are in
+// or the page scrolls, never at every slice. The counts are proved in a
+// browser (10 elements a card filled, on 1,494).
+func TestLibraryFillStaysInItsCard(t *testing.T) {
 	srv := ui.NewServer(t.Context(), emptyLibraryOpts(t))
 	lib := staticScript(t, srv.Handler(), "library.js")
-	slice := jsFunction(t, lib, "placeSlice")
-	require.NotContains(t, slice, "insertBefore", "a slice is appended")
-	require.Contains(t, slice, "g.appendChild(frag);\n      if (sp) g.appendChild(sp);", "the spacer stays the grid's last child")
+	require.Contains(t, jsFunction(t, lib, "fill"), "card.appendChild(frag);")
+	for _, name := range []string{"fill", "empty", "band", "placeAnswer"} {
+		require.NotRegexp(t, `insertBefore|replaceWith|replaceChild|\bg\.appendChild`, jsFunction(t, lib, name), "%s adds or moves no root", name)
+	}
 	jump := staticScript(t, srv.Handler(), "jump.js")
 	placed := from(t, jump, "document.addEventListener('clustarr:cards-placed'")
 	placed = placed[:strings.Index(placed, "\n  });")]

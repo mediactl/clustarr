@@ -278,9 +278,9 @@ func TestLibraryViewRidesEveryLink(t *testing.T) {
 	require.Contains(t, body, `data-jump-bar`, "the title sort has the A-Z bar")
 	// The letter's first title is M012, after A to L's five each.
 	requireTag(t, body, `data-jump="M"`, `href="#card-movie-default-m-012"`, `data-index="60"`)
-	// Its card is the 61st, past the ones the page renders: the manifest
-	// names it, and the page fetches it.
-	require.Regexp(t, `(?s)id="library-manifest".*\\ncard-movie-default-m-012 `, body)
+	// Its card is the 61st, past the ones the page renders whole: its root
+	// is there, empty, for the letter to land on.
+	requireTag(t, body, `id="card-movie-default-m-012"`, `data-blank`)
 	require.NotContains(t, get("/library/movies?dir=desc"), `data-jump-bar`, "nor Z to A")
 
 	body = get("/library/movies?sort=bogus&dir=sideways&filter=bogus&f=nope:eq:1&f=year:near:2000")
@@ -628,50 +628,31 @@ func TestThePhoneBulkMenuReachesSelectAllWithNothingSelected(t *testing.T) {
 	}
 }
 
-// A fill belongs to the page it started on (the hotfix after round 2,
-// 2026-12-09). Round 2 paused a kept tab's fill but left the fill's
-// waiting manifest in library.js's closure: with Movies kept and TV
-// mid-fill, TV's stream frame waited on TV's answer, Back put Movies back,
-// TV's answer was dropped and TV's frame was then applied to Movies --
-// orderCards removed every Movies card, the count read "249 movies", and
-// Movies' grid asked /library/movies/cards for series ids in a loop. The
-// rule here is what library.js keeps: every waiting manifest names its
-// page, a page that is not the one shown never gives the page shown its
-// manifest, and leaving a tab takes its manifest with it. That Back then
-// shows Movies' own cards and count, and that its fill ends at its own
-// total, only the browser proves (the hotfix's evidence, twice4.js and its
-// variants).
-func TestALibraryFillBelongsToItsPage(t *testing.T) {
+// A stream frame belongs to the page it came to (the hotfix after round 2,
+// 2026-12-09): with Movies kept and TV shown, TV's frame applied to the
+// Movies put back by Back removed every Movies card. Every waiting manifest
+// names its page, a page that is not the one shown never gives the page
+// shown its manifest, and leaving a tab takes its manifest with it.
+func TestAStreamFrameBelongsToItsPage(t *testing.T) {
 	h, _ := bulkServer(t, bulkMovie("arrival", false))
 	js := staticScript(t, h, "library.js")
 
 	apply := jsFunction(t, js, "applyManifest")
-	require.Contains(t, apply, "if (pendingPage !== p) pendingManifest = null;", "another page's manifest is never this page's")
-	require.Contains(t, apply, "if (fillingPage !== p) {", "nor another page's fill")
-	require.Less(t, strings.Index(apply, "pendingPage !== p"), strings.Index(apply, "var data ="), "checked before the manifest is read")
+	require.Contains(t, apply, "var theirs = pendingPage !== p;")
+	require.Contains(t, apply, "if (data === null || theirs || !g) return;", "another page's manifest is never this page's")
 
 	keep := jsFunction(t, js, "keepPage")
-	require.Contains(t, keep, "pendingPage === p ? pendingManifest", "a kept tab takes its waiting manifest with it")
-	for _, cleared := range []string{"filling = null;", "fillingPage = null;", "pendingManifest = null;", "pendingPage = null;"} {
-		require.Contains(t, keep, cleared, "nothing of the kept tab's fill stays for the next page")
+	require.Contains(t, keep, "pendingPage === page() ? pendingManifest", "a kept tab takes its waiting manifest with it")
+	for _, cleared := range []string{"pendingManifest = null;", "pendingPage = null;"} {
+		require.Contains(t, keep, cleared, "nothing of the kept tab's stream stays for the next page")
 	}
 
-	set := jsFunction(t, js, "setFilling")
-	require.Contains(t, set, "fillingPage = data === null ? null : p;")
-
-	take := jsFunction(t, js, "takePageManifest")
-	require.Contains(t, take, `document.querySelector("#page-body #library-manifest")`, "the page shown's own manifest, never a kept tab's")
-	require.Contains(t, take, "pendingPage = p;")
-
-	restore := jsFunction(t, js, "restoreKept")
-	require.Contains(t, restore, "pendingPage = shown;")
+	require.Contains(t, jsFunction(t, js, "restoreKept"), "pendingPage = shown;")
 
 	stream := js[strings.Index(js, `e.detail.type !== "library-manifest"`):]
 	stream = stream[:strings.Index(stream, "\n  });\n")]
 	require.Contains(t, stream, `if (!owner || owner !== page()) return;`, "a frame is its own page's")
 	require.Contains(t, stream, "pendingPage = owner;")
-
-	require.Contains(t, apply, "if (failed && grid() === g) setFilling(null);", "a failure stops its own page's fill, not the page shown")
 }
 
 // A fill looks its cards up in the grid shown, never in the document (round
@@ -694,10 +675,11 @@ func TestALibraryFillLooksItsCardsUpInItsOwnGrid(t *testing.T) {
 	require.Contains(t, in, `g.querySelector("#" + CSS.escape(id))`, "else the grid's own, past another page's copy")
 	require.Contains(t, in, "return el && el.parentNode === g ? el : null;", "never a card of another page")
 
-	for _, name := range []string{"applyManifest", "placeSlice", "orderCards"} {
-		fn := jsFunction(t, js, name)
-		require.NotContains(t, fn, "document.getElementById(", "%s looks a card up in the document, where the kept tab's copy answers", name)
-		require.Contains(t, fn, "cardIn(g, ", "%s looks its cards up in its own grid", name)
+	for _, name := range []string{"applyManifest", "band", "fetchCards", "placeAnswer", "orderCards"} {
+		require.NotContains(t, jsFunction(t, js, name), "document.getElementById(", "%s looks a card up in the document, where the kept tab's copy answers", name)
+	}
+	for _, name := range []string{"fetchCards", "placeAnswer"} {
+		require.Contains(t, jsFunction(t, js, name), "cardIn(g, ", "%s looks its cards up in its own grid", name)
 	}
 }
 

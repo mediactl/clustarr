@@ -1007,6 +1007,64 @@ request is: the dependency rule's "with the PR opened" waits on that yes.
   vendor from the fork again, or, once a release has both, from the registry
   and delete the test and this entry's MUST.
 
+**Only the cards near the screen are built** (owner, 2026-12-31: "Remove far
+cards and fill on approach. This is the 4.9x row and also drops the long
+background fill. It costs more: every card needs a placeholder from the first
+paint, and Select All and the A-Z bar must read the manifest. There are still
+no page boundaries; a fast flick shows skeleton posters briefly, as Photos
+does." -- "Approve"). Pagination was tried before and "felt much clunkier":
+no page boundary, no "load more". **This supersedes the fill of 2026-12-02 and
+its pending-rows spacer** (the entries further down that describe the inline
+`#library-manifest`, `data-filling`, `[data-grid-pending]` and the fill's
+progress line are history).
+
+- **The roots are the manifest.** The server renders the first
+  `LibraryFirstCards` whole and every other card the view keeps as an empty
+  root (`views.libraryBlank`: id, `data-ref`, `data-kind`, `data-fp`,
+  `data-blank`), in order. So everything that read "all cards" from the grid
+  still does and is right with no card built: Select All and the count,
+  the A-Z bar and handle and their targets, `data-ref` selection (a ticked
+  empty card shows its mark, and gets `role="checkbox"` back when filled),
+  sort and filter (a view change is a new page; a stream frame adds, drops
+  and orders roots, `blankFor` from the id and the grid's `data-ns`). Built
+  on the server, not from the manifest by the script: the page is its full
+  height at the first paint with no script at all. It costs Movies 438 to
+  589 KB of HTML, 86 to 97 KB on the wire.
+- **The band** (`library.js`, "The cards in view"): one screen behind, 2.5
+  ahead in the scroll's direction, the first 12 cards and the focused card's
+  12 neighbours (Tab) are filled; 1.5 screens past it they are emptied, never
+  under an open menu or dialog. Cards seen (800) are kept as markup, so a
+  scroll back or a Back fills in the same task; else `POST
+  /library/{tab}/cards`, 48 ids, at most two in flight, for what is on screen
+  or at least 24 cards. There is no background fill. A request that failed
+  is asked again without a scroll (designer, 2026-12-31: "if cards don't
+  arrive, the grid must retry and not stay grey for good"): after 3 s, then
+  twice the last wait up to 30 s, and at once on `online`. Before that the
+  next scroll after 3 s was the only retry, and a still grid stayed
+  skeletons (9 s idle: 15 on screen at a phone, 35 at desktop; after: 0).
+  `TestAFailedCardsRequestIsAskedAgain`.
+- **Nothing moves.** Every card, filled or empty, is `--card-h` tall
+  (measured; `--card-h-tall` for comics, books and audiobooks, two title
+  lines). Before a script has measured, an empty card takes its height from
+  its width by percentage padding, and paints its art's box; after, its
+  background is one SVG of poster, title and year. No element: the root's
+  pseudo-elements are the select mark's. A fill restyles 10 elements and no
+  sibling (CDP trace; WebKitGTK 4-6 ms to fill or empty one).
+- **`rootsOf`, not `grid.children`, in anything that runs per frame:** the
+  live collection is walked again at each index once anything changed, and
+  `takePlace`'s bisection cost 1.1 s of a 400-frame scroll.
+- **Measured** (Chromium, 402x874, medians of 5, loaded machine, against the
+  build before): Movies 14,715 to 3,107 nodes at rest (14,715 to 3,087 at the
+  foot), TV 5,328 to 2,152; load task time 2,250 to 668 ms (Movies) and 534 to
+  428 (TV); heap after GC 3.31 to 2.34 MB; no layout shift on load or scroll.
+  Against it: the longest task on load 108 to 185 ms (Movies), and a scripted
+  flick at 7,200 px/s shows a skeleton under one of three probe points in a
+  median 21 of 989 frames (2 to 109).
+- **Given up, deliberately:** the browser's find-in-page and a screen reader's
+  linear reading reach only built cards (the in-app search and the index
+  reach everything); a Back to a tab that was not kept shows skeletons at the
+  restored place until the answer lands.
+
 **A library card is nine elements** (owner, 2026-12-31: "Slim the card. Each
 card is 16 elements and about 980 characters of class names. Drawing the
 select mark and availability bar in CSS and merging the text wrappers would

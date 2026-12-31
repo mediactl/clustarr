@@ -571,8 +571,6 @@ func TestLibraryGridPressLayersLineAndIndex(t *testing.T) {
 			require.NotContains(t, js, attr, "%s writes no %s: feedback.js draws the line", name, attr)
 		}
 	}
-	lib := staticScript(t, h, "library.js")
-	require.Contains(t, lib, "window.clustarrProgress.release()", "a kept tab's fill gives its line up")
 	fb := staticScript(t, h, "feedback.js")
 	require.Contains(t, fb, `document.addEventListener("htmx:historyRestore"`, "a restore ends a line no navigation holds")
 	for _, fn := range []string{"start: function", "end: function", "set: function", "fillDone:", "release:"} {

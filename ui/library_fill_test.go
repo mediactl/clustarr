@@ -18,7 +18,6 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 package ui_test
 
 import (
-	"encoding/json"
 	"regexp"
 	"strings"
 	"testing"
@@ -29,40 +28,31 @@ import (
 )
 
 var (
-	renderedCardRE   = regexp.MustCompile(`<div[^>]*\bid="(card-[^"]+)"[^>]*\bdata-ref="`)
-	pageManifestRE   = regexp.MustCompile(`(?s)<script id="library-manifest" type="application/json">(.*?)</script>`)
-	anyRenderedRefRE = regexp.MustCompile(`data-ref="`)
+	cardRootRE    = regexp.MustCompile(`<div[^>]*\bid="(card-[^"]+)"[^>]*\bdata-ref="[^>]*>`)
+	blankRootRE   = regexp.MustCompile(`<div id="card-[^"]+" data-ref="[^"/]+/[^"]+" data-kind="[^"]+" data-fp="[^"]+" data-blank></div>`)
+	anyCardRefRE  = regexp.MustCompile(`data-ref="`)
+	anyCardLinkRE = regexp.MustCompile(`data-card-link`)
 )
 
 // requireEveryCardOnThePage holds a library page to its contract with
-// ui/static/library.js: it renders the first views.LibraryFirstCards cards
-// the view keeps, and, when the view keeps more, names every one of them,
-// in order, in its inline manifest, the rendered ones at its head, so the
-// script fetches exactly the rest. want is how many cards the view keeps.
+// ui/static/library.js: every card the view keeps has its root in the grid,
+// the first views.LibraryFirstCards rendered whole and the rest empty
+// (data-blank), each empty one with its id, ref, kind and fingerprint and
+// nothing else, so the page's height, the A-Z index, the count and Select
+// All are the whole view's from the first paint. want is how many cards the
+// view keeps.
 func requireEveryCardOnThePage(t *testing.T, body string, want int, msg ...any) {
 	t.Helper()
-	rendered := min(want, views.LibraryFirstCards)
-	require.Equal(t, rendered, len(anyRenderedRefRE.FindAllString(body, -1)), msg...)
-	m := pageManifestRE.FindStringSubmatch(body)
-	if want <= views.LibraryFirstCards {
-		require.Nil(t, m, "a page that renders every card needs no manifest")
-		return
+	whole := min(want, views.LibraryFirstCards)
+	require.Len(t, anyCardRefRE.FindAllString(body, -1), want, msg...)
+	require.Len(t, anyCardLinkRE.FindAllString(body, -1), whole, msg...)
+	require.Len(t, blankRootRE.FindAllString(body, -1), want-whole, msg...)
+	seen := map[string]bool{}
+	for i, m := range cardRootRE.FindAllStringSubmatch(body, -1) {
+		require.False(t, seen[m[1]], "one root a card: %s", m[1])
+		seen[m[1]] = true
+		require.Equal(t, i >= whole, strings.Contains(m[0], " data-blank"), "the whole cards come first: %s", m[1])
 	}
-	require.NotNil(t, m, msg...)
-	var data string
-	require.NoError(t, json.Unmarshal([]byte(m[1]), &data))
-	lines := strings.Split(data, "\n")
-	require.True(t, strings.HasPrefix(lines[0], "total "), "the manifest's first line is the tab's total")
-	ids := make([]string, 0, len(lines)-1)
-	for _, l := range lines[1:] {
-		id, _, ok := strings.Cut(l, " ")
-		require.True(t, ok, "each line is a card's id and fingerprint: %q", l)
-		ids = append(ids, id)
-	}
-	require.Len(t, ids, want, msg...)
-	var head []string
-	for _, sm := range renderedCardRE.FindAllStringSubmatch(body, -1) {
-		head = append(head, sm[1])
-	}
-	require.Equal(t, ids[:rendered], head, "the rendered cards are the manifest's first, in its order")
+	require.Len(t, seen, want, msg...)
+	require.NotContains(t, body, `id="library-manifest"`, "the roots are the page's manifest")
 }

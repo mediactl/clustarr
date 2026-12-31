@@ -35,7 +35,6 @@ import (
 	"github.com/mediactl/clustarr/ui/components/icon"
 	"github.com/mediactl/clustarr/ui/components/item"
 	"github.com/mediactl/clustarr/ui/components/menubar"
-	"github.com/mediactl/clustarr/ui/components/skeleton"
 	"github.com/mediactl/clustarr/ui/components/toast"
 	"github.com/mediactl/clustarr/ui/components/toggle"
 	"github.com/mediactl/clustarr/ui/components/tooltip"
@@ -252,10 +251,8 @@ templ jumpHandle(tab cards.Tab, lettered bool) {
 // LibraryRows renders #library-rows' contents: the placeholder, shown
 // while no card is (a filter's or an empty tab's, as filtered says;
 // ui/static/library.js shows and hides it as the stream adds and drops
-// cards), the grid of the leading cards (LibraryFirstCards), and, when the
-// view keeps more, the manifest of every card (#library-manifest), from
-// which library.js fetches the rest once the page has painted. total is the
-// tab's item count, the manifest's first line.
+// cards), and the grid: the leading cards (LibraryFirstCards) whole, then
+// an empty root for every other card the view keeps (libraryBlank).
 templ LibraryRows(tab cards.Tab, page LibraryPage, filtered bool) {
 	if filtered {
 		@emptyState("funnel", "Nothing matches this filter.", "Change the filter, or clear it to see the whole tab.", emptyAttrs(page.Kept))
@@ -266,26 +263,31 @@ templ LibraryRows(tab cards.Tab, page LibraryPage, filtered bool) {
 	// (--library-poster-width, set on <html> by ui/static/library.js); under
 	// 40rem the size is a column count (--library-cols, input.css's phone
 	// rule for [data-library-grid]).
-	@item.Group(item.GroupProps{Class: "grid gap-x-3 gap-y-5 sm:grid-cols-[repeat(auto-fill,minmax(var(--library-poster-width,160px),1fr))] sm:gap-x-4 sm:gap-y-6", Attributes: templ.Attributes{"data-library-grid": true, "data-row-menu": "posters-menu"}}) {
+	@item.Group(item.GroupProps{Class: "grid gap-x-3 gap-y-5 sm:grid-cols-[repeat(auto-fill,minmax(var(--library-poster-width,160px),1fr))] sm:gap-x-4 sm:gap-y-6", Attributes: templ.Attributes{"data-library-grid": true, "data-row-menu": "posters-menu", "data-ns": page.Namespace}}) {
 		@LibraryCards(page.Cards)
-		if page.Kept > len(page.Cards) {
-			@gridPending()
+		for _, c := range page.Rest {
+			@libraryBlank(c)
 		}
-	}
-	if page.Kept > len(page.Cards) {
-		@templ.JSONScript("library-manifest", page.Manifest)
 	}
 	@posterRowMenu()
 }
 
-// gridPending stands in for the rows the fill has not delivered yet (the
-// placeholder designer's ruling, 2026-12-08; style guide §4.5.1): one
-// Skeleton after the last card, across every column, which
-// ui/static/library.js sizes to the rows still to come and paints with one
-// tile of poster, title and year, repeated (no node per card), and removes
-// when the fill ends. It has no data-ref, so nothing counts it as a card.
-templ gridPending() {
-	@skeleton.Skeleton(skeleton.Props{Attributes: templ.Attributes{"data-grid-pending": true, "aria-hidden": "true"}})
+// libraryBlank is a card not yet filled (owner, 2026-12-31: "Remove far
+// cards and fill on approach"): its root alone, with what names it, what it
+// is and what it showed. Every card the view keeps has its root from the
+// first paint, so the page's height, the index, the count and the selection
+// are the whole view's; ui/static/library.js fills the ones near the
+// screen and empties the far ones, and input.css draws the empty one's
+// skeleton and gives it its height. Its attributes are those of the card
+// library.js keeps on a card it empties (blankKeeps).
+templ libraryBlank(c Card) {
+	<div
+		id={ c.id() }
+		data-ref={ c.Namespace + "/" + c.Name }
+		data-kind={ string(c.Kind) }
+		data-fp={ c.Fingerprint }
+		data-blank
+	></div>
 }
 
 // libraryEmpty is an empty tab's state (HIG Empty states; the designer,

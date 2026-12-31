@@ -17,16 +17,13 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 package views
 
-// LibraryFirstCards is how many cards a library tab's page renders itself;
-// the page names the rest in its manifest (LibraryManifest, inlined as
-// #library-manifest), and ui/static/library.js fetches them from POST
-// /library/{tab}/cards in chunks once the page has painted, the progress
-// bar following. Every card the view keeps is still on the one page (owner,
-// 2026-11-10: "We should probably not paginate the libraries so we can mass
-// select and scroll more smoothly"); what changed is when the browser
-// builds them. Rendered whole, Movies was 1,295 cards, 3.6 MB and 20,143
-// nodes, and a switch to it painted after about a second on a desktop
-// (talos, 2026-12-02: 97 ms to parse, 220 ms to insert, 512 ms of layout,
-// 175 ms of htmx processing), with nothing on screen meanwhile. Sixty
-// cards are more than two screens of a desktop grid.
+// LibraryFirstCards is how many cards a library tab's page renders whole;
+// every other card the view keeps is on the page as an empty root
+// (libraryBlank), and ui/static/library.js fills the ones near the screen
+// from POST /library/{tab}/cards, emptying the far ones (owner,
+// 2026-12-31: "Remove far cards and fill on approach"). Every card is still
+// on the one page (owner, 2026-11-10: "We should probably not paginate the
+// libraries so we can mass select and scroll more smoothly"). Rendered
+// whole, Movies was 1,295 cards, 3.6 MB and 20,143 nodes (talos,
+// 2026-12-02). Sixty cards are more than two screens of a desktop grid.
 const LibraryFirstCards = 60

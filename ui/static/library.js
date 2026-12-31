@@ -5,9 +5,10 @@
  *   data-selecting on #library-page, whose group variants swap the
  *   toolbar's label and show the cards' marks, Select All and the bulk bar.
  *   While selecting, a click on a card ([data-ref]) selects it instead of
- *   opening it (data-selected="true"); [data-action="select-all"] selects every card on screen.
- *   The selection is kept here, by item, and re-applied whenever the live
- *   stream or the infinite scroll replaces the cards -- the stream morphs
+ *   opening it (data-selected="true"); [data-action="select-all"] selects every
+ *   card the view keeps, filled or empty. The selection is kept here, by
+ *   item, and re-applied whenever a card is filled or the live stream
+ *   replaces it -- the stream morphs
  *   them (idiomorph, 2026-10-21), which still syncs every attribute to the
  *   frame's markup and so strips data-selected. Turning selecting off,
  *   or a view change that replaces #library-page, clears it.
@@ -28,20 +29,8 @@
  *   placeholder at htmx:configRequest.
  * - The stream's library-manifest event (2026-11-10, the library no longer
  *   paginates) lists the cards the view keeps, in order, each with its
- *   fingerprint: the new and changed ones are fetched from
- *   POST /library/{tab}/cards and morphed in (Idiomorph, so a card keeps
- *   its loaded poster), the ones gone dropped, the rest put in order, and
- *   the placeholder and the filter's "n of m" follow.
- * - The page renders its first cards only (views.LibraryFirstCards) and
- *   names every card in an inline manifest (#library-manifest, the
- *   stream's format), taken at the swap or the load: the missing cards are
- *   fetched the same way, FILL_CHUNK at a time in the manifest's order, and
- *   put in SLICE at a time, a task each (2026-12-08), so the page paints at
- *   once and a press is answered while it fills.
- *   #library-page carries data-filling until the grid is whole, and the
- *   top progress bar (shell.js, window.clustarrProgress) shows how much of
- *   it has arrived (2026-12-02: Movies rendered whole painted after about a
- *   second on a desktop, nothing on screen meanwhile).
+ *   fingerprint; the grid's card roots are made to match, and only the cards
+ *   near the viewport hold their insides ("The cards in view", below).
  * - Saved custom filters are the reader's own, per tab, in localStorage
  *   (clustarr.library.filters): the Filter menu lists them
  *   ([data-saved-filters], from its template), the save dialog adds the
@@ -665,170 +654,380 @@
     e.detail.path = "/library/" + it + "/" + elt.getAttribute("data-card-action");
   });
 
-  // The stream's manifest, and the page's own (#library-manifest).
-  //
-  // The fill never holds the main thread (2026-12-08: each chunk of 200
-  // cards went in in one task, 1 to 2.4 s on a loaded machine, and a press
-  // waited for it): a chunk is still one POST of FILL_CHUNK ids, but its
-  // answer goes in SLICE cards at a time, each slice its own task (after
-  // scheduler.yield, or the next frame: nextTask), built in a fragment and appended at
-  // once, so the components' lifecycle observer sees one mutation. Cards
-  // arrive in the manifest's order, so a fill appends them and orderCards
-  // walks the grid once, when the manifest is whole (or a stream frame
-  // changes the order). A slice applies the selection to its own cards,
-  // moves the count and the progress line, and raises clustarr:cards-placed
-  // on the grid for jump.js. A page swapped away stops the rest.
-  var FILL_CHUNK = 200;
-  var SLICE = 24;
+  /*
+   * The cards in view (2026-12-31; owner: "Remove far cards and fill on
+   * approach"). Every card the view keeps has its root in the grid from the
+   * first paint, in order: the server renders the first LibraryFirstCards
+   * whole and the rest empty (views.libraryBlank: data-blank, its id, ref,
+   * kind and fingerprint), so the page's height, its scrollbar, the A-Z
+   * index, the count, Select All and the selection are the whole view's at
+   * once, with no page and no "load more". The roots are the manifest's
+   * copy in the document; only their insides come and go. A root within a
+   * screen behind and BAND_AHEAD screens ahead of the viewport is filled,
+   * from the cache of cards already seen or by POST /library/{tab}/cards,
+   * BATCH ids a request, the ones on screen first; one more than BAND_KEEP
+   * screens past that band is emptied again. The first HEAD cards (Tab into
+   * the grid), the focused card's neighbours and everything while a menu or
+   * a dialog is open stay. A stream frame (library-manifest) adds, drops
+   * and orders roots and records each card's fingerprint; a filled card
+   * whose fingerprint moved is fetched again when in the band, an empty one
+   * only takes the new one.
+   */
+  var BATCH = 48;
+  var SLICE = 12;
+  var BAND_BEHIND = 1;
+  var BAND_AHEAD = 2.5;
+  var BAND_KEEP = 1.5;
+  var HEAD = 12;
+  var NEAR = 12;
+  var CACHE_MAX = 800;
+  var REQUESTS = 2;
+  var FEW = 24;
+  var SWEEP_MS = 200;
+  // cache is the cards seen, by id: {fp, html} of the card as the server
+  // wrote it, so a card scrolled back to is filled in the same task.
+  var cache = new Map();
+  // asked are the ids in flight, of at most REQUESTS requests.
+  var asked = new Set();
+  var fetching = 0;
+  var retryAt = 0;
+  var retryWait = 0;
+  var retryTimer = 0;
+  var RETRY_MS = 3000;
+  var RETRY_MAX_MS = 30000;
   var pendingManifest = null;
-  // pendingLive is whether pendingManifest is a stream frame (whose order
-  // may differ from the grid's), not the page's own manifest.
-  var pendingLive = false;
-  var fetchingCards = false;
-  // filling is the manifest whose cards are still being fetched, chunk by
-  // chunk; fillProgress whether the progress bar follows it (a fill the
-  // page's own manifest started, not a live update's few cards).
-  var filling = null;
-  var fillProgress = false;
-  // A fill belongs to the page it started on (2026-12-09, the hotfix after
-  // round 2): pendingPage is the #library-page pendingManifest was given
-  // for, fillingPage the one filling fills. A manifest whose page is not
-  // the one shown (kept, or swapped away) is never applied to the page
-  // shown: TV's stream frame, waiting on TV's answer, was applied to the
-  // Movies put back by Back, and orderCards dropped every Movies card.
   var pendingPage = null;
-  var fillingPage = null;
-  function setFilling(data, have, total) {
-    var p = page();
-    var prog = window.clustarrProgress;
-    var was = filling;
-    filling = data;
-    fillingPage = data === null ? null : p;
-    if (data === null) {
-      if (p) p.removeAttribute("data-filling");
-      removePending(grid());
-      if (fillProgress && prog) prog.fillDone();
-      fillProgress = false;
-      if (was !== null) placed(grid(), true);
+
+  function remember(card) {
+    var id = card.id;
+    var fp = card.getAttribute("data-fp") || "";
+    var had = cache.get(id);
+    cache.delete(id);
+    cache.set(id, had && had.fp === fp ? had : { fp: fp, html: pristine(card) });
+    if (cache.size > CACHE_MAX) cache.delete(cache.keys().next().value);
+  }
+  // pristine is a card's markup without what the page has done to it: the
+  // selection, the tooltip, the action bar and the art's load marks.
+  function pristine(card) {
+    var c = card.cloneNode(true);
+    c.removeAttribute("data-selected");
+    c.removeAttribute("data-tilting");
+    c.removeAttribute("style");
+    c.querySelectorAll("[data-card-actions], [data-templ-portal]").forEach(function (el) {
+      el.remove();
+    });
+    c.querySelectorAll("[data-art-loaded], [data-art-failed]").forEach(function (el) {
+      el.removeAttribute("data-art-loaded");
+      el.removeAttribute("data-art-failed");
+    });
+    var link = c.querySelector("[data-card-link]");
+    if (link) {
+      ["role", "aria-checked", "data-slot", "data-templ-tooltip-trigger", "data-base-ui-tooltip-trigger", "data-popup-open"].forEach(function (a) {
+        link.removeAttribute(a);
+      });
+    }
+    return c.outerHTML;
+  }
+  function parseCards(html) {
+    var tpl = document.createElement("template");
+    tpl.innerHTML = html;
+    return Array.prototype.slice.call(tpl.content.children);
+  }
+  // fill puts src's attributes and children into the empty root card, which
+  // keeps its node (the index, the observers and the reader's place hold
+  // it).
+  function fill(card, src) {
+    Array.prototype.forEach.call(src.attributes, function (a) {
+      if (card.getAttribute(a.name) !== a.value) card.setAttribute(a.name, a.value);
+    });
+    var frag = document.createDocumentFragment();
+    while (src.firstChild) frag.appendChild(src.firstChild);
+    card.appendChild(frag);
+    card.removeAttribute("data-blank");
+    // A card's only htmx is its link's (boosted, preloaded).
+    var link = card.querySelector("[data-card-link]");
+    if (link && window.htmx) window.htmx.process(link);
+    var g = card.parentNode;
+    if (g && g.__full) g.__full.add(card);
+  }
+  // blankKeeps are the attributes an empty root keeps.
+  var blankKeeps = { id: 1, "data-ref": 1, "data-kind": 1, "data-fp": 1, "data-selected": 1 };
+  function empty(card, bar) {
+    if (bar && card.contains(bar)) parkBar();
+    if (tipLink && card.contains(tipLink)) dropTooltip();
+    remember(card);
+    card.textContent = "";
+    Array.prototype.slice.call(card.attributes).forEach(function (a) {
+      if (!blankKeeps[a.name]) card.removeAttribute(a.name);
+    });
+    card.setAttribute("data-blank", "");
+  }
+  function wantedFp(g, card) {
+    var fp = g.__fps && g.__fps.get(card.id);
+    return fp === undefined ? card.getAttribute("data-fp") : fp;
+  }
+  // topAt is the first root whose top is at or past y (a bisection: about
+  // eleven rect reads of a laid-out grid, and no card is walked).
+  function topAt(kids, y) {
+    var lo = 0, hi = kids.length;
+    while (lo < hi) {
+      var mid = (lo + hi) >> 1;
+      if (kids[mid].getBoundingClientRect().top >= y) hi = mid;
+      else lo = mid + 1;
+    }
+    return lo;
+  }
+  // rootsOf are the grid's card roots as an array, read once: the live
+  // children collection is walked again at every index once anything in the
+  // document changed (1.1 s of a 400-frame scroll of Movies in takePlace
+  // alone). orderCards, the one place that adds or drops a root, forgets it.
+  function rootsOf(g) {
+    if (!g.__roots || g.__roots.length !== g.childElementCount) g.__roots = Array.prototype.slice.call(g.children);
+    return g.__roots;
+  }
+  // fullOf are the grid's filled roots, kept so no pass walks them all.
+  function fullOf(g) {
+    if (!g.__full) g.__full = new Set(g.querySelectorAll(":scope > [data-ref]:not([data-blank])"));
+    return g.__full;
+  }
+  // sweep empties the filled cards outside keep, at most once in SWEEP_MS.
+  var sweptAt = -1e9;
+  var sweepTimer = 0;
+  function sweep(g, kids, keep) {
+    var wait = SWEEP_MS - (performance.now() - sweptAt);
+    if (wait > 0) {
+      if (!sweepTimer) {
+        sweepTimer = window.setTimeout(function () {
+          sweepTimer = 0;
+          scheduleBand();
+        }, wait);
+      }
       return;
     }
-    if (p && !p.hasAttribute("data-filling")) p.setAttribute("data-filling", "");
-    var sp = pendingEl(grid());
-    // The total rides on the spacer itself (an expando, no DOM write): a
-    // kept tab's, put back, is its own, not the last page's.
-    if (sp) sp.__total = total;
-    sizePending(grid());
-    // Only the page shown's fill moves the line (fillingPage is p, the
-    // page shown, here).
-    if (fillProgress && prog && total && fillingPage === p && p) prog.set(have / total);
+    var full = fullOf(g);
+    var far = [];
+    full.forEach(function (card) {
+      if (!keep.has(card)) far.push(card);
+    });
+    if (!far.length || cardsHeld()) return;
+    sweptAt = performance.now();
+    var bar = actionBar();
+    far.forEach(function (card) {
+      if (card.parentNode === g) empty(card, bar);
+      full.delete(card);
+    });
+  }
+  // held is whether no card may be emptied now: a menu or a dialog is over
+  // the page and may act on the card it was opened on.
+  function cardsHeld() {
+    return !!document.querySelector(OPEN_LAYER + ', [data-slot="context-menu-content"][data-open]');
+  }
+  var lastY = 0;
+  var down = true;
+  // band fills the cards near the viewport and empties the far ones.
+  function band() {
+    var g = grid();
+    var p = page();
+    if (!g || !p) return;
+    var kids = rootsOf(g);
+    var n = kids.length;
+    if (!n) return;
+    var y = window.scrollY;
+    if (y !== lastY) down = y > lastY;
+    lastY = y;
+    var vh = window.innerHeight;
+    var tall = kids[0].getBoundingClientRect().height;
+    var y0 = -(down ? BAND_BEHIND : BAND_AHEAD) * vh;
+    var y1 = vh + (down ? BAND_AHEAD : BAND_BEHIND) * vh;
+    var a = topAt(kids, y0 - tall), b = topAt(kids, y1);
+    var v0 = topAt(kids, -tall), v1 = topAt(kids, vh);
+    var order = [];
+    var i;
+    var add = function (from, to) {
+      for (i = Math.max(0, from); i < Math.min(n, to); i++) order.push(kids[i]);
+    };
+    var addBack = function (from, to) {
+      for (i = Math.min(n, to) - 1; i >= Math.max(0, from); i--) order.push(kids[i]);
+    };
+    // On screen first, then ahead, then behind.
+    add(v0, v1);
+    var visible = new Set(order);
+    if (down) {
+      add(v1, b);
+      addBack(a, v0);
+    } else {
+      addBack(a, v0);
+      add(v1, b);
+    }
+    add(0, HEAD);
+    var focused = cardOf(document.activeElement);
+    if (focused && focused.parentNode === g) {
+      var at = Array.prototype.indexOf.call(kids, focused);
+      add(at - NEAR, at + NEAR + 1);
+    }
+    var need = [];
+    var placedNow = [];
+    var onScreen = false;
+    var seen = new Set();
+    order.forEach(function (card) {
+      if (seen.has(card)) return;
+      seen.add(card);
+      if (!card.hasAttribute("data-ref")) return;
+      var fp = wantedFp(g, card);
+      if (card.hasAttribute("data-blank")) {
+        var had = cache.get(card.id);
+        if (had && had.fp === fp) {
+          fill(card, parseCards(had.html)[0]);
+          placedNow.push(card);
+          return;
+        }
+      } else if (card.getAttribute("data-fp") === fp) {
+        return;
+      }
+      if (asked.has(card.id) || (g.__gone && g.__gone.has(card.id + " " + fp))) return;
+      need.push(card.id);
+      if (visible.has(card)) onScreen = true;
+    });
+    var k0 = topAt(kids, y0 - BAND_KEEP * vh - tall), k1 = topAt(kids, y1 + BAND_KEEP * vh);
+    var keep = new Set(seen);
+    for (i = k0; i < k1; i++) keep.add(kids[i]);
+    sweep(g, kids, keep);
+    if (placedNow.length) placedCards(g, placedNow, !need.length);
+    // A request is for what is on screen, or else for enough cards to be
+    // worth one: a scroll asks every frame.
+    if (need.length && (onScreen || need.length >= FEW)) fetchCards(g, p, need.slice(0, BATCH));
+  }
+  // placedCards applies the selection to cards just filled and tells
+  // jump.js; the first fill of a grid measures its cards.
+  function placedCards(g, list, done) {
+    renderCards(list);
+    if (!g.style.getPropertyValue("--card-h")) measureCard(g);
+    placed(g, done);
+  }
+  function fetchCards(g, p, ids) {
+    if (fetching >= REQUESTS || performance.now() < retryAt) return;
+    fetching++;
+    var body = new URLSearchParams();
+    ids.forEach(function (id) {
+      asked.add(id);
+      body.append("id", id);
+    });
+    var failed = false;
+    fetch("/library/" + p.getAttribute("data-tab") + "/cards", {
+      method: "POST",
+      body: body,
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    })
+      .then(function (r) {
+        return r.ok ? r.text() : Promise.reject(new Error("cards: " + r.status));
+      })
+      .then(function (html) {
+        // The page may have been swapped for another view meanwhile.
+        if (grid() !== g) return;
+        var nodes = parseCards(html);
+        var got = new Set();
+        nodes.forEach(function (c) {
+          got.add(c.id);
+        });
+        // A card the answer leaves out has left the library: the next
+        // frame drops its root, and it is not asked for again meanwhile.
+        ids.forEach(function (id) {
+          var root = cardIn(g, id);
+          if (root && !got.has(id)) (g.__gone || (g.__gone = new Set())).add(id + " " + wantedFp(g, root));
+        });
+        return placeAnswer(g, nodes);
+      })
+      .catch(function () {
+        failed = true;
+      })
+      .then(function () {
+        fetching--;
+        ids.forEach(function (id) {
+          asked.delete(id);
+        });
+        if (!failed) {
+          retryWait = 0;
+          scheduleBand();
+          return;
+        }
+        // Not asked again in a loop, and asked again without a scroll: a
+        // grid nobody moves must not stay skeletons because one request
+        // failed. Each wait is twice the last, RETRY_MAX_MS at most.
+        retryWait = Math.min(retryWait ? retryWait * 2 : RETRY_MS, RETRY_MAX_MS);
+        retryAt = performance.now() + retryWait;
+        window.clearTimeout(retryTimer);
+        retryTimer = window.setTimeout(scheduleBand, retryWait + 20);
+      });
+  }
+  // placeAnswer puts an answer's cards in their roots a slice a task, so a
+  // press is answered between them.
+  function placeAnswer(g, nodes) {
+    var i = 0;
+    function step() {
+      if (i >= nodes.length) return Promise.resolve();
+      return nextTask().then(function () {
+        if (grid() !== g) return;
+        var done = [];
+        var bar = actionBar();
+        nodes.slice(i, i + SLICE).forEach(function (node) {
+          var root = cardIn(g, node.id);
+          if (!root) return;
+          // The server's card is the manifest's now, whatever a frame in
+          // flight says.
+          if (g.__fps) g.__fps.set(node.id, node.getAttribute("data-fp"));
+          cache.delete(node.id);
+          cache.set(node.id, { fp: node.getAttribute("data-fp") || "", html: node.outerHTML });
+          if (cache.size > CACHE_MAX) cache.delete(cache.keys().next().value);
+          if (root.hasAttribute("data-blank")) fill(root, node);
+          else {
+            if (bar && root.contains(bar)) parkBar();
+            window.Idiomorph.morph(root, node);
+            var link = root.querySelector("[data-card-link]");
+            if (link && window.htmx) window.htmx.process(link);
+          }
+          done.push(root);
+        });
+        i += SLICE;
+        placedCards(g, done, i >= nodes.length);
+        return step();
+      });
+    }
+    return step();
+  }
+  var bandQueued = false;
+  // scheduleBand runs band in a task after the next frame, when the layout
+  // is done and a rect read costs nothing.
+  function scheduleBand() {
+    if (bandQueued) return;
+    bandQueued = true;
+    window.requestAnimationFrame(function () {
+      post(function () {
+        bandQueued = false;
+        band();
+      });
+    });
+  }
+  window.addEventListener("scroll", scheduleBand, { passive: true });
+  window.addEventListener("resize", scheduleBand);
+  // Back on the network: ask now, whatever wait a failure left.
+  window.addEventListener("online", function () {
+    retryAt = 0;
+    retryWait = 0;
+    scheduleBand();
+  });
+  document.addEventListener("clustarr:grid-layout", scheduleBand);
+  document.addEventListener("focusin", function (e) {
+    if (cardOf(e.target)) scheduleBand();
+  });
+
+  // placed tells jump.js (and the Back scroll below) that cards arrived.
+  function placed(g, done) {
+    if (!g) return;
+    g.dispatchEvent(new CustomEvent("clustarr:cards-placed", { bubbles: true, detail: { done: !!done } }));
+    applyPendingScroll(done);
   }
 
-  /*
-   * The rows the fill has not delivered yet (views.gridPending, the
-   * placeholder designer's ruling, 2026-12-08): one Skeleton after the last
-   * card, as tall as the rows still to come, (ceil(total / cols) -
-   * ceil(delivered / cols)) * rowPitch less the one row gap it adds, so the
-   * page is as tall as it will be from the first paint and each slice's
-   * rows take its place exactly. cols and rowPitch are measured with the
-   * card (measureCard), and so is its paint: one SVG tile of the Skeleton
-   * Card example -- the poster at its place, size and corner on --art-fill,
-   * the title and year lines on --fill-4 -- (track + column gap) wide and
-   * rowPitch tall, repeated, no node per card. Its height is set once a
-   * slice, in the slice's task; it goes when the fill ends or no row is
-   * pending (the last partial row's empty cells stay empty).
-   */
-  var pend = { cols: 0, pitch: 0, gap: 0, tile: "", size: "" };
-  function pendingEl(g) {
-    var last = g && g.lastElementChild;
-    return last && last.hasAttribute("data-grid-pending") ? last : null;
-  }
-  function removePending(g) {
-    var sp = pendingEl(g);
-    if (sp) sp.remove();
-  }
-  function sizePending(g) {
-    var sp = pendingEl(g);
-    var total = sp ? sp.__total : 0;
-    if (!sp || !(pend.cols > 0 && pend.pitch > 0 && total > 0)) return;
-    var delivered = g.childElementCount - 1;
-    var rows = Math.ceil(total / pend.cols) - Math.ceil(delivered / pend.cols);
-    if (rows <= 0) {
-      sp.remove();
-      return;
-    }
-    var h = Math.round((rows * pend.pitch - pend.gap) * 64) / 64 + "px";
-    if (sp.style.getPropertyValue("--pending-h") !== h) sp.style.setProperty("--pending-h", h);
-    if (pend.tile && sp.style.getPropertyValue("--pending-tile-size") !== pend.size) {
-      sp.style.setProperty("--pending-tile", pend.tile);
-      sp.style.setProperty("--pending-tile-size", pend.size);
-    }
-  }
-  function px(v) {
-    var n = parseFloat(v);
-    return isFinite(n) ? n : 0;
-  }
-  function r2(n) {
-    return Math.round(n * 100) / 100;
-  }
-  // measurePending reads the grid's columns and tile from card, a rendered
-  // card (its art and title line given), in the layout measureCard has just
-  // read; the row pitch is block, the row height measureCard read, and the
-  // row gap.
-  function measurePending(g, card, art, title, block) {
-    var first = g.firstElementChild;
-    if (!first || !first.hasAttribute("data-ref")) return;
-    var gs = window.getComputedStyle(g);
-    var top = first.getBoundingClientRect().top;
-    var cols = 1;
-    for (var el = first.nextElementSibling; el && el.hasAttribute("data-ref") && cols < 64; el = el.nextElementSibling) {
-      if (Math.abs(el.getBoundingClientRect().top - top) > 1) break;
-      cols++;
-    }
-    // A row to come stands block tall, rendered or not (--card-block is
-    // block), then the gap: in the layout's 1/64 px, as the rows the fill
-    // delivers will (measureCard).
-    var gap = Math.round(px(gs.rowGap) * 64) / 64;
-    var pitch = block + gap;
-    if (!(pitch > 0)) return;
-    pend.cols = cols;
-    pend.pitch = pitch;
-    pend.gap = gap;
-    // The tile, in the card's own geometry: the cell's origin is the card's
-    // box less its ring room (the card's padding, given back by its margin).
-    // The tiles are laid from the spacer's foot up (input.css: the row gap
-    // at the tile's top, its last row ending where the spacer does), so a
-    // slice that turns its top row into cards moves no row below it
-    // (2026-12-09, R3-carried-content-B2-regression-2: laid from the top,
-    // each slice slid every pending row a row down on a reader at the foot).
-    var cr = card.getBoundingClientRect();
-    var ring = px(window.getComputedStyle(card).paddingLeft);
-    var x0 = cr.left + ring;
-    var y0 = cr.top + ring - pend.gap;
-    var track = cr.width - 2 * ring;
-    var ar = art.getBoundingClientRect();
-    var aw = art.offsetWidth || ar.width;
-    var ah = art.offsetHeight || ar.height;
-    var root = window.getComputedStyle(document.documentElement);
-    var artFill = root.getPropertyValue("--art-fill").trim() || root.getPropertyValue("--platter-solid-2").trim() || "#2c2c2e";
-    var line = root.getPropertyValue("--fill-4").trim() || "rgba(118,118,128,0.18)";
-    var rx = px(window.getComputedStyle(art).borderTopLeftRadius);
-    var tileW = r2(track + px(gs.columnGap));
-    var shapes = ['<rect x="' + r2(ar.left - x0) + '" y="' + r2(ar.top - y0) + '" width="' + r2(aw) + '" height="' + r2(ah) + '" rx="' + r2(rx) + '" fill="' + artFill + '"/>'];
-    var bar = function (el, frac, h) {
-      if (!el) return;
-      var r = el.getBoundingClientRect();
-      shapes.push('<rect x="' + r2(ar.left - x0) + '" y="' + r2(r.top - y0 + (r.height - h) / 2) + '" width="' + r2(track * frac) + '" height="' + h + '" rx="4" fill="' + line + '"/>');
-    };
-    bar(title, 0.62, 12);
-    bar(card.querySelector("[data-card-year]"), 0.34, 10);
-    var svg = '<svg xmlns="http://www.w3.org/2000/svg" width="' + tileW + '" height="' + pend.pitch + '">' + shapes.join("") + "</svg>";
-    pend.tile = 'url("data:image/svg+xml,' + encodeURIComponent(svg) + '")';
-    pend.size = tileW + "px " + pend.pitch + "px";
-    // A new tile for the spacer even when its height holds.
-    var sp = pendingEl(g);
-    if (sp) sp.style.removeProperty("--pending-tile-size");
-    sizePending(g);
-  }
   function parseManifest(data) {
     var lines = String(data || "").split("\n");
     var m = { total: 0, entries: [] };
@@ -900,83 +1099,6 @@
       setTimeout(go, 100);
     });
   }
-  // placed tells jump.js (and the Back scroll below) that cards arrived.
-  function placed(g, done) {
-    if (!g) return;
-    g.dispatchEvent(new CustomEvent("clustarr:cards-placed", { bubbles: true, detail: { done: !!done } }));
-    applyPendingScroll(done);
-  }
-  // placeSlice puts one slice of an answer's cards in place: a changed card
-  // morphed where it is, the new ones appended in one fragment. It answers
-  // the new ones.
-  function placeSlice(g, nodes, morphed) {
-    var frag = document.createDocumentFragment();
-    var fresh = [];
-    var bar = actionBar();
-    nodes.forEach(function (card) {
-      var old = cardIn(g, card.id);
-      if (old) {
-        if (bar && old.contains(bar)) parkBar();
-        if (window.Idiomorph) {
-          window.Idiomorph.morph(old, card);
-          if (morphed) morphed.push(old);
-        } else {
-          old.replaceWith(card);
-          if (morphed) morphed.push(card);
-        }
-      } else {
-        frag.appendChild(card);
-        fresh.push(card);
-      }
-    });
-    // Appended, with the pending rows' spacer taken out and put back after
-    // them, so it stays the grid's last child (2026-12-14, R6-grids-video-2).
-    // An insertion before a sibling restyles the whole grid in Chrome:
-    // with any `~` rule in the sheets the grid's children are "affected by
-    // indirect adjacent rules", and an insertion that has a node after it
-    // marks the parent for a subtree recalc (3,780 elements at 1,296 cards,
-    // 12 for an append), so each slice cost more than the one before.
-    if (fresh.length) {
-      var sp = pendingEl(g);
-      if (sp) sp.remove();
-      g.appendChild(frag);
-      if (sp) g.appendChild(sp);
-    }
-    // A card's only htmx is its link's (boosted, preloaded): htmx reads that
-    // alone, not the whole card.
-    if (window.htmx) {
-      fresh.forEach(function (card) {
-        var link = card.querySelector("[data-card-link]");
-        if (link) window.htmx.process(link);
-      });
-    }
-    return fresh;
-  }
-  // placeAnswer puts an answer's cards in place slice by slice; it resolves
-  // when they are all in, or the grid was swapped away.
-  function placeAnswer(g, html, m, have) {
-    var tpl = document.createElement("template");
-    tpl.innerHTML = html;
-    var nodes = Array.prototype.slice.call(tpl.content.children);
-    var i = 0;
-    function step() {
-      if (i >= nodes.length) return Promise.resolve();
-      return nextTask().then(function () {
-        if (grid() !== g) return;
-        var morphed = [];
-        var fresh = placeSlice(g, nodes.slice(i, i + SLICE), morphed);
-        i += SLICE;
-        have += fresh.length;
-        renderCards(morphed.length ? fresh.concat(morphed) : fresh);
-        setCount(m);
-        if (filling !== null && fillingPage === page()) setFilling(filling, have, m.entries.length);
-        if (!g.style.getPropertyValue("--card-block")) measureCard(g);
-        placed(g, false);
-        return step();
-      });
-    }
-    return step();
-  }
   // countPhrase is the count's words for the manifest m, as the server
   // writes them (views.countPhrase, 2026-12-14, R5-grids-other-1): on a tab
   // of one kind "1,295 movies"; on one of two (data-nouns, "kind one
@@ -1035,99 +1157,70 @@
       el.setAttribute("aria-disabled", "false");
     });
   }
+  // blankFor is the empty root of a card the stream lists and the grid has
+  // none of: its id names its kind and, after the grid's namespace
+  // (data-ns), its name (views.CardID).
+  function blankFor(g, en) {
+    var kind = en.id.slice(5, en.id.indexOf("-", 5));
+    var ns = g.getAttribute("data-ns") || "";
+    var card = document.createElement("div");
+    card.id = en.id;
+    card.setAttribute("data-ref", ns + "/" + en.id.slice(("card-" + kind + "-" + ns + "-").length));
+    card.setAttribute("data-kind", kind);
+    card.setAttribute("data-fp", en.fp);
+    card.setAttribute("data-blank", "");
+    return card;
+  }
+  // orderCards makes the grid's roots the manifest's: the gone dropped, the
+  // new added empty, all in its order, each card's fingerprint recorded (an
+  // empty root takes it at once; a filled one is fetched when in the band).
   function orderCards(g, m) {
-    var want = new Set();
+    var fps = new Map();
     m.entries.forEach(function (en) {
-      want.add(en.id);
+      fps.set(en.id, en.fp);
     });
+    g.__fps = fps;
     var bar = actionBar();
+    var have = new Map();
     Array.prototype.slice.call(g.children).forEach(function (el) {
-      if (el.id && !want.has(el.id)) {
+      if (el.id && !fps.has(el.id)) {
         if (bar && el.contains(bar)) parkBar();
         el.remove();
+      } else if (el.id) {
+        have.set(el.id, el);
       }
     });
     var cur = g.firstElementChild;
     m.entries.forEach(function (en) {
-      var el = cardIn(g, en.id);
-      if (!el) return;
+      var el = have.get(en.id) || blankFor(g, en);
+      if (el.hasAttribute("data-blank") && el.getAttribute("data-fp") !== en.fp) el.setAttribute("data-fp", en.fp);
       if (el === cur) cur = cur.nextElementSibling;
       else g.insertBefore(el, cur);
     });
+    g.__roots = null;
+    g.__full = null;
     setCount(m);
     render();
   }
   function applyManifest() {
-    if (fetchingCards) return;
     var p = page();
+    var data = pendingManifest;
     // Only the page shown's own: another's was kept with its page
     // (keepPage) or went with it.
-    if (pendingPage !== p) pendingManifest = null;
-    if (fillingPage !== p) {
-      filling = null;
-      fillingPage = null;
-    }
-    // A newer manifest replaces the one being filled.
-    var live = pendingManifest !== null && pendingLive;
-    var data = pendingManifest !== null ? pendingManifest : filling;
+    var theirs = pendingPage !== p;
     pendingManifest = null;
-    pendingLive = false;
     pendingPage = null;
-    if (data === null) return;
-    var m = parseManifest(data);
     var g = grid();
-    if (!g || !p) {
-      setFilling(null);
-      return;
-    }
-    var need = m.entries.filter(function (en) {
-      var el = cardIn(g, en.id);
-      return !el || el.getAttribute("data-fp") !== en.fp;
-    });
-    if (!need.length) {
-      orderCards(g, m);
-      setFilling(null);
-      return;
-    }
-    // A stream frame may move the cards already here; a fill's own
-    // manifest keeps them where the page drew them.
-    if (live) orderCards(g, m);
-    var have = m.entries.length - need.length;
-    setFilling(data, have, m.entries.length);
-    var body = new URLSearchParams();
-    need.slice(0, FILL_CHUNK).forEach(function (en) {
-      body.append("id", en.id);
-    });
-    var failed = false;
-    fetchingCards = true;
-    fetch("/library/" + p.getAttribute("data-tab") + "/cards", {
-      method: "POST",
-      body: body,
-      credentials: "same-origin",
-      headers: { "Content-Type": "application/x-www-form-urlencoded" },
-    })
-      .then(function (r) {
-        return r.ok ? r.text() : Promise.reject(new Error("cards: " + r.status));
-      })
-      .then(function (html) {
-        // The page may have been swapped for another view meanwhile.
-        if (grid() !== g) return;
-        return placeAnswer(g, html, m, have);
-      })
-      .catch(function () {
-        // The next manifest asks again; a fill stops here rather than
-        // asking in a loop.
-        failed = true;
-      })
-      .then(function () {
-        fetchingCards = false;
-        // A failure stops its own page's fill, never the page shown since.
-        if (failed && grid() === g) setFilling(null);
-        applyManifest();
-      });
+    if (data === null || theirs || !g) return;
+    orderCards(g, parseManifest(data));
+    measureSoon();
+    band();
   }
   document.addEventListener("htmx:sseMessage", function (e) {
-    if (!e.detail || e.detail.type !== "library-manifest") return;
+    if (!e.detail) return;
+    // A new cover: what was seen of the cards may show the old one.
+    if (e.detail.type === "art") cache.clear();
+    if (e.detail.type !== "library-manifest") return;
     // The kept tab's stream (below) keeps its last manifest for its return.
     if (kept && e.target && e.target.closest && e.target.closest("#page-keep")) {
       kept.manifest = e.detail.data;
@@ -1137,38 +1230,21 @@
     var owner = e.target && e.target.closest ? e.target.closest("#library-page") : null;
     if (!owner || owner !== page()) return;
     pendingManifest = e.detail.data;
-    pendingLive = true;
     pendingPage = owner;
     applyManifest();
   });
-  // The page's own manifest, at a swap and at a load: a stream's that came
-  // first is as new, and stays.
-  function takePageManifest() {
+  // A page shown at a swap or a load: its cards measured, a Back's scroll
+  // put back, and the cards at that place filled, all in this task where
+  // they have been seen before.
+  function takePage() {
     var g = grid();
-    if (g) measureSoon();
-    // The pending rows' spacer is sized before the first frame after the
-    // manifest, not one frame later: the page is as tall as it will be.
-    if (g && pendingEl(g)) measureCard(g);
-    // The page shown's own: a kept tab left before it settled holds its
-    // manifest for its return.
-    var el = document.querySelector("#page-body #library-manifest");
-    if (!el) return;
-    el.remove();
-    var data;
-    try {
-      data = JSON.parse(el.textContent);
-    } catch (err) {
-      return;
-    }
-    var p = page();
-    if (pendingManifest === null || pendingPage !== p) {
-      pendingManifest = data;
-      pendingLive = false;
-      pendingPage = p;
-    }
-    fillProgress = true;
-    applyManifest();
+    if (!g) return;
+    measureSoon();
+    measureCard(g);
+    applyPendingScroll(true);
+    band();
   }
+
   // A view change (a Sort, a Filter: #library-page swapped whole) shows the
   // new order from its first card (2026-12-14, R6-carried-content-B3-copies:
   // it kept the scroll, which the short new page clamped, Sort > Year from
@@ -1202,32 +1278,42 @@
       if (!unanchored) document.documentElement.style.removeProperty("overflow-anchor");
     });
   });
-  document.addEventListener("htmx:afterSettle", takePageManifest);
-  document.addEventListener("htmx:historyRestore", takePageManifest);
-  // A deferred script runs before DOMContentLoaded, and before feedback.js
-  // has defined the progress line.
-  if (document.readyState === "complete") takePageManifest();
-  else document.addEventListener("DOMContentLoaded", takePageManifest);
+  document.addEventListener("htmx:afterSettle", takePage);
+  document.addEventListener("htmx:historyRestore", takePage);
+  // A deferred script runs before DOMContentLoaded.
+  if (document.readyState === "complete") takePage();
+  else document.addEventListener("DOMContentLoaded", takePage);
 
   /*
-   * A card off screen is as tall as a rendered one (input.css,
-   * [data-library-grid] > [data-ref]): --card-block on the grid is a
-   * rendered card's height, measured here on a card with a year line (the
-   * row height its column shares; with Show Details, one whose details say
-   * something) whenever the grid's width, the poster size or the details
-   * change. A card on screen is read as it is; with none on screen, one is
-   * rendered for the read alone (content-visibility visible, then back).
+   * Every card of the grid is as tall as a rendered one, filled or empty
+   * (2026-12-31; before it, off screen only, 2026-12-08): --card-h on the
+   * grid is a rendered card's height, measured here whenever the grid's
+   * width, the poster size or the details change, so filling and emptying
+   * move nothing. A comic's, a book's and an audiobook's title takes two
+   * lines, so those are measured apart (--card-h-tall). With each height
+   * goes the empty card's skeleton, one SVG of the poster at its place, size
+   * and corner on --art-fill and the title and year lines on --fill-4, the
+   * root's background (no element: both its pseudo-elements are the select
+   * mark's). Until the first measurement input.css gives an empty card its
+   * height from its width. A card on screen is read as it is; with none on
+   * screen, one is rendered for the read alone (content-visibility visible,
+   * then back).
    */
+  var TALL = { comic: true, book: true, audiobook: true };
   function measureCard(g) {
     if (!g) return;
+    measureClass(g, false, "");
+    measureClass(g, true, "-tall");
+  }
+  function measureClass(g, tall, suffix) {
     var details = document.documentElement.getAttribute("data-library-details") === "shown";
-    // A card on screen is rendered already: read it as it is. Only when
-    // none is (the page scrolled past the first cards) is one rendered for
-    // the read alone.
     var card = null;
     var onScreen = false;
     var view = window.innerHeight;
-    for (var el = g.firstElementChild, k = 0; el && k < 120; el = el.nextElementSibling, k++) {
+    var list = g.querySelectorAll(":scope > [data-ref]:not([data-blank])");
+    for (var k = 0; k < list.length && k < 120; k++) {
+      var el = list[k];
+      if (!!TALL[el.getAttribute("data-kind")] !== tall) continue;
       if (!el.querySelector("[data-card-year]")) continue;
       if (details) {
         var d = el.querySelector("[data-card-details]");
@@ -1242,13 +1328,17 @@
       card = card || el;
       if (r.top >= view) break;
     }
-    card = card || g.firstElementChild;
+    for (var j = 0; !card && j < list.length; j++) {
+      if (!!TALL[list[j].getAttribute("data-kind")] === tall) card = list[j];
+    }
     var art = card && card.querySelector("[data-card-art]");
     var title = card && card.querySelector("[data-card-title]");
     if (!art || !title) return;
     // The card's row, each card rendered for the read when none is on
     // screen.
-    var row = rowOf(card);
+    var row = rowOf(card).filter(function (c) {
+      return !!TALL[c.getAttribute("data-kind")] === tall;
+    });
     var cvs = row.map(function (c) {
       return c.style.contentVisibility;
     });
@@ -1257,14 +1347,10 @@
         c.style.contentVisibility = "visible";
       });
     }
-    // The content height: a skipped card's box is the estimate and its
-    // padding (the ring room, top and bottom). A rendered row is as tall as
-    // its tallest card, and the columns' widths are fractional, so each
-    // column's art is snapped to a height of its own (2026-12-09: a phone's
-    // first card read 218.98 where its row stood 219.016, so every row the
-    // fill delivered off screen stood 0.05 px short of the stand-in's, and a
-    // reader at the foot drifted 14 px through the fill). Read at the
-    // layout's own 1/64 px, so a skipped row and a rendered one are the same.
+    // The content height: the lowest line under the art's top. A rendered
+    // row is as tall as its tallest card, and the columns' widths are
+    // fractional, so each column's art is snapped to a height of its own
+    // (2026-12-09); read at the layout's own 1/64 px.
     var h = 0;
     row.forEach(function (c) {
       var a = c.querySelector("[data-card-art]");
@@ -1277,16 +1363,53 @@
       });
     });
     h = Math.round(h * 64) / 64;
-    // The pending rows' columns, pitch and tile, from the same layout.
-    if (h > 0 && pendingEl(g)) measurePending(g, card, art, title, h);
+    var tile = h > 0 ? skeletonTile(card, art, title, h) : "";
     if (!onScreen) {
       row.forEach(function (c, i) {
         c.style.contentVisibility = cvs[i];
       });
     }
     if (!(h > 0)) return;
-    var v = h + "px";
-    if (g.style.getPropertyValue("--card-block") !== v) g.style.setProperty("--card-block", v);
+    var ring = window.getComputedStyle(card).paddingTop;
+    setProp(g, "--card-h" + suffix, "calc(" + h + "px + 2 * " + ring + ")");
+    setProp(g, "--card-pad" + suffix, ring);
+    setProp(g, "--card-tile" + suffix, tile);
+  }
+  function setProp(el, name, v) {
+    if (el.style.getPropertyValue(name) !== v) el.style.setProperty(name, v);
+  }
+  function px(v) {
+    var n = parseFloat(v);
+    return isFinite(n) ? n : 0;
+  }
+  function r2(n) {
+    return Math.round(n * 100) / 100;
+  }
+  // skeletonTile is an empty card's picture, in card's own geometry: its
+  // content box is the cell, block tall.
+  function skeletonTile(card, art, title, block) {
+    var cr = card.getBoundingClientRect();
+    var ring = px(window.getComputedStyle(card).paddingLeft);
+    var x0 = cr.left + ring;
+    var y0 = cr.top + px(window.getComputedStyle(card).paddingTop);
+    var track = cr.width - 2 * ring;
+    var ar = art.getBoundingClientRect();
+    var aw = art.offsetWidth || ar.width;
+    var ah = art.offsetHeight || ar.height;
+    var root = window.getComputedStyle(document.documentElement);
+    var artFill = root.getPropertyValue("--art-fill").trim() || root.getPropertyValue("--platter-solid-2").trim() || "#2c2c2e";
+    var line = root.getPropertyValue("--fill-4").trim() || "rgba(118,118,128,0.18)";
+    var rx = px(window.getComputedStyle(art).borderTopLeftRadius);
+    var shapes = ['<rect x="' + r2(ar.left - x0) + '" y="' + r2(ar.top - y0) + '" width="' + r2(aw) + '" height="' + r2(ah) + '" rx="' + r2(rx) + '" fill="' + artFill + '"/>'];
+    var bar = function (el, frac, h) {
+      if (!el) return;
+      var r = el.getBoundingClientRect();
+      shapes.push('<rect x="' + r2(ar.left - x0) + '" y="' + r2(r.top - y0 + (r.height - h) / 2) + '" width="' + r2(track * frac) + '" height="' + h + '" rx="4" fill="' + line + '"/>');
+    };
+    bar(title, 0.62, 12);
+    bar(card.querySelector("[data-card-year]"), 0.34, 10);
+    var svg = '<svg xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="none" viewBox="0 0 ' + r2(track) + " " + block + '" width="' + r2(track) + '" height="' + block + '">' + shapes.join("") + "</svg>";
+    return 'url("data:image/svg+xml,' + encodeURIComponent(svg) + '")';
   }
   // rowOf is the cards of card's grid row (the cards beside it with its top).
   function rowOf(card) {
@@ -1390,9 +1513,8 @@
     var g = grid();
     if (!g) return null;
     if (window.scrollY <= 0) return { g: g, top0: true };
-    var kids = g.children;
+    var kids = rootsOf(g);
     var n = kids.length;
-    while (n > 0 && !kids[n - 1].hasAttribute("data-ref")) n--;
     if (!n) return null;
     var foot = chromeFoot();
     var lo = 0, hi = n;
@@ -1613,25 +1735,15 @@
       return [id, copy.outerHTML];
     });
   }
-  // keepPage moves the page body's nodes into the box: the kept tab's. A
-  // fill under way pauses (2026-12-08: the kept Movies kept data-filling
-  // while TV showed, so any document-wide reader of it read true):
-  // data-filling becomes data-fill-paused, no slice runs (a slice checks
-  // that its grid is the one shown) and the pending rows' spacer stays as
-  // it is; restoreKept resumes it from the next undelivered card.
+  // keepPage moves the page body's nodes into the box: the kept tab's. Its
+  // cards stay as they are, filled where the reader was.
   function keepPage(body, url) {
     var box = keepBox();
     discard(box.childNodes);
     box.replaceChildren();
-    var p = page();
-    if (p && p.hasAttribute("data-filling")) {
-      p.removeAttribute("data-filling");
-      p.setAttribute("data-fill-paused", "");
-    }
-    // Its newest manifest goes with it: a stream frame (or its own) still
-    // waiting on an answer in flight, else the one it was filling. Neither
-    // stays behind for the page that comes next (2026-12-09).
-    var manifest = pendingManifest !== null && pendingPage === p ? pendingManifest : fillingPage === p ? filling : null;
+    // A stream frame not applied yet goes with it; neither it nor the
+    // selection stays behind for the page that comes next (2026-12-09).
+    var manifest = pendingManifest !== null && pendingPage === page() ? pendingManifest : null;
     kept = {
       url: url || shownURL || here(),
       title: document.title,
@@ -1644,19 +1756,8 @@
     };
     selected = new Set();
     single = null;
-    // The fill is the kept tab's now; the page that comes next starts its
-    // own, and its navigation owns the progress line. An answer in flight
-    // for it is dropped (its grid is not the one shown) and asked again
-    // when the tab comes back. Its line is given up: a navigation's or a
-    // pop's pending stays, else it ends here (a Back htmx restores from
-    // its cache has none, and the line stayed on the page returned to).
-    if (fillProgress && window.clustarrProgress) window.clustarrProgress.release();
-    filling = null;
-    fillingPage = null;
     pendingManifest = null;
-    pendingLive = false;
     pendingPage = null;
-    fillProgress = false;
     var nodes = Array.prototype.slice.call(body.childNodes);
     nodes.forEach(function (n) {
       box.appendChild(n);
@@ -1747,16 +1848,12 @@
   // navigation's line. feedback.js draws it (window.clustarrProgress, the
   // only writer of the line's attributes, 2026-12-13, R4-shell-nav-1):
   // popLineStart starts it, after 150 ms as a press's; popLineEnd ends it,
-  // unless a navigation or the restored tab's fill has taken it over.
+  // unless a navigation has taken it over.
   var popLine = false;
   function popLineStart() {
     var prog = window.clustarrProgress;
     popLine = true;
     if (prog) prog.start();
-    // The page left may be filling: its fill no longer moves the line,
-    // which is the pop's, indeterminate.
-    if (fillProgress && prog) prog.release();
-    fillProgress = false;
   }
   function popLineEnd() {
     if (!popLine) return;
@@ -1927,25 +2024,18 @@
     if (!pop) history.pushState({ htmx: true }, "", back.url);
     shownURL = back.url;
     pendingScroll = null;
-    // A paused fill resumes: data-filling is back before the page's scripts
-    // and the scroll, and the pending rows' spacer holds the height for it.
     var shown = page();
-    if (shown && shown.hasAttribute("data-fill-paused")) {
-      shown.removeAttribute("data-fill-paused");
-      if (back.manifest !== null) shown.setAttribute("data-filling", "");
-      else removePending(grid());
-    }
     // The page's scripts follow a settled navigation (the title bar, the
     // A-Z bar, the selection, the options); then the scroll it was left
-    // at, in this task, before the first frame.
+    // at, in this task, before the first frame, and the cards there.
     if (window.htmx) window.htmx.trigger(body, "htmx:afterSettle", { target: body, elt: body, requestConfig: { elt: elt, target: body } });
     window.scrollTo({ top: back.scrollY, left: 0, behavior: "instant" });
     if (back.manifest !== null) {
       pendingManifest = back.manifest;
-      pendingLive = true;
       pendingPage = shown;
-      fillProgress = true;
       applyManifest();
+    } else {
+      band();
     }
   }
 
@@ -1955,7 +2045,7 @@
   // own scrolling meanwhile cancels it.
   var pendingScroll = null;
   function applyPendingScroll(done) {
-    if (pendingScroll === null) return;
+    if (pendingScroll == null) return;
     var doc = document.documentElement;
     if (done || doc.scrollHeight >= pendingScroll + window.innerHeight) {
       var y = pendingScroll;

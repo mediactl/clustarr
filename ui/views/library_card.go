@@ -103,11 +103,29 @@ func LibraryManifest(ns string, entries []*pb.LibraryManifestEntry, total int) s
 }
 
 // LibraryPage is what a tab's page renders of its query: its leading cards
-// (LibraryFirstCards), how many cards the view keeps, and, when it keeps
-// more than it renders, the manifest of them all (LibraryManifest), from
-// which ui/static/library.js fetches the rest.
+// (LibraryFirstCards) and, when the view keeps more, the rest of them in
+// order as empty roots (Blanks), which ui/static/library.js fills as the
+// reader approaches. Namespace names a card the stream adds (data-ns).
 type LibraryPage struct {
-	Cards    []Card
-	Kept     int
-	Manifest string
+	Namespace string
+	Cards     []Card
+	Rest      []Card
+	Kept      int
+}
+
+// Blanks are the manifest's entries after the cards rendered whole, as the
+// cards of empty roots: a name, a kind and a fingerprint.
+func Blanks(ns string, entries []*pb.LibraryManifestEntry, rendered []Card) []Card {
+	whole := make(map[string]bool, len(rendered))
+	for _, c := range rendered {
+		whole[c.id()] = true
+	}
+	out := make([]Card, 0, max(len(entries)-len(rendered), 0))
+	for _, e := range entries {
+		c := Card{Namespace: ns, Name: e.GetName(), Kind: cards.KindOf(e.GetKind()), Fingerprint: e.GetFingerprint()}
+		if !whole[c.id()] {
+			out = append(out, c)
+		}
+	}
+	return out
 }

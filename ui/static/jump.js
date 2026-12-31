@@ -306,6 +306,7 @@
     pending = null;
   }
   function cancelAll() {
+    focusWant = null;
     cancelPending();
     landing = null;
   }
@@ -372,8 +373,12 @@
   });
   // After a keyboard jump, focus goes to the card the letter landed on, so
   // Tab goes on from there; the jump has scrolled already.
+  // An empty card (library.js fills it now that it is on screen) takes the
+  // focus once its link is there.
+  var focusWant = null;
   function focusCard(el) {
     var link = el && el.querySelector('[data-card-link]');
+    focusWant = link ? null : el;
     if (link) link.focus({ preventScroll: true });
   }
 
@@ -408,8 +413,8 @@
   // placed again when the grid is whole, or when the page scrolls (a slice
   // read and wrote the thumb each time, R6-grids-video-2).
   document.addEventListener('clustarr:cards-placed', function (e) {
-    dirty = true;
     var done = !!(e.detail && e.detail.done);
+    if (focusWant && focusWant.querySelector('[data-card-link]')) focusCard(focusWant);
     if (pending && !pending.a.closest('#page-body')) cancelPending();
     if (pending) {
       var el = targetOf(pending.id, pending.index);
@@ -540,12 +545,6 @@
     var rowsAll = Math.ceil(total / n);
     var sy = window.scrollY;
     var maxDoc = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
-    // While the grid fills, library.js holds the rows still to come in one
-    // Skeleton after the last card (data-grid-pending): the page is the
-    // whole tab's height already, and those rows are not added again.
-    var last = all[placed - 1];
-    var spacer = last && last.nextElementSibling;
-    var reserved = !!(spacer && spacer.hasAttribute('data-grid-pending'));
     var g = {
       n: n,
       placed: placed,
@@ -556,8 +555,7 @@
       travel: Math.max(0, box.height - (h.size || (h.size = h.handle.offsetHeight))),
       gridTop: r0.top + sy,
       maxDoc: maxDoc,
-      yEnd: reserved ? maxDoc : maxDoc + Math.max(0, rowsAll - placedRows) * pitch,
-      reserved: reserved,
+      yEnd: maxDoc + Math.max(0, rowsAll - placedRows) * pitch,
     };
     g.y0 = Math.max(0, g.gridTop - g.trackTop - OFFSET);
     // A grid shorter than three screens is a swipe or two: no handle.
@@ -727,9 +725,7 @@
     var first = row;
     var clamped = false;
     if (waiting) {
-      // Into the held rows, where the row will land, when the Skeleton
-      // holds them; else as far as the grid goes.
-      scrollInstant(hg.reserved ? hg.gridTop + row * hg.pitch - hg.trackTop - OFFSET : hg.maxDoc);
+      scrollInstant(hg.maxDoc);
       h.handle.setAttribute('data-pending', '');
     } else {
       // One rect, the row's own: an arithmetic place drifts a few pixels

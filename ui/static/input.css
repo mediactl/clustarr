@@ -9267,16 +9267,12 @@ img[data-hero-logo][data-art-failed] ~ [data-hero-banner-title] {
    a side on a poster under 320 wide, 3 on a phone's three columns, never
    reaching a neighbour's art across the gap (12 phone, 16 wider). The
    card's link covers the art alone.
-   A card off screen is as tall as a rendered one (2026-12-08, the A-Z bar
-   landed a letter 2,600 px apart): library.js measures a rendered card
-   with a year line (the row height a column shares) and sets --card-block
-   on the grid whenever the column width, the poster size or Show Details
-   changes, so a card never rendered takes a rendered card's height (one
-   rendered keeps its last size: content-visibility: auto implies `auto`).
-   It is the content height: a skipped card's box adds its padding, the
-   ring room (a calc that added it too drew every unrendered card 24 px
-   tall too). Until the first measurement, the calc: the art at the poster
-   width, the title and year lines. */
+   Every card is as tall as a rendered one, filled or empty (2026-12-31,
+   "Remove far cards and fill on approach"; off screen only from 2026-12-08,
+   when the A-Z bar landed a letter 2,600 px apart): library.js measures a
+   rendered card and sets --card-h on the grid (--card-h-tall for the kinds
+   whose title takes two lines) whenever the column width, the poster size
+   or Show Details changes, so filling and emptying a card move nothing. */
 [data-library-grid] {
   --ring-room: 8px;
 }
@@ -9298,47 +9294,52 @@ img[data-hero-logo][data-art-failed] ~ [data-hero-banner-title] {
 }
 [data-library-grid] > [data-ref] {
   content-visibility: auto;
-  contain-intrinsic-block-size: var(--card-block, auto calc(var(--library-poster-width, 160px) * 1.5 + 3.5rem));
+  contain-intrinsic-block-size: auto calc(var(--library-poster-width, 160px) * 1.5 + 3.5rem);
   width: auto;
+  height: var(--card-h, auto);
   padding: var(--ring-room);
   margin: calc(var(--ring-room) * -1);
+}
+[data-library-grid] > [data-ref]:is([data-kind="comic"], [data-kind="book"], [data-kind="audiobook"]) {
+  height: var(--card-h-tall, auto);
+}
+/* The height is the card's, never taken out of what is in it: at a column
+   change the old height stands for a frame, and the art must not shrink
+   into it before library.js has measured again. */
+[data-library-grid] > [data-ref] > * {
+  flex-shrink: 0;
 }
 [data-library-grid] > [data-ref] > [data-card-link] {
   inset: var(--ring-room);
 }
-/* The rows the fill has not delivered yet (2026-12-08, the placeholder
-   designer's ruling; style guide §4.5.1): one Skeleton after the last card
-   (views.LibraryRows, data-grid-pending; no data-ref, so jump.js and the
-   scroll handle never count it), across every column, as tall as the rows
-   still to come, so the scroll extent, the scrollbar and the index are the
-   whole tab's from the first paint and each chunk lands in space already
-   held. library.js sets its height (--pending-h, on the spacer alone) once a
-   slice, and its paint: one tile of the Skeleton's Card example (the poster
-   on --art-fill, the title and year lines on --fill-4), built as an SVG
-   data URI whenever the column width or the poster size changes
-   (--pending-tile, --pending-tile-size), repeated -- no node per card. It
-   pulses as an art slot's Skeleton does, at most 15 runs, and holds still
-   under Reduce Motion. The tiles are anchored to its foot (2026-12-09,
-   R3-carried-content-B2-regression-2): each tile holds the row gap at its
-   top, then the card, so its rows end where the spacer ends and a slice
-   that turns the top row into cards moves no row below it on screen. */
-[data-library-grid] > [data-grid-pending] {
-  grid-column: 1 / -1;
-  height: var(--pending-h, 0px);
-  border-radius: 0;
-  background-color: transparent;
-  background-image: var(--pending-tile, none);
-  background-size: var(--pending-tile-size, auto);
-  background-repeat: repeat;
-  background-position: 0 100%;
-  content-visibility: auto;
-  contain-intrinsic-block-size: var(--pending-h, 0px);
-  animation-iteration-count: var(--art-pulse-runs, 15);
+/* An empty card (views.libraryBlank; library.js empties the far ones): its
+   root alone, the select mark still its two pseudo-elements and the
+   skeleton its background, no element (style guide §4.5.1). Not skipped:
+   it has nothing to skip, and a skipped box would add the estimate to its
+   padding. Until library.js has measured a card, the padding gives it its
+   height from its own width (percentages of padding are of the column):
+   the art's ratio and the title and year lines, so the page is as tall as
+   it will be from the first paint, without a script. */
+[data-library-grid] > [data-ref][data-blank] {
+  content-visibility: visible;
+  /* Before the first measurement, the art's box alone, square-cornered. */
+  --blank-lines: calc(0.625rem + 2 * var(--lh-footnote));
+  background: var(--card-tile, linear-gradient(var(--art-fill, var(--platter-solid-2)) calc(100% - var(--blank-lines)), transparent 0)) no-repeat var(--ring-room) var(--ring-room) / calc(100% - 2 * var(--ring-room)) calc(100% - 2 * var(--ring-room));
+  padding-bottom: var(--card-pad, calc(var(--ring-room) + 150% + 0.625rem + 2 * var(--lh-footnote)));
 }
-@media (prefers-reduced-motion: reduce) {
-  [data-library-grid] > [data-grid-pending] {
-    animation: none;
-  }
+[data-library-grid] > [data-ref][data-blank][data-kind="artist"] {
+  --blank-lines: calc(1.625rem + 2 * var(--lh-footnote));
+  padding-bottom: var(--card-pad, calc(var(--ring-room) + 100% + 1.625rem + 2 * var(--lh-footnote)));
+}
+[data-library-grid] > [data-ref][data-blank]:is([data-kind="comic"], [data-kind="book"]) {
+  --blank-lines: calc(0.625rem + 3 * var(--lh-footnote));
+  background-image: var(--card-tile-tall, linear-gradient(var(--art-fill, var(--platter-solid-2)) calc(100% - var(--blank-lines)), transparent 0));
+  padding-bottom: var(--card-pad-tall, calc(var(--ring-room) + 150% + 0.625rem + 3 * var(--lh-footnote)));
+}
+[data-library-grid] > [data-ref][data-blank][data-kind="audiobook"] {
+  --blank-lines: calc(0.625rem + 3 * var(--lh-footnote));
+  background-image: var(--card-tile-tall, linear-gradient(var(--art-fill, var(--platter-solid-2)) calc(100% - var(--blank-lines)), transparent 0));
+  padding-bottom: var(--card-pad-tall, calc(var(--ring-room) + 100% + 0.625rem + 3 * var(--lh-footnote)));
 }
 /* The art carries the card's focus; its link draws none of its own. */
 [data-library-grid] > [data-ref] > [data-card-link]:focus-visible {
