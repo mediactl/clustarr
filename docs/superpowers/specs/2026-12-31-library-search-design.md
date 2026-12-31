@@ -1,6 +1,6 @@
 # Library search: misspelled titles, and films described in words
 
-Design, 2026-12-31. Not built. Owner, on whether the recommendation engine
+Design, 2026-12-31. The first layer (§3) is built; the rest is not. Owner, on whether the recommendation engine
 will support "fuzzy natural language searches for library items": it does
 not as designed, and the owner said yes to a short design for it. "(call)"
 marks a judgement of mine. §8 is what the owner decides.
@@ -79,17 +79,24 @@ CPUs were not timed.
 
 ## 3. The first layer: misspelled titles
 
-In `cards.Find`, in memory, with no model and no new service. When the
-present ranks give fewer than the limit, two more follow them:
+**Built 2026-12-31** (`pkg/data/cards/close.go`). In `cards.Find`, in
+memory, with no model and no new service. When no title holds the text as it
+was typed, the titles close to it are answered, nearest first:
 
 1. every word of the query is within its allowance of a word of the title,
-   the last word also as the start of one;
+   the last word also as the start of one. A number has no allowance;
 2. the letter triples of the query and the title, both without spaces and
    a leading article, overlap by 0.3 or more.
 
-An exact hit is always above a tolerant one, so nothing found today moves.
-It covers every tab, music, books and comics included. A query of under
-three letters gets the present rules alone.
+The first draft let close titles follow the exact ones while there was room.
+It was not built so: "heat" would list every film one letter away. A query of
+under three letters gets the present rules alone. It covers every tab, music,
+books and comics included, and the member search of a collection's editor.
+
+The dropdown offered Add New only when nothing matched, and a close title
+would have taken that away from a title the library lacks. So close titles
+stand under a line saying that nothing matches, and above the same links
+(`cards.Holds`).
 
 ## 4. The second layer: a title described in words
 
@@ -176,15 +183,17 @@ built.
 - The 41 sentences and their titles become a fixture, scored through the
   real card, index and join. The test fails if fewer than 85% are in the
   first five. The vectors are recorded, so it needs no model.
-- 400 generated misspellings through `cards.Find`; at least 95% listed for
-  one mistake.
+- Every single letter dropped or swapped in a shelf of titles, through
+  `cards.Find`; at least 99% listed (built). On the library's own titles the
+  Go code listed 399 of 400 with one mistake and 383 of 400 with two, in 13 to
+  16 ms a search.
 - On kind: a described title is found; with the embedding model stopped it
   is found by words; with the agent stopped the title search still answers.
 - On talos: the time of a query on the node that serves the model.
 
 ## 8. Order, and what the owner decides
 
-Layer 1 stands alone and needs no roll but the manager's. Layer 2 follows
+Layer 1 stands alone: it is live once the manager and the ui are rolled. Layer 2 follows
 the recommendation engine's phase 2b onto talos, since it uses that
 embedding model. Layer 3 comes last, its rules before its button.
 

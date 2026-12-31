@@ -180,18 +180,15 @@ templ findCount(n int) {
 // with its poster, title and year -- or, when nothing matches, a line
 // saying so and a link to Add New with the text already typed (one per
 // tab when the whole library was searched) -- plus the count, out of band.
+// Titles only close to the text (cards.Holds) stand under a line saying
+// that nothing matches it, and above the same links: the reader may have
+// misspelled one, or want one the library lacks.
 templ LibraryFindResults(tab cards.Tab, q string, items []cards.LibraryItem) {
 	@findCount(len(items))
 	if len(items) == 0 {
 		<div class="py-1" data-find-empty>
 			<p class="px-3 py-2 text-xs text-muted-foreground">No { findNoun(tab) } match “{ q }”.</p>
-			if tab == "" {
-				for _, t := range cards.Tabs() {
-					@findAddLinks(t, q)
-				}
-			} else {
-				@findAddLinks(tab, q)
-			}
+			@findAddNew(tab, q)
 		</div>
 	} else {
 		// The list scrolls in shadcn's scroll area, its viewport capped at
@@ -199,6 +196,9 @@ templ LibraryFindResults(tab cards.Tab, q string, items []cards.LibraryItem) {
 		// long dropdown keeps the theme's thin scrollbar and a landscape
 		// phone's is not cut by the window's foot.
 		@scrollarea.ScrollArea(scrollarea.Props{Class: "[&>[data-slot=scroll-area-viewport]]:max-h-[min(26rem,var(--find-max-h,26rem))]"}) {
+			if onlyClose(items, q) {
+				<p class="px-3 pt-3 pb-1 text-xs text-muted-foreground" data-find-close>No { findNoun(tab) } match “{ q }”. Close to it:</p>
+			}
 			<ul class="py-1">
 				for _, li := range items {
 					<li>
@@ -228,7 +228,30 @@ templ LibraryFindResults(tab cards.Tab, q string, items []cards.LibraryItem) {
 					</li>
 				}
 			</ul>
+			if onlyClose(items, q) {
+				<div class="border-t py-1">
+					@findAddNew(tab, q)
+				</div>
+			}
 		}
+	}
+}
+
+// onlyClose is whether every item is only close to q, none holding it as it
+// was typed.
+func onlyClose(items []cards.LibraryItem, q string) bool {
+	return !slices.ContainsFunc(items, func(li cards.LibraryItem) bool { return cards.Holds(li, q) })
+}
+
+// findAddNew is findAddLinks for tab, or for every tab when the whole
+// library was searched.
+templ findAddNew(tab cards.Tab, q string) {
+	if tab == "" {
+		for _, t := range cards.Tabs() {
+			@findAddLinks(t, q)
+		}
+	} else {
+		@findAddLinks(tab, q)
 	}
 }
 

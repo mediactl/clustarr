@@ -57,7 +57,9 @@ var providerAliases = map[string]string{"musicbrainz": "mbid", "openlibrary": Pr
 // only; a bare query matches an equal provider id first, then titles,
 // ranked exact, prefix, word prefix, anywhere, with ties to the shorter and
 // then the alphabetically earlier title. An unmonitored item is never
-// found, and a query with nothing to match finds nothing.
+// found, and a query with nothing to match finds nothing. When nothing
+// holds a bare query as it was typed, the titles close to it are answered,
+// the nearest first (close.go); Holds tells the two apart.
 //
 // A ProviderID that carries its provider ("comicvine:4050-18166",
 // "asin:B0036I54I6", "olid:OL45883W"; the builders, build.go) is matched by
@@ -66,17 +68,8 @@ var providerAliases = map[string]string{"musicbrainz": "mbid", "openlibrary": Pr
 // bare ProviderID (a movie's TMDB id) is matched by any provider's prefix,
 // as before.
 func Find(items []LibraryItem, q string, limit int) []LibraryItem {
-	q = strings.TrimSpace(q)
-	idOnly := false
-	id, provider := q, ""
-	if m := providerIDQuery.FindStringSubmatch(q); m != nil {
-		idOnly, id, provider = true, m[2], strings.ToLower(m[1])
-		if alias, ok := providerAliases[provider]; ok {
-			provider = alias
-		}
-	}
-	norm := release.TitleNorm(q)
-	if !idOnly && norm == "" {
+	query := newQuery(q)
+	if !query.idOnly && query.norm == "" {
 		return nil
 	}
 
@@ -86,28 +79,19 @@ func Find(items []LibraryItem, q string, limit int) []LibraryItem {
 		key  string
 	}
 	var hits []hit
-	for _, it := range items {
+	titles := make([]string, len(items))
+	for i, it := range items {
 		if !it.Monitored {
 			continue
 		}
-		title := release.TitleNorm(it.Title)
-		rank := -1
-		switch {
-		case matchesProviderID(it.ProviderID, provider, id):
-			rank = rankID
-		case idOnly:
-		case title == norm:
-			rank = rankExact
-		case strings.HasPrefix(title, norm):
-			rank = rankPrefix
-		case strings.Contains(" "+title, " "+norm):
-			rank = rankWord
-		case strings.Contains(title, norm):
-			rank = rankAnywhere
+		titles[i] = release.TitleNorm(it.Title)
+		if rank := query.rank(it, titles[i]); rank >= 0 {
+			hits = append(hits, hit{item: it, rank: rank, key: titles[i]})
 		}
-		if rank >= 0 {
-			hits = append(hits, hit{item: it, rank: rank, key: title})
-		}
+	}
+	if len(hits) == 0 && !query.idOnly {
+		found := closeTitles(items, titles, query.norm)
+		return found[:min(limit, len(found))]
 	}
 	sort.SliceStable(hits, func(i, j int) bool {
 		a, b := hits[i], hits[j]
@@ -127,6 +111,47 @@ func Find(items []LibraryItem, q string, limit int) []LibraryItem {
 		out = append(out, h.item)
 	}
 	return out
+}
+
+// query is what was typed, read once for every item.
+type query struct {
+	// norm is the title asked for, id the provider id, and provider the one
+	// it was prefixed with, "" for a bare query.
+	norm, id, provider string
+	// idOnly is a prefixed query, which no title answers.
+	idOnly bool
+}
+
+func newQuery(q string) query {
+	q = strings.TrimSpace(q)
+	out := query{norm: release.TitleNorm(q), id: q}
+	if m := providerIDQuery.FindStringSubmatch(q); m != nil {
+		out.idOnly, out.id, out.provider = true, m[2], strings.ToLower(m[1])
+		if alias, ok := providerAliases[out.provider]; ok {
+			out.provider = alias
+		}
+	}
+	return out
+}
+
+// rank is how well the item, whose normalised title is title, answers the
+// query as it was typed, or -1 when it does not.
+func (q query) rank(it LibraryItem, title string) int {
+	switch {
+	case matchesProviderID(it.ProviderID, q.provider, q.id):
+		return rankID
+	case q.idOnly || q.norm == "":
+		return -1
+	case title == q.norm:
+		return rankExact
+	case strings.HasPrefix(title, q.norm):
+		return rankPrefix
+	case strings.Contains(" "+title, " "+q.norm):
+		return rankWord
+	case strings.Contains(title, q.norm):
+		return rankAnywhere
+	}
+	return -1
 }
 
 // matchesProviderID reports whether an item's ProviderID is the id the

@@ -91,6 +91,22 @@ func TestLibraryFindSaysWhenNothingMatchesAndOffersAddNew(t *testing.T) {
 
 // The top bar's search (2026-10-06) counts what it lists in its input
 // group's end addon, swapped in out of band beside the dropdown.
+// A misspelled title is listed under a line saying nothing matches, and the
+// Add New links stay: the title meant may be one the library lacks.
+func TestLibraryFindListsACloseTitleAndStillOffersAddNew(t *testing.T) {
+	h := findServer(t)
+	for _, path := range []string{"/library/movies/find?q=blaed+runer", "/library/find?q=blaed+runer"} {
+		code, body := findGet(t, h, path)
+		require.Equal(t, http.StatusOK, code)
+		require.Contains(t, body, "Blade Runner", path)
+		require.Contains(t, body, "data-find-close", path)
+		require.Contains(t, body, `data-action="find-add-new"`, path)
+	}
+	_, body := findGet(t, h, "/library/movies/find?q=blade+runner")
+	require.NotContains(t, body, "data-find-close")
+	require.NotContains(t, body, `data-action="find-add-new"`)
+}
+
 func TestLibraryFindSetsTheResultCountOutOfBand(t *testing.T) {
 	_, body := findGet(t, findServer(t), "/library/movies/find?q=blade")
 	count := requireTag(t, body, `id="library-find-count"`, `hx-swap-oob="true"`)
