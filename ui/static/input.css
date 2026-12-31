@@ -8575,6 +8575,14 @@ a:not([data-slot], .glass, [class*="rounded"], [data-tabbar] a, [data-toptabs] a
 [data-dashboard-skeleton] {
   animation-iteration-count: var(--art-pulse-runs, 15);
 }
+/* A frame's four Transcodes tabs on a phone leave their counts out: with them
+   the strip is wider than its card by less than shell.js takes for overflow,
+   and stands clipped until the counts land. */
+@container (max-width: 26rem) {
+  [data-dashboard-tabs="transcodes"][data-pending-tabs] [data-count-text] {
+    display: none;
+  }
+}
 /* A frame's pull-down of tabs has nothing behind it, as its inert tabs. */
 [data-pending-tabs] select[data-segment-select] {
   pointer-events: none;
