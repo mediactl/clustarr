@@ -371,7 +371,14 @@ the sections above are left as they were designed.
   on a Home watchlist give a managed member a list while a friend still
   waits. The steps after those (a smart family of one title, topics, the
   profile) and a whole run on the fixed build were still owed when talos was
-  rolled on the owner's word (2026-12-30: "Commit, push, deploy").
+  rolled on the owner's word (2026-12-30: "Commit, push, deploy"). The whole
+  scenario then passed on the images talos runs (707250a10, 1608 s).
+- Run once more with the agent from before d3eb0e759, the scenario showed
+  that commit was not needed (a turn forms its rows itself; taken back in
+  a14d33373) and found a fault of the keeper's: a full pass deleted the
+  answer of a collection it had made itself, when the answer came before
+  the pass ended (7c2d7d7cf: an answer with no collection is deleted only
+  after it has stood so for five minutes).
 
 ### 8.5 On talos
 
@@ -397,4 +404,8 @@ collection, and two people's smart collections of one title in one library
 stand apart there with their own members and labels. One thing it showed
 that the design did not weigh: on a Home that carries two libraries'
 families, two rows are titled "Up next", since a smart row's title names
-nobody and no library.
+nobody and no library. And one the gate of §4.1 did not ask: whether the
+library is shared with the person at all. A managed member given a profile
+was listed by a like in a library their share does not hold, and their
+collection there stood empty; a person is now given none of a library that
+is not shared with them (f8d760380, not rolled when this was written).

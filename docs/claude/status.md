@@ -2369,7 +2369,9 @@ region and politics are context the model reads and move no score), a
 collection of members may be a smart collection in Plex so every person's can
 share one title, a collection's topics are labels a person's avoids exclude,
 and the Collections page shows a library's recommender collections as one
-entry. Learned tailoring (design §7) is not built. Kind proof owed.
+entry. Learned tailoring (design §7) is not built. Proven on kind against the
+images talos runs ("Proof" below); what was fixed after the roll is
+committed and not rolled ("After the roll" below).
 - **Deploy order.** The CRDs by hand first (`kubectl apply --server-side`:
   PlexCollection, PlexUser, PlexSharing). Then cluster-plex 4dc6407 or later
   (it must know `members.smart` before any spec carries it). Then the
@@ -2447,11 +2449,10 @@ entry. Learned tailoring (design §7) is not built. Kind proof owed.
   digest beside the old generation, so the next pass took a share edit for a
   profile edit (a share edited while plex.tv was down and then gone was
   never offered again). The fifth is cluster-plex's (4dc6407: every normal
-  members collection read twice a sync), fixed there in 3a87795. A sixth
-  came from the kind run and is fixed in d3eb0e759: a person with little
-  history is asked nothing of the model, so their turn wrote Top picks and
-  no rows until they next did something; a turn that ends now settles the
-  rows.
+  members collection read twice a sync), fixed there in 3a87795. d3eb0e759
+  ("a turn that ends settles the person's rows") rolled with them and fixed
+  nothing: its premise was wrong, and a14d33373 takes it back ("After the
+  roll" below).
   **No manager built from c7f272e15 up to and not including 3f0f73bf2 is
   rolled.** The rule the fix makes is in
   `docs/claude/invariants.md` ("The keeper never reads 'not read' as 'no
@@ -2461,7 +2462,46 @@ entry. Learned tailoring (design §7) is not built. Kind proof owed.
   promotion is not testable there. The kind rig, on a build from before the
   fixes: a person with no plays waits with their evidence and has no
   collection, and three films on a Home watchlist list a managed member
-  while a friend still waits. The scenario's later steps and a whole run on
-  the fixed build are owed. talos (above): the evidence rule on real
+  while a friend still waits. Then the whole scenario
+  (`TestRecommendedRowsAreChosenForTheirPersonAlone` with the personal
+  steps of `test/e2e/personal_test.go`, 707250a10) on the images talos runs,
+  manager and agents sha-d3eb0e7: passed, 1608 s, after two faults of the
+  scenario's own were fixed in it (it declared two rows and waited for Up
+  next, which is given from three; a rig that had run it before still held
+  the friend's plays of that run, since the feed reads a person again only
+  when a row names them). talos (above): the evidence rule on real
   people, smart families of one title in three libraries, two people's in
   one library, and their hubs.
+- **After the roll (2026-12-30 and 31; committed, not rolled).** Running the
+  scenario once more with the recommend agent from before d3eb0e759, to see
+  it fail, showed the first two of these; the third was seen on talos.
+  - d3eb0e759 was not needed. A turn that writes Top picks forms the rows in
+    the same write, model or none (`pkg/recommend/harness/store.go`); the
+    old agent gave the teen their Up next. What had looked like "no rows for
+    a person with little history" was the scenario's two-row declaration.
+    Taken back in a14d33373.
+  - **The keeper deleted the first answer of a collection it had just made**
+    (7c2d7d7cf). A full pass reads the collections once, makes a collection
+    for each person a declaration lists, then deleted every answer whose UID
+    that reading did not hold. A collection made after the reading is
+    declared to the agent from the due loop's own reading, and a turn that
+    asks no model answers in milliseconds: on the rig the friend's answer
+    was written in the second their collection was made, deleted by the same
+    pass, and their collection stood empty for the fifteen minutes the step
+    waited. An answer with no collection is now deleted only when it has
+    stood so for `ForgetAfter` (five minutes) by the keeper's clock. talos
+    runs the keeper without this; the one person listed there since the roll
+    was asked 28 s after their collections were made, outside the window.
+  - **A library that is not shared with a person lists them nowhere in it**
+    (f8d760380). Seen live: at 21:29Z a managed member was given a profile
+    through the ui and listed by a like in three libraries; Movies and Shows
+    were filled (20 each, smart, Synced) and Anime stood with an answer of
+    no picks, twice. Their share holds three libraries and not Anime: the
+    gate never asked. The keeper now passes over a person for a declaration
+    of a library their access does not hold; that member's empty collection
+    is deleted when this rolls.
+  - talos since: Helm rev 904 at 23:58Z (another session: cluster-plex
+    843868b, which is 3a87795 and one proxy fix) and rev 905 on 12-31
+    (another session: manager and ui `sha-a7ebe6d`, which is d3eb0e759 and
+    the two Users commits; the agents stay on native sha-d3eb0e7). Neither
+    is below the rollback rule above.

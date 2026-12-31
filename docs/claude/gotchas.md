@@ -3012,6 +3012,16 @@ recorded here.
   folder is proposed and refused at every scan until its files are gone. An
   Album, its Artist's, is not looked for.
 
+- **A pass that deletes what its own reading does not hold deletes what was
+  made since the reading (2026-12-30).** The recommender's keeper read the
+  PlexCollections when a pass started, made a collection for each person,
+  and then deleted every answer in `clustarr-recommend` whose UID the
+  reading did not hold. Another loop reads the collections for itself and
+  another process answers in milliseconds, so the answer of a collection
+  the pass had just made was there, and deleted. A sweep of somebody else's
+  records waits: the keeper deletes an answer only after it has stood with
+  no collection for `ForgetAfter` by its own clock (7c2d7d7cf). A sweep of
+  records only the sweeper writes (the catalog's index) has no such window.
 - **A whole bucket is read with `KV.Entries` (`records.Reader.All`), never
   `Keys` and a `Get` per key, when anything waits on it (2026-11-26).** The
   downloads stage seeds its unclaimed index from clustarr-transfers once per
