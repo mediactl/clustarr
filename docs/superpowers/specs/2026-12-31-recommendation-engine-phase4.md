@@ -128,7 +128,10 @@ the hidden titles alone and a history of three it is behind (.907 against
 1,000 and is the one ruled on (call). A single tenth is behind in 3 of 60 cells
 among the real leads, all with histories of 3 or 5. The second solve took
 4.2 s on 12 cores and 8.7 s on one, 123 MiB over the ratings, and the file is
-2.3 MiB; its time under the agent's own CPU limit is not measured.
+2.3 MiB; under the agent's own limits (1 GiB
+hard, two cores) the whole training of a library of 1,478 films on the real
+ratings, both solves and the leads, takes 36 s and never holds more than
+190 MB, the test's own store counted; the leads part is 24 s of it.
 
 **Not for series or anime**: no dataset, no leads file, wants as today.
 
