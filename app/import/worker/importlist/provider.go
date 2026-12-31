@@ -264,7 +264,8 @@ func BuildProvider(
 			return nil, fmt.Errorf("importlist: mdblist requires spec.secretRef with an apiKey key")
 		}
 		cfg := pkgimportlist.MdblistConfig{URL: spec.Mdblist.URL}
-		list, err := mdblist.New(name, kind, cfg, apiKey, mdblist.WithHTTPClient(httpClient))
+		list, err := mdblist.New(name, kind, cfg, apiKey, mdblist.WithHTTPClient(httpClient),
+			mdblist.WithSecondKey(string(secret["apiKeySecondary"])))
 		if err != nil {
 			return nil, wrapUnsupportedKind(err, mdblist.ErrUnsupportedKind)
 		}

@@ -401,6 +401,7 @@ var kinds = []Kind{
 				Help: "Only for members whose profile has a PIN: each one's name and four digits, as in Robin: 1234, with commas between.",
 			},
 			{Key: "apiKey", Label: "API key", When: whenProvider("mdblist", "llm")},
+			{Key: "apiKeySecondary", Label: "Second API key", Help: "Spent once the first key's daily quota is out.", When: whenProvider("mdblist")},
 		}}},
 	},
 	{
