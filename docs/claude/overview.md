@@ -29,6 +29,11 @@ and subtitles its MediaFile's status.
   `2026-10-07-unbranded-names-design.md` (Wave U; its §6 maps every old name to
   its domain name). The design of record and the amendment carry dated "as built
   on the unify branch" notes where these made them false.
+- `2026-11-26-library-store-design.md` (ADR-0024): the library kinds as rows in
+  Postgres; its §9 is what was built.
+- `2026-12-02-data-service-design.md` (ADR-0028): the manager's data layer
+  (`pkg/data`) and its gRPC face (`clustarr.data.v1`); its §9 says which
+  phases are built.
 - `docs/adr/` — why NATS, why GPL-3.0, why worker pools for transcode, why one
   manager, and so on. `docs/adr/README.md` is the index and the supersede
   lifecycle.
@@ -105,6 +110,9 @@ make chart-deps    # vendor the chart's nats and cloudnative-pg tarballs into ch
 make test          # unit + envtest + native suites; sets KUBEBUILDER_ASSETS, CLUSTARR_PG_ASSETS, LD_LIBRARY_PATH, FFGO_SHIM_DIR and CLUSTARR_REQUIRE_TOOLS=1
 make lint          # golangci-lint v2
 make brand-gate    # no *arr brand outside the dated records
+make css           # ui/static/app.css from input.css (pinned Tailwind CLI)
+make templ         # regenerate *_templ.go (pinned templ v0.3.1118; never the templ on PATH)
+make proto         # regenerate pkg/data/pb from proto/clustarr/v1/ (needs protoc; pinned Go plugins)
 make docker-build docker-build-native docker-selfcheck  # the clustarr and native images, and their checks (hack/image-checks.sh)
 make run-dev       # manager, ui and one agent per domain against your kubeconfig and a NATS at $NATS_URL
 make cardigann-bundle  # re-pack .data/Definitions into app/indexer/bundle/embedded/definitions.zip

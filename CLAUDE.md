@@ -18,30 +18,20 @@ subagent, so it holds only what most tasks need. The detailed records live in
 `docs/claude/` (table below): read the one for the area you are about to touch,
 `grep -n '^\*\*\|^- \*\*' <file>` first, then the section. **Record new decisions,
 dated owner rulings and incident notes in the topic file, never here**; add a line
-here only when it is a rule most tasks need. Keep this file under 300 lines.
+here only when it is a rule most tasks need. Keep this file under 200 lines.
 A code comment or commit that cites `CLAUDE.md, "<section>"` means that section's
 file in `docs/claude/` (they were this file's sections until 2026-11-17).
 
 ## Read before designing anything
 
-- `docs/superpowers/specs/2026-09-18-clustarr-design.md` — the design of record.
-  Field-level CRD definitions, event subjects, data flows, milestones.
-- `docs/superpowers/specs/2026-09-18-clustarr-design-amendment-1.md` — adds
-  `import`, observability and the UI. **Where the two disagree, the amendment wins.**
-- The unify branch's designs (2026-10-06/07), each with an "as built" record:
-  `2026-10-06-manager-agent-split-design.md` (ADR-0018, ADR-0017),
-  `2026-10-06-mediafile-remediation-loop-design.md` (ADR-0016),
-  `2026-10-07-agents-report-over-nats-design.md` (ADR-0019) and
-  `2026-10-07-unbranded-names-design.md` (Wave U; its §6 maps every old name).
-- `2026-11-26-library-store-design.md` (ADR-0024): the library kinds as rows in
-  Postgres; its §9 is what was built.
-- `2026-12-02-data-service-design.md` (ADR-0028): the manager's data layer
-  (`pkg/data`) and its gRPC face (`clustarr.data.v1`); its §9 says which
-  phases are built.
-- `docs/adr/` — why NATS, why GPL-3.0, why one manager, and so on.
-  `docs/adr/README.md` is the index and the supersede lifecycle.
-- `docs/research/*.md` — nine verified research notes with verified API shapes.
-  Long: `grep -n '^#'` first. Prefer them over guessing.
+- `docs/superpowers/specs/2026-09-18-clustarr-design.md` is the design of record;
+  `2026-09-18-clustarr-design-amendment-1.md` adds `import`, observability and the
+  UI. **Where the two disagree, the amendment wins.**
+- The later designs, each with an "as built" record, and the ADR behind each
+  (manager/agent split, remediation loop, agents over NATS, unbranded names,
+  library store, data service) are listed in `docs/claude/overview.md`.
+- `docs/adr/README.md` indexes the ADRs. `docs/research/*.md` holds verified API
+  shapes: `grep -n '^#'` first, and prefer them over guessing.
 
 The spec is authoritative for names, fields and behaviour. Do not invent fields;
 do not drop them.
@@ -62,30 +52,19 @@ do not drop them.
 
 ## Services
 
-One Go module, six binaries (ADR-0018; ADR-0025 part 8 added `cmd/livetv`):
+One Go module, six binaries (ADR-0018, ADR-0025). What each one packs and which
+directory owns what, in full: `docs/claude/overview.md`.
 
 | Binary | Image | Runs |
 | --- | --- | --- |
-| `cmd/manager` | `clustarr` (static, distroless) | the control plane (ADR-0019): every reconciler under one lease and one cache (`app/<svc>/manager`), the MediaFile remediation loop (`app/remediation`, ADR-0016), task admission and routing (`app/dispatch`), intake (`app/intake`), the NATS topology and the object stores' S3 buckets, the agents' HPAs (`app/autoscale`), object-store maintenance, the Live TV controllers (it holds no tuner) |
-| `cmd/agent --domain <d>` | `native` (cgo) | one domain per process, never leader-elected, read-only to Kubernetes: `catalog`, `events`, `metadata`, `import`, `index`, `caption`, `torrent-engine`, `usenet-engine`, `direct-engine` (ADR-0031), and the optional `trailers` (ADR-0023, ADR-0026) (`app/<svc>/agent`) |
-| `cmd/ui` | `clustarr` | the web UI and the Plex provider |
-| `cmd/markers` | `native` | segment detection on ffgo and ONNX Runtime |
-| `cmd/livetv` | `clustarr` | the Live TV executor: the tuner, relay and renders (`app/livetv/{tuner,relay,executor}`); one replica, no lease; it follows the manager's plan records, gets the Secrets a plan names and publishes status records, and reads no custom resource |
-| `cmd/transcode` | `native` | transcode pool and graft Jobs on ffgo |
+| `cmd/manager` | `clustarr` | the control plane (ADR-0019): every reconciler under one lease and one cache (`app/<svc>/manager`), the remediation loop (`app/remediation`), task admission and routing (`app/dispatch`), intake (`app/intake`), the NATS topology and the S3 buckets |
+| `cmd/agent --domain <d>` | `native` (cgo) | one domain per process, never leader-elected, read-only to Kubernetes (`app/<svc>/agent`): `catalog`, `events`, `metadata`, `import`, `index`, `caption`, `torrent-engine`, `usenet-engine`, `direct-engine` and the optional `trailers` |
+| `cmd/ui` | `clustarr` | the web UI (`ui/`: templ + htmx + SSE) and the Plex provider |
+| `cmd/livetv` | `clustarr` | the Live TV executor: tuner, relay and renders; reads no custom resource |
+| `cmd/markers`, `cmd/transcode` | `native` | segment detection; the transcode pool and graft Jobs, both on ffgo |
 
-| Dir | Owns |
-| --- | --- |
-| `app/catalog/` | media domain, metadata gateway, release decisions, artwork |
-| `app/import/` | root-folder rescan, import lists, completed-download import |
-| `app/indexer/` | indexer aggregation, Cardigann engine, release index |
-| `app/grab/` | download clients: torrent and usenet engines |
-| `app/transcode/` | transcode to HEVC/MP4 on worker pools and graft Jobs; admission |
-| `app/caption/` | subtitles |
-| `app/remediation/` | the MediaFile remediation loop: file and item keys, planners, item stages |
-| `app/dispatch/`, `app/intake/` | task admission and routing; intake of candidates, scan observations, advisories |
-| `app/autoscale/`, `app/maintenance/` | agents' HPAs and External Metrics; object-store maintenance |
-| `app/segments/`, `app/livetv/` | markers' analysis; Live TV controllers and tuner |
-| `ui/` | server-rendered web UI (templ + htmx + SSE), `/art`, the Plex provider; never writes status |
+Each domain's code is `app/<domain>/` (`grab` is the download engines, `indexer`
+the release index, `segments` markers' analysis); shared libraries are `pkg/`.
 
 API groups: `{catalog,index,download,transcode,subtitle}.clustarr.io/v1alpha1`, and
 `clustarr.io/v1alpha1` for Live TV. Module `github.com/mediactl/clustarr`. Licence
@@ -98,23 +77,23 @@ is the product name and stays.
 
 ## Invariants — do not break these
 
-Full text and guard tests: `docs/claude/invariants.md`.
+Each is a summary. The full text, the exceptions and the guard tests are in
+`docs/claude/invariants.md`: read the entry before working near one.
 
 - **A library kind is a row, read and written through the seams a custom
   resource is** (ADR-0024): the manager's cache and client and
   `pkg/k8s.PatchStatus`, wired to the store (`pkg/library/ctrlwire`,
   `readwrite`). Never a hand `INSERT`/`UPDATE`, never a client-go or dynamic
-  client for one, never a new CRD for an item kind. Its schema
-  is its CRD file under `pkg/library/schemas/` (`make manifests` puts it there);
-  a validation rule on one is also written in `pkg/library/validate.go`. No
-  agent links `pkg/library/readwrite`. The tables are a contract with cluster-plex.
+  client for one, never a new CRD for an item kind. Its schema is its CRD file
+  under `pkg/library/schemas/`; a validation rule on one is also written in
+  `pkg/library/validate.go`. No agent links `pkg/library/readwrite`. The tables
+  are a contract with cluster-plex.
 - **The manager is the only writer of every CR and Secret** (ADR-0019). Agents,
   markers, transcode pods and the Live TV executor write no Kubernetes object; a worker answers in a
   record (`pkg/records`, compare-and-swap) or on the intake streams. Exceptions,
   legacy and closed to new kinds: PlexCollection status + finalizer and
-  PlexHubLayout status are cluster-plex's (but `status.recommended`, the
-  manager's under `catalog-recommend-rows`). cluster-plex manages no other CRD
-  (owner, 2026-12-03): clustarr owns a kind end to end through cluster-plex's API.
+  PlexHubLayout status are cluster-plex's. cluster-plex manages no other CRD:
+  clustarr owns a kind end to end through cluster-plex's API.
 - **One controller-writer per resource.** MediaFile is split spec (import) versus
   status (`catalog`, through the remediation loop), each under its own field manager.
 - **All status writes go through `pkg/k8s.PatchStatus`** (server-side apply, named
@@ -128,53 +107,38 @@ Full text and guard tests: `docs/claude/invariants.md`.
 - **The manager couples through Kubernetes watches; agents through NATS only.**
   Only the manager ensures the NATS topology (and the object stores' S3
   buckets); subscriptions bind, never create.
-  Exceptions: the manager posts the library to cluster-plex (ADR-0027,
-  `app/catalog/controller/plexlibrary`), puts the Plex server's declaration
-  to it (ADR-0032, `app/catalog/controller/plex/server`), reads what people
-  played and rated from its activity route (the recommender's feed,
-  `app/recommend/controller`), and reconciles PlexUsers and
-  PlexSharings against plex.tv directly and the server's own API, on the
-  owner's token in the plex-token Secret (`app/catalog/controller/plex/users`,
-  ADR-0027's amendments of 2026-12-03 and 2026-12-08).
-  The library's data is posted, never read back.
+  Exceptions, all the manager's: it posts the library and puts the Plex
+  server's declaration to cluster-plex, reads its activity route, and
+  reconciles PlexUsers and PlexSharings against plex.tv and the server's own
+  API. The library's data is posted, never read back.
 - **One domain per agent process**; every container names its binary; no image
   ships `ffmpeg`, `ffprobe` or `par2`; no production code starts a process
-  (except the usenet engine's `par2` until par2go lands; the trailers agent
-  fetches in process, ADR-0026).
+  (except the usenet engine's `par2` until par2go lands).
 - **An object store is an S3 bucket of blobs and a NATS KV index**
   (`<store>-index`, ADR-0029, `pkg/events/objects`): a blob is written once
-  under its own key and never replaced; the record names it. Never write
-  either half but through `events.ObjectStore`.
+  under its own key and never replaced. Never write either half but through
+  `events.ObjectStore`.
 - **The scanner never guesses.** Unattributable files go to `status.unmatched`.
 - **The UI never writes status** and owns no CRD; every write is a spec patch or
   create in `ui/actions` (`TestUINeverWrites`); it holds a bus connection for reads
   plus three metadata requests only; `cmd/manager` and `cmd/ui` never link ffgo or purego.
-- **Artwork objects have two writers split by variant** (`original`, its
-  widths `original-w*` and its twin `compact`: metadata gateway; `overlay`,
-  `overlay-w*` and `overlay-compact`: renderer), both through
-  `app/catalog/artwork/sizes.Write`, every blob named `<W>x<H>-<digest>.<ext>`;
-  no object links. A regular poster's bytes never change for the compact one.
+- **Artwork objects have two writers split by variant** (`original*` and `compact`:
+  metadata gateway; `overlay*`: renderer), both through
+  `app/catalog/artwork/sizes.Write`; no object links.
 
 ## Commands
 
+The full list, tool versions and fork tags: `docs/claude/overview.md`.
+
 ```bash
-make generate      # deepcopy + apply configurations
-make manifests     # CRDs + one RBAC ClusterRole per identity into config/; a library kind's CRD goes to pkg/library/schemas/
-make build         # bin/manager, bin/ui, bin/agent (cgo), bin/markers, bin/transcode (never bare `go build` for a release)
-make native-assets # FFmpeg 9 libs + libffshim, ONNX Runtime, test-only CLIs
-make chart-deps    # vendor the chart's nats and cloudnative-pg tarballs
-make test          # unit + envtest + native suites (sets KUBEBUILDER_ASSETS and friends)
+make generate manifests # deepcopy, apply configurations, CRDs, RBAC
+make build         # every binary into bin/ (never bare `go build` for a release)
+make test          # unit + envtest + native suites; the gate
 make lint          # golangci-lint v2
-make brand-gate    # no *arr brand outside the dated records
-make css           # ui/static/app.css from input.css (pinned Tailwind CLI)
-make templ         # regenerate *_templ.go (pinned templ v0.3.1118; never the templ on PATH)
-make proto         # regenerate pkg/data/pb from proto/clustarr/v1/ (needs protoc; pinned Go plugins)
-make run-dev       # manager, ui and one agent per domain against your kubeconfig
+make css templ     # ui/static/app.css and *_templ.go, with the pinned tools (never the templ on PATH)
 make e2e           # end-to-end suite against the kind cluster
 ```
 
-Tools live in `$(go env GOPATH)/bin`. `go.mod` replaces ffgo and
-onnxruntime-purego with `mediactl/` forks at published tags.
 **A third-party gap is never patched in this tree**: take the upstream release
 with the fix, else a `mediactl/` fork rebased on the upstream tag with the PR opened.
 
@@ -186,18 +150,13 @@ with the fix, else a `mediactl/` fork rebased on the upstream tag with the PR op
   a subagent. Find commits by subject, not SHA. No worktrees; work on `main`.
 - **Never run `go get` or `go mod tidy` from parallel agents.**
 - **`go test ./...` passing does not mean the CRDs are valid**: envtest suites
-  skip silently without `KUBEBUILDER_ASSETS`. `make test` is the gate; a hand-run
-  envtest also needs `CLUSTARR_PG_ASSETS=$(go env GOPATH)/bin/pg-assets` (the
-  library kinds are rows in an embedded Postgres, `test/librarytest`), and `helm dependency build
-  charts/clustarr` in a fresh clone. A test's own manager or client on an envtest
-  config is `librarytest.NewManager` / `librarytest.NewClient`, never
-  `ctrl.NewManager` / `client.New`: those cannot see a library kind.
-- **Episodes and MediaFiles are read with SQL**: talos was cut over on
-  2026-11-26 (`docs/runbooks/library-store-cutover.md`) and `kubectl` no
-  longer knows the eleven library kinds. `kubectl -n clustarr-system exec
-  clustarr-postgres-2 -c postgres -- psql -U postgres -d clustarr`, then
-  `select name, body->'spec', status from library.mediafile where ...`. Never
-  a hand `UPDATE`: a repair is a spec patch through the ui or the manager's client.
+  skip silently without `KUBEBUILDER_ASSETS`. `make test` is the gate. A test's
+  own manager or client is `librarytest.NewManager` / `librarytest.NewClient`,
+  never `ctrl.NewManager` / `client.New`. A hand-run envtest's setup:
+  `docs/claude/gotchas.md`.
+- **On talos the library kinds are read with SQL, not `kubectl`** (recipe:
+  `docs/claude/gotchas.md`, "Reading a library row on talos"). Never a hand
+  `UPDATE`: a repair is a spec patch through the ui or the manager's client.
 - **Generated files** (`ui/static/app.css`, `*_templ.go`, `config/`, apply
   configurations) are built from the whole tree: regenerate from a clean state
   and commit them with their sources.
@@ -211,20 +170,17 @@ with the fix, else a `mediactl/` fork rebased on the upstream tag with the PR op
 
 ## Code conventions
 
+In full, with the guard tests: `docs/claude/conventions.md`.
+
 - GPL-3.0 header on every Go file.
-- Logging is `slog` carried through `context` (`pkg/obs/logging.FromContext`); no
-  package-level logger. Every entry point names its subsystem first
-  (`logging.Subsystem(ctx, "<svc>.<pkg>")`, a literal in `logging.Subsystems`).
-  An error's key is `err`.
+- Logging is `slog` from `context` (`pkg/obs/logging.FromContext`); every entry
+  point names its subsystem first (`logging.Subsystem`). An error's key is `err`.
 - Spans wrap every `Reconcile`, work handler, outbound provider call and ffmpeg run.
-- Metrics use the `clustarr_` prefix and base units and are listed in
-  `docs/observability.md`. **Never label by title, path or release name.**
-- Every binary imports `automemlimit`; never add `automaxprocs`.
-- Tests: table-driven, testify, fixtures under `test/data/`; pure functions where
-  the logic is tricky.
-- `pkg/`: the caller owns rate limiting (inject the limiter); every HTTP body is
-  read through a cap; provider errors expose sentinels; crash-safe writes go
-  through `pkg/fsops`; a copy onto `/data` uses `fsops` (`O_DIRECT`), never `io.Copy`.
+- Metrics use the `clustarr_` prefix and are listed in `docs/observability.md`.
+  **Never label by title, path or release name.**
+- Tests: table-driven, testify, fixtures under `test/data/`.
+- `pkg/`: the caller injects the rate limiter; every HTTP body is read through a
+  cap; a write or copy onto `/data` goes through `pkg/fsops`, never `io.Copy`.
 
 ## Status
 

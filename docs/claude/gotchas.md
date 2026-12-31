@@ -3724,3 +3724,8 @@ recorded here.
 - **envtest's client is rate limited at 5 requests a second.** A test that
   polls an envtest API server every few milliseconds fails with "client rate
   limiter Wait returned an error"; set `cfg.QPS = -1` on its rest config.
+- **Reading a library row on talos.** Since the cutover of 2026-11-26
+  (`docs/runbooks/library-store-cutover.md`) `kubectl` does not know the eleven
+  library kinds. `kubectl -n clustarr-system exec clustarr-postgres-2 -c postgres
+  -- psql -U postgres -d clustarr`, then `select name, body->'spec', status from
+  library.mediafile where ...`. Never a hand `UPDATE`.
