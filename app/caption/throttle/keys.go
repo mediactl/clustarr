@@ -37,4 +37,8 @@ func ProviderKey(providerUID string) string { return events.KVKeyToken(providerU
 // KVKeyToken's output alphabet is [0-9A-Za-z-] and never contains ".", so no
 // escaped UID can forge this suffix and no bare ProviderKey can equal one
 // that carries it.
-func TokenBucketKey(providerUID string) string { return events.KVKeyToken(providerUID) + ".bucket" }
+func TokenBucketKey(providerUID string) string {
+	return events.KVKeyToken(providerUID) + bucketSuffix
+}
+
+const bucketSuffix = ".bucket"

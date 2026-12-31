@@ -38,11 +38,13 @@ import (
 	"github.com/jonboulle/clockwork"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	k8sevents "k8s.io/client-go/tools/events"
+	"k8s.io/client-go/util/workqueue"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/builder"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/controller"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
+	"sigs.k8s.io/controller-runtime/pkg/source"
 
 	subtitleac "github.com/mediactl/clustarr/api/applyconfiguration/subtitle/v1alpha1"
 	subtitlev1alpha1 "github.com/mediactl/clustarr/api/subtitle/v1alpha1"
@@ -62,8 +64,9 @@ import (
 // .quota, .errorsLast120s and .lastSuccessAt are all derived from the shared
 // KV bucket every fetch worker writes, under a DIFFERENT field manager this
 // controller never watches (ruling R2 -- a worker never touches this object,
-// so there is no watch to build). Nothing else wakes this reconcile when
-// that KV state changes, so this tick is what keeps it from going stale.
+// so there is no watch to build). [Reconciler.throttleSource] wakes it when a
+// provider becomes throttled; the quota, the error count and the last
+// success follow this tick, so that a fetch is no status write.
 const kvPollInterval = 15 * time.Minute
 
 // This controller's own RBAC. SubtitleProvider is namespaced. secrets is
@@ -294,6 +297,57 @@ func recordQuota(provider string, st throttle.State) {
 	}
 }
 
+// throttleSource enqueues the SubtitleProvider whose throttle window just
+// opened or moved. OpenSubtitles.com's is one minute, which the steady tick
+// showed one time in fifteen: the provider read Ready through every one of
+// them (the e2e suite on kind, 2026-12-31). A worker writes the same value
+// at every success and quota report, and those wake nothing.
+func (r *Reconciler) throttleSource() source.Source {
+	return source.Func(func(ctx context.Context, q workqueue.TypedRateLimitingInterface[reconcile.Request]) error {
+		ch, err := r.KV.Watch(ctx, ">")
+		if err != nil {
+			return fmt.Errorf("subtitleprovider: watch %s: %w", events.BucketProviderThrottle, err)
+		}
+		go func() {
+			seen := map[string]time.Time{}
+			for e := range ch {
+				until, throttled := throttle.Until(e)
+				if !throttled {
+					delete(seen, e.Key)
+					continue
+				}
+				if until.Equal(seen[e.Key]) || !until.After(r.now()) {
+					continue
+				}
+				seen[e.Key] = until
+				if req, ok := r.providerFor(ctx, e.Key); ok {
+					q.Add(req)
+				}
+			}
+			if ctx.Err() == nil {
+				logging.FromContext(ctx).WarnContext(ctx, "subtitleprovider: the throttle watch ended; a throttle now shows at the steady tick")
+			}
+		}()
+		return nil
+	})
+}
+
+// providerFor is the SubtitleProvider whose state key holds, from the
+// manager's cache.
+func (r *Reconciler) providerFor(ctx context.Context, key string) (reconcile.Request, bool) {
+	var list subtitlev1alpha1.SubtitleProviderList
+	if err := r.List(ctx, &list); err != nil {
+		logging.FromContext(ctx).WarnContext(ctx, "subtitleprovider: listing SubtitleProviders for a throttle failed", "err", err)
+		return reconcile.Request{}, false
+	}
+	for i := range list.Items {
+		if throttle.ProviderKey(string(list.Items[i].UID)) == key {
+			return reconcile.Request{NamespacedName: client.ObjectKeyFromObject(&list.Items[i])}, true
+		}
+	}
+	return reconcile.Request{}, false
+}
+
 func nextRequeue(now time.Time, state throttle.State) time.Duration {
 	d := kvPollInterval
 	if state.ThrottledUntil != nil {
@@ -316,6 +370,7 @@ func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
 	return ctrl.NewControllerManagedBy(mgr).
 		Named("subtitleprovider").
 		For(&subtitlev1alpha1.SubtitleProvider{}, builder.WithPredicates(k8s.GenerationChanged())).
+		WatchesRawSource(r.throttleSource()).
 		WithOptions(controller.Options{
 			RecoverPanic:          new(true),
 			ReconciliationTimeout: 5 * time.Minute,

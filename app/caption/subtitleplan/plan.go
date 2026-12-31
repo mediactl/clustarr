@@ -252,7 +252,7 @@ func (p *pass) plan() {
 	newBytes := b.ProbeHash != "" && b.ProbeHash != st.ProbeHash
 	downloading := map[string]bool{}
 	if !newBytes {
-		downloading = p.downloading(b.Items)
+		downloading = p.downloading(b.Items, existing)
 	}
 	items, dropped := planItems(b.Items, profileKeys(pp), wantedKeys, downloading)
 	for _, it := range dropped {
@@ -415,17 +415,36 @@ func (p *pass) consider(it *catalogv1alpha1.SubtitleItemStatus) bool {
 // dropped and its answered dispatch withdrawn first, and the block read
 // Satisfied with no items (smoke finding O2). A Needs run asks for each
 // record, which incorporate reads anyway.
-func (p *pass) downloading(items []catalogv1alpha1.SubtitleItemStatus) map[string]bool {
+//
+// A request still outstanding for a language whose sidecar is on disk
+// (existing) is one too, until it is answered: the worker writes the sidecar
+// before it answers, so of two languages fetched together the first one's
+// answer lists the second one's sidecar before the second's answer is there,
+// and its item was dropped for good (the e2e suite on kind, 2026-12-31). For
+// a sidecar a person placed the answer is Kept -- the worker never writes
+// over one -- and the item is dropped with it.
+func (p *pass) downloading(items []catalogv1alpha1.SubtitleItemStatus, existing []existingSub) map[string]bool {
 	out := map[string]bool{}
+	sidecar := map[string]bool{}
+	for _, e := range existing {
+		if !e.embedded {
+			sidecar[e.langKey] = true
+		}
+	}
 	for _, it := range items {
 		if !inFlight(it) {
 			continue
 		}
 		e, read := p.record(it.LangKey)
 		rec := e.Record
-		if read && e.OK && rec.State == records.StateAnswered && rec.Verdict == schema.SubtitleVerdictDownloaded &&
-			rec.Seq > it.Dispatch.AnsweredSeq && rec.ProbeHash == p.in.File.Status.ProbeHash {
-			out[it.LangKey] = true
+		if !read || !e.OK || rec.ProbeHash != p.in.File.Status.ProbeHash {
+			continue
+		}
+		switch rec.State {
+		case records.StateAnswered:
+			out[it.LangKey] = rec.Verdict == schema.SubtitleVerdictDownloaded && rec.Seq > it.Dispatch.AnsweredSeq
+		case records.StateRequested:
+			out[it.LangKey] = sidecar[it.LangKey] && rec.Seq == it.Dispatch.Seq
 		}
 	}
 	return out

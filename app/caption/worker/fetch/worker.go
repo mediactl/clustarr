@@ -266,13 +266,17 @@ func (w *Worker) handle(ctx context.Context, m events.Message, t schema.FetchTas
 		kind: kind, query: q, want: wnt, filters: flt, threshold: int(t.MinScore),
 		providers: provs, skipped: skipped, mods: mods(profile.Spec.Mods), toSRT: !profile.Spec.OriginalFormat,
 		hiExt: string(profile.Spec.HIExtension), mediaPath: t.Path, probeHash: t.ProbeHash,
-		mode: cmp.Or(os.FileMode(t.SidecarMode), DefaultSidecarMode),
+		mode: cmp.Or(os.FileMode(t.SidecarMode), DefaultSidecarMode), replaces: t.OnDisk != nil,
 	}
 	out, err := w.search(ctx, m, plan)
 	if err != nil {
 		var moved *movedError
 		if errors.As(err, &moved) {
 			return w.answer(ctx, t, dropped(outOf, moved.Error()))
+		}
+		if _, ok := errors.AsType[*takenError](err); ok {
+			logging.FromContext(ctx).InfoContext(ctx, "fetch: a subtitle appeared during the search; keeping it")
+			return w.answer(ctx, t, schema.SubtitleRecord{Verdict: schema.SubtitleVerdictKept, ScoreOutOf: outOf})
 		}
 		var we *writeError
 		if errors.As(err, &we) {

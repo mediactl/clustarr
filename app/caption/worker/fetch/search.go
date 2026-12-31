@@ -61,6 +61,7 @@ type searchPlan struct {
 	mediaPath string      // logical /data path of the video
 	probeHash string      // the task's, which the video must still match when the sidecar is written
 	mode      os.FileMode // the sidecar's file mode (the task's, 0664 when it names none)
+	replaces  bool        // the task names the subtitle on disk, which this one may be written over
 }
 
 // chosen is the candidate that was downloaded and written.
@@ -110,6 +111,13 @@ func (e *writeError) Unwrap() error { return e.err }
 type movedError struct{ path string }
 
 func (e *movedError) Error() string { return "video moved or replaced during the fetch: " + e.path }
+
+// takenError is a sidecar that stands where a search for a language with
+// none would write: a person's, placed while the search ran, or this task's
+// own from a delivery that ended before its answer.
+type takenError struct{ path string }
+
+func (e *takenError) Error() string { return "a subtitle is already there: " + e.path }
 
 // search is spec §6.5's provider walk -- "iterate providers by priority
 // skipping throttled ... score with Bazarr weights; filter must/mustNot;
@@ -380,6 +388,9 @@ func (w *Worker) fetchOne(ctx context.Context, m events.Message, kv events.KV, p
 		if errors.As(err, &moved) {
 			return nil, false, moved
 		}
+		if taken, ok := errors.AsType[*takenError](err); ok {
+			return nil, false, taken
+		}
 		return nil, false, &writeError{err: err}
 	}
 	logging.FromContext(ctx).Info("fetch: subtitle written", "provider", e.Name,
@@ -511,6 +522,11 @@ func (w *Worker) writeSidecar(ctx context.Context, p searchPlan, content []byte)
 	local, err := datapath.Local(w.DataDir, logical)
 	if err != nil {
 		return "", "", err
+	}
+	if !p.replaces {
+		if _, err := os.Lstat(local); err == nil {
+			return "", "", &takenError{path: logical}
+		}
 	}
 	if err := subtitles.NewWriter().Write(ctx, local, content, cmp.Or(p.mode, DefaultSidecarMode)); err != nil {
 		return "", "", err

@@ -22,6 +22,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/mediactl/clustarr/pkg/events"
@@ -162,6 +163,16 @@ func Get(ctx context.Context, kv events.KV, providerUID string) (State, error) {
 		return State{}, fmt.Errorf("throttle: decode state for %q: %w", providerUID, err)
 	}
 	return st, nil
+}
+
+// Until is when the throttle window a change of the bucket carries ends;
+// false for a token bucket, a deletion and a provider with none.
+func Until(e events.Entry) (time.Time, bool) {
+	var st State
+	if e.Operation != events.KVPut || strings.HasSuffix(e.Key, bucketSuffix) || json.Unmarshal(e.Value, &st) != nil || st.ThrottledUntil == nil {
+		return time.Time{}, false
+	}
+	return *st.ThrottledUntil, true
 }
 
 // mutateState runs a read-modify-write compare-and-swap loop against

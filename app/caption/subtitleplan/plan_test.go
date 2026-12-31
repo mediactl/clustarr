@@ -130,6 +130,50 @@ func TestADownloadedSubtitleKeepsItsItem(t *testing.T) {
 	assert.Equal(t, catalogv1alpha1.SubtitlesPhaseSatisfied, again.Block.Phase)
 }
 
+// Two languages of one file are fetched together, and the worker writes a
+// sidecar before it answers: the pass the first answer wakes lists both files
+// while the second record still reads requested. The second item waits for
+// its answer instead of being withdrawn (the e2e suite on kind, 2026-12-31:
+// both sidecars on disk, the status with one).
+func TestASidecarBesideAnOutstandingRequestWaitsForItsAnswer(t *testing.T) {
+	in, _ := answeredDownload(t)
+	in.Profiles[0].Spec.Languages = append(in.Profiles[0].Spec.Languages, subtitlev1alpha1.LanguageItem{Key: "es", Language: "es"})
+	es := *in.File.Status.Subtitles.Items[0].DeepCopy()
+	es.LangKey = "es"
+	in.File.Status.Subtitles.Items = append(in.File.Status.Subtitles.Items, es)
+	answered := in.Records["en"]
+	answered.Record.Name, answered.Record.SubtitleID = "Inception (2010).es.srt", "sub-2"
+	asked := answered
+	asked.Record.State, asked.Record.Verdict, asked.Record.AnsweredAt, asked.Record.Name = records.StateRequested, "", nil, ""
+	in.Records["es"] = asked
+	in.Queued = map[string]bool{"es": true}
+	in.Listing.Names = append(in.Listing.Names, "Inception (2010).es.srt")
+
+	d := Plan(in, func(int64) int64 { return 8 })
+	assert.Empty(t, d.Withdraws, "the worker has written it and is about to answer")
+	require.Len(t, d.Block.Items, 2)
+	assert.Equal(t, catalogv1alpha1.SubtitlesPhaseSearching, d.Block.Phase)
+
+	next := func(rec subtitlestore.Entry) Decision {
+		n, f := in, *in.File
+		f.Status.Subtitles, f.Status.Sidecars = d.Block.DeepCopy(), d.Sidecars
+		n.File, n.Records = &f, map[string]subtitlestore.Entry{"en": in.Records["en"], "es": rec}
+		return Plan(n, func(int64) int64 { return 9 })
+	}
+	got := next(answered)
+	require.Len(t, got.Block.Items, 2)
+	assert.Equal(t, "Inception (2010).es.srt", got.Block.Items[1].Name)
+	assert.Equal(t, catalogv1alpha1.SubtitlesPhaseSatisfied, got.Block.Phase)
+
+	// A person's own sidecar: the worker keeps it, and the item goes.
+	kept := answered
+	kept.Record.Verdict, kept.Record.Name = schema.SubtitleVerdictKept, ""
+	got = next(kept)
+	require.Len(t, got.Block.Items, 1)
+	assert.Equal(t, "en", got.Block.Items[0].LangKey)
+	assert.Equal(t, catalogv1alpha1.SubtitlesPhaseSatisfied, got.Block.Phase)
+}
+
 // A language the profile no longer wants and that never downloaded is still
 // dropped -- an answer that found nothing keeps nothing alive.
 func TestAnAnsweredMissIsStillDroppedOnceUnwanted(t *testing.T) {
