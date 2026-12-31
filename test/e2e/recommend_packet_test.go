@@ -21,15 +21,9 @@ package e2e
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
-	"errors"
-	"fmt"
 	"net/http"
-	"path"
 	"slices"
-	"strings"
 	"testing"
 	"time"
 
@@ -39,17 +33,12 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	catalogv1alpha1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
-	"github.com/mediactl/clustarr/pkg/busconn"
 	"github.com/mediactl/clustarr/pkg/events"
-	"github.com/mediactl/clustarr/pkg/events/s3blobs"
-	"github.com/mediactl/clustarr/pkg/plex/sharing/sharingtest"
-	"github.com/mediactl/clustarr/pkg/plexpush"
 	"github.com/mediactl/clustarr/pkg/recommend"
 	"github.com/mediactl/clustarr/pkg/recommend/list"
 	"github.com/mediactl/clustarr/pkg/recommend/packet"
-	"github.com/mediactl/clustarr/pkg/recommend/train"
 	llmstub "github.com/mediactl/clustarr/test/fixtures/llm/stub"
-	plexstub "github.com/mediactl/clustarr/test/fixtures/plex/stub"
+	"github.com/mediactl/clustarr/test/fixtures/taste"
 	"github.com/mediactl/clustarr/test/fixtures/tmdbstub"
 )
 
@@ -60,119 +49,51 @@ import (
 const (
 	recPacketGroup   = 16
 	recPacketWatched = 6
+	// recPacketCrowd is how many of each family the public likes together.
+	recPacketCrowd = 11
 )
 
 func TestRecommendPacketMovesNoTitlePastTheLimit(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 40*time.Minute)
 	defer cancel()
-	requireFixtureService(ctx, t, "plex-stub")
-	requireFixtureService(ctx, t, "llm-stub")
-
-	plexURL, stopPlex := portForwardService(ctx, t, "plex-stub", 80)
-	defer stopPlex()
+	// A person of the scenario's own: a packet is asked for once in thirty
+	// minutes a person, and the owner may have had one.
+	asker := enginePerson{Account: 7301, Name: "e2e-engine-asker"}
+	s := newEngineScenario(ctx, t, "e2e-recommend-packet", asker)
 	llmURL, stopLLM := portForwardService(ctx, t, "llm-stub", 80)
-	defer stopLLM()
-	natsBase, stopNATS := portForwardService(ctx, t, "nats", 4222)
-	defer stopNATS()
-	s3URL, stopS3 := portForwardService(ctx, t, "seaweedfs-s3", 8333)
-	defer stopS3()
-	t.Setenv(s3blobs.EnvEndpoint, s3URL)
-	bus, nc, err := busconn.Connect(strings.Replace(natsBase, "http://", "nats://", 1), "e2e-recommend-packet")
-	require.NoError(t, err)
-	defer nc.Close()
-	defer func() { _ = bus.Close() }()
-
-	sweepRecommendLeftovers(ctx, t)
-	sweepPersonalLeftovers(ctx, t)
-	stubDo(ctx, t, http.MethodPut, plexURL+"/_stub/users", []sharingtest.User{}, nil)
-	stubDo(ctx, t, http.MethodPut, plexURL+"/_stub/activity", plexpush.ActivityPage{}, nil)
+	t.Cleanup(stopLLM)
 	stubDo(ctx, t, http.MethodDelete, llmURL+"/_stub/requests", nil, nil)
-	t.Cleanup(func() {
-		c, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-		defer cancel()
-		_ = stubTry(c, http.MethodPut, plexURL+"/_stub/activity", plexpush.ActivityPage{}, nil)
-	})
+	bus, lists := s.bus, s.lists
 
-	lists := bus.KV(events.BucketRecommendLists)
-	forget := func() {
-		for _, key := range []string{packet.Key(recOwnerAccount, "Movies"), list.Key(recOwnerAccount, "Movies")} {
-			if err := lists.Delete(ctx, key); err != nil && !errors.Is(err, events.ErrKeyNotFound) {
-				require.NoError(t, err)
-			}
-		}
-	}
-	forget()
-	// The library's model and the manager's record of having asked for it
-	// (app/recommend/controller's key), so that it is asked for again.
-	sum := sha256.Sum256([]byte("Movies"))
-	sig := bus.KV(events.BucketRecommendSignals)
-	if err := sig.Delete(ctx, "due.model."+hex.EncodeToString(sum[:8])); err != nil && !errors.Is(err, events.ErrKeyNotFound) {
-		require.NoError(t, err)
-	}
-	store := bus.ObjectStore(events.BucketRecommendModels)
-	if err := store.Delete(ctx, train.ModelObject("Movies")); err != nil && !errors.Is(err, events.ErrObjectNotFound) {
-		require.NoError(t, err)
-	}
-
-	// ---- the library ----
+	// ---- the library, and a public that likes the first films of either family together ----
 	var ids []int64
 	for i := range int64(recPacketGroup) {
 		ids = append(ids, tmdbstub.FamilyFirst+i, tmdbstub.FamilyFirst+tmdbstub.FamilySize+i)
 	}
-	rf := newRootFolder(ctx, t, "e2e-rec-packet-rf", catalogv1alpha1.RootFolderKindMovie, "movies")
-	root := rf.Spec.Path
-	for _, id := range ids {
-		title, year := tmdbstub.FamilyTitle(id), tmdbstub.FamilyYear(id)
-		folder := fmt.Sprintf("%s (%d) {tmdb-%d}", title, year, id)
-		file := fmt.Sprintf("%s.%d.1080p.BluRay.x264-GROUP.mkv", strings.ReplaceAll(title, " ", "."), year)
-		plantMedia(t, hostPath(path.Join(root, folder, file)))
-	}
-	require.Empty(t, runScan(ctx, t, rf, catalogv1alpha1.ScanModeFull).Status.Unmatched)
-	for _, mf := range waitForMediaFileCount(ctx, t, root, len(ids)) {
-		m := requireMovie(ctx, t, mf.Spec.MediaRef.Name)
-		cleanupUnlessFailed(t, func() { deleteMovieAndWait(t, &m) })
-	}
+	s.library(ctx, t, "e2e-rec-packet-rf", ids)
+	crowd, others := ids[:2*recPacketCrowd], ids[2*recPacketCrowd:]
+	s.crowdModel(ctx, t, ids,
+		taste.Group{People: 900, Films: taste.Liked(0.9, crowd...)},
+		taste.Group{People: 600, Films: taste.Liked(0.9, others...)})
 
-	// ---- the owner, who played and rated six ----
-	sharing := &catalogv1alpha1.PlexSharing{ObjectMeta: metav1.ObjectMeta{Name: uniqueName("e2e-rec-packet-sharing"), Namespace: Namespace}}
-	require.NoError(t, k8sClient.Create(ctx, sharing))
-	cleanupUnlessFailed(t, func() { _ = k8sClient.Delete(context.Background(), sharing) })
-	var page plexpush.ActivityPage
-	now := time.Now()
-	for i, id := range ids[:recPacketWatched] {
-		at := now.Add(-time.Duration(24*(recPacketWatched-i)) * time.Hour).Unix()
-		ten := 10.0
-		page.Views = append(page.Views, plexpush.ActivityView{
-			ID: int64(i + 1), Account: recOwnerAccount, GUID: plexstub.MovieGUID(id), Type: plexpush.ActivityTypeMovie,
-			Season: -1, Episode: -1, ViewedAt: at,
-		})
-		page.Settings = append(page.Settings, plexpush.ActivitySetting{
-			Account: recOwnerAccount, GUID: plexstub.MovieGUID(id), Type: plexpush.ActivityTypeMovie, Season: -1, Episode: -1,
-			Rating: &ten, RatedAt: at, Duration: 6_000_000, ViewCount: 1, LastViewedAt: at, ChangedAt: at,
-		})
-	}
-	stubDo(ctx, t, http.MethodPut, plexURL+"/_stub/activity", page, nil)
-
-	waitFor(t, ctx, 12*time.Minute, "the library has a model", func(ctx context.Context) (bool, error) {
-		_, body, err := store.Get(ctx, train.ModelObject("Movies"))
-		if err != nil {
-			return false, nil //nolint:nilerr // keep polling
-		}
-		return true, body.Close()
-	})
+	// ---- the person, who played and rated six the public ties to the rest:
+	// only a list the crowd speaks in orders a collection, and only such a
+	// list is made a packet of ----
+	s.invite(ctx, t)
+	s.liked(ctx, t, asker.Account, crowd[:recPacketWatched]...)
+	s.waitSignals(ctx, t, asker.Account, crowd[:recPacketWatched]...)
 
 	pc := &catalogv1alpha1.PlexCollection{
 		ObjectMeta: metav1.ObjectMeta{Name: uniqueName("e2e-rec-packet"), Namespace: Namespace},
 		Spec: catalogv1alpha1.PlexCollectionSpec{
-			Library: "Movies", ItemType: catalogv1alpha1.PlexItemMovie, Title: "Recommended for the owner",
-			Recommended: &catalogv1alpha1.PlexRecommended{Limit: 20, Rows: 3},
+			Library: engineLibrary, ItemType: catalogv1alpha1.PlexItemMovie, Title: "Recommended for " + asker.Name,
+			Recommended: &catalogv1alpha1.PlexRecommended{Limit: 20, Rows: 3, Users: []string{asker.Name}},
 		},
 	}
-	require.NoError(t, k8sClient.Create(ctx, pc))
-	cleanupUnlessFailed(t, func() { _ = k8sClient.Delete(context.Background(), pc) })
+	s.declare(ctx, t, pc)
 
 	listOf := func(ctx context.Context) (list.Record, bool) {
-		rec, ok, err := list.Read(ctx, lists, recOwnerAccount, "Movies")
+		rec, ok, err := list.Read(ctx, lists, asker.Account, engineLibrary)
 		return rec, err == nil && ok && rec.Model != ""
 	}
 	picksOf := func(ctx context.Context) (recommend.Picks, bool) {
@@ -203,7 +124,7 @@ func TestRecommendPacketMovesNoTitlePastTheLimit(t *testing.T) {
 	var rec list.Record
 	var answer packet.Answer
 	waitFor(t, ctx, 8*time.Minute, "the picks stand as the answer orders them", func(ctx context.Context) (bool, error) {
-		a, ok, err := packet.Read(ctx, lists, recOwnerAccount, "Movies")
+		a, ok, err := packet.Read(ctx, lists, asker.Account, engineLibrary)
 		if err != nil || !ok || a.Digest == "" {
 			return false, nil //nolint:nilerr // keep polling
 		}
@@ -211,7 +132,7 @@ func TestRecommendPacketMovesNoTitlePastTheLimit(t *testing.T) {
 		p, pok := picksOf(ctx)
 		answer, rec, picks = a, l, p
 		return lok && pok && slices.ContainsFunc(p.Picks, func(pk recommend.Pick) bool { return pk.Source == "turn" }), nil
-	})
+	}, describeRecommended(ctx, bus, client.ObjectKeyFromObject(pc), llmURL))
 	ordered, _ := packet.Apply(rec.Entries, answer.Titles, func(id string) string {
 		kind, tmdb, ok := recommend.ParseTitleID(id)
 		if !ok {
@@ -244,14 +165,14 @@ func TestRecommendPacketMovesNoTitlePastTheLimit(t *testing.T) {
 	// ---- a broken reply ----
 	// The collection now names a model the stub answers badly; the standing
 	// answer goes, so that the thirty minutes do not hold the next ask.
-	require.NoError(t, lists.Delete(ctx, packet.Key(recOwnerAccount, "Movies")))
+	require.NoError(t, lists.Delete(ctx, packet.Key(asker.Account, engineLibrary)))
 	var live catalogv1alpha1.PlexCollection
 	require.NoError(t, k8sClient.Get(ctx, client.ObjectKeyFromObject(pc), &live))
 	patch := client.MergeFrom(live.DeepCopy())
 	live.Spec.Recommended.Model = llmstub.BrokenModel
 	require.NoError(t, k8sClient.Patch(ctx, &live, patch))
 	waitFor(t, ctx, 8*time.Minute, "the broken model was asked and the engine's order stands", func(ctx context.Context) (bool, error) {
-		a, ok, err := packet.Read(ctx, lists, recOwnerAccount, "Movies")
+		a, ok, err := packet.Read(ctx, lists, asker.Account, engineLibrary)
 		if err != nil || !ok || a.Asked.IsZero() {
 			return false, nil //nolint:nilerr // keep polling
 		}
