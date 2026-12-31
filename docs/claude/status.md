@@ -1581,6 +1581,12 @@ The import agent runs up to three replicas when downloads wait, and each
 watched on tokens of its own (429 again, 15:22Z): since revision 920,
 sha-f82c810 of the same branch, one watches at a time
 (`importlist.Worker.claimWatch`, a claim in `clustarr-importlist`).
+A film put on a managed member's watchlist was in the list's synced status 17 s
+later (talos, 16:06:54Z to 16:07:11Z). The same day the import agent was
+OOM-killed at 390Mi five times: a 4K probe holds ~115 MiB of C heap and nothing
+capped how many ran. sha-0335903 (same branch) probes one video and two audio
+files at a time (`pkg/mediainfo/native`, `enter`); four at once went from 500 to
+170 MiB, measured on a workstation.
 **Proven:** unit tests (seven faults each failing one), the worker's and the
 agent's envtest suites, and the built `Watch` against the real Plex: the owner
 and four managed members, one profile switch each, then 304s only. **Not
@@ -2737,6 +2743,14 @@ the kind has `slots`, `threads`, `gpuLayers`, `cpuExpertLayers`,
 - **Next, on the owner's word**: a recommender turn against the Model
   beside llama-swap; an embedding Model for ADR-0034's phase 2b; then the
   holds (§5.4).
+
+**A Model wakes and sleeps by itself (2026-12-31; model host design §16).**
+`mode: Auto`, now the default, follows holds that callers take with
+`pkg/inference/hold`: a hold wakes the model, and it sleeps `sleepAfter`
+(5 min) after the last ended. The mechanism only: no agent takes a hold
+yet, so an Auto model stays asleep. The recommend and import agents, the
+due pass and `wakeAhead` are next. Not on kind or talos; the CRD is applied
+by hand before the manager that reads it.
 
 
 **The recommendation engine, designed and measured, not built (2026-12-30
