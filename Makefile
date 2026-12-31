@@ -165,7 +165,7 @@ proto: ## Regenerate pkg/data/pb from proto/ (needs protoc on PATH).
 # ui/static: a script not built again ships as it was
 # (ui TestTheBundleIsBuiltFromItsSources). `css` and `js` are its other names.
 .PHONY: assets css js
-assets: ## Build ui/static/app.css and ui/static/js/app.js, minified (go generate ./ui: Tailwind and esbuild as Go tools).
+assets: ## Build ui/static/app.css and ui/static/js/app.js with its source map, minified (go generate ./ui: Tailwind and esbuild as Go tools).
 	go generate ./ui
 css js: assets
 

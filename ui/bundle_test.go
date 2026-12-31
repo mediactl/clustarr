@@ -18,6 +18,7 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 package ui_test
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -81,7 +82,7 @@ func requireLoaded(t *testing.T, page, name string) int {
 // source passing: the binary holds the bundle alone.
 func TestTheBundleIsBuiltFromItsSources(t *testing.T) {
 	gen := scriptSource(t, filepath.Join("..", "ui.go"))
-	const line = "//go:generate go tool esbuild --minify --bundle static/input.js --outfile=static/js/app.js\n"
+	const line = "//go:generate go tool esbuild --minify --bundle --sourcemap static/input.js --outfile=static/js/app.js\n"
 	require.Contains(t, gen, line, "the line this test runs is ui.go's")
 
 	cmd := exec.CommandContext(t.Context(), "go", "tool", "esbuild", "--minify", "--bundle", "static/input.js", "--log-level=error")
@@ -90,10 +91,66 @@ func TestTheBundleIsBuiltFromItsSources(t *testing.T) {
 	built, err := cmd.Output()
 	require.NoError(t, err, stderr.String())
 	require.NotEmpty(t, built)
+	// The script is the same bytes with or without a map; ui.go's line adds
+	// the one that names it (esbuild writes a map only beside a file).
+	built = append(built, []byte(bundleMapLine)...)
 	committed := scriptSource(t, "js/app.js")
 	if string(built) != committed {
 		t.Fatalf("ui/static/js/app.js (%d bytes) is not what its sources build (%d bytes): run `make assets` and commit it with them", len(committed), len(built))
 	}
+}
+
+// bundleMapLine is the bundle's last line, by which developer tools find
+// its source map.
+const bundleMapLine = "//# sourceMappingURL=app.js.map\n"
+
+// TestTheBundlesSourceMapIsItsSources (owner, 2026-12-31: "Should include
+// Tree shaking, minification, and source maps"): the committed map holds
+// every script input.js imports as it stands now, so a script edited and
+// not built again fails here too; the bundle's last line names the map; and
+// the map is served for developer tools alone -- never cached, in no
+// worker's install list and no part of the build's name, so the app fetches
+// 1.3 MB less than it would and a roll's bundle never meets the last one's
+// map.
+func TestTheBundlesSourceMapIsItsSources(t *testing.T) {
+	require.True(t, strings.HasSuffix(scriptSource(t, "js/app.js"), bundleMapLine), "the bundle names its map")
+
+	var m struct {
+		Version        int      `json:"version"`
+		Sources        []string `json:"sources"`
+		SourcesContent []string `json:"sourcesContent"`
+		Mappings       string   `json:"mappings"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(scriptSource(t, "js/app.js.map")), &m))
+	require.Equal(t, 3, m.Version)
+	require.NotEmpty(t, m.Mappings)
+	require.Len(t, m.SourcesContent, len(m.Sources))
+	held := map[string]string{}
+	for i, src := range m.Sources {
+		// A source is named from the map's own directory, static/js.
+		held[strings.TrimPrefix(src, "../")] = m.SourcesContent[i]
+	}
+	for _, name := range bundleOrder(t) {
+		content, ok := held[name]
+		require.True(t, ok, "the map holds %s", name)
+		if content != scriptSource(t, name) {
+			t.Fatalf("ui/static/js/app.js.map holds another %s than the tree's: run `make assets` and commit it with its sources", name)
+		}
+	}
+
+	h := ui.NewServer(t.Context(), withServiceWorker(emptyLibraryOpts(t))).Handler()
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/static/js/app.js.map", nil))
+	require.Equal(t, http.StatusOK, rec.Code)
+	require.Equal(t, "no-cache", rec.Header().Get("Cache-Control"))
+	require.Equal(t, "application/json", rec.Header().Get("Content-Type"))
+	require.JSONEq(t, scriptSource(t, "js/app.js.map"), rec.Body.String())
+
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/sw.js", nil))
+	require.Equal(t, http.StatusOK, rec.Code)
+	require.NotContains(t, rec.Body.String(), "app.js.map", "no worker fetches a map at install")
+	require.Contains(t, rec.Body.String(), "/static/js/app.js?v=", "and it still fetches the bundle")
 }
 
 // TestThePageLoadsTheBundleAndNoSourceIsServed: every script under static/

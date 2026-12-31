@@ -23,4 +23,4 @@ package ui
 // imports: build inputs, neither embedded nor served (static.go).
 //
 //go:generate go tool tailwindcss --input static/input.css --output static/app.css --minify
-//go:generate go tool esbuild --minify --bundle static/input.js --outfile=static/js/app.js
+//go:generate go tool esbuild --minify --bundle --sourcemap static/input.js --outfile=static/js/app.js

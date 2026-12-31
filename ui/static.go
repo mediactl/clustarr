@@ -25,6 +25,7 @@ import (
 	"mime"
 	"net/http"
 	"sort"
+	"strings"
 
 	"github.com/mediactl/clustarr/pkg/version"
 )
@@ -51,16 +52,24 @@ import (
 // deliberately not embedded or served (2026-12-31): they are build-time
 // inputs, and a page that named one would run it beside the bundle's copy.
 // The service worker fetches every embedded file at install (sw.go), so a
-// file no page asks for is not embedded.
+// file no page asks for is not embedded -- but the bundle's source map
+// (static/js/app.js.map, esbuild --sourcemap; owner, 2026-12-31: "Should
+// include Tree shaking, minification, and source maps"), which only a
+// browser's developer tools ask for, by the bundle's last line: it has no
+// digest, so no worker fetches it and it names no build (sourceMap).
 //
-//go:embed static/app.css static/js/*.js static/fonts/*.woff2 static/providers/*.svg static/logo.svg static/favicon.svg static/favicon-32.png static/apple-touch-icon.png static/icons/*.png
+//go:embed static/app.css static/js/*.js static/js/*.js.map static/fonts/*.woff2 static/providers/*.svg static/logo.svg static/favicon.svg static/favicon-32.png static/apple-touch-icon.png static/icons/*.png
 var staticFiles embed.FS
 
 // The distroless image has no /etc/mime.types, so Go's table would serve a
-// woff2 as application/octet-stream and a strict browser would refuse it.
+// woff2 as application/octet-stream and a strict browser would refuse it,
+// and a source map as text/plain.
 func init() {
 	if err := mime.AddExtensionType(".woff2", "font/woff2"); err != nil {
 		panic("ui: register woff2 media type: " + err.Error())
+	}
+	if err := mime.AddExtensionType(".map", "application/json"); err != nil {
+		panic("ui: register the source map media type: " + err.Error())
 	}
 }
 
@@ -102,7 +111,7 @@ func digestStatic() (map[string]string, string) {
 	}
 	digests := map[string]string{}
 	err = fs.WalkDir(sub, ".", func(path string, d fs.DirEntry, err error) error {
-		if err != nil || d.IsDir() {
+		if err != nil || d.IsDir() || sourceMap(path) {
 			return err
 		}
 		b, err := fs.ReadFile(sub, path)
@@ -123,6 +132,16 @@ func digestStatic() (map[string]string, string) {
 		named[name] = digest
 	}
 	return digests, buildID(named, version.String())
+}
+
+// sourceMap is whether a static path is a script's source map: served, and
+// neither digested, precached nor part of the build's name. A map is the
+// bundle's sources whole, comments and all, about four times the bundle:
+// nothing fetches one but developer tools, and it is always asked for by its
+// bare path, so it is answered [staticMismatch] (no-cache) and a roll's new
+// bundle never meets the last one's map.
+func sourceMap(path string) bool {
+	return strings.HasSuffix(path, ".map")
 }
 
 func digestOf(b []byte) string {
@@ -169,6 +188,9 @@ func staticHandler() http.Handler {
 			if v == staticDigests[r.URL.Path] {
 				cc = staticImmutable
 			}
+		}
+		if sourceMap(r.URL.Path) {
+			cc = staticMismatch
 		}
 		w.Header().Set("Cache-Control", cc)
 		fileServer.ServeHTTP(w, r)
