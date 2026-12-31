@@ -178,6 +178,15 @@ func TestDownloadUsenetNoInfoHashWithCrossServerFailover(t *testing.T) {
 	require.NotNil(t, mf.Spec.ImportedFrom)
 	require.Equal(t, commonv1.ProtocolUsenet, mf.Spec.ImportedFrom.Protocol)
 	require.Empty(t, mf.Spec.ImportedFrom.InfoHash)
+
+	// The engine counted the bytes it read (scenario 15's download rate): its
+	// own series, gone with it, so it is read here and not in
+	// zzz_observability_test.go.
+	engine := "pod/" + dc.Name + "-engine-0"
+	waitFor(t, ctx, time.Minute, "clustarr_download_bytes_total above zero on "+engine, func(ctx context.Context) (bool, error) {
+		sum, _ := metricSum(fetchMetrics(ctx, t, engine), "clustarr_download_bytes_total")
+		return sum > 0, nil
+	}, func() string { return "the engine reports no downloaded bytes" })
 }
 
 // TestDownloadBlocklistThenRedownload is scenario 3: a failed grab is

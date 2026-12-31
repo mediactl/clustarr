@@ -127,7 +127,7 @@ func TestCardigannIndexerLoginSearchFacadeAndProxy(t *testing.T) {
 	defer cancel()
 	requireFixtureService(ctx, t, fixtureCardigannStubService)
 	requireFixtureService(ctx, t, fixtureHTTPProxyStubService)
-	requireFixtureService(ctx, t, "index")
+	requireFixtureService(ctx, t, "agent-index")
 
 	// --- The IndexerDefinition: test/data/cardigann/login-form.yml's own
 	// text, verbatim -- the single source of truth
@@ -223,7 +223,7 @@ func TestCardigannIndexerLoginSearchFacadeAndProxy(t *testing.T) {
 
 	t.Run("results and grab through the Torznab facade", func(t *testing.T) {
 		apikey := readFacadeAPIKey(ctx, t)
-		facadeBase, _ := portForwardService(ctx, t, "index", 8080)
+		facadeBase, _ := portForwardService(ctx, t, "agent-index", 8080)
 		httpClient := &http.Client{Timeout: 30 * time.Second}
 
 		searchURL := facadeBase + "/" + idx.Name + "/api?" + url.Values{

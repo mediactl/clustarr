@@ -673,8 +673,8 @@ func indexStartupGraceEndsAt(t *testing.T) time.Time {
 	defer cancel()
 
 	var dep appsv1.Deployment
-	require.NoError(t, k8sClient.Get(ctx, client.ObjectKey{Namespace: Namespace, Name: "index"}, &dep),
-		"the index Deployment must exist; TestMain's gate should already have refused otherwise")
+	require.NoError(t, k8sClient.Get(ctx, client.ObjectKey{Namespace: Namespace, Name: "agent-index"}, &dep),
+		"the agent-index Deployment must exist; TestMain's gate should already have refused otherwise")
 
 	const graceEnv = "CLUSTARR_INDEXER_STARTUP_GRACE"
 	declared := false
@@ -695,7 +695,7 @@ func indexStartupGraceEndsAt(t *testing.T) time.Time {
 	var pods corev1.PodList
 	require.NoError(t, k8sClient.List(ctx, &pods,
 		client.InNamespace(Namespace),
-		client.MatchingLabels{"app.kubernetes.io/component": "index"}))
+		client.MatchingLabels{"app.kubernetes.io/component": "agent-index"}))
 	var newest time.Time
 	for i := range pods.Items {
 		p := &pods.Items[i]

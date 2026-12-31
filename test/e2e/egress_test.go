@@ -51,6 +51,10 @@ var egressInternet = []string{"1.1.1.1:443", "8.8.8.8:443"}
 //
 // It cannot tell an enforced policy from a host with no Internet at all;
 // on such a host it passes for the weaker reason, which is the same verdict.
+//
+// The probe is run again when it fails: kindnet applies a policy to a new pod
+// about a second after it starts, and a first probe reached 1.1.1.1 in that
+// second (2026-12-31). A policy no one enforces fails every run.
 func TestTheClusterReachesNoInternet(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
@@ -66,7 +70,7 @@ func TestTheClusterReachesNoInternet(t *testing.T) {
 			Labels: map[string]string{PartOfLabel: PartOfValue, "app.kubernetes.io/component": "e2e-egress-probe"},
 		},
 		Spec: corev1.PodSpec{
-			RestartPolicy: corev1.RestartPolicyNever,
+			RestartPolicy: corev1.RestartPolicyOnFailure,
 			SecurityContext: &corev1.PodSecurityContext{
 				RunAsNonRoot:   new(true),
 				SeccompProfile: &corev1.SeccompProfile{Type: corev1.SeccompProfileTypeRuntimeDefault},
@@ -100,7 +104,10 @@ func TestTheClusterReachesNoInternet(t *testing.T) {
 			return false, nil
 		}
 		return live.Status.Phase == corev1.PodSucceeded || live.Status.Phase == corev1.PodFailed, nil
-	}, func() string { return fmt.Sprintf("pod %s phase=%s", pod.Name, live.Status.Phase) })
+	}, func() string {
+		return fmt.Sprintf("a pod in %s reaches the Internet, or cannot reach a stub: pod %s phase=%s\n%s",
+			Namespace, pod.Name, live.Status.Phase, terminationMessage(&live))
+	})
 	require.Equalf(t, corev1.PodSucceeded, live.Status.Phase,
 		"a pod in %s reached the Internet, or could not reach a stub:\n%s", Namespace, terminationMessage(&live))
 }
@@ -115,11 +122,16 @@ func fixturesImage(ctx context.Context, t *testing.T) string {
 	return d.Spec.Template.Spec.Containers[0].Image
 }
 
-// terminationMessage is a finished pod's containers' termination messages.
+// terminationMessage is a pod's containers' termination messages: the last
+// run's of a container that runs again.
 func terminationMessage(p *corev1.Pod) string {
 	var out []string
 	for _, cs := range p.Status.ContainerStatuses {
-		if term := cs.State.Terminated; term != nil {
+		term := cs.State.Terminated
+		if term == nil {
+			term = cs.LastTerminationState.Terminated
+		}
+		if term != nil {
 			out = append(out, fmt.Sprintf("%s exit %d: %s", cs.Name, term.ExitCode, term.Message))
 		}
 	}

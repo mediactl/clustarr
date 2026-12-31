@@ -39,7 +39,7 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 // Prometheus's client_golang only emits a MetricVec's HELP/TYPE lines
 // (and the metric family at all) once at least one label combination has
 // actually been observed, so `clustarr_transcode_speed_ratio` in
-// particular will never appear at transcode's /metrics without a REAL
+// particular will never appear at the manager's /metrics without a REAL
 // TranscodeJob having Succeeded first (transcode_test.go's own
 // TestTranscodeMediaFileThroughTranscodeJob and
 // TestDownloadScenario1TranscodeLeg both do this already). Naming this
@@ -188,28 +188,21 @@ func TestObservabilityMetricsNonZero(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), scenarioTimeout)
 	defer cancel()
 
-	// download rate: clustarr_download_bytes_total, incremented by every
-	// completed torrent/usenet transfer in this suite's earlier scenarios
-	// (download_test.go, import_test.go, transcode_test.go, subtitle_test.go
-	// all complete at least one).
-	grabBody := fetchMetrics(ctx, t, "grab")
-	downloadBytes, downloadSeries := metricSum(grabBody, "clustarr_download_bytes_total")
-	require.Greaterf(t, downloadSeries, 0,
-		"clustarr_download_bytes_total has no series in grab's /metrics -- no completed transfer was "+
-			"observed by this point in the suite run (see this file's own package doc comment on ordering)")
-	require.Greaterf(t, downloadBytes, 0.0, "clustarr_download_bytes_total summed to 0 across %d series", downloadSeries)
+	// The download rate, clustarr_download_bytes_total, is an engine's own
+	// series and an engine goes with its DownloadClient, so the usenet
+	// scenario reads it while its engine stands (download_test.go).
 
 	// transcode fps: the catalogue names no literal "fps" series (checked
 	// against pkg/obs/metrics/domain.go directly, not assumed); this
 	// project's closest documented signal for encode throughput is
 	// clustarr_transcode_speed_ratio (docs/observability.md: "Below 1.0 on
 	// tier=gpu means the encode is slower than real time"), produced by
-	// app/transcode/worker's progress reporting (FPSMilli feeds the ratio, not
-	// a standalone counter) once a TranscodeJob Succeeds.
-	transcodeBody := fetchMetrics(ctx, t, "transcode")
-	_, speedSeries := metricSum(transcodeBody, "clustarr_transcode_speed_ratio")
+	// the manager's remediation loop (app/remediation/transcode), of the
+	// runtime over the wall time, once a TranscodeJob Succeeds.
+	managerBody := fetchMetrics(ctx, t, "manager")
+	_, speedSeries := metricSum(managerBody, "clustarr_transcode_speed_ratio")
 	require.Greaterf(t, speedSeries, 0,
-		"clustarr_transcode_speed_ratio has no series in transcode's /metrics -- no TranscodeJob had "+
+		"clustarr_transcode_speed_ratio has no series in the manager's /metrics -- no TranscodeJob had "+
 			"Succeeded by this point (transcode_test.go's TestTranscodeMediaFileThroughTranscodeJob and "+
 			"TestDownloadScenario1TranscodeLeg both produce one)")
 
@@ -218,20 +211,20 @@ func TestObservabilityMetricsNonZero(t *testing.T) {
 	// series" is the meaningful, always-true-once-any-worker-has-run
 	// assertion here, not "> 0" (a fully drained queue at scrape time is
 	// the SYSTEM WORKING, not a fixture gap).
-	importWorkerBody := fetchMetrics(ctx, t, "import-worker")
-	_, pendingSeries := metricSum(importWorkerBody, "clustarr_work_queue_pending")
+	importBody := fetchMetrics(ctx, t, "agent-import")
+	_, pendingSeries := metricSum(importBody, "clustarr_work_queue_pending")
 	require.Greaterf(t, pendingSeries, 0,
-		"clustarr_work_queue_pending has no series in import-worker's /metrics -- no consumer has "+
+		"clustarr_work_queue_pending has no series in agent-import's /metrics -- no consumer has "+
 			"polled at all, which points at the worker never having run rather than an empty queue")
 
 	// indexer duration: clustarr_indexer_query_duration_seconds, recorded
 	// by every caps probe (app/indexer/controller/indexer) as well as every
 	// real search -- indexer_test.go's scenario 17 test and the caps probe
 	// every Indexer gets on creation both produce this.
-	indexBody := fetchMetrics(ctx, t, "index")
+	indexBody := fetchMetrics(ctx, t, "agent-index")
 	_, durationSeries := metricSum(indexBody, "clustarr_indexer_query_duration_seconds_count")
 	require.Greaterf(t, durationSeries, 0,
-		"clustarr_indexer_query_duration_seconds has no series in index's /metrics -- no indexer query "+
+		"clustarr_indexer_query_duration_seconds has no series in agent-index's /metrics -- no indexer query "+
 			"(a caps probe or a real search) was observed by this point in the suite run")
 }
 
@@ -263,18 +256,18 @@ func TestObservabilityReadinessFlipsWithNATS(t *testing.T) {
 	}
 	t.Cleanup(func() {
 		scale("1")
-		waitReadyz(context.Background(), t, "catalog", true, 3*time.Minute)
+		waitReadyz(context.Background(), t, "agent-catalog", true, 3*time.Minute)
 	})
 
-	before := readyzStatus(ctx, t, "catalog")
-	require.Truef(t, before, "catalog's /readyz must be 200 before this test scales NATS down, "+
+	before := readyzStatus(ctx, t, "agent-catalog")
+	require.Truef(t, before, "agent-catalog's /readyz must be 200 before this test scales NATS down, "+
 		"or a flip back to ready afterwards proves nothing")
 
 	scale("0")
-	waitReadyz(ctx, t, "catalog", false, 3*time.Minute)
+	waitReadyz(ctx, t, "agent-catalog", false, 3*time.Minute)
 
 	scale("1")
-	waitReadyz(ctx, t, "catalog", true, 3*time.Minute)
+	waitReadyz(ctx, t, "agent-catalog", true, 3*time.Minute)
 }
 
 // readyzStatus reports whether svcName's /readyz currently answers 200.

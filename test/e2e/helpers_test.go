@@ -450,10 +450,14 @@ func portForwardService(ctx context.Context, t *testing.T, name string, remotePo
 		t.Fatalf("portForwardService: kubectl not on PATH: %v", err)
 	}
 
+	target := "svc/" + name
+	if strings.Contains(name, "/") {
+		target = name // a kind of its own: "pod/<name>" for an engine, which has no Service
+	}
 	pfCtx, cancel := context.WithCancel(context.Background())
 	cmd := exec.CommandContext(pfCtx, "kubectl",
 		"--context", KubeContext, "-n", Namespace,
-		"port-forward", "svc/"+name, fmt.Sprintf(":%d", remotePort))
+		"port-forward", target, fmt.Sprintf(":%d", remotePort))
 
 	stdout, err := cmd.StdoutPipe()
 	require.NoError(t, err, "portForwardService: stdout pipe")

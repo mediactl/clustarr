@@ -393,8 +393,10 @@ func TestImportListPlexHomeMembersWatchlists(scenario *testing.T) {
 	scenario.Run("a film the list adds says whose watchlists hold it", func(t *testing.T) {
 		// The four films are this scenario's own. A Movie another scenario's
 		// list left behind (the Plex watchlist's Dune) is not this list's to
-		// name anyone on, and is not counted as added: seen on the rig,
-		// 2026-12-30, as three added of four.
+		// name anyone on: seen on the rig, 2026-12-30, as three added of four.
+		// status.addedCount is the latest sync's, and the watchlist watch may
+		// sync a new list again within seconds, adding nothing (2026-12-31):
+		// what was added is read from the films.
 		films := map[int64][]string{438631: {"Robin", "Sam"}, 346648: {"Robin"}, 354912: {"Sam", "Jo"}, 14160: {"Jo"}}
 		for tmdbID := range films {
 			removeMovieByTmdbID(ctx, t, tmdbID)
@@ -402,7 +404,7 @@ func TestImportListPlexHomeMembersWatchlists(scenario *testing.T) {
 		il := list(t, "e2e9-plexhome-adds", secret(t, "e2e9-plexhome-adds-creds", pins), true)
 		live := waitForImportListSynced(ctx, t, il)
 		require.Empty(t, live.Status.LastError)
-		require.EqualValues(t, 4, live.Status.AddedCount)
+		require.EqualValues(t, 4, live.Status.ItemCount)
 		for tmdbID, want := range films {
 			m := findMovieByTmdbID(ctx, t, tmdbID)
 			require.NotNil(t, m, "no Movie for tmdb %d", tmdbID)

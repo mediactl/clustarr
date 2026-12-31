@@ -361,14 +361,14 @@ func TestADeletedOwnersFinishedEntryStandsAsNoTombstone(t *testing.T) {
 		return func() lifecycle.View {
 			e, _ := blocklisted(nil)
 			e.Phase, e.FailureReason, e.Block = commonv1.DownloadPhaseFailed, reason, nil
-			e.FailedAt = ptr.To(metav1.NewTime(recent))
+			e.FailedAt = new(metav1.NewTime(recent))
 			return view([]catalogv1alpha1.DownloadEntry{e}, removedRecord(e))
 		}
 	}
 	for name, build := range map[string]func() lifecycle.View{
 		"a block inside its quarantine, the search not done": func() lifecycle.View {
 			e, tr := blocklisted(&recent)
-			e.FailedAt = ptr.To(metav1.NewTime(recent))
+			e.FailedAt = new(metav1.NewTime(recent))
 			return view([]catalogv1alpha1.DownloadEntry{e}, tr)
 		},
 		"a refused release": failed(commonv1.DownloadFailureReleaseRefused),
