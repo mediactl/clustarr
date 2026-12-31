@@ -31,6 +31,11 @@ to rank by a description. pgvector is a question of who reads the vectors
 and how many there are, not of any method's score. §14 has the order to
 turn things on in.
 
+**Ruled** (owner, 2026-12-31, on reading this): "Add dense vectors to the
+plan". §14's first item is taken: the card, embedded, is the content
+encoder of a library whose kind has no dataset (the design's §6.3, its
+phase 2b). The rest of §14 is not decided.
+
 ## 1. Who proposed what
 
 | Name here | What it is |
@@ -54,7 +59,7 @@ alone .275 / .268 / .235 / .200.
 | A flat file of each title's strongest positive weights | Sketch A | The crowd unchanged at three and five titles, 1% down at ten, 3% on a long history | Taken (the design's §6.2) |
 | Relative score fusion with a branch for a title with no row | Sketch B | The right structure. At the sketch's weights and on EASE alone, 19% under the crowd at three titles | Taken, at the measured weights (the design's §5.4) |
 | One taste vector: the average of what a person liked | Sketch B | Alone, a third of popularity at three titles. Beside the crowd, within 0.004 of it | Taken, as the content table's sum (§8) |
-| The text card | Sketch C | Beside the crowd, the same as the catalog's facts. Under a vote count with no crowd, 4 to 9% over them | Designed and off: the `cards` encoder (§4) |
+| The text card | Sketch C | Beside the crowd, the same as the catalog's facts. Under a vote count with no crowd, 4 to 9% over them | Taken for a library whose kind has no dataset (owner, 2026-12-31; the design's §6.3) |
 | A theme vector and a people vector | Sketch C | 6 to 18% under the one card. The people card alone ranks its first ten as well as the whole card; the theme card hardly adds to a vote count | Not taken (§4) |
 | A larger embedding model (bge-m3) | Sketches C and D | The same as nomic-embed-text alone; 2% behind it under a vote count; four times the file and the time | Not taken. nomic-embed-text if any (§5) |
 | pgvector: `halfvec`, HNSW, iterative scans | Sketch D | Not timed. Nothing measured needs it at 2,255 titles | Recorded whole (§7.2) |
@@ -609,7 +614,8 @@ multiplier is not added to it: 0.002. No gate.
 
 **Standing.** The join is the design's §5.4. The union by rank is not
 taken. The card's edge with no crowd is the measured case for the `cards`
-encoder on kinds that have no dataset.
+encoder on kinds that have no dataset, and the owner took it on
+2026-12-31.
 
 ## 11. What only a vector does
 
@@ -715,7 +721,8 @@ and F are one number.
 In the order the measurements give. Each stands alone and is the owner's
 to say yes to; the first is needed by all the others.
 
-1. **Dense vectors, kept in the flat object.** `pkg/recommend/content/card`;
+1. **Dense vectors, kept in the flat object. Taken** (owner, 2026-12-31;
+   the design's §6.3 and phase 2b). `pkg/recommend/content/card`;
    an embedding `Model` on the model host (nomic-embed-text, on CPU); the
    `cards` encoder in the train task and the `vectors.<library>` object;
    `agents.recommend.content.encoder: cards`, by library. The content

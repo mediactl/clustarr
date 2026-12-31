@@ -32,6 +32,12 @@ and the reviews put forward, each measured on the library, with what
 turning it on would take. §6.3, §6.4 and §13's item 10 carry its
 conclusions.
 
+Owner, 2026-12-31, asked what to go on with once that record was read:
+"Add dense vectors to the plan". The `cards` encoder is on for a library
+whose kind has no dataset, its vectors kept in a flat object. A film's
+list is as it was, and pgvector is still not used. §6.3 is rewritten for
+it; phase 2b of §10 builds it.
+
 The decision record is ADR-0034. This file is the design it points at. It
 changes the recommender (`2026-12-16-recommender-service-design.md`, called
 "the 12-16 design" below) and leaves the personal collections design
@@ -303,8 +309,8 @@ been scored.
 
 Not goals: a recommender for other software to call; learning from the
 household's own co-occurrence (ten people add nothing to 180,000); a vector
-store or index (§6.4 says what would change that); any new binary, CRD or
-database.
+database or index (§6.4 says what would change that); any new binary, CRD
+or database.
 
 Would make it a failure even if it runs: a list that waits on the model; a
 title the model invented; a person's history leaving the cluster; a new
@@ -587,8 +593,10 @@ public likes.
 3. Second pass: G in a float64 matrix; add lambda; Cholesky and inverse in
    place (gonum's `lapack64.Potrf` and `Potri`); scale to B; keep each
    row's 100 largest positive weights; free it.
-4. The content table (§6.3): every pair's measure in a float32 matrix;
-   keep each row's 100 largest; free it.
+4. The content table (§6.3): under the `cards` encoder, first embed the
+   cards whose digest changed and write the vectors' object. Then every
+   pair's measure in a float32 matrix; keep each row's 100 largest; free
+   it.
 5. Score the held-out people as §2 does, on the rows as kept, at 3, 5 and
    10 titles and 80%, for popularity, each table, the crowd and the join.
 6. **Refuse a bad model**: if the join's nDCG@10 at five titles is not
@@ -655,17 +663,28 @@ weekly; never more than once a day for one library.
 ### 6.3 Content vectors
 
 The content table is made from a measure between two titles. Two encoders
-give one; the table, the file and the score do not know which.
+give one; the table, the file and the score do not know which. One table
+is made by one encoder.
 
-**`facts`, the default.** The pairwise measure the tree already has:
+**Which a library gets** (owner, 2026-12-31: "Add dense vectors to the
+plan"). `agents.recommend.content.encoder` is `auto` by default:
+
+| The library | Encoder | Why |
+| --- | --- | --- |
+| Its kind has a dataset (Movies today) | `facts` | Beside the crowd the two cannot be told apart (§2), and `facts` costs nothing |
+| Its kind has none, and an embeddings endpoint is set (Series and Anime on talos) | `cards` | Under a vote count the card measured 4 to 9% over the facts on films (§2; the vector record's §10) |
+| Its kind has none, and no endpoint is set | `facts` | The chart sets no endpoint, so a fresh install runs no model |
+
+`facts` or `cards` in place of `auto` forces one for every library.
+
+**`facts`.** The pairwise measure the tree already has:
 `pkg/recommend/likeness`, the 12-16 design's likeness of two titles from
 their keywords, genres, people, franchise, era and the provider's lists,
 read against the library's own pairs. No model, no vector, nothing stored.
 §2's "sparse tokens" stand in for it: the same facts, less the lists and
 the era, as TF-IDF. Phase 0 scores the measure itself.
 
-**`cards`, built and switched off (call).** The owner's third sketch, as
-evaluated:
+**`cards`.** The owner's third sketch, as evaluated:
 
 - **The card** is the sketch's, written from the catalog's record by
   `pkg/recommend/content/card`: title and year; kind and genres; countries
@@ -673,39 +692,63 @@ evaluated:
   twelve keywords after the sketch's list of noisy ones; the tagline; the
   overview to 600 characters. Left out, as the sketch says: ratings,
   votes, runtime and ids, which an embedding model reads badly and the
-  score has elsewhere.
-- **Three amendments.** The collection's mean vector is taken out before
-  any cosine (measured: .057 to .081 on long histories). Every card
-  carries the one document prefix its model asks for (`search_document: `
-  for nomic-embed-text), since a title is only ever compared with a title.
-  The sketch's split into a theme vector and a people vector is not
-  taken: it measured 6 to 18% under the one card (the vector record's §4).
-- **The model** is a `Model` on the model host
-  (`2026-12-30-model-host-design.md`), on CPU, asleep unless cards wait.
-  At 0.29 s a card a library's first pass is minutes and a new title is
-  one request.
-- **The vectors** are one object, `vectors.<library>`, flat like the
-  model's file: ids, each card's digest, then N x D half-precision floats
-  (3.4 MB at 2,200 titles of 768). The train task embeds the cards whose
-  digest changed and writes a new object.
+  score has elsewhere. One card, one vector: the sketch's split into a
+  theme vector and a people vector measured 6 to 18% under it (the vector
+  record's §4), and a descriptor of tone written by the language model
+  added nothing under a vote count (its §6).
+- **The model** is nomic-embed-text v1.5 at 8 bits: 768 dimensions, 140
+  MB, on CPU, 0.29 s a card on six threads. bge-m3 measured the same at
+  four times the size and time (the vector record's §5). Every card
+  carries the one prefix the model asks of a document (`search_document:
+  `), since a title is only ever compared with a title.
+- **The endpoint** is a setting, as the language model's is:
+  `agents.recommend.content.embed.url` and `.model`, any server that
+  answers `POST /v1/embeddings` in the OpenAI shape. Sixteen cards a
+  request, through the agent's limiter and a capped body. On talos it is
+  to be a `Model` on the model host (ADR-0035). That kind has no
+  embedding role as built on 2026-12-31, so this asks one of it, which is
+  that design's to add and is not made here; until then the endpoint is
+  whatever serves the model, llama-swap included.
+- **The vectors** are one object for a library, `vectors.<library>`, in
+  the store the model's file is in, flat like it: a header (magic
+  "CRLV", version, titles N, dimensions D, the encoder's name), N ids, N
+  digests of 32 bytes, then N x D half-precision floats. 3.4 MB at 2,200
+  titles of 768. A card's digest is over the encoder's name and the
+  card's text. The train task embeds the cards whose digest is not in the
+  standing object and writes a new one; a first pass of the 783 series
+  on talos is about four minutes, a new title one request.
+- **The table.** The collection's mean vector is taken out (measured on
+  long histories: .057 with it left in, .081 with it taken out), each
+  vector scaled to length one, and each title keeps its 100 nearest by
+  cosine. The score then reads the table as it reads any other; no vector
+  is opened when a list is made.
+- **When the endpoint fails**, or any title is left without a vector, the
+  table of that training is made by `facts`, the model's record says so,
+  and `clustarr_recommend_embeds_total` (`outcome`) counts it. The next
+  due training tries again. Nothing waits on the embedding model.
 
-It is off because beside the crowd it measured no better than `facts`
-(§2), costs a served model, and puts TMDB's overviews through one, which
-is the use §13's item 7 asks the owner about. What would turn it on:
+**What it does not change.** A library with a crowd model, which stays on
+`facts`. The join and its weights (§5.4): a library with no dataset is
+0.85 of the provider's votes and 0.15 of content, whichever encoder made
+the table. The packet, the lists and the read path.
 
-- a library whose kind has no dataset, where under a vote count the card
-  measured 4 to 9% over the facts on films (§2; the vector record's §10);
-- a rail or a search asked for in words, which only a dense vector
-  answers, or a person's films speaking for series (the vector record's
-  §11);
-- a kind whose facts are thin and whose descriptions are not (books).
+**What it has to stand on.** No public data has series, so the encoder is
+on for Series and Anime on the strength of films standing in for them.
+The live counters of §9 by leading source are the only check there, and
+ten people may not separate two encoders. It also puts TMDB's overviews
+through an embedding model, which is the use §13's item 7 asks the owner
+about and has no answer yet.
 
-The vector record holds what else was tried on the card and did not pay:
-a larger embedding model, a theme and a people vector, tone descriptors
-written by the language model, a damped rating, and five ways of turning
-a person into vectors.
+**What the same vectors could do later**, each its own decision (the
+vector record's §14): a rail asked for in words, a search by description,
+and a person's films speaking for series. The first and the last need the
+Movies library's cards embedded as well, which is seven more minutes and
+no change to its lists.
 
 ### 6.4 pgvector, evaluated
+
+The owner's word of 2026-12-31 is for the vectors of §6.3, in a flat
+object; what follows is unchanged by it.
 
 The owner's fourth sketch keeps the vectors in Postgres: a `halfvec`
 column, a key of kind and TMDB id, HNSW indexes whole and partial, and
@@ -731,7 +774,8 @@ switched on before pgvector 1.0, which enables them by default, and
    query, and so stand in the path of every list.
 3. **Beside the crowd the dense vector measured no better** than the
    facts the catalog holds (§2), so for films the table would store
-   something the score does not use.
+   something the score does not use, and for the kinds that do use it the
+   content table already holds what a query would return.
 4. **The size is 2,255 titles on the server**, where the sketch is sized
    for 100,000 to 250,000. pgvector's default is an exact scan with
    perfect recall, and its documentation says a small table may be faster
@@ -773,6 +817,7 @@ judgement, not a measurement.
 | Thing | Carries | Is due when |
 | --- | --- | --- |
 | Model | version, dataset, universe digest, parameter digest, content encoder | §6.2 |
+| Vectors | the encoder's name (the model and the card's version), each card's digest | a card's digest is not in the standing object, at the next training |
 | List | the model's version, the configuration digest (sources, weights, caps), the revision of the person's signals, the build time | any of the three differs from what stands, the library's titles changed, or it is a week old |
 | Packet | the digest of its 25 ids in order and its limits | never by itself: a turn is due when the digest differs from the one the last turn answered |
 
@@ -900,7 +945,8 @@ is always in the table. Two callers:
   3. Graded weights and negative weights (§5.1), and the sketch's recency
      and rating multipliers.
   4. A title with no row borrowing its content neighbours' rows (§5.5).
-  5. The `cards` encoder on any kind that gains a dataset (§6.3).
+  5. The `cards` encoder against `facts` on any kind that gains a
+     dataset (§6.3). Until one does, films stand in.
 
 The household replay stays what it is: a check that nothing got worse.
 
@@ -911,8 +957,10 @@ so the sources can be compared on what people play. New, all named in
 (`outcome`: `done`, `refused`, `failed`), `clustarr_recommend_train_seconds`
 (`stage`), `clustarr_recommend_model_titles` (`kind`),
 `clustarr_recommend_model_quality` (`model`, `fold`, `measure`),
-`clustarr_recommend_list_seconds`, `clustarr_recommend_packet_moves`. No
-label is a title, a library's name or a person.
+`clustarr_recommend_list_seconds`, `clustarr_recommend_packet_moves`,
+`clustarr_recommend_embeds_total` (`outcome`: `done`, `failed`,
+`facts`) and `clustarr_recommend_embed_seconds`. No label is a title, a
+library's name or a person.
 
 ## 10. Where it lives, and phases
 
@@ -934,11 +982,14 @@ and one object store. No CRD, no table, no binary.
 | 1 | `ratings`, `linear`, `content` with the `facts` encoder, the train task, the object store, the metrics | EASE against a hand-solved matrix; a file written and loaded back, and every kind of damaged file refused; on kind, a training from a small fixture dataset and a swap to a second version under load; on talos, the Movies model with its numbers |
 | 2 | `source`, `merge`, `serve`, the list task and record, rows from the list | on kind, a person with three likes gets a list the crowd leads, a title with no row stands in the first twenty, and a play changes the list in seconds with the model server stopped |
 | 3 | `packet`, the bounded turn | on kind with a stub model, no reply moves a title past the limit and a broken reply leaves the engine's order; the ask timed on real packets on talos |
+| 2b | `content/card`, the `cards` encoder, the vectors' object, the endpoint's settings and `auto` (§6.3; owner, 2026-12-31) | the card against a fixture of each kind; the object written and read back, and a damaged one refused; on kind with a stub embeddings server, a library with no dataset is trained by `cards`, a second training embeds only the cards that changed, and with the server stopped the table is made by `facts` and the list is still made; on talos, Series and Anime trained by `cards` with the encoder in their records |
 | 4 | leads into wants, a "similar to this title" request answered by the agent, Something different from the engine | its own design note first |
-| 5 | A dataset for another kind; the `cards` encoder | one decision for each (§11, §6.3) |
+| 5 | A dataset for another kind; a rail asked for in words, a search by description, films speaking for series | one decision for each (§11; the vector record's §14) |
 
 Each phase is deployable alone, and work stops at any phase whose numbers
 do not beat the one before. Phases 0 and 1 change nothing a person sees.
+Phase 2b has no number of its own to beat (§6.3): it is on by the owner's
+word and on the film stand-in.
 
 ## 11. Other kinds
 
@@ -947,8 +998,10 @@ on the third line of its join, the provider's votes with 15% content,
 until a dataset is chosen for each. On films that line measured 5 to 20%
 over the votes alone (§2); it has no number on any other kind. With the
 dense card as its content it measured 9 to 31% over the votes alone,
-which is 4 to 9% over the facts and the measured case for the `cards`
-encoder on these kinds (the vector record's §10). The file's
+which is 4 to 9% over the facts (the vector record's §10); on that, and
+on the owner's word of 2026-12-31, Series and Anime get the `cards`
+encoder (§6.3). Music and books stay on `facts` until the file can name
+their titles. The file's
 first version names a title by TMDB id, which music and books do not
 have. Candidates I
 know of and have not verified for licence, shape or ids: ListenBrainz's
@@ -965,6 +1018,9 @@ TheTVDB.
   and the log say why.
 - **The language model is down:** nothing waits; the engine's order and
   template reasons stand.
+- **The embeddings endpoint is down or not set:** the content table is
+  made from the catalog's facts (§6.3). A card holds a title's public
+  facts and nothing of a person, and the endpoint is in the cluster.
 - **Nothing about a person leaves the cluster.** The dataset comes in;
   the only request out is the fetch of a public file, which carries
   nothing of the instance.
@@ -994,8 +1050,10 @@ TheTVDB.
    application, not only on training. The recommender has put TMDB's
    genres, keywords and people before a language model since 2026-12-16,
    and the packet's `facts` would too. The prior of §5.4 is its vote
-   count. The `cards` encoder would put its overviews through an embedding
-   model. Whether that use is inside the
+   count. The `cards` encoder, on for Series and Anime since the owner's
+   word of 2026-12-31, puts its overviews through an embedding model:
+   the first use here that is not in front of a language model, and the
+   one to settle before phase 2b reaches talos. Whether that use is inside the
    terms is the owner's to judge. Wikidata (CC0) carries most of the same
    facts and is the way out if it is not.
 8. **The sketches' weights are not taken; their structure is.** The join
@@ -1005,27 +1063,21 @@ TheTVDB.
    was chosen on.
 9. **The crowd is the walk and EASE, not EASE alone** as the sketch has
    it. EASE alone is 9% behind at three titles.
-10. **No pgvector, and no vector at all in the default build** (§6.3,
-    §6.4). The owner pasted both sketches, then two reviews by other
-    models of how to make vectors pay, and said it is very possible both
-    will be used. Every method in them is measured in the vector record.
-    None changes a film's list: beside the crowd the best is within 0.007
-    of the crowd alone, and anchors, clusters, dislikes taken off the
-    query, a gate on rating, a union by rank, a larger embedding model, a
-    theme and people split and prose tone descriptors from the language
-    model each measured at or under the plain card with one taste vector;
-    tone tags kept beside the card add 1 to 9% to vectors alone and
-    nothing under a vote count. What
-    a dense vector does have is 4 to 9% over the catalog's facts under a
-    vote count, which is every kind with no dataset, and three things
-    nothing else does: a rail asked for in words, a search by
-    description, and a person's films speaking for series. So the call
-    stands for films and is the owner's for the rest: no vector through
-    phase 3; the `cards` encoder, its vectors in a flat object, when one
-    of those three is wanted or phase 5 reaches a kind with no dataset;
-    pgvector when something outside the agent reads the vectors or the
-    catalog passes about 50,000 titles. Each is a switch, not a redesign;
-    the vector record's §14 lists what each takes.
+10. **Dense vectors for a library with no dataset; none for films; no
+    pgvector** (§6.3, §6.4). Ruled by the owner on 2026-12-31 ("Add dense
+    vectors to the plan"), after the sketches and two reviews by other
+    models were measured in the vector record. For films none of it
+    changes a list: beside the crowd the best is within 0.007 of the
+    crowd alone, and anchors, clusters, dislikes taken off the query, a
+    gate on rating, a union by rank, a larger embedding model, a theme
+    and people split and prose tone descriptors each measured at or under
+    the plain card with one taste vector. What the card has is 4 to 9%
+    over the catalog's facts under a vote count, which is every kind with
+    no dataset, and that is where it is on. Still calls of mine inside
+    the ruling: `auto` leaving films on `facts`; the fresh chart setting
+    no endpoint; falling back to `facts` when the endpoint fails; and
+    pgvector waiting for a reader outside the agent or a catalog past
+    about 50,000 titles (the vector record's §14).
 11. **Training is Go, not the sketch's Python exporter**, on the owner's
     earlier instruction.
 12. **Two places in the first twenty are kept for films newer than the
@@ -1045,6 +1097,10 @@ TheTVDB.
   documentation, not timed.
 - Any vector method on series, anime, music or books, across kinds, or
   for a rail or a search asked for in words (the vector record's §15).
+  The `cards` encoder is on for Series and Anime without one.
+- An embeddings endpoint on talos. The numbers came from a llama.cpp
+  server on a workstation's CPU; neither llama-swap nor the model host
+  has served the model.
 - The bounded ask on real packets. It was timed once, on made-up titles
   (§2).
 - Trakt's related lists, Wikipedia's clickstream and the borrowed row of

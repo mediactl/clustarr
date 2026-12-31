@@ -2669,9 +2669,14 @@ it is in the tree's code. The recommender of 2026-12-16 is what runs.
   throwaway program outside the tree: the design's §2, and every vector
   method of the owner's sketches and two other models' reviews in the
   vector record. For films nothing with a vector in it moves a list.
-- **Open with the owner**: whether dense embeddings go on for kinds with
-  no dataset or for a rail asked for in words; pgvector (the vector
+- **Ruled, 2026-12-31** ("Add dense vectors to the plan"): the embedded
+  card is the content encoder of a library whose kind has no dataset
+  (the design's §6.3, phase 2b); films stay on the catalog's facts.
+- **Open with the owner**: a rail asked for in words, a search by
+  description and films speaking for series; pgvector (the vector
   record's §14 has the order and what each takes); TMDB's terms on any
-  model reading its content (the design's §13, item 7).
+  model reading its content (the design's §13, item 7), to settle before
+  phase 2b reaches talos. The model host's `Model` has no embedding role
+  yet, which phase 2b asks of ADR-0035's design.
 - **Next, on the owner's word**: phase 0, `pkg/recommend/measure` and
   `hack/recommend-eval public`, which changes nothing a person sees.

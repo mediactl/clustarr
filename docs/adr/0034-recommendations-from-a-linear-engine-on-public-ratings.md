@@ -13,8 +13,10 @@ designing the system"), each measured on the library first. Amended 2026-12-31 f
 reviews by other models of the vector path, on the owner's "Capture all of these methods
 in the ADR docs for later - it's very possible we will use pgvector and dense
 embeddings": every method is measured and kept in
-`docs/superpowers/specs/2026-12-30-recommendation-engine-vectors.md`, and decision 11
-stands for films with what would turn each part on. Nothing is built. The owner
+`docs/superpowers/specs/2026-12-30-recommendation-engine-vectors.md`. Amended the same
+day on the owner's ruling once that record was read, "Add dense vectors to the plan":
+decision 11 now turns the embedded card on for a library whose kind has no dataset;
+films and pgvector are as they were. Nothing is built. The owner
 has not yet read the decisions below; §13 of the design lists the ones that are theirs. Design record: `docs/superpowers/specs/2026-12-30-recommendation-engine-design.md`.
 
 ## Context
@@ -167,24 +169,29 @@ against .691 when every title has its row.
     always beside popularity, and each later phase is kept only if its numbers beat
     the one before.
 
-11. **Content is a table in the model's file, made from the facts the catalog holds.**
-    The measure is the tree's own likeness of two titles; a person's content value is
-    its sum over their titles, which orders as the sketch's average taste vector does
-    and needs no vector when a list is made. The sketch's embedded text card measured
-    no better than those facts and costs a served model, so it is a second encoder,
-    designed and off. pgvector is not used: nothing reads a vector at list time, an
-    agent cannot reach Postgres, and the library is 2,255 titles where the sketch is
-    sized for 100,000 and more. The design's §6.4 holds the table as it would be and
-    what would call for it. Every vector method the sketches and two later reviews put
-    forward (anchors and clusters in place of one taste vector, a damped rating, a gate,
-    dislikes taken off the query, a union by rank, a larger embedding model, a theme and
-    a people vector, tone descriptors written by the language model) is measured and
-    kept in the vector record with what turning it on takes. Beside the crowd none is
-    more than 0.007 from the crowd alone. The dense card's one measured gain is under a
-    vote count, 4 to 9% over the facts, which is every kind with no dataset; its other
-    uses are ones nothing else has (a rail or a search asked for in words, a person's
-    films speaking for series) and cannot be scored on public data.
-
+11. **Content is a table in the model's file: made from the catalog's facts where
+    there is a crowd model, and from an embedded text card where there is none.** The
+    table holds each title's 100 nearest by a measure of two titles; a person's content
+    value is its sum over their titles, which orders as the sketch's average taste
+    vector does and needs no vector when a list is made. Two encoders give the measure.
+    `facts` is the tree's own likeness of two titles and is used by a library whose kind
+    has a dataset: beside the crowd the two cannot be told apart, and it costs nothing.
+    `cards` (owner, 2026-12-31: "Add dense vectors to the plan") is the sketch's card
+    embedded by nomic-embed-text and is used by a library whose kind has none, when an
+    embeddings endpoint is set: under a vote count it measured 4 to 9% over the facts on
+    films, which stand in for series because no public data has them. The vectors are
+    one flat object for a library beside the model's file; the train task embeds the
+    cards that changed and falls back to `facts` when the endpoint fails. pgvector is
+    not used: nothing reads a vector at list time, an agent cannot reach Postgres, and
+    the library is 2,255 titles where the sketch is sized for 100,000 and more. The
+    design's §6.4 holds the table as it would be and what would call for it. Every
+    other vector method the sketches and two later reviews put forward (anchors and
+    clusters in place of one taste vector, a damped rating, a gate, dislikes taken off
+    the query, a union by rank, a larger embedding model, a theme and a people vector,
+    tone descriptors written by the language model) is measured and kept in the vector
+    record with what turning it on takes; beside the crowd none is more than 0.007 from
+    the crowd alone. A rail or a search asked for in words, and a person's films
+    speaking for series, are uses of the same vectors that are not decided here.
 12. **What a person may be shown is decided where it is now.** The evidence gate, the
     share's libraries and ratings, `avoids` and the ruled-out titles filter the engine's
     list exactly as they filter the window today. A person's birth year, sex, region
@@ -208,6 +215,11 @@ against .691 when every title has its row.
 - **Content tells the crowd almost nothing about a title it already knows** (within
   0.004 at a tenth of the score). Its measured worth is where there is no crowd model,
   and there a dense card is 4 to 9% ahead of the facts.
+- **A library with no dataset needs an embedding model served**, 140 MB on CPU and
+  minutes for a first pass. The chart sets no endpoint, so a fresh install runs none
+  and its content is the facts. The model host's `Model` (ADR-0035) has no embedding
+  role as built, so this asks one of it. And the encoder is on for series with no
+  number from series: films stood in.
 - **No negative weight is kept**, so the engine can say which of a person's titles
   speak for a pick and no longer which speak against it.
 - **The licence is a decision for each operator.** Its grant is worded for research
@@ -226,8 +238,8 @@ against .691 when every title has its row.
 - **TMDB's API terms forbid using its content "in connection with, including for
   training, a machine learning (ML) or artificial intelligence (AI) based Application".**
   The recommender has shown TMDB's facts to a language model since 2026-12-16 and the
-  packet would too; the prior is TMDB's vote count, and the card encoder would put its
-  overviews through an embedding model. Whether that is inside the terms is the owner's to judge; Wikidata
+  packet would too; the prior is TMDB's vote count, and the card encoder, now in the
+  plan, puts its overviews through an embedding model. Whether that is inside the terms is the owner's to judge; Wikidata
   (CC0) is the other source of those facts.
 
 ## Alternatives considered
@@ -256,8 +268,8 @@ against .691 when every title has its row.
 - **SLIM, iALS, BPR or a neural model.** The cited comparisons put none of them clearly
   above tuned EASE and RP3beta on film data, and each costs an iterative trainer to
   write and tune in Go.
-- **Embeddings in pgvector**, the owner's fourth sketch. The vectors measured no better
-  than the catalog's facts; at list time the content table answers what the vector
+- **Embeddings in pgvector**, the owner's fourth sketch. The vectors are taken, for a
+  library with no dataset; the table is not. At list time the content table answers what the vector
   query would; an agent cannot reach Postgres, so the manager would stand in the path
   of every list; and at 2,255 titles pgvector's own default, an exact scan, needs no
   index. pgvector 0.8.7 is in the store's image, and the design keeps the table ready
