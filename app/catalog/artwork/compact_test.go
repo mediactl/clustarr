@@ -66,7 +66,7 @@ func TestPlanFetch_Compact(t *testing.T) {
 	}
 
 	// A resting failure holds this fetch as it holds any.
-	failed := map[catalogv1alpha1.ImageType]artwork.Failure{catalogv1alpha1.ImageTypePoster: {URL: poster, At: now.Add(-time.Minute)}}
+	failed := map[catalogv1alpha1.ImageType]artwork.Failure{catalogv1alpha1.ImageTypePoster: {URL: poster, Title: src.TitleMark(), At: now.Add(-time.Minute)}}
 	assert.True(t, artwork.PlanFetch(sources, object(true, ""), failed, now).Empty())
 
 	// Only a poster has a twin: a titled mark on another type asks nothing.

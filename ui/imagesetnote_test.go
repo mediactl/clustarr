@@ -37,7 +37,7 @@ func TestTheImagesFactNamesTheSetInUse(t *testing.T) {
 	}
 	assert.Equal(t, &views.ImageSetNote{Label: "MediUX set Cyberpunk: Edgerunners by sharivari", Href: "https://mediux.io/sets/41471"},
 		imageSetNote(false, imageSetMsg(chosen)))
-	assert.Equal(t, &views.ImageSetNote{Label: "pasted set", Pasted: true},
+	assert.Equal(t, &views.ImageSetNote{Label: "Custom images", Custom: true},
 		imageSetNote(true, imageSetMsg(chosen)))
 	composed := chosen.DeepCopy()
 	composed.URL = "https://mediux.io/show-set/41471"

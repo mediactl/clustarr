@@ -46,7 +46,7 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 //
 // url_logo is the item's logo. tpdb_poster and tpdb_background name a
 // ThePosterDB asset by id, which is https://theposterdb.com/api/assets/<id>.
-// url_square_art is not read: no image type here is square art.
+// url_square_art is the item's or the season's square art.
 package imageset
 
 import (
@@ -71,10 +71,10 @@ type Entry struct {
 	// ID is the item's provider id as written: match.mapping_id where the
 	// entry has one, else the entry's key.
 	ID string
-	// Artwork is the item's own poster, background and logo.
+	// Artwork is the item's own poster, background, logo and square art.
 	Artwork []catalogv1.ArtworkOverride
-	// SeasonArtwork is the seasons' posters and backgrounds and the
-	// episodes' thumbnails, in season then episode order.
+	// SeasonArtwork is the seasons' posters, backgrounds and square art
+	// and the episodes' thumbnails, in season then episode order.
 	SeasonArtwork []catalogv1.SeasonArtworkOverride
 }
 
@@ -99,6 +99,7 @@ func (t *text) UnmarshalJSON(b []byte) error {
 type rawImages struct {
 	URLPoster      text `json:"url_poster"`
 	URLBackground  text `json:"url_background"`
+	URLSquareArt   text `json:"url_square_art"`
 	TPDBPoster     text `json:"tpdb_poster"`
 	TPDBBackground text `json:"tpdb_background"`
 }
@@ -165,6 +166,9 @@ func Parse(text string) ([]Entry, error) {
 		if u := pick(string(re.URLLogo), ""); u != "" {
 			e.Artwork = append(e.Artwork, catalogv1.ArtworkOverride{Type: catalogv1.ImageTypeLogo, URL: u})
 		}
+		if u := pick(string(re.URLSquareArt), ""); u != "" {
+			e.Artwork = append(e.Artwork, catalogv1.ArtworkOverride{Type: catalogv1.ImageTypeSquareArt, URL: u})
+		}
 		for _, sn := range sortedKeys(re.Seasons) {
 			season, err := number(sn)
 			if err != nil {
@@ -176,6 +180,9 @@ func Parse(text string) ([]Entry, error) {
 			}
 			if u := rs.background(); u != "" {
 				e.SeasonArtwork = append(e.SeasonArtwork, catalogv1.SeasonArtworkOverride{Season: season, Type: catalogv1.ImageTypeFanart, URL: u})
+			}
+			if u := pick(string(rs.URLSquareArt), ""); u != "" {
+				e.SeasonArtwork = append(e.SeasonArtwork, catalogv1.SeasonArtworkOverride{Season: season, Type: catalogv1.ImageTypeSquareArt, URL: u})
 			}
 			for _, en := range sortedKeys(rs.Episodes) {
 				episode, err := number(en)

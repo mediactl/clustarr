@@ -64,6 +64,7 @@ func (s *Server) itemDetail(ctx context.Context, item cards.LibraryItem, nb arou
 			fillMovie(&d, m)
 			d.ImageSet = imageSetNote(len(m.GetArtwork()) > 0, m.GetState().GetImageSet())
 			d.ImageSetAuto, d.ImageSetPinned = m.GetImageSet() != imageSetNone, m.GetImageSetId()
+			d.ImageSlots = s.itemImages(item, m.GetUid(), m.GetArtwork(), m.GetState().GetArtwork())
 			d.Audio = audioNote(m.GetState().GetAudio())
 			if len(m.GetFiles()) > 0 {
 				f := m.GetFiles()[0]
@@ -81,6 +82,10 @@ func (s *Server) itemDetail(ctx context.Context, item cards.LibraryItem, nb arou
 			fillSeries(&d, sr)
 			d.ImageSet = imageSetNote(len(sr.GetArtwork()) > 0 || len(sr.GetSeasonArtwork()) > 0, sr.GetState().GetImageSet())
 			d.ImageSetAuto, d.ImageSetPinned = sr.GetImageSet() != imageSetNone, sr.GetImageSetId()
+			d.ImageSlots = s.itemImages(item, sr.GetUid(), sr.GetArtwork(), sr.GetState().GetArtwork())
+			for _, season := range seasonRows(item.Ref.Namespace, sr) {
+				d.ImageSeasons = append(d.ImageSeasons, season.Number)
+			}
 		}
 	case mediakind.Artist:
 		if a, ok := s.getArtist(ctx, name); ok {
@@ -196,13 +201,13 @@ func fillSeries(d *views.Detail, sr *pb.Series) {
 	}
 }
 
-// imageSetNote is the Images fact: the owner's pasted set when the item
+// imageSetNote is the Images fact: the owner's own when the item
 // names any override (it wins wherever both are read), else the mediux
 // provider's anchor set and how many more sets filled what it lacks, else
 // none.
-func imageSetNote(pasted bool, set *pb.ImageSetStatus) *views.ImageSetNote {
-	if pasted {
-		return &views.ImageSetNote{Label: "pasted set", Pasted: true}
+func imageSetNote(custom bool, set *pb.ImageSetStatus) *views.ImageSetNote {
+	if custom {
+		return &views.ImageSetNote{Label: "Custom images", Custom: true}
 	}
 	if set == nil || set.GetNotFound() || set.GetSetId() == "" {
 		return nil

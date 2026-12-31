@@ -40,6 +40,7 @@ var ImageTypes = []catalogv1alpha1.ImageType{
 	catalogv1alpha1.ImageTypeScreenshot,
 	catalogv1alpha1.ImageTypeDisc,
 	catalogv1alpha1.ImageTypeHeadshot,
+	catalogv1alpha1.ImageTypeSquareArt,
 }
 
 // KnownType reports whether t is one of ImageTypes.
@@ -73,6 +74,10 @@ type Source struct {
 	// Plain is the poster the item takes when every candidate carries
 	// text: the one ResolveSources chose. Nil when it chose none.
 	Plain *Source
+	// Given reports a titled source whose poster a person chose to have the
+	// logo drawn on (ArtworkOverride.DrawLogo): the fetcher does not read it
+	// for text, and draws.
+	Given bool
 }
 
 // ResolveSources picks one source per image type (spec §B.4): the
@@ -126,6 +131,11 @@ func (s Source) TitleMark() string {
 	for _, c := range s.Candidates {
 		_, _ = fmt.Fprintf(h, "poster\x00%s\x00", c)
 	}
+	if s.Given {
+		// Only when set, so a mark stored before a poster could be given
+		// stands.
+		_, _ = fmt.Fprintf(h, "given\x00%s\x00", s.Kind)
+	}
 	if s.Plain != nil {
 		_, _ = fmt.Fprintf(h, "plain\x00%s\x00%s\x00", s.Plain.URL, s.Plain.Kind)
 	}
@@ -161,19 +171,12 @@ func (s Source) CompactMark() string {
 // without its logo names nothing, so an item with no such pair keeps the
 // poster ResolveSources chose.
 func Titled(images []catalogv1alpha1.Image, language string) (posters []catalogv1alpha1.Image, logo catalogv1alpha1.Image, ok bool) {
-	language = titleLanguage(language)
-	hasLogo := false
 	for _, img := range images {
-		if !Fetchable(img.URL) {
-			continue
-		}
-		switch {
-		case img.Type == catalogv1alpha1.ImageTypePoster && img.Language == "" && len(posters) < MaxTitleCandidates:
+		if img.Type == catalogv1alpha1.ImageTypePoster && img.Language == "" && Fetchable(img.URL) && len(posters) < MaxTitleCandidates {
 			posters = append(posters, img)
-		case img.Type == catalogv1alpha1.ImageTypeLogo && sameLanguage(img.Language, language) && !hasLogo:
-			logo, hasLogo = img, true
 		}
 	}
+	logo, hasLogo := imageIn(images, catalogv1alpha1.ImageTypeLogo, language)
 	return posters, logo, len(posters) > 0 && hasLogo
 }
 
@@ -185,11 +188,12 @@ func titleLanguage(language string) string {
 	return language
 }
 
-// posterIn is the first provider poster in language that can be fetched.
-func posterIn(images []catalogv1alpha1.Image, language string) (catalogv1alpha1.Image, bool) {
+// imageIn is the first provider image of type t in language that can be
+// fetched.
+func imageIn(images []catalogv1alpha1.Image, t catalogv1alpha1.ImageType, language string) (catalogv1alpha1.Image, bool) {
 	language = titleLanguage(language)
 	for _, img := range images {
-		if img.Type == catalogv1alpha1.ImageTypePoster && Fetchable(img.URL) && sameLanguage(img.Language, language) {
+		if img.Type == t && Fetchable(img.URL) && sameLanguage(img.Language, language) {
 			return img, true
 		}
 	}
@@ -220,17 +224,35 @@ func sameLanguage(a, b string) bool {
 // whatever it says -- TheTVDB's best scored was a Japanese one -- and a
 // poster nothing is drawn on has to name the item by itself. An override
 // -- the owner's, or a chosen image set's -- stays.
+//
+// The logo drawn is the one a person chose (Item.Chosen) when there is one.
+// A poster a person chose is a titled source too when it asks for the logo
+// (ArtworkOverride.DrawLogo): that poster alone, unread (Source.Given),
+// under the chosen logo, else the providers', else a chosen set's; with no
+// logo at all it is stored as it is.
 func (it Item) Sources() map[catalogv1alpha1.ImageType]Source {
 	out := ResolveSources(it.Overrides, it.Images)
+	if own, ok := overrideOf(it.Chosen, catalogv1alpha1.ImageTypePoster); ok {
+		if logo := it.titleLogo(out); own.DrawLogo && logo.URL != "" {
+			out[catalogv1alpha1.ImageTypePoster] = Source{URL: own.URL, Kind: catalogv1alpha1.ArtworkSourceCustom, Logo: logo.URL, Given: true}
+			if _, has := out[catalogv1alpha1.ImageTypeLogo]; !has || logo.Kind == catalogv1alpha1.ArtworkSourceCustom {
+				out[catalogv1alpha1.ImageTypeLogo] = logo
+			}
+		}
+		return out
+	}
 	if !it.TitledPoster {
 		return out
 	}
 	if cur, has := out[catalogv1alpha1.ImageTypePoster]; has && cur.Kind == catalogv1alpha1.ArtworkSourceProvider {
-		if p, ok := posterIn(it.Images, it.Language); ok && !sameLanguage(cur.Language, titleLanguage(it.Language)) {
+		if p, ok := imageIn(it.Images, catalogv1alpha1.ImageTypePoster, it.Language); ok && !sameLanguage(cur.Language, titleLanguage(it.Language)) {
 			out[catalogv1alpha1.ImageTypePoster] = Source{URL: p.URL, Kind: catalogv1alpha1.ArtworkSourceProvider, Language: p.Language}
 		}
 	}
 	posters, logo, ok := Titled(it.Images, it.Language)
+	if own, has := overrideOf(it.Chosen, catalogv1alpha1.ImageTypeLogo); has {
+		logo, ok = catalogv1alpha1.Image{Type: own.Type, URL: own.URL}, len(posters) > 0
+	}
 	if !ok {
 		return out
 	}
@@ -248,6 +270,20 @@ func (it Item) Sources() map[catalogv1alpha1.ImageType]Source {
 		}
 	}
 	return out
+}
+
+// titleLogo is the logo drawn on a poster a person chose: the one they
+// chose, else the first of the providers' in the titles' language, else
+// whatever logo the item takes (out, a chosen set's or a provider's in
+// another language); a zero Source for none.
+func (it Item) titleLogo(out map[catalogv1alpha1.ImageType]Source) Source {
+	if own, ok := overrideOf(it.Chosen, catalogv1alpha1.ImageTypeLogo); ok {
+		return Source{URL: own.URL, Kind: catalogv1alpha1.ArtworkSourceCustom}
+	}
+	if logo, ok := imageIn(it.Images, catalogv1alpha1.ImageTypeLogo, it.Language); ok {
+		return Source{URL: logo.URL, Kind: catalogv1alpha1.ArtworkSourceProvider, Language: logo.Language}
+	}
+	return out[catalogv1alpha1.ImageTypeLogo]
 }
 
 // overrideOf is the last override of type t with a URL, the one

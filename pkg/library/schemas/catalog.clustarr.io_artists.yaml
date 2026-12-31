@@ -97,6 +97,15 @@ spec:
                     never falls back to the provider image -- the entry and object stay as
                     they were, and an Event says why.
                   properties:
+                    drawLogo:
+                      description: |-
+                        DrawLogo has the item's logo drawn at the bottom centre of this
+                        poster, as it is on a poster clustarr chooses, before the ratings
+                        overlay: the logo spec.artwork names, else the providers' in the
+                        titles' language. The poster is not read for text first, since a
+                        person chose it. Only a movie's or a series' poster reads it; unset,
+                        the poster is stored as it is.
+                      type: boolean
                     type:
                       description: Type classifies the image being overridden.
                       enum:
@@ -109,17 +118,21 @@ spec:
                       - screenshot
                       - disc
                       - headshot
+                      - squareart
                       type: string
                     url:
-                      description: URL is where the replacement image is fetched from.
+                      description: |-
+                        URL is where the replacement image is fetched from: an http or https
+                        address, or "upload:<kind>/<uid>/<digest>", an image a person uploaded
+                        into the artwork store (events.ArtworkUploadURL).
                       maxLength: 2048
-                      pattern: ^https?://
+                      pattern: ^(https?://|upload:)
                       type: string
                   required:
                   - type
                   - url
                   type: object
-                maxItems: 9
+                maxItems: 10
                 type: array
                 x-kubernetes-list-map-keys:
                 - type
@@ -357,6 +370,7 @@ spec:
                       - screenshot
                       - disc
                       - headshot
+                      - squareart
                       type: string
                     updatedAt:
                       description: UpdatedAt is when the image was last fetched.
@@ -370,7 +384,7 @@ spec:
                   - type
                   - updatedAt
                   type: object
-                maxItems: 9
+                maxItems: 10
                 type: array
                 x-kubernetes-list-map-keys:
                 - type
@@ -519,6 +533,7 @@ spec:
                           - screenshot
                           - disc
                           - headshot
+                          - squareart
                           type: string
                         url:
                           description: URL is where the image can be fetched.

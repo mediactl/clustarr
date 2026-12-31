@@ -149,7 +149,7 @@ func (h *Handler) Handle(ctx context.Context, m events.Message) error {
 			continue
 		}
 		src := catalogartwork.Source{
-			URL: f.URL, Kind: sourceKind(f.Kind), Language: f.Language, Logo: f.Logo, Candidates: f.Candidates,
+			URL: f.URL, Kind: sourceKind(f.Kind), Language: f.Language, Logo: f.Logo, Candidates: f.Candidates, Given: f.Given,
 		}
 		if f.Plain != nil {
 			src.Plain = &catalogartwork.Source{URL: f.Plain.URL, Kind: sourceKind(f.Plain.Kind), Language: f.Plain.Language}
@@ -168,7 +168,7 @@ func (h *Handler) Handle(ctx context.Context, m events.Message) error {
 				"kind", ref.Kind, "namespace", ref.Namespace, "name", ref.Name,
 				"type", t, "source", src.Kind, "url", catalogartwork.RedactURL(src.URL), "err", err)
 			failures = append(failures, schema.ArtworkFailure{
-				Type: f.Type, URL: f.URL, Error: clip(err.Error(), maxFailureError), At: h.now().UTC(),
+				Type: f.Type, URL: f.URL, Title: src.TitleMark(), Error: clip(err.Error(), maxFailureError), At: h.now().UTC(),
 			})
 		}
 	}

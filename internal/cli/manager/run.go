@@ -226,9 +226,10 @@ func Run(ctx context.Context, o Options) error {
 	// plex.tv for the service's SetPlexAvatar: the Plex users reconciler,
 	// which addPlexUsers puts here before mgr.Start runs the service.
 	o.plexAccounts = &dataserver.PlexAccounts{}
+	uploads := &dataserver.Artwork{}
 	if err := dataservice.Register(mgr, store, dataservice.Options{
 		BindAddress: o.DataBindAddress, Token: os.Getenv(dataservice.EnvToken),
-		Namespace: o.Namespace, Recommend: whyBuckets, PlexAccounts: o.plexAccounts,
+		Namespace: o.Namespace, Recommend: whyBuckets, PlexAccounts: o.plexAccounts, Artwork: uploads,
 	}); err != nil {
 		return fmt.Errorf("manager: %w", err)
 	}
@@ -256,6 +257,9 @@ func Run(ctx context.Context, o Options) error {
 		Signals: bus.KV(events.BucketRecommendSignals), Catalog: bus.KV(events.BucketRecommendCatalog),
 		Wants: bus.KV(events.BucketRecommendWants), Search: bus,
 	}
+
+	// Where the data service keeps the images a person uploads.
+	uploads.Store = bus.ObjectStore(events.BucketArtwork)
 
 	// 6. The manager is the only process that creates or updates the
 	// topology (§5.9); the leader keeps it and backstops the dead letters.

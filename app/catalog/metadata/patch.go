@@ -36,10 +36,10 @@ import (
 
 // mapImageType maps pkg/metadata's image roles onto catalog.clustarr.io's
 // ImageType enum (api/catalog/v1alpha1/shared_types.go), which since X1 has
-// exactly the same nine values -- pkg/crdcheck's
+// exactly the same ten values -- pkg/crdcheck's
 // TestImageTypeEnumMatchesPkgMetadata holds the two lists equal. It is still
 // an explicit switch, not a string conversion: a value outside the enum (an
-// empty Type from a provider that did not classify an image, or a tenth
+// empty Type from a provider that did not classify an image, or another
 // role added to pkg/metadata first) would fail CRD enum validation and
 // reject the whole status apply, so it is dropped here instead. A wrong
 // type is worse than a missing image.
@@ -63,6 +63,8 @@ func mapImageType(t pkgmetadata.ImageType) (catalogv1alpha1.ImageType, bool) {
 		return catalogv1alpha1.ImageTypeDisc, true
 	case pkgmetadata.ImageTypeHeadshot:
 		return catalogv1alpha1.ImageTypeHeadshot, true
+	case pkgmetadata.ImageTypeSquareArt:
+		return catalogv1alpha1.ImageTypeSquareArt, true
 	default:
 		return "", false
 	}

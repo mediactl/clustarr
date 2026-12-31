@@ -43,6 +43,7 @@ var fitBoxes = map[catalogv1alpha1.ImageType]Box{
 	catalogv1alpha1.ImageTypeBanner:     {758, 140},
 	catalogv1alpha1.ImageTypeThumb:      {1280, 720},
 	catalogv1alpha1.ImageTypeScreenshot: {1280, 720},
+	catalogv1alpha1.ImageTypeSquareArt:  {1280, 1280},
 }
 
 // FitBox is the box an original of type t is stored within; false for a

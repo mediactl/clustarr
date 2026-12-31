@@ -8,8 +8,12 @@ Cover Art Archive for music, and so on for each kind. A `fanart` provider adds l
 art, and a `mediux` provider chooses a whole
 [image set](../01_library/03_metadata-providers.md#image-sets) for an item.
 
-On a movie's or series' page in the web UI, **Images** shows the image set in use and lets you
-pin another or opt the item out.
+On a movie's or series' page in the web UI, **Images** has a row for every image Plex shows: the
+poster, logo, background and square art, and each season's and episode's own. Give a row an
+address or upload a file, or choose **Use Default** to go back. **Draw the Logo on This Poster**
+draws the title logo on the poster you chose; turn it off for a poster that already has its
+title. Your images win over a `mediux` set's, which the same sheet lets you pin or opt out of,
+and an image set exported as YAML can be imported at its foot.
 
 ## Where it is kept
 

@@ -58,6 +58,11 @@ type Item struct {
 	// maker's title, and yields, its background, season posters and
 	// titlecards kept.
 	TitledPoster bool
+	// Chosen is spec.artwork alone, the images a person chose (Movie and
+	// Series only): its logo is the one drawn on a titled poster, before the
+	// providers', and its poster takes the logo when it asks for it
+	// (ArtworkOverride.DrawLogo). A chosen image set's are not here.
+	Chosen []catalogv1alpha1.ArtworkOverride
 	// Language is status.metadata.language, the language the item's titles
 	// are in and its logo is taken in; "" is DefaultTitleLanguage.
 	Language string
@@ -69,14 +74,14 @@ type Item struct {
 func ItemOf(obj client.Object) (Item, error) {
 	switch o := obj.(type) {
 	case *catalogv1alpha1.Movie:
-		it := Item{Kind: commonv1.MediaKindMovie, Overrides: WithImageSet(o.Spec.Artwork, o.Status.ImageSet), Entries: o.Status.Artwork, HasOverlay: o.Status.Overlay != nil}
+		it := Item{Kind: commonv1.MediaKindMovie, Chosen: o.Spec.Artwork, Overrides: WithImageSet(o.Spec.Artwork, o.Status.ImageSet), Entries: o.Status.Artwork, HasOverlay: o.Status.Overlay != nil}
 		if o.Status.Metadata != nil {
 			it.Images, it.Ratings, it.Language = o.Status.Metadata.Images, o.Status.Metadata.Ratings, o.Status.Metadata.Language
 		}
 		it.TitledPoster = !ownPoster(o.Spec.Artwork, o.Spec.ImageSetID)
 		return it, nil
 	case *catalogv1alpha1.Series:
-		it := Item{Kind: commonv1.MediaKindSeries, Overrides: WithImageSet(o.Spec.Artwork, o.Status.ImageSet), Entries: o.Status.Artwork, HasOverlay: o.Status.Overlay != nil}
+		it := Item{Kind: commonv1.MediaKindSeries, Chosen: o.Spec.Artwork, Overrides: WithImageSet(o.Spec.Artwork, o.Status.ImageSet), Entries: o.Status.Artwork, HasOverlay: o.Status.Overlay != nil}
 		if o.Status.Metadata != nil {
 			it.Images, it.Ratings, it.Language = o.Status.Metadata.Images, o.Status.Metadata.Ratings, o.Status.Metadata.Language
 		}

@@ -51,14 +51,14 @@ func TestImageSetDialogAppliesASetToASeries(t *testing.T) {
 	dlg := section(t, page, `data-imageset-dialog="nerve"`)
 	require.Contains(t, dlg, ">Images<", "the sheet's title")
 	require.Contains(t, dlg, `name="yaml"`)
-	require.Contains(t, dlg, `action="/library/default/movie/nerve/imageset"`)
+	require.Contains(t, dlg, `action="/library/default/movie/nerve/images"`)
 
 	// A movie: the set's poster, keyed by another id but the only entry.
 	var m catalogv1.Movie
 	require.NoError(t, c.Get(t.Context(), types.NamespacedName{Namespace: "default", Name: "nerve"}, &m))
 	m.Spec.Artwork = []catalogv1.ArtworkOverride{{Type: catalogv1.ImageTypeLogo, URL: "https://example.org/logo.png"}}
 	require.NoError(t, c.Update(t.Context(), &m))
-	rec := postForm(t, srv, "/library/default/movie/nerve/imageset", url.Values{"return": {"/library/default/movie/nerve"}, "yaml": {edgerunnersSet}}, false)
+	rec := postForm(t, srv, "/library/default/movie/nerve/images", url.Values{"return": {"/library/default/movie/nerve"}, "yaml": {edgerunnersSet}}, false)
 	require.Equal(t, http.StatusSeeOther, rec.Code, rec.Body.String())
 	require.NoError(t, c.Get(t.Context(), types.NamespacedName{Namespace: "default", Name: "nerve"}, &m))
 	require.Equal(t, []catalogv1.ArtworkOverride{
@@ -67,9 +67,9 @@ func TestImageSetDialogAppliesASetToASeries(t *testing.T) {
 	}, m.Spec.Artwork, "the set's poster, the logo kept")
 
 	// A bad set, and an unknown item.
-	rec = postForm(t, srv, "/library/default/movie/nerve/imageset", url.Values{"yaml": {"- nope"}}, false)
+	rec = postForm(t, srv, "/library/default/movie/nerve/images", url.Values{"yaml": {"- nope"}}, false)
 	require.Equal(t, http.StatusBadRequest, rec.Code)
-	rec = postForm(t, srv, "/library/default/movie/nope/imageset", url.Values{"yaml": {edgerunnersSet}}, false)
+	rec = postForm(t, srv, "/library/default/movie/nope/images", url.Values{"yaml": {edgerunnersSet}}, false)
 	require.Equal(t, http.StatusNotFound, rec.Code)
 }
 
@@ -86,7 +86,7 @@ func TestImageSetDialogWritesASeriesSeasonsAndEpisodes(t *testing.T) {
 	}
 	require.NoError(t, c.Update(t.Context(), &sr))
 
-	rec := postForm(t, srv, "/library/default/series/andor/imageset", url.Values{"return": {"/library/default/series/andor"}, "yaml": {edgerunnersSet}}, false)
+	rec := postForm(t, srv, "/library/default/series/andor/images", url.Values{"return": {"/library/default/series/andor"}, "yaml": {edgerunnersSet}}, false)
 	require.Equal(t, http.StatusSeeOther, rec.Code, rec.Body.String())
 	require.NoError(t, c.Get(t.Context(), types.NamespacedName{Namespace: "default", Name: "andor"}, &sr))
 	one := int32(1)
@@ -106,10 +106,10 @@ func TestImageSetDialogPinsASetAndOptsOut(t *testing.T) {
 	page := detailPage(t, srv, "/library/default/series/andor")
 	dlg := section(t, page, `data-imageset-dialog="andor"`)
 	// One sheet, one Save: the MediUX choice posts with the set.
-	require.Contains(t, dlg, `action="/library/default/series/andor/imageset"`)
+	require.Contains(t, dlg, `action="/library/default/series/andor/images"`)
 	require.Contains(t, dlg, `name="policy"`)
 	require.Contains(t, dlg, `data-imageset-auto`)
-	require.Contains(t, dlg, ` checked`, "auto by default")
+	requireTag(t, dlg, `id="imageset-auto-andor"`, ` checked`)
 
 	rec := postForm(t, srv, "/library/default/series/andor/imageset/policy", url.Values{"return": {"/library/default/series/andor"}, "set": {"https://mediux.pro/sets/41471"}}, false)
 	require.Equal(t, http.StatusSeeOther, rec.Code, rec.Body.String())
@@ -121,7 +121,7 @@ func TestImageSetDialogPinsASetAndOptsOut(t *testing.T) {
 	page = detailPage(t, srv, "/library/default/series/andor")
 	dlg = section(t, page, `data-imageset-dialog="andor"`)
 	require.Contains(t, dlg, `value="41471"`)
-	require.NotContains(t, dlg, ` checked`)
+	require.NotContains(t, tagWith(t, dlg, `id="imageset-auto-andor"`), ` checked`)
 
 	rec = postForm(t, srv, "/library/default/series/andor/imageset/policy", url.Values{"return": {"/library/default/series/andor"}, "auto": {"true"}, "set": {""}}, false)
 	require.Equal(t, http.StatusSeeOther, rec.Code, rec.Body.String())
@@ -134,7 +134,7 @@ func TestImageSetDialogPinsASetAndOptsOut(t *testing.T) {
 
 	// The sheet's one Save: the choice with no set pasted applies the
 	// choice alone.
-	rec = postForm(t, srv, "/library/default/series/andor/imageset", url.Values{"return": {"/library/default/series/andor"}, "policy": {"true"}, "yaml": {""}, "set": {"41471"}}, false)
+	rec = postForm(t, srv, "/library/default/series/andor/images", url.Values{"return": {"/library/default/series/andor"}, "policy": {"true"}, "yaml": {""}, "set": {"41471"}}, false)
 	require.Equal(t, http.StatusSeeOther, rec.Code, rec.Body.String())
 	require.NoError(t, c.Get(t.Context(), types.NamespacedName{Namespace: "default", Name: "andor"}, &sr))
 	require.Equal(t, "41471", sr.Spec.ImageSetID, "the sheet's Save pins the set")

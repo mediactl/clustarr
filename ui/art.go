@@ -68,6 +68,7 @@ var validArtTypes = map[string]bool{
 	cards.ImageScreenshot: true,
 	cards.ImageDisc:       true,
 	cards.ImageHeadshot:   true,
+	cards.ImageSquareArt:  true,
 }
 
 // handleArt answers GET /art/{kind}/{uid}/{type}: the rating-badge overlay

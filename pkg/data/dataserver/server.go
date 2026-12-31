@@ -112,6 +112,9 @@ type Options struct {
 	// PlexSharingService.SetPlexAvatar asks; with none, or one that sets no
 	// image, the call is refused.
 	PlexAccounts *PlexAccounts
+	// Artwork keeps the images a person uploads (ItemService.UploadArtwork);
+	// with none the call answers Unavailable.
+	Artwork *Artwork
 }
 
 // Server is the typed services over a Layer.
@@ -129,6 +132,8 @@ type Server struct {
 	guides *tables.Reader
 	// recommend is Options.Recommend.
 	recommend *Recommend
+	// artwork is Options.Artwork.
+	artwork *Artwork
 }
 
 // New is the services over layer.
@@ -137,7 +142,7 @@ func New(layer *data.Layer, o Options) *Server {
 	if now == nil {
 		now = time.Now
 	}
-	return &Server{layer: layer, namespace: o.Namespace, now: now, secrets: o.Secrets, cards: &cardMemo{}, guides: o.Guides, recommend: o.Recommend, plexAccounts: o.PlexAccounts}
+	return &Server{layer: layer, namespace: o.Namespace, now: now, secrets: o.Secrets, cards: &cardMemo{}, guides: o.Guides, recommend: o.Recommend, plexAccounts: o.PlexAccounts, artwork: o.Artwork}
 }
 
 // NewGRPC is a gRPC server holding the typed services and the standard

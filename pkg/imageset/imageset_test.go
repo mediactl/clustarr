@@ -149,7 +149,7 @@ func TestParseReadsMediUXsExport(t *testing.T) {
 	require.Empty(t, film[0].SeasonArtwork)
 }
 
-// A set's logo is the item's logo. Neither export kept here has one, so
+// A set's logo is the item's logo, and its square art the item's square art. Neither export kept here has one, so
 // the line is added to the show's, where MediUX's guide says it goes: beside
 // url_poster.
 func TestParseKeepsASetsLogo(t *testing.T) {
@@ -166,7 +166,8 @@ func TestParseKeepsASetsLogo(t *testing.T) {
 		{Type: catalogv1.ImageTypePoster, URL: "https://img.mediux.io/assets/jpg/ea39f814-5cc8-4f3b-91dc-891e4c681cf3.jpg"},
 		{Type: catalogv1.ImageTypeFanart, URL: "https://img.mediux.io/assets/jpg/e327acb6-82be-4b4e-9668-c3a1458b76bd.jpg"},
 		{Type: catalogv1.ImageTypeLogo, URL: logo},
-	}, entries[0].Artwork, "the logo as it was linked, and no square art: no image type is one")
+		{Type: catalogv1.ImageTypeSquareArt, URL: "https://img.mediux.io/assets/jpg/7733b956-cde0-4ee1-be99-1b5dfc0aed1f.jpg"},
+	}, entries[0].Artwork, "the logo as it was linked")
 
 	// The older shape takes one too, and a set that is only a logo is a set.
 	entries, err = imageset.Parse("603:\n  url_logo: " + logo + "\n")

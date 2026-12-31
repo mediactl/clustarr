@@ -194,3 +194,12 @@ take an image a page is showing), so the maintenance loop reports it at 85%
 of the cap, and `clustarr_object_store_bytes` and
 `clustarr_object_put_errors_total{reason="full"}` say when it is there.
 `docs/claude/gotchas.md`, "An object store at its byte limit ...".
+
+## Amendment, 2026-12-31: uploads are a third variant
+
+The owner asked to upload an item's images. An upload is
+`<kind>/<uid>/<sha256>/upload`, written once by the manager's data service
+(`ItemService.UploadArtwork`), the only writer of that variant; an override
+names it `upload:<kind>/<uid>/<sha256>`. The metadata gateway reads it as it
+reads a provider's URL and stays the only writer of `original`. The ui holds
+its read-only bus still: it checks the file and hands it to the data service.

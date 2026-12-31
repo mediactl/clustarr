@@ -62,6 +62,9 @@ type ArtworkFetch struct {
 	// Plain is the poster stored as it is when every candidate carries
 	// text (catalogartwork.Source.Plain).
 	Plain *ArtworkPlain `json:"plain,omitempty"`
+	// Given has Logo drawn on URL's image without reading it for text
+	// (catalogartwork.Source.Given).
+	Given bool `json:"given,omitempty"`
 }
 
 // ArtworkPlain is the source a titled poster falls back to: the poster the

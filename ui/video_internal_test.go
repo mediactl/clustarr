@@ -86,7 +86,7 @@ func TestAnItemsPageReadsItsSettingsInTheDialogsWords(t *testing.T) {
 	assert.Equal(t, string(catalogv1.SeriesTypeAnime), d.SeriesType)
 	assert.True(t, d.ImageSetAuto, "unset is chosen")
 	require.NotNil(t, d.ImageSet)
-	assert.True(t, d.ImageSet.Pasted, "a season's pasted poster is a pasted set")
+	assert.True(t, d.ImageSet.Custom, "a season's chosen poster is a custom image")
 }
 
 // An episode's status cell reads the episode's own state: a grab in

@@ -27,40 +27,6 @@ import (
 	"github.com/mediactl/clustarr/ui/actions"
 )
 
-// imageSetMaxBytes bounds the YAML one Image Set post carries: JoJo's two
-// hundred episodes are a few tens of kilobytes.
-const imageSetMaxBytes = 1 << 20
-
-// handleImageSet is the item page's Image Set dialog
-// (docs/superpowers/specs/2026-10-21-image-sets-design.md): POST
-// /library/{namespace}/{kind}/{name}/imageset with "yaml", a MediUX or
-// ThePosterDB set in Kometa's image-files format, through
-// Options.Actions.ApplyImageSet: the data service takes the set's entry for
-// the item's own provider id (the set's only entry when it names another)
-// and keeps the item's overrides of types the set leaves alone.
-func (s *Server) handleImageSet(w http.ResponseWriter, r *http.Request) {
-	r.Body = http.MaxBytesReader(w, r.Body, imageSetMaxBytes)
-	if err := r.ParseForm(); err != nil {
-		http.Error(w, "invalid form", http.StatusBadRequest)
-		return
-	}
-	ns, name := r.PathValue("namespace"), r.PathValue("name")
-	kind := mediakind.Kind(r.PathValue("kind"))
-	if _, ok := s.libraryItem(r.Context(), ns, string(kind), name); !ok {
-		notFound(w, r)
-		return
-	}
-	// The Images sheet posts its MediUX choice with the set (policy): the
-	// choice is applied, and the set only when one is pasted.
-	if r.FormValue("policy") != "" {
-		if err := s.applyImageSetPolicy(r, kind, name); err != nil || strings.TrimSpace(r.FormValue("yaml")) == "" {
-			s.finishSheet(w, r, err)
-			return
-		}
-	}
-	s.finishSheet(w, r, s.opts.Actions.ApplyImageSet(r.Context(), kind, name, r.FormValue("yaml")))
-}
-
 // setURLRE is a MediUX set's page, as the dialog accepts it beside a bare
 // id: https://mediux.io/sets/<id>, the page the item page links, or one of
 // the shapes it had before and that still turn up pasted:
@@ -88,8 +54,8 @@ func ParseSetID(s string) (string, error) {
 	return s, nil
 }
 
-// handleImageSetPolicy is the Image Set dialog's second form (spec
-// 2026-10-22): POST /library/{namespace}/{kind}/{name}/imageset/policy with
+// handleImageSetPolicy is the MediUX choice alone (spec 2026-10-22), which
+// the Images sheet posts with the images (handleImages): POST /library/{namespace}/{kind}/{name}/imageset/policy with
 // "auto" (present to let the mediux provider choose, absent to opt the item
 // out) and "set" (a MediUX set id or its page URL to pin, empty to unpin),
 // through Options.Actions.SetImageSetPolicy.

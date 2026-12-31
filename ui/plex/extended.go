@@ -27,7 +27,9 @@ import (
 
 	"github.com/mediactl/clustarr/pkg/data/cards"
 	"github.com/mediactl/clustarr/pkg/data/pb"
+	"github.com/mediactl/clustarr/pkg/events"
 	"github.com/mediactl/clustarr/pkg/mediakind"
+	"github.com/mediactl/clustarr/pkg/metadata"
 	"github.com/mediactl/clustarr/pkg/metadata/extended"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
 )
@@ -63,6 +65,25 @@ func (u urls) proxied(src string) string {
 		return ""
 	}
 	return u.photo(src)
+}
+
+// chosen is the URL PMS is given for a season's or an episode's image, own
+// the one a person chose and other the one to take without it. A person's is
+// handed over whatever its host -- they chose it, and PMS, not the ui,
+// fetches it -- or, uploaded, at the ui's own /art/upload, which PMS
+// downloads as it does a poster's /art; any other goes by proxied's hosts.
+func (u urls) chosen(own, other string) string {
+	if key, ok := events.ParseArtworkUpload(own); ok {
+		return trimBase(u.external) + cards.ArtUploadPath(key)
+	}
+	if own == "" {
+		return u.proxied(other)
+	}
+	own, _ = metadata.MediUXAssetURL(own)
+	if p := u.proxied(own); p != "" || !publicURL(own) {
+		return p
+	}
+	return own
 }
 
 // urlsFor is the urls every builder of one request uses, over idx.

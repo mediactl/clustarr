@@ -23,9 +23,7 @@ import (
 
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
-	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 	"github.com/mediactl/clustarr/pkg/data/mapping"
 	"github.com/mediactl/clustarr/pkg/data/pb"
 	"github.com/mediactl/clustarr/pkg/imageset"
@@ -47,33 +45,13 @@ func (s itemService) ApplyImageSet(ctx context.Context, req *pb.ApplyImageSetReq
 	if err != nil {
 		return nil, status.Errorf(codes.InvalidArgument, "%v", err)
 	}
-	gvk, err := mapping.Item(kind)
-	if err != nil {
-		return nil, refusal(err)
-	}
 	resp := &pb.ApplyImageSetResponse{}
 	err = retried(func() error {
-		var (
-			provider int64
-			artwork  []catalogv1.ArtworkOverride
-			seasons  []catalogv1.SeasonArtworkOverride
-			version  string
-			stored   client.Object
-		)
-		if kind == pb.MediaKind_MEDIA_KIND_MOVIE {
-			var m catalogv1.Movie
-			if err := s.read(ctx, gvk, req.GetId(), &m); err != nil {
-				return err
-			}
-			provider, artwork, version, stored = m.Spec.TmdbID, m.Spec.Artwork, m.ResourceVersion, &m
-		} else {
-			var m catalogv1.Series
-			if err := s.read(ctx, gvk, req.GetId(), &m); err != nil {
-				return err
-			}
-			provider, artwork, seasons, version, stored = m.Spec.TvdbID, m.Spec.Artwork, m.Spec.SeasonArtwork, m.ResourceVersion, &m
+		it, err := s.readArtwork(ctx, kind, req.GetId())
+		if err != nil {
+			return err
 		}
-		id := strconv.FormatInt(provider, 10)
+		id := strconv.FormatInt(it.provider, 10)
 		entry, ok := imageset.For(entries, id)
 		if !ok {
 			return status.Errorf(codes.InvalidArgument, "the set names %d items and none is this one (%s)", len(entries), id)
@@ -81,19 +59,13 @@ func (s itemService) ApplyImageSet(ctx context.Context, req *pb.ApplyImageSetReq
 		if len(entry.Artwork) == 0 && (kind == pb.MediaKind_MEDIA_KIND_MOVIE || len(entry.SeasonArtwork) == 0) {
 			return status.Error(codes.InvalidArgument, "the set has no images for this item")
 		}
-		artwork = mapping.MergeArtwork(artwork, entry.Artwork)
-		if kind == pb.MediaKind_MEDIA_KIND_SERIES {
-			seasons = mapping.MergeSeasonArtwork(seasons, entry.SeasonArtwork)
-		}
-		patch, err := mapping.ArtworkPatch(artwork, seasons, version)
-		if err != nil {
-			return err
-		}
+		it.artwork = mapping.MergeArtwork(it.artwork, entry.Artwork)
 		resp.Images = int32(len(entry.Artwork)) //nolint:gosec // a set's size
 		if kind == pb.MediaKind_MEDIA_KIND_SERIES {
+			it.seasons = mapping.MergeSeasonArtwork(it.seasons, entry.SeasonArtwork)
 			resp.SeasonImages = int32(len(entry.SeasonArtwork)) //nolint:gosec // a set's size
 		}
-		return s.patch(ctx, gvk, req.GetId(), patch, stored)
+		return s.writeArtwork(ctx, kind, req.GetId(), it)
 	})
 	if err != nil {
 		return nil, refusal(err)

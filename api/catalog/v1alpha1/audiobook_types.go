@@ -249,7 +249,7 @@ type AudiobookSpec struct {
 
 	// Artwork overrides the provider's image for a type. One entry per type.
 	// +optional
-	// +kubebuilder:validation:MaxItems=9
+	// +kubebuilder:validation:MaxItems=10
 	// +listType=map
 	// +listMapKey=type
 	Artwork []ArtworkOverride `json:"artwork,omitempty"`
@@ -381,7 +381,7 @@ type AudiobookStatus struct {
 	// Artwork lists the images fetched into the artwork store, one per type.
 	// Written by the metadata gateway.
 	// +optional
-	// +kubebuilder:validation:MaxItems=9
+	// +kubebuilder:validation:MaxItems=10
 	// +listType=map
 	// +listMapKey=type
 	Artwork []ArtworkEntry `json:"artwork,omitempty"`

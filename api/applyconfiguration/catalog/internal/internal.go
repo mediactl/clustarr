@@ -592,6 +592,9 @@ var schemaYAML = typed.YAMLObject(`types:
 - name: com.github.mediactl.clustarr.api.catalog.v1alpha1.ArtworkOverride
   map:
     fields:
+    - name: drawLogo
+      type:
+        scalar: boolean
     - name: type
       type:
         namedType: com.github.mediactl.clustarr.api.catalog.v1alpha1.ImageType

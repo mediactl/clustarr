@@ -39,15 +39,15 @@ type Image struct {
 	Alt  string `json:"alt,omitempty"`
 }
 
-// Plex image types this provider ever populates (research §7's five values;
-// backgroundSquare is recommended too, but nothing in the catalog's own
-// ArtworkEntry types distinguishes a square crop from [cards.ImageFanart],
-// so it is left out rather than duplicating background under a second name).
+// Plex image types this provider populates: research §7's five values. No
+// provider lists square art, so backgroundSquare is there only when a person
+// chose one.
 const (
-	plexImageBackground  = "background"
-	plexImageClearLogo   = "clearLogo"
-	plexImageCoverPoster = "coverPoster"
-	plexImageSnapshot    = "snapshot"
+	plexImageBackground       = "background"
+	plexImageBackgroundSquare = "backgroundSquare"
+	plexImageClearLogo        = "clearLogo"
+	plexImageCoverPoster      = "coverPoster"
+	plexImageSnapshot         = "snapshot"
 )
 
 // artworkFor is what [buildImages] and thumb/art both read from: the
@@ -149,8 +149,8 @@ func publicURL(s string) bool {
 
 // buildImages builds a Metadata object's own Image[] (research §5.2):
 // coverPoster from the poster artwork (overlay-first), background from
-// fanart, clearLogo from logo. A type with nothing fetched yet is left out
-// entirely (spec §D.5: "omitted, never blanked").
+// fanart, backgroundSquare from squareart, clearLogo from logo. A type with
+// nothing fetched yet is left out entirely (spec §D.5: "omitted, never blanked").
 func buildImages(externalURL string, af artworkFor) []Image {
 	var out []Image
 	if u, ok := af.url(externalURL, cards.ImagePoster); ok {
@@ -158,6 +158,9 @@ func buildImages(externalURL string, af artworkFor) []Image {
 	}
 	if u, ok := af.url(externalURL, cards.ImageFanart); ok {
 		out = append(out, Image{Type: plexImageBackground, URL: u})
+	}
+	if u, ok := af.url(externalURL, cards.ImageSquareArt); ok {
+		out = append(out, Image{Type: plexImageBackgroundSquare, URL: u})
 	}
 	if u, ok := af.url(externalURL, cards.ImageLogo); ok {
 		out = append(out, Image{Type: plexImageClearLogo, URL: u})

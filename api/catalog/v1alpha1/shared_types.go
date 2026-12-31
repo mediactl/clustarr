@@ -47,10 +47,10 @@ const (
 const AnnotationSearchNow = "catalog.clustarr.io/search"
 
 // ImageType classifies a metadata image. The values are exactly
-// pkg/metadata.ImageType's nine roles, so a provider image never has to be
+// pkg/metadata.ImageType's ten roles, so a provider image never has to be
 // dropped for want of a CRD token.
 //
-// +kubebuilder:validation:Enum=poster;fanart;banner;logo;clearart;thumb;screenshot;disc;headshot
+// +kubebuilder:validation:Enum=poster;fanart;banner;logo;clearart;thumb;screenshot;disc;headshot;squareart
 type ImageType string
 
 // AnnotationRefreshMetadata is the operator's forced metadata refresh on a
@@ -73,6 +73,8 @@ const (
 	ImageTypeScreenshot ImageType = "screenshot"
 	ImageTypeDisc       ImageType = "disc"
 	ImageTypeHeadshot   ImageType = "headshot"
+	// ImageTypeSquareArt is a square background, Plex's backgroundSquare.
+	ImageTypeSquareArt ImageType = "squareart"
 )
 
 // AudioPolicy is a profile's wanted audio languages (anime dual-audio spec
@@ -229,15 +231,17 @@ type SeasonArtworkOverride struct {
 	// +kubebuilder:validation:Minimum=1
 	Episode *int32 `json:"episode,omitempty"`
 
-	// Type classifies the image: poster or fanart for a season, screenshot
-	// for an episode.
+	// Type classifies the image: poster, fanart or squareart for a season,
+	// screenshot for an episode.
 	// +required
-	// +kubebuilder:validation:Enum=poster;fanart;screenshot
+	// +kubebuilder:validation:Enum=poster;fanart;screenshot;squareart
 	Type ImageType `json:"type"`
 
-	// URL is where the replacement image is fetched from.
+	// URL is where the replacement image is fetched from: an http or https
+	// address, or "upload:<kind>/<uid>/<digest>", an image a person uploaded
+	// into the artwork store (events.ArtworkUploadURL).
 	// +required
-	// +kubebuilder:validation:Pattern=`^https?://`
+	// +kubebuilder:validation:Pattern=`^(https?://|upload:)`
 	// +kubebuilder:validation:MaxLength=2048
 	URL string `json:"url"`
 }
@@ -312,7 +316,7 @@ type ImageSetStatus struct {
 	// Artwork is the item's poster, background and logo from the set, as
 	// spec.artwork would name them.
 	// +optional
-	// +kubebuilder:validation:MaxItems=9
+	// +kubebuilder:validation:MaxItems=10
 	// +listType=map
 	// +listMapKey=type
 	Artwork []ArtworkOverride `json:"artwork,omitempty"`
@@ -568,11 +572,22 @@ type ArtworkOverride struct {
 	// +required
 	Type ImageType `json:"type"`
 
-	// URL is where the replacement image is fetched from.
+	// URL is where the replacement image is fetched from: an http or https
+	// address, or "upload:<kind>/<uid>/<digest>", an image a person uploaded
+	// into the artwork store (events.ArtworkUploadURL).
 	// +required
-	// +kubebuilder:validation:Pattern=`^https?://`
+	// +kubebuilder:validation:Pattern=`^(https?://|upload:)`
 	// +kubebuilder:validation:MaxLength=2048
 	URL string `json:"url"`
+
+	// DrawLogo has the item's logo drawn at the bottom centre of this
+	// poster, as it is on a poster clustarr chooses, before the ratings
+	// overlay: the logo spec.artwork names, else the providers' in the
+	// titles' language. The poster is not read for text first, since a
+	// person chose it. Only a movie's or a series' poster reads it; unset,
+	// the poster is stored as it is.
+	// +optional
+	DrawLogo bool `json:"drawLogo,omitempty"`
 }
 
 // ArtworkEntry records one artwork image fetched into the artwork store,
