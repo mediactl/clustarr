@@ -33,10 +33,11 @@ import (
 // owner, 2026-12-30: "minimal info in the title - possibly just the Author
 // and title, maybe year - possible we should put author on another line"):
 // a closing [tag] that is the quality and a closing -GROUP that is the
-// parsed group leave, and "By - Name" splits onto two lines where the
-// name's shape is ours to trust: a direct indexer's book or audiobook, and
-// an album. Nothing else of a name is touched, so a scene name keeps every
-// token a person reads it by.
+// parsed group leave; a book's and an audiobook's name is read into its
+// parts (TestABooksNameIsReadIntoItsParts); an album's "Artist - Album
+// (Year)" is cut at its first dash and gives its closing year. A video
+// release's name is never read: a scene name keeps every token a person
+// reads it by.
 func TestAReleaseIsNamedWithoutWhatItsBadgesSay(t *testing.T) {
 	cases := []struct {
 		name string
@@ -45,16 +46,10 @@ func TestAReleaseIsNamedWithoutWhatItsBadgesSay(t *testing.T) {
 		want releaseName
 	}{
 		{
-			"a direct book splits into author and title and drops its format",
+			"a direct book splits into author, title and year and drops its format",
 			mediakind.Book,
 			ReleaseRow{Title: "Fyodor Dostoyevsky - The Double (2017) [EPUB]", Quality: "EPUB", Protocol: "direct"},
-			releaseName{Name: "The Double (2017)", By: "Fyodor Dostoyevsky"},
-		},
-		{
-			"a posted book keeps its name whole: its dashes are not ours to read",
-			mediakind.Book,
-			ReleaseRow{Title: "Fyodor Dostoyevsky - The Double (2017) [EPUB]", Quality: "EPUB", Protocol: "usenet"},
-			releaseName{Name: "Fyodor Dostoyevsky - The Double (2017)"},
+			releaseName{Name: "The Double", By: "Fyodor Dostoyevsky", Year: "2017"},
 		},
 		{
 			"a direct audiobook splits too",
@@ -63,10 +58,22 @@ func TestAReleaseIsNamedWithoutWhatItsBadgesSay(t *testing.T) {
 			releaseName{Name: "A Wizard of Earthsea", By: "Ursula K. Le Guin"},
 		},
 		{
-			"an album splits at the first dash alone",
+			"an album splits at the first dash alone, and its closing year is its year",
 			mediakind.Album,
 			ReleaseRow{Title: "Pink Floyd - Wish You Were Here - Remaster (1975) [FLAC 24bit]", Quality: "FLAC 24bit", Protocol: "torrent"},
-			releaseName{Name: "Wish You Were Here - Remaster (1975)", By: "Pink Floyd"},
+			releaseName{Name: "Wish You Were Here - Remaster", By: "Pink Floyd", Year: "1975"},
+		},
+		{
+			"an album's year is taken from its end alone",
+			mediakind.Album,
+			ReleaseRow{Title: "Taylor Swift - 1989 (Deluxe)", Protocol: "torrent"},
+			releaseName{Name: "1989 (Deluxe)", By: "Taylor Swift"},
+		},
+		{
+			"a scene album keeps its name whole: it has no break to cut at",
+			mediakind.Album,
+			ReleaseRow{Title: "Big.Boi-Boomiverse-2017-FLAC-GRP", Group: "GRP"},
+			releaseName{Name: "Big.Boi-Boomiverse-2017-FLAC"},
 		},
 		{
 			"a closing group leaves, whatever its case",
@@ -133,6 +140,9 @@ func TestAReleaseNameBreaksAfterItsDotsButNeverBeforeADigit(t *testing.T) {
 	}
 	require.Equal(t, "A&amp;B.<wbr>&lt;i&gt;x", titleHTML("A&B.<i>x"))
 	require.NotContains(t, titleHTML("Andor.S01E02.1080p"), " ", "nothing is written between the pieces")
+	// The year a name gives follows it after one space.
+	require.Equal(t, "The Double ", nameLead(releaseName{Name: "The Double", Year: "2017"}))
+	require.Equal(t, "The Double", nameLead(releaseName{Name: "The Double"}))
 }
 
 // Whether the band of other titles is open, and a season search's filter,
@@ -189,15 +199,27 @@ func TestARowsLinesLeadWithWhatAReleaseIsChosenBy(t *testing.T) {
 	require.Equal(t, []string{"quality", "size", "score"}, all)
 	require.Equal(t, all, primary)
 	what := releaseWhat(video, full)
-	require.Equal(t, badge.VariantSecondary, what[0].variant())
-	require.Equal(t, badge.VariantOutline, what[1].variant())
 	require.Equal(t, "1.00 GiB", what[1].Text)
-	require.Equal(t, "Score +25", what[2].Text)
+	// The score is its number behind a glyph, the word for a screen reader
+	// alone (the owner, 2026-12-30: "Score should contain just the score
+	// number and a relevant icon").
+	require.Equal(t, releaseFact{Key: "score", Text: "25", Primary: true, Icon: "gauge", Label: "Score", Sign: "positive"}, what[2])
 
-	where := releaseWhere(video, full)
+	none := releaseName{}
+	where := releaseWhere(video, full, none)
 	all, primary = keys(where)
 	require.Equal(t, []string{"indexer", "protocol", "group", "languages", "parts", "age", "peers"}, all)
 	require.Equal(t, []string{"indexer", "protocol", "group"}, primary)
+	// A badge's fill and ink are its kind's (data-fact), the stylesheet's;
+	// the vendored variant only says which is drawn as an outline.
+	for _, f := range append(what, where[:3]...) {
+		want := badge.VariantSecondary
+		if f.Key == "group" {
+			want = badge.VariantOutline
+		}
+		require.Equal(t, want, f.variant(), f.Key)
+		require.Equal(t, f.Key, f.attrs()["data-fact"])
+	}
 	require.Equal(t, "Torrent", where[1].Text)
 	require.Equal(t, "en, fr", where[3].Text)
 	require.Equal(t, "2 parts", where[4].Text)
@@ -207,31 +229,64 @@ func TestARowsLinesLeadWithWhatAReleaseIsChosenBy(t *testing.T) {
 	book := SearchPanel{Kind: mediakind.Book}
 	all, _ = keys(releaseWhat(book, bare))
 	require.Equal(t, []string{"format", "score"}, all, "a release of unknown size prints none")
-	require.Equal(t, badge.VariantSecondary, releaseWhat(book, bare)[0].variant())
-	all, _ = keys(releaseWhere(book, bare))
+	all, _ = keys(releaseWhere(book, bare, none))
 	require.Equal(t, []string{"indexer", "protocol"}, all, "no group, no languages for a book, no age, no peers")
 
 	audiobook := SearchPanel{Kind: mediakind.Audiobook, RuntimeMinutes: 215}
-	all, _ = keys(releaseWhere(audiobook, ReleaseRow{Indexer: "nzbgeek", Protocol: "usenet", Size: 300 << 20}))
+	all, _ = keys(releaseWhere(audiobook, ReleaseRow{Indexer: "nzbgeek", Protocol: "usenet", Size: 300 << 20}, none))
 	require.Equal(t, []string{"indexer", "protocol", "bitrate"}, all)
-	all, _ = keys(releaseWhere(SearchPanel{Kind: mediakind.Audiobook}, ReleaseRow{Indexer: "nzbgeek", Protocol: "usenet", Size: 300 << 20}))
+	all, _ = keys(releaseWhere(SearchPanel{Kind: mediakind.Audiobook}, ReleaseRow{Indexer: "nzbgeek", Protocol: "usenet", Size: 300 << 20}, none))
 	require.Equal(t, []string{"indexer", "protocol"}, all, "no runtime, no guess at a bitrate")
 
 	// The table's line under the name: the group and the parts stay at
 	// every width, the age and the peers leave where they are columns, so
 	// the last of the former is marked to take no separator there.
-	under := releaseUnder(full)
+	under := releaseUnder(full, none)
 	all, _ = keys(under)
 	require.Equal(t, []string{"group", "parts", "age", "peers"}, all)
 	require.False(t, under[0].FixedLast)
 	require.True(t, under[1].FixedLast)
-	require.True(t, underFixed(full))
-	under = releaseUnder(ReleaseRow{Group: "NTb", Age: "2 days"})
+	require.True(t, underFixed(full, none))
+	under = releaseUnder(ReleaseRow{Group: "NTb", Age: "2 days"}, none)
 	require.True(t, under[0].FixedLast)
-	under = releaseUnder(ReleaseRow{Age: "2 days"})
+	under = releaseUnder(ReleaseRow{Age: "2 days"}, none)
 	require.Len(t, under, 1)
 	require.False(t, under[0].FixedLast)
-	require.False(t, underFixed(ReleaseRow{Age: "2 days"}))
+	require.False(t, underFixed(ReleaseRow{Age: "2 days"}, none))
+
+	// What a name's reading took out of it and no badge says follows the
+	// badges as text, on the list's line and the table's.
+	noted := releaseName{Notes: []string{"Read by Rob Inglis", "RETAIL"}}
+	all, primary = keys(releaseWhere(book, bare, noted))
+	require.Equal(t, []string{"indexer", "protocol", "note", "note"}, all)
+	require.Equal(t, []string{"indexer", "protocol"}, primary)
+	under = releaseUnder(ReleaseRow{Age: "2 days"}, noted)
+	all, _ = keys(under)
+	require.Equal(t, []string{"note", "note", "age"}, all)
+	require.True(t, under[1].FixedLast)
+	require.True(t, underFixed(ReleaseRow{}, noted))
+}
+
+// A score is printed without a plus and with a true minus, and says which
+// side of nothing it stands on: a score of nothing or less is drawn in the
+// secondary label, never in a status colour. A rank score keeps its
+// thousands separators.
+func TestAScoreIsItsNumberAndItsSign(t *testing.T) {
+	cases := []struct {
+		row        ReleaseRow
+		text, sign string
+	}{
+		{ReleaseRow{Score: 25}, "25", "positive"},
+		{ReleaseRow{Score: 0}, "0", "zero"},
+		{ReleaseRow{Score: -10000}, "−10000", "negative"},
+		{ReleaseRow{Score: -5, RankScore: 1234567}, "1,234,567", "positive"},
+		{ReleaseRow{Score: 40, RankScore: -2500}, "−2,500", "negative"},
+	}
+	for _, tc := range cases {
+		require.Equal(t, tc.text, scoreNumber(tc.row))
+		require.Equal(t, tc.sign, scoreSign(tc.row))
+		require.Equal(t, tc.sign, scoreCellAttrs(releaseColumn{Key: "score"}, tc.row)["data-sign"])
+	}
 }
 
 // The words of a rejection: its one line reads every reason as a sentence,

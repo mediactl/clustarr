@@ -95,13 +95,18 @@ templ releaseCell(p SearchPanel, r ReleaseRow, c releaseColumn) {
 		case "title":
 			@table.Cell(table.CellProps{Attributes: templ.Attributes{"role": "cell", "data-cell": "title"}}) {
 				{{ name := displayName(p, r) }}
-				@releaseTitle(r, name)
-				if name.By != "" {
-					<span data-release-by>{ name.By }</span>
+				<span data-release-head>
+					@releaseTitle(r, name)
+					if name.By != "" {
+						<span data-release-by>{ name.By }</span>
+					}
+				</span>
+				if edition := name.edition(); edition != "" {
+					<span data-release-edition>{ edition }</span>
 				}
 				@factLine("what", releaseWhat(p, r), false)
-				@factLine("where", releaseWhere(p, r), false)
-				@factLine("under", releaseUnder(r), underFixed(r))
+				@factLine("where", releaseWhere(p, r, name), false)
+				@factLine("under", releaseUnder(r, name), underFixed(r, name))
 				if len(r.Rejections) > 0 || r.Grab == "failed" {
 					@rowLines(r)
 				}
@@ -109,7 +114,7 @@ templ releaseCell(p SearchPanel, r ReleaseRow, c releaseColumn) {
 		case "format":
 			@table.Cell(table.CellProps{Attributes: templ.Attributes{"role": "cell", "data-cell": "format", "data-format": r.Quality}}) {
 				if r.Quality != "" {
-					@badge.Badge(badge.Props{Variant: badge.VariantSecondary}) {
+					@badge.Badge(badge.Props{Variant: badge.VariantSecondary, Attributes: templ.Attributes{"data-fact": "format"}}) {
 						{ r.Quality }
 					}
 				}
@@ -117,7 +122,7 @@ templ releaseCell(p SearchPanel, r ReleaseRow, c releaseColumn) {
 		case "quality":
 			@table.Cell(table.CellProps{Attributes: templ.Attributes{"role": "cell", "data-cell": "quality"}}) {
 				if r.Quality != "" {
-					@badge.Badge(badge.Props{Variant: badge.VariantSecondary}) {
+					@badge.Badge(badge.Props{Variant: badge.VariantSecondary, Attributes: templ.Attributes{"data-fact": "quality"}}) {
 						{ r.Quality }
 					}
 				}
@@ -134,7 +139,7 @@ templ releaseCell(p SearchPanel, r ReleaseRow, c releaseColumn) {
 			@table.Cell(table.CellProps{Attributes: templ.Attributes{"role": "cell", "data-cell": "source"}}) {
 				<span data-release-indexer>{ r.Indexer }</span>
 				if r.Protocol != "" {
-					@badge.Badge(badge.Props{Variant: badge.VariantOutline, Attributes: templ.Attributes{"data-release-protocol": true}}) {
+					@badge.Badge(badge.Props{Variant: badge.VariantSecondary, Attributes: templ.Attributes{"data-release-protocol": true, "data-fact": "protocol"}}) {
 						{ protocolLabel(r.Protocol) }
 					}
 				}
@@ -142,7 +147,9 @@ templ releaseCell(p SearchPanel, r ReleaseRow, c releaseColumn) {
 		case "peers":
 			@releaseTextCell(c, r.Peers, "")
 		case "score":
-			@releaseTextCell(c, releaseScore(r), scoreTitle(r))
+			@table.Cell(table.CellProps{Class: releaseAlign(c), Attributes: scoreCellAttrs(c, r)}) {
+				{ scoreNumber(r) }
+			}
 	}
 }
 
@@ -156,19 +163,34 @@ templ releaseTextCell(c releaseColumn, text, title string) {
 
 // releaseTitle is a release's name as the row prints it (displayName),
 // never cut: what is left of a scene name says its source and its codec.
-// It may break after each "." and "_" (titleBreaks). Linked to its
-// indexer's page when it has one, the link on the name alone.
+// It may break after each "." and "_" (titleBreaks), and the year the
+// name gives follows it after a space (nameLead). Linked to its indexer's
+// page when it has one, the link on the name and its year alone; the
+// link's glyph stays on the year's line (data-release-tail), so it is
+// never a line of its own under a long name.
 templ releaseTitle(r ReleaseRow, name releaseName) {
 	<span { releaseTitleAttrs(r, name)... }>
 		if r.InfoURL != "" {
 			<a href={ templ.URL(r.InfoURL) } target="_blank" rel="noopener noreferrer" data-release-link>
-				@templ.Raw(titleHTML(name.Name))
-				@icon.Icon("arrow-up-right")(icon.Props{Size: 12, Attributes: templ.Attributes{"aria-hidden": "true"}})
+				@templ.Raw(nameLead(name))
+				<span data-release-tail>
+					@releaseYear(name)
+					@icon.Icon("arrow-up-right")(icon.Props{Size: 12, Attributes: templ.Attributes{"aria-hidden": "true"}})
+				</span>
 			</a>
 		} else {
-			@templ.Raw(titleHTML(name.Name))
+			@templ.Raw(nameLead(name))
+			@releaseYear(name)
 		}
 	</span>
+}
+
+// releaseYear is the year a release's name gives, in the secondary label
+// and without its brackets (the stylesheet's).
+templ releaseYear(name releaseName) {
+	if name.Year != "" {
+		<span data-release-year>{ name.Year }</span>
+	}
 }
 
 // factLine is one line of facts in a row's text cell. A primary fact --
@@ -190,6 +212,12 @@ templ factLine(line string, facts []releaseFact, fixed bool) {
 			for _, f := range facts {
 				if f.Primary {
 					@badge.Badge(badge.Props{Variant: f.variant(), Attributes: f.attrs()}) {
+						if f.Icon != "" {
+							@icon.Icon(f.Icon)(icon.Props{Size: 12, Attributes: templ.Attributes{"aria-hidden": "true"}})
+						}
+						if f.Label != "" {
+							<span class="sr-only">{ f.Label }</span>
+						}
 						{ f.Text }
 					}
 				} else {

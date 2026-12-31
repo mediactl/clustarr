@@ -407,6 +407,11 @@ type SearchPanel struct {
 	// each release's bitrate from with the release's size
 	// (audiobookBitrate); 0, and unused, for every other kind.
 	RuntimeMinutes int32
+	// Creators are the names of the searched item's authors, a book's or
+	// an audiobook's, which a row reads a release's name by: a scene name
+	// writes its author and its title with nothing between them
+	// (readBook). Empty when the item is not known, and for other kinds.
+	Creators []string
 	// Others is whether the band of releases for other titles is open
 	// (?others=open). It is the panel's own state and not the browser's:
 	// a poll, a filter and a grab each swap the whole panel, so every one

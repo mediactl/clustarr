@@ -27,7 +27,6 @@ import (
 
 	"github.com/a-h/templ"
 
-	"github.com/mediactl/clustarr/pkg/mediakind"
 	"github.com/mediactl/clustarr/ui/components/badge"
 )
 
@@ -81,12 +80,19 @@ func releaseColumns(kind string) []releaseColumn {
 // drawn in the primary label where a line mixes it with secondary ones.
 // FixedLast marks the last fact of a line that every table width draws:
 // the ones after it leave from 76rem, so it takes no separator there.
+// Icon is the glyph a badge leads with and Label the word it stands for,
+// which a screen reader hears in its place (the score's: the owner,
+// 2026-12-30, "Score should contain just the score number and a relevant
+// icon"). Sign is a score's: "positive", "zero" or "negative".
 type releaseFact struct {
 	Key       string
 	Text      string
 	Primary   bool
 	FixedLast bool
 	Parts     int
+	Icon      string
+	Label     string
+	Sign      string
 }
 
 // attrs are the fact's attributes.
@@ -101,16 +107,23 @@ func (f releaseFact) attrs() templ.Attributes {
 	if f.Parts > 0 {
 		a["data-parts"] = fmt.Sprint(f.Parts)
 	}
+	if f.Sign != "" {
+		a["data-sign"] = f.Sign
+	}
 	return a
 }
 
-// variant is a primary fact's badge: the format or quality filled, the
-// others outlined.
+// variant is a primary fact's badge as the vendored component draws it:
+// the release group outlined, every other filled. The fill and the ink
+// are the stylesheet's, by the kind of fact (data-fact): the owner,
+// 2026-12-30, "The badges should be colored/styled based on the
+// information they hold. So EPUB and AZW3 would be styled the same as the
+// format".
 func (f releaseFact) variant() badge.Variant {
-	if f.Key == "format" || f.Key == "quality" {
-		return badge.VariantSecondary
+	if f.Key == "group" {
+		return badge.VariantOutline
 	}
-	return badge.VariantOutline
+	return badge.VariantSecondary
 }
 
 // factList collects a line's facts, leaving out the ones a release lacks,
@@ -136,8 +149,36 @@ func releaseWhat(p SearchPanel, r ReleaseRow) []releaseFact {
 	if r.Size > 0 {
 		out.add("size", formatBytes(r.Size), true)
 	}
-	out.add("score", "Score "+releaseScore(r), true)
-	return out
+	return append(out, releaseFact{
+		Key: "score", Text: scoreNumber(r), Primary: true, Icon: "gauge", Label: "Score", Sign: scoreSign(r),
+	})
+}
+
+// scoreNumber is a release's score as a row prints it: releaseScore
+// without a plus, and with a true minus ("−5") for a hyphen.
+func scoreNumber(r ReleaseRow) string {
+	s := strings.TrimPrefix(releaseScore(r), "+")
+	if rest, neg := strings.CutPrefix(s, "-"); neg {
+		return "−" + rest
+	}
+	return s
+}
+
+// scoreSign is which side of nothing a release's score stands on, by the
+// number releaseScore prints: a score of nothing or less is drawn in the
+// secondary label. It is no state, so it takes no status colour.
+func scoreSign(r ReleaseRow) string {
+	n := r.RankScore
+	if n == 0 {
+		n = int64(r.Score)
+	}
+	switch {
+	case n > 0:
+		return "positive"
+	case n < 0:
+		return "negative"
+	}
+	return "zero"
 }
 
 // releaseWhere is the list row's second line of facts: where the release
@@ -145,12 +186,16 @@ func releaseWhat(p SearchPanel, r ReleaseRow) []releaseFact {
 // release group the parser read from its name -- and then, in the
 // secondary label and for as long as the line has room, the rest: a video
 // release's languages, an audiobook's estimated bitrate, the posted parts
-// it is fetched in, its age and a torrent's peers.
-func releaseWhere(p SearchPanel, r ReleaseRow) []releaseFact {
+// it is fetched in, its age and a torrent's peers, after what the name's
+// reading took out of it and no badge says (releaseName.Notes).
+func releaseWhere(p SearchPanel, r ReleaseRow, n releaseName) []releaseFact {
 	var out factList
 	out.add("indexer", r.Indexer, true)
 	out.add("protocol", protocolLabel(r.Protocol), true)
 	out.add("group", r.Group, true)
+	for _, note := range n.Notes {
+		out.add("note", note, false)
+	}
 	switch p.Columns() {
 	case "video":
 		out.add("languages", strings.Join(r.Languages, ", "), false)
@@ -166,11 +211,15 @@ func releaseWhere(p SearchPanel, r ReleaseRow) []releaseFact {
 }
 
 // releaseUnder is the one line the table draws under a release's name,
-// for what has no column: its release group and its posted parts, and,
-// under 76rem, where Age and Peers are not columns, those two.
-func releaseUnder(r ReleaseRow) []releaseFact {
+// for what has no column: its release group, what the name's reading took
+// out of it (releaseName.Notes) and its posted parts, and, under 76rem,
+// where Age and Peers are not columns, those two.
+func releaseUnder(r ReleaseRow, n releaseName) []releaseFact {
 	var out factList
 	out.add("group", r.Group, true)
+	for _, note := range n.Notes {
+		out.add("note", note, false)
+	}
 	if r.Parts > 0 {
 		out = append(out, releaseFact{Key: "parts", Text: countOf(r.Parts, "part", "parts"), Parts: r.Parts})
 	}
@@ -183,8 +232,10 @@ func releaseUnder(r ReleaseRow) []releaseFact {
 }
 
 // underFixed is whether releaseUnder has a fact every table width draws
-// (a group or parts): a line without one is not drawn from 76rem.
-func underFixed(r ReleaseRow) bool { return r.Group != "" || r.Parts > 0 }
+// (a group, a note or parts): a line without one is not drawn from 76rem.
+func underFixed(r ReleaseRow, n releaseName) bool {
+	return r.Group != "" || len(n.Notes) > 0 || r.Parts > 0
+}
 
 // peersLabel is a torrent's peers in the row's words: "12/3 peers".
 func peersLabel(peers string) string {
@@ -192,45 +243,6 @@ func peersLabel(peers string) string {
 		return ""
 	}
 	return peers + " peers"
-}
-
-// releaseName is a release's name as a row prints it: Name, and By, the
-// author or artist it began with, on a line of its own.
-type releaseName struct {
-	Name string
-	By   string
-}
-
-// displayName reduces a release's name to what the row's other lines do
-// not already say (the owner, 2026-12-30: "minimal info in the title";
-// the designer's rule on what is safe). Each reduction loses nothing: the
-// part it takes is printed elsewhere in the row, and the link's tooltip
-// and the override's alert keep the name as the indexer gave it.
-//   - A trailing "[TAG]" equal to the release's format or quality goes:
-//     the facts say it.
-//   - A trailing "-GROUP" equal to the parsed release group goes: the
-//     group is a fact of its own.
-//   - A name our direct indexer composed for a book or an audiobook
-//     ("Authors - Title (Year)", app/indexer/clients.libgenRelease) and an
-//     album's ("Artist - Album") is cut at its first " - ": the author or
-//     artist is By. No other name is cut there: a usenet or torrent book
-//     is as often "Title - Author", and a scene name has no such break.
-func displayName(p SearchPanel, r ReleaseRow) releaseName {
-	name := strings.TrimSpace(r.Title)
-	if i := strings.LastIndex(name, "["); i > 0 && strings.HasSuffix(name, "]") && r.Quality != "" &&
-		strings.EqualFold(name[i+1:len(name)-1], r.Quality) {
-		name = strings.TrimSpace(name[:i])
-	}
-	if g := "-" + r.Group; r.Group != "" && len(name) > len(g) && strings.EqualFold(name[len(name)-len(g):], g) {
-		name = name[:len(name)-len(g)]
-	}
-	direct := r.Protocol == "direct" && (p.Kind == mediakind.Book || p.Kind == mediakind.Audiobook)
-	if direct || p.Kind == mediakind.Album {
-		if by, rest, ok := strings.Cut(name, " - "); ok && strings.TrimSpace(by) != "" && strings.TrimSpace(rest) != "" {
-			return releaseName{Name: strings.TrimSpace(rest), By: strings.TrimSpace(by)}
-		}
-	}
-	return releaseName{Name: name}
 }
 
 // releaseTitleAttrs are the name's attributes: its tooltip is the name as
@@ -291,6 +303,17 @@ func titleHTML(title string) string {
 		parts[i] = templ.EscapeString(part)
 	}
 	return strings.Join(parts, "<wbr>")
+}
+
+// nameLead is a release's name as markup, up to the year it gives:
+// titleHTML, and the one space the year follows it by. The space is
+// written here for titleHTML's reason: the template would write none
+// after a raw string.
+func nameLead(n releaseName) string {
+	if n.Year == "" {
+		return titleHTML(n.Name)
+	}
+	return titleHTML(n.Name) + " "
 }
 
 // rejectionSummary is a release's rejections on one line, which the row
@@ -367,6 +390,15 @@ func releaseCellAttrs(c releaseColumn, title string) templ.Attributes {
 	if title != "" {
 		a["title"] = title
 	}
+	return a
+}
+
+// scoreCellAttrs are the table's score cell: its tooltip the score's parts
+// (scoreTitle), its sign the badge's (scoreSign), which the stylesheet
+// draws the same way in both.
+func scoreCellAttrs(c releaseColumn, r ReleaseRow) templ.Attributes {
+	a := releaseCellAttrs(c, scoreTitle(r))
+	a["data-sign"] = scoreSign(r)
 	return a
 }
 

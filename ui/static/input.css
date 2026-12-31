@@ -4801,7 +4801,10 @@ a[data-release-link] {
   padding-block: var(--row-py) max(0px, var(--hit-min) - 1lh - var(--row-py));
   color: inherit;
 }
-a[data-release-link] > svg {
+a[data-release-link] > [data-release-tail] {
+  white-space: nowrap;
+}
+a[data-release-link] svg {
   display: inline;
   width: 0.75rem;
   height: 0.75rem;
@@ -4819,8 +4822,31 @@ a[data-release-link]:focus-visible {
   outline-offset: 2px;
   border-radius: var(--radius-xs);
 }
-/* The lines under the name: the author or artist (Footnote, one line,
-   cut); then the facts a release is chosen by, as badges (the owner: "the
+/* The name's line (the owner, 2026-12-30: "We can align the author name
+   to the right when there's enough space"): the name, the year it gives
+   after it in the secondary label, and the author or artist at the line's
+   end when the pair fits on one line. A by-line that does not fit takes
+   the next line from its start, one line, cut: space-between and no auto
+   margin, so a dropped line is not set to the right. It ends at the
+   cell's edge, never under the download control. */
+[data-release-head] {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 0.1875rem 0.75rem;
+}
+[data-release-head] > [data-release-title] {
+  min-width: 0;
+}
+[data-release-year] {
+  font-weight: 400;
+  color: var(--label-2);
+  font-variant-numeric: tabular-nums;
+}
+/* The lines under the name: the edition the name gives (Footnote, two
+   lines at most: it is free text, and a long one would break a capsule);
+   then the facts a release is chosen by, as badges (the owner: "the
    source, the download type, the size, the release group, the format, and
    the score"; "it might look better to use shadcn-templ's badge
    component") on two lines, what it is and where it is from; the
@@ -4830,7 +4856,7 @@ a[data-release-link]:focus-visible {
 [data-releases] td[data-cell="title"] > * + * {
   margin-block-start: 0.1875rem;
 }
-:is([data-release-by], [data-release-line]) {
+:is([data-release-by], [data-release-edition], [data-release-line]) {
   font-size: var(--fs-footnote);
   line-height: var(--lh-footnote);
   --tracking: var(--ls-footnote);
@@ -4838,10 +4864,19 @@ a[data-release-link]:focus-visible {
   color: var(--label-2);
 }
 [data-release-by] {
-  display: block;
+  min-width: 0;
+  max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+[data-release-edition] {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
 }
 [data-release-line] {
   display: flex;
@@ -4856,6 +4891,45 @@ a[data-release-link]:focus-visible {
 [data-release-line] > [data-fact]:not([data-slot="badge"]):not(:last-child)::after {
   content: "·";
   margin-inline-start: 0.375rem;
+}
+/* A badge is drawn by the kind of fact it holds, never by its value (the
+   owner, 2026-12-30: "The badges should be colored/styled based on the
+   information they hold. So EPUB and AZW3 would be styled the same as the
+   format"; the designer's mapping). Two hues to a row and no more: the
+   format or quality in indigo and the protocol in purple, the two facts
+   with a small fixed vocabulary, both clear of every status role and of
+   the gold tint. The rest are told apart by fill and outline: the size,
+   the score and the indexer on the quiet fill (the indexer in the
+   secondary label), the release group an outline. The score is its number
+   behind a gauge; nothing or less is the secondary label, never red: it
+   is a rank, not a state. */
+[data-releases] [data-slot="badge"][data-fact] {
+  border: var(--hairline) solid transparent;
+  background: var(--fill-3);
+  color: var(--label-1);
+  font-variant-numeric: tabular-nums;
+}
+[data-releases] [data-slot="badge"]:is([data-fact="format"], [data-fact="quality"]) {
+  background: color-mix(in srgb, var(--indigo) 16%, transparent);
+  color: var(--indigo-text);
+}
+[data-releases] [data-slot="badge"][data-fact="protocol"] {
+  background: color-mix(in srgb, var(--purple) 14%, transparent);
+  color: var(--purple-text);
+}
+[data-releases] [data-slot="badge"][data-fact="indexer"] {
+  color: var(--label-2);
+}
+[data-releases] [data-slot="badge"][data-fact="group"] {
+  border-color: var(--separator-strong, var(--separator));
+  background: transparent;
+  color: var(--label-2);
+}
+[data-releases] [data-slot="badge"][data-fact="score"] > svg {
+  color: var(--label-2);
+}
+[data-releases] [data-slot="badge"][data-fact="score"]:not([data-sign="positive"]) {
+  color: var(--label-2);
 }
 /* A row's rejections, and a failed grab's reason: the vendored trace (the
    owner: "on one line with the icon and cut off - with the ability to
@@ -5086,6 +5160,10 @@ a[data-release-link]:focus-visible {
   }
   [data-releases] > [data-slot="table-body"] > tr > td:is([data-cell="quality"], [data-cell="format"], [data-cell="size"], [data-cell="source"], [data-cell="score"]) {
     color: var(--label-1);
+  }
+  /* A score of nothing or less, as its badge draws it. */
+  [data-releases] > [data-slot="table-body"] > tr > td[data-cell="score"]:not([data-sign="positive"]) {
+    color: var(--label-2);
   }
   [data-releases] > [data-slot="table-body"] > tr > td[data-cell="grab"] {
     padding-inline: 0;

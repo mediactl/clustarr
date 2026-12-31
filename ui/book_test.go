@@ -21,6 +21,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -426,4 +427,47 @@ func TestStandaloneBookWrittenAsTheRootScansItsFilesFolder(t *testing.T) {
 	require.Len(t, scans.Items, 1)
 	require.Equal(t, "books", scans.Items[0].Spec.RootFolderRef)
 	require.Equal(t, "A Standalone Book Written Before", scans.Items[0].Spec.Subpath, "the folder the import placed the file in, read off the file")
+}
+
+// A book search's rows read a release's name by the book's author (the
+// owner, 2026-12-30: "For Dostoyevsky.Fyodor.The.Double.2017.RETAIL.EPUB.eBook
+// - we should parse the title and display it as we are the others"): a
+// scene name writes the author's words and the title's with nothing
+// between them, so the panel reads the Author the Book names and hands its
+// rows the name. The row is then the title, the year after it, the author
+// as the by-line and what else the name said as a note. A book added alone
+// has no author to read by: the name's words stay together, its tags still
+// leave.
+func TestABookSearchReadsASceneNameByTheBooksAuthor(t *testing.T) {
+	srv, c := bookFixture(t)
+	const scene = "Le.Guin.Ursula.K.The.Left.Hand.of.Darkness.1969.RETAIL.EPUB.eBook"
+	search := func(name, book string) {
+		require.NoError(t, c.Create(t.Context(), &catalogv1.Search{
+			ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "default"},
+			Spec:       catalogv1.SearchSpec{MediaRef: &commonv1.MediaRef{Kind: commonv1.MediaKindBook, Name: book}},
+			Status: catalogv1.SearchStatus{
+				Phase:           catalogv1.SearchPhaseCompleted,
+				IndexerOutcomes: []catalogv1.IndexerOutcome{{Name: "nzbgeek", State: catalogv1.IndexerOutcomeOK, Count: 1}},
+				Results:         []commonv1.ReleaseDecision{musicRelease("guid-scene", 1, scene, "EPUB")},
+			},
+		}))
+	}
+	search("left-hand-answered", "left-hand")
+	search("standalone-answered", "standalone-legacy")
+
+	panel := getPath(t, srv, "/searches/default/left-hand-answered", true)
+	require.Equal(t, http.StatusOK, panel.Code)
+	row := panel.Body.String()
+	row = row[indexOf(row, `data-release="guid-scene"`):]
+	require.Regexp(t, `data-release-title[^>]*title="`+regexp.QuoteMeta(scene)+`"[^>]*>The Left Hand of Darkness <span data-release-year>1969</span>`, row)
+	require.Regexp(t, `data-release-by[^>]*>Ursula K\. Le Guin<`, row)
+	require.Regexp(t, `data-fact="note"[^>]*>RETAIL<`, row)
+	require.Regexp(t, `data-fact="format"[^>]*>\s*EPUB\s*<`, row)
+
+	panel = getPath(t, srv, "/searches/default/standalone-answered", true)
+	require.Equal(t, http.StatusOK, panel.Code)
+	row = panel.Body.String()
+	row = row[indexOf(row, `data-release="guid-scene"`):]
+	require.Regexp(t, `data-release-title[^>]*>Le Guin Ursula K The Left Hand of Darkness <span data-release-year>1969</span>`, row)
+	require.NotContains(t, row, "data-release-by")
 }

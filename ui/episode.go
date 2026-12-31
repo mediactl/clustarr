@@ -249,13 +249,69 @@ func (s *Server) episodeDetail(ctx context.Context, ns, name string) (views.Epis
 // searchPanelFor is searchPanel with the facts of the item's kind the
 // search's own state does not carry: an audiobook's runtime, read from the
 // Audiobook, which its columns estimate each release's bitrate from
-// (audiobookRuntimeMinutes). Every other kind is searchPanel alone.
+// (audiobookRuntimeMinutes), and the authors of a book or an audiobook,
+// which its rows read a release's name by (views.SearchPanel.Creators).
+// The authors are read only for a search with a result to name. Every
+// other kind is searchPanel alone.
 func (s *Server) searchPanelFor(ctx context.Context, ns string, search *pb.Search, now time.Time) views.SearchPanel {
 	p := searchPanel(ns, search, now)
-	if ref := search.GetMedia(); ref.GetKind() == pb.MediaKind_MEDIA_KIND_AUDIOBOOK {
+	switch ref := search.GetMedia(); ref.GetKind() {
+	case pb.MediaKind_MEDIA_KIND_AUDIOBOOK:
 		p.RuntimeMinutes = s.audiobookRuntimeMinutes(ctx, ns, ref.GetName())
+		if len(p.Results) > 0 {
+			p.Creators = s.audiobookCreators(ctx, ref.GetName())
+		}
+	case pb.MediaKind_MEDIA_KIND_BOOK:
+		if len(p.Results) > 0 {
+			p.Creators = s.bookCreators(ctx, ref.GetName())
+		}
 	}
 	return p
+}
+
+// bookCreators are the names a book's author goes by, the Author's own
+// first; nil for a book added alone, or one the store does not hold.
+func (s *Server) bookCreators(ctx context.Context, name string) []string {
+	b, ok := s.getBook(ctx, name)
+	if !ok {
+		return nil
+	}
+	return s.authorCreators(ctx, b.GetAuthor())
+}
+
+// audiobookCreators are an audiobook's authors as its metadata names
+// them, else its Author's name.
+func (s *Server) audiobookCreators(ctx context.Context, name string) []string {
+	a, ok := s.getAudiobook(ctx, name)
+	if !ok {
+		return nil
+	}
+	var out []string
+	for _, author := range a.GetMetadata().GetAuthors() {
+		if n := author.GetName(); n != "" {
+			out = append(out, n)
+		}
+	}
+	if len(out) > 0 {
+		return out
+	}
+	return s.authorCreators(ctx, a.GetAuthor())
+}
+
+// authorCreators is the name of the Author ref names, as its metadata
+// gives it; nil for no ref, and for an author not read yet.
+func (s *Server) authorCreators(ctx context.Context, ref string) []string {
+	if ref == "" {
+		return nil
+	}
+	a, ok := s.getAuthor(ctx, ref)
+	if !ok {
+		return nil
+	}
+	if n := a.GetMetadata().GetName(); n != "" {
+		return []string{n}
+	}
+	return nil
 }
 
 // The words the search controller says a search's state in, as the panel
