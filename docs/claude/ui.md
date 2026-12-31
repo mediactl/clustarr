@@ -3681,6 +3681,53 @@ differ. What it left as rules:
   device: whether 40px clears the band (it is one token to tune). Test:
   `TestTheUIInstallsAsAnApp` (the tag, the served rule, the tint's height;
   fails on the stylesheet before). Style guide §4.6.
+- **The clearance is for iOS before 27.3 only (owner, 2026-12-30:
+  "Determine if we can fix the top bar blur with iOS 27 PWA for clustarr's
+  UI - which currently requires us to move the static nav way down", then,
+  of the gate, "Looks good - implement it").** Apple ended the band itself.
+  Safari 27.3's release notes (iOS 27.3, 2026-12-14), Web Apps: "Fixed an
+  issue where Home Screen web apps showed an overly pronounced blur at the
+  top of the screen. (190659242)"; WebKit bug 324438 (our configuration:
+  `black-translucent` with `viewport-fit=cover`, a fixed toolbar blurred),
+  comment 7: "this is fixed in iOS 27.3". No public WebKit commit carries
+  either radar, so the fix is in Apple's shell. The band was UIKit's soft
+  scroll-edge style, about 35pt past the inset on an iPhone at 27.2.1
+  (benark/ios-webview-edge-effect-test); the style the shell appears to
+  draw from 27.3 ends at the inset's foot in the simulator, and what
+  scrolls under the status bar itself is still blurred.
+  - **The gate.** `@supports (-webkit-touch-callout: none) and (not
+    (corner-shape: round))`. An installed app cannot read its iOS version
+    (its User-Agent names none), WebKit ships with the system, and
+    `corner-shape` is new in Safari 27.3 (in none of 27.0 to 27.2's notes):
+    it stands for "before 27.3" exactly, a proxy and never a use of the
+    property. From 27.3 `--pocket-clear` is 0 and the row stands under the
+    status bar as on an iPad: on an iPhone 15 the back control 63 to 107
+    (103 to 147 before), 40pt back on every page.
+  - **Checked** in Chromium at 393 by 852 over a 59pt inset, the served
+    sheet as it is for 27.3 and the rule's two values injected for before,
+    on the rig and on talos's library through the read-only proxy: the back
+    control 63 to 107 and 103 to 147 on a grid (at rest and scrolled 700),
+    Settings, Users, an artist, a book, a comic, a movie and a series; a
+    movie's fanart runs to the window's top in both; the tint 59 in both;
+    no invariant broken. Chromium has `corner-shape` and no
+    `-webkit-touch-callout`, so the gate was read from the CSSOM as written
+    and its grammar tried with a property the engine lacks (true) and one
+    it has (false).
+  - **Not seen:** an iPhone at 27.3 (the owner was updating from 27.2 as
+    this was written). Should the band reach below the inset there, the
+    gate comes off or `--pocket-clear` is tuned under it. A phone sheet was
+    not opened in the check (its top is `--sheet-top`, `--sat` + 14).
+  - **The other remedy stays refused:** status bar `default` and an opaque,
+    full-width fixed bar with no backdrop filter, which WebKit samples for
+    a colour extension (rexdotsh/ios-pwa-top-blur). It works on every
+    version and is the opaque strip of 2026-12-13, with no art under the
+    chrome. Apple calls `black-translucent` deprecated ("Home Screen web
+    apps does not support drawing arbitrary content below the status bar",
+    bug 317153, comment 2): it works on 27.3, and a release that drops it
+    would put that strip back.
+  - Test: `TestTheUIInstallsAsAnApp` (the gate as served, and that nothing
+    else lowers the chrome; seen failing on the stylesheet before). Style
+    guide §4.6.
 - **The service worker (owner, 2026-12-02; the 2026-12-01 "no service
   worker ... a cache would only serve stale" is reversed on these terms).**
   `/sw.js` (`ui/sw.go` serves `ui/sw.js` under its build and install list)

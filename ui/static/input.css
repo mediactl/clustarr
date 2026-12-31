@@ -2365,7 +2365,7 @@ html[data-with-pending-sheet] :is([data-tabbar], [data-bottom-bar], [data-bulk-b
   --sat-bar: env(safe-area-inset-top, 0px);
   --pocket-clear: 0px;
 }
-/* The installed iPhone app (iOS 26 and later) lays its own scroll-edge blur
+/* The installed iPhone app on iOS 26.0 to 27.2 lays its own scroll-edge blur
    over the window's top, above the page: the status bar and about 40pt
    below it, at rest and scrolled, whatever the page does (WebKit hides it
    only for fullscreen or a covered top inset, which black-translucent has
@@ -2374,8 +2374,15 @@ html[data-with-pending-sheet] :is([data-tabbar], [data-bottom-bar], [data-bulk-b
    --sat-bar is the status bar alone (the owner, 2026-12-13: a transparent
    status bar with the row lowered, over an opaque one). Under 48rem only:
    an iPhone in landscape has no status bar. Safari tabs, iPadOS and every
-   other browser keep --sat as the inset. */
-@supports (-webkit-touch-callout: none) {
+   other browser keep --sat as the inset.
+   iOS 27.3 ends the blur at the status bar's foot (Safari 27.3's notes:
+   "an overly pronounced blur at the top of the screen", fixed), so from
+   there the row stands under the status bar again. An installed app cannot
+   read its iOS version (its User-Agent names none), but WebKit ships with
+   the system: corner-shape came in Safari 27.3 and stands for it here. It
+   is a proxy for the version, never a use of the property (the owner,
+   2026-12-30). */
+@supports (-webkit-touch-callout: none) and (not (corner-shape: round)) {
   @media (display-mode: standalone) and (width < 48rem) {
     :root {
       --pocket-clear: 40px;

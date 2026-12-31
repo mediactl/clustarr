@@ -105,16 +105,20 @@ func TestTheUIInstallsAsAnApp(t *testing.T) {
 		assert.Contains(t, page, tag)
 	}
 
-	// Under it, iOS 26 lays its own blur over the window's top, past the
-	// status bar and above the page: in the installed iPhone app the chrome
-	// stands below that band, and the status bar's tint stays its own height.
+	// Under it, iOS 26.0 to 27.2 lays its own blur over the window's top,
+	// past the status bar and above the page: in the installed iPhone app
+	// the chrome stands below that band, and the status bar's tint stays its
+	// own height. iOS 27.3 ends the blur at the status bar's foot, so the
+	// clearance is for a system before it alone: corner-shape, new in Safari
+	// 27.3, stands for the version an installed app cannot read.
 	sheetURL := regexp.MustCompile(`<link rel="stylesheet" href="([^"]+)"`).FindStringSubmatch(page)
 	require.Len(t, sheetURL, 2, "the page links its stylesheet")
 	sheet := serve(sheetURL[1])
 	require.Equal(t, http.StatusOK, sheet.Code)
 	css := sheet.Body.String()
-	assert.Contains(t, css, `@supports (-webkit-touch-callout:none){@media (display-mode:standalone) and (not (min-width:48rem)){:root{--pocket-clear:40px;--sat:calc(env(safe-area-inset-top,0px) + var(--pocket-clear))}}}`,
-		"the installed iPhone app's chrome clears iOS's top blur")
+	assert.Contains(t, css, `@supports (-webkit-touch-callout:none) and (not (corner-shape:round)){@media (display-mode:standalone) and (not (min-width:48rem)){:root{--pocket-clear:40px;--sat:calc(env(safe-area-inset-top,0px) + var(--pocket-clear))}}}`,
+		"the installed iPhone app's chrome clears iOS's top blur, before iOS 27.3 only")
+	assert.Equal(t, 1, strings.Count(css, "--pocket-clear:40px"), "nothing else lowers the chrome")
 	assert.Regexp(t, `body:before\{[^}]*height:var\(--sat-bar\)`, css, "the status bar's tint is the status bar's height, not the band's")
 
 	// A launch image for every listed screen, both orientations, each the

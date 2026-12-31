@@ -509,9 +509,9 @@ templ shellPage(c Chrome, f shellFacts) {
 			// Installable (owner, 2026-12-01): the manifest (ui/manifest.go)
 			// and Safari's web-app tags. The status bar is drawn over the page,
 			// which keeps clear of it by env(safe-area-inset-top), and on an
-			// iPhone clear of the scroll-edge blur iOS 26 lays below it too
+			// iPhone before iOS 27.3 clear of the scroll-edge blur laid below it
 			// (input.css, --pocket-clear; the owner chose this over the default
-			// status bar's opaque strip, 2026-12-13).
+			// status bar's opaque strip, 2026-12-13; 27.3 ended the blur there).
 			<link rel="manifest" href="/manifest.webmanifest"/>
 			<meta name="mobile-web-app-capable" content="yes"/>
 			<meta name="apple-mobile-web-app-capable" content="yes"/>

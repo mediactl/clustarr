@@ -693,7 +693,7 @@ Safari's Add to Home Screen opens the ui standalone. It reads `/manifest.webmani
 
 - **Status bar:** `black-translucent`. The page draws under it, as art extends under the chrome; `default` and `black` reserve an opaque strip.
   - Behind it is the one tint anywhere (§9.3), always on, so it never "changes"; it is the status bar's height (`--sat-bar`).
-  - **iOS's own top blur (iOS 26 and later):** an installed web app gets a scroll-edge blur over the status bar and about 40pt below it, drawn above the page, which no page can hide or draw over. On an iPhone the chrome clears it: `--sat` there is the inset plus `--pocket-clear` (40px), so the navigation row and every other top-anchored value stand below the band while art still runs under it (2026-12-13).
+  - **iOS's own top blur (iOS 26.0 to 27.2):** an installed web app gets a scroll-edge blur over the status bar and about 40pt below it, drawn above the page, which no page can hide or draw over. On an iPhone the chrome clears it: `--sat` there is the inset plus `--pocket-clear` (40px), so the navigation row and every other top-anchored value stand below the band while art still runs under it (2026-12-13). From iOS 27.3 the blur ends at the status bar's foot and the row stands directly under the status bar, as it does on an iPad: the clearance is not applied there (2026-12-30).
 - **Every top-anchored value is its browser value + `--sat`** (`env(safe-area-inset-top)`, 0 in a tab). That covers:
   - the phone's navigation row and the library's actions (sticky at `--nav-row-top`);
   - the tablet's first row (`.5rem + sat`) and its navigation row (`3.75rem + sat`);
