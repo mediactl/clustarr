@@ -408,4 +408,4 @@ nobody and no library. And one the gate of §4.1 did not ask: whether the
 library is shared with the person at all. A managed member given a profile
 was listed by a like in a library their share does not hold, and their
 collection there stood empty; a person is now given none of a library that
-is not shared with them (f8d760380, not rolled when this was written).
+is not shared with them (f8d760380, live since Helm rev 906 on 2026-12-31).

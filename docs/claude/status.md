@@ -2400,8 +2400,8 @@ collection of members may be a smart collection in Plex so every person's can
 share one title, a collection's topics are labels a person's avoids exclude,
 and the Collections page shows a library's recommender collections as one
 entry. Learned tailoring (design §7) is not built. Proven on kind against the
-images talos runs ("Proof" below); what was fixed after the roll is
-committed and not rolled ("After the roll" below).
+images talos runs ("Proof" below); what was fixed after the roll is live
+since Helm rev 906, 2026-12-31 00:46Z ("After the roll" below).
 - **Deploy order.** The CRDs by hand first (`kubectl apply --server-side`:
   PlexCollection, PlexUser, PlexSharing). Then cluster-plex 4dc6407 or later
   (it must know `members.smart` before any spec carries it). Then the
@@ -2502,7 +2502,7 @@ committed and not rolled ("After the roll" below).
   when a row names them). talos (above): the evidence rule on real
   people, smart families of one title in three libraries, two people's in
   one library, and their hubs.
-- **After the roll (2026-12-30 and 31; committed, not rolled).** Running the
+- **After the roll (2026-12-30 and 31; live since Helm rev 906).** Running the
   scenario once more with the recommend agent from before d3eb0e759, to see
   it fail, showed the first two of these; the third was seen on talos.
   - d3eb0e759 was not needed. A turn that writes Top picks forms the rows in
@@ -2520,18 +2520,32 @@ committed and not rolled ("After the roll" below).
     pass, and their collection stood empty for the fifteen minutes the step
     waited. An answer with no collection is now deleted only when it has
     stood so for `ForgetAfter` (five minutes) by the keeper's clock. talos
-    runs the keeper without this; the one person listed there since the roll
-    was asked 28 s after their collections were made, outside the window.
+    ran the keeper without this from rev 903 to rev 906; the one person
+    listed there meanwhile was asked 28 s after their collections were made,
+    outside the window.
   - **A library that is not shared with a person lists them nowhere in it**
     (f8d760380). Seen live: at 21:29Z a managed member was given a profile
     through the ui and listed by a like in three libraries; Movies and Shows
     were filled (20 each, smart, Synced) and Anime stood with an answer of
     no picks, twice. Their share holds three libraries and not Anime: the
     gate never asked. The keeper now passes over a person for a declaration
-    of a library their access does not hold; that member's empty collection
-    is deleted when this rolls.
+    of a library their access does not hold.
   - talos since: Helm rev 904 at 23:58Z (another session: cluster-plex
     843868b, which is 3a87795 and one proxy fix) and rev 905 on 12-31
     (another session: manager and ui `sha-a7ebe6d`, which is d3eb0e759 and
     the two Users commits; the agents stay on native sha-d3eb0e7). Neither
     is below the rollback rule above.
+  - **Rolled in Helm rev 906, 2026-12-31** (patched 00:46Z, deployed
+    00:51Z; another session's roll
+    of both mains on the owner's word to it, and the owner's "Roll the
+    fixes" to this one: manager, ui, agents and the Live TV executor
+    sha-e899a42, chart 0.6.41, cluster-plex 95a7e7d). No CRD changed. As at
+    rev 903 the keeper waited for a complete catalog pass, and the first
+    failed on one title's section while the Plex pods came back; at 00:52:53Z
+    it deleted that member's empty Anime collection and nothing else. After
+    it: six people's collections smart, Synced and under the rating keys
+    they had; the member Listed in Movies and Shows and no longer named by
+    the Anime declaration; no WARN or ERROR from the recommender but that
+    one pass. The deleted collection's answer stood in `clustarr-recommend`
+    at 00:53Z and was gone by 00:59Z, the wait seen once live: the answers
+    kept were then exactly the six live collections'.
