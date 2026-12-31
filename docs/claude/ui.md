@@ -943,6 +943,27 @@ item's rules, a div did not). WebKitGTK under xvfb paints no frames, so
 pending style accumulates until a script asks for a computed value: an
 unflushed first measurement reads as a cost of whatever is timed.
 
+**A poster's mark carries no backdrop** (owner, 2026-12-31: "Take blur off
+scrolling content. Every poster's availability mark has a backdrop blur ...
+A solid fill on the marks keeps glass for the fixed bars only" -- "Approve").
+The glyph's circle was `rgba(0,0,0,.55)` over `blur(8px)`: one backdrop pass
+for each poster with a mark while a grid scrolls (22 on Movies, 26 on TV
+today). The designer ruled the replacement (style guide §7.4): opaque
+`--platter-solid`, the 0.5px light edge kept, no shadow, nothing translucent
+(without the blur a poster's lettering crosses the glyph, at .78 still);
+Increase Contrast raises the edge to .5 with the bar's, and the Reduce
+Transparency override went, being the same thing lighter. With the grids at
+rest no element under a library grid has a computed backdrop-filter at any
+size (Movies 1,494 cards, TV 462, Music 387, Anime 521), and a card's action
+bar is not in the document until a pointer hovers it. The designer passed
+the built captures (missing on five kinds of art; in flight, below the
+cutoff, deleting and an artist's round card drawn by swapping a live mark's
+inner markup for the server's, no item being in those states; Increase
+Contrast). Guarded by `TestAPosterMarkHasNoBackdrop`. Not measured: the
+scroll itself, which is the phone's to show. Still blurred and scrolling
+with content, deferred: the item page's clear-glass hero buttons and a
+season row's action buttons.
+
 **Under 64rem a library's index is a fast-scroll handle** (owner,
 2026-12-08, with a screenshot of the Plex app on an iPhone: "Ensure the Plex
 mobile scroll component exists on our libraries in mobile view. ... When

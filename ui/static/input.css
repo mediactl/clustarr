@@ -5663,8 +5663,15 @@ a[data-release-link]:focus-visible {
 [data-seg="none"] {
   background: color-mix(in srgb, var(--gray) 70%, transparent);
 }
-/* The glyph's circle is backed as the track is: a red glyph reads on red
-   art (clear glass took the art's colour). */
+/* The glyph's circle is opaque (the owner, 2026-12-31: "Take blur off
+   scrolling content ... A solid fill on the marks keeps glass for the fixed
+   bars only"; the designer's ruling of the same day): the grouped dark, the
+   colour the bar's segments are muted toward, with the 0.5px light edge that
+   separates it on dark art and no shadow (it would smudge into the bar 4px
+   below). It was rgba(0,0,0,.55) over a blur(8px) backdrop, one backdrop
+   pass per poster while a grid scrolls; without the blur anything
+   translucent let a poster's lettering cross the glyph, at .78 still. A red
+   glyph reads on red art and the arrow is about 5:1 on every poster. */
 [data-avail-mark] {
   position: absolute;
   right: var(--status-inset);
@@ -5675,8 +5682,7 @@ a[data-release-link]:focus-visible {
   align-items: center;
   justify-content: center;
   border-radius: 9999px;
-  background: rgba(0, 0, 0, 0.55);
-  backdrop-filter: blur(8px);
+  background: var(--platter-solid);
   box-shadow: 0 0 0 0.5px rgba(255, 255, 255, 0.22);
 }
 [data-avail-mark] svg {
@@ -5737,10 +5743,6 @@ a[data-release-link]:focus-visible {
   }
 }
 @media (prefers-reduced-transparency: reduce) {
-  [data-avail-mark] {
-    background: #2c2c2e;
-    backdrop-filter: none;
-  }
   [data-avail-bar] {
     background: rgba(0, 0, 0, 0.8);
   }
@@ -5751,7 +5753,8 @@ a[data-release-link]:focus-visible {
     --avail-mute: 0%;
     --unmonitored-filter: saturate(0) brightness(0.75);
   }
-  [data-avail-bar] {
+  [data-avail-bar],
+  [data-avail-mark] {
     box-shadow: 0 0 0 0.5px rgba(255, 255, 255, 0.5);
   }
 }

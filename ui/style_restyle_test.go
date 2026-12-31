@@ -98,6 +98,25 @@ func TestAnInteractionNeverRestylesTheDocument(t *testing.T) {
 	require.Equal(t, vendoredStructuralRules, built, "static/app.css: the rules with a structural pseudo-class before a descendant combinator, or tested first")
 }
 
+// A grid's posters carry no backdrop (style guide §7.4; the owner,
+// 2026-12-31: "Take blur off scrolling content"): the availability mark is on
+// every poster, and a backdrop filter is one more pass for each while the grid
+// scrolls.
+func TestAPosterMarkHasNoBackdrop(t *testing.T) {
+	seen := 0
+	for _, rule := range sheetRules(readStatic(t, "static/input.css")) {
+		for _, selector := range rule.selectors {
+			if !strings.Contains(selector, "[data-avail-mark") && !strings.Contains(selector, "[data-avail-bar") && !strings.Contains(selector, "[data-seg") {
+				continue
+			}
+			seen++
+			require.NotContains(t, rule.declarations, "backdrop-filter", selector)
+		}
+	}
+	require.Greater(t, seen, 8, "the availability rules were read")
+	require.Contains(t, readStatic(t, "static/input.css"), "  border-radius: 9999px;\n  background: var(--platter-solid);\n  box-shadow: 0 0 0 0.5px rgba(255, 255, 255, 0.22);\n}\n[data-avail-mark] svg {")
+}
+
 // vendoredStructuralRules are the built sheet's rules of either shape that are
 // not ours to rewrite, sorted. The three are the vendored select item's
 // `*:[span]:last:*` classes: they test :last-child on every span, so a span
