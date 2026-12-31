@@ -42,6 +42,9 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 //	recommend-eval -catalog catalog.jsonl -signals 'sig-*.json'
 //
 // The dumps are people's watch histories: keep them out of the tree.
+//
+// "recommend-eval public" is a second thing: the recommender measured on
+// public ratings with the protocol of ADR-0034 (public.go).
 package main
 
 import (
@@ -67,6 +70,10 @@ import (
 )
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "public" {
+		runPublic(os.Args[2:])
+		return
+	}
 	catalog := flag.String("catalog", "", "the catalog bucket's values, one title's JSON a line")
 	sigs := flag.String("signals", "", "a glob of signals records, one person's JSON a file")
 	at := flag.String("now", "", "the time to read the records at (RFC 3339); default the newest record's builtAt")

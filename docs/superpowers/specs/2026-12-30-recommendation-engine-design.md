@@ -230,6 +230,38 @@ stay in what the held-out people went on to like.
 | **0.5 x (0.85 votes + 0.15 content)** | .239 / .643 | .238 / .651 | .219 / .634 | .180 / .708 |
 | The same with public likes for votes, which a new film lacks | .239 / .667 | .238 / .678 | .219 / .665 | .180 / .732 |
 
+That table is the throwaway program's, and it flatters a title with no
+row in three ways the engine does not: it scored with every EASE weight
+where the file keeps a title's 100 largest positive ones, it ranked a
+hidden title inside the crowd's fusion and took its value away afterwards
+(so the hidden titles still pushed others down the two rankings), and it
+gave a rank to candidates whose sum was zero. A title with no row is in no
+table of a real model, so the engine does none of the three. The same
+rows from the tree's code (`hack/recommend-eval public`, 2026-12-31),
+with the sparse tokens as content and, where marked, the tree's own
+likeness (`facts`):
+
+| What a title with no row scores | 3 titles | 5 titles | 10 titles | 80% |
+| --- | --- | --- | --- | --- |
+| Every row present, for scale (the engine, `facts`) | .273 / .693 | .269 / .710 | .237 / .708 | .199 / .775 |
+| Nothing | .240 / .561 | .239 / .575 | .216 / .575 | .173 / .614 |
+| 0.75 x content | .230 / .566 | .236 / .584 | .217 / .585 | .177 / .638 |
+| 0.75 x content, `facts` | .228 / .571 | .234 / .594 | .216 / .598 | .176 / .655 |
+| 0.35 x the provider's vote count | .237 / .629 | .238 / .653 | .218 / .639 | .176 / .684 |
+| 0.5 x the same | .237 / .631 | .238 / .643 | .218 / .640 | .176 / .694 |
+| 0.75 x the same | .238 / .556 | .239 / .566 | .218 / .564 | .176 / .625 |
+| **0.5 x (0.85 votes + 0.15 content)** | .237 / .641 | .238 / .659 | .218 / .652 | .176 / .706 |
+| **The same, `facts`** | .237 / .643 | .238 / .660 | .219 / .652 | .177 / .706 |
+| The same with public likes for votes, which a new film lacks | .238 / .665 | .238 / .682 | .218 / .675 | .176 / .723 |
+
+The join §5.4 takes is still the best of what a new film can have: the
+mix reaches furthest in every fold, where the throwaway had 0.35 x votes
+ahead of it at ten titles. Which cause moved which cell (one change at a
+time, the largest effect of each): the 100 positive weights, recall at 80%
+down .013 and at ten titles up .012; hidden titles out of the fusion,
+recall up to .025 higher; zero sums not ranked, recall at three titles
+from .021 lower to .011 higher; everything else, .002.
+
 *A kind with no crowd model*, with films standing in for it: a prior and
 a share of content, both scaled.
 
@@ -465,9 +497,11 @@ The three weights are measured (§2). For a title the crowd knows, any
 crowd weight from 0.8 to 1 scores within 0.005; 0.9 keeps the content
 value in the score and in the packet at no measured cost. The weight on a
 title with no row was tried at 0.35, 0.5 and 0.75 with the prior alone
-(0.35 reached furthest; 0.75 fell below doing nothing) and at 0.5 with
-the mix, which matched the best. The 0.15 is the best of 0.15, 0.3 and
-0.5.
+and at 0.5 with the mix. From the tree's code (§2's second table) the mix
+reaches furthest in every fold, 0.35 and 0.5 with the prior alone are
+level with each other behind it, and 0.75 falls below doing nothing up to
+ten titles and not on a long history. The 0.15 is the best of 0.15, 0.3
+and 0.5.
 
 ### 5.5 A title the public has never heard of
 
@@ -936,9 +970,19 @@ is always in the table. Two callers:
   experiments of the first draft were run by the throwaway program on
   2026-12-30 and set §5.4 and §5.5: the content model beside popularity,
   the join and its weights, and hidden rows. Phase 0 repeats them from the
-  tree's code. Not yet run:
+  tree's code. Run since, or not yet run:
   1. The tree's own likeness measure as the content table, beside the
-     sparse tokens that stood in for it.
+     sparse tokens that stood in for it. **Run 2026-12-31: it can stand
+     in.** In the engine the two are within .001 in every cell
+     (.273/.693, .269/.710, .237/.708, .199/.775 with `facts`). Alone,
+     `facts` reaches further (recall .270, .297, .318, .389 against .241,
+     .271, .294, .358) and orders the first ten a little worse on long
+     histories (.082 and .072 against .084 and .080). For a title with no
+     row the two are within .002 in the chosen join. With no crowd model,
+     public likes with 0.15 `facts` is ahead of tokens (.255, .233, .193,
+     .145 against .252, .229, .185, .138), and the provider's votes with
+     0.15 `facts` is behind on short histories (.186, .170 against .194,
+     .174) and level after.
   2. A history of everything a person rated, scored for what they went on
      to like, by a model trained on likes and by one trained on every
      rating. This decides what a play with no rating should count as.
@@ -985,6 +1029,27 @@ and one object store. No CRD, no table, no binary.
 | 2b | `content/card`, the `cards` encoder, the vectors' object, the endpoint's settings and `auto` (§6.3; owner, 2026-12-31) | the card against a fixture of each kind; the object written and read back, and a damaged one refused; on kind with a stub embeddings server, a library with no dataset is trained by `cards`, a second training embeds only the cards that changed, and with the server stopped the table is made by `facts` and the list is still made; on talos, Series and Anime trained by `cards` with the encoder in their records |
 | 4 | leads into wants, a "similar to this title" request answered by the agent, Something different from the engine | its own design note first |
 | 5 | A dataset for another kind; a rail asked for in words, a search by description, films speaking for series | one decision for each (§11; the vector record's §14) |
+
+**Phase 0 as built (2026-12-31).** `hack/recommend-eval public` takes
+the compact ratings object, the library's ids and a catalog dump, and
+prints §2's rows from the tree's packages with each row's largest
+difference from the figure this document gives; `-check` fails on a
+difference over 0.005. Of the 30 rows it has a figure for, 23 are within
+0.0013: popularity, both walks, the three forms of EASE, the fusions, the
+crowd from the file's rows, the tokens alone, the join at every weight,
+the engine in file form (written, read back, then scored), and every row
+of a kind with no crowd model. The seven that differ are the rows for a
+title with no row, by up to .033, for the three causes §2 gives under
+that table; the program's own copy of the throwaway's arithmetic gives
+those seven within .0009, so the difference is the engine's behaviour and
+not an error in either. §2's second table is the engine's, and §5.4's
+join stands on it. Three things the run turned up: the library is 1,150
+titles and not 1,149 (one title has two ids in the dataset, which the
+compact object joins and the throwaway did not); the "0.75 x content" row
+was run with the crowd at 0.8 and not 0.9; and the count of distinct
+titles is taken on the five-title fold over every title. Not repeated
+from the tree: item-kNN, the dense rows, the sketch as written and the
+first draft, and the provider's similar lists.
 
 Each phase is deployable alone, and work stops at any phase whose numbers
 do not beat the one before. Phases 0 and 1 change nothing a person sees.
