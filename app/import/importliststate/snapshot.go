@@ -56,6 +56,12 @@ func LetterboxdFilmsKey(listUID string) string {
 	return "letterboxd." + events.KVKeyToken(listUID)
 }
 
+// WatchClaimKey is the events.BucketImportList key that says which replica of
+// the import agent watches the lists for changes. One segment, so no
+// [ItemsKey] or [SnapshotKey], and its value has no "list", so the ImportList
+// controller's snapshot watch passes it by.
+const WatchClaimKey = "watch-claim"
+
 // LLMAnswerKey is the events.BucketImportList key an llm list's last answer
 // of kind is kept at (pkg/importlist/llm.Store): "llm-<kind>.<token>". Two
 // segments, the first neither "snapshot" nor a namespace an [ItemsKey]
