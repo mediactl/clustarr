@@ -108,6 +108,11 @@ type Worker struct {
 	// MediaFiles through and applies them with.
 	Client client.Client
 
+	// APIReader reads past the cache: it says whether a LibraryScan the
+	// cache does not hold is gone, or was made a moment ago. Nil leaves the
+	// cache's answer to stand.
+	APIReader client.Reader
+
 	// Bus carries the progress checkpoints, the observations the manager's
 	// scan applier decides on, and the metadata-resolve RPC.
 	Bus events.Bus
@@ -392,7 +397,15 @@ func (w *Worker) Handle(ctx context.Context, m events.Message) error {
 
 	var scan catalogv1alpha1.LibraryScan
 	scanKey := types.NamespacedName{Namespace: task.LibraryScanRef.Namespace, Name: task.LibraryScanRef.Name}
-	if err := w.Client.Get(ctx, scanKey, &scan); err != nil {
+	err := w.Client.Get(ctx, scanKey, &scan)
+	if apierrors.IsNotFound(err) && w.APIReader != nil {
+		// The manager publishes a scan's task as soon as it sees the scan,
+		// and the task can arrive before the agent's own watch does. A
+		// discard here would end the scan as Failed with nothing walked, so
+		// the apiserver says whether the scan is gone.
+		err = w.APIReader.Get(ctx, scanKey, &scan)
+	}
+	if err != nil {
 		if apierrors.IsNotFound(err) {
 			// The scan was deleted (its TTL elapsed, or a user removed
 			// it). There is nobody left to report to, so the message is

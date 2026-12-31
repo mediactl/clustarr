@@ -49,7 +49,7 @@ func TestWorkersGetTheSampleSizeFloor(t *testing.T) {
 		{name: "disabled", o: Options{SampleMaxBytes: 0}, want: 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			require.Equal(t, tc.want, newScanWorker(nil, nil, nil, tc.o).SampleMaxBytes,
+			require.Equal(t, tc.want, newScanWorker(nil, nil, nil, nil, tc.o).SampleMaxBytes,
 				"the rescan worker (work.import.scan) did not get Options.SampleMaxBytes")
 			require.Equal(t, tc.want, newImportWorker(nil, nil, nil, nil, tc.o).SampleMaxBytes,
 				"the file-import worker (work.import.fileimport) did not get Options.SampleMaxBytes")

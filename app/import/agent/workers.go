@@ -37,10 +37,12 @@ import (
 // floor. rescan.NewWorker already defaults the floor, so the assignment
 // matters exactly when o carries a different one -- a non-default
 // --sample-max-bytes, or 0 to disable the rule. It gets the import domain's
-// one prober; it reads through the cache and writes nothing (its
+// one prober; it reads through the cache, asks api about a scan the
+// cache does not hold (rescan.Worker.APIReader), and writes nothing (its
 // observations are the manager's scan applier's to decide, ADR-0019 §7.6).
-func newScanWorker(c client.Client, bus events.Bus, prober mediainfo.Prober, o Options) *rescan.Worker {
+func newScanWorker(c client.Client, api client.Reader, bus events.Bus, prober mediainfo.Prober, o Options) *rescan.Worker {
 	w := rescan.NewWorker(c, bus, prober)
+	w.APIReader = api
 	w.SampleMaxBytes = o.SampleMaxBytes
 	return w
 }
