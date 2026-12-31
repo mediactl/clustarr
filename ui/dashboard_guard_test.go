@@ -33,8 +33,8 @@ func TestDashboardRulesStandInTheSources(t *testing.T) {
 		require.NoError(t, err)
 		return string(b)
 	}
-	css := read("static/input.css")
-	js := read("static/dashboard.js")
+	css := read("assets/css/input.css")
+	js := read("assets/js/dashboard.js")
 	tmpl := read("views/dashboard.templ")
 
 	// The legend waits for the renderer; the script marks the panel placed.

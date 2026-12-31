@@ -207,7 +207,7 @@ func TestTheDashboardFrameKeepsTheURLsChoices(t *testing.T) {
 }
 
 // The skeletons are as tall as this browser last drew the page (the cookie
-// ui/static/dashboard.js writes), so nothing moves when the data lands.
+// ui/assets/js/dashboard.js writes), so nothing moves when the data lands.
 func TestTheDashboardFrameIsTheSizeLastDrawn(t *testing.T) {
 	srv, _, _ := shellServer(t)
 	shape := &http.Cookie{Name: "clustarr_dash", Value: "status:40|statusw:212|tiles:260|live-downloads:181|tab-transcodes:skipped|plex-plays:20|grabs-grabbed:21|nonsense:9|live-transcodes:999999"}

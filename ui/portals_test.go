@@ -59,7 +59,7 @@ func TestAnOpenPopupNeverLetsATouchScrollThePage(t *testing.T) {
 	require.Contains(t, vendored, "touchOpenShouldLockScroll", "the vendored rule the wrap answers")
 	require.Contains(t, vendored, "anchoredPopup: anchoredPopupScrollLock")
 
-	js := readStatic(t, "static/portals.js")
+	js := readStatic(t, "assets/js/portals.js")
 	require.Contains(t, js, "inner(enabled, false, positioner, reference)", "a touch open locks as a mouse open does")
 	require.Contains(t, js, "sl.anchoredPopup = locks")
 	require.Contains(t, js, `matchMedia("(pointer: coarse)")`, "the popover locks on a coarse pointer only")
@@ -77,7 +77,7 @@ func TestAnOpenPopupNeverLetsATouchScrollThePage(t *testing.T) {
 // above a foot bar; under 40rem the vendored viewport is anchored on both
 // sides and the left one clears --sal.
 func TestAToastNeverLeavesTheSafeArea(t *testing.T) {
-	css := readStatic(t, "static/input.css")
+	css := readStatic(t, "assets/css/input.css")
 	block := func(marker string) string {
 		t.Helper()
 		i := strings.Index(css, marker)
@@ -101,14 +101,14 @@ func TestAToastNeverLeavesTheSafeArea(t *testing.T) {
 // vendored close; the stylesheet fades it in place over --dur-1, reduced motion
 // too. Its timeout, swipe and own close keep the component's exit.
 func TestAToastClosedByALayerNeverSlidesOverIt(t *testing.T) {
-	js := readStatic(t, "static/feedback.js")
+	js := readStatic(t, "assets/js/feedback.js")
 	fn := upTo(t, from(t, js, "function closeToasts()"), "\n  }\n")
 	mark, held, closed := strings.Index(fn, `"data-layer-dismissed"`), strings.Index(fn, "--toast-held-transform"), strings.Index(fn, "window.templ.toast.close()")
 	require.True(t, mark > 0 && held > 0 && closed > mark && closed > held, "marked and held before the vendored close")
 	require.Contains(t, fn, "holdStand(viewport())", "the viewport's foot is held while it fades")
 	require.Contains(t, js, `v.setAttribute("data-foot-held", "")`)
 
-	css := readStatic(t, "static/input.css")
+	css := readStatic(t, "assets/css/input.css")
 	rule := upTo(t, from(t, css, "[data-slot=\"toast\"][data-layer-dismissed][data-ending-style] {"), "}")
 	require.Contains(t, rule, "transform: var(--toast-held-transform, none);")
 	require.Contains(t, rule, "opacity: 0;")
@@ -123,7 +123,7 @@ func TestAToastClosedByALayerNeverSlidesOverIt(t *testing.T) {
 // no-answer fill -- the sheet takes its present height, so the bar, Cancel and
 // the verb stay where the finger pressed; its close and next open let it go.
 func TestASheetFrameHoldsWhenItsErrorSlotFills(t *testing.T) {
-	js := readStatic(t, "static/feedback.js")
+	js := readStatic(t, "assets/js/feedback.js")
 	require.Contains(t, js, `var SLOT = "[data-sheet-error], [data-add-error]";`)
 	require.Contains(t, js, `sheet.setAttribute("data-frame-held", "")`)
 	require.Contains(t, js, "if (e.detail && e.detail.shouldSwap) holdFrame(e.detail.target);", "a swap into a slot holds first")

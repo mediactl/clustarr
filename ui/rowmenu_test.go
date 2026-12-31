@@ -28,7 +28,7 @@ import (
 
 // A list's rows have one context menu (style guide §4.5.7): the list names
 // it (data-row-menu), the page renders it once, and its items say what
-// they do for the row pressed (ui/static/rowmenu.js) -- here a Settings
+// they do for the row pressed (ui/assets/js/rowmenu.js) -- here a Settings
 // category's: Edit…, Enable or Disable (the kind has the switch) through
 // the category's bulk route, Select, and Delete… naming the kind.
 func TestASettingsCategoryRowHasAContextMenu(t *testing.T) {
@@ -79,7 +79,7 @@ func TestAnAlbumOrBookTileOpensItsManageRowsMenu(t *testing.T) {
 	for _, hook := range []string{"function rowFor(el)", `tr[data-row-ref="`, `if (tile && act === "select") return false;`, "paint(menu, rowFor(row), isTile(row))", "run(item, rowFor(live(row)))", "!isTile(row) && selecting(scope, row)"} {
 		assert.Contains(t, js, hook)
 	}
-	css, err := os.ReadFile("static/input.css")
+	css, err := os.ReadFile("assets/css/input.css")
 	require.NoError(t, err)
 	assert.Contains(t, string(css), `[data-row-menu] a[data-rm-row]:not([data-rm-row=""])[data-context-open] [data-card-art]`, "the tile's ring is the art's")
 }

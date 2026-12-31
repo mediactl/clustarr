@@ -123,7 +123,7 @@ func TestTheDashboardShowsWhatIsRunningPendingFailedAndSkipped(t *testing.T) {
 	assert.Regexp(t, `>why tenma( · [^<]*)?</span>\s*<span[^>]*data-percent>42%</span>`, body)
 	assert.Regexp(t, `>2.00 MiB/s · ETA 1m30s</span>\s*<span[^>]*data-percent>0%</span>`, body)
 	assert.Contains(t, page, `hx-get="/dashboard/summary"`, "the summary refreshes itself")
-	assert.Regexp(t, `<script src="/static/dashboard\.js\?v=[0-9a-f]+" defer>`, page, "the script that keeps a card's tab across refreshes")
+	requireLoaded(t, page, "dashboard.js") // keeps a card's tab across refreshes
 	assert.Contains(t, page, "Metrics are not configured", "no --metrics-url")
 	assert.Regexp(t, `<a href="/dashboard" [^>]*data-active[ >]`, page, "the sidebar marks the Dashboard")
 }
@@ -144,7 +144,7 @@ func TestTheSummaryRefreshesAlone(t *testing.T) {
 	assert.NotContains(t, body, "<html")
 }
 
-// The summary poller says which tab each card shows (ui/static/dashboard.js),
+// The summary poller says which tab each card shows (ui/assets/js/dashboard.js),
 // and the refresh keeps it open; a tab the card has not is the default.
 func TestTheSummaryKeepsTheOpenTab(t *testing.T) {
 	srv := dashboardServer(t, nil)

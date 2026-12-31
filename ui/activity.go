@@ -68,7 +68,7 @@ func (s *Server) handleActivity(w http.ResponseWriter, r *http.Request) {
 		v.Clients = s.listDownloadClients(r.Context())
 	}
 	// Not preloadable: the sub-menu's rows are fetched and kept by the page
-	// (ui/static/navcache.js), as the Library's are.
+	// (ui/assets/js/navcache.js), as the Library's are.
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	if err := views.Activity(v).Render(r.Context(), w); err != nil {
 		logging.FromContext(r.Context()).Error("render activity page", "section", v.Section, "err", err)
@@ -76,7 +76,7 @@ func (s *Server) handleActivity(w http.ResponseWriter, r *http.Request) {
 }
 
 // handleActivityList answers an Activity page's poller and pagers: its
-// card, out of band, on the tab and pages ui/static/dashboard.js reports.
+// card, out of band, on the tab and pages ui/assets/js/dashboard.js reports.
 func (s *Server) handleActivityList(w http.ResponseWriter, r *http.Request) {
 	v, ok, err := s.activityView(r.Context(), r)
 	if !ok {

@@ -31,7 +31,7 @@ templ dataTable(attrs templ.Attributes) {
 	<div data-table data-select-scope class="@container/table" { attrs... }>
 		// Select mode (2026-11-28, the Liquid Glass redesign, after Photos
 		// and Files): the rows' selection marks show only after Select,
-		// which reads Done while the list is selecting (ui/static/rowselect.js).
+		// which reads Done while the list is selecting (ui/assets/js/rowselect.js).
 		<div data-select-bar class="flex items-center justify-end gap-2 px-(--card-spacing,1rem) pt-2">
 			@selectAllCapsule()
 			<button type="button" data-select-toggle aria-pressed="false" aria-label="Select" title="Select" class="inline-flex h-(--ctl-h-sm) min-w-(--ctl-h-sm) items-center justify-center rounded-full px-2 text-subheadline font-semibold text-tint hover:opacity-80">

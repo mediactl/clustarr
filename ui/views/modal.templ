@@ -31,7 +31,7 @@ import (
 // The app's one modal region (owner, 2026-11-17: "Modifying or adding
 // configuration from the settings page should be done within a modal").
 // Shell renders <div id="modal">; a link marked ModalOpen has
-// ui/static/modal.js load its href into the region instead of following
+// ui/assets/js/modal.js load its href into the region instead of following
 // it, where the handler answers a FormDialog: the stock dialog with a
 // pinned header, a scrolling body and a pinned footer (modal.css: a
 // floating bottom sheet on a phone, a centred card on a short landscape
@@ -104,7 +104,7 @@ type SheetProps struct {
 	Submit      string
 	SubmitAttrs templ.Attributes
 	// SubmitBusy is the verb while its form's request is on its way
-	// ("Adding…"): ui/static/modal.js marks the verb aria-busy from the
+	// ("Adding…"): ui/assets/js/modal.js marks the verb aria-busy from the
 	// form's htmx:beforeRequest to its afterRequest, and modal.css shows
 	// this word in place of Submit's.
 	SubmitBusy string
@@ -112,7 +112,7 @@ type SheetProps struct {
 	DefaultOpen bool
 	// DisablePointerDismissal is every sheet's now (the designer's ruling
 	// R3-overlay-B2, 2026-12-08): the vendored dismissal never closes a
-	// sheet; ui/static/modal.js owns a press on the scrim for every layer
+	// sheet; ui/assets/js/modal.js owns a press on the scrim for every layer
 	// (style guide §4.5.4, Closing). The field stays for its callers.
 	DisablePointerDismissal bool
 	// Trigger renders inside the dialog's root, before the content.
@@ -148,7 +148,7 @@ func (p SheetProps) contentAttrs() templ.Attributes {
 	out := templ.Attributes{"data-form-dialog": p.size(), "data-sheet": string(p.kind())}
 	// The guard is the sheet's own (R3-overlay-B2): an edit with a form
 	// asks before a changed form is thrown away, by Escape, Cancel, Back
-	// or the scrim (ui/static/modal.js, dirty).
+	// or the scrim (ui/assets/js/modal.js, dirty).
 	if p.guarded() {
 		out["data-modal-guard"] = true
 	}
@@ -162,7 +162,7 @@ func (p SheetProps) guarded() bool {
 }
 
 // failedTemplate is the id of the <template> a sheet's error slot takes
-// when its form's request fails with no answer (ui/static/feedback.js).
+// when its form's request fails with no answer (ui/assets/js/feedback.js).
 func (p SheetProps) failedTemplate() string {
 	return "sheet-failed-" + p.ID
 }
@@ -235,7 +235,7 @@ templ Sheet(p SheetProps) {
 // sheetError is an edit sheet's error slot, first in its body (the
 // designer's ruling R3-overlay-B2, 2026-12-08): empty, and not drawn while
 // empty, until its form's request fails with no answer to swap (an error
-// status, no connection, a timeout). Then ui/static/feedback.js fills it
+// status, no connection, a timeout). Then ui/assets/js/feedback.js fills it
 // from its <template> -- "It was not saved" and why -- scrolls to it and
 // focuses it, in place of a toast over the fields; the sheet and every
 // value stay. A close without the verb empties it (modal.js).
@@ -249,7 +249,7 @@ templ sheetError(p SheetProps) {
 // SheetPending is the frame a fetched sheet presents while its answer is on
 // the way (style guide §4.5.4, Presenting; the designer's ruling
 // R2-overlay-B1, 2026-12-08): the opener dims in the tap's frame, and when
-// no answer has come 150 ms after it, ui/static/modal.js clones this from
+// no answer has come 150 ms after it, ui/assets/js/modal.js clones this from
 // the layout's <template id="sheet-pending"> -- the sheet's frame at the
 // width, the scrim, the bar with Cancel and the opener's data-sheet-title,
 // and the vendored spinner -- and the answer takes its place with no second

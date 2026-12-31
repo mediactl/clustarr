@@ -19,7 +19,7 @@ package views
 
 // LibraryFirstCards is how many cards a library tab's page renders whole;
 // every other card the view keeps is on the page as an empty root
-// (libraryBlank), and ui/static/library.js fills the ones near the screen
+// (libraryBlank), and ui/assets/js/library.js fills the ones near the screen
 // from POST /library/{tab}/cards, emptying the far ones (owner,
 // 2026-12-31: "Remove far cards and fill on approach"). Every card is still
 // on the one page (owner, 2026-11-10: "We should probably not paginate the

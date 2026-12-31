@@ -113,7 +113,7 @@ func workerScript(build string, digests map[string]string) string {
 func workerPrecache(digests map[string]string) []string {
 	urls := make([]string, 0, len(digests)+1)
 	for name, digest := range digests {
-		if strings.HasPrefix(name, "icons/") {
+		if strings.HasPrefix(name, "images/icons/icon-") {
 			continue
 		}
 		urls = append(urls, "/static/"+name+"?v="+digest)

@@ -68,7 +68,7 @@ import (
 // Select All capsule in each table's toolbar group while it selects
 // (datatable.templ), and one bar at the foot of the window that
 // posts the selection to the container's bulk route
-// (ui/rows_bulk.go). ui/static/rowselect.js keeps the selection.
+// (ui/rows_bulk.go). ui/assets/js/rowselect.js keeps the selection.
 //
 // The mark is a plain button with role="checkbox" drawn by the theme
 // (primitives.css), not the vendored checkbox: that component registers

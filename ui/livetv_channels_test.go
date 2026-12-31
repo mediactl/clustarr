@@ -178,11 +178,11 @@ func TestChannelsPageListsChannelsByNumberWithTheirResolvedFields(t *testing.T) 
 	assert.Equal(t, "private, max-age=10", rec.Header().Get("Cache-Control"))
 	// Bulk editing (2026-11-17): the head's mark selects every channel the
 	// filter leaves, on the server (R3-content-B2, 2026-12-13: the table is
-	// paged), and the bulk form says how many are; ui/static/livetv.js
+	// paged), and the bulk form says how many are; ui/assets/js/livetv.js
 	// drives both.
 	requireTag(t, body, `data-channel-select-all`, `role="checkbox"`, `aria-checked="false"`, `aria-label="Select every channel"`)
 	requireTag(t, body, `data-channels-selected`, `aria-live="polite"`)
-	js := get(t, srv, "/static/livetv.js").Body.String()
+	js := servedBundle(t, srv)
 	for _, hook := range []string{"data-channel-select-all", "data-channels-selected", "data-channel-select]"} {
 		assert.Contains(t, js, hook)
 	}
@@ -862,7 +862,7 @@ func TestChannelsSelectMovesNothing(t *testing.T) {
 	assert.Less(t, strings.Index(slide, "data-channel-name"), strings.Index(slide, "data-row-link"))
 	requireTag(t, espn, `data-cell="logo"`, "data-select-slide")
 
-	css, err := os.ReadFile(filepath.Join("static", "input.css"))
+	css, err := os.ReadFile(filepath.Join("assets", "css", "input.css"))
 	require.NoError(t, err)
 	src := string(css)
 	start := strings.Index(src, "/* --- Channels (design spec §6.19")

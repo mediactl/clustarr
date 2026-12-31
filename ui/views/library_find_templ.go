@@ -76,7 +76,7 @@ import (
 // matching what was typed -- the tab's on a library page
 // (/library/{tab}/find), the whole library's anywhere else
 // (/library/find) -- and whose end addon, #library-find-count, the
-// response sets out of band to how many it lists. ui/static/find.js moves
+// response sets out of band to how many it lists. ui/assets/js/find.js moves
 // the highlight with the arrow keys, opens it with Enter and closes the
 // dropdown with Escape or a click elsewhere; the dropdown is position:
 // fixed, placed under the group by find.js.

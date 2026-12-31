@@ -94,7 +94,7 @@ type Link struct {
 	Provider string
 }
 
-// The providers whose logos ui/static/providers holds (owner, 2026-11-04:
+// The providers whose logos ui/assets/images/shared holds (owner, 2026-11-04:
 // "The imdb, tvdb, and tmdb links in the series page or movie page should
 // be the corresponding icon/logo"; the non-video providers since 2026-11-10,
 // design §9.6: Simple Icons' CC0 marks where the brand has one -- MusicBrainz,
@@ -121,7 +121,7 @@ const (
 )
 
 // Providers lists every provider constant: each has its logo under
-// ui/static/providers/<provider>.svg (TestEveryProviderHasItsLogo).
+// ui/assets/images/shared/<provider>.svg (TestEveryProviderHasItsLogo).
 func Providers() []string {
 	return []string{
 		ProviderIMDb, ProviderTMDB, ProviderTVDB,
@@ -132,7 +132,7 @@ func Providers() []string {
 }
 
 // providerLinks are an item's provider pages in its hero's meta line, each
-// its provider's logo (the file is /static/providers/<provider>.svg, its
+// its provider's logo (the file is /static/images/shared/<provider>.svg, its
 // alt text the link's label), else the external-link icon over the label
 // for a screen reader. The title says which page, as "TVDB (series)" does
 // on an episode's page beside the episode's own TVDB link.
@@ -360,9 +360,9 @@ func linkInline(l Link) templ.Component {
 					return templ_7745c5c3_Err
 				}
 				var templ_7745c5c3_Var9 string
-				templ_7745c5c3_Var9, templ_7745c5c3_Err = templruntime.NewAttributeExpression("/static/providers/" + l.Provider + ".svg").ResolveURL(ctx)
+				templ_7745c5c3_Var9, templ_7745c5c3_Err = templruntime.NewAttributeExpression("/static/images/shared/" + l.Provider + ".svg").ResolveURL(ctx)
 				if templ_7745c5c3_Err != nil {
-					return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/detail.templ`, Line: 163, Col: 56}
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/detail.templ`, Line: 163, Col: 60}
 				}
 				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var9)
 				if templ_7745c5c3_Err != nil {
@@ -375,7 +375,7 @@ func linkInline(l Link) templ.Component {
 				var templ_7745c5c3_Var10 string
 				templ_7745c5c3_Var10, templ_7745c5c3_Err = templruntime.NewAttributeExpression(l.Label).Resolve(ctx)
 				if templ_7745c5c3_Err != nil {
-					return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/detail.templ`, Line: 163, Col: 72}
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/detail.templ`, Line: 163, Col: 76}
 				}
 				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var10)
 				if templ_7745c5c3_Err != nil {
@@ -443,7 +443,7 @@ func linkInline(l Link) templ.Component {
 	})
 }
 
-// brandMark reports whether a provider's file under static/providers is
+// brandMark reports whether a provider's file under assets/images/shared is
 // its own mark (Simple Icons' CC0 marks, IMDb's badge, TMDB's and TVDB's
 // logos) rather than a glyph drawn to stand in for one.
 func brandMark(provider string) bool {
@@ -575,9 +575,9 @@ func linksMore(links []Link) templ.Component {
 								return templ_7745c5c3_Err
 							}
 							var templ_7745c5c3_Var18 string
-							templ_7745c5c3_Var18, templ_7745c5c3_Err = templruntime.NewAttributeExpression("/static/providers/" + l.Provider + ".svg").ResolveURL(ctx)
+							templ_7745c5c3_Var18, templ_7745c5c3_Err = templruntime.NewAttributeExpression("/static/images/shared/" + l.Provider + ".svg").ResolveURL(ctx)
 							if templ_7745c5c3_Err != nil {
-								return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/detail.templ`, Line: 227, Col: 59}
+								return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/detail.templ`, Line: 227, Col: 63}
 							}
 							_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var18)
 							if templ_7745c5c3_Err != nil {
@@ -705,9 +705,9 @@ func providerMarks(links []Link) templ.Component {
 						return templ_7745c5c3_Err
 					}
 					var templ_7745c5c3_Var24 string
-					templ_7745c5c3_Var24, templ_7745c5c3_Err = templruntime.NewAttributeExpression("/static/providers/" + l.Provider + ".svg").ResolveURL(ctx)
+					templ_7745c5c3_Var24, templ_7745c5c3_Err = templruntime.NewAttributeExpression("/static/images/shared/" + l.Provider + ".svg").ResolveURL(ctx)
 					if templ_7745c5c3_Err != nil {
-						return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/detail.templ`, Line: 243, Col: 57}
+						return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/detail.templ`, Line: 243, Col: 61}
 					}
 					_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var24)
 					if templ_7745c5c3_Err != nil {
@@ -720,7 +720,7 @@ func providerMarks(links []Link) templ.Component {
 					var templ_7745c5c3_Var25 string
 					templ_7745c5c3_Var25, templ_7745c5c3_Err = templruntime.NewAttributeExpression(l.Label).Resolve(ctx)
 					if templ_7745c5c3_Err != nil {
-						return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/detail.templ`, Line: 243, Col: 73}
+						return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/detail.templ`, Line: 243, Col: 77}
 					}
 					_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var25)
 					if templ_7745c5c3_Err != nil {

@@ -77,7 +77,7 @@ func TestAnEmptyCustomFilterDrawsNoRuleOverAddCondition(t *testing.T) {
 		require.True(t, carries(r, "data-filter-row"), "the wrapper holds conditions and nothing else")
 	}
 
-	css, err := os.ReadFile("static/app.css")
+	css, err := os.ReadFile("assets/css/app.css")
 	require.NoError(t, err)
 	flat := strings.Join(strings.Fields(string(css)), "")
 	require.Contains(t, flat,

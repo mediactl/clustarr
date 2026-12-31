@@ -30,7 +30,7 @@ var navGroupKeys = map[string]bool{"library": true, "plex": true, "livetv": true
 // withShellState reads the shell's two cookies into the request's context
 // for views.Shell: sidebar_state, which the sidebar component writes
 // ("false" is the icon rail), and nav_closed, the groups the reader closed,
-// "."-separated, which ui/static/shell.js writes. Anything that is not a
+// "."-separated, which ui/assets/js/shell.js writes. Anything that is not a
 // known group's key is dropped.
 func withShellState(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

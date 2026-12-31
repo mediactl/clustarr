@@ -466,10 +466,10 @@ func TestDeleteDialogCountsAContainersFiles(t *testing.T) {
 // book's rule is a footer outside the platter, and the library alert counts
 // its kinds.
 func TestItemSheetsHoldRowsFootersAndFrames(t *testing.T) {
-	css := readStatic(t, "static/modal.css")
+	css := readStatic(t, "assets/css/modal.css")
 	require.Contains(t, css, `[data-edit-form] > [data-section-footer] {`)
 	require.Contains(t, css, `[data-book-modal], [data-audiobook-modal], [data-issue-modal]) { height: min(40rem, calc(100dvh - 4rem)); }`)
-	js := readStatic(t, "static/library.js")
+	js := readStatic(t, "assets/js/library.js")
 	for _, want := range []string{"function gridKinds(", `parts.join(" and ")`, `total + " Items"`} {
 		require.Contains(t, js, want)
 	}

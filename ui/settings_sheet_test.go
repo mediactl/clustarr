@@ -178,7 +178,7 @@ func TestSettingsMapRowStacksWithoutAFixedKeyWidth(t *testing.T) {
 		require.Equal(t, 1, r.Find("input[data-map-value]").Length())
 		require.NotContains(t, attr(r.Find("input[data-map-key]"), "class"), "w-1/3")
 	})
-	css := readStatic(t, "static/modal.css")
+	css := readStatic(t, "assets/css/modal.css")
 	require.Contains(t, css, `grid-template-areas: "key remove" "value value";`)
 	require.Contains(t, css, `grid-template-columns: minmax(0, 2fr) minmax(0, 3fr) auto;`)
 }
@@ -198,14 +198,14 @@ func TestSettingsDefinitionPickerHoldsItsFrame(t *testing.T) {
 	require.True(t, hidden)
 	require.Equal(t, "Check the spelling or try a new search.", strings.TrimSpace(empty.Find(`[data-slot="empty-description"]`).Text()))
 
-	css := readStatic(t, "static/modal.css")
+	css := readStatic(t, "assets/css/modal.css")
 	require.Contains(t, css, `[data-slot="dialog-content"]:is([data-sheet="picker"][data-sheet-search], [data-episode-modal], [data-album-modal], [data-book-modal], [data-audiobook-modal], [data-issue-modal]) { height: calc(100dvh - var(--sheet-top)); }`)
 	require.Contains(t, css, `height: min(40rem, calc(100dvh - 4rem));`)
-	js := readStatic(t, "static/settings.js")
+	js := readStatic(t, "assets/js/settings.js")
 	for _, want := range []string{"data-picker-closing", "function pickerDone(", "'dialog-open-change'", "box.replaceChildren()", "trigger.focus(", "No Results for", "function focusRow("} {
 		require.Contains(t, js, want)
 	}
-	ls := readStatic(t, "static/listselect.js")
+	ls := readStatic(t, "assets/js/listselect.js")
 	require.Contains(t, ls, `row.getAttribute("data-built-in") === "true"`)
 }
 
@@ -292,7 +292,7 @@ func TestSettingsRulesTheFormStatesAreCheckedBeforeSubmit(t *testing.T) {
 	doc = parse(t, get(t, srv, "/settings/new/indexers").Body.String()).Selection
 	require.Equal(t, "Use a duration like 15m, 1h or 1h30m.", attr(doc.Find(`[name="requestDelay"]`), "data-invalid-message"))
 	require.Contains(t, attr(doc.Find(`[name="requestDelay"]`), "pattern"), `(ns|us|µs|μs|ms|s|m|h)`)
-	js := readStatic(t, "static/settings.js")
+	js := readStatic(t, "assets/js/settings.js")
 	require.Contains(t, js, "el.validity.valid", "pattern and type mismatches reach the one invalid style")
 	require.Contains(t, js, "data-invalid-message")
 }
@@ -313,7 +313,7 @@ func TestSettingsHelpAndFootersStandUnderTheirPlatter(t *testing.T) {
 	doc := parse(t, get(t, srv, "/settings/new/indexers").Body.String()).Selection
 	require.Zero(t, doc.Find(`[data-section="Indexer"] [data-section-footer]`).Length(), "the definition's sentence is its row's help")
 	require.Contains(t, doc.Find(`[data-section="Indexer"]`).Text(), "pick a bundled Cardigann definition")
-	css := readStatic(t, "static/modal.css")
+	css := readStatic(t, "assets/css/modal.css")
 	require.Contains(t, css, `[data-settings-form] [data-section-footer] {`)
 	require.Contains(t, css, `margin: var(--group-header-gap) 0 0; padding-inline: var(--platter-pad);`)
 }
@@ -339,10 +339,10 @@ func TestSettingsMapRowsAreRowsWithNamedColumns(t *testing.T) {
 	row := doc.Find(`[data-map="options"] template [data-map-row]`)
 	require.Equal(t, "Key", attr(row.Find("input[data-map-key]"), "aria-label"))
 	require.Equal(t, "Value", attr(row.Find("input[data-map-value]"), "placeholder"))
-	css := readStatic(t, "static/modal.css")
+	css := readStatic(t, "assets/css/modal.css")
 	require.Contains(t, css, `[data-settings-form] [data-map-row] + [data-map-row] { box-shadow: inset 0 var(--hairline) 0 var(--separator); }`)
 	require.Contains(t, css, `padding-block: 0.5rem;`)
-	js := readStatic(t, "static/settings.js")
+	js := readStatic(t, "assets/js/settings.js")
 	require.Less(t, strings.Index(js, "row.scrollIntoView({ block: 'nearest'"), strings.Index(js, "if (first) first.focus({ preventScroll: true });"), "the row is brought into view, then its key takes the focus")
 }
 
@@ -367,7 +367,7 @@ func TestSettingsEditSheetNamesItsRecord(t *testing.T) {
 // bottom edges, opaque, with no rim, its own fill drawn below its foot. How
 // it looks and that a drag shows no page under it are proved in a browser.
 func TestThePhonesSheetMeetsTheScreensEdges(t *testing.T) {
-	css := readStatic(t, "static/input.css")
+	css := readStatic(t, "assets/css/input.css")
 	block := func(anchor string) string {
 		t.Helper()
 		rule := from(t, css, anchor)
@@ -396,5 +396,5 @@ func TestThePhonesSheetMeetsTheScreensEdges(t *testing.T) {
 	require.Contains(t, sheet, "--platter: var(--platter-solid-2);", "a group inside it is one step up")
 	require.NotContains(t, css, "--sheet-foot-r", "the foot is square: the token is retired")
 	require.Contains(t, css, "16rem 0 var(--platter-solid);", "the fill reaches below the furthest a drag lifts the sheet")
-	require.Contains(t, readStatic(t, "static/modal.css"), "[data-form-dialog] > :is([data-slot=\"dialog-header\"], [data-slot=\"dialog-footer\"]) { background: var(--platter-solid); }", "a form sheet's bars are the sheet's fill")
+	require.Contains(t, readStatic(t, "assets/css/modal.css"), "[data-form-dialog] > :is([data-slot=\"dialog-header\"], [data-slot=\"dialog-footer\"]) { background: var(--platter-solid); }", "a form sheet's bars are the sheet's fill")
 }

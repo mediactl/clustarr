@@ -193,7 +193,7 @@ func TestLibraryPageHasSidebarRowsASectionStripAndAJumpBar(t *testing.T) {
 	// wider than the slim rounded bar it draws (Plex's, 2026-11-04),
 	// pointer events on (it is the drag handle), the browser's touch
 	// panning off so a touch drag moves the thumb and not the page.
-	// ui/static/jump.js does the dragging.
+	// ui/assets/js/jump.js does the dragging.
 	// The strip is 44px (owner, 2026-11-17: "the current scroll bar is too
 	// close to the letters"), Plex Web's spacing: the thumb down its left
 	// edge, the letters in its right 24px, air between them.
@@ -223,7 +223,7 @@ func TestLibraryPageHasSidebarRowsASectionStripAndAJumpBar(t *testing.T) {
 	require.Contains(t, letter, "w-full", "and the strip's width")
 	require.Equal(t, 27, strings.Count(body, `data-jump="`), "# and A-Z")
 	// Each letter links to its first title's card, on the one page
-	// (2026-11-10), and carries that card's index, which ui/static/jump.js
+	// (2026-11-10), and carries that card's index, which ui/assets/js/jump.js
 	// falls back to once the stream has replaced the card. A-P have five
 	// titles: M is the 13th letter, index 60.
 	requireTag(t, body, `data-jump="M"`, `href="#card-movie-default-m-012"`, `data-index="60"`)
@@ -275,7 +275,7 @@ func TestTheLibraryIsOnePage(t *testing.T) {
 	}
 }
 
-// TestLayoutCarriesTheClustarrMark: the mark (ui/static/logo.svg, derived
+// TestLayoutCarriesTheClustarrMark: the mark (ui/assets/images/shared/logo.svg, derived
 // from the Servarr family mark in the theme's own palette, 2026-09-29) is
 // the page's favicon and touch icon and heads the sidebar beside the
 // wordmark (the Liquid Glass shell, 2026-11-28: there is no top bar). The
@@ -290,19 +290,19 @@ func TestLayoutCarriesTheClustarrMark(t *testing.T) {
 	headEnd := strings.Index(body, "</head>")
 	require.Greater(t, headEnd, 0)
 	head := body[:headEnd]
-	requireTag(t, head, `href="/static/favicon.svg"`, `rel="icon"`)
-	requireTag(t, head, `href="/static/favicon-32.png"`, `rel="icon"`)
-	requireTag(t, head, `href="/static/apple-touch-icon.png"`, `rel="apple-touch-icon"`)
+	requireTag(t, head, `href="/static/images/icons/favicon.svg"`, `rel="icon"`)
+	requireTag(t, head, `href="/static/images/icons/favicon-32.png"`, `rel="icon"`)
+	requireTag(t, head, `href="/static/images/icons/apple-touch-icon.png"`, `rel="apple-touch-icon"`)
 
 	wrapper := strings.Index(body, `data-slot="sidebar-wrapper"`)
 	inset := strings.Index(body, `data-slot="sidebar-inset"`)
 	require.Greater(t, inset, wrapper)
-	require.Less(t, strings.Index(body[headEnd:], `src="/static/logo.svg"`)+headEnd, inset)
-	require.Greater(t, strings.Index(body[headEnd:], `src="/static/logo.svg"`)+headEnd, wrapper, "the brand heads the sidebar")
-	brand := tagWith(t, body[wrapper:], `src="/static/logo.svg"`)
+	require.Less(t, strings.Index(body[headEnd:], `src="/static/images/shared/logo.svg"`)+headEnd, inset)
+	require.Greater(t, strings.Index(body[headEnd:], `src="/static/images/shared/logo.svg"`)+headEnd, wrapper, "the brand heads the sidebar")
+	brand := tagWith(t, body[wrapper:], `src="/static/images/shared/logo.svg"`)
 	require.Contains(t, brand, `alt="Clustarr"`)
 	require.Contains(t, body[wrapper:inset], `<span>Clustarr</span>`)
-	require.NotContains(t, body[inset:], `src="/static/logo.svg"`, "the page carries no brand of its own")
+	require.NotContains(t, body[inset:], `src="/static/images/shared/logo.svg"`, "the page carries no brand of its own")
 	requireTag(t, body[inset:], `data-sidebar-show`, `data-templ-sidebar-trigger="app-sidebar"`)
 	requireTag(t, body[wrapper:], `data-templ-sidebar-id="app-sidebar"`)
 }

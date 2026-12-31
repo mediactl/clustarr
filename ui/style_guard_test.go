@@ -121,7 +121,7 @@ func TestTheUIKeepsToItsStyleGuide(t *testing.T) {
 	}
 
 	decl := regexp.MustCompile(`(?m)^\s*([a-z-]+)\s*:\s*([^;{}]+);`)
-	for _, path := range []string{"static/input.css", "static/primitives.css", "static/modal.css"} {
+	for _, path := range []string{"assets/css/input.css", "assets/css/primitives.css", "assets/css/modal.css"} {
 		src, err := os.ReadFile(path)
 		if err != nil {
 			t.Fatal(err)
@@ -215,7 +215,7 @@ func readStyleAllowList(t *testing.T) map[string]int {
 // checkbox on the motion tokens and the sidebar that holds no room for the
 // field before find.js moves it.
 func TestStyleHitRegionsAndTouchRules(t *testing.T) {
-	raw, err := os.ReadFile(filepath.Join("static", "input.css"))
+	raw, err := os.ReadFile(filepath.Join("assets", "css", "input.css"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -281,7 +281,7 @@ func TestStyleHitRegionsAndTouchRules(t *testing.T) {
 // and the selection bar is 44 circles with no scroller, the phone's "…" in
 // place of the icon row under 30rem.
 func TestStyleNothingClipsAHitRegion(t *testing.T) {
-	raw, err := os.ReadFile(filepath.Join("static", "input.css"))
+	raw, err := os.ReadFile(filepath.Join("assets", "css", "input.css"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -359,7 +359,7 @@ func TestStyleNothingClipsAHitRegion(t *testing.T) {
 func TestStyleMotionUsesTheDurationTokens(t *testing.T) {
 	decl := regexp.MustCompile(`(?s)(?:^|[\s;{])(transition|transition-duration|transition-delay|animation|animation-duration|animation-delay)\s*:\s*([^;{}]+);`)
 	lit := regexp.MustCompile(`(?:^|[\s,(])(?:\d+\.?\d*|\.\d+)m?s\b`)
-	for _, path := range []string{"static/input.css", "static/primitives.css", "static/modal.css"} {
+	for _, path := range []string{"assets/css/input.css", "assets/css/primitives.css", "assets/css/modal.css"} {
 		src, err := os.ReadFile(path)
 		if err != nil {
 			t.Fatal(err)
@@ -389,7 +389,7 @@ func TestStyleMotionUsesTheDurationTokens(t *testing.T) {
 // (R3-lens-input-1; style guide §13).
 func TestStyleEscapeAndTheHiddenSidebar(t *testing.T) {
 	for _, f := range []string{"rowselect.js", "listselect.js"} {
-		src, err := os.ReadFile(filepath.Join("static", f))
+		src, err := os.ReadFile(filepath.Join("assets", "js", f))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -400,7 +400,7 @@ func TestStyleEscapeAndTheHiddenSidebar(t *testing.T) {
 			t.Errorf("%s: Escape's overlay test is not library.js's", f)
 		}
 	}
-	css, err := os.ReadFile(filepath.Join("static", "input.css"))
+	css, err := os.ReadFile(filepath.Join("assets", "css", "input.css"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -419,7 +419,7 @@ func TestStyleEscapeAndTheHiddenSidebar(t *testing.T) {
 // modal. The browser proves the behaviour (rounds/r4/hotfix/a4b.js); this
 // holds the two hooks.
 func TestShellDrawerHoldNeverSnapshotted(t *testing.T) {
-	src, err := os.ReadFile(filepath.Join("static", "shell.js"))
+	src, err := os.ReadFile(filepath.Join("assets", "js", "shell.js"))
 	if err != nil {
 		t.Fatal(err)
 	}

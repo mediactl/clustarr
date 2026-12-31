@@ -160,7 +160,7 @@ func liveTVPage(title, path string, actions templ.Component) templ.Component {
 	})
 }
 
-// copyButton copies value (ui/static/livetv.js), labelled label; disabled
+// copyButton copies value (ui/assets/js/livetv.js), labelled label; disabled
 // with no value.
 func copyButton(value, label string) templ.Component {
 	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {

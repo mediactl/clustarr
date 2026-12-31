@@ -84,7 +84,7 @@ func TestTheUIInstallsAsAnApp(t *testing.T) {
 	}
 	assert.True(t, purposes["any"] && purposes["maskable"], "an icon for any use and a maskable one")
 
-	touch := serve("/static/apple-touch-icon.png")
+	touch := serve("/static/images/icons/apple-touch-icon.png")
 	require.Equal(t, http.StatusOK, touch.Code)
 	img, err := png.Decode(touch.Body)
 	require.NoError(t, err)
@@ -98,7 +98,7 @@ func TestTheUIInstallsAsAnApp(t *testing.T) {
 		// Transparent: the page draws under the status bar (the owner chose
 		// it over the default status bar's opaque strip, 2026-12-13).
 		`<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"`,
-		`<link rel="apple-touch-icon" sizes="180x180" href="/static/apple-touch-icon.png"`,
+		`<link rel="apple-touch-icon" sizes="180x180" href="/static/images/icons/apple-touch-icon.png"`,
 		`viewport-fit=cover`,
 		`localStorage.getItem("clustarr:resume")`, // an installed app reopens where it was
 	} {

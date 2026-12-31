@@ -136,7 +136,7 @@ make generate manifests # deepcopy, apply configurations, CRDs, RBAC
 make build         # every binary into bin/ (never bare `go build` for a release)
 make test          # unit + envtest + native suites; the gate
 make lint          # golangci-lint v2
-make assets templ  # ui/static/app.css, ui/static/js/app.js and *_templ.go, with the pinned tools (never the templ on PATH)
+make assets templ  # ui/assets/css/app.css, ui/assets/js/app.js and *_templ.go, with the pinned tools (never the templ on PATH)
 make e2e           # end-to-end suite against the kind cluster
 ```
 
@@ -158,7 +158,7 @@ with the fix, else a `mediactl/` fork rebased on the upstream tag with the PR op
 - **On talos the library kinds are read with SQL, not `kubectl`** (recipe:
   `docs/claude/gotchas.md`, "Reading a library row on talos"). Never a hand
   `UPDATE`: a repair is a spec patch through the ui or the manager's client.
-- **Generated files** (`ui/static/app.css`, `*_templ.go`, `config/`, apply
+- **Generated files** (`ui/assets/css/app.css`, `*_templ.go`, `config/`, apply
   configurations) are built from the whole tree: regenerate from a clean state
   and commit them with their sources.
 - **A UI markup or styling change is checked in a browser**, not only by tests

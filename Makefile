@@ -157,25 +157,25 @@ proto: ## Regenerate pkg/data/pb from proto/ (needs protoc on PATH).
 # go:generate lines (owner, 2026-12-31): Tailwind and esbuild as Go tools,
 # their versions pinned in go.mod's tool block, so there is no Node and no
 # binary to download (this replaces the standalone Tailwind CLI v4.3.3 this
-# target fetched and checked by sha256). ui/static/app.css is built from
-# ui/static/input.css, and ui/static/js/app.js from ui/static/input.js and
+# target fetched and checked by sha256). ui/assets/css/app.css is built from
+# ui/assets/css/input.css, and ui/assets/js/app.js from ui/assets/js/input.js and
 # every script it imports; both are minified and committed, so `make build`
 # never runs this, and the binary embeds those two alone (ui/static.go). Run
 # it after editing input.css, a class in a .templ file, or any script under
-# ui/static: a script not built again ships as it was
+# ui/assets: a script not built again ships as it was
 # (ui TestTheBundleIsBuiltFromItsSources). `css` and `js` are its other names.
 .PHONY: assets css js
-assets: ## Build ui/static/app.css and ui/static/js/app.js with its source map, minified (go generate ./ui: Tailwind and esbuild as Go tools).
+assets: ## Build ui/assets/css/app.css and ui/assets/js/app.js with its source map, minified (go generate ./ui: Tailwind and esbuild as Go tools).
 	go generate ./ui
 css js: assets
 
 .PHONY: icons
-icons: ## Render the installed app's icons (ui/static/icons/*.png, the apple-touch-icon) from their SVGs with rsvg-convert.
+icons: ## Render the installed app's icons (ui/assets/images/icons/*.png, the apple-touch-icon) from their SVGs with rsvg-convert.
 	@command -v rsvg-convert >/dev/null || { echo "rsvg-convert (librsvg) is required"; exit 1; }
-	rsvg-convert -w 192 -h 192 ui/static/icons/app-icon.svg -o ui/static/icons/icon-192.png
-	rsvg-convert -w 512 -h 512 ui/static/icons/app-icon.svg -o ui/static/icons/icon-512.png
-	rsvg-convert -w 512 -h 512 ui/static/icons/app-icon-maskable.svg -o ui/static/icons/icon-maskable-512.png
-	rsvg-convert -w 180 -h 180 ui/static/icons/app-icon.svg -o ui/static/apple-touch-icon.png
+	rsvg-convert -w 192 -h 192 ui/assets/images/icons/app-icon.svg -o ui/assets/images/icons/icon-192.png
+	rsvg-convert -w 512 -h 512 ui/assets/images/icons/app-icon.svg -o ui/assets/images/icons/icon-512.png
+	rsvg-convert -w 512 -h 512 ui/assets/images/icons/app-icon-maskable.svg -o ui/assets/images/icons/icon-maskable-512.png
+	rsvg-convert -w 180 -h 180 ui/assets/images/icons/app-icon.svg -o ui/assets/images/icons/apple-touch-icon.png
 
 .PHONY: manifests
 manifests: ## Generate CRDs and one RBAC ClusterRole per identity (RBAC_ROLES).

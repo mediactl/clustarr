@@ -93,7 +93,7 @@ type DashboardSummaryView struct {
 	Summary ActivitySummary
 	Active  []DownloadView
 	// Tabs is the tab each section card shows, by section key, as the
-	// summary poller reports it (ui/static/dashboard.js), so a refresh
+	// summary poller reports it (ui/assets/js/dashboard.js), so a refresh
 	// keeps it; empty, the first tab with rows. Pages is the page each
 	// running list shows ("downloads-running", "transcodes-running"), whose
 	// rows Active and Summary's Transcodes.Running carry.
@@ -112,7 +112,7 @@ type DashboardSummaryView struct {
 }
 
 // DashboardShape is what a browser last drew of the dashboard, so the frame's
-// skeletons are as tall as what lands in them (ui/static/dashboard.js keeps
+// skeletons are as tall as what lands in them (ui/assets/js/dashboard.js keeps
 // it in a cookie): heights in CSS px by frame ("status", "tiles",
 // "live-<section>", a chart's panel id for one that drew no chart), the
 // status sentence's width, and each live card's open tab.
@@ -1899,7 +1899,7 @@ func transcodeRows(list string, rows []TranscodeRow, pg ListPage, none string) t
 // listPager is a paged list's pages (shadcn's pagination), under every
 // list so the cards read alike (owner, 2026-11-04): Previous, the pages
 // around the one open, Next. Each is a link to base (the dashboard) on that
-// page, which ui/static/dashboard.js turns into a refresh of the page's
+// page, which ui/assets/js/dashboard.js turns into a refresh of the page's
 // lists on it (data-dashboard-goto).
 func listPager(base, list string, pg ListPage) templ.Component {
 	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
@@ -2121,7 +2121,7 @@ func listPageHref(base, list string, n int) string {
 	return fmt.Sprintf("%s?page-%s=%d", base, list, n)
 }
 
-// gotoAttrs mark a listPager's link for ui/static/dashboard.js.
+// gotoAttrs mark a listPager's link for ui/assets/js/dashboard.js.
 func gotoAttrs(list string, n int) templ.Attributes {
 	return templ.Attributes{"data-dashboard-goto": strconv.Itoa(n), "data-dashboard-list": list}
 }
@@ -3244,7 +3244,7 @@ func chartPanel(p ChartPanel, rng string) templ.Component {
 // chartView is a panel's chart, height tall, or why it has none.
 //
 // The chart is held: it stands inside a <template> in a frame of its size,
-// with a skeleton, until the frame nears the viewport (ui/static/dashboard.js),
+// with a skeleton, until the frame nears the viewport (ui/assets/js/dashboard.js),
 // because the renderer draws every chart it finds in the document and measures
 // every label of each (2026-12-31).
 func chartView(p ChartPanel, height, label string) templ.Component {

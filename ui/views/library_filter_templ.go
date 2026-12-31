@@ -75,7 +75,7 @@ import (
 // applied by a GET of /library/{tab}/filter, which answers with the page's
 // own URL carrying one ?f per row; the active filter as chips under the
 // toolbar, each removing itself; and a dialog naming the current view to
-// keep it in the Filter menu, in the browser (ui/static/library.js), as the
+// keep it in the Filter menu, in the browser (ui/assets/js/library.js), as the
 // Options menu's choices are kept.
 
 // FilterChip is one part of the active filter: its words and the page
@@ -135,7 +135,7 @@ const (
 // Edit opens the builder, Save keeps the view in this browser, Clear drops
 // it -- then how many titles the page shows, a bare number as Plex Web
 // writes a library's (its title says "44 of 1,292" while a filter holds
-// some back; ui/static/library.js keeps both current as the stream adds
+// some back; ui/assets/js/library.js keeps both current as the stream adds
 // and drops cards), then the filter itself, one chip a condition, whose x
 // removes that one. An unfiltered tab's line is the number alone.
 func viewBar(tb LibraryToolbar) templ.Component {
@@ -498,7 +498,7 @@ func filterDialog(b FilterBuilder) templ.Component {
 // alike: the field and the predicate (a change of either redraws the row:
 // a new field takes its own predicates and value control, a date's
 // predicate a count of days or a date), the value control the field's type
-// takes, and a remove button (ui/static/library.js). hx-include="this"
+// takes, and a remove button (ui/assets/js/library.js). hx-include="this"
 // sends the row's own fields, so the redraw keeps its index, and prev.<i>
 // the field it was drawn for, so a new field starts empty.
 func FilterRowView(tab string, r FilterRow) templ.Component {
@@ -957,7 +957,7 @@ func filterValue(r FilterRow) templ.Component {
 }
 
 // filterSaveDialog names the current view to keep it in the Filter menu:
-// ui/static/library.js stores the name with data-query, the page's own
+// ui/assets/js/library.js stores the name with data-query, the page's own
 // query, per tab, in localStorage.
 func filterSaveDialog(tb LibraryToolbar) templ.Component {
 	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {

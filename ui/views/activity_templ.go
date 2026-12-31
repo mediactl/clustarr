@@ -108,7 +108,7 @@ type ActivityView struct {
 // concise"): its title, on Downloads the clients and the actions' status
 // region, and the section's tabs over their lists, which a hidden poller
 // fetches again every ActivityRefresh on the tab and the pages the reader
-// has open (ui/static/dashboard.js).
+// has open (ui/assets/js/dashboard.js).
 func Activity(v ActivityView) templ.Component {
 	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
 		templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
@@ -230,7 +230,7 @@ func Activity(v ActivityView) templ.Component {
 // activityPollTrigger is the lists' poll: every ActivityRefresh while the
 // tab is shown and no row's menu or popover is open (a redraw under an open
 // one would take it from under the pointer; activityFloatOpen is
-// ui/static/dashboard.js's), and at once for a pager's page.
+// ui/assets/js/dashboard.js's), and at once for a pager's page.
 func activityPollTrigger() string {
 	return "every " + ActivityRefresh + " [!document.hidden && !activityFloatOpen()], shell:visible from:body, dashboard:page"
 }
@@ -242,7 +242,7 @@ func activityPollTrigger() string {
 // morph was a 110-145 ms task on every changed poll. A count carries its
 // list's newest fingerprint (data-list-fp): a panel not shown whose own
 // fingerprint differs is stale, and showing it asks for it once
-// (ui/static/dashboard.js). The panel is drawn inside the card's tabs, so
+// (ui/assets/js/dashboard.js). The panel is drawn inside the card's tabs, so
 // its id, its state and its index are the full page's; the tabs' root
 // itself is not swapped (the poller's hx-swap is none).
 func ActivityList(v ActivityView) templ.Component {
@@ -426,7 +426,7 @@ func activityCountAttrs(list, fp string, oob bool) templ.Attributes {
 // activityCard is the section's tabs and their lists, a panel and the
 // counts of which the poller swaps in place (ActivityList): shadcn-templ's
 // tabs as they come, each tab its name and its
-// count, the open one in the URL (?tab=, ui/static/dashboard.js) so a
+// count, the open one in the URL (?tab=, ui/assets/js/dashboard.js) so a
 // reload or a link opens it (owner, 2026-11-27: "selected tab should be
 // both saved on page refresh and reflected in the url").
 func activityCard(v ActivityView) templ.Component {

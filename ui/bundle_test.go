@@ -35,8 +35,8 @@ import (
 	"github.com/mediactl/clustarr/ui"
 )
 
-// The page's one script (ui.go, 2026-12-31): static/js/app.js, which esbuild
-// builds from static/input.js and every script it imports. The scripts
+// The page's one script (ui.go, 2026-12-31): assets/js/app.js, which esbuild
+// builds from assets/js/input.js and every script it imports. The scripts
 // themselves are build inputs, read here as they are written.
 
 var (
@@ -44,12 +44,27 @@ var (
 	bundleImport = regexp.MustCompile(`(?m)^import (?:[^"\n]+ from )?"\./([^"]+)";$`)
 )
 
-// scriptSource is one of the ui's scripts as it is written: static/<name>.
+// scriptSource is one of the ui's scripts or stylesheets as it is
+// written: assets/js/<name> or assets/css/<name>.
 func scriptSource(t *testing.T, name string) string {
 	t.Helper()
-	b, err := os.ReadFile(filepath.Join("static", name))
+	dir := "js"
+	if filepath.Ext(name) == ".css" {
+		dir = "css"
+	}
+	b, err := os.ReadFile(filepath.Join("assets", dir, name))
 	require.NoError(t, err)
 	return string(b)
+}
+
+// servedBundle is the script a page runs, as the server sends it: minified, so
+// its strings and its global names are the sources' and its local ones not.
+func servedBundle(t *testing.T, srv *ui.Server) string {
+	t.Helper()
+	rec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/static/js/app.js", nil))
+	require.Equal(t, http.StatusOK, rec.Code)
+	return rec.Body.String()
 }
 
 // bundleOrder is the scripts the bundle runs, in order: input.js's imports.
@@ -81,11 +96,12 @@ func requireLoaded(t *testing.T, page, name string) int {
 // and not built again would ship as it was before, with every test of its
 // source passing: the binary holds the bundle alone.
 func TestTheBundleIsBuiltFromItsSources(t *testing.T) {
-	gen := scriptSource(t, filepath.Join("..", "ui.go"))
-	const line = "//go:generate go tool esbuild --minify --bundle --sourcemap static/input.js --outfile=static/js/app.js\n"
-	require.Contains(t, gen, line, "the line this test runs is ui.go's")
+	gen, err := os.ReadFile("ui.go")
+	require.NoError(t, err)
+	const line = "//go:generate go tool esbuild --minify --bundle --sourcemap assets/js/input.js --outfile=assets/js/app.js\n"
+	require.Contains(t, string(gen), line, "the line this test runs is ui.go's")
 
-	cmd := exec.CommandContext(t.Context(), "go", "tool", "esbuild", "--minify", "--bundle", "static/input.js", "--log-level=error")
+	cmd := exec.CommandContext(t.Context(), "go", "tool", "esbuild", "--minify", "--bundle", "assets/js/input.js", "--log-level=error")
 	var stderr strings.Builder
 	cmd.Stderr = &stderr
 	built, err := cmd.Output()
@@ -94,9 +110,9 @@ func TestTheBundleIsBuiltFromItsSources(t *testing.T) {
 	// The script is the same bytes with or without a map; ui.go's line adds
 	// the one that names it (esbuild writes a map only beside a file).
 	built = append(built, []byte(bundleMapLine)...)
-	committed := scriptSource(t, "js/app.js")
+	committed := scriptSource(t, "app.js")
 	if string(built) != committed {
-		t.Fatalf("ui/static/js/app.js (%d bytes) is not what its sources build (%d bytes): run `make assets` and commit it with them", len(committed), len(built))
+		t.Fatalf("ui/assets/js/app.js (%d bytes) is not what its sources build (%d bytes): run `make assets` and commit it with them", len(committed), len(built))
 	}
 }
 
@@ -113,7 +129,7 @@ const bundleMapLine = "//# sourceMappingURL=app.js.map\n"
 // 1.3 MB less than it would and a roll's bundle never meets the last one's
 // map.
 func TestTheBundlesSourceMapIsItsSources(t *testing.T) {
-	require.True(t, strings.HasSuffix(scriptSource(t, "js/app.js"), bundleMapLine), "the bundle names its map")
+	require.True(t, strings.HasSuffix(scriptSource(t, "app.js"), bundleMapLine), "the bundle names its map")
 
 	var m struct {
 		Version        int      `json:"version"`
@@ -121,20 +137,20 @@ func TestTheBundlesSourceMapIsItsSources(t *testing.T) {
 		SourcesContent []string `json:"sourcesContent"`
 		Mappings       string   `json:"mappings"`
 	}
-	require.NoError(t, json.Unmarshal([]byte(scriptSource(t, "js/app.js.map")), &m))
+	require.NoError(t, json.Unmarshal([]byte(scriptSource(t, "app.js.map")), &m))
 	require.Equal(t, 3, m.Version)
 	require.NotEmpty(t, m.Mappings)
 	require.Len(t, m.SourcesContent, len(m.Sources))
 	held := map[string]string{}
 	for i, src := range m.Sources {
-		// A source is named from the map's own directory, static/js.
-		held[strings.TrimPrefix(src, "../")] = m.SourcesContent[i]
+		// A source is named from the map's own directory, assets/js.
+		held[src] = m.SourcesContent[i]
 	}
 	for _, name := range bundleOrder(t) {
 		content, ok := held[name]
 		require.True(t, ok, "the map holds %s", name)
 		if content != scriptSource(t, name) {
-			t.Fatalf("ui/static/js/app.js.map holds another %s than the tree's: run `make assets` and commit it with its sources", name)
+			t.Fatalf("ui/assets/js/app.js.map holds another %s than the tree's: run `make assets` and commit it with its sources", name)
 		}
 	}
 
@@ -144,7 +160,7 @@ func TestTheBundlesSourceMapIsItsSources(t *testing.T) {
 	require.Equal(t, http.StatusOK, rec.Code)
 	require.Equal(t, "no-cache", rec.Header().Get("Cache-Control"))
 	require.Equal(t, "application/json", rec.Header().Get("Content-Type"))
-	require.JSONEq(t, scriptSource(t, "js/app.js.map"), rec.Body.String())
+	require.JSONEq(t, scriptSource(t, "app.js.map"), rec.Body.String())
 
 	rec = httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/sw.js", nil))
@@ -153,7 +169,8 @@ func TestTheBundlesSourceMapIsItsSources(t *testing.T) {
 	require.Contains(t, rec.Body.String(), "/static/js/app.js?v=", "and it still fetches the bundle")
 }
 
-// TestThePageLoadsTheBundleAndNoSourceIsServed: every script under static/
+// TestThePageLoadsTheBundleAndNoSourceIsServed: every script under
+// assets/js
 // is in the bundle, the head names the bundle and the component bundle and
 // no other, and a script's own path answers 404 -- a page that named one
 // would run it beside the bundle's copy, and the service worker would fetch
@@ -187,16 +204,19 @@ func TestThePageLoadsTheBundleAndNoSourceIsServed(t *testing.T) {
 	for _, m := range bundleImport.FindAllStringSubmatch(scriptSource(t, "globals.js"), -1) {
 		imported[m[1]] = true
 	}
-	sources, err := filepath.Glob(filepath.Join("static", "*.js"))
+	sources, err := filepath.Glob(filepath.Join("assets", "js", "*.js"))
 	require.NoError(t, err)
 	require.Greater(t, len(sources), 25)
 	for _, src := range sources {
 		name := filepath.Base(src)
-		assert.True(t, imported[name], "static/%s is in no bundle: import it in input.js", name)
-		assert.Equal(t, http.StatusNotFound, get("/static/"+name).Code, "/static/%s is not served", name)
+		if name == "app.js" || strings.HasPrefix(name, "shadcn-templ-") {
+			continue // the two built bundles, which are served
+		}
+		assert.True(t, imported[name], "assets/js/%s is in no bundle: import it in input.js", name)
+		assert.Equal(t, http.StatusNotFound, get("/static/js/"+name).Code, "/static/js/%s is not served", name)
 	}
 	for name := range imported {
-		_, err := os.Stat(filepath.Join("static", name))
+		_, err := os.Stat(filepath.Join("assets", "js", name))
 		assert.NoError(t, err, "%s is imported and is not there", name)
 	}
 }

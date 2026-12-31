@@ -828,7 +828,7 @@
     if (guide()) queueTiles(true);
   });
   // The whole document: a programme's dialog is moved to <body> before
-  // htmx settles it (ui/static/portals.js).
+  // htmx settles it (ui/assets/js/portals.js).
   document.addEventListener("htmx:afterSettle", function (e) {
     // Not the guide's page: nothing here to label, and every settle of a
     // long page (a page of Channels rows) walked it for nothing.

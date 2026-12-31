@@ -33,7 +33,7 @@ import (
 // The behaviour is proved in a browser (rounds/r4/fix-R4-content-B5:
 // focus.js, sel.js, toast.js); this holds the rules it rests on.
 func TestFocusIsNeverUnderAFootBar(t *testing.T) {
-	raw, err := os.ReadFile("static/input.css")
+	raw, err := os.ReadFile("assets/css/input.css")
 	require.NoError(t, err)
 	css := string(raw)
 
@@ -109,7 +109,7 @@ func TestAListRowNeverNavigatesWhileSelecting(t *testing.T) {
 	// over the icon (R5-collections-users-1).
 	require.NotRegexp(t, `<a href="/library/collections/clustarr-system/up/edit"[^>]* data-row-link`, rec.Body.String())
 
-	raw, err := os.ReadFile("static/input.css")
+	raw, err := os.ReadFile("assets/css/input.css")
 	require.NoError(t, err)
 	css := string(raw)
 	require.Contains(t, css, "[data-select-scope] :is([data-row-open], [data-card-link], [data-row-link]) {\n  pointer-events: var(--select-pass);\n}")

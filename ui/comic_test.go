@@ -185,7 +185,7 @@ func TestComicPageIsMylarsIssuesTable(t *testing.T) {
 	require.Contains(t, page, `href="https://comicvine.gamespot.com/volume/4050-56582/"`, "the source's own page")
 	require.Regexp(t, `data-provider-link="comicvine"[^>]*><span>ComicVine</span>`, page, "a drawn stand-in is no mark: the name alone")
 	require.Contains(t, page, `href="https://anilist.co/manga/98765"`)
-	require.Contains(t, page, `<img src="/static/providers/anilist.svg" alt="AniList"`)
+	require.Contains(t, page, `<img src="/static/images/shared/anilist.svg" alt="AniList"`)
 	require.Contains(t, page, `href="https://metron.cloud/series/saga-2012/"`, "the metadata's links entry of type metron, the slug page the client recorded")
 	require.Regexp(t, `data-provider-link="metron"[^>]*><span>Metron</span>`, page)
 	require.NotContains(t, page, "metron.cloud/series/1", "the Metron id alone builds no page")

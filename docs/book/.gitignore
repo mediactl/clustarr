@@ -1,7 +1,7 @@
 # The built site.
 /book/
 
-# Written by `mdbook-mermaid install` and copied from ui/static at build time.
+# Written by `mdbook-mermaid install` and copied from ui/assets at build time.
 /mermaid.min.js
 /mermaid-init.js
 /theme/favicon.svg

@@ -64,7 +64,7 @@ func TestASheetsFactRestylesOnlyRareElements(t *testing.T) {
 	require.Equal(t, []string{"html[data-with-dialog] [data-slot=alert-dialog-overlay]"},
 		slotSubjects(`html[data-with-dialog] [data-slot=alert-dialog-overlay]{opacity:1}html[data-with-dialog] :is([data-tabbar],[data-bottom-bar]){visibility:hidden}`),
 		"the scan finds the rule of the kind, so it reads the stylesheet")
-	css, err := os.ReadFile("static/app.css")
+	css, err := os.ReadFile("assets/css/app.css")
 	require.NoError(t, err)
 	require.Empty(t, slotSubjects(string(css)),
 		"a rule keyed on a sheet's fact on <html> is styled by a [data-slot] alone: every [data-slot] "+
@@ -122,7 +122,7 @@ func TestTheLayoutHoldsThePendingSheetFrame(t *testing.T) {
 // redraw by its request (R6-lens-input-2); menubar arrows land on a row
 // (R6-lens-input-4).
 func TestModalJSLayerStateIsOneMachine(t *testing.T) {
-	b, err := os.ReadFile("static/modal.js")
+	b, err := os.ReadFile("assets/js/modal.js")
 	require.NoError(t, err)
 	js := string(b)
 	for _, want := range []string{
@@ -164,7 +164,7 @@ func TestModalJSLayerStateIsOneMachine(t *testing.T) {
 	}
 	require.NotContains(t, js, "b.scrollTop = 0", "a refused save scrolls to its error smoothly, never at once (R6-carried-review-f4f-2)")
 
-	css, err := os.ReadFile("static/input.css")
+	css, err := os.ReadFile("assets/css/input.css")
 	require.NoError(t, err)
 	for _, want := range []string{
 		"html:is([data-with-dialog], [data-with-leaving-sheet]) :is([data-tabbar], [data-bottom-bar], [data-bulk-bar], [data-selection-bar]) {",
@@ -173,13 +173,13 @@ func TestModalJSLayerStateIsOneMachine(t *testing.T) {
 		require.Contains(t, string(css), want, "the foot comes back after the sheet has gone (R6-lens-bottom-1)")
 	}
 	// The leaving fact hides the bars and nothing else: it is no layer fact.
-	for _, f := range []string{"static/feedback.js", "static/guide.js"} {
+	for _, f := range []string{"assets/js/feedback.js", "assets/js/guide.js"} {
 		src, err := os.ReadFile(f)
 		require.NoError(t, err)
 		require.NotContains(t, string(src), "data-with-leaving-sheet", f)
 	}
 
-	portals, err := os.ReadFile("static/portals.js")
+	portals, err := os.ReadFile("assets/js/portals.js")
 	require.NoError(t, err)
 	require.Contains(t, string(portals), `menu.querySelector(MENUBAR_ROW)?.focus({ focusVisible: true });`,
 		"a menubar arrow lands on the next menu's first row (R6-lens-input-4)")

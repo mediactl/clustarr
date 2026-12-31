@@ -954,7 +954,7 @@
     relative(document);
   });
   // The whole document, not the swap's target: a dialog htmx swaps in is
-  // moved to <body> before htmx settles it (ui/static/portals.js).
+  // moved to <body> before htmx settles it (ui/assets/js/portals.js).
   document.addEventListener("htmx:afterSettle", function () {
     localise(document);
     relative(document);

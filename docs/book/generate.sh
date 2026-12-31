@@ -80,6 +80,6 @@ done
 
 # --- Assets -------------------------------------------------------------------
 mkdir -p "${book}/theme"
-cp "${root}/ui/static/icons/app-icon.svg" "${book}/theme/favicon.svg"
-cp "${root}/ui/static/icons/icon-192.png" "${book}/theme/favicon.png"
+cp "${root}/ui/assets/images/icons/app-icon.svg" "${book}/theme/favicon.svg"
+cp "${root}/ui/assets/images/icons/icon-192.png" "${book}/theme/favicon.png"
 (cd "${book}" && mdbook-mermaid install . >/dev/null 2>&1)

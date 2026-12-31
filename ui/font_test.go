@@ -47,7 +47,7 @@ func TestStaticRouteServesTheInterFont(t *testing.T) {
 	}
 
 	rec := httptest.NewRecorder()
-	srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/static/app.css", nil))
+	srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/static/css/app.css", nil))
 	require.Equal(t, http.StatusOK, rec.Code)
 	css := rec.Body.String()
 	require.Contains(t, css, "@font-face")

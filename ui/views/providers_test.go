@@ -35,18 +35,18 @@ import (
 )
 
 // TestEveryProviderHasItsLogo: providerLinks shows a link naming a
-// provider as /static/providers/<provider>.svg (owner, 2026-11-04; the
+// provider as /static/images/shared/<provider>.svg (owner, 2026-11-04; the
 // non-video providers since 2026-11-10, design §9.6), so every Provider
 // constant has its file -- a small, square-ish SVG with its role and label
 // for a screen reader -- and every file is a provider the views name, so a
 // renamed constant and an orphaned file are both caught.
 func TestEveryProviderHasItsLogo(t *testing.T) {
-	dir := filepath.Join("..", "static", "providers")
+	dir := filepath.Join("..", "assets", "images", "shared")
 	providers := views.Providers()
 	require.Len(t, providers, 16)
 	for _, p := range providers {
 		b, err := os.ReadFile(filepath.Join(dir, p+".svg"))
-		require.NoError(t, err, "provider %q has no logo under ui/static/providers", p)
+		require.NoError(t, err, "provider %q has no logo under ui/assets/images/shared", p)
 		svg := string(b)
 		require.True(t, strings.HasPrefix(svg, "<svg"), "%s starts with <svg", p)
 		require.Contains(t, svg, `role="img"`, p)
@@ -61,7 +61,10 @@ func TestEveryProviderHasItsLogo(t *testing.T) {
 	require.NoError(t, err)
 	for _, e := range entries {
 		name := strings.TrimSuffix(e.Name(), ".svg")
-		require.Contains(t, providers, name, "ui/static/providers/%s belongs to no Provider constant", e.Name())
+		if name == "logo" {
+			continue // Clustarr's own mark
+		}
+		require.Contains(t, providers, name, "ui/assets/images/shared/%s belongs to no Provider constant", e.Name())
 	}
 	for _, want := range []string{"musicbrainz", "discogs", "wikipedia", "openlibrary", "hardcover", "comicvine", "metron", "mangadex", "anilist", "myanimelist", "audible", "audnexus", "goodreads"} {
 		require.Contains(t, providers, want, "design §9.6 names %s", want)
@@ -76,7 +79,7 @@ func TestEveryProviderHasItsLogo(t *testing.T) {
 func TestEveryProviderMarkHoldsItsShape(t *testing.T) {
 	viewBox := regexp.MustCompile(`<svg[^>]*viewBox="[-\d.]+ [-\d.]+ ([\d.]+) ([\d.]+)"`)
 	for _, p := range views.Providers() {
-		b, err := os.ReadFile(filepath.Join("..", "static", "providers", p+".svg"))
+		b, err := os.ReadFile(filepath.Join("..", "assets", "images", "shared", p+".svg"))
 		require.NoError(t, err, p)
 		m := viewBox.FindStringSubmatch(string(b))
 		require.NotNil(t, m, "%s: its root's viewBox", p)
@@ -91,7 +94,7 @@ func TestEveryProviderMarkHoldsItsShape(t *testing.T) {
 	d.Links = []views.Link{{Label: "IMDb", Href: "https://www.imdb.com/title/tt0090557/", Provider: views.ProviderIMDb}}
 	var buf bytes.Buffer
 	require.NoError(t, views.LibraryDetail(d).Render(context.Background(), &buf))
-	require.Regexp(t, `<img src="/static/providers/imdb.svg" alt="IMDb" class="h-5 w-auto" height="966" width="2118">`, buf.String(), "the hero's mark carries its shape")
+	require.Regexp(t, `<img src="/static/images/shared/imdb.svg" alt="IMDb" class="h-5 w-auto" height="966" width="2118">`, buf.String(), "the hero's mark carries its shape")
 }
 
 // TestProviderLinksRenderTheNewLogos: a link naming a non-video provider
@@ -106,11 +109,11 @@ func TestProviderLinksRenderTheNewLogos(t *testing.T) {
 	}
 	require.NoError(t, views.LibraryDetail(d).Render(context.Background(), &b))
 	html := b.String()
-	require.Contains(t, html, `<img src="/static/providers/musicbrainz.svg" alt="MusicBrainz"`)
+	require.Contains(t, html, `<img src="/static/images/shared/musicbrainz.svg" alt="MusicBrainz"`)
 	require.Contains(t, html, `data-provider-link="musicbrainz"`)
 	// A provider with no brand mark (ComicVine's file is a drawn stand-in),
 	// and a link naming none, show the name alone (the designer's round 9).
-	require.NotContains(t, html, `<img src="/static/providers/comicvine.svg"`)
+	require.NotContains(t, html, `<img src="/static/images/shared/comicvine.svg"`)
 	require.Regexp(t, `data-provider-link="comicvine"[^>]*><span>ComicVine</span>`, html)
 	require.Regexp(t, `href="https://example.org/"[^>]*><span>Elsewhere</span>`, html)
 }

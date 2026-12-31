@@ -91,7 +91,7 @@ func (s *Server) handleLibrary(w http.ResponseWriter, r *http.Request) {
 	every := s.rootFoldersOf(r.Context(), pb.RootFolderKind_ROOT_FOLDER_KIND_UNSPECIFIED)
 	rootFolders := rootFoldersFor(every, tab)
 	// Not preloadable: only the sidebar opens a tab, and its rows are
-	// fetched and kept by the page (ui/static/navcache.js), not the HTTP
+	// fetched and kept by the page (ui/assets/js/navcache.js), not the HTTP
 	// cache.
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	out, done := compressed(w, r)
@@ -291,7 +291,7 @@ const librarySettle = 500 * time.Millisecond
 // handleLibraryEvents streams a tab's Library page in the page's view. It
 // sends no markup: whenever the cards the view keeps, their order or their
 // fingerprints change, a library-manifest event lists them, and
-// ui/static/library.js fetches the new and changed ones from
+// ui/assets/js/library.js fetches the new and changed ones from
 // handleLibraryCards. The stream follows a Watch of the tab's kinds
 // (libraryWatch) and asks the service for the manifest after a change, and
 // at libraryRecheck regardless; the ui computes nothing.

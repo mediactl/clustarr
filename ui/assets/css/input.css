@@ -16,7 +16,7 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
 /* Input for `make css` (Makefile's css target). This file is NOT served --
-   the standalone tailwindcss CLI compiles it into ui/static/app.css, which
+   the standalone tailwindcss CLI compiles it into ui/assets/css/app.css, which
    is what ui/views/layout.templ links and what ui/static.go embeds.
 
    `source(none)` turns off Tailwind v4's automatic whole-project content
@@ -62,7 +62,7 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 /* Inter, the face every platform without SF gets (Apple devices take SF
    through -apple-system, first in --font-sans): the variable roman with its
    weight and optical-size axes, latin and latin-ext subsets, self-hosted from
-   ../static/fonts (embedded by static.go, served under /static/fonts) so no
+   ../assets/fonts (embedded by static.go, served under /static/fonts) so no
    page fetches its text face from a third party. Each rule's unicode-range is
    the subset's own, so a page loads only the file its characters need. The
    files are the woff2 subsets Google Fonts serves for Inter v20, under the
@@ -88,10 +88,10 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 @custom-variant dark (&:is(.dark *));
 
-@source "../views/**/*.templ";
-@source "../views/**/*.go";
-@source "../components/**/*.templ";
-@source "../components/**/*.go";
+@source "../../views/**/*.templ";
+@source "../../views/**/*.go";
+@source "../../components/**/*.templ";
+@source "../../components/**/*.go";
 
 /* No :has() inside :is() (2026-12-08). The vendored components' group-has-*
    utilities compile to one (".x:is(:where(.group\/field):has(:disabled) *)"),
@@ -1004,7 +1004,7 @@ html {
   scroll-padding-bottom: var(--scroll-pad-bottom);
 }
 /* Pull to refresh (the owner, 2026-12-30; style guide §4.3, Pull to
-   refresh; ui/static/pullrefresh.js). The root never rubber-bands: iOS
+   refresh; ui/assets/js/pullrefresh.js). The root never rubber-bands: iOS
    dragged the whole document, the navigation row with it, off the fixed
    backdrop and showed the canvas above it. At every width, since a
    trackpad's bounce bares the same edge. On a coarse pointer a pull at a
@@ -3911,7 +3911,7 @@ button[data-slot="toggle"][data-action="select-toggle"]:focus-visible,
    fingertips, the glow spreads throughout the element" (WWDC25 219) and it
    reacts "by scaling, bouncing, and shimmering" (WWDC25 323). It flexes out
    by --press-flex on the spring and springs back with the bounce; the light
-   starts where the press landed (ui/static/glass.js sets --lx and --ly) and
+   starts where the press landed (ui/assets/js/glass.js sets --lx and --ly) and
    spreads through the control. Under a fine pointer, hovering lights its
    top edge below the pointer. The light is the control's ::after under its
    label (z-index -1 in its own stacking context), or a background layer on
@@ -4277,7 +4277,7 @@ select[data-segment-select]:focus-visible {
 /* One invalid style (style guide §5.3, R1-settings-6): a 2px red ring
    inside the control's own shape -- a field at --field-r, a pop-up, a
    switch's capsule, a pop-up row -- and nothing else red but its message.
-   ui/static/settings.js sets aria-invalid at a refused submit. */
+   ui/assets/js/settings.js sets aria-invalid at a refused submit. */
 :is([data-slot="input"], [data-slot="textarea"], [data-slot="select-trigger"], [data-slot="switch"], [data-picker-field])[aria-invalid="true"] {
   border-color: transparent;
   box-shadow: inset 0 0 0 2px var(--red);
@@ -6659,7 +6659,7 @@ html[data-selecting-rows] [data-toolbar-group] {
 }
 
 /* --- Select, then one Edit on a configuration list (style guide §4.5.3;
-   ui/static/listselect.js): Collections, Import Lists, the Settings
+   ui/assets/js/listselect.js): Collections, Import Lists, the Settings
    categories. A row's mark is the list's one shape, a circle, sliding in
    at its leading edge (a grid card's at its trailing corner, where its
    switch was); its accessories step aside; the row toggles. --- */
@@ -7982,7 +7982,7 @@ html:is([data-with-dialog], [data-with-leaving-sheet]) [data-bottom-bar] {
     display: none;
   }
 }
-/* Edit mode (ui/static/hubs.js, the Music app's Library > Edit): a scope's
+/* Edit mode (ui/assets/js/hubs.js, the Music app's Library > Edit): a scope's
    edit-only parts show while it edits, its edit-hide parts while it does
    not. The Hubs page's rows gain a red remove circle and a reorder handle;
    a dragged row lifts. */
@@ -9096,7 +9096,7 @@ img[data-hero-logo][data-art-failed] ~ [data-hero-banner-title] {
 /* Parallax (style guide §9a, after tvOS's): a pointer lifts and tilts the
    art toward itself, the art shifting against the tilt and its status
    glyph with it, a sheen following; the keyboard's focus lifts without a
-   tilt; a touch presses in. ui/static/parallax.js sets --px/--py/--sx/--sy.
+   tilt; a touch presses in. ui/assets/js/parallax.js sets --px/--py/--sx/--sy.
    Flat at rest (2026-12-13, R4-grids-video-2): no perspective on the card
    and no will-change on the art, so a card at rest is no 3D context and no
    layer of its own (Music held 288 layers, a Movies wheel step cost about
@@ -9408,7 +9408,7 @@ img[data-hero-logo][data-art-failed] ~ [data-hero-banner-title] {
 }
 
 /* The library hides the document's native scrollbar from 1024px, where the
-   A-Z strip is drawn (views.Chrome.HideScrollbar, ui/static/jump.js). */
+   A-Z strip is drawn (views.Chrome.HideScrollbar, ui/assets/js/jump.js). */
 @media (width >= 64rem) {
   html[data-scrollbar="hidden"] {
     scrollbar-width: none;
@@ -9451,7 +9451,7 @@ img[data-hero-logo][data-art-failed] ~ [data-hero-banner-title] {
 /* --- The fast-scroll handle (under 64rem) -----------------------------------
    Where the A-Z bar is hidden, the library's index is a handle on the
    trailing edge, after the Plex app on an iPhone (owner, 2026-12-08;
-   style guide §4.5.8; views.jumpHandle, ui/static/jump.js). The track
+   style guide §4.5.8; views.jumpHandle, ui/assets/js/jump.js). The track
    (data-jump-scrub) is fixed between the navigation row and the tab bar
    (or the bulk bar while selecting), inside the trailing safe area; it is
    0 wide and takes no touch, so it never widens the page or covers a
@@ -9608,7 +9608,7 @@ html:is([data-with-dialog], [data-with-leaving-sheet], [data-with-pending-sheet]
   background-color: transparent;
 }
 
-/* The library's Options menu (ui/static/library.js): "Show Details" on
+/* The library's Options menu (ui/assets/js/library.js): "Show Details" on
    shows each card's monitored and profile line under its title and year
    (off by default since 2026-11-28). */
 [data-card-details] {

@@ -1,12 +1,12 @@
 {
   "scripts": {
-    "dir": "ui/static/js",
+    "dir": "ui/assets/js",
     "path": "/static/js"
   },
   "$schema": "https://shadcn-templ.com/schema/components.json",
   "style": "base-vega",
   "tailwind": {
-    "css": "ui/static/input.css",
+    "css": "ui/assets/css/input.css",
     "baseColor": "zinc",
     "cssVariables": true
   },

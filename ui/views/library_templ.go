@@ -99,7 +99,7 @@ import (
 // that library.js fills from, in chunks, after the first paint. Its stream
 // (/events/library/{tab}, the same view) sends no markup: each frame is a
 // manifest of the cards the view keeps, in order, with each card's
-// fingerprint (CardFingerprint), and ui/static/library.js fetches only the
+// fingerprint (CardFingerprint), and ui/assets/js/library.js fetches only the
 // cards that are new or changed (POST /library/{tab}/cards), morphs them in,
 // drops the ones gone and puts the rest in the manifest's order -- a frame of
 // a thousand cards' markup every few seconds was the alternative. The
@@ -376,7 +376,7 @@ func libraryStreamURL(tab cards.Tab, query string) string {
 
 // Jump is one entry of the A-Z bar: a letter, whether any title on the
 // tab files under it, the index of its first title (data-index), which
-// ui/static/jump.js scrolls to, and Href, the page at that title's card
+// ui/assets/js/jump.js scrolls to, and Href, the page at that title's card
 // for a reader without JavaScript.
 type Jump struct {
 	Letter  string
@@ -401,7 +401,7 @@ const jumpLetterClass = "flex min-h-0 w-full flex-1 items-center justify-center 
 // close to the letters"): the thumb down its left edge, then 12px of air,
 // then the letters in its right 24px -- the thumb was 4px from them. A letter that has titles
 // is a muted link that lights on hover; one that has none is dimmer still
-// and no link. ui/static/jump.js places the thumb (data-jump-thumb) along
+// and no link. ui/assets/js/jump.js places the thumb (data-jump-thumb) along
 // it in proportion to the cards on screen over the whole grid and drags it
 // like a native scrollbar's thumb: a 16px grab strip (w-4) down the strip's
 // left edge drawing Plex's slim rounded-xs bar (6px), pointer events on, the
@@ -647,7 +647,7 @@ func jumpTabIndex(jumpsFor []Jump, i int) string {
 // the left as a circle component (similar to button) with the letter in
 // the middle"; style guide §4.5.8). A fixed track (data-jump-scrub) runs
 // down the trailing edge between the navigation row and the tab bar; its
-// knob (data-jump-knob), placed by ui/static/jump.js where the page's
+// knob (data-jump-knob), placed by ui/assets/js/jump.js where the page's
 // scroll puts it, carries the handle and the letter circle, so the circle
 // follows the finger. The handle is a 32x44 glass capsule (its hit 44x44)
 // with the up-and-down chevrons; it shows while the page scrolls or it is
@@ -727,7 +727,7 @@ func jumpHandle(tab cards.Tab, lettered bool) templ.Component {
 
 // LibraryRows renders #library-rows' contents: the placeholder, shown
 // while no card is (a filter's or an empty tab's, as filtered says;
-// ui/static/library.js shows and hides it as the stream adds and drops
+// ui/assets/js/library.js shows and hides it as the stream adds and drops
 // cards), and the grid: the leading cards (LibraryFirstCards) whole, then
 // an empty root for every other card the view keeps (libraryBlank).
 func LibraryRows(tab cards.Tab, page LibraryPage, filtered bool) templ.Component {
@@ -798,7 +798,7 @@ func LibraryRows(tab cards.Tab, page LibraryPage, filtered bool) templ.Component
 // cards and fill on approach"): its root alone, with what names it, what it
 // is and what it showed. Every card the view keeps has its root from the
 // first paint, so the page's height, the index, the count and the selection
-// are the whole view's; ui/static/library.js fills the ones near the
+// are the whole view's; ui/assets/js/library.js fills the ones near the
 // screen and empties the far ones, and input.css draws the empty one's
 // skeleton and gives it its height. Its attributes are those of the card
 // library.js keeps on a card it empties (blankKeeps).
@@ -1126,11 +1126,11 @@ func emptyAttrs(cards int) templ.Attributes {
 // is stretched over it (2026-10-06), so the card can also hold its own
 // actions (cardActions), which as buttons may not sit inside a link. While
 // the page is selecting (Sonarr's mass editor, 2026-10-06) a click selects
-// the card instead of opening it (ui/static/library.js sets
+// the card instead of opening it (ui/assets/js/library.js sets
 // data-selected), and its mark, hidden otherwise, shows in the poster's
 // corner. data-fp is CardFingerprint, which the stream's manifest compares.
 // The card's own actions are the page's one cardActionBar, which
-// ui/static/library.js moves into the card under the pointer (2026-11-10:
+// ui/assets/js/library.js moves into the card under the pointer (2026-11-10:
 // four buttons a card were half of a card's 10 KB, and a grid of a
 // thousand cards renders them all).
 func libraryCard(li Card) templ.Component {
@@ -1457,7 +1457,7 @@ func cardDetails(li Card) string {
 // markup and 40% of the library's load, each found its trigger by a query
 // over the whole document as it started, and each was walked by the
 // components' lifecycle observer on every later change to the page.
-// ui/static/library.js clones this template into a card the first time the
+// ui/assets/js/library.js clones this template into a card the first time the
 // pointer rests on it or focus enters it, names the card's link its
 // trigger and its label the link's aria-label, and the tooltip component
 // takes it from there.
@@ -1535,7 +1535,7 @@ func cardTooltip() templ.Component {
 // Monitor or Unmonitor (the one the card's data-monitored calls for), and
 // Delete -- the item page's actions, so a card does what its page does
 // without opening it. One bar serves every card (2026-11-10): it waits
-// hidden in data-card-actions-home, and ui/static/library.js moves it into
+// hidden in data-card-actions-home, and ui/assets/js/library.js moves it into
 // the card under the pointer or holding focus, where it shows while the
 // pointer is over the card or focus is inside it, and never while the page
 // is selecting, when a click selects. Each but Delete posts through htmx
@@ -1637,7 +1637,7 @@ func cardActionBar() templ.Component {
 const cardActionClass = "size-8 rounded-full text-white/90 hover:bg-white/20 hover:text-white focus-visible:bg-white/20"
 
 // cardActionPath is the placeholder a card action posts to until
-// ui/static/library.js names the card's own route.
+// ui/assets/js/library.js names the card's own route.
 const cardActionPath = "/library/card-action"
 
 // cardAction is one of the bar's posting actions: a button posting the
@@ -1842,7 +1842,7 @@ func ActionErrorToastTitled(title, code, message string) templ.Component {
 // (input.css), no element; with none, or once it fails, its
 // [data-card-poster] draws the tile and the glyph its card's data-kind
 // picks (the card's data-poster="none" says there is none). data-art is
-// its image key, which the SSE art event (ui/static/art.js) swaps to a new
+// its image key, which the SSE art event (ui/assets/js/art.js) swaps to a new
 // digest.
 func posterFill(url, title, artKey string) templ.Component {
 	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
@@ -2719,7 +2719,7 @@ func viewMenu(label, iconName, heading, attr string, choices []Choice, disabled 
 // viewChoices is a view menu's radio group, its value the current choice
 // (none checked when no choice is: a custom filter). It is controlled: the
 // check moves with the page the choice brings, never ahead of it, and
-// ui/static/library.js closes the menu at a choice (data-view-choices).
+// ui/assets/js/library.js closes the menu at a choice (data-view-choices).
 func viewChoices(attr string, choices []Choice) templ.Component {
 	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
 		templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
@@ -2772,7 +2772,7 @@ func viewChoices(attr string, choices []Choice) templ.Component {
 
 // filterMenu is the Filter menu: Radarr's and Sonarr's presets, then the
 // custom filters -- the ones this browser keeps for the tab
-// (data-saved-filters, which ui/static/library.js fills from the
+// (data-saved-filters, which ui/assets/js/library.js fills from the
 // template), the builder, and saving the current view among them.
 func filterMenu(tb LibraryToolbar) templ.Component {
 	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
@@ -3023,7 +3023,7 @@ func filterMenu(tb LibraryToolbar) templ.Component {
 	})
 }
 
-// selectToggle turns the mass editor on: ui/static/library.js sets
+// selectToggle turns the mass editor on: ui/assets/js/library.js sets
 // data-selecting on #library-page, which hides the toolbar and shows the
 // cards' marks and the selection bar, whose Done turns it off again and
 // whose Select All selects every card. On an empty tab it is disabled
@@ -3100,7 +3100,7 @@ var PosterSizes = []PosterSize{
 
 // optionsMenu is Sonarr's Options: the poster size and whether each card
 // shows its details (monitored and quality profile) under the poster.
-// Both are the reader's own and stay in the browser: ui/static/library.js
+// Both are the reader's own and stay in the browser: ui/assets/js/library.js
 // applies them to every library page from localStorage, setting
 // --library-poster-width, --library-cols and data-library-details on
 // <html>.
@@ -3271,7 +3271,7 @@ func optionsMenu(rescan bool) templ.Component {
 // bulkBar is the mass editor's bar (Sonarr's, 2026-10-06), shown at the
 // foot of the screen while the page is selecting: how many cards are
 // selected and what to do with them, one POST to /library/{tab}/bulk per
-// action, the selected items filled in by ui/static/library.js as
+// action, the selected items filled in by ui/assets/js/library.js as
 // repeated "item" fields (namespace/kind/name) when a [data-bulk-form]
 // submits. Delete asks first, as the item page's Delete does, in a dialog
 // with the same two checkboxes; its form is the dialog's own, since the

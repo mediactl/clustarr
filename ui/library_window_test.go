@@ -73,7 +73,7 @@ func TestAnEmptiedCardIsTheServersEmptyCard(t *testing.T) {
 // script that measures them and the sheet that sizes them.
 func TestAnEmptyCardHoldsItsPlace(t *testing.T) {
 	js := scriptSource(t, "library.js")
-	b, err := os.ReadFile("static/input.css")
+	b, err := os.ReadFile("assets/css/input.css")
 	require.NoError(t, err)
 	css := string(b)
 
@@ -137,7 +137,7 @@ func TestAWaitedForSkeletonPulses(t *testing.T) {
 	require.Contains(t, jsFunction(t, js, "fill"), `card.removeAttribute("data-blank-wait");`)
 	require.Contains(t, jsFunction(t, js, "band"), "armPulse();", "a skeleton with no scroll pulses too")
 
-	b, err := os.ReadFile("static/input.css")
+	b, err := os.ReadFile("assets/css/input.css")
 	require.NoError(t, err)
 	_, rule, ok := strings.Cut(string(b), `@media (prefers-reduced-motion: no-preference) {
   #library-page:not([data-selecting]) [data-library-grid] > [data-blank-wait] {`)

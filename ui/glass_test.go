@@ -33,9 +33,9 @@ import (
 // press; one in the script but not the CSS gets --lx and --ly for nothing.
 // Every copy is the same list.
 func TestGlassJSMatchesTheCSS(t *testing.T) {
-	css, err := os.ReadFile("static/input.css")
+	css, err := os.ReadFile("assets/css/input.css")
 	require.NoError(t, err)
-	js, err := os.ReadFile("static/glass.js")
+	js, err := os.ReadFile("assets/js/glass.js")
 	require.NoError(t, err)
 
 	lists := glassLists(cssComment.ReplaceAllString(string(css), ""))

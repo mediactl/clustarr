@@ -18,8 +18,6 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 package ui_test
 
 import (
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -28,9 +26,7 @@ import (
 
 func backScript(t *testing.T, name string) string {
 	t.Helper()
-	b, err := os.ReadFile(filepath.Join("static", name))
-	require.NoError(t, err)
-	return string(b)
+	return scriptSource(t, name)
 }
 
 // backFrom returns s from the first occurrence of marker on, at most n bytes.

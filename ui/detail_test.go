@@ -200,8 +200,8 @@ func TestMoviePageHeroReadsTheGatheredMetadata(t *testing.T) {
 	requireTag(t, heroBody, `href="https://www.imdb.com/title/tt3531824/"`, `rel="noreferrer"`, `data-provider-link="imdb"`)
 	// Each provider link is its provider's logo (owner, 2026-11-04), not
 	// the generic external-link icon.
-	requireTag(t, heroBody, `src="/static/providers/tmdb.svg"`, `alt="TMDB"`)
-	requireTag(t, heroBody, `src="/static/providers/imdb.svg"`, `alt="IMDb"`)
+	requireTag(t, heroBody, `src="/static/images/shared/tmdb.svg"`, `alt="TMDB"`)
+	requireTag(t, heroBody, `src="/static/images/shared/imdb.svg"`, `alt="IMDb"`)
 	require.NotContains(t, heroBody, "lucide-external-link", "a provider link shows its logo")
 
 	// The facts are the page's Information section (2026-11-28), the

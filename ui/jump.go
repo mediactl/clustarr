@@ -33,7 +33,7 @@ const jumpLetters = "#ABCDEFGHIJKLMNOPQRSTUVWXYZ"
 // jumps builds the bar from the service's (pb.LibraryJump, each letter a
 // kept title files under, with its first card): a link per such letter to
 // that card (#<card id>, for a reader without JavaScript) with its index
-// for ui/static/jump.js, and a disabled entry per letter none does. kept is
+// for ui/assets/js/jump.js, and a disabled entry per letter none does. kept is
 // how many cards the view keeps.
 func jumps(ns string, got []*pb.LibraryJump, kept int) []views.Jump {
 	if kept == 0 {

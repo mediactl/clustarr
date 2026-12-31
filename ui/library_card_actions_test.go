@@ -38,7 +38,7 @@ import (
 // shown while the pointer is over a card or focus is in it, hidden while
 // the page is selecting. Each posts the item page's own action through
 // htmx and reads its outcome into the page's #action-status. Since
-// 2026-11-10 one bar serves every card: ui/static/library.js moves it into
+// 2026-11-10 one bar serves every card: ui/assets/js/library.js moves it into
 // the card under the pointer and names that card's route.
 
 func TestTheCardsShareOneActionBar(t *testing.T) {
@@ -101,9 +101,9 @@ func TestTheCardsShareOneActionBar(t *testing.T) {
 		require.Contains(t, lib, hook)
 	}
 	rec = httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/static/app.css", nil))
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/static/css/app.css", nil))
 	for _, class := range []string{`.group-data-\[monitored\=true\]\/card\:hidden`, `.group-data-\[monitored\=false\]\/card\:hidden`} {
-		require.Contains(t, rec.Body.String(), class, "ui/static/app.css lacks %s; run `make css`", class)
+		require.Contains(t, rec.Body.String(), class, "ui/assets/css/app.css lacks %s; run `make css`", class)
 	}
 }
 

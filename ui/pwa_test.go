@@ -85,7 +85,7 @@ func TestTheHeadNamesItsStaticFilesByTheirDigest(t *testing.T) {
 		assert.Equal(t, "no-cache", pwaGet(t, h, path+"?v=0000000000000000").Header().Get("Cache-Control"), "%s by another build's digest", path)
 		assert.Equal(t, "public, max-age=3600", pwaGet(t, h, path).Header().Get("Cache-Control"), "%s by its bare path", path)
 	}
-	for _, path := range []string{"/static/app.css", "/static/js/app.js"} {
+	for _, path := range []string{"/static/css/app.css", "/static/js/app.js"} {
 		assert.True(t, seen[path], "%s is in the head", path)
 	}
 }
@@ -103,7 +103,7 @@ func TestEveryAnswerNamesItsBuild(t *testing.T) {
 	build := m[1]
 	assert.Equal(t, build, page.Header().Get("Clustarr-Build"), "a page")
 	assert.Equal(t, build, pwaGet(t, h, "/library/tv", "HX-Request", "true").Header().Get("Clustarr-Build"), "a fragment")
-	assert.Equal(t, build, pwaGet(t, h, "/static/app.css").Header().Get("Clustarr-Build"), "a static file")
+	assert.Equal(t, build, pwaGet(t, h, "/static/css/app.css").Header().Get("Clustarr-Build"), "a static file")
 	assert.Equal(t, build, pwaGet(t, h, "/offline").Header().Get("Clustarr-Build"), "the offline page")
 }
 
@@ -136,7 +136,7 @@ func TestTheServiceWorkerIsServedAtTheRoot(t *testing.T) {
 	listed := map[string]bool{}
 	for _, u := range list {
 		listed[u] = true
-		assert.NotContains(t, u, "/static/icons/", "an icon is not fetched at install")
+		assert.NotContains(t, u, "/static/images/icons/icon-", "an app icon is not fetched at install")
 		res := pwaGet(t, h, u)
 		require.Equal(t, http.StatusOK, res.Code, u)
 		assert.Equal(t, build, res.Header().Get("Clustarr-Build"), u)
@@ -196,7 +196,7 @@ func TestAPageCanSayItIsAKeptCopy(t *testing.T) {
 		assert.Contains(t, page, "data-kept-time", path)
 		assert.Contains(t, page, "data-kept-retry", path)
 	}
-	css := pwaGet(t, h, "/static/app.css").Body.String()
+	css := pwaGet(t, h, "/static/css/app.css").Body.String()
 	assert.Contains(t, css, "#kept-banner{display:none}")
 	assert.Regexp(t, `html\[data-kept\] #kept-banner\{[^}]*display:flex`, css)
 
