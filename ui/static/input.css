@@ -9341,6 +9341,17 @@ img[data-hero-logo][data-art-failed] ~ [data-hero-banner-title] {
   background-image: var(--card-tile-tall, linear-gradient(var(--art-fill, var(--platter-solid-2)) calc(100% - var(--blank-lines)), transparent 0));
   padding-bottom: var(--card-pad-tall, calc(var(--ring-room) + 100% + 0.625rem + 3 * var(--lh-footnote)));
 }
+/* A skeleton someone is waiting on: on screen a second after the page last
+   scrolled (library.js, data-blank-wait), it pulses as a poster's Skeleton
+   does, at most --art-pulse-runs times. The root is what pulses, the
+   skeleton being its background; not while selecting, when the root also
+   draws the select mark. Never under Reduce Motion. */
+@media (prefers-reduced-motion: no-preference) {
+  #library-page:not([data-selecting]) [data-library-grid] > [data-blank-wait] {
+    animation: var(--animate-pulse);
+    animation-iteration-count: var(--art-pulse-runs);
+  }
+}
 /* The art carries the card's focus; its link draws none of its own. */
 [data-library-grid] > [data-ref] > [data-card-link]:focus-visible {
   outline: none;

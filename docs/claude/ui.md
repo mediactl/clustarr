@@ -1065,6 +1065,29 @@ progress line are history).
   reach everything); a Back to a tab that was not kept shows skeletons at the
   restored place until the answer lands.
 
+**A waited-for skeleton pulses, and a card says its place** (designer,
+2026-12-31, on the entry above: its two follow-ups).
+
+- **Pulse:** a skeleton still on screen 1 s (`PULSE_WAIT`, art.js's wait)
+  after the page last scrolled, or with no scroll after the band found it,
+  is marked `data-blank-wait`; only the visible ones. `input.css` runs the
+  art's pulse on the root (the skeleton is its background), `--art-pulse-runs`
+  times, inside `prefers-reduced-motion: no-preference`, and not while
+  selecting (the root also draws the select mark). A scroll removes every
+  mark, so none pulses during a flick; a filled card drops its own.
+  `TestAWaitedForSkeletonPulses`. Measured: 0 marked at 0.4 s after a jump,
+  15 of 15 visible at 1.3 s with 15 runs, 0 through a 2 s flick, no
+  animation under Reduce Motion.
+- **Place:** `library.js` (`numberCards`) gives each filled card
+  `role="listitem"`, `aria-posinset` and `aria-setsize` (its place among the
+  grid's roots; the grid is already `role="list"`, `item.Group`). The server
+  writes none of the three, and an empty root has none: it has no name to
+  read, and as a generic element it is not counted. The link keeps its own
+  role, `checkbox` while selecting. So without the script the cards are no
+  list items, as before. `TestAFilledCardSaysItsPlaceInTheView`. Checked in
+  Chromium's DOM and accessibility tree (role); what VoiceOver says of the
+  place is not verified.
+
 **A library card is nine elements** (owner, 2026-12-31: "Slim the card. Each
 card is 16 elements and about 980 characters of class names. Drawing the
 select mark and availability bar in CSS and merging the text wrappers would

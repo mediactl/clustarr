@@ -124,3 +124,41 @@ func TestAFailedCardsRequestIsAskedAgain(t *testing.T) {
 	require.Contains(t, fetch, "Math.min(retryWait ? retryWait * 2 : RETRY_MS, RETRY_MAX_MS)")
 	require.Contains(t, js, `window.addEventListener("online", function () {`)
 }
+
+// A skeleton that is still on screen a second after the page last scrolled
+// pulses, and only then (designer, 2026-12-31): a scroll stills every one, a
+// card filled loses the mark, the runs are the art's and Reduce Motion has
+// none.
+func TestAWaitedForSkeletonPulses(t *testing.T) {
+	js := scriptSource(t, "library.js")
+	require.Contains(t, js, "var PULSE_WAIT = 1000;")
+	require.Regexp(t, `"scroll",\s*function \(\) \{\s*stillPulse\(\);\s*armPulse\(\);`, js)
+	require.Contains(t, jsFunction(t, js, "stillPulse"), `card.removeAttribute("data-blank-wait");`)
+	require.Contains(t, jsFunction(t, js, "fill"), `card.removeAttribute("data-blank-wait");`)
+	require.Contains(t, jsFunction(t, js, "band"), "armPulse();", "a skeleton with no scroll pulses too")
+
+	b, err := os.ReadFile("static/input.css")
+	require.NoError(t, err)
+	_, rule, ok := strings.Cut(string(b), `@media (prefers-reduced-motion: no-preference) {
+  #library-page:not([data-selecting]) [data-library-grid] > [data-blank-wait] {`)
+	require.True(t, ok, "only where motion is wanted, and not under the select mark")
+	rule, _, _ = strings.Cut(rule, "}")
+	require.Contains(t, rule, "animation-iteration-count: var(--art-pulse-runs);")
+	require.Equal(t, 1, strings.Count(string(b), "[data-blank-wait]"))
+}
+
+// A filled card is a list item that says its place in the whole view
+// (designer, 2026-12-31); an empty one is none, and the copy kept for a
+// refill holds no place, the view's order being what gives it.
+func TestAFilledCardSaysItsPlaceInTheView(t *testing.T) {
+	js := scriptSource(t, "library.js")
+	number := jsFunction(t, js, "numberCards")
+	require.Contains(t, number, `card.hasAttribute("data-blank")`)
+	require.Contains(t, number, `"aria-posinset"`)
+	require.Contains(t, number, `"aria-setsize"`)
+	require.Contains(t, js, `var PLACE_ATTRS = ["role", "aria-posinset", "aria-setsize"];`)
+	require.Contains(t, jsFunction(t, js, "pristine"), "PLACE_ATTRS.forEach")
+	for _, f := range []string{"placedCards", "orderCards", "takePage"} {
+		require.Contains(t, jsFunction(t, js, f), "numberCards(g, ", f)
+	}
+}

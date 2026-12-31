@@ -713,6 +713,9 @@
     c.removeAttribute("data-selected");
     c.removeAttribute("data-tilting");
     c.removeAttribute("style");
+    PLACE_ATTRS.forEach(function (a) {
+      c.removeAttribute(a);
+    });
     c.querySelectorAll("[data-card-actions], [data-templ-portal]").forEach(function (el) {
       el.remove();
     });
@@ -744,6 +747,7 @@
     while (src.firstChild) frag.appendChild(src.firstChild);
     card.appendChild(frag);
     card.removeAttribute("data-blank");
+    card.removeAttribute("data-blank-wait");
     // A card's only htmx is its link's (boosted, preloaded).
     var link = card.querySelector("[data-card-link]");
     if (link && window.htmx) window.htmx.process(link);
@@ -782,8 +786,29 @@
   // document changed (1.1 s of a 400-frame scroll of Movies in takePlace
   // alone). orderCards, the one place that adds or drops a root, forgets it.
   function rootsOf(g) {
-    if (!g.__roots || g.__roots.length !== g.childElementCount) g.__roots = Array.prototype.slice.call(g.children);
+    if (!g.__roots || g.__roots.length !== g.childElementCount) {
+      g.__roots = Array.prototype.slice.call(g.children);
+      g.__roots.forEach(function (el, i) {
+        el.__at = i;
+      });
+    }
     return g.__roots;
+  }
+  // A filled card says its place in the whole view to a screen reader, as a
+  // list item: the page holds every root but only the cards near the screen
+  // have anything in them. An empty one is no item (it has no name to read).
+  // The server writes none of this, the place being the view's.
+  var PLACE_ATTRS = ["role", "aria-posinset", "aria-setsize"];
+  function numberCards(g, list) {
+    var kids = rootsOf(g);
+    var size = String(kids.length);
+    list.forEach(function (card) {
+      if (card.hasAttribute("data-blank") || card.__at === undefined || !card.hasAttribute("data-ref")) return;
+      var at = String(card.__at + 1);
+      if (card.getAttribute("role") !== "listitem") card.setAttribute("role", "listitem");
+      if (card.getAttribute("aria-posinset") !== at) card.setAttribute("aria-posinset", at);
+      if (card.getAttribute("aria-setsize") !== size) card.setAttribute("aria-setsize", size);
+    });
   }
   // fullOf are the grid's filled roots, kept so no pass walks them all.
   function fullOf(g) {
@@ -893,6 +918,12 @@
     for (i = k0; i < k1; i++) keep.add(kids[i]);
     sweep(g, kids, keep);
     if (placedNow.length) placedCards(g, placedNow, !need.length);
+    for (i = v0; i < v1; i++) {
+      if (kids[i].hasAttribute("data-blank")) {
+        armPulse();
+        break;
+      }
+    }
     // A request is for what is on screen, or else for enough cards to be
     // worth one: a scroll asks every frame.
     if (need.length && (onScreen || need.length >= FEW)) fetchCards(g, p, need.slice(0, BATCH));
@@ -901,6 +932,7 @@
   // jump.js; the first fill of a grid measures its cards.
   function placedCards(g, list, done) {
     renderCards(list);
+    numberCards(g, list);
     if (!g.style.getPropertyValue("--card-h")) measureCard(g);
     placed(g, done);
   }
@@ -1008,6 +1040,47 @@
       });
     });
   }
+  // A skeleton still on screen a second after the page last scrolled pulses
+  // (input.css, data-blank-wait; at most --art-pulse-runs times), as art.js
+  // has a poster's: a wait someone sees. None while scrolling.
+  var PULSE_WAIT = 1000;
+  var pulseTimer = 0;
+  var pulsing = [];
+  function armPulse() {
+    if (!pulseTimer) pulseTimer = window.setTimeout(pulse, PULSE_WAIT);
+  }
+  function stillPulse() {
+    window.clearTimeout(pulseTimer);
+    pulseTimer = 0;
+    pulsing.forEach(function (card) {
+      card.removeAttribute("data-blank-wait");
+    });
+    pulsing = [];
+  }
+  function pulse() {
+    pulseTimer = 0;
+    var g = grid();
+    if (!g) return;
+    var kids = rootsOf(g);
+    if (!kids.length) return;
+    var tall = kids[0].getBoundingClientRect().height;
+    var end = topAt(kids, window.innerHeight);
+    for (var i = topAt(kids, -tall); i < end; i++) {
+      var card = kids[i];
+      if (!card.hasAttribute("data-blank") || card.hasAttribute("data-blank-wait")) continue;
+      if (card.getBoundingClientRect().bottom <= 0) continue;
+      card.setAttribute("data-blank-wait", "");
+      pulsing.push(card);
+    }
+  }
+  window.addEventListener(
+    "scroll",
+    function () {
+      stillPulse();
+      armPulse();
+    },
+    { passive: true },
+  );
   window.addEventListener("scroll", scheduleBand, { passive: true });
   window.addEventListener("resize", scheduleBand);
   // Back on the network: ask now, whatever wait a failure left.
@@ -1199,6 +1272,7 @@
     });
     g.__roots = null;
     g.__full = null;
+    numberCards(g, Array.from(fullOf(g)));
     setCount(m);
     render();
   }
@@ -1241,6 +1315,7 @@
     if (!g) return;
     measureSoon();
     measureCard(g);
+    numberCards(g, Array.from(fullOf(g)));
     applyPendingScroll(true);
     band();
   }
