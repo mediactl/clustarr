@@ -2769,11 +2769,15 @@ record `2026-12-30-recommendation-engine-vectors.md`, phase 4's note
   trains, holds the models and settles people's lists
   (`app/recommend/agent`); `pkg/recommend/{linear,list,serve,packet}` are the
   model, the list, the neighbours and the language model's short ask.
-- **On talos since 2026-12-31**: phases 0, 1, 2 (the Movies lists are in the
-  engine's order, from 31,994,642 ratings) and 2b's code, off. **Not on
-  talos**: phases 3 and 4, the per-person crowd gate (`ee28e7b28`: two people
-  with no liked film were given most-voted picks) and the fix for a playing
-  film settling its person every half minute (`0276c0e09`).
+- **On talos since 2026-12-31** (`sha-296dae9`, Helm revision 926): phases
+  0 to 4 with the final review's corrections; 2b's encoder is off. The first
+  pass wrote every person's lists and picks with no error, a packet moved 13
+  titles of one list, and the two people with no liked film were given picks
+  by their own turn in place of the most-voted. The crowd's wants start with
+  the next training (24 h apart at least).
+- **On kind** (2026-12-31): the scenarios for phases 1, 2, 3, 4 and the rows
+  pass on 7a0124ca8's code; phase 2b's (cards) has passed its own three steps
+  and not yet its last, which asked for a list wrongly.
 - **Films only take the crowd** (owner, 2026-12-31: "let's start with movies
   and move on to series and anime later"): `list.Orders` asks for an entry
   the crowd places for that person. Do not widen it without the owner.
