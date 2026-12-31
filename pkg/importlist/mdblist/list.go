@@ -39,10 +39,11 @@ var ErrUnsupportedKind = errors.New("importlist/mdblist: kind must be movie or s
 // List fetches one mdblist.com list, filtered down to a single catalog
 // kind by the list's own "mediatype" field.
 type List struct {
-	name   string
-	kind   commonv1.MediaKind
-	cfg    importlist.MdblistConfig
-	apiKey string
+	name string
+	kind commonv1.MediaKind
+	cfg  importlist.MdblistConfig
+	// keys are asked with in order: the next when MDBList answers 429.
+	keys   []string
 	client *http.Client
 }
 
@@ -56,18 +57,29 @@ func New(name string, kind commonv1.MediaKind, cfg importlist.MdblistConfig, api
 	for _, apply := range opts {
 		apply(&o)
 	}
-	return &List{name: name, kind: kind, cfg: cfg, apiKey: apiKey, client: o.client}, nil
+	return &List{name: name, kind: kind, cfg: cfg, keys: append([]string{apiKey}, o.moreKeys...), client: o.client}, nil
 }
 
 // Option configures a List.
 type Option func(*options)
 
 type options struct {
-	client *http.Client
+	client   *http.Client
+	moreKeys []string
 }
 
 // WithHTTPClient overrides the *http.Client used for requests.
 func WithHTTPClient(c *http.Client) Option { return func(o *options) { o.client = c } }
+
+// WithSecondKey is asked with when the first key's daily quota is out, which
+// the ratings lookups share and may spend. An empty key is none.
+func WithSecondKey(key string) Option {
+	return func(o *options) {
+		if key != "" {
+			o.moreKeys = append(o.moreKeys, key)
+		}
+	}
+}
 
 // Name implements importlist.ImportList.
 func (l *List) Name() string { return l.name }
@@ -88,27 +100,18 @@ func (l *List) Fetch(ctx context.Context) ([]importlist.Item, error) {
 	ctx, span := tracing.Start(ctx, "importlist.mdblist.fetch")
 	defer span.End()
 
-	// Both errors below can be a *url.Error quoting the whole URL, and the
-	// key travels in it as ?apikey= (pkg/metadata/clients/httpjson strips
-	// the same key for the metadata-side MDBList client); redact.Err drops
-	// the query and keeps the cause, so errors.Is still finds a deadline or
-	// cancellation.
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, l.cfg.URL, nil)
-	if err != nil {
-		err = redact.Err(err)
-		tracing.RecordError(span, err)
-		return nil, err
-	}
-	q := req.URL.Query()
-	q.Set("apikey", l.apiKey)
-	q.Set("limit", "1000")
-	req.URL.RawQuery = q.Encode()
-
-	resp, err := l.client.Do(req)
-	if err != nil {
-		err = redact.Err(err)
-		tracing.RecordError(span, err)
-		return nil, err
+	var resp *http.Response
+	for i, key := range l.keys {
+		var err error
+		if resp, err = l.get(ctx, key); err != nil {
+			tracing.RecordError(span, err)
+			return nil, err
+		}
+		if resp.StatusCode != http.StatusTooManyRequests || i == len(l.keys)-1 {
+			break
+		}
+		_ = resp.Body.Close()
+		logging.FromContext(ctx).Info("importlist/mdblist: a key's daily quota is out; asking with the next", "key", i+1, "keys", len(l.keys))
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
@@ -152,4 +155,25 @@ func (l *List) Fetch(ctx context.Context) ([]importlist.Item, error) {
 		})
 	}
 	return items, nil
+}
+
+// get asks for the list with key. Its errors can be a *url.Error quoting the
+// whole URL, and the key travels in it as ?apikey= (pkg/metadata/clients/httpjson
+// strips the same key for the metadata-side MDBList client); redact.Err drops
+// the query and keeps the cause, so errors.Is still finds a deadline or
+// cancellation.
+func (l *List) get(ctx context.Context, key string) (*http.Response, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, l.cfg.URL, nil)
+	if err != nil {
+		return nil, redact.Err(err)
+	}
+	q := req.URL.Query()
+	q.Set("apikey", key)
+	q.Set("limit", "1000")
+	req.URL.RawQuery = q.Encode()
+	resp, err := l.client.Do(req)
+	if err != nil {
+		return nil, redact.Err(err)
+	}
+	return resp, nil
 }

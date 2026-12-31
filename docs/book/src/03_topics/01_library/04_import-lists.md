@@ -36,7 +36,7 @@ Exactly one source is set.
 | `trakt` | A Trakt watchlist, user list, collection, or the popular or trending lists | movie, series | `listType`, with `username` and `listSlug` for a user's list. The Secret holds `clientID` and `clientSecret`. |
 | `plex` | The Plex watchlist of the token's account, or of the managed members of its Plex Home | movie, series | The Secret holds `token`. See [Plex Home members](#plex-home-members). |
 | `tmdb` | A TMDB list (`listID`) or discover query (`discover`) | movie, series | |
-| `mdblist` | A list on mdblist.com (`url`) | movie, series | The Secret holds `apiKey`. |
+| `mdblist` | A list on mdblist.com (`url`) | movie, series | The Secret holds `apiKey`, and may hold `apiKeySecondary`, used once the first key's daily quota is out. |
 | `letterboxd` | A public list or watchlist on letterboxd.com (`url`) | movie | |
 | `stevenLu` | The Steven Lu popular-movies feed | movie | |
 | `imdbCSV` | IMDb ids in a ConfigMap (`configMapRef`) | movie, series | |

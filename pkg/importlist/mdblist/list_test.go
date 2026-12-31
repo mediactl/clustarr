@@ -75,6 +75,43 @@ func TestFetchFiltersByMediaTypeSeries(t *testing.T) {
 	assert.Equal(t, "81189", items[0].ExternalIDs.TVDB)
 }
 
+// The ratings lookups spend the same key: with its day's quota out the list is
+// asked for with the second, and only a 429 moves on to it.
+func TestTheSecondKeyIsAskedWithOnceTheFirstIsOut(t *testing.T) {
+	for name, tc := range map[string]struct {
+		first, second int
+		key2          string
+		asked         []string
+		err           string
+	}{
+		"the first is out":  {429, 200, "two", []string{"one", "two"}, ""},
+		"both are out":      {429, 429, "two", []string{"one", "two"}, "429"},
+		"no second":         {429, 200, "", []string{"one"}, "429"},
+		"the first answers": {200, 200, "two", []string{"one"}, ""},
+		"another failure":   {500, 200, "two", []string{"one"}, "500"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var asked []string
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				key := r.URL.Query().Get("apikey")
+				asked = append(asked, key)
+				w.WriteHeader(map[string]int{"one": tc.first, "two": tc.second}[key])
+				_, _ = w.Write([]byte("[]"))
+			}))
+			defer srv.Close()
+			l, err := mdblist.New("l", commonv1.MediaKindSeries, importlist.MdblistConfig{URL: srv.URL}, "one", mdblist.WithSecondKey(tc.key2))
+			require.NoError(t, err)
+			_, err = l.Fetch(t.Context())
+			if tc.err == "" {
+				require.NoError(t, err)
+			} else {
+				require.ErrorContains(t, err, tc.err)
+			}
+			assert.Equal(t, tc.asked, asked)
+		})
+	}
+}
+
 func TestFetchUnexpectedStatusReturnsError(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusInternalServerError)
