@@ -464,7 +464,10 @@ func TestRecommendModelIsTrainedAndSwappedUnderLoad(t *testing.T) {
 		require.True(t, ok)
 		assert.GreaterOrEqual(t, model.Likes(i), uint32(linear.MinLikes), "film %d has no crowd row", id)
 	}
-	assert.Greater(t, recommendTrains(ctx, t, "done"), doneBefore)
+	// The training is counted once its leads are written too, after the model.
+	waitFor(t, ctx, time.Minute, "the training is counted as done", func(ctx context.Context) (bool, error) {
+		return recommendTrains(ctx, t, "done") > doneBefore, nil
+	})
 	first := meta.Built
 	// loaded waits until the agent's holder says it swapped to built.
 	loaded := func(built time.Time) {
@@ -505,7 +508,9 @@ func TestRecommendModelIsTrainedAndSwappedUnderLoad(t *testing.T) {
 		}
 	}
 	assert.True(t, second.After(first))
-	assert.Greater(t, recommendTrains(ctx, t, "done"), doneBefore)
+	waitFor(t, ctx, time.Minute, "the second training is counted as done", func(ctx context.Context) (bool, error) {
+		return recommendTrains(ctx, t, "done") > doneBefore, nil
+	})
 
 	// The settle was answered inside the second training, by the agent's own
 	// clock: it wrote the wants after the training began and before the
