@@ -964,6 +964,49 @@ scroll itself, which is the phone's to show. Still blurred and scrolling
 with content, deferred: the item page's clear-glass hero buttons and a
 season row's action buttons.
 
+**Two vendored scripts come from the fork** (owner, 2026-12-31: "Fix the
+component bundle's observer upstream" -- "Approve"; "get the label
+measurement cached upstream in shadcn-templ (the chart code is vendored, so
+it is not ours to patch)" -- "Approve"). `ui/components/chart/chart.js` and
+`ui/components/baseui/lifecycle.js` are those of
+`github.com/mediactl/shadcn-templ`, branch `perf/both`: upstream `main` at
+8fd627dd (v2.1.0) and one commit each, `perf/chart-string-size-cache` and
+`perf/lifecycle-incremental-sync`. Upstream takes an issue first and a pull
+request only after the maintainer's yes, so the two are open as
+axadrn/shadcn-templ#675 and #676 with the branches linked, and no pull
+request is: the dependency rule's "with the PR opened" waits on that yes.
+
+- **The chart** measured every tick label in a hidden span on every render
+  pass, each animation frame included, a forced layout a label (Recharts,
+  which it ports, keeps an LRU). It keeps the sizes now, keyed on the text
+  and the span's computed styles, cleared when fonts finish loading.
+- **The lifecycle observer** ran `document.querySelectorAll` once per
+  registered component (22 here) on every batch of mutations. It reads what
+  the batch added or changed; what only a full query finds (a match through
+  an attribute alone) waits for a sweep at most 250 ms after a change. No
+  component here mounted late or not at all in the checks below.
+- **In the app** (Chromium, phone viewport, medians of 5, the build without
+  the commit against the build with it, on a busy machine): the Dashboard's
+  label measuring 1,023 ms to 162, its forced layouts 8,248 to 1,497 and
+  layout time 592 ms to 155 (script in all 716 to 614); on Movies the
+  observer's script 751 ms to 203 on load and 1,060 to 189 during a tap's
+  navigation and fill. The 18 control pages at three sizes wire the same
+  components on both builds with no new error; a menu, a menubar and a sheet
+  open and close; six charts show their tooltips and are drawn again after
+  Movies and back; WebKitGTK draws the charts and wires the components.
+- **How they were vendored**, never by hand: a docs server of the branch
+  (`go tool templ generate && go build ./cmd/docs`, run with `PORT` and
+  `BASE_URL` set) is a registry, and `shadcn-templ add chart --overwrite
+  --registry http://localhost:<port>` (CLI v2.0.0-beta.10) writes both
+  scripts and rebuilds the bundle; `templ fmt` on `chart.templ` and
+  `golangci-lint fmt` on `scale.go` put back this tree's formatting, the
+  only other difference.
+- **MUST:** an `add` of chart or of any component that carries `lifecycle.js`
+  from the public registry puts the old scripts back, silently, until
+  upstream releases the fixes. `TestTheForksScriptsAreVendored` fails then:
+  vendor from the fork again, or, once a release has both, from the registry
+  and delete the test and this entry's MUST.
+
 **Under 64rem a library's index is a fast-scroll handle** (owner,
 2026-12-08, with a screenshot of the Plex app on an iPhone: "Ensure the Plex
 mobile scroll component exists on our libraries in mobile view. ... When
