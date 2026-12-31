@@ -654,6 +654,7 @@ func experiment(ctx context.Context, o publicOptions, in inputs, st *stages, out
 		}
 		models = append([]measure.Model{
 			w.model(rowCrowd, gathered(b.lib)), w.model(rowEngine, joined(b.lib, merge.DefaultOptions())),
+			w.model("taste", joined(b.lib, merge.TasteOptions())),
 			w.model("walk alone", b.walk), w.model("EASE alone", b.easeTop),
 		}, none...)
 		var note string

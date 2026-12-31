@@ -122,7 +122,7 @@ func (s *Settler) list(ctx context.Context, prof *profile.Profile, revision uint
 	}
 	rec = list.Build(list.Input{
 		Taste: prof, Signals: prof.Record(), Revision: revision, Library: key.section, Source: lib,
-		Encoder: encoder, Options: merge.DefaultOptions(), Now: now,
+		Encoder: encoder, Options: merge.TasteOptions(), Now: now,
 	})
 	if err := list.Put(ctx, s.Lists, rec); err != nil {
 		return rec, err

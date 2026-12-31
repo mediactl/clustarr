@@ -161,7 +161,7 @@ func (s *Settler) crowd(
 		}
 		person, _ := lib.PersonFrom(prof.Watched(), nil, nil)
 		var own []wants.Crowd
-		for _, x := range l.Leads.Score(source.DefaultOptions(), person) {
+		for _, x := range l.Leads.Score(source.TasteOptions(), person) {
 			if x.Evidence < wants.MinEvidence || x.Crowd <= 0 {
 				continue
 			}

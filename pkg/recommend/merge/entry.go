@@ -21,6 +21,7 @@ import (
 	"math"
 
 	"github.com/mediactl/clustarr/pkg/recommend/linear"
+	"github.com/mediactl/clustarr/pkg/recommend/source"
 )
 
 // Entry is one title of a list, as section 7's record holds it. It holds ids
@@ -78,6 +79,7 @@ func (m *Merger) List(in Input, s *Scratch) []Entry {
 	model := m.lib.Model()
 	v := s.values
 	terms := make([]linear.Share, 0, len(v.Positives))
+	spoken := make([]float32, len(v.RowWeights))
 	out := make([]Entry, len(s.order))
 	for at, p := range s.order {
 		i := int(p)
@@ -103,13 +105,13 @@ func (m *Merger) List(in Input, s *Scratch) []Entry {
 		// for (the last of its best scales to 0), keeps the crowd's terms.
 		terms = terms[:0]
 		if s.crowd[i] > 0 {
-			terms = crowdShares(model, i, v.WithRow, v.RowWeights, terms)
+			terms = m.crowdShares(i, v, spoken, terms)
 		}
 		if len(terms) == 0 {
 			terms, _ = model.Shares(linear.Content, i, v.Positives, v.Weights, terms)
 		}
 		if len(terms) == 0 && v.Crowd[i] > 0 {
-			terms = crowdShares(model, i, v.WithRow, v.RowWeights, terms)
+			terms = m.crowdShares(i, v, spoken, terms)
 		}
 		e.Evidence = len(terms)
 		if e.Evidence > 0 {
@@ -126,11 +128,16 @@ func (m *Merger) List(in Input, s *Scratch) []Entry {
 }
 
 // crowdShares are a title's terms in the EASE table, or in the walk's where
-// EASE has none.
-func crowdShares(model *linear.Model, i int, positives []int, weights []float32, dst []linear.Share) []linear.Share {
-	dst, _ = model.Shares(linear.EASE, i, positives, weights, dst)
+// EASE has none, each positive with the word it has for the title
+// (source.Library.Speaks). spoken is room for one weight a positive.
+func (m *Merger) crowdShares(i int, v source.Values, spoken []float32, dst []linear.Share) []linear.Share {
+	for p, at := range v.WithRow {
+		spoken[p] = v.RowWeights[p] * m.lib.Speaks(m.opts.Source, at, i)
+	}
+	model := m.lib.Model()
+	dst, _ = model.Shares(linear.EASE, i, v.WithRow, spoken, dst)
 	if len(dst) == 0 {
-		dst, _ = model.Shares(linear.Walk, i, positives, weights, dst)
+		dst, _ = model.Shares(linear.Walk, i, v.WithRow, spoken, dst)
 	}
 	return dst
 }

@@ -57,6 +57,8 @@ type Because struct {
 // read. A table's value of a lead is the sum, over the positives in its row,
 // of the positive's weight times the row's; o fuses the two orders as
 // source.Gather does, EASE's share growing with the positives that have a row.
+// Of o's taste (source.TasteOptions) it reads Discount and Familiar; a lead is
+// no title of the library, so there is no content likeness to hold it to.
 // A lead no positive speaks for, or past o.Depth in both orders, is left out.
 // The best first, ties by TMDB id. A position out of range, or Weights that
 // are not one for each positive, panic.
@@ -79,6 +81,14 @@ func (l *Leads) Score(o source.Options, p source.Person) []Lead {
 	}
 	if rowed == 0 {
 		return nil
+	}
+	if o.Familiar != 0 {
+		middle := source.MiddleLikes(l.model)
+		for i, yes := range liked {
+			if yes {
+				weight[i] *= o.Familiarity(l.model.Likes(i), middle)
+			}
+		}
 	}
 	n := len(l.ids)
 	share := float32(float64(rowed) / (float64(rowed) + o.Kappa))
@@ -104,6 +114,9 @@ func (l *Leads) Score(o source.Options, p source.Person) []Lead {
 				if liked[i] {
 					sums[j] += weight[i] * val[q]
 				}
+			}
+			if o.Discount != 0 {
+				sums[j] *= o.Discounted(l.likes[j])
 			}
 		}
 		keys = source.Top(sums, all, o.Depth, keys, true)

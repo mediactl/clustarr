@@ -61,6 +61,8 @@ type Library struct {
 	newer     []bool
 	arrival   []float32 // 0 to 1, the newest 1
 	rating    []float32 // the community's, 0 to 10
+	audience  []audience
+	middle    uint32 // MiddleLikes
 	lastDay   time.Time
 }
 
@@ -78,6 +80,7 @@ func NewLibrary(m *linear.Model, kind recommend.Kind, titles []recommend.Title, 
 		titles: make([]recommend.Title, n), has: make([]bool, n),
 		prior: make([]float32, n), franchise: make([]int32, n), year: make([]int32, n),
 		newer: make([]bool, n), arrival: make([]float32, n), rating: make([]float32, n),
+		audience: make([]audience, n), middle: MiddleLikes(m),
 	}
 	for _, t := range titles {
 		if t.Kind != kind || t.TmdbID <= 0 || t.TmdbID > math.MaxInt32 {
@@ -111,6 +114,7 @@ func NewLibrary(m *linear.Model, kind recommend.Kind, titles []recommend.Title, 
 		// dataset's last day" is a later year.
 		l.newer[i] = !lastDay.IsZero() && int(t.Year) > lastDay.Year()
 		l.rating[i] = float32(t.Rating)
+		l.audience[i] = audienceOf(t)
 		if !t.AddedAt.IsZero() {
 			added = append(added, t.AddedAt.UnixNano())
 		}

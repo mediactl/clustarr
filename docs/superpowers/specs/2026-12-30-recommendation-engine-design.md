@@ -480,6 +480,32 @@ fused, EASE's share growing with h:
 over each model's first 200. With three titles the walk has 77% of the
 say; with forty, EASE has 80%. Measured: §2.
 
+**Taste (owner, 2026-12-31).** Shown EASE's answers, the owner refused them as a
+taste filter: "The Godfather means you like Star wars and the matrix? How? They're
+nothing alike other than popular - this is okay for 'More like the Godfather' but
+not as a taste filter." Four rules, each approved:
+
+1. A suggestion's sum is divided by its public likes to the 0.5 (no less than 500).
+2. A positive liked more than the library's middle title weighs (middle / likes)^0.5.
+3. A positive speaks for a suggestion in full only when their content likeness is 0.2
+   or more, the bar for two titles to count as alike; for one nothing like it a tenth
+   of its word is left, and none across a family film and an adults' one
+   (certification, failing that the Family genre). `because` names by the same rule.
+4. "Because you liked" and every other answer about one title keep the order above.
+
+A film with no crowd row, in a list the crowd serves, joins as 0.7 content and 0.3
+votes in place of §5.4's 0.15 and 0.85: ordering new films by votes was the same
+fault. `source.TasteOptions` and `merge.TasteOptions` hold the numbers; a person's
+lists and their wants from the leads use them (a lead is no title of the library, so
+rule 3 does not reach it), and a model is still judged with `DefaultOptions`, which
+the measure of public favourites needs.
+
+Measured on held-out MovieLens people with ten likes, nDCG@10 by how known the film
+is: best known 0.273 to 0.067, middle 0.021 to 0.062, least 0.005 to 0.046; films in
+anyone's first ten 330 to 927. It guesses fewer hits, by design. The numbers were set by eye on
+made-up viewers, not fitted; community rating is not read, so a weak film that fits
+can rank high.
+
 ### 5.4 The score
 
 The sources are joined by score, each scaled first, with a branch for a

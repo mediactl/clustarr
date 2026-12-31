@@ -83,18 +83,23 @@ type Options struct {
 	PriorWeight        float32        `json:"priorWeight"`
 	PriorContentWeight float32        `json:"priorContentWeight"`
 	ColdScale          float32        `json:"coldScale"`
-	DeclaredBonus      float32        `json:"declaredBonus"`
-	ScaleDepth         int            `json:"scaleDepth"`
-	FranchiseMax       int            `json:"franchiseMax"`    // 0: no cap
-	FranchiseWindow    int            `json:"franchiseWindow"` // 0: no cap
-	Cut                int            `json:"cut"`
-	ReservedWindow     int            `json:"reservedWindow"`
-	ReservedWindows    int            `json:"reservedWindows"` // 0: no places kept
-	BecauseMax         int            `json:"becauseMax"`
-	BecauseFloor       float32        `json:"becauseFloor"`
-	ConfidenceHalf     float64        `json:"confidenceHalf"`
-	Turns              int            `json:"turns"` // 0: no turns
-	TurnsMin           int            `json:"turnsMin"`
+	// ColdPriorWeight and ColdContentWeight join a title the crowd cannot
+	// speak for in the list of a person it does serve; both 0 are PriorWeight
+	// and PriorContentWeight.
+	ColdPriorWeight   float32 `json:"coldPriorWeight,omitempty"`
+	ColdContentWeight float32 `json:"coldContentWeight,omitempty"`
+	DeclaredBonus     float32 `json:"declaredBonus"`
+	ScaleDepth        int     `json:"scaleDepth"`
+	FranchiseMax      int     `json:"franchiseMax"`    // 0: no cap
+	FranchiseWindow   int     `json:"franchiseWindow"` // 0: no cap
+	Cut               int     `json:"cut"`
+	ReservedWindow    int     `json:"reservedWindow"`
+	ReservedWindows   int     `json:"reservedWindows"` // 0: no places kept
+	BecauseMax        int     `json:"becauseMax"`
+	BecauseFloor      float32 `json:"becauseFloor"`
+	ConfidenceHalf    float64 `json:"confidenceHalf"`
+	Turns             int     `json:"turns"` // 0: no turns
+	TurnsMin          int     `json:"turnsMin"`
 }
 
 // DefaultOptions are the design's.
@@ -111,6 +116,23 @@ func DefaultOptions() Options {
 		ConfidenceHalf: DefaultConfidenceHalf,
 		Turns:          DefaultTurns, TurnsMin: DefaultTurnsMin,
 	}
+}
+
+// The join of a title the crowd cannot speak for, in a taste's list: what it
+// is comes before how many voted for it.
+const (
+	TasteColdPriorWeight   = 0.3
+	TasteColdContentWeight = 0.7
+)
+
+// TasteOptions are what a person's list is made with: DefaultOptions over
+// source.TasteOptions. A model is measured with DefaultOptions, since the
+// measure asks which of the public's favourites a person also liked.
+func TasteOptions() Options {
+	o := DefaultOptions()
+	o.Source = source.TasteOptions()
+	o.ColdPriorWeight, o.ColdContentWeight = TasteColdPriorWeight, TasteColdContentWeight
+	return o
 }
 
 // Digest is the configuration digest of section 6.5: the sources, the weights
@@ -203,6 +225,9 @@ func (m *Merger) Scores(in Input, s *Scratch, out []float32) {
 		switch {
 		case v.HasCrowd && m.lib.HasRow(i):
 			score = float32(o.CrowdWeight*s.crowd[i]) + float32(o.ContentWeight*s.content[i])
+		case v.HasCrowd && (o.ColdPriorWeight > 0 || o.ColdContentWeight > 0):
+			score = float32(o.ColdContentWeight*s.content[i]) + float32(o.ColdPriorWeight*m.lib.PriorValue(i))
+			score *= o.ColdScale
 		default:
 			score = float32(o.PriorContentWeight*s.content[i]) + float32(o.PriorWeight*m.lib.PriorValue(i))
 			if v.HasCrowd {

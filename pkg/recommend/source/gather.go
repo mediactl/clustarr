@@ -44,6 +44,23 @@ type Options struct {
 	RankOffset int `json:"rankOffset"`
 	// Depth is how many of each table's best candidates are ranked.
 	Depth int `json:"depth"`
+
+	// The rest are a taste's (TasteOptions) and are nothing at 0, which is
+	// what "more like this" and the measure of a model are scored with.
+
+	// Discount is the power of a suggestion's public likes its sum is
+	// divided by.
+	Discount float64 `json:"discount,omitempty"`
+	// Familiar is the power by which a positive counts for less the more the
+	// public likes it, over the library's middle title.
+	Familiar float64 `json:"familiar,omitempty"`
+	// Alike is the content likeness at which a positive speaks for a
+	// suggestion in full, and Unalike what it has for one nothing like it.
+	Alike   float32 `json:"alike,omitempty"`
+	Unalike float32 `json:"unalike,omitempty"`
+	// Audience keeps a family film from speaking for an adults' one, and the
+	// other way round.
+	Audience bool `json:"audience,omitempty"`
 }
 
 // DefaultOptions are the design's.
@@ -141,7 +158,7 @@ func (l *Library) Gather(o Options, p Person, s *Scratch) Values {
 		if p.Weights != nil {
 			w = p.Weights[k]
 		}
-		s.pairs = append(s.pairs, weighted{i, w})
+		s.pairs = append(s.pairs, weighted{i, w * o.familiar(l.model.Likes(i), l.middle)})
 	}
 	slices.SortFunc(s.pairs, func(a, b weighted) int { return cmp.Compare(a.position, b.position) })
 	s.all, s.allW, s.rowed, s.rowedW = s.all[:0], s.allW[:0], s.rowed[:0], s.rowedW[:0]
@@ -181,12 +198,21 @@ func (l *Library) Gather(o Options, p Person, s *Scratch) Values {
 // share/(RankOffset+rank) of the best Depth to the fused values.
 func (l *Library) rank(o Options, table string, cand []bool, sums []float32, ranks []int32, share float32, s *Scratch) bool {
 	clear(sums)
-	if !l.model.Score(table, s.rowed, s.rowedW, sums) {
+	var has bool
+	if o.pairs() {
+		has = l.tasteSums(o, table, s.rowed, s.rowedW, sums)
+	} else {
+		has = l.model.Score(table, s.rowed, s.rowedW, sums)
+	}
+	if !has {
 		return false
 	}
 	for i := range sums {
-		if !l.HasRow(i) {
+		switch {
+		case !l.HasRow(i):
 			sums[i] = 0
+		case o.Discount != 0 && sums[i] != 0:
+			sums[i] *= o.discount(l.model.Likes(i))
 		}
 	}
 	s.keys = Top(sums, cand, o.Depth, s.keys, true)

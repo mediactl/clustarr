@@ -288,3 +288,18 @@ func TestScoreNothing(t *testing.T) {
 		l.Score(source.DefaultOptions(), source.Person{Positives: []int{0}, Weights: []float32{1, 1}})
 	})
 }
+
+// TestATasteOfTheLeadsIsNotTheMostLiked holds the discount and the weight of a
+// well-known positive over films the library lacks (source.TasteOptions).
+func TestATasteOfTheLeadsIsNotTheMostLiked(t *testing.T) {
+	m, err := linear.New(time.UnixMilli(1), []int32{10, 20, 30}, []uint32{80_000, 1_000, 900})
+	require.NoError(t, err)
+	// 15 is a hit both speak for; 25 is a small film title 20 speaks for.
+	l, err := lead.New(m, []int32{15, 25}, []uint32{64_000, 1_000},
+		lead.Table{Name: linear.EASE, K: 2, Rows: rows{{n(0, .5), n(1, .2)}, {n(1, .3)}}},
+		lead.Table{Name: linear.Walk, K: 2, Rows: rows{{n(0, .5), n(1, .2)}, {n(1, .3)}}})
+	require.NoError(t, err)
+	p := source.Person{Positives: []int{0, 1}}
+	assert.Equal(t, int32(15), l.Score(source.DefaultOptions(), p)[0].ID)
+	assert.Equal(t, int32(25), l.Score(source.TasteOptions(), p)[0].ID)
+}
