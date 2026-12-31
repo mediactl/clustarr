@@ -149,7 +149,7 @@ func TestRegisterWiresTheImportDomain(t *testing.T) {
 
 	reg, err := Register(ctx, mgr, bus, o)
 	require.NoError(t, err)
-	assert.Equal(t, 7, mgr.added, "five import consumers and two probe lanes")
+	assert.Equal(t, 8, mgr.added, "five import consumers, the watchlist watch and two probe lanes")
 	assert.Zero(t, mgr.leaderOnly, "the import domain added a runnable that waits for a lease")
 	require.NotNil(t, reg.Ready)
 	assert.Equal(t, []string{"import.data"}, reg.Ready.Names())

@@ -83,6 +83,7 @@ var Subsystems = []string{
 	"import.recyclesweep",
 	"import.rescan",
 	"import.rootfolderschedule",
+	"import.watchlist",
 	"index.facade",
 	"index.indexer",
 	"index.indexerdefinition",

@@ -210,12 +210,22 @@ func (w *Worker) Handle(ctx context.Context, m events.Message) error {
 		return nil
 	}
 
+	_, err = w.sync(ctx, m, &il)
+	return err
+}
+
+// sync reads il's list and reports it as a snapshot, once no other sync of
+// it runs in this process. m is the task it runs for, nil for the watch's
+// own. A list that could not be read is reported too: the snapshot's Error,
+// not sync's.
+func (w *Worker) sync(ctx context.Context, m events.Message, il *catalogv1alpha1.ImportList) (schema.ListSnapshot, error) {
+	log := logging.FromContext(ctx)
 	var snap schema.ListSnapshot
-	if err := w.runSync(ctx, m, il.UID, func() { snap = w.snapshot(ctx, &il) }); err != nil {
-		return fmt.Errorf("importlist: wait for the list's running sync: %w", err)
+	if err := w.runSync(ctx, m, il.UID, func() { snap = w.snapshot(ctx, il) }); err != nil {
+		return snap, fmt.Errorf("importlist: wait for the list's running sync: %w", err)
 	}
 	if err := writeSnapshot(ctx, w.Bus.KV(events.BucketImportList), snap); err != nil {
-		return fmt.Errorf("importlist: write snapshot: %w", err)
+		return snap, fmt.Errorf("importlist: write snapshot: %w", err)
 	}
 
 	listed := 0
@@ -228,7 +238,7 @@ func (w *Worker) Handle(ctx context.Context, m events.Message) error {
 	} else {
 		log.Info("importlist: sync reported", "kinds", len(snap.Kinds), "listed", listed)
 	}
-	return nil
+	return snap, nil
 }
 
 // runSync runs step, a sync of the list uid, once no other sync of that
@@ -262,8 +272,12 @@ func (w *Worker) runSync(ctx context.Context, m events.Message, uid types.UID, s
 
 // keepAlive runs step, sending InProgress every HeartbeatEvery (or
 // heartbeatInterval) until it returns. A failed beat is logged: the sync's
-// own outcome decides.
+// own outcome decides. With no task there is nothing to keep.
 func (w *Worker) keepAlive(ctx context.Context, m events.Message, step func()) {
+	if m == nil {
+		step()
+		return
+	}
 	every := w.HeartbeatEvery
 	if every <= 0 {
 		every = heartbeatInterval

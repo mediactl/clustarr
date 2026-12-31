@@ -46,6 +46,7 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 package importliststub
 
 import (
+	"cmp"
 	"encoding/json"
 	"log/slog"
 	"net/http"
@@ -263,7 +264,9 @@ func (s *Server) handlePlexWatchlist(w http.ResponseWriter, r *http.Request) {
 		empty()
 		return
 	}
-	if uuid, ok := strings.CutPrefix(q.Get("X-Plex-Token"), homeMemberTokenPrefix); ok {
+	// The token is in the address or, as plex.Watch sends it, in a header.
+	token := cmp.Or(q.Get("X-Plex-Token"), r.Header.Get("X-Plex-Token"))
+	if uuid, ok := strings.CutPrefix(token, homeMemberTokenPrefix); ok {
 		if !plexUUID.MatchString(uuid) {
 			w.WriteHeader(http.StatusUnauthorized)
 			return

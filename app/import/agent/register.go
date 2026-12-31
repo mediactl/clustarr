@@ -81,6 +81,7 @@ func Register(ctx context.Context, mgr ctrl.Manager, bus events.Bus, o Options) 
 	}
 	topo := o.BusTopology()
 	c, api := mgr.GetClient(), mgr.GetAPIReader()
+	lists := newListWorker(c, api, bus, o)
 	// The import domain's one prober (spec 2026-10-06 §6.6): the probe
 	// worker, the file-import worker and the rescan all read files through
 	// it. It answers through the domain's one in-process prober
@@ -115,7 +116,7 @@ func Register(ctx context.Context, mgr ctrl.Manager, bus events.Bus, o Options) 
 		// report the listed set as a snapshot in clustarr-importlist, which
 		// the ImportList controller (app/import/manager) diffs and applies
 		// (ADR-0019 §7.6). It writes no Kubernetes object.
-		{events.ConsumerImportList, newListWorker(c, api, bus, o).Handle, "import.importlist"},
+		{events.ConsumerImportList, lists.Handle, "import.importlist"},
 		// The recycle-bin sweep (spec 2026-10-06 §3.5.3): the manager queues
 		// one task every 6 h on import-recycle, so this domain has no
 		// timer and can scale to zero. fileimport.RecycleSweeper (task X7a
@@ -158,6 +159,14 @@ func Register(ctx context.Context, mgr ctrl.Manager, bus events.Bus, o Options) 
 		})); err != nil {
 			return catalogagent.Registration{}, fmt.Errorf("import domain: add %s consumer: %w", cons.durable, err)
 		}
+	}
+	// The watch of the Plex lists' watchlists: one that changed is synced at
+	// once, by the worker its scheduled syncs run on. Two replicas would each
+	// watch and report the same list, which the controller applies once.
+	if err := mgr.Add(k8s.EveryReplica(func(ctx context.Context) error {
+		return lists.Watch(logging.Subsystem(ctx, "import.watchlist"))
+	})); err != nil {
+		return catalogagent.Registration{}, fmt.Errorf("import domain: add the watchlist watch: %w", err)
 	}
 	// The MediaFile probe queue's two lanes (spec 2026-10-06 §6.6): the probe
 	// worker answers catalog's probe tasks into clustarr-probes.

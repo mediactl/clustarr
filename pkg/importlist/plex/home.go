@@ -72,7 +72,7 @@ var (
 // the watchlist a Watchlist reads, and plex.tv gives a member of the Home
 // that token by the profile switch a Plex app makes
 // (sharing.TV.SwitchHome). A Home asks for it at every fetch and keeps it
-// nowhere.
+// nowhere; a Watch, which looks every few minutes, keeps its own in memory.
 //
 // A member behind a PIN is switched to with the PIN the list holds for it
 // (importlist.PlexConfig.PINs, the list's Secret); without one the fetch
@@ -140,18 +140,9 @@ func (h *Home) fetch(ctx context.Context) ([]importlist.Item, error) {
 	var out []importlist.Item
 	at := map[string]int{}
 	for _, m := range read {
-		pin := ""
-		if m.Protected {
-			pin, _ = pinOf(h.pins, m.Title)
-		}
-		token, err := h.tv.SwitchHome(ctx, m.UUID, pin)
-		switch {
-		case errors.Is(err, sharing.ErrPIN) && pin != "":
-			return nil, fmt.Errorf("%w: %q; correct it in the list's Secret, under pins: %w", ErrPIN, m.Title, err)
-		case errors.Is(err, sharing.ErrPIN):
-			return nil, fmt.Errorf("%w: %q, which the Plex Home does not list as behind one: %w", ErrPIN, m.Title, err)
-		case err != nil:
-			return nil, fmt.Errorf("importlist/plex: a token for the Plex Home's member %q: %w", m.Title, err)
+		token, err := switchTo(ctx, h.tv, m, h.pins)
+		if err != nil {
+			return nil, err
 		}
 		w := &Watchlist{name: h.name, kind: h.kind, token: token, clientID: HomeClientID, opts: h.opts}
 		items, err := w.Fetch(ctx)
@@ -176,6 +167,25 @@ func (h *Home) fetch(ctx context.Context) ([]importlist.Item, error) {
 			"list", h.name, "kind", string(h.kind), "member", m.ID, "titles", len(items))
 	}
 	return out, nil
+}
+
+// switchTo asks plex.tv for a token of the Home's member m, with the PIN pins
+// holds for a member behind one.
+func switchTo(ctx context.Context, tv *sharing.TV, m sharing.HomeMember, pins map[string]string) (string, error) {
+	pin := ""
+	if m.Protected {
+		pin, _ = pinOf(pins, m.Title)
+	}
+	token, err := tv.SwitchHome(ctx, m.UUID, pin)
+	switch {
+	case errors.Is(err, sharing.ErrPIN) && pin != "":
+		return "", fmt.Errorf("%w: %q; correct it in the list's Secret, under pins: %w", ErrPIN, m.Title, err)
+	case errors.Is(err, sharing.ErrPIN):
+		return "", fmt.Errorf("%w: %q, which the Plex Home does not list as behind one: %w", ErrPIN, m.Title, err)
+	case err != nil:
+		return "", fmt.Errorf("importlist/plex: a token for the Plex Home's member %q: %w", m.Title, err)
+	}
+	return token, nil
 }
 
 // Members is who of home a list reads: the managed members named, or with

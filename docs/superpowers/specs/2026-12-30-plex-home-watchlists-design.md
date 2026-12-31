@@ -278,3 +278,51 @@ called it gone and discarded the task. The worker now asks the apiserver
 before it does (`app/import/worker/importlist/worker.go`,
 `TestAListTheCacheHasNotSeenIsReadFromTheAPIServer`); the record is in
 `docs/claude/gotchas.md`.
+
+## 9. A watchlist that changed is synced at once (2026-12-31)
+
+Owner: "The really important thing we need to solve is efficient, immediate
+watchlist importing for both plex users and managed users", then "Can we
+create a reconciler/service loop that keeps tokens for all managed users and
+periodically calls the watchlist endpoint (every couple of minutes maybe)".
+
+### 9.1 Why it asks and is not told
+
+Looked for on 2026-12-31 and not found: a watchlist change is on no event of
+the media server's stream (`/:/eventsource/notifications`, every type and the
+log lines, during timed adds and removes), in no table of its database (so a
+trigger has nothing to fire on), and in no page of the server's API
+documentation. The iOS app sends the press to Plex's cloud, past the server
+and past cluster-plex. `/library/sections/watchlist/all` answers the token's
+own account alone: the administrator's token returned its own list whatever
+member was named beside it, so each member is asked after on their own token.
+
+What Plex does give is a cheap question: the newest title's key and the
+list's length (`X-Plex-Container-Size=1`, newest first, both kinds) is about
+200 bytes with a weak ETag, and an unchanged list answers 304 with no body.
+
+### 9.2 What was built
+
+- `pkg/importlist/plex.Watch`: the accounts one list reads, the Home's
+  members as `Members` chooses them or the token's own. It keeps each
+  member's token and last ETag in memory alone, asks plex.tv for a token
+  again only when Discover refuses it, and reads the Home's members again
+  each hour. `Look` returns one digest over every account; a member it could
+  not ask after is an error and no digest.
+- `app/import/worker/importlist.Worker.Watch`: every 2 minutes, each enabled
+  list with `spec.plex`. A digest other than the one the last good sync
+  followed runs the list's sync there and then, the same one a task runs and
+  never beside another of that list; the snapshot wakes the controller, which
+  applies one newer than `status.lastSyncAt` whatever the schedule says.
+- A look or a sync that failed is tried again in the next round, then after
+  4, 8 and 16 minutes, and at most every 30.
+- The first look after a start syncs, for what changed while no agent ran.
+- The schedule (6 h at the least) goes on beside it.
+
+It is in the agent and not a reconciler: agents make the calls to
+providers (ADR-0019), and the import agent runs all the time. No CRD, flag
+or chart value changed.
+
+### 9.3 Not built
+
+Friends' watchlists (the RSS feed, a `custom` list) stay on their schedule.
