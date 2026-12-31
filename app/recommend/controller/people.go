@@ -62,7 +62,8 @@ func forEveryone(pc *catalogv1.PlexCollection) bool {
 // one for each managed person, named by the name the signals give them,
 // each owned by the declaration and applied under
 // ManagerCatalogRecommendPeople; and deletes the ones whose person is no
-// longer given one. A person is not given one where a collection of the
+// longer given one. A person is given none of a library that is not shared
+// with them. A person is not given one where a collection of the
 // same library and item type names them alone already (the owner, when it
 // names nobody): that one is theirs. Two people one name answers to are
 // given none, as a collection that names them would be both's.
@@ -123,6 +124,14 @@ func (c *Collections) everyone(ctx context.Context, list []catalogv1.PlexCollect
 			name := strings.TrimSpace(p.Username)
 			if (!p.Owner && !p.Managed) || name == "" || names[strings.ToLower(name)] != 1 ||
 				own[place{t.Spec.Library, string(t.Spec.ItemType), p.Account}] {
+				continue
+			}
+			if !p.Access.Shares(t.Spec.Library) {
+				// The library is not shared with them: nothing of it plays
+				// for them, so no title of it can be chosen, whatever they
+				// watched there once or say they like. They are no person
+				// of this declaration, and a collection made while the
+				// library was theirs goes with the rest of existing.
 				continue
 			}
 			child := t.Name + "-" + strconv.FormatInt(p.Account, 10)

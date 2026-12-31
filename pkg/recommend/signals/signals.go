@@ -97,13 +97,20 @@ type Access struct {
 	ExcludeRatings map[string][]string `json:"excludeRatings,omitempty"`
 }
 
+// Shares says whether the library section is shared with them at all: one
+// that is not plays them nothing, whatever its titles are rated. A nil
+// Access holds every library.
+func (a *Access) Shares(section string) bool {
+	return a == nil || len(a.Sections) == 0 || slices.Contains(a.Sections, section)
+}
+
 // Plays says whether the access lets a title of kind, in section, with
 // certification, be played. A nil Access plays everything.
 func (a *Access) Plays(kind recommend.Kind, section, certification string) bool {
 	if a == nil {
 		return true
 	}
-	if len(a.Sections) > 0 && !slices.Contains(a.Sections, section) {
+	if !a.Shares(section) {
 		return false
 	}
 	lib := "movie"

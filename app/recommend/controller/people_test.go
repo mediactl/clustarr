@@ -245,6 +245,39 @@ func TestAPersonNoLongerManagedLosesTheirCollection(t *testing.T) {
 	assert.True(t, ok)
 }
 
+// A library that is not shared with a person plays them nothing: no title
+// of it can be chosen for them, whatever they watched there once or say
+// they like. talos, 2026-12-30: a managed member whose share held three
+// libraries was listed in a fourth by a like, and their collection there
+// stood empty and was asked for at every turn.
+func TestAPersonIsGivenNoCollectionOfALibraryThatIsNotSharedWithThem(t *testing.T) {
+	k := keeperNew(t, forEveryone("for-you", "u-for-you"))
+	k.known(t)
+	require.NoError(t, k.keeper.Once(t.Context()))
+	_, ok := k.collection(t, personOf("for-you", friend))
+	require.True(t, ok, "the friend's share holds Movies, and they watched three of its films")
+
+	// The owner shares another library with them instead.
+	var pu catalogv1.PlexUser
+	require.NoError(t, k.client.Get(t.Context(), types.NamespacedName{Namespace: ns, Name: "friend"}, &pu))
+	pu.Spec.Share.Libraries = []string{"TV Shows"}
+	require.NoError(t, k.client.Update(t.Context(), &pu))
+	k.clock.Advance(30 * time.Second)
+	require.NoError(t, k.feed.Once(t.Context()))
+	require.Equal(t, []string{"TV Shows"}, k.record(t, friend).Access.Sections)
+	require.Len(t, k.record(t, friend).Entries, 3, "what they watched there is still theirs")
+	k.clock.Advance(6 * time.Minute) // past the keeper's reading of who the people are
+	require.NoError(t, k.keeper.Once(t.Context()))
+
+	_, ok = k.collection(t, personOf("for-you", friend))
+	assert.False(t, ok, "three films watched in a library they can no longer play are no list of it")
+	for _, p := range k.people(t, "for-you") {
+		assert.NotEqual(t, friend, p.Account, "nor are they waiting for one: the declaration is not for them")
+	}
+	_, ok = k.collection(t, personOf("for-you", owner))
+	assert.True(t, ok)
+}
+
 func TestTwoPeopleOneNameAnswersToAreGivenNone(t *testing.T) {
 	const twin = int64(20020009)
 	other := &catalogv1.PlexUser{Namespace: ns, Name: "twin"}
