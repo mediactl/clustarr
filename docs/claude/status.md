@@ -1850,10 +1850,27 @@ and `clusterplex_search_title_requests_total{result="served"}`. Shown on
 each of the three pods after revision 911 with no trial in `plex-config`.
 Never roll cluster-plex back past `3ec0ca1` without writing the trial by
 hand again (`681440d` holds the page for a trial's accounts alone; before
-`7afe478` a managed member's iOS search gains nothing). Not seen yet: the
-title the member listed on the phone arriving through the import list's
-next sync. The same roll day put the database shim `.65` on the Plex pods
-(cluster-plex 2a5bf98, revision 910).
+`7afe478` a managed member's iOS search gains nothing). The same roll day
+put the database shim `.65` on the Plex pods (cluster-plex 2a5bf98,
+revision 910).
+**The last hop, seen 2026-12-31 05:45Z** (owner: "Check again and
+thoroughly - managed user watchlist syncing was working previously"): the
+show the member listed on the phone at 04:49Z was on that member's Plex
+Watchlist (clustarr's own reader, `pkg/importlist/plex.Home`, run from the
+workstation: four titles where the list's last sync had read three) and
+not in the library, because `plex-home-watchlist` had last synced at
+02:23Z and was next due at 08:23Z. Nothing was broken. One sync asked for
+by a spec change (`refreshInterval: 6h` set, and taken out again after)
+added it two seconds later: a Series in the `tv` root with the list as its
+source and the member as `requestedBy`, 30 episodes, the first season
+downloading within a minute. **A member's press waits for the list's next
+sync, up to six hours**: a Plex list's interval has a floor of 6 h in code
+(`providerMinRefresh`, `app/import/controller/importlist/schedule.go`), so
+`refreshInterval` cannot shorten it; a list syncs at once when its spec
+changes (`isDue`), which is why the titles of 2026-12-30 arrived at once:
+the list was made and edited that day. The import agent sleeps at zero
+replicas and is woken by the list's task (the autoscaler, on the
+`import-list` consumer's lag). The ui has no "sync now" for a list.
 
 **Nothing is finished until it is proven end to end on a kind cluster.** Every
 phase from C onward lands its milestone's scenarios in `test/e2e` (real CRs,
