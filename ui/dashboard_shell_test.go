@@ -22,7 +22,9 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -211,4 +213,71 @@ func TestAChartlessPanelNamesItsFrame(t *testing.T) {
 
 	assert.Equal(t, 1, doc.Find(`p[data-dashboard-frame="plex-plays"]`).Length())
 	assert.Equal(t, 0, doc.Find("[data-dash-chart]").Length())
+}
+
+// meeting answers a list request only once every activity's is in hand, so a
+// summary that asked for them one after another would not be answered.
+type meeting struct {
+	pb.ActivityServiceClient
+	want    int
+	mu      sync.Mutex
+	arrived int
+	all     chan struct{}
+	lists   [][]pb.ActivityList
+}
+
+func (m *meeting) ListActivity(ctx context.Context, req *pb.ListActivityRequest, _ ...grpc.CallOption) (*pb.ListActivityResponse, error) {
+	resp := &pb.ListActivityResponse{}
+	var asked []pb.ActivityList
+	for _, l := range req.GetLists() {
+		asked = append(asked, l.GetList())
+		// Each list's total is its own number, so a joined answer shows.
+		resp.Lists = append(resp.Lists, &pb.ActivityPage{List: l.GetList(), Total: int32(l.GetList())})
+	}
+	m.mu.Lock()
+	m.lists = append(m.lists, asked)
+	if m.arrived++; m.arrived == m.want {
+		close(m.all)
+	}
+	m.mu.Unlock()
+	select {
+	case <-m.all:
+		return resp, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+// The summary asks for each activity's lists at once (2026-12-31): the service
+// gathers them one after another within a request.
+func TestTheSummaryReadsTheActivitiesAtOnce(t *testing.T) {
+	m := &meeting{want: 4, all: make(chan struct{})}
+	srv := ui.NewServer(t.Context(), ui.Options{Data: &dataclient.Client{Activity: m}})
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+
+	rec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, httptest.NewRequestWithContext(ctx, http.MethodGet, "/dashboard/summary", nil))
+
+	require.Equal(t, http.StatusOK, rec.Code)
+	doc, err := goquery.NewDocumentFromReader(rec.Body)
+	require.NoError(t, err)
+	for _, asked := range m.lists {
+		activities := map[string]bool{}
+		for _, l := range asked {
+			activities[strings.Split(strings.TrimPrefix(l.String(), "ACTIVITY_LIST_"), "_")[0]] = true
+		}
+		assert.Len(t, activities, 1, "one activity to a request")
+	}
+	number := func(tile string) string {
+		return strings.TrimSpace(doc.Find(`a[data-tile="` + tile + `"] > span`).Eq(1).Text())
+	}
+	for tile, list := range map[string]pb.ActivityList{
+		"downloads":  pb.ActivityList_ACTIVITY_LIST_DOWNLOADS_ACTIVE,
+		"transcodes": pb.ActivityList_ACTIVITY_LIST_TRANSCODES_RUNNING,
+		"subtitles":  pb.ActivityList_ACTIVITY_LIST_SUBTITLES_WANTED,
+		"markers":    pb.ActivityList_ACTIVITY_LIST_MARKERS_PENDING,
+	} {
+		assert.Equal(t, strconv.Itoa(int(list)), number(tile), tile)
+	}
 }

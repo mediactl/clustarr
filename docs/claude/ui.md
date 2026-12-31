@@ -4282,3 +4282,18 @@ after. Separately, draw only the charts on screen" -- "Approve").**
   live card with more rows than the default grows (more rows, more shift).
   The landed page's 33 boxes are the same as before at all three widths. Not measured on the iPhone; in
   WebKitGTK the frame lands and a scroll draws the held charts.
+
+**The Dashboard's summary asks for the four activities at once (2026-12-31,
+the same approval).** `ListActivity` gathers within one request in turn, and
+the dashboard asked for all thirteen lists in one. Timed against the live
+library, one request per activity: the grabs about 400 ms (`eachGrabbed` reads
+and decodes every item of every kind that holds grabs, to find the few that
+do), transcodes 60 to 70 (four counts and pages, and the succeeded count),
+markers 20, subtitles 5. `askDashboard` sends the four together. Over 100
+alternated pairs on a loaded machine `/dashboard/summary` went from 504 to 454
+ms at the median and 739 to 624 at p95 (less than the 80 to 90 the parts
+allow). The rest is the grabs, and is the data service's: reading only items
+whose `status.downloads` is not empty needs a store query on a derived column
+(`pkg/data/dataserver/activity.go`, `pkg/library/typed_derived.go`), outside
+the ui. The ui's own reads after it (a progress read per running row, four at
+most) stay in turn.

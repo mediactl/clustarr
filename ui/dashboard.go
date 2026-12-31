@@ -20,6 +20,7 @@ package ui
 import (
 	"context"
 	"errors"
+	"maps"
 	"math"
 	"net/http"
 	"slices"
@@ -341,6 +342,52 @@ func (s *Server) handleDashboardCharts(w http.ResponseWriter, r *http.Request) {
 // then "reduce the max rows ... to 4" so the cards fit beside their charts).
 const listPerPage = 4
 
+// dashboardAsks are the lists the dashboard reads, by the activity they are
+// of: the service gathers one activity's lists at a time, so a request per
+// activity, at once, costs the slowest (the grabs, about four fifths of the
+// whole) rather than their sum (2026-12-31).
+var dashboardAsks = [][]activityAsk{
+	{
+		{pb.ActivityList_ACTIVITY_LIST_DOWNLOADS_ACTIVE, "downloads-running", listPerPage},
+		{pb.ActivityList_ACTIVITY_LIST_DOWNLOADS_PENDING, "downloads-queued", listPerPage},
+		{pb.ActivityList_ACTIVITY_LIST_DOWNLOADS_FAILED, "downloads-failed", listPerPage},
+	},
+	{
+		{pb.ActivityList_ACTIVITY_LIST_TRANSCODES_RUNNING, "transcodes-running", listPerPage},
+		{pb.ActivityList_ACTIVITY_LIST_TRANSCODES_PENDING, "transcodes-pending", listPerPage},
+		{pb.ActivityList_ACTIVITY_LIST_TRANSCODES_FAILED, "transcodes-failed", listPerPage},
+		{pb.ActivityList_ACTIVITY_LIST_TRANSCODES_SKIPPED, "transcodes-skipped", listPerPage},
+	},
+	{
+		{pb.ActivityList_ACTIVITY_LIST_SUBTITLES_SEARCHING, "", 0},
+		{pb.ActivityList_ACTIVITY_LIST_SUBTITLES_WANTED, "", 0},
+		{pb.ActivityList_ACTIVITY_LIST_SUBTITLES_FAILED, "", 0},
+	},
+	{
+		{pb.ActivityList_ACTIVITY_LIST_MARKERS_PENDING, "", 0},
+		{pb.ActivityList_ACTIVITY_LIST_MARKERS_FOUND, "", 0},
+		{pb.ActivityList_ACTIVITY_LIST_MARKERS_ERROR, "", 0},
+	},
+}
+
+// askDashboard asks for dashboardAsks, the activities at once, and joins the
+// answers; the first error is the answer's.
+func (s *Server) askDashboard(ctx context.Context, page func(key string) int) (activityAnswer, error) {
+	answers := make([]activityAnswer, len(dashboardAsks))
+	errs := make([]error, len(dashboardAsks))
+	var wg sync.WaitGroup
+	for i, asks := range dashboardAsks {
+		wg.Go(func() { answers[i], errs[i] = s.askActivity(ctx, page, asks) })
+	}
+	wg.Wait()
+	out := activityAnswer{lists: map[pb.ActivityList]*pb.ActivityPage{}, paged: map[string]views.ListPage{}}
+	for _, a := range answers {
+		maps.Copy(out.lists, a.lists)
+		maps.Copy(out.paged, a.paged)
+	}
+	return out, errors.Join(errs...)
+}
+
 // dashboardSummary is the data service's dashboard on the tabs and the
 // lists' pages r asks for (tab-<section>, page-<list>): each running,
 // queued and failed list its page (listPerPage rows) and total, the other
@@ -356,21 +403,7 @@ func (s *Server) dashboardSummary(ctx context.Context, r *http.Request) (views.D
 		n, _ := strconv.Atoi(q.Get("page-" + key))
 		return n
 	}
-	got, err := s.askActivity(ctx, page, []activityAsk{
-		{pb.ActivityList_ACTIVITY_LIST_DOWNLOADS_ACTIVE, "downloads-running", listPerPage},
-		{pb.ActivityList_ACTIVITY_LIST_DOWNLOADS_PENDING, "downloads-queued", listPerPage},
-		{pb.ActivityList_ACTIVITY_LIST_DOWNLOADS_FAILED, "downloads-failed", listPerPage},
-		{pb.ActivityList_ACTIVITY_LIST_TRANSCODES_RUNNING, "transcodes-running", listPerPage},
-		{pb.ActivityList_ACTIVITY_LIST_TRANSCODES_PENDING, "transcodes-pending", listPerPage},
-		{pb.ActivityList_ACTIVITY_LIST_TRANSCODES_FAILED, "transcodes-failed", listPerPage},
-		{pb.ActivityList_ACTIVITY_LIST_TRANSCODES_SKIPPED, "transcodes-skipped", listPerPage},
-		{pb.ActivityList_ACTIVITY_LIST_SUBTITLES_SEARCHING, "", 0},
-		{pb.ActivityList_ACTIVITY_LIST_SUBTITLES_WANTED, "", 0},
-		{pb.ActivityList_ACTIVITY_LIST_SUBTITLES_FAILED, "", 0},
-		{pb.ActivityList_ACTIVITY_LIST_MARKERS_PENDING, "", 0},
-		{pb.ActivityList_ACTIVITY_LIST_MARKERS_FOUND, "", 0},
-		{pb.ActivityList_ACTIVITY_LIST_MARKERS_ERROR, "", 0},
-	})
+	got, err := s.askDashboard(ctx, page)
 	v.Pages = got.paged
 	if err != nil {
 		return v, err
