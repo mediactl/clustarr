@@ -5659,25 +5659,28 @@ a[data-release-link]:focus-visible {
 [data-avail-bar][data-z]::after {
   flex-grow: var(--g2, 1);
 }
+/* Muted toward the grey in oklab, never oklch: #1c1c1e has a faint blue hue,
+   which WebKit blends into the colour's in a polar space (green drew as
+   rgb(0 143 145), teal; Chromium ignores it). In oklab both draw the same. */
 [data-seg="have"],
 [data-avail-bar][data-a="have"]::before,
 [data-avail-bar][data-z="have"]::after {
-  background: color-mix(in oklch, var(--green), #1c1c1e var(--avail-mute));
+  background: color-mix(in oklab, var(--green), #1c1c1e var(--avail-mute));
 }
 [data-seg="cutoff"],
 [data-avail-bar][data-a="cutoff"]::before,
 [data-avail-bar][data-z="cutoff"]::after {
-  background: color-mix(in oklch, var(--orange), #1c1c1e var(--avail-mute));
+  background: color-mix(in oklab, var(--orange), #1c1c1e var(--avail-mute));
 }
 [data-seg="flight"],
 [data-avail-bar][data-a="flight"]::before,
 [data-avail-bar][data-z="flight"]::after {
-  background: color-mix(in oklch, var(--blue), #1c1c1e var(--avail-mute));
+  background: color-mix(in oklab, var(--blue), #1c1c1e var(--avail-mute));
 }
 [data-seg="missing"],
 [data-avail-bar][data-a="missing"]::before,
 [data-avail-bar][data-z="missing"]::after {
-  background: color-mix(in oklch, var(--red), #1c1c1e var(--avail-mute));
+  background: color-mix(in oklab, var(--red), #1c1c1e var(--avail-mute));
 }
 /* Nothing tracked: one grey segment, the unmonitored bar. */
 [data-seg="none"],

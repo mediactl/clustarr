@@ -1088,6 +1088,22 @@ progress line are history).
   Chromium's DOM and accessibility tree (role); what VoiceOver says of the
   place is not verified.
 
+**The bar's colours are mixed in oklab** (2026-12-31, the coordinator's QA of
+the change below: a WebKit capture drew the bar's green teal; it predates that
+change). `color-mix(in oklch, var(--green), #1c1c1e 35%)` blends hue, and
+`#1c1c1e` has a faint blue one: Chromium keeps the colour's hue, WebKitGTK
+mixes the two (195.7 degrees for green's 147). Measured on painted swatches,
+green / orange / blue / red:
+
+| mix | Chromium | WebKitGTK |
+|---|---|---|
+| oklch (before) | 52 140 68 / 169 102 48 / 33 102 169 / 170 58 56 | 0 143 145 / 175 91 104 / 61 97 171 / 161 58 113 |
+| oklab | 53 140 70 / 168 103 51 / 35 102 169 / 170 59 57 | the same as Chromium |
+
+All four states were off in WebKit, not the green alone. Mix toward a grey in
+oklab or srgb, never a polar space. `TestTheBarIsMutedInASpaceWithNoHue`. Not
+measured on the iPhone.
+
 **A library card is nine elements** (owner, 2026-12-31: "Slim the card. Each
 card is 16 elements and about 980 characters of class names. Drawing the
 select mark and availability bar in CSS and merging the text wrappers would

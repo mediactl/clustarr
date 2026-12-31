@@ -1077,7 +1077,7 @@ The owner: "some kind of indicator we can cleanly add to show complete, missing,
 
 - **The bar:** every library poster carries one along the art's foot.
   - Flush with the bottom edge and full width (the owner, 2026-11-28: "the color on the posters should be in the same location as the selected item highlight on the bottom"; the designer ruled it the art's own foot, the selection ring standing outside it). The art's rounded corners clip it; no scrim. On a `rgba(0,0,0,.55)` track with a keyline above it (`0 -1px 0 rgba(0,0,0,.4)`), so red reads on red art.
-  - **Quiet** (the owner: "a bit less vibrant and more subtle"): `--status-bar-h` 3 tall, each status colour taken `--avail-mute` (35%) toward the dark canvas in oklch. Increase Contrast restores the full colours at 4.
+  - **Quiet** (the owner: "a bit less vibrant and more subtle"): `--status-bar-h` 3 tall, each status colour taken `--avail-mute` (35%) toward the dark canvas in oklab (never a polar space: the canvas has a faint blue hue, which WebKit blends in, and the green drew as teal there). Increase Contrast restores the full colours at 4.
   - A portrait's bar and a season row's are capsules with a 0.5px light edge: a circle has no foot, and a row's bar is an accessory.
   - Its segments run leading to trailing with 1px gaps: on disk `--green` (`--orange` when below the cutoff and an upgrade is wanted), in flight `--blue`, wanted and missing `--red`. With nothing tracked, one `--gray` segment (70%) the bar's width: the bare black track drew nothing on dark or black-and-white art, and grey is the unmonitored bar the owner remembers.
   - Any segment is at least 3px.

@@ -136,6 +136,17 @@ func TestEverySegmentKindIsColouredOnACard(t *testing.T) {
 	}
 }
 
+// The bar's colours are muted toward #1c1c1e in oklab. In a polar space the
+// grey's faint blue hue is blended in by WebKit (and not by Chromium), and
+// the green drew as teal on an iPhone's engine.
+func TestTheBarIsMutedInASpaceWithNoHue(t *testing.T) {
+	css := readInputCSS(t)
+	for _, c := range []string{"green", "orange", "blue", "red"} {
+		assert.Contains(t, css, "color-mix(in oklab, var(--"+c+"), #1c1c1e var(--avail-mute))", c)
+	}
+	assert.NotRegexp(t, `color-mix\(in (oklch|lch|hsl|hwb)\b`, css)
+}
+
 func readInputCSS(t *testing.T) string {
 	t.Helper()
 	css, err := os.ReadFile("../static/input.css")
