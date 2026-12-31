@@ -52,6 +52,16 @@ func TestDashboardRulesStandInTheSources(t *testing.T) {
 	// A reorder drag slides over the table's own row transition.
 	require.Contains(t, css, `[data-slot="table-body"][data-reordering] > [data-slot="table-row"]`)
 
+	// A chart is drawn when its frame nears the view; a drawn one is morphed
+	// against the answer's chart, a held one takes the answer's whole; a
+	// frame's tab is not reported; what landed is kept for the next frame.
+	require.Contains(t, js, "{ rootMargin: window.innerHeight + \"px 0px\" }")
+	require.Contains(t, js, "to.replaceChildren(held.content);")
+	require.Contains(t, js, "from.replaceChildren.apply(from, Array.prototype.slice.call(to.childNodes));")
+	require.Contains(t, js, `if (root.hasAttribute("data-pending-tabs")) return;`)
+	require.Contains(t, js, `document.cookie = "clustarr_dash="`)
+	require.Contains(t, css, "[data-dashboard-skeleton] {\n  animation-iteration-count: var(--art-pulse-runs, 15);")
+
 	// Every tab names its panel, and the Range group is one tab stop.
 	require.Contains(t, js, "nameTabs")
 	require.Contains(t, js, `"radiogroup"`)

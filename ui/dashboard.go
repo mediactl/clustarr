@@ -265,19 +265,30 @@ var panelColors = []string{
 // chartsTimeout bounds one render's queries.
 const chartsTimeout = 15 * time.Second
 
-// handleDashboard is the page, its cards on the tabs and pages the URL
-// names, as the pollers ask (a page link's fallback without JavaScript).
+// handleDashboard is the page's frame (2026-12-31; owner: "Send the
+// Dashboard's shell first"): it reads nothing, so its first byte waits for
+// neither the data service nor the metrics store. The two pollers ask for the
+// summary and the charts as it loads, the summary on the tabs and pages the
+// URL names.
 func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request) {
-	summary, err := s.dashboardSummary(r.Context(), r)
-	if err != nil {
-		// The page still draws, its lists empty, and the summary poller
-		// fills it in once the service answers.
-		activityLog(r.Context(), "the dashboard", err)
+	q := r.URL.Query()
+	shape := dashboardShape(r)
+	summary := views.DashboardSummaryView{
+		Pending: true, Shape: shape,
+		Tabs: map[string]string{}, Asked: map[string]bool{}, Pages: map[string]views.ListPage{},
 	}
-	v := views.DashboardView{
-		Summary: summary,
-		Charts:  s.dashboardCharts(r.Context(), dashRangeNamed(r.URL.Query().Get("range"))),
+	for _, section := range []string{"downloads", "transcodes"} {
+		if tab := q.Get("tab-" + section); tab != "" {
+			summary.Tabs[section], summary.Asked[section] = tab, true
+		}
 	}
+	for key := range q {
+		if list, ok := strings.CutPrefix(key, "page-"); ok {
+			n, _ := strconv.Atoi(q.Get(key))
+			summary.Pages[list] = views.ListPage{Page: min(max(n, 1), maxActivityPageNumber)}
+		}
+	}
+	v := views.DashboardView{Summary: summary, Charts: s.dashboardFrame(dashRangeNamed(q.Get("range")), shape)}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	if err := views.Dashboard(v).Render(r.Context(), w); err != nil {
 		logging.FromContext(r.Context()).Error("render dashboard", "err", err)
@@ -395,6 +406,94 @@ func (s *Server) dashboardSummary(ctx context.Context, r *http.Request) (views.D
 		d.Subtitles.Searching.Total, d.Subtitles.Wanted.Total, d.Subtitles.Failed.Total,
 		d.Markers.Pending.Total, d.Markers.Found.Total, d.Markers.Error.Total)
 	return v, nil
+}
+
+// dashboardFrame is the charts' frame over rg: every panel and tab the
+// charts will have, from their definitions, with nothing queried.
+func (s *Server) dashboardFrame(rg dashRange, shape views.DashboardShape) views.DashboardChartsView {
+	v := views.DashboardChartsView{Range: rg.Name, Pending: true, Heights: shape.Heights}
+	for _, r := range dashRanges {
+		v.Ranges = append(v.Ranges, r.Name)
+	}
+	if q := s.opts.Metrics; q == nil || !q.Configured() {
+		return v
+	}
+	v.Configured = true
+	panel := func(p panelDef, id string) views.ChartPanel {
+		return views.ChartPanel{
+			ID: id, Section: p.Section, Title: p.Title, Description: p.Description, Kind: p.Kind,
+			Pending: true, Height: shape.Heights[id],
+		}
+	}
+	for _, p := range dashPanels {
+		v.Panels = append(v.Panels, panel(p, p.ID))
+	}
+	v.Tabs = map[string][]views.ChartTab{}
+	for section, defs := range dashChartTabs {
+		for _, def := range defs {
+			i := slices.IndexFunc(dashPanels, func(p panelDef) bool { return p.ID == def.Panel })
+			if i < 0 {
+				continue
+			}
+			id := def.Panel
+			if len(def.Keys) > 0 {
+				id += "-" + def.Value
+			}
+			v.Tabs[section] = append(v.Tabs[section], views.ChartTab{
+				Value: def.Value, Label: def.Label, Pending: true, Panel: panel(dashPanels[i], id),
+			})
+		}
+	}
+	return v
+}
+
+// The cookie ui/static/dashboard.js keeps what it drew in, and the most a
+// height or width it names is taken to be.
+const (
+	dashShapeCookie = "clustarr_dash"
+	dashShapeMax    = 2000
+)
+
+// dashboardShape reads the cookie: "key:value" pairs separated by "|", a
+// height per frame, "statusw" the status sentence's width and "tab-<section>"
+// the open tab. Anything else, or out of range, is ignored.
+func dashboardShape(r *http.Request) views.DashboardShape {
+	out := views.DashboardShape{Heights: map[string]int{}, Tabs: map[string]string{}}
+	c, err := r.Cookie(dashShapeCookie)
+	if err != nil {
+		return out
+	}
+	frames := slices.Clone(views.DashboardChartSections)
+	for _, p := range dashPanels {
+		frames = append(frames, p.ID)
+	}
+	for _, defs := range dashChartTabs {
+		for _, def := range defs {
+			frames = append(frames, def.Panel+"-"+def.Value)
+		}
+	}
+	for pair := range strings.SplitSeq(c.Value, "|") {
+		key, value, ok := strings.Cut(pair, ":")
+		if !ok {
+			continue
+		}
+		if section, isTab := strings.CutPrefix(key, "tab-"); isTab {
+			if section == "downloads" || section == "transcodes" {
+				out.Tabs[section] = value
+			}
+			continue
+		}
+		n, err := strconv.Atoi(value)
+		if err != nil || n <= 0 || n > dashShapeMax {
+			continue
+		}
+		if key == "statusw" {
+			out.StatusWidth = n
+		} else if slices.Contains(frames, key) {
+			out.Heights[key] = n
+		}
+	}
+	return out
 }
 
 // dashboardCharts queries every panel over rg, all at once.

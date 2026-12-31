@@ -75,7 +75,7 @@ func TestAnUnchangedActivityPollIsNoContent(t *testing.T) {
 // The dashboard's summary says the same of its lists and its counts.
 func TestAnUnchangedDashboardPollIsNoContent(t *testing.T) {
 	srv := dashboardServer(t, nil)
-	body := getPage(t, srv, "/dashboard")
+	body := getPage(t, srv, "/dashboard/summary")
 	q := listFingerprints(t, body)
 	counts := regexp.MustCompile(`data-fingerprint-for="counts"\s+data-fingerprint="([^"]+)"`).FindStringSubmatch(body)
 	require.NotNil(t, counts, "the tiles carry the counts' fingerprint")

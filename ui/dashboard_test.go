@@ -65,7 +65,10 @@ func TestTheDashboardShowsWhatIsRunningPendingFailedAndSkipped(t *testing.T) {
 	})
 
 	rec := get(t, srv, "/dashboard")
-
+	require.Equal(t, http.StatusOK, rec.Code)
+	page := rec.Body.String()
+	// The rows land by the summary, which the page asks for as it loads.
+	rec = get(t, srv, "/dashboard/summary")
 	require.Equal(t, http.StatusOK, rec.Code)
 	body := rec.Body.String()
 	for _, want := range []string{
@@ -86,10 +89,12 @@ func TestTheDashboardShowsWhatIsRunningPendingFailedAndSkipped(t *testing.T) {
 	// each with one card after shadcn's interactive chart: the title, then
 	// a tab per state carrying its count, and each tab's rows in a panel;
 	// Plex's and Live TV's are charts alone, which need --metrics-url.
-	downloadsAt := strings.Index(body, `data-dashboard-section="downloads"`)
-	transcodesAt := strings.Index(body, `data-dashboard-section="transcodes"`)
-	require.True(t, downloadsAt >= 0 && transcodesAt > downloadsAt, "Downloads, then Transcodes")
-	assert.NotContains(t, body, `data-dashboard-section="plex"`)
+	require.Less(t, strings.Index(page, `data-dashboard-section="downloads"`), strings.Index(page, `data-dashboard-section="transcodes"`), "Downloads, then Transcodes")
+	require.Contains(t, page, `data-dashboard-section="downloads"`)
+	assert.NotContains(t, page, `data-dashboard-section="plex"`)
+	downloadsAt := strings.Index(body, `id="dashboard-live-downloads"`)
+	transcodesAt := strings.Index(body, `id="dashboard-live-transcodes"`)
+	require.True(t, downloadsAt >= 0 && transcodesAt > downloadsAt)
 	downloads, transcodes := body[downloadsAt:transcodesAt], body[transcodesAt:]
 	for section, tabs := range map[string]map[string]string{
 		"downloads":  {"Running": "1", "Queued": "1", "Failed": "1"},
@@ -117,10 +122,10 @@ func TestTheDashboardShowsWhatIsRunningPendingFailedAndSkipped(t *testing.T) {
 	// A row's percent sits at the right of the line under its bar.
 	assert.Regexp(t, `>why tenma( · [^<]*)?</span>\s*<span[^>]*data-percent>42%</span>`, body)
 	assert.Regexp(t, `>2.00 MiB/s · ETA 1m30s</span>\s*<span[^>]*data-percent>0%</span>`, body)
-	assert.Contains(t, body, `hx-get="/dashboard/summary"`, "the summary refreshes itself")
-	assert.Regexp(t, `<script src="/static/dashboard\.js\?v=[0-9a-f]+" defer>`, body, "the script that keeps a card's tab across refreshes")
-	assert.Contains(t, body, "Metrics are not configured", "no --metrics-url")
-	assert.Regexp(t, `<a href="/dashboard" [^>]*data-active[ >]`, body, "the sidebar marks the Dashboard")
+	assert.Contains(t, page, `hx-get="/dashboard/summary"`, "the summary refreshes itself")
+	assert.Regexp(t, `<script src="/static/dashboard\.js\?v=[0-9a-f]+" defer>`, page, "the script that keeps a card's tab across refreshes")
+	assert.Contains(t, page, "Metrics are not configured", "no --metrics-url")
+	assert.Regexp(t, `<a href="/dashboard" [^>]*data-active[ >]`, page, "the sidebar marks the Dashboard")
 }
 
 func TestTheSummaryRefreshesAlone(t *testing.T) {
@@ -173,7 +178,7 @@ func TestTheRunningListsPage(t *testing.T) {
 		return body[at : at+end]
 	}
 
-	first := list(get(t, srv, "/dashboard").Body.String())
+	first := list(get(t, srv, "/dashboard/summary").Body.String())
 	assert.Equal(t, 4, strings.Count(first, `data-transcode="run`), "four to a page")
 	assert.Contains(t, first, `class="grid gap-3" data-dashboard-page-list="transcodes-running" data-dashboard-page="1"`, "a row a line")
 	assert.Contains(t, first, `data-pager="transcodes-running"`)
@@ -188,7 +193,7 @@ func TestTheRunningListsPage(t *testing.T) {
 	past := list(get(t, srv, "/dashboard/summary?page-transcodes-running=9").Body.String())
 	assert.Contains(t, past, `data-dashboard-page="2"`, "a page past the last is the last")
 
-	one := list(get(t, dashboardServer(t, nil), "/dashboard").Body.String())
+	one := list(get(t, dashboardServer(t, nil), "/dashboard/summary").Body.String())
 	assert.Contains(t, one, `data-pager="transcodes-running"`, "a pager under every list, one page or many")
 	assert.Regexp(t, `<button[^>]*disabled[^>]*>[^<]*(<svg[\s\S]*?</svg>)?\s*<span[^>]*>Next</span>|data-dashboard-goto="2"[^>]*disabled`, one, "one page offers no second")
 }

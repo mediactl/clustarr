@@ -9,6 +9,11 @@
 // refresh never snaps a tab or a page back. A pager's link moves its list
 // to the page and asks the list poller for it at once (dashboard:page);
 // without this script the link loads the page on that page.
+//
+// The page arrives as its frame (skeletons); the pollers ask for the summary
+// and the charts as it loads. A chart is held in a <template> until its frame
+// nears the viewport, and what was drawn is kept in a cookie so the next
+// frame's skeletons are the same size (2026-12-31).
 (function () {
   "use strict";
 
@@ -50,6 +55,8 @@
     }
     var body = pageBody();
     body.querySelectorAll("[data-dashboard-tabs], [data-activity-tabs]").forEach(function (root) {
+      // A frame's tab nobody chose is not the reader's.
+      if (root.hasAttribute("data-pending-tabs")) return;
       var tab = root.querySelector('[role="tab"][aria-selected="true"]');
       if (tab) {
         var key = root.getAttribute("data-dashboard-tabs") || root.getAttribute("data-activity-tabs");
@@ -283,6 +290,20 @@
     var before = cb.beforeNodeMorphed;
     cb.chartsInstalled = true;
     cb.beforeNodeMorphed = function (from, to) {
+      if (from && from.hasAttribute && from.hasAttribute("data-dash-chart") && to && to.hasAttribute && to.hasAttribute("data-dash-chart")) {
+        var held = to.querySelector(":scope > template");
+        if (held && from.querySelector(':scope > [data-slot="chart"]')) {
+          // A drawn chart is morphed against the answer's chart, not
+          // against its template (below, the renderer's wrapper).
+          to.replaceChildren(held.content);
+        } else if (held) {
+          // Not drawn yet: the morph does not reach into a template, so
+          // the frame takes the answer's whole.
+          from.replaceChildren.apply(from, Array.prototype.slice.call(to.childNodes));
+          from.setAttribute("data-dash-chart", to.getAttribute("data-dash-chart"));
+          return false;
+        }
+      }
       if (from && from.classList && from.classList.contains("recharts-wrapper") && to && to.querySelector && from.closest('[data-slot="chart"]')) {
         // The wrapper holds what the renderer drew (the svg, the tooltip,
         // its cursor and dots, the sizes it set): none of it is the
@@ -500,6 +521,116 @@
   });
   watchTabs();
   watchRange();
+
+  // ---- Charts are drawn near the screen -------------------------------
+  //
+  // A frame holds its chart in a <template> (views.chartView): the renderer
+  // draws each chart in the document and measures every label, so only one
+  // about to be seen is put there. About a screen ahead, above and below. A
+  // frame in a tab not open has no box and is drawn when the tab opens.
+  var near = null;
+  var observed = new Set();
+
+  function draw(frame) {
+    var held = frame.querySelector(":scope > template");
+    if (!held) return;
+    frame.replaceChildren(held.content);
+    watchCharts();
+  }
+
+  function holdCharts() {
+    if (!onPage()) {
+      if (near) near.disconnect();
+      observed.clear();
+      return;
+    }
+    observed.forEach(function (frame) {
+      if (frame.isConnected) return;
+      near.unobserve(frame);
+      observed.delete(frame);
+    });
+    pageBody().querySelectorAll("[data-dash-chart]").forEach(function (frame) {
+      if (!frame.querySelector(":scope > template")) return;
+      if (!window.IntersectionObserver) return draw(frame);
+      if (!near) {
+        near = new IntersectionObserver(
+          function (entries) {
+            entries.forEach(function (entry) {
+              if (!entry.isIntersecting) return;
+              near.unobserve(entry.target);
+              observed.delete(entry.target);
+              draw(entry.target);
+            });
+          },
+          { rootMargin: window.innerHeight + "px 0px" },
+        );
+      }
+      if (observed.has(frame)) return;
+      observed.add(frame);
+      near.observe(frame);
+    });
+  }
+  ["DOMContentLoaded", "htmx:load", "htmx:afterSettle", "htmx:oobAfterSwap", "htmx:historyRestore"].forEach(function (name) {
+    document.addEventListener(name, holdCharts);
+  });
+  holdCharts();
+
+  // ---- The frame's size, for next time --------------------------------
+  //
+  // What landed is measured once it has settled and kept in a cookie the
+  // server draws the next frame's skeletons by (ui/dashboard.go,
+  // dashboardShape), so nothing moves when the data lands. Nothing but
+  // sizes and which tab is open.
+  var keeping = 0;
+
+  function keepShape() {
+    keeping = 0;
+    var tiles = document.getElementById("dashboard-tiles");
+    if (!tiles || tiles.hasAttribute("data-dashboard-pending")) return;
+    var body = pageBody();
+    var out = [];
+    var put = function (key, value) {
+      if (value > 0) out.push(key + ":" + Math.round(value));
+    };
+    var status = document.getElementById("dashboard-status");
+    if (status && status.firstChild) {
+      var range = document.createRange();
+      range.selectNodeContents(status);
+      put("statusw", range.getBoundingClientRect().width);
+      put("status", status.offsetHeight);
+    }
+    put("tiles", tiles.offsetHeight);
+    body.querySelectorAll('[data-section-card="downloads"], [data-section-card="transcodes"]').forEach(function (card) {
+      var key = card.getAttribute("data-section-card");
+      var panel = card.querySelector('[role="tabpanel"]:not([data-hidden])');
+      var tab = card.querySelector('[role="tab"][aria-selected="true"]');
+      if (panel) put("live-" + key, panel.offsetHeight);
+      if (tab) out.push("tab-" + key + ":" + tab.getAttribute("data-templ-value"));
+    });
+    body.querySelectorAll("[data-dashboard-frame]").forEach(function (el) {
+      put(el.getAttribute("data-dashboard-frame"), el.offsetHeight);
+    });
+    document.cookie = "clustarr_dash=" + out.join("|") + "; path=/dashboard; max-age=2592000; samesite=lax";
+  }
+
+  function keepSoon() {
+    if (!onPage() || keeping) return;
+    keeping = window.setTimeout(keepShape, 600);
+  }
+  document.addEventListener("htmx:oobAfterSwap", keepSoon);
+  document.addEventListener("tabs-value-change", keepSoon);
+
+  // A first summary that fails leaves the frame: the status line says so and
+  // the poller asks again (the skeletons pulse out by themselves). A later
+  // failure swaps nothing, so what is drawn stays.
+  function summaryFailed(e) {
+    var elt = e.detail && e.detail.elt;
+    var status = document.getElementById("dashboard-status");
+    if (!elt || elt.id !== "dashboard-summary-poller" || !status || !status.hasAttribute("data-dashboard-pending")) return;
+    status.textContent = "The dashboard could not be read. Trying again.";
+  }
+  document.addEventListener("htmx:responseError", summaryFailed);
+  document.addEventListener("htmx:sendError", summaryFailed);
 
   // A chart's readout is transient: a touch tap shows it and it would stay
   // up under a scroll or a press elsewhere. The renderer hides it on the

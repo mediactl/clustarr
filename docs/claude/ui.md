@@ -4232,3 +4232,53 @@ Deploy order: `status.ownerTitle` and `status.ownerThumb` are in the PlexSharing
 *Measured.* Tap to first frame of a repeat visit, baseline then new, Chromium at the phone viewport with the CPU slowed 4x, against the live library (`measure.js`). The machine was loaded by other builds (load average 18 to 35 on 12 cores), so **every frame figure is noisy**: single runs of one page range two- to six-fold, and only the item page and the Dashboard differ by more than that noise. Medians of 5: Movies 1,698 then 2,336 ms (890 to 4,111 on both sides: no conclusion), TV 1,431 then 1,215, item page 2,189 then 936. Medians of 7: Settings list 799 then 740, Dashboard 3,525 then 1,639, Activity 1,955 then 1,798. The part this change removes, the tap to the answer's arrival, was split out in the second run: Settings list 141 then 43 ms, Dashboard 876 then 20, Activity 585 then 108. The rest of each tap is the browser building the page, which a kept copy does not shorten (Movies and TV answer in tens of milliseconds, so there is little to save there). Each tap asked the network once on both sides.
 
 Proved: `TestTheWorkerAnswersATapFromItsKeptCopy` and `TestAKeptPageIsAskedForAgainAndMorphedOnlyWhenItMay` run the served `sw.js` and `pwa.js` in goja (`ui/testdata/`), each rule falsified by breaking it; in Chromium against the live library (`~/.cache/clustarr-users-mobile/work/nav-qa/swr.js`, `morph.js`, `charts.js`, `measure.js`): a changed page is shown kept then fresh with the scroll held, an open sheet or a press leaves it alone, offline raises the banner, the images and headings are the same elements after a morph, no id doubles, menus open after it and the dashboard's charts are drawn as before. **Not verified:** WebKit and the iPhone; the plex sign-in mode against a live ui (its rules are tested on the worker alone).
+
+**The Dashboard is sent as its frame, and a chart is drawn near the screen
+(2026-12-31; owner: "Send the Dashboard's shell first. The summary and charts
+already have their own endpoints; the page can render at once and load them
+after. Separately, draw only the charts on screen" -- "Approve").**
+
+- **The frame reads nothing** (`handleDashboard`, `dashboardFrame`): no data
+  service, no metrics store. The two pollers ask at `load` and then keep 10 s
+  and 60 s. Style guide §7.6 is the frame's rule: skeletons for what is not
+  known, never an empty state, a status line for a first summary that fails.
+- **Without JavaScript the Dashboard now stays a frame.** Its pager links were
+  already hidden.
+- **The sizes are the browser's memory** (cookie `clustarr_dash`, path
+  `/dashboard`): a live card's height depends on its rows, which the server
+  cannot know without the read it no longer makes. A first visit has one row's
+  height, so a card with more rows grows once.
+- **A frame's tab is not the reader's.** `data-pending-tabs` keeps
+  `dashboard.js` from sending it, so the answer opens the first tab with rows,
+  as the page did; a tab the URL names is sent.
+- **A chart is held** in `<template>` inside `[data-dash-chart]` until it is
+  within a screen of the viewport. The morph does not reach into a template, so
+  `dashboard.js` hands the answer's chart to the morph for a drawn frame and
+  takes the answer's nodes whole for a held one. A tab not open has no box, so
+  its chart is drawn when it opens.
+- **A skeleton that is replaced by rows carries an id**, else idiomorph turns it
+  into a row and the browser counts a layout shift (0.04 to 0.06, measured).
+- **The vendored tab panel is flex-1**, which overrides a height: a frame's
+  panel is `flex:none`.
+- **Measured** against the live library, Chromium, a 402 px installed app, CPU
+  slowed 4 times, medians of 5, on a machine shared with builds (load 25-35):
+
+  | | before | after |
+  | --- | --- | --- |
+  | `/dashboard` first byte (10 runs) | 470 ms | 2.4 ms |
+  | page bytes | 250,274 | 166,646 |
+  | tap from Settings: page drawn | 2,293 ms | 698 ms |
+  | tap: summary landed | 2,293 ms | 2,000 ms |
+  | tap: first chart landed | 2,293 ms | 1,618 ms |
+  | load: script / layouts | 1,224 ms / 1,847 | 784 ms / 628 |
+  | load, then every chart scrolled past: script / layouts | 1,249 ms / 1,847 | 2,872 ms / 3,278 |
+
+  The last row is the renderer's entrance animation, which measures every label
+  at every frame: a chart drawn alone runs more frames than six drawn at once.
+  With Reduce Motion (no animation) the same run is 1,479 ms / 638 against
+  1,270 ms / 632. Layout shift with the data landing, at 402, 834 and
+  1600 wide: 0.0004 at most on a returning visit (the tab strip, when a count
+  has more digits than its skeleton); 0.006 at most on a first visit, when a
+  live card with more rows than the default grows (more rows, more shift).
+  The landed page's 33 boxes are the same as before at all three widths. Not measured on the iPhone; in
+  WebKitGTK the frame lands and a scroll draws the held charts.

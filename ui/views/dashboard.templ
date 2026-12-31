@@ -31,6 +31,7 @@ import (
 	"github.com/mediactl/clustarr/ui/components/pagination"
 	"github.com/mediactl/clustarr/ui/components/progress"
 	"github.com/mediactl/clustarr/ui/components/separator"
+	"github.com/mediactl/clustarr/ui/components/skeleton"
 	"github.com/mediactl/clustarr/ui/components/tabs"
 	"github.com/mediactl/clustarr/ui/components/togglegroup"
 	"github.com/mediactl/clustarr/ui/components/utils"
@@ -38,7 +39,9 @@ import (
 
 // DashboardView is the dashboard, the ui's home page (2026-10-22): what is
 // running, waiting, failed and skipped now, from the data service, and charts
-// of clustarr's and Plex's metrics, from the metrics store.
+// of clustarr's and Plex's metrics, from the metrics store. The page itself
+// is the frame alone (both views Pending, 2026-12-31): it reads neither, and
+// its two pollers ask for them as it loads.
 type DashboardView struct {
 	Summary DashboardSummaryView
 	Charts  DashboardChartsView
@@ -61,6 +64,48 @@ type DashboardSummaryView struct {
 	// sentence's whole input, carried by the tiles as data-fingerprint
 	// (ui/fingerprint.go).
 	Counts string
+	// Pending is the page's frame, drawn before anything was read: skeletons
+	// where the counts and rows will land. Asked are the sections whose tab
+	// the URL names; Shape is what this browser last saw the page as.
+	Pending bool
+	Asked   map[string]bool
+	Shape   DashboardShape
+}
+
+// DashboardShape is what a browser last drew of the dashboard, so the frame's
+// skeletons are as tall as what lands in them (ui/static/dashboard.js keeps
+// it in a cookie): heights in CSS px by frame ("status", "tiles",
+// "live-<section>", a chart's panel id for one that drew no chart), the
+// status sentence's width, and each live card's open tab.
+type DashboardShape struct {
+	Heights     map[string]int
+	StatusWidth int
+	Tabs        map[string]string
+}
+
+// DashboardLiveHeight is a live card's skeleton body before this browser has
+// seen one: a row of one line and its second, and the card's foot.
+const DashboardLiveHeight = 76
+
+// DashboardChartSections are the frames' keys a shape may name besides the
+// chart panels.
+var DashboardChartSections = []string{"status", "tiles", "live-downloads", "live-transcodes"}
+
+// heightStyle is a remembered height as a style, "" for none.
+func heightStyle(prop string, px int) string {
+	if px <= 0 {
+		return ""
+	}
+	return prop + ":" + strconv.Itoa(px) + "px"
+}
+
+// frameStyle is a frame's remembered height as attributes: its height, or its
+// least height for a frame that only must not be shorter.
+func frameStyle(a templ.Attributes, prop string, px int) templ.Attributes {
+	if s := heightStyle(prop, px); s != "" {
+		a["style"] = s
+	}
+	return a
 }
 
 // ListPage is the page a paged list shows, from 1, of Pages.
@@ -85,6 +130,10 @@ type DashboardChartsView struct {
 	// card shows, by section, as the request reports it.
 	Tabs     map[string][]ChartTab
 	Selected map[string]string
+	// Pending is the page's frame: the cards and their frames, no data yet.
+	// Heights are the chart frames' remembered heights (DashboardShape).
+	Pending bool
+	Heights map[string]int
 }
 
 // ChartPanel is one chart: its series' config, one datum per sample time
@@ -105,6 +154,9 @@ type ChartPanel struct {
 	Keys        []string
 	Data        []chart.Datum
 	Err         string
+	// Pending draws a skeleton frame, Height tall (0: the chart's own).
+	Pending bool
+	Height  int
 }
 
 // ChartTab is one tab of a section's chart card: a chart, or one series of
@@ -114,6 +166,8 @@ type ChartTab struct {
 	Value, Label   string
 	Figure, Swatch string
 	Panel          ChartPanel
+	// Pending draws the figure as a skeleton.
+	Pending bool
 }
 
 // The dashboard's refresh periods.
@@ -185,7 +239,7 @@ templ Dashboard(v DashboardView) {
 			}
 		</div>
 		@dashboardTiles(v.Summary, false)
-		<div id="dashboard-summary-poller" data-list-poller hidden hx-get="/dashboard/summary" hx-trigger={ pollTrigger(SummaryRefresh) + ", dashboard:page" } hx-swap="none"></div>
+		<div id="dashboard-summary-poller" data-list-poller hidden hx-get="/dashboard/summary" hx-trigger={ "load, " + pollTrigger(SummaryRefresh) + ", dashboard:page" } hx-swap="none"></div>
 		if v.Charts.Configured {
 			@chartsPoller(v.Charts, false)
 		}
@@ -250,36 +304,101 @@ templ liveGroup(key string, v DashboardSummaryView, oob bool) {
 // downloadsLive is the Downloads section's card: a tab per state of a
 // grab, its count the tab's overview, its rows the tab's content.
 templ downloadsLive(v DashboardSummaryView) {
+	if v.Pending {
+		@pendingLive(v, "downloads", "Downloads", "Grabs by state", "/activity/downloads", downloadTabs)
+	} else {
+		@downloadsCard(v)
+	}
+}
+
+// pendingTab is one tab of a live card: its frame's and the card's.
+type pendingTab struct{ Value, Label, Color string }
+
+var downloadTabs = []pendingTab{
+	{"running", "Running", "bg-sky-500"}, {"queued", "Queued", "bg-blue-700"}, {"failed", "Failed", "bg-red-500"},
+}
+
+var transcodeTabs = []pendingTab{
+	{"running", "Running", "bg-sky-500"}, {"pending", "Pending", "bg-blue-700"},
+	{"failed", "Failed", "bg-red-500"}, {"skipped", "Skipped", "bg-amber-500"},
+}
+
+// pendingLive is a live card before its rows were read: the card, its tabs
+// with skeletons for their counts, and a skeleton where the open tab's rows
+// will be, as tall as this browser last saw them. Each list keeps the page the
+// URL asks (dashboard.js sends it). The tabs are inert, and a tab the URL did
+// not name is not reported (data-pending-tabs): the answer opens the first
+// with rows.
+templ pendingLive(v DashboardSummaryView, key, title, description, href string, tabs []pendingTab) {
+	{{
+		list := make([]statTab, 0, len(tabs))
+		height := v.Shape.Heights["live-"+key]
+		if height <= 0 {
+			height = DashboardLiveHeight
+		}
+		for _, t := range tabs {
+			id := key + "-" + t.Value
+			list = append(list, statTab{Value: t.Value, Label: t.Label, Color: t.Color, Pending: true,
+				Height: height, Body: pendingRows(id, v.Pages[id].Page)})
+		}
+		asked := v.Tabs[key]
+		if !v.Asked[key] {
+			asked = v.Shape.Tabs[key]
+		}
+	}}
+	@sectionCard(key, title, description, href, list, selectedTab(list, asked), v.Asked[key])
+}
+
+// pendingRows is a tab's skeleton.
+templ pendingRows(list string, page int) {
+	<div class="h-full" data-dashboard-page-list={ list } data-dashboard-page={ strconv.Itoa(max(page, 1)) }>
+		// The id keeps the morph from turning the skeleton into a row, which
+		// would count as one moving.
+		@skeleton.Skeleton(skeleton.Props{ID: "dashboard-skeleton-" + list, Class: "h-full w-full", Attributes: templ.Attributes{"data-dashboard-skeleton": true, "aria-hidden": "true"}})
+	</div>
+}
+
+// downloadsCard is downloadsLive with its rows.
+templ downloadsCard(v DashboardSummaryView) {
 	{{ d := v.Summary.Downloads }}
 	{{
 		tabList := []statTab{
-			{Value: "running", Label: "Running", Color: "bg-sky-500", N: d.Active.Total,
+			{Value: downloadTabs[0].Value, Label: downloadTabs[0].Label, Color: downloadTabs[0].Color, N: d.Active.Total,
 				Body: downloadRows("downloads-running", v.Active, v.Pages["downloads-running"], "Nothing is downloading.")},
-			{Value: "queued", Label: "Queued", Color: "bg-blue-700", N: d.Pending.Total,
+			{Value: downloadTabs[1].Value, Label: downloadTabs[1].Label, Color: downloadTabs[1].Color, N: d.Pending.Total,
 				Body: downloadRows("downloads-queued", rowViews(d.Pending.Rows), v.Pages["downloads-queued"], "Nothing is waiting.")},
-			{Value: "failed", Label: "Failed", Color: "bg-red-500", N: d.Failed.Total,
+			{Value: downloadTabs[2].Value, Label: downloadTabs[2].Label, Color: downloadTabs[2].Color, N: d.Failed.Total,
 				Body: downloadRows("downloads-failed", rowViews(d.Failed.Rows), v.Pages["downloads-failed"], "Nothing has failed.")},
 		}
 	}}
-	@sectionCard("downloads", "Downloads", "Grabs by state", "/activity/downloads", tabList, selectedTab(tabList, v.Tabs["downloads"]))
+	@sectionCard("downloads", "Downloads", "Grabs by state", "/activity/downloads", tabList, selectedTab(tabList, v.Tabs["downloads"]), true)
 }
 
 // transcodesLive is the Transcodes section's card, as downloadsLive.
 templ transcodesLive(v DashboardSummaryView) {
+	if v.Pending {
+		@pendingLive(v, "transcodes", "Transcodes", "Transcodes by state", "/activity/transcodes", transcodeTabs)
+	} else {
+		@transcodesCard(v)
+	}
+}
+
+// transcodesCard is transcodesLive with its rows.
+templ transcodesCard(v DashboardSummaryView) {
 	{{ t := v.Summary.Transcodes }}
 	{{
 		tabList := []statTab{
-			{Value: "running", Label: "Running", Color: "bg-sky-500", N: t.Running.Total,
+			{Value: transcodeTabs[0].Value, Label: transcodeTabs[0].Label, Color: transcodeTabs[0].Color, N: t.Running.Total,
 				Body: transcodeRows("transcodes-running", t.Running.Rows, v.Pages["transcodes-running"], "Nothing is transcoding.")},
-			{Value: "pending", Label: "Pending", Color: "bg-blue-700", N: t.Pending.Total,
+			{Value: transcodeTabs[1].Value, Label: transcodeTabs[1].Label, Color: transcodeTabs[1].Color, N: t.Pending.Total,
 				Body: transcodeRows("transcodes-pending", t.Pending.Rows, v.Pages["transcodes-pending"], "Nothing is waiting.")},
-			{Value: "failed", Label: "Failed", Color: "bg-red-500", N: t.Failed.Total,
+			{Value: transcodeTabs[2].Value, Label: transcodeTabs[2].Label, Color: transcodeTabs[2].Color, N: t.Failed.Total,
 				Body: transcodeRows("transcodes-failed", t.Failed.Rows, v.Pages["transcodes-failed"], "Nothing has failed.")},
-			{Value: "skipped", Label: "Skipped", Color: "bg-amber-500", N: t.Skipped.Total,
+			{Value: transcodeTabs[3].Value, Label: transcodeTabs[3].Label, Color: transcodeTabs[3].Color, N: t.Skipped.Total,
 				Body: transcodeRows("transcodes-skipped", t.Skipped.Rows, v.Pages["transcodes-skipped"], "No transcode was skipped.")},
 		}
 	}}
-	@sectionCard("transcodes", "Transcodes", "Transcodes by state", "/activity/transcodes", tabList, selectedTab(tabList, v.Tabs["transcodes"]))
+	@sectionCard("transcodes", "Transcodes", "Transcodes by state", "/activity/transcodes", tabList, selectedTab(tabList, v.Tabs["transcodes"]), true)
 }
 
 // statTab is one tab of a section card, as shadcn's interactive chart
@@ -293,6 +412,9 @@ type statTab struct {
 	// Tailwind class, is empty.
 	Figure, Swatch string
 	Body           templ.Component
+	// Pending draws the figure as a skeleton and gives the content Height px.
+	Pending bool
+	Height  int
 }
 
 // figure is the tab's overview: its Figure, else its count.
@@ -351,9 +473,11 @@ const sectionCardSpan = "col-span-full"
 // (ui/components/tabs); the pollers tell the server which tab each card
 // shows, so a refresh keeps it open. A section has two: its lists, and its
 // charts (chartCard). href links the title, when there is one.
-templ sectionCard(key, title, description, href string, tabList []statTab, selected string) {
+// reported is false for a card's frame whose open tab nobody chose, which
+// dashboard.js then does not send.
+templ sectionCard(key, title, description, href string, tabList []statTab, selected string, reported bool) {
 	@card.Card(card.Props{Class: sectionCardSpan + " gap-0 py-0", Attributes: templ.Attributes{"data-section-card": key}}) {
-		@tabs.Tabs(tabs.Props{ID: "dashboard-tabs-" + key, DefaultValue: selected, Class: "@container gap-0", Attributes: templ.Attributes{"data-dashboard-tabs": key}}) {
+		@tabs.Tabs(tabs.Props{ID: "dashboard-tabs-" + key, DefaultValue: selected, Class: "@container gap-0", Attributes: cardTabsAttrs(key, tabList, reported)}) {
 			<div class="flex flex-col gap-3 px-(--card-spacing) pt-(--card-spacing) pb-3">
 				<div class="flex items-baseline justify-between gap-3">
 					<h2 class="truncate text-headline text-label-1" title={ description }>{ title }</h2>
@@ -361,22 +485,55 @@ templ sectionCard(key, title, description, href string, tabList []statTab, selec
 						<a href={ templ.SafeURL(href) } data-see-all class="shrink-0 text-subheadline font-medium text-tint hover:opacity-80">See All</a>
 					}
 				</div>
-				@tabs.List(tabs.ListProps{Class: "scroll-fade-x self-start"}) {
+				@tabs.List(tabs.ListProps{Class: "scroll-fade-x self-start", Attributes: tabListAttrs(tabList)}) {
 					for _, t := range tabList {
 						@tabs.Trigger(tabs.TriggerProps{Value: t.Value, Class: "gap-1.5", Attributes: tabAttrs("dashboard-tabs-"+key, t, selected)}) {
 							<span>{ t.Label }</span>
-							<span data-count-text class={ "font-medium tabular-nums " + tabCountTone(t) }>{ t.figure() }</span>
+							<span data-count-text class={ "font-medium tabular-nums " + tabCountTone(t) }>
+								if t.Pending {
+									@skeletonText("w-2.5", "")
+								} else {
+									{ t.figure() }
+								}
+							</span>
 						}
 					}
 				}
 			</div>
 			for _, t := range tabList {
-				@tabs.Content(tabs.ContentProps{Value: t.Value, Class: "px-(--card-spacing) pb-(--card-spacing)", Attributes: templ.Attributes{"data-list": key + "-" + t.Value}}) {
+				@tabs.Content(tabs.ContentProps{Value: t.Value, Class: "px-(--card-spacing) pb-(--card-spacing)", Attributes: panelAttrs(key+"-"+t.Value, t.Height)}) {
 					@t.Body
 				}
 			}
 		}
 	}
+}
+
+// panelAttrs name a tab's panel and, for a frame's, hold it height tall: the
+// vendored panel is flex-1, which a height alone does not override.
+func panelAttrs(list string, height int) templ.Attributes {
+	a := templ.Attributes{"data-list": list}
+	if height > 0 {
+		a["style"] = "flex:none;" + heightStyle("height", height)
+	}
+	return a
+}
+
+// cardTabsAttrs name a card's tabs for dashboard.js.
+func cardTabsAttrs(key string, list []statTab, reported bool) templ.Attributes {
+	a := templ.Attributes{"data-dashboard-tabs": key}
+	if !reported {
+		a["data-pending-tabs"] = true
+	}
+	return a
+}
+
+// tabListAttrs hold a frame's tabs inert: there is nothing behind them yet.
+func tabListAttrs(list []statTab) templ.Attributes {
+	if len(list) > 0 && list[0].Pending {
+		return templ.Attributes{"inert": true}
+	}
+	return nil
 }
 
 // tabAttrs are a stat tab's attributes: its name and figure for the
@@ -386,7 +543,10 @@ templ sectionCard(key, title, description, href string, tabList []statTab, selec
 // the document, so every tab names its own (R3-content-B5, lens-input-11;
 // dashboard.js keeps it after a tab is chosen).
 func tabAttrs(tabsID string, t statTab, selected string) templ.Attributes {
-	a := templ.Attributes{"data-stat": t.Label, "data-count": t.figure()}
+	a := templ.Attributes{"data-stat": t.Label}
+	if !t.Pending {
+		a["data-count"] = t.figure()
+	}
 	if t.Value != selected {
 		a["aria-controls"] = tabsID + "-panel-" + t.Value
 	}
@@ -409,10 +569,32 @@ templ dashboardStatus(v DashboardSummaryView, oob bool) {
 		id="dashboard-status"
 		data-page-subtitle
 		class="text-subheadline text-label-2"
+		if v.Pending {
+			data-dashboard-pending
+			aria-busy="true"
+			{ frameStyle(templ.Attributes{}, "min-height", v.Shape.Heights["status"])... }
+		}
 		if oob {
 			hx-swap-oob="morph"
 		}
-	>{ statusSentence(v.Summary) }</p>
+	>
+		if v.Pending {
+			@skeletonText("w-44", heightStyle("width", v.Shape.StatusWidth))
+			<span class="sr-only">Loading</span>
+		} else {
+			{ statusSentence(v.Summary) }
+		}
+	</p>
+}
+
+// skeletonText is a skeleton standing for a line of text, inline: as tall as
+// the line it stands in, so what lands moves nothing. The vendored Skeleton
+// is a div, which a paragraph cannot hold; this is its span, in its classes.
+templ skeletonText(class, style string) {
+	<span aria-hidden="true" class={ "relative inline-block max-w-full align-top " + class } style={ templ.SafeCSS(style) }>
+		<span class="invisible">0</span>
+		<span data-slot="skeleton" data-dashboard-skeleton class="bg-muted rounded-md animate-pulse absolute inset-x-0 inset-y-[0.15em]"></span>
+	</span>
 }
 
 func statusSentence(d ActivitySummary) string {
@@ -460,8 +642,14 @@ templ dashboardTiles(v DashboardSummaryView, oob bool) {
 	<div
 		id="dashboard-tiles"
 		data-dashboard-tiles
-		data-fingerprint-for="counts"
-		data-fingerprint={ v.Counts }
+		if v.Pending {
+			data-dashboard-pending
+			aria-busy="true"
+			{ frameStyle(templ.Attributes{}, "min-height", v.Shape.Heights["tiles"])... }
+		} else {
+			data-fingerprint-for="counts"
+			data-fingerprint={ v.Counts }
+		}
 		class="mb-(--section-gap) grid grid-cols-2 gap-3 @max-[calc(19rem+0.75rem)]/page:grid-cols-1 @4xl/page:grid-cols-4"
 		if oob {
 			hx-swap-oob="morph"
@@ -475,12 +663,22 @@ templ dashboardTiles(v DashboardSummaryView, oob bool) {
 					</span>
 					{ t.Label }
 				</span>
-				<span class="font-rounded text-title-1 text-label-1 tabular-nums">{ thousands(t.N) }</span>
+				<span class="font-rounded text-title-1 text-label-1 tabular-nums">
+					if v.Pending {
+						@skeletonText("w-12", "")
+					} else {
+						{ thousands(t.N) }
+					}
+				</span>
 				<span class="text-footnote text-label-2">
-					{ t.Detail }
-					if t.Failed > 0 {
-						<span aria-hidden="true"> · </span>
-						<span class="text-red-300">{ thousands(t.Failed) } failed</span>
+					if v.Pending {
+						@skeletonText("w-24", "")
+					} else {
+						{ t.Detail }
+						if t.Failed > 0 {
+							<span aria-hidden="true"> · </span>
+							<span class="text-red-300">{ thousands(t.Failed) } failed</span>
+						}
 					}
 				</span>
 			</a>
@@ -916,7 +1114,9 @@ templ chartsGroup(key string, v DashboardChartsView, oob bool) {
 // behind tabs, each tab a chart's or a series' figure over the range.
 templ chartCard(key string, v DashboardChartsView) {
 	{{ list := chartStatTabs(v.Tabs[key], chartCardTitles[key]+", "+rangeLabel(v.Range)) }}
-	@sectionCard(key+"-charts", chartCardTitles[key], "Over "+rangeLabel(v.Range), "", list, selectedTab(list, v.Selected[key]))
+	// A frame's chart tabs are reported: the first is open, as it is in the
+	// answer, and they hold no press while inert.
+	@sectionCard(key+"-charts", chartCardTitles[key], "Over "+rangeLabel(v.Range), "", list, selectedTab(list, v.Selected[key]), true)
 }
 
 // chartCardTitles title the chart cards.
@@ -941,7 +1141,7 @@ func rangeLabel(r string) string {
 func chartStatTabs(list []ChartTab, label string) []statTab {
 	out := make([]statTab, 0, len(list))
 	for _, t := range list {
-		out = append(out, statTab{Value: t.Value, Label: t.Label, Figure: t.Figure, Swatch: t.Swatch, Body: chartView(t.Panel, "h-[250px]", label)})
+		out = append(out, statTab{Value: t.Value, Label: t.Label, Figure: t.Figure, Swatch: t.Swatch, Pending: t.Pending, Body: chartView(t.Panel, "h-[250px]", label)})
 	}
 	return out
 }
@@ -964,13 +1164,38 @@ templ chartPanel(p ChartPanel, rng string) {
 }
 
 // chartView is a panel's chart, height tall, or why it has none.
+//
+// The chart is held: it stands inside a <template> in a frame of its size,
+// with a skeleton, until the frame nears the viewport (ui/static/dashboard.js),
+// because the renderer draws every chart it finds in the document and measures
+// every label of each (2026-12-31).
 templ chartView(p ChartPanel, height, label string) {
-	if p.Err != "" {
-		<p class="text-sm text-destructive">{ p.Err }</p>
+	if p.Pending {
+		<div data-dash-chart-pending class={ "w-full " + height } style={ templ.SafeCSS(heightStyle("height", p.Height)) }>
+			@chartSkeleton()
+		</div>
+	} else if p.Err != "" {
+		<p data-dashboard-frame={ p.ID } class="text-sm text-destructive">{ p.Err }</p>
 	} else if len(p.Data) == 0 {
-		<p class="text-sm text-muted-foreground">No data in this range.</p>
+		<p data-dashboard-frame={ p.ID } class="text-sm text-muted-foreground">No data in this range.</p>
 	} else {
-		@chart.Container(chart.ContainerProps{ID: "dash-" + p.ID, Config: p.Config, Class: "aspect-auto w-full " + height, Attributes: templ.Attributes{"role": "img", "aria-label": label}}) {
+		<div data-dash-chart={ p.ID } class={ "w-full " + height }>
+			@chartSkeleton()
+			<template>
+				@drawnChart(p, height, label)
+			</template>
+		</div>
+	}
+}
+
+// chartSkeleton fills a chart's frame until the chart is in it.
+templ chartSkeleton() {
+	@skeleton.Skeleton(skeleton.Props{Class: "h-full w-full", Attributes: templ.Attributes{"data-dashboard-skeleton": true, "aria-hidden": "true"}})
+}
+
+// drawnChart is the chart itself, as the renderer finds it.
+templ drawnChart(p ChartPanel, height, label string) {
+	@chart.Container(chart.ContainerProps{ID: "dash-" + p.ID, Config: p.Config, Class: "aspect-auto w-full " + height, Attributes: templ.Attributes{"role": "img", "aria-label": label}}) {
 			switch p.Kind {
 				case "bar":
 					@chart.BarChart(chart.BarChartProps{Data: p.Data, AccessibilityLayer: true}) {
@@ -1007,7 +1232,6 @@ templ chartView(p ChartPanel, height, label string) {
 					}
 			}
 		}
-	}
 }
 
 // yAxis is a panel's y axis: a count panel's ticked by countAxis, any

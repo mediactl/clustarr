@@ -8569,6 +8569,17 @@ a:not([data-slot], .glass, [class*="rounded"], [data-tabbar] a, [data-toptabs] a
 [data-tile] > span:first-child > [data-icon-tile] {
   flex-shrink: 0;
 }
+/* The Dashboard's frame (2026-12-31): its skeletons are the app's Skeleton,
+   pulsing at most as long as an artwork's (a wait nothing ends goes still)
+   and still under Reduce Motion. */
+[data-dashboard-skeleton] {
+  animation-iteration-count: var(--art-pulse-runs, 15);
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-dashboard-skeleton] {
+    animation: none;
+  }
+}
 [data-icon-tile="blue"] {
   background: var(--blue);
 }
