@@ -2285,9 +2285,34 @@ Built, and proven on a throwaway kind cluster; not deployed.
 **A rotated password is followed with no restart (2026-12-30; owner: "How
 would I set up clustarr to properly reload on changes to a generated external
 secrets password?", then of the three ways offered, "Implement this option:
-Read the password at each connection (no restart)").** Built, not rolled;
-the processes are proven against a real Postgres and the cluster's half on
-kind, each alone (below).
+Read the password at each connection (no restart)").** Built, and on talos
+since Helm revision 906 (2026-12-31 00:51Z; "Rolled", next). The processes
+are proven against a real Postgres and the cluster's half on kind, each
+alone (below): no clustarr process has been through a rotation in a cluster.
+
+- **Rolled (Helm revision 906; owner, 2026-12-30: "Commit + push then
+  deploy").** One roll of both mains, after the five sessions sharing talos
+  answered that they held nothing. Chart 0.6.41 is the published 0.6.40 with
+  what 208cd3603 and this change altered under `charts/clustarr`, merged
+  three ways, on cluster-plex chart 0.6.20; the `postgres.cluster.parameters`
+  defaults, the 768Mi request and the newer `manager.plexUsers` shape stay
+  out of it as before. `image.clustarr`, `ui`, `native` and `livetv` are
+  `sha-e899a42` and cluster-plex is `95a7e7d`; no CRD differed. The render
+  against 0.6.40 on the live values changed the images, the address file's
+  variable, volume and mount on the manager, the catalog, events, import,
+  metadata and index agents and the executor, the password file on the Plex
+  pods, the executor's reference (required) and the declaring manager's
+  (optional), which is 208cd3603's half the chart had not carried, and the
+  version labels; the declaration is the same, so no Cluster was touched.
+  Every pod of the release restarted once, in under five minutes; the
+  databases, NATS, SeaweedFS and the transcode pools did not. After it: no
+  ERROR from the manager, library sessions opened after the roll by the
+  manager, the catalog, events, metadata and index agents and the executor
+  (the import agent stood at no replicas), and three Plex pods with no
+  refused connection, no health check missed and no error from the shim.
+  **Not seen on talos: a rotation.** No Secret there is rotated, and a
+  `refreshInterval` on the declaration's ExternalSecrets, the owner's to
+  set, would lock the filers out ("What does not follow", below).
 
 - **What was wrong.** Every process read its database's address once, from a
   variable a `secretKeyRef` filled when the container started, and a pool
@@ -2331,14 +2356,19 @@ kind, each alone (below).
   with the settings of the last one that worked. No log line or error of
   any of it quotes an address. The loop is a row of the ticker guard.
 - **What does not follow.** The SeaweedFS filers (`WEED_POSTGRES2_PASSWORD`)
-  and Plex (cluster-plex, its own password and its `CLUSTARR_LIBRARY_DSN`)
-  read the environment once. `postgres.cnpg.externalSecrets.spec` is one spec
+  read the environment once, and so does cluster-plex for its
+  `CLUSTARR_LIBRARY_DSN`. Plex's own password is followed since cluster-plex
+  `95a7e7d` (below). `postgres.cnpg.externalSecrets.spec` is one spec
   for every ExternalSecret of a declaration, the filers' among them, so a
   `refreshInterval` there locks the filers out; the chart's values and README
   say so. Open, the owner's: a way to rotate some of a declaration's Secrets
-  and not others. Plex following its own password is the owner's next ask
-  (2026-12-30: "Do this", of the shim reading the password's file), built in
-  cluster-plex and plex-postgresql and no part of this change.
+  and not others. Plex following its own password was the owner's next ask
+  (2026-12-30: "Do this", of the shim reading the password's file): built in
+  cluster-plex (1cca649) and plex-postgresql (v1.3.17-clusterplex.64), no
+  part of this change and rolled with it. What a late file costs a Plex pod
+  that is opening connections is in cluster-plex's `docs/configuration.md`,
+  "A rotated password": past 30 s Plex is restarted in place, past 90 s the
+  container.
 - **Guards.** `TestAPoolFollowsARotatedPasswordWithNoRestart` and
   `TestAnAddressRefusedForGoodCostsTheWaitOnce` (`pkg/postgres`, a real
   server, both orders, a fixed pool as the control),
