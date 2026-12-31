@@ -86,8 +86,9 @@ func NewHandler(recordedDir string, logger *slog.Logger) http.Handler {
 	// recordedDir: the stub, not the tmdb client's tests, needs it.
 	mux.HandleFunc("GET /movie/"+ProbeMovieID, serveBytes(movie603))
 	mux.HandleFunc("GET /movie/900101", serveBytes(movie900101))
-	// The recommender's families (family.go); any other id is unrecorded.
-	mux.HandleFunc("GET /movie/{id}", serveFamily(notFound(logger)))
+	// The recommender's families (family.go) and the engine's movies
+	// (crowd.go); any other id is unrecorded.
+	mux.HandleFunc("GET /movie/{id}", serveFamily(serveCrowd(notFound(logger))))
 	mux.HandleFunc("/", notFound(logger))
 	return mux
 }

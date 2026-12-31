@@ -150,3 +150,31 @@ func TestAFamilysFirstMovieListsItsLastTwoBesideIt(t *testing.T) {
 	}
 	assert.Empty(t, tmdbstub.FamilyListed(tmdbstub.FamilyLast+1))
 }
+
+// The engine's movies decode through the real client with the votes, rating
+// and year the end-to-end scenarios count on.
+func TestACrowdMovieDecodesWithItsVotesAndYear(t *testing.T) {
+	c, err := tmdb.New("e2e-fixture-key", nil, newStub(t), metadata.NewLimiter(rate.Inf, 1))
+	require.NoError(t, err)
+	get := func(id int64) *metadata.Movie {
+		m, err := c.Movie(context.Background(), strconv.FormatInt(id, 10), "")
+		require.NoError(t, err, id)
+		require.Equal(t, tmdbstub.CrowdTitle(id), m.Title)
+		require.EqualValues(t, tmdbstub.CrowdYear(id), m.Year)
+		return m
+	}
+	votes := func(m *metadata.Movie) (int, int) {
+		require.Contains(t, m.Ratings, "tmdb")
+		return int(m.Ratings["tmdb"].ValueCentis), int(m.Ratings["tmdb"].Votes)
+	}
+	for id, want := range map[int64][2]int{
+		tmdbstub.CrowdPoor: {590, 5000}, tmdbstub.CrowdUnvoted: {950, 40}, tmdbstub.CrowdGood: {800, 5000},
+		tmdbstub.CrowdNewer: {700, 3},
+	} {
+		value, n := votes(get(id))
+		assert.Equal(t, want, [2]int{value, n}, id)
+	}
+	assert.Equal(t, tmdbstub.CrowdNewerYear, tmdbstub.CrowdYear(tmdbstub.CrowdNewer))
+	assert.Contains(t, get(tmdbstub.CrowdNewer).Keywords, "space station")
+	assert.NotContains(t, get(tmdbstub.CrowdGood).Keywords, "space station")
+}
