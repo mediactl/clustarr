@@ -2679,11 +2679,18 @@ the holds.
 llama-cpp server as specified"; ADR-0036; design §14, which is its as-built
 record and the list of what is not verified).** Built and proven on kind;
 **on talos since 2026-12-31, asleep** (owner: "Roll now"; Helm revision
-916, chart 0.6.42, `sha-aa90db0`): the Model `qwen4-35b-a3b` exists with no
-pod and no weights downloaded, made with `kubectl` and not in
-cluster-bootstrap, whose re-apply would reset the mode set in the ui. Never
-woken there: nothing has run on the T4, and the recommender still asks
-llama-swap. The Live TV executor stayed at `sha-e899a42`. A Model's pod runs
+916, chart 0.6.42, `sha-aa90db0`): the Model `qwen4-35b-a3b`, made with
+`kubectl` and not in cluster-bootstrap, whose re-apply would reset the mode
+set in the ui. Its weights (29.8 GiB) are on its claim. **Woken once on the
+T4, 14:32 to 14:50Z, and measured against llama-swap** on the same requests,
+one run each: 38 tokens a second (llama-swap 40.6), a 6,203-token prompt with
+a tool call in 12.8 s (13.1) with the same call, 14.3 GB of the card (14.4,
+so the two never fit together). **Found: a wake was Ready in 12.7 s and its
+first request took over 50 s**, the host-memory weights being mapped and read
+from the disk then. `lazyLoad: Off` now loads with the file not mapped
+(`TestLazyOffLeavesNoWeightsInTheFile`); that is in no image on talos and not
+measured there. The recommender still asks llama-swap. A streamed answer is
+one event by design. The Live TV executor stayed at `sha-e899a42`. A Model's pod runs
 `cmd/model`, the seventh binary: clustarr's own server over llama.cpp,
 called through `github.com/hybridgroup/yzma` with no cgo
 (`pkg/inference/{engine,embed,llama,chat,grammar,hub,server}`), in an image of

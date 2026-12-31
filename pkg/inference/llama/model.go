@@ -71,8 +71,9 @@ type Options struct {
 	// (llama.cpp's --override-tensor <pattern>=CPU).
 	CPUTensors []string
 	// Lazy is how tensors an architecture marks for it are read: "off"
-	// reads them whole at load, "on" reads their rows on demand, "auto" is
-	// on for those over 4 GiB. Empty is llama.cpp's default.
+	// reads them, and every other tensor, whole at load with the file not
+	// mapped; "on" reads their rows on demand, "auto" is on for those over
+	// 4 GiB. Empty is llama.cpp's default.
 	Lazy string
 
 	// Log receives llama.cpp's own log lines; nil drops them.
@@ -159,7 +160,10 @@ func Load(o Options) (*Model, error) {
 	switch o.Lazy {
 	case "":
 	case "off":
-		mp.LazyMode = yzma.LazyModeOff
+		// Without the file mapped: a mapped tensor kept in host memory is
+		// read from the disk by the first request that touches it, after
+		// the model said it was ready (over 50 s for Qwen4-35B-A3B).
+		mp.LazyMode, mp.LoadMode = yzma.LazyModeOff, yzma.LoadModeNone
 	case "auto":
 		mp.LazyMode = yzma.LazyModeAuto
 	case "on":

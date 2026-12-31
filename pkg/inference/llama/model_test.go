@@ -20,6 +20,8 @@ package llama_test
 import (
 	"context"
 	"os"
+	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 
@@ -111,6 +113,29 @@ func TestALoadedModelDescribesItself(t *testing.T) {
 	for _, l := range logLines {
 		assert.NotContains(t, l, "\n", "a line at a time")
 	}
+}
+
+// "off" has read every weight when the load returns. A file left mapped has
+// not: its first request waits on the disk for the tensors in host memory.
+func TestLazyOffLeavesNoWeightsInTheFile(t *testing.T) {
+	model(t)
+	// Its own copy: the model the other tests share keeps the file mapped.
+	weights, err := os.ReadFile(os.Getenv("CLUSTARR_LLAMA_TEST_MODEL"))
+	require.NoError(t, err)
+	path := filepath.Join(t.TempDir(), "lazy.gguf")
+	require.NoError(t, os.WriteFile(path, weights, 0o600))
+	mapped := func(lazy string) bool {
+		m, err := llama.Load(llama.Options{
+			Library: os.Getenv("CLUSTARR_LLAMA_LIB"), Path: path, ContextTokens: 64, BatchTokens: 64, Lazy: lazy, Log: sink,
+		})
+		require.NoError(t, err)
+		defer m.Close()
+		maps, err := os.ReadFile("/proc/self/maps")
+		require.NoError(t, err)
+		return strings.Contains(string(maps), path)
+	}
+	assert.True(t, mapped("on"), "rows on demand need the file mapped")
+	assert.False(t, mapped("off"))
 }
 
 // The likeliest token every time is the same answer every time, whatever of
