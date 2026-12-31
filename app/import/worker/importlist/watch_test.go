@@ -18,6 +18,7 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 package importlist
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -283,4 +284,84 @@ func TestASlowListHoldsUpNoOther(t *testing.T) {
 	}
 	require.Eventually(t, func() bool { return slow.Load() == 1 }, 10*time.Second, time.Millisecond)
 	assert.True(t, seen["slow"].busy.Load())
+}
+
+// Every replica of the import agent runs the watch and one looks: another
+// takes over at its next tick when the one that watches stops, and once the
+// claim is over when it dies.
+func TestOneReplicaWatchesAtATime(t *testing.T) {
+	bus := membus.New(clockwork.NewRealClock())
+	require.NoError(t, bus.Ensure(t.Context(), events.Default()))
+	t.Cleanup(func() { _ = bus.Close() })
+	now := time.Date(2026, 12, 31, 12, 0, 0, 0, time.UTC)
+	replica := func() (*Worker, *claim) {
+		w := NewWorker(nil, bus)
+		w.Clock = func() time.Time { return now }
+		return w, &claim{}
+	}
+	a, heldA := replica()
+	b, heldB := replica()
+	tick := func(w *Worker, held *claim) bool { return w.claimWatch(t.Context(), held) }
+
+	require.True(t, tick(a, heldA))
+	for range 20 { // well past one claim's length, for it is said again
+		now = now.Add(watchTick)
+		require.False(t, tick(b, heldB))
+		require.True(t, tick(a, heldA))
+	}
+
+	a.releaseWatch(t.Context(), *heldA)
+	require.True(t, tick(b, heldB), "given up, it is taken at once")
+	*heldA = claim{}
+	require.False(t, tick(a, heldA))
+
+	now = now.Add(watchClaimFor - time.Second) // b has died
+	require.False(t, tick(a, heldA))
+	now = now.Add(2 * time.Second)
+	require.True(t, tick(a, heldA), "a claim that is over is taken")
+	require.False(t, tick(b, heldB), "and is not the old holder's when it is back")
+
+	stale := claim{rev: heldA.rev - 1}
+	b.releaseWatch(t.Context(), stale)
+	now = now.Add(watchClaimEvery + time.Second)
+	require.True(t, tick(a, heldA), "a replica gives up its own claim alone")
+}
+
+// The watch itself keeps to the claim, and gives it up when it ends.
+func TestAWatchLooksOnlyWhileItHoldsTheClaim(t *testing.T) {
+	var asked atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		asked.Add(1)
+		_, _ = w.Write([]byte(`[]`))
+	}))
+	t.Cleanup(srv.Close)
+	c := fake.NewClientBuilder().WithScheme(k8s.MustNewScheme()).WithObjects(&catalogv1alpha1.ImportList{
+		Namespace: "clustarr-system", Name: "feed", UID: "feed",
+		Spec: catalogv1alpha1.ImportListSpec{
+			Kinds: []string{"movie"}, Custom: &catalogv1alpha1.CustomList{URL: srv.URL, Format: "json"},
+			RefreshInterval: metav1.Duration{Duration: 15 * time.Second},
+		},
+	}).Build()
+	bus := membus.New(clockwork.NewRealClock())
+	require.NoError(t, bus.Ensure(t.Context(), events.Default()))
+	t.Cleanup(func() { _ = bus.Close() })
+	kv := bus.KV(events.BucketImportList)
+	run := func() (stop func()) {
+		ctx, cancel := context.WithCancel(t.Context())
+		done := make(chan struct{})
+		go func() { defer close(done); _ = NewWorker(c, bus).Watch(ctx) }()
+		return func() { cancel(); <-done }
+	}
+
+	stopFirst := run()
+	require.Eventually(t, func() bool { return asked.Load() == 2 }, 10*time.Second, time.Millisecond, "the look and its sync")
+	stopSecond := run()
+	time.Sleep(300 * time.Millisecond)
+	assert.EqualValues(t, 2, asked.Load(), "the second replica asks nothing")
+	stopSecond()
+	_, err := kv.Get(t.Context(), importliststate.WatchClaimKey)
+	require.NoError(t, err, "a replica that never watched gives nothing up")
+	stopFirst()
+	_, err = kv.Get(t.Context(), importliststate.WatchClaimKey)
+	require.ErrorIs(t, err, events.ErrKeyNotFound)
 }

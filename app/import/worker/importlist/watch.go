@@ -117,15 +117,20 @@ func (s *watched) wait(interval time.Duration) time.Duration {
 // every custom list with an interval, each at its own spec.refreshInterval
 // and beside the others, until ctx ends, and syncs a list that changed. The controller's full sync, every 6 h at the most often, goes on
 // beside it. The first look at a list after
-// a start syncs it: what changed while no agent ran is not known.
+// a start syncs it: what changed while no agent ran is not known. One
+// replica watches at a time (claimWatch); the others wait to take over.
 func (w *Worker) Watch(ctx context.Context) error {
 	seen := map[types.UID]*watched{}
 	var running sync.WaitGroup
 	defer running.Wait()
+	var held claim
+	defer func() { w.releaseWatch(ctx, held) }()
 	t := time.NewTicker(watchTick)
 	defer t.Stop()
 	for {
-		w.watchOnce(ctx, seen, &running)
+		if w.claimWatch(ctx, &held) {
+			w.watchOnce(ctx, seen, &running)
+		}
 		select {
 		case <-ctx.Done():
 			return nil

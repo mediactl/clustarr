@@ -19,6 +19,7 @@ package importlist
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"net/http"
@@ -117,6 +118,9 @@ type Worker struct {
 	// that list runs in this process.
 	running sync.Map
 
+	// identity names this process in the claim on the watch (claimWatch).
+	identity string
+
 	// plexTokens holds the Plex Home members' tokens, one store for the
 	// syncs and the watch: a sync switches to nobody the watch has a token of.
 	plexTokens plex.Tokens
@@ -133,7 +137,7 @@ type Worker struct {
 // client.
 func NewWorker(c client.Reader, bus events.Bus) *Worker {
 	return &Worker{
-		Client: c, Bus: bus, HTTPClient: http.DefaultClient,
+		Client: c, Bus: bus, HTTPClient: http.DefaultClient, identity: rand.Text(),
 		MetadataTimeout: defaultMetadataTimeout, Clock: time.Now,
 		LetterboxdLimiter: rate.NewLimiter(rate.Every(letterboxdInterval), 1),
 	}

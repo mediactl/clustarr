@@ -161,8 +161,8 @@ func Register(ctx context.Context, mgr ctrl.Manager, bus events.Bus, o Options) 
 		}
 	}
 	// The watch of the Plex lists' watchlists: one that changed is synced at
-	// once, by the worker its scheduled syncs run on. Two replicas would each
-	// watch and report the same list, which the controller applies once.
+	// once, by the worker its scheduled syncs run on. It starts on every
+	// replica and one at a time watches (importlist.Worker.claimWatch).
 	if err := mgr.Add(k8s.EveryReplica(func(ctx context.Context) error {
 		return lists.Watch(logging.Subsystem(ctx, "import.watchlist"))
 	})); err != nil {
