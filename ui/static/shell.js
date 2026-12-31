@@ -879,7 +879,12 @@
     if (!host) return;
     var triggers = list.querySelectorAll('[data-slot="tabs-trigger"]');
     if (triggers.length < 2) return;
-    var over = list.scrollWidth > host.clientWidth + 2;
+    // The room is the host's content box: its padding is the strip's margin,
+    // and a strip that ran into it was centred, so its first tab stood
+    // clipped where no scroll reaches (a phone's Transcode activity).
+    var pad = getComputedStyle(host);
+    var room = host.clientWidth - (parseFloat(pad.paddingLeft) || 0) - (parseFloat(pad.paddingRight) || 0);
+    var over = list.scrollWidth > room + 2;
     list.toggleAttribute("data-collapsed", over);
     var sel = host.querySelector(":scope > select[data-segment-select]");
     if (!over) {

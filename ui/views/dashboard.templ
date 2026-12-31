@@ -84,8 +84,22 @@ type DashboardShape struct {
 }
 
 // DashboardLiveHeight is a live card's skeleton body before this browser has
-// seen one: a row of one line and its second, and the card's foot.
+// seen one: a row of one line and its second, and the card's foot. A
+// download's row is taller and its height the tier's: see liveHeight.
 const DashboardLiveHeight = 76
+
+// liveHeight is a live card's skeleton body as a CSS length: what this browser
+// last drew, else one row of the card's.
+func liveHeight(key string, seen int) string {
+	switch {
+	case seen > 0:
+		return strconv.Itoa(seen) + "px"
+	case key == "downloads":
+		return "var(--dash-download-h)"
+	default:
+		return strconv.Itoa(DashboardLiveHeight) + "px"
+	}
+}
 
 // DashboardChartSections are the frames' keys a shape may name besides the
 // chart panels.
@@ -324,7 +338,7 @@ var transcodeTabs = []pendingTab{
 }
 
 // pendingLive is a live card before its rows were read: the card, its tabs
-// with skeletons for their counts, and a skeleton where the open tab's rows
+// with no counts, and a skeleton where the open tab's rows
 // will be, as tall as this browser last saw them. Each list keeps the page the
 // URL asks (dashboard.js sends it). The tabs are inert, and a tab the URL did
 // not name is not reported (data-pending-tabs): the answer opens the first
@@ -332,10 +346,7 @@ var transcodeTabs = []pendingTab{
 templ pendingLive(v DashboardSummaryView, key, title, description, href string, tabs []pendingTab) {
 	{{
 		list := make([]statTab, 0, len(tabs))
-		height := v.Shape.Heights["live-"+key]
-		if height <= 0 {
-			height = DashboardLiveHeight
-		}
+		height := liveHeight(key, v.Shape.Heights["live-"+key])
 		for _, t := range tabs {
 			id := key + "-" + t.Value
 			list = append(list, statTab{Value: t.Value, Label: t.Label, Color: t.Color, Pending: true,
@@ -346,7 +357,7 @@ templ pendingLive(v DashboardSummaryView, key, title, description, href string, 
 			asked = v.Shape.Tabs[key]
 		}
 	}}
-	@sectionCard(key, title, description, href, list, selectedTab(list, asked), v.Asked[key])
+	@sectionCard(key, title, description, href, list, selectedTab(list, asked), v.Asked[key], selectedTab(list, asked) == asked)
 }
 
 // pendingRows is a tab's skeleton.
@@ -371,7 +382,7 @@ templ downloadsCard(v DashboardSummaryView) {
 				Body: downloadRows("downloads-failed", rowViews(d.Failed.Rows), v.Pages["downloads-failed"], "Nothing has failed.")},
 		}
 	}}
-	@sectionCard("downloads", "Downloads", "Grabs by state", "/activity/downloads", tabList, selectedTab(tabList, v.Tabs["downloads"]), true)
+	@sectionCard("downloads", "Downloads", "Grabs by state", "/activity/downloads", tabList, selectedTab(tabList, v.Tabs["downloads"]), true, true)
 }
 
 // transcodesLive is the Transcodes section's card, as downloadsLive.
@@ -398,7 +409,7 @@ templ transcodesCard(v DashboardSummaryView) {
 				Body: transcodeRows("transcodes-skipped", t.Skipped.Rows, v.Pages["transcodes-skipped"], "No transcode was skipped.")},
 		}
 	}}
-	@sectionCard("transcodes", "Transcodes", "Transcodes by state", "/activity/transcodes", tabList, selectedTab(tabList, v.Tabs["transcodes"]), true)
+	@sectionCard("transcodes", "Transcodes", "Transcodes by state", "/activity/transcodes", tabList, selectedTab(tabList, v.Tabs["transcodes"]), true, true)
 }
 
 // statTab is one tab of a section card, as shadcn's interactive chart
@@ -412,9 +423,10 @@ type statTab struct {
 	// Tailwind class, is empty.
 	Figure, Swatch string
 	Body           templ.Component
-	// Pending draws the figure as a skeleton and gives the content Height px.
+	// Pending leaves the figure out and gives the content Height, a CSS
+	// length.
 	Pending bool
-	Height  int
+	Height  string
 }
 
 // figure is the tab's overview: its Figure, else its count.
@@ -474,10 +486,10 @@ const sectionCardSpan = "col-span-full"
 // shows, so a refresh keeps it open. A section has two: its lists, and its
 // charts (chartCard). href links the title, when there is one.
 // reported is false for a card's frame whose open tab nobody chose, which
-// dashboard.js then does not send.
-templ sectionCard(key, title, description, href string, tabList []statTab, selected string, reported bool) {
+// dashboard.js then does not send; known is false when that tab is a guess.
+templ sectionCard(key, title, description, href string, tabList []statTab, selected string, reported, known bool) {
 	@card.Card(card.Props{Class: sectionCardSpan + " gap-0 py-0", Attributes: templ.Attributes{"data-section-card": key}}) {
-		@tabs.Tabs(tabs.Props{ID: "dashboard-tabs-" + key, DefaultValue: selected, Class: "@container gap-0", Attributes: cardTabsAttrs(key, tabList, reported)}) {
+		@tabs.Tabs(tabs.Props{ID: "dashboard-tabs-" + key, DefaultValue: selected, Class: "@container gap-0", Attributes: cardTabsAttrs(key, tabList, reported, known)}) {
 			<div class="flex flex-col gap-3 px-(--card-spacing) pt-(--card-spacing) pb-3">
 				<div class="flex items-baseline justify-between gap-3">
 					<h2 class="truncate text-headline text-label-1" title={ description }>{ title }</h2>
@@ -485,17 +497,18 @@ templ sectionCard(key, title, description, href string, tabList []statTab, selec
 						<a href={ templ.SafeURL(href) } data-see-all class="shrink-0 text-subheadline font-medium text-tint hover:opacity-80">See All</a>
 					}
 				</div>
+				if len(tabList) > 0 && tabList[0].Pending {
+					// Where the counts will make the strip a pull-down
+					// (shell.js), the frame stands a capsule in its place.
+					<span data-tabs-skeleton data-slot="skeleton" data-dashboard-skeleton aria-hidden="true" class="bg-muted animate-pulse rounded-full"></span>
+				}
 				@tabs.List(tabs.ListProps{Class: "scroll-fade-x self-start", Attributes: tabListAttrs(tabList)}) {
 					for _, t := range tabList {
 						@tabs.Trigger(tabs.TriggerProps{Value: t.Value, Class: "gap-1.5", Attributes: tabAttrs("dashboard-tabs-"+key, t, selected)}) {
 							<span>{ t.Label }</span>
-							<span data-count-text class={ "font-medium tabular-nums " + tabCountTone(t) }>
-								if t.Pending {
-									@skeletonText("w-2.5", "")
-								} else {
-									{ t.figure() }
-								}
-							</span>
+							if !t.Pending {
+								<span data-count-text class={ "font-medium tabular-nums " + tabCountTone(t) }>{ t.figure() }</span>
+							}
 						}
 					}
 				}
@@ -511,19 +524,24 @@ templ sectionCard(key, title, description, href string, tabList []statTab, selec
 
 // panelAttrs name a tab's panel and, for a frame's, hold it height tall: the
 // vendored panel is flex-1, which a height alone does not override.
-func panelAttrs(list string, height int) templ.Attributes {
+func panelAttrs(list, height string) templ.Attributes {
 	a := templ.Attributes{"data-list": list}
-	if height > 0 {
-		a["style"] = "flex:none;" + heightStyle("height", height)
+	if height != "" {
+		a["style"] = "flex:none;height:" + height
 	}
 	return a
 }
 
-// cardTabsAttrs name a card's tabs for dashboard.js.
-func cardTabsAttrs(key string, list []statTab, reported bool) templ.Attributes {
+// cardTabsAttrs name a card's tabs for dashboard.js. known is whether a
+// frame's open tab is the one that will be: when it is not, the frame draws
+// none as chosen (data-tab-unknown, input.css).
+func cardTabsAttrs(key string, list []statTab, reported, known bool) templ.Attributes {
 	a := templ.Attributes{"data-dashboard-tabs": key}
 	if !reported {
 		a["data-pending-tabs"] = true
+	}
+	if len(list) > 0 && list[0].Pending && !known {
+		a["data-tab-unknown"] = true
 	}
 	return a
 }
@@ -579,7 +597,7 @@ templ dashboardStatus(v DashboardSummaryView, oob bool) {
 		}
 	>
 		if v.Pending {
-			@skeletonText("w-44", heightStyle("width", v.Shape.StatusWidth))
+			@skeletonLine("w-44", heightStyle("width", v.Shape.StatusWidth), "inset-y-0 my-auto h-2.5 rounded-full")
 			<span class="sr-only">Loading</span>
 		} else {
 			{ statusSentence(v.Summary) }
@@ -591,11 +609,16 @@ templ dashboardStatus(v DashboardSummaryView, oob bool) {
 // the line it stands in, so what lands moves nothing. The vendored Skeleton
 // is a div, which a paragraph cannot hold; this is its span, in its classes.
 templ skeletonText(class, style string) {
+	@skeletonLine(class, style, "inset-y-[0.15em] rounded-md")
+}
+
+// skeletonLine is skeletonText with its bar's own place and corners.
+templ skeletonLine(class, style, bar string) {
 	<span aria-hidden="true" class={ "relative inline-block max-w-full align-top " + class } style={ templ.SafeCSS(style) }>
 		// A space, never a figure: what reads a tab's text (shell.js's
 		// pull-down, a screen reader) must find none.
 		<span class="invisible">&nbsp;</span>
-		<span data-slot="skeleton" data-dashboard-skeleton class="bg-muted rounded-md animate-pulse absolute inset-x-0 inset-y-[0.15em]"></span>
+		<span data-slot="skeleton" data-dashboard-skeleton class={ "bg-muted animate-pulse absolute inset-x-0 " + bar }></span>
 	</span>
 }
 
@@ -1040,7 +1063,10 @@ func chartsTrigger(oob bool) string {
 	return "load, every " + ChartsRefresh
 }
 
-// chartsPoller asks for the charts over v.Range every ChartsRefresh.
+// chartsPoller asks for the charts over v.Range every ChartsRefresh. Its
+// failure is no toast (data-feedback, feedback.js): a chart's place says a
+// first one (dashboard.js), and after that the drawn charts stay. A range a
+// person picks is their own request, and still says so.
 templ chartsPoller(v DashboardChartsView, oob bool) {
 	<div
 		id="dashboard-charts-poller"
@@ -1049,6 +1075,7 @@ templ chartsPoller(v DashboardChartsView, oob bool) {
 		hx-trigger={ chartsTrigger(oob) }
 		hx-swap="none"
 		data-range={ v.Range }
+		data-feedback="none"
 		if oob {
 			hx-swap-oob="true"
 		}
@@ -1118,7 +1145,7 @@ templ chartCard(key string, v DashboardChartsView) {
 	{{ list := chartStatTabs(v.Tabs[key], chartCardTitles[key]+", "+rangeLabel(v.Range)) }}
 	// A frame's chart tabs are reported: the first is open, as it is in the
 	// answer, and they hold no press while inert.
-	@sectionCard(key+"-charts", chartCardTitles[key], "Over "+rangeLabel(v.Range), "", list, selectedTab(list, v.Selected[key]), true)
+	@sectionCard(key+"-charts", chartCardTitles[key], "Over "+rangeLabel(v.Range), "", list, selectedTab(list, v.Selected[key]), true, true)
 }
 
 // chartCardTitles title the chart cards.

@@ -120,6 +120,16 @@ func TestTheDashboardPageIsItsFrame(t *testing.T) {
 	assert.Equal(t, 2, cards.Filter("[data-pending-tabs]").Length())
 	assert.Equal(t, 2, cards.Find(`[role="tablist"][inert]`).Length())
 	assert.Equal(t, 7, cards.Find(`[role="tabpanel"] [data-dashboard-skeleton]`).Length())
+	// Nor do they stand for a count, or draw a guess as the chosen tab.
+	assert.Equal(t, 0, page.Find(`[role="tab"] [data-count-text], [role="tab"] [data-dashboard-skeleton]`).Length())
+	assert.Equal(t, 2, cards.Filter("[data-tab-unknown]").Length())
+	assert.Equal(t, 0, page.Find(`[data-dashboard-tabs$="-charts"][data-tab-unknown]`).Length(), "a chart card opens on its first tab")
+	// The phone's pull-down has its capsule, before the strip it hides.
+	page.Find("[data-dashboard-tabs]").Each(func(_ int, c *goquery.Selection) {
+		assert.Equal(t, 1, c.Find(`[data-tabs-skeleton] ~ [role="tablist"]`).Length())
+	})
+	// A download's row is the tier's height, any other card's one row's.
+	assert.Equal(t, "flex:none;height:var(--dash-download-h)", strings.TrimSuffix(page.Find(`[data-list="downloads-running"]`).AttrOr("style", ""), ";"))
 	// No figure either, anywhere a count will stand: shell.js names a
 	// pull-down's choice by its tab's text ("Pending · 0").
 	page.Find(`[role="tab"], #dashboard-tiles > a, #dashboard-status`).Each(func(_ int, e *goquery.Selection) {
@@ -141,6 +151,13 @@ func TestTheDashboardFrameStandsForWhatLands(t *testing.T) {
 
 	landed := func(sel, name string) []string {
 		return append(attrs(summary.Find(sel), name), attrs(charts.Find(sel), name)...)
+	}
+	for name, d := range map[string]*goquery.Document{"frame": frame, "answer": charts} {
+		assert.Equal(t, "none", d.Find("#dashboard-charts-poller").AttrOr("data-feedback", ""), name+": a failed poll is no toast")
+		assert.Equal(t, 0, d.Find("#dashboard-range [data-feedback], #dashboard-range[data-feedback]").Length(), name+": a picked range's failure is")
+	}
+	for _, d := range []*goquery.Document{summary, charts} {
+		assert.Equal(t, 0, d.Find("[data-tabs-skeleton], [data-tab-unknown]").Length(), "no frame's mark lands")
 	}
 	for sel, name := range map[string]string{
 		"[data-section-card]": "data-section-card",
@@ -181,6 +198,7 @@ func TestTheDashboardFrameKeepsTheURLsChoices(t *testing.T) {
 	card := doc.Find("[data-dashboard-tabs=downloads]")
 	_, pending := card.Attr("data-pending-tabs")
 	assert.False(t, pending, "an asked tab is reported")
+	assert.Equal(t, 0, card.Filter("[data-tab-unknown]").Length(), "and drawn as chosen")
 	assert.Equal(t, "failed", card.Find(`[role="tab"][aria-selected="true"]`).AttrOr("data-templ-value", ""))
 	_, other := doc.Find("[data-dashboard-tabs=transcodes]").Attr("data-pending-tabs")
 	assert.True(t, other, "a tab nobody chose is not")
@@ -208,6 +226,8 @@ func TestTheDashboardFrameIsTheSizeLastDrawn(t *testing.T) {
 	assert.Equal(t, "skipped", doc.Find(`[data-dashboard-tabs=transcodes] [role="tab"][aria-selected="true"]`).AttrOr("data-templ-value", ""))
 	_, pending := doc.Find("[data-dashboard-tabs=transcodes]").Attr("data-pending-tabs")
 	assert.True(t, pending, "a remembered tab is shown, not asked for")
+	assert.Equal(t, 0, doc.Find("[data-dashboard-tabs=transcodes][data-tab-unknown]").Length(), "and drawn as chosen")
+	assert.Equal(t, 1, doc.Find("[data-dashboard-tabs=downloads][data-tab-unknown]").Length(), "one not remembered is not")
 }
 
 // A panel that draws no chart names itself, so its height can be kept.

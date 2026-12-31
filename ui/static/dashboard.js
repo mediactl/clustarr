@@ -629,8 +629,24 @@
     if (!elt || elt.id !== "dashboard-summary-poller" || !status || !status.hasAttribute("data-dashboard-pending")) return;
     status.textContent = "The dashboard could not be read. Trying again.";
   }
-  document.addEventListener("htmx:responseError", summaryFailed);
-  document.addEventListener("htmx:sendError", summaryFailed);
+  // A first charts request that fails: each chart's place says so instead of
+  // standing as a skeleton that has gone still. The next poll's answer
+  // replaces it; a chart already landed is not touched.
+  function chartsFailed(e) {
+    var elt = e.detail && e.detail.elt;
+    if (!elt || elt.id !== "dashboard-charts-poller") return;
+    pageBody().querySelectorAll("[data-dash-chart-pending]").forEach(function (frame) {
+      if (frame.querySelector("[data-dash-chart-failed]")) return;
+      var says = document.createElement("p");
+      says.setAttribute("data-dash-chart-failed", "");
+      says.textContent = "This chart could not be read. Trying again.";
+      frame.replaceChildren(says);
+    });
+  }
+  ["htmx:responseError", "htmx:sendError"].forEach(function (name) {
+    document.addEventListener(name, summaryFailed);
+    document.addEventListener(name, chartsFailed);
+  });
 
   // A chart's readout is transient: a touch tap shows it and it would stay
   // up under a scroll or a press elsewhere. The renderer hides it on the

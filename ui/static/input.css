@@ -806,6 +806,8 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
   --knob-h: 1.5rem;
   --knob-press-w: 2.8125rem;
   --seg-h: 2.25rem;
+  /* One download's row and its card's foot, for the Dashboard's frame. */
+  --dash-download-h: 86px;
   --seg-item-h: 2rem;
   --seg-px: 0.875rem;
   --chip-h: 2rem;
@@ -1144,6 +1146,7 @@ html[data-with-empty-nav-row] {
     --knob-h: 1rem;
     --knob-press-w: 1.9375rem;
     --seg-h: 2rem;
+    --dash-download-h: 88px;
     --seg-item-h: 1.75rem;
     --chip-h: 1.75rem;
     --chip-px: 0.75rem;
@@ -8611,17 +8614,61 @@ a:not([data-slot], .glass, [class*="rounded"], [data-tabbar] a, [data-toptabs] a
   animation-delay: var(--art-pulse-wait, 1s);
   animation-iteration-count: var(--art-pulse-runs, 15);
 }
-/* A frame's four Transcodes tabs on a phone leave their counts out: with them
-   the strip is wider than its card by less than shell.js takes for overflow,
-   and stands clipped until the counts land. */
-@container (max-width: 26rem) {
-  [data-dashboard-tabs="transcodes"][data-pending-tabs] [data-count-text] {
-    display: none;
+/* A frame's tabs have no counts, so a strip that its counts will make a
+   pull-down (shell.js, fitSegments) still fits: a capsule the pull-down's
+   size stands there instead, in a card narrower than the strip with its
+   counts and its padding. */
+[data-tabs-skeleton] {
+  display: none;
+  height: var(--seg-h);
+  width: 9.25rem;
+}
+@container (max-width: 28rem) {
+  [data-dashboard-tabs="transcodes"] [data-tabs-skeleton] {
+    display: block;
+  }
+  [data-dashboard-tabs="transcodes"] [data-tabs-skeleton] ~ * {
+    position: absolute;
+    visibility: hidden;
   }
 }
-/* A frame's pull-down of tabs has nothing behind it, as its inert tabs. */
-[data-pending-tabs] select[data-segment-select] {
-  pointer-events: none;
+@container (max-width: 23.75rem) {
+  [data-dashboard-tabs="transcodes-charts"] [data-tabs-skeleton] {
+    display: block;
+    width: 10.625rem;
+  }
+  [data-dashboard-tabs="transcodes-charts"] [data-tabs-skeleton] ~ * {
+    position: absolute;
+    visibility: hidden;
+  }
+}
+@container (max-width: 20.75rem) {
+  [data-dashboard-tabs="downloads"] [data-tabs-skeleton] {
+    display: block;
+  }
+  [data-dashboard-tabs="downloads"] [data-tabs-skeleton] ~ * {
+    position: absolute;
+    visibility: hidden;
+  }
+}
+/* The frame's open tab is a guess until the rows land (the first tab with
+   rows opens): unless the URL or the last visit named one, none is drawn
+   as chosen. */
+[data-tab-unknown] [data-slot="tabs-trigger"][data-active] {
+  background: transparent;
+  box-shadow: none;
+  color: rgba(255, 255, 255, 0.72);
+}
+/* A chart whose first read failed says so in its frame, which keeps its
+   height (dashboard.js, chartsFailed). */
+[data-dash-chart-failed] {
+  display: grid;
+  height: 100%;
+  place-items: center;
+  text-align: center;
+  color: var(--label-2);
+  font-size: var(--fs-subheadline);
+  line-height: var(--lh-subheadline);
 }
 @media (prefers-reduced-motion: reduce) {
   [data-dashboard-skeleton] {

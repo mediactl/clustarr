@@ -4392,6 +4392,16 @@ after. Separately, draw only the charts on screen" -- "Approve").**
   known, never an empty state, a status line for a first summary that fails.
 - **Without JavaScript the Dashboard now stays a frame.** Its pager links were
   already hidden.
+- **The designer's follow-ups (same day):** no count placeholders; no tab
+  drawn as chosen while it is a guess (`data-tab-unknown`: the vendored tabs
+  need one marked, so only its look is taken away); a capsule for a strip that
+  lands as a pull-down (`data-tabs-skeleton`, by the card's width); the first
+  charts request's failure said in each chart's place (`chartsFailed`).
+- **A strip is measured against its row's content box** (`fitSegments`,
+  `shell.js`). It was measured against the padding box, so a strip up to 32 px
+  too wide stayed a strip, centred, with its first tab's left edge clipped
+  where no scroll reaches: "Finished" in a phone's Transcode activity, 348 wide
+  in 338. Every segmented filter is judged so now, not the Dashboard's alone.
 - **The sizes are the browser's memory** (cookie `clustarr_dash`, path
   `/dashboard`): a live card's height depends on its rows, which the server
   cannot know without the read it no longer makes. A first visit has one row's

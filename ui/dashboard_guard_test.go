@@ -66,3 +66,22 @@ func TestDashboardRulesStandInTheSources(t *testing.T) {
 	require.Contains(t, js, "nameTabs")
 	require.Contains(t, js, `"radiogroup"`)
 }
+
+// What the Dashboard's frame leaves to the script and the stylesheet (the
+// designer's follow-ups, 2026-12-31).
+func TestTheDashboardFramesFollowUps(t *testing.T) {
+	js := scriptSource(t, "dashboard.js")
+	failed := jsFunction(t, js, "chartsFailed")
+	require.Contains(t, failed, `elt.id !== "dashboard-charts-poller"`)
+	require.Contains(t, failed, `querySelectorAll("[data-dash-chart-pending]")`, "a chart already landed stays")
+	require.Contains(t, js, "document.addEventListener(name, chartsFailed);")
+
+	css := scriptSource(t, "input.css")
+	require.Contains(t, css, `[data-tab-unknown] [data-slot="tabs-trigger"][data-active] {`)
+	require.Contains(t, css, `[data-dashboard-tabs="transcodes"] [data-tabs-skeleton] ~ * {`)
+
+	// A strip fits its host's content box, not its padding too.
+	fit := jsFunction(t, scriptSource(t, "shell.js"), "fitSegments")
+	require.Contains(t, fit, "list.scrollWidth > room + 2")
+	require.Contains(t, fit, "pad.paddingLeft")
+}
