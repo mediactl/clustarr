@@ -2760,7 +2760,11 @@ command line, since no weights small enough for the rig write a
 recommendation. The same file proves the library search by description on a
 real bge-micro Model. Run the model scenarios one at a time: they count
 `hub-stub`'s downloads and forward to the models Service, which every Model
-shares. Not on talos; the CRD is applied by hand before the manager that reads it, and the
+shares. On talos since 2026-12-31 (Helm revision 930, chart 0.6.44: the
+published 0.6.43 plus an empty `llm.url` and `content.search`): the
+recommender asks the Model `qwen4-35b-a3b`, in `Auto`; llama-swap still
+stands as the way back, and no real turn has woken the Model yet. The CRD is
+applied by hand before the manager that reads it, and the
 recommend agent rolls with the manager or before it.
 
 
