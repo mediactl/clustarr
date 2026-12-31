@@ -53,6 +53,35 @@ type world struct {
 	pos   []int32  // item to position, -1 outside the library
 
 	sets measure.Sets
+	// universe is the TMDB id of each item. train, when not nil, is who the
+	// models are trained on in place of sets.Train (-train-like).
+	universe []int32
+	train    []measure.Person
+	// validation is Split's validation people, whom the design's rows do not
+	// measure and -experiment select chooses on.
+	validation []measure.Person
+}
+
+// trainOn makes people, whose titles are TMDB ids, what the models are
+// trained on: those Split puts in Train, over the same universe. The
+// measured people and popularity stay as they were.
+func (w *world) trainOn(people []measure.Person) {
+	index := make(map[int32]int32, len(w.universe))
+	for i, t := range w.universe {
+		index[t] = int32(i)
+	}
+	w.train = measure.Split(measure.Index(people, func(t int32) (int32, bool) {
+		i, ok := index[t]
+		return i, ok
+	}), 0).Train
+	clear(w.likes)
+	for _, p := range w.train {
+		for _, e := range p.Likes {
+			if q := w.pos[e.Item]; q >= 0 {
+				w.likes[q]++
+			}
+		}
+	}
 }
 
 // newWorld numbers the universe: the top most liked titles of the training
@@ -94,13 +123,13 @@ func newWorld(people []measure.Person, library map[int32]bool, order func(int32)
 	people = measure.Index(people, func(t int32) (int32, bool) { i, ok := index[t]; return i, ok })
 	w.sets = measure.Split(people, 0)
 	// Only the test people are asked: the design's tables are theirs.
-	w.sets.Validation = nil
+	w.validation, w.sets.Validation = w.sets.Validation, nil
 	return w, nil
 }
 
 // mapping is the two-way numbering of a universe given as TMDB ids by item.
 func mapping(universe []int32, library map[int32]bool) *world {
-	w := &world{items: len(universe), library: make([]bool, len(universe)), pos: make([]int32, len(universe))}
+	w := &world{items: len(universe), universe: universe, library: make([]bool, len(universe)), pos: make([]int32, len(universe))}
 	for i, t := range universe {
 		w.pos[i] = -1
 		if library[t] {
@@ -119,7 +148,11 @@ func mapping(universe []int32, library map[int32]bool) *world {
 // liked yields each training person's liked positions. The slice is reused.
 func (w *world) liked(yield func([]int32) bool) {
 	var own []int32
-	for _, p := range w.sets.Train {
+	train := w.train
+	if train == nil {
+		train = w.sets.Train
+	}
+	for _, p := range train {
 		own = own[:0]
 		for _, e := range p.Likes {
 			if q := w.pos[e.Item]; q >= 0 {
@@ -133,7 +166,11 @@ func (w *world) liked(yield func([]int32) bool) {
 }
 
 // readPeople streams a compact ratings object into people.
-func readPeople(path string) ([]measure.Person, error) {
+func readPeople(path string) ([]measure.Person, error) { return readPeopleAt(path, 0) }
+
+// readPeopleAt is readPeople with a like at like stars or more; 0 is the
+// protocol's.
+func readPeopleAt(path string, like float64) ([]measure.Person, error) {
 	f, err := os.Open(path)
 	if err != nil {
 		return nil, err
@@ -144,7 +181,7 @@ func readPeople(path string) ([]measure.Person, error) {
 		return nil, err
 	}
 	rows, rowsErr := r.Rows()
-	people := measure.Gather(rows, measure.Thresholds{})
+	people := measure.Gather(rows, measure.Thresholds{Like: like})
 	return people, rowsErr()
 }
 

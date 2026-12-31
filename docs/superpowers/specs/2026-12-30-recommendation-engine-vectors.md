@@ -689,6 +689,72 @@ hardly matters. What a dense vector adds is a way to rank by meaning when
 there is nothing else to rank by: a kind with no dataset, a description
 typed by a person, a title of another kind.
 
+### 12.1 Two more documents (2026-12-31)
+
+The owner sent two more texts on 2026-12-31, while phases 1 and 2 were
+being built. Neither names its author. **Spec S** is the sketches and the
+two reviews made into one build order: a Python trainer for EASE, a
+`media_items` table with `halfvec` vectors and three HNSW indexes, a card
+formatter, a loader and a hybrid scorer. **Note L** says where a language
+model belongs: before the vectors are made, after the engine's first 25,
+and in a search asked for in words.
+
+| Spec S | Verdict | On what |
+| --- | --- | --- |
+| EASE, the 100 largest positive weights, a flat file, an atomic pointer, pooled buffers | Built | `pkg/recommend/linear`; the file holds three tables where S holds one |
+| The trainer in Python | Not taken | The owner, 2026-12-30: "the training, scoring, all recommended portions written in go". The Go trainer takes 12 s on Movies |
+| lambda between 200 and 1000 | Not taken | 200, 500 and 1500 were run; 1500 was best (design, section 2) |
+| A like at 3.5 stars and over | Not measured | Everything here trained and scored on 4.0. Section 15 |
+| Scores scaled over the candidates and a branch for a title the crowd lacks; no fusion by rank across the two | Built | Design section 5.4; the union by rank measured level at a tenth of the weight and 8% worse at half (section 10) |
+| 0.75 crowd, 0.25 vectors | Not taken | 0.8 to 1.0 are within 0.005; 0.65 is .252 where 0.9 is .275 at three titles |
+| 0.75 x vectors for a title the crowd lacks | Not taken | Recall@100 .566 at three titles; the built mix of votes and content .641 |
+| Three to five anchors, the best match kept, a bonus for a second | Not taken | Section 8: one taste vector is ahead by up to 22%; the bonus moves 0.001 to 0.003 |
+| Dislikes taken off the query at 0.25 | Not taken | 1 to 5% worse (section 8) |
+| A floor on votes and rating, and a rating multiplier | Not taken | Section 9: 5% alone, 0.002 beside the vote count already in the join; the floor moves nothing |
+| A tone prefix on the card | Not taken | Section 6: prose adds nothing; tags add 1 to 9% to vectors alone and nothing under a vote count |
+| `bge-m3`, 1024 numbers | Not taken | Section 5: level with `nomic-embed-text` at four times the cost |
+| The card, less the provider's housekeeping keywords | Planned, phase 2b | Section 4 |
+| Keywords chosen by rarity, near-duplicates joined, incidental ones dropped | **New. Taken as an experiment** | The card takes the first twelve today. Phase 2b's card builder gets it as an option and it is the default only if it measures better |
+| Titles carrying a label the person blocked are left out | Built | A person's `avoids` (design, section 5.1) |
+| pgvector, `halfvec`, a global index and one a kind | Not built, not ruled | Section 7.2. Nothing reads vectors outside the agent yet |
+
+| Note L | Verdict | On what |
+| --- | --- | --- |
+| The model never searches the catalog; it stands at the two ends | Agreed, and built so | The engine makes the list; the packet is its first 25 |
+| Before the vectors: two sentences of tone on each card | Not taken | Section 6, measured on 1,155 films at 2.6 s a title |
+| Before the vectors: the model joins a title's synonyms and drops incidental labels | Not measured | The tags the model wrote in section 6 were themselves noisy: 4,701 distinct, 3,478 used once. It is tried by rarity and stemming first (above), which costs nothing a title |
+| After the engine: the first 25 reordered into a varied ten, a line of reason each, under a schema, ids checked against what was sent | Built as nudges, phase 3 | Design section 8. Asked to reorder freely within a limit, the model broke the limit for half the titles, so it answers a step up or down for each and the engine moves them. A franchise is already capped at two in ten by the engine |
+| The model names a rail | Not planned | Rows keep their definitions and the shared titles the owner chose on 2026-12-30 |
+| Asked after a play or a rating, never in the way; the engine's list shown when the model has not answered | Built so, and the limit shortened | Design section 8: the list is shown the moment the engine writes it. The ask was at most once in six hours for a person and library; on this note it is whenever the list's head changed, at most once in thirty minutes |
+| The answer kept in PostgreSQL | Not taken | It is the collection's picks, in the bus's store; the agent reaches no database |
+| The ask under 2,000 tokens: id, title, year, a line of tone and five labels a title | Partly taken | The packet measured 5,369 tokens with every fact. Phase 3 trims it to a budget and times the ask; it keeps `because`, `parts` and `row`, which are what the engine knows and the note's packet lacks |
+| A request in words: the model writes filters and two sentences in the card's form, which are embedded and searched | Recorded for phase 5 | Section 11. It needs a card and a vector for every library, films included, and an embeddings endpoint; a table of 2,500 vectors is scanned whole in under a millisecond, so it does not need pgvector. A collection's prompt does this today through the model's own turn |
+
+### 12.2 Review G's answer to the design (2026-12-31)
+
+The owner gave review G's author this design, its status and what was
+measured of its proposal, with six questions. Its answer, in short: the
+design fits the system better than its own proposal did (a library of
+2,800 titles with lists written ahead, no worker on the database, Go
+only), and on films its proposal beats nothing here. What it still holds
+to, and what is done with each:
+
+| The answer says | Verdict | On what |
+| --- | --- | --- |
+| Weight a five-star title over a four, and fade a title by age, before scoring: flat on short histories, +0.006 to +0.015 nDCG@10 on long ones | To be measured | The design's experiment 3 (design, section 9). `linear.Score` already takes a weight for each title |
+| Keywords by rarity with synonyms joined: +0.010 to +0.025 on content alone, +0.003 to +0.008 under a vote count | To be measured, phase 2b | Section 12.1 |
+| A rating floor and multiplier matter again over a whole provider's catalog | Agreed | Section 9: the library is curated. It belongs to phase 4, where titles the library lacks are scored |
+| nDCG on public ratings rewards the popular; 0.85 of a vote count will put the same famous series first for everyone. Measure recall on the less-voted half, how many titles ever reach a top twenty, and nDCG by popularity band | **Taken.** To be measured before a kind with no dataset is switched on | The content weight was chosen on nDCG alone (0.15 of 0.15, 0.3, 0.5). Two things already blunt it: a title the person touched is gone, and Top picks hold only titles with a reason in the person |
+| Anchors were measured on the wrong thing: they are for second tastes and for "because you watched" rows, so measure variety in the first ten and whether it covers two of a person's clusters | Partly taken | A seed's panel is already one row a seed, made from `because`. Variety inside a list is section 15's and will be measured |
+| Films do not stand for series or anime; calibrate the prior on a MyAnimeList set | Recorded | The stand-in is named as such everywhere. A scraped MyAnimeList set has the terms problem the Letterboxd set was refused for (design, section 6.1); the id maps it names are to be checked for licence. The owner's decision, phase 5 |
+| No clean public set for western series; cards, the prior and the bounded turn are the right call | Agreed | |
+| pgvector adds nothing at 2,500 vectors; bring it in for a provider's whole catalog or a filtered search over one | Agreed | Section 7.2 and design section 6.4 |
+| The packet: numbers 1 to 25 for ids, `crowd` or `cold`, confidence in a word, the two or three `because` titles, genres and the rarest labels; no raw scores | **Taken** for phase 3 | A short number cannot name a title the packet lacks, and costs fewer tokens |
+| A play abandoned early is a soft negative | Built, harder | The ledger's `dropped` is a negative: never recommended, and what resembles it is held back |
+| The same five titles sit at the top for days: let a title that has sat unplayed fade | Built, as a rule not a fade | A pick ignored past its time is passed over and leaves the lists (the 12-16 design) |
+| A list for two people who watch together, from their two lists | **New. For phase 4's note** | A collection naming several people exists and is ordered by the model's turn today |
+| Count plays that began from a recommended row | Built | `clustarr_recommend_picks_watched_total` and `_ignored_total`, now by source |
+
 ## 13. The comparison review O asked for
 
 Review O's missing piece in review G is the right one: none of this is

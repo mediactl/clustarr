@@ -78,6 +78,8 @@ type publicOptions struct {
 	factsSize                        int
 	rows                             string
 	check, partial, diagnose         bool
+	experiment                       string
+	trainLike                        float64
 }
 
 func parsePublic(args []string, errOut io.Writer) (publicOptions, error) {
@@ -99,12 +101,23 @@ func parsePublic(args []string, errOut io.Writer) (publicOptions, error) {
 	fs.BoolVar(&o.check, "check", false, "fail when a row is off the design's figures")
 	fs.BoolVar(&o.partial, "partial", false, "with -check, pass though some published rows were not measured (no -features, or -rows)")
 	fs.BoolVar(&o.diagnose, "diagnose", false, "add the controls that say where a hidden-row difference comes from")
+	fs.StringVar(&o.experiment, "experiment", "", "run an experiment in place of the design's rows: weights, like or measures")
+	fs.Float64Var(&o.trainLike, "train-like", 0, "with -experiment, the lowest rating the models are trained on as a like; "+
+		"held-out people, the universe and popularity stay at 4 (0: 4)")
 	if err := fs.Parse(args); err != nil {
 		return o, err
 	}
 	if (o.ratings == "") == (o.archive == "") || o.library == "" || o.catalog == "" {
 		fs.Usage()
 		return o, errors.New("need one of -ratings and -archive, and -library and -catalog")
+	}
+	switch {
+	case o.experiment != "" && !slices.Contains(experimentNames, o.experiment):
+		return o, fmt.Errorf("-experiment: one of %s", strings.Join(experimentNames, ", "))
+	case o.experiment != "" && (o.check || o.rows != ""):
+		return o, errors.New("-experiment takes neither -check nor -rows")
+	case o.trainLike != 0 && o.experiment == "":
+		return o, errors.New("-train-like needs -experiment")
 	}
 	return o, nil
 }
@@ -166,7 +179,15 @@ func load(ctx context.Context, o publicOptions, st *stages) (inputs, error) {
 			return err
 		}
 		in.world, err = newWorld(people, library, order, o.items, o.support)
-		return err
+		if err != nil || o.trainLike == 0 {
+			return err
+		}
+		again, err := readPeopleAt(path, o.trainLike)
+		if err != nil {
+			return err
+		}
+		in.world.trainOn(again)
+		return nil
 	})
 	return in, err
 }
@@ -588,6 +609,9 @@ func public(ctx context.Context, args []string, out, errOut io.Writer) error {
 	w := in.world
 	printf(out, "universe %d, library %d; train %d, test %d people\n",
 		w.items, len(w.ids), len(w.sets.Train), len(w.sets.Test))
+	if o.experiment != "" {
+		return experiment(ctx, o, in, st, out)
+	}
 	rows, err := build(ctx, o, in, st, out)
 	if err != nil {
 		return err

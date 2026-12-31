@@ -120,6 +120,8 @@ type Config struct {
 	// Workers is how many people are scored at once; zero or less is the
 	// number of CPUs. It does not change the result.
 	Workers int
+	// Extra asks for measures beyond the two; nil for none.
+	Extra *Extra
 }
 
 // Cell is a model's result on one fold.
@@ -134,6 +136,8 @@ type Cell struct {
 	// MeanRank is the mean item index over everyone's top ten: how far down
 	// the popularity order the model reaches.
 	MeanRank float64
+	// Extra holds what Config.Extra asked for; nil without it.
+	Extra *ExtraCell
 }
 
 // Evaluate scores popularity, learnt from train, and then each model, on the
@@ -170,6 +174,17 @@ func check(cfg Config, sets Sets) error {
 	if cfg.Items <= 0 {
 		return errors.New("measure: the universe is empty")
 	}
+	if x := cfg.Extra; x != nil {
+		masks := append([][]bool{x.Tail}, x.Sets...)
+		for _, m := range masks {
+			if m != nil && len(m) != cfg.Items {
+				return fmt.Errorf("measure: an extra mask has %d entries for %d items", len(m), cfg.Items)
+			}
+		}
+		if x.Bands > 0 && len(x.Band) != cfg.Items {
+			return fmt.Errorf("measure: bands have %d entries for %d items", len(x.Band), cfg.Items)
+		}
+	}
 	if cfg.Library != nil && len(cfg.Library) != cfg.Items {
 		return fmt.Errorf("measure: library mask has %d entries for %d items", len(cfg.Library), cfg.Items)
 	}
@@ -199,6 +214,7 @@ func check(cfg Config, sets Sets) error {
 type score struct {
 	ndcg, recall float64
 	scored       bool
+	extra        *extraScore
 }
 
 // tally is what one worker adds up. All of it is independent of the order
@@ -207,6 +223,7 @@ type score struct {
 type tally struct {
 	cover         [][]bool
 	ranks, ranked []int64
+	extra         *extraTally
 }
 
 func evaluate(ctx context.Context, cfg Config, m Model, people []Person) ([]Cell, error) {
@@ -238,6 +255,9 @@ func evaluate(ctx context.Context, cfg Config, m Model, people []Person) ([]Cell
 	cells := make([]Cell, n)
 	for f := range cells {
 		c := &cells[f]
+		if cfg.Extra != nil {
+			c.Extra = extraCell(cfg, f, scores, tallies)
+		}
 		for u := range people {
 			if s := scores[u*n+f]; s.scored {
 				c.NDCG += s.ndcg
@@ -283,6 +303,8 @@ type ranker struct {
 	items           []int32
 	top             []int32
 	topScore        []float32
+
+	groups grouper
 }
 
 func newRanker(cfg Config, m Model) *ranker {
@@ -295,6 +317,9 @@ func newRanker(cfg Config, m Model) *ranker {
 		near:  make([]bool, cfg.Items),
 		later: make([]bool, cfg.Items),
 		top:   make([]int32, depth), topScore: make([]float32, depth),
+	}
+	if cfg.Extra != nil {
+		r.tally.extra = newExtraTally(cfg)
 	}
 	for f := range r.tally.cover {
 		r.tally.cover[f] = make([]bool, cfg.Items)
@@ -350,6 +375,11 @@ func (r *ranker) fold(f int, fold Fold, p Person) score {
 	for _, e := range soon {
 		r.near[e.Item] = true
 	}
+	var extra *extraScore
+	if r.cfg.Extra != nil {
+		extra = r.extra(fold, ranked, past, targets, soon)
+		r.tally.extra.add(f, r.cfg.Extra.Sets, r.top[:ranked])
+	}
 	var dcg, ideal float64
 	hits := 0
 	for at, item := range r.top[:ranked] {
@@ -372,7 +402,7 @@ func (r *ranker) fold(f int, fold Fold, p Person) score {
 	for at := range min(len(soon), next) {
 		ideal += discount(at)
 	}
-	return score{ndcg: dcg / ideal, recall: float64(hits) / float64(min(len(targets), depth)), scored: true}
+	return score{ndcg: dcg / ideal, recall: float64(hits) / float64(min(len(targets), depth)), scored: true, extra: extra}
 }
 
 // discount is the gain of a hit at a position counted from zero.
