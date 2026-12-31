@@ -435,6 +435,8 @@ func TestDigest(t *testing.T) {
 		"cap":    func(o *Options) { o.FranchiseMax = 3 },
 		"source": func(o *Options) { o.Source.Kappa = 20 },
 		"cut":    func(o *Options) { o.Cut = 100 },
+		"turns":  func(o *Options) { o.Turns = 0 },
+		"taste":  func(o *Options) { o.TurnsMin = 10 },
 	} {
 		b := DefaultOptions()
 		change(&b)

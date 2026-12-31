@@ -18,7 +18,8 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 // Package merge joins the sources into a person's list (ADR-0034; the
 // recommendation engine design, sections 5.4 to 5.6): it scales them, joins
 // them by score, caps a franchise, keeps places for titles newer than the
-// dataset, cuts the list and says of each title what it kept.
+// dataset, cuts the list, deals one with no crowd model in turns over the
+// person's taste groups and says of each title what it kept.
 //
 // Scores is the join alone, for the evaluation harness; Order is the whole
 // list as positions; List is Order with what section 5.6 keeps.
@@ -30,6 +31,7 @@ import (
 	"encoding/json"
 	"slices"
 
+	"github.com/mediactl/clustarr/pkg/recommend/merge/group"
 	"github.com/mediactl/clustarr/pkg/recommend/source"
 )
 
@@ -65,6 +67,11 @@ const (
 	DefaultBecauseFloor = 0.10
 	// DefaultConfidenceHalf is the evidence at which confidence is one half.
 	DefaultConfidenceHalf = 3
+	// A list with no crowd model, of a person with DefaultTurnsMin positives
+	// or more, has its first DefaultTurns places dealt in turns over their
+	// taste groups (section 5.4 step 6).
+	DefaultTurns    = 50
+	DefaultTurnsMin = 6
 )
 
 // Options are every number of the join. A zero is a zero, not a default:
@@ -86,6 +93,8 @@ type Options struct {
 	BecauseMax         int            `json:"becauseMax"`
 	BecauseFloor       float32        `json:"becauseFloor"`
 	ConfidenceHalf     float64        `json:"confidenceHalf"`
+	Turns              int            `json:"turns"` // 0: no turns
+	TurnsMin           int            `json:"turnsMin"`
 }
 
 // DefaultOptions are the design's.
@@ -100,17 +109,20 @@ func DefaultOptions() Options {
 		ReservedWindow: DefaultReservedWindow, ReservedWindows: DefaultReservedWindows,
 		BecauseMax: DefaultBecauseMax, BecauseFloor: DefaultBecauseFloor,
 		ConfidenceHalf: DefaultConfidenceHalf,
+		Turns:          DefaultTurns, TurnsMin: DefaultTurnsMin,
 	}
 }
 
-// Digest is the configuration digest of section 6.5: the sources and every
-// number of the join.
+// Digest is the configuration digest of section 6.5: the sources, the weights
+// of section 5.1 and every number of the join.
 func (o Options) Digest() string {
 	// A struct of numbers and names marshals in field order and cannot fail.
 	b, err := json.Marshal(struct {
-		Sources []string `json:"sources"`
-		Options Options  `json:"options"`
-	}{source.Names(), o})
+		Sources []string   `json:"sources"`
+		Options Options    `json:"options"`
+		Weights [2]float64 `json:"weights"`
+		Groups  int        `json:"groups"`
+	}{source.Names(), o, [2]float64{source.LovedWeight, source.OldestWeight}, group.Max})
 	if err != nil {
 		panic("merge: " + err.Error())
 	}
@@ -146,6 +158,7 @@ type Scratch struct {
 	keys, scaleKeys   []uint64
 	placed            []bool
 	order, franchises []int32
+	turns             turnScratch
 }
 
 // NewScratch is a Scratch for the library.
@@ -229,8 +242,10 @@ func scale(values []float32, mask []bool, depth int, keys []uint64, out []float3
 
 // Order appends to dst[:0] the positions of the person's list: the candidates
 // by score, ties by TMDB id, under the franchise cap and with the reserved
-// places, cut. With room in dst and a Scratch of the Merger's it allocates
-// nothing.
+// places, cut. Where section 5.4 step 6 says, the order is the turns' instead
+// and does not follow the scores (turn). With
+// room in dst and a Scratch of the Merger's it allocates nothing once the
+// Scratch has made a list of the same kind.
 func (m *Merger) Order(in Input, s *Scratch, dst []int32) []int32 {
 	m.Scores(in, s, s.scores)
 	s.keys = s.keys[:0]
@@ -240,6 +255,9 @@ func (m *Merger) Order(in Input, s *Scratch, dst []int32) []int32 {
 		}
 	}
 	slices.Sort(s.keys)
+	if in.Fallback == nil && m.takesTurns(s.values) {
+		return m.turn(in, s, dst)
+	}
 	return m.place(s, dst[:0])
 }
 

@@ -20,6 +20,8 @@ package measure
 import (
 	"math/rand"
 	"slices"
+
+	"github.com/mediactl/clustarr/pkg/recommend/merge/group"
 )
 
 // Measures beyond the protocol's two, asked for with Config.Extra: what the
@@ -30,8 +32,6 @@ import (
 const (
 	// shown is the second depth of a list the extra measures look at.
 	shown = 20
-	// tastes is the most groups a person's past is cut into.
-	tastes = 3
 	// tasteful is the fewest past likes for which it is.
 	tasteful = 10
 )
@@ -167,14 +167,6 @@ func (r *ranker) extra(fold Fold, ranked int, past, targets, soon []Event) *extr
 	return s
 }
 
-// Groups cuts a past into the groups Extra's measures read: at most three,
-// by average linkage over alike. It answers each item's group, named by the
-// position of the group's earliest item.
-func Groups(items []int32, alike func(i, j int32) float32) []int {
-	var g grouper
-	return g.group(items, alike)
-}
-
 // distance is the mean of 1-alike over the pairs of a list; false for a list
 // with no pair.
 func distance(list []int32, alike func(i, j int32) float32) (float64, bool) {
@@ -194,73 +186,8 @@ func distance(list []int32, alike func(i, j int32) float32) (float64, bool) {
 
 // grouper is one worker's room to group a past in.
 type grouper struct {
-	sim         []float64
-	best        []int
-	size, label []int
-	items       []int32
-}
-
-// group cuts items into at most tastes groups by average linkage: each item
-// starts alone, and the two groups whose items are on average most alike are
-// joined, ties going to the earliest, until tastes are left. The answer is
-// each item's group, named by the position of its earliest item.
-func (g *grouper) group(items []int32, alike func(i, j int32) float32) []int {
-	n := len(items)
-	g.sim = append(g.sim[:0], make([]float64, n*n)...)
-	g.best, g.size, g.label = g.best[:0], g.size[:0], g.label[:0]
-	for i := range n {
-		g.best, g.size, g.label = append(g.best, -1), append(g.size, 1), append(g.label, i)
-		for j := range i {
-			v := float64(alike(items[i], items[j]))
-			g.sim[i*n+j], g.sim[j*n+i] = v, v
-		}
-	}
-	// nearest is the live group most alike to i among those after it.
-	nearest := func(i int) {
-		g.best[i] = -1
-		for j := i + 1; j < n; j++ {
-			if g.size[j] > 0 && (g.best[i] < 0 || g.sim[i*n+j] > g.sim[i*n+g.best[i]]) {
-				g.best[i] = j
-			}
-		}
-	}
-	for i := range n {
-		nearest(i)
-	}
-	for left := n; left > tastes; left-- {
-		a := -1
-		for i := range n {
-			if g.size[i] > 0 && g.best[i] >= 0 && (a < 0 || g.sim[i*n+g.best[i]] > g.sim[a*n+g.best[a]]) {
-				a = i
-			}
-		}
-		b := g.best[a]
-		na, nb := float64(g.size[a]), float64(g.size[b])
-		for k := range n {
-			if k != a && k != b && g.size[k] > 0 {
-				v := (na*g.sim[a*n+k] + nb*g.sim[b*n+k]) / (na + nb)
-				g.sim[a*n+k], g.sim[k*n+a] = v, v
-			}
-		}
-		g.size[a] += g.size[b]
-		g.size[b] = 0
-		for i := range n {
-			if g.label[i] == b {
-				g.label[i] = a
-			}
-		}
-		for i := range n {
-			switch {
-			case g.size[i] == 0:
-			case i == a || g.best[i] == a || g.best[i] == b:
-				nearest(i)
-			case i < a && (g.sim[i*n+a] > g.sim[i*n+g.best[i]] ||
-				(g.sim[i*n+a] == g.sim[i*n+g.best[i]] && a < g.best[i])):
-				g.best[i] = a
-			}
-		}
-	}
-	return g.label
+	group.Grouper
+	items []int32
 }
 
 // touched counts the groups of past that hold the nearest past like of a
@@ -272,7 +199,7 @@ func (g *grouper) touched(list []int32, past []Event, alike func(i, j int32) flo
 	for _, e := range past {
 		g.items = append(g.items, e.Item)
 	}
-	label := g.group(g.items, alike)
+	label := g.Of(g.items, alike)
 	var hit []int
 	for _, i := range list {
 		at, most := -1, float32(0)
@@ -285,8 +212,15 @@ func (g *grouper) touched(list []int32, past []Event, alike func(i, j int32) flo
 			hit = append(hit, label[at])
 		}
 	}
+	// A group is named by its earliest item: count each name.
 	largest := 0
-	for _, n := range g.size {
+	for first := range label {
+		n := 0
+		for _, l := range label[first:] {
+			if l == first {
+				n++
+			}
+		}
 		largest = max(largest, n)
 	}
 	return len(hit), float64(largest) / float64(len(past))

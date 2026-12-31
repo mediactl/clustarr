@@ -18,6 +18,7 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 package source
 
 import (
+	"cmp"
 	"slices"
 
 	"github.com/mediactl/clustarr/pkg/recommend/linear"
@@ -55,6 +56,9 @@ type Person struct {
 	// Positives are the positions of the titles they loved, liked, watched or
 	// wanted, each once, in any order.
 	Positives []int
+	// Weights multiplies each positive's row in every table (section 5.1),
+	// one for each of Positives; nil weights each 1. PersonFrom fills it.
+	Weights []float32
 	// Candidates says which titles may be recommended to them.
 	Candidates []bool
 	// Declared says which titles match one of their declared likes; nil for
@@ -65,6 +69,8 @@ type Person struct {
 // Scratch is what Gather works in and answers into. One goroutine uses one.
 type Scratch struct {
 	all, rowed           []int
+	allW, rowedW         []float32
+	pairs                []weighted
 	ease, walk, fused    []float32
 	content              []float32
 	easeRanks, walkRanks []int32
@@ -76,6 +82,7 @@ func (l *Library) NewScratch() *Scratch {
 	n := l.Len()
 	return &Scratch{
 		all: make([]int, 0, n), rowed: make([]int, 0, n),
+		allW: make([]float32, 0, n), rowedW: make([]float32, 0, n), pairs: make([]weighted, 0, n),
 		ease: make([]float32, n), walk: make([]float32, n), fused: make([]float32, n),
 		content:   make([]float32, n),
 		easeRanks: make([]int32, n), walkRanks: make([]int32, n),
@@ -83,11 +90,20 @@ func (l *Library) NewScratch() *Scratch {
 	}
 }
 
+// weighted is one positive and its weight.
+type weighted struct {
+	position int
+	weight   float32
+}
+
 // Values is what the sources gave. Every slice is the Scratch's and stands
 // until the next Gather.
 type Values struct {
 	// Positives are the person's, ascending; WithRow those with a crowd row.
 	Positives, WithRow []int
+	// Weights and RowWeights are the multipliers of Positives and of
+	// WithRow, one each.
+	Weights, RowWeights []float32
 	// HasCrowd says the crowd has something for the person: a positive with a
 	// row and a table to read. Crowd is then each candidate's fused value, 0
 	// for one with no row or in neither table's best.
@@ -104,8 +120,9 @@ type Values struct {
 }
 
 // Gather asks the crowd and content sources about one person. A position out
-// of range, or a mask that is not Len long (Declared may be nil), panics. With a Scratch of the
-// library's it allocates nothing.
+// of range, a mask that is not Len long (Declared may be nil) or Weights that
+// are not one for each positive panic. With a Scratch of the library's it
+// allocates nothing.
 func (l *Library) Gather(o Options, p Person, s *Scratch) Values {
 	n := l.Len()
 	if len(p.Candidates) != n {
@@ -115,12 +132,23 @@ func (l *Library) Gather(o Options, p Person, s *Scratch) Values {
 	if p.Declared != nil && len(p.Declared) != n {
 		panic("source: the declared mask is not Len long")
 	}
-	s.all = append(s.all[:0], p.Positives...)
-	slices.Sort(s.all)
-	s.rowed = s.rowed[:0]
-	for _, i := range s.all {
-		if l.HasRow(i) {
-			s.rowed = append(s.rowed, i)
+	if p.Weights != nil && len(p.Weights) != len(p.Positives) {
+		panic("source: one weight for each positive")
+	}
+	s.pairs = s.pairs[:0]
+	for k, i := range p.Positives {
+		w := float32(1)
+		if p.Weights != nil {
+			w = p.Weights[k]
+		}
+		s.pairs = append(s.pairs, weighted{i, w})
+	}
+	slices.SortFunc(s.pairs, func(a, b weighted) int { return cmp.Compare(a.position, b.position) })
+	s.all, s.allW, s.rowed, s.rowedW = s.all[:0], s.allW[:0], s.rowed[:0], s.rowedW[:0]
+	for _, q := range s.pairs {
+		s.all, s.allW = append(s.all, q.position), append(s.allW, q.weight)
+		if l.HasRow(q.position) {
+			s.rowed, s.rowedW = append(s.rowed, q.position), append(s.rowedW, q.weight)
 		}
 	}
 	clear(s.fused)
@@ -128,7 +156,7 @@ func (l *Library) Gather(o Options, p Person, s *Scratch) Values {
 	clear(s.easeRanks)
 	clear(s.walkRanks)
 	v := Values{
-		Positives: s.all, WithRow: s.rowed,
+		Positives: s.all, WithRow: s.rowed, Weights: s.allW, RowWeights: s.rowedW,
 		Crowd: s.fused, EaseRank: s.easeRanks, WalkRank: s.walkRanks, Content: s.content,
 	}
 	if h := len(s.rowed); h > 0 {
@@ -138,7 +166,7 @@ func (l *Library) Gather(o Options, p Person, s *Scratch) Values {
 		ease := l.rank(o, linear.EASE, p.Candidates, s.ease, s.easeRanks, share, s)
 		v.HasCrowd = walk || ease
 	}
-	if len(s.all) > 0 && l.model.Score(linear.Content, s.all, nil, s.content) {
+	if len(s.all) > 0 && l.model.Score(linear.Content, s.all, s.allW, s.content) {
 		v.HasContent = true
 		for i, ok := range p.Candidates {
 			if !ok {
@@ -153,7 +181,7 @@ func (l *Library) Gather(o Options, p Person, s *Scratch) Values {
 // share/(RankOffset+rank) of the best Depth to the fused values.
 func (l *Library) rank(o Options, table string, cand []bool, sums []float32, ranks []int32, share float32, s *Scratch) bool {
 	clear(sums)
-	if !l.model.Score(table, s.rowed, nil, sums) {
+	if !l.model.Score(table, s.rowed, s.rowedW, sums) {
 		return false
 	}
 	for i := range sums {

@@ -101,7 +101,8 @@ func parsePublic(args []string, errOut io.Writer) (publicOptions, error) {
 	fs.BoolVar(&o.check, "check", false, "fail when a row is off the design's figures")
 	fs.BoolVar(&o.partial, "partial", false, "with -check, pass though some published rows were not measured (no -features, or -rows)")
 	fs.BoolVar(&o.diagnose, "diagnose", false, "add the controls that say where a hidden-row difference comes from")
-	fs.StringVar(&o.experiment, "experiment", "", "run an experiment in place of the design's rows: weights, like or measures")
+	fs.StringVar(&o.experiment, "experiment", "", "run an experiment in place of the design's rows: "+
+		"weights, like, measures, pooling, select or engine")
 	fs.Float64Var(&o.trainLike, "train-like", 0, "with -experiment, the lowest rating the models are trained on as a like; "+
 		"held-out people, the universe and popularity stay at 4 (0: 4)")
 	if err := fs.Parse(args); err != nil {

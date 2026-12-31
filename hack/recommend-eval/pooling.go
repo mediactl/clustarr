@@ -29,11 +29,12 @@ import (
 	"github.com/mediactl/clustarr/pkg/recommend/linear"
 	"github.com/mediactl/clustarr/pkg/recommend/measure"
 	"github.com/mediactl/clustarr/pkg/recommend/merge"
+	"github.com/mediactl/clustarr/pkg/recommend/merge/group"
 	"github.com/mediactl/clustarr/pkg/recommend/source"
 )
 
 // -experiment pooling makes the content value of a candidate from the groups
-// of a person's past (measure.Groups) in place of one sum over all of it.
+// of a person's past (pkg/recommend/merge/group) in place of one sum over all of it.
 
 const (
 	// pooled is the fewest past likes that are grouped; a shorter past is
@@ -73,7 +74,8 @@ func (p *pooler) groups(hist []int, ok []bool) ([][]float32, []int) {
 	for i, q := range hist {
 		items[i] = p.w.item[q]
 	}
-	label := measure.Groups(items, p.alike)
+	var g group.Grouper
+	label := g.Of(items, p.alike)
 	var values [][]float32
 	var sizes []int
 	for first := range hist {
@@ -139,59 +141,6 @@ func (p *pooler) value(how pool) contentValue {
 	}
 }
 
-// owners is, for each title of list, the group whose value for it is greatest,
-// ties going to the larger group and then to the earlier; -1 where no group
-// values it.
-func owners(list []int, groups [][]float32, sizes []int) []int {
-	out := make([]int, len(list))
-	for k, i := range list {
-		out[k] = -1
-		for g := range groups {
-			v := groups[g][i]
-			if v <= 0 {
-				continue
-			}
-			if b := out[k]; b < 0 || v > groups[b][i] || (v == groups[b][i] && sizes[g] > sizes[b]) {
-				out[k] = g
-			}
-		}
-	}
-	return out
-}
-
-// turns reorders list, best first, so that its groups take turns in proportion
-// to their sizes. A title of no group keeps its place. Each other place goes to
-// the group, of those with a title left, whose (taken+0.5)/size is least, ties
-// to the larger and then the earlier, and takes its best title left.
-func turns(list, owner, sizes []int) []int {
-	left := make([][]int, len(sizes))
-	for k, i := range list {
-		if g := owner[k]; g >= 0 {
-			left[g] = append(left[g], i)
-		}
-	}
-	taken := make([]int, len(sizes))
-	out := slices.Clone(list)
-	for k := range out {
-		if owner[k] < 0 {
-			continue
-		}
-		next, least := -1, math.Inf(1)
-		for g := range sizes {
-			if taken[g] == len(left[g]) {
-				continue
-			}
-			key := (float64(taken[g]) + 0.5) / float64(sizes[g])
-			if key < least || (key == least && sizes[g] > sizes[next]) {
-				next, least = g, key
-			}
-		}
-		out[k] = left[next][taken[next]]
-		taken[next]++
-	}
-	return out
-}
-
 // turning is score with its first places taking turns between the groups of a
 // past long enough to have them.
 func (p *pooler) turning(score weightedScorer) weightedScorer {
@@ -203,7 +152,7 @@ func (p *pooler) turning(score weightedScorer) weightedScorer {
 		list := p.w.best(nil, out, turned, func(i int) bool { return ok[i] })
 		groups, sizes := p.groups(hist, ok)
 		// Above every joined score, in the new order.
-		for k, i := range turns(list, owners(list, groups, sizes), sizes) {
+		for k, i := range group.Turns(nil, list, group.Owners(nil, list, groups, sizes), sizes) {
 			out[i] = 10 - float32(k)/100
 		}
 	}

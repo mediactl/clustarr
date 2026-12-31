@@ -512,13 +512,17 @@ The first draft joined by rank, and that lost.
    crowd model, or a person with no positive that has a row) and the
    person has six positives or more (2026-12-31, §9 experiment 8). The
    positives are split into at most three taste groups by the content
-   table's likeness. Each of the list's first 50 belongs to the group
-   whose titles give it the largest content value (a tie to the larger
-   group); a title no group values keeps its place. Every other place,
-   in order, goes to the group with the smallest (places taken + 0.5) /
-   (titles in the group), which gives its best-scored title left. The
-   scores are not changed; `rank` is the place after the turns. The caps
-   of step 4 are applied again after.
+   table's likeness, and each group's content values are scaled over the
+   candidates as step 2 scales a source. The candidates are ordered by
+   0.85 * prior + 0.15 * the largest of a title's group values, and the
+   first 50 are dealt: each title belongs to the group that gives it that
+   largest value (a tie to the larger group; a title no group values
+   keeps its place), and every other place, in order, goes to the group
+   with the smallest (places taken + 0.5) / (titles in the group), which
+   gives its first title left. An entry's `score` and `parts` stay step
+   3's; `rank` is the place after the turns and need not follow the
+   score. The caps and the reserved places (§5.5) are applied again
+   after.
 
 The three weights are measured (§2). For a title the crowd knows, any
 crowd weight from 0.8 to 1 scores within 0.005; 0.9 keeps the content
@@ -1121,7 +1125,13 @@ is always in the table. Two callers:
      The groups and the variety are judged by the likeness that builds
      the content value, and turns raise the count partly by construction;
      what is measured apart from that is that the order costs nothing and
-     people's lists are less alike. In a library with a crowd model no
+     people's lists are less alike. **From the engine's own code**
+     (`-experiment engine`), with the weights of experiment 3 and the
+     franchise cap, which is what ships: nDCG@10 .133/.109 against
+     .138/.111 for the sum (paired: -.0056 and -.0018), shared .235/.210
+     against .310/.272, two groups or more .99/.90 against .87/.75. So
+     beside the weights the turns are not free, and they are kept (call):
+     4% of nDCG at ten titles for lists a quarter less alike. In a library with a crowd model no
      pooling moved nDCG by more than .0004: none is used there.
 
 The household replay stays what it is: a check that nothing got worse.

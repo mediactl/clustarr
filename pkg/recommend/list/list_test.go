@@ -205,6 +205,17 @@ func TestFinishedPlaysArePositives(t *testing.T) {
 	assert.Len(t, r.Entries[0].Because, 3)
 }
 
+// The oldest and the newest like lead to different films, the older by the
+// heavier row: the sum of rows lists the older's first and the weights the
+// newer's.
+func TestTheNewerLikeOutweighsTheOlder(t *testing.T) {
+	rows := fixture.Rows{1: {{Film: 10, Weight: .6}}, 2: {{Film: 11, Weight: .5}}, 3: {{Film: 12, Weight: .1}}}
+	r := build(t, fixture.Model(30, rows), fixture.Films(30), fixture.Record(nil,
+		fixture.Rated(1, 8, 900*day), fixture.Rated(2, 8, 10*day), fixture.Rated(3, 8, 400*day)))
+	require.Equal(t, 3, r.History.Positive)
+	assert.Equal(t, []string{fixture.ID(11), fixture.ID(10)}, ids(r)[:2])
+}
+
 func TestAvoidedAndTouchedAreNeverListed(t *testing.T) {
 	titles := fixture.Films(30)
 	titles[9].Keywords = []string{"gore"}
@@ -322,6 +333,44 @@ func BenchmarkBuild(b *testing.B) {
 	require.NoError(b, err)
 	taste := profile.Build(rec, titles, nil, fixture.Now)
 	in := list.Input{Taste: taste, Signals: rec, Library: fixture.Library, Source: lib, Options: merge.DefaultOptions(), Now: fixture.Now}
+	require.Len(b, list.Build(in).Entries, 200)
+	b.ReportAllocs()
+	b.ResetTimer()
+	for b.Loop() {
+		list.Build(in)
+	}
+}
+
+// A library with no crowd model and a person with 40 positives: the list is
+// dealt in turns.
+func BenchmarkBuildTurns(b *testing.B) {
+	const n = 2200
+	titles := fixture.Films(n)
+	rows := fixture.Rows{}
+	for i := 1; i <= n; i++ {
+		for q := range 100 {
+			rows[i] = append(rows[i], fixture.Weight{Film: (i+q*17)%n + 1, Weight: float32(100-q) / 200})
+		}
+	}
+	full := fixture.Model(n, rows)
+	content, _ := full.Table(linear.Content)
+	ids, likes := make([]int32, n), make([]uint32, n)
+	for i := range ids {
+		ids[i] = int32(i + 1)
+	}
+	m, err := linear.New(fixture.Built, ids, likes, content)
+	require.NoError(b, err)
+	var entries []signals.Entry
+	for i := range 40 {
+		entries = append(entries, fixture.Rated(i*50+1, 10, 90*day))
+	}
+	rec := fixture.Record(nil, entries...)
+	lib, err := list.Library(m, recommend.KindMovie, fixture.Library, titles, fixture.LastDay)
+	require.NoError(b, err)
+	in := list.Input{
+		Taste: profile.Build(rec, titles, nil, fixture.Now), Signals: rec, Library: fixture.Library,
+		Source: lib, Options: merge.DefaultOptions(), Now: fixture.Now,
+	}
 	require.Len(b, list.Build(in).Entries, 200)
 	b.ReportAllocs()
 	b.ResetTimer()

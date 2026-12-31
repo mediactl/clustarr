@@ -89,8 +89,10 @@ func twoSeeds() fixture.Rows {
 }
 
 func TestTopIsTheHeadAndPanelsHoldWhatBecauseNames(t *testing.T) {
+	// The newer like weighs 1 and the older 0.5, and a loved title twice a
+	// liked one (design, section 5.1): the two seeds weigh the same.
 	in, l := cut(t, fixture.Films(30), twoSeeds(), 6, 3,
-		fixture.Rated(1, 10, 100*day), fixture.Rated(2, 10, 101*day))
+		fixture.Rated(1, 8, 100*day), fixture.Rated(2, 10, 101*day))
 
 	top := rows.TopFromList(in, l)
 	assert.Equal(t, films(10, 20, 11, 21, 12, 22), pickIDs(top))

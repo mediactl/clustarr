@@ -47,9 +47,10 @@ const (
 	experimentMeasures = "measures"
 	experimentPooling  = "pooling"
 	experimentSelect   = "select"
+	experimentEngine   = "engine"
 )
 
-var experimentNames = []string{experimentWeights, experimentLike, experimentMeasures, experimentPooling, experimentSelect}
+var experimentNames = []string{experimentWeights, experimentLike, experimentMeasures, experimentPooling, experimentSelect, experimentEngine}
 
 // The numbers of -experiment measures.
 const (
@@ -613,6 +614,10 @@ func experiment(ctx context.Context, o publicOptions, in inputs, st *stages, out
 
 	cfg := measure.Config{Items: w.items, Library: w.library, Folds: experimentFolds(), Workers: o.workers}
 	switch o.experiment {
+	case experimentEngine:
+		err := engine(ctx, b, cfg, st, out)
+		st.write(out)
+		return err
 	case experimentPooling:
 		err := pooling(ctx, b, cfg, st, out)
 		st.write(out)

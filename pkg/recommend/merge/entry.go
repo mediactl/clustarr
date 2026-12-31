@@ -24,7 +24,9 @@ import (
 )
 
 // Entry is one title of a list, as section 7's record holds it. It holds ids
-// and numbers, and nothing of a person's profile.
+// and numbers, and nothing of a person's profile. Rank is the title's place;
+// Score and Parts are the join's, and in a list dealt in turns (section 5.4
+// step 6) Rank need not follow Score.
 type Entry struct {
 	ID         string    `json:"id"`
 	Rank       int       `json:"rank"`
@@ -97,13 +99,13 @@ func (m *Merger) List(in Input, s *Scratch) []Entry {
 		// for (the last of its best scales to 0), keeps the crowd's terms.
 		terms = terms[:0]
 		if s.crowd[i] > 0 {
-			terms = crowdShares(model, i, v.WithRow, terms)
+			terms = crowdShares(model, i, v.WithRow, v.RowWeights, terms)
 		}
 		if len(terms) == 0 {
-			terms, _ = model.Shares(linear.Content, i, v.Positives, nil, terms)
+			terms, _ = model.Shares(linear.Content, i, v.Positives, v.Weights, terms)
 		}
 		if len(terms) == 0 && v.Crowd[i] > 0 {
-			terms = crowdShares(model, i, v.WithRow, terms)
+			terms = crowdShares(model, i, v.WithRow, v.RowWeights, terms)
 		}
 		e.Evidence = len(terms)
 		if e.Evidence > 0 {
@@ -121,10 +123,10 @@ func (m *Merger) List(in Input, s *Scratch) []Entry {
 
 // crowdShares are a title's terms in the EASE table, or in the walk's where
 // EASE has none.
-func crowdShares(model *linear.Model, i int, positives []int, dst []linear.Share) []linear.Share {
-	dst, _ = model.Shares(linear.EASE, i, positives, nil, dst)
+func crowdShares(model *linear.Model, i int, positives []int, weights []float32, dst []linear.Share) []linear.Share {
+	dst, _ = model.Shares(linear.EASE, i, positives, weights, dst)
 	if len(dst) == 0 {
-		dst, _ = model.Shares(linear.Walk, i, positives, nil, dst)
+		dst, _ = model.Shares(linear.Walk, i, positives, weights, dst)
 	}
 	return dst
 }

@@ -25,6 +25,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/mediactl/clustarr/pkg/recommend"
 	"github.com/mediactl/clustarr/pkg/recommend/linear"
 	"github.com/mediactl/clustarr/pkg/recommend/measure"
 	"github.com/mediactl/clustarr/pkg/recommend/merge"
@@ -37,6 +38,8 @@ const (
 	modelPopularity = "popularity"
 	modelJoin       = "join"
 	foldFive        = "5"
+	// lovedRating is the public rating that stands for the ledger's loved.
+	lovedRating = 5
 )
 
 // judge scores the held-out people on the model's rows as kept (section 6.2
@@ -46,6 +49,10 @@ const (
 //
 // measure numbers items by popularity, the most liked first, and breaks ties
 // by it; the model's positions ascend by TMDB id. item maps one to the other.
+// The engine weighs a person's positives (section 5.1), so the check does too,
+// through source.PersonFrom: a public rating of 5 is loved, any other like
+// liked, and a like was last touched when it was rated.
+//
 // No training person is kept, so measure's own popularity row is all ties,
 // broken by item: popularity's order.
 func judge(ctx context.Context, m *linear.Model, tr *training, popular []uint32, held []measure.Person) (train.Quality, error) {
@@ -80,8 +87,13 @@ func judge(ctx context.Context, m *linear.Model, tr *training, popular []uint32,
 	}
 
 	merger := merge.New(lib, merge.DefaultOptions())
+	ids := make([]string, n) // by position
+	for p := range ids {
+		ids[p] = lib.TitleID(p)
+	}
 	type buffers struct {
-		hist    []int
+		watched []recommend.Weighted
+		person  source.Person
 		ok      []bool
 		out     []float32
 		sources *source.Scratch
@@ -94,13 +106,20 @@ func judge(ctx context.Context, m *linear.Model, tr *training, popular []uint32,
 		return measure.Model{Name: name, Score: func(past measure.Past, ok []bool, sc []float32) {
 			b := pool.Get().(*buffers)
 			defer pool.Put(b)
-			b.hist = b.hist[:0]
-			for _, i := range past.Items {
-				b.hist = append(b.hist, int(pos[i]))
+			b.watched = b.watched[:0]
+			for _, e := range past.Liked {
+				class := recommend.ClassLiked
+				if e.Rating >= lovedRating {
+					class = recommend.ClassLoved
+				}
+				// Only the order of the times is read.
+				b.watched = append(b.watched, recommend.Weighted{ID: ids[pos[e.Item]], Class: class, LastAt: time.Unix(0, e.Time)})
 			}
 			for i, p := range pos {
 				b.ok[p] = ok[i]
 			}
+			b.person, _ = lib.PersonFrom(b.watched, nil, nil)
+			b.person.Candidates = b.ok
 			clear(b.out)
 			score(b)
 			for i, p := range pos {
@@ -112,13 +131,13 @@ func judge(ctx context.Context, m *linear.Model, tr *training, popular []uint32,
 		Items: n, Library: mask, Workers: runtime.GOMAXPROCS(0),
 		Folds: []measure.Fold{{K: 3, Library: true}, {K: 5, Library: true}, {K: 10, Library: true}, {Library: true}},
 	}, measure.Sets{Test: held},
-		model("ease", func(b *buffers) { m.Score(linear.EASE, b.hist, nil, b.out) }),
-		model("walk", func(b *buffers) { m.Score(linear.Walk, b.hist, nil, b.out) }),
+		model("ease", func(b *buffers) { m.Score(linear.EASE, b.person.Positives, b.person.Weights, b.out) }),
+		model("walk", func(b *buffers) { m.Score(linear.Walk, b.person.Positives, b.person.Weights, b.out) }),
 		model("crowd", func(b *buffers) {
-			copy(b.out, lib.Gather(source.DefaultOptions(), source.Person{Positives: b.hist, Candidates: b.ok}, b.sources).Crowd)
+			copy(b.out, lib.Gather(source.DefaultOptions(), b.person, b.sources).Crowd)
 		}),
 		model(modelJoin, func(b *buffers) {
-			merger.Scores(merge.Input{Positives: b.hist, Candidates: b.ok}, b.join, b.out)
+			merger.Scores(merge.Input{Person: b.person}, b.join, b.out)
 		}),
 	)
 	if err != nil {
