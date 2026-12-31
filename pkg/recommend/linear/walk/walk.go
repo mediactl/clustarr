@@ -41,7 +41,8 @@ const (
 
 // Rows are each title's k largest weights, descending, the diagonal left out.
 // A title liked by fewer than minLikes people has an empty row and is nobody's
-// neighbour.
+// neighbour. The caller passes linear.Floor(w.Likes, minLikes), not w.Likes,
+// to linear.New, so the model says so too.
 func Rows(w *gram.Weighted, beta float64, k int, minLikes uint32) [][]linear.Neighbor {
 	n := w.N
 	keep := func(i int) bool { return w.Likes[i] > 0 && w.Likes[i] >= minLikes }

@@ -18,9 +18,12 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 package main
 
 import (
+	"errors"
+	"fmt"
 	"io"
 	"math"
 	"slices"
+	"strings"
 
 	"github.com/mediactl/clustarr/pkg/recommend/measure"
 )
@@ -119,6 +122,38 @@ func distinct(w io.Writer, report measure.Report) {
 			printf(w, "%-30s design %4d, measured %4d\n", row.Name, want, row.Test[at].Cover)
 		}
 	}
+}
+
+// unmeasured are the names of the published rows the report has no cells
+// for, sorted. A control, one of skip, measures no row.
+func unmeasured(report measure.Report, want map[string]cells, skip map[string]bool) []string {
+	measured := map[string]bool{}
+	for _, row := range report.Rows {
+		if !skip[row.Name] && len(row.Test) >= len(cells{})/2 {
+			measured[row.Name] = true
+		}
+	}
+	var out []string
+	for name := range want {
+		if !measured[name] {
+			out = append(out, name)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+// verdict is what -check answers: the rows off their figures and, unless
+// partial, the published rows nothing measured.
+func verdict(failed, missing []string, partial bool) error {
+	var off, absent error
+	if len(failed) > 0 {
+		off = fmt.Errorf("%w: %s", errCheck, strings.Join(failed, "; "))
+	}
+	if len(missing) > 0 && !partial {
+		absent = fmt.Errorf("%w: %s", errUnmeasured, strings.Join(missing, "; "))
+	}
+	return errors.Join(off, absent)
 }
 
 // compare writes, for each row of the report that has published figures, the

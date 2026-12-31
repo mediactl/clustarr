@@ -161,12 +161,16 @@ func (m *Merger) NewScratch() *Scratch {
 }
 
 // Scores writes each candidate's joined score into out, which is Len long:
-// section 5.4 steps 2 and 3. A title that is no candidate scores 0. With a
+// section 5.4 steps 2 and 3. A title that is no candidate scores 0. A
+// Fallback or a Declared that is not nil and not Len long panics. With a
 // Scratch of the Merger's it allocates nothing.
 func (m *Merger) Scores(in Input, s *Scratch, out []float32) {
 	n := m.lib.Len()
 	if len(out) != n {
 		panic("merge: out is not Len long")
+	}
+	if in.Fallback != nil && len(in.Fallback) != n {
+		panic("merge: Fallback is not Len long")
 	}
 	o := &m.opts
 	v := m.lib.Gather(o.Source, in.Person, s.source)

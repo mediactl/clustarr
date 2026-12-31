@@ -20,7 +20,9 @@ package linear_test
 import (
 	"bytes"
 	"encoding/binary"
+	"fmt"
 	"math"
+	"slices"
 	"testing"
 	"time"
 
@@ -28,6 +30,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/mediactl/clustarr/pkg/recommend/linear"
+	"github.com/mediactl/clustarr/pkg/recommend/linear/gram"
+	"github.com/mediactl/clustarr/pkg/recommend/linear/walk"
 )
 
 // sample is a model of three titles and two tables of two neighbours.
@@ -187,4 +191,91 @@ func TestLargest(t *testing.T) {
 	assert.Equal(t, []linear.Neighbor{{Index: 3, Weight: 3}, {Index: 1, Weight: 2}, {Index: 4, Weight: 2}}, linear.Largest(row, 10))
 	assert.Equal(t, []linear.Neighbor{{Index: 3, Weight: 3}, {Index: 1, Weight: 2}}, linear.Largest(row, 2))
 	assert.Empty(t, linear.Largest(row, 0))
+}
+
+// emptyTables is the file of a model of no titles whose header names named
+// tables and which holds held empty tables of distinct names.
+func emptyTables(named uint32, held int) []byte {
+	b := append([]byte("CRLM"), make([]byte, 28)...)
+	binary.LittleEndian.PutUint32(b[4:], 1)
+	binary.LittleEndian.PutUint32(b[12:], named)
+	for i := range held {
+		head := make([]byte, 24)
+		copy(head, fmt.Sprintf("table%d", i))
+		binary.LittleEndian.PutUint32(head[16:], 1) // K
+		b = append(b, head...)
+	}
+	return b
+}
+
+func TestTableCount(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		named uint32
+		held  int
+		want  error
+	}{
+		{"the most", 16, 16, nil},
+		{"one over", 17, 17, linear.ErrTables},
+		{"one over, none held", 17, 0, linear.ErrTables},
+		{"absurd", math.MaxUint32, 0, linear.ErrTables},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m, err := linear.Load(bytes.NewReader(emptyTables(tc.named, tc.held)), 1<<20)
+			if tc.want != nil {
+				require.ErrorIs(t, err, tc.want)
+				assert.Nil(t, m)
+				return
+			}
+			require.NoError(t, err)
+			assert.Len(t, m.Tables(), tc.held)
+		})
+	}
+
+	var tables []*linear.Table
+	for i := range 17 {
+		tb, err := linear.NewTable(fmt.Sprintf("table%d", i), 1, nil)
+		require.NoError(t, err)
+		tables = append(tables, tb)
+	}
+	_, err := linear.New(time.Time{}, nil, nil, tables[:linear.MaxTables]...)
+	require.NoError(t, err)
+	_, err = linear.New(time.Time{}, nil, nil, tables...)
+	require.ErrorIs(t, err, linear.ErrTables)
+}
+
+// TestFloor builds a model as a trainer's caller does: the walk's rows from a
+// gram count, and Floor's counts to New. Title 2 has 5 likes, under the floor:
+// it has no row, so the model must not say it has one.
+func TestFloor(t *testing.T) {
+	likers := func(yield func([]int32) bool) {
+		for i := range 25 {
+			own := []int32{0, 1}
+			if i < 5 {
+				own = append(own, 2)
+			}
+			if !yield(own) {
+				return
+			}
+		}
+	}
+	w, err := gram.Walk(3, walk.Alpha, likers)
+	require.NoError(t, err)
+	table, err := linear.NewTable(linear.Walk, walk.K, walk.Rows(w, walk.Beta, walk.K, linear.MinLikes))
+	require.NoError(t, err)
+
+	counts := slices.Clone(w.Likes)
+	m, err := linear.New(time.UnixMilli(1), []int32{11, 22, 33}, linear.Floor(w.Likes, linear.MinLikes), table)
+	require.NoError(t, err)
+	assert.Equal(t, uint32(25), m.Likes(0))
+	assert.Zero(t, m.Likes(2))
+	_, weights := table.Row(2)
+	assert.Zero(t, weights[0], "no row")
+	for i := range 2 {
+		at, weights := table.Row(i)
+		assert.Equal(t, uint32(1-i), at[0], "the other title over the floor")
+		assert.Zero(t, weights[1], "and nobody else")
+	}
+	assert.Equal(t, counts, w.Likes, "Floor answers a copy")
+	assert.Equal(t, []uint32{0, 20, 21, 0}, linear.Floor([]uint32{19, 20, 21, 0}, 20))
 }

@@ -24,6 +24,28 @@ import (
 	"time"
 )
 
+// MaxTables is the most tables a model holds. A file says how many it has, so
+// this bounds the work a header can ask for.
+const MaxTables = 16
+
+// MinLikes is the fewest public likes that give a title a crowd row: the
+// design's floor (§6.2). The trainers take it as minLikes, and New takes the
+// counts Floor makes with it.
+const MinLikes = 20
+
+// Floor is a copy of likes with every count under minLikes set to 0. New reads
+// a count above 0 as "has a crowd row", so counts given to it must be floored
+// at the minLikes the rows were trained with.
+func Floor(likes []uint32, minLikes uint32) []uint32 {
+	out := slices.Clone(likes)
+	for i, c := range out {
+		if c < minLikes {
+			out[i] = 0
+		}
+	}
+	return out
+}
+
 // Model is a library's model. It does not change once made and is safe for
 // any number of readers. New and Load make one; both check it.
 type Model struct {
@@ -36,7 +58,12 @@ type Model struct {
 
 // New makes a model from a trainer's parts: the titles' TMDB ids, ascending,
 // each title's count of public likes (0: no crowd row), and the tables, in
-// the order they are written. built is kept to the millisecond.
+// the order they are written, at most MaxTables of them. built is kept to the
+// millisecond.
+//
+// New takes likes as given. Where the rows were trained with a minLikes floor,
+// pass Floor(counts, minLikes), never the raw counts: a title under the floor
+// has an empty row and must count 0.
 func New(built time.Time, ids []int32, likes []uint32, tables ...*Table) (*Model, error) {
 	m := &Model{
 		built:  built.UnixMilli(),
@@ -51,6 +78,9 @@ func New(built time.Time, ids []int32, likes []uint32, tables ...*Table) (*Model
 }
 
 func (m *Model) check() error {
+	if err := checkTables(len(m.tables)); err != nil {
+		return err
+	}
 	if len(m.likes) != len(m.ids) {
 		return fmt.Errorf("%w: %d ids, %d like counts", ErrLength, len(m.ids), len(m.likes))
 	}
@@ -68,6 +98,13 @@ func (m *Model) check() error {
 				return fmt.Errorf("%w: %q", ErrDuplicateTable, t.name)
 			}
 		}
+	}
+	return nil
+}
+
+func checkTables(n int) error {
+	if n > MaxTables {
+		return fmt.Errorf("%w: %d, more than %d", ErrTables, n, MaxTables)
 	}
 	return nil
 }

@@ -82,7 +82,8 @@ func Solve(m *gram.Matrix, lambda float64) ([]float64, error) {
 
 // Rows are each title's k largest positive weights of B, descending. It takes
 // m.G as Solve does. A title liked by fewer than minLikes people has an empty
-// row and is nobody's neighbour.
+// row and is nobody's neighbour. The caller passes linear.Floor(m.Likes,
+// minLikes), not m.Likes, to linear.New, so the model says so too.
 func Rows(m *gram.Matrix, lambda float64, k int, minLikes uint32) ([][]linear.Neighbor, error) {
 	b, err := Solve(m, lambda)
 	if err != nil {

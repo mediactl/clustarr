@@ -58,7 +58,7 @@ import (
 // The universe of the design's tables.
 const (
 	defaultItems   = 3000
-	defaultSupport = 20
+	defaultSupport = linear.MinLikes
 )
 
 // holeSeed hides the rows the design hid: each title of the library in five,
@@ -68,13 +68,16 @@ const holeSeed = 11
 // errCheck is a row off its published figure under -check.
 var errCheck = errors.New("rows differ from the design's figures")
 
+// errUnmeasured is a published row -check did not measure, without -partial.
+var errUnmeasured = errors.New("published rows not measured")
+
 type publicOptions struct {
 	ratings, archive, links          string
 	library, catalog, votes, feature string
 	items, support, workers          int
 	factsSize                        int
 	rows                             string
-	check, diagnose                  bool
+	check, partial, diagnose         bool
 }
 
 func parsePublic(args []string, errOut io.Writer) (publicOptions, error) {
@@ -94,6 +97,7 @@ func parsePublic(args []string, errOut io.Writer) (publicOptions, error) {
 	fs.IntVar(&o.factsSize, "facts-size", 2200, "also time the facts table at this many titles (0: not)")
 	fs.StringVar(&o.rows, "rows", "", "run only the rows whose name matches this expression")
 	fs.BoolVar(&o.check, "check", false, "fail when a row is off the design's figures")
+	fs.BoolVar(&o.partial, "partial", false, "with -check, pass though some published rows were not measured (no -features, or -rows)")
 	fs.BoolVar(&o.diagnose, "diagnose", false, "add the controls that say where a hidden-row difference comes from")
 	if err := fs.Parse(args); err != nil {
 		return o, err
@@ -616,10 +620,14 @@ func public(ctx context.Context, args []string, out, errOut io.Writer) error {
 	failed := compare(out, report, published, control, tolerance)
 	distinct(out, report)
 	st.write(out)
-	if o.check && len(failed) > 0 {
-		return fmt.Errorf("%w: %s", errCheck, strings.Join(failed, "; "))
+	if !o.check {
+		return nil
 	}
-	return nil
+	missing := unmeasured(report, published, control)
+	if len(missing) > 0 {
+		printf(out, "\nnot measured: %s\n", strings.Join(missing, "; "))
+	}
+	return verdict(failed, missing, o.partial)
 }
 
 func runPublic(args []string) {

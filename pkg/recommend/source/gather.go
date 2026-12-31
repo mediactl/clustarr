@@ -104,12 +104,16 @@ type Values struct {
 }
 
 // Gather asks the crowd and content sources about one person. A position out
-// of range, or a mask that is not Len long, panics. With a Scratch of the
+// of range, or a mask that is not Len long (Declared may be nil), panics. With a Scratch of the
 // library's it allocates nothing.
 func (l *Library) Gather(o Options, p Person, s *Scratch) Values {
 	n := l.Len()
 	if len(p.Candidates) != n {
 		panic("source: the candidate mask is not Len long")
+	}
+	// Gather does not read Declared; the join does, by position.
+	if p.Declared != nil && len(p.Declared) != n {
+		panic("source: the declared mask is not Len long")
 	}
 	s.all = append(s.all[:0], p.Positives...)
 	slices.Sort(s.all)

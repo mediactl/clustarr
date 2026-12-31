@@ -138,3 +138,28 @@ func TestFacts(t *testing.T) {
 	assert.Equal(t, uint32(1), idx[0])
 	assert.InDelta(t, alike, val[0], 0)
 }
+
+func TestDenseTakesAVectorThatIsNotFiniteAsMissing(t *testing.T) {
+	nan, inf := float32(math.NaN()), float32(math.Inf(1))
+	// The mean of the three good vectors is (0, 0): the cosine of (1, 0) and
+	// (1, 1) is 1/sqrt 2.
+	good := [][]float32{{1, 0}, {1, 1}, {-2, -1}}
+	for _, tc := range []struct {
+		name string
+		bad  []float32
+	}{
+		{"NaN", []float32{nan, 0}},
+		{"+Inf", []float32{inf, 0}},
+		{"-Inf", []float32{0, -inf}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e, err := NewDense("x", append(slices.Clone(good), tc.bad))
+			require.NoError(t, err)
+			assert.InDelta(t, 1/math.Sqrt2, e.Measure(0, 1), 1e-6)
+			for i := range 4 {
+				assert.Zero(t, e.Measure(i, 3))
+				assert.Zero(t, e.Measure(3, i))
+			}
+		})
+	}
+}

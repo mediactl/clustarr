@@ -39,6 +39,8 @@ var (
 	// ErrTableName: a table name is empty, longer than 16 bytes, not
 	// printable ASCII or not zero-padded.
 	ErrTableName = errors.New("linear: bad table name")
+	// ErrTables: a model has more than MaxTables tables.
+	ErrTables = errors.New("linear: too many tables")
 	// ErrDuplicateTable: two tables have one name.
 	ErrDuplicateTable = errors.New("linear: duplicate table")
 	// ErrNeighbours: a table's K is zero or above MaxK, or a row holds more

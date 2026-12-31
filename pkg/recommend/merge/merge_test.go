@@ -503,3 +503,32 @@ func BenchmarkList(b *testing.B) {
 		m.List(in, s)
 	}
 }
+
+func TestTheNilAndShortSlicesOfAnInput(t *testing.T) {
+	m := New(library(t, films(5, 5, 5), time.Time{}, nil), DefaultOptions())
+	s, out := m.NewScratch(), make([]float32, 3)
+	for _, tc := range []struct {
+		name     string
+		declared []bool
+		fallback []float32
+		panics   string
+	}{
+		{"neither", nil, nil, ""},
+		{"both Len long", make([]bool, 3), make([]float32, 3), ""},
+		{"Declared short", make([]bool, 2), nil, "source: the declared mask is not Len long"},
+		{"Declared long", make([]bool, 4), nil, "source: the declared mask is not Len long"},
+		{"Fallback short", nil, make([]float32, 2), "merge: Fallback is not Len long"},
+		{"Fallback long", nil, make([]float32, 4), "merge: Fallback is not Len long"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			in := person(3, nil, 0, 1, 2)
+			in.Declared, in.Fallback = tc.declared, tc.fallback
+			score := func() { m.Scores(in, s, out) }
+			if tc.panics == "" {
+				assert.NotPanics(t, score)
+				return
+			}
+			assert.PanicsWithValue(t, tc.panics, score)
+		})
+	}
+}

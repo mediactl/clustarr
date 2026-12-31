@@ -36,20 +36,28 @@ type Dense struct {
 var _ Encoder = (*Dense)(nil)
 
 // NewDense makes an encoder of the given name from vectors in model order. A
-// nil or empty vector is a missing one. The mean of the vectors present is
+// nil or empty vector is a missing one, and so is one with a component that is
+// NaN or infinite: it is no part of the mean and measures 0 to everything. A
+// vector of the wrong length is an error whatever it holds. The mean of the vectors present is
 // taken out of each and each is scaled to length one; vectors is not changed.
 func NewDense(name string, vectors [][]float32) (*Dense, error) {
 	var mean []float64
 	have := 0
+	dim := 0
+	usable := make([]bool, len(vectors))
 	for i, v := range vectors {
 		if len(v) == 0 {
 			continue
 		}
-		if mean == nil {
-			mean = make([]float64, len(v))
+		if dim == 0 {
+			dim = len(v)
+			mean = make([]float64, dim)
 		}
-		if len(v) != len(mean) {
-			return nil, fmt.Errorf("%w: position %d has %d, not %d", ErrDimension, i, len(v), len(mean))
+		if len(v) != dim {
+			return nil, fmt.Errorf("%w: position %d has %d, not %d", ErrDimension, i, len(v), dim)
+		}
+		if usable[i] = finite(v); !usable[i] {
+			continue
 		}
 		for d, x := range v {
 			mean[d] += float64(x)
@@ -61,7 +69,7 @@ func NewDense(name string, vectors [][]float32) (*Dense, error) {
 	}
 	e := &Dense{name: name, unit: make([][]float32, len(vectors))}
 	for i, v := range vectors {
-		if len(v) == 0 {
+		if !usable[i] {
 			continue
 		}
 		u := make([]float32, len(v))
@@ -72,8 +80,8 @@ func NewDense(name string, vectors [][]float32) (*Dense, error) {
 			sq += c * c
 		}
 		// A vector at the mean has no direction: it measures 0, as a missing
-		// one does. So does one that is not finite.
-		if !(sq > 0) || math.IsInf(sq, 0) {
+		// one does.
+		if !(sq > 0) {
 			continue
 		}
 		scale := float32(1 / math.Sqrt(sq))
@@ -83,6 +91,16 @@ func NewDense(name string, vectors [][]float32) (*Dense, error) {
 		e.unit[i] = u
 	}
 	return e, nil
+}
+
+// finite says no component of v is NaN or infinite.
+func finite(v []float32) bool {
+	for _, x := range v {
+		if x != x || math.IsInf(float64(x), 0) {
+			return false
+		}
+	}
+	return true
 }
 
 // Name is the name NewDense was given.

@@ -48,10 +48,14 @@ func (l *Library) MatchDeclared(likes []string, out []bool) bool {
 // value of 0 or more for a title it lists and -1 for one it does not.
 
 // DeclaredOrder lists the candidates that match a declared like, by community
-// rating: the fallback of a person under the evidence gate.
+// rating: the fallback of a person under the evidence gate. A nil declared
+// matches nothing.
 func (l *Library) DeclaredOrder(declared, candidates []bool, out []float32) {
+	if declared != nil {
+		l.mustFit(len(declared))
+	}
 	l.list(candidates, out, func(i int) float32 {
-		if !declared[i] {
+		if declared == nil || !declared[i] {
 			return -1
 		}
 		return (1 + l.rating[i]) / 11

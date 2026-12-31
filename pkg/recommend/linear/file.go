@@ -112,6 +112,10 @@ func parse(b []byte) (*Model, error) {
 		return nil, fmt.Errorf("%w: header", ErrReserved)
 	}
 	titles, tables := le.Uint32(b[8:]), le.Uint32(b[12:])
+	// Before any table is read: the header's count bounds the work.
+	if err := checkTables(int(tables)); err != nil {
+		return nil, err
+	}
 	m := &Model{built: int64(le.Uint64(b[16:]))}
 	b = b[headerLen:]
 	// Every size is held against what is left before anything is made for it.

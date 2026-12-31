@@ -231,3 +231,38 @@ func TestPersonFromAndTheFallbacks(t *testing.T) {
 	p, _ = l.PersonFrom(nil, nil, []string{"nothing here"})
 	assert.Nil(t, p.Declared)
 }
+
+func TestDeclaredMasks(t *testing.T) {
+	titles := films(3)
+	titles[0].Rating, titles[1].Rating = 6, 8
+	l := NewLibrary(model(t, 3, nil), recommend.KindMovie, titles, time.Time{})
+	p, _ := l.PersonFrom(nil, []string{"m1", "m2"}, []string{"nothing here"})
+	require.Nil(t, p.Declared)
+
+	for _, tc := range []struct {
+		name     string
+		declared []bool
+		want     []float32 // nil: it panics
+	}{
+		{"none matched", p.Declared, []float32{-1, -1, -1}},
+		{"a match", mask(3, 1), []float32{-1, 9.0 / 11, -1}},
+		{"too short", mask(2, 1), nil},
+		{"too long", mask(4, 1), nil},
+		{"empty, not nil", []bool{}, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			out := make([]float32, 3)
+			order := func() { l.DeclaredOrder(tc.declared, p.Candidates, out) }
+			person := Person{Candidates: p.Candidates, Declared: tc.declared}
+			gather := func() { l.Gather(DefaultOptions(), person, l.NewScratch()) }
+			if tc.want == nil {
+				assert.PanicsWithValue(t, "source: a slice is not Len long", order)
+				assert.PanicsWithValue(t, "source: the declared mask is not Len long", gather)
+				return
+			}
+			require.NotPanics(t, order)
+			assert.InDeltaSlice(t, tc.want, out, 1e-6)
+			assert.NotPanics(t, gather)
+		})
+	}
+}
