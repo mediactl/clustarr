@@ -62,6 +62,7 @@ type plexCloud struct {
 	home    []member
 	homeErr int            // status the Home's list answers, 0 for the list
 	fail    map[string]int // "switch:<uuid>" or "watchlist:<uuid>" -> status
+	stale   string         // a uuid whose token is refused until it is switched to again
 	// pins are the PINs the list is given, by member name.
 	pins map[string]string
 
@@ -119,6 +120,9 @@ func (c *plexCloud) serve() string {
 		pin := r.URL.Query().Get("pin")
 		c.mu.Lock()
 		c.switched = append(c.switched, uuid)
+		if c.stale == uuid {
+			c.stale = ""
+		}
 		if r.URL.Query().Has("pin") {
 			c.sentPINs = append(c.sentPINs, uuid+"="+pin)
 		}
@@ -154,6 +158,10 @@ func (c *plexCloud) serve() string {
 		c.mu.Unlock()
 		uuid, ok := strings.CutPrefix(token, "token-of-")
 		if !ok {
+			refuse(w, http.StatusUnauthorized)
+			return
+		}
+		if uuid == c.stale {
 			refuse(w, http.StatusUnauthorized)
 			return
 		}
@@ -399,4 +407,27 @@ func TestAProtectedMemberTheListDoesNotNameIsNotRead(t *testing.T) {
 func TestAHomeListIsOfMoviesOrSeries(t *testing.T) {
 	_, err := plex.NewHome("x", commonv1.MediaKindAlbum, importlist.PlexConfig{Managed: true}, adminToken)
 	require.ErrorIs(t, err, plex.ErrUnsupportedKind)
+}
+
+// plex.tv answers a run of switches 429: the fetch of each kind, and every
+// later one, reads on the tokens the first was given.
+func TestHomesThatShareTokensSwitchToAMemberOnce(t *testing.T) {
+	c := &plexCloud{t: t, home: aHome()}
+	url := c.serve()
+	var tokens plex.Tokens
+	fetch := func(kind commonv1.MediaKind) []importlist.Item {
+		h, err := plex.NewHome("home-watchlists", kind, importlist.PlexConfig{Managed: true}, adminToken,
+			plex.WithBaseURL(url), plex.WithTVBaseURL(url), plex.WithTokens(&tokens))
+		require.NoError(t, err)
+		items, err := h.Fetch(t.Context())
+		require.NoError(t, err)
+		return items
+	}
+	films := fetch(commonv1.MediaKindMovie)
+	fetch(commonv1.MediaKindSeries)
+	assert.Equal(t, []string{"b1", "d3"}, c.switched)
+
+	c.stale = "d3"
+	assert.Equal(t, films, fetch(commonv1.MediaKindMovie), "a token refused is asked for again and the list read whole")
+	assert.Equal(t, []string{"b1", "d3", "d3"}, c.switched)
 }

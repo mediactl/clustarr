@@ -35,6 +35,7 @@ import (
 	"github.com/mediactl/clustarr/pkg/events"
 	"github.com/mediactl/clustarr/pkg/events/schema"
 	"github.com/mediactl/clustarr/pkg/importlist/letterboxd"
+	"github.com/mediactl/clustarr/pkg/importlist/plex"
 	"github.com/mediactl/clustarr/pkg/k8s"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
 	"github.com/mediactl/clustarr/pkg/obs/tracing"
@@ -115,6 +116,10 @@ type Worker struct {
 	// running holds a one-slot channel per list UID, full while a sync of
 	// that list runs in this process.
 	running sync.Map
+
+	// plexTokens holds the Plex Home members' tokens, one store for the
+	// syncs and the watch: a sync switches to nobody the watch has a token of.
+	plexTokens plex.Tokens
 }
 
 // The import-list worker's RBAC: reads only (ADR-0019 §9.1). It reads the

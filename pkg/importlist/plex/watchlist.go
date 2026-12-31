@@ -56,6 +56,7 @@ type options struct {
 	client    *http.Client
 	pageSize  int32
 	ownName   bool
+	tokens    *Tokens
 }
 
 // WithBaseURL overrides the Plex Discover base URL, for tests.
@@ -64,6 +65,10 @@ func WithBaseURL(u string) Option { return func(o *options) { o.baseURL = u } }
 // WithTVBaseURL overrides plex.tv's base URL, which a Home asks for its
 // members and their tokens, for tests.
 func WithTVBaseURL(u string) Option { return func(o *options) { o.tvBaseURL = u } }
+
+// WithTokens makes a Home or a Watch keep its members' tokens in t, shared
+// with whatever else is given t. Without it each keeps its own.
+func WithTokens(t *Tokens) Option { return func(o *options) { o.tokens = t } }
 
 // WithHTTPClient overrides the *http.Client used for requests.
 func WithHTTPClient(c *http.Client) Option { return func(o *options) { o.client = c } }
@@ -205,7 +210,11 @@ func (w *Watchlist) fetchPage(ctx context.Context, start int32) ([]importlist.It
 		return nil, redact.Err(err)
 	}
 	defer func() { _ = resp.Body.Close() }()
-	if resp.StatusCode != http.StatusOK {
+	switch resp.StatusCode {
+	case http.StatusOK:
+	case http.StatusUnauthorized, http.StatusForbidden:
+		return nil, fmt.Errorf("%w (status %d)", errTokenRefused, resp.StatusCode)
+	default:
 		return nil, fmt.Errorf("importlist/plex: unexpected status %d", resp.StatusCode)
 	}
 
