@@ -8575,6 +8575,10 @@ a:not([data-slot], .glass, [class*="rounded"], [data-tabbar] a, [data-toptabs] a
 [data-dashboard-skeleton] {
   animation-iteration-count: var(--art-pulse-runs, 15);
 }
+/* A frame's pull-down of tabs has nothing behind it, as its inert tabs. */
+[data-pending-tabs] select[data-segment-select] {
+  pointer-events: none;
+}
 @media (prefers-reduced-motion: reduce) {
   [data-dashboard-skeleton] {
     animation: none;

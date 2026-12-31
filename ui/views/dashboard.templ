@@ -592,7 +592,9 @@ templ dashboardStatus(v DashboardSummaryView, oob bool) {
 // is a div, which a paragraph cannot hold; this is its span, in its classes.
 templ skeletonText(class, style string) {
 	<span aria-hidden="true" class={ "relative inline-block max-w-full align-top " + class } style={ templ.SafeCSS(style) }>
-		<span class="invisible">0</span>
+		// A space, never a figure: what reads a tab's text (shell.js's
+		// pull-down, a screen reader) must find none.
+		<span class="invisible">&nbsp;</span>
 		<span data-slot="skeleton" data-dashboard-skeleton class="bg-muted rounded-md animate-pulse absolute inset-x-0 inset-y-[0.15em]"></span>
 	</span>
 }

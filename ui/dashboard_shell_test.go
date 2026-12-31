@@ -120,6 +120,11 @@ func TestTheDashboardPageIsItsFrame(t *testing.T) {
 	assert.Equal(t, 2, cards.Filter("[data-pending-tabs]").Length())
 	assert.Equal(t, 2, cards.Find(`[role="tablist"][inert]`).Length())
 	assert.Equal(t, 7, cards.Find(`[role="tabpanel"] [data-dashboard-skeleton]`).Length())
+	// No figure either, anywhere a count will stand: shell.js names a
+	// pull-down's choice by its tab's text ("Pending · 0").
+	page.Find(`[role="tab"], #dashboard-tiles > a, #dashboard-status`).Each(func(_ int, e *goquery.Selection) {
+		assert.NotRegexp(t, `[0-9]`, e.Text())
+	})
 	// No chart is in the frame, only its place.
 	assert.Equal(t, 0, page.Find(`[data-slot="chart"], template`).Length())
 	assert.Positive(t, page.Find("[data-dash-chart-pending] > [data-dashboard-skeleton]").Length())
