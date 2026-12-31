@@ -4477,8 +4477,12 @@ whose `status.downloads` is not empty needs a store query on a derived column
 the ui. The ui's own reads after it (a progress read per running row, four at
 most) stay in turn.
 
-- **The Import Lists page is in sections by importer type** (owner, 2026-12-31): one or two
-  lists take half the width from `lg`, more take all of it, whole-width sections first. A list
+- **The Import Lists page is in sections by importer type** (owner, 2026-12-31), every
+  card a quarter of the page and at most two sections to a row ("All columns should effectively
+  be 1/4 width"): one or two lists take half the width, four or more all of it, three a row of
+  their own or, when a half would stand alone, the other half two rows tall. Whole-width
+  sections first; the columns go by the room `#import-lists-rows` has (`@4xl`, else two cards
+  to a row, one on a phone). A list
   the import agent watches (`pkg/importlist/watch`, the rule the agent itself keeps to) says
   "Checked Every 15s" and has its next full sync in the tooltip; the others say "Next In 4h".
   It says "Synced", not "Changed": `status.lastSyncAt` moves at a full sync and at an agent's
