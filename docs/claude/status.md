@@ -2776,8 +2776,7 @@ record `2026-12-30-recommendation-engine-vectors.md`, phase 4's note
   by their own turn in place of the most-voted. The crowd's wants start with
   the next training (24 h apart at least).
 - **On kind** (2026-12-31): the scenarios for phases 1, 2, 3, 4 and the rows
-  pass on 7a0124ca8's code; phase 2b's (cards) has passed its own three steps
-  and not yet its last, which asked for a list wrongly.
+  pass on 7a0124ca8's code, and phase 2b's (cards) on a9ac11a6f's.
 - **Films only take the crowd** (owner, 2026-12-31: "let's start with movies
   and move on to series and anime later"): `list.Orders` asks for an entry
   the crowd places for that person. Do not widen it without the owner.
