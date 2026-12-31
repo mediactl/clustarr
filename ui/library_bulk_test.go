@@ -232,14 +232,19 @@ func TestLibraryPageHasTheMassEditor(t *testing.T) {
 	require.Contains(t, body, `data-card-details`)
 	require.Contains(t, body, `var(--library-poster-width,160px)`, "the grid's column is the Options menu's poster size")
 
-	requireLoaded(t, body, "library.js")
-	lib := scriptSource(t, "library.js")
+	headEnd := strings.Index(body, "</head>")
+	require.GreaterOrEqual(t, headEnd, 0)
+	head := body[:headEnd]
+	require.Regexp(t, regexp.MustCompile(`<script[^>]*src="/static/library\.js\?v=[0-9a-f]+"`), head)
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/static/library.js", nil))
+	require.Equal(t, http.StatusOK, rec.Code)
 	for _, hook := range []string{
 		"data-selecting", "select-toggle", "select-all", "data-bulk-form", "data-bulk-action",
 		"data-selected-count", `name = "item"`, "data-poster-size", "--library-poster-width", "data-library-details",
 		"menubar-value-change", "menubar-checked-change", "htmx:sseMessage",
 	} {
-		require.Contains(t, lib, hook)
+		require.Contains(t, rec.Body.String(), hook)
 	}
 }
 

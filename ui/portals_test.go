@@ -19,6 +19,7 @@ package ui_test
 import (
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -39,10 +40,15 @@ func TestEveryPageProcessesTheDialogsHTMXSwapsIn(t *testing.T) {
 	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/library/tv", nil))
 	require.Equal(t, http.StatusOK, rec.Code)
 	body := rec.Body.String()
-	requireLoaded(t, body, "portals.js")
-	portals := scriptSource(t, "portals.js")
+	headEnd := strings.Index(body, "</head>")
+	require.GreaterOrEqual(t, headEnd, 0)
+	require.Regexp(t, regexp.MustCompile(`<script[^>]*src="/static/portals\.js\?v=[0-9a-f]+"`), body[:headEnd])
+
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/static/portals.js", nil))
+	require.Equal(t, http.StatusOK, rec.Code)
 	for _, hook := range []string{"htmx:load", "data-base-ui-portal", "treeParent", "htmx.process"} {
-		require.Contains(t, portals, hook)
+		require.Contains(t, rec.Body.String(), hook)
 	}
 }
 

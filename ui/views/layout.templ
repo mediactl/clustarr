@@ -522,12 +522,16 @@ templ shellPage(c Chrome, f shellFacts) {
 				<link rel="apple-touch-startup-image" media={ l.Media(true) } href={ l.Href(true) }/>
 			}
 			@appResume()
-			// The stylesheet and the script are named by the digest of their
+			// The stylesheet and every script are named by the digest of their
 			// bytes (staticURL, 2026-12-02): the server answers such a URL
-			// immutable, and a deploy's page names new ones at once. Both are
-			// built and minified ahead of time (ui/ui.go).
+			// immutable, and a deploy's page names new ones at once.
 			<link rel="stylesheet" href={ templ.SafeURL(staticURL(ctx, "app.css")) }/>
-			<script src={ staticURL(ctx, appScript) } defer></script>
+			for _, name := range headLibraries {
+				<script src={ staticURL(ctx, name) }></script>
+			}
+			for _, name := range headScripts {
+				<script src={ staticURL(ctx, name) } defer></script>
+			}
 			@components.Scripts()
 		</head>
 		<body class="min-h-svh bg-transparent font-sans text-foreground" hx-ext="preload, morph" hx-boost="true">

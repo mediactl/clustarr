@@ -136,7 +136,7 @@ make generate manifests # deepcopy, apply configurations, CRDs, RBAC
 make build         # every binary into bin/ (never bare `go build` for a release)
 make test          # unit + envtest + native suites; the gate
 make lint          # golangci-lint v2
-make assets templ  # ui/static/app.css, ui/static/js/app.js and *_templ.go, with the pinned tools (never the templ on PATH)
+make css templ     # ui/static/app.css and *_templ.go, with the pinned tools (never the templ on PATH)
 make e2e           # end-to-end suite against the kind cluster
 ```
 

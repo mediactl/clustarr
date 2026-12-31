@@ -563,11 +563,13 @@ func TestAnEmptyTabDisablesSelectFilterAndSortAndOffersAdd(t *testing.T) {
 	})
 }
 
-// staticScript is one of the ui's scripts as it is written (scriptSource):
-// the server serves the bundle they are built into, never the script.
-func staticScript(t *testing.T, _ http.Handler, name string) string {
+// staticScript is one of the ui's scripts as the server serves it.
+func staticScript(t *testing.T, h http.Handler, name string) string {
 	t.Helper()
-	return scriptSource(t, name)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/static/"+name, nil))
+	require.Equal(t, http.StatusOK, rec.Code)
+	return rec.Body.String()
 }
 
 // jsFunction is the body of a top-level function of library.js's closure

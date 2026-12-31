@@ -41,8 +41,8 @@ func arrival(t *testing.T) *catalogv1.Movie {
 // container morphs its rows into each frame (idiomorph's htmx extension,
 // hx-swap="morph:innerHTML") instead of replacing them, so a frame no longer
 // tears down every card's poster, hover state and open menu; a library card
-// carries an id for idiomorph to pair it by. The extension is in the page's
-// bundle beside htmx and the SSE extension.
+// carries an id for idiomorph to pair it by. The extension loads from the
+// embedded static files beside htmx and the SSE extension.
 func TestLiveStreamsMorphTheirRows(t *testing.T) {
 	opts := libraryOpts(t, "default", arrival(t))
 	srv := ui.NewServer(t.Context(), opts)
@@ -53,13 +53,13 @@ func TestLiveStreamsMorphTheirRows(t *testing.T) {
 		return rec
 	}
 
-	shell := get("/library/movies").Body.String()
-	globals := requireLoaded(t, shell, "globals.js")
-	require.Less(t, globals, requireLoaded(t, shell, "idiomorph-htmx.js"), "htmx and Idiomorph are named before the extension asks for them")
-	require.Less(t, globals, requireLoaded(t, shell, "htmx-ext-preload.js"))
-	require.Contains(t, scriptSource(t, "globals.js"), "window.Idiomorph = Idiomorph;", "library.js and dashboard.js morph by the global")
-	require.Contains(t, scriptSource(t, "idiomorph-htmx.js"), `defineExtension("morph"`)
-	require.Contains(t, scriptSource(t, "htmx-ext-preload.js"), `defineExtension('preload'`)
+	for _, path := range []string{"/static/idiomorph-ext.min.js", "/static/htmx-ext-preload.js"} {
+		rec := get(path)
+		require.Contains(t, rec.Header().Get("Content-Type"), "javascript", path)
+		require.NotEmpty(t, rec.Body.Bytes(), path)
+	}
+	require.Contains(t, get("/static/idiomorph-ext.min.js").Body.String(), `defineExtension("morph"`)
+	require.Contains(t, get("/static/htmx-ext-preload.js").Body.String(), `defineExtension('preload'`)
 
 	// The library's stream sends a manifest, not markup (2026-11-10):
 	// ui/static/library.js fetches the new and changed cards and morphs them
@@ -68,16 +68,18 @@ func TestLiveStreamsMorphTheirRows(t *testing.T) {
 	require.Contains(t, rows, `hx-ext="sse"`)
 	require.Contains(t, rows, `hx-trigger="sse:art, sse:library-manifest"`)
 	require.NotContains(t, rows, `sse-swap=`)
-	require.Contains(t, scriptSource(t, "library.js"), "Idiomorph.morph")
+	require.Contains(t, get("/static/library.js").Body.String(), "Idiomorph.morph")
 
 	for path, id := range map[string]string{
 		"/unmatched":    "unmatched-rows",
 		"/import-lists": "import-lists-rows",
 	} {
 		body := get(path).Body.String()
-		htmxAt := requireLoaded(t, body, "globals.js")
-		for _, script := range []string{"htmx-ext-sse.js", "idiomorph-htmx.js", "htmx-ext-preload.js"} {
-			require.Greater(t, requireLoaded(t, body, script), htmxAt, "%s runs %s after htmx", path, script)
+		head := body[:strings.Index(body, "</head>")]
+		htmxAt := strings.Index(head, `src="/static/htmx.min.js?v=`)
+		require.GreaterOrEqual(t, htmxAt, 0, path)
+		for _, script := range []string{"/static/htmx-ext-sse.js", "/static/idiomorph-ext.min.js", "/static/htmx-ext-preload.js"} {
+			require.Greater(t, strings.Index(head, `src="`+script+`?v=`), htmxAt, "%s loads %s after htmx", path, script)
 		}
 		container := tagWith(t, body, `id="`+id+`"`)
 		require.Contains(t, container, `hx-ext="sse, morph"`, "%s: %s", path, container)
@@ -115,10 +117,11 @@ func TestLibraryLinksPreload(t *testing.T) {
 	bodyTag := tagWith(t, body, `<body `)
 	require.Contains(t, bodyTag, `hx-boost="true"`)
 	require.NotContains(t, bodyTag, `hx-target`)
-	require.Less(t, requireLoaded(t, body, "boost.js"), requireLoaded(t, body, "jump.js"), "boost.js runs first")
+	require.Less(t, strings.Index(body, `/static/boost.js`), strings.Index(body, `/static/jump.js`), "boost.js loads first")
 	// lens.js takes a lens in flight out of the page before library.js
 	// keeps the page, both at htmx:beforeSwap: it loads before.
-	require.Less(t, requireLoaded(t, body, "lens.js"), requireLoaded(t, body, "library.js"), "lens.js runs before library.js")
+	require.Less(t, strings.Index(body, `/static/lens.js`), strings.Index(body, `/static/library.js`), "lens.js loads before library.js")
+	require.Positive(t, strings.Index(body, `/static/lens.js`))
 	// Each navigation group is rendered with its lens in flight, hidden:
 	// lens.js never adds an element (adding one restyles the whole page).
 	for _, g := range []struct{ name, from, to string }{

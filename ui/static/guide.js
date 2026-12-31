@@ -642,15 +642,13 @@
   // to), syncs the hours, fades the cells whose text overruns, and marks
   // the guide [data-guide-placed]: until then the theme draws its hours
   // and programmes hidden (input.css), so a paint before it shows the
-  // panel, never a UTC time or the guide's first hour. It runs in the
-  // swap's own task on a boosted arrival, a filter's swap and a history
-  // restore: the inline script after the grid (livetv_guide.templ
-  // guideBody), as htmx inserts it; and again, a no-op by then, at
-  // htmx:afterSwap and htmx:historyRestore. On a cold load the inline call
-  // finds no placer: this file is part of the page's one deferred script
-  // (input.js, 2026-12-31), no longer a head script that blocks the parse,
-  // and the guide is placed as this file runs (its last lines), once the
-  // page is parsed.
+  // panel, never a UTC time or the guide's first hour. It runs before the
+  // first paint on every path: the inline script after the grid
+  // (livetv_guide.templ guideBody) on a cold load, a boosted arrival, a
+  // filter's swap and a history restore alike, as the script is parsed or
+  // swapped in; and again, a no-op by then, at htmx:afterSwap and
+  // htmx:historyRestore. guide.js is a head script that blocks the parse
+  // (views headLibraries) for this: the inline call needs it defined.
   var placeGuide = function (root) {
     var g = root && root.matches && root.matches("[data-guide]") ? root : (root && root.querySelector ? root : document).querySelector("[data-guide]");
     nowState();
@@ -797,8 +795,8 @@
     queueTiles();
   });
 
-  // The guide was placed as this file ran; this is the same call, a no-op
-  // once placed, for a page still being parsed then.
+  // The inline call placed the guide as it was parsed; this is the same
+  // call, a no-op once placed, for a page whose inline script did not run.
   document.addEventListener("DOMContentLoaded", function () {
     placeGuide(document);
     restoreLeft = null;
@@ -844,6 +842,4 @@
   setInterval(function () {
     cells();
   }, 60000);
-  // A cold load: the page is parsed and its inline call found no placer.
-  if (document.readyState !== "loading") placeGuide(document);
 })();

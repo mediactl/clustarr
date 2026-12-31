@@ -144,37 +144,42 @@ func TestGeneratedCSSCoversManualAssignFormClasses(t *testing.T) {
 			"manual-assign form was added")
 }
 
-// TestTheBundleHoldsTheSettingsScript: the Settings forms' rows,
+// TestStaticRouteServesTheSettingsScript: the Settings forms' rows,
 // conditional sections and delete confirmations (settings CRUD design,
-// 2026-09-24) are a script of the page's bundle (bundle_test.go).
-func TestTheBundleHoldsTheSettingsScript(t *testing.T) {
-	require.Contains(t, bundleOrder(t), "settings.js")
-	js := scriptSource(t, "settings.js")
+// 2026-09-24) are a vendored script, embedded like the rest.
+func TestStaticRouteServesTheSettingsScript(t *testing.T) {
+	srv := ui.NewServer(t.Context(), ui.Options{})
+	rec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/static/settings.js", nil))
+	require.Equal(t, http.StatusOK, rec.Code)
+	require.Contains(t, rec.Header().Get("Content-Type"), "javascript")
 	for _, hook := range []string{"data-add-row", "data-remove-row", "data-row-template", "__i__", "data-show-when", "aria-controls", "aria-required", "select-trigger"} {
-		require.Contains(t, js, hook)
+		require.Contains(t, rec.Body.String(), hook)
 	}
 }
 
-// TestTheBundleHoldsTheJumpTracker: the A-Z bar's scroll tracker
+// TestStaticRouteServesTheJumpTracker: the A-Z bar's scroll tracker
 // (design 2026-09-24: the small line beside the letter at the top of the
-// viewport, as Radarr's) is a script of the page's bundle (bundle_test.go).
-func TestTheBundleHoldsTheJumpTracker(t *testing.T) {
-	require.Contains(t, bundleOrder(t), "jump.js")
-	jump := scriptSource(t, "jump.js")
-	require.Contains(t, jump, "data-jump-bar")
-	require.Contains(t, jump, "data-jump-thumb")
-	require.NotContains(t, jump, "data-load-prev", "the library has no pages to load (2026-11-10)")
-	require.NotContains(t, jump, "htmx.ajax", "a letter scrolls the one page; it fetches nothing")
-	require.Contains(t, jump, "data-index", "a letter falls back to its card's place when the stream replaced the card")
-	require.Contains(t, jump, "getElementById(id)", "a letter scrolls to the card its href names")
-	require.NotContains(t, jump, "data-current", "the thumb is positional, not a letter mark")
-	require.Contains(t, jump, "data-scrollbar", "the tracker keeps the hidden scrollbar in step with htmx swaps")
-	require.Contains(t, jump, "pointerdown", "the thumb drags like a native scrollbar's (2026-09-24)")
-	require.Contains(t, jump, "setPointerCapture", "a drag follows the pointer out of the strip")
-	require.Contains(t, jump, "pointercancel", "a cancelled pointer lets go of the thumb too")
-
+// viewport, as Radarr's) is a vendored script, embedded like the rest.
+func TestStaticRouteServesTheJumpTracker(t *testing.T) {
 	srv := ui.NewServer(t.Context(), ui.Options{})
 	rec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/static/jump.js", nil))
+	require.Equal(t, http.StatusOK, rec.Code)
+	require.Contains(t, rec.Header().Get("Content-Type"), "javascript")
+	require.Contains(t, rec.Body.String(), "data-jump-bar")
+	require.Contains(t, rec.Body.String(), "data-jump-thumb")
+	require.NotContains(t, rec.Body.String(), "data-load-prev", "the library has no pages to load (2026-11-10)")
+	require.NotContains(t, rec.Body.String(), "htmx.ajax", "a letter scrolls the one page; it fetches nothing")
+	require.Contains(t, rec.Body.String(), "data-index", "a letter falls back to its card's place when the stream replaced the card")
+	require.Contains(t, rec.Body.String(), "getElementById(id)", "a letter scrolls to the card its href names")
+	require.NotContains(t, rec.Body.String(), "data-current", "the thumb is positional, not a letter mark")
+	require.Contains(t, rec.Body.String(), "data-scrollbar", "the tracker keeps the hidden scrollbar in step with htmx swaps")
+	require.Contains(t, rec.Body.String(), "pointerdown", "the thumb drags like a native scrollbar's (2026-09-24)")
+	require.Contains(t, rec.Body.String(), "setPointerCapture", "a drag follows the pointer out of the strip")
+	require.Contains(t, rec.Body.String(), "pointercancel", "a cancelled pointer lets go of the thumb too")
+
+	rec = httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/static/app.css", nil))
 	require.Equal(t, http.StatusOK, rec.Code)
 	require.Regexp(t, `html\[data-scrollbar="?hidden"?\][^{]*\{[^}]*scrollbar-width:\s*none`, rec.Body.String(), "the stylesheet hides the document scrollbar under data-scrollbar")
