@@ -25,6 +25,7 @@ import (
 
 	"github.com/mediactl/clustarr/pkg/data/cards"
 	"github.com/mediactl/clustarr/pkg/data/pb"
+	"github.com/mediactl/clustarr/pkg/importlist/watch"
 	"github.com/mediactl/clustarr/pkg/mediakind"
 )
 
@@ -120,7 +121,13 @@ type ImportListEntry struct {
 	LastSyncAt *time.Time
 
 	// NextSyncAt is status.nextSyncAt, nil until the list is scheduled.
+	// The whole list is synced then, changed or not.
 	NextSyncAt *time.Time
+
+	// CheckedEvery is how often the import agent asks the list's source
+	// whether it changed, syncing it when it did; 0 for a list that is off
+	// or that only NextSyncAt polls.
+	CheckedEvery time.Duration
 
 	// ItemCount, AddedCount, ExcludedCount and RemovedCount are how many
 	// entries the last sync saw, added, excluded and removed.
@@ -169,6 +176,15 @@ func ImportListEntryOf(ns string, l *pb.ImportList) ImportListEntry {
 		ExcludedCount: st.GetExcludedCount(),
 		RemovedCount:  st.GetRemovedCount(),
 		LastError:     st.GetLastError(),
+	}
+	if entry.Enabled {
+		asked := l.GetRefreshInterval().AsDuration()
+		switch {
+		case l.GetPlex() != nil:
+			entry.CheckedEvery = watch.PlexInterval(asked)
+		case l.GetCustom() != nil:
+			entry.CheckedEvery = watch.CustomInterval(l.GetCustom().GetUrl(), asked)
+		}
 	}
 	if a := st.GetAuth(); a != nil {
 		entry.Auth = &AuthView{

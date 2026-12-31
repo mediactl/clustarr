@@ -41,6 +41,7 @@ import (
 	"github.com/mediactl/clustarr/pkg/events"
 	"github.com/mediactl/clustarr/pkg/events/membus"
 	"github.com/mediactl/clustarr/pkg/events/schema"
+	"github.com/mediactl/clustarr/pkg/importlist/watch"
 	"github.com/mediactl/clustarr/pkg/k8s"
 )
 
@@ -106,7 +107,7 @@ func TestAWatchedPlexListIsSyncedWhenAMembersWatchlistChanges(t *testing.T) {
 	seen := map[types.UID]*watched{}
 	var running sync.WaitGroup
 	round := func() {
-		now = now.Add(defaultWatchInterval)
+		now = now.Add(watch.DefaultInterval)
 		w.watchOnce(t.Context(), seen, &running)
 		running.Wait()
 	}
@@ -233,7 +234,7 @@ func TestTheWatchFollowsWhatCanBeAskedWhetherItChanged(t *testing.T) {
 	}
 	assert.Zero(t, every(feed("https://mdblist.com/lists/a/b/json"), 0))
 	assert.Equal(t, 30*time.Second, every(feed("https://mdblist.com/lists/a/b/json"), 30*time.Second))
-	assert.Equal(t, defaultWatchInterval, every(feed("https://rss.plex.tv/a"), 0))
+	assert.Equal(t, watch.DefaultInterval, every(feed("https://rss.plex.tv/a"), 0))
 	assert.Zero(t, every(catalogv1alpha1.ImportListSpec{Mdblist: &catalogv1alpha1.MdbList{}}, 30*time.Second))
 }
 

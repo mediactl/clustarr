@@ -234,6 +234,88 @@ func TestAStreamSendsNothingWhenNothingChanged(t *testing.T) {
 	}
 }
 
+// TestAWatchedListSaysHowOftenItIsChecked: a list the import agent asks after
+// between its full syncs says that interval, not the full sync's hours; one
+// that is off, or that only its schedule polls, does not.
+func TestAWatchedListSaysHowOftenItIsChecked(t *testing.T) {
+	at := time.Date(2026, 12, 31, 21, 21, 0, 0, time.UTC)
+	for name, tc := range map[string]struct {
+		edit func(*catalogv1.ImportList)
+		want string
+	}{
+		"plex at 15s": {func(l *catalogv1.ImportList) {
+			l.Spec.Plex, l.Spec.RefreshInterval.Duration = &catalogv1.PlexWatchlist{}, 15*time.Second
+		}, "15s"},
+		"plex with no interval": {func(l *catalogv1.ImportList) {
+			l.Spec.Plex, l.Spec.RefreshInterval.Duration = &catalogv1.PlexWatchlist{}, 0
+		}, "2m"},
+		"custom at 90m": {func(l *catalogv1.ImportList) {
+			l.Spec.Custom, l.Spec.RefreshInterval.Duration = &catalogv1.CustomList{URL: "https://example.com/l.json"}, 90*time.Minute
+		}, "1h30m"},
+		"custom with no interval": {func(l *catalogv1.ImportList) {
+			l.Spec.Custom, l.Spec.RefreshInterval.Duration = &catalogv1.CustomList{URL: "https://example.com/l.json"}, 0
+		}, ""},
+		"plex, off": {func(l *catalogv1.ImportList) {
+			l.Spec.Plex, l.Spec.RefreshInterval.Duration, l.Spec.Enabled = &catalogv1.PlexWatchlist{}, 15*time.Second, new(false)
+		}, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			srv := importListsServer(t, "default", importList("default", "list", func(l *catalogv1.ImportList) {
+				l.Spec.Trakt = nil
+				l.Status.NextSyncAt = &metav1.Time{Time: at}
+				tc.edit(l)
+			}))
+			rec := httptest.NewRecorder()
+			srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/import-lists", nil))
+			require.Equal(t, http.StatusOK, rec.Code)
+			body := rec.Body.String()
+			if tc.want == "" {
+				require.NotContains(t, body, "checked every")
+				require.Contains(t, body, "next <time")
+				return
+			}
+			require.Contains(t, body, "checked every "+tc.want+"<")
+			require.Contains(t, body, `title="Next full sync 2026-12-31 21:21"`)
+			require.NotContains(t, body, "next <time")
+		})
+	}
+}
+
+// TestImportListsAreInSectionsByType: each importer type is a section under
+// its name, every list in its own; more than two lists take the whole width
+// and stand before the halves.
+func TestImportListsAreInSectionsByType(t *testing.T) {
+	custom := func(l *catalogv1.ImportList) {
+		l.Spec.Trakt, l.Spec.Custom = nil, &catalogv1.CustomList{URL: "https://example.com/l.json"}
+	}
+	imdb := func(l *catalogv1.ImportList) {
+		l.Spec.Trakt, l.Spec.ImdbCSV = nil, &catalogv1.CSVList{}
+	}
+	srv := importListsServer(t, "default",
+		importList("default", "a", nil), importList("default", "b", custom), importList("default", "c", imdb),
+		importList("default", "d", custom), importList("default", "e", custom), importList("default", "f", nil))
+	rec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/import-lists", nil))
+	require.Equal(t, http.StatusOK, rec.Code)
+
+	var got []string
+	for _, sec := range strings.Split(rec.Body.String(), "<section ")[1:] {
+		sec, _, _ = strings.Cut(sec, "</section>")
+		_, title, _ := strings.Cut(sec, "data-section-header>")
+		title, _, _ = strings.Cut(title, "<")
+		width := "half"
+		if strings.Contains(sec, "lg:col-span-2") {
+			width = "full"
+		}
+		line := title + " " + width + ":"
+		for _, part := range strings.Split(sec, `data-list="default/`)[1:] {
+			line += " " + part[:1]
+		}
+		got = append(got, line)
+	}
+	require.Equal(t, []string{"Custom full: b d e", "IMDb CSV half: c", "Trakt half: a f"}, got)
+}
+
 // TestImportListsNoAuthRendersNoAuthState proves an entry with no pending
 // device-code flow carries no data-auth-state value and shows no user code
 // or verification URL -- the page must not fabricate an authorization box
