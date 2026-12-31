@@ -7,6 +7,9 @@
 .worktrees
 .claude
 bin/
+# The kind node's /data (hack/kind.sh): the rig's media and databases, tens
+# of gigabytes once the end-to-end suite has run, and no image's input.
+.data/
 # A bare `go build` of one of ./cmd/* drops its binary in the repo root. No
 # /ui: the ui/ package directory holds that name, and the pattern would drop
 # the package from the build context.
