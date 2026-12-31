@@ -153,24 +153,8 @@ func TestTheShellRefreshesInPlaceOnAPull(t *testing.T) {
 	assert.Equal(t, 1, spinner.Find(`[data-slot="spinner"]`).Length())
 	assert.Zero(t, doc.Find(`#page-body #pull-refresh`).Length(), "outside what a refresh swaps")
 
-	var scripts []string
-	doc.Find(`head script[src]`).Each(func(_ int, s *goquery.Selection) {
-		src := s.AttrOr("src", "")
-		src = src[strings.LastIndex(src, "/")+1:]
-		if i := strings.IndexByte(src, '?'); i >= 0 {
-			src = src[:i]
-		}
-		scripts = append(scripts, src)
-	})
-	at := func(name string) int {
-		for i, s := range scripts {
-			if s == name {
-				return i
-			}
-		}
-		t.Fatalf("%s is not loaded: %v", name, scripts)
-		return -1
-	}
+	page := get(t, srv, "/plex/users").Body.String()
+	at := func(name string) int { return requireLoaded(t, page, name) }
 	assert.Greater(t, at("pullrefresh.js"), at("feedback.js"), "after the script whose #page-refresh it asks")
 	assert.Greater(t, at("pullrefresh.js"), at("sheetdrag.js"), "and after the sheets a pull never starts under")
 

@@ -161,11 +161,9 @@ func TestAddNewTakesAQueryFromTheURL(t *testing.T) {
 
 func TestTheFindKeysScriptIsServedAndLoaded(t *testing.T) {
 	h := findServer(t)
-	code, js := findGet(t, h, "/static/find.js")
-	require.Equal(t, http.StatusOK, code)
-	require.Contains(t, js, "data-find-input", "the script drives the typeahead box")
+	require.Contains(t, scriptSource(t, "find.js"), "data-find-input", "the script drives the typeahead box")
 	_, page := findGet(t, h, "/library/movies")
-	require.Regexp(t, regexp.MustCompile(`<script[^>]*src="/static/find\.js\?v=[0-9a-f]+"`), page)
+	requireLoaded(t, page, "find.js")
 }
 
 // On the Books tab the empty state offers both of the tab's kinds -- an

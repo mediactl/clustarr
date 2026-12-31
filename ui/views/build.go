@@ -59,26 +59,14 @@ func staticURL(ctx context.Context, name string) string {
 	return "/static/" + name
 }
 
-// headScripts are the pages' own scripts the Shell's head loads, deferred,
-// in this order, after htmx and its extensions. boost.js is first: it readies
-// the links at htmx's first processing of <body>, at DOMContentLoaded.
-// lens.js is before library.js: it takes a lens in flight out of the page
-// before library.js keeps the page (both at htmx:beforeSwap).
-// sheetdrag.js is right after modal.js (R6-overlay-B3): a phone sheet's drag
-// closes it by the word modal.js answers for every dismissal.
-// pullrefresh.js (2026-12-30) is after both: a pull never starts under a
-// sheet, and it asks for the page through feedback.js's #page-refresh.
-var headScripts = []string{
-	"boost.js", "lens.js", "jump.js", "find.js", "settings.js", "library.js", "navcache.js", "art.js", "portals.js",
-	"livetv.js", "listselect.js", "dashboard.js", "confirm.js", "shell.js",
-	"feedback.js", "rowselect.js", "rowmenu.js", "actionbar.js", "hubs.js", "parallax.js", "glass.js",
-	"modal.js", "sheetdrag.js", "pullrefresh.js", "pwa.js",
-}
-
-// headLibraries are htmx and its extensions, loaded before the page is
-// parsed: the body's hx-ext names them. guide.js is one too (R5-content-B5,
-// 2026-12-14): the TV Guide's inline call right after its grid places it
-// before the first paint (livetv_guide.templ guideBody), which needs its
-// placer defined while the page is parsed; it touches nothing until a guide
-// is there.
-var headLibraries = []string{"htmx.min.js", "htmx-ext-sse.js", "idiomorph-ext.min.js", "htmx-ext-preload.js", "guide.js"}
+// appScript is the page's one script under /static/: every script of
+// ui/static, htmx and its extensions first, built into one minified file by
+// esbuild from static/input.js, which holds their order and why (ui/ui.go;
+// `make assets`). The Shell's head loads it deferred: it runs once the page
+// is parsed and before DOMContentLoaded, as the pages' own scripts always
+// did. htmx, its extensions and guide.js blocked the parse before
+// (2026-12-14, R5-content-B5); deferred, a guide's inline call
+// (livetv_guide.templ guideBody) finds no placer on a cold load, and
+// guide.js places that guide as it runs, once the page is parsed, the theme
+// keeping its hours and programmes hidden until then.
+const appScript = "js/app.js"

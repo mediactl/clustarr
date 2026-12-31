@@ -29,31 +29,31 @@ import (
 	"github.com/mediactl/clustarr/pkg/version"
 )
 
-// staticFiles embeds ui/static's committed contents into the clustarr
-// binary: ui/static/app.css, built ahead of time from ui/static/input.css
-// by the standalone Tailwind CLI (Makefile's `css` target, Phase G ruling
-// R4 -- no Node, no CDN, no client fetch to a server this binary is not
-// running), the vendored htmx.min.js / htmx-ext-sse.js that
-// ui/views/layout.templ links, the pages' own scripts (jump.js, find.js,
-// settings.js, library.js, art.js, the SSE art event's image swap, and
-// portals.js, which has htmx process a dialog shadcn-templ moved to <body>,
-// and confirm.js, which asks every hx-confirm through the layout's alert
-// dialog), and
-// the Open Sans face the Plex theme names
-// (ui/theme/plex.json): the latin and latin-ext variable woff2 subsets under
-// static/fonts, self-hosted so a page never fetches its text face from a
-// third party, with the OFL beside them; and the Clustarr mark
-// (static/logo.svg, the sidebar brand) with its favicon and touch-icon
-// rasters (favicon.svg, favicon-32.png, apple-touch-icon.png), which
-// ui/views/layout.templ links from every page's head, and the installed
-// app's icons (static/icons/*.png, rendered from static/icons/*.svg by
-// `make icons`; manifest.go names them); and the provider
-// logos an item page's IMDb, TMDB and TVDB links show
-// (static/providers/<provider>.svg, views.providerLinks). input.css itself is
-// deliberately not embedded or served -- it is a build-time input, consumed
-// only by `make css`, not a runtime asset.
+// staticFiles embeds what the pages are served out of ui/static, all of it
+// committed: the stylesheet and the script the Shell's head links, each
+// built and minified ahead of time by ui.go's go:generate lines (`make
+// assets`; no Node, no CDN, no client fetch to a server this binary is not
+// running) -- static/app.css from static/input.css by Tailwind, and
+// static/js/app.js from static/input.js by esbuild: htmx, its extensions and
+// every script of the pages in one file -- beside shadcn-templ's component
+// bundle (static/js/shadcn-templ-<digest>.js, components.Scripts); the Open
+// Sans face the Plex theme names (ui/theme/plex.json): the latin and
+// latin-ext variable woff2 subsets under static/fonts, self-hosted so a page
+// never fetches its text face from a third party, with the OFL beside them;
+// the Clustarr mark (static/logo.svg, the sidebar brand) with its favicon
+// and touch-icon rasters (favicon.svg, favicon-32.png,
+// apple-touch-icon.png), which ui/views/layout.templ links from every
+// page's head, and the installed app's icons (static/icons/*.png, rendered
+// from static/icons/*.svg by `make icons`; manifest.go names them); and the
+// provider logos an item page's IMDb, TMDB and TVDB links show
+// (static/providers/<provider>.svg, views.providerLinks). input.css,
+// input.js and the scripts under static/ that input.js imports are
+// deliberately not embedded or served (2026-12-31): they are build-time
+// inputs, and a page that named one would run it beside the bundle's copy.
+// The service worker fetches every embedded file at install (sw.go), so a
+// file no page asks for is not embedded.
 //
-//go:embed static/app.css static/*.js static/fonts/*.woff2 static/js/*.js static/providers/*.svg static/logo.svg static/favicon.svg static/favicon-32.png static/apple-touch-icon.png static/icons/*.png
+//go:embed static/app.css static/js/*.js static/fonts/*.woff2 static/providers/*.svg static/logo.svg static/favicon.svg static/favicon-32.png static/apple-touch-icon.png static/icons/*.png
 var staticFiles embed.FS
 
 // The distroless image has no /etc/mime.types, so Go's table would serve a

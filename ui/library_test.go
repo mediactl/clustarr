@@ -571,9 +571,7 @@ func TestTheDeleteAlertSpeaksOfOneForACard(t *testing.T) {
 	requireTag(t, body, `data-singular="Its folder stays on disk unless you delete it too."`, `data-delete-copy`, `data-plural="Their folders stay on disk unless you delete them too."`)
 	requireTag(t, body, `data-singular="This permanently deletes its folder and cannot be undone."`, `data-delete-copy`, `data-plural="This permanently deletes every selected folder and cannot be undone."`)
 
-	rec = httptest.NewRecorder()
-	srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/static/library.js", nil))
-	js := rec.Body.String()
+	js := scriptSource(t, "library.js")
 	require.Contains(t, js, `var oneCopy = !!text || selected.size === 1;`)
 	require.Contains(t, js, `shownAll("[data-delete-copy]")`)
 	require.Contains(t, js, `el.getAttribute(oneCopy ? "data-singular" : "data-plural")`)

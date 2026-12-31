@@ -46,10 +46,10 @@ func TestASettingsCategoryRowHasAContextMenu(t *testing.T) {
 	require.Contains(t, del, `data-variant="destructive"`, "Delete… is red")
 	require.Less(t, strings.Index(page, `data-rm-act="select"`), strings.Index(page, `data-rm-act="delete"`), "Delete… is last")
 
-	rec := get(t, srv, "/static/rowmenu.js")
-	require.Equal(t, 200, rec.Code)
+	requireLoaded(t, page, "rowmenu.js")
+	js := scriptSource(t, "rowmenu.js")
 	for _, hook := range []string{"data-row-menu", "data-rm-act", "data-templ-context-menu-trigger", "contextmenu-open-change", "pointerdown"} {
-		assert.Contains(t, rec.Body.String(), hook)
+		assert.Contains(t, js, hook)
 	}
 }
 
@@ -75,7 +75,7 @@ func TestAnAlbumOrBookTileOpensItsManageRowsMenu(t *testing.T) {
 	requireTag(t, author, `data-book-tile="dispossessed"`, `data-rm-row="default/book/dispossessed"`)
 	requireTag(t, author, `data-row-ref="default/book/dispossessed"`)
 
-	js := get(t, srv, "/static/rowmenu.js").Body.String()
+	js := scriptSource(t, "rowmenu.js")
 	for _, hook := range []string{"function rowFor(el)", `tr[data-row-ref="`, `if (tile && act === "select") return false;`, "paint(menu, rowFor(row), isTile(row))", "run(item, rowFor(live(row)))", "!isTile(row) && selecting(scope, row)"} {
 		assert.Contains(t, js, hook)
 	}

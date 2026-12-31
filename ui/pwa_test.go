@@ -67,11 +67,11 @@ func TestTheHeadNamesItsStaticFilesByTheirDigest(t *testing.T) {
 	head := page[:strings.Index(page, "</head>")]
 
 	urls := headStaticURL.FindAllStringSubmatch(head, -1)
-	require.Greater(t, len(urls), 20, "the head's stylesheet and scripts")
+	require.Len(t, urls, 3, "the head's stylesheet, the page's script and the component bundle")
 	seen := map[string]bool{}
 	for _, m := range urls {
 		u := strings.ReplaceAll(m[1], "&amp;", "&")
-		if strings.HasPrefix(u, "/static/js/") {
+		if strings.HasPrefix(u, "/static/js/shadcn-templ-") {
 			continue // the component bundle, whose file name is its digest
 		}
 		path, digest, ok := strings.Cut(u, "?v=")
@@ -85,7 +85,7 @@ func TestTheHeadNamesItsStaticFilesByTheirDigest(t *testing.T) {
 		assert.Equal(t, "no-cache", pwaGet(t, h, path+"?v=0000000000000000").Header().Get("Cache-Control"), "%s by another build's digest", path)
 		assert.Equal(t, "public, max-age=3600", pwaGet(t, h, path).Header().Get("Cache-Control"), "%s by its bare path", path)
 	}
-	for _, path := range []string{"/static/app.css", "/static/htmx.min.js", "/static/library.js", "/static/pwa.js"} {
+	for _, path := range []string{"/static/app.css", "/static/js/app.js"} {
 		assert.True(t, seen[path], "%s is in the head", path)
 	}
 }
@@ -158,7 +158,7 @@ func TestTheServiceWorkerIsServedAtTheRoot(t *testing.T) {
 		}
 	}
 	assert.Equal(t, 2, fonts, "the stylesheet's two fonts")
-	assert.Equal(t, 1, bundle, "the component bundle")
+	assert.Equal(t, 2, bundle, "the page's script and the component bundle")
 }
 
 // TestTheServiceWorkerCanBeRetired holds the way back from a worker that
@@ -179,7 +179,8 @@ func TestTheServiceWorkerCanBeRetired(t *testing.T) {
 
 	page := pwaGet(t, h, "/library/tv").Body.String()
 	assert.NotRegexp(t, `<html[^>]* data-worker[ >]`, page)
-	assert.Contains(t, pwaGet(t, h, "/static/pwa.js").Body.String(), "getRegistrations", "pwa.js unregisters a worker the document does not ask for")
+	requireLoaded(t, page, "pwa.js")
+	assert.Contains(t, scriptSource(t, "pwa.js"), "getRegistrations", "pwa.js unregisters a worker the document does not ask for")
 }
 
 // TestAPageCanSayItIsAKeptCopy holds every page to the banner the worker's
