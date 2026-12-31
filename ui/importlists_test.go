@@ -282,38 +282,58 @@ func TestAWatchedListSaysHowOftenItIsChecked(t *testing.T) {
 }
 
 // TestImportListsAreInSectionsByType: each importer type is a section under
-// its name, every list in its own; more than two lists take the whole width
-// and stand before the halves.
+// its name, every list in its own. Every card is a quarter of the page: one or
+// two lists are a half with two columns, four or more a full row of four, and
+// three a full row unless a half would stand alone. Full rows come first.
 func TestImportListsAreInSectionsByType(t *testing.T) {
-	custom := func(l *catalogv1.ImportList) {
-		l.Spec.Trakt, l.Spec.Custom = nil, &catalogv1.CustomList{URL: "https://example.com/l.json"}
+	sources := map[byte]func(*catalogv1.ImportList){
+		'T': nil,
+		'C': func(l *catalogv1.ImportList) {
+			l.Spec.Trakt, l.Spec.Custom = nil, &catalogv1.CustomList{URL: "https://example.com/l.json"}
+		},
+		'I': func(l *catalogv1.ImportList) { l.Spec.Trakt, l.Spec.ImdbCSV = nil, &catalogv1.CSVList{} },
 	}
-	imdb := func(l *catalogv1.ImportList) {
-		l.Spec.Trakt, l.Spec.ImdbCSV = nil, &catalogv1.CSVList{}
-	}
-	srv := importListsServer(t, "default",
-		importList("default", "a", nil), importList("default", "b", custom), importList("default", "c", imdb),
-		importList("default", "d", custom), importList("default", "e", custom), importList("default", "f", nil))
-	rec := httptest.NewRecorder()
-	srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/import-lists", nil))
-	require.Equal(t, http.StatusOK, rec.Code)
+	for name, tc := range map[string]struct {
+		// lists is a letter for each list, its type; the lists are named a, b, c...
+		lists string
+		want  []string
+	}{
+		"three alone is a row":               {"TTT", []string{"Trakt full: a b c"}},
+		"three between two halves is a row":  {"TCICCT", []string{"Custom full: b d e", "IMDb CSV half: c", "Trakt half: a f"}},
+		"three stands beside a lone half":    {"CCCT", []string{"Custom half: a b c", "Trakt half: d"}},
+		"only one three fills a lone half":   {"CCCTIII", []string{"IMDb CSV full: e f g", "Custom half: a b c", "Trakt half: d"}},
+		"four and more are rows of the page": {"TCCCCIIIII", []string{"Custom full: b c d e", "IMDb CSV full: f g h i j", "Trakt half: a"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var lists []client.Object
+			for i := range len(tc.lists) {
+				lists = append(lists, importList("default", string(rune('a'+i)), sources[tc.lists[i]]))
+			}
+			srv := importListsServer(t, "default", lists...)
+			rec := httptest.NewRecorder()
+			srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/import-lists", nil))
+			require.Equal(t, http.StatusOK, rec.Code)
 
-	var got []string
-	for _, sec := range strings.Split(rec.Body.String(), "<section ")[1:] {
-		sec, _, _ = strings.Cut(sec, "</section>")
-		_, title, _ := strings.Cut(sec, "data-section-header>")
-		title, _, _ = strings.Cut(title, "<")
-		width := "half"
-		if strings.Contains(sec, "lg:col-span-2") {
-			width = "full"
-		}
-		line := title + " " + width + ":"
-		for _, part := range strings.Split(sec, `data-list="default/`)[1:] {
-			line += " " + part[:1]
-		}
-		got = append(got, line)
+			var got []string
+			for _, sec := range strings.Split(rec.Body.String(), "<section ")[1:] {
+				sec, _, _ = strings.Cut(sec, "</section>")
+				_, title, _ := strings.Cut(sec, "data-section-header>")
+				title, _, _ = strings.Cut(title, "<")
+				full := strings.Contains(sec, "@4xl:col-span-2")
+				require.Equal(t, full, strings.Contains(sec, "@4xl:grid-cols-4"), "a full section has four columns and a half two")
+				width := "half"
+				if full {
+					width = "full"
+				}
+				line := title + " " + width + ":"
+				for _, part := range strings.Split(sec, `data-list="default/`)[1:] {
+					line += " " + part[:1]
+				}
+				got = append(got, line)
+			}
+			require.Equal(t, tc.want, got)
+		})
 	}
-	require.Equal(t, []string{"Custom full: b d e", "IMDb CSV half: c", "Trakt half: a f"}, got)
 }
 
 // TestImportListsNoAuthRendersNoAuthState proves an entry with no pending
