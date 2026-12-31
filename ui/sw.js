@@ -57,7 +57,8 @@ const SETTLE = 5 * 1000;
 //   Settings' lists  change when a person changes them, and a write here
 //                    forgets them; a day. Not the account page (no-store).
 //   the dashboard    its shell and tiles; an hour.
-//   Activity         a queue: five minutes, then only the network will do.
+//   Activity is not one: a queue shown old, even for one request, is wrong
+//   more often than it is quick (owner, 2026-12-31).
 const HOUR = 60 * 60 * 1000;
 const KEPT_FIRST = [
   [/^\/library\/(movies|tv|anime|music|books|comics|audiobooks)$/, 24 * HOUR],
@@ -65,7 +66,6 @@ const KEPT_FIRST = [
   [/^\/library\/[^/]+\/series\/[^/]+\/seasons\/[0-9]+$/, HOUR],
   [/^\/settings(\/(?!account$)[^/]+)?$/, 24 * HOUR],
   [/^\/dashboard$/, HOUR],
-  [/^\/activity\/[^/]+$/, HOUR / 12],
 ];
 
 // Every file is fetched past the HTTP cache and kept only when this build

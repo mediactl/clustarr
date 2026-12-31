@@ -84,7 +84,7 @@ func TestTheWorkerAnswersATapFromItsKeptCopy(t *testing.T) {
 		{"a season's page", []step{visit("/library/clustarr-system/series/x/seasons/1"), tapAgain("/library/clustarr-system/series/x/seasons/1", keptFirst)}},
 		{"a settings list", []step{visit("/settings/indexers"), tapAgain("/settings/indexers", keptFirst)}},
 		{"the dashboard", []step{visit("/dashboard"), tapAgain("/dashboard", keptFirst)}},
-		{"an activity queue", []step{visit("/activity/downloads"), tapAgain("/activity/downloads", keptFirst)}},
+		{"an activity queue is never kept first", []step{visit("/activity/downloads"), tapAgain("/activity/downloads", fromNetwork)}},
 		{"the account page", []step{visit("/settings/account"), tapAgain("/settings/account", fromNetwork)}},
 		{"a search", []step{visit("/library/find?q=a"), tapAgain("/library/find?q=a", fromNetwork)}},
 		{"a filtered tab", []step{visit("/library/tv?sort=year"), tapAgain("/library/tv?sort=year", fromNetwork)}},
@@ -94,7 +94,6 @@ func TestTheWorkerAnswersATapFromItsKeptCopy(t *testing.T) {
 		{"an item page an hour old", []step{visit(item), do(later(hour)), tapAgain(item, fromNetwork)}},
 		{"a library tab two hours old", []step{visit("/library/tv"), do(later("2 * " + hour)), tapAgain("/library/tv", keptFirst)}},
 		{"a library tab a day old", []step{visit("/library/tv"), do(later("24 * " + hour)), tapAgain("/library/tv", fromNetwork)}},
-		{"activity five minutes old", []step{visit("/activity/downloads"), do(later("300000")), tapAgain("/activity/downloads", fromNetwork)}},
 		{"after a write, until asked for anew", []step{
 			visit(item), do(post("/library/clustarr-system/movie/arrival/monitor")),
 			tapAgain(item, fromNetwork), do(later("6000")), visit(item), tapAgain(item, keptFirst),
