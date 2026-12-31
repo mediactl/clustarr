@@ -378,28 +378,70 @@ const SPAN_STYLE = {
   whiteSpace: "pre",
 };
 const MEASUREMENT_SPAN_ID = "recharts_measurement_span";
-function getStringSize(label, refEl) {
-  let measurementSpan = document.getElementById(MEASUREMENT_SPAN_ID);
-  if (!measurementSpan) {
-    measurementSpan = document.createElement("span");
-    measurementSpan.setAttribute("id", MEASUREMENT_SPAN_ID);
-    measurementSpan.setAttribute("aria-hidden", "true");
-    document.body.appendChild(measurementSpan);
-  }
-  const cs = getComputedStyle(refEl);
-  Object.assign(measurementSpan.style, SPAN_STYLE, { fontSize: cs.fontSize, letterSpacing: cs.letterSpacing });
-  measurementSpan.textContent = `${label}`;
-  const rect = measurementSpan.getBoundingClientRect();
-  return { width: rect.width, height: rect.height };
-}
 
-function measureLabel(label, refEl) {
-  return getStringSize(label, refEl).width;
-}
+/* Recharts keeps the measured sizes in an LRU of 2000 strings. A key holds
+ * the text and every style the span's size follows, so a restyled page gets
+ * new keys, and a font that arrives under unchanged styles empties it. */
+const SIZE_CACHE_LIMIT = 2000;
+const sizeCache = new Map();
+document.fonts.addEventListener("loadingdone", () => sizeCache.clear());
 
-/* The label height Recharts reads from the DOM, the same measurement. */
-function measureLabelHeight(label, refEl) {
-  return getStringSize(label, refEl).height;
+const SIZE_PROPERTIES = [
+  "display", "font-family", "font-size", "font-weight", "font-style",
+  "font-stretch", "font-variant", "font-size-adjust", "font-kerning",
+  "font-optical-sizing", "font-feature-settings", "font-variation-settings",
+  "letter-spacing", "word-spacing", "line-height", "text-transform",
+  "text-indent", "text-rendering", "writing-mode", "direction", "tab-size",
+  "min-width", "max-width", "min-height", "max-height",
+];
+
+/* stringMeasurer returns getStringSize for one render pass: it reads the
+ * styles on the first label and reuses them for the rest of the pass, which
+ * runs without yielding and so sees one set of styles. */
+function stringMeasurer(refEl) {
+  let span;
+  let styleKey;
+  return (label) => {
+    if (!span) {
+      span = document.getElementById(MEASUREMENT_SPAN_ID);
+      if (!span) {
+        span = document.createElement("span");
+        span.setAttribute("id", MEASUREMENT_SPAN_ID);
+        span.setAttribute("aria-hidden", "true");
+        document.body.appendChild(span);
+      }
+      const cs = getComputedStyle(refEl);
+      Object.assign(span.style, SPAN_STYLE, { fontSize: cs.fontSize, letterSpacing: cs.letterSpacing });
+      const own = getComputedStyle(span);
+      const body = getComputedStyle(document.body);
+      const root = getComputedStyle(document.documentElement);
+      styleKey = JSON.stringify([
+        ...SIZE_PROPERTIES.map((name) => own.getPropertyValue(name)),
+        // A scaled page changes the measured rect, not the span's styles.
+        body.transform, body.scale, body.zoom, root.transform, root.scale, root.zoom,
+        devicePixelRatio, document.fonts.size,
+      ]);
+    }
+    const text = `${label}`;
+    const key = styleKey + text;
+    // While a font loads, a size may be the fallback's.
+    const cacheable = document.fonts.status === "loaded";
+    let size = cacheable ? sizeCache.get(key) : undefined;
+    if (size) {
+      sizeCache.delete(key);
+      sizeCache.set(key, size);
+      return size;
+    }
+    span.textContent = text;
+    const rect = span.getBoundingClientRect();
+    size = { width: rect.width, height: rect.height };
+    // The measurement itself can start a font load.
+    if (cacheable && document.fonts.status === "loaded") {
+      sizeCache.set(key, size);
+      if (sizeCache.size > SIZE_CACHE_LIMIT) sizeCache.delete(sizeCache.keys().next().value);
+    }
+    return size;
+  };
 }
 
 function preserveEndTicks(coords, sizes, start, end, minTickGap) {
@@ -613,6 +655,7 @@ function morphPoints(morph, si, coords, key) {
 function renderCartesian(panel, m, state, alpha = 1) {
   const { W, H } = wrapperSize(panel);
   if (!W || !H) return;
+  const stringSize = stringMeasurer(panel);
   const legendHeight = legendSize(panel, m);
 
   const vertical = m.layout === "vertical";
@@ -665,7 +708,7 @@ function renderCartesian(panel, m, state, alpha = 1) {
 
   if (yAxisW > 0 && vertical) {
     // Vertical layout: the y axis carries the category labels.
-    const ySizes = cats.map((_, i) => measureLabelHeight(m.labels[i], panel));
+    const ySizes = cats.map((_, i) => stringSize(m.labels[i]).height);
     const labelX = plotX - TICK_SIZE - (m.yAxisMargin || 0);
     svg += `<g class="recharts-layer recharts-cartesian-axis recharts-yAxis yAxis"><g class="recharts-cartesian-axis-ticks">`;
     // The category coordinates ascend downwards, so the bounds run from
@@ -676,7 +719,7 @@ function renderCartesian(panel, m, state, alpha = 1) {
     svg += "</g></g>";
   } else if (yAxisW > 0) {
     const yCoords = ticks.map((tv) => linearY(tv - domainMin, domainMax - domainMin, plotY, plotH));
-    const ySizes = ticks.map((_, i) => measureLabelHeight(m.tickLabels[i], panel));
+    const ySizes = ticks.map((_, i) => stringSize(m.tickLabels[i]).height);
     const labelX = plotX - TICK_SIZE - (m.yAxisMargin || 0);
     svg += `<g class="recharts-layer recharts-cartesian-axis recharts-yAxis yAxis">`;
     if (m.yAxisLine) {
@@ -697,7 +740,7 @@ function renderCartesian(panel, m, state, alpha = 1) {
     // Recharts draws a line per tick of the value axis and per category of
     // the other one; both directions default to on. Without a visible value
     // axis its implicit one still measures the tick labels.
-    if (!(yAxisW > 0)) ticks.forEach((tv, i) => measureLabelHeight(m.tickLabels?.[i] ?? tv, panel));
+    if (!(yAxisW > 0)) ticks.forEach((tv, i) => stringSize(m.tickLabels?.[i] ?? tv).height);
     const valueCoords = ticks.map((tv) => {
       const p = linearY(tv - domainMin, domainMax - domainMin, vertical ? plotX : plotY, vertical ? plotW : plotH);
       return vertical ? plotX + plotW - (p - plotX) : p;
@@ -996,7 +1039,7 @@ function renderCartesian(panel, m, state, alpha = 1) {
   if (m.xAxisHeight) {
   const labels = vertical ? m.tickLabels : m.labels;
   const coords = vertical ? ticks.map(v => plotX + (v - domainMin) / (domainMax - domainMin || 1) * plotW) : xs;
-  const widths = labels.map((l) => measureLabel(l, panel));
+  const widths = labels.map((l) => stringSize(l).width);
   const labelY = plotBottom + TICK_SIZE + (m.tickMargin || 0);
   svg += `<g class="recharts-layer recharts-cartesian-axis recharts-xAxis xAxis">`;
   if (m.xAxisLine) {

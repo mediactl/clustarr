@@ -929,7 +929,8 @@
 // it and unmounts when React removes it, and a portaled part stays mounted as
 // long as the element that rendered it. Here one MutationObserver does that
 // for every component: init(el) runs once when an element matching the
-// selector appears, destroy(el) once when it is gone.
+// selector appears, destroy(el) once when it is gone. A batch of mutations
+// costs what it changed, not the size of the document.
 (function () {
   "use strict";
 
@@ -953,30 +954,119 @@
     return !!declared && declared !== node;
   }
 
+  // A component tracks the elements it initialised, and keeps as pending the
+  // ones that match its selector but are not mounted: they can mount again
+  // without being added to the document, when the portal node that replaced
+  // theirs goes, or their owner comes back.
   function sync(component) {
-    for (const el of component.elements) {
-      if (mounted(el)) continue;
-      component.elements.delete(el);
-      component.destroy?.(el);
+    if (component.check) {
+      component.check = false;
+      for (const el of component.elements) {
+        if (mounted(el)) continue;
+        component.elements.delete(el);
+        component.destroy?.(el);
+        if (el.isConnected) component.pending.add(el);
+      }
     }
-    for (const el of document.querySelectorAll(component.selector)) {
-      if (component.elements.has(el) || !mounted(el)) continue;
+    if (component.sweep) {
+      component.sweep = false;
+      for (const el of document.querySelectorAll(component.selector)) queue(component, el);
+    }
+    // Removed elements drop out first: they have no document order.
+    for (const el of component.pending) {
+      if (!el.isConnected) component.pending.delete(el);
+    }
+    for (const el of [...component.pending].sort(documentOrder)) {
+      if (!el.matches(component.selector)) {
+        component.pending.delete(el);
+        continue;
+      }
+      if (!mounted(el)) continue;
+      component.pending.delete(el);
       component.elements.add(el);
       component.init?.(el);
     }
   }
 
+  function queue(component, el) {
+    if (!component.elements.has(el)) component.pending.add(el);
+  }
+
+  function documentOrder(a, b) {
+    return a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1;
+  }
+
+  // collect queues what a batch added, and the elements whose children it
+  // changed, for every component before any init runs.
+  function collect(records) {
+    const changed = new Set();
+    const added = new Set();
+    // A tracked element unmounts only when an element leaves the document or
+    // an owner gets a portal node, so only such a batch checks them.
+    let check = false;
+    for (const record of records) {
+      if (record.target.nodeType === Node.ELEMENT_NODE) changed.add(record.target);
+      for (const node of record.addedNodes) {
+        if (node.nodeType !== Node.ELEMENT_NODE) continue;
+        if (node.matches("[data-base-ui-portal]")) check = true;
+        if (node.isConnected) added.add(node);
+      }
+      for (const node of record.removedNodes) {
+        if (node.nodeType === Node.ELEMENT_NODE) check = true;
+      }
+    }
+    for (const component of components) {
+      if (check) component.check = true;
+      for (const el of changed) {
+        if (el.matches(component.selector)) queue(component, el);
+      }
+      for (const node of added) {
+        if (within(node, added)) continue;
+        if (node.matches(component.selector)) queue(component, node);
+        for (const el of node.querySelectorAll(component.selector)) queue(component, el);
+      }
+    }
+  }
+
+  // within reports whether an ancestor of node is in the set, so its subtree
+  // is searched already.
+  function within(node, set) {
+    for (let parent = node.parentElement; parent; parent = parent.parentElement) {
+      if (set.has(parent)) return true;
+    }
+    return false;
+  }
+
+  // An element can also start to match through an attribute alone, or through
+  // a selector that looks past the element and its ancestors. A sweep of the
+  // whole document picks those up, at most once per SWEEP_DELAY.
+  const SWEEP_DELAY = 250;
+  let sweepTimer = 0;
+
+  function sweep() {
+    sweepTimer = 0;
+    for (const component of components) component.sweep = component.check = true;
+    components.forEach(sync);
+  }
+
   // register(selector, { init, destroy }) wires every matching element that
   // is in the document now and every one that appears later.
   function register(selector, { init, destroy } = {}) {
-    const component = { selector, init, destroy, elements: new Set() };
+    const component = { selector, init, destroy, elements: new Set(), pending: new Set(), sweep: true, check: false };
     components.push(component);
-    if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", () => sync(component));
-    else sync(component);
+    if (document.readyState === "loading") {
+      document.addEventListener("DOMContentLoaded", () => {
+        component.sweep = true;
+        sync(component);
+      });
+    } else sync(component);
   }
 
-  new MutationObserver(() => components.forEach(sync))
-    .observe(document.documentElement, { childList: true, subtree: true });
+  new MutationObserver((records) => {
+    if (!sweepTimer) sweepTimer = setTimeout(sweep, SWEEP_DELAY);
+    collect(records);
+    components.forEach(sync);
+  }).observe(document.documentElement, { childList: true, subtree: true });
 
   window.templ = window.templ || {};
   window.templ.lifecycle = { register };
@@ -5929,28 +6019,70 @@ const SPAN_STYLE = {
   whiteSpace: "pre",
 };
 const MEASUREMENT_SPAN_ID = "recharts_measurement_span";
-function getStringSize(label, refEl) {
-  let measurementSpan = document.getElementById(MEASUREMENT_SPAN_ID);
-  if (!measurementSpan) {
-    measurementSpan = document.createElement("span");
-    measurementSpan.setAttribute("id", MEASUREMENT_SPAN_ID);
-    measurementSpan.setAttribute("aria-hidden", "true");
-    document.body.appendChild(measurementSpan);
-  }
-  const cs = getComputedStyle(refEl);
-  Object.assign(measurementSpan.style, SPAN_STYLE, { fontSize: cs.fontSize, letterSpacing: cs.letterSpacing });
-  measurementSpan.textContent = `${label}`;
-  const rect = measurementSpan.getBoundingClientRect();
-  return { width: rect.width, height: rect.height };
-}
 
-function measureLabel(label, refEl) {
-  return getStringSize(label, refEl).width;
-}
+/* Recharts keeps the measured sizes in an LRU of 2000 strings. A key holds
+ * the text and every style the span's size follows, so a restyled page gets
+ * new keys, and a font that arrives under unchanged styles empties it. */
+const SIZE_CACHE_LIMIT = 2000;
+const sizeCache = new Map();
+document.fonts.addEventListener("loadingdone", () => sizeCache.clear());
 
-/* The label height Recharts reads from the DOM, the same measurement. */
-function measureLabelHeight(label, refEl) {
-  return getStringSize(label, refEl).height;
+const SIZE_PROPERTIES = [
+  "display", "font-family", "font-size", "font-weight", "font-style",
+  "font-stretch", "font-variant", "font-size-adjust", "font-kerning",
+  "font-optical-sizing", "font-feature-settings", "font-variation-settings",
+  "letter-spacing", "word-spacing", "line-height", "text-transform",
+  "text-indent", "text-rendering", "writing-mode", "direction", "tab-size",
+  "min-width", "max-width", "min-height", "max-height",
+];
+
+/* stringMeasurer returns getStringSize for one render pass: it reads the
+ * styles on the first label and reuses them for the rest of the pass, which
+ * runs without yielding and so sees one set of styles. */
+function stringMeasurer(refEl) {
+  let span;
+  let styleKey;
+  return (label) => {
+    if (!span) {
+      span = document.getElementById(MEASUREMENT_SPAN_ID);
+      if (!span) {
+        span = document.createElement("span");
+        span.setAttribute("id", MEASUREMENT_SPAN_ID);
+        span.setAttribute("aria-hidden", "true");
+        document.body.appendChild(span);
+      }
+      const cs = getComputedStyle(refEl);
+      Object.assign(span.style, SPAN_STYLE, { fontSize: cs.fontSize, letterSpacing: cs.letterSpacing });
+      const own = getComputedStyle(span);
+      const body = getComputedStyle(document.body);
+      const root = getComputedStyle(document.documentElement);
+      styleKey = JSON.stringify([
+        ...SIZE_PROPERTIES.map((name) => own.getPropertyValue(name)),
+        // A scaled page changes the measured rect, not the span's styles.
+        body.transform, body.scale, body.zoom, root.transform, root.scale, root.zoom,
+        devicePixelRatio, document.fonts.size,
+      ]);
+    }
+    const text = `${label}`;
+    const key = styleKey + text;
+    // While a font loads, a size may be the fallback's.
+    const cacheable = document.fonts.status === "loaded";
+    let size = cacheable ? sizeCache.get(key) : undefined;
+    if (size) {
+      sizeCache.delete(key);
+      sizeCache.set(key, size);
+      return size;
+    }
+    span.textContent = text;
+    const rect = span.getBoundingClientRect();
+    size = { width: rect.width, height: rect.height };
+    // The measurement itself can start a font load.
+    if (cacheable && document.fonts.status === "loaded") {
+      sizeCache.set(key, size);
+      if (sizeCache.size > SIZE_CACHE_LIMIT) sizeCache.delete(sizeCache.keys().next().value);
+    }
+    return size;
+  };
 }
 
 function preserveEndTicks(coords, sizes, start, end, minTickGap) {
@@ -6164,6 +6296,7 @@ function morphPoints(morph, si, coords, key) {
 function renderCartesian(panel, m, state, alpha = 1) {
   const { W, H } = wrapperSize(panel);
   if (!W || !H) return;
+  const stringSize = stringMeasurer(panel);
   const legendHeight = legendSize(panel, m);
 
   const vertical = m.layout === "vertical";
@@ -6216,7 +6349,7 @@ function renderCartesian(panel, m, state, alpha = 1) {
 
   if (yAxisW > 0 && vertical) {
     // Vertical layout: the y axis carries the category labels.
-    const ySizes = cats.map((_, i) => measureLabelHeight(m.labels[i], panel));
+    const ySizes = cats.map((_, i) => stringSize(m.labels[i]).height);
     const labelX = plotX - TICK_SIZE - (m.yAxisMargin || 0);
     svg += `<g class="recharts-layer recharts-cartesian-axis recharts-yAxis yAxis"><g class="recharts-cartesian-axis-ticks">`;
     // The category coordinates ascend downwards, so the bounds run from
@@ -6227,7 +6360,7 @@ function renderCartesian(panel, m, state, alpha = 1) {
     svg += "</g></g>";
   } else if (yAxisW > 0) {
     const yCoords = ticks.map((tv) => linearY(tv - domainMin, domainMax - domainMin, plotY, plotH));
-    const ySizes = ticks.map((_, i) => measureLabelHeight(m.tickLabels[i], panel));
+    const ySizes = ticks.map((_, i) => stringSize(m.tickLabels[i]).height);
     const labelX = plotX - TICK_SIZE - (m.yAxisMargin || 0);
     svg += `<g class="recharts-layer recharts-cartesian-axis recharts-yAxis yAxis">`;
     if (m.yAxisLine) {
@@ -6248,7 +6381,7 @@ function renderCartesian(panel, m, state, alpha = 1) {
     // Recharts draws a line per tick of the value axis and per category of
     // the other one; both directions default to on. Without a visible value
     // axis its implicit one still measures the tick labels.
-    if (!(yAxisW > 0)) ticks.forEach((tv, i) => measureLabelHeight(m.tickLabels?.[i] ?? tv, panel));
+    if (!(yAxisW > 0)) ticks.forEach((tv, i) => stringSize(m.tickLabels?.[i] ?? tv).height);
     const valueCoords = ticks.map((tv) => {
       const p = linearY(tv - domainMin, domainMax - domainMin, vertical ? plotX : plotY, vertical ? plotW : plotH);
       return vertical ? plotX + plotW - (p - plotX) : p;
@@ -6547,7 +6680,7 @@ function renderCartesian(panel, m, state, alpha = 1) {
   if (m.xAxisHeight) {
   const labels = vertical ? m.tickLabels : m.labels;
   const coords = vertical ? ticks.map(v => plotX + (v - domainMin) / (domainMax - domainMin || 1) * plotW) : xs;
-  const widths = labels.map((l) => measureLabel(l, panel));
+  const widths = labels.map((l) => stringSize(l).width);
   const labelY = plotBottom + TICK_SIZE + (m.tickMargin || 0);
   svg += `<g class="recharts-layer recharts-cartesian-axis recharts-xAxis xAxis">`;
   if (m.xAxisLine) {
