@@ -112,7 +112,7 @@ make chart-deps    # vendor the chart's nats and cloudnative-pg tarballs into ch
 make test          # unit + envtest + native suites; sets KUBEBUILDER_ASSETS, CLUSTARR_PG_ASSETS, LD_LIBRARY_PATH, FFGO_SHIM_DIR and CLUSTARR_REQUIRE_TOOLS=1
 make lint          # golangci-lint v2
 make brand-gate    # no *arr brand outside the dated records
-make assets        # ui/static/app.css from input.css and ui/static/js/app.js from input.js (go generate ./ui: Tailwind and esbuild as Go tools; `make css` is the same)
+make assets        # ui/assets/css/app.css from input.css and ui/assets/js/app.js from input.js (go generate ./ui: Tailwind and esbuild as Go tools; `make css` is the same)
 make templ         # regenerate *_templ.go (pinned templ v0.3.1118; never the templ on PATH)
 make proto         # regenerate pkg/data/pb from proto/clustarr/v1/ (needs protoc; pinned Go plugins)
 make docker-build docker-build-native docker-selfcheck  # the clustarr and native images, and their checks (hack/image-checks.sh)

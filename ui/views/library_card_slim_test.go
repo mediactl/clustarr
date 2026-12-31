@@ -149,7 +149,7 @@ func TestTheBarIsMutedInASpaceWithNoHue(t *testing.T) {
 
 func readInputCSS(t *testing.T) string {
 	t.Helper()
-	css, err := os.ReadFile("../static/input.css")
+	css, err := os.ReadFile("../assets/css/input.css")
 	require.NoError(t, err)
 	return string(css)
 }

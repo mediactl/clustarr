@@ -18,9 +18,9 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 package ui
 
 // The stylesheet and the script the Shell's head links, built and minified
-// ahead of time and committed; `make assets` runs these. static/input.css
-// and static/input.js are their sources, with every script input.js
+// ahead of time and committed; `make assets` runs these. assets/css/input.css
+// and assets/js/input.js are their sources, with every script input.js
 // imports: build inputs, neither embedded nor served (static.go).
 //
-//go:generate go tool tailwindcss --input static/input.css --output static/app.css --minify
-//go:generate go tool esbuild --minify --bundle --sourcemap static/input.js --outfile=static/js/app.js
+//go:generate go tool tailwindcss --input assets/css/input.css --output assets/css/app.css --minify
+//go:generate go tool esbuild --minify --bundle --sourcemap assets/js/input.js --outfile=assets/js/app.js

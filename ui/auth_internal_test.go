@@ -86,7 +86,7 @@ func plexServer(t *testing.T, plexTV string, access *fakeAccess) *Server {
 
 func TestAccessFor(t *testing.T) {
 	for path, want := range map[string]access{
-		"/healthz": accessOpen, "/static/app.css": accessOpen, "/join/abc": accessOpen, "/art/movie/u/poster": accessOpen,
+		"/healthz": accessOpen, "/static/css/app.css": accessOpen, "/join/abc": accessOpen, "/art/movie/u/poster": accessOpen,
 		"/auth/login": accessOpen, "/plex/movies": accessOpen, "/plex/library/metadata/x": accessOpen, "/sw.js": accessOpen,
 		"/plex/users": accessAdmin, "/plex/users/ns/a/edit": accessAdmin, "/plex/invites/new": accessAdmin, "/plex/share": accessAdmin,
 		"/plex/users/managed": accessAdmin, "/plex/users/managed/new": accessAdmin,

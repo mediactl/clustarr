@@ -449,7 +449,7 @@ templ AddPage(d AddPageData) {
 			@addStart(d.Kind)
 		</div>
 		// What a request that failed with no answer shows in its own place
-		// (ui/static/feedback.js, data-failed-template): the search's
+		// (ui/assets/js/feedback.js, data-failed-template): the search's
 		// results, and a hit sheet's error slot.
 		<template id="add-search-failed">
 			@addFailed("Check your connection and try again.", searchRetryAttrs(d))
@@ -495,7 +495,7 @@ func searchAttrs(d AddPageData) templ.Attributes {
 		"hx-target":    "#add-results",
 		"hx-indicator": "#add-searching",
 		// The page's history snapshot keeps what was typed beside the
-		// results it searched (ui/static/feedback.js; R1-add-flow-6).
+		// results it searched (ui/assets/js/feedback.js; R1-add-flow-6).
 		"data-history-value": true,
 	}
 	if v := searchVals(d); v != "" {
@@ -975,7 +975,7 @@ templ addCheck(name, hitID, label string, on bool) {
 
 // onlyValue preselects a root folder or profile only when there is exactly
 // one to choose; with several, a person picks deliberately, and
-// ui/static/settings.js's required-select check blocks an empty submit.
+// ui/assets/js/settings.js's required-select check blocks an empty submit.
 func onlyValue(opts []AddOption) string {
 	if len(opts) == 1 {
 		return opts[0].Value

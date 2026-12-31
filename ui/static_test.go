@@ -28,7 +28,7 @@ import (
 	"github.com/mediactl/clustarr/ui"
 )
 
-// TestStaticRouteServesCSS is Task G3-2's first guard: /static/app.css must
+// TestStaticRouteServesCSS is Task G3-2's first guard: /static/css/app.css must
 // actually serve the committed, go:embedded stylesheet -- not 404, not an
 // empty body, and with a Content-Type a browser will apply as a stylesheet
 // rather than sniff and ignore. It says nothing about which classes are in
@@ -36,12 +36,12 @@ import (
 func TestStaticRouteServesCSS(t *testing.T) {
 	srv := ui.NewServer(t.Context(), ui.Options{})
 	rec := httptest.NewRecorder()
-	srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/static/app.css", nil))
+	srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/static/css/app.css", nil))
 
 	require.Equal(t, http.StatusOK, rec.Code)
-	require.NotEmpty(t, rec.Body.Bytes(), "GET /static/app.css returned an empty body")
+	require.NotEmpty(t, rec.Body.Bytes(), "GET /static/css/app.css returned an empty body")
 	require.Contains(t, rec.Header().Get("Content-Type"), "text/css")
-	require.NotEmpty(t, rec.Header().Get("Cache-Control"), "GET /static/app.css set no Cache-Control header")
+	require.NotEmpty(t, rec.Header().Get("Cache-Control"), "GET /static/css/app.css set no Cache-Control header")
 }
 
 // TestGeneratedCSSCoversTemplateOnlyClasses is Task G3-2's second guard, and
@@ -52,15 +52,15 @@ func TestStaticRouteServesCSS(t *testing.T) {
 // instead of writing as a templ attribute literal -- Tailwind's scanner
 // only sees literal substrings in whatever files are configured as content
 // paths, it does not evaluate Go, so this class exists in app.css only
-// because ui/static/input.css's `@source` lines actually point at
+// because ui/assets/css/input.css's `@source` lines actually point at
 // ui/views's sources.
 //
 // Falsified directly against this failure mode, not just described: with
-// both `@source` lines temporarily deleted from ui/static/input.css (so
+// both `@source` lines temporarily deleted from ui/assets/css/input.css (so
 // Tailwind's content scan -- disabled from automatic whole-project
 // detection by that file's `source(none)`, see its own comment -- covers
 // nothing), `make css` still exits 0 and still writes a non-empty
-// ui/static/app.css (a couple of KB of resets and base styles), and this
+// ui/assets/css/app.css (a couple of KB of resets and base styles), and this
 // test fails against that file because text-red-300 is not in it. That is
 // the exact failure mode the task calls out: "a CSS file that builds but
 // misses the templates".
@@ -76,13 +76,13 @@ func TestStaticRouteServesCSS(t *testing.T) {
 func TestGeneratedCSSCoversTemplateOnlyClasses(t *testing.T) {
 	srv := ui.NewServer(t.Context(), ui.Options{})
 	rec := httptest.NewRecorder()
-	srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/static/app.css", nil))
+	srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/static/css/app.css", nil))
 	require.Equal(t, http.StatusOK, rec.Code)
 
 	require.True(t, strings.Contains(rec.Body.String(), "text-red-300"),
-		"ui/static/app.css is missing .text-red-300, a class ui/views/helpers.go's stageBadgeClass "+
+		"ui/assets/css/app.css is missing .text-red-300, a class ui/views/helpers.go's stageBadgeClass "+
 			"builds by string concatenation for pipeline.StageFailed; this means the committed app.css "+
-			"was not built from the real ui/views content (or ui/static/input.css's @source lines "+
+			"was not built from the real ui/views content (or ui/assets/css/input.css's @source lines "+
 			"regressed) -- see TestGeneratedCSSCoversTemplateOnlyClasses's doc comment for how this was "+
 			"falsified")
 }
@@ -97,11 +97,11 @@ func TestGeneratedCSSCoversTemplateOnlyClasses(t *testing.T) {
 func TestGeneratedCSSCoversLibraryPageClasses(t *testing.T) {
 	srv := ui.NewServer(t.Context(), ui.Options{})
 	rec := httptest.NewRecorder()
-	srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/static/app.css", nil))
+	srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/static/css/app.css", nil))
 	require.Equal(t, http.StatusOK, rec.Code)
 
 	require.True(t, strings.Contains(rec.Body.String(), `.aspect-\[2\/3\]`),
-		"ui/static/app.css is missing .aspect-[2/3], the class ui/views/library.templ's poster card uses; "+
+		"ui/assets/css/app.css is missing .aspect-[2/3], the class ui/views/library.templ's poster card uses; "+
 			"this means the committed app.css was not rebuilt with `make css` after library.templ changed")
 }
 
@@ -116,11 +116,11 @@ func TestGeneratedCSSCoversLibraryPageClasses(t *testing.T) {
 func TestGeneratedCSSCoversImportListsPageClasses(t *testing.T) {
 	srv := ui.NewServer(t.Context(), ui.Options{})
 	rec := httptest.NewRecorder()
-	srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/static/app.css", nil))
+	srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/static/css/app.css", nil))
 	require.Equal(t, http.StatusOK, rec.Code)
 
 	require.True(t, strings.Contains(rec.Body.String(), ".font-mono{"),
-		"ui/static/app.css is missing .font-mono, the class ui/views/importlists.templ's device-code "+
+		"ui/assets/css/app.css is missing .font-mono, the class ui/views/importlists.templ's device-code "+
 			"prompt uses; this means the committed app.css was not rebuilt with `make css` after "+
 			"importlists.templ changed")
 }
@@ -135,11 +135,11 @@ func TestGeneratedCSSCoversImportListsPageClasses(t *testing.T) {
 func TestGeneratedCSSCoversManualAssignFormClasses(t *testing.T) {
 	srv := ui.NewServer(t.Context(), ui.Options{})
 	rec := httptest.NewRecorder()
-	srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/static/app.css", nil))
+	srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/static/css/app.css", nil))
 	require.Equal(t, http.StatusOK, rec.Code)
 
 	require.True(t, strings.Contains(rec.Body.String(), "w-40"),
-		"ui/static/app.css is missing .w-40, a class ui/views/unmatched.templ's manualAssignForm uses for "+
+		"ui/assets/css/app.css is missing .w-40, a class ui/views/unmatched.templ's manualAssignForm uses for "+
 			"its key input; this means the committed app.css was not rebuilt with `make css` after the "+
 			"manual-assign form was added")
 }
@@ -175,11 +175,11 @@ func TestTheBundleHoldsTheJumpTracker(t *testing.T) {
 
 	srv := ui.NewServer(t.Context(), ui.Options{})
 	rec := httptest.NewRecorder()
-	srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/static/app.css", nil))
+	srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/static/css/app.css", nil))
 	require.Equal(t, http.StatusOK, rec.Code)
 	require.Regexp(t, `html\[data-scrollbar="?hidden"?\][^{]*\{[^}]*scrollbar-width:\s*none`, rec.Body.String(), "the stylesheet hides the document scrollbar under data-scrollbar")
 	for _, class := range []string{".cursor-grab", ".touch-none", `.before\:rounded-full`} {
-		require.Contains(t, rec.Body.String(), class, "ui/static/app.css lacks %s, which the draggable thumb wears; run `make css`", class)
+		require.Contains(t, rec.Body.String(), class, "ui/assets/css/app.css lacks %s, which the draggable thumb wears; run `make css`", class)
 	}
 }
 
@@ -189,13 +189,13 @@ func TestTheBundleHoldsTheJumpTracker(t *testing.T) {
 func TestStaticRouteServesTheClustarrMark(t *testing.T) {
 	srv := ui.NewServer(t.Context(), ui.Options{})
 	for path, want := range map[string]struct{ contentType, prefix string }{
-		"/static/logo.svg":             {"image/svg+xml", "<svg"},
-		"/static/favicon.svg":          {"image/svg+xml", "<svg"},
-		"/static/favicon-32.png":       {"image/png", "\x89PNG"},
-		"/static/apple-touch-icon.png": {"image/png", "\x89PNG"},
-		"/static/providers/imdb.svg":   {"image/svg+xml", "<svg"},
-		"/static/providers/tmdb.svg":   {"image/svg+xml", "<svg"},
-		"/static/providers/tvdb.svg":   {"image/svg+xml", "<svg"},
+		"/static/images/shared/logo.svg":            {"image/svg+xml", "<svg"},
+		"/static/images/icons/favicon.svg":          {"image/svg+xml", "<svg"},
+		"/static/images/icons/favicon-32.png":       {"image/png", "\x89PNG"},
+		"/static/images/icons/apple-touch-icon.png": {"image/png", "\x89PNG"},
+		"/static/images/shared/imdb.svg":            {"image/svg+xml", "<svg"},
+		"/static/images/shared/tmdb.svg":            {"image/svg+xml", "<svg"},
+		"/static/images/shared/tvdb.svg":            {"image/svg+xml", "<svg"},
 	} {
 		rec := httptest.NewRecorder()
 		srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))

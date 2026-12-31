@@ -38,12 +38,12 @@ import (
 // dashboard.js under #page-body, and its lifecycle handlers return at once
 // on a page that is neither the Dashboard nor an Activity page.
 func TestAKeptTabIsNeverWalkedByTheLensOrTheDashboard(t *testing.T) {
-	lens := readStatic(t, "static/lens.js")
+	lens := readStatic(t, "assets/js/lens.js")
 	require.NotContains(t, lens, "document.querySelectorAll(GROUPS", "a group is looked for under its root")
 	require.Contains(t, lens, `var ROOTS = { sidebar: "app-sidebar", strip: "page-body", toptabs: "page-body", tabbar: "app-tabbar" };`)
 	require.Contains(t, lens, "root.querySelectorAll(SCOPED[key])")
 
-	dash := readStatic(t, "static/dashboard.js")
+	dash := readStatic(t, "assets/js/dashboard.js")
 	for _, walk := range []string{
 		`document.querySelectorAll("[data-dashboard-tabs], [data-activity-tabs]")`,
 		`document.querySelectorAll('[data-slot="chart"]')`,
@@ -65,7 +65,7 @@ func TestAKeptTabIsNeverWalkedByTheLensOrTheDashboard(t *testing.T) {
 // for a tab no longer shown is not drawn over the open one, and showing a
 // stale panel asks the poller once (R5-activity-dashboard-3).
 func TestActivityPollAsksForAStalePanelOnce(t *testing.T) {
-	dash := readStatic(t, "static/dashboard.js")
+	dash := readStatic(t, "assets/js/dashboard.js")
 	for _, want := range []string{
 		`body.querySelectorAll("[data-count-for][data-list-fp]")`,
 		`panel.toggleAttribute("data-stale", stale)`,
@@ -83,7 +83,7 @@ func TestActivityPollAsksForAStalePanelOnce(t *testing.T) {
 // (the back capsule, prev and next, the search circle, the sections and the
 // sidebar toggle) is opaque as the tab bar and the hero are.
 func TestTheChromeIsOpaqueUnderReduceTransparency(t *testing.T) {
-	css := readStatic(t, "static/input.css")
+	css := readStatic(t, "assets/css/input.css")
 	block := regexp.MustCompile(`@media \(prefers-reduced-transparency: reduce\) \{\n  :root \{\n    --lg-tint-control: var\(--platter-solid-2\);\n    --lg-tint-control-dim: var\(--platter-solid-2\);\n    --lg-tint-bar: var\(--platter-solid\);\n    --lg-tint-bar-dim: var\(--platter-solid\);\n    --lg-tint-panel: var\(--platter-solid\);\n    --lg-tint-sheet: var\(--platter-solid\);\n  \}\n\}`)
 	at := block.FindStringIndex(css)
 	require.NotNil(t, at, "the opaque tints")
@@ -98,7 +98,7 @@ func TestTheChromeIsOpaqueUnderReduceTransparency(t *testing.T) {
 // the row's groups is 8 and the glass pill's segments stand at their hit
 // with no padding of their own; every group holds its width.
 func TestTheTopRowHoldsAt320(t *testing.T) {
-	css := readStatic(t, "static/input.css")
+	css := readStatic(t, "assets/css/input.css")
 	require.Contains(t, css, "#library-page > [data-toolbar] > :not(form) {\n  flex-shrink: 0;\n}")
 	require.Contains(t, css, "@media (width < 21.25rem) {\n  :root {\n    --toolbar-gap: 8px;\n  }\n  #library-page > [data-toolbar] .glass-pill[data-slot=\"button-group\"] {\n    padding-inline: 0;\n    gap: 0;\n  }\n}")
 }
@@ -111,7 +111,7 @@ func TestTheSkipLinkIsInsideTheSafeArea(t *testing.T) {
 	require.NoError(t, err)
 	require.Regexp(t, `<a href="#page-body" data-skip-link class="sr-only focus:not-sr-only [^"]*">Skip to content</a>`, string(layout))
 	require.NotRegexp(t, `focus:top-2|focus:left-2`, string(layout))
-	css := readStatic(t, "static/input.css")
+	css := readStatic(t, "assets/css/input.css")
 	require.Contains(t, css, "[data-skip-link]:focus {\n  position: fixed;\n  top: calc(var(--sat) + 0.5rem);\n  left: calc(var(--sal) + 0.5rem);\n  z-index: 75;\n}")
 }
 
@@ -123,7 +123,7 @@ func TestTheSkipLinkIsInsideTheSafeArea(t *testing.T) {
 // readied one; a press another script prevented, a modified or middle click
 // and a link that is not boostable still return before anything is done.
 func TestTheChromeReadiesALinkAtItsPress(t *testing.T) {
-	boost := readStatic(t, "static/boost.js")
+	boost := readStatic(t, "assets/js/boost.js")
 	start := strings.Index(boost, `window.addEventListener("click", function (e) {`)
 	require.Positive(t, start, "the window click listener")
 	end := strings.Index(boost[start:], "\n  });\n")
@@ -154,7 +154,7 @@ func TestTheChromeReadiesALinkAtItsPress(t *testing.T) {
 // boost.js's console.error drops exactly that shape: one argument, an Event
 // whose target is an EventSource.
 func TestTheChromeLogsNoStreamDrop(t *testing.T) {
-	boost := readStatic(t, "static/boost.js")
+	boost := readStatic(t, "assets/js/boost.js")
 	require.Contains(t, boost, "if (streamDrop(arguments)) return;\n    return consoleError.apply(this, arguments);")
 	require.Contains(t, boost, "var ev = args.length === 1 ? args[0] : null;")
 	require.Contains(t, boost, "ev instanceof Event && ev.target instanceof EventSource;")

@@ -44,10 +44,10 @@ import (
 //     only a [data-slot], a * or a common tag: every element of that kind in
 //     the document is restyled.
 func TestAppCSSHasIsCheap(t *testing.T) {
-	css, err := os.ReadFile("static/app.css")
+	css, err := os.ReadFile("assets/css/app.css")
 	require.NoError(t, err)
 	require.Empty(t, costlyHas(string(css)),
-		"a :has() in ui/static/app.css restyles most of the page at every insertion; "+
+		"a :has() in ui/assets/css/app.css restyles most of the page at every insertion; "+
 			"rewrite it in a cheap form (docs/claude/ui.md, \"Cheap :has\"), or drop a vendored "+
 			"utility with @source not inline() and add it back flat in input.css")
 }
@@ -59,7 +59,7 @@ func TestAppCSSHasIsCheap(t *testing.T) {
 // utilities until 2026-12-08: ~6 ms each at every insertion on a library
 // tab of 1,295 cards. No element from <html> down to the grid carries one.
 func TestNoElementHoldingTheGridLooksThroughIt(t *testing.T) {
-	css, err := os.ReadFile("static/app.css")
+	css, err := os.ReadFile("assets/css/app.css")
 	require.NoError(t, err)
 	h, _ := bulkServer(t, bulkMovie("arrival", false), bulkMovie("heat", false))
 	rec := httptest.NewRecorder()

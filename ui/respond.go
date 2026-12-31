@@ -142,7 +142,7 @@ func samePage(to, current string) bool {
 //     views.FormError, answered 200 into the sheet's own [data-sheet-error]
 //     slot (htmx swaps no error status): the sheet and every value stay;
 //   - any other failure keeps its status, with the reason as plain text, which
-//     ui/static/feedback.js (sheetFailure) writes into the same slot;
+//     ui/assets/js/feedback.js (sheetFailure) writes into the same slot;
 //   - a plain form post (no script) is finishAction's, as before.
 func (s *Server) finishSheet(w http.ResponseWriter, r *http.Request, err error) {
 	if !isHTMX(r) {

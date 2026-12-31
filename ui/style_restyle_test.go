@@ -55,7 +55,7 @@ func TestAnInteractionNeverRestylesTheDocument(t *testing.T) {
 	rootMark := regexp.MustCompile(`\[(data-[a-z-]+)`)
 	customProperty := regexp.MustCompile(`(^|[;{\s])--[a-zA-Z_]`)
 
-	own := []string{"static/input.css", "static/primitives.css", "static/modal.css"}
+	own := []string{"assets/css/input.css", "assets/css/primitives.css", "assets/css/modal.css"}
 	var found []string
 	for _, path := range own {
 		for _, rule := range sheetRules(readStatic(t, path)) {
@@ -85,7 +85,7 @@ func TestAnInteractionNeverRestylesTheDocument(t *testing.T) {
 	// ("Space between"), and one of a vendored component's is measured
 	// before it is allowed here.
 	var built []string
-	rules := sheetRules(readStatic(t, "static/app.css"))
+	rules := sheetRules(readStatic(t, "assets/css/app.css"))
 	require.Greater(t, len(rules), 3000, "the built sheet's rules were read")
 	for _, rule := range rules {
 		for _, selector := range rule.selectors {
@@ -95,7 +95,7 @@ func TestAnInteractionNeverRestylesTheDocument(t *testing.T) {
 		}
 	}
 	sort.Strings(built)
-	require.Equal(t, vendoredStructuralRules, built, "static/app.css: the rules with a structural pseudo-class before a descendant combinator, or tested first")
+	require.Equal(t, vendoredStructuralRules, built, "assets/css/app.css: the rules with a structural pseudo-class before a descendant combinator, or tested first")
 }
 
 // A grid's posters carry no backdrop (style guide §7.4; the owner,
@@ -104,7 +104,7 @@ func TestAnInteractionNeverRestylesTheDocument(t *testing.T) {
 // scrolls.
 func TestAPosterMarkHasNoBackdrop(t *testing.T) {
 	seen := 0
-	for _, rule := range sheetRules(readStatic(t, "static/input.css")) {
+	for _, rule := range sheetRules(readStatic(t, "assets/css/input.css")) {
 		for _, selector := range rule.selectors {
 			if !strings.Contains(selector, "[data-avail-mark") && !strings.Contains(selector, "[data-avail-bar") && !strings.Contains(selector, "[data-seg") {
 				continue
@@ -114,7 +114,7 @@ func TestAPosterMarkHasNoBackdrop(t *testing.T) {
 		}
 	}
 	require.Greater(t, seen, 8, "the availability rules were read")
-	require.Contains(t, readStatic(t, "static/input.css"), "  border-radius: 9999px;\n  background: var(--platter-solid);\n  box-shadow: 0 0 0 0.5px rgba(255, 255, 255, 0.22);\n}\n[data-avail-mark] svg {")
+	require.Contains(t, readStatic(t, "assets/css/input.css"), "  border-radius: 9999px;\n  background: var(--platter-solid);\n  box-shadow: 0 0 0 0.5px rgba(255, 255, 255, 0.22);\n}\n[data-avail-mark] svg {")
 }
 
 // vendoredStructuralRules are the built sheet's rules of either shape that are

@@ -55,7 +55,7 @@ type Link struct {
 	Provider string
 }
 
-// The providers whose logos ui/static/providers holds (owner, 2026-11-04:
+// The providers whose logos ui/assets/images/shared holds (owner, 2026-11-04:
 // "The imdb, tvdb, and tmdb links in the series page or movie page should
 // be the corresponding icon/logo"; the non-video providers since 2026-11-10,
 // design §9.6: Simple Icons' CC0 marks where the brand has one -- MusicBrainz,
@@ -82,7 +82,7 @@ const (
 )
 
 // Providers lists every provider constant: each has its logo under
-// ui/static/providers/<provider>.svg (TestEveryProviderHasItsLogo).
+// ui/assets/images/shared/<provider>.svg (TestEveryProviderHasItsLogo).
 func Providers() []string {
 	return []string{
 		ProviderIMDb, ProviderTMDB, ProviderTVDB,
@@ -93,7 +93,7 @@ func Providers() []string {
 }
 
 // providerLinks are an item's provider pages in its hero's meta line, each
-// its provider's logo (the file is /static/providers/<provider>.svg, its
+// its provider's logo (the file is /static/images/shared/<provider>.svg, its
 // alt text the link's label), else the external-link icon over the label
 // for a screen reader. The title says which page, as "TVDB (series)" does
 // on an episode's page beside the episode's own TVDB link.
@@ -160,7 +160,7 @@ templ linksInline(links []Link) {
 templ linkInline(l Link) {
 	<a href={ templ.URL(l.Href) } target="_blank" rel="noreferrer" class="inline-flex items-center gap-1.5 text-tint hover:opacity-80" data-provider-link={ l.Provider } title={ l.Label }>
 		if brandMark(l.Provider) {
-			<img src={ "/static/providers/" + l.Provider + ".svg" } alt={ l.Label } class="h-3.5 w-auto" { markSize(l.Provider)... }/>
+			<img src={ "/static/images/shared/" + l.Provider + ".svg" } alt={ l.Label } class="h-3.5 w-auto" { markSize(l.Provider)... }/>
 			<span aria-hidden="true">{ l.Label }</span>
 		} else {
 			<span>{ l.Label }</span>
@@ -168,7 +168,7 @@ templ linkInline(l Link) {
 	</a>
 }
 
-// brandMark reports whether a provider's file under static/providers is
+// brandMark reports whether a provider's file under assets/images/shared is
 // its own mark (Simple Icons' CC0 marks, IMDb's badge, TMDB's and TVDB's
 // logos) rather than a glyph drawn to stand in for one.
 func brandMark(provider string) bool {
@@ -224,7 +224,7 @@ templ linksMore(links []Link) {
 			for _, l := range links {
 				@dropdownmenu.Item(dropdownmenu.ItemProps{Href: l.Href, Attributes: templ.Attributes{"target": "_blank", "rel": "noreferrer", "data-provider-link": l.Provider, "title": l.Label}}) {
 					if l.Provider != "" {
-						<img src={ "/static/providers/" + l.Provider + ".svg" } alt="" width="16" height="16" class="h-4 w-4 shrink-0 object-contain"/>
+						<img src={ "/static/images/shared/" + l.Provider + ".svg" } alt="" width="16" height="16" class="h-4 w-4 shrink-0 object-contain"/>
 					} else {
 						@icon.Icon("external-link")()
 					}
@@ -240,7 +240,7 @@ templ providerMarks(links []Link) {
 	for _, l := range links {
 		<a href={ templ.URL(l.Href) } target="_blank" rel="noreferrer" title={ l.Label } data-provider-link={ l.Provider } class="inline-flex items-center opacity-90 transition-opacity hover:text-foreground hover:opacity-100 [&_svg]:size-5">
 			if l.Provider != "" {
-				<img src={ "/static/providers/" + l.Provider + ".svg" } alt={ l.Label } class="h-5 w-auto" { markSize(l.Provider)... }/>
+				<img src={ "/static/images/shared/" + l.Provider + ".svg" } alt={ l.Label } class="h-5 w-auto" { markSize(l.Provider)... }/>
 			} else {
 				@icon.Icon("external-link")()
 				<span class="sr-only">{ l.Label }</span>
@@ -970,7 +970,7 @@ templ hero(d Detail) {
 		}
 		// The SSE art event for this page's images (artwork design §B.8 as
 		// amended 2026-10-07): the page has no stream of its own, so this
-		// one carries only its cover's and backdrop's keys; ui/static/art.js
+		// one carries only its cover's and backdrop's keys; ui/assets/js/art.js
 		// swaps them.
 		if li.ArtKey != "" {
 			<div hidden hx-ext="sse" sse-connect={ artStreamURL(d) } hx-trigger="sse:art"></div>

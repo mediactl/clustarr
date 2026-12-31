@@ -154,11 +154,11 @@ func TestDeleteAlertIsBusyAndFailsThroughFeedback(t *testing.T) {
 	require.NotContains(t, string(src), "hx-on", "delete.templ carries no inline handler")
 	require.NotContains(t, string(src), "JSUnsafeFuncCall", "delete.templ carries no inline script")
 
-	css, err := os.ReadFile("static/input.css")
+	css, err := os.ReadFile("assets/css/input.css")
 	require.NoError(t, err)
 	require.NotContains(t, string(css), `[data-act-overflow])[aria-busy="true"]`, "the busy dim is modal.css's [data-opening] alone")
 
-	js, err := os.ReadFile("static/feedback.js")
+	js, err := os.ReadFile("assets/js/feedback.js")
 	require.NoError(t, err)
 	fb := string(js)
 	require.Contains(t, fb, `elt.closest("[data-busy-for]")`, "feedback.js reads the form's busy target")
@@ -179,7 +179,7 @@ func TestSheetAndMenuMotionAreTransitions(t *testing.T) {
 		require.NoError(t, err)
 		return string(b)
 	}
-	css, modal := read("static/input.css"), read("static/modal.css")
+	css, modal := read("assets/css/input.css"), read("assets/css/modal.css")
 	for _, gone := range []string{"@keyframes sheet-up", "@keyframes sheet-down", "@keyframes menu-in", "@keyframes menu-out", "animation: sheet-up", "animation: menu-in", "--tw-enter-opacity", "sheet-fade-in"} {
 		require.NotContains(t, css, gone, "input.css: %s", gone)
 		require.NotContains(t, modal, gone, "modal.css: %s", gone)
@@ -193,7 +193,7 @@ func TestSheetAndMenuMotionAreTransitions(t *testing.T) {
 	require.Contains(t, modal, "[data-slot=\"dialog-content\"][data-instant][data-starting-style]:not([data-closed]),", "an answer in its frame has no entering transition")
 	require.Contains(t, css, "[data-slot=\"toast-viewport\"] {\n  z-index: 85;\n}", "a toast is under every popup, over every sheet")
 	require.Contains(t, css, ":is([data-slot=\"context-menu-content\"], [data-slot=\"context-menu-sub-content\"], [data-slot=\"menubar-sub-content\"]) {\n  border-radius: var(--menu-r);", "a context menu is the menu family")
-	fb := read("static/feedback.js")
+	fb := read("assets/js/feedback.js")
 	require.Contains(t, fb, `var LAYER_FACTS = ["data-with-dialog", "data-with-pending-sheet"];`, "a sheet or a pending frame presenting closes the toasts")
 	require.Contains(t, fb, "window.templ.toast.close();", "through the toast's own close")
 }

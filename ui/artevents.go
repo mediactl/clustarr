@@ -30,7 +30,7 @@ import (
 
 // artEvent is one SSE art event (artwork design §B.8 as amended 2026-10-07,
 // step 4; owner decision (b)): the image key "<kind>/<uid>/<type>" now
-// serves digest V, so ui/static/art.js points every img[data-art=Key] at
+// serves digest V, so ui/assets/js/art.js points every img[data-art=Key] at
 // /art/<Key>?v=<V>.
 type artEvent struct {
 	Key string `json:"key"`

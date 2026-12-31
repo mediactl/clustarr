@@ -417,7 +417,7 @@ func LiveTVChannels(p ChannelsPage) templ.Component {
 // Filter under 64rem and Add Channels under 48rem. Each is a views.Sheet,
 // so it takes the frame, the grabber, the bar, the scrim, the scroll lock,
 // the focus trap, Escape, Back and focus home from the dialog; its body is
-// empty here, and ui/static/livetv.js moves the page's one set of filter
+// empty here, and ui/assets/js/livetv.js moves the page's one set of filter
 // fields or the playlist pane into it while it is the surface, never a
 // second copy.
 func channelsBottomSheets() templ.Component {
@@ -1198,7 +1198,7 @@ func resetFiltersURL(f ChannelFilter) string {
 }
 
 // channelContextMenu is the rows' context menu (long-press, secondary
-// click; ui/static/livetv.js fills and places it): a row's actions in place
+// click; ui/assets/js/livetv.js fills and places it): a row's actions in place
 // of a "…" on every row.
 func channelContextMenu() templ.Component {
 	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
@@ -2398,7 +2398,7 @@ func hxVals(kv ...string) string {
 
 // ChannelRowView is one channel's row (2026-11-28, after Mail): the row
 // is the target, opening Edit Channel; its Active switch is its accessory;
-// its actions are its context menu (ui/static/livetv.js), never a "…".
+// its actions are its context menu (ui/assets/js/livetv.js), never a "…".
 func ChannelRowView(r ChannelRow) templ.Component {
 	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
 		templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context

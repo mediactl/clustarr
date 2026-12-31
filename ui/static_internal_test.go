@@ -38,7 +38,7 @@ func TestABuildIsNamedByItsFilesAndItsBinary(t *testing.T) {
 	assert.NotEqual(t, base, buildID(files, "1.0+abd"), "the binary changed")
 	assert.Regexp(t, `^[0-9a-f]{12}$`, base)
 
-	require.NotEmpty(t, staticDigests["app.css"])
+	require.NotEmpty(t, staticDigests["css/app.css"])
 	assert.NotEqual(t, workerScript(base, files), workerScript(buildID(files, "1.0+abd"), files), "the worker's bytes change with the build")
 	assert.NotEqual(t, workerScript(base, files), workerScript(base, map[string]string{"app.css": "aaaa", "library.js": "cccc"}), "and with a file")
 }

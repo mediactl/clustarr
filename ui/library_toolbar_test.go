@@ -233,7 +233,7 @@ func TestLibraryToolbarHasRescanSortAndFilter(t *testing.T) {
 
 	// The custom filters (2026-11-10): the builder, saving the view (off
 	// while nothing is filtered) and this browser's saved ones, which
-	// ui/static/library.js fills from the template.
+	// ui/assets/js/library.js fills from the template.
 	requireTag(t, bar, `data-open-dialog="library-filter"`, `data-slot="menubar-item"`)
 	requireTag(t, bar, `data-open-dialog="library-filter-save"`, `data-slot="menubar-item"`, `data-disabled`)
 	requireTag(t, bar, `data-saved-filters`, `data-tab="movies"`)
@@ -700,7 +700,7 @@ func TestALibrarySelectMarkIsNeverDisplayToggled(t *testing.T) {
 	require.Equal(t, http.StatusOK, rec.Code)
 	require.NotContains(t, rec.Body.String(), "data-select-mark", "a card's mark is its own ::after, no element")
 
-	css, err := os.ReadFile("static/input.css")
+	css, err := os.ReadFile("assets/css/input.css")
 	require.NoError(t, err)
 	rest := cssRule(t, string(css), "[data-library-grid] > [data-ref]::after {")
 	require.Contains(t, rest, "opacity: 0;")
@@ -721,7 +721,7 @@ func TestALibrarySelectMarkIsNeverDisplayToggled(t *testing.T) {
 	require.NotContains(t, string(css), "\n[data-selecting] [data-parallax] {", "select mode's still art is never set on every card")
 	require.NotContains(t, string(css), "\n[data-selecting] [data-parallax] [data-card-art] {", "nor on every drawn art")
 	require.Contains(t, string(css), "[data-card-link]:not([role=\"checkbox\"]):focus-visible ~ [data-card-art],")
-	parallax, err := os.ReadFile("static/parallax.js")
+	parallax, err := os.ReadFile("assets/js/parallax.js")
 	require.NoError(t, err)
 	require.Contains(t, string(parallax), `if (t && t.closest("[data-selecting]")) t = null;`, "no tilt while the grid selects")
 	// A selecting card's link rests by the role library.js writes, never by
@@ -739,7 +739,7 @@ func TestALibrarySelectMarkIsNeverDisplayToggled(t *testing.T) {
 // filter chip's [aria-checked="true"] each fail it.
 func TestNoHasArgumentNamesRoleOrAriaChecked(t *testing.T) {
 	for _, name := range []string{"app.css", "modal.css", "primitives.css"} {
-		css, err := os.ReadFile("static/" + name)
+		css, err := os.ReadFile("assets/css/" + name)
 		require.NoError(t, err)
 		for _, arg := range hasArguments(string(css)) {
 			require.NotContains(t, arg, "role", "%s: a :has() names role: %s", name, arg)
@@ -928,7 +928,7 @@ func TestEveryArrivalReadsTheTitleAtOnce(t *testing.T) {
 	require.Contains(t, js, `root.toggleAttribute("data-title-collapsed", h.getBoundingClientRect().bottom < top);`, "the state is read in the arrival's task")
 	require.Contains(t, js, `root.setAttribute("data-title-instant", "");`)
 
-	css, err := os.ReadFile("static/input.css")
+	css, err := os.ReadFile("assets/css/input.css")
 	require.NoError(t, err)
 	require.Contains(t, cssRule(t, string(css), "html[data-title-instant] [data-inline-title] {"), "transition: none;")
 }

@@ -53,7 +53,7 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 // utility classes, compiled ahead of time by the standalone tailwindcss CLI
 
-// (Makefile's `css` target, Phase G ruling R4) into ui/static/app.css, which
+// (Makefile's `css` target, Phase G ruling R4) into ui/assets/css/app.css, which
 
 // is committed and served by ui.staticHandler via go:embed -- there is no
 
@@ -106,7 +106,7 @@ type Chrome struct {
 	Next string
 	// HideScrollbar hides the document's native scrollbar (data-scrollbar
 	// on <html>, app.css): the library, where the A-Z strip is the only
-	// thing on the right edge, as in Sonarr. ui/static/jump.js keeps the
+	// thing on the right edge, as in Sonarr. ui/assets/js/jump.js keeps the
 	// attribute in step when htmx swaps the page body.
 	HideScrollbar bool
 	// Library is a library tab's page (#library-page). With the section
@@ -174,7 +174,7 @@ type navEntry struct {
 	Href  string
 	Icon  string
 	// NoPreload keeps a row from being fetched before it is pressed
-	// (ui/static/navcache.js): the Live TV pages take seconds to render and
+	// (ui/assets/js/navcache.js): the Live TV pages take seconds to render and
 	// weigh megabytes.
 	NoPreload bool
 	// Swap marks a section page's row (a library, Live TV or Activity
@@ -413,15 +413,15 @@ func (c Chrome) strip() []navEntry {
 
 // ShellOOB are the shell's live parts a page swap carries out of band, so
 // the lit row, the tab bar and the search follow it: the sidebar's rows and
-// its foot (Settings), the phone's tab bar and the search. ui/static/boost.js
+// its foot (Settings), the phone's tab bar and the search. ui/assets/js/boost.js
 // and library.js (KEPT_SHELL) name the same parts.
 const ShellOOB = "#app-nav,#app-nav-foot,#app-tabbar,#header-find"
 
 // navAttrs are a row's attributes. A row is a plain link, boosted like
-// every other (hx-boost on <body>, ui/static/boost.js): it swaps the page
+// every other (hx-boost on <body>, ui/assets/js/boost.js): it swaps the page
 // body, pushes its URL and carries the shell's live parts out of band, so
 // the lit row follows the swap, and its lens glides there from the row lit
-// before it (ui/static/lens.js). A section page's row is fetched ahead by
+// before it (ui/assets/js/lens.js). A section page's row is fetched ahead by
 // navcache.js unless NoPreload; pressed in the phone's sheet a row also
 // closes the sheet. Every row is marked so the shell can send the reader to
 // the top of the page it loads.
@@ -438,7 +438,7 @@ func navAttrs(e navEntry, current bool) templ.Attributes {
 
 // subNavAttrs swap the page body to href from a control that is no link (a
 // toggle group's button: Add New's kind switch), as a boosted link swaps it
-// (ui/static/boost.js), replacing any navigation still on the wire: the
+// (ui/assets/js/boost.js), replacing any navigation still on the wire: the
 // last press wins.
 func subNavAttrs(href string) templ.Attributes {
 	return templ.Attributes{
@@ -656,7 +656,7 @@ func shellPage(c Chrome, f shellFacts) templ.Component {
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 16, " · Clustarr</title><link rel=\"icon\" type=\"image/svg+xml\" href=\"/static/favicon.svg\"><link rel=\"icon\" type=\"image/png\" sizes=\"32x32\" href=\"/static/favicon-32.png\"><link rel=\"apple-touch-icon\" sizes=\"180x180\" href=\"/static/apple-touch-icon.png\"><link rel=\"manifest\" href=\"/manifest.webmanifest\"><meta name=\"mobile-web-app-capable\" content=\"yes\"><meta name=\"apple-mobile-web-app-capable\" content=\"yes\"><meta name=\"apple-mobile-web-app-title\" content=\"Clustarr\"><meta name=\"apple-mobile-web-app-status-bar-style\" content=\"black-translucent\">")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 16, " · Clustarr</title><link rel=\"icon\" type=\"image/svg+xml\" href=\"/static/images/icons/favicon.svg\"><link rel=\"icon\" type=\"image/png\" sizes=\"32x32\" href=\"/static/images/icons/favicon-32.png\"><link rel=\"apple-touch-icon\" sizes=\"180x180\" href=\"/static/images/icons/apple-touch-icon.png\"><link rel=\"manifest\" href=\"/manifest.webmanifest\"><meta name=\"mobile-web-app-capable\" content=\"yes\"><meta name=\"apple-mobile-web-app-capable\" content=\"yes\"><meta name=\"apple-mobile-web-app-title\" content=\"Clustarr\"><meta name=\"apple-mobile-web-app-status-bar-style\" content=\"black-translucent\">")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -727,9 +727,9 @@ func shellPage(c Chrome, f shellFacts) templ.Component {
 			return templ_7745c5c3_Err
 		}
 		var templ_7745c5c3_Var10 string
-		templ_7745c5c3_Var10, templ_7745c5c3_Err = templruntime.NewAttributeExpression(templ.SafeURL(staticURL(ctx, "app.css"))).ResolveURL(ctx)
+		templ_7745c5c3_Var10, templ_7745c5c3_Err = templruntime.NewAttributeExpression(templ.SafeURL(staticURL(ctx, "css/app.css"))).ResolveURL(ctx)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/layout.templ`, Line: 529, Col: 73}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/views/layout.templ`, Line: 529, Col: 77}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var10)
 		if templ_7745c5c3_Err != nil {
@@ -804,7 +804,7 @@ func shellPage(c Chrome, f shellFacts) templ.Component {
 						}()
 					}
 					ctx = templ.InitializeContext(ctx)
-					templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 26, "<div class=\"flex h-8 items-center gap-2\"><a href=\"/\" class=\"flex min-w-0 flex-1 items-center gap-2 px-1 text-headline text-label-1\" data-brand><img src=\"/static/logo.svg\" alt=\"Clustarr\" width=\"22\" height=\"22\" class=\"size-5.5 shrink-0\"> <span>Clustarr</span></a>")
+					templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 26, "<div class=\"flex h-8 items-center gap-2\"><a href=\"/\" class=\"flex min-w-0 flex-1 items-center gap-2 px-1 text-headline text-label-1\" data-brand><img src=\"/static/images/shared/logo.svg\" alt=\"Clustarr\" width=\"22\" height=\"22\" class=\"size-5.5 shrink-0\"> <span>Clustarr</span></a>")
 					if templ_7745c5c3_Err != nil {
 						return templ_7745c5c3_Err
 					}
@@ -1756,7 +1756,7 @@ func sectionStrip(c Chrome) templ.Component {
 	})
 }
 
-// lensGlide is a navigation group's lens in flight (ui/static/lens.js),
+// lensGlide is a navigation group's lens in flight (ui/assets/js/lens.js),
 // hidden until a press: rendered with the group, because adding an element
 // to a page restyles all of it.
 func lensGlide() templ.Component {
@@ -1932,7 +1932,7 @@ func actionStatusRegion() templ.Component {
 }
 
 // pullRefresh is the spinner a pull at a page's top shows in the gap it
-// opens under the navigation row (ui/static/pullrefresh.js; style guide
+// opens under the navigation row (ui/assets/js/pullrefresh.js; style guide
 // §4.3, Pull to refresh): outside #page-body, so a redraw of the page
 // leaves it spinning. Hidden from assistive technology until a refresh is
 // under way, when it reads "Refreshing".
@@ -2288,7 +2288,7 @@ func addNewAttrs(tab cards.Tab, i int) templ.Attributes {
 }
 
 // confirmDialog is the one alert dialog every hx-confirm asks through
-// (ui/static/confirm.js, since 2026-11-04; the browser's window.confirm
+// (ui/assets/js/confirm.js, since 2026-11-04; the browser's window.confirm
 // before). Its text is the request's question. Since 2026-11-17 the
 // element asking may name the title, the action's word and its tone
 // (data-confirm-title, data-confirm-action, data-confirm-variant

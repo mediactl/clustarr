@@ -683,7 +683,7 @@ func guideNoneTitle(p GuidePage) string {
 // designer's ruling R4-content-B3): no panel and no hours strip, the
 // vendored Empty in their place with Add New's words, centred, and under
 // a search's a gray Clear Search capsule that empties the field and asks
-// again, the provider and group kept (ui/static/guide.js). A group alone
+// again, the provider and group kept (ui/assets/js/guide.js). A group alone
 // has its pop-up right above, so it gets no button.
 func guideNone(p GuidePage) templ.Component {
 	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {

@@ -178,7 +178,7 @@ func readOnlyControls(controls []forms.Control) []forms.Control {
 // every other open. A section, a field or one option of a
 // choice with a When renders data-show-when (data-option-when for an
 // option), a row list its rows and a template, a Secret entry a password
-// input that is never filled in: ui/static/settings.js does the showing,
+// input that is never filled in: ui/assets/js/settings.js does the showing,
 // adding, removing and confirming, checks the form at submit and marks
 // every refused field one way (style guide §5.3), opening a closed section
 // that holds the first. A choice of more than PickerOver options is a
@@ -242,7 +242,7 @@ func SettingsDialog(p FormPage) templ.Component {
 
 // SettingsDialogForm is the form itself, and all a rejected save answers:
 // the form replaces itself inside the open dialog, its values the
-// person's, the reason first. It is novalidate: ui/static/settings.js
+// person's, the reason first. It is novalidate: ui/assets/js/settings.js
 // checks it at submit and marks every refused field one way, in place of
 // the browser's bubble (style guide §5.3, R1-settings-6).
 func SettingsDialogForm(p FormPage) templ.Component {

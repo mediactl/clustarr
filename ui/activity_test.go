@@ -147,10 +147,10 @@ func TestActivityTabAndPageAreTheURLs(t *testing.T) {
 	pending = body[strings.Index(body, `data-list="markers-pending"`):strings.Index(body, `data-list="markers-found"`)]
 	requireTag(t, pending, `data-dashboard-page-list="markers-pending"`, `data-dashboard-page="1"`)
 
-	js := get(t, srv, "/static/dashboard.js")
-	require.Equal(t, http.StatusOK, js.Code)
-	require.Contains(t, js.Body.String(), `url.searchParams.set("tab", value)`)
-	require.Contains(t, js.Body.String(), "history.replaceState")
+	requireLoaded(t, body, "dashboard.js")
+	js := servedBundle(t, srv)
+	require.Contains(t, js, `.searchParams.set("tab",`)
+	require.Contains(t, js, "history.replaceState")
 }
 
 // TestActivityRowsAreOneRowWithAnInfoPopover (owner, 2026-11-27: "similar to
@@ -175,9 +175,10 @@ func TestActivityRowsAreOneRowWithAnInfoPopover(t *testing.T) {
 	// The poll waits while a row's menu or popover is open, and a redraw
 	// takes the old rows' away first.
 	requireTag(t, body, `id="activity-poller"`, `activityFloatOpen()`)
-	js := get(t, srv, "/static/dashboard.js")
-	require.Contains(t, js.Body.String(), "window.activityFloatOpen")
-	require.Contains(t, js.Body.String(), "htmx:oobBeforeSwap")
+	requireLoaded(t, body, "dashboard.js")
+	js := servedBundle(t, srv)
+	require.Contains(t, js, "window.activityFloatOpen")
+	require.Contains(t, js, "htmx:oobBeforeSwap")
 }
 
 // TestActivityListIsTheShownPanelOutOfBandOnItsPage: the poller's answer is
@@ -232,9 +233,12 @@ func TestAnUnknownActivitySectionIsNotFound(t *testing.T) {
 // portal removal, and one poll follows the last float's close.
 func TestActivityPollAnswerNeverClosesAnOpenFloat(t *testing.T) {
 	srv := activityServer(t)
-	requireTag(t, getPage(t, srv, "/activity/downloads"), `id="activity-poller"`, `data-list-poller`)
+	page := getPage(t, srv, "/activity/downloads")
+	requireTag(t, page, `id="activity-poller"`, `data-list-poller`)
 
-	js := get(t, srv, "/static/dashboard.js").Body.String()
+	// Its code is read as it is written; the page runs it from the bundle.
+	requireLoaded(t, page, "dashboard.js")
+	js := scriptSource(t, "dashboard.js")
 	drop := upTo(t, from(t, js, `document.addEventListener("htmx:beforeSwap"`), "\n  });\n")
 	require.Contains(t, drop, `elt.matches("[data-list-poller]")`, "any list poller, any trigger")
 	require.Contains(t, drop, "floatOpen()")

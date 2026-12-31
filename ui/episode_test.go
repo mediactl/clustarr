@@ -151,7 +151,7 @@ func getPath(t *testing.T, srv *ui.Server, path string, htmx bool) *httptest.Res
 
 // TestABoostedLinkGetsThePage (owner, 2026-12-08: hx-boost for the whole
 // ui): a URL that answers htmx a fragment and a navigation the page answers
-// a boosted link the page, whose #page-body ui/static/boost.js swaps in --
+// a boosted link the page, whose #page-body ui/assets/js/boost.js swaps in --
 // the fragment alone would leave the page body empty.
 func TestABoostedLinkGetsThePage(t *testing.T) {
 	srv, _ := episodeFixture(t)
@@ -299,10 +299,10 @@ func TestEpisodePageShowsWhatTheMoviePageShows(t *testing.T) {
 	// The episode's own TVDB page and its series' both show TVDB's logo,
 	// so the series' come after a "Series" caption, and their titles say
 	// whose page each opens.
-	require.Contains(t, page, `<img src="/static/providers/tvdb.svg" alt="TVDB"`)
+	require.Contains(t, page, `<img src="/static/images/shared/tvdb.svg" alt="TVDB"`)
 	series := section(t, page, `data-series-links`)
 	require.Contains(t, series, ">Series<")
-	require.Contains(t, series, `<img src="/static/providers/tvdb.svg" alt="TVDB (series)"`)
+	require.Contains(t, series, `<img src="/static/images/shared/tvdb.svg" alt="TVDB (series)"`)
 	require.Less(t, strings.Index(page, `alt="TVDB"`), strings.Index(page, `data-series-links`), "the episode's own link comes first")
 	require.Contains(t, page, "Cassian Andor searches for his sister.")
 	require.NotContains(t, page, "The series' overview.", "the series' overview is its own page's")

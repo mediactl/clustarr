@@ -30,35 +30,35 @@ import (
 	"github.com/mediactl/clustarr/pkg/version"
 )
 
-// staticFiles embeds what the pages are served out of ui/static, all of it
+// staticFiles embeds what the pages are served out of ui/assets, all of it
 // committed: the stylesheet and the script the Shell's head links, each
 // built and minified ahead of time by ui.go's go:generate lines (`make
 // assets`; no Node, no CDN, no client fetch to a server this binary is not
-// running) -- static/app.css from static/input.css by Tailwind, and
-// static/js/app.js from static/input.js by esbuild: htmx, its extensions and
+// running) -- assets/css/app.css from assets/css/input.css by Tailwind, and
+// assets/js/app.js from assets/js/input.js by esbuild: htmx, its extensions and
 // every script of the pages in one file -- beside shadcn-templ's component
-// bundle (static/js/shadcn-templ-<digest>.js, components.Scripts); the Open
+// bundle (assets/js/shadcn-templ-<digest>.js, components.Scripts); the Open
 // Sans face the Plex theme names (ui/theme/plex.json): the latin and
-// latin-ext variable woff2 subsets under static/fonts, self-hosted so a page
+// latin-ext variable woff2 subsets under assets/fonts, self-hosted so a page
 // never fetches its text face from a third party, with the OFL beside them;
-// the Clustarr mark (static/logo.svg, the sidebar brand) with its favicon
+// the Clustarr mark (assets/images/shared/logo.svg, the sidebar brand) with its favicon
 // and touch-icon rasters (favicon.svg, favicon-32.png,
 // apple-touch-icon.png), which ui/views/layout.templ links from every
-// page's head, and the installed app's icons (static/icons/*.png, rendered
-// from static/icons/*.svg by `make icons`; manifest.go names them); and the
+// page's head, and the installed app's icons (assets/images/icons/*.png, rendered
+// from assets/images/icons/*.svg by `make icons`; manifest.go names them); and the
 // provider logos an item page's IMDb, TMDB and TVDB links show
-// (static/providers/<provider>.svg, views.providerLinks). input.css,
-// input.js and the scripts under static/ that input.js imports are
+// (assets/images/shared/<provider>.svg, views.providerLinks). input.css,
+// input.js and the scripts under assets/js that input.js imports are
 // deliberately not embedded or served (2026-12-31): they are build-time
 // inputs, and a page that named one would run it beside the bundle's copy.
 // The service worker fetches every embedded file at install (sw.go), so a
 // file no page asks for is not embedded -- but the bundle's source map
-// (static/js/app.js.map, esbuild --sourcemap; owner, 2026-12-31: "Should
+// (assets/js/app.js.map, esbuild --sourcemap; owner, 2026-12-31: "Should
 // include Tree shaking, minification, and source maps"), which only a
 // browser's developer tools ask for, by the bundle's last line: it has no
 // digest, so no worker fetches it and it names no build (sourceMap).
 //
-//go:embed static/app.css static/js/*.js static/js/*.js.map static/fonts/*.woff2 static/providers/*.svg static/logo.svg static/favicon.svg static/favicon-32.png static/apple-touch-icon.png static/icons/*.png
+//go:embed assets/css/app.css assets/js/app.js assets/js/app.js.map assets/js/shadcn-templ-*.js assets/fonts/*.woff2 assets/images/icons/*.png assets/images/icons/favicon.svg assets/images/shared/*.svg
 var staticFiles embed.FS
 
 // The distroless image has no /etc/mime.types, so Go's table would serve a
@@ -96,7 +96,7 @@ const staticImmutable = "public, max-age=31536000, immutable"
 const staticMismatch = "no-cache"
 
 // staticDigests is each embedded static file's digest by its path under
-// /static/ ("app.css", "fonts/inter-latin.woff2"): the ?v= a page names it
+// /static/ ("css/app.css", "fonts/inter-latin.woff2"): the ?v= a page names it
 // with. staticBuild names this build to the browser: the digests and the
 // binary's version in one, so it changes when a script, the stylesheet or
 // the templates do. It is every response's Clustarr-Build header and the
@@ -105,9 +105,9 @@ const staticMismatch = "no-cache"
 var staticDigests, staticBuild = digestStatic()
 
 func digestStatic() (map[string]string, string) {
-	sub, err := fs.Sub(staticFiles, "static")
+	sub, err := fs.Sub(staticFiles, "assets")
 	if err != nil {
-		panic("ui: static/ not found in embedded FS: " + err.Error())
+		panic("ui: assets/ not found in embedded FS: " + err.Error())
 	}
 	digests := map[string]string{}
 	err = fs.WalkDir(sub, ".", func(path string, d fs.DirEntry, err error) error {
@@ -167,18 +167,18 @@ func buildID(digests map[string]string, binary string) string {
 	return hex.EncodeToString(h.Sum(nil)[:6])
 }
 
-// staticHandler serves ui/static's embedded contents at the paths
+// staticHandler serves ui/assets's embedded contents at the paths
 // ui/routes.go mounts it under (today, "/static/"): [staticImmutable] when
 // ?v= is this binary's digest of the file, [staticMismatch] when it is
 // another's, [staticCacheControl] on a bare path. It panics if staticFiles
-// does not contain a "static" directory, which can only happen if the
+// does not contain an "assets" directory, which can only happen if the
 // go:embed directive above and this function's fs.Sub call disagree about
 // that path -- a compile-time-checkable mistake, not a runtime condition a
 // caller could hit by making a request.
 func staticHandler() http.Handler {
-	sub, err := fs.Sub(staticFiles, "static")
+	sub, err := fs.Sub(staticFiles, "assets")
 	if err != nil {
-		panic("ui: static/ not found in embedded FS: " + err.Error())
+		panic("ui: assets/ not found in embedded FS: " + err.Error())
 	}
 	fileServer := http.FileServerFS(sub)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

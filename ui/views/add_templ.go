@@ -664,7 +664,7 @@ func searchAttrs(d AddPageData) templ.Attributes {
 		"hx-target":      "#add-results",
 		"hx-indicator":   "#add-searching",
 		// The page's history snapshot keeps what was typed beside the
-		// results it searched (ui/static/feedback.js; R1-add-flow-6).
+		// results it searched (ui/assets/js/feedback.js; R1-add-flow-6).
 		"data-history-value": true,
 	}
 	if v := searchVals(d); v != "" {
@@ -2659,7 +2659,7 @@ func addCheck(name, hitID, label string, on bool) templ.Component {
 
 // onlyValue preselects a root folder or profile only when there is exactly
 // one to choose; with several, a person picks deliberately, and
-// ui/static/settings.js's required-select check blocks an empty submit.
+// ui/assets/js/settings.js's required-select check blocks an empty submit.
 func onlyValue(opts []AddOption) string {
 	if len(opts) == 1 {
 		return opts[0].Value

@@ -1,5 +1,5 @@
 <p align="center">
-<img src="ui/static/logo.svg" width="120" alt="Clustarr">
+<img src="ui/assets/images/shared/logo.svg" width="120" alt="Clustarr">
 </p>
 <p align="center">
 <a href="https://mediactl.github.io/clustarr/"><img src="https://github.com/mediactl/clustarr/actions/workflows/docs.yml/badge.svg" alt="Docs"></a>

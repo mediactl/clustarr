@@ -62,7 +62,7 @@ func TestLiveStreamsMorphTheirRows(t *testing.T) {
 	require.Contains(t, scriptSource(t, "htmx-ext-preload.js"), `defineExtension('preload'`)
 
 	// The library's stream sends a manifest, not markup (2026-11-10):
-	// ui/static/library.js fetches the new and changed cards and morphs them
+	// ui/assets/js/library.js fetches the new and changed cards and morphs them
 	// in itself, so its rows are no swap target.
 	rows := tagWith(t, get("/library/movies").Body.String(), `id="library-rows"`)
 	require.Contains(t, rows, `hx-ext="sse"`)

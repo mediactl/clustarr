@@ -47,11 +47,11 @@ func TestAPhoneSheetDragsToDismiss(t *testing.T) {
 	require.Less(t, at+1, len(scripts), "a script follows modal.js: %v", scripts)
 	require.Equal(t, "sheetdrag.js", scripts[at+1], "sheetdrag.js runs right after modal.js: %v", scripts)
 
-	b, err := os.ReadFile("static/sheetdrag.js")
+	b, err := os.ReadFile("assets/js/sheetdrag.js")
 	require.NoError(t, err)
 	js := string(b)
 	require.True(t, strings.HasPrefix(js, "// Copyright 2026 The Clustarr Authors. GPL-3.0-or-later."), "the GPL header")
-	css, err := os.ReadFile("static/input.css")
+	css, err := os.ReadFile("assets/css/input.css")
 	require.NoError(t, err)
 	root := regexp.MustCompile(`(?s):root \{[^}]*--sheet-top:[^}]*\}`).FindString(string(css))
 	require.NotEmpty(t, root, "input.css's :root with --sheet-top")
@@ -62,7 +62,7 @@ func TestAPhoneSheetDragsToDismiss(t *testing.T) {
 	require.Contains(t, js, "getComputedStyle(el)", "the tokens are read from the sheet, inherited from :root, so they can be tuned")
 
 	// The one word every dismissal presses: modal.js's scrim's, letter for letter.
-	m, err := os.ReadFile("static/modal.js")
+	m, err := os.ReadFile("assets/js/modal.js")
 	require.NoError(t, err)
 	word := regexp.MustCompile(`var WORD = "([^"]+)";`).FindStringSubmatch(js)
 	require.Len(t, word, 2, "sheetdrag.js names the sheet's word")

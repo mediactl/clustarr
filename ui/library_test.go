@@ -390,7 +390,7 @@ func TestLibraryEventsStreamReflectsAStatusChangeBetweenTicks(t *testing.T) {
 	require.Equal(t, http.StatusOK, resp.StatusCode)
 
 	// Each frame is a manifest (2026-11-10): the card's fingerprint moves
-	// with its status, and ui/static/library.js fetches it anew.
+	// with its status, and ui/assets/js/library.js fetches it anew.
 	reader := bufio.NewReader(resp.Body)
 	fp := regexp.MustCompile(`(?m)^data: card-movie-default-arrival (\S+)$`)
 	first := fp.FindStringSubmatch(readSSEEvent(t, reader))
@@ -647,7 +647,7 @@ func cssSubject(sel string) string {
 // Chrome invalidates by a compound's first attribute, and [data-slot]
 // first restyled all 4,182 elements that carry one at each toggle.
 func TestSelectNeverRestylesTheRoot(t *testing.T) {
-	raw, err := os.ReadFile("static/input.css")
+	raw, err := os.ReadFile("assets/css/input.css")
 	require.NoError(t, err)
 	css := string(raw)
 	sels := cssSelectors(t, css)

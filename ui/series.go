@@ -44,7 +44,7 @@ import (
 // isHTMX reports whether htmx made the request for a part of a page, in
 // which case a route that also serves a full page serves the component
 // alone. A boosted link's request (hx-boost on the shell's <body>,
-// 2026-12-08, ui/static/boost.js) is a navigation: it gets the page a
+// 2026-12-08, ui/assets/js/boost.js) is a navigation: it gets the page a
 // browser's own would, and swaps its body in. So is htmx's history
 // restore (HX-History-Restore-Request, a Back whose snapshot htmx does not
 // hold): it puts the answer in place of the whole body, and a season's

@@ -99,7 +99,7 @@ func TestEveryItemImageStandsInASlot(t *testing.T) {
 		{audiobooks, []string{"/library/audiobooks"}},
 	}
 
-	css, err := os.ReadFile("static/input.css")
+	css, err := os.ReadFile("assets/css/input.css")
 	require.NoError(t, err)
 	stylesheet := string(css)
 

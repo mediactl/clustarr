@@ -21,6 +21,7 @@ import (
 	"bytes"
 	"context"
 	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
@@ -189,7 +190,7 @@ func TestASheetsTitleNeverEllipsises(t *testing.T) {
 
 func readStatic(t *testing.T, name string) string {
 	t.Helper()
-	b, err := os.ReadFile("../static/" + name)
+	b, err := os.ReadFile(filepath.Join("..", "assets", strings.TrimPrefix(filepath.Ext(name), "."), name))
 	require.NoError(t, err)
 	return string(b)
 }

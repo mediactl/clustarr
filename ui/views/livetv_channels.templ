@@ -309,7 +309,7 @@ templ LiveTVChannels(p ChannelsPage) {
 // Filter under 64rem and Add Channels under 48rem. Each is a views.Sheet,
 // so it takes the frame, the grabber, the bar, the scrim, the scroll lock,
 // the focus trap, Escape, Back and focus home from the dialog; its body is
-// empty here, and ui/static/livetv.js moves the page's one set of filter
+// empty here, and ui/assets/js/livetv.js moves the page's one set of filter
 // fields or the playlist pane into it while it is the surface, never a
 // second copy.
 templ channelsBottomSheets() {
@@ -501,7 +501,7 @@ func resetFiltersURL(f ChannelFilter) string {
 }
 
 // channelContextMenu is the rows' context menu (long-press, secondary
-// click; ui/static/livetv.js fills and places it): a row's actions in place
+// click; ui/assets/js/livetv.js fills and places it): a row's actions in place
 // of a "…" on every row.
 templ channelContextMenu() {
 	<div id="channel-context" data-context-menu role="menu" hidden>
@@ -669,7 +669,7 @@ func deleteQuestion(n int) string {
 
 templ channelsBulkForm() {
 	// The selection's form: the rows' checkboxes belong to it (form=), and
-	// the bulk sheet posts what it gathered (ui/static/livetv.js).
+	// the bulk sheet posts what it gathered (ui/assets/js/livetv.js).
 	<form id="channels-bulk" hidden></form>
 }
 
@@ -700,7 +700,7 @@ templ ChannelsTable(rows []ChannelRow, total int, f ChannelFilter, c ChannelCoun
 				@table.Row() {
 					// Every row the filter shows (2026-11-17; on the server
 					// since R3-content-B2, the rows not loaded among them):
-					// the shared tables' mark, which ui/static/livetv.js
+					// the shared tables' mark, which ui/assets/js/livetv.js
 					// drives, in the Active head over its label.
 					@table.Head(table.HeadProps{Class: "w-20", Attributes: templ.Attributes{"data-cell": "active", "data-active-cell": true}}) {
 						<span data-active-label>Active</span>
@@ -854,7 +854,7 @@ func hxVals(kv ...string) string {
 
 // ChannelRowView is one channel's row (2026-11-28, after Mail): the row
 // is the target, opening Edit Channel; its Active switch is its accessory;
-// its actions are its context menu (ui/static/livetv.js), never a "…".
+// its actions are its context menu (ui/assets/js/livetv.js), never a "…".
 templ ChannelRowView(r ChannelRow) {
 	@table.Row(table.RowProps{ID: "channel-" + r.Name, Attributes: templ.Attributes{
 		"data-channel":     r.Namespace + "/" + r.Name,

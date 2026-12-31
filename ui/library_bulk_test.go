@@ -442,7 +442,7 @@ func TestTheLibraryKeepsItsTouchSelectionAndLayoutHooks(t *testing.T) {
 	require.Contains(t, find, "if (carried) {", "a carried query sends no find")
 	require.Contains(t, find, `if (e.key !== "Escape" || (e.target.matches && e.target.matches("[data-find-input]"))) return;`, "Escape closes the results wherever the focus is")
 
-	css, err := os.ReadFile("static/input.css")
+	css, err := os.ReadFile("assets/css/input.css")
 	require.NoError(t, err)
 	theme := string(css)
 	require.Contains(t, from(t, theme, "@media (width < 40rem) {\n  [data-library-grid] {")[:200], "grid-template-columns: repeat(var(--library-cols, 3), minmax(0, 1fr));", "a phone's columns are the size's count")
@@ -536,7 +536,7 @@ func TestLibraryGridPressLayersLineAndIndex(t *testing.T) {
 	}
 	require.Contains(t, jump, "link.focus({ preventScroll: true })", "a keyboard jump puts focus on the card it landed on")
 
-	css, err := os.ReadFile("static/input.css")
+	css, err := os.ReadFile("assets/css/input.css")
 	require.NoError(t, err)
 	// The art stands above the card's link and takes no pointer, so the
 	// hover bar's buttons take their press (R4-grids-video-1).

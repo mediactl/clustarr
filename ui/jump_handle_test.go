@@ -32,7 +32,7 @@ import (
 // hidden, a library tab's index is the fast-scroll handle (owner,
 // 2026-12-08, after the Plex app on an iPhone; style guide §4.5.8). It
 // renders ahead of the grid on every tab that keeps a card: a fixed
-// track ui/static/jump.js places a knob along, the knob carrying the letter
+// track ui/assets/js/jump.js places a knob along, the knob carrying the letter
 // circle and the handle. The handle is a vertical slider a screen reader
 // can use (its name the tab's, its value the letter jump.js writes) and the
 // keyboard can reach once jump.js finds the grid long enough to show it:

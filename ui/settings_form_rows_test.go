@@ -189,7 +189,7 @@ func TestRowNoun(t *testing.T) {
 // column of groups; settings.js renumbers the headers and follows the title
 // field, and finds a header's Add's list by its name.
 func TestSettingsListStyleAndScript(t *testing.T) {
-	css := readStatic(t, "static/modal.css")
+	css := readStatic(t, "assets/css/modal.css")
 	for _, want := range []string{
 		"[data-settings-form] [data-row-group] {",
 		`[data-settings-form] > [data-slot="card"] [data-slot="card-content"][data-split-groups] {`,
@@ -202,7 +202,7 @@ func TestSettingsListStyleAndScript(t *testing.T) {
 	}
 	require.NotContains(t, css, "[data-rows-head] > [data-slot=\"field-content\"] { flex: 1 0 100%", "Add never takes a line of its own")
 	require.NotContains(t, css, "[data-row-group] > [data-row-remove]", "Remove is no row of its own under the fields")
-	js := readStatic(t, "static/settings.js")
+	js := readStatic(t, "assets/js/settings.js")
 	for _, want := range []string{
 		"data-row-number", "data-row-title-field", "data-row-noun", "getAttribute('data-add-row')",
 		"[data-row-head] > [data-row-title]", "after.focus({ preventScroll: true })",

@@ -241,7 +241,7 @@ templ LiveTVGuide(p GuidePage) {
 			// (R4-livetv-1): no spelling, no autocorrect, no capitals.
 			@input.Input(input.Props{ID: "guide-q", Type: "search", Name: "q", Value: p.Q, Placeholder: "Channel or number", Class: "h-8 w-48", Attributes: templ.Attributes{"aria-label": "Search", "spellcheck": "false", "autocorrect": "off", "autocapitalize": "off"}})
 			// Back to what is on now, wherever the guide was scrolled
-			// (ui/static/guide.js); aria-disabled while there is no guide
+			// (ui/assets/js/guide.js); aria-disabled while there is no guide
 			// to scroll, which guide.js keeps after a filter's swap.
 			@button.Button(button.Props{Type: button.TypeButton, Variant: button.VariantOutline, Size: button.SizeSm, Class: "ml-auto", Attributes: nowAttrs(p)}) {
 				@icon.Icon("clock")()
@@ -271,7 +271,7 @@ templ guideBody(p GuidePage) {
 		<div class="panel rounded-xl border border-border bg-card" data-guide data-from={ rfc3339(p.From) }>
 			@guideHours(p)
 			<div class="flex">
-				// The channel column's width is the theme's (ui/static/input.css,
+				// The channel column's width is the theme's (ui/assets/css/input.css,
 				// [data-guide-channels]): a phone's is the logo over the number.
 				// A slot a band: the first bands' heads come with the page, every
 				// other's with its first tile (guide.js); an empty slot draws
@@ -303,7 +303,7 @@ templ guideBody(p GuidePage) {
 						style={ fmt.Sprintf("width:%s;height:%s", px(GuideWindows*windowPx), canvasHeight(len(p.Rows))) }
 					>
 						// The now line; its time is a capsule in the hours' strip
-						// (ui/static/guide.js keeps both).
+						// (ui/assets/js/guide.js keeps both).
 						<div id="guide-now" class="pointer-events-none absolute top-0 z-20 w-0.5 bg-primary" style={ "height:" + canvasHeight(len(p.Rows)) }></div>
 						for b := range GuideBands(len(p.Rows)) {
 							if b < GuideFirstBands {
@@ -367,7 +367,7 @@ func guideNoneTitle(p GuidePage) string {
 // designer's ruling R4-content-B3): no panel and no hours strip, the
 // vendored Empty in their place with Add New's words, centred, and under
 // a search's a gray Clear Search capsule that empties the field and asks
-// again, the provider and group kept (ui/static/guide.js). A group alone
+// again, the provider and group kept (ui/assets/js/guide.js). A group alone
 // has its pop-up right above, so it gets no button.
 templ guideNone(p GuidePage) {
 	@empty.Empty(empty.Props{Class: "py-16", Attributes: templ.Attributes{"data-guide-none": true}}) {

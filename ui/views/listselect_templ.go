@@ -72,7 +72,7 @@ import (
 // selection mark (listMark); the page's trailing group holds Select (the
 // list-checks icon) beside its +, and select mode puts Select All, Edit and
 // Done in its place; on compact widths the count and Edit float at the
-// foot (listSelectBar). ui/static/listselect.js drives it: one selected
+// foot (listSelectBar). ui/assets/js/listselect.js drives it: one selected
 // opens that row's sheet, more the list's bulk sheet (ListSelect.BulkURL
 // with an item=namespace/name per row).
 

@@ -299,7 +299,7 @@ there and nowhere else and bans every status write everywhere, and the role
 guard holds `ui_role.yaml` to reads plus exactly `actions.Grants()`. The
 library, unmatched, import-lists and settings pages ride the one projection
 with no new ticker; Tailwind is a pinned standalone binary behind `make css`,
-with `ui/static/app.css` committed and htmx vendored.
+with `ui/assets/css/app.css` committed and htmx vendored.
 `TestBothUICommandsWireEveryUIOption` runs both ui commands and fails on any
 unset option — the text guard it replaced missed that `/library`, `/unmatched`
 and `/import-lists` rendered no rows in production. **G4-0** swept `api/` for

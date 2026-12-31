@@ -1,4 +1,4 @@
-// A page for ui/static/pullrefresh.js to run in (ui/pull_passive_test.go): enough of a document to
+// A page for ui/assets/js/pullrefresh.js to run in (ui/pull_passive_test.go): enough of a document to
 // start a touch on the page body at its top, with every listener the script adds recorded.
 var listeners = [];
 var prevented = 0;

@@ -1140,7 +1140,7 @@ func (s *Server) rejectAdd(w http.ResponseWriter, r *http.Request, k views.AddKi
 
 // addFormError answers a hit sheet's htmx post with the reason alone, which
 // lands in the sheet's error slot (#add-error-<id>) and is focused there
-// (ui/static/modal.js).
+// (ui/assets/js/modal.js).
 func addFormError(w http.ResponseWriter, r *http.Request, code, msg string) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(http.StatusOK)

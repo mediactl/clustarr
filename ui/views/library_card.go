@@ -71,7 +71,7 @@ func CardsOf(ns string, cs []*pb.LibraryCard) []Card {
 }
 
 // CardID names a library card: the stream's manifest lists cards by it,
-// ui/static/library.js finds, morphs, moves and drops them by it (a
+// ui/assets/js/library.js finds, morphs, moves and drops them by it (a
 // morphed card keeps its node -- its loaded poster, its hover state, its
 // tooltip), and an A-Z letter links to its first title's card by it.
 func CardID(kind mediakind.Kind, ns, name string) string {
@@ -104,7 +104,7 @@ func LibraryManifest(ns string, entries []*pb.LibraryManifestEntry, total int) s
 
 // LibraryPage is what a tab's page renders of its query: its leading cards
 // (LibraryFirstCards) and, when the view keeps more, the rest of them in
-// order as empty roots (Blanks), which ui/static/library.js fills as the
+// order as empty roots (Blanks), which ui/assets/js/library.js fills as the
 // reader approaches. Namespace names a card the stream adds (data-ns).
 type LibraryPage struct {
 	Namespace string

@@ -18,7 +18,7 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 // Package views holds the ui service's templ templates. Styling is Tailwind
 // utility classes, compiled ahead of time by the standalone tailwindcss CLI
-// (Makefile's `css` target, Phase G ruling R4) into ui/static/app.css, which
+// (Makefile's `css` target, Phase G ruling R4) into ui/assets/css/app.css, which
 // is committed and served by ui.staticHandler via go:embed -- there is no
 // CDN and no Node involved at request time or at build time.
 package views
@@ -63,7 +63,7 @@ type Chrome struct {
 	Next string
 	// HideScrollbar hides the document's native scrollbar (data-scrollbar
 	// on <html>, app.css): the library, where the A-Z strip is the only
-	// thing on the right edge, as in Sonarr. ui/static/jump.js keeps the
+	// thing on the right edge, as in Sonarr. ui/assets/js/jump.js keeps the
 	// attribute in step when htmx swaps the page body.
 	HideScrollbar bool
 	// Library is a library tab's page (#library-page). With the section
@@ -131,7 +131,7 @@ type navEntry struct {
 	Href  string
 	Icon  string
 	// NoPreload keeps a row from being fetched before it is pressed
-	// (ui/static/navcache.js): the Live TV pages take seconds to render and
+	// (ui/assets/js/navcache.js): the Live TV pages take seconds to render and
 	// weigh megabytes.
 	NoPreload bool
 	// Swap marks a section page's row (a library, Live TV or Activity
@@ -370,15 +370,15 @@ func (c Chrome) strip() []navEntry {
 
 // ShellOOB are the shell's live parts a page swap carries out of band, so
 // the lit row, the tab bar and the search follow it: the sidebar's rows and
-// its foot (Settings), the phone's tab bar and the search. ui/static/boost.js
+// its foot (Settings), the phone's tab bar and the search. ui/assets/js/boost.js
 // and library.js (KEPT_SHELL) name the same parts.
 const ShellOOB = "#app-nav,#app-nav-foot,#app-tabbar,#header-find"
 
 // navAttrs are a row's attributes. A row is a plain link, boosted like
-// every other (hx-boost on <body>, ui/static/boost.js): it swaps the page
+// every other (hx-boost on <body>, ui/assets/js/boost.js): it swaps the page
 // body, pushes its URL and carries the shell's live parts out of band, so
 // the lit row follows the swap, and its lens glides there from the row lit
-// before it (ui/static/lens.js). A section page's row is fetched ahead by
+// before it (ui/assets/js/lens.js). A section page's row is fetched ahead by
 // navcache.js unless NoPreload; pressed in the phone's sheet a row also
 // closes the sheet. Every row is marked so the shell can send the reader to
 // the top of the page it loads.
@@ -395,7 +395,7 @@ func navAttrs(e navEntry, current bool) templ.Attributes {
 
 // subNavAttrs swap the page body to href from a control that is no link (a
 // toggle group's button: Add New's kind switch), as a boosted link swaps it
-// (ui/static/boost.js), replacing any navigation still on the wire: the
+// (ui/assets/js/boost.js), replacing any navigation still on the wire: the
 // last press wins.
 func subNavAttrs(href string) templ.Attributes {
 	return templ.Attributes{
@@ -503,9 +503,9 @@ templ shellPage(c Chrome, f shellFacts) {
 			<meta name="color-scheme" content="dark"/>
 			<meta name="theme-color" content="#050507"/>
 			<title>{ c.Title } · Clustarr</title>
-			<link rel="icon" type="image/svg+xml" href="/static/favicon.svg"/>
-			<link rel="icon" type="image/png" sizes="32x32" href="/static/favicon-32.png"/>
-			<link rel="apple-touch-icon" sizes="180x180" href="/static/apple-touch-icon.png"/>
+			<link rel="icon" type="image/svg+xml" href="/static/images/icons/favicon.svg"/>
+			<link rel="icon" type="image/png" sizes="32x32" href="/static/images/icons/favicon-32.png"/>
+			<link rel="apple-touch-icon" sizes="180x180" href="/static/images/icons/apple-touch-icon.png"/>
 			// Installable (owner, 2026-12-01): the manifest (ui/manifest.go)
 			// and Safari's web-app tags. The status bar is drawn over the page,
 			// which keeps clear of it by env(safe-area-inset-top), and on an
@@ -526,7 +526,7 @@ templ shellPage(c Chrome, f shellFacts) {
 			// bytes (staticURL, 2026-12-02): the server answers such a URL
 			// immutable, and a deploy's page names new ones at once. Both are
 			// built and minified ahead of time (ui/ui.go).
-			<link rel="stylesheet" href={ templ.SafeURL(staticURL(ctx, "app.css")) }/>
+			<link rel="stylesheet" href={ templ.SafeURL(staticURL(ctx, "css/app.css")) }/>
 			<script src={ staticURL(ctx, appScript) } defer></script>
 			@components.Scripts()
 		</head>
@@ -540,7 +540,7 @@ templ shellPage(c Chrome, f shellFacts) {
 					@sidebar.Header(sidebar.HeaderProps{Class: "gap-3 px-3 pt-3 pb-1"}) {
 						<div class="flex h-8 items-center gap-2">
 							<a href="/" class="flex min-w-0 flex-1 items-center gap-2 px-1 text-headline text-label-1" data-brand>
-								<img src="/static/logo.svg" alt="Clustarr" width="22" height="22" class="size-5.5 shrink-0"/>
+								<img src="/static/images/shared/logo.svg" alt="Clustarr" width="22" height="22" class="size-5.5 shrink-0"/>
 								<span>Clustarr</span>
 							</a>
 							@sidebar.Trigger(sidebar.TriggerProps{Class: "max-md:hidden", Target: sidebarID, Attributes: templ.Attributes{"aria-label": "Hide the sidebar", "title": "Hide the sidebar", "data-sidebar-hide": true, "aria-controls": sidebarID}})
@@ -555,7 +555,7 @@ templ shellPage(c Chrome, f shellFacts) {
 						</div>
 						// The search lives here on a phone and a tablet; a wide shell
 						// moves this one element into the content's top row
-						// ([data-search-slot], ui/static/find.js) and keeps a
+						// ([data-search-slot], ui/assets/js/find.js) and keeps a
 						// Search row in its place (style guide §4.4).
 						<div data-header-find-home>
 							<div id="header-find">
@@ -770,7 +770,7 @@ templ sectionStrip(c Chrome) {
 	</nav>
 }
 
-// lensGlide is a navigation group's lens in flight (ui/static/lens.js),
+// lensGlide is a navigation group's lens in flight (ui/assets/js/lens.js),
 // hidden until a press: rendered with the group, because adding an element
 // to a page restyles all of it.
 templ lensGlide() {
@@ -819,7 +819,7 @@ templ actionStatusRegion() {
 }
 
 // pullRefresh is the spinner a pull at a page's top shows in the gap it
-// opens under the navigation row (ui/static/pullrefresh.js; style guide
+// opens under the navigation row (ui/assets/js/pullrefresh.js; style guide
 // §4.3, Pull to refresh): outside #page-body, so a redraw of the page
 // leaves it spinning. Hidden from assistive technology until a refresh is
 // under way, when it reads "Refreshing".
@@ -1035,7 +1035,7 @@ func addNewAttrs(tab cards.Tab, i int) templ.Attributes {
 }
 
 // confirmDialog is the one alert dialog every hx-confirm asks through
-// (ui/static/confirm.js, since 2026-11-04; the browser's window.confirm
+// (ui/assets/js/confirm.js, since 2026-11-04; the browser's window.confirm
 // before). Its text is the request's question. Since 2026-11-17 the
 // element asking may name the title, the action's word and its tone
 // (data-confirm-title, data-confirm-action, data-confirm-variant

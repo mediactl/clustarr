@@ -1,7 +1,7 @@
 // Copyright 2026 The Clustarr Authors. GPL-3.0-or-later.
 //
-// The page's one script: every script of ui/static in the order they run,
-// built into static/js/app.js by esbuild (ui/ui.go; `make assets`). The Shell
+// The page's one script: every script of ui/assets in the order they run,
+// built into assets/js/app.js by esbuild (ui/ui.go; `make assets`). The Shell
 // loads that file alone, deferred (ui/views/layout.templ), and the binary
 // holds no other script of these: a script changed here ships only once
 // the bundle is built again (TestTheBundleIsBuiltFromItsSources).

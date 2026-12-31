@@ -112,7 +112,7 @@ func TestAUsersRowIsOneTargetWithItsActionsInTheRowMenu(t *testing.T) {
 // the feature badges and the libraries' disclosure are not drawn and the
 // "…" is; a managed member starts where the owner does.
 func TestAPhonesUsersRowHidesTheButtonsTheMenuHolds(t *testing.T) {
-	css, err := os.ReadFile("static/input.css")
+	css, err := os.ReadFile("assets/css/input.css")
 	require.NoError(t, err)
 	sheet := string(css)
 	start := strings.Index(sheet, "[data-user-more],\n[data-user-share] {\n  display: none;")
@@ -158,12 +158,12 @@ func TestTheShellRefreshesInPlaceOnAPull(t *testing.T) {
 	assert.Greater(t, at("pullrefresh.js"), at("feedback.js"), "after the script whose #page-refresh it asks")
 	assert.Greater(t, at("pullrefresh.js"), at("sheetdrag.js"), "and after the sheets a pull never starts under")
 
-	css, err := os.ReadFile("static/input.css")
+	css, err := os.ReadFile("assets/css/input.css")
 	require.NoError(t, err)
 	assert.Regexp(t, regexp.MustCompile(`(?s)html,\s*body\s*\{[^}]*overscroll-behavior-y:\s*none;`), string(css), "the page itself never rubber-bands")
 	assert.Contains(t, string(css), "[data-pull-space] {")
 
-	js, err := os.ReadFile("static/pullrefresh.js")
+	js, err := os.ReadFile("assets/js/pullrefresh.js")
 	require.NoError(t, err)
 	script := string(js)
 	for _, want := range []string{

@@ -35,7 +35,7 @@ var (
 )
 
 // requireEveryCardOnThePage holds a library page to its contract with
-// ui/static/library.js: every card the view keeps has its root in the grid,
+// ui/assets/js/library.js: every card the view keeps has its root in the grid,
 // the first views.LibraryFirstCards rendered whole and the rest empty
 // (data-blank), each empty one with its id, ref, kind and fingerprint and
 // nothing else, so the page's height, the A-Z index, the count and Select

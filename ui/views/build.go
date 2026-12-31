@@ -50,7 +50,7 @@ func build(ctx context.Context) Build {
 	return b
 }
 
-// staticURL is the URL of the static file name ("app.css"): its path with
+// staticURL is the URL of the static file name ("css/app.css"): its path with
 // the digest of its bytes, or the bare path when the build names none.
 func staticURL(ctx context.Context, name string) string {
 	if d := build(ctx).Static[name]; d != "" {
@@ -60,8 +60,8 @@ func staticURL(ctx context.Context, name string) string {
 }
 
 // appScript is the page's one script under /static/: every script of
-// ui/static, htmx and its extensions first, built into one minified file by
-// esbuild from static/input.js, which holds their order and why (ui/ui.go;
+// ui/assets, htmx and its extensions first, built into one minified file by
+// esbuild from assets/js/input.js, which holds their order and why (ui/ui.go;
 // `make assets`). The Shell's head loads it deferred: it runs once the page
 // is parsed and before DOMContentLoaded, as the pages' own scripts always
 // did. htmx, its extensions and guide.js blocked the parse before

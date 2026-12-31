@@ -298,7 +298,7 @@ func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request) {
 
 // handleDashboardSummary answers the summary poller, each section card on
 // the tab, and each running list on the page, the poller says it shows
-// (tab-<section>, page-<list>, ui/static/dashboard.js).
+// (tab-<section>, page-<list>, ui/assets/js/dashboard.js).
 func (s *Server) handleDashboardSummary(w http.ResponseWriter, r *http.Request) {
 	v, err := s.dashboardSummary(r.Context(), r)
 	if err != nil {
@@ -318,7 +318,7 @@ func (s *Server) handleDashboardSummary(w http.ResponseWriter, r *http.Request) 
 
 // handleDashboardCharts answers the charts poller and the range picker,
 // each chart card on the tab the request says it shows
-// (tab-<section>-charts, ui/static/dashboard.js).
+// (tab-<section>-charts, ui/assets/js/dashboard.js).
 func (s *Server) handleDashboardCharts(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	rg := dashRangeNamed(r.URL.Query().Get("range"))
@@ -480,7 +480,7 @@ func (s *Server) dashboardFrame(rg dashRange, shape views.DashboardShape) views.
 	return v
 }
 
-// The cookie ui/static/dashboard.js keeps what it drew in, and the most a
+// The cookie ui/assets/js/dashboard.js keeps what it drew in, and the most a
 // height or width it names is taken to be.
 const (
 	dashShapeCookie = "clustarr_dash"

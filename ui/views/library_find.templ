@@ -37,7 +37,7 @@ import (
 // matching what was typed -- the tab's on a library page
 // (/library/{tab}/find), the whole library's anywhere else
 // (/library/find) -- and whose end addon, #library-find-count, the
-// response sets out of band to how many it lists. ui/static/find.js moves
+// response sets out of band to how many it lists. ui/assets/js/find.js moves
 // the highlight with the arrow keys, opens it with Enter and closes the
 // dropdown with Escape or a click elsewhere; the dropdown is position:
 // fixed, placed under the group by find.js.
@@ -75,7 +75,7 @@ templ headerFind(tab cards.Tab) {
 		// The search's scope (style guide §4.4, Apple Music's "Apple Music |
 		// Library"): Library finds what you have; Add New searches the
 		// kind's provider on its Add page. It shows on a wide shell while
-		// the field is focused or holds text (ui/static/find.js). It is one
+		// the field is focused or holds text (ui/assets/js/find.js). It is one
 		// tab stop, the checked radio's (a roving tabindex, 2026-12-13,
 		// R3-lens-input-5): the arrow keys move the focus and the choice
 		// with it, wrapping, as a radio group does.

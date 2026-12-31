@@ -191,7 +191,8 @@ func TestLiveTVBottomSurfacesAreSheets(t *testing.T) {
 		}
 	}
 
-	js := get(t, srv, "/static/livetv.js").Body.String()
+	requireLoaded(t, body, "livetv.js")
+	js := scriptSource(t, "livetv.js")
 	// Reset clears the fields in place. The sheet's history is modal.js's,
 	// as every sheet's (R4-overlay-B1): its changes take the sheet's own
 	// entry over and the address follows at the close, so livetv.js keeps
@@ -202,7 +203,7 @@ func TestLiveTVBottomSurfacesAreSheets(t *testing.T) {
 	for _, gone := range []string{"holdHistory", "settleURL", "filterClosed", "onSheetEntry", "setTimeout(after, 2000)", "data-picker-filter", `setAttribute("hx-history"`, `setAttribute("hx-push-url"`} {
 		assert.NotContains(t, js, gone, "the Filter sheet keeps no history code of its own")
 	}
-	css, err := os.ReadFile("static/input.css")
+	css, err := os.ReadFile("assets/css/input.css")
 	require.NoError(t, err)
 	for _, gone := range []string{"[data-filter-panel][data-closing]", "html[data-inspector-closing] [data-channels-inspector]", "[data-filter-panel-bar] [data-filter-done]", "[data-channel-sheet] [data-group-header]"} {
 		assert.NotContains(t, string(css), gone, "the Sheet supplies this frame now")

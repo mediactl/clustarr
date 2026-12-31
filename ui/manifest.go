@@ -88,9 +88,9 @@ var appManifest = webManifest{
 	BackgroundColor: canvasColor,
 	ThemeColor:      canvasColor,
 	Icons: []manifestIcon{
-		{Src: "/static/icons/icon-192.png", Sizes: "192x192", Type: "image/png", Purpose: "any"},
-		{Src: "/static/icons/icon-512.png", Sizes: "512x512", Type: "image/png", Purpose: "any"},
-		{Src: "/static/icons/icon-maskable-512.png", Sizes: "512x512", Type: "image/png", Purpose: "maskable"},
+		{Src: "/static/images/icons/icon-192.png", Sizes: "192x192", Type: "image/png", Purpose: "any"},
+		{Src: "/static/images/icons/icon-512.png", Sizes: "512x512", Type: "image/png", Purpose: "any"},
+		{Src: "/static/images/icons/icon-maskable-512.png", Sizes: "512x512", Type: "image/png", Purpose: "maskable"},
 	},
 	Shortcuts: []manifestShortcut{
 		{Name: "Movies", URL: "/library/movies"},

@@ -238,7 +238,7 @@ func toolbarSeparator() templ.Component {
 // its content, aligned to the trigger's end since the menus sit at the
 // row's right. disabled leaves the trigger aria-disabled, so the menu
 // never opens (an empty library tab's Filter and Sort), and marks it
-// data-empty-disabled for ui/static/library.js.
+// data-empty-disabled for ui/assets/js/library.js.
 func toolbarMenu(iconName, label string, disabled bool) templ.Component {
 	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
 		templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
