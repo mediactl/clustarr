@@ -428,17 +428,11 @@ func TestIndexerFailureBackoff(t *testing.T) {
 	defer cancel()
 	t0 := time.Now()
 
-	// An indexer whose caps NEVER probe, asserted first and deliberately: it
-	// documents why the escalation leg below does NOT use this personality.
-	// index computes escalation only where a failure is OBSERVED -- the RSS
-	// poll and the search fan-out (R6/R15) -- the reconciler seeds the RSS
-	// chain only for a healthy indexer, and the fan-out skips an indexer whose
-	// status.caps is nil. So an indexer that cannot answer t=caps is never
-	// polled and never queried, nothing calls RecordFailure, and its
-	// escalationLevel stays 0 forever. It is NotReady, loudly, and that is all
-	// it can ever be. (The D1-9 brief specified this personality for the
-	// ladder; the tree says otherwise, and this is the tree's answer written
-	// down.)
+	// An indexer whose caps never probe: NotReady, and without caps. The
+	// manager schedules its RSS polls as it does any other's (ADR-0019 §7.5),
+	// so past the startup grace it climbs the ladder too; the escalation leg
+	// below uses one that answers t=caps, since the search fan-out skips an
+	// indexer without them.
 	dead := newIndexer(ctx, t, "e2e-idx-dead", torznabstub.PathDown, 15*time.Minute, true)
 	var deadLive indexv1alpha1.Indexer
 	waitFor(t, ctx, indexerReadyTimeout, "Indexer "+dead.Name+" NotReady with no caps",
@@ -450,8 +444,6 @@ func TestIndexerFailureBackoff(t *testing.T) {
 			return deadLive.Status.Caps == nil &&
 				hasConditionFalse(deadLive.Status.Conditions, indexv1alpha1.IndexerConditionReady), nil
 		}, describeIndexer(client.ObjectKeyFromObject(dead)), describeTorznabRequests(t0))
-	require.Zero(t, deadLive.Status.EscalationLevel,
-		"an indexer that never probed caps is never polled or queried, so nothing can escalate it")
 	require.NotEmpty(t, torznabRequestsMatching(t, t0, torznabstub.PathDown, ""),
 		"no request reached %s: spec.generic.apiPath was not joined onto spec.baseURL", torznabstub.PathDown)
 

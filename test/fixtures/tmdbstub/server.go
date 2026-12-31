@@ -33,6 +33,7 @@ package tmdbstub
 
 import (
 	_ "embed"
+	"encoding/json"
 	"image"
 	"image/color"
 	"image/jpeg"
@@ -61,7 +62,7 @@ const ProbeMovieID = "603"
 // --recorded-dir at ../../testdata/metadata/tmdb instead).
 func NewHandler(recordedDir string, logger *slog.Logger) http.Handler {
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /movie/27205", serveFile(filepath.Join(recordedDir, "movie_27205.json"), logger))
+	mux.HandleFunc("GET /movie/27205", serveUntimed(filepath.Join(recordedDir, "movie_27205.json"), logger))
 	mux.HandleFunc("GET /find/tt1375666", serveFile(filepath.Join(recordedDir, "find_imdb_tt1375666.json"), logger))
 	// Any other IMDb id resolves to the recorded empty result, which is how
 	// the real API reports "no such id" -- pkg/metadata maps it to
@@ -130,6 +131,31 @@ func serveFile(path string, logger *slog.Logger) http.HandlerFunc {
 		}
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write(b)
+	}
+}
+
+// serveUntimed is serveFile with the film's runtime set to 0, which is how TMDB
+// says it is not known. The clip every download scenario imports runs seconds,
+// and the importer refuses an automatic grab that runs under 65% of the film's
+// runtime as a part of it (app/import/importplan); with none known it has
+// nothing to hold the clip to.
+func serveUntimed(path string, logger *slog.Logger) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		b, err := os.ReadFile(path)
+		var film map[string]json.RawMessage
+		if err == nil {
+			err = json.Unmarshal(b, &film)
+		}
+		if err == nil {
+			film["runtime"] = json.RawMessage("0")
+			b, err = json.Marshal(film)
+		}
+		if err != nil {
+			logger.ErrorContext(r.Context(), "tmdbstub: recorded fixture missing or not JSON", "path", path, "error", err)
+			http.Error(w, "fixture not found", http.StatusNotFound)
+			return
+		}
+		serveBytes(b)(w, r)
 	}
 }
 

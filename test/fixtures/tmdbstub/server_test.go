@@ -78,6 +78,9 @@ func TestTheStubsMoviesDecodeThroughTheRealClient(t *testing.T) {
 		assert.Equal(t, want.title, m.Title, id)
 		assert.Equal(t, want.year, m.Year, id)
 		assert.Equal(t, want.imdb, m.IDs[metadata.KeyIMDb], id)
+		if id == "27205" {
+			assert.Zero(t, m.Runtime, "the clip that is imported as it runs seconds")
+		}
 	}
 }
 

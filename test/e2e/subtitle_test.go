@@ -292,7 +292,7 @@ func readGestdownRequestsSince(t *testing.T, t0 time.Time) []gestdownstub.Entry 
 
 // ---------------------------------------------------------------------------
 // Scenario 13, main leg: a movie MediaFile through SubtitleRequest, a real
-// downloaded sidecar, the pipeline page's SubtitleDone stage, and the
+// downloaded sidecar, and the
 // item-liveness withdraw a profile-language removal drives.
 // ---------------------------------------------------------------------------
 
@@ -302,8 +302,7 @@ func readGestdownRequestsSince(t *testing.T, t0 time.Time) []gestdownstub.Entry 
 // wanted languages, both fetched from the mocked OpenSubtitles.com
 // provider; each sidecar lands next to the media file under
 // pkg/subtitles.SidecarName's own name and is listed in
-// MediaFile.status.sidecars; the UI's pipeline page shows the subtitle stage
-// by data-stage (D3 ruling R8); and removing one language from the profile
+// MediaFile.status.sidecars; and removing one language from the profile
 // withdraws exactly its item while the other survives (the sidecar stays on
 // disk and in status.sidecars, which lists the disk). F8.9 renames it
 // TestSubtitlesSidecarPipelineAndLanguageRemoval.
@@ -410,37 +409,6 @@ func TestSubtitleRequestSidecarPipelineAndLanguageRemoval(t *testing.T) {
 	}
 	require.Contains(t, names, filepath.Base(wantEnPath), "status.sidecars lists what is on disk")
 
-	t.Run("pipeline page shows the subtitle stage", func(t *testing.T) {
-		base, stop := portForwardService(ctx, t, "ui", uiServicePort)
-		defer stop()
-		pageClient := &http.Client{Timeout: 15 * time.Second}
-
-		// Title is recomputed fresh on every poll, from the same live read
-		// the assertion checks against -- ui_test.go's own
-		// TestUIPipelineAndDownloadsPages documents exactly why: it closes
-		// the race between "the title we expected" and whatever the
-		// metadata gateway had actually settled on TMDB tmdb-27205 by the
-		// time this runs.
-		waitFor(t, ctx, uiPageWaitTimeout, "GET /pipeline shows SubtitleDone for Movie "+movie.Name,
-			func(ctx context.Context) (bool, error) {
-				var live catalogv1alpha1.Movie
-				if err := k8sClient.Get(ctx, client.ObjectKeyFromObject(&movie), &live); err != nil {
-					//nolint:nilerr // keep polling
-					return false, nil
-				}
-				title := live.Name
-				if live.Status.Metadata != nil && live.Status.Metadata.Title != "" {
-					title = live.Status.Metadata.Title
-				}
-				body, status, err := httpGetString(ctx, pageClient, base+"/pipeline")
-				if err != nil || status != http.StatusOK {
-					//nolint:nilerr // keep polling; a port-forward hiccup is transient
-					return false, nil
-				}
-				return strings.Contains(body, `data-stage="SubtitleDone"`) && strings.Contains(body, title), nil
-			}, describeMovie(client.ObjectKeyFromObject(&movie)))
-	})
-
 	t.Run("removing a language from the profile withdraws exactly its item", func(t *testing.T) {
 		var live subtitlev1alpha1.SubtitleProfile
 		require.NoError(t, k8sClient.Get(ctx, client.ObjectKey{Name: profile.Name}, &live))
@@ -461,7 +429,7 @@ func TestSubtitleRequestSidecarPipelineAndLanguageRemoval(t *testing.T) {
 		var after catalogv1alpha1.MediaFile
 		require.NoError(t, k8sClient.Get(ctx, mfKey, &after))
 		require.Len(t, after.Status.Subtitles.Items, 1, "only the en item may remain")
-		require.Equal(t, catalogv1alpha1.SubtitleStateDownloaded, after.Status.Subtitles.Items[0].State,
+		require.True(t, itemDownloaded(&after.Status.Subtitles.Items[0]),
 			"withdrawing es must not disturb en's own downloaded state")
 		// The es sidecar is still on disk, and status.sidecars lists the
 		// disk (loop spec §2.7): withdrawing a language deletes no file.
@@ -472,7 +440,12 @@ func TestSubtitleRequestSidecarPipelineAndLanguageRemoval(t *testing.T) {
 // itemDownloaded reports whether it is present, downloaded and names its
 // sidecar file.
 func itemDownloaded(it *catalogv1alpha1.SubtitleItemStatus) bool {
-	return it != nil && it.State == catalogv1alpha1.SubtitleStateDownloaded && it.Name != ""
+	if it == nil || it.Name == "" {
+		return false
+	}
+	// Upgradable is a landed subtitle a better one may still replace, while
+	// the profile's lookback lasts.
+	return it.State == catalogv1alpha1.SubtitleStateDownloaded || it.State == catalogv1alpha1.SubtitleStateUpgradable
 }
 
 // ---------------------------------------------------------------------------
@@ -560,6 +533,9 @@ func TestSubtitleThrottleFallsThroughToGestdown(t *testing.T) {
 			Selector:        &metav1.LabelSelector{MatchLabels: map[string]string{catalogv1alpha1.LabelKind: string(commonv1.MediaKindEpisode)}},
 			Languages:       []subtitlev1alpha1.LanguageItem{{Key: "en", Language: "en"}},
 			MinScorePercent: subtitlev1alpha1.ScorePct{Movie: 10, Episode: 10},
+			// Named, so that a provider an earlier failed run left behind is
+			// never the one asked.
+			Providers: []string{osProvider.Name, gdProvider.Name},
 		},
 	}
 	require.NoError(t, k8sClient.Create(ctx, profile))

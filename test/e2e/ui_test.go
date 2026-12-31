@@ -30,7 +30,7 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 // views.Downloads/views.Pipeline directly the way ui/*_test.go's unit tests
 // do:
 //
-//  1. GET /pipeline returns 200 with a row for a Movie this test created;
+//  1. GET /library/movies returns 200 and names a Movie this test created;
 //     GET /downloads returns 200 with a row for a Download this test created.
 //  2. GET /events/downloads emits an SSE frame reflecting a non-empty
 //     status.phase for that Download -- gated behind the phase actually
@@ -112,7 +112,7 @@ const (
 	// through portForwardService.
 	uiServicePort = 8080
 
-	// uiPageWaitTimeout bounds each page-content poll (GET /pipeline, GET
+	// uiPageWaitTimeout bounds each page-content poll (GET /library/movies, GET
 	// /downloads). Both read straight from the informer-backed cache
 	// /readyz already gates on (Task D3-0), so this only needs to cover
 	// that cache's own watch latency plus a couple of this suite's
@@ -163,8 +163,9 @@ const uiOptionsG35Reason = "the row never appeared within %s: either G3-5 (\"eve
 	"or it has landed and something regressed. Skipping rather than failing on a gap this task's own " +
 	"file scope (ui/, cmd/clustarr/ are out of it) cannot fix."
 
-// TestUIPipelineAndDownloadsPages is scenario 14, narrowed to Task D3-5's
-// scope: the pipeline and downloads pages only.
+// TestUIPipelineAndDownloadsPages is scenario 14: a scanned movie is on the
+// library page (the pipeline page it was first written for is gone, owner,
+// 2026-11-10) and the ui wrote no status.
 func TestUIPipelineAndDownloadsPages(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), scenarioTimeout)
 	defer cancel()
@@ -194,39 +195,17 @@ func TestUIPipelineAndDownloadsPages(t *testing.T) {
 	base, _ := portForwardService(ctx, t, "ui", uiServicePort)
 	pageClient := &http.Client{Timeout: 15 * time.Second}
 
-	t.Run("pipeline page", func(t *testing.T) {
-		// pipeline.templ's row carries data-kind and data-stage (shared
-		// across every row of that kind/stage) but no per-row identifying
-		// data attribute the way downloads.templ's data-download does --
-		// confirmed against the committed ui/views/pipeline.templ, and out
-		// of D3-5's file list to change. The next best anchor, consistent
-		// with R8's spirit of not asserting on prose copy that could change
-		// independently of markup, is the row's title text as
-		// pkg/pipeline.Project itself derives it: the Movie's resolved
-		// metadata title once the gateway has settled it, or the object's
-		// own generated name (uniqueName's output, not a translatable
-		// string) before that. Recomputing it fresh on every poll, from the
-		// same live read the assertion checks against, closes the race
-		// between "the title we expected" and "the title the page actually
-		// had" instead of pinning one snapshot ahead of time.
-		waitFor(t, ctx, uiPageWaitTimeout, "GET /pipeline shows a row for Movie "+movie.Name,
+	t.Run("library page", func(t *testing.T) {
+		// The title is read again on every poll: the metadata gateway may
+		// settle it between the two reads.
+		waitFor(t, ctx, uiPageWaitTimeout, "GET /library/movies shows Movie "+movie.Name,
 			func(ctx context.Context) (bool, error) {
 				var live catalogv1alpha1.Movie
-				if err := k8sClient.Get(ctx, movieKey, &live); err != nil {
-					//nolint:nilerr // keep polling
-					return false, nil
+				if err := k8sClient.Get(ctx, movieKey, &live); err != nil || live.Status.Metadata == nil || live.Status.Metadata.Title == "" {
+					return false, nil //nolint:nilerr // keep polling
 				}
-				title := live.Name
-				if live.Status.Metadata != nil && live.Status.Metadata.Title != "" {
-					title = live.Status.Metadata.Title
-				}
-				body, status, err := httpGetString(ctx, pageClient, base+"/pipeline")
-				if err != nil || status != http.StatusOK {
-					//nolint:nilerr // keep polling; a port-forward hiccup is transient
-					return false, nil
-				}
-				return strings.Contains(body, `data-kind="`+string(commonv1.MediaKindMovie)+`"`) &&
-					strings.Contains(body, title), nil
+				body, status, err := httpGetString(ctx, pageClient, base+"/library/movies")
+				return err == nil && status == http.StatusOK && strings.Contains(body, live.Status.Metadata.Title), nil
 			}, describeMovie(movieKey))
 	})
 

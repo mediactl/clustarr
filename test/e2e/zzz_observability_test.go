@@ -41,7 +41,7 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 // actually been observed, so `clustarr_transcode_speed_ratio` in
 // particular will never appear at the manager's /metrics without a REAL
 // TranscodeJob having Succeeded first (transcode_test.go's own
-// TestTranscodeMediaFileThroughTranscodeJob and
+// TestTranscodeContainerChangeMovesTheFile and
 // TestDownloadScenario1TranscodeLeg both do this already). Naming this
 // file to sort after every letter any other scenario file's name starts
 // with ('c' through 'u') is what makes "after scenario 1" true without
@@ -192,30 +192,17 @@ func TestObservabilityMetricsNonZero(t *testing.T) {
 	// series and an engine goes with its DownloadClient, so the usenet
 	// scenario reads it while its engine stands (download_test.go).
 
-	// transcode fps: the catalogue names no literal "fps" series (checked
-	// against pkg/obs/metrics/domain.go directly, not assumed); this
-	// project's closest documented signal for encode throughput is
-	// clustarr_transcode_speed_ratio (docs/observability.md: "Below 1.0 on
-	// tier=gpu means the encode is slower than real time"), produced by
-	// the manager's remediation loop (app/remediation/transcode), of the
-	// runtime over the wall time, once a TranscodeJob Succeeds.
+	// transcode speed: the runtime over the wall time, once a dispatch
+	// succeeded, produced by the manager's remediation loop.
 	managerBody := fetchMetrics(ctx, t, "manager")
 	_, speedSeries := metricSum(managerBody, "clustarr_transcode_speed_ratio")
-	require.Greaterf(t, speedSeries, 0,
-		"clustarr_transcode_speed_ratio has no series in the manager's /metrics -- no TranscodeJob had "+
-			"Succeeded by this point (transcode_test.go's TestTranscodeMediaFileThroughTranscodeJob and "+
-			"TestDownloadScenario1TranscodeLeg both produce one)")
+	require.Positive(t, speedSeries, "clustarr_transcode_speed_ratio has no series in the manager's /metrics -- "+
+		"TestTranscodeContainerChangeMovesTheFile and TestDownloadScenario1TranscodeLeg both make one")
 
-	// queue pending: clustarr_work_queue_pending is a gauge every consumer
-	// reports on each poll, including 0 once caught up -- so "has a
-	// series" is the meaningful, always-true-once-any-worker-has-run
-	// assertion here, not "> 0" (a fully drained queue at scrape time is
-	// the SYSTEM WORKING, not a fixture gap).
-	importBody := fetchMetrics(ctx, t, "agent-import")
-	_, pendingSeries := metricSum(importBody, "clustarr_work_queue_pending")
-	require.Greaterf(t, pendingSeries, 0,
-		"clustarr_work_queue_pending has no series in agent-import's /metrics -- no consumer has "+
-			"polled at all, which points at the worker never having run rather than an empty queue")
+	// queue pending: the manager's leader sets clustarr_work_queue_pending
+	// for every durable, 0 once drained, so having a series is the check.
+	_, pendingSeries := metricSum(managerBody, "clustarr_work_queue_pending")
+	require.Positive(t, pendingSeries, "clustarr_work_queue_pending has no series in the manager's /metrics")
 
 	// indexer duration: clustarr_indexer_query_duration_seconds, recorded
 	// by every caps probe (app/indexer/controller/indexer) as well as every
@@ -248,14 +235,15 @@ func TestObservabilityReadinessFlipsWithNATS(t *testing.T) {
 		t.Fatalf("kubectl not on PATH: %v", err)
 	}
 
-	scale := func(replicas string) {
+	scale := func(ctx context.Context, replicas string) {
 		cmd := exec.CommandContext(ctx, "kubectl", "--context", KubeContext, "-n", Namespace,
 			"scale", "statefulset/nats", "--replicas="+replicas)
 		out, err := cmd.CombinedOutput()
 		require.NoErrorf(t, err, "kubectl scale statefulset/nats --replicas=%s: %s", replicas, out)
 	}
 	t.Cleanup(func() {
-		scale("1")
+		// Never ctx: it is cancelled by now, and NATS would stay at zero.
+		scale(context.Background(), "1")
 		waitReadyz(context.Background(), t, "agent-catalog", true, 3*time.Minute)
 	})
 
@@ -263,17 +251,18 @@ func TestObservabilityReadinessFlipsWithNATS(t *testing.T) {
 	require.Truef(t, before, "agent-catalog's /readyz must be 200 before this test scales NATS down, "+
 		"or a flip back to ready afterwards proves nothing")
 
-	scale("0")
+	scale(ctx, "0")
 	waitReadyz(ctx, t, "agent-catalog", false, 3*time.Minute)
 
-	scale("1")
+	scale(ctx, "1")
 	waitReadyz(ctx, t, "agent-catalog", true, 3*time.Minute)
 }
 
 // readyzStatus reports whether svcName's /readyz currently answers 200.
 func readyzStatus(ctx context.Context, t *testing.T, svcName string) bool {
 	t.Helper()
-	base, stop := portForwardService(ctx, t, svcName, probePort)
+	// The Deployment, not the Service: only the pod declares the health port.
+	base, stop := portForwardService(ctx, t, "deployment/"+svcName, probePort)
 	defer stop()
 	httpClient := &http.Client{Timeout: 10 * time.Second}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, base+"/readyz", nil)

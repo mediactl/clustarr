@@ -39,6 +39,7 @@ import (
 	"github.com/mediactl/clustarr/pkg/plexpush"
 	"github.com/mediactl/clustarr/pkg/recommend"
 	"github.com/mediactl/clustarr/pkg/recommend/list"
+	"github.com/mediactl/clustarr/pkg/recommend/merge"
 	"github.com/mediactl/clustarr/pkg/recommend/packet"
 	"github.com/mediactl/clustarr/pkg/recommend/signals"
 	plexstub "github.com/mediactl/clustarr/test/fixtures/plex/stub"
@@ -55,9 +56,6 @@ import (
 
 const (
 	engineListLimit = 10
-	// engineListHead is how many of the first places are the crowd's to fill:
-	// the tenth is kept for a film newer than the ratings.
-	engineListHead = engineListLimit - 1
 	// engineSettleWithin is from the signals saying a film was played to the
 	// picks having let it go. The settle asks no model.
 	engineSettleWithin = 30 * time.Second
@@ -246,10 +244,20 @@ func TestRecommendListOrdersACollectionWithNoModel(t *testing.T) {
 		head = append(head, id)
 	}
 	assert.Equal(t, head, ids(picks.Picks), "the picks are not the head of the list, in its order")
+	// The newer film has no public like, so the crowd cannot place it: what
+	// it is places it, and a list of taste keeps it among the first ten.
+	newerID := recommend.TitleID(recommend.KindMovie, newer)
+	at := slices.IndexFunc(rec.Entries[:engineListLimit], func(e merge.Entry) bool { return e.ID == newerID })
+	require.GreaterOrEqual(t, at, 0, "the newer film is not in the first ten: %+v", rec.Entries[:engineListLimit])
+	assert.True(t, rec.Entries[at].Newer)
+	assert.Zero(t, rec.Entries[at].Support, "it has no public like")
 	westerns := 0
-	for n, p := range picks.Picks[:engineListHead] {
-		assert.Contains(t, crowd, p.TmdbID, "place %d (%s) is not of the crowd's taste", n+1, p.Title)
+	for n, p := range picks.Picks[:engineListLimit] {
 		assert.NotContains(t, likes, p.TmdbID, "%s was played", p.Title)
+		if n == at {
+			continue
+		}
+		assert.Contains(t, crowd, p.TmdbID, "place %d (%s) is not of the crowd's taste", n+1, p.Title)
 		if assert.NotNil(t, p.Parts, "%s came from no list", p.Title) {
 			assert.Positive(t, p.Parts.Crowd, "%s is not placed by the crowd", p.Title)
 		}
@@ -258,11 +266,6 @@ func TestRecommendListOrdersACollectionWithNoModel(t *testing.T) {
 		}
 	}
 	assert.GreaterOrEqual(t, westerns, 3, "films unlike what they liked, which only the crowd puts there: %v", ids(picks.Picks))
-	kept := rec.Entries[engineListHead]
-	assert.Equal(t, recommend.TitleID(recommend.KindMovie, newer), kept.ID,
-		"the last place of the first ten is not the newer film's; the list: %+v", rec.Entries[:engineListLimit])
-	assert.True(t, kept.Newer)
-	assert.Zero(t, kept.Support, "it has no public like")
 	// A packet's turn may have asked and had no answer: its record says when
 	// it asked and holds no answer.
 	answer, _, err := packet.Read(ctx, s.lists, liker.Account, engineLibrary)

@@ -203,7 +203,7 @@ func TestCardigannIndexerLoginSearchFacadeAndProxy(t *testing.T) {
 	require.NotNil(t, liveIdx.Status.Caps)
 
 	t.Run("IndexerProxy on the HTTP path", func(t *testing.T) {
-		proxyBase, _ := portForwardService(ctx, t, fixtureHTTPProxyStubService, 8080)
+		proxyBase, _ := portForwardService(ctx, t, fixtureHTTPProxyStubService, 80)
 		httpClient := &http.Client{Timeout: 15 * time.Second}
 		body, status, err := httpGetString(ctx, httpClient, proxyBase+"/_proxied")
 		require.NoError(t, err)
@@ -227,7 +227,8 @@ func TestCardigannIndexerLoginSearchFacadeAndProxy(t *testing.T) {
 		httpClient := &http.Client{Timeout: 30 * time.Second}
 
 		searchURL := facadeBase + "/" + idx.Name + "/api?" + url.Values{
-			"t": {"search"}, "apikey": {apikey},
+			// A search with neither text nor an id asks no indexer.
+			"t": {"search"}, "q": {"Clustarr Fixture Cardigann"}, "apikey": {apikey},
 		}.Encode()
 		var releases []torznab.Release
 		waitFor(t, ctx, cardigannIndexerReadyTimeout, "facade search returns the fixture release", func(ctx context.Context) (bool, error) {
@@ -251,7 +252,12 @@ func TestCardigannIndexerLoginSearchFacadeAndProxy(t *testing.T) {
 
 		// The link is session-gated: fetched directly (no session cookie
 		// carried at all, since this is a fresh http.Client), it 401s.
-		_, directStatus, err := httpGetString(ctx, httpClient, rel.Link)
+		// The link names an in-cluster host, which only a port-forward
+		// reaches from here.
+		stubBase, _ := portForwardService(ctx, t, fixtureCardigannStubService, 80)
+		link, err := url.Parse(rel.Link)
+		require.NoError(t, err)
+		_, directStatus, err := httpGetString(ctx, httpClient, stubBase+link.RequestURI())
 		require.NoError(t, err)
 		require.Equal(t, http.StatusUnauthorized, directStatus, "cardigannstub's download route must refuse an unauthenticated fetch")
 

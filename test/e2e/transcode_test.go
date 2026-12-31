@@ -115,7 +115,6 @@ import (
 	"fmt"
 	"os"
 	"path"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -124,7 +123,6 @@ import (
 
 	"github.com/stretchr/testify/require"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
@@ -366,39 +364,6 @@ func findCondition(conds []metav1.Condition, condType string) *metav1.Condition 
 		}
 	}
 	return nil
-}
-
-// pipelineRowStageRe matches one pipeline row's data-kind, data-stage and
-// data-ref attributes, in the fixed order ui/views/pipeline.templ's
-// pipelineRow renders them, capturing data-stage's value. \s+ between
-// attributes tolerates however templ actually whitespaces the rendered
-// tag (a single space or a newline-indented one) -- the same tolerance
-// ui_test.go's sseDownloadsPhase regex already needs for the SSE-framed
-// version of this same markup.
-func pipelineRowStageRe(kind commonv1.MediaKind, ref types.NamespacedName) *regexp.Regexp {
-	return regexp.MustCompile(`data-kind="` + regexp.QuoteMeta(string(kind)) +
-		`"\s+data-stage="([^"]*)"\s+data-ref="` + regexp.QuoteMeta(ref.String()) + `"`)
-}
-
-// pipelineRowStage extracts the data-stage value of the ONE pipeline row
-// identified by kind and ref from a GET /pipeline body.
-//
-// ui_test.go's own doc comment (written before commit 067594f) says
-// pipeline.templ carries no per-row identifying data attribute the way
-// downloads.templ's data-download does, "only data-kind and data-stage" --
-// true when it was written, no longer true: pipelineRow now also renders
-// data-ref={ e.Ref.String() } (a types.NamespacedName, "<namespace>/<name>"),
-// which is exactly the per-row key that file's own doc comment says the page
-// lacks. This scenario uses it instead of that file's whole-body
-// strings.Contains workaround, so an assertion about ONE row cannot be
-// satisfied by a different row of the same kind elsewhere on a page this
-// suite shares with every other scenario's Movies.
-func pipelineRowStage(body string, kind commonv1.MediaKind, ref types.NamespacedName) (stage string, ok bool) {
-	m := pipelineRowStageRe(kind, ref).FindStringSubmatch(body)
-	if m == nil {
-		return "", false
-	}
-	return m[1], true
 }
 
 // TestTranscodeContainerChangeMovesTheFile proves gap-fix ruling R-11: a
