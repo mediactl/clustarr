@@ -1577,6 +1577,10 @@ only when Discover refuses the token. On talos since revision 918, sha-fd52fcc,
 built from the branch `fix/plex-home-tokens` (sha-20ed892 and that fix alone,
 because main held work not ready for talos): the first sync after it read every
 member for both kinds with no 429.
+The import agent runs up to three replicas when downloads wait, and each
+watched on tokens of its own (429 again, 15:22Z): since revision 920,
+sha-f82c810 of the same branch, one watches at a time
+(`importlist.Worker.claimWatch`, a claim in `clustarr-importlist`).
 **Proven:** unit tests (seven faults each failing one), the worker's and the
 agent's envtest suites, and the built `Watch` against the real Plex: the owner
 and four managed members, one profile switch each, then 304s only. **Not
