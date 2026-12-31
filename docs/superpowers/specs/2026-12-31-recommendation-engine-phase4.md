@@ -94,7 +94,10 @@ its thousand leads while nobody watches anything. The places are taken from
 the ranking before the catalog's titles are dropped, a lead whose scaled crowd
 value is 0 is no want, and a person gets at most five new crowd wants in any
 seven days (call). The lookups stay 40 a person: series keep the places they
-have, and films share the rest, half to the crowd.
+have, and films share the rest, half to the crowd. Only a standing want of the
+crowd's is outside the five: a film that stood for the lists and comes to stand
+for the crowd is a new one. The count outlives the wants, so a person taken out
+of the lists and put back within the week gets no second five.
 
 The record (`wants.Record`) keeps its shape; a want gains `source`
 (`crowd` or `lists`) so the two can be counted, and its `nearest` are the

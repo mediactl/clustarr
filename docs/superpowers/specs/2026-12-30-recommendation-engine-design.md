@@ -1241,8 +1241,10 @@ exploring turn's check, and a refused one shows the engine's. A model that is
 down, slow or answers badly changes nothing but the floor. A collection with a
 prompt, or in a library with no crowd table, keeps the exploring turn. An
 error of `pkg/llm` holds the server's status and never its body. A later
-answer replaces the one before whole, so a dropped title can come back. Not
-run: any real model on the packet as shipped, and the kind scenario
+answer replaces the one before whole, so a dropped title can come back. An
+answer says until its lists are formed that they are not (`unformed`), so a
+delivery that failed between the two is finished by the next and not taken for
+done. Not run: any real model on the packet as shipped, and the kind scenario
 (`test/e2e/recommend_packet_test.go`).
 
 **Phase 2 as built (2026-12-31).** The settle task builds a person's
@@ -1261,7 +1263,12 @@ voted titles in every collection with no prompt. The rule after that,
 "the library has a crowd table", went live on 2026-12-31 and did the same
 to two of five people, who had liked nothing the public rated: `crowd` now
 says that the crowd speaks for a title of this person's list, and the turn
-keeps their collections until it does. So Series and Anime are
+keeps their collections until it does. Records of the rule before still stood,
+so `list.Orders` also reads an entry's own crowd part; and Top picks a list
+made that no list orders any longer are not kept, nor shown to the model as
+the shelf it has: the person's own turn chooses all of them again, and leaves
+them empty where nothing can be given a reason (`rebuildVersion` 6 has that
+turn come once). So Series and Anime are
 unchanged, `cards` included, until it is ruled that a list with no crowd
 is better than the turn it replaces; §13 asks it. Where the list orders, the picks
 are its head with their score and parts, a seed's panel is the titles
