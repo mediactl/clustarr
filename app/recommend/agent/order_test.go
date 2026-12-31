@@ -18,6 +18,7 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 package agent_test
 
 import (
+	"context"
 	"slices"
 	"strconv"
 	"testing"
@@ -30,8 +31,10 @@ import (
 	"github.com/mediactl/clustarr/app/recommend/agent"
 	"github.com/mediactl/clustarr/pkg/events"
 	"github.com/mediactl/clustarr/pkg/events/membus"
+	"github.com/mediactl/clustarr/pkg/llm"
 	"github.com/mediactl/clustarr/pkg/recommend"
 	"github.com/mediactl/clustarr/pkg/recommend/harness"
+	"github.com/mediactl/clustarr/pkg/recommend/list"
 	"github.com/mediactl/clustarr/pkg/recommend/rows"
 	rt "github.com/mediactl/clustarr/test/recommendtest"
 )
@@ -226,4 +229,194 @@ func TestASettleDoesNotWaitOnModelsAsLongAsItsAck(t *testing.T) {
 	began := time.Now()
 	require.Error(t, r.settler.Settle(t.Context(), settleTask(1, rt.Account)))
 	assert.Less(t, time.Since(began), 15*time.Second)
+}
+
+// chooses runs an update turn of the person's and returns Top picks after it.
+func (r settleRig) chooses(t *testing.T, task recommend.Settle) recommend.Picks {
+	t.Helper()
+	h := &harness.Harness{
+		Model: answers{}, ModelName: "qwen", Profiles: r.settler.Profiles, Memory: r.memory,
+		Signals: r.settler.Signals, Picks: r.picks, Lists: r.settler.Lists, Clock: r.settler.Clock.Now,
+	}
+	require.NoError(t, h.Run(t.Context(), recommend.Turn{Account: rt.Account, Kind: recommend.TurnUpdate, Collections: task.Collections}, false))
+	p, ok := r.read(t, "uid-top")
+	require.True(t, ok)
+	return p
+}
+
+func fromAList(p recommend.Pick) bool { return p.Parts != nil }
+
+// TestPicksAListMadeGiveWayToTheTurnsOnceNoListOrdersTheShelf: a person who
+// now likes nothing holds a full Top picks a list made. An update turn chooses
+// it again, though no place is open.
+func TestPicksAListMadeGiveWayToTheTurnsOnceNoListOrdersTheShelf(t *testing.T) {
+	for name, now := range map[string][]rt.Watch{
+		"dislikes alone":   disliked(),
+		"a thin history":   disliked()[:2],
+		"nothing to watch": nil,
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := settleNew(t, true, rt.Loved()...)
+			task := settleTask(6, rt.Account)
+			task.Collections[0].Limit = 3
+			require.NoError(t, r.settler.Settle(t.Context(), task))
+			before, _ := r.read(t, "uid-top")
+			require.Len(t, before.Picks, 3)
+			require.True(t, fromAList(before.Picks[0]))
+
+			r.settler.Profiles = settleProfiles{rt.Profile(true, nil, now...)}
+			require.NoError(t, r.settler.Settle(t.Context(), task))
+			after := r.chooses(t, task)
+			assert.False(t, slices.ContainsFunc(after.Picks, fromAList), "the list's picks are gone: %v", pickIDs(after.Picks))
+		})
+	}
+}
+
+// TestPicksAListMadeKeepTheirMarkWhileTheTurnHasChosenNone: the person watched
+// one of them and the model cannot be reached; the rest stand and a later
+// delivery still knows a list made them.
+func TestPicksAListMadeKeepTheirMarkWhileTheTurnHasChosenNone(t *testing.T) {
+	r := settleNew(t, true, rt.Loved()...)
+	task := settleTask(6, rt.Account)
+	require.NoError(t, r.settler.Settle(t.Context(), task))
+	before, _ := r.read(t, "uid-top")
+	watched := pickIDs(before.Picks)[0]
+
+	r.settler.Profiles = settleProfiles{rt.Profile(true, nil, disliked()...)}
+	require.NoError(t, r.settler.Settle(t.Context(), task))
+	r.settler.Profiles = settleProfiles{rt.Profile(true, nil, append(disliked(), rt.Watch{ID: watched, DaysAgo: 0.1, Rating: 2})...)}
+	h := &harness.Harness{
+		Model: unreachable{}, ModelName: "qwen", Profiles: r.settler.Profiles, Memory: r.memory,
+		Signals: r.settler.Signals, Picks: r.picks, Lists: r.settler.Lists, Clock: r.settler.Clock.Now,
+	}
+	require.Error(t, h.Run(t.Context(), recommend.Turn{Account: rt.Account, Kind: recommend.TurnUpdate, Collections: task.Collections}, false))
+	after, _ := r.read(t, "uid-top")
+	assert.Equal(t, pickIDs(before.Picks)[1:], pickIDs(after.Picks))
+	assert.True(t, fromAList(after.Picks[0]))
+}
+
+type unreachable struct{}
+
+func (unreachable) Chat(context.Context, llm.Chat) (llm.Answer, error) {
+	return llm.Answer{}, llm.ErrUnavailable
+}
+
+// TestTheRollsShelfIsTheTurnsWhicheverIsHandledFirst: the stored list is as the
+// build before wrote it, crowd and no title the crowd places, with the picks it
+// made. The turn and the settle may be handled in either order.
+func TestTheRollsShelfIsTheTurnsWhicheverIsHandledFirst(t *testing.T) {
+	for name, watched := range map[string][]rt.Watch{"nothing watched": nil, "two dislikes": disliked()[:2]} {
+		t.Run(name, func(t *testing.T) { rollsShelf(t, watched) })
+	}
+}
+
+func rollsShelf(t *testing.T, watched []rt.Watch) {
+	t.Helper()
+	ended := map[string][]string{}
+	for _, order := range []string{"turn first", "settle first"} {
+		t.Run(order, func(t *testing.T) {
+			r := settleNew(t, true, watched...)
+			task := settleTask(6, rt.Account)
+			task.Collections[0].Limit = 3
+			require.NoError(t, r.settler.Settle(t.Context(), task))
+			rec, ok := r.listOf(t)
+			require.True(t, ok)
+			rec.Crowd = true
+			require.NoError(t, list.Put(t.Context(), r.settler.Lists, rec))
+			old := rows.TopFromList(rows.Input{
+				Taste: rt.Profile(true, nil, rt.Loved()...), Declared: task.Collections[0], Managed: true, Now: rt.Now,
+			}, rec)
+			require.NotEmpty(t, old)
+			_, err := recommend.UpdatePicks(t.Context(), r.picks, "uid-top", func(p *recommend.Picks) error {
+				p.BuiltAt, p.Picks = rt.Now, old
+				return nil
+			})
+			require.NoError(t, err)
+
+			if order == "settle first" {
+				require.NoError(t, r.settler.Settle(t.Context(), task))
+			}
+			got := r.chooses(t, task)
+			if order == "turn first" {
+				require.NoError(t, r.settler.Settle(t.Context(), task))
+				got, _ = r.read(t, "uid-top")
+			}
+			assert.False(t, slices.ContainsFunc(got.Picks, fromAList), "%v", pickIDs(got.Picks))
+			ended[order] = pickIDs(got.Picks)
+		})
+	}
+	assert.Equal(t, ended["turn first"], ended["settle first"])
+}
+
+// swapped is the lists bucket in which the list task writes another list after
+// the first read of the person's.
+type swapped struct {
+	events.KV
+	reads int
+	write func()
+}
+
+func (k *swapped) Get(ctx context.Context, key string) (events.Entry, error) {
+	if key == list.Key(rt.Account, rt.Section) {
+		if k.reads++; k.reads == 2 {
+			k.write()
+		}
+	}
+	return k.KV.Get(ctx, key)
+}
+
+// TestATurnDropsAListThatStoppedOrderingWhileItRan: the model is then asked
+// nothing about the list it opened with.
+func TestATurnDropsAListThatStoppedOrderingWhileItRan(t *testing.T) {
+	r := settleNew(t, true, rt.Loved()...)
+	task := settleTask(1, rt.Account)
+	require.NoError(t, r.settler.Settle(t.Context(), task))
+	rec, ok := r.listOf(t)
+	require.True(t, ok)
+	lists := &swapped{KV: r.settler.Lists, write: func() {
+		rec.Crowd = false
+		require.NoError(t, list.Put(t.Context(), r.settler.Lists, rec))
+	}}
+	model := &packetModel{reply: `{"moves":[]}`}
+	h := &harness.Harness{
+		Model: model, ModelName: "qwen", Profiles: r.settler.Profiles, Memory: r.memory,
+		Signals: r.settler.Signals, Picks: r.picks, Lists: lists, Clock: r.settler.Clock.Now,
+	}
+	require.NoError(t, h.Run(t.Context(), recommend.Turn{Account: rt.Account, Kind: recommend.TurnUpdate, Collections: task.Collections}, false))
+	require.GreaterOrEqual(t, lists.reads, 2)
+	assert.Zero(t, model.packets())
+}
+
+// TestAnUpdateTurnIsNotHeldToAListsPicks: the list stops ordering a full shelf
+// and the model names a title that was not on it, which goes first.
+func TestAnUpdateTurnIsNotHeldToAListsPicks(t *testing.T) {
+	r := settleNew(t, true, rt.Loved()...)
+	task := settleTask(6, rt.Account)
+	task.Collections[0].Limit = 3
+	require.NoError(t, r.settler.Settle(t.Context(), task))
+	before, _ := r.read(t, "uid-top")
+	require.Len(t, before.Picks, 3)
+	rec, ok := r.listOf(t)
+	require.True(t, ok)
+	rec.Crowd = false
+	require.NoError(t, list.Put(t.Context(), r.settler.Lists, rec))
+
+	// Every film that may be named, so that one the shelf has not is first.
+	var want []string
+	for _, ti := range rt.Catalog() {
+		if ti.Kind == recommend.KindMovie && !slices.Contains(pickIDs(before.Picks), ti.ID) {
+			want = append(want, ti.ID)
+		}
+	}
+	h := &harness.Harness{
+		Model: answers{want}, ModelName: "qwen", Profiles: r.settler.Profiles, Memory: r.memory,
+		Signals: r.settler.Signals, Picks: r.picks, Lists: r.settler.Lists, Clock: r.settler.Clock.Now,
+	}
+	require.NoError(t, h.Run(t.Context(), recommend.Turn{Account: rt.Account, Kind: recommend.TurnUpdate, Collections: task.Collections}, false))
+	after, _ := r.read(t, "uid-top")
+	require.Len(t, after.Picks, 3)
+	for _, id := range pickIDs(after.Picks) {
+		assert.NotContains(t, pickIDs(before.Picks), id)
+	}
+	assert.False(t, slices.ContainsFunc(after.Picks, fromAList))
 }

@@ -95,6 +95,9 @@ func (c *Case) topClaim() []recommend.Pick {
 	if c.change.hasTop {
 		return c.picksOf(c.change.top)
 	}
+	if c.change.stale && !c.change.chose {
+		return c.standing
+	}
 	return c.picksOf(c.kept)
 }
 

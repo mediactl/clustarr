@@ -195,7 +195,16 @@ func (c *Case) ask(ctx context.Context, ask Ask) error {
 	}
 	allowed := c.allowed()
 	if len(allowed) == 0 {
-		return c.store(ctx)
+		if !c.change.stale || ask.Name != media.AskTop {
+			return c.store(ctx)
+		}
+		// Nothing may be chosen, which is an answer too: a list's picks do not
+		// stand for want of one.
+		changed, err := ask.Apply(c, json.RawMessage("{}"))
+		if err != nil {
+			return err
+		}
+		return c.store(ctx, changed...)
 	}
 	raw, err := c.commit(ctx, conn, sess, ask, allowed)
 	if err != nil {

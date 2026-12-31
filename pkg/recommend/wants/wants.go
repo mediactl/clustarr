@@ -375,13 +375,19 @@ func WorkCrowd(
 		touched[e.ID] = true
 	}
 	was := map[string]time.Time{}
-	// counted are the films that are not new: a standing want, and one the
-	// crowd put on the wants within the window.
+	// counted are the films that are not new: a standing crowd want, and one
+	// the crowd put on the wants within the window.
 	counted := map[string]bool{}
+	// listedBefore are the standing wants the crowd did not put there.
+	listedBefore := map[string]bool{}
 	if prev != nil {
 		for _, w := range prev.Wants {
 			was[w.ID] = w.At
-			counted[w.ID] = true
+			if w.Source == SourceCrowd {
+				counted[w.ID] = true
+			} else {
+				listedBefore[w.ID] = true
+			}
 		}
 		for _, a := range prev.CrowdNew {
 			if now.Sub(a.At) < NewCrowdWindow {
@@ -438,7 +444,7 @@ func WorkCrowd(
 			}
 			continue
 		}
-		if listed && found.Listed {
+		if listed && (found.Listed || listedBefore[ti.ID]) {
 			otherwise[ti.ID] = want(sc.Steadied, sc.Confidence, SourceLists, nearest(t, ti.ID, watched))
 		}
 		community := score.Community(ti.Rating, ti.Votes)
@@ -451,7 +457,7 @@ func WorkCrowd(
 			ti.Rating > 0 && ti.Votes >= MinVotes && community >= MinCommunity && steadied >= Floor
 		if !passes {
 			// The crowd may not: it is the lists' or nobody's.
-			if w, ok := otherwise[ti.ID]; ok {
+			if w, ok := otherwise[ti.ID]; ok && found.Listed {
 				out.Wants = append(out.Wants, w)
 			}
 			continue
@@ -611,6 +617,35 @@ func (s Store) Read(ctx context.Context, account int64) (Record, bool, error) {
 		return Record{}, false, fmt.Errorf("wants: the record of %d: %w", account, err)
 	}
 	return r, true, nil
+}
+
+// Retire takes away all of account's wants at now. The count of the crowd's
+// new films stands while any of it is inside NewCrowdWindow, in a record with
+// no want, so that a person who is wanted for again gets no second five in a
+// week. With none inside, the record is deleted.
+func (s Store) Retire(ctx context.Context, account int64, now time.Time) error {
+	recent := func(as []Admitted) []Admitted {
+		return slices.DeleteFunc(slices.Clone(as), func(a Admitted) bool { return now.Sub(a.At) >= NewCrowdWindow })
+	}
+	e, err := s.KV.Get(ctx, Key(account))
+	if errors.Is(err, events.ErrKeyNotFound) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("wants: the record of %d: %w", account, err)
+	}
+	var r Record
+	if json.Unmarshal(e.Value, &r) != nil || len(recent(r.CrowdNew)) == 0 {
+		return s.Delete(ctx, account)
+	}
+	_, _, err = s.Replace(ctx, account, func(prev *Record) Record {
+		out := Record{UpdatedAt: now.UTC(), TasteVersion: Version, Wants: []Want{}}
+		if prev != nil {
+			out.Username, out.CrowdNew = prev.Username, recent(prev.CrowdNew)
+		}
+		return out
+	})
+	return err
 }
 
 // Delete removes account's record; none is no error.

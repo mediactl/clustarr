@@ -44,6 +44,9 @@ type Answer struct {
 	Model  string    `json:"model,omitempty"`
 	// Titles are what the answer says, by title id.
 	Titles map[string]Change `json:"titles,omitempty"`
+	// Unformed says the list's picks have not been formed again since this
+	// answer was stored. A record without it was formed.
+	Unformed bool `json:"unformed,omitempty"`
 }
 
 // Key is an answer's key in list.Bucket: the list's key and ".answer". A

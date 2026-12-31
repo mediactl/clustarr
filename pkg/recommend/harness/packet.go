@@ -139,7 +139,11 @@ func (h *Harness) askPacket(ctx context.Context, p *profile.Profile, rec *list.R
 		return err
 	}
 	if answer.Digest == digest {
-		return nil
+		if !answer.Unformed {
+			return nil
+		}
+		// An earlier delivery stored this answer and its forming failed.
+		return h.formAnswer(ctx, answer, cols)
 	}
 	if left := packet.Floor - h.now().Sub(answer.Asked); left > 0 {
 		if wait {
@@ -187,6 +191,7 @@ func (h *Harness) askPacket(ctx context.Context, p *profile.Profile, rec *list.R
 		return packet.Put(ctx, h.Lists, answer)
 	}
 	answer.Digest, answer.Model, answer.Titles = digest, name, h.checkedReasons(p, cols[0], pk, pk.Changes(moves))
+	answer.Unformed = h.Form != nil
 	if err := packet.Put(ctx, h.Lists, answer); err != nil {
 		return err
 	}
@@ -204,10 +209,20 @@ func (h *Harness) askPacket(ctx context.Context, p *profile.Profile, rec *list.R
 		}
 	}
 	log.InfoContext(ctx, "recommend: a packet was answered", "moves", len(answer.Titles))
+	return h.formAnswer(ctx, answer, cols)
+}
+
+// formAnswer forms cols again under the stored answer and notes that it is
+// done.
+func (h *Harness) formAnswer(ctx context.Context, answer packet.Answer, cols []recommend.Declared) error {
 	if h.Form == nil {
 		return nil
 	}
-	return h.Form(ctx, rec.Account, cols)
+	if err := h.Form(ctx, answer.Account, cols); err != nil {
+		return err
+	}
+	answer.Unformed = false
+	return packet.Put(ctx, h.Lists, answer)
 }
 
 // checkedReasons holds each reason of a packet's answer to what the exploring

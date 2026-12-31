@@ -472,9 +472,16 @@ func TestNoTurnIsPublishedUntilTheCatalogIsWhole(t *testing.T) {
 }
 
 // A shelf chosen before rebuildVersion was raised is chosen again once: the
-// record of the build before carries the fingerprint of the declaration
-// alone.
+// record of an earlier build carries the fingerprint of the declaration alone,
+// or of the version before.
 func TestAShelfOfAnEarlierRebuildVersionIsBuiltAgainOnce(t *testing.T) {
+	for name, prefix := range map[string]string{"no version": "", "version 5": "v5\n"} {
+		t.Run(name, func(t *testing.T) { builtAgainOnce(t, prefix) })
+	}
+}
+
+func builtAgainOnce(t *testing.T, prefix string) {
+	t.Helper()
 	r := dueNew(t)
 	require.NoError(t, r.feed.Once(t.Context()))
 	require.NoError(t, r.due.Once(t.Context()))
@@ -489,7 +496,7 @@ func TestAShelfOfAnEarlierRebuildVersionIsBuiltAgainOnce(t *testing.T) {
 	require.NoError(t, json.Unmarshal(e.Value, &rec))
 	b, err := json.Marshal(turns[0].Collections)
 	require.NoError(t, err)
-	sum := sha256.Sum256(b)
+	sum := sha256.Sum256(append([]byte(prefix), b...))
 	require.NotEqual(t, hex.EncodeToString(sum[:8]), rec["spec"])
 	rec["spec"] = hex.EncodeToString(sum[:8])
 	b, err = json.Marshal(rec)

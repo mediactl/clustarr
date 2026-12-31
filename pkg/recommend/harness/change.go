@@ -64,8 +64,11 @@ type change struct {
 	// listed says the person has a list for the shelf's library: the list
 	// task alone orders the shelf, and the turn takes off the memory what
 	// was watched or ignored and adds its reasons (answers), nothing else.
-	listed  bool
-	answers map[string]answered
+	listed bool
+	// stale says a list made the standing Top picks and none orders the shelf,
+	// and chose that the turn has chosen Top picks of its own.
+	stale, chose bool
+	answers      map[string]answered
 	// named are the titles the answer's Top picks named: one it also passed
 	// over stays.
 	named map[string]bool
@@ -241,7 +244,7 @@ func (ch *change) apply(r *memory.Record, now time.Time) {
 		}
 	}
 	switch {
-	case ch.listed:
+	case ch.listed, ch.stale && !ch.chose:
 		// What the answer passed over leaves a listed shelf though no ask
 		// chose its Top picks; left in the record, it would be unpassed
 		// below.

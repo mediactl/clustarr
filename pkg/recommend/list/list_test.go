@@ -304,6 +304,10 @@ func TestAPersonTheCrowdSaysNothingForIsNotOrdered(t *testing.T) {
 			assert.NotEmpty(t, r.Entries)
 			assert.NotEmpty(t, r.Model)
 			assert.Equal(t, tc.want, list.Orders(recommend.Declared{}, r))
+			// As a build before 2026-12-31 wrote it: crowd for every list of
+			// a library with a crowd table.
+			r.Crowd = true
+			assert.Equal(t, tc.want, list.Orders(recommend.Declared{}, r))
 		})
 	}
 }

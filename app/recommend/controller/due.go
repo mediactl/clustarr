@@ -613,7 +613,11 @@ func (d *Due) collectionsOf(ctx context.Context, account int64) ([]recommend.Dec
 //	  person's collections are made only from what they touched or want,
 //	  and a title needs a reason in them, so every shelf is chosen again
 //	  once under the new rules.
-const rebuildVersion = 5
+//	6 (2026-12-31): a list no crowd places a title of orders no shelf, and
+//	  such a list had filled Top picks with the most voted films for people
+//	  with no liked film. They may watch nothing for weeks, so only a new
+//	  version has their own turn choose again now.
+const rebuildVersion = 6
 
 // fingerprint is what a rebuild is for: the collections as declared, and
 // rebuildVersion.

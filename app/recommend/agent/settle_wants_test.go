@@ -195,3 +195,36 @@ func TestWantsAreAlsoChosenFromWhatTheProviderListsBesideWhatTheyLove(t *testing
 	}
 	assert.ElementsMatch(t, lacked, got)
 }
+
+// TestTheWeeksCountStandsWhenAPersonIsNoLongerManaged: with no wants, so that
+// no list adds for them, and gone once the week is over.
+func TestTheWeeksCountStandsWhenAPersonIsNoLongerManaged(t *testing.T) {
+	s, store, lacked := wantsRig(t, true)
+	titles := s.Catalog.(catalogOf)
+	prof, err := s.Profiles.Load(t.Context(), rt.Account, rt.Now)
+	require.NoError(t, err)
+	found := map[string]wants.Crowd{lacked[0]: {ID: lacked[0], Value: 1, Evidence: 10}}
+	_, _, err = store.Replace(t.Context(), rt.Account, func(prev *wants.Record) wants.Record {
+		return wants.WorkCrowd(prof, rt.Record(true, titles, rt.Loved()...), titles, found, prev, rt.Now)
+	})
+	require.NoError(t, err)
+	first, _, err := store.Read(t.Context(), rt.Account)
+	require.NoError(t, err)
+	require.Len(t, first.CrowdNew, 1)
+
+	un, _, _ := wantsRig(t, false)
+	s.Profiles = un.Profiles
+	require.NoError(t, s.Settle(t.Context(), recommend.Settle{Account: rt.Account}))
+	rec, ok, err := store.Read(t.Context(), rt.Account)
+	require.NoError(t, err)
+	require.True(t, ok)
+	assert.Empty(t, rec.Wants)
+	require.Len(t, rec.CrowdNew, 1)
+	assert.Equal(t, lacked[0], rec.CrowdNew[0].ID)
+
+	s.Clock.(*clockwork.FakeClock).Advance(wants.NewCrowdWindow)
+	require.NoError(t, s.Settle(t.Context(), recommend.Settle{Account: rt.Account}))
+	_, ok, err = store.Read(t.Context(), rt.Account)
+	require.NoError(t, err)
+	assert.False(t, ok)
+}

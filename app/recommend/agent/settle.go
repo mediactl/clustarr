@@ -172,7 +172,7 @@ func (s *Settler) Settle(ctx context.Context, task recommend.Settle) error {
 	case s.keepsWants():
 		log.InfoContext(ctx, "recommend: no rows for a person who is not managed")
 		// Nor wants: a list that names them stops adding for them.
-		wantsErr = s.Wants.Delete(ctx, task.Account)
+		wantsErr = s.Wants.Retire(ctx, task.Account, now)
 	}
 	if len(want) == 0 {
 		return wantsErr

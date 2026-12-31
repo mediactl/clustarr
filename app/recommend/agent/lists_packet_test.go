@@ -20,6 +20,7 @@ package agent_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -373,4 +374,25 @@ func TestATitleTheNearOrFarAskPassedOverLeavesAListedShelf(t *testing.T) {
 	assert.True(t, mem.IsPassed(model.id))
 	require.NoError(t, r.settler.Settle(t.Context(), task))
 	assert.NotContains(t, held(), model.id, "after the next settle")
+}
+
+// TestAnAnswerWhoseFormingFailedIsFormedByTheNextDelivery: the model is asked
+// once, and the shelf does not wait for the next settle.
+func TestAnAnswerWhoseFormingFailedIsFormedByTheNextDelivery(t *testing.T) {
+	model := &packetModel{reply: `{"moves":[{"n":2,"nudge":"down2","reason":""}]}`}
+	_, h, task := packetHarness(t, model)
+	formed := 0
+	h.Form = func(context.Context, int64, []recommend.Declared) error {
+		if formed++; formed == 1 {
+			return errors.New("the bucket is away")
+		}
+		return nil
+	}
+	turn := recommend.Turn{Account: rt.Account, Kind: recommend.TurnUpdate, Packet: true, Collections: task.Collections}
+	require.Error(t, h.Run(t.Context(), turn, false))
+	require.NoError(t, h.Run(t.Context(), turn, false))
+	assert.Equal(t, 2, formed)
+	assert.Equal(t, 1, model.packets())
+	require.NoError(t, h.Run(t.Context(), turn, false))
+	assert.Equal(t, 2, formed, "formed once is formed")
 }

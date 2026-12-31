@@ -73,7 +73,7 @@ func (c *Case) runThin(ctx context.Context) error {
 		}
 		picks = append(picks, pk)
 	}
-	c.change.top, c.change.hasTop = picks, true
+	c.change.top, c.change.hasTop, c.change.chose = picks, true, true
 	c.change.notes, c.change.dropNotes = nil, true
 	var changed []string
 	for _, pk := range picks {

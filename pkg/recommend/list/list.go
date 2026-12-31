@@ -232,7 +232,13 @@ func Build(in Input) Record {
 // public rated has no crowd in a library that has one. There the model's turn
 // chooses and orders them, and the rows are formed by likeness (rows.Make).
 // The list task and the turn both ask it.
-func Orders(d recommend.Declared, l Record) bool { return !d.Prompted() && l.Crowd }
+//
+// Crowd alone is not enough: a record written before 2026-12-31 has it
+// wherever the library had a crowd table, so an entry must show the crowd too.
+func Orders(d recommend.Declared, l Record) bool {
+	return !d.Prompted() && l.Crowd &&
+		slices.ContainsFunc(l.Entries, func(e merge.Entry) bool { return e.Parts.Crowd > 0 })
+}
 
 // declares says a candidate matches one of the person's declared likes.
 func declares(p source.Person) bool {

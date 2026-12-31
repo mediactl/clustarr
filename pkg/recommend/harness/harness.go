@@ -235,6 +235,9 @@ type Case struct {
 	// claim the Top picks the list task wrote from it.
 	listed *list.Record
 	claim  []recommend.Pick
+	// standing is Top picks a list made and no list orders any longer, which
+	// the rows leave alone until the turn has chosen its own.
+	standing []recommend.Pick
 	// answer is the model's standing answer for the list, which the rows cut
 	// from it are formed under.
 	answer map[string]packet.Change
@@ -311,6 +314,18 @@ func (h *Harness) newCase(ctx context.Context, turn recommend.Turn, d recommend.
 	c.change.apply(&c.mem, now)
 	if err := c.readList(ctx); err != nil {
 		return nil, err
+	}
+	if c.listed == nil {
+		cur, err := c.current(ctx)
+		if err != nil {
+			return nil, err
+		}
+		if madeByList(cur.Picks) {
+			// Every place is open: none of the list's picks is kept or shown
+			// to the model as the shelf it has.
+			c.change.stale, c.standing, c.kept = true, cur.Picks, nil
+			delete(c.mem.Rows[d.UID], "top")
+		}
 	}
 	// The ledger is written again weekly, and on a rebuild (§7.2); between
 	// the model is shown the one it was.
@@ -439,7 +454,7 @@ func (c *Case) unanswered(ctx context.Context, cause error) error {
 	}
 	if len(cur.Picks) == 0 || c.now.Sub(cur.BuiltAt) >= TopUpAfter {
 		c.change.top = c.topUp()
-		c.change.hasTop, c.change.fallback = true, true
+		c.change.hasTop, c.change.chose, c.change.fallback = true, true, true
 		return c.store(ctx)
 	}
 	return c.store(ctx)

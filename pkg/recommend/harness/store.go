@@ -61,6 +61,8 @@ func (c *Case) current(ctx context.Context) (recommend.Picks, error) {
 // no list, and a shelf the list does not order (list.Orders) takes nothing
 // from it: the turn alone chooses and orders it.
 func (c *Case) readList(ctx context.Context) error {
+	// What an earlier read set goes: the list may order the shelf no longer.
+	c.listed, c.claim, c.answer, c.change.listed = nil, nil, nil, false
 	if c.h.Lists == nil || len(c.d.Accounts) != 1 || c.d.Prompted() {
 		return nil
 	}
@@ -82,6 +84,11 @@ func (c *Case) readList(ctx context.Context) error {
 	c.listed, c.claim, c.answer = &rec, cur.Picks, answer.Titles
 	c.change.listed = true
 	return nil
+}
+
+// madeByList says a list made these Top picks: only a list's pick has Parts.
+func madeByList(picks []recommend.Pick) bool {
+	return slices.ContainsFunc(picks, func(p recommend.Pick) bool { return p.Parts != nil })
 }
 
 // listStamp tells one writing of a person's list from the next.
@@ -221,7 +228,7 @@ func (c *Case) store(ctx context.Context, changed ...string) error {
 	}
 	// What the turn takes off a shelf the list orders.
 	var dropped map[string]bool
-	if c.listed != nil {
+	if c.listed != nil || c.change.stale {
 		dropped = c.change.dropped()
 	}
 	if !c.change.hasTop && fr == nil && !c.farSet() && len(dropped) == 0 {
@@ -266,6 +273,17 @@ func (c *Case) store(ctx context.Context, changed ...string) error {
 			if c.explain(p.Picks) {
 				p.Model, p.Inputs = c.modelName, pv+"/"+tv
 			}
+			standing = len(p.Picks)
+			return nil
+		}
+		if !c.change.chose && madeByList(p.Picks) {
+			// The turn has chosen no Top picks, so a list's stand, less what
+			// was watched. Writing them anew would lose the Parts that have a
+			// later turn choose again.
+			p.Picks = rows.Ranked(slices.DeleteFunc(p.Picks, func(pk recommend.Pick) bool {
+				_, ok := c.change.watched[recommend.TitleID(pk.Kind, pk.TmdbID)]
+				return ok
+			}))
 			standing = len(p.Picks)
 			return nil
 		}

@@ -91,7 +91,7 @@ func applyTop(c *Case, raw json.RawMessage) ([]string, error) {
 		picks = c.steady(picks)
 	}
 	c.applyCommon(a.commonAnswer, allowed)
-	c.change.top, c.change.hasTop = c.fill(picks), true
+	c.change.top, c.change.hasTop, c.change.chose = c.fill(picks), true, true
 	picks = c.change.top
 
 	// What changed, for the journal: each addition with where the model

@@ -425,3 +425,40 @@ func TestStandingWantsTakeTheCrowdsPlaces(t *testing.T) {
 	assert.Equal(t, "m101", got[0].ID, "first, so that the budget reaches them")
 	assert.Equal(t, places, wants.Standing(places, nil, nil))
 }
+
+// A film that stood as a list want and that the crowd now lifts is a new
+// download of the crowd's, so it takes one of the week's places or stays as it
+// was.
+func TestAStandingListWantTakesACrowdPlaceLikeAnyNewFilm(t *testing.T) {
+	rec := record(nil, ratings)
+	space := off("space", 42, func(t *recommend.Title) { t.Rating = 3.0 })
+	liked := off("space", 43, func(t *recommend.Title) { t.Rating = 6.6 })
+	for name, tc := range map[string]struct {
+		better int
+		listed bool
+		source string
+		count  int
+	}{
+		"places left":                       {0, true, wants.SourceCrowd, 1},
+		"the week full":                     {5, true, wants.SourceLists, 5},
+		"the week full, not among listings": {5, false, wants.SourceLists, 5},
+	} {
+		t.Run(name, func(t *testing.T) {
+			many, crowd := manyFilms(100, tc.better)
+			titles := append(append(world(), many...), space, liked)
+			taste := profile.Build(rec, titles, nil, now)
+			before := wants.Work(taste, rec, titles, nil, now)
+			require.Contains(t, ids(before), "m43")
+			crowd[liked.ID] = wants.Crowd{ID: liked.ID, Value: 1, Evidence: 10, Listed: tc.listed}
+
+			got := wants.WorkCrowd(taste, rec, titles, crowd, &before, now)
+			require.Contains(t, ids(got), "m43", "what stood on its own merits stands")
+			for _, w := range got.Wants {
+				if w.ID == "m43" {
+					assert.Equal(t, tc.source, w.Source)
+				}
+			}
+			assert.Len(t, got.CrowdNew, tc.count)
+		})
+	}
+}
