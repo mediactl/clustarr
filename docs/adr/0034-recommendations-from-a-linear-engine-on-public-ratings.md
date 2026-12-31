@@ -9,7 +9,12 @@ looks good - evaluate which is best for the stack - with the training, scoring, 
 recommended portions written in go. Train it on public rating data"). Amended the same
 day for four sketches the owner pasted ("We should use the movielens dataset and should
 adopt a setup similar to the following"; "We should also evaluate the following when
-designing the system"), each measured on the library first. Nothing is built. The owner
+designing the system"), each measured on the library first. Amended 2026-12-31 for two
+reviews by other models of the vector path, on the owner's "Capture all of these methods
+in the ADR docs for later - it's very possible we will use pgvector and dense
+embeddings": every method is measured and kept in
+`docs/superpowers/specs/2026-12-30-recommendation-engine-vectors.md`, and decision 11
+stands for films with what would turn each part on. Nothing is built. The owner
 has not yet read the decisions below; §13 of the design lists the ones that are theirs. Design record: `docs/superpowers/specs/2026-12-30-recommendation-engine-design.md`.
 
 ## Context
@@ -170,7 +175,15 @@ against .691 when every title has its row.
     designed and off. pgvector is not used: nothing reads a vector at list time, an
     agent cannot reach Postgres, and the library is 2,255 titles where the sketch is
     sized for 100,000 and more. The design's §6.4 holds the table as it would be and
-    what would call for it.
+    what would call for it. Every vector method the sketches and two later reviews put
+    forward (anchors and clusters in place of one taste vector, a damped rating, a gate,
+    dislikes taken off the query, a union by rank, a larger embedding model, a theme and
+    a people vector, tone descriptors written by the language model) is measured and
+    kept in the vector record with what turning it on takes. Beside the crowd none is
+    more than 0.007 from the crowd alone. The dense card's one measured gain is under a
+    vote count, 4 to 9% over the facts, which is every kind with no dataset; its other
+    uses are ones nothing else has (a rail or a search asked for in words, a person's
+    films speaking for series) and cannot be scored on public data.
 
 12. **What a person may be shown is decided where it is now.** The evidence gate, the
     share's libraries and ratings, `avoids` and the ruled-out titles filter the engine's
@@ -193,7 +206,8 @@ against .691 when every title has its row.
   Those titles are ordered by popularity with a little content, and so are series,
   anime, music and books until each has a dataset.
 - **Content tells the crowd almost nothing about a title it already knows** (within
-  0.004 at a tenth of the score). Its measured worth is where there is no crowd model.
+  0.004 at a tenth of the score). Its measured worth is where there is no crowd model,
+  and there a dense card is 4 to 9% ahead of the facts.
 - **No negative weight is kept**, so the engine can say which of a person's titles
   speak for a pick and no longer which speak against it.
 - **The licence is a decision for each operator.** Its grant is worded for research
@@ -248,6 +262,15 @@ against .691 when every title has its row.
   of every list; and at 2,255 titles pgvector's own default, an exact scan, needs no
   index. pgvector 0.8.7 is in the store's image, and the design keeps the table ready
   for a second reader of the vectors or a catalog past about 50,000 titles.
+- **The two reviews' ways of making vectors pay.** Anchors with max-pooling and
+  clusters scored under one taste vector, by 22% on a long history; a damped rating is
+  5% to vectors alone and 0.002 beside a vote count, and a gate nothing more; dislikes
+  taken off the query made every row worse; a union by weighted rank is level at a
+  tenth of the weight and 8% down at a half; vectors alone for a title with no row win
+  back a fifth to a half of the reach a vote count does; a larger embedding model, a theme and people
+  split and prose tone descriptors each scored at or under the plain card, and tone
+  tags kept beside it add 1 to 9% to vectors alone and nothing under a vote count or
+  beside the crowd. All are kept, with their numbers, in the vector record.
 - **Keep the model as chooser with a larger window.** It is the thing that is slow and
   does not grow.
 - **Train on the household's own plays.** Ten people cannot fill a co-occurrence matrix.

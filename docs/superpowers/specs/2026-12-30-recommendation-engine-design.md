@@ -23,6 +23,15 @@ was measured on the library before anything was taken from it. §2 holds the
 numbers, §5 and §6.2 what was taken, and §6.3 and §6.4 what was not and
 what would change that.
 
+Owner, on dense embeddings and pgvector being left off: "Capture all of
+these methods in the ADR docs for later - it's very possible we will use
+pgvector and dense embeddings", with two reviews by other models to weigh
+before that call. `2026-12-30-recommendation-engine-vectors.md` ("the
+vector record" below) is that capture: every vector method the sketches
+and the reviews put forward, each measured on the library, with what
+turning it on would take. §6.3, §6.4 and §13's item 10 carry its
+conclusions.
+
 The decision record is ADR-0034. This file is the design it points at. It
 changes the recommender (`2026-12-16-recommender-service-design.md`, called
 "the 12-16 design" below) and leaves the personal collections design
@@ -225,7 +234,8 @@ a share of content, both scaled.
 | The same, dense | .252 / .650 | .230 / .641 | .188 / .611 | .139 / .618 |
 | Public likes, 0.3 content | .219 / .642 | .206 / .635 | .174 / .608 | .138 / .619 |
 | The provider's votes alone | .184 / .526 | .161 / .511 | .121 / .475 | .091 / .487 |
-| The provider's votes, 0.15 content | .194 / .529 | .174 / .516 | .136 / .483 | .109 / .499 |
+| The provider's votes, 0.15 content (tokens) | .194 / .529 | .174 / .516 | .136 / .483 | .109 / .499 |
+| The same, dense | .201 / .536 | .183 / .524 | .149 / .493 | .119 / .516 |
 | The provider's votes, 0.3 content | .161 / .528 | .151 / .516 | .121 / .484 | .102 / .509 |
 | Content alone | .080 / .242 | .090 / .271 | .084 / .295 | .080 / .358 |
 
@@ -239,12 +249,16 @@ a share of content, both scaled.
 3. **On a title the crowd knows, content tells it nothing new.** At alpha
    0.9 the join is within 0.004 of the crowd alone at every length. At the
    sketch's 0.65 it is 8% down at three titles.
-4. **A dense card is no better than the catalog's own tokens.** Alone,
-   with the mean vector taken out, the two are within 0.01 nDCG and the
-   dense one reaches a tenth further at recall@100. Joined to the crowd or
-   to a prior they cannot be told apart. With the mean left in, the dense
-   one is worse on long histories (.057 against .080): every card carries
-   its template's words, so every vector shares a large common part.
+4. **A dense card is no better than the catalog's own tokens, except
+   under a vote count.** Alone, with the mean vector taken out, the two
+   are within 0.01 nDCG and the dense one reaches a tenth further at
+   recall@100. Joined to the crowd, or to the dataset's own like count,
+   they cannot be told apart. Joined to the provider's vote count, which
+   is the prior a kind with no dataset has, the dense card is 4% ahead at
+   three titles and 9% on a long history (.201 and .119 against .194 and
+   .109). With the mean left in, the dense one is worse on long histories
+   (.057 against .080): every card carries its template's words, so every
+   vector shares a large common part.
 5. **A title with no row is placed by how many people voted on it, not by
    what it is about.** Half the weighted prior wins back most of the reach
    the missing rows lost (recall@100 from .560 to .643, of .691) and costs
@@ -261,10 +275,12 @@ a share of content, both scaled.
 **What they do not say.** The provider's vote count is a weaker prior than
 the dataset's own like count on these people (.184 against .236), who are
 the dataset's own population; which one the household is nearer to is not
-known. The dense numbers are one model and one card. The sparse tokens
-stand in for the tree's own likeness measure (`pkg/recommend/likeness`),
-which reads the same facts and has not itself been scored. The split of a
-card into a theme vector and a people vector was not tried.
+known. The dense numbers here are one model and one card; the vector
+record has a second model, which scored the same, and the card split into
+a theme vector and a people vector, which scored under it. The sparse
+tokens stand in for the tree's own likeness measure
+(`pkg/recommend/likeness`), which reads the same facts and has not itself
+been scored.
 
 **What the dense vector cost.** 1,472 cards in 433 s on six CPU threads
 (0.29 s a card) with a 140 MB model. The tokens cost nothing.
@@ -662,8 +678,8 @@ evaluated:
   any cosine (measured: .057 to .081 on long histories). Every card
   carries the one document prefix its model asks for (`search_document: `
   for nomic-embed-text), since a title is only ever compared with a title.
-  The sketch's split into a theme vector and a people vector is not taken
-  until it is measured.
+  The sketch's split into a theme vector and a people vector is not
+  taken: it measured 6 to 18% under the one card (the vector record's §4).
 - **The model** is a `Model` on the model host
   (`2026-12-30-model-host-design.md`), on CPU, asleep unless cards wait.
   At 0.29 s a card a library's first pass is minutes and a new title is
@@ -673,11 +689,21 @@ evaluated:
   (3.4 MB at 2,200 titles of 768). The train task embeds the cards whose
   digest changed and writes a new object.
 
-It is off because it measured no better than `facts` (§2), costs a served
-model, and puts TMDB's overviews through one, which is the use §13's last
-item asks the owner about. What would turn it on: a kind whose facts are
-thin and whose descriptions are not (books), scored on that kind's
-dataset; or a search by description in the ui, which nothing here needs.
+It is off because beside the crowd it measured no better than `facts`
+(§2), costs a served model, and puts TMDB's overviews through one, which
+is the use §13's item 7 asks the owner about. What would turn it on:
+
+- a library whose kind has no dataset, where under a vote count the card
+  measured 4 to 9% over the facts on films (§2; the vector record's §10);
+- a rail or a search asked for in words, which only a dense vector
+  answers, or a person's films speaking for series (the vector record's
+  §11);
+- a kind whose facts are thin and whose descriptions are not (books).
+
+The vector record holds what else was tried on the card and did not pay:
+a larger embedding model, a theme and a people vector, tone descriptors
+written by the language model, a damped rating, and five ways of turning
+a person into vectors.
 
 ### 6.4 pgvector, evaluated
 
@@ -703,8 +729,9 @@ switched on before pgvector 1.0, which enables them by default, and
    and the manager is the store's only writer. With the vectors in a
    table, the manager would write every vector and run every person's
    query, and so stand in the path of every list.
-3. **The dense vector measured no better** than the facts the catalog
-   holds (§2), so the table would store something the score does not use.
+3. **Beside the crowd the dense vector measured no better** than the
+   facts the catalog holds (§2), so for films the table would store
+   something the score does not use.
 4. **The size is 2,255 titles on the server**, where the sketch is sized
    for 100,000 to 250,000. pgvector's default is an exact scan with
    perfect recall, and its documentation says a small table may be faster
@@ -712,6 +739,10 @@ switched on before pgvector 1.0, which enables them by default, and
    than asked, which is what the iterative scans are for.
 5. **It would be a new requirement** of every install's Postgres and of
    the test suites' embedded one.
+
+The vector record keeps the sketch whole (its §7.2), with the sketch's
+reasons, what pgvector's documentation says of each, and what changes on
+clustarr.
 
 **What would change that:** a second reader of the vectors that the
 manager's data service answers (a search by description in the ui), or a
@@ -914,7 +945,10 @@ do not beat the one before. Phases 0 and 1 change nothing a person sees.
 MovieLens is films. Series, anime, music and books get the engine of §5
 on the third line of its join, the provider's votes with 15% content,
 until a dataset is chosen for each. On films that line measured 5 to 20%
-over the votes alone (§2); it has no number on any other kind. The file's
+over the votes alone (§2); it has no number on any other kind. With the
+dense card as its content it measured 9 to 31% over the votes alone,
+which is 4 to 9% over the facts and the measured case for the `cards`
+encoder on these kinds (the vector record's §10). The file's
 first version names a title by TMDB id, which music and books do not
 have. Candidates I
 know of and have not verified for licence, shape or ids: ListenBrainz's
@@ -972,10 +1006,26 @@ TheTVDB.
 9. **The crowd is the walk and EASE, not EASE alone** as the sketch has
    it. EASE alone is 9% behind at three titles.
 10. **No pgvector, and no vector at all in the default build** (§6.3,
-    §6.4). The owner pasted both sketches; the dense vector measured no
-    better than the catalog's facts, and a table of them would put the
-    manager in the path of every list. The `cards` encoder and the table
-    are designed so that saying yes to either is a switch, not a redesign.
+    §6.4). The owner pasted both sketches, then two reviews by other
+    models of how to make vectors pay, and said it is very possible both
+    will be used. Every method in them is measured in the vector record.
+    None changes a film's list: beside the crowd the best is within 0.007
+    of the crowd alone, and anchors, clusters, dislikes taken off the
+    query, a gate on rating, a union by rank, a larger embedding model, a
+    theme and people split and prose tone descriptors from the language
+    model each measured at or under the plain card with one taste vector;
+    tone tags kept beside the card add 1 to 9% to vectors alone and
+    nothing under a vote count. What
+    a dense vector does have is 4 to 9% over the catalog's facts under a
+    vote count, which is every kind with no dataset, and three things
+    nothing else does: a rail asked for in words, a search by
+    description, and a person's films speaking for series. So the call
+    stands for films and is the owner's for the rest: no vector through
+    phase 3; the `cards` encoder, its vectors in a flat object, when one
+    of those three is wanted or phase 5 reaches a kind with no dataset;
+    pgvector when something outside the agent reads the vectors or the
+    catalog passes about 50,000 titles. Each is a switch, not a redesign;
+    the vector record's §14 lists what each takes.
 11. **Training is Go, not the sketch's Python exporter**, on the owner's
     earlier instruction.
 12. **Two places in the first twenty are kept for films newer than the
@@ -993,6 +1043,8 @@ TheTVDB.
 - Training time at the agent's CPU limit, and the loader under a swap.
 - An exact scan in pgvector at this size. It was reasoned from its
   documentation, not timed.
+- Any vector method on series, anime, music or books, across kinds, or
+  for a rail or a search asked for in words (the vector record's §15).
 - The bounded ask on real packets. It was timed once, on made-up titles
   (§2).
 - Trakt's related lists, Wikipedia's clickstream and the borrowed row of
