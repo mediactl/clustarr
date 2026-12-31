@@ -16,6 +16,24 @@ metadata:
     app.kubernetes.io/part-of: clustarr
     app.kubernetes.io/component: agent-recommend
 ---
+# /metrics, which test/e2e/recommend_models_test.go reads.
+apiVersion: v1
+kind: Service
+metadata:
+  name: agent-recommend
+  namespace: clustarr-system
+  labels:
+    app.kubernetes.io/name: clustarr
+    app.kubernetes.io/part-of: clustarr
+    app.kubernetes.io/component: agent-recommend
+spec:
+  selector:
+    app.kubernetes.io/component: agent-recommend
+  ports:
+    - name: metrics
+      port: 8443
+      targetPort: metrics
+---
 apiVersion: apps/v1
 kind: Deployment
 metadata:

@@ -5,6 +5,14 @@
 # on a cluster with cluster-plex). The token is the plex-token Secret's,
 # --plex-token-secret's default.
 #
+# --recommend-ratings-dataset with no --recommend-ratings-fetch: the rig
+# reaches no Internet, so the object test/e2e/recommend_models_test.go puts
+# with hack/recommend-ratings is what a training reads, and until it is there
+# a model is of content alone. --recommend-model-tick and
+# --recommend-model-floor: the due pass looks every 10 s and trains a library
+# again 30 s after it was last asked (24 h by default), so that scenario sees
+# a second version.
+#
 # --recommend-catalog-every: the catalog of candidates is rewritten every
 # ten minutes by default, and a scenario's movies are no candidates until
 # it is; 20 s keeps test/e2e/recommend_test.go inside its budget.
@@ -23,3 +31,12 @@
 - op: add
   path: /spec/template/spec/containers/0/args/-
   value: --recommend-catalog-every=20s
+- op: add
+  path: /spec/template/spec/containers/0/args/-
+  value: --recommend-ratings-dataset=movielens-32m
+- op: add
+  path: /spec/template/spec/containers/0/args/-
+  value: --recommend-model-tick=10s
+- op: add
+  path: /spec/template/spec/containers/0/args/-
+  value: --recommend-model-floor=30s
