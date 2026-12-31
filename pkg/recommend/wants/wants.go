@@ -17,8 +17,9 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 // Package wants is the titles the server lacks that a person would be
 // glad of (the recommender design, 2026-12-16, §10), worked out with no
-// model from their taste and kept for the ImportList whose source is
-// spec.recommended. One Record per plex.tv account in
+// language model from their taste, and for films from what public people's
+// likes resemble (pkg/recommend/linear/lead), and kept for the ImportList
+// whose source is spec.recommended. One Record per plex.tv account in
 // clustarr-recommend-wants, key the account as a decimal, written by the
 // recommend agent with compare-and-swap and read by the import agent.
 //
@@ -28,10 +29,12 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 package wants
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"math"
 	"slices"
 	"sort"
@@ -40,6 +43,7 @@ import (
 
 	"github.com/mediactl/clustarr/pkg/events"
 	"github.com/mediactl/clustarr/pkg/recommend"
+	"github.com/mediactl/clustarr/pkg/recommend/score"
 	"github.com/mediactl/clustarr/pkg/recommend/signals"
 	"github.com/mediactl/clustarr/pkg/recommend/topics"
 )
@@ -67,7 +71,37 @@ const (
 	MaxNearest = 3
 	// Version is raised when the way wants are worked out changes, so the
 	// record is written again for everyone though no signal changed.
-	Version = 2
+	Version = 3
+	// MaxNewCrowd is the most new films the crowd may put on a person's
+	// wants in any NewCrowdWindow. A want is downloaded with nobody
+	// watching; its film then leaves the leads, the next one moves up and the
+	// person is settled again, so without a count the crowd would walk down
+	// its whole file on no play at all.
+	MaxNewCrowd    = 5
+	NewCrowdWindow = 7 * 24 * time.Hour
+	// MinVotes is the fewest provider votes behind the rating of a film the
+	// crowd found: a film with no rating, or a handful of votes, reads as an
+	// average one (score.Community) and would pass MinCommunity unjudged.
+	MinVotes = 100
+	// MinCommunity is the least community rating, steadied by its votes, of a
+	// film the crowd found: what is wanted is downloaded, and a poor film
+	// costs more than a missing one (a call).
+	MinCommunity = 6.0
+	// MinEvidence is the fewest of a person's positives that speak for a film
+	// the crowd found: one shared title is a coincidence.
+	MinEvidence = 2
+	// evidenceHalf is the evidence at which a crowd want's confidence is one
+	// half (design section 5.6).
+	evidenceHalf = 3.0
+)
+
+// The sources of a want, Want.Source.
+const (
+	// SourceCrowd is a film the public's likes put forward.
+	SourceCrowd = "crowd"
+	// SourceLists is every other want: the catalog's own titles with no file
+	// and what the provider lists beside what the person is for.
+	SourceLists = "lists"
 )
 
 // Key is account's key in clustarr-recommend-wants.
@@ -87,8 +121,11 @@ type Want struct {
 	Score      float64 `json:"score"`
 	Confidence float64 `json:"confidence"`
 	// Nearest are up to MaxNearest TitleIDs of the watched titles it most
-	// resembles, the most alike first.
+	// resembles, the most alike first; for a crowd want, of those that carry
+	// it in the crowd, the largest share first.
 	Nearest []string `json:"nearest,omitempty"`
+	// Source is what found it, SourceCrowd or SourceLists.
+	Source string `json:"source,omitempty"`
 	// At is when the title was first wanted; a rewrite keeps it.
 	At time.Time `json:"at"`
 }
@@ -102,15 +139,26 @@ type Record struct {
 	UpdatedAt    time.Time `json:"updatedAt"`
 	TasteVersion int       `json:"tasteVersion"`
 	Wants        []Want    `json:"wants"`
+	// CrowdNew is the films the crowd put on the wants within NewCrowdWindow,
+	// at most MaxNewCrowd. It is kept after a want leaves the record, as a
+	// downloaded one does.
+	CrowdNew []Admitted `json:"crowdNew,omitempty"`
+}
+
+// Admitted is a film the crowd newly put on the wants, and when.
+type Admitted struct {
+	ID string    `json:"id"`
+	At time.Time `json:"at"`
 }
 
 // Same says two records say the same, whenever they were written.
 func Same(a, b Record) bool {
 	return a.Account == b.Account && a.Username == b.Username && a.TasteVersion == b.TasteVersion &&
+		slices.EqualFunc(a.CrowdNew, b.CrowdNew, func(x, y Admitted) bool { return x.ID == y.ID && x.At.Equal(y.At) }) &&
 		slices.EqualFunc(a.Wants, b.Wants, func(x, y Want) bool {
 			return x.At.Equal(y.At) && slices.Equal(x.Nearest, y.Nearest) &&
 				x.ID == y.ID && x.Kind == y.Kind && x.TmdbID == y.TmdbID && x.TvdbID == y.TvdbID &&
-				x.ImdbID == y.ImdbID && x.Title == y.Title && x.Year == y.Year &&
+				x.ImdbID == y.ImdbID && x.Title == y.Title && x.Year == y.Year && x.Source == y.Source &&
 				x.Score == y.Score && x.Confidence == y.Confidence
 		})
 }
@@ -200,21 +248,146 @@ func Leads(t recommend.Taste, limit int) []Lead {
 	return out
 }
 
+// Crowd is a film the catalog does not hold as the crowd sees it for one
+// person (pkg/recommend/linear/lead).
+type Crowd struct {
+	ID     string
+	TmdbID int64
+	// Value is the crowd's, scaled: the best lead 1, falling to 0.
+	Value float64
+	// Evidence is how many of the person's positives speak for it.
+	Evidence int
+	// Because are TitleIDs of the positives that carry it, the largest first.
+	Because []string
+	// Held says the catalog holds it or the person has touched it. It keeps
+	// its place among the crowd's and is not looked up, so that a film that
+	// arrives does not let the next one in.
+	Held bool
+	// Listed says the provider's lists put it forward too, so that the taste
+	// may want it on its own when the crowd's gates do not pass it.
+	Listed bool
+}
+
+// Rank is one ranking of the crowd's leads from each library's: a film of two
+// keeps the larger value, and on a tie the larger evidence. The best first.
+func Rank(libraries ...[]Crowd) []Crowd {
+	best := map[string]Crowd{}
+	for _, l := range libraries {
+		for _, c := range l {
+			had, ok := best[c.ID]
+			if !ok || c.Value > had.Value || (c.Value == had.Value && c.Evidence > had.Evidence) {
+				best[c.ID] = c
+			}
+		}
+	}
+	out := slices.Collect(maps.Values(best))
+	slices.SortFunc(out, func(a, b Crowd) int {
+		return cmp.Or(cmp.Compare(b.Value, a.Value), cmp.Compare(b.Evidence, a.Evidence), cmp.Compare(a.ID, b.ID))
+	})
+	return out
+}
+
+// Places says which titles outside the catalog are looked up, and in what
+// order, MaxLeads at most. lists are all of Leads(t, 0); crowd the person's
+// whole ranking of the crowd's leads (Rank), held films included.
+//
+// With no crowd lead it is the lists' first MaxLeads. With some, the series of
+// those keep their places and come first, and the places left are the films':
+// half for the crowd and half for the lists' films, which reach films newer
+// than the dataset, a half that is not filled going to the other. The crowd's
+// places are the top of its ranking as it stands: a held film there is dropped
+// afterwards and its place is not filled from further down. It answers the
+// lookups and the crowd leads among them, by id.
+func Places(crowd []Crowd, lists []Lead) ([]Lead, map[string]Crowd) {
+	today := lists[:min(len(lists), MaxLeads)]
+	if len(crowd) == 0 {
+		return today, nil
+	}
+	listed := map[string]bool{}
+	var out []Lead
+	for _, l := range today {
+		listed[l.ID] = true
+		if l.Kind != recommend.KindMovie {
+			out = append(out, l)
+		}
+	}
+	room := MaxLeads - len(out)
+	// films are the lists' that the first n of the crowd do not already take.
+	films := func(n int) []Lead {
+		taken := map[string]bool{}
+		for _, c := range crowd[:n] {
+			taken[c.ID] = true
+		}
+		var f []Lead
+		for _, l := range lists {
+			if l.Kind == recommend.KindMovie && !taken[l.ID] {
+				f = append(f, l)
+			}
+		}
+		return f
+	}
+	nc := min(len(crowd), room/2)
+	nl := min(len(films(nc)), room-nc)
+	nc = min(len(crowd), room-nl)
+	f := films(nc)
+	f = f[:min(len(f), room-nc)]
+	chosen := make(map[string]Crowd, nc)
+	// Turn about, so that a budget that ends early cuts both halves alike.
+	for i := range max(nc, len(f)) {
+		if i < nc && !crowd[i].Held {
+			c := crowd[i]
+			c.Listed = listed[c.ID]
+			chosen[c.ID] = c
+			out = append(out, Lead{ID: c.ID, Kind: recommend.KindMovie, TmdbID: c.TmdbID})
+		}
+		if i < len(f) {
+			out = append(out, f[i])
+		}
+	}
+	return out, chosen
+}
+
 // Work is the record for the person the taste is of: every title of titles
 // the server lacks that they have no entry for, are not ruled out of, may
 // play, and whose steadied score and confidence reach Floor and
 // MinConfidence. prev, the record as it stands (nil for none), keeps each
 // want's At. UpdatedAt is now.
 func Work(t recommend.Taste, rec signals.Record, titles []recommend.Title, prev *Record, now time.Time) Record {
+	return WorkCrowd(t, rec, titles, nil, prev, now)
+}
+
+// WorkCrowd is Work with the films among titles that the crowd found, by id.
+// Such a film is wanted only with a crowd value over 0, a community rating of
+// MinCommunity from MinVotes or more and the evidence of MinEvidence
+// positives; its score is the larger of the taste's and the crowd's, community
+// + score.Gain x value x confidence, with confidence evidence / (evidence +
+// 3). Likeness is not asked of it (MinConfidence, Taste.Reasoned): the crowd
+// finds what resembles nothing watched. Floor and everything that keeps a
+// title from the person stand. At most MaxNewCrowd of them are new to the
+// record in any NewCrowdWindow, the best first; one past that is wanted only
+// as the lists would want it.
+func WorkCrowd(
+	t recommend.Taste, rec signals.Record, titles []recommend.Title, crowd map[string]Crowd, prev *Record, now time.Time,
+) Record {
 	out := Record{Account: rec.Account, Username: rec.Username, UpdatedAt: now.UTC(), TasteVersion: Version, Wants: []Want{}}
 	touched := make(map[string]bool, len(rec.Entries))
 	for _, e := range rec.Entries {
 		touched[e.ID] = true
 	}
 	was := map[string]time.Time{}
+	// counted are the films that are not new: a standing want, and one the
+	// crowd put on the wants within the window.
+	counted := map[string]bool{}
 	if prev != nil {
 		for _, w := range prev.Wants {
 			was[w.ID] = w.At
+			counted[w.ID] = true
+		}
+		for _, a := range prev.CrowdNew {
+			if now.Sub(a.At) < NewCrowdWindow {
+				out.CrowdNew = append(out.CrowdNew, a)
+				counted[a.ID] = true
+			}
 		}
 	}
 	var watched []recommend.Weighted
@@ -223,6 +396,10 @@ func Work(t recommend.Taste, rec signals.Record, titles []recommend.Title, prev 
 			watched = append(watched, w)
 		}
 	}
+	// fromCrowd are what the crowd would have wanted, and otherwise what the
+	// lists would of those, by id.
+	var fromCrowd []Want
+	otherwise := map[string]Want{}
 	for _, ti := range titles {
 		if ti.ID == "" || ti.OnServer || (ti.Kind != recommend.KindMovie && ti.Kind != recommend.KindSeries) {
 			continue
@@ -236,40 +413,151 @@ func Work(t recommend.Taste, rec signals.Record, titles []recommend.Title, prev 
 		if !Playable(rec.Access, ti.Kind, ti.Certification) {
 			continue
 		}
-		sc := t.Score(ti.ID)
-		if sc.Steadied < Floor || sc.Confidence < MinConfidence {
-			continue
-		}
-		score, conf := cut2(sc.Steadied), round2(sc.Confidence)
-		if t.RuledOut(ti.ID) {
-			continue
-		}
-		// Nothing they avoid, and only what has a reason in them: a want
-		// is a title they would be glad of.
-		if avoids(rec, ti) || !t.Reasoned(ti.ID) {
+		// Nothing ruled out and nothing they avoid.
+		if t.RuledOut(ti.ID) || avoids(rec, ti) {
 			continue
 		}
 		at, ok := was[ti.ID]
 		if !ok {
 			at = now.UTC()
 		}
-		out.Wants = append(out.Wants, Want{
-			ID: ti.ID, Kind: ti.Kind, TmdbID: ti.TmdbID, TvdbID: ti.TvdbID, ImdbID: ti.ImdbID,
-			Title: ti.Title, Year: ti.Year, Score: score, Confidence: conf,
-			Nearest: nearest(t, ti.ID, watched), At: at,
-		})
-	}
-	sort.Slice(out.Wants, func(i, j int) bool {
-		a, b := out.Wants[i], out.Wants[j]
-		if a.Score != b.Score {
-			return a.Score > b.Score
+		want := func(steadied, confidence float64, source string, near []string) Want {
+			return Want{
+				ID: ti.ID, Kind: ti.Kind, TmdbID: ti.TmdbID, TvdbID: ti.TvdbID, ImdbID: ti.ImdbID,
+				Title: ti.Title, Year: ti.Year, Score: cut2(steadied), Confidence: round2(confidence),
+				Nearest: slices.Clone(near), Source: source, At: at,
+			}
 		}
-		return a.ID < b.ID
-	})
-	if len(out.Wants) > Max {
-		out.Wants = out.Wants[:Max]
+		sc := t.Score(ti.ID)
+		// As the lists want a title: only what has a reason in the person.
+		listed := sc.Steadied >= Floor && sc.Confidence >= MinConfidence && t.Reasoned(ti.ID)
+		found, byCrowd := crowd[ti.ID]
+		if !byCrowd {
+			if listed {
+				out.Wants = append(out.Wants, want(sc.Steadied, sc.Confidence, SourceLists, nearest(t, ti.ID, watched)))
+			}
+			continue
+		}
+		if listed && found.Listed {
+			otherwise[ti.ID] = want(sc.Steadied, sc.Confidence, SourceLists, nearest(t, ti.ID, watched))
+		}
+		community := score.Community(ti.Rating, ti.Votes)
+		steadied, confidence := sc.Steadied, sc.Confidence
+		crowdConfidence := float64(found.Evidence) / (float64(found.Evidence) + evidenceHalf)
+		if v := community + score.Gain*found.Value*crowdConfidence; v > steadied {
+			steadied, confidence = v, crowdConfidence
+		}
+		passes := found.Value > 0 && found.Evidence >= MinEvidence &&
+			ti.Rating > 0 && ti.Votes >= MinVotes && community >= MinCommunity && steadied >= Floor
+		if !passes {
+			// The crowd may not: it is the lists' or nobody's.
+			if w, ok := otherwise[ti.ID]; ok {
+				out.Wants = append(out.Wants, w)
+			}
+			continue
+		}
+		fromCrowd = append(fromCrowd, want(steadied, confidence, SourceCrowd, found.Because[:min(len(found.Because), MaxNearest)]))
+	}
+	slices.SortFunc(fromCrowd, byScore)
+	fresh := map[string]bool{}
+	room := MaxNewCrowd - len(out.CrowdNew)
+	for _, w := range fromCrowd {
+		switch {
+		case counted[w.ID]:
+		case len(fresh) < room:
+			fresh[w.ID] = true
+		default:
+			if l, ok := otherwise[w.ID]; ok {
+				out.Wants = append(out.Wants, l)
+			}
+			continue
+		}
+		out.Wants = append(out.Wants, w)
+	}
+	order(&out)
+	for _, w := range out.Wants {
+		if fresh[w.ID] {
+			out.CrowdNew = append(out.CrowdNew, Admitted{ID: w.ID, At: now.UTC()})
+		}
 	}
 	return out
+}
+
+// Standing adds to places the lookups of the standing crowd wants of ws that
+// the catalog has not come to hold, first and within MaxLeads: they have the
+// crowd's half of the places the series leave, and the lists' films give way
+// past the other half. One left out for want of a place is kept unjudged.
+func Standing(places []Lead, ws []Want, catalog map[string]bool) []Lead {
+	there := map[string]bool{}
+	room := MaxLeads
+	for _, l := range places {
+		there[l.ID] = true
+		if l.Kind != recommend.KindMovie {
+			room--
+		}
+	}
+	var out []Lead
+	for _, w := range ws {
+		if w.Source == SourceCrowd && !catalog[w.ID] && !there[w.ID] && len(out) < room/2 {
+			out = append(out, Lead{ID: w.ID, Kind: w.Kind, TmdbID: w.TmdbID})
+		}
+	}
+	films := room - len(out)
+	for _, l := range places {
+		if l.Kind == recommend.KindMovie {
+			if films == 0 {
+				continue
+			}
+			films--
+		}
+		out = append(out, l)
+	}
+	return out
+}
+
+// KeepCrowd is r with the crowd wants of prev as they stood, for a settle that
+// could not ask the crowd of every film library. One the person has since
+// touched, or ruled out, or that the catalog has come to hold is not kept. t
+// judges what it has a document of.
+func KeepCrowd(
+	r Record, prev *Record, t recommend.Taste, rec signals.Record, catalog map[string]bool,
+) Record {
+	if prev == nil {
+		return r
+	}
+	gone := map[string]bool{}
+	for _, e := range rec.Entries {
+		gone[e.ID] = true
+	}
+	var stood []Want
+	kept := map[string]bool{}
+	for _, w := range prev.Wants {
+		if w.Source != SourceCrowd || gone[w.ID] || catalog[w.ID] || t.RuledOut(w.ID) {
+			continue
+		}
+		if _, seen := t.Weight(w.ID); seen {
+			continue
+		}
+		if ti, ok := t.Title(w.ID); ok && (!Playable(rec.Access, ti.Kind, ti.Certification) || avoids(rec, ti)) {
+			continue
+		}
+		stood = append(stood, w)
+		kept[w.ID] = true
+	}
+	r.Wants = append(slices.DeleteFunc(r.Wants, func(w Want) bool { return kept[w.ID] }), stood...)
+	order(&r)
+	return r
+}
+
+// byScore orders wants, the best first.
+func byScore(a, b Want) int { return cmp.Or(cmp.Compare(b.Score, a.Score), cmp.Compare(a.ID, b.ID)) }
+
+// order sorts r's wants and cuts them to Max.
+func order(r *Record) {
+	slices.SortFunc(r.Wants, byScore)
+	if len(r.Wants) > Max {
+		r.Wants = r.Wants[:Max]
+	}
 }
 
 // avoids says one of the person's declared avoids matches the title's genres

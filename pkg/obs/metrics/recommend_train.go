@@ -40,6 +40,26 @@ var (
 		"Titles in the last published recommendation model, by kind.",
 		"kind",
 	)
+	// RecommendLeads is how many titles the last published leads file holds.
+	RecommendLeads = newGaugeVec(
+		"clustarr_recommend_leads",
+		"Titles in the last published leads file, by kind.",
+		"kind",
+	)
+	// RecommendLeadFailuresTotal counts the trainings whose model was published
+	// and whose leads file was not.
+	RecommendLeadFailuresTotal = newCounterVec(
+		"clustarr_recommend_lead_failures_total",
+		"Trainings that published a model and no leads file, by kind.",
+		"kind",
+	)
+	// RecommendWantsTotal counts the titles newly put on a person's wants, by
+	// what found them: the crowd or the provider's lists.
+	RecommendWantsTotal = newCounterVec(
+		"clustarr_recommend_wants_total",
+		"Titles newly put on a person's wants, by source.",
+		"source",
+	)
 	// RecommendModelQuality is the last training's numbers on held-out public
 	// people, published or refused.
 	RecommendModelQuality = newGaugeVec(

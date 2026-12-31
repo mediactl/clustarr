@@ -72,7 +72,7 @@ const (
 // people. With patterns, each person likes films of one group. Without, the
 // held-out people (ids divisible by 20) like five films of a small group and
 // then ten of the biggest, which only popularity sees coming.
-func tasteArchive(t *testing.T, people int, patterns bool) []byte {
+func tasteArchive(t *testing.T, people int, patterns bool, also ...int) []byte {
 	t.Helper()
 	rng := rand.New(rand.NewPCG(1, 2))
 	var rows strings.Builder
@@ -102,7 +102,15 @@ func tasteArchive(t *testing.T, people int, patterns bool) []byte {
 			add(append(pick(1+person%2, 5), pick(0, 12)...))
 			continue
 		}
-		add(pick(group, 17))
+		liked := pick(group, 17)
+		// Films nobody's library holds that group 0 likes with its own, those
+		// from 9100 on group 1.
+		for _, id := range also {
+			if (id < 9100 && group == 0) || (id >= 9100 && group == 1) {
+				liked = append(liked, id)
+			}
+		}
+		add(liked)
 	}
 	var zipped bytes.Buffer
 	zw := zip.NewWriter(&zipped)
@@ -117,6 +125,9 @@ func tasteArchive(t *testing.T, people int, patterns bool) []byte {
 		fmt.Fprintf(&rows, "%d,9001,5.0,1000000\n", p)
 	}
 	links.WriteString("9001,1,9001\n")
+	for _, id := range also {
+		fmt.Fprintf(&links, "%d,1,%d\n", id, id)
+	}
 	for name, body := range map[string]string{ds.RatingsFile: rows.String(), ds.LinksFile: links.String()} {
 		w, err := zw.Create(name)
 		require.NoError(t, err)
@@ -149,11 +160,11 @@ func newEngineRig(t *testing.T) *engineRig {
 }
 
 // putFilm writes a film of the library as the manager's catalog pass does.
-func (r *engineRig) putFilm(t *testing.T, id int64, group int, votes int64) {
+func (r *engineRig) putFilm(t *testing.T, id int64, group int, votes int64, library ...string) {
 	t.Helper()
 	b, err := json.Marshal(recommend.Title{
 		ID: recommend.TitleID(recommend.KindMovie, id), Kind: recommend.KindMovie, TmdbID: id,
-		Title: fmt.Sprintf("Film %d", id), Year: 2000, Votes: votes, Section: "Films", OnServer: true,
+		Title: fmt.Sprintf("Film %d", id), Year: 2000, Votes: votes, Section: append(library, "Films")[0], OnServer: true,
 		Genres: []string{fmt.Sprintf("genre%d", group)}, Keywords: []string{fmt.Sprintf("keyword%d", group)},
 	})
 	require.NoError(t, err)

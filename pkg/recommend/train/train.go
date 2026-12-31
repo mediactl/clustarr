@@ -158,13 +158,19 @@ func UniverseDigest(ids []int32) string {
 
 // The prefixes of the objects in events.BucketRecommendModels.
 const (
-	ModelPrefix   = "linear."
+	ModelPrefix = "linear."
+	// LeadsPrefix names a library's leads file, the titles it lacks as the
+	// crowd sees them (pkg/recommend/linear/lead).
+	LeadsPrefix   = "leads."
 	ratingsPrefix = "ratings."
 	vectorsPrefix = "vectors."
 )
 
 // ModelObject is a library's model.
 func ModelObject(library string) string { return ModelPrefix + library }
+
+// LeadsObject is a library's leads file.
+func LeadsObject(library string) string { return LeadsPrefix + library }
 
 // VectorsObject is a library's card vectors.
 func VectorsObject(library string) string { return vectorsPrefix + library }
@@ -175,6 +181,7 @@ func RatingsObject(dataset string) string { return ratingsPrefix + dataset }
 // The object kinds, the value of events.ObjectMetaKeyKind.
 const (
 	KindModel   = "linear"
+	KindLeads   = "leads"
 	KindRatings = "ratings"
 	KindVectors = "vectors"
 )
@@ -223,6 +230,19 @@ func RatingsMetadata(ds ratings.Dataset, sum ratings.Summary, verified bool, wri
 		out[MetaDatasetVersion] = ds.SHA256
 	}
 	return out
+}
+
+// LeadsMetadata is the leads object's metadata. built is the build of the
+// model the file stands beside: ParseMeta reads it as Meta.Built, which is how
+// the manager sees a leads file of another build without reading it.
+func LeadsMetadata(library string, built time.Time, writtenBy string) map[string]string {
+	return map[string]string{
+		events.ObjectMetaKeyVersion:   events.RecommendModelsMetaVersion,
+		events.ObjectMetaKeyKind:      KindLeads,
+		events.ObjectMetaKeyWrittenBy: writtenBy,
+		metaLibrary:                   library,
+		metaBuilt:                     strconv.FormatInt(built.UnixMilli(), 10),
+	}
 }
 
 // Cell is a model's numbers on one fold, in ten-thousandths.

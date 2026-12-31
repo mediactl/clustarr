@@ -25,7 +25,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"iter"
 	"math"
+	"runtime"
 	"slices"
 	"time"
 
@@ -41,6 +43,8 @@ import (
 	"github.com/mediactl/clustarr/pkg/recommend/linear"
 	"github.com/mediactl/clustarr/pkg/recommend/linear/ease"
 	"github.com/mediactl/clustarr/pkg/recommend/linear/gram"
+	"github.com/mediactl/clustarr/pkg/recommend/linear/lead"
+	"github.com/mediactl/clustarr/pkg/recommend/linear/lead/solve"
 	"github.com/mediactl/clustarr/pkg/recommend/linear/walk"
 	"github.com/mediactl/clustarr/pkg/recommend/measure"
 	"github.com/mediactl/clustarr/pkg/recommend/ratings"
@@ -55,6 +59,10 @@ const (
 	TrainRefused = "refused"
 	trainFailed  = "failed"
 )
+
+// leadTitles is how many of the best-liked films a library lacks its leads
+// file holds (the recommendation engine, phase 4, section 1: L = 1,000).
+const leadTitles = 1000
 
 // likeStars is a like, in half stars (measure.DefaultLike).
 const likeStars = uint8(2 * measure.DefaultLike)
@@ -225,7 +233,91 @@ func (t *Trainer) Train(ctx context.Context, task schema.RecommendTrainTask) (ou
 	metrics.RecommendModelTitles.WithLabelValues(string(task.Kind)).Set(float64(n))
 	log.InfoContext(ctx, "recommend: a model was published", "titles", n, "dataset", task.Dataset, "judged", judged, "people", people,
 		"took", time.Since(started).Round(time.Millisecond).String())
+
+	// The model stands whatever becomes of its leads. The leads file of the
+	// build before goes first, so that a step that fails or is killed leaves
+	// none rather than one of another build.
+	lerr := t.Store.Delete(ctx, train.LeadsObject(task.Library))
+	if errors.Is(lerr, events.ErrObjectNotFound) {
+		lerr = nil
+	}
+	// Films alone have a dataset (design section 6.2).
+	if task.Dataset != "" && task.Kind == recommend.KindMovie {
+		if lerr == nil {
+			// The first solve's people and counts are let go of before the
+			// second is made: its matrix is the task's memory.
+			held, popular = nil, nil
+			runtime.GC()
+			lerr = stage(ctx, "leads", func(ctx context.Context) error { return t.writeLeads(ctx, tr, model) })
+		}
+		if lerr != nil && ctx.Err() == nil {
+			metrics.RecommendLeadFailuresTotal.WithLabelValues(string(task.Kind)).Inc()
+		}
+	}
+	// A training cut off in the leads step is not acknowledged: it is
+	// delivered again and trains from the start.
+	if cut := ctx.Err(); cut != nil {
+		return "", fmt.Errorf("recommend: train, leads: %w", cut)
+	}
+	if lerr != nil {
+		log.WarnContext(ctx, "recommend: the model is published and its leads are not", "err", lerr)
+	}
 	return TrainDone, nil
+}
+
+// writeLeads makes the leads file of the model just published: the best-liked
+// films of the dataset the catalog does not hold, and what the library's
+// titles give to each (the second solve). A film the catalog holds with no
+// file is a row waiting for its file, not a lead.
+func (t *Trainer) writeLeads(ctx context.Context, tr *training, model *linear.Model) error {
+	have := map[int32]bool{}
+	for _, title := range tr.catalog {
+		if title.Kind == tr.task.Kind && title.TmdbID > 0 && title.TmdbID <= math.MaxInt32 {
+			have[int32(title.TmdbID)] = true
+		}
+	}
+	for _, id := range tr.ids {
+		have[id] = true
+	}
+	tr.catalog, tr.library = nil, nil
+	ids, err := t.leads(ctx, tr, have, leadTitles)
+	if err != nil {
+		return err
+	}
+	u := solve.NewUniverse(model, ids)
+	var leads *lead.Leads
+	if len(ids) == 0 {
+		// Nothing is lacked: an empty file says so, and nothing is due.
+		leads, err = lead.New(model, nil, nil)
+	} else {
+		second := &training{task: tr.task, params: tr.params, version: tr.version, at: make(map[int32]int32, u.Len())}
+		for _, own := range [][]int32{tr.ids, ids} {
+			for _, id := range own {
+				second.at[id], _ = u.Position(id)
+			}
+		}
+		p := tr.params
+		leads, err = solve.Build(u,
+			solve.Params{Lambda: p.Lambda, EaseK: p.EaseK, Alpha: p.Alpha, Beta: p.Beta, WalkK: p.WalkK, MinLikes: p.MinLikes},
+			func(count func(iter.Seq[[]int32]) error) error {
+				return t.trainingPeople(ctx, second, nil, func(people peopleSeq) error { return count(iter.Seq[[]int32](people)) })
+			})
+	}
+	if err != nil {
+		return err
+	}
+	var b bytes.Buffer
+	if err := leads.Write(&b); err != nil {
+		return err
+	}
+	meta := train.LeadsMetadata(tr.task.Library, model.Built(), "agent-recommend@"+version.String())
+	if _, err := t.Store.Put(ctx, train.LeadsObject(tr.task.Library), bytes.NewReader(b.Bytes()),
+		events.ObjectMeta{Metadata: meta}); err != nil {
+		return fmt.Errorf("the leads object: %w", err)
+	}
+	metrics.RecommendLeads.WithLabelValues(string(tr.task.Kind)).Set(float64(leads.Len()))
+	logging.FromContext(ctx).InfoContext(ctx, "recommend: a leads file was published", "library", tr.task.Library, "leads", leads.Len())
+	return nil
 }
 
 // stage runs one step of a training under its span and histogram.
@@ -300,7 +392,7 @@ func (t *Trainer) universe(ctx context.Context, tr *training) error {
 		add(id)
 	}
 	if tr.task.Dataset != "" && tr.params.Leads > 0 {
-		leads, err := t.leads(ctx, tr, onServer)
+		leads, err := t.leads(ctx, tr, onServer, tr.params.Leads)
 		if err != nil {
 			return err
 		}
@@ -324,9 +416,9 @@ func (t *Trainer) universe(ctx context.Context, tr *training) error {
 	return nil
 }
 
-// leads are the best-liked titles of the dataset the server lacks, most liked
-// first.
-func (t *Trainer) leads(ctx context.Context, tr *training, have map[int32]bool) ([]int32, error) {
+// leads are the best-liked titles of the dataset that are not in have, most
+// liked first, at most limit.
+func (t *Trainer) leads(ctx context.Context, tr *training, have map[int32]bool, limit int) ([]int32, error) {
 	counts := map[int32]uint32{}
 	err := t.eachPerson(ctx, tr, func(_ int64, list []ratings.Rating) error {
 		for _, r := range list {
@@ -346,7 +438,7 @@ func (t *Trainer) leads(ctx context.Context, tr *training, have map[int32]bool) 
 		}
 	}
 	slices.SortFunc(out, func(a, b int32) int { return cmp.Or(cmp.Compare(counts[b], counts[a]), cmp.Compare(a, b)) })
-	return out[:min(len(out), tr.params.Leads)], nil
+	return out[:min(len(out), limit)], nil
 }
 
 // eachPerson is one pass over the ratings object, opened again each time: a

@@ -306,3 +306,66 @@ func TestAFallbackToFactsIsDueAgainWithAnEndpointAndNotWithout(t *testing.T) {
 		})
 	}
 }
+
+// A film model trained from the ratings has a leads file of its build: one
+// with none, or with another build's, is trained again, once a day at most. A
+// series library, and a film library with no dataset, have none and are not.
+func TestALibraryIsTrainedAgainForItsLeads(t *testing.T) {
+	const day = 24 * time.Hour
+	for _, tc := range []struct {
+		name  string
+		kind  recommend.Kind
+		leads func(built time.Time) (time.Time, bool)
+		due   bool
+	}{
+		{name: "no leads", kind: recommend.KindMovie, due: true},
+		{name: "another build's", kind: recommend.KindMovie, due: true, leads: func(b time.Time) (time.Time, bool) { return b.Add(-time.Hour), true }},
+		{name: "its own", kind: recommend.KindMovie, leads: func(b time.Time) (time.Time, bool) { return b, true }},
+		{name: "a series library", kind: recommend.KindSeries},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := newModelsRig(t, ratings.MovieLens32MName, tc.kind)
+			info := r.putRatings(t, "ratings", ratings.MovieLens32M().SHA256)
+			trains, _ := r.once(t)
+			require.Len(t, trains, 1)
+			meta := train.Meta{Params: train.Defaults().Digest("facts")}
+			if tc.kind == recommend.KindMovie {
+				meta.Dataset, meta.DatasetVersion = ratings.MovieLens32MName, info.Digest
+			}
+			r.publish(t, meta)
+			if tc.leads != nil {
+				built, _ := tc.leads(r.clock.Now())
+				_, err := r.store.Put(t.Context(), train.LeadsObject("Films"), strings.NewReader("leads"),
+					events.ObjectMeta{Metadata: train.LeadsMetadata("Films", built, "test")})
+				require.NoError(t, err)
+			}
+			r.clock.Advance(day - time.Minute)
+			trains, _ = r.once(t)
+			assert.Empty(t, trains, "no oftener than daily")
+			r.clock.Advance(time.Minute)
+			trains, _ = r.once(t)
+			assert.Len(t, trains, map[bool]int{true: 1}[tc.due])
+		})
+	}
+}
+
+// Publishing a library's leads changes its stamp, once: a settle writes no
+// object, so the stamp stands until the next training.
+func TestAStampNamesTheLeads(t *testing.T) {
+	r := newModelsRig(t, "", recommend.KindMovie)
+	stamp := func() string {
+		got, err := r.models.Stamps(t.Context())
+		require.NoError(t, err)
+		return got["Films"]
+	}
+	r.publish(t, train.Meta{})
+	without := stamp()
+	assert.Equal(t, 1, strings.Count(without, "/"), "a library with no leads is stamped as before")
+	_, err := r.store.Put(t.Context(), train.LeadsObject("Films"), strings.NewReader("leads"),
+		events.ObjectMeta{Metadata: train.LeadsMetadata("Films", r.clock.Now(), "test")})
+	require.NoError(t, err)
+	with := stamp()
+	assert.NotEqual(t, without, with)
+	r.clock.Advance(time.Hour)
+	assert.Equal(t, with, stamp(), "it stands")
+}

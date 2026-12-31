@@ -108,8 +108,9 @@ func (c *Catalog) Libraries() ([]LibraryTitles, bool) {
 	return slices.CompactFunc(out, func(a, b LibraryTitles) bool { return a.Library == b.Library }), true
 }
 
-// Stamps says, for each library, what a person's list of it is made from that
-// can change under them: the model's version and the titles the library holds
+// Stamps says, for each library, what a person's list and wants are made from
+// that can change under them: the model's version, its leads file's where it
+// has one, and the titles the library holds
 // (the recommendation engine design, section 6.5). The due pass settles a
 // person again when a stamp of theirs differs from the one it last settled
 // them at. There is none before the catalog is through the library.
@@ -129,6 +130,15 @@ func (m *Models) Stamps(ctx context.Context) (map[string]string, error) {
 			return nil, fmt.Errorf("recommend: the model of %s: %w", l.Library, err)
 		}
 		out[l.Library] = built + "/" + train.UniverseDigest(l.IDs)
+		// The leads are written after their model, so their arrival is a
+		// change of its own. Only a training writes them, never a settle.
+		leads, err := m.Store.Info(ctx, train.LeadsObject(l.Library))
+		switch {
+		case err == nil:
+			out[l.Library] += "/" + strconv.FormatInt(train.ParseMeta(leads.Metadata).Built.UnixMilli(), 10)
+		case !errors.Is(err, events.ErrObjectNotFound):
+			return nil, fmt.Errorf("recommend: the leads of %s: %w", l.Library, err)
+		}
 	}
 	return out, nil
 }
@@ -339,6 +349,20 @@ func (m *Models) library(ctx context.Context, l LibraryTitles, have standing) er
 		}
 	case !slices.Equal(rec.IDs, l.IDs):
 		reason = "the library changed"
+	}
+	// A model trained from the ratings has a leads file of its build. One
+	// trained before there were any, or whose leads step failed, is trained
+	// again; a library with no dataset has none and is not.
+	if reason == "" && exists && dataset != "" && meta.Dataset == dataset {
+		leads, err := m.Store.Info(ctx, train.LeadsObject(l.Library))
+		switch {
+		case errors.Is(err, events.ErrObjectNotFound):
+			reason = "no leads"
+		case err != nil:
+			return fmt.Errorf("recommend: the leads object: %w", err)
+		case !train.ParseMeta(leads.Metadata).Built.Equal(meta.Built):
+			reason = "the leads are of another model"
+		}
 	}
 	if reason == "" && exists && now.Sub(meta.Built) >= modelAge {
 		reason = "a week old"

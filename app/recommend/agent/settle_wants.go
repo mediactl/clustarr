@@ -26,8 +26,11 @@ import (
 
 	"github.com/mediactl/clustarr/pkg/mcp/media"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
+	"github.com/mediactl/clustarr/pkg/obs/metrics"
 	"github.com/mediactl/clustarr/pkg/recommend"
+	"github.com/mediactl/clustarr/pkg/recommend/list"
 	"github.com/mediactl/clustarr/pkg/recommend/profile"
+	"github.com/mediactl/clustarr/pkg/recommend/source"
 	"github.com/mediactl/clustarr/pkg/recommend/wants"
 )
 
@@ -54,9 +57,10 @@ const LeadsBudget = 20 * time.Second
 func (s *Settler) keepsWants() bool { return s.Wants.KV != nil && s.Catalog != nil }
 
 // keepWants works the person's wants out (§10) and writes the record when
-// it changed. It needs no model. The titles it chooses from are the
-// catalog's and the person's leads: what the provider lists beside the
-// titles they are for and no library row holds.
+// it changed. It needs no model of language. The titles it chooses from are
+// the catalog's and the person's leads, which no library row holds: films the
+// crowd puts forward for them (phase 4, section 1), and what the provider
+// lists beside the titles they are for.
 func (s *Settler) keepWants(ctx context.Context, prof *profile.Profile, now time.Time) error {
 	if !s.keepsWants() {
 		return nil
@@ -65,8 +69,33 @@ func (s *Settler) keepWants(ctx context.Context, prof *profile.Profile, now time
 	if err != nil {
 		return fmt.Errorf("recommend: the catalog for the wants of %d: %w", prof.Account(), err)
 	}
+	// With the crowd not to be asked, or not of every film library, the other
+	// wants go on and what it had found stays.
+	crowd, lacking, crowdErr := s.crowd(ctx, prof, titles)
+	if crowdErr != nil {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		logging.FromContext(ctx).WarnContext(ctx, "recommend: wants are made without the crowd's leads",
+			"account", prof.Account(), "err", crowdErr)
+	}
+	keep := lacking || crowdErr != nil
+	places, chosen := wants.Places(crowd, wants.Leads(prof, 0))
+	catalog := make(map[string]bool, len(titles))
+	for _, t := range titles {
+		catalog[t.ID] = true
+	}
+	if keep {
+		// What stays is looked up too: only a document says whether it has
+		// since been ruled out.
+		rec, _, err := s.Wants.Read(ctx, prof.Account())
+		if err != nil {
+			return err
+		}
+		places = wants.Standing(places, rec.Wants, catalog)
+	}
 	var taste recommend.Taste = prof
-	found := s.leads(ctx, prof)
+	found := s.leads(ctx, places)
 	if len(found) > 0 {
 		// A lead is scored as a catalog title is: by its likeness to what
 		// they watched, which needs it in the index the taste reads.
@@ -74,29 +103,91 @@ func (s *Settler) keepWants(ctx context.Context, prof *profile.Profile, now time
 		taste = profile.Build(prof.Record(), titles, nil, now)
 	}
 	rec, wrote, err := s.Wants.Replace(ctx, prof.Account(), func(prev *wants.Record) wants.Record {
-		return wants.Work(taste, prof.Record(), titles, prev, now)
+		r := wants.WorkCrowd(taste, prof.Record(), titles, chosen, prev, now)
+		if keep {
+			r = wants.KeepCrowd(r, prev, taste, prof.Record(), catalog)
+		}
+		return r
 	})
 	if err != nil {
 		return err
 	}
 	if wrote {
+		for _, w := range rec.Wants {
+			// A want that stood keeps the time it was first wanted.
+			if w.At.Equal(now) {
+				metrics.RecommendWantsTotal.WithLabelValues(w.Source).Inc()
+			}
+		}
 		logging.FromContext(ctx).InfoContext(ctx, "recommend: wants kept", "account", prof.Account(),
-			"wants", len(rec.Wants), "leads", len(found))
+			"wants", len(rec.Wants), "leads", len(found), "crowdLeads", len(chosen))
 	}
 	return nil
 }
 
-// leads are the documents of the person's leads, as many as answer inside
-// LeadsBudget. One the gateway cannot answer is left out; a busy gateway
-// ends the round.
-func (s *Settler) leads(ctx context.Context, prof *profile.Profile) []recommend.Title {
+// crowd is the person's ranking of the films the crowd puts forward from each
+// film library that has a leads file: those enough of their positives speak
+// for, with a value over 0 (the 200th and on have none), held ones marked. It
+// waits for the models that stood at the start, so that a record is not
+// written without the crowd's wants while they are being read. lacking says a
+// film library is without its leads (Holders.Crowd).
+func (s *Settler) crowd(
+	ctx context.Context, prof *profile.Profile, titles []recommend.Title,
+) (ranking []wants.Crowd, lacking bool, err error) {
+	if s.Models == nil || s.Leads == nil {
+		return nil, false, nil
+	}
+	wait, cancel := context.WithTimeout(ctx, modelsWait)
+	defer cancel()
+	if err := s.Models.Wait(wait); err != nil {
+		return nil, false, fmt.Errorf("the models are not loaded yet: %w", err)
+	}
+	libraries, lacking := s.Models.Crowd()
+	if len(libraries) == 0 {
+		return nil, lacking, nil
+	}
+	held := make(map[string]bool, len(titles))
+	for _, t := range titles {
+		held[t.ID] = true
+	}
+	for _, e := range prof.Record().Entries {
+		held[e.ID] = true
+	}
+	var rankings [][]wants.Crowd
+	for _, l := range libraries {
+		lib, err := list.Library(l.Model, recommend.KindMovie, l.Library, titles, l.Meta.LastDay)
+		if err != nil {
+			return nil, false, fmt.Errorf("the library %s: %w", l.Library, err)
+		}
+		person, _ := lib.PersonFrom(prof.Watched(), nil, nil)
+		var own []wants.Crowd
+		for _, x := range l.Leads.Score(source.DefaultOptions(), person) {
+			if x.Evidence < wants.MinEvidence || x.Crowd <= 0 {
+				continue
+			}
+			id := recommend.TitleID(recommend.KindMovie, int64(x.ID))
+			_, seen := prof.Weight(id)
+			c := wants.Crowd{ID: id, TmdbID: int64(x.ID), Value: float64(x.Crowd), Evidence: x.Evidence, Held: seen || held[id]}
+			for _, b := range x.Because {
+				c.Because = append(c.Because, lib.TitleID(b.Position))
+			}
+			own = append(own, c)
+		}
+		rankings = append(rankings, own)
+	}
+	return wants.Rank(rankings...), lacking, nil
+}
+
+// leads are the documents of places, as many as answer inside LeadsBudget.
+// One the gateway cannot answer is left out; a busy gateway ends the round.
+func (s *Settler) leads(ctx context.Context, places []wants.Lead) []recommend.Title {
 	if s.Leads == nil {
 		return nil
 	}
 	ctx, cancel := context.WithTimeout(ctx, LeadsBudget)
 	defer cancel()
 	var out []recommend.Title
-	for _, l := range wants.Leads(prof, wants.MaxLeads) {
+	for _, l := range places {
 		t, err := s.Leads.Title(ctx, l.Kind, l.TmdbID)
 		if errors.Is(err, media.ErrBusy) || ctx.Err() != nil {
 			break

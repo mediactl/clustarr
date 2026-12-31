@@ -18,8 +18,10 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 package agent
 
 import (
+	"cmp"
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -27,7 +29,9 @@ import (
 	"github.com/mediactl/clustarr/pkg/events"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
 	"github.com/mediactl/clustarr/pkg/obs/tracing"
+	"github.com/mediactl/clustarr/pkg/recommend"
 	"github.com/mediactl/clustarr/pkg/recommend/linear"
+	"github.com/mediactl/clustarr/pkg/recommend/linear/lead"
 	"github.com/mediactl/clustarr/pkg/recommend/train"
 )
 
@@ -35,13 +39,17 @@ const (
 	// maxModel caps a model file read: three tables at 5,000 titles are
 	// 16 MB.
 	maxModel = 64 << 20
+	// maxLeadsFile caps a leads file read: two tables of 100 neighbours for
+	// 1,000 leads are 2 MB.
+	maxLeadsFile = 16 << 20
 	// watchAgain is the wait before a watch that ended is opened again.
 	watchAgain = 10 * time.Second
 )
 
-// Holders keeps each library's current model. Run follows the models' store:
-// the watch replays what stands, so a start loads every model, and each
-// training's Put swaps its library's. The list task reads them.
+// Holders keeps each library's current model and the leads beside it. Run
+// follows the models' store: the watch replays what stands, so a start loads
+// every model, and each training's Put swaps its library's. The list task and
+// the wants read them.
 type Holders struct {
 	// Store is events.BucketRecommendModels.
 	Store events.ObjectStore
@@ -59,6 +67,8 @@ type holding struct {
 	holder linear.Holder
 	model  *linear.Model
 	meta   train.Meta
+	// leads stands beside the model it was loaded against and no other.
+	leads *lead.Leads
 }
 
 // Model is library's current model, nil with none. A caller takes it once and
@@ -77,6 +87,45 @@ func (h *Holders) Current(library string) (*linear.Model, train.Meta) {
 		return held.model, held.meta
 	}
 	return nil, train.Meta{}
+}
+
+// HeldLeads is a film library's model and the leads of its build.
+type HeldLeads struct {
+	Library string
+	Model   *linear.Model
+	Meta    train.Meta
+	Leads   *lead.Leads
+}
+
+// Leads are the film libraries that have a leads file of their current model,
+// by name. A series library has none.
+func (h *Holders) Leads() []HeldLeads {
+	out, _ := h.Crowd()
+	return out
+}
+
+// Crowd is Leads and, of the same moment, whether a film library is without
+// its leads: its model has a table of what the public liked together and no
+// leads file of its build is held, as between the two publishes of a training
+// or after a leads step that failed. An empty leads file is held, and says
+// there are none.
+func (h *Holders) Crowd() (out []HeldLeads, lacking bool) {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	for library, held := range h.held {
+		if held.model == nil || held.meta.Kind != string(recommend.KindMovie) {
+			continue
+		}
+		if held.leads != nil && held.leads.Model() == held.model {
+			out = append(out, HeldLeads{Library: library, Model: held.model, Meta: held.meta, Leads: held.leads})
+			continue
+		}
+		_, easeTable := held.model.Table(linear.EASE)
+		_, walkTable := held.model.Table(linear.Walk)
+		lacking = lacking || easeTable || walkTable
+	}
+	slices.SortFunc(out, func(a, b HeldLeads) int { return cmp.Compare(a.Library, b.Library) })
+	return out, lacking
 }
 
 // Wait returns once the models that stood when Run's watch opened are loaded,
@@ -135,9 +184,20 @@ func (h *Holders) follow(ctx context.Context) error {
 	}
 	for event := range changes {
 		library, ok := strings.CutPrefix(event.Info.Name, train.ModelPrefix)
+		leadsOf, isLeads := strings.CutPrefix(event.Info.Name, train.LeadsPrefix)
 		switch {
 		case event.Synced:
 			h.markSynced()
+		case isLeads && event.Deleted:
+			h.mu.Lock()
+			if held, ok := h.held[leadsOf]; ok {
+				held.leads = nil
+			}
+			h.mu.Unlock()
+		case isLeads:
+			if err := h.loadLeads(ctx, leadsOf); err != nil {
+				return err
+			}
 		case !ok:
 		case event.Deleted:
 			h.mu.Lock()
@@ -192,8 +252,49 @@ func (h *Holders) load(ctx context.Context, library string, info events.ObjectIn
 		return nil
 	}
 	h.mu.Lock()
-	held.model, held.meta = m, train.ParseMeta(info.Metadata)
+	held.model, held.meta, held.leads = m, train.ParseMeta(info.Metadata), nil
 	h.mu.Unlock()
 	log.InfoContext(ctx, "recommend: a model was loaded", "titles", m.Len(), "built", m.Built())
+	// A replay may name the leads before their model.
+	return h.loadLeads(ctx, library)
+}
+
+// loadLeads puts library's leads file beside its current model. With no model
+// yet, or a file of another build, the library has no leads: the model's own
+// event, or the file's next, asks again. The error is a store's that could not
+// be read.
+func (h *Holders) loadLeads(ctx context.Context, library string) error {
+	m := h.Model(library)
+	if m == nil {
+		return nil
+	}
+	ctx, span := tracing.Start(ctx, "recommend.holder.leads")
+	defer span.End()
+	log := logging.FromContext(ctx).With("library", library)
+	_, body, err := h.Store.Get(ctx, train.LeadsObject(library))
+	switch {
+	case errors.Is(err, events.ErrObjectNotFound):
+		return nil
+	case err != nil:
+		tracing.RecordError(span, err)
+		return err
+	}
+	defer func() { _ = body.Close() }()
+	leads, err := lead.Load(body, maxLeadsFile, m)
+	switch {
+	case errors.Is(err, lead.ErrModel):
+		log.DebugContext(ctx, "recommend: the leads are of another model and are not used", "err", err)
+		return nil
+	case err != nil:
+		tracing.RecordError(span, err)
+		log.WarnContext(ctx, "recommend: a leads file was not loaded", "err", err)
+		return nil
+	}
+	h.mu.Lock()
+	if held, ok := h.held[library]; ok && held.model == m {
+		held.leads = leads
+	}
+	h.mu.Unlock()
+	log.InfoContext(ctx, "recommend: the leads were loaded", "leads", leads.Len())
 	return nil
 }
