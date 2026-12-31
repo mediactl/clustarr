@@ -79,15 +79,26 @@ const (
 	// before the kubelet restarts the engine: two hours, for a download of
 	// tens of gigabytes. spec.wakeDeadline, not this, is what reports a
 	// model as Failed.
-	startupFailures       = 1440
-	startupPeriodSeconds  = 5
-	readyPeriodSeconds    = 5
-	livePeriodSeconds     = 30
-	liveFailures          = 5
-	probeTimeoutSeconds   = 5
-	tokenEnv              = "HF_TOKEN"
-	tokenSecretKey        = "token"
-	endpointEnv           = "HF_ENDPOINT"
+	startupFailures      = 1440
+	startupPeriodSeconds = 5
+	readyPeriodSeconds   = 5
+	livePeriodSeconds    = 30
+	liveFailures         = 5
+	probeTimeoutSeconds  = 5
+	tokenEnv             = "HF_TOKEN"
+	tokenSecretKey       = "token"
+	endpointEnv          = "HF_ENDPOINT"
+
+	// kernelCacheEnv and kernelCacheMaxEnv tell the NVIDIA driver where to
+	// keep the kernels it compiles for a card the first time they run, and
+	// how much of them. The engine's user has no home, so unset they are
+	// kept nowhere and every wake compiles them again: 131 s for
+	// Qwen4-35B-A3B on a T4, against 0.7 s kept. The weights' claim outlives
+	// the pod; the hub writes nothing under a name with a leading dot.
+	kernelCacheEnv        = "CUDA_CACHE_PATH"
+	kernelCacheDir        = cacheMount + "/.cuda"
+	kernelCacheMaxEnv     = "CUDA_CACHE_MAXSIZE"
+	kernelCacheMax        = "4294967296"
 	hfScheme, claimScheme = "hf://", "pvc://"
 )
 
@@ -261,6 +272,11 @@ func podSpec(m *clustarrv1.Model, src Source, rt Runtime) *corev1ac.PodSpecApply
 	if ref := m.Spec.SourceSecretRef; ref != nil && src.HF != "" {
 		env = append(env, corev1ac.EnvVar().WithName(tokenEnv).WithValueFrom(corev1ac.EnvVarSource().
 			WithSecretKeyRef(corev1ac.SecretKeySelector().WithName(ref.Name).WithKey(tokenSecretKey))))
+	}
+	if m.Spec.GPU != nil && src.HF != "" {
+		env = append(env,
+			corev1ac.EnvVar().WithName(kernelCacheEnv).WithValue(kernelCacheDir),
+			corev1ac.EnvVar().WithName(kernelCacheMaxEnv).WithValue(kernelCacheMax))
 	}
 	health := func() *corev1ac.ProbeApplyConfiguration {
 		return corev1ac.Probe().

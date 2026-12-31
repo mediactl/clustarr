@@ -243,6 +243,15 @@ func run(args []string, getenv func(string) string) int {
 	defer m.Close()
 
 	info := m.Info()
+	if info.GPU && *f.layers != 0 {
+		warming := time.Now()
+		if err := m.Warm(); err != nil {
+			// The first request will say what is wrong, or be slow.
+			log.WarnContext(ctx, "model: not warmed", "err", err)
+		} else {
+			log.InfoContext(ctx, "model: warmed", "took", time.Since(warming).Round(time.Millisecond).String())
+		}
+	}
 	stopped := make(chan struct{})
 	if m.Embeddings() {
 		// Stopped before the context it calls is freed: a request being

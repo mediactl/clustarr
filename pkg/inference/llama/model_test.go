@@ -138,6 +138,32 @@ func TestLazyOffLeavesNoWeightsInTheFile(t *testing.T) {
 	assert.False(t, mapped("off"))
 }
 
+// Warming leaves nothing behind: the context is empty, and the answers are
+// the ones a model that was not warmed gives.
+func TestWarmingLeavesNoTrace(t *testing.T) {
+	model(t)
+	answer := func(warm bool) []byte {
+		m, err := llama.Load(llama.Options{
+			Library: os.Getenv("CLUSTARR_LLAMA_LIB"), Path: os.Getenv("CLUSTARR_LLAMA_TEST_MODEL"),
+			ContextTokens: 64, BatchTokens: 64, GPULayers: -1, Log: sink,
+		})
+		require.NoError(t, err)
+		defer m.Close()
+		if warm {
+			require.NoError(t, m.Warm())
+		}
+		e := engine.New(m, engine.Options{})
+		ctx, cancel := context.WithCancel(context.Background())
+		done := make(chan struct{})
+		go func() { defer close(done); _ = e.Run(ctx) }()
+		defer func() { cancel(); <-done }()
+		return []byte(ask(t, e, m, "Once upon a time", engine.Sampling{}, 24).Text)
+	}
+	cold := answer(false)
+	require.NotEmpty(t, cold)
+	assert.Equal(t, string(cold), string(answer(true)))
+}
+
 // The likeliest token every time is the same answer every time, whatever of
 // the prompt the context already held, and beside whatever else is decoding.
 func TestAnAnswerDoesNotDependOnWhatTheContextHeld(t *testing.T) {

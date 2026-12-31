@@ -2692,11 +2692,22 @@ set in the ui. Its weights (29.8 GiB) are on its claim. **Woken once on the
 T4, 14:32 to 14:50Z, and measured against llama-swap** on the same requests,
 one run each: 38 tokens a second (llama-swap 40.6), a 6,203-token prompt with
 a tool call in 12.8 s (13.1) with the same call, 14.3 GB of the card (14.4,
-so the two never fit together). **Found: a wake was Ready in 12.7 s and its
-first request took over 50 s**, the host-memory weights being mapped and read
-from the disk then. `lazyLoad: Off` now loads with the file not mapped
-(`TestLazyOffLeavesNoWeightsInTheFile`); that is in no image on talos and not
-measured there. The recommender still asks llama-swap. A streamed answer is
+so the two never fit together). **Found: the first
+request after every wake took 131 s.** The NVIDIA driver (580.178.04 there)
+compiles the kernels the first time they run and had nowhere to keep them:
+the engine's user has no home. With `CUDA_CACHE_PATH` on the weights' claim
+the next wake's first request took 0.85 s, 23 s after the wake was asked for.
+The controller now sets it (`TestCompiledKernelsAreKeptOnTheClaim`) and the
+engine runs a batch and a token before it is Ready (`llama.Model.Warm`), so a
+first wake, or one after a driver change, is Ready late instead of slow. Both
+are in the tree and not rolled; on talos the variable is set **by hand** on
+the StatefulSet (`kubectl set env`), and the cache is filled. The slowness is
+not seen on the workstation's RTX 2070 (driver 620.85). `lazyLoad: Off` also
+loads with the file not mapped since `sha-76c96bc`, the engine's image on
+talos (Helm revision 919): right by the field's word, and not the cause, as
+the commit that made it says. A model from a `pvc://` source keeps no
+kernels, its claim being read-only.
+The recommender still asks llama-swap. A streamed answer is
 one event by design. The Live TV executor stayed at `sha-e899a42`. A Model's pod runs
 `cmd/model`, the seventh binary: clustarr's own server over llama.cpp,
 called through `github.com/hybridgroup/yzma` with no cgo

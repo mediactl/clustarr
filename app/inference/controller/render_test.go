@@ -19,6 +19,7 @@ package controller
 
 import (
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -198,7 +199,8 @@ func TestBuildStatefulSet(t *testing.T) {
 			env[*e.Name] = *e.Value
 		}
 	}
-	assert.Empty(t, env, "the engine is told everything by its arguments")
+	assert.Equal(t, map[string]string{"CUDA_CACHE_PATH": "/models/.cuda", "CUDA_CACHE_MAXSIZE": "4294967296"}, env,
+		"the engine is told everything by its arguments; these are the driver's")
 
 	var claim string
 	for _, v := range pod.Volumes {
@@ -274,6 +276,7 @@ func TestBuildStatefulSetHubEndpoint(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			m := recommender()
 			m.Spec.Source = tc.source
+			m.Spec.GPU = nil
 			m.Spec.SourceSecretRef = &clustarrv1.ModelSecretRef{Name: "hf"}
 			src, err := ParseSource(m.Spec.Source)
 			require.NoError(t, err)
@@ -288,6 +291,48 @@ func TestBuildStatefulSetHubEndpoint(t *testing.T) {
 				got = append(got, entry)
 			}
 			assert.Equal(t, tc.want, got)
+		})
+	}
+}
+
+// What the driver compiles is kept on the claim that outlives the pod, or
+// every wake compiles it again. A model on no GPU compiles nothing, and a
+// pvc source's claim is read-only.
+func TestCompiledKernelsAreKeptOnTheClaim(t *testing.T) {
+	for _, tc := range []struct {
+		name, source string
+		gpu, kept    bool
+	}{
+		{"an hf source on a GPU", "hf://ggml-org/gpt-oss-20b-GGUF", true, true},
+		{"an hf source on none", "hf://ggml-org/gpt-oss-20b-GGUF", false, false},
+		{"a pvc source on a GPU", "pvc://weights/qwen/model.gguf", true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m := recommender()
+			m.Spec.Source = tc.source
+			if !tc.gpu {
+				m.Spec.GPU = nil
+			}
+			src, err := ParseSource(m.Spec.Source)
+			require.NoError(t, err)
+			c := BuildStatefulSet(m, src, 1, testRuntime, owner()).Spec.Template.Spec.Containers[0]
+			dir := ""
+			for _, e := range c.Env {
+				if *e.Name == "CUDA_CACHE_PATH" {
+					dir = *e.Value
+				}
+			}
+			if !tc.kept {
+				assert.Empty(t, dir)
+				return
+			}
+			within := ""
+			for _, v := range c.VolumeMounts {
+				if strings.HasPrefix(dir, *v.MountPath+"/") {
+					within = *v.Name
+				}
+			}
+			assert.Equal(t, "models", within, "the weights' claim holds %q", dir)
 		})
 	}
 }

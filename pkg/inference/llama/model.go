@@ -162,7 +162,7 @@ func Load(o Options) (*Model, error) {
 	case "off":
 		// Without the file mapped: a mapped tensor kept in host memory is
 		// read from the disk by the first request that touches it, after
-		// the model said it was ready (over 50 s for Qwen4-35B-A3B).
+		// the model said it was ready.
 		mp.LazyMode, mp.LoadMode = yzma.LazyModeOff, yzma.LoadModeNone
 	case "auto":
 		mp.LazyMode = yzma.LazyModeAuto
@@ -349,6 +349,38 @@ func (m *Model) Decode() error {
 	default:
 		return fmt.Errorf("llama: decode failed (%d)", rc)
 	}
+}
+
+// Warm runs a full batch and then a single token, and forgets them. A GPU's
+// driver compiles a kernel the first time it runs, which can take minutes,
+// and a prompt and the tokens after it do not run the same ones: this is that
+// first time, before anyone is told the model is ready. Nothing else may use
+// m meanwhile.
+func (m *Model) Warm() error {
+	toks := m.Tokenize("a")
+	if len(toks) == 0 {
+		return errors.New("llama: warming: the vocabulary has no token for a letter")
+	}
+	tok := toks[len(toks)-1]
+	defer func() { m.Clear(); m.Reset(0) }()
+	// Room is left for the single token.
+	n := max(min(m.batchTokens, m.contextTokens-1), 1)
+	m.Clear()
+	for i := range n {
+		m.Add(tok, i, 0, m.Embeddings() || i == n-1)
+	}
+	if err := m.Decode(); err != nil {
+		return fmt.Errorf("llama: warming with %d tokens: %w", n, err)
+	}
+	if m.Embeddings() {
+		return nil
+	}
+	m.Clear()
+	m.Add(tok, n, 0, true)
+	if err := m.Decode(); err != nil {
+		return fmt.Errorf("llama: warming with one token: %w", err)
+	}
+	return nil
 }
 
 // Remove is engine.Backend's.
