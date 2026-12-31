@@ -15,6 +15,17 @@ the engine proposed in ADR-0034
 owner accepts the approach; §9 lists what is theirs to decide. "(call)"
 marks a judgement of mine.
 
+**Second pass, 2026-12-30 (late).** The first draft was checked against the
+running pod, the tree and KubeAI's source. Five things changed: §1's command
+line had lost three arguments, the ones that place the model across the T4
+and host memory (§1.1); the model's workload is a StatefulSet, which the
+manager can already create, in place of a Deployment, which it cannot
+(§4, §5.2); a hold is a key in `clustarr-progress`, as an agent's presence
+is, since a records bucket may not expire in 90 s (§5.3); a caller is
+answered only by a record that names its hold, which closes a race (§5.5);
+and phase 1 runs the image that runs today (§8). §11 weighs two simpler
+shapes.
+
 ## 1. What runs today (talos, measured 2026-12-30)
 
 llama-swap is a proxy that starts and stops `llama-server` processes inside
@@ -22,11 +33,12 @@ its own pod. It is outside clustarr: the chart only points at its address.
 
 | | |
 | --- | --- |
-| Pod | one, always running, on the GPU node (24 CPUs, 126 GiB, one Tesla T4 of 15 GB shared in four time slices) |
+| Pod | one, always running, on the GPU node (24 CPUs, 126 GiB, one Tesla T4 of 15 GB shared in four time slices; this pod holds the only slice taken) |
+| Image | `ghcr.io/mostlygeek/llama-swap:unified-cuda-rootless-2026-12-10`; its `llama-server` reports `1.1.1-dev (build 1, commit 54eb725)` |
 | Reserved all day | 32Gi of memory (request and limit), one GPU slice, up to 6 CPUs |
-| Weights | a 200Gi node-local volume, 42G used by two models |
-| The recommender's model | `llama-server -hf unsloth/Qwen4-35B-A3B-GGUF:UD-IQ4_XS --no-mmproj --lazy-mode off --threads 6 --ctx-size 32768 --jinja --temp 1.0 --top-p 0.95 --top-k 20 --min-p 0.0` |
-| While loaded | 14.35 of 15.36 GB of the T4, 31.8 GB resident in host memory |
+| Weights | a 200Gi claim on the node's NVMe, 42G used by two models (30G is this one, in two revisions) |
+| The recommender's model | `llama-server -hf unsloth/Qwen4-35B-A3B-GGUF:UD-IQ4_XS --no-mmproj --n-gpu-layers 999 --n-cpu-moe 14 --override-tensor per_layer_token_embd=CPU --lazy-mode off --threads 6 --ctx-size 32768 --jinja --temp 1.0 --top-p 0.95 --top-k 20 --min-p 0.0` (read from the running process) |
+| While loaded | 14.38 of 15.36 GB of the T4; 31.9 GB resident in host memory, of which 22.8 GB is the weights file mapped from disk and 9.0 GB is the process's own |
 | Idle | the process is stopped after 15 minutes; the pod and its reservations stay |
 | Loads | 7 in the last 72 hours, each unloaded 15 minutes later |
 | A cold ask | 6.3 s, load included, with the weights still in the node's page cache |
@@ -34,6 +46,25 @@ its own pod. It is outside clustarr: the chart only points at its address.
 
 A second model, `gpt-oss-20b`, is configured and was not loaded in those
 72 hours.
+
+### 1.1 How it fits a 15 GB card
+
+The model is larger than the T4. Four arguments make it fit, and they are
+the efficiency to carry over:
+
+| Argument | What it does (from this build's `--help`) |
+| --- | --- |
+| `--n-gpu-layers 999` | Every layer goes to the GPU |
+| `--n-cpu-moe 14` | The expert weights of the first 14 layers stay in host memory. Three billion of the model's 35 are active for a token, so most expert weights are idle at any moment |
+| `--override-tensor per_layer_token_embd=CPU` | The per-layer token embedding table (the "engram" of the configuration's description) is kept in host memory |
+| `--lazy-mode off` | That table is kept resident. `on` would read its rows from disk on demand |
+
+So the host's share is the mapped file: the kernel's page cache holds it,
+and holds it still after the process ends. That is why a reload takes six
+seconds, and §6 says what happens to it when there is no pod.
+
+`--jinja` is what gives the model its tool calls. `pkg/llm` sends tools
+today (`Chat.Tools`), so it stays.
 
 ## 2. Intent
 
@@ -81,7 +112,7 @@ engines.
 | Demand is in-flight HTTP requests counted in the proxy, scraped and averaged | Demand is a **hold**: a short-lived record a caller keeps while it needs the model (§5.3) | The manager already knows the work that is queued and the work that is coming. A proxy can only know what has arrived |
 | Every request passes through the proxy | clustarr's callers use the model's Service; a gateway exists only for callers outside clustarr (§5.7) | No hop, and no long streams through the control plane |
 | A model that never becomes ready holds its callers for ever (issues 50, 176) | A wake has a deadline, and its failure says why (§5.4) | |
-| Bare pods; a failed pod is not replaced (issue 809); a rollout surges one pod, which cannot schedule on a single GPU | A Deployment with the `Recreate` strategy | |
+| Bare pods; a failed pod is not replaced (issue 809); a rollout surges one pod, which cannot schedule on a single GPU | A StatefulSet: the old pod is stopped before the new one starts, and a failed one is replaced | |
 | llama.cpp's weights go to an `emptyDir`: every cold start downloads them again | A persistent volume, as llama-swap has | The weights are tens of gigabytes |
 | Nothing drains a pod before it is deleted | A model is never stopped while a hold stands | |
 | Idle to zero takes about ten minutes, by the averaging window | A set delay after the last hold is let go | A reload costs seconds (§1) |
@@ -91,11 +122,23 @@ and cache profiles, the other five engines, its messenger. KubeAI's NATS
 support is core NATS, at most once; clustarr's work queues already do that
 job on JetStream.
 
+**Its code beside clustarr's.** The repository is `kubeai-project/kubeai`
+now; `substratusai/kubeai` redirects to it.
+
+| KubeAI | Does | clustarr's counterpart |
+| --- | --- | --- |
+| `api/k8s/v1.ModelSpec` | `url`, `engine`, `args`, `env`, `minReplicas`, `maxReplicas`, `scaleDownDelaySeconds` | `Model` (§5.1) |
+| `internal/modelcontroller` (`calculatePodPlan`, `engine_llamacpp.go`) | Builds bare pods from the Model; `-hf` and an `emptyDir` at `LLAMA_CACHE` | `app/grab/controller/downloadclient/workload.go`: a StatefulSet and its claim, applied whole with owner references |
+| `internal/modelproxy.Handler` and `modelclient.ScaleAtLeastOneReplica` | A request for a model at zero sets one replica | A hold (§5.3). The download engines' `Wake` is the same idea: a signal requeues the owner |
+| `internal/loadbalancer.AwaitBestAddress` | Holds the request until a pod is ready; no limit but the caller's own | `hold.Acquire`, with the wake's deadline (§5.5) |
+| `internal/modelautoscaler` | 10 s samples of in-flight requests, a 10-minute average, `ceil(average / targetRequests)` | Not needed at one replica. `app/autoscale` does that job for agents, on `clustarr_consumer_lag` |
+
 ## 4. What clustarr already has
 
 | Existing code | What it gives this |
 | --- | --- |
-| `app/grab/controller/downloadclient/workload.go` | A resource that owns a workload and its volume, by server-side apply with owner references. The model host's shape |
+| `app/grab/controller/downloadclient/workload.go` | A resource that owns a StatefulSet and its volume claim, by server-side apply with owner references. The model host's shape |
+| `schema.AgentPresence` in `clustarr-progress` | A key a pod rewrites every 30 s and that lapses when it stops. A hold is the same thing |
 | `app/transcode/controller/pool/` | A pure `Template` and `applyHardware` (GPU request, runtime class, affinity, tolerations) and a pure `Next` for size. The pod is rendered the same way |
 | `app/autoscale` | Agents already sleep at zero replicas and wake on `clustarr_consumer_lag`. It scales and deletes Deployments; it creates none |
 | `app/recommend/controller/due.go` | `Due.Note` runs at the signal (played, finished, rated, watchlisted). The turn is published after ten quiet minutes, sixty at most. That is ten minutes of notice |
@@ -103,10 +146,11 @@ job on JetStream.
 | Live TV's plan and status records | The manager publishes what should be; a worker follows it over NATS and reads no resource |
 | `pkg/llm` | The one client. It has no retry, and a turn has three deliveries: an ask against a sleeping model would spend them |
 
-**The gap:** the manager has never created a Deployment or a Service. Its
-role holds `get`, `list`, `watch` and `delete` on Deployments and `update`
-on their scale. It gains `create` and `patch` on Deployments and Services
-in its own namespace.
+**The gap is small.** The manager's role already creates and patches
+StatefulSets and volume claims, for the download engines. It has never
+created a Deployment (`get`, `list`, `watch`, `delete`, and `update` on
+scale) or a Service (nothing). So the model is a StatefulSet, and the one
+Service is the chart's (§5.2): the role does not change.
 
 ## 5. Design
 
@@ -121,7 +165,9 @@ spec:
   source: hf://unsloth/Qwen4-35B-A3B-GGUF:UD-IQ4_XS
   engine: LlamaCpp
   contextTokens: 32768
-  args: ["--no-mmproj", "--lazy-mode", "off", "--threads", "6", "--jinja",
+  args: ["--no-mmproj", "--n-gpu-layers", "999", "--n-cpu-moe", "14",
+         "--override-tensor", "per_layer_token_embd=CPU", "--lazy-mode", "off",
+         "--threads", "6", "--jinja",
          "--temp", "1.0", "--top-p", "0.95", "--top-k", "20", "--min-p", "0.0"]
   resources:
     cpu: "6"
@@ -138,7 +184,7 @@ spec:
   wakeDeadline: 10m
 status:
   phase: Asleep            # Asleep, Waking, Ready, Failed
-  url: http://model-recommender.clustarr-system.svc:8080
+  url: http://model-recommender-0.clustarr-models.clustarr-system.svc:8080
   holds: 0
   readySince: null
   lastHeld: null
@@ -150,33 +196,50 @@ in `args`, so no float enters `api/`. `spec.source` takes `hf://` and
 `pvc://` at first; a gated repository's token is a Secret reference.
 `replicas.max` above one is refused until something needs it.
 
+`resources.memory` covers the mapped weights as well as the process: under
+a smaller limit the kernel drops pages of the file the model is reading
+and every token waits on the disk.
+
 ### 5.2 What the manager makes of it
 
-`app/inference/controller`, under one field manager, applies three objects
+`app/inference/controller`, under one field manager, applies two objects
 owned by the Model:
 
 - **A volume claim** for the weights, mounted where `llama-server` keeps
   its cache (`LLAMA_CACHE`, `HF_HOME`). The engine downloads on its first
-  start; no clustarr code fetches a model and none starts a process.
-- **A Deployment** of zero or one replica, strategy `Recreate`, running
-  the llama.cpp server image the chart pins:
+  start (30G for this model); no clustarr code fetches a model and none
+  starts a process.
+- **A StatefulSet** of zero or one replica, running the server image the
+  chart pins:
   `llama-server --port 8080 --alias <name> -hf <repo>:<quant> --ctx-size <n>`
   and then `spec.args`. Readiness is `/health`. The start-up probe is long
-  enough for a first download.
-- **A Service** in front of it.
+  enough for a first download. A StatefulSet stops the old pod before it
+  starts the new one, which is what a single GPU needs, and replaces a pod
+  that fails.
 
-The controller alone sets the replica count. The Deployment carries no
-`autoscale.clustarr.io/domain` label, so the agents' autoscaler leaves it
-alone. The manager also publishes each model's state as a record
-(`clustarr-models`, keyed by name: phase, address, context), so an agent
-learns it over NATS and reads no resource.
+The chart renders **one headless Service**, `clustarr-models`, that selects
+every model's pod; each StatefulSet names it, so a model answers at
+`model-<name>-0.clustarr-models.<namespace>.svc:8080` whichever Models
+exist. The manager makes no Service.
+
+The controller alone sets the replica count, in the same apply as the rest
+of the StatefulSet. The agents' autoscaler follows labelled Deployments
+only and leaves it alone. The manager also publishes each model's state as
+a record (`clustarr-models`, keyed by name: phase, address, context, and
+the holds it has counted), so an agent learns it over NATS and reads no
+resource.
 
 ### 5.3 Demand is a hold
 
-A caller that needs the model writes a hold and keeps it fresh:
-`clustarr-model-holds`, key `<model>.<holder>`, holding who and why. The
-bucket expires a record after 90 s, and a holder rewrites its own every
-30 s, so a caller that dies lets go by itself.
+A caller that needs the model writes a hold and keeps it fresh: a key in
+`clustarr-progress`, `hold.<model>.<holder>`, holding who and why. A holder
+rewrites its own every 30 s and deletes it when it is done. A hold stands
+for 90 s after its last write, by the time the bus stamped on that write,
+so a caller that dies lets go by itself and no pod's clock is trusted.
+
+It is telemetry beside `AgentPresence`, not a record: a records bucket may
+not expire sooner than a week (`events.RecordsMinTTL`), and a hold nobody
+rewrote must not last that long.
 
 | Holder | Holds when |
 | --- | --- |
@@ -185,8 +248,9 @@ bucket expires a record after 90 s, and a holder rewrites its own every
 | The manager's due pass | **Ahead of work**: from two minutes before a person's turn is to be published until an agent holds it |
 | The gateway (§5.7) | While a request from outside is in flight |
 
-The manager follows the bucket. A model is wanted while any hold on it
-stands.
+The manager watches those keys, so a hold wakes its model at once, and
+keeps a timer for the next one to lapse. A model is wanted while any hold
+on it stands.
 
 ### 5.4 Waking and sleeping
 
@@ -195,7 +259,7 @@ stands.
                            +--(wakeDeadline passes)--> Failed, with the pod's own reason
 
 - **Waking** sets one replica. `status` and the record say `Waking`.
-- **Ready** is the Deployment's readiness, which the manager watches.
+- **Ready** is the StatefulSet's readiness, which the manager watches.
 - **Sleeping** sets zero replicas, only when no hold has stood for
   `sleepAfter`. Five minutes (call): a reload is seconds, and llama-swap's
   fifteen was chosen for a process that was costly to lose.
@@ -207,8 +271,15 @@ stands.
 ### 5.5 Callers
 
 `pkg/inference/hold` is the whole client: `Acquire(ctx, model)` writes the
-hold, waits for `Ready` up to the deadline and answers the address;
-`Release` lets go. `pkg/llm` is unchanged underneath it.
+hold, waits up to the deadline and answers the address; `Release` lets go.
+`pkg/llm` is unchanged underneath it.
+
+**`Acquire` answers only on a model record that is `Ready` and names its
+hold.** A record that says `Ready` and was written before the hold proves
+nothing: the manager may be stopping the model at that moment. The manager
+names a hold only after it has counted it, and it stops a model only when
+it counts none, so a caller that has been named cannot lose the model
+under its ask.
 
 - **A turn is published only when its model is ready.** The due pass
   takes its hold, and publishes the turn when the model's phase is
@@ -257,7 +328,7 @@ in `docs/observability.md` when built: `clustarr_model_phase` (`model`,
 
 | | llama-swap today | Model host |
 | --- | --- | --- |
-| Engine and arguments | `llama-server`, the line in §1 | The same line. Speed is the engine's |
+| Engine and arguments | `llama-server`, the line in §1 | The same binary and the same line (§8). Speed is the engine's |
 | Path of an ask | agent, llama-swap's proxy, llama-server | agent, llama-server |
 | Idle | 32Gi and a GPU slice reserved; process stopped after 15 min | No pod; nothing reserved |
 | A cold ask | 6.3 s (measured) | The same load, plus a pod's start (not measured; the image is on the node) |
@@ -265,8 +336,17 @@ in `docs/observability.md` when built: `clustarr_model_phase` (`model`,
 | Weights | A 200Gi node-local volume | The same kind of volume. A new claim downloads once |
 | A wake ahead of work | None; the first ask pays | The due pass's hold |
 
-The reload is fast because the node keeps the file in its page cache after
-the process ends; that is the node's doing and outlives a pod.
+**Nothing reserved is also nothing kept.** The reload is fast because the
+node holds 22.8 GB of the weights in its page cache after the process
+ends. Today the standing pod's 32Gi keeps that much of the node out of
+other pods' hands. With no pod, the scheduler may give it away, and
+whatever fills it pushes the weights out. The next wake then reads them
+from the NVMe again: slower, by an amount phase 1 measures, and not a
+failure, since a wake has a deadline of minutes and a foreseen wake starts
+two minutes early. The node has 126 GiB and the model's pod holds the only
+GPU slice taken, so this is the rare case today. The same goes for the
+slice itself: a pod that is gone has no claim on it, and §5.4's `Failed`
+says so when another has taken it.
 
 **The GPU is shared.** Loaded, the model leaves 1 GB of the T4 free, so a
 GPU transcode started then has nowhere to go. Today nothing knows. A model
@@ -292,7 +372,7 @@ the current model stays, and changing it is one line of a Model.
 
 | Phase | Builds | Proven by |
 | --- | --- | --- |
-| 1 | The kind, the controller, the record. On talos, a Model with `replicas.min: 1` beside llama-swap | The same ask timed against both: tokens per second within noise |
+| 1 | The kind, the controller, the record. On talos, a Model with `replicas.min: 1` beside llama-swap, **on the image llama-swap runs today** with `llama-server` as its command (the binary is on its path), so the build is the same and only the hosting differs | The same ask timed against both: tokens per second within noise. A wake timed twice: with the weights in the page cache, and after a node restart |
 | 2 | Holds, sleeping, `pkg/inference/hold` in the recommend and import agents, the due pass's hold | On kind with a stub engine: a turn against a sleeping model is published only when it is ready and spends one delivery; a model with a standing hold is never stopped; a model that cannot schedule fails with its reason at the deadline |
 | 3 | The recommender on talos moved to the Model | A week of turns; then llama-swap is removed, on the owner's word |
 | 4 | The gateway; GPU admission with the transcode pools; the comparison of §7 | Each its own note |
@@ -302,25 +382,63 @@ did.
 
 ## 9. Calls the owner may want to overturn
 
-1. **The manager may create Deployments and Services** in its namespace.
-   It is a wider role than it has had.
+1. **The model is a StatefulSet behind the chart's one Service**, so the
+   manager's role does not widen. The other way is a Deployment and a
+   Service per model, with `create` and `patch` on both added to the role.
 2. **The group and kind**: `Model` in `inference.clustarr.io`.
 3. **The gateway is optional and is an agent domain.** If nothing outside
    clustarr asks a model, it is never built.
 4. **`gpt-oss-20b` is not carried over.** It would be a second Model if it
    is still wanted.
 5. **Five minutes idle before sleeping**, against llama-swap's fifteen.
-6. **The upstream llama.cpp server image** in place of the build inside
-   llama-swap's image.
+6. **The image.** Phase 1 runs llama-swap's image for its `llama-server`,
+   so nothing about the engine changes with the hosting. Moving to the
+   upstream llama.cpp server image is a later change of one value, proven
+   by the same timing.
+7. **Whether to build this at all before ADR-0034.** §11's first shape
+   drops llama-swap with no code. What this design adds over it is the
+   freed 32Gi and slice, the wake ahead of work, and a model clustarr can
+   see.
 
 ## 10. Not verified
 
 - That the upstream image accepts every argument of §1's line
-  (`--lazy-mode off` in particular), and that its build is as fast.
+  (`--lazy-mode` and the tensor override in particular), and that its
+  build is as fast. Phase 1 does not depend on it.
 - A pod's start time on the GPU node, and so the whole cold wake.
-- How the model comes to sit partly in host memory: §1's line sets no GPU
-  layers, and the server made the split itself. The arguments are copied
-  as they stand.
-- That the page cache keeps the weights through a pod's deletion when the
-  node is short of memory.
+- A wake with the weights out of the page cache, and how readily the node
+  gives that cache up once no pod reserves the memory.
+- That "engram" in the configuration's description means the
+  `per_layer_token_embd` table. It is read from the override and from the
+  help text of `--lazy-mode`, not from the model's card.
+- That a pod of a StatefulSet answers at its name under a headless Service
+  on talos's DNS as soon as it is ready. It is standard; it was not tried.
 - KubeAI's behaviour was read from its source, not run.
+
+## 11. Simpler shapes weighed
+
+**The engine's own sleep.** This build of `llama-server` has
+`--sleep-idle-seconds`: it unloads the model after that long idle and
+loads it on the next request. One Deployment in the chart running §1's
+line with `--sleep-idle-seconds 900` does what llama-swap does for one
+model, with no kind, no controller and no code. It frees the T4's memory
+while idle. It does not free the 32Gi or the slice, which belong to the
+pod; nothing in clustarr knows whether the model is awake; nothing wakes
+it ahead of work; and the first ask pays the load, as now. It is the
+honest floor: if dropping llama-swap were the whole aim, this is the
+change to make. It is also a fallback the Model leaves open, since the
+flag can go in `spec.args` with `replicas.min: 1`.
+
+**The agents' autoscaler.** A chart Deployment of the model at zero,
+labelled for `app/autoscale` and scaled on the recommend consumer's lag.
+No kind and no hold; lag counts a delivered turn until it is acknowledged,
+so the model would stay up through the ask. It was not taken: the import
+agent's asks ride a queue shared with every import, so the model would
+wake for all of them or none; the turn reaches the agent as the model
+starts to wake, so the agent still needs something that waits for ready
+without spending deliveries; and lag is work that has arrived, with no
+way to say "in two minutes".
+
+**KubeAI installed as it is.** §3's faults, on a path where a turn has
+three deliveries: no wake deadline, weights fetched again on each cold
+start, and a second proxy and controller beside the manager.
