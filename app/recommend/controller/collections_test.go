@@ -133,7 +133,10 @@ func keeperNew(t *testing.T, objs ...client.Object) *keeperRig {
 	t.Helper()
 	r := newRig(t, append(append(keeperLibrary(), people()...), objs...)...)
 	k := &keeperRig{rig: r, picks: r.bus.KV(events.BucketRecommend), mem: r.bus.KV(events.BucketRecommendMemory)}
-	k.keeper = &controller.Collections{Client: statusAsApply(r.client.(client.WithWatch)), Namespace: ns, Signals: r.sig, Picks: k.picks, Clock: r.clock.Now}
+	k.keeper = &controller.Collections{
+		Client: statusAsApply(r.client.(client.WithWatch)), Namespace: ns, Signals: r.sig, Picks: k.picks, Clock: r.clock.Now,
+		Catalog: r.bus.KV(events.BucketRecommendCatalog),
+	}
 	sections := catalogSections{by: map[string]string{
 		guidArrival: "Movies", guidAnnihilation: "Movies", guidSeverance: "TV Shows",
 	}, fail: map[string]bool{}}

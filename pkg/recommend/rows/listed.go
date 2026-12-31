@@ -18,6 +18,8 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 package rows
 
 import (
+	"slices"
+
 	"github.com/mediactl/clustarr/pkg/recommend"
 	"github.com/mediactl/clustarr/pkg/recommend/list"
 	"github.com/mediactl/clustarr/pkg/recommend/merge"
@@ -55,11 +57,16 @@ func (l *listed) score(p *recommend.Pick) {
 }
 
 // FromList is Make with the panels cut from the person's list: a seed's panel
-// holds the titles whose largest because is the seed, and a pool's panel
-// orders the pool's neighbours, both in the list's order. A pick the list
+// holds the titles whose largest because is the seed, filled where those are
+// too few for a panel (seedTiers), and a pool's panel orders the pool's
+// neighbours, both in the list's order. A pick the list
 // holds carries its score and parts. in.Top is claimed as Make claims it; give
 // it TopFromList's answer. in.Declared names the library the list is of.
-func FromList(in Input, l list.Record) Result { return form(in, listedOf(in, l)) }
+func FromList(in Input, l list.Record) Result {
+	res := form(in, listedOf(in, l))
+	res.Source = l.Source
+	return res
+}
 
 // TopFromList is Top picks: the head of the list, up to the declared limit.
 // It leaves out what is no longer a candidate or was passed over, and a title
@@ -125,7 +132,29 @@ func (b *builder) listedUnits(p recommend.Pool, seeds []string) []*unit {
 				u.ids = append(u.ids, e.ID)
 			}
 		}
+		u.more = b.seedTiers(p, s, free)
 		out = append(out, u)
 	}
 	return out
+}
+
+// seedTiers are what fills a seed's panel, in turn, when too few titles have
+// the seed as their largest because: those that name it at all, then those
+// alike it as a panel formed with no list takes them. Both hold only titles of
+// the list, in its order.
+func (b *builder) seedTiers(p recommend.Pool, seed string, free map[string]bool) [][]string {
+	st, _ := b.t().Title(seed)
+	var named, alike []string
+	for _, e := range b.listed.entries {
+		if !free[e.ID] {
+			continue
+		}
+		if slices.ContainsFunc(e.Because, func(x merge.Because) bool { return x.ID == seed }) {
+			named = append(named, e.ID)
+		}
+		if b.t().Fit(e.ID, p) >= p.Floor && (b.t().Likeness(e.ID, seed) >= Neighbour || slices.Contains(st.Similar, e.ID)) {
+			alike = append(alike, e.ID)
+		}
+	}
+	return [][]string{named, alike}
 }

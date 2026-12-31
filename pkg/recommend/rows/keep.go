@@ -111,6 +111,14 @@ func ownsRow(key string) bool {
 // row that is gone is forgotten.
 func Remember(r *memory.Record, uid string, res Result, modelled Modelled, now time.Time) {
 	was := StandingOf(r.Rows[uid])
+	wasSource := map[string]string{}
+	for _, ps := range r.Rows[uid] {
+		for _, p := range ps {
+			if p.Source != "" {
+				wasSource[p.ID] = p.Source
+			}
+		}
+	}
 	have := map[string]bool{}
 	for _, row := range res.Rows {
 		have[row.Key] = true
@@ -121,7 +129,14 @@ func Remember(r *memory.Record, uid string, res Result, modelled Modelled, now t
 			if !ok || at.IsZero() {
 				at = now
 			}
-			ps[i] = memory.Pick{ID: id, Reason: p.Reason, AddedAt: at}
+			// A pick the list holds carries its parts, and is of the list's
+			// source, and rows the turn chose are the turn's; one brought
+			// into a list's row by a turn keeps what it had.
+			source := wasSource[id]
+			if res.Source == SourceTurn || p.Parts != nil && res.Source != "" {
+				source = res.Source
+			}
+			ps[i] = memory.Pick{ID: id, Reason: p.Reason, AddedAt: at, Source: source}
 			if row.Pool != "" {
 				ps[i].Basis = []string{row.Pool}
 			}

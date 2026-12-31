@@ -66,6 +66,7 @@ func wantsRig(t *testing.T, managed bool) (*agent.Settler, wants.Store, []string
 	return &agent.Settler{
 		Picks: bus.KV(events.BucketRecommend), Memory: memory.Store{KV: bus.KV(events.BucketRecommendMemory)},
 		Profiles: settleProfiles{prof}, Clock: clock, Wants: store, Catalog: catalogOf(titles),
+		Lists: bus.KV(events.BucketRecommendLists), Signals: bus.KV(events.BucketRecommendSignals), Models: running(t, bus),
 	}, store, lacked
 }
 

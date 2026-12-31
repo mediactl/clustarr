@@ -50,6 +50,10 @@ func applyTop(c *Case, raw json.RawMessage) ([]string, error) {
 	var picks []memory.Pick
 	seen := map[string]bool{}
 	franchise := map[string]int{}
+	c.change.named = map[string]bool{}
+	for _, in := range a.Top {
+		c.change.named[in.ID] = true
+	}
 	for _, in := range a.Top {
 		if len(picks) >= c.d.Limit {
 			break
@@ -66,6 +70,12 @@ func applyTop(c *Case, raw json.RawMessage) ([]string, error) {
 		}
 		seen[in.ID] = true
 		pk := memory.Pick{ID: in.ID, Reason: c.cleanReason(in.ID, in.Reason), Basis: c.cleanBasis(in.Basis), AddedAt: c.now}
+		if pk.Reason != "" {
+			if c.change.answers == nil {
+				c.change.answers = map[string]answered{}
+			}
+			c.change.answers[in.ID] = answered{reason: pk.Reason, basis: pk.Basis}
+		}
 		if old, ok := standing[in.ID]; ok {
 			pk.AddedAt = old.AddedAt
 			if pk.Reason == "" {

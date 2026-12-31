@@ -61,8 +61,9 @@ func rowsOf(pc *catalogv1.PlexCollection) int {
 // gone or holds fewer than recommend.MinRowPicks titles the library has
 // (§5.10, "Made by the manager"). pc carries the person's Plex label, and
 // its status lists the rows. A nil picks is an answer not read: nothing is
-// changed.
-func (c *Collections) children(ctx context.Context, pc *catalogv1.PlexCollection, picks *recommend.Picks, who string, allow [][]string, rating string) error {
+// changed. shows leaves out of a row what its person may no longer be shown;
+// nil leaves out nothing.
+func (c *Collections) children(ctx context.Context, pc *catalogv1.PlexCollection, picks *recommend.Picks, who string, allow [][]string, rating string, shows showing) error {
 	if picks == nil {
 		return nil
 	}
@@ -99,6 +100,9 @@ func (c *Collections) children(ctx context.Context, pc *catalogv1.PlexCollection
 	}
 	var status []catalogv1.PlexRecommendedRow
 	for i, row := range rows {
+		if shows != nil {
+			row.Picks = slices.DeleteFunc(slices.Clone(row.Picks), func(p recommend.Pick) bool { return !shows(row.Key, p) })
+		}
 		names, certs, err := c.memberNames(ctx, pc, row)
 		if err != nil {
 			return err

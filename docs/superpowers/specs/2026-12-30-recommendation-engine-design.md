@@ -411,8 +411,17 @@ ledger's own mark of a finished title (a film played or marked; a series
 with four fifths of its held episodes watched) beside the class
 (`source.PersonFrom`, 2026-12-31). A rated title goes by its class alone:
 the play never overrides the rating. A finished play still seeds no
-"Because you liked" panel. Graded weights and folding negatives in with a negative weight
-are experiments for the harness (§9), not defaults.
+"Because you liked" panel. Folding negatives in with a negative weight is
+an experiment for the harness (§9), not a default.
+
+**Weights (2026-12-31, §9 experiment 3).** A positive title is folded in
+with a weight, the product of two numbers: 2 if its class is loved, else
+1; and its place among the person's positives ordered by when each was
+last touched, 1 for the newest falling in a line to 0.5 for the oldest
+(one positive alone is the newest). A title the ledger gives no time for
+takes the oldest place. The weight multiplies the title's row in the
+walk, in EASE and in the content table alike; the history length, the
+evidence and the confidence still count titles, not weights.
 
 ### 5.2 Sources
 
@@ -499,6 +508,17 @@ The first draft joined by rank, and that lost.
    list.
 4. **Caps.** At most two titles of a franchise in any ten (call).
 5. **Cut** to 200.
+6. **Turns**, only where the third line of the join made the list (no
+   crowd model, or a person with no positive that has a row) and the
+   person has six positives or more (2026-12-31, §9 experiment 8). The
+   positives are split into at most three taste groups by the content
+   table's likeness. Each of the list's first 50 belongs to the group
+   whose titles give it the largest content value (a tie to the larger
+   group); a title no group values keeps its place. Every other place,
+   in order, goes to the group with the smallest (places taken + 0.5) /
+   (titles in the group), which gives its best-scored title left. The
+   scores are not changed; `rank` is the place after the turns. The caps
+   of step 4 are applied again after.
 
 The three weights are measured (§2). For a title the crowd knows, any
 crowd weight from 0.8 to 1 scores within 0.005; 0.9 keeps the content
@@ -978,9 +998,12 @@ model did not write are written from `because` by template. The answer
 goes into the collection's picks as today, with how far each title moved.
 
 **When.** After a list is written, if its packet's digest is new, and at
-most once in six hours for a person and library (call). A list is shown
-the moment the engine writes it; the model's order replaces the head when
-it arrives.
+most once in thirty minutes for a person and library (call; six hours in
+the first draft, shortened on 2026-12-31 so that a play or a rating is
+answered the same sitting: the vector record's section 12.1). A list is
+shown the moment the engine writes it; the model's order replaces the
+head when it arrives. The packet is cut to a budget of tokens when phase 3
+is built, and the ask is timed.
 
 The exploring turn (the window and the tools of the 12-16 design §6 and
 §7) is what this replaces for Top picks and the panels. The MCP server
@@ -1016,10 +1039,54 @@ is always in the table. Two callers:
      to like, by a model trained on likes and by one trained on every
      rating. This decides what a play with no rating should count as.
   3. Graded weights and negative weights (§5.1), and the sketch's recency
-     and rating multipliers.
+     and rating multipliers. **The positive half run 2026-12-31
+     (`-experiment weights`, `select`): taken.** A like the person rated
+     5 stars (class loved) weighs 2, and a like's weight falls by its
+     place in the person's history, 1 for the newest to 0.5 for the
+     oldest. Chosen among 23 settings on the 10,032 validation people
+     (highest mean nDCG@10 on the engine row, losing no more than .003 at
+     three titles) and then read on the test people: .2755, .2756,
+     .2478, .2114 against .2730, .2687, .2374, .1991, the gain at 80%
+     the same in each half of the people (+.0128, +.0119). Place alone,
+     which is all a play with no rating can have, keeps two thirds of
+     it (.2741, .2724, .2437, .2073). A half-life in years did no better
+     than place. The public's histories are rated in bursts, so place
+     there is not the calendar; the household replay is the check.
+     Negative weights: not run.
   4. A title with no row borrowing its content neighbours' rows (§5.5).
   5. The `cards` encoder against `facts` on any kind that gains a
      dataset (§6.3). Until one does, films stand in.
+  6. The line a public rating must reach to be a like. **Run 2026-12-31
+     (`-train-like`): 4.0 stays.** At 3.5 nothing gains. At 4.5 EASE
+     alone gains .005 to .008 on short histories, the engine is within
+     noise, and 108 of the library's titles lose their row.
+  7. What the lists are made of (`-experiment measures`), since nDCG on
+     public people rewards the famous. The engine's first tens reach 426
+     of the library's titles and its first twenties 540; the 50 titles
+     with the most votes take .56 of the first twenty places; two people's
+     first twenties share .20. A list with no crowd model, votes with
+     0.15 content: 119 and 136 titles, .86 of the places, .36 shared; at
+     0.3 content 311 and 371, .63, .19, for .03 of nDCG@10 on short
+     histories; at 0.5, 651 and 776, .39, .10, for .06. And raising
+     content narrows a list inside: the share of people whose first ten
+     touches two or more of their own taste groups falls from .84 to .73
+     (ten titles) and .72 to .53 (80%).
+  8. The remedy for 7 (`-experiment pooling`): the content value pooled
+     over a person's taste groups (at most three, for a history of six
+     likes or more) in place of one sum. **Taken for a library with no
+     crowd model: content stays 0.15 and the first 50 are dealt in turns**
+     (each title belongs to the group that values it most; each place
+     goes to the group with the smallest (taken + 0.5) / size, which
+     gives its best title left; a title no group values keeps its place).
+     Beside the sum at 0.15 on ten titles and on 80%: nDCG@10 .130/.106
+     against .132/.106, recall the same, first-ten reach 136/148 against
+     109/110, the most-voted 50's share .77/.74 against .82/.79, shared
+     .23/.21 against .30/.27, two groups or more .99/.93 against .84/.72.
+     The groups and the variety are judged by the likeness that builds
+     the content value, and turns raise the count partly by construction;
+     what is measured apart from that is that the order costs nothing and
+     people's lists are less alike. In a library with a crowd model no
+     pooling moved nDCG by more than .0004: none is used there.
 
 The household replay stays what it is: a check that nothing got worse.
 
@@ -1093,7 +1160,37 @@ the walk .279/.702, .271/.715, .234/.703, .181/.743; the crowd .275/.693,
 .268/.710, .234/.708, .194/.773; and the join .273/.692, .269/.710,
 .237/.708, .199/.775: phase 0's figures within .002, and published.
 Metrics: `clustarr_recommend_trains_total`, `_train_seconds`,
-`_model_titles`, `_model_quality`.
+`_model_titles`, `_model_quality`. The consumer's pending ceiling was 4
+and is 32: a task naked onto its back-off holds its place while it waits,
+and on kind four failed trainings stopped every library's (4 held, 28
+undelivered).
+
+**Phase 2 as built (2026-12-31).** The settle task builds a person's
+list for each library (`list.Build`) and puts it in
+`clustarr-recommend-lists` (a record nobody writes again expires after 30
+days) before it forms rows; `clustarr_recommend_list_seconds` times it.
+Who orders a collection is one predicate, `list.Orders`, read by the
+settle and by the turn alike: the list orders a collection that has no
+prompt, in a library whose list was made with a model. A collection with
+a prompt, and every collection of a library with no model, is settled as
+it was before there were lists; so Series and Anime are unchanged until
+their libraries have a model (phase 2b). Where the list orders, the picks
+are its head with their score and parts, a seed's panel is the titles
+whose largest because is the seed (a panel is kept at its own threshold,
+6 titles new and 4 standing, filled from titles that are no other seed's
+first), the turn may attach a reason to a pick and remove a title it
+passed over but adds none, and a pick's `source` is the list's (`join`,
+`declared`, `arrivals`, `popular`) or `turn`. A settle that forms too
+little empties no shelf and no row. The keeper reads through `serve`: a
+title watched or avoided since, gone from the library, or not playable by
+the share leaves at once, with the model server stopped; a title the
+catalog cannot describe stays. The manager asks for a settle on a play
+or a rating (as before), when a library's model or catalog stamp changes
+(at most once in 30 minutes a person), and when a person's list is
+missing or a week old (read hourly). Not run on a cluster: the owner
+moved every phase's kind proof to one run at the end of the build
+(2026-12-31: "skip the e2e tests for this scenario and finish implementing
+all waves ... a complete e2e test at the end and then fix").
 
 Each phase is deployable alone, and work stops at any phase whose numbers
 do not beat the one before. Phases 0 and 1 change nothing a person sees.

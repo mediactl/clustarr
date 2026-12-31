@@ -37,6 +37,8 @@ import (
 	"github.com/mediactl/clustarr/pkg/obs/logging"
 	"github.com/mediactl/clustarr/pkg/obs/tracing"
 	"github.com/mediactl/clustarr/pkg/recommend"
+	"github.com/mediactl/clustarr/pkg/recommend/rows"
+	"github.com/mediactl/clustarr/pkg/recommend/serve"
 	"github.com/mediactl/clustarr/pkg/recommend/signals"
 )
 
@@ -63,8 +65,9 @@ const (
 // recommender design, 2026-12-16, §9). It asks no model: the recommend
 // agent's turns write each collection's picks to clustarr-recommend, and
 // the keeper applies them as spec.members under its own field manager, less
-// every title one of the collection's people has touched, so a watched
-// title leaves within a minute whether or not the model has answered. The
+// every title one of the collection's people may no longer be shown
+// (serve.View.Shows), so a watched title leaves within a minute whether or
+// not anything has been written again. The
 // collection's rows beside Top picks are children.go's.
 type Collections struct {
 	// Client lists and applies PlexCollections, and reads Movies and
@@ -75,6 +78,9 @@ type Collections struct {
 	// and what each touched; Picks is clustarr-recommend.
 	Signals events.KV
 	Picks   events.KV
+	// Catalog is clustarr-recommend-catalog, read for what a title is when a
+	// pick is checked against what its people may still be shown (shows).
+	Catalog events.KV
 	Clock   func() time.Time
 	// Library says where each title is: the catalog pass's index
 	// (*Catalog in production). Nil, or not Indexed, the evidence gate is
@@ -487,19 +493,19 @@ func (c *Collections) Keep(ctx context.Context, pc *catalogv1.PlexCollection, pe
 		if len(accounts) == 1 {
 			held.Account = accounts[0]
 		}
-		if err := c.children(ctx, pc, held, nameOf(held, people), nil, ""); err != nil {
+		if err := c.children(ctx, pc, held, nameOf(held, people), nil, "", nil); err != nil {
 			return err
 		}
 		return c.peopleStatus(ctx, pc, standing, known, 0)
 	}
 	var chosen []recommend.Pick
+	var shows showing
 	if picks != nil {
-		touched, err := c.touchedBy(ctx, accountsOf(pc, people))
-		if err != nil {
+		if shows, err = c.shows(ctx, pc, accounts, picks); err != nil {
 			return err
 		}
 		for _, p := range picks.Picks {
-			if !touched[recommend.TitleID(p.Kind, p.TmdbID)] {
+			if shows("", p) {
 				chosen = append(chosen, p)
 			}
 		}
@@ -509,7 +515,7 @@ func (c *Collections) Keep(ctx context.Context, pc *catalogv1.PlexCollection, pe
 		return err
 	}
 	allow := allowed(pc, people)
-	if err := c.children(ctx, pc, picks, nameOf(picks, people), allow, contentRatingOf(allow, certs)); err != nil {
+	if err := c.children(ctx, pc, picks, nameOf(picks, people), allow, contentRatingOf(allow, certs), shows); err != nil {
 		return err
 	}
 	return c.peopleStatus(ctx, pc, standing, known, len(certs))
@@ -608,25 +614,114 @@ func certification(obj client.Object) string {
 	return ""
 }
 
-// touchedBy are the titles any of accounts has played, marked or rated:
-// the shelf shows none of them.
-func (c *Collections) touchedBy(ctx context.Context, accounts []int64) (map[string]bool, error) {
-	out := map[string]bool{}
+// showing says whether a pick of the row key ("" for Top picks) may still be
+// shown to the collection's people.
+type showing func(row string, p recommend.Pick) bool
+
+// shows checks picks against what each of accounts may be shown now
+// (serve.View.Shows): not touched, still in the collection's library, played
+// by their share and matching none of their avoids. A title that fails for one
+// of several people is not shown.
+//
+// Where a title is comes from the catalog pass's index, which holds its
+// reading through a Plex that answers with no sections; the rest from the
+// catalog bucket. Before a pass has indexed the library, and with no Catalog,
+// only what the people touched is left out.
+func (c *Collections) shows(ctx context.Context, pc *catalogv1.PlexCollection, accounts []int64, picks *recommend.Picks) (showing, error) {
+	records := make([]*signals.Record, 0, len(accounts))
 	for _, a := range accounts {
 		rec, ok, err := signals.Read(ctx, c.Signals, a)
 		if err != nil {
 			return nil, err
 		}
-		if !ok {
-			continue
-		}
-		for _, e := range rec.Entries {
-			if e.Touched() {
-				out[e.ID] = true
-			}
+		if ok {
+			records = append(records, &rec)
 		}
 	}
-	return out, nil
+	if c.Catalog == nil || !c.indexed() {
+		touched := map[string]bool{}
+		for _, r := range records {
+			for _, e := range r.Entries {
+				if e.Touched() {
+					touched[e.ID] = true
+				}
+			}
+		}
+		return func(_ string, p recommend.Pick) bool { return !touched[recommend.TitleID(p.Kind, p.TmdbID)] }, nil
+	}
+	section, kind := pc.Spec.Library, kindOf(pc.Spec.ItemType)
+	all := slices.Clone(picks.Picks)
+	for _, row := range picks.Rows {
+		all = append(all, row.Picks...)
+	}
+	if picks.Far != nil {
+		all = append(all, picks.Far.Picks...)
+	}
+	titles := map[string]recommend.Title{}
+	// unknown are titles the index places that the catalog cannot describe.
+	unknown := map[string]bool{}
+	for _, p := range all {
+		id := recommend.TitleID(p.Kind, p.TmdbID)
+		if _, ok := titles[id]; ok || id == "" {
+			continue
+		}
+		// Gone from the library only on the index's word: it places the
+		// title in another, or nowhere.
+		at, placed, ok := c.Library.Place(id)
+		switch {
+		case ok && (at != section || placed != kind):
+			continue
+		case !ok && !c.Library.Unplaced(id):
+			continue
+		}
+		var t recommend.Title
+		e, err := c.Catalog.Get(ctx, recommend.CatalogKey(p.Kind, p.TmdbID))
+		switch {
+		case errors.Is(err, events.ErrKeyNotFound):
+			unknown[id] = true
+			continue
+		case err != nil:
+			return nil, fmt.Errorf("recommend: the catalog's %s: %w", id, err)
+		case json.Unmarshal(e.Value, &t) != nil:
+			unknown[id] = true
+			continue
+		}
+		t.Section, t.Kind, t.OnServer = section, kind, true
+		titles[id] = t
+	}
+	title := func(id string) (recommend.Title, bool) { t, ok := titles[id]; return t, ok }
+	if len(records) == 0 {
+		records = append(records, nil)
+	}
+	return func(row string, p recommend.Pick) bool {
+		id := recommend.TitleID(p.Kind, p.TmdbID)
+		for _, r := range records {
+			// What the catalog cannot describe is held back only for having
+			// been touched.
+			if unknown[id] {
+				if r != nil {
+					if e, ok := r.Entry(id); ok && e.Touched() {
+						return false
+					}
+				}
+				continue
+			}
+			v := serve.View{Signals: r, Title: title}
+			// Up next holds a series they watched through that a new season
+			// has arrived of: it is theirs, and there to be shown.
+			if row == rows.NextKey && r != nil {
+				if e, ok := r.Entry(id); ok && !e.NewSeasonAt.IsZero() {
+					without := *r
+					without.Entries = slices.DeleteFunc(slices.Clone(r.Entries), func(x signals.Entry) bool { return x.ID == id })
+					v.Signals = &without
+				}
+			}
+			if !v.Shows(section, kind, id) {
+				return false
+			}
+		}
+		return true
+	}, nil
 }
 
 // apply declares chosen, those of them the library still holds, as pc's

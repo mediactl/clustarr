@@ -1109,8 +1109,13 @@ func defaultConsumers() []ConsumerSpec {
 			Name: ConsumerRecommendTrain, Stream: StreamWorkCatalog,
 			Filters: []string{FilterCatalogRecommendRatings, FilterCatalogRecommendTrain},
 			AckWait: 5 * m, MaxDeliver: 4,
-			BackOff:       []time.Duration{5 * m, 30 * m, 2 * h},
-			MaxAckPending: 4,
+			BackOff: []time.Duration{5 * m, 30 * m, 2 * h},
+			// 32, the marker worker's figure and for its reason: a task
+			// naked onto the BackOff holds its place while it waits, and at
+			// 4 four failed trainings stopped every library's (kind,
+			// 2026-12-31: 4 held, 28 undelivered). Slots stays 1: one
+			// training at a time is the memory limit's assumption.
+			MaxAckPending: 32,
 			Slots:         1,
 			RequeueOnStop: true,
 		},
@@ -1397,6 +1402,12 @@ func defaultBuckets() []BucketSpec {
 		// Durable: the wants are rebuilt on the next settle, but the import
 		// list that downloads them would see an empty list until then.
 		durable(b(BucketRecommendWants, 0, "Each person's wanted titles the server lacks, written by the recommend agent.")),
+		// A list is rebuilt at least weekly while its person is here, so one
+		// left to expire is a person who is gone (RecommendListsTTL).
+		// Durable: a list is rebuilt at the person's next settle, but the
+		// manager remembers what it last asked for, so a memory bucket would
+		// leave everyone with none for a week after a NATS restart.
+		durable(b(BucketRecommendLists, RecommendListsTTL, "Each person's list for each library, written by the recommend agent.")),
 		// Durable: MediUX is asked once per item a week; a memory bucket
 		// would ask the whole library again after every NATS restart.
 		durable(b(BucketMediux, 0, "MediUX's sets per TMDB id, id mappings and the content list, read through by the metadata agent.")),

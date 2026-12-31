@@ -68,18 +68,27 @@ var (
 	)
 	// RecommendPicksWatchedTotal counts the titles that stood on a person's
 	// row and were found watched, and removed, by row (top, next, panel,
-	// far).
+	// far) and by the source of the list the pick was taken from (join,
+	// declared, arrivals, popular, or none for a pick from no list).
 	RecommendPicksWatchedTotal = newCounterVec(
 		"clustarr_recommend_picks_watched_total",
-		"Picks found watched and taken off their row, by row.",
-		"row",
+		"Picks found watched and taken off their row, by row and list source.",
+		"row", "source",
 	)
 	// RecommendPicksIgnoredTotal counts the picks that left a row as ignored
-	// (on it for six weeks while the person finished other things), by row.
+	// (on it for six weeks while the person finished other things), by row
+	// and list source.
 	RecommendPicksIgnoredTotal = newCounterVec(
 		"clustarr_recommend_picks_ignored_total",
-		"Picks that left their row as ignored, by row.",
-		"row",
+		"Picks that left their row as ignored, by row and list source.",
+		"row", "source",
+	)
+	// RecommendListSeconds is how long one person's list of one library took
+	// to build and to write.
+	RecommendListSeconds = newHistogramVec(
+		"clustarr_recommend_list_seconds",
+		"Seconds building and writing one person's list of a library took.",
+		[]float64{.005, .01, .025, .05, .1, .25, .5, 1, 2.5, 5, 10},
 	)
 	// RecommendDueTotal counts the tasks the manager published for people:
 	// turn (update or rebuild), settle, and skipped (a weekly rebuild left

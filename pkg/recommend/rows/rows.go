@@ -128,6 +128,9 @@ type Result struct {
 	// Recent are the recent titles Up next is for, the most recent first:
 	// what a pick of Up next may say it follows.
 	Recent []string
+	// Source is the Source of the list the rows were cut from
+	// (list.Record.Source), "" for rows formed with none.
+	Source string
 }
 
 // Build is Make's rows.
@@ -149,6 +152,56 @@ func Slots(rows int) (next bool, panels int, far bool) {
 	}
 	return next, max(places, 0), far
 }
+
+// Keep adds back to the rows formed the standing ones the forming did not
+// give, so that a thin forming empties no row: a standing row is kept while a
+// place of the declared rows is free for it, it did not give up its place (at
+// rest), and recommend.MinRowPicks of its titles may still be shown (shows),
+// are on no other row and have not left it.
+func Keep(res Result, standing []recommend.Row, top []recommend.Pick, declared int, shows func(recommend.Pick) bool) []recommend.Row {
+	out := res.Rows
+	places := min(max(declared, 1), recommend.MaxRows) - 1
+	taken, have := map[string]bool{}, map[string]bool{}
+	for _, p := range top {
+		taken[recommend.TitleID(p.Kind, p.TmdbID)] = true
+	}
+	for _, row := range out {
+		have[row.Key] = true
+		for _, p := range row.Picks {
+			taken[recommend.TitleID(p.Kind, p.TmdbID)] = true
+		}
+	}
+	for _, row := range standing {
+		if len(out) >= places {
+			break
+		}
+		if _, rests := res.Left[row.Key]; rests || have[row.Key] || !ownsRow(row.Key) {
+			continue
+		}
+		var picks []recommend.Pick
+		for _, p := range row.Picks {
+			id := recommend.TitleID(p.Kind, p.TmdbID)
+			_, left := res.Left[id]
+			_, dropped := res.Left[row.Key+"/"+id]
+			if !left && !dropped && !taken[id] && shows(p) {
+				picks = append(picks, p)
+			}
+		}
+		if len(picks) < recommend.MinRowPicks {
+			continue
+		}
+		for _, p := range picks {
+			taken[recommend.TitleID(p.Kind, p.TmdbID)] = true
+		}
+		have[row.Key] = true
+		row.Picks = ranked(picks)
+		out = append(out, row)
+	}
+	return out
+}
+
+// Ranked numbers picks from 1, in their order.
+func Ranked(ps []recommend.Pick) []recommend.Pick { return ranked(ps) }
 
 // Make forms the rows.
 func Make(in Input) Result { return form(in, nil) }

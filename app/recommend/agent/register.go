@@ -65,8 +65,9 @@ type Options struct {
 const fetchEvery = time.Minute
 
 // Register subscribes the recommend domain's consumers: a person's turn with
-// the model, the settling of their pools and rows with none, and the
-// recommendation engine's tasks (ADR-0034), whose models it also holds.
+// the model, their lists, Top picks and rows made with none (the list task),
+// and the recommendation engine's tasks (ADR-0034), whose models it also
+// holds for the list task.
 func Register(_ context.Context, mgr ctrl.Manager, bus events.Bus, o Options) (catalogagent.Registration, error) {
 	if bus == nil {
 		return catalogagent.Registration{}, errors.New("recommend domain: Register needs the bus")
@@ -110,10 +111,16 @@ func Register(_ context.Context, mgr ctrl.Manager, bus events.Bus, o Options) (c
 		Memory:   memory.Store{KV: memKV},
 		Signals:  bus.KV(events.BucketRecommendSignals),
 		Picks:    bus.KV(events.BucketRecommend),
+		Lists:    bus.KV(events.BucketRecommendLists),
 		Context:  o.LLMContext,
 	}
 	turns := &Turns{Harness: h, MaxDeliver: turnSpec.MaxDeliver}
+	models := bus.ObjectStore(events.BucketRecommendModels)
+	holders := &Holders{Store: models}
 	settler := &Settler{
+		Lists:    bus.KV(events.BucketRecommendLists),
+		Signals:  bus.KV(events.BucketRecommendSignals),
+		Models:   holders,
 		Picks:    bus.KV(events.BucketRecommend),
 		Memory:   memory.Store{KV: memKV},
 		Profiles: loader,
@@ -123,7 +130,6 @@ func Register(_ context.Context, mgr ctrl.Manager, bus events.Bus, o Options) (c
 		Leads:    gateway,
 	}
 
-	models := bus.ObjectStore(events.BucketRecommendModels)
 	engine := &Engine{
 		Ratings: &Ratings{
 			Store: models, Dataset: o.RatingsDataset, ScratchDir: o.ScratchDir,
@@ -134,7 +140,6 @@ func Register(_ context.Context, mgr ctrl.Manager, bus events.Bus, o Options) (c
 			Store: models, Clock: clockwork.NewRealClock(),
 		},
 	}
-	holders := &Holders{Store: models}
 	if err := mgr.Add(k8s.EveryReplica(holders.Run)); err != nil {
 		return catalogagent.Registration{}, fmt.Errorf("recommend domain: add the models' watch: %w", err)
 	}

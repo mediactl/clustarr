@@ -27,6 +27,7 @@ import (
 	"github.com/mediactl/clustarr/pkg/recommend"
 	"github.com/mediactl/clustarr/pkg/recommend/memory"
 	"github.com/mediactl/clustarr/pkg/recommend/profile"
+	"github.com/mediactl/clustarr/pkg/recommend/rows"
 )
 
 // Note ops (§7.3).
@@ -55,9 +56,19 @@ type change struct {
 	uid string
 	// ignored are the titles left on the shelf, which become passed over.
 	ignored []string
-	// watched counts the titles of Top picks found watched when the turn
-	// opened; ignored (below) are those left on it too long.
-	watched int
+	// watched are the titles of Top picks found watched when the turn
+	// opened, each with its source label; ignored are those left on it too
+	// long, with theirs in ignoredSource.
+	watched       map[string]string
+	ignoredSource []string
+	// listed says the person has a list for the shelf's library: the list
+	// task alone orders the shelf, and the turn takes off the memory what
+	// was watched or ignored and adds its reasons (answers), nothing else.
+	listed  bool
+	answers map[string]answered
+	// named are the titles the answer's Top picks named: one it also passed
+	// over stays.
+	named map[string]bool
 	// hits is each note's gain or loss, by its number.
 	hits map[int]int
 	// top is Top picks, when hasTop.
@@ -78,6 +89,12 @@ type change struct {
 	// ledger is the ledger text written again, at ledgerAt.
 	ledger   string
 	ledgerAt time.Time
+}
+
+// answered is what the model's answer says of one title.
+type answered struct {
+	reason string
+	basis  []string
 }
 
 // feedback works out, with no model, what became of the picks on the shelf
@@ -108,7 +125,10 @@ func (ch *change) feedback(p *profile.Profile, mem memory.Record, d recommend.De
 		switch {
 		case ok && e.Touched():
 			removed = true
-			ch.watched++
+			if ch.watched == nil {
+				ch.watched = map[string]string{}
+			}
+			ch.watched[pk.ID] = rows.SourceLabel(pk.Source)
 			class := ""
 			if w, has := p.Weight(pk.ID); has {
 				class = string(w.Class)
@@ -134,6 +154,7 @@ func (ch *change) feedback(p *profile.Profile, mem memory.Record, d recommend.De
 		case !pk.AddedAt.IsZero() && now.Sub(pk.AddedAt) >= IgnoredAfter && finishedSince(pk.AddedAt) >= IgnoredFinished:
 			removed = true
 			ch.ignored = append(ch.ignored, pk.ID)
+			ch.ignoredSource = append(ch.ignoredSource, rows.SourceLabel(pk.Source))
 			lines = append(lines, fmt.Sprintf("%s %s stood on the shelf for 6 weeks while they finished %d other things; it is now passed over as ignored.", pk.ID, name, finishedSince(pk.AddedAt)))
 		case !cands[pk.ID]:
 			removed = true
@@ -219,8 +240,16 @@ func (ch *change) apply(r *memory.Record, now time.Time) {
 			p.Name, p.NamedAt = name, now
 		}
 	}
-	if ch.hasTop {
-		r.SetRow(ch.uid, "top", ch.top)
+	switch {
+	case !ch.hasTop:
+	case ch.listed:
+		r.SetRow(ch.uid, "top", ch.reasoned(r.Rows[ch.uid]["top"]))
+	default:
+		top := slices.Clone(ch.top)
+		for i := range top {
+			top[i].Source = rows.SourceTurn
+		}
+		r.SetRow(ch.uid, "top", top)
 	}
 	// A title on Top picks is not passed over: the list is of titles left
 	// off the row, and one on both is refused by the next turn, which takes
@@ -240,4 +269,41 @@ func (ch *change) apply(r *memory.Record, now time.Time) {
 	if ch.ledger != "" {
 		r.Ledger, r.LedgerAt = ch.ledger, ch.ledgerAt
 	}
+}
+
+// dropped are the titles the turn takes off a shelf the list orders: those
+// left on it too long, and those the answer passed over without naming them.
+func (ch *change) dropped() map[string]bool {
+	out := map[string]bool{}
+	for _, id := range ch.ignored {
+		out[id] = true
+	}
+	for _, ps := range ch.passed {
+		if !ch.named[ps.ID] {
+			out[ps.ID] = true
+		}
+	}
+	return out
+}
+
+// reasoned is Top picks as the list task wrote it, less what the turn found
+// watched, ignored or passed over, with the model's reasons on the titles it named: the
+// turn neither reorders it nor adds to it.
+func (ch *change) reasoned(standing []memory.Pick) []memory.Pick {
+	dropped := ch.dropped()
+	out := make([]memory.Pick, 0, len(standing))
+	for _, pk := range standing {
+		if _, ok := ch.watched[pk.ID]; ok || dropped[pk.ID] {
+			continue
+		}
+		if a, ok := ch.answers[pk.ID]; ok {
+			pk.Reason = a.reason
+			pk.Basis = slices.Clone(a.basis)
+			if !slices.Contains(pk.Basis, rows.ModelBasis) {
+				pk.Basis = append(pk.Basis, rows.ModelBasis)
+			}
+		}
+		out = append(out, pk)
+	}
+	return out
 }

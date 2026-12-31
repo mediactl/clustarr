@@ -43,7 +43,7 @@ func TestWatchedCountsWhatStoodOnARowAndIsNowTheirs(t *testing.T) {
 	}
 	touched := map[string]bool{"m1": true, "m2": true, "m4": true, "m6": true}
 	got := rows.Watched(&r, "u", func(id string) bool { return touched[id] })
-	assert.Equal(t, map[string]int{"next": 1, "panel": 2, "far": 1}, got, "Top picks is the harness's and the left pseudo-row is no row")
+	assert.Equal(t, map[rows.Tally]int{{Row: "next", Source: "none"}: 1, {Row: "panel", Source: "none"}: 2, {Row: "far", Source: "none"}: 1}, got, "Top picks is the harness's and the left pseudo-row is no row")
 	assert.Equal(t, 2, r.Notes[0].Hits, "a note in the basis of a watched pick is hit")
 	assert.Equal(t, memory.Firm, r.Notes[0].Strength, "and firm at two hits")
 	assert.Equal(t, memory.Tentative, r.Notes[1].Strength)
@@ -59,10 +59,10 @@ func TestAWatchOnSomethingDifferentIsCountedOnce(t *testing.T) {
 		"next": {{ID: "m2"}},
 	}}}
 	touched := func(id string) bool { return id == "m6" || id == "m2" }
-	assert.Equal(t, map[string]int{"far": 1, "next": 1}, rows.Watched(&r, "u", touched))
+	assert.Equal(t, map[rows.Tally]int{{Row: "far", Source: "none"}: 1, {Row: "next", Source: "none"}: 1}, rows.Watched(&r, "u", touched))
 	assert.Equal(t, []memory.Pick{{ID: "m7"}, {ID: "m8"}}, r.Rows["u"]["far"], "the watched title has left the row")
 	assert.Len(t, r.Rows["u"]["next"], 1, "a row the settler forms again is left to it")
-	assert.Equal(t, map[string]int{"next": 1}, rows.Watched(&r, "u", touched), "and the next settle does not count it again")
+	assert.Equal(t, map[rows.Tally]int{{Row: "next", Source: "none"}: 1}, rows.Watched(&r, "u", touched), "and the next settle does not count it again")
 }
 
 func farPick(tmdb int64) recommend.Pick {

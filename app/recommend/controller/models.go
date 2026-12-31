@@ -108,6 +108,31 @@ func (c *Catalog) Libraries() ([]LibraryTitles, bool) {
 	return slices.CompactFunc(out, func(a, b LibraryTitles) bool { return a.Library == b.Library }), true
 }
 
+// Stamps says, for each library, what a person's list of it is made from that
+// can change under them: the model's version and the titles the library holds
+// (the recommendation engine design, section 6.5). The due pass settles a
+// person again when a stamp of theirs differs from the one it last settled
+// them at. There is none before the catalog is through the library.
+func (m *Models) Stamps(ctx context.Context) (map[string]string, error) {
+	libraries, ok := m.Libraries()
+	if !ok {
+		return nil, nil
+	}
+	out := make(map[string]string, len(libraries))
+	for _, l := range libraries {
+		built := ""
+		info, err := m.Store.Info(ctx, train.ModelObject(l.Library))
+		switch {
+		case err == nil:
+			built = strconv.FormatInt(train.ParseMeta(info.Metadata).Built.UnixMilli(), 10)
+		case !errors.Is(err, events.ErrObjectNotFound):
+			return nil, fmt.Errorf("recommend: the model of %s: %w", l.Library, err)
+		}
+		out[l.Library] = built + "/" + train.UniverseDigest(l.IDs)
+	}
+	return out, nil
+}
+
 // Models decides when each library's model is trained and when the ratings
 // are fetched, and publishes the work for the recommend agent. It is the
 // leader's, one pass at a time, and what it asked lives in the signals bucket

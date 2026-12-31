@@ -252,7 +252,7 @@ func applyFar(c *Case, raw json.RawMessage) ([]string, error) {
 			reason = c.cleanReason(in.ID, "Shares: "+shares+" Differs: "+differs)
 		}
 		seen[in.ID] = true
-		pk := memory.Pick{ID: in.ID, Reason: reason, Basis: []string{st.owner[in.ID]}, AddedAt: c.now, Shares: shares, Differs: differs}
+		pk := memory.Pick{ID: in.ID, Reason: reason, Basis: []string{st.owner[in.ID]}, AddedAt: c.now, Shares: shares, Differs: differs, Source: rows.SourceTurn}
 		if old, ok := standing[in.ID]; ok {
 			pk.AddedAt = old.AddedAt
 		}

@@ -87,6 +87,7 @@ func addRecommend(mgr ctrl.Manager, bus events.Bus, o Options) error {
 		Namespace: o.Namespace,
 		Signals:   sig,
 		Picks:     bus.KV(events.BucketRecommend),
+		Catalog:   bus.KV(events.BucketRecommendCatalog),
 	}
 	catalog := &controller.Catalog{
 		Reader:    mgr.GetClient(),
@@ -125,6 +126,7 @@ func addRecommend(mgr ctrl.Manager, bus events.Bus, o Options) error {
 		Floor:     o.RecommendModelFloor,
 		Encoder:   encoder,
 	}
+	due.Lists, due.Written = models.Stamps, bus.KV(events.BucketRecommendLists)
 	for _, r := range []struct {
 		what string
 		run  func(context.Context) error

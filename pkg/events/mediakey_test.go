@@ -130,7 +130,7 @@ func TestForSingleNodeKeepsDurableBucketsOnFile(t *testing.T) {
 		BucketItemMetadata: true, BucketIndexerHealth: true, BucketImportExclusions: true, BucketReleaseGroups: true,
 		BucketMediux: true, BucketImageSets: true, BucketMALDubs: true, BucketNFO: true,
 		BucketTrailers: true, BucketRecommend: true, BucketRecommendHistory: true,
-		BucketRecommendSignals: true, BucketRecommendCatalog: true, BucketRecommendMemory: true, BucketRecommendWants: true, BucketUsenetUsage: true, BucketEngineBudgets: true, BucketLiveTVStatus: true, BucketLiveTVPlans: true,
+		BucketRecommendSignals: true, BucketRecommendCatalog: true, BucketRecommendMemory: true, BucketRecommendWants: true, BucketRecommendLists: true, BucketUsenetUsage: true, BucketEngineBudgets: true, BucketLiveTVStatus: true, BucketLiveTVPlans: true,
 	}
 	for _, b := range Default().ForSingleNode().Buckets {
 		want := StorageMemory

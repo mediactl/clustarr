@@ -22,14 +22,17 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/mediactl/clustarr/pkg/events"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
 	"github.com/mediactl/clustarr/pkg/obs/metrics"
 	"github.com/mediactl/clustarr/pkg/recommend"
+	"github.com/mediactl/clustarr/pkg/recommend/list"
 	"github.com/mediactl/clustarr/pkg/recommend/memory"
 	"github.com/mediactl/clustarr/pkg/recommend/rows"
+	"github.com/mediactl/clustarr/pkg/recommend/serve"
 	"github.com/mediactl/clustarr/pkg/recommend/window"
 )
 
@@ -48,6 +51,77 @@ func (c *Case) current(ctx context.Context) (recommend.Picks, error) {
 	}
 	_ = json.Unmarshal(e.Value, &p)
 	return p, nil
+}
+
+// readList is the person's list for the shelf's library as it stands, and
+// Top picks as the list task wrote them. With one, the list task alone orders
+// the shelf (the recommendation engine design, section 7): the turn's rows are
+// cut from it and its answer only adds reasons. A shelf for several people has
+// no list, and a shelf the list does not order (list.Orders) takes nothing
+// from it: the turn alone chooses and orders it.
+func (c *Case) readList(ctx context.Context) error {
+	if c.h.Lists == nil || len(c.d.Accounts) != 1 || c.d.Prompted() {
+		return nil
+	}
+	rec, ok, err := list.Read(ctx, c.h.Lists, c.turn.Account, c.d.Section)
+	if err != nil {
+		return fmt.Errorf("recommend: %s: %w", c.d.Name, err)
+	}
+	if !ok || rec.Kind != c.d.Kind || !list.Orders(c.d, rec) {
+		return nil
+	}
+	cur, err := c.current(ctx)
+	if err != nil {
+		return err
+	}
+	c.listed, c.claim = &rec, cur.Picks
+	c.change.listed = true
+	return nil
+}
+
+// listStamp tells one writing of a person's list from the next.
+func listStamp(l *list.Record) string {
+	if l == nil {
+		return ""
+	}
+	return fmt.Sprintf("%d/%d/%s", l.BuiltAt.UnixNano(), l.Signals, l.Model)
+}
+
+// shows says a pick may still be shown to the person of the shelf's library.
+func (c *Case) shows() func(recommend.Pick) bool {
+	rec := c.p.Record()
+	v := serve.View{Signals: &rec, Title: c.p.Title, Passed: c.mem.IsPassed}
+	return func(p recommend.Pick) bool {
+		return v.Shows(c.d.Section, c.d.Kind, recommend.TitleID(p.Kind, p.TmdbID))
+	}
+}
+
+// explain puts the model's reasons on the standing Top picks, which keep
+// their order and their titles. It reports whether any was put.
+func (c *Case) explain(picks []recommend.Pick) bool {
+	put := false
+	for i := range picks {
+		id := recommend.TitleID(picks[i].Kind, picks[i].TmdbID)
+		a, ok := c.change.answers[id]
+		if !ok {
+			continue
+		}
+		picks[i].Reason, picks[i].Because, put = a.reason, c.becauseOf(a.basis), true
+	}
+	return put
+}
+
+// becauseOf are the titles a pick's basis names.
+func (c *Case) becauseOf(basis []string) []string {
+	var out []string
+	for _, b := range basis {
+		if _, _, ok := recommend.ParseTitleID(b); ok {
+			if bt, ok := c.p.Title(b); ok {
+				out = append(out, strings.TrimSpace(bt.Title))
+			}
+		}
+	}
+	return out
 }
 
 // topUp is the shelf as it stands, filled to its limit from its window in
@@ -80,6 +154,10 @@ func (c *Case) topUp() []memory.Pick {
 // person's pools may have written another row meanwhile.
 func (c *Case) store(ctx context.Context, changed ...string) error {
 	pv, tv := versions()
+	// Read again: the list task may have written since the turn opened.
+	if err := c.readList(ctx); err != nil {
+		return err
+	}
 	// An entry is what happened since the last one of this collection:
 	// its own tool calls, tokens and seconds, at the time it is written.
 	at := c.h.now()
@@ -98,7 +176,7 @@ func (c *Case) store(ctx context.Context, changed ...string) error {
 	if c.rowsWanted() && (c.change.hasTop || len(c.change.near) > 0) {
 		fr = c.finalRows()
 	}
-	var watched map[string]int
+	var watched map[rows.Tally]int
 	touched := c.toucher()
 	if _, err := c.h.Memory.Update(ctx, c.turn.Account, func(r *memory.Record) error {
 		r.MergeNotes()
@@ -122,28 +200,63 @@ func (c *Case) store(ctx context.Context, changed ...string) error {
 	// The notes' hits were found when the turn opened and are written with
 	// its first store: every ask stores, and a note is firm at two hits.
 	c.change.hits = nil
-	for row, n := range watched {
-		metrics.RecommendPicksWatchedTotal.WithLabelValues(row).Add(float64(n))
+	for tally, n := range watched {
+		metrics.RecommendPicksWatchedTotal.WithLabelValues(tally.Row, tally.Source).Add(float64(n))
 	}
 	// What Top picks lost to the person's watching and to being ignored was
 	// found when the turn opened; it is counted once, when stored.
 	if !c.counted {
 		c.counted = true
-		metrics.RecommendPicksWatchedTotal.WithLabelValues("top").Add(float64(c.change.watched))
-		metrics.RecommendPicksIgnoredTotal.WithLabelValues("top").Add(float64(len(c.change.ignored)))
+		for _, source := range c.change.watched {
+			metrics.RecommendPicksWatchedTotal.WithLabelValues("top", source).Inc()
+		}
+		for _, source := range c.change.ignoredSource {
+			metrics.RecommendPicksIgnoredTotal.WithLabelValues("top", source).Inc()
+		}
 	}
 	if !c.change.hasTop && fr == nil && !c.farSet() {
 		return nil
 	}
 	picks := c.picks()
 	standing, rowsStored := len(picks), 0
+	// What the rows above were cut from.
+	cut := listStamp(c.listed)
 	_, err := recommend.UpdatePicks(ctx, c.h.Picks, c.d.UID, func(p *recommend.Picks) error {
-		if fr != nil {
+		// Again on every attempt: the list task writes its list before its
+		// picks, so a list written since this turn read is seen here and its
+		// picks and rows are not written over.
+		if err := c.readList(ctx); err != nil {
+			return err
+		}
+		if fr != nil && listStamp(c.listed) == cut {
+			// A list's thin forming empties no row, as in the list task.
+			if c.listed != nil {
+				fr.res.Rows = fr.rows
+				fr.rows = rows.Keep(fr.res, p.Rows, p.Picks, c.d.Rows, c.shows())
+			}
 			p.Rows = fr.rows
 			p.Account = c.turn.Account
 			rowsStored = len(fr.rows)
 		}
 		c.farOnPicks(p)
+		if c.listed != nil && c.change.hasTop {
+			// A list the list task has not yet cut a shelf from has no
+			// answer to put reasons on.
+			if p.BuiltAt.IsZero() && len(p.Picks) == 0 {
+				return errNoAnswer
+			}
+			// Taking a title off is no reordering.
+			if dropped := c.change.dropped(); len(dropped) > 0 {
+				p.Picks = rows.Ranked(slices.DeleteFunc(p.Picks, func(pk recommend.Pick) bool {
+					return dropped[recommend.TitleID(pk.Kind, pk.TmdbID)]
+				}))
+			}
+			if c.explain(p.Picks) {
+				p.Model, p.Inputs = c.modelName, pv+"/"+tv
+			}
+			standing = len(p.Picks)
+			return nil
+		}
 		if !c.change.hasTop {
 			if p.BuiltAt.IsZero() && len(p.Picks) == 0 {
 				return errNoAnswer
@@ -191,13 +304,7 @@ func (c *Case) picksOf(mps []memory.Pick) []recommend.Pick {
 			Kind: t.Kind, Title: t.Title, Year: t.Year, TmdbID: t.TmdbID, TvdbID: t.TvdbID,
 			Poster: t.Poster, Reason: pk.Reason, Rank: i + 1,
 		}
-		for _, b := range pk.Basis {
-			if _, _, ok := recommend.ParseTitleID(b); ok {
-				if bt, ok := c.p.Title(b); ok {
-					p.Because = append(p.Because, strings.TrimSpace(bt.Title))
-				}
-			}
-		}
+		p.Because = c.becauseOf(pk.Basis)
 		out = append(out, p)
 	}
 	return out

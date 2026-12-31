@@ -36,6 +36,8 @@ import (
 	"github.com/mediactl/clustarr/pkg/obs/metrics"
 	"github.com/mediactl/clustarr/pkg/obs/tracing"
 	"github.com/mediactl/clustarr/pkg/recommend"
+	"github.com/mediactl/clustarr/pkg/recommend/list"
+	"github.com/mediactl/clustarr/pkg/recommend/profile"
 	"github.com/mediactl/clustarr/pkg/recommend/signals"
 	"github.com/mediactl/clustarr/pkg/version"
 )
@@ -101,12 +103,47 @@ type Due struct {
 	// the person's signals changed since the last one; when only titles
 	// arrived, an update is.
 	Arrived func() time.Time
+	// Lists is Models.Stamps. A person whose libraries' stamps differ from
+	// those they were last settled at is settled, at most once in
+	// StampSettleEvery: a new model and a title added to or gone from a
+	// library are no events of theirs. Written is clustarr-recommend-lists,
+	// read at most once in listLook a person: a list of theirs that is not
+	// there, or was written a week ago, settles them too. Nil settles for
+	// neither.
+	Lists   func(ctx context.Context) (map[string]string, error)
+	Written events.KV
 	Clock   func() time.Time
 
 	mu sync.Mutex
 	// seen are the due records read this process, by account.
 	seen map[int64]*dueRecord
+	// stamps is each library's stamp and since when it has stood. Once alone
+	// reads and writes it.
+	stamps map[string]stamped
+	// looked is when each person's lists were last read. Once alone.
+	looked map[int64]time.Time
 }
+
+// stamped is a library's stamp, when a pass first saw it, and the last stamp
+// of the library that stood.
+type stamped struct {
+	stamp string
+	since time.Time
+	stood string
+}
+
+// StampSettleEvery is the least between two settles of one person for their
+// libraries' stamps: a scan that adds titles pass after pass settles once, and
+// what arrives meanwhile is settled when the time is up.
+const StampSettleEvery = 30 * time.Minute
+
+// listLook is how often a person's lists are read for their age.
+const listLook = time.Hour
+
+// stampStands is how long a stamp stands before anyone is settled for it: the
+// agent keeps a read of the catalog that long, and one taken before the change
+// would be listed and then taken as done.
+const stampStands = profile.CatalogTTL + 30*time.Second
 
 // dueRecord is a person's due state.
 type dueRecord struct {
@@ -128,6 +165,11 @@ type dueRecord struct {
 	// because nothing had changed: the weekly mark is the later of it and
 	// LastRebuild.
 	Checked time.Time `json:"checked,omitzero"`
+	// Listed is the digest of the stamps of their libraries they were last
+	// settled at for their lists, and StampedAt when a change of it last
+	// settled them.
+	Listed    string    `json:"listed,omitempty"`
+	StampedAt time.Time `json:"stampedAt,omitzero"`
 }
 
 func (r *dueRecord) pending() bool { return !r.First.IsZero() }
@@ -182,15 +224,90 @@ func (d *Due) Note(ctx context.Context, account int64, evs []signals.Event) {
 
 // settle publishes account's settle task, stamped at so one cause is one
 // task. It needs no model; one that is not published is logged and the
-// next cause publishes another.
-func (d *Due) settle(ctx context.Context, account int64, cols []recommend.Declared, at time.Time) {
+// next cause publishes another. It reports whether it went out.
+func (d *Due) settle(ctx context.Context, account int64, cols []recommend.Declared, at time.Time) bool {
 	id := "recommend-settle:" + strconv.FormatInt(account, 10) + ":" + strconv.FormatInt(at.UnixNano(), 10)
 	if err := d.publish(ctx, events.WorkRecommendSettleSubject(strconv.FormatInt(account, 10)), "catalog.RecommendSettleTask", id,
 		schema.RecommendSettleTask{Account: account, Collections: cols}); err != nil {
 		logging.FromContext(ctx).WarnContext(ctx, "recommend: the settle task was not published", "account", account, "err", err)
-		return
+		return false
 	}
 	metrics.RecommendDueTotal.WithLabelValues("settle").Inc()
+	return true
+}
+
+// stand reads the stamps and returns those that have stood for stampStands.
+func (d *Due) stand(ctx context.Context) (map[string]string, error) {
+	if d.Lists == nil {
+		return nil, nil
+	}
+	now, err := d.Lists(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if d.stamps == nil {
+		d.stamps = map[string]stamped{}
+	}
+	out := map[string]string{}
+	for library, stamp := range now {
+		was, ok := d.stamps[library]
+		if !ok || was.stamp != stamp {
+			was = stamped{stamp: stamp, since: d.now(), stood: was.stood}
+		}
+		if d.now().Sub(was.since) >= stampStands {
+			was.stood = was.stamp
+		}
+		d.stamps[library] = was
+		if was.stood != "" {
+			out[library] = was.stood
+		}
+	}
+	return out, nil
+}
+
+// listedDigest is the stamps there are of the libraries of cols, "" with none.
+func listedDigest(cols []recommend.Declared, stamps map[string]string) string {
+	var parts []string
+	for _, c := range cols {
+		if stamp, ok := stamps[c.Section]; ok {
+			parts = append(parts, c.Section+"="+stamp)
+		}
+	}
+	if len(parts) == 0 {
+		return ""
+	}
+	slices.Sort(parts)
+	sum := sha256.Sum256([]byte(strings.Join(slices.Compact(parts), "\n")))
+	return hex.EncodeToString(sum[:8])
+}
+
+// old says a list of account's, of a library that has a stamp, is not written
+// or was written a week ago. It reads them at most once in listLook.
+func (d *Due) old(ctx context.Context, account int64, cols []recommend.Declared, stamps map[string]string, now time.Time) (bool, error) {
+	if d.Written == nil {
+		return false, nil
+	}
+	if at, ok := d.looked[account]; ok && now.Sub(at) < listLook {
+		return false, nil
+	}
+	for _, c := range cols {
+		// A collection for several people has no list.
+		if _, ok := stamps[c.Section]; !ok || len(c.Accounts) != 1 {
+			continue
+		}
+		if d.looked == nil {
+			d.looked = map[int64]time.Time{}
+		}
+		d.looked[account] = now
+		rec, ok, err := list.Read(ctx, d.Written, account, c.Section)
+		if err != nil {
+			return false, err
+		}
+		if !ok || now.Sub(rec.BuiltAt) >= d.weekly() {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // reasonOf is an event as a journal line: "finished m603", "rated s1396 8".
@@ -238,18 +355,25 @@ func (d *Due) Once(ctx context.Context) (err error) {
 			by[a] = append(by[a], c)
 		}
 	}
+	stamps, err := d.stand(ctx)
+	if err != nil {
+		// The turns do not wait on the lists' stamps.
+		logging.FromContext(ctx).WarnContext(ctx, "recommend: the libraries' stamps were not read", "err", err)
+	}
 	var errs []error
 	for account, cols := range by {
-		if err := d.person(ctx, account, cols); err != nil {
+		if err := d.person(ctx, account, cols, stamps); err != nil {
 			errs = append(errs, fmt.Errorf("account %d: %w", account, err))
 		}
 	}
 	return errors.Join(errs...)
 }
 
-// person publishes account's turn if it is due.
-func (d *Due) person(ctx context.Context, account int64, cols []recommend.Declared) error {
+// person publishes account's turn, and their settle, if due. stamps are the
+// libraries' that stand.
+func (d *Due) person(ctx context.Context, account int64, cols []recommend.Declared, stamps map[string]string) error {
 	now := d.now()
+	listed := listedDigest(cols, stamps)
 	rec, err := d.read(ctx, account)
 	if err != nil {
 		return err
@@ -304,13 +428,28 @@ func (d *Due) person(ctx context.Context, account int64, cols []recommend.Declar
 	// provider's lists as well as the person, and a person who watches
 	// nothing for a month is sent no settle by Note. A first turn's, or a
 	// new version's, is what first writes a person's wants.
-	settle := week || rebuild != ""
+	// One settle carries every cause a pass finds.
+	changed := listed != "" && listed != rec.Listed && now.Sub(rec.StampedAt) >= StampSettleEvery
+	old, err := d.old(ctx, account, cols, stamps, now)
+	if err != nil {
+		// Read again on a later pass; the turn does not wait on it.
+		logging.FromContext(ctx).WarnContext(ctx, "recommend: a person's lists were not read", "account", account, "err", err)
+	}
+	settle := week || rebuild != "" || changed || old
+	send := func() error {
+		if !settle || !d.settle(ctx, account, cols, now) || listed == "" {
+			return nil
+		}
+		return d.update(ctx, account, func(r *dueRecord) {
+			if changed {
+				r.StampedAt = now
+			}
+			r.Listed = listed
+		})
+	}
 	update := arrivals || (rec.pending() && (now.Sub(rec.Last) >= d.quiet() || now.Sub(rec.First) >= d.maxWait()))
 	if rebuild == "" && !update {
-		if settle {
-			d.settle(ctx, account, cols, now)
-		}
-		return nil
+		return send()
 	}
 	turn := recommend.Turn{Account: account, Kind: recommend.TurnUpdate, Collections: cols, Reasons: slices.Clone(rec.Reasons)}
 	if arrivals {
@@ -332,8 +471,8 @@ func (d *Due) person(ctx context.Context, account int64, cols []recommend.Declar
 	metrics.RecommendDueTotal.WithLabelValues(turn.Kind).Inc()
 	logging.FromContext(ctx).InfoContext(ctx, "recommend: a turn was published", "account", account,
 		"kind", turn.Kind, "reasons", len(turn.Reasons), "collections", len(cols))
-	if settle {
-		d.settle(ctx, account, cols, now)
+	if err := send(); err != nil {
+		return err
 	}
 	return d.update(ctx, account, func(r *dueRecord) {
 		// An event that arrived while the task went out stays pending.

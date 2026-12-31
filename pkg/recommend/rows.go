@@ -122,6 +122,11 @@ type Declared struct {
 	Accounts []int64 `json:"accounts"`
 }
 
+// Prompted says the collection carries a person's words about what it is for.
+// The list task knows nothing of them, so the model's turn chooses and orders
+// such a collection's titles (the recommendation engine design, section 7).
+func (d Declared) Prompted() bool { return strings.TrimSpace(d.Prompt) != "" }
+
 // The kinds of turn (§7.4).
 const (
 	TurnUpdate  = "update"

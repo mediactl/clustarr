@@ -38,6 +38,7 @@ import (
 	"github.com/mediactl/clustarr/pkg/obs/metrics"
 	"github.com/mediactl/clustarr/pkg/obs/tracing"
 	"github.com/mediactl/clustarr/pkg/recommend"
+	"github.com/mediactl/clustarr/pkg/recommend/list"
 	"github.com/mediactl/clustarr/pkg/recommend/memory"
 	"github.com/mediactl/clustarr/pkg/recommend/profile"
 	"github.com/mediactl/clustarr/pkg/recommend/prompt"
@@ -95,6 +96,10 @@ type Harness struct {
 	Memory  memory.Store
 	Signals events.KV
 	Picks   events.KV
+	// Lists is clustarr-recommend-lists, read: where a person has a list that
+	// orders the shelf (list.Orders), it alone orders their Top picks
+	// (readList). Nil is no lists.
+	Lists events.KV
 	// Context is the model's context in tokens (32768 when zero).
 	Context int
 	Clock   func() time.Time
@@ -206,6 +211,10 @@ type Case struct {
 	mem memory.Record
 	// kept is Top picks as it stands after the watched and the ignored left.
 	kept []memory.Pick
+	// listed is the person's list for the shelf's library, nil for none, and
+	// claim the Top picks the list task wrote from it.
+	listed *list.Record
+	claim  []recommend.Pick
 	// feedback is what became of earlier picks, for the model.
 	feedback string
 	// others are the titles the other people of a shared shelf touched.
@@ -277,6 +286,9 @@ func (h *Harness) newCase(ctx context.Context, turn recommend.Turn, d recommend.
 	}
 	c.kept, c.feedback = c.change.feedback(p, mem, d, c.candidates, now)
 	c.change.apply(&c.mem, now)
+	if err := c.readList(ctx); err != nil {
+		return nil, err
+	}
 	// The ledger is written again weekly, and on a rebuild (§7.2); between
 	// the model is shown the one it was.
 	if c.mem.Ledger == "" || turn.Kind == recommend.TurnRebuild || now.Sub(c.mem.LedgerAt) >= LedgerEvery {

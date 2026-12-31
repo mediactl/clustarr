@@ -42,7 +42,7 @@ import (
 
 // Bucket is the KV bucket of the lists, one record for each person and
 // library.
-const Bucket = "clustarr-recommend-lists"
+const Bucket = events.BucketRecommendLists
 
 // Key is a record's key in Bucket, "<account>.<library>". A library's name may
 // hold a space or another character a key may not, so it is written as
@@ -216,6 +216,14 @@ func Build(in Input) Record {
 	}
 	return r
 }
+
+// Orders says l alone orders the collection d's titles (the recommendation
+// engine design, section 7). It does not where d carries a prompt, which the
+// list knows nothing of, nor where l was made with no model, which knows no
+// title to be like another: there the model's turn chooses and orders them,
+// and the rows are formed by likeness (rows.Make). The list task and the turn
+// both ask it.
+func Orders(d recommend.Declared, l Record) bool { return !d.Prompted() && l.Model != "" }
 
 // declares says a candidate matches one of the person's declared likes.
 func declares(p source.Person) bool {

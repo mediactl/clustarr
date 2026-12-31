@@ -36,8 +36,11 @@ type unit struct {
 	// the most recent watch of its seed or seeds, which orders the display.
 	pull float64
 	at   time.Time
-	// ids are its titles in order, before the claims of other panels.
-	ids []string
+	// ids are its titles in order, before the claims of other panels; more
+	// is what fills a seed's panel cut from a list where ids are too few
+	// (seedTiers).
+	ids  []string
+	more [][]string
 }
 
 // panels forms up to places panels: the heaviest seeds' "Because you liked
@@ -51,6 +54,15 @@ func (b *builder) panels(places int) []recommend.Row {
 	}
 	units := b.units()
 	slices.SortFunc(units, func(a, c *unit) int { return cmp.Or(cmp.Compare(c.pull, a.pull), cmp.Compare(a.key, c.key)) })
+
+	// The titles that are some unit's own: a panel being filled takes one of
+	// another's only when nothing else is left.
+	own := map[string]bool{}
+	for _, u := range units {
+		for _, id := range u.ids {
+			own[id] = true
+		}
+	}
 
 	type made struct {
 		u   *unit
@@ -79,6 +91,7 @@ func (b *builder) panels(places int) []recommend.Row {
 				ids = append(ids, id)
 			}
 		}
+		ids = b.filled(u, ids, own, need)
 		if len(ids) < need {
 			continue
 		}
@@ -108,6 +121,30 @@ func (b *builder) panels(places int) []recommend.Row {
 		out[i] = m.row
 	}
 	return out
+}
+
+// filled is ids with u's further titles while they are fewer than need: tier
+// by tier, first those no panel has as its own, then, up to need, the others.
+func (b *builder) filled(u *unit, ids []string, own map[string]bool, need int) []string {
+	for _, tier := range u.more {
+		if len(ids) >= need {
+			break
+		}
+		free := func(id string) bool {
+			return !b.claimed[id] && !b.dropped(u.key, id) && !slices.Contains(ids, id)
+		}
+		for _, id := range tier {
+			if !own[id] && free(id) {
+				ids = append(ids, id)
+			}
+		}
+		for _, id := range tier {
+			if len(ids) < need && free(id) {
+				ids = append(ids, id)
+			}
+		}
+	}
+	return ids
 }
 
 func (b *builder) panelReason(u *unit) string {

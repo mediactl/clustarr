@@ -256,6 +256,11 @@ const (
 	// scores high, keyed by plex.tv account id (§10). The recommend agent
 	// is its only writer; an ImportList with spec.recommended reads it.
 	BucketRecommendWants = "clustarr-recommend-wants"
+	// BucketRecommendLists holds each person's list for each library
+	// (pkg/recommend/list.Record), keyed by list.Key: the plex.tv account id
+	// and the library's name (ADR-0034, the engine design, section 7). The
+	// recommend agent is its only writer.
+	BucketRecommendLists = "clustarr-recommend-lists"
 	// BucketMediux caches MediUX's answers -- a show's or film's sets, the
 	// id mappings and the daily content list -- so a library is matched
 	// with one request per item a week at most
@@ -286,6 +291,9 @@ const (
 	// keyed inference.StateKey), written by the manager's model controller
 	// so an agent learns a model's phase and address over NATS (ADR-0035).
 	BucketModels = "clustarr-models"
+
+	// RecommendListsTTL is how long a list stands unwritten.
+	RecommendListsTTL = 30 * 24 * time.Hour
 )
 
 // BucketArtwork is the object store holding artwork originals and overlays

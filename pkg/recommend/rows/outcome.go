@@ -39,17 +39,34 @@ func Label(key string) string {
 	return ""
 }
 
+// Tally is what a picks counter counts by: the row a pick stood on (Label)
+// and the source of the list it was taken from (SourceLabel).
+type Tally struct{ Row, Source string }
+
+// SourceTurn is the source of a pick the model's turn chose, no list having
+// ordered it.
+const SourceTurn = "turn"
+
+// SourceLabel is the source label of a pick: its list's source, SourceTurn,
+// or "none" for a pick written before there were lists.
+func SourceLabel(source string) string {
+	if source == "" {
+		return "none"
+	}
+	return source
+}
+
 // Watched finds the titles the collection uid's rows of r held that the
 // person has since watched (touched says so), before the rows are formed
-// again and they are gone, and counts them by Label. Top picks is left to the
+// again and they are gone, and counts them by Tally. Top picks is left to the
 // harness, which reads its feedback with the class of each watch. Each note
 // number a watched pick's basis names gets a hit, and a note with FirmHits
 // is firm. The rows the caller forms again after this are not changed;
 // Something different is formed by its own ask alone, so what was watched
 // on it is taken off it here, or every settle until that ask would count
 // the watch again.
-func Watched(r *memory.Record, uid string, touched func(id string) bool) map[string]int {
-	var out map[string]int
+func Watched(r *memory.Record, uid string, touched func(id string) bool) map[Tally]int {
+	var out map[Tally]int
 	for key, picks := range r.Rows[uid] {
 		label := Label(key)
 		if label == "" || label == "top" {
@@ -62,9 +79,9 @@ func Watched(r *memory.Record, uid string, touched func(id string) bool) map[str
 				continue
 			}
 			if out == nil {
-				out = map[string]int{}
+				out = map[Tally]int{}
 			}
-			out[label]++
+			out[Tally{Row: label, Source: SourceLabel(p.Source)}]++
 			for _, b := range p.Basis {
 				if n, ok := noteNumber(b); ok {
 					r.NoteHit(n, 1)

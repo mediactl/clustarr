@@ -89,6 +89,9 @@ func (c *Case) nearWanted() bool {
 // topClaim is Top picks as it stands this turn: the rows leave its titles to
 // it.
 func (c *Case) topClaim() []recommend.Pick {
+	if c.listed != nil {
+		return c.claim
+	}
 	if c.change.hasTop {
 		return c.picksOf(c.change.top)
 	}
@@ -98,10 +101,17 @@ func (c *Case) topClaim() []recommend.Pick {
 // formRows forms the rows beside Top picks with no model, with the model's
 // earlier order and reasons put back (§5.9).
 func (c *Case) formRows() (rows.Result, []recommend.Row, rows.Modelled) {
-	res := rows.Make(rows.Input{
+	in := rows.Input{
 		Taste: c.p, Declared: c.d, Top: c.topClaim(), Managed: c.p.Record().Managed,
 		Was: rows.StandingOf(c.mem.Rows[c.d.UID]), Passed: c.mem.IsPassed, Now: c.now,
-	})
+	}
+	var res rows.Result
+	if c.listed != nil {
+		res = rows.FromList(in, *c.listed)
+	} else {
+		res = rows.Make(in)
+		res.Source = rows.SourceTurn
+	}
 	formed, modelled := rows.Order(res.Rows, c.mem.Rows[c.d.UID])
 	return res, formed, modelled
 }

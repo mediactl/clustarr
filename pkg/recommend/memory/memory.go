@@ -166,6 +166,10 @@ type Pick struct {
 	// ethos and how it differs (§5.8).
 	Shares  string `json:"shares,omitempty"`
 	Differs string `json:"differs,omitempty"`
+	// Source is what ordered the person's list the pick was taken from
+	// (pkg/recommend/list's Source constants), which the picks counters are
+	// labelled by; "" for a pick taken from no list.
+	Source string `json:"source,omitempty"`
 }
 
 // Passed is a title considered and left out.

@@ -679,6 +679,9 @@ func upNext() recommend.Row {
 
 func TestASmartFamilyIsOneTitleForEveryoneAndItsRowsAreSmartToo(t *testing.T) {
 	k := keeperNew(t, smartDeclaration())
+	// The friend's share plays only PG and PG-13, and the keeper holds a
+	// pick to that.
+	k.rate(t, "PG")
 	k.known(t)
 	require.NoError(t, k.keeper.Once(t.Context()))
 	k.uids(t)
@@ -731,4 +734,18 @@ func TestAPersonsMembersStandingAsNormalAreAppliedAgainWhenTheDeclarationSaysSma
 	assert.Equal(t, &catalogv1.PlexSmart{}, mine.Spec.Recommended.Smart)
 	assert.Equal(t, &catalogv1.PlexSort{Field: "random"}, mine.Spec.Sort)
 	assert.Equal(t, &catalogv1.PlexSmart{}, mine.Spec.Members.Smart)
+}
+
+// rate gives every film of the library the certification cert.
+func (k *keeperRig) rate(t *testing.T, cert string) {
+	t.Helper()
+	var list catalogv1.MovieList
+	require.NoError(t, k.client.List(t.Context(), &list, client.InNamespace(ns)))
+	for i := range list.Items {
+		m := &list.Items[i]
+		if m.Status.Metadata != nil {
+			m.Status.Metadata.Certification = cert
+			require.NoError(t, k.client.Update(t.Context(), m))
+		}
+	}
 }

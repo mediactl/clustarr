@@ -166,11 +166,11 @@ func TestWhatBecameOfPicksIsCounted(t *testing.T) {
 		return nil
 	})
 	require.NoError(t, err)
-	w := value(metrics.RecommendPicksWatchedTotal.WithLabelValues("top"))
-	i := value(metrics.RecommendPicksIgnoredTotal.WithLabelValues("top"))
+	w := value(metrics.RecommendPicksWatchedTotal.WithLabelValues("top", "none"))
+	i := value(metrics.RecommendPicksIgnoredTotal.WithLabelValues("top", "none"))
 	require.NoError(t, r.h.Run(t.Context(), turn(recommend.TurnUpdate, d), true))
-	assert.InDelta(t, w+1, value(metrics.RecommendPicksWatchedTotal.WithLabelValues("top")), 1e-9)
-	assert.InDelta(t, i+1, value(metrics.RecommendPicksIgnoredTotal.WithLabelValues("top")), 1e-9)
+	assert.InDelta(t, w+1, value(metrics.RecommendPicksWatchedTotal.WithLabelValues("top", "none")), 1e-9)
+	assert.InDelta(t, i+1, value(metrics.RecommendPicksIgnoredTotal.WithLabelValues("top", "none")), 1e-9)
 	mem := r.memory(t, recommendtest.Account)
 	assert.True(t, mem.IsPassed(ignored))
 }
