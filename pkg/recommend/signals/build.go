@@ -443,6 +443,12 @@ func sameAccess(a, b *Access) bool {
 	return slices.Equal(a.Sections, b.Sections) && same(a.AllowRatings, b.AllowRatings) && same(a.ExcludeRatings, b.ExcludeRatings)
 }
 
+// stoppedAgain is how long a film's place must have stood before a move of it
+// is another Stopped. While a film plays, its place moves at every look (half
+// a minute, FeedEvery): told each time, one evening's film settled the
+// person's lists some two hundred times (talos, 2026-12-31).
+const stoppedAgain = 30 * time.Minute
+
 // Diff is what changed from the record before to the one after, oldest
 // first: what the person did in between, and a new season that Arrived for
 // them. A title only the record before holds is Cleared, unless it fell to
@@ -498,7 +504,7 @@ func Diff(before, after Record) []Event {
 			add(n.LastAt, n.ID, Played, 0)
 		case n.Marked && !o.Marked:
 			add(n.LastAt, n.ID, Marked, 0)
-		case n.Progress > 0 && n.Progress != o.Progress:
+		case n.Progress > 0 && n.Progress != o.Progress && (o.Progress == 0 || n.ProgressAt.Sub(o.ProgressAt) >= stoppedAgain):
 			add(n.ProgressAt, n.ID, Stopped, 0)
 		}
 	}

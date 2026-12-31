@@ -195,7 +195,8 @@ const (
 	Marked = "marked"
 	// Wanted is a title put on their watchlist.
 	Wanted = "wanted"
-	// Stopped is a film left part way.
+	// Stopped is a film begun and not ended: told once as it begins, and
+	// again when it is gone on with after a break.
 	Stopped = "stopped"
 	// Arrived is a new season of a series they had watched to its end
 	// (Entry.NewSeasonAt): the one thing here the person did not do.

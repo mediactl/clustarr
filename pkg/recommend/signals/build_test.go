@@ -555,6 +555,17 @@ func TestDiff(t *testing.T) {
 			want:   []signals.Event{{At: ago(time.Hour), ID: fid, What: signals.Stopped}},
 		},
 		{
+			name:   "a film begun",
+			before: rec(),
+			after:  rec(f(func(e *signals.Entry) { e.Progress, e.ProgressAt = 5, ago(time.Minute) })),
+			want:   []signals.Event{{At: ago(time.Minute), ID: fid, What: signals.Stopped}},
+		},
+		{
+			name:   "a film that is playing says nothing at each look",
+			before: rec(f(func(e *signals.Entry) { e.Progress, e.ProgressAt = 100, ago(time.Minute) })),
+			after:  rec(f(func(e *signals.Entry) { e.Progress, e.ProgressAt = 105, ago(30 * time.Second) })),
+		},
+		{
 			name:   "an episode played",
 			before: rec(s(func(e *signals.Entry) { e.Plays, e.Episodes, e.LastAt = 2, 2, ago(2*day) })),
 			after:  rec(s(func(e *signals.Entry) { e.Plays, e.Episodes, e.LastAt = 3, 3, ago(time.Hour) })),
