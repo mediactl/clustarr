@@ -154,9 +154,11 @@ type Models struct {
 	// Every is how often Run looks and Floor the least time between two
 	// trainings of one library; 5 minutes and 24 hours when zero.
 	Every, Floor time.Duration
-	// Encoder is the content encoder, already resolved (train.Encoder).
-	Encoder string
-	Clock   func() time.Time
+	// Encoder is the configured content encoder (train.Encoder): auto, facts
+	// or cards, "" as auto. EmbedModel is the embeddings endpoint's model, ""
+	// with no endpoint. What a library gets is train.EncoderFor's.
+	Encoder, EmbedModel string
+	Clock               func() time.Time
 }
 
 // modelRecord is what was last asked of a library.
@@ -314,7 +316,8 @@ func (m *Models) library(ctx context.Context, l LibraryTitles, have standing) er
 	if !rec.AskedAt.IsZero() && now.Sub(rec.AskedAt) < cmp.Or(m.Floor, modelFloor) {
 		return nil
 	}
-	params := train.Defaults().Digest(m.Encoder)
+	encoder := train.EncoderFor(m.Encoder, l.Kind, m.EmbedModel != "")
+	params := train.Defaults().Digest(train.ParamsEncoder(encoder, m.EmbedModel))
 	reason := ""
 	switch {
 	case !exists:
@@ -323,6 +326,11 @@ func (m *Models) library(ctx context.Context, l LibraryTitles, have standing) er
 		reason = "the ratings changed"
 	case meta.Params != params:
 		reason = "the parameters changed"
+	case encoder == train.EncoderCards && m.EmbedModel != "" && meta.Encoder != train.EncoderCards:
+		// The agent made the table from facts instead (section 6.3): the
+		// floor is what paces the next try. With no endpoint set there is
+		// nothing to try.
+		reason = "the cards were not made"
 	case rec.IDs == nil:
 		// The record was lost: what stands is taken as what was asked.
 		rec = modelRecord{Library: l.Library, IDs: l.IDs}
@@ -338,7 +346,7 @@ func (m *Models) library(ctx context.Context, l LibraryTitles, have standing) er
 	if reason == "" {
 		return nil
 	}
-	task := schema.RecommendTrainTask{Library: l.Library, Kind: l.Kind, Dataset: dataset, Encoder: m.Encoder}
+	task := schema.RecommendTrainTask{Library: l.Library, Kind: l.Kind, Dataset: dataset, Encoder: encoder}
 	id := "recommend-train:" + hex.EncodeToString(sum[:8]) + ":" + strconv.FormatInt(now.UnixNano(), 10)
 	if err := m.publish(ctx, events.WorkRecommendTrainSubject(l.Library), "catalog.RecommendTrainTask", id, task); err != nil {
 		return err

@@ -81,6 +81,8 @@ type Options struct {
 	LLMURL, LLMModel          string // recommend, import
 	LLMContext                int    // recommend
 	RatingsDataset            string // recommend
+	ContentEmbedURL           string // recommend
+	ContentEmbedModel         string // recommend
 
 	// Test seams; production leaves them zero. RESTConfig nil reads the
 	// kubeconfig; WrapBus wraps the domain's bus (a recording bus);
@@ -121,6 +123,9 @@ func (o Options) Validate() error {
 	case "recommend":
 		if strings.TrimSpace(o.LLMURL) == "" || strings.TrimSpace(o.LLMModel) == "" {
 			errs = append(errs, errors.New("--domain recommend needs --llm-url and --llm-model"))
+		}
+		if (strings.TrimSpace(o.ContentEmbedURL) == "") != (strings.TrimSpace(o.ContentEmbedModel) == "") {
+			errs = append(errs, errors.New("--content-embed-url and --content-embed-model go together"))
 		}
 	case "catalog":
 		if o.LiveSearches < 0 {

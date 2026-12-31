@@ -701,7 +701,16 @@
               "additionalProperties": false,
               "required": ["encoder"],
               "properties": {
-                "encoder": { "type": "string", "enum": ["auto", "facts", "cards"], "description": "What makes a model's content table; only facts exists, and cards is taken as it." }
+                "encoder": { "type": "string", "enum": ["auto", "facts", "cards"], "description": "What makes a model's content table. auto is facts for a film library and, with embed.url set, cards for the others." },
+                "embed": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "description": "The OpenAI-shaped embeddings server the cards encoder asks. Set both or neither.",
+                  "properties": {
+                    "url": { "type": "string", "description": "The server's root, without /v1." },
+                    "model": { "type": "string" }
+                  }
+                }
               }
             },
             "resources": { "$ref": "#/$defs/resources" },

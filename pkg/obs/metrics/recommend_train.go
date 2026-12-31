@@ -47,4 +47,20 @@ var (
 		"The last training's measures on held-out public people.",
 		"model", "fold", "measure",
 	)
+	// RecommendEmbedsTotal counts the cards encoder's work (ADR-0034): done
+	// and failed are cards asked of the embeddings endpoint that got a vector
+	// or none, facts is a training whose content table was made by the facts
+	// encoder instead.
+	RecommendEmbedsTotal = newCounterVec(
+		"clustarr_recommend_embeds_total",
+		"Cards embedded or not, and trainings that fell back to facts, by outcome.",
+		"outcome",
+	)
+	// RecommendEmbedSeconds is how long one request to the embeddings endpoint
+	// took.
+	RecommendEmbedSeconds = newHistogramVec(
+		"clustarr_recommend_embed_seconds",
+		"Seconds one request to the embeddings endpoint took.",
+		[]float64{.1, .25, .5, 1, 2.5, 5, 10, 20, 40, 80},
+	)
 )

@@ -83,6 +83,7 @@ var domains = map[string]registerFunc{
 		return recommendagent.Register(ctx, mgr, bus, recommendagent.Options{
 			Options: o.Options, LLMURL: o.LLMURL, LLMModel: o.LLMModel, LLMContext: o.LLMContext,
 			RatingsDataset: o.RatingsDataset, ScratchDir: o.ScratchDir,
+			EmbedURL: o.ContentEmbedURL, EmbedModel: o.ContentEmbedModel,
 		})
 	},
 	"torrent-engine": func(ctx context.Context, mgr ctrl.Manager, bus events.Bus, o Options) (catalogagent.Registration, error) {
@@ -137,6 +138,8 @@ var domainFlags = map[string][]string{
 	"llm-model":             {"recommend", "import"},
 	"llm-context":           {"recommend"},
 	"ratings-dataset":       {"recommend"},
+	"content-embed-url":     {"recommend"},
+	"content-embed-model":   {"recommend"},
 }
 
 // libraryDomains are the domains that read a library kind (ADR-0024): the

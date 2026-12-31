@@ -30,6 +30,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/mediactl/clustarr/pkg/llm"
+	"github.com/mediactl/clustarr/pkg/recommend/content/embed"
 )
 
 func start(t *testing.T) (*httptest.Server, *llm.Client) {
@@ -320,4 +321,21 @@ func TestBadRequestsAndRoutes(t *testing.T) {
 			}
 		})
 	}
+}
+
+// The route answers the recommend agent's own client.
+func TestEmbeddings(t *testing.T) {
+	srv, _ := start(t)
+	c := &embed.Client{BaseURL: srv.URL, Model: "m", HTTP: srv.Client()}
+	got, err := c.Vectors(t.Context(), []string{"Title: A", "Title: B", "Title: A"})
+	require.NoError(t, err)
+	require.Len(t, got, 3)
+	require.Len(t, got[0], Dimensions)
+	assert.Equal(t, got[0], got[2])
+	assert.NotEqual(t, got[0], got[1])
+	var sq float64
+	for _, x := range got[0] {
+		sq += float64(x) * float64(x)
+	}
+	assert.InDelta(t, 1, sq, 1e-5)
 }

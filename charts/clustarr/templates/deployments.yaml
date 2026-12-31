@@ -161,6 +161,15 @@ creates those at runtime, owned by the object that asked for them.
 {{- $managerArgs = append $managerArgs "--recommend-ratings-fetch" }}
 {{- end }}
 {{- $managerArgs = append $managerArgs (printf "--recommend-content-encoder=%s" .content.encoder) }}
+{{- /* The embeddings endpoint of the cards encoder: the agent asks it, the
+       manager only needs to know there is one and which model. */}}
+{{- $embed := default dict .content.embed }}
+{{- if ne (empty $embed.url) (empty $embed.model) }}
+{{- fail "agents.recommend.content.embed needs both url and model, or neither" }}
+{{- end }}
+{{- if $embed.url }}
+{{- $managerArgs = append $managerArgs (printf "--recommend-content-embed-model=%s" $embed.model) }}
+{{- end }}
 {{- end }}{{ end }}
 {{- /* The served models (ADR-0035): the model controller runs each Model
        as a StatefulSet of image.model's engine under the <release>-models
@@ -405,6 +414,10 @@ creates those at runtime, owned by the object that asked for them.
        form (ADR-0034). */}}
 {{- $recommendArgs := concat (list "--domain=recommend" (printf "--llm-url=%s" .llm.url) (printf "--llm-model=%s" .llm.model))
       (ternary (list (printf "--llm-context=%d" (int (default 0 .llm.context)))) list (gt (int (default 0 .llm.context)) 0)) }}
+{{- $embed := default dict .content.embed }}
+{{- if $embed.url }}
+{{- $recommendArgs = concat $recommendArgs (list (printf "--content-embed-url=%s" $embed.url) (printf "--content-embed-model=%s" $embed.model)) }}
+{{- end }}
 {{- $recommendMounts := list }}
 {{- $recommendVolumes := list }}
 {{- if .ratings.enabled }}

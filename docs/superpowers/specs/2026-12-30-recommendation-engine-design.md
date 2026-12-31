@@ -738,8 +738,9 @@ not taken. The format is open: a file written by any trainer loads.
 
 **When.** The due pass asks for a training when a library has no model,
 when the dataset, the parameters, the encoder or the code's version
-changed, when a title was added to the library or left it since the last
-request, or weekly; never more than once a day for one library. A
+changed, when `cards` was asked, an endpoint is set and the model that
+stands was made by `facts`, when a title was added to the library or left
+it since the last request, or weekly; never more than once a day for one library. A
 training is seconds, and a title added today is in tomorrow's lists at
 the latest. (The first draft waited for 2% or 25 titles.)
 
@@ -1211,6 +1212,21 @@ and is 32: a task naked onto its back-off holds its place while it waits,
 and on kind four failed trainings stopped every library's (4 held, 28
 undelivered).
 
+**Phase 2b as built (2026-12-31).** `content/card`, `content/embed` and
+`content/vectors` are §6.3's card, client and object. A training asks for
+the cards not in the standing object 160 at a time, sixteen a request,
+and writes the object after each 160, so a stopped pod's work is kept. A
+503 or 429 is waited out for at most two minutes a request; a 400 that
+names an input too long (in `cmd/model`'s words) halves that card's
+overview, three times at most; anything else leaves the table to `facts`
+until the next day's training. The endpoint's address may hold no user,
+and no error prints it. `rarest`, the keyword selection of the vector
+record's section 12.1, is an option nothing turns on for the card and is
+what the packet's labels use. Off on talos: no endpoint is set, and
+Series and Anime are the owner's to start later (§13). Not run: any real
+embeddings server, and the kind scenario
+(`test/e2e/recommend_cards_test.go`).
+
 **Phase 2 as built (2026-12-31).** The settle task builds a person's
 list for each library (`list.Build`) and puts it in
 `clustarr-recommend-lists` (a record nobody writes again expires after 30
@@ -1345,6 +1361,9 @@ TheTVDB.
     provider's votes with a little content, dealt over a person's tastes;
     it is instant and never repeats an ask, and nothing measured says
     whether people prefer it to the turn's picks.
+    **Answered, 2026-12-31**: "Not yet, let's start with movies and move
+    on to series and anime later". And to fetching the MovieLens ratings
+    on talos, asked with its licence (research, non-commercial): "Yes".
 
 ## 14. Not verified
 

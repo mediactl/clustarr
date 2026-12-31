@@ -24,6 +24,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/mediactl/clustarr/pkg/recommend"
 	"github.com/mediactl/clustarr/pkg/recommend/linear/ease"
 	"github.com/mediactl/clustarr/pkg/recommend/train"
 )
@@ -36,13 +37,38 @@ func TestEaseParametersAreTheTrainers(t *testing.T) {
 }
 
 func TestEncoder(t *testing.T) {
-	for _, configured := range []string{"", "auto", "facts", "cards"} {
+	for configured, want := range map[string]string{"": "auto", "auto": "auto", "facts": "facts", "cards": "cards"} {
 		got, err := train.Encoder(configured)
 		require.NoError(t, err, configured)
-		assert.Equal(t, "facts", got, configured)
+		assert.Equal(t, want, got, configured)
 	}
 	_, err := train.Encoder("other")
 	assert.Error(t, err)
+}
+
+// Section 6.3's table.
+func TestEncoderFor(t *testing.T) {
+	for _, tc := range []struct {
+		name, configured string
+		kind             recommend.Kind
+		embeds           bool
+		want             string
+	}{
+		{"a kind with a dataset", "auto", recommend.KindMovie, true, "facts"},
+		{"a kind with none, an endpoint", "auto", recommend.KindSeries, true, "cards"},
+		{"a kind with none, no endpoint", "auto", recommend.KindSeries, false, "facts"},
+		{"unset is auto", "", recommend.KindSeries, true, "cards"},
+		{"facts forces", "facts", recommend.KindSeries, true, "facts"},
+		{"cards forces films", "cards", recommend.KindMovie, true, "cards"},
+		{"cards forces with no endpoint", "cards", recommend.KindSeries, false, "cards"},
+	} {
+		assert.Equal(t, tc.want, train.EncoderFor(tc.configured, tc.kind, tc.embeds), tc.name)
+	}
+}
+
+func TestParamsEncoderNamesTheCardsModel(t *testing.T) {
+	assert.Equal(t, "facts", train.ParamsEncoder("facts", "nomic"))
+	assert.Equal(t, "cards:nomic/card1", train.ParamsEncoder("cards", "nomic"))
 }
 
 func TestMetaRoundTripsAndTheDigestFollowsTheInputs(t *testing.T) {

@@ -236,3 +236,73 @@ func TestTheFloorBetweenTrainingsIsConfigurable(t *testing.T) {
 	trains, _ = r.once(t)
 	assert.Len(t, trains, 1, "no model yet: asked again once the floor is past")
 }
+
+// Section 6.3: a library with no dataset takes the cards encoder once an
+// endpoint is set, and its model is due again for it; films stay on facts.
+func TestAnEndpointAppearingRetrainsALibraryWithNoDataset(t *testing.T) {
+	for _, tc := range []struct {
+		kind  recommend.Kind
+		after []string
+	}{
+		{recommend.KindSeries, []string{"cards"}},
+		{recommend.KindMovie, nil},
+	} {
+		t.Run(string(tc.kind), func(t *testing.T) {
+			r := newModelsRig(t, "", tc.kind)
+			r.models.Encoder = "auto"
+			trains, _ := r.once(t)
+			require.Len(t, trains, 1)
+			require.Equal(t, "facts", trains[0].Encoder)
+			r.publish(t, train.Meta{Params: train.Defaults().Digest("facts")})
+			r.clock.Advance(25 * time.Hour)
+			trains, _ = r.once(t)
+			require.Empty(t, trains)
+
+			r.models.EmbedModel = "m"
+			trains, _ = r.once(t)
+			var got []string
+			for _, task := range trains {
+				got = append(got, task.Encoder)
+			}
+			assert.Equal(t, tc.after, got)
+			if len(got) == 0 {
+				return
+			}
+			// What the agent records for that task is not due again.
+			r.publish(t, train.Meta{Encoder: "cards", Params: train.Defaults().Digest(train.ParamsEncoder("cards", "m"))})
+			r.clock.Advance(25 * time.Hour)
+			trains, _ = r.once(t)
+			assert.Empty(t, trains)
+			// Another model is another table.
+			r.models.EmbedModel = "n"
+			trains, _ = r.once(t)
+			assert.Len(t, trains, 1)
+		})
+	}
+}
+
+// The agent made the table from facts where cards were asked: the library is
+// due again once the floor is past. Forced cards with no endpoint is not.
+func TestAFallbackToFactsIsDueAgainWithAnEndpointAndNotWithout(t *testing.T) {
+	for _, tc := range []struct {
+		name, model string
+		want        int
+	}{
+		{"an endpoint", "m", 1},
+		{"forced with none", "", 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := newModelsRig(t, "", recommend.KindSeries)
+			r.models.Encoder, r.models.EmbedModel = "cards", tc.model
+			trains, _ := r.once(t)
+			require.Len(t, trains, 1)
+			r.publish(t, train.Meta{Encoder: "facts", Params: train.Defaults().Digest(train.ParamsEncoder("cards", tc.model))})
+			r.clock.Advance(23 * time.Hour)
+			trains, _ = r.once(t)
+			require.Empty(t, trains, "under the floor")
+			r.clock.Advance(2 * time.Hour)
+			trains, _ = r.once(t)
+			assert.Len(t, trains, tc.want)
+		})
+	}
+}

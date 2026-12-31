@@ -205,8 +205,11 @@ func NewCommandWith(run RunFunc) *cobra.Command {
 	fs.DurationVar(&d.RecommendModelFloor, "recommend-model-floor", d.RecommendModelFloor,
 		"The least time between two trainings of one library's recommendation model.")
 	fs.StringVar(&d.RecommendContentEncoder, "recommend-content-encoder", d.RecommendContentEncoder,
-		"What makes a recommendation model's content table: auto, facts or cards. Only facts exists; cards is "+
-			"taken as facts. Empty is auto.")
+		"What makes a recommendation model's content table: auto, facts or cards. Auto is facts for a film library "+
+			"and, with --recommend-content-embed-model, cards for the others. Empty is auto.")
+	fs.StringVar(&d.RecommendContentEmbedModel, "recommend-content-embed-model", d.RecommendContentEmbedModel,
+		"Embedding model of the recommend agent's --content-embed-url, the same as its --content-embed-model; "+
+			"empty says no endpoint is set.")
 	fs.StringVar(&d.NotifySecret, "notify-secret", d.NotifySecret,
 		"Secret in --namespace whose --notify-secret-key holds the webhook address the notifier posts library "+
 			"events to (a JSON body {kind, namespace, name, event, old, new, version, at}). Empty posts nothing.")

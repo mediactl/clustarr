@@ -32,15 +32,21 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 //     conversation, then "Nothing more to look up.";
 //   - plain: "ok".
 //
+// It also answers POST /v1/embeddings (the recommend agent's cards encoder):
+// for each input a unit vector of 16 numbers drawn from a hash of its text.
+//
 // GET /_stub/requests lists the last requests it saw (DELETE forgets them) so
 // a test can assert what the agent asked.
 package stub
 
 import (
+	"crypto/sha256"
 	"encoding/json"
 	"log/slog"
+	"math"
 	"net/http"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 )
@@ -60,7 +66,11 @@ const (
 	CaseExploreCall = "explore-call"
 	CaseExploreDone = "explore-done"
 	CasePlain       = "plain"
+	CaseEmbeddings  = "embeddings"
 )
+
+// Dimensions is the length of a vector.
+const Dimensions = 16
 
 // Entry is one request the stub answered.
 type Entry struct {
@@ -72,7 +82,12 @@ type Entry struct {
 	SchemaName string    `json:"schemaName,omitempty"`
 	// ToolResults is the content of each role=tool message, each cut to 4000 bytes.
 	ToolResults []string `json:"toolResults,omitempty"`
-	// Case is "commit", "explore-call", "explore-done" or "plain".
+	// Inputs is how many texts an embeddings request held, and Prefixed how
+	// many of them began "search_document: ".
+	Inputs   int `json:"inputs,omitempty"`
+	Prefixed int `json:"prefixed,omitempty"`
+	// Case is "commit", "explore-call", "explore-done", "plain" or
+	// "embeddings".
 	Case string `json:"case"`
 	// ToolCall is "<name> <arguments>" when it answered a call.
 	ToolCall string `json:"toolCall,omitempty"`
@@ -115,6 +130,7 @@ func NewHandler(logger *slog.Logger) http.Handler {
 	s := &server{log: logger}
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /v1/chat/completions", s.chat)
+	mux.HandleFunc("POST /v1/embeddings", s.embeddings)
 	mux.HandleFunc("GET /_stub/requests", s.list)
 	mux.HandleFunc("DELETE /_stub/requests", s.forget)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
@@ -219,12 +235,7 @@ func (s *server) chat(w http.ResponseWriter, r *http.Request) {
 		answerLen = 2
 	}
 
-	s.mu.Lock()
-	s.entries = append(s.entries, e)
-	if len(s.entries) > maxEntries {
-		s.entries = slices.Clone(s.entries[len(s.entries)-maxEntries:])
-	}
-	s.mu.Unlock()
+	s.record(e)
 	s.log.InfoContext(r.Context(), "llm stub: answered", "case", e.Case, "schema", e.SchemaName, "messages", e.Messages)
 
 	completion := max(answerLen/4, 1)
@@ -234,6 +245,54 @@ func (s *server) chat(w http.ResponseWriter, r *http.Request) {
 		"choices": []any{map[string]any{"index": 0, "message": msg, "finish_reason": finish}},
 		"usage":   map[string]any{"prompt_tokens": prompt, "completion_tokens": completion, "total_tokens": prompt + completion},
 	})
+}
+
+// record keeps the last maxEntries requests.
+func (s *server) record(e Entry) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.entries = append(s.entries, e)
+	if len(s.entries) > maxEntries {
+		s.entries = slices.Clone(s.entries[len(s.entries)-maxEntries:])
+	}
+}
+
+func (s *server) embeddings(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Model string   `json:"model"`
+		Input []string `json:"input"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBodyBytes)).Decode(&req); err != nil || len(req.Input) == 0 {
+		badRequest(w, "body is not an embeddings request with a list of texts")
+		return
+	}
+	e := Entry{At: time.Now().UTC(), Model: req.Model, Case: CaseEmbeddings, Inputs: len(req.Input)}
+	data := make([]any, len(req.Input))
+	for i, text := range req.Input {
+		if strings.HasPrefix(text, "search_document: ") {
+			e.Prefixed++
+		}
+		data[i] = map[string]any{"object": "embedding", "index": i, "embedding": vector(text)}
+	}
+	s.record(e)
+	s.log.InfoContext(r.Context(), "llm stub: answered", "case", e.Case, "inputs", e.Inputs)
+	writeJSON(w, http.StatusOK, map[string]any{"object": "list", "model": req.Model, "data": data})
+}
+
+// vector is a unit vector of Dimensions numbers, the same for the same text.
+func vector(text string) []float32 {
+	sum := sha256.Sum256([]byte(text))
+	out := make([]float32, Dimensions)
+	var sq float64
+	for i := range out {
+		x := float64(sum[i]) - 127.5
+		out[i] = float32(x)
+		sq += x * x
+	}
+	for i := range out {
+		out[i] = float32(float64(out[i]) / math.Sqrt(sq))
+	}
+	return out
 }
 
 // requiredArgs fills a tool's required parameters from its schema.

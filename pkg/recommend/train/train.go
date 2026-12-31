@@ -32,7 +32,9 @@ import (
 	"time"
 
 	"github.com/mediactl/clustarr/pkg/events"
+	"github.com/mediactl/clustarr/pkg/recommend"
 	"github.com/mediactl/clustarr/pkg/recommend/content"
+	"github.com/mediactl/clustarr/pkg/recommend/content/card"
 	"github.com/mediactl/clustarr/pkg/recommend/linear"
 	"github.com/mediactl/clustarr/pkg/recommend/linear/walk"
 	"github.com/mediactl/clustarr/pkg/recommend/merge"
@@ -43,21 +45,51 @@ import (
 // from the same inputs, and every library is trained again.
 const Version = 1
 
-// The encoders of the content table (section 6.3). EncoderCards is accepted
-// and behaves as EncoderFacts until it exists.
+// The encoders of the content table (section 6.3). EncoderAuto chooses by
+// the library.
 const (
 	EncoderAuto  = "auto"
 	EncoderFacts = content.FactsName
 	EncoderCards = "cards"
 )
 
-// Encoder is the encoder a configured value stands for.
+// Encoder checks a configured value and answers it, "" as EncoderAuto.
 func Encoder(configured string) (string, error) {
 	switch configured {
-	case "", EncoderAuto, EncoderFacts, EncoderCards:
-		return EncoderFacts, nil
+	case "":
+		return EncoderAuto, nil
+	case EncoderAuto, EncoderFacts, EncoderCards:
+		return configured, nil
 	}
 	return "", fmt.Errorf("train: unknown content encoder %q (auto, facts or cards)", configured)
+}
+
+// EncoderFor is the encoder a library of kind gets under a configured value
+// (section 6.3). Auto gives facts to a kind with a ratings dataset, films
+// alone, and to the others cards when an embeddings endpoint is set.
+func EncoderFor(configured string, kind recommend.Kind, embeds bool) string {
+	switch configured {
+	case EncoderFacts, EncoderCards:
+		return configured
+	}
+	if kind != recommend.KindMovie && embeds {
+		return EncoderCards
+	}
+	return EncoderFacts
+}
+
+// CardsName names what makes a card's vector: the embedding model and the
+// card's layout. A card's digest is over it.
+func CardsName(model string) string { return model + "/card" + strconv.Itoa(card.Version) }
+
+// ParamsEncoder is the encoder as Params.Digest takes it: for cards it names
+// the model and the layout too, so that a change of either is another model.
+// The manager and the recommend agent must be given the same model.
+func ParamsEncoder(encoder, model string) string {
+	if encoder == EncoderCards {
+		return EncoderCards + ":" + CardsName(model)
+	}
+	return encoder
 }
 
 // Params are every number of a training. EASE's two are ease.Lambda and
@@ -128,10 +160,14 @@ func UniverseDigest(ids []int32) string {
 const (
 	ModelPrefix   = "linear."
 	ratingsPrefix = "ratings."
+	vectorsPrefix = "vectors."
 )
 
 // ModelObject is a library's model.
 func ModelObject(library string) string { return ModelPrefix + library }
+
+// VectorsObject is a library's card vectors.
+func VectorsObject(library string) string { return vectorsPrefix + library }
 
 // RatingsObject is a dataset's compact ratings.
 func RatingsObject(dataset string) string { return ratingsPrefix + dataset }
@@ -140,6 +176,7 @@ func RatingsObject(dataset string) string { return ratingsPrefix + dataset }
 const (
 	KindModel   = "linear"
 	KindRatings = "ratings"
+	KindVectors = "vectors"
 )
 
 // The metadata of the two objects, beside events.ObjectMetaKeyVersion, Kind

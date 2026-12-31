@@ -64,8 +64,8 @@ func addRecommend(mgr ctrl.Manager, bus events.Bus, o Options) error {
 	if err != nil {
 		return fmt.Errorf("manager: --recommend-content-encoder: %w", err)
 	}
-	if o.RecommendContentEncoder == train.EncoderCards {
-		slog.Warn("manager: the cards content encoder does not exist yet: facts is used")
+	if encoder == train.EncoderCards && o.RecommendContentEmbedModel == "" {
+		slog.Warn("manager: the cards content encoder has no embeddings endpoint: facts is used")
 	}
 	if o.RecommendModelTick < 0 || o.RecommendModelFloor < 0 {
 		return errors.New("manager: --recommend-model-tick and --recommend-model-floor are not negative")
@@ -124,7 +124,7 @@ func addRecommend(mgr ctrl.Manager, bus events.Bus, o Options) error {
 		Fetch:     o.RecommendRatingsFetch,
 		Every:     o.RecommendModelTick,
 		Floor:     o.RecommendModelFloor,
-		Encoder:   encoder,
+		Encoder:   encoder, EmbedModel: o.RecommendContentEmbedModel,
 	}
 	due.Lists, due.Written = models.Stamps, bus.KV(events.BucketRecommendLists)
 	for _, r := range []struct {

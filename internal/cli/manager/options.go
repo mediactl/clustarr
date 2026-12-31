@@ -215,6 +215,10 @@ type Options struct {
 	// RecommendContentEncoder is --recommend-content-encoder: auto, facts or
 	// cards.
 	RecommendContentEncoder string
+	// RecommendContentEmbedModel is --recommend-content-embed-model: the model
+	// of the embeddings endpoint the recommend agent has, "" with none. It
+	// says a kind with no ratings dataset takes the cards encoder under auto.
+	RecommendContentEmbedModel string
 
 	// NotifySecret is --notify-secret: the Secret in --namespace whose
 	// NotifySecretKey (--notify-secret-key) holds the webhook's address the

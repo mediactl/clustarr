@@ -107,6 +107,12 @@ func NewCommandWith(run RunFunc) *cobra.Command {
 	fs.StringVar(&d.RatingsDataset, "ratings-dataset", d.RatingsDataset,
 		"Public ratings dataset the operator switched on (movielens-32m), fetched into --scratch-dir when the manager "+
 			"asks; its terms bind whoever sets this. Empty fetches nothing. Domain recommend.")
+	fs.StringVar(&d.ContentEmbedURL, "content-embed-url", d.ContentEmbedURL,
+		"OpenAI-compatible embeddings server the cards content encoder asks: its root, without /v1. Empty is none. "+
+			"Goes with --content-embed-model. Domain recommend.")
+	fs.StringVar(&d.ContentEmbedModel, "content-embed-model", d.ContentEmbedModel,
+		"Embedding model --content-embed-url is asked for; the manager's --recommend-content-embed-model names the same. "+
+			"Domain recommend.")
 	fs.StringVar(&d.IndexPath, "index-path", cli.EnvOr(cli.EnvIndexPath, d.IndexPath),
 		"SQLite release index file, on the RWO volume. Defaults to $"+cli.EnvIndexPath+". Domain index.")
 	fs.StringVar(&d.IndexDSN, "index-dsn", cli.EnvOr(cli.EnvIndexDSN, d.IndexDSN),

@@ -34,6 +34,7 @@ import (
 	"github.com/mediactl/clustarr/pkg/llm"
 	"github.com/mediactl/clustarr/pkg/mcp/media"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
+	"github.com/mediactl/clustarr/pkg/recommend/content/embed"
 	"github.com/mediactl/clustarr/pkg/recommend/harness"
 	"github.com/mediactl/clustarr/pkg/recommend/memory"
 	"github.com/mediactl/clustarr/pkg/recommend/profile"
@@ -57,12 +58,23 @@ type Options struct {
 	// RatingsDataset is the public ratings dataset the operator switched on
 	// (ADR-0034); "" is off, and nothing is fetched.
 	RatingsDataset string
+	// EmbedURL is an OpenAI-compatible embeddings server's root and
+	// EmbedModel the model it is asked for, for the cards content encoder
+	// (ADR-0034); both "" with none.
+	EmbedURL, EmbedModel string
 	// ScratchDir is where the ratings are fetched and compacted.
 	ScratchDir string
 }
 
 // fetchEvery paces the requests for a dataset's archive.
 const fetchEvery = time.Minute
+
+const (
+	// embedTimeout bounds one request of sixteen cards, a slow CPU's
+	// included; embedEvery paces the requests.
+	embedTimeout = 2 * time.Minute
+	embedEvery   = 100 * time.Millisecond
+)
 
 // Register subscribes the recommend domain's consumers: a person's turn with
 // the model, their lists, Top picks and rows made with none (the list task),
@@ -90,6 +102,14 @@ func Register(_ context.Context, mgr ctrl.Manager, bus events.Bus, o Options) (c
 	if o.RatingsDataset != "" {
 		if _, ok := ratings.Lookup(o.RatingsDataset); !ok {
 			return catalogagent.Registration{}, fmt.Errorf("recommend domain: unknown ratings dataset %q", o.RatingsDataset)
+		}
+	}
+	if (o.EmbedURL == "") != (o.EmbedModel == "") {
+		return catalogagent.Registration{}, errors.New("recommend domain: the embeddings endpoint needs both its URL and its model")
+	}
+	if o.EmbedURL != "" {
+		if err := embed.CheckURL(o.EmbedURL); err != nil {
+			return catalogagent.Registration{}, fmt.Errorf("recommend domain: --content-embed-url: %w", err)
 		}
 	}
 	newModel := func(url, model string) harness.Model {
@@ -139,6 +159,13 @@ func Register(_ context.Context, mgr ctrl.Manager, bus events.Bus, o Options) (c
 			Catalog: bus.KV(events.BucketRecommendCatalog), Signals: bus.KV(events.BucketRecommendSignals),
 			Store: models, Clock: clockwork.NewRealClock(),
 		},
+	}
+	if o.EmbedURL != "" {
+		engine.Trainer.EmbedModel = o.EmbedModel
+		engine.Trainer.Embed = &embed.Client{
+			BaseURL: o.EmbedURL, Model: o.EmbedModel, HTTP: &http.Client{Timeout: embedTimeout},
+			Limiter: rate.NewLimiter(rate.Every(embedEvery), 1),
+		}
 	}
 	if err := mgr.Add(k8s.EveryReplica(holders.Run)); err != nil {
 		return catalogagent.Registration{}, fmt.Errorf("recommend domain: add the models' watch: %w", err)

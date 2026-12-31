@@ -69,6 +69,10 @@ type Trainer struct {
 	// Store is events.BucketRecommendModels.
 	Store events.ObjectStore
 	Clock clockwork.Clock
+	// Embed asks the embeddings endpoint for the cards encoder's vectors, and
+	// EmbedModel is the model it asks for; nil and "" with no endpoint set.
+	Embed      Embedder
+	EmbedModel string
 }
 
 // training is one library's, in the order of its steps.
@@ -147,8 +151,14 @@ func (t *Trainer) Train(ctx context.Context, task schema.RecommendTrainTask) (ou
 		likes = linear.Floor(popular, tr.params.MinLikes)
 		tables = append(tables, easeTable, walkTable)
 	}
+	var encoder string // what made the content table
 	if err := stage(ctx, "content", func(ctx context.Context) error {
-		c, err := content.Table(ctx, n, content.NewFacts(task.Kind, tr.ids, tr.catalog), tr.params.ContentK)
+		e, err := t.encoder(ctx, tr)
+		if err != nil {
+			return err
+		}
+		encoder = e.Name()
+		c, err := content.Table(ctx, n, e, tr.params.ContentK)
 		tables = append(tables, c)
 		return err
 	}); err != nil {
@@ -201,8 +211,10 @@ func (t *Trainer) Train(ctx context.Context, task schema.RecommendTrainTask) (ou
 			Library: task.Library, Kind: string(task.Kind), Built: built,
 			Dataset: task.Dataset, DatasetVersion: tr.version,
 			Universe: train.UniverseDigest(tr.ids), Titles: n,
-			Params: tr.params.Digest(task.Encoder), Encoder: content.FactsName, Quality: quality,
-			Judged: judged, People: people, LastDay: lastDay,
+			Params:  tr.params.Digest(train.ParamsEncoder(task.Encoder, t.EmbedModel)),
+			Encoder: encoder,
+			Quality: quality,
+			Judged:  judged, People: people, LastDay: lastDay,
 		}
 		_, err := t.Store.Put(ctx, train.ModelObject(task.Library), bytes.NewReader(b.Bytes()),
 			events.ObjectMeta{Metadata: meta.Metadata("agent-recommend@" + version.String())})
