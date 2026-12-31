@@ -33,6 +33,7 @@ const (
 	ImageTypeScreenshot ImageType = "screenshot"
 	ImageTypeDisc       ImageType = "disc"
 	ImageTypeHeadshot   ImageType = "headshot"
+	ImageTypeSquareArt  ImageType = "squareart"
 )
 
 // Image is a single piece of provider-hosted artwork.

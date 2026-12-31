@@ -49,6 +49,7 @@ func TestItemOfReadsEveryArtworkInput(t *testing.T) {
 	assert.Equal(t, artwork.Item{
 		Kind:       commonv1.MediaKindMovie,
 		Overrides:  []catalogv1alpha1.ArtworkOverride{fanartOverride},
+		Chosen:     []catalogv1alpha1.ArtworkOverride{fanartOverride},
 		Images:     []catalogv1alpha1.Image{posterImg},
 		Entries:    []catalogv1alpha1.ArtworkEntry{posterEntry},
 		HasOverlay: true,
@@ -83,7 +84,7 @@ func TestIndexAndTheSourceHelpers(t *testing.T) {
 	assert.False(t, artwork.KnownType("hologram"))
 	assert.True(t, artwork.Fetchable("https://image.tmdb.org/x.png"))
 	assert.False(t, artwork.Fetchable("/relative.png"))
-	assert.Len(t, artwork.ImageTypes, 9, "the CRD's ImageType enum")
+	assert.Len(t, artwork.ImageTypes, 10, "the CRD's ImageType enum")
 }
 
 // A chosen image set's poster and background (status.imageSet, spec

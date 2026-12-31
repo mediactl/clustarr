@@ -27,6 +27,58 @@ import (
 	"github.com/mediactl/clustarr/pkg/obs/logging"
 )
 
+// ArtworkChange is one image a person changed: its type, of the item, of a
+// season (Season set) or of an episode (both), and where it is now -- an
+// address, an upload's own (UploadArtwork), or "" for the default again.
+type ArtworkChange struct {
+	Type            string
+	Season, Episode *int32
+	URL             string
+	// DrawLogo has the title logo drawn on this poster.
+	DrawLogo bool
+}
+
+// UploadArtwork has the data service store an image for an item and answers
+// the address a change names it by. One no change names is removed later.
+func (a *Actions) UploadArtwork(ctx context.Context, kind mediakind.Kind, name string, image []byte) (string, error) {
+	if kind != mediakind.Movie && kind != mediakind.Series {
+		return "", fmt.Errorf("%w: a %s takes no custom images", ErrInvalid, kind)
+	}
+	if name == "" || len(image) == 0 {
+		return "", fmt.Errorf("%w: need an item and an image", ErrInvalid)
+	}
+	got, err := ask(ctx, a, "UploadArtwork", itemService, func(ctx context.Context, c pb.ItemServiceClient) (*pb.UploadArtworkResponse, error) {
+		return c.UploadArtwork(ctx, &pb.UploadArtworkRequest{Kind: MediaKind(string(kind)), Id: name, Image: image})
+	})
+	if err != nil {
+		return "", err
+	}
+	logging.FromContext(ctx).Info("ui action: image uploaded", "kind", kind, "item", name, "bytes", len(image))
+	return got.GetUrl(), nil
+}
+
+// SetArtwork changes the images a person chose for an item, those changes
+// alone, in one write.
+func (a *Actions) SetArtwork(ctx context.Context, kind mediakind.Kind, name string, changes []ArtworkChange) error {
+	if kind != mediakind.Movie && kind != mediakind.Series {
+		return fmt.Errorf("%w: a %s takes no custom images", ErrInvalid, kind)
+	}
+	if name == "" || len(changes) == 0 {
+		return fmt.Errorf("%w: need an item and an image to change", ErrInvalid)
+	}
+	req := &pb.SetArtworkRequest{Kind: MediaKind(string(kind)), Id: name}
+	for _, c := range changes {
+		req.Changes = append(req.Changes, &pb.ArtworkChange{Type: c.Type, Season: c.Season, Episode: c.Episode, Url: c.URL, DrawLogo: c.DrawLogo})
+	}
+	if _, err := ask(ctx, a, "SetArtwork", itemService, func(ctx context.Context, c pb.ItemServiceClient) (*pb.SetArtworkResponse, error) {
+		return c.SetArtwork(ctx, req)
+	}); err != nil {
+		return err
+	}
+	logging.FromContext(ctx).Info("ui action: images set", "kind", kind, "item", name, "changes", len(changes))
+	return nil
+}
+
 // ApplyImageSet sets an item's artwork from an image set
 // (docs/superpowers/specs/2026-10-21-image-sets-design.md), a MediUX or
 // ThePosterDB set as Kometa exports it: asked of the data service, which

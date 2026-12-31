@@ -317,16 +317,19 @@ func buildSeasonMetadata(
 	md.ParentThumb = md.Thumb
 	md.ParentArt = md.Art
 	md.Image = withAlt(buildImages(u.external, af), md.Title)
-	if poster := u.proxied(seasonPoster(s, number)); poster != "" {
+	if poster := u.chosen(seasonOverrideIn(s.GetSeasonArtwork(), number, nil, cards.ImagePoster), seasonPoster(s, number)); poster != "" {
 		// The season's own poster (spec 2026-09-30 §5.1), through the photo
 		// proxy since it is a provider URL with no artwork object.
 		md.Thumb = poster
 		md.Image = replaceImage(md.Image, plexImageCoverPoster, Image{Type: plexImageCoverPoster, URL: poster, Alt: md.Title})
 	}
-	if art := u.proxied(seasonOverride(s, number, nil, cards.ImageFanart)); art != "" {
+	if art := u.seasonImage(s, number, nil, cards.ImageFanart); art != "" {
 		// An image set's season background (spec 2026-10-21).
 		md.Art = art
 		md.Image = replaceImage(md.Image, plexImageBackground, Image{Type: plexImageBackground, URL: art, Alt: md.Title})
+	}
+	if square := u.seasonImage(s, number, nil, cards.ImageSquareArt); square != "" {
+		md.Image = replaceImage(md.Image, plexImageBackgroundSquare, Image{Type: plexImageBackgroundSquare, URL: square, Alt: md.Title})
 	}
 
 	if includeChildren {
@@ -391,6 +394,12 @@ func seasonOverride(s *pb.Series, number int32, episode *int32, t string) string
 		return seasonOverrideIn(set.SeasonArtwork, number, episode, t)
 	}
 	return ""
+}
+
+// seasonImage is the URL PMS is given for a season's or an episode's image
+// a person or an image set chose, "" for none.
+func (u urls) seasonImage(s *pb.Series, number int32, episode *int32, t string) string {
+	return u.chosen(seasonOverrideIn(s.GetSeasonArtwork(), number, episode, t), seasonOverride(s, number, episode, t))
 }
 
 func seasonOverrideIn(overrides []*pb.SeasonArtworkOverride, number int32, episode *int32, t string) string {
@@ -506,7 +515,7 @@ func buildEpisodeMetadata(root rootDef, u urls, s *pb.Series, e *pb.Episode) Met
 
 	af := artworkFor{kind: mediakind.Series, uid: s.GetUid(), artwork: s.GetState().GetArtwork(), overlay: s.GetState().GetOverlay(), sourced: u.sourced, contentType: u.artType}
 	parentThumb, seriesArt := thumbAndArt(u.external, af)
-	if poster := u.proxied(seasonPoster(s, e.GetSeasonNumber())); poster != "" {
+	if poster := u.chosen(seasonOverrideIn(s.GetSeasonArtwork(), e.GetSeasonNumber(), nil, cards.ImagePoster), seasonPoster(s, e.GetSeasonNumber())); poster != "" {
 		parentThumb = poster
 	}
 
@@ -563,7 +572,7 @@ func buildEpisodeMetadata(root rootDef, u urls, s *pb.Series, e *pb.Episode) Met
 		md.ContentRating = contentRating(meta.Certifications, &pb.Certification{Country: meta.CertificationCountry, Rating: meta.Certification}, u.loc)
 	}
 	md.Image = buildEpisodeImages(u, e)
-	if still := u.proxied(seasonOverride(s, e.GetSeasonNumber(), new(e.GetEpisodeNumber()), cards.ImageScreenshot)); still != "" {
+	if still := u.seasonImage(s, e.GetSeasonNumber(), new(e.GetEpisodeNumber()), cards.ImageScreenshot); still != "" {
 		// An image set's episode thumbnail (spec 2026-10-21).
 		md.Image = []Image{{Type: plexImageSnapshot, URL: still, Alt: e.GetTitle()}}
 	}
@@ -744,4 +753,6 @@ var plexImageTypes = map[string]string{
 	cards.ImagePoster: plexImageCoverPoster,
 	cards.ImageFanart: plexImageBackground,
 	cards.ImageLogo:   plexImageClearLogo,
+
+	cards.ImageSquareArt: plexImageBackgroundSquare,
 }

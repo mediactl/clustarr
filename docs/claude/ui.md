@@ -2448,9 +2448,24 @@ dialog takes Kometa's image-files YAML (`pkg/imageset`: `url_poster`,
 `Series.spec.seasonArtwork` (`{season, episode?, type, url}`, 1000 at
 most), the item's overrides of other types kept. The Plex provider hands
 PMS the season and episode overrides' own URLs on a host the `/art/search`
-allowlist names (it gained `api.mediux.pro` and `theposterdb.com`); an
-override on another host is not shown. PMS shows them at its next refresh of the
-show.
+allowlist names (it gained `api.mediux.pro` and `theposterdb.com`). PMS shows
+them at its next refresh of the show.
+**The Images sheet** (2026-12-31,
+`docs/superpowers/specs/2026-12-31-custom-images-design.md`; owner: "a menu
+that lets you specify urls or upload images for every supported Plex image
+type") took that dialog's place: `ui/images.go`, `ui/views/imageset.templ`,
+`POST .../images`. A row for each image -- poster, logo, background and square
+art of an item, poster, background and square art of a season, the still of
+an episode -- takes an address, a file or "Use Default"; a season's rows load
+when it is opened (`GET .../seasons/{n}/images`). The YAML is an import at the
+sheet's foot, and a row changed in the same save beats it. `url_square_art` is
+read. "Draw the Logo on This Poster" (`spec.artwork[].drawLogo`) has the title
+logo drawn on the poster the owner chose, unread for text, ratings over it as
+on any. The logo drawn, there and on an automatic textless poster, is the one
+the owner chose when there is one (the provider's always, until then). An
+override of the owner's reaches Plex from any host, an uploaded one at
+`/art/upload/{kind}/{uid}/{digest}`; a chosen set's stays held to the
+allowlist. The item page's Images fact says "Custom images".
 Sets are also chosen automatically (2026-10-22,
 `docs/superpowers/specs/2026-10-22-mediux-image-sets-automation-design.md`;
 owner: automatic for every item, opt-out per item): a `mediux`

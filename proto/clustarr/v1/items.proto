@@ -61,6 +61,15 @@ service ItemService {
   // series the seasons' and episodes' it has; the item's other overrides
   // are kept.
   rpc ApplyImageSet(ApplyImageSetRequest) returns (ApplyImageSetResponse);
+  // UploadArtwork keeps an image a person uploaded for a movie or a series
+  // and answers the URL an artwork override names it by. The image is
+  // nobody's until SetArtwork names it; one no override names is removed by
+  // a later change of the item's images, and all of them with the item.
+  rpc UploadArtwork(UploadArtworkRequest) returns (UploadArtworkResponse);
+  // SetArtwork changes the images a person chose for a movie or a series,
+  // one by one: each change sets one image, or with no URL gives it back to
+  // the providers. Every image no change names is kept.
+  rpc SetArtwork(SetArtworkRequest) returns (SetArtworkResponse);
 }
 
 message SetItemMonitoredRequest {
@@ -136,3 +145,36 @@ message ApplyImageSetResponse {
   int32 images = 1;
   int32 season_images = 2;
 }
+
+message UploadArtworkRequest {
+  MediaKind kind = 1;
+  string id = 2;
+  // image is a JPEG or a PNG, whole.
+  bytes image = 3;
+}
+
+message UploadArtworkResponse {
+  string url = 1;
+}
+
+// ArtworkChange is one image set or given back: the item's own, a season's
+// (season) or an episode's (season and episode).
+message ArtworkChange {
+  // type is poster, fanart, squareart or logo for the item, poster, fanart
+  // or squareart for a season, screenshot for an episode.
+  string type = 1;
+  optional int32 season = 2;
+  optional int32 episode = 3;
+  // url is empty to give the image back to the providers.
+  string url = 4;
+  // draw_logo is ArtworkOverride.draw_logo; the item's poster alone has it.
+  bool draw_logo = 5;
+}
+
+message SetArtworkRequest {
+  MediaKind kind = 1;
+  string id = 2;
+  repeated ArtworkChange changes = 3;
+}
+
+message SetArtworkResponse {}

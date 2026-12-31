@@ -174,12 +174,47 @@ func TestTheOwnersPosterBeatsTheTitledOneAndAChosenSetYields(t *testing.T) {
 	assert.Equal(t, artwork.Source{URL: "https://owner.example/poster.jpg", Kind: catalogv1alpha1.ArtworkSourceCustom}, got[catalogv1alpha1.ImageTypePoster])
 
 	// An override of another type is no poster of the owner's, and the
-	// owner's own logo stays the item's logo while the provider's is drawn.
+	// owner's own logo is the one drawn (2026-12-31; the provider's until
+	// then), as well as the item's.
 	ownLogo := animeMovie(animeImages())
 	ownLogo.Spec.Artwork = []catalogv1alpha1.ArtworkOverride{{Type: catalogv1alpha1.ImageTypeLogo, URL: "https://owner.example/logo.png"}}
 	got = sourcesOf(t, ownLogo)
-	assert.Equal(t, enLogo, got[catalogv1alpha1.ImageTypePoster].Logo)
+	assert.Equal(t, textlessPoster, got[catalogv1alpha1.ImageTypePoster].URL)
+	assert.Equal(t, "https://owner.example/logo.png", got[catalogv1alpha1.ImageTypePoster].Logo)
 	assert.Equal(t, "https://owner.example/logo.png", got[catalogv1alpha1.ImageTypeLogo].URL)
+}
+
+// A poster a person chose to have the logo drawn on is drawn on, unread and
+// alone: under the logo they chose, else the providers' in the titles'
+// language, else a chosen set's. With no logo it is stored as it is, and
+// either choice moves the mark, so the poster is made again.
+func TestAChosenPosterTakesTheLogo(t *testing.T) {
+	const ownPoster, ownLogo, setLogo = "https://owner.example/poster.jpg", "https://owner.example/logo.png", "https://mediux.example/logo.png"
+	poster := catalogv1alpha1.ArtworkOverride{Type: catalogv1alpha1.ImageTypePoster, URL: ownPoster, DrawLogo: true}
+	logo := catalogv1alpha1.ArtworkOverride{Type: catalogv1alpha1.ImageTypeLogo, URL: ownLogo}
+	of := func(images []catalogv1alpha1.Image, set *catalogv1alpha1.ImageSetStatus, own ...catalogv1alpha1.ArtworkOverride) map[catalogv1alpha1.ImageType]artwork.Source {
+		m := animeMovie(images)
+		m.Spec.Artwork, m.Status.ImageSet = own, set
+		return sourcesOf(t, m)
+	}
+	given := func(logo string) artwork.Source {
+		return artwork.Source{URL: ownPoster, Kind: catalogv1alpha1.ArtworkSourceCustom, Logo: logo, Given: true}
+	}
+	both := of(animeImages(), nil, poster, logo)
+	assert.Equal(t, given(ownLogo), both[catalogv1alpha1.ImageTypePoster])
+	assert.Equal(t, ownLogo, both[catalogv1alpha1.ImageTypeLogo].URL, "the logo drawn is the item's too")
+	alone := of(animeImages(), nil, poster)
+	assert.Equal(t, given(enLogo), alone[catalogv1alpha1.ImageTypePoster])
+	assert.NotEqual(t, both[catalogv1alpha1.ImageTypePoster].TitleMark(), alone[catalogv1alpha1.ImageTypePoster].TitleMark())
+
+	set := &catalogv1alpha1.ImageSetStatus{Artwork: []catalogv1alpha1.ArtworkOverride{{Type: catalogv1alpha1.ImageTypeLogo, URL: setLogo}}}
+	assert.Equal(t, given(setLogo), of(nil, set, poster)[catalogv1alpha1.ImageTypePoster])
+	assert.Equal(t, artwork.Source{URL: ownPoster, Kind: catalogv1alpha1.ArtworkSourceCustom}, of(nil, nil, poster)[catalogv1alpha1.ImageTypePoster], "no logo to draw")
+
+	plan := artwork.PlanFetch(both, nil, nil, time.Date(2026, 12, 31, 12, 0, 0, 0, time.UTC))
+	for _, f := range plan.Fetch {
+		assert.Equal(t, f.Type == string(catalogv1alpha1.ImageTypePoster), f.Given, f.Type)
+	}
 }
 
 // The logo is in the language the item's titles are in, by primary subtag,
@@ -292,10 +327,13 @@ func TestPlanFetchJudgesATitledSourceByItsMark(t *testing.T) {
 	assert.Empty(t, plan.Fetch[0].Logo)
 
 	// A resting failure is the first poster's, as for any source.
-	failed := map[catalogv1alpha1.ImageType]artwork.Failure{catalogv1alpha1.ImageTypePoster: {URL: textlessPoster, At: now.Add(-time.Hour)}}
+	failed := map[catalogv1alpha1.ImageType]artwork.Failure{catalogv1alpha1.ImageTypePoster: {URL: textlessPoster, Title: mark, At: now.Add(-time.Hour)}}
 	rest := artwork.PlanFetch(titled, obj(textlessPoster, provider, ""), failed, now)
 	assert.True(t, rest.Empty())
 	assert.Equal(t, now.Add(-time.Hour).Add(artwork.FailureRetry), rest.Due)
+	// One of the same poster under another logo is not this source's.
+	failed[catalogv1alpha1.ImageTypePoster] = artwork.Failure{URL: textlessPoster, Title: "another logo's", At: now.Add(-time.Hour)}
+	assert.Len(t, artwork.PlanFetch(titled, obj(textlessPoster, provider, ""), failed, now).Fetch, 1)
 
 	// What the plan names is its hash: another logo or candidate is a new
 	// task.

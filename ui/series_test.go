@@ -232,7 +232,8 @@ func TestSeriesPageListsSeasonsThatLoadTheirEpisodesLazily(t *testing.T) {
 	// the rollup's eight on disk, and no listed episode of it missing --
 	// complete, so "8 episodes", not "8 of 8" (the designer, 2026-12-01).
 	require.Contains(t, body, `>8 episodes<`)
-	require.NotContains(t, body, `collapsible-open-change[detail.open] once`)
+	require.Equal(t, strings.Count(body, `data-image-season=`), strings.Count(body, `collapsible-open-change[detail.open] once`),
+		"the Images sheet's seasons alone")
 	require.NotContains(t, body, `data-episode=`, "the episodes are the season page's")
 }
 

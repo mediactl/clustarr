@@ -423,10 +423,13 @@ func (f *Fetcher) put(ctx context.Context, key string, ref catalogartwork.Object
 // decoded, and a detector that cannot run (ErrNoTextDetector, or its own
 // error), fail the fetch, which keeps the poster already stored. A
 // candidate that cannot be fetched or decoded is passed over.
+//
+// A given source (Source.Given) is a person's poster: it is not read for
+// text, and has no other candidate.
 func (f *Fetcher) fetchTitled(ctx context.Context, key string, ref catalogartwork.ObjectRef, t catalogv1alpha1.ImageType,
 	src catalogartwork.Source, box catalogartwork.Box,
 ) error {
-	if f.Text == nil {
+	if f.Text == nil && !src.Given {
 		return ErrNoTextDetector
 	}
 	logo, _, _, err := f.fetchImage(ctx, src.Logo)
@@ -452,12 +455,14 @@ func (f *Fetcher) fetchTitled(ctx context.Context, key string, ref catalogartwor
 			passed = err
 			continue
 		}
-		text, err := f.hasText(ctx, canvas)
-		if err != nil {
-			return fmt.Errorf("reading %s for text: %w", catalogartwork.RedactURL(candidate), err)
-		}
-		if text {
-			continue
+		if !src.Given {
+			text, err := f.hasText(ctx, canvas)
+			if err != nil {
+				return fmt.Errorf("reading %s for text: %w", catalogartwork.RedactURL(candidate), err)
+			}
+			if text {
+				continue
+			}
 		}
 		// The compact twin first, on a copy of the art: the regular
 		// poster is then drawn on the canvas it has always been drawn on
@@ -474,7 +479,7 @@ func (f *Fetcher) fetchTitled(ctx context.Context, key string, ref catalogartwor
 			return fmt.Errorf("the title logo: %w", err)
 		}
 		facts := catalogartwork.Facts{
-			ContentType: small.contentType, Source: string(catalogv1alpha1.ArtworkSourceProvider), SourceURL: candidate,
+			ContentType: small.contentType, Source: string(src.Kind), SourceURL: candidate,
 			Width: small.width, Height: small.height, UpdatedAt: f.now(),
 			Fit: catalogartwork.FitVersion, Title: src.TitleMark(), Titled: true, Compact: src.CompactMark(),
 		}
@@ -501,6 +506,9 @@ func (f *Fetcher) fetchTitled(ctx context.Context, key string, ref catalogartwor
 // what the caller stores or draws is then that rendition, never the image
 // at raw.
 func (f *Fetcher) fetchImage(ctx context.Context, raw string) ([]byte, image.Config, string, error) {
+	if key, ok := events.ParseArtworkUpload(raw); ok {
+		return f.uploaded(ctx, key)
+	}
 	if !catalogartwork.Fetchable(raw) {
 		return nil, image.Config{}, "", errors.New("not an absolute http(s) URL")
 	}
@@ -530,18 +538,9 @@ func (f *Fetcher) fetchImage(ctx context.Context, raw string) ([]byte, image.Con
 	if err != nil {
 		return nil, image.Config{}, "", err
 	}
-	cfg, format, err := image.DecodeConfig(bytes.NewReader(body))
-	if err != nil || cfg.Width <= 0 || cfg.Height <= 0 {
-		return nil, image.Config{}, "", fmt.Errorf("%w: a %s body that does not decode", ErrNotAnImage, contentType)
-	}
-	// The stored Content-Type is what the bytes ARE, not what the server
-	// said: a PNG labelled image/jpeg is stored, and served, as image/png.
-	// The header only had to be one of the three to get this far; the
-	// decoded format must be one of them too (another decoder registered
-	// in this binary, say GIF, is not an accepted original).
-	stored := "image/" + format
-	if !acceptedContentTypes[stored] {
-		return nil, image.Config{}, "", fmt.Errorf("%w: a %s body served as %s", ErrNotAnImage, format, contentType)
+	cfg, stored, err := described(body, contentType)
+	if err != nil {
+		return nil, image.Config{}, "", err
 	}
 	if cfg.Width > MaxImageDimension || cfg.Height > MaxImageDimension {
 		// The rendition's own path names a width, so it has none itself:
@@ -550,7 +549,53 @@ func (f *Fetcher) fetchImage(ctx context.Context, raw string) ([]byte, image.Con
 			return f.fetchImage(ctx, small.String())
 		}
 		return nil, image.Config{}, "", fmt.Errorf("%w: %s is %dx%d, more than %d pixels on a side",
-			ErrImageTooLarge, format, cfg.Width, cfg.Height, MaxImageDimension)
+			ErrImageTooLarge, stored, cfg.Width, cfg.Height, MaxImageDimension)
+	}
+	return body, cfg, stored, nil
+}
+
+// described is the size of the image body holds and the Content-Type it is
+// stored under, body having been served as contentType.
+func described(body []byte, contentType string) (image.Config, string, error) {
+	cfg, format, err := image.DecodeConfig(bytes.NewReader(body))
+	if err != nil || cfg.Width <= 0 || cfg.Height <= 0 {
+		return image.Config{}, "", fmt.Errorf("%w: a %s body that does not decode", ErrNotAnImage, contentType)
+	}
+	// The stored Content-Type is what the bytes ARE, not what the server
+	// said: a PNG labelled image/jpeg is stored, and served, as image/png.
+	// The header only had to be one of the three to get this far; the
+	// decoded format must be one of them too (another decoder registered
+	// in this binary, say GIF, is not an accepted original).
+	stored := "image/" + format
+	if !acceptedContentTypes[stored] {
+		return image.Config{}, "", fmt.Errorf("%w: a %s body served as %s", ErrNotAnImage, format, contentType)
+	}
+	return cfg, stored, nil
+}
+
+// uploaded is fetchImage of an image a person uploaded, the object key
+// (events.ArtworkVariantUpload) of the fetcher's own store. One that is gone
+// is the source's failure, not the store's: asking again finds nothing.
+func (f *Fetcher) uploaded(ctx context.Context, key string) ([]byte, image.Config, string, error) {
+	info, rc, err := f.Store.Get(ctx, key)
+	if errors.Is(err, events.ErrObjectNotFound) {
+		return nil, image.Config{}, "", errors.New("the uploaded image is gone")
+	}
+	if err != nil {
+		return nil, image.Config{}, "", fmt.Errorf("%w: get %s: %w", ErrStore, key, err)
+	}
+	defer func() { _ = rc.Close() }()
+	body, err := pkgmetadata.ReadBody(rc, MaxImageBytes)
+	if err != nil {
+		return nil, image.Config{}, "", fmt.Errorf("%w: read %s: %w", ErrStore, key, err)
+	}
+	cfg, stored, err := described(body, info.Headers[HeaderContentType])
+	if err != nil {
+		return nil, image.Config{}, "", err
+	}
+	if cfg.Width > MaxImageDimension || cfg.Height > MaxImageDimension {
+		return nil, image.Config{}, "", fmt.Errorf("%w: the upload is %dx%d, more than %d pixels on a side",
+			ErrImageTooLarge, cfg.Width, cfg.Height, MaxImageDimension)
 	}
 	return body, cfg, stored, nil
 }

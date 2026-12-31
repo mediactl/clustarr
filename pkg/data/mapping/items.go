@@ -224,6 +224,23 @@ func MergeSeasonArtwork(current, set []catalogv1.SeasonArtworkOverride) []catalo
 	return out
 }
 
+// SetArtwork is current with change in the place of the override of its
+// type; a change with no URL takes that override out.
+func SetArtwork(current []catalogv1.ArtworkOverride, change catalogv1.ArtworkOverride) []catalogv1.ArtworkOverride {
+	if change.URL != "" {
+		return MergeArtwork(current, []catalogv1.ArtworkOverride{change})
+	}
+	return slices.DeleteFunc(slices.Clone(current), func(c catalogv1.ArtworkOverride) bool { return c.Type == change.Type })
+}
+
+// SetSeasonArtwork is SetArtwork of a season's or an episode's image.
+func SetSeasonArtwork(current []catalogv1.SeasonArtworkOverride, change catalogv1.SeasonArtworkOverride) []catalogv1.SeasonArtworkOverride {
+	if change.URL != "" {
+		return MergeSeasonArtwork(current, []catalogv1.SeasonArtworkOverride{change})
+	}
+	return slices.DeleteFunc(slices.Clone(current), func(c catalogv1.SeasonArtworkOverride) bool { return sameSeasonImage(c, change) })
+}
+
 func sameSeasonImage(a, b catalogv1.SeasonArtworkOverride) bool {
 	if a.Season != b.Season || a.Type != b.Type || (a.Episode == nil) != (b.Episode == nil) {
 		return false

@@ -418,14 +418,20 @@ const (
 	ArtworkVariantOverlay        = "overlay"
 	ArtworkVariantCompact        = "compact"
 	ArtworkVariantOverlayCompact = "overlay-compact"
+	// ArtworkVariantUpload is an image a person uploaded, as it arrived:
+	// "<kind>/<uid>/<digest>/upload", written once by the data service and
+	// never replaced. It is a source, as a provider's URL is: the metadata
+	// gateway fetches the original of its type from it, and a season's or an
+	// episode's image is handed to Plex from it.
+	ArtworkVariantUpload = "upload"
 )
 
 // KnownArtworkVariant reports whether v is a variant an ArtworkKey ends in:
-// one of the four, or a width rendition of an original or an overlay
+// one of the five, or a width rendition of an original or an overlay
 // (ArtworkWidthVariant).
 func KnownArtworkVariant(v string) bool {
 	switch v {
-	case ArtworkVariantOriginal, ArtworkVariantOverlay, ArtworkVariantCompact, ArtworkVariantOverlayCompact:
+	case ArtworkVariantOriginal, ArtworkVariantOverlay, ArtworkVariantCompact, ArtworkVariantOverlayCompact, ArtworkVariantUpload:
 		return true
 	}
 	base, _, ok := ParseArtworkWidthVariant(v)
@@ -936,6 +942,37 @@ func ArtworkKeyOf(kind, uid, imageType, variant string) string {
 		}
 	}
 	return strings.Join(parts, "/")
+}
+
+// ArtworkUploadScheme begins the URL an artwork override names an uploaded
+// image by.
+const ArtworkUploadScheme = "upload:"
+
+// ArtworkUploadURL is the URL an artwork override (spec.artwork,
+// spec.seasonArtwork) names an uploaded image by:
+// "upload:<kind>/<uid>/<digest>", digest the hex SHA-256 of its bytes.
+func ArtworkUploadURL(kind, uid, digest string) string {
+	return ArtworkUploadScheme + strings.Join([]string{kind, uid, digest}, "/")
+}
+
+// ParseArtworkUpload is the artwork object an ArtworkUploadURL names, by its
+// ArtworkKey; ok is false for any other URL.
+func ParseArtworkUpload(raw string) (key string, ok bool) {
+	rest, ok := strings.CutPrefix(raw, ArtworkUploadScheme)
+	if !ok {
+		return "", false
+	}
+	p := strings.Split(rest, "/")
+	if len(p) != 3 || p[0] == "" || p[1] == "" || !ArtworkDigest(p[2]) {
+		return "", false
+	}
+	return ArtworkKeyOf(p[0], p[1], p[2], ArtworkVariantUpload), true
+}
+
+// ArtworkDigest reports whether s is a hex SHA-256 as an artwork object
+// records its own.
+func ArtworkDigest(s string) bool {
+	return len(s) == 64 && strings.Trim(s, "0123456789abcdef") == ""
 }
 
 // ScheduleSubject returns the holding subject for a scheduled publish to

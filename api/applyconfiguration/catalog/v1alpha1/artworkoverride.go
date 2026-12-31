@@ -33,8 +33,17 @@ import (
 type ArtworkOverrideApplyConfiguration struct {
 	// Type classifies the image being overridden.
 	Type *catalogv1alpha1.ImageType `json:"type,omitempty"`
-	// URL is where the replacement image is fetched from.
+	// URL is where the replacement image is fetched from: an http or https
+	// address, or "upload:<kind>/<uid>/<digest>", an image a person uploaded
+	// into the artwork store (events.ArtworkUploadURL).
 	URL *string `json:"url,omitempty"`
+	// DrawLogo has the item's logo drawn at the bottom centre of this
+	// poster, as it is on a poster clustarr chooses, before the ratings
+	// overlay: the logo spec.artwork names, else the providers' in the
+	// titles' language. The poster is not read for text first, since a
+	// person chose it. Only a movie's or a series' poster reads it; unset,
+	// the poster is stored as it is.
+	DrawLogo *bool `json:"drawLogo,omitempty"`
 }
 
 // ArtworkOverrideApplyConfiguration constructs a declarative configuration of the ArtworkOverride type for use with
@@ -56,5 +65,13 @@ func (b *ArtworkOverrideApplyConfiguration) WithType(value catalogv1alpha1.Image
 // If called multiple times, the URL field is set to the value of the last call.
 func (b *ArtworkOverrideApplyConfiguration) WithURL(value string) *ArtworkOverrideApplyConfiguration {
 	b.URL = &value
+	return b
+}
+
+// WithDrawLogo sets the DrawLogo field in the declarative configuration to the given value
+// and returns the receiver, so that objects can be built by chaining "With" function invocations.
+// If called multiple times, the DrawLogo field is set to the value of the last call.
+func (b *ArtworkOverrideApplyConfiguration) WithDrawLogo(value bool) *ArtworkOverrideApplyConfiguration {
+	b.DrawLogo = &value
 	return b
 }

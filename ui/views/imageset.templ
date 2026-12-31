@@ -19,14 +19,18 @@ package views
 
 import (
 	"context"
+	"fmt"
 
 	"github.com/mediactl/clustarr/ui/components/button"
+	"github.com/mediactl/clustarr/ui/components/checkbox"
+	"github.com/mediactl/clustarr/ui/components/collapsible"
 	"github.com/mediactl/clustarr/ui/components/dialog"
 	"github.com/mediactl/clustarr/ui/components/field"
 	"github.com/mediactl/clustarr/ui/components/icon"
 	"github.com/mediactl/clustarr/ui/components/input"
 	switchcomp "github.com/mediactl/clustarr/ui/components/switch"
 	"github.com/mediactl/clustarr/ui/components/textarea"
+	"github.com/mediactl/clustarr/pkg/data/cards"
 	"github.com/mediactl/clustarr/pkg/mediakind"
 )
 
@@ -36,17 +40,40 @@ func ImageSettable(d Detail) bool {
 	return d.Item.Kind == mediakind.Movie || d.Item.Kind == mediakind.Series
 }
 
-// imageSetDialog is the toolbar's Image Set: paste a MediUX or ThePosterDB
-// set in Kometa's image-files YAML and Apply, which posts it to the item's
-// imageset route (handleImageSet, pkg/imageset, ui/actions.SetArtwork):
-// the item's poster and background, and a series' season posters and
-// episode thumbnails (docs/superpowers/specs/2026-10-21-image-sets-design.md).
-//
-// It is one edit sheet, "Cancel | Images | Save" (the designer's component
-// round, 2026-11-28; two forms with their own commits until then): the
-// pasted set and the MediUX choice in their groups, Save posting both to
-// the imageset route, which applies the choice and, when a set is pasted,
-// the set.
+// ImageSlot is one image of the Images sheet: an address, a file or the
+// default, posted as "url.<slot>", "file.<slot>" and "clear.<slot>" beside
+// "was.<slot>", what the slot had (handleImages).
+type ImageSlot struct {
+	// Slot names it in the form ("poster", "s1.poster", "s1e3.screenshot"),
+	// and Type is the image's type, which its frame has the shape of.
+	Slot, Type string
+	Label      string
+	// Src is the image as it is now, "" for none the page can show.
+	Src string
+	// Was is what a person chose before, "" for the default: an address
+	// (URL too) or an upload (Uploaded).
+	Was, URL string
+	Uploaded bool
+	// DrawLogo is whether the title logo is drawn on the chosen poster.
+	DrawLogo bool
+}
+
+// drawsLogo is the switch as the sheet opens: as it was set for the poster
+// a person chose, and on before one is chosen.
+func (s ImageSlot) drawsLogo() bool { return s.Was == "" || s.DrawLogo }
+
+// imageFrames is each type's frame: Plex's own shapes.
+var imageFrames = map[string]string{
+	cards.ImagePoster: "aspect-2/3 w-16", cards.ImageSquareArt: "aspect-square w-16",
+	cards.ImageFanart: "aspect-video w-24", cards.ImageScreenshot: "aspect-video w-24", cards.ImageLogo: "aspect-video w-24",
+}
+
+// imageSetDialog is the toolbar's Images (docs/superpowers/specs/
+// 2026-12-31-custom-images-design.md): one edit sheet, "Cancel | Images |
+// Save", with a row for every image Plex shows of the item -- its poster,
+// logo, background and square art, and each season's and episode's, loaded
+// as the season is opened -- then the MediUX choice, then an image set to
+// import. Its form posts to the item's images route (handleImages).
 templ imageSetDialog(d Detail) {
 	switch actionMode(ctx) {
 		case actionMenu:
@@ -71,22 +98,37 @@ templ imageSetSheet(d Detail, trigger templ.Component) {
 	@Sheet(SheetProps{ID: "imageset-" + name, Kind: SheetEdit, Title: "Images", Subtitle: d.Item.Title, Size: FormDialogMd,
 		FormID: "imageset-form-" + name, SubmitBusy: "Saving…", SubmitAttrs: templ.Attributes{"data-action": "imageset-apply"}, Trigger: trigger,
 		Attributes: templ.Attributes{"data-imageset-dialog": name}}) {
-		<form id={ "imageset-form-" + name } method="post" action={ templ.URL(libraryActionURL(d.Item, "imageset")) } data-imageset-form { sheetPostAttrs("imageset-form-"+name, libraryActionURL(d.Item, "imageset"))... }>
+		<form id={ "imageset-form-" + name } method="post" enctype="multipart/form-data" hx-encoding="multipart/form-data" action={ templ.URL(libraryActionURL(d.Item, "images")) } data-imageset-form { sheetPostAttrs("imageset-form-"+name, libraryActionURL(d.Item, "images"))... }>
 			<input type="hidden" name="return" value={ libraryDetailPath(d.Item) }/>
 			<input type="hidden" name="policy" value="true"/>
-			<h3 data-sheet-group-header>Image Set</h3>
-			<div data-sheet-group>
-				@textarea.Textarea(textarea.Props{ID: "imageset-yaml-" + name, Name: "yaml", Rows: 10,
-					Placeholder: "metadata:\n  show-105248-set-41471:\n    match:\n      mapping_id: 384541\n    url_poster: https://img.mediux.io/assets/jpg/….jpg\n    url_logo: …\n    seasons:\n      1:\n        url_poster: …\n        episodes:\n          1:\n            url_poster: …",
-					Class:       "font-mono text-xs"})
+			<h3 data-sheet-group-header>Images</h3>
+			<div data-sheet-group data-image-slots>
+				for _, slot := range d.ImageSlots {
+					@imageSlot(name, slot)
+					if slot.Type == cards.ImagePoster {
+						@field.Field(field.Props{Orientation: field.OrientationHorizontal}) {
+							@switchcomp.Switch(switchcomp.Props{ID: "image-draw-logo-" + name, Name: "drawLogo", Value: "true", DefaultChecked: slot.drawsLogo(), Attributes: templ.Attributes{"data-draw-logo": true}})
+							@field.Label(field.LabelProps{For: "image-draw-logo-" + name}) {
+								Draw the Logo on This Poster
+							}
+						}
+						if slot.DrawLogo {
+							<input type="hidden" name="drew" value="true"/>
+						}
+					}
+				}
 			</div>
 			<p data-sheet-note>
-				A set from MediUX or ThePosterDB, as Kometa image-files YAML. Its poster, background and logo replace the item's;
-				if d.Item.Kind == mediakind.Series {
-					each season's poster and each episode's thumbnail replace theirs;
-				}
-				images on other hosts than img.mediux.io and theposterdb.com are not shown.
+				A JPEG, PNG or WebP of at most 12 MB each. Draw the logo on a poster without a title; turn it off for one that has its own. Ratings are added to either.
 			</p>
+			if len(d.ImageSeasons) > 0 {
+				<h3 data-sheet-group-header>Seasons and Episodes</h3>
+				<div data-sheet-group data-image-seasons>
+					for _, season := range d.ImageSeasons {
+						@imageSeason(d, season)
+					}
+				</div>
+			}
 			<h3 data-sheet-group-header>MediUX</h3>
 			<div data-sheet-group data-imageset-policy-form>
 				@field.Field(field.Props{Orientation: field.OrientationHorizontal}) {
@@ -103,8 +145,111 @@ templ imageSetSheet(d Detail, trigger templ.Component) {
 						Placeholder: "41471 or https://mediux.io/sets/41471", Attributes: templ.Attributes{"data-imageset-pin": true}})
 				}
 			</div>
-			<p data-sheet-note>A pasted set always wins over MediUX's choice.</p>
+			<p data-sheet-note>Your own images always win over MediUX's.</p>
+			<h3 data-sheet-group-header>Import</h3>
+			<div data-sheet-group data-imageset-import>
+				@collapsible.Collapsible(collapsible.Props{ID: domID("imageset-import-" + name)}) {
+					@sheetDisclosure("Import an Image Set")
+					@collapsible.Content(collapsible.ContentProps{KeepMounted: true, Class: "pt-3"}) {
+						@textarea.Textarea(textarea.Props{ID: "imageset-yaml-" + name, Name: "yaml", Rows: 8,
+							Placeholder: "metadata:\n  show-105248-set-41471:\n    match:\n      mapping_id: 384541\n    url_poster: https://img.mediux.io/assets/jpg/….jpg\n    url_logo: …\n    seasons:\n      1:\n        url_poster: …",
+							Class:       "font-mono text-xs", Attributes: templ.Attributes{"aria-label": "Image Set YAML"}})
+						<p class="mt-2 text-footnote text-label-2">The YAML MediUX or ThePosterDB exports for Kometa. Its images fill the rows above; one changed above as well wins.</p>
+					}
+				}
+			</div>
 		</form>
+	}
+}
+
+// sheetDisclosure is a group's row that opens what is under it.
+templ sheetDisclosure(label string) {
+	<button type="button" data-disclosure class="flex w-full items-center justify-between gap-2 text-left" { disclosureTrigger(ctx)... }>
+		<span>{ label }</span>
+		@icon.Icon("chevron-right")(icon.Props{Class: "size-4 text-label-2 transition-transform"})
+	</button>
+}
+
+// imageSlot is one image's row: the image as it is, its address, a file to
+// upload in its place, and, when one was chosen, the way back.
+templ imageSlot(name string, s ImageSlot) {
+	{{ id := domID("image-" + name + "-" + s.Slot) }}
+	<div data-image-slot={ s.Slot } class="flex items-start gap-4">
+		<div class="flex w-24 shrink-0 justify-center">
+			<div data-art-slot="" data-art-empty?={ s.Src == "" } class={ "relative flex shrink-0 items-center justify-center overflow-hidden rounded-md text-label-3", imageFrames[s.Type] }>
+				if s.Src != "" {
+					@artSkeleton()
+					<img src={ s.Src } alt="" loading="lazy" decoding="async" class={ "size-full", templ.KV("object-contain p-1", s.Type == cards.ImageLogo), templ.KV("object-cover", s.Type != cards.ImageLogo) }/>
+				} else {
+					@icon.Icon("image")(icon.Props{Class: "size-5"})
+				}
+			</div>
+		</div>
+		<div class="flex min-w-0 flex-1 flex-col gap-2">
+			<input type="hidden" name={ "was." + s.Slot } value={ s.Was }/>
+			@field.Label(field.LabelProps{For: id}) {
+				{ s.Label }
+			}
+			@input.Input(input.Props{ID: id, Name: "url." + s.Slot, Type: "url", Value: s.URL, Placeholder: imagePlaceholder(s), Attributes: templ.Attributes{"autocomplete": "off"}})
+			@input.Input(input.Props{Name: "file." + s.Slot, Type: "file", Accept: "image/jpeg,image/png,image/webp", Attributes: templ.Attributes{"aria-label": "Upload " + s.Label}})
+			if s.Was != "" {
+				@field.Field(field.Props{Orientation: field.OrientationHorizontal}) {
+					@checkbox.Checkbox(checkbox.Props{ID: id + "-clear", Name: "clear." + s.Slot, Value: "true"})
+					@field.Label(field.LabelProps{For: id + "-clear"}) {
+						Use Default
+					}
+				}
+			}
+		</div>
+	</div>
+}
+
+// imagePlaceholder is an empty address's hint.
+func imagePlaceholder(s ImageSlot) string {
+	if s.Uploaded {
+		return "Uploaded image, or an address"
+	}
+	return "https://…"
+}
+
+// imageSeason is a season's images, asked for as it is first opened and
+// kept while it is closed, so what was typed in it is saved too.
+templ imageSeason(d Detail, season int32) {
+	@collapsible.Collapsible(collapsible.Props{
+		ID: domID(fmt.Sprintf("images-%s-s%d", d.Item.Ref.Name, season)),
+		Attributes: templ.Attributes{
+			"data-image-season": fmt.Sprint(season),
+			"hx-get":           libraryActionURL(d.Item, fmt.Sprintf("seasons/%d/images", season)),
+			"hx-trigger":       expandOnce,
+			"hx-target":        "find [data-season-images]",
+			"hx-swap":          "innerHTML",
+			// Its own, not the form's: a second season opened while the first
+			// is on its way is asked for too, and Save stays enabled.
+			"hx-sync":         "this:replace",
+			"hx-disabled-elt": "unset",
+		},
+	}) {
+		@sheetDisclosure(SeasonRow{Number: season}.Label())
+		@collapsible.Content(collapsible.ContentProps{KeepMounted: true}) {
+			<div data-season-images class="divide-y divide-border">
+				@loadingRows()
+			</div>
+		}
+	}
+}
+
+// SeasonImages is a season's rows of the Images sheet: its own images and
+// its episodes' stills.
+templ SeasonImages(season, episodes []ImageSlot) {
+	for _, s := range season {
+		<div class="py-3">
+			@imageSlot("season", s)
+		</div>
+	}
+	for _, s := range episodes {
+		<div class="py-3">
+			@imageSlot("season", s)
+		</div>
 	}
 }
 
@@ -112,6 +257,6 @@ func imageSetTriggerAttrs(ctx context.Context) templ.Attributes {
 	attrs := dialog.Trigger(ctx)
 	attrs["data-action"] = "image-set"
 	attrs["data-toolbar-button"] = true
-	attrs["title"] = "Image Set"
+	attrs["title"] = "Images"
 	return attrs
 }

@@ -344,6 +344,12 @@ const ArtNoWebP = "nowebp"
 // Authorization header (403 for Basic; talos, 2026-12-15).
 const ArtInline = "inline"
 
+// ArtUploadPath is the ui path an uploaded image is served at, by its
+// object's name (events.ParseArtworkUpload): "/art/upload/<kind>/<uid>/<digest>".
+func ArtUploadPath(key string) string {
+	return "/art/upload/" + strings.TrimSuffix(key, "/"+events.ArtworkVariantUpload)
+}
+
 // The types of an item's images, as the data service's messages say them
 // (catalogv1.ImageType's values).
 const (
@@ -356,6 +362,7 @@ const (
 	ImageScreenshot = "screenshot"
 	ImageDisc       = "disc"
 	ImageHeadshot   = "headshot"
+	ImageSquareArt  = "squareart"
 )
 
 // artPoster is the poster's image type.

@@ -32,7 +32,7 @@ const (
 	MaxIndexerOutcomes = 100
 	// MaxArtworkFailures caps ItemMetadataRecord.ArtworkFailures: one per
 	// artwork type.
-	MaxArtworkFailures = 9
+	MaxArtworkFailures = 10
 )
 
 // SearchRecord is clustarr-searches' value for one search task, keyed
@@ -88,8 +88,12 @@ type MetadataInputs struct {
 
 // ArtworkFailure is one artwork type the gateway's fetcher could not store.
 type ArtworkFailure struct {
-	Type  string    `json:"type"`
-	URL   string    `json:"url,omitempty"`
+	Type string `json:"type"`
+	URL  string `json:"url,omitempty"`
+	// Title is the mark of the titled source that failed
+	// (catalogartwork.Source.TitleMark), "" for any other: another logo or
+	// other posters under the same URL is another question, asked at once.
+	Title string    `json:"title,omitempty"`
 	Error string    `json:"error"`
 	At    time.Time `json:"at"`
 }

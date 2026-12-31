@@ -23,6 +23,7 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -34,6 +35,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
+	"github.com/mediactl/clustarr/pkg/events"
 	"github.com/mediactl/clustarr/pkg/mediakind"
 	"github.com/mediactl/clustarr/pkg/metadata/extended"
 	"github.com/mediactl/clustarr/ui/plex"
@@ -601,4 +603,53 @@ func TestShowListsItsSubGenresAfterItsGenres(t *testing.T) {
 		map[string]any{"tag": "Dark Comedy"},
 		map[string]any{"tag": "Psychological Thriller"},
 	}, md["Genre"])
+}
+
+// A season's or an episode's image a person chose reaches Plex whatever its
+// host, an uploaded one at the ui's own route, and square art as Plex's
+// backgroundSquare; a chosen set's stays held to the hosts the ui knows.
+func TestAChosenSeasonImageReachesPlex(t *testing.T) {
+	s, eps := fixtureSeriesAndEpisodes()
+	digest := strings.Repeat("ab", 32)
+	one := int32(1)
+	s.Spec.SeasonArtwork = []catalogv1.SeasonArtworkOverride{
+		{Season: 1, Type: catalogv1.ImageTypePoster, URL: "https://elsewhere.example/s1.jpg"},
+		{Season: 1, Type: catalogv1.ImageTypeSquareArt, URL: events.ArtworkUploadURL("series", string(s.UID), digest)},
+		{Season: 1, Episode: &one, Type: catalogv1.ImageTypeScreenshot, URL: events.ArtworkUploadURL("series", string(s.UID), digest)},
+	}
+	s.Status.ImageSet = &catalogv1.ImageSetStatus{SetID: "1", CheckedAt: metav1.Now(), SeasonArtwork: []catalogv1.SeasonArtworkOverride{
+		{Season: 1, Type: catalogv1.ImageTypeFanart, URL: "https://elsewhere.example/set.jpg"},
+	}}
+	s.Status.Artwork = append(s.Status.Artwork, catalogv1.ArtworkEntry{Type: catalogv1.ImageTypeSquareArt, Digest: "sq"})
+	objs := []client.Object{s}
+	for _, e := range eps {
+		objs = append(objs, e)
+	}
+	c := fake.NewClientBuilder().WithScheme(testScheme(t)).WithObjects(objs...).Build()
+	h := plex.Handler(plex.Options{ExternalURL: externalURLFixture, Index: indexOver(t, c, indexOptions{}), PhotoURL: func(src string) string {
+		if strings.Contains(src, "elsewhere.example") {
+			return ""
+		}
+		return src
+	}})
+	images := func(path string) map[string]string {
+		out := map[string]string{}
+		list, _ := metadataOf(t, h, path)["Image"].([]any)
+		for _, i := range list {
+			img := i.(map[string]any)
+			out[img["type"].(string)] = img["url"].(string)
+		}
+		return out
+	}
+	upload := externalURLFixture + "/art/upload/series/" + string(s.UID) + "/" + digest
+	season := images("/plex/tv/library/metadata/" + plex.SeasonKey(string(s.UID), 1))
+	assert.Equal(t, "https://elsewhere.example/s1.jpg", season["coverPoster"])
+	assert.Equal(t, upload, season["backgroundSquare"])
+	assert.NotContains(t, season["background"], "elsewhere.example", "a set's image on a host the ui does not know")
+	for _, e := range eps {
+		if e.Spec.SeasonNumber == 1 && e.Spec.EpisodeNumber == 1 {
+			assert.Equal(t, upload, images("/plex/tv/library/metadata/" + string(e.UID))["snapshot"])
+		}
+	}
+	assert.Contains(t, images("/plex/tv/library/metadata/" + string(s.UID))["backgroundSquare"], "/squareart?v=sq")
 }

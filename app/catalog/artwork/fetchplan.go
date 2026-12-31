@@ -59,7 +59,10 @@ const (
 // record (schema.ItemMetadataRecord.ArtworkFailures).
 type Failure struct {
 	URL string
-	At  time.Time
+	// Title is the TitleMark of the titled source that failed, "" for any
+	// other.
+	Title string
+	At    time.Time
 }
 
 // FailuresOf indexes a record's artwork failures by type.
@@ -69,7 +72,7 @@ func FailuresOf(rec *schema.ItemMetadataRecord) map[catalogv1alpha1.ImageType]Fa
 		return out
 	}
 	for _, f := range rec.ArtworkFailures {
-		out[catalogv1alpha1.ImageType(f.Type)] = Failure{URL: f.URL, At: f.At}
+		out[catalogv1alpha1.ImageType(f.Type)] = Failure{URL: f.URL, Title: f.Title, At: f.At}
 	}
 	return out
 }
@@ -105,6 +108,9 @@ func (p FetchPlan) Hash() string {
 			for _, c := range f.Candidates {
 				_, _ = fmt.Fprintf(h, "candidate\x00%s\x00", c)
 			}
+			if f.Given {
+				_, _ = fmt.Fprint(h, "given\x00")
+			}
 			if f.Plain != nil {
 				_, _ = fmt.Fprintf(h, "plain\x00%s\x00%s\x00", f.Plain.URL, f.Plain.Kind)
 			}
@@ -124,7 +130,8 @@ func (p FetchPlan) Hash() string {
 //     events.ArtworkMetaVersion (the fetcher backfills it), or one fetched
 //     from another URL or kind, or one older than RefetchAge, or one of a
 //     sized type stored before the current fit (Unfit), is fetched --
-//     unless that very URL failed less than FailureRetry ago, which waits;
+//     unless that very source -- its URL, and a titled one's mark -- failed
+//     less than FailureRetry ago, which waits;
 //   - a titled source (Source.Logo) is judged by its mark alone, not by the
 //     URL and kind the object was stored from: the fetcher stores whichever
 //     of the source's posters carries no text, or its plain one, and the
@@ -173,7 +180,7 @@ func PlanFetch(sources map[catalogv1alpha1.ImageType]Source, objects map[catalog
 			}
 			continue
 		}
-		if f, failed := failures[t]; failed && f.URL == src.URL && now.Before(f.At.Add(FailureRetry)) {
+		if f, failed := failures[t]; failed && f.URL == src.URL && f.Title == mark && now.Before(f.At.Add(FailureRetry)) {
 			if next := f.At.Add(FailureRetry); p.Due.IsZero() || next.Before(p.Due) {
 				p.Due = next
 			}
@@ -181,7 +188,7 @@ func PlanFetch(sources map[catalogv1alpha1.ImageType]Source, objects map[catalog
 		}
 		fetch := schema.ArtworkFetch{
 			Type: string(t), URL: src.URL, Kind: string(src.Kind), Language: src.Language,
-			Logo: src.Logo, Candidates: src.Candidates,
+			Logo: src.Logo, Candidates: src.Candidates, Given: src.Given,
 		}
 		if src.Plain != nil {
 			fetch.Plain = &schema.ArtworkPlain{URL: src.Plain.URL, Kind: string(src.Plain.Kind), Language: src.Plain.Language}

@@ -89,6 +89,9 @@ type Options struct {
 	// registered after the service, so the caller fills it before the
 	// manager starts; empty, the call is refused.
 	PlexAccounts *dataserver.PlexAccounts
+	// Artwork is the artwork store the images a person uploads are kept in,
+	// filled as Recommend is once the bus is connected.
+	Artwork *dataserver.Artwork
 }
 
 // RegisterIndexes registers the indexes the Plex provider's lookups read
@@ -151,7 +154,7 @@ func Register(mgr ctrl.Manager, store *library.Store, o Options) error {
 		if err != nil {
 			return fmt.Errorf("data service: listen on %s: %w", o.BindAddress, err)
 		}
-		so := dataserver.Options{Token: o.Token, Namespace: o.Namespace, Secrets: mgr.GetClient(), Recommend: o.Recommend, PlexAccounts: o.PlexAccounts}
+		so := dataserver.Options{Token: o.Token, Namespace: o.Namespace, Secrets: mgr.GetClient(), Recommend: o.Recommend, PlexAccounts: o.PlexAccounts, Artwork: o.Artwork}
 		if store != nil {
 			// Live TV's playlists and guides, as the executor writes them
 			// (the Live TV rows design, 2026-12-03).

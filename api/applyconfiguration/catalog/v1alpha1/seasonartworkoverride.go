@@ -38,10 +38,12 @@ type SeasonArtworkOverrideApplyConfiguration struct {
 	// Episode, when set, makes this an episode's image (type screenshot,
 	// its thumbnail); unset, it is the season's own.
 	Episode *int32 `json:"episode,omitempty"`
-	// Type classifies the image: poster or fanart for a season, screenshot
-	// for an episode.
+	// Type classifies the image: poster, fanart or squareart for a season,
+	// screenshot for an episode.
 	Type *catalogv1alpha1.ImageType `json:"type,omitempty"`
-	// URL is where the replacement image is fetched from.
+	// URL is where the replacement image is fetched from: an http or https
+	// address, or "upload:<kind>/<uid>/<digest>", an image a person uploaded
+	// into the artwork store (events.ArtworkUploadURL).
 	URL *string `json:"url,omitempty"`
 }
 

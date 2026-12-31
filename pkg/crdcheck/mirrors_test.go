@@ -89,7 +89,7 @@ func TestMaxAlsoOnMatchesTheCRD(t *testing.T) {
 // the enum from the generated CRD -- so neither list is restated here.
 func TestImageTypeEnumMatchesPkgMetadata(t *testing.T) {
 	want := imageTypeConstants(t, "../metadata/model.go")
-	require.Len(t, want, 9, "pkg/metadata.ImageType should declare nine roles; update this guard if that changed deliberately")
+	require.Len(t, want, 10, "pkg/metadata.ImageType should declare ten roles; update this guard if that changed deliberately")
 
 	schema := crdSchemaAt(t, "catalog.clustarr.io_movies.yaml", "status", "metadata", "images")
 	require.NotNil(t, schema.Items)

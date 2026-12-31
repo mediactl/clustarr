@@ -33,7 +33,7 @@ func TestItemSheetsPostThroughHTMX(t *testing.T) {
 	page := detailPage(t, srv, "/library/default/movie/nerve")
 	for _, tc := range []struct{ dialog, form, action string }{
 		{"data-edit-dialog=\"nerve\"", `id="edit-form-nerve"`, "/library/default/movie/nerve/edit"},
-		{"data-imageset-dialog=\"nerve\"", `id="imageset-form-nerve"`, "/library/default/movie/nerve/imageset"},
+		{"data-imageset-dialog=\"nerve\"", `id="imageset-form-nerve"`, "/library/default/movie/nerve/images"},
 	} {
 		dlg := section(t, page, tc.dialog)
 		form := requireTag(t, dlg, tc.form, `method="post"`, `action="`+tc.action+`"`, `hx-post="`+tc.action+`"`,

@@ -505,7 +505,12 @@ message Link {
 message ArtworkOverride {
   // type is "poster", "fanart", "banner", ...
   string type = 1;
+  // url is an http or https address, or "upload:<kind>/<uid>/<digest>", an
+  // image a person uploaded.
   string url = 2;
+  // draw_logo has the item's logo drawn on this poster, as it is on one
+  // clustarr chooses.
+  bool draw_logo = 3;
 }
 
 // AddSource says what added an item, when it was not a person.

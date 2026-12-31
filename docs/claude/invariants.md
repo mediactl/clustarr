@@ -322,7 +322,14 @@ Until the guard lands, review holds the invariant; drop the mark when it does.
   write already is — the connection is read-only by construction, not by
   omission.
 - **Artwork objects have two writers split by variant, the same discipline
-  as spec versus status on MediaFile.** (Since ADR-0029's amendment of
+  as spec versus status on MediaFile.** (Since 2026-12-31 there
+  is a third variant with a writer of its own: `upload`, an image a person
+  uploaded, stored by the manager's data service,
+  `pkg/data/dataserver/artwork.go`, as `<kind>/<uid>/<sha256>/upload`, whole
+  and with no widths, never replaced, and removed by it once no override
+  names it and it is an hour old. It is a source the gateway reads
+  (`upload:<kind>/<uid>/<sha256>` in an override), never an image served as
+  the item's.) (Since ADR-0029's amendment of
   2026-12-02 each also writes its variant's responsive widths, `original-w185`
   and so on, and every artwork write goes through
   `app/catalog/artwork/sizes.Write`, which names the blob for its size and
