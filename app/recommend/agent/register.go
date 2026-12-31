@@ -138,6 +138,7 @@ func Register(_ context.Context, mgr ctrl.Manager, bus events.Bus, o Options) (c
 	turns := &Turns{Harness: h, MaxDeliver: turnSpec.MaxDeliver}
 	models := bus.ObjectStore(events.BucketRecommendModels)
 	holders := &Holders{Store: models}
+	h.Libraries = holders
 	settler := &Settler{
 		Lists:    bus.KV(events.BucketRecommendLists),
 		Signals:  bus.KV(events.BucketRecommendSignals),

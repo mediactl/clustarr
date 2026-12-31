@@ -74,6 +74,7 @@ var errUnmeasured = errors.New("published rows not measured")
 type publicOptions struct {
 	ratings, archive, links          string
 	library, catalog, votes, feature string
+	movies                           string
 	items, support, workers          int
 	factsSize                        int
 	rows                             string
@@ -103,18 +104,23 @@ func parsePublic(args []string, errOut io.Writer) (publicOptions, error) {
 	fs.BoolVar(&o.partial, "partial", false, "with -check, pass though some published rows were not measured (no -features, or -rows)")
 	fs.BoolVar(&o.diagnose, "diagnose", false, "add the controls that say where a hidden-row difference comes from")
 	fs.StringVar(&o.experiment, "experiment", "", "run an experiment in place of the design's rows: "+
-		"weights, like, measures, pooling, select, engine or leads")
-	fs.IntVar(&o.people, "people", 0, "with -experiment leads, measure that many held-out people spread over all; 0 for all")
+		"weights, like, measures, pooling, select, engine, leads or different")
+	fs.StringVar(&o.movies, "movies", "", "with -experiment different, the dataset's directory (movies.csv, tags.csv): "+
+		"a stand-in library and catalog made from it, in place of -library and -catalog")
+	fs.IntVar(&o.people, "people", 0, "with -experiment leads or different, measure that many held-out people spread over all; 0 for all")
 	fs.Float64Var(&o.trainLike, "train-like", 0, "with -experiment, the lowest rating the models are trained on as a like; "+
 		"held-out people, the universe and popularity stay at 4 (0: 4)")
 	if err := fs.Parse(args); err != nil {
 		return o, err
 	}
-	if (o.ratings == "") == (o.archive == "") || o.library == "" || o.catalog == "" {
+	standIn := o.movies != "" && o.experiment == experimentDifferent && o.library == "" && o.catalog == ""
+	if (o.ratings == "") == (o.archive == "") || !standIn && (o.library == "" || o.catalog == "") {
 		fs.Usage()
 		return o, errors.New("need one of -ratings and -archive, and -library and -catalog")
 	}
 	switch {
+	case o.movies != "" && !standIn:
+		return o, errors.New("-movies is for -experiment different, in place of -library and -catalog")
 	case o.experiment != "" && !slices.Contains(experimentNames, o.experiment):
 		return o, fmt.Errorf("-experiment: one of %s", strings.Join(experimentNames, ", "))
 	case o.experiment != "" && (o.check || o.rows != ""):
@@ -135,12 +141,15 @@ type inputs struct {
 
 func load(ctx context.Context, o publicOptions, st *stages) (inputs, error) {
 	var in inputs
-	library, err := readIDs(o.library)
-	if err != nil {
-		return in, err
-	}
-	if in.catalog, err = readCatalog(o.catalog); err != nil {
-		return in, err
+	var library map[int32]bool
+	var err error
+	if o.movies == "" {
+		if library, err = readIDs(o.library); err != nil {
+			return in, err
+		}
+		if in.catalog, err = readCatalog(o.catalog); err != nil {
+			return in, err
+		}
 	}
 	if o.votes != "" {
 		if in.votes, err = readVotes(o.votes); err != nil {
@@ -181,8 +190,23 @@ func load(ctx context.Context, o publicOptions, st *stages) (inputs, error) {
 		if err != nil {
 			return err
 		}
+		if o.movies != "" {
+			library = standInLibrary(people, order, o.items)
+		}
 		in.world, err = newWorld(people, library, order, o.items, o.support)
-		if err != nil || o.trainLike == 0 {
+		if err != nil {
+			return err
+		}
+		if o.movies != "" {
+			votes := map[int32]int64{}
+			for p, id := range in.world.ids {
+				votes[id] = int64(in.world.likes[p])
+			}
+			if in.catalog, err = standInCatalog(o.movies, movie, votes); err != nil {
+				return err
+			}
+		}
+		if o.trainLike == 0 {
 			return err
 		}
 		again, err := readPeopleAt(path, o.trainLike)

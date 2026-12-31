@@ -38,11 +38,13 @@ import (
 	"github.com/mediactl/clustarr/pkg/obs/metrics"
 	"github.com/mediactl/clustarr/pkg/obs/tracing"
 	"github.com/mediactl/clustarr/pkg/recommend"
+	"github.com/mediactl/clustarr/pkg/recommend/linear"
 	"github.com/mediactl/clustarr/pkg/recommend/list"
 	"github.com/mediactl/clustarr/pkg/recommend/memory"
 	"github.com/mediactl/clustarr/pkg/recommend/packet"
 	"github.com/mediactl/clustarr/pkg/recommend/profile"
 	"github.com/mediactl/clustarr/pkg/recommend/prompt"
+	"github.com/mediactl/clustarr/pkg/recommend/serve"
 	"github.com/mediactl/clustarr/pkg/recommend/signals"
 	"github.com/mediactl/clustarr/pkg/recommend/taste"
 )
@@ -101,6 +103,9 @@ type Harness struct {
 	// orders the shelf (list.Orders), it alone orders their Top picks
 	// (readList). Nil is no lists.
 	Lists events.KV
+	// Libraries holds each library's current model, which says what stands
+	// beside a title (serve.Near); nil is no models.
+	Libraries Libraries
 	// Form forms the rows of cols again after the packet's answer (packet.go):
 	// the list task's forming. Nil leaves it to the next settle.
 	Form func(ctx context.Context, account int64, cols []recommend.Declared) error
@@ -316,6 +321,26 @@ func (h *Harness) newCase(ctx context.Context, turn recommend.Turn, d recommend.
 	return c, nil
 }
 
+// Libraries gives a Plex library's current model, nil for none.
+type Libraries interface {
+	Model(library string) *linear.Model
+}
+
+// beside are the titles beside id in the model of its library, through the
+// person's view as it stands; none where serve.Beside gives none.
+func (c *Case) beside(id string) []string {
+	if c.h.Libraries == nil {
+		return nil
+	}
+	t, ok := c.p.Title(id)
+	if !ok {
+		return nil
+	}
+	rec := c.p.Record()
+	v := serve.View{Signals: &rec, Title: c.p.Title, Passed: c.mem.IsPassed}
+	return serve.IDs(serve.Beside(c.h.Libraries.Model(t.Section), v, t.Section, id, 0))
+}
+
 // person is what the media server reads, with the memory as the turn is
 // working it.
 func (c *Case) person() media.Person {
@@ -340,6 +365,7 @@ func (c *Case) person() media.Person {
 		Ledger:   c.mem.Ledger,
 		Habits:   habitsText(c.p.Habits()),
 		Declared: []recommend.Declared{c.d},
+		Beside:   c.beside,
 	}
 	if c.asking == media.AskNear {
 		if plan := c.plan(); plan != nil {

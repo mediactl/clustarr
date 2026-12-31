@@ -103,7 +103,8 @@ func (c *Case) topClaim() []recommend.Pick {
 func (c *Case) formRows() (rows.Result, []recommend.Row, rows.Modelled) {
 	in := rows.Input{
 		Taste: c.p, Declared: c.d, Top: c.topClaim(), Managed: c.p.Record().Managed,
-		Was: rows.StandingOf(c.mem.Rows[c.d.UID]), Passed: c.mem.IsPassed, Answer: c.answer, Now: c.now,
+		Was: rows.StandingOf(c.mem.Rows[c.d.UID]), Passed: c.mem.IsPassed, Answer: c.answer, Beside: c.beside,
+		Now: c.now,
 	}
 	var res rows.Result
 	if c.listed != nil {

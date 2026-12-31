@@ -1,6 +1,6 @@
 # Recommendation engine, phase 4: what the engine gives beside a person's list
 
-Design note, 2026-12-31. Not built. It is the note the engine's design
+Design note, 2026-12-31. §1 and §2 are built; §3 was measured and is not. It is the note the engine's design
 (`2026-12-30-recommendation-engine-design.md`, §10) asks for before phase
 4, and it stands on that design's sections 5 to 7: the model's tables,
 the join, the list and the read path are not changed here. Owner,
@@ -81,10 +81,20 @@ this and the taste's own score. Three gates, all before the bar:
 - **Quality**: `community` at least 6.0 (call). A title the crowd would
   hand a person is not fetched on likeness alone: what is asked for is
   downloaded, and a poor film costs more than a missing one.
+  The film also has a rating of at least 100 votes: a film with none is
+  steadied to 6.5, which is no praise.
 - **Evidence**: at least two of the person's positives speak for it. One
   shared title is a coincidence.
 - What stands today: playable under the person's share, not touched, not
   ruled out, none of their avoids.
+
+**A cap, added in review (2026-12-31).** A want that is downloaded leaves the
+leads and the next one moves up, so with no limit a library would walk down
+its thousand leads while nobody watches anything. The places are taken from
+the ranking before the catalog's titles are dropped, a lead whose scaled crowd
+value is 0 is no want, and a person gets at most five new crowd wants in any
+seven days (call). The lookups stay 40 a person: series keep the places they
+have, and films share the rest, half to the crowd.
 
 The record (`wants.Record`) keeps its shape; a want gains `source`
 (`crowd` or `lists`) so the two can be counted, and its `nearest` are the
@@ -146,6 +156,15 @@ and a seed's panel when the list has fewer than its threshold of titles
 for the seed (the fill phase 2 takes from "no other seed's first"
 becomes the seed's own neighbours first).
 
+**As built (2026-12-31).** `serve.Beside` is `Near` in a model that has a
+crowd table and nothing in any other, so Series and Anime are searched and
+their panels filled by likeness, as before. The tool is `search_library`, whose
+`like` puts the model's neighbours first and `unlike` last; `similar_titles`
+asks the provider and is unchanged. A seed's panel takes at most twelve
+neighbours, which the person's list need not hold, less what the model's
+standing answer dropped. The two crowd tables are weighted as a history of one
+title is (EASE one eleventh).
+
 **Who does not, yet.** A request on the bus for the ui or the Plex
 provider is not built: the ui makes three requests and no more (an
 invariant with a guard), its pages are another session's work this week,
@@ -177,14 +196,31 @@ against the most-voted titles the person has not seen, and its distance
 inside the first ten. It ships if it is further apart than the head and
 ahead of the most-voted on nDCG@10; the numbers go in the design's §9.
 
+**Measured, 2026-12-31: not built.** 2,500 held-out people, nDCG@10, and the
+distance inside the first ten:
+
+| history | the row | the list's head | most-voted, unseen | distance: row, head |
+| --- | --- | --- | --- | --- |
+| 3 titles | .042 | .205 | .197 | .926, .849 |
+| 5 titles | .054 | .213 | .176 | .921, .850 |
+| 10 titles | .066 | .204 | .147 | .916, .855 |
+| 80% | .049 | .160 | .089 | .919, .871 |
+
+It is further apart than the head and far behind the most-voted at every
+length and in both halves of the people, so today's band and today's ask
+stay, and no threshold was tuned to pass. The rule may be hard on a row that
+is unlike by design: against the most-voted titles that stand on no other row
+it is ahead from five titles up (.054 against .049, .066 against .050) and
+behind at three. Likeness here is genres and era alone, the public data
+holding no more. `hack/recommend-eval public -experiment different`.
+
 ## 4. What phase 4 changes for a person
 
 - Wants for films are found from what the household's own histories
   resemble in public taste, not only from lists that are the same for
   everyone. More is asked for, so the quality gate and the evidence gate
   come with it, and the counters split by `source`.
-- Something different is no longer the model's choice among a band; it
-  is the same for the same history, and changes with a play.
+- Something different is unchanged: §3's row did not pass its measure.
 - Nothing a person sees moves in Series or Anime.
 
 ## 5. Placed, not built
@@ -209,6 +245,6 @@ counts wants today; no label is a title, a library or a person.
 
 1. Half the lead places to the crowd and half to the provider's lists.
 2. The quality gate at 6.0 and the evidence gate at two titles.
-3. 1,000 leads a library.
-4. Something different with no model asked, where the crowd can make it.
+3. 1,000 leads a library, and at most five new crowd wants a person a week.
+4. Something different left as it is, on the measure of §3.
 5. No "Related" strip and no watch-together list in this phase.

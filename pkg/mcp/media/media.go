@@ -83,6 +83,10 @@ type Person struct {
 	// Far are the sources the far ask answers, formed with no model; empty
 	// on an ask that is not far.
 	Far []recommend.FarSource
+	// Beside are the titles beside a title in the model of its library,
+	// nearest first; nil, or none for a title, where there is no model.
+	// search_library orders what is like a title by it.
+	Beside func(id string) []string
 	// Declared are the recommended collections that name the person.
 	Declared []recommend.Declared
 }

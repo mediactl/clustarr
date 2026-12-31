@@ -221,6 +221,10 @@ func (s *Settler) Settle(ctx context.Context, task recommend.Settle) error {
 			}
 			record := prof.Record()
 			view := serve.View{Signals: &record, Title: prof.Title, Passed: mem.IsPassed}
+			model := s.Models.Model(d.Section)
+			in.Beside = func(id string) []string {
+				return serve.IDs(serve.Beside(model, view, d.Section, id, 0))
+			}
 			shows := func(pk recommend.Pick) bool {
 				return view.Shows(d.Section, d.Kind, recommend.TitleID(pk.Kind, pk.TmdbID))
 			}

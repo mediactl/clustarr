@@ -136,6 +136,11 @@ func Remember(r *memory.Record, uid string, res Result, modelled Modelled, now t
 			if res.Source == SourceTurn || p.Parts != nil && res.Source != "" {
 				source = res.Source
 			}
+			// A seed's panel brought a title its list does not hold, from
+			// the model the list was made with: it is of the list's source.
+			if source == "" && row.Kind == recommend.RowSeed {
+				source = res.Source
+			}
 			// One the standing answer moved or gave its reason is the turn's.
 			if p.Source == SourceTurn {
 				source = SourceTurn

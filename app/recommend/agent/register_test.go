@@ -20,9 +20,12 @@ package agent_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -36,7 +39,11 @@ import (
 	"github.com/mediactl/clustarr/app/recommend/agent"
 	"github.com/mediactl/clustarr/pkg/events"
 	"github.com/mediactl/clustarr/pkg/events/membus"
+	"github.com/mediactl/clustarr/pkg/events/schema"
 	"github.com/mediactl/clustarr/pkg/recommend"
+	"github.com/mediactl/clustarr/pkg/recommend/linear"
+	"github.com/mediactl/clustarr/pkg/recommend/list"
+	"github.com/mediactl/clustarr/pkg/recommend/list/fixture"
 	rt "github.com/mediactl/clustarr/test/recommendtest"
 )
 
@@ -154,4 +161,154 @@ func TestRegisterSubscribesTheConsumersAndATurnReachesTheModelOverHTTP(t *testin
 	assert.Equal(t, "qwen", requests[0]["model"])
 	assert.NotEmpty(t, requests[0]["tools"], "the six tools go to the model")
 	assert.Equal(t, "high", requests[0]["reasoning_effort"])
+}
+
+// Register hands the models it holds to the turn: the turn's search for
+// titles like one answers what the library's model stands beside it first.
+func TestRegisterGivesTheTurnTheLibrarysModels(t *testing.T) {
+	clock := clockwork.NewFakeClockAt(rt.Now)
+	bus := membus.New(clock)
+	require.NoError(t, bus.Ensure(t.Context(), events.Default()))
+	b, err := json.Marshal(rt.Record(true, rt.Catalog(), rt.Loved()...))
+	require.NoError(t, err)
+	_, err = bus.KV(events.BucketRecommendSignals).Put(t.Context(), "7", b)
+	require.NoError(t, err)
+	// More films than the turn's request shows it: the search answers only
+	// what it has not been shown. The westerns are nothing like a crime film
+	// on their facts, and the model stands the last two beside one.
+	titles := rt.Catalog()
+	for i := range 300 {
+		western := rt.Catalog()[0]
+		western.TmdbID = int64(700 + i)
+		western.ID = recommend.TitleID(recommend.KindMovie, western.TmdbID)
+		western.Title, western.Name = fmt.Sprintf("extra %d", i), fmt.Sprintf("extra-%d", i)
+		western.Rating, western.Votes = 4, 10
+		western.Franchise, western.Similar, western.Genres, western.Keywords = "", nil, []string{"western"}, []string{fmt.Sprintf("extra-%d", i)}
+		titles = append(titles, western)
+	}
+	seed, near := rt.ID("crime", 0), []string{titles[len(titles)-1].ID, titles[len(titles)-2].ID}
+	var ids []int32
+	for _, title := range titles {
+		tb, err := json.Marshal(title)
+		require.NoError(t, err)
+		_, err = bus.KV(events.BucketRecommendCatalog).Put(t.Context(), recommend.CatalogKey(title.Kind, title.TmdbID), tb)
+		require.NoError(t, err)
+		if title.Kind == recommend.KindMovie {
+			ids = append(ids, int32(title.TmdbID))
+		}
+	}
+	slices.Sort(ids)
+	at := func(id string) int {
+		_, tmdb, ok := recommend.ParseTitleID(id)
+		require.True(t, ok)
+		i, ok := slices.BinarySearch(ids, int32(tmdb))
+		require.True(t, ok)
+		return i
+	}
+	likes := make([]uint32, len(ids))
+	for i := range likes {
+		likes[i] = 100
+	}
+	nb := make([][]linear.Neighbor, len(ids))
+	nb[at(seed)] = []linear.Neighbor{{Index: uint32(at(near[0])), Weight: 1}, {Index: uint32(at(near[1])), Weight: 0.5}}
+	walk, err := linear.NewTable(linear.Walk, 2, nb)
+	require.NoError(t, err)
+	model, err := linear.New(fixture.Built, ids, likes, walk)
+	require.NoError(t, err)
+	putModel(t, bus, model)
+
+	var mu sync.Mutex
+	var result string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Messages []struct {
+				Role    string `json:"role"`
+				Content any    `json:"content"`
+			} `json:"messages"`
+		}
+		assert.NoError(t, json.NewDecoder(r.Body).Decode(&body))
+		mu.Lock()
+		defer mu.Unlock()
+		asked := false
+		for _, m := range body.Messages {
+			if s, ok := m.Content.(string); ok && m.Role == "tool" {
+				asked = true
+				if result == "" {
+					result = s
+				}
+			}
+		}
+		message := map[string]any{"role": "assistant", "content": `{"top":[],"notes":[],"passed":[]}`}
+		reason := "stop"
+		if !asked && result == "" {
+			reason = "tool_calls"
+			message = map[string]any{"role": "assistant", "tool_calls": []any{map[string]any{
+				"id": "s", "type": "function",
+				"function": map[string]any{"name": "search_library", "arguments": `{"kind":"movie","like":["` + seed + `"],"limit":25}`},
+			}}}
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"choices": []any{map[string]any{"finish_reason": reason, "message": message}},
+			"usage":   map[string]any{"prompt_tokens": 10, "completion_tokens": 2},
+		})
+	}))
+	t.Cleanup(srv.Close)
+
+	mgr := &registerMgr{}
+	_, err = agent.Register(t.Context(), mgr, bus, agent.Options{LLMURL: srv.URL, LLMModel: "qwen", LLMContext: 16384})
+	require.NoError(t, err)
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{}, len(mgr.runnables))
+	for _, r := range mgr.runnables {
+		go func() { _ = r.Start(ctx); done <- struct{}{} }()
+	}
+	t.Cleanup(func() {
+		cancel()
+		for range mgr.runnables {
+			<-done
+		}
+	})
+
+	// A prompted shelf is the turn's to search for. A settle first: its list
+	// names the model only once the models are loaded.
+	d := rt.Declared(1, 2)
+	d.Prompt = "Something patient."
+	turns := turnRig{clock: clock, bus: bus}
+	settle := settleTask(1, rt.Account)
+	settle.Collections = []recommend.Declared{d}
+	turns.publishTo(t, events.WorkRecommendSettleSubject("7"), schema.RecommendSettleTask{Settle: settle})
+	require.Eventually(t, func() bool {
+		clock.Advance(time.Second)
+		rec, ok, err := list.Read(t.Context(), bus.KV(events.BucketRecommendLists), rt.Account, rt.Section)
+		return err == nil && ok && rec.Model != ""
+	}, 10*time.Second, 20*time.Millisecond)
+	turn := turnTask(recommend.TurnRebuild)
+	turn.Collections = []recommend.Declared{d}
+	turns.publish(t, turn)
+	require.Eventually(t, func() bool {
+		clock.Advance(time.Second)
+		mu.Lock()
+		defer mu.Unlock()
+		return result != ""
+	}, 10*time.Second, 20*time.Millisecond)
+
+	mu.Lock()
+	defer mu.Unlock()
+	var got []string
+	for _, m := range regexp.MustCompile(`(?m)^(m\d+) `).FindAllStringSubmatch(result, -1) {
+		got = append(got, m[1])
+	}
+	require.GreaterOrEqual(t, len(got), 2, "the search answered: %s", result)
+	assert.Equal(t, near, got[:2])
+}
+
+// publishTo publishes p on subject.
+func (r *turnRig) publishTo(t *testing.T, subject string, p schema.Payload) {
+	t.Helper()
+	name, data, err := schema.Encode(p)
+	require.NoError(t, err)
+	_, err = r.bus.Publish(t.Context(), subject, &events.Envelope{
+		ID: fmt.Sprintf("task-%d", r.clock.Now().UnixNano()), Type: "catalog.RecommendSettleTask", Schema: name, Source: "test", Key: "k", Time: r.clock.Now(), Data: data,
+	})
+	require.NoError(t, err)
 }

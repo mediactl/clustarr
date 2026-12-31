@@ -42,16 +42,17 @@ import (
 // of a cell is the draw of people.
 
 const (
-	experimentWeights  = "weights"
-	experimentLike     = "like"
-	experimentMeasures = "measures"
-	experimentPooling  = "pooling"
-	experimentSelect   = "select"
-	experimentEngine   = "engine"
-	experimentLeads    = "leads"
+	experimentWeights   = "weights"
+	experimentLike      = "like"
+	experimentMeasures  = "measures"
+	experimentPooling   = "pooling"
+	experimentSelect    = "select"
+	experimentEngine    = "engine"
+	experimentLeads     = "leads"
+	experimentDifferent = "different"
 )
 
-var experimentNames = []string{experimentWeights, experimentLike, experimentMeasures, experimentPooling, experimentSelect, experimentEngine, experimentLeads}
+var experimentNames = []string{experimentWeights, experimentLike, experimentMeasures, experimentPooling, experimentSelect, experimentEngine, experimentLeads, experimentDifferent}
 
 // The numbers of -experiment measures.
 const (
@@ -597,6 +598,9 @@ func experiment(ctx context.Context, o publicOptions, in inputs, st *stages, out
 	// The leads experiment trains its own.
 	if o.experiment == experimentLeads {
 		return leadsExperiment(ctx, o, in, st, out)
+	}
+	if o.experiment == experimentDifferent {
+		return differentExperiment(ctx, o, in, st, out)
 	}
 	b, err := newBench(ctx, in, st)
 	if err != nil {

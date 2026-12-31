@@ -30,6 +30,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/mediactl/clustarr/pkg/recommend"
+	"github.com/mediactl/clustarr/pkg/recommend/source"
 )
 
 // The tools' names.
@@ -394,6 +395,7 @@ func (s *Server) searchLibrary(_ context.Context, raw json.RawMessage) *mcp.Call
 		k float64
 	}
 	var hits []hit
+	placed := s.placed(a)
 	for _, id := range ids {
 		t, ok := s.byID[id]
 		if !ok {
@@ -413,7 +415,17 @@ func (s *Server) searchLibrary(_ context.Context, raw json.RawMessage) *mcp.Call
 		if !hasAll(hay, a.Keywords) || !hasAll(hay, tokens) {
 			continue
 		}
-		hits = append(hits, hit{t: t, k: s.relevance(t, a)})
+		k := s.relevance(t, a)
+		// A likeness is at most 1 either way, so what the model places
+		// beside the titles named comes first, and what it places beside
+		// those to be unlike comes last.
+		switch n := placed[t.ID]; {
+		case n > 0:
+			k = 2 + n
+		case n < 0:
+			k = -2 + n
+		}
+		hits = append(hits, hit{t: t, k: k})
 	}
 	order(hits, a.Sort, func(id string) float64 { return s.p.Taste.Score(id).Steadied }, func(h hit) recommend.Title { return h.t }, func(h hit) float64 { return h.k })
 	titles := make([]recommend.Title, len(hits))
@@ -493,6 +505,28 @@ func (s *Server) relevance(t recommend.Title, a libArgs) float64 {
 		return float64(strings.Count(haystack(t), strings.ToLower(strings.Fields(a.Query)[0])))
 	}
 	return s.p.Taste.Score(t.ID).Steadied
+}
+
+// placed is where the library's model puts titles beside those the search is
+// to be like, and unlike: for each, the sum over the named titles of one over
+// 60 plus its place beside that one, shared among them, less the same for the
+// unlike. A title beside none, and every title with no model, is not in it and
+// is ordered by likeness alone.
+func (s *Server) placed(a libArgs) map[string]float64 {
+	out := map[string]float64{}
+	if s.p.Beside == nil {
+		return out
+	}
+	add := func(ids []string, sign float64) {
+		for _, id := range ids {
+			for place, other := range s.p.Beside(id) {
+				out[other] += sign / float64(len(ids)) / float64(source.DefaultRankOffset+place+1)
+			}
+		}
+	}
+	add(a.Like, 1)
+	add(a.Unlike, -1)
+	return out
 }
 
 // order sorts xs by the person's choice; ties are by id.

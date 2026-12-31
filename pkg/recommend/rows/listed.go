@@ -36,6 +36,8 @@ type listed struct {
 	entries []merge.Entry
 	at      map[string]int
 	marks   map[string]packet.Mark
+	// off are the titles the standing answer dropped from the list.
+	off map[string]bool
 }
 
 // mark gives a pick what the standing answer did to it: the model's reason
@@ -65,6 +67,13 @@ func listedOf(in Input, l list.Record) *listed {
 			t, _ := in.Taste.Title(id)
 			return t.Franchise
 		})
+		out.off = map[string]bool{}
+		for _, e := range l.Entries {
+			out.off[e.ID] = true
+		}
+		for _, e := range out.entries {
+			delete(out.off, e.ID)
+		}
 	}
 	for i, e := range out.entries {
 		out.at[e.ID] = i
@@ -171,12 +180,24 @@ func (b *builder) listedUnits(p recommend.Pool, seeds []string) []*unit {
 }
 
 // seedTiers are what fills a seed's panel, in turn, when too few titles have
-// the seed as their largest because: those that name it at all, then those
-// alike it as a panel formed with no list takes them. Both hold only titles of
-// the list, in its order.
+// the seed as their largest because: the seed's own neighbours in the
+// library's model (in.Beside, PanelSize of them at most, in the list or not,
+// less what the standing answer dropped), then those of the list that name it
+// at all, then those of the list alike it as a panel formed with no list takes
+// them. The last two are in the list's order.
 func (b *builder) seedTiers(p recommend.Pool, seed string, free map[string]bool) [][]string {
 	st, _ := b.t().Title(seed)
-	var named, alike []string
+	var near, named, alike []string
+	if b.in.Beside != nil {
+		for _, id := range b.in.Beside(seed) {
+			if len(near) == PanelSize {
+				break
+			}
+			if free[id] && !b.listed.off[id] && !b.dropped("seed-"+seed, id) {
+				near = append(near, id)
+			}
+		}
+	}
 	for _, e := range b.listed.entries {
 		if !free[e.ID] {
 			continue
@@ -188,5 +209,5 @@ func (b *builder) seedTiers(p recommend.Pool, seed string, free map[string]bool)
 			alike = append(alike, e.ID)
 		}
 	}
-	return [][]string{named, alike}
+	return [][]string{near, named, alike}
 }

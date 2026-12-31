@@ -119,6 +119,10 @@ type Input struct {
 	// person's list (packet.Answer.Titles), applied to the list's head before
 	// TopFromList and FromList read it; nil for none.
 	Answer map[string]packet.Change
+	// Beside are the titles beside a title in the library's model, nearest
+	// first (serve.Near through the person's view); nil with no model. A
+	// seed's panel cut from a list is filled from them first.
+	Beside func(id string) []string
 	Now    time.Time
 }
 
