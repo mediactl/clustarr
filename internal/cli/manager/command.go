@@ -195,6 +195,18 @@ func NewCommandWith(run RunFunc) *cobra.Command {
 	fs.DurationVar(&d.RecommendCatalogEvery, "recommend-catalog-every", d.RecommendCatalogEvery,
 		"How often the library's titles are written for the recommend agent to choose from: a title that came "+
 			"since the last pass is no candidate until the next. 0 is every 10 minutes.")
+	fs.StringVar(&d.RecommendRatingsDataset, "recommend-ratings-dataset", d.RecommendRatingsDataset,
+		"Public ratings dataset the film libraries' recommendation models are trained from when its object is in "+
+			"the store (movielens-32m); empty is none.")
+	fs.BoolVar(&d.RecommendRatingsFetch, "recommend-ratings-fetch", d.RecommendRatingsFetch,
+		"Have the recommend agent fetch --recommend-ratings-dataset itself; the dataset's terms bind whoever sets this.")
+	fs.DurationVar(&d.RecommendModelTick, "recommend-model-tick", d.RecommendModelTick,
+		"How often a due recommendation model is looked for.")
+	fs.DurationVar(&d.RecommendModelFloor, "recommend-model-floor", d.RecommendModelFloor,
+		"The least time between two trainings of one library's recommendation model.")
+	fs.StringVar(&d.RecommendContentEncoder, "recommend-content-encoder", d.RecommendContentEncoder,
+		"What makes a recommendation model's content table: auto, facts or cards. Only facts exists; cards is "+
+			"taken as facts. Empty is auto.")
 	fs.StringVar(&d.NotifySecret, "notify-secret", d.NotifySecret,
 		"Secret in --namespace whose --notify-secret-key holds the webhook address the notifier posts library "+
 			"events to (a JSON body {kind, namespace, name, event, old, new, version, at}). Empty posts nothing.")

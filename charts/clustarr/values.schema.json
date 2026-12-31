@@ -672,7 +672,7 @@
         "recommend": {
           "type": "object",
           "additionalProperties": false,
-          "required": ["enabled", "every", "llm", "resources", "nodeSelector", "tolerations", "affinity"],
+          "required": ["enabled", "every", "llm", "ratings", "content", "resources", "nodeSelector", "tolerations", "affinity"],
           "description": "Recommendations (the recommender service design, 2026-12-16): the manager's feed of what people watched and rated, its catalog and due pass, and the agent that chooses recommended PlexCollections' members and rows in turns with an OpenAI-compatible model, whose llm is also llm import lists' default. Off by default; needs manager.plexUsers, manager.plexLibrary and manager.data. One replica.",
           "properties": {
             "enabled": { "type": "boolean" },
@@ -685,6 +685,23 @@
                 "url": { "type": "string", "minLength": 1, "description": "The server's root, without /v1." },
                 "model": { "type": "string", "minLength": 1 },
                 "context": { "type": "integer", "minimum": 0, "description": "The context the server gives the model, in tokens; 0 leaves the agent's default (32768)." }
+              }
+            },
+            "ratings": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["enabled", "dataset"],
+              "properties": {
+                "enabled": { "type": "boolean", "description": "Fetch the public ratings and train the film libraries' crowd tables from them (ADR-0034). The dataset's terms (research use, no commercial use without GroupLens's permission, acknowledgement required) bind whoever switches this on." },
+                "dataset": { "type": "string", "enum": ["movielens-32m"] }
+              }
+            },
+            "content": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["encoder"],
+              "properties": {
+                "encoder": { "type": "string", "enum": ["auto", "facts", "cards"], "description": "What makes a model's content table; only facts exists, and cards is taken as it." }
               }
             },
             "resources": { "$ref": "#/$defs/resources" },

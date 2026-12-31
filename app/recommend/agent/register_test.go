@@ -99,7 +99,7 @@ func openAI(t *testing.T, requests *[]map[string]any, mu *sync.Mutex) *httptest.
 	return srv
 }
 
-func TestRegisterSubscribesBothConsumersAndATurnReachesTheModelOverHTTP(t *testing.T) {
+func TestRegisterSubscribesTheConsumersAndATurnReachesTheModelOverHTTP(t *testing.T) {
 	clock := clockwork.NewFakeClockAt(rt.Now)
 	bus := membus.New(clock)
 	require.NoError(t, bus.Ensure(t.Context(), events.Default()))
@@ -120,10 +120,10 @@ func TestRegisterSubscribesBothConsumersAndATurnReachesTheModelOverHTTP(t *testi
 	mgr := &registerMgr{}
 	_, err = agent.Register(t.Context(), mgr, bus, agent.Options{LLMURL: srv.URL, LLMModel: "qwen", LLMContext: 16384})
 	require.NoError(t, err)
-	require.Len(t, mgr.runnables, 2, "one runnable for the turns and one for the settling")
+	require.Len(t, mgr.runnables, 4, "the turns, the settling, the engine's tasks and the models' watch")
 
 	ctx, cancel := context.WithCancel(t.Context())
-	done := make(chan struct{}, 2)
+	done := make(chan struct{}, len(mgr.runnables))
 	for _, r := range mgr.runnables {
 		go func() { _ = r.Start(ctx); done <- struct{}{} }()
 	}

@@ -17,11 +17,15 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 // Command recommend-ratings turns a public ratings archive into the compact
 // object the recommendation engine trains from (ADR-0034, design section
-// 6.1), for a cluster with no way out. It reaches no cluster: it writes a
-// file.
+// 6.1), for a cluster with no way out. It writes a file and, with -put, puts
+// it into the object store the recommend agent trains from.
 //
 //	recommend-ratings -archive ml-32m.zip -out movielens-32m.ratings
 //	recommend-ratings -fetch /var/tmp/ratings -out movielens-32m.ratings
+//	recommend-ratings -archive ml-32m.zip -out movielens-32m.ratings -put
+//
+// -put connects as the agent does: -nats-url (NATS_URL) and the CLUSTARR_S3_*
+// environment of the cluster's Deployments, reachable from where this runs.
 //
 // The archive's SHA-256 is checked against the dataset's, then the object
 // is read back whole. The dataset's terms bind whoever runs this and holds
@@ -38,12 +42,14 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/mediactl/clustarr/internal/cli"
 	"github.com/mediactl/clustarr/pkg/recommend/ratings"
 )
 
 type options struct {
 	dataset, archive, fetch, out string
-	skipHash                     bool
+	skipHash, put                bool
+	natsURL                      string
 }
 
 func main() {
@@ -54,6 +60,9 @@ func main() {
 	flag.StringVar(&o.out, "out", "", "where the compact object is written")
 	flag.BoolVar(&o.skipHash, "skip-hash", false,
 		"do not check -archive's SHA-256; only for a copy you zipped again yourself, whose digest cannot match")
+	flag.BoolVar(&o.put, "put", false,
+		"put the compact object into the object store; needs the CLUSTARR_S3_* of the cluster's Deployments")
+	flag.StringVar(&o.natsURL, "nats-url", os.Getenv(cli.EnvNATSURL), "NATS, for -put")
 	flag.Parse()
 	if o.out == "" || (o.archive == "") == (o.fetch == "") || (o.skipHash && o.archive == "") {
 		flag.Usage()
@@ -104,7 +113,10 @@ func run(ctx context.Context, o options) error {
 	fmt.Printf("  last day   %s\n  size       %d bytes (%.1f MB), %.2f a rating\n",
 		sum.Last().Format(time.DateOnly), sum.Size(), float64(sum.Size())/1e6,
 		float64(sum.Size())/float64(max(sum.Ratings, 1)))
-	return readBack(o.out)
+	if err := readBack(o.out); err != nil || !o.put {
+		return err
+	}
+	return connectAndPut(ctx, o.natsURL, ds, sum, !o.skipHash, o.out)
 }
 
 // write compacts the archive beside out and renames it into place.

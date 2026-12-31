@@ -624,8 +624,8 @@ func TestDefaultObjectStoreIsArtwork(t *testing.T) {
 	for _, o := range top.ObjectStores {
 		names[o.Name] = o
 	}
-	if len(names) != 4 {
-		t.Fatalf("ObjectStores = %+v, want artwork, fingerprints, livetv and payloads", top.ObjectStores)
+	if len(names) != 5 {
+		t.Fatalf("ObjectStores = %+v, want artwork, fingerprints, livetv, payloads and recommend models", top.ObjectStores)
 	}
 	// The fetched .nzb bodies: a cache that ages out, and nothing but the
 	// index agent's.
@@ -640,6 +640,11 @@ func TestDefaultObjectStoreIsArtwork(t *testing.T) {
 	// thinned.
 	if names[events.BucketArtwork].Cache || names[events.BucketLiveTV].Cache {
 		t.Errorf("artwork and Live TV are not caches: an eviction would take images and guides a page is showing")
+	}
+	// A ratings object put by hand on a cluster with no way out cannot be
+	// made again.
+	if rm, ok := names[events.BucketRecommendModels]; !ok || rm.Cache || rm.MaxBytes != events.RecommendModelsMaxBytes {
+		t.Errorf("%s = %+v, want a store of %d bytes that is no cache", events.BucketRecommendModels, rm, events.RecommendModelsMaxBytes)
 	}
 	lt, ok := names[events.BucketLiveTV]
 	if !ok {

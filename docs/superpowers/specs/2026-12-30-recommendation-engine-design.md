@@ -594,7 +594,12 @@ as fetched on 2026-12-30; `links.csv` gives each film's TMDB id).
   with the rating and the day, in time order. About 100 MB (estimate). It
   runs when the object is missing or the dataset's version changed.
 - **A cluster with no way out** is served by `hack/recommend-ratings`,
-  which puts a local copy of the archive through the same code.
+  which puts a local copy of the archive through the same code and, with
+  `-put`, into the object store.
+- **The switch governs the fetch and nothing else.** A training uses the
+  ratings object whenever it is in the store. With the switch off and no
+  object a film library is trained on content at once; with it on and no
+  object yet, a first model waits up to an hour for the fetch.
 
 **Fresher data was looked for (2026-12-30)** and no open, current,
 per-person dataset for films or television was found:
@@ -620,11 +625,16 @@ to like. None is adopted on trust.
 One model for each library: its content table always, and its crowd tables
 where the library's kind has a dataset. Today that is each Movies library.
 
-**The universe** is every title the model will hold: the library's titles,
-any title in anyone's signals, and the 1,000 best-liked films the server
-lacks (the leads of §10's phase 4), capped at 5,000. On talos that is about
-2,200 titles for Movies. A title has a crowd row when it has at least 20
-public likes.
+**The universe** is every title the model will hold: the library's titles
+and any title in anyone's signals, capped at 5,000. On talos that is about
+1,500 titles for Movies. A title has a crowd row when it has at least 20
+public likes (`linear.MinLikes`). The 1,000 best-liked films the server
+lacks (the leads of §10's phase 4) are a parameter of the training that is
+0 until phase 4 says how it wants them held: measured on the Movies
+library on 2026-12-31, holding them costs .02 to .03 of recall@100 at
+three, five and ten titles (each title keeps its nearest of the whole
+universe, the leads take some of the places and no library list can show
+them) and takes the peak from 127 MB to 235 MB.
 
 **The train task**, in the recommend agent:
 
@@ -641,13 +651,19 @@ public likes.
 5. Score the held-out people as §2 does, on the rows as kept, at 3, 5 and
    10 titles and 80%, for popularity, each table, the crowd and the join.
 6. **Refuse a bad model**: if the join's nDCG@10 at five titles is not
-   above popularity's, keep the old model, log and count it.
+   above popularity's, keep the old model, log and count it. The rule
+   needs someone to measure on: when the five-title fold held fewer than
+   100 people the model is published unjudged, and its metadata says so.
+   A library whose kind has no dataset is always unjudged.
 7. Write the file below and put it as one object, `linear.<library>`. Its
    metadata holds the version (build time), the dataset, the universe's
    digest, the parameters, the content encoder and step 5's numbers.
 
-Peak memory is one matrix: 39 MB at 2,200 titles, 200 MB at the cap. A
-library with no dataset runs steps 4 and 7 alone.
+Peak memory is one matrix: 39 MB at 2,200 titles, 200 MB at the cap, by
+arithmetic. Measured, the whole task peaks at 127 MB for the Movies
+library and 418 MB at the cap, so the recommend agent's limit is 1Gi and
+two CPUs whenever the recommender is on. On two cores the Movies training
+takes 12 s. A library with no dataset runs steps 4 and 7 alone.
 
 **The file** is the flat binary of the owner's sketch, holding three
 tables where the sketch holds one. All numbers are little-endian.
@@ -698,8 +714,10 @@ not taken. The format is open: a file written by any trainer loads.
 
 **When.** The due pass asks for a training when a library has no model,
 when the dataset, the parameters, the encoder or the code's version
-changed, when the universe differs from the model's by 2% or 25 titles, or
-weekly; never more than once a day for one library.
+changed, when a title was added to the library or left it since the last
+request, or weekly; never more than once a day for one library. A
+training is seconds, and a title added today is in tomorrow's lists at
+the latest. (The first draft waited for 2% or 25 titles.)
 
 ### 6.3 Content vectors
 
@@ -1061,6 +1079,21 @@ was run with the crowd at 0.8 and not 0.9; and the count of distinct
 titles is taken on the five-title fold over every title. Not repeated
 from the tree: item-kNN, the dense rows, the sketch as written and the
 first draft, and the provider's similar lists.
+
+**Phase 1 as built (2026-12-31).** The ratings task and the train task
+run in the recommend agent on the consumer `recommend-train` (one task at
+a time, a heartbeat every 20 s); the manager's due pass asks for them
+every five minutes from its own record of what it last asked; the objects
+are `ratings.<dataset>` and `linear.<library>` in
+`clustarr-recommend-models`; the agent keeps one holder a library and
+swaps it when the store shows a new build. On the Movies library with the
+real dataset the task measured popularity .236/.640, .208/.627,
+.165/.592, .116/.586; EASE .250/.619, .250/.662, .226/.686, .199/.773;
+the walk .279/.702, .271/.715, .234/.703, .181/.743; the crowd .275/.693,
+.268/.710, .234/.708, .194/.773; and the join .273/.692, .269/.710,
+.237/.708, .199/.775: phase 0's figures within .002, and published.
+Metrics: `clustarr_recommend_trains_total`, `_train_seconds`,
+`_model_titles`, `_model_quality`.
 
 Each phase is deployable alone, and work stops at any phase whose numbers
 do not beat the one before. Phases 0 and 1 change nothing a person sees.

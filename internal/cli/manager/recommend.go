@@ -21,6 +21,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 
 	ctrl "sigs.k8s.io/controller-runtime"
 
@@ -31,7 +32,9 @@ import (
 	"github.com/mediactl/clustarr/pkg/plex/collection"
 	"github.com/mediactl/clustarr/pkg/plex/sharing"
 	"github.com/mediactl/clustarr/pkg/plexpush"
+	"github.com/mediactl/clustarr/pkg/recommend/ratings"
 	"github.com/mediactl/clustarr/pkg/recommend/signals"
+	"github.com/mediactl/clustarr/pkg/recommend/train"
 )
 
 // addRecommend registers the manager's half of recommendations (the
@@ -56,6 +59,24 @@ func addRecommend(mgr ctrl.Manager, bus events.Bus, o Options) error {
 	}
 	if o.DataBindAddress == k8s.DisabledBindAddress {
 		return errors.New("manager: --recommend-every reads by the data service's lookup indexes, which a disabled --data-bind-address does not register")
+	}
+	encoder, err := train.Encoder(o.RecommendContentEncoder)
+	if err != nil {
+		return fmt.Errorf("manager: --recommend-content-encoder: %w", err)
+	}
+	if o.RecommendContentEncoder == train.EncoderCards {
+		slog.Warn("manager: the cards content encoder does not exist yet: facts is used")
+	}
+	if o.RecommendModelTick < 0 || o.RecommendModelFloor < 0 {
+		return errors.New("manager: --recommend-model-tick and --recommend-model-floor are not negative")
+	}
+	if o.RecommendRatingsFetch && o.RecommendRatingsDataset == "" {
+		return errors.New("manager: --recommend-ratings-fetch needs --recommend-ratings-dataset")
+	}
+	if o.RecommendRatingsDataset != "" {
+		if _, ok := ratings.Lookup(o.RecommendRatingsDataset); !ok {
+			return fmt.Errorf("manager: --recommend-ratings-dataset: unknown dataset %q", o.RecommendRatingsDataset)
+		}
 	}
 	var (
 		sig      = bus.KV(events.BucketRecommendSignals)
@@ -93,6 +114,17 @@ func addRecommend(mgr ctrl.Manager, bus events.Bus, o Options) error {
 		History:   bus.KV(events.BucketRecommendHistory),
 		Every:     o.RecommendEvery,
 	}
+	models := &controller.Models{
+		Bus:       bus,
+		Signals:   sig,
+		Store:     bus.ObjectStore(events.BucketRecommendModels),
+		Libraries: catalog.Libraries,
+		Dataset:   o.RecommendRatingsDataset,
+		Fetch:     o.RecommendRatingsFetch,
+		Every:     o.RecommendModelTick,
+		Floor:     o.RecommendModelFloor,
+		Encoder:   encoder,
+	}
 	for _, r := range []struct {
 		what string
 		run  func(context.Context) error
@@ -101,6 +133,7 @@ func addRecommend(mgr ctrl.Manager, bus events.Bus, o Options) error {
 		{"recommender's catalog", catalog.Run},
 		{"recommender's scheduler", due.Run},
 		{"recommended collections", keeper.Run},
+		{"recommender's model scheduler", models.Run},
 		{"recommendation pass", pass.Run},
 	} {
 		if err := mgr.Add(k8s.LeaderOnly(r.run)); err != nil {

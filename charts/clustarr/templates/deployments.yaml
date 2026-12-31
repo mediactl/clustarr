@@ -156,6 +156,11 @@ creates those at runtime, owned by the object that asked for them.
 {{- fail "agents.recommend needs manager.plexLibrary (cluster-plex's URL): what people watched is read from its activity route" }}
 {{- end }}
 {{- $managerArgs = append $managerArgs (printf "--recommend-every=%s" .every) }}
+{{- $managerArgs = append $managerArgs (printf "--recommend-ratings-dataset=%s" .ratings.dataset) }}
+{{- if .ratings.enabled }}
+{{- $managerArgs = append $managerArgs "--recommend-ratings-fetch" }}
+{{- end }}
+{{- $managerArgs = append $managerArgs (printf "--recommend-content-encoder=%s" .content.encoder) }}
 {{- end }}{{ end }}
 {{- /* The served models (ADR-0035): the model controller runs each Model
        as a StatefulSet of image.model's engine under the <release>-models
@@ -394,15 +399,25 @@ creates those at runtime, owned by the object that asked for them.
 {{- end }}{{ end }}
 {{- with .Values.agents.recommend }}{{ if .enabled }}
 {{- /* One, one turn at a time: the model is the bottleneck, and the
-       agent is the picks' and the memory's only writer. Reads no Kubernetes
-       object and mounts nothing: its ServiceAccount is bound to no role. */}}
+       agent is the picks', the memory's and the models' only writer. Reads no
+       Kubernetes object: its ServiceAccount is bound to no role. With the
+       ratings on it mounts a scratch volume for the dataset and its compact
+       form (ADR-0034). */}}
+{{- $recommendArgs := concat (list "--domain=recommend" (printf "--llm-url=%s" .llm.url) (printf "--llm-model=%s" .llm.model))
+      (ternary (list (printf "--llm-context=%d" (int (default 0 .llm.context)))) list (gt (int (default 0 .llm.context)) 0)) }}
+{{- $recommendMounts := list }}
+{{- $recommendVolumes := list }}
+{{- if .ratings.enabled }}
+{{- $recommendArgs = concat $recommendArgs (list (printf "--ratings-dataset=%s" .ratings.dataset) "--scratch-dir=/scratch") }}
+{{- $recommendMounts = list (dict "name" "scratch" "mountPath" "/scratch") }}
+{{- $recommendVolumes = list (dict "name" "scratch" "emptyDir" (dict "sizeLimit" "1Gi")) }}
+{{- end }}
 {{- include "clustarr.workload" (dict
       "root" $ "component" "agent-recommend" "values" .
-      "image" "native" "command" "/usr/bin/agent"
-      "args" (concat (list "--domain=recommend" (printf "--llm-url=%s" .llm.url) (printf "--llm-model=%s" .llm.model))
-        (ternary (list (printf "--llm-context=%d" (int (default 0 .llm.context)))) list (gt (int (default 0 .llm.context)) 0)))
+      "image" "native" "command" "/usr/bin/agent" "args" $recommendArgs
       "replicas" 1 "nodeName" true
-      "data" false "index" false "strategy" "" "grace" 85) }}
+      "data" false "index" false "strategy" "" "grace" 85
+      "extraVolumeMounts" $recommendMounts "extraVolumes" $recommendVolumes) }}
 {{- end }}{{ end }}
 {{- if .Values.ui.enabled }}
 {{/* ui does not fit clustarr.workload: it runs no controller-runtime

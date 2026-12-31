@@ -1100,6 +1100,21 @@ func defaultConsumers() []ConsumerSpec {
 			Slots:         1,
 		},
 		{
+			// The recommend agent's third durable (ADR-0034, design §10): the
+			// ratings fetch and a library's training, one at a time and
+			// minutes long, heartbeated. BackOff overrides the server's ack
+			// wait, so its first step is the AckWait. A stopping pod hands the
+			// task back rather than finishing it (RequeueOnStop): both tasks
+			// start over from nothing.
+			Name: ConsumerRecommendTrain, Stream: StreamWorkCatalog,
+			Filters: []string{FilterCatalogRecommendRatings, FilterCatalogRecommendTrain},
+			AckWait: 5 * m, MaxDeliver: 4,
+			BackOff:       []time.Duration{5 * m, 30 * m, 2 * h},
+			MaxAckPending: 4,
+			Slots:         1,
+			RequeueOnStop: true,
+		},
+		{
 			// The renderer role's durable (spec §C.6), same tuning again:
 			// it is not leader-elected and scales by consumer, so the
 			// headroom that matters is per-task retry budget, not
@@ -1447,6 +1462,20 @@ func defaultObjectStores() []ObjectStoreSpec {
 			Metadata: map[string]string{
 				BucketMetaKeyKeyScheme: LiveTVKeyScheme,
 				ObjectMetaKeyVersion:   LiveTVMetaVersion,
+			},
+		},
+		{
+			// The recommendation engine's ratings object and models
+			// (ADR-0034). Not a cache: a ratings object put by hand on a
+			// cluster with no way out cannot be fetched again.
+			Name:        BucketRecommendModels,
+			Description: "Public ratings and each library's recommendation model",
+			Storage:     StorageFile,
+			MaxBytes:    RecommendModelsMaxBytes,
+			Replicas:    3,
+			Metadata: map[string]string{
+				BucketMetaKeyKeyScheme: RecommendModelsKeyScheme,
+				ObjectMetaKeyVersion:   RecommendModelsMetaVersion,
 			},
 		},
 		{

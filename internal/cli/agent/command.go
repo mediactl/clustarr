@@ -104,6 +104,9 @@ func NewCommandWith(run RunFunc) *cobra.Command {
 	fs.IntVar(&d.LLMContext, "llm-context", d.LLMContext,
 		"Context of the model a person's turn is held in, in tokens: what the server gives the model (llama-swap's -c). "+
 			"0 is 32768. Domain recommend.")
+	fs.StringVar(&d.RatingsDataset, "ratings-dataset", d.RatingsDataset,
+		"Public ratings dataset the operator switched on (movielens-32m), fetched into --scratch-dir when the manager "+
+			"asks; its terms bind whoever sets this. Empty fetches nothing. Domain recommend.")
 	fs.StringVar(&d.IndexPath, "index-path", cli.EnvOr(cli.EnvIndexPath, d.IndexPath),
 		"SQLite release index file, on the RWO volume. Defaults to $"+cli.EnvIndexPath+". Domain index.")
 	fs.StringVar(&d.IndexDSN, "index-dsn", cli.EnvOr(cli.EnvIndexDSN, d.IndexDSN),
@@ -127,9 +130,9 @@ func NewCommandWith(run RunFunc) *cobra.Command {
 	fs.StringVar(&d.Engine, "engine", d.Engine,
 		"This engine's identity, \"<client>-<ordinal>\". Domains torrent-engine, usenet-engine and direct-engine (or --download-client).")
 	fs.StringVar(&d.ScratchDir, "scratch-dir", d.ScratchDir,
-		"Engine working area: the usenet engine's yEnc assembly, PAR2 repair and extraction, a torrent "+
-			"engine's downloads before publish, or a direct engine's partial files. "+
-			"Domains torrent-engine, usenet-engine and direct-engine.")
+		"Working area: the usenet engine's yEnc assembly, PAR2 repair and extraction, a torrent "+
+			"engine's downloads before publish, a direct engine's partial files, or the public ratings as they are "+
+			"fetched and compacted. Domains torrent-engine, usenet-engine, direct-engine and recommend.")
 	fs.StringVar(&d.PublishDir, "publish-dir", d.PublishDir,
 		"Where the usenet or direct engine publishes finished content, as <dir>/<category>/<name>; "+
 			"empty means --data-dir. Under --data-dir, on the same filesystem as --scratch-dir. "+

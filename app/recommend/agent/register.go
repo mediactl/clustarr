@@ -25,6 +25,7 @@ import (
 	"time"
 
 	"github.com/jonboulle/clockwork"
+	"golang.org/x/time/rate"
 	ctrl "sigs.k8s.io/controller-runtime"
 
 	catalogagent "github.com/mediactl/clustarr/app/catalog/agent"
@@ -36,6 +37,7 @@ import (
 	"github.com/mediactl/clustarr/pkg/recommend/harness"
 	"github.com/mediactl/clustarr/pkg/recommend/memory"
 	"github.com/mediactl/clustarr/pkg/recommend/profile"
+	"github.com/mediactl/clustarr/pkg/recommend/ratings"
 	"github.com/mediactl/clustarr/pkg/recommend/wants"
 )
 
@@ -52,10 +54,19 @@ type Options struct {
 	LLMURL, LLMModel string
 	// LLMContext is the model's context in tokens; 32768 when zero.
 	LLMContext int
+	// RatingsDataset is the public ratings dataset the operator switched on
+	// (ADR-0034); "" is off, and nothing is fetched.
+	RatingsDataset string
+	// ScratchDir is where the ratings are fetched and compacted.
+	ScratchDir string
 }
 
+// fetchEvery paces the requests for a dataset's archive.
+const fetchEvery = time.Minute
+
 // Register subscribes the recommend domain's consumers: a person's turn with
-// the model, and the settling of their pools and rows with none.
+// the model, the settling of their pools and rows with none, and the
+// recommendation engine's tasks (ADR-0034), whose models it also holds.
 func Register(_ context.Context, mgr ctrl.Manager, bus events.Bus, o Options) (catalogagent.Registration, error) {
 	if bus == nil {
 		return catalogagent.Registration{}, errors.New("recommend domain: Register needs the bus")
@@ -70,6 +81,15 @@ func Register(_ context.Context, mgr ctrl.Manager, bus events.Bus, o Options) (c
 	settleSpec, ok := o.BusTopology().Consumer(events.ConsumerRecommendSettle)
 	if !ok {
 		return catalogagent.Registration{}, fmt.Errorf("recommend domain: consumer %s missing from topology", events.ConsumerRecommendSettle)
+	}
+	trainSpec, ok := o.BusTopology().Consumer(events.ConsumerRecommendTrain)
+	if !ok {
+		return catalogagent.Registration{}, fmt.Errorf("recommend domain: consumer %s missing from topology", events.ConsumerRecommendTrain)
+	}
+	if o.RatingsDataset != "" {
+		if _, ok := ratings.Lookup(o.RatingsDataset); !ok {
+			return catalogagent.Registration{}, fmt.Errorf("recommend domain: unknown ratings dataset %q", o.RatingsDataset)
+		}
 	}
 	newModel := func(url, model string) harness.Model {
 		return &llm.Client{BaseURL: url, Model: model, HTTP: &http.Client{Timeout: rankTimeout}}
@@ -103,10 +123,30 @@ func Register(_ context.Context, mgr ctrl.Manager, bus events.Bus, o Options) (c
 		Leads:    gateway,
 	}
 
+	models := bus.ObjectStore(events.BucketRecommendModels)
+	engine := &Engine{
+		Ratings: &Ratings{
+			Store: models, Dataset: o.RatingsDataset, ScratchDir: o.ScratchDir,
+			Limiter: rate.NewLimiter(rate.Every(fetchEvery), 1),
+		},
+		Trainer: &Trainer{
+			Catalog: bus.KV(events.BucketRecommendCatalog), Signals: bus.KV(events.BucketRecommendSignals),
+			Store: models, Clock: clockwork.NewRealClock(),
+		},
+	}
+	holders := &Holders{Store: models}
+	if err := mgr.Add(k8s.EveryReplica(holders.Run)); err != nil {
+		return catalogagent.Registration{}, fmt.Errorf("recommend domain: add the models' watch: %w", err)
+	}
+
 	for _, c := range []struct {
 		sub    events.Subscription
 		handle events.Handler
-	}{{turnSpec.Subscription(), turns.Handle}, {settleSpec.Subscription(), settler.Handle}} {
+	}{
+		{turnSpec.Subscription(), turns.Handle},
+		{settleSpec.Subscription(), settler.Handle},
+		{trainSpec.Subscription(), engine.Handle},
+	} {
 		if err := mgr.Add(k8s.EveryReplica(func(ctx context.Context) error {
 			stop, err := bus.Subscribe(logging.Subsystem(ctx, "recommend.agent"), c.sub, c.handle)
 			if err != nil {

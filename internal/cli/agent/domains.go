@@ -80,7 +80,10 @@ var domains = map[string]registerFunc{
 		return trailersagent.Register(ctx, mgr, bus, trailersagent.Options{Options: o.Options, DataDir: o.DataDir})
 	},
 	"recommend": func(ctx context.Context, mgr ctrl.Manager, bus events.Bus, o Options) (catalogagent.Registration, error) {
-		return recommendagent.Register(ctx, mgr, bus, recommendagent.Options{Options: o.Options, LLMURL: o.LLMURL, LLMModel: o.LLMModel, LLMContext: o.LLMContext})
+		return recommendagent.Register(ctx, mgr, bus, recommendagent.Options{
+			Options: o.Options, LLMURL: o.LLMURL, LLMModel: o.LLMModel, LLMContext: o.LLMContext,
+			RatingsDataset: o.RatingsDataset, ScratchDir: o.ScratchDir,
+		})
 	},
 	"torrent-engine": func(ctx context.Context, mgr ctrl.Manager, bus events.Bus, o Options) (catalogagent.Registration, error) {
 		client, err := engineClient(o.Engine)
@@ -128,11 +131,12 @@ var domainFlags = map[string][]string{
 	"facade-api-key-secret": {"index"},
 	"download-client":       {"torrent-engine", "usenet-engine", "direct-engine"},
 	"engine":                {"torrent-engine", "usenet-engine", "direct-engine"},
-	"scratch-dir":           {"torrent-engine", "usenet-engine", "direct-engine"},
+	"scratch-dir":           {"torrent-engine", "usenet-engine", "direct-engine", "recommend"},
 	"publish-dir":           {"usenet-engine", "direct-engine"},
 	"llm-url":               {"recommend", "import"},
 	"llm-model":             {"recommend", "import"},
 	"llm-context":           {"recommend"},
+	"ratings-dataset":       {"recommend"},
 }
 
 // libraryDomains are the domains that read a library kind (ADR-0024): the

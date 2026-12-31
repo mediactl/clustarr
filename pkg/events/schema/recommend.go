@@ -52,3 +52,30 @@ type RecommendSettleTask struct {
 
 // Schema implements Payload.
 func (RecommendSettleTask) Schema() string { return "catalog.RecommendSettleTask.v1" }
+
+// RecommendRatingsTask asks the recommend agent to hold one public ratings
+// dataset as an object (ADR-0034, design §6.1): the manager publishes it while
+// the object is missing or of another archive.
+type RecommendRatingsTask struct {
+	Dataset string `json:"dataset"`
+}
+
+// Schema implements Payload.
+func (RecommendRatingsTask) Schema() string { return "catalog.RecommendRatingsTask.v1" }
+
+// RecommendTrainTask asks the recommend agent to train one library's model
+// (ADR-0034, design §6.2): the manager publishes it when the model is due
+// (§6.5). The answer is the model object "linear.<library>" and its metadata.
+type RecommendTrainTask struct {
+	// Library is the Plex library, as recommend.Title.Section names it.
+	Library string         `json:"library"`
+	Kind    recommend.Kind `json:"kind"`
+	// Dataset is the ratings dataset of the library's crowd tables, "" for a
+	// model of the content table alone.
+	Dataset string `json:"dataset,omitempty"`
+	// Encoder makes the content table (§6.3), already resolved.
+	Encoder string `json:"encoder"`
+}
+
+// Schema implements Payload.
+func (RecommendTrainTask) Schema() string { return "catalog.RecommendTrainTask.v1" }

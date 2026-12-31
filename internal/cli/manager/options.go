@@ -201,6 +201,20 @@ type Options struct {
 	// (controller.CatalogEvery when zero). A title that came since the last
 	// pass is no candidate until the next.
 	RecommendCatalogEvery time.Duration
+	// RecommendRatingsDataset is --recommend-ratings-dataset: the public
+	// ratings dataset the recommendation engine's models are trained from
+	// (ADR-0034), used when its object is in the store; "" is none.
+	RecommendRatingsDataset string
+	// RecommendRatingsFetch is --recommend-ratings-fetch: the recommend
+	// agent is asked to fetch the dataset itself.
+	RecommendRatingsFetch bool
+	// RecommendModelTick is --recommend-model-tick and RecommendModelFloor
+	// --recommend-model-floor: how often a due model is looked for and the
+	// least time between two trainings of a library. 0 is 5m and 24h.
+	RecommendModelTick, RecommendModelFloor time.Duration
+	// RecommendContentEncoder is --recommend-content-encoder: auto, facts or
+	// cards.
+	RecommendContentEncoder string
 
 	// NotifySecret is --notify-secret: the Secret in --namespace whose
 	// NotifySecretKey (--notify-secret-key) holds the webhook's address the
@@ -313,6 +327,7 @@ func DefaultOptions() Options {
 	o.NodeLabelNVIDIA, o.NodeLabelIntel = pool.DefaultNodeLabelNVIDIA, pool.DefaultNodeLabelIntel
 	o.JobWindow = transcodemanager.DefaultJobWindow
 	o.GraftConcurrency = graftplan.DefaultConcurrency
+	o.RecommendModelTick, o.RecommendModelFloor = 5*time.Minute, 24*time.Hour
 	o.CardigannBundled = true
 	o.FacadeAPIKeySecret = DefaultFacadeAPIKeySecret
 	o.PlexTokenSecret = DefaultPlexTokenSecret

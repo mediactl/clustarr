@@ -77,9 +77,10 @@ type Options struct {
 	FacadeAPIKeySecret        string // index
 	DownloadClient            string // torrent-engine
 	Engine                    string // engines
-	ScratchDir, PublishDir    string // engines
+	ScratchDir, PublishDir    string // engines; ScratchDir recommend too
 	LLMURL, LLMModel          string // recommend, import
 	LLMContext                int    // recommend
+	RatingsDataset            string // recommend
 
 	// Test seams; production leaves them zero. RESTConfig nil reads the
 	// kubeconfig; WrapBus wraps the domain's bus (a recording bus);

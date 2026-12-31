@@ -1690,13 +1690,38 @@ agents:
       # (llama-swap's -c): a turn's window of candidates is cut to fit it.
       # 0 leaves the agent's default, 32768.
       context: 0
+    # ratings are the public ratings the film libraries' recommendation models
+    # are trained from (ADR-0034). The project ships no ratings and no trained
+    # weights: with enabled, the recommend agent fetches the dataset itself
+    # (MovieLens 32M: 239 MB from files.grouplens.org), so the switch is yours
+    # to set and the dataset's terms bind you. The switch governs fetching
+    # alone: an object already in the store (hack/recommend-ratings -put) is
+    # trained from either way. The terms:
+    #
+    #   Research use. No commercial or revenue-bearing use without GroupLens's
+    #   permission. Redistribution, transformed or not, only under the same
+    #   terms. Acknowledgement required. No claim of endorsement by the
+    #   University of Minnesota or GroupLens.
+    #
+    #   F. Maxwell Harper and Joseph A. Konstan. 2015. The MovieLens Datasets:
+    #   History and Context. ACM Transactions on Interactive Intelligent
+    #   Systems (TiiS) 5, 4: 19:1-19:19. https://doi.org/10.1145/2827872
+    ratings:
+      enabled: false
+      dataset: movielens-32m
+    content:
+      # encoder makes each model's content table: auto, facts or cards. Only
+      # facts exists yet; cards is taken as facts.
+      encoder: auto
+    # limits are a training's (ADR-0034): it holds matrices of a library's
+    # titles squared, at most 5,000 titles.
     resources:
       requests:
         cpu: 10m
         memory: 48Mi
       limits:
-        cpu: 500m
-        memory: 256Mi
+        cpu: "2"
+        memory: 1Gi
     placement: workers
     nodeSelector: {}
     tolerations: []

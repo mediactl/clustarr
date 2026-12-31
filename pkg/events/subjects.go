@@ -138,6 +138,11 @@ const (
 	FilterCatalogRecommendBuild  = "clustarr.work.catalog.recommend.build.>"
 	FilterCatalogRecommendTurn   = "clustarr.work.catalog.recommend.turn.>"
 	FilterCatalogRecommendSettle = "clustarr.work.catalog.recommend.settle.>"
+	// FilterCatalogRecommendRatings and FilterCatalogRecommendTrain are the
+	// recommendation engine's tasks (ADR-0034): fetching the public ratings
+	// and training a library's model.
+	FilterCatalogRecommendRatings = "clustarr.work.catalog.recommend.ratings.>"
+	FilterCatalogRecommendTrain   = "clustarr.work.catalog.recommend.train.>"
 	// FilterImportRecycle is the recycle-bin sweep the manager queues
 	// (spec 2026-10-06 §3.5.3). It lies inside FilterWorkImport, so the
 	// stream is unchanged.
@@ -179,6 +184,9 @@ const (
 	// pools, Up next and panels formed again with no model, beside any turn
 	// in progress (the recommender design, 2026-12-16, §8).
 	ConsumerRecommendSettle = "recommend-settle"
+	// ConsumerRecommendTrain is the recommend agent's third: the ratings and
+	// training tasks, one at a time (ADR-0034).
+	ConsumerRecommendTrain = "recommend-train"
 	// ConsumerCatalogSegmentsPlan is catalog's; ConsumerMarkersAnalyze
 	// is markers-worker's.
 	ConsumerCatalogSegmentsPlan = "catalog-segments-plan"
@@ -306,6 +314,24 @@ const ObjectStoreFingerprints = "clustarr-fingerprints"
 // fingerprints of files the library no longer has and, the store being a
 // cache (ObjectStoreSpec.Cache), the oldest ones when it is nearly full.
 const FingerprintsMaxBytes int64 = 2 * GiB
+
+// BucketRecommendModels holds the recommendation engine's objects (ADR-0034):
+// "ratings.<dataset>", the public ratings in their compact form, and
+// "linear.<library>", each library's model. The recommend agent is its only
+// writer.
+const BucketRecommendModels = "clustarr-recommend-models"
+
+// RecommendModelsMaxBytes bounds BucketRecommendModels: the ratings object is
+// about 100 MB and a model at most 16 MB.
+const RecommendModelsMaxBytes = 1 << 30
+
+// RecommendModelsKeyScheme is BucketRecommendModels's key scheme, recorded in
+// the bucket's metadata.
+const RecommendModelsKeyScheme = "ratings.<dataset> | linear.<library>"
+
+// RecommendModelsMetaVersion is the version of the metadata set every
+// BucketRecommendModels object carries.
+const RecommendModelsMetaVersion = "1"
 
 // BucketPayloads holds the .nzb bodies the index agent fetched for a grab,
 // gzipped, each under PayloadKey: a release asked for again -- an engine that
@@ -821,6 +847,22 @@ func WorkRecommendTurnSubject(account string) string {
 // consumed by the recommend agent's ConsumerRecommendSettle.
 func WorkRecommendSettleSubject(account string) string {
 	return "clustarr.work.catalog.recommend.settle." + tok(account)
+}
+
+// WorkRecommendRatingsSubject builds
+// clustarr.work.catalog.recommend.ratings.<dataset>: fetch one public ratings
+// dataset (schema.RecommendRatingsTask), consumed by the recommend agent's
+// ConsumerRecommendTrain.
+func WorkRecommendRatingsSubject(dataset string) string {
+	return "clustarr.work.catalog.recommend.ratings." + tok(dataset)
+}
+
+// WorkRecommendTrainSubject builds
+// clustarr.work.catalog.recommend.train.<library>: train one library's model
+// (schema.RecommendTrainTask), consumed by the recommend agent's
+// ConsumerRecommendTrain.
+func WorkRecommendTrainSubject(library string) string {
+	return "clustarr.work.catalog.recommend.train." + tok(library)
 }
 
 // WorkTrailerForgetSubject builds

@@ -44,6 +44,10 @@ func TestObjectStoresCarryTheirKeyScheme(t *testing.T) {
 			events.BucketMetaKeyKeyScheme: events.LiveTVKeyScheme,
 			events.ObjectMetaKeyVersion:   events.LiveTVMetaVersion,
 		},
+		events.BucketRecommendModels: {
+			events.BucketMetaKeyKeyScheme: events.RecommendModelsKeyScheme,
+			events.ObjectMetaKeyVersion:   events.RecommendModelsMetaVersion,
+		},
 		events.BucketPayloads: {
 			events.BucketMetaKeyKeyScheme: events.PayloadsKeyScheme,
 			events.ObjectMetaKeyVersion:   events.PayloadsMetaVersion,
