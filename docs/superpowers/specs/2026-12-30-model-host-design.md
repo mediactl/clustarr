@@ -11,9 +11,15 @@ preemptively scale up based on user history/scores/watchlist/rating hooks."
 
 It serves the recommender (`2026-12-16-recommender-service-design.md`) and
 the engine proposed in ADR-0034
-(`2026-12-30-recommendation-engine-design.md`). An ADR is written when the
-owner accepts the approach; §9 lists what is theirs to decide. "(call)"
-marks a judgement of mine.
+(`2026-12-30-recommendation-engine-design.md`). The owner accepted the
+approach on 2026-12-30 and ADR-0035 records it; §9 holds their rulings and
+what is still open. "(call)" marks a judgement of mine.
+
+**What it is for**, in the owner's words on accepting it: "I mostly want to
+manage the models within clustarr's ui and have deep control over workload
+scheduling." So the settings page and the scheduling fields (§5.8, §5.9)
+are the point of the build, and freeing the node while the model sleeps is
+what follows from them.
 
 **Second pass, 2026-12-30 (late).** The first draft was checked against the
 running pod, the tree and KubeAI's source. Five things changed: §1's command
@@ -72,8 +78,10 @@ today (`Chat.Tools`), so it stays.
   stopped by clustarr.
 - No pod while nothing wants the model, and a model that is awake before
   the work that needs it arrives.
-- A model is one declared resource. One model to begin with, the
-  recommender's.
+- A model is one declared resource, made and changed in the ui like any
+  settings kind. One model to begin with, the recommender's.
+- Where the model's pod runs and when it is awake are fields of that
+  resource, not of a chart or a second tool.
 - Every caller inside clustarr reaches the model directly. Nothing of
   clustarr's sits in the path of a token.
 
@@ -157,7 +165,7 @@ Service is the chart's (§5.2): the role does not change.
 ### 5.1 The resource
 
 ```yaml
-apiVersion: inference.clustarr.io/v1alpha1
+apiVersion: clustarr.io/v1alpha1
 kind: Model
 metadata:
   name: recommender
@@ -170,20 +178,26 @@ spec:
          "--threads", "6", "--jinja",
          "--temp", "1.0", "--top-p", "0.95", "--top-k", "20", "--min-p", "0.0"]
   resources:
-    cpu: "6"
-    memory: 32Gi
-    gpus: 1
+    requests: {cpu: "1", memory: 32Gi}
+    limits: {cpu: "6", memory: 32Gi}
+  gpu:
+    count: 1
+    runtimeClassName: nvidia
+    exclusive: false       # §5.9; phase 4
   placement:
     nodeSelector: {nvidia.com/gpu.present: "true"}
-    runtimeClassName: nvidia
+    tolerations: []
+    priorityClassName: ""
   cache:
     storageClassName: local-path
     size: 200Gi
-  replicas: {min: 0, max: 1}
+  mode: Auto               # Auto, Awake, Asleep
   sleepAfter: 5m
+  wakeAhead: 2m
   wakeDeadline: 10m
 status:
   phase: Asleep            # Asleep, Waking, Ready, Failed
+  node: ""
   url: http://model-recommender-0.clustarr-models.clustarr-system.svc:8080
   holds: 0
   readySince: null
@@ -191,10 +205,17 @@ status:
   conditions: []
 ```
 
-A new group, `inference.clustarr.io` (call). Sampling values stay strings
-in `args`, so no float enters `api/`. `spec.source` takes `hf://` and
-`pvc://` at first; a gated repository's token is a Secret reference.
-`replicas.max` above one is refused until something needs it.
+The group is `clustarr.io`, beside the Live TV kinds (owner, 2026-12-30:
+"put it under the clustarr.io group directly"). Sampling values stay
+strings in `args`, so no float enters `api/`. `spec.source` takes `hf://`
+and `pvc://` at first; a gated repository's token is a Secret reference.
+
+`spec.mode` replaces the first drafts' `replicas: {min, max}` (call): a
+model has one pod or none, and what a person sets is whether it follows
+demand (`Auto`), stays up (`Awake`) or stays down (`Asleep`). `gpu` is the
+transcode profile's `GPUSpec` in shape. Every duration is a field, and the
+chart's values give the defaults a Model that omits them takes (owner, on
+the idle delay: "we can make it configurable in clustarr as well").
 
 `resources.memory` covers the mapped weights as well as the process: under
 a smaller limit the kernel drops pages of the file the model is reading
@@ -266,7 +287,9 @@ on it stands.
 - **Failed** names what the scheduler or the container said (for example
   "Insufficient nvidia.com/gpu", or an exit code). The next hold tries
   again.
-- `replicas.min: 1` keeps a model awake always; that is phase 1.
+- `mode: Awake` keeps a model up whatever the holds; `mode: Asleep` keeps
+  it down, and a hold on it is answered with that as its reason. Phase 1
+  has these two only.
 
 ### 5.5 Callers
 
@@ -317,12 +340,56 @@ wants one, would be reached from outside.
 
 ### 5.8 What is seen
 
-`kubectl get models` shows phase, holds and since when. The ui's settings
-gain a Models page (a spec form, like every settings kind). Metrics, named
+`kubectl get models` shows phase, mode, node, holds and since when.
+
+**The ui's settings gain a Models page**, built as every settings kind is
+(`docs/claude/ui.md`, settings forms):
+
+- A row a model: its name, the phase as a badge, the node it is on, who
+  holds it and why, since when it has been in that phase, and a `Failed`
+  model's reason in the scheduler's or the container's own words.
+- A form over the whole spec: source, context, arguments (one a line),
+  resources, GPU, placement, the cache, the mode and the three durations.
+  Create, edit and delete, as a spec patch or create in `ui/actions`.
+- Wake and sleep by hand are the mode: `Awake` pins it up, `Asleep` stops
+  it, `Auto` hands it back to the holds. The ui writes no status and keeps
+  no hold of its own.
+- A change that needs a new pod (arguments, resources, placement) says so
+  before it is saved, and is applied when no hold stands unless the person
+  asks for it now.
+
+Metrics, named
 in `docs/observability.md` when built: `clustarr_model_phase` (`model`,
 `phase`), `clustarr_model_wakes_total` (`model`, `reason`: `hold`,
 `foreseen`), `clustarr_model_wake_seconds`, `clustarr_model_awake_seconds_total`,
 `clustarr_model_holds`. `model` is a resource's name, as `consumer` is.
+
+### 5.9 Scheduling: where and when
+
+**Where** is `spec.placement`, `spec.gpu` and `spec.resources`, rendered
+into the pod as the transcode pools render theirs (`applyHardware`): node
+selector, tolerations, runtime class, the GPU request, a priority class.
+`status.node` says where it landed. Affinity rules are not taken until a
+selector cannot say what is wanted.
+
+**When** is three things a person sets and one the manager works out:
+
+| | |
+| --- | --- |
+| `mode` | Follow demand, stay up, or stay down |
+| `sleepAfter` | How long with no hold before it is stopped |
+| `wakeAhead` | How long before a foreseen turn the manager takes its hold (§5.6). Zero turns foresight off |
+| `wakeDeadline` | How long a wake may take before it is `Failed` |
+
+**Against the other GPU work** is `spec.gpu.exclusive`, phase 4. Loaded,
+this model leaves 1 GB of the T4, and the slices of a time-sliced card
+share its memory. With `exclusive: true` the model and the GPU transcode
+pool take turns on the node the model is placed on: while the model is
+`Waking` or `Ready` the pool's admission dispatches no new GPU encode
+there, and a wake waits for the encodes running there to end, inside its
+deadline. With `false` both run, as today. The rule is written against the
+pool's admission (`app/transcode/controller/pool`, `Next`) when that phase
+is designed; this section fixes only the field and its meaning.
 
 ## 6. The same efficiency
 
@@ -372,33 +439,42 @@ the current model stays, and changing it is one line of a Model.
 
 | Phase | Builds | Proven by |
 | --- | --- | --- |
-| 1 | The kind, the controller, the record. On talos, a Model with `replicas.min: 1` beside llama-swap, **on the image llama-swap runs today** with `llama-server` as its command (the binary is on its path), so the build is the same and only the hosting differs | The same ask timed against both: tokens per second within noise. A wake timed twice: with the weights in the page cache, and after a node restart |
-| 2 | Holds, sleeping, `pkg/inference/hold` in the recommend and import agents, the due pass's hold | On kind with a stub engine: a turn against a sleeping model is published only when it is ready and spends one delivery; a model with a standing hold is never stopped; a model that cannot schedule fails with its reason at the deadline |
+| 1 | The kind, the controller, the record, the Models page; modes `Awake` and `Asleep`. On talos, a Model in `Awake` beside llama-swap, **on the image llama-swap runs today** with `llama-server` as its command (the binary is on its path), so the build is the same and only the hosting differs | The same ask timed against both: tokens per second within noise. A wake timed twice: with the weights in the page cache, and after a node restart |
+| 2 | `Auto`: holds, sleeping, `pkg/inference/hold` in the recommend and import agents, the due pass's hold | On kind with a stub engine: a turn against a sleeping model is published only when it is ready and spends one delivery; a model with a standing hold is never stopped; a model that cannot schedule fails with its reason at the deadline |
 | 3 | The recommender on talos moved to the Model | A week of turns; then llama-swap is removed, on the owner's word |
-| 4 | The gateway; GPU admission with the transcode pools; the comparison of §7 | Each its own note |
+| 4 | `gpu.exclusive` with the transcode pools; the comparison of §7; the gateway if something outside asks | Each its own note |
 
 Failure at any phase leaves `agents.recommend.llm.url` pointing wherever it
 did.
 
-## 9. Calls the owner may want to overturn
+## 9. The owner's rulings, and what is open
 
-1. **The model is a StatefulSet behind the chart's one Service**, so the
-   manager's role does not widen. The other way is a Deployment and a
-   Service per model, with `create` and `patch` on both added to the role.
-2. **The group and kind**: `Model` in `inference.clustarr.io`.
-3. **The gateway is optional and is an agent domain.** If nothing outside
+Ruled, 2026-12-30:
+
+1. **Build it.** "I mostly want to manage the models within clustarr's ui
+   and have deep control over workload scheduling." §11's simpler shapes
+   give neither.
+2. **A StatefulSet behind the chart's one Service** ("Approve
+   statefulset"). The manager's role does not widen.
+3. **`gpt-oss-20b` is not carried over** ("We don't need it - the other
+   model seems better for recommendations").
+4. **Five minutes idle before sleeping, and configurable** ("That's fine,
+   but we can make it configurable in clustarr as well"): `sleepAfter`,
+   with `wakeAhead` and `wakeDeadline` beside it.
+5. **The kind is `Model` in `clustarr.io`** ("Approve - but put it under
+   the clustarr.io group directly").
+
+Open, each a call of mine until overturned:
+
+6. **`mode` in place of `replicas: {min, max}`** (§5.1).
+7. **The gateway is optional and is an agent domain.** If nothing outside
    clustarr asks a model, it is never built.
-4. **`gpt-oss-20b` is not carried over.** It would be a second Model if it
-   is still wanted.
-5. **Five minutes idle before sleeping**, against llama-swap's fifteen.
-6. **The image.** Phase 1 runs llama-swap's image for its `llama-server`,
+8. **The image.** Phase 1 runs llama-swap's image for its `llama-server`,
    so nothing about the engine changes with the hosting. Moving to the
    upstream llama.cpp server image is a later change of one value, proven
    by the same timing.
-7. **Whether to build this at all before ADR-0034.** §11's first shape
-   drops llama-swap with no code. What this design adds over it is the
-   freed 32Gi and slice, the wake ahead of work, and a model clustarr can
-   see.
+9. **`gpu.exclusive` means taking turns with the GPU transcode pool**
+   (§5.9), and is off until phase 4.
 
 ## 10. Not verified
 
@@ -417,6 +493,9 @@ did.
 
 ## 11. Simpler shapes weighed
 
+None was taken: the owner wants models managed in the ui and their
+scheduling in clustarr's hands (§9), and none of these gives either.
+
 **The engine's own sleep.** This build of `llama-server` has
 `--sleep-idle-seconds`: it unloads the model after that long idle and
 loads it on the next request. One Deployment in the chart running §1's
@@ -427,7 +506,7 @@ pod; nothing in clustarr knows whether the model is awake; nothing wakes
 it ahead of work; and the first ask pays the load, as now. It is the
 honest floor: if dropping llama-swap were the whole aim, this is the
 change to make. It is also a fallback the Model leaves open, since the
-flag can go in `spec.args` with `replicas.min: 1`.
+flag can go in `spec.args` with `mode: Awake`.
 
 **The agents' autoscaler.** A chart Deployment of the model at zero,
 labelled for `app/autoscale` and scaled on the recommend consumer's lag.
