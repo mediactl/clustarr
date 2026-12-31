@@ -1217,10 +1217,15 @@ list for each library (`list.Build`) and puts it in
 days) before it forms rows; `clustarr_recommend_list_seconds` times it.
 Who orders a collection is one predicate, `list.Orders`, read by the
 settle and by the turn alike: the list orders a collection that has no
-prompt, in a library whose list was made with a model. A collection with
-a prompt, and every collection of a library with no model, is settled as
-it was before there were lists; so Series and Anime are unchanged until
-their libraries have a model (phase 2b). Where the list orders, the picks
+prompt, in a library whose model has a crowd table (`crowd` in the
+record). A collection with a prompt, and every collection of a library
+with no crowd, is settled as it was before there were lists. As first
+built the rule was "made with a model", and every library trains a model
+of content alone when no ratings were fetched: a cluster with the ratings
+switch off would have traded the language model's picks for the most
+voted titles in every collection with no prompt. So Series and Anime are
+unchanged, `cards` included, until it is ruled that a list with no crowd
+is better than the turn it replaces; §13 asks it. Where the list orders, the picks
 are its head with their score and parts, a seed's panel is the titles
 whose largest because is the seed (a panel is kept at its own threshold,
 6 titles new and 4 standing, filled from titles that are no other seed's
@@ -1334,6 +1339,12 @@ TheTVDB.
     earlier instruction.
 12. **Two places in the first twenty are kept for films newer than the
     dataset** (§5.5). It is a rule against a failure, not for a number.
+13. **Whether a list with no crowd model orders a collection** (Series,
+    Anime, and Movies until ratings are fetched). It does not today: the
+    language model still picks there (§10, phase 2). Such a list is the
+    provider's votes with a little content, dealt over a person's tastes;
+    it is instant and never repeats an ask, and nothing measured says
+    whether people prefer it to the turn's picks.
 
 ## 14. Not verified
 

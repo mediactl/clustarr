@@ -69,6 +69,10 @@ type Record struct {
 	// none; Encoder what made its content table, "" with none.
 	Model   string `json:"model"`
 	Encoder string `json:"encoder"`
+	// Crowd says that model has a table of what the public liked together
+	// (linear.EASE or linear.Walk): without one the join is the provider's
+	// votes and a little content.
+	Crowd bool `json:"crowd,omitempty"`
 	// Config is merge.Options.Digest: the sources and every number of the join.
 	Config string `json:"config"`
 	// Signals is the revision of the person's signals record it was made from.
@@ -213,17 +217,24 @@ func Build(in Input) Record {
 	}
 	if model := lib.Model(); len(model.Tables()) > 0 {
 		r.Model = strconv.FormatInt(model.Built().UnixMilli(), 10)
+		for _, name := range []string{linear.EASE, linear.Walk} {
+			if _, ok := model.Table(name); ok {
+				r.Crowd = true
+			}
+		}
 	}
 	return r
 }
 
 // Orders says l alone orders the collection d's titles (the recommendation
 // engine design, section 7). It does not where d carries a prompt, which the
-// list knows nothing of, nor where l was made with no model, which knows no
-// title to be like another: there the model's turn chooses and orders them,
-// and the rows are formed by likeness (rows.Make). The list task and the turn
-// both ask it.
-func Orders(d recommend.Declared, l Record) bool { return !d.Prompted() && l.Model != "" }
+// list knows nothing of, nor where l's model has no crowd table: that list is
+// the provider's votes and a little content, which would trade picks chosen
+// for a person for the most voted (a library whose ratings were never
+// fetched still trains a model of content alone). There the model's turn
+// chooses and orders them, and the rows are formed by likeness (rows.Make).
+// The list task and the turn both ask it.
+func Orders(d recommend.Declared, l Record) bool { return !d.Prompted() && l.Crowd }
 
 // declares says a candidate matches one of the person's declared likes.
 func declares(p source.Person) bool {

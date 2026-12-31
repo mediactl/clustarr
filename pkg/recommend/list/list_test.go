@@ -250,6 +250,34 @@ func TestNoModel(t *testing.T) {
 	assert.Zero(t, r.History.WithRow)
 }
 
+// A model of content alone (no ratings fetched, or a kind with no dataset) has
+// a version and orders no collection: its list is mostly the most voted.
+func TestOnlyACrowdOrdersACollection(t *testing.T) {
+	full := fixture.Model(60, crowd())
+	content, ok := full.Table(linear.Content)
+	require.True(t, ok)
+	ids, likes := make([]int32, 60), make([]uint32, 60)
+	for i := range ids {
+		ids[i] = full.ID(i)
+	}
+	alone, err := linear.New(fixture.Built, ids, likes, content)
+	require.NoError(t, err)
+
+	plain, prompted := recommend.Declared{}, recommend.Declared{Prompt: "heists"}
+	require.True(t, prompted.Prompted())
+	for name, tc := range map[string]struct {
+		model *linear.Model
+		want  bool
+	}{"crowd": {full, true}, "content alone": {alone, false}, "none": {nil, false}} {
+		t.Run(name, func(t *testing.T) {
+			r := build(t, tc.model, fixture.Films(60), fixture.Record(nil, likes3()...))
+			assert.Equal(t, tc.model != nil, r.Model != "")
+			assert.Equal(t, tc.want, list.Orders(plain, r))
+			assert.False(t, list.Orders(prompted, r))
+		})
+	}
+}
+
 // wide is a library whose entries are as long as they get: seven-digit ids,
 // every part, three becauses.
 func TestTwoHundredEntriesFitUnder64KB(t *testing.T) {
