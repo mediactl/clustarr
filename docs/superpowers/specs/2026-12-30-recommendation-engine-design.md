@@ -1227,6 +1227,24 @@ Series and Anime are the owner's to start later (§13). Not run: any real
 embeddings server, and the kind scenario
 (`test/e2e/recommend_cards_test.go`).
 
+**Phase 3 as built (2026-12-31).** `pkg/recommend/packet` is §8's packet,
+reply and rules, and `harness/packet.go` the ask. The due pass follows a
+settle with one packet's turn, at most one a person in thirty minutes
+(`packet.Floor`); the settles of a floor share the turn at its end. The turn
+carries its settle's time and is handed back each minute while the list is
+older, its last delivery asking about the list that stands. The answer is
+kept beside the list, at `<list key>.answer`, and is applied to the raw list
+whenever the shelves are formed, so moves never add up. It moves a title at
+most 8 places and drops at most 5; within that, the franchise cap and the
+places kept for newer titles hold as in the list. Each reason passes the
+exploring turn's check, and a refused one shows the engine's. A model that is
+down, slow or answers badly changes nothing but the floor. A collection with a
+prompt, or in a library with no crowd table, keeps the exploring turn. An
+error of `pkg/llm` holds the server's status and never its body. A later
+answer replaces the one before whole, so a dropped title can come back. Not
+run: any real model on the packet as shipped, and the kind scenario
+(`test/e2e/recommend_packet_test.go`).
+
 **Phase 2 as built (2026-12-31).** The settle task builds a person's
 list for each library (`list.Build`) and puts it in
 `clustarr-recommend-lists` (a record nobody writes again expires after 30

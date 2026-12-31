@@ -39,6 +39,9 @@ type Entry struct {
 	Evidence int `json:"evidence"`
 	// Support is the public likes of the title, 0 with no row.
 	Support uint32 `json:"support"`
+	// Newer says the title came out after the model's dataset: a reserved
+	// place may be its (Options.ReservedWindow).
+	Newer bool `json:"newer,omitempty"`
 }
 
 // Parts are each source's scaled value and each crowd table's rank, 0 for a
@@ -86,6 +89,7 @@ func (m *Merger) List(in Input, s *Scratch) []Entry {
 			Parts:   Parts{Prior: round(float64(m.lib.PriorValue(i)), valuePlaces)},
 			Because: []Because{},
 			Support: model.Likes(i),
+			Newer:   m.lib.Newer(i),
 		}
 		if in.Fallback == nil {
 			e.Parts.Crowd, e.Parts.Content = round(float64(s.crowd[i]), valuePlaces), round(float64(s.content[i]), valuePlaces)

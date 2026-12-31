@@ -40,6 +40,7 @@ import (
 	"github.com/mediactl/clustarr/pkg/recommend"
 	"github.com/mediactl/clustarr/pkg/recommend/list"
 	"github.com/mediactl/clustarr/pkg/recommend/memory"
+	"github.com/mediactl/clustarr/pkg/recommend/packet"
 	"github.com/mediactl/clustarr/pkg/recommend/profile"
 	"github.com/mediactl/clustarr/pkg/recommend/prompt"
 	"github.com/mediactl/clustarr/pkg/recommend/signals"
@@ -100,6 +101,9 @@ type Harness struct {
 	// orders the shelf (list.Orders), it alone orders their Top picks
 	// (readList). Nil is no lists.
 	Lists events.KV
+	// Form forms the rows of cols again after the packet's answer (packet.go):
+	// the list task's forming. Nil leaves it to the next settle.
+	Form func(ctx context.Context, account int64, cols []recommend.Declared) error
 	// Context is the model's context in tokens (32768 when zero).
 	Context int
 	Clock   func() time.Time
@@ -131,6 +135,9 @@ func (h *Harness) model(d recommend.Declared) (Model, string) {
 // stands and is an error, so the task is tried again; on the last delivery
 // (last) it is topped up as §9 says and the turn is done.
 func (h *Harness) Run(ctx context.Context, turn recommend.Turn, last bool) (err error) {
+	if turn.Packet {
+		return h.runPacket(ctx, turn, last)
+	}
 	ctx, span := tracing.Start(logging.Subsystem(ctx, "recommend.agent"), "recommend.harness.Run")
 	began := h.now()
 	// made counts the shelves the turn stored; stood says one of them was
@@ -165,6 +172,7 @@ func (h *Harness) Run(ctx context.Context, turn recommend.Turn, last bool) (err 
 		return fmt.Errorf("recommend: the taste of %d: %w", turn.Account, err)
 	}
 	var errs []error
+	asked := map[string]bool{}
 	for _, d := range turn.Collections {
 		if !slices.Contains(d.Accounts, turn.Account) {
 			continue
@@ -180,7 +188,14 @@ func (h *Harness) Run(ctx context.Context, turn recommend.Turn, last bool) (err 
 		}
 		c.thin = Thin(p)
 		thin = thin || c.thin
-		if err := c.run(ctx); err != nil {
+		err = c.run(ctx)
+		// Where the person's list orders the shelf, the model's say in its
+		// Top picks and panels is the packet's.
+		if c.listed != nil && !c.thin && !asked[libraryOf(d)] {
+			asked[libraryOf(d)] = true
+			err = errors.Join(err, h.askPacket(ctx, p, c.listed, ofLibrary(turn, d), false))
+		}
+		if err != nil {
 			if ctx.Err() != nil {
 				return ctx.Err()
 			}
@@ -215,6 +230,9 @@ type Case struct {
 	// claim the Top picks the list task wrote from it.
 	listed *list.Record
 	claim  []recommend.Pick
+	// answer is the model's standing answer for the list, which the rows cut
+	// from it are formed under.
+	answer map[string]packet.Change
 	// feedback is what became of earlier picks, for the model.
 	feedback string
 	// others are the titles the other people of a shared shelf touched.
@@ -343,6 +361,12 @@ func (c *Case) run(ctx context.Context) error {
 	var errs []error
 	asked := 0
 	for _, ask := range Asks {
+		// A shelf the list orders is not explored for: its Top picks and
+		// panels are the list's and the packet's. Up next's order and
+		// Something different stay the model's own asks.
+		if c.listed != nil && ask.Name == media.AskTop {
+			continue
+		}
 		if !ask.When(c) {
 			continue
 		}

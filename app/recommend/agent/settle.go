@@ -35,6 +35,7 @@ import (
 	"github.com/mediactl/clustarr/pkg/recommend"
 	"github.com/mediactl/clustarr/pkg/recommend/list"
 	"github.com/mediactl/clustarr/pkg/recommend/memory"
+	"github.com/mediactl/clustarr/pkg/recommend/packet"
 	"github.com/mediactl/clustarr/pkg/recommend/profile"
 	"github.com/mediactl/clustarr/pkg/recommend/rows"
 	"github.com/mediactl/clustarr/pkg/recommend/serve"
@@ -53,8 +54,9 @@ var _ Profiles = (*profile.Loader)(nil)
 // handler of events.ConsumerRecommendSettle. For each library a person's
 // collections are of it builds their list and writes it to
 // clustarr-recommend-lists, then forms each collection's Top picks and rows
-// from it. It asks no model. It alone orders a collection's Picks.Picks; the
-// model's turn adds reasons to them (pkg/recommend/harness).
+// from it, the model's standing answer applied to the list's head first. It
+// asks no model, and it alone orders a collection's Picks.Picks. The packet's
+// turn (pkg/recommend/harness) calls it again once the model has answered.
 //
 // A collection the list does not order (list.Orders: one with a prompt, or one
 // of a library whose list was made with no model) is the turn's: its Top picks
@@ -86,7 +88,11 @@ type Settler struct {
 	Wants   wants.Store
 	Leads   Leads
 
-	mu sync.Mutex
+	// settling lets one settle run at a time: the settle consumer's, or the one
+	// the packet's turn makes after an answer, so that an older read of a
+	// person never writes over a newer one.
+	settling sync.Mutex
+	mu       sync.Mutex
 	// libraries are the last source.Library built of each library.
 	libraries map[libraryKey]cachedLibrary
 }
@@ -142,6 +148,8 @@ func (s *Settler) Settle(ctx context.Context, task recommend.Settle) error {
 	if len(want) == 0 && !s.keepsWants() {
 		return nil
 	}
+	s.settling.Lock()
+	defer s.settling.Unlock()
 	now := s.Clock.Now().UTC()
 	// Read before the taste is, so that the list never says it saw more than
 	// it did.
@@ -197,12 +205,19 @@ func (s *Settler) Settle(ctx context.Context, task recommend.Settle) error {
 			}
 			continue
 		}
-		top := mem.Rows[d.UID]["top"]
+		answer, _, err := packet.Read(ctx, s.Lists, task.Account, d.Section)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("%s/%s: %w", d.Namespace, d.Name, err))
+			continue
+		}
+		// What the model ordered of Up next stays as it ordered it; the
+		// panels are the list's.
+		kept := map[string][]memory.Pick{rows.NextKey: mem.Rows[d.UID][rows.NextKey]}
 		st := settled{uid: d.UID, source: rec.Source}
-		_, err := recommend.UpdatePicks(ctx, s.Picks, d.UID, func(p *recommend.Picks) error {
+		_, err = recommend.UpdatePicks(ctx, s.Picks, d.UID, func(p *recommend.Picks) error {
 			in := rows.Input{
 				Taste: prof, Declared: d, Managed: true, Was: rows.StandingOf(mem.Rows[d.UID]),
-				Passed: mem.IsPassed, Now: now,
+				Passed: mem.IsPassed, Answer: answer.Titles, Now: now,
 			}
 			record := prof.Record()
 			view := serve.View{Signals: &record, Title: prof.Title, Passed: mem.IsPassed}
@@ -219,12 +234,11 @@ func (s *Settler) Settle(ctx context.Context, task recommend.Settle) error {
 				}
 			}
 			if !st.stood {
-				explained(prof, in.Top, top)
 				p.BuiltAt = now
 			}
 			st.res = rows.FromList(in, rec)
 			// What the model ordered of a row stays as it ordered it.
-			st.res.Rows, st.modelled = rows.Order(st.res.Rows, mem.Rows[d.UID])
+			st.res.Rows, st.modelled = rows.Order(st.res.Rows, kept)
 			formed := len(st.res.Rows)
 			st.res.Rows = rows.Keep(st.res, p.Rows, in.Top, d.Rows, shows)
 			if kept := len(st.res.Rows) - formed; kept > 0 {
@@ -328,39 +342,9 @@ func (s *Settler) besideTurn(ctx context.Context, prof *profile.Profile, mem mem
 	return st, true, nil
 }
 
-// modelsReason says whether a memory pick's reason is the model's: one a turn
-// chose or marked, or one written before any list was.
-func modelsReason(p memory.Pick) bool {
-	return p.Reason != "" && (p.Source == "" || p.Source == rows.SourceTurn || slices.Contains(p.Basis, rows.ModelBasis))
-}
-
-// explained puts the model's reasons, as the memory holds them, back on the
-// list's Top picks.
-func explained(taste recommend.Taste, picks []recommend.Pick, kept []memory.Pick) {
-	by := map[string]memory.Pick{}
-	for _, k := range kept {
-		if modelsReason(k) {
-			by[k.ID] = k
-		}
-	}
-	for i := range picks {
-		k, ok := by[recommend.TitleID(picks[i].Kind, picks[i].TmdbID)]
-		if !ok {
-			continue
-		}
-		picks[i].Reason = k.Reason
-		for _, b := range k.Basis {
-			if _, _, ok := recommend.ParseTitleID(b); ok {
-				if t, ok := taste.Title(b); ok {
-					picks[i].Because = append(picks[i].Because, t.Title)
-				}
-			}
-		}
-	}
-}
-
 // keepTop keeps in the memory's Top picks what st wrote, a title already there
-// keeping when it came, its basis and a reason the model gave. A title the
+// keeping when it came and its basis. A reason is the one now on the pick: the
+// model's standing answer replaces the one before it whole. A title the
 // person has since watched stays behind them: the next turn reads what became
 // of its picks there, counts it and takes it off (pkg/recommend/harness).
 func keepTop(r *memory.Record, st settled, touched func(id string) bool, now time.Time) {
@@ -373,17 +357,14 @@ func keepTop(r *memory.Record, st settled, touched func(id string) bool, now tim
 	for _, p := range st.top {
 		id := recommend.TitleID(p.Kind, p.TmdbID)
 		k := memory.Pick{ID: id, Reason: p.Reason, AddedAt: now, Source: st.source}
+		if p.Source == rows.SourceTurn {
+			k.Source = rows.SourceTurn
+		}
 		if old, ok := was[id]; ok {
 			if !old.AddedAt.IsZero() {
 				k.AddedAt = old.AddedAt
 			}
-			k.Basis = old.Basis
-			if modelsReason(old) {
-				k.Reason = old.Reason
-				if !slices.Contains(k.Basis, rows.ModelBasis) {
-					k.Basis = append(slices.Clone(k.Basis), rows.ModelBasis)
-				}
-			}
+			k.Basis = slices.DeleteFunc(slices.Clone(old.Basis), func(b string) bool { return b == rows.ModelBasis })
 		}
 		on[id] = true
 		next = append(next, k)

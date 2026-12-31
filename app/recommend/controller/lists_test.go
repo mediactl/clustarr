@@ -34,6 +34,7 @@ import (
 	"github.com/mediactl/clustarr/pkg/events"
 	"github.com/mediactl/clustarr/pkg/recommend"
 	"github.com/mediactl/clustarr/pkg/recommend/list"
+	"github.com/mediactl/clustarr/pkg/recommend/packet"
 	"github.com/mediactl/clustarr/pkg/recommend/signals"
 	"github.com/mediactl/clustarr/pkg/recommend/train"
 )
@@ -323,4 +324,80 @@ func TestATitleTheCatalogCannotDescribeStaysAMember(t *testing.T) {
 	}
 	require.NoError(t, k.keeper.Once(t.Context()))
 	assert.Len(t, k.members(t, "top"), 4)
+}
+
+// TestASettleIsFollowedByThePacketsTurn holds that the manager, which alone
+// dispatches a task, asks for the packet's turn once after each settle, and
+// for a prompted collection never.
+func TestASettleIsFollowedByThePacketsTurn(t *testing.T) {
+	r := listedNew(t)
+	require.NoError(t, r.client.Create(t.Context(), recommended("asked", "u-asked", "slow films")))
+	require.NoError(t, r.feed.Once(t.Context()))
+	packets := func() []recommend.Turn {
+		var out []recommend.Turn
+		for _, turn := range r.bus.turns(t) {
+			if turn.Packet {
+				out = append(out, turn)
+			}
+		}
+		return out
+	}
+	r.settled(t)
+	first := packets()
+	require.NotEmpty(t, first)
+	for _, turn := range first {
+		assert.Equal(t, owner, turn.Account)
+		require.Len(t, turn.Collections, 1)
+		assert.Equal(t, "u-top", turn.Collections[0].UID)
+	}
+	r.settled(t)
+	assert.Len(t, packets(), len(first), "no settle, no packet")
+
+	r.clock.Advance(controller.StampSettleEvery)
+	r.model(t, r.clock.Now())
+	assert.Equal(t, 1, r.settled(t))
+	assert.Len(t, packets(), len(first)+1)
+}
+
+// TestSettlesAMinuteApartAskForOnePacketTurnAFloor: a waiting packet turn
+// holds a place on the turns' consumer, so the settles of a floor are
+// followed by one turn, and the last of them still is.
+func TestSettlesAMinuteApartAskForOnePacketTurnAFloor(t *testing.T) {
+	r := listedNew(t)
+	require.NoError(t, r.feed.Once(t.Context()))
+	var sent []time.Time // when each packet turn was published
+	var turns []recommend.Turn
+	pass := func() {
+		require.NoError(t, r.due.Once(t.Context()))
+		var all []recommend.Turn
+		for _, turn := range r.bus.turns(t) {
+			if turn.Packet {
+				all = append(all, turn)
+			}
+		}
+		for range len(all) - len(turns) {
+			sent = append(sent, r.clock.Now())
+		}
+		turns = all
+	}
+	var last time.Time
+	for i := range 45 {
+		last = r.clock.Now()
+		r.watch(t, guidArrival, at(i))
+		r.written(t)
+		r.clock.Advance(30 * time.Second)
+		pass()
+		r.clock.Advance(30 * time.Second)
+	}
+	require.Len(t, sent, 2, "45 settles over 45 minutes")
+	assert.GreaterOrEqual(t, sent[1].Sub(sent[0]), packet.Floor)
+	for range 40 {
+		r.clock.Advance(time.Minute)
+		pass()
+	}
+	require.GreaterOrEqual(t, len(sent), 3, "the settles after the second turn are followed too")
+	assert.False(t, turns[len(turns)-1].Settled.Before(last), "the last settle gets its turn")
+	for i := 1; i < len(sent); i++ {
+		assert.GreaterOrEqual(t, sent[i].Sub(sent[i-1]), packet.Floor)
+	}
 }

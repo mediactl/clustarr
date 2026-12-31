@@ -22,6 +22,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -161,4 +162,39 @@ func TestAnswerMessageCarriesTheCalls(t *testing.T) {
 	assert.Equal(t, llm.RoleAssistant, m.Role)
 	assert.Equal(t, "c", m.Content)
 	require.Len(t, m.ToolCalls, 1)
+}
+
+// strict refuses a request that holds chat_template_kwargs, or every request
+// when always, with a body that quotes what it was sent.
+func strict(t *testing.T, always bool) (*llm.Client, *int) {
+	t.Helper()
+	asked := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asked++
+		body, _ := io.ReadAll(r.Body)
+		if always || strings.Contains(string(body), "chat_template_kwargs") {
+			http.Error(w, "unrecognized argument in "+string(body), http.StatusBadRequest)
+			return
+		}
+		_, _ = io.WriteString(w, `{"choices":[{"finish_reason":"stop","message":{"content":"hi"}}]}`)
+	}))
+	t.Cleanup(srv.Close)
+	return &llm.Client{BaseURL: srv.URL, Model: "m"}, &asked
+}
+
+func TestAServerThatRefusesTheThinkingSwitchIsAskedAgainWithout(t *testing.T) {
+	ask := llm.Chat{Messages: []llm.ChatMessage{{Role: llm.RoleUser, Content: "born 1980"}}, NoThinking: true}
+
+	c, asked := strict(t, false)
+	a, err := c.Chat(t.Context(), ask)
+	require.NoError(t, err)
+	assert.Equal(t, "hi", a.Content)
+	assert.Equal(t, 2, *asked)
+
+	c, asked = strict(t, true)
+	_, err = c.Chat(t.Context(), ask)
+	require.ErrorIs(t, err, llm.ErrRefused)
+	assert.Equal(t, 2, *asked)
+	assert.Contains(t, err.Error(), "400")
+	assert.NotContains(t, err.Error(), "born 1980", "a refusal's body may quote a person: it is in no error")
 }

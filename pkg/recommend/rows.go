@@ -20,6 +20,7 @@ package recommend
 import (
 	"strconv"
 	"strings"
+	"time"
 )
 
 // RowKind is which of a person's rows a row is (the recommender design,
@@ -144,6 +145,13 @@ type Turn struct {
 	// Reasons are what made the person due, oldest first, each a line for
 	// the journal: "finished m603", "rated s1396 8", "weekly".
 	Reasons []string `json:"reasons,omitempty"`
+	// Packet makes the turn the packet ask alone (the recommendation engine
+	// design, section 8), for the collections a person's lists may order: the
+	// manager's due pass publishes it after a settle.
+	Packet bool `json:"packet,omitempty"`
+	// Settled is when the settle a packet's turn follows went out: the turn
+	// waits for a list no older.
+	Settled time.Time `json:"settled,omitzero"`
 }
 
 // Settle is one person's pools, Up next and panels formed again with no

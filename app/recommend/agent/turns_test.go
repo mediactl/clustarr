@@ -148,6 +148,12 @@ func (r *turnRig) served(t *testing.T) {
 		p, ok := r.read(rt.Declared(1, 2).UID)
 		return ok && len(p.Picks) == 2
 	}, 5*time.Second, 10*time.Millisecond)
+	// The picks are written before the message is acknowledged: an hour
+	// passed to the bus before that is the good turn redelivered.
+	require.Eventually(t, func() bool {
+		s, err := r.bus.ConsumerState(context.Background(), events.StreamWorkCatalog, events.ConsumerRecommend)
+		return err == nil && s.Lag() == 0
+	}, 5*time.Second, 5*time.Millisecond)
 	r.clock.Advance(time.Hour)
 	time.Sleep(50 * time.Millisecond)
 	r.model.mu.Lock()

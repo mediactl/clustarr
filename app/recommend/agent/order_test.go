@@ -18,8 +18,6 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 package agent_test
 
 import (
-	"context"
-	"encoding/json"
 	"slices"
 	"testing"
 	"time"
@@ -31,7 +29,6 @@ import (
 	"github.com/mediactl/clustarr/app/recommend/agent"
 	"github.com/mediactl/clustarr/pkg/events"
 	"github.com/mediactl/clustarr/pkg/events/membus"
-	"github.com/mediactl/clustarr/pkg/llm"
 	"github.com/mediactl/clustarr/pkg/recommend"
 	"github.com/mediactl/clustarr/pkg/recommend/harness"
 	"github.com/mediactl/clustarr/pkg/recommend/rows"
@@ -137,51 +134,6 @@ func TestAThinFormingEmptiesNoShelfAndNoRow(t *testing.T) {
 	turned, _ := r.read(t, "uid-top")
 	assert.Equal(t, rowKeys(after.Rows), rowKeys(turned.Rows))
 	assert.Equal(t, pickIDs(after.Picks), pickIDs(turned.Picks))
-}
-
-// passing is answers that also passes over.
-type passing struct {
-	answers
-	passed []string
-}
-
-func (m passing) Chat(ctx context.Context, req llm.Chat) (llm.Answer, error) {
-	ans, err := m.answers.Chat(ctx, req)
-	if err != nil || ans.Content == "" {
-		return ans, err
-	}
-	var doc map[string]any
-	if err := json.Unmarshal([]byte(ans.Content), &doc); err != nil {
-		return ans, err
-	}
-	var passed []map[string]any
-	for _, id := range m.passed {
-		passed = append(passed, map[string]any{"id": id, "why": "not for them"})
-	}
-	doc["passed"] = passed
-	b, err := json.Marshal(doc)
-	return llm.Answer{Content: string(b)}, err
-}
-
-func TestATitleTheTurnPassedOverLeavesAShelfTheListOrders(t *testing.T) {
-	r := settleNew(t, true, rt.Loved()...)
-	task := settleTask(1, rt.Account)
-	require.NoError(t, r.settler.Settle(t.Context(), task))
-	before, _ := r.read(t, "uid-top")
-	ids := pickIDs(before.Picks)
-	require.Greater(t, len(ids), 5)
-	out := ids[2]
-
-	r.turn(t, passing{answers: answers{[]string{ids[0]}}, passed: []string{out}}, task)
-	after, _ := r.read(t, "uid-top")
-	want := slices.DeleteFunc(slices.Clone(ids), func(id string) bool { return id == out })
-	assert.Equal(t, want, pickIDs(after.Picks), "taken off, and nothing else moved")
-	for i, p := range after.Picks {
-		assert.Equal(t, i+1, p.Rank)
-	}
-	require.NoError(t, r.settler.Settle(t.Context(), task))
-	again, _ := r.read(t, "uid-top")
-	assert.NotContains(t, pickIDs(again.Picks), out)
 }
 
 func TestATurnOfAShelfTheListHasNotCutWritesNoEmptyAnswer(t *testing.T) {

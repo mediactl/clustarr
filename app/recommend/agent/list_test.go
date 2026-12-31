@@ -350,57 +350,6 @@ func (m answers) Chat(_ context.Context, req llm.Chat) (llm.Answer, error) {
 	return llm.Answer{Content: string(b)}, nil
 }
 
-func TestATurnsAnswerAfterAListAddsReasonsAndOrdersNothing(t *testing.T) {
-	r := settleNew(t, true, rt.Loved()...)
-	task := settleTask(1, rt.Account)
-	require.NoError(t, r.settler.Settle(t.Context(), task))
-	before, _ := r.read(t, "uid-top")
-	require.Greater(t, len(before.Picks), 3)
-
-	// The model names two of the list's picks, last first, and titles that
-	// are not on the shelf.
-	ids := pickIDs(before.Picks)
-	named := []string{ids[len(ids)-1], ids[2]}
-	want := slices.Clone(named)
-	for i := range 26 {
-		if id := rt.ID("scifi", i); !slices.Contains(ids, id) {
-			want = append(want, id)
-		}
-	}
-	h := &harness.Harness{
-		Model: answers{want}, ModelName: "qwen", Profiles: r.settler.Profiles, Memory: r.memory,
-		Signals: r.settler.Signals, Picks: r.picks, Lists: r.settler.Lists, Clock: r.settler.Clock.Now,
-	}
-	require.NoError(t, h.Run(t.Context(), recommend.Turn{Account: rt.Account, Kind: recommend.TurnRebuild, Collections: task.Collections}, false))
-
-	after, _ := r.read(t, "uid-top")
-	assert.Equal(t, ids, pickIDs(after.Picks), "nothing moved, came or went")
-	assert.Equal(t, "qwen", after.Model)
-	for _, p := range after.Picks {
-		if slices.Contains(named, recommend.TitleID(p.Kind, p.TmdbID)) {
-			assert.Equal(t, "A patient one.", p.Reason)
-		} else {
-			assert.NotEqual(t, "A patient one.", p.Reason)
-		}
-	}
-	mem, _, err := r.memory.Read(t.Context(), rt.Account)
-	require.NoError(t, err)
-	var kept []string
-	for _, p := range mem.Rows["uid-top"]["top"] {
-		kept = append(kept, p.ID)
-	}
-	assert.Equal(t, ids, kept)
-
-	// And the next list keeps what the model said.
-	require.NoError(t, r.settler.Settle(t.Context(), task))
-	again, _ := r.read(t, "uid-top")
-	for _, p := range again.Picks {
-		if slices.Contains(named, recommend.TitleID(p.Kind, p.TmdbID)) {
-			assert.Equal(t, "A patient one.", p.Reason)
-		}
-	}
-}
-
 // TestSettlesRunWhileTheModelIsSwapped is for -race: the list task reads the
 // holder while a training's object swaps it, and builds the library again.
 func TestSettlesRunWhileTheModelIsSwapped(t *testing.T) {
@@ -575,7 +524,7 @@ func TestACollectionWithAPromptKeepsTheTurnsPicksBesideOneThatTakesTheList(t *te
 	assert.Equal(t, pickIDs(listed.Picks), pickIDs(plain.Picks), "in list order")
 	assertInListOrder(t, rec, pickIDs(plain.Picks))
 	require.NotNil(t, plain.Picks[0].Parts)
-	assert.Equal(t, "A patient one.", plain.Picks[0].Reason, "with the turn's reasons attached")
+	assert.Contains(t, plain.Picks[0].Reason, "Like ", "with a reason from because, the turn asking no shelf of a list's")
 
 	got, _ := r.read(t, "uid-asked")
 	assert.Equal(t, pickIDs(answered.Picks), pickIDs(got.Picks), "the settle leaves the turn's picks")

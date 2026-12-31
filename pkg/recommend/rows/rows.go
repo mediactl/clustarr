@@ -32,6 +32,7 @@ import (
 	"time"
 
 	"github.com/mediactl/clustarr/pkg/recommend"
+	"github.com/mediactl/clustarr/pkg/recommend/packet"
 )
 
 // The numbers of §5.6 and §5.7 are calls the owner may overturn: named, not
@@ -114,6 +115,10 @@ type Input struct {
 	// Passed says a title is on the person's passed-over list; nil for
 	// none.
 	Passed func(id string) bool
+	// Answer is what the model's standing answer says of the titles of the
+	// person's list (packet.Answer.Titles), applied to the list's head before
+	// TopFromList and FromList read it; nil for none.
+	Answer map[string]packet.Change
 	Now    time.Time
 }
 

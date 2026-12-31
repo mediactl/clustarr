@@ -190,7 +190,10 @@ func (c *Client) post(ctx context.Context, body map[string]any) (*completion, er
 	case resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode >= 500:
 		return nil, fmt.Errorf("%w: status %d", ErrUnavailable, resp.StatusCode)
 	case resp.StatusCode >= 400:
-		return nil, fmt.Errorf("%w: status %d: %s", ErrRefused, resp.StatusCode, snippet(raw))
+		// Never the body: a server's refusal may quote the request, which
+		// holds what a person declared of themselves, and this error is
+		// logged and put on spans.
+		return nil, fmt.Errorf("%w: status %d", ErrRefused, resp.StatusCode)
 	}
 	var cmp completion
 	if err := json.Unmarshal(raw, &cmp); err != nil {
@@ -200,13 +203,4 @@ func (c *Client) post(ctx context.Context, body map[string]any) (*completion, er
 		return nil, fmt.Errorf("%w: no choices", ErrBadAnswer)
 	}
 	return &cmp, nil
-}
-
-// snippet is the start of a refusal's body, for the error.
-func snippet(b []byte) string {
-	s := strings.TrimSpace(string(b))
-	if len(s) > 200 {
-		s = s[:200] + "..."
-	}
-	return s
 }

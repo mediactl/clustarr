@@ -103,7 +103,7 @@ func (c *Case) topClaim() []recommend.Pick {
 func (c *Case) formRows() (rows.Result, []recommend.Row, rows.Modelled) {
 	in := rows.Input{
 		Taste: c.p, Declared: c.d, Top: c.topClaim(), Managed: c.p.Record().Managed,
-		Was: rows.StandingOf(c.mem.Rows[c.d.UID]), Passed: c.mem.IsPassed, Now: c.now,
+		Was: rows.StandingOf(c.mem.Rows[c.d.UID]), Passed: c.mem.IsPassed, Answer: c.answer, Now: c.now,
 	}
 	var res rows.Result
 	if c.listed != nil {
@@ -112,7 +112,12 @@ func (c *Case) formRows() (rows.Result, []recommend.Row, rows.Modelled) {
 		res = rows.Make(in)
 		res.Source = rows.SourceTurn
 	}
-	formed, modelled := rows.Order(res.Rows, c.mem.Rows[c.d.UID])
+	kept := c.mem.Rows[c.d.UID]
+	if c.listed != nil {
+		// Of a list's rows only Up next is the model's to order.
+		kept = map[string][]memory.Pick{rows.NextKey: kept[rows.NextKey]}
+	}
+	formed, modelled := rows.Order(res.Rows, kept)
 	return res, formed, modelled
 }
 
@@ -144,6 +149,8 @@ func (c *Case) plan() *nearPlan {
 			continue
 		}
 		switch {
+		case c.listed != nil && row.Kind != recommend.RowNext:
+			// The panels of a shelf the list orders are the list's.
 		case c.turn.Kind == recommend.TurnRebuild, len(touched) == 0, row.Kind == recommend.RowNext:
 			p.asked[row.Key] = true
 		case row.Seed != "" && slices.Contains(touched, row.Seed), c.poolHolds(row.Pool, touched):

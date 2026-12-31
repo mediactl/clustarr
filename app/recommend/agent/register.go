@@ -34,6 +34,7 @@ import (
 	"github.com/mediactl/clustarr/pkg/llm"
 	"github.com/mediactl/clustarr/pkg/mcp/media"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
+	"github.com/mediactl/clustarr/pkg/recommend"
 	"github.com/mediactl/clustarr/pkg/recommend/content/embed"
 	"github.com/mediactl/clustarr/pkg/recommend/harness"
 	"github.com/mediactl/clustarr/pkg/recommend/memory"
@@ -148,6 +149,10 @@ func Register(_ context.Context, mgr ctrl.Manager, bus events.Bus, o Options) (c
 		Wants:    wants.Store{KV: bus.KV(events.BucketRecommendWants)},
 		Catalog:  loader,
 		Leads:    gateway,
+	}
+
+	h.Form = func(ctx context.Context, account int64, cols []recommend.Declared) error {
+		return settler.Settle(ctx, recommend.Settle{Account: account, Collections: cols})
 	}
 
 	engine := &Engine{

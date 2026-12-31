@@ -201,14 +201,6 @@ func (c *Case) verifyTop(id string, allowed, seen map[string]bool) (recommend.Ti
 // person no tool showed this turn for that title (§7.3 step 4). A person
 // is known by the catalog's directors and cast; the pick stays.
 func (c *Case) cleanReason(id, reason string) string {
-	words := strings.Fields(reason)
-	if len(words) > MaxReasonWords {
-		words = words[:MaxReasonWords]
-	}
-	reason = strings.Join(words, " ")
-	if reason == "" {
-		return ""
-	}
 	shownPeople := map[string]bool{}
 	if c.shown.WasRead(id) {
 		if t, ok := c.p.Title(id); ok {
@@ -216,6 +208,21 @@ func (c *Case) cleanReason(id, reason string) string {
 				shownPeople[strings.ToLower(n)] = true
 			}
 		}
+	}
+	return c.checkReason(id, reason, shownPeople, nil)
+}
+
+// checkReason is cleanReason with what was shown given: shownPeople, lower
+// cased, and shownTitles, names a reason may say besides those of titles the
+// person has signals for.
+func (c *Case) checkReason(id, reason string, shownPeople map[string]bool, shownTitles []string) string {
+	words := strings.Fields(reason)
+	if len(words) > MaxReasonWords {
+		words = words[:MaxReasonWords]
+	}
+	reason = strings.Join(words, " ")
+	if reason == "" {
+		return ""
 	}
 	lower := strings.ToLower(reason)
 	for _, t := range c.p.Titles(c.d.Section, c.d.Kind) {
@@ -236,7 +243,7 @@ func (c *Case) cleanReason(id, reason string) string {
 		franchise = t.Franchise
 	}
 	for _, n := range c.unknownTitles() {
-		if n.id == id || (franchise != "" && n.franchise == franchise) {
+		if n.id == id || (franchise != "" && n.franchise == franchise) || slices.Contains(shownTitles, n.name) {
 			continue
 		}
 		if namesWhole(reason, n.name) {

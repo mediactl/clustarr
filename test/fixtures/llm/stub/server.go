@@ -202,6 +202,9 @@ func (s *server) chat(w http.ResponseWriter, r *http.Request) {
 	case req.ResponseFormat.JSONSchema.Schema != nil:
 		e.Case = CaseCommit
 		e.Content = commitDocument(req.ResponseFormat.JSONSchema.Name, req.ResponseFormat.JSONSchema.Schema)
+		if req.ResponseFormat.JSONSchema.Name == packetSchema && req.Model == BrokenModel {
+			e.Content = "not the JSON asked for"
+		}
 		msg["content"] = e.Content
 		answerLen = len(e.Content)
 	case len(req.Tools) > 0 && choice != "none" && !hasToolResult:
@@ -333,6 +336,8 @@ func minimal(s map[string]any) any {
 func commitDocument(name string, schema map[string]any) string {
 	var doc any
 	switch name {
+	case packetSchema:
+		doc = packetDocument()
 	case "shelf_top":
 		doc = topDocument(schema)
 	case "shelf_near":
@@ -345,6 +350,23 @@ func commitDocument(name string, schema map[string]any) string {
 		return "{}"
 	}
 	return string(b)
+}
+
+// The recommendation engine's packet ask (pkg/recommend/packet). BrokenModel,
+// named by a collection, answers it with no JSON at all.
+const (
+	packetSchema = "recommend_packet"
+	BrokenModel  = "e2e-broken"
+)
+
+// packetDocument is the fixed reply to a packet: one title up two steps, one
+// dropped, and one the packet does not hold.
+func packetDocument() map[string]any {
+	return map[string]any{"moves": []any{
+		map[string]any{"n": 12, "nudge": "up2", "reason": reason},
+		map[string]any{"n": 2, "nudge": "drop", "why": "wrong_mood", "reason": ""},
+		map[string]any{"n": 99, "nudge": "up2", "reason": reason},
+	}}
 }
 
 // dig walks a schema by keys; nil when a step is missing.

@@ -37,6 +37,7 @@ import (
 	"github.com/mediactl/clustarr/pkg/obs/tracing"
 	"github.com/mediactl/clustarr/pkg/recommend"
 	"github.com/mediactl/clustarr/pkg/recommend/list"
+	"github.com/mediactl/clustarr/pkg/recommend/packet"
 	"github.com/mediactl/clustarr/pkg/recommend/profile"
 	"github.com/mediactl/clustarr/pkg/recommend/signals"
 	"github.com/mediactl/clustarr/pkg/version"
@@ -170,6 +171,10 @@ type dueRecord struct {
 	// settled them.
 	Listed    string    `json:"listed,omitempty"`
 	StampedAt time.Time `json:"stampedAt,omitzero"`
+	// Settled is when the last settle that no packet's turn has followed went
+	// out; Packeted when the last such turn did.
+	Settled  time.Time `json:"settled,omitzero"`
+	Packeted time.Time `json:"packeted,omitzero"`
 }
 
 func (r *dueRecord) pending() bool { return !r.First.IsZero() }
@@ -226,6 +231,8 @@ func (d *Due) Note(ctx context.Context, account int64, evs []signals.Event) {
 // task. It needs no model; one that is not published is logged and the
 // next cause publishes another. It reports whether it went out.
 func (d *Due) settle(ctx context.Context, account int64, cols []recommend.Declared, at time.Time) bool {
+	// Before the publish: the list the settle writes is no older than this.
+	began := d.now().UTC()
 	id := "recommend-settle:" + strconv.FormatInt(account, 10) + ":" + strconv.FormatInt(at.UnixNano(), 10)
 	if err := d.publish(ctx, events.WorkRecommendSettleSubject(strconv.FormatInt(account, 10)), "catalog.RecommendSettleTask", id,
 		schema.RecommendSettleTask{Account: account, Collections: cols}); err != nil {
@@ -233,7 +240,54 @@ func (d *Due) settle(ctx context.Context, account int64, cols []recommend.Declar
 		return false
 	}
 	metrics.RecommendDueTotal.WithLabelValues("settle").Inc()
+	if d.Written != nil && len(listable(cols)) > 0 {
+		if err := d.update(ctx, account, func(r *dueRecord) { r.Settled = began }); err != nil {
+			logging.FromContext(ctx).WarnContext(ctx, "recommend: a packet's turn was not marked due", "account", account, "err", err)
+		}
+	}
 	return true
+}
+
+// listable are the collections a person's list may order: one person's, with
+// no prompt. Whether their library has a model is the agent's to see.
+func listable(cols []recommend.Declared) []recommend.Declared {
+	var out []recommend.Declared
+	for _, c := range cols {
+		if len(c.Accounts) == 1 && !c.Prompted() {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+// packet publishes the packet's turn (the recommendation engine design,
+// section 8) that follows the settle at settled. It is published at most once
+// a person in packet.Floor, since one that waits holds a place on the turns'
+// consumer: the settles of a floor are followed by one turn, once it ends. The
+// agent waits for the list of the settle and asks the model only where the
+// list's packet is not the one last answered.
+func (d *Due) packet(ctx context.Context, account int64, cols []recommend.Declared, settled time.Time) error {
+	var published time.Time
+	if cols = listable(cols); len(cols) > 0 {
+		published = d.now()
+		subject := events.WorkRecommendTurnSubject(strconv.FormatInt(account, 10))
+		id := "recommend-packet:" + strconv.FormatInt(account, 10) + ":" + strconv.FormatInt(settled.UnixNano(), 10)
+		if err := d.publish(ctx, subject, "catalog.RecommendTurnTask", id, schema.RecommendTurnTask{
+			Account: account, Kind: recommend.TurnUpdate, Packet: true, Settled: settled, Collections: cols,
+		}); err != nil {
+			return err
+		}
+		metrics.RecommendDueTotal.WithLabelValues("packet").Inc()
+	}
+	return d.update(ctx, account, func(r *dueRecord) {
+		if !published.IsZero() {
+			r.Packeted = published
+		}
+		// A settle published meanwhile is still to be followed.
+		if r.Settled.Equal(settled) {
+			r.Settled = time.Time{}
+		}
+	})
 }
 
 // stand reads the stamps and returns those that have stood for stampStands.
@@ -377,6 +431,11 @@ func (d *Due) person(ctx context.Context, account int64, cols []recommend.Declar
 	rec, err := d.read(ctx, account)
 	if err != nil {
 		return err
+	}
+	if !rec.Settled.IsZero() && (rec.Packeted.IsZero() || now.Sub(rec.Packeted) >= packet.Floor) {
+		if err := d.packet(ctx, account, cols, rec.Settled); err != nil {
+			return err
+		}
 	}
 	spec := fingerprint(cols)
 	// The profile the person declares, as the feed last wrote it to their

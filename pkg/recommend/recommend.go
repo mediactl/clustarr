@@ -178,6 +178,11 @@ type Pick struct {
 	// from no list.
 	Score float64 `json:"score,omitempty"`
 	Parts *Parts  `json:"parts,omitempty"`
+	// Source is SourceTurn's "turn" on a pick the model's answer to the
+	// person's packet moved or gave its reason, and Moved how many places up
+	// (design, section 8); both are zero on any other pick.
+	Source string `json:"source,omitempty"`
+	Moved  int    `json:"moved,omitempty"`
 }
 
 // Parts are each source's scaled value and each crowd table's rank, as

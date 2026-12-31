@@ -259,7 +259,9 @@ const (
 	// BucketRecommendLists holds each person's list for each library
 	// (pkg/recommend/list.Record), keyed by list.Key: the plex.tv account id
 	// and the library's name (ADR-0034, the engine design, section 7). The
-	// recommend agent is its only writer.
+	// recommend agent is its only writer. Beside each list, under its key and
+	// ".answer", stands the model's standing answer to its packet
+	// (pkg/recommend/packet.Answer).
 	BucketRecommendLists = "clustarr-recommend-lists"
 	// BucketMediux caches MediUX's answers -- a show's or film's sets, the
 	// id mappings and the daily content list -- so a library is matched

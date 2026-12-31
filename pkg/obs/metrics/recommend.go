@@ -90,8 +90,16 @@ var (
 		"Seconds building and writing one person's list of a library took.",
 		[]float64{.005, .01, .025, .05, .1, .25, .5, 1, 2.5, 5, 10},
 	)
+	// RecommendPacketMoves is how many places each title of a packet's head
+	// stood from where the engine had it, in each answer of the model's
+	// (ADR-0034, design section 8).
+	RecommendPacketMoves = newHistogramVec(
+		"clustarr_recommend_packet_moves",
+		"Places a title moved in the model's answer to a packet.",
+		[]float64{0, 1, 2, 4, 6, 8},
+	)
 	// RecommendDueTotal counts the tasks the manager published for people:
-	// turn (update or rebuild), settle, and skipped (a weekly rebuild left
+	// turn (update or rebuild), settle, packet, and skipped (a weekly rebuild left
 	// unmade because nothing changed).
 	RecommendDueTotal = newCounterVec(
 		"clustarr_recommend_due_total",

@@ -20,6 +20,7 @@ package llm
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 
 	"github.com/mediactl/clustarr/pkg/obs/tracing"
@@ -104,6 +105,9 @@ type Chat struct {
 	ToolChoice string
 	// ReasoningEffort is EffortLow or EffortHigh; empty is the server's.
 	ReasoningEffort string
+	// NoThinking turns a reasoning model's thinking off through its chat
+	// template (llama.cpp's chat_template_kwargs enable_thinking).
+	NoThinking bool
 	// SchemaName and Schema, when Schema is set, constrain the answer's
 	// content to a JSON schema.
 	SchemaName string
@@ -163,6 +167,9 @@ func (c *Client) chat(ctx context.Context, req Chat) (Answer, error) {
 	if req.ReasoningEffort != "" {
 		body["reasoning_effort"] = req.ReasoningEffort
 	}
+	if req.NoThinking {
+		body["chat_template_kwargs"] = map[string]any{"enable_thinking": false}
+	}
 	if req.Schema != nil {
 		body["response_format"] = map[string]any{
 			"type": "json_schema",
@@ -175,6 +182,13 @@ func (c *Client) chat(ctx context.Context, req Chat) (Answer, error) {
 		body["max_tokens"] = req.MaxTokens
 	}
 	cmp, err := c.post(ctx, body)
+	// chat_template_kwargs is no part of OpenAI's route, and a strict server
+	// refuses the request that holds it: such a refusal is asked once more
+	// without.
+	if req.NoThinking && errors.Is(err, ErrRefused) {
+		delete(body, "chat_template_kwargs")
+		cmp, err = c.post(ctx, body)
+	}
 	if err != nil {
 		return Answer{}, err
 	}

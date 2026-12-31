@@ -136,6 +136,10 @@ func Remember(r *memory.Record, uid string, res Result, modelled Modelled, now t
 			if res.Source == SourceTurn || p.Parts != nil && res.Source != "" {
 				source = res.Source
 			}
+			// One the standing answer moved or gave its reason is the turn's.
+			if p.Source == SourceTurn {
+				source = SourceTurn
+			}
 			ps[i] = memory.Pick{ID: id, Reason: p.Reason, AddedAt: at, Source: source}
 			if row.Pool != "" {
 				ps[i].Basis = []string{row.Pool}

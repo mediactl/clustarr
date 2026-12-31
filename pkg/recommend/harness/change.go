@@ -241,9 +241,14 @@ func (ch *change) apply(r *memory.Record, now time.Time) {
 		}
 	}
 	switch {
-	case !ch.hasTop:
 	case ch.listed:
-		r.SetRow(ch.uid, "top", ch.reasoned(r.Rows[ch.uid]["top"]))
+		// What the answer passed over leaves a listed shelf though no ask
+		// chose its Top picks; left in the record, it would be unpassed
+		// below.
+		if ch.hasTop || len(ch.dropped()) > 0 {
+			r.SetRow(ch.uid, "top", ch.reasoned(r.Rows[ch.uid]["top"]))
+		}
+	case !ch.hasTop:
 	default:
 		top := slices.Clone(ch.top)
 		for i := range top {

@@ -31,6 +31,7 @@ import (
 	"github.com/mediactl/clustarr/pkg/recommend"
 	"github.com/mediactl/clustarr/pkg/recommend/list"
 	"github.com/mediactl/clustarr/pkg/recommend/memory"
+	"github.com/mediactl/clustarr/pkg/recommend/packet"
 	"github.com/mediactl/clustarr/pkg/recommend/rows"
 	"github.com/mediactl/clustarr/pkg/recommend/serve"
 	"github.com/mediactl/clustarr/pkg/recommend/window"
@@ -74,7 +75,11 @@ func (c *Case) readList(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	c.listed, c.claim = &rec, cur.Picks
+	answer, _, err := packet.Read(ctx, c.h.Lists, c.turn.Account, c.d.Section)
+	if err != nil {
+		return fmt.Errorf("recommend: %s: %w", c.d.Name, err)
+	}
+	c.listed, c.claim, c.answer = &rec, cur.Picks, answer.Titles
 	c.change.listed = true
 	return nil
 }
@@ -214,7 +219,12 @@ func (c *Case) store(ctx context.Context, changed ...string) error {
 			metrics.RecommendPicksIgnoredTotal.WithLabelValues("top", source).Inc()
 		}
 	}
-	if !c.change.hasTop && fr == nil && !c.farSet() {
+	// What the turn takes off a shelf the list orders.
+	var dropped map[string]bool
+	if c.listed != nil {
+		dropped = c.change.dropped()
+	}
+	if !c.change.hasTop && fr == nil && !c.farSet() && len(dropped) == 0 {
 		return nil
 	}
 	picks := c.picks()
@@ -239,17 +249,19 @@ func (c *Case) store(ctx context.Context, changed ...string) error {
 			rowsStored = len(fr.rows)
 		}
 		c.farOnPicks(p)
+		off := func(pk recommend.Pick) bool { return dropped[recommend.TitleID(pk.Kind, pk.TmdbID)] }
+		if len(dropped) > 0 {
+			// Taking a title off is no reordering.
+			p.Picks = rows.Ranked(slices.DeleteFunc(p.Picks, off))
+			for i := range p.Rows {
+				p.Rows[i].Picks = slices.DeleteFunc(p.Rows[i].Picks, off)
+			}
+		}
 		if c.listed != nil && c.change.hasTop {
 			// A list the list task has not yet cut a shelf from has no
 			// answer to put reasons on.
 			if p.BuiltAt.IsZero() && len(p.Picks) == 0 {
 				return errNoAnswer
-			}
-			// Taking a title off is no reordering.
-			if dropped := c.change.dropped(); len(dropped) > 0 {
-				p.Picks = rows.Ranked(slices.DeleteFunc(p.Picks, func(pk recommend.Pick) bool {
-					return dropped[recommend.TitleID(pk.Kind, pk.TmdbID)]
-				}))
 			}
 			if c.explain(p.Picks) {
 				p.Model, p.Inputs = c.modelName, pv+"/"+tv

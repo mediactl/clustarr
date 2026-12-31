@@ -1083,8 +1083,12 @@ func defaultConsumers() []ConsumerSpec {
 			Name: ConsumerRecommend, Stream: StreamWorkCatalog,
 			Filters: []string{FilterCatalogRecommendBuild, FilterCatalogRecommendTurn},
 			AckWait: 60 * s, MaxDeliver: 3,
-			BackOff:       []time.Duration{5 * m, 30 * m},
-			MaxAckPending: 4,
+			BackOff: []time.Duration{5 * m, 30 * m},
+			// 32, as recommend-train below: a packet's turn that waits out
+			// its thirty-minute floor (ADR-0034, design §8) holds its place
+			// while it waits, and at 4 four people's would stop every turn.
+			// Slots stays 1: one ask of the model at a time.
+			MaxAckPending: 32,
 			Slots:         1,
 		},
 		{

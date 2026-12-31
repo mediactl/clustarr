@@ -23,16 +23,34 @@ import (
 	"github.com/mediactl/clustarr/pkg/recommend"
 	"github.com/mediactl/clustarr/pkg/recommend/list"
 	"github.com/mediactl/clustarr/pkg/recommend/merge"
+	"github.com/mediactl/clustarr/pkg/recommend/packet"
 )
 
 // The rows cut from a person's list (the recommendation engine design, section
 // 5.7). Up next is formed as Make forms it; Something different is not formed
 // here.
 
-// listed is a list by title id.
+// listed is a list by title id, its head as the model's standing answer
+// orders it.
 type listed struct {
 	entries []merge.Entry
 	at      map[string]int
+	marks   map[string]packet.Mark
+}
+
+// mark gives a pick what the standing answer did to it: the model's reason
+// where it wrote one, the places it moved, and the turn as its source.
+func (l *listed) mark(picks []recommend.Pick) {
+	for i := range picks {
+		m, ok := l.marks[recommend.TitleID(picks[i].Kind, picks[i].TmdbID)]
+		if !ok {
+			continue
+		}
+		if m.Reason != "" {
+			picks[i].Reason = m.Reason
+		}
+		picks[i].Moved, picks[i].Source = m.Moved, SourceTurn
+	}
 }
 
 func listedOf(in Input, l list.Record) *listed {
@@ -42,7 +60,13 @@ func listedOf(in Input, l list.Record) *listed {
 		return out
 	}
 	out.entries = l.Entries
-	for i, e := range l.Entries {
+	if in.Answer != nil {
+		out.entries, out.marks = packet.Apply(l.Entries, in.Answer, func(id string) string {
+			t, _ := in.Taste.Title(id)
+			return t.Franchise
+		})
+	}
+	for i, e := range out.entries {
 		out.at[e.ID] = i
 	}
 	return out
@@ -63,7 +87,14 @@ func (l *listed) score(p *recommend.Pick) {
 // holds carries its score and parts. in.Top is claimed as Make claims it; give
 // it TopFromList's answer. in.Declared names the library the list is of.
 func FromList(in Input, l list.Record) Result {
-	res := form(in, listedOf(in, l))
+	listed := listedOf(in, l)
+	res := form(in, listed)
+	// Up next's reasons say what a title follows, and are no one's to change.
+	for i := range res.Rows {
+		if res.Rows[i].Key != NextKey {
+			listed.mark(res.Rows[i].Picks)
+		}
+	}
 	res.Source = l.Source
 	return res
 }
@@ -87,16 +118,17 @@ func TopFromList(in Input, l list.Record) []recommend.Pick {
 		if !ok[e.ID] || len(e.Because) == 0 && !in.Taste.Reasoned(e.ID) {
 			continue
 		}
-		reason := ""
+		var because []string
 		if len(e.Because) > 0 {
-			if t, known := in.Taste.Title(e.Because[0].ID); known && t.Title != "" {
-				reason = "Like " + t.Title
+			if t, known := in.Taste.Title(e.Because[0].ID); known {
+				because = []string{t.Title}
 			}
 		}
-		if p, known := b.pick(e.ID, reason); known {
+		if p, known := b.pick(e.ID, packet.Template(because)); known {
 			out = append(out, p)
 		}
 	}
+	b.listed.mark(out)
 	return ranked(out)
 }
 
