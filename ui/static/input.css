@@ -52,6 +52,10 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
    materials, the shell, the components in shadcn's order, the library,
    accessibility. */
 
+/* The cascade's layers, named before Tailwind names its own, so that `between`
+   stands over components and under utilities ("Space between", below). */
+@layer properties, theme, base, components, between, utilities;
+
 @import "tailwindcss" source(none);
 @import "./typeset.css";
 
@@ -135,6 +139,72 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
    [data-filter-chip]'s :has() reads the checkbox's data-checked. No :has()
    argument names role or aria-checked ("Cheap :has"). */
 @source not inline("[&:has([role=checkbox])]:pr-0");
+
+/* Space between (the owner, 2026-12-31: "find the rule that makes one node
+   inserted under #page-body restyle most of the page"). Tailwind writes
+   space-y-N and divide-y as `:where(.space-y-N > :not(:last-child))`: one
+   compound with nothing to reject on, so WebKit tests :last-child on every
+   element of the document, marks every last child, and restyles a marked
+   element's whole subtree when a sibling is added after it or removed
+   (300-480 ms for one node under #page-body on an 8,800-node grid; each of
+   the twelve rules alone was enough). Written here with the class as a real
+   parent compound, the engine's ancestor filter rejects them everywhere but
+   under a stack. The layer keeps their place in the cascade: over every
+   component, under every utility, as a zero-specificity utility was. A step
+   a view starts using is added to both lists; the built sheet is guarded
+   (TestAnInteractionNeverRestylesTheDocument). */
+@source not inline("space-y-0.5 space-y-1 space-y-1.5 space-y-2 space-y-3 space-y-4 space-y-6 space-y-7 space-y-8 space-y-10 divide-y divide-border");
+@layer between {
+  .space-y-0\.5 > :not(:last-child) {
+    margin-block-start: 0;
+    margin-block-end: calc(var(--spacing) * 0.5);
+  }
+  .space-y-1 > :not(:last-child) {
+    margin-block-start: 0;
+    margin-block-end: calc(var(--spacing) * 1);
+  }
+  .space-y-1\.5 > :not(:last-child) {
+    margin-block-start: 0;
+    margin-block-end: calc(var(--spacing) * 1.5);
+  }
+  .space-y-2 > :not(:last-child) {
+    margin-block-start: 0;
+    margin-block-end: calc(var(--spacing) * 2);
+  }
+  .space-y-3 > :not(:last-child) {
+    margin-block-start: 0;
+    margin-block-end: calc(var(--spacing) * 3);
+  }
+  .space-y-4 > :not(:last-child) {
+    margin-block-start: 0;
+    margin-block-end: calc(var(--spacing) * 4);
+  }
+  .space-y-6 > :not(:last-child) {
+    margin-block-start: 0;
+    margin-block-end: calc(var(--spacing) * 6);
+  }
+  .space-y-7 > :not(:last-child) {
+    margin-block-start: 0;
+    margin-block-end: calc(var(--spacing) * 7);
+  }
+  .space-y-8 > :not(:last-child) {
+    margin-block-start: 0;
+    margin-block-end: calc(var(--spacing) * 8);
+  }
+  .space-y-10 > :not(:last-child) {
+    margin-block-start: 0;
+    margin-block-end: calc(var(--spacing) * 10);
+  }
+  .divide-y > :not(:last-child) {
+    border-top-style: var(--tw-border-style);
+    border-bottom-style: var(--tw-border-style);
+    border-top-width: 0;
+    border-bottom-width: 1px;
+  }
+  .divide-border > :not(:last-child) {
+    border-color: var(--border);
+  }
+}
 
 /* The utilities above, flat or for the children alone. A field label's focus ring rules
    came before focus-visible:* and aria-invalid:* in the generated order, and
@@ -860,7 +930,8 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
    row or hidden. Each is the bar's own tokens, never a copy of its
    literal. A phone's toasts stand 12 above it, and html's scroll-padding
    reveals a focused control clear of it and of the chrome. A sheet that
-   covers the bars sets it under html[data-with-dialog] (§4.5.4).
+   covers the bars sets it on the toasts under html[data-with-dialog]
+   (§4.5.4), never here.
    The selection bars lift their readers, never the root (2026-12-14,
    R6-carried-review-f4f-3): the library's bulk bar and a table's
    selection bar come and go at every Select (html[data-with-bulk-bar],
@@ -893,9 +964,22 @@ html[data-with-bottom-bar] {
    under it (html[data-with-dialog], html[data-with-pending-sheet]): no bar
    shows, so the foot clears the home indicator alone, and a toast raised
    over the sheet stands 12 above it, not over a bar that is not drawn
-   (2026-12-13, R4-overlay-B2, composing with R4-content-B5). */
+   (2026-12-13, R4-overlay-B2, composing with R4-content-B5). The sheet
+   lifts the toasts' own token, never the root's (2026-12-31, as the
+   selection bars do): set on <html>, every sheet's opening and closing
+   restyled the whole document, 45 ms on the TV grid in Chromium and 525
+   in WebKitGTK. It lands where the root's rule did: from 48rem a page's
+   bottom bar kept its clearance under a dialog (its rule came later), so
+   the mark does not apply there, and the selection bars' rule below,
+   written later, still wins. html's scroll-padding keeps the bar's
+   clearance under a sheet, where nothing scrolls the page. */
 @media (width < 48rem) {
-  html:is([data-with-dialog], [data-with-pending-sheet]) {
+  html:is([data-with-dialog], [data-with-pending-sheet]) [data-templ-limit][data-slot="toast-viewport"] {
+    --foot-clear: var(--sab);
+  }
+}
+@media (width >= 48rem) {
+  html:is([data-with-dialog], [data-with-pending-sheet]):where(:not([data-with-bottom-bar])) [data-templ-limit][data-slot="toast-viewport"] {
     --foot-clear: var(--sab);
   }
 }
@@ -1354,7 +1438,8 @@ html[data-with-empty-nav-row] {
     [data-slot="dropdown-menu-checkbox-item-indicator"],
     [data-slot="dropdown-menu-radio-item-indicator"],
     :is([data-slot="menubar-checkbox-item"], [data-slot="menubar-radio-item"]) > span.absolute,
-    :is([data-slot$="-item"], [data-slot$="-sub-trigger"]) > :is(svg, img):first-child
+    :is([data-slot$="-item"], [data-slot$="-sub-trigger"]) > svg:first-child,
+    :is([data-slot$="-item"], [data-slot$="-sub-trigger"]) > img:first-child
   ) {
   position: absolute;
   inset-inline-start: var(--menu-item-px);
@@ -3261,15 +3346,33 @@ button[data-slot="toggle"][data-action="select-toggle"]:focus-visible,
 .glass-pill :is([data-slot$="-trigger"], [data-slot="toggle"]) {
   border-radius: 0;
 }
-.glass-pill > :first-child:is([data-slot$="-trigger"], [data-slot="toggle"]),
-.glass-pill > :first-child :is([data-slot$="-trigger"], [data-slot="toggle"]) {
+.glass-pill > :first-child:is([data-slot$="-trigger"], [data-slot="toggle"]) {
   border-start-start-radius: 9999px;
   border-end-start-radius: 9999px;
 }
-.glass-pill > :last-child:is([data-slot$="-trigger"], [data-slot="toggle"]),
-.glass-pill > :last-child :is([data-slot$="-trigger"], [data-slot="toggle"]) {
+.glass-pill > :last-child:is([data-slot$="-trigger"], [data-slot="toggle"]) {
   border-start-end-radius: 9999px;
   border-end-end-radius: 9999px;
+}
+/* A segment inside the pill's first or last child (a wrapper round a
+   trigger) takes that child's end through a property the child sets, never
+   through `> :first-child <segment>` (2026-12-31): a first, last or only
+   child named before a descendant marks every ancestor of every segment in
+   the document, and one node added under the page body then restyled the
+   page (28 ms on the TV grid in Chromium, 391 in WebKit). A structural
+   pseudo-class is written on the element a rule styles, or one child
+   combinator above it, never before a descendant combinator. */
+.glass-pill > :first-child {
+  --_pill-start: 9999px;
+}
+.glass-pill > :last-child {
+  --_pill-end: 9999px;
+}
+.glass-pill > :not([data-slot$="-trigger"], [data-slot="toggle"]) :is([data-slot$="-trigger"], [data-slot="toggle"]) {
+  border-start-start-radius: var(--_pill-start, 0);
+  border-end-start-radius: var(--_pill-start, 0);
+  border-start-end-radius: var(--_pill-end, 0);
+  border-end-end-radius: var(--_pill-end, 0);
 }
 .glass-pill :is([data-slot="button"], .group\/button, [data-slot$="-trigger"], [data-slot="toggle"]):focus-visible {
   outline: 2px solid var(--tint);
@@ -3776,12 +3879,22 @@ button[data-slot="toggle"][data-action="select-toggle"]:focus-visible,
   background: var(--separator-strong);
   margin: 0;
 }
-[data-slot="button-group"]:not(.glass-pill) > :is([data-slot="button"], .group\/button):not(:only-child):first-child,
-[data-slot="button-group"]:not(.glass-pill) > :first-child:not(:only-child) :is([data-slot="button"], .group\/button) {
+/* A button one wrapper down takes the end too, by a child combinator and
+   its class alone (every button carries group/button): see the pill's
+   rule above for why never a descendant, and never keyed on data-slot.
+   The group's own buttons are named one selector each, never as
+   :is(button, .group/button):last-child: WebKit tests a compound's
+   structural pseudo-class before its :is(), on every element the rule
+   reaches, and an element that once answered :last-child has its whole
+   subtree restyled when a sibling is added after it (2026-12-31). */
+[data-slot="button-group"]:not(.glass-pill) > [data-slot="button"]:not(:only-child):first-child,
+[data-slot="button-group"]:not(.glass-pill) > .group\/button:not(:only-child):first-child,
+[data-slot="button-group"]:not(.glass-pill) > :first-child:not(:only-child) > .group\/button {
   border-radius: 9999px 0 0 9999px;
 }
-[data-slot="button-group"]:not(.glass-pill) > :is([data-slot="button"], .group\/button):not(:only-child):last-child,
-[data-slot="button-group"]:not(.glass-pill) > :last-child:not(:only-child) :is([data-slot="button"], .group\/button) {
+[data-slot="button-group"]:not(.glass-pill) > [data-slot="button"]:not(:only-child):last-child,
+[data-slot="button-group"]:not(.glass-pill) > .group\/button:not(:only-child):last-child,
+[data-slot="button-group"]:not(.glass-pill) > :last-child:not(:only-child) > .group\/button {
   border-radius: 0 9999px 9999px 0;
 }
 
@@ -5121,15 +5234,17 @@ a[data-release-link]:focus-visible {
   content: "";
   position: absolute;
   inset-inline: 0;
-  bottom: calc(-1 * var(--row-py));
-  height: max(100% + var(--row-py), var(--hit-min));
+  bottom: var(--_line-hit-bottom, calc(-1 * var(--row-py)));
+  height: var(--_line-hit-h, max(100% + var(--row-py), var(--hit-min)));
 }
-[data-row-lines] > [data-row-line]:not(:last-child) > [data-slot="trace-collapsible-trigger"]::before {
-  bottom: 0;
-  height: max(100%, var(--hit-min));
+/* The line says which it is, and its trigger reads it: the structural
+   pseudo-class stays on the element the rule names (the pill's rule, above). */
+[data-row-lines] > [data-row-line]:not(:last-child) {
+  --_line-hit-bottom: 0px;
+  --_line-hit-h: max(100%, var(--hit-min));
 }
-[data-row-lines] > [data-row-line] + [data-row-line] > [data-slot="trace-collapsible-trigger"]::before {
-  height: calc(100% + var(--row-py));
+[data-row-lines] > [data-row-line] + [data-row-line] {
+  --_line-hit-h: calc(100% + var(--row-py));
 }
 /* The download control's four states stand in one place: the button, the
    spinner, the check, the button again after a failure. */

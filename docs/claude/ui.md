@@ -857,6 +857,92 @@ escape.js, replay.js); guarded by `TestLibraryGridPressLayersLineAndIndex`
 (falsified on `will-change` back on the art, and on library.js writing
 `data-navigating`).
 
+**Cheap restyles** (owner, 2026-12-31: "Stop whole-document restyles on
+interaction. Move --foot-clear off <html> onto the few elements that read it
+... Also find the rule that makes one node inserted under #page-body restyle
+most of the page" -- "Approve"). Measured with the page at rest, pending style
+flushed first, on the TV grid (8,813 nodes) at 402 px, in Chromium and in
+WebKitGTK 2.54 (the nearest engine to the phone's that runs here; not the
+iPhone):
+
+| one change | Chromium before | after | WebKitGTK before | after |
+| --- | --- | --- | --- | --- |
+| a node added under `#page-body` | 30 ms | 0 | 260-290 ms | 0-1 |
+| that node removed | 30 ms | 0 | 270-330 ms | 1 |
+| the sheet's mark on `<html>`, on / off | 48 / 42 ms | 6 / 3 | 523 / 529 ms | 9 / 7 |
+
+(Movies, 25,202 nodes, Chromium: 90 ms to 0 for the node, 110 / 102 ms to 5 / 3
+for the mark.) Three shapes of rule, and the rule for each (style guide §14.2,
+C15 to C17; `TestAnInteractionNeverRestylesTheDocument`, which reads the theme
+and the built sheet):
+
+- **A custom property on the root under a mark a press toggles.** The sheet's
+  `html:is([data-with-dialog], [data-with-pending-sheet]) { --foot-clear }`
+  was the last one (the selection bars' went on 2026-12-14): every element
+  inherits a custom property, so each open and each close restyled the
+  document. The toasts are the only reader that a sheet does not cover, so the
+  mark sets it on the toast viewport. The page facts written at a navigation
+  (`data-with-bottom-bar`, `data-with-empty-nav-row`) stay on the root: the
+  body is new then anyway.
+- **A structural pseudo-class before a descendant combinator** (Chromium).
+  `.glass-pill > :last-child :is([data-slot$="-trigger"], ...)`, the button
+  group's two twins of it and a release row's `:not(:last-child) > trigger`
+  put every `[data-slot]` element under the changed node's sibling into the
+  invalidation. The pill's ends are now two private properties set on its
+  first and last child (`--_pill-start`, `--_pill-end`) and read by the one
+  nested trigger rule; the group's nested button is reached by a child
+  combinator and its class; the row's line region reads `--_line-hit-*` set
+  on the row.
+- **A structural pseudo-class tested first** (WebKit). WebKit records that an
+  element answered `:last-child` whenever a rule tests it, matched or not,
+  and restyles that element's whole subtree when a sibling is added after it
+  or the last one is removed. A selector is rejected before the test only by
+  the element's own tag, class, id or attribute in the same compound, or by
+  the ancestor filter, which knows class names and attribute *names* (so
+  `data-slot`, which is everywhere, rejects nothing). Fourteen rules tested
+  it on every element, each alone enough: Tailwind's ten `space-y-N`,
+  `divide-y` and `divide-border` (`:where(.space-y-N > :not(:last-child))`
+  is one compound with nothing to reject on), the button group's
+  `:is([data-slot="button"], .group/button):last-child` and the tables'
+  `:is(th, td):last-child` (WebKit tests the structural pseudo-class before
+  an `:is()`). The utilities are `@source not inline` entries redrawn with
+  the class as a parent compound, in a layer `between` declared between
+  Tailwind's components and utilities so they still lose to every utility as
+  a zero-specificity rule did; the other two name each alternative in its own
+  selector. A step of `space-y` a view starts using is added to both lists
+  ("Space between" in `input.css`); the guard fails on Tailwind's own.
+
+Nothing drawn changed: the computed corner radii of 3,261 elements on 18
+pages and the computed margins, borders and cell paddings of 3,378 children
+of a stack, a divided list or a table row on 53 pages, each at three sizes,
+are the same before and after (the Activity page differs by its live rows).
+
+**Left as measured.** (1) In Chromium a node added *before* a large sibling
+still costs 40 ms on the TV grid (100 on Movies): eight sibling-combinator
+rules whose first compound has no class or attribute (`[data-episode-meta] >
+* + *::before` and its two twins, `br ~ *` in a settings row's description,
+the sheet group's `~`, the find count's `+ kbd`, and two of the vendored
+`typeset.css`, `h1 + *` and `hr + *`) put the whole next sibling into the
+invalidation, each alone enough, so ours cannot fix it without the vendored
+two; WebKit pays 1 ms for the same change, and nothing in the ui adds a node
+before the page's content. (2) The vendored select item's `*:[span]:last:*`
+classes test `:last-child` on every span: a *span* added last under
+`#page-body` and removed again costs WebKit 300 ms on the removal; the ui
+adds none there, and the three rules are pinned in the guard. (3) A custom
+property changed on the root still restyles everything (320-540 ms in
+WebKitGTK); no rule does it at a press now.
+
+**How it was found, for the next one.** A rule is switched off in the page
+by its `selectorText`, never by deleting it, and the change is timed after a
+flush. In Chromium one page serves every trial
+(`~/.cache/clustarr-users-mobile/perf/bisect4.js`). In WebKit an element's
+marks outlive the rule that set them, so each trial runs on a fresh
+`cloneNode(true)` of `#page-body` (`wk5.js`), the probe node is removed
+before the next trial, and the probe's tag matters (a span found the select
+item's rules, a div did not). WebKitGTK under xvfb paints no frames, so
+pending style accumulates until a script asks for a computed value: an
+unflushed first measurement reads as a cost of whatever is timed.
+
 **Under 64rem a library's index is a fast-scroll handle** (owner,
 2026-12-08, with a screenshot of the Plex app on an iPhone: "Ensure the Plex
 mobile scroll component exists on our libraries in mobile view. ... When

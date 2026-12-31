@@ -23,10 +23,12 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 }
 /* Every table's first and last cell take the platter's inset (style guide
    §7.2): 16 compact, 20 regular. */
-[data-slot="table"] :is(th, td):first-child {
+[data-slot="table"] th:first-child,
+[data-slot="table"] td:first-child {
   padding-inline-start: var(--card-spacing, var(--platter-pad));
 }
-[data-slot="table"] :is(th, td):last-child {
+[data-slot="table"] th:last-child,
+[data-slot="table"] td:last-child {
   padding-inline-end: var(--card-spacing, var(--platter-pad));
 }
 /* The select column: the 16px box, not the 32px button, lines up with the
