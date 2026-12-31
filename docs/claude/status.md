@@ -2653,3 +2653,25 @@ the holds.
   and `TestEveryTickerIsListed` (`ui/auth.go` `pinToken`, the import
   list worker's `keepAlive`).
 
+
+**The recommendation engine, designed and measured, not built (2026-12-30
+and 12-31; owner: "a system that produces highly accurate and predictive
+media recommendations without AI - but in a higher quantity"; ADR-0034,
+Proposed; design `docs/superpowers/specs/2026-12-30-recommendation-engine-design.md`,
+vector record `2026-12-30-recommendation-engine-vectors.md`).** Nothing of
+it is in the tree's code. The recommender of 2026-12-16 is what runs.
+
+- **Decided on paper**: a crowd model from public ratings (RP3beta and
+  EASE, one flat file a library), joined by scaled score to a content
+  table and a vote-count prior; the language model only nudges a packet
+  of 25. The design's §13 lists the calls that are the owner's.
+- **Measured before anything is built**, on the Movies library with a
+  throwaway program outside the tree: the design's §2, and every vector
+  method of the owner's sketches and two other models' reviews in the
+  vector record. For films nothing with a vector in it moves a list.
+- **Open with the owner**: whether dense embeddings go on for kinds with
+  no dataset or for a rail asked for in words; pgvector (the vector
+  record's §14 has the order and what each takes); TMDB's terms on any
+  model reading its content (the design's §13, item 7).
+- **Next, on the owner's word**: phase 0, `pkg/recommend/measure` and
+  `hack/recommend-eval public`, which changes nothing a person sees.
