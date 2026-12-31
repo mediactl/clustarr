@@ -88,8 +88,7 @@ func TestTheCardsShareOneActionBar(t *testing.T) {
 	// (library.js), its words the tab's: "Delete 3 Movies?".
 	requireTag(t, body, `data-delete-subject`, `data-singular="Movie"`, `data-plural="Movies"`)
 
-	rec = httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/static/library.js", nil))
+	lib := scriptSource(t, "library.js")
 	for _, hook := range []string{
 		"data-card-delete", "data-delete-subject", "data-delete-verb", "data-card-link", "action-status",
 		"data-card-actions-home", "data-card-poster", "htmx:configRequest", `"/library/" + it + "/"`,
@@ -99,7 +98,7 @@ func TestTheCardsShareOneActionBar(t *testing.T) {
 		// A column change keeps the reader's card (R5-grids-video-1).
 		"function readerPlace()", "holdPlace(p, changed);",
 	} {
-		require.Contains(t, rec.Body.String(), hook)
+		require.Contains(t, lib, hook)
 	}
 	rec = httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/static/app.css", nil))

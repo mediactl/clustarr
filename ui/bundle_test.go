@@ -1,0 +1,145 @@
+/*
+Copyright 2026 The Clustarr Authors.
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License
+along with this program.  If not, see <https://www.gnu.org/licenses/>.
+*/
+
+package ui_test
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/mediactl/clustarr/ui"
+)
+
+// The page's one script (ui.go, 2026-12-31): static/js/app.js, which esbuild
+// builds from static/input.js and every script it imports. The scripts
+// themselves are build inputs, read here as they are written.
+
+var (
+	bundleScript = regexp.MustCompile(`<script src="/static/js/app\.js\?v=[0-9a-f]{16}" defer></script>`)
+	bundleImport = regexp.MustCompile(`(?m)^import (?:[^"\n]+ from )?"\./([^"]+)";$`)
+)
+
+// scriptSource is one of the ui's scripts as it is written: static/<name>.
+func scriptSource(t *testing.T, name string) string {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join("static", name))
+	require.NoError(t, err)
+	return string(b)
+}
+
+// bundleOrder is the scripts the bundle runs, in order: input.js's imports.
+func bundleOrder(t *testing.T) []string {
+	t.Helper()
+	var names []string
+	for _, m := range bundleImport.FindAllStringSubmatch(scriptSource(t, "input.js"), -1) {
+		names = append(names, m[1])
+	}
+	require.NotEmpty(t, names, "input.js imports the scripts")
+	return names
+}
+
+// requireLoaded holds a page to loading the script name: its head links the
+// bundle, deferred, and the bundle runs name. It answers name's place in the
+// bundle's order.
+func requireLoaded(t *testing.T, page, name string) int {
+	t.Helper()
+	head, _, ok := strings.Cut(page, "</head>")
+	require.True(t, ok, "the page has a head")
+	require.Regexp(t, bundleScript, head, "the head loads the bundle")
+	at := slices.Index(bundleOrder(t), name)
+	require.GreaterOrEqual(t, at, 0, "input.js imports %s", name)
+	return at
+}
+
+// TestTheBundleIsBuiltFromItsSources: the committed bundle is what esbuild
+// makes of the scripts as they stand, by ui.go's own line. A script edited
+// and not built again would ship as it was before, with every test of its
+// source passing: the binary holds the bundle alone.
+func TestTheBundleIsBuiltFromItsSources(t *testing.T) {
+	gen := scriptSource(t, filepath.Join("..", "ui.go"))
+	const line = "//go:generate go tool esbuild --minify --bundle static/input.js --outfile=static/js/app.js\n"
+	require.Contains(t, gen, line, "the line this test runs is ui.go's")
+
+	cmd := exec.CommandContext(t.Context(), "go", "tool", "esbuild", "--minify", "--bundle", "static/input.js", "--log-level=error")
+	var stderr strings.Builder
+	cmd.Stderr = &stderr
+	built, err := cmd.Output()
+	require.NoError(t, err, stderr.String())
+	require.NotEmpty(t, built)
+	committed := scriptSource(t, "js/app.js")
+	if string(built) != committed {
+		t.Fatalf("ui/static/js/app.js (%d bytes) is not what its sources build (%d bytes): run `make assets` and commit it with them", len(committed), len(built))
+	}
+}
+
+// TestThePageLoadsTheBundleAndNoSourceIsServed: every script under static/
+// is in the bundle, the head names the bundle and the component bundle and
+// no other, and a script's own path answers 404 -- a page that named one
+// would run it beside the bundle's copy, and the service worker would fetch
+// every one of them at install.
+func TestThePageLoadsTheBundleAndNoSourceIsServed(t *testing.T) {
+	h := ui.NewServer(t.Context(), emptyLibraryOpts(t)).Handler()
+	get := func(path string) *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+		return rec
+	}
+	page := get("/library/tv").Body.String()
+	head, _, ok := strings.Cut(page, "</head>")
+	require.True(t, ok)
+	require.Regexp(t, bundleScript, head)
+	scripts := regexp.MustCompile(`<script[^>]* src="([^"?]+)`).FindAllStringSubmatch(page, -1)
+	require.Len(t, scripts, 2, "the bundle and the component bundle: %v", scripts)
+	assert.Equal(t, "/static/js/app.js", scripts[0][1], "the page's script runs before the components'")
+	assert.Regexp(t, `^/static/js/shadcn-templ-[0-9a-f]+\.js$`, scripts[1][1])
+
+	bundle := get("/static/js/app.js")
+	require.Equal(t, http.StatusOK, bundle.Code)
+	assert.Contains(t, bundle.Header().Get("Content-Type"), "javascript")
+
+	// globals.js imports the two libraries; input.js imports everything else.
+	imported := map[string]bool{"input.js": true}
+	for _, name := range bundleOrder(t) {
+		assert.False(t, imported[name], "%s is imported once", name)
+		imported[name] = true
+	}
+	for _, m := range bundleImport.FindAllStringSubmatch(scriptSource(t, "globals.js"), -1) {
+		imported[m[1]] = true
+	}
+	sources, err := filepath.Glob(filepath.Join("static", "*.js"))
+	require.NoError(t, err)
+	require.Greater(t, len(sources), 25)
+	for _, src := range sources {
+		name := filepath.Base(src)
+		assert.True(t, imported[name], "static/%s is in no bundle: import it in input.js", name)
+		assert.Equal(t, http.StatusNotFound, get("/static/"+name).Code, "/static/%s is not served", name)
+	}
+	for name := range imported {
+		_, err := os.Stat(filepath.Join("static", name))
+		assert.NoError(t, err, "%s is imported and is not there", name)
+	}
+}

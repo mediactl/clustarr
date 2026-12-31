@@ -42,19 +42,10 @@ func TestAPhoneSheetDragsToDismiss(t *testing.T) {
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/library/movies", nil))
 	require.Equal(t, http.StatusOK, rec.Code)
-	var scripts []string
-	for _, m := range regexp.MustCompile(`<script src="/static/([a-z.-]+\.js)(?:\?v=[^"]*)?" defer>`).FindAllStringSubmatch(rec.Body.String(), -1) {
-		scripts = append(scripts, m[1])
-	}
-	at := -1
-	for i, s := range scripts {
-		if s == "modal.js" {
-			at = i
-		}
-	}
-	require.GreaterOrEqual(t, at, 0, "the head loads modal.js: %v", scripts)
+	scripts := bundleOrder(t)
+	at := requireLoaded(t, rec.Body.String(), "modal.js")
 	require.Less(t, at+1, len(scripts), "a script follows modal.js: %v", scripts)
-	require.Equal(t, "sheetdrag.js", scripts[at+1], "sheetdrag.js loads right after modal.js: %v", scripts)
+	require.Equal(t, "sheetdrag.js", scripts[at+1], "sheetdrag.js runs right after modal.js: %v", scripts)
 
 	b, err := os.ReadFile("static/sheetdrag.js")
 	require.NoError(t, err)

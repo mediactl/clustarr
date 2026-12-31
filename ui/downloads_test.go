@@ -286,9 +286,7 @@ func TestDownloadsPageListsTheServicesRows(t *testing.T) {
 	require.Regexp(t, `data-row-expected[^>]*>.*Expected file<.*<li><span[^>]*data-slot="badge"[^>]*>arrival</span></li>`, running)
 	// The dialog's heading is found inside the dialog: every asking button
 	// carries data-confirm-title too.
-	js := get(t, srv, "/static/confirm.js")
-	require.Equal(t, http.StatusOK, js.Code)
-	require.Contains(t, js.Body.String(), `[data-slot="alert-dialog-title"] [data-confirm-title]`)
+	require.Contains(t, scriptSource(t, "confirm.js"), `[data-slot="alert-dialog-title"] [data-confirm-title]`)
 }
 
 // erroringReader is a client.Reader whose Get and List always fail, standing

@@ -99,6 +99,7 @@ require (
 	github.com/andybalholm/brotli v1.3.0 // indirect
 	github.com/andybalholm/cascadia v1.3.5 // indirect
 	github.com/antithesishq/antithesis-sdk-go v0.9.0 // indirect
+	github.com/appkins/go-tailwindcss/v4 v4.3.5 // indirect
 	github.com/asticode/go-astikit v0.59.0 // indirect
 	github.com/asticode/go-astits v1.17.0 // indirect
 	github.com/bahlo/generic-list-go v0.2.0 // indirect
@@ -118,6 +119,7 @@ require (
 	github.com/dustin/go-humanize v1.1.0 // indirect
 	github.com/edsrzf/mmap-go v1.2.0 // indirect
 	github.com/emicklei/go-restful/v3 v3.13.0 // indirect
+	github.com/evanw/esbuild v0.28.2 // indirect
 	github.com/felixge/fgprof v0.9.5 // indirect
 	github.com/fsnotify/fsnotify v1.10.1 // indirect
 	github.com/fxamacker/cbor/v2 v2.10.0 // indirect
@@ -278,3 +280,8 @@ replace github.com/nats-io/nats-server/v2 => github.com/mediactl/nats-server/v2 
 // file block. Offered upstream as nwaples/rardecode#79; drop the replace at
 // the first upstream release that carries it.
 replace github.com/nwaples/rardecode/v2 => github.com/mediactl/rardecode/v2 v2.4.6-clustarr.1
+
+tool (
+	github.com/appkins/go-tailwindcss/v4/cmd/tailwindcss
+	github.com/evanw/esbuild/cmd/esbuild
+)
