@@ -1810,6 +1810,50 @@ search results for friend accounts"): a full account's app asks the cloud
 itself, and with the cloud's titles also put into the server's answer
 Plex Web showed the same results, since it merges the two by guid; a
 friend's own Watchlist is one clustarr already reads.
+**Plex for iOS gains the titles too, as the rule's own, with nothing set
+by hand (cluster-plex 3ec0ca1; talos Helm revision 911, 2026-12-31 05:05Z;
+owner, 2026-12-30: "I searched, tapped, got to the page and added to
+watchlist - so this looks perfect. Lock this in we need to ensure the
+solution is never lost").** A managed member's search in that app found
+nothing outside the library and, once the rule added the cloud's titles,
+drew nothing at all. Three things were wrong, each found on the owner's
+phone (Plex for iOS 2026.24.1) with a trial on one account
+(`plex.discoverSearch.trial`, written into `plex-config` by hand and read
+with no restart):
+(1) the app takes every row of `/library/search` for an item of the
+server's and throws its whole screen away on one that names the Discover
+provider as its `source`; the same row with that one field gone it draws.
+(2) It opens the row as an item of the server's, `GET
+/library/metadata/{24 hex}` and `/children`, which Plex answers 404; the
+in-pod proxy answers both from the cloud's own page and list (asked with no
+token, and with the server's own when the cloud refuses that, the owner's
+watch state taken out; an account's share holds by the page's content
+rating).
+(3) On that page the app shows its own Watchlist button, and the press goes
+from the app to Plex's cloud as the member; a member's Watchlist is read by
+the `plex-home-watchlist` import list (`spec.plex.accounts: managed`).
+All of it is built in for the accounts the rule takes (`mode: add`,
+`accounts: managed`, which the chart renders): rows with no source for the
+apps named in `asOwnPlatforms` (`iOS` alone; an app is added after a trial
+has shown it draws the row, opens it and draws the page), pages for any
+app. Plex Web is as it was (the row keeps its `source` and opens Plex's own
+page); an app that names another platform and does not ask for media
+outside the library is left to Plex. What holds it: cluster-plex
+`pkg/plex/search/own_test.go` (each part with no trial set; 16 mutations
+seen failing) and `docs/configuration.md`, "Plex for iOS: the titles as
+rows of the server's own". What to run when it is doubted:
+`python3 -I ~/.cache/clustarr-plexhome/ios-search/iosprobe.py <a managed
+member's Home uuid> <a word>` (read-only, each pod: cloud rows with no
+source, the film's and the show's page 200, seasons and episodes, the
+owner's 404), and the counters `clusterplex_search_requests_total{platform="iOS",result="added"}`
+and `clusterplex_search_title_requests_total{result="served"}`. Shown on
+each of the three pods after revision 911 with no trial in `plex-config`.
+Never roll cluster-plex back past `3ec0ca1` without writing the trial by
+hand again (`681440d` holds the page for a trial's accounts alone; before
+`7afe478` a managed member's iOS search gains nothing). Not seen yet: the
+title the member listed on the phone arriving through the import list's
+next sync. The same roll day put the database shim `.65` on the Plex pods
+(cluster-plex 2a5bf98, revision 910).
 
 **Nothing is finished until it is proven end to end on a kind cluster.** Every
 phase from C onward lands its milestone's scenarios in `test/e2e` (real CRs,
