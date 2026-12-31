@@ -100,7 +100,7 @@ func NewCommandWith(run RunFunc) *cobra.Command {
 		"OpenAI-compatible server (llama-swap) a recommended collection or an llm list asks by default: its root, without /v1. "+
 			"Defaults to $"+cli.EnvLLMURL+". Domains recommend and import.")
 	fs.StringVar(&d.LLMModel, "llm-model", cli.EnvOr(cli.EnvLLMModel, ""),
-		"Model a recommended collection or an llm list asks by default. With no --llm-url, domain import takes it for a Model clustarr serves. Defaults to $"+cli.EnvLLMModel+". Domains recommend and import.")
+		"Model a recommended collection or an llm list asks by default. With no --llm-url it is a Model clustarr serves, in --namespace. Defaults to $"+cli.EnvLLMModel+". Domains recommend and import.")
 	fs.IntVar(&d.LLMContext, "llm-context", d.LLMContext,
 		"Context of the model a person's turn is held in, in tokens: what the server gives the model (llama-swap's -c). "+
 			"0 is 32768. Domain recommend.")

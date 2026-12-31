@@ -923,8 +923,22 @@ import lists use it**: a list whose model has no URL, its own or the agent's,
 asks the Model of that name. `app/inference/ahead` is the manager's hold
 before foreseen work, with `spec.wakeAhead` (2 min); a model that fails or
 is set asleep is let go for 15 min, so a pod that fails does not keep its
-GPU. **Nothing calls `ahead` yet**: the recommend agent and its due pass are
-the rest of phase 2.
+GPU.
+
+**The recommender uses both.** With `agents.recommend.llm.url` empty, its
+`model` names a Model: the recommend agent holds it for a turn's questions,
+and the manager's due pass (`--recommend-model`) wakes it `wakeAhead` before
+a turn is due and lets it go when nobody is near.
+
+- **A turn is published once the model answers**, so no delivery is spent on
+  one that sleeps. Until then the person stays due, and what they do
+  meanwhile is in the turn. Their settle needs no model and goes out at once,
+  once.
+- The model is asked once a pass, whoever is due. A pass that could not read
+  everyone does not let it go.
+- A turn whose collections all name another model or server does not wait.
+  Neither does a packet's: only the agent sees whether it has a question, and
+  its own hold wakes the model.
 
 **Where it differs from §5**
 
@@ -954,6 +968,6 @@ the rest of phase 2.
   caller's ask fails.
 
 **Checked**: unit and envtest with the real client against the real
-controller; each rule above was taken out in turn and a test failed for it.
-The Models page and its form in a headless browser. **Not verified**: on
+controller, and the recommend agent's turn against a Model that sleeps; each
+rule above was taken out in turn and a test failed for it. The Models page and its form in a headless browser. **Not verified**: on
 kind, on talos, or over a real NATS.

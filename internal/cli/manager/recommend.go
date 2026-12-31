@@ -26,8 +26,10 @@ import (
 	ctrl "sigs.k8s.io/controller-runtime"
 
 	listcollection "github.com/mediactl/clustarr/app/import/controller/importlist/collection"
+	"github.com/mediactl/clustarr/app/inference/ahead"
 	"github.com/mediactl/clustarr/app/recommend/controller"
 	"github.com/mediactl/clustarr/pkg/events"
+	"github.com/mediactl/clustarr/pkg/inference/hold"
 	"github.com/mediactl/clustarr/pkg/k8s"
 	"github.com/mediactl/clustarr/pkg/plex/collection"
 	"github.com/mediactl/clustarr/pkg/plex/sharing"
@@ -69,6 +71,9 @@ func addRecommend(mgr ctrl.Manager, bus events.Bus, o Options) error {
 	}
 	if o.RecommendModelTick < 0 || o.RecommendModelFloor < 0 {
 		return errors.New("manager: --recommend-model-tick and --recommend-model-floor are not negative")
+	}
+	if o.RecommendModel != "" && (o.ModelImage == "" || o.Namespace == "") {
+		return errors.New("manager: --recommend-model is a Model clustarr serves, and needs --model-image and --namespace")
 	}
 	if o.RecommendRatingsFetch && o.RecommendRatingsDataset == "" {
 		return errors.New("manager: --recommend-ratings-fetch needs --recommend-ratings-dataset")
@@ -127,6 +132,16 @@ func addRecommend(mgr ctrl.Manager, bus events.Bus, o Options) error {
 		Encoder:   encoder, EmbedModel: o.RecommendContentEmbedModel,
 	}
 	due.Lists, due.Written = models.Stamps, bus.KV(events.BucketRecommendLists)
+	if o.RecommendModel != "" {
+		due.Model = &ahead.Model{
+			Reader: mgr.GetClient(),
+			Holds: &hold.Client{
+				Holds: bus.KV(events.BucketProgress), States: bus.KV(events.BucketModels),
+				Namespace: o.Namespace, Who: "manager", Ahead: true,
+			},
+			Name: o.RecommendModel, Why: "a recommendation turn is due",
+		}
+	}
 	for _, r := range []struct {
 		what string
 		run  func(context.Context) error

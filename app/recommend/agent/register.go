@@ -30,6 +30,8 @@ import (
 
 	catalogagent "github.com/mediactl/clustarr/app/catalog/agent"
 	"github.com/mediactl/clustarr/pkg/events"
+	"github.com/mediactl/clustarr/pkg/inference/ask"
+	"github.com/mediactl/clustarr/pkg/inference/hold"
 	"github.com/mediactl/clustarr/pkg/k8s"
 	"github.com/mediactl/clustarr/pkg/llm"
 	"github.com/mediactl/clustarr/pkg/mcp/media"
@@ -51,8 +53,9 @@ const rankTimeout = 5 * time.Minute
 type Options struct {
 	k8s.Options
 	// LLMURL is the OpenAI-compatible server's root (llama-swap's
-	// Service); LLMModel the model it is asked for. A collection's own
-	// spec.recommended.url and model override them.
+	// Service); LLMModel the model it is asked for. With no LLMURL, LLMModel
+	// is a Model clustarr serves, awake while it is asked. A collection's
+	// own spec.recommended.url and model override them.
 	LLMURL, LLMModel string
 	// LLMContext is the model's context in tokens; 32768 when zero.
 	LLMContext int
@@ -85,8 +88,8 @@ func Register(_ context.Context, mgr ctrl.Manager, bus events.Bus, o Options) (c
 	if bus == nil {
 		return catalogagent.Registration{}, errors.New("recommend domain: Register needs the bus")
 	}
-	if o.LLMURL == "" || o.LLMModel == "" {
-		return catalogagent.Registration{}, errors.New("recommend domain: --llm-url and --llm-model are required")
+	if o.LLMModel == "" {
+		return catalogagent.Registration{}, errors.New("recommend domain: --llm-model is required")
 	}
 	turnSpec, ok := o.BusTopology().Consumer(events.ConsumerRecommend)
 	if !ok {
@@ -113,7 +116,17 @@ func Register(_ context.Context, mgr ctrl.Manager, bus events.Bus, o Options) (c
 			return catalogagent.Registration{}, fmt.Errorf("recommend domain: --content-embed-url: %w", err)
 		}
 	}
+	served := &ask.Models{
+		Holds: &hold.Client{
+			Holds: bus.KV(events.BucketProgress), States: bus.KV(events.BucketModels),
+			Namespace: o.Namespace, Who: "recommend agent",
+		},
+		Why: "a recommendation turn", HTTP: &http.Client{Timeout: rankTimeout},
+	}
 	newModel := func(url, model string) harness.Model {
+		if url == "" {
+			return served.Of(model)
+		}
 		return &llm.Client{BaseURL: url, Model: model, HTTP: &http.Client{Timeout: rankTimeout}}
 	}
 	memKV := bus.KV(events.BucketRecommendMemory)

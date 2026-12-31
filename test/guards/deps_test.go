@@ -221,6 +221,9 @@ func TestManagerLinksNoAgentCode(t *testing.T) {
 		// the provider controller writes, statussource the controllers' view
 		// of the executor's status records.
 		regexp.MustCompile(`^app/livetv/(index|tunerconfig|statussource)$`),
+		// The manager's hold on a model before work it foresees (model host
+		// design §5.6).
+		regexp.MustCompile(`^app/inference/ahead$`),
 	})
 }
 

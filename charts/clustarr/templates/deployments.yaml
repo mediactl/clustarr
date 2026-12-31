@@ -156,6 +156,14 @@ creates those at runtime, owned by the object that asked for them.
 {{- fail "agents.recommend needs manager.plexLibrary (cluster-plex's URL): what people watched is read from its activity route" }}
 {{- end }}
 {{- $managerArgs = append $managerArgs (printf "--recommend-every=%s" .every) }}
+{{- /* A model with no URL is a Model clustarr serves, which the manager wakes
+       before a turn is due (model host design §5.6). */}}
+{{- if not .llm.url }}
+{{- if not $.Values.models.enabled }}
+{{- fail "agents.recommend.llm needs a url, or models.enabled for a model clustarr serves" }}
+{{- end }}
+{{- $managerArgs = append $managerArgs (printf "--recommend-model=%s" .llm.model) }}
+{{- end }}
 {{- $managerArgs = append $managerArgs (printf "--recommend-ratings-dataset=%s" .ratings.dataset) }}
 {{- if .ratings.enabled }}
 {{- $managerArgs = append $managerArgs "--recommend-ratings-fetch" }}
@@ -345,8 +353,11 @@ creates those at runtime, owned by the object that asked for them.
 {{- /* An llm import list asks agents.recommend.llm's model unless it names
        its own (the recommendations design, §14). */}}
 {{- $importArgs := list "--domain=import" }}
-{{- with $.Values.agents.recommend.llm }}{{ if and .url .model }}
-{{- $importArgs = concat $importArgs (list (printf "--llm-url=%s" .url) (printf "--llm-model=%s" .model)) }}
+{{- with $.Values.agents.recommend.llm }}{{ if and .model (or .url $.Values.models.enabled) }}
+{{- if .url }}
+{{- $importArgs = append $importArgs (printf "--llm-url=%s" .url) }}
+{{- end }}
+{{- $importArgs = append $importArgs (printf "--llm-model=%s" .model) }}
 {{- end }}{{ end }}
 {{- include "clustarr.workload" (dict
       "root" $ "component" "agent-import" "values" .
@@ -412,7 +423,7 @@ creates those at runtime, owned by the object that asked for them.
        Kubernetes object: its ServiceAccount is bound to no role. With the
        ratings on it mounts a scratch volume for the dataset and its compact
        form (ADR-0034). */}}
-{{- $recommendArgs := concat (list "--domain=recommend" (printf "--llm-url=%s" .llm.url) (printf "--llm-model=%s" .llm.model))
+{{- $recommendArgs := concat (list "--domain=recommend") (ternary (list (printf "--llm-url=%s" .llm.url)) list (not (empty .llm.url))) (list (printf "--llm-model=%s" .llm.model))
       (ternary (list (printf "--llm-context=%d" (int (default 0 .llm.context)))) list (gt (int (default 0 .llm.context)) 0)) }}
 {{- $embed := default dict .content.embed }}
 {{- if $embed.url }}

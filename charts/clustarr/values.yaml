@@ -1683,7 +1683,9 @@ agents:
     # llm import list asks unless it names its own; the import agent gets
     # it too.
     llm:
-      # url is the server's root, without /v1.
+      # url is the server's root, without /v1. Empty says model names a Model
+      # clustarr serves (models.enabled): the manager wakes it before a turn
+      # is due and it sleeps again after, by its spec.mode Auto.
       url: http://llama-swap.llama-swap.svc.cluster.local:8080
       model: qwen4-35b-a3b
       # context is the context the server gives that model, in tokens

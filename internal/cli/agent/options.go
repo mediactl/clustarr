@@ -124,8 +124,11 @@ func (o Options) Validate() error {
 	}
 	switch o.Domain {
 	case "recommend":
-		if strings.TrimSpace(o.LLMURL) == "" || strings.TrimSpace(o.LLMModel) == "" {
-			errs = append(errs, errors.New("--domain recommend needs --llm-url and --llm-model"))
+		if strings.TrimSpace(o.LLMModel) == "" {
+			errs = append(errs, errors.New("--domain recommend needs --llm-model"))
+		}
+		if strings.TrimSpace(o.LLMURL) == "" && o.Namespace == "" {
+			errs = append(errs, errors.New("--domain recommend with no --llm-url asks a Model clustarr serves, and needs --namespace"))
 		}
 		if (strings.TrimSpace(o.ContentEmbedURL) == "") != (strings.TrimSpace(o.ContentEmbedModel) == "") {
 			errs = append(errs, errors.New("--content-embed-url and --content-embed-model go together"))

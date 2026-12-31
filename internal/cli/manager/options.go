@@ -215,6 +215,10 @@ type Options struct {
 	// RecommendContentEncoder is --recommend-content-encoder: auto, facts or
 	// cards.
 	RecommendContentEncoder string
+	// RecommendModel is --recommend-model: the Model clustarr serves that the
+	// recommend agent's turns are held with, woken before a turn is due (model
+	// host design §5.6). Empty is a server clustarr does not run.
+	RecommendModel string
 	// RecommendContentEmbedModel is --recommend-content-embed-model: the model
 	// of the embeddings endpoint the recommend agent has, "" with none. It
 	// says a kind with no ratings dataset takes the cards encoder under auto.

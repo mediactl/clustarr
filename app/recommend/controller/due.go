@@ -73,6 +73,16 @@ type Toucher interface {
 	Touch(account int64)
 }
 
+// Waker has the model the turns are held with awake: *ahead.Model.
+type Waker interface {
+	// Lead is how long before a turn the model is wanted.
+	Lead(ctx context.Context) time.Duration
+	// Ready holds the model and says whether it answers now.
+	Ready(ctx context.Context) bool
+	// Idle lets it go.
+	Idle()
+}
+
 // Due decides when each person's turn with the model is published (§8). The
 // feed calls Note with what a rebuild of a person's signals found changed:
 // Note publishes the settle task at once, which needs no model, and
@@ -113,7 +123,15 @@ type Due struct {
 	// neither.
 	Lists   func(ctx context.Context) (map[string]string, error)
 	Written events.KV
-	Clock   func() time.Time
+	// Model, when set, is the model clustarr serves the turns with (model
+	// host design §5.6): it is woken Lead before a turn is due, and a turn is
+	// published once it answers, so that no delivery is spent on a model that
+	// sleeps. Until then the person stays due. A turn whose collections all
+	// name another model does not wait, and neither does a packet's: the
+	// agent alone sees whether it has anything to ask, and wakes the model if
+	// so. Nil is a server that is always up.
+	Model Waker
+	Clock func() time.Time
 
 	mu sync.Mutex
 	// seen are the due records read this process, by account.
@@ -123,6 +141,14 @@ type Due struct {
 	stamps map[string]stamped
 	// looked is when each person's lists were last read. Once alone.
 	looked map[int64]time.Time
+	// waited is, for each person whose turn waits for the model, what it
+	// waits for: their settle goes out once for it. Once alone.
+	waited map[int64]string
+	// wake is the pass's look at Model. Once alone.
+	wake struct {
+		lead          time.Duration
+		wanted, ready bool
+	}
 }
 
 // stamped is a library's stamp, when a pass first saw it, and the last stamp
@@ -377,6 +403,9 @@ func (d *Due) Run(ctx context.Context) error {
 	ctx = logging.Subsystem(ctx, "recommend.controller")
 	t := time.NewTicker(dueEvery)
 	defer t.Stop()
+	if d.Model != nil {
+		defer d.Model.Idle()
+	}
 	for {
 		select {
 		case <-ctx.Done():
@@ -414,13 +443,45 @@ func (d *Due) Once(ctx context.Context) (err error) {
 		// The turns do not wait on the lists' stamps.
 		logging.FromContext(ctx).WarnContext(ctx, "recommend: the libraries' stamps were not read", "err", err)
 	}
+	d.wake.wanted, d.wake.ready = false, false
+	if d.Model != nil {
+		d.wake.lead = d.Model.Lead(ctx)
+	}
 	var errs []error
 	for account, cols := range by {
 		if err := d.person(ctx, account, cols, stamps); err != nil {
 			errs = append(errs, fmt.Errorf("account %d: %w", account, err))
 		}
 	}
+	// A pass that did not read everyone does not know that nobody is near.
+	if d.Model != nil && !d.wake.wanted && len(errs) == 0 {
+		d.Model.Idle()
+	}
 	return errors.Join(errs...)
+}
+
+// awake has the model awake for a turn of cols and says whether it may be
+// published now. The model is asked once a pass.
+func (d *Due) awake(ctx context.Context, cols []recommend.Declared) bool {
+	if d.Model == nil || !slices.ContainsFunc(cols, func(c recommend.Declared) bool { return c.URL == "" && c.Model == "" }) {
+		return true
+	}
+	if !d.wake.wanted {
+		d.wake.wanted, d.wake.ready = true, d.Model.Ready(ctx)
+	}
+	return d.wake.ready
+}
+
+// near says a turn is due for what rec has pending within the model's lead.
+func (d *Due) near(rec dueRecord, now time.Time) bool {
+	if d.Model == nil || !rec.pending() || d.wake.lead <= 0 {
+		return false
+	}
+	at := rec.Last.Add(d.quiet())
+	if last := rec.First.Add(d.maxWait()); last.Before(at) {
+		at = last
+	}
+	return at.Sub(now) <= d.wake.lead
 }
 
 // person publishes account's turn, and their settle, if due. stamps are the
@@ -508,6 +569,24 @@ func (d *Due) person(ctx context.Context, account int64, cols []recommend.Declar
 	}
 	update := arrivals || (rec.pending() && (now.Sub(rec.Last) >= d.quiet() || now.Sub(rec.First) >= d.maxWait()))
 	if rebuild == "" && !update {
+		if d.near(rec, now) {
+			d.awake(ctx, cols)
+		}
+		delete(d.waited, account)
+		return send()
+	}
+	// The turn may wait for its model over many passes. Its settle needs none
+	// and goes out at once, and only once.
+	waitsFor := rebuild + "\n" + spec + "\n" + profile
+	settled := d.waited[account] == waitsFor && !changed && !old
+	if !d.awake(ctx, cols) {
+		if d.waited == nil {
+			d.waited = map[int64]string{}
+		}
+		d.waited[account] = waitsFor
+		if settled {
+			return nil
+		}
 		return send()
 	}
 	turn := recommend.Turn{Account: account, Kind: recommend.TurnUpdate, Collections: cols, Reasons: slices.Clone(rec.Reasons)}
@@ -530,8 +609,11 @@ func (d *Due) person(ctx context.Context, account int64, cols []recommend.Declar
 	metrics.RecommendDueTotal.WithLabelValues(turn.Kind).Inc()
 	logging.FromContext(ctx).InfoContext(ctx, "recommend: a turn was published", "account", account,
 		"kind", turn.Kind, "reasons", len(turn.Reasons), "collections", len(cols))
-	if err := send(); err != nil {
-		return err
+	delete(d.waited, account)
+	if !settled {
+		if err := send(); err != nil {
+			return err
+		}
 	}
 	return d.update(ctx, account, func(r *dueRecord) {
 		// An event that arrived while the task went out stays pending.

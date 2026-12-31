@@ -207,6 +207,9 @@ func NewCommandWith(run RunFunc) *cobra.Command {
 	fs.StringVar(&d.RecommendContentEncoder, "recommend-content-encoder", d.RecommendContentEncoder,
 		"What makes a recommendation model's content table: auto, facts or cards. Auto is facts for a film library "+
 			"and, with --recommend-content-embed-model, cards for the others. Empty is auto.")
+	fs.StringVar(&d.RecommendModel, "recommend-model", d.RecommendModel,
+		"Model clustarr serves, in --namespace, that a person's turn is held with: the recommend agent's --llm-model where it "+
+			"has no --llm-url. It is woken before a turn is due, and the turn is published once it answers. Empty waits for none.")
 	fs.StringVar(&d.RecommendContentEmbedModel, "recommend-content-embed-model", d.RecommendContentEmbedModel,
 		"Embedding model of the recommend agent's --content-embed-url, the same as its --content-embed-model; "+
 			"empty says no endpoint is set.")

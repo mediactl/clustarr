@@ -593,3 +593,118 @@ func TestAFirstTurnForAPersonWithAProfileIsOneRebuildNotTwo(t *testing.T) {
 	require.NoError(t, r.due.Once(t.Context()))
 	assert.Len(t, r.bus.turns(t), 1)
 }
+
+// dueWaker is the model the turns are held with.
+type dueWaker struct {
+	ready bool
+	asked int
+	held  bool
+}
+
+func (*dueWaker) Lead(context.Context) time.Duration { return 2 * time.Minute }
+func (w *dueWaker) Ready(context.Context) bool       { w.asked++; w.held = true; return w.ready }
+func (w *dueWaker) Idle()                            { w.held = false }
+
+// The model is woken two minutes before a turn is due and let go once nobody
+// is near.
+func TestTheModelIsWokenBeforeATurnIsDueAndLetGoAfter(t *testing.T) {
+	r := dueNew(t)
+	w := &dueWaker{ready: true}
+	r.due.Model = w
+	require.NoError(t, r.feed.Once(t.Context()))
+	require.NoError(t, r.due.Once(t.Context()))
+	require.Len(t, r.bus.turns(t), 1)
+	require.NoError(t, r.due.Once(t.Context()))
+	require.False(t, w.held, "nobody is near")
+
+	r.watch(t, guidArrival, at(0))
+	require.NoError(t, r.due.Once(t.Context()))
+	assert.False(t, w.held, "ten minutes to go")
+	r.clock.Advance(7*time.Minute + 59*time.Second)
+	require.NoError(t, r.due.Once(t.Context()))
+	assert.False(t, w.held)
+	r.clock.Advance(time.Second)
+	require.NoError(t, r.due.Once(t.Context()))
+	assert.True(t, w.held, "two minutes to go")
+	assert.Len(t, r.bus.turns(t), 1, "and not due yet")
+	r.clock.Advance(2 * time.Minute)
+	require.NoError(t, r.due.Once(t.Context()))
+	assert.Len(t, r.bus.turns(t), 2)
+	require.NoError(t, r.due.Once(t.Context()))
+	assert.False(t, w.held)
+}
+
+// While the model wakes the turn stays due, and its settle, which needs no
+// model, goes out once.
+func TestATurnWaitsForItsModelAndItsSettleDoesNot(t *testing.T) {
+	r := dueNew(t)
+	w := &dueWaker{}
+	r.due.Model = w
+	require.NoError(t, r.feed.Once(t.Context()))
+	for range 5 {
+		require.NoError(t, r.due.Once(t.Context()))
+		r.clock.Advance(30 * time.Second)
+	}
+	assert.Empty(t, r.bus.turns(t))
+	assert.Len(t, r.bus.settles(t), 1)
+	assert.Equal(t, 5, w.asked)
+	assert.True(t, w.held)
+
+	w.ready = true
+	require.NoError(t, r.due.Once(t.Context()))
+	turns := r.bus.turns(t)
+	require.Len(t, turns, 1)
+	assert.Equal(t, recommend.TurnRebuild, turns[0].Kind)
+	assert.Len(t, r.bus.settles(t), 1, "it was settled when it began to wait")
+	require.NoError(t, r.due.Once(t.Context()))
+	assert.Len(t, r.bus.turns(t), 1)
+}
+
+// Two people's turns in one pass are one look at the model.
+func TestTheModelIsAskedOnceAPassWhoeverIsDue(t *testing.T) {
+	r := dueNew(t)
+	require.NoError(t, r.client.Create(t.Context(), keeperCollection("both", "u-both", "Friend", "owner")))
+	r.plex.play(plexOwner, guidArrival, at(5))
+	r.plex.play(friend, guidArrival, at(5))
+	require.NoError(t, r.feed.Once(t.Context()))
+	w := &dueWaker{}
+	r.due.Model = w
+	require.NoError(t, r.due.Once(t.Context()))
+	assert.Equal(t, 1, w.asked)
+	assert.Empty(t, r.bus.turns(t))
+
+	w.ready = true
+	require.NoError(t, r.due.Once(t.Context()))
+	assert.Equal(t, 2, w.asked)
+	assert.Len(t, r.bus.turns(t), 2, "the owner's and the friend's")
+}
+
+// A play while the turn waits is in the turn.
+func TestWhatHappensWhileATurnWaitsIsInIt(t *testing.T) {
+	r := dueNew(t)
+	r.due.Model = &dueWaker{}
+	require.NoError(t, r.feed.Once(t.Context()))
+	require.NoError(t, r.due.Once(t.Context()))
+	r.watch(t, guidArrival, at(0))
+	r.due.Model = &dueWaker{ready: true}
+	require.NoError(t, r.due.Once(t.Context()))
+	turns := r.bus.turns(t)
+	require.Len(t, turns, 1)
+	assert.Contains(t, turns[0].Reasons, "finished "+idArrival)
+}
+
+// A collection that names a server of its own needs no model of clustarr's.
+func TestATurnOnAnotherServerWaitsForNoModel(t *testing.T) {
+	r := dueNew(t)
+	w := &dueWaker{}
+	r.due.Model = w
+	pc := &catalogv1.PlexCollection{}
+	key := types.NamespacedName{Namespace: ns, Name: "top"}
+	require.NoError(t, r.client.Get(t.Context(), key, pc))
+	pc.Spec.Recommended.URL = "http://elsewhere"
+	require.NoError(t, r.client.Update(t.Context(), pc))
+	require.NoError(t, r.feed.Once(t.Context()))
+	require.NoError(t, r.due.Once(t.Context()))
+	assert.Len(t, r.bus.turns(t), 1)
+	assert.Zero(t, w.asked)
+}

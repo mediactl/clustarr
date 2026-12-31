@@ -40,6 +40,9 @@ import (
 	"github.com/mediactl/clustarr/pkg/events"
 	"github.com/mediactl/clustarr/pkg/events/membus"
 	"github.com/mediactl/clustarr/pkg/events/schema"
+	"github.com/mediactl/clustarr/pkg/inference"
+	"github.com/mediactl/clustarr/pkg/inference/hold/fake"
+	"github.com/mediactl/clustarr/pkg/k8s"
 	"github.com/mediactl/clustarr/pkg/recommend"
 	"github.com/mediactl/clustarr/pkg/recommend/linear"
 	"github.com/mediactl/clustarr/pkg/recommend/list"
@@ -66,7 +69,6 @@ func TestRegisterNeedsTheBusAndTheModel(t *testing.T) {
 		o   agent.Options
 	}{
 		"no bus":   {nil, agent.Options{LLMURL: "http://x", LLMModel: "m"}},
-		"no url":   {bus, agent.Options{LLMModel: "m"}},
 		"no model": {bus, agent.Options{LLMURL: "http://x"}},
 	} {
 		_, err := agent.Register(t.Context(), &registerMgr{}, tc.bus, tc.o)
@@ -161,6 +163,58 @@ func TestRegisterSubscribesTheConsumersAndATurnReachesTheModelOverHTTP(t *testin
 	assert.Equal(t, "qwen", requests[0]["model"])
 	assert.NotEmpty(t, requests[0]["tools"], "the six tools go to the model")
 	assert.Equal(t, "high", requests[0]["reasoning_effort"])
+}
+
+// With no URL the model is one clustarr serves: the turn holds it, asks nothing
+// while it wakes, and lets it go. The wait costs no delivery.
+func TestATurnWakesTheModelClustarrServes(t *testing.T) {
+	var requests []map[string]any
+	var mu sync.Mutex
+	srv := openAI(t, &requests, &mu)
+	m := fake.New(t, "qwen", srv.URL, inference.PhaseWaking)
+	bus := m.Bus()
+	b, _ := json.Marshal(rt.Record(false, rt.Catalog(), rt.Loved()...))
+	_, err := bus.KV(events.BucketRecommendSignals).Put(t.Context(), "7", b)
+	require.NoError(t, err)
+	for _, title := range rt.Catalog() {
+		tb, _ := json.Marshal(title)
+		_, err := bus.KV(events.BucketRecommendCatalog).Put(t.Context(), recommend.CatalogKey(title.Kind, title.TmdbID), tb)
+		require.NoError(t, err)
+	}
+	mgr := &registerMgr{}
+	o := agent.Options{Options: k8s.Options{Namespace: fake.Namespace}, LLMModel: "qwen", LLMContext: 16384}
+	_, err = agent.Register(t.Context(), mgr, bus, o)
+	require.NoError(t, err)
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{}, len(mgr.runnables))
+	for _, r := range mgr.runnables {
+		go func() { _ = r.Start(ctx); done <- struct{}{} }()
+	}
+	t.Cleanup(func() {
+		cancel()
+		for range mgr.runnables {
+			<-done
+		}
+	})
+	require.Zero(t, m.Held(), "nothing is asked, so nothing is held")
+
+	turns := turnRig{clock: clockwork.NewFakeClockAt(rt.Now), bus: bus.(*membus.Bus)}
+	turns.publish(t, turnTask(recommend.TurnRebuild))
+	require.Eventually(t, func() bool { return m.Held() == 1 }, 10*time.Second, 10*time.Millisecond)
+	mu.Lock()
+	assert.Empty(t, requests, "a model that wakes is not asked")
+	mu.Unlock()
+	hold := m.Taken()[0]
+	assert.Equal(t, "recommend agent", hold.Who)
+	assert.Equal(t, "a recommendation turn", hold.Why, "no person and no title")
+
+	m.Say(inference.PhaseReady, "")
+	kv := bus.KV(events.BucketRecommend)
+	require.Eventually(t, func() bool {
+		_, err := kv.Get(t.Context(), rt.Declared(1, 2).UID)
+		return err == nil
+	}, 20*time.Second, 20*time.Millisecond)
+	assert.Len(t, m.Taken(), 1, "one hold for the whole turn, of one delivery")
 }
 
 // Register hands the models it holds to the turn: the turn's search for

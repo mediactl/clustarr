@@ -682,7 +682,7 @@
               "additionalProperties": false,
               "required": ["url", "model"],
               "properties": {
-                "url": { "type": "string", "minLength": 1, "description": "The server's root, without /v1." },
+                "url": { "type": "string", "description": "The server's root, without /v1; empty for a Model clustarr serves (models.enabled)." },
                 "model": { "type": "string", "minLength": 1 },
                 "context": { "type": "integer", "minimum": 0, "description": "The context the server gives the model, in tokens; 0 leaves the agent's default (32768)." }
               }

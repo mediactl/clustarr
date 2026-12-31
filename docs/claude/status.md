@@ -2748,9 +2748,12 @@ the kind has `slots`, `threads`, `gpuLayers`, `cpuExpertLayers`,
 `mode: Auto`, now the default, follows holds that callers take with
 `pkg/inference/hold`: a hold wakes the model, and it sleeps `sleepAfter`
 (5 min) after the last ended. The llm import lists take one when their model
-has no URL (`pkg/inference/ask`). The recommend agent and the due pass
-(`app/inference/ahead`, `wakeAhead`) are next. Not on kind or talos; the CRD is applied
-by hand before the manager that reads it.
+has no URL (`pkg/inference/ask`), and so does the recommend agent for a turn
+when `agents.recommend.llm.url` is empty. The due pass wakes the model
+`wakeAhead` (2 min) before a turn is due and publishes the turn once it
+answers (`app/inference/ahead`, `--recommend-model`). Not on kind or talos;
+the CRD is applied by hand before the manager that reads it, and the
+recommend agent rolls with the manager or before it.
 
 
 **The recommendation engine: phases 0 to 4 built (2026-12-31; owner:
