@@ -5647,20 +5647,42 @@ a[data-release-link]:focus-visible {
   flex-basis: 0;
   min-width: 3px;
 }
-[data-seg="have"] {
+/* A library card's bar is one element: its first and last segments are its
+   own ::before and ::after, flex items of the bar as the spans are, grown by
+   --g1 and --g2 (views.cardStatus). */
+[data-avail-bar][data-a]::before,
+[data-avail-bar][data-z]::after {
+  content: "";
+  flex: var(--g1, 1) 1 0;
+  min-width: 3px;
+}
+[data-avail-bar][data-z]::after {
+  flex-grow: var(--g2, 1);
+}
+[data-seg="have"],
+[data-avail-bar][data-a="have"]::before,
+[data-avail-bar][data-z="have"]::after {
   background: color-mix(in oklch, var(--green), #1c1c1e var(--avail-mute));
 }
-[data-seg="cutoff"] {
+[data-seg="cutoff"],
+[data-avail-bar][data-a="cutoff"]::before,
+[data-avail-bar][data-z="cutoff"]::after {
   background: color-mix(in oklch, var(--orange), #1c1c1e var(--avail-mute));
 }
-[data-seg="flight"] {
+[data-seg="flight"],
+[data-avail-bar][data-a="flight"]::before,
+[data-avail-bar][data-z="flight"]::after {
   background: color-mix(in oklch, var(--blue), #1c1c1e var(--avail-mute));
 }
-[data-seg="missing"] {
+[data-seg="missing"],
+[data-avail-bar][data-a="missing"]::before,
+[data-avail-bar][data-z="missing"]::after {
   background: color-mix(in oklch, var(--red), #1c1c1e var(--avail-mute));
 }
 /* Nothing tracked: one grey segment, the unmonitored bar. */
-[data-seg="none"] {
+[data-seg="none"],
+[data-avail-bar][data-a="none"]::before,
+[data-avail-bar][data-z="none"]::after {
   background: color-mix(in srgb, var(--gray) 70%, transparent);
 }
 /* The glyph's circle is opaque (the owner, 2026-12-31: "Take blur off
@@ -5937,7 +5959,7 @@ section[data-section] + section[data-section] {
 }
 /* The portrait's base, not an underline of its name: 40% of the circle (at
    least 48), 8 under it, the name 12 under the bar. */
-[data-library-grid] [data-kind="artist"] [data-avail] [data-avail-bar] {
+[data-library-grid] [data-kind="artist"] [data-avail-bar] {
   left: 50%;
   right: auto;
   width: max(40%, 48px);
@@ -5950,8 +5972,8 @@ section[data-section] + section[data-section] {
   right: calc(14.6% - var(--status-glyph) / 2);
   bottom: calc(14.6% - var(--status-glyph) / 2);
 }
-[data-library-grid] [data-kind="artist"] [data-card-art] + div {
-  padding-top: 1.5rem;
+[data-library-grid] [data-kind="artist"] [data-card-art] + [data-card-title] {
+  margin-top: 1.5rem;
 }
 [data-library-grid] [data-kind="artist"] [data-card-title] {
   text-align: center;
@@ -6679,14 +6701,22 @@ html[data-selecting-rows] [data-toolbar-group] {
   height: max(100%, var(--hit-min));
   translate: -50% -50%;
 }
-/* A library card's mark is always laid out (2026-12-09, R3-grids-video-5):
-   shown by display, each toggle built and laid out a box in every card of
-   a filled Movies. At rest it is invisible, under the page's selecting
-   state it fades in, so entering or leaving Select changes paint only,
-   never geometry; Reduce Motion switches it at once. The display is the
-   selecting rule's above, so the toggle never changes it. */
-[data-library-grid] [data-select-mark] {
-  display: inline-flex;
+/* A library card's mark is the card's own ::after, no element (2026-12-31),
+   drawn as the lists' circle at the card's trailing corner, and it is always
+   laid out (2026-12-09, R3-grids-video-5): shown by display, each toggle
+   built and laid out a box in every card of a filled Movies. At rest it is
+   invisible, under the page's selecting state it fades in, so entering or
+   leaving Select changes paint only, never geometry; Reduce Motion switches
+   it at once. */
+[data-library-grid] > [data-ref]::after {
+  @apply bg-black/40 shadow;
+  content: "";
+  position: absolute;
+  z-index: 10;
+  width: var(--select-box);
+  height: var(--select-box);
+  border-radius: 9999px;
+  border: 1.5px solid var(--label-3);
   opacity: 0;
   visibility: hidden;
   transition:
@@ -6695,7 +6725,7 @@ html[data-selecting-rows] [data-toolbar-group] {
     background-color var(--dur-2) var(--ease-out),
     border-color var(--dur-2) var(--ease-out);
 }
-#library-page[data-selecting] [data-library-grid] [data-select-mark] {
+#library-page[data-selecting] [data-library-grid] > [data-ref]::after {
   opacity: 1;
   visibility: visible;
   transition:
@@ -6705,8 +6735,8 @@ html[data-selecting-rows] [data-toolbar-group] {
     border-color var(--dur-2) var(--ease-out);
 }
 @media (prefers-reduced-motion: reduce) {
-  [data-library-grid] [data-select-mark],
-  #library-page[data-selecting] [data-library-grid] [data-select-mark] {
+  [data-library-grid] > [data-ref]::after,
+  #library-page[data-selecting] [data-library-grid] > [data-ref]::after {
     transition: none;
   }
 }
@@ -8763,12 +8793,32 @@ a:not([data-slot], .glass, [class*="rounded"], [data-tabbar] a, [data-toptabs] a
   animation: var(--animate-pulse);
   animation-iteration-count: var(--art-pulse-runs);
 }
+/* A library card's Skeleton is its poster's ::before, no element (2026-12-31):
+   the same fill, under the image, pulsing on the same wait and hidden on the
+   same marks, only for a card with art to load (data-poster="art"). */
+[data-poster="art"] [data-card-poster]::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background: var(--art-fill);
+}
+[data-poster="art"] [data-card-poster][data-art-wait]::before {
+  animation: var(--animate-pulse);
+  animation-iteration-count: var(--art-pulse-runs);
+}
 /* Landed or failed (art.js): the Skeleton is hidden and still, so no
    animation runs under the art and art with an alpha channel shows the page
    through. Hidden, not removed: a box taken out of the layout cost a scroll
    through Movies a layout per landing (+41% layout, QA, 2026-12-08). */
 [data-art-loaded] > [data-art-skeleton],
 [data-art-failed] > [data-art-skeleton] {
+  visibility: hidden;
+  animation: none;
+}
+[data-poster="art"] [data-card-poster][data-art-loaded]::before,
+[data-poster="art"] [data-card-poster][data-art-failed]::before {
   visibility: hidden;
   animation: none;
 }
@@ -8941,6 +8991,7 @@ img[data-hero-logo][data-art-failed] ~ [data-hero-banner-title] {
 /* Reduce Motion: the Skeleton holds still, at full strength. */
 @media (prefers-reduced-motion: reduce) {
   [data-art-wait] > [data-art-skeleton],
+  [data-poster="art"] [data-card-poster][data-art-wait]::before,
   img[data-art-wait]:not([data-art-loaded], [data-art-failed]) {
     animation: none;
   }
@@ -9122,18 +9173,68 @@ img[data-hero-logo][data-art-failed] ~ [data-hero-banner-title] {
 }
 /* A grid card's selection mark: the trailing corner (the rating tab, part
    of the poster image, holds the leading one), the tint and its check when
-   ticked -- the list mark's own fill, which reads aria-checked. */
-[data-library-grid] > [data-ref] > [data-select-mark] {
+   ticked -- the list mark's own fill. The check is the card's ::before, laid
+   over the circle: the lists' Lucide check at 72% of the circle's content
+   box, its stroke 3. */
+[data-library-grid] > [data-ref]::after,
+#library-page[data-selecting] [data-library-grid] > [data-ref][data-selected]::before {
   top: calc(var(--ring-room) + 0.5rem);
   right: calc(var(--ring-room) + 0.5rem);
-  left: auto;
 }
-[data-library-grid] > [data-ref][data-selected] > [data-select-mark] {
+[data-library-grid] > [data-ref][data-selected]::after {
   border-color: var(--tint);
   background: var(--tint);
-  color: var(--on-tint);
+}
+#library-page[data-selecting] [data-library-grid] > [data-ref][data-selected]::before {
+  content: "";
+  position: absolute;
+  z-index: 11;
+  width: var(--select-box);
+  height: var(--select-box);
+  border: 1.5px solid transparent;
+  background: var(--on-tint) content-box;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E") center / 72% 72% no-repeat content-box;
 }
 
+/* A card's own look (2026-12-31, "Slim the card"): what the utility classes
+   on nine elements said, once, keyed on the data attributes the card carries.
+   In the components layer, so every rule below and every theme rule still
+   wins over it, as they won over the utilities. Each text style sets its
+   --tracking, never a letter-spacing: every element resolves it against its
+   own size (§2.3). */
+@layer components {
+  [data-library-grid] > [data-ref] {
+    @apply relative flex flex-col flex-nowrap items-stretch rounded-lg border-transparent text-sm transition-colors duration-100 outline-none;
+    --tracking: var(--ls-control);
+  }
+  [data-library-grid] > [data-ref] > [data-card-art] {
+    @apply relative overflow-hidden rounded-lg;
+  }
+  [data-library-grid] > [data-ref] [data-card-poster] {
+    @apply w-full;
+    aspect-ratio: 2 / 3;
+  }
+  /* Square art (views.squareArt). */
+  [data-library-grid] > [data-ref]:is([data-kind="artist"], [data-kind="album"], [data-kind="audiobook"]) [data-card-poster] {
+    aspect-ratio: 1 / 1;
+  }
+  [data-library-grid] > [data-ref] [data-card-poster] > img {
+    @apply absolute inset-0 h-full w-full object-cover;
+  }
+  [data-library-grid] > [data-ref] > [data-card-title] {
+    @apply mt-2 min-w-0 truncate font-medium text-label-1;
+    font-size: var(--fs-footnote);
+    line-height: var(--lh-footnote);
+    --tracking: var(--ls-footnote);
+  }
+  [data-library-grid] > [data-ref] > [data-card-year],
+  [data-library-grid] > [data-ref] > [data-card-details] {
+    @apply min-w-0 truncate pt-0.5 text-label-2;
+    font-size: var(--fs-footnote);
+    line-height: var(--lh-footnote);
+    --tracking: var(--ls-footnote);
+  }
+}
 /* A poster card has no surface of its own: the art, then its lines. */
 [data-library-grid] [data-slot="item"] {
   background: none;

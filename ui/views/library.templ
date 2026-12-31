@@ -24,7 +24,6 @@ import (
 
 	"github.com/mediactl/clustarr/pkg/data/pb"
 	"github.com/mediactl/clustarr/ui/components/alert"
-	"github.com/mediactl/clustarr/ui/components/aspectratio"
 	"github.com/mediactl/clustarr/ui/components/alertdialog"
 	"github.com/mediactl/clustarr/ui/components/badge"
 	"github.com/mediactl/clustarr/ui/components/button"
@@ -334,10 +333,17 @@ func emptyAttrs(cards int) templ.Attributes {
 	return attrs
 }
 
-// libraryCard renders one LibraryItem as shadcn-templ's item: the whole
-// tile is the link to the detail page, the poster is the item's media at
-// poster ratio, the title (with the year) and the kind and profile are its
-// title and description, and monitored, phase and on-disk are badges.
+// libraryCard renders one LibraryItem's card: the whole tile is the link to
+// the detail page, the poster is the item's media at poster ratio, the title,
+// the year and the details line under it. It is nine elements (owner,
+// 2026-12-31: "Slim the card ... it must look the same"): the root, the
+// link, the art, its poster and image, the availability bar and the three
+// lines. Its look is input.css's, keyed on the data attributes the card
+// carries ("A card's own look"), not utility classes; the loading Skeleton
+// is the poster's ::before, the select mark the root's two pseudo-elements
+// and the bar's segments the bar's. The root keeps data-slot="item" for the
+// rules and the scripts that name a row by it, and class group/card for the
+// action bar's variants.
 // Every card carries data-ref, data-kind, data-monitored, data-phase and
 // data-hasfile (ruling R8): the UI tests assert on these attributes, not on
 // visible copy, so a wording change does not break a test and a markup
@@ -353,63 +359,53 @@ func emptyAttrs(cards int) templ.Attributes {
 // four buttons a card were half of a card's 10 KB, and a grid of a
 // thousand cards renders them all).
 templ libraryCard(li Card) {
-	@item.Item(item.Props{
-		Variant: item.VariantMuted,
-		ID:      li.id(),
-		Class:   "group/card relative flex-col flex-nowrap items-stretch gap-0 rounded-lg border-0 bg-transparent p-0 hover:bg-transparent",
-		Attributes: templ.Attributes{
-			"data-ref":       li.Namespace + "/" + li.Name,
-			"data-rm-row":    true,
-			"data-rm-title":  cardLabel(li),
-			"data-wanted":    fmt.Sprintf("%t", li.Avail.Wanted),
-			"data-kind":      string(li.Kind),
-			"data-monitored": fmt.Sprintf("%t", li.Monitored),
-			"data-phase":     li.Phase,
-			"data-hasfile":   fmt.Sprintf("%t", li.HasFile),
-			"data-year":      fmt.Sprint(li.Year),
-			"data-profile":   li.Profile,
-			"data-poster":    posterState(li.Poster),
-			"data-fp":        li.Fingerprint,
-			"data-parallax":  true,
-		},
-	}) {
+	<div
+		id={ li.id() }
+		data-slot="item"
+		class="group/card"
+		data-ref={ li.Namespace + "/" + li.Name }
+		data-rm-row
+		data-rm-title={ cardLabel(li) }
+		data-wanted={ fmt.Sprintf("%t", li.Avail.Wanted) }
+		data-kind={ string(li.Kind) }
+		data-monitored={ fmt.Sprintf("%t", li.Monitored) }
+		data-phase={ li.Phase }
+		data-hasfile={ fmt.Sprintf("%t", li.HasFile) }
+		data-year={ fmt.Sprint(li.Year) }
+		data-profile={ li.Profile }
+		data-poster={ posterState(li.Poster) }
+		data-fp={ li.Fingerprint }
+		data-parallax
+	>
 		<a
 			data-card-link
 			preload="mouseover"
 			href={ templ.SafeURL(li.path()) }
 			aria-label={ cardName(li) }
 			data-card-name={ cardLabel(li) }
-			class="absolute inset-0 z-[1] rounded-[inherit] outline-none"
 		></a>
-		<span data-select-mark aria-hidden="true" class="absolute top-2 right-2 z-10 flex size-6 items-center justify-center rounded-full border-2 border-white/80 bg-black/40 text-primary-foreground shadow group-data-selected/card:border-primary group-data-selected/card:bg-primary">
-			@icon.Icon("check")(icon.Props{Class: "hidden size-4 group-data-selected/card:block"})
-		</span>
 		// The art is the card (owner, 2026-11-17, after the Plex apps'
 		// grids): the poster, rounded, with the status stripe along its
 		// foot, and the title and a line under it on the page itself, no
 		// surface around them. The ring and the lift are the art's
 		// (input.css).
-		<div data-card-art class="relative overflow-hidden rounded-lg">
-			@aspectratio.AspectRatio(aspectratio.Props{Ratio: artRatio(li.Kind), Class: "w-full bg-muted", Attributes: templ.Attributes{"data-card-poster": true}}) {
+		<div data-card-art>
+			<div data-card-poster>
 				@posterFill(li.Poster, li.Title, li.ArtKey)
-			}
+			</div>
 			@cardStatus(li)
 		</div>
 		// The card names its item (2026-11-17: a tab was a wall of unnamed
 		// posters wherever the art carries no title, the Music tab above
 		// all), then its monitored status and quality profile on one line.
-		<div class="min-w-0 pt-2 text-footnote">
-			<div data-card-title class="truncate font-medium text-label-1">{ li.Title }</div>
-			if li.Year > 0 {
-				<div data-card-year class="truncate pt-0.5 text-label-2">{ fmt.Sprint(li.Year) }</div>
-			}
-			// Monitored is drawn (the art undimmed), so the line says only
-			// Unmonitored, then the profile, then a parent's count.
-			<div data-card-details class="truncate pt-0.5 text-label-2">
-				{ cardDetails(li) }
-			</div>
-		</div>
-	}
+		<div data-card-title>{ li.Title }</div>
+		if li.Year > 0 {
+			<div data-card-year>{ fmt.Sprint(li.Year) }</div>
+		}
+		// Monitored is drawn (the art undimmed), so the line says only
+		// Unmonitored, then the profile, then a parent's count.
+		<div data-card-details>{ cardDetails(li) }</div>
+	</div>
 }
 
 // cardLabel is the card's accessible name and tooltip: the title and year.
@@ -599,20 +595,19 @@ templ ActionErrorToastTitled(title, code, message string) {
 // there is none, the item's title under the slot's glyph, as the TV app's
 // title card names a film it has no art for. The box is the artwork slot
 // (style guide §7.5, "Artwork placeholders"): while the art loads, the
-// Skeleton under it (artSkeleton); with none, or once it fails, its
+// Skeleton's look under it, which on a card is the slot's own ::before
+// (input.css), no element; with none, or once it fails, its
 // [data-card-poster] draws the tile and the glyph its card's data-kind
 // picks (the card's data-poster="none" says there is none). data-art is
 // its image key, which the SSE art event (ui/static/art.js) swaps to a new
 // digest.
 templ posterFill(url, title, artKey string) {
 	if url != "" {
-		@artSkeleton()
 		<img
 			src={ templ.URL(url) }
 			data-art={ artKey }
 			alt={ title }
 			loading="lazy"
-			class="absolute inset-0 h-full w-full object-cover"
 		/>
 	} else {
 		<div data-art-none class="line-clamp-3 px-3 text-center text-footnote font-medium text-label-2">{ title }</div>
@@ -1357,18 +1352,41 @@ func libraryActionURL(item cards.LibraryItem, action string) string {
 // (input.css), never the bar. data-status and data-tone name the state for
 // the tests and the stream's fingerprint.
 templ cardStatus(li Card) {
-	<div data-status={ li.Status } data-tone={ statusTone(li.Status) } data-avail data-avail-glyph?={ li.Avail.Glyph() != "" } class="pointer-events-none absolute inset-0">
-		@availMark(li.Avail, availWords(li))
+	{{ first, middle, last := cardSegs(li.Avail) }}
+	<div
+		data-status={ li.Status }
+		data-tone={ statusTone(li.Status) }
+		data-avail
+		data-avail-glyph?={ li.Avail.Glyph() != "" }
+		if !li.Avail.Deleting {
+			data-avail-bar
+			data-a={ first.kind }
+			if last.kind != "" {
+				data-z={ last.kind }
+				style={ cardGrow(first, last) }
+			}
+		}
+		aria-hidden="true"
+	>
+		if !li.Avail.Deleting && middle.kind != "" {
+			<span data-seg={ middle.kind } style={ grow(middle.n) }></span>
+		}
 	</div>
+	@availGlyph(li.Avail, availWords(li))
 }
 
-// availMark is the mark's bar and glyph, words its tooltip.
+// availMark is a tile's mark, the bar and the glyph, words its tooltip.
 templ availMark(a cards.Avail, words string) {
 	if !a.Deleting {
 		<div data-avail-bar aria-hidden="true">
 			@availSegs(a)
 		</div>
 	}
+	@availGlyph(a, words)
+}
+
+// availGlyph is the mark's glyph, words its tooltip.
+templ availGlyph(a cards.Avail, words string) {
 	if g := a.Glyph(); g != "" {
 		<span data-avail-mark={ g } title={ words }>
 			switch g {
@@ -1417,18 +1435,56 @@ templ rowAvailBar(a cards.Avail) {
 // black-and-white art, and grey is the unmonitored bar the owner
 // remembers).
 templ availSegs(a cards.Avail) {
+	for _, seg := range barSegs(a) {
+		<span data-seg={ seg.kind } style={ grow(seg.n) }></span>
+	}
+}
+
+// barSeg is one segment of a bar: its kind (data-seg's value) and share.
+type barSeg struct {
+	kind string
+	n    int32
+}
+
+// barSegs are a's segments in order.
+func barSegs(a cards.Avail) []barSeg {
+	var segs []barSeg
 	if a.Total == 0 {
-		<span data-seg="none" style={ grow(1) }></span>
+		segs = append(segs, barSeg{"none", 1})
 	}
 	if a.Have > 0 {
-		<span data-seg={ haveSeg(a) } style={ grow(a.Have) }></span>
+		segs = append(segs, barSeg{haveSeg(a), a.Have})
 	}
 	if a.Flight > 0 {
-		<span data-seg="flight" style={ grow(a.Flight) }></span>
+		segs = append(segs, barSeg{"flight", a.Flight})
 	}
 	if a.Missing > 0 {
-		<span data-seg="missing" style={ grow(a.Missing) }></span>
+		segs = append(segs, barSeg{"missing", a.Missing})
 	}
+	return segs
+}
+
+// cardSegs splits a's segments as a card draws them: the first, the one
+// between when there are three, and the last when there are two or more
+// (the zero barSeg for none). A total with nothing on disk, in flight or
+// missing has no segment at all.
+func cardSegs(a cards.Avail) (first, middle, last barSeg) {
+	segs := barSegs(a)
+	if len(segs) > 0 {
+		first = segs[0]
+	}
+	if len(segs) > 1 {
+		last = segs[len(segs)-1]
+	}
+	if len(segs) > 2 {
+		middle = segs[1]
+	}
+	return first, middle, last
+}
+
+// cardGrow is the two pseudo-element segments' shares.
+func cardGrow(first, last barSeg) templ.SafeCSS {
+	return templ.SafeCSS(fmt.Sprintf("--g1:%d;--g2:%d", first.n, last.n))
 }
 
 func haveSeg(a cards.Avail) string {

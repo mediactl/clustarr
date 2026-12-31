@@ -716,26 +716,20 @@ func TestALibrarySelectMarkIsNeverDisplayToggled(t *testing.T) {
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/library/movies", nil))
 	require.Equal(t, http.StatusOK, rec.Code)
-	mark := requireTag(t, rec.Body.String(), `data-select-mark aria-hidden="true" class=`)
-	class := regexp.MustCompile(`class="([^"]*)"`).FindStringSubmatch(mark)
-	require.NotNil(t, class, mark)
-	classes := strings.Fields(class[1])
-	require.NotContains(t, classes, "hidden", "the mark is laid out at rest: Select changes paint, not geometry")
-	require.Contains(t, classes, "flex")
-	for _, c := range classes {
-		require.False(t, strings.HasPrefix(c, "group-data-selecting/"), "no variant displays the mark by the page's state: %s", c)
-	}
+	require.NotContains(t, rec.Body.String(), "data-select-mark", "a card's mark is its own ::after, no element")
 
 	css, err := os.ReadFile("static/input.css")
 	require.NoError(t, err)
-	rest := cssRule(t, string(css), "[data-library-grid] [data-select-mark] {")
+	rest := cssRule(t, string(css), "[data-library-grid] > [data-ref]::after {")
 	require.Contains(t, rest, "opacity: 0;")
 	require.Contains(t, rest, "visibility: hidden;")
 	require.NotContains(t, rest, "display: none")
-	on := cssRule(t, string(css), "#library-page[data-selecting] [data-library-grid] [data-select-mark] {")
+	on := cssRule(t, string(css), "#library-page[data-selecting] [data-library-grid] > [data-ref]::after {")
 	require.Contains(t, on, "opacity: 1;")
 	require.Contains(t, on, "visibility: visible;")
 	require.NotContains(t, on, "display", "the toggle never changes the mark's display")
+	require.Contains(t, string(css), "[data-library-grid] > [data-ref][data-selected]::before {\n  content: \"\";", "a ticked card's check")
+	require.Contains(t, string(css), "background: var(--on-tint) content-box;\n  mask: url(")
 
 	// Select holds the art still with no rule of its own (2026-12-14,
 	// R5-grids-video-2): on the card the rule restyled all 1,295 cards of a

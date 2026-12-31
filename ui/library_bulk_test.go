@@ -228,7 +228,7 @@ func TestLibraryPageHasTheMassEditor(t *testing.T) {
 	// Each card has its selection mark, shown only while selecting.
 	card := requireTag(t, body, `data-ref="media/arrival"`, "group/card")
 	require.NotEmpty(t, card)
-	require.Equal(t, 2, strings.Count(body, `data-select-mark`), "one mark per card")
+	require.NotContains(t, body, `data-select-mark`, "a card's mark is its own ::after, keyed on data-ref")
 	require.Contains(t, body, `data-card-details`)
 	require.Contains(t, body, `var(--library-poster-width,160px)`, "the grid's column is the Options menu's poster size")
 

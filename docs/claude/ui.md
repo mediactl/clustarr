@@ -1007,6 +1007,55 @@ request is: the dependency rule's "with the PR opened" waits on that yes.
   vendor from the fork again, or, once a release has both, from the registry
   and delete the test and this entry's MUST.
 
+**A library card is nine elements** (owner, 2026-12-31: "Slim the card. Each
+card is 16 elements and about 980 characters of class names. Drawing the
+select mark and availability bar in CSS and merging the text wrappers would
+get to roughly 9-10 elements" -- "Approve - but it must look the same and pass
+inspection from the Apple UX Designer agent"). The card is its root, link,
+art, poster, image, availability bar, title, year and details. What went:
+the select mark's span, svg and path (the root's `::after`, and `::before`
+for the ticked check), the Skeleton element (the poster's `::before`, keyed on
+`data-poster="art"`), the bar's wrapper and its segment spans (one element
+whose `::before` and `::after` are the first and last segments; a third is a
+span), and the text wrapper. Every utility class on the card but `group/card`
+is a rule in `input.css` keyed on the card's data attributes ("A card's own
+look", `@layer components`, so what beat a utility still beats it);
+`library.js` measures a card from its lines rather than the wrapper.
+`item.Item` and `aspectratio` are no longer used by a card. A glyph (ring or
+icon) is elements still: few cards have one. Kinds: every library grid card
+(movie, series, artist, author, book, comic, audiobook); album and book tiles,
+season rows, Find and Add New are unchanged.
+
+Two things bit, both found by comparing computed styles card by card:
+`text-footnote` as a declaration sets `letter-spacing` itself, where the class
+also sets `--tracking` and the unlayered `:where(body *)` rule draws it (§2.3),
+so a text style moved off a class must set `--tracking`; and the first
+"baseline" preview was an older build than HEAD, so compare against a build of
+the commit the change sits on.
+
+Measured 2026-12-31 against a build of the parent commit, read-only on
+talos's library: a card 16 elements to 9, its markup about 2,700 bytes to
+1,130-1,170, a fill chunk of 200 cards 540 KB to 228 KB, Movies 25,202 nodes
+to 14,744 and TV about 8,470 to 5,357. Chromium headless, phone viewport,
+medians of five: Movies script 507 to 290 ms, style 248 to 211, layout 159
+to 160, task 1,699 to 1,348; TV barely moved. WebKitGTK, a root custom
+property changed on TV: 301-1,078 ms (six runs) to 156-230 (four), on a
+loaded machine, so read the direction and not the figure. **Its MiniBrowser
+opens a real window when `WAYLAND_DISPLAY` is set**, whatever `xvfb-run`
+says: run no WebKit kit from a desktop session (owner, 2026-12-31: "Stop
+popping up windows - use chromium or puppeteer like before").
+
+Pixels, before against after at phone, tablet and desktop (95 states): the
+one difference above capture noise is the ticked mark's check, which the mask
+rasterizes about one device pixel off the inline SVG (31 pixels a ticked card
+at 1x, about 160 at 3x); no positioning or sizing of the pseudo-element
+removed it. Not seen on a phone.
+
+An empty card root is what a later "fill on approach" can use: its
+attributes are all the manifest need supply, its poster's ratio follows
+`data-kind`, and both its pseudo-elements stay the select mark's, so a
+skeleton for a childless root is a background image on it.
+
 **Under 64rem a library's index is a fast-scroll handle** (owner,
 2026-12-08, with a screenshot of the Plex app on an iPhone: "Ensure the Plex
 mobile scroll component exists on our libraries in mobile view. ... When

@@ -75,7 +75,7 @@ func artSlotOf(img *goquery.Selection) string {
 // poster, portrait, cover, still and its children's tiles -- sits in a slot
 // carrying the stand-in's hook. A slot that wraps its image holds
 // shadcn-templ's Skeleton beside it, before it, so the Skeleton is under it
-// while it loads; a slot with no image holds none and says it is final
+// while it loads (a library card's is its poster's ::before, no element); a slot with no image holds none and says it is final
 // (data-art-empty, or its card's data-poster="none"), so its stand-in is
 // the static tile and glyph, never a pulse. Each page is rendered through
 // the server, as a browser asks for it. A slot naming a kind names one the
@@ -120,7 +120,15 @@ func TestEveryItemImageStandsInASlot(t *testing.T) {
 				hook := artSlotOf(img)
 				require.NotEmpty(t, hook, "%s: an item's image stands in no artwork slot, so nothing stands in for it while it loads or after it fails: %s", path, html)
 				hooks[hook]++
-				if hook == "[data-art-slot] > img" || hook == "[data-card-poster] > img" {
+				if hook == "[data-card-poster] > img" {
+					// A card's Skeleton is its poster's ::before, drawn for
+					// a card that says it has art to load.
+					slot, _ := goquery.OuterHtml(img.Parent())
+					poster, _ := img.Closest("[data-poster]").Attr("data-poster")
+					require.Equal(t, "art", poster, "%s: %s", path, slot)
+					require.Zero(t, img.Parent().ChildrenFiltered(`[data-slot="skeleton"]`).Length(), "%s: %s", path, slot)
+				}
+				if hook == "[data-art-slot] > img" {
 					slot, _ := goquery.OuterHtml(img.Parent())
 					require.Equal(t, 1, img.Parent().ChildrenFiltered(`[data-slot="skeleton"][data-art-skeleton]`).Length(), "%s: a slot whose image can load holds one Skeleton, with the stylesheet's hook, under the image while it loads: %s", path, slot)
 					require.Equal(t, 1, img.PrevAllFiltered(`[data-slot="skeleton"][data-art-skeleton]`).Length(), "%s: the Skeleton comes before the image: %s", path, slot)
@@ -159,6 +167,9 @@ func TestEveryItemImageStandsInASlot(t *testing.T) {
 	// would draw the generic picture).
 	for _, rule := range []string{
 		"[data-art-loaded] > [data-art-skeleton],\n[data-art-failed] > [data-art-skeleton] {\n  visibility: hidden;\n  animation: none;",
+		"[data-poster=\"art\"] [data-card-poster]::before {\n  content: \"\";\n  position: absolute;\n  inset: 0;\n  z-index: -1;\n  border-radius: inherit;\n  background: var(--art-fill);",
+		"[data-poster=\"art\"] [data-card-poster][data-art-wait]::before {\n  animation: var(--animate-pulse);",
+		"[data-poster=\"art\"] [data-card-poster][data-art-loaded]::before,\n[data-poster=\"art\"] [data-card-poster][data-art-failed]::before {\n  visibility: hidden;\n  animation: none;",
 		"[data-art-slot][data-art-empty]:not(img),\n[data-art-slot][data-art-failed]:not(img),\n[data-card-poster][data-art-failed],\n[data-poster=\"none\"] [data-card-poster] {\n  background-color: var(--art-fill);",
 		"[data-art-slot][data-art-empty]:not(img, [data-art-slot=\"\"])::after,",
 		"img[data-art-slot],\n[data-hero-banner] > img,\n[data-hero-art] > img {\n  background-color: var(--art-fill);",

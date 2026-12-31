@@ -1245,7 +1245,7 @@
     card = card || g.firstElementChild;
     var art = card && card.querySelector("[data-card-art]");
     var title = card && card.querySelector("[data-card-title]");
-    if (!art || !title || !title.parentElement) return;
+    if (!art || !title) return;
     // The card's row, each card rendered for the read when none is on
     // screen.
     var row = rowOf(card);
@@ -1268,10 +1268,13 @@
     var h = 0;
     row.forEach(function (c) {
       var a = c.querySelector("[data-card-art]");
-      var t = c.querySelector("[data-card-title]");
-      if (!a || !t || !t.parentElement) return;
-      var own = t.parentElement.getBoundingClientRect().bottom - a.getBoundingClientRect().top;
-      if (own > h) h = own;
+      if (!a) return;
+      var top = a.getBoundingClientRect().top;
+      // The card's lowest line; a hidden one's rect is all zeroes.
+      c.querySelectorAll("[data-card-title], [data-card-year], [data-card-details]").forEach(function (line) {
+        var own = line.getBoundingClientRect().bottom - top;
+        if (own > h) h = own;
+      });
     });
     h = Math.round(h * 64) / 64;
     // The pending rows' columns, pitch and tile, from the same layout.

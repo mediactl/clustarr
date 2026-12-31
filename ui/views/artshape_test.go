@@ -20,6 +20,8 @@ package views
 import (
 	"bytes"
 	"context"
+	"regexp"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -34,20 +36,20 @@ import (
 // cut its sides off. Every other kind keeps the 2:3 poster, a book's cover
 // and an author's photo included.
 func TestMusicCardsAreSquareAndTheRestPosters(t *testing.T) {
-	for kind, want := range map[mediakind.Kind]string{
-		mediakind.Artist:    "--ratio: 1/1",
-		mediakind.Album:     "--ratio: 1/1",
-		mediakind.Audiobook: "--ratio: 1/1",
-		mediakind.Movie:     "--ratio: 2/3",
-		mediakind.Series:    "--ratio: 2/3",
-		mediakind.Author:    "--ratio: 2/3",
-		mediakind.Book:      "--ratio: 2/3",
-		mediakind.Comic:     "--ratio: 2/3",
+	// A card's ratio is input.css's, by its data-kind: the square rule names
+	// exactly the kinds squareArt does, the rest take the grid's 2:3.
+	css := readInputCSS(t)
+	rule := regexp.MustCompile(`(?m)^  \[data-library-grid\] > \[data-ref\]:is\(([^)]*)\) \[data-card-poster\] \{\n    aspect-ratio: 1 / 1;`).FindStringSubmatch(css)
+	require.NotNil(t, rule, "input.css has no square card rule")
+	require.Contains(t, css, "[data-library-grid] > [data-ref] [data-card-poster] {\n    @apply w-full;\n    aspect-ratio: 2 / 3;")
+	for _, kind := range []mediakind.Kind{
+		mediakind.Artist, mediakind.Album, mediakind.Audiobook, mediakind.Movie,
+		mediakind.Series, mediakind.Author, mediakind.Book, mediakind.Comic,
 	} {
-		li := Card{Kind: kind, Title: "X", Namespace: "ns", Name: "x", Poster: "/art/x"}
+		assert.Equal(t, squareArt(kind), strings.Contains(rule[1], `[data-kind="`+string(kind)+`"]`), "%s card", kind)
 		var buf bytes.Buffer
-		require.NoError(t, libraryCard(li).Render(context.Background(), &buf))
-		assert.Contains(t, buf.String(), want, "%s card", kind)
+		require.NoError(t, libraryCard(Card{Kind: kind, Title: "X", Namespace: "ns", Name: "x", Poster: "/art/x"}).Render(context.Background(), &buf))
+		assert.Contains(t, buf.String(), `data-kind="`+string(kind)+`"`, "%s card", kind)
 	}
 }
 

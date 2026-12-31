@@ -47,9 +47,9 @@ func tagWith(t *testing.T, body, attr string) string {
 }
 
 // TestLibraryCardsFollowRadarrsPosterGrid: a library card is Radarr's
-// poster tile (design 2026-09-24) built from shadcn-templ's item,
-// aspect-ratio and tooltip: the whole tile is the link, the poster fills
-// it at 2:3 inside the aspect-ratio slot with the title as a tooltip
+// poster tile (design 2026-09-24), nine elements styled by input.css
+// (2026-12-31) with shadcn-templ's tooltip: the whole tile is the link, the
+// poster fills its box with the title as a tooltip
 // (drawn on the first hover since 2026-11-10) rather than printed text, a status stripe under the poster carries
 // data-status, and the footer is two centred lines -- the monitored state
 // and the quality profile. Every data attribute the earlier tests key on
@@ -75,7 +75,7 @@ func TestLibraryCardsFollowRadarrsPosterGrid(t *testing.T) {
 	body := rec.Body.String()
 
 	require.Equal(t, 1, strings.Count(body, `data-slot="item-group"`), "the grid is one item group")
-	require.Equal(t, 3, strings.Count(body, `data-slot="aspect-ratio"`), "every card has a poster box, art or not")
+	require.Equal(t, 3, strings.Count(body, `data-card-poster`), "every card has a poster box, art or not")
 	require.NotContains(t, body, `data-slot="item-title"`, "the poster carries the title; the card prints none")
 
 	// The whole tile is the link, stretched over the card (2026-10-06): the
@@ -87,7 +87,7 @@ func TestLibraryCardsFollowRadarrsPosterGrid(t *testing.T) {
 	at := strings.Index(body, `data-ref="default/arrival"`)
 	// Its accessible name says what the availability mark draws; its
 	// plain name is the tooltip's and the delete question's.
-	link := requireTag(t, body[at:], `data-card-link`, `href="/library/default/movie/arrival"`, `aria-label="Arrival (2016), Complete"`, `data-card-name="Arrival (2016)"`, "absolute", "inset-0")
+	link := requireTag(t, body[at:], `data-card-link`, `href="/library/default/movie/arrival"`, `aria-label="Arrival (2016), Complete"`, `data-card-name="Arrival (2016)"`)
 	require.True(t, strings.HasPrefix(link, "<a "), link)
 	for _, attr := range []string{
 		`data-kind="movie"`, `data-monitored="true"`, `data-phase="Imported"`, `data-hasfile="true"`,
@@ -96,7 +96,7 @@ func TestLibraryCardsFollowRadarrsPosterGrid(t *testing.T) {
 		require.Contains(t, card, attr, "the card keeps the attribute the tests key on")
 	}
 
-	require.Regexp(t, regexp.MustCompile(`data-slot="aspect-ratio"[^>]*--ratio: 2/3[^>]*>[^<]*<div[^>]*data-slot="skeleton"[^>]*data-art-skeleton[^>]*></div>[^<]*<img[^>]*alt="Arrival"`), body, "the poster fills a 2:3 box, over the Skeleton that stands in while it loads")
+	require.Regexp(t, regexp.MustCompile(`<div data-card-poster>\s*<img[^>]*alt="Arrival"`), body, "the poster fills the card's box; the loading stand-in is the box's ::before, keyed on data-poster=\"art\"")
 	img := tagWith(t, body, `alt="Arrival"`)
 	require.Contains(t, img, `src="`+arrivalPoster+`"`, "the poster is this ui's own /art route, never a provider's URL")
 	require.Contains(t, img, `loading="lazy"`)
@@ -124,7 +124,7 @@ func TestLibraryCardsFollowRadarrsPosterGrid(t *testing.T) {
 	// The availability mark (style guide §7.4): on disk, a full green
 	// bar and no glyph; monitored is drawn (the art undimmed), so the
 	// details line says only the profile.
-	require.Contains(t, footer, `data-seg="have"`)
+	require.Contains(t, footer, `data-a="have"`)
 	require.NotContains(t, footer, `data-avail-mark`)
 	require.NotContains(t, footer, "Monitored")
 	require.Contains(t, footer, "hd-bluray-web")
@@ -132,10 +132,10 @@ func TestLibraryCardsFollowRadarrsPosterGrid(t *testing.T) {
 	heatCard := tagWith(t, body, `data-ref="default/heat"`)
 	require.Contains(t, heatCard, `data-poster="none"`)
 	require.NotContains(t, body, `alt="Heat"`, "no art means no image tag, a placeholder with the title instead")
-	require.Regexp(t, regexp.MustCompile(`data-slot="aspect-ratio"[^>]*>\s*<div[^>]*>[^<]*Heat`), body, "the placeholder names the film")
+	require.Regexp(t, regexp.MustCompile(`<div data-card-poster>\s*<div data-art-none[^>]*>[^<]*Heat`), body, "the placeholder names the film")
 	requireTag(t, body, `data-status="missing"`, `data-tone="missing"`, `data-avail-glyph`)
 	requireTag(t, body, `data-avail-mark="missing"`)
-	requireTag(t, body, `data-seg="missing"`)
+	requireTag(t, body, `data-a="missing"`)
 	requireTag(t, body, `data-status="unmonitored"`, `data-tone="idle"`)
 	require.Contains(t, body, "Unmonitored", "the details line says it")
 }
