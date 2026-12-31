@@ -278,6 +278,36 @@ func TestOnlyACrowdOrdersACollection(t *testing.T) {
 	}
 }
 
+// A library with a crowd says nothing for a person who has liked nothing the
+// public rated: their list is the most voted, and orders no collection.
+func TestAPersonTheCrowdSaysNothingForIsNotOrdered(t *testing.T) {
+	disliked := make([]signals.Entry, 6)
+	for i := range disliked {
+		disliked[i] = fixture.Rated(i+1, 2, time.Duration(i+1)*day)
+	}
+	western := fixture.Films(60)
+	western[40].Genres = []string{"Western"}
+	for name, tc := range map[string]struct {
+		rec    signals.Record
+		source string
+		want   bool
+	}{
+		"likes with rows":      {fixture.Record(nil, likes3()...), list.SourceJoin, true},
+		"dislikes alone":       {fixture.Record(nil, disliked...), list.SourceJoin, false},
+		"a like with no row":   {fixture.Record(nil, fixture.Rated(50, 10, day)), list.SourceJoin, false},
+		"nothing at all":       {fixture.Record(nil), list.SourcePopular, false},
+		"declared likes alone": {fixture.Record(&recommend.PersonProfile{Likes: []string{"western"}}), list.SourceDeclared, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := build(t, fixture.Model(60, crowd(), 50), western, tc.rec)
+			assert.Equal(t, tc.source, r.Source)
+			assert.NotEmpty(t, r.Entries)
+			assert.NotEmpty(t, r.Model)
+			assert.Equal(t, tc.want, list.Orders(recommend.Declared{}, r))
+		})
+	}
+}
+
 // wide is a library whose entries are as long as they get: seven-digit ids,
 // every part, three becauses.
 func TestTwoHundredEntriesFitUnder64KB(t *testing.T) {

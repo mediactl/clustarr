@@ -19,6 +19,7 @@ package agent_test
 
 import (
 	"slices"
+	"strconv"
 	"testing"
 	"time"
 
@@ -101,9 +102,20 @@ func TestALibraryWithNoModelIsSettledAsItWasBeforeThereWereLists(t *testing.T) {
 }
 
 // TestAThinFormingEmptiesNoShelfAndNoRow: a person who now dislikes what they
-// watched has a list with no reason in it.
+// watched but one film, with two others like it left to see, has a list with
+// too few titles that have a reason in it.
 func TestAThinFormingEmptiesNoShelfAndNoRow(t *testing.T) {
-	r := settleNew(t, true, rt.Loved()...)
+	lone := rt.ID("comedy", 9)
+	m := clusterModel(t, func(from, to string) float32 {
+		switch {
+		case from == lone && to != rt.ID("comedy", 10) && to != rt.ID("comedy", 11), from[:2] != to[:2]:
+			return 0
+		}
+		a, _ := strconv.Atoi(from[1:])
+		b, _ := strconv.Atoi(to[1:])
+		return 1 / float32(max(a-b, b-a))
+	})
+	r := settleOf(t, m, true, rt.Loved()...)
 	task := settleTask(6, rt.Account)
 	require.NoError(t, r.settler.Settle(t.Context(), task))
 	before, _ := r.read(t, "uid-top")
@@ -111,7 +123,13 @@ func TestAThinFormingEmptiesNoShelfAndNoRow(t *testing.T) {
 
 	// One of the standing picks is watched as well; it does not stay.
 	gone := pickIDs(before.Picks)[0]
-	ws := append(disliked(), rt.Watch{ID: gone, DaysAgo: 1, Rating: 2})
+	ws := append(disliked(), rt.Watch{ID: gone, DaysAgo: 1, Rating: 2}, rt.Watch{ID: lone, DaysAgo: 2, Rating: 10})
+	for _, ti := range rt.Catalog() {
+		id := recommend.TitleID(ti.Kind, ti.TmdbID)
+		if id[:2] == lone[:2] && !slices.Contains([]string{lone, rt.ID("comedy", 0), rt.ID("comedy", 1), rt.ID("comedy", 10), rt.ID("comedy", 11)}, id) {
+			ws = append(ws, rt.Watch{ID: id, DaysAgo: 5, Rating: 2})
+		}
+	}
 	r.settler.Profiles = settleProfiles{rt.Profile(true, nil, ws...)}
 	require.NoError(t, r.settler.Settle(t.Context(), task))
 	after, _ := r.read(t, "uid-top")
@@ -134,6 +152,21 @@ func TestAThinFormingEmptiesNoShelfAndNoRow(t *testing.T) {
 	turned, _ := r.read(t, "uid-top")
 	assert.Equal(t, rowKeys(after.Rows), rowKeys(turned.Rows))
 	assert.Equal(t, pickIDs(after.Picks), pickIDs(turned.Picks))
+}
+
+// TestAShelfGoesBackToTheTurn: a person who now likes nothing the crowd knows
+// has a list of the most voted; their picks stand for the turn to change.
+func TestAShelfGoesBackToTheTurn(t *testing.T) {
+	r := settleNew(t, true, rt.Loved()...)
+	task := settleTask(6, rt.Account)
+	require.NoError(t, r.settler.Settle(t.Context(), task))
+	before, _ := r.read(t, "uid-top")
+	require.NotEmpty(t, before.Picks)
+	r.settler.Profiles = settleProfiles{rt.Profile(true, nil, disliked()...)}
+	require.NoError(t, r.settler.Settle(t.Context(), task))
+	after, _ := r.read(t, "uid-top")
+	assert.Equal(t, before.Picks, after.Picks)
+	assert.Equal(t, before.BuiltAt, after.BuiltAt)
 }
 
 func TestATurnOfAShelfTheListHasNotCutWritesNoEmptyAnswer(t *testing.T) {

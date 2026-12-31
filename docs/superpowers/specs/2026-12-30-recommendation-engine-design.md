@@ -1257,7 +1257,11 @@ with no crowd, is settled as it was before there were lists. As first
 built the rule was "made with a model", and every library trains a model
 of content alone when no ratings were fetched: a cluster with the ratings
 switch off would have traded the language model's picks for the most
-voted titles in every collection with no prompt. So Series and Anime are
+voted titles in every collection with no prompt. The rule after that,
+"the library has a crowd table", went live on 2026-12-31 and did the same
+to two of five people, who had liked nothing the public rated: `crowd` now
+says that the crowd speaks for a title of this person's list, and the turn
+keeps their collections until it does. So Series and Anime are
 unchanged, `cards` included, until it is ruled that a list with no crowd
 is better than the turn it replaces; §13 asks it. Where the list orders, the picks
 are its head with their score and parts, a seed's panel is the titles
