@@ -1573,7 +1573,10 @@ Design: §9 of `docs/superpowers/specs/2026-12-30-plex-home-watchlists-design.md
 At the roll plex.tv answered the Home list's first sync 429: a sync switched to
 every member again for each kind. The syncs and the watch now share one store
 of members' tokens (`plex.Tokens`), so a member is switched to once and again
-only when Discover refuses the token. That fix is built and tested, not rolled.
+only when Discover refuses the token. On talos since revision 918, sha-fd52fcc,
+built from the branch `fix/plex-home-tokens` (sha-20ed892 and that fix alone,
+because main held work not ready for talos): the first sync after it read every
+member for both kinds with no 429.
 **Proven:** unit tests (seven faults each failing one), the worker's and the
 agent's envtest suites, and the built `Watch` against the real Plex: the owner
 and four managed members, one profile switch each, then 304s only. **Not
