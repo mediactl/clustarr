@@ -90,6 +90,7 @@ import (
 	"net/url"
 	"path"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -448,6 +449,12 @@ func TestUILibraryImportListsSettingsAndUnmatchedPages(t *testing.T) {
 
 	base, _ := portForwardService(ctx, t, "ui", uiServicePort)
 	pageClient := &http.Client{Timeout: 15 * time.Second}
+	// A form post answers 303 back to its page; following it would answer
+	// the page's 200 and hide the action's own status.
+	postClient := &http.Client{
+		Timeout:       15 * time.Second,
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
 
 	t.Run("settings page", func(t *testing.T) {
 		rf := newRootFolder(ctx, t, "e2e14-settings-rf", catalogv1alpha1.RootFolderKindMovie, "movies")
@@ -462,21 +469,31 @@ func TestUILibraryImportListsSettingsAndUnmatchedPages(t *testing.T) {
 		require.NoError(t, k8sClient.Create(ctx, dc))
 		cleanupUnlessFailed(t, func() { _ = k8sClient.Delete(context.Background(), dc) })
 
-		waitFor(t, ctx, uiPageWaitTimeout, "GET /settings shows every fixture row", func(ctx context.Context) (bool, error) {
-			body, status, err := httpGetString(ctx, pageClient, base+"/settings")
-			if err != nil || status != http.StatusOK {
-				//nolint:nilerr // keep polling; a port-forward hiccup is transient
-				return false, nil
-			}
-			return strings.Contains(body, `data-root-folder="`+rf.Namespace+"/"+rf.Name+`"`) &&
-				strings.Contains(body, `data-quality-profile="`+QualityProfileName+`"`) &&
-				strings.Contains(body, `data-indexer="`+idx.Namespace+"/"+idx.Name+`"`) &&
-				strings.Contains(body, `data-download-client="`+dc.Namespace+"/"+dc.Name+`"`) &&
-				strings.Contains(body, `data-metadata-provider="tmdb"`), nil
-		})
+		// Settings is an index of categories, each on its own page.
+		for _, c := range []struct{ kind, row string }{
+			{"rootfolders", `data-root-folder="` + rf.Namespace + "/" + rf.Name + `"`},
+			{"qualityprofiles", `data-quality-profile="` + QualityProfileName + `"`},
+			{"indexers", `data-indexer="` + idx.Namespace + "/" + idx.Name + `"`},
+			{"downloadclients", `data-download-client="` + dc.Namespace + "/" + dc.Name + `"`},
+			{"metadataproviders", `data-metadata-provider="` + Namespace + `/tmdb"`},
+		} {
+			waitFor(t, ctx, uiPageWaitTimeout, "GET /settings/"+c.kind+" shows its fixture row", func(ctx context.Context) (bool, error) {
+				index, status, err := httpGetString(ctx, pageClient, base+"/settings")
+				if err != nil || status != http.StatusOK {
+					//nolint:nilerr // keep polling; a port-forward hiccup is transient
+					return false, nil
+				}
+				body, status, err := httpGetString(ctx, pageClient, base+"/settings/"+c.kind)
+				if err != nil || status != http.StatusOK {
+					//nolint:nilerr // keep polling
+					return false, nil
+				}
+				return strings.Contains(index, `data-settings-kind="`+c.kind+`"`) && strings.Contains(body, c.row), nil
+			})
+		}
 
 		t.Run("write action", func(t *testing.T) {
-			body, status, err := httpPostForm(ctx, pageClient, base+"/settings/rootfolders/"+rf.Namespace+"/"+rf.Name,
+			body, status, err := httpPostForm(ctx, postClient, base+"/settings/rootfolders/"+rf.Namespace+"/"+rf.Name,
 				url.Values{"scanSchedule": {"@daily"}})
 			require.NoError(t, err)
 			if skipIfNoWriter(t, status, body) {
@@ -517,27 +534,32 @@ func TestUILibraryImportListsSettingsAndUnmatchedPages(t *testing.T) {
 		}
 
 		t.Run("write action", func(t *testing.T) {
-			body, status, err := httpPostForm(ctx, pageClient,
-				base+"/library/"+movie.Namespace+"/"+string(commonv1.MediaKindMovie)+"/"+movie.Name+"/monitor",
-				url.Values{"monitored": {"true"}})
-			require.NoError(t, err)
-			if skipIfNoWriter(t, status, body) {
-				return
-			}
-			require.Equal(t, http.StatusSeeOther, status, "unexpected monitor-action response: %s", body)
+			// "monitored" is the value wanted, not the current one. A movie is
+			// monitored by default, so unmonitor first: both writes then
+			// change what the movie holds.
+			for _, want := range []bool{false, true} {
+				body, status, err := httpPostForm(ctx, postClient,
+					base+"/library/"+movie.Namespace+"/"+string(commonv1.MediaKindMovie)+"/"+movie.Name+"/monitor",
+					url.Values{"monitored": {strconv.FormatBool(want)}})
+				require.NoError(t, err)
+				if skipIfNoWriter(t, status, body) {
+					return
+				}
+				require.Equal(t, http.StatusSeeOther, status, "unexpected monitor-action response: %s", body)
 
-			var live catalogv1alpha1.Movie
-			require.NoError(t, k8sClient.Get(ctx, client.ObjectKeyFromObject(movie), &live))
-			require.NotNil(t, live.Spec.Monitored)
-			require.False(t, *live.Spec.Monitored)
-			requireNoUIManager(t, "Movie", &live)
+				var live catalogv1alpha1.Movie
+				require.NoError(t, k8sClient.Get(ctx, client.ObjectKeyFromObject(movie), &live))
+				require.NotNil(t, live.Spec.Monitored)
+				require.Equal(t, want, *live.Spec.Monitored)
+				requireNoUIManager(t, "Movie", &live)
+			}
 		})
 	})
 
 	// The library's TV tab, a series' page and a season toggle (spec
 	// 2026-09-23-library-page-design): the series lands on /library/tv and
-	// not on /library/movies; its page lists its seasons, each loading its
-	// episodes from the season route; the season toggle writes the override
+	// not on /library/movies; its page lists its seasons, each linking to the
+	// season route, which holds the episodes; the season toggle writes the override
 	// into spec.seasons under the UI's manager, never touching status.
 	t.Run("library tabs, series page and season toggle", func(t *testing.T) {
 		rf := newRootFolder(ctx, t, "e2e14-tv-rf", catalogv1alpha1.RootFolderKindSeries, "tv")
@@ -575,7 +597,8 @@ func TestUILibraryImportListsSettingsAndUnmatchedPages(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, http.StatusOK, status)
 		require.Contains(t, page, fmt.Sprintf(`data-season="%d"`, season))
-		require.Contains(t, page, fmt.Sprintf(`hx-get="%s/seasons/%d"`, seriesPath, season))
+		require.Contains(t, page, fmt.Sprintf(`href="%s/seasons/%d"`, seriesPath, season))
+		require.NotContains(t, page, `data-episode=`, "the episodes are the season's, not the series page's")
 
 		partial, status, err := httpGetHTMX(ctx, pageClient, fmt.Sprintf("%s%s/seasons/%d", base, seriesPath, season))
 		require.NoError(t, err)
@@ -583,8 +606,14 @@ func TestUILibraryImportListsSettingsAndUnmatchedPages(t *testing.T) {
 		require.NotContains(t, partial, "<html", "htmx gets the episodes component, not a page")
 		require.Contains(t, partial, `data-episode="1"`)
 
+		whole, status, err := httpGetString(ctx, pageClient, fmt.Sprintf("%s%s/seasons/%d", base, seriesPath, season))
+		require.NoError(t, err)
+		require.Equal(t, http.StatusOK, status)
+		require.Contains(t, whole, "<html", "the season route is a page to anyone but htmx")
+		require.Contains(t, whole, `data-episode="1"`)
+
 		t.Run("season toggle", func(t *testing.T) {
-			body, status, err := httpPostForm(ctx, pageClient, fmt.Sprintf("%s%s/seasons/%d/monitor", base, seriesPath, season),
+			body, status, err := httpPostForm(ctx, postClient, fmt.Sprintf("%s%s/seasons/%d/monitor", base, seriesPath, season),
 				url.Values{"monitored": {"true"}})
 			require.NoError(t, err)
 			if skipIfNoWriter(t, status, body) {
@@ -686,7 +715,7 @@ func TestUILibraryImportListsSettingsAndUnmatchedPages(t *testing.T) {
 			require.NoError(t, k8sClient.Create(ctx, target))
 			cleanupUnlessFailed(t, func() { _ = k8sClient.Delete(context.Background(), target) })
 
-			body, status, err := httpPostForm(ctx, pageClient, base+"/unmatched/assign", url.Values{
+			body, status, err := httpPostForm(ctx, postClient, base+"/unmatched/assign", url.Values{
 				"namespace": {Namespace}, "rootFolder": {rf.Name}, "subpath": {relPath},
 				"kind": {string(commonv1.MediaKindMovie)}, "name": {target.Name},
 			})
