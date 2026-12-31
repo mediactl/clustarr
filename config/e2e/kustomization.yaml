@@ -30,6 +30,7 @@ resources:
 # it asks, and its agent, which config/manager leaves out as optional.
 - plex-stub.yaml
 - llm-stub.yaml
+- models.yaml
 - agent-recommend.yaml
 - quality-profile.yaml
 - metadata-providers.yaml
@@ -70,6 +71,10 @@ patches:
     kind: Deployment
     name: manager
   path: manager-recommend-e2e-patch.yaml
+- target:
+    kind: Deployment
+    name: manager
+  path: manager-models-e2e-patch.yaml
 - target:
     kind: Deployment
     name: ui

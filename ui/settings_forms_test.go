@@ -98,7 +98,7 @@ func settingsPages(t *testing.T, srv *ui.Server) string {
 	var b strings.Builder
 	for _, k := range []string{
 		"rootfolders", "qualityprofiles", "indexers", "indexerproxies", "downloadclients",
-		"metadataproviders", "subtitleproviders", "subtitleprofiles", "transcodeprofiles",
+		"metadataproviders", "subtitleproviders", "subtitleprofiles", "transcodeprofiles", "models",
 	} {
 		rec := get(t, srv, "/settings/"+k)
 		require.Equal(t, http.StatusOK, rec.Code, k)
@@ -119,7 +119,7 @@ func TestSettingsPageLinksAddEditAndDelete(t *testing.T) {
 			require.NotContains(t, body, `href="/settings/new/importlists`, "import lists are the Import Lists page's")
 			continue
 		}
-		if k.Group == "clustarr.io" {
+		if k.Group == "clustarr.io" && k.Slug != "models" {
 			// managed on the Live TV pages, not here
 			require.NotContains(t, body, `href="/settings/new/`+k.Slug, "Live TV's kinds are the Live TV pages'")
 			continue

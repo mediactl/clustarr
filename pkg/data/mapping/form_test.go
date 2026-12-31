@@ -115,6 +115,7 @@ func TestASettingsFormIsTheSchemaInTheMessagesFields(t *testing.T) {
 		"DownloadClient": {DownloadClients.SettingsForm, &pb.DownloadClient{}}, "SubtitleProvider": {SubtitleProviders.SettingsForm, &pb.SubtitleProvider{}},
 		"SubtitleProfile": {SubtitleProfiles.SettingsForm, &pb.SubtitleProfile{}}, "TranscodeProfile": {TranscodeProfiles.SettingsForm, &pb.TranscodeProfile{}},
 		"IptvProvider": {IptvProviders.SettingsForm, &pb.IptvProvider{}}, "IptvChannel": {IptvChannels.SettingsForm, &pb.IptvChannel{}},
+		"Model": {Models.SettingsForm, &pb.Model{}},
 	} {
 		got, err := form.form()
 		require.NoError(t, err, name)

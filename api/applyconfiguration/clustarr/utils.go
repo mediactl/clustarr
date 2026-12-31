@@ -79,6 +79,20 @@ func ForKind(kind schema.GroupVersionKind) interface{} {
 		return &clustarrv1alpha1.LineupSpecApplyConfiguration{}
 	case v1alpha1.SchemeGroupVersion.WithKind("LineupStatus"):
 		return &clustarrv1alpha1.LineupStatusApplyConfiguration{}
+	case v1alpha1.SchemeGroupVersion.WithKind("Model"):
+		return &clustarrv1alpha1.ModelApplyConfiguration{}
+	case v1alpha1.SchemeGroupVersion.WithKind("ModelCache"):
+		return &clustarrv1alpha1.ModelCacheApplyConfiguration{}
+	case v1alpha1.SchemeGroupVersion.WithKind("ModelGPU"):
+		return &clustarrv1alpha1.ModelGPUApplyConfiguration{}
+	case v1alpha1.SchemeGroupVersion.WithKind("ModelPlacement"):
+		return &clustarrv1alpha1.ModelPlacementApplyConfiguration{}
+	case v1alpha1.SchemeGroupVersion.WithKind("ModelSecretRef"):
+		return &clustarrv1alpha1.ModelSecretRefApplyConfiguration{}
+	case v1alpha1.SchemeGroupVersion.WithKind("ModelSpec"):
+		return &clustarrv1alpha1.ModelSpecApplyConfiguration{}
+	case v1alpha1.SchemeGroupVersion.WithKind("ModelStatus"):
+		return &clustarrv1alpha1.ModelStatusApplyConfiguration{}
 	case v1alpha1.SchemeGroupVersion.WithKind("PlaylistStatus"):
 		return &clustarrv1alpha1.PlaylistStatusApplyConfiguration{}
 	case v1alpha1.SchemeGroupVersion.WithKind("PlexGuide"):

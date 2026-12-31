@@ -623,6 +623,157 @@ var schemaYAML = typed.YAMLObject(`types:
     - name: unmapped
       type:
         scalar: numeric
+- name: com.github.mediactl.clustarr.api.clustarr.v1alpha1.Model
+  map:
+    fields:
+    - name: apiVersion
+      type:
+        scalar: string
+    - name: kind
+      type:
+        scalar: string
+    - name: metadata
+      type:
+        namedType: io.k8s.apimachinery.pkg.apis.meta.v1.ObjectMeta
+    - name: spec
+      type:
+        namedType: com.github.mediactl.clustarr.api.clustarr.v1alpha1.ModelSpec
+    - name: status
+      type:
+        namedType: com.github.mediactl.clustarr.api.clustarr.v1alpha1.ModelStatus
+- name: com.github.mediactl.clustarr.api.clustarr.v1alpha1.ModelCache
+  map:
+    fields:
+    - name: size
+      type:
+        namedType: io.k8s.apimachinery.pkg.api.resource.Quantity
+      default: 100Gi
+    - name: storageClassName
+      type:
+        scalar: string
+- name: com.github.mediactl.clustarr.api.clustarr.v1alpha1.ModelEngine
+  scalar: string
+- name: com.github.mediactl.clustarr.api.clustarr.v1alpha1.ModelGPU
+  map:
+    fields:
+    - name: count
+      type:
+        scalar: numeric
+      default: 1
+    - name: runtimeClassName
+      type:
+        scalar: string
+      default: nvidia
+- name: com.github.mediactl.clustarr.api.clustarr.v1alpha1.ModelList
+  map:
+    fields:
+    - name: apiVersion
+      type:
+        scalar: string
+    - name: items
+      type:
+        list:
+          elementType:
+            namedType: com.github.mediactl.clustarr.api.clustarr.v1alpha1.Model
+          elementRelationship: atomic
+    - name: kind
+      type:
+        scalar: string
+    - name: metadata
+      type:
+        namedType: io.k8s.apimachinery.pkg.apis.meta.v1.ListMeta
+- name: com.github.mediactl.clustarr.api.clustarr.v1alpha1.ModelMode
+  scalar: string
+- name: com.github.mediactl.clustarr.api.clustarr.v1alpha1.ModelPhase
+  scalar: string
+- name: com.github.mediactl.clustarr.api.clustarr.v1alpha1.ModelPlacement
+  map:
+    fields:
+    - name: nodeSelector
+      type:
+        map:
+          elementType:
+            scalar: string
+    - name: priorityClassName
+      type:
+        scalar: string
+    - name: tolerations
+      type:
+        list:
+          elementType:
+            namedType: io.k8s.api.core.v1.Toleration
+          elementRelationship: atomic
+- name: com.github.mediactl.clustarr.api.clustarr.v1alpha1.ModelSecretRef
+  map:
+    fields:
+    - name: name
+      type:
+        scalar: string
+- name: com.github.mediactl.clustarr.api.clustarr.v1alpha1.ModelSpec
+  map:
+    fields:
+    - name: args
+      type:
+        list:
+          elementType:
+            scalar: string
+          elementRelationship: atomic
+    - name: cache
+      type:
+        namedType: com.github.mediactl.clustarr.api.clustarr.v1alpha1.ModelCache
+    - name: contextTokens
+      type:
+        scalar: numeric
+    - name: engine
+      type:
+        namedType: com.github.mediactl.clustarr.api.clustarr.v1alpha1.ModelEngine
+      default: LlamaCpp
+    - name: gpu
+      type:
+        namedType: com.github.mediactl.clustarr.api.clustarr.v1alpha1.ModelGPU
+    - name: mode
+      type:
+        namedType: com.github.mediactl.clustarr.api.clustarr.v1alpha1.ModelMode
+      default: Asleep
+    - name: placement
+      type:
+        namedType: com.github.mediactl.clustarr.api.clustarr.v1alpha1.ModelPlacement
+    - name: resources
+      type:
+        namedType: io.k8s.api.core.v1.ResourceRequirements
+    - name: source
+      type:
+        scalar: string
+    - name: sourceSecretRef
+      type:
+        namedType: com.github.mediactl.clustarr.api.clustarr.v1alpha1.ModelSecretRef
+    - name: wakeDeadline
+      type:
+        namedType: io.k8s.apimachinery.pkg.apis.meta.v1.Duration
+      default: 10m
+- name: com.github.mediactl.clustarr.api.clustarr.v1alpha1.ModelStatus
+  map:
+    fields:
+    - name: conditions
+      type:
+        list:
+          elementType:
+            namedType: io.k8s.apimachinery.pkg.apis.meta.v1.Condition
+          elementRelationship: associative
+          keys:
+          - type
+    - name: node
+      type:
+        scalar: string
+    - name: phase
+      type:
+        namedType: com.github.mediactl.clustarr.api.clustarr.v1alpha1.ModelPhase
+    - name: since
+      type:
+        namedType: io.k8s.apimachinery.pkg.apis.meta.v1.Time
+    - name: url
+      type:
+        scalar: string
 - name: com.github.mediactl.clustarr.api.clustarr.v1alpha1.PlaylistStatus
   map:
     fields:
@@ -770,6 +921,36 @@ var schemaYAML = typed.YAMLObject(`types:
         scalar: string
       default: ""
     elementRelationship: atomic
+- name: io.k8s.api.core.v1.ResourceClaim
+  map:
+    fields:
+    - name: name
+      type:
+        scalar: string
+    - name: request
+      type:
+        scalar: string
+- name: io.k8s.api.core.v1.ResourceList
+  map:
+    elementType:
+      namedType: io.k8s.apimachinery.pkg.api.resource.Quantity
+- name: io.k8s.api.core.v1.ResourceRequirements
+  map:
+    fields:
+    - name: claims
+      type:
+        list:
+          elementType:
+            namedType: io.k8s.api.core.v1.ResourceClaim
+          elementRelationship: associative
+          keys:
+          - name
+    - name: limits
+      type:
+        namedType: io.k8s.api.core.v1.ResourceList
+    - name: requests
+      type:
+        namedType: io.k8s.api.core.v1.ResourceList
 - name: io.k8s.api.core.v1.SecretKeySelector
   map:
     fields:
@@ -784,6 +965,28 @@ var schemaYAML = typed.YAMLObject(`types:
       type:
         scalar: boolean
     elementRelationship: atomic
+- name: io.k8s.api.core.v1.TaintEffect
+  scalar: string
+- name: io.k8s.api.core.v1.Toleration
+  map:
+    fields:
+    - name: effect
+      type:
+        namedType: io.k8s.api.core.v1.TaintEffect
+    - name: key
+      type:
+        scalar: string
+    - name: operator
+      type:
+        namedType: io.k8s.api.core.v1.TolerationOperator
+    - name: tolerationSeconds
+      type:
+        scalar: numeric
+    - name: value
+      type:
+        scalar: string
+- name: io.k8s.api.core.v1.TolerationOperator
+  scalar: string
 - name: io.k8s.apimachinery.pkg.api.resource.Quantity
   scalar: untyped
   list:

@@ -1,0 +1,163 @@
+// Copyright 2026 The Clustarr Authors.
+//
+// This program is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+syntax = "proto3";
+
+package clustarr.v1;
+
+import "clustarr/v1/common.proto";
+import "google/protobuf/duration.proto";
+import "google/protobuf/field_mask.proto";
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/mediactl/clustarr/pkg/data/pb;pb";
+
+// ModelService is the served language models (ADR-0035).
+service ModelService {
+  rpc GetModel(GetModelRequest) returns (Model);
+  // ListModels reads them by name, a page at a time.
+  rpc ListModels(ListModelsRequest) returns (ListModelsResponse);
+  rpc CreateModel(CreateModelRequest) returns (Model);
+  // UpdateModel replaces its settings with the message's, or the ones its
+  // mask names.
+  rpc UpdateModel(UpdateModelRequest) returns (Model);
+  rpc DeleteModel(DeleteModelRequest) returns (DeleteModelResponse);
+}
+
+// ModelEngine is the server a model's weights are run by.
+enum ModelEngine {
+  MODEL_ENGINE_UNSPECIFIED = 0;
+  MODEL_ENGINE_LLAMA_CPP = 1;
+}
+
+// ModelMode is when a model is awake.
+enum ModelMode {
+  MODEL_MODE_UNSPECIFIED = 0;
+  MODEL_MODE_AWAKE = 1;
+  MODEL_MODE_ASLEEP = 2;
+}
+
+// ModelPhase is what a model's pod is doing.
+enum ModelPhase {
+  MODEL_PHASE_UNSPECIFIED = 0;
+  MODEL_PHASE_ASLEEP = 1;
+  MODEL_PHASE_WAKING = 2;
+  MODEL_PHASE_READY = 3;
+  MODEL_PHASE_FAILED = 4;
+}
+
+// ModelSecretRef names the Secret that holds a gated repository's token.
+// The token itself is never read or written here.
+message ModelSecretRef {
+  string name = 1;
+}
+
+// ModelGpu schedules a model's pod onto a GPU.
+message ModelGpu {
+  int32 count = 1;
+  string runtime_class_name = 2;
+}
+
+// ModelPlacement says where a model's pod may run.
+message ModelPlacement {
+  map<string, string> node_selector = 1;
+  repeated Toleration tolerations = 2;
+  string priority_class_name = 3;
+}
+
+// ModelCache is the claim a model's weights are downloaded to. It cannot be
+// changed once set.
+message ModelCache {
+  optional string storage_class_name = 1;
+  // size is the claim's size: "100Gi".
+  string size = 2;
+}
+
+// Model is one served language model: where its weights are, how its engine
+// is run, and whether it is awake.
+message Model {
+  string id = 1;
+  // source is "hf://<owner>/<repository>[:<quant>]" or
+  // "pvc://<claim>/<path to a .gguf file>".
+  string source = 2;
+  ModelSecretRef source_secret = 3;
+  ModelEngine engine = 4;
+  int32 context_tokens = 5;
+  repeated string args = 6;
+  Resources resources = 7;
+  ModelGpu gpu = 8;
+  ModelPlacement placement = 9;
+  ModelCache cache = 10;
+  ModelMode mode = 11;
+  google.protobuf.Duration wake_deadline = 12;
+
+  // state is output only.
+  ModelState state = 40;
+  google.protobuf.Timestamp created_at = 50;
+  string version = 51;
+}
+
+// ModelState is what the model controller says of a model.
+message ModelState {
+  ModelPhase phase = 1;
+  // since is when the model entered phase.
+  google.protobuf.Timestamp since = 2;
+  // url is where a caller inside the cluster asks the model while ready.
+  string url = 3;
+  // node is the node the model's pod is on, while it has one.
+  string node = 4;
+  repeated Condition conditions = 5;
+}
+
+message GetModelRequest {
+  string id = 1;
+}
+
+message ListModelsRequest {
+  int32 page_size = 1;
+  string page_token = 2;
+}
+
+message ListModelsResponse {
+  repeated Model models = 1;
+  string next_page_token = 2;
+}
+
+message CreateModelRequest {
+  // model carries its id and its settings; its state is ignored.
+  Model model = 1;
+  // validate_only checks the write as the apiserver would make it and
+  // stores nothing.
+  bool validate_only = 2;
+}
+
+message UpdateModelRequest {
+  // model names it by its id and carries its settings: a setting left out
+  // is cleared.
+  Model model = 1;
+  // update_mask names the settings to replace by the names of their
+  // fields, a part of one that is a message by a dotted path
+  // ("gpu.count"), the rest of it kept; empty replaces every setting.
+  google.protobuf.FieldMask update_mask = 2;
+  // validate_only checks the write as the apiserver would make it and
+  // stores nothing.
+  bool validate_only = 3;
+}
+
+message DeleteModelRequest {
+  string id = 1;
+}
+
+message DeleteModelResponse {}

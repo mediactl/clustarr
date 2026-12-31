@@ -201,6 +201,7 @@ rules:
   resources:
   - iptvchannels
   - iptvproviders
+  - models
   verbs:
   - create
   - delete
@@ -214,6 +215,7 @@ rules:
   resources:
   - iptvchannels/status
   - iptvproviders/status
+  - models/status
   verbs:
   - get
   - patch

@@ -568,6 +568,10 @@ func register(ctx context.Context, mgr ctrl.Manager, bus events.Bus, o Options, 
 	if err := addPlexServer(mgr, o); err != nil {
 		return nil, err
 	}
+	// The served models (ADR-0035): each Model's engine pod and its state.
+	if err := addModels(mgr, bus, o); err != nil {
+		return nil, err
+	}
 	// The recommendation pass, behind the lease.
 	if err := addRecommend(mgr, bus, o); err != nil {
 		return nil, err

@@ -56,7 +56,7 @@ import (
 // +kubebuilder:rbac:groups=download.clustarr.io,resources=downloadclients,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups=transcode.clustarr.io,resources=transcodeprofiles,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups=subtitle.clustarr.io,resources=subtitleprofiles;subtitleproviders,verbs=get;list;watch;create;update;patch;delete
-// +kubebuilder:rbac:groups=clustarr.io,resources=iptvproviders;iptvchannels,verbs=get;list;watch;create;update;patch;delete
+// +kubebuilder:rbac:groups=clustarr.io,resources=iptvproviders;iptvchannels;models,verbs=get;list;watch;create;update;patch;delete
 
 // EnvToken names the environment variable holding the bearer token the
 // service asks every caller for. It is a secret, so it is read from the

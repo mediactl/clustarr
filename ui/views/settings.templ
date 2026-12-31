@@ -18,8 +18,10 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 package views
 
 import (
+	"cmp"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/mediactl/clustarr/pkg/data/pb"
 	"github.com/mediactl/clustarr/ui/components/badge"
@@ -108,6 +110,7 @@ type SettingsLists struct {
 	SubtitleProviders []*pb.SubtitleProvider
 	SubtitleProfiles  []*pb.SubtitleProfile
 	TranscodeProfiles []*pb.TranscodeProfile
+	Models            []*pb.Model
 }
 
 // names are a kind's objects' names, for its row's count and summary.
@@ -131,6 +134,8 @@ func (l SettingsLists) names(slug string) []string {
 		return objectNames(l.SubtitleProfiles)
 	case "transcodeprofiles":
 		return objectNames(l.TranscodeProfiles)
+	case "models":
+		return objectNames(l.Models)
 	}
 	return nil
 }
@@ -146,6 +151,7 @@ var settingsGroups = []struct {
 	{"Metadata", []string{"metadataproviders"}},
 	{"Subtitles", []string{"subtitleproviders", "subtitleprofiles"}},
 	{"Transcoding", []string{"transcodeprofiles"}},
+	{"Language models", []string{"models"}},
 }
 
 // SettingsKind reports whether slug is one of the Settings categories.
@@ -174,6 +180,8 @@ func settingsTitle(slug string) string {
 		return "Subtitle Profiles"
 	case "transcodeprofiles":
 		return "Transcode Profiles"
+	case "models":
+		return "Models"
 	}
 	return ""
 }
@@ -341,6 +349,13 @@ templ settingsKindCards(slug string, l SettingsLists) {
 			for _, tp := range l.TranscodeProfiles {
 				@transcodeProfileCard(tp)
 			}
+		case "models":
+			if len(l.Models) == 0 {
+				@settingsEmpty("No models configured.")
+			}
+			for _, m := range l.Models {
+				@modelCard(l.Namespace, m)
+			}
 	}
 }
 
@@ -366,6 +381,8 @@ func settingsGlyph(slug string) string {
 		return "languages"
 	case "transcodeprofiles":
 		return "wand-sparkles"
+	case "models":
+		return "brain"
 	}
 	return "settings"
 }
@@ -390,6 +407,8 @@ func settingsTile(slug string) string {
 		return "mint"
 	case "transcodeprofiles":
 		return "pink"
+	case "models":
+		return "purple"
 	}
 	return "gray"
 }
@@ -739,6 +758,78 @@ templ transcodeProfileCard(tp *pb.TranscodeProfile) {
 		}
 		@configActions("transcodeprofiles", "", tp.GetId())
 	}
+}
+
+// modelCard renders one Model: its phase as its badge and, on its line, why
+// it is not up or else its source. It has no quick form:
+// waking a model and putting it to sleep is its Mode, on the edit sheet.
+templ modelCard(ns string, m *pb.Model) {
+	@settingsCard(m.GetId(), templ.Attributes{"data-model": ns + "/" + m.GetId(), "data-model-mode": settingWord(m.GetMode()), "data-model-phase": settingWord(m.GetState().GetPhase())}, modelPhaseBadge(m.GetState().GetPhase()), modelDetails(m)) {
+		@configActions("models", ns, m.GetId())
+	}
+}
+
+// modelPhaseBadge is what a model's pod is doing; nothing until the
+// controller has said.
+templ modelPhaseBadge(phase pb.ModelPhase) {
+	switch phase {
+		case pb.ModelPhase_MODEL_PHASE_READY:
+			@badge.Badge(badge.Props{Variant: badge.VariantSecondary}) {
+				ready
+			}
+		case pb.ModelPhase_MODEL_PHASE_FAILED:
+			@badge.Badge(badge.Props{Variant: badge.VariantDestructive}) {
+				failed
+			}
+		case pb.ModelPhase_MODEL_PHASE_WAKING:
+			@kindBadge("waking")
+		case pb.ModelPhase_MODEL_PHASE_ASLEEP:
+			@badge.Badge(badge.Props{Variant: badge.VariantOutline, Class: "text-muted-foreground"}) {
+				asleep
+			}
+	}
+}
+
+// modelDetails are a model card's description. A row of a settings list
+// draws its first line and nothing after it (input.css,
+// [data-settings-list]), so the first line is what a person needs of the
+// model now: why it is not up, while it is waking or failed, and its source
+// otherwise. Its source, its node and since when it has been in its phase
+// follow, for a card that has the room.
+templ modelDetails(m *pb.Model) {
+	if why := modelWaiting(m); why != "" {
+		<span class="break-words" data-model-message>{ why }</span>
+		<br/>
+	}
+	<span class="break-all" data-model-source>{ m.GetSource() }</span>
+	if node := m.GetState().GetNode(); node != "" {
+		<br/>
+		<span class="break-all" data-model-node>Node { node }</span>
+	}
+	if since := m.GetState().GetSince(); since != nil {
+		<br/>
+		<span data-model-since>
+			{ "Since " }
+			<time data-local="datetime" datetime={ since.AsTime().UTC().Format(time.RFC3339) }>{ since.AsTime().UTC().Format("2006-01-02 15:04 UTC") }</time>
+		</span>
+	}
+}
+
+// modelWaiting is why a model that should be up is not: the Ready
+// condition's message, else its reason, while it is waking or failed. A
+// ready model has none, and an asleep one's badge has said it.
+func modelWaiting(m *pb.Model) string {
+	switch m.GetState().GetPhase() {
+	case pb.ModelPhase_MODEL_PHASE_WAKING, pb.ModelPhase_MODEL_PHASE_FAILED:
+	default:
+		return ""
+	}
+	for _, c := range m.GetState().GetConditions() {
+		if c.GetType() == "Ready" && c.GetStatus() != pb.ConditionStatus_CONDITION_STATUS_TRUE {
+			return cmp.Or(c.GetMessage(), c.GetReason())
+		}
+	}
+	return ""
 }
 
 // enabledPriorityForm is the shared edit form for the four kinds whose

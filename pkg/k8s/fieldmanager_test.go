@@ -41,7 +41,9 @@ func TestFieldManagersAreTheOnesTheSpecLists(t *testing.T) {
 	// clustarr-postgres is `manager postgres declare`, which applies the
 	// CloudNativePG objects of an install's declaration, and
 	// clustarr-postgres-adopted the attributes a role it adopts had
-	// (ADR-0033, 2026-12-30).
+	// (ADR-0033, 2026-12-30); clustarr-model is the model controller, the
+	// writer of Model.status and of a Model's StatefulSet and claim
+	// (ADR-0035, 2026-12-30).
 	want := []string{
 		"catalog", "catalog-series", "catalog-worker",
 		"catalog-metadata", "catalog-grab", "catalog-fanout",
@@ -55,6 +57,7 @@ func TestFieldManagersAreTheOnesTheSpecLists(t *testing.T) {
 		"clustarr-dlq-projector", "clustarr-ui", "clustarr-autoscale",
 		"clustarr-livetv", "clustarr-livetv-channel", "clustarr-livetv-endpoint", "clustarr-livetv-lineup",
 		"clustarr-postgres", "clustarr-postgres-adopted",
+		"clustarr-model",
 	}
 	got := FieldManagers()
 	if len(got) != len(want) {

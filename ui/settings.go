@@ -91,6 +91,7 @@ func (s *Server) settingsLists(ctx context.Context) views.SettingsLists {
 		SubtitleProviders: s.listSubtitleProviders(ctx),
 		SubtitleProfiles:  s.listSubtitleProfiles(ctx),
 		TranscodeProfiles: s.listTranscodeProfiles(ctx),
+		Models:            s.listModels(ctx),
 	}
 }
 
@@ -195,6 +196,12 @@ func (s *Server) listTranscodeProfiles(ctx context.Context) []*pb.TranscodeProfi
 	return listAll(ctx, s, "transcode profiles", func(ctx context.Context, d *dataclient.Client, token string) (*pb.ListTranscodeProfilesResponse, error) {
 		return d.TranscodeProfiles.ListTranscodeProfiles(ctx, &pb.ListTranscodeProfilesRequest{PageSize: listPage, PageToken: token})
 	}, (*pb.ListTranscodeProfilesResponse).GetTranscodeProfiles)
+}
+
+func (s *Server) listModels(ctx context.Context) []*pb.Model {
+	return listAll(ctx, s, "models", func(ctx context.Context, d *dataclient.Client, token string) (*pb.ListModelsResponse, error) {
+		return d.Models.ListModels(ctx, &pb.ListModelsRequest{PageSize: listPage, PageToken: token})
+	}, (*pb.ListModelsResponse).GetModels)
 }
 
 func (s *Server) listDelayProfiles(ctx context.Context) []*pb.DelayProfile {

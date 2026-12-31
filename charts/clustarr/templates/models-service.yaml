@@ -1,0 +1,25 @@
+{{- if .Values.models.enabled }}
+{{- /* The one Service of every served model (ADR-0035): headless, and it
+       selects each Model's engine pod, which the manager's model controller
+       makes as a StatefulSet named model-<name> under this Service. A model
+       answers at model-<name>-0.<this Service>.<namespace>.svc:8080
+       whichever Models exist, so the manager makes no Service of its own.
+       ClusterIP only, and no Ingress: the engine has no authentication. */}}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "clustarr.fullname" . }}-models
+  labels:
+    {{- include "clustarr.labels" . | nindent 4 }}
+    app.kubernetes.io/component: model
+spec:
+  type: ClusterIP
+  clusterIP: None
+  selector:
+    app.kubernetes.io/component: model
+  ports:
+  - name: http
+    port: 8080
+    targetPort: http
+    protocol: TCP
+{{- end }}

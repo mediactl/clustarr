@@ -274,6 +274,10 @@ const (
 	// last finished (pkg/lastrun), one key a sweep. The manager's leader
 	// writes it and reads it at its start.
 	BucketMaintenance = "clustarr-maintenance"
+	// BucketModels holds each served model's state (pkg/inference.State,
+	// keyed inference.StateKey), written by the manager's model controller
+	// so an agent learns a model's phase and address over NATS (ADR-0035).
+	BucketModels = "clustarr-models"
 )
 
 // BucketArtwork is the object store holding artwork originals and overlays

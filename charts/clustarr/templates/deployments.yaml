@@ -157,6 +157,19 @@ creates those at runtime, owned by the object that asked for them.
 {{- end }}
 {{- $managerArgs = append $managerArgs (printf "--recommend-every=%s" .every) }}
 {{- end }}{{ end }}
+{{- /* The served models (ADR-0035): the model controller runs each Model
+       as a StatefulSet of models.image's engine under the <release>-models
+       Service (templates/models-service.yaml). */}}
+{{- with .Values.models }}{{ if .enabled }}
+{{- if not .image }}
+{{- fail "models.enabled needs models.image: the image of the engine every Model's pod runs" }}
+{{- end }}
+{{- $managerArgs = append $managerArgs (printf "--model-image=%s" .image) }}
+{{- with .command }}
+{{- $managerArgs = append $managerArgs (printf "--model-command=%s" (join "," .)) }}
+{{- end }}
+{{- $managerArgs = append $managerArgs (printf "--model-service=%s-models" (include "clustarr.fullname" $)) }}
+{{- end }}{{ end }}
 {{- /* Memory (control-plane placement design §5.4.1): pprof to profile it,
        and the cache scoped to the release's namespace. */}}
 {{- with .Values.manager.pprofBindAddress }}

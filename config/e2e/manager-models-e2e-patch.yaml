@@ -1,0 +1,12 @@
+# The model controller (ADR-0035), with the fixtures image's engine-stub
+# for llama-server: test/e2e/model_test.go wakes a Model, asks it and puts
+# it to sleep.
+- op: add
+  path: /spec/template/spec/containers/0/args/-
+  value: --model-image=ghcr.io/mediactl/clustarr/e2e-fixtures:dev
+- op: add
+  path: /spec/template/spec/containers/0/args/-
+  value: --model-command=/clustarr-e2e-fixtures,engine-stub
+- op: add
+  path: /spec/template/spec/containers/0/args/-
+  value: --model-service=models

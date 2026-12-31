@@ -1,0 +1,26 @@
+# The served models' half of the e2e rig (ADR-0035), as the chart's
+# templates/models-service.yaml and its models.* values render it: the one
+# headless Service every Model's engine pod answers under. The engine is
+# the fixtures image's engine-stub, which takes llama-server's argument
+# line as the model controller writes it and answers /health and chat
+# (manager-models-e2e-patch.yaml names it as --model-image and
+# --model-command).
+apiVersion: v1
+kind: Service
+metadata:
+  name: models
+  namespace: clustarr-system
+  labels:
+    app.kubernetes.io/name: clustarr
+    app.kubernetes.io/part-of: clustarr
+    app.kubernetes.io/component: model
+spec:
+  type: ClusterIP
+  clusterIP: None
+  selector:
+    app.kubernetes.io/component: model
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+      protocol: TCP

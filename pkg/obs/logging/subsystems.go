@@ -89,6 +89,7 @@ var Subsystems = []string{
 	"index.indexerproxy",
 	"index.rss",
 	"index.sweeper",
+	"inference.model",
 	"intake.advisory",
 	"intake.candidates",
 	"intake.scans",

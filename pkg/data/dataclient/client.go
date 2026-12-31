@@ -134,6 +134,7 @@ type Client struct {
 	Access        pb.AccessServiceClient
 	IptvProviders pb.IptvProviderServiceClient
 	IptvChannels  pb.IptvChannelServiceClient
+	Models        pb.ModelServiceClient
 
 	// Events is the changes of all of the above, as they are made.
 	Events pb.EventServiceClient
@@ -222,6 +223,7 @@ func Dial(target string, o Options) (*Client, error) {
 		Access:             pb.NewAccessServiceClient(conn),
 		IptvProviders:      pb.NewIptvProviderServiceClient(conn),
 		IptvChannels:       pb.NewIptvChannelServiceClient(conn),
+		Models:             pb.NewModelServiceClient(conn),
 		Events:             pb.NewEventServiceClient(conn),
 	}, nil
 }

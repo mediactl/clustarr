@@ -657,6 +657,7 @@ func TestHTMLPattern(t *testing.T) {
 		{`^([a-z0-9]([-a-z0-9]*[a-z0-9])?)$`, `([a-z0-9]([\-a-z0-9]*[a-z0-9])?)`},
 		{`^[A-Za-z0-9_.]+$`, `[A-Za-z0-9_.]+`},
 		{`abc`, `.*abc.*`},
+		{`^(hf://[a-z][a-z._-]*|pvc://[a-z]([-a-z.]*[a-z])?/.+\.gguf)$`, `(hf://[a-z][a-z._\-]*|pvc://[a-z]([\-a-z.]*[a-z])?/.+\.gguf)`},
 	} {
 		require.Equal(t, tc.want, forms.HTMLPattern(tc.in), tc.in)
 	}
@@ -694,6 +695,7 @@ func TestRequiredOnlyWhereItsBlockApplies(t *testing.T) {
 		"subtitleproviders": {"type"},
 		"subtitleprofiles":  {"languages.__i__.key", "languages.__i__.language"},
 		"transcodeprofiles": nil,
+		"models":            {"source"},
 		"iptvproviders":     {"filters.__i__.match", "filters.__i__.name", "filters.__i__.type", "lineup.categories.__i__.name"},
 		"iptvchannels":      {"providerRef", "key", "number"},
 	}

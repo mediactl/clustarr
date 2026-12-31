@@ -81,6 +81,8 @@ var configKinds = []ConfigKind{
 	{Slug: "subtitleproviders", Group: groupSubtitle, Version: configVersion, Kind: "SubtitleProvider", Resource: "subtitleproviders", Namespaced: true, Message: "SubtitleProvider"},
 	{Slug: "subtitleprofiles", Group: groupSubtitle, Version: configVersion, Kind: "SubtitleProfile", Resource: "subtitleprofiles", Message: "SubtitleProfile"},
 	{Slug: "transcodeprofiles", Group: groupTranscode, Version: configVersion, Kind: "TranscodeProfile", Resource: "transcodeprofiles", Message: "TranscodeProfile"},
+	// A served language model (ADR-0035).
+	{Slug: "models", Group: groupClustarr, Version: configVersion, Kind: "Model", Resource: "models", Namespaced: true, Message: "Model"},
 	// Live TV's (the direct-tuners and ui design 2026-10-27 §5.2): the
 	// M3U/EPG Manager and the Channels page open these forms.
 	{Slug: "iptvproviders", Group: groupClustarr, Version: configVersion, Kind: "IPTVProvider", Resource: "iptvproviders", Namespaced: true, Message: "IptvProvider"},
@@ -173,6 +175,10 @@ func (d Data) rpcsOf(message string) (configRPCs, bool) {
 	case "TranscodeProfile":
 		if c := d.TranscodeProfiles; c != nil {
 			return configRPCs{rpcOf(c.GetTranscodeProfile), rpcOf(c.CreateTranscodeProfile), rpcOf(c.UpdateTranscodeProfile), rpcOf(c.DeleteTranscodeProfile)}, true
+		}
+	case "Model":
+		if c := d.Models; c != nil {
+			return configRPCs{rpcOf(c.GetModel), rpcOf(c.CreateModel), rpcOf(c.UpdateModel), rpcOf(c.DeleteModel)}, true
 		}
 	case "IptvProvider":
 		if c := d.IptvProviders; c != nil {

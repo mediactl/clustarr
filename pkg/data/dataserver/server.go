@@ -200,6 +200,7 @@ func NewGRPC(layer *data.Layer, o Options) *grpc.Server {
 	pb.RegisterIssueServiceServer(g, issueService{Server: s})
 	pb.RegisterIptvProviderServiceServer(g, iptvProviderService{Server: s})
 	pb.RegisterIptvChannelServiceServer(g, iptvChannelService{Server: s})
+	pb.RegisterModelServiceServer(g, modelService{Server: s})
 	pb.RegisterFileServiceServer(g, fileService{Server: s})
 	pb.RegisterEventServiceServer(g, eventService{Server: s})
 	pb.RegisterSettingsFormServiceServer(g, settingsFormService{Server: s})

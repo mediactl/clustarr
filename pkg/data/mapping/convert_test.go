@@ -222,6 +222,7 @@ func TestEverySettingsKindIsItsMessage(t *testing.T) {
 	held(t, Issues)
 	held(t, IptvProviders)
 	held(t, IptvChannels)
+	held(t, Models)
 }
 
 // The mapping by name, shown on a root folder: a reference loses its Ref,

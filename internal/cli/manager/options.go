@@ -179,6 +179,16 @@ type Options struct {
 	// out of the declaration.
 	PlexProviderURL string
 
+	// ModelImage is --model-image: the engine image every Model's pod runs
+	// (ADR-0035). Empty registers no model controller. ModelCommand is
+	// --model-command, the engine's command in that image, for an image
+	// whose entrypoint is not the engine; ModelService is --model-service,
+	// the chart's headless Service in --namespace a model's pod answers
+	// under.
+	ModelImage   string
+	ModelCommand []string
+	ModelService string
+
 	// RecommendEvery is --recommend-every: the period of the recommendation
 	// pass (the recommendations design, 2026-12-16, §14), which reads
 	// --plex-server-url's watch history with --plex-token-secret's token and

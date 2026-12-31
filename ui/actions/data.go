@@ -60,6 +60,7 @@ type Data struct {
 
 	IptvProviders pb.IptvProviderServiceClient
 	IptvChannels  pb.IptvChannelServiceClient
+	Models        pb.ModelServiceClient
 
 	ImportLists    pb.ImportListServiceClient
 	IndexerProxies pb.IndexerProxyServiceClient
@@ -86,7 +87,7 @@ func DataOf(c *dataclient.Client) Data {
 		Audiobooks: c.Audiobooks, Comics: c.Comics,
 		PlexCollections: c.PlexCollections, PlexHubLayouts: c.PlexHubLayouts,
 		PlexUsers: c.PlexUsers, PlexInvites: c.PlexInvites, PlexSharings: c.PlexSharings,
-		IptvProviders: c.IptvProviders, IptvChannels: c.IptvChannels,
+		IptvProviders: c.IptvProviders, IptvChannels: c.IptvChannels, Models: c.Models,
 		QualityProfiles: c.QualityProfiles, Indexers: c.Indexers, DownloadClients: c.DownloadClients,
 		MetadataProviders: c.MetadataProviders, SubtitleProviders: c.SubtitleProviders,
 		SubtitleProfiles: c.SubtitleProfiles, TranscodeProfiles: c.TranscodeProfiles,

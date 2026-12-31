@@ -1400,6 +1400,9 @@ func defaultBuckets() []BucketSpec {
 		b(BucketImportList, 7*24*time.Hour, "Import list items, kept out of status."),
 		b(BucketDedup, 24*time.Hour, "Import fingerprints for re-import no-ops."),
 		b(BucketMaintenance, 0, "When the manager's periodic sweeps last ran, so a restart does not run them again."),
+		// Not durable: the model controller writes every Model's state again
+		// at its start, from the resources.
+		b(BucketModels, 0, "Each served model's phase and address, written by the manager's model controller."),
 	}
 }
 

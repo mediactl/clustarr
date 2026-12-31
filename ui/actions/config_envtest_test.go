@@ -161,6 +161,13 @@ var configFixtures = map[string]configFixture{
 		invalid:  map[string]any{"chunking": map[string]any{"enabled": true}},
 		rejects:  "the CEL rule 'chunking is not supported in v1alpha1'",
 	},
+	"models": {
+		minimal:  map[string]any{"source": "hf://owner/repo"},
+		nullable: configField{"args", []any{"--jinja"}},
+		change:   configField{"contextTokens", int64(4096)},
+		invalid:  map[string]any{"source": "pvc://weights/m.gguf", "sourceSecretRef": map[string]any{"name": "token"}},
+		rejects:  "the CEL rule 'sourceSecretRef is for an hf:// source'",
+	},
 	"iptvproviders": {
 		minimal:  map[string]any{"server": "panel.example", "credentialsRef": map[string]any{"name": "panel-credentials"}},
 		nullable: configField{"guideURL", "https://epg.example/guide.xml"},

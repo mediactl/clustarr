@@ -560,6 +560,17 @@
       }
     },
 
+    "models": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["enabled"],
+      "description": "Served language models (ADR-0035): the manager's model controller and the <release>-models headless Service every Model's engine pod answers under.",
+      "properties": {
+        "enabled": { "type": "boolean", "description": "false renders no --model-image on the manager and no models Service: a Model is left as it is declared." },
+        "image": { "type": "string", "description": "The engine's image (llama.cpp's llama-server), run by every Model's pod. Required with enabled." },
+        "command": { "type": "array", "items": { "type": "string", "minLength": 1 }, "description": "The engine's command in the image, for an image whose entrypoint is not the engine ([\"llama-server\"]). Empty runs the image's entrypoint." }
+      }
+    },
     "livetv": {
       "type": "object",
       "additionalProperties": false,

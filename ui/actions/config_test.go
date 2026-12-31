@@ -68,6 +68,7 @@ func TestConfigKindsAreTheSettingsPageKinds(t *testing.T) {
 		"subtitleproviders": {"subtitle.clustarr.io", "SubtitleProvider", "subtitleproviders", "SubtitleProvider", true},
 		"subtitleprofiles":  {"subtitle.clustarr.io", "SubtitleProfile", "subtitleprofiles", "SubtitleProfile", false},
 		"transcodeprofiles": {"transcode.clustarr.io", "TranscodeProfile", "transcodeprofiles", "TranscodeProfile", false},
+		"models":            {"clustarr.io", "Model", "models", "Model", true},
 		"iptvproviders":     {"clustarr.io", "IPTVProvider", "iptvproviders", "IptvProvider", true},
 		"iptvchannels":      {"clustarr.io", "IPTVChannel", "iptvchannels", "IptvChannel", true},
 	}

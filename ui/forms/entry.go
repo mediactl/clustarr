@@ -138,6 +138,8 @@ func patternMessage(p string) string {
 	switch {
 	case strings.HasPrefix(p, "^https?"):
 		return urlMessage
+	case strings.HasPrefix(p, "^(hf://"):
+		return "Use hf://owner/repository, with :quant to pick one, or pvc://claim/path/to/file.gguf."
 	case p == "^/":
 		return "Use an absolute path, starting with /."
 	case p == "^0[0-7]{3}$":

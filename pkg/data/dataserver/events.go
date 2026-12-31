@@ -105,6 +105,7 @@ var watchable = map[string]watched{
 	"plex_collection": byName(mapping.PlexCollections), "plex_hub_layout": byName(mapping.PlexHubLayouts),
 	"plex_user": byName(mapping.PlexUsers), "plex_invite": byName(mapping.PlexInvites), "plex_sharing": byName(mapping.PlexSharings),
 	"iptv_provider": byName(mapping.IptvProviders), "iptv_channel": byName(mapping.IptvChannels),
+	"model": byName(mapping.Models),
 }
 
 // kindField is the name of the Event field that carries a kind's objects:

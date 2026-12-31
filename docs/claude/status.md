@@ -2610,3 +2610,46 @@ since Helm rev 906, 2026-12-31 00:46Z ("After the roll" below).
     one pass. The deleted collection's answer stood in `clustarr-recommend`
     at 00:53Z and was gone by 00:59Z, the wait seen once live: the answers
     kept were then exactly the six live collections'.
+
+**The model host, phase 1 (2026-12-31; owner: "Start phase 1"; ADR-0035;
+design `docs/superpowers/specs/2026-12-30-model-host-design.md`, §12 for
+what was built and where it differs, §13 for the engine).** Built and proven
+on kind; **not on talos, not pushed**. A served language model is a `Model`
+in `clustarr.io`, declared in the ui's Settings (Language models, Models)
+or with `kubectl`; the manager (`app/inference/controller`, field manager
+`clustarr-model`, only with `--model-image`, the chart's `models.enabled`)
+runs each as a StatefulSet of one pod or none with a claim for its
+weights, behind the chart's one headless Service, and writes its phase
+(`Asleep`, `Waking`, `Ready`, `Failed`) to its status and to
+`clustarr-models`. `mode` is `Awake` or `Asleep`: waking is by hand until
+the holds.
+
+- **Proven**: `test/e2e/model_test.go` on kind with the fixtures image's
+  `engine-stub` as the engine (woken, asked from another pod, put to
+  sleep with its claim kept, woken on it, deleted); the controller's
+  envtest suite; the page in Chromium against the rig.
+- **The engine is `llama-server` in phase 1 and will not stay it.** Owner,
+  2026-12-31: llama.cpp is called through `github.com/hybridgroup/yzma`
+  (Go, purego, no cgo), and "we build the server with go". The design's
+  §13 is the brief: one goroutine owning the context, slots with prefix
+  reuse, schema answers by grammar, tools for the families served (Qwen
+  first) and no others. Nothing of yzma has been run yet; a spike opens
+  that phase.
+- **To put it on talos** (a deploy: the owner's word first): apply
+  `config/crd/bases/clustarr.io_models.yaml` by hand, set `models.enabled`,
+  `models.image` to the image llama-swap runs and `models.command` to
+  `["llama-server"]`, and declare a Model `Awake` beside llama-swap with
+  the arguments of §1. What is to be measured there: the pod's start, and
+  a wake on a cold page cache.
+- **The rig**: `.data/` was in every image's build context (20 GB after
+  the suite has run; it is out, `.dockerignore`). `make install` asks the
+  kubeconfig's current context, which this machine's does not set: after
+  `hack/e2e.sh` has built and loaded, install with `kustomize build
+  config/crd | kubectl --context kind-clustarr apply --server-side -f -`
+  and rerun with `E2E_SKIP_BUILD=1`.
+- **Two guards fail that this did not touch**, both on committed code:
+  `TestUILinksNoAppOrManagerCode` (`ui/opds.go` imports
+  `pkg/mediainfo/pages`, which links the archive readers into `cmd/ui`)
+  and `TestEveryTickerIsListed` (`ui/auth.go` `pinToken`, the import
+  list worker's `keepAlive`).
+

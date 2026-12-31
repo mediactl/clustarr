@@ -17,6 +17,7 @@ resources:
 # clustarr.io
 - bases/clustarr.io_iptvchannels.yaml
 - bases/clustarr.io_iptvproviders.yaml
+- bases/clustarr.io_models.yaml
 # catalog.clustarr.io
 - bases/catalog.clustarr.io_backlogsearches.yaml
 - bases/catalog.clustarr.io_plexcollections.yaml

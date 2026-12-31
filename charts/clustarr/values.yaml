@@ -1483,6 +1483,23 @@ manager:
   tolerations: []
   affinity: {}
 
+# Served language models (ADR-0035): with enabled, the manager's model
+# controller runs each Model (clustarr.io/v1alpha1, made in the ui's
+# settings) as a StatefulSet of one engine pod or none, with a volume claim
+# for its weights, and the chart renders the one headless <release>-models
+# Service every model's pod answers under:
+# http://model-<name>-0.<release>-models.<namespace>.svc:8080. Off, a Model
+# is left as it is declared.
+models:
+  enabled: false
+  # The image of the engine, llama.cpp's llama-server. Required with
+  # enabled. Every Model runs it; a Model's own spec.args are the engine's
+  # arguments.
+  image: ""
+  # The engine's command in that image, for an image whose entrypoint is
+  # not the engine (["llama-server"]). Empty runs the image's entrypoint.
+  command: []
+
 # Live TV (spec 2026-10-07; ADR-0025 part 8): the manager runs the
 # IPTVProvider, IPTVChannel and lineup controllers, and the Live TV executor
 # (cmd/livetv, one pod) runs the HDHomeRun tuner that cluster-plex adds to

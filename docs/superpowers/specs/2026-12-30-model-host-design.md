@@ -440,6 +440,7 @@ the current model stays, and changing it is one line of a Model.
 | Phase | Builds | Proven by |
 | --- | --- | --- |
 | 1 | The kind, the controller, the record, the Models page; modes `Awake` and `Asleep`. On talos, a Model in `Awake` beside llama-swap, **on the image llama-swap runs today** with `llama-server` as its command (the binary is on its path), so the build is the same and only the hosting differs | The same ask timed against both: tokens per second within noise. A wake timed twice: with the weights in the page cache, and after a node restart |
+| 1e | **The engine in Go on yzma** (§13; owner, 2026-12-31). A spike first, then its own design | The spike: one recorded recommender turn through yzma beside `llama-server` on the same weights, by the calls made, tokens a second and memory |
 | 2 | `Auto`: holds, sleeping, `pkg/inference/hold` in the recommend and import agents, the due pass's hold | On kind with a stub engine: a turn against a sleeping model is published only when it is ready and spends one delivery; a model with a standing hold is never stopped; a model that cannot schedule fails with its reason at the deadline |
 | 3 | The recommender on talos moved to the Model | A week of turns; then llama-swap is removed, on the owner's word |
 | 4 | `gpu.exclusive` with the transcode pools; the comparison of §7; the gateway if something outside asks | Each its own note |
@@ -463,6 +464,14 @@ Ruled, 2026-12-30:
    with `wakeAhead` and `wakeDeadline` beside it.
 5. **The kind is `Model` in `clustarr.io`** ("Approve - but put it under
    the clustarr.io group directly").
+
+Ruled, 2026-12-31:
+
+- **llama.cpp is called the way yzma calls it.** "For the llama-cpp calling
+  conventions and usage, we should at least borrow from
+  github.com/hybridgroup/yzma or reference it as a dep"; and, of the server
+  it does not have, "we build the server with go". The engine is a Go
+  server of clustarr's own on yzma: §13.
 
 Open, each a call of mine until overturned:
 
@@ -521,3 +530,183 @@ way to say "in two minutes".
 **KubeAI installed as it is.** §3's faults, on a path where a turn has
 three deliveries: no wake deadline, weights fetched again on each cold
 start, and a second proxy and controller beside the manager.
+
+## 12. As built: phase 1 (2026-12-31)
+
+Owner, 2026-12-30: "Start phase 1". What stands in the tree, and where it
+left this document:
+
+- **The kind**: `api/clustarr/v1alpha1/model_types.go`. As §5.1, less what
+  later phases give meaning to: `mode` is `Awake` or `Asleep` (default
+  `Asleep`; `Auto` comes with the holds), and `sleepAfter`, `wakeAhead`,
+  `gpu.exclusive`, `status.holds` and `status.lastHeld` are not in it yet.
+  A field that does nothing is not declared.
+- **`status.since`** replaces §5.1's `readySince`: when the model entered
+  its phase, whichever it is. It is what the wake deadline is counted
+  from and what the settings row shows.
+- **`spec.sourceSecretRef`** names the Secret whose `token` key is a gated
+  repository's token (the engine's `HF_TOKEN`). **`spec.cache` cannot be
+  changed** once set: a claim's class cannot change and a smaller size is
+  refused, so the kind refuses the edit instead of the apiserver refusing
+  the apply.
+- **A model's name is at most 50 characters**: its pod is
+  `model-<name>-0`.
+- **A Model outside the manager's namespace is refused** (`Failed`,
+  reason `WrongNamespace`): the Service is the chart's, in its namespace.
+- **The controller**: `app/inference/controller`, field manager
+  `clustarr-model`, registered by the manager when `--model-image` is set
+  (`models.enabled` in the chart). The StatefulSet's pods are managed
+  `Parallel`: under the default policy a pod that never becomes ready (a
+  wrong argument) is never replaced by the template that fixes it.
+- **Ready is read from the apply's own answer**, not the cache: a model
+  whose arguments changed is not `Ready` on the word of the pod that ran
+  the old ones.
+- **`Failed` keeps the pod.** In `Awake` there is nothing to give up to:
+  a model past its deadline is `Failed` with the scheduler's or the
+  container's reason, stays wanted, and is `Ready` when its pod is. It
+  turns back to `Waking` only when its spec moves.
+- **The pod's reason and node** are read from the pod by name through the
+  manager's uncached reader, every 30 s while a model is `Waking` or
+  `Failed`. The manager keeps no informer of pods.
+- **The Service** is `<release>-models` (the chart's naming; §5.1's
+  `clustarr-models` is what a release named `clustarr` gives), headless,
+  selecting `app.kubernetes.io/component: model`.
+- **The image is two values**: `models.image`, and `models.command` for an
+  image whose entrypoint is not the engine. The engine always gets
+  `--host 0.0.0.0`: `llama-server` listens on loopback by default, which
+  llama-swap's proxy hid.
+- **The state record** is a plain key in `clustarr-models`
+  (`pkg/inference.State`): phase, reason, address, context, since. Nothing
+  reads it until phase 2's `hold.Acquire`.
+- **The Models settings page** (§5.8, the part phase 1 can show): a
+  Settings group "Language models" with one category, Models. A row is a
+  model's name, its phase as a badge, and one line: why it is not up,
+  while it is waking or failed (the scheduler's or the container's own
+  words), and its source otherwise. A settings row draws one line and no
+  more, so the node and the time are in the markup and not on the row.
+  The form is the spec: source, context, engine arguments one a line,
+  mode, wake deadline, the token Secret of a gated repository (its `token`
+  key), resources, GPU, placement and the cache, which is read-only on an
+  edit. Waking and sleeping is the form's Mode; there is no button on the
+  row yet, and the phase is as fresh as the page's last load. It reads and
+  writes through the data service (`ModelService`,
+  `proto/clustarr/v1/models.proto`), as every settings kind does. Seen in
+  Chromium against the kind rig at 1280 and 390 wide, with a ready, an
+  unschedulable and an asleep model, and the add and edit sheets.
+- **No metrics yet.** §5.8's are the holds' and the wakes'; they come with
+  phase 2. A wake's length is `status.since` of `Waking` to `Ready`.
+- **Proved on kind** (`test/e2e/model_test.go`, with the fixtures image's
+  `engine-stub` for `llama-server`): a Model set `Awake` is `Ready` at an
+  address another pod connects to, running the argument line it declares;
+  set `Asleep` it has no pod and keeps its claim; woken again it is
+  `Ready` on that claim; deleted, its StatefulSet and claim go. This also
+  settles §10's doubt about a pod's name under a headless Service.
+- **Not done in phase 1**: the Model on talos beside llama-swap and the
+  two timings of §8. That is a deploy, and waits for the owner's word.
+
+## 13. Calling llama.cpp: yzma (owner, 2026-12-31)
+
+Owner, 2026-12-31, while phase 1 was being proven: "For the llama-cpp
+calling conventions and usage, we should at least borrow from
+github.com/hybridgroup/yzma or reference it as a dep".
+
+**What yzma is** (its README, its package index and its DeepWiki, read
+2026-12-31; nothing of it run here):
+
+- Go bindings to llama.cpp's C API with no cgo, over `purego` and
+  JupiterRider's `ffi`: the way this tree already reaches FFmpeg (ffgo) and
+  ONNX Runtime. `go.mod` holds `purego` today. Apache-2.0, parts MIT.
+  v1.36.0 of 2026-12-16; a tagged release names the llama.cpp release it
+  was tested against, and its tests run on each llama.cpp release.
+- `pkg/llama` is `llama.h`: loading (`ModelParams` with `NGpuLayers`,
+  `TensorBuftOverrides`, `UseMmap`), a context (`ContextParams` with `NCtx`,
+  `NThreads`, `NThreadsBatch`), tokens, decoding, samplers, state, and
+  `llama_chat_apply_template`. `pkg/mtmd` is the multimodal library.
+  `pkg/loader` finds `libllama`, `libggml` and `libggml-base` under
+  `YZMA_LIB`. `pkg/download` installs llama.cpp's prebuilt libraries (CUDA
+  on Linux from `hybridgroup/llama-cpp-builder`) and fetches a model file
+  by its address.
+- **It is a library.** It has no listener and no OpenAI API, no Jinja
+  template with tools, no parser of a model's tool calls or of its
+  reasoning, and nothing that turns a JSON schema into a grammar. In
+  llama.cpp those are the `common` and `server` C++ code, which `llama.h`
+  does not export.
+
+**What it meets in phase 1.** Nothing yet: phase 1 calls no llama.cpp. The
+pod's process is `llama-server` and a caller speaks its OpenAI API
+(`pkg/llm`). The controller is indifferent to the engine but for two
+things, both `llama-server`'s command line: `render.go`'s `Args` and the
+kind's `spec.args`. An engine of clustarr's own is another value of
+`models.image` and `models.command`.
+
+**Ruled the same day: the engine is a server of clustarr's own, in Go, on
+yzma.** To "it is a library, with no server": "Correct, we build the server
+with go which will make it much more flexible for our k8s project". To "no
+tool-call support": "because it binds to llama.cpp's C API (chat templates +
+GBNF grammar/sampling), you can build structured JSON or tool-call parsing
+on top of it in Go—you just have to own the template and parser plumbing
+yourself." And: "Ollama, LocalAI and Docker Model Runner are all go servers
+on top of llama-cpp". yzma is a dependency, not a pattern to copy.
+`llama-server` is the engine of phase 1 and the thing the new one is
+measured against; it is not where this ends.
+
+**Its shape**, as the owner set it out, with what this tree narrows:
+
+- **One goroutine owns the context.** A `llama_context` is not safe across
+  threads, so the listener's handlers check a request, tokenise it and
+  queue a job with a channel for its tokens; one engine goroutine holds
+  the context and a fixed set of slots (`seq_id` 0 to N-1), gives a queued
+  job to a free slot, packs the slots' next tokens into one `llama_batch`
+  (logits on the last token of each slot's part only), calls
+  `llama_decode` once a tick, runs each slot's sampler chain, and frees a
+  slot at the end of its answer or when its caller has gone.
+- **A slot keeps its prompt.** It remembers the tokens it has decoded; a new
+  request goes to the slot with the longest common prefix, only the tail
+  that differs is removed (`llama_memory_seq_rm`) and decoding resumes
+  there. A recommender turn is many steps on one growing conversation, so
+  this is most of its speed.
+- **An answer to a schema** is a grammar: a JSON-schema-to-GBNF translation
+  in Go, given to `llama_sampler_init_grammar`. `pkg/llm`'s `Chat.Schema`
+  is its caller.
+- **The batch's buffers are C's.** `llama_batch_init` once at start, reused
+  every tick; no Go slice that holds Go pointers crosses `purego` on the
+  hot path.
+- **Tools, for the families clustarr serves and no others.** This is the
+  part the owner marked as the hard one, and a trap if it is general:
+  `llama_chat_apply_template` runs no Jinja, and every family writes its
+  calls its own way. So the engine does not try to be general: a family is
+  a Go type that writes the prompt from the messages and the tools and
+  reads the calls and the reasoning back out of the text, and there is one
+  to start, Qwen's, the recommender's model. A Model whose weights are of
+  no known family is refused with that reason, not served with a guess.
+  Two things in this tree make it smaller than `llama-server`'s: `pkg/llm`
+  does not stream, so a call is read from a finished answer and never from
+  half of one; and the recommender's `ToolChoice` is `auto` or `none`, which a grammar
+  can hold to the tools' own schemas.
+- **How it is asked.** It serves the OpenAI chat route `pkg/llm` already
+  speaks, so the recommender changes nothing to move. Being ours, it can
+  also do what a foreign binary could not: answer on NATS as every other
+  agent does, drop a model from the card and keep its pod (and with it the
+  page cache §1.1 found the six-second reload rests on), count under
+  `clustarr_`, and answer a hold where the model is.
+- **What `--n-cpu-moe 14` and `--override-tensor` were** become fields of
+  the kind, read into `ModelParams` (`NGpuLayers`, `TensorBuftOverrides`,
+  `UseMmap`) and `ContextParams` (`NCtx`, `NThreads`): the layers on the
+  GPU, the expert tensors kept on the CPU, the threads, memory mapping.
+  `spec.args` is `llama-server`'s and goes with it.
+- **The libraries** (`libllama`, `libggml`, CUDA's) come into the image the
+  way FFmpeg's do, at a pinned llama.cpp release that the yzma tag names;
+  never downloaded by a running pod.
+
+**Where it goes** (a call of mine until the owner says otherwise): it is the
+phase after this one, ahead of the holds, since the kind's fields and what
+a hold can ask of an engine both follow from it. It opens with a spike that
+settles its one real risk before anything is built on it: one recorded
+recommender turn, tools and schema, run through yzma with the Qwen family
+on the T4 beside `llama-server` on the same weights, compared by the calls
+made, tokens a second and memory. It gets a design of its own; this
+section is its brief.
+
+**Not verified**: nothing of yzma has been run here. That it binds
+`llama_memory_seq_rm` and the grammar sampler, and that its CUDA libraries
+place this model as `llama-server`'s do, are the spike's first questions.

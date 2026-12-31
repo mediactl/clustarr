@@ -45,6 +45,7 @@ var SettingsForms = map[string]func() (*pb.SettingField, error){
 	"TranscodeProfile": TranscodeProfiles.SettingsForm,
 	"IptvProvider":     IptvProviders.SettingsForm,
 	"IptvChannel":      IptvChannels.SettingsForm,
+	"Model":            Models.SettingsForm,
 }
 
 // SettingsForm is the form of the kind's settings (clustarr.v1

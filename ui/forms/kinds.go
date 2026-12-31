@@ -665,6 +665,41 @@ var kinds = []Kind{
 		Only: map[string]*When{"gpu": unless("hardware", "cpu")},
 	},
 	{
+		ConfigKind: configKind("models"),
+		Title:      "Models", Singular: "model",
+		Help: "A language model served inside the cluster.",
+		Groups: []Group{
+			{Title: "Model", Footer: "Mode is how a model is woken and put to sleep by hand.", Paths: []string{"source", "contextTokens", "args", "mode", "wakeDeadline"}},
+			{Title: "Gated repository", Help: "Only an hf:// source that needs a token.", Paths: []string{"sourceSecretRef"}, Advanced: true},
+			{Title: "Resources", Footer: "The memory limit covers the weights as well as the process.", Paths: []string{"resources.limits", "resources.requests"}},
+			{Title: "GPU", Footer: "Leave both blank to run on the CPU.", Paths: []string{"gpu.count", "gpu.runtimeClassName"}},
+			{Title: "Placement", Paths: []string{"placement.nodeSelector", "placement.tolerations", "placement.priorityClassName"}, Advanced: true},
+			{Title: "Cache", Footer: "The claim an hf:// source is downloaded to. It cannot be changed once the model exists; delete the model and its claim to move the weights.", Paths: []string{"cache.storageClassName", "cache.size"}},
+		},
+		// One engine: nothing to choose, and an edit keeps the stored one.
+		Hidden: []string{"engine"},
+		Labels: map[string]string{
+			"source": "Source", "contextTokens": "Context tokens", "args": "Engine arguments", "mode": "Mode",
+			"wakeDeadline": "Wake deadline", "sourceSecretRef": "Token Secret",
+			"resources.limits": "Limits", "resources.requests": "Requests",
+			"gpu.count": "GPUs", "gpu.runtimeClassName": "GPU runtime class",
+			"placement.nodeSelector": "Node selector", "placement.tolerations": "Tolerations",
+			"placement.priorityClassName": "Priority class",
+			"cache.storageClassName":      "Storage class", "cache.size": "Size",
+		},
+		Placeholders: map[string]string{"source": "hf://owner/repository:quant"},
+		MapLabels: map[string][2]string{
+			"resources.limits": {"Resource", "Quantity"}, "resources.requests": {"Resource", "Quantity"},
+			"placement.nodeSelector": {"Label", "Value"},
+		},
+		// The CRD refuses a change of the cache (a claim cannot follow it).
+		// A read-only input still posts, so a save keeps what is stored.
+		ReadOnlyOnEdit: []string{"cache.storageClassName", "cache.size"},
+		Secrets: []Secret{{Path: "sourceSecretRef", Keys: []Key{
+			{Key: "token", Label: "Hugging Face token"},
+		}}},
+	},
+	{
 		ConfigKind: configKind("iptvproviders"),
 		Title:      "IPTV providers", Singular: "IPTV provider",
 		Help: "An IPTV source whose live channels become Plex Live TV: an Xtream Codes account, or a plain M3U playlist URL.",

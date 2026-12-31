@@ -370,6 +370,11 @@ const (
 	// role as it was, and ManagerPostgres never owns them unless the file
 	// states them.
 	ManagerPostgresAdopted FieldManager = "clustarr-postgres-adopted"
+
+	// ManagerModel is the model controller (ADR-0035), the sole writer of
+	// Model.status and of the StatefulSet and the volume claim a Model
+	// owns.
+	ManagerModel FieldManager = "clustarr-model"
 )
 
 // DefaultFieldOwner is the field manager controller-runtime records for a
@@ -443,6 +448,7 @@ func FieldManagers() []FieldManager {
 		ManagerLiveTVLineup,
 		ManagerPostgres,
 		ManagerPostgresAdopted,
+		ManagerModel,
 	}
 }
 

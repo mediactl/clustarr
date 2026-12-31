@@ -67,7 +67,7 @@ Each domain's code is `app/<domain>/` (`grab` is the download engines, `indexer`
 the release index, `segments` markers' analysis); shared libraries are `pkg/`.
 
 API groups: `{catalog,index,download,transcode,subtitle}.clustarr.io/v1alpha1`, and
-`clustarr.io/v1alpha1` for Live TV. Module `github.com/mediactl/clustarr`. Licence
+`clustarr.io/v1alpha1` for Live TV and served models (`Model`, ADR-0035). Module `github.com/mediactl/clustarr`. Licence
 GPL-3.0 (keep the header from `hack/boilerplate.go.txt` on every file).
 
 **Names.** The domain names -- `catalog`, `import`, `index`, `grab`, `transcode`,

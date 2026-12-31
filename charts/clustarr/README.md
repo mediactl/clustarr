@@ -701,6 +701,9 @@ template.
 | `manager.remediation.bulkWritesPerSecond` | MediaFile status applies per second that no grant, answer, intent or first probe caused (`--remediation-bulk-writes-per-second`); `0` disables the pacing. | `25` |
 | `manager.remediation.ioWorkers` | Goroutines for the loop's `/data` calls (`--remediation-io-workers`, 1-64). | `8` |
 | `manager.resources`/`.nodeSelector`/`.tolerations`/`.affinity` | The manager's resources (also the input to [GOMEMLIMIT](#gomemlimit)) and scheduling; the default memory includes 128Mi for the Live TV tuner's stream buffers. It always runs one replica. | see `values.yaml` |
+| `models.enabled` | Served language models (ADR-0035): the manager's model controller, which runs each `Model` (`clustarr.io/v1alpha1`, made in the ui's settings) as a StatefulSet of one engine pod or none with a volume claim for its weights, and the headless `<release>-models` Service every model's pod answers under (`http://model-<name>-0.<release>-models.<namespace>.svc:8080`). `false` renders neither, and a Model is left as it is declared. | `false` |
+| `models.image` | The image of the engine, llama.cpp's `llama-server`, that every Model's pod runs. Required with `models.enabled`. | `""` |
+| `models.command` | The engine's command in that image, for an image whose entrypoint is not the engine (`["llama-server"]`). Empty runs the image's entrypoint. | `[]` |
 | `livetv.enabled` | Live TV: the IPTVProvider and IPTVChannel controllers and the HDHomeRun tuner in the manager, the `<release>-livetv` Service (port 80 to the tuner), and the NetworkPolicy below. `false` renders `--livetv-bind-address=0` and none of them. | `true` |
 | `livetv.port` | The tuner's container port (`--livetv-bind-address=:<port>`). | `5004` |
 | `livetv.networkPolicy.enabled` | A NetworkPolicy on the manager pod admitting the tuner port only from `allowFrom`; every other manager port stays open. `false` for a CNI that enforces none. | `true` |
