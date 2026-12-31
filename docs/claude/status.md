@@ -1557,13 +1557,15 @@ order, not the recommender's ranking. A recommended collection as a filter
 and not as members is a different design; the owner's to decide, not built.
 The rig was left as found (the library deleted, its files removed).
 
-**A Plex watchlist that changed is synced within two minutes (2026-12-31,
+**A Plex watchlist that changed is synced at the next poll (2026-12-31,
 built and tested, not rolled).** Owner: "Can we create a
 reconciler/service loop that keeps tokens for all managed users and
 periodically calls the watchlist endpoint (every couple of minutes maybe)".
 Plex announces a watchlist change nowhere (not on the server's event stream,
-not in its database), so the import agent asks: every 2 minutes, for each
-list with `spec.plex`, the newest title and the length of each account's
+not in its database), so the import agent asks: every `spec.refreshInterval`
+(2 min unset, 15 s at the least and refused below; owner: "The CRD should let
+us control the polling interval *and* respect it - minimum poll should be
+15s"), for each list with `spec.plex`, the newest title and the length of each account's
 watchlist with the last ETag (304 and no body when unchanged), on tokens kept
 in memory; a different answer syncs that list at once
 (`pkg/importlist/plex.Watch`, `app/import/worker/importlist/watch.go`).
@@ -1572,7 +1574,10 @@ Design: §9 of `docs/superpowers/specs/2026-12-30-plex-home-watchlists-design.md
 agent's envtest suites, and the built `Watch` against the real Plex: the owner
 and four managed members, one profile switch each, then 304s only. **Not
 seen:** a title added on a device arriving through the built loop. Friends'
-RSS lists stay on their schedule.
+feed and any `custom` list with an interval are watched the same way
+(`pkg/importlist/custom.Watch`); every other list is synced whole at the
+interval it sets, the old minimums being what an unset one waits (owner, asked
+whether those are kept to too: "Yes").
 
 **A Plex Home list reads a member behind a PIN and says who asked
 (2026-12-30, built, proven on the kind rig, and on talos since Helm

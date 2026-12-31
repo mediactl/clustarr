@@ -187,7 +187,7 @@ var fieldHelp = map[string]map[string]string{
 		"recommended.minScore":               "The lowest score a title is added at, in tenths of a point: 80 is 8.0. The recommender keeps nothing under 70.",
 		"recommended.user":                   "The person's name as a recommended collection names them: their plex.tv username, or the name the owner's Plex Home gives a member that has none.",
 		"llm.users":                          "The plex.tv usernames whose watch history the model is shown, one per line; blank is the server owner's.",
-		"refreshInterval":                    "How often the list is checked.",
+		"refreshInterval":                    "How often the list is checked, 15s at the least. Unset, a Plex list is checked every 2m and other sources at a longer interval of their own.",
 		"syncLevel":                          "What happens to items that have fallen off the list.",
 		"tmdb.listID":                        "The number of the TMDB list.",
 		"trakt.listSlug":                     "The short name of the user's list, for a list of their own.",

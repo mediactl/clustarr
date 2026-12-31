@@ -29,6 +29,14 @@ import "time"
 // data), so there is no provider-side rate limit forcing a longer floor,
 // and 6h is a reasonable default poll cadence for a resource nothing
 // notifies this controller about changing.
+//
+// They are what a list with no interval of its own waits: one it sets is
+// kept to (owner, 2026-12-31: "The CRD should let us control the polling
+// interval *and* respect it - minimum poll should be 15s", and of the lists
+// that are not Plex's, "Yes"). A plex and a custom list's stay floors, of
+// the full sync alone: the import agent's watch asks their source at
+// spec.refreshInterval and syncs what changed
+// (app/import/worker/importlist/watch.go).
 const (
 	minRefreshTrakt    = 12 * time.Hour
 	minRefreshTmdb     = 12 * time.Hour
@@ -52,6 +60,10 @@ const (
 	// CRD's CEL rule forbids this state from ever being admitted, so this
 	// is a defensive floor, not a reachable path).
 	defaultMinRefresh = 6 * time.Hour
+
+	// minRefresh is the shortest spec.refreshInterval, which the CRD holds
+	// too.
+	minRefresh = 15 * time.Second
 
 	// maxRequeue caps how far ahead the controller will sleep in one
 	// reconcile, mirroring rootfolderschedule's own cap: a sleep longer
@@ -109,16 +121,20 @@ type catalogImportListSpec struct {
 	Requested                                                                                time.Duration
 }
 
-// effectiveRefreshInterval clamps spec.Requested up to its provider's
-// floor. A zero Requested (the field is optional, unset) means "use the
-// floor", not "sync continuously" -- there is no such thing as an
-// unthrottled import-list poll.
+// effectiveRefreshInterval is how often the controller has the whole list
+// synced: spec.refreshInterval, or the provider's own when the field is
+// unset. A plex and a custom list are polled by the import agent's watch, so
+// here a short interval does not bring their full sync forward.
 func effectiveRefreshInterval(spec catalogImportListSpec) time.Duration {
-	floor := providerMinRefresh(spec)
-	if spec.Requested < floor {
-		return floor
+	own := providerMinRefresh(spec)
+	switch {
+	case spec.Requested <= 0:
+		return own
+	case spec.Plex || spec.Custom:
+		return max(spec.Requested, own)
+	default:
+		return max(spec.Requested, minRefresh)
 	}
-	return spec.Requested
 }
 
 // requeueFor clamps a sleep to something a human can reason about and keeps

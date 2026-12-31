@@ -309,20 +309,42 @@ list's length (`X-Plex-Container-Size=1`, newest first, both kinds) is about
   again only when Discover refuses it, and reads the Home's members again
   each hour. `Look` returns one digest over every account; a member it could
   not ask after is an error and no digest.
-- `app/import/worker/importlist.Worker.Watch`: every 2 minutes, each enabled
-  list with `spec.plex`. A digest other than the one the last good sync
+- `app/import/worker/importlist.Worker.Watch`: each enabled list with
+  `spec.plex`, every `spec.refreshInterval` (9.4). A digest other than the one the last good sync
   followed runs the list's sync there and then, the same one a task runs and
   never beside another of that list; the snapshot wakes the controller, which
   applies one newer than `status.lastSyncAt` whatever the schedule says.
-- A look or a sync that failed is tried again in the next round, then after
-  4, 8 and 16 minutes, and at most every 30.
+- A look or a sync that failed is tried again after the interval, then after
+  twice as long each time, up to 30 minutes.
 - The first look after a start syncs, for what changed while no agent ran.
 - The schedule (6 h at the least) goes on beside it.
 
 It is in the agent and not a reconciler: agents make the calls to
-providers (ADR-0019), and the import agent runs all the time. No CRD, flag
-or chart value changed.
+providers (ADR-0019), and the import agent runs all the time. No flag or
+chart value changed.
 
-### 9.3 Not built
+### 9.3 Friends, and feeds
 
-Friends' watchlists (the RSS feed, a `custom` list) stay on their schedule.
+A friend's watchlist is on the RSS feed, a `custom` list. `custom.Watch` asks
+after a feed with the last answer's ETag or Last-Modified: Plex's feed and
+mdblist's JSON answer 304 (measured 2026-12-31); mdblist's RSS has neither, so
+it is read whole and compared. mdblist's JSON is cached at its edge for 12 h,
+so a change there shows no sooner than that.
+
+### 9.4 The interval is the list's own
+
+Owner, 2026-12-31: "The CRD should let us control the polling interval *and*
+respect it - minimum poll should be 15s". `spec.refreshInterval` was clamped
+to 6 h for a Plex list without a word. It is now how often the watchlists are
+asked after, as written: 2 minutes when unset, and a value under 15 s is
+refused by the CRD, for every kind of list. The full sync keeps the old clamp
+(6 h, or the interval when longer).
+
+Asked whether the other lists' intervals should be kept to as well: "Yes".
+A `custom` list with an interval is watched the same way (one of
+`rss.plex.tv` with none, each 2 minutes). The rest cannot be asked for less
+than the whole list, so the controller syncs them whole at the interval they
+set; the old minimums are what an unset one waits. The sync task's id is cut to
+the interval when that is under a minute, or the stream would drop the second
+sync of a minute as a copy. Each list is looked at on its own goroutine: a slow
+one holds up no other.

@@ -262,7 +262,9 @@ func (r *Reconciler) Reconcile(ctx context.Context, req reconcile.Request) (ctrl
 		// A re-issued sync (a refreshed token) gets a Msg-Id of its own, so
 		// the work stream's dedup window never swallows it beside the
 		// scheduled one of the same minute.
-		tag := "list-" + now.Truncate(time.Minute).Format(time.RFC3339)
+		// Two reconciles of one due sync share an id; two syncs of a list
+		// polled more often than each minute do not.
+		tag := "list-" + now.Truncate(min(time.Minute, interval)).Format(time.RFC3339)
 		if !due {
 			tag = "list-token-" + now.Truncate(time.Second).Format(time.RFC3339)
 		}

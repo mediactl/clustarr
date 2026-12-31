@@ -21,7 +21,9 @@ import (
 	"context"
 	"fmt"
 	"testing"
+	"time"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -266,5 +268,33 @@ func TestAdmissionHoldsACollectionToMoviesAndSeries(t *testing.T) {
 			require.Error(t, err)
 			require.Contains(t, err.Error(), tc.want)
 		})
+	}
+}
+
+// A poll is 15 s at the least; the zero a Go client writes for an unset
+// interval is no interval.
+func TestAdmissionRefusesAPollUnderFifteenSeconds(t *testing.T) {
+	c := requireEnvtest(t)
+	ctx := context.Background()
+	ns := createNamespace(t, ctx, c, "il-interval")
+	for i, tc := range []struct {
+		every time.Duration
+		ok    bool
+	}{{0, true}, {15 * time.Second, true}, {45 * time.Minute, true}, {14 * time.Second, false}, {-time.Minute, false}} {
+		il := &catalogv1alpha1.ImportList{
+			ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: fmt.Sprintf("every-%d", i)},
+			Spec: catalogv1alpha1.ImportListSpec{
+				Kinds: []string{"movie"}, Plex: &catalogv1alpha1.PlexWatchlist{},
+				SecretRef:       &corev1.LocalObjectReference{Name: "plex-token"},
+				RefreshInterval: metav1.Duration{Duration: tc.every},
+				Defaults:        catalogv1alpha1.ListDefaults{QualityProfileRef: "hd-1080p", RootFolderRef: "movies"},
+			},
+		}
+		err := c.Create(ctx, il)
+		if tc.ok {
+			assert.NoError(t, err, "%s", tc.every)
+			continue
+		}
+		assert.ErrorContains(t, err, "refreshInterval is 15s at the least", "%s", tc.every)
 	}
 }

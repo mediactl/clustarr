@@ -91,7 +91,7 @@ func (l *List) Kind() commonv1.MediaKind { return l.kind }
 func (l *List) Fetch(ctx context.Context) ([]importlist.Item, error) {
 	ctx, span := tracing.Start(ctx, "importlist.custom.fetch")
 	defer span.End()
-	body, err := l.get(ctx)
+	body, _, err := l.get(ctx, validators{})
 	if err != nil {
 		tracing.RecordError(span, err)
 		return nil, err
@@ -156,35 +156,51 @@ func (l *List) parseJSON(ctx context.Context, body []byte) ([]importlist.Item, e
 	return items, nil
 }
 
-func (l *List) get(ctx context.Context) ([]byte, error) {
+// validators are what a feed's answer carried to ask by whether it changed.
+type validators struct{ etag, modified string }
+
+// errUnchanged is a feed's 304 to a request that carried validators.
+var errUnchanged = errors.New("importlist/custom: the feed has not changed")
+
+// get reads the feed, or answers errUnchanged when it is the one v came with.
+func (l *List) get(ctx context.Context, v validators) ([]byte, validators, error) {
 	// A feed URL can carry its list's token (mdblist's ?rss=), and
 	// http.Client.Do's *url.Error quotes the URL whole: redact.Err drops
 	// the query and keeps the cause.
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, l.cfg.URL, nil)
 	if err != nil {
-		return nil, redact.Err(err)
+		return nil, validators{}, redact.Err(err)
 	}
 	accept := "application/rss+xml, application/xml;q=0.9, */*;q=0.1"
 	if l.cfg.Format != importlist.CustomListFormatRSS {
 		accept = "application/json, */*;q=0.1"
 	}
 	req.Header.Set("Accept", accept)
+	if v.etag != "" {
+		req.Header.Set("If-None-Match", v.etag)
+	}
+	if v.modified != "" {
+		req.Header.Set("If-Modified-Since", v.modified)
+	}
 	resp, err := l.client.Do(req)
 	if err != nil {
-		return nil, redact.Err(err)
+		return nil, validators{}, redact.Err(err)
 	}
 	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode == http.StatusNotModified && v != (validators{}) {
+		return nil, v, errUnchanged
+	}
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("importlist/custom: unexpected status %d", resp.StatusCode)
+		return nil, validators{}, fmt.Errorf("importlist/custom: unexpected status %d", resp.StatusCode)
 	}
 	body, err := io.ReadAll(io.LimitReader(resp.Body, MaxFeedBytes+1))
 	if err != nil {
-		return nil, fmt.Errorf("importlist/custom: read the feed: %w", redact.Err(err))
+		return nil, validators{}, fmt.Errorf("importlist/custom: read the feed: %w", redact.Err(err))
 	}
 	if len(body) > MaxFeedBytes {
-		return nil, ErrResponseTooLarge
+		return nil, validators{}, ErrResponseTooLarge
 	}
-	return body, nil
+	return body, validators{resp.Header.Get("ETag"), resp.Header.Get("Last-Modified")}, nil
 }
 
 type rssFeed struct {

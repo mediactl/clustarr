@@ -22,6 +22,8 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -29,6 +31,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
@@ -99,9 +102,11 @@ func TestAWatchedPlexListIsSyncedWhenAMembersWatchlistChanges(t *testing.T) {
 	w.PlexBaseURL, w.PlexTVBaseURL = srv.URL, srv.URL
 	w.Clock = func() time.Time { return now }
 	seen := map[types.UID]*watched{}
+	var running sync.WaitGroup
 	round := func() {
-		now = now.Add(watchInterval)
-		w.watchOnce(t.Context(), seen)
+		now = now.Add(defaultWatchInterval)
+		w.watchOnce(t.Context(), seen, &running)
+		running.Wait()
 	}
 	snapshot := func() schema.ListSnapshot {
 		e, err := bus.KV(events.BucketImportList).Get(t.Context(), importliststate.SnapshotKey("home-uid", 0))
@@ -135,4 +140,145 @@ func TestAWatchedPlexListIsSyncedWhenAMembersWatchlistChanges(t *testing.T) {
 	round()
 	assert.Equal(t, 4, reads)
 	assert.Len(t, seen, 1, "a disabled list is not watched")
+}
+
+// How often a list is asked after is its own spec.refreshInterval, an edit
+// of it counted from the last time it was asked, and 15 s at the least.
+func TestAPlexListIsAskedAfterAtItsOwnRefreshInterval(t *testing.T) {
+	looks := 0
+	status := http.StatusOK
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/api/v2/user":
+			_, _ = w.Write([]byte(`{"id":1,"username":"robin"}`))
+		case r.URL.Query().Get("type") == "":
+			looks++
+			w.WriteHeader(status)
+			_, _ = w.Write([]byte(`{"MediaContainer":{"totalSize":0}}`))
+		default:
+			_, _ = w.Write([]byte(`{"MediaContainer":{}}`))
+		}
+	}))
+	t.Cleanup(srv.Close)
+	il := &catalogv1alpha1.ImportList{
+		Namespace: "clustarr-system", Name: "own", UID: "own-uid",
+		Spec: catalogv1alpha1.ImportListSpec{
+			Kinds: []string{"movie"}, SecretRef: &corev1.LocalObjectReference{Name: "plex-token"},
+			Plex: &catalogv1alpha1.PlexWatchlist{},
+		},
+	}
+	c := fake.NewClientBuilder().WithScheme(k8s.MustNewScheme()).WithObjects(
+		&corev1.Secret{Namespace: "clustarr-system", Name: "plex-token", Data: map[string][]byte{"token": []byte("owners")}}, il,
+	).Build()
+	bus := membus.New(clockwork.NewRealClock())
+	require.NoError(t, bus.Ensure(t.Context(), events.Default()))
+	t.Cleanup(func() { _ = bus.Close() })
+	now := time.Date(2026, 12, 31, 12, 0, 0, 0, time.UTC)
+	w := NewWorker(c, bus)
+	w.PlexBaseURL, w.PlexTVBaseURL = srv.URL, srv.URL
+	w.Clock = func() time.Time { return now }
+	seen := map[types.UID]*watched{}
+	var running sync.WaitGroup
+	// over is how many times the list is asked after in d, tick by tick.
+	over := func(d time.Duration) int {
+		before := looks
+		for end := now.Add(d); now.Before(end); {
+			now = now.Add(watchTick)
+			w.watchOnce(t.Context(), seen, &running)
+			running.Wait()
+		}
+		return looks - before
+	}
+	set := func(d time.Duration) {
+		il.Spec.RefreshInterval = metav1.Duration{Duration: d}
+		require.NoError(t, c.Update(t.Context(), il))
+	}
+
+	w.watchOnce(t.Context(), seen, &running)
+	running.Wait()
+	require.Equal(t, 1, looks, "a new list is asked after at once")
+	assert.Equal(t, 5, over(10*time.Minute), "every 2 minutes with none set")
+	set(15 * time.Second)
+	assert.Equal(t, 40, over(10*time.Minute))
+	set(time.Second)
+	assert.Equal(t, 40, over(10*time.Minute), "15 s at the least")
+	set(45 * time.Minute)
+	assert.Equal(t, 4, over(3*time.Hour), "a longer one is kept to as well")
+	set(12 * time.Hour)
+	assert.Equal(t, 2, over(24*time.Hour))
+
+	set(15 * time.Second)
+	over(15 * time.Second)
+	status = http.StatusTooManyRequests
+	// 15 s after the last, then 15 s, 30 s, 1, 2, 4, 8, 16 and 30 minutes on.
+	assert.Equal(t, 9, over(63*time.Minute), "Plex refusing is asked less and less")
+	status = http.StatusOK
+	over(30 * time.Minute)
+	assert.Equal(t, 4, over(time.Minute), "and at the interval again once it answers")
+}
+
+// Which lists the watch follows, and how often: a custom feed as a Plex list
+// is, but by default only a Plex watchlist's; the others keep to the
+// controller's schedule.
+func TestTheWatchFollowsWhatCanBeAskedWhetherItChanged(t *testing.T) {
+	feed := func(url string) catalogv1alpha1.ImportListSpec {
+		return catalogv1alpha1.ImportListSpec{Custom: &catalogv1alpha1.CustomList{URL: url}}
+	}
+	every := func(s catalogv1alpha1.ImportListSpec, d time.Duration) time.Duration {
+		s.RefreshInterval = metav1.Duration{Duration: d}
+		return watchInterval(&catalogv1alpha1.ImportList{Spec: s})
+	}
+	assert.Zero(t, every(feed("https://mdblist.com/lists/a/b/json"), 0))
+	assert.Equal(t, 30*time.Second, every(feed("https://mdblist.com/lists/a/b/json"), 30*time.Second))
+	assert.Equal(t, defaultWatchInterval, every(feed("https://rss.plex.tv/a"), 0))
+	assert.Zero(t, every(catalogv1alpha1.ImportListSpec{Mdblist: &catalogv1alpha1.MdbList{}}, 30*time.Second))
+}
+
+// A list whose source hangs holds up no other, and is not asked again while
+// it is being asked.
+func TestASlowListHoldsUpNoOther(t *testing.T) {
+	release := make(chan struct{})
+	var slow, quick atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/slow" {
+			slow.Add(1)
+			<-release
+		} else {
+			quick.Add(1)
+		}
+		_, _ = w.Write([]byte(`[]`))
+	}))
+	t.Cleanup(srv.Close)
+	list := func(name string) *catalogv1alpha1.ImportList {
+		return &catalogv1alpha1.ImportList{
+			Namespace: "clustarr-system", Name: name, UID: types.UID(name),
+			Spec: catalogv1alpha1.ImportListSpec{
+				Kinds: []string{"movie"}, Custom: &catalogv1alpha1.CustomList{URL: srv.URL + "/" + name, Format: "json"},
+				RefreshInterval: metav1.Duration{Duration: 15 * time.Second},
+			},
+		}
+	}
+	c := fake.NewClientBuilder().WithScheme(k8s.MustNewScheme()).WithObjects(list("quick"), list("slow")).Build()
+	bus := membus.New(clockwork.NewRealClock())
+	require.NoError(t, bus.Ensure(t.Context(), events.Default()))
+	t.Cleanup(func() { _ = bus.Close() })
+	now := time.Date(2026, 12, 31, 12, 0, 0, 0, time.UTC)
+	var mu sync.Mutex
+	w := NewWorker(c, bus)
+	w.Clock = func() time.Time { mu.Lock(); defer mu.Unlock(); return now }
+	seen := map[types.UID]*watched{}
+	var running sync.WaitGroup
+	t.Cleanup(running.Wait)
+	t.Cleanup(sync.OnceFunc(func() { close(release) }))
+	// The quick list is read twice at its first look (the look and the sync
+	// it starts) and once at each after.
+	for round := range int32(3) {
+		w.watchOnce(t.Context(), seen, &running)
+		require.Eventually(t, func() bool { return quick.Load() == round+2 && !seen["quick"].busy.Load() }, 10*time.Second, time.Millisecond)
+		mu.Lock()
+		now = now.Add(15 * time.Second)
+		mu.Unlock()
+	}
+	require.Eventually(t, func() bool { return slow.Load() == 1 }, 10*time.Second, time.Millisecond)
+	assert.True(t, seen["slow"].busy.Load())
 }

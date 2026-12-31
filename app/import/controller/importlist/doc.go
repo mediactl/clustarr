@@ -17,8 +17,9 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 // Package importlist is the ImportList controller, the manager's import-list
 // state machine (ADR-0019 §7.6): it schedules one
-// clustarr.work.import.list.<name> sync task per spec.refreshInterval tick
-// (clamped up to the provider's own floor -- schedule.go), diffs each
+// clustarr.work.import.list.<name> sync task per spec.refreshInterval tick (a
+// plex or custom list's interval is its poll, the import agent's watch's, and
+// its task a full sync at the most every 6 h -- schedule.go), diffs each
 // snapshot the import agent reports and applies the result to the catalog
 // (diff.go, apply.go), refreshes Trakt tokens and drives the device-code
 // handshake (auth.go, tokens.go), and is the sole writer of

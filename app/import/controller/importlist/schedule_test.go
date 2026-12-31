@@ -25,26 +25,30 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
-func TestEffectiveRefreshIntervalClampsUpToTheProviderFloor(t *testing.T) {
+func TestEffectiveRefreshIntervalIsTheListsOwn(t *testing.T) {
 	tests := []struct {
 		name string
 		spec catalogImportListSpec
 		want time.Duration
 	}{
 		{"trakt unset uses the floor", catalogImportListSpec{Trakt: true}, minRefreshTrakt},
-		{"trakt below the floor is clamped up", catalogImportListSpec{Trakt: true, Requested: time.Hour}, minRefreshTrakt},
-		{"trakt above the floor is honoured", catalogImportListSpec{Trakt: true, Requested: 24 * time.Hour}, 24 * time.Hour},
-		{"plex floor is 6h", catalogImportListSpec{Plex: true}, minRefreshPlex},
-		{"tmdb floor is 12h", catalogImportListSpec{Tmdb: true}, minRefreshTmdb},
-		{"mdblist floor is 12h", catalogImportListSpec{Mdblist: true}, minRefreshMdblist},
-		{"stevenLu floor is 24h", catalogImportListSpec{StevenLu: true}, minRefreshStevenLu},
-		{"letterboxd floor is 24h", catalogImportListSpec{Letterboxd: true}, minRefreshLetterboxd},
-		{"llm floor is 6h", catalogImportListSpec{LLM: true}, minRefreshLLM},
-		{"recommended floor is 1h", catalogImportListSpec{Recommended: true}, minRefreshRecommended},
-		{"imdbCSV floor is 6h", catalogImportListSpec{ImdbCSV: true}, minRefreshImdbCSV},
-		{"custom floor is 6h", catalogImportListSpec{Custom: true}, minRefreshCustom},
-		{"arr floor is 15m, the shortest of all eight", catalogImportListSpec{Arr: true}, minRefreshArr},
-		{"arr below its own floor is clamped up", catalogImportListSpec{Arr: true, Requested: time.Minute}, minRefreshArr},
+		{"trakt below its default is honoured", catalogImportListSpec{Trakt: true, Requested: time.Hour}, time.Hour},
+		{"trakt above the default is honoured", catalogImportListSpec{Trakt: true, Requested: 24 * time.Hour}, 24 * time.Hour},
+		{"plex default is 6h", catalogImportListSpec{Plex: true}, minRefreshPlex},
+		{"tmdb default is 12h", catalogImportListSpec{Tmdb: true}, minRefreshTmdb},
+		{"mdblist default is 12h", catalogImportListSpec{Mdblist: true}, minRefreshMdblist},
+		{"stevenLu default is 24h", catalogImportListSpec{StevenLu: true}, minRefreshStevenLu},
+		{"letterboxd default is 24h", catalogImportListSpec{Letterboxd: true}, minRefreshLetterboxd},
+		{"llm default is 6h", catalogImportListSpec{LLM: true}, minRefreshLLM},
+		{"recommended default is 1h", catalogImportListSpec{Recommended: true}, minRefreshRecommended},
+		{"imdbCSV default is 6h", catalogImportListSpec{ImdbCSV: true}, minRefreshImdbCSV},
+		{"custom default is 6h", catalogImportListSpec{Custom: true}, minRefreshCustom},
+		{"arr default is 15m, the shortest of all eight", catalogImportListSpec{Arr: true}, minRefreshArr},
+		{"arr below its default is honoured", catalogImportListSpec{Arr: true, Requested: 30 * time.Second}, 30 * time.Second},
+		{"15s is the least", catalogImportListSpec{Mdblist: true, Requested: time.Second}, 15 * time.Second},
+		{"a plex list's full sync does not follow its poll", catalogImportListSpec{Plex: true, Requested: 15 * time.Second}, minRefreshPlex},
+		{"nor a custom list's", catalogImportListSpec{Custom: true, Requested: 30 * time.Second}, minRefreshCustom},
+		{"a plex list polled seldom is synced as seldom", catalogImportListSpec{Plex: true, Requested: 12 * time.Hour}, 12 * time.Hour},
 		{"no provider set falls back to the default floor", catalogImportListSpec{}, defaultMinRefresh},
 	}
 	for _, tc := range tests {

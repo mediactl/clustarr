@@ -42,9 +42,13 @@ type ImportListSpecApplyConfiguration struct {
 	Enabled *bool `json:"enabled,omitempty"`
 	// AutomaticAdd adds items as they appear; when false the list is only reported.
 	AutomaticAdd *bool `json:"automaticAdd,omitempty"`
-	// RefreshInterval is how often the list is polled. It is clamped up to the
-	// provider minimum: 12h for trakt, tmdb and mdblist, 6h for plex and
-	// custom, 15m for arr, 24h for stevenLu.
+	// RefreshInterval is how often the list is polled, as written, 15s at the
+	// least. Unset it is 2m for plex and for a custom list of a Plex watchlist
+	// feed, 12h for trakt, tmdb and mdblist, 6h for custom, imdbCSV and llm,
+	// 15m for arr, 1h for recommended, 24h for stevenLu and letterboxd. A plex
+	// or custom list is asked whether it changed and synced at once when it
+	// did, besides a full sync every 6h or, when longer, every interval; any
+	// other list is read whole at each poll.
 	RefreshInterval *v1.Duration `json:"refreshInterval,omitempty"`
 	// SecretRef names a Secret in the same namespace holding the credentials.
 	SecretRef *corev1.LocalObjectReference `json:"secretRef,omitempty"`

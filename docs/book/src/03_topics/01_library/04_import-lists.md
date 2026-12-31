@@ -154,9 +154,16 @@ series that are in the library, with a `title`, a `summary` and where Plex promo
 
 ## Polling
 
-`refreshInterval` is how often the list is polled. It is clamped up to a minimum per source: 12
-hours for `trakt`, `tmdb` and `mdblist`, 6 hours for `plex` and `custom`, 15 minutes for `arr` and
-24 hours for `stevenLu`.
+`refreshInterval` is how often the list is polled. It is kept to as written; a value under 15
+seconds is refused. Unset, it depends on the source: 2 minutes for `plex` and for a `custom` list
+of a Plex watchlist feed (`rss.plex.tv`), 15 minutes for `arr`, 1 hour for `recommended`, 6 hours
+for `custom`, `imdbCSV` and `llm`, 12 hours for `trakt`, `tmdb` and `mdblist`, and 24 hours for
+`stevenLu` and `letterboxd`.
+
+Each poll of a `plex` or `custom` list only asks whether the source changed; when it did, the list
+is synced at once. A full sync runs besides, every 6 hours, or every `refreshInterval` when that is
+longer. Every other source is read whole at each poll, so a short interval spends that site's
+request allowance.
 
 ## Status
 
