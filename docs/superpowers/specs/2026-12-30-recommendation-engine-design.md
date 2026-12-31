@@ -784,10 +784,15 @@ the era, as TF-IDF. Phase 0 scores the measure itself.
   `agents.recommend.content.embed.url` and `.model`, any server that
   answers `POST /v1/embeddings` in the OpenAI shape. Sixteen cards a
   request, through the agent's limiter and a capped body. On talos it is
-  to be a `Model` on the model host (ADR-0035). That kind has no
-  embedding role as built on 2026-12-31, so this asks one of it, which is
-  that design's to add and is not made here; until then the endpoint is
-  whatever serves the model, llama-swap included.
+  to be a `Model` on the model host (ADR-0035), whose engine answers the
+  route for a file whose metadata names a pooling (ADR-0036, built
+  2026-12-31): `input` a text or a list of up to 2,048, vectors of length
+  one, a 400 that names the index of an input past the context, and a
+  503 with `Retry-After` while the model loads, which the client waits
+  out within the task's heartbeat. Its address is
+  `http://model-<name>-0.<release>-models.<namespace>.svc:8080`. Until a
+  Model is made the endpoint is whatever serves the model, llama-swap
+  included.
 - **The vectors** are one object for a library, `vectors.<library>`, in
   the store the model's file is in, flat like it: a header (magic
   "CRLV", version, titles N, dimensions D, the encoder's name), N ids, N
@@ -950,60 +955,91 @@ the only thing the model is given: no tools, no window, no second ask.
 {
   "packet": "recommend.packet/v1",
   "library": "Movies", "kind": "movie",
-  "model": "1798675200000", "encoder": "facts",
   "task": {"choose": 20, "maxMove": 8, "maxDrop": 5, "reasonChars": 140},
   "person": {
-    "evidence": {"positive": 37, "rated": 6, "negative": 4},
+    "history": {"positive": 37, "rated": 6, "negative": 4},
     "profile": {"likes": ["heist"], "avoids": ["gore"], "notes": ""},
-    "leans": [["keyword:conspiracy", 0.82], ["director:d1", 0.61]],
-    "recent": [{"id": "m0002", "title": "Film A", "year": 1998, "signal": "finished", "rating": 9}]
+    "leans": ["conspiracy", "films by d1"],
+    "recent": [{"title": "Film A", "year": 1998, "signal": "finished"}]
   },
   "candidates": [
-    {"id": "m0001", "title": "Film X", "year": 2001, "rank": 1,
-     "score": 0.93, "confidence": 0.7, "evidence": 7, "row": true,
-     "parts": {"crowd": 0.97, "ease": 2, "walk": 5, "content": 0.58, "prior": 0.71},
-     "because": [{"id": "m0002", "title": "Film A", "share": 0.41},
-                 {"kind": "director", "name": "d1"}],
-     "facts": {"genres": ["Thriller"], "keywords": ["heist", "double-cross"],
-               "directors": ["d1"], "cast": ["a1", "a2", "a3"], "runtime": 189,
-               "certification": "R", "rating": 7.9, "votes": 4200,
-               "franchise": "", "addedDays": 12}}
+    {"n": 1, "title": "Film X", "year": 2001, "from": "crowd",
+     "confidence": "high", "because": ["Film A", "Film B"],
+     "genres": ["Thriller"], "labels": ["heist", "double-cross"],
+     "by": ["d1"]}
   ]
 }
 ```
 
+The layout is the short one a reviewer proposed and this design took
+(2026-12-31; the vector record's section 12.2), in place of the first
+draft's, which carried every number and measured 5,369 tokens.
+
+- `n` is the title's place in the list, 1 to 25, and the only name the
+  reply may use: a number cannot name a title the packet lacks, and the
+  packet carries no id of any provider.
+- `from` is `crowd` where the crowd's rows placed the title and `cold`
+  where the score is the provider's votes and a little content (§5.4).
+  The model is told that the cold ones are where its own reading can add
+  most.
+- `confidence` is a word, from §5.6's number: `high` at 0.7 and over,
+  `some` at 0.4 and over, else `low`. No score, part or vote count is in
+  the packet: a model asked to weigh numbers it cannot place does worse
+  than one told which titles the engine is sure of.
+- `because` is up to three of the person's own titles that carry the
+  score (§5.6), by title. `genres` is up to three; `labels` up to five of
+  the title's keywords, the rarest in the library first (fewest titles
+  carrying it, ties by spelling), after the card's list of noisy ones
+  (§6.3); `by` up to two directors or creators.
 - `person.profile` is what the person declared, as the prompt carries it
   today. Birth year, sex, region and leaning stay what they were ruled to
   be: context the model reads, which rules nothing out. Only `avoids`
-  removes a title, and the engine has already done it.
-- `row` says whether the crowd knows the title. Without it the score is
-  popularity and a little content (§5.4), and the model is told so: these
-  are the titles its own reading can add most to.
-- The packet names nobody: no account, no username.
-- 25 candidates: 5,369 tokens for a made-up packet (measured, §2).
+  removes a title, and the engine has already done it. `leans` is up to
+  eight of the ledger's strongest, in words; `recent` the last eight
+  titles touched, with what happened.
+- The packet names nobody: no account, no username. It holds no time, so
+  the same list gives the same bytes, and its digest is SHA-256 of them.
+- **Budget**: 8,000 bytes of JSON, about 2,000 tokens. A packet over it
+  is cut in this order until it fits: `recent` to four, `labels` to
+  three, `by` dropped, `because` to two, `leans` to four, then
+  candidates from the last, never under fifteen.
 
-**The reply**, under a schema: for each candidate, a `nudge` (`up2`,
-`up1`, `keep`, `down1`, `down2` or `drop`, a drop with one of
-`off_profile`, `too_similar`, `wrong_mood`) and one line of reason. The
-model's thinking is turned off for this ask (measured, §2).
+**The reply**, under a schema: `{"moves": [{"n": 3, "nudge": "up1",
+"reason": "..."}]}`, a `nudge` of `up2`, `up1`, `keep`, `down1`, `down2`
+or `drop`, a drop with a `why` of `off_profile`, `too_similar` or
+`wrong_mood`, and one line of reason. The model's thinking is turned off
+for this ask (measured, §2).
 
 **The engine moves the titles, not the model** (`pkg/recommend/packet`).
 A title's new place is its rank less `maxMove`/2 for each step of its
 nudge, ties by rank, and the lowest-ranked `maxDrop` of the drops are
 honoured. No reply can move a title more than `maxMove` places or name
 one the packet lacks: asked to reorder freely within a limit, the model
-broke it for half the titles (§2). A reply that fails its schema, or
-leaves out a candidate, counts as `keep` for what is missing; reasons the
-model did not write are written from `because` by template. The answer
-goes into the collection's picks as today, with how far each title moved.
+broke it for half the titles (§2). A reply that fails its schema is no
+answer; an `n` the packet lacks, or named twice, is skipped; a candidate
+left out counts as `keep`. Reasons the model did not write are written
+from `because` by template.
 
-**When.** After a list is written, if its packet's digest is new, and at
-most once in thirty minutes for a person and library (call; six hours in
-the first draft, shortened on 2026-12-31 so that a play or a rating is
-answered the same sitting: the vector record's section 12.1). A list is
-shown the moment the engine writes it; the model's order replaces the
-head when it arrives. The packet is cut to a budget of tokens when phase 3
-is built, and the ask is timed.
+**The answer is kept by title, beside the list** (same bucket): the
+packet's digest, when it was asked, and for each title its nudge and
+reason. Whenever rows are formed from a list, the standing answer is
+applied to the list's head first: a nudge whose title is no longer in the
+head is ignored, the rest move from the places the titles have now. So a
+play changes the picks at once from the engine alone, the model's last
+word still shapes what it spoke about, and a new answer replaces the old
+one whole. A pick the answer moved or gave its reason has `source`
+`turn` and says how far it moved; `clustarr_recommend_packet_moves`
+counts the places each answer moved a title.
+
+**When.** After a list is written, if its packet's digest is not the
+standing answer's, and at most once in thirty minutes for a person and
+library (call; six hours in the first draft, shortened on 2026-12-31 so
+that a play or a rating is answered the same sitting: the vector
+record's section 12.1). Only for a list a model made, and only its
+collections that the list orders (§10, phase 2): a collection with a
+prompt keeps the exploring turn. A list is shown the moment the engine
+writes it; the model's order replaces the head when it arrives. The ask
+is timed.
 
 The exploring turn (the window and the tools of the 12-16 design §6 and
 §7) is what this replaces for Top picks and the panels. The MCP server
@@ -1123,7 +1159,7 @@ and one object store. No CRD, no table, no binary.
 | 2 | `source`, `merge`, `serve`, the list task and record, rows from the list | on kind, a person with three likes gets a list the crowd leads, a title with no row stands in the first twenty, and a play changes the list in seconds with the model server stopped |
 | 3 | `packet`, the bounded turn | on kind with a stub model, no reply moves a title past the limit and a broken reply leaves the engine's order; the ask timed on real packets on talos |
 | 2b | `content/card`, the `cards` encoder, the vectors' object, the endpoint's settings and `auto` (§6.3; owner, 2026-12-31) | the card against a fixture of each kind; the object written and read back, and a damaged one refused; on kind with a stub embeddings server, a library with no dataset is trained by `cards`, a second training embeds only the cards that changed, and with the server stopped the table is made by `facts` and the list is still made; on talos, Series and Anime trained by `cards` with the encoder in their records |
-| 4 | leads into wants, a "similar to this title" request answered by the agent, Something different from the engine | its own design note first |
+| 4 | leads into wants from a file of their own, the titles beside one title read from the model, Something different from the engine (`2026-12-31-recommendation-engine-phase4.md`) | each measured by the harness before it ships, as its note says |
 | 5 | A dataset for another kind; a rail asked for in words, a search by description, films speaking for series | one decision for each (§11; the vector record's §14) |
 
 **Phase 0 as built (2026-12-31).** `hack/recommend-eval public` takes
