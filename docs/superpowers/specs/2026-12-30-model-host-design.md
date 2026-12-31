@@ -724,9 +724,8 @@ checkpoints. The spike was run on the workstation's RTX 2070, not the T4.
 ## 14. As built: the engine (2026-12-31)
 
 Owner, 2026-12-31: "implement the go based llama-cpp server as specified".
-Built, proven on kind; **not on talos, not pushed**. No ADR is written for
-it yet (the owner: "skip adr for now"); code comments that cite ADR-0036
-mean this section until one is.
+Built, proven on kind; **not on talos**. ADR-0036 records the decision
+(written 2026-12-31 on the owner's "Do both", after "skip adr for now").
 
 **What stands in the tree**
 
@@ -809,7 +808,7 @@ mean this section until one is.
 - A lazy grammar's triggers are anchored, so a `<tool_call>` written inside
   reasoning does not open it.
 - Two tool formats, not llama.cpp's dozen. No `/completion`, no
-  embeddings, no multimodal input.
+  multimodal input. Embeddings came after: section 15.
 - Requests being answered end when the pod is told to stop.
 
 **Not verified**
@@ -821,3 +820,84 @@ mean this section until one is.
 - A tool call on kind: the test model is too small to make one.
 - The tests that load real weights skip without `CLUSTARR_LLAMA_LIB` and
   `CLUSTARR_LLAMA_TEST_MODEL`; CI sets neither.
+
+## 15. As built: embeddings (2026-12-31)
+
+Owner, 2026-12-31, to "a `/v1/embeddings` route does not exist; the
+recommendation engine's later phase asks for one": "Do both" (the route,
+and ADR-0036). The ask is ADR-0034's `cards` encoder: nomic-embed-text
+v1.5 on CPU, sixteen text cards a request, at an address that answers
+OpenAI's embeddings route. Built and compared with upstream on a
+workstation; **not on kind, not on talos**.
+
+**The role is the weights'.** The `Model` kind gains no field. A file whose
+metadata names a pooling (`<architecture>.pooling_type` of mean, cls or
+last) is an embedding model; any other writes text. The engine reads it at
+load, before it makes the context, and serves one of the two routes; the
+other answers 501 and says where to ask. A reranker (pooling `rank`) does
+not load. An embedding Model is declared like any other: its source, and on
+talos no `gpu` and `gpuLayers: 0`.
+
+**What stands in the tree**
+
+- **`pkg/inference/embed`**: one request has the model at a time; as many
+  wait as the queue holds (64) and one more is told it is busy. A request's
+  inputs are packed in their order into batches, each input a sequence of
+  its own, as many as the context has sequences (`spec.slots`) and a batch
+  has room for, and never one input over two batches. Each sequence's
+  pooled vector is read after the decode and scaled to length one. An empty
+  input, or one longer than the context, refuses the whole request before
+  anything is decoded, with the input's index. `Stop` waits out the request
+  being answered, which ends at its next batch, so the context is not freed
+  under a decode.
+- **`pkg/inference/llama`**: for an embedding model the context is made
+  with embeddings on, the physical batch the size of the logical one
+  (llama.cpp wants a pooled sequence whole in one), and a text's context no
+  longer than the model was trained to (an encoder has no positions past
+  it). `spec.contextTokens` above that is brought down to it. An encoder
+  alone goes through `llama_encode`; a decoder that pools, through
+  `llama_decode` with its sequences forgotten first.
+- **`pkg/inference/server`**: `POST /v1/embeddings`. `input` is a text or a
+  list of at most 2,048; `encoding_format` is `float` or `base64` (32-bit
+  floats, low byte first, which OpenAI's clients ask for); `dimensions`,
+  when sent, must be the model's own; `model` and `user` are not looked at.
+  The answer is OpenAI's: `data[].embedding` by `index`, `usage` in prompt
+  tokens. Counted in the same `clustarr_model_*` series: tokens as `prompt`,
+  time as `queued` and `prompt`.
+- **`cmd/model`**: loads, logs `serving embeddings` with the pooling and
+  the dimensions, and stops the embedder before it frees the context.
+
+**What was measured, and where**
+
+- Beside upstream `llama-server --embedding` b13368, nomic-embed-text v1.5
+  Q8_0, CPU, 6 threads, four cards in one request: the same 171 prompt
+  tokens, 768 dimensions, cosine 1.000000 for each card, largest difference
+  in any coordinate 2e-8.
+- Sixteen cards of about 140 tokens (2,224 in all): the same token count as
+  upstream, least cosine 0.99989 (the two pack their batches differently).
+  4.5 to 7 s a request at 1, 4 and 16 slots against 4 to 6.5 s upstream, on
+  a workstation at a load of 25: about the 0.29 s a card ADR-0034 measured,
+  and no figure to choose a slot count by.
+- Through the real weights (`pkg/inference/llama`'s tests, which need
+  `CLUSTARR_LLAMA_TEST_EMBED_MODEL`): a paraphrase nearer than another
+  subject; a text's vector the same alone, among six others across two
+  batches, and afterwards; an input one token past the context refused.
+
+**Where it differs from `llama-server`**
+
+- An input past the context is refused. llama-server refuses it too unless
+  started to truncate; nothing here truncates.
+- Lists of token numbers are refused; llama-server reads them as its own.
+- No `/embeddings` (its older shape), no `/v1/rerank`, no `pooling: none`
+  per-token vectors, no vectors from a model that writes text.
+
+**Not verified**
+
+- An embedding Model on kind or talos: the controller is unchanged and the
+  pod is the same binary, but none has been made. kind's fixtures hold no
+  embedding weights.
+- A decoder that pools (Qwen3-Embedding and its kind): the path is written
+  after llama.cpp's own example and was not run.
+- The recommend agent against it: its `content.embed.url` is ADR-0034's
+  phase 2b, not built.
+- GPU. nomic-embed was run on CPU only.

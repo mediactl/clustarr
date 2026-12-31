@@ -17,11 +17,16 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 // Package llama is a model loaded by llama.cpp, called through yzma
 // (github.com/hybridgroup/yzma): Go over purego and libffi, with no cgo. It
-// is the engine's Backend and the only package of this tree that imports
-// yzma's binding.
+// is the engine's Backend, the embedder's too, and the only package of this
+// tree that imports yzma's binding.
 //
 // llama.cpp's shared libraries are found in a directory at run time; nothing
 // is linked. One process loads one model.
+//
+// What a model is for is read from its file, never told: one whose
+// metadata names a pooling (<architecture>.pooling_type: mean, cls, last)
+// is an embedding model and its context is made for vectors; any other
+// writes text.
 package llama
 
 import (
@@ -29,11 +34,13 @@ import (
 	"fmt"
 	"math"
 	"runtime"
+	"slices"
 	"strconv"
 	"sync"
 
 	yzma "github.com/hybridgroup/yzma/pkg/llama"
 
+	"github.com/mediactl/clustarr/pkg/inference/embed"
 	"github.com/mediactl/clustarr/pkg/inference/engine"
 )
 
@@ -46,7 +53,8 @@ type Options struct {
 
 	// ContextTokens is the context one sequence gets; 0 is DefaultContext.
 	ContextTokens int
-	// Sequences is how many requests are answered at once; 0 is one.
+	// Sequences is how many requests are answered at once, or for an
+	// embedding model how many inputs one batch takes; 0 is one.
 	Sequences int
 	// BatchTokens is the most tokens decoded at once; 0 is DefaultBatch.
 	BatchTokens int
@@ -97,9 +105,25 @@ type Model struct {
 	batchTokens   int
 	sequences     int
 	snapshots     bool
+
+	// pooling is how the file says a text's tokens become one vector; none
+	// for a model that writes text.
+	pooling yzma.PoolingType
+	// dims is the length of that vector.
+	dims int
+	// encodes says the model is an encoder alone, which llama.cpp runs
+	// through another call than a decoder.
+	encodes bool
 }
 
-var _ engine.Backend = (*Model)(nil)
+var (
+	_ engine.Backend = (*Model)(nil)
+	_ embed.Backend  = (*Model)(nil)
+)
+
+// ErrReranker is a model whose file says it scores a pair of texts. Nothing
+// here asks one.
+var ErrReranker = errors.New("llama: the model is a reranker, which is not served")
 
 var (
 	loadOnce sync.Once
@@ -182,8 +206,29 @@ func Load(o Options) (*Model, error) {
 		m.batchTokens = DefaultBatch
 	}
 	m.batchTokens = min(m.batchTokens, m.contextTokens)
+	if m.pooling, err = pooling(model); err != nil {
+		_ = yzma.ModelFree(model)
+		return nil, fmt.Errorf("llama: %q: %w", o.Path, err)
+	}
 
 	cp := yzma.ContextDefaultParams()
+	if m.Embeddings() {
+		m.encodes = yzma.ModelHasEncoder(model) && !yzma.ModelHasDecoder(model)
+		if m.dims = int(yzma.ModelNEmbdOut(model)); m.dims <= 0 {
+			m.dims = int(yzma.ModelNEmbd(model))
+		}
+		// Past what it was trained to, an encoder has no positions to give
+		// a token.
+		if trained := int(yzma.ModelNCtxTrain(model)); trained > 0 {
+			m.contextTokens = min(m.contextTokens, trained)
+		}
+		// A pooled vector is of a whole text: llama.cpp wants every token
+		// of a sequence in one physical batch, so a batch is a context's
+		// length, and the physical one the logical.
+		m.batchTokens = m.contextTokens
+		cp.Embeddings = 1
+		cp.NUbatch = uint32(m.batchTokens)
+	}
 	// Each sequence its own share of the context, so one long conversation
 	// cannot take another's room.
 	cp.NCtx = uint32(m.contextTokens * m.sequences)
@@ -203,6 +248,10 @@ func Load(o Options) (*Model, error) {
 	// figure to keep to.
 	m.contextTokens = int(yzma.NCtxSeq(ctx))
 	m.batchTokens = min(m.batchTokens, int(yzma.NBatch(ctx)))
+	if m.Embeddings() {
+		m.batchTokens = min(m.batchTokens, int(yzma.NUBatch(ctx)))
+		m.contextTokens = min(m.contextTokens, m.batchTokens)
+	}
 	if m.mem, err = yzma.GetMemory(ctx); err != nil {
 		m.Close()
 		return nil, fmt.Errorf("llama: the context's memory: %w", err)
@@ -279,9 +328,13 @@ func (m *Model) Add(t engine.Token, pos, seq int, output bool) {
 // ErrNoRoom is a decode llama.cpp refused for want of room in the context.
 var ErrNoRoom = errors.New("llama: no room left in the context")
 
-// Decode is engine.Backend's.
+// Decode is engine.Backend's, and embed.Backend's.
 func (m *Model) Decode() error {
-	rc, err := yzma.Decode(m.ctx, m.batch)
+	run := yzma.Decode
+	if m.encodes {
+		run = yzma.Encode
+	}
+	rc, err := run(m.ctx, m.batch)
 	switch {
 	case err != nil:
 		return fmt.Errorf("llama: decode: %w", err)
@@ -300,9 +353,52 @@ func (m *Model) Remove(seq, from int) bool {
 	return ok && err == nil
 }
 
-// Reset is engine.Backend's.
+// Reset is engine.Backend's, and embed.Backend's. An encoder keeps nothing
+// of a sequence, and has no memory to forget it from.
 func (m *Model) Reset(seq int) {
+	if m.mem == 0 {
+		return
+	}
 	_, _ = yzma.MemorySeqRm(m.mem, yzma.SeqId(seq), -1, -1)
+}
+
+// pooling reads how the file says its tokens become one vector. A file that
+// does not say is a model that writes text.
+func pooling(model yzma.Model) (yzma.PoolingType, error) {
+	arch, _ := yzma.ModelMetaValStr(model, "general.architecture")
+	raw, ok := yzma.ModelMetaValStr(model, arch+".pooling_type")
+	if !ok {
+		return yzma.PoolingTypeNone, nil
+	}
+	n, err := strconv.Atoi(raw)
+	if err != nil {
+		return yzma.PoolingTypeNone, fmt.Errorf("its pooling type %q is not a number", raw)
+	}
+	switch p := yzma.PoolingType(n); p {
+	case yzma.PoolingTypeNone, yzma.PoolingTypeMean, yzma.PoolingTypeCLS, yzma.PoolingTypeLast:
+		return p, nil
+	case yzma.PoolingTypeRank:
+		return p, ErrReranker
+	default:
+		return yzma.PoolingTypeNone, fmt.Errorf("its pooling type %d is none llama.cpp names", n)
+	}
+}
+
+// Embeddings says the model is an embedding model: it is asked for
+// vectors through pkg/inference/embed, and writes no text.
+func (m *Model) Embeddings() bool { return m.pooling != yzma.PoolingTypeNone }
+
+// Dimensions is embed.Backend's; 0 for a model that writes text.
+func (m *Model) Dimensions() int { return m.dims }
+
+// Vector is embed.Backend's. llama.cpp's own is its context's, good until
+// the next decode, so what is returned is a copy.
+func (m *Model) Vector(seq int) []float32 {
+	v, err := yzma.GetEmbeddingsSeq(m.ctx, yzma.SeqId(seq), int32(m.dims))
+	if err != nil {
+		return nil
+	}
+	return slices.Clone(v)
 }
 
 // Snapshots is engine.Backend's: a model with a recurrent state, alone or
@@ -469,6 +565,11 @@ type Info struct {
 	Recurrent bool
 	// GPU says llama.cpp was built with a backend that can take layers.
 	GPU bool
+	// Pooling is how an embedding model makes one vector of a text (mean,
+	// cls, last); empty for a model that writes text.
+	Pooling string
+	// Dimensions is the length of an embedding model's vector.
+	Dimensions int
 }
 
 // Info describes the loaded model.
@@ -479,7 +580,12 @@ func (m *Model) Info() Info {
 		Parameters: yzma.ModelNParams(m.model), Bytes: yzma.ModelSize(m.model),
 		TrainedContext: int(yzma.ModelNCtxTrain(m.model)), ContextTokens: m.contextTokens, Sequences: m.sequences,
 		Recurrent: m.snapshots, GPU: yzma.SupportsGpuOffload(),
+		Pooling: poolingNames[m.pooling], Dimensions: m.dims,
 	}
+}
+
+var poolingNames = map[yzma.PoolingType]string{
+	yzma.PoolingTypeMean: "mean", yzma.PoolingTypeCLS: "cls", yzma.PoolingTypeLast: "last",
 }
 
 // Meta is a value of the model file's metadata, as text.

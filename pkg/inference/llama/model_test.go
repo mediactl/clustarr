@@ -54,15 +54,19 @@ func model(t *testing.T) *llama.Model {
 	loadOnce.Do(func() {
 		loaded, errLoad = llama.Load(llama.Options{
 			Library: lib, Path: path, ContextTokens: 256, Sequences: 2, BatchTokens: 64, GPULayers: -1,
-			Log: func(_ llama.Level, line string) {
-				logMu.Lock()
-				defer logMu.Unlock()
-				logLines = append(logLines, line)
-			},
+			Log: sink,
 		})
 	})
 	require.NoError(t, errLoad)
 	return loaded
+}
+
+// sink keeps llama.cpp's log. The first model a process loads says where
+// the log goes for all of them, so every load here names it.
+func sink(_ llama.Level, line string) {
+	logMu.Lock()
+	defer logMu.Unlock()
+	logLines = append(logLines, line)
 }
 
 // run starts an engine over m for the length of the test.

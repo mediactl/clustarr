@@ -22,6 +22,10 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 // own loop over the loaded context: several requests in one batch, each
 // keeping what of its prompt the context already holds.
 //
+// Weights that are an embedding model's (their file names a pooling) are
+// asked for vectors instead, at OpenAI's embeddings route; a model answers
+// one of the two.
+//
 // It reads and writes no Kubernetes object and holds no bus connection: the
 // manager runs it and reads its readiness from the pod.
 package main
@@ -48,6 +52,7 @@ import (
 	"golang.org/x/time/rate"
 
 	"github.com/mediactl/clustarr/pkg/inference/chat"
+	"github.com/mediactl/clustarr/pkg/inference/embed"
 	"github.com/mediactl/clustarr/pkg/inference/engine"
 	"github.com/mediactl/clustarr/pkg/inference/hub"
 	"github.com/mediactl/clustarr/pkg/inference/llama"
@@ -117,15 +122,15 @@ type flags struct {
 func newFlags() flags {
 	fs := pflag.NewFlagSet("model", pflag.ContinueOnError)
 	f := flags{fs: fs}
-	f.bind = fs.String("bind-address", ":8080", "Where the model is served: /v1/chat/completions, /v1/models, /health, and /metrics, /healthz and /readyz.")
+	f.bind = fs.String("bind-address", ":8080", "Where the model is served: /v1/chat/completions or, for an embedding model, /v1/embeddings; /v1/models, /health, and /metrics, /healthz and /readyz.")
 	f.name = fs.String("name", "", "The model's name, as /v1/models gives it. Empty is the weights file's name.")
 	f.source = fs.String("source", "", "The weights as hf://<owner>/<repository>[:<quant>], downloaded under --cache. This or --file.")
 	f.cache = fs.String("cache", "/models", "The directory an hf:// source is kept in.")
 	f.file = fs.String("file", "", "The weights as a GGUF file; the first, when they are split. This or --source.")
 	f.template = fs.String("template-file", "", "A Jinja chat template to use in place of the one the weights carry.")
 	f.library = fs.String("library", "", "The directory of llama.cpp's shared libraries. Empty is $"+EnvLibrary+", else "+DefaultLibrary+".")
-	f.context = fs.Int("context-tokens", 0, "The context each slot gets, in tokens. 0 is the engine's default.")
-	f.slots = fs.Int("slots", 1, "Requests answered at once, each with its own context.")
+	f.context = fs.Int("context-tokens", 0, "The context each slot gets, in tokens; for an embedding model the longest text it takes, and no more than it was trained to. 0 is the engine's default.")
+	f.slots = fs.Int("slots", 1, "Requests answered at once, each with its own context; for an embedding model, the texts one batch takes.")
 	f.threads = fs.Int("threads", 0, "CPU threads. 0 leaves it to llama.cpp.")
 	f.layers = fs.Int("gpu-layers", -1, "How many of the model's layers go to the GPU. Negative is all of them.")
 	f.experts = fs.Int("cpu-expert-layers", 0, "For a mixture-of-experts model, the expert tensors of that many first layers stay in host memory.")
@@ -237,35 +242,31 @@ func run(args []string, getenv func(string) string) int {
 	}
 	defer m.Close()
 
-	src := chat.Source{Template: m.Template(), BOS: m.BOS(), EOS: m.EOS(), AddsBOS: m.AddsBOS()}
-	if *f.template != "" {
-		raw, err := os.ReadFile(*f.template)
-		if err != nil {
-			log.ErrorContext(ctx, "model: --template-file", "err", err)
-			return exitMisconfigured
-		}
-		src.Template = string(raw)
-	}
-	if strings.TrimSpace(src.Template) == "" {
-		log.WarnContext(ctx, "model: the weights carry no chat template; using ChatML, which knows no tools", "path", path)
-		src.Template = chat.ChatML
-	}
-	tpl, err := chat.New(src)
-	if err != nil {
-		log.ErrorContext(ctx, "model: the chat template", "err", err)
-		return exitMisconfigured
-	}
-
-	e := engine.New(m, engine.Options{})
-	stopped := make(chan struct{})
-	go func() { defer close(stopped); _ = e.Run(ctx) }()
-	front.Serve(&server.Server{Name: name, Engine: e, Tokens: m, Template: tpl, Defaults: m.Defaults()})
-
 	info := m.Info()
-	log.InfoContext(ctx, "model: serving", "name", name, "model", info.Description, "architecture", info.Architecture,
-		"parameters", info.Parameters, "bytes", info.Bytes, "contextTokens", info.ContextTokens, "slots", info.Sequences,
-		"trainedContext", info.TrainedContext, "recurrent", info.Recurrent, "gpu", info.GPU, "toolCalls", tpl.Format().String(),
-		"loaded", time.Since(loading).Round(time.Millisecond).String(), "after", time.Since(began).Round(time.Millisecond).String())
+	stopped := make(chan struct{})
+	if m.Embeddings() {
+		// Stopped before the context it calls is freed: a request being
+		// answered ends at its next batch.
+		em := embed.New(m, embed.Options{})
+		go func() { defer close(stopped); <-ctx.Done(); em.Stop() }()
+		front.Serve(&server.Server{Name: name, Tokens: m, Embedder: em, Dimensions: info.Dimensions})
+		log.InfoContext(ctx, "model: serving embeddings", "name", name, "model", info.Description, "architecture", info.Architecture,
+			"parameters", info.Parameters, "bytes", info.Bytes, "contextTokens", info.ContextTokens, "slots", info.Sequences,
+			"trainedContext", info.TrainedContext, "gpu", info.GPU, "pooling", info.Pooling, "dimensions", info.Dimensions,
+			"loaded", time.Since(loading).Round(time.Millisecond).String(), "after", time.Since(began).Round(time.Millisecond).String())
+	} else {
+		tpl, code := template(ctx, m, *f.template, path)
+		if code != exitDrained {
+			return code
+		}
+		e := engine.New(m, engine.Options{})
+		go func() { defer close(stopped); _ = e.Run(ctx) }()
+		front.Serve(&server.Server{Name: name, Engine: e, Tokens: m, Template: tpl, Defaults: m.Defaults()})
+		log.InfoContext(ctx, "model: serving", "name", name, "model", info.Description, "architecture", info.Architecture,
+			"parameters", info.Parameters, "bytes", info.Bytes, "contextTokens", info.ContextTokens, "slots", info.Sequences,
+			"trainedContext", info.TrainedContext, "recurrent", info.Recurrent, "gpu", info.GPU, "toolCalls", tpl.Format().String(),
+			"loaded", time.Since(loading).Round(time.Millisecond).String(), "after", time.Since(began).Round(time.Millisecond).String())
+	}
 
 	select {
 	case err := <-failed:
@@ -282,6 +283,31 @@ func run(args []string, getenv func(string) string) int {
 	_ = srv.Shutdown(sctx)
 	<-stopped
 	return exitDrained
+}
+
+// template is the chat template of a model that writes text: the file
+// named, else the weights' own, else ChatML.
+func template(ctx context.Context, m *llama.Model, file, path string) (*chat.Template, int) {
+	log := logging.FromContext(ctx)
+	src := chat.Source{Template: m.Template(), BOS: m.BOS(), EOS: m.EOS(), AddsBOS: m.AddsBOS()}
+	if file != "" {
+		raw, err := os.ReadFile(file)
+		if err != nil {
+			log.ErrorContext(ctx, "model: --template-file", "err", err)
+			return nil, exitMisconfigured
+		}
+		src.Template = string(raw)
+	}
+	if strings.TrimSpace(src.Template) == "" {
+		log.WarnContext(ctx, "model: the weights carry no chat template; using ChatML, which knows no tools", "path", path)
+		src.Template = chat.ChatML
+	}
+	tpl, err := chat.New(src)
+	if err != nil {
+		log.ErrorContext(ctx, "model: the chat template", "err", err)
+		return nil, exitMisconfigured
+	}
+	return tpl, exitDrained
 }
 
 // weights is the path of the model's first file, made present.

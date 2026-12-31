@@ -16,8 +16,11 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 */
 
 // Package server is a served model's HTTP side: OpenAI's chat completions
-// over one engine, with the health and model routes a client of llama.cpp's
-// own server expects.
+// over one engine, or its embeddings over one embedder, with the health and
+// model routes a client of llama.cpp's own server expects.
+//
+// A model answers one of the two, by what its weights are: the route of the
+// other says so, with a 501.
 package server
 
 import (
@@ -54,7 +57,8 @@ type Tokenizer interface {
 	Tokenize(text string) []engine.Token
 }
 
-// Server serves one loaded model.
+// Server serves one loaded model: Engine and Template for one that writes
+// text, Embedder and Dimensions for an embedding model.
 type Server struct {
 	// Name is the model's name, which /v1/models gives and a completion
 	// repeats; a request's own "model" is not looked at, since there is
@@ -63,6 +67,10 @@ type Server struct {
 	Engine   Generator
 	Tokens   Tokenizer
 	Template *chat.Template
+	// Embedder is set, and Engine left nil, for an embedding model.
+	Embedder Embedder
+	// Dimensions is the length of the Embedder's vectors.
+	Dimensions int
 	// Defaults are the sampling settings a request does not name.
 	Defaults engine.Sampling
 	// Now is the clock; nil is time.Now.
@@ -88,8 +96,9 @@ func (f *Front) Serve(s *Server) {
 	mux.HandleFunc("GET /health", ok)
 	mux.HandleFunc("GET /v1/health", ok)
 	mux.HandleFunc("GET /v1/models", s.models)
-	mux.HandleFunc("POST /v1/chat/completions", s.complete)
-	mux.HandleFunc("POST /apply-template", s.prompt)
+	mux.HandleFunc("POST /v1/chat/completions", s.chats(s.complete))
+	mux.HandleFunc("POST /apply-template", s.chats(s.prompt))
+	mux.HandleFunc("POST /v1/embeddings", s.embeddings)
 	f.mux.Store(mux)
 }
 
@@ -120,6 +129,17 @@ func (s *Server) models(w http.ResponseWriter, _ *http.Request) {
 	answer(w, http.StatusOK, map[string]any{"object": "list", "data": []map[string]any{
 		{"id": s.Name, "object": "model", "owned_by": "clustarr"},
 	}})
+}
+
+// chats is h for a model that writes text, and a refusal for one that does
+// not.
+func (s *Server) chats(h http.HandlerFunc) http.HandlerFunc {
+	if s.Engine != nil {
+		return h
+	}
+	return func(w http.ResponseWriter, _ *http.Request) {
+		refuse(w, http.StatusNotImplemented, "not_supported_error", "This is an embedding model and writes no text; ask it at /v1/embeddings.")
+	}
 }
 
 // prompt answers a chat request with the prompt it would be given to the

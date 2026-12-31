@@ -2654,13 +2654,14 @@ the holds.
   list worker's `keepAlive`).
 
 **The model host's engine (2026-12-31; owner: "implement the go based
-llama-cpp server as specified"; design §14, which is its as-built record
-and the list of what is not verified).** Built and proven on kind; **not on
-talos, not pushed**; no ADR written yet (owner: "skip adr for now"), and
-code that cites ADR-0036 means §14 until one is. A Model's pod runs
+llama-cpp server as specified"; ADR-0036; design §14, which is its as-built
+record and the list of what is not verified).** Built and proven on kind;
+**not serving on talos** (the Model CRD is applied there and chart 0.6.42
+carries `models.enabled`; the roll is the Recommendation Engine session's
+proxy patch). A Model's pod runs
 `cmd/model`, the seventh binary: clustarr's own server over llama.cpp,
 called through `github.com/hybridgroup/yzma` with no cgo
-(`pkg/inference/{engine,llama,chat,grammar,hub,server}`), in an image of
+(`pkg/inference/{engine,embed,llama,chat,grammar,hub,server}`), in an image of
 its own (`images/Dockerfile.model`; `model` carries the CUDA runtime on
 amd64, `model-cpu` does not). `spec.args` and `--model-command` are gone;
 the kind has `slots`, `threads`, `gpuLayers`, `cpuExpertLayers`,
@@ -2671,10 +2672,16 @@ the kind has `slots`, `threads`, `gpuLayers`, `cpuExpertLayers`,
   llama.cpp's libraries, also on `LD_LIBRARY_PATH`) and
   `CLUSTARR_LLAMA_TEST_MODEL` (a GGUF) turn on the tests that skip without
   them; libffi 8 must be installed.
-- **Next, on the owner's word**: the talos roll (the model image, the CRD,
-  a Model with production's placement fields) and a recommender turn
-  against it beside llama-swap; then the holds (§5.4). The recommendation
-  engine's design asks for an embeddings route, which this has none of.
+- **Embeddings (owner, 2026-12-31: "Do both"; design §15)**: a model whose
+  weights name a pooling is an embedding model and answers
+  `POST /v1/embeddings`; any other answers chat; the other route is a 501.
+  The kind has no role field. nomic-embed-text v1.5's vectors are upstream
+  `llama-server --embedding`'s (cosine 1.000000). Run on a workstation's
+  CPU only: no embedding Model has been made on kind or talos, and
+  `CLUSTARR_LLAMA_TEST_EMBED_MODEL` turns on its real-weights tests.
+- **Next, on the owner's word**: a recommender turn against the Model
+  beside llama-swap; an embedding Model for ADR-0034's phase 2b; then the
+  holds (§5.4).
 
 
 **The recommendation engine, designed and measured, not built (2026-12-30

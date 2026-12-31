@@ -18,18 +18,19 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 package metrics
 
 var (
-	// ModelRequestsTotal counts the chat requests a served model's engine
-	// answered, by outcome: ok, refused (the request was not one it could
-	// answer), busy (too many were waiting), gone (the caller left) or
-	// failed.
+	// ModelRequestsTotal counts the requests a served model's engine
+	// answered, for a completion or, of an embedding model, for vectors, by
+	// outcome: ok, refused (the request was not one it could answer), busy
+	// (too many were waiting), gone (the caller left) or failed.
 	ModelRequestsTotal = newCounterVec(
 		"clustarr_model_requests_total",
-		"Chat requests a model's engine answered, by outcome.",
+		"Requests a model's engine answered, by outcome.",
 		"outcome",
 	)
 	// ModelTokensTotal counts the tokens of answered requests by kind:
 	// prompt (decoded for the request), cached (of the prompt, already held
-	// from an earlier request) and completion (written).
+	// from an earlier request) and completion (written). An embedding
+	// model's are all prompt.
 	ModelTokensTotal = newCounterVec(
 		"clustarr_model_tokens_total",
 		"Tokens of the requests a model's engine answered, by kind.",
@@ -37,7 +38,8 @@ var (
 	)
 	// ModelRequestSeconds is where an answered request's time went, by
 	// phase: queued (waiting for a slot), prompt (decoding what of the
-	// prompt was not held) and answer (writing it).
+	// prompt was not held) and answer (writing it). An embedding model's
+	// request has no answer phase: its decoding is prompt.
 	ModelRequestSeconds = newHistogramVec(
 		"clustarr_model_request_seconds",
 		"Seconds of a model's answered request, by phase.",

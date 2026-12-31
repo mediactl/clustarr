@@ -62,7 +62,7 @@ directory owns what, in full: `docs/claude/overview.md`.
 | `cmd/ui` | `clustarr` | the web UI (`ui/`: templ + htmx + SSE) and the Plex provider |
 | `cmd/livetv` | `clustarr` | the Live TV executor: tuner, relay and renders; reads no custom resource |
 | `cmd/markers`, `cmd/transcode` | `native` | segment detection; the transcode pool and graft Jobs, both on ffgo |
-| `cmd/model` | `model` | a Model's engine (ADR-0035): one language model over OpenAI's chat route, on llama.cpp through yzma (`pkg/inference`); no Kubernetes client, no bus |
+| `cmd/model` | `model` | a Model's engine (ADR-0035, ADR-0036): one model over OpenAI's chat route, or an embedding model over its embeddings route, on llama.cpp through yzma (`pkg/inference`); no Kubernetes client, no bus |
 
 Each domain's code is `app/<domain>/` (`grab` is the download engines, `indexer`
 the release index, `segments` markers' analysis); shared libraries are `pkg/`.
