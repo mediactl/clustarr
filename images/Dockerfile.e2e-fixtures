@@ -125,6 +125,9 @@ RUN --mount=type=cache,target=/go/pkg/mod \
     --mount=type=cache,target=/root/.cache/go-build \
     GOOS=${TARGETOS} GOARCH=${TARGETARCH} \
     go build -ldflags "-s -w" -o /out/clustarr-e2e-fixtures ./test/fixtures
+# Under the engine's path the binary is one (test/fixtures/engine_cmd.go), so
+# that a scenario can have the manager run it as a Model's.
+RUN mkdir -p /out/bin && ln -s /clustarr-e2e-fixtures /out/bin/model
 
 # ---------------------------------------------------------------------------
 # final: distroless static, non-root (uid 65532); recorded JSON + baked clip
@@ -136,6 +139,7 @@ LABEL org.opencontainers.image.source="https://github.com/mediactl/clustarr" \
       org.opencontainers.image.description="In-cluster stub services for the Clustarr e2e suite"
 
 COPY --from=build /out/clustarr-e2e-fixtures /clustarr-e2e-fixtures
+COPY --from=build /out/bin/ /usr/bin/
 COPY --from=clipgen /out/tiny.mkv /fixtures/media/tiny.mkv
 COPY --from=clipgen /out/hdr10.mkv /fixtures/media/hdr10.mkv
 COPY --from=weights /out/stories260K.gguf /fixtures/models/stories260K.gguf

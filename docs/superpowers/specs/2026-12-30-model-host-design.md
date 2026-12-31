@@ -969,5 +969,10 @@ a turn is due and lets it go when nobody is near.
 
 **Checked**: unit and envtest with the real client against the real
 controller, and the recommend agent's turn against a Model that sleeps; each
-rule above was taken out in turn and a test failed for it. The Models page and its form in a headless browser. **Not verified**: on
-kind, on talos, or over a real NATS.
+rule above was taken out in turn and a test failed for it. The Models page and its form in a headless browser. On kind, over the rig's
+NATS (2026-12-31, `test/e2e/model_holds_test.go`): a hold wakes the real
+engine, keeps it up past `sleepAfter`, and it sleeps with no pod once let go;
+a person's first turn is published only when the model is Ready, after their
+settle; a later turn finds its model woken `wakeAhead` before. The turns'
+model is a stub behind the engine's command line. **Not verified**: on
+talos, or a real language model answering a recommendation turn on kind.

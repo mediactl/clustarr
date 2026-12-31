@@ -133,10 +133,12 @@ func NewHandler(logger *slog.Logger) http.Handler {
 	mux.HandleFunc("POST /v1/embeddings", s.embeddings)
 	mux.HandleFunc("GET /_stub/requests", s.list)
 	mux.HandleFunc("DELETE /_stub/requests", s.forget)
-	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
+	ok := func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/plain")
 		_, _ = w.Write([]byte("ok"))
-	})
+	}
+	mux.HandleFunc("GET /healthz", ok)
+	mux.HandleFunc("GET /health", ok) // an engine's, which a Model's pod is probed at
 	return mux
 }
 

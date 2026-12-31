@@ -23,10 +23,16 @@ package main
 import (
 	"fmt"
 	"os"
+
+	"github.com/mediactl/clustarr/pkg/binpath"
 )
 
 func main() {
-	if err := NewRootCommand().Execute(); err != nil {
+	root := NewRootCommand()
+	if os.Args[0] == binpath.Model {
+		root = newEngineCommand()
+	}
+	if err := root.Execute(); err != nil {
 		fmt.Fprintln(os.Stderr, "error:", err)
 		os.Exit(1)
 	}

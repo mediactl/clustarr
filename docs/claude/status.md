@@ -2751,8 +2751,16 @@ the kind has `slots`, `threads`, `gpuLayers`, `cpuExpertLayers`,
 has no URL (`pkg/inference/ask`), and so does the recommend agent for a turn
 when `agents.recommend.llm.url` is empty. The due pass wakes the model
 `wakeAhead` (2 min) before a turn is due and publishes the turn once it
-answers (`app/inference/ahead`, `--recommend-model`). Not on kind or talos;
-the CRD is applied by hand before the manager that reads it, and the
+answers (`app/inference/ahead`, `--recommend-model`). Proven on kind
+(2026-12-31, `test/e2e/model_holds_test.go`, 8576e055b's code): a hold has the
+engine answering in 6 to 10 s, a held model outlasts `sleepAfter`, and a
+play's turn came 10 min 27 s after it to a model woken 6 min 57 s before that
+(`wakeAhead` 7 m). That turn's model is the llm stub behind `cmd/model`'s
+command line, since no weights small enough for the rig write a
+recommendation. The same file proves the library search by description on a
+real bge-micro Model. Run the model scenarios one at a time: they count
+`hub-stub`'s downloads and forward to the models Service, which every Model
+shares. Not on talos; the CRD is applied by hand before the manager that reads it, and the
 recommend agent rolls with the manager or before it.
 
 

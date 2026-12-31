@@ -1,7 +1,7 @@
 # Library search: misspelled titles, and films described in words
 
-Design, 2026-12-31. The first two layers (§3, §4) are built, on neither kind nor talos;
-the third is not. Owner, on whether the recommendation engine
+Design, 2026-12-31. The first two layers (§3, §4) are built and on talos, the
+second switched off there and proven on kind; the third is not built. Owner, on whether the recommendation engine
 will support "fuzzy natural language searches for library items": it does
 not as designed, and the owner said yes to a short design for it. "(call)"
 marks a judgement of mine. §8 is what the owner decides.
@@ -209,6 +209,7 @@ request of an agent over the bus, its first (`docs/claude/invariants.md`).
   16 ms a search.
 - On kind: a described title is found; with the embedding model stopped it
   is found by words; with the agent stopped the title search still answers.
+  Passed 2026-12-31 (`TestTheLibrarySearchFindsAFilmByItsDescription`).
 - On talos: the time of a query on the node that serves the model.
 
 ## 8. Order, and what the owner decides
