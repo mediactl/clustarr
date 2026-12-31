@@ -45,7 +45,6 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
-	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -507,16 +506,10 @@ func TestIndexerFailureBackoff(t *testing.T) {
 	// assertion below proves the window really was still open.
 	//
 	// The deadline carries the startup-grace allowance on top of
-	// escalationTimeout. It is added unconditionally rather than branched on
-	// whether CLUSTARR_INDEXER_STARTUP_GRACE is set, because whether the
-	// deployed index HONOURS that variable is not observable from outside
-	// the process -- and the only honest way to handle an unobservable fact is
-	// not to depend on it. When the variable works, the condition holds within
-	// a couple of minutes and the wait returns then; the allowance costs
-	// nothing it does not need.
+	// escalationTimeout; with a manager past its grace it adds nothing.
 	escalationDeadline := escalationTimeout + remaining(graceEndsAt)
 	if rem := remaining(graceEndsAt); rem > 0 {
-		t.Logf("allowing an extra %s for index's startup grace, which suppresses "+
+		t.Logf("allowing an extra %s for the manager's startup grace, which suppresses "+
 			"escalation entirely until then", rem.Round(time.Second))
 	}
 	var down indexv1alpha1.Indexer
@@ -638,64 +631,28 @@ func remaining(at time.Time) time.Duration {
 	return 0
 }
 
-// indexStartupGraceEndsAt returns the wall-clock instant from which
-// index's backoff ladder is certain to be able to move.
+// indexStartupGraceEndsAt returns the wall-clock instant from which the
+// backoff ladder is certain to be able to move.
 //
-// app/indexer/status.RecordFailure suppresses escalation for any failure inside
-// StartupGrace (15 minutes) of the index PROCESS's start -- Prowlarr's
-// MinimumTimeSinceStartup, so a restart does not disable every indexer at
-// once. `make e2e` has a 30-minute budget in total, so that window is half of
-// it, and how old index's process is when this scenario runs depends
-// entirely on how long the scenarios before it took.
+// app/indexer/status.RecordFailure suppresses escalation for any failure
+// inside StartupGrace (15 minutes) of its process's start, so a restart does
+// not disable every indexer at once. That process is the MANAGER: the index
+// agent reports a query's outcome and the manager's Indexer controller runs
+// the ladder (ADR-0019 §7.5). Measured from the agent's pod instead, a run
+// that had just rolled the manager waited too little and failed (2026-12-31).
 //
-// config/e2e/index-e2e-patch.yaml therefore sets
-// CLUSTARR_INDEXER_STARTUP_GRACE=0s. THAT VARIABLE IS NOT READ BY INDEX
-// YET: StartupGrace is a const in app/indexer/status/health.go and nothing in
-// app/indexer/run.go plumbs an override. The D1-9 brief listed the variable as an
-// interface task D1-8 would provide; D1-8 did not, and D1-9 may not edit
-// index.
-//
-// Whether the deployed image honours the variable is NOT observable from
-// outside the process, so this function does not branch on it. It checks that
-// config/e2e declares the variable correctly when it declares it at all --
-// that much is checkable -- and otherwise always returns the instant the real
-// grace elapses, measured from the newest index Pod's startTime. The caller
-// uses it as an ALLOWANCE on a wait's deadline, never as a sleep: when the
-// variable does work, the ladder moves in a couple of minutes and the wait
-// returns then, so the allowance costs nothing. Plumb the variable in
-// app/indexer/run.go and the worst case disappears too.
-//
-// The margin covers the gap between the Pod's StartTime (which the kubelet
-// stamps) and the moment the process's own package variables initialise.
+// The caller uses it as an allowance on a wait's deadline, never as a sleep.
+// The margin covers the gap between the Pod's startTime, which the kubelet
+// stamps, and the moment the process's own package variables initialise.
 func indexStartupGraceEndsAt(t *testing.T) time.Time {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 
-	var dep appsv1.Deployment
-	require.NoError(t, k8sClient.Get(ctx, client.ObjectKey{Namespace: Namespace, Name: "agent-index"}, &dep),
-		"the agent-index Deployment must exist; TestMain's gate should already have refused otherwise")
-
-	const graceEnv = "CLUSTARR_INDEXER_STARTUP_GRACE"
-	declared := false
-	for _, c := range dep.Spec.Template.Spec.Containers {
-		for _, e := range c.Env {
-			if e.Name != graceEnv {
-				continue
-			}
-			declared = true
-			d, err := time.ParseDuration(e.Value)
-			require.NoError(t, err, "%s=%q is not a Go duration", graceEnv, e.Value)
-			require.Zero(t, d, "config/e2e must set %s to 0s, not %q", graceEnv, e.Value)
-		}
-	}
-
-	// The real grace, measured from the newest index Pod -- the newest,
-	// because that is the process whose clock the ladder is compared against.
 	var pods corev1.PodList
 	require.NoError(t, k8sClient.List(ctx, &pods,
 		client.InNamespace(Namespace),
-		client.MatchingLabels{"app.kubernetes.io/component": "agent-index"}))
+		client.MatchingLabels{"app.kubernetes.io/component": "manager"}))
 	var newest time.Time
 	for i := range pods.Items {
 		p := &pods.Items[i]
@@ -704,15 +661,11 @@ func indexStartupGraceEndsAt(t *testing.T) time.Time {
 		}
 	}
 	require.False(t, newest.IsZero(),
-		"no running index Pod reported a startTime, so its startup grace cannot be bounded")
+		"no manager Pod reported a startTime, so its startup grace cannot be bounded")
 
 	const startMargin = 30 * time.Second
 	endsAt := newest.Add(idxstatus.StartupGrace).Add(startMargin)
-	t.Logf("index Pod started %s; %s declared in the Deployment: %t. "+
-		"Allowing until %s (%s + %s margin) for escalation to become possible; the wait "+
-		"returns as soon as the ladder actually moves, which is immediately if the variable "+
-		"is honoured. Plumb it in app/indexer/run.go to remove the worst case.",
-		newest.Format(time.RFC3339), graceEnv, declared,
-		endsAt.Format(time.RFC3339), idxstatus.StartupGrace, startMargin)
+	t.Logf("manager Pod started %s; allowing until %s (%s + %s margin) for escalation to become possible",
+		newest.Format(time.RFC3339), endsAt.Format(time.RFC3339), idxstatus.StartupGrace, startMargin)
 	return endsAt
 }

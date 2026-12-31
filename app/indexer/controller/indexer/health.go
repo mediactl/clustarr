@@ -341,7 +341,11 @@ func (r *Reconciler) markHealth(uid types.UID, seen healthSeen) {
 //     the query limit) or lost; the cadence resumes one interval after it.
 //
 // It returns when this controller should look again for the third and
-// fourth cases, zero when a record or the tick will do.
+// fourth cases, zero when a record or the tick will do. A pending slot asks
+// for a look too when an outcome stamped within rssClockSkew of it is already
+// in: the broker fires a schedule on the slot's whole second, so an indexer
+// that answers at once is reported before a slot that carries a fraction, and
+// after that record nothing else would come until the tick.
 func (r *Reconciler) scheduleRSS(ctx context.Context, idx *indexv1alpha1.Indexer, queryRetry, now time.Time) (time.Time, error) {
 	if !idx.Spec.PollsFeed() {
 		r.forgetSlot(idx.UID)
@@ -377,15 +381,18 @@ func nextRSSSlot(
 	if !scheduled || last.generation != idx.Generation {
 		return later(rssschedule.NextPollAt(idx, now), hold), time.Time{}, true
 	}
+	from := last.at.Add(-rssClockSkew)
+	polled := !statusTime(idx.Status.LastRssAt).Before(from) || !statusTime(idx.Status.LastFailureAt).Before(from)
 	if now.Before(last.at) {
 		if hold.After(last.at) {
 			return hold, time.Time{}, true
 		}
+		if polled {
+			return time.Time{}, last.at.Add(rssClockSkew), false
+		}
 		return time.Time{}, time.Time{}, false
 	}
 	interval := rssschedule.Interval(idx)
-	from := last.at.Add(-rssClockSkew)
-	polled := !statusTime(idx.Status.LastRssAt).Before(from) || !statusTime(idx.Status.LastFailureAt).Before(from)
 	if !polled && now.Before(last.at.Add(rssPollGrace)) {
 		return time.Time{}, last.at.Add(rssPollGrace), false
 	}
