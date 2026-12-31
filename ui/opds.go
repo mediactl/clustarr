@@ -520,7 +520,7 @@ func (s *Server) bookEntry(b *pb.Book, names map[string]string) opds.Entry {
 	}
 	e := opds.Entry{
 		ID: "urn:clustarr:book:" + b.GetUid(), Title: title, Updated: updatedOf(b.GetFiles(), b.GetCreatedAt().AsTime()),
-		Summary: providerText(m.GetOverview()), Language: m.GetLanguage(), Publisher: m.GetPublisher(), Categories: bookSubjects(m),
+		Summary: proseText(m.GetOverview()), Language: m.GetLanguage(), Publisher: m.GetPublisher(), Categories: bookSubjects(m),
 	}
 	if name := names[b.GetAuthor()]; name != "" {
 		e.Authors = []opds.Person{{Name: name}}
@@ -582,7 +582,7 @@ func bookContent(m *pb.BookMetadata, subjects []string) string {
 	if len(lines) > 0 {
 		out.WriteString("<p>" + strings.Join(lines, "<br/>") + "</p>")
 	}
-	for _, para := range strings.Split(providerText(m.GetOverview()), "\n\n") {
+	for para := range strings.SplitSeq(proseText(m.GetOverview()), "\n\n") {
 		if para != "" {
 			out.WriteString("<p>" + html.EscapeString(para) + "</p>")
 		}

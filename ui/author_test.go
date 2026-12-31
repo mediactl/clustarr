@@ -19,6 +19,8 @@ package ui_test
 
 import (
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -118,6 +120,80 @@ func TestAuthorPageRendersFromTheCardWithoutAReader(t *testing.T) {
 	require.NotContains(t, page, `data-fact="books"`)
 	requireTag(t, page, `data-author-books="0"`)
 	require.Contains(t, page, "Nothing here yet.")
+}
+
+// An author's biography and a book's description are read, not printed
+// (the owner, 2026-12-30: "Dostoyevsky's author page has html and markdown
+// - we should use shadcn-templ's typeset to remedy this"): Open Library's
+// text, as the library stores it (test/data/prose), is Markdown inside the
+// provider's own wrappers, and the page drew "<div lang="en">Russian
+// novelist **Fyodor…". The hero's overview is now the typeset's container
+// with the text's paragraphs, emphasis and links in it, under the clamp
+// and "More" every item page has; none of the provider's marks is left as
+// text, and nothing of its markup but what ui/prose writes.
+func TestAnAuthorsBiographyIsReadNotPrinted(t *testing.T) {
+	stored := func(name string) string {
+		b, err := os.ReadFile(filepath.Join("..", "test", "data", "prose", name))
+		require.NoError(t, err)
+		return string(b)
+	}
+	srv := ui.NewServer(t.Context(), libraryOpts(t, "default",
+		&catalogv1.Author{
+			ObjectMeta: metav1.ObjectMeta{Name: "dostoyevsky", Namespace: "default", UID: "dostoyevsky-uid"},
+			Spec:       catalogv1.AuthorSpec{OpenLibraryID: "OL22242A", Monitored: new(true)},
+			Status: catalogv1.AuthorStatus{Metadata: &catalogv1.AuthorMetadata{
+				Name: "Fyodor Dostoyevsky", Overview: stored("openlibrary-author-bio.md"),
+			}},
+		},
+		&catalogv1.Book{
+			ObjectMeta: metav1.ObjectMeta{Name: "poor-folk", Namespace: "default", UID: "poor-folk-uid"},
+			Spec:       catalogv1.BookSpec{WorkID: "OL-poor-folk", AuthorRef: new("dostoyevsky"), Monitored: new(true)},
+			Status: catalogv1.BookStatus{Metadata: &catalogv1.BookMetadata{
+				Title: "Poor Folk", Overview: stored("openlibrary-book-html.md"),
+			}},
+		},
+		&catalogv1.Book{
+			ObjectMeta: metav1.ObjectMeta{Name: "pictures", Namespace: "default", UID: "pictures-uid"},
+			Spec:       catalogv1.BookSpec{WorkID: "OL-pictures", AuthorRef: new("dostoyevsky"), Monitored: new(true)},
+			Status: catalogv1.BookStatus{Metadata: &catalogv1.BookMetadata{
+				Title: "Pictures", Overview: `<img src="https://example.org/cover.png">`,
+			}},
+		},
+	))
+	// overview is the hero's clamp: the typeset's container, then "More".
+	overview := func(page string) string {
+		from := indexOf(page, "data-clamp")
+		require.Positive(t, from)
+		to := indexOf(page[from:], "data-clamp-more")
+		require.Positive(t, to)
+		return page[from : from+to]
+	}
+
+	rec := getPath(t, srv, "/library/default/author/dostoyevsky", false)
+	require.Equal(t, http.StatusOK, rec.Code)
+	bio := overview(rec.Body.String())
+	requireTag(t, bio, `data-overview`, `data-prose`, `class="typeset typeset-docs line-clamp-3"`)
+	require.Contains(t, bio, `<p lang="en">Russian novelist <strong>Fyodor Mikhailovitch Dostoyevsky</strong> was a journalist`)
+	require.Contains(t, bio, `<a href="http://en.wikipedia.org/wiki/Fyodor_Dostoyevsky" target="_blank" rel="noreferrer nofollow">Source</a>`)
+	require.Contains(t, bio, `<hr><p lang="ru">Фёдор`)
+	for _, mark := range []string{"&lt;div", "**", "](http", "<div lang", `\[`} {
+		require.NotContains(t, bio, mark, "the provider's mark is read, not printed")
+	}
+
+	rec = getPath(t, srv, "/library/default/book/poor-folk", false)
+	require.Equal(t, http.StatusOK, rec.Code)
+	about := overview(rec.Body.String())
+	requireTag(t, about, `data-overview`, `class="typeset typeset-docs line-clamp-3"`)
+	require.Contains(t, about, "<p>In 1840s St. Petersburg the ageing copyist")
+	require.Contains(t, about, `<em>Poor Folk</em> was <a href="https://standardebooks.org/ebooks/fyodor-dostoevsky"`)
+	require.NotContains(t, about, "&lt;p&gt;")
+	require.NotContains(t, about, "abbr")
+
+	// A description with nothing to draw draws no overview, and no "More".
+	rec = getPath(t, srv, "/library/default/book/pictures", false)
+	require.Equal(t, http.StatusOK, rec.Code)
+	require.NotContains(t, rec.Body.String(), "data-clamp-more")
+	require.NotContains(t, rec.Body.String(), "example.org/cover.png")
 }
 
 // An author of an audiobook root is the audiobooks' artist (owner,

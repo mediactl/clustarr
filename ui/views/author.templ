@@ -214,9 +214,9 @@ templ authorXHero(v AuthorXView) {
 					<div class="mt-5">
 						@ItemActions(v.Detail, AuthorXActions())
 					</div>
-					if v.Overview != "" {
+					if body := proseHTML(v.Overview); body != "" {
 						<div class="mt-5 max-w-[68ch]" data-clamp>
-							<p data-overview class="line-clamp-3 text-base whitespace-pre-line">{ plainText(v.Overview) }</p>
+							@proseOverview(body)
 							<button type="button" data-clamp-more class="mt-1 text-subheadline font-semibold text-tint">More</button>
 						</div>
 					}

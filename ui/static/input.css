@@ -53,6 +53,7 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
    accessibility. */
 
 @import "tailwindcss" source(none);
+@import "./typeset.css";
 
 /* Inter, the face every platform without SF gets (Apple devices take SF
    through -apple-system, first in --font-sans): the variable roman with its
@@ -4503,6 +4504,47 @@ select[data-segment-select]:focus-visible {
 /* Prose runs at Body's loose leading (§2.2). */
 :is([data-overview], [data-bio], [data-description]) {
   line-height: var(--lh-body-loose);
+}
+/* Prose a provider wrote with markup of its own (views/prose.templ; an
+   author's biography, a book's description): the typeset (typeset.css, the
+   registry's file, unedited) under this app's preset, which the owner named
+   (2026-12-30: `class="typeset typeset-docs"`). The preset is the role
+   map's Prose at every width: Body at the loose leading in the primary
+   label -- the typeset's own step up under 48rem is not this app's ramp --
+   with three quarters of a line between two blocks, the secondary label for
+   what the typeset mutes and the separator for its rules. A link is the
+   tint, underlined only under a pointer, as every link in a page's text. */
+.typeset.typeset-docs {
+  --typeset-size: var(--fs-body);
+  --typeset-leading: var(--lh-body-loose);
+  --typeset-flow: 0.75em;
+  --typeset-muted: var(--label-2);
+  --typeset-rule: var(--separator);
+  font-size: var(--fs-body);
+  --tracking: var(--ls-body);
+  color: var(--label-1);
+}
+.typeset.typeset-docs a {
+  color: var(--tint);
+  font-weight: inherit;
+  text-decoration-line: none;
+}
+@media (hover: hover) and (pointer: fine) {
+  .typeset.typeset-docs a:hover {
+    text-decoration-line: underline;
+  }
+}
+.typeset.typeset-docs a:focus-visible {
+  outline: 2px solid var(--tint);
+  outline-offset: 2px;
+  border-radius: var(--radius-xs);
+}
+.typeset.typeset-docs hr {
+  margin-block-start: calc(var(--typeset-flow) * 1.5);
+  border-block-start-width: var(--hairline);
+}
+.typeset.typeset-docs hr + * {
+  margin-block-start: calc(var(--typeset-flow) * 1.5);
 }
 [data-slot="item-media"][data-variant="image"] {
   border-radius: var(--radius-sm);

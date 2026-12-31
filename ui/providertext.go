@@ -21,6 +21,8 @@ import (
 	"strings"
 
 	"golang.org/x/net/html"
+
+	"github.com/mediactl/clustarr/ui/prose"
 )
 
 // providerBreaks are the elements that end a paragraph of a provider's
@@ -87,3 +89,9 @@ func providerText(s string) string {
 		}
 	}
 }
+
+// proseText is a provider's Markdown description (Open Library's, a book's
+// or an author's) as plain prose, for a reader that draws no markup (a
+// feed's summary): the Markdown read as the page reads it (prose.Render),
+// then its text, so no "**" or "[Source](http…)" is left in it.
+func proseText(s string) string { return providerText(prose.Render(s)) }

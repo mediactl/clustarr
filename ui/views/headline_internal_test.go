@@ -23,22 +23,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestPlainTextDropsMarkdownResidue(t *testing.T) {
-	for name, tc := range map[string]struct{ in, want string }{
-		"citation and definition": {
-			in:   "John Ronald Reuel Tolkien was an English writer. ([Source][1])\n\n[1]: http://en.wikipedia.org/wiki/J._R._R._Tolkien",
-			want: "John Ronald Reuel Tolkien was an English writer.",
-		},
-		"reference link keeps its text": {in: "See [his letters][2] for more.\n[2]: http://example.org", want: "See his letters for more."},
-		"inline link keeps its text":    {in: "Born in [Bloemfontein](https://en.wikipedia.org/wiki/Bloemfontein).", want: "Born in Bloemfontein."},
-		"plain prose untouched":         {in: "A plain biography.", want: "A plain biography."},
-	} {
-		t.Run(name, func(t *testing.T) {
-			require.Equal(t, tc.want, plainText(tc.in))
-		})
-	}
-}
-
 func TestHeadlineReadsARelease(t *testing.T) {
 	head, sub := headline("One.Piece.S17.REPACK.1080p.CR.WEB-DL.DUAL.DDP2.0.H.264-Kitsune", "series")
 	require.Equal(t, "One Piece", head)

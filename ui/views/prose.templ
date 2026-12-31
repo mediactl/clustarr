@@ -1,0 +1,39 @@
+/*
+Copyright 2026 The Clustarr Authors.
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License
+along with this program.  If not, see <https://www.gnu.org/licenses/>.
+*/
+
+package views
+
+import "github.com/mediactl/clustarr/ui/prose"
+
+// proseHTML is a provider's description that carries markup of its own
+// (Open Library's biographies and descriptions: Markdown, often inside HTML
+// wrappers) read into the HTML of a typeset container; "" for one with
+// nothing to draw. prose.Render is the one writer of it: every element and
+// attribute in it is that package's own, so proseOverview writes it as it
+// is.
+func proseHTML(text string) string { return prose.Render(text) }
+
+// proseOverview is such a description as the hero's overview (the owner,
+// 2026-12-30: "we should use shadcn-templ's typeset to remedy this"): the
+// typeset sets its paragraphs, emphasis, links, lists and rules, under the
+// "typeset-docs" preset (input.css), and [data-overview] keeps the
+// three-line clamp and "More" of every item page.
+templ proseOverview(body string) {
+	<div data-overview data-prose class="typeset typeset-docs line-clamp-3">
+		@templ.Raw(body)
+	</div>
+}

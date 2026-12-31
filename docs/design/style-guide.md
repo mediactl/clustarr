@@ -179,6 +179,7 @@ Each UI role uses one style. A view **MUST** use this mapping; the theme rules o
 | Sidebar row | Body touch / 14 pointer | 400, 600 when current | `--label-1` | `[data-slot="sidebar-menu-button"]` |
 | Sidebar section header | Caption 2 | 600 | `--label-2` | `[data-slot="sidebar-group-label"]` |
 | Prose (overview, bio) | Body with `--lh-body-loose` | 400 | `--label-1` | `[data-overview]` |
+| Prose a provider wrote with markup of its own (an author's biography, a book's description) | the typeset under the `typeset-docs` preset: the Prose role above at every width, 0.75em between two blocks, `strong` 600, a link in `--tint` underlined only under a pointer, a rule one `--hairline` of `--separator` | 400 | `--label-1` | `[data-overview][data-prose]`, `class="typeset typeset-docs"` (the owner, 2026-12-30) |
 | Path, IDs, URLs | Footnote in `--font-mono` | 400 | `--label-1` or `--label-2` | `[data-mono]` **(new hook)** |
 
 ---

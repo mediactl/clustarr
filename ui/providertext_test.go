@@ -18,6 +18,9 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 package ui
 
 import (
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -57,4 +60,26 @@ func TestProviderTextIsPlainProse(t *testing.T) {
 			require.NotContains(t, got, "data-ref-id")
 		})
 	}
+}
+
+// A feed's summary of a book is the description read, not printed: Open
+// Library's stored text (test/data/prose) loses its Markdown and its
+// wrappers and keeps its words, a paragraph or a typed line apart.
+func TestProseTextIsMarkdownReadAsPlainProse(t *testing.T) {
+	stored := func(name string) string {
+		b, err := os.ReadFile(filepath.Join("..", "test", "data", "prose", name))
+		require.NoError(t, err)
+		return string(b)
+	}
+	bio := proseText(stored("openlibrary-author-bio.md"))
+	require.True(t, strings.HasPrefix(bio, "Russian novelist Fyodor Mikhailovitch Dostoyevsky was a journalist"), bio[:80])
+	require.Contains(t, bio, "(Source)\n\nDostoyevsky's literary output")
+	for _, mark := range []string{"<", ">", "**", "](", "&#39;", `\[`} {
+		require.NotContains(t, bio, mark)
+	}
+	list := proseText(stored("openlibrary-book-list.md"))
+	require.True(t, strings.HasPrefix(list, "Collection contains:\n\nThe kiss / Anton Chekhov --\n\nHer first ball"), list[:80])
+	require.Contains(t, list, "Araby / James Joyce --")
+	require.Equal(t, "A plain description.", proseText("A plain description."))
+	require.Empty(t, proseText(""))
 }
