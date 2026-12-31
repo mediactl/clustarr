@@ -18,7 +18,9 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 package views
 
 import (
+	"cmp"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -26,6 +28,7 @@ import (
 	"github.com/mediactl/clustarr/ui/components/card"
 	"github.com/mediactl/clustarr/ui/components/icon"
 	switchcomp "github.com/mediactl/clustarr/ui/components/switch"
+	"github.com/mediactl/clustarr/ui/forms"
 )
 
 // ImportLists renders the Import Lists page (amendment §A3.4, Task G3-4):
@@ -71,10 +74,12 @@ templ ImportLists(entries []ImportListEntry) {
 }
 
 // ImportListRows renders the dynamic part of the Import Lists page: the "no
-// import lists configured" placeholder or the lists' cards, a flexible grid
-// four to a row on a wide screen, three on a laptop, two on a tablet and one
-// on a phone (owner, 2026-11-10: "a flexible grid where the web page width
-// of the items starts at 4"). This is also what
+// import lists configured" placeholder or the lists' cards, a section for
+// each importer type under its name. A section of one or two lists takes half
+// the page on a laptop or wider, a longer one all of it, its cards up to four
+// to a row by the room it has (owner, 2026-12-31: "sections for each type of
+// importer - these could be grid containers that could take up half the space
+// or all of it depending on the number of items"). This is also what
 // /events/import-lists renders into each SSE event's data, so the initial
 // page render and every live update produce byte-for-byte the same markup
 // for #import-lists-rows's contents.
@@ -82,11 +87,74 @@ templ ImportListRows(entries []ImportListEntry) {
 	if len(entries) == 0 {
 		@settingsEmpty("No import lists configured.")
 	}
-	<div class="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4" data-import-lists-grid>
-		for _, e := range entries {
-			@importListRow(e)
+	<div class="grid grid-cols-1 gap-x-4 gap-y-8 lg:grid-cols-2" data-import-lists-grid>
+		for _, g := range importListGroups(entries) {
+			{{ id := "import-lists-" + g.Type }}
+			<section
+				id={ id }
+				data-list-group={ g.Type }
+				aria-labelledby={ id + "-title" }
+				class={ "@container min-w-0", templ.KV("lg:col-span-2", !g.half()) }
+			>
+				<h2 id={ id + "-title" } data-section-header>{ g.Title }</h2>
+				<div class={ "grid grid-cols-1 gap-4", g.columns() }>
+					for _, e := range g.Lists {
+						@importListRow(e)
+					}
+				</div>
+			</section>
 		}
 	</div>
+}
+
+// importListGroup is the lists of one importer type.
+type importListGroup struct {
+	Type, Title string
+	Lists       []ImportListEntry
+}
+
+// half reports whether the group's section takes half the page's width.
+func (g importListGroup) half() bool { return len(g.Lists) <= 2 }
+
+// columns is the group's grid at the widths of its own section: a lone list
+// fills it, and three to a row where four would leave a hole a row of three
+// does not.
+func (g importListGroup) columns() string {
+	switch len(g.Lists) {
+	case 1:
+		return ""
+	case 2:
+		return "@lg:grid-cols-2"
+	case 3, 5, 6, 9:
+		return "@lg:grid-cols-2 @3xl:grid-cols-3"
+	default:
+		return "@lg:grid-cols-2 @3xl:grid-cols-3 @4xl:grid-cols-4"
+	}
+}
+
+// importListGroups is entries by importer type: the sections of the whole
+// width first, so that no half stands alone between two of them, then by
+// name. The lists of each keep their order.
+func importListGroups(entries []ImportListEntry) []importListGroup {
+	var groups []importListGroup
+	for _, e := range entries {
+		i := slices.IndexFunc(groups, func(g importListGroup) bool { return g.Type == e.SourceType })
+		if i < 0 {
+			i = len(groups)
+			groups = append(groups, importListGroup{Type: e.SourceType, Title: importListTypeName(e.SourceType)})
+		}
+		groups[i].Lists = append(groups[i].Lists, e)
+	}
+	slices.SortStableFunc(groups, func(a, b importListGroup) int {
+		if a.half() != b.half() {
+			if a.half() {
+				return 1
+			}
+			return -1
+		}
+		return cmp.Compare(strings.ToLower(a.Title), strings.ToLower(b.Title))
+	})
+	return groups
 }
 
 // importListRow renders one ImportListEntry: its source type, enabled and
@@ -125,7 +193,7 @@ templ importListRow(e ImportListEntry) {
 			// frame each time with nothing changed. The server writes the
 			// instant (UTC, the words before livetv.js runs); livetv.js writes
 			// "5m ago" and "in 14m" in its place and keeps them current.
-			<p data-list-sync class="text-footnote text-label-2">
+			<p data-list-sync class="text-footnote text-label-2 capitalize">
 				if e.LastSyncAt == nil {
 					<span>Never synced</span>
 				} else {
@@ -134,7 +202,21 @@ templ importListRow(e ImportListEntry) {
 						@relativeTime(*e.LastSyncAt, false)
 					</span>
 				}
-				if e.NextSyncAt != nil {
+				if e.CheckedEvery > 0 {
+					// The full sync is hours off and a change does not wait for
+					// it: the face says the check, the tooltip the full sync
+					// (owner, 2026-12-31, of "next in 4h" on a list asked after
+					// every 15 s: "Approve").
+					<span aria-hidden="true"> · </span>
+					<span
+						data-check-every={ e.CheckedEvery.String() }
+						if e.NextSyncAt != nil {
+							title={ "Next full sync " + importListTimeLabel(e.NextSyncAt) }
+						}
+					>
+						{ "checked every " + shortDuration(e.CheckedEvery) }
+					</span>
+				} else if e.NextSyncAt != nil {
 					<span aria-hidden="true"> · </span>
 					<span title={ importListTimeLabel(e.NextSyncAt) }>
 						{ "next " }
@@ -145,7 +227,7 @@ templ importListRow(e ImportListEntry) {
 			if e.Auth != nil && e.Auth.State == "pending" {
 				@alert.Alert() {
 					@icon.KeyRound()
-					@alert.Title() {
+					@alert.Title(alert.TitleProps{Class: "capitalize"}) {
 						Authorization required
 					}
 					@alert.Description() {
@@ -221,13 +303,23 @@ templ importListDetails(e ImportListEntry) {
 	<span data-list-meta>{ importListMeta(e) }</span>
 }
 
+// importListTypeName is an importer type's name, as the settings form words it.
+func importListTypeName(t string) string {
+	if t == "" {
+		return "Other"
+	}
+	return forms.HumanizeValue(t)
+}
+
+// importListMeta is in title case, as the sync line's style makes that one
+// (owner, 2026-12-31: "display the text on the card in title case").
 func importListMeta(e ImportListEntry) string {
-	parts := []string{humanize(e.SourceType)}
+	parts := []string{importListTypeName(e.SourceType)}
 	if e.SyncLevel != "" {
-		parts = append(parts, humanize(e.SyncLevel))
+		parts = append(parts, forms.HumanizeValue(e.SyncLevel))
 	}
 	for _, k := range e.Kinds {
-		parts = append(parts, humanize(k))
+		parts = append(parts, forms.HumanizeValue(k))
 	}
 	return strings.Join(parts, " · ")
 }
@@ -266,6 +358,18 @@ func importListTimeAttr(t *time.Time) string {
 		return ""
 	}
 	return t.Format(time.RFC3339)
+}
+
+// shortDuration is d without its zero parts: "15s", "2m", "1h30m".
+func shortDuration(d time.Duration) string {
+	s := d.String()
+	if strings.HasSuffix(s, "m0s") {
+		s = strings.TrimSuffix(s, "0s")
+	}
+	if strings.HasSuffix(s, "h0m") {
+		s = strings.TrimSuffix(s, "0m")
+	}
+	return s
 }
 
 // importListTimeLabel renders a time for display, or "-" when nil.

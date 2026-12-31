@@ -4455,3 +4455,10 @@ whose `status.downloads` is not empty needs a store query on a derived column
 (`pkg/data/dataserver/activity.go`, `pkg/library/typed_derived.go`), outside
 the ui. The ui's own reads after it (a progress read per running row, four at
 most) stay in turn.
+
+- **The Import Lists page is in sections by importer type** (owner, 2026-12-31): one or two
+  lists take half the width from `lg`, more take all of it, whole-width sections first. A list
+  the import agent watches (`pkg/importlist/watch`, the rule the agent itself keeps to) says
+  "Checked Every 15s" and has its next full sync in the tooltip; the others say "Next In 4h".
+  It says "Synced", not "Changed": `status.lastSyncAt` moves at a full sync and at an agent's
+  start too. The sync line's title case is CSS (`capitalize`), livetv.js wording its times.

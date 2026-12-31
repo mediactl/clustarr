@@ -33,6 +33,7 @@ import (
 	pkgimportlist "github.com/mediactl/clustarr/pkg/importlist"
 	"github.com/mediactl/clustarr/pkg/importlist/custom"
 	"github.com/mediactl/clustarr/pkg/importlist/plex"
+	"github.com/mediactl/clustarr/pkg/importlist/watch"
 	"github.com/mediactl/clustarr/pkg/k8s"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
 	"github.com/mediactl/clustarr/pkg/obs/tracing"
@@ -42,15 +43,6 @@ const (
 	// watchTick is how often the watch looks for a list whose time has come;
 	// it reads the cache and asks nobody.
 	watchTick = 5 * time.Second
-	// defaultWatchInterval is how often the watchlists of a Plex list, or a
-	// Plex watchlist's feed, with no spec.refreshInterval are asked after (owner, 2026-12-31: "every
-	// couple of minutes maybe"). An unchanged one costs a request answered
-	// with no body.
-	defaultWatchInterval = 2 * time.Minute
-	// minWatchInterval is the shortest a spec.refreshInterval may be (owner,
-	// 2026-12-31: "minimum poll should be 15s"). The CRD refuses a shorter
-	// one; this holds for a list written before it did.
-	minWatchInterval = 15 * time.Second
 	// maxWatchWait is the longest a list whose look or sync keeps failing
 	// waits before it is asked after again, unless its own interval is longer.
 	maxWatchWait = 30 * time.Minute
@@ -88,16 +80,15 @@ type looker interface {
 // asked for less than the whole list, and a custom feed with no interval that
 // is not a Plex watchlist's.
 func watchInterval(il *catalogv1alpha1.ImportList) time.Duration {
-	if il.Spec.Plex == nil && il.Spec.Custom == nil {
+	asked := il.Spec.RefreshInterval.Duration
+	switch {
+	case il.Spec.Plex != nil:
+		return watch.PlexInterval(asked)
+	case il.Spec.Custom != nil:
+		return watch.CustomInterval(il.Spec.Custom.URL, asked)
+	default:
 		return 0
 	}
-	if every := il.Spec.RefreshInterval.Duration; every > 0 {
-		return max(every, minWatchInterval)
-	}
-	if il.Spec.Plex != nil || custom.IsPlexFeed(il.Spec.Custom.URL) {
-		return defaultWatchInterval
-	}
-	return 0
 }
 
 // wait is how long after s was last asked after it is asked after again: the

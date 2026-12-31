@@ -172,7 +172,8 @@ kubectl -n clustarr-system get importlists
 ```
 
 The columns show the item count, how many were added, the last sync and `Ready`.
-`status.nextSyncAt` is the next poll, `status.excludedCount` how many entries an exclusion
+`status.nextSyncAt` is the next sync of the whole list; a `plex` or `custom` list that is also
+checked for changes at its `refreshInterval` does not wait for it. `status.excludedCount` how many entries an exclusion
 suppressed, and `status.lastError` the last failure. For a source that signs in with a device
 code, `status.auth` carries the code (`userCode`) and where to enter it (`verificationURL`) while
 the list waits to be authorised.

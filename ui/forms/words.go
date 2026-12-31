@@ -43,7 +43,7 @@ var valueWords = map[string]string{
 	"srt": "SRT", "ass": "ASS", "pgs": "PGS", "csv": "CSV", "json": "JSON", "xml": "XML", "url": "URL", "uri": "URI",
 	"api": "API", "id": "ID", "uid": "UID", "ip": "IP", "tv": "TV", "qsv": "QSV", "nvenc": "NVENC", "vaapi": "VAAPI",
 	"cpu": "CPU", "gpu": "GPU", "dts": "DTS", "mp4": "MP4", "mkv": "MKV", "x264": "x264", "x265": "x265", "bd": "BD",
-	"uhd": "UHD", "hd": "HD", "sd": "SD", "nfo": "NFO", "bcp": "BCP",
+	"uhd": "UHD", "hd": "HD", "sd": "SD", "nfo": "NFO", "bcp": "BCP", "llm": "LLM",
 }
 
 // lowerWords stay lower case inside a label unless it opens it.
