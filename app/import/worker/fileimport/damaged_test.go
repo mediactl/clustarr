@@ -23,7 +23,10 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sync"
+	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/assert"
@@ -120,6 +123,58 @@ func TestAHealthReadThatFailsJudgesNothing(t *testing.T) {
 
 	_, _, _, err = w.probeVideo(context.Background(), lapsedMessage{}, path, "x.mkv")
 	require.ErrorContains(t, err, "the delivery lapsed")
+}
+
+// countedMessage counts its heartbeats.
+type countedMessage struct {
+	nopMessage
+	beats *atomic.Int32
+}
+
+func (m countedMessage) InProgress(context.Context) error { m.beats.Add(1); return nil }
+
+// One file is read end to end at a time, and a file's own bound starts with
+// its read, not with its wait: one behind a long read is judged, not left
+// for the import's retry.
+func TestOneFileIsReadEndToEndAtATime(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		saved := healthReads
+		healthReads = make(chan struct{}, 1)
+		defer func() { healthReads = saved }()
+		path := filepath.Join(t.TempDir(), "x.mkv")
+		require.NoError(t, os.WriteFile(path, []byte("x"), 0o644))
+		var running, most, beats atomic.Int32
+		w := &Worker{Prober: okProber{health: func(ctx context.Context) (mediainfo.Health, error) {
+			most.Store(max(most.Load(), running.Add(1)))
+			defer running.Add(-1)
+			select {
+			case <-time.After(healthTimeout(1) - time.Second):
+				return mediainfo.Health{Judged: true}, nil
+			case <-ctx.Done():
+				return mediainfo.Health{}, ctx.Err()
+			}
+		}}}
+		var wg sync.WaitGroup
+		for range 4 {
+			wg.Go(func() {
+				mi, _, refused, err := w.probeVideo(t.Context(), countedMessage{beats: &beats}, path, "x.mkv")
+				assert.NoError(t, err)
+				assert.NoError(t, refused, "each read had its whole bound")
+				assert.NotNil(t, mi)
+			})
+		}
+		wg.Wait()
+		assert.EqualValues(t, 1, most.Load())
+		assert.Greater(t, beats.Load(), int32(4+3), "a waiting import heartbeats")
+
+		// A wait ends with its import, and gives no place back.
+		healthReads <- struct{}{}
+		ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+		defer cancel()
+		_, _, _, err := w.probeVideo(ctx, nopMessage{}, path, "x.mkv")
+		require.ErrorIs(t, err, context.DeadlineExceeded)
+		assert.Len(t, healthReads, 1)
+	})
 }
 
 // headProber is a prober whose probe answers probeErr and whose end-to-end
