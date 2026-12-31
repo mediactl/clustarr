@@ -12,6 +12,17 @@ which is best for the stack - with the training, scoring, all recommended
 portions written in go. Train it on public rating data. Approve the initial
 plan - now start designing and provide a detailed ADR."
 
+Owner, later the same day, with four pasted sketches: "We should use the
+movielens dataset and should adopt a setup similar to the following" (EASE's
+strongest weights in a flat binary file read by a pure-Go loader; EASE
+joined to content vectors in pgvector by relative score fusion, with a
+branch for a title the model has no row for), then "We should also evaluate
+the following when designing the system" (a text card for an embedding
+model; a pgvector table of half-precision vectors under HNSW indexes). Each
+was measured on the library before anything was taken from it. §2 holds the
+numbers, §5 and §6.2 what was taken, and §6.3 and §6.4 what was not and
+what would change that.
+
 The decision record is ADR-0034. This file is the design it points at. It
 changes the recommender (`2026-12-16-recommender-service-design.md`, called
 "the 12-16 design" below) and leaves the personal collections design
@@ -114,10 +125,10 @@ peak is one matrix of 8 n^2 bytes: 11 MB at 1,149 titles, 200 MB at 5,000.
 Scoring a person is a sparse sum over their history, microseconds.
 
 **What it does not say.** It is films only. It measures public people, not
-the household. It does not measure the content model, the merge of §5.4,
-or a play-only history scored by a model trained on likes (§9 lists these
-as the harness's first experiments). The agent's CPU limit is 500m; no
-timing was taken at that limit.
+the household. It does not measure a play-only history scored by a model
+trained on likes (§9). The content model, the join of §5.4 and titles with
+no row were measured later the same day, below. The agent's CPU limit is
+500m; no timing was taken at that limit.
 
 **Two more measurements, the same day**, after the owner asked whether
 TMDB's or another service's data could stand in for the missing years.
@@ -137,6 +148,127 @@ TMDB's or another service's data could stand in for the missing years.
   stood more than eight places from their rank. It is one run on made-up
   titles, and §8 was changed for it.
 
+**The owner's sketches, measured**, the same day, on the same people and
+the same 1,149 titles. Cells as above. This design's first draft is in the
+tables too, where it lost.
+
+*The model as a flat file* of each title's strongest positive weights, in
+place of the whole matrices:
+
+| Model | 3 titles | 5 titles | 10 titles | 80% of a long history |
+| --- | --- | --- | --- | --- |
+| EASE, every weight | .251 / .589 | .250 / .635 | .227 / .670 | .206 / .782 |
+| EASE, a row's 100 largest positive weights | .251 / .619 | .249 / .662 | .225 / .686 | .199 / .773 |
+| The fusion of §5.3 on the whole matrices | .275 / .691 | .268 / .705 | .235 / .701 | .200 / .787 |
+| The fusion on the file's rows (walk 200, EASE 100 positive) | .275 / .694 | .268 / .710 | .233 / .707 | .194 / .773 |
+
+*Content vectors.* Two were made for every film. A sparse one from the
+catalog's genres, keywords, directors, leading cast and franchise (TF-IDF,
+a median of 20 tokens a title, no model). A dense one from the sketch's
+text card (title and year, kind and genres, origin, director, cast,
+collection, twelve themes, tagline, the overview to 600 characters; 158
+tokens a card on average) through nomic-embed-text v1.5 (768 dimensions,
+8-bit weights) on llama.cpp's server. A person's content value for a title
+is the sum of its cosine to each title they liked, which orders titles as
+the cosine to their average vector does.
+
+| Content alone | 3 titles | 5 titles | 10 titles | 80% |
+| --- | --- | --- | --- | --- |
+| Most popular, for scale | .236 / .640 | .208 / .627 | .165 / .592 | .116 / .587 |
+| Sparse tokens | .080 / .242 | .090 / .271 | .084 / .295 | .080 / .358 |
+| Sparse tokens, each title's 100 nearest only | .081 / .234 | .089 / .262 | .084 / .291 | .079 / .356 |
+| Dense card, as embedded | .088 / .269 | .084 / .290 | .068 / .299 | .057 / .330 |
+| Dense card, the mean vector taken out | .086 / .274 | .094 / .305 | .089 / .330 | .081 / .395 |
+| Dense card, the nearest liked title in place of the sum | .081 / .238 | .089 / .254 | .083 / .259 | .079 / .309 |
+
+*Joined to the crowd by relative score fusion*: each side's first 200
+scaled to run from 1 to 0, then alpha times the crowd's value plus
+(1 - alpha) times the content's.
+
+| Join | 3 titles | 5 titles | 10 titles | 80% |
+| --- | --- | --- | --- | --- |
+| The crowd alone | .275 / .691 | .268 / .705 | .235 / .701 | .200 / .787 |
+| alpha 0.9, tokens | .275 / .690 | .269 / .704 | .238 / .700 | .204 / .787 |
+| alpha 0.9, dense | .274 / .689 | .268 / .704 | .239 / .700 | .203 / .787 |
+| alpha 0.8, tokens | .270 / .688 | .266 / .703 | .238 / .699 | .205 / .788 |
+| alpha 0.65, tokens | .252 / .681 | .251 / .698 | .225 / .696 | .197 / .781 |
+| alpha 0.5, tokens | .224 / .663 | .225 / .684 | .202 / .682 | .175 / .764 |
+| The sketch as written: EASE alone, alpha 0.65, tokens | .223 / .501 | .228 / .554 | .213 / .596 | .197 / .717 |
+| The same, dense | .216 / .456 | .221 / .501 | .212 / .543 | .196 / .674 |
+| The first draft: by rank, content at 0.5 | .230 / .657 | .235 / .676 | .220 / .675 | .190 / .763 |
+| **As §5 has it: the file's rows, alpha 0.9, a content table of 100 a title** | .274 / .694 | .268 / .711 | .237 / .707 | .199 / .774 |
+
+*Titles with no row.* The rows of 260 of the 1,149 titles were hidden, as
+a film newer than the dataset has none. They stay candidates, and they
+stay in what the held-out people went on to like.
+
+| What a title with no row scores | 3 titles | 5 titles | 10 titles | 80% |
+| --- | --- | --- | --- | --- |
+| Every row present, for scale | .275 / .691 | .268 / .705 | .235 / .701 | .200 / .787 |
+| Nothing | .240 / .560 | .238 / .573 | .217 / .570 | .177 / .617 |
+| The sketch's branch beside the crowd: 0.75 x content | .234 / .568 | .236 / .584 | .218 / .585 | .181 / .647 |
+| The sketch as written: EASE alone, alpha 0.65, 0.75 x content | .184 / .429 | .194 / .474 | .183 / .509 | .165 / .616 |
+| The first draft: by rank, content at 1.5 | .113 / .560 | .124 / .580 | .122 / .583 | .109 / .664 |
+| 0.35 x the provider's vote count | .239 / .639 | .238 / .655 | .219 / .646 | .180 / .707 |
+| 0.5 x the same | .239 / .622 | .238 / .629 | .219 / .615 | .180 / .689 |
+| 0.75 x the same | .241 / .539 | .240 / .546 | .220 / .531 | .180 / .609 |
+| **0.5 x (0.85 votes + 0.15 content)** | .239 / .643 | .238 / .651 | .219 / .634 | .180 / .708 |
+| The same with public likes for votes, which a new film lacks | .239 / .667 | .238 / .678 | .219 / .665 | .180 / .732 |
+
+*A kind with no crowd model*, with films standing in for it: a prior and
+a share of content, both scaled.
+
+| Model | 3 titles | 5 titles | 10 titles | 80% |
+| --- | --- | --- | --- | --- |
+| Public likes alone (most popular) | .236 / .640 | .208 / .627 | .165 / .592 | .116 / .587 |
+| Public likes, 0.15 content (tokens) | .253 / .644 | .229 / .633 | .185 / .602 | .139 / .609 |
+| The same, dense | .252 / .650 | .230 / .641 | .188 / .611 | .139 / .618 |
+| Public likes, 0.3 content | .219 / .642 | .206 / .635 | .174 / .608 | .138 / .619 |
+| The provider's votes alone | .184 / .526 | .161 / .511 | .121 / .475 | .091 / .487 |
+| The provider's votes, 0.15 content | .194 / .529 | .174 / .516 | .136 / .483 | .109 / .499 |
+| The provider's votes, 0.3 content | .161 / .528 | .151 / .516 | .121 / .484 | .102 / .509 |
+| Content alone | .080 / .242 | .090 / .271 | .084 / .295 | .080 / .358 |
+
+**What the sketches' numbers say.**
+
+1. **The flat file costs almost nothing.** Keeping 100 positive weights a
+   title for EASE and 200 for the walk, the fusion is unchanged at three
+   and five titles, 1% down at ten and 3% down on a long history.
+2. **The crowd needs both readings.** The sketch's hybrid on EASE alone is
+   19% under the crowd at three titles, where every new person starts.
+3. **On a title the crowd knows, content tells it nothing new.** At alpha
+   0.9 the join is within 0.004 of the crowd alone at every length. At the
+   sketch's 0.65 it is 8% down at three titles.
+4. **A dense card is no better than the catalog's own tokens.** Alone,
+   with the mean vector taken out, the two are within 0.01 nDCG and the
+   dense one reaches a tenth further at recall@100. Joined to the crowd or
+   to a prior they cannot be told apart. With the mean left in, the dense
+   one is worse on long histories (.057 against .080): every card carries
+   its template's words, so every vector shares a large common part.
+5. **A title with no row is placed by how many people voted on it, not by
+   what it is about.** Half the weighted prior wins back most of the reach
+   the missing rows lost (recall@100 from .560 to .643, of .691) and costs
+   the top ten nothing. The sketch's content branch wins back a tenth of
+   that. No treatment restores nDCG@10 (.240 against .275): a title nobody
+   has rated is not put in a top ten by its description.
+6. **Where there is no crowd model at all, content earns its place.** A
+   prior with 15% content beats the prior alone by 5 to 20%, more on long
+   histories; 30% loses. That is series, anime, music and books today.
+7. **Joining by score with a branch is the right structure**, and joining
+   by rank was not: the first draft's two rules cost 16% and 53% at three
+   titles.
+
+**What they do not say.** The provider's vote count is a weaker prior than
+the dataset's own like count on these people (.184 against .236), who are
+the dataset's own population; which one the household is nearer to is not
+known. The dense numbers are one model and one card. The sparse tokens
+stand in for the tree's own likeness measure (`pkg/recommend/likeness`),
+which reads the same facts and has not itself been scored. The split of a
+card into a theme vector and a people vector was not tried.
+
+**What the dense vector cost.** 1,472 cards in 433 s on six CPU threads
+(0.29 s a card) with a 140 MB model. The tokens cost nothing.
+
 ## 3. Intent
 
 - A person's list is made by an engine with no language model in it:
@@ -155,7 +287,8 @@ TMDB's or another service's data could stand in for the missing years.
 
 Not goals: a recommender for other software to call; learning from the
 household's own co-occurrence (ten people add nothing to 180,000); a vector
-index; any new binary, CRD or database.
+store or index (§6.4 says what would change that); any new binary, CRD or
+database.
 
 Would make it a failure even if it runs: a list that waits on the model; a
 title the model invented; a person's history leaving the cluster; a new
@@ -183,7 +316,7 @@ Taken from Gorse:
 - **Lists made ahead, served by read and filter.** §7.
 - **Staleness by digest and time.** A list names the model version, the
   configuration digest and the revision of the person's signals it was
-  built from; any of them changing makes it due. §6.3.
+  built from; any of them changing makes it due. §6.5.
 - **A model is swapped only when whole.** A training writes a new blob and
   then moves the record; a reader never sees half a model. The object
   store already works this way.
@@ -222,26 +355,22 @@ are experiments for the harness (§9), not defaults.
 
 ### 5.2 Sources
 
-A source takes a person and a library and answers up to 200 titles in its
-own order, each with what it knows about why. `pkg/recommend/source`:
+A source gives each of a person's candidates in a library a value, and
+what it knows about why. `pkg/recommend/source`:
 
-| Source | Order | Reads | Serves |
+| Source | A title's value | Reads | Serves |
 | --- | --- | --- | --- |
-| `crowd.ease` | EASE's score over the person's positives | the library's model | Films with a row in the model |
-| `crowd.walk` | RP3beta's score over the same | the library's model | The same |
-| `content.likeness` | the steadied score of the 12-16 design §5.4 | the catalog, the taste | Every title |
-| `content.similar` | TMDB's similar lists of the person's seeds, by seed weight | the catalog | Only a title with no row in the model, and a kind with no model (measured, §2: merged with the crowd it costs a quarter of the score) |
-| `declared` | titles matching a declared like, by community rating | the profile | Every title; the only source for a person under the evidence gate who declared likes |
-| `arrivals` | newest in the library | the catalog | Every title |
-| `popular` | public likes where the dataset knows the title, else rating by votes | the model, the catalog | The last fallback |
+| `crowd` | §5.3's order, from EASE's and RP3beta's sums over the person's positives | the `ease` and `walk` tables of the library's model file (§6.2) | A title with a row, for a person who has a positive with a row |
+| `content` | the sum, over the person's positives, of the content table's weight from each to the title | the `content` table of the same file | Every title |
+| `prior` | log(1 + the provider's vote count) | the catalog | Every title |
+| `declared` | titles matching a declared like, by community rating | the profile | A person under the evidence gate who declared likes; a small bonus for anyone else (§5.4) |
+| `arrivals`, `popular` | newest in the library; the prior alone | the catalog | A person with no taste at all |
 
-A source that has nothing for a person answers nothing and the merge goes
-on without it: a person with no row in any model is served by the content
-sources, and a person with no taste at all by `declared`, `arrivals` and
-`popular`. The evidence gate of the personal collections design still
-decides whether they are given a collection at all.
+A source that has nothing for a person answers nothing and the score goes
+on without it. The evidence gate of the personal collections design still
+decides whether a person is given a collection at all.
 
-The crowd sources are one model read two ways:
+The crowd's tables are one model read two ways:
 
 - **EASE** (Steck, 2019). With X the public people-by-titles matrix of
   likes, G = X'X and P = (G + lambda I)^-1, the weights are
@@ -255,6 +384,21 @@ The crowd sources are one model read two ways:
   likes and n the count of a title's. alpha 0.6, beta 0.6 (measured: beta
   0.4 is 1% better at three titles and 12% worse on long histories).
 
+**The content table** holds, for each title of the library, its 100
+nearest titles by a measure of how alike two titles are (§6.3), and the
+measures. A person's content value for a title is their sum over the
+person's positives. Where the measure is the cosine between two vectors,
+that orders titles as the cosine to the person's average vector does,
+which is the taste vector of the owner's sketch, and it needs no vector
+when a list is made. Keeping 100 neighbours in place of every title
+changes nothing measured (§2).
+
+Two sources of the first draft are gone. `content.similar` (TMDB's lists)
+measured a third of popularity, and the content table now serves the
+titles it was kept for. `content.likeness`, a rank list of the 12-16
+design's steadied score, is replaced by the table, which is built from the
+same pairwise measure (§6.3).
+
 ### 5.3 The crowd's order
 
 A person with h positives in the model is ranked by both and the ranks are
@@ -266,56 +410,88 @@ fused, EASE's share growing with h:
 over each model's first 200. With three titles the walk has 77% of the
 say; with forty, EASE has 80%. Measured: §2.
 
-### 5.4 The merge
+### 5.4 The score
 
-Every source's list is merged by rank, never by raw score, since the
-sources' scores are not on one scale:
+The sources are joined by score, each scaled first, with a branch for a
+title the crowd cannot see. This is the relative score fusion of the
+owner's sketch with the weights §2 measured in place of its 0.65 and 0.75.
+The first draft joined by rank, and that lost.
 
-    merged(c) = sum over sources s of weight_s / (60 + rank_s(c))
-
-Starting weights (call; only the crowd's is measured): crowd 1.0, split as
-§5.3; `content.likeness` 0.5; `content.similar` 0.3 for a title with no
-row in the model and nothing for one that has a row (measured, §2);
-`declared` 0.3; `arrivals` 0.1; `popular` 0.1. `content.likeness` is owed
-the same test before it is merged at any weight (§9, experiment 1). Ties
-break by title id, so the same inputs always give the same list.
-
-Then, in order:
-
-1. **Filters.** Only `Taste.Candidates`: on the server, playable by the
+1. **Candidates.** Only `Taste.Candidates`: on the server, playable by the
    person under their share, not watched, not avoided, not ruled out.
    Nothing new: these are the 12-16 design's.
-2. **Caps.** At most two titles of a franchise in any ten (call).
-3. **Cut** to 200.
+2. **Scale.** `crowd` and `content` are each scaled over the person's
+   candidates: the best is 1, the 200th is 0, and every title after it is
+   0. `prior` is scaled over every title of the library, the most voted 1
+   and the least 0.
+3. **Join.**
+
+       for a person who has a positive with a row:
+           a title with a row     score = 0.9 * crowd + 0.1 * content
+           a title with no row    score = 0.5 * (0.85 * prior + 0.15 * content)
+       for anyone else, and in a library with no model:
+           every title            score = 0.85 * prior + 0.15 * content
+
+   A title matching one of the person's declared likes gains 0.05 (call:
+   public data has no declared likes, so only §9's live counters can test
+   it). Ties break by title id, so the same inputs always give the same
+   list.
+4. **Caps.** At most two titles of a franchise in any ten (call).
+5. **Cut** to 200.
+
+The three weights are measured (§2). For a title the crowd knows, any
+crowd weight from 0.8 to 1 scores within 0.005; 0.9 keeps the content
+value in the score and in the packet at no measured cost. The weight on a
+title with no row was tried at 0.35, 0.5 and 0.75 with the prior alone
+(0.35 reached furthest; 0.75 fell below doing nothing) and at 0.5 with
+the mix, which matched the best. The 0.15 is the best of 0.15, 0.3 and
+0.5.
 
 ### 5.5 A title the public has never heard of
 
 22% of the Movies library has no row in the model, and every film newer
-than the dataset is among them. Under the weights above the best such
-title could rise no higher than about sixtieth. So a title with no row
-gives the crowd's weight to its content sources: for it,
-`content.likeness` weighs 1.5 (call, to be measured by hiding rows in the
-harness). A second way, to be measured beside it: lend such a title the
-row of the titles nearest it by content that have one. Series, anime,
-music and books have no crowd model yet (§11) and run the same merge on
-the content sources alone.
+than the dataset is among them. Two things were measured by hiding rows
+(§2):
+
+- **Its place is set by how many people voted on it.** The second line of
+  §5.4's join wins back most of the reach the missing rows lost and costs
+  the top ten nothing. What the title is about adds almost nothing to
+  that.
+- **Nothing puts it in a top ten on merit.** nDCG@10 stays at .240,
+  against .275 with every row, under every treatment tried.
+
+So the list keeps places for the titles the dataset could not have known
+(call): each ten of the first twenty gives its last place to the
+best-scored title released after the dataset's last day, when the ten
+holds none. Accuracy does not ask for this; §3's failure does. The
+counters of §9 say whether those places get played, and the rule goes if
+they do not.
+
+Not measured, and kept as an experiment: lending such a title the crowd
+rows of its nearest content neighbours that have one. Series, anime, music
+and books have no crowd model yet (§11) and run on the third line of the
+join.
 
 ### 5.6 What is kept about each title
 
 For each of the 200, the engine keeps what it computed, and invents
 nothing:
 
-- `rank`, `score` (the merged value), and each source's rank.
+- `rank`, `score`, and `parts`: each source's scaled value and each crowd
+  table's rank.
 - `because`: the person's titles that carry the score, with their shares.
-  EASE's score is a sum over the history, so a title's share is its term
-  over the sum of the positive terms; the three largest of at least 10%
-  are kept. The content source adds its own (`pkg/recommend/why`: a shared
-  director, a matched like).
-- `against`: history titles whose term is negative, largest first, at
-  most two.
+  A crowd value is a sum over the history, so a title's share is its term
+  in the `ease` table over the sum of the terms, or the `walk` table's
+  where EASE has none. The three largest of at least 10% are kept. The
+  content table gives its own the same way, and the catalog's facts say
+  what the two titles share (a director, a keyword, a matched like).
 - `evidence`: how many of the person's titles speak for it, and
-  `support`: how many public people liked it. `confidence` is
-  evidence / (evidence + 3) (call).
+  `support`: how many public people liked it, 0 for a title with no row.
+  `confidence` is evidence / (evidence + 3) (call).
+
+The first draft kept `against`, the history titles whose weight to the
+title was negative. The file keeps no negative weight (§6.2), so the crowd
+has none to give.
 
 ### 5.7 Rows
 
@@ -330,10 +506,15 @@ phase 4.
 
 ### 6.1 The data
 
+The owner ruled for MovieLens (2026-12-30: "We should use the movielens
+dataset"). The release is 32M, which runs to October 2023; 25M, the one
+TensorFlow Datasets carries, ends in November 2019.
+
 `pkg/recommend/ratings` knows a dataset by name: where it is fetched,
 its SHA-256, its licence and how its ids map to TMDB's. The first is
 `movielens-32m` (`https://files.grouplens.org/datasets/movielens/ml-32m.zip`,
-239 MB; `links.csv` gives each film's TMDB id).
+239 MB, SHA-256 `e4a68655d7386b8f95f2f2424b2ff975dfdd15ffd59e0d864a14dca43e99d6ee`
+as fetched on 2026-12-30; `links.csv` gives each film's TMDB id).
 
 - **The instance fetches it itself**, on the operator's switch
   (`agents.recommend.ratings.enabled`, default off). The project ships no
@@ -373,13 +554,14 @@ to like. None is adopted on trust.
 
 ### 6.2 A library's model
 
-One model for each library whose kind has a dataset: today, each Movies
-library.
+One model for each library: its content table always, and its crowd tables
+where the library's kind has a dataset. Today that is each Movies library.
 
-**The universe** is every title the model will hold: the library's films,
-any film in anyone's signals, and the 1,000 best-liked films the server
-lacks (the leads of §10's phase 4), each with at least 20 public likes,
-capped at 5,000 by likes. On talos that is about 2,200 titles.
+**The universe** is every title the model will hold: the library's titles,
+any title in anyone's signals, and the 1,000 best-liked films the server
+lacks (the leads of §10's phase 4), capped at 5,000. On talos that is about
+2,200 titles for Movies. A title has a crowd row when it has at least 20
+public likes.
 
 **The train task**, in the recommend agent:
 
@@ -388,30 +570,179 @@ capped at 5,000 by likes. On talos that is about 2,200 titles.
    each row's 200 largest; free it.
 3. Second pass: G in a float64 matrix; add lambda; Cholesky and inverse in
    place (gonum's `lapack64.Potrf` and `Potri`); scale to B; keep each
-   row's 100 largest by magnitude; free it.
-4. Score the held-out people as §2 does, at 3, 5 and 10 titles and 80%,
-   for popularity, each model and the fusion.
-5. **Refuse a bad model**: if the fusion's nDCG@10 at five titles is not
+   row's 100 largest positive weights; free it.
+4. The content table (§6.3): every pair's measure in a float32 matrix;
+   keep each row's 100 largest; free it.
+5. Score the held-out people as §2 does, on the rows as kept, at 3, 5 and
+   10 titles and 80%, for popularity, each table, the crowd and the join.
+6. **Refuse a bad model**: if the join's nDCG@10 at five titles is not
    above popularity's, keep the old model, log and count it.
-6. Put the model as one object, `linear.<library>`: both sparse matrices,
-   the titles' public like counts, and in its metadata the version (build
-   time), the dataset, the universe's digest, the parameters and step 4's
-   numbers.
+7. Write the file below and put it as one object, `linear.<library>`. Its
+   metadata holds the version (build time), the dataset, the universe's
+   digest, the parameters, the content encoder and step 5's numbers.
 
-Peak memory is one matrix: 39 MB at 2,200 titles, 200 MB at the cap. The
-model object is a few megabytes; an agent holds it in memory by version.
+Peak memory is one matrix: 39 MB at 2,200 titles, 200 MB at the cap. A
+library with no dataset runs steps 4 and 7 alone.
+
+**The file** is the flat binary of the owner's sketch, holding three
+tables where the sketch holds one. All numbers are little-endian.
+
+    header, 32 bytes
+        magic      4 bytes     "CRLM"
+        version    uint32      1
+        titles     uint32      N
+        tables     uint32      T
+        built      int64       Unix milliseconds: the model's version
+        reserved   8 bytes     zero
+    ids            N x int32   each title's TMDB id, ascending
+    likes          N x uint32  public likes; 0 says the title has no crowd row
+    then T tables, each
+        name       16 bytes    "ease", "walk" or "content", zero-padded
+        k          uint32      K, the neighbours kept for a title
+        reserved   uint32      zero
+        indices    N x K x uint32    row i: where title i's neighbours stand in ids
+        weights    N x K x float32   descending in a row; a short row ends in zeros
+
+Row i holds what title i gives to others: a person's value for title j is
+the sum, over their positives i, of row i's weight at j. A table costs
+8 x K x N bytes: 7 MB for the three at 2,200 titles, 16 MB at the cap.
+Only positive weights are kept, as the sketch has it (measured, §2: 3% on
+long histories). Version 1 names a title by its TMDB id; a kind keyed
+otherwise (music, books) is a later version's (§11).
+
+**The loader**, `pkg/recommend/linear`, is the sketch's with the checks a
+file from a store needs:
+
+- `Load` reads through a size cap and refuses a file whose magic, version
+  or length is wrong, whose ids do not ascend, or that holds an index at
+  or past N. Each table is two flat slices, with no pointer for a row: the
+  collector has nothing to walk.
+- `Score(table, positives, weights, out)` adds each positive's K weights
+  into `out`. `weights` is a multiplier for each positive, all 1 today
+  (§5.1); the sketch's recency and rating multipliers go here once §9 has
+  measured them.
+- Score buffers of N floats come from a `sync.Pool` on the model.
+- An agent holds one `atomic.Pointer` to a model for each library. When
+  the object's record names a new version, the agent loads it, checks it
+  and swaps the pointer; a list in flight finishes on the old one. A file
+  that fails its checks is never swapped in.
+
+Training stays Go (the owner, the same day: "the training, scoring, all
+recommended portions written in go"), so the sketch's Python exporter is
+not taken. The format is open: a file written by any trainer loads.
 
 **When.** The due pass asks for a training when a library has no model,
-when the dataset, the parameters or the code's version changed, when the
-universe differs from the model's by 2% or 25 titles, or weekly; never
-more than once a day for one library.
+when the dataset, the parameters, the encoder or the code's version
+changed, when the universe differs from the model's by 2% or 25 titles, or
+weekly; never more than once a day for one library.
 
-### 6.3 Versions and staleness
+### 6.3 Content vectors
+
+The content table is made from a measure between two titles. Two encoders
+give one; the table, the file and the score do not know which.
+
+**`facts`, the default.** The pairwise measure the tree already has:
+`pkg/recommend/likeness`, the 12-16 design's likeness of two titles from
+their keywords, genres, people, franchise, era and the provider's lists,
+read against the library's own pairs. No model, no vector, nothing stored.
+§2's "sparse tokens" stand in for it: the same facts, less the lists and
+the era, as TF-IDF. Phase 0 scores the measure itself.
+
+**`cards`, built and switched off (call).** The owner's third sketch, as
+evaluated:
+
+- **The card** is the sketch's, written from the catalog's record by
+  `pkg/recommend/content/card`: title and year; kind and genres; countries
+  and language; two directors or creators; five cast; the franchise;
+  twelve keywords after the sketch's list of noisy ones; the tagline; the
+  overview to 600 characters. Left out, as the sketch says: ratings,
+  votes, runtime and ids, which an embedding model reads badly and the
+  score has elsewhere.
+- **Three amendments.** The collection's mean vector is taken out before
+  any cosine (measured: .057 to .081 on long histories). Every card
+  carries the one document prefix its model asks for (`search_document: `
+  for nomic-embed-text), since a title is only ever compared with a title.
+  The sketch's split into a theme vector and a people vector is not taken
+  until it is measured.
+- **The model** is a `Model` on the model host
+  (`2026-12-30-model-host-design.md`), on CPU, asleep unless cards wait.
+  At 0.29 s a card a library's first pass is minutes and a new title is
+  one request.
+- **The vectors** are one object, `vectors.<library>`, flat like the
+  model's file: ids, each card's digest, then N x D half-precision floats
+  (3.4 MB at 2,200 titles of 768). The train task embeds the cards whose
+  digest changed and writes a new object.
+
+It is off because it measured no better than `facts` (§2), costs a served
+model, and puts TMDB's overviews through one, which is the use §13's last
+item asks the owner about. What would turn it on: a kind whose facts are
+thin and whose descriptions are not (books), scored on that kind's
+dataset; or a search by description in the ui, which nothing here needs.
+
+### 6.4 pgvector, evaluated
+
+The owner's fourth sketch keeps the vectors in Postgres: a `halfvec`
+column, a key of kind and TMDB id, HNSW indexes whole and partial, and
+iterative scans for filtered queries. The library store is PostgreSQL 18.6
+and pgvector 0.8.7 is in its image, not installed (talos, 2026-12-30).
+
+**What is right in it.** Half-precision vectors: half the bytes, and
+pgvector indexes them to 4,000 dimensions. The composite key, which is the
+catalog's own. Partial indexes for a column of few values, `SET LOCAL` for
+the scan settings, and `REINDEX CONCURRENTLY` after a bulk re-embed are
+pgvector's own advice. One note on the recipe: iterative scans have to be
+switched on before pgvector 1.0, which enables them by default, and
+20,000 is already the default of `hnsw.max_scan_tuples`.
+
+**Why it is not taken now (call).**
+
+1. **Nothing needs a vector when a list is made.** The content table gives
+   the order the taste vector's query would (§5.2), from the file the
+   agent already holds.
+2. **An agent cannot reach Postgres.** Agents couple through NATS alone,
+   and the manager is the store's only writer. With the vectors in a
+   table, the manager would write every vector and run every person's
+   query, and so stand in the path of every list.
+3. **The dense vector measured no better** than the facts the catalog
+   holds (§2), so the table would store something the score does not use.
+4. **The size is 2,255 titles on the server**, where the sketch is sized
+   for 100,000 to 250,000. pgvector's default is an exact scan with
+   perfect recall, and its documentation says a small table may be faster
+   without an index. An HNSW index with a filter can return fewer rows
+   than asked, which is what the iterative scans are for.
+5. **It would be a new requirement** of every install's Postgres and of
+   the test suites' embedded one.
+
+**What would change that:** a second reader of the vectors that the
+manager's data service answers (a search by description in the ui), or a
+catalog of titles the server lacks past about 50,000. Then the table is
+the sketch's, less the columns the catalog already holds:
+
+```sql
+CREATE EXTENSION IF NOT EXISTS vector;
+
+CREATE TABLE title_vectors (
+    kind      text         NOT NULL,
+    tmdb_id   bigint       NOT NULL,
+    encoder   text         NOT NULL,  -- the model and the card's version
+    card      bytea        NOT NULL,  -- the card's digest: embed again when it changes
+    embedding halfvec(768) NOT NULL,
+    PRIMARY KEY (kind, tmdb_id)
+);
+```
+
+The manager writes it from the train task's answer and is its only reader.
+It has no index under about 50,000 rows; past that, one partial HNSW index
+for each kind (`halfvec_cosine_ops`, m 16, ef_construction 128), and the
+sketch's settings inside the query's transaction. The 50,000 is a
+judgement, not a measurement.
+
+### 6.5 Versions and staleness
 
 | Thing | Carries | Is due when |
 | --- | --- | --- |
-| Model | version, dataset, universe digest, parameter digest | §6.2 |
-| List | the model versions, the configuration digest (sources, weights, caps), the revision of the person's signals, the build time | any of the three differs from what stands, the library's titles changed, or it is a week old |
+| Model | version, dataset, universe digest, parameter digest, content encoder | §6.2 |
+| List | the model's version, the configuration digest (sources, weights, caps), the revision of the person's signals, the build time | any of the three differs from what stands, the library's titles changed, or it is a week old |
 | Packet | the digest of its 25 ids in order and its limits | never by itself: a turn is due when the digest differs from the one the last turn answered |
 
 ## 7. Lists and the read path
@@ -428,20 +759,20 @@ waits behind an ask.
 {
   "account": 0, "library": "Movies", "kind": "movie",
   "builtAt": "2026-12-30T00:00:00Z",
-  "models": {"linear": "1798675200000", "content": "3"},
+  "model": "1798675200000", "encoder": "facts",
   "config": "9f2c...", "signals": 412,
-  "history": {"positive": 37, "inModel": 31, "negative": 4},
+  "history": {"positive": 37, "withRow": 31, "negative": 4},
   "entries": [
-    {"id": "m0001", "rank": 1, "score": 0.0241, "confidence": 0.7,
-     "sources": {"crowd.ease": 2, "crowd.walk": 5, "content.likeness": 11},
+    {"id": "m0001", "rank": 1, "score": 0.93, "confidence": 0.7,
+     "parts": {"crowd": 0.97, "ease": 2, "walk": 5, "content": 0.58, "prior": 0.71},
      "because": [{"id": "m0002", "share": 0.41}, {"id": "m0003", "share": 0.22}],
-     "against": [], "evidence": 7, "support": 18250}
+     "evidence": 7, "support": 18250}
   ]
 }
 ```
 
 About 50 KB at 200 entries. A collection's `Picks` record keeps its shape
-and its readers; a pick gains `score` and `sources`.
+and its readers; a pick gains `score` and `parts`.
 
 **Reading.** `pkg/recommend/serve` is the one filter between a list and
 anyone who shows it: it drops what the person has touched since the list's
@@ -460,7 +791,7 @@ the only thing the model is given: no tools, no window, no second ask.
 {
   "packet": "recommend.packet/v1",
   "library": "Movies", "kind": "movie",
-  "models": {"linear": "1798675200000", "content": "3"},
+  "model": "1798675200000", "encoder": "facts",
   "task": {"choose": 20, "maxMove": 8, "maxDrop": 5, "reasonChars": 140},
   "person": {
     "evidence": {"positive": 37, "rated": 6, "negative": 4},
@@ -470,11 +801,10 @@ the only thing the model is given: no tools, no window, no second ask.
   },
   "candidates": [
     {"id": "m0001", "title": "Film X", "year": 2001, "rank": 1,
-     "score": 0.0241, "confidence": 0.7, "evidence": 7,
-     "sources": {"crowd.ease": 2, "crowd.walk": 5, "content.likeness": 11},
+     "score": 0.93, "confidence": 0.7, "evidence": 7, "row": true,
+     "parts": {"crowd": 0.97, "ease": 2, "walk": 5, "content": 0.58, "prior": 0.71},
      "because": [{"id": "m0002", "title": "Film A", "share": 0.41},
                  {"kind": "director", "name": "d1"}],
-     "against": [{"kind": "runtime", "minutes": 189}],
      "facts": {"genres": ["Thriller"], "keywords": ["heist", "double-cross"],
                "directors": ["d1"], "cast": ["a1", "a2", "a3"], "runtime": 189,
                "certification": "R", "rating": 7.9, "votes": 4200,
@@ -487,6 +817,9 @@ the only thing the model is given: no tools, no window, no second ask.
   today. Birth year, sex, region and leaning stay what they were ruled to
   be: context the model reads, which rules nothing out. Only `avoids`
   removes a title, and the engine has already done it.
+- `row` says whether the crowd knows the title. Without it the score is
+  popularity and a little content (§5.4), and the model is told so: these
+  are the titles its own reading can add most to.
 - The packet names nobody: no account, no username.
 - 25 candidates: 5,369 tokens for a made-up packet (measured, §2).
 
@@ -523,16 +856,20 @@ is always in the table. Two callers:
 
 - **The train task** (§6.2, step 4), on every model.
 - **`hack/recommend-eval public`**, for a person at a desk: a ratings file
-  and a catalog dump in, §2's table out, for any source or merge. Its
-  first experiments, none of them run yet:
-  1. The content model on the same people and titles. It has never had a
-     number beside popularity.
-  2. The merge of §5.4 against the crowd alone, and its weights.
-  3. Hiding a fifth of the rows, to set §5.5's weight.
-  4. A history of everything a person rated, scored for what they went on
+  and a catalog dump in, §2's tables out, for any source or join. Three
+  experiments of the first draft were run by the throwaway program on
+  2026-12-30 and set §5.4 and §5.5: the content model beside popularity,
+  the join and its weights, and hidden rows. Phase 0 repeats them from the
+  tree's code. Not yet run:
+  1. The tree's own likeness measure as the content table, beside the
+     sparse tokens that stood in for it.
+  2. A history of everything a person rated, scored for what they went on
      to like, by a model trained on likes and by one trained on every
      rating. This decides what a play with no rating should count as.
-  5. Graded weights and negative weights (§5.1).
+  3. Graded weights and negative weights (§5.1), and the sketch's recency
+     and rating multipliers.
+  4. A title with no row borrowing its content neighbours' rows (§5.5).
+  5. The `cards` encoder on any kind that gains a dataset (§6.3).
 
 The household replay stays what it is: a check that nothing got worse.
 
@@ -549,10 +886,12 @@ label is a title, a library's name or a person.
 ## 10. Where it lives, and phases
 
 Packages (call), each one short word under `pkg/recommend/`: `ratings`
-(a dataset as likes), `linear` (the sparse model, its scoring and shares)
-with `linear/gram`, `linear/ease` and `linear/walk`, `source`, `merge`,
-`serve`, `packet`, `measure`. Only `linear/ease` imports gonum, and only
-the agent and the `hack` tools link it. The topology gains one consumer,
+(a dataset as likes), `linear` (the file, its loader, scoring and shares)
+with `linear/gram`, `linear/ease` and `linear/walk` (the trainers),
+`content` (the table from an encoder) with `content/card`, `source`,
+`merge` (the scale, the join and the caps), `serve`, `packet`, `measure`.
+Only `linear/ease` imports gonum, and only the agent and the `hack` tools
+link it. The topology gains one consumer,
 `recommend-train` (the ratings and train tasks, one at a time, with
 progress heartbeats), two work subjects under
 `clustarr.work.catalog.recommend.` (`ratings.>`, `train.>`), one KV bucket
@@ -560,12 +899,12 @@ and one object store. No CRD, no table, no binary.
 
 | Phase | Builds | Proven by |
 | --- | --- | --- |
-| 0 | `measure`, `hack/recommend-eval public` | §2's table from the tree's code within 0.005; experiment 1 run |
-| 1 | `ratings`, `linear`, the train task, the object store, the metrics | EASE against a hand-solved matrix; on kind, a training from a small fixture dataset; on talos, the Movies model with its numbers |
-| 2 | `source`, `merge`, `serve`, the list task and record, rows from the list | on kind, a person with three likes gets a list the crowd leads, and a play changes it in seconds with the model server stopped |
+| 0 | `measure`, `hack/recommend-eval public` | §2's tables from the tree's code within 0.005; experiment 1 run |
+| 1 | `ratings`, `linear`, `content` with the `facts` encoder, the train task, the object store, the metrics | EASE against a hand-solved matrix; a file written and loaded back, and every kind of damaged file refused; on kind, a training from a small fixture dataset and a swap to a second version under load; on talos, the Movies model with its numbers |
+| 2 | `source`, `merge`, `serve`, the list task and record, rows from the list | on kind, a person with three likes gets a list the crowd leads, a title with no row stands in the first twenty, and a play changes the list in seconds with the model server stopped |
 | 3 | `packet`, the bounded turn | on kind with a stub model, no reply moves a title past the limit and a broken reply leaves the engine's order; the ask timed on real packets on talos |
 | 4 | leads into wants, a "similar to this title" request answered by the agent, Something different from the engine | its own design note first |
-| 5 | A dataset for another kind | one decision for each (§11) |
+| 5 | A dataset for another kind; the `cards` encoder | one decision for each (§11, §6.3) |
 
 Each phase is deployable alone, and work stops at any phase whose numbers
 do not beat the one before. Phases 0 and 1 change nothing a person sees.
@@ -573,7 +912,11 @@ do not beat the one before. Phases 0 and 1 change nothing a person sees.
 ## 11. Other kinds
 
 MovieLens is films. Series, anime, music and books get the engine of §5
-without the crowd sources until a dataset is chosen for each. Candidates I
+on the third line of its join, the provider's votes with 15% content,
+until a dataset is chosen for each. On films that line measured 5 to 20%
+over the votes alone (§2); it has no number on any other kind. The file's
+first version names a title by TMDB id, which music and books do not
+have. Candidates I
 know of and have not verified for licence, shape or ids: ListenBrainz's
 dumps for music (keyed by MusicBrainz ids, which clustarr already uses),
 public MyAnimeList exports for anime, the Goodreads book graph for books.
@@ -582,8 +925,8 @@ TheTVDB.
 
 ## 12. Failure and privacy
 
-- **No model, no dataset, no egress:** the list is made from the content
-  sources, as a library with no dataset is.
+- **No model, no dataset, no egress:** the list is made from the prior
+  and the content table, as a library with no dataset is.
 - **A training fails or is refused:** the old model serves; the counter
   and the log say why.
 - **The language model is down:** nothing waits; the engine's order and
@@ -607,25 +950,49 @@ TheTVDB.
    chart when the switch is on, and its CPU limit from 500m to 2.
 4. **The exploring turn is retired** for Top picks and the panels once
    phase 3 is proven. I will ask before its code is deleted.
-5. **The starting weights of §5.4, the cap of §5.4, kappa's place between
-   10 and 20, and a play counting as a like** are set by phase 0's
-   experiments, not by this document.
+5. **The franchise cap, kappa's place between 10 and 20, the 0.05 for a
+   declared like and a play counting as a like** are not measured. The
+   three weights of §5.4 are.
 6. **The list is a NATS record, not a Postgres row.** An agent writes no
    table, and nothing queries across lists yet.
 7. **TMDB's terms and the language model.** The clause quoted in §6.1
    reads on any use of TMDB's content "in connection with" an AI
    application, not only on training. The recommender has put TMDB's
    genres, keywords and people before a language model since 2026-12-16,
-   and the packet's `facts` would too. Whether that use is inside the
+   and the packet's `facts` would too. The prior of §5.4 is its vote
+   count. The `cards` encoder would put its overviews through an embedding
+   model. Whether that use is inside the
    terms is the owner's to judge. Wikidata (CC0) carries most of the same
    facts and is the way out if it is not.
+8. **The sketches' weights are not taken; their structure is.** The join
+   is the sketch's relative score fusion with a branch, at 0.9 where the
+   sketch has 0.65, and the branch is the provider's votes with a little
+   content where the sketch has content alone. §2 holds the numbers each
+   was chosen on.
+9. **The crowd is the walk and EASE, not EASE alone** as the sketch has
+   it. EASE alone is 9% behind at three titles.
+10. **No pgvector, and no vector at all in the default build** (§6.3,
+    §6.4). The owner pasted both sketches; the dense vector measured no
+    better than the catalog's facts, and a table of them would put the
+    manager in the path of every list. The `cards` encoder and the table
+    are designed so that saying yes to either is a switch, not a redesign.
+11. **Training is Go, not the sketch's Python exporter**, on the owner's
+    earlier instruction.
+12. **Two places in the first twenty are kept for films newer than the
+    dataset** (§5.5). It is a rule against a failure, not for a number.
 
 ## 14. Not verified
 
 - Any number for the household itself. Ten people cannot separate two
   good models; the public numbers are the evidence.
-- The content model, the merge and §5.5's rule (§9, experiments 1 to 3).
-- Training time at the agent's CPU limit.
+- The tree's likeness measure as the content table. A TF-IDF of the same
+  facts stood in for it.
+- The provider's vote count as the household's prior. On the dataset's own
+  people it is weaker than the dataset's like count.
+- The content share on any kind but films.
+- Training time at the agent's CPU limit, and the loader under a swap.
+- An exact scan in pgvector at this size. It was reasoned from its
+  documentation, not timed.
 - The bounded ask on real packets. It was timed once, on made-up titles
   (§2).
 - Trakt's related lists, Wikipedia's clickstream and the borrowed row of
