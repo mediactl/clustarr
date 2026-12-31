@@ -827,8 +827,8 @@ Owner, 2026-12-31, to "a `/v1/embeddings` route does not exist; the
 recommendation engine's later phase asks for one": "Do both" (the route,
 and ADR-0036). The ask is ADR-0034's `cards` encoder: nomic-embed-text
 v1.5 on CPU, sixteen text cards a request, at an address that answers
-OpenAI's embeddings route. Built and compared with upstream on a
-workstation; **not on kind, not on talos**.
+OpenAI's embeddings route. Built, compared with upstream on a
+workstation and proven on kind; **not on talos**.
 
 **The role is the weights'.** The `Model` kind gains no field. A file whose
 metadata names a pooling (`<architecture>.pooling_type` of mean, cls or
@@ -883,6 +883,17 @@ talos no `gpu` and `gpuLayers: 0`.
   subject; a text's vector the same alone, among six others across two
   batches, and afterwards; an input one token past the context refused.
 
+- kind (`TestAnEmbeddingModelGivesVectors`, the CPU image, bge-micro-v2
+  at Q4_K_M, 17.6 MB, from the fixtures image's `hub-stub`, which serves
+  it as a second repository and counts each repository's requests): a
+  Model declared with that source and nothing that says what it is
+  downloads the weights once and is Ready; it lists itself, answers three
+  texts with 384-dimension vectors of length one, a paraphrase nearer than
+  another subject; the chat route is a 501; `contextTokens: 2048` is
+  brought down to the 512 it was trained to, so a 600-word text is a 400,
+  and the pod goes on answering; deleted, its workload and claim go. Its
+  vectors are upstream's too (cosine 1.000000), mean pooling.
+
 **Where it differs from `llama-server`**
 
 - An input past the context is refused. llama-server refuses it too unless
@@ -893,9 +904,8 @@ talos no `gpu` and `gpuLayers: 0`.
 
 **Not verified**
 
-- An embedding Model on kind or talos: the controller is unchanged and the
-  pod is the same binary, but none has been made. kind's fixtures hold no
-  embedding weights.
+- An embedding Model on talos, and nomic-embed-text through a pod: kind's
+  is bge-micro-v2, nomic was run from the binary on a workstation.
 - A decoder that pools (Qwen3-Embedding and its kind): the path is written
   after llama.cpp's own example and was not run.
 - The recommend agent against it: its `content.embed.url` is ADR-0034's

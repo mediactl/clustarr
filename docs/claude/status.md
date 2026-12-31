@@ -2676,8 +2676,9 @@ the kind has `slots`, `threads`, `gpuLayers`, `cpuExpertLayers`,
   weights name a pooling is an embedding model and answers
   `POST /v1/embeddings`; any other answers chat; the other route is a 501.
   The kind has no role field. nomic-embed-text v1.5's vectors are upstream
-  `llama-server --embedding`'s (cosine 1.000000). Run on a workstation's
-  CPU only: no embedding Model has been made on kind or talos, and
+  `llama-server --embedding`'s (cosine 1.000000). Proven on kind
+  (`TestAnEmbeddingModelGivesVectors`, a 17.6 MB bge-micro-v2 from
+  `hub-stub`'s second repository); no embedding Model on talos.
   `CLUSTARR_LLAMA_TEST_EMBED_MODEL` turns on its real-weights tests.
 - **Next, on the owner's word**: a recommender turn against the Model
   beside llama-swap; an embedding Model for ADR-0034's phase 2b; then the

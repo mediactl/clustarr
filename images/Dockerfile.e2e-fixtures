@@ -86,14 +86,23 @@ RUN --mount=type=cache,target=/go/pkg/mod \
 # 260 thousand parameter story writer of 1.1 MB (ggml-org/models,
 # tinyllamas, MIT): enough for the engine to load, batch and answer, on any
 # node, in milliseconds. Pinned by checksum.
+#
+# Beside it an embedding model, for the engine's other route: bge-micro-v2
+# (TaylorAI, MIT; mradermacher's GGUF at Q4_K_M), 17.6 MB, 384 dimensions,
+# mean pooling, a context of 512. It is the smallest found whose file names
+# its pooling, which is how the engine knows what it is.
 # ---------------------------------------------------------------------------
 FROM golang:${GO_VERSION}-bookworm AS weights
 ARG WEIGHTS_URL=https://huggingface.co/ggml-org/models/resolve/main/tinyllamas/stories260K.gguf
 ARG WEIGHTS_SHA256=270cba1bd5109f42d03350f60406024560464db173c0e387d91f0426d3bd256d
+ARG EMBED_WEIGHTS_URL=https://huggingface.co/mradermacher/bge-micro-v2-GGUF/resolve/main/bge-micro-v2.Q4_K_M.gguf
+ARG EMBED_WEIGHTS_SHA256=7d883ece198cba4194ced222d2d798639360e5ba21e1d51daeff0f896c935356
 RUN set -eux; \
     mkdir -p /out; \
     curl -fsSL -o /out/stories260K.gguf "${WEIGHTS_URL}"; \
-    echo "${WEIGHTS_SHA256}  /out/stories260K.gguf" | sha256sum -c -
+    echo "${WEIGHTS_SHA256}  /out/stories260K.gguf" | sha256sum -c -; \
+    curl -fsSL -o /out/bge-micro-v2.Q4_K_M.gguf "${EMBED_WEIGHTS_URL}"; \
+    echo "${EMBED_WEIGHTS_SHA256}  /out/bge-micro-v2.Q4_K_M.gguf" | sha256sum -c -
 
 # ---------------------------------------------------------------------------
 # build: compile ./test/fixtures
@@ -130,6 +139,7 @@ COPY --from=build /out/clustarr-e2e-fixtures /clustarr-e2e-fixtures
 COPY --from=clipgen /out/tiny.mkv /fixtures/media/tiny.mkv
 COPY --from=clipgen /out/hdr10.mkv /fixtures/media/hdr10.mkv
 COPY --from=weights /out/stories260K.gguf /fixtures/models/stories260K.gguf
+COPY --from=weights /out/bge-micro-v2.Q4_K_M.gguf /fixtures/models/bge-micro-v2.Q4_K_M.gguf
 COPY test/data/metadata /fixtures/testdata/metadata
 COPY test/data/cardigann /fixtures/testdata/cardigann
 COPY test/data/importlist /fixtures/testdata/importlist

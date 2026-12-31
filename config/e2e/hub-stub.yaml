@@ -1,8 +1,9 @@
 # hub-stub stands in for huggingface.co (ADR-0036): the rig's pods reach
 # nothing outside the cluster, so a Model's engine downloads its weights
 # from here (manager-models-e2e-patch.yaml's --model-hub-endpoint). It
-# serves one repository, clustarr/e2e-model, holding llama.cpp's 1.1 MB
-# test model, and counts what it was asked (test/e2e/model_test.go).
+# serves two repositories, clustarr/e2e-model holding llama.cpp's 1.1 MB
+# test model and clustarr/e2e-embed holding a 17.6 MB embedding model, and
+# counts what it was asked of each (test/e2e/model_test.go).
 apiVersion: apps/v1
 kind: Deployment
 metadata:

@@ -24,7 +24,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -87,12 +89,19 @@ func setModelMode(ctx context.Context, t *testing.T, key client.ObjectKey, mode 
 // --model-hub-endpoint: the hub a Model's engine downloads from.
 const hubStub = "hub-stub"
 
-// hubRequests is what hub-stub has answered so far.
-func hubRequests(ctx context.Context, t *testing.T) (manifests, downloads int64) {
+// The repositories hub-stub serves: llama.cpp's test model, which writes
+// text, and an embedding model.
+const (
+	hubChatRepo  = "clustarr/e2e-model"
+	hubEmbedRepo = "clustarr/e2e-embed"
+)
+
+// hubRequests is what hub-stub has answered so far for repo.
+func hubRequests(ctx context.Context, t *testing.T, repo string) (manifests, downloads int64) {
 	t.Helper()
 	base, stop := portForwardService(ctx, t, hubStub, 80)
 	defer stop()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, base+"/_stub/requests", nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, base+"/_stub/requests?repo="+url.QueryEscape(repo), nil)
 	require.NoError(t, err)
 	resp, err := http.DefaultClient.Do(req)
 	require.NoError(t, err)
@@ -119,12 +128,12 @@ func TestAModelIsWokenAskedAndPutToSleep(t *testing.T) {
 	defer cancel()
 	requireFixtureService(ctx, t, modelsService)
 	requireFixtureService(ctx, t, hubStub)
-	_, downloadsBefore := hubRequests(ctx, t)
+	_, downloadsBefore := hubRequests(ctx, t, hubChatRepo)
 
 	m := &clustarrv1.Model{
 		Name: uniqueName("e2e-model"), Namespace: Namespace, Labels: map[string]string{PartOfLabel: PartOfValue},
 		Spec: clustarrv1.ModelSpec{
-			Source:        "hf://clustarr/e2e-model:Q4",
+			Source:        "hf://" + hubChatRepo + ":Q4",
 			ContextTokens: 512,
 			Slots:         2,
 			Threads:       2,
@@ -190,7 +199,7 @@ func TestAModelIsWokenAskedAndPutToSleep(t *testing.T) {
 
 	// The engine downloaded its weights from the hub, lists itself under
 	// the Model's name, and answers a chat with what the weights write.
-	manifestsAwake, downloadsAwake := hubRequests(ctx, t)
+	manifestsAwake, downloadsAwake := hubRequests(ctx, t, hubChatRepo)
 	assert.Equal(t, downloadsBefore+1, downloadsAwake, "the engine downloads the one file its source names, once")
 	base, stop := portForwardService(ctx, t, modelsService, modelcontroller.Port)
 	do := func(method, path, body string, out any) int {
@@ -262,13 +271,151 @@ func TestAModelIsWokenAskedAndPutToSleep(t *testing.T) {
 	assert.False(t, again.Status.Since.Time.Before(asleep.Status.Since.Time))
 	require.NoError(t, k8sClient.Get(ctx, pvcKey, &pvc))
 	assert.Equal(t, claimUID, pvc.UID)
-	manifestsAgain, downloadsAgain := hubRequests(ctx, t)
+	manifestsAgain, downloadsAgain := hubRequests(ctx, t, hubChatRepo)
 	assert.Greater(t, manifestsAgain, manifestsAwake, "a wake asks the hub what the source names")
 	assert.Equal(t, downloadsAwake, downloadsAgain, "a wake on the claim downloads nothing")
 
 	// Deleted: its workload and its claim go with it.
 	require.NoError(t, k8sClient.Delete(ctx, m))
 	waitFor(t, ctx, 3*time.Minute, "the deleted model's StatefulSet and claim are gone", func(ctx context.Context) (bool, error) {
+		var p corev1.PersistentVolumeClaim
+		return apierrors.IsNotFound(k8sClient.Get(ctx, stsKey, &sts)) && apierrors.IsNotFound(k8sClient.Get(ctx, pvcKey, &p)), nil
+	})
+}
+
+// TestAnEmbeddingModelGivesVectors is the engine's other route (ADR-0036)
+// end to end: a Model whose weights are an embedding model's is declared
+// like any other, and nothing in it says what it is. Woken, its engine
+// downloads the weights, reads from the file that they pool, and the Model
+// is Ready; it lists itself under the Model's name and answers OpenAI's
+// embeddings route with a vector a text, each of the model's dimensions and
+// of length one, a paraphrase nearer than another subject. It writes no
+// text: the chat route says so. A text longer than its context is refused,
+// and it goes on answering.
+func TestAnEmbeddingModelGivesVectors(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
+	defer cancel()
+	requireFixtureService(ctx, t, modelsService)
+	requireFixtureService(ctx, t, hubStub)
+	_, downloadsBefore := hubRequests(ctx, t, hubEmbedRepo)
+
+	// The Service is every model's: this one's pod is asked only when it is
+	// the only one behind it.
+	waitFor(t, ctx, 3*time.Minute, "no other model's pod is left", func(ctx context.Context) (bool, error) {
+		var pods corev1.PodList
+		if err := k8sClient.List(ctx, &pods, client.InNamespace(Namespace), client.MatchingLabels{"app.kubernetes.io/component": "model"}); err != nil {
+			//nolint:nilerr // keep polling
+			return false, nil
+		}
+		return len(pods.Items) == 0, nil
+	})
+
+	m := &clustarrv1.Model{
+		Name: uniqueName("e2e-embed"), Namespace: Namespace, Labels: map[string]string{PartOfLabel: PartOfValue},
+		Spec: clustarrv1.ModelSpec{
+			Source: "hf://" + hubEmbedRepo + ":Q4",
+			// More than the model was trained to (512): the engine brings
+			// it down.
+			ContextTokens: 2048,
+			Slots:         2,
+			Threads:       2,
+			GPULayers:     new(int32(0)),
+			Resources: corev1.ResourceRequirements{
+				Requests: corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("50m"), corev1.ResourceMemory: resource.MustParse("96Mi")},
+			},
+			Cache: &clustarrv1.ModelCache{Size: resource.MustParse("64Mi")},
+			Mode:  clustarrv1.ModelModeAwake,
+		},
+	}
+	require.NoError(t, k8sClient.Create(ctx, m))
+	key := client.ObjectKeyFromObject(m)
+	cleanupUnlessFailed(t, func() { _ = k8sClient.Delete(context.Background(), m) })
+
+	waitForModelPhase(ctx, t, key, clustarrv1.ModelPhaseReady)
+	_, downloadsAwake := hubRequests(ctx, t, hubEmbedRepo)
+	assert.Equal(t, downloadsBefore+1, downloadsAwake, "the engine downloads the one file its source names, once")
+
+	base, stop := portForwardService(ctx, t, modelsService, modelcontroller.Port)
+	defer stop()
+	do := func(method, path, body string, out any) int {
+		var rd io.Reader
+		if body != "" {
+			rd = strings.NewReader(body)
+		}
+		req, err := http.NewRequestWithContext(ctx, method, base+path, rd)
+		require.NoError(t, err)
+		req.Header.Set("Content-Type", "application/json")
+		resp, err := http.DefaultClient.Do(req)
+		require.NoError(t, err)
+		defer func() { _ = resp.Body.Close() }()
+		if out != nil {
+			require.NoError(t, json.NewDecoder(resp.Body).Decode(out))
+		}
+		return resp.StatusCode
+	}
+	var listed struct {
+		Data []struct {
+			ID string `json:"id"`
+		} `json:"data"`
+	}
+	require.Equal(t, http.StatusOK, do(http.MethodGet, "/v1/models", "", &listed))
+	require.Len(t, listed.Data, 1)
+	require.Equal(t, m.Name, listed.Data[0].ID, "the pod asked is this Model's")
+
+	var answer struct {
+		Object string `json:"object"`
+		Model  string `json:"model"`
+		Data   []struct {
+			Index     int       `json:"index"`
+			Embedding []float64 `json:"embedding"`
+		} `json:"data"`
+		Usage struct {
+			PromptTokens int `json:"prompt_tokens"`
+			TotalTokens  int `json:"total_tokens"`
+		} `json:"usage"`
+	}
+	require.Equal(t, http.StatusOK, do(http.MethodPost, "/v1/embeddings", `{"model":"anything","input":[
+		"A retired detective takes one last murder case in a rainy city.",
+		"An ageing police investigator returns to solve a final killing in a wet town.",
+		"A cheerful baking competition where amateurs make cakes in a tent."]}`, &answer))
+	assert.Equal(t, "list", answer.Object)
+	assert.Equal(t, m.Name, answer.Model)
+	require.Len(t, answer.Data, 3)
+	dot := func(a, b []float64) float64 {
+		var sum float64
+		for i := range a {
+			sum += a[i] * b[i]
+		}
+		return sum
+	}
+	for i, d := range answer.Data {
+		assert.Equal(t, i, d.Index)
+		require.Len(t, d.Embedding, 384, "bge-micro-v2's dimensions")
+		assert.InDelta(t, 1, math.Sqrt(dot(d.Embedding, d.Embedding)), 1e-3, "vector %d is of length one", i)
+	}
+	near, far := dot(answer.Data[0].Embedding, answer.Data[1].Embedding), dot(answer.Data[0].Embedding, answer.Data[2].Embedding)
+	assert.Greater(t, near, far+0.1, "the paraphrase (%.3f) is nearer than the other subject (%.3f)", near, far)
+	assert.Positive(t, answer.Usage.PromptTokens)
+	assert.Equal(t, answer.Usage.PromptTokens, answer.Usage.TotalTokens)
+
+	// It writes no text, and says where to ask.
+	assert.Equal(t, http.StatusNotImplemented, do(http.MethodPost, "/v1/chat/completions",
+		`{"model":"`+m.Name+`","messages":[{"role":"user","content":"hello"}]}`, nil))
+	// A text past the context the model was trained to is refused, never
+	// cut, whatever the Model's contextTokens asked for; and the pod goes on
+	// answering.
+	long := `{"input":"` + strings.Repeat("word ", 600) + `"}`
+	assert.Equal(t, http.StatusBadRequest, do(http.MethodPost, "/v1/embeddings", long, nil))
+	assert.Equal(t, http.StatusOK, do(http.MethodPost, "/v1/embeddings", `{"input":"still here"}`, nil))
+	assert.Equal(t, http.StatusOK, do(http.MethodGet, "/health", "", nil))
+	stop()
+
+	// Deleted: its workload and its claim go with it.
+	require.NoError(t, k8sClient.Delete(ctx, m))
+	stsKey := client.ObjectKey{Namespace: Namespace, Name: modelcontroller.WorkloadName(m.Name)}
+	pvcKey := client.ObjectKey{Namespace: Namespace, Name: modelcontroller.ClaimName(m.Name)}
+	waitFor(t, ctx, 3*time.Minute, "the deleted model's StatefulSet and claim are gone", func(ctx context.Context) (bool, error) {
+		var sts appsv1.StatefulSet
 		var p corev1.PersistentVolumeClaim
 		return apierrors.IsNotFound(k8sClient.Get(ctx, stsKey, &sts)) && apierrors.IsNotFound(k8sClient.Get(ctx, pvcKey, &p)), nil
 	})

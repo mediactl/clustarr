@@ -35,24 +35,32 @@ import (
 )
 
 // newHubStubCommand stands in for huggingface.co in the e2e rig, whose pods
-// reach nothing outside the cluster: one repository holding one GGUF file,
+// reach nothing outside the cluster: repositories of one GGUF file each,
 // answered as the hub answers the two requests a Model's engine makes of it
 // (pkg/inference/hub): the manifest that names a repository's file for a
-// quantization, and the file, with ranges. GET /_stub/requests is how many
-// of each it has answered, so a test can tell a model woken on the weights
-// it kept from one that downloaded them again.
+// quantization, and the file, with ranges. GET /_stub/requests?repo=<owner>/<name>
+// is how many of each it has answered for that repository (for all of them,
+// with no repo), so a test can tell a model woken on the weights it kept
+// from one that downloaded them again.
 func newHubStubCommand() *cobra.Command {
-	var addr, repo, file string
+	var (
+		addr  string
+		repos []string
+		files []string
+	)
 	cmd := &cobra.Command{
 		Use:   "hub-stub",
-		Short: "Serve one GGUF file as a Hugging Face repository on --addr",
+		Short: "Serve GGUF files as Hugging Face repositories on --addr",
 		RunE: func(_ *cobra.Command, _ []string) error {
 			logger := slog.New(slog.NewJSONHandler(os.Stderr, nil))
-			h, err := newHubStub(repo, file, logger)
+			if len(repos) != len(files) {
+				return fmt.Errorf("hub-stub: %d --repo and %d --file: each repository has its file", len(repos), len(files))
+			}
+			h, err := newHubStub(repos, files, logger)
 			if err != nil {
 				return err
 			}
-			logger.Info("hub-stub: listening", "addr", addr, "repo", repo, "file", file)
+			logger.Info("hub-stub: listening", "addr", addr, "repos", repos, "files", files)
 			srv := &http.Server{Addr: addr, Handler: h, ReadHeaderTimeout: 10 * time.Second}
 			if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 				return err
@@ -61,32 +69,58 @@ func newHubStubCommand() *cobra.Command {
 		},
 	}
 	cmd.Flags().StringVar(&addr, "addr", ":8080", "listen address")
-	cmd.Flags().StringVar(&repo, "repo", "clustarr/e2e-model", "the repository the file is served as, <owner>/<name>")
-	cmd.Flags().StringVar(&file, "file", "/fixtures/models/stories260K.gguf", "the GGUF file")
+	cmd.Flags().StringArrayVar(&repos, "repo", []string{"clustarr/e2e-model", "clustarr/e2e-embed"},
+		"a repository, <owner>/<name>; repeatable, each with the --file at the same place")
+	cmd.Flags().StringArrayVar(&files, "file", []string{"/fixtures/models/stories260K.gguf", "/fixtures/models/bge-micro-v2.Q4_K_M.gguf"},
+		"a repository's GGUF file; repeatable")
 	return cmd
 }
 
-// newHubStub is the stub's handler. The file is hashed once: the hub gives
-// a file's SHA-256 with its name.
-func newHubStub(repo, file string, logger *slog.Logger) (http.Handler, error) {
+// hubCounts is what the stub has answered for one repository.
+type hubCounts struct{ manifests, downloads atomic.Int64 }
+
+func newHubStub(repos, files []string, logger *slog.Logger) (http.Handler, error) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
+	counts := map[string]*hubCounts{}
+	for i, repo := range repos {
+		n := &hubCounts{}
+		counts[repo] = n
+		if err := serveRepository(mux, repo, files[i], n, logger); err != nil {
+			return nil, err
+		}
+	}
+	mux.HandleFunc("GET /_stub/requests", func(w http.ResponseWriter, r *http.Request) {
+		var manifests, downloads int64
+		for repo, n := range counts {
+			if want := r.URL.Query().Get("repo"); want == "" || want == repo {
+				manifests += n.manifests.Load()
+				downloads += n.downloads.Load()
+			}
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]int64{"manifests": manifests, "downloads": downloads})
+	})
+	return mux, nil
+}
+
+// serveRepository answers for repo with file.
+func serveRepository(mux *http.ServeMux, repo, file string, n *hubCounts, logger *slog.Logger) error {
 	f, err := os.Open(file) //nolint:gosec // a fixture's own flag
 	if err != nil {
-		return nil, fmt.Errorf("hub-stub: %w", err)
+		return fmt.Errorf("hub-stub: %w", err)
 	}
 	defer func() { _ = f.Close() }()
 	sum := sha256.New()
 	size, err := io.Copy(sum, f)
 	if err != nil {
-		return nil, fmt.Errorf("hub-stub: %w", err)
+		return fmt.Errorf("hub-stub: %w", err)
 	}
 	name := path.Base(file)
-	var manifests, downloads atomic.Int64
 
-	mux := http.NewServeMux()
-	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
 	mux.HandleFunc("GET /v2/"+repo+"/manifests/{tag}", func(w http.ResponseWriter, r *http.Request) {
-		manifests.Add(1)
-		logger.InfoContext(r.Context(), "hub-stub: manifest", "tag", r.PathValue("tag"))
+		n.manifests.Add(1)
+		logger.InfoContext(r.Context(), "hub-stub: manifest", "repo", repo, "tag", r.PathValue("tag"))
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(map[string]any{"ggufFile": map[string]any{
 			"rfilename": name, "size": size,
@@ -94,13 +128,9 @@ func newHubStub(repo, file string, logger *slog.Logger) (http.Handler, error) {
 		}})
 	})
 	mux.HandleFunc("GET /"+repo+"/resolve/main/"+name, func(w http.ResponseWriter, r *http.Request) {
-		downloads.Add(1)
-		logger.InfoContext(r.Context(), "hub-stub: file", "range", r.Header.Get("Range"))
+		n.downloads.Add(1)
+		logger.InfoContext(r.Context(), "hub-stub: file", "repo", repo, "range", r.Header.Get("Range"))
 		http.ServeFile(w, r, file)
 	})
-	mux.HandleFunc("GET /_stub/requests", func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]int64{"manifests": manifests.Load(), "downloads": downloads.Load()})
-	})
-	return mux, nil
+	return nil
 }
