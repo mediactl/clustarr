@@ -33,7 +33,8 @@ type ModelCacheApplyConfiguration struct {
 	// StorageClassName is the claim's storage class; unset is the cluster's
 	// default.
 	StorageClassName *string `json:"storageClassName,omitempty"`
-	// Size is the claim's size.
+	// Size is the claim's size. A Go client always sends a Quantity, so the
+	// model controller floors a zero one to this default.
 	Size *resource.Quantity `json:"size,omitempty"`
 }
 
