@@ -80,6 +80,7 @@ type publicOptions struct {
 	check, partial, diagnose         bool
 	experiment                       string
 	trainLike                        float64
+	people                           int
 }
 
 func parsePublic(args []string, errOut io.Writer) (publicOptions, error) {
@@ -102,7 +103,8 @@ func parsePublic(args []string, errOut io.Writer) (publicOptions, error) {
 	fs.BoolVar(&o.partial, "partial", false, "with -check, pass though some published rows were not measured (no -features, or -rows)")
 	fs.BoolVar(&o.diagnose, "diagnose", false, "add the controls that say where a hidden-row difference comes from")
 	fs.StringVar(&o.experiment, "experiment", "", "run an experiment in place of the design's rows: "+
-		"weights, like, measures, pooling, select or engine")
+		"weights, like, measures, pooling, select, engine or leads")
+	fs.IntVar(&o.people, "people", 0, "with -experiment leads, measure that many held-out people spread over all; 0 for all")
 	fs.Float64Var(&o.trainLike, "train-like", 0, "with -experiment, the lowest rating the models are trained on as a like; "+
 		"held-out people, the universe and popularity stay at 4 (0: 4)")
 	if err := fs.Parse(args); err != nil {

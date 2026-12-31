@@ -84,3 +84,17 @@ func TestRowsByHand(t *testing.T) {
 		})
 	}
 }
+
+func TestWeightIsRows(t *testing.T) {
+	people := [][]int32{{0, 1, 2}, {0, 1}, {0, 2}, {0}, {1, 2}}
+	w, err := gram.Walk(4, walk.Alpha, slices.Values(people))
+	require.NoError(t, err)
+	rows := walk.Rows(w, walk.Beta, 4, 0)
+	for i, row := range rows {
+		for _, e := range row {
+			assert.InDelta(t, e.Weight, walk.Weight(w, walk.Beta, i, int(e.Index)), 0)
+		}
+	}
+	assert.NotZero(t, walk.Weight(w, walk.Beta, 0, 1))
+	assert.Zero(t, walk.Weight(w, walk.Beta, 0, 3), "no like")
+}

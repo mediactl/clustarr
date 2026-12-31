@@ -100,6 +100,26 @@ hold, beside the 40 most-liked hidden titles (popularity). The leads are
 used only if they beat popularity on every fold; if they do not, the
 file is not written and wants stay as they are.
 
+**Measured, 2026-12-31: used.** All 10,033 held-out people, the mean of three
+disjoint tenths of the titles. The share of the later likes the first 40 hold,
+the most-liked titles first and the leads second:
+
+| history | the hidden titles alone (115) | among 1,000 real leads |
+| --- | --- | --- |
+| 3 titles | .941, .946 | .272, .301 |
+| 5 titles | .937, .953 | .255, .320 |
+| 10 titles | .926, .948 | .220, .317 |
+| 80% | .894, .956 | .177, .321 |
+
+The leads are ahead on every fold in both, at 5, 10, 20 and 40 and on
+nDCG@10. The evidence gate of two costs at most .002 among the real leads. With
+the hidden titles alone and a history of three it is behind (.907 against
+.941), the gate leaving fewer than 40 of 115 candidates; the real task has
+1,000 and is the one ruled on (call). A single tenth is behind in 3 of 60 cells
+among the real leads, all with histories of 3 or 5. The second solve took
+4.2 s on 12 cores and 8.7 s on one, 123 MiB over the ratings, and the file is
+2.3 MiB; its time under the agent's own CPU limit is not measured.
+
 **Not for series or anime**: no dataset, no leads file, wants as today.
 
 ## 2. Beside one title

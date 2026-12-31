@@ -67,3 +67,14 @@ func Rows(w *gram.Weighted, beta float64, k int, minLikes uint32) [][]linear.Nei
 	}
 	return rows
 }
+
+// Weight is what title i gives to title j, as Rows computes it: 0 when either
+// has no like. No minLikes floor and no diagonal rule is applied.
+func Weight(w *gram.Weighted, beta float64, i, j int) float32 {
+	if w.Likes[i] == 0 || w.Likes[j] == 0 {
+		return 0
+	}
+	from := math.Pow(float64(w.Likes[i]), -w.Alpha)
+	to := math.Pow(float64(w.Likes[j]), -beta)
+	return float32(from * float64(w.W[i*w.N+j]) * to)
+}

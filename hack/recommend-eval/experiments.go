@@ -48,9 +48,10 @@ const (
 	experimentPooling  = "pooling"
 	experimentSelect   = "select"
 	experimentEngine   = "engine"
+	experimentLeads    = "leads"
 )
 
-var experimentNames = []string{experimentWeights, experimentLike, experimentMeasures, experimentPooling, experimentSelect, experimentEngine}
+var experimentNames = []string{experimentWeights, experimentLike, experimentMeasures, experimentPooling, experimentSelect, experimentEngine, experimentLeads}
 
 // The numbers of -experiment measures.
 const (
@@ -593,6 +594,10 @@ func extrasOf(out io.Writer, r [3]measure.Report) {
 }
 
 func experiment(ctx context.Context, o publicOptions, in inputs, st *stages, out io.Writer) error {
+	// The leads experiment trains its own.
+	if o.experiment == experimentLeads {
+		return leadsExperiment(ctx, o, in, st, out)
+	}
 	b, err := newBench(ctx, in, st)
 	if err != nil {
 		return err
