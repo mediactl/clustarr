@@ -911,3 +911,45 @@ talos no `gpu` and `gpuLayers: 0`.
 - The recommend agent against it: its `content.embed.url` is ADR-0034's
   phase 2b, not built.
 - GPU. nomic-embed was run on CPU only.
+
+## 16. As built: holds, waking and sleeping (2026-12-31)
+
+`mode: Auto`, the default, with `spec.sleepAfter` (5 min) and
+`status.holds`, `status.lastHeld`. `pkg/inference/hold` is the caller's
+side, `app/inference/controller/holds.go` the manager's. **No caller uses
+it yet**: the recommend and import agents and the due pass are the rest of
+phase 2.
+
+**Where it differs from §5**
+
+- **A hold has an id of its own**, `hold.<model>.<id>`, not its holder's
+  name. A caller that lets go and at once takes another would otherwise find
+  its name in a `Ready` record written for the first, while the manager
+  stops the model.
+- **A hold stands from when the manager heard of it**, not from the bus's
+  stamp, so no two clocks are compared. Only one read back at the manager's
+  start is held against its stamp: the bucket keeps a dead caller's key ten
+  minutes, and it must not wake a model. No Model is reconciled before that
+  read is done.
+- **A pod that is still stopping is not ready.** Its StatefulSet counts it
+  so, and a model woken in that moment would send its caller to it.
+- **A failed model is tried again when a hold stands that its last record
+  did not name**; the pod has been kept, and only the deadline starts again.
+- `status` keeps who and why as the message of a `Held` condition, there
+  only while something holds the model.
+- `clustarr_model_awake_seconds_total` is not built: `sum_over_time` of
+  `clustarr_model_phase{phase="Ready"}` says it. `clustarr_model_wakes_total`
+  has `hold` and `mode`; `foreseen` comes with the due pass.
+
+**Not built**
+
+- `spec.wakeAhead`. It comes with the due pass that reads it: a setting that
+  does nothing is not shown.
+- §5.8's delay of a change that needs a new pod. A change of the spec, or of
+  the manager's `--model-image`, restarts a model that is held, and its
+  caller's ask fails.
+
+**Checked**: unit and envtest with the real client against the real
+controller; each rule above was taken out in turn and a test failed for it.
+The Models page and its form in a headless browser. **Not verified**: on
+kind, on talos, or over a real NATS.

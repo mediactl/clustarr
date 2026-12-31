@@ -40,7 +40,12 @@ type ModelStatusApplyConfiguration struct {
 	URL *string `json:"url,omitempty"`
 	// Node is the node the model's pod is on, while it has one.
 	Node *string `json:"node,omitempty"`
-	// Conditions: Ready, whose reason and message say why a model is not.
+	// Holds is how many callers need the model now.
+	Holds *int32 `json:"holds,omitempty"`
+	// LastHeld is when the last hold on the model ended.
+	LastHeld *v1.Time `json:"lastHeld,omitempty"`
+	// Conditions: Ready, whose reason and message say why a model is not,
+	// and Held, while something holds it, whose message says who and why.
 	Conditions []metav1.ConditionApplyConfiguration `json:"conditions,omitempty"`
 }
 
@@ -79,6 +84,22 @@ func (b *ModelStatusApplyConfiguration) WithURL(value string) *ModelStatusApplyC
 // If called multiple times, the Node field is set to the value of the last call.
 func (b *ModelStatusApplyConfiguration) WithNode(value string) *ModelStatusApplyConfiguration {
 	b.Node = &value
+	return b
+}
+
+// WithHolds sets the Holds field in the declarative configuration to the given value
+// and returns the receiver, so that objects can be built by chaining "With" function invocations.
+// If called multiple times, the Holds field is set to the value of the last call.
+func (b *ModelStatusApplyConfiguration) WithHolds(value int32) *ModelStatusApplyConfiguration {
+	b.Holds = &value
+	return b
+}
+
+// WithLastHeld sets the LastHeld field in the declarative configuration to the given value
+// and returns the receiver, so that objects can be built by chaining "With" function invocations.
+// If called multiple times, the LastHeld field is set to the value of the last call.
+func (b *ModelStatusApplyConfiguration) WithLastHeld(value v1.Time) *ModelStatusApplyConfiguration {
+	b.LastHeld = &value
 	return b
 }
 

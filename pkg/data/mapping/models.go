@@ -25,7 +25,7 @@ import (
 // Model.
 var (
 	_ = enum[clustarrv1.ModelEngine, pb.ModelEngine](clustarrv1.ModelEngineLlamaCpp)
-	_ = enum[clustarrv1.ModelMode, pb.ModelMode](clustarrv1.ModelModeAwake, clustarrv1.ModelModeAsleep)
+	_ = enum[clustarrv1.ModelMode, pb.ModelMode](clustarrv1.ModelModeAuto, clustarrv1.ModelModeAwake, clustarrv1.ModelModeAsleep)
 	_ = enum[clustarrv1.ModelPhase, pb.ModelPhase](
 		clustarrv1.ModelPhaseAsleep, clustarrv1.ModelPhaseWaking, clustarrv1.ModelPhaseReady, clustarrv1.ModelPhaseFailed)
 

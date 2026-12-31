@@ -745,13 +745,17 @@ var schemaYAML = typed.YAMLObject(`types:
     - name: mode
       type:
         namedType: com.github.mediactl.clustarr.api.clustarr.v1alpha1.ModelMode
-      default: Asleep
+      default: Auto
     - name: placement
       type:
         namedType: com.github.mediactl.clustarr.api.clustarr.v1alpha1.ModelPlacement
     - name: resources
       type:
         namedType: io.k8s.api.core.v1.ResourceRequirements
+    - name: sleepAfter
+      type:
+        namedType: io.k8s.apimachinery.pkg.apis.meta.v1.Duration
+      default: 5m
     - name: slots
       type:
         scalar: numeric
@@ -780,6 +784,12 @@ var schemaYAML = typed.YAMLObject(`types:
           elementRelationship: associative
           keys:
           - type
+    - name: holds
+      type:
+        scalar: numeric
+    - name: lastHeld
+      type:
+        namedType: io.k8s.apimachinery.pkg.apis.meta.v1.Time
     - name: node
       type:
         scalar: string

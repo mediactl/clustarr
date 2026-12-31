@@ -47,6 +47,9 @@ import (
 )
 
 const (
+	// DefaultSleepAfter is spec.sleepAfter for a Model that reached the
+	// reconciler without the CRD's default.
+	DefaultSleepAfter = 5 * time.Minute
 	// DefaultWakeDeadline is spec.wakeDeadline for a Model that reached the
 	// reconciler without the CRD's default.
 	DefaultWakeDeadline = 10 * time.Minute
@@ -64,12 +67,17 @@ type Reconciler struct {
 	Pods client.Reader
 	// States is events.BucketModels; nil publishes no state.
 	States events.KV
+	// Holds is events.BucketProgress, whose hold keys say who needs a
+	// model; nil counts none, and a model in mode Auto stays asleep.
+	Holds events.KV
 	// Namespace is the manager's own, the only one a model is served in:
 	// the chart's Service is there.
 	Namespace string
 	Runtime   Runtime
 	// Now is the clock; nil is time.Now.
 	Now func() time.Time
+
+	board board
 }
 
 func (r *Reconciler) now() time.Time {
@@ -99,10 +107,16 @@ func (r *Reconciler) Reconcile(ctx context.Context, req reconcile.Request) (ctrl
 				return ctrl.Result{}, fmt.Errorf("model: delete the state of %s: %w", req.NamespacedName, err)
 			}
 		}
+		forgetMetrics(req.Name)
 		return ctrl.Result{}, nil
 	}
 
 	now := r.now()
+	was, err := r.readState(ctx, &m)
+	if err != nil {
+		return ctrl.Result{}, err
+	}
+	dem := demandOf(&m, r.board.standing(m.Name, now), was.Holders, now)
 	var obs observed
 	src, err := ParseSource(m.Spec.Source)
 	switch {
@@ -114,29 +128,43 @@ func (r *Reconciler) Reconcile(ctx context.Context, req reconcile.Request) (ctrl
 	case err != nil:
 		obs = observed{refused: clustarrv1.ReasonModelNotReady, message: err.Error()}
 	default:
-		if obs, err = r.reconcileWorkload(ctx, &m, src); err != nil {
+		if obs, err = r.reconcileWorkload(ctx, &m, src, dem.want); err != nil {
 			log.ErrorContext(ctx, "reconcile the model's workload", "err", err)
 			return ctrl.Result{}, err
 		}
 	}
 
-	next := decide(&m, obs, now)
-	if err := r.writeStatus(ctx, &m, next); err != nil {
+	next := decide(&m, obs, dem, now)
+	if err := r.writeStatus(ctx, &m, next, dem); err != nil {
 		return ctrl.Result{}, err
 	}
-	if err := r.writeState(ctx, &m, next); err != nil {
+	observeMetrics(&m, next, dem, now)
+	if err := r.writeState(ctx, &m, next, dem, was); err != nil {
 		// The status is written; the state follows on the retry.
 		return ctrl.Result{}, err
 	}
-	switch next.phase {
-	case clustarrv1.ModelPhaseWaking:
-		return ctrl.Result{RequeueAfter: min(pollWaking, max(time.Second, next.deadline.Sub(now)))}, nil
-	case clustarrv1.ModelPhaseFailed:
-		if obs.refused == "" {
-			return ctrl.Result{RequeueAfter: pollWaking}, nil
+	after := again(next, dem, now)
+	unready := next.phase == clustarrv1.ModelPhaseWaking || next.phase == clustarrv1.ModelPhaseFailed && obs.refused == ""
+	if unready && (after == 0 || after > pollWaking) {
+		return ctrl.Result{RequeueAfter: pollWaking}, nil
+	}
+	return ctrl.Result{RequeueAfter: after}, nil
+}
+
+// again is when a Model is next looked at with nothing having woken the
+// reconciler, zero for never: when its wake is late, when the next hold on
+// it would lapse, or when it is to sleep.
+func again(next decision, dem demand, now time.Time) time.Duration {
+	var after time.Duration
+	for _, at := range []time.Time{next.deadline, dem.lapses, dem.sleeps} {
+		if at.IsZero() {
+			continue
+		}
+		if d := max(time.Second, at.Sub(now)); after == 0 || d < after {
+			after = d
 		}
 	}
-	return ctrl.Result{}, nil
+	return after
 }
 
 // observed is what one reconcile found of a model's workload.
@@ -155,13 +183,13 @@ type observed struct {
 
 // reconcileWorkload applies the Model's claim and StatefulSet and reads
 // back what runs.
-func (r *Reconciler) reconcileWorkload(ctx context.Context, m *clustarrv1.Model, src Source) (observed, error) {
+func (r *Reconciler) reconcileWorkload(ctx context.Context, m *clustarrv1.Model, src Source, want bool) (observed, error) {
 	owner, err := k8s.OwnerReferenceAC(m, r.Client.Scheme())
 	if err != nil {
 		return observed{}, fmt.Errorf("model: owner reference: %w", err)
 	}
 	obs := observed{}
-	if m.Spec.Mode == clustarrv1.ModelModeAwake {
+	if want {
 		obs.want = 1
 	}
 	if src.HF != "" {
@@ -190,6 +218,12 @@ func (r *Reconciler) reconcileWorkload(ctx context.Context, m *clustarrv1.Model,
 	default:
 		obs.node = pod.Spec.NodeName
 		obs.reason, obs.message = PodReason(&pod)
+		if pod.DeletionTimestamp != nil {
+			// Woken again before the pod of the last wake was gone: the
+			// StatefulSet still counts it ready, and it is not the one that
+			// will answer.
+			obs.ready, obs.reason, obs.message = false, clustarrv1.ReasonModelWaking, "the pod before this wake is still stopping"
+		}
 	}
 	return obs, nil
 }
@@ -247,9 +281,10 @@ type decision struct {
 }
 
 // decide is the Model's next phase from what was observed. A model that
-// passed its wake deadline is Failed until it is ready or its spec moves:
-// it never turns back to Waking by the clock alone.
-func decide(m *clustarrv1.Model, obs observed, now time.Time) decision {
+// passed its wake deadline is Failed until it is ready, its spec moves or a
+// caller that had not held it does: it never turns back to Waking by the
+// clock alone.
+func decide(m *clustarrv1.Model, obs observed, dem demand, now time.Time) decision {
 	prev := m.Status.Phase
 	since := now
 	if m.Status.Since != nil {
@@ -260,7 +295,10 @@ func decide(m *clustarrv1.Model, obs observed, now time.Time) decision {
 	case obs.refused != "":
 		d.phase, d.reason, d.message, d.node = clustarrv1.ModelPhaseFailed, obs.refused, obs.message, ""
 	case obs.want == 0:
-		d.phase, d.reason, d.message, d.node = clustarrv1.ModelPhaseAsleep, clustarrv1.ReasonModelAsleep, "the model is set to stay asleep", ""
+		d.phase, d.reason, d.message, d.node = clustarrv1.ModelPhaseAsleep, clustarrv1.ReasonModelAsleep, "nothing needs the model", ""
+		if m.Spec.Mode == clustarrv1.ModelModeAsleep {
+			d.message = "the model is set to stay asleep"
+		}
 	case obs.ready:
 		d.phase, d.reason, d.message = clustarrv1.ModelPhaseReady, clustarrv1.ReasonModelReady, "the engine answers"
 	default:
@@ -273,14 +311,14 @@ func decide(m *clustarrv1.Model, obs observed, now time.Time) decision {
 		sameSpec := ready != nil && ready.ObservedGeneration == m.Generation
 		late := fmt.Sprintf("not ready %s after it was woken: %s", limit, obs.message)
 		switch {
-		case prev == clustarrv1.ModelPhaseFailed && sameSpec:
+		case prev == clustarrv1.ModelPhaseFailed && sameSpec && !dem.newHolder:
 			d.phase, d.message = clustarrv1.ModelPhaseFailed, late
 		case prev == clustarrv1.ModelPhaseWaking && sameSpec && !now.Before(since.Add(limit)):
 			d.phase, d.message = clustarrv1.ModelPhaseFailed, late
 		case prev == clustarrv1.ModelPhaseWaking && sameSpec:
 			d.phase, d.deadline = clustarrv1.ModelPhaseWaking, since.Add(limit)
 		default:
-			// Newly wanted, or its spec moved: the deadline starts now.
+			// Newly wanted, tried again, or its spec moved: the deadline starts now.
 			d.phase, d.deadline, d.since = clustarrv1.ModelPhaseWaking, now.Add(limit), now
 			return d
 		}
@@ -294,7 +332,7 @@ func decide(m *clustarrv1.Model, obs observed, now time.Time) decision {
 }
 
 // writeStatus applies the Model's whole status when it differs.
-func (r *Reconciler) writeStatus(ctx context.Context, m *clustarrv1.Model, d decision) error {
+func (r *Reconciler) writeStatus(ctx context.Context, m *clustarrv1.Model, d decision, dem demand) error {
 	url := URL(m.Name, m.Namespace, r.Runtime.Service)
 	status := metav1.ConditionFalse
 	if d.phase == clustarrv1.ModelPhaseReady {
@@ -305,20 +343,33 @@ func (r *Reconciler) writeStatus(ctx context.Context, m *clustarrv1.Model, d dec
 		Type: clustarrv1.ConditionReady, Status: status, Reason: d.reason,
 		Message: d.message, ObservedGeneration: m.Generation,
 	})
+	if n := len(dem.holds); n > 0 {
+		changed = meta.SetStatusCondition(&conds, metav1.Condition{
+			Type: clustarrv1.ConditionModelHeld, Status: metav1.ConditionTrue, Reason: clustarrv1.ReasonModelHeld,
+			Message: heldBy(dem.holds), ObservedGeneration: m.Generation,
+		}) || changed
+	} else {
+		changed = meta.RemoveStatusCondition(&conds, clustarrv1.ConditionModelHeld) || changed
+	}
 	have := m.Status
 	if !changed && have.Phase == d.phase && have.URL == url && have.Node == d.node &&
-		have.Since != nil && have.Since.Time.Equal(d.since.Truncate(time.Second)) {
+		have.Since != nil && have.Since.Time.Equal(d.since.Truncate(time.Second)) &&
+		int(have.Holds) == len(dem.holds) && sameSecond(have.LastHeld, dem.lastHeld) {
 		return nil
 	}
 	st := clustarrac.ModelStatus().
 		WithPhase(d.phase).
 		WithSince(metav1.NewTime(d.since)).
-		WithURL(url)
+		WithURL(url).
+		WithHolds(int32(len(dem.holds)))
+	if dem.lastHeld != nil {
+		st.WithLastHeld(*dem.lastHeld)
+	}
 	if d.node != "" {
 		st.WithNode(d.node)
 	}
 	for _, c := range conds {
-		if c.Type == clustarrv1.ConditionReady {
+		if c.Type == clustarrv1.ConditionReady || c.Type == clustarrv1.ConditionModelHeld {
 			st.WithConditions(k8s.ConditionAC(c))
 		}
 	}
@@ -328,9 +379,40 @@ func (r *Reconciler) writeStatus(ctx context.Context, m *clustarrv1.Model, d dec
 	return nil
 }
 
+// sameSecond reports whether a and b are one time as a status keeps it.
+func sameSecond(a, b *metav1.Time) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return a.Truncate(time.Second).Equal(b.Truncate(time.Second))
+}
+
+// readState is the Model's state as the bucket holds it, zero for none.
+func (r *Reconciler) readState(ctx context.Context, m *clustarrv1.Model) (inference.State, error) {
+	var have inference.State
+	if r.States == nil {
+		return have, nil
+	}
+	e, err := r.States.Get(ctx, inference.StateKey(m.Namespace, m.Name))
+	switch {
+	case errors.Is(err, events.ErrKeyNotFound):
+	case err != nil:
+		return have, fmt.Errorf("model: read the state of %s: %w", m.Name, err)
+	default:
+		// One that cannot be read is written again.
+		var st inference.State
+		if json.Unmarshal(e.Value, &st) == nil {
+			have = st
+		}
+	}
+	return have, nil
+}
+
 // writeState publishes the Model's state for agents, when it differs from
-// what the bucket holds.
-func (r *Reconciler) writeState(ctx context.Context, m *clustarrv1.Model, d decision) error {
+// have, what the bucket held when the reconcile began. It names the holds
+// that were counted, so a caller that finds its own there knows the state
+// was decided with it.
+func (r *Reconciler) writeState(ctx context.Context, m *clustarrv1.Model, d decision, dem demand, have inference.State) error {
 	if r.States == nil {
 		return nil
 	}
@@ -339,37 +421,34 @@ func (r *Reconciler) writeState(ctx context.Context, m *clustarrv1.Model, d deci
 		Phase: string(d.phase), URL: URL(m.Name, m.Namespace, r.Runtime.Service),
 		ContextTokens: m.Spec.ContextTokens, Since: d.since.UTC().Truncate(time.Second),
 	}
+	for _, h := range dem.holds {
+		want.Holders = append(want.Holders, h.ID)
+	}
 	if d.phase != clustarrv1.ModelPhaseReady {
 		want.Reason = d.message
 	}
-	key := inference.StateKey(m.Namespace, m.Name)
-	e, err := r.States.Get(ctx, key)
-	switch {
-	case errors.Is(err, events.ErrKeyNotFound):
-	case err != nil:
-		return fmt.Errorf("model: read the state of %s: %w", m.Name, err)
-	default:
-		var have inference.State
-		if json.Unmarshal(e.Value, &have) == nil && have.Equal(want) {
-			return nil
-		}
+	if have.Equal(want) {
+		return nil
 	}
 	b, err := json.Marshal(want)
 	if err != nil {
 		return fmt.Errorf("model: encode the state of %s: %w", m.Name, err)
 	}
-	if _, err := r.States.Put(ctx, key, b); err != nil {
+	if _, err := r.States.Put(ctx, inference.StateKey(m.Namespace, m.Name), b); err != nil {
 		return fmt.Errorf("model: write the state of %s: %w", m.Name, err)
 	}
 	return nil
 }
 
-// SetupWithManager registers the reconciler: a Model's spec and its
-// StatefulSet's status wake it.
+// SetupWithManager registers the reconciler: a Model's spec, its
+// StatefulSet's status and a hold taken or let go wake it.
 func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
-	return ctrl.NewControllerManagedBy(mgr).
+	b := ctrl.NewControllerManagedBy(mgr).
 		Named("model").
 		For(&clustarrv1.Model{}, builder.WithPredicates(k8s.GenerationChanged())).
-		Owns(&appsv1.StatefulSet{}).
-		Complete(r)
+		Owns(&appsv1.StatefulSet{})
+	if r.Holds != nil {
+		b = b.WatchesRawSource(r.holdsSource())
+	}
+	return b.Complete(r)
 }

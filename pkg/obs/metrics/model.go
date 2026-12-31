@@ -46,4 +46,32 @@ var (
 		[]float64{0.05, 0.25, 1, 2.5, 5, 10, 30, 60, 120, 300, 600},
 		"phase",
 	)
+
+	// ModelPhase is 1 for the phase a Model is in and 0 for the others. The
+	// manager's model controller sets it and the three below.
+	ModelPhase = newGaugeVec(
+		"clustarr_model_phase",
+		"1 for the phase a served model is in, 0 for the others.",
+		"model", "phase",
+	)
+	// ModelHolds is how many callers need a Model now.
+	ModelHolds = newGaugeVec(
+		"clustarr_model_holds",
+		"Callers that need a served model now.",
+		"model",
+	)
+	// ModelWakesTotal counts wakes of a Model that was asleep, by what woke
+	// it: hold (a caller needed it) or mode (it was set to stay awake).
+	ModelWakesTotal = newCounterVec(
+		"clustarr_model_wakes_total",
+		"Times a served model was woken, by what woke it.",
+		"model", "reason",
+	)
+	// ModelWakeSeconds is how long a Model took from Waking to Ready.
+	ModelWakeSeconds = newHistogramVec(
+		"clustarr_model_wake_seconds",
+		"Seconds a served model took to become ready once woken.",
+		[]float64{5, 10, 20, 30, 45, 60, 90, 120, 180, 300, 600, 1800},
+		"model",
+	)
 )

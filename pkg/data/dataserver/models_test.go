@@ -51,6 +51,7 @@ func TestAModelIsItsSettingsAndItsState(t *testing.T) {
 		Cache:        &pb.ModelCache{Size: "50Gi"},
 		Mode:         pb.ModelMode_MODEL_MODE_ASLEEP,
 		WakeDeadline: durationpb.New(5 * time.Minute),
+		SleepAfter:   durationpb.New(15 * time.Minute),
 	}})
 	require.NoError(t, err)
 
@@ -70,9 +71,11 @@ func TestAModelIsItsSettingsAndItsState(t *testing.T) {
 	assert.Equal(t, "50Gi", m.Spec.Cache.Size.String())
 	assert.Equal(t, clustarrv1.ModelModeAsleep, m.Spec.Mode)
 	assert.Equal(t, 5*time.Minute, m.Spec.WakeDeadline.Duration)
+	assert.Equal(t, 15*time.Minute, m.Spec.SleepAfter.Duration)
 
 	m.Status = clustarrv1.ModelStatus{
 		Phase: clustarrv1.ModelPhaseWaking, Node: "talos-t4", URL: "http://oss.clustarr-models",
+		Holds: 2, LastHeld: &metav1.Time{Time: time.Unix(1800000000, 0)},
 		Conditions: []metav1.Condition{{
 			Type: "Ready", Status: metav1.ConditionFalse, Reason: clustarrv1.ReasonModelUnschedulable,
 			Message: "0/3 nodes are available", LastTransitionTime: metav1.Now(),
@@ -81,13 +84,13 @@ func TestAModelIsItsSettingsAndItsState(t *testing.T) {
 	require.NoError(t, r.api.Update(ctx, &m))
 
 	_, err = r.c.Models.UpdateModel(ctx, &pb.UpdateModelRequest{
-		Model: &pb.Model{Id: "oss", Mode: pb.ModelMode_MODEL_MODE_AWAKE}, UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"mode"}},
+		Model: &pb.Model{Id: "oss", Mode: pb.ModelMode_MODEL_MODE_AUTO}, UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"mode"}},
 	})
 	require.NoError(t, err)
 
 	got, err := r.c.Models.GetModel(ctx, &pb.GetModelRequest{Id: "oss"})
 	require.NoError(t, err)
-	assert.Equal(t, pb.ModelMode_MODEL_MODE_AWAKE, got.GetMode())
+	assert.Equal(t, pb.ModelMode_MODEL_MODE_AUTO, got.GetMode())
 	assert.Equal(t, "hf://owner/repo:Q4", got.GetSource(), "a masked update keeps the rest")
 	assert.Equal(t, "50Gi", got.GetCache().GetSize())
 	require.NotNil(t, got.GpuLayers)
@@ -96,6 +99,8 @@ func TestAModelIsItsSettingsAndItsState(t *testing.T) {
 	assert.Equal(t, "Off", got.GetLazyLoad())
 	assert.Equal(t, pb.ModelPhase_MODEL_PHASE_WAKING, got.GetState().GetPhase())
 	assert.Equal(t, "talos-t4", got.GetState().GetNode())
+	assert.Equal(t, int32(2), got.GetState().GetHolds())
+	assert.Equal(t, int64(1800000000), got.GetState().GetLastHeld().GetSeconds())
 	require.Len(t, got.GetState().GetConditions(), 1)
 	assert.Equal(t, "0/3 nodes are available", got.GetState().GetConditions()[0].GetMessage())
 }

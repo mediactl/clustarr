@@ -93,6 +93,7 @@ const (
 	ModelMode_MODEL_MODE_UNSPECIFIED ModelMode = 0
 	ModelMode_MODEL_MODE_AWAKE       ModelMode = 1
 	ModelMode_MODEL_MODE_ASLEEP      ModelMode = 2
+	ModelMode_MODEL_MODE_AUTO        ModelMode = 3
 )
 
 // Enum value maps for ModelMode.
@@ -101,11 +102,13 @@ var (
 		0: "MODEL_MODE_UNSPECIFIED",
 		1: "MODEL_MODE_AWAKE",
 		2: "MODEL_MODE_ASLEEP",
+		3: "MODEL_MODE_AUTO",
 	}
 	ModelMode_value = map[string]int32{
 		"MODEL_MODE_UNSPECIFIED": 0,
 		"MODEL_MODE_AWAKE":       1,
 		"MODEL_MODE_ASLEEP":      2,
+		"MODEL_MODE_AUTO":        3,
 	}
 )
 
@@ -439,6 +442,8 @@ type Model struct {
 	CpuTensors []string `protobuf:"bytes,17,rep,name=cpu_tensors,json=cpuTensors,proto3" json:"cpu_tensors,omitempty"`
 	// lazy_load is "Off", "Auto" or "On"; empty is the engine's default.
 	LazyLoad string `protobuf:"bytes,18,opt,name=lazy_load,json=lazyLoad,proto3" json:"lazy_load,omitempty"`
+	// sleep_after is how long an Auto model stays up once nothing needs it.
+	SleepAfter *durationpb.Duration `protobuf:"bytes,19,opt,name=sleep_after,json=sleepAfter,proto3" json:"sleep_after,omitempty"`
 	// state is output only.
 	State         *ModelState            `protobuf:"bytes,40,opt,name=state,proto3" json:"state,omitempty"`
 	CreatedAt     *timestamppb.Timestamp `protobuf:"bytes,50,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
@@ -596,6 +601,13 @@ func (x *Model) GetLazyLoad() string {
 	return ""
 }
 
+func (x *Model) GetSleepAfter() *durationpb.Duration {
+	if x != nil {
+		return x.SleepAfter
+	}
+	return nil
+}
+
 func (x *Model) GetState() *ModelState {
 	if x != nil {
 		return x.State
@@ -626,8 +638,13 @@ type ModelState struct {
 	// url is where a caller inside the cluster asks the model while ready.
 	Url string `protobuf:"bytes,3,opt,name=url,proto3" json:"url,omitempty"`
 	// node is the node the model's pod is on, while it has one.
-	Node          string       `protobuf:"bytes,4,opt,name=node,proto3" json:"node,omitempty"`
-	Conditions    []*Condition `protobuf:"bytes,5,rep,name=conditions,proto3" json:"conditions,omitempty"`
+	Node       string       `protobuf:"bytes,4,opt,name=node,proto3" json:"node,omitempty"`
+	Conditions []*Condition `protobuf:"bytes,5,rep,name=conditions,proto3" json:"conditions,omitempty"`
+	// holds is how many callers need the model now; the Held condition says
+	// who and why.
+	Holds int32 `protobuf:"varint,6,opt,name=holds,proto3" json:"holds,omitempty"`
+	// last_held is when the last hold on the model ended.
+	LastHeld      *timestamppb.Timestamp `protobuf:"bytes,7,opt,name=last_held,json=lastHeld,proto3" json:"last_held,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -693,6 +710,20 @@ func (x *ModelState) GetNode() string {
 func (x *ModelState) GetConditions() []*Condition {
 	if x != nil {
 		return x.Conditions
+	}
+	return nil
+}
+
+func (x *ModelState) GetHolds() int32 {
+	if x != nil {
+		return x.Holds
+	}
+	return 0
+}
+
+func (x *ModelState) GetLastHeld() *timestamppb.Timestamp {
+	if x != nil {
+		return x.LastHeld
 	}
 	return nil
 }
@@ -1068,7 +1099,7 @@ const file_clustarr_v1_models_proto_rawDesc = "" +
 	"ModelCache\x121\n" +
 	"\x12storage_class_name\x18\x01 \x01(\tH\x00R\x10storageClassName\x88\x01\x01\x12\x12\n" +
 	"\x04size\x18\x02 \x01(\tR\x04sizeB\x15\n" +
-	"\x13_storage_class_name\"\xdc\x06\n" +
+	"\x13_storage_class_name\"\x98\a\n" +
 	"\x05Model\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x16\n" +
 	"\x06source\x18\x02 \x01(\tR\x06source\x12@\n" +
@@ -1089,12 +1120,14 @@ const file_clustarr_v1_models_proto_rawDesc = "" +
 	"\x11cpu_expert_layers\x18\x10 \x01(\x05R\x0fcpuExpertLayers\x12\x1f\n" +
 	"\vcpu_tensors\x18\x11 \x03(\tR\n" +
 	"cpuTensors\x12\x1b\n" +
-	"\tlazy_load\x18\x12 \x01(\tR\blazyLoad\x12-\n" +
+	"\tlazy_load\x18\x12 \x01(\tR\blazyLoad\x12:\n" +
+	"\vsleep_after\x18\x13 \x01(\v2\x19.google.protobuf.DurationR\n" +
+	"sleepAfter\x12-\n" +
 	"\x05state\x18( \x01(\v2\x17.clustarr.v1.ModelStateR\x05state\x129\n" +
 	"\n" +
 	"created_at\x182 \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\x12\x18\n" +
 	"\aversion\x183 \x01(\tR\aversionB\r\n" +
-	"\v_gpu_layersJ\x04\b\x06\x10\aR\x04args\"\xcb\x01\n" +
+	"\v_gpu_layersJ\x04\b\x06\x10\aR\x04args\"\x9a\x02\n" +
 	"\n" +
 	"ModelState\x12-\n" +
 	"\x05phase\x18\x01 \x01(\x0e2\x17.clustarr.v1.ModelPhaseR\x05phase\x120\n" +
@@ -1103,7 +1136,9 @@ const file_clustarr_v1_models_proto_rawDesc = "" +
 	"\x04node\x18\x04 \x01(\tR\x04node\x126\n" +
 	"\n" +
 	"conditions\x18\x05 \x03(\v2\x16.clustarr.v1.ConditionR\n" +
-	"conditions\"!\n" +
+	"conditions\x12\x14\n" +
+	"\x05holds\x18\x06 \x01(\x05R\x05holds\x127\n" +
+	"\tlast_held\x18\a \x01(\v2\x1a.google.protobuf.TimestampR\blastHeld\"!\n" +
 	"\x0fGetModelRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\"O\n" +
 	"\x11ListModelsRequest\x12\x1b\n" +
@@ -1126,11 +1161,12 @@ const file_clustarr_v1_models_proto_rawDesc = "" +
 	"\x13DeleteModelResponse*G\n" +
 	"\vModelEngine\x12\x1c\n" +
 	"\x18MODEL_ENGINE_UNSPECIFIED\x10\x00\x12\x1a\n" +
-	"\x16MODEL_ENGINE_LLAMA_CPP\x10\x01*T\n" +
+	"\x16MODEL_ENGINE_LLAMA_CPP\x10\x01*i\n" +
 	"\tModelMode\x12\x1a\n" +
 	"\x16MODEL_MODE_UNSPECIFIED\x10\x00\x12\x14\n" +
 	"\x10MODEL_MODE_AWAKE\x10\x01\x12\x15\n" +
-	"\x11MODEL_MODE_ASLEEP\x10\x02*\x88\x01\n" +
+	"\x11MODEL_MODE_ASLEEP\x10\x02\x12\x13\n" +
+	"\x0fMODEL_MODE_AUTO\x10\x03*\x88\x01\n" +
 	"\n" +
 	"ModelPhase\x12\x1b\n" +
 	"\x17MODEL_PHASE_UNSPECIFIED\x10\x00\x12\x16\n" +
@@ -1196,30 +1232,32 @@ var file_clustarr_v1_models_proto_depIdxs = []int32{
 	6,  // 7: clustarr.v1.Model.cache:type_name -> clustarr.v1.ModelCache
 	1,  // 8: clustarr.v1.Model.mode:type_name -> clustarr.v1.ModelMode
 	19, // 9: clustarr.v1.Model.wake_deadline:type_name -> google.protobuf.Duration
-	8,  // 10: clustarr.v1.Model.state:type_name -> clustarr.v1.ModelState
-	20, // 11: clustarr.v1.Model.created_at:type_name -> google.protobuf.Timestamp
-	2,  // 12: clustarr.v1.ModelState.phase:type_name -> clustarr.v1.ModelPhase
-	20, // 13: clustarr.v1.ModelState.since:type_name -> google.protobuf.Timestamp
-	21, // 14: clustarr.v1.ModelState.conditions:type_name -> clustarr.v1.Condition
-	7,  // 15: clustarr.v1.ListModelsResponse.models:type_name -> clustarr.v1.Model
-	7,  // 16: clustarr.v1.CreateModelRequest.model:type_name -> clustarr.v1.Model
-	7,  // 17: clustarr.v1.UpdateModelRequest.model:type_name -> clustarr.v1.Model
-	22, // 18: clustarr.v1.UpdateModelRequest.update_mask:type_name -> google.protobuf.FieldMask
-	9,  // 19: clustarr.v1.ModelService.GetModel:input_type -> clustarr.v1.GetModelRequest
-	10, // 20: clustarr.v1.ModelService.ListModels:input_type -> clustarr.v1.ListModelsRequest
-	12, // 21: clustarr.v1.ModelService.CreateModel:input_type -> clustarr.v1.CreateModelRequest
-	13, // 22: clustarr.v1.ModelService.UpdateModel:input_type -> clustarr.v1.UpdateModelRequest
-	14, // 23: clustarr.v1.ModelService.DeleteModel:input_type -> clustarr.v1.DeleteModelRequest
-	7,  // 24: clustarr.v1.ModelService.GetModel:output_type -> clustarr.v1.Model
-	11, // 25: clustarr.v1.ModelService.ListModels:output_type -> clustarr.v1.ListModelsResponse
-	7,  // 26: clustarr.v1.ModelService.CreateModel:output_type -> clustarr.v1.Model
-	7,  // 27: clustarr.v1.ModelService.UpdateModel:output_type -> clustarr.v1.Model
-	15, // 28: clustarr.v1.ModelService.DeleteModel:output_type -> clustarr.v1.DeleteModelResponse
-	24, // [24:29] is the sub-list for method output_type
-	19, // [19:24] is the sub-list for method input_type
-	19, // [19:19] is the sub-list for extension type_name
-	19, // [19:19] is the sub-list for extension extendee
-	0,  // [0:19] is the sub-list for field type_name
+	19, // 10: clustarr.v1.Model.sleep_after:type_name -> google.protobuf.Duration
+	8,  // 11: clustarr.v1.Model.state:type_name -> clustarr.v1.ModelState
+	20, // 12: clustarr.v1.Model.created_at:type_name -> google.protobuf.Timestamp
+	2,  // 13: clustarr.v1.ModelState.phase:type_name -> clustarr.v1.ModelPhase
+	20, // 14: clustarr.v1.ModelState.since:type_name -> google.protobuf.Timestamp
+	21, // 15: clustarr.v1.ModelState.conditions:type_name -> clustarr.v1.Condition
+	20, // 16: clustarr.v1.ModelState.last_held:type_name -> google.protobuf.Timestamp
+	7,  // 17: clustarr.v1.ListModelsResponse.models:type_name -> clustarr.v1.Model
+	7,  // 18: clustarr.v1.CreateModelRequest.model:type_name -> clustarr.v1.Model
+	7,  // 19: clustarr.v1.UpdateModelRequest.model:type_name -> clustarr.v1.Model
+	22, // 20: clustarr.v1.UpdateModelRequest.update_mask:type_name -> google.protobuf.FieldMask
+	9,  // 21: clustarr.v1.ModelService.GetModel:input_type -> clustarr.v1.GetModelRequest
+	10, // 22: clustarr.v1.ModelService.ListModels:input_type -> clustarr.v1.ListModelsRequest
+	12, // 23: clustarr.v1.ModelService.CreateModel:input_type -> clustarr.v1.CreateModelRequest
+	13, // 24: clustarr.v1.ModelService.UpdateModel:input_type -> clustarr.v1.UpdateModelRequest
+	14, // 25: clustarr.v1.ModelService.DeleteModel:input_type -> clustarr.v1.DeleteModelRequest
+	7,  // 26: clustarr.v1.ModelService.GetModel:output_type -> clustarr.v1.Model
+	11, // 27: clustarr.v1.ModelService.ListModels:output_type -> clustarr.v1.ListModelsResponse
+	7,  // 28: clustarr.v1.ModelService.CreateModel:output_type -> clustarr.v1.Model
+	7,  // 29: clustarr.v1.ModelService.UpdateModel:output_type -> clustarr.v1.Model
+	15, // 30: clustarr.v1.ModelService.DeleteModel:output_type -> clustarr.v1.DeleteModelResponse
+	26, // [26:31] is the sub-list for method output_type
+	21, // [21:26] is the sub-list for method input_type
+	21, // [21:21] is the sub-list for extension type_name
+	21, // [21:21] is the sub-list for extension extendee
+	0,  // [0:21] is the sub-list for field type_name
 }
 
 func init() { file_clustarr_v1_models_proto_init() }

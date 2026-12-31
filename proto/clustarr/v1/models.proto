@@ -47,6 +47,7 @@ enum ModelMode {
   MODEL_MODE_UNSPECIFIED = 0;
   MODEL_MODE_AWAKE = 1;
   MODEL_MODE_ASLEEP = 2;
+  MODEL_MODE_AUTO = 3;
 }
 
 // ModelPhase is what a model's pod is doing.
@@ -118,6 +119,8 @@ message Model {
   repeated string cpu_tensors = 17;
   // lazy_load is "Off", "Auto" or "On"; empty is the engine's default.
   string lazy_load = 18;
+  // sleep_after is how long an Auto model stays up once nothing needs it.
+  google.protobuf.Duration sleep_after = 19;
 
   // state is output only.
   ModelState state = 40;
@@ -135,6 +138,11 @@ message ModelState {
   // node is the node the model's pod is on, while it has one.
   string node = 4;
   repeated Condition conditions = 5;
+  // holds is how many callers need the model now; the Held condition says
+  // who and why.
+  int32 holds = 6;
+  // last_held is when the last hold on the model ended.
+  google.protobuf.Timestamp last_held = 7;
 }
 
 message GetModelRequest {

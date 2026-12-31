@@ -23,6 +23,9 @@ spec:
     - jsonPath: .status.phase
       name: Phase
       type: string
+    - jsonPath: .status.holds
+      name: Holds
+      type: integer
     - jsonPath: .status.node
       name: Node
       type: string
@@ -164,11 +167,13 @@ spec:
                 - "On"
                 type: string
               mode:
-                default: Asleep
+                default: Auto
                 description: |-
-                  Mode is when the model is awake: Awake keeps its pod up, Asleep keeps
-                  it with none.
+                  Mode is when the model is awake: Auto wakes it when something needs it
+                  and puts it to sleep after sleepAfter, Awake keeps its pod up, Asleep
+                  keeps it with none.
                 enum:
+                - Auto
                 - Awake
                 - Asleep
                 type: string
@@ -290,6 +295,12 @@ spec:
                       More info: https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/
                     type: object
                 type: object
+              sleepAfter:
+                default: 5m
+                description: |-
+                  SleepAfter is how long a model in mode Auto stays up once nothing
+                  needs it. Zero puts it to sleep at once.
+                type: string
               slots:
                 default: 1
                 description: |-
@@ -345,8 +356,9 @@ spec:
               model controller alone (field manager clustarr-model).
             properties:
               conditions:
-                description: 'Conditions: Ready, whose reason and message say why
-                  a model is not.'
+                description: |-
+                  Conditions: Ready, whose reason and message say why a model is not,
+                  and Held, while something holds it, whose message says who and why.
                 items:
                   description: Condition contains details for one aspect of the current
                     state of this API Resource.
@@ -406,6 +418,14 @@ spec:
                 x-kubernetes-list-map-keys:
                 - type
                 x-kubernetes-list-type: map
+              holds:
+                description: Holds is how many callers need the model now.
+                format: int32
+                type: integer
+              lastHeld:
+                description: LastHeld is when the last hold on the model ended.
+                format: date-time
+                type: string
               node:
                 description: Node is the node the model's pod is on, while it has
                   one.

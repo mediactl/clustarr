@@ -75,9 +75,13 @@ type ModelSpecApplyConfiguration struct {
 	// Cache is the claim an hf:// source is downloaded to. A pvc:// source
 	// has none.
 	Cache *ModelCacheApplyConfiguration `json:"cache,omitempty"`
-	// Mode is when the model is awake: Awake keeps its pod up, Asleep keeps
-	// it with none.
+	// Mode is when the model is awake: Auto wakes it when something needs it
+	// and puts it to sleep after sleepAfter, Awake keeps its pod up, Asleep
+	// keeps it with none.
 	Mode *clustarrv1alpha1.ModelMode `json:"mode,omitempty"`
+	// SleepAfter is how long a model in mode Auto stays up once nothing
+	// needs it. Zero puts it to sleep at once.
+	SleepAfter *metav1.Duration `json:"sleepAfter,omitempty"`
 	// WakeDeadline is how long a wake may take before the model is Failed.
 	// A first start downloads the weights, and may pass it: the pod is
 	// kept and the model is Ready when the download is done.
@@ -209,6 +213,14 @@ func (b *ModelSpecApplyConfiguration) WithCache(value *ModelCacheApplyConfigurat
 // If called multiple times, the Mode field is set to the value of the last call.
 func (b *ModelSpecApplyConfiguration) WithMode(value clustarrv1alpha1.ModelMode) *ModelSpecApplyConfiguration {
 	b.Mode = &value
+	return b
+}
+
+// WithSleepAfter sets the SleepAfter field in the declarative configuration to the given value
+// and returns the receiver, so that objects can be built by chaining "With" function invocations.
+// If called multiple times, the SleepAfter field is set to the value of the last call.
+func (b *ModelSpecApplyConfiguration) WithSleepAfter(value metav1.Duration) *ModelSpecApplyConfiguration {
+	b.SleepAfter = &value
 	return b
 }
 

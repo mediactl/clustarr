@@ -425,6 +425,10 @@ func TestDecide(t *testing.T) {
 		}
 		return m
 	}
+	asleep := func(m *clustarrv1.Model) *clustarrv1.Model {
+		m.Spec.Mode = clustarrv1.ModelModeAsleep
+		return m
+	}
 	notReady := observed{want: 1, node: "gpu-1", reason: clustarrv1.ReasonModelUnschedulable, message: "Insufficient nvidia.com/gpu"}
 
 	for _, tc := range []struct {
@@ -437,10 +441,23 @@ func TestDecide(t *testing.T) {
 		deadline  time.Time
 		message   string
 		wantsNode string
+		dem       demand
 	}{
 		{
 			name: "asleep when none is wanted", m: was("", 0), obs: observed{}, now: at(0),
+			phase: clustarrv1.ModelPhaseAsleep, since: at(0), message: "nothing needs the model",
+		},
+		{
+			name: "asleep because it is set to be", m: asleep(was("", 0)), obs: observed{}, now: at(0),
 			phase: clustarrv1.ModelPhaseAsleep, since: at(0), message: "the model is set to stay asleep",
+		},
+		{
+			name: "a failed model a new caller holds is tried again", m: was(clustarrv1.ModelPhaseFailed, 1), obs: notReady, dem: demand{newHolder: true}, now: at(time.Hour),
+			phase: clustarrv1.ModelPhaseWaking, since: at(time.Hour), deadline: at(time.Hour + 10*time.Minute), message: "Insufficient nvidia.com/gpu", wantsNode: "gpu-1",
+		},
+		{
+			name: "a waking model a second caller holds keeps its deadline", m: was(clustarrv1.ModelPhaseWaking, 1), obs: notReady, dem: demand{newHolder: true}, now: at(9 * time.Minute),
+			phase: clustarrv1.ModelPhaseWaking, since: at(0), deadline: at(10 * time.Minute), message: "Insufficient nvidia.com/gpu", wantsNode: "gpu-1",
 		},
 		{
 			name: "a new model that is wanted is waking, with its deadline from now", m: was("", 0), obs: notReady, now: at(0),
@@ -484,7 +501,7 @@ func TestDecide(t *testing.T) {
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			d := decide(tc.m, tc.obs, tc.now)
+			d := decide(tc.m, tc.obs, tc.dem, tc.now)
 			assert.Equal(t, tc.phase, d.phase)
 			assert.True(t, tc.since.Equal(d.since), "since %s, want %s", d.since, tc.since)
 			assert.True(t, tc.deadline.Equal(d.deadline), "deadline %s, want %s", d.deadline, tc.deadline)

@@ -50,15 +50,18 @@ const (
 
 // ModelMode is when a Model is awake.
 //
-// +kubebuilder:validation:Enum=Awake;Asleep
+// +kubebuilder:validation:Enum=Auto;Awake;Asleep
 type ModelMode string
 
-// A Model's modes (model host design §5.4). Auto, which follows the holds,
-// joins them with the holds.
+// A Model's modes (model host design §5.4).
 const (
-	// ModelModeAwake keeps the model's pod up.
+	// ModelModeAuto wakes the model when something holds it and puts it to
+	// sleep once nothing has for spec.sleepAfter.
+	ModelModeAuto ModelMode = "Auto"
+	// ModelModeAwake keeps the model's pod up whatever the holds.
 	ModelModeAwake ModelMode = "Awake"
-	// ModelModeAsleep keeps the model with no pod.
+	// ModelModeAsleep keeps the model with no pod, and a hold on it is
+	// answered with that.
 	ModelModeAsleep ModelMode = "Asleep"
 )
 
@@ -79,6 +82,13 @@ const (
 	// spec.wakeDeadline; the Ready condition says why. Its pod is kept, and
 	// the model is Ready when the pod is.
 	ModelPhaseFailed ModelPhase = "Failed"
+)
+
+// ConditionModelHeld is on a Model while something holds it; its message
+// says who and why. It is absent otherwise.
+const (
+	ConditionModelHeld = "Held"
+	ReasonModelHeld    = "Held"
 )
 
 // Reasons of a Model's Ready condition. ReasonModelUnschedulable and the
@@ -250,11 +260,18 @@ type ModelSpec struct {
 	// +optional
 	Cache *ModelCache `json:"cache,omitempty"`
 
-	// Mode is when the model is awake: Awake keeps its pod up, Asleep keeps
-	// it with none.
+	// Mode is when the model is awake: Auto wakes it when something needs it
+	// and puts it to sleep after sleepAfter, Awake keeps its pod up, Asleep
+	// keeps it with none.
 	// +optional
-	// +kubebuilder:default=Asleep
+	// +kubebuilder:default=Auto
 	Mode ModelMode `json:"mode,omitempty"`
+
+	// SleepAfter is how long a model in mode Auto stays up once nothing
+	// needs it. Zero puts it to sleep at once.
+	// +optional
+	// +kubebuilder:default="5m"
+	SleepAfter *metav1.Duration `json:"sleepAfter,omitempty"`
 
 	// WakeDeadline is how long a wake may take before the model is Failed.
 	// A first start downloads the weights, and may pass it: the pod is
@@ -286,7 +303,16 @@ type ModelStatus struct {
 	// +kubebuilder:validation:MaxLength=253
 	Node string `json:"node,omitempty"`
 
-	// Conditions: Ready, whose reason and message say why a model is not.
+	// Holds is how many callers need the model now.
+	// +optional
+	Holds int32 `json:"holds,omitempty"`
+
+	// LastHeld is when the last hold on the model ended.
+	// +optional
+	LastHeld *metav1.Time `json:"lastHeld,omitempty"`
+
+	// Conditions: Ready, whose reason and message say why a model is not,
+	// and Held, while something holds it, whose message says who and why.
 	// +optional
 	// +listType=map
 	// +listMapKey=type
@@ -304,6 +330,7 @@ type ModelStatus struct {
 // +kubebuilder:validation:XValidation:rule="size(self.metadata.name) <= 50",message="a Model's name is at most 50 characters: its pod is named after it"
 // +kubebuilder:printcolumn:name="Mode",type="string",JSONPath=".spec.mode"
 // +kubebuilder:printcolumn:name="Phase",type="string",JSONPath=".status.phase"
+// +kubebuilder:printcolumn:name="Holds",type="integer",JSONPath=".status.holds"
 // +kubebuilder:printcolumn:name="Node",type="string",JSONPath=".status.node"
 // +kubebuilder:printcolumn:name="Since",type="date",JSONPath=".status.since"
 // +kubebuilder:printcolumn:name="Source",type="string",JSONPath=".spec.source",priority=1

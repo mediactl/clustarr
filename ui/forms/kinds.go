@@ -669,7 +669,7 @@ var kinds = []Kind{
 		Title:      "Models", Singular: "model",
 		Help: "A language model served inside the cluster.",
 		Groups: []Group{
-			{Title: "Model", Footer: "Mode is how a model is woken and put to sleep by hand.", Paths: []string{"source", "contextTokens", "slots", "mode", "wakeDeadline"}},
+			{Title: "Model", Footer: "In mode Auto the model wakes when something needs it. Awake and Asleep set it by hand.", Paths: []string{"source", "contextTokens", "slots", "mode", "sleepAfter", "wakeDeadline"}},
 			{Title: "Engine", Footer: "Leave blank what the engine can decide.", Paths: []string{"threads", "gpuLayers", "cpuExpertLayers", "cpuTensors", "lazyLoad"}, Advanced: true},
 			{Title: "Gated repository", Help: "Only an hf:// source that needs a token.", Paths: []string{"sourceSecretRef"}, Advanced: true},
 			{Title: "Resources", Footer: "The memory limit covers the weights as well as the process.", Paths: []string{"resources.limits", "resources.requests"}},
@@ -681,7 +681,7 @@ var kinds = []Kind{
 		Hidden: []string{"engine"},
 		Labels: map[string]string{
 			"source": "Source", "contextTokens": "Context tokens", "mode": "Mode",
-			"wakeDeadline": "Wake deadline", "sourceSecretRef": "Token Secret",
+			"sleepAfter": "Sleep after", "wakeDeadline": "Wake deadline", "sourceSecretRef": "Token Secret",
 			"resources.limits": "Limits", "resources.requests": "Requests",
 			"gpu.count": "GPUs", "gpu.runtimeClassName": "GPU runtime class",
 			"placement.nodeSelector": "Node selector", "placement.tolerations": "Tolerations",

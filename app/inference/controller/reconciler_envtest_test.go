@@ -47,6 +47,7 @@ import (
 	"github.com/mediactl/clustarr/pkg/events"
 	"github.com/mediactl/clustarr/pkg/events/membus"
 	"github.com/mediactl/clustarr/pkg/inference"
+	"github.com/mediactl/clustarr/pkg/inference/hold"
 	"github.com/mediactl/clustarr/pkg/k8s"
 	"github.com/mediactl/clustarr/test/librarytest"
 )
@@ -84,6 +85,7 @@ type rig struct {
 	c      client.Client
 	ns     string
 	states events.KV
+	bus    events.Bus
 }
 
 func start(t *testing.T) *rig {
@@ -108,7 +110,7 @@ func start(t *testing.T) *rig {
 	})
 	require.NoError(t, err)
 	r := &controller.Reconciler{
-		Client: mgr.GetClient(), Pods: mgr.GetAPIReader(), States: bus.KV(events.BucketModels),
+		Client: mgr.GetClient(), Pods: mgr.GetAPIReader(), States: bus.KV(events.BucketModels), Holds: bus.KV(events.BucketProgress),
 		Namespace: ns.Name,
 		Runtime:   controller.Runtime{Image: "example.test/model:1", Service: "clustarr-models"},
 	}
@@ -117,7 +119,7 @@ func start(t *testing.T) *rig {
 	done := make(chan struct{})
 	go func() { defer close(done); _ = mgr.Start(ctx) }()
 	t.Cleanup(func() { cancel(); <-done })
-	return &rig{t: t, c: c, ns: ns.Name, states: bus.KV(events.BucketModels)}
+	return &rig{t: t, c: c, ns: ns.Name, states: bus.KV(events.BucketModels), bus: bus}
 }
 
 func (g *rig) model(name string, mode clustarrv1.ModelMode) *clustarrv1.Model {
@@ -319,12 +321,144 @@ func TestAModelPastItsWakeDeadlineIsFailedUntilItsPodIsReady(t *testing.T) {
 	g.phase("slow", clustarrv1.ModelPhaseReady)
 }
 
+// caller is one that holds models as an agent does, over the bus.
+func (g *rig) caller(who string) *hold.Client {
+	return &hold.Client{Holds: g.bus.KV(events.BucketProgress), States: g.states, Namespace: g.ns, Who: who}
+}
+
+// play is run for every pod the StatefulSet wants, and takes the pod away
+// when it wants none.
+func (g *rig) play(name string) (stop func()) {
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		seen := int64(0)
+		for ctx.Err() == nil {
+			time.Sleep(tick)
+			var sts appsv1.StatefulSet
+			if g.c.Get(ctx, types.NamespacedName{Namespace: g.ns, Name: controller.WorkloadName(name)}, &sts) != nil || sts.Generation == seen {
+				continue
+			}
+			pod := &corev1.Pod{Name: controller.PodName(name), Namespace: g.ns}
+			sts.Status = appsv1.StatefulSetStatus{ObservedGeneration: sts.Generation, CurrentRevision: "r", UpdateRevision: "r"}
+			if *sts.Spec.Replicas == 0 {
+				_ = g.c.Delete(ctx, pod, client.GracePeriodSeconds(0))
+			} else {
+				pod.Spec = corev1.PodSpec{NodeName: "gpu-1", Containers: []corev1.Container{{Name: "engine", Image: "example.test/model:1"}}}
+				_ = g.c.Create(ctx, pod)
+				sts.Status.Replicas, sts.Status.ReadyReplicas, sts.Status.UpdatedReplicas, sts.Status.AvailableReplicas = 1, 1, 1, 1
+			}
+			gen := sts.Generation
+			if g.c.Status().Update(ctx, &sts) == nil { //nolint:forbidigo // plays the StatefulSet controller envtest lacks
+				seen = gen
+			}
+		}
+	}()
+	return func() { cancel(); <-done }
+}
+
+// A Model in mode Auto sleeps until a caller holds it, answers that caller
+// once it is ready, says who holds it and why, stays up for a second
+// caller, and sleeps sleepAfter after the last let go. A second wake is as
+// the first.
+func TestAnAutoModelFollowsItsHolds(t *testing.T) {
+	g := start(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*wait)
+	defer cancel()
+	m := g.model("auto", clustarrv1.ModelModeAuto)
+	m.Spec.SleepAfter = &metav1.Duration{Duration: 3 * time.Second}
+	require.NoError(t, g.c.Create(ctx, m))
+	g.phase("auto", clustarrv1.ModelPhaseAsleep)
+	assert.Equal(t, int32(0), *g.workload("auto").Spec.Replicas)
+	defer g.play("auto")()
+
+	a, st, err := g.caller("recommend agent").Acquire(ctx, "auto", "a recommendation turn")
+	require.NoError(t, err)
+	assert.Equal(t, "http://model-auto-0.clustarr-models."+g.ns+".svc:8080", st.URL)
+	assert.Contains(t, st.Holders, a.ID)
+	b, _, err := g.caller("import agent").Acquire(ctx, "auto", "an import list")
+	require.NoError(t, err)
+
+	m = g.get("auto")
+	assert.Equal(t, int32(2), m.Status.Holds)
+	var held string
+	for _, c := range m.Status.Conditions {
+		if c.Type == clustarrv1.ConditionModelHeld {
+			held = c.Message
+		}
+	}
+	assert.Contains(t, held, "recommend agent (a recommendation turn)")
+	assert.Contains(t, held, "import agent (an import list)")
+
+	a.Release()
+	require.Eventually(t, func() bool { return g.get("auto").Status.Holds == 1 }, wait, tick)
+	time.Sleep(4 * time.Second) // past sleepAfter
+	assert.Equal(t, clustarrv1.ModelPhaseReady, g.get("auto").Status.Phase, "a model that is held does not sleep")
+
+	b.Release()
+	require.Eventually(t, func() bool { return g.get("auto").Status.Holds == 0 }, wait, tick)
+	m = g.get("auto")
+	require.NotNil(t, m.Status.LastHeld)
+	assert.Equal(t, clustarrv1.ModelPhaseReady, m.Status.Phase, "it stays up for sleepAfter")
+	m = g.phase("auto", clustarrv1.ModelPhaseAsleep)
+	assert.Len(t, m.Status.Conditions, 1, "nothing holds it")
+	assert.NotNil(t, m.Status.LastHeld)
+	assert.Equal(t, int32(0), *g.workload("auto").Spec.Replicas)
+
+	c, _, err := g.caller("recommend agent").Acquire(ctx, "auto", "a recommendation turn")
+	require.NoError(t, err)
+	c.Release()
+}
+
+// A hold on a Model set to stay asleep is answered with that, and one on a
+// name no Model has with that.
+func TestAHoldThatCannotBeHonouredIsAnswered(t *testing.T) {
+	g := start(t)
+	ctx, cancel := context.WithTimeout(context.Background(), wait)
+	defer cancel()
+	require.NoError(t, g.c.Create(ctx, g.model("down", clustarrv1.ModelModeAsleep)))
+	g.state("down", inference.PhaseAsleep)
+	_, _, err := g.caller("x").Acquire(ctx, "down", "y")
+	require.ErrorIs(t, err, hold.ErrAsleep)
+	assert.Contains(t, err.Error(), "set to stay asleep")
+	assert.Equal(t, int32(0), *g.workload("down").Spec.Replicas)
+
+	_, _, err = g.caller("x").Acquire(ctx, "nobody", "y")
+	require.ErrorIs(t, err, hold.ErrUnknown)
+}
+
+// A pod that is still stopping is ready to its StatefulSet and will not be
+// the one that answers.
+func TestAModelWokenWhileItsPodStopsWaitsForTheNextPod(t *testing.T) {
+	g := start(t)
+	ctx := context.Background()
+	require.NoError(t, g.c.Create(ctx, g.model("back", clustarrv1.ModelModeAsleep)))
+	g.phase("back", clustarrv1.ModelPhaseAsleep)
+	pod := &corev1.Pod{
+		Name: controller.PodName("back"), Namespace: g.ns, Finalizers: []string{"example.test/stopping"},
+		Spec: corev1.PodSpec{NodeName: "gpu-1", Containers: []corev1.Container{{Name: "engine", Image: "example.test/model:1"}}},
+	}
+	require.NoError(t, g.c.Create(ctx, pod))
+	require.NoError(t, g.c.Delete(ctx, pod))
+	m := g.get("back")
+	m.Spec.Mode = clustarrv1.ModelModeAwake
+	require.NoError(t, g.c.Update(ctx, m))
+	require.Eventually(t, func() bool { return *g.workload("back").Spec.Replicas == 1 }, wait, tick)
+	g.run("back", "gpu-1")
+	require.Eventually(t, func() bool {
+		return strings.Contains(ready(g.get("back")).Message, "still stopping")
+	}, wait, tick)
+	assert.Equal(t, clustarrv1.ModelPhaseWaking, g.get("back").Status.Phase)
+}
+
 // A Model asleep from the start has its claim and a StatefulSet of none.
 func TestAnAsleepModelHasNoPod(t *testing.T) {
 	g := start(t)
 	require.NoError(t, g.c.Create(context.Background(), g.model("idle", "")))
 	m := g.phase("idle", clustarrv1.ModelPhaseAsleep)
-	assert.Equal(t, clustarrv1.ModelModeAsleep, m.Spec.Mode, "the CRD's default")
+	assert.Equal(t, clustarrv1.ModelModeAuto, m.Spec.Mode, "the CRD's default")
+	assert.Equal(t, 5*time.Minute, m.Spec.SleepAfter.Duration, "the CRD's default")
 	assert.Equal(t, int32(0), *g.workload("idle").Spec.Replicas)
 	g.state("idle", inference.PhaseAsleep)
 }
@@ -380,7 +514,7 @@ func TestTheModelSchemaRefusesWhatTheControllerCannotRun(t *testing.T) {
 			m.Spec.SourceSecretRef = &clustarrv1.ModelSecretRef{Name: "hf"}
 		}, want: "sourceSecretRef is for an hf:// source"},
 		{name: "a name its pod cannot carry", edit: func(m *clustarrv1.Model) { m.Name = strings.Repeat("a", 51) }, want: "at most 50 characters"},
-		{name: "a mode of phase 2", edit: func(m *clustarrv1.Model) { m.Spec.Mode = "Auto" }, want: "spec.mode"},
+		{name: "a mode there is none of", edit: func(m *clustarrv1.Model) { m.Spec.Mode = "Sometimes" }, want: "spec.mode"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			m := g.model("bad", "")

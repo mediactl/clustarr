@@ -871,6 +871,11 @@ func (in *ModelSpec) DeepCopyInto(out *ModelSpec) {
 		*out = new(ModelCache)
 		(*in).DeepCopyInto(*out)
 	}
+	if in.SleepAfter != nil {
+		in, out := &in.SleepAfter, &out.SleepAfter
+		*out = new(v1.Duration)
+		**out = **in
+	}
 	if in.WakeDeadline != nil {
 		in, out := &in.WakeDeadline, &out.WakeDeadline
 		*out = new(v1.Duration)
@@ -893,6 +898,10 @@ func (in *ModelStatus) DeepCopyInto(out *ModelStatus) {
 	*out = *in
 	if in.Since != nil {
 		in, out := &in.Since, &out.Since
+		*out = (*in).DeepCopy()
+	}
+	if in.LastHeld != nil {
+		in, out := &in.LastHeld, &out.LastHeld
 		*out = (*in).DeepCopy()
 	}
 	if in.Conditions != nil {

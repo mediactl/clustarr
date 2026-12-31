@@ -761,7 +761,7 @@ templ transcodeProfileCard(tp *pb.TranscodeProfile) {
 }
 
 // modelCard renders one Model: its phase as its badge and, on its line, why
-// it is not up or else its source. It has no quick form:
+// it is not up, who needs it or else its source. It has no quick form:
 // waking a model and putting it to sleep is its Mode, on the edit sheet.
 templ modelCard(ns string, m *pb.Model) {
 	@settingsCard(m.GetId(), templ.Attributes{"data-model": ns + "/" + m.GetId(), "data-model-mode": settingWord(m.GetMode()), "data-model-phase": settingWord(m.GetState().GetPhase())}, modelPhaseBadge(m.GetState().GetPhase()), modelDetails(m)) {
@@ -793,12 +793,16 @@ templ modelPhaseBadge(phase pb.ModelPhase) {
 // modelDetails are a model card's description. A row of a settings list
 // draws its first line and nothing after it (input.css,
 // [data-settings-list]), so the first line is what a person needs of the
-// model now: why it is not up, while it is waking or failed, and its source
-// otherwise. Its source, its node and since when it has been in its phase
+// model now: why it is not up, while it is waking or failed; who needs it,
+// while somebody does; and its source otherwise. Its source, its node and since when it has been in its phase
 // follow, for a card that has the room.
 templ modelDetails(m *pb.Model) {
 	if why := modelWaiting(m); why != "" {
 		<span class="break-words" data-model-message>{ why }</span>
+		<br/>
+	}
+	if held := modelHeld(m); held != "" {
+		<span class="break-words" data-model-held>Needed by { held }</span>
 		<br/>
 	}
 	<span class="break-all" data-model-source>{ m.GetSource() }</span>
@@ -813,6 +817,16 @@ templ modelDetails(m *pb.Model) {
 			<time data-local="datetime" datetime={ since.AsTime().UTC().Format(time.RFC3339) }>{ since.AsTime().UTC().Format("2006-01-02 15:04 UTC") }</time>
 		</span>
 	}
+}
+
+// modelHeld is who needs the model now and why, "" while nobody does.
+func modelHeld(m *pb.Model) string {
+	for _, c := range m.GetState().GetConditions() {
+		if c.GetType() == "Held" && c.GetStatus() == pb.ConditionStatus_CONDITION_STATUS_TRUE {
+			return c.GetMessage()
+		}
+	}
+	return ""
 }
 
 // modelWaiting is why a model that should be up is not: the Ready

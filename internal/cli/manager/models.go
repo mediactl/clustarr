@@ -50,7 +50,7 @@ func addModels(mgr ctrl.Manager, bus events.Bus, o Options) error {
 		Now:       time.Now,
 	}
 	if bus != nil {
-		r.States = bus.KV(events.BucketModels)
+		r.States, r.Holds = bus.KV(events.BucketModels), bus.KV(events.BucketProgress)
 	}
 	if err := r.SetupWithManager(mgr); err != nil {
 		return fmt.Errorf("manager: models: %w", err)

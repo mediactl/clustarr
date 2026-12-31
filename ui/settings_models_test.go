@@ -37,7 +37,7 @@ import (
 
 // A settings row draws the first line of a card's description and nothing
 // after it, so a model's first line is why it is not up, while it is waking
-// or failed, and its source otherwise; its badge is its phase.
+// or failed, who needs it, while somebody does, and its source otherwise; its badge is its phase.
 func TestSettingsModelsCards(t *testing.T) {
 	since := metav1.NewTime(time.Date(2026, 12, 30, 14, 5, 0, 0, time.UTC))
 	model := func(name string, phase clustarrv1.ModelPhase, status metav1.ConditionStatus, message string) *clustarrv1.Model {
@@ -46,7 +46,9 @@ func TestSettingsModelsCards(t *testing.T) {
 			Spec:       clustarrv1.ModelSpec{Source: "hf://owner/" + name, Mode: clustarrv1.ModelModeAwake},
 			Status: clustarrv1.ModelStatus{
 				Phase: phase, Since: &since, Node: "node-" + name,
-				Conditions: []metav1.Condition{{Type: "Ready", Status: status, Reason: "R", Message: message, LastTransitionTime: since}},
+				Conditions: []metav1.Condition{
+					{Type: "Ready", Status: status, Reason: "R", Message: message, LastTransitionTime: since},
+				},
 			},
 		}
 	}
@@ -69,14 +71,23 @@ func TestSettingsModelsCards(t *testing.T) {
 		ready metav1.ConditionStatus
 		badge string
 		line  string
+		held  bool
 	}{
-		{"waking", clustarrv1.ModelPhaseWaking, metav1.ConditionFalse, "waking", "words of the scheduler"},
-		{"failed", clustarrv1.ModelPhaseFailed, metav1.ConditionFalse, "failed", "words of the scheduler"},
-		{"ready", clustarrv1.ModelPhaseReady, metav1.ConditionTrue, "ready", "hf://owner/ready"},
-		{"asleep", clustarrv1.ModelPhaseAsleep, metav1.ConditionFalse, "asleep", "hf://owner/asleep"},
+		{"waking", clustarrv1.ModelPhaseWaking, metav1.ConditionFalse, "waking", "words of the scheduler", true},
+		{"failed", clustarrv1.ModelPhaseFailed, metav1.ConditionFalse, "failed", "words of the scheduler", false},
+		{"ready", clustarrv1.ModelPhaseReady, metav1.ConditionTrue, "ready", "hf://owner/ready", false},
+		{"needed", clustarrv1.ModelPhaseReady, metav1.ConditionTrue, "ready", "Needed by recommend agent (a turn)", true},
+		{"asleep", clustarrv1.ModelPhaseAsleep, metav1.ConditionFalse, "asleep", "hf://owner/asleep", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			srv, _ := settingsServer(t, model(tc.name, tc.phase, tc.ready, "words of the scheduler"))
+			m := model(tc.name, tc.phase, tc.ready, "words of the scheduler")
+			if tc.held {
+				m.Status.Conditions = append(m.Status.Conditions, metav1.Condition{
+					Type: clustarrv1.ConditionModelHeld, Status: metav1.ConditionTrue, Reason: "Held",
+					Message: "recommend agent (a turn)", LastTransitionTime: since,
+				})
+			}
+			srv, _ := settingsServer(t, m)
 			rec := get(t, srv, "/settings/models")
 			require.Equal(t, http.StatusOK, rec.Code)
 			body := rec.Body.String()
@@ -84,6 +95,7 @@ func TestSettingsModelsCards(t *testing.T) {
 			assert.Equal(t, tc.line, firstLine(t, body, tc.name))
 			assert.Contains(t, body, "hf://owner/"+tc.name)
 			assert.Contains(t, body, "Node node-"+tc.name)
+			assert.Equal(t, tc.held, strings.Contains(body, "Needed by recommend agent (a turn)"))
 			assert.Contains(t, body, `datetime="2026-12-30T14:05:00Z"`)
 			assert.Contains(t, body, `href="/settings/edit/models/media/`+tc.name+`"`)
 		})
@@ -95,7 +107,7 @@ func TestSettingsModelsCards(t *testing.T) {
 func TestSettingsModelsForm(t *testing.T) {
 	srv, c := settingsServer(t)
 	rec := post(t, srv, "/settings/new/models", url.Values{
-		"__name": {"oss"}, "source": {"hf://owner/repo:Q4"}, "mode": {"Asleep"}, "contextTokens": {"8192"},
+		"__name": {"oss"}, "source": {"hf://owner/repo:Q4"}, "mode": {"Auto"}, "sleepAfter": {"15m"}, "contextTokens": {"8192"},
 		"slots": {"4"}, "threads": {"6"}, "gpuLayers": {"0"}, "cpuExpertLayers": {"14"},
 		"cpuTensors": {"per_layer_token_embd\r\noutput\r\n\r\n"}, "lazyLoad": {"Off"},
 		"resources.limits.__k.0": {"memory"}, "resources.limits.__v.0": {"32Gi"},
@@ -108,6 +120,9 @@ func TestSettingsModelsForm(t *testing.T) {
 	key := types.NamespacedName{Namespace: "media", Name: "oss"}
 	var m clustarrv1.Model
 	require.NoError(t, c.Get(t.Context(), key, &m), rec.Body.String())
+	assert.Equal(t, clustarrv1.ModelModeAuto, m.Spec.Mode)
+	require.NotNil(t, m.Spec.SleepAfter)
+	assert.Equal(t, 15*time.Minute, m.Spec.SleepAfter.Duration)
 	assert.Equal(t, int32(4), m.Spec.Slots)
 	assert.Equal(t, int32(6), m.Spec.Threads)
 	require.NotNil(t, m.Spec.GPULayers, "0 layers is a setting, not an unset one")

@@ -80,6 +80,9 @@ const (
 
 	// PresencePrefix begins every agent presence key in BucketProgress.
 	PresencePrefix = "agent."
+
+	// HoldPrefix begins every hold on a served model in BucketProgress.
+	HoldPrefix = "hold."
 )
 
 // Sizes of the new streams (design §4.3, §8.2).
@@ -267,6 +270,13 @@ func shortSHA1(s string) string {
 // "agent.<KVKeyToken(domain)>.<KVKeyToken(pod)>" (design §5.3).
 func PresenceKey(domain, pod string) string {
 	return PresencePrefix + KVKeyToken(domain) + "." + KVKeyToken(pod)
+}
+
+// HoldKey is one hold on a served model in BucketProgress,
+// "hold.<KVKeyToken(model)>.<KVKeyToken(id)>" (model host design §5.3).
+// pkg/inference/hold writes it and the manager's model controller counts it.
+func HoldKey(model, id string) string {
+	return HoldPrefix + KVKeyToken(model) + "." + KVKeyToken(id)
 }
 
 // DownloadProgressKey is a grab entry's live transfer telemetry key in

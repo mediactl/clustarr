@@ -89,6 +89,7 @@ func Payloads() []schema.Payload {
 		schema.BlocklistRequest{},
 		schema.BlocklistResponse{},
 		schema.AgentPresence{},
+		schema.ModelHold{},
 		schema.ListSnapshot{},
 		schema.RecycleFilesTask{},
 		// The image-set task and its record (the 2026-10-22 MediUX image

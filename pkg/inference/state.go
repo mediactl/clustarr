@@ -22,6 +22,7 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 package inference
 
 import (
+	"slices"
 	"time"
 
 	"github.com/mediactl/clustarr/pkg/events"
@@ -56,13 +57,19 @@ type State struct {
 	ContextTokens int32 `json:"contextTokens,omitempty"`
 	// Since is when the model entered Phase.
 	Since time.Time `json:"since"`
+	// Holders are the ids of the holds the manager had counted when it
+	// decided Phase, sorted. A caller believes a Ready record only when it
+	// names its own hold: one written before that may be of a model the
+	// manager is stopping (pkg/inference/hold).
+	Holders []string `json:"holders,omitempty"`
 }
 
 // Equal reports whether s and o say the same of a model.
 func (s State) Equal(o State) bool {
 	return s.Namespace == o.Namespace && s.Name == o.Name && s.Generation == o.Generation &&
 		s.Phase == o.Phase && s.Reason == o.Reason && s.URL == o.URL &&
-		s.ContextTokens == o.ContextTokens && s.Since.Equal(o.Since)
+		s.ContextTokens == o.ContextTokens && s.Since.Equal(o.Since) &&
+		slices.Equal(s.Holders, o.Holders)
 }
 
 // StateKey is a Model's key in events.BucketModels: its namespace and name,
