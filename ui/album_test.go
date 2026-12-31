@@ -506,7 +506,7 @@ func TestAlbumInteractiveSearchOpensLidarrsColumnsThroughTheSharedPanel(t *testi
 	flac := results[indexOf(results, `data-release="guid-flac"`):indexOf(results, `data-release="guid-mp3"`)]
 	require.Regexp(t, `data-release-title[^>]*title="Pink Floyd - Wish You Were Here \(1975\) \[FLAC 24bit\]"[^>]*>Wish You Were Here <span data-release-year>1975</span>`, flac)
 	require.Regexp(t, `data-release-by[^>]*>Pink Floyd<`, flac)
-	require.Regexp(t, `data-fact="score"[^>]*data-sign="positive"[^>]*>[\s\S]*?<span class="sr-only">Score</span>\s*5<`, flac, "the score is its number behind a glyph")
+	require.Regexp(t, `data-fact="score"[^>]*data-sign="positive"[^>]*>[\s\S]*?<span class="sr-only">Score</span>\s*<span data-badge-text>5</span>`, flac, "the score is its number behind a glyph")
 	require.Contains(t, results, `data-rejections="1"`)
 	require.Contains(t, results, `hx-post="/searches/default/wish-answered/grab"`, "the download button grabs through the shared route")
 	require.Contains(t, results, `data-confirm-title="Download rejected release?"`, "a permanent rejection asks first")

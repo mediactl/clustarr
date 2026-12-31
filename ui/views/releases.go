@@ -73,36 +73,35 @@ func releaseColumns(kind string) []releaseColumn {
 	)
 }
 
-// releaseFact is one fact of a row's Footnote lines: Key names it
-// (data-fact), Text is what is printed. Primary marks one of the facts a
-// person chooses a release by (the owner, 2026-12-30: the source, the
-// download type, the size, the release group, the format and the score),
-// drawn in the primary label where a line mixes it with secondary ones.
-// FixedLast marks the last fact of a line that every table width draws:
-// the ones after it leave from 76rem, so it takes no separator there.
-// Icon is the glyph a badge leads with and Label the word it stands for,
-// which a screen reader hears in its place (the score's: the owner,
+// releaseFact is one fact of a release's row: Key names it (data-fact),
+// Text is what is printed. A badge's fact is one a person chooses a
+// release by (the owner, 2026-12-30: the source, the download type, the
+// size, the release group, the format and the score); the rest are the
+// text line's. Short is a score's short form, which the narrow list draws
+// in Text's place ("1.25M" for "1,250,300"). Title is the fact as its
+// source wrote it, a tooltip: the stylesheet draws every badge but the
+// size and the score in lower case, and a name or a token is its owner's
+// ("NTb", "MyAnonamouse", "WEBDL-1080p"); a short score's is the number in
+// full. Icon is the glyph a badge leads with and Label the word it stands
+// for, which a screen reader hears in its place (the score's: the owner,
 // 2026-12-30, "Score should contain just the score number and a relevant
 // icon"). Sign is a score's: "positive", "zero" or "negative".
 type releaseFact struct {
-	Key       string
-	Text      string
-	Primary   bool
-	FixedLast bool
-	Parts     int
-	Icon      string
-	Label     string
-	Sign      string
+	Key   string
+	Text  string
+	Short string
+	Title string
+	Parts int
+	Icon  string
+	Label string
+	Sign  string
 }
 
 // attrs are the fact's attributes.
 func (f releaseFact) attrs() templ.Attributes {
 	a := templ.Attributes{"data-fact": f.Key}
-	if f.Primary {
-		a["data-primary"] = true
-	}
-	if f.FixedLast {
-		a["data-fixed-last"] = true
+	if f.Title != "" {
+		a["title"] = f.Title
 	}
 	if f.Parts > 0 {
 		a["data-parts"] = fmt.Sprint(f.Parts)
@@ -113,12 +112,11 @@ func (f releaseFact) attrs() templ.Attributes {
 	return a
 }
 
-// variant is a primary fact's badge as the vendored component draws it:
-// the release group outlined, every other filled. The fill and the ink
-// are the stylesheet's, by the kind of fact (data-fact): the owner,
-// 2026-12-30, "The badges should be colored/styled based on the
-// information they hold. So EPUB and AZW3 would be styled the same as the
-// format".
+// variant is a fact's badge as the vendored component draws it: the
+// release group outlined, every other filled. The fill and the ink are the
+// stylesheet's, by the kind of fact (data-fact): the owner, 2026-12-30,
+// "The badges should be colored/styled based on the information they hold.
+// So EPUB and AZW3 would be styled the same as the format".
 func (f releaseFact) variant() badge.Variant {
 	if f.Key == "group" {
 		return badge.VariantOutline
@@ -126,32 +124,84 @@ func (f releaseFact) variant() badge.Variant {
 	return badge.VariantSecondary
 }
 
-// factList collects a line's facts, leaving out the ones a release lacks,
+// factList collects a row's facts, leaving out the ones a release lacks,
 // so no separator stands alone and an empty line is not drawn.
 type factList []releaseFact
 
-func (l *factList) add(key, text string, primary bool) {
+func (l *factList) add(key, text string) {
 	if text != "" {
-		*l = append(*l, releaseFact{Key: key, Text: text, Primary: primary})
+		*l = append(*l, releaseFact{Key: key, Text: text})
 	}
 }
 
-// releaseWhat is the list row's first line of facts: what the release is
-// and how it ranks -- its format or quality, its size, its score.
-func releaseWhat(p SearchPanel, r ReleaseRow) []releaseFact {
-	var out factList
+// named adds a fact the stylesheet draws in lower case, with the text as
+// its source wrote it for a tooltip when the two differ.
+func (l *factList) named(key, text string) {
+	if text == "" {
+		return
+	}
+	f := releaseFact{Key: key, Text: text}
+	if strings.ToLower(text) != text {
+		f.Title = text
+	}
+	*l = append(*l, f)
+}
+
+// releaseBadgeLines are the facts a release is chosen by, each a badge, on
+// the list row's two lines (style guide §7.2; the owner, 2026-12-30:
+// "(badge)(badge)(badge) ... so we don't have multi rows of badges with
+// the time in the same row"; the designer's ruling, made on the built
+// row): what the release is -- its format or quality, its size, its score
+// -- then how it comes -- its protocol (the download's type), its indexer
+// and the release group the parser read from its name. The protocol leads
+// its line because its three words are nearly one width, so the indexer
+// starts at nearly one place from row to row with no column to hold it;
+// the names, whose lengths vary, end the line. A badge follows the one
+// before it: a fact a release lacks leaves no hole. A release with no
+// protocol, indexer or group has one line.
+func releaseBadgeLines(p SearchPanel, r ReleaseRow) [][]releaseFact {
+	var what, from factList
+	what.named(qualityKey(p), r.Quality)
+	if r.Size > 0 {
+		what.add("size", formatBytes(r.Size))
+	}
+	what = append(what, scoreFact(r))
+	from.add("protocol", protocolLabel(r.Protocol))
+	from.named("indexer", r.Indexer)
+	from.named("group", r.Group)
+	if len(from) == 0 {
+		return [][]releaseFact{what}
+	}
+	return [][]releaseFact{what, from}
+}
+
+// qualityKey names a release's quality by the panel's kind: a book's, an
+// issue's and an audiobook's is its format.
+func qualityKey(p SearchPanel) string {
 	switch p.Columns() {
 	case "audiobook", "format":
-		out.add("format", r.Quality, true)
-	default:
-		out.add("quality", r.Quality, true)
+		return "format"
 	}
-	if r.Size > 0 {
-		out.add("size", formatBytes(r.Size), true)
+	return "quality"
+}
+
+// qualityFact and groupFact are the two badges of the table's format or
+// quality cell: the release group stands under what the release is, as
+// the protocol stands under the indexer in the source's.
+func qualityFact(p SearchPanel, r ReleaseRow) []releaseFact {
+	var out factList
+	out.named(qualityKey(p), r.Quality)
+	out.named("group", r.Group)
+	return out
+}
+
+// scoreFact is a release's score as a badge: its number behind a gauge.
+func scoreFact(r ReleaseRow) releaseFact {
+	f := releaseFact{Key: "score", Text: scoreNumber(r), Icon: "gauge", Label: "Score", Sign: scoreSign(r)}
+	if short := scoreShort(r); short != f.Text {
+		f.Short, f.Title = short, f.Text
 	}
-	return append(out, releaseFact{
-		Key: "score", Text: scoreNumber(r), Primary: true, Icon: "gauge", Label: "Score", Sign: scoreSign(r),
-	})
+	return f
 }
 
 // scoreNumber is a release's score as a row prints it: releaseScore
@@ -164,15 +214,64 @@ func scoreNumber(r ReleaseRow) string {
 	return s
 }
 
+// scoreValue is the number releaseScore prints.
+func scoreValue(r ReleaseRow) int64 {
+	if r.RankScore != 0 {
+		return r.RankScore
+	}
+	return int64(r.Score)
+}
+
+// scoreShort is a release's score in the narrow list's grid, where a
+// rank's seven figures would take the row ("1,250,300" is 95 wide of
+// 290): from ten thousand it is three significant figures and a unit
+// ("1.25M", "−10K"), under that the number itself. The list is in the
+// rank's order already, and the number in full is the badge's tooltip.
+func scoreShort(r ReleaseRow) string {
+	n := scoreValue(r)
+	abs := n
+	if abs < 0 {
+		abs = -abs
+	}
+	if abs < 10_000 {
+		return scoreNumber(r)
+	}
+	sign := ""
+	if n < 0 {
+		sign = "−"
+	}
+	units := []struct {
+		of     int64
+		suffix string
+	}{{1_000, "K"}, {1_000_000, "M"}, {1_000_000_000, "B"}, {1_000_000_000_000, "T"}}
+	for i, u := range units {
+		// Thousandths of the unit, to the nearest of three significant figures.
+		milli := abs / (u.of / 1_000)
+		var step int64 = 1_000
+		switch {
+		case milli < 10_000:
+			step = 10
+		case milli < 100_000:
+			step = 100
+		}
+		milli = (milli + step/2) / step * step
+		if milli >= 1_000_000 && i < len(units)-1 {
+			continue
+		}
+		text := strconv.FormatInt(milli/1_000, 10)
+		if frac := milli % 1_000; frac != 0 {
+			text += "." + strings.TrimRight(fmt.Sprintf("%03d", frac), "0")
+		}
+		return sign + text + u.suffix
+	}
+	return scoreNumber(r)
+}
+
 // scoreSign is which side of nothing a release's score stands on, by the
 // number releaseScore prints: a score of nothing or less is drawn in the
 // secondary label. It is no state, so it takes no status colour.
 func scoreSign(r ReleaseRow) string {
-	n := r.RankScore
-	if n == 0 {
-		n = int64(r.Score)
-	}
-	switch {
+	switch n := scoreValue(r); {
 	case n > 0:
 		return "positive"
 	case n < 0:
@@ -181,60 +280,45 @@ func scoreSign(r ReleaseRow) string {
 	return "zero"
 }
 
-// releaseWhere is the list row's second line of facts: where the release
-// comes from -- its indexer, its protocol (the download's type) and the
-// release group the parser read from its name -- and then, in the
-// secondary label and for as long as the line has room, the rest: a video
-// release's languages, an audiobook's estimated bitrate, the posted parts
-// it is fetched in, its age and a torrent's peers, after what the name's
-// reading took out of it and no badge says (releaseName.Notes).
-func releaseWhere(p SearchPanel, r ReleaseRow, n releaseName) []releaseFact {
+// releaseText is the one line of text under a row's badges, which holds
+// no badge (the owner, 2026-12-30: "2 years - ext data"): the release's
+// age first, a torrent's peers, a video release's languages or an
+// audiobook's estimated bitrate, what the name's reading took out of it
+// and no badge says (releaseName.Notes), and the posted parts it is
+// fetched in. The table draws the same line under the name, less what its
+// columns say (the stylesheet's).
+func releaseText(p SearchPanel, r ReleaseRow, n releaseName) []releaseFact {
 	var out factList
-	out.add("indexer", r.Indexer, true)
-	out.add("protocol", protocolLabel(r.Protocol), true)
-	out.add("group", r.Group, true)
-	for _, note := range n.Notes {
-		out.add("note", note, false)
-	}
+	out.add("age", r.Age)
+	out.add("peers", peersLabel(r.Peers))
 	switch p.Columns() {
 	case "video":
-		out.add("languages", strings.Join(r.Languages, ", "), false)
+		out.add("languages", strings.Join(r.Languages, ", "))
 	case "audiobook":
-		out.add("bitrate", estimatedBitrate(r.Size, p.RuntimeMinutes), false)
+		out.add("bitrate", estimatedBitrate(r.Size, p.RuntimeMinutes))
 	}
-	if r.Parts > 0 {
-		out = append(out, releaseFact{Key: "parts", Text: countOf(r.Parts, "part", "parts"), Parts: r.Parts})
-	}
-	out.add("age", r.Age, false)
-	out.add("peers", peersLabel(r.Peers), false)
-	return out
-}
-
-// releaseUnder is the one line the table draws under a release's name,
-// for what has no column: its release group, what the name's reading took
-// out of it (releaseName.Notes) and its posted parts, and, under 76rem,
-// where Age and Peers are not columns, those two.
-func releaseUnder(r ReleaseRow, n releaseName) []releaseFact {
-	var out factList
-	out.add("group", r.Group, true)
 	for _, note := range n.Notes {
-		out.add("note", note, false)
+		out.add("note", note)
 	}
 	if r.Parts > 0 {
 		out = append(out, releaseFact{Key: "parts", Text: countOf(r.Parts, "part", "parts"), Parts: r.Parts})
 	}
-	if len(out) > 0 {
-		out[len(out)-1].FixedLast = true
-	}
-	out.add("age", r.Age, false)
-	out.add("peers", peersLabel(r.Peers), false)
 	return out
 }
 
-// underFixed is whether releaseUnder has a fact every table width draws
-// (a group, a note or parts): a line without one is not drawn from 76rem.
-func underFixed(r ReleaseRow, n releaseName) bool {
-	return r.Group != "" || len(n.Notes) > 0 || r.Parts > 0
+// releaseTextAttrs are the text line's attributes. data-has-kept says it
+// holds a fact no column of the table says (a note, or the posted parts),
+// and data-has-when its age or peers, which are columns only from 76rem:
+// the table draws no line whose every fact a column says.
+func releaseTextAttrs(r ReleaseRow, n releaseName) templ.Attributes {
+	a := templ.Attributes{"data-release-text": true}
+	if len(n.Notes) > 0 || r.Parts > 0 {
+		a["data-has-kept"] = true
+	}
+	if r.Age != "" || r.Peers != "" {
+		a["data-has-when"] = true
+	}
+	return a
 }
 
 // peersLabel is a torrent's peers in the row's words: "12/3 peers".
@@ -316,14 +400,25 @@ func nameLead(n releaseName) string {
 	return titleHTML(n.Name) + " "
 }
 
-// rejectionSummary is a release's rejections on one line, which the row
-// cuts at its width: every reason, "; " between two.
-func rejectionSummary(reasons []string) string {
-	out := make([]string, len(reasons))
+// reasonsHTML is a release's rejections as its line's own text: every
+// reason a span (data-reason), "; " between two (data-reason-sep). Closed,
+// the line is that text on one line, cut at the row's width; open, the
+// stylesheet stops cutting it and sets a reason a line, so the press
+// shows the rest of the text and prints nothing twice (the owner,
+// 2026-12-30: "the warning text appears to be duplicated - can we have
+// the dropdown simply reveal the remaining text instead of re-printing
+// the first line?"). It is written here so no space stands before a "; ".
+func reasonsHTML(reasons []string) string {
+	var b strings.Builder
 	for i, reason := range reasons {
-		out[i] = sentence(reason)
+		if i > 0 {
+			b.WriteString(`<span data-reason-sep>; </span>`)
+		}
+		b.WriteString(`<span data-reason>`)
+		b.WriteString(templ.EscapeString(sentence(reason)))
+		b.WriteString(`</span>`)
 	}
-	return strings.Join(out, "; ")
+	return b.String()
 }
 
 // sentence is a reason with its first letter a capital.

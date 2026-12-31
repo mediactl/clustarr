@@ -462,7 +462,7 @@ func TestABookSearchReadsASceneNameByTheBooksAuthor(t *testing.T) {
 	require.Regexp(t, `data-release-title[^>]*title="`+regexp.QuoteMeta(scene)+`"[^>]*>The Left Hand of Darkness <span data-release-year>1969</span>`, row)
 	require.Regexp(t, `data-release-by[^>]*>Ursula K\. Le Guin<`, row)
 	require.Regexp(t, `data-fact="note"[^>]*>RETAIL<`, row)
-	require.Regexp(t, `data-fact="format"[^>]*>\s*EPUB\s*<`, row)
+	require.Regexp(t, `data-fact="format"[^>]*>\s*<span data-badge-text>EPUB</span>`, row)
 
 	panel = getPath(t, srv, "/searches/default/standalone-answered", true)
 	require.Equal(t, http.StatusOK, panel.Code)

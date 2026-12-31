@@ -23,6 +23,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/PuerkitoBio/goquery"
 	"github.com/stretchr/testify/require"
 
 	"github.com/mediactl/clustarr/pkg/mediakind"
@@ -173,46 +174,42 @@ func TestThePanelsViewRidesEveryURL(t *testing.T) {
 	require.Equal(t, "/searches/media/s2/grab?filter=all&others=open", season.GrabURL())
 }
 
-// A row's lines lead with what a release is chosen by (the owner,
-// 2026-12-30: "the source, the download type, the size, the release group
-// (if relevant - but parsed into another pill/label), the format, and the
-// score"): those six are the primary facts, each a badge, the format or
-// quality the filled one; the rest follow as text. A fact a release lacks
-// is left out, so no badge is empty and no separator stands alone.
-func TestARowsLinesLeadWithWhatAReleaseIsChosenBy(t *testing.T) {
-	keys := func(facts []releaseFact) (all, primary []string) {
+// A row's badges are what a release is chosen by (the owner, 2026-12-30:
+// "the source, the download type, the size, the release group (if
+// relevant - but parsed into another pill/label), the format, and the
+// score"), on two lines: what it is, then how it comes, the protocol
+// first and the names last. The rest is one line of text that leads with the age (the owner,
+// the same day: "2 years - ext data ... so we don't have multi rows of
+// badges with the time in the same row"). A fact a release lacks is left
+// out, so no badge is empty and no separator stands alone.
+func TestARowsBadgesAndItsTextLine(t *testing.T) {
+	keys := func(facts []releaseFact) (all []string) {
 		for _, f := range facts {
 			require.NotEmpty(t, f.Text, f.Key)
 			all = append(all, f.Key)
-			if f.Primary {
-				primary = append(primary, f.Key)
-			}
 		}
-		return all, primary
+		return all
 	}
 	video := SearchPanel{Kind: mediakind.Episode}
 	full := ReleaseRow{
 		Quality: "WEBDL-1080p", Size: 1 << 30, Score: 25, Indexer: "nzbgeek", Protocol: "torrent", Group: "NTb",
 		Languages: []string{"en", "fr"}, Age: "2 days", Peers: "12/3", Parts: 2,
 	}
-	all, primary := keys(releaseWhat(video, full))
-	require.Equal(t, []string{"quality", "size", "score"}, all)
-	require.Equal(t, all, primary)
-	what := releaseWhat(video, full)
-	require.Equal(t, "1.00 GiB", what[1].Text)
+	none := releaseName{}
+	lines := releaseBadgeLines(video, full)
+	require.Len(t, lines, 2)
+	require.Equal(t, []string{"quality", "size", "score"}, keys(lines[0]))
+	require.Equal(t, []string{"protocol", "indexer", "group"}, keys(lines[1]), "the protocol leads, the names end the line")
+	badges := append(append([]releaseFact{}, lines[0]...), lines[1]...)
+	require.Equal(t, "1.00 GiB", badges[1].Text)
 	// The score is its number behind a glyph, the word for a screen reader
 	// alone (the owner, 2026-12-30: "Score should contain just the score
 	// number and a relevant icon").
-	require.Equal(t, releaseFact{Key: "score", Text: "25", Primary: true, Icon: "gauge", Label: "Score", Sign: "positive"}, what[2])
-
-	none := releaseName{}
-	where := releaseWhere(video, full, none)
-	all, primary = keys(where)
-	require.Equal(t, []string{"indexer", "protocol", "group", "languages", "parts", "age", "peers"}, all)
-	require.Equal(t, []string{"indexer", "protocol", "group"}, primary)
+	require.Equal(t, releaseFact{Key: "score", Text: "25", Icon: "gauge", Label: "Score", Sign: "positive"}, badges[2])
+	require.Equal(t, "Torrent", badges[3].Text)
 	// A badge's fill and ink are its kind's (data-fact), the stylesheet's;
 	// the vendored variant only says which is drawn as an outline.
-	for _, f := range append(what, where[:3]...) {
+	for _, f := range badges {
 		want := badge.VariantSecondary
 		if f.Key == "group" {
 			want = badge.VariantOutline
@@ -220,51 +217,177 @@ func TestARowsLinesLeadWithWhatAReleaseIsChosenBy(t *testing.T) {
 		require.Equal(t, want, f.variant(), f.Key)
 		require.Equal(t, f.Key, f.attrs()["data-fact"])
 	}
-	require.Equal(t, "Torrent", where[1].Text)
-	require.Equal(t, "en, fr", where[3].Text)
-	require.Equal(t, "2 parts", where[4].Text)
-	require.Equal(t, "12/3 peers", where[6].Text)
+	// The stylesheet draws a badge in lower case, so a name or a token
+	// written otherwise keeps its own casing as the badge's tooltip; one
+	// already in lower case has none, and the protocol is a word of ours.
+	titles := map[string]string{}
+	for _, f := range badges {
+		if title, ok := f.attrs()["title"]; ok {
+			titles[f.Key] = title.(string)
+		}
+	}
+	require.Equal(t, map[string]string{"quality": "WEBDL-1080p", "group": "NTb"}, titles)
+
+	text := releaseText(video, full, none)
+	require.Equal(t, []string{"age", "peers", "languages", "parts"}, keys(text))
+	require.Equal(t, "2 days", text[0].Text)
+	require.Equal(t, "12/3 peers", text[1].Text)
+	require.Equal(t, "en, fr", text[2].Text)
+	require.Equal(t, "2 parts", text[3].Text)
 
 	bare := ReleaseRow{Quality: "EPUB", Indexer: "libgen", Protocol: "direct"}
 	book := SearchPanel{Kind: mediakind.Book}
-	all, _ = keys(releaseWhat(book, bare))
-	require.Equal(t, []string{"format", "score"}, all, "a release of unknown size prints none")
-	all, _ = keys(releaseWhere(book, bare, none))
-	require.Equal(t, []string{"indexer", "protocol"}, all, "no group, no languages for a book, no age, no peers")
+	lines = releaseBadgeLines(book, bare)
+	require.Equal(t, []string{"format", "score"}, keys(lines[0]), "a release of unknown size prints none")
+	require.Equal(t, []string{"protocol", "indexer"}, keys(lines[1]), "and one with no group no group")
+	require.Len(t, releaseBadgeLines(book, ReleaseRow{Quality: "EPUB"}), 1, "nothing to say of where it comes from: one line")
+	require.Empty(t, releaseText(book, bare, none), "no age, no peers, no languages for a book: no line")
 
 	audiobook := SearchPanel{Kind: mediakind.Audiobook, RuntimeMinutes: 215}
-	all, _ = keys(releaseWhere(audiobook, ReleaseRow{Indexer: "nzbgeek", Protocol: "usenet", Size: 300 << 20}, none))
-	require.Equal(t, []string{"indexer", "protocol", "bitrate"}, all)
-	all, _ = keys(releaseWhere(SearchPanel{Kind: mediakind.Audiobook}, ReleaseRow{Indexer: "nzbgeek", Protocol: "usenet", Size: 300 << 20}, none))
-	require.Equal(t, []string{"indexer", "protocol"}, all, "no runtime, no guess at a bitrate")
-
-	// The table's line under the name: the group and the parts stay at
-	// every width, the age and the peers leave where they are columns, so
-	// the last of the former is marked to take no separator there.
-	under := releaseUnder(full, none)
-	all, _ = keys(under)
-	require.Equal(t, []string{"group", "parts", "age", "peers"}, all)
-	require.False(t, under[0].FixedLast)
-	require.True(t, under[1].FixedLast)
-	require.True(t, underFixed(full, none))
-	under = releaseUnder(ReleaseRow{Group: "NTb", Age: "2 days"}, none)
-	require.True(t, under[0].FixedLast)
-	under = releaseUnder(ReleaseRow{Age: "2 days"}, none)
-	require.Len(t, under, 1)
-	require.False(t, under[0].FixedLast)
-	require.False(t, underFixed(ReleaseRow{Age: "2 days"}, none))
+	sized := ReleaseRow{Indexer: "nzbgeek", Protocol: "usenet", Size: 300 << 20, Age: "3 years"}
+	require.Equal(t, []string{"age", "bitrate"}, keys(releaseText(audiobook, sized, none)))
+	require.Equal(t, []string{"age"}, keys(releaseText(SearchPanel{Kind: mediakind.Audiobook}, sized, none)), "no runtime, no guess at a bitrate")
 
 	// What a name's reading took out of it and no badge says follows the
-	// badges as text, on the list's line and the table's.
+	// age, before the parts.
 	noted := releaseName{Notes: []string{"Read by Rob Inglis", "RETAIL"}}
-	all, primary = keys(releaseWhere(book, bare, noted))
-	require.Equal(t, []string{"indexer", "protocol", "note", "note"}, all)
-	require.Equal(t, []string{"indexer", "protocol"}, primary)
-	under = releaseUnder(ReleaseRow{Age: "2 days"}, noted)
-	all, _ = keys(under)
-	require.Equal(t, []string{"note", "note", "age"}, all)
-	require.True(t, under[1].FixedLast)
-	require.True(t, underFixed(ReleaseRow{}, noted))
+	require.Equal(t, []string{"age", "note", "note", "parts"}, keys(releaseText(book, ReleaseRow{Age: "2 days", Parts: 3}, noted)))
+
+	// The table draws the line for what no column says: a note or the
+	// parts at every width, the age and the peers under 76rem.
+	marks := func(r ReleaseRow, n releaseName) (kept, when bool) {
+		a := releaseTextAttrs(r, n)
+		require.Equal(t, true, a["data-release-text"])
+		_, kept = a["data-has-kept"]
+		_, when = a["data-has-when"]
+		return kept, when
+	}
+	kept, when := marks(full, none)
+	require.True(t, kept, "the parts")
+	require.True(t, when)
+	kept, when = marks(ReleaseRow{Age: "2 days"}, none)
+	require.False(t, kept)
+	require.True(t, when)
+	kept, when = marks(ReleaseRow{Languages: []string{"en"}}, none)
+	require.False(t, kept, "languages are a column at every table width")
+	require.False(t, when)
+	kept, _ = marks(ReleaseRow{}, noted)
+	require.True(t, kept)
+
+	// The table's format or quality cell: the group under it.
+	require.Equal(t, []string{"quality", "group"}, keys(qualityFact(video, full)))
+	require.Equal(t, []string{"format"}, keys(qualityFact(book, bare)))
+}
+
+// A row as the template draws it: the author on a line of its own under
+// the name, the badges in a group that holds nothing but badges, and the
+// text in a line that holds none. A score from ten thousand has two
+// forms, the short one for the narrow list, and the number in full as its
+// tooltip.
+func TestARowKeepsItsBadgesAndItsTextApart(t *testing.T) {
+	rows := []ReleaseRow{
+		{
+			GUID: "g-book", Title: "Fyodor Dostoyevsky - The Double (2017) [EPUB]-CTO", Quality: "EPUB", Size: 716 << 10,
+			Score: 40, Indexer: "MyAnonamouse", Protocol: "usenet", Group: "CTO", Age: "410 days", Parts: 2,
+		},
+		{GUID: "g-rank", Title: "Fyodor Dostoyevsky - The Double (2005) [AZW3]", Quality: "AZW3", RankScore: 1250300, Indexer: "libgen", Protocol: "direct"},
+	}
+	var b bytes.Buffer
+	require.NoError(t, SearchPanelView(SearchPanel{Namespace: "media", Name: "s1", Kind: mediakind.Book, Phase: "Completed", Results: rows}).Render(t.Context(), &b))
+	doc, err := goquery.NewDocumentFromReader(&b)
+	require.NoError(t, err)
+
+	require.Zero(t, doc.Find("[data-release-head]").Length(), "the author is not on the name's line")
+	row := doc.Find(`tr[data-release="g-book"]`)
+	require.Equal(t, 1, row.Length())
+	cell := row.Find(`td[data-cell="title"]`)
+	var order []string
+	cell.Children().Each(func(_ int, e *goquery.Selection) {
+		for _, a := range []string{"data-release-title", "data-release-by", "data-release-edition", "data-release-badges", "data-release-text", "data-row-lines"} {
+			if _, ok := e.Attr(a); ok {
+				order = append(order, a)
+			}
+		}
+	})
+	require.Equal(t, []string{"data-release-title", "data-release-by", "data-release-badges", "data-release-text"}, order)
+	require.Equal(t, "Fyodor Dostoyevsky", strings.TrimSpace(cell.Find("[data-release-by]").Text()))
+
+	badges := cell.Find("[data-release-badges]")
+	badgeLines := badges.ChildrenFiltered("[data-release-badge-line]")
+	require.Equal(t, 2, badgeLines.Length())
+	require.Equal(t, 2, badges.Children().Length(), "nothing but its two lines")
+	var facts, words []string
+	badgeLines.Each(func(i int, line *goquery.Selection) {
+		require.Equal(t, line.Children().Length(), line.ChildrenFiltered(`[data-slot="badge"][data-fact]`).Length(), "nothing but badges")
+		if i > 0 {
+			facts, words = append(facts, "/"), append(words, "/")
+		}
+		line.Children().Each(func(_ int, e *goquery.Selection) {
+			facts = append(facts, e.AttrOr("data-fact", ""))
+			words = append(words, strings.TrimSpace(e.Find("[data-badge-text]").Text()))
+		})
+	})
+	require.Equal(t, []string{"format", "size", "score", "/", "protocol", "indexer", "group"}, facts)
+	require.Equal(t, []string{"EPUB", "716.00 KiB", "40", "/", "Usenet", "MyAnonamouse", "CTO"}, words, "the text is its source's: the casing is drawn")
+	require.Equal(t, "MyAnonamouse", badges.Find(`[data-fact="indexer"]`).AttrOr("title", ""))
+	require.Equal(t, "CTO", badges.Find(`[data-fact="group"]`).AttrOr("title", ""))
+
+	text := cell.Find("[data-release-text]")
+	require.Zero(t, text.Find(`[data-slot="badge"]`).Length(), "no badge on the text line")
+	var line []string
+	text.Children().Each(func(_ int, e *goquery.Selection) {
+		line = append(line, e.AttrOr("data-fact", "")+"="+strings.TrimSpace(e.Text()))
+	})
+	require.Equal(t, []string{"age=410 days", "parts=2 parts"}, line, "the age leads")
+
+	// The table's cell: the group under the format.
+	var stack []string
+	row.Find(`td[data-cell="format"] [data-slot="badge"]`).Each(func(_ int, e *goquery.Selection) { stack = append(stack, e.AttrOr("data-fact", "")) })
+	require.Equal(t, []string{"format", "group"}, stack)
+
+	score := doc.Find(`tr[data-release="g-rank"] [data-release-badges] [data-fact="score"]`)
+	require.Equal(t, "1,250,300", score.AttrOr("title", ""))
+	require.Equal(t, "1,250,300", score.Find("[data-badge-text][data-full]").Text())
+	require.Equal(t, "1.25M", score.Find("[data-badge-text][data-short]").Text())
+	require.Zero(t, doc.Find(`tr[data-release="g-rank"] [data-release-text]`).Length(), "a row with no text draws no line")
+	small := row.Find(`[data-release-badges] [data-fact="score"]`)
+	require.Zero(t, small.Find("[data-short]").Length(), "a small score has one form")
+	_, titled := small.Attr("title")
+	require.False(t, titled)
+}
+
+// A score in the narrow list's grid: from ten thousand, three significant
+// figures and a unit; under that the number itself.
+func TestAScoreInTheNarrowList(t *testing.T) {
+	cases := []struct {
+		rank int64
+		want string
+	}{
+		{0, "0"},
+		{40, "40"},
+		{9999, "9,999"},
+		{-2500, "−2,500"},
+		{10000, "10K"},
+		{-10000, "−10K"},
+		{12345, "12.3K"},
+		{99950, "100K"},
+		{123456, "123K"},
+		{999499, "999K"},
+		{999950, "1M"},
+		{1250300, "1.25M"},
+		{2100080, "2.1M"},
+		{-34500000, "−34.5M"},
+		{7000000000, "7B"},
+	}
+	for _, tc := range cases {
+		require.Equal(t, tc.want, scoreShort(ReleaseRow{RankScore: tc.rank}), "%d", tc.rank)
+	}
+	require.Equal(t, "−10K", scoreShort(ReleaseRow{Score: -10000}), "a plain score too")
+	f := scoreFact(ReleaseRow{RankScore: 1250300})
+	require.Equal(t, "1,250,300", f.Text)
+	require.Equal(t, "1.25M", f.Short)
+	require.Equal(t, "1,250,300", f.Title)
+	require.Empty(t, scoreFact(ReleaseRow{Score: 40}).Short)
 }
 
 // A score is printed without a plus and with a true minus, and says which
@@ -293,9 +416,10 @@ func TestAScoreIsItsNumberAndItsSign(t *testing.T) {
 // the alert before a download names the release and gives a reason a line,
 // and a line is permanent when the download needs the override.
 func TestARejectionsWords(t *testing.T) {
-	require.Equal(t, "Quality: PDF is not wanted; Size: too small (temporary)",
-		rejectionSummary([]string{"quality: PDF is not wanted", "size: too small (temporary)"}))
-	require.Empty(t, rejectionSummary(nil))
+	require.Equal(t, `<span data-reason>Quality: PDF is not wanted</span><span data-reason-sep>; </span><span data-reason>Size: too small (temporary)</span>`,
+		reasonsHTML([]string{"quality: PDF is not wanted", "size: too small (temporary)"}))
+	require.Equal(t, `<span data-reason>A &lt;b&gt; &amp; c</span>`, reasonsHTML([]string{"a <b> & c"}), "a reason is text, never markup")
+	require.Empty(t, reasonsHTML(nil))
 	require.Equal(t, "Über", sentence("über"))
 	require.Empty(t, sentence(""))
 	r := ReleaseRow{Title: "Show.S01E01.720p", Rejections: []string{"Quality: not wanted", "Size: too small"}, Override: true}
@@ -367,7 +491,17 @@ func TestTheDownloadControlSaysItsState(t *testing.T) {
 	require.Contains(t, row("g-failed"), `name="guid"`, "a failed grab can be asked again")
 	require.Regexp(t, `data-grab-error[^>]*>`, row("g-failed"))
 	require.Contains(t, row("g-failed"), "Download failed: no download client took it")
-	require.Contains(t, row("g-failed"), `<span data-reason>No download client took it</span>`)
+	require.Equal(t, 1, strings.Count(row("g-failed"), ">Download failed: no download client took it<"), "the reason is printed once: the line opens in place")
+	require.Regexp(t, `data-slot="trace-collapsible-content-inner"[^>]*>\s*</div>`, row("g-failed"), "nothing beneath the line")
+
+	// A rejection's line is its reasons, once: the press stops cutting the
+	// line, and the trace's panel under it is empty (the owner, 2026-12-30:
+	// "can we have the dropdown simply reveal the remaining text instead of
+	// re-printing the first line?").
+	refused := row("g-refused")
+	require.Equal(t, 1, strings.Count(refused, ">Quality: not wanted<"), "once on the row (the alert before a download holds it too)")
+	require.Regexp(t, `data-slot="trace-title"[^>]*>\s*<span class="sr-only">Rejected: </span>\s*<span data-reason>Quality: not wanted</span>`, refused)
+	require.Regexp(t, `data-slot="trace-collapsible-content-inner"[^>]*>\s*</div>`, refused, "nothing beneath the line")
 
 	require.Regexp(t, `^<button[^>]*aria-label="Download"`, tag("g-refused"))
 	require.Contains(t, tag("g-refused"), "text-label-2", "a refused release's download does not ask for the eye")

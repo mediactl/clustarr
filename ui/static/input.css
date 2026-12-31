@@ -4858,41 +4858,34 @@ a[data-release-link]:focus-visible {
   outline-offset: 2px;
   border-radius: var(--radius-xs);
 }
-/* The name's line (the owner, 2026-12-30: "We can align the author name
-   to the right when there's enough space"): the name, the year it gives
-   after it in the secondary label, and the author or artist at the line's
-   end when the pair fits on one line. A by-line that does not fit takes
-   the next line from its start, one line, cut: space-between and no auto
-   margin, so a dropped line is not set to the right. It ends at the
-   cell's edge, never under the download control. */
-[data-release-head] {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  align-items: baseline;
-  gap: 0.1875rem 0.75rem;
-}
-[data-release-head] > [data-release-title] {
-  min-width: 0;
-}
+/* The year a name gives follows it in the secondary label. */
 [data-release-year] {
   font-weight: 400;
   color: var(--label-2);
   font-variant-numeric: tabular-nums;
 }
-/* The lines under the name: the edition the name gives (Footnote, two
-   lines at most: it is free text, and a long one would break a capsule);
-   then the facts a release is chosen by, as badges (the owner: "the
-   source, the download type, the size, the release group, the format, and
-   the score"; "it might look better to use shadcn-templ's badge
-   component") on two lines, what it is and where it is from; the
-   secondary facts follow those as gray Footnote text for as long as the
-   line has room, " · " between two. A line breaks between two facts and
-   never inside one. */
-[data-releases] td[data-cell="title"] > * + * {
-  margin-block-start: 0.1875rem;
+/* Under the name, each on a line of its own and from the row's start (the
+   owner, 2026-12-30: "Title / Author / (badge)(badge)(badge) / 2 years -
+   ext data ... additional attention to grid alignment so we don't have
+   multi rows of badges with the time in the same row"; the designer's
+   ruling): the author or artist, one line, cut (until that day it stood at
+   the name's line's end when the pair fit, which set it left in one row
+   and right in the next); the edition the name gives, two lines at most
+   (it is free text, and a long one would break a capsule); the badges,
+   and nothing but badges; one line of text, and no badge in it. The
+   rhythm: 2 between the lines of text, 6 above the badges, 4 between
+   their two lines (the pair reads as one block), 6 above the text, 4
+   above a rejection. */
+[data-releases] td[data-cell="title"] > :is([data-release-by], [data-release-edition]) {
+  margin-block-start: 0.125rem;
 }
-:is([data-release-by], [data-release-edition], [data-release-line]) {
+[data-releases] td[data-cell="title"] > :is([data-release-badges], [data-release-text]) {
+  margin-block-start: 0.375rem;
+}
+[data-releases] td[data-cell="title"] > [data-row-lines] {
+  margin-block-start: 0.25rem;
+}
+:is([data-release-by], [data-release-edition], [data-release-text]) {
   font-size: var(--fs-footnote);
   line-height: var(--lh-footnote);
   --tracking: var(--ls-footnote);
@@ -4900,6 +4893,7 @@ a[data-release-link]:focus-visible {
   color: var(--label-2);
 }
 [data-release-by] {
+  display: block;
   min-width: 0;
   max-width: 100%;
   overflow: hidden;
@@ -4914,19 +4908,71 @@ a[data-release-link]:focus-visible {
   overflow: hidden;
   overflow-wrap: anywhere;
 }
-[data-release-line] {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.25rem 0.375rem;
-  overflow-wrap: anywhere;
-}
-[data-release-line] > [data-fact] {
+/* The badges: two lines, each a run of capsules at their own widths, 6
+   apart, from the row's start -- what the release is (format or quality,
+   size, score), then how it comes (protocol, indexer, group). Nothing
+   holds them in columns: on 2026-12-30 they stood in columns the list
+   shared (the designer's first ruling), and a track as wide as one row's
+   "myanonamouse" left 60 to 70 of nothing after every "epub"; the owner:
+   "the badge alignment does not look good", and the designer, shown the
+   built row: "the gaps carry no meaning". What lines up is the row's one
+   left edge. A line never wraps: when it is full the names in it give way
+   with an ellipsis (the format or quality, the indexer, the group), never
+   the size, the score or the protocol. From 40rem the two lines are one,
+   in the same order. */
+[data-release-badges] {
+  display: grid;
+  row-gap: 0.25rem;
   min-width: 0;
 }
-[data-release-line] > [data-fact]:not([data-slot="badge"]):not(:last-child)::after {
+[data-release-badge-line] {
+  display: flex;
+  flex-wrap: nowrap;
+  justify-content: flex-start;
+  column-gap: 0.375rem;
+  min-width: 0;
+}
+[data-releases] [data-release-badges] [data-slot="badge"][data-fact] {
+  flex: 0 0 auto;
+}
+[data-releases] [data-release-badges] [data-slot="badge"]:is([data-fact="format"], [data-fact="quality"], [data-fact="indexer"], [data-fact="group"]) {
+  flex-shrink: 1;
+}
+@container releases (width >= 40rem) {
+  [data-release-badges] {
+    display: flex;
+    flex-wrap: nowrap;
+    column-gap: 0.375rem;
+  }
+  [data-release-badge-line] {
+    display: contents;
+  }
+}
+/* The text line: its facts with " · " between two, the age first. It
+   breaks between two facts, and no line begins or ends with a dot: every
+   fact, the first too, leads with its dot in a box 14 wide, and the line
+   starts 14 before its place and is cut there, so the dot that begins a
+   line is the one not drawn. A fact longer than the line breaks inside
+   itself, its next lines under its text and not under its dot. */
+[data-release-text] {
+  display: flex;
+  flex-wrap: wrap;
+  margin-inline-start: -0.875rem;
+  clip-path: inset(0 0 0 0.875rem);
+  font-variant-numeric: tabular-nums;
+}
+[data-release-text] > [data-fact] {
+  position: relative;
+  min-width: 0;
+  padding-inline-start: 0.875rem;
+  overflow-wrap: anywhere;
+}
+[data-release-text] > [data-fact]::before {
   content: "·";
-  margin-inline-start: 0.375rem;
+  position: absolute;
+  inset-inline-start: 0;
+  width: 0.875rem;
+  text-align: center;
 }
 /* A badge is drawn by the kind of fact it holds, never by its value (the
    owner, 2026-12-30: "The badges should be colored/styled based on the
@@ -4940,10 +4986,35 @@ a[data-release-link]:focus-visible {
    behind a gauge; nothing or less is the secondary label, never red: it
    is a rank, not a state. */
 [data-releases] [data-slot="badge"][data-fact] {
+  min-width: 0;
+  max-width: 100%;
   border: var(--hairline) solid transparent;
   background: var(--fill-3);
   color: var(--label-1);
   font-variant-numeric: tabular-nums;
+}
+/* One casing for every badge (the owner, 2026-12-30: "The badge text
+   should also be the same casing - so probably lowercase (except for
+   something like MiB or KiB which needs the casing preserved)"): lower
+   case, but the size and the score, whose units carry meaning ("MiB",
+   "1.25M"). It is drawn, not written: the text is its source's, and a
+   name's or a token's own casing is the badge's tooltip (releaseFact.Title),
+   since a browser may copy and announce what is drawn. Text that is no
+   badge keeps its casing, the table's indexer too. */
+[data-releases] [data-slot="badge"][data-fact]:not([data-fact="size"], [data-fact="score"]) {
+  text-transform: lowercase;
+}
+/* A badge's text is cut inside it with an ellipsis where its track is
+   narrower than its name (an indexer's, a quality's, a group's). A score
+   has two forms, and the narrow list draws the short one. */
+[data-badge-text] {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+[data-badge-text][data-short] {
+  display: none;
 }
 [data-releases] [data-slot="badge"]:is([data-fact="format"], [data-fact="quality"]) {
   background: color-mix(in srgb, var(--indigo) 16%, transparent);
@@ -4970,13 +5041,17 @@ a[data-release-link]:focus-visible {
 /* A row's rejections, and a failed grab's reason: the vendored trace (the
    owner: "on one line with the icon and cut off - with the ability to
    click it to view the full text"). One Footnote line in the secondary
-   label, its glyph 12; a press opens every reason beneath it, one a line.
-   Not red (often every row is rejected, and red is a failed grab's): the
-   glyph is the verdict, tinted only for a reason that stands. */
+   label, its glyph 12, cut at the row's width; a press stops cutting it,
+   so the same text stands in full, a reason a line, and nothing is
+   printed again beneath it (the owner: "can we have the dropdown simply
+   reveal the remaining text instead of re-printing the first line?"). The
+   trace's panel is empty and not drawn. Not red (often every row is
+   rejected, and red is a failed grab's): the glyph is the verdict, tinted
+   only for a reason that stands. */
 [data-row-lines] {
   gap: 0.1875rem;
 }
-[data-row-lines] :is([data-slot="trace-line"], [data-slot="trace-collapsible-content-inner"]) {
+[data-row-lines] [data-slot="trace-line"] {
   font-size: var(--fs-footnote);
   line-height: var(--lh-footnote);
   --tracking: var(--ls-footnote);
@@ -5009,19 +5084,32 @@ a[data-release-link]:focus-visible {
   outline-offset: 2px;
   box-shadow: none;
 }
-/* The reasons beneath start where the line's text does (the glyph, then
-   its gap), under the trace's own rule. */
-[data-row-lines] [data-slot="trace-collapsible-content-inner"] {
-  margin: 0.1875rem 0 0 calc(0.375rem - var(--hairline) / 2);
-  padding: 0 0 0 calc(0.625rem - var(--hairline) / 2);
-  border-inline-start: var(--hairline) solid var(--separator-strong, var(--separator));
+/* Open: the line's text is no longer cut. Each reason is a line, the
+   glyph and the chevron stay on the first. */
+[data-row-lines] [data-slot$="collapsible-content"] {
+  display: none;
 }
-[data-row-lines] [data-reason] {
-  display: block;
+[data-row-lines] [data-row-line][data-open] [data-slot="trace-title"] {
+  overflow: visible;
+  white-space: normal;
   overflow-wrap: anywhere;
 }
-[data-row-lines] [data-grab-error] [data-slot="trace-collapsible-content-inner"] {
-  color: var(--status-fail);
+[data-row-lines] [data-row-line][data-open] [data-reason] {
+  display: block;
+}
+[data-row-lines] [data-row-line][data-open] [data-reason-sep] {
+  display: none;
+}
+/* 4 between two reasons, so a reason that wraps is not read as the next
+   (the designer, shown the open line). */
+[data-row-lines] [data-row-line][data-open] [data-reason] ~ [data-reason] {
+  margin-block-start: 0.25rem;
+}
+[data-row-lines] [data-row-line][data-open] :is([data-slot="trace-collapsible-trigger"], [data-slot="trace-line"]) {
+  align-items: flex-start;
+}
+[data-row-lines] [data-row-line][data-open] [data-slot="trace-icon"] {
+  margin-block-start: calc((var(--lh-footnote) - 0.75rem) / 2);
 }
 /* Its region (§5.10): the row's last line takes the row's bottom padding
    and reaches up to the tier's minimum, over the facts, never as far as the
@@ -5097,8 +5185,7 @@ a[data-release-link]:focus-visible {
    name's and the download's, which are the row's two cells), the name and
    its lines, then the download control in a 44 slot of its own, centred on
    the row. The slot reaches into the trailing inset, so the drawn control
-   ends where the platter's inset does. The table's one line under the name
-   is not the list's. */
+   ends where the platter's inset does. */
 @container releases (width < 64rem) {
   [data-releases],
   [data-releases] > [data-slot="table-body"] {
@@ -5142,8 +5229,26 @@ a[data-release-link]:focus-visible {
     width: var(--hit-touch);
     height: var(--hit-touch);
   }
-  [data-release-line="under"] {
+}
+/* Under 40rem (a phone's sheet and page) the score is its short form. */
+@container releases (width < 40rem) {
+  [data-badge-text][data-full] {
     display: none;
+  }
+  [data-badge-text][data-short] {
+    display: inline;
+  }
+}
+/* The narrowest phones (a panel under 360: 343 on a phone 375 wide): a
+   video release's first line -- "bluray-1080p", "58.00 GiB" and a score of
+   "−2,500" -- is 264 wide of the 261 there, so a badge's inset is 6 and
+   the badges stand 4 apart, and the quality is whole. */
+@container releases (width < 22.5rem) {
+  [data-release-badge-line] {
+    column-gap: 0.25rem;
+  }
+  [data-releases] [data-release-badges] [data-slot="badge"][data-fact] {
+    padding-inline: 0.375rem;
   }
 }
 /* A season search's filter is the row's width on a phone, two equal
@@ -5173,8 +5278,11 @@ a[data-release-link]:focus-visible {
   [data-releases] th:is([data-col="languages"], [data-col="bitrate"], [data-col="size"], [data-col="age"]) {
     width: 6.5rem;
   }
-  [data-releases] th:is([data-col="source"], [data-col="score"]) {
-    width: 7rem;
+  [data-releases] th[data-col="source"] {
+    width: 8rem;
+  }
+  [data-releases] th[data-col="score"] {
+    width: 6rem;
   }
   [data-releases] th[data-col="peers"] {
     width: 5rem;
@@ -5213,21 +5321,27 @@ a[data-release-link]:focus-visible {
     --tracking: var(--ls-subheadline);
     font-weight: 500;
   }
-  /* Its columns say what the list's lines do. What has no column stays
-     under the name, on one line: the release group and the posted parts. */
-  :is([data-release-line="what"], [data-release-line="where"]) {
+  /* Its columns say what the list's badges do, the release group under
+     the format or quality as the protocol stands under the indexer. What
+     no column says stays under the name, on the text line: the notes and
+     the posted parts, and here the age and the peers. A line whose every
+     fact a column says is not drawn. */
+  [data-release-badges],
+  [data-release-text] > :is([data-fact="languages"], [data-fact="bitrate"]),
+  [data-release-text]:not([data-has-kept], [data-has-when]) {
     display: none;
+  }
+  [data-releases] td:is([data-cell="quality"], [data-cell="format"]) > [data-slot="badge"] + [data-slot="badge"] {
+    display: flex;
+    margin-block-start: 0.1875rem;
   }
 }
 /* From 76rem Age and Peers are columns, and leave the line under the name;
    a line with nothing else is not drawn. */
 @container releases (width >= 76rem) {
-  [data-release-line="under"]:not([data-has-fixed]),
-  [data-release-line="under"] > :is([data-fact="age"], [data-fact="peers"]) {
+  [data-release-text]:not([data-has-kept]),
+  [data-release-text] > :is([data-fact="age"], [data-fact="peers"]) {
     display: none;
-  }
-  [data-release-line="under"] > [data-fact][data-fixed-last]:not(:last-child)::after {
-    content: none;
   }
 }
 /* The middle tier (a desktop's sheet): Age and Peers are not columns. */

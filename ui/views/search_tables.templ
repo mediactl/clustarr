@@ -32,10 +32,10 @@ import (
 // (SearchPanelView) serves every kind through the shared /searches routes,
 // and one row template draws every kind's releases, with the columns of
 // the Search's kind (SearchPanel.Columns, releaseColumns). Under 64rem of
-// the panel's own width a row is a list row -- the release's name in full,
-// what it is, where it comes from, why it was rejected, and its download
-// control -- and from there a table of fixed columns whose name column
-// takes the rest; the stylesheet draws one or the other from the same
+// the panel's own width a row is a list row -- the release's name, its
+// author, its badges on two lines, one line of text, why it was rejected,
+// and its download control -- and from there a table of
+// fixed columns whose name column takes the rest; the stylesheet draws one or the other from the same
 // markup (input.css, "Interactive search: the releases"). Every row ends
 // in the one grabCell, so a grab and a poll answer in the same columns
 // whatever the kind.
@@ -95,36 +95,43 @@ templ releaseCell(p SearchPanel, r ReleaseRow, c releaseColumn) {
 		case "title":
 			@table.Cell(table.CellProps{Attributes: templ.Attributes{"role": "cell", "data-cell": "title"}}) {
 				{{ name := displayName(p, r) }}
-				<span data-release-head>
-					@releaseTitle(r, name)
-					if name.By != "" {
-						<span data-release-by>{ name.By }</span>
-					}
-				</span>
+				@releaseTitle(r, name)
+				if name.By != "" {
+					<span data-release-by>{ name.By }</span>
+				}
 				if edition := name.edition(); edition != "" {
 					<span data-release-edition>{ edition }</span>
 				}
-				@factLine("what", releaseWhat(p, r), false)
-				@factLine("where", releaseWhere(p, r, name), false)
-				@factLine("under", releaseUnder(r, name), underFixed(r, name))
+				<span data-release-badges>
+					for _, line := range releaseBadgeLines(p, r) {
+						<span data-release-badge-line>
+							for _, f := range line {
+								@factBadge(f)
+							}
+						</span>
+					}
+				</span>
+				if text := releaseText(p, r, name); len(text) > 0 {
+					<span { releaseTextAttrs(r, name)... }>
+						for _, f := range text {
+							<span { f.attrs()... }>{ f.Text }</span>
+						}
+					</span>
+				}
 				if len(r.Rejections) > 0 || r.Grab == "failed" {
 					@rowLines(r)
 				}
 			}
 		case "format":
 			@table.Cell(table.CellProps{Attributes: templ.Attributes{"role": "cell", "data-cell": "format", "data-format": r.Quality}}) {
-				if r.Quality != "" {
-					@badge.Badge(badge.Props{Variant: badge.VariantSecondary, Attributes: templ.Attributes{"data-fact": "format"}}) {
-						{ r.Quality }
-					}
+				for _, f := range qualityFact(p, r) {
+					@factBadge(f)
 				}
 			}
 		case "quality":
 			@table.Cell(table.CellProps{Attributes: templ.Attributes{"role": "cell", "data-cell": "quality"}}) {
-				if r.Quality != "" {
-					@badge.Badge(badge.Props{Variant: badge.VariantSecondary, Attributes: templ.Attributes{"data-fact": "quality"}}) {
-						{ r.Quality }
-					}
+				for _, f := range qualityFact(p, r) {
+					@factBadge(f)
 				}
 			}
 		case "bitrate":
@@ -140,7 +147,7 @@ templ releaseCell(p SearchPanel, r ReleaseRow, c releaseColumn) {
 				<span data-release-indexer>{ r.Indexer }</span>
 				if r.Protocol != "" {
 					@badge.Badge(badge.Props{Variant: badge.VariantSecondary, Attributes: templ.Attributes{"data-release-protocol": true, "data-fact": "protocol"}}) {
-						{ protocolLabel(r.Protocol) }
+						<span data-badge-text>{ protocolLabel(r.Protocol) }</span>
 					}
 				}
 			}
@@ -193,38 +200,26 @@ templ releaseYear(name releaseName) {
 	}
 }
 
-// factLine is one line of facts in a row's text cell. A primary fact --
-// one a release is chosen by -- is a badge (the owner, 2026-12-30: "for
-// items like EPUB (format), the KiB count, indexer source, etc - it might
-// look better to use shadcn-templ's badge component"), the format or
-// quality the filled one; a secondary fact is Footnote text after them,
-// " · " between two (the stylesheet's). line names the line
-// (data-release-line): "what" and "where" are the list's, "under" the
-// table's; fixed says the table's line has a fact every width draws.
-templ factLine(line string, facts []releaseFact, fixed bool) {
-	if len(facts) > 0 {
-		<span
-			data-release-line={ line }
-			if fixed {
-				data-has-fixed
-			}
-		>
-			for _, f := range facts {
-				if f.Primary {
-					@badge.Badge(badge.Props{Variant: f.variant(), Attributes: f.attrs()}) {
-						if f.Icon != "" {
-							@icon.Icon(f.Icon)(icon.Props{Size: 12, Attributes: templ.Attributes{"aria-hidden": "true"}})
-						}
-						if f.Label != "" {
-							<span class="sr-only">{ f.Label }</span>
-						}
-						{ f.Text }
-					}
-				} else {
-					<span { f.attrs()... }>{ f.Text }</span>
-				}
-			}
-		</span>
+// factBadge is one of the facts a release is chosen by, as a badge (the
+// owner, 2026-12-30: "for items like EPUB (format), the KiB count, indexer
+// source, etc - it might look better to use shadcn-templ's badge
+// component"). Its text stands in a span of its own, which cuts a long
+// name with an ellipsis inside the badge's track; a score's two forms are
+// two spans, of which the stylesheet draws one.
+templ factBadge(f releaseFact) {
+	@badge.Badge(badge.Props{Variant: f.variant(), Attributes: f.attrs()}) {
+		if f.Icon != "" {
+			@icon.Icon(f.Icon)(icon.Props{Size: 12, Attributes: templ.Attributes{"aria-hidden": "true"}})
+		}
+		if f.Label != "" {
+			<span class="sr-only">{ f.Label }</span>
+		}
+		if f.Short != "" {
+			<span data-badge-text data-full>{ f.Text }</span>
+			<span data-badge-text data-short>{ f.Short }</span>
+		} else {
+			<span data-badge-text>{ f.Text }</span>
+		}
 	}
 }
 
@@ -232,11 +227,15 @@ templ factLine(line string, facts []releaseFact, fixed bool) {
 // 2026-12-30: "the alert text could be on one line with the icon and cut
 // off - with the ability to click it to view the full text"): why the
 // release was rejected, and how its grab failed. Each is one line, its
-// glyph and its text cut at the row's width, and a press opens all of it
-// beneath, one reason a line. Each has a stable id (lineID): the panel is
-// swapped whole while a grab's outcome is awaited, and shell.js opens
-// again the ones a person opened. The glyph is the verdict: an alert for a
-// reason that stands, a clock when every reason may pass.
+// glyph and its text cut at the row's width, and a press stops cutting
+// it: the same text in full, a reason a line, and nothing printed again
+// beneath (the owner, the same day: "can we have the dropdown simply
+// reveal the remaining text instead of re-printing the first line?"). So
+// the trace's panel is empty: it is kept for the vendored collapsible,
+// which names the line by its panel's id. Each has a stable id (lineID):
+// the panel is swapped whole while a grab's outcome is awaited, and
+// shell.js opens again the ones a person opened. The glyph is the verdict:
+// an alert for a reason that stands, a clock when every reason may pass.
 templ rowLines(r ReleaseRow) {
 	@trace.Trace(trace.Props{Attributes: templ.Attributes{"data-row-lines": true}}) {
 		if len(r.Rejections) > 0 {
@@ -252,15 +251,11 @@ templ rowLines(r ReleaseRow) {
 						}
 						@trace.Title() {
 							<span class="sr-only">Rejected: </span>
-							{ rejectionSummary(r.Rejections) }
+							@templ.Raw(reasonsHTML(r.Rejections))
 						}
 					}
 				}
-				@trace.CollapsibleContent() {
-					for _, reason := range r.Rejections {
-						<span data-reason>{ sentence(reason) }</span>
-					}
-				}
+				@trace.CollapsibleContent()
 			}
 		}
 		if r.Grab == "failed" {
@@ -275,9 +270,7 @@ templ rowLines(r ReleaseRow) {
 						}
 					}
 				}
-				@trace.CollapsibleContent() {
-					<span data-reason>{ sentence(r.GrabError) }</span>
-				}
+				@trace.CollapsibleContent()
 			}
 		}
 	}
