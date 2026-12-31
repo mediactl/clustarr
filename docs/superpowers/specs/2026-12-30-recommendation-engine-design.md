@@ -119,6 +119,24 @@ or a play-only history scored by a model trained on likes (§9 lists these
 as the harness's first experiments). The agent's CPU limit is 500m; no
 timing was taken at that limit.
 
+**Two more measurements, the same day**, after the owner asked whether
+TMDB's or another service's data could stand in for the missing years.
+
+- **TMDB's similar lists are no substitute.** The catalog holds 20 for
+  each title: 22,944 entries for the 1,149 titles, 2,347 of them naming
+  another library title. Scored as above, the lists alone reach nDCG@10
+  .089, .084, .078 and .071 at 3, 5 and 10 titles and 80%: about a third
+  of popularity's. Merged with the crowd at equal weight they pull it from
+  .275 to .202 at three titles and from .200 to .158 on a long history.
+- **The model's ask, timed.** One packet of 25 made-up candidates in §8's
+  shape, put to the model talos runs now (llama.cpp, a 35B model on one T4
+  and host memory): 5,369 tokens read in 13.4 s and 649 written in 16.7 s,
+  30 s in all, with the model's thinking off. With thinking on it wrote
+  4,000 tokens of reasoning in 102 s and no answer. The reply kept its
+  schema and ignored the limit it was asked to keep: ten of twenty titles
+  stood more than eight places from their rank. It is one run on made-up
+  titles, and §8 was changed for it.
+
 ## 3. Intent
 
 - A person's list is made by an engine with no language model in it:
@@ -212,7 +230,7 @@ own order, each with what it knows about why. `pkg/recommend/source`:
 | `crowd.ease` | EASE's score over the person's positives | the library's model | Films with a row in the model |
 | `crowd.walk` | RP3beta's score over the same | the library's model | The same |
 | `content.likeness` | the steadied score of the 12-16 design §5.4 | the catalog, the taste | Every title |
-| `content.similar` | TMDB's similar lists of the person's seeds, by seed weight | the catalog | Every title TMDB lists |
+| `content.similar` | TMDB's similar lists of the person's seeds, by seed weight | the catalog | Only a title with no row in the model, and a kind with no model (measured, §2: merged with the crowd it costs a quarter of the score) |
 | `declared` | titles matching a declared like, by community rating | the profile | Every title; the only source for a person under the evidence gate who declared likes |
 | `arrivals` | newest in the library | the catalog | Every title |
 | `popular` | public likes where the dataset knows the title, else rating by votes | the model, the catalog | The last fallback |
@@ -256,9 +274,11 @@ sources' scores are not on one scale:
     merged(c) = sum over sources s of weight_s / (60 + rank_s(c))
 
 Starting weights (call; only the crowd's is measured): crowd 1.0, split as
-§5.3; `content.likeness` 0.5; `content.similar` 0.3; `declared` 0.3;
-`arrivals` 0.1; `popular` 0.1. Ties break by title id, so the same inputs
-always give the same list.
+§5.3; `content.likeness` 0.5; `content.similar` 0.3 for a title with no
+row in the model and nothing for one that has a row (measured, §2);
+`declared` 0.3; `arrivals` 0.1; `popular` 0.1. `content.likeness` is owed
+the same test before it is merged at any weight (§9, experiment 1). Ties
+break by title id, so the same inputs always give the same list.
 
 Then, in order:
 
@@ -275,8 +295,10 @@ than the dataset is among them. Under the weights above the best such
 title could rise no higher than about sixtieth. So a title with no row
 gives the crowd's weight to its content sources: for it,
 `content.likeness` weighs 1.5 (call, to be measured by hiding rows in the
-harness). Series, anime, music and books have no crowd model yet (§11)
-and run the same merge on the content sources alone.
+harness). A second way, to be measured beside it: lend such a title the
+row of the titles nearest it by content that have one. Series, anime,
+music and books have no crowd model yet (§11) and run the same merge on
+the content sources alone.
 
 ### 5.6 What is kept about each title
 
@@ -329,6 +351,25 @@ its SHA-256, its licence and how its ids map to TMDB's. The first is
   runs when the object is missing or the dataset's version changed.
 - **A cluster with no way out** is served by `hack/recommend-ratings`,
   which puts a local copy of the archive through the same code.
+
+**Fresher data was looked for (2026-12-30)** and no open, current,
+per-person dataset for films or television was found:
+
+| Source | What it has | Used? |
+| --- | --- | --- |
+| MovieLens 32M | Ratings to October 2023; the newest full release (25M ends in November 2019) | The base |
+| MovieLens Beliefs 2024, release 2 | 6.2 million ratings to May 2024, about 768,000 of them after the 32M set ends; 359 titles from 2024; no id links, so titles are matched by name and year | A later, optional extension under the same licence. It adds seven months |
+| Letterboxd | A scraped set of 145 million ratings to August 2026 exists | No. Its terms forbid scraping, and its API is not granted for recommendation projects |
+| TMDB | No per-person data; item lists | No. Its API terms forbid use "in connection with, including for training, a machine learning (ML) or artificial intelligence (AI) based Application", and its lists measured a third of popularity (§2) |
+| TheTVDB, IMDb, Rotten Tomatoes, Metacritic | Aggregate scores, or terms that forbid collection | No |
+| Trakt | Related titles for films and series, live | A candidate source for titles with no row, fetched for the library's own titles. Its policy allows recommendations inside an app and forbids harvesting. Not measured |
+| Wikipedia clickstream | Which article readers went to next; monthly, CC0, films and series, mapped through Wikidata | A candidate for the same. It records curiosity, not liking. Not measured |
+| ListenBrainz, Open Library | Per-person listens (CC0) and reading logs, current | The datasets for music and books (§11) |
+
+So the base stays, and the years after it are served from the other side:
+§5.5's rule, and whichever candidate above passes the test TMDB's lists
+failed, scored on the library's titles against what public people went on
+to like. None is adopted on trust.
 
 ### 6.2 A library's model
 
@@ -447,18 +488,22 @@ the only thing the model is given: no tools, no window, no second ask.
   be: context the model reads, which rules nothing out. Only `avoids`
   removes a title, and the engine has already done it.
 - The packet names nobody: no account, no username.
-- 25 candidates, about 5,000 tokens (estimate).
+- 25 candidates: 5,369 tokens for a made-up packet (measured, §2).
 
-**The reply**, under a schema: `order`, the ids it keeps, best first;
-`reasons`, one line for each; `drop`, up to `maxDrop` ids, each with one of
-`off_profile`, `too_similar`, `wrong_mood`.
+**The reply**, under a schema: for each candidate, a `nudge` (`up2`,
+`up1`, `keep`, `down1`, `down2` or `drop`, a drop with one of
+`off_profile`, `too_similar`, `wrong_mood`) and one line of reason. The
+model's thinking is turned off for this ask (measured, §2).
 
-**The check** (`pkg/recommend/packet`): every id is the packet's, none
-twice; no title stands more than `maxMove` places from its engine rank;
-no more than `maxDrop` dropped; `choose` are left. A reply that fails is
-thrown away whole and the engine's order stands, with reasons written from
-`because` by template. The answer goes into the collection's picks as
-today, with how far each title moved.
+**The engine moves the titles, not the model** (`pkg/recommend/packet`).
+A title's new place is its rank less `maxMove`/2 for each step of its
+nudge, ties by rank, and the lowest-ranked `maxDrop` of the drops are
+honoured. No reply can move a title more than `maxMove` places or name
+one the packet lacks: asked to reorder freely within a limit, the model
+broke it for half the titles (§2). A reply that fails its schema, or
+leaves out a candidate, counts as `keep` for what is missing; reasons the
+model did not write are written from `because` by template. The answer
+goes into the collection's picks as today, with how far each title moved.
 
 **When.** After a list is written, if its packet's digest is new, and at
 most once in six hours for a person and library (call). A list is shown
@@ -518,7 +563,7 @@ and one object store. No CRD, no table, no binary.
 | 0 | `measure`, `hack/recommend-eval public` | §2's table from the tree's code within 0.005; experiment 1 run |
 | 1 | `ratings`, `linear`, the train task, the object store, the metrics | EASE against a hand-solved matrix; on kind, a training from a small fixture dataset; on talos, the Movies model with its numbers |
 | 2 | `source`, `merge`, `serve`, the list task and record, rows from the list | on kind, a person with three likes gets a list the crowd leads, and a play changes it in seconds with the model server stopped |
-| 3 | `packet`, the bounded turn | on kind with a stub model, a reply that moves a title too far is refused and the engine's order stands; the ask timed on talos |
+| 3 | `packet`, the bounded turn | on kind with a stub model, no reply moves a title past the limit and a broken reply leaves the engine's order; the ask timed on real packets on talos |
 | 4 | leads into wants, a "similar to this title" request answered by the agent, Something different from the engine | its own design note first |
 | 5 | A dataset for another kind | one decision for each (§11) |
 
@@ -567,6 +612,13 @@ TheTVDB.
    experiments, not by this document.
 6. **The list is a NATS record, not a Postgres row.** An agent writes no
    table, and nothing queries across lists yet.
+7. **TMDB's terms and the language model.** The clause quoted in §6.1
+   reads on any use of TMDB's content "in connection with" an AI
+   application, not only on training. The recommender has put TMDB's
+   genres, keywords and people before a language model since 2026-12-16,
+   and the packet's `facts` would too. Whether that use is inside the
+   terms is the owner's to judge. Wikidata (CC0) carries most of the same
+   facts and is the way out if it is not.
 
 ## 14. Not verified
 
@@ -574,8 +626,10 @@ TheTVDB.
   good models; the public numbers are the evidence.
 - The content model, the merge and §5.5's rule (§9, experiments 1 to 3).
 - Training time at the agent's CPU limit.
-- The packet's size in tokens and the bounded ask's time on the local
-  model.
+- The bounded ask on real packets. It was timed once, on made-up titles
+  (§2).
+- Trakt's related lists, Wikipedia's clickstream and the borrowed row of
+  §5.5 as sources for titles the model cannot see.
 - Whether the model's reorder beats the engine's order. Phase 3 logs how
   far it moves titles and what gets played, and if it does not win, the
   model writes reasons only.

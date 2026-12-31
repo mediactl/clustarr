@@ -70,6 +70,10 @@ what they do not cover.
    trained weights. The dataset's terms (research use, nothing commercial without
    GroupLens's permission, redistribution only under the same terms, acknowledgement)
    are stated beside the switch, and the project acknowledges Harper and Konstan (2015).
+   No open, current, per-person dataset for films or television was found
+   (2026-12-30; the design's §6.1 lists what was checked): 32M is the newest full
+   MovieLens release, Letterboxd's terms forbid collecting its ratings, and TMDB's forbid
+   machine-learning use and its lists measured a third of popularity.
 
 4. **One model for each library, trained on that library's titles.** The universe is
    the library's titles, the titles in people's histories and a bounded set of
@@ -97,12 +101,14 @@ what they do not cover.
    `clustarr-recommend-lists`. The topology gains one consumer for training. There is
    no new binary, CRD or table, and no invariant changes.
 
-8. **The language model is given one packet and may only reorder it.** The packet
+8. **The language model is given one packet and may only nudge it.** The packet
    (`recommend.packet/v1`) is the list's first 25 with their evidence and facts, the
    person's declared profile and their recent titles, and the limits of the task. The
-   reply is an order, a reason for each and a few drops. A title may move at most
-   eight places; an id from outside the packet, or a move past the limit, discards the
-   reply and the engine's order stands. There are no tools and no second ask.
+   reply is a nudge for each title (up or down one or two steps, keep, or drop) and a
+   reason. The engine applies the nudges, so no reply can move a title more than eight
+   places or name one the packet lacks. There are no tools, no thinking and no second
+   ask. Measured once: asked to reorder freely within a limit, the model broke the limit
+   for half the titles.
 
 9. **A title the public data cannot see is not buried.** A title with no row in the
    model, which is every film newer than the dataset and every series until a dataset
@@ -121,8 +127,8 @@ what they do not cover.
 ## Consequences
 
 - **A list follows a play in seconds**, since scoring is a sparse sum. The model's turn
-  becomes one short ask on about 5,000 tokens, and only when the top 25 changed. Both
-  figures for the model are estimates until phase 3 times them.
+  becomes one short ask, and only when the top 25 changed: 30 s for a made-up packet of
+  5,369 tokens on the model talos runs now, with its thinking off (one run).
 - **More history makes the list better and costs nothing more.** The packet stays the
   same size. More people are more independent tasks. More titles are the real limit:
   the matrix is 8 n^2 bytes while it is inverted, 200 MB at the 5,000 cap.
@@ -144,6 +150,11 @@ what they do not cover.
   not measured.** They are the harness's first experiments, and the defaults may move.
 - **Nothing about a person leaves the cluster.** Public data comes in; the one request
   out is for a public file.
+- **TMDB's API terms forbid using its content "in connection with, including for
+  training, a machine learning (ML) or artificial intelligence (AI) based Application".**
+  The recommender has shown TMDB's facts to a language model since 2026-12-16 and the
+  packet would too. Whether that is inside the terms is the owner's to judge; Wikidata
+  (CC0) is the other source of those facts.
 
 ## Alternatives considered
 
@@ -173,3 +184,9 @@ what they do not cover.
 - **Train on the household's own plays.** Ten people cannot fill a co-occurrence matrix.
 - **Lists as Postgres rows.** Only the manager writes the library store, and nothing
   queries across lists.
+- **Train on Letterboxd, TMDB, Trakt or review sites to reach past 2023.** Letterboxd
+  has the data and its terms forbid collecting it. TMDB, TheTVDB, IMDb and the review
+  sites publish no per-person data, or forbid this use. TMDB's and Trakt's item lists
+  are not training data; TMDB's measured a third of popularity on the library, and
+  Trakt's and Wikipedia's clickstream are candidates only for titles the model cannot
+  see, each to be measured first.
