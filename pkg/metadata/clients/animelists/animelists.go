@@ -73,6 +73,13 @@ const DefaultURL = "https://raw.githubusercontent.com/Fribb/anime-lists/master/a
 // client checks for a new one. Fribb rebuilds the file daily.
 const DefaultRefresh = 24 * time.Hour
 
+// RetryFailed is how long a failed first download is remembered: within it
+// Resolve answers that failure at once. Every refresh of the metadata agent
+// asks here, one download at a time, so with none remembered each item
+// waited out its own timeout behind the ones before it and no metadata came
+// at all while the host was away (kind, 2026-12-31: 24 films queued).
+const RetryFailed = 5 * time.Minute
+
 // MaxDatasetBytes caps one download: eight times the file's size on
 // 2026-09-23, and far below what would hurt the gateway.
 const MaxDatasetBytes int64 = 64 << 20
@@ -131,6 +138,10 @@ type Client struct {
 	ds       *dataset
 	etag     string
 	loadedAt time.Time
+	// failed is the last download's error while there is no dataset, and
+	// failedAt when it came.
+	failed   error
+	failedAt time.Time
 }
 
 // New builds a Client. Nothing is downloaded until the first Resolve.
@@ -256,13 +267,11 @@ func index(entries []entry) *dataset {
 
 // load returns the current dataset, downloading it when there is none or
 // it is older than the refresh interval. A failed refresh keeps serving
-// the dataset it already has; only a failed first download is an error.
+// the dataset it already has; only a failed first download is an error,
+// and it is every caller's answer for RetryFailed.
 func (c *Client) load(ctx context.Context) (*dataset, error) {
-	c.mu.RLock()
-	ds, fresh := c.ds, c.ds != nil && c.now().Sub(c.loadedAt) < c.refresh
-	c.mu.RUnlock()
-	if fresh {
-		return ds, nil
+	if ds, done, err := c.held(); done {
+		return ds, err
 	}
 
 	select {
@@ -272,13 +281,13 @@ func (c *Client) load(ctx context.Context) (*dataset, error) {
 	}
 	defer func() { <-c.sem }()
 
+	ds, done, err := c.held()
+	if done {
+		return ds, err // another caller asked while this one waited
+	}
 	c.mu.RLock()
-	ds, fresh = c.ds, c.ds != nil && c.now().Sub(c.loadedAt) < c.refresh
 	etag := c.etag
 	c.mu.RUnlock()
-	if fresh {
-		return ds, nil // another caller refreshed it while this one waited
-	}
 
 	next, nextETag, err := c.download(ctx, etag, ds != nil)
 	if err != nil {
@@ -289,15 +298,40 @@ func (c *Client) load(ctx context.Context) (*dataset, error) {
 			c.mu.Unlock()
 			return ds, nil
 		}
+		// A caller that gave up says nothing about the host.
+		if ctx.Err() == nil {
+			logging.FromContext(ctx).WarnContext(ctx, "animelists: the dataset could not be downloaded; anime ids are not added until it is",
+				"err", err, "retryAfter", RetryFailed.String())
+			c.mu.Lock()
+			c.failed, c.failedAt = err, c.now()
+			c.mu.Unlock()
+		}
 		return nil, err
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	c.failed = nil
 	if next != nil {
 		c.ds, c.etag = next, nextETag
 	}
 	c.loadedAt = c.now()
 	return c.ds, nil
+}
+
+// held is what a caller is answered with no download: the dataset while it
+// is fresh, or a first download's failure while it is remembered. done is
+// false when it is time to ask, and ds is then the stale dataset, if any.
+func (c *Client) held() (ds *dataset, done bool, err error) {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	now := c.now()
+	switch {
+	case c.ds != nil:
+		return c.ds, now.Sub(c.loadedAt) < c.refresh, nil
+	case c.failed != nil && now.Sub(c.failedAt) < RetryFailed:
+		return nil, true, c.failed
+	}
+	return nil, false, nil
 }
 
 // download fetches the file, conditionally when haveOne. A 304 returns a

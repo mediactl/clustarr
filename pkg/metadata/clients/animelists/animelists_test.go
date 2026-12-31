@@ -219,3 +219,37 @@ func TestPingIsAHeadRequest(t *testing.T) {
 	require.NoError(t, newClient(s, nil).Ping(context.Background()))
 	require.Equal(t, http.MethodHead, s.requests[0].Method)
 }
+
+// The metadata agent asks for every item it refreshes, one download at a
+// time: with a failure not remembered, each waits out its own timeout.
+func TestAFailedFirstDownloadIsRememberedForAWhile(t *testing.T) {
+	s := serve(t)
+	s.status = http.StatusBadGateway
+	now := time.Date(2026, 9, 23, 0, 0, 0, 0, time.UTC)
+	c := newClient(s, func() time.Time { return now })
+	ids := metadata.ExternalIDs{metadata.KeyTVDB: "267440"}
+
+	// A caller that gave up is no failure of the host's.
+	gone, cancel := context.WithCancel(context.Background())
+	cancel()
+	_, err := c.Resolve(gone, commonv1.MediaKindSeries, ids)
+	require.ErrorIs(t, err, context.Canceled)
+	asked := s.count()
+
+	_, first := c.Resolve(context.Background(), commonv1.MediaKindSeries, ids)
+	require.Error(t, first)
+	require.NotErrorIs(t, first, context.Canceled)
+	once := s.count()
+	require.Greater(t, once, asked, "a caller that gave up is not remembered as a failure")
+	for range 3 {
+		_, err := c.Resolve(context.Background(), commonv1.MediaKindSeries, ids)
+		require.Equal(t, first, err)
+	}
+	require.Equal(t, once, s.count(), "the failure answers the callers after it")
+
+	s.mu.Lock()
+	s.status = 0
+	s.mu.Unlock()
+	now = now.Add(animelists.RetryFailed)
+	require.Equal(t, "9541", resolve(t, c, commonv1.MediaKindSeries, ids)[extid.KeyAniDB], "and it is asked again")
+}
