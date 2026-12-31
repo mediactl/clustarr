@@ -69,6 +69,7 @@ var fieldHelp = map[string]map[string]string{
 		"slots":                       "Requests answered at once, each with its own context.",
 		"source":                      "Where the weights are: hf://owner/repository, with :quant to pick one, or pvc://claim/path to a .gguf file on a claim.",
 		"threads":                     "CPU threads the engine uses; blank or 0 leaves it to the engine.",
+		"wakeAhead":                   "How long before a recommendation is due an Auto model is woken for it; 0s wakes it when it is due.",
 		"wakeDeadline":                "How long a wake may take before the model is shown as failed; a first start downloads the weights and may take longer.",
 	},
 	"qualityprofiles": {
@@ -182,7 +183,7 @@ var fieldHelp = map[string]map[string]string{
 		"llm.limit":                          "How many films and how many shows the list adds at most, best first.",
 		"llm.model":                          "The model asked; blank is the import agent's default.",
 		"llm.prompt":                         "What the list is for, in a sentence or a few: \"cozy mysteries\", \"what we should watch on a family night\".",
-		"llm.url":                            "The address of the language model's API server, without /v1; blank is the import agent's default.",
+		"llm.url":                            "The address of the language model's API server, without /v1; blank is the import agent's default, or a model from Settings, Models where it has none.",
 		"plex.accounts":                      "Your own watchlist, or those of your Plex Home's managed members: the profiles with no sign-in of their own.",
 		"plex.members":                       "The managed members to follow, by the name your Plex Home gives each, one per line; blank is every managed member, new ones included.",
 		"recommended.minScore":               "The lowest score a title is added at, in tenths of a point: 80 is 8.0. The recommender keeps nothing under 70.",

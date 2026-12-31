@@ -242,7 +242,12 @@ func observeMetrics(m *clustarrv1.Model, d decision, dem demand, now time.Time) 
 	case d.phase == clustarrv1.ModelPhaseWaking && (prev == "" || prev == clustarrv1.ModelPhaseAsleep):
 		reason := "mode"
 		if m.Spec.Mode != clustarrv1.ModelModeAwake {
-			reason = "hold"
+			reason = "foreseen"
+			for _, h := range dem.holds {
+				if !h.Ahead {
+					reason = "hold"
+				}
+			}
 		}
 		metrics.ModelWakesTotal.WithLabelValues(m.Name, reason).Inc()
 	case d.phase == clustarrv1.ModelPhaseReady && prev == clustarrv1.ModelPhaseWaking && m.Status.Since != nil:

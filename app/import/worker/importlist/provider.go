@@ -45,6 +45,7 @@ import (
 	"github.com/mediactl/clustarr/pkg/importlist/tmdb"
 	"github.com/mediactl/clustarr/pkg/importlist/trakt"
 	"github.com/mediactl/clustarr/pkg/llm"
+	"github.com/mediactl/clustarr/pkg/recommend/rank"
 )
 
 // readSecret returns ref's data in namespace ns, or an empty map when ref is
@@ -135,6 +136,9 @@ type LLMOptions struct {
 	// URL and Model are the default model: an OpenAI-compatible server's
 	// root, without /v1, and the model asked there.
 	URL, Model string
+	// Served is a Model clustarr serves, by name: what a model with no URL
+	// is.
+	Served func(model string) rank.Asker
 	// HTTP asks the model; it carries the long timeout a cold model load
 	// needs.
 	HTTP      *http.Client
@@ -327,18 +331,23 @@ func BuildProvider(
 		if cfg.Model == "" {
 			cfg.Model = o.Model
 		}
-		if cfg.URL == "" || cfg.Model == "" {
-			return nil, errors.New("importlist: an llm list needs a model: set spec.llm.url and spec.llm.model, or the chart's agents.import.llm")
+		if cfg.Model == "" || (cfg.URL == "" && o.Served == nil) {
+			return nil, errors.New("importlist: an llm list needs a model: set spec.llm.model, with spec.llm.url for one clustarr does not serve, or the chart's agents.recommend.llm")
 		}
-		secret, err := readSecret(ctx, c, il.Namespace, spec.SecretRef)
-		if err != nil {
-			return nil, err
+		var model rank.Asker
+		if cfg.URL == "" {
+			model = o.Served(cfg.Model)
+		} else {
+			secret, err := readSecret(ctx, c, il.Namespace, spec.SecretRef)
+			if err != nil {
+				return nil, err
+			}
+			hc := o.HTTP
+			if hc == nil {
+				hc = httpClient
+			}
+			model = &llm.Client{BaseURL: cfg.URL, Model: cfg.Model, APIKey: string(secret["apiKey"]), HTTP: hc}
 		}
-		hc := o.HTTP
-		if hc == nil {
-			hc = httpClient
-		}
-		model := &llm.Client{BaseURL: cfg.URL, Model: cfg.Model, APIKey: string(secret["apiKey"]), HTTP: hc}
 		var store importllm.Store
 		if o.Store != nil {
 			store = o.Store(il, kind)

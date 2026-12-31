@@ -52,6 +52,7 @@ func TestAModelIsItsSettingsAndItsState(t *testing.T) {
 		Mode:         pb.ModelMode_MODEL_MODE_ASLEEP,
 		WakeDeadline: durationpb.New(5 * time.Minute),
 		SleepAfter:   durationpb.New(15 * time.Minute),
+		WakeAhead:    durationpb.New(time.Minute),
 	}})
 	require.NoError(t, err)
 
@@ -72,6 +73,7 @@ func TestAModelIsItsSettingsAndItsState(t *testing.T) {
 	assert.Equal(t, clustarrv1.ModelModeAsleep, m.Spec.Mode)
 	assert.Equal(t, 5*time.Minute, m.Spec.WakeDeadline.Duration)
 	assert.Equal(t, 15*time.Minute, m.Spec.SleepAfter.Duration)
+	assert.Equal(t, time.Minute, m.Spec.WakeAhead.Duration)
 
 	m.Status = clustarrv1.ModelStatus{
 		Phase: clustarrv1.ModelPhaseWaking, Node: "talos-t4", URL: "http://oss.clustarr-models",

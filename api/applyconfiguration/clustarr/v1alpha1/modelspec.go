@@ -82,6 +82,10 @@ type ModelSpecApplyConfiguration struct {
 	// SleepAfter is how long a model in mode Auto stays up once nothing
 	// needs it. Zero puts it to sleep at once.
 	SleepAfter *metav1.Duration `json:"sleepAfter,omitempty"`
+	// WakeAhead is how long before work that is foreseen, a person's
+	// recommendation turn, a model in mode Auto is woken for it. Zero wakes
+	// it when the work is due.
+	WakeAhead *metav1.Duration `json:"wakeAhead,omitempty"`
 	// WakeDeadline is how long a wake may take before the model is Failed.
 	// A first start downloads the weights, and may pass it: the pod is
 	// kept and the model is Ready when the download is done.
@@ -221,6 +225,14 @@ func (b *ModelSpecApplyConfiguration) WithMode(value clustarrv1alpha1.ModelMode)
 // If called multiple times, the SleepAfter field is set to the value of the last call.
 func (b *ModelSpecApplyConfiguration) WithSleepAfter(value metav1.Duration) *ModelSpecApplyConfiguration {
 	b.SleepAfter = &value
+	return b
+}
+
+// WithWakeAhead sets the WakeAhead field in the declarative configuration to the given value
+// and returns the receiver, so that objects can be built by chaining "With" function invocations.
+// If called multiple times, the WakeAhead field is set to the value of the last call.
+func (b *ModelSpecApplyConfiguration) WithWakeAhead(value metav1.Duration) *ModelSpecApplyConfiguration {
+	b.WakeAhead = &value
 	return b
 }
 

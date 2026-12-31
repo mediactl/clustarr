@@ -121,6 +121,8 @@ message Model {
   string lazy_load = 18;
   // sleep_after is how long an Auto model stays up once nothing needs it.
   google.protobuf.Duration sleep_after = 19;
+  // wake_ahead is how long before foreseen work an Auto model is woken.
+  google.protobuf.Duration wake_ahead = 20;
 
   // state is output only.
   ModelState state = 40;

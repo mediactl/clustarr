@@ -31,8 +31,11 @@ import (
 	"github.com/mediactl/clustarr/pkg/events"
 	"github.com/mediactl/clustarr/pkg/events/schema"
 	importllm "github.com/mediactl/clustarr/pkg/importlist/llm"
+	"github.com/mediactl/clustarr/pkg/inference/ask"
+	"github.com/mediactl/clustarr/pkg/inference/hold"
 	"github.com/mediactl/clustarr/pkg/metadata"
 	"github.com/mediactl/clustarr/pkg/recommend"
+	"github.com/mediactl/clustarr/pkg/recommend/rank"
 )
 
 // llmTimeout bounds one question to the model: a cold model load on
@@ -43,8 +46,18 @@ const llmTimeout = 5 * time.Minute
 func (w *Worker) llmOptions() *LLMOptions {
 	hist := w.Bus.KV(events.BucketRecommendHistory)
 	lists := w.Bus.KV(events.BucketImportList)
+	w.served.once.Do(func() {
+		w.served.models = &ask.Models{
+			Holds: &hold.Client{
+				Holds: w.Bus.KV(events.BucketProgress), States: w.Bus.KV(events.BucketModels),
+				Namespace: w.Namespace, Who: "import agent",
+			},
+			Why: "an AI import list", HTTP: &http.Client{Timeout: llmTimeout},
+		}
+	})
 	return &LLMOptions{
-		URL: w.LLMURL, Model: w.LLMModel,
+		Served: func(model string) rank.Asker { return w.served.models.Of(model) },
+		URL:    w.LLMURL, Model: w.LLMModel,
 		HTTP:      &http.Client{Timeout: llmTimeout},
 		Histories: func(ctx context.Context) ([]recommend.History, error) { return recommend.Histories(ctx, hist) },
 		Search:    w.searchTitle,

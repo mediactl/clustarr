@@ -273,6 +273,13 @@ type ModelSpec struct {
 	// +kubebuilder:default="5m"
 	SleepAfter *metav1.Duration `json:"sleepAfter,omitempty"`
 
+	// WakeAhead is how long before work that is foreseen, a person's
+	// recommendation turn, a model in mode Auto is woken for it. Zero wakes
+	// it when the work is due.
+	// +optional
+	// +kubebuilder:default="2m"
+	WakeAhead *metav1.Duration `json:"wakeAhead,omitempty"`
+
 	// WakeDeadline is how long a wake may take before the model is Failed.
 	// A first start downloads the weights, and may pass it: the pod is
 	// kept and the model is Ready when the download is done.

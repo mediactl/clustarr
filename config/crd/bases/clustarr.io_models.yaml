@@ -337,6 +337,13 @@ spec:
                 maximum: 256
                 minimum: 0
                 type: integer
+              wakeAhead:
+                default: 2m
+                description: |-
+                  WakeAhead is how long before work that is foreseen, a person's
+                  recommendation turn, a model in mode Auto is woken for it. Zero wakes
+                  it when the work is due.
+                type: string
               wakeDeadline:
                 default: 10m
                 description: |-

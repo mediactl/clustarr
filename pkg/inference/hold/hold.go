@@ -68,6 +68,8 @@ type Client struct {
 	Namespace string
 	// Who is the kind of caller, as the Model's status shows it.
 	Who string
+	// Ahead marks the holds as taken before the work they are for.
+	Ahead bool
 	// Interval overrides the package's when above zero (tests).
 	Interval time.Duration
 }
@@ -109,7 +111,7 @@ func (c *Client) Take(ctx context.Context, model, why string) (*Hold, error) {
 	h := &Hold{ID: hex.EncodeToString(id[:]), Model: model, c: c, done: make(chan struct{})}
 	key := events.HoldKey(model, h.ID)
 	write := func(ctx context.Context) error {
-		b, err := json.Marshal(schema.ModelHold{Model: model, ID: h.ID, Who: c.Who, Why: why, At: time.Now().UTC()})
+		b, err := json.Marshal(schema.ModelHold{Model: model, ID: h.ID, Who: c.Who, Why: why, Ahead: c.Ahead, At: time.Now().UTC()})
 		if err != nil {
 			return err
 		}
@@ -157,6 +159,22 @@ func (c *Client) Take(ctx context.Context, model, why string) (*Hold, error) {
 func (h *Hold) Release() {
 	h.stop()
 	<-h.done
+}
+
+// Look is the model's state now, and whether it was decided with this hold
+// counted: what it says of a model is believed only then, as Wait does.
+func (h *Hold) Look(ctx context.Context) (st inference.State, counted bool, err error) {
+	e, err := h.c.States.Get(ctx, inference.StateKey(h.c.Namespace, h.Model))
+	if errors.Is(err, events.ErrKeyNotFound) {
+		return st, false, fmt.Errorf("model %q: %w", h.Model, ErrUnknown)
+	}
+	if err != nil {
+		return st, false, fmt.Errorf("model %q: read its state: %w", h.Model, err)
+	}
+	if err := json.Unmarshal(e.Value, &st); err != nil {
+		return inference.State{}, false, fmt.Errorf("model %q: read its state: %w", h.Model, err)
+	}
+	return st, slices.Contains(st.Holders, h.ID), nil
 }
 
 // Wait returns the model's state once it is ready for this hold. It

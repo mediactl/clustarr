@@ -61,7 +61,7 @@ var (
 		"model",
 	)
 	// ModelWakesTotal counts wakes of a Model that was asleep, by what woke
-	// it: hold (a caller needed it) or mode (it was set to stay awake).
+	// it: hold (a caller needed it), foreseen (one was about to) or mode (it was set to stay awake).
 	ModelWakesTotal = newCounterVec(
 		"clustarr_model_wakes_total",
 		"Times a served model was woken, by what woke it.",

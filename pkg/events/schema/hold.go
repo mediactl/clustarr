@@ -33,7 +33,9 @@ type ModelHold struct {
 	// status, so neither names a person or a title.
 	Who string    `json:"who"`
 	Why string    `json:"why"`
-	At  time.Time `json:"at"`
+	// Ahead is a hold taken before the work it is for.
+	Ahead bool      `json:"ahead,omitempty"`
+	At    time.Time `json:"at"`
 }
 
 // Schema implements Payload.

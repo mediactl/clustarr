@@ -916,9 +916,15 @@ talos no `gpu` and `gpuLayers: 0`.
 
 `mode: Auto`, the default, with `spec.sleepAfter` (5 min) and
 `status.holds`, `status.lastHeld`. `pkg/inference/hold` is the caller's
-side, `app/inference/controller/holds.go` the manager's. **No caller uses
-it yet**: the recommend and import agents and the due pass are the rest of
-phase 2.
+side, `app/inference/controller/holds.go` the manager's. An agent asks
+through `pkg/inference/ask`, which holds the model for a question and 30 s
+after the last, so work that finds nothing to ask wakes nothing. **The llm
+import lists use it**: a list whose model has no URL, its own or the agent's,
+asks the Model of that name. `app/inference/ahead` is the manager's hold
+before foreseen work, with `spec.wakeAhead` (2 min); a model that fails or
+is set asleep is let go for 15 min, so a pod that fails does not keep its
+GPU. **Nothing calls `ahead` yet**: the recommend agent and its due pass are
+the rest of phase 2.
 
 **Where it differs from §5**
 
@@ -939,12 +945,10 @@ phase 2.
   only while something holds the model.
 - `clustarr_model_awake_seconds_total` is not built: `sum_over_time` of
   `clustarr_model_phase{phase="Ready"}` says it. `clustarr_model_wakes_total`
-  has `hold` and `mode`; `foreseen` comes with the due pass.
+  has `hold`, `foreseen` and `mode`.
 
 **Not built**
 
-- `spec.wakeAhead`. It comes with the due pass that reads it: a setting that
-  does nothing is not shown.
 - §5.8's delay of a change that needs a new pod. A change of the spec, or of
   the manager's `--model-image`, restarts a model that is held, and its
   caller's ask fails.

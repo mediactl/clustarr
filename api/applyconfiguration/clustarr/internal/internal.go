@@ -769,6 +769,10 @@ var schemaYAML = typed.YAMLObject(`types:
     - name: threads
       type:
         scalar: numeric
+    - name: wakeAhead
+      type:
+        namedType: io.k8s.apimachinery.pkg.apis.meta.v1.Duration
+      default: 2m
     - name: wakeDeadline
       type:
         namedType: io.k8s.apimachinery.pkg.apis.meta.v1.Duration

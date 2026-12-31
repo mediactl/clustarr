@@ -107,7 +107,7 @@ func TestSettingsModelsCards(t *testing.T) {
 func TestSettingsModelsForm(t *testing.T) {
 	srv, c := settingsServer(t)
 	rec := post(t, srv, "/settings/new/models", url.Values{
-		"__name": {"oss"}, "source": {"hf://owner/repo:Q4"}, "mode": {"Auto"}, "sleepAfter": {"15m"}, "contextTokens": {"8192"},
+		"__name": {"oss"}, "source": {"hf://owner/repo:Q4"}, "mode": {"Auto"}, "sleepAfter": {"15m"}, "wakeAhead": {"0s"}, "contextTokens": {"8192"},
 		"slots": {"4"}, "threads": {"6"}, "gpuLayers": {"0"}, "cpuExpertLayers": {"14"},
 		"cpuTensors": {"per_layer_token_embd\r\noutput\r\n\r\n"}, "lazyLoad": {"Off"},
 		"resources.limits.__k.0": {"memory"}, "resources.limits.__v.0": {"32Gi"},
@@ -123,6 +123,8 @@ func TestSettingsModelsForm(t *testing.T) {
 	assert.Equal(t, clustarrv1.ModelModeAuto, m.Spec.Mode)
 	require.NotNil(t, m.Spec.SleepAfter)
 	assert.Equal(t, 15*time.Minute, m.Spec.SleepAfter.Duration)
+	require.NotNil(t, m.Spec.WakeAhead, "0s is a setting, not an unset one")
+	assert.Zero(t, m.Spec.WakeAhead.Duration)
 	assert.Equal(t, int32(4), m.Spec.Slots)
 	assert.Equal(t, int32(6), m.Spec.Threads)
 	require.NotNil(t, m.Spec.GPULayers, "0 layers is a setting, not an unset one")

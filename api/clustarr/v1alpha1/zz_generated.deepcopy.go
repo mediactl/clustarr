@@ -876,6 +876,11 @@ func (in *ModelSpec) DeepCopyInto(out *ModelSpec) {
 		*out = new(v1.Duration)
 		**out = **in
 	}
+	if in.WakeAhead != nil {
+		in, out := &in.WakeAhead, &out.WakeAhead
+		*out = new(v1.Duration)
+		**out = **in
+	}
 	if in.WakeDeadline != nil {
 		in, out := &in.WakeDeadline, &out.WakeDeadline
 		*out = new(v1.Duration)

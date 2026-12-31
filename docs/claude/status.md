@@ -2747,9 +2747,9 @@ the kind has `slots`, `threads`, `gpuLayers`, `cpuExpertLayers`,
 **A Model wakes and sleeps by itself (2026-12-31; model host design §16).**
 `mode: Auto`, now the default, follows holds that callers take with
 `pkg/inference/hold`: a hold wakes the model, and it sleeps `sleepAfter`
-(5 min) after the last ended. The mechanism only: no agent takes a hold
-yet, so an Auto model stays asleep. The recommend and import agents, the
-due pass and `wakeAhead` are next. Not on kind or talos; the CRD is applied
+(5 min) after the last ended. The llm import lists take one when their model
+has no URL (`pkg/inference/ask`). The recommend agent and the due pass
+(`app/inference/ahead`, `wakeAhead`) are next. Not on kind or talos; the CRD is applied
 by hand before the manager that reads it.
 
 

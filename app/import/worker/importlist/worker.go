@@ -37,6 +37,7 @@ import (
 	"github.com/mediactl/clustarr/pkg/events/schema"
 	"github.com/mediactl/clustarr/pkg/importlist/letterboxd"
 	"github.com/mediactl/clustarr/pkg/importlist/plex"
+	"github.com/mediactl/clustarr/pkg/inference/ask"
 	"github.com/mediactl/clustarr/pkg/k8s"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
 	"github.com/mediactl/clustarr/pkg/obs/tracing"
@@ -100,8 +101,11 @@ type Worker struct {
 
 	// LLMURL and LLMModel are an llm list's default model: an
 	// OpenAI-compatible server's root, without /v1, and the model asked
-	// there. A list that names neither, with these empty, fails its sync.
+	// there. A model with no URL, the list's or this one, is a Model
+	// clustarr serves in Namespace (ADR-0035), woken for the question. A
+	// list that names no model, with LLMModel empty, fails its sync.
 	LLMURL, LLMModel string
+	Namespace        string
 
 	// HeartbeatEvery is how often a running sync sends InProgress; zero
 	// means heartbeatInterval.
@@ -120,6 +124,13 @@ type Worker struct {
 
 	// identity names this process in the claim on the watch (claimWatch).
 	identity string
+
+	// served are the served models the llm lists ask, their holds shared
+	// between syncs.
+	served struct {
+		once   sync.Once
+		models *ask.Models
+	}
 
 	// plexTokens holds the Plex Home members' tokens, one store for the
 	// syncs and the watch: a sync switches to nobody the watch has a token of.
