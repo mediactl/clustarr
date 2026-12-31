@@ -45,6 +45,15 @@ const (
 	// collections: an answer the agent wrote, or a changed spec, is applied
 	// within it.
 	keepEvery = 2 * time.Minute
+	// ForgetAfter is how long an answer stands with no collection before
+	// the keeper deletes it. A pass reads the collections once, when it
+	// starts, and a collection made after that (a person's, by the pass
+	// itself; anybody's, by somebody at the ui) is declared to the agent
+	// from a reading of its own: asked for and answered before the pass
+	// ends, in milliseconds where no model is asked, its answer has no
+	// collection the pass knows. Longer than two passes apart, so a pass
+	// that read the collection has been through before the answer is due.
+	ForgetAfter = 5 * time.Minute
 	// peopleTTL is how long the keeper trusts its reading of who the
 	// signals' accounts are (a username and whether it is the owner).
 	peopleTTL = 5 * time.Minute
@@ -86,6 +95,9 @@ type Collections struct {
 	// touched are the accounts whose collections the next wake keeps.
 	touched map[int64]bool
 	wake    chan struct{}
+	// stray is, for each answer the last pass found with no collection,
+	// when a pass first found it so.
+	stray map[string]time.Time
 }
 
 // Library is the catalog's index of the last complete pass.
@@ -228,7 +240,7 @@ func (c *Collections) Run(ctx context.Context) error {
 }
 
 // Once keeps every recommended collection once, and forgets the picks of
-// collections that are gone.
+// collections that have been gone for ForgetAfter.
 func (c *Collections) Once(ctx context.Context) error {
 	return c.keep(ctx, nil)
 }
@@ -276,7 +288,8 @@ func (c *Collections) keep(ctx context.Context, who map[int64]bool) (err error) 
 		}
 		if forEveryone(pc) {
 			// A declaration for each person holds no titles and is asked
-			// for none: an answer under its name is forgotten below.
+			// for none: an answer under its name is forgotten below, in
+			// time.
 			declarations = append(declarations, pc)
 			continue
 		}
@@ -715,16 +728,36 @@ func (c *Collections) picks(ctx context.Context, uid string) (*recommend.Picks, 
 	return &p, nil
 }
 
-// forget deletes the picks of collections that are no longer live.
+// forget deletes the picks of collections that are no longer live, once
+// they have stood so for ForgetAfter: never in the pass that first finds
+// an answer with no collection, which may be the answer of a collection
+// made since the pass read them.
 func (c *Collections) forget(ctx context.Context, live map[string]bool) error {
 	keys, err := c.Picks.Keys(ctx)
 	if err != nil {
 		return fmt.Errorf("recommend: the picks: %w", err)
 	}
+	now := c.now()
+	stray := map[string]time.Time{}
+	var due []string
+	c.mu.Lock()
 	for _, k := range keys {
 		if live[k] {
 			continue
 		}
+		since, seen := c.stray[k]
+		if !seen {
+			since = now
+		}
+		// One that is due and not deleted below is due at the next pass.
+		stray[k] = since
+		if now.Sub(since) >= ForgetAfter {
+			due = append(due, k)
+		}
+	}
+	c.stray = stray
+	c.mu.Unlock()
+	for _, k := range due {
 		if err := c.Picks.Delete(ctx, k); err != nil && !errors.Is(err, events.ErrKeyNotFound) {
 			return fmt.Errorf("recommend: forget the picks of %s: %w", k, err)
 		}

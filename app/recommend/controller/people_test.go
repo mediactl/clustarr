@@ -282,10 +282,15 @@ func TestACollectionThatComesToSayEveryoneGivesUpWhatItHeldAsOnePersons(t *testi
 	declaration, _ := k.collection(t, "top")
 	assert.Nil(t, declaration.Spec.Members, "its titles were the owner's, and it is nobody's now")
 	assert.Empty(t, declaration.Spec.Labels, "and so was its label")
-	_, err := k.picks.Get(t.Context(), "u-top")
-	require.ErrorIs(t, err, events.ErrKeyNotFound, "the answer it was filled from is forgotten")
 	_, ok := k.collection(t, personOf("top", owner))
 	assert.True(t, ok, "the owner's is its own collection from here on")
+
+	k.clock.Advance(controller.ForgetAfter)
+	require.NoError(t, k.keeper.Once(t.Context()))
+	_, err := k.picks.Get(t.Context(), "u-top")
+	require.ErrorIs(t, err, events.ErrKeyNotFound, "the answer it was filled from is forgotten, as any with no collection is")
+	declaration, _ = k.collection(t, "top")
+	assert.Nil(t, declaration.Spec.Members, "and while it stood it filled nothing")
 }
 
 func TestADeclarationThatNoLongerSaysEveryoneKeepsNoneOfThePeoplesCollections(t *testing.T) {

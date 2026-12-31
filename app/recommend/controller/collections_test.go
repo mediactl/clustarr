@@ -269,7 +269,59 @@ func TestTheKeeperForgetsTheAnswersOfCollectionsThatAreGone(t *testing.T) {
 	require.NoError(t, k.client.Delete(t.Context(), &pc))
 	require.NoError(t, k.keeper.Once(t.Context()))
 	_, err = k.picks.Get(t.Context(), "u-top")
+	require.NoError(t, err, "the pass that first finds an answer with no collection leaves it")
+	k.clock.Advance(controller.ForgetAfter - time.Second)
+	require.NoError(t, k.keeper.Once(t.Context()))
+	_, err = k.picks.Get(t.Context(), "u-top")
+	require.NoError(t, err, "and so does every pass until it has stood so for ForgetAfter")
+	k.clock.Advance(time.Second)
+	require.NoError(t, k.keeper.Once(t.Context()))
+	_, err = k.picks.Get(t.Context(), "u-top")
 	assert.ErrorIs(t, err, events.ErrKeyNotFound)
+}
+
+// keysBefore is the picks whose next listing of the keys comes after
+// before has run, once: what happens between a pass reading the
+// collections and the same pass forgetting.
+type keysBefore struct {
+	events.KV
+	before func()
+}
+
+func (k *keysBefore) Keys(ctx context.Context) ([]string, error) {
+	if f := k.before; f != nil {
+		k.before = nil
+		f()
+	}
+	return k.KV.Keys(ctx)
+}
+
+// The pass that makes a person's collection read the collections before
+// it made it. The collection is declared to the agent from a reading of
+// its own, and a turn with no model to ask answers in milliseconds: the
+// answer is there before the pass forgets, under a UID the pass's reading
+// never held. Seen on the kind rig, 2026-12-30: the person's first answer
+// was deleted and their collection stood empty until their next turn.
+func TestAnAnswerForACollectionThePassMadeIsNotForgottenByThatPass(t *testing.T) {
+	k := keeperNew(t, forEveryone("for-you", "u-for-you"))
+	k.known(t)
+	mine := personOf("for-you", owner)
+	k.keeper.Picks = &keysBefore{KV: k.picks, before: func() {
+		k.uids(t)
+		k.turn(t, 4)
+		_, err := k.picks.Get(t.Context(), "u-"+mine)
+		require.NoError(t, err, "the turn answered for the collection the pass has just made")
+	}}
+	require.NoError(t, k.keeper.Once(t.Context()))
+	_, err := k.picks.Get(t.Context(), "u-"+mine)
+	require.NoError(t, err, "an answer for a collection made since the pass read them stands")
+
+	require.NoError(t, k.keeper.Once(t.Context()))
+	assert.GreaterOrEqual(t, len(k.members(t, mine)), 2, "and the next pass, which reads the collection, applies it")
+	k.clock.Advance(2 * controller.ForgetAfter)
+	require.NoError(t, k.keeper.Once(t.Context()))
+	_, err = k.picks.Get(t.Context(), "u-"+mine)
+	require.NoError(t, err, "nor is it due later: a pass that finds its collection stops the wait")
 }
 
 func TestOnlyTheOwnerAndTheManagedAreGivenACollection(t *testing.T) {
