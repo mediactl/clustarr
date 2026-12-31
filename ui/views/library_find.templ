@@ -168,6 +168,9 @@ func findAddPath(tab cards.Tab) string {
 	return "/library/" + string(tab) + "/add"
 }
 
+// findScroll caps the dropdown at 26rem or the room under the bar.
+const findScroll = "[&>[data-slot=scroll-area-viewport]]:max-h-[min(26rem,var(--find-max-h,26rem))]"
+
 // findCount is the input group's end addon, swapped in out of band with
 // each dropdown: how many matches it lists.
 templ findCount(n int) {
@@ -186,54 +189,95 @@ templ findCount(n int) {
 templ LibraryFindResults(tab cards.Tab, q string, items []cards.LibraryItem) {
 	@findCount(len(items))
 	if len(items) == 0 {
-		<div class="py-1" data-find-empty>
-			<p class="px-3 py-2 text-xs text-muted-foreground">No { findNoun(tab) } match “{ q }”.</p>
-			@findAddNew(tab, q)
-		</div>
+		@scrollarea.ScrollArea(scrollarea.Props{Class: findScroll}) {
+			<div class="py-1" data-find-empty>
+				<p class="px-3 py-2 text-xs text-muted-foreground">No { findNoun(tab) } match “{ q }”.</p>
+				@findDescribed(tab, q)
+				@findAddNew(tab, q)
+			</div>
+		}
 	} else {
 		// The list scrolls in shadcn's scroll area, its viewport capped at
 		// 26rem or the room under the bar (find.js sets --find-max-h), so a
 		// long dropdown keeps the theme's thin scrollbar and a landscape
 		// phone's is not cut by the window's foot.
-		@scrollarea.ScrollArea(scrollarea.Props{Class: "[&>[data-slot=scroll-area-viewport]]:max-h-[min(26rem,var(--find-max-h,26rem))]"}) {
+		@scrollarea.ScrollArea(scrollarea.Props{Class: findScroll}) {
 			if onlyClose(items, q) {
 				<p class="px-3 pt-3 pb-1 text-xs text-muted-foreground" data-find-close>No { findNoun(tab) } match “{ q }”. Close to it:</p>
 			}
 			<ul class="py-1">
 				for _, li := range items {
-					<li>
-						@item.Item(item.Props{
-							Href:       libraryDetailPath(li),
-							Size:       item.SizeXs,
-							Class:      "rounded-none px-3 py-1.5 hover:bg-accent hover:text-accent-foreground data-[find-active]:bg-accent data-[find-active]:text-accent-foreground",
-							Attributes: findRowAttrs(li),
-						}) {
-							@item.Media(item.MediaProps{Variant: item.MediaVariantImage, Class: artThumbClass(li.Kind), Attributes: templ.Attributes{"data-art-slot": "", "data-art-empty": li.Poster == ""}}) {
-								if li.Poster != "" {
-									@artSkeleton()
-									<img src={ templ.URL(li.Poster) } data-art={ li.ArtKey } alt="" loading="lazy" class="size-full object-cover"/>
-								}
-							}
-							@item.Content() {
-								@item.Title(item.TitleProps{Class: "truncate text-sm font-normal"}) {
-									{ li.Title }
-								}
-							}
-							if li.Year > 0 {
-								@item.Actions() {
-									<span class="shrink-0 text-sm text-muted-foreground">{ fmt.Sprint(li.Year) }</span>
-								}
-							}
-						}
-					</li>
+					@findRow(li)
 				}
 			</ul>
 			if onlyClose(items, q) {
+				@findDescribed(tab, q)
 				<div class="border-t py-1">
 					@findAddNew(tab, q)
 				</div>
 			}
 		}
+	}
+}
+
+// findRow is one title of the dropdown.
+templ findRow(li cards.LibraryItem) {
+	<li>
+		@item.Item(item.Props{
+			Href:       libraryDetailPath(li),
+			Size:       item.SizeXs,
+			Class:      "rounded-none px-3 py-1.5 hover:bg-accent hover:text-accent-foreground data-[find-active]:bg-accent data-[find-active]:text-accent-foreground",
+			Attributes: findRowAttrs(li),
+		}) {
+			@item.Media(item.MediaProps{Variant: item.MediaVariantImage, Class: artThumbClass(li.Kind), Attributes: templ.Attributes{"data-art-slot": "", "data-art-empty": li.Poster == ""}}) {
+				if li.Poster != "" {
+					@artSkeleton()
+					<img src={ templ.URL(li.Poster) } data-art={ li.ArtKey } alt="" loading="lazy" class="size-full object-cover"/>
+				}
+			}
+			@item.Content() {
+				@item.Title(item.TitleProps{Class: "truncate text-sm font-normal"}) {
+					{ li.Title }
+				}
+			}
+			if li.Year > 0 {
+				@item.Actions() {
+					<span class="shrink-0 text-sm text-muted-foreground">{ fmt.Sprint(li.Year) }</span>
+				}
+			}
+		}
+	</li>
+}
+
+// findDescribed is where the titles a description names arrive: no title
+// holds what was typed, so it may tell of a film or series (the library
+// search design, 2026-12-31). It is asked once typing has paused, since the
+// next keystroke's answer takes this one's place, and stays empty when nothing
+// answers.
+templ findDescribed(tab cards.Tab, q string) {
+	switch tab {
+		case "", cards.TabMovies, cards.TabTV, cards.TabAnime:
+			<div
+				data-find-described
+				hx-get={ "/library/described?" + url.Values{"tab": {string(tab)}, "q": {q}}.Encode() }
+				hx-trigger="load delay:300ms"
+				hx-target="this"
+				hx-swap="innerHTML"
+			></div>
+	}
+}
+
+// LibraryDescribedResults is the titles a description names, under a line of
+// their own, and the dropdown's count with them: listed are the titles above.
+templ LibraryDescribedResults(listed int, items []cards.LibraryItem) {
+	if len(items) > 0 {
+		@findCount(listed + len(items))
+		<p class="px-3 pt-3 pb-1 text-xs text-muted-foreground">Matches your description:</p>
+		<ul class={ "pb-1", templ.KV("mb-1 border-b", listed == 0) }>
+			for _, li := range items {
+				@findRow(li)
+			}
+		</ul>
 	}
 }
 

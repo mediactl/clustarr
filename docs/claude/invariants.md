@@ -209,7 +209,10 @@ Until the guard lands, review holds the invariant; drop the mark when it does.
   `metadata_item_settings`) after a cursor. That is Plex's data, which
   nothing else holds; the library's data is still posted and never read
   back. The feed writes no Kubernetes object: a person's signals are a
-  record in `clustarr-recommend-signals`. No agent and no ui code
+  record in `clustarr-recommend-signals`. The data service, in the manager,
+  asks an agent one thing over the bus, `clustarr.rpc.recommend.search`
+  (`LibraryService.DescribeLibrary`, 2026-12-31): which titles a typed
+  description names; it writes nothing and waits a second. No agent and no ui code
   links `pkg/plexpush`'s client (the ui takes its two provider identifiers). An agent reads Kubernetes through a read-only cache, takes
   its tasks from JetStream and answers in records, on `CLUSTARR_INTAKE` (grab
   candidates, scan observations) and in RPC replies; JetStream's nak and term

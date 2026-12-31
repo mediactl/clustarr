@@ -48,9 +48,10 @@ import (
 const (
 	// Batch is how many cards one request carries.
 	Batch = 16
-	// Prefix is what the model asks of a document. A title is only ever
-	// compared with a title, so every card carries it.
+	// Prefix is what the model asks of a document: every card carries it.
 	Prefix = "search_document: "
+	// QueryPrefix is what it asks of a search typed for documents.
+	QueryPrefix = "search_query: "
 	// MaxDimensions is the longest vector taken.
 	MaxDimensions = 8192
 	// MaxResponseBytes caps a response: sixteen vectors of MaxDimensions
@@ -142,7 +143,7 @@ func (c *Client) Vectors(ctx context.Context, cards []string) ([][]float32, erro
 		}
 		cuts := map[int]int{}
 		for len(pending) > 0 {
-			vectors, err := c.request(ctx, texts)
+			vectors, err := c.request(ctx, Prefix, texts)
 			var long refusal
 			if errors.As(err, &long) && long.index < len(pending) {
 				at := pending[long.index]
@@ -174,11 +175,22 @@ func (c *Client) Vectors(ctx context.Context, cards []string) ([][]float32, erro
 	return out, nil
 }
 
-// request sends one batch, waiting out a loading model.
-func (c *Client) request(ctx context.Context, texts []string) ([][]float32, error) {
+// Query answers the vector of a search typed for cards. It is not logged,
+// traced or put in an error.
+func (c *Client) Query(ctx context.Context, text string) ([]float32, error) {
+	out, err := c.request(ctx, QueryPrefix, []string{text})
+	if err != nil {
+		return nil, err
+	}
+	return out[0], nil
+}
+
+// request sends one batch, prefix before each text, waiting out a loading
+// model.
+func (c *Client) request(ctx context.Context, prefix string, texts []string) ([][]float32, error) {
 	input := make([]string, len(texts))
 	for i, t := range texts {
-		input[i] = Prefix + t
+		input[i] = prefix + t
 	}
 	body, err := json.Marshal(map[string]any{"model": c.Model, "input": input})
 	if err != nil {

@@ -23,6 +23,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -35,7 +36,10 @@ import (
 	"github.com/mediactl/clustarr/pkg/data/cards"
 	"github.com/mediactl/clustarr/pkg/data/mapping"
 	"github.com/mediactl/clustarr/pkg/data/pb"
+	"github.com/mediactl/clustarr/pkg/events"
+	eventschema "github.com/mediactl/clustarr/pkg/events/schema"
 	"github.com/mediactl/clustarr/pkg/mediakind"
+	"github.com/mediactl/clustarr/pkg/recommend"
 )
 
 // libraryService is clustarr.v1.LibraryService: the library page's query
@@ -542,6 +546,72 @@ func (s libraryService) FindLibrary(ctx context.Context, req *pb.FindLibraryRequ
 	resp := &pb.FindLibraryResponse{}
 	for _, li := range cards.Find(pool, req.GetQuery(), limit) {
 		resp.Items = append(resp.Items, cards.ItemMessage(as[string(li.Kind)+"/"+li.Ref.Name]))
+	}
+	return resp, nil
+}
+
+const (
+	// describeLimit is a description's limit when the request names none, and
+	// describeMost the most.
+	describeLimit = 10
+	describeMost  = 50
+	// describeAsk is how many more titles than the limit are asked of the
+	// agent, which knows no tab: anime and other series are one kind to it.
+	describeAsk = 4
+	// describeWait is the longest a description waits for the agent.
+	describeWait = time.Second
+)
+
+// DescribeLibrary implements clustarr.v1.LibraryService. The description is a
+// person's text: no log line or error repeats it.
+func (s libraryService) DescribeLibrary(ctx context.Context, req *pb.DescribeLibraryRequest) (*pb.DescribeLibraryResponse, error) {
+	limit := int(req.GetLimit())
+	if limit <= 0 {
+		limit = describeLimit
+	}
+	limit = min(limit, describeMost)
+	ask := eventschema.RecommendSearchRequest{Query: strings.TrimSpace(req.GetDescription()), Limit: limit}
+	tabs := []cards.Tab{cards.TabMovies, cards.TabTV, cards.TabAnime}
+	if req.GetTab() != "" {
+		tab, ok := cards.ParseTab(req.GetTab())
+		if !ok {
+			return nil, status.Errorf(codes.InvalidArgument, "%q is no library tab", req.GetTab())
+		}
+		if !slices.Contains(tabs, tab) {
+			return &pb.DescribeLibraryResponse{}, nil
+		}
+		tabs, ask.Kind = []cards.Tab{tab}, recommend.KindMovie
+		if tab != cards.TabMovies {
+			ask.Kind, ask.Limit = recommend.KindSeries, describeAsk*limit
+		}
+	}
+	if ask.Query == "" {
+		return &pb.DescribeLibraryResponse{}, nil
+	}
+	if s.recommend == nil || s.recommend.Search == nil {
+		return nil, status.Error(codes.Unavailable, "descriptions are not answered here")
+	}
+	wait, cancel := context.WithTimeout(ctx, describeWait)
+	defer cancel()
+	var found eventschema.RecommendSearchResponse
+	if err := s.recommend.Search.Request(wait, events.RPCRecommendSearch, ask, &found); err != nil {
+		return nil, status.Errorf(codes.Unavailable, "the recommend agent did not answer: %s", events.ClassifyRequestError(err).Reason())
+	}
+	held := map[string]cards.LibraryItem{}
+	for _, tab := range tabs {
+		items, err := s.every(ctx, tab)
+		if err != nil {
+			return nil, refusal(err)
+		}
+		for _, li := range items {
+			held[string(li.Kind)+"/"+li.Ref.Name] = li
+		}
+	}
+	resp := &pb.DescribeLibraryResponse{}
+	for _, t := range found.Titles {
+		if li, ok := held[string(t.Kind)+"/"+t.Name]; ok && len(resp.Items) < limit {
+			resp.Items = append(resp.Items, cards.ItemMessage(li))
+		}
 	}
 	return resp, nil
 }

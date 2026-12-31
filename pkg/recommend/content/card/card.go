@@ -37,6 +37,9 @@ import (
 // cards encoder is trained again.
 const Version = 1
 
+// PlotVersion is Plot's, as Version is Text's.
+const PlotVersion = 1
+
 // The layout's limits (section 6.3).
 const (
 	maxCountries = 2
@@ -164,6 +167,22 @@ func Text(t recommend.Title, keywords Selection) string {
 	if f := line(t.Franchise); f != "" {
 		b.WriteString("\nCollection: " + f)
 	}
+	plot(&b, t, keywords)
+	return b.String()
+}
+
+// Plot is the lines of t's card that say what happens in it: its themes,
+// tagline and overview, "" with none. It is what a typed description is
+// compared with (the library search design, 2026-12-31, section 2): beside a
+// whole card, a description finds titles that sound like it.
+func Plot(t recommend.Title) string {
+	var b strings.Builder
+	plot(&b, t, First)
+	return strings.TrimPrefix(b.String(), "\n")
+}
+
+// plot writes a card's last lines, each begun by the line break before it.
+func plot(b *strings.Builder, t recommend.Title, keywords Selection) {
 	if themes := strings.Join(keywords(t.Keywords), ", "); themes != "" {
 		b.WriteString("\nThemes: " + themes)
 	}
@@ -173,7 +192,6 @@ func Text(t recommend.Title, keywords Selection) string {
 	if overview := cut(line(t.Summary), maxOverview); overview != "" {
 		b.WriteString(overviewPrefix + overview)
 	}
-	return b.String()
 }
 
 // Halve is text with its overview cut to half, for a model whose context the

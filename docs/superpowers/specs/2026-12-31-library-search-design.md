@@ -1,6 +1,7 @@
 # Library search: misspelled titles, and films described in words
 
-Design, 2026-12-31. The first layer (§3) is built; the rest is not. Owner, on whether the recommendation engine
+Design, 2026-12-31. The first two layers (§3, §4) are built, on neither kind nor talos;
+the third is not. Owner, on whether the recommendation engine
 will support "fuzzy natural language searches for library items": it does
 not as designed, and the owner said yes to a short design for it. "(call)"
 marks a judgement of mine. §8 is what the owner decides.
@@ -147,6 +148,28 @@ reader outside the agent. Here the agent does the reading, and 2 ms for
 the whole library leaves an index nothing to save. Past about 50,000
 titles, look again.
 
+**As built, 2026-12-31** (`pkg/recommend/search`, `app/recommend/search`,
+`LibraryService.DescribeLibrary`, `GET /library/described`). What differs:
+
+- **The switch is `agents.recommend.content.search`**: `off` (the default),
+  `words`, or `vectors`. The first draft had the layer on wherever there was
+  an embedding endpoint; the owner was promised a way to turn it off, and
+  TMDB's terms make it each operator's own choice.
+- **One object a kind, not a library**: `search.movie` and `search.series`. A
+  search crosses libraries, and a title in two is embedded once.
+- **Asked only when no title holds the text**, whatever its length. At three
+  words or more a found title would have been followed by guesses.
+- **A search under three words gets no vector.** "tom hanks" and "heist" are
+  found by words, and a vector always answers something, so "asdf qwer" would.
+- **The agent waits 0.7 s for the query's vector** and answers by words when
+  there is none, inside the data service's one second.
+- It is registered beside the recommend domain, not inside its `Register`.
+
+Scored on the same 41 sentences through this code and the real catalog: 26
+first, 39 in the first five (95%); by words alone 24 and 29 (71%). A search
+took 7 ms with the model on a GPU. The first pass over 2,295 titles took 13 s
+there; on CPU it is minutes.
+
 ## 5. The third layer: filters
 
 **By plain rules, on every query.** A year or decade, a kind ("movies",
@@ -172,17 +195,14 @@ Neither part is measured.
 | 2 | a second layout in `pkg/recommend/content/card`; `app/recommend/search`; one request subject in `pkg/events`; one data service method; the group in `ui/views/library_find.templ` |
 | 3 | `pkg/recommend/search/filter`; the chips and the Ask button |
 
-No resource, field or setting is added: the second layer is on where the
-recommend agent has an embedding endpoint. The data service would make a
-request of an agent over the bus, which it does not do today; the manager's
-rule on coupling (`docs/claude/invariants.md`) gets that line when it is
-built.
+No resource or field is added, and one chart value. The data service makes a
+request of an agent over the bus, its first (`docs/claude/invariants.md`).
 
 ## 7. Proof
 
-- The 41 sentences and their titles become a fixture, scored through the
-  real card, index and join. The test fails if fewer than 85% are in the
-  first five. The vectors are recorded, so it needs no model.
+- The 41 sentences stay outside the tree with the catalog they are scored on:
+  a fixture would put TMDB's overviews in the repository. The unit tests use
+  invented titles and a stand-in for the model (built).
 - Every single letter dropped or swapped in a shelf of titles, through
   `cards.Find`; at least 99% listed (built). On the library's own titles the
   Go code listed 399 of 400 with one mistake and 383 of 400 with two, in 13 to
@@ -197,7 +217,9 @@ Layer 1 stands alone: it is live once the manager and the ui are rolled. Layer 2
 the recommendation engine's phase 2b onto talos, since it uses that
 embedding model. Layer 3 comes last, its rules before its button.
 
-1. **TMDB's terms.** Layer 2 puts the overviews of films through an
+1. **TMDB's terms. Decided** (owner, 2026-12-31, asked whether they are
+   comfortable with film descriptions going through our own embedding model,
+   the drawbacks laid out: "Yes"). Layer 2 puts the overviews of films through an
    embedding model as well. The engine does so for series and anime only.
    It is the same open question as the engine design's §13, item 7, over
    more titles. Layers 1 and 3's rules do not touch it.

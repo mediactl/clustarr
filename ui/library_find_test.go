@@ -18,6 +18,8 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 package ui_test
 
 import (
+	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"regexp"
@@ -27,9 +29,14 @@ import (
 	"github.com/stretchr/testify/require"
 	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	catalogv1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 	"github.com/mediactl/clustarr/pkg/data/cards"
+	"github.com/mediactl/clustarr/pkg/data/datatest"
+	"github.com/mediactl/clustarr/pkg/events"
+	eventschema "github.com/mediactl/clustarr/pkg/events/schema"
+	"github.com/mediactl/clustarr/pkg/recommend"
 	"github.com/mediactl/clustarr/ui"
 )
 
@@ -199,4 +206,75 @@ func TestLibraryFindOffersAStandaloneBookOnTheBooksTab(t *testing.T) {
 
 	_, body = findGet(t, findServer(t), "/library/find?q=zardoz")
 	require.Equal(t, len(cards.Tabs())+1, strings.Count(body, `data-action="find-add-new"`), "every tab's kind, and the standalone book")
+}
+
+// describedServer is findServer with an agent that answers a description, or
+// none where found is nil. asked is what it was sent.
+func describedServer(t *testing.T, asked *eventschema.RecommendSearchRequest, found ...eventschema.RecommendSearchTitle) http.Handler {
+	t.Helper()
+	buckets := datatest.RecommendBuckets(t)
+	if found != nil {
+		stop, err := buckets.Search.Serve(events.RPCRecommendSearch, events.QueueGroupRecommend, func(_ context.Context, data []byte) ([]byte, error) {
+			if err := json.Unmarshal(data, asked); err != nil {
+				return nil, err
+			}
+			return json.Marshal(eventschema.RecommendSearchResponse{Titles: found})
+		})
+		require.NoError(t, err)
+		t.Cleanup(stop)
+	}
+	c := fake.NewClientBuilder().WithScheme(ui.FixtureScheme()).WithObjects(findLibrary()...).Build()
+	return ui.NewServer(t.Context(), ui.Options{
+		Namespace: "media", Data: datatest.Serve(t, c, datatest.Options{Namespace: "media", Origin: "ui", Recommend: buckets}),
+	}).Handler()
+}
+
+// What no title holds may tell of a film: the dropdown asks again, with the
+// text as a description, and only then.
+func TestLibraryFindAsksForADescriptionOnlyWhenNoTitleHoldsTheText(t *testing.T) {
+	h := findServer(t)
+	for path, want := range map[string]string{
+		"/library/movies/find?q=a+man+hunts+robots": `hx-get="/library/described?q=a+man+hunts+robots&amp;tab=movies"`,
+		"/library/find?q=blaed+runer":               `hx-get="/library/described?q=blaed+runer&amp;tab="`,
+		"/library/movies/find?q=blade":              "",
+		"/library/music/find?q=a+man+hunts+robots":  "",
+	} {
+		_, body := findGet(t, h, path)
+		if want == "" {
+			require.NotContains(t, body, "/library/described", path)
+			continue
+		}
+		require.Contains(t, body, want, path)
+	}
+}
+
+func TestADescriptionListsWhatTheAgentFinds(t *testing.T) {
+	var asked eventschema.RecommendSearchRequest
+	h := describedServer(t, &asked,
+		eventschema.RecommendSearchTitle{Kind: recommend.KindSeries, Name: "blade-of-the-immortal"},
+		eventschema.RecommendSearchTitle{Kind: recommend.KindMovie, Name: "blade-runner"},
+		eventschema.RecommendSearchTitle{Kind: recommend.KindMovie, Name: "left-the-library"})
+	code, body := findGet(t, h, "/library/described?tab=&q=a+man+hunts+robots")
+	require.Equal(t, http.StatusOK, code)
+	require.Equal(t, "a man hunts robots", asked.Query)
+	require.Contains(t, body, "Matches your description:")
+	require.Less(t, strings.Index(body, "Blade of the Immortal"), strings.Index(body, "Blade Runner"), "in the agent's order")
+	require.NotContains(t, body, "left-the-library")
+	require.Contains(t, body, "2 results")
+
+	_, body = findGet(t, h, "/library/described?tab=&q=blaed+runer")
+	require.NotRegexp(t, `Blade Runner\s*<`, body, "the dropdown lists it above, as a close title")
+	require.Contains(t, body, "Blade of the Immortal")
+	require.Contains(t, body, "2 results", "with the one above")
+
+	_, body = findGet(t, h, "/library/described?tab=movies&q=a+man+hunts+robots")
+	require.Equal(t, recommend.KindMovie, asked.Kind)
+	require.Contains(t, body, "Blade Runner")
+	require.NotContains(t, body, "Blade of the Immortal", "it is on another tab")
+}
+
+func TestADescriptionNobodyAnswersIsLeftOut(t *testing.T) {
+	code, body := findGet(t, describedServer(t, nil), "/library/described?tab=&q=a+man+hunts+robots")
+	require.Equal(t, http.StatusOK, code)
+	require.Empty(t, body)
 }

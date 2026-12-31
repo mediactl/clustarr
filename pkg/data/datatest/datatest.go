@@ -137,6 +137,6 @@ func RecommendBuckets(t testing.TB) *dataserver.Recommend {
 	return &dataserver.Recommend{
 		Memory: bus.KV(events.BucketRecommendMemory), Picks: bus.KV(events.BucketRecommend),
 		Signals: bus.KV(events.BucketRecommendSignals), Catalog: bus.KV(events.BucketRecommendCatalog),
-		Wants: bus.KV(events.BucketRecommendWants),
+		Wants: bus.KV(events.BucketRecommendWants), Search: bus,
 	}
 }

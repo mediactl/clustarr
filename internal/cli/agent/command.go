@@ -113,6 +113,9 @@ func NewCommandWith(run RunFunc) *cobra.Command {
 	fs.StringVar(&d.ContentEmbedModel, "content-embed-model", d.ContentEmbedModel,
 		"Embedding model --content-embed-url is asked for; the manager's --recommend-content-embed-model names the same. "+
 			"Domain recommend.")
+	fs.StringVar(&d.ContentSearch, "content-search", d.ContentSearch,
+		"What answers the library search's descriptions of films and series: off; words, the words a title's card shares; "+
+			"or vectors, those and --content-embed-model, which reads every title's overview. Domain recommend.")
 	fs.StringVar(&d.IndexPath, "index-path", cli.EnvOr(cli.EnvIndexPath, d.IndexPath),
 		"SQLite release index file, on the RWO volume. Defaults to $"+cli.EnvIndexPath+". Domain index.")
 	fs.StringVar(&d.IndexDSN, "index-dsn", cli.EnvOr(cli.EnvIndexDSN, d.IndexDSN),

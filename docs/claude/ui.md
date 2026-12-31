@@ -2122,7 +2122,11 @@ Radarr's header search): on a tab `GET /library/{tab}/find?q=`, elsewhere
 `release.TitleNorm`, ranked exact, prefix, word prefix, anywhere; a
 `tmdb:603`-style or bare provider id first; since 2026-12-31 titles close to
 a misspelled query when none holds it, said to be so and with the Add New
-links kept, `pkg/data/cards/close.go`), from the projection alone,
+links kept, `pkg/data/cards/close.go`; and since then, with no title holding
+the text, a second ask 300 ms later, `GET /library/described`, that takes it
+for a description of a film or series and lists what the recommend agent
+finds under "Matches your description:", nothing where none answers -- the
+library search design, `app/recommend/search`), from the projection alone,
 with the count (`#library-find-count`) out of band;
 `ui/static/find.js` gives it arrow keys, Enter and Escape and places the
 dropdown `position: fixed`. No match links to Add New with `?q=`, which

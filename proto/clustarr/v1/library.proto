@@ -42,6 +42,10 @@ service LibraryService {
   // FindLibrary is the find box's: the items whose title, or provider id
   // ("tmdb:603"), the query matches, the best first.
   rpc FindLibrary(FindLibraryRequest) returns (FindLibraryResponse);
+  // DescribeLibrary is the find box's second ask: the films and series a
+  // description in words names, the best first, as the recommend agent finds
+  // them. UNAVAILABLE when no agent answers within a second.
+  rpc DescribeLibrary(DescribeLibraryRequest) returns (DescribeLibraryResponse);
   // CountLibrary is how many items each tab holds.
   rpc CountLibrary(CountLibraryRequest) returns (CountLibraryResponse);
   // InLibrary is which of the provider ids asked for an item of a kind
@@ -145,6 +149,19 @@ message FindLibraryRequest {
 }
 
 message FindLibraryResponse {
+  repeated LibraryItem items = 1;
+}
+
+message DescribeLibraryRequest {
+  // tab is the tab to find on; every tab when empty. A tab of neither films
+  // nor series answers nothing.
+  string tab = 1;
+  string description = 2;
+  // limit is the most items answered; 10 when 0.
+  int32 limit = 3;
+}
+
+message DescribeLibraryResponse {
   repeated LibraryItem items = 1;
 }
 

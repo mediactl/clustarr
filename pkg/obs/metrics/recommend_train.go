@@ -76,6 +76,14 @@ var (
 		"Cards embedded or not, and trainings that fell back to facts, by outcome.",
 		"outcome",
 	)
+	// RecommendSearchesTotal counts the descriptions the library search was
+	// asked, by what answered: both words and vectors, words alone where
+	// vectors were wanted and not to be had or not wanted, or failed.
+	RecommendSearchesTotal = newCounterVec(
+		"clustarr_recommend_searches_total",
+		"Library searches by description, by what answered.",
+		"by",
+	)
 	// RecommendEmbedSeconds is how long one request to the embeddings endpoint
 	// took.
 	RecommendEmbedSeconds = newHistogramVec(

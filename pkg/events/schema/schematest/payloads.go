@@ -104,6 +104,8 @@ func Payloads() []schema.Payload {
 		schema.TrailerForgetTask{},
 		schema.RecommendTask{},
 		schema.RecommendTurnTask{},
+		schema.RecommendSearchRequest{},
+		schema.RecommendSearchResponse{},
 		schema.RecommendSettleTask{},
 		schema.RecommendRatingsTask{},
 		schema.RecommendTrainTask{},

@@ -1715,6 +1715,14 @@ agents:
       # about each title. auto gives facts to a film library, and to the
       # others cards when embed.url is set, else facts.
       encoder: auto
+      # search is what answers the library search when no title holds what was
+      # typed, taking it for a description of a film or series: off; words,
+      # by the words a title's facts share with it; or vectors, by those and
+      # the embedding model at embed.url. vectors sends every film's and
+      # series' themes, tagline and overview through that model, whatever
+      # encoder is. TMDB's terms restrict the use of its content with AI
+      # applications, so the switch is yours to set.
+      search: "off"
       # embed is the embeddings server the cards encoder asks: any that
       # answers POST /v1/embeddings in OpenAI's shape. It is sent each
       # title's public facts and nothing about a person. Set both or neither;

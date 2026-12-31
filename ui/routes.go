@@ -125,6 +125,7 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("POST /join/{code}", s.handleJoinPost)
 	mux.HandleFunc("GET /library/find", s.handleFind)
 	mux.HandleFunc("GET /library/{tab}/find", s.handleLibraryFind)
+	mux.HandleFunc("GET /library/described", s.handleDescribed)
 	mux.HandleFunc("GET /library/{tab}/filter", s.handleLibraryFilter)
 	mux.HandleFunc("GET /library/{tab}/filter/row", s.handleLibraryFilterRow)
 	mux.HandleFunc("POST /library/{tab}/cards", s.handleLibraryCards)

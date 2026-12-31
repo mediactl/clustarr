@@ -164,6 +164,7 @@ const (
 	LeadsPrefix   = "leads."
 	ratingsPrefix = "ratings."
 	vectorsPrefix = "vectors."
+	searchPrefix  = "search."
 )
 
 // ModelObject is a library's model.
@@ -174,6 +175,10 @@ func LeadsObject(library string) string { return LeadsPrefix + library }
 
 // VectorsObject is a library's card vectors.
 func VectorsObject(library string) string { return vectorsPrefix + library }
+
+// SearchObject is the vectors the library search compares a description with,
+// of every title of a kind on the server: "search.movie".
+func SearchObject(kind recommend.Kind) string { return searchPrefix + string(kind) }
 
 // RatingsObject is a dataset's compact ratings.
 func RatingsObject(dataset string) string { return ratingsPrefix + dataset }

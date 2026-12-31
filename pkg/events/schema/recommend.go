@@ -79,3 +79,33 @@ type RecommendTrainTask struct {
 
 // Schema implements Payload.
 func (RecommendTrainTask) Schema() string { return "catalog.RecommendTrainTask.v1" }
+
+// RecommendSearchRequest asks the recommend agent which of the server's
+// titles a description names (the library search design, 2026-12-31).
+// Subject: clustarr.rpc.recommend.search. Its text is a person's: it is not
+// logged, traced or kept.
+type RecommendSearchRequest struct {
+	Query string `json:"query"`
+	// Kind keeps the titles of one kind; both when empty.
+	Kind recommend.Kind `json:"kind,omitempty"`
+	// Limit is the most titles answered.
+	Limit int `json:"limit"`
+}
+
+// Schema implements Payload.
+func (RecommendSearchRequest) Schema() string { return "recommend.SearchRequest.v1" }
+
+// RecommendSearchResponse is the titles, the best first, each by its library
+// item's kind and name.
+type RecommendSearchResponse struct {
+	Titles []RecommendSearchTitle `json:"titles,omitempty"`
+}
+
+// RecommendSearchTitle names a library item.
+type RecommendSearchTitle struct {
+	Kind recommend.Kind `json:"kind"`
+	Name string         `json:"name"`
+}
+
+// Schema implements Payload.
+func (RecommendSearchResponse) Schema() string { return "recommend.SearchResponse.v1" }

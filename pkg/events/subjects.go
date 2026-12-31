@@ -634,8 +634,14 @@ const (
 	// RPCMetadataTrailers lists the videos the trailer providers name for a
 	// Movie or Series; the trailers agent asks, the metadata gateway answers.
 	RPCMetadataTrailers = "clustarr.rpc.catalog.metadata.trailers"
+	// RPCRecommendSearch finds the server's titles a description names (the
+	// library search design, 2026-12-31): the manager's data service asks,
+	// the recommend agent answers.
+	RPCRecommendSearch = "clustarr.rpc.recommend.search"
+
 	QueueGroupIndex     = "index"
 	QueueGroupCatalog   = "catalog"
+	QueueGroupRecommend = "recommend"
 )
 
 // CatalogItemSubject builds clustarr.evt.catalog.<kind>.<action>.<uid>.

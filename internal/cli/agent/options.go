@@ -29,6 +29,7 @@ import (
 	ctrl "sigs.k8s.io/controller-runtime"
 
 	"github.com/mediactl/clustarr/app/catalog/worker/search"
+	recommendsearch "github.com/mediactl/clustarr/app/recommend/search"
 	"github.com/mediactl/clustarr/pkg/agentdomain"
 	"github.com/mediactl/clustarr/pkg/events"
 	"github.com/mediactl/clustarr/pkg/fsops"
@@ -83,6 +84,7 @@ type Options struct {
 	RatingsDataset            string // recommend
 	ContentEmbedURL           string // recommend
 	ContentEmbedModel         string // recommend
+	ContentSearch             string // recommend
 
 	// Test seams; production leaves them zero. RESTConfig nil reads the
 	// kubeconfig; WrapBus wraps the domain's bus (a recording bus);
@@ -99,6 +101,7 @@ func DefaultOptions() Options {
 		LiveSearches: search.DefaultLiveSearches,
 		DataDir:      "/data", SampleMaxBytes: fsops.DefaultSampleMaxBytes, ScratchDir: "/scratch",
 		IndexPath: DefaultIndexPath, FacadeBindAddress: DefaultFacadeBindAddress, FacadeAPIKeySecret: DefaultFacadeAPIKeySecret,
+		ContentSearch: recommendsearch.ModeOff,
 	}
 }
 
@@ -126,6 +129,15 @@ func (o Options) Validate() error {
 		}
 		if (strings.TrimSpace(o.ContentEmbedURL) == "") != (strings.TrimSpace(o.ContentEmbedModel) == "") {
 			errs = append(errs, errors.New("--content-embed-url and --content-embed-model go together"))
+		}
+		switch o.ContentSearch {
+		case recommendsearch.ModeOff, recommendsearch.ModeWords:
+		case recommendsearch.ModeVectors:
+			if strings.TrimSpace(o.ContentEmbedURL) == "" {
+				errs = append(errs, errors.New("--content-search=vectors needs --content-embed-url"))
+			}
+		default:
+			errs = append(errs, fmt.Errorf("--content-search is off, words or vectors, got %q", o.ContentSearch))
 		}
 	case "catalog":
 		if o.LiveSearches < 0 {

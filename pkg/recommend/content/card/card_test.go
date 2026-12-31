@@ -118,3 +118,12 @@ func TestDigestFollowsTheEncoderAndTheText(t *testing.T) {
 	assert.NotEqual(t, a, card.Digest("m/card1", "Title: B"))
 	assert.NotEqual(t, card.Digest("ab", "c"), card.Digest("a", "bc"))
 }
+
+func TestAPlotIsWhatHappensAndNoName(t *testing.T) {
+	title := recommend.Title{
+		Kind: recommend.KindMovie, Title: "The Glass Harbour", Year: 2014, Genres: []string{"Drama"}, Cast: []string{"One"},
+		Keywords: []string{"fog", "imax"}, Tagline: "The tide keeps.", Summary: "A keeper vanishes.",
+	}
+	assert.Equal(t, "Themes: fog\nTagline: The tide keeps.\nOverview: A keeper vanishes.", card.Plot(title))
+	assert.Empty(t, card.Plot(recommend.Title{Title: "Bare", Genres: []string{"Drama"}}))
+}

@@ -418,6 +418,13 @@ creates those at runtime, owned by the object that asked for them.
 {{- if $embed.url }}
 {{- $recommendArgs = concat $recommendArgs (list (printf "--content-embed-url=%s" $embed.url) (printf "--content-embed-model=%s" $embed.model)) }}
 {{- end }}
+{{- $search := default "off" .content.search }}
+{{- if and (eq $search "vectors") (not $embed.url) }}
+{{- fail "agents.recommend.content.search: vectors needs agents.recommend.content.embed" }}
+{{- end }}
+{{- if ne $search "off" }}
+{{- $recommendArgs = append $recommendArgs (printf "--content-search=%s" $search) }}
+{{- end }}
 {{- $recommendMounts := list }}
 {{- $recommendVolumes := list }}
 {{- if .ratings.enabled }}

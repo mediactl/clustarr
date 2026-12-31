@@ -49,6 +49,9 @@ type Recommend struct {
 	// Signals clustarr-recommend-signals, Catalog
 	// clustarr-recommend-catalog and Wants clustarr-recommend-wants.
 	Memory, Picks, Signals, Catalog, Wants events.KV
+	// Search is the bus the recommend agent answers a description on
+	// (LibraryService.DescribeLibrary).
+	Search events.Requester
 }
 
 // The labels the recommend keeper puts on the collections it makes

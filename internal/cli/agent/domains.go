@@ -36,6 +36,7 @@ import (
 	importagent "github.com/mediactl/clustarr/app/import/agent"
 	indexeragent "github.com/mediactl/clustarr/app/indexer/agent"
 	recommendagent "github.com/mediactl/clustarr/app/recommend/agent"
+	recommendsearch "github.com/mediactl/clustarr/app/recommend/search"
 	trailersagent "github.com/mediactl/clustarr/app/trailers/agent"
 	"github.com/mediactl/clustarr/pkg/events"
 )
@@ -80,6 +81,11 @@ var domains = map[string]registerFunc{
 		return trailersagent.Register(ctx, mgr, bus, trailersagent.Options{Options: o.Options, DataDir: o.DataDir})
 	},
 	"recommend": func(ctx context.Context, mgr ctrl.Manager, bus events.Bus, o Options) (catalogagent.Registration, error) {
+		if err := recommendsearch.Register(mgr, bus, recommendsearch.Options{
+			Mode: o.ContentSearch, EmbedURL: o.ContentEmbedURL, EmbedModel: o.ContentEmbedModel,
+		}); err != nil {
+			return catalogagent.Registration{}, err
+		}
 		return recommendagent.Register(ctx, mgr, bus, recommendagent.Options{
 			Options: o.Options, LLMURL: o.LLMURL, LLMModel: o.LLMModel, LLMContext: o.LLMContext,
 			RatingsDataset: o.RatingsDataset, ScratchDir: o.ScratchDir,
@@ -140,6 +146,7 @@ var domainFlags = map[string][]string{
 	"ratings-dataset":       {"recommend"},
 	"content-embed-url":     {"recommend"},
 	"content-embed-model":   {"recommend"},
+	"content-search":        {"recommend"},
 }
 
 // libraryDomains are the domains that read a library kind (ADR-0024): the

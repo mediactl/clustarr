@@ -19,9 +19,14 @@ package ui
 
 import (
 	"net/http"
+	"slices"
 	"strings"
 
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+
 	"github.com/mediactl/clustarr/pkg/data/cards"
+	"github.com/mediactl/clustarr/pkg/data/pb"
 	"github.com/mediactl/clustarr/pkg/obs/logging"
 	"github.com/mediactl/clustarr/ui/views"
 )
@@ -61,5 +66,40 @@ func (s *Server) handleFind(w http.ResponseWriter, r *http.Request) {
 	items := s.findLibrary(r.Context(), "", q)
 	if err := views.LibraryFindResults("", q, items).Render(r.Context(), w); err != nil {
 		logging.FromContext(r.Context()).Error("render library find", "err", err)
+	}
+}
+
+// describeLimit is how many titles a description lists.
+const describeLimit = 8
+
+// handleDescribed answers the dropdown's second ask (the library search
+// design, 2026-12-31): ?q as a description of a film or series, on ?tab or
+// every tab. A title the dropdown already lists, close to ?q, is left out, and
+// nothing is answered when nothing else is found or no agent answers.
+func (s *Server) handleDescribed(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	query := r.URL.Query()
+	q := strings.TrimSpace(query.Get("q"))
+	if q == "" || s.opts.Data == nil || s.opts.Data.Library == nil {
+		return
+	}
+	resp, err := s.opts.Data.Library.DescribeLibrary(r.Context(), &pb.DescribeLibraryRequest{Tab: query.Get("tab"), Description: q, Limit: describeLimit})
+	if err != nil {
+		// Unavailable is an install without it, or an agent that is slow.
+		if status.Code(err) != codes.Unavailable && r.Context().Err() == nil {
+			logging.FromContext(r.Context()).Error("find by a description", "err", err)
+		}
+		return
+	}
+	listed := s.findLibrary(r.Context(), query.Get("tab"), q)
+	items := make([]cards.LibraryItem, 0, len(resp.GetItems()))
+	for _, m := range resp.GetItems() {
+		li := cards.ItemOf(s.opts.Namespace, m)
+		if !slices.ContainsFunc(listed, func(l cards.LibraryItem) bool { return l.Kind == li.Kind && l.Ref == li.Ref }) {
+			items = append(items, li)
+		}
+	}
+	if err := views.LibraryDescribedResults(len(listed), items).Render(r.Context(), w); err != nil {
+		logging.FromContext(r.Context()).Error("render what a description found", "err", err)
 	}
 }

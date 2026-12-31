@@ -702,6 +702,7 @@
               "required": ["encoder"],
               "properties": {
                 "encoder": { "type": "string", "enum": ["auto", "facts", "cards"], "description": "What makes a model's content table. auto is facts for a film library and, with embed.url set, cards for the others." },
+                "search": { "type": "string", "enum": ["off", "words", "vectors"], "description": "What answers the library search's descriptions of films and series. vectors needs embed.url." },
                 "embed": {
                   "type": "object",
                   "additionalProperties": false,
