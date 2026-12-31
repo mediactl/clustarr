@@ -349,7 +349,15 @@ func TestRecommendCardsMakeTheContentTableAndFactsStandInWithTheServerStopped(t 
 	if err := lists.Delete(ctx, list.Key(recOwnerAccount, recModelLibrary)); err != nil && !errors.Is(err, events.ErrKeyNotFound) {
 		require.NoError(t, err)
 	}
-	name, data, err := schema.Encode(schema.RecommendSettleTask{Settle: recommend.Settle{Account: recOwnerAccount}})
+	// A list is made of each library the person's collections are of, so the
+	// task names one; nothing is declared, and its picks are never asked for.
+	name, data, err := schema.Encode(schema.RecommendSettleTask{Settle: recommend.Settle{
+		Account: recOwnerAccount,
+		Collections: []recommend.Declared{{
+			UID: uniqueName("e2e-rec-cards-uid"), Namespace: Namespace, Name: "e2e-rec-cards", Section: recModelLibrary,
+			Kind: recommend.KindMovie, Limit: 5, Accounts: []int64{recOwnerAccount},
+		}},
+	}})
 	require.NoError(t, err)
 	id := uniqueName("e2e-recommend-settle")
 	subject := events.WorkRecommendSettleSubject(strconv.Itoa(recOwnerAccount))
