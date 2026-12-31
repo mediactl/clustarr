@@ -27,11 +27,14 @@ import (
 	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	metav1ac "k8s.io/client-go/applyconfigurations/meta/v1"
 
+	clustarrv1alpha1 "github.com/mediactl/clustarr/api/clustarr/v1alpha1"
 	commonv1alpha1 "github.com/mediactl/clustarr/api/common/v1alpha1"
 	downloadv1alpha1 "github.com/mediactl/clustarr/api/download/v1alpha1"
 	transcodev1alpha1 "github.com/mediactl/clustarr/api/transcode/v1alpha1"
 	"github.com/mediactl/clustarr/app/grab/controller/downloadclient"
+	inference "github.com/mediactl/clustarr/app/inference/controller"
 	"github.com/mediactl/clustarr/app/transcode/controller/pool"
 	"github.com/mediactl/clustarr/pkg/binpath"
 	"github.com/mediactl/clustarr/test/installtest"
@@ -42,7 +45,7 @@ import (
 func shippedBinaries(t *testing.T, root string) map[string][]string {
 	t.Helper()
 	out := map[string][]string{}
-	for repo, file := range map[string]string{clustarrRepo: "images/Dockerfile.clustarr", nativeRepo: "images/Dockerfile.native"} {
+	for repo, file := range map[string]string{clustarrRepo: "images/Dockerfile.clustarr", nativeRepo: "images/Dockerfile.native", modelRepo: "images/Dockerfile.model"} {
 		m := regexp.MustCompile(`(?m)^COPY --from=build ((?:/out/\w+ )+)/usr/bin/$`).FindStringSubmatch(string(readRepoFile(t, root, file)))
 		require.NotNil(t, m, "%s copies no binary into /usr/bin", file)
 		for _, f := range strings.Fields(m[1]) {
@@ -54,13 +57,15 @@ func shippedBinaries(t *testing.T, root string) map[string][]string {
 
 // TestEveryContainerNamesItsBinary (§10.3.2): no image has an ENTRYPOINT, so
 // every installer container, every engine container the manager renders
-// (downloadclient.EngineCommand) and every pool container (pool.Template)
-// names a pkg/binpath binary its image ships.
+// (downloadclient.EngineCommand), every pool container (pool.Template) and
+// every model's engine (the Model controller's BuildStatefulSet) names a
+// pkg/binpath binary its image ships.
 func TestEveryContainerNamesItsBinary(t *testing.T) {
 	root := installtest.RepoRoot(t)
 	shipped := shippedBinaries(t, root)
 	assert.ElementsMatch(t, []string{binpath.Manager, binpath.UI, binpath.LiveTV}, shipped[clustarrRepo])
 	assert.ElementsMatch(t, []string{binpath.Agent, binpath.Markers, binpath.Transcode}, shipped[nativeRepo])
+	assert.ElementsMatch(t, []string{binpath.Model}, shipped[modelRepo])
 	for name, r := range installers(t) {
 		workloads := installtest.Workloads(r)
 		require.Len(t, workloads, len(workloadTable), name)
@@ -83,6 +88,12 @@ func TestEveryContainerNamesItsBinary(t *testing.T) {
 		require.Len(t, c.Command, 1, string(class))
 		assert.Contains(t, shipped[nativeRepo], c.Command[0], "the %s pool runs on the native image", class)
 	}
+	model := &clustarrv1alpha1.Model{Name: "m", Spec: clustarrv1alpha1.ModelSpec{Source: "hf://owner/repository"}}
+	src, err := inference.ParseSource(model.Spec.Source)
+	require.NoError(t, err)
+	engine := inference.BuildStatefulSet(model, src, 1, inference.Runtime{Image: modelRepo + ":v"}, metav1ac.OwnerReference()).Spec.Template.Spec.Containers[0]
+	require.Len(t, engine.Command, 1, "a model's engine")
+	assert.Contains(t, shipped[repoOf(*engine.Image)], engine.Command[0], "a model's engine runs on the model image")
 }
 
 // TestTheGoMemoryLimitIsItsShareOfTheLimit (§10.2.1, OD42; owner,

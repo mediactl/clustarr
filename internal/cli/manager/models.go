@@ -46,7 +46,7 @@ func addModels(mgr ctrl.Manager, bus events.Bus, o Options) error {
 		Client:    mgr.GetClient(),
 		Pods:      mgr.GetAPIReader(),
 		Namespace: o.Namespace,
-		Runtime:   modelcontroller.Runtime{Image: o.ModelImage, Command: o.ModelCommand, Service: o.ModelService},
+		Runtime:   modelcontroller.Runtime{Image: o.ModelImage, Service: o.ModelService, HubEndpoint: o.ModelHubEndpoint},
 		Now:       time.Now,
 	}
 	if bus != nil {

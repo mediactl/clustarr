@@ -4,6 +4,8 @@
 #   ghcr.io/<owner>/<repo>                    clustarr: manager and ui   (images/Dockerfile.clustarr)
 #   ghcr.io/<owner>/<repo>/native             agent, markers, transcode  (images/Dockerfile.native, target native; every pool, nvidia's included)
 #   ghcr.io/<owner>/<repo>/native-debug       the same plus a busybox    (target native-debug)
+#   ghcr.io/<owner>/<repo>/model              a Model's engine           (images/Dockerfile.model, target model; CUDA runtime on amd64)
+#   ghcr.io/<owner>/<repo>/model-cpu          the same on llama.cpp's CPU build (target model-cpu)
 #   ghcr.io/<owner>/<repo>/e2e-fixtures       e2e fixture services       (images/Dockerfile.e2e-fixtures)
 #   oci://ghcr.io/<owner>/<repo>/charts       the clustarr Helm chart
 #
@@ -64,6 +66,11 @@ jobs:
           - { image: native, suffix: /native, dockerfile: images/Dockerfile.native, target: native, arch: arm64, runner: ubuntu-24.04-arm, checks: "self-check:transcode:cpu self-check:agent self-check:markers self-check:par2-child version:agent version:markers version:transcode no-shell" }
           - { image: native-debug, suffix: /native-debug, dockerfile: images/Dockerfile.native, target: native-debug, arch: amd64, runner: ubuntu-24.04, checks: "notices no-media-executables ffmpeg-libraries" }
           - { image: native-debug, suffix: /native-debug, dockerfile: images/Dockerfile.native, target: native-debug, arch: arm64, runner: ubuntu-24.04-arm, checks: "notices no-media-executables ffmpeg-libraries" }
+          # model is the engine of a Model's pod (ADR-0036): with the CUDA runtime on amd64; model-cpu is llama.cpp's CPU build on both.
+          - { image: model, suffix: /model, dockerfile: images/Dockerfile.model, target: model, arch: amd64, runner: ubuntu-24.04, checks: "version:model no-shell" }
+          - { image: model, suffix: /model, dockerfile: images/Dockerfile.model, target: model, arch: arm64, runner: ubuntu-24.04-arm, checks: "version:model no-shell" }
+          - { image: model-cpu, suffix: /model-cpu, dockerfile: images/Dockerfile.model, target: model-cpu, arch: amd64, runner: ubuntu-24.04, checks: "version:model no-shell" }
+          - { image: model-cpu, suffix: /model-cpu, dockerfile: images/Dockerfile.model, target: model-cpu, arch: arm64, runner: ubuntu-24.04-arm, checks: "version:model no-shell" }
           - { image: e2e-fixtures, suffix: /e2e-fixtures, dockerfile: images/Dockerfile.e2e-fixtures, target: "", arch: amd64, runner: ubuntu-24.04, checks: "" }
           - { image: e2e-fixtures, suffix: /e2e-fixtures, dockerfile: images/Dockerfile.e2e-fixtures, target: "", arch: arm64, runner: ubuntu-24.04-arm, checks: "" }
     env:
@@ -188,6 +195,8 @@ jobs:
           - { image: clustarr, suffix: "" }
           - { image: native, suffix: /native }
           - { image: native-debug, suffix: /native-debug }
+          - { image: model, suffix: /model }
+          - { image: model-cpu, suffix: /model-cpu }
           - { image: e2e-fixtures, suffix: /e2e-fixtures }
     steps:
       - name: Download digests

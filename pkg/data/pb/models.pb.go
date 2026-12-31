@@ -418,13 +418,27 @@ type Model struct {
 	SourceSecret  *ModelSecretRef      `protobuf:"bytes,3,opt,name=source_secret,json=sourceSecret,proto3" json:"source_secret,omitempty"`
 	Engine        ModelEngine          `protobuf:"varint,4,opt,name=engine,proto3,enum=clustarr.v1.ModelEngine" json:"engine,omitempty"`
 	ContextTokens int32                `protobuf:"varint,5,opt,name=context_tokens,json=contextTokens,proto3" json:"context_tokens,omitempty"`
-	Args          []string             `protobuf:"bytes,6,rep,name=args,proto3" json:"args,omitempty"`
 	Resources     *Resources           `protobuf:"bytes,7,opt,name=resources,proto3" json:"resources,omitempty"`
 	Gpu           *ModelGpu            `protobuf:"bytes,8,opt,name=gpu,proto3" json:"gpu,omitempty"`
 	Placement     *ModelPlacement      `protobuf:"bytes,9,opt,name=placement,proto3" json:"placement,omitempty"`
 	Cache         *ModelCache          `protobuf:"bytes,10,opt,name=cache,proto3" json:"cache,omitempty"`
 	Mode          ModelMode            `protobuf:"varint,11,opt,name=mode,proto3,enum=clustarr.v1.ModelMode" json:"mode,omitempty"`
 	WakeDeadline  *durationpb.Duration `protobuf:"bytes,12,opt,name=wake_deadline,json=wakeDeadline,proto3" json:"wake_deadline,omitempty"`
+	// slots is the requests answered at once, each with context_tokens of its
+	// own; 0 is 1.
+	Slots int32 `protobuf:"varint,13,opt,name=slots,proto3" json:"slots,omitempty"`
+	// threads is the CPU threads; 0 leaves it to the engine.
+	Threads int32 `protobuf:"varint,14,opt,name=threads,proto3" json:"threads,omitempty"`
+	// gpu_layers is the layers put on the GPU; unset is all with a gpu and none
+	// without.
+	GpuLayers *int32 `protobuf:"varint,15,opt,name=gpu_layers,json=gpuLayers,proto3,oneof" json:"gpu_layers,omitempty"`
+	// cpu_expert_layers keeps the expert tensors of that many first layers in
+	// host memory.
+	CpuExpertLayers int32 `protobuf:"varint,16,opt,name=cpu_expert_layers,json=cpuExpertLayers,proto3" json:"cpu_expert_layers,omitempty"`
+	// cpu_tensors are tensor name patterns kept in host memory.
+	CpuTensors []string `protobuf:"bytes,17,rep,name=cpu_tensors,json=cpuTensors,proto3" json:"cpu_tensors,omitempty"`
+	// lazy_load is "Off", "Auto" or "On"; empty is the engine's default.
+	LazyLoad string `protobuf:"bytes,18,opt,name=lazy_load,json=lazyLoad,proto3" json:"lazy_load,omitempty"`
 	// state is output only.
 	State         *ModelState            `protobuf:"bytes,40,opt,name=state,proto3" json:"state,omitempty"`
 	CreatedAt     *timestamppb.Timestamp `protobuf:"bytes,50,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
@@ -498,13 +512,6 @@ func (x *Model) GetContextTokens() int32 {
 	return 0
 }
 
-func (x *Model) GetArgs() []string {
-	if x != nil {
-		return x.Args
-	}
-	return nil
-}
-
 func (x *Model) GetResources() *Resources {
 	if x != nil {
 		return x.Resources
@@ -545,6 +552,48 @@ func (x *Model) GetWakeDeadline() *durationpb.Duration {
 		return x.WakeDeadline
 	}
 	return nil
+}
+
+func (x *Model) GetSlots() int32 {
+	if x != nil {
+		return x.Slots
+	}
+	return 0
+}
+
+func (x *Model) GetThreads() int32 {
+	if x != nil {
+		return x.Threads
+	}
+	return 0
+}
+
+func (x *Model) GetGpuLayers() int32 {
+	if x != nil && x.GpuLayers != nil {
+		return *x.GpuLayers
+	}
+	return 0
+}
+
+func (x *Model) GetCpuExpertLayers() int32 {
+	if x != nil {
+		return x.CpuExpertLayers
+	}
+	return 0
+}
+
+func (x *Model) GetCpuTensors() []string {
+	if x != nil {
+		return x.CpuTensors
+	}
+	return nil
+}
+
+func (x *Model) GetLazyLoad() string {
+	if x != nil {
+		return x.LazyLoad
+	}
+	return ""
 }
 
 func (x *Model) GetState() *ModelState {
@@ -1019,25 +1068,33 @@ const file_clustarr_v1_models_proto_rawDesc = "" +
 	"ModelCache\x121\n" +
 	"\x12storage_class_name\x18\x01 \x01(\tH\x00R\x10storageClassName\x88\x01\x01\x12\x12\n" +
 	"\x04size\x18\x02 \x01(\tR\x04sizeB\x15\n" +
-	"\x13_storage_class_name\"\x97\x05\n" +
+	"\x13_storage_class_name\"\xdc\x06\n" +
 	"\x05Model\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x16\n" +
 	"\x06source\x18\x02 \x01(\tR\x06source\x12@\n" +
 	"\rsource_secret\x18\x03 \x01(\v2\x1b.clustarr.v1.ModelSecretRefR\fsourceSecret\x120\n" +
 	"\x06engine\x18\x04 \x01(\x0e2\x18.clustarr.v1.ModelEngineR\x06engine\x12%\n" +
-	"\x0econtext_tokens\x18\x05 \x01(\x05R\rcontextTokens\x12\x12\n" +
-	"\x04args\x18\x06 \x03(\tR\x04args\x124\n" +
+	"\x0econtext_tokens\x18\x05 \x01(\x05R\rcontextTokens\x124\n" +
 	"\tresources\x18\a \x01(\v2\x16.clustarr.v1.ResourcesR\tresources\x12'\n" +
 	"\x03gpu\x18\b \x01(\v2\x15.clustarr.v1.ModelGpuR\x03gpu\x129\n" +
 	"\tplacement\x18\t \x01(\v2\x1b.clustarr.v1.ModelPlacementR\tplacement\x12-\n" +
 	"\x05cache\x18\n" +
 	" \x01(\v2\x17.clustarr.v1.ModelCacheR\x05cache\x12*\n" +
 	"\x04mode\x18\v \x01(\x0e2\x16.clustarr.v1.ModelModeR\x04mode\x12>\n" +
-	"\rwake_deadline\x18\f \x01(\v2\x19.google.protobuf.DurationR\fwakeDeadline\x12-\n" +
+	"\rwake_deadline\x18\f \x01(\v2\x19.google.protobuf.DurationR\fwakeDeadline\x12\x14\n" +
+	"\x05slots\x18\r \x01(\x05R\x05slots\x12\x18\n" +
+	"\athreads\x18\x0e \x01(\x05R\athreads\x12\"\n" +
+	"\n" +
+	"gpu_layers\x18\x0f \x01(\x05H\x00R\tgpuLayers\x88\x01\x01\x12*\n" +
+	"\x11cpu_expert_layers\x18\x10 \x01(\x05R\x0fcpuExpertLayers\x12\x1f\n" +
+	"\vcpu_tensors\x18\x11 \x03(\tR\n" +
+	"cpuTensors\x12\x1b\n" +
+	"\tlazy_load\x18\x12 \x01(\tR\blazyLoad\x12-\n" +
 	"\x05state\x18( \x01(\v2\x17.clustarr.v1.ModelStateR\x05state\x129\n" +
 	"\n" +
 	"created_at\x182 \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\x12\x18\n" +
-	"\aversion\x183 \x01(\tR\aversion\"\xcb\x01\n" +
+	"\aversion\x183 \x01(\tR\aversionB\r\n" +
+	"\v_gpu_layersJ\x04\b\x06\x10\aR\x04args\"\xcb\x01\n" +
 	"\n" +
 	"ModelState\x12-\n" +
 	"\x05phase\x18\x01 \x01(\x0e2\x17.clustarr.v1.ModelPhaseR\x05phase\x120\n" +
@@ -1172,6 +1229,7 @@ func file_clustarr_v1_models_proto_init() {
 	}
 	file_clustarr_v1_common_proto_init()
 	file_clustarr_v1_models_proto_msgTypes[3].OneofWrappers = []any{}
+	file_clustarr_v1_models_proto_msgTypes[4].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{

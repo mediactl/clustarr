@@ -35,6 +35,7 @@ func TestEveryBinaryLivesInUsrBinUnderItsOwnName(t *testing.T) {
 		{binpath.Agent, "agent"},
 		{binpath.Markers, "markers"},
 		{binpath.Transcode, "transcode"},
+		{binpath.Model, "model"},
 	} {
 		assert.Equal(t, "/usr/bin/"+tc.name, tc.path)
 		assert.False(t, seen[tc.path], "%s named twice", tc.path)

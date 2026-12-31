@@ -65,17 +65,6 @@ spec:
               ModelSpec defines a served language model (ADR-0035; model host design
               §5.1).
             properties:
-              args:
-                description: |-
-                  Args are passed to the engine after the arguments the manager writes
-                  (the port, the alias, the source and the context), one word an item.
-                  A sampling value is a word here, so no float is in the API.
-                items:
-                  maxLength: 512
-                  type: string
-                maxItems: 64
-                type: array
-                x-kubernetes-list-type: atomic
               cache:
                 description: |-
                   Cache is the claim an hf:// source is downloaded to. A pvc:// source
@@ -86,7 +75,9 @@ spec:
                     - type: integer
                     - type: string
                     default: 100Gi
-                    description: Size is the claim's size.
+                    description: |-
+                      Size is the claim's size. A Go client always sends a Quantity, so the
+                      model controller floors a zero one to this default.
                     pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
                     x-kubernetes-int-or-string: true
                   storageClassName:
@@ -102,15 +93,35 @@ spec:
                   rule: self == oldSelf
               contextTokens:
                 description: |-
-                  ContextTokens is the context the engine gives the model, in tokens
-                  (llama-server's --ctx-size). Zero leaves the engine's own default.
+                  ContextTokens is the context each slot gets, in tokens. Zero leaves
+                  the engine's default (8192).
                 format: int32
                 maximum: 4194304
                 minimum: 0
                 type: integer
+              cpuExpertLayers:
+                description: |-
+                  CPUExpertLayers keeps, for a mixture-of-experts model, the expert
+                  tensors of that many first layers in host memory (llama.cpp's
+                  --n-cpu-moe).
+                format: int32
+                maximum: 512
+                minimum: 0
+                type: integer
+              cpuTensors:
+                description: |-
+                  CPUTensors are tensor name patterns kept in host memory (llama.cpp's
+                  --override-tensor <pattern>=CPU).
+                items:
+                  maxLength: 253
+                  minLength: 1
+                  type: string
+                maxItems: 16
+                type: array
+                x-kubernetes-list-type: atomic
               engine:
                 default: LlamaCpp
-                description: Engine is the server that runs the weights.
+                description: Engine is the engine that runs the weights.
                 enum:
                 - LlamaCpp
                 type: string
@@ -133,6 +144,25 @@ spec:
                     maxLength: 253
                     type: string
                 type: object
+              gpuLayers:
+                description: |-
+                  GPULayers is how many of the model's layers are put on the GPU;
+                  unset is all of them with spec.gpu and none without.
+                format: int32
+                maximum: 999
+                minimum: 0
+                type: integer
+              lazyLoad:
+                description: |-
+                  LazyLoad is how tensors an architecture marks for it are read: Off
+                  reads them whole into memory at load, On reads rows from the file on
+                  demand, Auto is On for those over 4 GiB; unset is the engine's
+                  default.
+                enum:
+                - "Off"
+                - Auto
+                - "On"
+                type: string
               mode:
                 default: Asleep
                 description: |-
@@ -260,6 +290,15 @@ spec:
                       More info: https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/
                     type: object
                 type: object
+              slots:
+                default: 1
+                description: |-
+                  Slots is the number of requests answered at once, each with its own
+                  contextTokens of context.
+                format: int32
+                maximum: 16
+                minimum: 1
+                type: integer
               source:
                 description: |-
                   Source is where the weights are: "hf://<owner>/<repository>[:<quant>]",
@@ -280,6 +319,13 @@ spec:
                 required:
                 - name
                 type: object
+              threads:
+                description: Threads is the number of CPU threads; zero leaves it
+                  to the engine.
+                format: int32
+                maximum: 256
+                minimum: 0
+                type: integer
               wakeDeadline:
                 default: 10m
                 description: |-

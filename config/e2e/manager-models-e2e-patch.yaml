@@ -1,12 +1,13 @@
-# The model controller (ADR-0035), with the fixtures image's engine-stub
-# for llama-server: test/e2e/model_test.go wakes a Model, asks it and puts
-# it to sleep.
+# The model controller (ADR-0035) with the engine it runs in production,
+# the model image's CPU build (ADR-0036), downloading from hub-stub in
+# place of huggingface.co: test/e2e/model_test.go wakes a Model, asks it
+# and puts it to sleep.
 - op: add
   path: /spec/template/spec/containers/0/args/-
-  value: --model-image=ghcr.io/mediactl/clustarr/e2e-fixtures:dev
-- op: add
-  path: /spec/template/spec/containers/0/args/-
-  value: --model-command=/clustarr-e2e-fixtures,engine-stub
+  value: --model-image=ghcr.io/mediactl/clustarr/model:dev
 - op: add
   path: /spec/template/spec/containers/0/args/-
   value: --model-service=models
+- op: add
+  path: /spec/template/spec/containers/0/args/-
+  value: --model-hub-endpoint=http://hub-stub.clustarr-system.svc

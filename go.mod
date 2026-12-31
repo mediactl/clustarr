@@ -11,6 +11,7 @@ require (
 	github.com/anacrolix/generics v0.2.1-0.20261118011427-05a545e5bbda
 	github.com/anacrolix/torrent v1.63.1-0.20261126050437-7ed5d797828d // upstream master, unreleased: the re-add announce fix (#1081) and its follow-up f601c604; take the first release after v1.63.0
 	github.com/anacrolix/utp v0.2.0
+	github.com/ardanlabs/jinja v1.15.0
 	github.com/asticode/go-astisub v0.45.0
 	github.com/bodgit/sevenzip v1.6.5
 	github.com/dlclark/regexp2 v1.12.0
@@ -20,6 +21,7 @@ require (
 	github.com/go-logr/logr v1.4.4
 	github.com/goccy/go-yaml v1.19.2
 	github.com/hashicorp/golang-lru/v2 v2.0.7
+	github.com/hybridgroup/yzma v1.36.0
 	github.com/jackc/pgx/v5 v5.13.0
 	github.com/javi11/nzbparser v0.5.5
 	github.com/javi11/rapidyenc v0.0.0-20260215144528-f0dac5a39d34
@@ -150,6 +152,7 @@ require (
 	github.com/jackc/pgservicefile v0.0.0-20240606120523-5a60cdf6a761 // indirect
 	github.com/jackc/puddle/v2 v2.2.4 // indirect
 	github.com/json-iterator/go v1.1.12 // indirect
+	github.com/jupiterrider/ffi v0.8.0 // indirect
 	github.com/klauspost/cpuid/v2 v2.4.2 // indirect
 	github.com/klauspost/crc32 v1.3.0 // indirect
 	github.com/lib/pq v1.12.3 // indirect

@@ -40,7 +40,8 @@ func TestAModelIsItsSettingsAndItsState(t *testing.T) {
 
 	_, err := r.c.Models.CreateModel(ctx, &pb.CreateModelRequest{Model: &pb.Model{
 		Id: "oss", Source: "hf://owner/repo:Q4", SourceSecret: &pb.ModelSecretRef{Name: "oss-credentials"},
-		ContextTokens: 8192, Args: []string{"--n-gpu-layers", "999"},
+		ContextTokens: 8192, Slots: 4, Threads: 6, GpuLayers: new(int32(0)), CpuExpertLayers: 14,
+		CpuTensors: []string{"per_layer_token_embd", "output"}, LazyLoad: "Off",
 		Resources: &pb.Resources{Limits: map[string]string{"memory": "32Gi"}},
 		Gpu:       &pb.ModelGpu{Count: 1, RuntimeClassName: "nvidia"},
 		Placement: &pb.ModelPlacement{
@@ -56,7 +57,13 @@ func TestAModelIsItsSettingsAndItsState(t *testing.T) {
 	var m clustarrv1.Model
 	r.get("oss", &m)
 	assert.Equal(t, "oss-credentials", m.Spec.SourceSecretRef.Name, "the token is named, never carried")
-	assert.Equal(t, []string{"--n-gpu-layers", "999"}, m.Spec.Args)
+	assert.Equal(t, int32(4), m.Spec.Slots)
+	assert.Equal(t, int32(6), m.Spec.Threads)
+	require.NotNil(t, m.Spec.GPULayers, "0 layers is a setting, not an unset one")
+	assert.Equal(t, int32(0), *m.Spec.GPULayers)
+	assert.Equal(t, int32(14), m.Spec.CPUExpertLayers)
+	assert.Equal(t, []string{"per_layer_token_embd", "output"}, m.Spec.CPUTensors)
+	assert.Equal(t, clustarrv1.ModelLazyLoadOff, m.Spec.LazyLoad)
 	assert.Equal(t, "32Gi", m.Spec.Resources.Limits.Memory().String())
 	assert.Equal(t, int32(1), m.Spec.GPU.Count)
 	assert.Equal(t, "Exists", string(m.Spec.Placement.Tolerations[0].Operator))
@@ -83,6 +90,10 @@ func TestAModelIsItsSettingsAndItsState(t *testing.T) {
 	assert.Equal(t, pb.ModelMode_MODEL_MODE_AWAKE, got.GetMode())
 	assert.Equal(t, "hf://owner/repo:Q4", got.GetSource(), "a masked update keeps the rest")
 	assert.Equal(t, "50Gi", got.GetCache().GetSize())
+	require.NotNil(t, got.GpuLayers)
+	assert.Equal(t, int32(0), got.GetGpuLayers())
+	assert.Equal(t, []string{"per_layer_token_embd", "output"}, got.GetCpuTensors())
+	assert.Equal(t, "Off", got.GetLazyLoad())
 	assert.Equal(t, pb.ModelPhase_MODEL_PHASE_WAKING, got.GetState().GetPhase())
 	assert.Equal(t, "talos-t4", got.GetState().GetNode())
 	require.Len(t, got.GetState().GetConditions(), 1)

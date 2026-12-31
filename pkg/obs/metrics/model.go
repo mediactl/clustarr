@@ -1,0 +1,47 @@
+/*
+Copyright 2026 The Clustarr Authors.
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License
+along with this program.  If not, see <https://www.gnu.org/licenses/>.
+*/
+
+package metrics
+
+var (
+	// ModelRequestsTotal counts the chat requests a served model's engine
+	// answered, by outcome: ok, refused (the request was not one it could
+	// answer), busy (too many were waiting), gone (the caller left) or
+	// failed.
+	ModelRequestsTotal = newCounterVec(
+		"clustarr_model_requests_total",
+		"Chat requests a model's engine answered, by outcome.",
+		"outcome",
+	)
+	// ModelTokensTotal counts the tokens of answered requests by kind:
+	// prompt (decoded for the request), cached (of the prompt, already held
+	// from an earlier request) and completion (written).
+	ModelTokensTotal = newCounterVec(
+		"clustarr_model_tokens_total",
+		"Tokens of the requests a model's engine answered, by kind.",
+		"kind",
+	)
+	// ModelRequestSeconds is where an answered request's time went, by
+	// phase: queued (waiting for a slot), prompt (decoding what of the
+	// prompt was not held) and answer (writing it).
+	ModelRequestSeconds = newHistogramVec(
+		"clustarr_model_request_seconds",
+		"Seconds of a model's answered request, by phase.",
+		[]float64{0.05, 0.25, 1, 2.5, 5, 10, 30, 60, 120, 300, 600},
+		"phase",
+	)
+)

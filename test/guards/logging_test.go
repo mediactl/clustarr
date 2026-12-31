@@ -125,6 +125,7 @@ var stderrExempt = map[string]string{
 	"internal/cli/main.go":   "the CLI's one error print, before a logger exists",
 	"cmd/livetv/main.go":     "a flag or environment error before the logger exists",
 	"cmd/markers/main.go":    "a flag or environment error before the logger exists",
+	"cmd/model/main.go":      "a flag or environment error before the logger exists",
 	"cmd/transcode/main.go":  "a flag or environment error before the logger exists",
 	"pkg/par2child/child.go": "the par2 child process, whose stderr its parent reads as the repair's output",
 }
@@ -387,6 +388,7 @@ func TestEveryBinaryNamesItsProcessSubsystem(t *testing.T) {
 		"ui/run.go":                   "ui",
 		"cmd/livetv/main.go":          "livetv",
 		"cmd/markers/main.go":         "markers",
+		"cmd/model/main.go":           "model",
 		"cmd/transcode/main.go":       "transcode",
 	} {
 		src, err := os.ReadFile(filepath.Join(root, file))

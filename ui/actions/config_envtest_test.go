@@ -163,7 +163,7 @@ var configFixtures = map[string]configFixture{
 	},
 	"models": {
 		minimal:  map[string]any{"source": "hf://owner/repo"},
-		nullable: configField{"args", []any{"--jinja"}},
+		nullable: configField{"cpuTensors", []any{"output"}},
 		change:   configField{"contextTokens", int64(4096)},
 		invalid:  map[string]any{"source": "pvc://weights/m.gguf", "sourceSecretRef": map[string]any{"name": "token"}},
 		rejects:  "the CEL rule 'sourceSecretRef is for an hf:// source'",

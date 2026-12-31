@@ -81,6 +81,21 @@ RUN --mount=type=cache,target=/go/pkg/mod \
     go run ./test/fixtures/mkclips -out /out
 
 # ---------------------------------------------------------------------------
+# weights: the language model hub-stub serves to a Model's engine
+# (test/e2e/model_test.go). stories260K is llama.cpp's own test model, a
+# 260 thousand parameter story writer of 1.1 MB (ggml-org/models,
+# tinyllamas, MIT): enough for the engine to load, batch and answer, on any
+# node, in milliseconds. Pinned by checksum.
+# ---------------------------------------------------------------------------
+FROM golang:${GO_VERSION}-bookworm AS weights
+ARG WEIGHTS_URL=https://huggingface.co/ggml-org/models/resolve/main/tinyllamas/stories260K.gguf
+ARG WEIGHTS_SHA256=270cba1bd5109f42d03350f60406024560464db173c0e387d91f0426d3bd256d
+RUN set -eux; \
+    mkdir -p /out; \
+    curl -fsSL -o /out/stories260K.gguf "${WEIGHTS_URL}"; \
+    echo "${WEIGHTS_SHA256}  /out/stories260K.gguf" | sha256sum -c -
+
+# ---------------------------------------------------------------------------
 # build: compile ./test/fixtures
 # ---------------------------------------------------------------------------
 FROM --platform=$BUILDPLATFORM golang:${GO_VERSION} AS build
@@ -114,6 +129,7 @@ LABEL org.opencontainers.image.source="https://github.com/mediactl/clustarr" \
 COPY --from=build /out/clustarr-e2e-fixtures /clustarr-e2e-fixtures
 COPY --from=clipgen /out/tiny.mkv /fixtures/media/tiny.mkv
 COPY --from=clipgen /out/hdr10.mkv /fixtures/media/hdr10.mkv
+COPY --from=weights /out/stories260K.gguf /fixtures/models/stories260K.gguf
 COPY test/data/metadata /fixtures/testdata/metadata
 COPY test/data/cardigann /fixtures/testdata/cardigann
 COPY test/data/importlist /fixtures/testdata/importlist

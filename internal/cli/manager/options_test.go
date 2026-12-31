@@ -130,3 +130,32 @@ func TestTheIntelWorkLeaseMustBeInTheManagersNamespace(t *testing.T) {
 	require.ErrorContains(t, err, "--watch-namespace")
 	assert.NoError(t, check(func(o *Options) { o.WatchNamespaces = []string{"media", "clustarr-system"} }))
 }
+
+// --model-hub-endpoint becomes every engine's HF_ENDPOINT, so a value that
+// is no hub's address is refused at start, not by each model's download.
+func TestTheModelHubEndpointIsAnHTTPURL(t *testing.T) {
+	for _, tc := range []struct {
+		in      string
+		wantErr bool
+	}{
+		{in: ""},
+		{in: "http://hub.example.test:8000"},
+		{in: "https://hub.example.test/mirror"},
+		{in: "hub.example.test", wantErr: true},
+		{in: "hub.example.test:8000", wantErr: true},
+		{in: "ftp://hub.example.test", wantErr: true},
+		{in: "http://", wantErr: true},
+		{in: "http://:8000", wantErr: true},
+		{in: "http://hub example", wantErr: true},
+	} {
+		t.Run(tc.in, func(t *testing.T) {
+			o := valid()
+			o.Namespace, o.ModelHubEndpoint = "clustarr-system", tc.in
+			if tc.wantErr {
+				require.ErrorContains(t, o.Validate(), "--model-hub-endpoint")
+				return
+			}
+			assert.NoError(t, o.Validate())
+		})
+	}
+}

@@ -849,8 +849,13 @@ func (in *ModelSpec) DeepCopyInto(out *ModelSpec) {
 		*out = new(ModelSecretRef)
 		**out = **in
 	}
-	if in.Args != nil {
-		in, out := &in.Args, &out.Args
+	if in.GPULayers != nil {
+		in, out := &in.GPULayers, &out.GPULayers
+		*out = new(int32)
+		**out = **in
+	}
+	if in.CPUTensors != nil {
+		in, out := &in.CPUTensors, &out.CPUTensors
 		*out = make([]string, len(*in))
 		copy(*out, *in)
 	}

@@ -109,6 +109,7 @@ var Subsystems = []string{
 	"manager",
 	"manager.postgres",
 	"markers",
+	"model",
 	"notify",
 	"onnx",
 	"recommend.agent",

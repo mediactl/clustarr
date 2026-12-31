@@ -664,6 +664,8 @@ var schemaYAML = typed.YAMLObject(`types:
       type:
         scalar: string
       default: nvidia
+- name: com.github.mediactl.clustarr.api.clustarr.v1alpha1.ModelLazyLoad
+  scalar: string
 - name: com.github.mediactl.clustarr.api.clustarr.v1alpha1.ModelList
   map:
     fields:
@@ -712,18 +714,21 @@ var schemaYAML = typed.YAMLObject(`types:
 - name: com.github.mediactl.clustarr.api.clustarr.v1alpha1.ModelSpec
   map:
     fields:
-    - name: args
-      type:
-        list:
-          elementType:
-            scalar: string
-          elementRelationship: atomic
     - name: cache
       type:
         namedType: com.github.mediactl.clustarr.api.clustarr.v1alpha1.ModelCache
     - name: contextTokens
       type:
         scalar: numeric
+    - name: cpuExpertLayers
+      type:
+        scalar: numeric
+    - name: cpuTensors
+      type:
+        list:
+          elementType:
+            scalar: string
+          elementRelationship: atomic
     - name: engine
       type:
         namedType: com.github.mediactl.clustarr.api.clustarr.v1alpha1.ModelEngine
@@ -731,6 +736,12 @@ var schemaYAML = typed.YAMLObject(`types:
     - name: gpu
       type:
         namedType: com.github.mediactl.clustarr.api.clustarr.v1alpha1.ModelGPU
+    - name: gpuLayers
+      type:
+        scalar: numeric
+    - name: lazyLoad
+      type:
+        namedType: com.github.mediactl.clustarr.api.clustarr.v1alpha1.ModelLazyLoad
     - name: mode
       type:
         namedType: com.github.mediactl.clustarr.api.clustarr.v1alpha1.ModelMode
@@ -741,12 +752,19 @@ var schemaYAML = typed.YAMLObject(`types:
     - name: resources
       type:
         namedType: io.k8s.api.core.v1.ResourceRequirements
+    - name: slots
+      type:
+        scalar: numeric
+      default: 1
     - name: source
       type:
         scalar: string
     - name: sourceSecretRef
       type:
         namedType: com.github.mediactl.clustarr.api.clustarr.v1alpha1.ModelSecretRef
+    - name: threads
+      type:
+        scalar: numeric
     - name: wakeDeadline
       type:
         namedType: io.k8s.apimachinery.pkg.apis.meta.v1.Duration

@@ -23,13 +23,30 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
-// ModelEngine is the server a Model's weights are run by.
+// ModelEngine is the engine a Model's weights are run by.
 //
 // +kubebuilder:validation:Enum=LlamaCpp
 type ModelEngine string
 
-// ModelEngineLlamaCpp is llama.cpp's llama-server, the one engine (ADR-0035).
+// ModelEngineLlamaCpp is llama.cpp, called by clustarr's own server
+// (cmd/model), the one engine (ADR-0035).
 const ModelEngineLlamaCpp ModelEngine = "LlamaCpp"
+
+// ModelLazyLoad is how the tensors a model's architecture marks for it are
+// read.
+//
+// +kubebuilder:validation:Enum=Off;Auto;On
+type ModelLazyLoad string
+
+// The ways lazy tensors are read.
+const (
+	// ModelLazyLoadOff reads them whole into memory at load.
+	ModelLazyLoadOff ModelLazyLoad = "Off"
+	// ModelLazyLoadAuto reads rows on demand of those over 4 GiB.
+	ModelLazyLoadAuto ModelLazyLoad = "Auto"
+	// ModelLazyLoadOn reads their rows from the file on demand.
+	ModelLazyLoadOn ModelLazyLoad = "On"
+)
 
 // ModelMode is when a Model is awake.
 //
@@ -124,7 +141,8 @@ type ModelCache struct {
 	// +kubebuilder:validation:MaxLength=253
 	StorageClassName *string `json:"storageClassName,omitempty"`
 
-	// Size is the claim's size.
+	// Size is the claim's size. A Go client always sends a Quantity, so the
+	// model controller floors a zero one to this default.
 	// +optional
 	// +kubebuilder:default="100Gi"
 	Size resource.Quantity `json:"size,omitempty"`
@@ -155,26 +173,62 @@ type ModelSpec struct {
 	// +optional
 	SourceSecretRef *ModelSecretRef `json:"sourceSecretRef,omitempty"`
 
-	// Engine is the server that runs the weights.
+	// Engine is the engine that runs the weights.
 	// +optional
 	// +kubebuilder:default=LlamaCpp
 	Engine ModelEngine `json:"engine,omitempty"`
 
-	// ContextTokens is the context the engine gives the model, in tokens
-	// (llama-server's --ctx-size). Zero leaves the engine's own default.
+	// ContextTokens is the context each slot gets, in tokens. Zero leaves
+	// the engine's default (8192).
 	// +optional
 	// +kubebuilder:validation:Minimum=0
 	// +kubebuilder:validation:Maximum=4194304
 	ContextTokens int32 `json:"contextTokens,omitempty"`
 
-	// Args are passed to the engine after the arguments the manager writes
-	// (the port, the alias, the source and the context), one word an item.
-	// A sampling value is a word here, so no float is in the API.
+	// Slots is the number of requests answered at once, each with its own
+	// contextTokens of context.
+	// +optional
+	// +kubebuilder:default=1
+	// +kubebuilder:validation:Minimum=1
+	// +kubebuilder:validation:Maximum=16
+	Slots int32 `json:"slots,omitempty"`
+
+	// Threads is the number of CPU threads; zero leaves it to the engine.
+	// +optional
+	// +kubebuilder:validation:Minimum=0
+	// +kubebuilder:validation:Maximum=256
+	Threads int32 `json:"threads,omitempty"`
+
+	// GPULayers is how many of the model's layers are put on the GPU;
+	// unset is all of them with spec.gpu and none without.
+	// +optional
+	// +kubebuilder:validation:Minimum=0
+	// +kubebuilder:validation:Maximum=999
+	GPULayers *int32 `json:"gpuLayers,omitempty"`
+
+	// CPUExpertLayers keeps, for a mixture-of-experts model, the expert
+	// tensors of that many first layers in host memory (llama.cpp's
+	// --n-cpu-moe).
+	// +optional
+	// +kubebuilder:validation:Minimum=0
+	// +kubebuilder:validation:Maximum=512
+	CPUExpertLayers int32 `json:"cpuExpertLayers,omitempty"`
+
+	// CPUTensors are tensor name patterns kept in host memory (llama.cpp's
+	// --override-tensor <pattern>=CPU).
 	// +optional
 	// +listType=atomic
-	// +kubebuilder:validation:MaxItems=64
-	// +kubebuilder:validation:items:MaxLength=512
-	Args []string `json:"args,omitempty"`
+	// +kubebuilder:validation:MaxItems=16
+	// +kubebuilder:validation:items:MinLength=1
+	// +kubebuilder:validation:items:MaxLength=253
+	CPUTensors []string `json:"cpuTensors,omitempty"`
+
+	// LazyLoad is how tensors an architecture marks for it are read: Off
+	// reads them whole into memory at load, On reads rows from the file on
+	// demand, Auto is On for those over 4 GiB; unset is the engine's
+	// default.
+	// +optional
+	LazyLoad ModelLazyLoad `json:"lazyLoad,omitempty"`
 
 	// Resources is the pod's requests and limits. The memory limit covers
 	// the weights the engine maps from disk as well as the process: under

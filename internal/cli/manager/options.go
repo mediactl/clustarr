@@ -23,6 +23,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/url"
 	"slices"
 	"strings"
 	"time"
@@ -180,14 +181,14 @@ type Options struct {
 	PlexProviderURL string
 
 	// ModelImage is --model-image: the engine image every Model's pod runs
-	// (ADR-0035). Empty registers no model controller. ModelCommand is
-	// --model-command, the engine's command in that image, for an image
-	// whose entrypoint is not the engine; ModelService is --model-service,
-	// the chart's headless Service in --namespace a model's pod answers
-	// under.
-	ModelImage   string
-	ModelCommand []string
-	ModelService string
+	// (cmd/model; ADR-0035). Empty registers no model controller.
+	// ModelService is --model-service, the chart's headless Service in
+	// --namespace a model's pod answers under.
+	// ModelHubEndpoint is --model-hub-endpoint: the hub a Model's hf://
+	// source is downloaded from; empty is huggingface.co.
+	ModelImage       string
+	ModelService     string
+	ModelHubEndpoint string
 
 	// RecommendEvery is --recommend-every: the period of the recommendation
 	// pass (the recommendations design, 2026-12-16, §14), which reads
@@ -371,6 +372,13 @@ func (o Options) Validate() error {
 	}
 	if o.NotifySecret != "" && strings.TrimSpace(o.NotifySecretKey) == "" {
 		errs = append(errs, errors.New("--notify-secret-key is required with --notify-secret"))
+	}
+	if o.ModelHubEndpoint != "" {
+		if u, err := url.Parse(o.ModelHubEndpoint); err != nil {
+			errs = append(errs, fmt.Errorf("--model-hub-endpoint: %w", err))
+		} else if (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" {
+			errs = append(errs, fmt.Errorf("--model-hub-endpoint %q: must be an http or https URL with a host", o.ModelHubEndpoint))
+		}
 	}
 	for _, l := range []struct{ flag, key string }{
 		{"--gpu-node-label-nvidia", o.NodeLabelNVIDIA}, {"--gpu-node-label-intel", o.NodeLabelIntel},

@@ -710,3 +710,114 @@ section is its brief.
 **Not verified**: nothing of yzma has been run here. That it binds
 `llama_memory_seq_rm` and the grammar sampler, and that its CUDA libraries
 place this model as `llama-server`'s do, are the spike's first questions.
+
+**Corrected 2026-12-31, once it was run** (§14): yzma does carry a
+`template` and a `message` package; they cover less than a recommender
+turn needs, and the engine's formats are this tree's own. The prompt is not
+a Go type per family: the weights' own Jinja template is rendered
+(`github.com/ardanlabs/jinja` v1.15.0) and the tool format is read from it.
+The production model writes its calls as tags (`<function=NAME>` and
+`<parameter=ARG>` inside `<tool_call>`), not JSON. Its architecture has
+recurrent layers, so a slot cannot drop a tail in place and keeps
+checkpoints. The spike was run on the workstation's RTX 2070, not the T4.
+
+## 14. As built: the engine (2026-12-31)
+
+Owner, 2026-12-31: "implement the go based llama-cpp server as specified".
+Built, proven on kind; **not on talos, not pushed**. No ADR is written for
+it yet (the owner: "skip adr for now"); code comments that cite ADR-0036
+mean this section until one is.
+
+**What stands in the tree**
+
+- **`cmd/model`**, the seventh binary: pure Go, `/usr/bin/model`
+  (`pkg/binpath`). Flags are the whole of its configuration; it holds no
+  Kubernetes token and no bus connection. The listener is up before the
+  weights are and answers 503 "Loading model" until they load. Exit 0
+  drained, 2 retriable (the hub did not answer and nothing was kept), 3
+  misconfigured (a source that is not there, weights that do not load).
+- **`pkg/inference/engine`**: one goroutine owns the context. A request goes
+  to the slot holding the longest prefix of its prompt; the tail that
+  differs is removed, or for a recurrent model a checkpoint restored; every
+  slot's next tokens go in one batch a tick.
+- **`pkg/inference/llama`**: the only importer of yzma. Load options, the
+  `engine.Backend` over a context, samplers (the grammar beside the chain,
+  asked of the chosen token first), the weights' own sampling defaults.
+- **`pkg/inference/chat`**: the wire types, the template to a prompt, the
+  grammars that hold a tool call or a schema answer, and the parser of an
+  answer (reasoning, content, calls). Two tool formats, read from the
+  template: tags (Qwen4) and JSON in `<tool_call>` (Qwen3, Hermes). Weights
+  with no template get ChatML, with a warning, and no tools.
+- **`pkg/inference/grammar`** (JSON Schema to GBNF), **`pkg/inference/hub`**
+  (resolve an `hf://` source, download with resume, serve what was kept
+  when the hub is down) and **`pkg/inference/server`** (the routes, errors
+  in OpenAI's shape, `clustarr_model_*`).
+- **The kind**: `spec.args` is gone. `slots`, `threads`, `gpuLayers`,
+  `cpuExpertLayers`, `cpuTensors`, `lazyLoad` replace it, in the form's
+  Engine group. Production's llama-swap line maps to `cpuExpertLayers: 14`,
+  `cpuTensors: ["per_layer_token_embd"]`, `lazyLoad: Off`, `threads: 6`,
+  `contextTokens: 32768`, `gpuLayers` unset.
+- **The manager**: `--model-command` is gone; `--model-hub-endpoint` (chart
+  `models.hubEndpoint`) is every engine's `HF_ENDPOINT`. The chart's image
+  is `image.model`.
+- **The image**: `images/Dockerfile.model`, from scratch. llama.cpp at
+  b13368, the build yzma v1.36.0 is written against, each asset pinned by
+  SHA-256; move the two together. Target `model` is the CUDA 12.8 build
+  with `libcudart`, `libcublas` and `libcublasLt` on amd64 (2 GB) and the
+  CPU build on arm64; `model-cpu` is the CPU build on both (73 MB). This is
+  the one image with the CUDA runtime in it: the NVIDIA runtime class
+  mounts the driver's libraries only, which is all FFmpeg needs (ADR-0015)
+  and not all llama.cpp's CUDA backend links. `jupiterrider/ffi` opens
+  `libffi.so.8` before `main`, so an image without it does not print its
+  version: `hack/image-checks.sh`'s `version:model` is the check.
+
+**What was measured, and where**
+
+- Beside upstream `llama-server` b13368, same weights, CPU, 6 threads:
+  rendered prompts byte-identical for both templates (plain, tools, a tool
+  call in history; Qwen4 at default, low and high effort and with
+  `enable_thinking: false`); same prompt token count, same tool call, same
+  cache reuse (300 of 301); answer 7.1 against 6.5 tokens a second, prompt
+  26.8 against 29.3, resident memory 5357 against 5332 MiB.
+- RTX 2070 (8 GB), Qwen3-4B Q4_K_M, downloaded by the engine from the live
+  hub (2.5 GB in 73 s): three parallel typed calls on `auto`; after the
+  tool results 307 of 486 prompt tokens reused; a schema answer with tools
+  shown and none called; `required` and a named tool; two requests at once
+  at about 66 tokens a second each against 75 alone. The same through the
+  CUDA image's own binary and libraries, run outside a container.
+- The production architecture (Qwen4 35B-A3B, IQ2_XXS, `qwen4exp`) on the
+  same card with 34 layers' experts on the CPU: loads in 45 s, calls its
+  tools in the tagged format, reuses its prompt through a checkpoint, 4 to
+  12 tokens a second. That laptop is not the T4.
+- kind (`test/e2e/model_test.go`, the CPU image, llama.cpp's 1.1 MB test
+  model served by the fixtures image's `hub-stub`): a Model woken downloads
+  its weights to its claim, loads them, lists itself and answers a chat;
+  refuses a request with no messages with a 400; asleep keeps the claim;
+  woken again asks the hub and downloads nothing; deleted, its workload
+  and claim go.
+- The Models form in a browser, desktop and narrow: the Engine group's
+  fields, and a Model saved from it carried them in its spec.
+
+**Where it differs from `llama-server`**
+
+- A stream is answered whole, as its events, when the answer is done.
+- A JSON-schema grammar puts an object's required properties first and its
+  optional ones sorted by name; llama.cpp keeps the declared order. The
+  tagged tool format keeps the declared order.
+- A template is given only the variables a request names;
+  `llama-server` always passes `enable_thinking: true`.
+- A lazy grammar's triggers are anchored, so a `<tool_call>` written inside
+  reasoning does not open it.
+- Two tool formats, not llama.cpp's dozen. No `/completion`, no
+  embeddings, no multimodal input.
+- Requests being answered end when the pod is told to stop.
+
+**Not verified**
+
+- Anything on talos or the T4: speed, memory placement at IQ4_XS and 32k
+  context, a recommender turn end to end.
+- The CUDA image inside a container with the NVIDIA runtime (docker here
+  has none); its binary and libraries ran on a GPU outside one.
+- A tool call on kind: the test model is too small to make one.
+- The tests that load real weights skip without `CLUSTARR_LLAMA_LIB` and
+  `CLUSTARR_LLAMA_TEST_MODEL`; CI sets neither.

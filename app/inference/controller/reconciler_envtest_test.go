@@ -110,7 +110,7 @@ func start(t *testing.T) *rig {
 	r := &controller.Reconciler{
 		Client: mgr.GetClient(), Pods: mgr.GetAPIReader(), States: bus.KV(events.BucketModels),
 		Namespace: ns.Name,
-		Runtime:   controller.Runtime{Image: "example.test/llama:1", Command: []string{"llama-server"}, Service: "clustarr-models"},
+		Runtime:   controller.Runtime{Image: "example.test/model:1", Service: "clustarr-models"},
 	}
 	require.NoError(t, r.SetupWithManager(mgr))
 	ctx, cancel := context.WithCancel(context.Background())
@@ -125,7 +125,7 @@ func (g *rig) model(name string, mode clustarrv1.ModelMode) *clustarrv1.Model {
 		Name: name, Namespace: g.ns,
 		Spec: clustarrv1.ModelSpec{
 			Source: "hf://unsloth/Qwen4-35B-A3B-GGUF:UD-IQ4_XS", ContextTokens: 32768,
-			Args: []string{"--jinja"}, Mode: mode,
+			Slots: 2, Mode: mode,
 			GPU:   &clustarrv1.ModelGPU{},
 			Cache: &clustarrv1.ModelCache{Size: resource.MustParse("1Gi")},
 		},
@@ -182,7 +182,7 @@ func (g *rig) run(name, node string) {
 	ctx := context.Background()
 	pod := &corev1.Pod{
 		Name: controller.PodName(name), Namespace: g.ns,
-		Spec: corev1.PodSpec{NodeName: node, Containers: []corev1.Container{{Name: "engine", Image: "example.test/llama:1"}}},
+		Spec: corev1.PodSpec{NodeName: node, Containers: []corev1.Container{{Name: "engine", Image: "example.test/model:1"}}},
 	}
 	if err := g.c.Create(ctx, pod); err != nil {
 		require.Contains(g.t, err.Error(), "already exists", "create the pod: %v", err)
@@ -219,8 +219,11 @@ func TestAnAwakeModelIsWokenAndReportedReady(t *testing.T) {
 	require.Len(t, sts.OwnerReferences, 1)
 	assert.Equal(t, "Model", sts.OwnerReferences[0].Kind)
 	c := sts.Spec.Template.Spec.Containers[0]
-	assert.Equal(t, []string{"llama-server"}, c.Command)
-	assert.Equal(t, []string{"--host", "0.0.0.0", "--port", "8080", "--alias", "recommender", "-hf", "unsloth/Qwen4-35B-A3B-GGUF:UD-IQ4_XS", "--ctx-size", "32768", "--jinja"}, c.Args)
+	assert.Equal(t, []string{"/usr/bin/model"}, c.Command)
+	assert.Equal(t, []string{
+		"--bind-address=:8080", "--name=recommender", "--source=hf://unsloth/Qwen4-35B-A3B-GGUF:UD-IQ4_XS", "--cache=/models",
+		"--context-tokens=32768", "--slots=2", "--gpu-layers=-1",
+	}, c.Args)
 	one := resource.MustParse("1")
 	assert.True(t, one.Equal(c.Resources.Limits[controller.GPUResource]), "spec.gpu's defaults reach the pod")
 	assert.Equal(t, "nvidia", *sts.Spec.Template.Spec.RuntimeClassName)
@@ -267,10 +270,10 @@ func TestAChangedModelIsNotReadyOnItsOldPodAndAModelSleepsAndWakes(t *testing.T)
 	before := g.phase("recommender", clustarrv1.ModelPhaseReady)
 
 	m := g.get("recommender")
-	m.Spec.Args = []string{"--jinja", "--threads", "6"}
+	m.Spec.Threads = 6
 	require.NoError(t, g.c.Update(ctx, m))
 	after := g.phase("recommender", clustarrv1.ModelPhaseWaking)
-	assert.Contains(t, g.workload("recommender").Spec.Template.Spec.Containers[0].Args, "--threads")
+	assert.Contains(t, g.workload("recommender").Spec.Template.Spec.Containers[0].Args, "--threads=6")
 	assert.Equal(t, after.Generation, ready(after).ObservedGeneration)
 	assert.False(t, after.Status.Since.Time.Before(before.Status.Since.Time))
 

@@ -1,0 +1,82 @@
+# hub-stub stands in for huggingface.co (ADR-0036): the rig's pods reach
+# nothing outside the cluster, so a Model's engine downloads its weights
+# from here (manager-models-e2e-patch.yaml's --model-hub-endpoint). It
+# serves one repository, clustarr/e2e-model, holding llama.cpp's 1.1 MB
+# test model, and counts what it was asked (test/e2e/model_test.go).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: hub-stub
+  namespace: clustarr-system
+  labels:
+    app.kubernetes.io/name: clustarr
+    app.kubernetes.io/part-of: clustarr
+    app.kubernetes.io/component: hub-stub
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/component: hub-stub
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: clustarr
+        app.kubernetes.io/part-of: clustarr
+        app.kubernetes.io/component: hub-stub
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: hub-stub
+          image: ghcr.io/mediactl/clustarr/e2e-fixtures:dev
+          imagePullPolicy: IfNotPresent
+          args: ["hub-stub", "--addr=:8080"]
+          ports:
+            - name: http
+              containerPort: 8080
+              protocol: TCP
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 1
+            periodSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              cpu: 100m
+              memory: 64Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: hub-stub
+  namespace: clustarr-system
+  labels:
+    app.kubernetes.io/name: clustarr
+    app.kubernetes.io/part-of: clustarr
+    app.kubernetes.io/component: hub-stub
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/component: hub-stub
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+      protocol: TCP

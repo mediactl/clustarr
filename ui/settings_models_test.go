@@ -96,7 +96,8 @@ func TestSettingsModelsForm(t *testing.T) {
 	srv, c := settingsServer(t)
 	rec := post(t, srv, "/settings/new/models", url.Values{
 		"__name": {"oss"}, "source": {"hf://owner/repo:Q4"}, "mode": {"Asleep"}, "contextTokens": {"8192"},
-		"args":                   {"--n-gpu-layers\r\n999\r\n\r\n"},
+		"slots": {"4"}, "threads": {"6"}, "gpuLayers": {"0"}, "cpuExpertLayers": {"14"},
+		"cpuTensors": {"per_layer_token_embd\r\noutput\r\n\r\n"}, "lazyLoad": {"Off"},
 		"resources.limits.__k.0": {"memory"}, "resources.limits.__v.0": {"32Gi"},
 		"gpu.count":                    {"1"},
 		"placement.nodeSelector.__k.0": {"gpu"}, "placement.nodeSelector.__v.0": {"t4"},
@@ -107,7 +108,13 @@ func TestSettingsModelsForm(t *testing.T) {
 	key := types.NamespacedName{Namespace: "media", Name: "oss"}
 	var m clustarrv1.Model
 	require.NoError(t, c.Get(t.Context(), key, &m), rec.Body.String())
-	assert.Equal(t, []string{"--n-gpu-layers", "999"}, m.Spec.Args)
+	assert.Equal(t, int32(4), m.Spec.Slots)
+	assert.Equal(t, int32(6), m.Spec.Threads)
+	require.NotNil(t, m.Spec.GPULayers, "0 layers is a setting, not an unset one")
+	assert.Equal(t, int32(0), *m.Spec.GPULayers)
+	assert.Equal(t, int32(14), m.Spec.CPUExpertLayers)
+	assert.Equal(t, []string{"per_layer_token_embd", "output"}, m.Spec.CPUTensors)
+	assert.Equal(t, clustarrv1.ModelLazyLoadOff, m.Spec.LazyLoad)
 	assert.Equal(t, int32(8192), m.Spec.ContextTokens)
 	assert.Equal(t, "32Gi", m.Spec.Resources.Limits.Memory().String())
 	assert.Equal(t, map[string]string{"gpu": "t4"}, m.Spec.Placement.NodeSelector)
@@ -130,7 +137,8 @@ func TestSettingsModelsForm(t *testing.T) {
 	// read-only cache among it.
 	rec = post(t, srv, "/settings/edit/models/media/oss", url.Values{
 		"source": {"hf://owner/repo:Q4"}, "mode": {"Awake"}, "contextTokens": {"8192"},
-		"args":                   {"--n-gpu-layers\n999"},
+		"slots": {"4"}, "threads": {"6"}, "gpuLayers": {"0"}, "cpuExpertLayers": {"14"},
+		"cpuTensors": {"per_layer_token_embd\noutput"}, "lazyLoad": {"Off"},
 		"resources.limits.__k.0": {"memory"}, "resources.limits.__v.0": {"32Gi"},
 		"gpu.count":                    {"1"},
 		"placement.nodeSelector.__k.0": {"gpu"}, "placement.nodeSelector.__v.0": {"t4"},
@@ -144,8 +152,33 @@ func TestSettingsModelsForm(t *testing.T) {
 	want := m.Spec.DeepCopy()
 	want.Mode = clustarrv1.ModelModeAwake
 	assert.Equal(t, want.Cache.Size.String(), after.Spec.Cache.Size.String())
-	assert.Equal(t, want.Args, after.Spec.Args)
+	assert.Equal(t, want.Slots, after.Spec.Slots)
+	assert.Equal(t, want.Threads, after.Spec.Threads)
+	assert.Equal(t, want.GPULayers, after.Spec.GPULayers)
+	assert.Equal(t, want.CPUExpertLayers, after.Spec.CPUExpertLayers)
+	assert.Equal(t, want.CPUTensors, after.Spec.CPUTensors)
+	assert.Equal(t, want.LazyLoad, after.Spec.LazyLoad)
 	assert.Equal(t, want.GPU, after.Spec.GPU)
 	assert.Equal(t, want.Placement, after.Spec.Placement)
 	assert.Equal(t, want.SourceSecretRef, after.Spec.SourceSecretRef)
+
+	// Blanking the GPU layers and the lazy load hands both back to the
+	// engine.
+	rec = post(t, srv, "/settings/edit/models/media/oss", url.Values{
+		"source": {"hf://owner/repo:Q4"}, "mode": {"Awake"}, "contextTokens": {"8192"},
+		"slots": {"4"}, "threads": {"6"}, "gpuLayers": {""}, "cpuExpertLayers": {"14"},
+		"cpuTensors": {""}, "lazyLoad": {""},
+		"resources.limits.__k.0": {"memory"}, "resources.limits.__v.0": {"32Gi"},
+		"gpu.count":                    {"1"},
+		"placement.nodeSelector.__k.0": {"gpu"}, "placement.nodeSelector.__v.0": {"t4"},
+		"placement.tolerations.0.key": {"gpu"}, "placement.tolerations.0.operator": {"Exists"},
+		"cache.size": {"50Gi"}, "sourceSecretRef.name": {m.Spec.SourceSecretRef.Name},
+	})
+	require.Contains(t, []int{http.StatusOK, http.StatusSeeOther}, rec.Code, rec.Body.String())
+	var blanked clustarrv1.Model
+	require.NoError(t, c.Get(t.Context(), key, &blanked))
+	assert.Nil(t, blanked.Spec.GPULayers, rec.Body.String())
+	assert.Empty(t, blanked.Spec.LazyLoad)
+	assert.Empty(t, blanked.Spec.CPUTensors)
+	assert.Equal(t, int32(4), blanked.Spec.Slots)
 }

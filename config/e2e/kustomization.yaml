@@ -30,7 +30,10 @@ resources:
 # it asks, and its agent, which config/manager leaves out as optional.
 - plex-stub.yaml
 - llm-stub.yaml
+# The model host (ADR-0035, ADR-0036): the Service every Model's engine
+# answers under, and the hub its weights come from.
 - models.yaml
+- hub-stub.yaml
 - agent-recommend.yaml
 - quality-profile.yaml
 - metadata-providers.yaml

@@ -95,13 +95,29 @@ message Model {
   ModelSecretRef source_secret = 3;
   ModelEngine engine = 4;
   int32 context_tokens = 5;
-  repeated string args = 6;
+  reserved 6;
+  reserved "args";
   Resources resources = 7;
   ModelGpu gpu = 8;
   ModelPlacement placement = 9;
   ModelCache cache = 10;
   ModelMode mode = 11;
   google.protobuf.Duration wake_deadline = 12;
+  // slots is the requests answered at once, each with context_tokens of its
+  // own; 0 is 1.
+  int32 slots = 13;
+  // threads is the CPU threads; 0 leaves it to the engine.
+  int32 threads = 14;
+  // gpu_layers is the layers put on the GPU; unset is all with a gpu and none
+  // without.
+  optional int32 gpu_layers = 15;
+  // cpu_expert_layers keeps the expert tensors of that many first layers in
+  // host memory.
+  int32 cpu_expert_layers = 16;
+  // cpu_tensors are tensor name patterns kept in host memory.
+  repeated string cpu_tensors = 17;
+  // lazy_load is "Off", "Auto" or "On"; empty is the engine's default.
+  string lazy_load = 18;
 
   // state is output only.
   ModelState state = 40;

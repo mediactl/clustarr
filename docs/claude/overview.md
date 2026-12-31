@@ -47,7 +47,8 @@ do not drop them.
 
 ## Services
 
-One Go module, six binaries (ADR-0018, and ADR-0025 part 8 for `cmd/livetv`,
+One Go module, seven binaries (ADR-0018, ADR-0025 part 8 for `cmd/livetv`, the
+model host design §14 for `cmd/model`,
 `docs/superpowers/specs/2026-10-06-manager-agent-split-design.md`):
 
 | Binary | Image | Runs |
@@ -58,6 +59,7 @@ One Go module, six binaries (ADR-0018, and ADR-0025 part 8 for `cmd/livetv`,
 | `cmd/livetv` | `clustarr` | the Live TV executor (ADR-0025 part 8, 2026-12-02): the tuner, its relay and its renders (`app/livetv/tuner`, `relay`, `executor`), out of the manager. One replica, `Recreate`, no lease, no controller-runtime manager, no informer. It follows the plan records the provider controller writes (`clustarr-livetv-plans`: each provider's whole tuner Config, gzipped, credentials left out), gets the Secrets a plan names (its Role's one rule), serves Plex on the `livetv` Service, and publishes each provider's status record (`clustarr-livetv-status`), from which the manager writes IPTVProvider and IPTVChannel status. Its image is `image.livetv`, a tag of its own, and its pod template carries no chart label: a roll cuts every stream. |
 | `cmd/markers` | `native` | segment detection (`app/segments/worker`) on ffgo and ONNX Runtime |
 | `cmd/transcode` | `native` | transcode pool and graft Jobs (`app/transcode/worker`) on ffgo |
+| `cmd/model` | `model` (FROM scratch; `model-cpu` is its CPU build) | a Model's engine (ADR-0035; owner, 2026-12-31): one language model served on OpenAI's chat route, `/v1/models` and `/health`, on llama.cpp called through `github.com/hybridgroup/yzma` with no cgo. `pkg/inference/llama` is the only importer of yzma; the loop (`engine`), the prompt, grammars and answer parser (`chat`, `grammar`), the hub client (`hub`) and the listener (`server`) are plain Go. The Model controller writes its whole command line; it holds no Kubernetes token and no bus connection. The image carries llama.cpp's libraries at the build yzma is written against, pinned by checksum, and on amd64 the CUDA runtime llama.cpp's CUDA backend links |
 
 No image UPX-packs a Go binary (owner: 2026-11-04 for the manager,
 2026-11-16 for the ui, 2026-12-01 for the `native` image's agent, markers

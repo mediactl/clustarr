@@ -32,6 +32,7 @@ import (
 	metav1ac "k8s.io/client-go/applyconfigurations/meta/v1"
 
 	clustarrv1 "github.com/mediactl/clustarr/api/clustarr/v1alpha1"
+	"github.com/mediactl/clustarr/pkg/binpath"
 )
 
 const (
@@ -54,11 +55,12 @@ const (
 
 	containerName = "engine"
 	portName      = "http"
-	healthPath    = "/health"
+	// allLayers is the engine's --gpu-layers for every layer.
+	allLayers  int32 = -1
+	healthPath       = "/health"
 
 	// cacheVolume is the weights claim of an hf:// source, mounted at
-	// cacheMount: the engine's home, its own cache (LLAMA_CACHE) and the
-	// Hugging Face one (HF_HOME), as llama-swap's pod had them.
+	// cacheMount, which the engine downloads into (--cache).
 	cacheVolume = "models"
 	cacheMount  = "/models"
 	// weightsVolume is the claim a pvc:// source names, mounted read-only
@@ -68,11 +70,10 @@ const (
 	tmpVolume     = "tmp"
 	tmpMount      = "/tmp"
 
-	// podUID and podGID are the user the engine runs as: the rootless
-	// user of the image phase 1 runs (llama-swap's, 10001). The upstream
-	// llama.cpp image runs under any user, its home being the claim.
-	podUID int64 = 10001
-	podGID int64 = 10001
+	// podUID and podGID are the user the engine runs as: the model
+	// image's.
+	podUID int64 = 1000
+	podGID int64 = 1000
 
 	// startupFailures by startupPeriod is how long a first start may take
 	// before the kubelet restarts the engine: two hours, for a download of
@@ -86,6 +87,7 @@ const (
 	probeTimeoutSeconds   = 5
 	tokenEnv              = "HF_TOKEN"
 	tokenSecretKey        = "token"
+	endpointEnv           = "HF_ENDPOINT"
 	hfScheme, claimScheme = "hf://", "pvc://"
 )
 
@@ -93,12 +95,12 @@ const (
 type Runtime struct {
 	// Image is the engine's image (--model-image).
 	Image string
-	// Command is the engine's command in that image (--model-command):
-	// "llama-server" where the image's entrypoint is something else.
-	Command []string
 	// Service is the chart's headless Service every model's pod is under
 	// (--model-service).
 	Service string
+	// HubEndpoint is the hub an hf:// source is downloaded from
+	// (--model-hub-endpoint); empty is huggingface.co.
+	HubEndpoint string
 }
 
 // Source is a Model's spec.source, parsed.
@@ -151,20 +153,47 @@ func selectorLabels(m *clustarrv1.Model) map[string]string {
 	return map[string]string{LabelComponent: ComponentModel, LabelModel: m.Name}
 }
 
-// Args is the engine's argument line: what the manager writes of it, then
-// spec.args, which may say any of it again and wins, as the engine reads
-// its last word.
+// Args is the engine's argument line (cmd/model): what spec says, one
+// --flag=value a word. A setting left unset is not written, and the engine's
+// default stands, but the GPU layers: they follow spec.gpu.
 func Args(m *clustarrv1.Model, src Source) []string {
-	args := []string{"--host", "0.0.0.0", "--port", strconv.Itoa(Port), "--alias", m.Name}
+	args := []string{"--bind-address=:" + strconv.Itoa(Port), "--name=" + m.Name}
 	if src.HF != "" {
-		args = append(args, "-hf", src.HF)
+		args = append(args, "--source="+hfScheme+src.HF, "--cache="+cacheMount)
 	} else {
-		args = append(args, "-m", weightsMount+"/"+src.Path)
+		args = append(args, "--file="+weightsMount+"/"+src.Path)
 	}
-	if m.Spec.ContextTokens > 0 {
-		args = append(args, "--ctx-size", strconv.Itoa(int(m.Spec.ContextTokens)))
+	number := func(flag string, n int32) {
+		args = append(args, flag+"="+strconv.Itoa(int(n)))
 	}
-	return append(args, m.Spec.Args...)
+	s := &m.Spec
+	if s.ContextTokens > 0 {
+		number("--context-tokens", s.ContextTokens)
+	}
+	if s.Slots > 1 {
+		number("--slots", s.Slots)
+	}
+	if s.Threads > 0 {
+		number("--threads", s.Threads)
+	}
+	switch {
+	case s.GPULayers != nil:
+		number("--gpu-layers", *s.GPULayers)
+	case s.GPU != nil:
+		number("--gpu-layers", allLayers)
+	default:
+		number("--gpu-layers", 0)
+	}
+	if s.CPUExpertLayers > 0 {
+		number("--cpu-expert-layers", s.CPUExpertLayers)
+	}
+	for _, p := range s.CPUTensors {
+		args = append(args, "--cpu-tensor="+p)
+	}
+	if s.LazyLoad != "" {
+		args = append(args, "--lazy="+strings.ToLower(string(s.LazyLoad)))
+	}
+	return args
 }
 
 // BuildClaim renders the weights claim of an hf:// Model.
@@ -210,7 +239,6 @@ func BuildStatefulSet(m *clustarrv1.Model, src Source, replicas int32, rt Runtim
 }
 
 func podSpec(m *clustarrv1.Model, src Source, rt Runtime) *corev1ac.PodSpecApplyConfiguration {
-	home := tmpMount
 	volumes := []*corev1ac.VolumeApplyConfiguration{
 		corev1ac.Volume().WithName(tmpVolume).WithEmptyDir(corev1ac.EmptyDirVolumeSource()),
 	}
@@ -218,7 +246,6 @@ func podSpec(m *clustarrv1.Model, src Source, rt Runtime) *corev1ac.PodSpecApply
 		corev1ac.VolumeMount().WithName(tmpVolume).WithMountPath(tmpMount),
 	}
 	if src.HF != "" {
-		home = cacheMount
 		volumes = append(volumes, corev1ac.Volume().WithName(cacheVolume).WithPersistentVolumeClaim(
 			corev1ac.PersistentVolumeClaimVolumeSource().WithClaimName(ClaimName(m.Name))))
 		mounts = append(mounts, corev1ac.VolumeMount().WithName(cacheVolume).WithMountPath(cacheMount))
@@ -227,10 +254,9 @@ func podSpec(m *clustarrv1.Model, src Source, rt Runtime) *corev1ac.PodSpecApply
 			corev1ac.PersistentVolumeClaimVolumeSource().WithClaimName(src.Claim).WithReadOnly(true)))
 		mounts = append(mounts, corev1ac.VolumeMount().WithName(weightsVolume).WithMountPath(weightsMount).WithReadOnly(true))
 	}
-	env := []*corev1ac.EnvVarApplyConfiguration{
-		corev1ac.EnvVar().WithName("HOME").WithValue(home),
-		corev1ac.EnvVar().WithName("LLAMA_CACHE").WithValue(home + "/llama.cpp"),
-		corev1ac.EnvVar().WithName("HF_HOME").WithValue(home + "/huggingface"),
+	var env []*corev1ac.EnvVarApplyConfiguration
+	if rt.HubEndpoint != "" && src.HF != "" {
+		env = append(env, corev1ac.EnvVar().WithName(endpointEnv).WithValue(rt.HubEndpoint))
 	}
 	if ref := m.Spec.SourceSecretRef; ref != nil && src.HF != "" {
 		env = append(env, corev1ac.EnvVar().WithName(tokenEnv).WithValueFrom(corev1ac.EnvVarSource().
@@ -244,6 +270,7 @@ func podSpec(m *clustarrv1.Model, src Source, rt Runtime) *corev1ac.PodSpecApply
 	container := corev1ac.Container().
 		WithName(containerName).
 		WithImage(rt.Image).
+		WithCommand(binpath.Model).
 		WithArgs(Args(m, src)...).
 		WithEnv(env...).
 		WithPorts(corev1ac.ContainerPort().WithName(portName).WithContainerPort(Port).WithProtocol(corev1.ProtocolTCP)).
@@ -255,16 +282,13 @@ func podSpec(m *clustarrv1.Model, src Source, rt Runtime) *corev1ac.PodSpecApply
 		WithSecurityContext(corev1ac.SecurityContext().
 			WithAllowPrivilegeEscalation(false).
 			WithCapabilities(corev1ac.Capabilities().WithDrop("ALL")))
-	if len(rt.Command) > 0 {
-		container = container.WithCommand(rt.Command...)
-	}
 
 	spec := corev1ac.PodSpec().
 		WithContainers(container).
 		WithVolumes(volumes...).
 		WithRestartPolicy(corev1.RestartPolicyAlways).
-		// A Service's variables are read by nothing here, and the engine
-		// takes settings from its environment (LLAMA_ARG_*).
+		// A Service's variables are read by nothing here, and llama.cpp's
+		// libraries read settings from their environment.
 		WithEnableServiceLinks(false).
 		WithAutomountServiceAccountToken(false).
 		WithSecurityContext(corev1ac.PodSecurityContext().

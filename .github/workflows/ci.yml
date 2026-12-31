@@ -168,6 +168,17 @@ jobs:
               checks: "self-check:transcode:cpu self-check:agent self-check:markers self-check:par2-child version:agent version:markers version:transcode no-shell" }
           - { image: native-debug, file: images/Dockerfile.native, target: native-debug, arch: amd64, runner: ubuntu-24.04,
               checks: "notices no-media-executables ffmpeg-libraries" }
+          # model is the engine of a Model's pod (ADR-0036): on amd64 with
+          # llama.cpp's CUDA build and the CUDA runtime, on arm64 its CPU
+          # build; model-cpu is the CPU build on both, what the kind rig runs.
+          # --version proves the loader finds libffi, which the binary opens
+          # before main; a completion needs weights (the e2e suite's).
+          - { image: model, file: images/Dockerfile.model, target: model, arch: amd64, runner: ubuntu-24.04,
+              checks: "version:model no-shell" }
+          - { image: model, file: images/Dockerfile.model, target: model, arch: arm64, runner: ubuntu-24.04-arm,
+              checks: "version:model no-shell" }
+          - { image: model-cpu, file: images/Dockerfile.model, target: model-cpu, arch: amd64, runner: ubuntu-24.04,
+              checks: "version:model no-shell" }
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

@@ -52,7 +52,7 @@ do not drop them.
 
 ## Services
 
-One Go module, six binaries (ADR-0018, ADR-0025). What each one packs and which
+One Go module, seven binaries (ADR-0018, ADR-0025). What each one packs and which
 directory owns what, in full: `docs/claude/overview.md`.
 
 | Binary | Image | Runs |
@@ -62,6 +62,7 @@ directory owns what, in full: `docs/claude/overview.md`.
 | `cmd/ui` | `clustarr` | the web UI (`ui/`: templ + htmx + SSE) and the Plex provider |
 | `cmd/livetv` | `clustarr` | the Live TV executor: tuner, relay and renders; reads no custom resource |
 | `cmd/markers`, `cmd/transcode` | `native` | segment detection; the transcode pool and graft Jobs, both on ffgo |
+| `cmd/model` | `model` | a Model's engine (ADR-0035): one language model over OpenAI's chat route, on llama.cpp through yzma (`pkg/inference`); no Kubernetes client, no bus |
 
 Each domain's code is `app/<domain>/` (`grab` is the download engines, `indexer`
 the release index, `segments` markers' analysis); shared libraries are `pkg/`.
@@ -185,7 +186,8 @@ In full, with the guard tests: `docs/claude/conventions.md`.
 ## Status
 
 Pre-alpha, and it reconciles: one `cmd/manager`, one `cmd/agent` per domain,
-`cmd/ui`, `cmd/livetv`, `cmd/markers`, `cmd/transcode`; live on the owner's talos cluster.
+`cmd/ui`, `cmd/livetv`, `cmd/markers`, `cmd/transcode`; live on the owner's talos cluster
+(`cmd/model` is built and proven on kind only).
 History, what is deployed versus only built, and what is next: `docs/claude/status.md`.
 **Nothing is finished until it is proven end to end on a kind cluster** (`test/e2e`,
 `hack/e2e.sh`); unit, envtest and integration suites do not substitute for it.

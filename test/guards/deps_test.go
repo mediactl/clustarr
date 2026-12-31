@@ -23,11 +23,14 @@ package guards
 // lets it link. This file is their only home (§4.5, R10).
 
 import (
+	"path"
 	"regexp"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/stretchr/testify/assert"
 
 	"github.com/mediactl/clustarr/test/guards/depguard"
 )
@@ -416,6 +419,62 @@ func TestTranscodeImportsNoKubernetesClient(t *testing.T) {
 	g.Require(t, mod+"app/transcode/worker/inprocess", "anchor")
 	g.Require(t, "github.com/obinnaokechukwu/ffgo", "the in-process engine")
 	g.Require(t, mod+"pkg/ffruntime", "the runtime gate (§7.4)")
+}
+
+// model is the engine of a Model's pod (ADR-0035, ADR-0036): it serves one
+// language model over HTTP and is told everything on its command line. It
+// holds no Kubernetes token and no bus connection, so it links no client,
+// none of Kubernetes' API types, no bus dialler and nothing of app/: the
+// manager runs it and reads its readiness from the pod. pkg/obs/tracing
+// brings pkg/events' header carrier, and with it nats.go's types and
+// api/common: linked, never dialled, which pkg/busconn's absence holds. It
+// is the one binary that links yzma.
+func TestModelImportsNothingOfTheCluster(t *testing.T) {
+	g := depsGraph(t, mod+"cmd/model", linuxStatic...)
+	g.Deny(t, slices.Concat(depsCredentialLess,
+		depsRules("the engine is told everything on its command line: no client, no API types, no bus",
+			"sigs.k8s.io/controller-runtime", "k8s.io/api", mod+"api/clustarr", mod+"pkg/busconn", mod+"pkg/library",
+			mod+"pkg/data", mod+"pkg/records"),
+		depsRules("not the engine's work (R6)", "github.com/obinnaokechukwu/ffgo", mod+"pkg/ffruntime",
+			"github.com/shota3506/onnxruntime-purego", mod+"pkg/llm"),
+	))
+	g.AllowApp(t, nil)
+	g.Require(t, mod+"pkg/inference/server", "anchor")
+	g.Require(t, mod+"pkg/inference/llama", "the binding")
+	g.Require(t, "github.com/hybridgroup/yzma/pkg/llama", "llama.cpp, called with no cgo")
+	g.Require(t, "github.com/ardanlabs/jinja", "the chat template's engine")
+}
+
+// TestOnlyTheBindingImportsYzma: llama.cpp is reached through one package,
+// pkg/inference/llama, so that the engine's loop, the chat formats and the
+// server are plain Go a test runs with no library, and a llama.cpp build
+// that changes a struct under yzma is one package's to follow (ADR-0036).
+// No other binary links it: the manager and the ui are static
+// (TestManagerNeverLinksADynamicLoader), and no agent serves a model.
+func TestOnlyTheBindingImportsYzma(t *testing.T) {
+	const yzma = "github.com/hybridgroup/yzma"
+	var importers []string
+	for file, f := range productionFiles(t) {
+		for _, imp := range f.Imports {
+			if p := strings.Trim(imp.Path.Value, `"`); p == yzma || strings.HasPrefix(p, yzma+"/") {
+				importers = append(importers, path.Dir(file))
+				break
+			}
+		}
+	}
+	slices.Sort(importers)
+	assert.Equal(t, []string{"pkg/inference/llama"}, slices.Compact(importers), "packages importing yzma")
+	for _, bin := range []binaryBuild{
+		{"cmd/manager", linuxStatic},
+		{"cmd/agent", linuxCgo},
+		{"cmd/ui", linuxStatic},
+		{"cmd/livetv", linuxStatic},
+		{"cmd/markers", linuxStatic},
+		{"cmd/transcode", linuxStatic},
+	} {
+		depsGraph(t, mod+bin.pkg, bin.env...).Deny(t, depsRules("only cmd/model serves a model (ADR-0036)",
+			yzma, "github.com/jupiterrider/ffi", mod+"pkg/inference/llama", mod+"pkg/inference/engine", mod+"pkg/inference/server"))
+	}
 }
 
 // busconn.Shutdown is the only shutdown path in every binary (ADR-0020,

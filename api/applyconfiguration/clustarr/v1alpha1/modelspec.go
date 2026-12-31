@@ -38,15 +38,31 @@ type ModelSpecApplyConfiguration struct {
 	Source *string `json:"source,omitempty"`
 	// SourceSecretRef names the Secret holding a gated repository's token.
 	SourceSecretRef *ModelSecretRefApplyConfiguration `json:"sourceSecretRef,omitempty"`
-	// Engine is the server that runs the weights.
+	// Engine is the engine that runs the weights.
 	Engine *clustarrv1alpha1.ModelEngine `json:"engine,omitempty"`
-	// ContextTokens is the context the engine gives the model, in tokens
-	// (llama-server's --ctx-size). Zero leaves the engine's own default.
+	// ContextTokens is the context each slot gets, in tokens. Zero leaves
+	// the engine's default (8192).
 	ContextTokens *int32 `json:"contextTokens,omitempty"`
-	// Args are passed to the engine after the arguments the manager writes
-	// (the port, the alias, the source and the context), one word an item.
-	// A sampling value is a word here, so no float is in the API.
-	Args []string `json:"args,omitempty"`
+	// Slots is the number of requests answered at once, each with its own
+	// contextTokens of context.
+	Slots *int32 `json:"slots,omitempty"`
+	// Threads is the number of CPU threads; zero leaves it to the engine.
+	Threads *int32 `json:"threads,omitempty"`
+	// GPULayers is how many of the model's layers are put on the GPU;
+	// unset is all of them with spec.gpu and none without.
+	GPULayers *int32 `json:"gpuLayers,omitempty"`
+	// CPUExpertLayers keeps, for a mixture-of-experts model, the expert
+	// tensors of that many first layers in host memory (llama.cpp's
+	// --n-cpu-moe).
+	CPUExpertLayers *int32 `json:"cpuExpertLayers,omitempty"`
+	// CPUTensors are tensor name patterns kept in host memory (llama.cpp's
+	// --override-tensor <pattern>=CPU).
+	CPUTensors []string `json:"cpuTensors,omitempty"`
+	// LazyLoad is how tensors an architecture marks for it are read: Off
+	// reads them whole into memory at load, On reads rows from the file on
+	// demand, Auto is On for those over 4 GiB; unset is the engine's
+	// default.
+	LazyLoad *clustarrv1alpha1.ModelLazyLoad `json:"lazyLoad,omitempty"`
 	// Resources is the pod's requests and limits. The memory limit covers
 	// the weights the engine maps from disk as well as the process: under
 	// a smaller one the kernel drops pages of the file the model is
@@ -106,13 +122,53 @@ func (b *ModelSpecApplyConfiguration) WithContextTokens(value int32) *ModelSpecA
 	return b
 }
 
-// WithArgs adds the given value to the Args field in the declarative configuration
+// WithSlots sets the Slots field in the declarative configuration to the given value
+// and returns the receiver, so that objects can be built by chaining "With" function invocations.
+// If called multiple times, the Slots field is set to the value of the last call.
+func (b *ModelSpecApplyConfiguration) WithSlots(value int32) *ModelSpecApplyConfiguration {
+	b.Slots = &value
+	return b
+}
+
+// WithThreads sets the Threads field in the declarative configuration to the given value
+// and returns the receiver, so that objects can be built by chaining "With" function invocations.
+// If called multiple times, the Threads field is set to the value of the last call.
+func (b *ModelSpecApplyConfiguration) WithThreads(value int32) *ModelSpecApplyConfiguration {
+	b.Threads = &value
+	return b
+}
+
+// WithGPULayers sets the GPULayers field in the declarative configuration to the given value
+// and returns the receiver, so that objects can be built by chaining "With" function invocations.
+// If called multiple times, the GPULayers field is set to the value of the last call.
+func (b *ModelSpecApplyConfiguration) WithGPULayers(value int32) *ModelSpecApplyConfiguration {
+	b.GPULayers = &value
+	return b
+}
+
+// WithCPUExpertLayers sets the CPUExpertLayers field in the declarative configuration to the given value
+// and returns the receiver, so that objects can be built by chaining "With" function invocations.
+// If called multiple times, the CPUExpertLayers field is set to the value of the last call.
+func (b *ModelSpecApplyConfiguration) WithCPUExpertLayers(value int32) *ModelSpecApplyConfiguration {
+	b.CPUExpertLayers = &value
+	return b
+}
+
+// WithCPUTensors adds the given value to the CPUTensors field in the declarative configuration
 // and returns the receiver, so that objects can be build by chaining "With" function invocations.
-// If called multiple times, values provided by each call will be appended to the Args field.
-func (b *ModelSpecApplyConfiguration) WithArgs(values ...string) *ModelSpecApplyConfiguration {
+// If called multiple times, values provided by each call will be appended to the CPUTensors field.
+func (b *ModelSpecApplyConfiguration) WithCPUTensors(values ...string) *ModelSpecApplyConfiguration {
 	for i := range values {
-		b.Args = append(b.Args, values[i])
+		b.CPUTensors = append(b.CPUTensors, values[i])
 	}
+	return b
+}
+
+// WithLazyLoad sets the LazyLoad field in the declarative configuration to the given value
+// and returns the receiver, so that objects can be built by chaining "With" function invocations.
+// If called multiple times, the LazyLoad field is set to the value of the last call.
+func (b *ModelSpecApplyConfiguration) WithLazyLoad(value clustarrv1alpha1.ModelLazyLoad) *ModelSpecApplyConfiguration {
+	b.LazyLoad = &value
 	return b
 }
 

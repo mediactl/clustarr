@@ -18,6 +18,7 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 package controller
 
 import (
+	"slices"
 	"testing"
 	"time"
 
@@ -32,14 +33,6 @@ import (
 	clustarrv1 "github.com/mediactl/clustarr/api/clustarr/v1alpha1"
 )
 
-// talosArgs is the argument line the recommender's model runs with on
-// talos (model host design §1), less what the manager writes itself.
-var talosArgs = []string{
-	"--no-mmproj", "--n-gpu-layers", "999", "--n-cpu-moe", "14",
-	"--override-tensor", "per_layer_token_embd=CPU", "--lazy-mode", "off",
-	"--threads", "6", "--jinja", "--temp", "1.0", "--top-p", "0.95", "--top-k", "20", "--min-p", "0.0",
-}
-
 func recommender() *clustarrv1.Model {
 	class := "local-path"
 	return &clustarrv1.Model{
@@ -47,7 +40,6 @@ func recommender() *clustarrv1.Model {
 		Spec: clustarrv1.ModelSpec{
 			Source:        "hf://unsloth/Qwen4-35B-A3B-GGUF:UD-IQ4_XS",
 			ContextTokens: 32768,
-			Args:          talosArgs,
 			Resources: corev1.ResourceRequirements{
 				Requests: corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("1"), corev1.ResourceMemory: resource.MustParse("32Gi")},
 				Limits:   corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("6"), corev1.ResourceMemory: resource.MustParse("32Gi")},
@@ -64,7 +56,7 @@ func recommender() *clustarrv1.Model {
 	}
 }
 
-var testRuntime = Runtime{Image: "example.test/llama:1", Command: []string{"llama-server"}, Service: "clustarr-models"}
+var testRuntime = Runtime{Image: "example.test/model:1", Service: "clustarr-models"}
 
 func TestParseSource(t *testing.T) {
 	for _, tc := range []struct {
@@ -92,22 +84,66 @@ func TestParseSource(t *testing.T) {
 	}
 }
 
-// The engine's line is the one that runs on talos today: what the manager
-// writes, then the Model's own arguments in their order.
-func TestArgsAreTheManagersThenTheModels(t *testing.T) {
-	m := recommender()
-	src, err := ParseSource(m.Spec.Source)
-	require.NoError(t, err)
-	want := append([]string{
-		"--host", "0.0.0.0", "--port", "8080", "--alias", "recommender",
-		"-hf", "unsloth/Qwen4-35B-A3B-GGUF:UD-IQ4_XS", "--ctx-size", "32768",
-	}, talosArgs...)
-	assert.Equal(t, want, Args(m, src))
-
-	m.Spec.Source, m.Spec.ContextTokens, m.Spec.Args = "pvc://weights/qwen/model.gguf", 0, nil
-	src, err = ParseSource(m.Spec.Source)
-	require.NoError(t, err)
-	assert.Equal(t, []string{"--host", "0.0.0.0", "--port", "8080", "--alias", "recommender", "-m", "/model/qwen/model.gguf"}, Args(m, src))
+// The engine's line is cmd/model's: a --flag=value word for each setting,
+// none for one left unset but the GPU layers, which follow spec.gpu.
+func TestArgs(t *testing.T) {
+	base := []string{"--bind-address=:8080", "--name=recommender"}
+	hf := []string{"--source=hf://unsloth/Qwen4-35B-A3B-GGUF:UD-IQ4_XS", "--cache=/models"}
+	line := slices.Concat[[]string]
+	bare := func(s *clustarrv1.ModelSpec) {
+		*s = clustarrv1.ModelSpec{Source: s.Source, GPU: s.GPU}
+	}
+	for _, tc := range []struct {
+		name string
+		set  func(*clustarrv1.ModelSpec)
+		want []string
+	}{
+		{"an hf source with a GPU puts every layer on it", bare, line(base, hf, []string{"--gpu-layers=-1"})},
+		{"no GPU puts none", func(s *clustarrv1.ModelSpec) {
+			bare(s)
+			s.GPU = nil
+		}, line(base, hf, []string{"--gpu-layers=0"})},
+		{"gpuLayers wins over spec.gpu", func(s *clustarrv1.ModelSpec) {
+			bare(s)
+			s.GPULayers = new(int32(30))
+		}, line(base, hf, []string{"--gpu-layers=30"})},
+		{"gpuLayers 0 with a GPU is none", func(s *clustarrv1.ModelSpec) {
+			bare(s)
+			s.GPULayers = new(int32(0))
+		}, line(base, hf, []string{"--gpu-layers=0"})},
+		{"a pvc source names its file and has no cache", func(s *clustarrv1.ModelSpec) {
+			bare(s)
+			s.Source = "pvc://weights/qwen/model.gguf"
+		}, line(base, []string{"--file=/model/qwen/model.gguf", "--gpu-layers=-1"})},
+		{"one slot, no threads and no experts are not written", func(s *clustarrv1.ModelSpec) {
+			bare(s)
+			s.Slots = 1
+		}, line(base, hf, []string{"--gpu-layers=-1"})},
+		{"every setting", func(s *clustarrv1.ModelSpec) {
+			s.Slots, s.Threads, s.CPUExpertLayers = 4, 6, 14
+			s.CPUTensors = []string{"per_layer_token_embd", "blk\\.0\\..*"}
+			s.LazyLoad = clustarrv1.ModelLazyLoadOff
+		}, line(base, hf, []string{
+			"--context-tokens=32768", "--slots=4", "--threads=6", "--gpu-layers=-1", "--cpu-expert-layers=14",
+			"--cpu-tensor=per_layer_token_embd", "--cpu-tensor=blk\\.0\\..*", "--lazy=off",
+		})},
+		{"lazy load auto", func(s *clustarrv1.ModelSpec) {
+			bare(s)
+			s.LazyLoad = clustarrv1.ModelLazyLoadAuto
+		}, line(base, hf, []string{"--gpu-layers=-1", "--lazy=auto"})},
+		{"lazy load on", func(s *clustarrv1.ModelSpec) {
+			bare(s)
+			s.LazyLoad = clustarrv1.ModelLazyLoadOn
+		}, line(base, hf, []string{"--gpu-layers=-1", "--lazy=on"})},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m := recommender()
+			tc.set(&m.Spec)
+			src, err := ParseSource(m.Spec.Source)
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, Args(m, src))
+		})
+	}
 }
 
 func owner() *metav1ac.OwnerReferenceApplyConfiguration {
@@ -143,8 +179,9 @@ func TestBuildStatefulSet(t *testing.T) {
 
 	require.Len(t, pod.Containers, 1)
 	c := pod.Containers[0]
-	assert.Equal(t, "example.test/llama:1", *c.Image)
-	assert.Equal(t, []string{"llama-server"}, c.Command)
+	assert.Equal(t, "example.test/model:1", *c.Image)
+	assert.Equal(t, []string{"/usr/bin/model"}, c.Command)
+	assert.Equal(t, int64(1000), *pod.SecurityContext.RunAsUser)
 	assert.Equal(t, Args(m, src), c.Args)
 	one := resource.MustParse("1")
 	assert.True(t, one.Equal((*c.Resources.Limits)[GPUResource]), "the GPU is a limit")
@@ -161,7 +198,7 @@ func TestBuildStatefulSet(t *testing.T) {
 			env[*e.Name] = *e.Value
 		}
 	}
-	assert.Equal(t, map[string]string{"HOME": "/models", "LLAMA_CACHE": "/models/llama.cpp", "HF_HOME": "/models/huggingface"}, env)
+	assert.Empty(t, env, "the engine is told everything by its arguments")
 
 	var claim string
 	for _, v := range pod.Volumes {
@@ -210,16 +247,49 @@ func TestBuildStatefulSetVariants(t *testing.T) {
 		}
 		assert.Equal(t, []string{"weights"}, claims)
 	})
-	t.Run("no GPU asks for none, and the image's own entrypoint runs with no command", func(t *testing.T) {
+	t.Run("no GPU asks for none, and the engine is still named", func(t *testing.T) {
 		m := recommender()
 		m.Spec.GPU = nil
 		src, _ := ParseSource(m.Spec.Source)
 		pod := BuildStatefulSet(m, src, 1, Runtime{Image: "i", Service: "s"}, owner()).Spec.Template.Spec
 		assert.Nil(t, pod.RuntimeClassName)
-		assert.Empty(t, pod.Containers[0].Command)
+		assert.Equal(t, []string{"/usr/bin/model"}, pod.Containers[0].Command)
 		_, ok := (*pod.Containers[0].Resources.Limits)[GPUResource]
 		assert.False(t, ok)
 	})
+}
+
+// The hub endpoint reaches an engine that downloads, and no other; it
+// stands before the token, so the env's order is one every apply repeats.
+func TestBuildStatefulSetHubEndpoint(t *testing.T) {
+	const hub = "http://hub.example.test:8000"
+	for _, tc := range []struct {
+		name, source, endpoint string
+		want                   []string
+	}{
+		{"an hf source takes the endpoint", "hf://ggml-org/gpt-oss-20b-GGUF", hub, []string{"HF_ENDPOINT=" + hub, "HF_TOKEN"}},
+		{"an hf source with none set has no endpoint", "hf://ggml-org/gpt-oss-20b-GGUF", "", []string{"HF_TOKEN"}},
+		{"a pvc source downloads nothing", "pvc://weights/qwen/model.gguf", hub, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m := recommender()
+			m.Spec.Source = tc.source
+			m.Spec.SourceSecretRef = &clustarrv1.ModelSecretRef{Name: "hf"}
+			src, err := ParseSource(m.Spec.Source)
+			require.NoError(t, err)
+			rt := testRuntime
+			rt.HubEndpoint = tc.endpoint
+			var got []string
+			for _, e := range BuildStatefulSet(m, src, 1, rt, owner()).Spec.Template.Spec.Containers[0].Env {
+				entry := *e.Name
+				if e.Value != nil {
+					entry += "=" + *e.Value
+				}
+				got = append(got, entry)
+			}
+			assert.Equal(t, tc.want, got)
+		})
+	}
 }
 
 func TestBuildClaim(t *testing.T) {

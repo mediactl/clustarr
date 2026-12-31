@@ -23,6 +23,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"strings"
 	"testing"
@@ -82,26 +83,53 @@ func setModelMode(ctx context.Context, t *testing.T, key client.ObjectKey, mode 
 	require.NoError(t, k8sClient.Patch(ctx, &m, client.MergeFrom(base)))
 }
 
-// TestAModelIsWokenAskedAndPutToSleep is phase 1 of the model host
-// (ADR-0035) end to end: a Model set Awake becomes a StatefulSet of one
-// engine pod with its weights claim, and is Ready at an address a pod in
-// the cluster reaches and that answers with the engine's argument line as
-// the Model declares it; set Asleep it has no pod and keeps its claim; set
-// Awake again it is Ready on the same claim; deleted, its workload and its
-// claim go with it. The engine is the fixtures image's engine-stub.
+// hubStub is config/e2e/hub-stub.yaml's Service, the manager's
+// --model-hub-endpoint: the hub a Model's engine downloads from.
+const hubStub = "hub-stub"
+
+// hubRequests is what hub-stub has answered so far.
+func hubRequests(ctx context.Context, t *testing.T) (manifests, downloads int64) {
+	t.Helper()
+	base, stop := portForwardService(ctx, t, hubStub, 80)
+	defer stop()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, base+"/_stub/requests", nil)
+	require.NoError(t, err)
+	resp, err := http.DefaultClient.Do(req)
+	require.NoError(t, err)
+	defer func() { _ = resp.Body.Close() }()
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+	var n struct{ Manifests, Downloads int64 }
+	require.NoError(t, json.NewDecoder(resp.Body).Decode(&n))
+	return n.Manifests, n.Downloads
+}
+
+// TestAModelIsWokenAskedAndPutToSleep is the model host (ADR-0035,
+// ADR-0036) end to end, with the engine production runs: a Model set Awake
+// becomes a StatefulSet of one engine pod with its weights claim; the
+// engine downloads the weights its source names from the hub to that
+// claim, loads them, and the Model is Ready at an address a pod in the
+// cluster reaches, where it lists itself under the Model's name and
+// answers a chat with text of its own. Set Asleep it has no pod and keeps
+// its claim; set Awake again it is Ready on the weights it kept, asking the
+// hub what the source names and downloading nothing; deleted, its workload
+// and its claim go with it. The hub is hub-stub and the weights are
+// llama.cpp's 1.1 MB test model: the rig reaches nothing outside itself.
 func TestAModelIsWokenAskedAndPutToSleep(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
 	defer cancel()
 	requireFixtureService(ctx, t, modelsService)
+	requireFixtureService(ctx, t, hubStub)
+	_, downloadsBefore := hubRequests(ctx, t)
 
 	m := &clustarrv1.Model{
 		Name: uniqueName("e2e-model"), Namespace: Namespace, Labels: map[string]string{PartOfLabel: PartOfValue},
 		Spec: clustarrv1.ModelSpec{
 			Source:        "hf://clustarr/e2e-model:Q4",
-			ContextTokens: 4096,
-			Args:          []string{"--jinja", "--threads", "2"},
+			ContextTokens: 512,
+			Slots:         2,
+			Threads:       2,
 			Resources: corev1.ResourceRequirements{
-				Requests: corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("10m"), corev1.ResourceMemory: resource.MustParse("32Mi")},
+				Requests: corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("50m"), corev1.ResourceMemory: resource.MustParse("64Mi")},
 			},
 			Cache: &clustarrv1.ModelCache{Size: resource.MustParse("64Mi")},
 			Mode:  clustarrv1.ModelModeAwake,
@@ -160,15 +188,19 @@ func TestAModelIsWokenAskedAndPutToSleep(t *testing.T) {
 	})
 	require.Equalf(t, corev1.PodSucceeded, probed.Status.Phase, "no pod reaches the model at %s:\n%s", host, terminationMessage(&probed))
 
-	// The engine runs the line the Model declares, and answers a chat.
+	// The engine downloaded its weights from the hub, lists itself under
+	// the Model's name, and answers a chat with what the weights write.
+	manifestsAwake, downloadsAwake := hubRequests(ctx, t)
+	assert.Equal(t, downloadsBefore+1, downloadsAwake, "the engine downloads the one file its source names, once")
 	base, stop := portForwardService(ctx, t, modelsService, modelcontroller.Port)
-	var line struct {
-		Alias, Source string
-		Args          []string
-	}
-	getJSON := func(path string, out any) int {
-		req, err := http.NewRequestWithContext(ctx, http.MethodGet, base+path, nil)
+	do := func(method, path, body string, out any) int {
+		var rd io.Reader
+		if body != "" {
+			rd = strings.NewReader(body)
+		}
+		req, err := http.NewRequestWithContext(ctx, method, base+path, rd)
 		require.NoError(t, err)
+		req.Header.Set("Content-Type", "application/json")
 		resp, err := http.DefaultClient.Do(req)
 		require.NoError(t, err)
 		defer func() { _ = resp.Body.Close() }()
@@ -177,19 +209,38 @@ func TestAModelIsWokenAskedAndPutToSleep(t *testing.T) {
 		}
 		return resp.StatusCode
 	}
-	assert.Equal(t, http.StatusOK, getJSON("/health", nil))
-	require.Equal(t, http.StatusOK, getJSON("/_stub/line", &line))
-	assert.Equal(t, m.Name, line.Alias)
-	assert.Equal(t, "-hf clustarr/e2e-model:Q4", line.Source)
-	assert.Equal(t, []string{"--host", "0.0.0.0", "--port", "8080", "--alias", m.Name, "-hf", "clustarr/e2e-model:Q4", "--ctx-size", "4096", "--jinja", "--threads", "2"}, line.Args)
-	chat, err := http.NewRequestWithContext(ctx, http.MethodPost, base+"/v1/chat/completions",
-		strings.NewReader(`{"model":"`+m.Name+`","messages":[{"role":"user","content":"hello"}]}`))
-	require.NoError(t, err)
-	chat.Header.Set("Content-Type", "application/json")
-	resp, err := http.DefaultClient.Do(chat)
-	require.NoError(t, err)
-	_ = resp.Body.Close()
-	assert.Less(t, resp.StatusCode, http.StatusInternalServerError, "the model answers at its address")
+	assert.Equal(t, http.StatusOK, do(http.MethodGet, "/health", "", nil))
+	var listed struct {
+		Data []struct {
+			ID string `json:"id"`
+		} `json:"data"`
+	}
+	require.Equal(t, http.StatusOK, do(http.MethodGet, "/v1/models", "", &listed))
+	require.Len(t, listed.Data, 1)
+	assert.Equal(t, m.Name, listed.Data[0].ID)
+	var answer struct {
+		Choices []struct {
+			Message struct {
+				Content string `json:"content"`
+			} `json:"message"`
+			FinishReason string `json:"finish_reason"`
+		} `json:"choices"`
+		Usage struct {
+			PromptTokens     int `json:"prompt_tokens"`
+			CompletionTokens int `json:"completion_tokens"`
+		} `json:"usage"`
+	}
+	require.Equal(t, http.StatusOK, do(http.MethodPost, "/v1/chat/completions",
+		`{"model":"`+m.Name+`","messages":[{"role":"user","content":"Once upon a time"}],"max_tokens":16,"temperature":0}`, &answer))
+	require.Len(t, answer.Choices, 1)
+	assert.NotEmpty(t, strings.TrimSpace(answer.Choices[0].Message.Content), "the model answers with text")
+	assert.Equal(t, "length", answer.Choices[0].FinishReason, "sixteen tokens of a story is not its end")
+	assert.Equal(t, 16, answer.Usage.CompletionTokens)
+	assert.Positive(t, answer.Usage.PromptTokens)
+	// A request the engine refuses is refused as the recommender's client
+	// reads it: a 400, and the pod goes on answering.
+	assert.Equal(t, http.StatusBadRequest, do(http.MethodPost, "/v1/chat/completions", `{"model":"`+m.Name+`","messages":[]}`, nil))
+	assert.Equal(t, http.StatusOK, do(http.MethodGet, "/health", "", nil))
 	stop()
 
 	// Asleep: no pod, the claim kept.
@@ -211,6 +262,9 @@ func TestAModelIsWokenAskedAndPutToSleep(t *testing.T) {
 	assert.False(t, again.Status.Since.Time.Before(asleep.Status.Since.Time))
 	require.NoError(t, k8sClient.Get(ctx, pvcKey, &pvc))
 	assert.Equal(t, claimUID, pvc.UID)
+	manifestsAgain, downloadsAgain := hubRequests(ctx, t)
+	assert.Greater(t, manifestsAgain, manifestsAwake, "a wake asks the hub what the source names")
+	assert.Equal(t, downloadsAwake, downloadsAgain, "a wake on the claim downloads nothing")
 
 	// Deleted: its workload and its claim go with it.
 	require.NoError(t, k8sClient.Delete(ctx, m))

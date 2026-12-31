@@ -1,0 +1,125 @@
+# syntax=docker/dockerfile:1.7
+#
+# The model image: cmd/model, the engine every Model's pod runs (ADR-0035,
+# ADR-0036), and what it loads at run time. It links nothing: llama.cpp is
+# a directory of shared libraries, /usr/lib/llama, that the binary opens
+# through yzma (purego and libffi; CGO_ENABLED=0).
+#
+# llama.cpp is the build yzma is written against, not the newest: yzma binds
+# its C API by hand, and a struct that changed shape under it reads garbage.
+# LLAMA_BUILD is the upstream tag of the yzma version in go.mod (yzma's
+# pkg/llama/llamacpp.go and its release manifest name it), and every asset
+# is checked against the sha256 that manifest records. Move the two
+# together.
+#
+# Two targets:
+#   model      amd64: llama.cpp's CUDA 12 build and the CUDA runtime it was
+#              built against (libcudart, libcublas, libcublasLt), which
+#              llama.cpp publishes beside it; arm64: its CPU build.
+#   model-cpu  llama.cpp's CPU build on both, a twentieth of the size: what
+#              the kind rig runs.
+#
+# The NVIDIA runtime class gives a pod the driver's libraries (libcuda.so.1)
+# and no more, so the CUDA runtime is in the image; ADR-0036 records why
+# that is this image and no other.
+ARG GO_VERSION=1.27
+
+FROM golang:${GO_VERSION}-bookworm AS build
+ARG VERSION=dev
+WORKDIR /src
+ENV GOFLAGS="-trimpath -tags=grpcnotrace"
+COPY go.mod go.sum ./
+RUN --mount=type=cache,target=/go/pkg/mod go mod download
+COPY . .
+RUN --mount=type=cache,target=/go/pkg/mod \
+    --mount=type=cache,target=/root/.cache/go-build \
+    set -eux; \
+    ld="-s -w -X github.com/mediactl/clustarr/pkg/version.Version=${VERSION}"; \
+    CGO_ENABLED=0 go build -ldflags "${ld}" -o /out/model ./cmd/model; \
+    mkdir -p /out/licenses/clustarr /out/licenses/yzma /out/licenses/jinja /out/licenses/ffi /out/licenses/purego; \
+    cp LICENSE /out/licenses/clustarr/LICENSE; \
+    for m in yzma:github.com/hybridgroup/yzma jinja:github.com/ardanlabs/jinja ffi:github.com/jupiterrider/ffi purego:github.com/ebitengine/purego; do \
+      cp "$(go list -m -f '{{.Dir}}' "${m#*:}")/LICENSE" "/out/licenses/${m%%:*}/LICENSE"; \
+      go list -m -f '{{.Path}} {{.Version}}' "${m#*:}" > "/out/licenses/${m%%:*}/SOURCE"; \
+    done
+
+# llama.cpp's libraries, per architecture and per target.
+FROM debian:bookworm-slim AS llama
+ARG TARGETARCH
+ARG LLAMA_BUILD=b13368
+ARG LLAMA_SHA256_CPU_AMD64=20bc773e5520fd593df1cd7f51d9845f4b7e565296fbda940db739727358ba83
+ARG LLAMA_SHA256_CPU_ARM64=d8d87879ea308f4f3e6bfcd2ed2b913e39da20d1da890958607be6aa51494580
+ARG LLAMA_CUDA=12.8
+ARG LLAMA_SHA256_CUDA_AMD64=ded84158a9ea5af84349398dee449a17ab266584a2aa77ddfd1cf8dd7729cf82
+ARG LLAMA_SHA256_CUDART_AMD64=c9bd3c9415eecbd5295e160845264d153e6715977be83b3469130d2900f5bc22
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends ca-certificates curl \
+ && rm -rf /var/lib/apt/lists/*
+# fetch <asset> <sha256> <dir>: the release asset's libraries, and its
+# licence, into <dir>.
+RUN set -eux; \
+    rel="https://github.com/ggml-org/llama.cpp/releases/download/${LLAMA_BUILD}"; \
+    fetch() { \
+      curl -fsSL -o /tmp/a.tar.gz "${rel}/$1"; \
+      echo "$2  /tmp/a.tar.gz" | sha256sum -c -; \
+      mkdir -p /tmp/x "$3"; \
+      tar -xzf /tmp/a.tar.gz -C /tmp/x; \
+      find /tmp/x \( -name '*.so' -o -name '*.so.*' \) \( -type f -o -type l \) -exec cp -a {} "$3/" \; ; \
+      find /tmp/x -iname 'LICENSE*' -type f -exec cp {} /out/licenses/ \; ; \
+      rm -rf /tmp/a.tar.gz /tmp/x; \
+    }; \
+    mkdir -p /out/licenses /out/cpu /out/gpu; \
+    case "${TARGETARCH}" in \
+      amd64) \
+        fetch "llama-${LLAMA_BUILD}-bin-ubuntu-x64.tar.gz" "${LLAMA_SHA256_CPU_AMD64}" /out/cpu; \
+        fetch "llama-${LLAMA_BUILD}-bin-ubuntu-cuda-${LLAMA_CUDA}-x64.tar.gz" "${LLAMA_SHA256_CUDA_AMD64}" /out/gpu; \
+        fetch "cudart-llama-${LLAMA_BUILD}-bin-ubuntu-cuda-${LLAMA_CUDA}-x64.tar.gz" "${LLAMA_SHA256_CUDART_AMD64}" /out/gpu; \
+        printf 'The CUDA runtime libraries (libcudart, libcublas, libcublasLt) are NVIDIA'"'"'s, redistributed under the CUDA EULA\n(https://docs.nvidia.com/cuda/eula/), as published beside llama.cpp %s: %s\n' \
+          "${LLAMA_BUILD}" "${rel}/cudart-llama-${LLAMA_BUILD}-bin-ubuntu-cuda-${LLAMA_CUDA}-x64.tar.gz" > /out/licenses/CUDA-SOURCE ;; \
+      arm64) \
+        fetch "llama-${LLAMA_BUILD}-bin-ubuntu-arm64.tar.gz" "${LLAMA_SHA256_CPU_ARM64}" /out/cpu; \
+        cp -a /out/cpu/. /out/gpu/ ;; \
+      *) echo "unsupported TARGETARCH=${TARGETARCH}" >&2; exit 1 ;; \
+    esac; \
+    printf 'llama.cpp %s, as released: %s\nSource: https://github.com/ggml-org/llama.cpp/tree/%s\n' "${LLAMA_BUILD}" "${rel}" "${LLAMA_BUILD}" > /out/licenses/SOURCE; \
+    # The engine loads libllama, libggml and the ggml backends. The release
+    # also carries a multimodal library and each tool's own library.
+    for d in /out/cpu /out/gpu; do \
+      find "$d" \( -name 'libmtmd*' -o -name 'libllama-*' -o -name 'libggml-rpc*' -o -name 'libnvblas*' \) -delete; \
+      ls -la "$d"; \
+      test -e "$d/libllama.so" && test -e "$d/libggml.so" && test -e "$d/libggml-base.so"; \
+    done
+
+FROM debian:trixie-slim AS staging-base
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends pax-utils ca-certificates gcc binutils libffi8 libgomp1 libstdc++6 \
+ && rm -rf /var/lib/apt/lists/*
+COPY --from=build /out/model /usr/bin/
+COPY --from=build /out/licenses/ /usr/share/licenses/
+COPY --from=llama /out/licenses/ /usr/share/licenses/llama.cpp/
+COPY images/distroless/stage-model.sh /stage-model.sh
+
+FROM staging-base AS staging-gpu
+COPY --from=llama /out/gpu/ /usr/lib/llama/
+RUN /stage-model.sh /staging
+
+FROM staging-base AS staging-cpu
+COPY --from=llama /out/cpu/ /usr/lib/llama/
+RUN rm -f /usr/share/licenses/llama.cpp/CUDA-SOURCE && /stage-model.sh /staging
+
+# No ENTRYPOINT: the Model controller names /usr/bin/model (pkg/binpath),
+# as every container of this tree names its binary.
+FROM scratch AS model-base
+LABEL org.opencontainers.image.source="https://github.com/mediactl/clustarr" \
+      org.opencontainers.image.licenses="GPL-3.0-only" \
+      org.opencontainers.image.title="clustarr-model"
+ENV CLUSTARR_LLAMA_LIB=/usr/lib/llama \
+    LD_LIBRARY_PATH=/usr/lib/llama
+VOLUME ["/models"]
+USER 1000:1000
+
+FROM model-base AS model-cpu
+COPY --from=staging-cpu /staging/ /
+
+FROM model-base AS model
+COPY --from=staging-gpu /staging/ /

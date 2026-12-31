@@ -35,6 +35,13 @@ NATIVE_ENV = LD_LIBRARY_PATH="$(NATIVE_ASSETS)/lib" \
 IMG ?= ghcr.io/mediactl/clustarr:dev
 NATIVE_IMG ?= ghcr.io/mediactl/clustarr/native:dev
 NATIVE_DEBUG_IMG ?= ghcr.io/mediactl/clustarr/native-debug:dev
+# The model image (images/Dockerfile.model, ADR-0036): the engine of a
+# Model's pod. MODEL_TARGET is which of its two builds MODEL_IMG is: the
+# default, model-cpu, is llama.cpp's CPU build, 73 MB, what the kind rig
+# loads; model is the released image, which on amd64 carries llama.cpp's
+# CUDA build and the CUDA runtime, 2 GB.
+MODEL_IMG ?= ghcr.io/mediactl/clustarr/model:dev
+MODEL_TARGET ?= model-cpu
 IMAGE_VERSION := $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 FIXTURES_IMG ?= ghcr.io/mediactl/clustarr/e2e-fixtures:dev
 # The ffgo fork (github.com/mediactl/ffgo, a go.mod replace of the upstream
@@ -257,18 +264,20 @@ LDFLAGS := -s -w -X github.com/mediactl/clustarr/pkg/version.Version=$(shell git
 GOTAGS ?= grpcnotrace
 
 .PHONY: build
-build: ## Build bin/manager, bin/ui, bin/livetv, bin/agent, bin/markers and bin/transcode, each as its image does (spec §3.9).
+build: ## Build bin/manager, bin/ui, bin/livetv, bin/agent, bin/markers, bin/transcode and bin/model, each as its image does (spec §3.9).
 	CGO_ENABLED=0 go build -trimpath -tags "$(GOTAGS)" -ldflags "$(LDFLAGS)" -o bin/manager ./cmd/manager
 	CGO_ENABLED=0 go build -trimpath -tags "$(GOTAGS)" -ldflags "$(LDFLAGS)" -o bin/ui ./cmd/ui
 	CGO_ENABLED=0 go build -trimpath -tags "$(GOTAGS)" -ldflags "$(LDFLAGS)" -o bin/livetv ./cmd/livetv
 	CGO_ENABLED=1 go build -trimpath -tags "$(GOTAGS)" -ldflags "$(LDFLAGS)" -o bin/agent ./cmd/agent
 	CGO_ENABLED=0 go build -trimpath -tags "$(GOTAGS)" -ldflags "$(LDFLAGS)" -o bin/markers ./cmd/markers
 	CGO_ENABLED=0 go build -trimpath -tags "$(GOTAGS)" -ldflags "$(LDFLAGS)" -o bin/transcode ./cmd/transcode
+	CGO_ENABLED=0 go build -trimpath -tags "$(GOTAGS)" -ldflags "$(LDFLAGS)" -o bin/model ./cmd/model
 
 .PHONY: docker-build
-docker-build: ## Build the clustarr (manager, ui) and native (agent, markers, transcode) images.
+docker-build: ## Build the clustarr (manager, ui), native (agent, markers, transcode) and model images.
 	docker build --build-arg VERSION=$(IMAGE_VERSION) -f images/Dockerfile.clustarr --target clustarr -t $(IMG) .
 	docker build --build-arg VERSION=$(IMAGE_VERSION) --build-arg PAR2GO_VERSION=$(PAR2GO_VERSION) -f images/Dockerfile.native --target native -t $(NATIVE_IMG) .
+	docker build --build-arg VERSION=$(IMAGE_VERSION) -f images/Dockerfile.model --target $(MODEL_TARGET) -t $(MODEL_IMG) .
 
 # The clustarr image (manager, ui) for amd64 and arm64: the control-plane
 # placement design (2026-10-21, §6) runs both on the arm64 control-plane nodes.
@@ -281,8 +290,15 @@ BUILDX_OUTPUT ?= --push
 docker-buildx-clustarr: ## Build (and push) the clustarr image for amd64 and arm64.
 	docker buildx build --platform $(BUILDX_PLATFORMS) --build-arg VERSION=$(IMAGE_VERSION) -f images/Dockerfile.clustarr --target clustarr -t $(IMG) $(BUILDX_OUTPUT) .
 
-# There is no CUDA image (docs/adr/0015-no-cuda-image.md): nvidia pools run
-# the native image, the NVIDIA container runtime injecting the driver.
+# The model image alone (ADR-0036); MODEL_TARGET=model for the released
+# build with the CUDA runtime.
+.PHONY: docker-build-model
+docker-build-model: ## Build the model image (MODEL_TARGET: model-cpu or model).
+	docker build --build-arg VERSION=$(IMAGE_VERSION) -f images/Dockerfile.model --target $(MODEL_TARGET) -t $(MODEL_IMG) .
+
+# There is no CUDA image of FFmpeg (docs/adr/0015-no-cuda-image.md): nvidia
+# pools run the native image, the NVIDIA container runtime injecting the
+# driver. The model image is the exception ADR-0036 records.
 .PHONY: docker-build-native
 docker-build-native: ## Build the native image and its -debug twin.
 	docker build --build-arg VERSION=$(IMAGE_VERSION) --build-arg PAR2GO_VERSION=$(PAR2GO_VERSION) -f images/Dockerfile.native --target native -t $(NATIVE_IMG) .
@@ -305,6 +321,7 @@ docker-selfcheck: ## Check the built images as CI and the release do (hack/image
 	hack/image-checks.sh $(IMG) version:manager version:ui no-shell
 	hack/image-checks.sh $(NATIVE_IMG) $(NATIVE_CHECKS)
 	hack/image-checks.sh $(NATIVE_DEBUG_IMG) notices no-media-executables ffmpeg-libraries
+	hack/image-checks.sh $(MODEL_IMG) version:model no-shell
 
 ##@ Test
 
@@ -427,8 +444,8 @@ kind-up: ## Create a local kind cluster with NATS.
 	hack/kind.sh up
 
 .PHONY: kind-load
-kind-load: ## Load the clustarr and native images into kind, skipping any the node already holds.
-	IMG=$(IMG) NATIVE_IMG=$(NATIVE_IMG) hack/kind.sh load
+kind-load: ## Load the clustarr, native and model images into kind, skipping any the node already holds.
+	IMG=$(IMG) NATIVE_IMG=$(NATIVE_IMG) MODEL_IMG=$(MODEL_IMG) hack/kind.sh load
 
 .PHONY: run-dev
 run-dev: build native-assets ## Run the manager, six agents and the ui locally against the current kube context (hack/dev-run.sh, spec §3.10).

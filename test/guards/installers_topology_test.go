@@ -61,6 +61,9 @@ type workloadRow struct {
 const (
 	clustarrRepo = "ghcr.io/mediactl/clustarr"
 	nativeRepo   = "ghcr.io/mediactl/clustarr/native"
+	// modelRepo is the engine of a Model's pod (ADR-0036): no installer
+	// workload runs it, the manager renders one for each Model.
+	modelRepo = "ghcr.io/mediactl/clustarr/model"
 )
 
 // workloadTable is spec §10.2.1. The download engines and the transcode

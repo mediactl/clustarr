@@ -22,7 +22,7 @@
 #                                  `make deploy` will conflict with the Helm
 #                                  release.
 #   NATS_CHART_VERSION  nats Helm chart version            (default: 2.14.6)
-#   IMG / NATIVE_IMG   image tags for `load`  (defaults match the Makefile)
+#   IMG / NATIVE_IMG / MODEL_IMG   image tags for `load`  (defaults match the Makefile)
 #
 # Idempotent: every step is skip-if-present or apply-if-changed.
 
@@ -37,6 +37,7 @@ NATS_CHART_VERSION="${NATS_CHART_VERSION:-2.14.6}"
 NATS_HELM_REPO="https://nats-io.github.io/k8s/helm/charts/"
 IMG="${IMG:-ghcr.io/mediactl/clustarr:dev}"
 NATIVE_IMG="${NATIVE_IMG:-ghcr.io/mediactl/clustarr/native:dev}"
+MODEL_IMG="${MODEL_IMG:-ghcr.io/mediactl/clustarr/model:dev}"
 CONTEXT="kind-${CLUSTER_NAME}"
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -206,7 +207,7 @@ kind cluster '${CLUSTER_NAME}' is ready (context ${CONTEXT}).
   NATS               -> nats://nats.${NAMESPACE}.svc:4222 (${KIND_NATS})
 
 Next:
-  make docker-build          # build ${IMG} and ${NATIVE_IMG}
+  make docker-build          # build ${IMG}, ${NATIVE_IMG} and ${MODEL_IMG}
   make kind-load             # load them into the cluster
   make install               # apply CRDs   (kustomize build config/crd)
   make deploy                # apply config/default (namespace, PVCs, RBAC, managers, NATS)
@@ -219,7 +220,7 @@ cmd_load() {
   need docker
   cluster_exists || die "kind cluster '${CLUSTER_NAME}' does not exist; run 'hack/kind.sh up'"
   local img node_id
-  for img in "${IMG}" "${NATIVE_IMG}"; do
+  for img in "${IMG}" "${NATIVE_IMG}" "${MODEL_IMG}"; do
     if ! docker image inspect "${img}" >/dev/null 2>&1; then
       log "image ${img} not found locally, skipping (run 'make docker-build')"
       continue

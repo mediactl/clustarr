@@ -669,7 +669,8 @@ var kinds = []Kind{
 		Title:      "Models", Singular: "model",
 		Help: "A language model served inside the cluster.",
 		Groups: []Group{
-			{Title: "Model", Footer: "Mode is how a model is woken and put to sleep by hand.", Paths: []string{"source", "contextTokens", "args", "mode", "wakeDeadline"}},
+			{Title: "Model", Footer: "Mode is how a model is woken and put to sleep by hand.", Paths: []string{"source", "contextTokens", "slots", "mode", "wakeDeadline"}},
+			{Title: "Engine", Footer: "Leave blank what the engine can decide.", Paths: []string{"threads", "gpuLayers", "cpuExpertLayers", "cpuTensors", "lazyLoad"}, Advanced: true},
 			{Title: "Gated repository", Help: "Only an hf:// source that needs a token.", Paths: []string{"sourceSecretRef"}, Advanced: true},
 			{Title: "Resources", Footer: "The memory limit covers the weights as well as the process.", Paths: []string{"resources.limits", "resources.requests"}},
 			{Title: "GPU", Footer: "Leave both blank to run on the CPU.", Paths: []string{"gpu.count", "gpu.runtimeClassName"}},
@@ -679,7 +680,7 @@ var kinds = []Kind{
 		// One engine: nothing to choose, and an edit keeps the stored one.
 		Hidden: []string{"engine"},
 		Labels: map[string]string{
-			"source": "Source", "contextTokens": "Context tokens", "args": "Engine arguments", "mode": "Mode",
+			"source": "Source", "contextTokens": "Context tokens", "mode": "Mode",
 			"wakeDeadline": "Wake deadline", "sourceSecretRef": "Token Secret",
 			"resources.limits": "Limits", "resources.requests": "Requests",
 			"gpu.count": "GPUs", "gpu.runtimeClassName": "GPU runtime class",
@@ -687,7 +688,7 @@ var kinds = []Kind{
 			"placement.priorityClassName": "Priority class",
 			"cache.storageClassName":      "Storage class", "cache.size": "Size",
 		},
-		Placeholders: map[string]string{"source": "hf://owner/repository:quant"},
+		Placeholders: map[string]string{"source": "hf://owner/repository:quant", "gpuLayers": "Automatic"},
 		MapLabels: map[string][2]string{
 			"resources.limits": {"Resource", "Quantity"}, "resources.requests": {"Resource", "Quantity"},
 			"placement.nodeSelector": {"Label", "Value"},

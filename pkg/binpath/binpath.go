@@ -35,4 +35,6 @@ const (
 	Markers = "/usr/bin/markers"
 	// Transcode is cmd/transcode, in the native image.
 	Transcode = "/usr/bin/transcode"
+	// Model is cmd/model, in the model image.
+	Model = "/usr/bin/model"
 )

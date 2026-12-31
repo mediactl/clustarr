@@ -177,14 +177,14 @@ func NewCommandWith(run RunFunc) *cobra.Command {
 			"metadata providers are its /plex/movies and /plex/tv, which the PlexServer reconciler registers for "+
 			"the PlexLibraries on clustarr's agent (ADR-0032). Empty leaves those libraries undeclared.")
 	fs.StringVar(&d.ModelImage, "model-image", d.ModelImage,
-		"Image of the engine every Model's pod runs (llama.cpp's llama-server; ADR-0035). Empty serves no model: "+
+		"Image of the engine every Model's pod runs (cmd/model, with llama.cpp's libraries; ADR-0035). Empty serves no model: "+
 			"a Model is then left as it is declared.")
-	fs.StringSliceVar(&d.ModelCommand, "model-command", d.ModelCommand,
-		"The engine's command in --model-image, comma-separated, for an image whose entrypoint is not the engine "+
-			"(\"llama-server\"). Empty runs the image's own entrypoint.")
 	fs.StringVar(&d.ModelService, "model-service", d.ModelService,
 		"The headless Service in --namespace that selects every model's pod (app.kubernetes.io/component=model): "+
 			"a model answers at model-<name>-0.<service>.<namespace>.svc:8080.")
+	fs.StringVar(&d.ModelHubEndpoint, "model-hub-endpoint", d.ModelHubEndpoint,
+		"The hub every Model's hf:// source is downloaded from, as the engine's HF_ENDPOINT (http or https). "+
+			"Empty is huggingface.co.")
 	fs.StringVar(&d.PlexTVURL, "plex-tv-url", d.PlexTVURL,
 		"plex.tv, whose sharing API the PlexUser reconciler invites, shares and removes people through, with "+
 			"--plex-token-secret's token.")

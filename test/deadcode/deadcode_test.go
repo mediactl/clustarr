@@ -42,11 +42,11 @@ import (
 // The manager and the agent still look methods up -- Cardigann evaluates
 // definition templates with text/template (the manager logs in to indexers
 // from its Indexer controller, the agent searches them), and anacrolix/
-// torrent calls go-cmp -- so this holds the three binaries that do not.
+// torrent calls go-cmp -- so this holds the binaries that do not.
 
 // deadcodeBinaries are the binaries whose method dead-code elimination is
 // on, built as their images build them.
-var deadcodeBinaries = []string{"ui", "markers", "transcode"}
+var deadcodeBinaries = []string{"ui", "markers", "model", "transcode"}
 
 const deadcodeTag = "grpcnotrace"
 
@@ -62,18 +62,18 @@ func TestEveryShippedBuildCarriesGrpcNoTrace(t *testing.T) {
 	for _, b := range builds {
 		assert.Contains(t, b, `-tags "$(GOTAGS)"`, "Makefile: %s", strings.TrimSpace(b))
 	}
-	for _, f := range []string{"Dockerfile.clustarr", "Dockerfile.native"} {
+	for _, f := range []string{"Dockerfile.clustarr", "Dockerfile.native", "Dockerfile.model"} {
 		df, err := os.ReadFile(filepath.Join(root, "images", f))
 		require.NoError(t, err)
 		assert.Regexp(t, `GOFLAGS="[^"]*-tags=`+deadcodeTag, string(df), "%s builds with -tags=%s", f, deadcodeTag)
 	}
 }
 
-// No function that looks methods up by name is reachable in ui, markers
-// or transcode. A failure names each one and the chain that reaches it.
+// No function that looks methods up by name is reachable in ui, markers,
+// model or transcode. A failure names each one and the chain that reaches it.
 func TestTheBinariesKeepMethodDeadCodeElimination(t *testing.T) {
 	if testing.Short() {
-		t.Skip("builds three binaries")
+		t.Skip("builds four binaries")
 	}
 	root := filepath.Join("..", "..")
 	for _, bin := range deadcodeBinaries {

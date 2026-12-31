@@ -48,7 +48,7 @@ func NewRootCommand() *cobra.Command {
 	root.AddCommand(newHTTPProxyStubCommand())
 	root.AddCommand(newPlexStubCommand())
 	root.AddCommand(newLLMStubCommand())
-	root.AddCommand(newEngineStubCommand())
+	root.AddCommand(newHubStubCommand())
 	root.AddCommand(newEgressProbeCommand())
 	return root
 }

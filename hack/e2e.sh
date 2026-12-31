@@ -55,6 +55,7 @@ WORKLOADS=(
   deployment/nntp-stub-b
   deployment/plex-stub
   deployment/llm-stub
+  deployment/hub-stub
   deployment/manager
   deployment/agent-catalog
   deployment/agent-events
@@ -84,7 +85,7 @@ if [[ "${E2E_SKIP_BUILD:-0}" != "1" ]]; then
   log "cluster up (hack/kind.sh)"
   make kind-up || die "hack/kind.sh up failed"
 
-  log "building the clustarr, native and fixture images"
+  log "building the clustarr, native, model and fixture images"
   make docker-build docker-build-fixtures FIXTURES_IMG="${FIXTURES_IMG}" || die "make docker-build failed"
 
   log "loading images into kind"
