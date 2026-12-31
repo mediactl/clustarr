@@ -21,8 +21,20 @@
 // selecting, on the TV Guide, on a page that holds an editor (a refresh would drop what was typed,
 // and a pull asks no "Discard?"), in a field, in a strip that scrolls across, or anywhere a
 // scroller between the finger and the page is away from its top.
+//
+// The touch's touchmove listener is passive (2026-12-31; owner: "Make the scroll start passive"):
+// a non-passive one made every scroll that began at a page's top wait for script before its first
+// frame, and it was non-passive only to stop iOS's rubber band, which the root's
+// overscroll-behavior-y (input.css) stops already (Safari since 16). No test here can see that
+// band, so the script corrects itself: if a touch that started passive ever moves the page -- the
+// scroll goes negative, or the visual viewport's offset moves more than BOUNCE -- the listener is
+// non-passive (and preventDefaults, as before) for that touch's rest, for the session, and on later
+// loads of the same build (localStorage, BOUNCE_KEY holds the build). One bad gesture is the most a
+// device sees per build; a new build tries passive again. An engine without overscroll-behavior is
+// non-passive from the start.
 (function () {
   "use strict";
+  var BOUNCE = 4, BOUNCE_KEY = "clustarr.pull.bounced";
   var WHERE = "(pointer: coarse)";
   var SLOP = 10, ARM = 64, HOLD = 48, MAX = 96, RUBBER = 0.55, MIN_SPIN = 400, GIVE_UP = 20000, SIZE = 24;
   // Where a touch never pulls: a field, a slider, a strip that scrolls across, the chrome.
@@ -37,6 +49,40 @@
   var g = null;          // the gesture under way
   var busy = null;       // the refresh under way: { t0, timer }
   var closing = 0;       // the gap's closing clean-up timer
+  var bounced = false;   // a passive touch moved the page, this session
+  var build = root.getAttribute("data-build") || "";
+
+  // Whether a touch may start with a passive listener.
+  function mayBePassive() {
+    if (bounced) return false;
+    if (!window.CSS || !CSS.supports || !CSS.supports("overscroll-behavior-y", "none")) return false;
+    try { return localStorage.getItem(BOUNCE_KEY) !== build; } catch (e) { return true; }
+  }
+  function viewTop() { var v = window.visualViewport; return v ? v.offsetTop : 0; }
+  // Whether the page has moved under the finger: the root rubber-banded after all.
+  function bouncing() {
+    if ((window.scrollY || 0) < -1) return true;
+    var v = window.visualViewport;
+    // A pinched page moves its visual viewport for its own reasons.
+    return !!v && Math.abs(v.scale - 1) < 0.01 && Math.abs(v.offsetTop - g.viewTop) > BOUNCE;
+  }
+  // A passive touch that moved the page is remembered, and the touch's rest is non-passive.
+  function watch() {
+    if (!g || !g.passive || !bouncing()) return;
+    bounced = true;
+    try { localStorage.setItem(BOUNCE_KEY, build); } catch (e) { /* no storage: this session only */ }
+    unlisten();
+    g.passive = false;
+    listen();
+  }
+  function listen() {
+    document.addEventListener("touchmove", move, { capture: true, passive: g.passive });
+    if (g.passive) window.addEventListener("scroll", watch, { passive: true });
+  }
+  function unlisten() {
+    document.removeEventListener("touchmove", move, { capture: true });
+    window.removeEventListener("scroll", watch, { passive: true });
+  }
 
   function reduced() { return matchMedia("(prefers-reduced-motion: reduce)").matches; }
   function dur(name, dflt) { var v = parseFloat(getComputedStyle(root).getPropertyValue(name)); return isFinite(v) ? v : dflt; }
@@ -83,16 +129,19 @@
     if (busy || e.touches.length !== 1 || !matchMedia(WHERE).matches) return;
     if ((window.scrollY || root.scrollTop) > 0 || blocked(e.target)) return;
     var p = e.touches[0];
-    g = { id: p.identifier, x0: p.clientX, y0: p.clientY, pull: false, off: 0, armed: false };
-    // Non-passive only for a touch that may become a pull, and only until it ends.
-    document.addEventListener("touchmove", move, { capture: true, passive: false });
+    g = { id: p.identifier, x0: p.clientX, y0: p.clientY, pull: false, off: 0, armed: false, passive: mayBePassive(), viewTop: viewTop() };
+    // Only for a touch that may become a pull, and only until it ends.
+    listen();
   }
   function stop() {
-    document.removeEventListener("touchmove", move, { capture: true, passive: false });
+    unlisten();
     g = null;
   }
   function move(e) {
     if (!g) return;
+    // As this event was dispatched: one that finds the page moved came to the passive listener.
+    var blocking = !g.passive && e.cancelable;
+    watch();
     var p = pointOf(e.touches);
     if (!p) return;
     var dx = p.clientX - g.x0, dy = p.clientY - g.y0;
@@ -102,12 +151,14 @@
       if (Math.abs(dx) >= SLOP && Math.abs(dx) > Math.abs(dy)) { stop(); return; }
       if (dy < SLOP || dy <= Math.abs(dx)) {
         // The page at its top holds still under a finger moving down (an iOS with no overscroll-behavior).
-        if (dy > 2 && dy > Math.abs(dx) && e.cancelable) e.preventDefault();
+        if (dy > 2 && dy > Math.abs(dx) && blocking) e.preventDefault();
         return;
       }
       if (!begin()) { stop(); return; }
     }
-    if (e.cancelable) e.preventDefault();
+    // A passive pull that turned back up is the page's own scroll now: the gap goes.
+    if (g.passive && (window.scrollY || root.scrollTop) > 0) { release(false); return; }
+    if (blocking) e.preventDefault();
     follow(Math.max(0, dy - SLOP));
   }
   function begin() {
@@ -159,6 +210,7 @@
   function end(e) {
     if (!g) return;
     if (e.type === "touchend" && !pointOf(e.changedTouches)) return;
+    watch();
     if (!g.pull) { stop(); return; }
     // No click, no compat mouse events: the pull was no tap.
     if (e.cancelable) e.preventDefault();

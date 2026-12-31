@@ -332,6 +332,7 @@ Each UI role uses one style. A view **MUST** use this mapping; the theme rules o
 - **Release:** short of 64 the gap closes and nothing is asked. Armed, the gap holds at 48, the spinner spins, and the page is asked for in place through `#page-refresh` (its `pull-refresh` trigger): the same redraw an action's `page-changed` makes, so the scroll, the tab, a filter and the URL stay. The spinner shows for at least 400 ms and gives up after 20 s; a failure is the usual toast, titled "Not Refreshed". There is no haptic on the web.
 - **It never starts** with a sheet, dialog, menu, select, popover or the drawer open, during a navigation or the phone's search, while a list is selecting, in a field or a slider, on a horizontal scroller, on the bars, on the TV Guide (its grid scrolls itself), or on a page that holds an editor (a redraw would take what was typed).
 - **Build:** `ui/static/pullrefresh.js`, after sheetdrag.js; the shell's `views.pullRefresh`. Guard: `TestTheShellRefreshesInPlaceOnAPull`.
+- **The listener is passive** (2026-12-31): the root's `overscroll-behavior-y` holds the page, so a scroll that starts at the top does not wait for script. A device on which the page moves all the same gets the blocking listener for the session and the build. Guard: `TestAPullsTouchListenerIsPassiveUntilThePageMoves`.
 
 ### 4.4 The wide shell's content top row (width ≥ 64rem: landscape iPad and desktop)
 
