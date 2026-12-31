@@ -62,9 +62,9 @@ var viewRules = []styleRule{
 }
 
 var (
-	// --sheet-foot-r is the phone's bottom sheet's foot, concentric with
-	// the display (style guide §4.5.4, Frame).
-	radiusAtom = `(?:9999px|50%|inherit|0|var\(--(?:radius-[a-z0-9]+|r-[a-z]+|field-r|menu-r|menu-item-r|sheet-foot-r)\))`
+	// 0 is a square corner: the foot of the phone's bottom sheet, which
+	// meets the screen's edges (style guide §4.5.4, Frame).
+	radiusAtom = `(?:9999px|50%|inherit|0|var\(--(?:radius-[a-z0-9]+|r-[a-z]+|field-r|menu-r|menu-item-r)\))`
 	// A radius is one step of the scale, or up to four (a joined group's
 	// end caps, a sheet's top corners).
 	radiusOK   = regexp.MustCompile(`^` + radiusAtom + `(?:\s+` + radiusAtom + `){0,3}$`)

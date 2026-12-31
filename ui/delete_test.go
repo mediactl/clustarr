@@ -186,7 +186,7 @@ func TestSheetAndMenuMotionAreTransitions(t *testing.T) {
 	}
 	require.Contains(t, css, "[data-slot=\"dialog-content\"]:is([data-starting-style], [data-ending-style], [data-closed]) {\n  opacity: 0;\n  transform: scale(0.96);", "the pointer tier's card fades and scales")
 	require.Contains(t, from(t, css, "@media (width >= 40rem) and (pointer: coarse) {\n  :is([data-slot=\"dialog-content\"]")[:600], "transform: translateY(calc(50dvh + 50%));", "the touch tier's sheet rises from below the screen")
-	require.Contains(t, css, "    opacity: 1;\n    transform: translateY(calc(100% + 0.5rem));", "the phone's sheet slides from its foot")
+	require.Contains(t, css, "    opacity: 1;\n    transform: translateY(100%);", "the phone's sheet slides from below the screen, whose foot it meets")
 	require.Contains(t, css, "[data-slot=\"alert-dialog-content\"][data-starting-style] {\n  opacity: 0;\n  transform: scale(1.06);", "an alert opens from 1.06")
 	require.Contains(t, css, "  )[data-ending-style] {\n  transition-duration: var(--dur-1);", "a menu leaves over --dur-1")
 	require.Contains(t, css, "transition-duration: var(--dur-2) !important;", "reduced motion fades over --dur-2")

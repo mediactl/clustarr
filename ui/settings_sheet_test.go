@@ -199,7 +199,7 @@ func TestSettingsDefinitionPickerHoldsItsFrame(t *testing.T) {
 	require.Equal(t, "Check the spelling or try a new search.", strings.TrimSpace(empty.Find(`[data-slot="empty-description"]`).Text()))
 
 	css := readStatic(t, "static/modal.css")
-	require.Contains(t, css, `[data-slot="dialog-content"]:is([data-sheet="picker"][data-sheet-search], [data-episode-modal], [data-album-modal], [data-book-modal], [data-audiobook-modal], [data-issue-modal]) { height: calc(100dvh - var(--sheet-top) - 0.5rem); }`)
+	require.Contains(t, css, `[data-slot="dialog-content"]:is([data-sheet="picker"][data-sheet-search], [data-episode-modal], [data-album-modal], [data-book-modal], [data-audiobook-modal], [data-issue-modal]) { height: calc(100dvh - var(--sheet-top)); }`)
 	require.Contains(t, css, `height: min(40rem, calc(100dvh - 4rem));`)
 	js := readStatic(t, "static/settings.js")
 	for _, want := range []string{"data-picker-closing", "function pickerDone(", "'dialog-open-change'", "box.replaceChildren()", "trigger.focus(", "No Results for", "function focusRow("} {
@@ -358,4 +358,43 @@ func TestSettingsEditSheetNamesItsRecord(t *testing.T) {
 	require.Equal(t, "Built-in Quality Profile", strings.TrimSpace(doc.Find(`[data-slot="dialog-description"]`).Text()))
 	doc = parse(t, get(t, srv, "/settings/new/downloadclients").Body.String()).Selection
 	require.Contains(t, doc.Find(`[data-slot="dialog-description"]`).Text(), "An embedded torrent")
+}
+
+// TestThePhonesSheetMeetsTheScreensEdges holds the phone's bottom sheet, and
+// the pending frame that stands for it, to the frame of 2026-12-30 (style
+// guide §4.5.4, Frame; the owner: "the highlighted border is unnecessary
+// since it's at the edge of the screen"): on the screen's left, right and
+// bottom edges, opaque, with no rim, its own fill drawn below its foot. How
+// it looks and that a drag shows no page under it are proved in a browser.
+func TestThePhonesSheetMeetsTheScreensEdges(t *testing.T) {
+	css := readStatic(t, "static/input.css")
+	block := func(anchor string) string {
+		t.Helper()
+		rule := from(t, css, anchor)
+		end := strings.Index(rule, "\n  }")
+		require.Positive(t, end)
+		return rule[:end]
+	}
+	sheet := block("@media (width < 40rem) {\n  [data-slot=\"dialog-content\"] {\n    top: auto;")
+	pending := block("  [data-sheet-pending-frame] {\n    inset: auto 0 0 0;")
+	for _, want := range []string{"left: 0;", "right: 0;", "bottom: 0;", "max-height: calc(100dvh - var(--sheet-top));"} {
+		require.Contains(t, sheet, want)
+	}
+	for name, rule := range map[string]string{"the sheet": sheet, "the pending frame": pending} {
+		for _, want := range []string{
+			"border-radius: var(--radius-3xl) " + "var(--radius-3xl) 0 0;",
+			"background: var(--platter-solid);",
+			"backdrop-filter: none;",
+			"box-shadow: var(--sheet-fill);",
+		} {
+			require.Contains(t, rule, want, name)
+		}
+		for _, gone := range []string{"glass", "0.5rem", "shadow-4"} {
+			require.NotContains(t, rule, gone, name)
+		}
+	}
+	require.Contains(t, sheet, "--platter: var(--platter-solid-2);", "a group inside it is one step up")
+	require.NotContains(t, css, "--sheet-foot-r", "the foot is square: the token is retired")
+	require.Contains(t, css, "16rem 0 var(--platter-solid);", "the fill reaches below the furthest a drag lifts the sheet")
+	require.Contains(t, readStatic(t, "static/modal.css"), "[data-form-dialog] > :is([data-slot=\"dialog-header\"], [data-slot=\"dialog-footer\"]) { background: var(--platter-solid); }", "a form sheet's bars are the sheet's fill")
 }

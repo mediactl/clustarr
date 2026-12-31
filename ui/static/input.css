@@ -1903,29 +1903,43 @@ div:has(
     transform: translateY(calc(50dvh + 50%));
   }
 }
-/* On a phone a dialog is a floating sheet from the bottom with a grabber
-   (style guide §4.5.4, Frame; the owner, 2026-12-08: "selects that come
-   from below ... properly frame the bottom of the screen"): 8 from the
-   left, right and foot in the app and in a tab alike, its foot corners
-   concentric with the display, as tall as its content up to the large
-   detent. The home indicator draws over its glass; only its content
-   clears it, by padding (the last scroller's or the footer's, modal.css).
-   It covers the tab bar, which hides under it (below). It slides up from
-   below its foot over --dur-4 and back down over --dur-3 on the sheet
-   curve, its scrim fading as long; the slide is a transition from the off
-   state (above), so a close mid-rise turns back from where it stands. */
+/* On a phone a dialog is a sheet attached to the screen's foot, with a
+   grabber (style guide §4.5.4, Frame; the owner, 2026-12-30: "the
+   highlighted border is unnecessary since it's at the edge of the screen
+   and should be simplified to match Apple's native app styles"; the
+   designer's ruling). It meets the left, the right and the foot; only its
+   top corners are round (the display clips the foot's); and it is opaque:
+   the elevated background, no sheen, no blur and no rim, so nothing of
+   the page reads through it or round it. Its groups step up to the next
+   elevated fill, as a grouped list's rows do in a native sheet. It is as
+   tall as its content up to the large detent. Its background runs under
+   the home indicator; only its content clears it, by padding (the last
+   scroller's or the footer's, modal.css). Its shadows are its own
+   fill drawn below its foot (--sheet-fill): a drag upward (sheetdrag.js's rubber band)
+   shows the sheet, never the page. It covers the tab bar, which hides
+   under it (below). It slides up from below the screen over --dur-4 and
+   back down over --dur-3 on the sheet curve, its scrim fading as long;
+   the slide is a transition from the off state (above), so a close
+   mid-rise turns back from where it stands. (Until 2026-12-30 it floated
+   8 from three edges in the sheet glass, its foot corners concentric with
+   the display: the owner, 2026-12-08.) */
 @media (width < 40rem) {
   [data-slot="dialog-content"] {
     top: auto;
-    left: 0.5rem;
-    right: 0.5rem;
-    bottom: 0.5rem;
+    left: 0;
+    right: 0;
+    bottom: 0;
     translate: none;
     width: auto;
     max-width: none;
     height: auto;
-    max-height: calc(100dvh - var(--sheet-top) - 0.5rem);
-    border-radius: var(--radius-3xl) var(--radius-3xl) var(--sheet-foot-r) var(--sheet-foot-r);
+    max-height: calc(100dvh - var(--sheet-top));
+    border-radius: var(--radius-3xl) var(--radius-3xl) 0 0;
+    background: var(--platter-solid);
+    backdrop-filter: none;
+    box-shadow: var(--sheet-fill);
+    --platter: var(--platter-solid-2);
+    --platter-hover: color-mix(in srgb, var(--platter-solid-2), var(--label-1) 8%);
   }
   [data-slot="dialog-content"]:not([data-form-dialog]) {
     padding-bottom: max(1rem, var(--sab));
@@ -1939,7 +1953,7 @@ div:has(
   }
   [data-slot="dialog-content"]:is([data-starting-style], [data-ending-style], [data-closed]) {
     opacity: 1;
-    transform: translateY(calc(100% + 0.5rem));
+    transform: translateY(100%);
   }
   [data-slot="dialog-content"]::before {
     content: "";
@@ -2005,8 +2019,8 @@ div:has(
 }
 /* An open sheet covers the phone's foot: the tab bar, the bottom bar, the
    library's bulk bar and a table's selection bar (rowselect.js; it was
-   missed, R5-carried-review-00e-2) hide under it, so nothing reads through
-   its glass or under its rim (html[data-with-dialog] is views.pageFacts', "Cheap :has";
+   missed, R5-carried-review-00e-2) hide under it, so nothing stands over
+   it or shows as it is dragged (html[data-with-dialog] is views.pageFacts', "Cheap :has";
    it replaces the guide's body:has() of §4.5.5). They come back after the
    sheet has gone, not as it starts down: modal.js holds
    html[data-with-leaving-sheet] from the close to its dialog-close (R6-lens-bottom-1). */
@@ -2015,7 +2029,7 @@ html:is([data-with-dialog], [data-with-leaving-sheet]) :is([data-tabbar], [data-
 }
 /* A sheet on its way (style guide §4.5.4, Presenting; views.SheetPending,
    presented by modal.js when the answer takes over 150 ms): the sheet's
-   frame at this width over the scrim -- the phone's floating sheet, the
+   frame at this width over the scrim -- the phone's attached sheet, the
    landscape card, the centred card at the sm size -- entering as a sheet
    does there. It is no dialog of the runtime's, so the foot's bars hide on
    a fact of its own. */
@@ -2085,12 +2099,18 @@ html[data-with-pending-sheet] :is([data-tabbar], [data-bottom-bar], [data-bulk-b
   visibility: hidden;
 }
 @media (width < 40rem) {
+  /* The phone's sheet as the sheet that lands in it is drawn (above):
+     attached to the foot, opaque, no rim -- the same frame, so the swap
+     moves nothing. */
   [data-sheet-pending-frame] {
-    inset: auto 0.5rem 0.5rem 0.5rem;
+    inset: auto 0 0 0;
     margin: 0;
     width: auto;
     max-width: none;
-    border-radius: var(--radius-3xl) var(--radius-3xl) var(--sheet-foot-r) var(--sheet-foot-r);
+    border-radius: var(--radius-3xl) var(--radius-3xl) 0 0;
+    background: var(--platter-solid);
+    backdrop-filter: none;
+    box-shadow: var(--sheet-fill);
   }
   [data-sheet-pending-scrim],
   [data-sheet-pending-frame] {
@@ -2100,7 +2120,7 @@ html[data-with-pending-sheet] :is([data-tabbar], [data-bottom-bar], [data-bulk-b
   @starting-style {
     [data-sheet-pending-frame] {
       opacity: 1;
-      transform: translateY(calc(100% + 0.5rem));
+      transform: translateY(100%);
     }
   }
   [data-sheet-pending-frame]::before {
@@ -2117,6 +2137,15 @@ html[data-with-pending-sheet] :is([data-tabbar], [data-bottom-bar], [data-bulk-b
   [data-sheet-pending-body] {
     box-sizing: content-box;
     padding-bottom: var(--sab);
+  }
+}
+/* Under Increase Contrast the phone's sheet takes a hairline on its top
+   edge, the one edge that meets the page. */
+@media (width < 40rem) and (prefers-contrast: more) {
+  :is([data-slot="dialog-content"], [data-sheet-pending-frame]) {
+    box-shadow:
+      inset 0 var(--hairline) 0 var(--separator),
+      var(--sheet-fill);
   }
 }
 @media (max-height: 32rem) and (min-width: 640px) {
@@ -2342,12 +2371,19 @@ html[data-with-pending-sheet] :is([data-tabbar], [data-bottom-bar], [data-bulk-b
   /* The side insets (a phone on its side: 62 by its sensor and corners). */
   --sal: env(safe-area-inset-left, 0px);
   --sar: env(safe-area-inset-right, 0px);
-  /* A bottom sheet's foot corners, concentric with the display: 47 on a
-     Face ID iPhone in the installed app (its ~55 corner less the sheet's 8
-     inset), 34 in a browser tab or on a home-button phone (--sab 0); and
-     the highest a sheet's top may stand (style guide §4.5.4, Frame). */
-  --sheet-foot-r: max(var(--radius-3xl), min(47px, calc(var(--sab) * 100)));
+  /* The highest a sheet's top may stand (style guide §4.5.4, Frame). */
   --sheet-top: calc(var(--sat) + 0.875rem);
+  /* The phone's sheet's own fill, drawn below its foot: four copies of its
+     box, each 64 lower, so 256 in all. The rubber band (sheetdrag.js) lifts
+     a sheet half the screen tall by 230 under a finger that crosses the
+     whole of an 874-tall screen, and a full-height one by under 70. A step
+     of 64 keeps each copy's round corners behind the one above it down to
+     a sheet 98 tall. */
+  --sheet-fill:
+    0 4rem 0 var(--platter-solid),
+    0 8rem 0 var(--platter-solid),
+    0 12rem 0 var(--platter-solid),
+    0 16rem 0 var(--platter-solid);
   /* A phone sheet's drag to dismiss (sheetdrag.js; style guide §4.5.4,
      Dragging; the owner, 2026-12-14): released past the distance or the
      fraction of its height, whichever is less, or flicked at the velocity
@@ -7028,7 +7064,7 @@ html:is([data-with-dialog], [data-with-leaving-sheet]) [data-bottom-bar] {
    over modal.css's form-dialog height, which loads after. */
 @media (width < 40rem) {
   [data-slot="dialog-content"][data-form-dialog][data-inspector-sheet] {
-    height: calc(100dvh - var(--sheet-top) - 0.5rem);
+    height: calc(100dvh - var(--sheet-top));
   }
 }
 @media (40rem <= width < 48rem) {
