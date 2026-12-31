@@ -44,6 +44,7 @@ func (p *Prober) Health(ctx context.Context, path string) (mediainfo.Health, err
 	defer span.End()
 	var h mediainfo.Health
 	err := ffruntime.DoOn(ctx, path, func(ctx context.Context) (err error) { h, err = health(ctx, path); return err })
+	ffruntime.TrimHeap()
 	if err != nil {
 		err = probeErr(path, err)
 		tracing.RecordError(span, err)
@@ -61,6 +62,7 @@ func health(ctx context.Context, path string) (mediainfo.Health, error) {
 		return mediainfo.Health{}, err
 	}
 	defer func() { _ = d.Close() }()
+	dropAttachments(d)
 	track := Track(d)
 	for {
 		pkt, err := d.ReadPacket()

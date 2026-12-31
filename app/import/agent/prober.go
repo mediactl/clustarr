@@ -43,6 +43,9 @@ func registerProbe(ctx context.Context, live *k8s.Checks) (mediainfo.Prober, err
 	if err != nil {
 		return nil, fmt.Errorf("import: the in-process probe is unavailable: %w", err)
 	}
+	// The process opens files, up to three a time, whose fonts and artwork are
+	// most of what they take.
+	ffruntime.MapLargeBlocks()
 	if err := live.Add("ffgo", ffruntime.Healthz); err != nil {
 		return nil, err
 	}

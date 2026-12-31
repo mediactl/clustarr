@@ -222,6 +222,13 @@ func healthTimeout(size int64) time.Duration {
 	return time.Minute + time.Duration(size>>23)*time.Second
 }
 
+// healthReads has one file read end to end at a time in a process. While a
+// file is open FFmpeg holds its embedded fonts about three times over, for as
+// long as the read runs, which is minutes: four reads of files with 60 MB of
+// them took 1.3 GB, and the agent, which runs four imports, was OOM-killed at
+// 390 MiB five times on 2026-12-31.
+var healthReads = make(chan struct{}, 1)
+
 // videoHealth reads a probed video file end to end (mediainfo.HealthProber)
 // and returns mediainfo.ErrDamaged for one with parts of its timeline gone,
 // which the caller refuses as the release's fault, as it refuses a file
@@ -252,7 +259,7 @@ func (w *Worker) videoHealth(ctx context.Context, m events.Message, srcPath, rel
 	if err := heartbeat(ctx, m); err != nil {
 		return nil, err
 	}
-	hctx, cancel := context.WithTimeout(ctx, healthTimeout(st.Size()))
+	rctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	stop, beat := make(chan struct{}), make(chan error, 1)
 	go func() {
@@ -272,8 +279,22 @@ func (w *Worker) videoHealth(ctx context.Context, m events.Message, srcPath, rel
 			}
 		}
 	}()
-	started := time.Now()
-	h, herr := hp.Health(hctx, srcPath)
+	// Its bound starts once it has its place, and it heartbeats while it
+	// waits for one: a file is not left unjudged for the reads before it.
+	var h mediainfo.Health
+	var herr error
+	hctx, started := rctx, time.Now()
+	select {
+	case healthReads <- struct{}{}:
+		started = time.Now()
+		var end context.CancelFunc
+		hctx, end = context.WithTimeout(rctx, healthTimeout(st.Size()))
+		defer end()
+		h, herr = hp.Health(hctx, srcPath)
+		<-healthReads
+	case <-rctx.Done():
+		herr = rctx.Err()
+	}
 	close(stop)
 	if err := <-beat; err != nil {
 		return nil, err

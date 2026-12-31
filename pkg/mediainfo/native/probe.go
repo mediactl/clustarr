@@ -28,6 +28,7 @@ import (
 	"strconv"
 
 	"github.com/obinnaokechukwu/ffgo"
+	"github.com/obinnaokechukwu/ffgo/avformat"
 	"github.com/obinnaokechukwu/ffgo/avutil"
 	ffprobe "gopkg.in/vansante/go-ffprobe.v2"
 
@@ -54,6 +55,7 @@ func probeRaw(ctx context.Context, path string, frame bool) (*mediainfo.Raw, err
 		return nil, err
 	}
 	defer func() { _ = d.Close() }()
+	dropAttachments(d)
 	raw := &mediainfo.Raw{Format: &ffprobe.Format{
 		Filename:        path,
 		FormatName:      d.FormatName(),
@@ -96,6 +98,18 @@ func probeRaw(ctx context.Context, path string, frame bool) (*mediainfo.Raw, err
 		}
 	}
 	return raw, nil
+}
+
+// dropAttachments frees the copy of each attachment (a font, most often) that
+// its stream's parameters hold; nothing here reads one. FFmpeg holds every
+// attachment about three times while a file is open -- the demuxer's, this one
+// and its codec context's -- and an anime release may carry 60 MB of them.
+func dropAttachments(d *ffgo.Decoder) {
+	for _, s := range d.Streams() {
+		if s.Type == ffgo.MediaTypeAttachment {
+			avformat.SetCodecParExtradata(s.CodecParameters(), nil)
+		}
+	}
 }
 
 // stream is one stream as ffprobe's JSON decodes it (spec §6.3).

@@ -76,6 +76,35 @@ func TrimHeap() bool {
 	return true
 }
 
+// mMmapThreshold is glibc's M_MMAP_THRESHOLD (malloc.h), and mmapThreshold
+// its own first value of it.
+const (
+	mMmapThreshold = -3
+	mmapThreshold  = 128 << 10
+)
+
+// MapLargeBlocks has every C allocation of 128 KiB or more be a mapping of
+// its own for the life of the process, the kernel's again the moment it is
+// freed, and reports whether it could (glibc alone). Left to itself glibc
+// raises that size, up to 32 MiB, to the largest block yet freed, and keeps
+// the ones below it: a file's embedded fonts are freed in blocks of
+// megabytes, and one file's then lie beside the next one's. It costs each
+// large allocation a system call and its page faults, so it is for a process
+// that reads files, not one that decodes them.
+func MapLargeBlocks() bool {
+	lib, err := purego.Dlopen("libc.so.6", purego.RTLD_NOW|purego.RTLD_GLOBAL)
+	if err != nil {
+		return false
+	}
+	sym, err := purego.Dlsym(lib, "mallopt")
+	if err != nil {
+		return false
+	}
+	var mallopt func(param, value int32) int32
+	purego.RegisterFunc(&mallopt, sym)
+	return mallopt(mMmapThreshold, mmapThreshold) == 1
+}
+
 // Busy marks FFmpeg work in flight until the func it returns is called;
 // Do marks its own calls. Once the last work in flight ends and none starts
 // for IdleTrim, the C heap is trimmed (TrimHeap). The func may be called
