@@ -301,7 +301,8 @@ func TestALateFactOfAWithdrawnAttemptSurvivesItsRetry(t *testing.T) {
 func TestFileMissingRecoversTheSwapFromTheRecord(t *testing.T) {
 	in := queuedIn(t)
 	in.Prev.Phase = catalogv1alpha1.TranscodePhaseRunning
-	in.Record = &task.Record{RecordHeader: schema.RecordHeader{Seq: 42, State: records.StateClaimed}, Inputs: in.Record.Inputs} // the answer never landed
+	claimed := t0.Add(-time.Minute)
+	in.Record = &task.Record{RecordHeader: schema.RecordHeader{Seq: 42, State: records.StateClaimed, ClaimedAt: &claimed}, Inputs: in.Record.Inputs} // the answer never landed
 	require.NotEqual(t, in.File.Spec.Path, in.Record.Inputs.OutputPath, "the output has a name of its own")
 	in.SpecPathMissing, in.OutputExists, in.OutputSize = true, true, 2<<30
 	d := pass(in)
@@ -315,6 +316,22 @@ func TestFileMissingRecoversTheSwapFromTheRecord(t *testing.T) {
 	assert.Equal(t, metav1.NewTime(t0), *b.FinishedAt, "the probe of the output must be no older than the recovery")
 	assert.True(t, d.Again)
 	assert.Equal(t, []string{"SwapRecovered"}, reasons(d.Events))
+	assert.Equal(t, []HistoryEvent{{Action: events.ActionSucceeded, Seq: 42}}, d.History)
+	require.NotNil(t, d.Observe, "the answer is never incorporated after it, so the success counts here")
+	assert.True(t, d.Observe.Succeeded)
+
+	// The answer landed before the pass that found the source gone.
+	answered := in
+	answered.Prev = in.Prev.DeepCopy()
+	finished := t0
+	answered.Record = &task.Record{
+		RecordHeader: schema.RecordHeader{Seq: 42, State: records.StateAnswered, AnsweredAt: &finished}, Inputs: in.Record.Inputs,
+		Answer: &task.Answer{Outcome: task.OutcomeSucceeded, StartedAt: &claimed, FinishedAt: &finished},
+	}
+	d = pass(answered)
+	assert.Equal(t, catalogv1alpha1.TranscodePhaseSwapping, d.Block.Phase)
+	assert.Empty(t, d.Events, "incorporated, not recovered")
+	assert.NotNil(t, d.Observe)
 
 	noOutput := queuedIn(t)
 	noOutput.Prev.Phase = catalogv1alpha1.TranscodePhaseRunning

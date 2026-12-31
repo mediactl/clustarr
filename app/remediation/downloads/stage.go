@@ -272,6 +272,10 @@ func (s *Stage) result(ctx context.Context, ow owner, v lifecycle.View, plan lif
 		}
 	}
 	res.Effects = append(res.Effects, s.importEffects(ow, v, plan)...)
+	for _, d := range plan.Imports {
+		// The agent's end of the hop logs under the same trace.
+		logging.FromContext(ctx).InfoContext(ctx, "downloads: an import task is due", "subject", d.Subject, "seq", d.Seq)
+	}
 	now := v.Now
 	for _, p := range plan.Removals {
 		path := p

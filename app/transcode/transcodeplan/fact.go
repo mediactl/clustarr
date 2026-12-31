@@ -21,10 +21,13 @@ import (
 	"fmt"
 	"time"
 
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+
 	catalogv1alpha1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 	transcodev1alpha1 "github.com/mediactl/clustarr/api/transcode/v1alpha1"
 	"github.com/mediactl/clustarr/app/transcode/jobspec"
 	"github.com/mediactl/clustarr/app/transcode/task"
+	"github.com/mediactl/clustarr/pkg/events"
 	"github.com/mediactl/clustarr/pkg/records"
 )
 
@@ -90,9 +93,15 @@ func factAfterWithdrawal(in Inputs) bool {
 // fileMissingSwap reports §5.9's FileMissing row: spec.path is gone, the
 // record at the block's last dispatch names an output of its own, and that
 // file exists -- a swap whose answer never landed (a lost bucket, a fact
-// over a newer request).
+// over a newer request), or lands a moment after a pass that found the source
+// gone. A success the block still waits for is incorporated instead: it says
+// what the file on disk cannot.
 func fileMissingSwap(in Inputs) bool {
 	b, rec := in.Prev, in.Record
+	if b != nil && b.Dispatch.InFlight() && rec != nil && rec.Seq == b.Dispatch.Seq && task.RecordSpec.Fact(rec) &&
+		(b.Phase == catalogv1alpha1.TranscodePhaseQueued || b.Phase == catalogv1alpha1.TranscodePhaseRunning) {
+		return false
+	}
 	return b != nil && b.Dispatch != nil && in.SpecPathMissing && in.OutputExists && rec != nil && rec.Seq == b.Dispatch.Seq &&
 		rec.Inputs.OutputPath != "" && rec.Inputs.OutputPath != in.File.Spec.Path &&
 		b.Phase != catalogv1alpha1.TranscodePhaseSwapping && b.Phase != catalogv1alpha1.TranscodePhaseSucceeded
@@ -100,10 +109,16 @@ func fileMissingSwap(in Inputs) bool {
 
 // recoverSwap is the FileMissing row's block: Swapping with the record's
 // output and the stat's size; the swap's probe decides the takeover (its
-// CLUSTARR_PROFILE must be the dispatched tag).
+// CLUSTARR_PROFILE must be the dispatched tag). The answer is never
+// incorporated after it, so the success is counted and told here: a transcode
+// recovered this way was in no metric and no history (the e2e suite on kind,
+// 2026-12-31).
 func recoverSwap(in Inputs) Decision {
 	b := in.Prev.DeepCopy()
 	seq := b.Dispatch.Seq
+	if at := in.Record.ClaimedAt; b.StartedAt == nil && at != nil {
+		b.StartedAt = &metav1.Time{Time: *at}
+	}
 	b.Phase, b.Reason, b.Blocked, b.WorkerPod = catalogv1alpha1.TranscodePhaseSwapping, "", false, ""
 	b.Result = &catalogv1alpha1.TranscodeOutput{OutputPath: in.Record.Inputs.OutputPath, OutputSizeBytes: in.OutputSize}
 	finished, since := in.Now, in.Now
@@ -112,6 +127,8 @@ func recoverSwap(in Inputs) Decision {
 	b.Message = truncate(fmt.Sprintf("%s is gone and attempt %d's output %s exists: probing it", in.File.Spec.Path, seq, in.Record.Inputs.OutputPath), maxMessage)
 	return Decision{
 		Block: b, Again: true, Unpaced: true,
-		Events: []Event{{Type: "Normal", Reason: "SwapRecovered", Message: b.Message}},
+		History: []HistoryEvent{{Action: events.ActionSucceeded, Seq: seq}},
+		Observe: terminalOf(b, in.Draft),
+		Events:  []Event{{Type: "Normal", Reason: "SwapRecovered", Message: b.Message}},
 	}
 }
