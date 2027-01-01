@@ -174,7 +174,8 @@ func (s itemService) UploadArtwork(ctx context.Context, req *pb.UploadArtworkReq
 	if len(image) > MaxArtworkUpload {
 		return nil, status.Errorf(codes.InvalidArgument, "the image is larger than the %d MB an upload may be", MaxArtworkUpload>>20)
 	}
-	contentType, extension := http.DetectContentType(image), ""
+	contentType := http.DetectContentType(image)
+	var extension string
 	switch contentType {
 	case "image/jpeg":
 		extension = "jpg"

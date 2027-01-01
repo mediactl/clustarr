@@ -144,7 +144,7 @@ func TestTheImagesSheetSetsEachImage(t *testing.T) {
 	}
 	rec := postImages(t, srv, path+"/images", with(map[string]string{"url.logo": "https://img.example/logo.png", "drawLogo": "true"}),
 		map[string][]byte{"file.poster": pngOf(t, 20, 30), "file.fanart": nil})
-	require.Equal(t, path, rec.Header().Get("HX-Redirect"), rec.Body.String())
+	require.Equal(t, path, rec.Header().Get("Hx-Redirect"), rec.Body.String())
 	got := artworkOf(t, c)
 	require.Len(t, got, 2)
 	poster := got[catalogv1.ImageTypePoster]
@@ -170,7 +170,7 @@ func TestTheImagesSheetSetsEachImage(t *testing.T) {
 	// The switch turned off alone redraws the same poster.
 	kept := with(map[string]string{"was.poster": poster.URL, "drew": "true", "was.logo": "https://img.example/logo.png", "url.logo": "https://img.example/logo.png"})
 	rec = postImages(t, srv, path+"/images", kept, nil)
-	require.NotEmpty(t, rec.Header().Get("HX-Redirect"), rec.Body.String())
+	require.NotEmpty(t, rec.Header().Get("Hx-Redirect"), rec.Body.String())
 	assert.Equal(t, catalogv1.ArtworkOverride{Type: catalogv1.ImageTypePoster, URL: poster.URL}, artworkOf(t, c)[catalogv1.ImageTypePoster])
 	assert.Len(t, artworkOf(t, c), 2, "the logo was left alone")
 
@@ -178,7 +178,7 @@ func TestTheImagesSheetSetsEachImage(t *testing.T) {
 	webp, err := os.ReadFile("../test/data/artwork/fanart-8x4.webp")
 	require.NoError(t, err)
 	rec = postImages(t, srv, path+"/images", blank, map[string][]byte{"file.fanart": webp})
-	require.NotEmpty(t, rec.Header().Get("HX-Redirect"), rec.Body.String())
+	require.NotEmpty(t, rec.Header().Get("Hx-Redirect"), rec.Body.String())
 	key, ok = events.ParseArtworkUpload(artworkOf(t, c)[catalogv1.ImageTypeFanart].URL)
 	require.True(t, ok)
 	assert.Contains(t, []string{"image/jpeg", "image/png"}, fetchArt(srv, "/art/upload/"+strings.TrimSuffix(key, "/upload"), "").Header().Get("Content-Type"))
@@ -190,7 +190,7 @@ func TestTheImagesSheetSetsEachImage(t *testing.T) {
 		"url.fanart": "https://img.example/mine.jpg",
 		"yaml":       "328387:\n  url_background: https://img.example/set.jpg\n  url_square_art: https://img.example/square.jpg\n",
 	}), nil)
-	require.NotEmpty(t, rec.Header().Get("HX-Redirect"), rec.Body.String())
+	require.NotEmpty(t, rec.Header().Get("Hx-Redirect"), rec.Body.String())
 	assert.Equal(t, map[catalogv1.ImageType]catalogv1.ArtworkOverride{
 		catalogv1.ImageTypeFanart:    {Type: catalogv1.ImageTypeFanart, URL: "https://img.example/mine.jpg"},
 		catalogv1.ImageTypeSquareArt: {Type: catalogv1.ImageTypeSquareArt, URL: "https://img.example/square.jpg"},
@@ -213,7 +213,7 @@ func TestTheImagesSheetSetsEachImage(t *testing.T) {
 	} {
 		rec := postImages(t, srv, path+"/images", tc.fields, tc.files)
 		assert.Equal(t, http.StatusOK, rec.Code, name)
-		assert.Equal(t, "previous [data-sheet-error]", rec.Header().Get("HX-Retarget"), name)
+		assert.Equal(t, "previous [data-sheet-error]", rec.Header().Get("Hx-Retarget"), name)
 		assert.Contains(t, rec.Body.String(), tc.says, name)
 		assert.Equal(t, before, artworkOf(t, c), name)
 	}
@@ -242,7 +242,7 @@ func TestTheImagesSheetSetsSeasonsAndEpisodes(t *testing.T) {
 	rec = postImages(t, srv, path+"/images", map[string]string{
 		"return": path, "was.s1.poster": "", "url.s1.poster": "https://img.example/s1.jpg", "was.s1e1.screenshot": "", "was.s1e2.screenshot": "",
 	}, map[string][]byte{"file.s1e2.screenshot": pngOf(t, 16, 9)})
-	require.Equal(t, path, rec.Header().Get("HX-Redirect"), rec.Body.String())
+	require.Equal(t, path, rec.Header().Get("Hx-Redirect"), rec.Body.String())
 	var sr catalogv1.Series
 	require.NoError(t, c.Get(t.Context(), client.ObjectKey{Namespace: "default", Name: "andor"}, &sr))
 	require.Len(t, sr.Spec.SeasonArtwork, 2)

@@ -120,7 +120,7 @@ func Register(ctx context.Context, mgr ctrl.Manager, admin events.StreamAdmin, o
 		}))
 	}
 
-	rec := &controller.Reconciler{Client: mgr.GetClient(), Recorder: mgr.GetEventRecorder("autoscale"), Namespace: o.Namespace}
+	rec := &controller.Reconciler{Client: mgr.GetClient(), Reader: mgr.GetAPIReader(), Recorder: mgr.GetEventRecorder("autoscale"), Namespace: o.Namespace}
 	if err := rec.SetupWithManager(mgr); err != nil {
 		return fmt.Errorf("autoscale: set up the HPA reconciler: %w", err)
 	}

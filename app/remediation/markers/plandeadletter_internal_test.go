@@ -22,6 +22,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jonboulle/clockwork"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -63,7 +64,9 @@ func TestASegmentPlanTheStreamGaveUpOnIsHeld(t *testing.T) {
 		return in.PlanStored
 	}
 	newBus := func() *membus.Bus {
-		b := membus.New(nil)
+		// The bus keeps the test's time: on the wall clock the letter was past
+		// the dead letters' 720 h from 2026-12-29 on, and the test failed.
+		b := membus.New(clockwork.NewFakeClockAt(now.Time))
 		require.NoError(t, b.Ensure(ctx, events.Default().ForSingleNode()))
 		t.Cleanup(func() { _ = b.Close() })
 		return b

@@ -59,6 +59,9 @@ func AssertIndexes(mgr ctrl.Manager, ix []k8s.FieldIndex) error {
 		for i, fi := range ix {
 			list, _ := lists[i].DeepCopyObject().(client.ObjectList)
 			if err := c.List(ctx, list, client.MatchingFields{fi.Name: "startup-probe"}); err != nil {
+				if ctx.Err() != nil {
+					return nil // shutting down: the read was cut short, the index may be live
+				}
 				return fmt.Errorf(
 					"catalog agent: field index %q is not registered on this manager, so its readers would run "+
 						"degraded -- an unregistered index reads as empty: %w", fi.Name, err)

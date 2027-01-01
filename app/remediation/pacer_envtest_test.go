@@ -113,7 +113,7 @@ func TestAPacerPassIsAnOrdinaryPass(t *testing.T) {
 		err := store.DB().QueryRowContext(ctx, `SELECT audited_at, planners_version FROM library.progress WHERE kind = 'MediaFile' AND namespace = $1 AND name = $2`,
 			nn.Namespace, nn.Name).Scan(&audited, &version)
 		return err == nil && audited.Valid
-	}, 30*time.Second, 50*time.Millisecond, "the pacer never audited the key")
+	}, 90*time.Second, 50*time.Millisecond, "the pacer never audited the key") // past pacerStatsEvery: a start slower than the first tick is counted at the second
 	assert.Greater(t, counter(metrics.PacerPassesTotal.WithLabelValues("audit")), audits0, "the audit lane released it")
 	assert.Equal(t, remediation.PlannersVersionOf(remediation.KindMediaFile), version, "the pass stamped its kind's planners version")
 	assert.Equal(t, settled, e.Get(t, nn).ResourceVersion, "a key whose inputs did not change sends no write")

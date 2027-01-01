@@ -22,6 +22,8 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -71,8 +73,20 @@ func TestCheckFailsWhenTheShimDoesNotMatch(t *testing.T) {
 	}
 	ffmpeg9OrSkip(t)
 	cmd := exec.Command(os.Args[0], "-test.run=^TestCheckFailsWhenTheShimDoesNotMatch$", "-test.count=1")
-	empty := t.TempDir()
-	cmd.Env = append(os.Environ(), "SELFCHECK_CHILD=1", "FFGO_SHIM_DIR="+empty, "LD_LIBRARY_PATH="+empty)
+	// FFmpeg's libraries without the shim beside them: an empty directory
+	// alone finds the host's own FFmpeg, or on a host with none (CI) no
+	// FFmpeg, which is another failure.
+	noShim := t.TempDir()
+	if assets := os.Getenv("CLUSTARR_NATIVE_ASSETS"); assets != "" {
+		libs, err := filepath.Glob(filepath.Join(assets, "lib", "lib*.so*"))
+		require.NoError(t, err)
+		for _, lib := range libs {
+			if !strings.Contains(filepath.Base(lib), "shim") {
+				require.NoError(t, os.Symlink(lib, filepath.Join(noShim, filepath.Base(lib))))
+			}
+		}
+	}
+	cmd.Env = append(os.Environ(), "SELFCHECK_CHILD=1", "FFGO_SHIM_DIR="+noShim, "LD_LIBRARY_PATH="+noShim)
 	out, err := cmd.CombinedOutput()
 	require.Error(t, err, string(out))
 	assert.Contains(t, string(out), "shim")

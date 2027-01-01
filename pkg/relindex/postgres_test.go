@@ -21,7 +21,6 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
-	"net"
 	"os"
 	"strings"
 	"sync/atomic"
@@ -32,6 +31,7 @@ import (
 
 	"github.com/mediactl/clustarr/pkg/relindex"
 	"github.com/mediactl/clustarr/pkg/relindex/storetest"
+	"github.com/mediactl/clustarr/test/librarytest"
 )
 
 // pgAssetsEnv names the environment variable that points at a cache
@@ -40,19 +40,6 @@ import (
 // `make pg-assets` (or a one-off equivalent) populates it once, out of
 // band, exactly as `setup-envtest` populates KUBEBUILDER_ASSETS.
 const pgAssetsEnv = "CLUSTARR_PG_ASSETS"
-
-// freePort asks the OS for an unused TCP port by binding to :0 and reading
-// back what it chose, then releasing it immediately. There is a race
-// between the Close below and embedded-postgres binding the same port, but
-// it is the same race every embedded-postgres caller accepts and is not
-// meaningfully different from a fixed port picked by hand.
-func freePort(t *testing.T) uint32 {
-	t.Helper()
-	l, err := net.Listen("tcp", "127.0.0.1:0")
-	require.NoError(t, err)
-	defer func() { _ = l.Close() }()
-	return uint32(l.Addr().(*net.TCPAddr).Port)
-}
 
 // pgTestDBCounter names each subtest's throwaway database uniquely within
 // one embedded server (freshPostgresDatabase below).
@@ -108,13 +95,11 @@ func TestPostgresStoreContract(t *testing.T) {
 		t.Skipf("%s unset; run make pg-assets", pgAssetsEnv)
 	}
 
-	port := freePort(t)
-	pg := embeddedpostgres.NewDatabase(embeddedpostgres.DefaultConfig().
+	pg, port, err := librarytest.StartPostgres(embeddedpostgres.DefaultConfig().
 		CachePath(assets).
 		RuntimePath(t.TempDir()).
-		Port(port).
-		Database("relindex"))
-	require.NoError(t, pg.Start())
+		Database("relindex"), nil)
+	require.NoError(t, err)
 	t.Cleanup(func() {
 		require.NoError(t, pg.Stop())
 	})

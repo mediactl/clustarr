@@ -21,10 +21,8 @@ import (
 	"context"
 	"io"
 	"maps"
-	"net"
 	"net/http"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -138,18 +136,14 @@ func ensureTopology(t *testing.T, natsURL string) {
 }
 
 // prepareTorrentClient creates the DownloadClient "torrents" the torrent
-// engine serves as "torrents-0": an ephemeral port, no DHT (no egress here).
+// engine serves as "torrents-0": a free port, no DHT (no egress here).
 func prepareTorrentClient(t *testing.T, c client.Client) {
 	t.Helper()
-	_, portStr, err := net.SplitHostPort(starttest.FreeAddress(t))
-	require.NoError(t, err)
-	port, err := strconv.Atoi(portStr)
-	require.NoError(t, err)
 	require.NoError(t, c.Create(context.Background(), &downloadv1alpha1.DownloadClient{
 		ObjectMeta: metav1.ObjectMeta{Name: "torrents", Namespace: "default"},
 		Spec: downloadv1alpha1.DownloadClientSpec{
 			Protocol: commonv1alpha1.ProtocolTorrent,
-			Torrent:  &downloadv1alpha1.TorrentSpec{ListenPort: int32(port), EnableDHT: new(false)}, //nolint:gosec // an ephemeral port
+			Torrent:  &downloadv1alpha1.TorrentSpec{ListenPort: starttest.FreePeerPort(t), EnableDHT: new(false)},
 		},
 	}))
 }

@@ -604,7 +604,12 @@ func TestComicReconcilerRealController(t *testing.T) {
 			return c.Get(ctx, key, &got) == nil && got.Status.AddOptionsApplied &&
 				k8s.IsConditionTrue(got.Status.Conditions, catalogv1alpha1.ComicConditionIssuesSynced)
 		}, 5*time.Second, 20*time.Millisecond, "the first complete fan-out never recorded addOptionsApplied")
-		require.NotNil(t, got.Status.NextPullDate, "the issue in two weeks is the next pull")
+		// The pass that made the Issues may not read them back from its cache
+		// yet; the one their watch wakes does.
+		require.Eventually(t, func() bool {
+			return c.Get(ctx, key, &got) == nil && got.Status.NextPullDate != nil &&
+				got.Status.Phase == catalogv1alpha1.ContainerPhaseReady
+		}, 5*time.Second, 20*time.Millisecond, "the issue in two weeks is the next pull")
 		assert.True(t, got.Status.NextPullDate.Time.Equal(soon), "nextPullDate is the store date, not the cover date")
 		assert.Equal(t, catalogv1alpha1.ContainerPhaseReady, got.Status.Phase)
 

@@ -22,7 +22,6 @@ import (
 	"database/sql"
 	"fmt"
 	"io"
-	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -70,6 +69,12 @@ var shared struct {
 // test never waits on a notification the server coalesced.
 const PollInterval = 250 * time.Millisecond
 
+// controlPlane names the control plane cfg reaches: its address and its own
+// certificate authority. The address alone is not one: a port is given out
+// again once an envtest has stopped, and the next to get it was handed the
+// library of the one before, its rows and all (CI, 2027-01-01).
+func controlPlane(cfg *rest.Config) string { return cfg.Host + "\x00" + string(cfg.CAData) }
+
 // storeFor is the store of the control plane cfg names: an empty database
 // of its own, made at the first call for that control plane. A suite that
 // starts an envtest per test gets an empty library per test, as it gets an
@@ -87,8 +92,9 @@ func storeFor(cfg *rest.Config) (*library.Store, string, error) {
 	}
 	shared.mu.Lock()
 	defer shared.mu.Unlock()
-	if st, ok := shared.stores[cfg.Host]; ok {
-		return st, shared.dsns[cfg.Host], nil
+	plane := controlPlane(cfg)
+	if st, ok := shared.stores[plane]; ok {
+		return st, shared.dsns[plane], nil
 	}
 	name := fmt.Sprintf("library_%d", databases.Add(1))
 	admin, err := sql.Open("pgx", fmt.Sprintf("postgres://postgres:postgres@127.0.0.1:%d/postgres?sslmode=disable", shared.port))
@@ -113,7 +119,7 @@ func storeFor(cfg *rest.Config) (*library.Store, string, error) {
 	// one: idle connections go back promptly.
 	st.DB().SetMaxIdleConns(2)
 	st.DB().SetConnMaxIdleTime(5 * time.Second)
-	shared.stores[cfg.Host], shared.dsns[cfg.Host] = st, dsn
+	shared.stores[plane], shared.dsns[plane] = st, dsn
 	return st, dsn, nil
 }
 
@@ -194,24 +200,14 @@ func startShared(assets string) error {
 	if err != nil {
 		return err
 	}
-	l, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		return err
-	}
-	port := uint32(l.Addr().(*net.TCPAddr).Port)
-	if err := l.Close(); err != nil {
-		return err
-	}
-	pg := embeddedpostgres.NewDatabase(embeddedpostgres.DefaultConfig().
+	// A feed's listener and every pool hold connections, and a suite starts a
+	// store per control plane.
+	_, port, err := StartPostgres(embeddedpostgres.DefaultConfig().
 		CachePath(assets).
 		RuntimePath(runtime).
-		Port(port).
 		Logger(io.Discard).
-		// A feed's listener and every pool hold connections, and a suite
-		// starts a store per control plane.
-		StartParameters(map[string]string{"max_connections": "600"}).
-		Database("library"))
-	if err := pg.Start(); err != nil {
+		Database("library"), map[string]string{"max_connections": "600"})
+	if err != nil {
 		_ = os.RemoveAll(runtime)
 		return err
 	}

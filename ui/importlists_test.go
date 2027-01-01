@@ -140,10 +140,15 @@ func TestImportListsEventsStreamReflectsAChangeBetweenTicks(t *testing.T) {
 	require.NoError(t, c.Create(ctx, importList("default", "list-b", func(l *catalogv1.ImportList) {
 		l.Spec.Trakt, l.Spec.Plex, l.Spec.Enabled = nil, &catalogv1.PlexWatchlist{}, ptr.To(false)
 	})))
-	secondFrame := readSSEEvent(t, reader)
-	require.Contains(t, secondFrame, `data-list="default/list-b"`)
-	require.NotContains(t, secondFrame, `data-list="default/list-a"`,
-		"the second frame must reflect the change, not repeat the first frame's list")
+	// The delete and the create are two changes: a frame may show the one
+	// between them (no list at all). The frame that shows list-b must not
+	// show list-a.
+	var secondFrame string
+	for !strings.Contains(secondFrame, `data-list="default/list-b"`) {
+		secondFrame = readSSEEvent(t, reader)
+		require.NotContains(t, secondFrame, `data-list="default/list-a"`,
+			"a later frame must reflect the change, not repeat the first frame's list")
+	}
 }
 
 // TestAStreamSendsNothingWhenNothingChanged: a stream writes a frame only

@@ -246,9 +246,21 @@ func TestManagerLinksMetadataClientsOnlyToProbeThem(t *testing.T) {
 // The ui is a read-only view (R6, spec §4.5.2): no app/ code, no metadata
 // client (it asks the gateway over RPC), nothing that writes status or runs
 // a controller-runtime manager.
+//
+// Two archive readers it does link, for the packages that count a comic's
+// pages and take one out of its file (the OPDS catalogue's page streaming, ui/opds.go).
 func TestUILinksNoAppOrManagerCode(t *testing.T) {
 	g := depsGraph(t, mod+"cmd/ui", linuxStatic...)
-	g.Deny(t, slices.Concat(depsStorage, depsEngines,
+	archives := []string{"github.com/nwaples/rardecode", "github.com/bodgit/sevenzip"}
+	isArchive := func(p string) bool {
+		return slices.ContainsFunc(archives, func(a string) bool { return p == a || strings.HasPrefix(p, a+"/") })
+	}
+	g.OnlyImportedBy(t, isArchive, func(p string) bool {
+		return p == mod+"pkg/mediainfo/pages" || p == mod+"pkg/mediainfo/pagecount" || isArchive(p)
+	},
+		"the ui opens an archive only to serve a comic's pages")
+	engines := slices.DeleteFunc(slices.Clone(depsEngines), func(r depguard.Rule) bool { return slices.Contains(archives, r.Path) })
+	g.Deny(t, slices.Concat(depsStorage, engines,
 		depsRules("R6", mod+"app", mod+"pkg/metadata/clients",
 			"sigs.k8s.io/controller-runtime/pkg/builder", "sigs.k8s.io/controller-runtime/pkg/leaderelection",
 			"sigs.k8s.io/controller-runtime/pkg/webhook", "sigs.k8s.io/controller-runtime/pkg/cluster",

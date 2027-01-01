@@ -72,7 +72,7 @@ func startReconciler(t *testing.T, cfg *rest.Config, r *controller.Reconciler) {
 		Controller:             config.Controller{SkipNameValidation: new(true)},
 	})
 	require.NoError(t, err)
-	r.Client = mgr.GetClient()
+	r.Client, r.Reader = mgr.GetClient(), mgr.GetAPIReader()
 	require.NoError(t, r.SetupWithManager(mgr))
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})

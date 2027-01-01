@@ -212,8 +212,9 @@ func TestAWriterBetweenGatherAndApplyIsNotRolledBack(t *testing.T) {
 func TestC1ControlsNeverReachTheApply(t *testing.T) {
 	e := remediationtest.Start(t)
 	nn := e.File(t, "c1", "heat-abc", "/data/movies/heat.mkv")
+	fetched := metav1.NewTime(time.Now().Truncate(time.Second)) // one for both passes: v.Now moves between them
 	mk := remediationtest.MarkersFake(func(v *remediation.View, _ int, out *catalogv1alpha1.MediaFileStatus) (remediation.Result, error) {
-		out.Markers = &catalogv1alpha1.FileMarkers{Result: catalogv1alpha1.MarkersNotFound, FetchedAt: v.Now, Message: "no match for Heat\u0096 (1995)"}
+		out.Markers = &catalogv1alpha1.FileMarkers{Result: catalogv1alpha1.MarkersNotFound, FetchedAt: fetched, Message: "no match for Heat\u0096 (1995)"}
 		return remediation.Result{}, nil
 	})
 	r := e.Reconciler(t, remediation.Bind[int](remediationtest.NamingFake(naming("/data/movies/Heat\u0096 (1995).mkv"))), remediation.Bind[int](mk))

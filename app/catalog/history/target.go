@@ -190,10 +190,13 @@ var resolvers = map[string]resolver{
 	schema.TrailerLookTask{}.Schema():   resolveTrailerLookTask,
 	schema.TrailerForgetTask{}.Schema(): resolveTrailerForgetTask,
 	// A recommendation build, a person's turn with the model and the
-	// settling of their rows are one person's, and name no object.
-	schema.RecommendTask{}.Schema():       resolveRecommendTask,
-	schema.RecommendTurnTask{}.Schema():   resolveRecommendTask,
-	schema.RecommendSettleTask{}.Schema(): resolveRecommendTask,
+	// settling of their rows are one person's, a ratings dataset's fetch and
+	// a library's model are the server's: none names an object.
+	schema.RecommendTask{}.Schema():        resolveRecommendTask,
+	schema.RecommendTurnTask{}.Schema():    resolveRecommendTask,
+	schema.RecommendSettleTask{}.Schema():  resolveRecommendTask,
+	schema.RecommendRatingsTask{}.Schema(): resolveRecommendTask,
+	schema.RecommendTrainTask{}.Schema():   resolveRecommendTask,
 }
 
 // Resolve establishes the CR a domain event or dead-lettered envelope

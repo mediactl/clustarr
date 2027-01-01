@@ -806,8 +806,7 @@ func TestClientUnpacksAZipRelease(t *testing.T) {
 
 	require.NoFileExists(t, filepath.Join(dataDir, "default", "Packed", "packed.zip"),
 		"the archive itself must not be published")
-	require.NoDirExists(t, filepath.Join(scratch, "default", id, "content"),
-		"the scratch copy of an extracted archive must be released")
+	scratchReleased(t, filepath.Join(scratch, "default", id, "content"))
 }
 
 func TestClientStartsPausedAndResumes(t *testing.T) {

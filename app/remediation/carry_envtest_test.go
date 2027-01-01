@@ -117,9 +117,20 @@ func newCarryRig(t *testing.T, ns, path string) *carryRig {
 	return g
 }
 
-// move is what a relocation's rewrite, or a rename, does: spec.path alone.
+// move is what a relocation's rewrite, or a rename, does: spec.path alone,
+// of a file at rest: its labels are written and the loop's reader has them.
+// (A label apply after the move is another case: server-side apply keeps the
+// path the move's patch set, where the ownership table, which knows no
+// operations, would let it go with catalog's share.)
 func (g *carryRig) move(t *testing.T, to string) {
 	t.Helper()
+	require.Eventually(t, func() bool {
+		g.e.Pass(t, g.r, g.nn)
+		stored := g.e.Get(t, g.nn)
+		var seen catalogv1alpha1.MediaFile
+		return stored.Labels[catalogv1alpha1.LabelKind] != "" && g.e.Client().Get(context.Background(), g.nn, &seen) == nil &&
+			seen.ResourceVersion == stored.ResourceVersion
+	}, 10*time.Second, 20*time.Millisecond, "setup: the file never came to rest")
 	mf := g.e.Get(t, g.nn)
 	mf.Spec.Path = to
 	require.NoError(t, g.e.As(k8s.ManagerCatalog.String()).Update(context.Background(), mf))

@@ -271,13 +271,40 @@ func TestAutoscaleAddsAnEngineForWaitersAndDrainsTheLastWhenIdle(t *testing.T) {
 	e.reconcile("nzb")
 	require.Equal(t, int32(2), e.statefulSetReplicas("nzb"), "not before the grace")
 
+	// The pass that removes the engine, and one after it that still reads the
+	// status of before the removal: it decides the removal again, it does not
+	// bring the engine back.
+	before := e.get("nzb")
+	require.NotNil(t, before.Status.Engine, "setup")
+	require.Equal(t, int32(1), ptr.Deref(before.Status.Engine.Draining, -1), "setup")
 	e.advance(2 * time.Minute)
 	e.record(dc, 0, nil)
 	e.record(dc, 1, nil)
+	fresh := e.r.Client
+	e.r.Client = behind{Client: fresh, dc: before}
+	e.reconcile("nzb")
+	require.Equal(t, int32(1), e.statefulSetReplicas("nzb"))
+	e.reconcile("nzb")
+	require.Equal(t, int32(1), e.statefulSetReplicas("nzb"), "a stale status brought the removed engine back")
+	e.r.Client = fresh
 	e.waitStatus("nzb", func(c *downloadv1alpha1.DownloadClient) bool {
 		return c.Status.Engine != nil && ptr.Deref(c.Status.Engine.DesiredReplicas, 0) == 1 && c.Status.Engine.Draining == nil
 	})
 	require.Equal(t, int32(1), e.statefulSetReplicas("nzb"))
+}
+
+// behind is a client whose cache still holds dc.
+type behind struct {
+	client.Client
+	dc *downloadv1alpha1.DownloadClient
+}
+
+func (b behind) Get(ctx context.Context, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
+	if out, ok := obj.(*downloadv1alpha1.DownloadClient); ok && key == client.ObjectKeyFromObject(b.dc) {
+		b.dc.DeepCopyInto(out)
+		return nil
+	}
+	return b.Client.Get(ctx, key, obj, opts...)
 }
 
 // The API's own rules for a fleet: a usenet client may have several

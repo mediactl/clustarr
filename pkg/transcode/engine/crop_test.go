@@ -139,6 +139,11 @@ func TestACropKeepsThePixelAspectAndCutsTheSidesForFullscreen(t *testing.T) {
 // and passes the verification that holds the output to it. Skipped where
 // no QSV device opens.
 func TestTheIntelEncodeCropsInItsVideoProcessor(t *testing.T) {
+	// Asked first: with no libva on the host, FFmpeg's stub aborts the
+	// process when a QSV device is opened (a CI runner).
+	if selfcheck.IntelRenderNode() == "" {
+		t.Skip("no Intel render node")
+	}
 	src := clip(t, "43.mkv", "640x480", "", [2]int{}, 2*time.Second)
 	dev, err := ffgo.NewHWDevice(ffgo.HWDeviceTypeQSV, "")
 	if err != nil {

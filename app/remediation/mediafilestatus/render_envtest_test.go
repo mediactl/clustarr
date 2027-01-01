@@ -39,8 +39,10 @@ import (
 
 // TestAC1ControlCharacterNeverBlocksTheStatusApply is
 // TestRenderClampsEveryBoundedString's envtest half: a status carrying
-// U+0096 in a probe title and three block messages is refused whole (the
-// falsification leg), and the same status through Render applies.
+// U+0096 in a probe title and three block messages goes through Render with
+// none left, and applies. PatchStatus replaces one too since 2026-12-30
+// (pkg/k8s TestCleanApplyReplacesWhatTheApiserverRefuses), so the apply alone
+// proves nothing about Render.
 func TestAC1ControlCharacterNeverBlocksTheStatusApply(t *testing.T) {
 	if os.Getenv("KUBEBUILDER_ASSETS") == "" {
 		t.Skip("KUBEBUILDER_ASSETS is unset; run via `make test`")
@@ -76,12 +78,11 @@ func TestAC1ControlCharacterNeverBlocksTheStatusApply(t *testing.T) {
 		_, err = k8s.PatchStatus(ctx, c, k8s.ManagerCatalog, catalogac.MediaFile("c1", "default").WithStatus(&ac))
 		return err
 	}
-	err = apply(*draft)
-	require.Error(t, err, "the falsification leg: a raw U+0096 must be refused, or this test proves nothing")
-	t.Logf("raw apply refused: %v", err)
-
 	rendered, dropped := mediafilestatus.Render(nil, draft)
 	assert.Empty(t, dropped)
+	raw, err := json.Marshal(rendered)
+	require.NoError(t, err)
+	require.NotContains(t, string(raw), "\u0096", "Render leaves no C1 character, whatever PatchStatus would replace after it")
 	require.NoError(t, apply(rendered), "the rendered status applies")
 	var got catalogv1alpha1.MediaFile
 	require.NoError(t, c.Get(ctx, client.ObjectKeyFromObject(mf), &got))

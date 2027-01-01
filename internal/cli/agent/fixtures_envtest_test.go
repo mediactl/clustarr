@@ -19,9 +19,7 @@ package agent
 
 import (
 	"context"
-	"net"
 	"path/filepath"
-	"strconv"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -48,7 +46,7 @@ const (
 )
 
 // createEngineClients creates the DownloadClients the three engine domains
-// serve: a torrent client on an ephemeral port with no DHT (no egress here),
+// serve: a torrent client on a free port with no DHT (no egress here),
 // a usenet client whose one provider is never dialled (the provider pool
 // is built lazily, and nothing adds a job), and a direct client, which
 // fetches nothing until a download is added.
@@ -57,16 +55,12 @@ func createEngineClients(t *testing.T, cfg *rest.Config) {
 	ctx := context.Background()
 	c, err := librarytest.NewClient(cfg, client.Options{Scheme: k8s.MustNewScheme()})
 	require.NoError(t, err)
-	_, portStr, err := net.SplitHostPort(starttest.FreeAddress(t))
-	require.NoError(t, err)
-	port, err := strconv.Atoi(portStr)
-	require.NoError(t, err)
 	require.NoError(t, c.Create(ctx, &downloadv1alpha1.DownloadClient{
 		ObjectMeta: metav1.ObjectMeta{Name: torrentClient, Namespace: "default"},
 		Spec: downloadv1alpha1.DownloadClientSpec{
 			Protocol: commonv1alpha1.ProtocolTorrent,
 			Torrent: &downloadv1alpha1.TorrentSpec{
-				ListenPort: int32(port), //nolint:gosec // an ephemeral port
+				ListenPort: starttest.FreePeerPort(t),
 				EnableDHT:  new(false),
 			},
 		},

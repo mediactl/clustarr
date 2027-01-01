@@ -96,7 +96,9 @@ func TestARedeliveredAdvisoryWaitsForItsPassThroughTheConsumer(t *testing.T) {
 	assert.Equal(t, 1, p, "the redelivered advisory was acked though no pass had rendered it")
 
 	book.Passed("Movie", "media", "heat", time.Now())
-	require.Eventually(t, func() bool { p, _ := held(); return p == 0 }, 10*time.Second, 50*time.Millisecond,
+	// A pass that comes while the advisory waits out settleRetry acks it when
+	// it comes again.
+	require.Eventually(t, func() bool { p, _ := held(); return p == 0 }, settleRetry+20*time.Second, 50*time.Millisecond,
 		"the advisory was not acked after its pass")
 	info, err := advisories.Info(ctx)
 	require.NoError(t, err)

@@ -20,6 +20,7 @@ package remediation_test
 import (
 	"context"
 	"errors"
+	"strconv"
 	"testing"
 	"time"
 
@@ -132,6 +133,18 @@ func TestASecondStartReckonsFromWhatTheFirstRecorded(t *testing.T) {
 		}, 60*time.Second, 100*time.Millisecond, "the settled start never wrote the kind's cursor above %d", above)
 		return floor
 	}
+	// stands is the kind's cursor once it covers each file's last write: a
+	// manager stopped before it has dealt with its own pass's write leaves
+	// that file to the next start, rightly, and here it must leave none.
+	stands := func(p *readwrite.Progress, files ...types.NamespacedName) int64 {
+		var last int64
+		for _, nn := range files {
+			v, err := strconv.ParseInt(e.Get(t, nn).ResourceVersion, 10, 64)
+			require.NoError(t, err)
+			last = max(last, v)
+		}
+		return settled(p, last-1)
+	}
 	gauge := func(set string) float64 {
 		var m dto.Metric
 		require.NoError(t, metrics.StartShadowKeys.WithLabelValues(set).Write(&m))
@@ -154,7 +167,7 @@ func TestASecondStartReckonsFromWhatTheFirstRecorded(t *testing.T) {
 	for _, nn := range []types.NamespacedName{changed, gone, quiet} {
 		require.Eventually(t, func() bool { return e.Get(t, nn).Status.ProbeHash == "h1" }, 30*time.Second, 20*time.Millisecond, "the first manager never passed %s", nn.Name)
 	}
-	floor := settled(p1, 0)
+	floor := stands(p1, changed, gone, quiet)
 	made, armed, _ := first.Reckoned()
 	assert.True(t, made)
 	assert.False(t, armed, "a start with no stored cursor was compared")
@@ -190,6 +203,7 @@ func TestASecondStartReckonsFromWhatTheFirstRecorded(t *testing.T) {
 	// Every key the reckoning held a floor for has had its pass: a hold
 	// left standing would pin its kind's floor for the life of the process.
 	assert.Zero(t, second.Held(), "a key still holds a floor after the start settled")
+	stands(p2, changed, quiet, created)
 	stopSecond()
 
 	// A third start, with nothing changed while no manager ran: its

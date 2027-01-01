@@ -22,6 +22,7 @@ import (
 	"context"
 	"crypto/md5" //nolint:gosec // the manifest's checksum
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -268,8 +269,51 @@ func TestEverySourceWithoutTheFileIsPayloadUnavailable(t *testing.T) {
 	entries, err := os.ReadDir(filepath.Join(cfg.ScratchDir, "entry-3"))
 	require.NoError(t, err)
 	for _, e := range entries {
-		assert.NotContains(t, e.Name(), ".part", "a failed transfer keeps no part")
+		// Not any ".part": the state document's own write, state.json.partial,
+		// may still be under way.
+		assert.NotEqual(t, ".part", filepath.Ext(e.Name()), "a failed transfer keeps no part")
 	}
+}
+
+// A transfer's fetch and its callers change its state at once: no write
+// fails for another's, and the document on disk is the last state.
+func TestConcurrentChangesAllPersist(t *testing.T) {
+	release := make(chan struct{})
+	slow := serve(t, func(http.ResponseWriter, *http.Request) { <-release })
+	t.Cleanup(func() { close(release) })
+	c, cfg := newClient(t, nil)
+	id, err := c.Add(context.Background(), download.AddRequest{
+		Name: "entry-busy", Category: "book",
+		Payload: payload(t, manifest.Manifest{
+			Name: "book.epub", SizeBytes: 1, MD5: sum([]byte("x")),
+			Sources: []manifest.Source{{URL: slow.URL + "/a"}},
+		}),
+	})
+	require.NoError(t, err)
+	// The calls hold the client's lock; the fetch's own changes do not.
+	c.mu.Lock()
+	j := c.jobs[id]
+	c.mu.Unlock()
+	var wg sync.WaitGroup
+	for n := range 8 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for i := range 20 {
+				assert.NoError(t, j.update(func(st *state) { st.Journal = fmt.Appendf(nil, `{"n":%d,"i":%d}`, n, i) }))
+			}
+		}()
+	}
+	wg.Wait()
+	want, err := c.Journal(context.Background(), id)
+	require.NoError(t, err)
+	b, err := os.ReadFile(filepath.Join(cfg.ScratchDir, id, "state.json"))
+	require.NoError(t, err)
+	var got struct {
+		Journal json.RawMessage `json:"journal"`
+	}
+	require.NoError(t, json.Unmarshal(b, &got))
+	assert.JSONEq(t, string(want), string(got.Journal), "the document is not the last state")
 }
 
 // A source's page names the address the file is fetched from, so a mirror

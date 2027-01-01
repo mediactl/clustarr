@@ -64,7 +64,11 @@ fi
 dir=${1:?usage: hack/native-assets.sh DIR | --print-pins}
 mkdir -p "$(dirname "${dir}")"
 dir="$(cd "$(dirname "${dir}")" && pwd)/$(basename "${dir}")"
+# `go list -m` names no directory for a module that is not in the cache yet, as
+# on a fresh CI runner, so it is downloaded first.
+(cd "${repo}" && go mod download github.com/obinnaokechukwu/ffgo)
 ffgo_dir=$(cd "${repo}" && go list -m -f '{{.Dir}}' github.com/obinnaokechukwu/ffgo)
+[[ -f "${ffgo_dir}/shim/ffshim.c" ]] || { echo "native-assets: the ffgo module has no shim/ffshim.c (directory '${ffgo_dir}')" >&2; exit 1; }
 stamp=$(
   for k in "${pins[@]}"; do printf '%s=%s\n' "${k}" "${!k}"; done
   sha256sum < "${PAR2GO_SUMS}"

@@ -49,7 +49,9 @@ import (
 // autoscale.clustarr.io/domain in Namespace, under clustarr-autoscale. It
 // is leader-only, as every controller is.
 type Reconciler struct {
-	Client   client.Client
+	Client client.Client
+	// Reader reads past the cache: the manager's API reader.
+	Reader   client.Reader
 	Recorder k8sevents.EventRecorder
 	// Namespace is the manager's own: the External Metrics API serves only
 	// it, so an HPA anywhere else could never read its metric.
@@ -110,7 +112,14 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 		if !apierrors.IsNotFound(err) {
 			return ctrl.Result{}, err
 		}
-		found = false
+		// The cache may not have seen an HPA made a moment ago, and the apply
+		// below is forced: someone else's would be taken over for good.
+		switch err := r.Reader.Get(ctx, req.NamespacedName, &existing); {
+		case apierrors.IsNotFound(err):
+			found = false
+		case err != nil:
+			return ctrl.Result{}, err
+		}
 	}
 	if found && !controlledBy(&existing, &dep) {
 		r.warn(&dep, ReasonAutoscaleConflict, "HorizontalPodAutoscaler %s exists and is not this Deployment's; the manager leaves it alone", existing.Name)

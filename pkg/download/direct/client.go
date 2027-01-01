@@ -214,6 +214,11 @@ type job struct {
 	done    chan struct{}
 	removed bool
 
+	// persistMu keeps two writes of the state document from overlapping:
+	// they share its one temporary name, and the later state must land last.
+	// It is taken before mu.
+	persistMu sync.Mutex
+
 	mu           sync.Mutex
 	st           state
 	stage        commonv1alpha1.DownloadStage
@@ -693,6 +698,8 @@ func (j *job) update(change func(*state)) error {
 
 // persist writes the state document.
 func (j *job) persist() error {
+	j.persistMu.Lock()
+	defer j.persistMu.Unlock()
 	j.mu.Lock()
 	b, err := json.Marshal(j.st)
 	j.mu.Unlock()

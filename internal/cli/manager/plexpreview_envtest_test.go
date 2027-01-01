@@ -124,7 +124,7 @@ func newPreviewRig(t *testing.T) *previewRig {
 		if i == 0 {
 			// An Episode recording the Movie's Plex id: the poster asks how
 			// many things record it, and reads the Episodes by the id.
-			_, err = k8s.PatchStatus(ctx, c, k8s.ManagerCatalog, catalogac.Episode(n, previewNS).WithStatus(catalogac.EpisodeStatus().WithPlexID(sharedPlexID)))
+			_, err = k8s.PatchStatus(ctx, c, k8s.ManagerCatalogSeries, catalogac.Episode(n, previewNS).WithStatus(catalogac.EpisodeStatus().WithPlexID(sharedPlexID)))
 			require.NoError(t, err)
 		}
 		files[n] = &catalogv1.MediaFile{

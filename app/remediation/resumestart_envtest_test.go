@@ -475,7 +475,10 @@ func TestADueLostBeforeItsFlushIsPassedAgain(t *testing.T) {
 	second, _ := r.run(remediation.StartResume)
 	require.Eventually(t, func() bool { return r.passes(nn.Name) > before }, 30*time.Second, 20*time.Millisecond,
 		"the resumed start never passed the key whose due was lost")
-	assert.Greater(t, passesOf(t, string(remediation.KindMediaFile))[remediation.TriggerDue], dues, "the pass was not the due loader's")
+	// Counted as the pass ends; the rig's own count is made inside it.
+	assert.Eventually(t, func() bool {
+		return passesOf(t, string(remediation.KindMediaFile))[remediation.TriggerDue] > dues
+	}, 30*time.Second, 20*time.Millisecond, "the pass was not the due loader's")
 	_, _, plan := second.Reckoned()
 	assert.NotContains(t, plan, remediation.Key{Kind: remediation.KindMediaFile, Namespace: ns, Name: nn.Name},
 		"the start's plan named the key: the loader proved nothing")
@@ -685,7 +688,10 @@ func TestALostCursorCatchesUpWithoutAWholePass(t *testing.T) {
 	assert.Contains(t, plan, key(changed), "the change behind the trim was not caught up")
 	assert.Contains(t, plan, key(gone), "the delete behind the trim was not found by the anti-join")
 	assert.NotContains(t, plan, key(quiet))
-	assert.Greater(t, counted(t, metrics.LibraryFeedCatchups, map[string]string{"kind": "MediaFile"}), catchups, "the catch-up was not counted")
+	// Counted by the feed's own follower, which the reckoning does not wait for.
+	assert.Eventually(t, func() bool {
+		return counted(t, metrics.LibraryFeedCatchups, map[string]string{"kind": "MediaFile"}) > catchups
+	}, 30*time.Second, 20*time.Millisecond, "the catch-up was not counted")
 	assert.Equal(t, fallbacks, counted(t, metrics.StartFallbackTotal, nil), "the lost cursor fell back to a whole pass")
 	time.Sleep(3 * time.Second)
 	assert.Equal(t, quietBefore, r.passes(quiet.Name), "the quiet file was passed: a whole pass of the kind")

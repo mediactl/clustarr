@@ -418,9 +418,10 @@ func (r *Reconciler) fleet(ctx context.Context, dc *downloadv1alpha1.DownloadCli
 		fs.due = max(drainIdle-idleFor, time.Second)
 	}
 	if fs.replicas != current {
-		r.mu.Lock()
-		delete(r.drainIdleSince, key)
-		r.mu.Unlock()
+		// The idle clock stands until a pass reads the new count: one that
+		// still reads the old status (the cache behind this pass's write)
+		// decides the same again, where a clock begun anew would bring the
+		// engine back for another drain.
 		logging.FromContext(ctx).Info("downloadclient: usenet engine count changes",
 			"from", current, "to", fs.replicas, "waiting", fs.waiting)
 	}

@@ -268,6 +268,7 @@ func TestReconcileReadoptsRatherThanWalkingAMillionMissedTicks(t *testing.T) {
 
 	r := &rootfolderschedule.Reconciler{Client: c, Recorder: events.NewFakeRecorder(10), Clock: time.Now}
 
+	began := time.Now()
 	done := make(chan error, 1)
 	go func() { done <- errOf(r.Reconcile(ctx, request(ns))) }()
 	select {
@@ -283,7 +284,8 @@ func TestReconcileReadoptsRatherThanWalkingAMillionMissedTicks(t *testing.T) {
 	require.NoError(t, c.Get(ctx, request(ns).NamespacedName, &after))
 	stamped, err := time.Parse(time.RFC3339, after.Annotations[rootfolderschedule.AnnotationLastTick])
 	require.NoError(t, err)
-	assert.WithinDuration(t, time.Now(), stamped, time.Minute,
+	// The stamp is a whole minute, the last one as the pass read the clock.
+	assert.WithinRange(t, stamped, began.Add(-time.Minute), time.Now(),
 		"the schedule is re-anchored to now rather than to year 1")
 }
 

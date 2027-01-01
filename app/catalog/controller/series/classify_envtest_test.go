@@ -240,6 +240,9 @@ func TestAnAnimeIsRoutedToTheAnimeRoot(t *testing.T) {
 	// A folder that is there but is no anime root holds it too.
 	wrong := testRootFolder(ns, "anime", "/data/media/anime")
 	require.NoError(t, c.Create(ctx, wrong))
+	require.Eventually(t, func() bool {
+		return c.Get(ctx, client.ObjectKeyFromObject(wrong), &catalogv1alpha1.RootFolder{}) == nil
+	}, 5*time.Second, 10*time.Millisecond, "setup: the cache never saw the folder")
 	for range 2 {
 		_, _ = r.ReconcileItem(ctx, frieren)
 	}

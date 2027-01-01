@@ -1496,8 +1496,11 @@ func TestTheGuideIndexIsStoredWithTheGuide(t *testing.T) {
 			return false
 		}
 		defer func() { _ = rc.Close() }()
-		return livetvstore.Decode(rc, &ix) == nil
-	}, 5*time.Second, 10*time.Millisecond)
+		// The render of the playlist alone, before the guide arrived, stores
+		// an index too: one with no programmes.
+		ix = livetvstore.GuideIndex{}
+		return livetvstore.Decode(rc, &ix) == nil && len(ix.Programmes) > 0
+	}, 5*time.Second, 10*time.Millisecond, "no stored index carries the guide's programmes")
 	var numbers []string
 	logos := map[string]string{}
 	for _, c := range ix.Channels {
@@ -1529,8 +1532,11 @@ func TestTheStoredGuideCarriesTheLogosPlexIsGiven(t *testing.T) {
 	store := newStore(t)
 	h := start(t, store, cfg)
 	h.fetched(t)
+	want := `<channel id="1001"><display-name>BBC One</display-name><display-name>1001 BBC One</display-name><icon src="` + p.srv.URL + `/picons/news.png">`
 	var whole []byte
-	require.Eventually(t, func() bool {
+	// The render of the playlist alone, before the guide arrived, stores a
+	// guide too, with the playlist's logo: the one with both follows it.
+	if !assert.Eventually(t, func() bool {
 		_, rc, err := store.Get(context.Background(), livetvstore.GuideObject(key))
 		if err != nil {
 			return false
@@ -1541,9 +1547,10 @@ func TestTheStoredGuideCarriesTheLogosPlexIsGiven(t *testing.T) {
 			return false
 		}
 		whole, err = io.ReadAll(zr)
-		return err == nil
-	}, 5*time.Second, 10*time.Millisecond)
-	assert.Contains(t, string(whole), `<channel id="1001"><display-name>BBC One</display-name><display-name>1001 BBC One</display-name><icon src="`+p.srv.URL+`/picons/news.png">`)
+		return err == nil && strings.Contains(string(whole), want)
+	}, 5*time.Second, 10*time.Millisecond) {
+		t.Fatalf("the stored guide never carries %s, last:\n%s", want, whole)
+	}
 }
 
 // logoServer serves a dark wordmark on transparency at /dark.png, a red one
@@ -1716,6 +1723,20 @@ func TestTheProvidersStandInLogoIsNone(t *testing.T) {
 		require.Eventually(t, func() bool { return !strings.Contains(h.guides(t), logos.URL) }, 5*time.Second, 10*time.Millisecond)
 		_, m3uBody := h.get(t, "x", device(deviceB, "playlist.m3u"))
 		assert.NotContains(t, m3uBody, logos.URL)
+		// The guides are in the store before the render that built them says so:
+		// the restart comes once that render's record is stored, its last write.
+		require.Eventually(t, func() bool {
+			_, rc, err := store.Get(t.Context(), tuner.RenderObject(key))
+			if err != nil {
+				return false
+			}
+			defer func() { _ = rc.Close() }()
+			var rec struct {
+				Inputs           string   `json:"inputs"`
+				PlaceholderLogos []string `json:"placeholderLogos"`
+			}
+			return livetvstore.Decode(rc, &rec) == nil && rec.Inputs != "" && len(rec.PlaceholderLogos) == 8
+		}, 5*time.Second, 10*time.Millisecond, "the render without the stand-in is never recorded")
 		s, _ := h.tn.Snapshot(key)
 
 		h2 := start(t, store, cfg)

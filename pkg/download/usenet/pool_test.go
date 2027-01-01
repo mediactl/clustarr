@@ -425,7 +425,9 @@ func TestExistsChecksAWholeReleaseOnASlowServer(t *testing.T) {
 		ids[i] = fmt.Sprintf("p%d@clustarr.test", i)
 		slow.addArticle(ids[i], "movie.mkv", 300, 0, 1, 1, partPayload(byte(i), 300))
 	}
-	p, err := NewPool([]Provider{slow.provider("slow", 2, 1)}, 4, testConnectTimeout, 200*time.Millisecond, defaultMaxArticleBytes)
+	// The whole release is a second of STATs, past the deadline; a chunk is
+	// well within it, on a busy machine too.
+	p, err := NewPool([]Provider{slow.provider("slow", 2, 1)}, 4, testConnectTimeout, 600*time.Millisecond, defaultMaxArticleBytes)
 	require.NoError(t, err)
 	t.Cleanup(p.Close)
 
@@ -441,7 +443,7 @@ func TestExistsChecksAWholeReleaseOnASlowServer(t *testing.T) {
 	for _, id := range ids {
 		wide.addArticle(id, "movie.mkv", 300, 0, 1, 1, partPayload(1, 300))
 	}
-	wp, err := NewPool([]Provider{wide.provider("wide", 4, 1)}, 4, testConnectTimeout, 200*time.Millisecond, defaultMaxArticleBytes)
+	wp, err := NewPool([]Provider{wide.provider("wide", 4, 1)}, 4, testConnectTimeout, 600*time.Millisecond, defaultMaxArticleBytes)
 	require.NoError(t, err)
 	t.Cleanup(wp.Close)
 	missing, err = wp.ExistsOn(context.Background(), ids, []string{"wide"}, 4)

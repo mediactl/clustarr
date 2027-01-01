@@ -68,7 +68,14 @@ func testConsumerState(t *testing.T, newBus func() events.Bus) {
 	for i := range published {
 		publishFetch(ctx, t, bus, fmt.Sprintf("state-%d", i))
 	}
-	if st := consumerState(ctx, t, sa, sub); st.Pending != published || st.AckPending != 0 || st.MaxAckPending != 2 {
+	// A publish is acknowledged once stored; the durable counts it a moment
+	// later.
+	st := consumerState(ctx, t, sa, sub)
+	for end := time.Now().Add(10 * time.Second); st.Pending < published && time.Now().Before(end); {
+		time.Sleep(10 * time.Millisecond)
+		st = consumerState(ctx, t, sa, sub)
+	}
+	if st.Pending != published || st.AckPending != 0 || st.MaxAckPending != 2 {
 		t.Fatalf("before any Subscribe: %+v, want Pending %d, AckPending 0, MaxAckPending 2", st, published)
 	}
 	if st := consumerState(ctx, t, sa, sub); st.ObservedAt.IsZero() {

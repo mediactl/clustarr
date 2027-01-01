@@ -53,17 +53,20 @@ var budgetKinds = []struct {
 // the architect): each row is a ceiling the kind may not grow past, and a
 // kind brought under the budget loses its row. The sizes are the filler's at
 // unboundedString; the largest fields of each are named in the failure.
+// Album, Series and Movie were raised on 2026-12-31 to what the schemas had
+// come to while CI ran no test: a tenth artwork type and its upload address,
+// direct downloads (ADR-0031) and the MediUX image sets.
 var overBudget = map[string]struct{ status, object int }{
 	// conditions (metav1.Condition's message is 32 KiB) and mediaInfo.
 	"MediaFile": {679735, 1033136},
 	// conditions, audio, pendingGrab.
 	"Episode": {481870, MediaFileObjectBudgetBytes},
 	// metadata, downloads, conditions.
-	"Album": {1286573, 1571841},
+	"Album": {1460251, 1747758},
 	// imageSet, downloads, pendingGrabs.
-	"Series": {4939578, 7402270},
+	"Series": {5132798, 7599878},
 	// imageSet, conditions, downloads.
-	"Movie": {3220526, 3525620},
+	"Movie": {3422402, 3731968},
 }
 
 // TestMediaFileAtEveryCapFitsTheBudget fills every list of each kind's

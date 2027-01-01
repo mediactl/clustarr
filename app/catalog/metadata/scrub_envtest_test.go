@@ -34,6 +34,7 @@ import (
 
 	catalogv1alpha1 "github.com/mediactl/clustarr/api/catalog/v1alpha1"
 	commonv1 "github.com/mediactl/clustarr/api/common/v1alpha1"
+	"github.com/mediactl/clustarr/app/catalog/controller/itempass"
 	"github.com/mediactl/clustarr/app/catalog/controller/itemstatus"
 	"github.com/mediactl/clustarr/app/catalog/metadata"
 	"github.com/mediactl/clustarr/app/catalog/metadataset"
@@ -42,6 +43,20 @@ import (
 	pkgmetadata "github.com/mediactl/clustarr/pkg/metadata"
 	"github.com/mediactl/clustarr/pkg/metadata/clients/tmdb"
 )
+
+// requireScrubbed holds the set the manager builds free of the C1 characters
+// YAML refuses (U+0085 is read). PatchStatus replaces them too since
+// 2026-12-30 (pkg/k8s TestCleanApplyReplacesWhatTheApiserverRefuses), so an
+// apply that lands says nothing of the set; the raw legs below hold that one
+// lands all the same.
+func requireScrubbed(t *testing.T, set itempass.Set) {
+	t.Helper()
+	raw, err := json.Marshal(set.Fields)
+	require.NoError(t, err)
+	for _, r := range string(raw) {
+		require.Falsef(t, r >= 0x80 && r <= 0x9F && r != 0x85, "the set still carries U+%04X", r)
+	}
+}
 
 // c1 is U+0086, a C1 control character YAML refuses ("control characters
 // are not allowed") and encoding/json leaves raw.
@@ -60,7 +75,7 @@ func taskMessage(t *testing.T, kind commonv1.MediaKind, ns, name string) testMes
 // TestAProvidersC1RuneInAMovieIsScrubbedBeforeTheApply: a TMDB answer whose
 // title and overview carry U+0086 lands, through the gateway's real record
 // and the manager's real set, as U+FFFD on a CRD kind (the apiserver
-// refuses the raw rune) -- and without the scrub the apply fails.
+// refuses the raw rune), and the set itself is clean.
 func TestAProvidersC1RuneInAMovieIsScrubbedBeforeTheApply(t *testing.T) {
 	ctx := context.Background()
 	c := newTestClient(t)
@@ -90,14 +105,12 @@ func TestAProvidersC1RuneInAMovieIsScrubbedBeforeTheApply(t *testing.T) {
 		require.NoError(t, c.Get(ctx, client.ObjectKeyFromObject(m), m))
 		set, owed := metadataset.Build(metadataset.Input{Item: m, Record: rec})
 		require.True(t, owed)
-		if !scrub {
+		if scrub {
+			requireScrubbed(t, set)
+		} else {
 			set.Fields["metadata"] = rec.Metadata
 		}
 		_, _, err := itemstatus.ApplySet(ctx, c, m, "", set)
-		if !scrub {
-			require.ErrorContains(t, err, "control characters are not allowed")
-			continue
-		}
 		require.NoError(t, err)
 		require.NoError(t, c.Get(ctx, client.ObjectKeyFromObject(m), m))
 		require.Equal(t, "Incep�tion", m.Status.Metadata.Title)
@@ -137,14 +150,12 @@ func TestAProvidersC1RuneInABookIsScrubbedBeforeTheApply(t *testing.T) {
 		require.NoError(t, c.Get(ctx, client.ObjectKeyFromObject(b), b))
 		set, owed := metadataset.Build(metadataset.Input{Item: b, Record: rec})
 		require.True(t, owed)
-		if !scrub {
+		if scrub {
+			requireScrubbed(t, set)
+		} else {
 			set.Fields["metadata"] = rec.Metadata
 		}
 		_, _, err := itemstatus.ApplySet(ctx, c, b, "", set)
-		if !scrub {
-			require.ErrorContains(t, err, "control characters are not allowed")
-			continue
-		}
 		require.NoError(t, err)
 		require.NoError(t, c.Get(ctx, client.ObjectKeyFromObject(b), b))
 		require.Equal(t, "The Hobb�it", b.Status.Metadata.Title)
@@ -185,12 +196,10 @@ func TestAStoredBooksC1RuneIsScrubbedWhenItsMetadataIsRedeclared(t *testing.T) {
 			raw, err := json.Marshal(b.Status.Metadata)
 			require.NoError(t, err)
 			set.Fields["metadata"] = json.RawMessage(raw)
+		} else {
+			requireScrubbed(t, set)
 		}
 		_, _, err := itemstatus.ApplySet(ctx, c, b, "", set)
-		if !scrub {
-			require.ErrorContains(t, err, "control characters are not allowed")
-			continue
-		}
 		require.NoError(t, err)
 		require.NoError(t, c.Get(ctx, client.ObjectKeyFromObject(b), b))
 		require.Equal(t, "Ho�bbit", b.Status.Metadata.Editions[0].Title)

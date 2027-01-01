@@ -94,10 +94,10 @@ func (h *harness) settle(t *testing.T, mf *catalogv1alpha1.MediaFile, what strin
 // answers off the loop), takes what the last asked for as its due time,
 // and reads the file again at each later moment short of that: no pass may
 // write, by the loop's own account of the pass, and the pass names the
-// same due time, as a moment. A file that named none is read the same way
-// up to quietUntil -- the moment a source other than the file's own timer
-// owns its next wake (admission's, for a backoff's end) -- or far on, and
-// must name none.
+// same due time, as a moment. A file that named none is read the same way,
+// far on, and must name none. No file is read past quietUntil, when it is
+// given: the moment a source other than the file's own timer may write it
+// (admission, from a backoff's end).
 func (h *harness) holds(t *testing.T, mf *catalogv1alpha1.MediaFile, quietUntil time.Time) {
 	t.Helper()
 	var (
@@ -122,7 +122,8 @@ func (h *harness) holds(t *testing.T, mf *catalogv1alpha1.MediaFile, quietUntil 
 	if after > 0 {
 		due = from.Add(after)
 		until = due
-	} else if !quietUntil.IsZero() {
+	}
+	if !quietUntil.IsZero() && quietUntil.Before(until) {
 		until = quietUntil
 	}
 	movie := &catalogv1alpha1.Movie{}

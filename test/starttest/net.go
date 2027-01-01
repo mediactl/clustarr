@@ -20,6 +20,7 @@ package starttest
 import (
 	"errors"
 	"fmt"
+	"math/rand/v2"
 	"net"
 	"net/http"
 	"testing"
@@ -38,6 +39,32 @@ func FreeAddress(t testing.TB) string {
 		t.Fatalf("release the port: %v", err)
 	}
 	return addr
+}
+
+// FreePeerPort is a port free for TCP and UDP on every address, as a torrent
+// engine listens. The engine binds it seconds after it is chosen, and an
+// ephemeral one ([FreeAddress]) is the kernel's to give to any connection
+// made meanwhile, so it is one below the ephemeral range (from 32768 on
+// Linux).
+func FreePeerPort(t testing.TB) int32 {
+	t.Helper()
+	for range 100 {
+		port := 20000 + rand.Int32N(12000)
+		addr := fmt.Sprintf(":%d", port)
+		l, err := net.Listen("tcp", addr)
+		if err != nil {
+			continue
+		}
+		u, err := net.ListenPacket("udp", addr)
+		_ = l.Close()
+		if err != nil {
+			continue
+		}
+		_ = u.Close()
+		return port
+	}
+	t.Fatal("no free port for a torrent engine")
+	return 0
 }
 
 // WaitFor polls cond until it holds or 30s pass, failing t at once if a

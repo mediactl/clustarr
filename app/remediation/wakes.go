@@ -167,6 +167,9 @@ type wakeTable struct {
 	// settleQuiet and settlePoll are the quiet that ends a start and how
 	// often it is looked for; a test shortens them.
 	settleQuiet, settlePoll time.Duration
+	// reportSettled tells the metrics a start that began at started ended at
+	// at; a test reads its own table's here, not the process's gauge.
+	reportSettled func(started, at time.Time)
 	// answers are the live record answers not yet seen taken in
 	// (answercheck.go), timed by clock: the passes' own.
 	answers map[Key]*answerCheck
@@ -235,6 +238,10 @@ func newWakeTable() *wakeTable {
 		seqs: map[Key]seqNote{}, moreSeqs: map[Key][]srcSeq{}, flying: map[Key][]srcSeq{}, srcIndex: map[string]uint8{},
 		bucketWakers: map[string][]string{},
 		settleQuiet:  5 * time.Second, settlePoll: time.Second,
+		reportSettled: func(started, at time.Time) {
+			metrics.RemediationStartSettledSeconds.WithLabelValues().Set(at.Sub(started).Seconds())
+			metrics.RemediationStartSettledTimestamp.WithLabelValues().Set(float64(at.UnixMilli()) / 1000)
+		},
 		passesAll: StartFull.PassesAll(),
 		reckoned:  make(chan []Key, 1),
 		planned:   make(chan map[Key]string, 1),
@@ -314,9 +321,7 @@ func (w *wakeTable) settle() {
 			w.settledFloors()
 			w.settledResources()
 			w.closeShadow()
-			at := time.Now().Add(-quiet)
-			metrics.RemediationStartSettledSeconds.WithLabelValues().Set(at.Sub(started).Seconds())
-			metrics.RemediationStartSettledTimestamp.WithLabelValues().Set(float64(at.UnixMilli()) / 1000)
+			w.reportSettled(started, time.Now().Add(-quiet))
 			return
 		}
 	}

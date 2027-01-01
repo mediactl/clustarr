@@ -37,6 +37,7 @@ import (
 	"fmt"
 	"net"
 	"os"
+	"time"
 
 	embeddedpostgres "github.com/fergusstrange/embedded-postgres"
 )
@@ -57,6 +58,29 @@ func run(args []string) error {
 		return fmt.Errorf("create cache directory %s: %w", cacheDir, err)
 	}
 
+	// The download is one request to Maven Central, which now and then refuses
+	// it; embedded-postgres calls any answer but 200 "no version found". It is
+	// asked again a few times before the run is given up.
+	var err error
+	for attempt := range attempts {
+		if attempt > 0 {
+			wait := time.Duration(attempt) * 10 * time.Second
+			fmt.Fprintf(os.Stderr, "pgassets: %v; trying again in %s\n", err, wait)
+			time.Sleep(wait)
+		}
+		if err = populate(cacheDir); err == nil {
+			fmt.Println("pgassets: ready:", cacheDir)
+			return nil
+		}
+	}
+	return err
+}
+
+// attempts is how often the cache is filled before run gives up.
+const attempts = 4
+
+// populate starts and stops one embedded Postgres against cacheDir.
+func populate(cacheDir string) error {
 	// A dedicated runtime directory, not left under cacheDir: Start wipes
 	// its runtime directory on every call (embedded-postgres's own
 	// behaviour), and the point of CLUSTARR_PG_ASSETS is that the CACHE --
@@ -86,7 +110,6 @@ func run(args []string) error {
 		return fmt.Errorf("stop the embedded Postgres: %w", err)
 	}
 
-	fmt.Println("pgassets: ready:", cacheDir)
 	return nil
 }
 

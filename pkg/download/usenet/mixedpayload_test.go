@@ -24,6 +24,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -71,5 +72,15 @@ func TestAPlainFileBesideAnArchiveIsPublished(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, extra, got)
 	require.NoFileExists(t, filepath.Join(out, "Show [1080p] extras.zip"), "the archive itself is not published")
-	require.NoDirExists(t, filepath.Join(scratch, "default", id, "content"))
+	scratchReleased(t, filepath.Join(scratch, "default", id, "content"))
+}
+
+// scratchReleased waits for a completed download's scratch copy to go: the
+// job says it is completed before it removes it.
+func scratchReleased(t *testing.T, dir string) {
+	t.Helper()
+	require.Eventually(t, func() bool {
+		_, err := os.Stat(dir)
+		return os.IsNotExist(err)
+	}, 10*time.Second, 5*time.Millisecond, "the scratch copy of an extracted archive must be released")
 }

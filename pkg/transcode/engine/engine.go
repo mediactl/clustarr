@@ -596,6 +596,7 @@ func mux(ctx context.Context, m *ffgo.Muxer, d *ffgo.Decoder, plan standard.Resu
 			waiting++
 		}
 	}
+	encoders := waiting
 	srcs := make([]ffgo.EncodedStreamSource, len(slots))
 	var pending []muxItem
 	for waiting > 0 {
@@ -621,6 +622,13 @@ func mux(ctx context.Context, m *ffgo.Muxer, d *ffgo.Decoder, plan standard.Resu
 	added := make(chan error, 1)
 	go func() { added <- addStreams(m, d, plan, slots, srcs, output) }()
 	in, done, cancelled := muxCh, ctx.Done(), false
+	if encoders == 0 {
+		// With no encoder there is no such lock, and nothing holds the
+		// demuxer back but this muxer: taking its packets here read the file
+		// into memory for as long as the header took (211 MB of a 250 MB
+		// file on a busy CI machine, 2027-01-01).
+		in = nil
+	}
 header:
 	for {
 		select {
@@ -696,15 +704,26 @@ header:
 		// WritePacket takes the packet's data: read what it needs first.
 		return m.WritePacket(s.stream, it.pkt)
 	}
+	progress := func() {
+		if time.Since(lastReport) >= o.ProgressEvery {
+			lastReport = time.Now()
+			report(false)
+		}
+	}
 	for _, it := range pending {
 		if err := write(it); err != nil {
 			return res, &Error{Stage: "mux", Err: err}
 		}
+		progress()
 	}
 	for {
 		select {
 		case it, ok := <-muxCh:
 			if !ok {
+				// A cancelled run never ends well, however near its end it was.
+				if err := ctx.Err(); err != nil {
+					return res, err
+				}
 				for i := range slots {
 					if g := slots[i].guard; g != nil && g.repaired > 0 {
 						logging.FromContext(ctx).WarnContext(ctx, "engine: moved packets whose decode timestamps did not move forward (a damaged source)",
@@ -729,10 +748,7 @@ header:
 				_ = it.pkt.Free()
 				return res, &Error{Stage: "mux", Err: err}
 			}
-			if time.Since(lastReport) >= o.ProgressEvery {
-				lastReport = time.Now()
-				report(false)
-			}
+			progress()
 		case <-ctx.Done():
 			return res, ctx.Err()
 		}

@@ -19,6 +19,7 @@ package remediation
 import (
 	"context"
 	"fmt"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -174,16 +175,16 @@ func (f sourceFunc) Start(ctx context.Context, q workqueue.TypedRateLimitingInte
 // A start has settled at the first quiet after its first pass: nothing
 // queued, no pass running. It is reported once, less the quiet itself.
 func TestAStartSettlesAtItsFirstQuiet(t *testing.T) {
-	settled := func() float64 {
-		var m dto.Metric
-		require.NoError(t, metrics.RemediationStartSettledSeconds.WithLabelValues().Write(&m))
-		return m.GetGauge().GetValue()
-	}
-	metrics.RemediationStartSettledSeconds.WithLabelValues().Set(0)
+	var took atomic.Int64
+	settled := func() float64 { return time.Duration(took.Load()).Seconds() }
 	q := priorityqueue.New[Key]("wakes-test-settle")
 	t.Cleanup(q.ShutDown)
 	w := newWakeTable()
 	w.settleQuiet, w.settlePoll = 60*time.Millisecond, 5*time.Millisecond
+	gauge := w.reportSettled
+	// This table's own report: another test's manager settles in the
+	// process's gauge at its own time.
+	w.reportSettled = func(started, at time.Time) { gauge(started, at); took.Store(int64(at.Sub(started))) }
 	k := Key{Kind: KindMediaFile, Namespace: "media", Name: "heat"}
 	w.tag(q, "S1").Add(k)
 

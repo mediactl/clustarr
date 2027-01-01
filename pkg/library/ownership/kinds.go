@@ -186,6 +186,10 @@ func Default() *Table {
 		}),
 		"Audiobook": join(metadataRules(), itemStatusRules(), documentRules(), []Rule{
 			exclusive("spec", ui),
+			// A person's, or the author its document credits or its Book
+			// names, set once while it has none (app/catalog/controller/
+			// audiobook/author.go; owner, 2026-12-13).
+			shared("spec.authorRef", catalogMain, ui),
 			exclusive("status.nfo", nfoStatus),
 		}),
 		// Issue: the Comic's fan-out writes what the provider says of it,

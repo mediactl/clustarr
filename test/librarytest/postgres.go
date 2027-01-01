@@ -25,6 +25,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"maps"
 	"net"
 	"os"
 	"strings"
@@ -68,19 +69,50 @@ func Start(t testing.TB) *Server {
 			t.Errorf("library: a pass wrote into a list it shares with its next caller:\n%s", strings.Join(found, "\n"))
 		}
 	})
-	l, err := net.Listen("tcp", "127.0.0.1:0")
-	require.NoError(t, err)
-	port := uint32(l.Addr().(*net.TCPAddr).Port)
-	require.NoError(t, l.Close())
-
-	pg := embeddedpostgres.NewDatabase(embeddedpostgres.DefaultConfig().
+	pg, port, err := StartPostgres(embeddedpostgres.DefaultConfig().
 		CachePath(assets).
 		RuntimePath(t.TempDir()).
-		Port(port).
-		Database("library"))
-	require.NoError(t, pg.Start())
+		Database("library"), nil)
+	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, pg.Stop()) })
 	return &Server{port: port}
+}
+
+// startAttempts is how many ports StartPostgres tries.
+const startAttempts = 5
+
+// StartPostgres starts an embedded Postgres on a free port of 127.0.0.1 and
+// answers the port. Another process can take the port between the moment it
+// is found free and the moment Postgres binds it, and by default Postgres
+// then serves ::1 alone and says it is ready: a test was answered by another
+// package's NATS server so (CI, 2026-12-31). Listening on 127.0.0.1 only, it
+// fails instead, and is started on another port.
+func StartPostgres(cfg embeddedpostgres.Config, parameters map[string]string) (*embeddedpostgres.EmbeddedPostgres, uint32, error) {
+	with := map[string]string{"listen_addresses": "127.0.0.1"}
+	maps.Copy(with, parameters)
+	var err error
+	for range startAttempts {
+		var port uint32
+		if port, err = freePort(); err != nil {
+			return nil, 0, err
+		}
+		pg := embeddedpostgres.NewDatabase(cfg.Port(port).StartParameters(with))
+		if err = pg.Start(); err == nil {
+			return pg, port, nil
+		}
+	}
+	return nil, 0, fmt.Errorf("start Postgres, %d ports tried: %w", startAttempts, err)
+}
+
+// freePort answers a port nothing listens on; a variable, so a test can hand
+// out one that is taken.
+var freePort = func() (uint32, error) {
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		return 0, err
+	}
+	port := uint32(l.Addr().(*net.TCPAddr).Port)
+	return port, l.Close()
 }
 
 // DSN creates an empty database on the server and answers its address; the

@@ -145,18 +145,36 @@ func TestAConsumerStepdownEndsAWaitingPull(t *testing.T) {
 	cons, err := js.Consumer(ctx, "PULL", "d")
 	require.NoError(t, err)
 
-	done := make(chan error, 1)
-	go func() {
-		batch, err := cons.Fetch(1, jetstream.FetchMaxWait(20*time.Second))
-		if err != nil {
-			done <- err
-			return
+	pull := func() <-chan error {
+		done := make(chan error, 1)
+		go func() {
+			batch, err := cons.Fetch(1, jetstream.FetchMaxWait(20*time.Second))
+			if err != nil {
+				done <- err
+				return
+			}
+			for range batch.Messages() {
+			}
+			done <- batch.Error()
+		}()
+		return done
+	}
+	// A pull still out after a second is waiting at the leader. One sent
+	// before the cluster routes the new durable's subject has no responders
+	// and ends at once, which the subscription loop also takes by pulling
+	// again (consumerGone).
+	var done <-chan error
+	for waiting := false; !waiting; {
+		done = pull()
+		select {
+		case err := <-done:
+			require.ErrorIs(t, err, nats.ErrNoResponders, "the pull ended before the stepdown")
+			require.NoError(t, ctx.Err())
+			time.Sleep(100 * time.Millisecond)
+		case <-time.After(time.Second):
+			waiting = true
 		}
-		for range batch.Messages() {
-		}
-		done <- batch.Error()
-	}()
-	time.Sleep(time.Second) // the pull is waiting at the leader
+	}
 	_, err = nc.Request("$JS.API.CONSUMER.LEADER.STEPDOWN.PULL.d", nil, 5*time.Second)
 	require.NoError(t, err)
 	select {
@@ -186,8 +204,11 @@ func TestBalanceLeadersSpreadsLeadersPiledOnOneServer(t *testing.T) {
 		top.Streams = append(top.Streams, events.StreamSpec{Name: name})
 		r3(t, ctx, js, name)
 		for j := range 20 {
-			_, err := js.Publish(callCtx(ctx), fmt.Sprintf("bal%d.x", i), []byte(fmt.Sprintf("m%d", j)))
-			require.NoError(t, err)
+			// A new stream can go unanswered for a moment after it settles.
+			require.Eventually(t, func() bool {
+				_, err := js.Publish(callCtx(ctx), fmt.Sprintf("bal%d.x", i), []byte(fmt.Sprintf("m%d", j)))
+				return err == nil
+			}, 30*time.Second, 250*time.Millisecond, "publish to %s", name)
 		}
 	}
 	pile := func(server string) {
