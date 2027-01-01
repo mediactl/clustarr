@@ -2763,7 +2763,10 @@ real bge-micro Model. Run the model scenarios one at a time: they count
 shares. On talos since 2026-12-31 (Helm revision 930, chart 0.6.44: the
 published 0.6.43 plus an empty `llm.url` and `content.search`): the
 recommender asks the Model `qwen4-35b-a3b`, in `Auto`; llama-swap still
-stands as the way back, and no real turn has woken the Model yet. The CRD is
+stands as the way back. The first real turn there woke the Model in 40 s (13
+of them pulling the image), had its answer 7 s later, and the Model slept
+5 min after its last hold; that turn was a packet, so the agent's own hold
+woke it and not the due pass. The CRD is
 applied by hand before the manager that reads it, and the
 recommend agent rolls with the manager or before it.
 
