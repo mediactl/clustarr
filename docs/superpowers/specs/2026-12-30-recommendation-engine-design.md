@@ -493,6 +493,12 @@ not as a taste filter." Four rules, each approved:
    (certification, failing that the Family genre). `because` names by the same rule.
 4. "Because you liked" and every other answer about one title keep the order above.
 
+A fifth, mild, approved the same day: a title's score loses a fifth for each point its
+community rating is under 7, three tenths at the most, the points counted as far as
+votes / (votes + 300). A title with no rating loses nothing and a good one gains
+nothing. It is a mark and no filter: a weak film that fits well stays in the list,
+lower. The films to download have their own floor already (`wants.MinCommunity`).
+
 A film with no crowd row, in a list the crowd serves, joins as 0.7 content and 0.3
 votes in place of §5.4's 0.15 and 0.85: ordering new films by votes was the same
 fault. `source.TasteOptions` and `merge.TasteOptions` hold the numbers; a person's
@@ -503,8 +509,7 @@ the measure of public favourites needs.
 Measured on held-out MovieLens people with ten likes, nDCG@10 by how known the film
 is: best known 0.273 to 0.067, middle 0.021 to 0.062, least 0.005 to 0.046; films in
 anyone's first ten 330 to 927. It guesses fewer hits, by design. The numbers were set by eye on
-made-up viewers, not fitted; community rating is not read, so a weak film that fits
-can rank high.
+made-up viewers, not fitted, the fifth rule's too.
 
 ### 5.4 The score
 

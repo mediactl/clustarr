@@ -88,18 +88,24 @@ type Options struct {
 	// and PriorContentWeight.
 	ColdPriorWeight   float32 `json:"coldPriorWeight,omitempty"`
 	ColdContentWeight float32 `json:"coldContentWeight,omitempty"`
-	DeclaredBonus     float32 `json:"declaredBonus"`
-	ScaleDepth        int     `json:"scaleDepth"`
-	FranchiseMax      int     `json:"franchiseMax"`    // 0: no cap
-	FranchiseWindow   int     `json:"franchiseWindow"` // 0: no cap
-	Cut               int     `json:"cut"`
-	ReservedWindow    int     `json:"reservedWindow"`
-	ReservedWindows   int     `json:"reservedWindows"` // 0: no places kept
-	BecauseMax        int     `json:"becauseMax"`
-	BecauseFloor      float32 `json:"becauseFloor"`
-	ConfidenceHalf    float64 `json:"confidenceHalf"`
-	Turns             int     `json:"turns"` // 0: no turns
-	TurnsMin          int     `json:"turnsMin"`
+	// PoorBar, PoorSlope and PoorMost mark a poorly rated title down: for each
+	// point its community rating is under the bar its score loses the slope's
+	// share, and never more than the most. A slope of 0 reads no rating.
+	PoorBar         float32 `json:"poorBar,omitempty"`
+	PoorSlope       float32 `json:"poorSlope,omitempty"`
+	PoorMost        float32 `json:"poorMost,omitempty"`
+	DeclaredBonus   float32 `json:"declaredBonus"`
+	ScaleDepth      int     `json:"scaleDepth"`
+	FranchiseMax    int     `json:"franchiseMax"`    // 0: no cap
+	FranchiseWindow int     `json:"franchiseWindow"` // 0: no cap
+	Cut             int     `json:"cut"`
+	ReservedWindow  int     `json:"reservedWindow"`
+	ReservedWindows int     `json:"reservedWindows"` // 0: no places kept
+	BecauseMax      int     `json:"becauseMax"`
+	BecauseFloor    float32 `json:"becauseFloor"`
+	ConfidenceHalf  float64 `json:"confidenceHalf"`
+	Turns           int     `json:"turns"` // 0: no turns
+	TurnsMin        int     `json:"turnsMin"`
 }
 
 // DefaultOptions are the design's.
@@ -125,6 +131,16 @@ const (
 	TasteColdContentWeight = 0.7
 )
 
+// What a poor community rating costs a title in a taste's list: a fifth of its
+// score for each point under 7, and no more than three tenths, so that a weak
+// film which fits falls behind a good one that fits about as well and is not
+// removed.
+const (
+	TastePoorBar   = 7.0
+	TastePoorSlope = 0.2
+	TastePoorMost  = 0.3
+)
+
 // TasteOptions are what a person's list is made with: DefaultOptions over
 // source.TasteOptions. A model is measured with DefaultOptions, since the
 // measure asks which of the public's favourites a person also liked.
@@ -132,6 +148,7 @@ func TasteOptions() Options {
 	o := DefaultOptions()
 	o.Source = source.TasteOptions()
 	o.ColdPriorWeight, o.ColdContentWeight = TasteColdPriorWeight, TasteColdContentWeight
+	o.PoorBar, o.PoorSlope, o.PoorMost = TastePoorBar, TastePoorSlope, TastePoorMost
 	return o
 }
 
@@ -233,6 +250,9 @@ func (m *Merger) Scores(in Input, s *Scratch, out []float32) {
 			if v.HasCrowd {
 				score *= o.ColdScale
 			}
+		}
+		if o.PoorSlope > 0 {
+			score *= 1 - min(o.PoorMost, float32(o.PoorSlope*m.lib.RatedUnder(i, o.PoorBar)))
 		}
 		if in.Declared != nil && in.Declared[i] {
 			score += o.DeclaredBonus

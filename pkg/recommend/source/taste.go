@@ -49,6 +49,8 @@ const (
 	// a sum over a handful of people is noise, and dividing it by little
 	// would lift it to the top.
 	discountFloor = 500
+	// ratedVotes is the votes at which a community rating is half believed.
+	ratedVotes = 300
 )
 
 // TasteOptions are DefaultOptions for a list of what a person would like.
@@ -183,4 +185,16 @@ func (l *Library) tasteSums(o Options, table string, positives []int, weights, o
 		}
 	}
 	return true
+}
+
+// RatedUnder is how many points the community rates the title at position i
+// under bar, as far as its votes are to be believed: 0 for one at the bar or
+// over it, and for one with no rating, since nobody has called that poor.
+func (l *Library) RatedUnder(i int, bar float32) float32 {
+	t := &l.titles[i]
+	if t.Votes <= 0 || t.Rating <= 0 {
+		return 0
+	}
+	believed := float32(float64(t.Votes) / (float64(t.Votes) + ratedVotes))
+	return believed * max(0, bar-float32(t.Rating))
 }
